@@ -1,11 +1,11 @@
-import type { AmbientPlacement } from '../../../src/player/ambient-options'
+import type { AmbientArea, AmbientFillMode, AmbientPlacement } from '../../../src/player/ambient-options'
 
 import { css } from '@emotion/react'
 import { render } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
 import { AmbientBars, AmbientGlow } from '../../../src/player/ambient-glow'
-import { useSetting } from '../../../src/settings'
+import { updateSettings, useSetting } from '../../../src/settings'
 
 type Band = {
   color: string
@@ -266,4 +266,230 @@ export const mountAmbientOptionsHarness = (placement: AmbientPlacement) => {
   host.style.cssText = 'position: fixed; inset: 0; z-index: 10000; background: #0f0f0f; overflow-x: hidden; overflow-y: auto;'
   document.body.append(host)
   render(<AmbientOptionsHarness placement={placement} />, host)
+}
+
+export type AmbientDynamicsPattern = 'solid-blue' | 'solid-red' | 'stripes' | 'split'
+
+declare global {
+  interface Window {
+    __ambientDynamics?: {
+      setPattern: (pattern: AmbientDynamicsPattern) => void
+      readGlowMetrics: () => {
+        width: number
+        height: number
+        centerRgb: [number, number, number]
+        leftRgb: [number, number, number]
+        rightRgb: [number, number, number]
+        midRowMaxMinRedDelta: number
+      }
+      resetRectCalls: () => void
+      getRectCalls: () => number
+      measureColorSwitchLatency: () => Promise<{
+        videoSawRedMs: number
+        glowSwitchedMs: number
+        lagMs: number
+      }>
+    }
+  }
+}
+
+const paintDynamicsPattern = (canvas: HTMLCanvasElement, pattern: AmbientDynamicsPattern, tick: number) => {
+  const ctx = canvas.getContext('2d')!
+  const w = canvas.width
+  const h = canvas.height
+  if (pattern === 'solid-blue') {
+    ctx.fillStyle = `rgb(0, ${(tick % 2) + 40}, 255)`
+    ctx.fillRect(0, 0, w, h)
+    return
+  }
+  if (pattern === 'solid-red') {
+    ctx.fillStyle = `rgb(255, ${(tick % 2) + 24}, 0)`
+    ctx.fillRect(0, 0, w, h)
+    return
+  }
+  if (pattern === 'split') {
+    ctx.fillStyle = '#ff0040'
+    ctx.fillRect(0, 0, Math.floor(w / 2), h)
+    ctx.fillStyle = '#0040ff'
+    ctx.fillRect(Math.floor(w / 2), 0, Math.ceil(w / 2), h)
+    return
+  }
+  const stripes = 8
+  const stripeW = w / stripes
+  for (let i = 0; i < stripes; i += 1) {
+    ctx.fillStyle = i % 2 === 0 ? '#ff0040' : '#00e5ff'
+    ctx.fillRect(Math.floor(i * stripeW), 0, Math.ceil(stripeW), h)
+  }
+}
+
+const AmbientDynamicsHarness = (
+  { initialPattern }: { initialPattern: AmbientDynamicsPattern },
+) => {
+  const ambientMode = useSetting('ambientMode')
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const glowWrapRef = useRef<HTMLDivElement>(null)
+  const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null)
+  const [hasFrame, setHasFrame] = useState(false)
+  const patternRef = useRef<AmbientDynamicsPattern>(initialPattern)
+
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video) return
+    setVideoEl(video)
+
+    let rectCalls = 0
+    const origVideoRect = video.getBoundingClientRect.bind(video)
+    video.getBoundingClientRect = () => {
+      rectCalls += 1
+      return origVideoRect()
+    }
+    const glowCanvas = glowWrapRef.current?.querySelector('canvas')
+    const origGlowRect = glowCanvas?.getBoundingClientRect.bind(glowCanvas)
+    if (glowCanvas && origGlowRect) {
+      glowCanvas.getBoundingClientRect = () => {
+        rectCalls += 1
+        return origGlowRect()
+      }
+    }
+
+    const source = document.createElement('canvas')
+    source.width = 320
+    source.height = 180
+    let tick = 0
+    paintDynamicsPattern(source, patternRef.current, tick)
+    const stream = source.captureStream(30)
+    video.srcObject = stream
+    video.muted = true
+    video.playsInline = true
+
+    const probe = document.createElement('canvas')
+    probe.width = 4
+    probe.height = 4
+    const probeCtx = probe.getContext('2d', { willReadFrequently: true })!
+
+    let rafId = 0
+    const loop = () => {
+      tick += 1
+      paintDynamicsPattern(source, patternRef.current, tick)
+      rafId = requestAnimationFrame(loop)
+    }
+    rafId = requestAnimationFrame(loop)
+
+    const onFrame = () => {
+      if (video.readyState >= 2 && video.videoWidth > 0) setHasFrame(true)
+    }
+    video.addEventListener('loadeddata', onFrame)
+    video.addEventListener('playing', onFrame)
+    void video.play().catch(() => {})
+
+    window.__ambientDynamics = {
+      setPattern: (next: AmbientDynamicsPattern) => {
+        patternRef.current = next
+        paintDynamicsPattern(source, next, ++tick)
+      },
+      readGlowMetrics: () => {
+        const canvas = glowWrapRef.current!.querySelector('canvas')!
+        const ctx = canvas.getContext('2d')!
+        const w = canvas.width
+        const h = canvas.height
+        const data = ctx.getImageData(0, 0, w, h).data
+        const readAt = (x: number, y: number): [number, number, number] => {
+          const idx = (y * w + x) * 4
+          return [data[idx] ?? 0, data[idx + 1] ?? 0, data[idx + 2] ?? 0]
+        }
+        const midY = Math.floor(h / 2)
+        let minR = 255
+        let maxR = 0
+        for (let x = 1; x < w - 1; x += 1) {
+          const r = data[(midY * w + x) * 4] ?? 0
+          if (r < minR) minR = r
+          if (r > maxR) maxR = r
+        }
+        return {
+          width: w,
+          height: h,
+          centerRgb: readAt(Math.floor(w / 2), midY),
+          leftRgb: readAt(Math.max(1, Math.floor(w * 0.15)), midY),
+          rightRgb: readAt(Math.min(w - 2, Math.floor(w * 0.85)), midY),
+          midRowMaxMinRedDelta: maxR - minR,
+        }
+      },
+      resetRectCalls: () => {
+        rectCalls = 0
+      },
+      getRectCalls: () => rectCalls,
+      measureColorSwitchLatency: () => new Promise((resolve) => {
+        patternRef.current = 'solid-red'
+        paintDynamicsPattern(source, 'solid-red', ++tick)
+        const t0 = performance.now()
+        let videoSawRedMs = -1
+        let glowSwitchedMs = -1
+
+        const poll = () => {
+          const now = performance.now() - t0
+          if (videoSawRedMs < 0 && video.readyState >= 2) {
+            probeCtx.drawImage(video, 0, 0, 4, 4)
+            const px = probeCtx.getImageData(2, 2, 1, 1).data
+            if ((px[0] ?? 0) > (px[2] ?? 0) + 120) videoSawRedMs = now
+          }
+          const canvas = glowWrapRef.current?.querySelector('canvas')
+          const ctx = canvas?.getContext('2d')
+          if (canvas && ctx) {
+            const px = ctx.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data
+            if ((px[0] ?? 0) - (px[2] ?? 0) > 100 && glowSwitchedMs < 0) glowSwitchedMs = now
+          }
+          if (videoSawRedMs >= 0 && glowSwitchedMs >= 0) {
+            resolve({ videoSawRedMs, glowSwitchedMs, lagMs: glowSwitchedMs - videoSawRedMs })
+            return
+          }
+          if (now >= 2500) {
+            resolve({ videoSawRedMs, glowSwitchedMs, lagMs: glowSwitchedMs >= 0 && videoSawRedMs >= 0 ? glowSwitchedMs - videoSawRedMs : 9999 })
+            return
+          }
+          requestAnimationFrame(poll)
+        }
+        requestAnimationFrame(poll)
+      }),
+    }
+
+    return () => {
+      cancelAnimationFrame(rafId)
+      video.removeEventListener('loadeddata', onFrame)
+      video.removeEventListener('playing', onFrame)
+      for (const track of stream.getTracks()) track.stop()
+      delete window.__ambientDynamics
+    }
+  }, [])
+
+  return (
+    <div ref={glowWrapRef} style={{ position: 'relative', isolation: 'isolate', width: '640px', height: '360px', margin: '80px auto 0' }} data-ambient-stage='watch'>
+      <AmbientGlow video={videoEl} enabled={ambientMode} fullscreen={false} docked={false} placement='watch' />
+      <div style={{ position: 'relative', width: '100%', height: '100%', background: '#000', zIndex: 1 }}>
+        <AmbientBars video={videoEl} enabled={ambientMode} fullscreen={false} docked={false} hasFrame={hasFrame} blocked={false} />
+        <video ref={videoRef} muted playsInline style={{ position: 'relative', width: '100%', height: '100%', objectFit: 'contain' }} />
+      </div>
+    </div>
+  )
+}
+
+export const mountAmbientDynamicsHarness = (
+  options: {
+    area?: AmbientArea
+    spread?: number
+    fillMode?: AmbientFillMode
+    pattern?: AmbientDynamicsPattern
+  } = {},
+) => {
+  updateSettings({
+    ambientMode: true,
+    ambientArea: options.area ?? 'around',
+    ambientSpread: options.spread ?? 100,
+    ambientFillMode: options.fillMode ?? 'edge',
+  })
+  document.querySelector('[data-ambient-dynamics-harness]')?.remove()
+  const host = document.createElement('div')
+  host.setAttribute('data-ambient-dynamics-harness', 'true')
+  host.style.cssText = 'position: fixed; inset: 0; z-index: 10000; background: #0f0f0f; overflow: hidden;'
+  document.body.append(host)
+  render(<AmbientDynamicsHarness initialPattern={options.pattern ?? 'solid-blue'} />, host)
 }

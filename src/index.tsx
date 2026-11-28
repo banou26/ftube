@@ -99,6 +99,13 @@ const globalStyles = css`
     --z-popup: 2200;
     --z-dialog: 2300;
     --z-toast: 2400;
+
+    --ambient-theme-scale: 1;
+    --ambient-glass-border: rgba(255, 255, 255, 0.24);
+    --ambient-glass-text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+    --ambient-glass-icon-shadow: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
+    --ambient-guide-active-bg: rgba(255, 255, 255, 0.14);
+    --ambient-guide-active-hover-bg: rgba(255, 255, 255, 0.2);
   }
 
   /* The page is #f9f9f9 rather than white so that raised surfaces (menus,
@@ -146,6 +153,13 @@ const globalStyles = css`
     --transcript-tint-text: #3a4d6e;
     --danger: #c5221f;
     --membership: #107516;
+
+    --ambient-theme-scale: 0.35;
+    --ambient-glass-border: rgba(0, 0, 0, 0.22);
+    --ambient-glass-text-shadow: 0 1px 2px rgba(255, 255, 255, 0.72);
+    --ambient-glass-icon-shadow: drop-shadow(0 1px 2px rgba(255, 255, 255, 0.65));
+    --ambient-guide-active-bg: rgba(0, 0, 0, 0.08);
+    --ambient-guide-active-hover-bg: rgba(0, 0, 0, 0.13);
   }
 
   *,

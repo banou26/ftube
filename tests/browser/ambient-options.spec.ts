@@ -136,3 +136,161 @@ test('applies generous Shorts spread, rail layering, sides, top-bottom, vivid fi
   expect(fixedPos.width).toBeGreaterThanOrEqual(1278)
   expect(fixedPos.height).toBeGreaterThanOrEqual(798)
 })
+
+test('softens ambient glow into a low-detail blurry gradient rather than a crisp video mirror (APP-1125)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/privacy')
+
+  const host = page.locator('[data-ambient-dynamics-harness="true"]')
+  await expect(async () => {
+    if (await host.count() === 0) {
+      await page.evaluate(async ([path]) => {
+        const mod = await import(path) as typeof import('./fixtures/ambient-edges-harness')
+        mod.mountAmbientDynamicsHarness({ area: 'around', spread: 100, fillMode: 'stretch', pattern: 'stripes' })
+      }, [HARNESS] as const)
+    }
+    await expect(host).toBeAttached({ timeout: 5_000 })
+  }).toPass({ timeout: 120_000 })
+
+  const glow = host.locator('[data-ambient-glow]')
+  await expect(glow).toHaveAttribute('data-active', 'true')
+
+  const filterBlurPx = await glow.locator('canvas').evaluate((canvas) => {
+    const match = /blur\((\d+(?:\.\d+)?)px\)/.exec(getComputedStyle(canvas).filter)
+    return match ? Number(match[1]) : 0
+  })
+  expect(filterBlurPx).toBeGreaterThanOrEqual(70)
+
+  await expect.poll(async () => {
+    const metrics = await page.evaluate(() => window.__ambientDynamics?.readGlowMetrics())
+    return metrics ? Math.max(metrics.centerRgb[0], metrics.centerRgb[2]) : 0
+  }, { timeout: 10_000 }).toBeGreaterThan(60)
+
+  const stripeMetrics = await page.evaluate(() => window.__ambientDynamics!.readGlowMetrics())
+  // High-frequency 8-stripe pattern is smoothed into a gentle gradient instead of crisp full-contrast bars.
+  expect(stripeMetrics.midRowMaxMinRedDelta).toBeLessThan(110)
+
+  // Broad regional color halves remain rich and accurate.
+  await page.evaluate(() => window.__ambientDynamics!.setPattern('split'))
+  await expect.poll(async () => {
+    const metrics = await page.evaluate(() => window.__ambientDynamics!.readGlowMetrics())
+    return Math.min(metrics.leftRgb[0] - metrics.rightRgb[0], metrics.rightRgb[2] - metrics.leftRgb[2])
+  }, { timeout: 5_000 }).toBeGreaterThan(120)
+
+  // Full-page ambient spread blurs even further cleanly.
+  await page.evaluate(async (path) => {
+    const settingsMod = await import(path) as typeof import('../../src/settings')
+    settingsMod.updateSettings({ ambientArea: 'full-page', ambientSpread: 150 })
+  }, SETTINGS_MOD)
+  const fullBlurPx = await glow.locator('canvas').evaluate((canvas) => {
+    const match = /blur\((\d+(?:\.\d+)?)px\)/.exec(getComputedStyle(canvas).filter)
+    return match ? Number(match[1]) : 0
+  })
+  expect(fullBlurPx).toBeGreaterThanOrEqual(95)
+})
+
+test('tracks scene color switches within 100ms without per-frame layout reflows (APP-1137)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/privacy')
+
+  const host = page.locator('[data-ambient-dynamics-harness="true"]')
+  await expect(async () => {
+    if (await host.count() === 0) {
+      await page.evaluate(async ([path]) => {
+        const mod = await import(path) as typeof import('./fixtures/ambient-edges-harness')
+        mod.mountAmbientDynamicsHarness({ area: 'around', spread: 100, fillMode: 'edge', pattern: 'solid-blue' })
+      }, [HARNESS] as const)
+    }
+    await expect(host).toBeAttached({ timeout: 5_000 })
+  }).toPass({ timeout: 120_000 })
+
+  const glow = host.locator('[data-ambient-glow]')
+  await expect(glow).toHaveAttribute('data-active', 'true')
+
+  const transitionSeconds = await glow.evaluate((el) => Number.parseFloat(getComputedStyle(el).transitionDuration) || 0)
+  expect(transitionSeconds).toBeLessThanOrEqual(0.25)
+
+  await expect.poll(async () => {
+    const metrics = await page.evaluate(() => window.__ambientDynamics?.readGlowMetrics())
+    return metrics ? metrics.centerRgb[2] - metrics.centerRgb[0] : 0
+  }, { timeout: 10_000 }).toBeGreaterThan(140)
+
+  await page.evaluate(() => window.__ambientDynamics!.resetRectCalls())
+  await page.waitForTimeout(200)
+  const steadyRectCalls = await page.evaluate(() => window.__ambientDynamics!.getRectCalls())
+  expect(steadyRectCalls).toBe(0)
+
+  const timing = await page.evaluate(() => window.__ambientDynamics!.measureColorSwitchLatency())
+  expect(timing.videoSawRedMs).toBeGreaterThanOrEqual(0)
+  expect(timing.glowSwitchedMs).toBeGreaterThanOrEqual(0)
+  expect(timing.lagMs).toBeLessThan(100)
+})
+
+test('aligns Settings live preview canvas, bar fill, theme opacity, and full-page chrome with real AmbientGlow (APP-1094)', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await hideFknNotice(page)
+  await page.goto('/settings?section=playback')
+
+  const main = page.getByRole('main')
+  const preview = main.locator('[data-ambient-preview="true"]')
+  await expect(preview).toBeVisible()
+
+  // Renders real canvas-backed glow and mini-frame AmbientBars rather than synthetic CSS guesses.
+  const glowCanvas = preview.locator('[data-ambient-preview-glow] canvas')
+  await expect(glowCanvas).toHaveCount(1)
+  await expect(preview.locator('.mini-frame [data-ambient-preview-bars="true"]')).toHaveCount(1)
+
+  // Average mode derives the exact mean color of the rendered preview frame canvas rather than static mismatched colors.
+  const fillGroup = main.getByRole('group', { name: 'Filling mode', exact: true })
+  await fillGroup.getByRole('button', { name: 'Average color', exact: true }).click()
+  const avgMatch = await preview.evaluate((el) => {
+    const gCanvas = el.querySelector<HTMLCanvasElement>('[data-ambient-preview-glow] canvas')!
+    const fCanvas = el.querySelector<HTMLCanvasElement>('.mini-frame canvas[data-ambient-preview-frame]')!
+    const gCtx = gCanvas.getContext('2d')!
+    const fCtx = fCanvas.getContext('2d')!
+    const gPx = gCtx.getImageData(Math.floor(gCanvas.width / 2), Math.floor(gCanvas.height / 2), 1, 1).data
+    const fData = fCtx.getImageData(0, 0, fCanvas.width, fCanvas.height).data
+    let r = 0
+    let g = 0
+    let b = 0
+    const n = fCanvas.width * fCanvas.height
+    for (let i = 0; i < fData.length; i += 4) {
+      r += fData[i] ?? 0
+      g += fData[i + 1] ?? 0
+      b += fData[i + 2] ?? 0
+    }
+    return {
+      glowRgb: [gPx[0] ?? 0, gPx[1] ?? 0, gPx[2] ?? 0],
+      frameMeanRgb: [Math.round(r / n), Math.round(g / n), Math.round(b / n)],
+    }
+  })
+  for (let i = 0; i < 3; i += 1) {
+    expect(Math.abs(avgMatch.glowRgb[i]! - avgMatch.frameMeanRgb[i]!)).toBeLessThanOrEqual(4)
+  }
+
+  // Around keeps header/sidebar tinted solid; Full page lets full-page glow show behind transparent mini header/sidebar/chips.
+  const areaGroup = main.getByRole('group', { name: 'Ambient area', exact: true })
+  const headerAlphaAround = await preview.locator('.mini-header').evaluate(el => getComputedStyle(el).backgroundColor)
+  expect(headerAlphaAround).not.toBe('rgba(0, 0, 0, 0)')
+
+  await areaGroup.getByRole('button', { name: 'Full page', exact: true }).click()
+  await expect(preview.locator('.mini-header')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(preview.locator('.mini-sidebar')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+
+  // Light theme applies the same 0.35 opacity scaling used by real AmbientGlow.
+  let darkOpacity = 0
+  await expect.poll(async () => {
+    darkOpacity = await preview.locator('[data-ambient-preview-glow]').evaluate(el => Number(getComputedStyle(el).opacity))
+    return darkOpacity
+  }, { timeout: 5_000 }).toBeGreaterThan(0.5)
+  await page.evaluate(async (path) => {
+    const settingsMod = await import(path) as typeof import('../../src/settings')
+    settingsMod.updateSettings({ theme: 'light' })
+  }, SETTINGS_MOD)
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await expect.poll(async () => {
+    const lightOpacity = await preview.locator('[data-ambient-preview-glow]').evaluate(el => Number(getComputedStyle(el).opacity))
+    return lightOpacity / darkOpacity
+  }, { timeout: 5_000 }).toBeCloseTo(0.35, 1)
+})

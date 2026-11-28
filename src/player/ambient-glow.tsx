@@ -769,14 +769,10 @@ const glowStyle = css`
   left: var(--ambient-left, -6.4rem);
   z-index: -1;
   pointer-events: none;
-  opacity: var(--ambient-opacity, 0);
+  opacity: calc(var(--ambient-opacity, 0) * var(--ambient-theme-scale, 1));
   transition: opacity 0.2s ease;
   mask-image: var(--ambient-mask, radial-gradient(ellipse 54% 54% at 50% 46%, rgba(0, 0, 0, 1) 48%, rgba(0, 0, 0, 0.78) 72%, rgba(0, 0, 0, 0.36) 90%, transparent 100%));
   -webkit-mask-image: var(--ambient-mask, radial-gradient(ellipse 54% 54% at 50% 46%, rgba(0, 0, 0, 1) 48%, rgba(0, 0, 0, 0.78) 72%, rgba(0, 0, 0, 0.36) 90%, transparent 100%));
-
-  :root[data-theme='light'] & {
-    opacity: calc(var(--ambient-opacity, 0) * 0.35);
-  }
 
   canvas {
     display: block;
