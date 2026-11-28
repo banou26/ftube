@@ -1,6 +1,7 @@
 import type { VideoCardData } from './video-card'
 
 import { css } from '@emotion/react'
+import { useId } from 'preact/hooks'
 import { Link } from 'wouter'
 
 import { HoverPreview } from '../player/hover-preview'
@@ -147,6 +148,7 @@ export const shortsTileStyle = css`
 
 /** One vertical tile that opens the Shorts player, as youtube.com draws a Short in a grid or a shelf. */
 export const ShortsTile = ({ short }: { short: VideoCardData }) => {
+  const titleId = useId()
   const href = shortsHrefFor(short.id)
   const state: ShortsLinkState | undefined = short.shortsSequence ? { sequence: short.shortsSequence } : undefined
   const views = formatViews(short.viewCount)
@@ -165,6 +167,9 @@ export const ShortsTile = ({ short }: { short: VideoCardData }) => {
       css={shortsTileStyle}
       className='tile'
       style={hover.tintStyle}
+      data-kb-card='true'
+      data-kb-card-key={`short:${short.id}`}
+      aria-labelledby={titleId}
       {...hover.handlers}
     >
       <div className='thumb-wrap' {...preview.containerProps}>
@@ -198,7 +203,7 @@ export const ShortsTile = ({ short }: { short: VideoCardData }) => {
       </div>
       <div className='details'>
         <h3 className='title'>
-          <Link href={href} state={state}>{short.title}</Link>
+          <Link id={titleId} href={href} state={state} data-kb-card-primary='true'>{short.title}</Link>
         </h3>
         {views ? <div className='views'>{views}</div> : undefined}
         <VideoCardMenu videoId={short.id} title={short.title} iconSize={24} short class='more-menu' />

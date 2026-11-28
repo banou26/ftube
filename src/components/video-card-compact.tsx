@@ -3,7 +3,7 @@ import type { TargetedPointerEvent } from 'preact'
 import type { VideoCardData, WatchContext } from './video-card'
 
 import { css } from '@emotion/react'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useId, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
 import { usePrefetchOnIntent } from '../player/prefetch'
@@ -197,6 +197,7 @@ const style = css`
 `
 
 export const VideoCardCompact = ({ video, context, recommendable }: { video: VideoCardData, context?: WatchContext, recommendable?: boolean }) => {
+  const titleId = useId()
   const watchHref = watchHrefFor(video.id, context)
   const duration = formatDuration(video.durationSeconds)
   const progress = resumePercent(video.progressPercent)
@@ -211,6 +212,9 @@ export const VideoCardCompact = ({ video, context, recommendable }: { video: Vid
     <article
       css={style}
       style={cardHoverStyle(hoverTint)}
+      data-kb-card='true'
+      data-kb-card-key={`video:${video.id}`}
+      aria-labelledby={titleId}
       onPointerEnter={(event: TargetedPointerEvent<HTMLElement>) => {
         prefetch.onPointerEnter()
         if (event.pointerType === 'mouse' || event.pointerType === 'pen') setTintRequested(true)
@@ -241,7 +245,7 @@ export const VideoCardCompact = ({ video, context, recommendable }: { video: Vid
       </Link>
       <div className='text'>
         <h3 className='title'>
-          <Link href={watchHref}>{video.title}</Link>
+          <Link id={titleId} href={watchHref} data-kb-card-primary='true'>{video.title}</Link>
         </h3>
         {rowByline(video) === 'names'
           ? (

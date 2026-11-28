@@ -3,7 +3,7 @@ import type { TargetedPointerEvent } from 'preact'
 
 import { css } from '@emotion/react'
 import { ChevronDown, ListVideo, SlidersHorizontal, X } from 'lucide-react'
-import { useCallback, useState } from 'preact/hooks'
+import { useCallback, useId, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 import { Link, useSearch } from 'wouter'
 
@@ -810,6 +810,7 @@ const ResultPlaceholder = () => (
 )
 
 const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, showDuration?: boolean }) => {
+  const titleId = useId()
   // youtube.com mounts a player only on a row that carries its inline playback params
   const playerParams = row.isUpcoming !== true ? row.inlinePlayerParams ?? undefined : undefined
   const prefetch = usePrefetchOnIntent(row.id, playerParams)
@@ -825,6 +826,9 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
   return (
     <article
       className='result'
+      data-kb-card='true'
+      data-kb-card-key={`video:${row.id}`}
+      aria-labelledby={titleId}
       onPointerEnter={(event: TargetedPointerEvent<HTMLElement>) => {
         if (!playerParams) prefetch.onPointerEnter()
         if (event.pointerType === 'mouse') setHovered(true)
@@ -859,7 +863,7 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
       <div className='info'>
         <div className='title-row'>
           <h2 className='title'>
-            <Link href={watchHref} state={state}>{row.title}</Link>
+            <Link id={titleId} href={watchHref} state={state} data-kb-card-primary='true'>{row.title}</Link>
           </h2>
           <VideoCardMenu
             videoId={row.id}
@@ -955,6 +959,7 @@ const ResultShelf = ({ shelf, showDuration }: { shelf: ShelfResult, showDuration
 }
 
 const SearchPage = () => {
+  const pageId = useId()
   const params = searchParams(useSearch())
   const hideShorts = useSetting('hideShorts')
   const feedSettings = useFeedViewSettings()
@@ -1075,8 +1080,15 @@ const SearchPage = () => {
             if (row.__typename === 'SearchCard') return <SearchCard key={rowKey(row)} card={row} />
             if (row.__typename === 'SearchShelf') return <ResultShelf key={rowKey(row)} shelf={row} showDuration={feedSettings.showDuration} />
             if (row.__typename === 'Channel') {
+              const titleId = `${pageId}-ch-${row.id}`
               return (
-                <article className='result channel-row' key={rowKey(row)}>
+                <article
+                  className='result channel-row'
+                  key={rowKey(row)}
+                  data-kb-card='true'
+                  data-kb-card-key={`channel:${row.id}`}
+                  aria-labelledby={titleId}
+                >
                   <Link href={`/channel/${row.id}`} className='channel-avatar' tabIndex={-1} aria-hidden='true'>
                     {row.avatar
                       ? <Thumbnail src={row.avatar} />
@@ -1084,7 +1096,7 @@ const SearchPage = () => {
                   </Link>
                   <div>
                     <h2 className='channel-name'>
-                      <Link href={`/channel/${row.id}`}>{row.name}<VerifiedBadge channel={row} /></Link>
+                      <Link id={titleId} href={`/channel/${row.id}`} data-kb-card-primary='true'>{row.name}<VerifiedBadge channel={row} /></Link>
                     </h2>
                     <div className='meta'>
                       {[row.handle, row.subscriberCountText, row.videoCountText].filter(Boolean).join(' • ')}
@@ -1108,8 +1120,15 @@ const SearchPage = () => {
 
             if (row.__typename === 'Playlist') {
               const href = playlistHrefFor(row.id)
+              const titleId = `${pageId}-pl-${row.id}`
               return (
-                <article className='result' key={rowKey(row)}>
+                <article
+                  className='result'
+                  key={rowKey(row)}
+                  data-kb-card='true'
+                  data-kb-card-key={`playlist:${row.id}`}
+                  aria-labelledby={titleId}
+                >
                   <div className='playlist-stack'>
                     <Link href={href} className='playlist-thumb' tabIndex={-1} aria-hidden='true'>
                       {row.thumbnail ? <Thumbnail src={row.thumbnail} /> : undefined}
@@ -1125,7 +1144,7 @@ const SearchPage = () => {
                   </div>
                   <div className='info'>
                     <h2 className='title'>
-                      <Link href={href}>{row.title}</Link>
+                      <Link id={titleId} href={href} data-kb-card-primary='true'>{row.title}</Link>
                     </h2>
                     {row.channel
                       ? (

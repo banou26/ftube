@@ -115,7 +115,14 @@ export const PlaylistCard = (
   const meta = [channelName, updatedText].filter(part => part !== undefined && part !== null && part !== '')
   return (
     // One link over the whole card: an anchor inside an anchor gets flattened
-    <Link href={playlistHrefFor(id)} css={playlistCardStyle} className='card'>
+    <Link
+      href={playlistHrefFor(id)}
+      css={playlistCardStyle}
+      className='card'
+      data-kb-card='true'
+      data-kb-card-key={`playlist:${id}`}
+      data-kb-card-primary='true'
+    >
       <div className='cover-stack'>
         <div className='cover'>
           {thumbnail

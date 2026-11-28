@@ -2,13 +2,15 @@ import type { FunctionComponent } from 'preact'
 
 import { css } from '@emotion/react'
 import { ChevronDown, ChevronRight, ChevronUp, CircleUserRound, Clapperboard, Clock, Download, Gamepad2, History, House, Layers, ListVideo, LockKeyholeOpen, Menu, Music2, Newspaper, Radio, Scissors, SquarePlay, SquareUser, ThumbsUp, Trophy, TvMinimalPlay } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 import { Link, useLocation, useSearch } from 'wouter'
 
 import { gql } from '../generated'
 import { groupHrefFor, groupTreeOrder, useGroups } from '../groups/store'
 import { checkGroups, useGroupSyncStatus } from '../groups/sync-live'
+import Keycaps from '../navigation/keycaps'
+import { chordForRoute, spokenShortcut } from '../navigation/spatial'
 import { warmShaka } from '../player/prefetch'
 import { atHandle, useSession } from '../session'
 import { useSetting } from '../settings'
@@ -84,20 +86,29 @@ const isActive = (match: string | undefined, path: string, search: string, exact
   return exact ? current === match : current === match || current.startsWith(`${match}/`)
 }
 
-const GuideLink = ({ entry }: { entry: GuideEntry }) => {
+const GuideLink = ({ entry, showKeycaps = false }: { entry: GuideEntry, showKeycaps?: boolean }) => {
   const [path] = useLocation()
   const search = useSearch()
+  const kbNav = useSetting('keyboardNavigation')
+  const descId = useId()
   const active = isActive(entry.match, path, search, entry.exact)
+  const chord = kbNav ? chordForRoute(entry.href) : undefined
   return (
-    <Link
-      href={entry.href}
-      className={active ? 'item active' : 'item'}
-      aria-current={active ? 'page' : undefined}
-      onPointerDown={entry.href === '/shorts' ? () => { void warmShaka().catch(() => {}) } : undefined}
-    >
-      <entry.Icon size={24} strokeWidth={active ? 2.25 : 1.5} />
-      <span className='label'>{entry.label}</span>
-    </Link>
+    <>
+      <Link
+        href={entry.href}
+        className={active ? 'item active' : 'item'}
+        aria-current={active ? 'page' : undefined}
+        aria-keyshortcuts={chord?.ariaKeyShortcuts}
+        aria-describedby={chord ? descId : undefined}
+        onPointerDown={entry.href === '/shorts' ? () => { void warmShaka().catch(() => {}) } : undefined}
+      >
+        <entry.Icon size={24} strokeWidth={active ? 2.25 : 1.5} />
+        <span className='label'>{entry.label}</span>
+        {chord && showKeycaps ? <Keycaps keys={chord.keys} dataHint={chord.shortcut} class='guide-kbd' /> : undefined}
+      </Link>
+      {chord ? <span id={descId} className='sr-only'>Shortcut: {spokenShortcut(chord.keys)}</span> : undefined}
+    </>
   )
 }
 
@@ -124,6 +135,9 @@ const SubscriptionRail = () => {
     if (data?.subscribedChannels) reconcileSeenSubscriptions(data.subscribedChannels)
   }, [data])
 
+  const kbNav = useSetting('keyboardNavigation')
+  const subDescId = useId()
+  const subChord = kbNav ? chordForRoute('/feed/subscriptions') : undefined
   const sorted = sortGuideSubscriptions(channels)
   const visible = expanded ? sorted : sorted.slice(0, SUBSCRIPTIONS_COLLAPSED_LIMIT)
   const subscriptionsActive = isActive('/feed/subscriptions', path, '')
@@ -132,12 +146,21 @@ const SubscriptionRail = () => {
     <div className='section'>
       <Link
         href='/feed/subscriptions'
-        className={subscriptionsActive ? 'section-title section-link active' : 'section-title section-link'}
+        className={[
+          'section-title',
+          'section-link',
+          subChord ? 'with-kb-hints' : undefined,
+          subscriptionsActive ? 'active' : undefined,
+        ].filter(Boolean).join(' ')}
         aria-current={subscriptionsActive ? 'page' : undefined}
+        aria-keyshortcuts={subChord?.ariaKeyShortcuts}
+        aria-describedby={subChord ? subDescId : undefined}
       >
         Subscriptions
         <ChevronRight size={20} strokeWidth={1.5} />
+        {subChord ? <Keycaps keys={subChord.keys} dataHint={subChord.shortcut} class='guide-kbd' /> : undefined}
       </Link>
+      {subChord ? <span id={subDescId} className='sr-only'>Shortcut: {spokenShortcut(subChord.keys)}</span> : undefined}
       {visible.map(channel => {
         const channelHref = `/channel/${channel.id}`
         const href = channel.isLive && channel.liveVideoId
@@ -288,6 +311,9 @@ type YouGuideEntry = GuideEntry & { collapsible: boolean }
 const YouSection = ({ handle }: { handle?: string }) => {
   const [path] = useLocation()
   const [expanded, setExpanded] = useState(false)
+  const kbNav = useSetting('keyboardNavigation')
+  const youDescId = useId()
+  const youChord = kbNav ? chordForRoute(YOU_ENTRY.href) : undefined
   const active = isActive(YOU_ENTRY.match, path, '')
   const channelBase = handle ? `/channel/${atHandle(handle)}` : '/account'
   const entries: YouGuideEntry[] = [
@@ -307,13 +333,22 @@ const YouSection = ({ handle }: { handle?: string }) => {
     <div className='section'>
       <Link
         href={YOU_ENTRY.href}
-        className={active ? 'section-title section-link active' : 'section-title section-link'}
+        className={[
+          'section-title',
+          'section-link',
+          youChord ? 'with-kb-hints' : undefined,
+          active ? 'active' : undefined,
+        ].filter(Boolean).join(' ')}
         aria-current={active ? 'page' : undefined}
+        aria-keyshortcuts={youChord?.ariaKeyShortcuts}
+        aria-describedby={youChord ? youDescId : undefined}
       >
         You
         <ChevronRight size={20} strokeWidth={1.5} />
+        {youChord ? <Keycaps keys={youChord.keys} dataHint={youChord.shortcut} class='guide-kbd' /> : undefined}
       </Link>
-      {visible.map(entry => <GuideLink key={entry.label} entry={entry} />)}
+      {youChord ? <span id={youDescId} className='sr-only'>Shortcut: {spokenShortcut(youChord.keys)}</span> : undefined}
+      {visible.map(entry => <GuideLink key={entry.label} entry={entry} showKeycaps />)}
       <button
         type='button'
         className='item show-toggle'
@@ -356,6 +391,14 @@ const sectionsStyle = css`
     transition: background 0.15s ease;
   }
 
+  .section-link.with-kb-hints {
+    width: 100%;
+  }
+
+  .guide-kbd {
+    margin-left: auto;
+  }
+
   .section-toggle {
     border: none;
     background: transparent;
@@ -396,6 +439,12 @@ const sectionsStyle = css`
 
   .item svg {
     flex: none;
+  }
+
+  .item .label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .emoji {
@@ -570,8 +619,8 @@ const GuideSections = () => {
   return (
     <div css={sectionsStyle}>
       <div className='section'>
-        {topEntries.map(entry => <GuideLink key={entry.label} entry={entry} />)}
-        {signedOut ? SIGNED_OUT_ENTRIES.map(entry => <GuideLink key={entry.label} entry={entry} />) : undefined}
+        {topEntries.map(entry => <GuideLink key={entry.label} entry={entry} showKeycaps />)}
+        {signedOut ? SIGNED_OUT_ENTRIES.map(entry => <GuideLink key={entry.label} entry={entry} showKeycaps />) : undefined}
       </div>
       {signedOut
         ? (

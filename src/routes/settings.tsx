@@ -4,6 +4,7 @@ import type { QualityPreference, Settings, ThemePreference } from '../settings'
 import type { CustomizationTabId, SettingsSectionId } from './settings-sections'
 
 import { css } from '@emotion/react'
+import { createPortal } from 'preact/compat'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Link, useLocation, useSearch } from 'wouter'
 
@@ -33,6 +34,10 @@ import {
 import { getSleepTimer, setSleepTimer, SLEEP_MINUTES, sleepDuration, subscribeSleepTimer } from '../player/sleep-timer'
 import { SpeedPicker } from '../player/speed-picker'
 import { SPONSORBLOCK_URL } from '../player/sponsorblock'
+import Keycaps from '../navigation/keycaps'
+import { GLOBAL_SHORTCUTS } from '../navigation/spatial'
+import { getFullscreenElement } from '../player/fullscreen'
+import { ShortcutsDialog } from '../player/shortcuts'
 import { THEATER_MODES } from '../player/theater'
 import { atHandle, useSession } from '../session'
 import { getSettings, subscribeSettings, updateSettings } from '../settings'
@@ -294,6 +299,7 @@ const page = css`
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    gap: 0.8rem;
     height: 3.4rem;
     padding: 0 1.4rem;
     border: none;
@@ -590,6 +596,7 @@ export const SettingsPage = () => {
   const dismissed = useDismissed()
   const feedSettings = useFeedViewSettings()
   const session = useSession()
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const dismissedCount = dismissed.videos.size + dismissed.channels.size
 
   useEffect(() => subscribeSettings(setSettings), [])
@@ -849,6 +856,20 @@ export const SettingsPage = () => {
                       checked={settings.keyboardNavigation}
                       onChange={() => set({ keyboardNavigation: !settings.keyboardNavigation })}
                     />
+                  </div>
+                  <div className='row'>
+                    <div className='row-label'>View all navigation and player shortcuts</div>
+                    <button
+                      type='button'
+                      className='action-pill'
+                      aria-keyshortcuts={GLOBAL_SHORTCUTS.shortcutsDialog.ariaKeyShortcuts}
+                      onClick={() => setShortcutsOpen(true)}
+                    >
+                      Keyboard shortcuts
+                      {settings.keyboardNavigation
+                        ? <Keycaps keys={GLOBAL_SHORTCUTS.shortcutsDialog.keys} dataHint='shortcuts' />
+                        : undefined}
+                    </button>
                   </div>
                 </div>
               </div>
@@ -1485,6 +1506,7 @@ export const SettingsPage = () => {
                     )}
         </ErrorBoundary>
       </section>
+      {shortcutsOpen ? createPortal(<ShortcutsDialog onClose={() => setShortcutsOpen(false)} />, getFullscreenElement() ?? document.body) : undefined}
     </main>
   )
 }

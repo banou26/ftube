@@ -4,7 +4,7 @@ import type { CollaborationData } from './byline'
 
 import { css } from '@emotion/react'
 import { Ban, Check, ChevronLeft, CircleMinus, Clock, Download, EllipsisVertical, ListPlus, ListVideo, Share2 } from 'lucide-react'
-import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useMutation, useQuery, useClient } from 'urql'
 import { Link } from 'wouter'
 
@@ -844,6 +844,7 @@ export const VideoCard = (
   const hasMeta = Boolean(video.viewCount || video.publishedText)
   const hasSubline = hasNames || hasChannel || hasMeta
   const articleRef = useRef<HTMLElement>(null)
+  const titleId = useId()
   const duration = showDuration ? formatDuration(video.durationSeconds) : undefined
   const inlineDescription = normalizeDescriptionText(video.descriptionSnippet) || normalizeDescriptionText(video.description)
   const lazyDescription = useVideoDescription(
@@ -879,6 +880,9 @@ export const VideoCard = (
       css={style}
       className={classes || undefined}
       style={hover.tintStyle}
+      data-kb-card='true'
+      data-kb-card-key={`video:${video.id}`}
+      aria-labelledby={titleId}
       {...hover.handlers}
     >
       <div className='thumb-wrap' {...preview.containerProps}>
@@ -950,7 +954,7 @@ export const VideoCard = (
           : undefined}
         <div className='text'>
           <h3 className='title'>
-            <Link href={watchHref} state={state}>{video.title}</Link>
+            <Link id={titleId} href={watchHref} state={state} data-kb-card-primary='true'>{video.title}</Link>
           </h3>
           {/* youtube.com opens the video from a collaboration's names, and the choice of its channels from the avatars */}
           {hasSubline

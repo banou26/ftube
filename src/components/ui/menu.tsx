@@ -9,6 +9,8 @@ import { cloneElement, createContext } from 'preact'
 import { useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
+import Keycaps from '../../navigation/keycaps'
+import { consumeCardMenuReturnTarget, restoreFocusToCardStop } from '../../navigation/spatial'
 import { Popup, useDismiss } from './popup'
 
 type IconComponent = FunctionComponent<{ size?: number, strokeWidth?: number }>
@@ -173,7 +175,9 @@ export const Menu = (
 
   const close = useCallback(() => {
     change(false)
-    triggerRef.current?.focus()
+    const cardTarget = consumeCardMenuReturnTarget(triggerRef.current)
+    if (cardTarget) restoreFocusToCardStop(cardTarget)
+    else triggerRef.current?.focus()
   }, [change])
 
   useLayoutEffect(() => {
@@ -309,10 +313,13 @@ const itemStyle = css`
  * checked, as youtube.com's player menu draws Loop, and without one its box is the icon.
  */
 export const MenuItem = (
-  { icon: Icon, label, detail, checked, disabled, trailingIcon: TrailingIcon, closeOnSelect, onSelect, href, ariaLabel }: {
+  { icon: Icon, label, detail, shortcutKeys, shortcutHint, ariaKeyShortcuts, checked, disabled, trailingIcon: TrailingIcon, closeOnSelect, onSelect, href, ariaLabel }: {
     icon?: IconComponent
     label: ComponentChildren
     detail?: string
+    shortcutKeys?: readonly string[]
+    shortcutHint?: string
+    ariaKeyShortcuts?: string
     checked?: boolean
     disabled?: boolean
     trailingIcon?: IconComponent
@@ -331,6 +338,7 @@ export const MenuItem = (
         : checked === undefined ? undefined : checked ? <SquareCheck size={20} strokeWidth={1.5} /> : <Square size={20} strokeWidth={1.5} />}
       <span className='label'>{label}</span>
       {detail ? <span className='detail'>{detail}</span> : undefined}
+      {shortcutKeys?.length ? <Keycaps keys={shortcutKeys} dataHint={shortcutHint} /> : undefined}
       {TrailingIcon ? <TrailingIcon size={16} strokeWidth={1.5} /> : undefined}
       {Icon && checked ? <Check size={20} strokeWidth={1.5} /> : undefined}
     </>
@@ -346,6 +354,7 @@ export const MenuItem = (
         role='menuitem'
         tabIndex={-1}
         aria-label={accessibleLabel}
+        aria-keyshortcuts={ariaKeyShortcuts}
         data-menu-label={menuLabel}
         onKeyDown={(event: KeyboardEvent) => {
           if (event.key === ' ') {
@@ -373,6 +382,7 @@ export const MenuItem = (
       aria-disabled={disabled ? 'true' : undefined}
       tabIndex={-1}
       aria-label={accessibleLabel}
+      aria-keyshortcuts={ariaKeyShortcuts}
       data-menu-label={menuLabel}
       onClick={() => {
         if (disabled) return

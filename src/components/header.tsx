@@ -17,6 +17,8 @@ import { MOBILE_SEARCH_MAX_WIDTH, registerHeaderSearchFocus, setMobileSearchOpen
 import { NotificationsMenu } from './notifications-menu'
 import { PartyWidget } from './party-widget'
 import { splitSuggestion } from './suggestion'
+import Keycaps from '../navigation/keycaps'
+import { GLOBAL_SHORTCUTS } from '../navigation/spatial'
 import { useSession } from '../session'
 import { useSetting } from '../settings'
 import { signIn } from '../sign-in'
@@ -157,6 +159,27 @@ const style = css`
   .back,
   .open-search {
     display: none;
+    position: relative;
+  }
+
+  .open-search-kbd {
+    position: absolute;
+    right: 0.25rem;
+    bottom: 0.25rem;
+    padding: 0 0.28rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 0.35rem;
+    background: var(--bg-base);
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 0.95rem;
+    font-weight: 600;
+    line-height: 1.25;
+    pointer-events: none;
+  }
+
+  .search-shortcut {
+    margin-right: 0.4rem;
   }
 
   .search {
@@ -484,6 +507,7 @@ export const Header = ({ onMenu, onSkip }: { onMenu?: () => void, onSkip?: () =>
   const [location, navigate] = useLocation()
   const search = useSearch()
   const ambientMode = useSetting('ambientMode')
+  const kbNav = useSetting('keyboardNavigation')
   const isAmbientRoute = location === '/watch' || location === '/shorts' || location.startsWith('/shorts/')
   const [atTop, setAtTop] = useState(() => typeof window === 'undefined' || window.scrollY <= 4)
   const headerRef = useRef<HTMLElement>(null)
@@ -491,6 +515,7 @@ export const Header = ({ onMenu, onSkip }: { onMenu?: () => void, onSkip?: () =>
   const [typed, setTyped] = useState<string | undefined>(undefined)
   const [debounced, setDebounced] = useState('')
   const [suggestOpen, setSuggestOpen] = useState(false)
+  const [searchFocused, setSearchFocused] = useState(false)
   const [activeSuggestion, setActiveSuggestion] = useState(-1)
   const searchOpen = useMobileSearchOpen()
   const [engineReady, setEngineReady] = useState(() => document.documentElement.dataset.engine === 'ready')
@@ -671,6 +696,7 @@ export const Header = ({ onMenu, onSkip }: { onMenu?: () => void, onSkip?: () =>
             type='text'
             placeholder='Search'
             aria-label='Search'
+            aria-keyshortcuts={kbNav ? GLOBAL_SHORTCUTS.search.ariaKeyShortcuts : undefined}
             defaultValue={currentQuery}
             autoComplete='off'
             role='combobox'
@@ -683,11 +709,20 @@ export const Header = ({ onMenu, onSkip }: { onMenu?: () => void, onSkip?: () =>
               setSuggestOpen(true)
               setActiveSuggestion(-1)
             }}
-            onFocus={() => setSuggestOpen(true)}
+            onFocus={() => {
+              setSuggestOpen(true)
+              setSearchFocused(true)
+            }}
             /* a blur that lands on a suggestion would close the list before the click resolves, so the commit runs on pointerdown below */
-            onBlur={() => setTimeout(() => setSuggestOpen(false), 120)}
+            onBlur={() => {
+              setSearchFocused(false)
+              setTimeout(() => setSuggestOpen(false), 120)
+            }}
             onKeyDown={onSearchKeyDown}
           />
+          {kbNav && !searchFocused && !(typed ?? currentQuery)
+            ? <Keycaps keys={GLOBAL_SHORTCUTS.search.keys} dataHint='search' class='search-shortcut' />
+            : undefined}
           <button type='button' className='clear' aria-label='Clear search query' onClick={onClear}>
             <X size={24} strokeWidth={1.5} />
           </button>
@@ -737,8 +772,15 @@ export const Header = ({ onMenu, onSkip }: { onMenu?: () => void, onSkip?: () =>
             : undefined}
         </div>
       </form>
-      <button type='button' className='icon-button open-search' aria-label='Search' onClick={() => setMobileSearchOpen(true)}>
+      <button
+        type='button'
+        className='icon-button open-search'
+        aria-label='Search'
+        aria-keyshortcuts={kbNav ? GLOBAL_SHORTCUTS.search.ariaKeyShortcuts : undefined}
+        onClick={() => setMobileSearchOpen(true)}
+      >
         <Search size={24} strokeWidth={1.5} />
+        {kbNav ? <kbd className='open-search-kbd' aria-hidden='true' data-kb-nav-hint='search'>/</kbd> : undefined}
       </button>
       <div className='end'>
         {/* renders nothing at all with the extension installed, or once declined */}

@@ -206,9 +206,19 @@ const globalStyles = css`
     list-style: none;
   }
 
+  [data-kb-card='true'] {
+    scroll-margin-top: calc(var(--header-height) + 6.4rem);
+    scroll-margin-bottom: 2.4rem;
+    scroll-margin-inline: 2.4rem;
+    border-radius: 1.2rem;
+  }
+
   [data-kb-nav-focus='true'] {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+    scroll-margin-top: calc(var(--header-height) + 6.4rem);
+    scroll-margin-bottom: 2.4rem;
+    scroll-margin-inline: 2.4rem;
   }
 `
 

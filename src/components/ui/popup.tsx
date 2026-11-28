@@ -7,6 +7,7 @@ import { createPortal } from 'preact/compat'
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import { Link } from 'wouter'
 
+import { consumeCardMenuReturnTarget, restoreFocusToCardStop } from '../../navigation/spatial'
 import { getFullscreenElement } from '../../player/fullscreen'
 
 /**
@@ -27,6 +28,7 @@ export const useDismiss = (
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node
       if (rootRef.current?.contains(target) || panelRef?.current?.contains(target)) return
+      consumeCardMenuReturnTarget(triggerRef?.current)
       onClose()
     }
     const onKeyDown = (event: KeyboardEvent) => {
@@ -36,7 +38,11 @@ export const useDismiss = (
         && Boolean(rootRef.current?.contains(active) || panelRef?.current?.contains(active))
       event.stopPropagation()
       onClose()
-      if (inside) triggerRef?.current?.focus()
+      if (inside) {
+        const cardTarget = consumeCardMenuReturnTarget(triggerRef?.current)
+        if (cardTarget) restoreFocusToCardStop(cardTarget)
+        else triggerRef?.current?.focus()
+      }
     }
     document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)

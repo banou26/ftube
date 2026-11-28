@@ -277,7 +277,13 @@ export const SearchCard = ({ card }: { card: SearchCardData }) => {
             <Rail label={`${channel.name} videos`} count={videos.length + (mix ? 1 : 0)}>
               {mix && mixHref
                 ? (
-                  <Link href={mixHref} className='card-tile'>
+                  <Link
+                    href={mixHref}
+                    className='card-tile'
+                    data-kb-card='true'
+                    data-kb-card-key={`mix:${mix.id}`}
+                    data-kb-card-primary='true'
+                  >
                     <span className='card-mix-thumb'>
                       {mix.thumbnail ? <Thumbnail src={mix.thumbnail} /> : undefined}
                       <span className='card-mix-badge'>

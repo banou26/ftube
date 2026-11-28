@@ -2,19 +2,38 @@ import type { RefObject } from 'preact'
 import type { KeyboardChordSpec, NavCandidate, NavDirection } from './spatial'
 
 import { css } from '@emotion/react'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
+import { useSearch } from 'wouter'
 
+import { cameBack } from '../back-navigation'
 import { useSetting } from '../settings'
-import { findSpatialTarget, KEYBOARD_NAV_CHORDS } from './spatial'
+import {
+  availableChordsFor,
+  cleanupTransientTabIndex,
+  clearCardBackRestore,
+  findSpatialTarget,
+  GLOBAL_SHORTCUTS,
+  hasOpenOverlay,
+  isElementVisible,
+  isTypingElement,
+  KB_CARD_ATTR,
+  KB_CARD_KEY_ATTR,
+  KB_CARD_PRIMARY_ATTR,
+  KB_NAV_FOCUS_ATTR,
+  KEYBOARD_NAV_CHORDS,
+  peekCardBackRestore,
+  prepareTransientFocusable,
+  recordCardBackRestore,
+  setCardMenuReturnTarget,
+} from './spatial'
 
-export { findSpatialTarget, KEYBOARD_NAV_CHORDS }
+export { findSpatialTarget, KB_NAV_FOCUS_ATTR, KEYBOARD_NAV_CHORDS }
 export type { KeyboardChordSpec, NavCandidate, NavDirection }
 
-export const KB_NAV_FOCUS_ATTR = 'data-kb-nav-focus'
-const CHORD_TIMEOUT_MS = 1_200
+const CHORD_TIMEOUT_MS = 2_500
+const BACK_RESTORE_TIMEOUT_MS = 4_000
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-const NON_TEXT_INPUT_TYPES = new Set(['checkbox', 'radio', 'button', 'submit', 'reset'])
 const WATCH_PLAYBACK_KEYS = new Set([
   ' ',
   'k',
@@ -39,34 +58,11 @@ const WATCH_PLAYBACK_KEYS = new Set([
   'N',
   'P',
 ])
-
-const isTypingElement = (target: EventTarget | null): boolean => {
-  if (!(target instanceof HTMLElement)) return false
-  if (target.isContentEditable) return true
-  if (target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') return true
-  if (target.tagName === 'INPUT') {
-    const inputType = (target as HTMLInputElement).type.toLowerCase()
-    if (inputType === 'range') return true
-    return !NON_TEXT_INPUT_TYPES.has(inputType)
-  }
-  return false
-}
-
+const MODIFIER_ONLY_KEYS = new Set(['Shift', 'Control', 'Meta', 'Alt', 'CapsLock', 'NumLock', 'ScrollLock', 'Dead'])
 const CUSTOM_ARROW_CONTROL_SELECTOR = '[role="slider"], [role="tablist"], [role="radiogroup"], [role="grid"], [role="separator"]'
 
 const isOwnedArrowControl = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement && Boolean(target.closest(CUSTOM_ARROW_CONTROL_SELECTOR))
-
-const isElementVisible = (element: HTMLElement): boolean => {
-  if (element.closest('[aria-hidden="true"]')) return false
-  const rect = element.getBoundingClientRect()
-  if (rect.width < 4 || rect.height < 4) return false
-  if (typeof element.checkVisibility === 'function') {
-    return element.checkVisibility({ visibilityProperty: true })
-  }
-  const style = getComputedStyle(element)
-  return style.visibility !== 'hidden' && style.display !== 'none'
-}
 
 const isFocusableCandidate = (element: HTMLElement): boolean => {
   if (element.tabIndex < 0) return false
@@ -74,16 +70,36 @@ const isFocusableCandidate = (element: HTMLElement): boolean => {
   return isElementVisible(element)
 }
 
-const hasOpenOverlay = (): boolean => {
-  for (const node of document.querySelectorAll<HTMLElement>('[role="dialog"], [role="menu"], [role="listbox"]')) {
-    if (isElementVisible(node)) return true
-  }
-  return false
-}
-
 const isFullscreenActive = (): boolean => {
   const webkitDoc = document as Document & { webkitFullscreenElement?: Element | null }
   return Boolean(document.fullscreenElement ?? webkitDoc.webkitFullscreenElement)
+}
+
+const isWatchRoute = (path: string): boolean => path.startsWith('/watch')
+const isShortsRoute = (path: string): boolean => path === '/shorts' || path.startsWith('/shorts/')
+
+const currentRouteUrl = (): string => `${window.location.pathname}${window.location.search}`
+
+const toRouteUrl = (pathname: string, search: string): string => {
+  if (!search) return pathname
+  return search.startsWith('?') ? `${pathname}${search}` : `${pathname}?${search}`
+}
+
+const findVisiblePlayerRoot = (): HTMLElement | null => {
+  for (const node of document.querySelectorAll<HTMLElement>('[data-player-root]')) {
+    if (isElementVisible(node)) return node
+  }
+  return null
+}
+
+const toNavRect = (element: HTMLElement) => {
+  const rect = element.getBoundingClientRect()
+  return {
+    left: rect.left,
+    top: rect.top,
+    right: rect.right,
+    bottom: rect.bottom,
+  }
 }
 
 const collectFocusableCandidates = (
@@ -91,21 +107,46 @@ const collectFocusableCandidates = (
   excludeContainer?: Element | null,
 ): NavCandidate<HTMLElement>[] => {
   const candidates: NavCandidate<HTMLElement>[] = []
-  for (const node of root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)) {
+  const selector = `${FOCUSABLE_SELECTOR}, [${KB_CARD_ATTR}="true"]`
+  for (const node of root.querySelectorAll<HTMLElement>(selector)) {
     if (excludeContainer?.contains(node)) continue
+    if (node.hasAttribute(KB_CARD_ATTR)) {
+      if (!isElementVisible(node)) continue
+      candidates.push({ item: node, rect: toNavRect(node) })
+      continue
+    }
+    const ownerCard = node.closest<HTMLElement>(`[${KB_CARD_ATTR}="true"]`)
+    if (ownerCard && ownerCard !== root) continue
     if (!isFocusableCandidate(node)) continue
-    const rect = node.getBoundingClientRect()
-    candidates.push({
-      item: node,
-      rect: {
-        left: rect.left,
-        top: rect.top,
-        right: rect.right,
-        bottom: rect.bottom,
-      },
-    })
+    candidates.push({ item: node, rect: toNavRect(node) })
   }
   return candidates
+}
+
+const resolveActiveNavigationElement = (active: HTMLElement | null): HTMLElement | null => {
+  if (!active) return null
+  if (active.hasAttribute(KB_CARD_ATTR)) return active
+  return active.closest<HTMLElement>(`[${KB_CARD_ATTR}="true"]`) ?? active
+}
+
+const findCardPrimaryLink = (card: HTMLElement): HTMLAnchorElement | null =>
+  card.querySelector<HTMLAnchorElement>(`[${KB_CARD_PRIMARY_ATTR}="true"]`)
+  ?? card.querySelector<HTMLAnchorElement>('h3.title a[href], h2.title a[href]')
+  ?? card.querySelector<HTMLAnchorElement>('a[href]:not([aria-hidden="true"])')
+
+const findMatchingCard = (cardKey: string): HTMLElement | null => {
+  for (const node of document.querySelectorAll<HTMLElement>(`[${KB_CARD_ATTR}="true"][${KB_CARD_KEY_ATTR}]`)) {
+    if (node.getAttribute(KB_CARD_KEY_ATTR) === cardKey && isElementVisible(node)) return node
+  }
+  return null
+}
+
+const directionForKey = (key: string, allowLetters: boolean): NavDirection | undefined => {
+  if (key === 'ArrowLeft' || (allowLetters && key === 'h')) return 'left'
+  if (key === 'ArrowDown' || (allowLetters && key === 'j')) return 'down'
+  if (key === 'ArrowUp' || (allowLetters && key === 'k')) return 'up'
+  if (key === 'ArrowRight' || (allowLetters && key === 'l')) return 'right'
+  return undefined
 }
 
 const chordStyle = css`
@@ -113,43 +154,122 @@ const chordStyle = css`
   right: 1.6rem;
   bottom: 1.6rem;
   z-index: calc(var(--z-toast, 2400) - 10);
-  display: inline-flex;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0.6rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  max-width: min(38rem, calc(100vw - 3.2rem));
+  max-height: calc(100vh - 3.2rem);
+  overflow-y: auto;
+  padding: 1rem 1.2rem;
   border: 1px solid var(--border-strong);
-  border-radius: 0.8rem;
+  border-radius: 1rem;
   background: var(--bg-menu);
   color: var(--text-primary);
-  font-size: 1.3rem;
-  font-weight: 500;
   box-shadow: var(--shadow-menu);
-  pointer-events: none;
+  font-size: 1.3rem;
+  line-height: 1.8rem;
+
+  .chord-header {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-weight: 600;
+  }
+
+  .chord-cancel {
+    margin-left: auto;
+    font-size: 1.15rem;
+    font-weight: 400;
+    color: var(--text-secondary);
+  }
+
+  .chord-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.4rem 1.4rem;
+  }
+
+  @media (max-width: 420px) {
+    .chord-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .chord-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.8rem;
+    min-width: 0;
+  }
+
+  .chord-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-secondary);
+  }
 
   kbd {
-    padding: 0.1rem 0.5rem;
-    border: 1px solid var(--border);
+    flex: none;
+    min-width: 1.9rem;
+    height: 2rem;
+    padding: 0 0.5rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border-strong);
     border-radius: 0.4rem;
     background: var(--bg-chip);
-    font: inherit;
-    font-size: 1.2rem;
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 1.15rem;
+    font-weight: 600;
+    line-height: 1;
   }
 `
 
-const directionForKey = (key: string, allowHjkl: boolean): NavDirection | undefined => {
-  if (key === 'ArrowLeft') return 'left'
-  if (key === 'ArrowDown') return 'down'
-  if (key === 'ArrowUp') return 'up'
-  if (key === 'ArrowRight') return 'right'
-  if (!allowHjkl) return undefined
-  if (key === 'h') return 'left'
-  if (key === 'j') return 'down'
-  if (key === 'k') return 'up'
-  if (key === 'l') return 'right'
-  return undefined
-}
+const playerHintStyle = css`
+  position: fixed;
+  right: 1.6rem;
+  bottom: 1.6rem;
+  z-index: calc(var(--z-toast, 2400) - 20);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: calc(100vw - 3.2rem);
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.8rem;
+  background: var(--bg-menu);
+  color: var(--text-secondary);
+  box-shadow: var(--shadow-menu);
+  font-size: 1.25rem;
+  line-height: 1.6rem;
+  pointer-events: none;
 
-/** Provides opt-in spatial UI navigation, Escape-out-of-player on /watch, and `g` route chords. */
+  kbd {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.1rem 0.45rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 0.4rem;
+    background: var(--bg-chip);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 1.1rem;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+`
+
+/**
+ * Handles opt-in (`settings.keyboardNavigation`) spatial navigation, single-stop card movement (`h/j/k/l`), `g`
+ * quick-jump chords, contextual Watch `Esc` exit cue, and Back scroll/focus restoration.
+ */
 export const KeyboardNavigationHost = (
   { location, navigate, pageRef, onOpenGuide }: {
     location: string
@@ -158,57 +278,216 @@ export const KeyboardNavigationHost = (
     onOpenGuide: () => void
   },
 ) => {
+  const search = useSearch()
   const enabled = useSetting('keyboardNavigation')
+  const hideShorts = useSetting('hideShorts')
   const [pendingPrefix, setPendingPrefix] = useState<'g' | undefined>(undefined)
-  const pendingRef = useRef<'g' | undefined>(undefined)
+  const [chordHasPlayer, setChordHasPlayer] = useState(false)
+  const [showWatchEscapeHint, setShowWatchEscapeHint] = useState(false)
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const pendingRef = useRef<'g' | undefined>(undefined)
   const markedRef = useRef<HTMLElement | null>(null)
-  const latestRef = useRef({ location, navigate, onOpenGuide })
-  latestRef.current = { location, navigate, onOpenGuide }
+  const latestRef = useRef({ enabled, location, navigate, onOpenGuide, hideShorts })
+  latestRef.current = { enabled, location, navigate, onOpenGuide, hideShorts }
 
-  const clearMarkedFocus = () => {
-    markedRef.current?.removeAttribute(KB_NAV_FOCUS_ATTR)
+  const clearMarkedFocus = useCallback(() => {
+    const marked = markedRef.current
+    if (!marked) return
+    marked.removeAttribute(KB_NAV_FOCUS_ATTR)
+    cleanupTransientTabIndex(marked)
     markedRef.current = null
-  }
+  }, [])
 
-  const focusMarked = (element: HTMLElement | null) => {
+  const evaluateWatchEscapeHint = useCallback(() => {
+    if (!latestRef.current.enabled || !isWatchRoute(latestRef.current.location) || pendingRef.current !== undefined) {
+      setShowWatchEscapeHint(false)
+      return
+    }
+    if (
+      isFullscreenActive()
+      || hasOpenOverlay()
+      || Boolean(document.querySelector('[data-filmstrip="true"]'))
+      || isTypingElement(document.activeElement)
+    ) {
+      setShowWatchEscapeHint(false)
+      return
+    }
+    const playerRoot = findVisiblePlayerRoot()
+    if (!playerRoot) {
+      setShowWatchEscapeHint(false)
+      return
+    }
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const insidePlayer = !active
+      || active === document.body
+      || active === document.documentElement
+      || playerRoot.contains(active)
+    if (!insidePlayer) {
+      setShowWatchEscapeHint(false)
+      return
+    }
+    const watchScope = pageRef.current ?? document.querySelector('main') ?? document.body
+    const outerCandidates = collectFocusableCandidates(watchScope, playerRoot)
+    setShowWatchEscapeHint(outerCandidates.length > 0)
+  }, [pageRef])
+
+  const focusMarked = useCallback((element: HTMLElement | null, options: { preventScroll?: boolean } = {}) => {
     if (!element) return false
     clearMarkedFocus()
+    prepareTransientFocusable(element)
     element.setAttribute(KB_NAV_FOCUS_ATTR, 'true')
     markedRef.current = element
-    element.focus({ preventScroll: false })
-    element.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    element.focus({ preventScroll: options.preventScroll ?? false })
+    if (!options.preventScroll) {
+      element.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+    evaluateWatchEscapeHint()
     return true
-  }
+  }, [clearMarkedFocus, evaluateWatchEscapeHint])
 
-  const clearChord = () => {
+  const clearChord = useCallback(() => {
     if (timerRef.current !== undefined) {
       clearTimeout(timerRef.current)
       timerRef.current = undefined
     }
     pendingRef.current = undefined
     setPendingPrefix(undefined)
-  }
+  }, [])
+
+  // Record originating card stop & scroll position before wouter handles a card link click.
+  useEffect(() => {
+    const onClickCapture = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+      if (!(event.target instanceof Element)) return
+      const anchor = event.target.closest<HTMLAnchorElement>('a[href]')
+      if (!anchor) return
+      const href = anchor.getAttribute('href')
+      if (!href || !href.startsWith('/')) return
+      const card = anchor.closest<HTMLElement>(`[${KB_CARD_ATTR}="true"][${KB_CARD_KEY_ATTR}]`)
+      const cardKey = card?.getAttribute(KB_CARD_KEY_ATTR)
+      if (!cardKey) return
+      recordCardBackRestore(currentRouteUrl(), { cardKey, scrollY: window.scrollY })
+    }
+    document.addEventListener('click', onClickCapture, true)
+    return () => document.removeEventListener('click', onClickCapture, true)
+  }, [])
 
   useEffect(() => {
+    window.addEventListener('popstate', clearChord)
+    return () => window.removeEventListener('popstate', clearChord)
+  }, [clearChord])
+
+  // Keep contextual Watch Esc cue reactive as Watch controls/player/overlays mount or focus shifts.
+  useEffect(() => {
+    if (!enabled || !isWatchRoute(location)) {
+      setShowWatchEscapeHint(false)
+      return undefined
+    }
+    evaluateWatchEscapeHint()
+    const syncAsync = () => queueMicrotask(evaluateWatchEscapeHint)
+    const scope = pageRef.current ?? document.body
+    const observer = new MutationObserver(evaluateWatchEscapeHint)
+    observer.observe(scope, { childList: true, subtree: true })
+    document.addEventListener('fullscreenchange', evaluateWatchEscapeHint)
+    document.addEventListener('webkitfullscreenchange', evaluateWatchEscapeHint)
+    window.addEventListener('focus', evaluateWatchEscapeHint)
+    document.addEventListener('keydown', syncAsync, true)
+    return () => {
+      observer.disconnect()
+      document.removeEventListener('fullscreenchange', evaluateWatchEscapeHint)
+      document.removeEventListener('webkitfullscreenchange', evaluateWatchEscapeHint)
+      window.removeEventListener('focus', evaluateWatchEscapeHint)
+      document.removeEventListener('keydown', syncAsync, true)
+    }
+  }, [enabled, location, pageRef, evaluateWatchEscapeHint])
+
+  // Wait until both `location` and `search` match `window.location` so an intermediate `/watch` render with cleared
+  // `search` cannot clear focus or consume the back-restore snapshot before the returning feed route commits.
+  const reactRouteUrl = toRouteUrl(location, search)
+  useEffect(() => {
+    const browserUrl = currentRouteUrl()
+    if (reactRouteUrl !== browserUrl) return undefined
+
     clearMarkedFocus()
-  }, [location])
+    evaluateWatchEscapeHint()
+
+    if (!enabled || !cameBack()) return undefined
+    const pending = peekCardBackRestore(browserUrl)
+    if (!pending) return undefined
+
+    let settled = false
+    const cleanups: (() => void)[] = []
+
+    const stop = (consume: boolean) => {
+      if (settled) return
+      settled = true
+      if (consume) clearCardBackRestore(browserUrl)
+      for (const cleanup of cleanups) cleanup()
+      document.removeEventListener('pointerdown', cancelOnInput, true)
+      document.removeEventListener('keydown', cancelOnInput, true)
+      window.removeEventListener('wheel', cancelOnInput, true)
+    }
+
+    const cancelOnInput = () => stop(true)
+
+    const attempt = () => {
+      if (settled) return false
+      const target = findMatchingCard(pending.cardKey)
+      if (!target) return false
+      stop(true)
+      window.scrollTo(0, pending.scrollY)
+      focusMarked(target, { preventScroll: true })
+      const rect = target.getBoundingClientRect()
+      if (rect.bottom < 0 || rect.top > window.innerHeight) {
+        target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      }
+      return true
+    }
+
+    if (attempt()) return undefined
+
+    document.addEventListener('pointerdown', cancelOnInput, true)
+    document.addEventListener('keydown', cancelOnInput, true)
+    window.addEventListener('wheel', cancelOnInput, true)
+    const observer = new MutationObserver(() => {
+      attempt()
+    })
+    observer.observe(pageRef.current ?? document.body, { childList: true, subtree: true })
+    const frame = requestAnimationFrame(() => {
+      attempt()
+    })
+    const timer = setTimeout(() => stop(true), BACK_RESTORE_TIMEOUT_MS)
+    cleanups.push(
+      () => observer.disconnect(),
+      () => cancelAnimationFrame(frame),
+      () => clearTimeout(timer),
+    )
+
+    return () => stop(false)
+  }, [enabled, reactRouteUrl, pageRef, clearMarkedFocus, evaluateWatchEscapeHint, focusMarked])
 
   useEffect(() => {
     if (!enabled) {
       clearMarkedFocus()
       clearChord()
-      return undefined
+      setShowWatchEscapeHint(false)
+    } else {
+      evaluateWatchEscapeHint()
     }
+  }, [enabled, clearMarkedFocus, clearChord, evaluateWatchEscapeHint])
 
+  useEffect(() => {
     const startChord = () => {
       if (timerRef.current !== undefined) clearTimeout(timerRef.current)
+      setChordHasPlayer(Boolean(findVisiblePlayerRoot()))
       pendingRef.current = 'g'
       setPendingPrefix('g')
+      setShowWatchEscapeHint(false)
       timerRef.current = setTimeout(() => {
         timerRef.current = undefined
         pendingRef.current = undefined
         setPendingPrefix(undefined)
+        evaluateWatchEscapeHint()
       }, CHORD_TIMEOUT_MS)
     }
 
@@ -240,31 +519,28 @@ export const KeyboardNavigationHost = (
         return
       }
       if (spec.action === 'player') {
-        const playerRoot = document.querySelector<HTMLElement>('[data-player-root]')
+        const playerRoot = findVisiblePlayerRoot()
         if (!playerRoot) return
         const innerTarget = collectFocusableCandidates(playerRoot)[0]?.item
         if (innerTarget) {
           focusMarked(innerTarget)
           return
         }
-        if (!playerRoot.hasAttribute('tabindex')) {
-          playerRoot.tabIndex = -1
-          playerRoot.addEventListener('blur', () => playerRoot.removeAttribute('tabindex'), { once: true })
-        }
         focusMarked(playerRoot)
       }
     }
 
     const onKeyDown = (event: KeyboardEvent) => {
+      if (!latestRef.current.enabled) return
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return
       if (isFullscreenActive() || isTypingElement(event.target) || hasOpenOverlay()) return
 
       const key = event.key
       const currentPath = latestRef.current.location
-      const isWatch = currentPath.startsWith('/watch')
-      const isShorts = currentPath === '/shorts' || currentPath.startsWith('/shorts/')
+      const isWatch = isWatchRoute(currentPath)
+      const isShorts = isShortsRoute(currentPath)
       const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
-      const playerRoot = isWatch ? document.querySelector<HTMLElement>('[data-player-root]') : null
+      const playerRoot = isWatch ? findVisiblePlayerRoot() : null
       const insidePlayer = Boolean(isWatch && (
         !active
         || active === document.body
@@ -273,17 +549,25 @@ export const KeyboardNavigationHost = (
       ))
 
       if (pendingRef.current === 'g') {
+        if (MODIFIER_ONLY_KEYS.has(key)) return
         clearChord()
         if (key === 'Escape') {
           event.preventDefault()
           event.stopPropagation()
+          evaluateWatchEscapeHint()
           return
         }
-        const match = KEYBOARD_NAV_CHORDS.find((item) => item.key === key.toLowerCase())
+        const available = availableChordsFor({
+          hideShorts: latestRef.current.hideShorts,
+          hasPlayer: Boolean(findVisiblePlayerRoot()),
+        })
+        const match = available.find((item) => item.key === key.toLowerCase())
         if (match) {
           event.preventDefault()
           event.stopPropagation()
           runChordAction(match)
+        } else {
+          evaluateWatchEscapeHint()
         }
         return
       }
@@ -308,6 +592,30 @@ export const KeyboardNavigationHost = (
         return
       }
 
+      if (key === 'Enter' && !event.shiftKey && active?.hasAttribute(KB_CARD_ATTR) && active.tagName !== 'A' && active.tagName !== 'BUTTON') {
+        const primary = findCardPrimaryLink(active)
+        if (primary) {
+          event.preventDefault()
+          event.stopPropagation()
+          const cardKey = active.getAttribute(KB_CARD_KEY_ATTR)
+          if (cardKey) recordCardBackRestore(currentRouteUrl(), { cardKey, scrollY: window.scrollY })
+          primary.click()
+        }
+        return
+      }
+
+      if (key.toLowerCase() === GLOBAL_SHORTCUTS.cardActions.key && !event.shiftKey) {
+        const card = active?.closest<HTMLElement>(`[${KB_CARD_ATTR}="true"]`)
+        const moreBtn = card?.querySelector<HTMLButtonElement>('button.more:not([disabled])')
+        if (card && moreBtn && isElementVisible(moreBtn)) {
+          event.preventDefault()
+          event.stopPropagation()
+          setCardMenuReturnTarget(moreBtn, card)
+          moreBtn.click()
+        }
+        return
+      }
+
       if (isWatch && (WATCH_PLAYBACK_KEYS.has(key) || /^[0-9]$/.test(key))) {
         return
       }
@@ -328,7 +636,8 @@ export const KeyboardNavigationHost = (
       const candidates = collectFocusableCandidates(document)
       if (candidates.length === 0) return
 
-      const activeCandidate = active ? candidates.find((entry) => entry.item === active) : undefined
+      const resolvedActive = resolveActiveNavigationElement(active)
+      const activeCandidate = resolvedActive ? candidates.find((entry) => entry.item === resolvedActive) : undefined
       if (!activeCandidate) {
         const scope = pageRef.current ?? document.querySelector('main') ?? document
         const preferred = collectFocusableCandidates(scope)[0] ?? candidates[0]
@@ -340,7 +649,22 @@ export const KeyboardNavigationHost = (
         return
       }
 
-      const nextTarget = findSpatialTarget(activeCandidate.rect, candidates.filter((entry) => entry.item !== active), direction)
+      const inGuideNav = Boolean(resolvedActive?.closest('nav[aria-label="Guide"]'))
+      const inMainContent = Boolean(resolvedActive?.closest('main'))
+      let pool = candidates.filter((entry) => entry.item !== activeCandidate.item)
+      if (direction === 'up' || direction === 'down') {
+        if (inGuideNav) {
+          pool = pool.filter((entry) => entry.item.closest('nav[aria-label="Guide"]') !== null)
+        } else if (inMainContent) {
+          pool = pool.filter((entry) => entry.item.closest('nav[aria-label="Guide"]') === null)
+        }
+      }
+
+      const nextTarget = findSpatialTarget(
+        activeCandidate.rect,
+        pool,
+        direction,
+      )
       if (nextTarget) {
         event.preventDefault()
         event.stopPropagation()
@@ -349,18 +673,28 @@ export const KeyboardNavigationHost = (
     }
 
     const onPointerDown = () => {
+      if (!latestRef.current.enabled) return
       clearMarkedFocus()
       clearChord()
+      queueMicrotask(evaluateWatchEscapeHint)
     }
 
     const onFocusIn = (event: FocusEvent) => {
-      if (markedRef.current && event.target !== markedRef.current) {
+      if (!latestRef.current.enabled) return
+      const target = event.target instanceof HTMLElement ? event.target : null
+      if (markedRef.current && target !== markedRef.current) {
         clearMarkedFocus()
       }
+      if (!markedRef.current && target?.getAttribute(KB_NAV_FOCUS_ATTR) === 'true') {
+        markedRef.current = target
+      }
+      evaluateWatchEscapeHint()
     }
 
     const onBlur = () => {
+      if (!latestRef.current.enabled) return
       clearChord()
+      setShowWatchEscapeHint(false)
     }
 
     document.addEventListener('keydown', onKeyDown)
@@ -375,14 +709,41 @@ export const KeyboardNavigationHost = (
       clearMarkedFocus()
       clearChord()
     }
-  }, [enabled, pageRef])
+  }, [pageRef, clearMarkedFocus, clearChord, evaluateWatchEscapeHint, focusMarked])
 
-  if (!enabled || !pendingPrefix) return null
+  if (!enabled) return null
 
-  return (
-    <div css={chordStyle} role='status' aria-live='polite' data-kb-nav-chord={pendingPrefix}>
-      <span>Go to</span>
-      <kbd>{pendingPrefix}</kbd>
-    </div>
-  )
+  if (pendingPrefix === 'g') {
+    const chords = availableChordsFor({ hideShorts, hasPlayer: chordHasPlayer })
+    return (
+      <div css={chordStyle} role='status' aria-live='polite' data-kb-nav-chord={pendingPrefix}>
+        <div className='chord-header'>
+          <span>Go to</span>
+          <kbd>{pendingPrefix.toUpperCase()}</kbd>
+          <span className='chord-cancel'>Esc to cancel</span>
+        </div>
+        <div className='chord-grid'>
+          {chords.map((spec) => (
+            <div className='chord-item' key={spec.key}>
+              <span className='chord-label'>{spec.shortLabel}</span>
+              <kbd>{spec.keys[1]}</kbd>
+            </div>
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  if (showWatchEscapeHint) {
+    return (
+      <div css={playerHintStyle} role='status' aria-live='polite' data-kb-nav-player-hint='true'>
+        <kbd>Esc</kbd>
+        <span>Leave player</span>
+      </div>
+    )
+  }
+
+  return null
 }
+
+export default KeyboardNavigationHost

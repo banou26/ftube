@@ -7,8 +7,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preac
 
 import { FKN_BOUND_MS, within } from '../groups/sync'
 import { checkGroups, fknLib, readFkn } from '../groups/sync-live'
+import { chordForRoute, GLOBAL_SHORTCUTS, hasOpenOverlay, isTypingElement } from '../navigation/spatial'
+import { getFullscreenElement } from '../player/fullscreen'
 import { ShortcutsDialog } from '../player/shortcuts'
-import { getSettings, updateSettings } from '../settings'
+import { getSettings, updateSettings, useSetting } from '../settings'
 import { Menu, MenuItem, MenuSeparator } from './ui/menu'
 import { showToast } from './ui/toast'
 
@@ -21,7 +23,8 @@ const THEME_LABELS: Record<ThemePreference, string> = {
 const THEME_ORDER: ThemePreference[] = ['device', 'dark', 'light']
 
 const panelStyle = css`
-  min-width: 28rem;
+  min-width: min(28rem, calc(100vw - 1.6rem));
+  max-width: calc(100vw - 1.6rem);
 `
 
 const Blank = ({ size = 20 }: { size?: number, strokeWidth?: number }) =>
@@ -66,6 +69,8 @@ const FknRows = ({ fkn: { lib, signedIn, locked } }: { fkn: FknState }) => {
 const HeaderMenuPanel = ({ onShortcuts }: { onShortcuts: () => void }) => {
   const [view, setView] = useState<'root' | 'appearance'>('root')
   const [theme, setTheme] = useState(() => getSettings().theme)
+  const kbNav = useSetting('keyboardNavigation')
+  const settingsChord = chordForRoute('/settings')
   const fkn = useFkn()
   const panelRef = useRef<HTMLDivElement>(null)
   const shown = useRef(view)
@@ -113,10 +118,24 @@ const HeaderMenuPanel = ({ onShortcuts }: { onShortcuts: () => void }) => {
         closeOnSelect={false}
         onSelect={() => setView('appearance')}
       />
-      <MenuItem icon={Keyboard} label='Keyboard shortcuts' onSelect={onShortcuts} />
+      <MenuItem
+        icon={Keyboard}
+        label='Keyboard shortcuts'
+        shortcutKeys={kbNav ? GLOBAL_SHORTCUTS.shortcutsDialog.keys : undefined}
+        shortcutHint={kbNav ? 'shortcuts' : undefined}
+        ariaKeyShortcuts={kbNav ? GLOBAL_SHORTCUTS.shortcutsDialog.ariaKeyShortcuts : undefined}
+        onSelect={onShortcuts}
+      />
       <MenuItem icon={Users} label='Watch together' href='/party' />
       <MenuSeparator />
-      <MenuItem icon={Settings} label='Settings' href='/settings' />
+      <MenuItem
+        icon={Settings}
+        label='Settings'
+        href='/settings'
+        shortcutKeys={kbNav ? settingsChord?.keys : undefined}
+        shortcutHint={kbNav ? settingsChord?.shortcut : undefined}
+        ariaKeyShortcuts={kbNav ? settingsChord?.ariaKeyShortcuts : undefined}
+      />
       {fkn
         ? (
           <>
@@ -133,6 +152,18 @@ const HeaderMenuPanel = ({ onShortcuts }: { onShortcuts: () => void }) => {
 export const HeaderMenu = () => {
   const [shortcuts, setShortcuts] = useState(false)
   const closeShortcuts = useCallback(() => setShortcuts(false), [])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== '?' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return
+      if (isTypingElement(event.target) || hasOpenOverlay()) return
+      event.preventDefault()
+      setShortcuts(true)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
   return (
     <>
       <Menu
@@ -145,7 +176,7 @@ export const HeaderMenu = () => {
       >
         <HeaderMenuPanel onShortcuts={() => setShortcuts(true)} />
       </Menu>
-      {shortcuts ? createPortal(<ShortcutsDialog onClose={closeShortcuts} />, document.body) : undefined}
+      {shortcuts ? createPortal(<ShortcutsDialog onClose={closeShortcuts} />, getFullscreenElement() ?? document.body) : undefined}
     </>
   )
 }
