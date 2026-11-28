@@ -1,5 +1,6 @@
 import type { FeedLayoutMode, ThumbnailPosition } from '../feeds/settings'
 import type { Channel, SavePlaylistsQuery, Video } from '../generated/graphql'
+import type { ClipRange } from '../player/clips'
 import type { CollaborationData } from './byline'
 
 import { css } from '@emotion/react'
@@ -14,6 +15,7 @@ import { AddToPlaylistDocument, SavePlaylistsDocument } from '../generated/graph
 import { openDownloadDialog } from '../downloads/store'
 import { normalizeDescriptionText, useVideoDescription } from '../feeds/descriptions'
 import { cardState } from '../player/card-params'
+import { setClipParams } from '../player/clips'
 import { HoverPreview } from '../player/hover-preview'
 import { shortsHrefFor, shortsLink } from '../player/links'
 import { appendQueueEntry, removeFromQueueById } from '../player/queue'
@@ -79,10 +81,6 @@ export type VideoCardData =
  * the video id, and a list that has shifted since the page was rendered would
  * otherwise open on the wrong row.
  */
-import type { ClipRange } from '../player/clips'
-
-import { setClipParams } from '../player/clips'
-
 export type WatchContext = { list?: string, index?: number, clip?: ClipRange }
 
 export const watchHrefFor = (videoId: string, context?: WatchContext) => {
