@@ -27,6 +27,8 @@ const openShortsControlsHarness = async (page: Page, viewport: { width: number, 
   await page.addInitScript(holdPlayback)
   await page.setViewportSize(viewport)
   await page.goto('/privacy')
+  // Move pointer onto the main document below the top FKN bar iframe and away from the Shorts rail
+  await page.mouse.move(2, 200)
 
   const root = page.locator('[data-shorts-menu-harness="true"]')
   await expect(async () => {
@@ -43,6 +45,7 @@ const openShortsControlsHarness = async (page: Page, viewport: { width: number, 
   const firstSlide = root.locator('[data-short-id="short-1"]')
   await expect(firstSlide).toBeVisible({ timeout: 15_000 })
   await expect(firstSlide.locator('.short-title')).toHaveText('The AI Model Iceberg', { timeout: 10_000 })
+  await page.mouse.move(4, 200)
   return root
 }
 
