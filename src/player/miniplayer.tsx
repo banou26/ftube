@@ -1,10 +1,11 @@
 import type { PlayerState } from './use-player-state'
 
 import { css } from '@emotion/react'
-import { ChevronDown, ChevronUp, Pause, PictureInPicture2, Play, X } from 'lucide-react'
+import { Captions, CaptionsOff, ChevronDown, ChevronUp, Pause, PictureInPicture2, Play, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 
 import { clock } from './controls'
+import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from './pip'
 import { closePlayer } from './session'
 import { VolumeControl } from './volume-control'
 
@@ -106,6 +107,16 @@ const style = css`
     background: rgba(255, 255, 255, 0.14);
   }
 
+  .top-btn[aria-pressed='true'] {
+    background: rgba(255, 255, 255, 0.22);
+  }
+
+  .expand svg,
+  .close svg,
+  .top-btn svg {
+    filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.85));
+  }
+
   .autoplay-switch {
     width: 3.8rem;
     border-radius: 1.8rem;
@@ -162,15 +173,20 @@ const style = css`
   }
 
   .short-nav {
-    width: 3.6rem;
-    height: 3.6rem;
+    width: 4rem;
+    height: 4rem;
     border-radius: 50%;
-    background: rgba(0, 0, 0, 0.42);
+    background: transparent;
     transition: background 0.15s ease, opacity 0.15s ease;
   }
 
-  .short-nav:hover:enabled {
-    background: rgba(0, 0, 0, 0.68);
+  .short-nav svg {
+    filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.85));
+  }
+
+  .short-nav:hover:enabled,
+  .short-nav:active:enabled {
+    background: rgba(255, 255, 255, 0.16);
   }
 
   .short-nav:disabled {
@@ -227,10 +243,101 @@ const style = css`
   }
 `
 
+const cornerStyle = css`
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  color: #ffffff;
+  opacity: 0;
+  transition: opacity 0.2s cubic-bezier(0.4, 0, 0.2, 1) 0.1s;
+  pointer-events: none;
+
+  [data-player-root]:hover &,
+  &:has(:focus-visible),
+  &.visible,
+  &.revealed {
+    opacity: 1;
+  }
+
+  .expand,
+  .close {
+    position: absolute;
+    width: 4rem;
+    height: 4rem;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    pointer-events: auto;
+    transition: background 0.15s ease;
+  }
+
+  .expand {
+    top: 0;
+    left: 0;
+  }
+
+  .close {
+    top: 0;
+    right: 0;
+  }
+
+  .expand:hover,
+  .close:hover {
+    background: rgba(0, 0, 0, 0.35);
+  }
+
+  .expand:focus-visible,
+  .close:focus-visible {
+    outline: 2px solid var(--accent-focus, #3ea6ff);
+    outline-offset: -2px;
+  }
+
+  .expand svg,
+  .close svg {
+    filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.85));
+  }
+`
+
+const ExpandIcon = () => (
+  <svg width='24' height='24' viewBox='0 0 24 24' aria-hidden='true' fill='none' stroke='currentColor' strokeWidth='2' strokeLinecap='round' strokeLinejoin='round'>
+    <path d='M22 11V5a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h9' />
+    <rect x='5' y='7' width='7' height='5' rx='0.5' />
+    <path d='M16 19v-5h5M16.5 14.5l5.5 5.5' />
+  </svg>
+)
+
+/** Top-corner Expand and Close controls for standard-video Miniplayer and Document PiP windows. */
+export const MiniplayerCorners = ({
+  visible = false,
+  revealed = false,
+  onExpand,
+}: {
+  visible?: boolean
+  revealed?: boolean
+  onExpand?: () => void
+}) => {
+  const classes = [visible ? 'visible' : undefined, revealed ? 'revealed' : undefined].filter(Boolean).join(' ') || undefined
+  return (
+    <div css={cornerStyle} className={classes} data-miniplayer-corners='true'>
+      <button type='button' className='expand' aria-label='Expand' aria-keyshortcuts='i' onClick={onExpand}>
+        <ExpandIcon />
+      </button>
+      <button type='button' className='close' aria-label='Close miniplayer' onClick={closePlayer}>
+        <X size={24} strokeWidth={2} />
+      </button>
+    </div>
+  )
+}
+
 /**
  * The docked player's own controls, drawn over the video in place of the player bar. `video` is left out while the
- * video cannot play, which leaves Expand and Close (and Shorts nav/autoplay/PiP when in Shorts mode); at the end of
- * the video the end screen has the middle of it.
+ * video cannot play, which leaves Expand and Close (and Shorts nav/autoplay/captions/PiP when in Shorts mode); at the
+ * end of the video the end screen has the middle of it.
  */
 export const MiniplayerControls = ({
   video,
@@ -244,6 +351,9 @@ export const MiniplayerControls = ({
   hasNextShort = false,
   onPreviousShort,
   onNextShort,
+  hasCaptions = false,
+  captionEnabled = false,
+  onToggleCaption,
   canDocumentPip = false,
   inDocumentPip = false,
   onToggleDocumentPip,
@@ -262,6 +372,9 @@ export const MiniplayerControls = ({
   hasNextShort?: boolean
   onPreviousShort?: () => void
   onNextShort?: () => void
+  hasCaptions?: boolean
+  captionEnabled?: boolean
+  onToggleCaption?: () => void
   canDocumentPip?: boolean
   inDocumentPip?: boolean
   onToggleDocumentPip?: () => void
@@ -270,9 +383,25 @@ export const MiniplayerControls = ({
   onUserPause?: () => void
 }) => {
   const [adjusting, setAdjusting] = useState(false)
+  const [nativePip, setNativePip] = useState(false)
+  const [nativePipSupported, setNativePipSupported] = useState(false)
   const stopDragRef = useRef<(() => void) | undefined>(undefined)
   const hostWindowRef = useRef<Window>(typeof window === 'undefined' ? (undefined as unknown as Window) : window)
   if (video?.ownerDocument.defaultView) hostWindowRef.current = video.ownerDocument.defaultView
+
+  useEffect(() => {
+    if (!video) {
+      setNativePip(false)
+      setNativePipSupported(false)
+      return
+    }
+    const sync = () => {
+      setNativePip(isVideoInPip(video))
+      setNativePipSupported(isPipSupported(video))
+    }
+    sync()
+    return subscribeVideoPip(video, sync)
+  }, [video])
 
   const setAdjustingState = useCallback((next: boolean) => {
     if (!next) {
@@ -309,6 +438,16 @@ export const MiniplayerControls = ({
     revealed ? 'revealed' : undefined,
   ].filter(Boolean).join(' ') || undefined
 
+  const pipAvailable = canDocumentPip || (video !== undefined && nativePipSupported)
+  const pipActive = canDocumentPip ? inDocumentPip : nativePip
+  const togglePip = () => {
+    if (canDocumentPip && onToggleDocumentPip) {
+      onToggleDocumentPip()
+      return
+    }
+    if (video && nativePipSupported) void toggleVideoPip(video)
+  }
+
   const playButton = playing
     ? (
       <button
@@ -333,12 +472,7 @@ export const MiniplayerControls = ({
   return (
     <div css={style} className={classes} data-miniplayer-controls>
       <button type='button' className='expand' aria-label='Expand' aria-keyshortcuts='i' onClick={onExpand}>
-        {/* youtube.com's mark: the small picture back in the corner of the large one */}
-        <svg width='24' height='24' viewBox='0 0 24 24' aria-hidden='true' fill='none' stroke='currentColor' strokeWidth='2' strokeLinecap='round' strokeLinejoin='round'>
-          <path d='M22 11V5a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h9' />
-          <rect x='5' y='7' width='7' height='5' rx='0.5' />
-          <path d='M16 19v-5h5M16.5 14.5l5.5 5.5' />
-        </svg>
+        <ExpandIcon />
       </button>
       {isShort
         ? (
@@ -358,15 +492,30 @@ export const MiniplayerControls = ({
                 </span>
               </span>
             </button>
-            {canDocumentPip
+            {hasCaptions && onToggleCaption
+              ? (
+                <button
+                  type='button'
+                  className='top-btn caption-toggle'
+                  aria-label={captionEnabled ? 'Turn off captions' : 'Turn on captions'}
+                  aria-pressed={captionEnabled}
+                  aria-keyshortcuts='c'
+                  title={captionEnabled ? 'Turn off captions (c)' : 'Turn on captions (c)'}
+                  onClick={onToggleCaption}
+                >
+                  {captionEnabled ? <Captions size={20} strokeWidth={2} /> : <CaptionsOff size={20} strokeWidth={2} />}
+                </button>
+              )
+              : undefined}
+            {pipAvailable
               ? (
                 <button
                   type='button'
                   className='top-btn pip-toggle'
-                  aria-label={inDocumentPip ? 'Exit picture in picture' : 'Picture in picture'}
-                  aria-pressed={inDocumentPip}
-                  title={inDocumentPip ? 'Exit picture in picture' : 'Picture in picture'}
-                  onClick={onToggleDocumentPip}
+                  aria-label={pipActive ? 'Exit picture in picture' : 'Picture in picture'}
+                  aria-pressed={pipActive}
+                  title={pipActive ? 'Exit picture in picture' : 'Picture in picture'}
+                  onClick={togglePip}
                 >
                   <PictureInPicture2 size={20} strokeWidth={2} />
                 </button>

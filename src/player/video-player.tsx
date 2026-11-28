@@ -53,7 +53,7 @@ import type { NativeTransitionController } from './ios-playback'
 import { getFullscreenElement, subscribeFullscreen, togglePlayerFullscreen } from './fullscreen'
 import { bindNativeTransitionResume } from './ios-playback'
 import { bindMediaSession, setMediaSessionTrackHandlers, syncMediaSessionState, updateMediaSessionMetadata } from './media-session'
-import { MiniplayerControls } from './miniplayer'
+import { MiniplayerControls, MiniplayerCorners } from './miniplayer'
 import { isVideoInPip, subscribeVideoPip } from './pip'
 import { useFrame } from './player-frame'
 import { RefusalScreen } from './refusal-screen'
@@ -351,7 +351,7 @@ const VideoPlayer = (
     defaultLoop = false, docked = false, compact = false,
     isShort = false, onStepShort, canDocumentPip = false, inDocumentPip = false, onToggleDocumentPip,
     theater = 'default', onTheater, onMiniplayer, upNext,
-    chapters, heatmap, segments = [], teasers = [], cardsAvatar, ambientMode, onAmbientMode, annotations = true, onAnnotations, timedComments = false, onTimedComments, commentsHidden = false, onVideoElement, togglePlayRef,
+    chapters, heatmap, segments = [], teasers = [], cardsAvatar, ambientMode, onAmbientMode, annotations = true, onAnnotations, timedComments = false, onTimedComments, commentsHidden = false, onVideoElement, togglePlayRef, toggleCaptionRef, seekByRef,
   }: {
     videoId: string
     playerParams?: string
@@ -389,6 +389,8 @@ const VideoPlayer = (
     commentsHidden?: boolean
     onVideoElement?: (video: HTMLVideoElement | null) => void
     togglePlayRef?: { current?: () => void }
+    toggleCaptionRef?: { current?: () => void }
+    seekByRef?: { current?: (delta: number) => void }
   },
 ) => {
   const videoRef = useRef<HTMLVideoElement | null>(null)
@@ -1091,6 +1093,10 @@ const VideoPlayer = (
     return () => clearTimeout(idleTimer.current)
   }, [videoId, wake])
 
+  useEffect(() => {
+    if (inDocumentPip) wake()
+  }, [inDocumentPip, wake])
+
   // the menu is drawn on the fullscreen element or the body, so a switch between the two would strand it
   useEffect(() => subscribeFullscreen(closeMenu, videoElement), [closeMenu, videoElement])
 
@@ -1120,23 +1126,23 @@ const VideoPlayer = (
 
   // read at key time, so the listener is bound once rather than on every rendered frame
   const latest = useRef({
-    docked, grid, isLive, loop, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
+    docked, inDocumentPip, grid, isLive, loop, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
     toggleCaption, resizeCaptions, player, shortcuts, timesUp, chapterList,
   })
   latest.current = {
-    docked, grid, isLive, loop, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
+    docked, inDocumentPip, grid, isLive, loop, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
     toggleCaption, resizeCaptions, player, shortcuts, timesUp, chapterList,
   }
 
   useEffect(() => {
     const surface = surfaceRef.current
-    if (!surface || !docked || !isShort || compact || !onStepShort) return
+    if (!surface || (!docked && !inDocumentPip) || !isShort || compact || !onStepShort) return
     return bindShortsMiniplayerWheel(surface, {
       onStep: (delta) => latest.current.onStepShort?.(delta),
       shouldIgnore: (event) =>
         event.target instanceof Element && Boolean(event.target.closest('.mini-volume, .scrubber')),
     })
-  }, [docked, isShort, compact, Boolean(onStepShort)])
+  }, [docked, inDocumentPip, isShort, compact, Boolean(onStepShort)])
 
   const handleWheelVolume = useCallback((next: { volume: number, muted: boolean }) => {
     wake()
@@ -1325,17 +1331,17 @@ const VideoPlayer = (
           return
         // youtube.com's miniplayer has no full screen or theater, and Escape closes it
         case 'f':
-          if (actions.docked) return
+          if (actions.docked || actions.inDocumentPip) return
           handled()
           requestPlayerFullscreen(video)
           return
         case 't':
-          if (actions.docked) return
+          if (actions.docked || actions.inDocumentPip) return
           handled()
           actions.onTheater?.()
           return
         case 'Escape':
-          if (!actions.docked) return
+          if (!actions.docked || actions.inDocumentPip) return
           handled()
           closePlayer()
           return
@@ -1411,6 +1417,33 @@ const VideoPlayer = (
       if (togglePlayRef.current === trigger) togglePlayRef.current = undefined
     }
   }, [togglePlayRef])
+  const captionToggleRef = useRef<() => void>(() => {})
+  captionToggleRef.current = toggleCaption
+  useEffect(() => {
+    if (!toggleCaptionRef) return
+    const trigger = () => captionToggleRef.current()
+    toggleCaptionRef.current = trigger
+    return () => {
+      if (toggleCaptionRef.current === trigger) toggleCaptionRef.current = undefined
+    }
+  }, [toggleCaptionRef])
+  const seekWindowByRef = useRef<(delta: number) => void>(() => {})
+  seekWindowByRef.current = (delta: number) => {
+    const current = videoRef.current
+    if (!current) return
+    const effectiveClip = latest.current.clipSuspended ? undefined : latest.current.activeClip
+    const range = seekWindow(current, latest.current.player, effectiveClip)
+    current.currentTime = clampToWindow(range, current.currentTime + delta)
+    flash(delta < 0 ? 'back' : 'forward', String(Math.abs(delta)))
+  }
+  useEffect(() => {
+    if (!seekByRef) return
+    const trigger = (delta: number) => seekWindowByRef.current(delta)
+    seekByRef.current = trigger
+    return () => {
+      if (seekByRef.current === trigger) seekByRef.current = undefined
+    }
+  }, [seekByRef])
   const latestTouchAt = () => Math.max(lastTouchAtRef.current, lastTouchEndAtRef.current)
   const onSurfaceClick = (event: MouseEvent) => {
     const eventPointerType = 'pointerType' in event && typeof event.pointerType === 'string' ? event.pointerType : ''
@@ -1464,7 +1497,7 @@ const VideoPlayer = (
         lastTouchAtRef.current = Date.now()
         activeAtPressRef.current = active
         touchMiniAtPressRef.current = touchMiniControls
-        if (docked && !compact && event.target instanceof Element && event.target.closest('[data-miniplayer-controls]')) {
+        if (docked && !compact && event.target instanceof Element && event.target.closest('[data-miniplayer-controls], [data-miniplayer-corners]')) {
           revealTouchMiniControls()
         }
       }}
@@ -1522,7 +1555,7 @@ const VideoPlayer = (
         touchGestureRef.current = true
         lastPointerTypeRef.current = 'touch'
         lastTouchAtRef.current = now
-        if (docked && !compact && event.target instanceof Element && event.target.closest('[data-miniplayer-controls]')) {
+        if (docked && !compact && event.target instanceof Element && event.target.closest('[data-miniplayer-controls], [data-miniplayer-corners]')) {
           revealTouchMiniControls()
         } else if (
           active
@@ -1538,7 +1571,7 @@ const VideoPlayer = (
         video={video}
         enabled={ambientMode !== false}
         fullscreen={frame?.fullscreen ?? false}
-        docked={docked}
+        docked={docked || inDocumentPip}
         hasFrame={hasFrame}
         blocked={Boolean(status || refusal)}
       />
@@ -1577,7 +1610,7 @@ const VideoPlayer = (
             cueStyle={cueStyle}
             baseSize={captionBaseSize}
             controlsVisible={(active || state.paused || settingsOpen) && !grid}
-            docked={docked}
+            docked={docked || inDocumentPip}
             sample={sample}
             onDragStart={wake}
             onClick={onSurfaceClick}
@@ -1593,7 +1626,7 @@ const VideoPlayer = (
             duration={state.duration}
             enabled={timedComments}
             isLive={isLive}
-            docked={docked}
+            docked={docked || inDocumentPip}
             commentsHidden={commentsHidden}
           />
         )
@@ -1621,7 +1654,7 @@ const VideoPlayer = (
         )
         : undefined}
       {refusal ? <RefusalScreen refusal={refusal} /> : undefined}
-      {video && autoMuted && !docked && !status && !refusal
+      {video && autoMuted && !docked && !inDocumentPip && !status && !refusal
         ? <AudioPermissionPrompt video={video} onDismiss={dismissAutoMuted} />
         : undefined}
       {video && player && !status && !refusal && annotationsEnabled && endScreen.length > 0
@@ -1631,13 +1664,13 @@ const VideoPlayer = (
             video={video}
             time={time}
             ended={state.ended}
-            docked={docked}
+            docked={docked || inDocumentPip}
             underCards={teasers.length > 0}
             onOpen={upNext?.onOpen}
           />
         )
         : undefined}
-      {video && player && !status && !refusal && !docked && annotationsEnabled && teasers.length > 0
+      {video && player && !status && !refusal && !docked && !inDocumentPip && annotationsEnabled && teasers.length > 0
         ? (
           <InfoCards
             teasers={teasers}
@@ -1654,82 +1687,102 @@ const VideoPlayer = (
         : upNext && ending === 'suggestions' && upNext.suggestions.length > 0
           ? <EndScreen videos={upNext.suggestions} onOpen={upNext.onOpen} />
           : undefined}
-      {docked && !compact
+      {isShort && ((docked && !compact) || inDocumentPip)
         ? (
           <MiniplayerControls
             video={video && !status && !refusal ? video : undefined}
             state={state}
             isLive={isLive}
             revealed={touchMiniControls}
-            isShort={isShort}
-            shortsAutoplay={isShort ? upNext?.autoplay : undefined}
-            onShortsAutoplay={isShort ? upNext?.onAutoplay : undefined}
-            hasPreviousShort={isShort ? Boolean(upNext?.onPrevious) : undefined}
-            hasNextShort={isShort ? Boolean(upNext?.onNext) : undefined}
-            onPreviousShort={isShort ? upNext?.onPrevious : undefined}
-            onNextShort={isShort ? upNext?.onNext : undefined}
-            canDocumentPip={isShort ? canDocumentPip : undefined}
-            inDocumentPip={isShort ? inDocumentPip : undefined}
-            onToggleDocumentPip={isShort ? onToggleDocumentPip : undefined}
+            isShort
+            shortsAutoplay={upNext?.autoplay}
+            onShortsAutoplay={upNext?.onAutoplay}
+            hasPreviousShort={Boolean(upNext?.onPrevious)}
+            hasNextShort={Boolean(upNext?.onNext)}
+            onPreviousShort={upNext?.onPrevious}
+            onNextShort={upNext?.onNext}
+            hasCaptions={captionTracks.length > 0}
+            captionEnabled={Boolean(caption)}
+            onToggleCaption={toggleCaption}
+            canDocumentPip={canDocumentPip}
+            inDocumentPip={inDocumentPip}
+            onToggleDocumentPip={onToggleDocumentPip}
             onExpand={onMiniplayer}
             onUserPause={markExplicitPause}
             onVolumeChange={handleWheelVolume}
           />
         )
-        : undefined}
+        : !isShort && ((docked && !compact) || inDocumentPip)
+          ? (
+            <MiniplayerCorners
+              visible={(active || state.paused || settingsOpen || touchMiniControls) && !grid}
+              revealed={touchMiniControls}
+              onExpand={onMiniplayer}
+            />
+          )
+          : undefined}
       {video && !status && !refusal
         ? (
           <>
-            <PartyPlayback video={video} videoId={videoId} isLive={isLive} docked={docked} onUserPause={markExplicitPause} />
-            <PlayerControls
-            video={video}
-            player={player}
-            state={state}
-            heights={heights}
-            storyboards={storyboards}
-            quality={quality}
-            onQuality={applyQuality}
-            audioTracks={audioTracks}
-            audioTrackId={audioTrackId}
-            onAudioTrack={applyAudioTrack}
-            hasDrc={hasDrc}
-            stableVolume={stableVolume}
-            onStableVolume={applyStableVolume}
-            ambientMode={ambientMode}
-            onAmbientMode={onAmbientMode}
-            annotations={annotationsEnabled}
-            onAnnotations={onAnnotations}
-            timedComments={timedComments}
-            onTimedComments={onTimedComments}
-            captionTracks={captionTracks}
-            translationLanguages={translationLanguages}
-            caption={caption}
-            onCaption={applyCaption}
-            onToggleCaption={toggleCaption}
-            theater={theater}
-            onTheater={() => onTheater?.()}
-            onNext={onNext}
-            autoplay={upNext?.autoplay}
-            onAutoplay={upNext?.onAutoplay}
-            isLive={isLive}
-            chapters={chapters}
-            heatmap={heatmap}
-            onChapters={() => setPanel('chapters')}
-            segments={segments}
-            sleepTimer={sleepTimerEnabled ? sleepTimer : undefined}
-            sleepMenu={sleepMenu}
-            docked={docked}
-            clip={clipSuspended ? undefined : activeClip}
-            onFilmstripChange={setFilmstripOpen}
-            visible={(active || state.paused) && !grid}
-            onMenu={setSettingsOpen}
-            onUserPause={markExplicitPause}
-            onWheelVolumeChange={handleWheelVolume}
-            />
+            <PartyPlayback video={video} videoId={videoId} isLive={isLive} docked={docked || inDocumentPip} onUserPause={markExplicitPause} />
+            {isShort && ((docked && !compact) || inDocumentPip)
+              ? undefined
+              : (
+                <PlayerControls
+                  video={video}
+                  player={player}
+                  state={state}
+                  heights={heights}
+                  storyboards={storyboards}
+                  quality={quality}
+                  onQuality={applyQuality}
+                  audioTracks={audioTracks}
+                  audioTrackId={audioTrackId}
+                  onAudioTrack={applyAudioTrack}
+                  hasDrc={hasDrc}
+                  stableVolume={stableVolume}
+                  onStableVolume={applyStableVolume}
+                  ambientMode={ambientMode}
+                  onAmbientMode={onAmbientMode}
+                  annotations={annotationsEnabled}
+                  onAnnotations={onAnnotations}
+                  timedComments={timedComments}
+                  onTimedComments={onTimedComments}
+                  captionTracks={captionTracks}
+                  translationLanguages={translationLanguages}
+                  caption={caption}
+                  onCaption={applyCaption}
+                  onToggleCaption={toggleCaption}
+                  theater={theater}
+                  onTheater={() => onTheater?.()}
+                  onPrevious={((docked && !compact) || inDocumentPip) ? onPrevious : undefined}
+                  onNext={onNext}
+                  autoplay={upNext?.autoplay}
+                  onAutoplay={upNext?.onAutoplay}
+                  isLive={isLive}
+                  chapters={chapters}
+                  heatmap={heatmap}
+                  onChapters={() => setPanel('chapters')}
+                  segments={segments}
+                  sleepTimer={sleepTimerEnabled ? sleepTimer : undefined}
+                  sleepMenu={sleepMenu}
+                  docked={docked}
+                  miniplayer={docked && !compact && !inDocumentPip}
+                  inDocumentPip={inDocumentPip}
+                  canDocumentPip={canDocumentPip}
+                  onToggleDocumentPip={onToggleDocumentPip}
+                  clip={clipSuspended ? undefined : activeClip}
+                  onFilmstripChange={setFilmstripOpen}
+                  visible={(active || state.paused || touchMiniControls) && !grid}
+                  onMenu={setSettingsOpen}
+                  onUserPause={markExplicitPause}
+                  onWheelVolumeChange={handleWheelVolume}
+                />
+              )}
           </>
         )
         : undefined}
-      {video && !status && !refusal && !docked && !grid && !filmstripOpen && displayClip
+      {video && !status && !refusal && !docked && !inDocumentPip && !grid && !filmstripOpen && displayClip
         ? (
           <div
             className={(active || state.paused || settingsOpen) ? 'clip-bar raised' : 'clip-bar'}
@@ -1783,7 +1836,7 @@ const VideoPlayer = (
             title={title}
             loop={loop}
             onLoop={() => setLoop(value => !value)}
-            onMiniplayer={docked || getFullscreenElement() ? undefined : onMiniplayer}
+            onMiniplayer={docked || inDocumentPip || getFullscreenElement() ? undefined : onMiniplayer}
             onCopied={flash}
           />
         )

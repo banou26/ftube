@@ -45,7 +45,7 @@ import { parseClipParams, sameClipRange, setClipParams } from '../player/clips'
 import { prefetchPlayback } from '../player/prefetch'
 import { useQueue } from '../player/queue'
 import {
-  claimPlayer, closePlayer, getPlayerSession, openPlayer, setPanel, setPlayerClip, usePlayerSession,
+  claimPlayer, closePlayer, exitDocumentPip, getPlayerSession, openPlayer, setPanel, setPlayerClip, usePlayerSession,
 } from '../player/session'
 import { isTheaterActive } from '../player/theater'
 import { descriptionOf, WATCH_META_QUERY } from '../player/watch-query'
@@ -97,10 +97,51 @@ const style = css`
      rendered here, so without a size of its own this slot would collapse and
      the page would jump as the video arrives. */
   .player-slot,
-  .player-slot > .player-host {
+  .player-slot > .player-mount,
+  .player-slot .player-host {
     position: relative;
     display: block;
     width: 100%;
+  }
+
+  .player-slot > .pip-placeholder {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 1.2rem;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    max-height: calc(100vh - 10rem);
+    padding: 2.4rem;
+    border-radius: 1.2rem;
+    background: #0f0f0f;
+    color: #f1f1f1;
+    text-align: center;
+  }
+
+  .player-slot > .pip-placeholder p {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 500;
+  }
+
+  .player-slot > .pip-placeholder button {
+    height: 3.6rem;
+    padding: 0 1.6rem;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 1.8rem;
+    background: rgba(255, 255, 255, 0.1);
+    color: #ffffff;
+    font: inherit;
+    font-size: 1.4rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .player-slot > .pip-placeholder button:hover,
+  .player-slot > .pip-placeholder button:focus-visible {
+    background: rgba(255, 255, 255, 0.2);
   }
 
   .primary {
@@ -1122,7 +1163,17 @@ const WatchPage = () => {
     >
       <div className='stage' ref={stageRef}>
         {/* The player is NOT mounted here: it lives above the router, so leaving the page docks it rather than destroying its SABR session */}
-        <div className='player-slot' ref={claimPlayer} />
+        <div className='player-slot'>
+          <div className='player-mount' ref={claimPlayer} />
+          {playingHere && playerSession.inDocumentPip
+            ? (
+              <div className='pip-placeholder' data-pip-placeholder='true'>
+                <p>Playing in Picture-in-Picture</p>
+                <button type='button' onClick={() => exitDocumentPip()}>Return to video</button>
+              </div>
+            )
+            : undefined}
+        </div>
       </div>
       {oneColumn && videoPanel ? <div className='panel-slot'>{videoPanel}</div> : undefined}
       <div className='columns'>

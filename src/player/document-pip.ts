@@ -7,14 +7,19 @@ type WindowWithDocumentPip = Window & {
   MutationObserver?: typeof MutationObserver
 }
 
+export type DocumentPipKind = 'short' | 'video'
+
 export type DocumentPipHandle = {
   window: Window
   close: () => void
   syncStyles: () => void
+  setKind: (kind: DocumentPipKind) => void
 }
 
-const DEFAULT_PIP_WIDTH = 320
-const DEFAULT_PIP_HEIGHT = 568
+const DEFAULT_PIP_DIMENSIONS: Record<DocumentPipKind, { width: number, height: number }> = {
+  short: { width: 320, height: 568 },
+  video: { width: 560, height: 315 },
+}
 
 const BASE_CSS = `
 html, body {
@@ -29,6 +34,7 @@ html, body {
   position: relative;
   width: 100%;
   height: 100%;
+  overflow: visible;
   background: #000000;
 }
 .pip-stage .player-host {
@@ -42,21 +48,21 @@ html, body {
   border-radius: 0;
   overflow: visible;
 }
-.pip-stage .bar {
+.pip-stage[data-pip-kind='short'] .bar {
   display: none;
 }
-.pip-stage div:has(> .scrubber) {
+.pip-stage[data-pip-kind='short'] div:has(> .scrubber) {
   padding: 0;
   opacity: 1;
   pointer-events: auto;
 }
-.pip-stage .scrubber {
+.pip-stage[data-pip-kind='short'] .scrubber {
   padding-bottom: 0;
 }
-.pip-stage .rail {
+.pip-stage[data-pip-kind='short'] .rail {
   height: 0.3rem;
 }
-.pip-stage .preview-chapter {
+.pip-stage[data-pip-kind='short'] .preview-chapter {
   display: none;
 }
 `
@@ -99,14 +105,16 @@ export const isDocumentPipSupported = (
  */
 export const openDocumentPipWindow = async ({
   host,
-  width = DEFAULT_PIP_WIDTH,
-  height = DEFAULT_PIP_HEIGHT,
-  title = 'FTube Shorts',
+  kind = 'video',
+  width,
+  height,
+  title = kind === 'short' ? 'FTube Shorts' : 'FTube',
   onClose,
   onKeyDown,
   sourceWindow = window,
 }: {
   host: HTMLElement
+  kind?: DocumentPipKind
   width?: number
   height?: number
   title?: string
@@ -117,7 +125,11 @@ export const openDocumentPipWindow = async ({
   const api = (sourceWindow as WindowWithDocumentPip).documentPictureInPicture
   if (!api || typeof api.requestWindow !== 'function') return undefined
 
-  const pipWin = await api.requestWindow({ width, height })
+  const initialSize = DEFAULT_PIP_DIMENSIONS[kind]
+  const pipWin = await api.requestWindow({
+    width: width ?? initialSize.width,
+    height: height ?? initialSize.height,
+  })
   const sourceDoc = sourceWindow.document
   const pipDoc = pipWin.document
   pipDoc.title = title
@@ -179,6 +191,7 @@ export const openDocumentPipWindow = async ({
 
   const stage = pipDoc.createElement('div')
   stage.className = 'pip-stage'
+  stage.dataset.pipKind = kind
   pipDoc.body.append(stage)
   stage.append(host)
 
@@ -213,8 +226,25 @@ export const openDocumentPipWindow = async ({
     rootObserver = nextRootObserver
 
     const nextStageObserver = new Observer(scheduleSync)
-    nextStageObserver.observe(stage, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] })
+    nextStageObserver.observe(stage, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class', 'data-pip-kind'],
+    })
     stageObserver = nextStageObserver
+  }
+
+  const setKind = (nextKind: DocumentPipKind) => {
+    if (closed) return
+    stage.dataset.pipKind = nextKind
+    syncStyles()
+    const nextSize = DEFAULT_PIP_DIMENSIONS[nextKind]
+    try {
+      pipWin.resizeTo?.(nextSize.width, nextSize.height)
+    } catch {
+      // Browsers may reject programmatic Document PiP resizes outside a user gesture.
+    }
   }
 
   // Production Emotion inserts rules via CSSStyleSheet.insertRule without mutating DOM nodes.
@@ -253,5 +283,5 @@ export const openDocumentPipWindow = async ({
   pipWin.addEventListener('pagehide', onPipPageHide)
   sourceWindow.addEventListener('pagehide', close)
 
-  return { window: pipWin, close, syncStyles }
+  return { window: pipWin, close, syncStyles, setKind }
 }

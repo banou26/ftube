@@ -605,11 +605,15 @@ test('Expand preserves active Short, playback position, and full feed order with
   expect(pageErrors).toEqual([])
 })
 
-test('hides the Picture in picture trigger when Document PiP is unsupported', async ({ page }) => {
+test('hides the Picture in picture trigger when neither Document PiP nor native Video PiP is supported', async ({ page }) => {
   test.setTimeout(120_000)
   await page.addInitScript(() => {
     if (window.top !== window) return
     Object.defineProperty(window, 'documentPictureInPicture', { configurable: true, get: () => undefined })
+    Object.defineProperty(document, 'pictureInPictureEnabled', { configurable: true, get: () => false })
+    Object.defineProperty(HTMLVideoElement.prototype, 'requestPictureInPicture', { configurable: true, value: undefined })
+    Object.defineProperty(HTMLVideoElement.prototype, 'webkitSupportsPresentationMode', { configurable: true, value: undefined })
+    Object.defineProperty(HTMLVideoElement.prototype, 'webkitSetPresentationMode', { configurable: true, value: undefined })
   })
   await setupShortsRoutes(page)
   await page.setViewportSize({ width: 1280, height: 800 })

@@ -26,10 +26,14 @@ import { shortsHrefFor } from '../player/links'
 import { prefetchPlayback } from '../player/prefetch'
 import { type ShortsFocusedRegion, resolveShortsFocusMove } from '../player/shorts-focus'
 import { ShortsDescriptionPanel, type ShortsMediaState, type ShortsMenuActions, ShortsOptionsMenu } from '../player/shorts-menu'
-import ShortsPlayer, { type ShortsPlaybackSnapshot } from '../player/shorts-player'
+import ShortsPlayer, { type ShortsPlaybackSnapshot, type ShortsResumeSignal } from '../player/shorts-player'
 import { SHORTS_FEED_QUERY } from '../player/shorts-feed-query'
 import { playheadAt } from '../player/seek'
-import { closePlayer, type DockedShortsFeed, getPlayerSession, openPlayer, playerHost } from '../player/session'
+import { isDocumentPipSupported } from '../player/document-pip'
+import {
+  closePlayer, type DockedShortsFeed, exitDocumentPip, getPlayerSession, openPlayer, playerHost,
+  registerShortsPipReturnHandler, requestDocumentPip, usePlayerSession,
+} from '../player/session'
 import { useSetting } from '../settings'
 import { showUndoableToast } from '../undo'
 
@@ -530,6 +534,46 @@ const style = css`
       filter: drop-shadow(0 1px 2px rgba(255, 255, 255, 0.65));
     }
   }
+
+  .stage .pip-placeholder {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 1.2rem;
+    padding: 2.4rem;
+    border-radius: 12px;
+    background: rgba(15, 15, 15, 0.94);
+    color: #f1f1f1;
+    text-align: center;
+  }
+
+  .stage .pip-placeholder p {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 500;
+  }
+
+  .stage .pip-placeholder button {
+    height: 3.6rem;
+    padding: 0 1.6rem;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 1.8rem;
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+    font: inherit;
+    font-size: 1.4rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .stage .pip-placeholder button:hover,
+  .stage .pip-placeholder button:focus-visible {
+    background: rgba(255, 255, 255, 0.22);
+  }
 `
 
 /**
@@ -572,6 +616,12 @@ const Slide = (
     onActiveMeta,
     onPlaybackChange,
     onRefused,
+    canDocumentPip = false,
+    inDocumentPip = false,
+    onRequestDocumentPip,
+    onNext,
+    onPrevious,
+    resumeSignal,
   }: {
     id: string
     poster?: string | null
@@ -596,6 +646,12 @@ const Slide = (
     onActiveMeta?: (meta: ActiveShortMeta) => void
     onPlaybackChange?: (snapshot: ShortsPlaybackSnapshot) => void
     onRefused?: () => void
+    canDocumentPip?: boolean
+    inDocumentPip?: boolean
+    onRequestDocumentPip?: (info: { videoId: string, currentTime: number }) => void
+    onNext?: () => void
+    onPrevious?: () => void
+    resumeSignal?: ShortsResumeSignal
   },
 ) => {
   const ambientMode = useSetting('ambientMode')
@@ -653,11 +709,19 @@ const Slide = (
         <ShortsPlayer
           videoId={id}
           poster={poster ?? undefined}
+          title={title}
+          channelName={channelName}
           active={active}
           preload={preload}
           initialTime={initialTime}
           shortcutsDisabled={shortcutsDisabled}
           menuActions={menuActions}
+          canDocumentPip={canDocumentPip}
+          inDocumentPip={active && inDocumentPip}
+          onRequestDocumentPip={onRequestDocumentPip}
+          onNext={onNext}
+          onPrevious={onPrevious}
+          resumeSignal={resumeSignal}
           onMediaState={setMediaState}
           onVideoElement={setAmbientVideo}
           onPlaybackChange={onPlaybackChange}
@@ -665,6 +729,18 @@ const Slide = (
           onReady={onReady}
           onRefused={onRefused}
         />
+        {active && inDocumentPip
+          ? (
+            <div
+              className='pip-placeholder'
+              data-pip-placeholder='true'
+              onClick={(event: MouseEvent) => event.stopPropagation()}
+            >
+              <p>Playing in Picture-in-Picture</p>
+              <button type='button' onClick={() => exitDocumentPip()}>Return to Short</button>
+            </div>
+          )
+          : undefined}
         {descriptionOpen && active
           ? (
             <ShortsDescriptionPanel
@@ -860,6 +936,10 @@ export const ShortsPage = () => {
   const [dismissedInSession, setDismissedInSession] = useState<ReadonlySet<string>>(() => new Set())
   const restoredIdRef = useRef<string | undefined>(restoredSession.feed && seed ? seed : undefined)
   const dismissed = useDismissed()
+  const playerSession = usePlayerSession()
+  const canDocumentPip = isDocumentPipSupported()
+  const inShortsPip = playerSession.inDocumentPip && playerSession.kind === 'short'
+  const [resumeSignal, setResumeSignal] = useState<ShortsResumeSignal | undefined>(undefined)
 
   const setSlideReady = useCallback((id: string, isReady: boolean) => {
     setReadyIds(previous => {
@@ -1005,23 +1085,47 @@ export const ShortsPage = () => {
     needsInitialFeed: fetching && loaded.length === 0 && !page,
   }
 
-  // the persistent player survives route changes, so leaving it alive would play two videos at once
-  useEffect(() => closePlayer(), [])
+  // the persistent player survives route changes, so leaving it alive would play two videos at once unless Document PiP is active
+  useEffect(() => {
+    if (!getPlayerSession().inDocumentPip) closePlayer()
+  }, [])
 
-  // Hand off an actively playing Short into a vertical miniplayer when navigating away from /shorts (except to /watch).
-  useLayoutEffect(() => () => {
-    const dest = window.location.pathname
-    if (dest.startsWith('/watch') || dest.startsWith('/shorts')) return
+  useEffect(() => {
+    registerShortsPipReturnHandler((payload) => {
+      if (payload.feed && payload.feed.items.length > 0) {
+        setLoaded([{
+          items: payload.feed.items.map(item => ({
+            id: item.id,
+            poster: item.poster ?? null,
+            title: item.title ?? null,
+          })),
+          cursor: payload.feed.cursor ?? null,
+        }])
+      }
+      restoredIdRef.current = payload.videoId
+      setActiveId(payload.videoId)
+      setResumeSignal(prev => ({
+        videoId: payload.videoId,
+        startAt: payload.startAt,
+        playing: payload.playing,
+        seq: (prev?.seq ?? 0) + 1,
+      }))
+      queueMicrotask(() => {
+        const root = scrollerRef.current
+        const slide = root?.querySelector<HTMLElement>(`[data-short-id="${CSS.escape(payload.videoId)}"]`)
+        if (!root || !slide) return
+        const delta = slide.getBoundingClientRect().top - root.getBoundingClientRect().top
+        if (Math.abs(delta) > 1) root.scrollTo({ top: root.scrollTop + delta, behavior: 'instant' })
+      })
+    })
+    return () => registerShortsPipReturnHandler(null)
+  }, [])
+
+  const buildShortFeedForSession = useCallback((videoId: string) => {
     const snap = activePlaybackRef.current
-    if (!snap) return
-    const livePlaying = snap.video ? (!snap.video.paused && !snap.video.ended) : snap.playing
-    if (!livePlaying) return
-    const liveTime = snap.video && Number.isFinite(snap.video.currentTime) && snap.video.currentTime > 0
-      ? snap.video.currentTime
-      : snap.currentTime
     const snapFeed = feedSnapshotRef.current
-    const enrichedItems = snapFeed.items.some(item => item.id === snap.id)
-      ? snapFeed.items.map(item => (item.id === snap.id
+    const enrichedItems = snapFeed.items.some(item => item.id === videoId)
+      ? snapFeed.items.map(item => (item.id === videoId && snap?.id === videoId
           ? {
               ...item,
               title: snap.title ?? item.title,
@@ -1029,7 +1133,44 @@ export const ShortsPage = () => {
               channelName: snap.channelName ?? item.channelName,
             }
           : item))
-      : [{ id: snap.id, title: snap.title ?? null, poster: snap.poster ?? null, channelName: snap.channelName ?? null }, ...snapFeed.items]
+      : [{
+          id: videoId,
+          title: snap?.id === videoId ? (snap.title ?? null) : null,
+          poster: snap?.id === videoId ? (snap.poster ?? null) : null,
+          channelName: snap?.id === videoId ? (snap.channelName ?? null) : null,
+        }, ...snapFeed.items]
+    return {
+      feed: { ...snapFeed, items: enrichedItems },
+      meta: snap?.id === videoId ? snap : undefined,
+    }
+  }, [])
+
+  const requestShortPip = useCallback(({ videoId, currentTime }: { videoId: string, currentTime: number }) => {
+    const { feed, meta } = buildShortFeedForSession(videoId)
+    openPlayer({
+      videoId,
+      startAt: currentTime > 0 ? currentTime : undefined,
+      title: meta?.title,
+      channelName: meta?.channelName,
+      poster: meta?.poster,
+      kind: 'short',
+      shortsFeed: feed,
+    })
+    void requestDocumentPip()
+  }, [buildShortFeedForSession])
+
+  // Hand off an actively playing Short into a vertical miniplayer when navigating away from /shorts (except to /watch).
+  useLayoutEffect(() => () => {
+    const dest = window.location.pathname
+    if (dest.startsWith('/watch') || dest.startsWith('/shorts') || getPlayerSession().inDocumentPip) return
+    const snap = activePlaybackRef.current
+    if (!snap) return
+    const livePlaying = snap.video ? (!snap.video.paused && !snap.video.ended) : snap.playing
+    if (!livePlaying) return
+    const liveTime = snap.video && Number.isFinite(snap.video.currentTime) && snap.video.currentTime > 0
+      ? snap.video.currentTime
+      : snap.currentTime
+    const { feed } = buildShortFeedForSession(snap.id)
     openPlayer({
       videoId: snap.id,
       startAt: liveTime > 0 ? liveTime : undefined,
@@ -1037,9 +1178,9 @@ export const ShortsPage = () => {
       channelName: snap.channelName,
       poster: snap.poster,
       kind: 'short',
-      shortsFeed: { ...snapFeed, items: enrichedItems },
+      shortsFeed: feed,
     })
-  }, [])
+  }, [buildShortFeedForSession])
 
   const onMore = useCallback(() => {
     if (fetching || error) return
@@ -1215,7 +1356,7 @@ export const ShortsPage = () => {
   }
 
   const descriptionOpen = Boolean(activeId && descriptionFor === activeId)
-  const overlayOpen = Boolean(sharing || saving || descriptionOpen || openMenuCount > 0)
+  const overlayOpen = Boolean(sharing || saving || descriptionOpen || openMenuCount > 0 || inShortsPip)
   const latest = useRef({ step, overlayOpen })
   latest.current = { step, overlayOpen }
 
@@ -1295,6 +1436,12 @@ export const ShortsPage = () => {
               onActiveMeta={onActiveMeta}
               onPlaybackChange={onPlaybackSnapshot}
               onRefused={short.id === seed ? undefined : () => setRefused(previous => new Set(previous).add(short.id))}
+              canDocumentPip={canDocumentPip}
+              inDocumentPip={inShortsPip}
+              onRequestDocumentPip={requestShortPip}
+              onNext={activeIndex >= 0 && activeIndex < items.length - 1 ? () => step(1) : undefined}
+              onPrevious={activeIndex > 0 ? () => step(-1) : undefined}
+              resumeSignal={resumeSignal}
             />
           </section>
         )

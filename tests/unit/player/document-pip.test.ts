@@ -48,6 +48,8 @@ const createMockWindow = (doc: ReturnType<typeof createMockDocument>) => {
   let closed = false
   let nextTimer = 1
   const clearedIntervals: number[] = []
+  const resizeCalls: [number, number][] = []
+  let throwOnResize = false
   const win = {
     document: doc,
     get closed () {
@@ -55,6 +57,14 @@ const createMockWindow = (doc: ReturnType<typeof createMockDocument>) => {
     },
     setInterval: () => nextTimer++,
     clearInterval: (id: number) => clearedIntervals.push(id),
+    resizeTo (width: number, height: number) {
+      resizeCalls.push([width, height])
+      if (throwOnResize) throw new Error('resize unsupported')
+    },
+    setThrowOnResize (value: boolean) {
+      throwOnResize = value
+    },
+    resizeCalls,
     addEventListener (type: string, listener: (event: unknown) => void) {
       let set = listeners.get(type)
       if (!set) {
@@ -152,5 +162,58 @@ describe('document picture-in-picture helpers', () => {
     expect(pipWin.closed).toBe(true)
     expect(pipWin.listenerCount('keydown')).toBe(0)
     expect(srcWin.clearedIntervals.length).toBe(1)
+  })
+
+  it('defaults PiP size by kind, sets data-pip-kind, scopes bar hiding to Shorts, and resizes on setKind', async () => {
+    const srcDoc = createMockDocument()
+    const pipDoc = createMockDocument()
+    const pipWin = createMockWindow(pipDoc)
+    const srcWin = createMockWindow(srcDoc) as ReturnType<typeof createMockWindow> & {
+      documentPictureInPicture?: { requestWindow: (opts?: { width?: number, height?: number }) => Promise<unknown> }
+    }
+    const requestWindow = vi.fn().mockResolvedValue(pipWin)
+    srcWin.documentPictureInPicture = { requestWindow }
+
+    const host = createMockElement('div') as unknown as HTMLElement
+    const handle = await openDocumentPipWindow({
+      host,
+      kind: 'video',
+      title: 'Standard Video',
+      onClose: () => {},
+      sourceWindow: srcWin as unknown as Window,
+    })
+
+    expect(requestWindow).toHaveBeenCalledWith({ width: 560, height: 315 })
+    const stage = pipDoc.body.children[0]
+    expect(stage?.dataset.pipKind).toBe('video')
+
+    const baseStyle = pipDoc.head.children.find(el => el.tagName === 'STYLE' && el.dataset.ftubePipBase === 'true')
+    expect(baseStyle?.textContent).toContain(".pip-stage[data-pip-kind='short'] .bar")
+    expect(baseStyle?.textContent).not.toMatch(/\.pip-stage\s*\.bar\s*\{\s*display:\s*none/)
+
+    handle!.setKind('short')
+    expect(stage?.dataset.pipKind).toBe('short')
+    expect(pipWin.resizeCalls).toContainEqual([320, 568])
+
+    pipWin.setThrowOnResize(true)
+    expect(() => handle!.setKind('video')).not.toThrow()
+    expect(stage?.dataset.pipKind).toBe('video')
+    expect(pipWin.resizeCalls).toContainEqual([560, 315])
+
+    handle!.close()
+
+    const shortPipDoc = createMockDocument()
+    const shortPipWin = createMockWindow(shortPipDoc)
+    requestWindow.mockResolvedValueOnce(shortPipWin)
+    const shortHandle = await openDocumentPipWindow({
+      host,
+      kind: 'short',
+      title: 'Vertical Short',
+      onClose: () => {},
+      sourceWindow: srcWin as unknown as Window,
+    })
+    expect(requestWindow).toHaveBeenLastCalledWith({ width: 320, height: 568 })
+    expect(shortPipDoc.body.children[0]?.dataset.pipKind).toBe('short')
+    shortHandle!.close()
   })
 })

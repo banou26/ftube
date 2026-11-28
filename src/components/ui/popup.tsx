@@ -25,17 +25,17 @@ export const useDismiss = (
 ) => {
   useLayoutEffect(() => {
     if (!open) return
+    const doc = rootRef.current?.ownerDocument ?? panelRef?.current?.ownerDocument ?? document
     const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Node
-      if (rootRef.current?.contains(target) || panelRef?.current?.contains(target)) return
+      const target = event.target as Node | null
+      if (target && (rootRef.current?.contains(target) || panelRef?.current?.contains(target))) return
       consumeCardMenuReturnTarget(triggerRef?.current)
       onClose()
     }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
-      const active = document.activeElement
-      const inside = active instanceof Node
-        && Boolean(rootRef.current?.contains(active) || panelRef?.current?.contains(active))
+      const active = doc.activeElement
+      const inside = Boolean(active && (rootRef.current?.contains(active) || panelRef?.current?.contains(active)))
       event.stopPropagation()
       onClose()
       if (inside) {
@@ -44,11 +44,11 @@ export const useDismiss = (
         else triggerRef?.current?.focus()
       }
     }
-    document.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
+    doc.addEventListener('pointerdown', onPointerDown)
+    doc.addEventListener('keydown', onKeyDown)
     return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
+      doc.removeEventListener('pointerdown', onPointerDown)
+      doc.removeEventListener('keydown', onKeyDown)
     }
   }, [open, onClose, rootRef, panelRef, triggerRef])
 }

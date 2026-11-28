@@ -6,7 +6,7 @@ import type { ShortsMediaState, ShortsMenuActions } from './shorts-menu'
 import type { startShakaPlayback } from './shaka'
 
 import { css } from '@emotion/react'
-import { Captions, CaptionsOff, Maximize, Minimize, MoreVertical, Pause, Play, Volume1, Volume2, VolumeX } from 'lucide-react'
+import { Captions, CaptionsOff, Maximize, Minimize, MoreVertical, Pause, PictureInPicture2, Play, Volume1, Volume2, VolumeX } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { showToast } from '../components/ui/toast'
@@ -21,6 +21,8 @@ import { captionDeclarations } from './caption-style'
 import { isTypingTarget } from './controls'
 import { pictureOf } from './end-screen-layout'
 import { getFullscreenElement, isVideoFullscreen, subscribeFullscreen, togglePlayerFullscreen } from './fullscreen'
+import { bindMediaSession, setMediaSessionTrackHandlers, syncMediaSessionState, updateMediaSessionMetadata } from './media-session'
+import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from './pip'
 import { warmShaka } from './prefetch'
 import { SeekKnob } from './seek-knob'
 import { planPlayerSettingsSync } from './settings-sync'
@@ -397,15 +399,34 @@ export type ShortsPlaybackSnapshot = {
   playing: boolean
 }
 
+export type ShortsResumeSignal = {
+  videoId: string
+  startAt: number
+  playing: boolean
+  seq: number
+}
+
 const ShortsPlayer = (
-  { videoId, poster, active, preload = false, initialTime, shortcutsDisabled, menuActions, onMediaState, onVideoElement, onPlaybackChange, onMenuOpenChange, onReady, onRefused }: {
+  {
+    videoId, poster, title, channelName, active, preload = false, initialTime, shortcutsDisabled, menuActions,
+    canDocumentPip = false, inDocumentPip = false, onRequestDocumentPip, onNext, onPrevious, resumeSignal,
+    onMediaState, onVideoElement, onPlaybackChange, onMenuOpenChange, onReady, onRefused,
+  }: {
     videoId: string
     poster?: string
+    title?: string
+    channelName?: string
     active: boolean
     preload?: boolean
     initialTime?: number
     shortcutsDisabled?: boolean
     menuActions?: ShortsMenuActions
+    canDocumentPip?: boolean
+    inDocumentPip?: boolean
+    onRequestDocumentPip?: (info: { videoId: string, currentTime: number }) => void
+    onNext?: () => void
+    onPrevious?: () => void
+    resumeSignal?: ShortsResumeSignal
     onMediaState?: (state: ShortsMediaState) => void
     onVideoElement?: (video: HTMLVideoElement | null) => void
     onPlaybackChange?: (snapshot: ShortsPlaybackSnapshot) => void
@@ -421,6 +442,12 @@ const ShortsPlayer = (
   const controllerRef = useRef<Awaited<ReturnType<typeof startShakaPlayback>> | undefined>(undefined)
   const activeRef = useRef(active)
   activeRef.current = active
+  const inDocumentPipRef = useRef(inDocumentPip)
+  inDocumentPipRef.current = inDocumentPip
+  const onNextRef = useRef(onNext)
+  onNextRef.current = onNext
+  const onPreviousRef = useRef(onPrevious)
+  onPreviousRef.current = onPrevious
   const onReadyRef = useRef(onReady)
   onReadyRef.current = onReady
   const onRefusedRef = useRef(onRefused)
@@ -440,6 +467,8 @@ const ShortsPlayer = (
     initialTimeRef.current = initialTime
     preserveInitialTimeRef.current = Boolean(initialTime && initialTime > 0)
   }
+  const [nativePip, setNativePip] = useState(false)
+  const [nativePipSupported, setNativePipSupported] = useState(false)
 
   const bindVideo = useCallback((el: HTMLVideoElement | null) => {
     videoRef.current = el
@@ -727,14 +756,101 @@ const ShortsPlayer = (
       video.currentTime = 0
       setProgress(0)
     }
-    void controller.play().finally(() => {
-      if (cancelled) video.pause()
-      else setPaused(video.paused)
-    })
+    if (inDocumentPipRef.current) {
+      video.pause()
+      setPaused(true)
+    } else {
+      void controller.play().finally(() => {
+        if (cancelled) video.pause()
+        else setPaused(video.paused)
+      })
+    }
     return () => {
       cancelled = true
     }
   }, [active, ready])
+
+  useEffect(() => {
+    if (!inDocumentPip || !active || !videoEl) return
+    videoEl.pause()
+  }, [inDocumentPip, active, videoEl])
+
+  const lastResumeSeqRef = useRef<number>(0)
+  useEffect(() => {
+    if (!resumeSignal || resumeSignal.videoId !== videoId || resumeSignal.seq === lastResumeSeqRef.current) return
+    lastResumeSeqRef.current = resumeSignal.seq
+    if (!active || !ready || !videoEl) {
+      initialTimeRef.current = resumeSignal.startAt
+      preserveInitialTimeRef.current = resumeSignal.startAt > 0
+      return
+    }
+    if (resumeSignal.startAt > 0 && Math.abs(videoEl.currentTime - resumeSignal.startAt) > 0.25) {
+      videoEl.currentTime = resumeSignal.startAt
+    }
+    if (resumeSignal.playing) void videoEl.play().catch(() => {})
+    else videoEl.pause()
+  }, [resumeSignal, videoId, active, ready, videoEl])
+
+  useEffect(() => {
+    if (!videoEl) {
+      setNativePip(false)
+      setNativePipSupported(false)
+      return
+    }
+    const sync = () => {
+      setNativePip(isVideoInPip(videoEl))
+      setNativePipSupported(isPipSupported(videoEl))
+    }
+    sync()
+    return subscribeVideoPip(videoEl, sync)
+  }, [videoEl])
+
+  useEffect(() => {
+    if (!active || !videoEl || inDocumentPip) return
+    updateMediaSessionMetadata({ videoId, title, artist: channelName })
+  }, [active, videoEl, inDocumentPip, videoId, title, channelName])
+
+  useEffect(() => {
+    if (!active || !videoEl || inDocumentPip) return
+    const target = {
+      get paused () {
+        return videoEl.paused
+      },
+      get currentTime () {
+        return videoEl.currentTime
+      },
+      set currentTime (value: number) {
+        videoEl.currentTime = value
+      },
+      get duration () {
+        return videoEl.duration
+      },
+      get playbackRate () {
+        return videoEl.playbackRate
+      },
+      isLive: false,
+      play: () => videoEl.play(),
+      pause: () => videoEl.pause(),
+    }
+    const unbind = bindMediaSession(target)
+    const sync = () => syncMediaSessionState(target)
+    const events = ['play', 'playing', 'pause', 'ratechange', 'seeked', 'durationchange', 'loadedmetadata'] as const
+    for (const event of events) videoEl.addEventListener(event, sync)
+    return () => {
+      for (const event of events) videoEl.removeEventListener(event, sync)
+      unbind()
+    }
+  }, [active, videoEl, inDocumentPip])
+
+  const hasNextTrack = Boolean(onNext)
+  const hasPreviousTrack = Boolean(onPrevious)
+  useEffect(() => {
+    if (!active || !videoEl || inDocumentPip) return
+    setMediaSessionTrackHandlers({
+      onPrevious: hasPreviousTrack ? () => onPreviousRef.current?.() : undefined,
+      onNext: hasNextTrack ? () => onNextRef.current?.() : undefined,
+    })
+  }, [active, videoEl, inDocumentPip, hasNextTrack, hasPreviousTrack])
 
   useEffect(() => {
     if (ready && hasFrame) onReadyRef.current?.(true)
@@ -1160,6 +1276,28 @@ const ShortsPlayer = (
                   </button>
                 )}
               />
+              {canDocumentPip || (videoEl && nativePipSupported)
+                ? (
+                  <button
+                    type='button'
+                    className={(canDocumentPip ? inDocumentPip : nativePip) ? 'control-btn captions-on' : 'control-btn'}
+                    aria-label={(canDocumentPip ? inDocumentPip : nativePip) ? 'Exit picture in picture' : 'Picture in picture'}
+                    aria-pressed={canDocumentPip ? inDocumentPip : nativePip}
+                    title={(canDocumentPip ? inDocumentPip : nativePip) ? 'Exit picture in picture' : 'Picture in picture'}
+                    onClick={() => {
+                      if (canDocumentPip && onRequestDocumentPip && videoEl) {
+                        const currentTime = Number.isFinite(videoEl.currentTime) ? videoEl.currentTime : 0
+                        videoEl.pause()
+                        onRequestDocumentPip({ videoId, currentTime })
+                        return
+                      }
+                      if (videoEl && nativePipSupported) void toggleVideoPip(videoEl)
+                    }}
+                  >
+                    <PictureInPicture2 size={20} strokeWidth={1.75} />
+                  </button>
+                )
+                : undefined}
               <button
                 type='button'
                 className='control-btn'

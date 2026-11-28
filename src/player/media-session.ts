@@ -113,6 +113,8 @@ export const setMediaSessionTrackHandlers = (
   setHandler(session, 'nexttrack', actions.onNext ? () => actions.onNext?.() : null)
 }
 
+const activeSessionOwners = new WeakMap<MediaSessionLike, symbol>()
+
 /** Binds Media Session action handlers for playback, seeking, and track navigation. */
 export const bindMediaSession = (
   target: MediaSessionTarget,
@@ -125,6 +127,8 @@ export const bindMediaSession = (
 ): (() => void) => {
   const session = actions.session ?? defaultMediaSession()
   if (!session) return () => {}
+  const owner = Symbol('media-session-owner')
+  activeSessionOwners.set(session, owner)
 
   const windowRange = () => target.seekRange?.() ?? {
     start: 0,
@@ -166,6 +170,7 @@ export const bindMediaSession = (
   syncMediaSessionState(target, session)
 
   return () => {
+    if (activeSessionOwners.get(session) !== owner) return
     for (const action of TRACKED_ACTIONS) setHandler(session, action, null)
     session.metadata = null
     session.playbackState = 'none'

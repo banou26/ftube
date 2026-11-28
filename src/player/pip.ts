@@ -43,7 +43,7 @@ export const toggleVideoPip = (
   doc: Document = document,
 ): Promise<void> => {
   if (!video) return Promise.resolve()
-  if (doc.pictureInPictureElement) {
+  if (doc.pictureInPictureElement === video) {
     return doc.exitPictureInPicture().catch(() => {})
   }
   const webkit = video as WebKitPipVideo

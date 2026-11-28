@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import type shaka from 'shaka-player'
 
 import { css } from '@emotion/react'
-import { ArrowRight, AudioLines, Captions, CaptionsOff, Check, ChevronLeft, ChevronRight, Gauge, Languages, Maximize, MessageSquareQuote, MessageSquareText, Minimize, Moon, Pause, PictureInPicture2, Play, RotateCcw, Settings, SkipForward, SlidersHorizontal, Tv, X } from 'lucide-react'
+import { ArrowRight, AudioLines, Captions, CaptionsOff, Check, ChevronLeft, ChevronRight, Gauge, Languages, Maximize, MessageSquareQuote, MessageSquareText, Minimize, Moon, Pause, PictureInPicture2, Play, RotateCcw, Settings, SkipBack, SkipForward, SlidersHorizontal, Tv, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
@@ -53,13 +53,19 @@ const style = css`
   left: 0;
   right: 0;
   bottom: 0;
+  z-index: 2;
   padding: 0 1.2rem;
   color: #ffffff;
   opacity: 0;
   transition: opacity 0.2s ease;
   pointer-events: none;
 
-  &.visible {
+  &.visible,
+  &:has(:focus-visible),
+  [data-player-root]:hover &[data-miniplayer='true'],
+  [data-player-root]:hover &[data-pip-controls='true'],
+  [data-player-root]:has(:focus-visible) &[data-miniplayer='true'],
+  [data-player-root]:has(:focus-visible) &[data-pip-controls='true'] {
     opacity: 1;
     pointer-events: auto;
   }
@@ -395,6 +401,11 @@ const style = css`
     cursor: pointer;
   }
 
+  .control:focus-visible {
+    outline: 2px solid var(--accent-focus, #3ea6ff);
+    outline-offset: -2px;
+  }
+
   .quality-badge {
     position: absolute;
     top: 0.35rem;
@@ -452,6 +463,7 @@ const style = css`
     border-radius: 50%;
   }
 
+  .prev::after,
   .next::after,
   .left > .control.group:not(.play)::after,
   .left > .menu-anchor > .control.group::after {
@@ -646,6 +658,18 @@ const style = css`
     color: var(--text-primary);
   }
 
+  &[data-miniplayer='true'] .settings-menu {
+    min-width: min(26rem, calc(100vw - 3.2rem));
+    max-width: min(32rem, calc(100vw - 3.2rem));
+    max-height: min(32rem, 50vh);
+  }
+
+  &[data-pip-controls='true'] .settings-menu {
+    min-width: min(26rem, calc(100cqi - 1.6rem));
+    max-width: calc(100cqi - 1.6rem);
+    max-height: min(41.3rem, (100vh - 7rem) * 0.82);
+  }
+
   .settings-menu-header {
     display: flex;
     align-items: center;
@@ -773,6 +797,7 @@ const style = css`
     }
 
     .play,
+    .prev,
     .next,
     .volume,
     .volume .control,
@@ -839,6 +864,7 @@ const style = css`
     }
 
     .play,
+    .prev,
     .next,
     .volume,
     .volume .control,
@@ -872,9 +898,35 @@ const style = css`
   }
 
   @container player (max-width: 374px) {
-    .pip {
+    &:not([data-miniplayer='true']):not([data-pip-controls='true']) .pip {
       display: none;
     }
+  }
+
+  &[data-miniplayer='true'] .control.group.prev,
+  &[data-miniplayer='true'] .control.group.next,
+  &[data-pip-controls='true'] .control.group.prev,
+  &[data-pip-controls='true'] .control.group.next {
+    flex: none;
+    width: 3.6rem;
+    min-width: 3.6rem;
+    height: 3.6rem;
+    border-radius: 50%;
+    background: transparent;
+  }
+
+  &[data-miniplayer='true'] .control.group.prev svg,
+  &[data-miniplayer='true'] .control.group.next svg,
+  &[data-pip-controls='true'] .control.group.prev svg,
+  &[data-pip-controls='true'] .control.group.next svg {
+    filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.85));
+  }
+
+  &[data-miniplayer='true'] .control.group.prev::after,
+  &[data-miniplayer='true'] .control.group.next::after,
+  &[data-pip-controls='true'] .control.group.prev::after,
+  &[data-pip-controls='true'] .control.group.next::after {
+    background: rgba(255, 255, 255, 0.16);
   }
 `
 
@@ -905,6 +957,7 @@ type ControlsProps = {
   onToggleCaption: () => void
   theater: TheaterMode
   onTheater: () => void
+  onPrevious?: () => void
   onNext?: () => void
   autoplay?: boolean
   onAutoplay?: (value: boolean) => void
@@ -919,8 +972,15 @@ type ControlsProps = {
   sleepTimer?: SleepTimer
   // counts the requests to open the Sleep timer panel, so each one opens it again
   sleepMenu?: number
-  /** Closes the settings menu as the player docks into the miniplayer, as youtube.com does. */
+  /** Closes an open Watch settings menu at the transition into the miniplayer dock. */
   docked?: boolean
+  /** Renders standard-video controls inside the in-page Miniplayer (hides Theater/Full screen). */
+  miniplayer?: boolean
+  /** Renders standard-video controls inside a Document PiP window. */
+  inDocumentPip?: boolean
+  /** Enables Document PiP when clicking the PiP toggle instead of native video PiP. */
+  canDocumentPip?: boolean
+  onToggleDocumentPip?: () => void
   /** Active Clip playback range, restricting seek/scrub controls inside `[clip.start, clip.end]` and highlighting it on the rail. */
   clip?: ClipRange
   /** Notified when fine-scrubbing filmstrip opens or closes. */
@@ -935,8 +995,9 @@ export const PlayerControls = (
     video, state, heights, storyboards, quality, onQuality, audioTracks = [], audioTrackId, onAudioTrack, hasDrc = false, stableVolume = false, onStableVolume,
     ambientMode = true, onAmbientMode, annotations = true, onAnnotations, timedComments = false, onTimedComments,
     captionTracks, translationLanguages = [], caption, onCaption, onToggleCaption,
-    theater, onTheater, onNext, autoplay, onAutoplay, visible, isLive = false, chapters = [], heatmap = EMPTY_HEATMAP, onChapters, segments = [], onMenu,
-    sleepTimer, sleepMenu = 0, docked = false, clip, onFilmstripChange, onUserPause, onWheelVolumeChange,
+    theater, onTheater, onPrevious, onNext, autoplay, onAutoplay, visible, isLive = false, chapters = [], heatmap = EMPTY_HEATMAP, onChapters, segments = [], onMenu,
+    sleepTimer, sleepMenu = 0, docked = false, miniplayer = false, inDocumentPip = false, canDocumentPip = false, onToggleDocumentPip,
+    clip, onFilmstripChange, onUserPause, onWheelVolumeChange,
   }: ControlsProps,
 ) => {
   const [scrubbing, setScrubbing] = useState(false)
@@ -972,7 +1033,7 @@ export const PlayerControls = (
   const [fullscreen, setFullscreen] = useState(false)
 
   const closeMenu = useCallback(() => setMenu(undefined), [])
-  const menuOpen = !docked && menu !== undefined
+  const menuOpen = menu !== undefined
   useDismiss({ open: menuOpen, onClose: closeMenu, rootRef: menuRef, triggerRef: menuTriggerRef })
   useEffect(() => {
     onMenu?.(menuOpen || filmstrip)
@@ -993,11 +1054,11 @@ export const PlayerControls = (
   }, [])
 
   useEffect(() => {
-    if (!visible || docked) {
+    if (!visible) {
       setDesktopHover(false)
       setHover(undefined)
     }
-  }, [visible, docked])
+  }, [visible])
 
   const sleepMenuSeen = useRef(sleepMenu)
   useEffect(() => {
@@ -1010,8 +1071,11 @@ export const PlayerControls = (
     if (!settings.sleepTimerEnabled && menu === 'sleep') setMenu(undefined)
   }, [settings.sleepTimerEnabled, menu])
 
+  const wasDocked = useRef(docked)
   useLayoutEffect(() => {
-    if (docked) {
+    const enteredDock = docked && !wasDocked.current
+    wasDocked.current = docked
+    if (enteredDock) {
       setMenu(undefined)
       cancelFilmstrip()
     }
@@ -1039,9 +1103,10 @@ export const PlayerControls = (
       event.stopPropagation()
       cancelFilmstrip()
     }
-    window.addEventListener('keydown', onKeyDown, true)
-    return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [filmstrip, cancelFilmstrip])
+    const hostWin = video.ownerDocument.defaultView ?? window
+    hostWin.addEventListener('keydown', onKeyDown, true)
+    return () => hostWin.removeEventListener('keydown', onKeyDown, true)
+  }, [filmstrip, cancelFilmstrip, video])
 
   useEffect(() => {
     const onChange = () => setFullscreen(isPlayerFullscreen(video))
@@ -1328,7 +1393,14 @@ export const PlayerControls = (
     void togglePlayerFullscreen(video.closest('[data-player-root]') ?? null, video).catch(() => {})
   }
 
+  const pipAvailable = canDocumentPip || pipSupported
+  const pipActive = canDocumentPip ? inDocumentPip : pip
+
   const togglePip = () => {
+    if (canDocumentPip && onToggleDocumentPip) {
+      onToggleDocumentPip()
+      return
+    }
     void toggleVideoPip(video)
   }
 
@@ -1367,7 +1439,7 @@ export const PlayerControls = (
       case 'timedComments':
         return Boolean(!isLive && onTimedComments)
       case 'pip':
-        return pipSupported
+        return pipAvailable
       case 'audioTrack':
         return Boolean(audioTracks.length > 1 && onAudioTrack)
       case 'sleepTimer':
@@ -1479,8 +1551,8 @@ export const PlayerControls = (
               <MenuItem
                 icon={PictureInPicture2}
                 role='menuitemcheckbox'
-                selected={pip}
-                detail={pip ? 'On' : 'Off'}
+                selected={pipActive}
+                detail={pipActive ? 'On' : 'Off'}
                 toggle
                 onSelect={() => {
                   togglePip()
@@ -1769,14 +1841,28 @@ export const PlayerControls = (
               : state.paused ? <Play size={22} fill='currentColor' strokeWidth={0} /> : <Pause size={22} fill='currentColor' strokeWidth={0} />}
           </button>
         )
-      case 'next':
-        return onNext
-          ? (
-            <button key={id} type='button' className='control group next' data-control-id={id} aria-label='Next' onClick={onNext}>
-              <SkipForward size={22} fill='currentColor' strokeWidth={2} />
-            </button>
-          )
-          : undefined
+      case 'next': {
+        const showPrevious = Boolean((miniplayer || inDocumentPip) && onPrevious)
+        if (!showPrevious && !onNext) return undefined
+        return (
+          <>
+            {showPrevious
+              ? (
+                <button key='previous' type='button' className='control group prev previous' data-control-id='previous' aria-label='Previous' onClick={onPrevious}>
+                  <SkipBack size={22} fill='currentColor' strokeWidth={2} />
+                </button>
+              )
+              : undefined}
+            {onNext
+              ? (
+                <button key={id} type='button' className='control group next' data-control-id={id} aria-label='Next' onClick={onNext}>
+                  <SkipForward size={22} fill='currentColor' strokeWidth={2} />
+                </button>
+              )
+              : undefined}
+          </>
+        )
+      }
       case 'volume':
         return <VolumeControl key={id} video={video} state={state} variant='bar' controlId={id} onWheelVolumeChange={onWheelVolumeChange} />
       case 'time':
@@ -1871,15 +1957,15 @@ export const PlayerControls = (
           </div>
         )
       case 'pip':
-        return pipSupported
+        return pipAvailable
           ? (
             <button
               key={id}
               type='button'
               className={solo ? 'control group pip' : 'control pip'}
               data-control-id={id}
-              aria-label={pip ? 'Exit picture in picture' : 'Picture in picture'}
-              aria-pressed={pip}
+              aria-label={pipActive ? 'Exit picture in picture' : 'Picture in picture'}
+              aria-pressed={pipActive}
               onClick={togglePip}
             >
               <PictureInPicture2 size={24} strokeWidth={1.8} />
@@ -1887,6 +1973,7 @@ export const PlayerControls = (
           )
           : undefined
       case 'theater':
+        if (miniplayer || inDocumentPip) return undefined
         return (
           <button
             key={id}
@@ -1920,6 +2007,7 @@ export const PlayerControls = (
           </button>
         )
       case 'fullscreen':
+        if (miniplayer || inDocumentPip) return undefined
         return (
           <button
             key={id}
@@ -1938,8 +2026,8 @@ export const PlayerControls = (
   const leftItems = barLayout.left.map(id => renderBarControl(id, 'left')).filter((node): node is ComponentChildren => node !== undefined)
   const rightItems = barLayout.right.map(id => renderBarControl(id, 'right')).filter((node): node is ComponentChildren => node !== undefined)
   const heatmapGeometry = useMemo(
-    () => (!docked && !isLive && settings.showMostReplayed && duration > 0 ? buildHeatmapGeometry(heatmap, duration) : undefined),
-    [docked, isLive, settings.showMostReplayed, duration, heatmap],
+    () => (!docked && !inDocumentPip && !isLive && settings.showMostReplayed && duration > 0 ? buildHeatmapGeometry(heatmap, duration) : undefined),
+    [docked, inDocumentPip, isLive, settings.showMostReplayed, duration, heatmap],
   )
   const showHeatmap = Boolean(heatmapGeometry && !filmstrip && (scrubbing || (visible && desktopHover)))
 
@@ -1947,6 +2035,8 @@ export const PlayerControls = (
     <div
       ref={controlsRef}
       css={style}
+      data-miniplayer={miniplayer ? 'true' : undefined}
+      data-pip-controls={inDocumentPip ? 'true' : undefined}
       className={[visible || scrubbing || menuOpen || filmstrip ? 'visible' : '', filmstrip ? 'filmstrip-active' : ''].filter(Boolean).join(' ') || undefined}
       style={{ '--player-height': `${video.clientHeight}px` }}
     >

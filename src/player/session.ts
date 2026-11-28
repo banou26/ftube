@@ -52,11 +52,20 @@ export type PlayerSession = {
   clip?: ClipRange
   // temporarily suspends Clip playback enforcement while the Share/Download dialog previews a clip range
   clipSuspended?: boolean
+  // true while the player host lives inside a Document Picture-in-Picture window
+  inDocumentPip: boolean
 }
 
 export type VideoPanel = 'chapters' | 'transcript'
 
-let session: PlayerSession = { kind: 'video', theater: 'default', claimed: false, chapter: -1, paused: false }
+let session: PlayerSession = {
+  kind: 'video',
+  theater: 'default',
+  claimed: false,
+  chapter: -1,
+  paused: false,
+  inDocumentPip: false,
+}
 const listeners = new Set<() => void>()
 
 const emit = () => {
@@ -173,7 +182,7 @@ export const closePlayer = () => {
   update({
     videoId: undefined, startAt: undefined, clip: undefined, clipSuspended: false, title: undefined, poster: undefined,
     channelName: undefined, kind: 'video', shortsFeed: undefined, list: undefined, index: undefined,
-    playerParams: undefined, theater: 'default', chapter: -1, panel: undefined, paused: false,
+    playerParams: undefined, theater: 'default', chapter: -1, panel: undefined, paused: false, inDocumentPip: false,
   })
 }
 
@@ -215,6 +224,7 @@ export const usePlayerSession = () => {
 // MOVED with appendChild, never createPortal: a container change remounts a FRESH <video> and loses the MediaSource
 let host: HTMLDivElement | undefined
 let dock: HTMLElement | undefined
+let claimedSlot: HTMLElement | undefined
 
 const ensureHost = () => {
   host ??= Object.assign(document.createElement('div'), { className: 'player-host' })
@@ -223,7 +233,11 @@ const ensureHost = () => {
 
 export const registerPlayerDock = (element: HTMLElement | null) => {
   dock = element ?? undefined
-  if (dock && host && host.parentElement === null) dock.append(host)
+  if (dock && host && host.parentElement === null && !session.inDocumentPip) dock.append(host)
+}
+
+export const setDocumentPipActive = (inDocumentPip: boolean) => {
+  if (inDocumentPip !== session.inDocumentPip) update({ inDocumentPip })
 }
 
 /**
@@ -231,18 +245,64 @@ export const registerPlayerDock = (element: HTMLElement | null) => {
  *
  * Called from a ref callback, so it runs with the element on mount and with
  * null on unmount, which is exactly the claim/release pair the dock needs.
+ * While Document PiP is active, claim changes update tracking without yanking
+ * the host out of the active PiP window.
  */
 export const claimPlayer = (slot: HTMLElement | null) => {
+  claimedSlot = slot ?? undefined
   const element = ensureHost()
-  const target = slot ?? dock
-  if (target && element.parentElement !== target) target.append(element)
+  if (!session.inDocumentPip) {
+    const target = slot ?? dock
+    if (target && element.parentElement !== target) target.append(element)
+  }
   if (session.claimed !== Boolean(slot)) update({ claimed: Boolean(slot) })
 }
 
-/** Moves the unclaimed player host back to the dock container (e.g., when closing Document PiP). */
-export const returnPlayerToDock = () => {
+/** Moves the player host back to its claimed Watch slot or dock when closing Document PiP. */
+export const returnPlayerFromPip = () => {
   const element = ensureHost()
-  if (dock && !session.claimed && element.parentElement !== dock) dock.append(element)
+  const target = session.claimed ? (claimedSlot ?? dock) : dock
+  if (target && element.parentElement !== target) target.append(element)
 }
 
+export const returnPlayerToDock = returnPlayerFromPip
+
 export const playerHost = ensureHost
+
+export type DocumentPipController = {
+  request: () => Promise<boolean> | boolean
+  exit: () => void
+}
+
+let documentPipController: DocumentPipController | undefined
+
+export const registerDocumentPipController = (controller: DocumentPipController | null) => {
+  documentPipController = controller ?? undefined
+}
+
+export const requestDocumentPip = () => documentPipController?.request() ?? false
+
+export const exitDocumentPip = () => {
+  documentPipController?.exit()
+}
+
+export type ShortsPipReturnPayload = {
+  videoId: string
+  startAt: number
+  playing: boolean
+  feed?: DockedShortsFeed
+}
+
+let shortsPipReturnHandler: ((payload: ShortsPipReturnPayload) => void) | undefined
+
+export const registerShortsPipReturnHandler = (handler: ((payload: ShortsPipReturnPayload) => void) | null) => {
+  shortsPipReturnHandler = handler ?? undefined
+}
+
+export const hasShortsPipReturnHandler = () => Boolean(shortsPipReturnHandler)
+
+export const invokeShortsPipReturn = (payload: ShortsPipReturnPayload): boolean => {
+  if (!shortsPipReturnHandler) return false
+  shortsPipReturnHandler(payload)
+  return true
+}

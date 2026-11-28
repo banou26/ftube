@@ -185,4 +185,85 @@ describe('player session theater persistence and sync', () => {
     expect(getPlayerSession().clip).toBeUndefined()
     expect(getPlayerSession().clipSuspended).toBe(false)
   })
+
+  it('keeps playerHost inside Document PiP across claimPlayer calls and returns it to claimed watchSlot or dock cleanly', async () => {
+    const createMockNode = (name: string) => {
+      const node: {
+        name: string
+        className: string
+        parentElement: unknown
+        children: unknown[]
+        append: (...items: unknown[]) => void
+      } = {
+        name,
+        className: '',
+        parentElement: null,
+        children: [],
+        append (...items: unknown[]) {
+          for (const item of items) {
+            const child = item as typeof node
+            if (child.parentElement && child.parentElement !== this) {
+              const prev = child.parentElement as typeof node
+              prev.children = prev.children.filter(existing => existing !== child)
+            }
+            child.parentElement = this
+            if (!this.children.includes(child)) this.children.push(child)
+          }
+        },
+      }
+      return node
+    }
+
+    vi.stubGlobal('document', {
+      createElement: () => createMockNode('host'),
+    })
+
+    const sessionMod = await load() as Awaited<ReturnType<typeof load>> & {
+      setDocumentPipActive?: (active: boolean) => void
+      returnPlayerFromPip?: () => void
+    }
+    const {
+      getPlayerSession, openPlayer, closePlayer, registerPlayerDock, claimPlayer, playerHost,
+      setDocumentPipActive, returnPlayerFromPip,
+    } = sessionMod
+
+    expect(typeof setDocumentPipActive).toBe('function')
+    expect(typeof returnPlayerFromPip).toBe('function')
+
+    const dockEl = createMockNode('dock') as unknown as HTMLElement
+    const watchSlotEl = createMockNode('watch-slot') as unknown as HTMLElement
+    const pipStageEl = createMockNode('pip-stage') as unknown as HTMLElement
+
+    registerPlayerDock(dockEl)
+    openPlayer({ videoId: 'v-pip', title: 'PiP Video' })
+    const host = playerHost() as unknown as { parentElement: unknown }
+    pipStageEl.append(host as unknown as Node)
+
+    setDocumentPipActive!(true)
+    expect(getPlayerSession().inDocumentPip).toBe(true)
+
+    // Navigating to /watch while Document PiP is open records claimed slot without pulling host out of PiP.
+    claimPlayer(watchSlotEl)
+    expect(getPlayerSession().claimed).toBe(true)
+    expect(host.parentElement).toBe(pipStageEl)
+
+    // Exiting Document PiP while claimed on Watch returns host directly to the claimed watchSlot.
+    setDocumentPipActive!(false)
+    returnPlayerFromPip!()
+    expect(host.parentElement).toBe(watchSlotEl)
+
+    // Entering Document PiP from Watch then leaving Watch (claimPlayer(null)) still keeps host in PiP until exit, then docks.
+    pipStageEl.append(host as unknown as Node)
+    setDocumentPipActive!(true)
+    claimPlayer(null)
+    expect(getPlayerSession().claimed).toBe(false)
+    expect(host.parentElement).toBe(pipStageEl)
+
+    setDocumentPipActive!(false)
+    returnPlayerFromPip!()
+    expect(host.parentElement).toBe(dockEl)
+
+    closePlayer()
+    expect((getPlayerSession() as { inDocumentPip?: boolean }).inDocumentPip).toBe(false)
+  })
 })

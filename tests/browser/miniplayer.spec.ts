@@ -71,63 +71,48 @@ test('draws youtube.com\'s box, title and channel, and Expand, Close, Play and t
   await expect(mini.locator('.dock-byline')).toHaveText('Rick Astley')
 
   await page.mouse.move(picture.left + 100, picture.top + 60)
-  const controls = mini.getByRole('button', { name: 'Expand' }).locator('..')
+  const corners = mini.locator('[data-miniplayer-corners="true"]')
+  const controls = mini.locator('[data-miniplayer="true"]')
+  await expect.poll(() => opacity(corners)).toBe('1')
   await expect.poll(() => opacity(controls)).toBe('1')
   expect(await box(mini.getByRole('button', { name: 'Expand' }))).toMatchObject({ left: picture.left, top: picture.top, width: 40, height: 40 })
   expect(await box(mini.getByRole('button', { name: 'Close miniplayer' }))).toMatchObject({ right: picture.right, top: picture.top, width: 40, height: 40 })
-  const play = await box(mini.getByRole('button', { name: 'Pause', exact: true }))
-  expect(play).toMatchObject({ width: 42, height: 42 })
-  expect(play.left + play.width / 2).toBeCloseTo(picture.left + picture.width / 2, 0)
-  expect(play.top + play.height / 2).toBeCloseTo(picture.top + picture.height / 2, 0)
-  // the player bar's own clock is still in the page, hidden with the bar
-  const clock = mini.getByText(/^\d:\d\d \/ 3:33$/).filter({ visible: true })
+  await expect(mini.locator('.bar').getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+  const clock = mini.locator('.bar').getByText(/^\d:\d\d \/ 3:33$/)
   await expect(clock).toBeVisible()
   const clockBox = await box(clock)
-  expect(clockBox.left).toBe(picture.left + 12)
-  for (const control of ['Previous', 'Next', 'Settings', 'Full screen']) {
+  for (const control of ['Previous', 'Theater mode', 'Full screen']) {
     await expect(mini.getByRole('button', { name: control, exact: true })).toHaveCount(0)
   }
+  await expect(mini.getByRole('button', { name: 'Settings', exact: true })).toBeVisible()
   const muteButton = mini.getByRole('button', { name: 'Mute', exact: true })
-  const volumeSlider = mini.getByRole('slider', { name: 'Volume', exact: true })
   await expect(muteButton).toBeVisible()
-  await expect(volumeSlider).toBeVisible()
   const muteBox = await box(muteButton)
-  const volumeBox = await box(volumeSlider)
-  expect(muteBox.left).toBeGreaterThan(clockBox.right)
+  expect(clockBox.left).toBeGreaterThan(muteBox.right)
   expect(muteBox.top).toBeGreaterThanOrEqual(picture.top)
-  expect(volumeBox.right).toBeLessThanOrEqual(picture.right)
-  expect(volumeBox.bottom).toBeLessThanOrEqual(picture.bottom)
+  expect(muteBox.bottom).toBeLessThanOrEqual(picture.bottom)
 
-  // once the pointer leaves, only the seek bar shows, 3 px along the bottom edge of the video
+  // once the pointer leaves, miniplayer controls fade cleanly like the main player
   await page.mouse.move(10, 400)
+  await expect.poll(() => opacity(corners)).toBe('0')
   await expect.poll(() => opacity(controls)).toBe('0')
-  const seek = mini.getByRole('slider', { name: 'Seek' })
-  expect(await opacity(seek.locator('..'))).toBe('1')
-  expect(await box(seek.locator('.rail'))).toMatchObject({ left: picture.left, bottom: picture.bottom, width: 400, height: 3 })
 
-  await mini.getByRole('button', { name: 'Pause', exact: true }).click()
+  await page.mouse.move(picture.left + 100, picture.top + 60)
+  await expect.poll(() => opacity(controls)).toBe('1')
+  await mini.locator('.bar').getByRole('button', { name: 'Pause', exact: true }).click()
   await expect.poll(() => paused(video)).toBe(true)
-  await mini.getByRole('button', { name: 'Play', exact: true }).click()
+  await expect.poll(() => opacity(controls)).toBe('1')
+  await mini.locator('.bar').getByRole('button', { name: 'Play', exact: true }).click()
   await expect.poll(() => paused(video)).toBe(false)
   // the clicked button keeps the focus, and the controls still go with the pointer; moving the focus by key shows them
   await page.mouse.move(10, 400)
   await expect.poll(() => opacity(controls)).toBe('0')
   await page.keyboard.press('Shift+Tab')
   await expect(mini.getByRole('button', { name: 'Close miniplayer' })).toBeFocused()
+  await expect.poll(() => opacity(corners)).toBe('1')
   await expect.poll(() => opacity(controls)).toBe('1')
 
   await page.mouse.move(picture.left + 100, picture.top + 60)
-  await volumeSlider.fill('0.35')
-  await expect.poll(() => video.evaluate(element => ({
-    volume: Number((element as HTMLVideoElement).volume.toFixed(2)),
-    muted: (element as HTMLVideoElement).muted,
-  }))).toEqual({ volume: 0.35, muted: false })
-  await expect(volumeSlider).toHaveAttribute('aria-valuetext', '35%')
-  expect(await page.evaluate(() => {
-    const raw = JSON.parse(localStorage.getItem('yt-client:settings') || '{}') as { volume?: number, muted?: boolean }
-    return { volume: raw.volume, muted: raw.muted }
-  })).toEqual({ volume: 0.35, muted: false })
-
   await muteButton.click()
   await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).muted)).toBe(true)
   const unmuteButton = mini.getByRole('button', { name: 'Unmute', exact: true })
@@ -136,38 +121,16 @@ test('draws youtube.com\'s box, title and channel, and Expand, Close, Play and t
   await expect.poll(() => video.evaluate(element => ({
     volume: Number((element as HTMLVideoElement).volume.toFixed(2)),
     muted: (element as HTMLVideoElement).muted,
-  }))).toEqual({ volume: 0.35, muted: false })
-
-  await volumeSlider.fill('0')
-  await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).muted)).toBe(true)
-  await expect(unmuteButton).toBeVisible()
-  await unmuteButton.click()
-  await expect.poll(() => video.evaluate(element => ({
-    volume: Number((element as HTMLVideoElement).volume.toFixed(2)),
-    muted: (element as HTMLVideoElement).muted,
   }))).toEqual({ volume: 0.5, muted: false })
 
-  await volumeSlider.fill('0')
-  await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).muted)).toBe(true)
   await page.getByRole('heading', { name: 'Settings' }).click()
+  await page.keyboard.press('m')
+  await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).muted)).toBe(true)
   await page.keyboard.press('m')
   await expect.poll(() => video.evaluate(element => ({
     volume: Number((element as HTMLVideoElement).volume.toFixed(2)),
     muted: (element as HTMLVideoElement).muted,
   }))).toEqual({ volume: 0.5, muted: false })
-
-  await page.mouse.move(picture.left + 100, picture.top + 60)
-  await expect.poll(() => opacity(controls)).toBe('1')
-  const sliderBox = await box(volumeSlider)
-  await page.mouse.move(sliderBox.left + sliderBox.width / 2, sliderBox.top + sliderBox.height / 2)
-  await page.mouse.down()
-  await page.mouse.move(sliderBox.left + sliderBox.width / 2, 10)
-  await expect(controls).toHaveClass(/adjusting/)
-  await expect.poll(() => opacity(controls)).toBe('1')
-  await page.mouse.up()
-  await expect(controls).not.toHaveClass(/adjusting/)
-  await expect.poll(() => opacity(controls)).toBe('0')
-  await volumeSlider.fill('0.5')
 
   await page.setViewportSize({ width: 360, height: 740 })
   const picture360 = await box(video)
@@ -175,10 +138,9 @@ test('draws youtube.com\'s box, title and channel, and Expand, Close, Play and t
   await expect.poll(() => opacity(controls)).toBe('1')
   const clockBox360 = await box(clock)
   const muteBox360 = await box(mini.getByRole('button', { name: 'Mute', exact: true }))
-  const volumeBox360 = await box(volumeSlider)
-  expect(muteBox360.left).toBeGreaterThan(clockBox360.right)
-  expect(volumeBox360.right).toBeLessThanOrEqual(picture360.right)
-  expect(volumeBox360.bottom).toBeLessThanOrEqual(picture360.bottom)
+  expect(clockBox360.left).toBeGreaterThan(muteBox360.right)
+  expect(muteBox360.right).toBeLessThanOrEqual(picture360.right)
+  expect(muteBox360.bottom).toBeLessThanOrEqual(picture360.bottom)
 
   await page.setViewportSize({ width: 1280, height: 800 })
   const restoredPicture = await box(video)
@@ -190,7 +152,7 @@ test('draws youtube.com\'s box, title and channel, and Expand, Close, Play and t
   expect(scrollBefore).toBeGreaterThan(0)
   await page.mouse.move(restoredPicture.left + 100, restoredPicture.top + 60)
 
-  // Scrolling over the miniplayer outside .mini-volume scrolls the page without changing volume.
+  // Scrolling over the miniplayer outside .volume scrolls the page without changing volume.
   await page.mouse.wheel(0, -120)
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeLessThan(scrollBefore)
   expect(await video.evaluate(element => ({
@@ -200,11 +162,11 @@ test('draws youtube.com\'s box, title and channel, and Expand, Close, Play and t
 
   await page.evaluate((y) => window.scrollTo(0, y), scrollBefore)
   const scrollBeforeVolume = await page.evaluate(() => window.scrollY)
-  const miniVolume = page.locator('aside[aria-label="Miniplayer"] .mini-volume')
+  const miniVolume = page.locator('aside[aria-label="Miniplayer"] .volume')
   const miniVolumeBox = (await miniVolume.boundingBox())!
   await page.mouse.move(miniVolumeBox.x + miniVolumeBox.width / 2, miniVolumeBox.y + miniVolumeBox.height / 2)
 
-  // Scrolling over .mini-volume adjusts volume by 5% per step without scrolling the page behind it.
+  // Scrolling over .volume adjusts volume by 5% per step without scrolling the page behind it.
   await page.mouse.wheel(0, -120)
   await expect.poll(() => video.evaluate(element => ({
     volume: Number((element as HTMLVideoElement).volume.toFixed(2)),
@@ -225,8 +187,7 @@ test('draws youtube.com\'s box, title and channel, and Expand, Close, Play and t
   expect(await page.evaluate(() => window.scrollY)).toBe(scrollBeforeVolume)
 
   // Scrolling down past zero mutes cleanly and only scrolling up unmutes from 0 -> 0.05.
-  await volumeSlider.fill('0.05')
-  await page.mouse.wheel(0, 120)
+  for (let i = 0; i < 9; i += 1) await page.mouse.wheel(0, 120)
   await expect.poll(() => video.evaluate(element => ({
     volume: Number((element as HTMLVideoElement).volume.toFixed(2)),
     muted: (element as HTMLVideoElement).muted,
@@ -239,7 +200,7 @@ test('draws youtube.com\'s box, title and channel, and Expand, Close, Play and t
     muted: (element as HTMLVideoElement).muted,
   }))).toEqual({ volume: 0.05, muted: false })
 
-  await volumeSlider.fill('0.5')
+  for (let i = 0; i < 9; i += 1) await page.mouse.wheel(0, -120)
   await page.evaluate(() => {
     document.body.style.minHeight = ''
     window.scrollTo(0, 0)
