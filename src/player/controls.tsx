@@ -18,7 +18,7 @@ import type { TheaterMode } from './theater'
 import type { PlayerState } from './use-player-state'
 
 import { formatClockSeconds } from '../downloads/trim'
-import { captionLabel } from '../frame/captions'
+import { captionControlCopy, captionLabel } from '../frame/captions'
 import { bestStoryboard, storyboardFrame } from '../frame/storyboard'
 
 import { MenuItem, Popup, useDismiss } from '../components/ui/popup'
@@ -1830,22 +1830,25 @@ export const PlayerControls = (
             </button>
           )
           : undefined
-      case 'captions':
-        return captionTracks.length > 0
-          ? (
-            <button
-              key={id}
-              type='button'
-              className={solo ? 'control group' : 'control'}
-              data-control-id={id}
-              aria-label={caption ? 'Turn off captions' : 'Turn on captions'}
-              aria-pressed={caption !== undefined}
-              onClick={onToggleCaption}
-            >
-              {caption ? <Captions size={24} strokeWidth={1.8} /> : <CaptionsOff size={24} strokeWidth={1.8} />}
-            </button>
-          )
-          : undefined
+      case 'captions': {
+        if (captionTracks.length === 0) return undefined
+        const copy = captionControlCopy(caption !== undefined)
+        return (
+          <button
+            key={id}
+            type='button'
+            className={solo ? 'control group' : 'control'}
+            data-control-id={id}
+            aria-label={copy.label}
+            title={copy.title}
+            aria-keyshortcuts={copy.shortcut}
+            aria-pressed={caption !== undefined}
+            onClick={onToggleCaption}
+          >
+            {caption ? <Captions size={24} strokeWidth={1.8} /> : <CaptionsOff size={24} strokeWidth={1.8} />}
+          </button>
+        )
+      }
       case 'settings':
         if (!hasAnyRootMenuItem) return undefined
         return (

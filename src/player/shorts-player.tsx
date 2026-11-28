@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { showToast } from '../components/ui/toast'
 import { startEngine } from '../engine/client'
-import { defaultTrack, detectVideoLanguage, startingCaption } from '../frame/captions'
+import { captionControlCopy, defaultTrack, detectVideoLanguage, startingCaption } from '../frame/captions'
 import { LIVE_UNSUPPORTED, playbackRefusal } from '../frame/protocol'
 import { getSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
 import { getEffectivePlaybackRate, subscribeTabPlayback, updateTabPlayback } from './tab-playback'
@@ -934,7 +934,7 @@ const ShortsPlayer = (
 
   const toggleCaption = useCallback(() => {
     if (captionTracks.length === 0) return
-    if (caption) {
+    if (captionRef.current) {
       applyCaption(undefined)
       return
     }
@@ -948,26 +948,42 @@ const ShortsPlayer = (
           return track ? { trackId: track.id } : undefined
         })()
     if (restored) applyCaption(restored)
-  }, [applyCaption, caption, captionTracks, translationLanguages])
+  }, [applyCaption, captionTracks, translationLanguages])
+
+  const shortcutActionsRef = useRef({
+    hasCaptions: false,
+    togglePlay,
+    toggleMute,
+    toggleCaption,
+    toggleFullscreen,
+  })
+  shortcutActionsRef.current = {
+    hasCaptions: captionTracks.length > 0,
+    togglePlay,
+    toggleMute,
+    toggleCaption,
+    toggleFullscreen,
+  }
 
   useEffect(() => {
     if (!active || shortcutsDisabled) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return
       if (isTypingTarget(event.target)) return
+      const actions = shortcutActionsRef.current
       const key = event.key.toLowerCase()
       if (key === 'k' || (event.key === ' ' && !(event.target instanceof HTMLElement && event.target.closest('button, a, input, select')))) {
         event.preventDefault()
-        togglePlay()
+        actions.togglePlay()
       } else if (key === 'm') {
         event.preventDefault()
-        toggleMute()
-      } else if (key === 'c' && captionTracks.length > 0) {
+        actions.toggleMute()
+      } else if (key === 'c' && actions.hasCaptions) {
         event.preventDefault()
-        toggleCaption()
+        actions.toggleCaption()
       } else if (key === 'f') {
         event.preventDefault()
-        toggleFullscreen()
+        actions.toggleFullscreen()
       } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         const video = videoRef.current
         if (!video || !Number.isFinite(video.duration)) return
@@ -978,7 +994,7 @@ const ShortsPlayer = (
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [active, shortcutsDisabled, captionTracks.length, togglePlay, toggleMute, toggleCaption, toggleFullscreen])
+  }, [active, shortcutsDisabled])
 
   const applyAudioTrack = useCallback((trackId: string) => {
     setAudioTrackId(trackId)
@@ -998,6 +1014,7 @@ const ShortsPlayer = (
 
   const effectiveVolume = muted ? 0 : volume
   const visibleStatus = active ? status : ''
+  const captionCopy = captionControlCopy(Boolean(caption))
 
   useEffect(() => {
     const pill = volumePillRef.current
@@ -1114,9 +1131,10 @@ const ShortsPlayer = (
                   <button
                     type='button'
                     className={caption ? 'control-btn captions-on' : 'control-btn'}
-                    aria-label={caption ? 'Subtitles/closed captions off' : 'Subtitles/closed captions'}
+                    aria-label={captionCopy.label}
                     aria-pressed={Boolean(caption)}
-                    title='Subtitles/closed captions (c)'
+                    aria-keyshortcuts={captionCopy.shortcut}
+                    title={captionCopy.title}
                     onClick={toggleCaption}
                   >
                     {caption ? <Captions size={22} strokeWidth={1.75} /> : <CaptionsOff size={22} strokeWidth={1.75} />}

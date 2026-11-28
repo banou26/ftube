@@ -240,6 +240,13 @@ export const captionLabel = (
   return track && (target ? `${track.label} >> ${target.label}` : track.label)
 }
 
+/** Accessible label, tooltip title, and keyboard shortcut hint for player caption toggle buttons. */
+export const captionControlCopy = (active: boolean) => ({
+  label: active ? 'Turn off captions' : 'Turn on captions',
+  title: active ? 'Turn off captions (c)' : 'Turn on captions (c)',
+  shortcut: 'c',
+})
+
 // one `fmt=json3` event: every field is optional, and `aAppend` marks an event that re-states the line before it so a rolling caption can grow a word at a time
 type Json3Event = {
   tStartMs?: number

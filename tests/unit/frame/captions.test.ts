@@ -1,7 +1,7 @@
 import { YTNodes } from 'youtubei.js'
 import { describe, expect, it } from 'vite-plus/test'
 
-import { captionLabel, COMMON_CAPTION_LANGUAGES, defaultTrack, detectVideoLanguage, json3ToWebVtt, languageMatches, normalizeLanguageCode, parseCaptionTracks, parseJson3, parseTranslationLanguages, preferredCaption, preferredTrack, signedTextUrl, startingCaption, startingTrack, timedTextUrl } from '../../../src/frame/captions'
+import { captionControlCopy, captionLabel, COMMON_CAPTION_LANGUAGES, defaultTrack, detectVideoLanguage, json3ToWebVtt, languageMatches, normalizeLanguageCode, parseCaptionTracks, parseJson3, parseTranslationLanguages, preferredCaption, preferredTrack, signedTextUrl, startingCaption, startingTrack, timedTextUrl } from '../../../src/frame/captions'
 import answers from '../fixtures/caption-advice.json'
 
 // youtubei.js parses `name` into a Text node, so the label arrives as an object
@@ -214,6 +214,19 @@ describe('Auto-translate helpers', () => {
   it('names translated picks as track >> language', () => {
     expect(captionLabel(tracks, translations, { trackId: '.en' })).toBe('English')
     expect(captionLabel(tracks, translations, { trackId: '.en', translateTo: 'ja' })).toBe('English >> Japanese')
+  })
+
+  it('returns consistent accessible labels, tooltip titles, and shortcut hints for caption controls', () => {
+    expect(captionControlCopy(false)).toStrictEqual({
+      label: 'Turn on captions',
+      title: 'Turn on captions (c)',
+      shortcut: 'c',
+    })
+    expect(captionControlCopy(true)).toStrictEqual({
+      label: 'Turn off captions',
+      title: 'Turn off captions (c)',
+      shortcut: 'c',
+    })
   })
 
   it('adds potc, pot and c=WEB to the signed caption address, with optional tlang', () => {

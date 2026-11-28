@@ -358,8 +358,8 @@ test('captions toggle in Shorts top bar turns captions on and off with zero page
 
   const slide = page.locator(`[data-short-id="${NAMED_SHORT}"]`)
   const topBar = slide.locator('.top-bar')
-  const ccOff = topBar.getByRole('button', { name: 'Subtitles/closed captions', exact: true })
-  const ccOn = topBar.getByRole('button', { name: 'Subtitles/closed captions off', exact: true })
+  const ccOff = topBar.getByRole('button', { name: 'Turn on captions', exact: true })
+  const ccOn = topBar.getByRole('button', { name: 'Turn off captions', exact: true })
 
   await expect(ccOff).toBeVisible({ timeout: 120_000 })
   await expect(ccOff).toHaveAttribute('aria-pressed', 'false')
