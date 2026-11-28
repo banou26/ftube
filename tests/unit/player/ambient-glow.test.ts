@@ -7,11 +7,16 @@ vi.mock('@emotion/react/jsx-dev-runtime', () => ({ jsxDEV: () => null }))
 import type { AmbientDrawContext } from '../../../src/player/ambient-glow'
 
 import {
+  AMBIENT_GLOW_GRID_HEIGHT,
+  AMBIENT_GLOW_GRID_WIDTH,
+  AMBIENT_INTERVAL_MS,
   ambientBarOpacity,
   ambientOpacity,
+  computeAmbientBlendAlpha,
   computeAverageFrameColor,
   computeContainedVideoRect,
   detectSymmetricBarCrop,
+  downsampleForGlow,
   drawAmbientFrame,
   drawEdgeMatchedFrame,
 } from '../../../src/player/ambient-glow'
@@ -240,5 +245,47 @@ describe('ambient customization options', () => {
     drawAmbientFrame(ctx, {} as CanvasImageSource, 64, 36, 64, 36, { x: 10, y: 0, width: 44, height: 36 }, { x: 4, y: 2, w: 56, h: 32 }, 'stretch', undefined)
     expect(clearCalls).toHaveLength(2)
     expect(drawCalls).toEqual([expect.objectContaining({ sx: 4, sy: 2, sw: 56, sh: 32, dx: 0, dy: 0, dw: 64, dh: 36 })])
+  })
+
+  it('downscales and smooths high-frequency stripes while preserving broad regional colors and stronger blur', () => {
+    const blurOf = (filter: string) => Number(/blur\((\d+(?:\.\d+)?)rem\)/.exec(filter)?.[1] ?? 0)
+    expect(blurOf(computeAmbientGlowVars('around', 100, 'edge', 'watch').filter)).toBeGreaterThanOrEqual(7.4)
+    expect(blurOf(computeAmbientGlowVars('full-page', 150, 'edge', 'watch').filter)).toBeGreaterThanOrEqual(9.5)
+
+    // 8 sharp alternating vertical stripes at sample width 32 collapse cleanly into a soft gradient.
+    const stripes = makePixels(32, 18, x => ((Math.floor((x * 8) / 32) % 2) === 0 ? [255, 0, 64] : [0, 229, 255]))
+    const grid = downsampleForGlow(stripes, 32, 18)
+    expect(grid.length).toBe(AMBIENT_GLOW_GRID_WIDTH * AMBIENT_GLOW_GRID_HEIGHT * 4)
+
+    let minR = 255
+    let maxR = 0
+    const rowMid = Math.floor(AMBIENT_GLOW_GRID_HEIGHT / 2)
+    for (let x = 0; x < AMBIENT_GLOW_GRID_WIDTH; x += 1) {
+      const r = grid[(rowMid * AMBIENT_GLOW_GRID_WIDTH + x) * 4]!
+      if (r < minR) minR = r
+      if (r > maxR) maxR = r
+    }
+    expect(maxR - minR).toBeLessThan(95)
+
+    // Broad two-half split retains strong regional color separation.
+    const split = makePixels(32, 18, x => (x < 16 ? [255, 0, 64] : [0, 64, 255]))
+    const splitGrid = downsampleForGlow(split, 32, 18)
+    const leftIdx = (rowMid * AMBIENT_GLOW_GRID_WIDTH + 1) * 4
+    const rightIdx = (rowMid * AMBIENT_GLOW_GRID_WIDTH + AMBIENT_GLOW_GRID_WIDTH - 2) * 4
+    expect(splitGrid[leftIdx]! - splitGrid[rightIdx]!).toBeGreaterThan(200)
+    expect(splitGrid[rightIdx + 2]! - splitGrid[leftIdx + 2]!).toBeGreaterThan(150)
+  })
+
+  it('converges within 100ms via low-latency sampling interval and time-aware blending alpha', () => {
+    expect(AMBIENT_INTERVAL_MS).toBeLessThanOrEqual(25)
+    expect(computeAmbientBlendAlpha(16, true)).toBe(1)
+    expect(computeAmbientBlendAlpha(90, false)).toBe(1)
+
+    const alpha33ms = computeAmbientBlendAlpha(33, false)
+    expect(alpha33ms).toBeGreaterThanOrEqual(0.6)
+    // Two 30fps frames (~66ms total) reach >90% of a full 0 -> 255 scene switch.
+    const afterFrame1 = 255 * alpha33ms
+    const afterFrame2 = afterFrame1 * (1 - alpha33ms) + 255 * alpha33ms
+    expect(afterFrame2 / 255).toBeGreaterThan(0.9)
   })
 })

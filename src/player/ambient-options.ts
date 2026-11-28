@@ -89,9 +89,9 @@ export type AmbientGlowVars = {
   opacityScale: number
 }
 
-const MASK_AROUND = 'radial-gradient(ellipse 50% 50% at 50% 45%, rgba(0, 0, 0, 1) 76%, rgba(0, 0, 0, 0.75) 87%, transparent 100%)'
-const MASK_SIDES = 'linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 1) 18%, rgba(0, 0, 0, 1) 82%, transparent 100%)'
-const MASK_TOP_BOTTOM = 'linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 1) 18%, rgba(0, 0, 0, 1) 82%, transparent 100%)'
+const MASK_AROUND = 'radial-gradient(ellipse 54% 54% at 50% 46%, rgba(0, 0, 0, 1) 48%, rgba(0, 0, 0, 0.78) 72%, rgba(0, 0, 0, 0.36) 90%, transparent 100%)'
+const MASK_SIDES = 'linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.55) 14%, rgba(0, 0, 0, 1) 30%, rgba(0, 0, 0, 1) 70%, rgba(0, 0, 0, 0.55) 86%, transparent 100%)'
+const MASK_TOP_BOTTOM = 'linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.55) 14%, rgba(0, 0, 0, 1) 30%, rgba(0, 0, 0, 1) 70%, rgba(0, 0, 0, 0.55) 86%, transparent 100%)'
 
 const remOffset = (baseRem: number, scale: number) =>
   baseRem === 0 ? '0px' : `${(-baseRem * scale).toFixed(2)}rem`
@@ -109,8 +109,8 @@ export const computeAmbientGlowVars = (
   const scale = safeSpread / 100
   const isShorts = placement === 'shorts'
 
-  const baseBlur = 5.2 * (0.65 + 0.35 * scale)
-  const blurRem = Math.min(9.6, Math.max(2.6, safeArea === 'full-page' ? baseBlur * 1.15 : baseBlur))
+  const baseBlur = 7.6 * (0.65 + 0.35 * scale)
+  const blurRem = Math.min(13.5, Math.max(4.2, safeArea === 'full-page' ? baseBlur * 1.2 : baseBlur))
   const filter = safeFill === 'vivid'
     ? `blur(${blurRem.toFixed(2)}rem) saturate(2.2) brightness(1.16)`
     : safeFill === 'average'
