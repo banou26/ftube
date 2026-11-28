@@ -4,6 +4,7 @@ import { css } from '@emotion/react'
 import { Captions, CaptionsOff, ChevronDown, ChevronUp, Pause, PictureInPicture2, Play, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 
+import { captionControlCopy } from '../frame/captions'
 import { clock } from './controls'
 import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from './pip'
 import { closePlayer } from './session'
@@ -493,19 +494,22 @@ export const MiniplayerControls = ({
               </span>
             </button>
             {hasCaptions && onToggleCaption
-              ? (
-                <button
-                  type='button'
-                  className='top-btn caption-toggle'
-                  aria-label={captionEnabled ? 'Turn off captions' : 'Turn on captions'}
-                  aria-pressed={captionEnabled}
-                  aria-keyshortcuts='c'
-                  title={captionEnabled ? 'Turn off captions (c)' : 'Turn on captions (c)'}
-                  onClick={onToggleCaption}
-                >
-                  {captionEnabled ? <Captions size={20} strokeWidth={2} /> : <CaptionsOff size={20} strokeWidth={2} />}
-                </button>
-              )
+              ? (() => {
+                  const cc = captionControlCopy(captionEnabled)
+                  return (
+                    <button
+                      type='button'
+                      className='top-btn caption-toggle'
+                      aria-label={cc.label}
+                      aria-pressed={captionEnabled}
+                      aria-keyshortcuts={cc.shortcut}
+                      title={cc.title}
+                      onClick={onToggleCaption}
+                    >
+                      {captionEnabled ? <Captions size={20} strokeWidth={2} /> : <CaptionsOff size={20} strokeWidth={2} />}
+                    </button>
+                  )
+                })()
               : undefined}
             {pipAvailable
               ? (
