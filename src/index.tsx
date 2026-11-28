@@ -206,10 +206,25 @@ const globalStyles = css`
     list-style: none;
   }
 
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
   [data-kb-card='true'] {
     scroll-margin-top: calc(var(--header-height) + 6.4rem);
     scroll-margin-bottom: 2.4rem;
     scroll-margin-inline: 2.4rem;
+  }
+
+  [data-kb-card='true'][data-kb-nav-focus='true'] {
     border-radius: 1.2rem;
   }
 

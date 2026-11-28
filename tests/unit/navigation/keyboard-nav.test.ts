@@ -88,11 +88,14 @@ describe('findSpatialTarget', () => {
       expect(chord.shortLabel.length).toBeGreaterThan(0)
       expect(chord.keys).toHaveLength(2)
       expect(chord.keys[0]).toBe('G')
+      expect('ariaKeyShortcuts' in chord).toBe(false)
     }
     expect(chordForRoute('/settings')?.keys).toEqual(['G', ','])
     expect(spokenShortcut(['G', 'H'])).toBe('G then H')
     expect(GLOBAL_SHORTCUTS.search.shortcut).toBe('/')
+    expect(GLOBAL_SHORTCUTS.search.ariaKeyShortcuts).toBe('/')
     expect(GLOBAL_SHORTCUTS.shortcutsDialog.shortcut).toBe('Shift+?')
+    expect(GLOBAL_SHORTCUTS.shortcutsDialog.ariaKeyShortcuts).toBe('Shift+?')
     expect(GLOBAL_SHORTCUTS.cardActions.shortcut).toBe('o')
   })
 

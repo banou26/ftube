@@ -871,8 +871,15 @@ const WatchPage = () => {
       index: playlistIndex,
       playerParams,
     })
-    if (openedHere || appliedClipRef.current?.videoId !== videoId) {
+    if (openedHere) {
       appliedClipRef.current = { videoId, clip: nextUrlClip }
+      return
+    }
+    if (appliedClipRef.current?.videoId !== videoId) {
+      appliedClipRef.current = { videoId, clip: nextUrlClip }
+      if (!sameClipRange(getPlayerSession().clip, nextUrlClip)) {
+        setPlayerClip(nextUrlClip, videoId)
+      }
       return
     }
     // Same video already open: propagate clip changes only when the URL's clip params themselves change.

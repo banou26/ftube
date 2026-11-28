@@ -18,7 +18,6 @@ export type KeyboardChordSpec = {
   shortLabel: string
   keys: readonly string[]
   shortcut: string
-  ariaKeyShortcuts: string
   route?: string
   action?: 'guide' | 'player' | 'search'
 }
@@ -29,17 +28,17 @@ export const KB_CARD_KEY_ATTR = 'data-kb-card-key'
 export const KB_CARD_PRIMARY_ATTR = 'data-kb-card-primary'
 
 export const KEYBOARD_NAV_CHORDS: readonly KeyboardChordSpec[] = [
-  { key: 'h', label: 'Go to Home', shortLabel: 'Home', keys: ['G', 'H'], shortcut: 'g h', ariaKeyShortcuts: 'g h', route: '/' },
-  { key: 's', label: 'Go to Subscriptions', shortLabel: 'Subscriptions', keys: ['G', 'S'], shortcut: 'g s', ariaKeyShortcuts: 'g s', route: '/feed/subscriptions' },
-  { key: 'r', label: 'Go to Shorts', shortLabel: 'Shorts', keys: ['G', 'R'], shortcut: 'g r', ariaKeyShortcuts: 'g r', route: '/shorts' },
-  { key: 'y', label: 'Go to You', shortLabel: 'You', keys: ['G', 'Y'], shortcut: 'g y', ariaKeyShortcuts: 'g y', route: '/feed/you' },
-  { key: 'i', label: 'Go to History', shortLabel: 'History', keys: ['G', 'I'], shortcut: 'g i', ariaKeyShortcuts: 'g i', route: '/feed/history' },
-  { key: 'c', label: 'Go to All subscriptions', shortLabel: 'All subscriptions', keys: ['G', 'C'], shortcut: 'g c', ariaKeyShortcuts: 'g c', route: '/feed/channels' },
-  { key: 'd', label: 'Go to Downloads', shortLabel: 'Downloads', keys: ['G', 'D'], shortcut: 'g d', ariaKeyShortcuts: 'g d', route: '/downloads' },
-  { key: ',', label: 'Go to Settings', shortLabel: 'Settings', keys: ['G', ','], shortcut: 'g ,', ariaKeyShortcuts: 'g ,', route: '/settings' },
-  { key: 'g', label: 'Focus Guide sidebar', shortLabel: 'Guide', keys: ['G', 'G'], shortcut: 'g g', ariaKeyShortcuts: 'g g', action: 'guide' },
-  { key: 'p', label: 'Focus video player', shortLabel: 'Player', keys: ['G', 'P'], shortcut: 'g p', ariaKeyShortcuts: 'g p', action: 'player' },
-  { key: '/', label: 'Focus search box', shortLabel: 'Search', keys: ['G', '/'], shortcut: 'g /', ariaKeyShortcuts: 'g /', action: 'search' },
+  { key: 'h', label: 'Go to Home', shortLabel: 'Home', keys: ['G', 'H'], shortcut: 'g h', route: '/' },
+  { key: 's', label: 'Go to Subscriptions', shortLabel: 'Subscriptions', keys: ['G', 'S'], shortcut: 'g s', route: '/feed/subscriptions' },
+  { key: 'r', label: 'Go to Shorts', shortLabel: 'Shorts', keys: ['G', 'R'], shortcut: 'g r', route: '/shorts' },
+  { key: 'y', label: 'Go to You', shortLabel: 'You', keys: ['G', 'Y'], shortcut: 'g y', route: '/feed/you' },
+  { key: 'i', label: 'Go to History', shortLabel: 'History', keys: ['G', 'I'], shortcut: 'g i', route: '/feed/history' },
+  { key: 'c', label: 'Go to All subscriptions', shortLabel: 'All subscriptions', keys: ['G', 'C'], shortcut: 'g c', route: '/feed/channels' },
+  { key: 'd', label: 'Go to Downloads', shortLabel: 'Downloads', keys: ['G', 'D'], shortcut: 'g d', route: '/downloads' },
+  { key: ',', label: 'Go to Settings', shortLabel: 'Settings', keys: ['G', ','], shortcut: 'g ,', route: '/settings' },
+  { key: 'g', label: 'Focus Guide sidebar', shortLabel: 'Guide', keys: ['G', 'G'], shortcut: 'g g', action: 'guide' },
+  { key: 'p', label: 'Focus video player', shortLabel: 'Player', keys: ['G', 'P'], shortcut: 'g p', action: 'player' },
+  { key: '/', label: 'Focus search box', shortLabel: 'Search', keys: ['G', '/'], shortcut: 'g /', action: 'search' },
 ]
 
 export const GLOBAL_SHORTCUTS = {

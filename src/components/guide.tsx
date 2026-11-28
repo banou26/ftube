@@ -99,7 +99,6 @@ const GuideLink = ({ entry, showKeycaps = false }: { entry: GuideEntry, showKeyc
         href={entry.href}
         className={active ? 'item active' : 'item'}
         aria-current={active ? 'page' : undefined}
-        aria-keyshortcuts={chord?.ariaKeyShortcuts}
         aria-describedby={chord ? descId : undefined}
         onPointerDown={entry.href === '/shorts' ? () => { void warmShaka().catch(() => {}) } : undefined}
       >
@@ -153,7 +152,6 @@ const SubscriptionRail = () => {
           subscriptionsActive ? 'active' : undefined,
         ].filter(Boolean).join(' ')}
         aria-current={subscriptionsActive ? 'page' : undefined}
-        aria-keyshortcuts={subChord?.ariaKeyShortcuts}
         aria-describedby={subChord ? subDescId : undefined}
       >
         Subscriptions
@@ -340,7 +338,6 @@ const YouSection = ({ handle }: { handle?: string }) => {
           active ? 'active' : undefined,
         ].filter(Boolean).join(' ')}
         aria-current={active ? 'page' : undefined}
-        aria-keyshortcuts={youChord?.ariaKeyShortcuts}
         aria-describedby={youChord ? youDescId : undefined}
       >
         You

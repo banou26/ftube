@@ -447,7 +447,7 @@ export const ShareDialog = (
           <input className='link' readOnly value={url} aria-label='Share link' onFocus={(event: TargetedFocusEvent<HTMLInputElement>) => event.currentTarget.select()} />
           <button type='button' className='copy' onClick={() => copy(url)}>Copy</button>
         </div>
-        {!clipEnabled && startAt !== undefined && startAt > 0
+        {!(canClip && clipEnabled) && startAt !== undefined && startAt > 0
           ? (
             <label className='start-at'>
               <input type='checkbox' checked={useStart} onChange={() => setUseStart(value => !value)} />

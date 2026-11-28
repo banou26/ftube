@@ -257,3 +257,36 @@ test('clamps out-of-range clip bounds cleanly, ignores invalid ranges, and avoid
   await startMockWatchPlayback(page)
   await expect(clipBar).toHaveCount(0)
 })
+
+test('already playing video enters Clip mode when opening a clip link and clears cleanly back to full video', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await installMockPlayback(page)
+  await page.goto('/watch?v=dockvid0001')
+  const video = await startMockWatchPlayback(page)
+
+  const clipBar = page.locator('[data-clip-bar="true"]')
+  await expect(clipBar).toHaveCount(0)
+
+  // Client-side navigation to Home keeps the same video playing in the miniplayer without clearing player session.
+  await page.locator('header a[href="/"]').click()
+  await expect(page).toHaveURL(/\/$/)
+
+  // Open a shared clip link for the same already-playing video in the running app session.
+  await page.evaluate(() => {
+    history.pushState(null, '', '/watch?v=dockvid0001&start=12&end=15')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  })
+
+  await expect(page).toHaveURL(/\/watch\?v=dockvid0001&start=12&end=15$/)
+  await expect(clipBar).toBeVisible()
+  await expect(clipBar).toContainText('Clip: 0:12 - 0:15')
+  await expect(page.locator('[data-clip-window="true"]')).toBeVisible()
+  await expect.poll(
+    () => video.evaluate(el => (el as HTMLVideoElement).currentTime),
+    { timeout: 10_000 },
+  ).toBeGreaterThanOrEqual(11.8)
+
+  await page.getByRole('button', { name: 'Watch full video', exact: true }).click()
+  await expect(clipBar).toHaveCount(0)
+  await expect.poll(() => new URL(page.url()).search).toBe('?v=dockvid0001')
+})

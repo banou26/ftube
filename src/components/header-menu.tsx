@@ -134,7 +134,6 @@ const HeaderMenuPanel = ({ onShortcuts }: { onShortcuts: () => void }) => {
         href='/settings'
         shortcutKeys={kbNav ? settingsChord?.keys : undefined}
         shortcutHint={kbNav ? settingsChord?.shortcut : undefined}
-        ariaKeyShortcuts={kbNav ? settingsChord?.ariaKeyShortcuts : undefined}
       />
       {fkn
         ? (

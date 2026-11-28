@@ -1218,7 +1218,7 @@ export const PlayerControls = (
         : undefined
       const finalTime = activeWindow
         ? clampPlayTime(drag.anchorTime + filmstripTimeDelta(event.clientX - drag.anchorX, activeWindow.tileWidth, activeWindow.secondsPerTile))
-        : (preview ?? timeAt(event.clientX))
+        : clampPlayTime(preview ?? timeAt(event.clientX))
       if (!drag.moved) {
         setScrubbing(false)
         setPreview(finalTime)

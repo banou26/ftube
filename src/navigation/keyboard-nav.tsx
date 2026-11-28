@@ -567,12 +567,14 @@ export const KeyboardNavigationHost = (
           event.stopPropagation()
           runChordAction(match)
         } else {
+          event.preventDefault()
+          event.stopPropagation()
           evaluateWatchEscapeHint()
         }
         return
       }
 
-      if (key === 'g' && !event.shiftKey) {
+      if (key.toLowerCase() === 'g' && !event.shiftKey) {
         event.preventDefault()
         event.stopPropagation()
         startChord()
@@ -716,7 +718,8 @@ export const KeyboardNavigationHost = (
   if (pendingPrefix === 'g') {
     const chords = availableChordsFor({ hideShorts, hasPlayer: chordHasPlayer })
     return (
-      <div css={chordStyle} role='status' aria-live='polite' data-kb-nav-chord={pendingPrefix}>
+      <div css={chordStyle} data-kb-nav-chord={pendingPrefix}>
+        <span className='sr-only' role='status' aria-live='polite'>Go to, waiting for key</span>
         <div className='chord-header'>
           <span>Go to</span>
           <kbd>{pendingPrefix.toUpperCase()}</kbd>

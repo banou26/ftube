@@ -397,6 +397,22 @@ test('APP-1151: surfaces live shortcut hints, global ? dialog, compact entry poi
   await expect(homeLink.locator('[data-kb-nav-hint]')).toContainText('H')
   await expect(homeLink).toHaveAccessibleName('Home')
   await expect(homeLink).toHaveAccessibleDescription(/G.*H/)
+  expect(await homeLink.getAttribute('aria-keyshortcuts')).toBeNull()
+
+  const guideSrNote = await guide.locator('.sr-only').first().evaluate((el) => {
+    const rect = el.getBoundingClientRect()
+    const style = getComputedStyle(el)
+    return {
+      width: rect.width,
+      height: rect.height,
+      overflow: style.overflow,
+      position: style.position,
+    }
+  })
+  expect(guideSrNote.width).toBeLessThanOrEqual(1)
+  expect(guideSrNote.height).toBeLessThanOrEqual(1)
+  expect(guideSrNote.overflow).toBe('hidden')
+  expect(guideSrNote.position).toBe('absolute')
 
   const subsLink = guide.getByRole('link', { name: 'Subscriptions', exact: true })
   await expect(subsLink.locator('[data-kb-nav-hint]')).toContainText('S')
@@ -537,6 +553,14 @@ test('APP-1089: displays available G chord destinations and labels from shared d
   await expect(overlay).toBeVisible()
   await expect(overlay).not.toContainText('Shorts')
   await expect(overlay).toHaveCount(0, { timeout: 5_000 })
+
+  // Caps Lock G (uppercase 'G' with shiftKey=false) still opens the destination chord.
+  await page.evaluate(() => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'G', shiftKey: false, bubbles: true, cancelable: true }))
+  })
+  await expect(overlay).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(overlay).toHaveCount(0)
 })
 
 test('APP-1147: treats each card as one H/J/K/L stop across grids and shelves, supports Enter/o/Tab, and restores scroll + card focus on Back', async ({ page, browserName }) => {
@@ -651,6 +675,13 @@ test('APP-1147: treats each card as one H/J/K/L stop across grids and shelves, s
   await expect.poll(() =>
     page.evaluate(() => (document.querySelector('main [data-player-root] video') as HTMLVideoElement | null)?.paused),
   ).toBe(true)
+
+  // Unmatched second key after 'g' dismisses chord and swallows key so Watch 'k' does not resume playback.
+  await page.keyboard.press('g')
+  await expect(page.locator('[data-kb-nav-chord="g"]')).toBeVisible()
+  await page.keyboard.press('k')
+  await expect(page.locator('[data-kb-nav-chord="g"]')).toHaveCount(0)
+  expect(await page.evaluate(() => (document.querySelector('main [data-player-root] video') as HTMLVideoElement | null)?.paused)).toBe(true)
 
   // Return back from video -> restores originating card focus and feed scroll position!
   await page.goBack()
