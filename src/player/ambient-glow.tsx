@@ -361,8 +361,8 @@ export const downsampleForGlow = (
   const sh = crop ? Math.max(1, Math.min(safeHeight - sy, Math.floor(crop.h))) : safeHeight
 
   const totalCells = gw * gh * 3
-  let current = new Float32Array(totalCells)
-  let scratchBuf = new Float32Array(totalCells)
+  const current = new Float32Array(totalCells)
+  const scratchBuf = new Float32Array(totalCells)
 
   for (let gy = 0; gy < gh; gy += 1) {
     const srcY0 = sy + (gy / gh) * sh
