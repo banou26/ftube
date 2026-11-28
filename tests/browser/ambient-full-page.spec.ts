@@ -277,7 +277,7 @@ for (const vp of [
     await expect(likeBtn).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
 
     await allChip.focus()
-    await page.keyboard.press('Tab')
+    await page.keyboard.press(process.platform === 'darwin' && browserName === 'webkit' ? 'Alt+Tab' : 'Tab')
     await expect(ambientChip).toBeFocused()
     if (browserName === 'chromium') {
       const chipFocus = await ambientChip.evaluate(el => getComputedStyle(el).outlineStyle)
