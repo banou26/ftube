@@ -1,6 +1,9 @@
 import type shaka from 'shaka-player'
+import type { ClipRange } from './clips'
 
-/** Where the playhead can go: a video's whole length, or a live stream's DVR window up to the edge it plays at. */
+import { clampClipRange } from './clips'
+
+/** Where the playhead can go: a video's whole length, a clip window, or a live stream's DVR window up to the edge it plays at. */
 export type SeekWindow = { start: number, end: number }
 
 /** Normalized progress-bar state for both VOD and live DVR streams. */
@@ -16,11 +19,20 @@ export type LiveBarState = {
 // youtube.com still counts a playhead one 5 s step behind the head as live, and not one two steps behind (measured 2026-11-11)
 const LIVE_EDGE_SLACK = 8
 
-/** A live stream's window is Shaka's seek range, whose end is the edge Shaka opens the stream at; a video's is 0 to its duration. */
-export const seekWindow = (video: HTMLVideoElement, player: shaka.Player | undefined): SeekWindow =>
-  player?.isLive()
-    ? player.seekRange()
-    : { start: 0, end: Number.isFinite(video.duration) ? video.duration : 0 }
+/** A live stream's window is Shaka's seek range, a clip's window is `[clip.start, clip.end]` clamped to duration, and a video's is 0 to its duration. */
+export const seekWindow = (
+  video: HTMLVideoElement,
+  player: shaka.Player | undefined,
+  clip?: ClipRange,
+): SeekWindow => {
+  if (player?.isLive()) return player.seekRange()
+  const duration = Number.isFinite(video.duration) ? video.duration : 0
+  if (clip && duration > 0) {
+    const clamped = clampClipRange(clip, duration)
+    if (clamped) return clamped
+  }
+  return { start: 0, end: duration }
+}
 
 export const clampToWindow = ({ start, end }: SeekWindow, time: number) => Math.max(start, Math.min(end, time))
 

@@ -6,6 +6,7 @@ import type { Point } from '../components/ui/popup'
 import type { WatchMetaQuery } from '../generated/graphql'
 import type { BezelCue } from './bezel'
 import type { PlayerChapter } from './chapters'
+import type { ClipRange } from './clips'
 import type { HeatMarker } from './heatmap'
 import type { SkipSegment } from './sponsorblock'
 import type { TheaterMode } from './theater'
@@ -14,6 +15,7 @@ import type { UpNext } from './up-next'
 // must stay type-only: a value import puts the on-demand shaka chunk back in the entry
 import type { startShakaPlayback } from './shaka'
 
+import { Scissors } from 'lucide-react'
 import { LIVE_UNSUPPORTED, playbackRefusal } from '../frame/protocol'
 import { defaultTrack, detectVideoLanguage, startingCaption } from '../frame/captions'
 
@@ -23,6 +25,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { resetEngine, startEngine } from '../engine/client'
 import { registerPrimaryPlayer, notifyPrimaryAudible, setPrimaryDocked } from './audio-coordinator'
+import { clampClipRange, clipPlayAction, clipTickAction, formatClipRangeLabel } from './clips'
 import { warmShaka } from './prefetch'
 import { createRestartBudget, isStreamRefusal, resetsEngine } from './restart'
 import { revealCards } from './cards'
@@ -160,6 +163,63 @@ const playerStyle = css`
     background: rgba(0, 0, 0, 0.8);
   }
 
+  .clip-bar {
+    position: absolute;
+    left: 1.2rem;
+    bottom: 1.2rem;
+    z-index: 3;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.8rem;
+    max-width: calc(100% - 2.4rem);
+    padding: 0.5rem 0.6rem 0.5rem 1.2rem;
+    border-radius: 2rem;
+    background: rgba(15, 15, 15, 0.86);
+    color: #ffffff;
+    font-size: 1.3rem;
+    line-height: 1.8rem;
+    backdrop-filter: blur(8px);
+    transition: bottom 0.2s ease, opacity 0.2s ease;
+  }
+
+  .clip-bar.raised {
+    bottom: 8rem;
+  }
+
+  .clip-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-weight: 500;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .clip-exit {
+    flex: none;
+    height: 2.8rem;
+    padding: 0 1.2rem;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 1.4rem;
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+    font: inherit;
+    font-size: 1.2rem;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .clip-exit:hover {
+    background: rgba(255, 255, 255, 0.24);
+  }
+
+  .clip-exit:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
+  }
+
   &.custom-captions video::cue {
     visibility: hidden;
     opacity: 0;
@@ -175,6 +235,23 @@ const playerStyle = css`
       height: 3.2rem;
       padding: 0 1.2rem;
       font-size: 1.3rem;
+    }
+
+    .clip-bar {
+      left: 0.8rem;
+      max-width: calc(100% - 1.6rem);
+      gap: 0.6rem;
+      padding: 0.4rem 0.5rem 0.4rem 1rem;
+      font-size: 1.2rem;
+    }
+
+    .clip-bar.raised {
+      bottom: 7.6rem;
+    }
+
+    .clip-exit {
+      height: 2.6rem;
+      padding: 0 1rem;
     }
   }
 `
@@ -262,7 +339,8 @@ const captionBase = (video: HTMLVideoElement) => {
 
 const VideoPlayer = (
   {
-    videoId, playerParams, list, title, poster, channelName, startAt, defaultLoop = false, docked = false, compact = false,
+    videoId, playerParams, list, title, poster, channelName, startAt, clip, clipSuspended = false, onExitClip,
+    defaultLoop = false, docked = false, compact = false,
     isShort = false, onStepShort, canDocumentPip = false, inDocumentPip = false, onToggleDocumentPip,
     theater = 'default', onTheater, onMiniplayer, upNext,
     chapters, heatmap, segments = [], teasers = [], cardsAvatar, ambientMode, onAmbientMode, annotations = true, onAnnotations, timedComments = false, onTimedComments, commentsHidden = false, onVideoElement, togglePlayRef,
@@ -274,6 +352,9 @@ const VideoPlayer = (
     poster?: string
     channelName?: string
     startAt?: number
+    clip?: ClipRange
+    clipSuspended?: boolean
+    onExitClip?: () => void
     defaultLoop?: boolean
     docked?: boolean
     compact?: boolean
@@ -448,8 +529,17 @@ const VideoPlayer = (
     else revealCards()
   }
   // youtube.com moves on from a finished video only once Time's up is closed
+  const [filmstripOpen, setFilmstripOpen] = useState(false)
+  const activeClip = useMemo(
+    () => (!isLive && !isShort && clip && state.duration > 0 ? clampClipRange(clip, state.duration) : undefined),
+    [clip, isLive, isShort, state.duration],
+  )
+  const displayClip = activeClip ?? (!isLive && !isShort ? clip : undefined)
+  const settlingClipStartRef = useRef<number | undefined>(undefined)
+  const clipFloorRef = useRef(0)
+
   const held = sleepTimerEnabled && (timesUp || sleepTimer === 'end')
-  const ending = state.ended && !loop && upNext
+  const ending = state.ended && !loop && !activeClip && upNext
     ? endAction({ queued: !held && upNext.queued(), autoplay: upNext.autoplay, pick: upNext.pick, cancelled: cancelled || held })
     : undefined
   const onNext = upNext?.onNext
@@ -460,8 +550,76 @@ const VideoPlayer = (
   }, [ending])
 
   useEffect(() => {
+    if (!videoElement || !activeClip || clipSuspended) return
+    clipFloorRef.current = activeClip.start
+    const target = clipPlayAction(activeClip, videoElement.currentTime)
+    if (target !== undefined) {
+      settlingClipStartRef.current = target
+      videoElement.currentTime = target
+    }
+  }, [videoElement, activeClip?.start, activeClip?.end, clipSuspended])
+
+  useEffect(() => {
+    if (!videoElement || !activeClip || clipSuspended) return
+    const seekClip = (target: number, resume: boolean) => {
+      settlingClipStartRef.current = target
+      clipFloorRef.current = target
+      videoElement.currentTime = target
+      if (resume && videoElement.paused) {
+        void videoElement.play().catch(() => {})
+      }
+    }
+    const syncClip = () => {
+      if (videoElement.currentTime >= activeClip.start) clipFloorRef.current = activeClip.start
+      const floorSlack = Math.max(0.25, activeClip.start - clipFloorRef.current)
+      const action = clipTickAction(activeClip, videoElement.currentTime, {
+        ended: videoElement.ended,
+        seeking: videoElement.seeking,
+        floorSlack,
+      })
+      if (action.type === 'loop') {
+        seekClip(action.to, videoElement.ended || !videoElement.paused)
+      } else if (action.type === 'clamp') {
+        seekClip(action.to, false)
+      }
+    }
+    const onSeeked = () => {
+      if (settlingClipStartRef.current !== undefined) {
+        const landed = videoElement.currentTime
+        if (landed < settlingClipStartRef.current) {
+          clipFloorRef.current = Math.min(settlingClipStartRef.current, landed) - 0.05
+        } else {
+          clipFloorRef.current = activeClip.start
+        }
+        settlingClipStartRef.current = undefined
+        return
+      }
+      syncClip()
+    }
+    const onPlay = () => {
+      if (videoElement.seeking && settlingClipStartRef.current === activeClip.start) return
+      const target = clipPlayAction(activeClip, videoElement.currentTime)
+      if (target !== undefined) seekClip(target, true)
+    }
+    const onEnded = () => {
+      seekClip(activeClip.start, true)
+    }
+    videoElement.addEventListener('timeupdate', syncClip)
+    videoElement.addEventListener('seeked', onSeeked)
+    videoElement.addEventListener('play', onPlay)
+    videoElement.addEventListener('ended', onEnded)
+    return () => {
+      videoElement.removeEventListener('timeupdate', syncClip)
+      videoElement.removeEventListener('seeked', onSeeked)
+      videoElement.removeEventListener('play', onPlay)
+      videoElement.removeEventListener('ended', onEnded)
+    }
+  }, [videoElement, activeClip?.start, activeClip?.end, clipSuspended])
+
+  useEffect(() => {
     if (!videoElement) return
     const onEnded = () => {
+      if (latest.current.activeClip && !latest.current.clipSuspended) return
       if (!latest.current.loop) return
       videoElement.currentTime = 0
       void videoElement.play().catch(() => {})
@@ -552,6 +710,7 @@ const VideoPlayer = (
       if (!own) setSkipped(undefined)
     }
     const onTimeUpdate = () => {
+      if (latest.current.activeClip && !latest.current.clipSuspended) return
       const to = video.seeking ? undefined : skipTarget(sponsors.current, video.currentTime, excused.current)
       if (to !== undefined) skip(video, to)
     }
@@ -952,11 +1111,11 @@ const VideoPlayer = (
 
   // read at key time, so the listener is bound once rather than on every rendered frame
   const latest = useRef({
-    docked, grid, isLive, loop, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
+    docked, grid, isLive, loop, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
     toggleCaption, resizeCaptions, player, shortcuts, timesUp, chapterList,
   })
   latest.current = {
-    docked, grid, isLive, loop, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
+    docked, grid, isLive, loop, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
     toggleCaption, resizeCaptions, player, shortcuts, timesUp, chapterList,
   }
 
@@ -1071,16 +1230,17 @@ const VideoPlayer = (
         event.preventDefault()
         wake()
       }
+      // a live stream's keys seek through its DVR window, and Clip mode constrains seeks within `[start, end]`
+      const effectiveClip = actions.clipSuspended ? undefined : actions.activeClip
+      const range = seekWindow(video, actions.player, effectiveClip)
       if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && (key === 'ArrowLeft' || key === 'ArrowRight')) {
         const to = chapterStep(actions.chapterList, video.currentTime, key === 'ArrowRight' ? 1 : -1)
         if (to === undefined) return
         handled()
-        video.currentTime = to
+        video.currentTime = effectiveClip ? clampToWindow(range, to) : to
         return
       }
       if (event.ctrlKey || event.metaKey || event.altKey) return
-      // a live stream's keys seek through its DVR window, as youtube.com's do
-      const range = seekWindow(video, actions.player)
       const seekBy = (delta: number) => {
         video.currentTime = clampToWindow(range, video.currentTime + delta)
         flash(delta < 0 ? 'back' : 'forward', String(Math.abs(delta)))
@@ -1092,7 +1252,10 @@ const VideoPlayer = (
       }
       const stepFrame = (direction: 1 | -1) => {
         const fps = actions.player?.getVariantTracks().find(track => track.active)?.frameRate || FALLBACK_FPS
-        video.currentTime = Math.max(0, Math.min(video.duration || 0, video.currentTime + direction / fps))
+        const raw = video.currentTime + direction / fps
+        video.currentTime = effectiveClip
+          ? clampToWindow(range, raw)
+          : Math.max(0, Math.min(video.duration || 0, raw))
       }
       switch (key) {
         case ' ':
@@ -1522,6 +1685,8 @@ const VideoPlayer = (
             sleepTimer={sleepTimerEnabled ? sleepTimer : undefined}
             sleepMenu={sleepMenu}
             docked={docked}
+            clip={activeClip}
+            onFilmstripChange={setFilmstripOpen}
             visible={(active || state.paused) && !grid}
             onMenu={setSettingsOpen}
             onUserPause={markExplicitPause}
@@ -1530,9 +1695,33 @@ const VideoPlayer = (
           </>
         )
         : undefined}
-      {video && player && !status && !refusal && undoable
+      {video && !status && !refusal && !docked && !grid && !filmstripOpen && displayClip
+        ? (
+          <div
+            className={(active || state.paused || settingsOpen) ? 'clip-bar raised' : 'clip-bar'}
+            data-clip-bar='true'
+            role='region'
+            aria-label='Clip playback'
+            onPointerDown={(event: PointerEvent) => event.stopPropagation()}
+            onClick={(event: MouseEvent) => event.stopPropagation()}
+          >
+            <span className='clip-badge'>
+              <Scissors size={14} strokeWidth={1.75} aria-hidden='true' />
+              <span>Clip: {formatClipRangeLabel(displayClip)}</span>
+            </span>
+            <button
+              type='button'
+              className='clip-exit'
+              onClick={() => onExitClip?.()}
+            >
+              Watch full video
+            </button>
+          </div>
+        )
+        : undefined}
+      {video && player && !status && !refusal && !activeClip && undoable
         ? <button type='button' className='sponsor-skip' onClick={undo}>Undo</button>
-        : video && player && !status && !refusal && upcoming
+        : video && player && !status && !refusal && !activeClip && upcoming
           ? (
             <button
               type='button'

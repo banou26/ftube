@@ -31,10 +31,13 @@ import {
   resolveMiniplayerRect,
   stepMiniplayerWidth,
 } from './miniplayer-size'
-import { closePlayer, getPlayerSession, openPlayer, playerHost, registerPlayerDock, returnPlayerToDock, setTheater, updateShortsFeed, usePlayerSession } from './session'
+import {
+  closePlayer, exitClipMode, getPlayerSession, openPlayer, playerHost, registerPlayerDock, returnPlayerToDock, setTheater, updateShortsFeed, usePlayerSession,
+} from './session'
 import { nextTheaterMode } from './theater'
 import { upNextHref } from './end-screen'
 import { AmbientGlow } from './ambient-glow'
+import { setClipParams } from './clips'
 import { getFullscreenElement, subscribeFullscreen } from './fullscreen'
 import { shortsHrefFor } from './links'
 import { PlayerFrame } from './player-frame'
@@ -153,6 +156,27 @@ const style = css`
   .dock-move:focus-visible {
     outline: 2px solid var(--accent-focus);
     outline-offset: 1px;
+  }
+
+  .dock-clip-exit {
+    flex: none;
+    height: 2.8rem;
+    padding: 0 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: 1.4rem;
+    background: var(--bg-chip);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 1.2rem;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .dock-clip-exit:hover,
+  .dock-clip-exit:focus-visible {
+    background: var(--bg-chip-hover);
   }
 
   &.moving,
@@ -983,12 +1007,19 @@ const PersistentPlayer = () => {
       lastPage.current = search ? `${location}?${search}` : location
     }
   }, [location, search])
-  const expandHrefFor = (current = session) =>
-    current.videoId
-      ? current.kind === 'short'
-        ? shortsHrefFor(current.videoId)
-        : upNextHref({ id: current.videoId, list: current.list, index: current.index })
-      : '/'
+  const expandHrefFor = (current = session): string => {
+    if (!current.videoId) return '/'
+    if (current.kind === 'short') return shortsHrefFor(current.videoId)
+    const base = upNextHref({ id: current.videoId, list: current.list, index: current.index })
+    if (!current.clip) return base
+    const queryIndex = base.indexOf('?')
+    const path = queryIndex >= 0 ? base.slice(0, queryIndex) : base
+    const rawSearch = queryIndex >= 0 ? base.slice(queryIndex + 1) : ''
+    const params = new URLSearchParams(rawSearch)
+    setClipParams(params, current.clip)
+    const qs = params.toString()
+    return qs ? `${path}?${qs}` : path
+  }
   const expandHref = expandHrefFor(session)
 
   const shortsItems = useMemo(() => {
@@ -1277,6 +1308,18 @@ const PersistentPlayer = () => {
                     )
                     : undefined}
                 </div>
+                {!compact && !isShort && session.clip && watch?.isLive !== true
+                  ? (
+                    <button
+                      type='button'
+                      className='dock-clip-exit'
+                      onPointerDown={(event: PointerEvent) => event.stopPropagation()}
+                      onClick={() => exitClipMode()}
+                    >
+                      Watch full video
+                    </button>
+                  )
+                  : undefined}
                 {!compact
                   ? (
                     <button
@@ -1427,6 +1470,9 @@ const PersistentPlayer = () => {
                   poster={session.poster}
                   channelName={watch?.channel?.name ?? session.channelName ?? undefined}
                   startAt={session.startAt}
+                  clip={isShort ? undefined : session.clip}
+                  clipSuspended={Boolean(session.clipSuspended)}
+                  onExitClip={exitClipMode}
                   defaultLoop={isShort ? (!shortsAutoplay || !hasNextShort) : false}
                   docked={docked}
                   compact={compact}

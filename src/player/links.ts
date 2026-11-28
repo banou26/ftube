@@ -1,14 +1,26 @@
+import type { ClipRange } from './clips'
+
 import { safeDecode } from '../components/format'
+import { parseClipParams, setClipParams } from './clips'
 
 /**
- * This app's link to a video, in youtube.com's /watch form: `list` keeps the playlist, and `t` is the start in whole
- * seconds, left out at 0 as youtube.com's "Copy video URL at current time" leaves it out.
+ * This app's link to a video, in youtube.com's /watch form: `list` keeps the playlist, `clip` writes `start` and
+ * `end` parameters, and otherwise `t` is the start in whole seconds, left out at 0 as youtube.com's
+ * "Copy video URL at current time" leaves it out.
  */
-export const watchLink = (origin: string, videoId: string, { list, t }: { list?: string, t?: number } = {}) => {
+export const watchLink = (
+  origin: string,
+  videoId: string,
+  { list, t, clip }: { list?: string, t?: number, clip?: ClipRange } = {},
+) => {
   const params = new URLSearchParams({ v: videoId })
   if (list) params.set('list', list)
-  const seconds = Math.floor(t ?? 0)
-  if (seconds > 0) params.set('t', String(seconds))
+  if (clip && Number.isFinite(clip.start) && Number.isFinite(clip.end) && clip.start >= 0 && clip.start < clip.end) {
+    setClipParams(params, clip)
+  } else {
+    const seconds = Math.floor(t ?? 0)
+    if (seconds > 0) params.set('t', String(seconds))
+  }
   return `${origin}/watch?${params}`
 }
 
@@ -34,7 +46,8 @@ export const embedCode = ({ videoId, title, width, height }: { videoId: string, 
 /**
  * Canonical destination for `/embed/:id`, `/watch/:id`, and `/live/:id` redirects:
  * maps `/embed/videoseries?list=` to `/playlist`, otherwise preserves `v`, `list`,
- * positive 1-based `index` (when `list` is present), and `t` (falling back to `start`).
+ * positive 1-based `index` (when `list` is present), valid `start`+`end` clip ranges,
+ * or single-timestamp `t` (falling back to `start`).
  */
 export const watchRedirectHref = (videoId: string, search: string): string => {
   const query = new URLSearchParams(search)
@@ -49,7 +62,12 @@ export const watchRedirectHref = (videoId: string, search: string): string => {
       if (Number.isSafeInteger(index) && index > 0) watch.set('index', String(index))
     }
   }
-  const at = query.get('t') ?? query.get('start')
-  if (at) watch.set('t', at)
+  const clip = parseClipParams(query)
+  if (clip) {
+    setClipParams(watch, clip)
+  } else {
+    const at = query.get('t') ?? query.get('start')
+    if (at) watch.set('t', at)
+  }
   return `/watch?${watch}`
 }

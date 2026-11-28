@@ -121,4 +121,12 @@ describe('the seek window', () => {
     expect(bufferedAhead(multiRange, 1995)).toBe(2000)
     expect(bufferedAhead(multiRange, 1200)).toBe(1200)
   })
+
+  it('constrains seeks to the clamped clip range on non-live videos and ignores clip on live streams', () => {
+    expect(seekWindow(videoOf(120), playerOf(false), { start: 10, end: 25 })).toEqual({ start: 10, end: 25 })
+    expect(seekWindow(videoOf(120), playerOf(false), { start: 100, end: 200 })).toEqual({ start: 100, end: 120 })
+    expect(seekWindow(videoOf(120), playerOf(false), { start: 150, end: 200 })).toEqual({ start: 119, end: 120 })
+    expect(seekWindow(videoOf(Number.NaN), playerOf(false), { start: 10, end: 25 })).toEqual({ start: 0, end: 0 })
+    expect(seekWindow(videoOf(Number.POSITIVE_INFINITY), playerOf(true), { start: 10, end: 25 })).toEqual(LIVE)
+  })
 })

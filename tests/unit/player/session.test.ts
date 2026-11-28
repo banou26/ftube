@@ -145,4 +145,44 @@ describe('player session theater persistence and sync', () => {
     closePlayer()
     expect(getPlayerSession().shortsFeed).toBeUndefined()
   })
+
+  it('tracks, updates, suspends, and exits Clip playback mode cleanly', async () => {
+    const {
+      getPlayerSession, openPlayer, setPlayerClip, exitClipMode, setClipPlaybackSuspended, closePlayer,
+    } = await load()
+
+    openPlayer({ videoId: 'clip-1', startAt: 40, clip: { start: 10, end: 25 }, title: 'Clip video' })
+    expect(getPlayerSession().clip).toEqual({ start: 10, end: 25 })
+    expect(getPlayerSession().startAt).toBe(10)
+    expect(getPlayerSession().clipSuspended).toBe(false)
+
+    // Metadata updates for the same video keep active clip mode intact.
+    openPlayer({ videoId: 'clip-1', title: 'Clip video updated' })
+    expect(getPlayerSession().clip).toEqual({ start: 10, end: 25 })
+
+    setClipPlaybackSuspended(true)
+    expect(getPlayerSession().clipSuspended).toBe(true)
+
+    setPlayerClip({ start: 5, end: 15 }, 'clip-1')
+    expect(getPlayerSession().clip).toEqual({ start: 5, end: 15 })
+    expect(getPlayerSession().clipSuspended).toBe(false)
+
+    // Changing another videoId does nothing.
+    setPlayerClip({ start: 1, end: 2 }, 'other-id')
+    expect(getPlayerSession().clip).toEqual({ start: 5, end: 15 })
+
+    exitClipMode()
+    expect(getPlayerSession().clip).toBeUndefined()
+    expect(getPlayerSession().clipSuspended).toBe(false)
+    expect(getPlayerSession().videoId).toBe('clip-1')
+
+    openPlayer({ videoId: 'short-clip', clip: { start: 2, end: 6 }, kind: 'short' })
+    expect(getPlayerSession().clip).toBeUndefined()
+
+    openPlayer({ videoId: 'clip-2', clip: { start: 3, end: 9 } })
+    setClipPlaybackSuspended(true)
+    closePlayer()
+    expect(getPlayerSession().clip).toBeUndefined()
+    expect(getPlayerSession().clipSuspended).toBe(false)
+  })
 })

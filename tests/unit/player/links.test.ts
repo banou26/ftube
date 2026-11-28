@@ -16,6 +16,15 @@ describe("the player menu's copied links", () => {
     expect(watchLink(ORIGIN, 'dQw4w9WgXcQ', { list: 'PL1', t: 14.2 })).toBe(`${ORIGIN}/watch?v=dQw4w9WgXcQ&list=PL1&t=14`)
     expect(watchLink(ORIGIN, 'dQw4w9WgXcQ', { t: 0.4 })).toBe(`${ORIGIN}/watch?v=dQw4w9WgXcQ`)
   })
+
+  it('writes validated start and end params when sharing a clip link, keeping start=0', () => {
+    expect(watchLink(ORIGIN, 'dQw4w9WgXcQ', { clip: { start: 0, end: 12 }, t: 40 }))
+      .toBe(`${ORIGIN}/watch?v=dQw4w9WgXcQ&start=0&end=12`)
+    expect(watchLink(ORIGIN, 'dQw4w9WgXcQ', { list: 'PL1', clip: { start: 4.5, end: 18 } }))
+      .toBe(`${ORIGIN}/watch?v=dQw4w9WgXcQ&list=PL1&start=4.5&end=18`)
+    expect(watchLink(ORIGIN, 'dQw4w9WgXcQ', { clip: { start: 20, end: 10 }, t: 5 }))
+      .toBe(`${ORIGIN}/watch?v=dQw4w9WgXcQ&t=5`)
+  })
 })
 
 describe("the player menu's embed code", () => {
@@ -61,5 +70,12 @@ describe('watchRedirectHref', () => {
     }
     expect(watchRedirectHref('dQw4w9WgXcQ', '?list=PL1&index=03')).toBe('/watch?v=dQw4w9WgXcQ&list=PL1&index=3')
     expect(watchRedirectHref('a%25b', '?list=PL1&index=1')).toBe('/watch?v=a%25b&list=PL1&index=1')
+  })
+
+  it('preserves valid clip start and end parameters on redirects without collapsing them to t', () => {
+    expect(watchRedirectHref('hMbNlxJhR7k', '?list=PL1&index=2&start=10&end=25'))
+      .toBe('/watch?v=hMbNlxJhR7k&list=PL1&index=2&start=10&end=25')
+    expect(watchRedirectHref('dQw4w9WgXcQ', '?start=15&end=10&t=5'))
+      .toBe('/watch?v=dQw4w9WgXcQ&t=5')
   })
 })

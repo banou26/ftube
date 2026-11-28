@@ -1,7 +1,9 @@
+import type { ClipRange } from './clips'
 import type { TheaterMode } from './theater'
 
 import { useEffect, useState } from 'preact/hooks'
 
+import { sameClipRange } from './clips'
 import { clearQueue } from './queue'
 
 import { getSettings, subscribeSettings, updateSettings } from '../settings'
@@ -46,6 +48,10 @@ export type PlayerSession = {
   panel?: VideoPanel
   // true while the live/video element is paused or ended so overlays suppress stale live chat
   paused: boolean
+  // active shared clip range when opened from `/watch?...&start=...&end=...`
+  clip?: ClipRange
+  // temporarily suspends Clip playback enforcement while the Share/Download dialog previews a clip range
+  clipSuspended?: boolean
 }
 
 export type VideoPanel = 'chapters' | 'transcript'
@@ -73,9 +79,10 @@ const update = (next: Partial<PlayerSession>) => {
  * whenever the page re-rendered for an unrelated reason.
  */
 export const openPlayer = (
-  { videoId, startAt, title, poster, channelName, kind, shortsFeed, list, index, playerParams }: {
+  { videoId, startAt, clip, title, poster, channelName, kind, shortsFeed, list, index, playerParams }: {
     videoId: string
     startAt?: number
+    clip?: ClipRange
     title?: string
     poster?: string
     channelName?: string
@@ -90,6 +97,7 @@ export const openPlayer = (
   const nextShortsFeed = nextKind === 'short'
     ? (shortsFeed ?? (session.kind === 'short' ? session.shortsFeed : undefined))
     : undefined
+  const activeClip = nextKind === 'short' ? undefined : clip
   if (session.videoId === videoId) {
     const retitled = title !== undefined && title !== session.title
     const retyped = nextKind !== session.kind
@@ -110,13 +118,47 @@ export const openPlayer = (
     return
   }
   update({
-    videoId, startAt, title, poster, channelName, kind: nextKind, shortsFeed: nextShortsFeed, list, index, playerParams,
-    theater: getSettings().theater, chapter: -1, panel: undefined, paused: false,
+    videoId,
+    startAt: activeClip ? activeClip.start : startAt,
+    clip: activeClip,
+    clipSuspended: false,
+    title,
+    poster,
+    channelName,
+    kind: nextKind,
+    shortsFeed: nextShortsFeed,
+    list,
+    index,
+    playerParams,
+    theater: getSettings().theater,
+    chapter: -1,
+    panel: undefined,
+    paused: false,
   })
 }
 
 export const updateShortsFeed = (shortsFeed: DockedShortsFeed) => {
   if (session.kind === 'short') update({ shortsFeed })
+}
+
+/** Updates the active clip range for the currently open video without remounting playback. */
+export const setPlayerClip = (clip: ClipRange | undefined, videoId = session.videoId) => {
+  if (!videoId || session.videoId !== videoId) return
+  if (sameClipRange(session.clip, clip) && !session.clipSuspended) return
+  update({ clip, clipSuspended: false })
+}
+
+/** Leaves Clip playback mode cleanly while keeping playback and playhead intact. */
+export const exitClipMode = () => {
+  if (session.clip === undefined && !session.clipSuspended) return
+  update({ clip: undefined, clipSuspended: false })
+}
+
+/** Suspends or resumes Clip playback clamping while an inline preview dialog scrubs the shared player. */
+export const setClipPlaybackSuspended = (suspended: boolean) => {
+  const next = Boolean(suspended)
+  if (Boolean(session.clipSuspended) === next) return
+  update({ clipSuspended: next })
 }
 
 // the ONLY thing that closes the frame's SABR session: route unmount deliberately does not
@@ -129,9 +171,9 @@ export const updateShortsFeed = (shortsFeed: DockedShortsFeed) => {
 export const closePlayer = () => {
   clearQueue()
   update({
-    videoId: undefined, startAt: undefined, title: undefined, poster: undefined, channelName: undefined, kind: 'video',
-    shortsFeed: undefined, list: undefined, index: undefined, playerParams: undefined, theater: 'default',
-    chapter: -1, panel: undefined, paused: false,
+    videoId: undefined, startAt: undefined, clip: undefined, clipSuspended: false, title: undefined, poster: undefined,
+    channelName: undefined, kind: 'video', shortsFeed: undefined, list: undefined, index: undefined,
+    playerParams: undefined, theater: 'default', chapter: -1, panel: undefined, paused: false,
   })
 }
 

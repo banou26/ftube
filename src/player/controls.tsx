@@ -8,6 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { AudioTrack, CaptionPick, CaptionTrack, Storyboard, TranslationLanguage } from '../frame/protocol'
 import type { CaptionOption } from './caption-style'
 import type { PlayerChapter } from './chapters'
+import type { ClipRange } from './clips'
 import type { PlayerBarControlId, PlayerBarSide, PlayerSettingsMenuItemId } from './control-layout'
 import type { HeatMarker } from './heatmap'
 import type { SleepTimer } from './sleep-timer'
@@ -24,6 +25,7 @@ import { DEFAULT_SETTINGS, getSettings, subscribeSettings, updateSettings } from
 import { getEffectivePlaybackRate, updateTabPlayback } from './tab-playback'
 import { CAPTION_FONT_STACKS, CAPTION_OPTIONS } from './caption-style'
 import { barFill, barOffset, barParts, barWidth, chapterIndexAt, timeAtOffset } from './chapters'
+import { clampClipRange, clipRailSpan } from './clips'
 import { PLAYER_SETTINGS_MENU_ITEMS } from './control-layout'
 import { buildHeatmapGeometry, HEATMAP_VIEWBOX_HEIGHT, HEATMAP_VIEWBOX_WIDTH } from './heatmap'
 import { buildFilmstripWindow, FILMSTRIP_PULL_DOWN_PX, FILMSTRIP_PULL_UP_PX, FILMSTRIP_TILE_HEIGHT, filmstripTimeDelta } from './filmstrip'
@@ -268,6 +270,23 @@ const style = css`
     top: 0;
     bottom: 0;
     background: #00d400;
+  }
+
+  .clip-window {
+    position: absolute;
+    top: 50%;
+    height: 100%;
+    transform: translateY(-50%);
+    background: rgba(255, 255, 255, 0.34);
+    box-shadow: inset 2px 0 0 #ffffff, inset -2px 0 0 #ffffff;
+    pointer-events: none;
+    z-index: 1;
+    transition: height 0.1s ease;
+  }
+
+  .scrubber:hover .clip-window,
+  .scrubber.scrubbing .clip-window {
+    height: 0.6rem;
   }
 
   .knob {
@@ -867,6 +886,10 @@ type ControlsProps = {
   sleepMenu?: number
   /** Closes the settings menu as the player docks into the miniplayer, as youtube.com does. */
   docked?: boolean
+  /** Active Clip playback range, restricting seek/scrub controls inside `[clip.start, clip.end]` and highlighting it on the rail. */
+  clip?: ClipRange
+  /** Notified when fine-scrubbing filmstrip opens or closes. */
+  onFilmstripChange?: (open: boolean) => void
   /** Called right before user controls pause playback explicitly. */
   onUserPause?: () => void
   onWheelVolumeChange?: (next: { volume: number, muted: boolean }) => void
@@ -878,7 +901,7 @@ export const PlayerControls = (
     ambientMode = true, onAmbientMode, annotations = true, onAnnotations, timedComments = false, onTimedComments,
     captionTracks, translationLanguages = [], caption, onCaption, onToggleCaption,
     theater, onTheater, onNext, autoplay, onAutoplay, visible, isLive = false, chapters = [], heatmap = EMPTY_HEATMAP, onChapters, segments = [], onMenu,
-    sleepTimer, sleepMenu = 0, docked = false, onUserPause, onWheelVolumeChange,
+    sleepTimer, sleepMenu = 0, docked = false, clip, onFilmstripChange, onUserPause, onWheelVolumeChange,
   }: ControlsProps,
 ) => {
   const [scrubbing, setScrubbing] = useState(false)
@@ -920,6 +943,11 @@ export const PlayerControls = (
     onMenu?.(menuOpen || filmstrip)
     return () => onMenu?.(false)
   }, [menuOpen, filmstrip])
+
+  useEffect(() => {
+    onFilmstripChange?.(filmstrip)
+    return () => onFilmstripChange?.(false)
+  }, [filmstrip, onFilmstripChange])
 
   const cancelFilmstrip = useCallback(() => {
     dragRef.current = null
@@ -1027,7 +1055,11 @@ export const PlayerControls = (
     ? buildFilmstripWindow(board, duration, position, stripWidth, FILMSTRIP_TILE_HEIGHT)
     : undefined
 
-  const clampPlayTime = (time: number) => Math.max(0, Math.min(duration, time))
+  const effectiveClip = !isLive && clip && duration > 0 ? clampClipRange(clip, duration) : undefined
+  const clipSpan = !isLive ? clipRailSpan(effectiveClip, { base, duration, end: base + duration }) : undefined
+  const clampPlayTime = (time: number) => effectiveClip
+    ? Math.max(effectiveClip.start, Math.min(effectiveClip.end, base + time)) - base
+    : Math.max(0, Math.min(duration, time))
 
   const clearHoverState = () => {
     setDesktopHover(false)
@@ -1065,7 +1097,7 @@ export const PlayerControls = (
     } catch {
       // Ignore synthetic or already-ended pointers that lack an active browser capture id.
     }
-    const startPreview = filmstrip && preview !== undefined ? preview : timeAt(event.clientX)
+    const startPreview = filmstrip && preview !== undefined ? preview : clampPlayTime(timeAt(event.clientX))
     dragRef.current = {
       source: 'scrubber',
       startX: event.clientX,
@@ -1095,7 +1127,7 @@ export const PlayerControls = (
     if (!scrubbing || !drag || drag.source !== 'scrubber') return
 
     if (filmstripAllowed && !drag.entered && drag.startY - event.clientY >= FILMSTRIP_PULL_UP_PX) {
-      const anchorTime = preview ?? timeAt(event.clientX)
+      const anchorTime = preview ?? clampPlayTime(timeAt(event.clientX))
       drag.entered = true
       drag.anchorX = event.clientX
       drag.anchorTime = anchorTime
@@ -1109,7 +1141,7 @@ export const PlayerControls = (
       if (!drag.startedOpen && event.clientY - drag.startY >= FILMSTRIP_PULL_DOWN_PX) {
         drag.entered = false
         setFilmstrip(false)
-        setPreview(timeAt(event.clientX))
+        setPreview(clampPlayTime(timeAt(event.clientX)))
         return
       }
       const deltaX = event.clientX - drag.anchorX
@@ -1122,7 +1154,7 @@ export const PlayerControls = (
       return
     }
 
-    setPreview(timeAt(event.clientX))
+    setPreview(clampPlayTime(timeAt(event.clientX)))
   }
 
   const onPointerUp = (event: PointerEvent) => {
@@ -1932,6 +1964,16 @@ export const PlayerControls = (
                 style={{ left: offset(part.start), width: `calc(${offset(Math.min(part.end, duration))} - ${offset(part.start)})` }}
               />
             ))
+            : undefined}
+          {clipSpan && effectiveClip
+            ? (
+              <div
+                className='clip-window'
+                data-clip-window='true'
+                aria-hidden='true'
+                style={{ left: offset(effectiveClip.start), width: `calc(${offset(effectiveClip.end)} - ${offset(effectiveClip.start)})` }}
+              />
+            )
             : undefined}
           <SeekKnob handle={settings.seekHandle} style={{ left: pinnedFull ? '100%' : offset(position) }} />
         </div>

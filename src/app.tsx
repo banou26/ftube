@@ -90,8 +90,8 @@ export const useDocumentTitle = (title?: string) => {
   }, [])
 }
 
-// kept out of the route identity: a position is not a navigation, and remounting would kill playback
-const POSITION_PARAMS = ['t']
+// kept out of the route identity: a position or clip exit is not a navigation, and remounting would kill playback
+const POSITION_PARAMS = ['t', 'start', 'end']
 
 // same for the path the Shorts pager rewrites as slides scroll
 const collapsePath = (pathname: string) =>

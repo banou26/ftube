@@ -1,6 +1,7 @@
 import type { WatchActionId } from '../components/watch-actions-layout'
 import type { PlaylistPanelData } from '../components/playlist-panel'
 import type { LiveChatEmoji, RelatedVideosQuery } from '../generated/graphql'
+import type { ClipRange } from '../player/clips'
 
 import type { VideoCardData } from '../components/video-card'
 
@@ -8,7 +9,7 @@ import { css } from '@emotion/react'
 import { Bookmark, Download, Ellipsis, Flag, FolderPlus, Share2 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useClient, useQuery } from 'urql'
-import { Link, useSearch } from 'wouter'
+import { Link, useLocation, useSearch } from 'wouter'
 
 import { useDocumentTitle, useMediaQuery } from '../app'
 import { AvatarStack, BylineNames, CollaboratorsButton } from '../components/byline'
@@ -40,10 +41,11 @@ import { VideoCardCompact, VideoCardCompactSkeleton } from '../components/video-
 import { watchPanel } from '../components/watch-panel'
 import { gql } from '../generated'
 import { cardParamsIn } from '../player/card-params'
+import { parseClipParams, sameClipRange, setClipParams } from '../player/clips'
 import { prefetchPlayback } from '../player/prefetch'
 import { useQueue } from '../player/queue'
 import {
-  claimPlayer, closePlayer, getPlayerSession, openPlayer, setPanel, usePlayerSession,
+  claimPlayer, closePlayer, getPlayerSession, openPlayer, setPanel, setPlayerClip, usePlayerSession,
 } from '../player/session'
 import { isTheaterActive } from '../player/theater'
 import { descriptionOf, WATCH_META_QUERY } from '../player/watch-query'
@@ -788,15 +790,18 @@ const OWNER_ROW_GAP = 12
 const ACTION_ROW_GAP = 8
 
 const WatchPage = () => {
-  const params = new URLSearchParams(useSearch())
+  const [, navigate] = useLocation()
+  const search = useSearch()
+  const params = new URLSearchParams(search)
   const videoId = params.get('v') ?? ''
   // each video's page mounts anew, and a card's link carries its params in the history entry it opens
   const [playerParams] = useState(() => cardParamsIn(history.state))
   prefetchPlayback(videoId, playerParams)
   // `index` is 1-BASED in the URL, matching youtube.com, while the schema takes a 0-based `playlistIndex`
   const listId = params.get('list') ?? undefined
-  // app.tsx keeps `t` out of the route identity, so changing it does NOT remount the player
+  // app.tsx keeps `t`, `start`, and `end` out of the route identity, so changing them does NOT remount the player
   const startAt = parseStartSeconds(params.get('t'))
+  const clipParam = useMemo(() => parseClipParams(search), [search])
   const indexParam = Number(params.get('index'))
   const playlistIndex = Number.isInteger(indexParam) && indexParam > 0 ? indexParam - 1 : undefined
   const [{ data: watchData, error: watchError, fetching: watchFetching }, reexecuteWatch] = useQuery({
@@ -847,6 +852,7 @@ const WatchPage = () => {
   useDocumentTitle(watch?.title ?? undefined)
   const channel = watch?.channel
   const unavailable = watch?.unavailableText ?? undefined
+  const appliedClipRef = useRef<{ videoId: string, clip: ClipRange | undefined } | undefined>(undefined)
 
   useLayoutEffect(() => {
     if (videoId === '') return
@@ -854,8 +860,40 @@ const WatchPage = () => {
       if (getPlayerSession().videoId === videoId) closePlayer()
       return
     }
-    openPlayer({ videoId, startAt, title: watch?.title ?? undefined, list: listId, index: playlistIndex, playerParams })
-  }, [videoId, startAt, watch?.title, listId, playlistIndex, unavailable, playerParams])
+    const nextUrlClip = watch?.isLive ? undefined : clipParam
+    const openedHere = getPlayerSession().videoId !== videoId
+    openPlayer({
+      videoId,
+      startAt,
+      clip: nextUrlClip,
+      title: watch?.title ?? undefined,
+      list: listId,
+      index: playlistIndex,
+      playerParams,
+    })
+    if (openedHere || appliedClipRef.current?.videoId !== videoId) {
+      appliedClipRef.current = { videoId, clip: nextUrlClip }
+      return
+    }
+    // Same video already open: propagate clip changes only when the URL's clip params themselves change.
+    if (!sameClipRange(appliedClipRef.current.clip, nextUrlClip)) {
+      appliedClipRef.current = { videoId, clip: nextUrlClip }
+      setPlayerClip(nextUrlClip, videoId)
+    }
+  }, [videoId, startAt, clipParam, watch?.title, watch?.isLive, listId, playlistIndex, unavailable, playerParams])
+
+  useEffect(() => {
+    if (playerSession.videoId !== videoId) return
+    if (!playerSession.clip && appliedClipRef.current?.videoId === videoId && appliedClipRef.current.clip !== undefined) {
+      appliedClipRef.current = { videoId, clip: undefined }
+      const next = new URLSearchParams(search)
+      if (next.has('start') || next.has('end')) {
+        setClipParams(next, undefined)
+        const qs = next.toString()
+        navigate(qs ? `/watch?${qs}` : '/watch', { replace: true })
+      }
+    }
+  }, [playerSession.videoId, playerSession.clip, videoId, search, navigate])
   // the sidebar pages from its own cursor: re-running /next would restart the whole watch
   const relatedChips = watch?.relatedChips ?? []
   const relatedCursor = activeChipId !== ''
@@ -1372,7 +1410,7 @@ const WatchPage = () => {
           />
         )
         : undefined}
-      {sharing ? <ShareDialog videoId={videoId} title={watch?.title ?? undefined} list={listId} onClose={() => setSharing(false)} /> : undefined}
+      {sharing ? <ShareDialog videoId={videoId} title={watch?.title ?? undefined} list={listId} isLive={watch?.isLive === true} onClose={() => setSharing(false)} /> : undefined}
       {saving ? <SaveDialog videoId={videoId} onClose={() => setSaving(false)} /> : undefined}
       {grouping && channel
         ? (

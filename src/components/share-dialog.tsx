@@ -1,13 +1,19 @@
 import type { ComponentChildren, TargetedFocusEvent } from 'preact'
+import type { ClipRange } from '../player/clips'
 
 import { css } from '@emotion/react'
-import { useLayoutEffect, useState } from 'preact/hooks'
+import { Scissors } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
-import { formatDuration } from './format'
+import { clampTrimRange, MIN_CLIP_MS } from '../downloads/trim'
+import { clampClipRange, trimRangeToClip } from '../player/clips'
 import { shortsLink, watchLink } from '../player/links'
 import { playheadOf } from '../player/seek'
-import { Dialog } from './ui/dialog'
+import { playerHost, usePlayerSession } from '../player/session'
+import { ClipRangeEditor, clipEditorStyle, useWatchClipPreview } from './clip-range-editor'
+import { formatDuration } from './format'
 import { Rail } from './rail'
+import { Dialog } from './ui/dialog'
 import { showToast } from './ui/toast'
 
 /* youtube.com's targets, measured at 1280 and 412 px on 2026-11-10: 60 px marks in 70 px columns 8 px apart, the name
@@ -109,6 +115,8 @@ const style = css`
     font-size: 1.2rem;
     resize: vertical;
   }
+
+  ${clipEditorStyle}
 `
 
 const copy = (value: string) => {
@@ -245,29 +253,147 @@ const EMBED_MARK = (
 // desktop site opens its dialog even where the browser has a sheet (both measured 2026-11-10)
 const deviceSheet = () => typeof navigator.share === 'function' && matchMedia('(pointer: coarse)').matches
 
+const initialDurationMs = (videoId: string, hasWatchPlayer: boolean, durationSeconds?: number): number => {
+  if (durationSeconds !== undefined && Number.isFinite(durationSeconds) && durationSeconds > 0) {
+    return Math.round(durationSeconds * 1000)
+  }
+  if (!hasWatchPlayer) return 0
+  const videoEl = playerHost().querySelector('video')
+  if (videoEl && Number.isFinite(videoEl.duration) && videoEl.duration > 0) {
+    return Math.round(videoEl.duration * 1000)
+  }
+  return 0
+}
+
 /**
  * The share sheet for one video. `title` goes to the targets whose address carries one.
  *
  * The start-at offset is read ONCE, when the dialog opens, rather than tracked:
  * a checkbox that kept moving with playback would mean the link copied is not
  * the one the reader saw. A Short's sheet shares its /shorts/ link, with no
- * Embed and no Start at, as youtube.com's Shorts player's does.
+ * Embed and no Start at, as youtube.com's Shorts player's does. Non-live watch
+ * videos also allow selecting and previewing a clip range (`start`/`end`).
  */
 export const ShareDialog = (
-  { videoId, title, list, short = false, onClose }: { videoId: string, title?: string, list?: string, short?: boolean, onClose: () => void },
+  { videoId, title, list, short = false, isLive = false, durationSeconds, onClose }: {
+    videoId: string
+    title?: string
+    list?: string
+    short?: boolean
+    isLive?: boolean
+    durationSeconds?: number
+    onClose: () => void
+  },
 ) => {
+  const player = usePlayerSession()
+  const hasWatchPlayer = !short && player.videoId === videoId
   const [startAt] = useState(() => short ? undefined : playheadOf(videoId))
   const [useStart, setUseStart] = useState(false)
   const [view, setView] = useState<'device' | 'share' | 'embed'>(() => deviceSheet() ? 'device' : 'share')
+  const [durationMs, setDurationMs] = useState(() => short || isLive ? 0 : initialDurationMs(videoId, hasWatchPlayer, durationSeconds))
+  const [videoLive, setVideoLive] = useState(false)
+  const initialClip = !short && !isLive && hasWatchPlayer ? player.clip : undefined
+  const [clipEnabled, setClipEnabled] = useState(() => Boolean(initialClip))
+  const [rangeMs, setRangeMs] = useState<{ startMs: number, endMs: number }>(() =>
+    initialClip
+      ? { startMs: Math.max(0, Math.round(initialClip.start * 1000)), endMs: Math.max(0, Math.round(initialClip.end * 1000)) }
+      : { startMs: 0, endMs: 0 })
+  const { startMs, endMs } = rangeMs
+  const rangeEditedRef = useRef(false)
+  const durationRef = useRef(0)
 
-  const url = short ? shortsLink(location.origin, videoId) : watchLink(location.origin, videoId, { list, t: useStart ? startAt : undefined })
+  useEffect(() => {
+    rangeEditedRef.current = false
+    durationRef.current = 0
+  }, [videoId])
+
+  useEffect(() => {
+    if (short || isLive) {
+      durationRef.current = 0
+      setDurationMs(0)
+      setVideoLive(false)
+      return
+    }
+    const syncDuration = () => {
+      const videoEl = hasWatchPlayer ? playerHost().querySelector('video') : null
+      if (videoEl && videoEl.readyState >= 1 && !Number.isFinite(videoEl.duration)) {
+        durationRef.current = 0
+        setVideoLive(true)
+        setDurationMs(0)
+        return
+      }
+      setVideoLive(false)
+      const propMs = durationSeconds !== undefined && Number.isFinite(durationSeconds) && durationSeconds > 0
+        ? Math.round(durationSeconds * 1000)
+        : 0
+      const liveMs = videoEl && Number.isFinite(videoEl.duration) && videoEl.duration > 0
+        ? Math.round(videoEl.duration * 1000)
+        : 0
+      const nextMs = liveMs > 0 ? liveMs : propMs
+      if (nextMs <= 0 || nextMs === durationRef.current) return
+      durationRef.current = nextMs
+      setDurationMs(nextMs)
+      if (rangeEditedRef.current) {
+        setRangeMs(prev => clampTrimRange(prev.startMs, prev.endMs, nextMs, MIN_CLIP_MS))
+        return
+      }
+      const seededClip = hasWatchPlayer ? player.clip : undefined
+      const clampedFromClip = seededClip ? clampClipRange(seededClip, nextMs / 1000) : undefined
+      if (clampedFromClip) {
+        setRangeMs(clampTrimRange(
+          Math.round(clampedFromClip.start * 1000),
+          Math.round(clampedFromClip.end * 1000),
+          nextMs,
+          MIN_CLIP_MS,
+        ))
+      } else {
+        setRangeMs({ startMs: 0, endMs: nextMs })
+      }
+    }
+    syncDuration()
+    if (!hasWatchPlayer) return
+    const videoEl = playerHost().querySelector('video')
+    if (!videoEl) return
+    videoEl.addEventListener('loadedmetadata', syncDuration)
+    videoEl.addEventListener('durationchange', syncDuration)
+    return () => {
+      videoEl.removeEventListener('loadedmetadata', syncDuration)
+      videoEl.removeEventListener('durationchange', syncDuration)
+    }
+  }, [videoId, short, isLive, hasWatchPlayer, durationSeconds])
+
+  const {
+    playerTimeMs,
+    previewing,
+    restoreWatchState,
+    restoreWatchStateRef,
+    scrubPreview,
+    togglePreview,
+  } = useWatchClipPreview({ videoId, hasWatchPlayer, endMs })
+
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+  const handleClose = useCallback(() => {
+    restoreWatchStateRef.current()
+    onCloseRef.current()
+  }, [restoreWatchStateRef])
+
+  const effectiveLive = isLive || videoLive
+  const canClip = !short && !effectiveLive && durationMs >= 2_000
+  const activeClip: ClipRange | undefined = canClip && clipEnabled && endMs > startMs
+    ? trimRangeToClip({ startMs, endMs })
+    : undefined
+
+  const url = short
+    ? shortsLink(location.origin, videoId)
+    : watchLink(location.origin, videoId, { list, t: useStart && !activeClip ? startAt : undefined, clip: activeClip })
   const still = short ? undefined : `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/maxresdefault.jpg`
 
   // a layout effect, so the sheet is asked for as soon as the dialog opens: a browser opens it only shortly after a press
   useLayoutEffect(() => {
     if (view !== 'device') return
-    void navigator.share({ url }).then(onClose, (error: unknown) => {
-      if (error instanceof DOMException && error.name === 'AbortError') onClose()
+    void navigator.share({ url }).then(handleClose, (error: unknown) => {
+      if (error instanceof DOMException && error.name === 'AbortError') handleClose()
       else setView('share')
     })
   }, [])
@@ -275,10 +401,13 @@ export const ShareDialog = (
   if (view === 'device') return null
 
   if (view === 'embed') {
-    const embedSource = `https://www.youtube.com/embed/${encodeURIComponent(videoId)}${useStart && startAt !== undefined ? `?start=${startAt}` : ''}`
+    const embedQuery = activeClip
+      ? `?${query({ start: String(Math.floor(activeClip.start)), end: String(Math.max(Math.floor(activeClip.start) + 1, Math.round(activeClip.end))) })}`
+      : (useStart && startAt !== undefined ? `?start=${startAt}` : '')
+    const embedSource = `https://www.youtube.com/embed/${encodeURIComponent(videoId)}${embedQuery}`
     const embed = `<iframe width="560" height="315" src="${embedSource}" frameborder="0" allowfullscreen></iframe>`
     return (
-      <Dialog key='embed' title='Embed Video' onClose={onClose}>
+      <Dialog key='embed' title='Embed Video' onClose={handleClose}>
         <div css={style}>
           <textarea className='embed' readOnly value={embed} aria-label='Embed code' onFocus={(event: TargetedFocusEvent<HTMLTextAreaElement>) => event.currentTarget.select()} />
         </div>
@@ -287,14 +416,21 @@ export const ShareDialog = (
   }
 
   return (
-    <Dialog key='share' title='Share' onClose={onClose}>
+    <Dialog key='share' title='Share' onClose={handleClose}>
       <div css={style}>
         <div className='targets'>
           <Rail label='share targets' count={TARGETS.length + (short ? 0 : 1)}>
             {short
               ? undefined
               : (
-                <button type='button' className='target' onClick={() => setView('embed')}>
+                <button
+                  type='button'
+                  className='target'
+                  onClick={() => {
+                    restoreWatchState()
+                    setView('embed')
+                  }}
+                >
                   <Mark>{EMBED_MARK}</Mark>
                   Embed
                 </button>
@@ -311,12 +447,46 @@ export const ShareDialog = (
           <input className='link' readOnly value={url} aria-label='Share link' onFocus={(event: TargetedFocusEvent<HTMLInputElement>) => event.currentTarget.select()} />
           <button type='button' className='copy' onClick={() => copy(url)}>Copy</button>
         </div>
-        {startAt !== undefined && startAt > 0
+        {!clipEnabled && startAt !== undefined && startAt > 0
           ? (
             <label className='start-at'>
               <input type='checkbox' checked={useStart} onChange={() => setUseStart(value => !value)} />
               Start at {formatDuration(startAt) ?? '0:00'}
             </label>
+          )
+          : undefined}
+        {canClip
+          ? (
+            <ClipRangeEditor
+              videoId={videoId}
+              idPrefix='share'
+              toggleLabel='Share mode'
+              offLabel='Link'
+              onLabel='Clip'
+              onIcon={<Scissors size={14} strokeWidth={1.75} />}
+              enabled={clipEnabled}
+              onToggleEnabled={(nextEnabled: boolean) => {
+                if (!nextEnabled) {
+                  restoreWatchState()
+                  setClipEnabled(false)
+                  return
+                }
+                setClipEnabled(true)
+              }}
+              durationMs={durationMs}
+              startMs={startMs}
+              endMs={endMs}
+              hasWatchPlayer={hasWatchPlayer}
+              thumbnail={still}
+              playerTimeMs={playerTimeMs}
+              previewing={previewing}
+              onChangeRange={(nextStart: number, nextEnd: number, scrubTargetMs?: number) => {
+                rangeEditedRef.current = true
+                setRangeMs({ startMs: nextStart, endMs: nextEnd })
+                if (scrubTargetMs !== undefined) scrubPreview(scrubTargetMs)
+              }}
+              onTogglePreview={() => togglePreview(startMs)}
+            />
           )
           : undefined}
       </div>
