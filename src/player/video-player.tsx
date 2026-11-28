@@ -64,7 +64,15 @@ import { bindShortsMiniplayerWheel, type ShortsWheelStep } from './shorts-minipl
 import { ShortcutsDialog } from './shortcuts'
 import { endSleepTimer, getSleepTimer, useSleepTimer } from './sleep-timer'
 import { CLOCK_SLACK, skipTarget } from './sponsorblock'
-import { decideSurfaceClick, isTouchPointer, shouldAutoHideControlsOnLoad, shouldIgnoreHoverPointer } from './surface-interaction'
+import {
+  decideSurfaceClick,
+  isExplicitNonTouchPointer,
+  isRecentTouch,
+  isTouchPointer,
+  resolveSurfacePointerType,
+  shouldAutoHideControlsOnLoad,
+  shouldIgnoreHoverPointer,
+} from './surface-interaction'
 import { TimedCommentsOverlay } from './timed-comments-overlay'
 import { endAction } from './up-next'
 import { usePlayerState } from './use-player-state'
@@ -484,6 +492,7 @@ const VideoPlayer = (
   const lastPointerTypeRef = useRef('')
   const activeAtPressRef = useRef(true)
   const lastTouchAtRef = useRef(0)
+  const lastTouchEndAtRef = useRef(0)
   const touchGestureRef = useRef(false)
   const surfaceRef = useRef<HTMLDivElement | null>(null)
   const [touchMiniControls, setTouchMiniControls] = useState(false)
@@ -1402,11 +1411,15 @@ const VideoPlayer = (
       if (togglePlayRef.current === trigger) togglePlayRef.current = undefined
     }
   }, [togglePlayRef])
+  const latestTouchAt = () => Math.max(lastTouchAtRef.current, lastTouchEndAtRef.current)
   const onSurfaceClick = (event: MouseEvent) => {
-    const pointerType = touchGestureRef.current || Date.now() - lastTouchAtRef.current < 800
-      ? 'touch'
-      : ('pointerType' in event && typeof event.pointerType === 'string' && event.pointerType)
-        || lastPointerTypeRef.current
+    const eventPointerType = 'pointerType' in event && typeof event.pointerType === 'string' ? event.pointerType : ''
+    const pointerType = resolveSurfacePointerType({
+      touchGesture: touchGestureRef.current,
+      lastTouchTimestampMs: latestTouchAt(),
+      eventPointerType,
+      lastPointerType: lastPointerTypeRef.current,
+    })
     touchGestureRef.current = false
     lastPointerTypeRef.current = ''
     if (docked && !compact && isTouchPointer(pointerType)) {
@@ -1434,7 +1447,7 @@ const VideoPlayer = (
     togglePlay()
   }
   const onSurfaceDoubleClick = docked ? undefined : () => {
-    if (Date.now() - lastTouchAtRef.current < 500) return
+    if (isRecentTouch(latestTouchAt(), Date.now())) return
     requestPlayerFullscreen(videoRef.current)
   }
 
@@ -1455,25 +1468,46 @@ const VideoPlayer = (
           revealTouchMiniControls()
         }
       }}
+      onTouchEnd={() => {
+        lastTouchEndAtRef.current = Date.now()
+      }}
+      onTouchCancel={() => {
+        lastTouchEndAtRef.current = Date.now()
+        touchGestureRef.current = false
+      }}
       onPointerMove={(event: PointerEvent) => {
-        if (shouldIgnoreHoverPointer(event.pointerType) || Date.now() - lastTouchAtRef.current < 800) return
+        if (shouldIgnoreHoverPointer(event.pointerType)) return
+        if (!isExplicitNonTouchPointer(event.pointerType) && (touchGestureRef.current || isRecentTouch(latestTouchAt(), Date.now()))) return
         touchGestureRef.current = false
         hideTouchMiniControls()
         wake()
       }}
       onPointerLeave={(event: PointerEvent) => {
-        if (shouldIgnoreHoverPointer(event.pointerType) || Date.now() - lastTouchAtRef.current < 800) return
+        if (shouldIgnoreHoverPointer(event.pointerType)) return
+        if (!isExplicitNonTouchPointer(event.pointerType) && (touchGestureRef.current || isRecentTouch(latestTouchAt(), Date.now()))) return
         hideTouchMiniControls()
         setActive(false)
       }}
-      onPointerCancel={() => {
+      onPointerUp={(event: PointerEvent) => {
+        if (isTouchPointer(event.pointerType)) lastTouchEndAtRef.current = Date.now()
+      }}
+      onPointerCancel={(event: PointerEvent) => {
+        if (touchGestureRef.current || isTouchPointer(event.pointerType)) {
+          lastTouchEndAtRef.current = Date.now()
+        }
         touchGestureRef.current = false
         lastPointerTypeRef.current = ''
       }}
       onPointerDown={(event: PointerEvent) => {
-        const recentTouch = isTouchPointer(event.pointerType) || Date.now() - lastTouchAtRef.current < 800
-        if (!recentTouch) {
+        const now = Date.now()
+        const touchPointer = isTouchPointer(event.pointerType)
+          || (!isExplicitNonTouchPointer(event.pointerType) && isRecentTouch(latestTouchAt(), now))
+        if (!touchPointer) {
           touchGestureRef.current = false
+          if (isExplicitNonTouchPointer(event.pointerType)) {
+            lastTouchAtRef.current = 0
+            lastTouchEndAtRef.current = 0
+          }
           menuAtPress.current = menu !== undefined
           lastPointerTypeRef.current = event.pointerType
           activeAtPressRef.current = active
@@ -1487,7 +1521,7 @@ const VideoPlayer = (
         }
         touchGestureRef.current = true
         lastPointerTypeRef.current = 'touch'
-        lastTouchAtRef.current = Date.now()
+        lastTouchAtRef.current = now
         if (docked && !compact && event.target instanceof Element && event.target.closest('[data-miniplayer-controls]')) {
           revealTouchMiniControls()
         } else if (

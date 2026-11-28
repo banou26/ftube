@@ -8,8 +8,45 @@ export type SurfaceClickInput = {
 
 export type SurfaceClickAction = 'ignore' | 'toggle-play' | 'show-controls' | 'hide-controls'
 
+/** Compatibility window after touch events during which synthetic clicks still count as touch input. */
+export const TOUCH_COMPAT_WINDOW_MS = 1200
+
 /** Returns whether a pointer event came from touch input, whose taps toggle controls rather than playback. */
 export const isTouchPointer = (pointerType?: string) => pointerType === 'touch'
+
+/** Returns whether a pointer type explicitly identifies a non-touch device such as mouse or pen. */
+export const isExplicitNonTouchPointer = (pointerType?: string) => Boolean(pointerType && !isTouchPointer(pointerType))
+
+/** Returns whether a touch gesture started or finished recently enough to own trailing compatibility events. */
+export const isRecentTouch = (
+  lastTouchTimestampMs: number,
+  now: number,
+  windowMs = TOUCH_COMPAT_WINDOW_MS,
+) => lastTouchTimestampMs > 0 && now - lastTouchTimestampMs < windowMs
+
+/** Resolves the effective pointer type for a surface click across native touch gestures and trailing synthetic clicks. */
+export const resolveSurfacePointerType = (
+  {
+    touchGesture,
+    lastTouchTimestampMs,
+    eventPointerType,
+    lastPointerType,
+    now = Date.now(),
+    windowMs = TOUCH_COMPAT_WINDOW_MS,
+  }: {
+    touchGesture: boolean
+    lastTouchTimestampMs: number
+    eventPointerType?: string
+    lastPointerType: string
+    now?: number
+    windowMs?: number
+  },
+) => {
+  if (touchGesture || isTouchPointer(eventPointerType)) return 'touch'
+  if (isExplicitNonTouchPointer(eventPointerType)) return eventPointerType!
+  if (isRecentTouch(lastTouchTimestampMs, now, windowMs)) return 'touch'
+  return lastPointerType
+}
 
 /** Hover wake/hide only tracks non-touch pointers so a tap's move/leave cannot hide controls right away. */
 export const shouldIgnoreHoverPointer = (pointerType?: string) => isTouchPointer(pointerType)

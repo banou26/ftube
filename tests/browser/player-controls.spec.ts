@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 
-import { answerLookups, dismissFknNotice, expect, test } from './test'
+import { installMockPlayback } from './mock-playback'
+import { answerLookups, dismissFknNotice, expect, hideFknNotice, test } from './test'
 
 /* The player bar against the live source: `dQw4w9WgXcQ` has captions and a related list, so every control is drawn,
    and no chapters; `jNQXAC9IVRw` is 19 s long with three chapters, Intro, The cool thing (from 5 s) and End (from 17 s). */
@@ -422,9 +423,13 @@ test('keeps MediaSession metadata and playbackState across track handler changes
   expect(await video.evaluate(element => (element as HTMLVideoElement).paused)).toBe(true)
 })
 
-test('touch taps show and hide controls without pausing while mouse clicks toggle playback', async ({ browser }) => {
+test('touch taps show and hide controls without pausing while mouse clicks toggle playback', async ({ browser, browserName }) => {
   test.setTimeout(240_000)
-  const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+  const context = await browser.newContext({
+    hasTouch: true,
+    ...(browserName === 'chromium' ? { isMobile: true } : {}),
+    viewport: { width: 390, height: 844 },
+  })
   await answerLookups(context)
   const page = await context.newPage()
   await dismissFknNotice(page)
@@ -462,6 +467,126 @@ test('touch taps show and hide controls without pausing while mouse clicks toggl
     await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
     await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.4)
     await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(true)
+  } finally {
+    await context.close()
+  }
+})
+
+test('Watch touch taps handle slow touches, caption window taps, explicit buttons, and immediate post-touch mouse clicks (APP-923)', async ({ browser }) => {
+  test.setTimeout(120_000)
+  const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 844 } })
+  const page = await context.newPage()
+  await page.addInitScript(() => {
+    const match = window.matchMedia.bind(window)
+    window.matchMedia = (query: string) => {
+      if (query === '(pointer: coarse)' || query === '(hover: none)') {
+        return {
+          media: query,
+          matches: true,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        } as unknown as MediaQueryList
+      }
+      return match(query)
+    }
+  })
+  await hideFknNotice(page)
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.route('https://www.youtube.com/**', route => route.abort())
+  await installMockPlayback(page)
+
+  try {
+    await page.goto('/watch?v=dockvid0001')
+    const video = page.locator('[data-player-root] video')
+    await expect(video).toBeVisible({ timeout: 30_000 })
+    await expect.poll(() => video.evaluate(el => !(el as HTMLVideoElement).paused && (el as HTMLVideoElement).currentTime > 0)).toBe(true)
+
+    const surface = page.locator('[data-player-surface]')
+    const controls = player(page).locator('[aria-label="Seek"]').locator('..')
+
+    // Mobile matchMedia triggers initial auto-hide after idle.
+    await expect(controls).not.toHaveClass(/visible/, { timeout: 10_000 })
+    await expect(surface).toHaveClass(/idle/)
+
+    const box = (await video.boundingBox())!
+    const tapX = Math.round(box.x + box.width * 0.25)
+    const tapY = Math.round(box.y + box.height * 0.35)
+
+    // 1. Tap reveals controls without pausing; second tap hides controls without pausing.
+    await page.touchscreen.tap(tapX, tapY)
+    await expect(controls).toHaveClass(/visible/)
+    expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
+
+    await page.touchscreen.tap(tapX, tapY)
+    await expect(controls).not.toHaveClass(/visible/)
+    expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
+
+    // 2. Slow tap (> 950ms between touchstart/pointerdown and touchend + compat click) with slight pointer jitter or pointercancel never pauses.
+    await page.evaluate(({ x, y }) => {
+      const target = document.elementFromPoint(x, y) as HTMLElement
+      target.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true }))
+      target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'touch', clientX: x, clientY: y }))
+    }, { x: tapX, y: tapY })
+    await page.waitForTimeout(950)
+    await page.evaluate(({ x, y }) => {
+      const target = document.elementFromPoint(x, y) as HTMLElement
+      target.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'touch', clientX: x, clientY: y }))
+      target.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true }))
+      target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: x, clientY: y }))
+    }, { x: tapX, y: tapY })
+    await expect(controls).toHaveClass(/visible/)
+    expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
+
+    // Caption window tap hides visible controls without pausing and slow caption tap reveals without pausing.
+    await page.evaluate(async () => {
+      const vid = document.querySelector('[data-player-root] video') as HTMLVideoElement
+      const track = vid.addTextTrack('captions', 'English', 'en')
+      track.mode = 'showing'
+      Object.defineProperty(track, 'activeCues', {
+        configurable: true,
+        get: () => [{ text: 'Tap caption line' }],
+      })
+      vid.textTracks.dispatchEvent(new Event('change'))
+    })
+    const captionWindow = page.locator('[data-caption-window]')
+    await expect(captionWindow).toBeVisible()
+    await captionWindow.tap()
+    await expect(controls).not.toHaveClass(/visible/)
+    expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
+
+    // Slow tap directly on caption window reveals controls without pausing.
+    const capBox = (await captionWindow.boundingBox())!
+    const capX = Math.round(capBox.x + capBox.width / 2)
+    const capY = Math.round(capBox.y + capBox.height / 2)
+    await page.evaluate(({ x, y }) => {
+      const target = document.elementFromPoint(x, y) as HTMLElement
+      target.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true }))
+      target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 2, pointerType: 'touch', button: 0, clientX: x, clientY: y }))
+    }, { x: capX, y: capY })
+    await page.waitForTimeout(950)
+    await page.evaluate(({ x, y }) => {
+      const target = document.elementFromPoint(x, y) as HTMLElement
+      target.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true }))
+      target.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, pointerId: 2, pointerType: 'touch', button: 0, clientX: x, clientY: y }))
+      target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: x, clientY: y }))
+    }, { x: capX, y: capY })
+    await expect(controls).toHaveClass(/visible/)
+    expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
+
+    // 3. Explicit Pause / Play buttons toggle playback on touch, and an immediate mouse click toggles playback cleanly.
+    await player(page).getByRole('button', { name: 'Pause', exact: true }).tap()
+    await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(true)
+
+    await page.mouse.click(tapX, tapY)
+    await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
+    await player(page).getByRole('button', { name: 'Pause', exact: true }).tap()
+    await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(true)
+    await player(page).getByRole('button', { name: 'Play', exact: true }).tap()
+    await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
   } finally {
     await context.close()
   }

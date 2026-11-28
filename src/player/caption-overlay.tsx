@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 
 import { updateSettings, useSetting } from '../settings'
 import { DEFAULT_CAPTION_POSITION, extractCueLines, positionFromPointer } from './caption-position'
+import { isTouchPointer } from './surface-interaction'
 
 const DRAG_THRESHOLD_PX = 2
 
@@ -58,6 +59,7 @@ const layerStyle = css`
     pointer-events: auto;
     cursor: grab;
     user-select: none;
+    -webkit-user-select: none;
     touch-action: none;
   }
 
@@ -198,7 +200,7 @@ export const CaptionOverlay = ({
     if (docked || event.button !== 0) return
     const windowEl = windowRef.current
     if (!windowEl) return
-    event.preventDefault()
+    if (!isTouchPointer(event.pointerType)) event.preventDefault()
     suppressClickRef.current = false
     const winRect = windowEl.getBoundingClientRect()
     dragRef.current = {
@@ -213,8 +215,6 @@ export const CaptionOverlay = ({
     try {
       (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
     } catch {}
-    setDragging(true)
-    onDragStart?.()
   }
 
   const finishDrag = (event: PointerEvent, commit: boolean) => {
@@ -246,6 +246,8 @@ export const CaptionOverlay = ({
     if (!drag.moved) {
       if (Math.hypot(event.clientX - drag.startClientX, event.clientY - drag.startClientY) <= DRAG_THRESHOLD_PX) return
       drag.moved = true
+      setDragging(true)
+      onDragStart?.()
     }
     const measured = windowEl.getBoundingClientRect()
     const next = positionFromPointer({
