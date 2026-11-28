@@ -265,8 +265,6 @@ export const returnPlayerFromPip = () => {
   if (target && element.parentElement !== target) target.append(element)
 }
 
-export const returnPlayerToDock = returnPlayerFromPip
-
 export const playerHost = ensureHost
 
 export type DocumentPipController = {

@@ -409,7 +409,7 @@ export type ShortsResumeSignal = {
 const ShortsPlayer = (
   {
     videoId, poster, title, channelName, active, preload = false, initialTime, shortcutsDisabled, menuActions,
-    canDocumentPip = false, inDocumentPip = false, onRequestDocumentPip, onNext, onPrevious, resumeSignal,
+    canDocumentPip = false, inDocumentPip = false, onRequestDocumentPip, onExitDocumentPip, onNext, onPrevious, resumeSignal,
     onMediaState, onVideoElement, onPlaybackChange, onMenuOpenChange, onReady, onRefused,
   }: {
     videoId: string
@@ -424,6 +424,7 @@ const ShortsPlayer = (
     canDocumentPip?: boolean
     inDocumentPip?: boolean
     onRequestDocumentPip?: (info: { videoId: string, currentTime: number }) => void
+    onExitDocumentPip?: () => void
     onNext?: () => void
     onPrevious?: () => void
     resumeSignal?: ShortsResumeSignal
@@ -1285,10 +1286,16 @@ const ShortsPlayer = (
                     aria-pressed={canDocumentPip ? inDocumentPip : nativePip}
                     title={(canDocumentPip ? inDocumentPip : nativePip) ? 'Exit picture in picture' : 'Picture in picture'}
                     onClick={() => {
-                      if (canDocumentPip && onRequestDocumentPip && videoEl) {
-                        const currentTime = Number.isFinite(videoEl.currentTime) ? videoEl.currentTime : 0
-                        videoEl.pause()
-                        onRequestDocumentPip({ videoId, currentTime })
+                      if (canDocumentPip) {
+                        if (inDocumentPip) {
+                          onExitDocumentPip?.()
+                          return
+                        }
+                        if (onRequestDocumentPip && videoEl) {
+                          const currentTime = Number.isFinite(videoEl.currentTime) ? videoEl.currentTime : 0
+                          videoEl.pause()
+                          onRequestDocumentPip({ videoId, currentTime })
+                        }
                         return
                       }
                       if (videoEl && nativePipSupported) void toggleVideoPip(videoEl)

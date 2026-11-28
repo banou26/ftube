@@ -171,6 +171,7 @@ export const bindMediaSession = (
 
   return () => {
     if (activeSessionOwners.get(session) !== owner) return
+    activeSessionOwners.delete(session)
     for (const action of TRACKED_ACTIONS) setHandler(session, action, null)
     session.metadata = null
     session.playbackState = 'none'

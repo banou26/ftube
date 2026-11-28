@@ -196,11 +196,25 @@ describe('document picture-in-picture helpers', () => {
     expect(pipWin.resizeCalls).toContainEqual([320, 568])
 
     pipWin.setThrowOnResize(true)
-    expect(() => handle!.setKind('video')).not.toThrow()
+    expect(handle!.setKind('video')).toBe(false)
     expect(stage?.dataset.pipKind).toBe('video')
     expect(pipWin.resizeCalls).toContainEqual([560, 315])
+    expect(pipWin.listenerCount('pointerdown')).toBe(1)
 
+    // Once user activation permits resizing again, the next pointerdown retries the pending size and cleans up listeners.
+    pipWin.setThrowOnResize(false)
+    pipWin.dispatch('pointerdown')
+    expect(pipWin.resizeCalls.filter(([w, h]) => w === 560 && h === 315).length).toBe(2)
+    expect(pipWin.listenerCount('pointerdown')).toBe(0)
+
+    // Closing cleans up armed resize retry listeners even when no gesture fired yet.
+    pipWin.setThrowOnResize(true)
+    expect(handle!.setKind('short')).toBe(false)
+    expect(pipWin.listenerCount('pointerdown')).toBe(1)
     handle!.close()
+    expect(pipWin.listenerCount('pointerdown')).toBe(0)
+    expect(pipWin.listenerCount('keydown')).toBe(0)
+    expect(pipWin.listenerCount('resize')).toBe(0)
 
     const shortPipDoc = createMockDocument()
     const shortPipWin = createMockWindow(shortPipDoc)

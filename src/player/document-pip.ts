@@ -13,7 +13,7 @@ export type DocumentPipHandle = {
   window: Window
   close: () => void
   syncStyles: () => void
-  setKind: (kind: DocumentPipKind) => void
+  setKind: (kind: DocumentPipKind) => boolean
 }
 
 const DEFAULT_PIP_DIMENSIONS: Record<DocumentPipKind, { width: number, height: number }> = {
@@ -235,16 +235,64 @@ export const openDocumentPipWindow = async ({
     stageObserver = nextStageObserver
   }
 
-  const setKind = (nextKind: DocumentPipKind) => {
-    if (closed) return
+  let pendingResize: { width: number, height: number } | undefined
+  let resizingProgrammatically = false
+  let resizeRetryListenersBound = false
+
+  const clearPendingResize = () => {
+    pendingResize = undefined
+    if (!resizeRetryListenersBound) return
+    resizeRetryListenersBound = false
+    pipWin.removeEventListener('pointerdown', retryPendingResize)
+    pipWin.removeEventListener('keydown', retryPendingResize)
+    pipWin.removeEventListener('resize', onPipWindowResize)
+  }
+
+  const attemptResize = (nextWidth: number, nextHeight: number): boolean => {
+    if (typeof pipWin.resizeTo !== 'function') return false
+    resizingProgrammatically = true
+    try {
+      pipWin.resizeTo(nextWidth, nextHeight)
+      clearPendingResize()
+      return true
+    } catch {
+      // Browsers may reject programmatic Document PiP resizes outside a user gesture.
+      return false
+    } finally {
+      resizingProgrammatically = false
+    }
+  }
+
+  function retryPendingResize () {
+    if (closed || !pendingResize) {
+      clearPendingResize()
+      return
+    }
+    const target = pendingResize
+    // Try once on user activation and clear either way so manual window sizing is respected afterward.
+    attemptResize(target.width, target.height)
+    clearPendingResize()
+  }
+
+  function onPipWindowResize () {
+    if (!resizingProgrammatically) clearPendingResize()
+  }
+
+  const setKind = (nextKind: DocumentPipKind): boolean => {
+    if (closed) return false
     stage.dataset.pipKind = nextKind
     syncStyles()
     const nextSize = DEFAULT_PIP_DIMENSIONS[nextKind]
-    try {
-      pipWin.resizeTo?.(nextSize.width, nextSize.height)
-    } catch {
-      // Browsers may reject programmatic Document PiP resizes outside a user gesture.
+    if (attemptResize(nextSize.width, nextSize.height)) return true
+    if (typeof pipWin.resizeTo !== 'function') return false
+    pendingResize = nextSize
+    if (!resizeRetryListenersBound) {
+      resizeRetryListenersBound = true
+      pipWin.addEventListener('pointerdown', retryPendingResize)
+      pipWin.addEventListener('keydown', retryPendingResize)
+      pipWin.addEventListener('resize', onPipWindowResize)
     }
+    return false
   }
 
   // Production Emotion inserts rules via CSSStyleSheet.insertRule without mutating DOM nodes.
@@ -260,6 +308,7 @@ export const openDocumentPipWindow = async ({
   const cleanup = () => {
     if (closed) return
     closed = true
+    clearPendingResize()
     headObserver?.disconnect()
     rootObserver?.disconnect()
     stageObserver?.disconnect()

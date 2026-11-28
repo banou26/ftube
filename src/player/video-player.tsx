@@ -1097,8 +1097,11 @@ const VideoPlayer = (
     if (inDocumentPip) wake()
   }, [inDocumentPip, wake])
 
-  // the menu is drawn on the fullscreen element or the body, so a switch between the two would strand it
+  // the menu is drawn on the fullscreen element or the body, so a switch between the two or into Document PiP would strand it
   useEffect(() => subscribeFullscreen(closeMenu, videoElement), [closeMenu, videoElement])
+  useEffect(() => {
+    closeMenu()
+  }, [inDocumentPip, closeMenu])
 
   const onContextMenu = (event: MouseEvent) => {
     // a second right-click gets the browser's own menu, as on youtube.com
@@ -1149,10 +1152,10 @@ const VideoPlayer = (
     flash(next.muted ? 'mute' : 'volume', `${Math.round(next.volume * 100)}%`)
   }, [wake, flash])
 
-  // Re-run on videoElement change so metadata is restored if <video> remounts after bindMediaSession's cleanup clears it.
+  // Re-run on videoElement or Document PiP transitions so MediaSession ownership is restored cleanly.
   useEffect(() => {
     updateMediaSessionMetadata({ videoId, title, artist: channelName })
-  }, [videoElement, videoId, title, channelName])
+  }, [videoElement, inDocumentPip, videoId, title, channelName])
 
   useEffect(() => {
     if (!videoElement) return
@@ -1222,7 +1225,7 @@ const VideoPlayer = (
       for (const event of events) videoElement.removeEventListener(event, sync)
       unbind()
     }
-  }, [videoElement, markExplicitPause])
+  }, [videoElement, inDocumentPip, markExplicitPause])
 
   // Must remain declared after bindMediaSession: Preact runs cleanups before effects in declaration order,
   // so track handlers update cleanly without tearing down metadata or playbackState when hasNext/hasPrevious flip.
@@ -1232,7 +1235,7 @@ const VideoPlayer = (
       onPrevious: hasPrevious ? () => latest.current.onPrevious?.() : undefined,
       onNext: hasNext ? () => latest.current.onNext?.() : undefined,
     })
-  }, [videoElement, hasNext, hasPrevious])
+  }, [videoElement, inDocumentPip, hasNext, hasPrevious])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

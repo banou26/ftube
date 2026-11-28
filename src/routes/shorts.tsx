@@ -618,7 +618,9 @@ const Slide = (
     onRefused,
     canDocumentPip = false,
     inDocumentPip = false,
+    showPipPlaceholder = false,
     onRequestDocumentPip,
+    onExitDocumentPip,
     onNext,
     onPrevious,
     resumeSignal,
@@ -648,7 +650,9 @@ const Slide = (
     onRefused?: () => void
     canDocumentPip?: boolean
     inDocumentPip?: boolean
+    showPipPlaceholder?: boolean
     onRequestDocumentPip?: (info: { videoId: string, currentTime: number }) => void
+    onExitDocumentPip?: () => void
     onNext?: () => void
     onPrevious?: () => void
     resumeSignal?: ShortsResumeSignal
@@ -719,6 +723,7 @@ const Slide = (
           canDocumentPip={canDocumentPip}
           inDocumentPip={active && inDocumentPip}
           onRequestDocumentPip={onRequestDocumentPip}
+          onExitDocumentPip={onExitDocumentPip}
           onNext={onNext}
           onPrevious={onPrevious}
           resumeSignal={resumeSignal}
@@ -729,7 +734,7 @@ const Slide = (
           onReady={onReady}
           onRefused={onRefused}
         />
-        {active && inDocumentPip
+        {active && showPipPlaceholder
           ? (
             <div
               className='pip-placeholder'
@@ -938,7 +943,8 @@ export const ShortsPage = () => {
   const dismissed = useDismissed()
   const playerSession = usePlayerSession()
   const canDocumentPip = isDocumentPipSupported()
-  const inShortsPip = playerSession.inDocumentPip && playerSession.kind === 'short'
+  const inDocumentPip = playerSession.inDocumentPip
+  const inShortsPip = inDocumentPip && playerSession.kind === 'short'
   const [resumeSignal, setResumeSignal] = useState<ShortsResumeSignal | undefined>(undefined)
 
   const setSlideReady = useCallback((id: string, isReady: boolean) => {
@@ -1085,10 +1091,37 @@ export const ShortsPage = () => {
     needsInitialFeed: fetching && loaded.length === 0 && !page,
   }
 
-  // the persistent player survives route changes, so leaving it alive would play two videos at once unless Document PiP is active
+  // the persistent player survives route changes, so leaving it alive would play two videos at once unless the same Short is already in Document PiP
+  useLayoutEffect(() => {
+    const current = getPlayerSession()
+    const keepSameShortPip = current.inDocumentPip && current.kind === 'short' && Boolean(seed) && current.videoId === seed
+    if (!keepSameShortPip) {
+      const hadDocumentPip = current.inDocumentPip
+      closePlayer()
+      if (hadDocumentPip) exitDocumentPip()
+    }
+  }, [seed])
+
   useEffect(() => {
-    if (!getPlayerSession().inDocumentPip) closePlayer()
-  }, [])
+    const live = getPlayerSession()
+    const pipVideoId = live.videoId
+    if (!live.inDocumentPip || live.kind !== 'short' || !pipVideoId || pipVideoId === activeId) return
+    const feedItems = live.shortsFeed?.items
+    if (feedItems && feedItems.length > 0 && !items.some(item => item.id === pipVideoId)) {
+      setLoaded([{
+        items: feedItems.map(item => ({
+          id: item.id,
+          poster: item.poster ?? null,
+          title: item.title ?? null,
+        })),
+        cursor: live.shortsFeed?.cursor ?? null,
+      }])
+    }
+    if (feedItems?.some(item => item.id === pipVideoId) || items.some(item => item.id === pipVideoId)) {
+      restoredIdRef.current = pipVideoId
+      setActiveId(pipVideoId)
+    }
+  }, [inShortsPip, playerSession.videoId, playerSession.shortsFeed, activeId, items])
 
   useEffect(() => {
     registerShortsPipReturnHandler((payload) => {
@@ -1292,7 +1325,7 @@ export const ShortsPage = () => {
     if (!slide) return
     const delta = slide.getBoundingClientRect().top - root.getBoundingClientRect().top
     if (Math.abs(delta) > 1) root.scrollTo({ top: root.scrollTop + delta, behavior: 'instant' })
-  }, [dismissedInSession, items.length])
+  }, [dismissedInSession, items.length, activeId])
 
   useLayoutEffect(() => {
     const root = scrollerRef.current
@@ -1356,7 +1389,7 @@ export const ShortsPage = () => {
   }
 
   const descriptionOpen = Boolean(activeId && descriptionFor === activeId)
-  const overlayOpen = Boolean(sharing || saving || descriptionOpen || openMenuCount > 0 || inShortsPip)
+  const overlayOpen = Boolean(sharing || saving || descriptionOpen || openMenuCount > 0 || inDocumentPip)
   const latest = useRef({ step, overlayOpen })
   latest.current = { step, overlayOpen }
 
@@ -1437,8 +1470,10 @@ export const ShortsPage = () => {
               onPlaybackChange={onPlaybackSnapshot}
               onRefused={short.id === seed ? undefined : () => setRefused(previous => new Set(previous).add(short.id))}
               canDocumentPip={canDocumentPip}
-              inDocumentPip={inShortsPip}
+              inDocumentPip={inDocumentPip}
+              showPipPlaceholder={inShortsPip && playerSession.videoId === short.id}
               onRequestDocumentPip={requestShortPip}
+              onExitDocumentPip={exitDocumentPip}
               onNext={activeIndex >= 0 && activeIndex < items.length - 1 ? () => step(1) : undefined}
               onPrevious={activeIndex > 0 ? () => step(-1) : undefined}
               resumeSignal={resumeSignal}

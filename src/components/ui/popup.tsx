@@ -15,17 +15,18 @@ import { getFullscreenElement } from '../../player/fullscreen'
  * listeners are in place as the panel is drawn, so an Escape or a press that comes before the next paint closes it too.
  */
 export const useDismiss = (
-  { open, onClose, rootRef, panelRef, triggerRef }: {
+  { open, onClose, rootRef, panelRef, triggerRef, targetDocument }: {
     open: boolean
     onClose: () => void
     rootRef: RefObject<HTMLElement | null>
     panelRef?: RefObject<HTMLElement | null>
     triggerRef?: RefObject<HTMLElement | null>
+    targetDocument?: Document
   },
 ) => {
   useLayoutEffect(() => {
     if (!open) return
-    const doc = rootRef.current?.ownerDocument ?? panelRef?.current?.ownerDocument ?? document
+    const doc = rootRef.current?.ownerDocument ?? panelRef?.current?.ownerDocument ?? targetDocument ?? document
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null
       if (target && (rootRef.current?.contains(target) || panelRef?.current?.contains(target))) return
@@ -50,7 +51,7 @@ export const useDismiss = (
       doc.removeEventListener('pointerdown', onPointerDown)
       doc.removeEventListener('keydown', onKeyDown)
     }
-  }, [open, onClose, rootRef, panelRef, triggerRef])
+  }, [open, onClose, rootRef, panelRef, triggerRef, targetDocument])
 }
 
 const popupStyle = css`
@@ -104,7 +105,7 @@ const GAP = 8
 
 const place = (panel: HTMLElement, anchor: HTMLElement, align: 'start' | 'end', side: 'below' | 'above') => {
   const button = anchor.getBoundingClientRect()
-  const { clientWidth: width, clientHeight: height } = document.documentElement
+  const { clientWidth: width, clientHeight: height } = panel.ownerDocument.documentElement
   // scrollHeight is the whole list even while an earlier max-height cuts it short
   const wanted = Math.min(panel.scrollHeight, height * 0.7)
   const room = { below: height - button.bottom - GAP, above: button.top - GAP }
@@ -126,7 +127,7 @@ export type Point = { x: number, y: number }
 // youtube.com's player menu opens 1 px down and right of the pointer and, short of room, slides back inside the
 // viewport rather than flipping (measured 2026-11-10)
 const placeAt = (panel: HTMLElement, { x, y }: Point) => {
-  const { clientWidth: width, clientHeight: height } = document.documentElement
+  const { clientWidth: width, clientHeight: height } = panel.ownerDocument.documentElement
   panel.style.top = `${Math.max(0, Math.min(y + 1, height - panel.offsetHeight))}px`
   panel.style.left = `${Math.max(0, Math.min(x + 1, width - panel.offsetWidth))}px`
 }
@@ -147,13 +148,14 @@ const placeAt = (panel: HTMLElement, { x, y }: Point) => {
  * `media` gives it youtube.com's player menu look.
  */
 export const Popup = (
-  { align = 'end', side = 'below', anchor, at, media = false, role = 'menu', panelRef, onKeyDown, label, children, class: className, panelCss }: {
+  { align = 'end', side = 'below', anchor, at, media = false, role = 'menu', targetDocument, panelRef, onKeyDown, label, children, class: className, panelCss }: {
     align?: 'start' | 'end'
     side?: 'below' | 'above'
     anchor?: RefObject<HTMLElement | null>
     at?: () => Point
     media?: boolean
     role?: 'menu' | 'dialog'
+    targetDocument?: Document
     panelRef?: RefObject<HTMLDivElement | null>
     onKeyDown?: (event: KeyboardEvent) => void
     label: string
@@ -165,11 +167,14 @@ export const Popup = (
   const point = useRef(at)
   point.current = at
   const floating = Boolean(anchor ?? at)
+  const portalDocument = targetDocument ?? anchor?.current?.ownerDocument ?? document
 
   useLayoutEffect(() => {
     const panel = panelRef?.current
     const trigger = anchor?.current
     if (!panel || (!trigger && !point.current)) return
+    const win = panel.ownerDocument.defaultView ?? window
+    const Observer = (win as Window & typeof globalThis).ResizeObserver ?? ResizeObserver
     const position = () => {
       if (point.current) placeAt(panel, point.current())
       else if (trigger) place(panel, trigger, align, side)
@@ -178,23 +183,23 @@ export const Popup = (
     let frame: number | undefined
     const update = () => {
       if (frame !== undefined) return
-      frame = requestAnimationFrame(() => {
+      frame = win.requestAnimationFrame(() => {
         frame = undefined
         position()
       })
     }
     // capture, because a scroll of the row or of any other box does not bubble
-    window.addEventListener('scroll', update, { capture: true, passive: true })
-    window.addEventListener('resize', update)
-    const observer = new ResizeObserver(update)
+    win.addEventListener('scroll', update, { capture: true, passive: true })
+    win.addEventListener('resize', update)
+    const observer = new Observer(update)
     observer.observe(panel)
     return () => {
-      if (frame !== undefined) cancelAnimationFrame(frame)
-      window.removeEventListener('scroll', update, { capture: true })
-      window.removeEventListener('resize', update)
+      if (frame !== undefined) win.cancelAnimationFrame(frame)
+      win.removeEventListener('scroll', update, { capture: true })
+      win.removeEventListener('resize', update)
       observer.disconnect()
     }
-  }, [anchor, panelRef, align, side])
+  }, [anchor, panelRef, align, side, portalDocument])
 
   const panel = (
     <div
@@ -208,7 +213,10 @@ export const Popup = (
       {children}
     </div>
   )
-  return floating ? createPortal(panel, getFullscreenElement() ?? document.body) : panel
+  const portalRoot = portalDocument === document
+    ? (getFullscreenElement() ?? document.body)
+    : (portalDocument.fullscreenElement ?? portalDocument.body)
+  return floating ? createPortal(panel, portalRoot) : panel
 }
 
 const itemStyle = css`

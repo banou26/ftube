@@ -908,9 +908,9 @@ const style = css`
   &[data-pip-controls='true'] .control.group.prev,
   &[data-pip-controls='true'] .control.group.next {
     flex: none;
-    width: 3.6rem;
-    min-width: 3.6rem;
-    height: 3.6rem;
+    width: 4rem;
+    min-width: 4rem;
+    height: 4rem;
     border-radius: 50%;
     background: transparent;
   }

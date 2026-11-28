@@ -450,11 +450,13 @@ test('Shorts Document PiP and Shorts Miniplayer render Shorts-only controls with
     ;(el as HTMLVideoElement).currentTime = 17.5
   })
 
-  // Return to Short restores Short Two in /shorts with playhead and feed intact, and no dock.
-  await returnToShortBtn.click()
+  // Background /shorts stays in sync with Short Two while PiP is open, then Return to Short restores Short Two with playhead and feed intact.
+  const activeSlide2 = page.locator('[data-short-id="shortvid002"][data-active="true"]')
+  await expect(activeSlide2).toBeVisible({ timeout: 15_000 })
+  await expect(activeSlide1.locator('[data-pip-placeholder="true"]')).toHaveCount(0)
+  await activeSlide2.getByRole('button', { name: 'Return to Short', exact: true }).click()
   await expect(page.locator('iframe[data-mock-pip-window="true"]')).toHaveCount(0)
   await expect(dock(page)).toHaveCount(0)
-  const activeSlide2 = page.locator('[data-short-id="shortvid002"][data-active="true"]')
   await expect(activeSlide2).toBeVisible({ timeout: 15_000 })
   await expect.poll(
     () => activeSlide2.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime),
@@ -545,14 +547,28 @@ test('Standard video in Document PiP and Miniplayer aligns with PlayerControls, 
   await expect(pipNext).toBeVisible()
   await expect(pipPrev).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await expect(pipNext).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-  expect((await box(pipPrev)).width).toBeGreaterThanOrEqual(36)
-  expect((await box(pipNext)).width).toBeGreaterThanOrEqual(36)
+  expect((await box(pipPrev)).width).toBeGreaterThanOrEqual(40)
+  expect((await box(pipPrev)).height).toBeGreaterThanOrEqual(40)
+  expect((await box(pipNext)).width).toBeGreaterThanOrEqual(40)
+  expect((await box(pipNext)).height).toBeGreaterThanOrEqual(40)
 
   await expect(pipFrame.getByRole('button', { name: 'Theater mode', exact: true })).toHaveCount(0)
   await expect(pipFrame.getByRole('button', { name: 'Full screen', exact: true })).toHaveCount(0)
   await expect(pipFrame.getByRole('button', { name: 'Previous short', exact: true })).toHaveCount(0)
   await expect(pipFrame.locator('.mini-volume')).toHaveCount(0)
   await expect(pipFrame.locator('.bar').getByRole('button', { name: 'Pause', exact: true })).toHaveCount(1)
+
+  // Right-click menu opens inside Document PiP rather than stranding in the opener window, and Escape closes only the menu.
+  await pipFrame.locator('video').click({ button: 'right' })
+  const pipContextMenu = pipFrame.getByRole('menu', { name: 'Player menu', exact: true })
+  await expect(pipContextMenu).toBeVisible()
+  await expect(page.getByRole('menu', { name: 'Player menu', exact: true })).toHaveCount(0)
+  await page.evaluate(() => {
+    const pipWin = (window as unknown as { __pipWindow: Window }).__pipWindow
+    pipWin.document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  })
+  await expect(pipContextMenu).toHaveCount(0)
+  await expect(pipFrame.locator('.pip-stage')).toBeVisible()
 
   // Settings menu opens cleanly inside 560x315 Document PiP with Picture in picture synced On; Escape closes menu without exiting PiP.
   await pipFrame.locator('[data-player-root]').hover()
@@ -833,4 +849,57 @@ test('hides Picture in picture toggle on Watch, Miniplayer, and Shorts only when
   const shortBox = await box(mini.locator('video'))
   await page.mouse.move(shortBox.left + shortBox.width / 2, shortBox.top + shortBox.height / 2)
   await expect(mini.getByRole('button', { name: 'Picture in picture', exact: true })).toHaveCount(0)
+})
+
+test('closes Document PiP when opening /shorts for a standard video or a different Short so playback and placeholder stay accurate', async ({ page }) => {
+  test.setTimeout(120_000)
+  const pageErrors: string[] = []
+  page.on('pageerror', error => pageErrors.push(error.message))
+
+  await page.addInitScript(installDocumentPipMock)
+  await setupOfflineApp(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+
+  // 1. Standard video in Document PiP -> SPA navigate to /shorts -> PiP closes and Short plays without overlap or placeholder.
+  await page.goto('/watch?v=dockvid0001')
+  const watchVideo = page.locator('.player-slot video')
+  await expect(watchVideo).toBeVisible({ timeout: 30_000 })
+  await page.locator('[data-player-root]').hover()
+  await page.getByRole('button', { name: 'Picture in picture', exact: true }).click()
+
+  const pipFrame = page.frameLocator('iframe[data-mock-pip-window="true"]')
+  await expect(pipFrame.locator('.pip-stage')).toHaveAttribute('data-pip-kind', 'video', { timeout: 10_000 })
+
+  await page.getByRole('link', { name: 'FTube home', exact: true }).click()
+  await expect(page).toHaveURL(/\/$/)
+  await page.getByRole('link', { name: 'Shorts', exact: true }).click()
+  await expect(page).toHaveURL(/\/shorts/)
+
+  await expect(page.locator('iframe[data-mock-pip-window="true"]')).toHaveCount(0)
+  const activeSlide = page.locator('[data-short-id="shortvid001"][data-active="true"]')
+  await expect(activeSlide.locator('[data-pip-placeholder="true"]')).toHaveCount(0)
+  await expect.poll(
+    () => activeSlide.locator('video').evaluate(el => !(el as HTMLVideoElement).paused && (el as HTMLVideoElement).currentTime > 0),
+    { timeout: 20_000 },
+  ).toBe(true)
+
+  // 2. Short shortvid001 in Document PiP -> away to / -> SPA navigate to /shorts/shortvid002 -> PiP closes cleanly, no misplaced placeholder.
+  await activeSlide.locator('.top-bar').getByRole('button', { name: 'Picture in picture', exact: true }).click()
+  await expect(pipFrame.locator('.pip-stage')).toHaveAttribute('data-pip-kind', 'short', { timeout: 10_000 })
+  await page.getByRole('link', { name: 'FTube home', exact: true }).click()
+  await expect(page).toHaveURL(/\/$/)
+  await expect(pipFrame.locator('.pip-stage')).toBeVisible()
+
+  await page.evaluate(() => history.pushState(null, '', '/shorts/shortvid002'))
+  await expect(page).toHaveURL(/\/shorts\/shortvid002/)
+  await expect(page.locator('iframe[data-mock-pip-window="true"]')).toHaveCount(0)
+
+  const slide2 = page.locator('[data-short-id="shortvid002"][data-active="true"]')
+  await expect(slide2.locator('[data-pip-placeholder="true"]')).toHaveCount(0)
+  await expect.poll(
+    () => slide2.locator('video').evaluate(el => !(el as HTMLVideoElement).paused && (el as HTMLVideoElement).currentTime > 0),
+    { timeout: 20_000 },
+  ).toBe(true)
+
+  expect(pageErrors).toEqual([])
 })

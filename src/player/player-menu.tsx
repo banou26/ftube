@@ -27,7 +27,8 @@ export const PlayerMenu = (
 ) => {
   const copy = async (text: string, icon: 'link' | 'code') => {
     try {
-      await navigator.clipboard.writeText(text)
+      const clipboard = video.ownerDocument.defaultView?.navigator.clipboard ?? navigator.clipboard
+      await clipboard.writeText(text)
       onCopied(icon)
     } catch {
       showToast('Could not copy')
@@ -40,7 +41,7 @@ export const PlayerMenu = (
   }
 
   return (
-    <ContextMenu at={at} label='Player menu' media onClose={onClose}>
+    <ContextMenu at={at} label='Player menu' media targetDocument={video.ownerDocument} onClose={onClose}>
       <MenuItem icon={Repeat} label='Loop' checked={loop} closeOnSelect onSelect={onLoop} />
       {onMiniplayer ? <MenuItem icon={PictureInPicture} label='Miniplayer' onSelect={onMiniplayer} /> : undefined}
       <MenuItem icon={Link} label='Copy video URL' onSelect={() => void copy(link(), 'link')} />

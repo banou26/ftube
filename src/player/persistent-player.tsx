@@ -1238,11 +1238,13 @@ const PersistentPlayer = () => {
         event.preventDefault()
         toggleCaptionRef.current?.()
         return
+      case 'p':
       case 'P':
         if (!event.shiftKey || !onPreviousRef.current) return
         event.preventDefault()
         onPreviousRef.current()
         return
+      case 'n':
       case 'N':
         if (!event.shiftKey || !onNextRef.current) return
         event.preventDefault()
@@ -1320,7 +1322,7 @@ const PersistentPlayer = () => {
     if (!session.videoId && (pipHandleRef.current || pipOpeningRef.current)) closeDocumentPip()
   }, [session.videoId, closeDocumentPip])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const handle = pipHandleRef.current
     if (!inDocumentPip || !handle) return
     const nextKind: DocumentPipKind = isShort ? 'short' : 'video'

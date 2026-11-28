@@ -243,24 +243,25 @@ export const Menu = (
  * on Escape, on a press outside it and on a row's select. With no trigger to go back to, the focus is left to the page.
  */
 export const ContextMenu = (
-  { at, label, media, onClose, children }: {
+  { at, label, media, targetDocument, onClose, children }: {
     at: () => Point
     label: string
     media?: boolean
+    targetDocument?: Document
     onClose: () => void
     children: ComponentChildren
   },
 ) => {
   const panelRef = useRef<HTMLDivElement>(null)
   const typeahead = useRef({ buffer: '', at: 0 })
-  useDismiss({ open: true, onClose, rootRef: panelRef })
+  useDismiss({ open: true, onClose, rootRef: panelRef, targetDocument })
   useLayoutEffect(() => focusAt(panelRef.current, 0), [])
   const controls = useMemo(() => ({ close: onClose }), [onClose])
   const onKeyDown = (event: KeyboardEvent) => navigate(panelRef.current, event, typeahead.current)
 
   return (
     <MenuContext.Provider value={controls}>
-      <Popup label={label} at={at} media={media} panelRef={panelRef} onKeyDown={onKeyDown}>
+      <Popup label={label} at={at} media={media} targetDocument={targetDocument} panelRef={panelRef} onKeyDown={onKeyDown}>
         {children}
       </Popup>
     </MenuContext.Provider>
