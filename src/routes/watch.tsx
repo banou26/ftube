@@ -504,6 +504,152 @@ const style = css`
     background: var(--bg-chip-hover);
   }
 
+  /* Full-page Watch ambient mode lets backdrop glow show through action pills, Subscribe, and related chips while preserving crisp hierarchy and contrast. */
+  &[data-ambient-full-page='true'] .owner-row .subscribe {
+    background: transparent;
+    color: var(--text-primary);
+    border: 2px solid var(--text-primary);
+    text-shadow: var(--ambient-glass-text-shadow, 0 1px 2px rgba(0, 0, 0, 0.55));
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+
+  &[data-ambient-full-page='true'] .owner-row .subscribe:hover:not(:disabled) {
+    background: var(--bg-hover-strong);
+  }
+
+  &[data-ambient-full-page='true'] .owner-row .subscribe:active:not(:disabled) {
+    background: color-mix(in srgb, var(--text-primary) 22%, transparent);
+  }
+
+  &[data-ambient-full-page='true'] .owner-row .subscribe:focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: 2px;
+  }
+
+  &[data-ambient-full-page='true'] .owner-row .subscribe.subscribed {
+    background: transparent;
+    color: var(--text-primary);
+    border: 1px solid var(--ambient-glass-border, rgba(255, 255, 255, 0.24));
+  }
+
+  &[data-ambient-full-page='true'] .owner-row .subscribe.subscribed:hover:not(:disabled) {
+    background: var(--bg-hover);
+  }
+
+  &[data-ambient-full-page='true'] .owner-row .subscribe.subscribed:active:not(:disabled),
+  &[data-ambient-full-page='true'] .owner-row .subscribe.subscribed[aria-expanded='true'] {
+    background: var(--bg-hover-strong);
+  }
+
+  &[data-ambient-full-page='true'] .owner-row .subscribe svg,
+  &[data-ambient-full-page='true'] .owner-row .like-pill svg,
+  &[data-ambient-full-page='true'] .round svg {
+    filter: var(--ambient-glass-icon-shadow, drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5)));
+  }
+
+  &[data-ambient-full-page='true'] .owner-row .like-pill {
+    background: transparent;
+    border: 1px solid var(--ambient-glass-border, rgba(255, 255, 255, 0.24));
+    text-shadow: var(--ambient-glass-text-shadow, 0 1px 2px rgba(0, 0, 0, 0.55));
+  }
+
+  &[data-ambient-full-page='true'] .owner-row .like-pill .like:hover,
+  &[data-ambient-full-page='true'] .owner-row .like-pill .dislike:hover {
+    background: var(--bg-hover);
+  }
+
+  &[data-ambient-full-page='true'] .owner-row .like-pill .like:active,
+  &[data-ambient-full-page='true'] .owner-row .like-pill .dislike:active,
+  &[data-ambient-full-page='true'] .owner-row .like-pill .like[aria-pressed='true'],
+  &[data-ambient-full-page='true'] .owner-row .like-pill .dislike[aria-pressed='true'] {
+    background: var(--bg-hover-strong);
+  }
+
+  &[data-ambient-full-page='true'] .owner-row .like-pill .like[aria-pressed='true']:hover,
+  &[data-ambient-full-page='true'] .owner-row .like-pill .dislike[aria-pressed='true']:hover {
+    background: color-mix(in srgb, var(--text-primary) 22%, transparent);
+  }
+
+  &[data-ambient-full-page='true'] .owner-row .like-pill .like:focus-visible,
+  &[data-ambient-full-page='true'] .owner-row .like-pill .dislike:focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: -2px;
+  }
+
+  &[data-ambient-full-page='true'] .round {
+    background: transparent;
+    border: 1px solid var(--ambient-glass-border, rgba(255, 255, 255, 0.24));
+    text-shadow: var(--ambient-glass-text-shadow, 0 1px 2px rgba(0, 0, 0, 0.55));
+  }
+
+  &[data-ambient-full-page='true'] .round:hover:not(:disabled) {
+    background: var(--bg-hover);
+  }
+
+  &[data-ambient-full-page='true'] .round:active:not(:disabled),
+  &[data-ambient-full-page='true'] .round[aria-expanded='true'] {
+    background: var(--bg-hover-strong);
+  }
+
+  &[data-ambient-full-page='true'] .round:focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: 2px;
+  }
+
+  &[data-ambient-full-page='true'] .related-chip {
+    background: transparent;
+    color: var(--text-primary);
+    border: 1px solid var(--ambient-glass-border, rgba(255, 255, 255, 0.24));
+    text-shadow: var(--ambient-glass-text-shadow, 0 1px 2px rgba(0, 0, 0, 0.55));
+  }
+
+  &[data-ambient-full-page='true'] .related-chip:hover {
+    background: var(--bg-hover);
+  }
+
+  &[data-ambient-full-page='true'] .related-chip:active {
+    background: var(--bg-hover-strong);
+  }
+
+  &[data-ambient-full-page='true'] .related-chip:focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: -2px;
+  }
+
+  &[data-ambient-full-page='true'] .related-chip.active {
+    background: transparent;
+    color: var(--text-primary);
+    border: 2px solid var(--text-primary);
+    font-weight: 600;
+  }
+
+  &[data-ambient-full-page='true'] .related-chip.active:hover {
+    background: var(--bg-hover-strong);
+  }
+
+  &[data-ambient-full-page='true'] .related-chip.active:active {
+    background: color-mix(in srgb, var(--text-primary) 22%, transparent);
+  }
+
+  &[data-ambient-full-page='true'] .related-chip.active:focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: -3px;
+  }
+
+  &[data-ambient-full-page='true'] .related-chips [data-variant='edge'] .arrow.left,
+  &[data-ambient-full-page='true'] .related-chips [data-variant='edge'] .arrow.right {
+    background: transparent;
+  }
+
+  &[data-ambient-full-page='true'] .related-chips [data-variant='edge'] .arrow-circle {
+    background: color-mix(in srgb, var(--bg-base) 45%, transparent);
+    border: 1px solid var(--ambient-glass-border, rgba(255, 255, 255, 0.24));
+  }
+
+  &[data-ambient-full-page='true'] .related-chips [data-variant='edge'] .arrow:hover .arrow-circle {
+    background: var(--bg-hover-strong);
+  }
+
   /* youtube.com's one column in the default view, measured 2026-11-11 from 999 to 360 px
      wide: the player runs edge to edge right under the header with square corners, at most the window height less
      169 px and never under 240 px. In theater mode it fills the viewport under the header. */
@@ -663,6 +809,9 @@ const WatchPage = () => {
   const playerSession = usePlayerSession()
   const theater = playerSession.theater
   const inTheater = isTheaterActive(theater)
+  const ambientMode = useSetting('ambientMode')
+  const ambientArea = useSetting('ambientArea')
+  const ambientFullPage = ambientMode && ambientArea === 'full-page'
 
   const client = useClient()
   const relatedRequestRef = useRef({ seq: 0, videoId })
@@ -920,6 +1069,7 @@ const WatchPage = () => {
   return (
     <main
       css={style}
+      data-ambient-full-page={ambientFullPage ? 'true' : undefined}
       className={inTheater
         ? ['theater', theater === 'fullscreen' ? 'theater-fullscreen' : '', theaterChatDocked ? 'theater-chat' : ''].filter(Boolean).join(' ')
         : undefined}
