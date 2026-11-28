@@ -194,6 +194,11 @@ export const App = () => {
   const isWatch = location.startsWith('/watch')
   const overlayOnly = isWatch || tiny
   const guideVariant = overlayOnly ? undefined : collapsed || narrow ? 'mini' as const : 'expanded' as const
+  const hideShorts = useSetting('hideShorts')
+  const ambientMode = useSetting('ambientMode')
+  const ambientArea = useSetting('ambientArea')
+  const isShorts = !hideShorts && (location === '/shorts' || location.startsWith('/shorts/'))
+  const guideTransparent = Boolean(guideVariant && isShorts && ambientMode && ambientArea === 'full-page')
 
   useEffect(() => {
     history.scrollRestoration = 'manual'
@@ -239,7 +244,7 @@ export const App = () => {
     <div css={style}>
       <Header onMenu={onMenu} onSkip={onSkip} />
       <div className='content'>
-        {guideVariant ? <Guide variant={guideVariant} /> : undefined}
+        {guideVariant ? <Guide variant={guideVariant} transparent={guideTransparent} /> : undefined}
         <div ref={pageRef} className={guideVariant ? `page guide-${guideVariant}` : 'page'}>
           <ErrorBoundary key={route}>
             <Suspense fallback={<div className='route-loading' />}>

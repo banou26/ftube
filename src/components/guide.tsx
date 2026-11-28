@@ -612,7 +612,31 @@ const expandedStyle = css`
   padding: 1.2rem;
   overflow-y: auto;
   background: var(--bg-base);
+  transition: background 0.2s ease;
   z-index: var(--z-guide);
+
+  &.transparent {
+    background: transparent;
+  }
+
+  &.transparent .item,
+  &.transparent .section-title {
+    text-shadow: var(--ambient-glass-text-shadow, 0 1px 2px rgba(0, 0, 0, 0.55));
+  }
+
+  &.transparent .item svg {
+    filter: var(--ambient-glass-icon-shadow, drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5)));
+  }
+
+  &.transparent .item.active,
+  &.transparent .section-link.active {
+    background: var(--ambient-guide-active-bg, rgba(255, 255, 255, 0.14));
+  }
+
+  &.transparent .item.active:hover,
+  &.transparent .section-link.active:hover {
+    background: var(--ambient-guide-active-hover-bg, rgba(255, 255, 255, 0.2));
+  }
 `
 
 const miniStyle = css`
@@ -624,7 +648,20 @@ const miniStyle = css`
   padding: 0 0.4rem;
   overflow-y: auto;
   background: var(--bg-base);
+  transition: background 0.2s ease;
   z-index: var(--z-guide);
+
+  &.transparent {
+    background: transparent;
+  }
+
+  &.transparent .item {
+    text-shadow: var(--ambient-glass-text-shadow, 0 1px 2px rgba(0, 0, 0, 0.55));
+  }
+
+  &.transparent .item svg {
+    filter: var(--ambient-glass-icon-shadow, drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5)));
+  }
 
   .item {
     display: flex;
@@ -653,6 +690,14 @@ const miniStyle = css`
   .item.active,
   .item.active:hover {
     background: var(--bg-selected);
+  }
+
+  &.transparent .item.active {
+    background: var(--ambient-guide-active-bg, rgba(255, 255, 255, 0.14));
+  }
+
+  &.transparent .item.active:hover {
+    background: var(--ambient-guide-active-hover-bg, rgba(255, 255, 255, 0.2));
   }
 
   .item.active .label {
@@ -763,10 +808,15 @@ const markBackgroundInert = (drawerRoot: HTMLElement): (() => void) => {
 }
 
 export const Guide = (
-  { variant, onClose }:
-  { variant: 'expanded' | 'mini' | 'drawer', onClose?: () => void }
+  { variant, onClose, transparent }:
+  { variant: 'expanded' | 'mini' | 'drawer', onClose?: () => void, transparent?: boolean }
 ) => {
+  const [location] = useLocation()
   const hideShorts = useSetting('hideShorts')
+  const ambientMode = useSetting('ambientMode')
+  const ambientArea = useSetting('ambientArea')
+  const isShortsRoute = location === '/shorts' || location.startsWith('/shorts/')
+  const isTransparent = variant !== 'drawer' && (transparent ?? (!hideShorts && isShortsRoute && ambientMode && ambientArea === 'full-page'))
   const miniEntries = hideShorts ? MINI_ENTRIES.filter(entry => entry.href !== '/shorts') : MINI_ENTRIES
   const drawerRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLElement>(null)
@@ -823,7 +873,7 @@ export const Guide = (
   return (
     variant === 'mini'
       ? (
-        <nav css={miniStyle} aria-label='Guide'>
+        <nav css={miniStyle} className={isTransparent ? 'transparent' : undefined} aria-label='Guide'>
           {miniEntries.map(entry => <GuideLink key={entry.label} entry={entry} />)}
         </nav>
       )
@@ -845,7 +895,7 @@ export const Guide = (
           </div>
         )
         : (
-          <nav css={expandedStyle} aria-label='Guide'>
+          <nav css={expandedStyle} className={isTransparent ? 'transparent' : undefined} aria-label='Guide'>
             <GuideSections />
           </nav>
         )
