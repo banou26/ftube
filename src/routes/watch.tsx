@@ -890,8 +890,9 @@ const WatchPage = () => {
   }, [videoId, startAt, clipParam, watch?.title, watch?.isLive, listId, playlistIndex, unavailable, playerParams])
 
   useEffect(() => {
-    if (playerSession.videoId !== videoId) return
-    if (!playerSession.clip && appliedClipRef.current?.videoId === videoId && appliedClipRef.current.clip !== undefined) {
+    const live = getPlayerSession()
+    if (live.videoId !== videoId || live.clip) return
+    if (appliedClipRef.current?.videoId === videoId && appliedClipRef.current.clip !== undefined) {
       appliedClipRef.current = { videoId, clip: undefined }
       const next = new URLSearchParams(search)
       if (next.has('start') || next.has('end')) {

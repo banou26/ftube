@@ -285,6 +285,7 @@ test('already playing video enters Clip mode when opening a clip link and clears
     () => video.evaluate(el => (el as HTMLVideoElement).currentTime),
     { timeout: 10_000 },
   ).toBeGreaterThanOrEqual(11.8)
+  expect(new URL(page.url()).search).toBe('?v=dockvid0001&start=12&end=15')
 
   await page.getByRole('button', { name: 'Watch full video', exact: true }).click()
   await expect(clipBar).toHaveCount(0)
