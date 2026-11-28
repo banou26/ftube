@@ -3,6 +3,7 @@ import { expect, test } from './test'
 test.use({ viewport: { width: 1280, height: 800 } })
 
 const HARNESS = '/tests/browser/fixtures/annotations-harness.tsx'
+const NEW_TAB_MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control'
 
 test('renders icons, pill toggle switches, right chevrons, and dark glass surface in Player settings', async ({ page }) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
@@ -69,4 +70,69 @@ test('renders icons, pill toggle switches, right chevrons, and dark glass surfac
   }, '/src/settings.ts')
   await expect(menu.getByRole('menuitem', { name: /^Sleep timer/ })).toHaveCount(0)
   await expect(submenuRows).toHaveCount(3)
+
+  // Customize shortcut sits at the top-right, hides via settings, and supports both new-tab and same-tab navigation.
+  const customizeLink = menu.getByRole('link', { name: 'Customize', exact: true })
+  await expect(customizeLink).toBeVisible()
+  await expect(customizeLink).toHaveAttribute('href', '/settings?section=customization&tab=player')
+  const layoutBoxes = await Promise.all([
+    menu.boundingBox(),
+    customizeLink.boundingBox(),
+    menu.locator('[role^="menuitem"]').first().boundingBox(),
+  ])
+  const [menuBox, linkBox, firstItemBox] = layoutBoxes
+  expect(menuBox).not.toBeNull()
+  expect(linkBox).not.toBeNull()
+  expect(firstItemBox).not.toBeNull()
+  expect(linkBox!.y + linkBox!.height).toBeLessThanOrEqual(firstItemBox!.y + 2)
+  expect(linkBox!.x + linkBox!.width).toBeGreaterThan(menuBox!.x + menuBox!.width * 0.5)
+
+  await page.evaluate(async (path) => {
+    const { updateSettings } = await import(path!) as typeof import('../../src/settings')
+    updateSettings({ showPlayerCustomizeShortcut: false })
+  }, '/src/settings.ts')
+  await expect(customizeLink).toHaveCount(0)
+
+  await page.evaluate(async (path) => {
+    const { updateSettings } = await import(path!) as typeof import('../../src/settings')
+    updateSettings({ showPlayerCustomizeShortcut: true })
+  }, '/src/settings.ts')
+  await expect(customizeLink).toBeVisible()
+})
+
+test('navigates from the Player settings Customize shortcut via click and new-tab modifier', async ({ page, context }) => {
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.route('https://www.youtube.com/**', route => route.abort())
+  await page.route('**/__yt_engine__/**', route => route.abort())
+  await page.goto('/privacy')
+
+  const harness = page.locator('[data-annotations-harness]')
+  await expect(async () => {
+    if (await harness.count() === 0) {
+      await page.evaluate(async (path) => {
+        const mod = await import(path) as typeof import('./fixtures/annotations-harness')
+        mod.mountAnnotationsHarness()
+      }, HARNESS)
+    }
+    await expect(harness.getByRole('button', { name: 'Settings', exact: true })).toBeVisible({ timeout: 5_000 })
+  }).toPass({ timeout: 120_000 })
+
+  await harness.getByRole('button', { name: 'Settings', exact: true }).click()
+  const menu = page.getByRole('menu', { name: 'Player settings' })
+  const customizeLink = menu.getByRole('link', { name: 'Customize', exact: true })
+  await expect(customizeLink).toBeVisible()
+
+  const [newTab] = await Promise.all([
+    context.waitForEvent('page'),
+    customizeLink.click({ modifiers: [NEW_TAB_MODIFIER] }),
+  ])
+  await newTab.waitForLoadState('domcontentloaded')
+  await expect(newTab).toHaveURL(/\/settings\?section=customization&tab=player$/)
+  await newTab.close()
+  await expect(page).toHaveURL(/\/privacy$/)
+
+  await customizeLink.click()
+  await expect(page).toHaveURL(/\/settings\?section=customization&tab=player$/)
+  await expect(page.getByRole('tab', { name: 'Player', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('region', { name: 'Player customization' })).toBeVisible()
 })

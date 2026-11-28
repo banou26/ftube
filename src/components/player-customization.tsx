@@ -460,11 +460,13 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
     const previous = {
       playerBarLayout: settings.playerBarLayout,
       playerMenuHidden: settings.playerMenuHidden,
+      showPlayerCustomizeShortcut: settings.showPlayerCustomizeShortcut,
       showMostReplayed: settings.showMostReplayed,
     }
     onUpdate({
       playerBarLayout: cloneDefaultPlayerBarLayout(),
       playerMenuHidden: [],
+      showPlayerCustomizeShortcut: DEFAULT_SETTINGS.showPlayerCustomizeShortcut,
       showMostReplayed: DEFAULT_SETTINGS.showMostReplayed,
     })
     showUndoableToast('Player customization reset to default', {
@@ -673,6 +675,19 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
               </div>
             )
           })}
+          <div className='menu-row' data-player-customize-shortcut-row>
+            <div className='menu-row-main'>
+              <ArrowRight size={18} strokeWidth={1.6} className='row-icon' aria-hidden='true' />
+              <span>Customize shortcut</span>
+            </div>
+            <input
+              type='checkbox'
+              className='toggle'
+              aria-label='Show Customize shortcut in settings menu'
+              checked={settings.showPlayerCustomizeShortcut}
+              onChange={() => onUpdate({ showPlayerCustomizeShortcut: !settings.showPlayerCustomizeShortcut })}
+            />
+          </div>
         </div>
       </div>
 

@@ -2,8 +2,9 @@ import type { ComponentChildren } from 'preact'
 import type shaka from 'shaka-player'
 
 import { css } from '@emotion/react'
-import { AudioLines, Captions, CaptionsOff, Check, ChevronLeft, ChevronRight, Gauge, Languages, Maximize, MessageSquareQuote, MessageSquareText, Minimize, Moon, Pause, PictureInPicture2, Play, RotateCcw, Settings, SkipForward, SlidersHorizontal, Tv, X } from 'lucide-react'
+import { ArrowRight, AudioLines, Captions, CaptionsOff, Check, ChevronLeft, ChevronRight, Gauge, Languages, Maximize, MessageSquareQuote, MessageSquareText, Minimize, Moon, Pause, PictureInPicture2, Play, RotateCcw, Settings, SkipForward, SlidersHorizontal, Tv, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { Link } from 'wouter'
 
 import type { AudioTrack, CaptionPick, CaptionTrack, Storyboard, TranslationLanguage } from '../frame/protocol'
 import type { CaptionOption } from './caption-style'
@@ -643,6 +644,40 @@ const style = css`
     background: var(--bg-menu);
     backdrop-filter: blur(12px);
     color: var(--text-primary);
+  }
+
+  .settings-menu-header {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 0 1rem 0.5rem;
+    margin-bottom: 0.4rem;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .settings-customize-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.35rem 0.6rem;
+    border-radius: 0.6rem;
+    color: var(--text-secondary);
+    font-size: 1.2rem;
+    font-weight: 500;
+    line-height: 1.2;
+    text-decoration: none;
+    transition: color 0.15s ease, background 0.15s ease;
+  }
+
+  .settings-customize-link:hover,
+  .settings-customize-link:focus-visible {
+    color: var(--text-primary);
+    background: var(--bg-hover);
+  }
+
+  .settings-customize-link:focus-visible {
+    outline: 2px solid rgba(255, 255, 255, 0.5);
+    outline-offset: 1px;
   }
 
   /* youtube.com's Playback speed panel, measured 2026-11-10: a 57 px header of a 48 px back button and the title in
@@ -1365,6 +1400,24 @@ export const PlayerControls = (
     if (menu === 'root') {
       return (
         <Popup label='Player settings' align={popupAlign} class='settings-menu'>
+          {settings.showPlayerCustomizeShortcut
+            ? (
+              <div className='settings-menu-header'>
+                <Link
+                  href='/settings?section=customization&tab=player'
+                  className='settings-customize-link'
+                  onClick={(event: MouseEvent) => {
+                    if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
+                      setMenu(undefined)
+                    }
+                  }}
+                >
+                  <span>Customize</span>
+                  <ArrowRight size={12} strokeWidth={2} aria-hidden='true' />
+                </Link>
+              </div>
+            )
+            : undefined}
           {isMenuEntryVisible('stableVolume') && onStableVolume
             ? (
               <MenuItem

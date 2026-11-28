@@ -96,6 +96,7 @@ export type Settings = {
   appIconChosen?: boolean
   playerBarLayout: PlayerBarLayout
   playerMenuHidden: PlayerSettingsMenuItemId[]
+  showPlayerCustomizeShortcut: boolean
   showMostReplayed: boolean
   timedComments: boolean
   emojiPicker: EmojiPickerSettings
@@ -139,6 +140,7 @@ export const DEFAULT_SETTINGS: Settings = {
   appIcon: 'default',
   playerBarLayout: DEFAULT_PLAYER_BAR_LAYOUT,
   playerMenuHidden: [],
+  showPlayerCustomizeShortcut: true,
   showMostReplayed: true,
   timedComments: false,
   emojiPicker: DEFAULT_EMOJI_PICKER_SETTINGS,
@@ -221,6 +223,7 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
     appIconChosen: stored.appIconChosen === true ? true : undefined,
     playerBarLayout: coercePlayerBarLayout(stored.playerBarLayout),
     playerMenuHidden: coercePlayerMenuHidden(stored.playerMenuHidden),
+    showPlayerCustomizeShortcut: typeof stored.showPlayerCustomizeShortcut === 'boolean' ? stored.showPlayerCustomizeShortcut : DEFAULT_SETTINGS.showPlayerCustomizeShortcut,
     showMostReplayed: typeof stored.showMostReplayed === 'boolean' ? stored.showMostReplayed : DEFAULT_SETTINGS.showMostReplayed,
     timedComments: typeof stored.timedComments === 'boolean' ? stored.timedComments : DEFAULT_SETTINGS.timedComments,
     emojiPicker: coerceEmojiPickerSettings(stored.emojiPicker),
@@ -341,11 +344,12 @@ export const resetCustomAppearance = () =>
     appIconChosen: undefined,
   })
 
-/** Restores default player control bar layout, settings menu visibility, and heatmap option. */
+/** Restores default player control bar layout, settings menu visibility, customize shortcut, and heatmap option. */
 export const resetPlayerCustomization = () =>
   updateSettings({
     playerBarLayout: cloneDefaultPlayerBarLayout(),
     playerMenuHidden: [],
+    showPlayerCustomizeShortcut: DEFAULT_SETTINGS.showPlayerCustomizeShortcut,
     showMostReplayed: DEFAULT_SETTINGS.showMostReplayed,
   })
 

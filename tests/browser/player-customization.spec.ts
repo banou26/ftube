@@ -71,15 +71,17 @@ test('customizes main bar control visibility, order across sides, settings menu 
   const timeBox = await timeRow.boundingBox()
   await settingsRow.dragTo(timeRow, { targetPosition: { x: 24, y: (timeBox?.height ?? 36) - 4 } })
 
-  // Hide Ambient mode, Annotations, and Playback speed from player settings menu
+  // Hide Ambient mode, Annotations, Playback speed, and Customize shortcut from player settings menu
   await section.getByRole('checkbox', { name: 'Show Ambient mode in settings menu' }).uncheck()
   await section.getByRole('checkbox', { name: 'Show Annotations in settings menu' }).uncheck()
   await section.getByRole('checkbox', { name: 'Show Playback speed in settings menu' }).uncheck()
+  await section.getByRole('checkbox', { name: 'Show Customize shortcut in settings menu' }).uncheck()
 
   await page.reload()
   const reloadedSection = page.getByRole('region', { name: 'Player customization' })
   await expect(reloadedSection.getByRole('checkbox', { name: 'Show Autoplay in player bar' })).not.toBeChecked()
   await expect(reloadedSection.getByRole('checkbox', { name: 'Show Playback speed in settings menu' })).not.toBeChecked()
+  await expect(reloadedSection.getByRole('checkbox', { name: 'Show Customize shortcut in settings menu' })).not.toBeChecked()
 
   // Mount PlayerControls and compare actual bar layout, order, coordinates, and popup menu
   const player = await mountPlayerHarness(page)
@@ -116,6 +118,7 @@ test('customizes main bar control visibility, order across sides, settings menu 
   await expect(menu.getByRole('menuitemcheckbox', { name: 'Ambient mode' })).toHaveCount(0)
   await expect(menu.getByRole('menuitemcheckbox', { name: 'Annotations' })).toHaveCount(0)
   await expect(menu.getByRole('menuitem', { name: 'Playback speed' })).toHaveCount(0)
+  await expect(menu.getByRole('link', { name: 'Customize', exact: true })).toHaveCount(0)
   await expect(menu.getByRole('menuitemcheckbox', { name: 'Stable Volume' })).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: 'Subtitles' })).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: 'Quality' })).toBeVisible()
@@ -152,7 +155,13 @@ test('customizes main bar control visibility, order across sides, settings menu 
   expect(resetLeft).toEqual(['play', 'next', 'volume', 'time', 'chapter'])
   expect(resetRight).toEqual(['autoplay', 'captions', 'settings', 'pip', 'theater', 'fullscreen'])
   await resetPlayer.getByRole('button', { name: 'Settings', exact: true }).click()
-  await expect(resetPlayer.getByRole('menu', { name: 'Player settings' }).getByRole('menuitem', { name: 'Quality' })).toBeVisible()
+  const resetMenu = resetPlayer.getByRole('menu', { name: 'Player settings' })
+  await expect(resetMenu.getByRole('menuitem', { name: 'Quality' })).toBeVisible()
+  const resetCustomize = resetMenu.getByRole('link', { name: 'Customize', exact: true })
+  await expect(resetCustomize).toBeVisible()
+  await resetCustomize.click()
+  await expect(page).toHaveURL(/\/settings\?section=customization&tab=player$/)
+  await expect(page.getByRole('checkbox', { name: 'Show Customize shortcut in settings menu' })).toBeChecked()
 })
 
 test('fits crowded custom left-side controls cleanly inside a 390px phone player bar', async ({ page }) => {
