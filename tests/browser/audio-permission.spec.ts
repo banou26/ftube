@@ -73,11 +73,16 @@ restrictedTest('watch player shows audio permission prompt when autoplay is bloc
 
   const prompt = page.getByRole('region', { name: 'Audio permission' })
   await expect(prompt).toBeVisible()
+  const helpButton = prompt.getByRole('button', { name: 'Audio permission help' })
+  await expect(helpButton).toHaveAttribute('aria-expanded', 'false')
+  await helpButton.click()
+  await expect(helpButton).toHaveAttribute('aria-expanded', 'true')
   await expect(prompt).toContainText('Sound is muted by your browser')
+  await expect(prompt).toContainText('Allow audio for this site so videos play with sound by default.')
   await expect(prompt).toContainText('site settings')
   await expect(prompt).toContainText('Sound to Allow')
 
-  await prompt.getByRole('button', { name: 'Enable sound' }).click()
+  await prompt.getByRole('button', { name: 'Tap for sound' }).click()
   await expect(prompt).toBeHidden()
 
   const afterClick = await video.evaluate(element => {
@@ -163,7 +168,7 @@ restrictedTest('shorts player shows the audio prompt below the top bar and unmut
   ])
   expect(promptBox!.y, 'audio prompt overlaps Shorts top-bar controls').toBeGreaterThanOrEqual(topBarBox!.y + topBarBox!.height - 1)
 
-  await prompt.getByRole('button', { name: 'Enable sound' }).click()
+  await prompt.getByRole('button', { name: 'Tap for sound' }).click()
   await expect(prompt).toBeHidden()
 
   const afterClick = await video.evaluate(element => {
