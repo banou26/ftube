@@ -1011,24 +1011,104 @@ test('makes hover preview video non-interactive so card link handles clicks whil
   expect(hitCheck.disablePiP).toBe(true)
   expect(hitCheck.disableRemote).toBe(true)
 
-  // Right-click target over the painted video hits the card watch link, never the <video>.
-  const contextTarget = await page.evaluate(({ x, y }) => {
-    let seenTag: string | null = null
-    let seenHref: string | null = null
-    document.addEventListener('contextmenu', (e) => {
-      e.preventDefault()
-      const t = e.target as HTMLElement | null
-      seenTag = t?.tagName ?? null
-      seenHref = t?.getAttribute('href') ?? null
-    }, { once: true })
-    const top = document.elementsFromPoint(x, y)[0]
-    top?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: x, clientY: y }))
-    return { seenTag, seenHref }
-  }, { x: cx, y: cy })
-  expect(contextTarget).toEqual({ seenTag: 'A', seenHref: '/watch?v=dockvid0001' })
+  const videoInert = await video.evaluate(el => (el as HTMLVideoElement).inert)
+  expect(videoInert).toBe(true)
+
+  const barBox = (await scrubber.boundingBox())!
+  expect(barBox.height).toBeLessThanOrEqual(20)
+
+  // Right-click target over center, upper-left, and just above the bottom scrubber hits the link, never <video> or .scrubber.
+  const samplePoints = [
+    { x: cx, y: cy },
+    { x: Math.round(thumbBox.x + thumbBox.width * 0.25), y: Math.round(thumbBox.y + thumbBox.height * 0.25) },
+    { x: cx, y: Math.round(thumbBox.y + thumbBox.height - 22) },
+  ]
+  for (const point of samplePoints) {
+    const contextTarget = await page.evaluate(({ x, y }) => {
+      let seenTag: string | null = null
+      let seenHref: string | null = null
+      document.addEventListener('contextmenu', (e) => {
+        e.preventDefault()
+        const t = e.target as HTMLElement | null
+        seenTag = t?.tagName ?? null
+        seenHref = t?.getAttribute('href') ?? null
+      }, { once: true })
+      const stack = document.elementsFromPoint(x, y)
+      const top = stack[0]
+      top?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: x, clientY: y }))
+      return { seenTag, seenHref, containsVideo: stack.some(el => el.tagName === 'VIDEO') }
+    }, point)
+    expect(contextTarget).toEqual({ seenTag: 'A', seenHref: '/watch?v=dockvid0001', containsVideo: false })
+  }
 
   // Bottom scrubber stays interactive above the surface link and seeks cleanly.
-  const barBox = (await scrubber.boundingBox())!
   await page.mouse.click(barBox.x + barBox.width * 0.5, barBox.y + barBox.height - 2)
   await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(60)
+
+  // Clicking the playing preview surface above the scrubber navigates to the video via the link.
+  await page.mouse.click(cx, cy)
+  await expect(page).toHaveURL(/\/watch\?v=dockvid0001/)
+})
+
+test('keeps playing preview <video> non-interactive across Home VideoCard, ShortsTile, and ChannelHome FeaturedVideo (APP-1112)', async ({ page }) => {
+  test.setTimeout(120_000)
+  await hideFknNotice(page)
+  await installMockPlayback(page)
+  await page.setViewportSize({ width: 1280, height: 960 })
+  await page.goto('/privacy')
+
+  const harness = page.locator('[data-preview-a11y-harness]')
+  await expect(async () => {
+    if (await harness.count() === 0) {
+      await page.evaluate(async (path) => {
+        const mod = await import(path) as { mountPreviewA11yHarness: () => void }
+        mod.mountPreviewA11yHarness()
+      }, '/tests/browser/fixtures/preview-a11y-harness.tsx')
+    }
+    await expect(harness.locator('[data-surface="video-card"]')).toBeVisible({ timeout: 5_000 })
+  }).toPass({ timeout: 60_000 })
+
+  const surfaces = [
+    { section: '[data-surface="video-card"]', thumbSelector: '.thumb-wrap a.thumb', wrapSelector: '.thumb-wrap', expectedHref: '/watch?v=a11ycard001' },
+    { section: '[data-surface="shorts-tile"]', thumbSelector: '.thumb-wrap a.thumb', wrapSelector: '.thumb-wrap', expectedHref: /^\/shorts\/a11yshort01/ },
+    { section: '[data-surface="channel-featured"]', thumbSelector: '.featured-thumb-wrap a.featured-thumb', wrapSelector: '.featured-thumb-wrap', expectedHref: '/watch?v=a11yfeat001' },
+  ] as const
+
+  for (const surface of surfaces) {
+    const root = harness.locator(surface.section)
+    const wrap = root.locator(surface.wrapSelector)
+    await root.locator(surface.thumbSelector).hover()
+    const preview = wrap.locator('[data-painted]')
+    await expect(preview).toBeVisible({ timeout: 20_000 })
+    const video = preview.locator('video')
+    await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0)
+
+    const wrapBox = (await wrap.boundingBox())!
+    const scrubber = preview.locator('.scrubber')
+    await expect(scrubber).toBeVisible()
+    const scrubberBox = (await scrubber.boundingBox())!
+    expect(scrubberBox.height).toBeLessThanOrEqual(20)
+
+    const hit = await page.evaluate(({ x, y }) => {
+      const stack = document.elementsFromPoint(x, y)
+      const videoEl = stack.find(el => el.tagName === 'VIDEO') ?? null
+      const top = stack[0] as HTMLElement | undefined
+      return {
+        topTag: top?.tagName ?? null,
+        topClass: top?.className ?? null,
+        topHref: top?.getAttribute('href') ?? null,
+        hasVideoInStack: Boolean(videoEl),
+      }
+    }, { x: Math.round(wrapBox.x + wrapBox.width / 2), y: Math.round(wrapBox.y + wrapBox.height / 2) })
+
+    expect(hit.topTag).toBe('A')
+    expect(hit.topClass).toContain('preview-surface-link')
+    if (typeof surface.expectedHref === 'string') expect(hit.topHref).toBe(surface.expectedHref)
+    else expect(hit.topHref).toMatch(surface.expectedHref)
+    expect(hit.hasVideoInStack).toBe(false)
+    expect(await video.evaluate(el => (el as HTMLVideoElement).inert)).toBe(true)
+
+    await page.mouse.move(0, 0)
+    await expect(preview).toHaveCount(0)
+  }
 })

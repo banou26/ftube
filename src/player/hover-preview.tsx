@@ -120,7 +120,7 @@ export const hoverPreviewStyle = css`
   .preview-surface-link {
     position: absolute;
     inset: 0;
-    z-index: 1;
+    z-index: 2;
     display: block;
   }
 
@@ -128,7 +128,10 @@ export const hoverPreviewStyle = css`
     transition: none;
   }
 
+  /* Keep the preview video inert and on z-index 0 so pointer and right-click hits land on the card link above it. */
   video {
+    position: relative;
+    z-index: 0;
     display: block;
     width: 100%;
     height: 100%;
@@ -144,17 +147,14 @@ export const hoverPreviewStyle = css`
     background: rgba(8, 8, 8, 0.75);
   }
 
-  /* The grab area is deliberately several times the height of the bar it draws.
-     A 3px track on the last pixels of a thumbnail is not a pointer target at
-     any card size, so the strip reaches well above the line and the line itself
-     sits at the bottom of it. */
+  /* The grab area stays compact at <= 20px so clicks and right-clicks anywhere above the track hit the link. */
   .scrubber {
     position: absolute;
     left: 0;
     right: 0;
     bottom: 0;
-    z-index: 3;
-    height: 2.4rem;
+    z-index: 4;
+    height: 1.8rem;
     display: flex;
     align-items: flex-end;
     cursor: pointer;
@@ -271,7 +271,7 @@ export const hoverPreviewStyle = css`
     position: absolute;
     left: 50%;
     top: 50%;
-    z-index: 2;
+    z-index: 3;
     background-color: #000;
     background-repeat: no-repeat;
     pointer-events: none;
@@ -281,7 +281,7 @@ export const hoverPreviewStyle = css`
     position: absolute;
     left: 50%;
     top: 50%;
-    z-index: 2;
+    z-index: 3;
     transform: translate(-50%, -50%);
     padding: 0 1.2rem;
     border-radius: 1.6rem;
@@ -325,7 +325,7 @@ export const hoverPreviewStyle = css`
     position: absolute;
     right: 0.8rem;
     bottom: 0.8rem;
-    z-index: 2;
+    z-index: 3;
     padding: 0.1rem 0.4rem;
     border-radius: 0.4rem;
     background: var(--bg-badge);
@@ -352,7 +352,7 @@ export const hoverPreviewStyle = css`
     position: absolute;
     top: 0.8rem;
     right: 0.8rem;
-    z-index: 3;
+    z-index: 4;
     display: flex;
     flex-direction: column;
     gap: 0.8rem;
@@ -637,12 +637,14 @@ export const HoverPreview = (
     const unbindProgress = bindSmoothPlaybackLoop(video, onTime, () => !abort.signal.aborted && token === activeToken)
     video.addEventListener('progress', onTime)
 
-    const onPainted = () => {
+    const syncPainted = () => {
+      if (isPainted || video.readyState < 2) return
       isPainted = true
       setPainted(true)
     }
-    if (video.readyState >= 2) onPainted()
-    video.addEventListener('loadeddata', onPainted)
+    syncPainted()
+    const paintedEvents = ['loadeddata', 'canplay', 'playing'] as const
+    for (const eventName of paintedEvents) video.addEventListener(eventName, syncPainted)
 
     return () => {
       clearTimeout(timer)
@@ -650,7 +652,7 @@ export const HoverPreview = (
       unbindProgress()
       for (const eventName of audioEvents) video.removeEventListener(eventName, syncPreviewAudio)
       video.removeEventListener('progress', onTime)
-      video.removeEventListener('loadeddata', onPainted)
+      for (const eventName of paintedEvents) video.removeEventListener(eventName, syncPainted)
       releasePreviewAudio(token)
       if (forceMuteRef.current === forceMute) forceMuteRef.current = undefined
       if (ownedSession) {
@@ -726,7 +728,17 @@ export const HoverPreview = (
   return (
     <div css={hoverPreviewStyle} data-painted={painted ? '' : undefined}>
       {/* No preload='none': an element told not to preload never runs its resource selection, so the MediaSource sits at networkState 0 forever */}
-      <video ref={videoRef} muted playsInline disablePictureInPicture disableRemotePlayback tabIndex={-1} aria-hidden='true' />
+      <video
+        ref={videoRef}
+        muted
+        playsInline
+        disablePictureInPicture
+        disableRemotePlayback
+        inert
+        tabIndex={-1}
+        aria-hidden='true'
+        style={{ pointerEvents: 'none' }}
+      />
       {painted
         ? (
           <Link
