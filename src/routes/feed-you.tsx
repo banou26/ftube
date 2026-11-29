@@ -152,7 +152,7 @@ const Shelf = (
   <section className='shelf' aria-label={title}>
     <div className='shelf-head'>
       <h2 className='shelf-title'>{title}</h2>
-      <Link href={href} className='view-all'>View all</Link>
+      <Link href={href} className='view-all' aria-label={`View all ${title.toLowerCase()}`}>View all</Link>
     </div>
     {empty ? <p className='empty'>{emptyText}</p> : <div className='row'>{children}</div>}
   </section>
