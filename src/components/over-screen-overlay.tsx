@@ -205,6 +205,15 @@ const overlayCss = css`
     color: rgba(255, 255, 255, 0.78);
   }
 
+  .overlay-emoji-author {
+    font-size: 0.45em;
+    padding: 0.16em 0.5em;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(15, 15, 15, 0.65);
+    color: #ffffff;
+  }
+
   .overlay-inline-emoji {
     width: 1.2em;
     height: 1.2em;
@@ -323,6 +332,12 @@ const containedOverlayCss = css`
 
   .overlay-item.anim-bounce {
     animation-name: ${bounceFloatContained};
+  }
+
+  @container (max-width: 480px) {
+    .overlay-item {
+      max-width: calc(100% - 1.6rem);
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -566,9 +581,21 @@ export const OverScreenOverlay = (
       const containerHeight = overlay.clientHeight
       if (containerWidth <= 0 || containerHeight <= 0) return
       for (const item of items) {
-        if (item.animation === 'scroll') continue
         const el = itemElsRef.current.get(item.key)
         if (!el) continue
+        if (item.animation === 'scroll') {
+          el.style.top = '12px'
+          const { topPx } = clampContainedOverlayPosition({
+            containerWidth,
+            containerHeight,
+            itemWidth: el.offsetWidth,
+            itemHeight: el.offsetHeight,
+            leftPct: item.leftPct,
+            topPct: item.lanePct,
+          })
+          el.style.top = `${topPx}px`
+          continue
+        }
         el.style.left = '12px'
         el.style.top = '12px'
         const { leftPx, topPx } = clampContainedOverlayPosition({
@@ -643,18 +670,25 @@ export const OverScreenOverlay = (
             }}
           >
             {isEmojiOnly
-              ? item.classified.emojis.map((token, idx) =>
-                token.type === 'custom'
-                  ? (
-                    <img
-                      key={`${item.key}-ce-${idx}`}
-                      className='overlay-custom-emoji'
-                      src={token.url}
-                      alt={token.label}
-                      referrerpolicy='no-referrer'
-                    />
-                  )
-                  : <span key={`${item.key}-e-${idx}`}>{token.value}</span>,
+              ? (
+                <>
+                  {source === 'party' && settings.showAuthor && item.authorName
+                    ? <span className='overlay-author overlay-emoji-author'>{item.authorName}</span>
+                    : undefined}
+                  {item.classified.emojis.map((token, idx) =>
+                    token.type === 'custom'
+                      ? (
+                        <img
+                          key={`${item.key}-ce-${idx}`}
+                          className='overlay-custom-emoji'
+                          src={token.url}
+                          alt={token.label}
+                          referrerpolicy='no-referrer'
+                        />
+                      )
+                      : <span key={`${item.key}-e-${idx}`}>{token.value}</span>,
+                  )}
+                </>
               )
               : (
                 <>

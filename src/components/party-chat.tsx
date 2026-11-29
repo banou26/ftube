@@ -1,10 +1,17 @@
 import type { TargetedEvent, TargetedSubmitEvent } from 'preact'
+import type { PartyStore } from '../party'
 
 import { css } from '@emotion/react'
-import { MessageCircle, Send, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { MessageCircle, Send, Sparkles, X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { party } from '../party'
+import {
+  partySenderLabel,
+  setPartyChatOpen,
+  setPartyOverScreenEnabled,
+  usePartyOverScreenEnabled,
+} from '../party/over-screen'
 import { chatText, MAX_CHAT_LENGTH } from '../party/protocol'
 import { useParty, usePartyMessages, usePartyPresence } from '../party/use-party'
 import { EmojiButton, insertAtCursor } from './emoji-picker'
@@ -73,22 +80,71 @@ const style = css`
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 1rem 1.4rem;
+    gap: 0.8rem;
+    padding: 0.9rem 1.2rem 0.9rem 1.4rem;
     border-bottom: 1px solid var(--border-subtle);
     font-size: 1.4rem;
     font-weight: 600;
   }
 
-  .head button {
+  .head-title {
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  .head-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+
+  .head .close-btn {
     display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.3rem;
     border: none;
+    border-radius: 50%;
     background: transparent;
     color: var(--text-secondary);
     cursor: pointer;
   }
 
-  .head button:hover {
+  .head .close-btn:hover {
     color: var(--text-primary);
+    background: var(--bg-hover);
+  }
+
+  .head .over-screen-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.35rem 0.85rem;
+    border: 1px solid var(--border);
+    border-radius: 1.4rem;
+    background: var(--bg-chip);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 1.15rem;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+
+  .head .over-screen-btn.active {
+    background: var(--accent-tint);
+    border-color: var(--accent);
+  }
+
+  .head .over-screen-btn:hover {
+    background: var(--bg-hover);
+  }
+
+  .head .over-screen-btn.active:hover {
+    background: var(--accent-tint);
   }
 
   .lines {
@@ -170,13 +226,20 @@ const style = css`
   }
 `
 
-const senderLabel = (line: { from: string, name?: string, self: boolean }, owner: string) =>
-  line.self ? 'You' : (party.nameOf(line.from) ?? line.name ?? (line.from === owner ? 'Host' : line.from.slice(0, 6)))
+const senderLabel = (line: { from: string, name?: string, self: boolean }, owner: string, store: PartyStore) =>
+  partySenderLabel({
+    from: line.from,
+    self: line.self,
+    resolvedName: store.nameOf(line.from),
+    name: line.name,
+    owner,
+  })
 
 /** Floating Watch Together chat drawer pinned bottom-left to stay clear of the bottom-right miniplayer. */
-export const PartyChat = () => {
-  const state = useParty()
-  usePartyPresence()
+export const PartyChat = ({ store = party }: { store?: PartyStore } = {}) => {
+  const state = useParty(store)
+  usePartyPresence(store)
+  const overScreenEnabled = usePartyOverScreenEnabled()
   const [open, setOpen] = useState(false)
   const [unread, setUnread] = useState(0)
   const [draft, setDraft] = useState('')
@@ -187,7 +250,12 @@ export const PartyChat = () => {
 
   const active = state.status === 'active'
   const invite = active ? state.invite : undefined
-  const lines = active ? party.chat() : []
+  const lines = active ? store.chat() : []
+
+  useLayoutEffect(() => {
+    setPartyChatOpen(active && open)
+    return () => setPartyChatOpen(false)
+  }, [active, open])
 
   useEffect(() => {
     setOpen(false)
@@ -199,7 +267,7 @@ export const PartyChat = () => {
     if (message.t === 'chat' && !self && !openRef.current) {
       setUnread((count) => count + 1)
     }
-  })
+  }, store)
 
   useEffect(() => {
     if (!open) return
@@ -230,7 +298,7 @@ export const PartyChat = () => {
     event.preventDefault()
     const text = chatText(draft)
     if (!text) return
-    party.send({ t: 'chat', text })
+    store.send({ t: 'chat', text })
     setDraft('')
   }
 
@@ -240,10 +308,26 @@ export const PartyChat = () => {
         ? (
           <section className='panel' aria-label='Party chat'>
             <div className='head'>
-              <span>Party chat</span>
-              <button type='button' aria-label='Close chat' onClick={() => setOpen(false)}>
-                <X size={18} strokeWidth={1.75} />
-              </button>
+              <span className='head-title'>Party chat</span>
+              <div className='head-actions'>
+                <button
+                  type='button'
+                  className={overScreenEnabled ? 'over-screen-btn active' : 'over-screen-btn'}
+                  aria-label='Over-screen messages'
+                  aria-pressed={overScreenEnabled}
+                  title='Show new Party chat messages over the shared video when this panel is closed'
+                  onClick={() => setPartyOverScreenEnabled(!overScreenEnabled)}
+                >
+                  <Sparkles size={13} strokeWidth={1.9} aria-hidden='true' />
+                  <span>Over-screen messages</span>
+                </button>
+                <button type='button' className='close-btn' aria-label='Close chat' onClick={() => {
+                  setPartyChatOpen(false)
+                  setOpen(false)
+                }}>
+                  <X size={18} strokeWidth={1.75} />
+                </button>
+              </div>
             </div>
             <div className='lines' ref={listRef}>
               {lines.length === 0
@@ -251,8 +335,8 @@ export const PartyChat = () => {
                 : lines.map((line) => (
                   <div key={line.id} className={line.self ? 'line self' : 'line'}>
                     <span className='who'>
-                      <PartyAvatar participant={party.identityOf(line.from)} size={18} />
-                      <span>{senderLabel(line, state.owner)}</span>
+                      <PartyAvatar participant={store.identityOf(line.from)} size={18} />
+                      <span>{senderLabel(line, state.owner, store)}</span>
                     </span>
                     <span>{line.text}</span>
                   </div>
@@ -280,7 +364,11 @@ export const PartyChat = () => {
         className='toggle'
         aria-label='Party chat'
         aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => setOpen((value) => {
+          const next = !value
+          setPartyChatOpen(active && next)
+          return next
+        })}
       >
         <MessageCircle size={22} strokeWidth={1.75} />
         {!open && unread > 0 ? <span className='unread'>{unread > 99 ? '99+' : unread}</span> : undefined}

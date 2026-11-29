@@ -8,7 +8,7 @@ import type { PartyMessage, PlaybackState } from './protocol'
 
 import { bestSample, clockSample, MAX_USABLE_RTT_MS } from './clock'
 import { advance } from './playback'
-import { decodePartyMessage, displayName, encodePartyMessage, isHostOnly } from './protocol'
+import { decodePartyMessage, displayName, encodePartyMessage, isHostOnly, videoIdOfPath } from './protocol'
 
 export type RoomsApi = Pick<typeof rooms, 'create' | 'join'>
 /** The slice of `@banou/social` room presence the party store uses, injectable for tests. */
@@ -67,6 +67,8 @@ export type PartyStore = {
   setLocation: (path: string) => void
   setPlayback: (playback: PlaybackState | undefined) => void
   hostPath: () => string | undefined
+  /** Video ID of the current shared watch session, persisting when navigated away to host or dock in miniplayer. */
+  sharedVideoId: () => string | undefined
   hostPlayback: () => { path: string, state: PlaybackState } | undefined
   hostClock: () => ClockSample | undefined
   following: () => boolean
@@ -129,6 +131,7 @@ export const createPartyStore = (
   let pendingMembership: { type: 'joined' | 'left', id: string }[] = []
   let openGeneration = 0
   let hostLocation = '/'
+  let sharedVideo: string | undefined
   let hostPlayback: PlaybackState | undefined
   let hostPlaybackAt: number | undefined
   let heartbeat: ReturnType<typeof setInterval> | undefined
@@ -262,6 +265,7 @@ export const createPartyStore = (
     pings.clear()
     heard.clear()
     heardPlayback = undefined
+    sharedVideo = undefined
     names.clear()
     lines.length = 0
     following = true
@@ -298,6 +302,7 @@ export const createPartyStore = (
     pendingSocial = []
     pendingMembership = []
     const role: PartyRole = joined.owner === joined.self.id ? 'host' : 'guest'
+    sharedVideo = role === 'host' ? videoIdOfPath(hostLocation) : undefined
     remember(joined.invite)
     emitState({
       status: 'active',
@@ -385,9 +390,19 @@ export const createPartyStore = (
         heard.set('nav', message)
         heard.delete('playback')
         if (heardPlayback?.path !== message.path) heardPlayback = undefined
+        const nextVideo = videoIdOfPath(message.path)
+        if (nextVideo && nextVideo !== sharedVideo) {
+          sharedVideo = nextVideo
+          bumpState()
+        }
       } else if (message.t === 'state') {
         heard.set('state', message)
         heardPlayback = message.s ? { path: message.path, state: message.s } : undefined
+        const nextVideo = videoIdOfPath(message.path)
+        if (nextVideo && nextVideo !== sharedVideo) {
+          sharedVideo = nextVideo
+          bumpState()
+        }
       } else if (message.t === 'playback') {
         heard.set('playback', message)
         const currentPath = hostPath()
@@ -556,12 +571,20 @@ export const createPartyStore = (
     send,
     setLocation: (path) => {
       hostLocation = path
+      if (state.status === 'active' && state.role === 'host') {
+        const nextVideo = videoIdOfPath(path)
+        if (nextVideo && nextVideo !== sharedVideo) {
+          sharedVideo = nextVideo
+          bumpState()
+        }
+      }
     },
     setPlayback: (playback) => {
       hostPlayback = playback
       hostPlaybackAt = playback ? Date.now() : undefined
     },
     hostPath,
+    sharedVideoId: () => (state.status === 'active' ? sharedVideo : undefined),
     hostPlayback: () => heardPlayback,
     hostClock: () => clock,
     following: () => following,

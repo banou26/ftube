@@ -36,6 +36,7 @@ import { getSettings, subscribeSettings, updateSettings, useSetting } from '../s
 import { getEffectivePlaybackRate, getEffectiveQuality, subscribeTabPlayback, updateTabPlayback } from './tab-playback'
 import { Dialog } from '../components/ui/dialog'
 import { showToast } from '../components/ui/toast'
+import { PartyChatOverlay } from '../components/party-chat-overlay'
 import { PartyPlayback } from '../components/party-playback'
 import { AudioPermissionPrompt } from './audio-prompt'
 import { AmbientBars, useWatchAmbientSurface } from './ambient-glow'
@@ -1647,6 +1648,16 @@ const VideoPlayer = (
             isLive={isLive}
             docked={docked || inDocumentPip}
             commentsHidden={commentsHidden}
+          />
+        )
+        : undefined}
+      {video && !inPip && !compact && !status && !refusal
+        ? (
+          <PartyChatOverlay
+            videoId={videoId}
+            docked={docked || inDocumentPip}
+            compact={compact}
+            inPip={inPip}
           />
         )
         : undefined}

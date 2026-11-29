@@ -766,4 +766,34 @@ describe('createPartyStore', () => {
 
     await store.leave()
   })
+
+  it('tracks sharedVideoId across host navigation, guest miniplayer docking, and room leave', async () => {
+    const hub = createFakeHub()
+    const host = createPartyStore(async () => hub.apiFor('host-1'), memoryStorage())
+    const guest = createPartyStore(async () => hub.apiFor('guest-1'), memoryStorage())
+
+    host.setLocation('/')
+    await host.create()
+    expect(host.sharedVideoId()).toBeUndefined()
+
+    await guest.join(hub.invite)
+    await vi.advanceTimersByTimeAsync(20)
+    expect(guest.sharedVideoId()).toBeUndefined()
+
+    host.setLocation('/watch?v=shared-123')
+    host.send({ t: 'nav', path: '/watch?v=shared-123' })
+    expect(host.sharedVideoId()).toBe('shared-123')
+    expect(guest.sharedVideoId()).toBe('shared-123')
+
+    // Docking to another route preserves the current sharedVideoId until a new watch route plays or party ends.
+    host.setLocation('/settings')
+    host.send({ t: 'nav', path: '/settings' })
+    expect(host.sharedVideoId()).toBe('shared-123')
+    expect(guest.sharedVideoId()).toBe('shared-123')
+
+    await host.leave()
+    await vi.advanceTimersByTimeAsync(20)
+    expect(host.sharedVideoId()).toBeUndefined()
+    expect(guest.sharedVideoId()).toBeUndefined()
+  })
 })
