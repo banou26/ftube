@@ -780,7 +780,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
     if (!settingsVisible && previewGearOpen) setPreviewGearOpen(false)
   }, [settingsVisible, previewGearOpen])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!previewGearOpen) return
     const onPointerDown = (event: PointerEvent) => {
       if (previewGearRef.current?.contains(event.target as Node | null)) return
@@ -792,11 +792,11 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
         setPreviewGearOpen(false)
       }
     }
-    window.addEventListener('pointerdown', onPointerDown)
-    window.addEventListener('keydown', onKeyDown, true)
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown, true)
     return () => {
-      window.removeEventListener('pointerdown', onPointerDown)
-      window.removeEventListener('keydown', onKeyDown, true)
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown, true)
     }
   }, [previewGearOpen])
 

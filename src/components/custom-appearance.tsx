@@ -811,6 +811,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
     if (/^[0-9a-f]{6}$/i.test(bare)) {
       const normalized = normalizeHexColor(`#${bare}`)
       if (normalized) {
+        hexDirtyRef.current = false
         setInvalidHex(false)
         if (normalized !== activeColor) onUpdate({ customThemeColor: normalized })
         return
@@ -819,8 +820,8 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
     setInvalidHex(!isHexEditableDraft(trimmed))
   }
 
-  const commitHex = () => {
-    const trimmed = hexDraft.trim()
+  const commitHex = (rawOverride?: string) => {
+    const trimmed = (rawOverride ?? hexDraft).trim()
     if (!trimmed) {
       applyColorChoice(undefined)
       return
@@ -844,7 +845,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
   const onHexKeyDown = (event: TargetedKeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') {
       event.preventDefault()
-      commitHex()
+      commitHex(event.currentTarget.value)
       return
     }
     if (event.key === 'Escape') {
@@ -1058,7 +1059,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
                     spellcheck={false}
                     value={hexDraft}
                     onInput={(event: TargetedEvent<HTMLInputElement>) => handleHexTyping(event.currentTarget.value)}
-                    onChange={commitHex}
+                    onChange={(event: TargetedEvent<HTMLInputElement>) => commitHex(event.currentTarget.value)}
                     onKeyDown={onHexKeyDown}
                   />
                 </div>
