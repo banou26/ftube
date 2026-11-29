@@ -259,7 +259,7 @@ const overlayCss = css`
   }
 
   @media (max-width: 600px) {
-    .overlay-item:not(.anim-scroll) {
+    &:not([data-overlay-contained='true']) .overlay-item:not(.anim-scroll) {
       max-width: calc(100vw - 2.4rem);
       white-space: normal;
       overflow: visible;
@@ -268,22 +268,22 @@ const overlayCss = css`
       word-break: break-word;
     }
 
-    .overlay-item.text-bubble:not(.anim-scroll) {
+    &:not([data-overlay-contained='true']) .overlay-item.text-bubble:not(.anim-scroll) {
       display: block;
       border-radius: 1.4rem;
     }
 
-    .overlay-item.text-bubble:not(.anim-scroll) .overlay-avatar {
+    &:not([data-overlay-contained='true']) .overlay-item.text-bubble:not(.anim-scroll) .overlay-avatar {
       display: inline-block;
       vertical-align: -0.22em;
       margin-right: 0.4em;
     }
 
-    .overlay-item.text-bubble:not(.anim-scroll) .overlay-avatar.fallback {
+    &:not([data-overlay-contained='true']) .overlay-item.text-bubble:not(.anim-scroll) .overlay-avatar.fallback {
       display: inline-flex;
     }
 
-    .overlay-item.text-bubble:not(.anim-scroll) .overlay-author {
+    &:not([data-overlay-contained='true']) .overlay-item.text-bubble:not(.anim-scroll) .overlay-author {
       margin-right: 0.45em;
     }
   }
@@ -681,6 +681,7 @@ export const OverScreenOverlay = (
       css={contained ? [overlayCss, containedOverlayCss] : overlayCss}
       aria-hidden='true'
       data-over-screen-overlay='true'
+      data-overlay-contained={contained ? 'true' : undefined}
       data-overlay-source={source}
       data-text-animation={settings.textAnimation}
       data-emoji-animation={settings.emojiAnimation}

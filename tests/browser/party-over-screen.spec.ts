@@ -6,7 +6,6 @@ test.use({ viewport: { width: 1280, height: 800 } })
 
 const HARNESS = '/tests/browser/fixtures/party-over-screen-harness.tsx'
 const PARTY_SETTINGS_KEY = 'yt-client:party-chat-settings'
-const PARTY_TOGGLE_KEY = 'yt-client:party-over-screen'
 const LIVE_CHAT_KEY = 'yt-client:over-screen-messages'
 
 const mount = async (
@@ -354,14 +353,12 @@ test('supports all Live Chat over-screen options, preview-when-off, slow mode, a
   await expect(reloadedDialog.getByLabel('Style by message type', { exact: true })).toBeChecked()
   await expect(reloadedDialog.getByLabel('Enlarge emoji-only messages', { exact: true })).toBeChecked()
 
-  const storedRaw = await page.evaluate(([sKey, tKey, lKey]) => ({
+  const storedRaw = await page.evaluate(([sKey, lKey]) => ({
     settings: JSON.parse(localStorage.getItem(sKey) ?? '{}') as { overScreen?: Record<string, unknown> },
-    toggle: localStorage.getItem(tKey),
     live: JSON.parse(localStorage.getItem(lKey) ?? '{}') as Record<string, unknown>,
-  }), [PARTY_SETTINGS_KEY, PARTY_TOGGLE_KEY, LIVE_CHAT_KEY] as const)
+  }), [PARTY_SETTINGS_KEY, LIVE_CHAT_KEY] as const)
   expect(storedRaw.settings.overScreen?.textAnimation).toBe('scroll')
   expect(storedRaw.settings.overScreen?.enabled).toBe(true)
-  expect(storedRaw.toggle).toBe('true')
   expect(storedRaw.live.enabled).toBe(false)
 
   // Leaving clears visible preview & live overlays; joining/reconnecting loads history into panel without replaying overlays.

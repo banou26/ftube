@@ -5,14 +5,13 @@ import type { OverScreenSettings } from './over-screen-messages'
 
 import { css } from '@emotion/react'
 import { MessageCircle, Send, SlidersHorizontal, Sparkles, X } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 
 import { party } from '../party'
 import {
   PARTY_PANEL_DENSITIES,
   partyChatSettings,
   partySenderLabel,
-  setPartyChatOpen,
   usePartyChatSettings,
 } from '../party/over-screen'
 import { chatText, MAX_CHAT_LENGTH } from '../party/protocol'
@@ -446,11 +445,6 @@ export const PartyChat = ({
   const invite = active ? state.invite : undefined
   const lines = active ? store.chat() : []
 
-  useLayoutEffect(() => {
-    setPartyChatOpen(active && open)
-    return () => setPartyChatOpen(false)
-  }, [active, open])
-
   useEffect(() => {
     setOpen(false)
     setSettingsOpen(false)
@@ -520,13 +514,12 @@ export const PartyChat = ({
   const avatarSize = settings.panelDensity === 'compact' ? 14 : 18
 
   return (
-    <div css={style} data-party-chat-root='true' data-party-chat-open={open ? 'true' : 'false'}>
+    <div css={style} data-party-chat-root='true'>
       {open
         ? (
           <section
             className='panel'
             aria-label='Party chat'
-            data-party-chat-panel='true'
             data-panel-density={settings.panelDensity}
           >
             <div className='head'>
@@ -559,7 +552,6 @@ export const PartyChat = ({
                   className='close-btn'
                   aria-label='Close chat'
                   onClick={() => {
-                    setPartyChatOpen(false)
                     setSettingsOpen(false)
                     setOpen(false)
                   }}
@@ -685,7 +677,6 @@ export const PartyChat = ({
         aria-expanded={open}
         onClick={() => setOpen((value) => {
           const next = !value
-          setPartyChatOpen(active && next)
           if (!next) setSettingsOpen(false)
           return next
         })}

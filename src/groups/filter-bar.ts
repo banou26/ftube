@@ -1,6 +1,6 @@
 import type { Group } from './store'
 
-import { groupAncestors, groupTreeOrder } from './store'
+import { groupTreeOrder } from './store'
 
 export type GroupMenuDescendant = {
   group: Group
@@ -57,27 +57,29 @@ export const resolveActiveGroupChip = (
   groupId: string | undefined,
 ): ActiveGroupChip | undefined => {
   if (!groupId) return undefined
-  const activeGroup = groups.find(candidate => candidate.id === groupId)
-  if (!activeGroup) return undefined
 
-  const ancestors = groupAncestors(groups, activeGroup.id)
-  if (ancestors.length === 0) {
-    return {
-      rootId: activeGroup.id,
-      activeGroup,
-      trail: [],
-      label: activeGroup.name,
+  for (const item of buildTopLevelGroupItems(groups)) {
+    if (item.root.id === groupId) {
+      return {
+        rootId: item.root.id,
+        activeGroup: item.root,
+        trail: [],
+        label: item.root.name,
+      }
+    }
+
+    const descendant = item.descendants.find((entry) => entry.group.id === groupId)
+    if (descendant) {
+      return {
+        rootId: item.root.id,
+        activeGroup: descendant.group,
+        trail: descendant.pathFromRoot,
+        label: [item.root, ...descendant.pathFromRoot].map((entry) => entry.name).join(' › '),
+      }
     }
   }
 
-  const root = ancestors[0]!
-  const trail = [...ancestors.slice(1), activeGroup]
-  return {
-    rootId: root.id,
-    activeGroup,
-    trail,
-    label: [root, ...trail].map(entry => entry.name).join(' › '),
-  }
+  return undefined
 }
 
 /**

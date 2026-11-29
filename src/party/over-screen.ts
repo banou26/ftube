@@ -1,7 +1,7 @@
 import type { OverScreenSettings } from '../components/over-screen-messages'
 import type { PartyMessage } from './protocol'
 import type { ChatRow } from '../components/use-live-chat-session'
-import type { PartyMessageMeta, PartyState, StorageLike } from './store'
+import type { PartyMessageMeta, StorageLike } from './store'
 
 import { useEffect, useState } from 'preact/hooks'
 
@@ -131,7 +131,6 @@ export const createPartyChatSettingsStore = (explicitStorage?: StorageLike): Par
     const storage = storageOf()
     try {
       storage?.setItem(PARTY_CHAT_SETTINGS_KEY, JSON.stringify(next))
-      storage?.setItem(PARTY_OVER_SCREEN_KEY, String(next.overScreen.enabled))
     } catch {
       // storage unavailable (private mode or quota)
     }
@@ -176,49 +175,12 @@ export const createPartyChatSettingsStore = (explicitStorage?: StorageLike): Par
 
 export const partyChatSettings: PartyChatSettingsStore = createPartyChatSettingsStore()
 
-export const getPartyOverScreenEnabled = (): boolean => partyChatSettings.get().overScreen.enabled
-
-export const setPartyOverScreenEnabled = (enabled: boolean): boolean =>
-  partyChatSettings.update({ overScreen: { enabled: Boolean(enabled) } }).overScreen.enabled
-
 export const usePartyChatSettings = (store: PartyChatSettingsStore = partyChatSettings): PartyChatSettings => {
   const [value, setValue] = useState<PartyChatSettings>(() => store.get())
   useEffect(() => {
     setValue(store.get())
     return store.subscribe(setValue)
   }, [store])
-  return value
-}
-
-export const usePartyOverScreenEnabled = (store: PartyChatSettingsStore = partyChatSettings): boolean =>
-  usePartyChatSettings(store).overScreen.enabled
-
-let chatOpenState = false
-const chatOpenListeners = new Set<(open: boolean) => void>()
-
-export const isPartyChatOpen = (): boolean => chatOpenState
-
-export const setPartyChatOpen = (open: boolean): void => {
-  const next = Boolean(open)
-  if (chatOpenState === next) return
-  chatOpenState = next
-  for (const listener of Array.from(chatOpenListeners)) listener(next)
-}
-
-export const subscribePartyChatOpen = (listener: (open: boolean) => void): (() => void) => {
-  chatOpenListeners.add(listener)
-  return () => {
-    chatOpenListeners.delete(listener)
-  }
-}
-
-/** Reactive subscription to whether the floating Party chat panel is open. */
-export const usePartyChatOpen = (): boolean => {
-  const [value, setValue] = useState<boolean>(isPartyChatOpen)
-  useEffect(() => {
-    setValue(isPartyChatOpen())
-    return subscribePartyChatOpen(setValue)
-  }, [])
   return value
 }
 
@@ -239,18 +201,6 @@ export const partySenderLabel = ({
   if (self) return 'You'
   return resolvedName ?? name ?? (from === owner ? 'Host' : from.slice(0, 6))
 }
-
-/** Returns true when Party over-screen messages or a temporary preview sample can render for this party session. */
-export const shouldShowPartyOverScreen = ({
-  status,
-  enabled,
-  hasPreview = false,
-}: {
-  status: PartyState['status']
-  enabled: boolean
-  hasPreview?: boolean
-}): boolean =>
-  status === 'active' && (enabled || hasPreview)
 
 /** Excludes self-sent messages, join/reconnect replays, and non-chat room frames from the overlay. */
 export const shouldProjectPartyMessage = (

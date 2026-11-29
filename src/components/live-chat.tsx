@@ -2059,10 +2059,7 @@ export const LiveChat = ({
                       settings={overScreen}
                       onUpdate={updateOverScreenSettings}
                       onReset={() => resetOverScreenSettings()}
-                      onPreview={() => {
-                        if (!overScreen.enabled) updateOverScreenSettings({ enabled: true })
-                        setPreviewSeq((seq) => seq + 1)
-                      }}
+                      onPreview={() => setPreviewSeq((seq) => seq + 1)}
                     />
                   </div>
                 </div>

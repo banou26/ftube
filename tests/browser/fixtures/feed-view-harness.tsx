@@ -405,8 +405,12 @@ export const mountSubscriptionsGroups = (videos: SubscriptionsFeedVideoInput[]) 
     <Provider value={client}>
       <Switch>
         <Route path='/feed/subscriptions' component={SubscriptionsFeedPage} />
-        <Route path='/feed/groups'>{() => <h1>Groups manager</h1>}</Route>
-        <Route path='/feed/channels'>{() => <h1>All subscriptions</h1>}</Route>
+        <Route path='/feed/groups'>
+          {() => <h1>Groups manager</h1>}
+        </Route>
+        <Route path='/feed/channels'>
+          {() => <h1>All subscriptions</h1>}
+        </Route>
       </Switch>
     </Provider>,
     host,

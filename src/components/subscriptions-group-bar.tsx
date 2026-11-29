@@ -256,7 +256,7 @@ export const SubscriptionsGroupBar = ({
       scroller.removeEventListener('scroll', measure)
       if (typeof window !== 'undefined') window.removeEventListener('resize', onResize)
     }
-  }, [topLevelItems.length, activeChip?.label, measure, scrollChipIntoView])
+  }, [topLevelItems.length, measure, scrollChipIntoView])
 
   useLayoutEffect(() => {
     if (!activeChip) return
@@ -323,6 +323,7 @@ export const SubscriptionsGroupBar = ({
                 <button
                   type='button'
                   className='group-arrow start'
+                  tabIndex={-1}
                   aria-label='Scroll groups left'
                   onClick={() => scrollByDirection(-1)}
                 >
@@ -351,7 +352,9 @@ export const SubscriptionsGroupBar = ({
                         data-active={isActive ? 'true' : undefined}
                         onClick={() => onSelectGroup(item.root.id)}
                       >
-                        <span className='chip-emoji' aria-hidden='true'>{item.root.emoji}</span>
+                        {item.root.emoji
+                          ? <span className='chip-emoji' aria-hidden='true'>{item.root.emoji}</span>
+                          : undefined}
                         <span className='chip-label'>{item.root.name}</span>
                       </button>
                     )
@@ -375,7 +378,9 @@ export const SubscriptionsGroupBar = ({
                           data-group-chip={item.root.id}
                           data-active={isActive ? 'true' : undefined}
                         >
-                          <span className='chip-emoji' aria-hidden='true'>{item.root.emoji}</span>
+                          {item.root.emoji
+                            ? <span className='chip-emoji' aria-hidden='true'>{item.root.emoji}</span>
+                            : undefined}
                           <span className='chip-label'>{displayLabel}</span>
                           <ChevronDown size={14} strokeWidth={2} className='chip-chevron' aria-hidden='true' />
                         </button>
@@ -389,7 +394,7 @@ export const SubscriptionsGroupBar = ({
                         ariaLabel={`All in ${item.root.name}`}
                         label={
                           <span className='group-menu-label'>
-                            <span aria-hidden='true'>{item.root.emoji}</span>
+                            {item.root.emoji ? <span aria-hidden='true'>{item.root.emoji}</span> : undefined}
                             <span className='group-menu-name'>{`All in ${item.root.name}`}</span>
                           </span>
                         }
@@ -412,7 +417,9 @@ export const SubscriptionsGroupBar = ({
                                 className='group-menu-label'
                                 style={indentRem > 0 ? { paddingLeft: `${indentRem}rem` } : undefined}
                               >
-                                <span aria-hidden='true'>{descendant.group.emoji}</span>
+                                {descendant.group.emoji
+                                  ? <span aria-hidden='true'>{descendant.group.emoji}</span>
+                                  : undefined}
                                 <span className='group-menu-name'>{descendant.group.name}</span>
                               </span>
                             }
@@ -431,6 +438,7 @@ export const SubscriptionsGroupBar = ({
                 <button
                   type='button'
                   className='group-arrow end'
+                  tabIndex={-1}
                   aria-label='Scroll groups right'
                   onClick={() => scrollByDirection(1)}
                 >

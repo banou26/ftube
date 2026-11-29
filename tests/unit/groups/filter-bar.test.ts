@@ -69,6 +69,23 @@ describe('subscriptions group filter bar helpers', () => {
       trail: [sample[3], sample[4]],
       label: 'Gaming › Retro › SNES',
     })
+
+    const cyclic: Group[] = [
+      group('g-a', 'Loop A', '🔁', 'g-b'),
+      group('g-b', 'Loop B', '🔁', 'g-a'),
+    ]
+    expect(resolveActiveGroupChip(cyclic, 'g-a')).toEqual({
+      rootId: 'g-a',
+      activeGroup: cyclic[0],
+      trail: [],
+      label: 'Loop A',
+    })
+    expect(resolveActiveGroupChip(cyclic, 'g-b')).toEqual({
+      rootId: 'g-a',
+      activeGroup: cyclic[1],
+      trail: [cyclic[1]],
+      label: 'Loop A › Loop B',
+    })
   })
 
   it('computes minimal horizontal scroll targets that clear directional arrows', () => {

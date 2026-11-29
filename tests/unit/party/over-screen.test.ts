@@ -9,17 +9,12 @@ import {
   createPartyChatSettingsStore,
   DEFAULT_PARTY_CHAT_SETTINGS,
   formatPartyOverlayText,
-  getPartyOverScreenEnabled,
-  isPartyChatOpen,
   PARTY_CHAT_SETTINGS_KEY,
   PARTY_OVER_SCREEN_KEY,
   PARTY_OVERLAY_MAX_EMOJIS,
   partyChatMessageToRow,
   partySenderLabel,
-  setPartyChatOpen,
-  setPartyOverScreenEnabled,
   shouldProjectPartyMessage,
-  shouldShowPartyOverScreen,
 } from '../../../src/party/over-screen'
 
 const memoryStorage = () => {
@@ -36,8 +31,6 @@ const memoryStorage = () => {
 describe('party over-screen messages & chat settings helpers', () => {
   beforeEach(() => {
     vi.stubGlobal('localStorage', memoryStorage())
-    setPartyOverScreenEnabled(false)
-    setPartyChatOpen(false)
   })
 
   afterEach(() => {
@@ -45,17 +38,13 @@ describe('party over-screen messages & chat settings helpers', () => {
   })
 
   it('persists personal Party chat settings independently of YouTube live-chat settings', () => {
-    expect(getPartyOverScreenEnabled()).toBe(false)
-    expect(setPartyOverScreenEnabled(true)).toBe(true)
-    expect(getPartyOverScreenEnabled()).toBe(true)
-    expect(localStorage.getItem(PARTY_OVER_SCREEN_KEY)).toBe('true')
+    const store = createPartyChatSettingsStore()
+    expect(store.get().overScreen.enabled).toBe(false)
+    const next = store.update({ overScreen: { enabled: true } })
+    expect(next.overScreen.enabled).toBe(true)
     expect(localStorage.getItem(PARTY_CHAT_SETTINGS_KEY)).toContain('"enabled":true')
+    expect(localStorage.getItem(PARTY_OVER_SCREEN_KEY)).toBeNull()
     expect(localStorage.getItem('yt-client:over-screen-messages')).toBeNull()
-
-    setPartyChatOpen(true)
-    expect(isPartyChatOpen()).toBe(true)
-    setPartyChatOpen(false)
-    expect(isPartyChatOpen()).toBe(false)
   })
 
   it('normalizes full Live Chat over-screen options, migrates legacy flags, and resets cleanly', () => {
@@ -148,14 +137,6 @@ describe('party over-screen messages & chat settings helpers', () => {
       panelDensity: 'ultra' as never,
       panelFontSizePx: Number.NaN,
     })).toEqual(DEFAULT_PARTY_CHAT_SETTINGS)
-  })
-
-  it('activates when party is active and enabled or previewing, regardless of open chat or video match', () => {
-    expect(shouldShowPartyOverScreen({ status: 'active', enabled: true, hasPreview: false })).toBe(true)
-    expect(shouldShowPartyOverScreen({ status: 'active', enabled: false, hasPreview: true })).toBe(true)
-    expect(shouldShowPartyOverScreen({ status: 'active', enabled: false, hasPreview: false })).toBe(false)
-    expect(shouldShowPartyOverScreen({ status: 'ended', enabled: true, hasPreview: true })).toBe(false)
-    expect(shouldShowPartyOverScreen({ status: 'idle', enabled: true, hasPreview: true })).toBe(false)
   })
 
   it('accepts only live incoming chat messages from other participants', () => {
