@@ -11,13 +11,14 @@ import { DataFailure } from '../components/data-failure'
 import { FeedSettingsPanel } from '../components/feed-settings-panel'
 import { FeedFilterChips, FeedViewButtons } from '../components/feed-view-controls'
 import { SignedOutPrompt } from '../components/signed-out-prompt'
+import { SubscriptionsGroupBar } from '../components/subscriptions-group-bar'
 import { FeedSentinel, useInfiniteFeed } from '../components/use-infinite-feed'
 import { VideoGrid } from '../components/video-grid'
 import { EMPTY_PAGES_LIMIT, matchesFeedViewFilter, trailingEmptyPages } from '../feeds/filter'
 import { useFeedViewSettings } from '../feeds/settings'
 import { gql } from '../generated'
 import { matchesFilter } from '../groups/filter'
-import { groupChannelsWithDescendants, groupTreeOrder, useGroups } from '../groups/store'
+import { groupChannelsWithDescendants, useGroups } from '../groups/store'
 import { useSession } from '../session'
 import { useSetting } from '../settings'
 
@@ -58,10 +59,11 @@ const style = css`
 
   .head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 1.6rem;
-    margin-bottom: 2.4rem;
+    gap: 0.8rem 1.6rem;
+    margin-bottom: 1.6rem;
   }
 
   .heading {
@@ -72,11 +74,20 @@ const style = css`
     color: var(--text-primary);
   }
 
+  .head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.8rem;
+    margin-left: auto;
+  }
+
+  .head-link,
   .all-subscriptions {
     display: inline-flex;
     align-items: center;
     height: 3.6rem;
-    padding: 0 1.6rem;
+    padding: 0 1.4rem;
     border-radius: 1.8rem;
     font-size: 1.4rem;
     font-weight: 500;
@@ -85,64 +96,38 @@ const style = css`
     transition: background 0.15s ease;
   }
 
+  .head-link:hover,
   .all-subscriptions:hover {
     background: var(--accent-hover);
   }
 
   .filters {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 1.2rem 2.4rem;
-    margin-bottom: 2.4rem;
-  }
-
-  .chips {
-    display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 1.2rem;
+    margin-bottom: 1.6rem;
   }
 
-  .chip {
-    height: 3.2rem;
-    padding: 0 1.2rem;
-    border: none;
-    border-radius: 0.8rem;
-    background: var(--bg-chip);
-    color: var(--text-primary);
-    font-size: 1.4rem;
-    font-weight: 500;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: background 0.15s ease;
+  .filter-controls {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 1.2rem 1.6rem;
+    margin-left: auto;
   }
 
-  .chip:hover {
-    background: var(--bg-chip-hover);
-  }
-
-  .chip[aria-pressed='true'] {
-    background: var(--bg-inverse);
-    color: var(--text-inverse);
-  }
-
-  .chip .emoji {
-    margin-right: 0.6rem;
-  }
-
-  .manage {
-    font-size: 1.4rem;
-    font-weight: 500;
-    color: var(--accent);
+  .custom-filters {
+    margin-bottom: 1.6rem;
   }
 
   .toggle {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: 0.8rem;
+    gap: 0.7rem;
     font-size: 1.4rem;
     color: var(--text-primary);
+    white-space: nowrap;
     cursor: pointer;
   }
 
@@ -151,6 +136,28 @@ const style = css`
     height: 1.8rem;
     margin: 0;
     accent-color: var(--accent);
+  }
+
+  @media (max-width: 820px) {
+    padding: 1.6rem 1.2rem;
+
+    .filters {
+      flex-wrap: wrap;
+      gap: 1rem 1.2rem;
+    }
+
+    .filters .chips {
+      flex: 1 1 100%;
+      width: 100%;
+    }
+
+    .filter-controls {
+      flex: 1 1 100%;
+      width: 100%;
+      flex-wrap: wrap;
+      gap: 0.8rem 1.2rem;
+      margin-left: 0;
+    }
   }
 
   .load-more {
@@ -217,7 +224,6 @@ const SubscriptionsFeedPage = () => {
   // urql keeps the previous result while the next page is in flight, so the live page can repeat one already consumed
   const pages = page && loaded[loaded.length - 1] !== page ? [...loaded, page] : loaded
   const { items, cursor } = useInfiniteFeed({ pages, key: video => video.id })
-  const orderedGroups = groupTreeOrder(groups)
   const group = groups.find(candidate => candidate.id === groupId)
   const hideShorts = useSetting('hideShorts')
   const filter = {
@@ -264,40 +270,36 @@ const SubscriptionsFeedPage = () => {
     <main css={style}>
       <div className='head'>
         <h1 className='heading'>Subscriptions</h1>
-        <Link href='/feed/channels' className='all-subscriptions'>All subscriptions</Link>
+        <div className='head-actions'>
+          <Link href='/feed/groups' className='head-link'>Manage groups</Link>
+          <Link href='/feed/channels' className='all-subscriptions'>All subscriptions</Link>
+        </div>
       </div>
       <div className='filters'>
-        <div className='chips' role='group' aria-label='Groups'>
-          <button type='button' className='chip' aria-pressed={!group} onClick={() => setGroupId(undefined)}>All</button>
-          {orderedGroups.map(({ group: candidate }) => (
-            <button
-              key={candidate.id}
-              type='button'
-              className='chip'
-              aria-pressed={candidate.id === group?.id}
-              onClick={() => setGroupId(candidate.id)}
-            >
-              <span className='emoji' aria-hidden='true'>{candidate.emoji}</span>
-              {candidate.name}
-            </button>
-          ))}
-          <Link href='/feed/groups' className='manage'>Manage</Link>
+        <SubscriptionsGroupBar groups={groups} activeGroupId={group?.id} onSelectGroup={setGroupId} />
+        <div className='filter-controls'>
+          <label className='toggle'>
+            <input type='checkbox' checked={hideLive} onChange={() => setHideLive(value => !value)} />
+            Hide live
+          </label>
+          <label className='toggle'>
+            <input type='checkbox' checked={hideWatched} onChange={() => setHideWatched(value => !value)} />
+            Hide watched
+          </label>
+          <FeedViewButtons
+            surface='subscriptions'
+            panelOpen={panelOpen}
+            onTogglePanel={() => setPanelOpen(open => !open)}
+          />
         </div>
-        <label className='toggle'>
-          <input type='checkbox' checked={hideLive} onChange={() => setHideLive(value => !value)} />
-          Hide live
-        </label>
-        <label className='toggle'>
-          <input type='checkbox' checked={hideWatched} onChange={() => setHideWatched(value => !value)} />
-          Hide watched
-        </label>
-        <FeedFilterChips />
-        <FeedViewButtons
-          surface='subscriptions'
-          panelOpen={panelOpen}
-          onTogglePanel={() => setPanelOpen(open => !open)}
-        />
       </div>
+      {feedSettings.customFilters.length > 0
+        ? (
+          <div className='custom-filters'>
+            <FeedFilterChips />
+          </div>
+        )
+        : undefined}
       {data && !fetching && !error && shown.length === 0 && (stalled || !cursor)
         ? (
           <div className='card'>

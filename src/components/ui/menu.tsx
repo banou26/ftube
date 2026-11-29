@@ -321,7 +321,7 @@ const itemStyle = css`
  * checked, as youtube.com's player menu draws Loop, and without one its box is the icon.
  */
 export const MenuItem = (
-  { icon: Icon, label, detail, shortcutKeys, shortcutHint, ariaKeyShortcuts, checked, disabled, initialFocus, trailingIcon: TrailingIcon, closeOnSelect, onSelect, href, ariaLabel }: {
+  { icon: Icon, label, detail, shortcutKeys, shortcutHint, ariaKeyShortcuts, checked, role, disabled, initialFocus, trailingIcon: TrailingIcon, closeOnSelect, onSelect, href, ariaLabel }: {
     icon?: IconComponent
     label: ComponentChildren
     detail?: string
@@ -329,6 +329,7 @@ export const MenuItem = (
     shortcutHint?: string
     ariaKeyShortcuts?: string
     checked?: boolean
+    role?: 'menuitem' | 'menuitemcheckbox' | 'menuitemradio'
     disabled?: boolean
     initialFocus?: boolean
     trailingIcon?: IconComponent
@@ -339,17 +340,23 @@ export const MenuItem = (
   },
 ) => {
   const menu = useContext(MenuContext)
-  const dismisses = closeOnSelect ?? checked === undefined
+  const resolvedRole = role ?? (checked === undefined ? 'menuitem' : 'menuitemcheckbox')
+  const isRadio = resolvedRole === 'menuitemradio'
+  const showLeadingCheck = checked !== undefined && !isRadio
+  const showTrailingCheck = (Boolean(Icon) || isRadio) && Boolean(checked)
+  const dismisses = closeOnSelect ?? (checked === undefined || isRadio)
   const body = (
     <>
       {Icon
         ? <Icon size={20} strokeWidth={1.5} />
-        : checked === undefined ? undefined : checked ? <SquareCheck size={20} strokeWidth={1.5} /> : <Square size={20} strokeWidth={1.5} />}
+        : showLeadingCheck
+          ? (checked ? <SquareCheck size={20} strokeWidth={1.5} /> : <Square size={20} strokeWidth={1.5} />)
+          : undefined}
       <span className='label'>{label}</span>
       {detail ? <span className='detail'>{detail}</span> : undefined}
       {shortcutKeys?.length ? <Keycaps keys={shortcutKeys} dataHint={shortcutHint} /> : undefined}
       {TrailingIcon ? <TrailingIcon size={16} strokeWidth={1.5} /> : undefined}
-      {Icon && checked ? <Check size={20} strokeWidth={1.5} /> : undefined}
+      {!TrailingIcon && showTrailingCheck ? <Check size={isRadio ? 16 : 20} strokeWidth={isRadio ? 2 : 1.5} /> : undefined}
     </>
   )
   const accessibleLabel = typeof label === 'string' ? undefined : ariaLabel
@@ -386,7 +393,7 @@ export const MenuItem = (
     <button
       type='button'
       css={itemStyle}
-      role={checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+      role={resolvedRole}
       aria-checked={checked}
       // aria-disabled rather than the disabled attribute: a disabled button cannot take focus, so the row would drop out of arrow-key navigation.
       aria-disabled={disabled ? 'true' : undefined}

@@ -344,7 +344,7 @@ const answers = (operationName: string, variables: Record<string, unknown> = {})
   return staticAnswers[operationName] ?? null
 }
 
-const createMockClient = () => new Client({
+const createMockClient = (customSubscriptions?: SubscriptionsFeedVideoInput[]) => new Client({
   url: '/feed-view-harness',
   exchanges: [createCache(), fetchExchange],
   fetch: async (_input, init) => {
@@ -352,12 +352,36 @@ const createMockClient = () => new Client({
       operationName: string
       variables?: Record<string, unknown>
     }
+    if (operationName === 'SubscriptionsFeed' && customSubscriptions) {
+      return new Response(JSON.stringify({
+        data: {
+          subscriptions: {
+            __typename: 'VideoPage',
+            items: customSubscriptions.map((entry) => makeVideo({
+              id: entry.id,
+              title: entry.title,
+              channel: makeChannelRef(entry.channelId, entry.channelName),
+            })),
+            cursor: null,
+          },
+        },
+      }), {
+        headers: { 'content-type': 'application/json' },
+      })
+    }
     return new Response(JSON.stringify({ data: answers(operationName, variables) }), {
       headers: { 'content-type': 'application/json' },
     })
   },
   preferGetMethod: false,
 })
+
+type SubscriptionsFeedVideoInput = {
+  id: string
+  title: string
+  channelId: string
+  channelName: string
+}
 
 const prepareHost = (name: string) => {
   const app = document.getElementById('app')
@@ -372,6 +396,22 @@ const prepareHost = (name: string) => {
 
 export const getHomeRequestCount = () => homeRequests
 export const getVideoDescriptionRequests = () => [...videoDescriptionRequests]
+
+export const mountSubscriptionsGroups = (videos: SubscriptionsFeedVideoInput[]) => {
+  history.replaceState(null, '', '/feed/subscriptions')
+  const host = prepareHost('app')
+  const client = createMockClient(videos)
+  render(
+    <Provider value={client}>
+      <Switch>
+        <Route path='/feed/subscriptions' component={SubscriptionsFeedPage} />
+        <Route path='/feed/groups'>{() => <h1>Groups manager</h1>}</Route>
+        <Route path='/feed/channels'>{() => <h1>All subscriptions</h1>}</Route>
+      </Switch>
+    </Provider>,
+    host,
+  )
+}
 
 export const mountApp = (initialUrl = '/feed/subscriptions') => {
   if (initialUrl === '/') homeRequests = 0
