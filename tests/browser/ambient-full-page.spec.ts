@@ -315,7 +315,7 @@ for (const vp of [
 const mountWatchHeaderSeam = async (
   page: Page,
   viewport: { width: number, height: number },
-  options: { theme?: 'dark' | 'light', theater?: 'default' | 'theater' | 'fullscreen', ambientMode?: boolean, ambientArea?: AmbientArea, spread?: number, signedIn?: boolean } = {},
+  options: { theme?: 'dark' | 'light', theater?: 'default' | 'theater' | 'fullscreen', ambientMode?: boolean, ambientArea?: AmbientArea, spread?: number, signedIn?: boolean, withComments?: boolean } = {},
 ) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
@@ -618,3 +618,91 @@ test('Watch full-page restores opaque black player backdrop on poster, error/ref
   await expect(playerRoot).toHaveCSS('background-color', 'rgb(0, 0, 0)')
   await expect(playerSurface).toHaveCSS('background-color', 'rgb(0, 0, 0)')
 })
+
+for (const cfg of [
+  { name: 'default-dark', theme: 'dark' as const, theater: 'default' as const, viewport: { width: 1440, height: 800 }, baseRgb: { r: 15, g: 15, b: 15 }, solidPill: 'rgb(39, 39, 39)' },
+  { name: 'default-light', theme: 'light' as const, theater: 'default' as const, viewport: { width: 1440, height: 800 }, baseRgb: { r: 249, g: 249, b: 249 }, solidPill: 'rgb(242, 242, 242)' },
+  { name: 'theater-dark', theme: 'dark' as const, theater: 'theater' as const, viewport: { width: 1680, height: 760 }, baseRgb: { r: 15, g: 15, b: 15 }, solidPill: 'rgb(39, 39, 39)' },
+  { name: 'theater-light', theme: 'light' as const, theater: 'theater' as const, viewport: { width: 1680, height: 760 }, baseRgb: { r: 249, g: 249, b: 249 }, solidPill: 'rgb(242, 242, 242)' },
+]) {
+  test(`fades out Watch full-page ambient mode once scrolled past half the video player height for comment legibility (${cfg.name}) (APP-1182)`, async ({ page }) => {
+    const host = await mountWatchHeaderSeam(page, cfg.viewport, {
+      theme: cfg.theme,
+      theater: cfg.theater,
+      ambientMode: true,
+      ambientArea: 'full-page',
+      signedIn: false,
+      withComments: true,
+    })
+
+    const main = host.locator('main')
+    const glow = host.locator('[data-ambient-glow]')
+    const bars = host.locator('[data-ambient-bars]')
+    const playerRoot = host.locator('[data-player-root]')
+    const playerSurface = host.locator('[data-player-surface]')
+    const shareBtn = host.locator('.owner-row').getByRole('button', { name: 'Share', exact: true })
+
+    await expect(host.locator('.comments-slot')).toContainText('Ambient scroll legibility comment 1', { timeout: 15_000 })
+    await expect(glow).toHaveAttribute('data-active', 'true')
+    await expect(main).toHaveAttribute('data-ambient-full-page', 'true')
+    await expect(playerSurface).toHaveAttribute('data-ambient-seamless', 'true')
+    await expect.poll(() => glow.evaluate(el => Number(getComputedStyle(el).opacity))).toBeGreaterThan(0.1)
+
+    const metrics = await page.evaluate(() => {
+      const root = document.querySelector<HTMLElement>('[data-player-root]')!
+      const header = document.querySelector<HTMLElement>('header')!
+      const rootRect = root.getBoundingClientRect()
+      const headerRect = header.getBoundingClientRect()
+      return {
+        playerHeight: rootRect.height,
+        thresholdScrollY: Math.round(window.scrollY + rootRect.top - headerRect.bottom + rootRect.height / 2),
+      }
+    })
+    expect(metrics.playerHeight).toBeGreaterThan(200)
+
+    // Under half the video player height stays active.
+    const shallowY = Math.max(20, Math.floor(metrics.thresholdScrollY * 0.6))
+    await page.evaluate((y) => window.scrollTo(0, y), shallowY)
+    await expect(glow).toHaveAttribute('data-active', 'true')
+    await expect(main).toHaveAttribute('data-ambient-full-page', 'true')
+
+    // Past half the video player height disables full-page glow, restores opaque black player surface and solid pills/comments backdrop.
+    const deepY = Math.ceil(metrics.thresholdScrollY + Math.max(48, metrics.playerHeight * 0.15))
+    await page.evaluate((y) => window.scrollTo(0, y), deepY)
+    await expect(glow).toHaveAttribute('data-active', 'false')
+    await expect(main).not.toHaveAttribute('data-ambient-full-page', 'true')
+    await expect(bars).toHaveAttribute('data-active', 'false')
+    await expect(playerSurface).not.toHaveAttribute('data-ambient-seamless', 'true')
+    await expect.poll(() => glow.evaluate(el => Number(getComputedStyle(el).opacity))).toBe(0)
+    await expect(playerRoot).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+    await expect(playerSurface).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+    await expect(shareBtn).toHaveCSS('background-color', cfg.solidPill)
+
+    const commentBox = (await host.locator('.comments-slot').boundingBox())!
+    const [commentBgSample] = await sampleViewportPixels(page, [
+      { name: 'comments-margin-bg', x: Math.max(12, Math.round(commentBox.x + commentBox.width - 12)), y: Math.min(cfg.viewport.height - 20, Math.round(commentBox.y + 40)) },
+    ])
+    const maxDelta = Math.max(
+      Math.abs(commentBgSample!.pixel.r - cfg.baseRgb.r),
+      Math.abs(commentBgSample!.pixel.g - cfg.baseRgb.g),
+      Math.abs(commentBgSample!.pixel.b - cfg.baseRgb.b),
+    )
+    expect(maxDelta, `comments backdrop bled ambient color: ${JSON.stringify(commentBgSample)}`).toBeLessThanOrEqual(6)
+
+    // Scrolling back above half height restores full-page ambient mode smoothly.
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await expect(glow).toHaveAttribute('data-active', 'true')
+    await expect(main).toHaveAttribute('data-ambient-full-page', 'true')
+    await expect(playerSurface).toHaveAttribute('data-ambient-seamless', 'true')
+    await expect.poll(() => glow.evaluate(el => Number(getComputedStyle(el).opacity))).toBeGreaterThan(0.1)
+
+    // Reduced motion keeps ambient off across scroll positions with zero transition duration.
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect(glow).toHaveAttribute('data-active', 'false')
+    await expect(main).not.toHaveAttribute('data-ambient-full-page', 'true')
+    expect(await glow.evaluate(el => getComputedStyle(el).transitionDuration)).toBe('0s')
+    await page.evaluate((y) => window.scrollTo(0, y), deepY)
+    await expect(glow).toHaveAttribute('data-active', 'false')
+    await expect(playerSurface).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+  })
+}

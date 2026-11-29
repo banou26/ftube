@@ -19,6 +19,7 @@ import {
   downsampleForGlow,
   drawAmbientFrame,
   drawEdgeMatchedFrame,
+  isWatchAmbientScrolledPastHalf,
   resolveWatchAmbientSurface,
 } from '../../../src/player/ambient-glow'
 import {
@@ -95,6 +96,17 @@ describe('ambientBarOpacity', () => {
     expect(resolveWatchAmbientSurface({ ...base, fullscreen: true })).toEqual({ fullPageBackdrop: false, seamlessSurface: false })
     expect(resolveWatchAmbientSurface({ ...base, docked: true })).toEqual({ fullPageBackdrop: false, seamlessSurface: false })
     expect(resolveWatchAmbientSurface({ ...base, inDocumentPip: true })).toEqual({ fullPageBackdrop: false, seamlessSurface: false })
+    expect(resolveWatchAmbientSurface({ ...base, scrollSuppressed: true })).toEqual({ fullPageBackdrop: true, seamlessSurface: false })
+  })
+
+  it('detects when the Watch player has scrolled past half its height below the header', () => {
+    // Header 56px, player 600px tall -> half is 300px scrolled past headerBottom (playerTop <= -244).
+    expect(isWatchAmbientScrolledPastHalf({ playerTop: 68, playerHeight: 600, headerBottom: 56 })).toBe(false)
+    expect(isWatchAmbientScrolledPastHalf({ playerTop: -243, playerHeight: 600, headerBottom: 56 })).toBe(false)
+    expect(isWatchAmbientScrolledPastHalf({ playerTop: -244, playerHeight: 600, headerBottom: 56 })).toBe(true)
+    expect(isWatchAmbientScrolledPastHalf({ playerTop: -400, playerHeight: 600, headerBottom: 56 })).toBe(true)
+    expect(isWatchAmbientScrolledPastHalf({ playerTop: -100, playerHeight: 0, headerBottom: 56 })).toBe(false)
+    expect(isWatchAmbientScrolledPastHalf({ playerTop: Number.NaN, playerHeight: 600, headerBottom: 56 })).toBe(false)
   })
 })
 

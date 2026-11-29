@@ -41,7 +41,7 @@ import { VideoCard, VideoCardSkeleton } from '../components/video-card'
 import { VideoCardCompact, VideoCardCompactSkeleton } from '../components/video-card-compact'
 import { watchPanel } from '../components/watch-panel'
 import { gql } from '../generated'
-import { useFullPageAmbientActive } from '../player/ambient-glow'
+import { registerWatchAmbientStage, useFullPageAmbientActive } from '../player/ambient-glow'
 import { cardParamsIn } from '../player/card-params'
 import { parseClipParams, sameClipRange, setClipParams } from '../player/clips'
 import { prefetchPlayback } from '../player/prefetch'
@@ -861,7 +861,7 @@ const WatchPage = () => {
   const playerSession = usePlayerSession()
   const theater = playerSession.theater
   const inTheater = isTheaterActive(theater)
-  const ambientFullPage = useFullPageAmbientActive()
+  const ambientFullPage = useFullPageAmbientActive(undefined, { respectWatchScroll: true })
 
   const client = useClient()
   const relatedRequestRef = useRef({ seq: 0, videoId })
@@ -1171,6 +1171,11 @@ const WatchPage = () => {
     })
     : undefined
 
+  useLayoutEffect(() => {
+    if (unavailable) return
+    return registerWatchAmbientStage(stageRef.current)
+  }, [unavailable, videoId])
+
   if (unavailable) {
     return (
       <main css={unavailableStyle}>
@@ -1188,7 +1193,7 @@ const WatchPage = () => {
         ? ['theater', theater === 'fullscreen' ? 'theater-fullscreen' : '', theaterChatDocked ? 'theater-chat' : ''].filter(Boolean).join(' ')
         : undefined}
     >
-      <div className='stage' ref={stageRef}>
+      <div className='stage' ref={stageRef} data-watch-player-stage=''>
         {/* The player is NOT mounted here: it lives above the router, so leaving the page docks it rather than destroying its SABR session */}
         <div className='player-slot'>
           <div className='player-mount' ref={claimPlayer} />

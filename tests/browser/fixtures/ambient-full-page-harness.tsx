@@ -143,11 +143,26 @@ const buildSource = (options: {
   subscribed?: boolean
   notificationLevel?: NotificationLevel
   withChips?: boolean
+  withComments?: boolean
 } = {}) => {
   let subscribed = options.subscribed ?? false
   let level: NotificationLevel = options.notificationLevel ?? 'PERSONALIZED'
   let likeStatus: 'LIKE' | 'DISLIKE' | 'INDIFFERENT' = 'INDIFFERENT'
   const withChips = options.withChips ?? true
+  const withComments = options.withComments ?? false
+  const commentItems = withComments
+    ? Array.from({ length: 24 }, (_, idx) => ({
+        id: `comment-${idx + 1}`,
+        author: { id: `UC-viewer-${idx + 1}`, name: `Viewer ${idx + 1}`, handle: `@viewer${idx + 1}` },
+        text: `Ambient scroll legibility comment ${idx + 1} with crisp text below the player.`,
+        runs: [{ text: `Ambient scroll legibility comment ${idx + 1} with crisp text below the player.` }],
+        publishedText: `${idx + 1} hours ago`,
+        likeCountText: String(idx + 5),
+        replyCount: 0,
+        isPinned: false,
+        isCreator: false,
+      }))
+    : []
   return {
     session: async () => ({ signedIn: true, name: 'Viewer', avatar: AVATAR_SVG, handle: '@viewer', accounts: [] }),
     subscribedChannels: async () => [],
@@ -163,7 +178,7 @@ const buildSource = (options: {
       title: id === 'short-1' ? 'Ambient Short One' : `Ambient Watch ${id}`,
       isLive: false,
       hasChatReplay: false,
-      commentsHidden: true,
+      commentsHidden: !withComments,
       viewCountText: '240K views',
       shortViewCountText: '240K views',
       publishedDateText: 'Nov 15, 2026',
@@ -213,7 +228,7 @@ const buildSource = (options: {
       cardTeasers: [],
     }),
     relatedVideos: async () => ({ items: [], playlists: [] }),
-    comments: async () => ({ items: [] }),
+    comments: async () => ({ items: commentItems, countText: withComments ? `${commentItems.length}` : undefined }),
     playlists: async () => ({ items: [{ id: 'PL-1', title: 'Watch later', videoCountText: '1 video' }] }),
     channelTags: async () => [],
     addToPlaylist: async (playlistId: string) => ({ id: playlistId, title: 'Watch later' }),
@@ -428,6 +443,7 @@ export const mountWatchHeaderSeamHarness = (options: {
   ambientArea?: AmbientArea
   spread?: number
   signedIn?: boolean
+  withComments?: boolean
   leftColor?: string
   rightColor?: string
 } = {}) => {
@@ -458,7 +474,7 @@ export const mountWatchHeaderSeamHarness = (options: {
   host.setAttribute('data-ambient-full-page-harness', 'watch-seam')
   document.body.append(host)
 
-  const baseSource = buildSource({ subscribed: false, withChips: false })
+  const baseSource = buildSource({ subscribed: false, withChips: false, withComments: options.withComments })
   const signedIn = options.signedIn ?? true
   const source = signedIn
     ? baseSource
@@ -551,7 +567,7 @@ export const mountWatchHeaderSeamHarness = (options: {
             <PlayerFrame
               details={{
                 videoId,
-                commentsHidden: true,
+                commentsHidden: !options.withComments,
                 videos: [],
                 onOpen: () => {},
                 chapters: [],

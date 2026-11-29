@@ -111,6 +111,7 @@ export const resolveWatchAmbientSurface = ({
   inDocumentPip,
   fullscreen,
   reducedMotion,
+  scrollSuppressed = false,
   hasFrame,
   blocked,
 }: {
@@ -120,14 +121,112 @@ export const resolveWatchAmbientSurface = ({
   inDocumentPip: boolean
   fullscreen: boolean
   reducedMotion: boolean
+  scrollSuppressed?: boolean
   hasFrame: boolean
   blocked: boolean
 }): WatchAmbientSurfaceState => {
   const fullPageBackdrop = ambientMode && ambientArea === 'full-page' && !docked && !inDocumentPip && !fullscreen && !reducedMotion
   return {
     fullPageBackdrop,
-    seamlessSurface: fullPageBackdrop && hasFrame && !blocked,
+    seamlessSurface: fullPageBackdrop && !scrollSuppressed && hasFrame && !blocked,
   }
+}
+
+/**
+ * Returns true once the Watch player has scrolled past half its own height above the visible header bottom.
+ */
+export const isWatchAmbientScrolledPastHalf = ({
+  playerTop,
+  playerHeight,
+  headerBottom = 0,
+}: {
+  playerTop: number
+  playerHeight: number
+  headerBottom?: number
+}): boolean => {
+  if (!Number.isFinite(playerTop) || !Number.isFinite(playerHeight) || playerHeight <= 0) return false
+  const safeHeaderBottom = Number.isFinite(headerBottom) && headerBottom > 0 ? headerBottom : 0
+  return (safeHeaderBottom - playerTop) >= playerHeight / 2
+}
+
+let watchAmbientStage: HTMLElement | null = null
+let watchScrollSuppressed = false
+const watchScrollListeners = new Set<(suppressed: boolean) => void>()
+
+const setWatchScrollSuppressed = (next: boolean) => {
+  if (watchScrollSuppressed === next) return
+  watchScrollSuppressed = next
+  for (const listener of watchScrollListeners) listener(next)
+}
+
+const measureWatchScrollSuppressed = (): boolean => {
+  const stage = watchAmbientStage
+  if (!stage || !stage.isConnected) return false
+  const target = stage.querySelector<HTMLElement>('[data-player-root]') ?? stage
+  const rect = target.getBoundingClientRect()
+  const header = document.querySelector<HTMLElement>('header')
+  const headerBottom = header ? Math.max(0, header.getBoundingClientRect().bottom) : 0
+  return isWatchAmbientScrolledPastHalf({
+    playerTop: rect.top,
+    playerHeight: rect.height,
+    headerBottom,
+  })
+}
+
+let stopWatchScrollTracking: (() => void) | undefined
+
+const syncWatchScrollTracking = () => {
+  stopWatchScrollTracking?.()
+  stopWatchScrollTracking = undefined
+  if (typeof window === 'undefined' || !watchAmbientStage || watchScrollListeners.size === 0) {
+    setWatchScrollSuppressed(false)
+    return
+  }
+  const stage = watchAmbientStage
+  const sync = () => setWatchScrollSuppressed(measureWatchScrollSuppressed())
+  sync()
+  const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : undefined
+  observer?.observe(stage)
+  window.addEventListener('scroll', sync, { passive: true })
+  window.addEventListener('resize', sync, { passive: true })
+  stopWatchScrollTracking = () => {
+    observer?.disconnect()
+    window.removeEventListener('scroll', sync)
+    window.removeEventListener('resize', sync)
+  }
+}
+
+/** Registers the active Watch player stage so full-page ambient lighting fades out past half-player scroll. */
+export const registerWatchAmbientStage = (stage: HTMLElement | null): (() => void) => {
+  watchAmbientStage = stage
+  syncWatchScrollTracking()
+  return () => {
+    if (watchAmbientStage !== stage) return
+    watchAmbientStage = null
+    syncWatchScrollTracking()
+  }
+}
+
+/** Subscribes to whether the Watch player has scrolled past half its height when watch scroll tracking is enabled. */
+export const useWatchAmbientScrollSuppressed = (active: boolean): boolean => {
+  const [suppressed, setSuppressed] = useState(() => (active ? measureWatchScrollSuppressed() : false))
+
+  useEffect(() => {
+    if (!active) {
+      setSuppressed(false)
+      return
+    }
+    const onChange = (next: boolean) => setSuppressed(next)
+    watchScrollListeners.add(onChange)
+    syncWatchScrollTracking()
+    setSuppressed(watchScrollSuppressed)
+    return () => {
+      watchScrollListeners.delete(onChange)
+      syncWatchScrollTracking()
+    }
+  }, [active])
+
+  return active ? suppressed : false
 }
 
 /**
@@ -834,6 +933,10 @@ const glowStyle = css`
       height: calc(100% + 2 * var(--ambient-bleed, 27.36rem));
     }
   }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
 `
 
 // Drawn behind <video> without z-index so transparent object-fit: contain pillarbox/letterbox areas show the video's colors while player controls keep stacking above <video>.
@@ -855,6 +958,10 @@ const barsStyle = css`
     height: calc(100% + 8rem);
     filter: var(--ambient-bars-filter, ${AMBIENT_BARS_FILTER_DEFAULT});
     transform: translateZ(0);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
   }
 `
 
@@ -880,11 +987,16 @@ export const useReducedMotion = () => {
 }
 
 /** Returns whether full-page ambient mode is active for the current motion and ambient settings. */
-export const useFullPageAmbientActive = (ambientModeOverride?: boolean) => {
+export const useFullPageAmbientActive = (
+  ambientModeOverride?: boolean,
+  options?: { respectWatchScroll?: boolean },
+) => {
   const settingMode = useSetting('ambientMode')
   const ambientArea = useSetting('ambientArea')
   const reducedMotion = useReducedMotion()
-  return (ambientModeOverride ?? settingMode) && ambientArea === 'full-page' && !reducedMotion
+  const baseActive = (ambientModeOverride ?? settingMode) && ambientArea === 'full-page' && !reducedMotion
+  const scrollSuppressed = useWatchAmbientScrollSuppressed(Boolean(options?.respectWatchScroll && baseActive))
+  return baseActive && !scrollSuppressed
 }
 
 /** Resolves Watch player bar suppression and seamless stage transparency from live settings and playback state. */
@@ -905,6 +1017,9 @@ export const useWatchAmbientSurface = ({
 }): WatchAmbientSurfaceState => {
   const ambientArea = useSetting('ambientArea')
   const reducedMotion = useReducedMotion()
+  const scrollSuppressed = useWatchAmbientScrollSuppressed(
+    ambientMode && ambientArea === 'full-page' && !docked && !inDocumentPip && !fullscreen && !reducedMotion,
+  )
   return resolveWatchAmbientSurface({
     ambientMode,
     ambientArea,
@@ -912,6 +1027,7 @@ export const useWatchAmbientSurface = ({
     inDocumentPip,
     fullscreen,
     reducedMotion,
+    scrollSuppressed,
     hasFrame,
     blocked,
   })
@@ -940,7 +1056,10 @@ export const AmbientGlow = (
   const resolvedFillMode = fillMode !== undefined ? coerceAmbientFillMode(fillMode) : settingFillMode
   const vars = computeAmbientGlowVars(resolvedArea, resolvedSpread, resolvedFillMode, placement)
   const baseOpacity = ambientOpacity({ enabled, fullscreen, docked, reducedMotion })
-  const opacity = baseOpacity > 0 ? Math.min(0.95, baseOpacity * vars.opacityScale) : 0
+  const watchScrollSuppressed = useWatchAmbientScrollSuppressed(
+    placement === 'watch' && resolvedArea === 'full-page' && baseOpacity > 0,
+  )
+  const opacity = baseOpacity > 0 && !watchScrollSuppressed ? Math.min(0.95, baseOpacity * vars.opacityScale) : 0
   const active = opacity > 0
 
   useEffect(() => {
@@ -967,6 +1086,7 @@ export const AmbientGlow = (
       css={glowStyle}
       data-ambient-glow=''
       data-active={active ? 'true' : 'false'}
+      data-ambient-scroll-suppressed={watchScrollSuppressed ? 'true' : undefined}
       data-ambient-area={resolvedArea}
       data-ambient-spread={String(resolvedSpread)}
       data-ambient-fill-mode={resolvedFillMode}
