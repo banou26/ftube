@@ -164,7 +164,7 @@ describe('document picture-in-picture helpers', () => {
     expect(srcWin.clearedIntervals.length).toBe(1)
   })
 
-  it('defaults PiP size by kind, sets data-pip-kind, scopes bar hiding to Shorts, and resizes on setKind', async () => {
+  it('defaults PiP size by kind, sets data-pip-kind, leaves progress controls unhidden, and resizes on setKind', async () => {
     const srcDoc = createMockDocument()
     const pipDoc = createMockDocument()
     const pipWin = createMockWindow(pipDoc)
@@ -188,7 +188,8 @@ describe('document picture-in-picture helpers', () => {
     expect(stage?.dataset.pipKind).toBe('video')
 
     const baseStyle = pipDoc.head.children.find(el => el.tagName === 'STYLE' && el.dataset.ftubePipBase === 'true')
-    expect(baseStyle?.textContent).toContain(".pip-stage[data-pip-kind='short'] .bar")
+    expect(baseStyle?.textContent).toContain('.pip-stage [data-player-root]')
+    expect(baseStyle?.textContent).not.toContain(".pip-stage[data-pip-kind='short']")
     expect(baseStyle?.textContent).not.toMatch(/\.pip-stage\s*\.bar\s*\{\s*display:\s*none/)
 
     handle!.setKind('short')
