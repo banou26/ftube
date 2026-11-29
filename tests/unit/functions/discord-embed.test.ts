@@ -420,6 +420,7 @@ describe('/oembed endpoint', () => {
     )
     expect(response.status).toBe(200)
     expect(response.headers.get('access-control-allow-origin')).toBe('*')
+    expect(response.headers.get('cache-control')).toBe('public, max-age=300')
     const data = await response.json() as Record<string, unknown>
     expect(data).toMatchObject({
       version: '1.0',
@@ -434,14 +435,27 @@ describe('/oembed endpoint', () => {
     })
     expect(data.html).toContain('src="https://youtube.fkn.app/embed/dQw4w9WgXcQ"')
     expect(data.html).toContain('width="400" height="225"')
+
+    const nocookie = await handleStandardOembedRequest(
+      new URL('https://youtube.fkn.app/oembed?url=https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ'),
+      'GET',
+      fetchMock,
+    )
+    expect(nocookie.status).toBe(200)
+    const music = await handleStandardOembedRequest(
+      new URL('https://youtube.fkn.app/oembed?url=https://music.youtube.com/watch?v=dQw4w9WgXcQ'),
+      'GET',
+      fetchMock,
+    )
+    expect(music.status).toBe(200)
   })
 
-  it('rejects missing/bad URLs, supports HEAD and youtu.be URLs, and rejects non-json formats with 501', async () => {
+  it('rejects missing/bad URLs, supports HEAD and youtu.be URLs, maps 401/404, and rejects non-json formats with 501', async () => {
     const missing = await handleStandardOembedRequest(new URL('https://youtube.fkn.app/oembed'), 'GET')
     expect(missing.status).toBe(400)
 
     const unsupported = await handleStandardOembedRequest(new URL('https://youtube.fkn.app/oembed?url=https://evil.example/watch?v=abc'), 'GET')
-    expect(unsupported.status).toBe(400)
+    expect(unsupported.status).toBe(404)
 
     const xml = await handleStandardOembedRequest(new URL('https://youtube.fkn.app/oembed?url=https://youtube.fkn.app/watch?v=dQw4w9WgXcQ&format=xml'), 'GET')
     expect(xml.status).toBe(501)
@@ -449,6 +463,13 @@ describe('/oembed endpoint', () => {
     const head = await handleStandardOembedRequest(new URL('https://youtube.fkn.app/oembed?url=https://youtu.be/dQw4w9WgXcQ'), 'HEAD')
     expect(head.status).toBe(200)
     expect(await head.text()).toBe('')
+
+    const unauthorized = await handleStandardOembedRequest(
+      new URL('https://youtube.fkn.app/oembed?url=https://www.youtube.com/embed/blocked'),
+      'GET',
+      async () => new Response(null, { status: 401 }),
+    )
+    expect(unauthorized.status).toBe(401)
 
     const notFound = await handleStandardOembedRequest(
       new URL('https://youtube.fkn.app/oembed?url=https://www.youtube.com/embed/nonexistent'),

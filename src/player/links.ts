@@ -108,10 +108,10 @@ export const embedCode = ({
 }
 
 /**
- * Canonical destination for `/embed/:id`, `/watch/:id`, and `/live/:id` redirects:
- * maps `/embed/videoseries?list=` to `/playlist`, otherwise preserves `v`, `list`,
- * positive 1-based `index` (when `list` is present), valid `start`+`end` clip ranges,
- * or single-timestamp `t` (falling back to `start`).
+ * Canonical destination for `/watch/:id` and `/live/:id` redirects (and legacy helper for resolving
+ * playlist/clip/time query params): maps `videoseries?list=` to `/playlist`, otherwise preserves `v`,
+ * `list`, positive 1-based `index` (when `list` is present), valid `start`+`end` clip ranges, or
+ * single-timestamp `t` (falling back to `start`).
  */
 export const watchRedirectHref = (videoId: string, search: string): string => {
   const query = new URLSearchParams(search)

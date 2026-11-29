@@ -1399,9 +1399,9 @@ export const PlayerControls = (
      that, and a render with the old speed puts it back in the slider for the next key press to step from. */
   const rate = video.playbackRate || getEffectivePlaybackRate()
   const onRate = (value: number) => {
-    video.defaultPlaybackRate = value
     video.playbackRate = value
     if (persist) updateTabPlayback({ playbackRate: value })
+    else video.defaultPlaybackRate = value
     onPlaybackRateChange?.(value)
   }
 
@@ -1707,7 +1707,7 @@ export const PlayerControls = (
           {caption?.translateTo && activeCaptionLabel
             ? <MenuItem icon={Check} onSelect={() => setMenu(undefined)}>{activeCaptionLabel}</MenuItem>
             : undefined}
-          <MenuItem onSelect={() => setMenu('caption-options')}>Options</MenuItem>
+          {persist ? <MenuItem onSelect={() => setMenu('caption-options')}>Options</MenuItem> : undefined}
         </Popup>
       )
     }

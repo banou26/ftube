@@ -312,4 +312,6 @@ render(
 
 // after the first render rather than on load, which waits for the FKN and engine frames and comes 0.3 to 0.6 s later
 // (measured 2026-11-10 in Chrome, Firefox and WebKit)
-setTimeout(() => warmLazyCode(lazyCodeList()), 0)
+if (!bootEmbed) {
+  setTimeout(() => warmLazyCode(lazyCodeList()), 0)
+}

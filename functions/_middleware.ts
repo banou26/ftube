@@ -472,39 +472,47 @@ const fetchYoutubeOembedMeta = async (
   }
 }
 
-const OEMBED_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be'])
+const OEMBED_HOSTS = new Set([
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'youtube-nocookie.com',
+  'www.youtube-nocookie.com',
+  'music.youtube.com',
+  'youtu.be',
+])
 const DEFAULT_OEMBED_WIDTH = 560
 const DEFAULT_OEMBED_HEIGHT = 315
 
-const extractOembedVideoId = (rawUrl: string, siteOrigin: string): { validOrigin: boolean, videoId?: string } => {
+const extractOembedVideoId = (rawUrl: string, siteOrigin: string): { validSyntax: boolean, validOrigin: boolean, videoId?: string } => {
   let parsed: URL
   try {
     parsed = new URL(rawUrl)
   } catch {
-    return { validOrigin: false }
+    return { validSyntax: false, validOrigin: false }
   }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return { validOrigin: false }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return { validSyntax: false, validOrigin: false }
   const host = parsed.hostname.toLowerCase()
-  const isFkn = parsed.origin === siteOrigin || host.endsWith('.fkn.app')
+  const isFkn = parsed.origin === siteOrigin || host === 'youtube.fkn.app'
   const isYoutube = OEMBED_HOSTS.has(host)
-  if (!isFkn && !isYoutube) return { validOrigin: false }
+  if (!isFkn && !isYoutube) return { validSyntax: true, validOrigin: false }
 
   const path = parsed.pathname.replace(/\/+$/, '') || '/'
   if (host === 'youtu.be') {
     const id = safeDecode(path.slice(1)).trim()
-    return { validOrigin: true, videoId: id && !id.includes('/') ? id : undefined }
+    return { validSyntax: true, validOrigin: true, videoId: id && !id.includes('/') ? id : undefined }
   }
   if (path === '/watch') {
     const id = parsed.searchParams.get('v')?.trim()
-    return { validOrigin: true, videoId: id || undefined }
+    return { validSyntax: true, validOrigin: true, videoId: id || undefined }
   }
   const match = /^\/(watch|embed|shorts|live)\/([^/]+)$/.exec(path)
   if (match?.[2]) {
     const id = safeDecode(match[2]).trim()
-    if (match[1] === 'embed' && id.toLowerCase() === 'videoseries') return { validOrigin: true }
-    return { validOrigin: true, videoId: id || undefined }
+    if (match[1] === 'embed' && id.toLowerCase() === 'videoseries') return { validSyntax: true, validOrigin: true }
+    return { validSyntax: true, validOrigin: true, videoId: id || undefined }
   }
-  return { validOrigin: true }
+  return { validSyntax: true, validOrigin: true }
 }
 
 const parseOembedLimit = (raw: string | null): number | undefined => {
@@ -537,38 +545,38 @@ export const handleStandardOembedRequest = async (
   method: string,
   fetchImpl: FetchLike = fetch,
 ): Promise<Response> => {
-  const corsHeaders = {
+  const errorHeaders = {
     'access-control-allow-origin': '*',
     'cache-control': 'no-store',
   }
   const format = url.searchParams.get('format')?.trim().toLowerCase()
   if (format && format !== 'json') {
-    return new Response('Not Implemented', { status: 501, headers: corsHeaders })
+    return new Response('Not Implemented', { status: 501, headers: errorHeaders })
   }
   const targetRaw = url.searchParams.get('url')?.trim()
   if (!targetRaw) {
     return new Response(JSON.stringify({ error: 'Missing url parameter' }), {
       status: 400,
-      headers: { 'content-type': 'application/json; charset=utf-8', ...corsHeaders },
+      headers: { 'content-type': 'application/json; charset=utf-8', ...errorHeaders },
     })
   }
   const extracted = extractOembedVideoId(targetRaw, url.origin)
-  if (!extracted.validOrigin) {
-    return new Response(JSON.stringify({ error: 'Unsupported url host' }), {
+  if (!extracted.validSyntax) {
+    return new Response(JSON.stringify({ error: 'Invalid url parameter' }), {
       status: 400,
-      headers: { 'content-type': 'application/json; charset=utf-8', ...corsHeaders },
+      headers: { 'content-type': 'application/json; charset=utf-8', ...errorHeaders },
     })
   }
-  if (!extracted.videoId) {
-    return new Response(JSON.stringify({ error: 'Video not found in url' }), {
+  if (!extracted.validOrigin || !extracted.videoId) {
+    return new Response(JSON.stringify({ error: 'Not Found' }), {
       status: 404,
-      headers: { 'content-type': 'application/json; charset=utf-8', ...corsHeaders },
+      headers: { 'content-type': 'application/json; charset=utf-8', ...errorHeaders },
     })
   }
   if (method === 'HEAD') {
     return new Response(null, {
       status: 200,
-      headers: { 'content-type': 'application/json; charset=utf-8', ...corsHeaders },
+      headers: { 'content-type': 'application/json; charset=utf-8', ...errorHeaders },
     })
   }
 
@@ -580,10 +588,16 @@ export const handleStandardOembedRequest = async (
     const response = await fetchImpl(`${YOUTUBE_ORIGIN}/oembed?format=json&url=${encodeURIComponent(upstreamWatch)}`, {
       signal: AbortSignal.timeout(OEMBED_TIMEOUT_MS),
     })
-    if (response.status === 400 || response.status === 401 || response.status === 403 || response.status === 404) {
+    if (response.status === 401 || response.status === 403) {
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401,
+        headers: { 'content-type': 'application/json; charset=utf-8', ...errorHeaders },
+      })
+    }
+    if (response.status === 400 || response.status === 404) {
       return new Response(JSON.stringify({ error: 'Not Found' }), {
         status: 404,
-        headers: { 'content-type': 'application/json; charset=utf-8', ...corsHeaders },
+        headers: { 'content-type': 'application/json; charset=utf-8', ...errorHeaders },
       })
     }
     if (response.ok) {
@@ -614,7 +628,11 @@ export const handleStandardOembedRequest = async (
   }
   return new Response(JSON.stringify(payload), {
     status: 200,
-    headers: { 'content-type': 'application/json; charset=utf-8', ...corsHeaders },
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'access-control-allow-origin': '*',
+      'cache-control': 'public, max-age=300',
+    },
   })
 }
 

@@ -82,6 +82,11 @@ export type BuildEmbedUrlOptions = {
 
 const DEFAULT_EMBED_ORIGIN = 'https://youtube.fkn.app'
 const EMBED_MAX_RATE = Math.max(MAX_RATE, 4)
+
+/** Clamps a playback rate into the range supported by FTube embeds. */
+export const clampEmbedPlaybackRate = (rate: number): number =>
+  Math.min(EMBED_MAX_RATE, Math.max(MIN_RATE, rate))
+
 const YOUTUBE_QUALITY_LABELS: Record<string, number> = {
   tiny: 144,
   small: 240,
@@ -104,7 +109,8 @@ export const embedOrigin = (origin?: string): string => {
   try {
     const parsed = new URL(raw)
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return DEFAULT_EMBED_ORIGIN
-    if (parsed.hostname.toLowerCase().endsWith('.sdbx.app')) return DEFAULT_EMBED_ORIGIN
+    const host = parsed.hostname.toLowerCase()
+    if (host === 'sdbx.app' || host.endsWith('.sdbx.app')) return DEFAULT_EMBED_ORIGIN
     return parsed.origin
   } catch {
     return DEFAULT_EMBED_ORIGIN
@@ -277,7 +283,7 @@ export const parseEmbedRoute = (pathname: string, search: string): EmbedConfig =
   let playbackRate: number | undefined
   if (rawRate && /^-?\d+(?:\.\d+)?$/.test(rawRate)) {
     const parsedRate = Number(rawRate)
-    if (Number.isFinite(parsedRate)) playbackRate = Math.min(EMBED_MAX_RATE, Math.max(MIN_RATE, parsedRate))
+    if (Number.isFinite(parsedRate)) playbackRate = clampEmbedPlaybackRate(parsedRate)
   }
 
   const quality = parseEmbedQuality(query.get('quality'))
@@ -380,7 +386,7 @@ export const buildEmbedUrl = (origin: string, options: BuildEmbedUrlOptions): st
     params.set('volume', String(Math.round(Math.min(100, Math.max(0, options.volume)))))
   }
   if (options.playbackRate !== undefined && Number.isFinite(options.playbackRate)) {
-    params.set('speed', String(Math.min(EMBED_MAX_RATE, Math.max(MIN_RATE, options.playbackRate))))
+    params.set('speed', String(clampEmbedPlaybackRate(options.playbackRate)))
   }
   if (options.quality !== undefined) params.set('quality', String(options.quality))
   if (options.sponsorBlock && !options.chromeless) params.set('sponsorblock', '1')

@@ -725,7 +725,7 @@ const VideoPlayer = (
     const onEnded = () => {
       if (latest.current.activeClip && !latest.current.clipSuspended) return
       if (latest.current.loop) {
-        videoElement.currentTime = latest.current.loopStart
+        videoElement.currentTime = latest.current.isEmbed ? latest.current.loopStart : 0
         void videoElement.play().catch(() => {})
         return
       }
@@ -1315,10 +1315,11 @@ const VideoPlayer = (
   // sample of it shows unless a cue on screen already does
   const resizeCaptions = (direction: 1 | -1) => {
     const video = videoRef.current
+    if (embedRef.current?.isolateSettings) return
     const current = getSettings().captionSize
     const size = stepCaptionSize(current, direction)
     if (!video || size === current) return
-    if (!embedRef.current?.isolateSettings) updateSettings({ captionSize: size })
+    updateSettings({ captionSize: size })
     const cueShown = [...video.textTracks].some(track => track.mode === 'showing' && (track.activeCues?.length ?? 0) > 0)
     setSample(cueShown ? undefined : captionBase(video) * size / 100)
     clearTimeout(sampleTimer.current)
@@ -1362,10 +1363,9 @@ const VideoPlayer = (
   }, [])
 
   const handleWheelVolume = useCallback((next: { volume: number, muted: boolean }) => {
-    syncEmbedLiveAudio(next)
     wake()
     flash(next.muted ? 'mute' : 'volume', `${Math.round(next.volume * 100)}%`)
-  }, [syncEmbedLiveAudio, wake, flash])
+  }, [wake, flash])
 
   // Re-run on videoElement or Document PiP transitions so MediaSession ownership is restored cleanly.
   useEffect(() => {
@@ -1599,7 +1599,7 @@ const VideoPlayer = (
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [wake, flash])
+  }, [disableKeyboard, wake, flash, syncEmbedLiveAudio, syncEmbedLiveRate])
 
   const video = videoElement
   const showSpinner = !status && !refusal && (loading || (Boolean(player) && (state.buffering || state.seeking)))
@@ -1854,7 +1854,9 @@ const VideoPlayer = (
         ref={bindVideo}
         playsInline={embed?.playsInline ?? true}
         preload='auto'
-        loop={loop && embedEndAt === undefined}
+        loop={loop && !(isEmbed && (embedEndAt !== undefined || loopStart > 0))}
+        disablePictureInPicture={isChromeless || embed?.allowPip === false}
+        disableRemotePlayback={isChromeless || embed?.allowPip === false}
         onLoadedData={() => setHasFrame(true)}
         onPlaying={() => setHasFrame(true)}
         onClick={isChromeless ? undefined : onSurfaceClick}
@@ -1869,6 +1871,8 @@ const VideoPlayer = (
             baseSize={captionBaseSize}
             controlsVisible={isChromeless ? false : (active || state.paused || settingsOpen) && !grid}
             docked={docked || inDocumentPip}
+            draggable={!isChromeless}
+            persist={!isolateSettings}
             sample={isChromeless ? undefined : sample}
             onDragStart={isChromeless ? undefined : wake}
             onClick={isChromeless ? undefined : onSurfaceClick}

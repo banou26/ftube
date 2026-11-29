@@ -170,7 +170,7 @@ const installIframeEngineMock = (thumbUrl: string) => {
         const listId = typeof req.args?.[1] === 'string' ? req.args[1] : undefined
         reply({
           id: videoId,
-          unavailableText: null,
+          unavailableText: videoId === 'unavailablevid' ? 'Video unavailable' : null,
           isLive: false,
           hasChatReplay: false,
           concurrentViewers: null,
@@ -290,6 +290,7 @@ const installOfflineEmbedEnv = async (page: Page) => {
 }
 
 const mountHostWithIframe = async (page: Page, iframeSrc: string, earlyCommands?: string[]) => {
+  await page.unroute('**/__test_embed_host__').catch(() => {})
   await page.route('**/__test_embed_host__', route =>
     route.fulfill({
       status: 200,
@@ -379,11 +380,28 @@ test('chromeless Stub contract hides every UI element, honors early JS API comma
   await expect(video).toBeVisible()
   await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).readyState >= 1)).toBe(true)
 
-  // Early unMute, setVolume(65), pauseVideo must win over initial mute=1 and autoplay=1.
+  // Early unMute, setVolume(65), pauseVideo must win over initial mute=1 and autoplay=1,
+  // and chromeless disables native PiP/Cast and keeps video title out of document.title.
   await expect.poll(() => video.evaluate(el => {
     const v = el as HTMLVideoElement
-    return { muted: v.muted, volume: Math.round(v.volume * 100), paused: v.paused, fit: getComputedStyle(v).objectFit }
-  })).toEqual({ muted: false, volume: 65, paused: true, fit: 'cover' })
+    return {
+      muted: v.muted,
+      volume: Math.round(v.volume * 100),
+      paused: v.paused,
+      fit: getComputedStyle(v).objectFit,
+      disablePip: v.disablePictureInPicture,
+      disableRemote: v.disableRemotePlayback,
+      title: document.title,
+    }
+  })).toEqual({
+    muted: false,
+    volume: 65,
+    paused: true,
+    fit: 'cover',
+    disablePip: true,
+    disableRemote: true,
+    title: 'FTube',
+  })
 
   // Zero UI elements rendered in chromeless mode.
   for (const forbidden of [
@@ -441,7 +459,7 @@ test('chromeless Stub contract hides every UI element, honors early JS API comma
   })
 })
 
-test('chromeless missing video emits onError(2) without showing error UI', async ({ page, baseURL }) => {
+test('chromeless missing/unavailable video emits onError once without showing error UI', async ({ page, baseURL }) => {
   const origin = new URL(baseURL!).origin
   await installOfflineEmbedEnv(page)
   await mountHostWithIframe(page, `/embed?ui=0&enablejsapi=1&origin=${encodeURIComponent(origin)}`)
@@ -452,8 +470,20 @@ test('chromeless missing video emits onError(2) without showing error UI', async
 
   await expect.poll(() =>
     page.evaluate(() => (window as unknown as { __embedMessages: { event: string, info?: unknown }[] }).__embedMessages
-      .some(m => m.event === 'onError' && m.info === 2)),
-  ).toBe(true)
+      .filter(m => m.event === 'onError')),
+  ).toEqual([{ event: 'onError', info: 2, id: 1, channel: 'widget' }])
+
+  // Unavailable video with chromeless=1 emits onError(100) exactly once.
+  await mountHostWithIframe(page, `/embed/unavailablevid?ui=0&enablejsapi=1&origin=${encodeURIComponent(origin)}`)
+  await expect(page.frameLocator('#player').locator('[data-embed-root="true"][data-embed-chromeless="true"]')).toBeAttached()
+  await expect.poll(() =>
+    page.evaluate(() => (window as unknown as { __embedMessages: { event: string, info?: unknown }[] }).__embedMessages
+      .filter(m => m.event === 'onError')),
+  ).toEqual([{ event: 'onError', info: 100, id: 1, channel: 'widget' }])
+  await page.waitForTimeout(200)
+  expect(
+    await page.evaluate(() => (window as unknown as { __embedMessages: { event: string }[] }).__embedMessages.filter(m => m.event === 'onError').length),
+  ).toBe(1)
 })
 
 test('standard embed supports pre-play facade, YouTube styling/feature params, clip end stop/loop, and playlist JS API', async ({ page, baseURL }) => {
@@ -483,10 +513,31 @@ test('standard embed supports pre-play facade, YouTube styling/feature params, c
     return {
       bg: cs.backgroundColor,
       brandRed: cs.getPropertyValue('--brand-red').trim().toLowerCase(),
+      colorScheme: el.ownerDocument.documentElement.style.colorScheme,
     }
   })
   expect(styles.bg).toBe('rgba(0, 0, 0, 0)')
   expect(['#ffffff', '#fff']).toContain(styles.brandRed)
+  expect(styles.colorScheme).toBe('normal')
+
+  // loadPlaylist by list ID with 0-based index: 1 selects prevvid0002 cleanly.
+  await page.evaluate(() => {
+    const send = (window as unknown as { __sendEmbedCommand: (f: string, a?: unknown[]) => void }).__sendEmbedCommand
+    send('loadPlaylist', [{ list: 'PLTEST1', index: 1 }])
+  })
+  await expect(frame.locator('[data-embed-root="true"]')).toHaveAttribute('data-embed-video-id', 'prevvid0002', { timeout: 10_000 })
+
+  // 1b. end= via iframe JS API emits onStateChange(0) cleanly without flipping back to PAUSED(2).
+  await mountHostWithIframe(page, `/embed/embedvid1?autoplay=1&mute=1&start=2&end=2.5&enablejsapi=1&origin=${encodeURIComponent(origin)}`)
+  await expect(frame.locator('[data-embed-root="true"]')).toHaveAttribute('data-embed-state', '0', { timeout: 10_000 })
+  await page.waitForTimeout(150)
+  await expect(frame.locator('[data-embed-root="true"]')).toHaveAttribute('data-embed-state', '0')
+  const stateSeq = await page.evaluate(() =>
+    (window as unknown as { __embedMessages: { event: string, info?: unknown }[] }).__embedMessages
+      .filter(m => m.event === 'onStateChange')
+      .map(m => m.info),
+  )
+  expect(stateSeq.at(-1)).toBe(0)
 
   // 2. start & end advances playlist automatically when loop=0, and playlist buttons + videoseries work.
   await page.goto('/embed/embedvid1?playlist=embedvid1,prevvid0002&autoplay=1&mute=1&start=2&end=2.5&enablejsapi=1')
@@ -534,8 +585,8 @@ test('Share dialog Embed panel produces FTube iframe URL and ui=0 chromeless opt
   await page.route('**/__yt_engine__/**', route => route.abort())
   await page.goto('/privacy')
 
-  await page.evaluate(async () => {
-    const mod = await import('/tests/browser/fixtures/share-clips-harness.tsx') as typeof import('./fixtures/share-clips-harness')
+  await page.evaluate(async (path) => {
+    const mod = await import(path) as typeof import('./fixtures/share-clips-harness')
     await mod.mountShareClipHarness({
       videoId: 'embedshare1',
       title: 'Embed Share Video',
@@ -543,7 +594,7 @@ test('Share dialog Embed panel produces FTube iframe URL and ui=0 chromeless opt
       width: 640,
       height: 360,
     })
-  })
+  }, '/tests/browser/fixtures/share-clips-harness.tsx')
 
   const dialog = page.getByRole('dialog', { name: 'Share' })
   await dialog.getByRole('button', { name: 'Embed', exact: true }).click()

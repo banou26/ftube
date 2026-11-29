@@ -67,7 +67,8 @@ const layerStyle = css`
     cursor: grabbing;
   }
 
-  &.docked .caption-window {
+  &.docked .caption-window,
+  &.non-draggable .caption-window {
     pointer-events: none;
     cursor: default;
   }
@@ -119,6 +120,8 @@ export const CaptionOverlay = ({
   baseSize,
   controlsVisible,
   docked,
+  draggable = true,
+  persist = true,
   sample,
   onDragStart,
   onClick,
@@ -129,6 +132,8 @@ export const CaptionOverlay = ({
   baseSize: number
   controlsVisible: boolean
   docked: boolean
+  draggable?: boolean
+  persist?: boolean
   sample?: number
   onDragStart?: () => void
   onClick?: (event: MouseEvent) => void
@@ -136,6 +141,7 @@ export const CaptionOverlay = ({
 }) => {
   const storedPos = useSetting('captionPosition')
   const [lines, setLines] = useState<string[]>(() => extractCueLines(video.textTracks))
+  const [localPos, setLocalPos] = useState<CaptionPosition | undefined>(undefined)
   const [dragPos, setDragPos] = useState<CaptionPosition | undefined>(undefined)
   const [dragging, setDragging] = useState(false)
   const layerRef = useRef<HTMLDivElement>(null)
@@ -186,18 +192,18 @@ export const CaptionOverlay = ({
   }, [video])
 
   useEffect(() => {
-    if (!docked) return
+    if (!docked && draggable) return
     dragRef.current = undefined
     suppressClickRef.current = false
     setDragging(false)
     setDragPos(undefined)
-  }, [docked])
+  }, [docked, draggable])
 
-  const pos = dragPos ?? storedPos ?? DEFAULT_CAPTION_POSITION
+  const pos = dragPos ?? (persist ? storedPos : localPos) ?? DEFAULT_CAPTION_POSITION
   const posVars = { '--caption-x': pos.x, '--caption-y': pos.y }
 
   const onPointerDown = (event: PointerEvent) => {
-    if (docked || event.button !== 0) return
+    if (!draggable || docked || event.button !== 0) return
     const windowEl = windowRef.current
     if (!windowEl) return
     if (!isTouchPointer(event.pointerType)) event.preventDefault()
@@ -229,7 +235,8 @@ export const CaptionOverlay = ({
     setDragging(false)
     setDragPos(undefined)
     if (commit && drag.moved && drag.latestPos) {
-      updateSettings({ captionPosition: drag.latestPos })
+      if (persist) updateSettings({ captionPosition: drag.latestPos })
+      else setLocalPos(drag.latestPos)
     }
   }
 
@@ -267,6 +274,7 @@ export const CaptionOverlay = ({
     'caption-layer',
     controlsVisible && !docked ? 'controls-visible' : undefined,
     docked ? 'docked' : undefined,
+    !draggable ? 'non-draggable' : undefined,
     dragging ? 'dragging' : undefined,
   ].filter(Boolean).join(' ')
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import {
   buildEmbedUrl,
+  clampEmbedPlaybackRate,
   embedOrigin,
   formatYoutubeQualityLabel,
   isEmbedPath,
@@ -23,10 +24,13 @@ describe('isEmbedPath and embedOrigin', () => {
   it('escapes .sdbx.app sandbox origins back to youtube.fkn.app and preserves normal origins', () => {
     expect(embedOrigin('https://youtube.fkn.app')).toBe('https://youtube.fkn.app')
     expect(embedOrigin('http://localhost:4173')).toBe('http://localhost:4173')
+    expect(embedOrigin('https://sdbx.app')).toBe('https://youtube.fkn.app')
     expect(embedOrigin('https://0xabc123.sdbx.app')).toBe('https://youtube.fkn.app')
     expect(embedOrigin('https://sub.domain.SDBX.APP')).toBe('https://youtube.fkn.app')
     expect(embedOrigin('null')).toBe('https://youtube.fkn.app')
     expect(embedOrigin('javascript:alert(1)')).toBe('https://youtube.fkn.app')
+    expect(clampEmbedPlaybackRate(0.1)).toBe(0.25)
+    expect(clampEmbedPlaybackRate(10)).toBe(4)
   })
 })
 

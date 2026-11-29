@@ -10,7 +10,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 import { useLocation, useSearch } from 'wouter'
 
-import { useDocumentTitle } from '../app'
 import { PlaylistViewDocument } from '../generated/graphql'
 import { useSponsorSegments } from '../player/sponsorblock'
 import { nextQueueIndex, previousQueueIndex } from '../player/up-next'
@@ -22,7 +21,7 @@ import {
   EMBED_PLAYER_STATE,
   mapQualityHeightToYoutubeLabel,
 } from '../player/embed-api'
-import { embedOrigin, parseEmbedRoute } from '../player/embed-params'
+import { clampEmbedPlaybackRate, embedOrigin, parseEmbedRoute } from '../player/embed-params'
 import VideoPlayer from '../player/video-player'
 
 const embedStyle = css`
@@ -181,6 +180,7 @@ type QueueState = {
   routeKey: string
   items: string[]
   index: number
+  pendingListIndex?: number
   videoId?: string
   listId?: string
   startAt?: number
@@ -188,6 +188,14 @@ type QueueState = {
   cued: boolean
   loadNonce: number
 }
+
+const liveControlFromConfig = (config: EmbedConfig): EmbedLiveControl => ({
+  muted: config.mute,
+  ...(config.volume !== undefined ? { volume: config.volume } : {}),
+  ...(config.playbackRate !== undefined ? { playbackRate: config.playbackRate } : {}),
+  ...(config.quality !== undefined ? { quality: config.quality } : {}),
+  desiredPlaying: config.autoplay,
+})
 
 const initialQueueFromConfig = (config: EmbedConfig): string[] => {
   if (config.playlist.length > 0) {
@@ -205,6 +213,9 @@ const initialQueueFromConfig = (config: EmbedConfig): string[] => {
 const createInitialQueueState = (routeKey: string, config: EmbedConfig): QueueState => {
   const items = initialQueueFromConfig(config)
   const foundIndex = config.videoId ? items.indexOf(config.videoId) : -1
+  const pendingListIndex = config.list && items.length === 0 && config.index !== undefined
+    ? Math.max(0, config.index - 1)
+    : undefined
   const index = foundIndex >= 0
     ? foundIndex
     : config.list && config.index !== undefined && items.length > 0
@@ -214,6 +225,7 @@ const createInitialQueueState = (routeKey: string, config: EmbedConfig): QueueSt
     routeKey,
     items,
     index,
+    ...(pendingListIndex !== undefined ? { pendingListIndex } : {}),
     videoId: config.videoId ?? items[index],
     listId: config.list,
     startAt: config.start,
@@ -240,26 +252,18 @@ const EmbedPage = () => {
   const [playerPaused, setPlayerPaused] = useState(() => !config.autoplay)
   const [currentState, setCurrentState] = useState<EmbedPlayerState>(EMBED_PLAYER_STATE.UNSTARTED)
 
-  const liveControlRef = useRef<EmbedLiveControl>({
-    muted: config.mute,
-    ...(config.volume !== undefined ? { volume: config.volume } : {}),
-    ...(config.playbackRate !== undefined ? { playbackRate: config.playbackRate } : {}),
-    ...(config.quality !== undefined ? { quality: config.quality } : {}),
-    desiredPlaying: config.autoplay,
-  })
+  const liveControlRef = useRef<EmbedLiveControl>(liveControlFromConfig(config))
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const controllerRef = useRef<EmbedControllerHandle | undefined>(undefined)
   const bridgeRef = useRef<ReturnType<typeof createEmbedApiBridge> | undefined>(undefined)
+  const endedByEndAtRef = useRef(false)
+  const errorEmittedKeyRef = useRef<string | undefined>(undefined)
 
   useEffect(() => {
     const nextQueue = createInitialQueueState(routeKey, config)
-    liveControlRef.current = {
-      muted: config.mute,
-      ...(config.volume !== undefined ? { volume: config.volume } : {}),
-      ...(config.playbackRate !== undefined ? { playbackRate: config.playbackRate } : {}),
-      ...(config.quality !== undefined ? { quality: config.quality } : {}),
-      desiredPlaying: config.autoplay,
-    }
+    liveControlRef.current = liveControlFromConfig(config)
+    endedByEndAtRef.current = false
+    errorEmittedKeyRef.current = undefined
     setQueueState(nextQueue)
     setLoop(config.loop)
     setShuffle(false)
@@ -278,18 +282,21 @@ const EmbedPage = () => {
     const prevBodyMargin = bodyStyle.margin
     const prevDocBg = docStyle.background
     const prevBodyBg = bodyStyle.background
+    const prevColorScheme = docStyle.colorScheme
     const bg = config.background === 'transparent' ? 'transparent' : '#000'
     docStyle.overflow = 'hidden'
     bodyStyle.overflow = 'hidden'
     bodyStyle.margin = '0'
     docStyle.background = bg
     bodyStyle.background = bg
+    if (config.background === 'transparent') docStyle.colorScheme = 'normal'
     return () => {
       docStyle.overflow = prevDocOverflow
       bodyStyle.overflow = prevBodyOverflow
       bodyStyle.margin = prevBodyMargin
       docStyle.background = prevDocBg
       bodyStyle.background = prevBodyBg
+      docStyle.colorScheme = prevColorScheme
     }
   }, [config.background])
 
@@ -308,17 +315,18 @@ const EmbedPage = () => {
       const foundIndex = prev.videoId ? items.indexOf(prev.videoId) : -1
       const targetIndex = foundIndex >= 0
         ? foundIndex
-        : config.index !== undefined
-          ? Math.min(items.length - 1, Math.max(0, config.index - 1))
+        : prev.pendingListIndex !== undefined
+          ? Math.min(items.length - 1, Math.max(0, prev.pendingListIndex))
           : 0
       return {
         ...prev,
         items,
         index: targetIndex,
+        pendingListIndex: undefined,
         videoId: prev.videoId ?? items[targetIndex],
       }
     })
-  }, [playlistData, config.index])
+  }, [playlistData])
 
   const activeVideoId = queueState.videoId
   const [{ data: watchData, fetching: watchFetching }] = useQuery({
@@ -338,21 +346,34 @@ const EmbedPage = () => {
     if (!playlistInfo || !playlistItems || playlistItems.length === 0) return
     setQueueState((prev) => {
       if (!prev.listId || prev.items.length > 0) return prev
-      const index = playlistInfo.currentIndex ?? (prev.videoId ? Math.max(0, playlistItems.indexOf(prev.videoId)) : 0)
+      const index = prev.pendingListIndex !== undefined
+        ? Math.min(playlistItems.length - 1, Math.max(0, prev.pendingListIndex))
+        : (playlistInfo.currentIndex ?? (prev.videoId ? Math.max(0, playlistItems.indexOf(prev.videoId)) : 0))
       return {
         ...prev,
         items: playlistItems,
         index,
+        pendingListIndex: undefined,
+        videoId: prev.videoId ?? playlistItems[index],
       }
     })
   }, [watch?.playlist])
 
-  useDocumentTitle(watch?.title ?? undefined)
+  useEffect(() => {
+    if (config.chromeless || !watch?.title) return
+    const prev = document.title
+    document.title = `${watch.title} - FTube`
+    return () => {
+      document.title = prev
+    }
+  }, [config.chromeless, watch?.title])
 
   useEffect(() => {
+    endedByEndAtRef.current = false
+    errorEmittedKeyRef.current = undefined
     setPosterTier('maxres')
     setFatalError(undefined)
-  }, [activeVideoId])
+  }, [activeVideoId, queueState.loadNonce])
 
   const missingVideo = !activeVideoId && !playlistFetching && (!queueState.listId || Boolean(playlistError) || queueState.items.length === 0)
 
@@ -364,6 +385,8 @@ const EmbedPage = () => {
   const channelHref = watch?.channel?.id ? `${hostOrigin}/channel/${encodeURIComponent(watch.channel.id)}` : undefined
 
   const playAtQueueIndex = useCallback((nextIndex: number) => {
+    endedByEndAtRef.current = false
+    errorEmittedKeyRef.current = undefined
     setQueueState((prev) => {
       const targetId = prev.items[nextIndex]
       if (!targetId) return prev
@@ -372,10 +395,12 @@ const EmbedPage = () => {
       return {
         ...prev,
         index: nextIndex,
+        pendingListIndex: undefined,
         videoId: targetId,
         startAt: 0,
         endAt: undefined,
         cued: false,
+        loadNonce: prev.loadNonce + 1,
       }
     })
     setFatalError(undefined)
@@ -446,7 +471,7 @@ const EmbedPage = () => {
     const live = liveControlRef.current
     const hasVideo = Boolean(stateSnap.activeVideoId)
     const duration = video && Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0
-    const currentTime = video && Number.isFinite(video.currentTime)
+    const currentTime = video && video.readyState >= 1 && Number.isFinite(video.currentTime)
       ? video.currentTime
       : (live.pendingSeek ?? stateSnap.queueState.startAt ?? 0)
     const bufferedEnd = video && video.buffered.length > 0 ? video.buffered.end(video.buffered.length - 1) : 0
@@ -467,7 +492,7 @@ const EmbedPage = () => {
       loading: !video || video.readyState < 1,
       buffering: Boolean(video && !video.paused && !video.ended && video.readyState < 3),
       seeking: Boolean(video?.seeking),
-      ended: Boolean(video?.ended),
+      ended: Boolean(video?.ended || endedByEndAtRef.current),
       paused: video ? video.paused : true,
       currentTime,
       hasFrame: Boolean(video && video.readyState >= 2),
@@ -501,6 +526,7 @@ const EmbedPage = () => {
   }, [])
 
   const startPlayback = useCallback(() => {
+    endedByEndAtRef.current = false
     liveControlRef.current.desiredPlaying = true
     setQueueState(prev => ({ ...prev, cued: false }))
     setStarted(true)
@@ -511,6 +537,14 @@ const EmbedPage = () => {
       }
       void video.play().catch(() => {})
     }
+  }, [])
+
+  const emitErrorOnce = useCallback((code: EmbedErrorCode) => {
+    const snap = latestRef.current
+    const key = `${snap.activeVideoId ?? ''}:${snap.queueState.loadNonce}`
+    if (errorEmittedKeyRef.current === key) return
+    errorEmittedKeyRef.current = key
+    bridgeRef.current?.notifyError(code)
   }, [])
 
   useEffect(() => {
@@ -529,6 +563,7 @@ const EmbedPage = () => {
           videoRef.current?.pause()
         },
         stopVideo: () => {
+          endedByEndAtRef.current = false
           liveControlRef.current.desiredPlaying = false
           const video = videoRef.current
           if (video) {
@@ -540,6 +575,9 @@ const EmbedPage = () => {
         },
         seekTo: (seconds) => {
           const clamped = Math.max(0, seconds)
+          if (clamped < (latestRef.current.queueState.endAt ?? Infinity) - 0.1) {
+            endedByEndAtRef.current = false
+          }
           const video = videoRef.current
           if (video && video.readyState >= 1) {
             video.currentTime = clamped
@@ -565,7 +603,7 @@ const EmbedPage = () => {
           bridgeRef.current?.notifyInfo({ volume: Math.round(normalized * 100) })
         },
         setPlaybackRate: (rate) => {
-          const clamped = Math.min(4, Math.max(0.25, rate))
+          const clamped = clampEmbedPlaybackRate(rate)
           liveControlRef.current.playbackRate = clamped
           const video = videoRef.current
           if (video) {
@@ -588,6 +626,8 @@ const EmbedPage = () => {
           if (index >= 0 && index < items.length) latestRef.current.playAtQueueIndex(index)
         },
         loadVideoById: ({ videoId, startSeconds, endSeconds, suggestedQuality }) => {
+          endedByEndAtRef.current = false
+          errorEmittedKeyRef.current = undefined
           liveControlRef.current.desiredPlaying = true
           liveControlRef.current.pendingSeek = startSeconds !== undefined ? Math.max(0, startSeconds) : undefined
           if (suggestedQuality !== undefined) liveControlRef.current.quality = suggestedQuality
@@ -598,6 +638,7 @@ const EmbedPage = () => {
             ...prev,
             items: [videoId],
             index: 0,
+            pendingListIndex: undefined,
             videoId,
             listId: undefined,
             startAt: startSeconds !== undefined ? Math.max(0, startSeconds) : undefined,
@@ -607,6 +648,8 @@ const EmbedPage = () => {
           }))
         },
         cueVideoById: ({ videoId, startSeconds, endSeconds, suggestedQuality }) => {
+          endedByEndAtRef.current = false
+          errorEmittedKeyRef.current = undefined
           liveControlRef.current.desiredPlaying = false
           liveControlRef.current.pendingSeek = startSeconds !== undefined ? Math.max(0, startSeconds) : undefined
           if (suggestedQuality !== undefined) liveControlRef.current.quality = suggestedQuality
@@ -617,6 +660,7 @@ const EmbedPage = () => {
             ...prev,
             items: [videoId],
             index: 0,
+            pendingListIndex: undefined,
             videoId,
             listId: undefined,
             startAt: startSeconds !== undefined ? Math.max(0, startSeconds) : undefined,
@@ -627,8 +671,12 @@ const EmbedPage = () => {
           bridgeRef.current?.notifyStateChange(EMBED_PLAYER_STATE.CUED)
         },
         loadPlaylist: ({ list, playlist, index, startSeconds }) => {
+          endedByEndAtRef.current = false
+          errorEmittedKeyRef.current = undefined
           const items = playlist ?? []
-          const safeIndex = items.length > 0 ? Math.min(items.length - 1, Math.max(0, index ?? 0)) : 0
+          const requestedIndex = index !== undefined ? Math.max(0, Math.trunc(index)) : 0
+          const safeIndex = items.length > 0 ? Math.min(items.length - 1, requestedIndex) : 0
+          const pendingListIndex = items.length === 0 && list ? requestedIndex : undefined
           liveControlRef.current.desiredPlaying = true
           liveControlRef.current.pendingSeek = startSeconds !== undefined ? Math.max(0, startSeconds) : undefined
           setFatalError(undefined)
@@ -638,6 +686,7 @@ const EmbedPage = () => {
             ...prev,
             items,
             index: safeIndex,
+            ...(pendingListIndex !== undefined ? { pendingListIndex } : {}),
             videoId: items[safeIndex],
             listId: list,
             startAt: startSeconds !== undefined ? Math.max(0, startSeconds) : undefined,
@@ -647,8 +696,12 @@ const EmbedPage = () => {
           }))
         },
         cuePlaylist: ({ list, playlist, index, startSeconds }) => {
+          endedByEndAtRef.current = false
+          errorEmittedKeyRef.current = undefined
           const items = playlist ?? []
-          const safeIndex = items.length > 0 ? Math.min(items.length - 1, Math.max(0, index ?? 0)) : 0
+          const requestedIndex = index !== undefined ? Math.max(0, Math.trunc(index)) : 0
+          const safeIndex = items.length > 0 ? Math.min(items.length - 1, requestedIndex) : 0
+          const pendingListIndex = items.length === 0 && list ? requestedIndex : undefined
           liveControlRef.current.desiredPlaying = false
           liveControlRef.current.pendingSeek = startSeconds !== undefined ? Math.max(0, startSeconds) : undefined
           setFatalError(undefined)
@@ -658,6 +711,7 @@ const EmbedPage = () => {
             ...prev,
             items,
             index: safeIndex,
+            ...(pendingListIndex !== undefined ? { pendingListIndex } : {}),
             videoId: items[safeIndex],
             listId: list,
             startAt: startSeconds !== undefined ? Math.max(0, startSeconds) : undefined,
@@ -697,13 +751,13 @@ const EmbedPage = () => {
   useEffect(() => {
     if (!watch?.unavailableText) return
     setFatalError(watch.unavailableText)
-    bridgeRef.current?.notifyError(EMBED_ERROR_CODE.NOT_FOUND)
-  }, [watch?.unavailableText, config.enableJsApi])
+    emitErrorOnce(EMBED_ERROR_CODE.NOT_FOUND)
+  }, [watch?.unavailableText, activeVideoId, queueState.loadNonce, config.enableJsApi, emitErrorOnce])
 
   useEffect(() => {
     if (!missingVideo) return
-    bridgeRef.current?.notifyError(EMBED_ERROR_CODE.INVALID_PARAM)
-  }, [missingVideo, config.enableJsApi])
+    emitErrorOnce(EMBED_ERROR_CODE.INVALID_PARAM)
+  }, [missingVideo, queueState.loadNonce, config.enableJsApi, emitErrorOnce])
 
   const bindVideoElement = useCallback((video: HTMLVideoElement | null) => {
     videoRef.current = video
@@ -722,9 +776,12 @@ const EmbedPage = () => {
     }
     const syncState = () => {
       if (!videoEl.paused) {
+        endedByEndAtRef.current = false
         setQueueState(prev => (prev.cued ? { ...prev, cued: false } : prev))
+      } else if (videoEl.seeking && videoEl.currentTime < (latestRef.current.queueState.endAt ?? Infinity) - 0.1) {
+        endedByEndAtRef.current = false
       }
-      setPlayerPaused(videoEl.paused || videoEl.ended)
+      setPlayerPaused(videoEl.paused || videoEl.ended || endedByEndAtRef.current)
       const nextState = readApiInfo().playerState
       setCurrentState(nextState)
       bridgeRef.current?.notifyStateChange(nextState)
@@ -757,8 +814,8 @@ const EmbedPage = () => {
 
   const onFatalError = useCallback((code: EmbedErrorCode, message: string) => {
     setFatalError(message)
-    bridgeRef.current?.notifyError(code)
-  }, [])
+    emitErrorOnce(code)
+  }, [emitErrorOnce])
 
   const onControllerReady = useCallback((handle: EmbedControllerHandle | undefined) => {
     controllerRef.current = handle
@@ -767,9 +824,12 @@ const EmbedPage = () => {
 
   const onEndReached = useCallback(() => {
     if (latestRef.current.onNextVideo) {
+      endedByEndAtRef.current = false
       latestRef.current.onNextVideo()
       return
     }
+    endedByEndAtRef.current = true
+    setPlayerPaused(true)
     setCurrentState(EMBED_PLAYER_STATE.ENDED)
     bridgeRef.current?.notifyStateChange(EMBED_PLAYER_STATE.ENDED)
   }, [])
@@ -858,7 +918,7 @@ const EmbedPage = () => {
                 </button>
               </div>
             )
-            : fatalError && !started
+            : fatalError
               ? (config.chromeless ? undefined : <div className='embed-status' data-embed-status='true'>{fatalError}</div>)
               : (
                 <>
