@@ -192,6 +192,7 @@ export const ShortsTile = ({ short }: { short: VideoCardData }) => {
             <HoverPreview
               videoId={short.id}
               href={href}
+              thumbnail={short.thumbnail}
               playerParams={playerParams}
               carryTime={false}
               linkState={state}

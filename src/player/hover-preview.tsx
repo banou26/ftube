@@ -32,6 +32,9 @@ let activeToken = 0
 const PREVIEW_MAX_HEIGHT = 360
 const PREVIEW_BUFFER_GOAL = 10
 
+// tiny 1x1 transparent GIF fallback so Firefox media.contextmenu.video-overlay-detection treats the link surface as an image
+const FALLBACK_SURFACE_IMG = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+
 // carried between previews and deliberately NOT persisted: a feed may never start talking on its own
 let preferMuted = true
 
@@ -122,6 +125,17 @@ export const hoverPreviewStyle = css`
     inset: 0;
     z-index: 2;
     display: block;
+  }
+
+  /* Invisible image filling the link keeps Firefox's ContextMenuChild in the image+link branch instead of piercing to <video>. */
+  .preview-surface-img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0;
+    user-select: none;
+    -webkit-user-drag: none;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -509,9 +523,10 @@ export const HoverPreviewScrubber = (
  * watch page is read with, as youtube.com reads its own.
  */
 export const HoverPreview = (
-  { videoId, href, playerParams, carryTime = true, linkState, immediate = false, onFail }: {
+  { videoId, href, thumbnail, playerParams, carryTime = true, linkState, immediate = false, onFail }: {
     videoId: string
     href: string
+    thumbnail?: string
     playerParams?: string
     carryTime?: boolean
     linkState?: unknown
@@ -524,6 +539,7 @@ export const HoverPreview = (
   const videoRef = useRef<HTMLVideoElement>(null)
   const onFailRef = useRef(onFail)
   onFailRef.current = onFail
+  const [surfaceImgFailed, setSurfaceImgFailed] = useState(false)
   const [time, setTime] = useState(0)
   const [buffered, setBuffered] = useState(0)
   const [ready, setReady] = useState(false)
@@ -538,6 +554,12 @@ export const HoverPreview = (
   const [scrub, setScrub] = useState<{ ratio: number, width: number, height: number } | undefined>()
   const tokenRef = useRef(0)
   const forceMuteRef = useRef<(() => void) | undefined>(undefined)
+
+  useEffect(() => {
+    setSurfaceImgFailed(false)
+  }, [thumbnail])
+
+  const surfaceImgSrc = thumbnail && !surfaceImgFailed ? thumbnail : FALLBACK_SURFACE_IMG
 
   useEffect(() => {
     const video = videoRef.current
@@ -748,7 +770,17 @@ export const HoverPreview = (
             tabIndex={-1}
             aria-hidden='true'
             onClick={openAtTime}
-          />
+          >
+            <img
+              className='preview-surface-img'
+              src={surfaceImgSrc}
+              alt=''
+              draggable={false}
+              onError={() => {
+                if (surfaceImgSrc !== FALLBACK_SURFACE_IMG) setSurfaceImgFailed(true)
+              }}
+            />
+          </Link>
         )
         : undefined}
       {scrubFrame

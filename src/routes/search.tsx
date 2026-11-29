@@ -857,7 +857,7 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
           )
           : undefined}
         {preview.active && playerParams
-          ? <HoverPreview videoId={row.id} href={watchHref} playerParams={playerParams} immediate={preview.keyboardActive} />
+          ? <HoverPreview videoId={row.id} href={watchHref} thumbnail={row.thumbnail} playerParams={playerParams} immediate={preview.keyboardActive} />
           : undefined}
       </div>
       <div className='info'>

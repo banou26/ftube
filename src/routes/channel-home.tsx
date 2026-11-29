@@ -489,7 +489,7 @@ const FeaturedVideo = ({ featured }: { featured: Featured }) => {
           )
           : undefined}
         {preview.active && playerParams
-          ? <HoverPreview videoId={featured.id} href={watchHref} playerParams={playerParams} immediate={preview.keyboardActive} />
+          ? <HoverPreview videoId={featured.id} href={watchHref} thumbnail={featured.thumbnail} playerParams={playerParams} immediate={preview.keyboardActive} />
           : undefined}
       </div>
       <div className='featured-text'>

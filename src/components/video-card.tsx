@@ -922,6 +922,7 @@ export const VideoCard = (
             <HoverPreview
               videoId={video.id}
               href={watchHref}
+              thumbnail={video.thumbnail}
               playerParams={playerParams}
               carryTime={!carouselShort}
               immediate={preview.keyboardActive}

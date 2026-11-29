@@ -985,28 +985,37 @@ test('makes hover preview video non-interactive so card link handles clicks whil
     const videoEl = document.querySelector('article.result [data-painted] video') as HTMLVideoElement | null
     const rootEl = document.querySelector('article.result [data-painted]') as HTMLElement | null
     const linkEl = document.querySelector('article.result [data-painted] a.preview-surface-link') as HTMLAnchorElement | null
+    const imgEl = document.querySelector('article.result [data-painted] img.preview-surface-img') as HTMLImageElement | null
     const scrubberEl = document.querySelector('article.result [data-painted] .scrubber') as HTMLElement | null
+    const top = stack[0] as HTMLElement | undefined
+    const topLink = top?.closest('a.preview-surface-link') as HTMLAnchorElement | null
     return {
-      topTag: stack[0]?.tagName ?? null,
-      topClass: stack[0]?.className ?? null,
-      topHref: (stack[0] as HTMLAnchorElement | undefined)?.getAttribute('href') ?? null,
+      topTag: top?.tagName ?? null,
+      topClass: top?.className ?? null,
+      topLinkClass: topLink?.className ?? null,
+      topHref: topLink?.getAttribute('href') ?? null,
+      imgHasSrc: Boolean(imgEl && (imgEl.currentSrc || imgEl.getAttribute('src'))),
       containsVideo: stack.some(el => el.tagName === 'VIDEO'),
       rootPointerEvents: rootEl ? getComputedStyle(rootEl).pointerEvents : null,
       videoPointerEvents: videoEl ? getComputedStyle(videoEl).pointerEvents : null,
       linkPointerEvents: linkEl ? getComputedStyle(linkEl).pointerEvents : null,
+      imgPointerEvents: imgEl ? getComputedStyle(imgEl).pointerEvents : null,
       scrubberPointerEvents: scrubberEl ? getComputedStyle(scrubberEl).pointerEvents : null,
       disablePiP: videoEl?.disablePictureInPicture ?? false,
       disableRemote: videoEl?.disableRemotePlayback ?? false,
     }
   }, { x: cx, y: cy })
 
-  expect(hitCheck.topTag).toBe('A')
-  expect(hitCheck.topClass).toContain('preview-surface-link')
+  expect(hitCheck.topTag).toBe('IMG')
+  expect(hitCheck.topClass).toContain('preview-surface-img')
+  expect(hitCheck.topLinkClass).toContain('preview-surface-link')
   expect(hitCheck.topHref).toBe('/watch?v=dockvid0001')
+  expect(hitCheck.imgHasSrc).toBe(true)
   expect(hitCheck.containsVideo).toBe(false)
   expect(hitCheck.rootPointerEvents).toBe('none')
   expect(hitCheck.videoPointerEvents).toBe('none')
   expect(hitCheck.linkPointerEvents).toBe('auto')
+  expect(hitCheck.imgPointerEvents).toBe('auto')
   expect(hitCheck.scrubberPointerEvents).toBe('auto')
   expect(hitCheck.disablePiP).toBe(true)
   expect(hitCheck.disableRemote).toBe(true)
@@ -1017,7 +1026,7 @@ test('makes hover preview video non-interactive so card link handles clicks whil
   const barBox = (await scrubber.boundingBox())!
   expect(barBox.height).toBeLessThanOrEqual(20)
 
-  // Right-click target over center, upper-left, and just above the bottom scrubber hits the link, never <video> or .scrubber.
+  // Right-click target over center, upper-left, and just above the bottom scrubber hits IMG.preview-surface-img inside the link (preventing Firefox video-overlay piercing), never <video> or .scrubber.
   const samplePoints = [
     { x: cx, y: cy },
     { x: Math.round(thumbBox.x + thumbBox.width * 0.25), y: Math.round(thumbBox.y + thumbBox.height * 0.25) },
@@ -1026,19 +1035,29 @@ test('makes hover preview video non-interactive so card link handles clicks whil
   for (const point of samplePoints) {
     const contextTarget = await page.evaluate(({ x, y }) => {
       let seenTag: string | null = null
+      let seenClass: string | null = null
       let seenHref: string | null = null
+      let hasValidSrc = false
       document.addEventListener('contextmenu', (e) => {
         e.preventDefault()
         const t = e.target as HTMLElement | null
         seenTag = t?.tagName ?? null
-        seenHref = t?.getAttribute('href') ?? null
+        seenClass = t?.className ?? null
+        seenHref = t?.closest('a.preview-surface-link')?.getAttribute('href') ?? null
+        hasValidSrc = t instanceof HTMLImageElement && Boolean(t.currentSrc || t.getAttribute('src'))
       }, { once: true })
       const stack = document.elementsFromPoint(x, y)
       const top = stack[0]
       top?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: x, clientY: y }))
-      return { seenTag, seenHref, containsVideo: stack.some(el => el.tagName === 'VIDEO') }
+      return { seenTag, seenClass, seenHref, hasValidSrc, containsVideo: stack.some(el => el.tagName === 'VIDEO') }
     }, point)
-    expect(contextTarget).toEqual({ seenTag: 'A', seenHref: '/watch?v=dockvid0001', containsVideo: false })
+    expect(contextTarget).toEqual({
+      seenTag: 'IMG',
+      seenClass: 'preview-surface-img',
+      seenHref: '/watch?v=dockvid0001',
+      hasValidSrc: true,
+      containsVideo: false,
+    })
   }
 
   // Bottom scrubber stays interactive above the surface link and seeks cleanly.
@@ -1093,18 +1112,23 @@ test('keeps playing preview <video> non-interactive across Home VideoCard, Short
       const stack = document.elementsFromPoint(x, y)
       const videoEl = stack.find(el => el.tagName === 'VIDEO') ?? null
       const top = stack[0] as HTMLElement | undefined
+      const topLink = top?.closest('a.preview-surface-link') as HTMLAnchorElement | null
       return {
         topTag: top?.tagName ?? null,
         topClass: top?.className ?? null,
-        topHref: top?.getAttribute('href') ?? null,
+        topLinkClass: topLink?.className ?? null,
+        topHref: topLink?.getAttribute('href') ?? null,
+        hasValidSrc: top instanceof HTMLImageElement && Boolean(top.currentSrc || top.getAttribute('src')),
         hasVideoInStack: Boolean(videoEl),
       }
     }, { x: Math.round(wrapBox.x + wrapBox.width / 2), y: Math.round(wrapBox.y + wrapBox.height / 2) })
 
-    expect(hit.topTag).toBe('A')
-    expect(hit.topClass).toContain('preview-surface-link')
+    expect(hit.topTag).toBe('IMG')
+    expect(hit.topClass).toContain('preview-surface-img')
+    expect(hit.topLinkClass).toContain('preview-surface-link')
     if (typeof surface.expectedHref === 'string') expect(hit.topHref).toBe(surface.expectedHref)
     else expect(hit.topHref).toMatch(surface.expectedHref)
+    expect(hit.hasValidSrc).toBe(true)
     expect(hit.hasVideoInStack).toBe(false)
     expect(await video.evaluate(el => (el as HTMLVideoElement).inert)).toBe(true)
 
