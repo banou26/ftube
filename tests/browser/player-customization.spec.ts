@@ -17,6 +17,46 @@ const openPlayerTab = async (page: import('@playwright/test').Page) => {
   return page.getByRole('region', { name: 'Player customization' })
 }
 
+const openGearMenu = async (section: import('@playwright/test').Locator) => {
+  const details = section.locator('[data-setting-target="player-menu-items"]')
+  if ((await details.getAttribute('open')) === null) {
+    await details.locator('> summary').click()
+  }
+  await expect(details).toHaveAttribute('open', '')
+  return details
+}
+
+const openAddControls = async (section: import('@playwright/test').Locator) => {
+  const details = section.locator('[data-add-controls]')
+  if ((await details.getAttribute('open')) === null) {
+    await details.locator('> summary').click()
+  }
+  await expect(details).toHaveAttribute('open', '')
+  return details
+}
+
+const runRowAction = async (
+  page: import('@playwright/test').Page,
+  section: import('@playwright/test').Locator,
+  controlLabel: string,
+  actionLabel: string,
+) => {
+  await section.getByRole('button', { name: `Actions for ${controlLabel}`, exact: true }).click()
+  const menu = page.getByRole('menu', { name: `${controlLabel} actions`, exact: true })
+  await expect(menu).toBeVisible()
+  await menu.getByRole('menuitem', { name: actionLabel, exact: true }).click()
+}
+
+const readListIds = (section: import('@playwright/test').Locator, side: 'left' | 'right') =>
+  section.locator(`[data-bar-side="${side}"] [data-bar-control-row]`).evaluateAll(
+    els => els.map(el => (el as HTMLElement).dataset.barControlRow ?? ''),
+  )
+
+const readPreviewIds = (section: import('@playwright/test').Locator, side: 'left' | 'right') =>
+  section.locator(`[data-preview-side="${side}"] [data-preview-control]`).evaluateAll(
+    els => els.map(el => (el as HTMLElement).dataset.previewControl ?? ''),
+  )
+
 const mountPlayerHarness = async (page: import('@playwright/test').Page, width = 900) => {
   await page.goto('/privacy')
   await page.evaluate(async ([path, harnessWidth]) => {
@@ -28,17 +68,44 @@ const mountPlayerHarness = async (page: import('@playwright/test').Page, width =
   return player
 }
 
-test('keeps general appearance in the first tab and places player customization in the second tab', async ({ page }) => {
+test('keeps general appearance in the first tab and renders flat visible lists, collapsed gear disclosure, and preview in Player tab', async ({ page }) => {
   const section = await openPlayerTab(page)
-  await expect(section.getByRole('group', { name: 'Left side player controls' })).toBeVisible()
-  await expect(section.getByRole('group', { name: 'Right side player controls' })).toBeVisible()
-  await expect(section.getByRole('group', { name: 'Player settings menu items' })).toBeVisible()
+
+  // Player preview + Show most replayed moments sit at the top
+  const preview = section.getByLabel('Player bar preview', { exact: true })
+  const replayToggle = section.getByRole('checkbox', { name: 'Show most replayed moments', exact: true })
+  await expect(preview).toBeVisible()
+  await expect(replayToggle).toBeChecked()
+  const [previewBox, replayBox] = [await preview.boundingBox(), await replayToggle.boundingBox()]
+  expect(previewBox).toBeTruthy()
+  expect(replayBox).toBeTruthy()
+  expect(replayBox!.y).toBeGreaterThanOrEqual(previewBox!.y + previewBox!.height - 2)
+  await expect(preview.locator('[data-replay-profile]')).toBeVisible()
+  await replayToggle.uncheck()
+  await expect(preview.locator('[data-replay-profile]')).toHaveCount(0)
+  await replayToggle.check()
+  await expect(preview.locator('[data-replay-profile]')).toBeVisible()
+
+  // Flat visible-only Left side & Right side groups have no row checkboxes or Add a control when none hidden
+  const leftGroup = section.getByRole('group', { name: 'Left side player controls', exact: true })
+  const rightGroup = section.getByRole('group', { name: 'Right side player controls', exact: true })
+  await expect(leftGroup).toBeVisible()
+  await expect(rightGroup).toBeVisible()
+  await expect(leftGroup.locator('input[type="checkbox"]')).toHaveCount(0)
+  await expect(rightGroup.locator('input[type="checkbox"]')).toHaveCount(0)
+  await expect(section.locator('[data-add-controls]')).toHaveCount(0)
+
+  // Show in gear menu starts collapsed with accurate "11 of 11 shown" count; Fullscreen row stays preserved
+  const gearDetails = section.locator('[data-setting-target="player-menu-items"]')
+  await expect(gearDetails).not.toHaveAttribute('open', '')
+  await expect(gearDetails.locator('[data-gear-count]')).toHaveText('11 of 11 shown')
+  await expect(section.getByRole('checkbox', { name: 'Show fullscreen action buttons', exact: true })).toBeChecked()
 
   await page.reload()
   await expect(page.getByRole('tab', { name: 'Player', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('region', { name: 'Player customization' })).toBeVisible()
 
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 844 })
     await expect.poll(
       () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
@@ -52,38 +119,86 @@ test('keeps general appearance in the first tab and places player customization 
   await expect(page.locator('#custom-appearance')).toBeVisible()
 })
 
-test('customizes main bar control visibility, order across sides, settings menu entries, and resets cleanly', async ({ page }) => {
+test('customizes controls via row menus, mouse drag, Add a control restore, collapsed gear menu, real player harness, and Reset player settings', async ({ page }) => {
   test.setTimeout(90_000)
   const section = await openPlayerTab(page)
 
-  // Hide Next, Autoplay, and Theater mode
-  await section.getByRole('checkbox', { name: 'Show Next in player bar' }).uncheck()
-  await section.getByRole('checkbox', { name: 'Show Autoplay in player bar' }).uncheck()
-  await section.getByRole('checkbox', { name: 'Show Theater mode in player bar' }).uncheck()
+  // Boundary disabled state inside row Menu (Play / Pause cannot move up)
+  await section.getByRole('button', { name: 'Actions for Play / Pause', exact: true }).click()
+  const playMenu = page.getByRole('menu', { name: 'Play / Pause actions', exact: true })
+  await expect(playMenu.getByRole('menuitem', { name: 'Move up', exact: true })).toHaveAttribute('aria-disabled', 'true')
+  await page.keyboard.press('Escape')
 
-  // Reorder left side via button controls: move Chapter before Time
-  await section.getByRole('button', { name: 'Move Chapter earlier' }).click()
+  // Hide Next, Volume, Autoplay, and Theater mode from row menus; Add a control appears collapsed
+  await runRowAction(page, section, 'Next', 'Hide from bar')
+  await runRowAction(page, section, 'Volume', 'Hide from bar')
+  await runRowAction(page, section, 'Autoplay', 'Hide from bar')
+  await runRowAction(page, section, 'Theater mode', 'Hide from bar')
 
-  // Move Volume to the right side via button and Settings to the end of the left side via drag-and-drop
-  await section.getByRole('button', { name: 'Move Volume to right side' }).click()
-  const settingsRow = section.locator('[data-bar-control-row="settings"]')
-  const timeRow = section.locator('[data-bar-control-row="time"]')
-  const timeBox = await timeRow.boundingBox()
-  await settingsRow.dragTo(timeRow, { targetPosition: { x: 24, y: (timeBox?.height ?? 36) - 4 } })
+  expect(await readListIds(section, 'left')).toEqual(['play', 'time', 'chapter'])
+  expect(await readListIds(section, 'right')).toEqual(['captions', 'settings', 'pip', 'fullscreen'])
+  expect(await readPreviewIds(section, 'left')).toEqual(['play', 'time', 'chapter'])
+  expect(await readPreviewIds(section, 'right')).toEqual(['captions', 'settings', 'pip', 'fullscreen'])
 
-  // Hide Ambient mode, Annotations, Playback speed, and Customize shortcut from player settings menu
-  await section.getByRole('checkbox', { name: 'Show Ambient mode in settings menu' }).uncheck()
-  await section.getByRole('checkbox', { name: 'Show Annotations in settings menu' }).uncheck()
-  await section.getByRole('checkbox', { name: 'Show Playback speed in settings menu' }).uncheck()
-  await section.getByRole('checkbox', { name: 'Show Customize shortcut in settings menu' }).uncheck()
+  const addDetails = section.locator('[data-add-controls]')
+  await expect(addDetails).toBeVisible()
+  await expect(addDetails).not.toHaveAttribute('open', '')
 
+  // Reorder via row menu: move Chapter before Time, then restore Volume to confirm it remembers Left mid-position
+  await runRowAction(page, section, 'Chapter', 'Move up')
+  expect(await readListIds(section, 'left')).toEqual(['play', 'chapter', 'time'])
+  await openAddControls(section)
+  await addDetails.getByRole('button', { name: 'Add Volume', exact: true }).click()
+  expect(await readListIds(section, 'left')).toEqual(['play', 'volume', 'chapter', 'time'])
+  expect(await readPreviewIds(section, 'left')).toEqual(['play', 'volume', 'chapter', 'time'])
+
+  // Move Volume to right side via row menu
+  await runRowAction(page, section, 'Volume', 'Move to right')
+  expect(await readListIds(section, 'left')).toEqual(['play', 'chapter', 'time'])
+  expect(await readListIds(section, 'right')).toEqual(['captions', 'settings', 'pip', 'fullscreen', 'volume'])
+
+  // Mouse pointer drag Settings handle onto lower half of Time shows drop-edge='after' and updates bar + preview
+  const settingsHandle = (await section.locator('[data-drag-handle="settings"]').boundingBox())!
+  const timeRowBox = (await section.locator('[data-bar-control-row="time"]').boundingBox())!
+  await page.mouse.move(settingsHandle.x + settingsHandle.width / 2, settingsHandle.y + settingsHandle.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(timeRowBox.x + timeRowBox.width / 2, timeRowBox.y + timeRowBox.height * 0.78, { steps: 10 })
+  await expect(section.locator('[data-bar-control-row="time"]')).toHaveAttribute('data-drop-edge', 'after')
+  await page.mouse.up()
+
+  expect(await readListIds(section, 'left')).toEqual(['play', 'chapter', 'time', 'settings'])
+  expect(await readListIds(section, 'right')).toEqual(['captions', 'pip', 'fullscreen', 'volume'])
+  expect(await readPreviewIds(section, 'left')).toEqual(['play', 'chapter', 'time', 'settings'])
+  expect(await readPreviewIds(section, 'right')).toEqual(['captions', 'pip', 'fullscreen', 'volume'])
+
+  // Open Show in gear menu, hide 4 entries -> count becomes "7 of 11 shown" and preview gear popover reflects changes
+  const gearDetails = await openGearMenu(section)
+  await gearDetails.getByRole('checkbox', { name: 'Show Ambient mode in settings menu' }).uncheck()
+  await gearDetails.getByRole('checkbox', { name: 'Show Annotations in settings menu' }).uncheck()
+  await gearDetails.getByRole('checkbox', { name: 'Show Playback speed in settings menu' }).uncheck()
+  await gearDetails.getByRole('checkbox', { name: 'Show Customize shortcut in settings menu' }).uncheck()
+  await expect(gearDetails.locator('[data-gear-count]')).toHaveText('7 of 11 shown')
+
+  await section.getByRole('button', { name: 'Preview gear menu', exact: true }).click()
+  const previewPopover = section.locator('[data-preview-gear-menu]')
+  await expect(previewPopover).toBeVisible()
+  await expect(previewPopover).toContainText('Stable Volume')
+  await expect(previewPopover).toContainText('Quality')
+  await expect(previewPopover).not.toContainText('Ambient mode')
+  await expect(previewPopover).not.toContainText('Playback speed')
+  await expect(previewPopover).not.toContainText('Customize')
+  await page.keyboard.press('Escape')
+  await expect(previewPopover).toHaveCount(0)
+
+  // Reload preserves custom lists, collapsed Show in gear menu with "7 of 11 shown", and collapsed Add a control
   await page.reload()
   const reloadedSection = page.getByRole('region', { name: 'Player customization' })
-  await expect(reloadedSection.getByRole('checkbox', { name: 'Show Autoplay in player bar' })).not.toBeChecked()
-  await expect(reloadedSection.getByRole('checkbox', { name: 'Show Playback speed in settings menu' })).not.toBeChecked()
-  await expect(reloadedSection.getByRole('checkbox', { name: 'Show Customize shortcut in settings menu' })).not.toBeChecked()
+  await expect(reloadedSection.locator('[data-gear-count]')).toHaveText('7 of 11 shown')
+  await expect(reloadedSection.locator('[data-add-controls]')).not.toHaveAttribute('open', '')
+  expect(await readListIds(reloadedSection, 'left')).toEqual(['play', 'chapter', 'time', 'settings'])
+  expect(await readListIds(reloadedSection, 'right')).toEqual(['captions', 'pip', 'fullscreen', 'volume'])
 
-  // Mount PlayerControls and compare actual bar layout, order, coordinates, and popup menu
+  // Mount real PlayerControls and verify order, coordinates, and settings popup items
   const player = await mountPlayerHarness(page)
   await expect(player.locator('[data-control-id="next"]')).toHaveCount(0)
   await expect(player.locator('[data-control-id="autoplay"]')).toHaveCount(0)
@@ -100,7 +215,6 @@ test('customizes main bar control visibility, order across sides, settings menu 
       right: ids('.right > [data-control-id]'),
     }
   })
-
   expect(layout.left.map(item => item.id)).toEqual(['play', 'chapter', 'time', 'settings'])
   expect(layout.right.map(item => item.id)).toEqual(['captions', 'pip', 'fullscreen', 'volume'])
   for (let i = 1; i < layout.left.length; i++) {
@@ -110,7 +224,6 @@ test('customizes main bar control visibility, order across sides, settings menu 
     expect(layout.right[i]!.x).toBeGreaterThan(layout.right[i - 1]!.x)
   }
 
-  // Settings moved to the left opens its popup aligned to start inside the player box
   await player.getByRole('button', { name: 'Settings', exact: true }).click()
   const menu = player.getByRole('menu', { name: 'Player settings' })
   await expect(menu).toBeVisible()
@@ -125,26 +238,34 @@ test('customizes main bar control visibility, order across sides, settings menu 
 
   // Hiding every settings menu item hides the settings button on the player bar
   const customAfterMenu = await openPlayerTab(page)
+  const customGear = await openGearMenu(customAfterMenu)
   for (const label of [
     'Show Stable Volume in settings menu',
-    'Show Annotations in settings menu',
     'Show Timed comments in settings menu',
     'Show Picture in picture in settings menu',
     'Show Subtitles in settings menu',
     'Show Audio track in settings menu',
     'Show Sleep timer in settings menu',
-    'Show Playback speed in settings menu',
-    'Show Ambient mode in settings menu',
     'Show Quality in settings menu',
   ]) {
-    await customAfterMenu.getByRole('checkbox', { name: label }).uncheck()
+    await customGear.getByRole('checkbox', { name: label }).uncheck()
   }
+  await expect(customGear.locator('[data-gear-count]')).toHaveText('0 of 11 shown')
   const hiddenMenuPlayer = await mountPlayerHarness(page)
   await expect(hiddenMenuPlayer.locator('[data-control-id="settings"]')).toHaveCount(0)
 
-  // Reset to default restores full bar and menu
-  await openPlayerTab(page)
-  await page.getByRole('region', { name: 'Player customization' }).getByRole('button', { name: 'Reset to default' }).click()
+  // Reset player settings restores full bar and menu; Undo restores prior custom layout
+  const resetPageSection = await openPlayerTab(page)
+  await resetPageSection.getByRole('button', { name: 'Reset player settings', exact: true }).click()
+  await expect(resetPageSection.locator('[data-gear-count]')).toHaveText('11 of 11 shown')
+  await expect(resetPageSection.locator('[data-add-controls]')).toHaveCount(0)
+  expect(await readListIds(resetPageSection, 'left')).toEqual(['play', 'next', 'volume', 'time', 'chapter'])
+  expect(await readListIds(resetPageSection, 'right')).toEqual(['autoplay', 'captions', 'settings', 'pip', 'theater', 'fullscreen'])
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(resetPageSection.locator('[data-gear-count]')).toHaveText('0 of 11 shown')
+  await resetPageSection.getByRole('button', { name: 'Reset player settings', exact: true }).click()
+
   const resetPlayer = await mountPlayerHarness(page)
   const resetLeft = await resetPlayer.locator('.left > [data-control-id]').evaluateAll(
     els => els.map(el => (el as HTMLElement).dataset.controlId),
@@ -161,7 +282,119 @@ test('customizes main bar control visibility, order across sides, settings menu 
   await expect(resetCustomize).toBeVisible()
   await resetCustomize.click()
   await expect(page).toHaveURL(/\/settings\?section=customization&tab=player$/)
-  await expect(page.getByRole('checkbox', { name: 'Show Customize shortcut in settings menu' })).toBeChecked()
+  const finalGear = await openGearMenu(page.getByRole('region', { name: 'Player customization' }))
+  await expect(finalGear.getByRole('checkbox', { name: 'Show Customize shortcut in settings menu' })).toBeChecked()
+})
+
+test('supports touch pointer drag-and-drop with edge indicator and live preview sync', async ({ page }) => {
+  const section = await openPlayerTab(page)
+
+  await section.evaluate(() => {
+    const handle = document.querySelector<HTMLElement>('[data-drag-handle="fullscreen"]')!
+    const playRow = document.querySelector<HTMLElement>('[data-bar-control-row="play"]')!
+    const startRect = handle.getBoundingClientRect()
+    const targetRect = playRow.getBoundingClientRect()
+
+    handle.dispatchEvent(new PointerEvent('pointerdown', {
+      bubbles: true,
+      cancelable: true,
+      pointerId: 9,
+      pointerType: 'touch',
+      clientX: startRect.left + startRect.width / 2,
+      clientY: startRect.top + startRect.height / 2,
+    }))
+    window.dispatchEvent(new PointerEvent('pointermove', {
+      bubbles: true,
+      cancelable: true,
+      pointerId: 9,
+      pointerType: 'touch',
+      clientX: targetRect.left + targetRect.width / 2,
+      clientY: targetRect.top + 6,
+    }))
+  })
+
+  await expect(section.locator('[data-bar-control-row="fullscreen"]')).toHaveAttribute('data-dragging', 'true')
+  await expect(section.locator('[data-bar-control-row="play"]')).toHaveAttribute('data-drop-edge', 'before')
+
+  await section.evaluate(() => {
+    const playRow = document.querySelector<HTMLElement>('[data-bar-control-row="play"]')!
+    const targetRect = playRow.getBoundingClientRect()
+    window.dispatchEvent(new PointerEvent('pointerup', {
+      bubbles: true,
+      cancelable: true,
+      pointerId: 9,
+      pointerType: 'touch',
+      clientX: targetRect.left + targetRect.width / 2,
+      clientY: targetRect.top + 6,
+    }))
+  })
+
+  expect(await readListIds(section, 'left')).toEqual(['fullscreen', 'play', 'next', 'volume', 'time', 'chapter'])
+  expect(await readPreviewIds(section, 'left')).toEqual(['fullscreen', 'play', 'next', 'volume', 'time', 'chapter'])
+  expect(await readListIds(section, 'right')).toEqual(['autoplay', 'captions', 'settings', 'pip', 'theater'])
+})
+
+test('reveals inline reorder buttons only when Full keyboard navigation is on and keeps focus across boundary moves', async ({ page }) => {
+  const section = await openPlayerTab(page)
+
+  // When Full keyboard navigation is OFF, inline arrow buttons are not rendered
+  await expect(section).not.toHaveAttribute('data-keyboard-mode', 'true')
+  await expect(section.locator('.reorder-buttons')).toHaveCount(0)
+
+  // Enable Full keyboard navigation from General settings
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'General', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Full keyboard navigation', exact: true }).check()
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Customization', exact: true }).click()
+  await page.getByRole('tab', { name: 'Player', exact: true }).click()
+
+  const keyboardSection = page.getByRole('region', { name: 'Player customization' })
+  await expect(keyboardSection).toHaveAttribute('data-keyboard-mode', 'true')
+  const nextRow = keyboardSection.locator('[data-bar-control-row="next"]')
+  const nextUp = keyboardSection.getByRole('button', { name: 'Move Next up', exact: true })
+  const nextDown = keyboardSection.getByRole('button', { name: 'Move Next down', exact: true })
+
+  // Hidden until a control row has focus-within
+  await expect(nextUp).toBeHidden()
+  await nextRow.locator('[data-drag-handle="next"]').focus()
+  await expect(nextUp).toBeVisible()
+  await expect(nextDown).toBeVisible()
+
+  // Moving Next up past Play / Pause hits the top bound: Next moves to index 0 and focus stays in the row
+  await nextUp.press('Enter')
+  expect(await readListIds(keyboardSection, 'left')).toEqual(['next', 'play', 'volume', 'time', 'chapter'])
+  expect(await readPreviewIds(keyboardSection, 'left')).toEqual(['next', 'play', 'volume', 'time', 'chapter'])
+  await expect(nextUp).toBeDisabled()
+  await expect(nextDown).toBeFocused()
+})
+
+test('hydrates saved player preferences on load and restores hidden control at exact side/position', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window !== top) return
+    localStorage.setItem('yt-client:settings', JSON.stringify({
+      playerBarLayout: {
+        left: ['play', 'volume', 'time', 'chapter'],
+        right: ['autoplay', 'next', 'captions', 'settings', 'pip', 'theater', 'fullscreen'],
+        hidden: ['volume', 'pip'],
+      },
+      playerMenuHidden: ['stableVolume', 'quality'],
+      showPlayerCustomizeShortcut: false,
+      showMostReplayed: false,
+      showFullscreenActions: false,
+    }))
+  })
+
+  const section = await openPlayerTab(page)
+  await expect(section.locator('[data-replay-profile]')).toHaveCount(0)
+  await expect(section.getByRole('checkbox', { name: 'Show most replayed moments', exact: true })).not.toBeChecked()
+  await expect(section.getByRole('checkbox', { name: 'Show fullscreen action buttons', exact: true })).not.toBeChecked()
+  await expect(section.locator('[data-gear-count]')).toHaveText('8 of 11 shown')
+
+  expect(await readListIds(section, 'left')).toEqual(['play', 'time', 'chapter'])
+  expect(await readListIds(section, 'right')).toEqual(['autoplay', 'next', 'captions', 'settings', 'theater', 'fullscreen'])
+
+  await openAddControls(section)
+  await section.getByRole('button', { name: 'Add Volume', exact: true }).click()
+  expect(await readListIds(section, 'left')).toEqual(['play', 'volume', 'time', 'chapter'])
 })
 
 test('fits crowded custom left-side controls cleanly inside a 390px phone player bar', async ({ page }) => {

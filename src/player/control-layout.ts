@@ -179,6 +179,35 @@ export const moveBarControlByStep = (layout: PlayerBarLayout, id: PlayerBarContr
 }
 
 /**
+ * Moves a visible control one visible slot earlier (`-1`) or later (`1`) within its current
+ * bar side so hidden controls never consume steps while retaining their stored positions.
+ */
+export const moveVisibleBarControlByStep = (
+  layout: PlayerBarLayout,
+  id: PlayerBarControlId,
+  delta: -1 | 1,
+): PlayerBarLayout => {
+  const coerced = coercePlayerBarLayout(layout)
+  const hiddenSet = new Set(coerced.hidden)
+  if (hiddenSet.has(id)) return coerced
+  const side: PlayerBarSide = coerced.left.includes(id) ? 'left' : 'right'
+  const fullList = [...coerced[side]]
+  const visible = fullList.filter(entry => !hiddenSet.has(entry))
+  const visibleIndex = visible.indexOf(id)
+  if (visibleIndex === -1) return coerced
+  const neighborIndex = visibleIndex + delta
+  if (neighborIndex < 0 || neighborIndex >= visible.length) return coerced
+  const neighborId = visible[neighborIndex]!
+  const without = fullList.filter(entry => entry !== id)
+  const neighborPos = without.indexOf(neighborId)
+  without.splice(delta < 0 ? neighborPos : neighborPos + 1, 0, id)
+  return {
+    ...coerced,
+    [side]: without,
+  }
+}
+
+/**
  * Moves a control to `targetSide`, inserting it at `targetIndex` (clamped) or appending to the end
  * when `targetIndex` is omitted. Handles both within-side and cross-side reordering without duplicates.
  */
@@ -200,6 +229,54 @@ export const moveBarControlToSide = (
   }
   const clamped = Math.max(0, Math.min(dest.length, insertAt))
   dest.splice(clamped, 0, id)
+  return {
+    left,
+    right,
+    hidden: coerced.hidden,
+  }
+}
+
+/**
+ * Moves a visible control to `targetSide` at `targetVisibleIndex` (among visible controls on that
+ * side), keeping hidden controls at their saved side and positions so restore preserves order.
+ */
+export const moveVisibleBarControlToSide = (
+  layout: PlayerBarLayout,
+  id: PlayerBarControlId,
+  targetSide: PlayerBarSide,
+  targetVisibleIndex?: number,
+): PlayerBarLayout => {
+  const coerced = coercePlayerBarLayout(layout)
+  const hiddenSet = new Set(coerced.hidden)
+  const sourceSide: PlayerBarSide = coerced.left.includes(id) ? 'left' : 'right'
+  const sourceVisible = coerced[sourceSide].filter(entry => !hiddenSet.has(entry))
+  const sourceVisibleIndex = sourceVisible.indexOf(id)
+  const left = coerced.left.filter(entry => entry !== id)
+  const right = coerced.right.filter(entry => entry !== id)
+  const dest = targetSide === 'left' ? left : right
+
+  let destVisibleIndex = targetVisibleIndex
+  if (
+    sourceSide === targetSide
+    && sourceVisibleIndex !== -1
+    && destVisibleIndex !== undefined
+    && sourceVisibleIndex < destVisibleIndex
+  ) {
+    destVisibleIndex -= 1
+  }
+
+  const visiblePositions: number[] = []
+  for (let i = 0; i < dest.length; i += 1) {
+    if (!hiddenSet.has(dest[i]!)) visiblePositions.push(i)
+  }
+
+  const insertAt = destVisibleIndex === undefined || destVisibleIndex >= visiblePositions.length
+    ? dest.length
+    : destVisibleIndex <= 0
+      ? (visiblePositions[0] ?? 0)
+      : visiblePositions[destVisibleIndex]!
+
+  dest.splice(insertAt, 0, id)
   return {
     left,
     right,

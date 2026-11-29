@@ -23,7 +23,7 @@ test('toggles fullscreen action buttons setting in Player customization with per
   const storedOff = await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}').showFullscreenActions)
   expect(storedOff).toBe(false)
 
-  await page.getByRole('region', { name: 'Player customization' }).getByRole('button', { name: 'Reset to default' }).click()
+  await page.getByRole('region', { name: 'Player customization' }).getByRole('button', { name: 'Reset player settings' }).click()
   await expect(reloadedToggle).toBeChecked()
 
   await page.getByRole('button', { name: 'Undo' }).click()

@@ -185,7 +185,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     tab: 'player',
     breadcrumb: 'Customization > Player > Player bar controls',
     keywords: ['player bar', 'controls', 'buttons', 'layout', 'reorder', 'hide', 'left', 'right', 'toolbar'],
-    targetSelector: '[data-setting-target="player-bar-controls"] input[type="checkbox"]',
+    targetSelector: '[data-setting-target="player-bar-controls"] button',
   },
   {
     id: 'player-menu-items',
@@ -194,7 +194,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     tab: 'player',
     breadcrumb: 'Customization > Player > Player settings menu',
     keywords: ['player menu', 'settings menu', 'gear', 'cog', 'popup', 'items'],
-    targetSelector: '[data-setting-target="player-menu-items"] input[type="checkbox"]',
+    targetSelector: '[data-setting-target="player-menu-items"] > summary',
   },
   {
     id: 'player-customize-shortcut',

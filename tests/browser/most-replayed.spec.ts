@@ -33,6 +33,16 @@ test('defaults on in Settings -> Customization second tab, persists explicit fal
   const section = await openPlayerTab(page)
   const toggle = section.getByRole('checkbox', { name: 'Show most replayed moments', exact: true })
   await expect(toggle).toBeChecked()
+  const preview = section.getByLabel('Player bar preview', { exact: true })
+  const [previewBox, toggleBox] = [await preview.boundingBox(), await toggle.boundingBox()]
+  expect(previewBox).toBeTruthy()
+  expect(toggleBox).toBeTruthy()
+  expect(toggleBox!.y).toBeGreaterThanOrEqual(previewBox!.y + previewBox!.height - 2)
+  await expect(preview.locator('[data-replay-profile]')).toBeVisible()
+  await toggle.uncheck()
+  await expect(preview.locator('[data-replay-profile]')).toHaveCount(0)
+  await toggle.check()
+  await expect(preview.locator('[data-replay-profile]')).toBeVisible()
 
   // With default toggle on, hovering the seek bar immediately shows the heatmap.
   const playerDefault = await mountHarness(page, { videoId: 'video-default', mode: 'valid' })
@@ -57,9 +67,9 @@ test('defaults on in Settings -> Customization second tab, persists explicit fal
   await page.mouse.move(offBox.x + offBox.width * 0.5, offBox.y + offBox.height / 2)
   await expect(playerOff.locator('[data-most-replayed]')).toHaveCount(0)
 
-  // Reset to default restores Show most replayed moments to enabled and persists across videos A and B.
+  // Reset player settings restores Show most replayed moments to enabled and persists across videos A and B.
   const resetSection = await openPlayerTab(page)
-  await resetSection.getByRole('button', { name: 'Reset to default', exact: true }).click()
+  await resetSection.getByRole('button', { name: 'Reset player settings', exact: true }).click()
   await expect(resetSection.getByRole('checkbox', { name: 'Show most replayed moments', exact: true })).toBeChecked()
   await page.reload()
   await expect(page.getByRole('checkbox', { name: 'Show most replayed moments', exact: true })).toBeChecked()

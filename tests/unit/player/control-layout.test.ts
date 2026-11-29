@@ -10,6 +10,8 @@ import {
   isPlayerMenuHiddenDefault,
   moveBarControlByStep,
   moveBarControlToSide,
+  moveVisibleBarControlByStep,
+  moveVisibleBarControlToSide,
   PLAYER_SETTINGS_MENU_ITEMS,
   toggleBarControlVisibility,
   toggleSettingsMenuItem,
@@ -64,6 +66,34 @@ describe('player control layout', () => {
     const movedToEndOfRight = moveBarControlToSide(base, 'chapter', 'right')
     expect(movedToEndOfRight.right.at(-1)).toBe('chapter')
     expect(movedToEndOfRight.left).not.toContain('chapter')
+  })
+
+  it('reorders and moves visible controls without losing hidden control positions', () => {
+    const withHidden = toggleBarControlVisibility(cloneDefaultPlayerBarLayout(), 'volume')
+
+    // Moving Play down skips hidden Volume and lands past Next while keeping Volume at its saved side
+    const stepped = moveVisibleBarControlByStep(withHidden, 'play', 1)
+    expect(stepped.left.filter(id => id !== 'volume')).toEqual(['next', 'play', 'time', 'chapter'])
+    expect(stepped.hidden).toEqual(['volume'])
+
+    // Restoring Volume still places it on the left side after Next/Play
+    const restoredStep = toggleBarControlVisibility(stepped, 'volume')
+    expect(restoredStep.left).toContain('volume')
+    expect(restoredStep.hidden).toEqual([])
+
+    // Moving Settings onto the left side at visible index 2 skips hidden Volume and restores cleanly
+    const crossMoved = moveVisibleBarControlToSide(withHidden, 'settings', 'left', 2)
+    expect(crossMoved.left.filter(id => id !== 'volume')).toEqual(['play', 'next', 'settings', 'time', 'chapter'])
+    expect(crossMoved.right).toEqual(['autoplay', 'captions', 'pip', 'theater', 'fullscreen'])
+
+    // Same-side visible move earlier & later ignores hidden items
+    const movedEarlier = moveVisibleBarControlToSide(withHidden, 'chapter', 'left', 1)
+    expect(movedEarlier.left.filter(id => id !== 'volume')).toEqual(['play', 'chapter', 'next', 'time'])
+    const movedLater = moveVisibleBarControlToSide(withHidden, 'play', 'left', 3)
+    expect(movedLater.left.filter(id => id !== 'volume')).toEqual(['next', 'time', 'play', 'chapter'])
+
+    const restoredCross = toggleBarControlVisibility(crossMoved, 'volume')
+    expect(restoredCross.left).toEqual(['play', 'next', 'volume', 'settings', 'time', 'chapter'])
   })
 
   it('coerces and toggles settings menu items cleanly', () => {

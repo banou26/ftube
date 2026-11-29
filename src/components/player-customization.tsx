@@ -1,10 +1,10 @@
 import type { ComponentChildren, FunctionComponent } from 'preact'
-import type { Settings } from '../settings'
 import type {
   PlayerBarControlId,
   PlayerBarSide,
   PlayerSettingsMenuItemId,
 } from '../player/control-layout'
+import type { Settings } from '../settings'
 
 import { css } from '@emotion/react'
 import {
@@ -15,7 +15,9 @@ import {
   AudioLines,
   Bookmark,
   Captions,
+  ChevronDown,
   Clock,
+  EyeOff,
   Gauge,
   GripVertical,
   Languages,
@@ -23,8 +25,10 @@ import {
   MessageSquareQuote,
   MessageSquareText,
   Moon,
+  MoreVertical,
   PictureInPicture2,
   Play,
+  Plus,
   RectangleHorizontal,
   Settings as SettingsIcon,
   SkipForward,
@@ -32,13 +36,13 @@ import {
   Tv,
   Volume2,
 } from 'lucide-react'
-import { useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import {
   cloneDefaultPlayerBarLayout,
   isBarControlVisible,
-  moveBarControlByStep,
-  moveBarControlToSide,
+  moveVisibleBarControlByStep,
+  moveVisibleBarControlToSide,
   PLAYER_BAR_CONTROL_META,
   PLAYER_SETTINGS_MENU_ITEMS,
   toggleBarControlVisibility,
@@ -46,6 +50,7 @@ import {
 } from '../player/control-layout'
 import { DEFAULT_SETTINGS } from '../settings'
 import { showUndoableToast } from '../undo'
+import { Menu, MenuItem, MenuSeparator } from './ui/menu'
 
 type IconComp = FunctionComponent<{ size?: number, strokeWidth?: number, className?: string }>
 
@@ -76,24 +81,53 @@ const MENU_ICONS: Record<PlayerSettingsMenuItemId, IconComp> = {
   quality: SlidersHorizontal,
 }
 
+const ALL_CONTROL_IDS = Object.keys(PLAYER_BAR_CONTROL_META) as PlayerBarControlId[]
+
 const style = css`
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 2rem;
+  gap: 2.2rem;
+  padding-top: 1.6rem;
 
-  .subhead {
-    margin: 0 0 1rem;
-    font-size: 1.45rem;
-    font-weight: 500;
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .section-heading {
+    margin: 0 0 0.8rem;
+    font-size: 1.5rem;
+    font-weight: 600;
+    line-height: 2.2rem;
     color: var(--text-primary);
   }
 
-  .preview-box {
+  .section-hint {
+    margin: -0.4rem 0 1.2rem;
+    font-size: 1.3rem;
+    color: var(--text-secondary);
+  }
+
+  .preview-section {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .player-preview {
     display: flex;
     flex-direction: column;
     gap: 1rem;
     padding: 1.2rem;
-    border-radius: 0.8rem;
+    border-radius: 0.9rem;
     background: #141414;
     border: 1px solid var(--border);
     color: #ffffff;
@@ -101,16 +135,16 @@ const style = css`
 
   .preview-rail-wrap {
     position: relative;
-    padding-top: 1.4rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    padding-top: 0.4rem;
   }
 
   .preview-heatmap {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0.5rem;
-    height: 1.8rem;
-    pointer-events: none;
+    height: 2rem;
+    width: 100%;
+    overflow: hidden;
   }
 
   .preview-heatmap svg {
@@ -122,51 +156,38 @@ const style = css`
   .preview-rail {
     position: relative;
     height: 0.4rem;
-    width: 100%;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.24);
+    background: rgba(255, 255, 255, 0.26);
   }
 
   .preview-rail-fill {
-    height: 100%;
+    position: absolute;
+    inset: 0 auto 0 0;
     width: 38%;
     border-radius: 999px;
-    background: var(--brand-red, #ff0033);
+    background: var(--brand-red);
   }
 
   .preview-bar {
     display: flex;
     align-items: center;
-    gap: 0.8rem;
-    min-height: 3.4rem;
-    overflow-x: auto;
-    scrollbar-width: none;
+    justify-content: space-between;
+    gap: 0.8rem 1rem;
+    min-height: 3.2rem;
+    flex-wrap: wrap;
   }
 
-  .preview-bar::-webkit-scrollbar {
-    display: none;
-  }
-
-  .preview-left {
-    display: flex;
+  .preview-left,
+  .preview-right {
+    display: inline-flex;
     align-items: center;
     gap: 0.6rem;
+    flex-wrap: wrap;
     min-width: 0;
   }
 
   .preview-spacer {
-    flex: 1 1 0.8rem;
-  }
-
-  .preview-right {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    padding: 0 0.6rem;
-    height: 3rem;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.12);
-    flex: none;
+    flex: 1 1 auto;
   }
 
   .preview-pill {
@@ -174,114 +195,269 @@ const style = css`
     align-items: center;
     justify-content: center;
     gap: 0.4rem;
-    height: 3rem;
-    padding: 0 0.8rem;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.12);
-    font-size: 1.15rem;
-    font-variant-numeric: tabular-nums;
+    min-width: 2.8rem;
+    height: 2.8rem;
+    padding: 0 0.7rem;
+    border-radius: 0.6rem;
+    background: rgba(255, 255, 255, 0.08);
+    border: 0;
+    color: #ffffff;
+    font-family: inherit;
+    font-size: 1.2rem;
     white-space: nowrap;
-    flex: none;
   }
 
-  .preview-right .preview-pill {
-    height: 2.6rem;
-    padding: 0 0.5rem;
-    background: transparent;
+  .preview-gear-btn {
+    cursor: pointer;
+  }
+
+  .preview-gear-btn:hover,
+  .preview-gear-btn[aria-expanded='true'] {
+    background: rgba(255, 255, 255, 0.2);
+  }
+
+  .preview-gear-btn:focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: 2px;
+  }
+
+  .preview-settings {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .preview-gear-popover {
+    position: absolute;
+    top: calc(100% + 0.6rem);
+    z-index: 6;
+    min-width: 19rem;
+    max-width: min(26rem, 78vw);
+    padding: 0.6rem;
+    border-radius: 0.8rem;
+    background: rgba(24, 24, 24, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+    color: #ffffff;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+
+  .preview-gear-popover[data-align='right'] {
+    right: 0;
+  }
+
+  .preview-gear-popover[data-align='left'] {
+    left: 0;
+  }
+
+  .preview-gear-item,
+  .preview-gear-empty {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    padding: 0.5rem 0.7rem;
+    border-radius: 0.5rem;
+    font-size: 1.25rem;
+    line-height: 1.7rem;
+  }
+
+  .preview-gear-item svg {
+    flex: none;
+    color: rgba(255, 255, 255, 0.78);
+  }
+
+  .preview-gear-empty {
+    color: rgba(255, 255, 255, 0.68);
   }
 
   .preview-switch {
     display: inline-flex;
     align-items: center;
-    width: 2.2rem;
-    height: 1.3rem;
-    padding: 0.15rem;
+    justify-content: flex-end;
+    width: 2.6rem;
+    height: 1.4rem;
+    padding: 0.2rem;
     border-radius: 999px;
-    background: #ffffff;
+    background: rgba(255, 255, 255, 0.28);
   }
 
   .preview-switch-dot {
     width: 1rem;
     height: 1rem;
-    margin-left: auto;
     border-radius: 50%;
-    background: #141414;
+    background: #ffffff;
   }
 
-  .columns {
+  .seek-option {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.9rem;
+    width: fit-content;
+    min-height: 3.4rem;
+    font-size: 1.35rem;
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+
+  .checkbox {
+    width: 1.6rem;
+    height: 1.6rem;
+    margin: 0;
+    accent-color: var(--accent, var(--text-primary));
+    flex: none;
+    cursor: pointer;
+  }
+
+  .toolbar-columns {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1.2rem;
+    gap: 2.2rem;
   }
 
   .side-column {
-    display: flex;
-    flex-direction: column;
-    gap: 0.6rem;
     min-width: 0;
-    padding: 1rem;
     border-radius: 0.8rem;
-    border: 1px solid var(--border);
-    background: var(--bg-subtle);
+    transition: background-color 0.12s ease;
   }
 
   .side-column.drop-active {
-    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    outline: 1px dashed var(--accent);
+    outline-offset: 0.3rem;
   }
 
   .side-title {
-    margin: 0 0 0.4rem;
-    font-size: 1.35rem;
-    font-weight: 500;
+    margin: 0 0 0.6rem;
+    font-size: 1.3rem;
+    font-weight: 600;
     color: var(--text-secondary);
   }
 
   .control-list {
     display: flex;
     flex-direction: column;
-    gap: 0.6rem;
+    border-bottom: 1px solid var(--border-subtle);
   }
 
-  .control-row {
+  .empty-side {
+    min-height: 4.2rem;
     display: flex;
     align-items: center;
-    gap: 0.8rem;
-    min-height: 4rem;
-    padding: 0.6rem 0.8rem;
-    border-radius: 0.6rem;
-    border: 1px solid var(--border-subtle);
-    background: var(--bg-base);
-    color: var(--text-primary);
-    cursor: grab;
-  }
-
-  .control-row.dragging {
-    opacity: 0.5;
-  }
-
-  .control-row.drop-before {
-    box-shadow: inset 0 2px 0 var(--accent);
-  }
-
-  .control-row.drop-after {
-    box-shadow: inset 0 -2px 0 var(--accent);
-  }
-
-  .control-row.dimmed .row-main {
-    opacity: 0.55;
-  }
-
-  .grip {
-    flex: none;
+    border-top: 1px solid var(--border-subtle);
+    font-size: 1.3rem;
     color: var(--text-secondary);
   }
 
-  .row-main {
-    flex: 1 1 auto;
-    min-width: 0;
+  .control-row {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 0.8rem;
+    gap: 0.6rem;
+    min-height: 4.2rem;
+    padding: 0.4rem 0;
+    border-top: 1px solid var(--border-subtle);
+    background: transparent;
+  }
+
+  .control-row[data-dragging='true'] {
+    background: var(--bg-subtle);
+  }
+
+  .control-row[data-dragging='true'] .row-main {
+    opacity: 0.6;
+  }
+
+  .control-row[data-drop-edge]::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: var(--accent);
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  .control-row[data-drop-edge='before']::after {
+    top: -1px;
+  }
+
+  .control-row[data-drop-edge='after']::after {
+    bottom: -1px;
+  }
+
+  .drag-handle,
+  .inline-move-btn,
+  .action-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 3rem;
+    height: 3.2rem;
+    padding: 0;
+    border: 0;
+    border-radius: 0.6rem;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+
+  .drag-handle {
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+
+  .control-row[data-dragging='true'] .drag-handle {
+    cursor: grabbing;
+  }
+
+  .drag-handle:hover,
+  .inline-move-btn:not(:disabled):hover,
+  .action-trigger:hover,
+  .row-menu-wrap[data-open='true'] .action-trigger {
+    background: var(--bg-chip);
+    color: var(--text-primary);
+  }
+
+  .drag-handle:focus-visible,
+  .inline-move-btn:focus-visible,
+  .action-trigger:focus-visible,
+  .add-controls > summary:focus-visible,
+  .restore-pill:focus-visible,
+  .gear-section > summary:focus-visible,
+  .reset-player:focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: 2px;
+  }
+
+  .inline-move-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  .reorder-buttons {
+    display: none;
+    align-items: center;
+    gap: 0.2rem;
+    flex: none;
+  }
+
+  &[data-keyboard-mode='true'] .control-row:focus-within .reorder-buttons,
+  &[data-keyboard-mode='true'] .control-row[data-retain-focus='true'] .reorder-buttons {
+    display: flex;
+  }
+
+  .row-main {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 1.4rem;
+    color: var(--text-primary);
   }
 
   .row-icon {
@@ -294,61 +470,131 @@ const style = css`
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 1.35rem;
-    color: var(--text-primary);
   }
 
-  .row-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
+  .row-menu-wrap {
     flex: none;
   }
 
-  .icon-btn {
+  .add-controls {
+    margin-top: 1.2rem;
+  }
+
+  .add-controls > summary {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    width: 2.8rem;
-    height: 2.8rem;
-    padding: 0;
-    border: 1px solid var(--border-subtle);
-    border-radius: 0.5rem;
-    background: var(--bg-chip);
+    gap: 0.7rem;
+    min-height: 3.6rem;
+    padding: 0 1.1rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 0.8rem;
+    font-size: 1.3rem;
+    font-weight: 500;
     color: var(--text-primary);
+    list-style: none;
     cursor: pointer;
-    transition: background 0.15s ease;
   }
 
-  .icon-btn:hover:not(:disabled) {
-    background: var(--bg-chip-hover);
+  .add-controls > summary::-webkit-details-marker {
+    display: none;
   }
 
-  .icon-btn:disabled {
-    opacity: 0.35;
-    cursor: default;
+  .add-controls > summary:hover {
+    background: var(--bg-chip);
   }
 
-  .icon-btn:focus-visible {
-    outline: 2px solid var(--accent-focus);
-    outline-offset: 1px;
+  .restore-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.7rem;
+    padding-top: 1rem;
   }
 
-  .empty-dropzone {
+  .restore-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 3.4rem;
+    padding: 0 1rem;
+    border: 1px solid var(--border);
+    border-radius: 0.7rem;
+    background: var(--bg-subtle);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 1.3rem;
+    cursor: pointer;
+  }
+
+  .restore-pill:hover {
+    background: var(--bg-chip);
+  }
+
+  .gear-section {
+    border-top: 1px solid var(--border-subtle);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .gear-section > summary {
     display: flex;
     align-items: center;
-    justify-content: center;
+    gap: 0.8rem;
     min-height: 4.8rem;
-    border: 1px dashed var(--border-strong);
-    border-radius: 0.6rem;
+    padding: 0.4rem 0;
+    font-size: 1.45rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    list-style: none;
+    cursor: pointer;
+  }
+
+  .gear-section > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .gear-count {
+    margin-left: auto;
     font-size: 1.3rem;
+    font-weight: 400;
+    color: var(--text-secondary);
+  }
+
+  .disclosure-chevron {
+    flex: none;
+    color: var(--text-secondary);
+    transition: transform 0.15s ease;
+  }
+
+  details[open] > summary .disclosure-chevron {
+    transform: rotate(180deg);
+  }
+
+  .gear-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 2.2rem;
+    padding-bottom: 0.8rem;
+  }
+
+  .gear-item {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    min-height: 4rem;
+    min-width: 0;
+    border-top: 1px solid var(--border-subtle);
+    font-size: 1.35rem;
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+
+  .gear-item svg {
+    flex: none;
     color: var(--text-secondary);
   }
 
   .menu-list {
     display: flex;
     flex-direction: column;
-    border-top: 1px solid var(--border-subtle);
   }
 
   .menu-row {
@@ -356,7 +602,6 @@ const style = css`
     align-items: center;
     justify-content: space-between;
     gap: 1.2rem;
-    min-height: 4.4rem;
     padding: 0.6rem 0;
     border-bottom: 1px solid var(--border-subtle);
   }
@@ -374,43 +619,69 @@ const style = css`
     display: flex;
     align-items: center;
     justify-content: flex-start;
-    padding-top: 0.4rem;
   }
 
-  @media (max-width: 680px) {
-    .columns {
+  .reset-player {
+    min-height: 3.8rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 1.35rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .reset-player:hover {
+    color: var(--text-primary);
+    text-decoration: underline;
+  }
+
+  @container (max-width: 520px) {
+    .toolbar-columns {
       grid-template-columns: minmax(0, 1fr);
+      gap: 1.6rem;
+    }
+
+    .gear-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (pointer: coarse) {
+    .drag-handle,
+    .inline-move-btn,
+    .action-trigger {
+      width: 4.4rem;
+      height: 4.4rem;
+    }
+
+    .seek-option,
+    .gear-item,
+    .add-controls > summary,
+    .restore-pill,
+    .reset-player,
+    .preview-gear-btn {
+      min-height: 4.4rem;
+    }
+
+    .preview-gear-btn {
+      min-width: 4.4rem;
     }
   }
 `
 
-const renderPreviewControl = (id: PlayerBarControlId): ComponentChildren => {
-  const Icon = CONTROL_ICONS[id]
-  if (id === 'time') {
-    return <span key={id} className='preview-pill'>02:14 / 08:30</span>
-  }
-  if (id === 'chapter') {
-    return <span key={id} className='preview-pill'>Intro</span>
-  }
-  if (id === 'autoplay') {
-    return (
-      <span key={id} className='preview-pill'>
-        <span className='preview-switch'><span className='preview-switch-dot' /></span>
-      </span>
-    )
-  }
-  return (
-    <span key={id} className='preview-pill' aria-label={PLAYER_BAR_CONTROL_META[id].label}>
-      <Icon size={14} strokeWidth={1.8} aria-hidden='true' />
-    </span>
-  )
-}
-
 type DropTarget = {
   side: PlayerBarSide
-  index: number
+  visibleIndex: number
   overId?: PlayerBarControlId
-  position?: 'before' | 'after'
+  edge?: 'before' | 'after'
+}
+
+type PendingFocus = {
+  id: PlayerBarControlId
+  dir: 'up' | 'down'
 }
 
 type Props = {
@@ -418,43 +689,330 @@ type Props = {
   onUpdate: (patch: Partial<Settings>) => void
 }
 
+const resolveDropTarget = (
+  container: HTMLElement,
+  clientX: number,
+  clientY: number,
+): DropTarget | null => {
+  const sides = [...container.querySelectorAll<HTMLElement>('[data-bar-side]')]
+  if (sides.length === 0) return null
+
+  let chosenSideEl = sides.find((el) => {
+    const r = el.getBoundingClientRect()
+    return clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom
+  })
+
+  if (!chosenSideEl) {
+    let bestDist = Infinity
+    for (const el of sides) {
+      const r = el.getBoundingClientRect()
+      const dx = clientX < r.left ? r.left - clientX : clientX > r.right ? clientX - r.right : 0
+      const dy = clientY < r.top ? r.top - clientY : clientY > r.bottom ? clientY - r.bottom : 0
+      const dist = Math.hypot(dx, dy)
+      if (dist < bestDist) {
+        bestDist = dist
+        chosenSideEl = el
+      }
+    }
+  }
+
+  if (!chosenSideEl) return null
+  const side = chosenSideEl.dataset.barSide as PlayerBarSide
+  const rows = [...chosenSideEl.querySelectorAll<HTMLElement>('[data-bar-control-row]')]
+  if (rows.length === 0) {
+    return { side, visibleIndex: 0 }
+  }
+
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i]!
+    const r = row.getBoundingClientRect()
+    const rowId = row.dataset.barControlRow as PlayerBarControlId
+    const midpoint = r.top + r.height / 2
+    if (clientY <= midpoint) {
+      return { side, visibleIndex: i, overId: rowId, edge: 'before' }
+    }
+    if (clientY <= r.bottom) {
+      return { side, visibleIndex: i + 1, overId: rowId, edge: 'after' }
+    }
+  }
+
+  return { side, visibleIndex: rows.length }
+}
+
 /**
- * Settings panel tab for choosing which controls appear in the main player bar, reordering them
- * across left and right groups, and choosing which entries appear in the player settings menu.
+ * Settings panel tab for previewing and arranging player bar controls, seek-bar markers,
+ * fullscreen actions, and gear menu items.
  */
 export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
   const layout = settings.playerBarLayout
   const hiddenMenu = new Set<PlayerSettingsMenuItemId>(settings.playerMenuHidden)
-  const draggingRef = useRef<PlayerBarControlId | null>(null)
+
+  const containerRef = useRef<HTMLElement>(null)
+  const previewGearRef = useRef<HTMLDivElement>(null)
+  const pendingFocusRef = useRef<PendingFocus | null>(null)
+  const hideFocusRef = useRef(false)
+  const layoutRef = useRef(layout)
+  layoutRef.current = layout
+  const cleanupDragRef = useRef<(() => void) | null>(null)
+
   const [draggingId, setDraggingId] = useState<PlayerBarControlId | null>(null)
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null)
-
-  const readDraggedId = (event: DragEvent): PlayerBarControlId | null => {
-    if (draggingRef.current) return draggingRef.current
-    const transferred = event.dataTransfer?.getData('text/plain')
-    if (transferred && Object.hasOwn(PLAYER_BAR_CONTROL_META, transferred)) {
-      return transferred as PlayerBarControlId
-    }
-    return null
-  }
-
-  const clearDrag = () => {
-    draggingRef.current = null
-    setDraggingId(null)
-    setDropTarget(null)
-  }
-
-  const commitDrop = (event: DragEvent, side: PlayerBarSide, index: number) => {
-    event.preventDefault()
-    event.stopPropagation()
-    const dragged = readDraggedId(event)
-    clearDrag()
-    if (!dragged) return
-    onUpdate({ playerBarLayout: moveBarControlToSide(layout, dragged, side, index) })
-  }
+  const [previewGearOpen, setPreviewGearOpen] = useState(false)
+  const [announcement, setAnnouncement] = useState('')
 
   const leftVisible = layout.left.filter(id => isBarControlVisible(layout, id))
   const rightVisible = layout.right.filter(id => isBarControlVisible(layout, id))
+  const visibleBySide: Record<PlayerBarSide, PlayerBarControlId[]> = {
+    left: leftVisible,
+    right: rightVisible,
+  }
+  const hiddenControls = ALL_CONTROL_IDS.filter(id => !isBarControlVisible(layout, id))
+
+  const visibleMenuItems = PLAYER_SETTINGS_MENU_ITEMS.filter(item => !hiddenMenu.has(item.id))
+  const totalGearCount = PLAYER_SETTINGS_MENU_ITEMS.length + 1
+  const gearShownCount = visibleMenuItems.length + (settings.showPlayerCustomizeShortcut ? 1 : 0)
+
+  const settingsVisible = isBarControlVisible(layout, 'settings')
+
+  useEffect(() => {
+    if (!settingsVisible && previewGearOpen) setPreviewGearOpen(false)
+  }, [settingsVisible, previewGearOpen])
+
+  useEffect(() => {
+    if (!previewGearOpen) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (previewGearRef.current?.contains(event.target as Node | null)) return
+      setPreviewGearOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        setPreviewGearOpen(false)
+      }
+    }
+    window.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [previewGearOpen])
+
+  useEffect(() => () => {
+    cleanupDragRef.current?.()
+  }, [])
+
+  useLayoutEffect(() => {
+    if (hideFocusRef.current) {
+      hideFocusRef.current = false
+      const summary = containerRef.current?.querySelector<HTMLElement>('[data-add-controls] > summary')
+      summary?.focus()
+    }
+    const pending = pendingFocusRef.current
+    if (!pending) return
+    pendingFocusRef.current = null
+    const row = containerRef.current?.querySelector<HTMLElement>(`[data-bar-control-row="${pending.id}"]`)
+    if (!row) return
+    const primary = row.querySelector<HTMLButtonElement>(`[data-inline-move="${pending.dir}"]`)
+    if (primary && !primary.disabled) {
+      primary.focus()
+    } else {
+      const oppositeDir = pending.dir === 'up' ? 'down' : 'up'
+      const fallbackBtn = row.querySelector<HTMLButtonElement>(`[data-inline-move="${oppositeDir}"]`)
+      if (fallbackBtn && !fallbackBtn.disabled) {
+        fallbackBtn.focus()
+      } else {
+        row.querySelector<HTMLButtonElement>(`[data-action-trigger="${pending.id}"]`)?.focus()
+      }
+    }
+    row.removeAttribute('data-retain-focus')
+  }, [layout])
+
+  const startPointerDrag = (event: PointerEvent, id: PlayerBarControlId) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    const container = containerRef.current
+    if (!container) return
+
+    cleanupDragRef.current?.()
+
+    const pointerId = event.pointerId
+    const startX = event.clientX
+    const startY = event.clientY
+    const target = event.currentTarget as HTMLElement
+    try {
+      target.setPointerCapture(pointerId)
+    } catch {
+      // Synthetic pointer events in tests may omit a browser-registered pointerId.
+    }
+
+    let active = false
+    let latestDrop: DropTarget | null = null
+
+    const finish = (commit: boolean) => {
+      cleanup()
+      setDraggingId(null)
+      setDropTarget(null)
+      if (!commit || !active || !latestDrop) return
+      const sideLabel = latestDrop.side === 'left' ? 'Left side' : 'Right side'
+      onUpdate({
+        playerBarLayout: moveVisibleBarControlToSide(
+          layoutRef.current,
+          id,
+          latestDrop.side,
+          latestDrop.visibleIndex,
+        ),
+      })
+      setAnnouncement(`Moved ${PLAYER_BAR_CONTROL_META[id].label} to ${sideLabel}.`)
+    }
+
+    const onMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== pointerId) return
+      if (!active) {
+        if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < 4) return
+        active = true
+        setDraggingId(id)
+      }
+      if (moveEvent.cancelable) moveEvent.preventDefault()
+      latestDrop = resolveDropTarget(container, moveEvent.clientX, moveEvent.clientY)
+      setDropTarget(latestDrop)
+    }
+
+    const onUp = (upEvent: PointerEvent) => {
+      if (upEvent.pointerId !== pointerId) return
+      if (active) {
+        latestDrop = resolveDropTarget(container, upEvent.clientX, upEvent.clientY) ?? latestDrop
+      }
+      finish(true)
+    }
+
+    const onCancel = (cancelEvent: PointerEvent) => {
+      if (cancelEvent.pointerId !== pointerId) return
+      finish(false)
+    }
+
+    const onKeyDown = (keyEvent: KeyboardEvent) => {
+      if (keyEvent.key !== 'Escape') return
+      keyEvent.preventDefault()
+      finish(false)
+    }
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onCancel)
+      window.removeEventListener('keydown', onKeyDown)
+      try {
+        if (target.hasPointerCapture?.(pointerId)) {
+          target.releasePointerCapture(pointerId)
+        }
+      } catch {
+        // Ignore if capture was already released.
+      }
+      cleanupDragRef.current = null
+    }
+
+    cleanupDragRef.current = cleanup
+    window.addEventListener('pointermove', onMove, { passive: false })
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onCancel)
+    window.addEventListener('keydown', onKeyDown)
+  }
+
+  const moveByStep = (id: PlayerBarControlId, delta: -1 | 1, fromInlineArrow: boolean) => {
+    if (fromInlineArrow) {
+      pendingFocusRef.current = { id, dir: delta === -1 ? 'up' : 'down' }
+      containerRef.current?.querySelector<HTMLElement>(`[data-bar-control-row="${id}"]`)?.setAttribute('data-retain-focus', 'true')
+    }
+    onUpdate({ playerBarLayout: moveVisibleBarControlByStep(layout, id, delta) })
+    setAnnouncement(`Moved ${PLAYER_BAR_CONTROL_META[id].label} ${delta === -1 ? 'up' : 'down'}.`)
+  }
+
+  const moveToOtherSide = (id: PlayerBarControlId, otherSide: PlayerBarSide) => {
+    const sideLabel = otherSide === 'left' ? 'Left side' : 'Right side'
+    onUpdate({ playerBarLayout: moveVisibleBarControlToSide(layout, id, otherSide) })
+    setAnnouncement(`Moved ${PLAYER_BAR_CONTROL_META[id].label} to ${sideLabel}.`)
+  }
+
+  const hideControl = (id: PlayerBarControlId) => {
+    hideFocusRef.current = true
+    onUpdate({ playerBarLayout: toggleBarControlVisibility(layout, id) })
+    setAnnouncement(`Hid ${PLAYER_BAR_CONTROL_META[id].label} from player bar.`)
+  }
+
+  const restoreControl = (id: PlayerBarControlId) => {
+    onUpdate({ playerBarLayout: toggleBarControlVisibility(layout, id) })
+    setAnnouncement(`Added ${PLAYER_BAR_CONTROL_META[id].label} to player bar.`)
+  }
+
+  const renderPreviewControl = (id: PlayerBarControlId, side: PlayerBarSide): ComponentChildren => {
+    const Icon = CONTROL_ICONS[id]
+    if (id === 'time') {
+      return <span key={id} className='preview-pill' data-preview-control={id}>02:14 / 08:30</span>
+    }
+    if (id === 'chapter') {
+      return <span key={id} className='preview-pill' data-preview-control={id}>Intro</span>
+    }
+    if (id === 'autoplay') {
+      return (
+        <span key={id} className='preview-pill' data-preview-control={id} aria-label={PLAYER_BAR_CONTROL_META[id].label}>
+          <span className='preview-switch'><span className='preview-switch-dot' /></span>
+        </span>
+      )
+    }
+    if (id === 'settings') {
+      return (
+        <div key={id} className='preview-settings' ref={previewGearRef}>
+          <button
+            type='button'
+            className='preview-pill preview-gear-btn'
+            data-preview-control={id}
+            aria-label='Preview gear menu'
+            aria-expanded={previewGearOpen}
+            onClick={() => setPreviewGearOpen(open => !open)}
+          >
+            <Icon size={14} strokeWidth={1.8} aria-hidden='true' />
+          </button>
+          {previewGearOpen
+            ? (
+              <div
+                className='preview-gear-popover'
+                data-preview-gear-menu
+                data-align={side}
+                role='region'
+                aria-label='Preview gear menu items'
+              >
+                {visibleMenuItems.map((item) => {
+                  const ItemIcon = MENU_ICONS[item.id]
+                  return (
+                    <div key={item.id} className='preview-gear-item'>
+                      <ItemIcon size={14} strokeWidth={1.7} aria-hidden='true' />
+                      <span>{item.label}</span>
+                    </div>
+                  )
+                })}
+                {settings.showPlayerCustomizeShortcut
+                  ? (
+                    <div className='preview-gear-item'>
+                      <ArrowRight size={14} strokeWidth={1.7} aria-hidden='true' />
+                      <span>Customize</span>
+                    </div>
+                  )
+                  : undefined}
+                {gearShownCount === 0
+                  ? <div className='preview-gear-empty'>All menu items hidden</div>
+                  : undefined}
+              </div>
+            )
+            : undefined}
+        </div>
+      )
+    }
+    return (
+      <span key={id} className='preview-pill' data-preview-control={id} aria-label={PLAYER_BAR_CONTROL_META[id].label}>
+        <Icon size={14} strokeWidth={1.8} aria-hidden='true' />
+      </span>
+    )
+  }
 
   const handleReset = () => {
     const previous = {
@@ -471,8 +1029,10 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
       showMostReplayed: DEFAULT_SETTINGS.showMostReplayed,
       showFullscreenActions: DEFAULT_SETTINGS.showFullscreenActions,
     })
-    showUndoableToast('Player customization reset to default', {
-      label: 'Reset player customization',
+    setPreviewGearOpen(false)
+    setAnnouncement('Reset player settings to defaults.')
+    showUndoableToast('Player settings reset to default', {
+      label: 'Reset player settings',
       undo: () => {
         onUpdate(previous)
       },
@@ -480,171 +1040,191 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
   }
 
   return (
-    <section css={style} aria-label='Player customization'>
-      <div className='preview-box' aria-label='Player bar preview'>
-        <div className='preview-rail-wrap' aria-hidden='true'>
-          {settings.showMostReplayed
-            ? (
-              <div className='preview-heatmap'>
-                <svg viewBox='0 0 100 20' preserveAspectRatio='none'>
-                  <path
-                    d='M 0 20 L 0 18 C 12 18 18 14 30 14 C 45 14 50 3 62 3 C 74 3 82 15 100 16 L 100 20 Z'
-                    fill='rgba(255, 255, 255, 0.36)'
-                  />
-                  <path
-                    d='M 0 18 C 12 18 18 14 30 14 C 45 14 50 3 62 3 C 74 3 82 15 100 16'
-                    fill='none'
-                    stroke='rgba(255, 255, 255, 0.65)'
-                    strokeWidth='1.2'
-                  />
-                </svg>
-              </div>
-            )
-            : undefined}
-          <div className='preview-rail'>
-            <div className='preview-rail-fill' />
+    <section
+      ref={containerRef}
+      css={style}
+      aria-label='Player customization'
+      data-keyboard-mode={settings.keyboardNavigation ? 'true' : undefined}
+    >
+      <p className='sr-only' role='status' aria-live='polite'>
+        {announcement}
+      </p>
+
+      <div className='preview-section'>
+        <h2 className='section-heading'>Player preview</h2>
+        <div className='player-preview' aria-label='Player bar preview'>
+          <div className='preview-rail-wrap' aria-hidden='true'>
+            {settings.showMostReplayed
+              ? (
+                <div className='preview-heatmap' data-replay-profile>
+                  <svg viewBox='0 0 100 20' preserveAspectRatio='none'>
+                    <path
+                      d='M 0 20 L 0 18 C 12 18 18 14 30 14 C 45 14 50 3 62 3 C 74 3 82 15 100 16 L 100 20 Z'
+                      fill='rgba(255, 255, 255, 0.36)'
+                    />
+                    <path
+                      d='M 0 18 C 12 18 18 14 30 14 C 45 14 50 3 62 3 C 74 3 82 15 100 16'
+                      fill='none'
+                      stroke='rgba(255, 255, 255, 0.65)'
+                      strokeWidth='1.2'
+                    />
+                  </svg>
+                </div>
+              )
+              : undefined}
+            <div className='preview-rail'>
+              <div className='preview-rail-fill' />
+            </div>
+          </div>
+          <div className='preview-bar'>
+            <div className='preview-left' data-preview-side='left'>
+              {leftVisible.map(id => renderPreviewControl(id, 'left'))}
+            </div>
+            <span className='preview-spacer' />
+            {rightVisible.length > 0
+              ? (
+                <div className='preview-right' data-preview-side='right'>
+                  {rightVisible.map(id => renderPreviewControl(id, 'right'))}
+                </div>
+              )
+              : undefined}
           </div>
         </div>
-        <div className='preview-bar'>
-          <div className='preview-left' data-preview-side='left'>
-            {leftVisible.map(renderPreviewControl)}
-          </div>
-          <span className='preview-spacer' />
-          {rightVisible.length > 0
-            ? (
-              <div className='preview-right' data-preview-side='right'>
-                {rightVisible.map(renderPreviewControl)}
-              </div>
-            )
-            : undefined}
-        </div>
+
+        <label className='seek-option'>
+          <input
+            type='checkbox'
+            className='checkbox'
+            data-setting-target='show-most-replayed'
+            aria-label='Show most replayed moments'
+            checked={settings.showMostReplayed}
+            onChange={() => onUpdate({ showMostReplayed: !settings.showMostReplayed })}
+          />
+          <span>Show most replayed moments</span>
+        </label>
       </div>
 
       <div>
-        <h3 className='subhead'>Player bar controls</h3>
-        <div className='columns' data-setting-target='player-bar-controls'>
+        <h2 className='section-heading'>Player bar</h2>
+        <p className='section-hint'>Drag controls to reorder or move between sides, or use the menu on each row.</p>
+
+        <div className='toolbar-columns' data-setting-target='player-bar-controls'>
           {(['left', 'right'] as const).map((side) => {
-            const list = layout[side]
+            const visibleList = visibleBySide[side]
             const otherSide: PlayerBarSide = side === 'left' ? 'right' : 'left'
             const sideLabel = side === 'left' ? 'Left side' : 'Right side'
+            const otherLabel = otherSide === 'left' ? 'Move to left' : 'Move to right'
             const sideActive = dropTarget?.side === side && !dropTarget.overId
+
             return (
               <div
                 key={side}
                 className={sideActive ? 'side-column drop-active' : 'side-column'}
                 data-bar-side={side}
+                data-side-drop-active={sideActive ? 'true' : undefined}
                 role='group'
                 aria-label={`${sideLabel} player controls`}
-                onDragEnter={(event: DragEvent) => {
-                  if (!readDraggedId(event)) return
-                  event.preventDefault()
-                }}
-                onDragOver={(event: DragEvent) => {
-                  if (!readDraggedId(event)) return
-                  event.preventDefault()
-                  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
-                  setDropTarget({ side, index: list.length })
-                }}
-                onDragLeave={(event: DragEvent) => {
-                  const related = event.relatedTarget as Node | null
-                  if (related && (event.currentTarget as HTMLElement).contains(related)) return
-                  setDropTarget(prev => (prev?.side === side ? null : prev))
-                }}
-                onDrop={(event: DragEvent) => commitDrop(event, side, list.length)}
               >
-                <h4 className='side-title'>{sideLabel}</h4>
+                <h3 className='side-title'>{sideLabel}</h3>
                 <div className='control-list'>
-                  {list.length === 0
-                    ? <div className='empty-dropzone'>No controls on this side</div>
-                    : list.map((id, index) => {
+                  {visibleList.length === 0
+                    ? <div className='empty-side'>No controls on this side</div>
+                    : visibleList.map((id, index) => {
                       const meta = PLAYER_BAR_CONTROL_META[id]
                       const Icon = CONTROL_ICONS[id]
-                      const visible = isBarControlVisible(layout, id)
-                      const isBefore = dropTarget?.side === side && dropTarget.overId === id && dropTarget.position === 'before'
-                      const isAfter = dropTarget?.side === side && dropTarget.overId === id && dropTarget.position === 'after'
-                      const rowClass = [
-                        'control-row',
-                        draggingId === id ? 'dragging' : '',
-                        isBefore ? 'drop-before' : '',
-                        isAfter ? 'drop-after' : '',
-                        !visible ? 'dimmed' : '',
-                      ].filter(Boolean).join(' ')
+                      const dropEdge = dropTarget?.side === side && dropTarget.overId === id
+                        ? dropTarget.edge
+                        : undefined
+
                       return (
                         <div
                           key={id}
-                          className={rowClass}
+                          className='control-row'
                           data-bar-control-row={id}
-                          draggable
-                          onDragStart={(event: DragEvent) => {
-                            draggingRef.current = id
-                            setDraggingId(id)
-                            if (event.dataTransfer) {
-                              event.dataTransfer.effectAllowed = 'move'
-                              event.dataTransfer.setData('text/plain', id)
-                            }
-                          }}
-                          onDragOver={(event: DragEvent) => {
-                            if (!readDraggedId(event)) return
-                            event.preventDefault()
-                            event.stopPropagation()
-                            const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
-                            const before = event.clientY < box.top + box.height / 2
-                            setDropTarget({
-                              side,
-                              index: before ? index : index + 1,
-                              overId: id,
-                              position: before ? 'before' : 'after',
-                            })
-                          }}
-                          onDrop={(event: DragEvent) => {
-                            const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
-                            const before = event.clientY < box.top + box.height / 2
-                            commitDrop(event, side, before ? index : index + 1)
-                          }}
-                          onDragEnd={clearDrag}
+                          data-dragging={draggingId === id ? 'true' : undefined}
+                          data-drop-edge={dropEdge}
                         >
-                          <GripVertical size={15} strokeWidth={1.8} className='grip' aria-hidden='true' />
-                          <input
-                            type='checkbox'
-                            className='toggle'
-                            aria-label={`Show ${meta.label} in player bar`}
-                            checked={visible}
-                            onChange={() => onUpdate({ playerBarLayout: toggleBarControlVisibility(layout, id) })}
-                          />
+                          <button
+                            type='button'
+                            className='drag-handle'
+                            data-drag-handle={id}
+                            aria-label={`Reorder ${meta.label}`}
+                            onPointerDown={(event: PointerEvent) => startPointerDrag(event, id)}
+                          >
+                            <GripVertical size={16} strokeWidth={1.8} aria-hidden='true' />
+                          </button>
+
                           <div className='row-main'>
                             <Icon size={16} strokeWidth={1.8} className='row-icon' aria-hidden='true' />
                             <span className='row-label'>{meta.label}</span>
                           </div>
-                          <div className='row-actions'>
-                            <button
-                              type='button'
-                              className='icon-btn'
-                              aria-label={`Move ${meta.label} earlier`}
+
+                          {settings.keyboardNavigation
+                            ? (
+                              <div className='reorder-buttons'>
+                                <button
+                                  type='button'
+                                  className='inline-move-btn'
+                                  data-inline-move='up'
+                                  aria-label={`Move ${meta.label} up`}
+                                  disabled={index === 0}
+                                  onClick={() => moveByStep(id, -1, true)}
+                                >
+                                  <ArrowUp size={15} strokeWidth={2} aria-hidden='true' />
+                                </button>
+                                <button
+                                  type='button'
+                                  className='inline-move-btn'
+                                  data-inline-move='down'
+                                  aria-label={`Move ${meta.label} down`}
+                                  disabled={index === visibleList.length - 1}
+                                  onClick={() => moveByStep(id, 1, true)}
+                                >
+                                  <ArrowDown size={15} strokeWidth={2} aria-hidden='true' />
+                                </button>
+                              </div>
+                            )
+                            : undefined}
+
+                          <Menu
+                            className='row-menu-wrap'
+                            label={`${meta.label} actions`}
+                            align='end'
+                            trigger={(
+                              <button
+                                type='button'
+                                className='action-trigger'
+                                data-action-trigger={id}
+                                aria-label={`Actions for ${meta.label}`}
+                              >
+                                <MoreVertical size={16} strokeWidth={1.8} aria-hidden='true' />
+                              </button>
+                            )}
+                          >
+                            <MenuItem
+                              icon={ArrowUp}
+                              label='Move up'
                               disabled={index === 0}
-                              onClick={() => onUpdate({ playerBarLayout: moveBarControlByStep(layout, id, -1) })}
-                            >
-                              <ArrowUp size={14} strokeWidth={2} aria-hidden='true' />
-                            </button>
-                            <button
-                              type='button'
-                              className='icon-btn'
-                              aria-label={`Move ${meta.label} later`}
-                              disabled={index === list.length - 1}
-                              onClick={() => onUpdate({ playerBarLayout: moveBarControlByStep(layout, id, 1) })}
-                            >
-                              <ArrowDown size={14} strokeWidth={2} aria-hidden='true' />
-                            </button>
-                            <button
-                              type='button'
-                              className='icon-btn'
-                              aria-label={`Move ${meta.label} to ${otherSide} side`}
-                              onClick={() => onUpdate({ playerBarLayout: moveBarControlToSide(layout, id, otherSide) })}
-                            >
-                              {side === 'left'
-                                ? <ArrowRight size={14} strokeWidth={2} aria-hidden='true' />
-                                : <ArrowLeft size={14} strokeWidth={2} aria-hidden='true' />}
-                            </button>
-                          </div>
+                              onSelect={() => moveByStep(id, -1, false)}
+                            />
+                            <MenuItem
+                              icon={ArrowDown}
+                              label='Move down'
+                              disabled={index === visibleList.length - 1}
+                              onSelect={() => moveByStep(id, 1, false)}
+                            />
+                            <MenuItem
+                              icon={side === 'left' ? ArrowRight : ArrowLeft}
+                              label={otherLabel}
+                              onSelect={() => moveToOtherSide(id, otherSide)}
+                            />
+                            <MenuSeparator />
+                            <MenuItem
+                              icon={EyeOff}
+                              label='Hide from bar'
+                              onSelect={() => hideControl(id)}
+                            />
+                          </Menu>
                         </div>
                       )
                     })}
@@ -653,88 +1233,104 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
             )
           })}
         </div>
+
+        {hiddenControls.length > 0
+          ? (
+            <details className='add-controls' data-add-controls>
+              <summary>
+                <Plus size={15} strokeWidth={2} aria-hidden='true' />
+                <span>Add a control</span>
+              </summary>
+              <div className='restore-list' role='group' aria-label='Hidden player controls'>
+                {hiddenControls.map((id) => {
+                  const meta = PLAYER_BAR_CONTROL_META[id]
+                  const Icon = CONTROL_ICONS[id]
+                  return (
+                    <button
+                      key={id}
+                      type='button'
+                      className='restore-pill'
+                      data-restore={id}
+                      aria-label={`Add ${meta.label}`}
+                      onClick={() => restoreControl(id)}
+                    >
+                      <Icon size={15} strokeWidth={1.8} aria-hidden='true' />
+                      <span>{meta.label}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </details>
+          )
+          : undefined}
       </div>
 
-      <div>
-        <h3 className='subhead'>Player settings menu</h3>
-        <div className='menu-list' role='group' aria-label='Player settings menu items' data-setting-target='player-menu-items'>
+      <details className='gear-section' data-setting-target='player-menu-items'>
+        <summary>
+          <span>Show in gear menu</span>
+          <span className='gear-count' data-gear-count>
+            {`${gearShownCount} of ${totalGearCount} shown`}
+          </span>
+          <ChevronDown size={16} strokeWidth={1.8} className='disclosure-chevron' aria-hidden='true' />
+        </summary>
+
+        <div className='gear-grid' role='group' aria-label='Player settings menu items'>
           {PLAYER_SETTINGS_MENU_ITEMS.map((item) => {
             const Icon = MENU_ICONS[item.id]
             const checked = !hiddenMenu.has(item.id)
             return (
-              <div key={item.id} className='menu-row' data-menu-item-row={item.id}>
-                <div className='menu-row-main'>
-                  <Icon size={18} strokeWidth={1.6} className='row-icon' aria-hidden='true' />
-                  <span>{item.label}</span>
-                </div>
+              <label key={item.id} className='gear-item' data-menu-item-row={item.id}>
                 <input
                   type='checkbox'
-                  className='toggle'
+                  className='checkbox'
                   aria-label={`Show ${item.label} in settings menu`}
                   checked={checked}
                   onChange={() => onUpdate({ playerMenuHidden: toggleSettingsMenuItem(settings.playerMenuHidden, item.id) })}
                 />
-              </div>
+                <Icon size={16} strokeWidth={1.7} aria-hidden='true' />
+                <span>{item.label}</span>
+              </label>
             )
           })}
-          <div className='menu-row' data-player-customize-shortcut-row>
-            <div className='menu-row-main'>
-              <ArrowRight size={18} strokeWidth={1.6} className='row-icon' aria-hidden='true' />
-              <span>Customize shortcut</span>
-            </div>
+          <label className='gear-item' data-player-customize-shortcut-row>
             <input
               type='checkbox'
-              className='toggle'
+              className='checkbox'
               data-setting-target='player-customize-shortcut'
               aria-label='Show Customize shortcut in settings menu'
               checked={settings.showPlayerCustomizeShortcut}
               onChange={() => onUpdate({ showPlayerCustomizeShortcut: !settings.showPlayerCustomizeShortcut })}
             />
-          </div>
+            <ArrowRight size={16} strokeWidth={1.7} aria-hidden='true' />
+            <span>Customize shortcut</span>
+          </label>
         </div>
-      </div>
+      </details>
 
-      <div>
-        <h3 className='subhead'>Seek bar</h3>
-        <div className='menu-list'>
-          <div className='menu-row'>
-            <div className='menu-row-main'>
-              <span>Show most replayed moments</span>
-            </div>
-            <input
-              type='checkbox'
-              className='toggle'
-              data-setting-target='show-most-replayed'
-              aria-label='Show most replayed moments'
-              checked={settings.showMostReplayed}
-              onChange={() => onUpdate({ showMostReplayed: !settings.showMostReplayed })}
-            />
+      <div className='menu-list'>
+        <div className='menu-row' data-setting-row='show-fullscreen-actions'>
+          <div className='menu-row-main'>
+            <span>Show fullscreen action buttons</span>
           </div>
-        </div>
-      </div>
-
-      <div>
-        <h3 className='subhead'>Fullscreen</h3>
-        <div className='menu-list'>
-          <div className='menu-row' data-setting-row='show-fullscreen-actions'>
-            <div className='menu-row-main'>
-              <span>Show fullscreen action buttons</span>
-            </div>
-            <input
-              type='checkbox'
-              className='toggle'
-              data-setting-target='show-fullscreen-actions'
-              aria-label='Show fullscreen action buttons'
-              checked={settings.showFullscreenActions}
-              onChange={() => onUpdate({ showFullscreenActions: !settings.showFullscreenActions })}
-            />
-          </div>
+          <input
+            type='checkbox'
+            className='toggle'
+            data-setting-target='show-fullscreen-actions'
+            aria-label='Show fullscreen action buttons'
+            checked={settings.showFullscreenActions}
+            onChange={() => onUpdate({ showFullscreenActions: !settings.showFullscreenActions })}
+          />
         </div>
       </div>
 
       <div className='actions-row'>
-        <button type='button' className='choice' data-setting-target='reset-player-customization' onClick={handleReset}>
-          Reset to default
+        <button
+          type='button'
+          className='reset-player'
+          data-setting-target='reset-player-customization'
+          onClick={handleReset}
+        >
+          Reset player settings
         </button>
       </div>
     </section>
