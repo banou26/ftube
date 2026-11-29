@@ -138,6 +138,18 @@ describe('createEmbedApiBridge', () => {
       expect.objectContaining({ event: 'onError', info: EMBED_ERROR_CODE.INVALID_PARAM, id: 4, targetOrigin: 'https://stub.fkn.app' }),
     ])
 
+    // Duplicate listening pings from a host polling until async onReady arrives must not replay delivered errors.
+    send({ event: 'listening', id: 4, channel: 'widget' }, 'https://stub.fkn.app', parentWindow)
+    expect(posted.filter(m => JSON.parse(m.data).event === 'onError')).toHaveLength(1)
+
+    bridge.notifyError(EMBED_ERROR_CODE.NOT_FOUND)
+    expect(posted.filter(m => JSON.parse(m.data).event === 'onError').map(m => JSON.parse(m.data).info)).toEqual([
+      EMBED_ERROR_CODE.INVALID_PARAM,
+      EMBED_ERROR_CODE.NOT_FOUND,
+    ])
+    send({ event: 'listening', id: 4, channel: 'widget' }, 'https://stub.fkn.app', parentWindow)
+    expect(posted.filter(m => JSON.parse(m.data).event === 'onError')).toHaveLength(2)
+
     send({ event: 'command', func: 'unMute', args: [] })
     send({ event: 'command', func: 'setVolume', args: [42] })
     send({ event: 'command', func: 'seekTo', args: [18.5, true] })

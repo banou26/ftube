@@ -413,7 +413,11 @@ export const createEmbedApiBridge = ({
       lastState = initial.playerState
       post('initialDelivery', initial)
       post('onReady', null)
-      if (pendingError !== undefined) post('onError', pendingError)
+      if (pendingError !== undefined) {
+        const queuedError = pendingError
+        pendingError = undefined
+        post('onError', queuedError)
+      }
       syncPlayTick(initial.playerState)
       return
     }
@@ -447,8 +451,12 @@ export const createEmbedApiBridge = ({
       post('onPlaybackQualityChange', label)
     },
     notifyError: (code) => {
+      if (listening) {
+        pendingError = undefined
+        post('onError', code)
+        return
+      }
       pendingError = code
-      post('onError', code)
     },
     clearError: () => {
       pendingError = undefined
