@@ -890,14 +890,16 @@ export const SettingsPage = () => {
         hasChannelHandle: Boolean(session.signedIn && session.handle),
       })
     : []
-  const activeOptionId = isSearching && searchResults.length > 0
-    ? `settings-search-option-${searchResults[Math.min(highlightedIndex, searchResults.length - 1)]!.id}`
+  const hasSearchResults = isSearching && searchResults.length > 0
+  const activeIndex = hasSearchResults ? Math.min(highlightedIndex, searchResults.length - 1) : -1
+  const activeOptionId = activeIndex >= 0
+    ? `settings-search-option-${searchResults[activeIndex]!.id}`
     : undefined
 
   useEffect(() => {
-    if (!isSearching || searchResults.length === 0) return
-    resultRefs.current[Math.min(highlightedIndex, searchResults.length - 1)]?.scrollIntoView({ block: 'nearest' })
-  }, [highlightedIndex, isSearching, searchResults.length])
+    if (activeIndex < 0) return
+    resultRefs.current[activeIndex]?.scrollIntoView({ block: 'nearest' })
+  }, [activeIndex])
 
   const clearSearch = () => {
     setSearchQuery('')
@@ -922,20 +924,20 @@ export const SettingsPage = () => {
       clearSearch()
       return
     }
-    if (!isSearching || searchResults.length === 0) return
+    if (!hasSearchResults) return
     if (event.key === 'ArrowDown') {
       event.preventDefault()
-      setHighlightedIndex(current => (current + 1) % searchResults.length)
+      setHighlightedIndex((activeIndex + 1) % searchResults.length)
       return
     }
     if (event.key === 'ArrowUp') {
       event.preventDefault()
-      setHighlightedIndex(current => (current - 1 + searchResults.length) % searchResults.length)
+      setHighlightedIndex((activeIndex - 1 + searchResults.length) % searchResults.length)
       return
     }
     if (event.key === 'Enter') {
       event.preventDefault()
-      const chosen = searchResults[Math.min(highlightedIndex, searchResults.length - 1)]
+      const chosen = searchResults[activeIndex]
       if (chosen) selectSearchResult(chosen)
     }
   }
@@ -1004,8 +1006,8 @@ export const SettingsPage = () => {
             type='search'
             role='combobox'
             aria-autocomplete='list'
-            aria-expanded={isSearching}
-            aria-controls='settings-search-results'
+            aria-expanded={hasSearchResults}
+            aria-controls={hasSearchResults ? 'settings-search-results' : undefined}
             aria-activedescendant={activeOptionId}
             className='search-input'
             aria-label='Search settings'
@@ -1083,9 +1085,9 @@ export const SettingsPage = () => {
                         id={`settings-search-option-${item.id}`}
                         ref={(el: HTMLAnchorElement | null) => { resultRefs.current[index] = el }}
                         role='option'
-                        aria-selected={index === highlightedIndex}
+                        aria-selected={index === activeIndex}
                         href={settingsSearchHref(item)}
-                        className={index === highlightedIndex ? 'search-result-link highlighted' : 'search-result-link'}
+                        className={index === activeIndex ? 'search-result-link highlighted' : 'search-result-link'}
                         onClick={(event: MouseEvent) => {
                           if (!isModifiedClick(event)) {
                             event.preventDefault()
