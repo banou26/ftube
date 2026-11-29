@@ -611,17 +611,27 @@ export const DescriptionBox = (
                   </button>
                 )
                 : hypeLeaderboardUrl
-                ? (
-                  <a
-                    className='hype-meta'
-                    href={hypeLeaderboardUrl}
-                    target='_blank'
-                    rel='noopener noreferrer'
-                    onClick={(event: Event) => event.stopPropagation()}
-                  >
-                    {hypeSummary}
-                  </a>
-                )
+                ? hypeLeaderboardUrl.startsWith('/')
+                  ? (
+                    <Link
+                      className='hype-meta'
+                      href={hypeLeaderboardUrl}
+                      onClick={(event: Event) => event.stopPropagation()}
+                    >
+                      {hypeSummary}
+                    </Link>
+                  )
+                  : (
+                    <a
+                      className='hype-meta'
+                      href={hypeLeaderboardUrl}
+                      target='_blank'
+                      rel='noopener noreferrer'
+                      onClick={(event: Event) => event.stopPropagation()}
+                    >
+                      {hypeSummary}
+                    </a>
+                  )
                 : <span className='hype-meta'>{hypeSummary}</span>
               : undefined}
             {hashtags.map(tag => {

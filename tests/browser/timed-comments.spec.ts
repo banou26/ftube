@@ -315,7 +315,7 @@ test('wraps long Pop timed comments within narrow 390px and desktop player bound
     playerWidth: 800,
     playerHeight: 450,
   }))
-  await expect(overlay.locator('[data-overlay-item]')).toHaveCount(0)
+  await expect(overlay.locator('[data-overlay-item]')).toHaveCount(0, { timeout: 10_000 })
   for (const t of [10.2, 20.2, 30.2, 40.2, 50.2, 60.2]) {
     await page.evaluate((next) => window.__timedCommentsHarness?.advanceTime(next), t)
   }

@@ -509,10 +509,27 @@ export type SourceHypeStat = {
   label: string
 }
 
+export type SourceHypeInfoSection = {
+  title?: string
+  body: string
+}
+
 export type SourceHypeInfo = {
   stats: SourceHypeStat[]
+  sections: SourceHypeInfoSection[]
   remainingText?: string
   requiresSignIn?: boolean
+}
+
+export type SourceHypeShelf = {
+  title: string
+  playlistId?: string
+  videos: SourceVideo[]
+}
+
+export type SourceHypeLeaderboard = {
+  title: string
+  shelves: SourceHypeShelf[]
 }
 
 export type SourceHypeAwardResult = {
@@ -887,6 +904,7 @@ export type Source = {
   // `playlistIndex` is 0-based; the server corrects an out-of-range one, so the honoured position is the one on the result
   watch(id: string, playlistId?: string, playlistIndex?: number): Promise<SourceWatchMeta | undefined>
   hypeInfo(panelId: string, params: string): Promise<SourceHypeInfo>
+  hypeLeaderboard(): Promise<SourceHypeLeaderboard>
   transcript(panelId: string, params: string): Promise<SourceTranscript>
   // the lines whose text matches `query`, by youtube.com's own search; `token` comes from the transcript's answer
   transcriptSearch(token: string, query: string): Promise<SourceTranscript>
@@ -963,6 +981,7 @@ export const SOURCE_METHODS = [
   'post',
   'watch',
   'hypeInfo',
+  'hypeLeaderboard',
   'transcript',
   'transcriptSearch',
   'comments',
@@ -1057,6 +1076,7 @@ export const SOURCE_REPLAY = {
   post: 'always',
   watch: 'always',
   hypeInfo: 'always',
+  hypeLeaderboard: 'always',
   transcript: 'always',
   transcriptSearch: 'always',
   comments: 'unless-cursor',

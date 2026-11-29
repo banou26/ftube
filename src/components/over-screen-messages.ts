@@ -1,9 +1,27 @@
 import { useEffect, useState } from 'preact/hooks'
 
-export type OverlayTextAnimation = 'scroll' | 'shake' | 'pop' | 'bounce' | 'fade'
-export type OverlayEmojiAnimation = 'burst' | 'shatter' | 'bounce' | 'scroll' | 'fade'
-export type OverlayFontFamily = 'system' | 'rounded' | 'mono' | 'serif' | 'display'
+import { splitMentionRuns } from './live-chat-helpers'
+
+export type OverlayRunInput = {
+  text?: string | null
+  emojiUrl?: string | null
+  emojiLabel?: string | null
+  url?: string | null
+  browseId?: string | null
+}
+
+export type OverlayTextAnimation = 'scroll' | 'shake' | 'pop' | 'bounce' | 'fade' | 'none'
+export type OverlayEmojiAnimation = 'burst' | 'shatter' | 'bounce' | 'scroll' | 'fade' | 'none'
 export type OverlayMessageKind = 'emoji-only' | 'caps' | 'question' | 'exclamation' | 'normal'
+export type OverlayDisplayTimeMode = 'auto' | 'manual'
+export type OverlayVerticalPosition = 'top' | 'bottom'
+export type OverlayHorizontalAlign = 'left' | 'center' | 'right'
+
+export type OverScreenBroadcaster = {
+  id?: string | null
+  name?: string | null
+  handle?: string | null
+}
 
 export type OverScreenSettings = {
   enabled: boolean
@@ -22,7 +40,17 @@ export type OverScreenSettings = {
   styleByType: boolean
   slowModeMs: number
   maxOnScreen: number
+  hideViewerMentions: boolean
+  hideBotReplies: boolean
+  maxWords: number | null
+  displayTimeMode: OverlayDisplayTimeMode
+  displayTimeSec: number
+  verticalPosition: OverlayVerticalPosition
+  horizontalAlign: OverlayHorizontalAlign
+  keepClearOfSubtitles: boolean
 }
+
+export type OverlayFontFamily = 'system' | 'rounded' | 'mono' | 'serif' | 'display'
 
 export const OVERLAY_TEXT_ANIMATIONS: { value: OverlayTextAnimation, label: string }[] = [
   { value: 'scroll', label: 'Scroll across' },
@@ -30,6 +58,7 @@ export const OVERLAY_TEXT_ANIMATIONS: { value: OverlayTextAnimation, label: stri
   { value: 'pop', label: 'Pop in' },
   { value: 'bounce', label: 'Bounce' },
   { value: 'fade', label: 'Fade' },
+  { value: 'none', label: 'Off' },
 ]
 
 export const OVERLAY_EMOJI_ANIMATIONS: { value: OverlayEmojiAnimation, label: string }[] = [
@@ -38,6 +67,7 @@ export const OVERLAY_EMOJI_ANIMATIONS: { value: OverlayEmojiAnimation, label: st
   { value: 'bounce', label: 'Bounce' },
   { value: 'scroll', label: 'Scroll across' },
   { value: 'fade', label: 'Fade' },
+  { value: 'none', label: 'Off' },
 ]
 
 export const OVERLAY_TYPE_ANIMATION_FIELDS: readonly {
@@ -45,9 +75,9 @@ export const OVERLAY_TYPE_ANIMATION_FIELDS: readonly {
   key: 'capsAnimation' | 'questionAnimation' | 'exclamationAnimation'
   label: string
 }[] = [
-  { kind: 'caps', key: 'capsAnimation', label: 'ALL CAPS animation' },
-  { kind: 'question', key: 'questionAnimation', label: 'Question animation' },
-  { kind: 'exclamation', key: 'exclamationAnimation', label: 'Exclamation animation' },
+  { kind: 'caps', key: 'capsAnimation', label: 'ALL CAPS' },
+  { kind: 'question', key: 'questionAnimation', label: 'Questions' },
+  { kind: 'exclamation', key: 'exclamationAnimation', label: 'Exclamations' },
 ]
 
 export const OVERLAY_FONT_FAMILIES: { value: OverlayFontFamily, label: string }[] = [
@@ -66,6 +96,22 @@ export const OVERLAY_FONT_STACKS: Record<OverlayFontFamily, string> = {
   display: "'Impact', 'Arial Black', 'Roboto', sans-serif",
 }
 
+export const OVERLAY_DISPLAY_TIME_MODES: readonly { value: OverlayDisplayTimeMode, label: string }[] = [
+  { value: 'auto', label: 'Automatic' },
+  { value: 'manual', label: 'Manual' },
+]
+
+export const OVERLAY_VERTICAL_POSITIONS: readonly { value: OverlayVerticalPosition, label: string }[] = [
+  { value: 'top', label: 'Top' },
+  { value: 'bottom', label: 'Bottom' },
+]
+
+export const OVERLAY_HORIZONTAL_ALIGNS: readonly { value: OverlayHorizontalAlign, label: string }[] = [
+  { value: 'left', label: 'Left' },
+  { value: 'center', label: 'Center' },
+  { value: 'right', label: 'Right' },
+]
+
 export const DEFAULT_OVER_SCREEN_SETTINGS: OverScreenSettings = {
   enabled: false,
   textAnimation: 'scroll',
@@ -83,12 +129,23 @@ export const DEFAULT_OVER_SCREEN_SETTINGS: OverScreenSettings = {
   styleByType: true,
   slowModeMs: 0,
   maxOnScreen: 16,
+  hideViewerMentions: false,
+  hideBotReplies: false,
+  maxWords: null,
+  displayTimeMode: 'auto',
+  displayTimeSec: 5,
+  verticalPosition: 'top',
+  horizontalAlign: 'center',
+  keepClearOfSubtitles: true,
 }
 
 const STORAGE_KEY = 'yt-client:over-screen-messages'
 const TEXT_ANIMATION_SET = new Set<string>(OVERLAY_TEXT_ANIMATIONS.map(item => item.value))
 const EMOJI_ANIMATION_SET = new Set<string>(OVERLAY_EMOJI_ANIMATIONS.map(item => item.value))
 const FONT_FAMILY_SET = new Set<string>(OVERLAY_FONT_FAMILIES.map(item => item.value))
+const DISPLAY_MODE_SET = new Set<string>(OVERLAY_DISPLAY_TIME_MODES.map(item => item.value))
+const VERTICAL_POS_SET = new Set<string>(OVERLAY_VERTICAL_POSITIONS.map(item => item.value))
+const HORIZONTAL_ALIGN_SET = new Set<string>(OVERLAY_HORIZONTAL_ALIGNS.map(item => item.value))
 
 const TYPE_ANIMATION_KEYS = {
   caps: 'capsAnimation',
@@ -106,6 +163,12 @@ const clampNumber = (value: unknown, fallback: number, min: number, max: number,
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
   const bounded = Math.min(max, Math.max(min, value))
   return round ? Math.round(bounded) : bounded
+}
+
+const coerceMaxWords = (value: unknown): number | null => {
+  if (value === null || value === undefined || value === '') return null
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null
+  return Math.round(Math.min(200, Math.max(1, value)))
 }
 
 /** Normalizes persisted or partial over-screen chat settings to safe defaults and bounds. */
@@ -146,6 +209,26 @@ export const coerceOverScreenSettings = (
     styleByType: typeof raw.styleByType === 'boolean' ? raw.styleByType : DEFAULT_OVER_SCREEN_SETTINGS.styleByType,
     slowModeMs: clampNumber(raw.slowModeMs, DEFAULT_OVER_SCREEN_SETTINGS.slowModeMs, 0, 5_000),
     maxOnScreen: clampNumber(raw.maxOnScreen, DEFAULT_OVER_SCREEN_SETTINGS.maxOnScreen, 1, 40),
+    hideViewerMentions: typeof raw.hideViewerMentions === 'boolean'
+      ? raw.hideViewerMentions
+      : DEFAULT_OVER_SCREEN_SETTINGS.hideViewerMentions,
+    hideBotReplies: typeof raw.hideBotReplies === 'boolean'
+      ? raw.hideBotReplies
+      : DEFAULT_OVER_SCREEN_SETTINGS.hideBotReplies,
+    maxWords: coerceMaxWords(raw.maxWords),
+    displayTimeMode: typeof raw.displayTimeMode === 'string' && DISPLAY_MODE_SET.has(raw.displayTimeMode)
+      ? raw.displayTimeMode as OverlayDisplayTimeMode
+      : DEFAULT_OVER_SCREEN_SETTINGS.displayTimeMode,
+    displayTimeSec: clampNumber(raw.displayTimeSec, DEFAULT_OVER_SCREEN_SETTINGS.displayTimeSec, 2, 15),
+    verticalPosition: typeof raw.verticalPosition === 'string' && VERTICAL_POS_SET.has(raw.verticalPosition)
+      ? raw.verticalPosition as OverlayVerticalPosition
+      : DEFAULT_OVER_SCREEN_SETTINGS.verticalPosition,
+    horizontalAlign: typeof raw.horizontalAlign === 'string' && HORIZONTAL_ALIGN_SET.has(raw.horizontalAlign)
+      ? raw.horizontalAlign as OverlayHorizontalAlign
+      : DEFAULT_OVER_SCREEN_SETTINGS.horizontalAlign,
+    keepClearOfSubtitles: typeof raw.keepClearOfSubtitles === 'boolean'
+      ? raw.keepClearOfSubtitles
+      : DEFAULT_OVER_SCREEN_SETTINGS.keepClearOfSubtitles,
   }
 }
 
@@ -197,12 +280,6 @@ export const useOverScreenSettings = (): OverScreenSettings => {
     return subscribeOverScreenSettings(setValue)
   }, [])
   return value
-}
-
-export type OverlayRunInput = {
-  text?: string | null
-  emojiUrl?: string | null
-  emojiLabel?: string | null
 }
 
 export type OverlayEmojiToken =
@@ -263,6 +340,290 @@ export const classifyChatMessage = (
   return { kind: 'normal', emojis }
 }
 
+const URL_IN_TEXT_RE = /https?:\/\/[^\s<>"'`)\]]+|www\.[^\s<>"'`)\]]+/gi
+
+const WORD_SEGMENTER = typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+  ? new Intl.Segmenter(undefined, { granularity: 'word' })
+  : undefined
+
+const countPlainSegmentWords = (segment: string): number => {
+  const withoutEmoji = segment.replace(EMOJI_TOKEN_RE, ' ').replace(/[\uFE0E\uFE0F\u200D]+/g, ' ')
+  if (!withoutEmoji.trim()) return 0
+  if (WORD_SEGMENTER) {
+    let words = 0
+    for (const part of WORD_SEGMENTER.segment(withoutEmoji)) {
+      if (part.isWordLike) words += 1
+    }
+    return words
+  }
+  const fallbackMatches = withoutEmoji.match(/[\p{L}\p{N}_]+(?:['’-][\p{L}\p{N}]+)*/gu)
+  return fallbackMatches ? fallbackMatches.length : 0
+}
+
+const stripInlineUrls = (raw: string): { stripped: string, urlCount: number } => {
+  URL_IN_TEXT_RE.lastIndex = 0
+  let urlCount = 0
+  const stripped = raw.replace(URL_IN_TEXT_RE, () => {
+    urlCount += 1
+    return ' '
+  })
+  return { stripped, urlCount }
+}
+
+const countWordsInPlainString = (raw: string): number => {
+  const { stripped, urlCount } = stripInlineUrls(raw)
+  let total = urlCount
+  for (const part of splitMentionRuns(stripped)) {
+    if (part.mention) total += 1
+    else total += countPlainSegmentWords(part.text)
+  }
+  return total
+}
+
+/**
+ * Counts words in the message body only (ignoring author metadata and emojis).
+ * Each URL or `@mention` counts as one word, and `Intl.Segmenter` handles scripts without spaces.
+ */
+export const countOverlayMessageWords = (
+  text: string,
+  runs?: readonly OverlayRunInput[] | null,
+): number => {
+  if (runs && runs.length > 0) {
+    let total = 0
+    let pendingPlain = ''
+    const flushPending = () => {
+      if (!pendingPlain) return
+      total += countWordsInPlainString(pendingPlain)
+      pendingPlain = ''
+    }
+    for (const run of runs) {
+      if (run.emojiUrl) {
+        flushPending()
+        continue
+      }
+      if (run.url) {
+        flushPending()
+        if (run.text || run.url) total += 1
+        continue
+      }
+      if (run.text) pendingPlain += run.text
+    }
+    flushPending()
+    return total
+  }
+  return countWordsInPlainString(text)
+}
+
+const normalizeHandleToken = (value: string | null | undefined): string | undefined => {
+  const trimmed = value?.trim().toLowerCase()
+  if (!trimmed) return undefined
+  return trimmed.startsWith('@') ? trimmed.slice(1) : trimmed
+}
+
+const buildBroadcasterKeys = (broadcaster?: OverScreenBroadcaster): Set<string> => {
+  const keys = new Set<string>()
+  const handle = normalizeHandleToken(broadcaster?.handle)
+  if (handle) keys.add(handle)
+  const name = normalizeHandleToken(broadcaster?.name)
+  if (name) {
+    keys.add(name)
+    const compact = name.replace(/\s+/g, '')
+    if (compact) keys.add(compact)
+  }
+  return keys
+}
+
+/**
+ * True when an over-screen message contains `@` viewer mentions without mentioning the broadcaster.
+ * Broadcaster mentions take precedence even when another viewer is mentioned in the same message.
+ */
+export const shouldHideOverlayViewerMention = (
+  text: string,
+  runs: readonly OverlayRunInput[] | null | undefined,
+  broadcaster?: OverScreenBroadcaster,
+): boolean => {
+  const broadcasterKeys = buildBroadcasterKeys(broadcaster)
+  const broadcasterId = broadcaster?.id?.trim() || undefined
+  const spacedBroadcasterName = broadcaster?.name?.trim()
+  const spacedNameRe = spacedBroadcasterName && /\s/.test(spacedBroadcasterName)
+    ? new RegExp(`(?:^|[\\s([{"',;:!?])@${spacedBroadcasterName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[\\s.,;:!?()\\[\\]{}"'])`, 'i')
+    : undefined
+  let hasMention = false
+  let mentionsBroadcaster = false
+
+  const scanText = (raw: string) => {
+    const { stripped } = stripInlineUrls(raw)
+    if (spacedNameRe?.test(stripped)) {
+      hasMention = true
+      mentionsBroadcaster = true
+    }
+    for (const part of splitMentionRuns(stripped)) {
+      if (!part.mention) continue
+      hasMention = true
+      const token = normalizeHandleToken(part.mention)
+      if (token && broadcasterKeys.has(token)) {
+        mentionsBroadcaster = true
+      }
+    }
+  }
+
+  if (runs && runs.length > 0) {
+    let pending = ''
+    for (const run of runs) {
+      if (run.emojiUrl || run.url) {
+        if (pending) {
+          scanText(pending)
+          pending = ''
+        }
+        continue
+      }
+      if (run.browseId && broadcasterId && run.browseId === broadcasterId && run.text?.includes('@')) {
+        hasMention = true
+        mentionsBroadcaster = true
+        if (pending) {
+          scanText(pending)
+          pending = ''
+        }
+        continue
+      }
+      if (run.text) pending += run.text
+    }
+    if (pending) scanText(pending)
+  } else {
+    scanText(text)
+  }
+
+  return hasMention && !mentionsBroadcaster
+}
+
+const KNOWN_BOT_KEYS = new Set([
+  'nightbot',
+  'streamelements',
+  'streamlabs',
+  'moobot',
+  'fossabot',
+  'wizebot',
+  'botrix',
+  'cloudbot',
+  'deepbot',
+  'phantombot',
+  'botisimo',
+  'restreambot',
+  'soundalerts',
+  'pretzelrocks',
+  'sery_bot',
+  'serybot',
+  'stay_hydrated_bot',
+  'stayhydratedbot',
+  'streamstickers',
+  'mixitupbot',
+  'streamerbot',
+  'streamer.bot',
+  'kofistreambot',
+  'ankhbot',
+  'coebot',
+  'ytbot',
+])
+
+const NON_BOT_SUFFIX_WORDS = new Set(['robot', 'abbot', 'turbot', 'sabot', 'cabot'])
+
+const isRecognizedBotAuthor = (
+  author: { name?: string | null, handle?: string | null } | null | undefined,
+  isModerator: boolean | null | undefined,
+): boolean => {
+  if (!author) return false
+  const candidates = [normalizeHandleToken(author.handle), normalizeHandleToken(author.name)]
+    .filter((value): value is string => Boolean(value))
+  for (const key of candidates) {
+    if (KNOWN_BOT_KEYS.has(key)) return true
+    if (isModerator === true && /(?:^|[_.\s-])?bot$/.test(key) && !NON_BOT_SUFFIX_WORDS.has(key)) {
+      return true
+    }
+  }
+  return false
+}
+
+const BOT_ANNOUNCEMENT_PREFIX_RE = /^(?:announcement|announcements|reminder|schedule\s+reminder|notice|welcome)\s*:/i
+const BOT_COMMAND_ARROW_RE = /^(?:@[^\s,]+\s*(?:->|=>|:|,)|![a-z0-9_-]+\s*(?:->|=>|:)|(?:->|=>)\s*\S)/i
+const BOT_KEY_VALUE_RE = /^[a-z0-9][a-z0-9 _/-]{1,28}(?:\s*(?:->|=>)|:)\s+\S/i
+const BOT_TARGETED_STATUS_RE = /^@[^\s,]+,\s+(?:the\s+stream|you\s+have|your\s+|currently\s+|next\s+)/i
+
+const isBotCommandReplyText = (rawText: string): boolean => {
+  const trimmed = rawText.trim()
+  if (!trimmed || BOT_ANNOUNCEMENT_PREFIX_RE.test(trimmed)) return false
+  return BOT_COMMAND_ARROW_RE.test(trimmed)
+    || BOT_KEY_VALUE_RE.test(trimmed)
+    || BOT_TARGETED_STATUS_RE.test(trimmed)
+}
+
+/** True when a viewer message starts with a `!command` token that could trigger an automated bot response. */
+export const isOverlayCommandTrigger = (text: string): boolean => /^![a-z0-9_-]{1,32}\b/i.test(text.trim())
+
+const BOT_COMMAND_WINDOW_MS = 8_000
+
+/**
+ * Recognizes automated chat bot command responses (e.g. `Nightbot` posting `Stream Title: Gaming`)
+ * while preserving ordinary viewer chat, human moderator notes, and non-command bot announcements.
+ */
+export const isOverlayBotCommandReply = (
+  row: {
+    kind?: string | null
+    isOwner?: boolean | null
+    isModerator?: boolean | null
+    text: string
+    author?: { name?: string | null, handle?: string | null } | null
+  },
+  recentCommandAtMs?: number,
+  nowMs = Date.now(),
+): boolean => {
+  if (row.kind && row.kind !== 'TEXT') return false
+  if (row.isOwner === true) return false
+  if (!isRecognizedBotAuthor(row.author, row.isModerator)) return false
+  if (isBotCommandReplyText(row.text)) return true
+  if (recentCommandAtMs !== undefined && nowMs - recentCommandAtMs <= BOT_COMMAND_WINDOW_MS) {
+    return !BOT_ANNOUNCEMENT_PREFIX_RE.test(row.text.trim())
+  }
+  return false
+}
+
+export type OverlayFilterContext = {
+  broadcaster?: OverScreenBroadcaster
+  recentCommandAtMs?: number
+  nowMs?: number
+  enableLiveChatFilters?: boolean
+}
+
+export type OverlayFilterReason = 'viewer-mention' | 'bot-reply' | 'word-limit'
+
+/** Evaluates viewer mention, bot command reply, and word-limit filters before rate-limiting. */
+export const shouldFilterOverlayMessage = (
+  row: {
+    kind?: string | null
+    isOwner?: boolean | null
+    isModerator?: boolean | null
+    text: string
+    runs?: readonly OverlayRunInput[] | null
+    author?: { name?: string | null, handle?: string | null } | null
+  },
+  settings: Pick<OverScreenSettings, 'hideViewerMentions' | 'hideBotReplies' | 'maxWords'>,
+  context: OverlayFilterContext = {},
+): { accepted: true } | { accepted: false, reason: OverlayFilterReason } => {
+  const runLiveFilters = context.enableLiveChatFilters !== false
+  if (runLiveFilters && settings.hideBotReplies && isOverlayBotCommandReply(row, context.recentCommandAtMs, context.nowMs)) {
+    return { accepted: false, reason: 'bot-reply' }
+  }
+  if (runLiveFilters && settings.hideViewerMentions && shouldHideOverlayViewerMention(row.text, row.runs, context.broadcaster)) {
+    return { accepted: false, reason: 'viewer-mention' }
+  }
+  if (settings.maxWords !== null) {
+    const words = countOverlayMessageWords(row.text, row.runs)
+    if (words > settings.maxWords) {
+      return { accepted: false, reason: 'word-limit' }
+    }
+  }
+  return { accepted: true }
+}
+
 /** Enforces client-side over-screen throttling based on elapsed milliseconds since last spawn. */
 export const shouldAcceptOverlayMessage = (
   lastSpawnedAtMs: number | undefined,
@@ -285,6 +646,33 @@ export const resolveOverlayAnimation = (
     return settings[key] ?? DEFAULT_OVER_SCREEN_SETTINGS[key]
   }
   return settings.textAnimation
+}
+
+/**
+ * Computes message display duration in milliseconds using either Manual fixed seconds
+ * or Automatic reading-time scaling based on body words and length.
+ */
+export const computeOverlayDisplayDurationMs = (
+  text: string,
+  runs: readonly OverlayRunInput[] | null | undefined,
+  classified: ClassifiedChatMessage,
+  animation: OverlayTextAnimation | OverlayEmojiAnimation,
+  settings: Pick<OverScreenSettings, 'displayTimeMode' | 'displayTimeSec' | 'speed'>,
+): number => {
+  if (settings.displayTimeMode === 'manual') {
+    const sec = clampNumber(settings.displayTimeSec, DEFAULT_OVER_SCREEN_SETTINGS.displayTimeSec, 2, 15)
+    return sec * 1_000
+  }
+  const speed = clampNumber(settings.speed, DEFAULT_OVER_SCREEN_SETTINGS.speed, 0.5, 2.5, false)
+  if (classified.kind === 'emoji-only') {
+    return Math.max(1_200, Math.min(4_500, Math.round(3_000 / speed)))
+  }
+  const words = countOverlayMessageWords(text, runs)
+  const chars = text.replace(EMOJI_TOKEN_RE, '').trim().length
+  const baseMs = animation === 'scroll' ? 5_000 : 3_200
+  const readingMs = Math.max(words * 280, chars * 45)
+  const rawMs = Math.min(12_000, baseMs + readingMs)
+  return Math.max(1_500, Math.min(14_000, Math.round(rawMs / speed)))
 }
 
 /** Clamps a contained overlay bubble inside `[gutterPx, container - item - gutterPx]` bounds. */
@@ -324,5 +712,75 @@ export const clampContainedOverlayPosition = ({
   return {
     leftPx: Math.round(Math.max(minLeft, Math.min(desiredLeft, maxLeft))),
     topPx: Math.round(Math.max(minTop, Math.min(desiredTop, maxTop))),
+  }
+}
+
+/**
+ * Places an over-screen message according to vertical zone, horizontal alignment, bounds,
+ * and optional lower subtitle clearance (applied exclusively for bottom placement).
+ */
+export const computeOverlayItemPlacement = ({
+  containerWidth,
+  containerHeight,
+  itemWidth,
+  itemHeight,
+  laneIndex,
+  verticalPosition,
+  horizontalAlign,
+  keepClearOfSubtitles,
+  subtitleBottomClearancePx = 0,
+  gutterPx = 12,
+}: {
+  containerWidth: number
+  containerHeight: number
+  itemWidth: number
+  itemHeight: number
+  laneIndex: number
+  verticalPosition: OverlayVerticalPosition
+  horizontalAlign: OverlayHorizontalAlign
+  keepClearOfSubtitles: boolean
+  subtitleBottomClearancePx?: number
+  gutterPx?: number
+}): { leftPx: number, topPx: number } => {
+  const safeWidth = Number.isFinite(containerWidth) && containerWidth > 0 ? containerWidth : 0
+  const safeHeight = Number.isFinite(containerHeight) && containerHeight > 0 ? containerHeight : 0
+  const safeItemWidth = Number.isFinite(itemWidth) && itemWidth > 0 ? itemWidth : 0
+  const safeItemHeight = Number.isFinite(itemHeight) && itemHeight > 0 ? itemHeight : 0
+  const safeGutter = Number.isFinite(gutterPx) && gutterPx >= 0 ? gutterPx : 0
+
+  const effGutterX = Math.min(safeGutter, Math.max(0, (safeWidth - safeItemWidth) / 2))
+  const effGutterY = Math.min(safeGutter, Math.max(0, (safeHeight - safeItemHeight) / 2))
+  const minLeft = effGutterX
+  const maxLeft = Math.max(minLeft, safeWidth - safeItemWidth - effGutterX)
+  const desiredLeft = horizontalAlign === 'left'
+    ? minLeft
+    : horizontalAlign === 'right'
+      ? maxLeft
+      : (safeWidth - safeItemWidth) / 2
+  const leftPx = Math.round(Math.max(minLeft, Math.min(desiredLeft, maxLeft)))
+
+  const minTop = effGutterY
+  const absoluteMaxTop = Math.max(minTop, safeHeight - safeItemHeight - effGutterY)
+  const laneStep = ((Math.max(0, laneIndex) % 4) / 3)
+
+  if (verticalPosition === 'bottom') {
+    const requestedClearance = keepClearOfSubtitles && Number.isFinite(subtitleBottomClearancePx)
+      ? Math.max(0, subtitleBottomClearancePx)
+      : 0
+    const bottomEdge = Math.max(minTop, safeHeight - safeItemHeight - Math.max(effGutterY, requestedClearance))
+    const zoneSpan = Math.max(0, Math.min(bottomEdge - minTop, Math.round(safeHeight * 0.34)))
+    const zoneStart = Math.max(minTop, bottomEdge - zoneSpan)
+    const desiredTop = bottomEdge - laneStep * (bottomEdge - zoneStart)
+    return {
+      leftPx,
+      topPx: Math.round(Math.max(minTop, Math.min(desiredTop, absoluteMaxTop))),
+    }
+  }
+
+  const topZoneMax = Math.max(minTop, Math.min(absoluteMaxTop, Math.round(safeHeight * 0.42) - safeItemHeight))
+  const desiredTop = minTop + laneStep * (topZoneMax - minTop)
+  return {
+    leftPx,
+    topPx: Math.round(Math.max(minTop, Math.min(desiredTop, absoluteMaxTop))),
   }
 }

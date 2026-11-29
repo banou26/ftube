@@ -5,12 +5,13 @@ import type { SourceApi } from '../../../src/sources/types'
 import { createSchema, createYoga } from 'graphql-yoga'
 import { render } from 'preact'
 import { Client, fetchExchange, Provider } from 'urql'
-import { Router } from 'wouter'
+import { Route, Router, Switch } from 'wouter'
 import { memoryLocation } from 'wouter/memory-location'
 
 import { createCache } from '../../../src/graphql'
 import { setPlayerPaused, setTheater as setPlayerTheater } from '../../../src/player/session'
 import { coerceTheaterMode } from '../../../src/player/theater'
+import FeedHypePage from '../../../src/routes/feed-hype'
 import WatchPage from '../../../src/routes/watch'
 import { updateSettings } from '../../../src/settings'
 import { resolvers } from '../../../src/worker/resolvers'
@@ -69,8 +70,26 @@ export type WatchHarnessOptions = {
   }
   hypeInfo?: {
     stats: Array<{ value: string, label: string }>
+    sections?: Array<{ title?: string, body: string }>
     remainingText?: string
     requiresSignIn?: boolean
+  }
+  hypeLeaderboard?: {
+    title: string
+    shelves: Array<{
+      title: string
+      playlistId?: string
+      videos: Array<{
+        id: string
+        title: string
+        durationSeconds?: number
+        viewCount?: string
+        publishedText?: string
+        thumbnail?: string | null
+        badges: string[]
+        channel?: { id: string, name: string, isVerified?: boolean }
+      }>
+    }>
   }
   hypeAwardResult?: {
     videoId: string
@@ -206,7 +225,20 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
     }),
     hypeInfo: async () => {
       controller.hypeInfoCalls += 1
-      return options.hypeInfo ?? { stats: [], requiresSignIn: !isSignedIn }
+      return options.hypeInfo
+        ? { sections: [], ...options.hypeInfo }
+        : { stats: [], sections: [], requiresSignIn: !isSignedIn }
+    },
+    hypeLeaderboard: async () => options.hypeLeaderboard ?? {
+      title: 'Hype',
+      shelves: [{
+        title: 'Top 100',
+        playlistId: 'OLAK5uy_top100',
+        videos: [{
+          ...makeRelatedVideo('2CyaewxXnSw', 'Top Hyped Leader Video', 'Rising Creator'),
+          badges: ['#1 hyped'],
+        }],
+      }],
     },
     hypeVideo: async (id: string) => {
       controller.hypeVideoCalls += 1
@@ -320,7 +352,10 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
   render(
     <Router hook={hook} searchHook={searchHook}>
       <Provider value={client}>
-        <WatchPage />
+        <Switch>
+          <Route path='/feed/hype' component={FeedHypePage} />
+          <Route>{() => <WatchPage />}</Route>
+        </Switch>
       </Provider>
     </Router>,
     host,

@@ -30,6 +30,9 @@ export const resolvers = {
   WatchMeta: {
     heatmap: (meta) => meta.heatmap ?? [],
   },
+  HypeInfo: {
+    sections: (info) => info.sections ?? [],
+  },
   Query: {
     home: (_, { chip, cursor }, context) => context.source.home(chip ?? undefined, cursor ?? undefined),
     shorts: (_, { seed, cursor, sequence }, context) =>
@@ -62,6 +65,7 @@ export const resolvers = {
     watch: (_, { id, playlistId, playlistIndex }, context) =>
       context.source.watch(id, playlistId ?? undefined, playlistIndex ?? undefined).then((meta) => meta ?? null),
     hypeInfo: (_, { panelId, params }, context) => context.source.hypeInfo(panelId, params),
+    hypeLeaderboard: (_, _args, context) => context.source.hypeLeaderboard(),
     transcript: (_, { panelId, params }, context) => context.source.transcript(panelId, params),
     transcriptSearch: (_, { token, query }, context) => context.source.transcriptSearch(token, query),
     comments: (_, { videoId, sort, cursor }, context) =>

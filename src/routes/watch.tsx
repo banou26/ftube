@@ -163,7 +163,7 @@ const style = css`
     margin-top: 1.2rem;
   }
 
-  .secondary {
+  aside.secondary {
     grid-column: 2;
     grid-row: 1 / span 3;
     display: flex;
@@ -321,7 +321,7 @@ const style = css`
     border-radius: 0;
   }
 
-  &.theater .secondary {
+  &.theater aside.secondary {
     grid-row: 1 / span 2;
     padding-top: 2.4rem;
   }
@@ -716,8 +716,8 @@ const style = css`
     .stage,
     .primary,
     &.theater .primary,
-    .secondary,
-    &.theater .secondary,
+    aside.secondary,
+    &.theater aside.secondary,
     .comments-slot,
     &.theater .comments-slot {
       grid-column: 1;
@@ -728,8 +728,8 @@ const style = css`
       display: contents;
     }
 
-    .secondary,
-    &.theater .secondary {
+    aside.secondary,
+    &.theater aside.secondary {
       margin-top: 2.4rem;
       padding-top: 0;
     }
@@ -1515,6 +1515,7 @@ const WatchPage = () => {
             key={`chat:${videoId}`}
             videoId={videoId}
             subscribed={channel?.isSubscribed ?? undefined}
+            broadcaster={channel ? { id: channel.id, name: channel.name, handle: channel.handle } : undefined}
             hidden={chatHidden}
             paused={playingHere && playerSession.paused}
             panelContainer={chatSlot}

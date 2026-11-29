@@ -3,27 +3,33 @@ import { expect, test } from './test'
 const HARNESS = '/tests/browser/fixtures/live-chat-harness.tsx'
 const OVERLAY_STORAGE_KEY = 'yt-client:over-screen-messages'
 
+let seedCounter = 0
+
 const mountHarness = async (
   page: import('@playwright/test').Page,
   storedSettings?: Record<string, unknown>,
+  options?: { withPlayerStage?: boolean, withCaptionCue?: boolean },
 ) => {
   if (storedSettings) {
+    const seedKey = `live-chat-seed:${++seedCounter}:${Date.now()}`
     await page.addInitScript(
-      ({ key, value }) => {
+      ({ key, value, seed }) => {
         if (window !== top) return
+        if (sessionStorage.getItem(seed)) return
+        sessionStorage.setItem(seed, '1')
         localStorage.setItem(key, JSON.stringify(value))
       },
-      { key: OVERLAY_STORAGE_KEY, value: storedSettings },
+      { key: OVERLAY_STORAGE_KEY, value: storedSettings, seed: seedKey },
     )
   }
   await page.goto('/privacy')
   const harness = page.locator('[data-live-chat-harness]')
   await expect(async () => {
     if (await harness.count() === 0) {
-      await page.evaluate(async (path) => {
+      await page.evaluate(async ({ path, mountOptions }) => {
         const mod = await import(path) as typeof import('./fixtures/live-chat-harness')
-        mod.mountLiveChatHarness()
-      }, HARNESS)
+        mod.mountLiveChatHarness(mountOptions)
+      }, { path: HARNESS, mountOptions: options ?? {} })
     }
     await expect(harness).toBeAttached({ timeout: 5_000 })
   }).toPass({ timeout: 120_000 })
@@ -61,20 +67,21 @@ test('projects incremental chat and emoji-only messages over the screen with cus
   await expect(overlay).toHaveCSS('pointer-events', 'none')
   await expect(overlay.locator('[data-overlay-item]')).toHaveCount(0)
 
-  // Open customize panel and verify Test preview spawns items, then close with Escape.
+  // Open customize panel and verify Preview messages spawns items, then close with Escape.
   await customizeBtn.click()
   const panel = chat.getByRole('dialog', { name: 'Over-screen chat messages' })
   await expect(panel).toBeVisible()
 
   await pickMenuOption(page, panel, 'Text animation', 'Shake')
   await pickMenuOption(page, panel, 'Emoji-only animation', 'Shatter')
-  await pickMenuOption(page, panel, 'ALL CAPS animation', 'Pop in')
-  await pickMenuOption(page, panel, 'Question animation', 'Fade')
-  await pickMenuOption(page, panel, 'Exclamation animation', 'Bounce')
+  await pickMenuOption(page, panel, 'ALL CAPS', 'Pop in')
+  await pickMenuOption(page, panel, 'Questions', 'Fade')
+  await pickMenuOption(page, panel, 'Exclamations', 'Bounce')
   await pickMenuOption(page, panel, 'Overlay font', 'Monospace')
-  await panel.getByRole('button', { name: 'Test preview', exact: true }).click()
+  await panel.getByRole('button', { name: 'Preview messages', exact: true }).click()
+  await expect(panel.getByRole('button', { name: 'Stop preview', exact: true })).toHaveAttribute('aria-pressed', 'true')
 
-  await expect(overlay.locator('[data-overlay-kind="normal"][data-overlay-animation="shake"]')).toHaveCount(1)
+  await expect(overlay.locator('[data-overlay-kind="normal"][data-overlay-animation="shake"]').first()).toBeVisible()
   await expect(overlay.locator('[data-overlay-kind="caps"][data-overlay-animation="pop"]')).toHaveCount(1)
   await expect(overlay.locator('[data-overlay-kind="question"][data-overlay-animation="fade"]')).toHaveCount(1)
   await expect(overlay.locator('[data-overlay-kind="exclamation"][data-overlay-animation="bounce"]')).toHaveCount(1)
@@ -83,8 +90,9 @@ test('projects incremental chat and emoji-only messages over the screen with cus
 
   await page.keyboard.press('Escape')
   await expect(panel).toHaveCount(0)
+  await expect(overlay.locator('[data-overlay-preview="true"]')).toHaveCount(0)
 
-  // Live pushed text, Unicode emoji-only, custom emoji-only, and self-sent messages render over-screen.
+  // Live pushed text, Unicode emoji-only, and self-sent messages render over-screen.
   await page.evaluate(() => {
     window.__liveChatHarness?.pushPage({
       items: [
@@ -312,11 +320,11 @@ test('independently toggles over-screen avatars and usernames, migrates legacy s
 
   // Disabling Style by message type hides per-type selects and uses Text animation for questions.
   const styleByTypeToggle = panel.getByLabel('Style by message type', { exact: true })
-  await expect(panel.getByLabel('Question animation', { exact: true })).toBeVisible()
+  await expect(panel.getByLabel('Questions', { exact: true })).toBeVisible()
   await styleByTypeToggle.uncheck()
-  await expect(panel.getByLabel('Question animation', { exact: true })).toHaveCount(0)
+  await expect(panel.getByLabel('Questions', { exact: true })).toHaveCount(0)
 
-  await panel.getByRole('button', { name: 'Test preview', exact: true }).click()
+  await panel.getByRole('button', { name: 'Preview messages', exact: true }).click()
   const previewQuestion = overlay.locator('[data-overlay-kind="question"]').last()
   await expect(previewQuestion).toHaveAttribute('data-overlay-animation', 'scroll')
 })
@@ -372,8 +380,8 @@ test('animates over-screen animation menu items live, preserves Escape layering,
 
   await chat.getByRole('button', { name: 'Customize over-screen messages', exact: true }).click()
   await expect(panel).toBeVisible()
-  await panel.getByRole('combobox', { name: 'Question animation', exact: true }).click()
-  const questionList = page.getByRole('listbox', { name: 'Question animation', exact: true })
+  await panel.getByRole('combobox', { name: 'Questions', exact: true }).click()
+  const questionList = page.getByRole('listbox', { name: 'Questions', exact: true })
   await expect(questionList).toBeVisible()
   const questionNames = await questionList.locator('[data-preview-animation]').evaluateAll((els) =>
     els.map((el) => getComputedStyle(el).animationName),
@@ -417,7 +425,7 @@ test('animates over-screen animation menu items live, preserves Escape layering,
   await page.keyboard.press('ArrowDown')
   await expect(textList).toBeVisible()
   await page.keyboard.press('End')
-  await expect(textList.getByRole('option', { name: 'Fade', exact: true })).toBeFocused()
+  await expect(textList.getByRole('option', { name: 'Off', exact: true })).toBeFocused()
   await page.keyboard.press('Home')
   await expect(textList.getByRole('option', { name: 'Scroll across', exact: true })).toBeFocused()
   await page.keyboard.press('b')
@@ -426,4 +434,500 @@ test('animates over-screen animation menu items live, preserves Escape layering,
   await expect(textList).toHaveCount(0)
   await expect(textCombo).toHaveAttribute('data-value', 'bounce')
   await expect(textCombo).toBeFocused()
+})
+
+test('organizes Over-screen settings into collapsible sections with sticky footer and temporary live preview', async ({ page }) => {
+  const harness = await mountHarness(page)
+  const chat = harness.getByRole('region', { name: 'Live chat' })
+  const headerToggle = chat.getByRole('button', { name: 'Over-screen chat messages', exact: true })
+  await chat.getByRole('button', { name: 'Customize over-screen messages', exact: true }).click()
+  const panel = chat.getByRole('dialog', { name: 'Over-screen chat messages' })
+  await expect(panel).toBeVisible()
+
+  const enableCheckbox = panel.getByLabel('Enable over-screen messages', { exact: true })
+  await expect(enableCheckbox).not.toBeChecked()
+
+  const filtersSection = panel.locator('details.over-screen-section').filter({ hasText: 'Which messages appear' })
+  const appearanceSection = panel.locator('details.over-screen-section').filter({ hasText: 'Appearance' })
+  const animationSection = panel.locator('details.over-screen-section').filter({ hasText: 'Animation' })
+  await expect(filtersSection).toHaveAttribute('open', '')
+  await expect(appearanceSection).toHaveAttribute('open', '')
+  await expect(animationSection).toHaveAttribute('open', '')
+
+  // Collapsing and reopening a section works cleanly while footer actions stay visible.
+  await filtersSection.locator('> summary').click()
+  await expect(filtersSection).not.toHaveAttribute('open', '')
+  await filtersSection.locator('> summary').click()
+  await expect(filtersSection).toHaveAttribute('open', '')
+
+  const previewBtn = panel.getByRole('button', { name: 'Preview messages', exact: true })
+  const resetBtn = panel.getByRole('button', { name: 'Reset to defaults', exact: true })
+  await expect(previewBtn).toBeVisible()
+  await expect(resetBtn).toBeVisible()
+
+  // Preview activates temporary samples without enabling over-screen messages permanently.
+  await previewBtn.click()
+  const stopBtn = panel.getByRole('button', { name: 'Stop preview', exact: true })
+  await expect(stopBtn).toHaveAttribute('aria-pressed', 'true')
+  const overlay = page.locator('[data-over-screen-overlay="true"]')
+  await expect(overlay).toBeVisible()
+  expect(await overlay.locator('[data-overlay-preview="true"]').count()).toBeGreaterThan(3)
+  await expect(enableCheckbox).not.toBeChecked()
+  await expect(headerToggle).toHaveAttribute('aria-pressed', 'false')
+
+  // Live preview immediately reflects edits to animation and font controls.
+  await pickMenuOption(page, panel, 'Text animation', 'Fade')
+  await pickMenuOption(page, panel, 'Overlay font', 'Monospace')
+  await expect(overlay).toHaveAttribute('data-font-family', 'mono')
+  await expect(overlay.locator('[data-overlay-kind="normal"][data-overlay-animation="fade"]').first()).toBeVisible()
+
+  // Reset to defaults restores defaults and stops temporary preview without flipping enabled.
+  await resetBtn.click()
+  await expect(panel.getByRole('button', { name: 'Preview messages', exact: true })).toHaveAttribute('aria-pressed', 'false')
+  await expect(overlay).toHaveCount(0)
+  await expect(panel.getByRole('combobox', { name: 'Text animation', exact: true })).toHaveAttribute('data-value', 'scroll')
+  await expect(enableCheckbox).not.toBeChecked()
+
+  // Closing via Stop preview, close button (X), and Escape all clear temporary preview without persisting enabled.
+  await panel.getByRole('button', { name: 'Preview messages', exact: true }).click()
+  await expect(overlay.locator('[data-overlay-preview="true"]').first()).toBeVisible()
+  await panel.getByRole('button', { name: 'Stop preview', exact: true }).click()
+  await expect(overlay).toHaveCount(0)
+
+  await panel.getByRole('button', { name: 'Preview messages', exact: true }).click()
+  await expect(overlay.locator('[data-overlay-preview="true"]').first()).toBeVisible()
+  await panel.getByRole('button', { name: 'Close over-screen settings', exact: true }).click()
+  await expect(panel).toHaveCount(0)
+  await expect(overlay).toHaveCount(0)
+  await expect(headerToggle).toHaveAttribute('aria-pressed', 'false')
+
+  const storedBeforeReload = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, unknown>, OVERLAY_STORAGE_KEY)
+  expect(storedBeforeReload.enabled).toBe(false)
+
+  await mountHarness(page)
+  await expect(page.locator('[data-over-screen-overlay="true"]')).toHaveCount(0)
+})
+
+test('supports Automatic reading duration and Manual fixed Display duration across preview and reload', async ({ page }) => {
+  const harness = await mountHarness(page)
+  const chat = harness.getByRole('region', { name: 'Live chat' })
+  await chat.getByRole('button', { name: 'Customize over-screen messages', exact: true }).click()
+  const panel = chat.getByRole('dialog', { name: 'Over-screen chat messages' })
+
+  const displayTimeGroup = panel.getByRole('group', { name: 'Message display time', exact: true })
+  const autoBtn = displayTimeGroup.getByRole('button', { name: 'Automatic', exact: true })
+  const manualBtn = displayTimeGroup.getByRole('button', { name: 'Manual', exact: true })
+  await expect(autoBtn).toHaveAttribute('aria-pressed', 'true')
+  await expect(panel.getByLabel('Display duration', { exact: true })).toHaveCount(0)
+
+  await pickMenuOption(page, panel, 'Text animation', 'Pop in')
+  await panel.getByRole('button', { name: 'Preview messages', exact: true }).click()
+  const overlay = page.locator('[data-over-screen-overlay="true"]')
+  await expect(overlay).toBeVisible()
+
+  const shortMs = Number(await overlay.locator('[data-overlay-item="preview-short"]').getAttribute('data-overlay-duration-ms'))
+  const longMs = Number(await overlay.locator('[data-overlay-item="preview-long"]').getAttribute('data-overlay-duration-ms'))
+  const emojiMs = Number(await overlay.locator('[data-overlay-item="preview-emoji"]').getAttribute('data-overlay-duration-ms'))
+  expect(longMs).toBeGreaterThan(shortMs)
+  expect(longMs).toBeGreaterThan(emojiMs)
+
+  // Manual mode shows Display duration slider and applies exact duration in ms.
+  await manualBtn.click()
+  await expect(manualBtn).toHaveAttribute('aria-pressed', 'true')
+  const durationSlider = panel.getByLabel('Display duration', { exact: true })
+  await expect(durationSlider).toBeVisible()
+  await durationSlider.fill('10')
+  await durationSlider.dispatchEvent('input')
+
+  await expect(overlay.locator('[data-overlay-item="preview-short"]')).toHaveAttribute('data-overlay-duration-ms', '10000')
+  await expect(overlay.locator('[data-overlay-item="preview-long"]')).toHaveAttribute('data-overlay-duration-ms', '10000')
+
+  const reloaded = await mountHarness(page)
+  const reloadedChat = reloaded.getByRole('region', { name: 'Live chat' })
+  await reloadedChat.getByRole('button', { name: 'Customize over-screen messages', exact: true }).click()
+  const reloadedPanel = reloadedChat.getByRole('dialog', { name: 'Over-screen chat messages' })
+  await expect(reloadedPanel.getByRole('group', { name: 'Message display time', exact: true }).getByRole('button', { name: 'Manual', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(reloadedPanel.getByLabel('Display duration', { exact: true })).toHaveValue('10')
+})
+
+test('hides viewer-to-viewer mentions while keeping broadcaster mentions and leaving slow-mode slots unconsumed', async ({ page }) => {
+  const harness = await mountHarness(page, { enabled: true, slowModeMs: 3000 })
+  const chat = harness.getByRole('region', { name: 'Live chat' })
+  await chat.getByRole('button', { name: 'Customize over-screen messages', exact: true }).click()
+  const panel = chat.getByRole('dialog', { name: 'Over-screen chat messages' })
+  const hideMentions = panel.getByLabel('Hide messages mentioning other viewers', { exact: true })
+
+  // Preview sample with viewer mention hides and reappears live with toggle.
+  await panel.getByRole('button', { name: 'Preview messages', exact: true }).click()
+  const overlay = page.locator('[data-over-screen-overlay="true"]')
+  await expect(overlay.locator('[data-overlay-item="preview-mention"]')).toHaveCount(1)
+  await hideMentions.check()
+  await expect(overlay.locator('[data-overlay-item="preview-mention"]')).toHaveCount(0)
+  await panel.getByRole('button', { name: 'Stop preview', exact: true }).click()
+  await page.keyboard.press('Escape')
+
+  // Viewer-only mention is filtered without consuming slowModeMs; broadcaster mention in the next push appears immediately.
+  await page.evaluate(() => {
+    window.__liveChatHarness?.pushPage({
+      items: [
+        {
+          id: 'mention-viewer-only',
+          kind: 'TEXT',
+          text: '@alice nice shortcut',
+          runs: [{ text: '@alice nice shortcut' }],
+          author: { id: 'UCbob', name: 'Bob', handle: '@bob' },
+        },
+      ],
+    })
+  })
+  await expect(chat.locator('.log')).toContainText('@alice nice shortcut')
+  await expect(overlay.locator('[data-overlay-item="mention-viewer-only"]')).toHaveCount(0)
+
+  await page.evaluate(() => {
+    window.__liveChatHarness?.pushPage({
+      items: [
+        {
+          id: 'mention-broadcaster',
+          kind: 'TEXT',
+          text: '@streamer clutch save!',
+          runs: [{ text: '@streamer clutch save!' }],
+          author: { id: 'UCcarol', name: 'Carol', handle: '@carol' },
+        },
+        {
+          id: 'mention-blocked-by-slow',
+          kind: 'TEXT',
+          text: 'this hits slow mode after broadcaster mention',
+          runs: [{ text: 'this hits slow mode after broadcaster mention' }],
+          author: { id: 'UCdan', name: 'Dan', handle: '@dan' },
+        },
+      ],
+    })
+  })
+  await expect(overlay.locator('[data-overlay-item="mention-broadcaster"]')).toContainText('@streamer clutch save!')
+  await expect(overlay.locator('[data-overlay-item="mention-blocked-by-slow"]')).toHaveCount(0)
+
+  // Mixed viewer + broadcaster mention still appears once slow-mode expires or on fresh harness.
+  const harness2 = await mountHarness(page, { enabled: true, hideViewerMentions: true, slowModeMs: 0 })
+  await page.evaluate(() => {
+    window.__liveChatHarness?.pushPage({
+      items: [
+        {
+          id: 'mention-mixed',
+          kind: 'TEXT',
+          text: '@alice @streamer look at that',
+          runs: [{ text: '@alice @streamer look at that' }],
+          author: { id: 'UCerin', name: 'Erin', handle: '@erin' },
+        },
+        {
+          id: 'email-not-mention',
+          kind: 'TEXT',
+          text: 'email contact@example.com for details',
+          runs: [{ text: 'email contact@example.com for details' }],
+          author: { id: 'UCfrank', name: 'Frank', handle: '@frank' },
+        },
+      ],
+    })
+  })
+  const overlay2 = page.locator('[data-over-screen-overlay="true"]')
+  await expect(overlay2.locator('[data-overlay-item="mention-mixed"]')).toBeVisible()
+  await expect(overlay2.locator('[data-overlay-item="email-not-mention"]')).toBeVisible()
+  expect(harness2).toBeTruthy()
+})
+
+test('filters long messages by max word count without counting emoji-only or consuming intervals, and persists No limit', async ({ page }) => {
+  const harness = await mountHarness(page, { enabled: true, slowModeMs: 3000 })
+  const chat = harness.getByRole('region', { name: 'Live chat' })
+  await chat.getByRole('button', { name: 'Customize over-screen messages', exact: true }).click()
+  const panel = chat.getByRole('dialog', { name: 'Over-screen chat messages' })
+
+  const maxWordsInput = panel.getByLabel('Hide messages longer than', { exact: true })
+  await expect(maxWordsInput).toHaveAttribute('placeholder', 'No limit')
+  await maxWordsInput.fill('3')
+  await maxWordsInput.blur()
+  await expect(maxWordsInput).toHaveValue('3')
+  await page.keyboard.press('Escape')
+
+  await page.evaluate(() => {
+    window.__liveChatHarness?.pushPage({
+      items: [
+        {
+          id: 'words-too-long',
+          kind: 'TEXT',
+          text: 'one two three four five',
+          runs: [{ text: 'one two three four five' }],
+          author: { id: 'UCalice', name: 'Alice', handle: '@alice' },
+        },
+        {
+          id: 'words-cjk-long',
+          kind: 'TEXT',
+          text: '今日は本当に楽しい配信ですねすごい',
+          runs: [{ text: '今日は本当に楽しい配信ですねすごい' }],
+          author: { id: 'UCken', name: 'Ken', handle: '@ken' },
+        },
+      ],
+    })
+  })
+  const overlay = page.locator('[data-over-screen-overlay="true"]')
+  await expect(chat.locator('.log')).toContainText('one two three four five')
+  await expect(overlay.locator('[data-overlay-item="words-too-long"]')).toHaveCount(0)
+  await expect(overlay.locator('[data-overlay-item="words-cjk-long"]')).toHaveCount(0)
+
+  // Three words with a long URL + mention passes immediately because earlier filtered messages did not consume slow mode.
+  await page.evaluate(() => {
+    window.__liveChatHarness?.pushPage({
+      items: [
+        {
+          id: 'words-url-three',
+          kind: 'TEXT',
+          text: 'see https://example.com/a/b/c?x=1&y=2 @friend',
+          runs: [
+            { text: 'see ' },
+            { text: 'https://example.com/a/b/c?x=1&y=2', url: 'https://example.com/a/b/c?x=1&y=2' },
+            { text: ' @friend' },
+          ],
+          author: { id: 'UCbob', name: 'Bob', handle: '@bob' },
+        },
+      ],
+    })
+  })
+  await expect(overlay.locator('[data-overlay-item="words-url-three"]')).toBeVisible()
+
+  // Emoji-only message stays eligible even with tight maxWords = 1 and clearing restores No limit across reload.
+  const harness2 = await mountHarness(page, { enabled: true, maxWords: 1, slowModeMs: 0 })
+  await page.evaluate(() => {
+    window.__liveChatHarness?.pushPage({
+      items: [
+        {
+          id: 'words-emoji-zero',
+          kind: 'TEXT',
+          text: '🎉🔥👏',
+          runs: [{ text: '🎉🔥👏' }],
+          author: { id: 'UCcat', name: 'Cat', handle: '@cat' },
+        },
+      ],
+    })
+  })
+  await expect(page.locator('[data-over-screen-overlay="true"] [data-overlay-item="words-emoji-zero"]')).toBeVisible()
+
+  const chat2 = harness2.getByRole('region', { name: 'Live chat' })
+  await chat2.getByRole('button', { name: 'Customize over-screen messages', exact: true }).click()
+  const panel2 = chat2.getByRole('dialog', { name: 'Over-screen chat messages' })
+  const maxWordsInput2 = panel2.getByLabel('Hide messages longer than', { exact: true })
+  await maxWordsInput2.fill('')
+  await maxWordsInput2.blur()
+  await expect(maxWordsInput2).toHaveValue('')
+  await expect.poll(() =>
+    page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '{}'), OVERLAY_STORAGE_KEY),
+  ).toMatchObject({ maxWords: null })
+
+  const reloaded = await mountHarness(page)
+  const reloadedChat = reloaded.getByRole('region', { name: 'Live chat' })
+  await reloadedChat.getByRole('button', { name: 'Customize over-screen messages', exact: true }).click()
+  await expect(reloadedChat.getByRole('dialog', { name: 'Over-screen chat messages' }).getByLabel('Hide messages longer than', { exact: true })).toHaveValue('')
+})
+
+test('hides bot command replies while keeping ordinary chat, human moderators, and non-command announcements', async ({ page }) => {
+  const harness = await mountHarness(page, { enabled: true, slowModeMs: 3000 })
+  const chat = harness.getByRole('region', { name: 'Live chat' })
+  await chat.getByRole('button', { name: 'Customize over-screen messages', exact: true }).click()
+  const panel = chat.getByRole('dialog', { name: 'Over-screen chat messages' })
+
+  const hideBotToggle = panel.getByLabel('Hide bot command replies', { exact: true })
+  await panel.getByRole('button', { name: 'Preview messages', exact: true }).click()
+  const overlay = page.locator('[data-over-screen-overlay="true"]')
+  await expect(overlay.locator('[data-overlay-item="preview-bot"]')).toHaveCount(1)
+
+  await hideBotToggle.check()
+  await expect(overlay.locator('[data-overlay-item="preview-bot"]')).toHaveCount(0)
+  await expect(overlay.locator('[data-overlay-item="preview-short"]')).toHaveCount(1)
+  await hideBotToggle.uncheck()
+  await expect(overlay.locator('[data-overlay-item="preview-bot"]')).toHaveCount(1)
+  await hideBotToggle.check()
+  await panel.getByRole('button', { name: 'Stop preview', exact: true }).click()
+  await page.keyboard.press('Escape')
+
+  // Bot reply is skipped without consuming slowModeMs; human mod right after renders immediately.
+  await page.evaluate(() => {
+    window.__liveChatHarness?.pushPage({
+      items: [
+        {
+          id: 'cmd-trigger',
+          kind: 'TEXT',
+          text: '!uptime',
+          runs: [{ text: '!uptime' }],
+          author: { id: 'UCviewer', name: 'Viewer', handle: '@viewer' },
+        },
+        {
+          id: 'bot-reply',
+          kind: 'TEXT',
+          isModerator: true,
+          text: 'The channel has been live for 2 hours!',
+          runs: [{ text: 'The channel has been live for 2 hours!' }],
+          author: { id: 'UCnightbot', name: 'Nightbot', handle: '@nightbot' },
+        },
+      ],
+    })
+  })
+  await expect(chat.locator('.log')).toContainText('The channel has been live for 2 hours!')
+  await expect(overlay.locator('[data-overlay-item="bot-reply"]')).toHaveCount(0)
+
+  // A new human mod message renders after slow mode passes or in non-slow-mode mode without bot interference.
+  const harness2 = await mountHarness(page, { enabled: true, hideBotReplies: true, slowModeMs: 3000 })
+  await page.evaluate(() => {
+    window.__liveChatHarness?.pushPage({
+      items: [
+        {
+          id: 'bot-structured-reply',
+          kind: 'TEXT',
+          isModerator: true,
+          text: 'Stream Title: Gaming',
+          runs: [{ text: 'Stream Title: Gaming' }],
+          author: { id: 'UCnightbot', name: 'Nightbot', handle: '@nightbot' },
+        },
+        {
+          id: 'human-mod-note',
+          kind: 'TEXT',
+          isModerator: true,
+          text: 'Score: 3 - 1 right now!',
+          runs: [{ text: 'Score: 3 - 1 right now!' }],
+          author: { id: 'UCmodsarah', name: 'ModSarah', handle: '@modsarah' },
+        },
+      ],
+    })
+  })
+  const overlay2 = page.locator('[data-over-screen-overlay="true"]')
+  await expect(overlay2.locator('[data-overlay-item="bot-structured-reply"]')).toHaveCount(0)
+  await expect(overlay2.locator('[data-overlay-item="human-mod-note"]')).toContainText('Score: 3 - 1 right now!')
+
+  // Non-command announcement from a bot account stays visible when no command was triggered.
+  const harness3 = await mountHarness(page, { enabled: true, hideBotReplies: true, slowModeMs: 0 })
+  await page.evaluate(() => {
+    window.__liveChatHarness?.pushPage({
+      items: [
+        {
+          id: 'bot-announcement',
+          kind: 'TEXT',
+          isModerator: true,
+          text: 'Reminder: please keep chat welcoming for everyone.',
+          runs: [{ text: 'Reminder: please keep chat welcoming for everyone.' }],
+          author: { id: 'UCnightbot', name: 'Nightbot', handle: '@nightbot' },
+        },
+        {
+          id: 'ordinary-title-word',
+          kind: 'TEXT',
+          text: 'Title: amazing comeback!',
+          runs: [{ text: 'Title: amazing comeback!' }],
+          author: { id: 'UCrobotfan', name: 'RobotFan', handle: '@robotfan' },
+        },
+      ],
+    })
+  })
+  const overlay3 = page.locator('[data-over-screen-overlay="true"]')
+  await expect(overlay3.locator('[data-overlay-item="bot-announcement"]')).toBeVisible()
+  await expect(overlay3.locator('[data-overlay-item="ordinary-title-word"]')).toBeVisible()
+  expect(harness3).toBeTruthy()
+})
+
+test('positions overlay messages across top/bottom and left/center/right, avoids subtitles on bottom, and clamps on narrow viewports', async ({ page }) => {
+  const harness = await mountHarness(page, undefined, { withPlayerStage: true, withCaptionCue: true })
+  const stage = page.locator('[data-player-surface]')
+  const caption = page.locator('[data-caption-window]')
+  await expect(stage).toBeVisible()
+  await expect(caption).toBeVisible()
+
+  const chat = harness.getByRole('region', { name: 'Live chat' })
+  await chat.getByRole('button', { name: 'Customize over-screen messages', exact: true }).click()
+  const panel = chat.getByRole('dialog', { name: 'Over-screen chat messages' })
+  await pickMenuOption(page, panel, 'Text animation', 'Off')
+  await pickMenuOption(page, panel, 'ALL CAPS', 'Off')
+  await pickMenuOption(page, panel, 'Questions', 'Off')
+  await pickMenuOption(page, panel, 'Exclamations', 'Off')
+  await pickMenuOption(page, panel, 'Emoji-only animation', 'Off')
+  await panel.getByRole('button', { name: 'Preview messages', exact: true }).click()
+
+  const overlay = page.locator('[data-over-screen-overlay="true"]')
+  await expect(overlay).toHaveAttribute('data-overlay-anchored', 'true')
+  const sampleItem = overlay.locator('[data-overlay-item="preview-short"]')
+  await expect(sampleItem).toBeVisible()
+  await expect(sampleItem).toHaveAttribute('data-overlay-animation', 'none')
+
+  const verticalGroup = panel.getByRole('group', { name: 'Vertical position', exact: true })
+  const horizontalGroup = panel.getByRole('group', { name: 'Horizontal alignment', exact: true })
+  const subtitleToggle = panel.getByLabel('Keep clear of subtitles', { exact: true })
+  await expect(subtitleToggle).toBeChecked()
+
+  // Compare Top Left, Top Center, Top Right horizontal boxes inside the player stage.
+  await verticalGroup.getByRole('button', { name: 'Top', exact: true }).click()
+  await horizontalGroup.getByRole('button', { name: 'Left', exact: true }).click()
+  await expect(overlay).toHaveAttribute('data-vertical-position', 'top')
+  await expect(overlay).toHaveAttribute('data-horizontal-align', 'left')
+  const stageBox = await stage.boundingBox()
+  expect(stageBox).not.toBeNull()
+  const topLeftBox = await sampleItem.boundingBox()
+  expect(topLeftBox).not.toBeNull()
+
+  // Toggling Keep clear of subtitles has no effect on Top placement.
+  await subtitleToggle.uncheck()
+  const topNoClearBox = await sampleItem.boundingBox()
+  expect(Math.abs((topNoClearBox?.y ?? 0) - (topLeftBox?.y ?? 0))).toBeLessThanOrEqual(1)
+  await subtitleToggle.check()
+
+  await horizontalGroup.getByRole('button', { name: 'Center', exact: true }).click()
+  const topCenterBox = await sampleItem.boundingBox()
+  await horizontalGroup.getByRole('button', { name: 'Right', exact: true }).click()
+  const topRightBox = await sampleItem.boundingBox()
+
+  expect(topLeftBox!.x).toBeGreaterThanOrEqual(stageBox!.x - 1)
+  expect(topRightBox!.x + topRightBox!.width).toBeLessThanOrEqual(stageBox!.x + stageBox!.width + 1)
+  expect(topLeftBox!.x).toBeLessThan(topCenterBox!.x)
+  expect(topCenterBox!.x).toBeLessThan(topRightBox!.x)
+
+  // Switch to Bottom with subtitle avoidance enabled: bottom items remain above caption window.
+  await verticalGroup.getByRole('button', { name: 'Bottom', exact: true }).click()
+  await expect(overlay).toHaveAttribute('data-vertical-position', 'bottom')
+  const captionBox = await caption.boundingBox()
+  expect(captionBox).not.toBeNull()
+  const clearedItemBoxes = await overlay.locator('[data-overlay-item]').evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect()
+      return { top: r.top, bottom: r.bottom }
+    }),
+  )
+  const highestClearedBottom = Math.max(...clearedItemBoxes.map((b) => b.bottom))
+  expect(highestClearedBottom).toBeLessThanOrEqual(captionBox!.y + 1)
+
+  // Unchecking Keep clear of subtitles lowers bottom-most items toward the lower edge.
+  await subtitleToggle.uncheck()
+  const unclearedItemBoxes = await overlay.locator('[data-overlay-item]').evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect()
+      return { top: r.top, bottom: r.bottom }
+    }),
+  )
+  const lowestUnclearBottom = Math.max(...unclearedItemBoxes.map((b) => b.bottom))
+  expect(lowestUnclearBottom).toBeGreaterThan(highestClearedBottom)
+
+  // Narrow viewport (390px and 320px) keeps panel overflow-free and items clamped inside stage bounds.
+  await subtitleToggle.check()
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    await stage.scrollIntoViewIfNeeded()
+    await expect(stage).toBeVisible()
+    await expect(overlay).toHaveAttribute('data-overlay-anchored', 'true')
+    const narrowStage = await stage.boundingBox()
+    const longItem = overlay.locator('[data-overlay-item="preview-long"]')
+    expect(narrowStage).not.toBeNull()
+    await expect(async () => {
+      const longBox = await longItem.boundingBox()
+      expect(longBox).not.toBeNull()
+      expect(longBox!.x).toBeGreaterThanOrEqual(narrowStage!.x - 1)
+      expect(longBox!.x + longBox!.width).toBeLessThanOrEqual(narrowStage!.x + narrowStage!.width + 1)
+    }).toPass()
+
+    const panelMetrics = await panel.evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    }))
+    expect(panelMetrics.scrollWidth).toBeLessThanOrEqual(panelMetrics.clientWidth + 2)
+  }
 })

@@ -97,7 +97,10 @@ export const createCache = () => cacheExchange({
     HypeInfoPanel: () => null,
     WatchHype: () => null,
     HypeStat: () => null,
+    HypeInfoSection: () => null,
     HypeInfo: () => null,
+    HypeShelf: () => null,
+    HypeLeaderboard: () => null,
     HypeAwardResult: () => null,
     Author: () => null,
     Session: () => null,
@@ -121,6 +124,7 @@ export const createCache = () => cacheExchange({
       setHistoryPaused: (_result, _args, cache) => invalidateQueryField(cache, 'history', (args) => args.cursor == null),
       hypeVideo: (_result, args, cache) => {
         invalidateQueryField(cache, 'hypeInfo', () => true)
+        invalidateQueryField(cache, 'hypeLeaderboard', () => true)
         invalidateQueryField(cache, 'watch', (fieldArgs) => fieldArgs.id === args.videoId)
       },
       dismissNotifications: (_result, _args, cache) => {

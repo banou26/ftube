@@ -34,6 +34,7 @@ export const PartyChatOverlay = ({
   const [overlayEvent, setOverlayEvent] = useState<OverlayChatEvent | undefined>(undefined)
   const [resetSeq, setResetSeq] = useState(0)
   const [previewSeq, setPreviewSeq] = useState(0)
+  const [previewActive, setPreviewActive] = useState(() => settingsStore.getPreviewActive())
 
   const msgSeqRef = useRef(0)
   const eventSeqRef = useRef(0)
@@ -56,6 +57,13 @@ export const PartyChatOverlay = ({
     return settingsStore.subscribePreview(() => {
       if (stateRef.current.status !== 'active') return
       setPreviewSeq((seq) => seq + 1)
+    })
+  }, [settingsStore])
+
+  useEffect(() => {
+    setPreviewActive(settingsStore.getPreviewActive())
+    return settingsStore.subscribePreviewActive((next) => {
+      setPreviewActive(stateRef.current.status === 'active' ? next : false)
     })
   }, [settingsStore])
 
@@ -108,6 +116,7 @@ export const PartyChatOverlay = ({
       event={overlayEvent}
       resetSeq={resetSeq}
       previewSeq={previewSeq}
+      previewActive={previewActive}
       source='party'
     />
   )

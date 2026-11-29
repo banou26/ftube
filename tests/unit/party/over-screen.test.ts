@@ -122,11 +122,21 @@ describe('party over-screen messages & chat settings helpers', () => {
     expect(previews).toBe(1)
     off()
 
+    let activeState = false
+    const offActive = reloaded.subscribePreviewActive((next) => { activeState = next })
+    expect(reloaded.getPreviewActive()).toBe(false)
+    reloaded.setPreviewActive(true)
+    expect(activeState).toBe(true)
+    expect(reloaded.getPreviewActive()).toBe(true)
+
     const afterReset = reloaded.reset()
     expect(afterReset).toEqual({
       ...DEFAULT_PARTY_CHAT_SETTINGS,
       overScreen: { ...DEFAULT_OVER_SCREEN_SETTINGS, enabled: true },
     })
+    expect(reloaded.getPreviewActive()).toBe(false)
+    expect(activeState).toBe(false)
+    offActive()
 
     expect(coercePartyChatSettings({
       overScreen: {

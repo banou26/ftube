@@ -385,6 +385,13 @@ const style = css`
   .settings-action.primary {
     background: var(--accent-tint);
     border-color: var(--accent);
+    font-weight: 600;
+  }
+
+  .settings-action.primary[aria-pressed='true'] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
   }
 
   @media (max-width: 360px) {
@@ -432,6 +439,8 @@ export const PartyChat = ({
   const settings = usePartyChatSettings(settingsStore)
   const [open, setOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [previewActive, setPreviewActive] = useState(() => settingsStore.getPreviewActive())
+  const [statusAnnouncement, setStatusAnnouncement] = useState('')
   const [unread, setUnread] = useState(0)
   const [draft, setDraft] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
@@ -445,16 +454,26 @@ export const PartyChat = ({
   const invite = active ? state.invite : undefined
   const lines = active ? store.chat() : []
 
+  useEffect(() => settingsStore.subscribePreviewActive(setPreviewActive), [settingsStore])
+
   useEffect(() => {
     setOpen(false)
     setSettingsOpen(false)
+    settingsStore.setPreviewActive(false)
     setUnread(0)
     setDraft('')
-  }, [invite])
+  }, [invite, settingsStore])
 
   useEffect(() => {
-    if (!active) setSettingsOpen(false)
-  }, [active])
+    if (!active) {
+      setSettingsOpen(false)
+      settingsStore.setPreviewActive(false)
+    }
+  }, [active, settingsStore])
+
+  useEffect(() => {
+    if (!open || !settingsOpen) settingsStore.setPreviewActive(false)
+  }, [open, settingsOpen, settingsStore])
 
   // Bubble-phase listener ensures PreviewSelect's capture-phase Escape closes only its listbox first.
   useEffect(() => {
@@ -608,6 +627,7 @@ export const PartyChat = ({
                         settings={settings.overScreen}
                         onUpdate={(patch: Partial<OverScreenSettings>) => settingsStore.update({ overScreen: patch })}
                         showFooter={false}
+                        showLiveChatFilters={false}
                       />
                     </div>
                     <div className='settings-section'>
@@ -650,20 +670,30 @@ export const PartyChat = ({
                     <button
                       type='button'
                       className='settings-action'
-                      aria-label='Reset to defaults'
-                      onClick={() => settingsStore.reset()}
+                      onClick={() => {
+                        settingsStore.reset()
+                        setStatusAnnouncement('Over-screen settings reset to defaults.')
+                      }}
                     >
                       Reset to defaults
                     </button>
                     <button
                       type='button'
                       className='settings-action primary'
-                      aria-label='Test preview'
-                      onClick={() => settingsStore.requestPreview()}
+                      aria-pressed={previewActive}
+                      onClick={() => {
+                        const next = settingsStore.setPreviewActive(!previewActive)
+                        setStatusAnnouncement(
+                          next
+                            ? 'Showing sample messages. Your saved over-screen setting stays unchanged.'
+                            : 'Preview stopped.',
+                        )
+                      }}
                     >
-                      Test preview
+                      {previewActive ? 'Stop preview' : 'Preview messages'}
                     </button>
                   </div>
+                  <p className='sr-only' role='status' aria-live='polite'>{statusAnnouncement}</p>
                 </div>
               )
               : undefined}

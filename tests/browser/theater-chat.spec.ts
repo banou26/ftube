@@ -371,7 +371,7 @@ test('hides over-screen messages while live stream is paused and resumes on play
   })
   await expect(overlay.locator('[data-overlay-item="after-resume"]')).toContainText('Resumed live message')
 
-  // Test preview still works while paused, while live incoming messages remain suppressed.
+  // Preview messages still works while paused, while live incoming messages remain suppressed.
   await showBtn.click()
   await expect(rail).toBeVisible()
   await page.evaluate(() => window.__watchHarness?.setPaused(true))
@@ -379,8 +379,8 @@ test('hides over-screen messages while live stream is paused and resumes on play
 
   await rail.getByRole('button', { name: 'Customize over-screen messages', exact: true }).click()
   const dialog = rail.getByRole('dialog', { name: 'Over-screen chat messages' })
-  await dialog.getByRole('button', { name: 'Test preview', exact: true }).click()
-  await expect(overlay.locator('[data-overlay-item^="preview-normal-"]')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Preview messages', exact: true }).click()
+  await expect(overlay.locator('[data-overlay-item="preview-short"]')).toBeVisible()
 
   await page.evaluate(() => {
     window.__watchHarness?.pushLiveChatPage({

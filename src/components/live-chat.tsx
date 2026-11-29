@@ -1,5 +1,6 @@
 import type { TargetedEvent } from 'preact'
 
+import type { OverScreenBroadcaster } from './over-screen-messages'
 import type {
   ChatLineMessage,
   ChatPoll,
@@ -964,11 +965,12 @@ export const chatStyles = css`
 
   .over-screen-body {
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
-    padding: 1.2rem 1.4rem;
+    padding: 0.4rem 1.3rem;
     display: flex;
     flex-direction: column;
-    gap: 1.1rem;
+    gap: 0.2rem;
   }
 
   ${overScreenFormStyles}
@@ -1428,6 +1430,7 @@ const LiveChatPollCard = (
 export const LiveChat = ({
   videoId,
   subscribed,
+  broadcaster,
   hidden = false,
   paused = false,
   panelContainer,
@@ -1437,6 +1440,7 @@ export const LiveChat = ({
 }: {
   videoId: string
   subscribed?: boolean
+  broadcaster?: OverScreenBroadcaster
   hidden?: boolean
   paused?: boolean
   panelContainer?: Element | null
@@ -1522,7 +1526,8 @@ export const LiveChat = ({
   })
   const [reactionsHovered, setReactionsHovered] = useState(false)
   const [overScreenOpen, setOverScreenOpen] = useState(false)
-  const [previewSeq, setPreviewSeq] = useState(0)
+  const [previewActive, setPreviewActive] = useState(false)
+  const [overScreenStatus, setOverScreenStatus] = useState('')
   const overScreenTriggerRef = useRef<HTMLButtonElement>(null)
   const overScreenPanelRef = useRef<HTMLDivElement>(null)
   const reactionControlRef = useRef<HTMLDivElement>(null)
@@ -1531,12 +1536,16 @@ export const LiveChat = ({
   onCustomEmojisRef.current = onCustomEmojis
 
   useLayoutEffect(() => {
-    if (!overScreenOpen) return
+    if (!overScreenOpen) {
+      setPreviewActive(false)
+      return
+    }
     const previous = document.activeElement as HTMLElement | null
     overScreenPanelRef.current?.focus()
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       event.stopImmediatePropagation()
+      setPreviewActive(false)
       setOverScreenOpen(false)
     }
     document.addEventListener('keydown', onKeyDown)
@@ -1545,6 +1554,8 @@ export const LiveChat = ({
       previous?.focus()
     }
   }, [overScreenOpen])
+
+  useEffect(() => () => setPreviewActive(false), [])
 
   useEffect(() => {
     onCustomEmojisRef.current?.(customEmojis)
@@ -2048,7 +2059,10 @@ export const LiveChat = ({
                         type='button'
                         className='pin-icon-btn'
                         aria-label='Close over-screen settings'
-                        onClick={() => setOverScreenOpen(false)}
+                        onClick={() => {
+                          setPreviewActive(false)
+                          setOverScreenOpen(false)
+                        }}
                       >
                         <X size={15} strokeWidth={1.75} />
                       </button>
@@ -2058,10 +2072,41 @@ export const LiveChat = ({
                     <OverScreenSettingsForm
                       settings={overScreen}
                       onUpdate={updateOverScreenSettings}
-                      onReset={() => resetOverScreenSettings()}
-                      onPreview={() => setPreviewSeq((seq) => seq + 1)}
+                      showFooter={false}
                     />
                   </div>
+                  <div className='over-screen-footer'>
+                    <button
+                      type='button'
+                      className='over-screen-action'
+                      onClick={() => {
+                        resetOverScreenSettings()
+                        setPreviewActive(false)
+                        setOverScreenStatus('Over-screen settings reset to defaults.')
+                      }}
+                    >
+                      Reset to defaults
+                    </button>
+                    <button
+                      type='button'
+                      className='over-screen-action primary'
+                      aria-pressed={previewActive}
+                      onClick={() => {
+                        setPreviewActive((prev) => {
+                          const next = !prev
+                          setOverScreenStatus(
+                            next
+                              ? 'Showing sample messages. Your saved over-screen setting stays unchanged.'
+                              : 'Preview stopped.',
+                          )
+                          return next
+                        })
+                      }}
+                    >
+                      {previewActive ? 'Stop preview' : 'Preview messages'}
+                    </button>
+                  </div>
+                  <p className='sr-only' role='status' aria-live='polite'>{overScreenStatus}</p>
                 </div>
               )
               : undefined}
@@ -2081,8 +2126,11 @@ export const LiveChat = ({
             settings={overScreen}
             event={overlayEvent}
             resetSeq={overlayResetSeq}
-            previewSeq={previewSeq}
+            previewActive={previewActive}
+            anchorToPlayer
+            broadcaster={broadcaster}
             paused={paused}
+            source='live-chat'
           />
         )
         : undefined}

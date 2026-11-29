@@ -1,9 +1,20 @@
-import type { SourceHypeAwardResult, SourceHypeInfo, SourceHypeInfoPanel, SourceHypeStat, SourceWatchHype } from '../types'
+import type {
+  SourceChannel,
+  SourceHypeAwardResult,
+  SourceHypeInfo,
+  SourceHypeInfoPanel,
+  SourceHypeInfoSection,
+  SourceHypeLeaderboard,
+  SourceHypeShelf,
+  SourceHypeStat,
+  SourceVideo,
+  SourceWatchHype,
+} from '../types'
 
 import { encodeHypeInfoParams } from './protobuf'
 
 const HYPE_PANEL_ID = 'PAhype_info_panel'
-const HYPE_LEADERBOARD_URL = 'https://www.youtube.com/feed/hype'
+const HYPE_LEADERBOARD_PATH = '/feed/hype'
 const HYPE_ICONS = new Set(['STAR_SHOOTING', 'STAR_SHOOTING_OUTLINE'])
 
 type TextLike = {
@@ -168,7 +179,7 @@ export const extractWatchHype = (
     }
     if (isLeaderboardEndpoint(endpoint)) {
       rankText = run.text?.trim() || rankText
-      leaderboardUrl = HYPE_LEADERBOARD_URL
+      leaderboardUrl = HYPE_LEADERBOARD_PATH
     }
   }
 
@@ -241,10 +252,12 @@ type HypePanelContentItem = {
   }
 }
 
-/** Parses a raw `POST /youtubei/v1/get_panel` response for `PAhype_info_panel` into Hype stats and quota text. */
+/** Parses a raw `POST /youtubei/v1/get_panel` response for `PAhype_info_panel` into Hype stats, info sections, and quota text. */
 export const parseHypeInfoPanel = (data: unknown): SourceHypeInfo => {
   const stats: SourceHypeStat[] = []
   const statKeys = new Set<string>()
+  const sections: SourceHypeInfoSection[] = []
+  const sectionKeys = new Set<string>()
   let remainingText: string | undefined
   let hasSignInCommand = false
 
@@ -272,14 +285,24 @@ export const parseHypeInfoPanel = (data: unknown): SourceHypeInfo => {
 
     const paragraphs = obj.paragraphs as HypePanelParagraph[] | undefined
     if (Array.isArray(paragraphs)) {
+      const parentHasHeadline = Boolean(readText(obj.headline) ?? readText(obj.title))
       for (const paragraph of paragraphs) {
-        const bodyText = readText(paragraph?.text ?? paragraph?.body)
+        const bodyText = readText(paragraph?.text ?? paragraph?.body)?.trim()
         if (!bodyText) continue
-        const titleText = readText(paragraph?.headline ?? paragraph?.title) ?? ''
+        const titleText = readText(paragraph?.headline ?? paragraph?.title)?.trim()
+        if (parentHasHeadline && !titleText) continue
+        const sectionKey = `${titleText ?? ''}\0${bodyText}`
+        if (!sectionKeys.has(sectionKey)) {
+          sectionKeys.add(sectionKey)
+          sections.push({
+            ...(titleText ? { title: titleText } : {}),
+            body: bodyText,
+          })
+        }
         const hasQuotaCopy = /^you can hype\b/i.test(bodyText)
           || /^sign in to hype\b/i.test(bodyText)
-          || /how much can i hype/i.test(titleText)
-        if (hasQuotaCopy) remainingText = bodyText.trim()
+          || (titleText ? /how much can i hype/i.test(titleText) : false)
+        if (hasQuotaCopy) remainingText = bodyText
       }
     }
   })
@@ -287,9 +310,238 @@ export const parseHypeInfoPanel = (data: unknown): SourceHypeInfo => {
   const requiresSignIn = hasSignInCommand || Boolean(remainingText && /sign in/i.test(remainingText))
   return {
     stats,
+    sections,
     ...(remainingText ? { remainingText } : {}),
     requiresSignIn,
   }
+}
+
+type RawThumbnail = {
+  url?: string
+  width?: number
+  height?: number
+}
+
+const toHttpsUrl = (url: string | undefined): string | undefined =>
+  url?.startsWith('//') ? `https:${url}` : url
+
+const pickThumbnail = (items: RawThumbnail[] | undefined): { thumbnail?: string, thumbnailSrcset?: string } => {
+  if (!Array.isArray(items) || items.length === 0) return {}
+  const valid = items
+    .map((item) => {
+      const url = toHttpsUrl(item?.url)
+      return url ? { url, width: item.width } : undefined
+    })
+    .filter((item): item is { url: string, width: number | undefined } => Boolean(item))
+  if (valid.length === 0) return {}
+  const sorted = [...valid].sort((a, b) => (a.width ?? 0) - (b.width ?? 0))
+  const thumbnail = sorted[sorted.length - 1]?.url
+  const described = sorted.filter((item): item is { url: string, width: number } =>
+    typeof item.width === 'number' && Number.isFinite(item.width) && item.width > 0,
+  )
+  const byWidth = new Map(described.map((item) => [item.width, item.url]))
+  const thumbnailSrcset = byWidth.size >= 2
+    ? [...byWidth]
+        .sort((a, b) => a[0] - b[0])
+        .map(([width, url]) => `${url} ${width}w`)
+        .join(', ')
+    : undefined
+  return { thumbnail, ...(thumbnailSrcset ? { thumbnailSrcset } : {}) }
+}
+
+const parseDurationSeconds = (value: string | undefined): number | undefined => {
+  if (!value) return undefined
+  const parts = value.trim().split(':').map(Number)
+  if (parts.length < 2 || parts.some((part) => !Number.isFinite(part) || part < 0)) return undefined
+  return parts.reduce((total, part) => total * 60 + part, 0)
+}
+
+type RawLeaderboardEndpoint = {
+  browseEndpoint?: { browseId?: string }
+  commandMetadata?: { webCommandMetadata?: { url?: string } }
+}
+
+const playlistIdFromEndpoint = (endpoint: RawLeaderboardEndpoint | undefined): string | undefined => {
+  const browseId = endpoint?.browseEndpoint?.browseId
+  if (browseId?.startsWith('VL') && browseId.length > 2) return browseId.slice(2)
+  const url = endpoint?.commandMetadata?.webCommandMetadata?.url
+  if (!url) return undefined
+  try {
+    return new URL(url, 'https://www.youtube.com').searchParams.get('list') ?? undefined
+  } catch {
+    return undefined
+  }
+}
+
+type RawGridVideo = {
+  videoId?: string
+  channelId?: string
+  title?: unknown
+  thumbnail?: { thumbnails?: RawThumbnail[] }
+  lengthText?: unknown
+  viewCountText?: unknown
+  shortViewCountText?: unknown
+  publishedTimeText?: unknown
+  badges?: { metadataBadgeRenderer?: { label?: unknown } }[]
+  ownerBadges?: { metadataBadgeRenderer?: { style?: string } }[]
+  shortBylineText?: { runs?: { text?: string, navigationEndpoint?: RawLeaderboardEndpoint }[] }
+  longBylineText?: { runs?: { text?: string, navigationEndpoint?: RawLeaderboardEndpoint }[] }
+  channelThumbnailSupportedRenderers?: {
+    channelThumbnailWithLinkRenderer?: { thumbnail?: { thumbnails?: RawThumbnail[] } }
+  }
+  channelThumbnail?: { thumbnails?: RawThumbnail[] }
+  thumbnailOverlays?: { thumbnailOverlayTimeStatusRenderer?: { text?: unknown } }[]
+}
+
+const normalizeLeaderboardVideo = (rawVideo: RawGridVideo | undefined): SourceVideo | undefined => {
+  const id = rawVideo?.videoId?.trim()
+  const title = readText(rawVideo?.title)?.trim()
+  if (!id || !title) return undefined
+
+  const { thumbnail, thumbnailSrcset } = pickThumbnail(rawVideo?.thumbnail?.thumbnails)
+  const overlayTime = rawVideo?.thumbnailOverlays
+    ?.map((overlay) => readText(overlay?.thumbnailOverlayTimeStatusRenderer?.text))
+    .find(Boolean)
+  const durationSeconds = parseDurationSeconds(overlayTime ?? readText(rawVideo?.lengthText))
+  const viewCount = readText(rawVideo?.viewCountText) ?? readText(rawVideo?.shortViewCountText)
+  const publishedText = readText(rawVideo?.publishedTimeText)
+  const badges = (rawVideo?.badges ?? [])
+    .map((badge) => readText(badge?.metadataBadgeRenderer?.label)?.trim())
+    .filter((label): label is string => Boolean(label))
+
+  const bylineRun = rawVideo?.shortBylineText?.runs?.[0] ?? rawVideo?.longBylineText?.runs?.[0]
+  const channelName = bylineRun?.text?.trim()
+  const channelId = bylineRun?.navigationEndpoint?.browseEndpoint?.browseId?.trim() || rawVideo?.channelId?.trim()
+  const avatar = pickThumbnail(
+    rawVideo?.channelThumbnailSupportedRenderers?.channelThumbnailWithLinkRenderer?.thumbnail?.thumbnails
+      ?? rawVideo?.channelThumbnail?.thumbnails,
+  ).thumbnail
+  const badgeStyles = new Set((rawVideo?.ownerBadges ?? []).map((b) => b?.metadataBadgeRenderer?.style).filter(Boolean))
+  const isVerifiedArtist = badgeStyles.has('BADGE_STYLE_TYPE_VERIFIED_ARTIST') || undefined
+  const isVerified = !isVerifiedArtist && badgeStyles.has('BADGE_STYLE_TYPE_VERIFIED') ? true : undefined
+
+  const channel: SourceChannel | undefined = channelId && channelName
+    ? {
+        id: channelId,
+        name: channelName,
+        ...(avatar ? { avatar } : {}),
+        ...(isVerified ? { isVerified } : {}),
+        ...(isVerifiedArtist ? { isVerifiedArtist } : {}),
+      }
+    : undefined
+
+  return {
+    id,
+    title,
+    ...(thumbnail ? { thumbnail } : {}),
+    ...(thumbnailSrcset ? { thumbnailSrcset } : {}),
+    ...(durationSeconds !== undefined ? { durationSeconds } : {}),
+    ...(viewCount ? { viewCount } : {}),
+    ...(publishedText ? { publishedText } : {}),
+    badges,
+    ...(channel ? { channel } : {}),
+  }
+}
+
+type RawHypeShelf = {
+  title?: unknown
+  endpoint?: RawLeaderboardEndpoint
+  menu?: {
+    menuRenderer?: {
+      topLevelButtons?: { buttonRenderer?: { navigationEndpoint?: RawLeaderboardEndpoint } }[]
+    }
+  }
+  content?: {
+    horizontalListRenderer?: { items?: RawHypeShelfItem[] }
+    expandedShelfContentsRenderer?: { items?: RawHypeShelfItem[] }
+  }
+}
+
+type RawHypeShelfItem = {
+  gridVideoRenderer?: RawGridVideo
+  videoRenderer?: RawGridVideo
+  compactVideoRenderer?: RawGridVideo
+}
+
+/** Parses a raw `POST /youtubei/v1/browse` response for `FEhype_leaderboard` into category shelves of Hype videos. */
+export const parseHypeLeaderboard = (data: unknown): SourceHypeLeaderboard => {
+  const root = (data ?? {}) as {
+    header?: {
+      pageHeaderRenderer?: {
+        pageTitle?: string
+        content?: {
+          pageHeaderViewModel?: {
+            title?: { dynamicTextViewModel?: { text?: unknown } }
+          }
+        }
+      }
+    }
+    contents?: {
+      twoColumnBrowseResultsRenderer?: {
+        tabs?: {
+          tabRenderer?: {
+            content?: {
+              sectionListRenderer?: {
+                contents?: {
+                  itemSectionRenderer?: {
+                    contents?: { shelfRenderer?: RawHypeShelf }[]
+                  }
+                }[]
+              }
+            }
+          }
+        }[]
+      }
+    }
+  }
+
+  const pageHeader = root.header?.pageHeaderRenderer
+  const title = readText(pageHeader?.content?.pageHeaderViewModel?.title?.dynamicTextViewModel?.text)
+    ?? pageHeader?.pageTitle?.trim()
+    ?? 'Hype'
+
+  const shelves: SourceHypeShelf[] = []
+  const seenShelfTitles = new Set<string>()
+  const tabs = root.contents?.twoColumnBrowseResultsRenderer?.tabs ?? []
+
+  for (const tab of tabs) {
+    const sections = tab?.tabRenderer?.content?.sectionListRenderer?.contents ?? []
+    for (const section of sections) {
+      for (const content of section?.itemSectionRenderer?.contents ?? []) {
+        const rawShelf = content?.shelfRenderer
+        if (!rawShelf) continue
+        const shelfTitle = readText(rawShelf.title)?.trim()
+        if (!shelfTitle || seenShelfTitles.has(shelfTitle)) continue
+
+        const rawItems = rawShelf.content?.horizontalListRenderer?.items
+          ?? rawShelf.content?.expandedShelfContentsRenderer?.items
+          ?? []
+        const videos: SourceVideo[] = []
+        const seenVideoIds = new Set<string>()
+        for (const entry of rawItems) {
+          const video = normalizeLeaderboardVideo(
+            entry?.gridVideoRenderer ?? entry?.videoRenderer ?? entry?.compactVideoRenderer,
+          )
+          if (!video || seenVideoIds.has(video.id)) continue
+          seenVideoIds.add(video.id)
+          videos.push(video)
+        }
+        if (videos.length === 0) continue
+
+        const playlistId = playlistIdFromEndpoint(
+          rawShelf.menu?.menuRenderer?.topLevelButtons?.[0]?.buttonRenderer?.navigationEndpoint ?? rawShelf.endpoint,
+        )
+        seenShelfTitles.add(shelfTitle)
+        shelves.push({
+          title: shelfTitle,
+          ...(playlistId ? { playlistId } : {}),
+          videos,
+        })
+      }
+    }
+  }
+
+  return { title, shelves }
 }
 
 /** Parses a raw `POST /youtubei/v1/pdg/get_pdg_buy_flow` response after triggering a free Hype award. */

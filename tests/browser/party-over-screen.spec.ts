@@ -239,19 +239,20 @@ test('supports all Live Chat over-screen options, preview-when-off, slow mode, a
 
   await pickMenuOption(page, dialog, 'Text animation', 'Shake')
   await pickMenuOption(page, dialog, 'Emoji-only animation', 'Shatter')
-  await pickMenuOption(page, dialog, 'ALL CAPS animation', 'Pop in')
-  await pickMenuOption(page, dialog, 'Question animation', 'Fade')
-  await pickMenuOption(page, dialog, 'Exclamation animation', 'Bounce')
+  await pickMenuOption(page, dialog, 'ALL CAPS', 'Pop in')
+  await pickMenuOption(page, dialog, 'Questions', 'Fade')
+  await pickMenuOption(page, dialog, 'Exclamations', 'Bounce')
   await pickMenuOption(page, dialog, 'Overlay font', 'Monospace')
 
   await dialog.getByRole('slider', { name: 'Font size', exact: true }).fill('36')
   await dialog.getByRole('slider', { name: 'Font size', exact: true }).dispatchEvent('input')
-  await dialog.getByRole('slider', { name: 'Animation speed', exact: true }).fill('1.5')
-  await dialog.getByRole('slider', { name: 'Animation speed', exact: true }).dispatchEvent('input')
+  await dialog.getByRole('group', { name: 'Message display time', exact: true }).getByRole('button', { name: 'Manual', exact: true }).click()
+  await dialog.getByRole('slider', { name: 'Display duration', exact: true }).fill('4')
+  await dialog.getByRole('slider', { name: 'Display duration', exact: true }).dispatchEvent('input')
   await dialog.getByRole('slider', { name: 'Overlay opacity', exact: true }).fill('0.8')
   await dialog.getByRole('slider', { name: 'Overlay opacity', exact: true }).dispatchEvent('input')
-  await dialog.getByRole('slider', { name: 'Client slow mode', exact: true }).fill('1000')
-  await dialog.getByRole('slider', { name: 'Client slow mode', exact: true }).dispatchEvent('input')
+  await dialog.getByRole('slider', { name: 'Minimum time between messages', exact: true }).fill('1000')
+  await dialog.getByRole('slider', { name: 'Minimum time between messages', exact: true }).dispatchEvent('input')
 
   // Configure panel spacing & font size too.
   await dialog.getByRole('group', { name: 'Chat panel spacing' }).getByRole('button', { name: 'Compact', exact: true }).click()
@@ -260,11 +261,13 @@ test('supports all Live Chat over-screen options, preview-when-off, slow mode, a
   await expect(panel).toHaveAttribute('data-panel-density', 'compact')
   await expect(linesContainer).toHaveCSS('font-size', '18px')
 
-  // Test preview works even while Over-screen toggle is OFF and renders all 5 kinds without enabling toggle.
+  // Preview messages toggles cleanly even while Over-screen toggle is OFF and renders all 5 kinds without enabling toggle.
   const toggleBtn = panel.getByRole('button', { name: 'Over-screen messages', exact: true })
   await expect(toggleBtn).toHaveAttribute('aria-pressed', 'false')
-  await dialog.getByRole('button', { name: 'Test preview', exact: true }).click()
+  const previewBtn = dialog.getByRole('button', { name: 'Preview messages', exact: true })
+  await previewBtn.click()
   await expect(toggleBtn).toHaveAttribute('aria-pressed', 'false')
+  await expect(dialog.getByRole('button', { name: 'Stop preview', exact: true })).toHaveAttribute('aria-pressed', 'true')
 
   const overlay = partyOverlay(page)
   await expect(overlay).toBeVisible()
@@ -296,11 +299,12 @@ test('supports all Live Chat over-screen options, preview-when-off, slow mode, a
   await expect(normalPreview.locator('.overlay-author')).toHaveText('Viewer')
 
   await dialog.getByLabel('Style by message type', { exact: true }).uncheck()
-  await expect(dialog.getByLabel('Question animation', { exact: true })).toHaveCount(0)
+  await expect(dialog.getByLabel('Questions', { exact: true })).toHaveCount(0)
   await dialog.getByLabel('Enlarge emoji-only messages', { exact: true }).uncheck()
-  await dialog.getByRole('button', { name: 'Test preview', exact: true }).click()
   await expect(overlay.locator('[data-overlay-kind="question"]').last()).toHaveAttribute('data-overlay-animation', 'shake')
   await expect(overlay.locator('[data-overlay-kind="emoji-only"]').last()).toHaveCSS('font-size', '36px')
+  await dialog.getByRole('button', { name: 'Stop preview', exact: true }).click()
+  await expect(overlay).toHaveCount(0)
 
   // Live burst respects Client slow mode (1s drops back-to-back peer frame), while first renders with fallback avatar.
   await toggleBtn.click()
@@ -362,7 +366,7 @@ test('supports all Live Chat over-screen options, preview-when-off, slow mode, a
   expect(storedRaw.live.enabled).toBe(false)
 
   // Leaving clears visible preview & live overlays; joining/reconnecting loads history into panel without replaying overlays.
-  await reloadedDialog.getByRole('button', { name: 'Test preview', exact: true }).click()
+  await reloadedDialog.getByRole('button', { name: 'Preview messages', exact: true }).click()
   await expect(partyOverlay(page).locator('[data-overlay-item]')).toHaveCount(5)
   await page.evaluate(() => window.__partyOverScreenHarness?.leaveParty())
   await expect(partyOverlay(page)).toHaveCount(0)
@@ -394,7 +398,7 @@ test('respects prefers-reduced-motion across Watch Together previews and keeps 3
   expect(reducedNames).toEqual(['none', 'none', 'none', 'none', 'none'])
   await page.keyboard.press('Escape')
 
-  await dialog.getByRole('button', { name: 'Test preview', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Preview messages', exact: true }).click()
   const overlay = partyOverlay(page)
   const previewBubbles = overlay.locator('[data-overlay-preview="true"]')
   await expect(previewBubbles).toHaveCount(5)

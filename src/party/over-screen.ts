@@ -78,6 +78,9 @@ export type PartyChatSettingsStore = {
   /** Restores overlay customization and panel settings while keeping the current over-screen toggle. */
   reset: () => PartyChatSettings
   subscribe: (listener: (next: PartyChatSettings) => void) => () => void
+  getPreviewActive: () => boolean
+  setPreviewActive: (active: boolean) => boolean
+  subscribePreviewActive: (listener: (active: boolean) => void) => () => void
   requestPreview: () => void
   subscribePreview: (listener: (seq: number) => void) => () => void
 }
@@ -123,8 +126,16 @@ export const createPartyChatSettingsStore = (explicitStorage?: StorageLike): Par
   const storageOf = () => explicitStorage ?? resolveGlobalStorage()
   let current = readStoredPartyChatSettings(storageOf())
   let previewSeq = 0
+  let previewActive = false
   const listeners = new Set<(next: PartyChatSettings) => void>()
   const previewListeners = new Set<(seq: number) => void>()
+  const previewActiveListeners = new Set<(active: boolean) => void>()
+
+  const notifyPreviewActive = (next: boolean) => {
+    if (previewActive === next) return
+    previewActive = next
+    for (const listener of Array.from(previewActiveListeners)) listener(next)
+  }
 
   const write = (next: PartyChatSettings) => {
     current = next
@@ -147,17 +158,31 @@ export const createPartyChatSettingsStore = (explicitStorage?: StorageLike): Par
         ? { ...current.overScreen, ...patch.overScreen }
         : current.overScreen,
     })),
-    reset: () => write({
-      ...DEFAULT_PARTY_CHAT_SETTINGS,
-      overScreen: {
-        ...DEFAULT_OVER_SCREEN_SETTINGS,
-        enabled: current.overScreen.enabled,
-      },
-    }),
+    reset: () => {
+      notifyPreviewActive(false)
+      return write({
+        ...DEFAULT_PARTY_CHAT_SETTINGS,
+        overScreen: {
+          ...DEFAULT_OVER_SCREEN_SETTINGS,
+          enabled: current.overScreen.enabled,
+        },
+      })
+    },
     subscribe: (listener) => {
       listeners.add(listener)
       return () => {
         listeners.delete(listener)
+      }
+    },
+    getPreviewActive: () => previewActive,
+    setPreviewActive: (active) => {
+      notifyPreviewActive(active)
+      return previewActive
+    },
+    subscribePreviewActive: (listener) => {
+      previewActiveListeners.add(listener)
+      return () => {
+        previewActiveListeners.delete(listener)
       }
     },
     requestPreview: () => {

@@ -4,13 +4,20 @@ import {
   clampContainedOverlayPosition,
   classifyChatMessage,
   coerceOverScreenSettings,
+  computeOverlayDisplayDurationMs,
+  computeOverlayItemPlacement,
+  countOverlayMessageWords,
   DEFAULT_OVER_SCREEN_SETTINGS,
   getOverScreenSettings,
+  isOverlayBotCommandReply,
+  isOverlayCommandTrigger,
   OVERLAY_FONT_STACKS,
   OVERLAY_TYPE_ANIMATION_FIELDS,
   resetOverScreenSettings,
   resolveOverlayAnimation,
   shouldAcceptOverlayMessage,
+  shouldFilterOverlayMessage,
+  shouldHideOverlayViewerMention,
   updateOverScreenSettings,
 } from '../../../src/components/over-screen-messages'
 
@@ -247,5 +254,208 @@ describe('over-screen live chat messages', () => {
       leftPct: 71,
       topPct: 80,
     })).toEqual({ leftPx: 10, topPx: 7 })
+  })
+
+  it('coerces new filter, display duration, and placement fields safely', () => {
+    expect(coerceOverScreenSettings({
+      textAnimation: 'none',
+      emojiAnimation: 'none',
+      hideViewerMentions: true,
+      hideBotReplies: true,
+      maxWords: 500,
+      displayTimeMode: 'manual',
+      displayTimeSec: 99,
+      verticalPosition: 'bottom',
+      horizontalAlign: 'right',
+      keepClearOfSubtitles: false,
+    })).toMatchObject({
+      textAnimation: 'none',
+      emojiAnimation: 'none',
+      hideViewerMentions: true,
+      hideBotReplies: true,
+      maxWords: 200,
+      displayTimeMode: 'manual',
+      displayTimeSec: 15,
+      verticalPosition: 'bottom',
+      horizontalAlign: 'right',
+      keepClearOfSubtitles: false,
+    })
+
+    expect(coerceOverScreenSettings({ maxWords: null, displayTimeSec: 1 })).toMatchObject({
+      maxWords: null,
+      displayTimeSec: 2,
+    })
+  })
+
+  it('counts message body words accurately including URLs, mentions, emoji-only, and CJK scripts', () => {
+    expect(countOverlayMessageWords('that was clean')).toBe(3)
+    expect(countOverlayMessageWords('check https://example.com/a/b/c?x=1&y=2 with @viewer_one')).toBe(4)
+    expect(countOverlayMessageWords('see link', [{ text: 'see ' }, { text: 'watch?v=abc', url: 'https://youtu.be/abc' }])).toBe(2)
+    expect(countOverlayMessageWords('🎉🔥🚀')).toBe(0)
+    expect(countOverlayMessageWords(':party:', [{ text: ':party:', emojiUrl: 'https://cdn.example/party.png', emojiLabel: ':party:' }])).toBe(0)
+    expect(countOverlayMessageWords('helloworld', [
+      { text: 'hello' },
+      { text: ':wave:', emojiUrl: 'https://cdn.example/wave.png', emojiLabel: ':wave:' },
+      { text: 'world' },
+    ])).toBe(2)
+    expect(countOverlayMessageWords('🔥 clean')).toBe(1)
+    expect(countOverlayMessageWords('今日は本当に楽しい配信ですねすごい')).toBeGreaterThan(3)
+  })
+
+  it('filters viewer mentions while giving broadcaster mentions precedence', () => {
+    const broadcaster = { id: 'UCowner', name: 'Streamer', handle: '@streamer' }
+
+    expect(shouldHideOverlayViewerMention('hello chat', undefined, broadcaster)).toBe(false)
+    expect(shouldHideOverlayViewerMention('contact help@example.com for info', undefined, broadcaster)).toBe(false)
+    expect(shouldHideOverlayViewerMention('@alice nice play', undefined, broadcaster)).toBe(true)
+    expect(shouldHideOverlayViewerMention('@streamer great play!', undefined, broadcaster)).toBe(false)
+    expect(shouldHideOverlayViewerMention('@alice and @streamer great play!', undefined, broadcaster)).toBe(false)
+    expect(shouldHideOverlayViewerMention(
+      '@Channel Name great stream!',
+      undefined,
+      { id: 'UCowner2', name: 'Channel Name', handle: '@channelhandle' },
+    )).toBe(false)
+    expect(shouldHideOverlayViewerMention('check https://youtube.com/@alice/live', undefined, broadcaster)).toBe(false)
+  })
+
+  it('identifies automated bot command replies while preserving human mods, ordinary chat, and non-command announcements', () => {
+    expect(isOverlayCommandTrigger('!uptime')).toBe(true)
+    expect(isOverlayCommandTrigger('hello !uptime')).toBe(false)
+
+    expect(isOverlayBotCommandReply({
+      kind: 'TEXT',
+      isModerator: true,
+      text: 'Stream Title: Gaming',
+      author: { name: 'Nightbot', handle: '@nightbot' },
+    })).toBe(true)
+
+    expect(isOverlayBotCommandReply({
+      kind: 'TEXT',
+      isModerator: false,
+      text: '@viewer -> Uptime: 2h 14m',
+      author: { name: 'StreamElements', handle: '@streamelements' },
+    })).toBe(true)
+
+    const now = 50_000
+    expect(isOverlayBotCommandReply({
+      kind: 'TEXT',
+      isModerator: true,
+      text: 'The channel has been live for 2 hours!',
+      author: { name: 'Fossabot', handle: '@fossabot' },
+    }, now - 2_000, now)).toBe(true)
+
+    // Non-command bot announcement stays visible when not answering a command
+    expect(isOverlayBotCommandReply({
+      kind: 'TEXT',
+      isModerator: true,
+      text: 'Reminder: please keep chat welcoming for everyone.',
+      author: { name: 'Nightbot', handle: '@nightbot' },
+    })).toBe(false)
+
+    // Ordinary viewers and human moderators are never treated as bots
+    expect(isOverlayBotCommandReply({
+      kind: 'TEXT',
+      isModerator: true,
+      text: 'Score: 3 - 1 right now!',
+      author: { name: 'ModSarah', handle: '@modsarah' },
+    })).toBe(false)
+    expect(isOverlayBotCommandReply({
+      kind: 'TEXT',
+      isModerator: false,
+      text: 'Title: amazing comeback!',
+      author: { name: 'RobotFan', handle: '@robotfan' },
+    })).toBe(false)
+
+    // Filtered messages are rejected cleanly before minimum interval checks
+    const blockedMention = shouldFilterOverlayMessage(
+      { text: '@alice look!', author: { name: 'Bob', handle: '@bob' } },
+      { hideViewerMentions: true, hideBotReplies: true, maxWords: 5 },
+      { broadcaster: { name: 'Streamer', handle: '@streamer' } },
+    )
+    expect(blockedMention).toEqual({ accepted: false, reason: 'viewer-mention' })
+    expect(shouldFilterOverlayMessage(
+      { text: '🔥👏', author: { name: 'Fan' } },
+      { hideViewerMentions: true, hideBotReplies: true, maxWords: 1 },
+    )).toEqual({ accepted: true })
+  })
+
+  it('computes automatic reading durations and manual fixed display durations', () => {
+    const shortText = 'clean play'
+    const longText = 'wait does this route change if you collect the key first and double back before entering the main gate with the boss'
+    const shortDuration = computeOverlayDisplayDurationMs(
+      shortText,
+      undefined,
+      classifyChatMessage(shortText),
+      'pop',
+      { displayTimeMode: 'auto', displayTimeSec: 5, speed: 1 },
+    )
+    const longDuration = computeOverlayDisplayDurationMs(
+      longText,
+      undefined,
+      classifyChatMessage(longText),
+      'pop',
+      { displayTimeMode: 'auto', displayTimeSec: 5, speed: 1 },
+    )
+    expect(longDuration).toBeGreaterThan(shortDuration)
+
+    expect(computeOverlayDisplayDurationMs(
+      longText,
+      undefined,
+      classifyChatMessage(longText),
+      'scroll',
+      { displayTimeMode: 'manual', displayTimeSec: 9, speed: 1 },
+    )).toBe(9_000)
+  })
+
+  it('places overlay items in top/bottom + left/center/right and applies subtitle clearance only on bottom', () => {
+    const topWithClearance = computeOverlayItemPlacement({
+      containerWidth: 800,
+      containerHeight: 450,
+      itemWidth: 200,
+      itemHeight: 44,
+      laneIndex: 0,
+      verticalPosition: 'top',
+      horizontalAlign: 'center',
+      keepClearOfSubtitles: true,
+      subtitleBottomClearancePx: 110,
+    })
+    const topWithoutClearance = computeOverlayItemPlacement({
+      containerWidth: 800,
+      containerHeight: 450,
+      itemWidth: 200,
+      itemHeight: 44,
+      laneIndex: 0,
+      verticalPosition: 'top',
+      horizontalAlign: 'center',
+      keepClearOfSubtitles: false,
+      subtitleBottomClearancePx: 110,
+    })
+    expect(topWithClearance).toEqual({ leftPx: 300, topPx: 12 })
+    expect(topWithoutClearance).toEqual(topWithClearance)
+
+    const bottomCleared = computeOverlayItemPlacement({
+      containerWidth: 800,
+      containerHeight: 450,
+      itemWidth: 200,
+      itemHeight: 44,
+      laneIndex: 0,
+      verticalPosition: 'bottom',
+      horizontalAlign: 'left',
+      keepClearOfSubtitles: true,
+      subtitleBottomClearancePx: 110,
+    })
+    const bottomUnclear = computeOverlayItemPlacement({
+      containerWidth: 800,
+      containerHeight: 450,
+      itemWidth: 200,
+      itemHeight: 44,
+      laneIndex: 0,
+      verticalPosition: 'bottom',
+      horizontalAlign: 'right',
+      keepClearOfSubtitles: false,
+      subtitleBottomClearancePx: 110,
+    })
+    expect(bottomCleared).toEqual({ leftPx: 12, topPx: 296 })
+    expect(bottomUnclear).toEqual({ leftPx: 588, topPx: 394 })
   })
 })

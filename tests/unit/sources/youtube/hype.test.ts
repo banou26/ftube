@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { Parser } from 'youtubei.js'
 
-import { extractWatchHype, isHypeSuperTitleRun, parseHypeAwardResponse, parseHypeInfoPanel } from '../../../../src/sources/youtube/hype'
+import { extractWatchHype, isHypeSuperTitleRun, parseHypeAwardResponse, parseHypeInfoPanel, parseHypeLeaderboard } from '../../../../src/sources/youtube/hype'
 import { normalizeWatchMeta } from '../../../../src/sources/youtube/normalize'
 import { encodeHypeInfoParams } from '../../../../src/sources/youtube/protobuf'
 
@@ -99,7 +99,7 @@ describe('extractWatchHype & normalizeWatchMeta', () => {
     expect(meta?.hashtags).toEqual(['#f1'])
     expect(meta?.hype).toEqual({
       rankText: '#1 hyped',
-      leaderboardUrl: 'https://www.youtube.com/feed/hype',
+      leaderboardUrl: '/feed/hype',
       canHype: true,
       infoPanel: {
         panelId: 'PAhype_info_panel',
@@ -262,7 +262,7 @@ describe('extractWatchHype & normalizeWatchMeta', () => {
     expect(metaRanked?.hashtags).toEqual(['#f1'])
     expect(metaRanked?.hype).toEqual({
       rankText: '#1 hyped',
-      leaderboardUrl: 'https://www.youtube.com/feed/hype',
+      leaderboardUrl: '/feed/hype',
       canHype: false,
       infoPanel: {
         panelId: 'PAhype_info_panel',
@@ -342,7 +342,18 @@ describe('parseHypeInfoPanel', () => {
                         items: [{
                           basicContentViewModel: {
                             paragraphs: [
-                              { headline: { content: 'How to hype' }, text: { content: '1. Pick a video...' } },
+                              {
+                                headline: { content: 'How to hype' },
+                                text: { content: '1. Pick a video you love uploaded in the last 7 days\n2. Give points to hype it up\n3. Watch it soar up the leaderboard' },
+                              },
+                              {
+                                headline: { content: 'Which videos can I hype?' },
+                                text: { content: 'Only channels under 500K subscribers with the feature turned on can be hyped' },
+                              },
+                              {
+                                headline: { content: 'What is the small creator bonus?' },
+                                text: { content: 'Smaller creators get bonus points when you hype their videos. The smaller the creator, the bigger the bonus!' },
+                              },
                               { headline: { content: 'How much can I hype?' }, text: { content: 'You can hype 1 more time this week' } },
                             ],
                           },
@@ -362,6 +373,24 @@ describe('parseHypeInfoPanel', () => {
         { value: '4 days', label: 'time left' },
         { value: '<10', label: 'fans hyped' },
         { value: '1', label: 'highest rank' },
+      ],
+      sections: [
+        {
+          title: 'How to hype',
+          body: '1. Pick a video you love uploaded in the last 7 days\n2. Give points to hype it up\n3. Watch it soar up the leaderboard',
+        },
+        {
+          title: 'Which videos can I hype?',
+          body: 'Only channels under 500K subscribers with the feature turned on can be hyped',
+        },
+        {
+          title: 'What is the small creator bonus?',
+          body: 'Smaller creators get bonus points when you hype their videos. The smaller the creator, the bigger the bonus!',
+        },
+        {
+          title: 'How much can I hype?',
+          body: 'You can hype 1 more time this week',
+        },
       ],
       remainingText: 'You can hype 1 more time this week',
       requiresSignIn: false,
@@ -426,6 +455,10 @@ describe('parseHypeInfoPanel', () => {
         { value: '<10', label: 'fans hyped' },
         { value: '1', label: 'highest rank' },
       ],
+      sections: [
+        { title: 'How to hype', body: '1. Pick a video...' },
+        { title: 'How much can I hype?', body: 'You can hype 1 more time this week' },
+      ],
       remainingText: 'You can hype 1 more time this week',
       requiresSignIn: false,
     })
@@ -460,8 +493,170 @@ describe('parseHypeInfoPanel', () => {
         { value: '4 days', label: 'time left' },
         { value: '<10', label: 'fans hyped' },
       ],
+      sections: [
+        { title: 'How much can I hype?', body: 'Sign in to hype' },
+      ],
       remainingText: 'Sign in to hype',
       requiresSignIn: true,
+    })
+  })
+})
+
+describe('parseHypeLeaderboard', () => {
+  it('extracts ranked Hype shelves, View all playlist ids, durations, badges, and channels', () => {
+    const raw = {
+      header: {
+        pageHeaderRenderer: {
+          pageTitle: 'Hype',
+          content: {
+            pageHeaderViewModel: {
+              title: { dynamicTextViewModel: { text: { content: 'Hype' } } },
+            },
+          },
+        },
+      },
+      contents: {
+        twoColumnBrowseResultsRenderer: {
+          tabs: [{
+            tabRenderer: {
+              selected: true,
+              content: {
+                sectionListRenderer: {
+                  contents: [
+                    {
+                      itemSectionRenderer: {
+                        contents: [{ carouselItemRenderer: { carouselItems: [] } }],
+                      },
+                    },
+                    {
+                      itemSectionRenderer: {
+                        contents: [{
+                          shelfRenderer: {
+                            title: { simpleText: 'Top 100' },
+                            menu: {
+                              menuRenderer: {
+                                topLevelButtons: [{
+                                  buttonRenderer: {
+                                    text: { simpleText: 'View all' },
+                                    navigationEndpoint: {
+                                      browseEndpoint: { browseId: 'VLOLAK5uy_top100' },
+                                    },
+                                  },
+                                }],
+                              },
+                            },
+                            content: {
+                              horizontalListRenderer: {
+                                items: [
+                                  {
+                                    gridVideoRenderer: {
+                                      videoId: '2CyaewxXnSw',
+                                      title: { runs: [{ text: 'First Hyped Video' }] },
+                                      thumbnail: {
+                                        thumbnails: [
+                                          { url: 'https://i.ytimg.com/vi/2CyaewxXnSw/mqdefault.jpg', width: 320, height: 180 },
+                                          { url: 'https://i.ytimg.com/vi/2CyaewxXnSw/hqdefault.jpg', width: 480, height: 360 },
+                                        ],
+                                      },
+                                      shortBylineText: {
+                                        runs: [{
+                                          text: 'Rising Creator',
+                                          navigationEndpoint: { browseEndpoint: { browseId: 'UCHr1XaWy-s1n9-QVPK94_NA' } },
+                                        }],
+                                      },
+                                      ownerBadges: [{ metadataBadgeRenderer: { style: 'BADGE_STYLE_TYPE_VERIFIED' } }],
+                                      badges: [{ metadataBadgeRenderer: { label: '#1 hyped' } }],
+                                      thumbnailOverlays: [{ thumbnailOverlayTimeStatusRenderer: { text: { simpleText: '16:06' } } }],
+                                      channelThumbnail: { thumbnails: [{ url: '//yt3.ggpht.com/avatar=s68', width: 68 }] },
+                                    },
+                                  },
+                                  {
+                                    gridVideoRenderer: {
+                                      videoId: '2CyaewxXnSw',
+                                      title: { runs: [{ text: 'Duplicate entry ignored' }] },
+                                    },
+                                  },
+                                ],
+                              },
+                            },
+                          },
+                        }],
+                      },
+                    },
+                    {
+                      itemSectionRenderer: {
+                        contents: [{
+                          shelfRenderer: {
+                            title: { simpleText: 'Gaming' },
+                            content: {
+                              horizontalListRenderer: {
+                                items: [{
+                                  gridVideoRenderer: {
+                                    videoId: '0W-8MMkaeFg',
+                                    title: { runs: [{ text: 'Gaming Clip' }] },
+                                    shortViewCountText: { simpleText: '85K views' },
+                                    publishedTimeText: { simpleText: '2 days ago' },
+                                    thumbnailOverlays: [{ thumbnailOverlayTimeStatusRenderer: { text: { simpleText: '1:02:03' } } }],
+                                    shortBylineText: {
+                                      runs: [{
+                                        text: 'Indie Gamer',
+                                        navigationEndpoint: { browseEndpoint: { browseId: 'UCgame123' } },
+                                      }],
+                                    },
+                                  },
+                                }],
+                              },
+                            },
+                          },
+                        }],
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          }],
+        },
+      },
+    }
+
+    expect(parseHypeLeaderboard(raw)).toEqual({
+      title: 'Hype',
+      shelves: [
+        {
+          title: 'Top 100',
+          playlistId: 'OLAK5uy_top100',
+          videos: [{
+            id: '2CyaewxXnSw',
+            title: 'First Hyped Video',
+            thumbnail: 'https://i.ytimg.com/vi/2CyaewxXnSw/hqdefault.jpg',
+            thumbnailSrcset: 'https://i.ytimg.com/vi/2CyaewxXnSw/mqdefault.jpg 320w, https://i.ytimg.com/vi/2CyaewxXnSw/hqdefault.jpg 480w',
+            durationSeconds: 966,
+            badges: ['#1 hyped'],
+            channel: {
+              id: 'UCHr1XaWy-s1n9-QVPK94_NA',
+              name: 'Rising Creator',
+              avatar: 'https://yt3.ggpht.com/avatar=s68',
+              isVerified: true,
+            },
+          }],
+        },
+        {
+          title: 'Gaming',
+          videos: [{
+            id: '0W-8MMkaeFg',
+            title: 'Gaming Clip',
+            durationSeconds: 3723,
+            viewCount: '85K views',
+            publishedText: '2 days ago',
+            badges: [],
+            channel: {
+              id: 'UCgame123',
+              name: 'Indie Gamer',
+            },
+          }],
+        },
+      ],
     })
   })
 })

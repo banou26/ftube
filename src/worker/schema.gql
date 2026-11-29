@@ -673,10 +673,27 @@ type HypeStat {
   label: String!
 }
 
+type HypeInfoSection {
+  title: String
+  body: String!
+}
+
 type HypeInfo {
   stats: [HypeStat!]!
+  sections: [HypeInfoSection!]!
   remainingText: String
   requiresSignIn: Boolean
+}
+
+type HypeShelf {
+  title: String!
+  playlistId: ID
+  videos: [Video!]!
+}
+
+type HypeLeaderboard {
+  title: String!
+  shelves: [HypeShelf!]!
 }
 
 type HypeAwardResult {
@@ -1167,6 +1184,8 @@ type Query {
   watch(id: ID!, playlistId: ID, playlistIndex: Int): WatchMeta
   # Read-only stats and weekly quota for a Hype-eligible video.
   hypeInfo(panelId: String!, params: String!): HypeInfo!
+  # Hype leaderboard shelves fetched from YouTube FEhype_leaderboard.
+  hypeLeaderboard: HypeLeaderboard!
   # The panel and params come from `WatchMeta.transcriptPanel`.
   transcript(panelId: String!, params: String!): Transcript!
   # The lines matching `query`, by youtube.com's own search, which matches words

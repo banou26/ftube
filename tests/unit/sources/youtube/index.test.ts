@@ -2967,6 +2967,45 @@ describe('youtube source', () => {
           },
         } as never
       }
+      if (endpoint === '/browse' && record.browseId === 'FEhype_leaderboard') {
+        return {
+          data: {
+            header: { pageHeaderRenderer: { pageTitle: 'Hype' } },
+            contents: {
+              twoColumnBrowseResultsRenderer: {
+                tabs: [{
+                  tabRenderer: {
+                    content: {
+                      sectionListRenderer: {
+                        contents: [{
+                          itemSectionRenderer: {
+                            contents: [{
+                              shelfRenderer: {
+                                title: { simpleText: 'Top 100' },
+                                content: {
+                                  horizontalListRenderer: {
+                                    items: [{
+                                      gridVideoRenderer: {
+                                        videoId: 'vid-hype-1',
+                                        title: { runs: [{ text: 'Eligible Video' }] },
+                                        badges: [{ metadataBadgeRenderer: { label: '#1 hyped' } }],
+                                      },
+                                    }],
+                                  },
+                                },
+                              },
+                            }],
+                          },
+                        }],
+                      },
+                    },
+                  },
+                }],
+              },
+            },
+          },
+        } as never
+      }
       if (endpoint === '/pdg/get_pdg_buy_flow') {
         return {
           data: {
@@ -3002,8 +3041,24 @@ describe('youtube source', () => {
         { value: '4 days', label: 'time left' },
         { value: '<10', label: 'fans hyped' },
       ],
+      sections: [
+        { title: 'How much can I hype?', body: 'You can hype 3 more times this week' },
+      ],
       remainingText: 'You can hype 3 more times this week',
       requiresSignIn: false,
+    })
+
+    const leaderboard = await source.hypeLeaderboard()
+    expect(leaderboard).toEqual({
+      title: 'Hype',
+      shelves: [{
+        title: 'Top 100',
+        videos: [{
+          id: 'vid-hype-1',
+          title: 'Eligible Video',
+          badges: ['#1 hyped'],
+        }],
+      }],
     })
 
     const awarded = await source.hypeVideo('vid-hype-1')

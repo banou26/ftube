@@ -1,9 +1,10 @@
 import type { HypeVideoMutation, WatchMetaQuery } from '../generated/graphql'
 
 import { css } from '@emotion/react'
-import { ExternalLink, Sparkles } from 'lucide-react'
+import { Sparkles } from 'lucide-react'
 import { useEffect, useState } from 'preact/hooks'
 import { useMutation, useQuery } from 'urql'
+import { Link } from 'wouter'
 
 import { gql } from '../generated'
 import { useSession } from '../session'
@@ -12,7 +13,7 @@ import { DataFailure, lineFor } from './data-failure'
 import { Dialog } from './ui/dialog'
 import { showToast } from './ui/toast'
 
-const HYPE_LEADERBOARD_URL = 'https://www.youtube.com/feed/hype'
+const HYPE_LEADERBOARD_PATH = '/feed/hype'
 
 const HYPE_INFO_QUERY = gql(`
   query HypeInfo($panelId: String!, $params: String!) {
@@ -20,6 +21,10 @@ const HYPE_INFO_QUERY = gql(`
       stats {
         value
         label
+      }
+      sections {
+        title
+        body
       }
       remainingText
       requiresSignIn
@@ -70,14 +75,28 @@ const style = css`
     font-weight: 500;
   }
 
+  .stats-block {
+    display: flex;
+    flex-direction: column;
+    gap: 1.2rem;
+    padding-top: 1.2rem;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .stats-heading {
+    margin: 0;
+    font-size: 1.4rem;
+    font-weight: 700;
+    line-height: 2rem;
+    text-align: center;
+    color: var(--text-primary);
+  }
+
   .stats {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
     gap: 1.2rem;
     margin: 0;
-    padding: 1.4rem 0;
-    border-top: 1px solid var(--border-subtle);
-    border-bottom: 1px solid var(--border-subtle);
   }
 
   .stat {
@@ -102,6 +121,35 @@ const style = css`
     color: var(--text-secondary);
   }
 
+  .info-sections {
+    display: flex;
+    flex-direction: column;
+    gap: 1.4rem;
+    padding-top: 1.4rem;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .info-section {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+
+  .section-title {
+    margin: 0;
+    font-size: 1.4rem;
+    font-weight: 700;
+    line-height: 2rem;
+    color: var(--text-primary);
+  }
+
+  .section-body {
+    margin: 0;
+    white-space: pre-line;
+    line-height: 2rem;
+    color: var(--text-secondary);
+  }
+
   .remaining {
     margin: 0;
     color: var(--text-secondary);
@@ -115,9 +163,11 @@ const style = css`
     gap: 0.8rem;
   }
 
-  .primary,
-  .secondary {
+  /* Avoid WatchPage .secondary sidebar CSS leaking when HypeDialog mounts under WatchPage. */
+  .hype-action-primary,
+  .hype-action-secondary {
     display: inline-flex;
+    flex-direction: row;
     align-items: center;
     justify-content: center;
     gap: 0.8rem;
@@ -126,45 +176,50 @@ const style = css`
     border-radius: 1.8rem;
     font-size: 1.4rem;
     font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
     text-decoration: none;
     cursor: pointer;
+    box-sizing: border-box;
     transition: background 0.15s ease;
   }
 
-  .primary {
+  .hype-action-primary {
     border: none;
     background: var(--bg-inverse);
     color: var(--text-inverse);
   }
 
-  .primary:hover:not(:disabled) {
+  .hype-action-primary:hover:not(:disabled) {
     background: var(--bg-inverse-hover);
   }
 
-  .primary:disabled {
+  .hype-action-primary:disabled {
     cursor: default;
     opacity: 0.6;
   }
 
-  .secondary {
+  .hype-action-secondary {
     border: 1px solid var(--border-subtle);
     background: transparent;
     color: var(--text-primary);
   }
 
-  .secondary:hover {
+  .hype-action-secondary:hover {
     background: var(--bg-hover);
   }
 `
 
 const safeLeaderboardHref = (candidate: string | null | undefined) => {
-  if (!candidate) return HYPE_LEADERBOARD_URL
+  if (!candidate) return HYPE_LEADERBOARD_PATH
+  if (candidate.startsWith('/feed/hype')) return candidate
   try {
-    const parsed = new URL(candidate)
-    return parsed.protocol === 'https:' ? parsed.href : HYPE_LEADERBOARD_URL
+    const parsed = new URL(candidate, 'https://www.youtube.com')
+    if (parsed.pathname.startsWith('/feed/hype')) return HYPE_LEADERBOARD_PATH
   } catch {
-    return HYPE_LEADERBOARD_URL
+    // fallback to internal Hype leaderboard route
   }
+  return HYPE_LEADERBOARD_PATH
 }
 
 /**
@@ -203,7 +258,12 @@ export const HypeDialog = (
   const remainingText = awarded?.remainingText ?? info?.remainingText
   const needsSignIn = (ready && !signedIn) || info?.requiresSignIn === true
   const canAwardNow = hype.canHype && !needsSignIn && awarded?.canHypeAgain !== false
-  const leaderboardHref = hype.leaderboardUrl || awarded ? safeLeaderboardHref(hype.leaderboardUrl) : undefined
+  const leaderboardHref = safeLeaderboardHref(hype.leaderboardUrl)
+  const sections = info?.sections ?? []
+  const isQuotaSection = (section: { title?: string | null, body: string }) =>
+    Boolean(section.title && /how much can i hype/i.test(section.title))
+    || Boolean(info?.remainingText && section.body.trim() === info.remainingText.trim())
+  const hasQuotaSection = sections.some(isQuotaSection)
 
   const onAward = () => {
     if (awarding) return
@@ -238,36 +298,49 @@ export const HypeDialog = (
         {error && !fetching ? <DataFailure error={error} reexecute={reexecute} /> : undefined}
         {info && info.stats.length > 0
           ? (
-            <dl className='stats'>
-              {info.stats.map(stat => (
-                <div className='stat' key={`${stat.label}:${stat.value}`}>
-                  <dt className='stat-label'>{stat.label}</dt>
-                  <dd className='stat-value'>{stat.value}</dd>
-                </div>
-              ))}
-            </dl>
+            <div className='stats-block'>
+              <h3 className='stats-heading'>This video</h3>
+              <dl className='stats'>
+                {info.stats.map(stat => (
+                  <div className='stat' key={`${stat.label}:${stat.value}`}>
+                    <dt className='stat-label'>{stat.label}</dt>
+                    <dd className='stat-value'>{stat.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
           )
           : undefined}
-        {remainingText ? <p className='remaining'>{remainingText}</p> : undefined}
+        {sections.length > 0
+          ? (
+            <div className='info-sections'>
+              {sections.map((section, index) => {
+                const body = isQuotaSection(section) && remainingText ? remainingText : section.body
+                return (
+                  <div className='info-section' key={`${section.title ?? 'section'}-${index}`}>
+                    {section.title ? <h3 className='section-title'>{section.title}</h3> : undefined}
+                    <p className='section-body'>{body}</p>
+                  </div>
+                )
+              })}
+            </div>
+          )
+          : undefined}
+        {remainingText && !hasQuotaSection ? <p className='remaining'>{remainingText}</p> : undefined}
         <div className='actions'>
-          {leaderboardHref
-            ? (
-              <a className='secondary' href={leaderboardHref} target='_blank' rel='noopener noreferrer'>
-                Top hyped videos
-                <ExternalLink size={15} strokeWidth={1.5} aria-hidden='true' />
-              </a>
-            )
-            : undefined}
+          <Link className='hype-action-secondary' href={leaderboardHref} onClick={onClose}>
+            Top hyped videos
+          </Link>
           {canAwardNow
             ? (
-              <button type='button' className='primary' disabled={awarding} onClick={onAward}>
+              <button type='button' className='hype-action-primary' disabled={awarding} onClick={onAward}>
                 <Sparkles size={16} strokeWidth={1.5} aria-hidden='true' />
                 {awarding ? 'Hyping…' : awarded ? 'Hype again' : 'Hype'}
               </button>
             )
             : needsSignIn
             ? (
-              <button type='button' className='primary' onClick={() => signIn()}>
+              <button type='button' className='hype-action-primary' onClick={() => signIn()}>
                 Sign in
               </button>
             )

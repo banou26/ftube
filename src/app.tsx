@@ -35,6 +35,7 @@ const FeedChannelsPage = lazyRoute(() => import('./routes/feed-channels'))
 const FeedClipsPage = lazyRoute(() => import('./routes/feed-clips'))
 const FeedGroupsPage = lazyRoute(() => import('./routes/feed-groups'))
 const FeedHistoryPage = lazyRoute(() => import('./routes/feed-history'))
+const FeedHypePage = lazyRoute(() => import('./routes/feed-hype'))
 const FeedPlaylistsPage = lazyRoute(() => import('./routes/feed-playlists'))
 const FeedSubscriptionsPage = lazyRoute(() => import('./routes/feed-subscriptions'))
 const FeedYouPage = lazyRoute(() => import('./routes/feed-you'))
@@ -261,6 +262,7 @@ const MainApp = () => {
               <Route path='/feed/subscriptions' component={FeedSubscriptionsPage} />
               <Route path='/feed/channels' component={FeedChannelsPage} />
               <Route path='/feed/history' component={FeedHistoryPage} />
+              <Route path='/feed/hype' component={FeedHypePage} />
               <Route path='/feed/playlists' component={FeedPlaylistsPage} />
               <Route path='/feed/clips' component={FeedClipsPage} />
               <Route path='/feed/you' component={FeedYouPage} />

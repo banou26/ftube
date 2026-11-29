@@ -11,6 +11,11 @@ import { createCache } from '../../../src/graphql'
 import { resolvers } from '../../../src/worker/resolvers'
 import typeDefs from '../../../src/worker/schema.gql?raw'
 
+export type LiveChatHarnessOptions = {
+  withPlayerStage?: boolean
+  withCaptionCue?: boolean
+}
+
 declare global {
   interface Window {
     __liveChatHarness?: {
@@ -30,20 +35,76 @@ declare global {
 const CUSTOM_EMOJI_IMG =
   'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10" fill="%233ea6ff"/></svg>'
 
-const PanelWrapper = () => {
+const PanelWrapper = ({ withPlayerStage = false, withCaptionCue = false }: LiveChatHarnessOptions) => {
   const [hidden, setHidden] = useState(false)
   const overScreen = useOverScreenSettings()
   const keepMounted = !hidden || overScreen.enabled
   return (
-    <div style={{ width: '40rem', margin: '0 auto' }}>
-      {keepMounted
-        ? <LiveChat videoId='live-1' hidden={hidden} onHide={() => setHidden(true)} onShow={() => setHidden(false)} />
-        : <LiveChatTeaser onShow={() => setHidden(false)} />}
+    <div
+      style={withPlayerStage
+        ? {
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'flex-start',
+            justifyContent: 'center',
+            gap: '1.6rem',
+            width: 'min(100%, 92rem)',
+            margin: '0 auto',
+          }
+        : { width: 'min(100%, 40rem)', margin: '0 auto' }}
+    >
+      {withPlayerStage
+        ? (
+          <div
+            data-player-surface='true'
+            style={{
+              position: 'relative',
+              flex: '1 1 32rem',
+              minWidth: 'min(100%, 26rem)',
+              maxWidth: '52rem',
+              aspectRatio: '16 / 9',
+              background: '#111',
+            }}
+          >
+            {withCaptionCue
+              ? (
+                <div
+                  data-caption-window='true'
+                  style={{
+                    position: 'absolute',
+                    left: '50%',
+                    bottom: '28px',
+                    transform: 'translateX(-50%)',
+                    padding: '4px 10px',
+                    background: 'rgba(0, 0, 0, 0.8)',
+                    color: '#fff',
+                  }}
+                >
+                  Sample subtitle cue
+                </div>
+              )
+              : undefined}
+          </div>
+        )
+        : undefined}
+      <div style={withPlayerStage ? { flex: '0 1 36rem', width: 'min(100%, 36rem)' } : undefined}>
+        {keepMounted
+          ? (
+            <LiveChat
+              videoId='live-1'
+              broadcaster={{ id: 'UCowner', name: 'Streamer', handle: '@streamer' }}
+              hidden={hidden}
+              onHide={() => setHidden(true)}
+              onShow={() => setHidden(false)}
+            />
+          )
+          : <LiveChatTeaser onShow={() => setHidden(false)} />}
+      </div>
     </div>
   )
 }
 
-export const mountLiveChatHarness = () => {
+export const mountLiveChatHarness = (options: LiveChatHarnessOptions = {}) => {
   const state = {
     views: [] as (string | undefined)[],
     sent: [] as string[],
@@ -382,7 +443,7 @@ export const mountLiveChatHarness = () => {
   document.documentElement.dataset.engine = 'ready'
   render(
     <Provider value={client}>
-      <PanelWrapper />
+      <PanelWrapper {...options} />
     </Provider>,
     host,
   )

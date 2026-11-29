@@ -37,6 +37,24 @@ test('displays Hype points, opens read-only Hype stats dialog, and awards Hype c
         { value: '4 days', label: 'time left' },
         { value: '<10', label: 'fans hyped' },
       ],
+      sections: [
+        {
+          title: 'How to hype',
+          body: '1. Pick a video you love uploaded in the last 7 days\n2. Give points to hype it up\n3. Watch it soar up the leaderboard',
+        },
+        {
+          title: 'Which videos can I hype?',
+          body: 'Only channels under 500K subscribers with the feature turned on can be hyped',
+        },
+        {
+          title: 'What is the small creator bonus?',
+          body: 'Smaller creators get bonus points when you hype their videos. The smaller the creator, the bigger the bonus!',
+        },
+        {
+          title: 'How much can I hype?',
+          body: 'You can hype 3 more times this week',
+        },
+      ],
       remainingText: 'You can hype 3 more times this week',
       requiresSignIn: false,
     },
@@ -70,23 +88,29 @@ test('displays Hype points, opens read-only Hype stats dialog, and awards Hype c
   const dialog = page.getByRole('dialog', { name: 'Hype' })
   await expect(dialog).toBeVisible()
   await expect(dialog.getByText('60 hype points')).toBeVisible()
+  await expect(dialog.getByRole('heading', { name: 'This video', exact: true })).toBeVisible()
   await expect(dialog.getByText('4 days')).toBeVisible()
   await expect(dialog.getByText('time left')).toBeVisible()
   await expect(dialog.getByText('<10')).toBeVisible()
   await expect(dialog.getByText('fans hyped')).toBeVisible()
-  await expect(dialog.getByText('You can hype 3 more times this week')).toBeVisible()
+  await expect(dialog.getByRole('heading', { name: 'How to hype', exact: true })).toBeVisible()
+  await expect(dialog.getByRole('heading', { name: 'Which videos can I hype?', exact: true })).toBeVisible()
+  await expect(dialog.getByRole('heading', { name: 'What is the small creator bonus?', exact: true })).toBeVisible()
+  await expect(dialog.getByRole('heading', { name: 'How much can I hype?', exact: true })).toBeVisible()
+  await expect(dialog.getByText('You can hype 3 more times this week')).toHaveCount(1)
   expect(await page.evaluate(() => window.__watchHarness?.hypeInfoCalls)).toBe(1)
   expect(await page.evaluate(() => window.__watchHarness?.hypeVideoCalls)).toBe(0)
 
-  // Awarding Hype updates dialog, Watch description metadata, Video details, and leaderboard link.
+  // Awarding Hype updates dialog, Watch description metadata, Video details, and quota without duplicating it.
   await dialog.getByRole('button', { name: 'Hype', exact: true }).click()
   await expect(dialog.getByText('60 points were added to the video')).toBeVisible()
   expect(await page.evaluate(() => window.__watchHarness?.hypeVideoCalls)).toBe(1)
   await expect(dialog.getByText('120 hype points')).toBeVisible()
-  await expect(dialog.getByText('You can hype 2 more times this week')).toBeVisible()
+  await expect(dialog.getByText('You can hype 2 more times this week')).toHaveCount(1)
   await expect(dialog.getByRole('button', { name: 'Hype again', exact: true })).toBeVisible()
-  const topLink = dialog.getByRole('link', { name: 'Top hyped videos' })
-  await expect(topLink).toHaveAttribute('href', 'https://www.youtube.com/feed/hype')
+  const topLink = dialog.getByRole('link', { name: 'Top hyped videos', exact: true })
+  await expect(topLink).toHaveAttribute('href', '/feed/hype')
+  await expect(topLink).not.toHaveAttribute('target', '_blank')
 
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
@@ -133,7 +157,76 @@ test('supports ranked Hype metadata and read-only signed-out Hype display withou
   await expect(dialog.getByText('Sign in to hype')).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'Hype', exact: true })).toHaveCount(0)
-  await expect(dialog.getByRole('link', { name: 'Top hyped videos' })).toHaveAttribute('href', 'https://www.youtube.com/feed/hype')
+  await expect(dialog.getByRole('link', { name: 'Top hyped videos', exact: true })).toHaveAttribute('href', '/feed/hype')
+})
+
+test('centers Top hyped videos inside its button in theater mode and navigates internally to /feed/hype', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  const host = await mount(page, {
+    videoId: 'qizV1adisW8',
+    theater: 'theater',
+    hype: {
+      pointsText: '5.6K hype points',
+      canHype: true,
+      infoPanel: { panelId: 'PAhype_info_panel', params: 'panel-params-1' },
+    },
+    hypeInfo: {
+      stats: [
+        { value: '3 days', label: 'time left' },
+        { value: '10+', label: 'fans hyped' },
+      ],
+      sections: [
+        { title: 'How to hype', body: '1. Pick a video\n2. Give points' },
+        { title: 'How much can I hype?', body: 'You can hype 2 more times this week' },
+      ],
+      remainingText: 'You can hype 2 more times this week',
+      requiresSignIn: false,
+    },
+  })
+
+  await host.locator('.owner-row .actions').getByRole('button', { name: 'Hype', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Hype' })
+  await expect(dialog).toBeVisible()
+
+  const topLink = dialog.getByRole('link', { name: 'Top hyped videos', exact: true })
+  await expect(topLink).toBeVisible()
+
+  const alignment = await topLink.evaluate((el) => {
+    const box = el.getBoundingClientRect()
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    const textNode = walker.nextNode()
+    const range = document.createRange()
+    if (textNode) range.selectNodeContents(textNode)
+    const textBox = textNode ? range.getBoundingClientRect() : box
+    const boxMidY = box.top + box.height / 2
+    const textMidY = textBox.top + textBox.height / 2
+    const boxMidX = box.left + box.width / 2
+    const textMidX = textBox.left + textBox.width / 2
+    const cs = getComputedStyle(el)
+    return {
+      height: box.height,
+      paddingTop: parseFloat(cs.paddingTop),
+      offsetY: Math.abs(boxMidY - textMidY),
+      offsetX: Math.abs(boxMidX - textMidX),
+    }
+  })
+
+  expect(alignment.height).toBeGreaterThanOrEqual(32)
+  expect(alignment.height).toBeLessThanOrEqual(42)
+  expect(alignment.paddingTop).toBe(0)
+  expect(alignment.offsetY).toBeLessThanOrEqual(2)
+  expect(alignment.offsetX).toBeLessThanOrEqual(2)
+
+  // Clicking Top hyped videos closes the dialog and renders FTube's internal /feed/hype leaderboard.
+  await topLink.click()
+  await expect(dialog).toBeHidden()
+  const feedPage = host.locator('[data-feed-hype="true"]')
+  await expect(feedPage).toBeVisible()
+  await expect(feedPage.getByRole('heading', { name: 'Hype', exact: true })).toBeVisible()
+  await expect(feedPage.getByRole('heading', { name: 'Top 100', exact: true })).toBeVisible()
+  await expect(feedPage.getByText('Top Hyped Leader Video')).toBeVisible()
+  await expect(feedPage.getByText('#1 hyped')).toBeVisible()
+  await expect(feedPage.getByRole('link', { name: 'View all', exact: true })).toHaveAttribute('href', '/playlist?list=OLAK5uy_top100')
 })
 
 test('omits Hype button and metadata completely when video is ineligible for Hype', async ({ page }) => {

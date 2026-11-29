@@ -9,7 +9,7 @@ import { CHANNEL_NOT_FOUND, CHANNEL_UNAVAILABLE, PLAYLIST_UNAVAILABLE } from '..
 import { channelFeedUrl, createPacer, isChannelId, parseChannelFeed, timeFromAgo } from './channel-feed'
 import { collectMembersOnlyPosts, extractParsedPostActions, extractRawPostMembersOnly, parseCommunityBrowseResponse, parseCommunityContinuationResponse } from './community'
 import { classifyCustomEmoji, collectEmojiCategoryMeta } from './emoji'
-import { extractWatchHype, parseHypeAwardResponse, parseHypeInfoPanel } from './hype'
+import { extractWatchHype, parseHypeAwardResponse, parseHypeInfoPanel, parseHypeLeaderboard } from './hype'
 import { liveChatToken, parseLiveChatLeaderboard } from './live-chat'
 import { createLiveChatManager } from './live-chat-session'
 import { approximateCount, chatReplayToken, EMOJI_WIDTH, extractRelatedChips, httpsUrl, normalizeChannel, normalizeChannelShelf, normalizeChannelTags, normalizeCommentThread, normalizeCommentView, normalizeFeedChannel, normalizeFeedVideo, normalizeGridPlaylist, normalizeGridShow, normalizeLiveChatMessage, normalizeLockupVideo, normalizeNotification, normalizePlaylistDetails, normalizePlaylistItem, normalizePlaylistLockup, normalizePlaylistLockupItem, normalizeChannelAbout, normalizeCommunityPost, normalizeFeaturedVideo, normalizeSearchCard, normalizeSearchChannel, normalizeSearchShelf, normalizeSearchTopic, normalizeSession, normalizeShortsLockup, normalizeStoreShelf, normalizeTranscript, normalizeVideoDetails, normalizeWatchDescription, normalizeWatchMeta, parseGuideSubscriptions, sortGuideSubscriptions, thumbnail } from './normalize'
@@ -2246,6 +2246,13 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     hypeInfo: async (panelId, params) => {
       const response = await (await client).actions.execute('/get_panel', { panelId, params, parse: false }) as { data?: unknown }
       return parseHypeInfoPanel(response?.data)
+    },
+    hypeLeaderboard: async () => {
+      const response = await (await client).actions.execute('/browse', {
+        browseId: 'FEhype_leaderboard',
+        parse: false,
+      }) as { data?: unknown }
+      return parseHypeLeaderboard(response?.data)
     },
     transcript: async (panelId, params) =>
       normalizeTranscript((await (await client).actions.execute('/get_panel', { panelId, params })).data),
