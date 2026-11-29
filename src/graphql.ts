@@ -41,6 +41,7 @@ export const createCache = () => cacheExchange({
     Short: () => null,
     ShortsPage: () => null,
     SectionedVideoPage: () => null,
+    HistoryActivityLink: () => null,
     VideoSection: () => null,
     ChannelPage: () => null,
     ChannelHome: () => null,
@@ -93,6 +94,11 @@ export const createCache = () => cacheExchange({
     ChannelCard: () => null,
     InfoCard: () => null,
     CardTeaser: () => null,
+    HypeInfoPanel: () => null,
+    WatchHype: () => null,
+    HypeStat: () => null,
+    HypeInfo: () => null,
+    HypeAwardResult: () => null,
     Author: () => null,
     Session: () => null,
   },
@@ -112,6 +118,8 @@ export const createCache = () => cacheExchange({
         invalidatePlaylistList(cache)
       },
       clearHistory: (_result, _args, cache) => invalidateQueryField(cache, 'history', () => true),
+      setHistoryPaused: (_result, _args, cache) => invalidateQueryField(cache, 'history', (args) => args.cursor == null),
+      hypeVideo: (_result, _args, cache) => invalidateQueryField(cache, 'hypeInfo', () => true),
       dismissNotifications: (_result, _args, cache) => {
         invalidateQueryField(cache, 'notifications', () => true)
         invalidateQueryField(cache, 'unseenNotificationCount', () => true)

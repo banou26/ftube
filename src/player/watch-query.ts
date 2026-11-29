@@ -51,6 +51,17 @@ export const WATCH_META_QUERY = gql(`
         cards { title subtitle thumbnail duration videoId channelId url }
       }
       cardTeasers { text startMs durationMs }
+      hype {
+        pointsText
+        exactPointsText
+        rankText
+        leaderboardUrl
+        canHype
+        infoPanel {
+          panelId
+          params
+        }
+      }
       related {
         id
         title
@@ -106,6 +117,10 @@ export const descriptionOf = (watch: Watch) => ({
   runs: watch.descriptionRuns,
   music: watch.music,
   channelCard: watch.channelCard,
+  hypePointsText: watch.hype?.pointsText,
+  hypeExactPointsText: watch.hype?.exactPointsText,
+  hypeRankText: watch.hype?.rankText,
+  hypeLeaderboardUrl: watch.hype?.leaderboardUrl,
 })
 
 export type Description = ReturnType<typeof descriptionOf>

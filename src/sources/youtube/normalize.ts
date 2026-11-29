@@ -2,6 +2,7 @@ import type { SourceBylinePart, SourceCardTeaser, SourceChannel, SourceChannelAb
 
 import { sanitizeHeatMarkers } from '../../player/heatmap'
 import { classifyCustomEmoji } from './emoji'
+import { extractWatchHype, isHypeSuperTitleRun } from './hype'
 
 type Thumbnail = {
   url?: string
@@ -2277,6 +2278,27 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
   const commentSections = (memo.get('ItemSection') ?? []) as { target_id?: string }[]
   const hasComments = commentSections.some((section) => section.target_id === 'comments-section' || section.target_id === 'comment-item-section')
   const promo = primary ? undefined : first('BackgroundPromo') as { title?: Text } | undefined
+  const resolvedChannel = collaboration.byline ? collaboration.channel : author?.id && author.name
+    ? {
+        id: author.id,
+        name: author.name,
+        avatar: thumbnail(author.thumbnails, AVATAR_WIDTH),
+        handle: handleFromUrl(author.url),
+        subscriberCountText: text(owner?.subscriber_count),
+        ...authorBadges(author),
+        isSubscribed: subscribeButton?.subscribed,
+        notificationLevel: notificationLevel(
+          bell?.current_state_id ?? bell?.states?.find((state) => state.id === bell.current_state_id)?.state_id,
+        ),
+      }
+    : undefined
+  const nonHypeSuperTitle = primary?.super_title_link
+    ? {
+        ...primary.super_title_link,
+        runs: primary.super_title_link.runs?.filter((run) => !isHypeSuperTitleRun(run)),
+      }
+    : undefined
+  const { hype } = extractWatchHype(input, id, resolvedChannel?.id ?? author?.id)
   return {
     id,
     unavailableText: presentText(promo?.title),
@@ -2292,7 +2314,7 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
       ? undefined
       : presentText(views?.short_view_count) ?? (extraShort ? `${extraShort} views` : undefined),
     relativeDateText: presentText(primary?.relative_date),
-    hashtags: normalizeRuns(primary?.super_title_link)
+    hashtags: normalizeRuns(nonHypeSuperTitle)
       .map(run => run.text.trim())
       .filter(tag => tag.startsWith('#')),
     likeCount: exactLikeCount,
@@ -2301,20 +2323,7 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
     description: presentText(secondary?.description),
     descriptionRuns: normalizeRuns(secondary?.description),
     likeStatus: status,
-    channel: collaboration.byline ? collaboration.channel : author?.id && author.name
-      ? {
-          id: author.id,
-          name: author.name,
-          avatar: thumbnail(author.thumbnails, AVATAR_WIDTH),
-          handle: handleFromUrl(author.url),
-          subscriberCountText: text(owner?.subscriber_count),
-          ...authorBadges(author),
-          isSubscribed: subscribeButton?.subscribed,
-          notificationLevel: notificationLevel(
-            bell?.current_state_id ?? bell?.states?.find((state) => state.id === bell.current_state_id)?.state_id,
-          ),
-        }
-      : undefined,
+    channel: resolvedChannel,
     byline: collaboration.byline,
     collaborators: collaboration.collaborators,
     related,
@@ -2327,6 +2336,7 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
     music: normalizeMusicSection(input),
     channelCard: normalizeChannelCard(input),
     cardTeasers: normalizeCardTeasers(input),
+    ...(hype ? { hype } : {}),
   }
 }
 

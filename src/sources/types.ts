@@ -113,9 +113,17 @@ export type SourceShortsPage = {
   cursor?: string
 }
 
+export type SourceHistoryActivityLink = {
+  label: string
+  url: string
+}
+
 export type SourceSectionedVideoPage = {
   sections: SourceVideoSection[]
   cursor?: string
+  isPaused?: boolean
+  manageUrl?: string
+  activityLinks?: SourceHistoryActivityLink[]
 }
 
 export type SourceFeedChip = {
@@ -478,6 +486,43 @@ export type SourceWatchMeta = {
   channelCard?: SourceChannelCard
   /** What youtube.com slides over the player at set times, each opening the channel card's info cards; empty without. */
   cardTeasers: SourceCardTeaser[]
+  /** YouTube Hype points, leaderboard rank, and award eligibility, omitted when unavailable. */
+  hype?: SourceWatchHype
+}
+
+export type SourceHypeInfoPanel = {
+  panelId: string
+  params: string
+}
+
+export type SourceWatchHype = {
+  pointsText?: string
+  exactPointsText?: string
+  rankText?: string
+  leaderboardUrl?: string
+  canHype: boolean
+  infoPanel?: SourceHypeInfoPanel
+}
+
+export type SourceHypeStat = {
+  value: string
+  label: string
+}
+
+export type SourceHypeInfo = {
+  stats: SourceHypeStat[]
+  remainingText?: string
+  requiresSignIn?: boolean
+}
+
+export type SourceHypeAwardResult = {
+  videoId: string
+  pointsText?: string
+  exactPointsText?: string
+  pointsAddedText?: string
+  remainingText?: string
+  canHypeAgain?: boolean
+  infoPanel?: SourceHypeInfoPanel
 }
 
 export type SourceCardTeaser = {
@@ -841,6 +886,7 @@ export type Source = {
   post(id: string): Promise<SourcePost | undefined>
   // `playlistIndex` is 0-based; the server corrects an out-of-range one, so the honoured position is the one on the result
   watch(id: string, playlistId?: string, playlistIndex?: number): Promise<SourceWatchMeta | undefined>
+  hypeInfo(panelId: string, params: string): Promise<SourceHypeInfo>
   transcript(panelId: string, params: string): Promise<SourceTranscript>
   // the lines whose text matches `query`, by youtube.com's own search; `token` comes from the transcript's answer
   transcriptSearch(token: string, query: string): Promise<SourceTranscript>
@@ -867,6 +913,8 @@ export type Source = {
   rateVideo(id: string, status: SourceLikeStatus): Promise<SourceWatchMeta>
   removeFromHistory(videoId: string): Promise<string>
   clearHistory(): Promise<boolean>
+  setHistoryPaused(paused: boolean): Promise<boolean>
+  hypeVideo(videoId: string): Promise<SourceHypeAwardResult>
   submitFeedback(token: string): Promise<boolean>
   markNotificationRead(id: string): Promise<string>
   dismissNotifications(ids: string[]): Promise<string[]>
@@ -914,6 +962,7 @@ export const SOURCE_METHODS = [
   'channelCommunity',
   'post',
   'watch',
+  'hypeInfo',
   'transcript',
   'transcriptSearch',
   'comments',
@@ -931,6 +980,8 @@ export const SOURCE_METHODS = [
   'rateVideo',
   'removeFromHistory',
   'clearHistory',
+  'setHistoryPaused',
+  'hypeVideo',
   'submitFeedback',
   'markNotificationRead',
   'dismissNotifications',
@@ -1005,6 +1056,7 @@ export const SOURCE_REPLAY = {
   channelCommunity: 'unless-cursor',
   post: 'always',
   watch: 'always',
+  hypeInfo: 'always',
   transcript: 'always',
   transcriptSearch: 'always',
   comments: 'unless-cursor',
@@ -1022,6 +1074,8 @@ export const SOURCE_REPLAY = {
   rateVideo: 'never',
   removeFromHistory: 'never',
   clearHistory: 'never',
+  setHistoryPaused: 'never',
+  hypeVideo: 'never',
   submitFeedback: 'never',
   markNotificationRead: 'never',
   dismissNotifications: 'never',

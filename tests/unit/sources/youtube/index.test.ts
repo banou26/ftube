@@ -2852,6 +2852,180 @@ describe('youtube source', () => {
     await expect(source.submitFeedback('fb-token-2')).rejects.toThrow('could not update your recommendations')
   })
 
+  it('extracts watch-history pause state, activity links, and toggles pause/resume cleanly', async () => {
+    const client = createFakeClient()
+    let paused = false
+    let pauseCalls = 0
+    let resumeCalls = 0
+    client.getHistory = async () => ({
+      ...feed('watched'),
+      sections: [{ header: { title: 'Today' }, contents: [{ video_id: 'v1', title: { text: 'Watched One' } }] }],
+      get is_watch_history_paused() {
+        return paused
+      },
+      feed_actions: {
+        contents: [
+          { icon_type: paused ? 'PLAY_OUTLINED' : 'PAUSE_OUTLINED', target_id: 'history-watch-pause-resume-toggle' },
+          { icon_type: 'SETTINGS', target_id: 'history-my-activity', endpoint: { payload: { url: 'https://myactivity.google.com/activitycontrols/youtube?hl=en&utm_medium=web&utm_source=youtube' } } },
+          { title: 'Comments', style: 'COMPACT_LINK_STYLE_TYPE_HISTORY_MY_ACTIVITY_LINK', endpoint: { payload: { url: 'https://myactivity.google.com/product/youtube_comments?hl=en&utm_medium=web&utm_source=youtube' } } },
+          { title: 'Posts', style: 'COMPACT_LINK_STYLE_TYPE_HISTORY_MY_ACTIVITY_LINK', endpoint: { payload: { url: 'https://myactivity.google.com/product/youtube_posts_activity?hl=en&utm_medium=web&utm_source=youtube' } } },
+          { title: 'Live chat', style: 'COMPACT_LINK_STYLE_TYPE_HISTORY_MY_ACTIVITY_LINK', endpoint: { payload: { url: 'https://myactivity.google.com/product/youtube_live_chat?hl=en&utm_medium=web&utm_source=youtube' } } },
+          { title: 'Unsafe', style: 'COMPACT_LINK_STYLE_TYPE_HISTORY_MY_ACTIVITY_LINK', endpoint: { payload: { url: 'javascript:alert(1)' } } },
+        ],
+      },
+      pauseWatchHistory: async () => {
+        pauseCalls += 1
+        paused = true
+        return true
+      },
+      resumeWatchHistory: async () => {
+        resumeCalls += 1
+        paused = false
+        return true
+      },
+    }) as never
+
+    const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client, signedIn: () => true })
+    const initial = await source.history()
+    expect(initial.isPaused).toBe(false)
+    expect(initial.manageUrl).toBe('https://myactivity.google.com/activitycontrols/youtube?hl=en&utm_medium=web&utm_source=youtube')
+    expect(initial.activityLinks).toEqual([
+      { label: 'Comments', url: 'https://myactivity.google.com/product/youtube_comments?hl=en&utm_medium=web&utm_source=youtube' },
+      { label: 'Posts', url: 'https://myactivity.google.com/product/youtube_posts_activity?hl=en&utm_medium=web&utm_source=youtube' },
+      { label: 'Live chat', url: 'https://myactivity.google.com/product/youtube_live_chat?hl=en&utm_medium=web&utm_source=youtube' },
+    ])
+
+    await expect(source.setHistoryPaused(false)).resolves.toBe(false)
+    expect(resumeCalls).toBe(0)
+
+    await expect(source.setHistoryPaused(true)).resolves.toBe(true)
+    expect(pauseCalls).toBe(1)
+    expect((await source.history()).isPaused).toBe(true)
+
+    await expect(source.setHistoryPaused(true)).resolves.toBe(true)
+    expect(pauseCalls).toBe(1)
+
+    await expect(source.setHistoryPaused(false)).resolves.toBe(false)
+    expect(resumeCalls).toBe(1)
+    expect((await source.history()).isPaused).toBe(false)
+
+    client.session.logged_in = false
+    await expect(source.setHistoryPaused(true)).rejects.toThrow('sign in to change your history')
+  })
+
+  it('reads Hype panel info and awards Hype through /pdg/get_pdg_buy_flow', async () => {
+    const client = createFakeClient()
+    const eligibleMemo = new Map<string, unknown[]>([
+      ['VideoPrimaryInfo', [{
+        title: { text: 'Eligible Video' },
+        super_title_link: {
+          runs: [{
+            text: '60 hype points',
+            endpoint: {
+              name: 'showEngagementPanelEndpoint',
+              payload: { identifier: { tag: 'PAhype_info_panel' }, globalConfiguration: { params: 'panel-params-1' } },
+            },
+          }],
+        },
+        view_count: { view_count: { text: '100 views' } },
+        menu: {
+          items: [{
+            text: 'Hype',
+            icon_type: 'STAR_SHOOTING',
+            endpoint: { name: 'getPdgBuyFlowCommand', payload: { params: 'buy-flow-params-1' } },
+          }],
+          flexible_items: [],
+          top_level_buttons: [],
+        },
+      }]],
+      ['VideoSecondaryInfo', [{ owner: { author: { id: 'UC-elig', name: 'Rising Creator' } } }]],
+    ])
+    const executed: { endpoint: string, args: Record<string, unknown> }[] = []
+    client.actions.execute = async (endpoint: string, args: unknown) => {
+      const record = (args ?? {}) as Record<string, unknown>
+      executed.push({ endpoint, args: record })
+      if (endpoint === '/next') return { contents_memo: eligibleMemo } as never
+      if (endpoint === '/get_panel') {
+        return {
+          data: {
+            content: {
+              engagementPanelSectionListRenderer: {
+                content: {
+                  linearLayoutViewModel: {
+                    items: [
+                      { basicContentViewModel: { title: { content: '4 days' }, subtitle: { content: 'time left' } } },
+                      { basicContentViewModel: { title: { content: '<10' }, subtitle: { content: 'fans hyped' } } },
+                    ],
+                  },
+                  paragraphs: [
+                    { title: { content: 'How much can I hype?' }, body: { content: 'You can hype 3 more times this week' } },
+                  ],
+                },
+              },
+            },
+          },
+        } as never
+      }
+      if (endpoint === '/pdg/get_pdg_buy_flow') {
+        return {
+          data: {
+            frameworkUpdates: {
+              entityBatchUpdate: {
+                mutations: [{
+                  payload: {
+                    hypePointsEntity: {
+                      compactRollToNumber: { text: '120', value: '120' },
+                      expandedRollToNumber: { text: '120', value: '120' },
+                    },
+                  },
+                }],
+              },
+            },
+          },
+        } as never
+      }
+      throw new Error(`unexpected ${endpoint}`)
+    }
+
+    const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client, signedIn: () => true })
+    const meta = await source.watch('vid-hype-1')
+    expect(meta?.hype).toEqual({
+      pointsText: '60 hype points',
+      canHype: true,
+      infoPanel: { panelId: 'PAhype_info_panel', params: 'panel-params-1' },
+    })
+
+    const info = await source.hypeInfo('PAhype_info_panel', 'panel-params-1')
+    expect(info).toEqual({
+      stats: [
+        { value: '4 days', label: 'time left' },
+        { value: '<10', label: 'fans hyped' },
+      ],
+      remainingText: 'You can hype 3 more times this week',
+      requiresSignIn: false,
+    })
+
+    const awarded = await source.hypeVideo('vid-hype-1')
+    expect(awarded).toMatchObject({
+      videoId: 'vid-hype-1',
+      pointsText: '120 hype points',
+      exactPointsText: '120',
+    })
+    expect(executed.filter(call => call.endpoint === '/pdg/get_pdg_buy_flow')).toEqual([
+      { endpoint: '/pdg/get_pdg_buy_flow', args: { params: 'buy-flow-params-1', parse: false } },
+    ])
+
+    // Cold cache (video not loaded via watch yet) re-fetches /next to discover Hype params or reject ineligible videos.
+    const ineligibleMemo = new Map<string, unknown[]>([
+      ['VideoPrimaryInfo', [{ title: { text: 'Old Video' }, menu: { items: [] } }]],
+    ])
+    client.actions.execute = async (endpoint: string) => {
+      if (endpoint === '/next') return { contents_memo: ineligibleMemo } as never
+      throw new Error(`unexpected ${endpoint}`)
+    }
+    await expect(source.hypeVideo('vid-old-1')).rejects.toThrow('this video cannot be hyped')
+  })
+
   it('deduplicates clips feed entries across node types and pages via continuation_contents_memo', async () => {
     const client = createFakeClient()
     let execCalls = 0

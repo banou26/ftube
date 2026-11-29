@@ -45,6 +45,8 @@ const NOT_FETCHED_FROM_THE_PAGE: Record<string, string[]> = {
   'www.w3.org': ['src/theme/app-icon.ts', 'src/components/over-screen-overlay.tsx'],
   // External user link opened from @fkn/lib's PoweredByFkn popover, never fetched by the page
   'docs.fkn.dev': ['src/components/header.tsx'],
+  // External Google My Activity links opened in a new tab by the user from Watch history controls, never fetched by the page
+  'myactivity.google.com': ['src/routes/feed-history.tsx'],
 }
 
 // Named by no code or fixture: the standard emoji in live chat messages (fonts.gstatic.com/s/e/notoemoji, read again

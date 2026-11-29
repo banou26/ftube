@@ -1,4 +1,4 @@
-import type { Source, SourceChannel, SourceChannelHome, SourceChannelPage, SourceChannelTab, SourceComment, SourceCommentPage, SourceCommentSort, SourceCommunityPage, SourceFeedChip, SourceHashtagPage, SourceHashtagTab, SourceLikeStatus, SourceLiveChatEmoji, SourceLiveChatPage, SourceNotificationLevel, SourcePlaylist, SourcePlaylistItem, SourcePlaylistListPage, SourcePlaylistPage, SourcePlaylistPrivacy, SourcePost, SourceSearchFeature, SourceSearchFilters, SourceSearchPage, SourceSearchResult, SourceHomePage, SourceNotificationPage, SourcePostPage, SourceSectionedVideoPage, SourceShort, SourceShortsPage, SourceVideo, SourceVideoPage } from '../types'
+import type { Source, SourceChannel, SourceChannelHome, SourceChannelPage, SourceChannelTab, SourceComment, SourceCommentPage, SourceCommentSort, SourceCommunityPage, SourceFeedChip, SourceHashtagPage, SourceHashtagTab, SourceHistoryActivityLink, SourceLikeStatus, SourceLiveChatEmoji, SourceLiveChatPage, SourceNotificationLevel, SourcePlaylist, SourcePlaylistItem, SourcePlaylistListPage, SourcePlaylistPage, SourcePlaylistPrivacy, SourcePost, SourceSearchFeature, SourceSearchFilters, SourceSearchPage, SourceSearchResult, SourceHomePage, SourceNotificationPage, SourcePostPage, SourceSectionedVideoPage, SourceShort, SourceShortsPage, SourceVideo, SourceVideoPage } from '../types'
 import type { ParsedCommunityPost, PostActionTokens } from './community'
 import type { EntityMutation } from './normalize'
 
@@ -9,6 +9,7 @@ import { CHANNEL_NOT_FOUND, CHANNEL_UNAVAILABLE, PLAYLIST_UNAVAILABLE } from '..
 import { channelFeedUrl, createPacer, isChannelId, parseChannelFeed, timeFromAgo } from './channel-feed'
 import { collectMembersOnlyPosts, extractParsedPostActions, extractRawPostMembersOnly, parseCommunityBrowseResponse, parseCommunityContinuationResponse } from './community'
 import { classifyCustomEmoji, collectEmojiCategoryMeta } from './emoji'
+import { extractWatchHype, parseHypeAwardResponse, parseHypeInfoPanel } from './hype'
 import { liveChatToken, parseLiveChatLeaderboard } from './live-chat'
 import { createLiveChatManager } from './live-chat-session'
 import { approximateCount, chatReplayToken, EMOJI_WIDTH, extractRelatedChips, httpsUrl, normalizeChannel, normalizeChannelShelf, normalizeChannelTags, normalizeCommentThread, normalizeCommentView, normalizeFeedChannel, normalizeFeedVideo, normalizeGridPlaylist, normalizeGridShow, normalizeLiveChatMessage, normalizeLockupVideo, normalizeNotification, normalizePlaylistDetails, normalizePlaylistItem, normalizePlaylistLockup, normalizePlaylistLockupItem, normalizeChannelAbout, normalizeCommunityPost, normalizeFeaturedVideo, normalizeSearchCard, normalizeSearchChannel, normalizeSearchShelf, normalizeSearchTopic, normalizeSession, normalizeShortsLockup, normalizeStoreShelf, normalizeTranscript, normalizeVideoDetails, normalizeWatchDescription, normalizeWatchMeta, parseGuideSubscriptions, sortGuideSubscriptions, thumbnail } from './normalize'
@@ -41,11 +42,74 @@ type HomeFeedResponse = Feed & {
   applyFilter?: (chip: FilterChip) => Promise<HomeFeedResponse>
 }
 
+type HistoryFeedActionItem = {
+  type?: string
+  style?: string
+  icon_type?: string
+  target_id?: string
+  title?: unknown
+  text?: unknown
+  endpoint?: { payload?: { url?: string }, metadata?: { url?: string } }
+}
+
 type SectionedFeed = Feed & {
   sections?: { header?: { title?: unknown }, contents?: Iterable<unknown> }[]
   search?: (query: string) => Promise<SectionedFeed>
   clearWatchHistory?: () => Promise<boolean>
+  pauseWatchHistory?: () => Promise<boolean>
+  resumeWatchHistory?: () => Promise<boolean>
+  is_watch_history_paused?: boolean
+  feed_actions?: { contents?: Iterable<HistoryFeedActionItem> }
   removeVideo?: (videoId: string, pagesToLoad?: number) => Promise<unknown>
+}
+
+const strictHttpsUrl = (raw: unknown): string | undefined => {
+  if (typeof raw !== 'string') return undefined
+  const trimmed = raw.trim()
+  if (!trimmed) return undefined
+  const normalized = trimmed.startsWith('//') ? `https:${trimmed}` : trimmed
+  try {
+    const parsed = new URL(normalized)
+    return parsed.protocol === 'https:' ? parsed.href : undefined
+  } catch {
+    return undefined
+  }
+}
+
+const readHistoryActionLabel = (value: unknown): string | undefined => {
+  if (typeof value === 'string') return value.trim() || undefined
+  if (!value || typeof value !== 'object') return undefined
+  const node = value as { text?: string, toString?: () => string }
+  const candidate = node.text ?? node.toString?.()
+  return candidate && candidate !== 'N/A' && candidate !== '[object Object]' ? candidate.trim() || undefined : undefined
+}
+
+const extractHistoryActions = (feed: SectionedFeed) => {
+  let isPaused = typeof feed.is_watch_history_paused === 'boolean' ? feed.is_watch_history_paused : undefined
+  let manageUrl: string | undefined
+  const activityLinks: SourceHistoryActivityLink[] = []
+  for (const item of feed.feed_actions?.contents ?? []) {
+    if (!item || typeof item !== 'object') continue
+    if (isPaused === undefined) {
+      if (item.icon_type === 'PLAY_OUTLINED') isPaused = true
+      else if (item.icon_type === 'PAUSE_OUTLINED') isPaused = false
+    }
+    const url = strictHttpsUrl(item.endpoint?.payload?.url ?? item.endpoint?.metadata?.url)
+    if (!url) continue
+    if (!manageUrl && (item.target_id === 'history-my-activity' || item.icon_type === 'SETTINGS')) {
+      manageUrl = url
+      continue
+    }
+    if (item.style === 'COMPACT_LINK_STYLE_TYPE_HISTORY_MY_ACTIVITY_LINK' || item.type === 'CompactLink') {
+      const label = readHistoryActionLabel(item.title ?? item.text)
+      if (label) activityLinks.push({ label, url })
+    }
+  }
+  return {
+    ...(isPaused !== undefined ? { isPaused } : {}),
+    ...(manageUrl ? { manageUrl } : {}),
+    ...(activityLinks.length > 0 ? { activityLinks } : {}),
+  }
 }
 
 type ChannelsFeed = {
@@ -1499,7 +1563,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     return result
   }
 
-  const sectionedPage = (kind: string, feed: SectionedFeed): SourceSectionedVideoPage => {
+  const sectionedPage = (kind: string, feed: SectionedFeed, includeActions = false): SourceSectionedVideoPage => {
     const sections = (feed.sections ?? []).flatMap((section) => {
       const items = [...(section.contents ?? [])]
         .map((node) => normalizeFeedVideo(node) ?? normalizeLockupVideo(node))
@@ -1509,6 +1573,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     })
     const result: SourceSectionedVideoPage = {
       sections: sections.length > 0 ? sections : [{ items: pageItems(feed) }],
+      ...(includeActions ? extractHistoryActions(feed) : {}),
     }
     if (feed.has_continuation) {
       result.cursor = sectionContinuations.register(
@@ -1658,6 +1723,18 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
   }
 
   const postCommentEndpoints = new Map<string, EndpointNode>()
+  const hypeAwardParams = new Map<string, string>()
+
+  const rememberHypeAwardParams = (videoId: string, params: string | undefined) => {
+    hypeAwardParams.delete(videoId)
+    if (!params) return
+    hypeAwardParams.set(videoId, params)
+    while (hypeAwardParams.size > 64) {
+      const oldest = hypeAwardParams.keys().next().value
+      if (oldest === undefined) break
+      hypeAwardParams.delete(oldest)
+    }
+  }
 
   // A post's createCommentParams are minted by upstream inside the post's comments header, unlike a video comment whose params youtubei.js builds from the video id.
   const rememberPostCommentEndpoint = (postId: string, channelId: string, feed: CommentsFeed) => {
@@ -1821,7 +1898,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
       requireSignIn(active, 'see your history')
       const feed = await active.getHistory()
       if (term && !feed.search) throw new Error('youtube: this history feed cannot be searched')
-      return sectionedPage(kind, term ? await feed.search!(term) : feed)
+      return sectionedPage(kind, term ? await feed.search!(term) : feed, true)
     },
     clips: async (cursor) => {
       if (cursor) return videoContinuations.resolve('clips', cursor)
@@ -2135,6 +2212,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
       })
       const meta = normalizeWatchMeta(response, id)
       if (!meta) return undefined
+      rememberHypeAwardParams(id, extractWatchHype(response, id, meta.channel?.id).awardParams)
       cacheVideoDescription(id, meta.description ?? '')
       liveChat.seedFromWatch(id, meta.channel?.id, liveChatToken(response))
       const replay = chatReplayToken(response)
@@ -2164,6 +2242,10 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
         ...(continuation ? { relatedCursor: registerRelated(id, continuation) } : {}),
         relatedChips,
       }
+    },
+    hypeInfo: async (panelId, params) => {
+      const response = await (await client).actions.execute('/get_panel', { panelId, params, parse: false }) as { data?: unknown }
+      return parseHypeInfoPanel(response?.data)
     },
     transcript: async (panelId, params) =>
       normalizeTranscript((await (await client).actions.execute('/get_panel', { panelId, params })).data),
@@ -2243,6 +2325,42 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
       if (!history.clearWatchHistory) throw new Error('youtube: this history feed cannot be cleared')
       if (await history.clearWatchHistory() === false) throw new Error('youtube: watch history was not cleared')
       return true
+    },
+    setHistoryPaused: async (paused) => {
+      const active = await client
+      requireSignIn(active, 'change your history')
+      const history = await active.getHistory() as SectionedFeed
+      if (typeof history.is_watch_history_paused === 'boolean' && history.is_watch_history_paused === paused) {
+        return paused
+      }
+      if (paused) {
+        if (!history.pauseWatchHistory) throw new Error('youtube: watch history pause is unavailable')
+        if (await history.pauseWatchHistory() === false) throw new Error('youtube: watch history was not paused')
+      } else {
+        if (!history.resumeWatchHistory) throw new Error('youtube: watch history resume is unavailable')
+        if (await history.resumeWatchHistory() === false) throw new Error('youtube: watch history was not turned on')
+      }
+      return paused
+    },
+    hypeVideo: async (videoId) => {
+      const active = await client
+      requireSignIn(active, 'hype a video')
+      let params = hypeAwardParams.get(videoId)
+      if (!params) {
+        const next = await active.actions.execute('/next', {
+          videoId,
+          racyCheckOk: true,
+          contentCheckOk: true,
+          parse: true,
+        })
+        params = extractWatchHype(next, videoId).awardParams
+        rememberHypeAwardParams(videoId, params)
+      }
+      if (!params) throw new Error('youtube: this video cannot be hyped')
+      const response = await active.actions.execute('/pdg/get_pdg_buy_flow', { params, parse: false }) as { data?: unknown }
+      const result = parseHypeAwardResponse(videoId, response?.data)
+      if (result.canHypeAgain === false) hypeAwardParams.delete(videoId)
+      return result
     },
     submitFeedback: async (token) => {
       const active = await client

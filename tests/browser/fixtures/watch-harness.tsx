@@ -32,6 +32,8 @@ declare global {
       liveChatInitialCalls: number
       closeLiveChatCalls: number
       liveChatPollReady: boolean
+      hypeInfoCalls: number
+      hypeVideoCalls: number
       pushLiveChatPage: (page: WatchHarnessLiveChatPage) => void
       setTheater: (mode: TheaterMode) => void
       setPaused: (paused: boolean) => void
@@ -41,6 +43,7 @@ declare global {
 
 export type WatchHarnessOptions = {
   videoId?: string
+  signedIn?: boolean
   subscribed?: boolean
   notificationLevel?: NotificationLevel
   channelName?: string
@@ -56,6 +59,28 @@ export type WatchHarnessOptions = {
   withChips?: boolean
   chipDelays?: Record<string, number>
   relatedThumbnail?: string
+  hype?: {
+    pointsText?: string
+    exactPointsText?: string
+    rankText?: string
+    leaderboardUrl?: string
+    canHype: boolean
+    infoPanel?: { panelId: string, params: string }
+  }
+  hypeInfo?: {
+    stats: Array<{ value: string, label: string }>
+    remainingText?: string
+    requiresSignIn?: boolean
+  }
+  hypeAwardResult?: {
+    videoId: string
+    pointsText?: string
+    exactPointsText?: string
+    pointsAddedText?: string
+    remainingText?: string
+    canHypeAgain?: boolean
+    infoPanel?: { panelId: string, params: string }
+  }
 }
 
 const makeRelatedVideo = (id: string, title: string, channelName = 'Creator', thumbnail?: string) => ({
@@ -109,6 +134,8 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
     liveChatInitialCalls: 0,
     closeLiveChatCalls: 0,
     liveChatPollReady: false,
+    hypeInfoCalls: 0,
+    hypeVideoCalls: 0,
     pushLiveChatPage: (page: WatchHarnessLiveChatPage) => {
       const next = { view: 'TOP', cursor: `theater-cur-${++seq}`, ...page }
       if (pendingPoll) {
@@ -129,8 +156,11 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
   }
   window.__watchHarness = controller
 
+  const isSignedIn = options.signedIn !== false
   const source = {
-    session: async () => ({ signedIn: true, name: 'Viewer', handle: '@viewer', accounts: [] }),
+    session: async () => (isSignedIn
+      ? { signedIn: true, name: 'Viewer', handle: '@viewer', accounts: [] }
+      : { signedIn: false, accounts: [] }),
     watch: async (id: string) => ({
       id,
       title: `Harness Video ${id}`,
@@ -171,7 +201,25 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
       chapters: [],
       heatmap: [],
       cardTeasers: [],
+      hype: options.hype,
     }),
+    hypeInfo: async () => {
+      controller.hypeInfoCalls += 1
+      return options.hypeInfo ?? { stats: [], requiresSignIn: !isSignedIn }
+    },
+    hypeVideo: async (id: string) => {
+      controller.hypeVideoCalls += 1
+      if (!isSignedIn) throw new Error('sign in to hype a video')
+      if (!options.hype?.canHype) throw new Error('youtube: this video cannot be hyped')
+      return options.hypeAwardResult ?? {
+        videoId: id,
+        pointsText: '120 hype points',
+        exactPointsText: '120',
+        pointsAddedText: '60 points were added to the video',
+        remainingText: 'You can hype 2 more times this week',
+        canHypeAgain: true,
+      }
+    },
     liveChat: async (_id: string, cursor?: string) => {
       if (!cursor) {
         pendingPoll = undefined

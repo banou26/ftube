@@ -153,4 +153,25 @@ describe('video details', () => {
       likeCountText: undefined,
     })).toEqual([])
   })
+
+  it('includes a Hype points row only when Hype points are present', () => {
+    expect(videoDetailsOf({
+      publishedDateText: 'Nov 27, 2026',
+      viewCountText: '42,000 views',
+      likeCount: 1500,
+      hypePointsText: '60 hype points',
+    })).toEqual([
+      { key: 'date', label: 'Date', value: 'Nov 27, 2026' },
+      { key: 'views', label: 'Views', value: '42,000' },
+      { key: 'likes', label: 'Likes', value: '1,500' },
+      { key: 'hype', label: 'Hype points', value: '60' },
+    ])
+
+    expect(videoDetailsOf({
+      hypeExactPointsText: '31,384,180',
+      hypePointsText: '31M hype points',
+    })).toEqual([
+      { key: 'hype', label: 'Hype points', value: '31,384,180' },
+    ])
+  })
 })

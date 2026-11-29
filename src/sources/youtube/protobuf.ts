@@ -88,3 +88,21 @@ export const encodeLiveMessageParams = (videoId: string, channelId = '') => {
   for (const byte of bytes) binary += String.fromCharCode(byte)
   return btoa(encodeURIComponent(btoa(binary)))
 }
+
+/** Encodes `PAhype_info_panel` params (field 234 wrapping `{ 1: videoId, 2: channelId, 3: 1 }`). */
+export const encodeHypeInfoParams = (videoId: string, channelId: string) => {
+  const bytes = new BinaryWriter()
+    .tag(234, WireType.LengthDelimited)
+    .fork()
+    .tag(1, WireType.LengthDelimited)
+    .string(videoId)
+    .tag(2, WireType.LengthDelimited)
+    .string(channelId)
+    .tag(3, WireType.Varint)
+    .int32(1)
+    .join()
+    .finish()
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return encodeURIComponent(btoa(binary))
+}

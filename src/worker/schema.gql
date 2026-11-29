@@ -165,9 +165,17 @@ type VideoSection {
   items: [Video!]!
 }
 
+type HistoryActivityLink {
+  label: String!
+  url: String!
+}
+
 type SectionedVideoPage {
   sections: [VideoSection!]!
   cursor: String
+  isPaused: Boolean
+  manageUrl: String
+  activityLinks: [HistoryActivityLink!]
 }
 
 # The id is the chip's continuation token, never its label: the label is
@@ -642,6 +650,43 @@ type WatchMeta {
   # What youtube.com slides over the player at set times, each opening the
   # channel card's info cards. Empty for a video without cards.
   cardTeasers: [CardTeaser!]!
+  # YouTube Hype points, leaderboard rank, and award state. Null when unavailable.
+  hype: WatchHype
+}
+
+type HypeInfoPanel {
+  panelId: String!
+  params: String!
+}
+
+type WatchHype {
+  pointsText: String
+  exactPointsText: String
+  rankText: String
+  leaderboardUrl: String
+  canHype: Boolean!
+  infoPanel: HypeInfoPanel
+}
+
+type HypeStat {
+  value: String!
+  label: String!
+}
+
+type HypeInfo {
+  stats: [HypeStat!]!
+  remainingText: String
+  requiresSignIn: Boolean
+}
+
+type HypeAwardResult {
+  videoId: ID!
+  pointsText: String
+  exactPointsText: String
+  pointsAddedText: String
+  remainingText: String
+  canHypeAgain: Boolean
+  infoPanel: HypeInfoPanel
 }
 
 type HeatMarker {
@@ -1120,6 +1165,8 @@ type Query {
   # out-of-range one rather than failing, so read the position back off
   # `playlist.currentIndex` instead of assuming the request was honoured.
   watch(id: ID!, playlistId: ID, playlistIndex: Int): WatchMeta
+  # Read-only stats and weekly quota for a Hype-eligible video.
+  hypeInfo(panelId: String!, params: String!): HypeInfo!
   # The panel and params come from `WatchMeta.transcriptPanel`.
   transcript(panelId: String!, params: String!): Transcript!
   # The lines matching `query`, by youtube.com's own search, which matches words
@@ -1174,6 +1221,8 @@ type Mutation {
   # Resolves to the removed video id so the cache can drop it from the feed.
   removeFromHistory(videoId: ID!): ID!
   clearHistory: Boolean!
+  setHistoryPaused(paused: Boolean!): Boolean!
+  hypeVideo(videoId: ID!): HypeAwardResult!
   submitFeedback(token: String!): Boolean!
   # Resolves to a Boolean, not a Comment: upstream answers a create with an
   # opaque response carrying no parseable comment, and a fabricated id would

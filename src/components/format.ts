@@ -133,18 +133,20 @@ export const parseStartSeconds = (value: string | null | undefined) => {
   return Number(hours ?? 0) * 3600 + Number(minutes ?? 0) * 60 + Number(seconds ?? 0)
 }
 
-export type VideoDetailRow = { key: 'date' | 'views' | 'likes', label: string, value: string }
+export type VideoDetailRow = { key: 'date' | 'views' | 'likes' | 'hype', label: string, value: string }
 
 const exactNumber = new Intl.NumberFormat('en-US')
 
 /** Structured facts for the expanded description's Video details footer. */
 export const videoDetailsOf = (
-  { publishedDateText, viewCountText, shortViewCountText, likeCount, likeCountText }: {
+  { publishedDateText, viewCountText, shortViewCountText, likeCount, likeCountText, hypePointsText, hypeExactPointsText }: {
     publishedDateText?: string | null
     viewCountText?: string | null
     shortViewCountText?: string | null
     likeCount?: number | null
     likeCountText?: string | null
+    hypePointsText?: string | null
+    hypeExactPointsText?: string | null
   },
 ): VideoDetailRow[] => {
   const rows: VideoDetailRow[] = []
@@ -162,5 +164,8 @@ export const videoDetailsOf = (
       ? fallbackLikes
       : undefined
   if (likes) rows.push({ key: 'likes', label: 'Likes', value: likes })
+  const rawHype = (hypeExactPointsText ?? hypePointsText)?.trim()
+  const hype = rawHype ? rawHype.replace(/\s+hype\s+points?$/i, '').trim() : undefined
+  if (hype) rows.push({ key: 'hype', label: 'Hype points', value: hype })
   return rows
 }

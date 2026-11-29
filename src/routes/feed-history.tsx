@@ -3,7 +3,7 @@ import type { HistoryEntry, ImportedHistory } from '../history/browser-history'
 import type { HistoryTypeFilter } from './history-filter'
 
 import { css } from '@emotion/react'
-import { Download, History, Search, Trash2, X } from 'lucide-react'
+import { Download, History, Pause, Play, Search, Settings, Trash2, X } from 'lucide-react'
 import { useEffect, useState } from 'preact/hooks'
 import { useMutation, useQuery } from 'urql'
 import { Link } from 'wouter'
@@ -50,6 +50,12 @@ const WATCH_HISTORY_QUERY = gql(`
         }
       }
       cursor
+      isPaused
+      manageUrl
+      activityLinks {
+        label
+        url
+      }
     }
   }
 `)
@@ -66,6 +72,19 @@ const CLEAR_HISTORY = gql(`
   }
 `)
 
+const SET_HISTORY_PAUSED = gql(`
+  mutation SetHistoryPaused($paused: Boolean!) {
+    setHistoryPaused(paused: $paused)
+  }
+`)
+
+const DEFAULT_MANAGE_HISTORY_URL = 'https://myactivity.google.com/activitycontrols/youtube?hl=en&utm_medium=web&utm_source=youtube'
+const DEFAULT_ACTIVITY_LINKS = [
+  { label: 'Comments', url: 'https://myactivity.google.com/product/youtube_comments?hl=en&utm_medium=web&utm_source=youtube' },
+  { label: 'Posts', url: 'https://myactivity.google.com/product/youtube_posts_activity?hl=en&utm_medium=web&utm_source=youtube' },
+  { label: 'Live chat', url: 'https://myactivity.google.com/product/youtube_live_chat?hl=en&utm_medium=web&utm_source=youtube' },
+] as const
+
 type HistoryPage = WatchHistoryQuery['history']
 type HistoryVideo = HistoryPage['sections'][number]['items'][number] & { sectionTitle: string }
 type HistorySection = { title: string, items: HistoryVideo[] }
@@ -73,8 +92,14 @@ type HistorySection = { title: string, items: HistoryVideo[] }
 const SKELETON_ROWS = 8
 
 const style = css`
-  max-width: 88rem;
+  max-width: 120rem;
   padding: 2.4rem 1.6rem;
+  overflow-x: clip;
+
+  &.signed-out,
+  &.imported {
+    max-width: 88rem;
+  }
 
   &.signed-out {
     max-width: none;
@@ -91,6 +116,53 @@ const style = css`
     clip-path: inset(50%);
     white-space: nowrap;
     border: 0;
+  }
+
+  .history-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.6rem;
+    align-items: start;
+  }
+
+  .history-main {
+    min-width: 0;
+  }
+
+  .history-rail {
+    display: flex;
+    flex-direction: column;
+    gap: 1.2rem;
+    min-width: 0;
+    margin-bottom: 0.8rem;
+  }
+
+  @media (min-width: 960px) {
+    .history-layout {
+      grid-template-columns: minmax(0, 1fr) 28rem;
+      grid-template-rows: auto 1fr;
+      gap: 0 4.8rem;
+    }
+
+    .history-header {
+      grid-column: 1;
+      grid-row: 1;
+      margin-bottom: 1.6rem;
+    }
+
+    .history-main {
+      grid-column: 1;
+      grid-row: 2;
+    }
+
+    .history-rail {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+      position: sticky;
+      top: calc(var(--header-height) + 2.4rem);
+      margin-bottom: 0;
+      padding-top: 0.4rem;
+    }
   }
 
   .head {
@@ -110,29 +182,68 @@ const style = css`
     color: var(--text-primary);
   }
 
-  .clear-history {
-    display: inline-flex;
+  .rail-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  .rail-action {
+    display: flex;
     align-items: center;
-    gap: 0.8rem;
-    height: 3.6rem;
-    padding: 0 1.4rem;
+    gap: 1.2rem;
+    width: 100%;
+    min-height: 4rem;
+    padding: 0 1.2rem;
     border: none;
-    border-radius: 1.8rem;
-    background: var(--bg-chip);
+    border-radius: 0.8rem;
+    background: transparent;
     color: var(--text-primary);
     font-size: 1.4rem;
     font-weight: 500;
+    text-align: left;
+    text-decoration: none;
     cursor: pointer;
     transition: background 0.15s ease;
   }
 
-  .clear-history:hover:not(:disabled) {
-    background: var(--bg-chip-hover);
+  .rail-action svg {
+    flex: none;
   }
 
-  .clear-history:disabled {
+  .rail-action:hover:not(:disabled) {
+    background: var(--bg-hover);
+  }
+
+  .rail-action:disabled {
     cursor: default;
     opacity: 0.6;
+  }
+
+  .activity-links {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    padding-left: 4.2rem;
+  }
+
+  .activity-link {
+    display: inline-flex;
+    align-items: center;
+    width: fit-content;
+    min-height: 3.2rem;
+    padding: 0 0.8rem;
+    border-radius: 0.6rem;
+    color: var(--text-secondary);
+    font-size: 1.3rem;
+    font-weight: 500;
+    text-decoration: none;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+
+  .activity-link:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
   }
 
   .controls {
@@ -148,9 +259,14 @@ const style = css`
     gap: 0.8rem;
     max-width: 40rem;
     height: 3.6rem;
-    padding: 0 0.8rem 0 1.2rem;
+    padding: 0 0.4rem 0 0.8rem;
     border-bottom: 1px solid var(--border-subtle);
     color: var(--text-secondary);
+  }
+
+  .history-rail .search-form {
+    max-width: none;
+    margin-bottom: 0.4rem;
   }
 
   .search-form:focus-within {
@@ -423,16 +539,37 @@ const confirmStyle = css`
   }
 `
 
-const HistoryControls = (
-  {
-    draftQuery, onQueryInput, onSubmit, onClearSearch, showClear,
-    type, onType, hideShorts, group, orderedGroups, onGroup,
-  }: {
+const HistorySearchForm = (
+  { draftQuery, onQueryInput, onSubmit, onClearSearch, showClear }: {
     draftQuery: string
     onQueryInput: (value: string) => void
     onSubmit: (event: Event) => void
     onClearSearch: () => void
     showClear: boolean
+  },
+) => (
+  <form className='search-form' role='search' onSubmit={onSubmit}>
+    <Search size={18} strokeWidth={1.5} aria-hidden='true' />
+    <input
+      type='search'
+      className='search-input'
+      aria-label='Search watch history'
+      placeholder='Search watch history'
+      value={draftQuery}
+      onInput={(event: Event) => onQueryInput((event.currentTarget as HTMLInputElement).value)}
+    />
+    {showClear
+      ? (
+        <button type='button' className='search-clear' aria-label='Clear search' onClick={onClearSearch}>
+          <X size={16} strokeWidth={1.5} />
+        </button>
+      )
+      : undefined}
+  </form>
+)
+
+const HistoryFilterChips = (
+  { type, onType, hideShorts, group, orderedGroups, onGroup }: {
     type: HistoryTypeFilter
     onType: (next: HistoryTypeFilter) => void
     hideShorts: boolean
@@ -442,24 +579,6 @@ const HistoryControls = (
   },
 ) => (
   <div className='controls'>
-    <form className='search-form' role='search' onSubmit={onSubmit}>
-      <Search size={18} strokeWidth={1.5} aria-hidden='true' />
-      <input
-        type='search'
-        className='search-input'
-        aria-label='Search watch history'
-        placeholder='Search watch history'
-        value={draftQuery}
-        onInput={(event: Event) => onQueryInput((event.currentTarget as HTMLInputElement).value)}
-      />
-      {showClear
-        ? (
-          <button type='button' className='search-clear' aria-label='Clear search' onClick={onClearSearch}>
-            <X size={16} strokeWidth={1.5} />
-          </button>
-        )
-        : undefined}
-    </form>
     <div className='filters'>
       <div className='chips' role='group' aria-label='Filter by type'>
         <button type='button' className='chip' aria-pressed={type === 'all'} onClick={() => onType('all')}>All</button>
@@ -489,6 +608,43 @@ const HistoryControls = (
         )
         : undefined}
     </div>
+  </div>
+)
+
+const HistoryControls = (
+  {
+    draftQuery, onQueryInput, onSubmit, onClearSearch, showClear,
+    type, onType, hideShorts, group, orderedGroups, onGroup,
+  }: {
+    draftQuery: string
+    onQueryInput: (value: string) => void
+    onSubmit: (event: Event) => void
+    onClearSearch: () => void
+    showClear: boolean
+    type: HistoryTypeFilter
+    onType: (next: HistoryTypeFilter) => void
+    hideShorts: boolean
+    group: ReturnType<typeof useGroups>[number] | undefined
+    orderedGroups: ReturnType<typeof groupTreeOrder>
+    onGroup: (groupId: string | undefined) => void
+  },
+) => (
+  <div className='controls'>
+    <HistorySearchForm
+      draftQuery={draftQuery}
+      onQueryInput={onQueryInput}
+      onSubmit={onSubmit}
+      onClearSearch={onClearSearch}
+      showClear={showClear}
+    />
+    <HistoryFilterChips
+      type={type}
+      onType={onType}
+      hideShorts={hideShorts}
+      group={group}
+      orderedGroups={orderedGroups}
+      onGroup={onGroup}
+    />
   </div>
 )
 
@@ -526,6 +682,8 @@ const HistoryFeedPage = () => {
   const [submittedQuery, setSubmittedQuery] = useState('')
   const [clearOpen, setClearOpen] = useState(false)
   const [clearing, setClearing] = useState(false)
+  const [togglingPause, setTogglingPause] = useState(false)
+  const [pausedOverride, setPausedOverride] = useState<boolean | undefined>()
   const [loaded, setLoaded] = useState<HistoryPage[]>([])
   const { hideShorts, orderedGroups, group, setGroupId, type, setType, filter, hasFilter } = useHistoryFilter(submittedQuery)
 
@@ -538,6 +696,7 @@ const HistoryFeedPage = () => {
   })
   const [, removeFromHistory] = useMutation(REMOVE_FROM_HISTORY)
   const [, clearHistory] = useMutation(CLEAR_HISTORY)
+  const [, setHistoryPaused] = useMutation(SET_HISTORY_PAUSED)
   const [removed, setRemoved] = useState<Set<string>>(() => new Set())
   const [removing, setRemoving] = useState<string[]>([])
 
@@ -628,80 +787,145 @@ const HistoryFeedPage = () => {
     })
   }
 
+  const firstPage = pages[0]
+  const isPaused = pausedOverride ?? firstPage?.isPaused ?? false
+  const manageUrl = firstPage?.manageUrl ?? DEFAULT_MANAGE_HISTORY_URL
+  const activityLinks = firstPage?.activityLinks && firstPage.activityLinks.length > 0
+    ? firstPage.activityLinks
+    : DEFAULT_ACTIVITY_LINKS
+
+  const onTogglePause = () => {
+    if (togglingPause) return
+    const nextPaused = !isPaused
+    setTogglingPause(true)
+    void setHistoryPaused({ paused: nextPaused }).then((result) => {
+      setTogglingPause(false)
+      if (result.error) {
+        showToast(lineFor(result.error))
+        return
+      }
+      setPausedOverride(result.data?.setHistoryPaused ?? nextPaused)
+      showToast(nextPaused ? 'Watch history paused' : 'Watch history turned on')
+    })
+  }
+
   if (!ready) return <HistorySkeleton />
 
   if (!signedIn) return <SignedOutHistory onSignIn={signIn} />
 
   return (
     <main css={style}>
-      <div className='head'>
-        <h1 className='heading'>Watch history</h1>
-        <button
-          type='button'
-          className='clear-history'
-          disabled={clearing}
-          onClick={() => setClearOpen(true)}
-        >
-          <Trash2 size={18} strokeWidth={1.5} />
-          Clear all watch history
-        </button>
-      </div>
-      <HistoryControls
-        draftQuery={draftQuery}
-        onQueryInput={setDraftQuery}
-        onSubmit={onSearchSubmit}
-        onClearSearch={onSearchClear}
-        showClear={Boolean(draftQuery || submittedQuery)}
-        type={type}
-        onType={setType}
-        hideShorts={hideShorts}
-        group={group}
-        orderedGroups={orderedGroups}
-        onGroup={setGroupId}
-      />
-      {fetching && items.length === 0
-        ? (
-          <div className='entries'>
-            {Array.from({ length: SKELETON_ROWS }, (_, index) => <VideoCardCompactSkeleton key={index} />)}
-          </div>
-        )
-        : undefined}
-      {sections.map(section => (
-        <section className='section' key={section.title}>
-          {section.title ? <h2 className='section-title'>{section.title}</h2> : undefined}
-          <div className='entries'>
-            {section.items.map(video => (
-              <div className='entry' key={video.id}>
-                <div className='card'>
-                  <VideoCardCompact video={video} />
-                </div>
-                <button
-                  type='button'
-                  className='remove'
-                  aria-label={`Remove ${video.title} from watch history`}
-                  disabled={removing.includes(video.id)}
-                  onClick={() => onRemove(video.id)}
+      <div className='history-layout'>
+        <div className='history-header'>
+          <h1 className='heading'>Watch history</h1>
+        </div>
+        <aside className='history-rail' aria-label='Watch history controls'>
+          <HistorySearchForm
+            draftQuery={draftQuery}
+            onQueryInput={setDraftQuery}
+            onSubmit={onSearchSubmit}
+            onClearSearch={onSearchClear}
+            showClear={Boolean(draftQuery || submittedQuery)}
+          />
+          <div className='rail-actions'>
+            <button
+              type='button'
+              className='rail-action'
+              disabled={clearing}
+              onClick={() => setClearOpen(true)}
+            >
+              <Trash2 size={18} strokeWidth={1.5} aria-hidden='true' />
+              Clear all watch history
+            </button>
+            <button
+              type='button'
+              className='rail-action'
+              disabled={togglingPause}
+              onClick={onTogglePause}
+            >
+              {isPaused
+                ? <Play size={18} strokeWidth={1.5} aria-hidden='true' />
+                : <Pause size={18} strokeWidth={1.5} aria-hidden='true' />}
+              {isPaused ? 'Turn on watch history' : 'Pause watch history'}
+            </button>
+            <a
+              className='rail-action'
+              href={manageUrl}
+              target='_blank'
+              rel='noopener noreferrer'
+            >
+              <Settings size={18} strokeWidth={1.5} aria-hidden='true' />
+              Manage all history
+            </a>
+            <nav className='activity-links' aria-label='Activity'>
+              {activityLinks.map(link => (
+                <a
+                  key={link.label}
+                  className='activity-link'
+                  href={link.url}
+                  target='_blank'
+                  rel='noopener noreferrer'
                 >
-                  <X size={16} strokeWidth={1.5} />
-                </button>
+                  {link.label}
+                </a>
+              ))}
+            </nav>
+          </div>
+        </aside>
+        <div className='history-main'>
+          <HistoryFilterChips
+            type={type}
+            onType={setType}
+            hideShorts={hideShorts}
+            group={group}
+            orderedGroups={orderedGroups}
+            onGroup={setGroupId}
+          />
+          {fetching && items.length === 0
+            ? (
+              <div className='entries'>
+                {Array.from({ length: SKELETON_ROWS }, (_, index) => <VideoCardCompactSkeleton key={index} />)}
               </div>
-            ))}
-          </div>
-        </section>
-      ))}
-      {page && !fetching && !error && sections.length === 0 && (!hasFilter || stalled || !cursor)
-        ? (
-          <div className='prompt'>
-            <h2>{hasFilter ? 'No matching videos' : 'Nothing watched yet'}</h2>
-          </div>
-        )
-        : undefined}
-      {fetching && items.length > 0 ? <p className='notice'>Loading more…</p> : undefined}
-      {error && !fetching ? <DataFailure error={error} reexecute={reexecute} /> : undefined}
-      {stalled && cursor && !fetching && !error
-        ? <button type='button' className='load-more' onClick={onMore}>Load more</button>
-        : undefined}
-      <FeedSentinel onVisible={onMore} disabled={fetching || Boolean(error) || !cursor || stalled} />
+            )
+            : undefined}
+          {sections.map(section => (
+            <section className='section' key={section.title}>
+              {section.title ? <h2 className='section-title'>{section.title}</h2> : undefined}
+              <div className='entries'>
+                {section.items.map(video => (
+                  <div className='entry' key={video.id}>
+                    <div className='card'>
+                      <VideoCardCompact video={video} />
+                    </div>
+                    <button
+                      type='button'
+                      className='remove'
+                      aria-label={`Remove ${video.title} from watch history`}
+                      disabled={removing.includes(video.id)}
+                      onClick={() => onRemove(video.id)}
+                    >
+                      <X size={16} strokeWidth={1.5} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ))}
+          {page && !fetching && !error && sections.length === 0 && (!hasFilter || stalled || !cursor)
+            ? (
+              <div className='prompt'>
+                <h2>{hasFilter ? 'No matching videos' : isPaused ? 'Watch history is paused' : 'Nothing watched yet'}</h2>
+              </div>
+            )
+            : undefined}
+          {fetching && items.length > 0 ? <p className='notice'>Loading more…</p> : undefined}
+          {error && !fetching ? <DataFailure error={error} reexecute={reexecute} /> : undefined}
+          {stalled && cursor && !fetching && !error
+            ? <button type='button' className='load-more' onClick={onMore}>Load more</button>
+            : undefined}
+          <FeedSentinel onVisible={onMore} disabled={fetching || Boolean(error) || !cursor || stalled} />
+        </div>
+      </div>
       {clearOpen
         ? (
           <Dialog title='Clear watch history?' onClose={() => { if (!clearing) setClearOpen(false) }}>
@@ -827,8 +1051,10 @@ const SignedOutHistory = ({ onSignIn }: { onSignIn: () => void }) => {
   const visibleEntries = imported.entries.filter(entry => matchesHistoryFilter(entry, filter))
 
   return (
-    <main css={style}>
-      <h1 className='heading'>Watch history</h1>
+    <main css={style} className='imported'>
+      <div className='head'>
+        <h1 className='heading'>Watch history</h1>
+      </div>
       <div className='actions'>
         {offered ? importButton('Import again') : undefined}
         {deleteButton}

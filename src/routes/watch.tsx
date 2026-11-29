@@ -6,7 +6,7 @@ import type { ClipRange } from '../player/clips'
 import type { VideoCardData } from '../components/video-card'
 
 import { css } from '@emotion/react'
-import { Bookmark, Download, Ellipsis, Flag, FolderPlus, Share2 } from 'lucide-react'
+import { Bookmark, Download, Ellipsis, Flag, FolderPlus, Share2, Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useClient, useQuery } from 'urql'
 import { Link, useLocation, useSearch } from 'wouter'
@@ -22,6 +22,7 @@ import { matchesGlobalFeedRules } from '../feeds/filter'
 import { useFeedViewSettings } from '../feeds/settings'
 import { parseStartSeconds } from '../components/format'
 import { GroupsDialog } from '../components/groups-button'
+import { HypeDialog, type HypeAwardResult } from '../components/hype-dialog'
 import { actionTooltipStyle, LikePill } from '../components/like-pill'
 import LiveChat, { LiveChatTeaser } from '../components/live-chat'
 import { useOverScreenSettings } from '../components/over-screen-messages'
@@ -890,6 +891,8 @@ const WatchPage = () => {
     setSharing(false)
     setSaving(false)
     setGrouping(false)
+    setHyping(false)
+    setHypeUpdate(undefined)
   }, [videoId])
 
   const watch = watchData?.watch
@@ -1031,10 +1034,31 @@ const WatchPage = () => {
   const [sharing, setSharing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [grouping, setGrouping] = useState(false)
+  const [hyping, setHyping] = useState(false)
+  const [hypeUpdate, setHypeUpdate] = useState<{ videoId: string, result: HypeAwardResult } | undefined>()
+  const effectiveHype = useMemo(() => {
+    const base = watch?.hype
+    if (!base) return undefined
+    const patch = hypeUpdate?.videoId === videoId ? hypeUpdate.result : undefined
+    if (!patch) return base
+    return {
+      ...base,
+      ...(patch.pointsText !== undefined ? { pointsText: patch.pointsText } : {}),
+      ...(patch.exactPointsText !== undefined ? { exactPointsText: patch.exactPointsText } : {}),
+      ...(patch.infoPanel ? { infoPanel: patch.infoPanel } : {}),
+    }
+  }, [watch?.hype, hypeUpdate, videoId])
+  const hasHype = Boolean(
+    effectiveHype && (effectiveHype.canHype || effectiveHype.pointsText || effectiveHype.rankText || effectiveHype.infoPanel),
+  )
   const isLiveWatch = watch?.isLive === true
   const enabledActions = useMemo<readonly WatchActionId[]>(
-    () => (isLiveWatch ? ['share', 'save'] : ['share', 'save', 'download']),
-    [isLiveWatch],
+    () => {
+      const base: WatchActionId[] = hasHype ? ['share', 'save', 'hype'] : ['share', 'save']
+      if (!isLiveWatch) base.push('download')
+      return base
+    },
+    [hasHype, isLiveWatch],
   )
   const [actionsLayout, setActionsLayout] = useState<{ inline: WatchActionId[], overflow: WatchActionId[] }>(
     () => ({ inline: ['share', 'save', 'download'], overflow: [] }),
@@ -1270,6 +1294,21 @@ const WatchPage = () => {
                         </div>
                       )
                     }
+                    if (id === 'hype') {
+                      return (
+                        <div key='hype' className='action-slot' ref={setActionRef('hype')}>
+                          <button
+                            type='button'
+                            className='round'
+                            aria-label='Hype'
+                            onClick={() => setHyping(true)}
+                          >
+                            <Sparkles size={20} strokeWidth={1.5} aria-hidden='true' />
+                          </button>
+                          <span className='action-tooltip' role='tooltip'>Hype</span>
+                        </div>
+                      )
+                    }
                     return (
                       <div key='download' className='action-slot' ref={setActionRef('download')}>
                         <button
@@ -1300,6 +1339,9 @@ const WatchPage = () => {
                     >
                       {actionsLayout.overflow.includes('save')
                         ? <MenuItem icon={Bookmark} label='Save' onSelect={() => setSaving(true)} />
+                        : undefined}
+                      {actionsLayout.overflow.includes('hype')
+                        ? <MenuItem icon={Sparkles} label='Hype' onSelect={() => setHyping(true)} />
                         : undefined}
                       {actionsLayout.overflow.includes('download')
                         ? (
@@ -1333,11 +1375,16 @@ const WatchPage = () => {
             )
             : undefined}
           <div className='about'>
-            {watch?.description || watch?.viewCountText || watch?.publishedDateText
+            {watch && (watch.description || watch.viewCountText || watch.publishedDateText || effectiveHype?.pointsText || effectiveHype?.rankText)
               ? (
                 <DescriptionBox
                   key={`description:${videoId}`}
                   {...descriptionOf(watch)}
+                  hypePointsText={effectiveHype?.pointsText}
+                  hypeExactPointsText={effectiveHype?.exactPointsText}
+                  hypeRankText={effectiveHype?.rankText}
+                  hypeLeaderboardUrl={effectiveHype?.leaderboardUrl}
+                  onOpenHype={hasHype ? () => setHyping(true) : undefined}
                   videoId={videoId}
                   thumbnail={videoId ? `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg` : undefined}
                   chapters={chapters}
@@ -1474,6 +1521,16 @@ const WatchPage = () => {
         : undefined}
       {sharing ? <ShareDialog videoId={videoId} title={watch?.title ?? undefined} list={listId} isLive={watch?.isLive === true} onClose={() => setSharing(false)} /> : undefined}
       {saving ? <SaveDialog videoId={videoId} onClose={() => setSaving(false)} /> : undefined}
+      {hyping && effectiveHype
+        ? (
+          <HypeDialog
+            videoId={videoId}
+            hype={effectiveHype}
+            onAwarded={(result: HypeAwardResult) => setHypeUpdate({ videoId, result })}
+            onClose={() => setHyping(false)}
+          />
+        )
+        : undefined}
       {grouping && channel
         ? (
           <GroupsDialog

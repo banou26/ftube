@@ -5,7 +5,7 @@ import type { PlayerChapter } from '../player/chapters'
 import type { RichTextRun } from './rich-text'
 
 import { css } from '@emotion/react'
-import { ArrowUpRight, Calendar, Music2, SquarePlay, SquareUser, ThumbsUp } from 'lucide-react'
+import { ArrowUpRight, Calendar, Music2, Sparkles, SquarePlay, SquareUser, ThumbsUp } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
@@ -106,6 +106,27 @@ const style = css`
 
   .hashtag {
     color: var(--text-secondary);
+  }
+
+  .hype-meta {
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    font-weight: 500;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  a.hype-meta:hover,
+  button.hype-meta:hover {
+    color: var(--text-primary);
+    text-decoration: underline;
+  }
+
+  span.hype-meta {
+    cursor: default;
   }
 
   .snippet {
@@ -470,11 +491,13 @@ const DETAIL_ICON = {
   date: Calendar,
   views: SquarePlay,
   likes: ThumbsUp,
+  hype: Sparkles,
 } as const
 
 export const DescriptionBox = (
   {
     viewCountText, publishedDateText, shortViewCountText, relativeDateText, likeCount, likeCountText, hashtags = [],
+    hypePointsText, hypeExactPointsText, hypeRankText, hypeLeaderboardUrl, onOpenHype,
     description, runs, videoId, thumbnail, chapters = [], currentChapter = -1, onViewChapters, onShowTranscript, music, channelCard, open = false,
   }: {
     viewCountText?: string | null
@@ -484,6 +507,11 @@ export const DescriptionBox = (
     likeCount?: number | null
     likeCountText?: string | null
     hashtags?: readonly string[]
+    hypePointsText?: string | null
+    hypeExactPointsText?: string | null
+    hypeRankText?: string | null
+    hypeLeaderboardUrl?: string | null
+    onOpenHype?: () => void
     description?: string | null
     runs?: readonly RichTextRun[]
     videoId?: string
@@ -540,7 +568,8 @@ export const DescriptionBox = (
   const less = <button type='button' className='less' onClick={() => setExpanded(false)}>Show less</button>
   const counts = descriptionMeta({ expanded: full, viewCountText, shortViewCountText, publishedDateText, relativeDateText })
   const hoverDetails = descriptionHoverDetails({ expanded: full, viewCountText, shortViewCountText, publishedDateText, relativeDateText })
-  const details = videoDetailsOf({ publishedDateText, viewCountText, shortViewCountText, likeCount, likeCountText })
+  const hypeSummary = (hypePointsText ?? hypeRankText)?.trim()
+  const details = videoDetailsOf({ publishedDateText, viewCountText, shortViewCountText, likeCount, likeCountText, hypePointsText, hypeExactPointsText })
   return (
     <div
       css={open ? [style, panelStyle] : style}
@@ -554,7 +583,7 @@ export const DescriptionBox = (
       onFocusCapture={full ? undefined : () => setTintRequested(true)}
       onClick={full ? undefined : expand}
     >
-      {counts || hashtags.length > 0
+      {counts || hypeSummary || hashtags.length > 0
         ? (
           <div className='meta'>
             {counts
@@ -566,6 +595,34 @@ export const DescriptionBox = (
                   </span>
                 )
                 : <span className='counts'>{counts}</span>
+              : undefined}
+            {hypeSummary
+              ? onOpenHype
+                ? (
+                  <button
+                    type='button'
+                    className='hype-meta'
+                    onClick={(event: Event) => {
+                      event.stopPropagation()
+                      onOpenHype()
+                    }}
+                  >
+                    {hypeSummary}
+                  </button>
+                )
+                : hypeLeaderboardUrl
+                ? (
+                  <a
+                    className='hype-meta'
+                    href={hypeLeaderboardUrl}
+                    target='_blank'
+                    rel='noopener noreferrer'
+                    onClick={(event: Event) => event.stopPropagation()}
+                  >
+                    {hypeSummary}
+                  </a>
+                )
+                : <span className='hype-meta'>{hypeSummary}</span>
               : undefined}
             {hashtags.map(tag => {
               const href = hashtagHrefFor(tag)

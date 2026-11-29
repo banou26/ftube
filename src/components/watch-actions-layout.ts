@@ -1,11 +1,12 @@
-export type WatchActionId = 'share' | 'save' | 'download'
+export type WatchActionId = 'share' | 'save' | 'hype' | 'download'
 
 /** Order in which watch-page action pills stay inline before overflowing into the More actions menu. */
-export const WATCH_ACTION_PRIORITY: readonly WatchActionId[] = ['share', 'save', 'download']
+export const WATCH_ACTION_PRIORITY: readonly WatchActionId[] = ['share', 'save', 'hype', 'download']
 
 export const DEFAULT_WATCH_ACTION_WIDTHS: Record<WatchActionId, number> = {
   share: 40,
   save: 40,
+  hype: 40,
   download: 40,
 }
 

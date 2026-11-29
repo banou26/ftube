@@ -61,6 +61,7 @@ export const resolvers = {
     post: (_, { id }, context) => context.source.post(id).then((post) => post ?? null),
     watch: (_, { id, playlistId, playlistIndex }, context) =>
       context.source.watch(id, playlistId ?? undefined, playlistIndex ?? undefined).then((meta) => meta ?? null),
+    hypeInfo: (_, { panelId, params }, context) => context.source.hypeInfo(panelId, params),
     transcript: (_, { panelId, params }, context) => context.source.transcript(panelId, params),
     transcriptSearch: (_, { token, query }, context) => context.source.transcriptSearch(token, query),
     comments: (_, { videoId, sort, cursor }, context) =>
@@ -83,6 +84,8 @@ export const resolvers = {
     rateVideo: (_, { id, status }, context) => context.source.rateVideo(id, status),
     removeFromHistory: (_, { videoId }, context) => context.source.removeFromHistory(videoId),
     clearHistory: (_, _args, context) => context.source.clearHistory(),
+    setHistoryPaused: (_, { paused }, context) => context.source.setHistoryPaused(paused),
+    hypeVideo: (_, { videoId }, context) => context.source.hypeVideo(videoId),
     submitFeedback: (_, { token }, context) => context.source.submitFeedback(token),
     markNotificationRead: (_, { id }, context) => context.source.markNotificationRead(id),
     dismissNotifications: (_, { ids }, context) => context.source.dismissNotifications(ids),

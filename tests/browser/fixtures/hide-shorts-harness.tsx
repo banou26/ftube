@@ -212,6 +212,9 @@ const answers: Record<string, unknown> = {
         },
       ],
       cursor: null,
+      isPaused: null,
+      manageUrl: null,
+      activityLinks: null,
     },
   },
   WatchMeta: {
@@ -259,6 +262,7 @@ const answers: Record<string, unknown> = {
       music: null,
       channelCard: null,
       cardTeasers: [],
+      hype: null,
       related: [
         makeVideo('watch-related-video', 'Related Regular Video'),
         makeVideo('watch-related-short', 'Related Short Video', true),
