@@ -53,6 +53,14 @@ type EndpointLike = {
 const unwrapEndpoint = (value: unknown): EndpointLike | undefined => {
   let current = value as EndpointLike | undefined
   for (let depth = 0; depth < 6 && current && typeof current === 'object'; depth++) {
+    if (
+      typeof current.name === 'string'
+      || 'showEngagementPanelEndpoint' in current
+      || 'browseEndpoint' in current
+      || 'getPdgBuyFlowCommand' in current
+    ) {
+      return current
+    }
     const next = current.innertubeCommand ?? current.onTap ?? current.endpoint ?? current.serviceEndpoint ?? current.command
     if (!next || typeof next !== 'object' || next === current) return current
     current = next
@@ -217,6 +225,22 @@ const walkObjects = (root: unknown, visit: (obj: Record<string, unknown>) => voi
   }
 }
 
+type HypePanelParagraph = {
+  title?: unknown
+  body?: unknown
+  headline?: unknown
+  text?: unknown
+}
+
+type HypePanelContentItem = {
+  basicContentViewModel?: {
+    title?: unknown
+    subtitle?: unknown
+    headline?: unknown
+    paragraphs?: HypePanelParagraph[]
+  }
+}
+
 /** Parses a raw `POST /youtubei/v1/get_panel` response for `PAhype_info_panel` into Hype stats and quota text. */
 export const parseHypeInfoPanel = (data: unknown): SourceHypeInfo => {
   const stats: SourceHypeStat[] = []
@@ -225,11 +249,17 @@ export const parseHypeInfoPanel = (data: unknown): SourceHypeInfo => {
   let hasSignInCommand = false
 
   walkObjects(data, (obj) => {
-    const layout = obj.linearLayoutViewModel as { items?: { basicContentViewModel?: { title?: unknown, subtitle?: unknown } }[] } | undefined
+    const layout = obj.linearLayoutViewModel as { items?: HypePanelContentItem[] } | undefined
     if (Array.isArray(layout?.items)) {
       for (const entry of layout.items) {
-        const value = readText(entry?.basicContentViewModel?.title)
-        const label = readText(entry?.basicContentViewModel?.subtitle)
+        const bc = entry?.basicContentViewModel
+        if (!bc) continue
+        let value = readText(bc.title)
+        let label = readText(bc.subtitle)
+        if (!value && !label && bc.headline && Array.isArray(bc.paragraphs) && bc.paragraphs.length === 1 && !bc.paragraphs[0]?.headline) {
+          value = readText(bc.headline)
+          label = readText(bc.paragraphs[0]?.text ?? bc.paragraphs[0]?.body)
+        }
         if (!value || !label) continue
         const key = `${label}:${value}`
         if (statKeys.has(key)) continue
@@ -240,14 +270,14 @@ export const parseHypeInfoPanel = (data: unknown): SourceHypeInfo => {
 
     if ('signInEndpoint' in obj) hasSignInCommand = true
 
-    const paragraphs = obj.paragraphs as { title?: unknown, body?: { content?: string, commandRuns?: unknown[] } }[] | undefined
+    const paragraphs = obj.paragraphs as HypePanelParagraph[] | undefined
     if (Array.isArray(paragraphs)) {
       for (const paragraph of paragraphs) {
-        const bodyText = readText(paragraph?.body)
+        const bodyText = readText(paragraph?.text ?? paragraph?.body)
         if (!bodyText) continue
-        const titleText = readText(paragraph?.title) ?? ''
-        const hasQuotaCopy = /you can hype\b/i.test(bodyText)
-          || /sign in to hype\b/i.test(bodyText)
+        const titleText = readText(paragraph?.headline ?? paragraph?.title) ?? ''
+        const hasQuotaCopy = /^you can hype\b/i.test(bodyText)
+          || /^sign in to hype\b/i.test(bodyText)
           || /how much can i hype/i.test(titleText)
         if (hasQuotaCopy) remainingText = bodyText.trim()
       }

@@ -2953,12 +2953,12 @@ describe('youtube source', () => {
                 content: {
                   linearLayoutViewModel: {
                     items: [
-                      { basicContentViewModel: { title: { content: '4 days' }, subtitle: { content: 'time left' } } },
-                      { basicContentViewModel: { title: { content: '<10' }, subtitle: { content: 'fans hyped' } } },
+                      { basicContentViewModel: { headline: { content: '4 days' }, paragraphs: [{ text: { content: 'time left' } }] } },
+                      { basicContentViewModel: { headline: { content: '<10' }, paragraphs: [{ text: { content: 'fans hyped' } }] } },
                     ],
                   },
                   paragraphs: [
-                    { title: { content: 'How much can I hype?' }, body: { content: 'You can hype 3 more times this week' } },
+                    { headline: { content: 'How much can I hype?' }, text: { content: 'You can hype 3 more times this week' } },
                   ],
                 },
               },

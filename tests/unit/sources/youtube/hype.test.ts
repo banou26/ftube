@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
+import { Parser } from 'youtubei.js'
 
 import { extractWatchHype, isHypeSuperTitleRun, parseHypeAwardResponse, parseHypeInfoPanel } from '../../../../src/sources/youtube/hype'
 import { normalizeWatchMeta } from '../../../../src/sources/youtube/normalize'
@@ -168,9 +169,180 @@ describe('extractWatchHype & normalizeWatchMeta', () => {
       canHype: false,
     })
   })
+  it('parses real youtubei.js Parser.parseResponse NavigationEndpoint instances cleanly', () => {
+    const rawUnranked = {
+      contents: {
+        twoColumnWatchNextResults: {
+          results: {
+            results: {
+              contents: [{
+                videoPrimaryInfoRenderer: {
+                  title: { runs: [{ text: 'Cash is King.' }] },
+                  superTitleLink: {
+                    runs: [{
+                      text: '60 hype points',
+                      navigationEndpoint: {
+                        showEngagementPanelEndpoint: {
+                          identifier: { tag: 'PAhype_info_panel' },
+                          globalConfiguration: { params: expectedParams },
+                        },
+                      },
+                    }],
+                  },
+                  videoActions: {
+                    menuRenderer: {
+                      items: [{
+                        menuServiceItemRenderer: {
+                          text: { simpleText: 'Hype' },
+                          icon: { iconType: 'STAR_SHOOTING' },
+                          serviceEndpoint: {
+                            getPdgBuyFlowCommand: { params: 'real-buy-flow-params' },
+                          },
+                        },
+                      }],
+                    },
+                  },
+                },
+              }, {
+                videoSecondaryInfoRenderer: {
+                  owner: {
+                    videoOwnerRenderer: {
+                      title: { runs: [{ text: 'Depielo', navigationEndpoint: { browseEndpoint: { browseId: 'UCV4G8eTI0qxMbveC0rL3nkA' } } }] },
+                    },
+                  },
+                },
+              }],
+            },
+          },
+        },
+      },
+    }
+    const parsedUnranked = Parser.parseResponse(rawUnranked as never)
+    const metaUnranked = normalizeWatchMeta(parsedUnranked, 'qizV1adisW8')
+    expect(metaUnranked?.hashtags).toEqual([])
+    expect(metaUnranked?.hype).toEqual({
+      pointsText: '60 hype points',
+      canHype: true,
+      infoPanel: { panelId: 'PAhype_info_panel', params: expectedParams },
+    })
+    expect(extractWatchHype(parsedUnranked, 'qizV1adisW8', 'UCV4G8eTI0qxMbveC0rL3nkA').awardParams).toBe('real-buy-flow-params')
+
+    const rawRanked = {
+      contents: {
+        twoColumnWatchNextResults: {
+          results: {
+            results: {
+              contents: [{
+                videoPrimaryInfoRenderer: {
+                  title: { runs: [{ text: 'Top Hyped' }] },
+                  superTitleLink: {
+                    runs: [
+                      { text: '#1 hyped', navigationEndpoint: { browseEndpoint: { browseId: 'FEhype_leaderboard' } } },
+                      { text: ' ' },
+                      { text: '#f1', navigationEndpoint: { browseEndpoint: { browseId: 'FEhashtag' } } },
+                    ],
+                  },
+                },
+              }, {
+                videoSecondaryInfoRenderer: {
+                  owner: {
+                    videoOwnerRenderer: {
+                      title: { runs: [{ text: 'Creator', navigationEndpoint: { browseEndpoint: { browseId: 'UCranked1111111111111111' } } }] },
+                    },
+                  },
+                },
+              }],
+            },
+          },
+        },
+      },
+    }
+    const parsedRanked = Parser.parseResponse(rawRanked as never)
+    const metaRanked = normalizeWatchMeta(parsedRanked, '2CyaewxXnSw')
+    expect(metaRanked?.hashtags).toEqual(['#f1'])
+    expect(metaRanked?.hype).toEqual({
+      rankText: '#1 hyped',
+      leaderboardUrl: 'https://www.youtube.com/feed/hype',
+      canHype: false,
+      infoPanel: {
+        panelId: 'PAhype_info_panel',
+        params: encodeHypeInfoParams('2CyaewxXnSw', 'UCranked1111111111111111'),
+      },
+    })
+  })
 })
 
 describe('parseHypeInfoPanel', () => {
+  it('extracts stats and weekly quota from live desktop PAhype_info_panel headline/paragraphs shape', () => {
+    const raw = {
+      content: {
+        engagementPanelSectionListRenderer: {
+          panelIdentifier: 'PAhype_info_panel',
+          content: {
+            sectionListRenderer: {
+              contents: [{
+                itemSectionRenderer: {
+                  contents: [
+                    {
+                      linearLayoutViewModel: {
+                        items: [{ basicContentViewModel: { headline: { content: 'This video' } } }],
+                      },
+                    },
+                    {
+                      linearLayoutViewModel: {
+                        items: [
+                          {
+                            basicContentViewModel: {
+                              headline: { content: '4 days' },
+                              paragraphs: [{ text: { content: 'time left' } }],
+                            },
+                          },
+                          {
+                            basicContentViewModel: {
+                              headline: { content: '<10' },
+                              paragraphs: [{ text: { content: 'fans hyped' } }],
+                            },
+                          },
+                          {
+                            basicContentViewModel: {
+                              headline: { content: '1' },
+                              paragraphs: [{ text: { content: 'highest rank' } }],
+                            },
+                          },
+                        ],
+                      },
+                    },
+                    {
+                      linearLayoutViewModel: {
+                        items: [{
+                          basicContentViewModel: {
+                            paragraphs: [
+                              { headline: { content: 'How to hype' }, text: { content: '1. Pick a video...' } },
+                              { headline: { content: 'How much can I hype?' }, text: { content: 'You can hype 1 more time this week' } },
+                            ],
+                          },
+                        }],
+                      },
+                    },
+                  ],
+                },
+              }],
+            },
+          },
+        },
+      },
+    }
+    expect(parseHypeInfoPanel(raw)).toEqual({
+      stats: [
+        { value: '4 days', label: 'time left' },
+        { value: '<10', label: 'fans hyped' },
+        { value: '1', label: 'highest rank' },
+      ],
+      remainingText: 'You can hype 1 more time this week',
+      requiresSignIn: false,
+    })
+  })
+
   it('extracts stats and remaining weekly quota for signed-in viewers', () => {
     const raw = {
       content: {
