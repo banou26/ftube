@@ -1,6 +1,6 @@
 import type { ComponentChildren, TargetedKeyboardEvent } from 'preact'
 import type { SleepTimer } from '../player/sleep-timer'
-import type { QualityPreference, Settings, ThemePreference } from '../settings'
+import type { QualityPreference, Settings } from '../settings'
 import type { SettingsSearchItem } from './settings-search'
 import type { CustomizationTabId, SettingsSectionId } from './settings-sections'
 
@@ -49,12 +49,6 @@ import { CUSTOMIZATION_TABS, readCustomizationTab, readSettingsSection, SETTINGS
 
 export { CUSTOMIZATION_TABS, readCustomizationTab, readSettingsSection, SETTINGS_SECTIONS }
 export type { CustomizationTabId, SettingsSectionId }
-
-const THEMES: { value: ThemePreference, label: string }[] = [
-  { value: 'device', label: 'Device theme' },
-  { value: 'dark', label: 'Dark' },
-  { value: 'light', label: 'Light' },
-]
 
 const QUALITIES: { value: QualityPreference, label: string }[] = [
   { value: 'auto', label: 'Auto' },
@@ -959,6 +953,9 @@ export const SettingsPage = () => {
       }
       const primary = panel.querySelector(item.targetSelector)
       const fallback = item.fallbackSelector ? panel.querySelector(item.fallbackSelector) : null
+      for (let node: HTMLElement | null = (primary ?? fallback) as HTMLElement | null; node; node = node.parentElement) {
+        if (node instanceof HTMLDetailsElement && !node.open) node.open = true
+      }
       const target = isFocusable(primary) ? primary : isFocusable(fallback) ? fallback : headingRef.current
       if (!target) return
       target.scrollIntoView({ block: 'center', behavior: 'auto' })
@@ -1295,25 +1292,6 @@ export const SettingsPage = () => {
                         role='tabpanel'
                         aria-labelledby='customization-tab-appearance'
                       >
-                        <div className='setting-row'>
-                          <h3 className='group-label'>Theme</h3>
-                          <div className='group-controls'>
-                            <div className='choices' data-setting-target='theme-mode'>
-                              {THEMES.map(theme => (
-                                <button
-                                  type='button'
-                                  key={theme.value}
-                                  className={settings.theme === theme.value ? 'choice active' : 'choice'}
-                                  aria-pressed={settings.theme === theme.value}
-                                  onClick={() => set({ theme: theme.value })}
-                                >
-                                  {theme.label}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-
                         <div className='setting-row appearance-group'>
                           <CustomAppearance settings={settings} onUpdate={set} />
                         </div>

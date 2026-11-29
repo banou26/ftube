@@ -383,7 +383,7 @@ describe('custom appearance settings', () => {
     })
   })
 
-  it('resetCustomAppearance restores default theme, palette, seekHandle, and appIcon', async () => {
+  it('resetCustomAppearance restores palette, seekHandle, and appIcon while retaining theme mode', async () => {
     const written: string[] = []
     vi.resetModules()
     vi.stubGlobal('localStorage', {
@@ -393,24 +393,28 @@ describe('custom appearance settings', () => {
         customThemeColor: '#10b981',
         seekHandle: { kind: 'icon', value: 'Rocket' },
         appIcon: 'dark',
+        appIconChosen: true,
       }),
       setItem: (_key: string, value: string) => written.push(value),
     })
     const { getSettings, resetCustomAppearance } = await import('../../src/settings')
     expect(getSettings()).toMatchObject({
       theme: 'light',
+      themeChosen: true,
       customThemeColor: '#10b981',
       seekHandle: { kind: 'icon', value: 'Rocket' },
       appIcon: 'dark',
+      appIconChosen: true,
     })
     const reset = resetCustomAppearance()
     expect(reset).toMatchObject({
-      theme: 'device',
+      theme: 'light',
+      themeChosen: true,
       customThemeColor: undefined,
       seekHandle: { kind: 'default' },
       appIcon: 'default',
     })
-    expect(reset.themeChosen).toBeUndefined()
+    expect(reset.appIconChosen).toBeUndefined()
     expect(JSON.parse(written.at(-1)!).customThemeColor).toBeUndefined()
   })
 

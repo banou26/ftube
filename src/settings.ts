@@ -339,8 +339,6 @@ export const updateSettings = (patch: Partial<Settings>) => {
 
 export const resetCustomAppearance = () =>
   updateSettings({
-    theme: DEFAULT_SETTINGS.theme,
-    themeChosen: undefined,
     customThemeColor: undefined,
     seekHandle: { ...DEFAULT_SETTINGS.seekHandle },
     appIcon: DEFAULT_SETTINGS.appIcon,

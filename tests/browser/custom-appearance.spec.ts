@@ -27,7 +27,25 @@ const openAppearanceTab = async (page: import('@playwright/test').Page) => {
   return custom
 }
 
-test('configures presets, WCAG-AA custom colors, emoji/icon seek handles, web app icon, and Reset to default', async ({ page, browserName }) => {
+const openSeekHandle = async (custom: import('@playwright/test').Locator) => {
+  const details = custom.locator('[data-setting-target="seek-bar-handle"]')
+  if ((await details.getAttribute('open')) === null) {
+    await details.locator('> summary').click()
+  }
+  await expect(details).toHaveAttribute('open', '')
+  return details
+}
+
+const openWebAppIcon = async (custom: import('@playwright/test').Locator) => {
+  const details = custom.locator('[data-setting-target="web-app-icon"]')
+  if ((await details.getAttribute('open')) === null) {
+    await details.locator('> summary').click()
+  }
+  await expect(details).toHaveAttribute('open', '')
+  return details
+}
+
+test('configures presets, WCAG-AA custom colors, emoji/icon seek handles, web app icon, and Reset custom appearance', async ({ page, browserName }) => {
   test.setTimeout(120_000)
   const custom = await openAppearanceTab(page)
 
@@ -70,6 +88,7 @@ test('configures presets, WCAG-AA custom colors, emoji/icon seek handles, web ap
   }
 
   // 3. Custom seek handle: Emoji then Lucide icon updates preview and Watch page knob
+  await openSeekHandle(custom)
   await custom.getByRole('tab', { name: 'Emoji' }).click()
   await custom.getByRole('button', { name: 'Rocket', exact: false }).click()
   await expect(custom.locator('[data-seek-handle="emoji"]')).toContainText('🚀')
@@ -79,6 +98,7 @@ test('configures presets, WCAG-AA custom colors, emoji/icon seek handles, web ap
   await expect(custom.locator('[data-seek-handle="icon"] svg')).toBeVisible()
 
   // 4. Mobile web app icon updates favicon & webmanifest cleanly
+  await openWebAppIcon(custom)
   await custom.getByRole('button', { name: 'Theme icon' }).click()
   await expect(page.locator('link[rel="icon"][type="image/svg+xml"]')).toHaveAttribute('href', /^data:image\/svg\+xml/)
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', /^blob:/)
@@ -104,11 +124,15 @@ test('configures presets, WCAG-AA custom colors, emoji/icon seek handles, web ap
   await page.goto('/watch?v=dQw4w9WgXcQ')
   await expect(page.locator('.scrubber [data-seek-handle="icon"] svg')).toBeVisible({ timeout: 60_000 })
 
-  // 5. Reset to default clears custom tokens, restores seek handle & original favicon/manifest
+  // 5. Reset custom appearance clears custom tokens, restores seek handle & original favicon/manifest while keeping Mode
   await openAppearanceTab(page)
-  await page.locator('#custom-appearance').getByRole('button', { name: 'Reset to default' }).click()
+  const resetAppearance = page.locator('#custom-appearance')
+  await resetAppearance.getByRole('button', { name: 'Reset custom appearance' }).click()
   const clearedAccent = await page.evaluate(() => document.documentElement.style.getPropertyValue('--accent'))
   expect(clearedAccent).toBe('')
+  await expect(resetAppearance.getByRole('button', { name: 'Light', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(resetAppearance.locator('[data-handle-summary]')).toHaveText('Default')
+  await expect(resetAppearance.locator('[data-icon-summary]')).toHaveText('Classic')
   await expect(page.locator('link[rel="icon"][type="image/svg+xml"]')).toHaveAttribute('href', '/favicon.svg')
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '/app.webmanifest')
 })
@@ -119,6 +143,7 @@ test('renders custom emoji and icon seek handles at rest inside Shorts stage', a
 
   const custom = await openAppearanceTab(page)
 
+  await openSeekHandle(custom)
   await custom.getByRole('tab', { name: 'Emoji' }).click()
   await custom.getByRole('button', { name: 'Rocket', exact: false }).click()
   await expect(custom.locator('[data-seek-handle="emoji"]')).toContainText('🚀')
@@ -142,6 +167,7 @@ test('renders custom emoji and icon seek handles at rest inside Shorts stage', a
   expect(emojiBox!.y + emojiBox!.height).toBeLessThanOrEqual(stageBox!.y + stageBox!.height)
 
   await openAppearanceTab(page)
+  await openSeekHandle(custom)
   await custom.getByRole('tab', { name: 'Icon' }).click()
   await custom.getByRole('button', { name: 'Star', exact: true }).click()
   await expect(custom.locator('[data-seek-handle="icon"] svg')).toBeVisible()
@@ -161,7 +187,7 @@ test('renders custom emoji and icon seek handles at rest inside Shorts stage', a
 
   // Default dot stays hidden at rest until hover
   await openAppearanceTab(page)
-  await custom.getByRole('button', { name: 'Reset to default' }).click()
+  await custom.getByRole('button', { name: 'Reset custom appearance' }).click()
   await page.goto(shortUrl)
   const defaultKnob = stage.locator('.scrubber [data-seek-handle="default"]')
   await expect(defaultKnob).toBeAttached({ timeout: 90_000 })
@@ -200,7 +226,7 @@ test('tints video card and compact card resume progress bars with the custom acc
   await expect(compactFill).toHaveCSS('background-color', expectedBrandRed)
 
   await openAppearanceTab(page)
-  await page.locator('#custom-appearance').getByRole('button', { name: 'Reset to default' }).click()
+  await page.locator('#custom-appearance').getByRole('button', { name: 'Reset custom appearance' }).click()
   await page.goto('/privacy')
   await page.evaluate(async (path) => {
     const mod = await import(path) as { mountAppearanceCards: () => void }
@@ -250,7 +276,7 @@ test('adapts inline SVG header logo colors to the selected custom accent with WC
     if (mode === 'Dark') expect(triangleFill).toBe('rgb(15, 15, 15)')
   }
 
-  await custom.getByRole('button', { name: 'Reset to default' }).click()
+  await custom.getByRole('button', { name: 'Reset custom appearance' }).click()
   await expect(pill).toHaveCSS('fill', 'rgb(255, 0, 0)')
   await expect(playTriangle).toHaveCSS('fill', 'rgb(255, 255, 255)')
   await expect(chevron).toHaveCSS('stroke', 'rgb(255, 255, 255)')
@@ -300,7 +326,7 @@ test('adapts settings accent preview player to light, dark, and live device colo
   await expect(previewMeta).toContainText('(dark)')
   expect(relativeLuminance(await previewPlayer.evaluate(el => getComputedStyle(el).backgroundColor))).toBeLessThan(0.25)
 
-  await custom.getByRole('button', { name: 'Reset to default' }).click()
+  await custom.getByRole('button', { name: 'Reset custom appearance' }).click()
 })
 
 test('refreshes the browser favicon immediately when picking a custom theme accent', async ({ page }) => {
@@ -354,6 +380,7 @@ test('refreshes the browser favicon immediately when picking a custom theme acce
   })
 
   // With no custom color, all icon modes stay aligned with the favicon and leave --brand-mark* / .preview-badge readable.
+  await openWebAppIcon(custom)
   for (const iconLabel of ['Classic icon', 'Dark icon', 'Light icon', 'Theme icon'] as const) {
     await custom.getByRole('button', { name: iconLabel, exact: true }).click()
     const aligned = await readAlignedMarks()
@@ -411,7 +438,7 @@ test('refreshes the browser favicon immediately when picking a custom theme acce
   await expect(svgIcon).toHaveAttribute('href', '/favicon.svg')
   await expect(fallbackIcon).toHaveAttribute('href', '/favicon.ico')
 
-  await custom.getByRole('button', { name: 'Reset to default', exact: true }).click()
+  await custom.getByRole('button', { name: 'Reset custom appearance', exact: true }).click()
   await expect(svgIcon).toHaveAttribute('href', '/favicon.svg')
   await expect(fallbackIcon).toHaveAttribute('href', '/favicon.ico')
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '/app.webmanifest')
@@ -529,5 +556,141 @@ test('organizes Settings into side-menu sections and previews all accent-affecte
   await expect(nav.getByRole('link', { name: 'Customization', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect(custom).toBeVisible()
 
-  await custom.getByRole('button', { name: 'Reset to default', exact: true }).click()
+  await custom.getByRole('button', { name: 'Reset custom appearance', exact: true }).click()
+})
+
+test('unifies Theme controls, validates hex without breaking preview, keeps secondary rows collapsed with summaries, and stacks cleanly at 320px', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  const main = page.getByRole('main')
+  const custom = await openAppearanceTab(page)
+
+  // Only one Theme section exists in Customization > Appearance (no separate row above tabs)
+  await expect(main.locator('[data-setting-target="theme"]')).toHaveCount(0)
+  await expect(custom.getByRole('heading', { name: 'Theme', exact: true })).toBeVisible()
+
+  // Mode, 9 palette presets (Default + 8 named presets), and Custom color picker + hex live inside Theme
+  const modeField = custom.locator('[data-setting-target="theme-mode"]')
+  for (const label of ['Device theme', 'Dark', 'Light']) {
+    await expect(modeField.getByRole('button', { name: label, exact: true })).toBeVisible()
+  }
+  const paletteField = custom.locator('[data-setting-target="theme-palette"]')
+  const expectedPresets = ['Default', 'Crimson', 'Ocean', 'Emerald', 'Amber', 'Violet', 'Rose', 'Teal', 'Cobalt']
+  await expect(paletteField.getByRole('button')).toHaveCount(9)
+  for (const label of expectedPresets) {
+    await expect(paletteField.getByRole('button', { name: label, exact: true })).toBeVisible()
+  }
+
+  // Secondary settings start collapsed showing current choices
+  const seekDetails = custom.locator('[data-setting-target="seek-bar-handle"]')
+  const iconDetails = custom.locator('[data-setting-target="web-app-icon"]')
+  await expect(seekDetails).not.toHaveAttribute('open', '')
+  await expect(iconDetails).not.toHaveAttribute('open', '')
+  await expect(seekDetails.locator('[data-handle-summary]')).toHaveText('Default')
+  await expect(iconDetails.locator('[data-icon-summary]')).toHaveText('Classic')
+
+  // Desktop 1440px: inline Live preview sits beside controls and uses sticky positioning
+  const preview = custom.locator('.appearance-preview')
+  const controls = custom.locator('.appearance-controls')
+  const [desktopPreviewBox, desktopControlsBox] = [await preview.boundingBox(), await controls.boundingBox()]
+  expect(desktopPreviewBox).toBeTruthy()
+  expect(desktopControlsBox).toBeTruthy()
+  expect(desktopPreviewBox!.x).toBeGreaterThan(desktopControlsBox!.x)
+  await expect(preview).toHaveCSS('position', 'sticky')
+
+  // Narrow 320px: preview stacks above controls with zero horizontal overflow
+  await page.setViewportSize({ width: 320, height: 740 })
+  const [narrowPreviewBox, narrowControlsBox] = [await preview.boundingBox(), await controls.boundingBox()]
+  expect(narrowPreviewBox).toBeTruthy()
+  expect(narrowControlsBox).toBeTruthy()
+  expect(narrowPreviewBox!.y + narrowPreviewBox!.height).toBeLessThanOrEqual(narrowControlsBox!.y + 2)
+  await expect.poll(() =>
+    page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+  ).toBe(true)
+  await page.setViewportSize({ width: 1440, height: 900 })
+
+  // Custom color picker and hex input sync; invalid hex leaves last valid preview color intact and Escape reverts
+  await custom.getByRole('button', { name: 'Light', exact: true }).click()
+  const picker = custom.getByLabel('Custom primary color picker', { exact: true })
+  const hexInput = custom.getByLabel('Custom primary color hex', { exact: true })
+  await picker.fill('#2563eb')
+  await expect(hexInput).toHaveValue('#2563EB')
+  await expect(paletteField.getByRole('button', { name: 'Ocean', exact: true })).toHaveAttribute('aria-pressed', 'true')
+
+  await hexInput.fill('#9333EA')
+  await hexInput.press('Enter')
+  await expect(picker).toHaveValue('#9333ea')
+  await expect(custom.locator('[data-custom-label]')).toContainText('Custom color (Selected)')
+  const validAccentBeforeError = await custom.locator('.preview-cta').evaluate(el => getComputedStyle(el).backgroundColor)
+
+  await hexInput.fill('#12Z')
+  await expect(hexInput).toHaveAttribute('aria-invalid', 'true')
+  await expect(custom.locator('#appearance-color-error')).toBeVisible()
+  await expect(custom.locator('.preview-meta')).toContainText('Custom (#9333EA)')
+  expect(await custom.locator('.preview-cta').evaluate(el => getComputedStyle(el).backgroundColor)).toBe(validAccentBeforeError)
+
+  await hexInput.press('Escape')
+  await expect(hexInput).toHaveValue('#9333EA')
+  await expect(hexInput).not.toHaveAttribute('aria-invalid', 'true')
+  await expect(custom.locator('#appearance-color-error')).toHaveCount(0)
+
+  // Keyboard toggle opens Seek bar handle & Web app icon disclosures and collapsed summaries reflect selections
+  const seekSummary = seekDetails.locator('> summary')
+  await seekSummary.focus()
+  await seekSummary.press('Enter')
+  await expect(seekDetails).toHaveAttribute('open', '')
+  await custom.getByRole('tab', { name: 'Emoji', exact: true }).click()
+  await custom.getByRole('button', { name: 'Rocket', exact: true }).click()
+  await expect(seekDetails.locator('[data-handle-summary]')).toHaveText('Emoji (🚀)')
+  await seekSummary.click()
+  await expect(seekDetails).not.toHaveAttribute('open', '')
+  await expect(seekDetails.locator('[data-handle-summary]')).toHaveText('Emoji (🚀)')
+
+  const iconSummary = iconDetails.locator('> summary')
+  await iconSummary.focus()
+  await iconSummary.press('Space')
+  await expect(iconDetails).toHaveAttribute('open', '')
+  await custom.getByRole('button', { name: 'Theme icon', exact: true }).click()
+  await expect(iconDetails.locator('[data-icon-summary]')).toHaveText('Theme')
+  await expect(custom.locator('[data-preview-icon-label]')).toHaveText('Theme')
+  await iconSummary.click()
+  await expect(iconDetails).not.toHaveAttribute('open', '')
+  await expect(iconDetails.locator('[data-icon-summary]')).toHaveText('Theme')
+
+  // Reset custom appearance keeps Light mode while resetting color, handle, and app icon; Undo restores them
+  await custom.getByRole('button', { name: 'Reset custom appearance', exact: true }).click()
+  await expect(modeField.getByRole('button', { name: 'Light', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(paletteField.getByRole('button', { name: 'Default', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(seekDetails.locator('[data-handle-summary]')).toHaveText('Default')
+  await expect(iconDetails.locator('[data-icon-summary]')).toHaveText('Classic')
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(hexInput).toHaveValue('#9333EA')
+  await expect(seekDetails.locator('[data-handle-summary]')).toHaveText('Emoji (🚀)')
+  await expect(iconDetails.locator('[data-icon-summary]')).toHaveText('Theme')
+})
+
+test('hydrates saved custom appearance settings immediately into Theme controls, collapsed summaries, and preview', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('yt-client:settings', JSON.stringify({
+      theme: 'light',
+      themeChosen: true,
+      customThemeColor: '#10b981',
+      seekHandle: { kind: 'emoji', value: '🚀' },
+      appIcon: 'theme',
+      appIconChosen: true,
+    }))
+  })
+
+  await page.goto('/settings?section=customization')
+  const custom = page.locator('#custom-appearance')
+  await expect(custom).toBeVisible()
+
+  await expect(custom.getByRole('button', { name: 'Light', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(custom.getByRole('button', { name: 'Emerald', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(custom.getByLabel('Custom primary color hex', { exact: true })).toHaveValue('#10B981')
+  await expect(custom.locator('.preview-meta')).toContainText('Emerald (light)')
+  await expect(custom.locator('[data-seek-handle="emoji"]')).toContainText('🚀')
+  await expect(custom.locator('[data-preview-icon-label]')).toHaveText('Theme')
+  await expect(custom.locator('[data-handle-summary]')).toHaveText('Emoji (🚀)')
+  await expect(custom.locator('[data-icon-summary]')).toHaveText('Theme')
 })

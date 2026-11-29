@@ -46,6 +46,7 @@ test('reworked YouTube emoji picker works with channel tabs, skin tones, setting
   expect(picked).toEqual(['👍🏽', ':party: '])
 
   const customAppearance = root.locator('#custom-appearance')
+  await customAppearance.locator('[data-setting-target="seek-bar-handle"] > summary').click()
   await customAppearance.getByRole('tab', { name: 'Emoji', exact: true }).click()
   const inlineGroup = customAppearance.getByRole('group', { name: 'Seek handle emojis', exact: true })
   await expect(inlineGroup.getByRole('searchbox', { name: 'Search emoji', exact: true })).toBeVisible()

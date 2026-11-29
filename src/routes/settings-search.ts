@@ -147,7 +147,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     tab: 'appearance',
     breadcrumb: 'Customization > Appearance',
     keywords: ['seek', 'handle', 'knob', 'scrubber', 'emoji', 'icon', 'thumb', 'progress'],
-    targetSelector: '[data-setting-target="seek-bar-handle"] [role="tab"]',
+    targetSelector: '[data-setting-target="seek-bar-handle"] > summary',
   },
   {
     id: 'web-app-icon',
@@ -156,7 +156,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     tab: 'appearance',
     breadcrumb: 'Customization > Appearance',
     keywords: ['icon', 'app icon', 'logo', 'favicon', 'pwa', 'badge'],
-    targetSelector: '[data-setting-target="web-app-icon"] button',
+    targetSelector: '[data-setting-target="web-app-icon"] > summary',
   },
   {
     id: 'reset-custom-appearance',
