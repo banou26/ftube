@@ -620,6 +620,20 @@ test('unifies Theme controls, validates hex without breaking preview, keeps seco
   await expect(hexInput).toHaveValue('#2563EB')
   await expect(paletteField.getByRole('button', { name: 'Ocean', exact: true })).toHaveAttribute('aria-pressed', 'true')
 
+  // Sequential key-by-key typing from Default completes 6-digit hex without 3-char shorthand hijacking at #256; Enter commits 3-digit shorthand
+  await paletteField.getByRole('button', { name: 'Default', exact: true }).click()
+  await hexInput.clear()
+  await hexInput.pressSequentially('#2563eb')
+  await expect(hexInput).toHaveValue('#2563EB')
+  await expect(picker).toHaveValue('#2563eb')
+  await expect(paletteField.getByRole('button', { name: 'Ocean', exact: true })).toHaveAttribute('aria-pressed', 'true')
+
+  await hexInput.clear()
+  await hexInput.pressSequentially('#0f8')
+  await hexInput.press('Enter')
+  await expect(hexInput).toHaveValue('#00FF88')
+  await expect(picker).toHaveValue('#00ff88')
+
   await hexInput.fill('#9333EA')
   await hexInput.press('Enter')
   await expect(picker).toHaveValue('#9333ea')

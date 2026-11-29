@@ -4,7 +4,7 @@ import type { SeekHandle, SeekIconCategory, SeekIconName } from '../theme/seek-h
 
 import { css } from '@emotion/react'
 import { Bell, Check, ChevronDown, Home, Play, Search } from 'lucide-react'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { SeekKnob } from '../player/seek-knob'
 import { resetCustomAppearance } from '../settings'
@@ -751,7 +751,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
     return () => query.removeEventListener('change', sync)
   }, [])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setHexDraft(formatDisplayHex(settings.customThemeColor))
     setInvalidHex(false)
     hexDirtyRef.current = false
@@ -813,6 +813,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
       if (normalized) {
         hexDirtyRef.current = false
         setInvalidHex(false)
+        setHexDraft(normalized.toUpperCase())
         if (normalized !== activeColor) onUpdate({ customThemeColor: normalized })
         return
       }
@@ -1040,10 +1041,6 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
                       const normalized = normalizeHexColor(event.currentTarget.value)
                       if (normalized && normalized !== activeColor) applyColorChoice(normalized)
                     }}
-                    onChange={(event: TargetedEvent<HTMLInputElement>) => {
-                      const normalized = normalizeHexColor(event.currentTarget.value)
-                      if (normalized && normalized !== activeColor) applyColorChoice(normalized)
-                    }}
                   />
                   <input
                     id='appearance-custom-hex'
@@ -1059,7 +1056,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
                     spellcheck={false}
                     value={hexDraft}
                     onInput={(event: TargetedEvent<HTMLInputElement>) => handleHexTyping(event.currentTarget.value)}
-                    onChange={(event: TargetedEvent<HTMLInputElement>) => commitHex(event.currentTarget.value)}
+                    onBlur={(event: TargetedEvent<HTMLInputElement>) => commitHex(event.currentTarget.value)}
                     onKeyDown={onHexKeyDown}
                   />
                 </div>

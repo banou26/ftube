@@ -526,7 +526,7 @@ export const HoverPreview = (
   { videoId, href, thumbnail, playerParams, carryTime = true, linkState, immediate = false, onFail }: {
     videoId: string
     href: string
-    thumbnail?: string
+    thumbnail?: string | null
     playerParams?: string
     carryTime?: boolean
     linkState?: unknown

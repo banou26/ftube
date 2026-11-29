@@ -752,6 +752,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
 
   const containerRef = useRef<HTMLElement>(null)
   const previewGearRef = useRef<HTMLDivElement>(null)
+  const previewGearBtnRef = useRef<HTMLButtonElement>(null)
   const pendingFocusRef = useRef<PendingFocus | null>(null)
   const layoutRef = useRef(layout)
   layoutRef.current = layout
@@ -787,10 +788,11 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
       setPreviewGearOpen(false)
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation()
-        setPreviewGearOpen(false)
-      }
+      if (event.key !== 'Escape') return
+      const inside = Boolean(document.activeElement && previewGearRef.current?.contains(document.activeElement))
+      event.stopPropagation()
+      setPreviewGearOpen(false)
+      if (inside) previewGearBtnRef.current?.focus()
     }
     document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown, true)
@@ -975,6 +977,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
       return (
         <div key={id} className='preview-settings' ref={previewGearRef}>
           <button
+            ref={previewGearBtnRef}
             type='button'
             className='preview-pill preview-gear-btn'
             data-preview-control={id}
