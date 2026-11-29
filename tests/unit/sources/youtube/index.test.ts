@@ -2870,6 +2870,7 @@ describe('youtube source', () => {
           { title: 'Comments', style: 'COMPACT_LINK_STYLE_TYPE_HISTORY_MY_ACTIVITY_LINK', endpoint: { payload: { url: 'https://myactivity.google.com/product/youtube_comments?hl=en&utm_medium=web&utm_source=youtube' } } },
           { title: 'Posts', style: 'COMPACT_LINK_STYLE_TYPE_HISTORY_MY_ACTIVITY_LINK', endpoint: { payload: { url: 'https://myactivity.google.com/product/youtube_posts_activity?hl=en&utm_medium=web&utm_source=youtube' } } },
           { title: 'Live chat', style: 'COMPACT_LINK_STYLE_TYPE_HISTORY_MY_ACTIVITY_LINK', endpoint: { payload: { url: 'https://myactivity.google.com/product/youtube_live_chat?hl=en&utm_medium=web&utm_source=youtube' } } },
+          { title: 'Unrelated Link', type: 'CompactLink', endpoint: { payload: { url: 'https://www.youtube.com/feed/trending' } } },
           { title: 'Unsafe', style: 'COMPACT_LINK_STYLE_TYPE_HISTORY_MY_ACTIVITY_LINK', endpoint: { payload: { url: 'javascript:alert(1)' } } },
         ],
       },

@@ -157,6 +157,7 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
   window.__watchHarness = controller
 
   const isSignedIn = options.signedIn !== false
+  let currentHype = options.hype ? { ...options.hype } : undefined
   const source = {
     session: async () => (isSignedIn
       ? { signedIn: true, name: 'Viewer', handle: '@viewer', accounts: [] }
@@ -201,7 +202,7 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
       chapters: [],
       heatmap: [],
       cardTeasers: [],
-      hype: options.hype,
+      hype: currentHype,
     }),
     hypeInfo: async () => {
       controller.hypeInfoCalls += 1
@@ -210,8 +211,8 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
     hypeVideo: async (id: string) => {
       controller.hypeVideoCalls += 1
       if (!isSignedIn) throw new Error('sign in to hype a video')
-      if (!options.hype?.canHype) throw new Error('youtube: this video cannot be hyped')
-      return options.hypeAwardResult ?? {
+      if (!currentHype?.canHype) throw new Error('youtube: this video cannot be hyped')
+      const result = options.hypeAwardResult ?? {
         videoId: id,
         pointsText: '120 hype points',
         exactPointsText: '120',
@@ -219,6 +220,13 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
         remainingText: 'You can hype 2 more times this week',
         canHypeAgain: true,
       }
+      currentHype = {
+        ...currentHype,
+        ...(result.pointsText !== undefined ? { pointsText: result.pointsText } : {}),
+        ...(result.exactPointsText !== undefined ? { exactPointsText: result.exactPointsText } : {}),
+        ...(result.infoPanel ? { infoPanel: result.infoPanel } : {}),
+      }
+      return result
     },
     liveChat: async (_id: string, cursor?: string) => {
       if (!cursor) {

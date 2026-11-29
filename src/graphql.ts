@@ -119,7 +119,10 @@ export const createCache = () => cacheExchange({
       },
       clearHistory: (_result, _args, cache) => invalidateQueryField(cache, 'history', () => true),
       setHistoryPaused: (_result, _args, cache) => invalidateQueryField(cache, 'history', (args) => args.cursor == null),
-      hypeVideo: (_result, _args, cache) => invalidateQueryField(cache, 'hypeInfo', () => true),
+      hypeVideo: (_result, args, cache) => {
+        invalidateQueryField(cache, 'hypeInfo', () => true)
+        invalidateQueryField(cache, 'watch', (fieldArgs) => fieldArgs.id === args.videoId)
+      },
       dismissNotifications: (_result, _args, cache) => {
         invalidateQueryField(cache, 'notifications', () => true)
         invalidateQueryField(cache, 'unseenNotificationCount', () => true)

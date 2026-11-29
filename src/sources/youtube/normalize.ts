@@ -2292,12 +2292,11 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
         ),
       }
     : undefined
-  const nonHypeSuperTitle = primary?.super_title_link
-    ? {
-        ...primary.super_title_link,
-        runs: primary.super_title_link.runs?.filter((run) => !isHypeSuperTitleRun(run)),
-      }
-    : undefined
+  const superTitleRuns = primary?.super_title_link?.runs
+  const keptSuperTitleRuns = superTitleRuns?.filter((run) => !isHypeSuperTitleRun(run))
+  const nonHypeSuperTitle = superTitleRuns
+    ? (keptSuperTitleRuns && keptSuperTitleRuns.length > 0 ? { runs: keptSuperTitleRuns } : undefined)
+    : primary?.super_title_link
   const { hype } = extractWatchHype(input, id, resolvedChannel?.id ?? author?.id)
   return {
     id,

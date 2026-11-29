@@ -269,6 +269,31 @@ describe('extractWatchHype & normalizeWatchMeta', () => {
         params: encodeHypeInfoParams('2CyaewxXnSw', 'UCranked1111111111111111'),
       },
     })
+
+    // Ranked-only superTitleLink (no hashtags alongside #1 hyped) must never leak "#1 hyped" into hashtags.
+    const rawRankedOnly = {
+      contents: {
+        twoColumnWatchNextResults: {
+          results: {
+            results: {
+              contents: [{
+                videoPrimaryInfoRenderer: {
+                  title: { runs: [{ text: 'Top Hyped Only' }] },
+                  superTitleLink: {
+                    runs: [
+                      { text: '#1 hyped', navigationEndpoint: { browseEndpoint: { browseId: 'FEhype_leaderboard' } } },
+                    ],
+                  },
+                },
+              }],
+            },
+          },
+        },
+      },
+    }
+    const metaRankedOnly = normalizeWatchMeta(Parser.parseResponse(rawRankedOnly as never), '2CyaewxXnSw')
+    expect(metaRankedOnly?.hashtags).toEqual([])
+    expect(metaRankedOnly?.hype?.rankText).toBe('#1 hyped')
   })
 })
 

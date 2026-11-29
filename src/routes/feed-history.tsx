@@ -132,9 +132,75 @@ const style = css`
   .history-rail {
     display: flex;
     flex-direction: column;
-    gap: 1.2rem;
+    gap: 0.8rem;
     min-width: 0;
-    margin-bottom: 0.8rem;
+    margin-bottom: 0.4rem;
+  }
+
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.2rem 1.6rem;
+    margin-bottom: 2rem;
+  }
+
+  .heading {
+    margin: 0;
+    font-size: 2rem;
+    font-weight: 700;
+    line-height: 2.8rem;
+    color: var(--text-primary);
+  }
+
+  .rail-actions {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.6rem;
+  }
+
+  .rail-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    width: auto;
+    min-height: 3.4rem;
+    padding: 0 1rem;
+    border: none;
+    border-radius: 0.8rem;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 1.3rem;
+    font-weight: 500;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .rail-action svg {
+    flex: none;
+  }
+
+  .rail-action:hover:not(:disabled) {
+    background: var(--bg-hover);
+  }
+
+  .rail-action:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+
+  .activity-links {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.2rem 0.4rem;
+    padding-left: 0;
   }
 
   @media (min-width: 960px) {
@@ -160,71 +226,31 @@ const style = css`
       grid-row: 1 / span 2;
       position: sticky;
       top: calc(var(--header-height) + 2.4rem);
+      gap: 1.2rem;
       margin-bottom: 0;
       padding-top: 0.4rem;
     }
-  }
 
-  .head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1.2rem 1.6rem;
-    margin-bottom: 2rem;
-  }
+    .rail-actions {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0.4rem;
+    }
 
-  .heading {
-    margin: 0;
-    font-size: 2rem;
-    font-weight: 700;
-    line-height: 2.8rem;
-    color: var(--text-primary);
-  }
+    .rail-action {
+      width: 100%;
+      min-height: 4rem;
+      padding: 0 1.2rem;
+      gap: 1.2rem;
+      font-size: 1.4rem;
+    }
 
-  .rail-actions {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-  }
-
-  .rail-action {
-    display: flex;
-    align-items: center;
-    gap: 1.2rem;
-    width: 100%;
-    min-height: 4rem;
-    padding: 0 1.2rem;
-    border: none;
-    border-radius: 0.8rem;
-    background: transparent;
-    color: var(--text-primary);
-    font-size: 1.4rem;
-    font-weight: 500;
-    text-align: left;
-    text-decoration: none;
-    cursor: pointer;
-    transition: background 0.15s ease;
-  }
-
-  .rail-action svg {
-    flex: none;
-  }
-
-  .rail-action:hover:not(:disabled) {
-    background: var(--bg-hover);
-  }
-
-  .rail-action:disabled {
-    cursor: default;
-    opacity: 0.6;
-  }
-
-  .activity-links {
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-    padding-left: 4.2rem;
+    .activity-links {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.2rem;
+      padding-left: 4.2rem;
+    }
   }
 
   .activity-link {
@@ -914,7 +940,7 @@ const HistoryFeedPage = () => {
           {page && !fetching && !error && sections.length === 0 && (!hasFilter || stalled || !cursor)
             ? (
               <div className='prompt'>
-                <h2>{hasFilter ? 'No matching videos' : isPaused ? 'Watch history is paused' : 'Nothing watched yet'}</h2>
+                <h2>{hasFilter ? 'No matching videos' : 'Nothing watched yet'}</h2>
               </div>
             )
             : undefined}

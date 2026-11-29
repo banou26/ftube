@@ -100,7 +100,7 @@ const extractHistoryActions = (feed: SectionedFeed) => {
       manageUrl = url
       continue
     }
-    if (item.style === 'COMPACT_LINK_STYLE_TYPE_HISTORY_MY_ACTIVITY_LINK' || item.type === 'CompactLink') {
+    if (item.style === 'COMPACT_LINK_STYLE_TYPE_HISTORY_MY_ACTIVITY_LINK') {
       const label = readHistoryActionLabel(item.title ?? item.text)
       if (label) activityLinks.push({ label, url })
     }
