@@ -76,10 +76,19 @@ describe('player control layout', () => {
     expect(stepped.left.filter(id => id !== 'volume')).toEqual(['next', 'play', 'time', 'chapter'])
     expect(stepped.hidden).toEqual(['volume'])
 
-    // Restoring Volume still places it on the left side after Next/Play
+    // Restoring Volume still places it on the left side in its preserved stored slot
     const restoredStep = toggleBarControlVisibility(stepped, 'volume')
-    expect(restoredStep.left).toContain('volume')
+    expect(restoredStep.left).toEqual(['next', 'play', 'volume', 'time', 'chapter'])
     expect(restoredStep.hidden).toEqual([])
+
+    // When a visible neighbor before a hidden control moves past it, restoring places the hidden
+    // control relative to the next visible neighbor left in place (['play', H:'next', 'volume'] -> step 'play' down)
+    const middleHidden = toggleBarControlVisibility(
+      { left: ['play', 'next', 'volume'], right: ['time', 'chapter', 'autoplay', 'captions', 'settings', 'pip', 'theater', 'fullscreen'], hidden: [] },
+      'next',
+    )
+    const swapped = moveVisibleBarControlByStep(middleHidden, 'play', 1)
+    expect(toggleBarControlVisibility(swapped, 'next').left).toEqual(['next', 'volume', 'play'])
 
     // Moving Settings onto the left side at visible index 2 skips hidden Volume and restores cleanly
     const crossMoved = moveVisibleBarControlToSide(withHidden, 'settings', 'left', 2)

@@ -152,8 +152,9 @@ test('customizes controls via row menus, mouse drag, Add a control restore, coll
   expect(await readListIds(section, 'left')).toEqual(['play', 'volume', 'chapter', 'time'])
   expect(await readPreviewIds(section, 'left')).toEqual(['play', 'volume', 'chapter', 'time'])
 
-  // Move Volume to right side via row menu
+  // Move Volume to right side via row menu and confirm focus follows the trigger across sides
   await runRowAction(page, section, 'Volume', 'Move to right')
+  await expect(section.locator('[data-action-trigger="volume"]')).toBeFocused()
   expect(await readListIds(section, 'left')).toEqual(['play', 'chapter', 'time'])
   expect(await readListIds(section, 'right')).toEqual(['captions', 'settings', 'pip', 'fullscreen', 'volume'])
 
@@ -353,9 +354,10 @@ test('reveals inline reorder buttons only when Full keyboard navigation is on an
   const nextUp = keyboardSection.getByRole('button', { name: 'Move Next up', exact: true })
   const nextDown = keyboardSection.getByRole('button', { name: 'Move Next down', exact: true })
 
-  // Hidden until a control row has focus-within
+  // Drag handles skip keyboard tab order; inline arrows stay hidden until row action trigger is focused
+  await expect(nextRow.locator('[data-drag-handle="next"]')).toHaveAttribute('tabindex', '-1')
   await expect(nextUp).toBeHidden()
-  await nextRow.locator('[data-drag-handle="next"]').focus()
+  await nextRow.locator('[data-action-trigger="next"]').focus()
   await expect(nextUp).toBeVisible()
   await expect(nextDown).toBeVisible()
 

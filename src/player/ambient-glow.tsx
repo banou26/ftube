@@ -183,16 +183,25 @@ const syncWatchScrollTracking = () => {
     return
   }
   const stage = watchAmbientStage
-  const sync = () => setWatchScrollSuppressed(measureWatchScrollSuppressed())
+  let rafId = 0
+  const sync = () => {
+    rafId = 0
+    setWatchScrollSuppressed(measureWatchScrollSuppressed())
+  }
+  const scheduleSync = () => {
+    if (rafId !== 0) return
+    rafId = requestAnimationFrame(sync)
+  }
   sync()
-  const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : undefined
+  const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleSync) : undefined
   observer?.observe(stage)
-  window.addEventListener('scroll', sync, { passive: true })
-  window.addEventListener('resize', sync, { passive: true })
+  window.addEventListener('scroll', scheduleSync, { passive: true })
+  window.addEventListener('resize', scheduleSync, { passive: true })
   stopWatchScrollTracking = () => {
+    if (rafId !== 0) cancelAnimationFrame(rafId)
     observer?.disconnect()
-    window.removeEventListener('scroll', sync)
-    window.removeEventListener('resize', sync)
+    window.removeEventListener('scroll', scheduleSync)
+    window.removeEventListener('resize', scheduleSync)
   }
 }
 
@@ -209,7 +218,7 @@ export const registerWatchAmbientStage = (stage: HTMLElement | null): (() => voi
 
 /** Subscribes to whether the Watch player has scrolled past half its height when watch scroll tracking is enabled. */
 export const useWatchAmbientScrollSuppressed = (active: boolean): boolean => {
-  const [suppressed, setSuppressed] = useState(() => (active ? measureWatchScrollSuppressed() : false))
+  const [suppressed, setSuppressed] = useState(false)
 
   useEffect(() => {
     if (!active) {

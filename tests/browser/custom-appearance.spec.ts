@@ -608,10 +608,14 @@ test('unifies Theme controls, validates hex without breaking preview, keeps seco
   ).toBe(true)
   await page.setViewportSize({ width: 1440, height: 900 })
 
-  // Custom color picker and hex input sync; invalid hex leaves last valid preview color intact and Escape reverts
+  // Pressing Enter on an untouched Default hex field leaves Default selected instead of switching to Crimson
   await custom.getByRole('button', { name: 'Light', exact: true }).click()
   const picker = custom.getByLabel('Custom primary color picker', { exact: true })
   const hexInput = custom.getByLabel('Custom primary color hex', { exact: true })
+  await hexInput.press('Enter')
+  await expect(paletteField.getByRole('button', { name: 'Default', exact: true })).toHaveAttribute('aria-pressed', 'true')
+
+  // Custom color picker and hex input sync; invalid hex leaves last valid preview color intact and Escape reverts
   await picker.fill('#2563eb')
   await expect(hexInput).toHaveValue('#2563EB')
   await expect(paletteField.getByRole('button', { name: 'Ocean', exact: true })).toHaveAttribute('aria-pressed', 'true')

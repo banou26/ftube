@@ -39,7 +39,6 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import {
-  cloneDefaultPlayerBarLayout,
   isBarControlVisible,
   moveVisibleBarControlByStep,
   moveVisibleBarControlToSide,
@@ -48,7 +47,7 @@ import {
   toggleBarControlVisibility,
   toggleSettingsMenuItem,
 } from '../player/control-layout'
-import { DEFAULT_SETTINGS } from '../settings'
+import { resetPlayerCustomization } from '../settings'
 import { showUndoableToast } from '../undo'
 import { Menu, MenuItem, MenuSeparator } from './ui/menu'
 
@@ -405,6 +404,7 @@ const style = css`
   }
 
   .drag-handle {
+    order: 0;
     cursor: grab;
     touch-action: none;
     user-select: none;
@@ -443,6 +443,7 @@ const style = css`
     align-items: center;
     gap: 0.2rem;
     flex: none;
+    order: 1;
   }
 
   &[data-keyboard-mode='true'] .control-row:focus-within .reorder-buttons,
@@ -456,6 +457,7 @@ const style = css`
     gap: 0.9rem;
     flex: 1 1 auto;
     min-width: 0;
+    order: 0;
     font-size: 1.4rem;
     color: var(--text-primary);
   }
@@ -474,6 +476,7 @@ const style = css`
 
   .row-menu-wrap {
     flex: none;
+    order: 2;
   }
 
   .add-controls {
@@ -679,10 +682,10 @@ type DropTarget = {
   edge?: 'before' | 'after'
 }
 
-type PendingFocus = {
-  id: PlayerBarControlId
-  dir: 'up' | 'down'
-}
+type PendingFocus =
+  | { kind: 'inline', id: PlayerBarControlId, dir: 'up' | 'down' }
+  | { kind: 'trigger', id: PlayerBarControlId }
+  | { kind: 'add-controls' }
 
 type Props = {
   settings: Settings
@@ -750,7 +753,6 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
   const containerRef = useRef<HTMLElement>(null)
   const previewGearRef = useRef<HTMLDivElement>(null)
   const pendingFocusRef = useRef<PendingFocus | null>(null)
-  const hideFocusRef = useRef(false)
   const layoutRef = useRef(layout)
   layoutRef.current = layout
   const cleanupDragRef = useRef<(() => void) | null>(null)
@@ -791,10 +793,10 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
       }
     }
     window.addEventListener('pointerdown', onPointerDown)
-    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keydown', onKeyDown, true)
     return () => {
       window.removeEventListener('pointerdown', onPointerDown)
-      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keydown', onKeyDown, true)
     }
   }, [previewGearOpen])
 
@@ -803,16 +805,21 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
   }, [])
 
   useLayoutEffect(() => {
-    if (hideFocusRef.current) {
-      hideFocusRef.current = false
-      const summary = containerRef.current?.querySelector<HTMLElement>('[data-add-controls] > summary')
-      summary?.focus()
-    }
     const pending = pendingFocusRef.current
     if (!pending) return
     pendingFocusRef.current = null
-    const row = containerRef.current?.querySelector<HTMLElement>(`[data-bar-control-row="${pending.id}"]`)
+    const container = containerRef.current
+    if (!container) return
+    if (pending.kind === 'add-controls') {
+      container.querySelector<HTMLElement>('[data-add-controls] > summary')?.focus()
+      return
+    }
+    const row = container.querySelector<HTMLElement>(`[data-bar-control-row="${pending.id}"]`)
     if (!row) return
+    if (pending.kind === 'trigger') {
+      row.querySelector<HTMLButtonElement>(`[data-action-trigger="${pending.id}"]`)?.focus()
+      return
+    }
     const primary = row.querySelector<HTMLButtonElement>(`[data-inline-move="${pending.dir}"]`)
     if (primary && !primary.disabled) {
       primary.focus()
@@ -919,22 +926,27 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
   }
 
   const moveByStep = (id: PlayerBarControlId, delta: -1 | 1, fromInlineArrow: boolean) => {
+    const nextLayout = moveVisibleBarControlByStep(layout, id, delta)
+    if (nextLayout === layout) return
     if (fromInlineArrow) {
-      pendingFocusRef.current = { id, dir: delta === -1 ? 'up' : 'down' }
+      pendingFocusRef.current = { kind: 'inline', id, dir: delta === -1 ? 'up' : 'down' }
       containerRef.current?.querySelector<HTMLElement>(`[data-bar-control-row="${id}"]`)?.setAttribute('data-retain-focus', 'true')
+    } else {
+      pendingFocusRef.current = { kind: 'trigger', id }
     }
-    onUpdate({ playerBarLayout: moveVisibleBarControlByStep(layout, id, delta) })
+    onUpdate({ playerBarLayout: nextLayout })
     setAnnouncement(`Moved ${PLAYER_BAR_CONTROL_META[id].label} ${delta === -1 ? 'up' : 'down'}.`)
   }
 
   const moveToOtherSide = (id: PlayerBarControlId, otherSide: PlayerBarSide) => {
     const sideLabel = otherSide === 'left' ? 'Left side' : 'Right side'
+    pendingFocusRef.current = { kind: 'trigger', id }
     onUpdate({ playerBarLayout: moveVisibleBarControlToSide(layout, id, otherSide) })
     setAnnouncement(`Moved ${PLAYER_BAR_CONTROL_META[id].label} to ${sideLabel}.`)
   }
 
   const hideControl = (id: PlayerBarControlId) => {
-    hideFocusRef.current = true
+    pendingFocusRef.current = { kind: 'add-controls' }
     onUpdate({ playerBarLayout: toggleBarControlVisibility(layout, id) })
     setAnnouncement(`Hid ${PLAYER_BAR_CONTROL_META[id].label} from player bar.`)
   }
@@ -1022,13 +1034,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
       showMostReplayed: settings.showMostReplayed,
       showFullscreenActions: settings.showFullscreenActions,
     }
-    onUpdate({
-      playerBarLayout: cloneDefaultPlayerBarLayout(),
-      playerMenuHidden: [],
-      showPlayerCustomizeShortcut: DEFAULT_SETTINGS.showPlayerCustomizeShortcut,
-      showMostReplayed: DEFAULT_SETTINGS.showMostReplayed,
-      showFullscreenActions: DEFAULT_SETTINGS.showFullscreenActions,
-    })
+    resetPlayerCustomization()
     setPreviewGearOpen(false)
     setAnnouncement('Reset player settings to defaults.')
     showUndoableToast('Player settings reset to default', {
@@ -1146,6 +1152,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
                         >
                           <button
                             type='button'
+                            tabIndex={-1}
                             className='drag-handle'
                             data-drag-handle={id}
                             aria-label={`Reorder ${meta.label}`}
@@ -1158,33 +1165,6 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
                             <Icon size={16} strokeWidth={1.8} className='row-icon' aria-hidden='true' />
                             <span className='row-label'>{meta.label}</span>
                           </div>
-
-                          {settings.keyboardNavigation
-                            ? (
-                              <div className='reorder-buttons'>
-                                <button
-                                  type='button'
-                                  className='inline-move-btn'
-                                  data-inline-move='up'
-                                  aria-label={`Move ${meta.label} up`}
-                                  disabled={index === 0}
-                                  onClick={() => moveByStep(id, -1, true)}
-                                >
-                                  <ArrowUp size={15} strokeWidth={2} aria-hidden='true' />
-                                </button>
-                                <button
-                                  type='button'
-                                  className='inline-move-btn'
-                                  data-inline-move='down'
-                                  aria-label={`Move ${meta.label} down`}
-                                  disabled={index === visibleList.length - 1}
-                                  onClick={() => moveByStep(id, 1, true)}
-                                >
-                                  <ArrowDown size={15} strokeWidth={2} aria-hidden='true' />
-                                </button>
-                              </div>
-                            )
-                            : undefined}
 
                           <Menu
                             className='row-menu-wrap'
@@ -1225,6 +1205,33 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
                               onSelect={() => hideControl(id)}
                             />
                           </Menu>
+
+                          {settings.keyboardNavigation
+                            ? (
+                              <div className='reorder-buttons'>
+                                <button
+                                  type='button'
+                                  className='inline-move-btn'
+                                  data-inline-move='up'
+                                  aria-label={`Move ${meta.label} up`}
+                                  disabled={index === 0}
+                                  onClick={() => moveByStep(id, -1, true)}
+                                >
+                                  <ArrowUp size={15} strokeWidth={2} aria-hidden='true' />
+                                </button>
+                                <button
+                                  type='button'
+                                  className='inline-move-btn'
+                                  data-inline-move='down'
+                                  aria-label={`Move ${meta.label} down`}
+                                  disabled={index === visibleList.length - 1}
+                                  onClick={() => moveByStep(id, 1, true)}
+                                >
+                                  <ArrowDown size={15} strokeWidth={2} aria-hidden='true' />
+                                </button>
+                              </div>
+                            )
+                            : undefined}
                         </div>
                       )
                     })}

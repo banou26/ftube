@@ -4,10 +4,10 @@ import type { SeekHandle, SeekIconCategory, SeekIconName } from '../theme/seek-h
 
 import { css } from '@emotion/react'
 import { Bell, Check, ChevronDown, Home, Play, Search } from 'lucide-react'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 
 import { SeekKnob } from '../player/seek-knob'
-import { resetCustomAppearance, updateSettings } from '../settings'
+import { resetCustomAppearance } from '../settings'
 import { APP_ICONS, buildAppIconDataUri } from '../theme/app-icon'
 import { normalizeHexColor, THEME_PRESETS } from '../theme/palette'
 import { filterSeekIcons, SEEK_ICON_CATEGORIES, SEEK_ICONS } from '../theme/seek-handle'
@@ -732,6 +732,7 @@ const isHexEditableDraft = (value: string) => /^#?[0-9a-f]{0,6}$/i.test(value.tr
 export const CustomAppearance = ({ settings, onUpdate }: Props) => {
   const [hexDraft, setHexDraft] = useState(() => formatDisplayHex(settings.customThemeColor))
   const [invalidHex, setInvalidHex] = useState(false)
+  const hexDirtyRef = useRef(false)
   const [handleTab, setHandleTab] = useState<HandleTab>(settings.seekHandle.kind)
   const [iconCategory, setIconCategory] = useState<SeekIconCategory | 'All'>('All')
   const [iconQuery, setIconQuery] = useState('')
@@ -753,6 +754,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
   useEffect(() => {
     setHexDraft(formatDisplayHex(settings.customThemeColor))
     setInvalidHex(false)
+    hexDirtyRef.current = false
   }, [settings.customThemeColor])
 
   useEffect(() => {
@@ -791,12 +793,14 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
   const visibleIcons = filterSeekIcons(iconQuery, iconCategory === 'All' ? undefined : iconCategory)
 
   const applyColorChoice = (color: string | undefined) => {
+    hexDirtyRef.current = false
     setInvalidHex(false)
     setHexDraft(formatDisplayHex(color))
     onUpdate({ customThemeColor: color })
   }
 
   const handleHexTyping = (raw: string) => {
+    hexDirtyRef.current = true
     setHexDraft(raw)
     const trimmed = raw.trim()
     if (!trimmed) {
@@ -808,7 +812,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
       const normalized = normalizeHexColor(`#${bare}`)
       if (normalized) {
         setInvalidHex(false)
-        onUpdate({ customThemeColor: normalized })
+        if (normalized !== activeColor) onUpdate({ customThemeColor: normalized })
         return
       }
     }
@@ -821,12 +825,17 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
       applyColorChoice(undefined)
       return
     }
+    if (!activeColor && !hexDirtyRef.current) {
+      setInvalidHex(false)
+      return
+    }
     const withHash = trimmed.startsWith('#') ? trimmed : `#${trimmed}`
     const normalized = normalizeHexColor(withHash)
     if (!normalized) {
       setInvalidHex(true)
       return
     }
+    hexDirtyRef.current = false
     setInvalidHex(false)
     setHexDraft(normalized.toUpperCase())
     if (normalized !== activeColor) onUpdate({ customThemeColor: normalized })
@@ -840,6 +849,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
     }
     if (event.key === 'Escape') {
       event.preventDefault()
+      hexDirtyRef.current = false
       setHexDraft(formatDisplayHex(activeColor))
       setInvalidHex(false)
     }
@@ -857,6 +867,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
       appIconChosen: settings.appIconChosen,
     }
     resetCustomAppearance()
+    hexDirtyRef.current = false
     setHexDraft(formatDisplayHex(undefined))
     setInvalidHex(false)
     setHandleTab('default')
@@ -864,7 +875,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
     showUndoableToast('Custom appearance reset to default', {
       label: 'Reset custom appearance',
       undo: () => {
-        updateSettings(previous)
+        onUpdate(previous)
       },
     })
   }
@@ -1026,11 +1037,11 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
                     value={colorPickerValue}
                     onInput={(event: TargetedEvent<HTMLInputElement>) => {
                       const normalized = normalizeHexColor(event.currentTarget.value)
-                      if (normalized) applyColorChoice(normalized)
+                      if (normalized && normalized !== activeColor) applyColorChoice(normalized)
                     }}
                     onChange={(event: TargetedEvent<HTMLInputElement>) => {
                       const normalized = normalizeHexColor(event.currentTarget.value)
-                      if (normalized) applyColorChoice(normalized)
+                      if (normalized && normalized !== activeColor) applyColorChoice(normalized)
                     }}
                   />
                   <input
