@@ -1,6 +1,7 @@
 import type { TargetedEvent, TargetedSubmitEvent } from 'preact'
 import type { PartyStore } from '../party'
 import type { PartyChatSettingsStore } from '../party/over-screen'
+import type { OverScreenSettings } from './over-screen-messages'
 
 import { css } from '@emotion/react'
 import { MessageCircle, Send, SlidersHorizontal, Sparkles, X } from 'lucide-react'
@@ -8,9 +9,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { party } from '../party'
 import {
-  PARTY_OVERLAY_ALIGNS,
-  PARTY_OVERLAY_MOTIONS,
-  PARTY_OVERLAY_POSITIONS,
   PARTY_PANEL_DENSITIES,
   partyChatSettings,
   partySenderLabel,
@@ -19,8 +17,8 @@ import {
 } from '../party/over-screen'
 import { chatText, MAX_CHAT_LENGTH } from '../party/protocol'
 import { useParty, usePartyMessages, usePartyPresence } from '../party/use-party'
-import { useReducedMotion } from '../player/ambient-glow'
 import { EmojiButton, insertAtCursor } from './emoji-picker'
+import { overScreenFormStyles, OverScreenSettingsForm } from './over-screen-settings-form'
 import { PartyAvatar } from './party-avatar'
 
 const style = css`
@@ -282,6 +280,8 @@ const style = css`
     gap: 1.2rem;
   }
 
+  ${overScreenFormStyles}
+
   .settings-section {
     display: flex;
     flex-direction: column;
@@ -352,13 +352,6 @@ const style = css`
     color: var(--text-secondary);
     font-variant-numeric: tabular-nums;
     font-size: 1.2rem;
-  }
-
-  .settings-note {
-    margin: 0;
-    font-size: 1.15rem;
-    line-height: 1.35;
-    color: var(--text-secondary);
   }
 
   .settings-footer {
@@ -438,7 +431,6 @@ export const PartyChat = ({
   const state = useParty(store)
   usePartyPresence(store)
   const settings = usePartyChatSettings(settingsStore)
-  const reducedMotion = useReducedMotion()
   const [open, setOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [unread, setUnread] = useState(0)
@@ -470,10 +462,11 @@ export const PartyChat = ({
     if (!active) setSettingsOpen(false)
   }, [active])
 
+  // Bubble-phase listener ensures PreviewSelect's capture-phase Escape closes only its listbox first.
   useEffect(() => {
     if (!open || !settingsOpen) return
     settingsPanelRef.current?.focus()
-    if (typeof window === 'undefined') return
+    if (typeof document === 'undefined') return
     const onEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       event.preventDefault()
@@ -481,8 +474,8 @@ export const PartyChat = ({
       setSettingsOpen(false)
       settingsBtnRef.current?.focus()
     }
-    window.addEventListener('keydown', onEscape, true)
-    return () => window.removeEventListener('keydown', onEscape, true)
+    document.addEventListener('keydown', onEscape)
+    return () => document.removeEventListener('keydown', onEscape)
   }, [open, settingsOpen])
 
   usePartyMessages((message, { self }) => {
@@ -541,11 +534,11 @@ export const PartyChat = ({
               <div className='head-actions'>
                 <button
                   type='button'
-                  className={settings.overScreenEnabled ? 'over-screen-btn active' : 'over-screen-btn'}
+                  className={settings.overScreen.enabled ? 'over-screen-btn active' : 'over-screen-btn'}
                   aria-label='Over-screen messages'
-                  aria-pressed={settings.overScreenEnabled}
+                  aria-pressed={settings.overScreen.enabled}
                   title='Show new Party chat messages over FTube'
-                  onClick={() => settingsStore.update({ overScreenEnabled: !settings.overScreenEnabled })}
+                  onClick={() => settingsStore.update({ overScreen: { enabled: !settings.overScreen.enabled } })}
                 >
                   <Sparkles size={13} strokeWidth={1.9} aria-hidden='true' />
                   <span>Over-screen</span>
@@ -618,106 +611,12 @@ export const PartyChat = ({
                 >
                   <div className='settings-body'>
                     <div className='settings-section'>
-                      <div className='settings-heading'>Over-screen overlay</div>
-                      <div className='settings-row'>
-                        <span>Position</span>
-                        <div className='seg-group' role='group' aria-label='Overlay vertical position'>
-                          {PARTY_OVERLAY_POSITIONS.map((opt) => (
-                            <button
-                              key={opt.value}
-                              type='button'
-                              className={settings.overlayPosition === opt.value ? 'seg-btn active' : 'seg-btn'}
-                              aria-pressed={settings.overlayPosition === opt.value}
-                              onClick={() => settingsStore.update({ overlayPosition: opt.value })}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <div className='settings-row'>
-                        <span>Alignment</span>
-                        <div className='seg-group' role='group' aria-label='Overlay horizontal alignment'>
-                          {PARTY_OVERLAY_ALIGNS.map((opt) => (
-                            <button
-                              key={opt.value}
-                              type='button'
-                              className={settings.overlayAlign === opt.value ? 'seg-btn active' : 'seg-btn'}
-                              aria-pressed={settings.overlayAlign === opt.value}
-                              onClick={() => settingsStore.update({ overlayAlign: opt.value })}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <label className='settings-row'>
-                        <span>Text size</span>
-                        <span className='range-wrap'>
-                          <input
-                            type='range'
-                            aria-label='Overlay text size'
-                            min={12}
-                            max={32}
-                            step={1}
-                            value={settings.overlayFontSizePx}
-                            onInput={(event: TargetedEvent<HTMLInputElement>) =>
-                              settingsStore.update({ overlayFontSizePx: Number(event.currentTarget.value) })}
-                          />
-                          <span>{`${settings.overlayFontSizePx}px`}</span>
-                        </span>
-                      </label>
-                      <label className='settings-row'>
-                        <span>Background opacity</span>
-                        <span className='range-wrap'>
-                          <input
-                            type='range'
-                            aria-label='Overlay background opacity'
-                            min={0}
-                            max={1}
-                            step={0.05}
-                            value={settings.overlayBgOpacity}
-                            onInput={(event: TargetedEvent<HTMLInputElement>) =>
-                              settingsStore.update({ overlayBgOpacity: Number(event.currentTarget.value) })}
-                          />
-                          <span>{`${Math.round(settings.overlayBgOpacity * 100)}%`}</span>
-                        </span>
-                      </label>
-                      <label className='settings-row'>
-                        <span>Display duration</span>
-                        <span className='range-wrap'>
-                          <input
-                            type='range'
-                            aria-label='Overlay display duration'
-                            min={2}
-                            max={12}
-                            step={1}
-                            value={settings.overlayDurationSec}
-                            onInput={(event: TargetedEvent<HTMLInputElement>) =>
-                              settingsStore.update({ overlayDurationSec: Number(event.currentTarget.value) })}
-                          />
-                          <span>{`${settings.overlayDurationSec}s`}</span>
-                        </span>
-                      </label>
-                      <div className='settings-row'>
-                        <span>Motion</span>
-                        <div className='seg-group' role='group' aria-label='Overlay motion'>
-                          {PARTY_OVERLAY_MOTIONS.map((opt) => (
-                            <button
-                              key={opt.value}
-                              type='button'
-                              className={settings.overlayMotion === opt.value ? 'seg-btn active' : 'seg-btn'}
-                              aria-pressed={settings.overlayMotion === opt.value}
-                              onClick={() => settingsStore.update({ overlayMotion: opt.value })}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      {reducedMotion
-                        ? <p className='settings-note'>System reduced motion is active, so overlay animations are turned off.</p>
-                        : undefined}
+                      <div className='settings-heading'>Over-screen messages</div>
+                      <OverScreenSettingsForm
+                        settings={settings.overScreen}
+                        onUpdate={(patch: Partial<OverScreenSettings>) => settingsStore.update({ overScreen: patch })}
+                        showFooter={false}
+                      />
                     </div>
                     <div className='settings-section'>
                       <div className='settings-heading'>Chat panel</div>
@@ -758,19 +657,19 @@ export const PartyChat = ({
                   <div className='settings-footer'>
                     <button
                       type='button'
-                      className='settings-action primary'
-                      aria-label='Preview sample'
-                      onClick={() => settingsStore.requestPreview()}
-                    >
-                      Preview
-                    </button>
-                    <button
-                      type='button'
                       className='settings-action'
                       aria-label='Reset to defaults'
                       onClick={() => settingsStore.reset()}
                     >
                       Reset to defaults
+                    </button>
+                    <button
+                      type='button'
+                      className='settings-action primary'
+                      aria-label='Test preview'
+                      onClick={() => settingsStore.requestPreview()}
+                    >
+                      Test preview
                     </button>
                   </div>
                 </div>

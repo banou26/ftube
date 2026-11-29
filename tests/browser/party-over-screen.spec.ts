@@ -24,6 +24,19 @@ const mount = async (
 
 const partyOverlay = (page: Page) => page.locator('[data-over-screen-overlay="true"][data-overlay-source="party"]')
 
+const pickMenuOption = async (
+  page: Page,
+  dialog: ReturnType<Page['getByRole']>,
+  label: string,
+  optionLabel: string,
+) => {
+  await dialog.getByRole('combobox', { name: label, exact: true }).click()
+  const listbox = page.getByRole('listbox', { name: label, exact: true })
+  await expect(listbox).toBeVisible()
+  await listbox.getByRole('option', { name: optionLabel, exact: true }).click()
+  await expect(listbox).toHaveCount(0)
+}
+
 test('delivers viewport overlays per viewer in a 3-participant party without affecting other viewers or YouTube live chat', async ({ context, page }) => {
   const channelName = `party-3p-${Date.now()}`
   const hostPage = page
@@ -71,7 +84,7 @@ test('delivers viewport overlays per viewer in a 3-participant party without aff
   await expect(partyOverlay(hostPage).locator('[data-overlay-item]').first()).toContainText('Loud and clear!')
   await expect(partyOverlay(guestBPage).locator('[data-overlay-item]')).toHaveCount(0)
 
-  // Toggling guest-a off sends zero room frames and leaves host's toggle untouched.
+  // Toggling guest-a off stops local overlays immediately and leaves host's toggle untouched.
   const guestPanel = guestAPage.getByRole('region', { name: 'Party chat' })
   await guestPanel.getByRole('button', { name: 'Over-screen messages', exact: true }).click()
   await expect(guestPanel.getByRole('button', { name: 'Over-screen messages', exact: true })).toHaveAttribute('aria-pressed', 'false')
@@ -82,33 +95,38 @@ test('delivers viewport overlays per viewer in a 3-participant party without aff
   await guestBPage.close()
 })
 
-test('shows overlays across scrolled viewport, navigation, miniplayer, and fullscreen while staying outside open panel and allowing click-through', async ({ page }) => {
+test('projects viewport overlays across scrolled pages, navigation, miniplayer, and fullscreen while staying beneath Party chat and clickable-through', async ({ page }) => {
   await mount(page)
   await page.getByRole('button', { name: 'Party chat', exact: true }).click()
   const panel = page.getByRole('region', { name: 'Party chat' })
   await panel.getByRole('button', { name: 'Over-screen messages', exact: true }).click()
+  await panel.getByRole('button', { name: 'Chat settings', exact: true }).click()
+  const dialog = panel.getByRole('dialog', { name: 'Chat settings' })
+  await pickMenuOption(page, dialog, 'Text animation', 'Pop in')
+  await page.keyboard.press('Escape')
 
-  // With Party chat panel AND composer open on desktop, incoming peer messages render strictly outside the panel and composer.
-  await expect(partyOverlay(page)).toBeVisible()
+  // Overlay layer stays non-interactive and stacked beneath the floating Party chat drawer.
   await page.evaluate(() => {
     window.__partyOverScreenHarness?.emitPeerChat('host-1', 'Open panel viewport check', { name: 'Alice' })
   })
-  const openBubble = partyOverlay(page).locator('[data-overlay-item]', { hasText: 'Open panel viewport check' })
+  const overlay = partyOverlay(page)
+  const openBubble = overlay.locator('[data-overlay-item]', { hasText: 'Open panel viewport check' })
   await expect(openBubble).toHaveCount(1)
+  await expect(overlay).toHaveCSS('pointer-events', 'none')
+  await expect(openBubble).toHaveAttribute('data-overlay-animation', 'pop')
 
-  const openPanelMetrics = await page.evaluate(() => {
-    const p = document.querySelector('[data-party-chat-panel="true"]')!.getBoundingClientRect()
-    const input = document.querySelector('[data-party-chat-panel="true"] form')!.getBoundingClientRect()
-    const item = document.querySelector('[data-overlay-source="party"] [data-overlay-item]')!.getBoundingClientRect()
-    const overlapsPanel = item.left < p.right && item.right > p.left && item.top < p.bottom && item.bottom > p.top
-    const overlapsComposer = item.left < input.right && item.right > input.left && item.top < input.bottom && item.bottom > input.top
+  const stackingMetrics = await page.evaluate(() => {
+    const chatRoot = document.querySelector('[data-party-chat-root="true"]')!
+    const ov = document.querySelector('[data-over-screen-overlay="true"][data-overlay-source="party"]')!
+    const item = ov.querySelector('[data-overlay-item]')!.getBoundingClientRect()
     return {
+      overlayZ: Number(getComputedStyle(ov).zIndex),
+      chatZ: Number(getComputedStyle(chatRoot).zIndex),
       withinViewport: item.left >= 0 && item.right <= window.innerWidth && item.top >= 0 && item.bottom <= window.innerHeight,
-      overlapsPanel,
-      overlapsComposer,
     }
   })
-  expect(openPanelMetrics).toEqual({ withinViewport: true, overlapsPanel: false, overlapsComposer: false })
+  expect(stackingMetrics.withinViewport).toBe(true)
+  expect(stackingMetrics.overlayZ).toBeLessThan(stackingMetrics.chatZ)
 
   // Clicks and taps pass directly through rendered overlay bubbles to underlying page elements.
   const itemBox = await openBubble.evaluate((el) => {
@@ -134,7 +152,7 @@ test('shows overlays across scrolled viewport, navigation, miniplayer, and fulls
   await page.evaluate(() => {
     window.__partyOverScreenHarness?.emitPeerChat('host-1', 'Scrolled past player!', { name: 'Alice' })
   })
-  const scrolledItem = partyOverlay(page).locator('[data-overlay-item]', { hasText: 'Scrolled past player!' })
+  const scrolledItem = overlay.locator('[data-overlay-item]', { hasText: 'Scrolled past player!' })
   await expect(scrolledItem).toHaveCount(1)
   const scrolledVisible = await scrolledItem.evaluate((el) => {
     const r = el.getBoundingClientRect()
@@ -148,96 +166,46 @@ test('shows overlays across scrolled viewport, navigation, miniplayer, and fulls
     window.__partyOverScreenHarness?.setPlayerMode('hidden')
     window.__partyOverScreenHarness?.emitPeerChat('host-1', 'On another FTube view!', { name: 'Alice' })
   })
-  await expect(partyOverlay(page).locator('[data-overlay-item]', { hasText: 'On another FTube view!' })).toHaveCount(1)
+  await expect(overlay.locator('[data-overlay-item]', { hasText: 'On another FTube view!' })).toHaveCount(1)
 
-  // Visible miniplayer keeps captions and controls unobstructed across the viewport.
+  // Visible miniplayer keeps overlays active across the viewport.
   await page.evaluate(() => {
     window.__partyOverScreenHarness?.setPlayerMode('miniplayer')
     window.__partyOverScreenHarness?.emitPeerChat('guest-b', 'Miniplayer peer wave', { name: 'Carol' })
   })
   await expect(page.locator('[data-miniplayer-corners="true"]')).toBeVisible()
-  await expect(partyOverlay(page).locator('[data-overlay-item]', { hasText: 'Miniplayer peer wave' })).toHaveCount(1)
+  await expect(overlay.locator('[data-overlay-item]', { hasText: 'Miniplayer peer wave' })).toHaveCount(1)
 
-  // Supported fullscreen mode portals overlays into the fullscreen element and stays clear of captions/bar/fs-actions.
+  // Fullscreen mode portals overlays into the fullscreen root element cleanly.
   await page.evaluate(() => {
     window.__partyOverScreenHarness?.setPlayerMode('watch')
     window.__partyOverScreenHarness?.enterFullscreen()
     window.__partyOverScreenHarness?.emitPeerChat('host-1', 'Fullscreen peer hello', { name: 'Alice' })
   })
-  const fsItem = partyOverlay(page).locator('[data-overlay-item]', { hasText: 'Fullscreen peer hello' })
+  const fsItem = overlay.locator('[data-overlay-item]', { hasText: 'Fullscreen peer hello' })
   await expect(fsItem).toHaveCount(1)
   const fsMetrics = await page.evaluate(() => {
     const root = document.querySelector('[data-player-root]')!
-    const overlay = document.querySelector('[data-over-screen-overlay="true"][data-overlay-source="party"]')!
-    const captions = document.querySelector('[data-caption-window], .caption-sample')!.getBoundingClientRect()
-    const bar = document.querySelector('[data-player-surface] .bar')!.getBoundingClientRect()
-    const fsActions = document.querySelector('.fs-actions')!.getBoundingClientRect()
-    const item = overlay.querySelector('[data-overlay-item]')!.getBoundingClientRect()
-    const overlaps = (a: DOMRect, b: DOMRect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+    const ov = document.querySelector('[data-over-screen-overlay="true"][data-overlay-source="party"]')!
+    const item = ov.querySelector('[data-overlay-item]')!.getBoundingClientRect()
     return {
-      insideFullscreenRoot: root.contains(overlay),
+      insideFullscreenRoot: root.contains(ov),
       withinViewport: item.left >= 0 && item.right <= window.innerWidth && item.top >= 0 && item.bottom <= window.innerHeight,
-      overlapsCaptions: overlaps(item, captions),
-      overlapsBar: overlaps(item, bar),
-      overlapsActions: overlaps(item, fsActions),
     }
   })
   expect(fsMetrics).toEqual({
     insideFullscreenRoot: true,
     withinViewport: true,
-    overlapsCaptions: false,
-    overlapsBar: false,
-    overlapsActions: false,
   })
-
-  // Faded-out controls stop blocking bottom space and reclaim avoidance when controls fade back in.
-  await page.getByRole('button', { name: 'Party chat', exact: true }).click()
-  const fsPanel = page.getByRole('region', { name: 'Party chat' })
-  await fsPanel.getByRole('button', { name: 'Chat settings', exact: true }).click()
-  const fsDialog = fsPanel.getByRole('dialog', { name: 'Chat settings' })
-  await fsDialog.getByRole('group', { name: 'Overlay vertical position' }).getByRole('button', { name: 'Bottom', exact: true }).click()
-  await fsDialog.getByRole('group', { name: 'Overlay horizontal alignment' }).getByRole('button', { name: 'Left', exact: true }).click()
-  await fsPanel.getByRole('button', { name: 'Close chat', exact: true }).click()
-  await page.evaluate(() => {
-    window.__partyOverScreenHarness?.emitPeerChat('guest-b', 'Fullscreen bar check', { name: 'Carol' })
-  })
-  const barCheckItem = partyOverlay(page).locator('[data-overlay-item]', { hasText: 'Fullscreen bar check' })
-  await expect(barCheckItem).toHaveCount(1)
-  await expect.poll(() => page.evaluate(() => {
-    const bar = document.querySelector('[data-player-surface] .bar')!.getBoundingClientRect()
-    const item = Array.from(document.querySelectorAll('[data-overlay-source="party"] [data-overlay-item]')).pop()!.getBoundingClientRect()
-    return item.bottom <= bar.top + 1
-  })).toBe(true)
-
-  await page.evaluate(() => window.__partyOverScreenHarness?.setControlsVisible(false))
-  await expect.poll(() => page.evaluate(() =>
-    parseFloat(getComputedStyle(document.querySelector('[data-player-surface] .bar')!.parentElement!).opacity),
-  )).toBe(0)
-  await expect.poll(() => page.evaluate(() => {
-    const bar = document.querySelector('[data-player-surface] .bar')!.getBoundingClientRect()
-    const item = Array.from(document.querySelectorAll('[data-overlay-source="party"] [data-overlay-item]')).pop()!.getBoundingClientRect()
-    return item.bottom > bar.top + 1 && item.bottom <= window.innerHeight
-  })).toBe(true)
-
-  await page.evaluate(() => window.__partyOverScreenHarness?.setControlsVisible(true))
-  await expect.poll(() => page.evaluate(() =>
-    parseFloat(getComputedStyle(document.querySelector('[data-player-surface] .bar')!.parentElement!).opacity),
-  )).toBe(1)
-  await expect.poll(() => page.evaluate(() => {
-    const bar = document.querySelector('[data-player-surface] .bar')!.getBoundingClientRect()
-    const item = Array.from(document.querySelectorAll('[data-overlay-source="party"] [data-overlay-item]')).pop()!.getBoundingClientRect()
-    return item.bottom <= bar.top + 1
-  })).toBe(true)
 
   await page.evaluate(() => window.__partyOverScreenHarness?.exitFullscreen())
 })
 
-test('supports all Chat settings, static/reduced-motion animation suppression, preview-when-off, reset, persistence, leave cleanup, and reconnect replay filtering', async ({ page }) => {
+test('supports all Live Chat over-screen options, preview-when-off, slow mode, avatars/usernames, Escape layering, reset, persistence, and leave cleanup', async ({ page }) => {
   await mount(page)
   await page.getByRole('button', { name: 'Party chat', exact: true }).click()
   const panel = page.getByRole('region', { name: 'Party chat' })
 
-  // Emit long message + verify Chat settings button opens dialog and Preview works even with Over-screen OFF.
   await page.evaluate(() => {
     window.__partyOverScreenHarness?.emitPeerChat('guest-b', 'Baseline line for compact spacing height check')
   })
@@ -248,91 +216,157 @@ test('supports all Chat settings, static/reduced-motion animation suppression, p
   await panel.getByRole('button', { name: 'Chat settings', exact: true }).click()
   const dialog = panel.getByRole('dialog', { name: 'Chat settings' })
   await expect(dialog).toBeVisible()
+  await expect(dialog).toHaveAttribute('aria-modal', 'true')
 
-  // Configure top/bottom + left/center/right alignment, text size, bg opacity, duration, static motion, compact panel, panel text size.
-  await dialog.getByRole('group', { name: 'Overlay vertical position' }).getByRole('button', { name: 'Bottom', exact: true }).click()
-  await dialog.getByRole('group', { name: 'Overlay horizontal alignment' }).getByRole('button', { name: 'Center', exact: true }).click()
-  await dialog.getByRole('slider', { name: 'Overlay text size', exact: true }).fill('24')
-  await dialog.getByRole('slider', { name: 'Overlay background opacity', exact: true }).fill('0.4')
-  await dialog.getByRole('slider', { name: 'Overlay display duration', exact: true }).fill('2')
-  await dialog.getByRole('group', { name: 'Overlay motion' }).getByRole('button', { name: 'Pop', exact: true }).click()
+  // Live animation & font sample previews inside Watch Together PreviewSelect menus, plus layered Escape.
+  const textCombo = dialog.getByRole('combobox', { name: 'Text animation', exact: true })
+  await textCombo.click()
+  const textList = page.getByRole('listbox', { name: 'Text animation', exact: true })
+  await expect(textList).toBeVisible()
+  const textAnimations = await textList.locator('[data-preview-animation]').evaluateAll((els) =>
+    els.map((el) => ({
+      kind: el.getAttribute('data-preview-animation'),
+      animationName: getComputedStyle(el).animationName,
+    })),
+  )
+  expect(textAnimations.map((entry) => entry.kind)).toEqual(['scroll', 'shake', 'pop', 'bounce', 'fade'])
+  expect(textAnimations.every((entry) => entry.animationName && entry.animationName !== 'none')).toBe(true)
+
+  // First Escape closes only the combobox listbox and restores focus to its trigger; Chat settings stays open.
+  await page.keyboard.press('Escape')
+  await expect(textList).toHaveCount(0)
+  await expect(dialog).toBeVisible()
+  await expect(textCombo).toBeFocused()
+
+  await pickMenuOption(page, dialog, 'Text animation', 'Shake')
+  await pickMenuOption(page, dialog, 'Emoji-only animation', 'Shatter')
+  await pickMenuOption(page, dialog, 'ALL CAPS animation', 'Pop in')
+  await pickMenuOption(page, dialog, 'Question animation', 'Fade')
+  await pickMenuOption(page, dialog, 'Exclamation animation', 'Bounce')
+  await pickMenuOption(page, dialog, 'Overlay font', 'Monospace')
+
+  await dialog.getByRole('slider', { name: 'Font size', exact: true }).fill('36')
+  await dialog.getByRole('slider', { name: 'Font size', exact: true }).dispatchEvent('input')
+  await dialog.getByRole('slider', { name: 'Animation speed', exact: true }).fill('1.5')
+  await dialog.getByRole('slider', { name: 'Animation speed', exact: true }).dispatchEvent('input')
+  await dialog.getByRole('slider', { name: 'Overlay opacity', exact: true }).fill('0.8')
+  await dialog.getByRole('slider', { name: 'Overlay opacity', exact: true }).dispatchEvent('input')
+  await dialog.getByRole('slider', { name: 'Client slow mode', exact: true }).fill('1000')
+  await dialog.getByRole('slider', { name: 'Client slow mode', exact: true }).dispatchEvent('input')
+
+  // Configure panel spacing & font size too.
   await dialog.getByRole('group', { name: 'Chat panel spacing' }).getByRole('button', { name: 'Compact', exact: true }).click()
   await dialog.getByRole('slider', { name: 'Chat panel text size', exact: true }).fill('18')
-
+  await dialog.getByRole('slider', { name: 'Chat panel text size', exact: true }).dispatchEvent('input')
   await expect(panel).toHaveAttribute('data-panel-density', 'compact')
   await expect(linesContainer).toHaveCSS('font-size', '18px')
 
-  // Preview works even while Over-screen toggle is OFF and reflects current settings without enabling the toggle.
-  await expect(panel.getByRole('button', { name: 'Over-screen messages', exact: true })).toHaveAttribute('aria-pressed', 'false')
-  await dialog.getByRole('button', { name: 'Preview sample', exact: true }).click()
-  await expect(panel.getByRole('button', { name: 'Over-screen messages', exact: true })).toHaveAttribute('aria-pressed', 'false')
+  // Test preview works even while Over-screen toggle is OFF and renders all 5 kinds without enabling toggle.
+  const toggleBtn = panel.getByRole('button', { name: 'Over-screen messages', exact: true })
+  await expect(toggleBtn).toHaveAttribute('aria-pressed', 'false')
+  await dialog.getByRole('button', { name: 'Test preview', exact: true }).click()
+  await expect(toggleBtn).toHaveAttribute('aria-pressed', 'false')
 
-  const previewItem = partyOverlay(page).locator('[data-overlay-preview="true"]')
-  await expect(previewItem).toBeVisible()
-  await expect(previewItem).toContainText('Preview')
-  await expect(dialog).toHaveAttribute('aria-modal', 'true')
-  await expect(partyOverlay(page)).toHaveAttribute('data-overlay-position', 'bottom')
-  await expect(partyOverlay(page)).toHaveAttribute('data-overlay-align', 'center')
-  await expect(partyOverlay(page)).toHaveAttribute('data-overlay-motion', 'pop')
-  await expect(previewItem).toHaveCSS('font-size', '24px')
-  const previewBg = await previewItem.evaluate((el) => getComputedStyle(el).backgroundColor)
-  expect(previewBg).toContain('0.4')
+  const overlay = partyOverlay(page)
+  await expect(overlay).toBeVisible()
+  await expect(overlay).toHaveAttribute('data-font-family', 'mono')
+  await expect(overlay).toHaveAttribute('data-text-animation', 'shake')
+  await expect(overlay).toHaveAttribute('data-emoji-animation', 'shatter')
+  await expect(overlay.locator('[data-overlay-preview="true"]')).toHaveCount(5)
+  await expect(overlay.locator('[data-overlay-kind="normal"][data-overlay-animation="shake"]')).toHaveCount(1)
+  await expect(overlay.locator('[data-overlay-kind="caps"][data-overlay-animation="pop"]')).toHaveCount(1)
+  await expect(overlay.locator('[data-overlay-kind="question"][data-overlay-animation="fade"]')).toHaveCount(1)
+  await expect(overlay.locator('[data-overlay-kind="exclamation"][data-overlay-animation="bounce"]')).toHaveCount(1)
+  await expect(overlay.locator('[data-overlay-kind="emoji-only"][data-overlay-animation="shatter"]')).toHaveCount(1)
 
-  // Switching to Static suppresses animation immediately; temporary preview auto-expires (~2s).
-  await dialog.getByRole('group', { name: 'Overlay motion' }).getByRole('button', { name: 'Static', exact: true }).click()
-  await expect(previewItem).toHaveCSS('animation-name', 'none')
-  await expect(previewItem).toHaveCount(0, { timeout: 5_000 })
+  const normalPreview = overlay.locator('[data-overlay-kind="normal"]').first()
+  await expect(normalPreview).toHaveCSS('font-size', '36px')
+  const emojiPreview = overlay.locator('[data-overlay-kind="emoji-only"]').first()
+  await expect(emojiPreview).toHaveCSS('font-size', '54px')
 
-  // Escape closes Chat settings even if focus moved to a header button, leaving Party chat open.
-  await panel.getByRole('button', { name: 'Over-screen messages', exact: true }).focus()
+  // Uncheck Show avatars, Show usernames, Style by message type, and Enlarge emoji-only messages.
+  await dialog.getByLabel('Show avatars', { exact: true }).uncheck()
+  await dialog.getByLabel('Show usernames', { exact: true }).uncheck()
+  await expect(normalPreview.locator('.overlay-avatar')).toHaveCount(0)
+  await expect(normalPreview.locator('.overlay-author')).toHaveCount(0)
+  await expect(emojiPreview.locator('.overlay-author')).toHaveCount(0)
+
+  await dialog.getByLabel('Show avatars', { exact: true }).check()
+  await dialog.getByLabel('Show usernames', { exact: true }).check()
+  await expect(normalPreview.locator('img.overlay-avatar')).toHaveCount(1)
+  await expect(normalPreview.locator('.overlay-author')).toHaveText('Viewer')
+
+  await dialog.getByLabel('Style by message type', { exact: true }).uncheck()
+  await expect(dialog.getByLabel('Question animation', { exact: true })).toHaveCount(0)
+  await dialog.getByLabel('Enlarge emoji-only messages', { exact: true }).uncheck()
+  await dialog.getByRole('button', { name: 'Test preview', exact: true }).click()
+  await expect(overlay.locator('[data-overlay-kind="question"]').last()).toHaveAttribute('data-overlay-animation', 'shake')
+  await expect(overlay.locator('[data-overlay-kind="emoji-only"]').last()).toHaveCSS('font-size', '36px')
+
+  // Live burst respects Client slow mode (1s drops back-to-back peer frame), while first renders with fallback avatar.
+  await toggleBtn.click()
+  await expect(toggleBtn).toHaveAttribute('aria-pressed', 'true')
+  await page.evaluate(() => {
+    window.__partyOverScreenHarness?.emitPeerBurst('guest-b', ['First in burst!', 'Second skipped by slow mode'], { name: 'Carol' })
+  })
+  const firstBurstItem = overlay.locator('[data-overlay-item]', { hasText: 'First in burst!' })
+  await expect(firstBurstItem).toHaveCount(1)
+  await expect(firstBurstItem.locator('.overlay-avatar.fallback')).toHaveText('C')
+  await expect(firstBurstItem.locator('.overlay-author')).toHaveText('Carol')
+  await expect(overlay.locator('[data-overlay-item]', { hasText: 'Second skipped by slow mode' })).toHaveCount(0)
+
+  // Compact panel row height check & Live Chat settings isolation.
+  await dialog.getByRole('slider', { name: 'Chat panel text size', exact: true }).fill('13')
+  await dialog.getByRole('slider', { name: 'Chat panel text size', exact: true }).dispatchEvent('input')
+  const compactRowHeight = await line.evaluate((el) => el.getBoundingClientRect().height)
+  expect(compactRowHeight).toBeLessThan(comfortableRowHeight)
+
+  // Escape closes Chat settings dialog and returns focus to Chat settings trigger, keeping Party chat open.
+  await toggleBtn.focus()
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
   await expect(panel).toBeVisible()
   await expect(panel.getByRole('button', { name: 'Chat settings', exact: true })).toBeFocused()
-  await panel.getByRole('button', { name: 'Chat settings', exact: true }).click()
-  await expect(dialog).toBeVisible()
 
-  // Verify live chat settings stay completely untouched and independent.
-  await page.evaluate(() => window.__partyOverScreenHarness?.setLiveChatOverScreenEnabled(true))
-  await expect(panel.getByRole('button', { name: 'Over-screen messages', exact: true })).toHaveAttribute('aria-pressed', 'false')
+  // Live Chat storage remains independent.
   await page.evaluate(() => window.__partyOverScreenHarness?.setLiveChatOverScreenEnabled(false))
+  await expect(toggleBtn).toHaveAttribute('aria-pressed', 'true')
 
-  // Compact density measurably reduces message row height compared to Comfortable.
-  await dialog.getByRole('slider', { name: 'Chat panel text size', exact: true }).fill('13')
-  const compactRowHeight = await line.evaluate((el) => el.getBoundingClientRect().height)
-  expect(compactRowHeight).toBeLessThan(comfortableRowHeight)
-
-  // Preferences survive reload and new party joins.
+  // Reload persists all unified settings cleanly.
   await mount(page)
   await page.getByRole('button', { name: 'Party chat', exact: true }).click()
   const reloadedPanel = page.getByRole('region', { name: 'Party chat' })
   await expect(reloadedPanel).toHaveAttribute('data-panel-density', 'compact')
+  await expect(reloadedPanel.getByRole('button', { name: 'Over-screen messages', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await reloadedPanel.getByRole('button', { name: 'Chat settings', exact: true }).click()
   const reloadedDialog = reloadedPanel.getByRole('dialog', { name: 'Chat settings' })
-  await expect(reloadedDialog.getByRole('group', { name: 'Overlay vertical position' }).getByRole('button', { name: 'Bottom', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await expect(reloadedDialog.getByRole('group', { name: 'Overlay horizontal alignment' }).getByRole('button', { name: 'Center', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await expect(reloadedDialog.getByRole('group', { name: 'Overlay motion' }).getByRole('button', { name: 'Static', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(reloadedDialog.getByRole('combobox', { name: 'Text animation', exact: true })).toHaveAttribute('data-value', 'shake')
+  await expect(reloadedDialog.getByRole('combobox', { name: 'Overlay font', exact: true })).toHaveAttribute('data-value', 'mono')
+  await expect(reloadedDialog.getByLabel('Style by message type', { exact: true })).not.toBeChecked()
+  await expect(reloadedDialog.getByLabel('Enlarge emoji-only messages', { exact: true })).not.toBeChecked()
 
-  // Reset to defaults restores defaults cleanly; check live-chat storage remains isolated.
+  // Reset restores defaults without disturbing Over-screen toggle, leaving Live Chat settings intact.
   await reloadedDialog.getByRole('button', { name: 'Reset to defaults', exact: true }).click()
   await expect(reloadedPanel).toHaveAttribute('data-panel-density', 'comfortable')
-  await expect(reloadedDialog.getByRole('group', { name: 'Overlay vertical position' }).getByRole('button', { name: 'Top', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await expect(reloadedDialog.getByRole('group', { name: 'Overlay horizontal alignment' }).getByRole('button', { name: 'Right', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await expect(reloadedDialog.getByRole('group', { name: 'Overlay motion' }).getByRole('button', { name: 'Fade', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(reloadedDialog.getByRole('combobox', { name: 'Text animation', exact: true })).toHaveAttribute('data-value', 'scroll')
+  await expect(reloadedDialog.getByRole('combobox', { name: 'Emoji-only animation', exact: true })).toHaveAttribute('data-value', 'burst')
+  await expect(reloadedDialog.getByRole('combobox', { name: 'Overlay font', exact: true })).toHaveAttribute('data-value', 'system')
+  await expect(reloadedDialog.getByLabel('Style by message type', { exact: true })).toBeChecked()
+  await expect(reloadedDialog.getByLabel('Enlarge emoji-only messages', { exact: true })).toBeChecked()
+
   const storedRaw = await page.evaluate(([sKey, tKey, lKey]) => ({
-    settings: JSON.parse(localStorage.getItem(sKey) ?? '{}') as Record<string, unknown>,
+    settings: JSON.parse(localStorage.getItem(sKey) ?? '{}') as { overScreen?: Record<string, unknown> },
     toggle: localStorage.getItem(tKey),
     live: JSON.parse(localStorage.getItem(lKey) ?? '{}') as Record<string, unknown>,
   }), [PARTY_SETTINGS_KEY, PARTY_TOGGLE_KEY, LIVE_CHAT_KEY] as const)
-  expect(storedRaw.settings.overlayPosition).toBe('top')
-  expect(storedRaw.settings.overlayAlign).toBe('right')
-  expect(storedRaw.toggle).toBe('false')
+  expect(storedRaw.settings.overScreen?.textAnimation).toBe('scroll')
+  expect(storedRaw.settings.overScreen?.enabled).toBe(true)
+  expect(storedRaw.toggle).toBe('true')
   expect(storedRaw.live.enabled).toBe(false)
 
   // Leaving clears visible preview & live overlays; joining/reconnecting loads history into panel without replaying overlays.
-  await reloadedPanel.getByRole('button', { name: 'Over-screen messages', exact: true }).click()
-  await reloadedDialog.getByRole('button', { name: 'Preview sample', exact: true }).click()
-  await expect(partyOverlay(page).locator('[data-overlay-item]')).toHaveCount(1)
+  await reloadedDialog.getByRole('button', { name: 'Test preview', exact: true }).click()
+  await expect(partyOverlay(page).locator('[data-overlay-item]')).toHaveCount(5)
   await page.evaluate(() => window.__partyOverScreenHarness?.leaveParty())
   await expect(partyOverlay(page)).toHaveCount(0)
 
@@ -346,60 +380,57 @@ test('supports all Chat settings, static/reduced-motion animation suppression, p
   await expect(page.getByRole('region', { name: 'Party chat' }).getByText('Replayed after reconnect')).toBeVisible()
 })
 
-test('suppresses overlay animation when system prefers-reduced-motion is reduced', async ({ page }) => {
+test('respects prefers-reduced-motion across Watch Together previews and keeps 390px and 320px layouts overflow-free', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 390, height: 844 })
   await mount(page)
   await page.getByRole('button', { name: 'Party chat', exact: true }).click()
   const panel = page.getByRole('region', { name: 'Party chat' })
   await panel.getByRole('button', { name: 'Chat settings', exact: true }).click()
   const dialog = panel.getByRole('dialog', { name: 'Chat settings' })
-  await dialog.getByRole('group', { name: 'Overlay motion' }).getByRole('button', { name: 'Slide', exact: true }).click()
-  await dialog.getByRole('button', { name: 'Preview sample', exact: true }).click()
 
-  const previewItem = partyOverlay(page).locator('[data-overlay-preview="true"]')
-  await expect(previewItem).toBeVisible()
-  await expect(partyOverlay(page)).toHaveAttribute('data-reduced-motion', 'true')
-  await expect(partyOverlay(page)).toHaveAttribute('data-overlay-motion', 'static')
-  await expect(previewItem).toHaveCSS('animation-name', 'none')
-})
+  await dialog.getByRole('combobox', { name: 'Text animation', exact: true }).click()
+  const textList = page.getByRole('listbox', { name: 'Text animation', exact: true })
+  const reducedNames = await textList.locator('[data-preview-animation]').evaluateAll((els) =>
+    els.map((el) => getComputedStyle(el).animationName),
+  )
+  expect(reducedNames).toEqual(['none', 'none', 'none', 'none', 'none'])
+  await page.keyboard.press('Escape')
 
-test('keeps mobile overlay clear of open Party chat panel and keeps 320px header overflow-free', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 })
-  await mount(page)
-  await page.getByRole('button', { name: 'Party chat', exact: true }).click()
-  const panel = page.getByRole('region', { name: 'Party chat' })
-  await panel.getByRole('button', { name: 'Over-screen messages', exact: true }).click()
-  await panel.getByRole('button', { name: 'Chat settings', exact: true }).click()
-  await panel.getByRole('dialog', { name: 'Chat settings' }).getByRole('button', { name: 'Preview sample', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Test preview', exact: true }).click()
+  const overlay = partyOverlay(page)
+  const previewBubbles = overlay.locator('[data-overlay-preview="true"]')
+  await expect(previewBubbles).toHaveCount(5)
 
-  const mobileBubble = partyOverlay(page).locator('[data-overlay-preview="true"]')
-  await expect(mobileBubble).toBeVisible()
-  const mobileClearance = await page.evaluate(() => {
-    const p = document.querySelector('[data-party-chat-panel="true"]')!.getBoundingClientRect()
-    const item = document.querySelector('[data-overlay-source="party"] [data-overlay-item]')!.getBoundingClientRect()
-    const overlapsPanel = item.left < p.right && item.right > p.left && item.top < p.bottom && item.bottom > p.top
-    return {
-      withinViewport: item.left >= 0 && item.right <= window.innerWidth && item.top >= 0 && item.bottom <= window.innerHeight,
-      overlapsPanel,
-    }
-  })
-  expect(mobileClearance).toEqual({ withinViewport: true, overlapsPanel: false })
+  const mobileBoxes = await previewBubbles.evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect()
+      return {
+        kind: el.getAttribute('data-overlay-kind'),
+        withinViewport: r.left >= -1 && r.right <= window.innerWidth + 1 && r.top >= -1 && r.bottom <= window.innerHeight + 1,
+      }
+    }),
+  )
+  expect(mobileBoxes.every((b) => b.withinViewport)).toBe(true)
 
-  // Shrink to narrow 320px phone viewport and verify all header controls fit cleanly.
+  // Shrink to 320px phone viewport and verify header controls & settings form fit without horizontal overflow.
   await page.setViewportSize({ width: 320, height: 640 })
-  const headerMetrics = await panel.evaluate((el) => {
+  const overflowMetrics = await panel.evaluate((el) => {
     const head = el.querySelector('.head') as HTMLElement
+    const body = el.querySelector('.settings-body') as HTMLElement
     const toggleBtn = el.querySelector('.over-screen-btn') as HTMLElement
     const settingsBtn = el.querySelector('.settings-btn') as HTMLElement
     const closeBtn = el.querySelector('.close-btn') as HTMLElement
     return {
       headOverflow: head.scrollWidth <= head.clientWidth + 1,
+      bodyOverflow: body.scrollWidth <= body.clientWidth + 1,
       toggleBeforeSettings: toggleBtn.getBoundingClientRect().right <= settingsBtn.getBoundingClientRect().left + 1,
       settingsBeforeClose: settingsBtn.getBoundingClientRect().right <= closeBtn.getBoundingClientRect().left + 1,
     }
   })
-  expect(headerMetrics).toEqual({
+  expect(overflowMetrics).toEqual({
     headOverflow: true,
+    bodyOverflow: true,
     toggleBeforeSettings: true,
     settingsBeforeClose: true,
   })

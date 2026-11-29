@@ -8,7 +8,7 @@ import { css, keyframes } from '@emotion/react'
 import { createPortal } from 'preact/compat'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
-import { subscribeFullscreen } from '../player/fullscreen'
+import { getFullscreenElement, subscribeFullscreen } from '../player/fullscreen'
 import {
   clampContainedOverlayPosition,
   classifyChatMessage,
@@ -258,6 +258,36 @@ const overlayCss = css`
     animation-name: ${emojiShatter};
   }
 
+  @media (max-width: 600px) {
+    .overlay-item:not(.anim-scroll) {
+      max-width: calc(100vw - 2.4rem);
+      white-space: normal;
+      overflow: visible;
+      text-overflow: clip;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+
+    .overlay-item.text-bubble:not(.anim-scroll) {
+      display: block;
+      border-radius: 1.4rem;
+    }
+
+    .overlay-item.text-bubble:not(.anim-scroll) .overlay-avatar {
+      display: inline-block;
+      vertical-align: -0.22em;
+      margin-right: 0.4em;
+    }
+
+    .overlay-item.text-bubble:not(.anim-scroll) .overlay-avatar.fallback {
+      display: inline-flex;
+    }
+
+    .overlay-item.text-bubble:not(.anim-scroll) .overlay-author {
+      margin-right: 0.45em;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .overlay-item,
     .overlay-item.anim-scroll,
@@ -370,6 +400,7 @@ type ActiveOverlayItem = {
   leftPct: number
   animation: ReturnType<typeof resolveOverlayAnimation>
   durationMs: number
+  isPreview: boolean
 }
 
 const PREVIEW_AVATAR_SVG = 'data:image/svg+xml,' + encodeURIComponent(
@@ -406,12 +437,6 @@ const PREVIEW_SAMPLES: ChatRow[] = [
   makePreviewRow('preview-emoji', '🎉🔥🚀', 'preview-5', 'Chat', '@chat'),
 ]
 
-const getFullscreenTarget = (): Element | null => {
-  if (typeof document === 'undefined') return null
-  const webkitDoc = document as Document & { webkitFullscreenElement?: Element | null }
-  return document.fullscreenElement ?? webkitDoc.webkitFullscreenElement ?? null
-}
-
 /** Portaled non-interactive overlay projecting live chat messages across the screen, or contained inside a player surface. */
 export const OverScreenOverlay = (
   { settings, event, resetSeq, previewSeq, contained = false, paused = false, source }: {
@@ -426,7 +451,7 @@ export const OverScreenOverlay = (
 ) => {
   const [items, setItems] = useState<ActiveOverlayItem[]>([])
   const [portalTarget, setPortalTarget] = useState<Element | null>(() =>
-    contained || typeof document === 'undefined' ? null : (getFullscreenTarget() ?? document.body),
+    contained || typeof document === 'undefined' ? null : (getFullscreenElement() ?? document.body),
   )
   const itemSeqRef = useRef(0)
   const laneIdxRef = useRef(0)
@@ -440,6 +465,8 @@ export const OverScreenOverlay = (
   settingsRef.current = settings
   const pausedRef = useRef(paused)
   pausedRef.current = paused
+  const prevEnabledRef = useRef(settings.enabled)
+  const prevPausedRef = useRef(paused)
 
   const clearAll = () => {
     for (const timer of timersRef.current.values()) clearTimeout(timer)
@@ -450,7 +477,7 @@ export const OverScreenOverlay = (
   useEffect(() => {
     if (contained) return
     const syncPortal = () => {
-      setPortalTarget(getFullscreenTarget() ?? document.body)
+      setPortalTarget(getFullscreenElement() ?? document.body)
     }
     syncPortal()
     return subscribeFullscreen(syncPortal)
@@ -464,7 +491,11 @@ export const OverScreenOverlay = (
   }, [resetSeq])
 
   useEffect(() => {
-    if (!settings.enabled || paused) {
+    const turnedOff = prevEnabledRef.current && !settings.enabled
+    const becamePaused = !prevPausedRef.current && paused
+    prevEnabledRef.current = settings.enabled
+    prevPausedRef.current = paused
+    if (turnedOff || becamePaused) {
       clearAll()
       lastSpawnAtRef.current = undefined
     }
@@ -472,7 +503,8 @@ export const OverScreenOverlay = (
 
   const spawnRows = (rows: readonly ChatRow[], ignoreSlowMode = false, preview = false) => {
     const activeSettings = settingsRef.current
-    if (!activeSettings.enabled || (pausedRef.current && !preview) || rows.length === 0) return
+    if (rows.length === 0) return
+    if (!preview && (!activeSettings.enabled || pausedRef.current)) return
 
     const spawned: ActiveOverlayItem[] = []
     for (const row of rows) {
@@ -480,7 +512,7 @@ export const OverScreenOverlay = (
       if (!ignoreSlowMode && !shouldAcceptOverlayMessage(lastSpawnAtRef.current, now, activeSettings.slowModeMs)) {
         continue
       }
-      lastSpawnAtRef.current = now
+      if (!preview) lastSpawnAtRef.current = now
       const classified = classifyChatMessage(row.text, row.runs)
       const animation = resolveOverlayAnimation(classified.kind, activeSettings)
       const baseMs = classified.kind === 'emoji-only'
@@ -506,6 +538,7 @@ export const OverScreenOverlay = (
         leftPct,
         animation,
         durationMs,
+        isPreview: preview,
       })
 
       const timer = setTimeout(() => {
@@ -518,7 +551,18 @@ export const OverScreenOverlay = (
     if (spawned.length === 0) return
 
     setItems((current) => {
-      const combined = [...current, ...spawned]
+      const retained = preview
+        ? current.filter((entry) => {
+            if (!entry.isPreview) return true
+            const timer = timersRef.current.get(entry.key)
+            if (timer !== undefined) {
+              clearTimeout(timer)
+              timersRef.current.delete(entry.key)
+            }
+            return false
+          })
+        : current
+      const combined = [...retained, ...spawned]
       const excess = combined.length - activeSettings.maxOnScreen
       if (excess <= 0) return combined
       const evicted = combined.slice(0, excess)
@@ -564,21 +608,23 @@ export const OverScreenOverlay = (
   useEffect(() => {
     if (previewSeq === lastPreviewSeqRef.current) return
     lastPreviewSeqRef.current = previewSeq
-    if (!settingsRef.current.enabled) return
     spawnRows(PREVIEW_SAMPLES.map((sample, index) => ({
       ...sample,
       id: `${sample.id}-${previewSeq}-${index}`,
     })), true, true)
   }, [previewSeq])
 
+  const hasPreview = items.some((entry) => entry.isPreview)
+  const overlayVisible = (settings.enabled || hasPreview) && (!paused || hasPreview)
+
   useLayoutEffect(() => {
-    if (!contained || !settings.enabled || items.length === 0) return
+    if (!overlayVisible || items.length === 0) return
     const overlay = overlayRef.current
     if (!overlay) return
 
     const positionAll = () => {
-      const containerWidth = overlay.clientWidth
-      const containerHeight = overlay.clientHeight
+      const containerWidth = contained ? overlay.clientWidth : (overlay.clientWidth || window.innerWidth)
+      const containerHeight = contained ? overlay.clientHeight : (overlay.clientHeight || window.innerHeight)
       if (containerWidth <= 0 || containerHeight <= 0) return
       for (const item of items) {
         const el = itemElsRef.current.get(item.key)
@@ -612,13 +658,20 @@ export const OverScreenOverlay = (
     }
 
     positionAll()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(positionAll)
-    observer.observe(overlay)
-    return () => observer.disconnect()
-  }, [contained, settings.enabled, items, settings.fontSizePx, settings.fontFamily, settings.showAvatar, settings.showAuthor])
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(positionAll) : undefined
+    observer?.observe(overlay)
+    if (!contained && typeof window !== 'undefined') {
+      window.addEventListener('resize', positionAll, { passive: true })
+    }
+    return () => {
+      observer?.disconnect()
+      if (!contained && typeof window !== 'undefined') {
+        window.removeEventListener('resize', positionAll)
+      }
+    }
+  }, [contained, overlayVisible, items, settings.fontSizePx, settings.fontFamily, settings.showAvatar, settings.showAuthor, settings.emojiOnlyEnlarged])
 
-  if (!settings.enabled || (paused && items.length === 0) || (!contained && !portalTarget)) return null
+  if (!overlayVisible || (!contained && !portalTarget)) return null
 
   const fontFamily = OVERLAY_FONT_STACKS[settings.fontFamily]
 
@@ -648,9 +701,7 @@ export const OverScreenOverlay = (
         ].filter(Boolean).join(' ')
         const positionStyle = item.animation === 'scroll'
           ? { top: `${item.lanePct}%` }
-          : contained
-            ? { top: '12px', left: '12px' }
-            : { top: `${item.lanePct}%`, left: `${item.leftPct}%` }
+          : { top: '12px', left: '12px' }
 
         return (
           <div
@@ -661,6 +712,7 @@ export const OverScreenOverlay = (
             }}
             className={classes}
             data-overlay-item={item.messageId}
+            data-overlay-preview={item.isPreview ? 'true' : undefined}
             data-overlay-kind={item.classified.kind}
             data-overlay-animation={item.animation}
             style={{

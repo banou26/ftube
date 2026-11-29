@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { classifyChatMessage } from '../../../src/components/over-screen-messages'
 import {
-  computePartyMaxVisibleItems,
-  computePartyViewportRegion,
+  classifyChatMessage,
+  DEFAULT_OVER_SCREEN_SETTINGS,
+} from '../../../src/components/over-screen-messages'
+import {
   coercePartyChatSettings,
   createPartyChatSettingsStore,
   DEFAULT_PARTY_CHAT_SETTINGS,
@@ -13,14 +14,12 @@ import {
   PARTY_CHAT_SETTINGS_KEY,
   PARTY_OVER_SCREEN_KEY,
   PARTY_OVERLAY_MAX_EMOJIS,
-  PARTY_OVERLAY_MAX_ON_SCREEN,
   partyChatMessageToRow,
   partySenderLabel,
   setPartyChatOpen,
   setPartyOverScreenEnabled,
   shouldProjectPartyMessage,
   shouldShowPartyOverScreen,
-  type PartyViewportObstacle,
 } from '../../../src/party/over-screen'
 
 const memoryStorage = () => {
@@ -33,11 +32,6 @@ const memoryStorage = () => {
     clear: () => { data.clear() },
   }
 }
-
-const intersects = (
-  a: { left: number, top: number, right: number, bottom: number },
-  b: { left: number, top: number, right: number, bottom: number },
-) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
 
 describe('party over-screen messages & chat settings helpers', () => {
   beforeEach(() => {
@@ -55,7 +49,7 @@ describe('party over-screen messages & chat settings helpers', () => {
     expect(setPartyOverScreenEnabled(true)).toBe(true)
     expect(getPartyOverScreenEnabled()).toBe(true)
     expect(localStorage.getItem(PARTY_OVER_SCREEN_KEY)).toBe('true')
-    expect(localStorage.getItem(PARTY_CHAT_SETTINGS_KEY)).toContain('"overScreenEnabled":true')
+    expect(localStorage.getItem(PARTY_CHAT_SETTINGS_KEY)).toContain('"enabled":true')
     expect(localStorage.getItem('yt-client:over-screen-messages')).toBeNull()
 
     setPartyChatOpen(true)
@@ -64,39 +58,73 @@ describe('party over-screen messages & chat settings helpers', () => {
     expect(isPartyChatOpen()).toBe(false)
   })
 
-  it('clamps settings bounds, migrates legacy toggle, and resets customization without disturbing toggle', () => {
-    const storage = memoryStorage()
-    storage.setItem(PARTY_OVER_SCREEN_KEY, 'true')
+  it('normalizes full Live Chat over-screen options, migrates legacy flags, and resets cleanly', () => {
+    const legacyToggleStorage = memoryStorage()
+    legacyToggleStorage.setItem(PARTY_OVER_SCREEN_KEY, 'true')
 
-    const migrated = createPartyChatSettingsStore(storage)
-    expect(migrated.get()).toEqual({
+    const fromToggle = createPartyChatSettingsStore(legacyToggleStorage)
+    expect(fromToggle.get()).toEqual({
       ...DEFAULT_PARTY_CHAT_SETTINGS,
-      overScreenEnabled: true,
+      overScreen: { ...DEFAULT_OVER_SCREEN_SETTINGS, enabled: true },
     })
 
-    const updated = migrated.update({
-      overlayPosition: 'bottom',
-      overlayAlign: 'left',
-      overlayFontSizePx: 99,
-      overlayBgOpacity: -1,
-      overlayDurationSec: 40,
-      overlayMotion: 'static',
+    const legacyFlatStorage = memoryStorage()
+    legacyFlatStorage.setItem(PARTY_CHAT_SETTINGS_KEY, JSON.stringify({
+      overScreenEnabled: true,
+      panelDensity: 'compact',
+      panelFontSizePx: 16,
+    }))
+    const fromLegacyFlat = createPartyChatSettingsStore(legacyFlatStorage)
+    expect(fromLegacyFlat.get()).toEqual({
+      overScreen: { ...DEFAULT_OVER_SCREEN_SETTINGS, enabled: true },
+      panelDensity: 'compact',
+      panelFontSizePx: 16,
+    })
+
+    const updated = fromToggle.update({
+      overScreen: {
+        textAnimation: 'shake',
+        emojiAnimation: 'shatter',
+        capsAnimation: 'fade',
+        questionAnimation: 'pop',
+        exclamationAnimation: 'bounce',
+        fontFamily: 'mono',
+        fontSizePx: 99,
+        speed: 4,
+        opacity: 0.01,
+        showAvatar: false,
+        showAuthor: false,
+        emojiOnlyEnlarged: false,
+        styleByType: false,
+        slowModeMs: 9_000,
+      },
       panelDensity: 'compact',
       panelFontSizePx: 5,
     })
     expect(updated).toEqual({
-      overScreenEnabled: true,
-      overlayPosition: 'bottom',
-      overlayAlign: 'left',
-      overlayFontSizePx: 32,
-      overlayBgOpacity: 0,
-      overlayDurationSec: 12,
-      overlayMotion: 'static',
+      overScreen: {
+        ...DEFAULT_OVER_SCREEN_SETTINGS,
+        enabled: true,
+        textAnimation: 'shake',
+        emojiAnimation: 'shatter',
+        capsAnimation: 'fade',
+        questionAnimation: 'pop',
+        exclamationAnimation: 'bounce',
+        fontFamily: 'mono',
+        fontSizePx: 56,
+        speed: 2.5,
+        opacity: 0.2,
+        showAvatar: false,
+        showAuthor: false,
+        emojiOnlyEnlarged: false,
+        styleByType: false,
+        slowModeMs: 5_000,
+      },
       panelDensity: 'compact',
       panelFontSizePx: 11,
     })
 
-    const reloaded = createPartyChatSettingsStore(storage)
+    const reloaded = createPartyChatSettingsStore(legacyToggleStorage)
     expect(reloaded.get()).toEqual(updated)
 
     let previews = 0
@@ -108,15 +136,17 @@ describe('party over-screen messages & chat settings helpers', () => {
     const afterReset = reloaded.reset()
     expect(afterReset).toEqual({
       ...DEFAULT_PARTY_CHAT_SETTINGS,
-      overScreenEnabled: true,
+      overScreen: { ...DEFAULT_OVER_SCREEN_SETTINGS, enabled: true },
     })
 
     expect(coercePartyChatSettings({
-      overlayPosition: 'invalid' as never,
-      overlayAlign: 'diagonal' as never,
-      overlayMotion: 'spin' as never,
+      overScreen: {
+        textAnimation: 'invalid' as never,
+        fontFamily: 'comic' as never,
+        fontSizePx: Number.NaN,
+      },
       panelDensity: 'ultra' as never,
-      overlayFontSizePx: Number.NaN,
+      panelFontSizePx: Number.NaN,
     })).toEqual(DEFAULT_PARTY_CHAT_SETTINGS)
   })
 
@@ -147,83 +177,12 @@ describe('party over-screen messages & chat settings helpers', () => {
       id: 'p2',
       from: 'peer-1',
       authorName: 'Alex',
+      avatar: 'https://cdn.example/alex.png',
       text: longEmoji,
     })
     expect(row.author?.name).toBe('Alex')
+    expect(row.author?.avatar).toBe('https://cdn.example/alex.png')
     expect(classifyChatMessage(row.text).emojis).toHaveLength(PARTY_OVERLAY_MAX_EMOJIS)
-  })
-
-  it('caps simultaneous visible items cleanly for tall and tight viewport regions', () => {
-    expect(computePartyMaxVisibleItems(800, 16)).toBe(PARTY_OVERLAY_MAX_ON_SCREEN)
-    expect(computePartyMaxVisibleItems(90, 24)).toBe(1)
-    expect(computePartyMaxVisibleItems(200, 16)).toBe(5)
-  })
-
-  it('places viewport overlays cleanly around open Party chat panel, captions, and controls on desktop and mobile', () => {
-    const desktop = { left: 0, top: 0, width: 1280, height: 800 }
-    const openPanel: PartyViewportObstacle = { kind: 'panel', left: 20, top: 342, right: 340, bottom: 780 }
-
-    const topLeft = computePartyViewportRegion({
-      viewport: desktop,
-      position: 'top',
-      align: 'left',
-      obstacles: [openPanel],
-    })
-    const topLeftBox = { left: topLeft.left, top: topLeft.top, right: topLeft.left + topLeft.width, bottom: topLeft.top + topLeft.height }
-    expect(topLeft.left).toBe(12)
-    expect(topLeft.top).toBe(12)
-    expect(intersects(topLeftBox, openPanel)).toBe(false)
-
-    const bottomRight = computePartyViewportRegion({
-      viewport: desktop,
-      position: 'bottom',
-      align: 'right',
-      obstacles: [openPanel],
-    })
-    const bottomRightBox = {
-      left: bottomRight.left,
-      top: bottomRight.top,
-      right: bottomRight.left + bottomRight.width,
-      bottom: bottomRight.top + bottomRight.height,
-    }
-    expect(bottomRight.left).toBeGreaterThanOrEqual(openPanel.right + 8)
-    expect(bottomRight.top + bottomRight.height).toBe(788)
-    expect(intersects(bottomRightBox, openPanel)).toBe(false)
-
-    // Fullscreen desktop with bottom bar, bottom captions, and top-left title keeps both top-right and bottom-above-captions clear.
-    const fsObstacles: PartyViewportObstacle[] = [
-      { kind: 'controls', left: 24, top: 20, right: 720, bottom: 52 },
-      { kind: 'controls', left: 0, top: 728, right: 1280, bottom: 800 },
-      { kind: 'controls', left: 1000, top: 680, right: 1268, bottom: 720 },
-      { kind: 'captions', left: 320, top: 620, right: 960, bottom: 680 },
-    ]
-    const fsBottom = computePartyViewportRegion({
-      viewport: desktop,
-      position: 'bottom',
-      align: 'center',
-      obstacles: fsObstacles,
-    })
-    const fsBottomBox = { left: fsBottom.left, top: fsBottom.top, right: fsBottom.left + fsBottom.width, bottom: fsBottom.top + fsBottom.height }
-    for (const obs of fsObstacles) expect(intersects(fsBottomBox, obs)).toBe(false)
-    expect(fsBottomBox.bottom).toBeLessThanOrEqual(612)
-
-    // Mobile 390x844 with player controls + captions on top and open Party chat panel on bottom still leaves clear space.
-    const mobile = { left: 0, top: 0, width: 390, height: 844 }
-    const mobileObstacles: PartyViewportObstacle[] = [
-      { kind: 'captions', left: 30, top: 140, right: 360, bottom: 195 },
-      { kind: 'controls', left: 0, top: 205, right: 390, bottom: 275 },
-      { kind: 'panel', left: 20, top: 400, right: 340, bottom: 824 },
-    ]
-    const mobileBottom = computePartyViewportRegion({
-      viewport: mobile,
-      position: 'bottom',
-      align: 'center',
-      obstacles: mobileObstacles,
-    })
-    const mobileBox = { left: mobileBottom.left, top: mobileBottom.top, right: mobileBottom.left + mobileBottom.width, bottom: mobileBottom.top + mobileBottom.height }
-    for (const obs of mobileObstacles) expect(intersects(mobileBox, obs)).toBe(false)
-    expect(mobileBottom.width).toBeGreaterThanOrEqual(240)
-    expect(mobileBottom.height).toBeGreaterThanOrEqual(72)
   })
 
   it('resolves participant sender labels in display priority order', () => {
