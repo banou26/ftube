@@ -2990,12 +2990,45 @@ describe('youtube source', () => {
     } as never
 
     const frHideEndpoint = new YTNodes.NavigationEndpoint({
-      recordNotificationInteractionsEndpoint: { serializedInteractionEntity: 'tok-fr' },
+      recordNotificationInteractionsEndpoint: {
+        serializedInteractionsRequest: 'tok-fr',
+        actions: [{ hideEnclosingAction: {} }],
+      },
+      commandMetadata: { webCommandMetadata: { apiUrl: '/youtubei/v1/notification/record_interactions', sendPost: true } },
+    })
+    const clickReadEndpoint = new YTNodes.NavigationEndpoint({
+      recordNotificationInteractionsEndpoint: {
+        serializedInteractionsRequest: 'tok-click-read',
+      },
       commandMetadata: { webCommandMetadata: { apiUrl: '/youtubei/v1/notification/record_interactions', sendPost: true } },
     })
     const prefEndpoint = new YTNodes.NavigationEndpoint({
       modifyChannelNotificationPreferenceEndpoint: { params: 'mute-ch' },
       commandMetadata: { webCommandMetadata: { apiUrl: '/youtubei/v1/notification/modify_channel_preference', sendPost: true } },
+    })
+    const optOutEndpoint = new YTNodes.NavigationEndpoint({
+      notificationOptOutEndpoint: {
+        serializedOptOut: 'opt-out-1',
+        serializedRecordInteractionsRequest: 'tok-opt-out',
+        undo: false,
+      },
+      commandMetadata: { webCommandMetadata: { apiUrl: '/youtubei/v1/notification/opt_out', sendPost: true } },
+    })
+    // In real InnerTube responses, CommandExecutorCommand can wrap raw recordNotificationInteractionsEndpoint + UI actions
+    // that youtubei.js leaves out of parsed command.commands while preserving them in endpoint.payload.commands.
+    const rawCmdExecHideEndpoint = new YTNodes.NavigationEndpoint({
+      commandExecutorCommand: {
+        commands: [
+          {
+            recordNotificationInteractionsEndpoint: {
+              serializedInteractionsRequest: 'tok-raw-exec',
+              actions: [{ hideEnclosingAction: {} }],
+            },
+            commandMetadata: { webCommandMetadata: { apiUrl: '/youtubei/v1/notification/record_interactions', sendPost: true } },
+          },
+          { hideEnclosingAction: { targetId: 'n-raw-exec' } },
+        ],
+      },
     })
     const feedbackCmd = { getApiPath: () => 'feedback', buildRequest: () => ({ feedbackTokens: ['fb-1'], isFeedbackTokenUnencrypted: false }) }
     const uiOnlyCmd = { type: 'RemoveFromSection' }
@@ -3015,7 +3048,7 @@ describe('youtube source', () => {
     const cmdExecFallbackEndpoint = {
       type: 'NavigationEndpoint',
       metadata: { api_url: '/youtubei/v1/notification/record_interactions' },
-      payload: { serializedInteractionEntity: 'tok-fallback' },
+      payload: { serializedInteractionsRequest: 'tok-fallback', actions: [{ hideEnclosingAction: {} }] },
       command: new YTNodes.CommandExecutorCommand({ commands: [] }),
       call: async () => { throw new Error('must execute metadata api_url directly when command subcommands have no getApiPath') },
     }
@@ -3028,11 +3061,22 @@ describe('youtube source', () => {
           notification_id: 'n-fr',
           short_message: { text: 'Upload FR' },
           sent_time: { text: '1m ago' },
-          record_click_endpoint: new YTNodes.NavigationEndpoint(undefined as never),
+          record_click_endpoint: clickReadEndpoint,
           menu: {
             items: [
+              { text: 'Turn off notifications from Channel', endpoint: optOutEndpoint },
               { text: 'Masquer les notifications de cette chaine', endpoint: prefEndpoint },
               { text: 'Masquer cette notification', endpoint: frHideEndpoint },
+            ],
+          },
+        },
+        {
+          notification_id: 'n-raw-exec',
+          short_message: { text: 'Upload Raw Exec' },
+          sent_time: { text: '1m ago' },
+          menu: {
+            items: [
+              { text: 'Esconder notificacao', endpoint: rawCmdExecHideEndpoint },
             ],
           },
         },
@@ -3059,12 +3103,13 @@ describe('youtube source', () => {
         emptyNavNotification,
         {
           notification_id: 'n-pref-only',
-          short_message: { text: 'Only channel pref item' },
+          short_message: { text: 'Only channel pref and opt-out items' },
           sent_time: { text: '6m ago' },
           record_click_endpoint: new YTNodes.NavigationEndpoint(undefined as never),
           menu: {
             items: [
               { text: 'Mute channel', endpoint: prefEndpoint },
+              { text: 'Opt out', endpoint: optOutEndpoint },
             ],
           },
         },
@@ -3074,17 +3119,98 @@ describe('youtube source', () => {
 
     const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client, signedIn: () => true })
     await source.notifications()
-    await expect(source.dismissNotifications(['n-fr', 'n-cmd', 'n-cmd-fallback', 'n-empty', 'n-pref-only'])).resolves.toEqual([
+    await source.markNotificationRead('n-fr')
+    await expect(source.dismissNotifications(['n-fr', 'n-raw-exec', 'n-cmd', 'n-cmd-fallback', 'n-empty', 'n-pref-only'])).resolves.toEqual([
       'n-fr',
+      'n-raw-exec',
       'n-cmd',
       'n-cmd-fallback',
       'n-empty',
       'n-pref-only',
     ])
     expect(executed).toEqual([
-      { path: 'notification/record_interactions', args: { serializedInteractionEntity: 'tok-fr' } },
+      { path: 'notification/record_interactions', args: { serializedRecordNotificationInteractionsRequest: 'tok-click-read' } },
+      { path: 'notification/record_interactions', args: { serializedRecordNotificationInteractionsRequest: 'tok-fr' } },
+      { path: 'notification/record_interactions', args: { serializedRecordNotificationInteractionsRequest: 'tok-raw-exec' } },
       { path: 'feedback', args: { feedbackTokens: ['fb-1'], isFeedbackTokenUnencrypted: false } },
-      { path: 'notification/record_interactions', args: { serializedInteractionEntity: 'tok-fallback' } },
+      { path: 'notification/record_interactions', args: { serializedRecordNotificationInteractionsRequest: 'tok-fallback' } },
     ])
+  })
+
+  it('gates notification pagination cursors on ContinuationItem presence and handles exhausted continuations cleanly', async () => {
+    const client = createFakeClient()
+    const executed: { path: string, args: unknown }[] = []
+    client.actions = {
+      execute: async (path: string, args?: unknown) => {
+        executed.push({ path, args })
+        return { success: true, data: {} }
+      },
+    } as never
+
+    const hideEndpoint = (tok: string) => new YTNodes.NavigationEndpoint({
+      recordNotificationInteractionsEndpoint: { serializedInteractionsRequest: tok },
+      commandMetadata: { webCommandMetadata: { apiUrl: '/youtubei/v1/notification/record_interactions', sendPost: true } },
+    })
+
+    let contCalls = 0
+    const page2 = {
+      page: { actions_memo: new Map<string, unknown[]>() },
+      contents: [
+        {
+          notification_id: 'n-page-2',
+          short_message: { text: 'Page 2 item' },
+          sent_time: { text: '2d ago' },
+          menu: { items: [{ text: 'Hide this notification', icon_type: 'EYE_OFF', endpoint: hideEndpoint('tok-p2') }] },
+        },
+      ],
+      getContinuation: async () => {
+        throw new Error('Continuation not found')
+      },
+    }
+    client.getNotifications = async () => ({
+      page: { actions_memo: new Map<string, unknown[]>([['ContinuationItem', [{}]]]) },
+      contents: [
+        {
+          notification_id: 'n-page-1',
+          short_message: { text: 'Page 1 item' },
+          sent_time: { text: '1h ago' },
+          menu: { items: [{ text: 'Hide this notification', icon_type: 'EYE_OFF', endpoint: hideEndpoint('tok-p1') }] },
+        },
+      ],
+      getContinuation: async () => {
+        contCalls += 1
+        return page2 as never
+      },
+    })
+
+    const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client, signedIn: () => true })
+    const p1 = await source.notifications()
+    expect(p1.items.map(item => item.id)).toEqual(['n-page-1'])
+    expect(p1.cursor).toBeTruthy()
+
+    // Dismissing page 1 never fetches or dismisses page 2.
+    await expect(source.dismissNotifications(['n-page-1'])).resolves.toEqual(['n-page-1'])
+    expect(contCalls).toBe(0)
+    expect(executed).toEqual([
+      { path: 'notification/record_interactions', args: { serializedRecordNotificationInteractionsRequest: 'tok-p1' } },
+    ])
+
+    // Loading page 2 exposes its item, omits cursor because ContinuationItem is absent, and stores page 2 dismiss endpoint.
+    const p2 = await source.notifications(p1.cursor)
+    expect(contCalls).toBe(1)
+    expect(p2.items.map(item => item.id)).toEqual(['n-page-2'])
+    expect(p2.cursor).toBeUndefined()
+
+    await expect(source.dismissNotifications(['n-page-2'])).resolves.toEqual(['n-page-2'])
+    expect(executed).toEqual([
+      { path: 'notification/record_interactions', args: { serializedRecordNotificationInteractionsRequest: 'tok-p1' } },
+      { path: 'notification/record_interactions', args: { serializedRecordNotificationInteractionsRequest: 'tok-p2' } },
+    ])
+
+    // A menu response without ContinuationItem must not mint a cursor even when items.length > 0.
+    client.getNotifications = async () => page2 as never
+    const single = await source.notifications()
+    expect(single.items.map(item => item.id)).toEqual(['n-page-2'])
+    expect(single.cursor).toBeUndefined()
   })
 })

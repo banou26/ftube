@@ -187,6 +187,13 @@ export const Menu = (
       search.focus()
       return
     }
+    const preferred = entry.current === 'first'
+      ? panelRef.current?.querySelector<HTMLElement>('[data-menu-initial-focus="true"]')
+      : null
+    if (preferred) {
+      preferred.focus()
+      return
+    }
     focusAt(panelRef.current, entry.current === 'last' ? -1 : 0)
   }, [open])
 
@@ -314,7 +321,7 @@ const itemStyle = css`
  * checked, as youtube.com's player menu draws Loop, and without one its box is the icon.
  */
 export const MenuItem = (
-  { icon: Icon, label, detail, shortcutKeys, shortcutHint, ariaKeyShortcuts, checked, disabled, trailingIcon: TrailingIcon, closeOnSelect, onSelect, href, ariaLabel }: {
+  { icon: Icon, label, detail, shortcutKeys, shortcutHint, ariaKeyShortcuts, checked, disabled, initialFocus, trailingIcon: TrailingIcon, closeOnSelect, onSelect, href, ariaLabel }: {
     icon?: IconComponent
     label: ComponentChildren
     detail?: string
@@ -323,6 +330,7 @@ export const MenuItem = (
     ariaKeyShortcuts?: string
     checked?: boolean
     disabled?: boolean
+    initialFocus?: boolean
     trailingIcon?: IconComponent
     closeOnSelect?: boolean
     onSelect?: () => void
@@ -357,6 +365,7 @@ export const MenuItem = (
         aria-label={accessibleLabel}
         aria-keyshortcuts={ariaKeyShortcuts}
         data-menu-label={menuLabel}
+        data-menu-initial-focus={initialFocus ? 'true' : undefined}
         onKeyDown={(event: KeyboardEvent) => {
           if (event.key === ' ') {
             event.preventDefault()
@@ -385,6 +394,7 @@ export const MenuItem = (
       aria-label={accessibleLabel}
       aria-keyshortcuts={ariaKeyShortcuts}
       data-menu-label={menuLabel}
+      data-menu-initial-focus={initialFocus ? 'true' : undefined}
       onClick={() => {
         if (disabled) return
         onSelect?.()

@@ -78,7 +78,8 @@ test('formats notifications menu panel width, constrained avatars and thumbnails
   }
 })
 
-test('Dismiss all is keyboard reachable, clears visible notifications and badge, keeps older pages accessible on sticky cursor, persists across reload, and leaves items intact on failure', async ({ page }) => {
+test('keyboard opening focuses the first notification (including after async load), keeps bulk dismiss reachable, handles empty menus, and handles errors', async ({ page }) => {
+  // 1. Populated menu opened by keyboard focuses the first notification, not Dismiss shown/all; Enter opens it instead of dismissing all.
   await page.goto('/privacy')
   const host = page.locator('[data-notifications-dismiss-harness="true"]')
   await expect(async () => {
@@ -90,25 +91,155 @@ test('Dismiss all is keyboard reachable, clears visible notifications and badge,
 
   const bell = host.getByRole('button', { name: 'Notifications' })
   await expect(bell.locator('.badge')).toHaveText('2')
+  await bell.focus()
+  await page.keyboard.press('Enter')
+
+  const menu = page.getByRole('menu', { name: 'Notifications' })
+  const firstNotif = menu.getByRole('menuitem', { name: 'Alpha channel uploaded a video' })
+  await expect(firstNotif).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'Beta channel started streaming' })).toBeVisible()
+  await expect(firstNotif).toBeFocused()
+
+  // ArrowUp wraps/steps backward to the header bulk dismiss button ('Dismiss shown' when a cursor exists).
+  const dismissMenuItem = menu.getByRole('menuitem', { name: 'Dismiss shown', exact: true })
+  await expect(dismissMenuItem).toBeVisible()
+  await page.keyboard.press('ArrowUp')
+  await expect(dismissMenuItem).toBeFocused()
+
+  // ArrowDown moves back to the first notification; Enter activates the notification instead of dismissing all.
+  await page.keyboard.press('ArrowDown')
+  await expect(firstNotif).toBeFocused()
+  await page.keyboard.press('Enter')
+
+  await expect(page).toHaveURL(/\/watch\?v=dQw4w9WgXcQ/)
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __readCalls?: string[] }).__readCalls ?? [])).toEqual(['notif-a'])
+  const dismissCallsAfterEnter = await page.evaluate(() => (window as unknown as { __dismissCalls?: string[][] }).__dismissCalls ?? [])
+  expect(dismissCallsAfterEnter).toEqual([])
+
+  // 2. Async load: opening by keyboard shows Loading..., then moves focus onto the first notification when items resolve.
+  await page.reload()
+  await expect(async () => {
+    if (await host.count() === 0) {
+      await page.evaluate(async (path) => (await import(path) as typeof import('./fixtures/menu-data-harness')).mountNotificationsDismissHarness('async'), HARNESS)
+    }
+    await expect(host).toBeAttached({ timeout: 5_000 })
+  }).toPass({ timeout: 120_000 })
+
+  await bell.focus()
+  await page.keyboard.press('Enter')
+  const asyncMenu = page.getByRole('menu', { name: 'Notifications' })
+  await expect(asyncMenu.getByRole('menuitem', { name: 'Loading…' })).toBeVisible()
+  await page.evaluate(() => (window as unknown as { __resolveNotifs?: () => void }).__resolveNotifs?.())
+
+  const asyncFirst = asyncMenu.getByRole('menuitem', { name: 'Alpha channel uploaded a video' })
+  await expect(asyncFirst).toBeVisible()
+  await expect(asyncFirst).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(asyncMenu).toHaveCount(0)
+  await expect(bell).toBeFocused()
+
+  // 3. Empty menu stays usable and Escape returns focus to the bell.
+  await page.reload()
+  await expect(async () => {
+    if (await host.count() === 0) {
+      await page.evaluate(async (path) => (await import(path) as typeof import('./fixtures/menu-data-harness')).mountNotificationsDismissHarness('empty'), HARNESS)
+    }
+    await expect(host).toBeAttached({ timeout: 5_000 })
+  }).toPass({ timeout: 120_000 })
+
+  await bell.focus()
+  await page.keyboard.press('Enter')
+  const emptyMenu = page.getByRole('menu', { name: 'Notifications' })
+  await expect(emptyMenu.getByRole('menuitem', { name: 'No notifications' })).toBeVisible()
+  await expect(emptyMenu.getByRole('menuitem', { name: 'No notifications' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(emptyMenu).toHaveCount(0)
+  await expect(bell).toBeFocused()
+
+  // 4. Server failure shows the error toast and keeps notifications intact.
+  await page.reload()
+  await expect(async () => {
+    if (await host.count() === 0) {
+      await page.evaluate(async (path) => (await import(path) as typeof import('./fixtures/menu-data-harness')).mountNotificationsDismissHarness('error'), HARNESS)
+    }
+    await expect(host).toBeAttached({ timeout: 5_000 })
+  }).toPass({ timeout: 120_000 })
+
+  await bell.click()
+  const errMenu = page.getByRole('menu', { name: 'Notifications' })
+  await expect(errMenu.getByRole('menuitem', { name: 'Alpha channel uploaded a video' })).toBeVisible()
+  await errMenu.getByRole('menuitem', { name: 'Dismiss shown', exact: true }).click()
+  await expect(page.getByText('Something went wrong.', { exact: true })).toBeVisible()
+  await expect(errMenu.getByRole('menuitem', { name: 'Alpha channel uploaded a video' })).toBeVisible()
+  await expect(errMenu.getByRole('menuitem', { name: 'Beta channel started streaming' })).toBeVisible()
+})
+
+test('Dismiss shown vs Dismiss all matches loaded scope across multi-page backfill, pagination, reload, and sticky cursor', async ({ page }) => {
+  // 1. Partial-page dismiss ('Dismiss shown') dismisses page 1 only, backfills older pages on refresh, updates badge, then 'Dismiss all' clears the rest.
+  await page.goto('/privacy')
+  const host = page.locator('[data-notifications-dismiss-harness="true"]')
+  await expect(async () => {
+    if (await host.count() === 0) {
+      await page.evaluate(async (path) => (await import(path) as typeof import('./fixtures/menu-data-harness')).mountNotificationsDismissHarness('multi-page'), HARNESS)
+    }
+    await expect(host).toBeAttached({ timeout: 5_000 })
+  }).toPass({ timeout: 120_000 })
+
+  const bell = host.getByRole('button', { name: 'Notifications' })
+  await expect(bell.locator('.badge')).toHaveText('3')
   await bell.click()
 
   const menu = page.getByRole('menu', { name: 'Notifications' })
-  await expect(menu.getByRole('menuitem', { name: 'Alpha channel uploaded a video' })).toBeVisible()
-  await expect(menu.getByRole('menuitem', { name: 'Beta channel started streaming' })).toBeVisible()
+  const dismissShown = menu.getByRole('menuitem', { name: 'Dismiss shown', exact: true })
+  await expect(dismissShown).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'Show more', exact: true })).toBeVisible()
+  await dismissShown.click()
 
-  // Opening the menu puts focus on the first menuitem ('Dismiss all'), reachable via keyboard.
-  const dismissMenuItem = menu.getByRole('menuitem', { name: 'Dismiss all', exact: true })
-  await expect(dismissMenuItem).toBeFocused()
-  await dismissMenuItem.click()
+  // Older page (notif-c) moves onto page 1 with no remaining cursor, so the label updates to 'Dismiss all' and focus lands on notif-c.
+  const olderItem = menu.getByRole('menuitem', { name: 'Gamma older upload' })
+  await expect(olderItem).toBeVisible()
+  await expect(olderItem).toBeFocused()
+  await expect(bell.locator('.badge')).toHaveText('1')
+  const dismissAll = menu.getByRole('menuitem', { name: 'Dismiss all', exact: true })
+  await expect(dismissAll).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'Show more', exact: true })).toHaveCount(0)
 
+  const callsFirst = await page.evaluate(() => (window as unknown as { __dismissCalls?: string[][] }).__dismissCalls ?? [])
+  expect(callsFirst).toEqual([['notif-a', 'notif-b']])
+
+  await dismissAll.click()
   await expect(menu.getByRole('menuitem', { name: 'No notifications' })).toBeVisible()
-  await expect(menu.getByRole('menuitem', { name: 'Show more' })).toHaveCount(0)
   await expect(bell.locator('.badge')).toHaveCount(0)
 
-  const calls = await page.evaluate(() => (window as unknown as { __dismissCalls?: string[][] }).__dismissCalls ?? [])
-  expect(calls).toEqual([['notif-a', 'notif-b']])
+  // 2. Loading page 2 via Show more switches label to Dismiss all, submits all 3 ids, and does not refetch stale page-2 cursor.
+  await page.evaluate(() => localStorage.clear())
+  await page.reload()
+  await expect(async () => {
+    if (await host.count() === 0) {
+      await page.evaluate(async (path) => (await import(path) as typeof import('./fixtures/menu-data-harness')).mountNotificationsDismissHarness('multi-page'), HARNESS)
+    }
+    await expect(host).toBeAttached({ timeout: 5_000 })
+  }).toPass({ timeout: 120_000 })
 
-  // Reloading keeps dismissed notifications hidden via localStorage even if the source returns them again.
+  await bell.click()
+  const fullMenu = page.getByRole('menu', { name: 'Notifications' })
+  await expect(fullMenu.getByRole('menuitem', { name: 'Dismiss shown', exact: true })).toBeVisible()
+  await fullMenu.getByRole('menuitem', { name: 'Show more', exact: true }).click()
+  await expect(fullMenu.getByRole('menuitem', { name: 'Gamma older upload' })).toBeVisible()
+  await expect(fullMenu.getByRole('menuitem', { name: 'Dismiss all', exact: true })).toBeVisible()
+  await page.evaluate(() => {
+    const g = window as unknown as { __notifPageCalls?: (string | undefined)[] }
+    if (g.__notifPageCalls) g.__notifPageCalls.length = 0
+  })
+  await fullMenu.getByRole('menuitem', { name: 'Dismiss all', exact: true }).click()
+  await expect(fullMenu.getByRole('menuitem', { name: 'No notifications' })).toBeVisible()
+  await expect(bell.locator('.badge')).toHaveCount(0)
+
+  const pageCallsAfterFullDismiss = await page.evaluate(() => (window as unknown as { __notifPageCalls?: (string | undefined)[] }).__notifPageCalls ?? [])
+  expect(pageCallsAfterFullDismiss).not.toContain('page-2')
+
+  // 3. Reloading keeps page-1 dismissed ids hidden via localStorage even if the source returns them again, while sticky cursor keeps older pages accessible via Show more.
+  await page.evaluate(() => localStorage.setItem('yt-client:dismissed-notifications', JSON.stringify(['notif-a', 'notif-b'])))
   await page.reload()
   await expect(async () => {
     if (await host.count() === 0) {
@@ -119,25 +250,8 @@ test('Dismiss all is keyboard reachable, clears visible notifications and badge,
   await bell.click()
   const reloadedMenu = page.getByRole('menu', { name: 'Notifications' })
   await expect(reloadedMenu.getByRole('menuitem', { name: 'No notifications' })).toBeVisible()
-  // Sticky cursor still exposes older pages via Show more.
   const showMore = reloadedMenu.getByRole('menuitem', { name: 'Show more', exact: true })
   await expect(showMore).toBeVisible()
   await showMore.click()
   await expect(reloadedMenu.getByRole('menuitem', { name: 'Gamma older upload' })).toBeVisible()
-
-  // When dismiss fails server-side, notifications stay visible.
-  await page.evaluate(() => localStorage.clear())
-  await page.reload()
-  await expect(async () => {
-    if (await host.count() === 0) {
-      await page.evaluate(async (path) => (await import(path) as typeof import('./fixtures/menu-data-harness')).mountNotificationsDismissHarness('error'), HARNESS)
-    }
-    await expect(host).toBeAttached({ timeout: 5_000 })
-  }).toPass({ timeout: 120_000 })
-  await bell.click()
-  const errMenu = page.getByRole('menu', { name: 'Notifications' })
-  await expect(errMenu.getByRole('menuitem', { name: 'Alpha channel uploaded a video' })).toBeVisible()
-  await errMenu.getByRole('menuitem', { name: 'Dismiss all', exact: true }).click()
-  await expect(errMenu.getByRole('menuitem', { name: 'Alpha channel uploaded a video' })).toBeVisible()
-  await expect(errMenu.getByRole('menuitem', { name: 'Beta channel started streaming' })).toBeVisible()
 })

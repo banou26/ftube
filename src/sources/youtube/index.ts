@@ -195,6 +195,7 @@ const normalizeReelEntry = (entry: ReelEntry): SourceShort | undefined => {
 
 type NotificationsFeed = {
   contents?: Iterable<unknown>
+  page?: { actions_memo?: { get?: (key: string) => unknown[] | undefined } }
   getContinuation(): Promise<NotificationsFeed>
 }
 
@@ -1179,34 +1180,110 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
   const REJECT_DISMISS_ICONS = new Set(['NOTIFICATIONS_OFF', 'BELL_OFF', 'MUTE', 'VOLUME_OFF', 'UNSUBSCRIBE'])
   const HIDE_DISMISS_ICONS = new Set(['HIDE', 'EYE_OFF', 'VISIBILITY_OFF', 'NOT_INTERESTED', 'REMOVE_CIRCLE_OUTLINE', 'DO_NOT_DISTURB', 'CLOSE'])
 
-  const endpointApiUrl = (endpoint?: NotificationEndpoint): string => {
-    const raw = endpoint?.metadata?.api_url ?? endpoint?.metadata?.apiUrl
+  const endpointApiUrl = (endpoint?: {
+    metadata?: { api_url?: unknown, apiUrl?: unknown }
+    commandMetadata?: { webCommandMetadata?: { apiUrl?: unknown } }
+  }): string => {
+    const raw = endpoint?.metadata?.api_url ?? endpoint?.metadata?.apiUrl ?? endpoint?.commandMetadata?.webCommandMetadata?.apiUrl
     return typeof raw === 'string' ? raw : ''
   }
 
+  const isRejectedRawCommand = (value: unknown, seen = new Set<unknown>()): boolean => {
+    if (!value || typeof value !== 'object' || seen.has(value)) return false
+    seen.add(value)
+    if (Array.isArray(value)) return value.some(entry => isRejectedRawCommand(entry, seen))
+    const obj = value as Record<string, unknown>
+    const apiUrl = endpointApiUrl(obj as NotificationEndpoint)
+    if (apiUrl.includes('modify_channel_preference') || apiUrl.includes('notification/opt_out')) return true
+    if (obj.name === 'modifyChannelNotificationPreferenceEndpoint' || obj.name === 'notificationOptOutEndpoint') return true
+    if ('modifyChannelNotificationPreferenceEndpoint' in obj || 'notificationOptOutEndpoint' in obj) return true
+    const payload = obj.payload as Record<string, unknown> | undefined
+    if (payload && ('serializedOptOut' in payload || 'undo' in payload)) return true
+    for (const key of ['commands', 'innertubeCommand', 'serviceEndpoint', 'commandExecutorCommand', 'serialCommand', 'parallelCommand'] as const) {
+      if (isRejectedRawCommand(obj[key], seen)) return true
+    }
+    if (payload && isRejectedRawCommand(payload.commands, seen)) return true
+    return false
+  }
+
+  const isRejectedNotificationEndpoint = (endpoint?: NotificationEndpoint): boolean => isRejectedRawCommand(endpoint)
+
+  const readInteractionToken = (payload: unknown): string | undefined => {
+    if (!payload || typeof payload !== 'object') return undefined
+    const obj = payload as Record<string, unknown>
+    if ('serializedOptOut' in obj || 'undo' in obj) return undefined
+    const raw = obj.serializedRecordNotificationInteractionsRequest ?? obj.serializedInteractionsRequest
+    return typeof raw === 'string' && raw.length > 0 ? raw : undefined
+  }
+
+  // YouTube Web sends serializedInteractionsRequest in recordNotificationInteractionsEndpoint payloads, while
+  // POST /youtubei/v1/notification/record_interactions requires serializedRecordNotificationInteractionsRequest
+  // with client UI fields (like actions) omitted. Also unwrap raw CommandExecutorCommand payloads that youtubei.js
+  // drops from parsed command.commands.
+  const extractRecordInteractionsTokens = (value: unknown, seen = new Set<unknown>(), out: string[] = []): string[] => {
+    if (!value || typeof value !== 'object' || seen.has(value)) return out
+    seen.add(value)
+    if (Array.isArray(value)) {
+      for (const entry of value) extractRecordInteractionsTokens(entry, seen, out)
+      return out
+    }
+    const obj = value as Record<string, unknown>
+    const direct = readInteractionToken(obj.recordNotificationInteractionsEndpoint)
+    if (direct && !out.includes(direct)) out.push(direct)
+
+    const apiUrl = endpointApiUrl(obj as NotificationEndpoint)
+    if (obj.name === 'recordNotificationInteractionsEndpoint' || apiUrl.includes('notification/record_interactions')) {
+      const fromPayload = readInteractionToken(obj.payload)
+      if (fromPayload && !out.includes(fromPayload)) out.push(fromPayload)
+    }
+
+    const payload = obj.payload as Record<string, unknown> | undefined
+    for (const nested of [
+      obj.commands,
+      payload?.commands,
+      obj.commandExecutorCommand,
+      obj.serialCommand,
+      obj.parallelCommand,
+      obj.innertubeCommand,
+      obj.serviceEndpoint,
+    ]) {
+      extractRecordInteractionsTokens(nested, seen, out)
+    }
+    const cmd = obj.command as { commands?: unknown } | undefined
+    if (cmd && typeof cmd === 'object') extractRecordInteractionsTokens(cmd.commands, seen, out)
+    return out
+  }
+
   const isNotificationInteractionEndpoint = (endpoint?: NotificationEndpoint): boolean => {
-    if (!endpoint) return false
+    if (!endpoint || isRejectedNotificationEndpoint(endpoint)) return false
+    if (extractRecordInteractionsTokens(endpoint).length > 0) return true
     if (endpointApiUrl(endpoint).includes('notification/record_interactions')) return true
     if (endpoint.name === 'recordNotificationInteractionsEndpoint') return true
-    if (endpoint.payload && ('serializedInteractionEntity' in endpoint.payload || 'serializedRecordNotificationInteractionsRequest' in endpoint.payload)) {
-      return true
-    }
     if (endpoint.commands?.some(child => isNotificationInteractionEndpoint(child))) return true
     return Boolean(endpoint.command?.commands?.some(sub => typeof sub.getApiPath === 'function' && sub.getApiPath().includes('notification/record_interactions')))
   }
 
   const invokeNotificationEndpoint = async (actions: YoutubeClient['actions'], endpoint: NotificationEndpoint): Promise<void> => {
+    if (isRejectedNotificationEndpoint(endpoint)) return
+    const interactionTokens = extractRecordInteractionsTokens(endpoint)
     const subcommands = endpoint.command?.commands
+    let ranAction = false
     if (Array.isArray(subcommands) && subcommands.length > 0) {
-      let executedAny = false
       for (const sub of subcommands) {
-        if (typeof sub?.getApiPath === 'function') {
-          await actions.execute(sub.getApiPath(), sub.buildRequest?.() ?? {})
-          executedAny = true
-        }
+        if (typeof sub?.getApiPath !== 'function') continue
+        const path = sub.getApiPath()
+        if (interactionTokens.length > 0 && path.includes('notification/record_interactions')) continue
+        await actions.execute(path, sub.buildRequest?.() ?? {})
+        ranAction = true
       }
-      if (executedAny) return
     }
+    for (const token of interactionTokens) {
+      await actions.execute('notification/record_interactions', {
+        serializedRecordNotificationInteractionsRequest: token,
+      })
+      ranAction = true
+    }
+    if (ranAction) return
     if (Array.isArray(endpoint.commands) && endpoint.commands.length > 0) {
       for (const child of endpoint.commands) await invokeNotificationEndpoint(actions, child)
       return
@@ -1217,16 +1294,18 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     }
     const apiUrl = endpointApiUrl(endpoint)
     if (apiUrl) {
+      if (apiUrl.includes('notification/record_interactions')) {
+        // Real NavigationEndpoints without an extractable serializedInteractionsRequest must not POST unknown keys.
+        if (endpoint.type === 'NavigationEndpoint') return
+        await endpoint.call(actions)
+        return
+      }
       if (endpoint.command) {
         const path = apiUrl.replace(/^\/?(?:youtubei\/v1\/)?/, '')
         await actions.execute(path, endpoint.payload ?? {})
         return
       }
       await endpoint.call(actions)
-      return
-    }
-    if (isNotificationInteractionEndpoint(endpoint)) {
-      await actions.execute('notification/record_interactions', endpoint.payload ?? {})
       return
     }
     if (endpoint.type === 'NavigationEndpoint') return
@@ -1247,7 +1326,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     for (const item of items) {
       const endpoint = item?.endpoint
       if (!endpoint || typeof endpoint.call !== 'function') continue
-      if (endpointApiUrl(endpoint).includes('modify_channel_preference')) continue
+      if (isRejectedNotificationEndpoint(endpoint)) continue
       const iconType = typeof item.icon_type === 'string' ? item.icon_type.toUpperCase() : ''
       if (REJECT_DISMISS_ICONS.has(iconType)) continue
       const label = [item.text, item.label, item.tooltip]
@@ -1277,11 +1356,23 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
       return [notification]
     })
     const result: SourceNotificationPage = { items }
-    // No has_continuation on this menu, so the cursor is minted unconditionally and an exhausted one simply comes back empty.
-    if (items.length > 0) {
+    const memo = feed.page?.actions_memo
+    const hasContinuation = memo && typeof memo.get === 'function'
+      ? (memo.get('ContinuationItem')?.length ?? 0) > 0
+      : items.length > 0 && typeof feed.getContinuation === 'function'
+    if (hasContinuation) {
       result.cursor = notificationContinuations.register(
         'notifications',
-        async () => notificationPage(await feed.getContinuation()),
+        async () => {
+          try {
+            return notificationPage(await feed.getContinuation())
+          } catch (error) {
+            if (error instanceof Error && /Continuation not found/i.test(error.message)) {
+              return { items: [] }
+            }
+            throw error
+          }
+        },
       )
     }
     return result

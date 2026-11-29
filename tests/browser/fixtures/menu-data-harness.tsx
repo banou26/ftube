@@ -347,16 +347,15 @@ export const mountChannelHeader = (mode: 'own-flag' | 'own-handle' | 'other' | '
   )
 }
 
-/** Renders NotificationsMenu with unread badge, two notification items, and controllable dismiss failure/cursor behavior. */
-export const mountNotificationsDismissHarness = (mode: 'ok' | 'error' | 'sticky-cursor' = 'ok') => {
+/** Renders NotificationsMenu with unread badge, two notification pages, and controllable dismiss/async/cursor behavior. */
+export const mountNotificationsDismissHarness = (
+  mode: 'ok' | 'error' | 'sticky-cursor' | 'multi-page' | 'async' | 'empty' = 'ok',
+) => {
   const host = document.createElement('div')
   host.setAttribute('data-notifications-dismiss-harness', 'true')
   host.style.cssText = 'position: fixed; inset: 6rem 2rem auto auto; z-index: 10000; display: flex; justify-content: flex-end; width: 60rem; background: var(--bg)'
   document.body.append(host)
-  let unseenCount = 2
-  const dismissedCalls: string[][] = []
-  const dismissedServerIds = new Set<string>()
-  ;(window as unknown as { __dismissCalls?: string[][] }).__dismissCalls = dismissedCalls
+
   const pageOneItems = [
     {
       id: 'notif-a',
@@ -385,13 +384,69 @@ export const mountNotificationsDismissHarness = (mode: 'ok' | 'error' | 'sticky-
       avatar: NOTIF_AVATAR,
       thumbnail: NOTIF_THUMB,
       videoId: 'dQw4w9WgXcQ',
-      read: true,
+      read: mode !== 'multi-page',
     },
   ]
+  const allServerItems = mode === 'empty' ? [] : mode === 'multi-page' ? [...pageOneItems, ...pageTwoItems] : [...pageOneItems]
+  const dismissedCalls: string[][] = []
+  const readCalls: string[] = []
+  const pageCalls: (string | undefined)[] = []
+  const dismissedServerIds = new Set<string>()
+  const readServerIds = new Set<string>()
+
+  const globals = window as unknown as {
+    __dismissCalls?: string[][]
+    __readCalls?: string[]
+    __notifPageCalls?: (string | undefined)[]
+    __resolveNotifs?: () => void
+  }
+  globals.__dismissCalls = dismissedCalls
+  globals.__readCalls = readCalls
+  globals.__notifPageCalls = pageCalls
+
+  let pendingResolve: (() => void) | undefined
+  let resolvedAsync = false
+  if (mode === 'async') {
+    globals.__resolveNotifs = () => {
+      resolvedAsync = true
+      pendingResolve?.()
+      pendingResolve = undefined
+    }
+  }
+
+  const remainingAll = () => allServerItems.filter(item => !dismissedServerIds.has(item.id))
+  const currentUnseen = () => {
+    if (mode === 'empty') return 0
+    if (mode === 'multi-page') {
+      return remainingAll().filter(item => !item.read && !readServerIds.has(item.id)).length
+    }
+    return pageOneItems.filter(item => !dismissedServerIds.has(item.id) && !readServerIds.has(item.id)).length
+  }
+
   const notifSource = {
     session: async () => ({ signedIn: true, name: 'Viewer', accounts: [] }),
-    unseenNotificationCount: async () => unseenCount,
+    unseenNotificationCount: async () => currentUnseen(),
     notifications: async (cursor?: string) => {
+      pageCalls.push(cursor)
+      if (mode === 'async' && !resolvedAsync) {
+        await new Promise<void>(resolve => {
+          pendingResolve = resolve
+        })
+      }
+      if (mode === 'empty') {
+        return { items: [], cursor: undefined }
+      }
+      if (mode === 'multi-page') {
+        const available = remainingAll()
+        if (cursor === 'page-2') {
+          return { items: available.slice(2), cursor: undefined }
+        }
+        const firstPage = available.slice(0, 2)
+        return {
+          items: firstPage,
+          cursor: available.length > 2 ? 'page-2' : undefined,
+        }
+      }
       if (cursor === 'page-2') {
         const items = pageTwoItems.filter(item => !dismissedServerIds.has(item.id))
         return { items, cursor: undefined }
@@ -404,12 +459,15 @@ export const mountNotificationsDismissHarness = (mode: 'ok' | 'error' | 'sticky-
         cursor: mode === 'sticky-cursor' || items.length > 0 ? 'page-2' : undefined,
       }
     },
-    markNotificationRead: async (id: string) => id,
+    markNotificationRead: async (id: string) => {
+      readCalls.push(id)
+      readServerIds.add(id)
+      return id
+    },
     dismissNotifications: async (ids: string[]) => {
       if (mode === 'error') throw new Error('dismiss failed')
       dismissedCalls.push(ids)
       for (const id of ids) dismissedServerIds.add(id)
-      unseenCount = 0
       return ids
     },
   } as unknown as SourceApi

@@ -13,6 +13,7 @@ import {
 } from '../notifications/dismissed'
 import { useSession } from '../session'
 import { lineFor, MenuDataFailure } from './data-failure'
+import { FAILED_LINE } from './ui/error-boundary'
 import { Menu, MenuItem } from './ui/menu'
 import { showToast } from './ui/toast'
 import { useInfiniteFeed } from './use-infinite-feed'
@@ -137,14 +138,14 @@ const panelStyle = css`
     transition: background 0.15s ease;
   }
 
-  .dismiss-all:hover:not(:disabled),
-  .panel-header [role='menuitem'].dismiss-all:hover:not(:disabled),
+  .dismiss-all:hover:not([aria-disabled='true']),
+  .panel-header [role='menuitem'].dismiss-all:hover:not([aria-disabled='true']),
   .dismiss-all:focus-visible,
   .panel-header [role='menuitem'].dismiss-all:focus-visible {
     background: var(--bg-hover);
   }
 
-  .dismiss-all:disabled {
+  .dismiss-all[aria-disabled='true'] {
     opacity: 0.6;
     cursor: default;
   }
@@ -233,7 +234,9 @@ const panelStyle = css`
 export const NotificationsMenu = () => {
   const { ready, signedIn } = useSession()
   const [open, setOpen] = useState(false)
+  const headerRef = useRef<HTMLDivElement>(null)
   const dismissAllRef = useRef<HTMLButtonElement>(null)
+  const focusFirstOnChangeRef = useRef(false)
   const [loaded, setLoaded] = useState<NotificationPage[]>([])
   const [dismissing, setDismissing] = useState(false)
   const dismissedIds = useDismissedNotifications()
@@ -265,7 +268,7 @@ export const NotificationsMenu = () => {
   const [{ data, error, fetching }, reexecute] = useQuery({
     query: NOTIFICATIONS_QUERY,
     variables: { cursor: loaded[loaded.length - 1]?.cursor },
-    pause: !open || !ready || !signedIn,
+    pause: !open || !ready || !signedIn || dismissing,
   })
   const page = data?.notifications
   const { items, cursor } = useInfiniteFeed({
@@ -274,15 +277,34 @@ export const NotificationsMenu = () => {
   })
   const visibleItems = items.filter(notification => !dismissedIds.has(notification.id))
   const hasVisibleItems = visibleItems.length > 0
+  const firstVisibleId = visibleItems[0]?.id
+  const hasError = Boolean(error)
+  const dismissLabel = cursor ? 'Dismiss shown' : 'Dismiss all'
 
-  // Move focus onto Dismiss all when async items replace Loading... and unmount the initially focused row.
+  // Restore focus to the first notification after Loading... swaps for async items, after a successful bulk dismiss
+  // replaces visible rows, or onto any fallback menuitem when empty/error unmounts the active row so Escape returns
+  // focus to the bell.
   useLayoutEffect(() => {
-    if (!open || !hasVisibleItems) return
-    const button = dismissAllRef.current
-    if (!button) return
-    const menuPanel = button.closest('[role="menu"]')
-    if (menuPanel && !menuPanel.contains(document.activeElement)) button.focus()
-  }, [open, hasVisibleItems])
+    if (!open) {
+      focusFirstOnChangeRef.current = false
+      return
+    }
+    const menuPanel = headerRef.current?.closest<HTMLElement>('[role="menu"]')
+    if (!menuPanel) return
+    const active = document.activeElement
+    const disabledRowFocused = active instanceof HTMLElement
+      && menuPanel.contains(active)
+      && active.getAttribute('aria-disabled') === 'true'
+    const shouldMoveFromDismiss = focusFirstOnChangeRef.current
+      && hasVisibleItems
+      && active === dismissAllRef.current
+    if (!menuPanel.contains(active) || (hasVisibleItems && disabledRowFocused) || shouldMoveFromDismiss) {
+      focusFirstOnChangeRef.current = false
+      const target = menuPanel.querySelector<HTMLElement>('[data-menu-initial-focus="true"]')
+        ?? menuPanel.querySelector<HTMLElement>('[role="menuitem"]')
+      target?.focus()
+    }
+  }, [open, fetching, hasVisibleItems, firstVisibleId, hasError])
 
   if (ready && !signedIn) return null
 
@@ -301,12 +323,15 @@ export const NotificationsMenu = () => {
     void dismissNotifications({ ids }).then((result) => {
       setDismissing(false)
       if (result.error) {
+        focusFirstOnChangeRef.current = false
         showToast(lineFor(result.error))
         return
       }
-      dismissNotificationIds(result.data?.dismissNotifications ?? ids)
+      const dismissed = result.data?.dismissNotifications ?? ids
+      dismissNotificationIds(dismissed)
+      if (dismissed.length < ids.length) showToast(FAILED_LINE)
+      focusFirstOnChangeRef.current = true
       setLoaded([])
-      reexecute({ requestPolicy: 'network-only' })
       refetchCount({ requestPolicy: 'network-only' })
     })
   }
@@ -325,7 +350,7 @@ export const NotificationsMenu = () => {
           </button>
         }
       >
-        <div className='panel-header'>
+        <div ref={headerRef} className='panel-header'>
           <span className='panel-title'>Notifications</span>
           {visibleItems.length > 0
             ? (
@@ -336,9 +361,9 @@ export const NotificationsMenu = () => {
                 tabIndex={-1}
                 className='dismiss-all'
                 onClick={onDismissAll}
-                disabled={dismissing}
+                aria-disabled={dismissing ? 'true' : undefined}
               >
-                {dismissing ? 'Dismissing…' : 'Dismiss all'}
+                {dismissing ? 'Dismissing…' : dismissLabel}
               </button>
             )
             : undefined}
@@ -347,12 +372,13 @@ export const NotificationsMenu = () => {
         {!fetching && !error && visibleItems.length === 0
           ? <MenuItem label='No notifications' disabled />
           : undefined}
-        {visibleItems.map(notification => (
+        {visibleItems.map((notification, index) => (
           <MenuItem
             key={notification.id}
             href={notification.videoId ? watchHrefFor(notification.videoId) : undefined}
             onSelect={() => onSelect(notification.id)}
             ariaLabel={notification.message}
+            initialFocus={index === 0}
             label={
               <span className={notification.read ? 'row' : 'row unread'}>
                 {notification.avatar
@@ -374,6 +400,7 @@ export const NotificationsMenu = () => {
           ? (
             <MenuItem
               label='Show more'
+              disabled={dismissing}
               closeOnSelect={false}
               onSelect={() => setLoaded(loaded[loaded.length - 1] === page ? loaded : [...loaded, page!])}
             />

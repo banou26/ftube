@@ -33,6 +33,9 @@
       "returnyoutubedislikeapi.com",
       "sponsor.ajay.app"
     ],
+    "embed": [
+      "*"
+    ],
     "background": "store/background.webp",
     "cover": "store/cover.webp",
     "screenshots": [
