@@ -19,21 +19,24 @@ const HYPE_LEADERBOARD_QUERY = gql(`
       shelves {
         title
         playlistId
-        videos {
-          id
-          title
-          thumbnail
-          thumbnailSrcset
-          durationSeconds
-          viewCount
-          publishedText
-          badges
-          channel {
+        entries {
+          rankBadge
+          video {
             id
-            name
-            avatar
-            isVerified
-            isVerifiedArtist
+            title
+            thumbnail
+            thumbnailSrcset
+            durationSeconds
+            viewCount
+            publishedText
+            badges
+            channel {
+              id
+              name
+              avatar
+              isVerified
+              isVerifiedArtist
+            }
           }
         }
       }
@@ -183,19 +186,17 @@ const HypeShelfRow = ({ shelf }: { shelf: HypeShelf }) => (
         : undefined}
     </div>
     <div className='shelf-rail'>
-      <Rail label={shelf.title} count={shelf.videos.length}>
-        {shelf.videos.map((video) => (
-          <div className='shelf-card' key={video.id}>
-            <VideoCard video={video} variant='shelf' inlinePreview />
-            {video.badges.length > 0
+      <Rail label={shelf.title} count={shelf.entries.length}>
+        {shelf.entries.map((entry) => (
+          <div className='shelf-card' key={entry.video.id}>
+            <VideoCard video={entry.video} variant='shelf' inlinePreview />
+            {entry.rankBadge
               ? (
                 <div className='hype-rank-row'>
-                  {video.badges.map((badge) => (
-                    <span className='hype-rank-badge' key={badge}>
-                      <Sparkles size={12} strokeWidth={1.75} aria-hidden='true' />
-                      <span>{badge}</span>
-                    </span>
-                  ))}
+                  <span className='hype-rank-badge'>
+                    <Sparkles size={12} strokeWidth={1.75} aria-hidden='true' />
+                    <span>{entry.rankBadge}</span>
+                  </span>
                 </div>
               )
               : undefined}

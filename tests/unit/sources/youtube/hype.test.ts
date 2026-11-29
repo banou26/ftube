@@ -500,6 +500,26 @@ describe('parseHypeInfoPanel', () => {
       requiresSignIn: true,
     })
   })
+
+  it('extracts untitled quota copy even inside a container that also carries a headline', () => {
+    const raw = {
+      engagementPanelSectionListRenderer: {
+        content: {
+          headline: { simpleText: 'Hype stats' },
+          paragraphs: [
+            { body: { content: 'Stat footnote ignored' } },
+            { body: { content: 'You can hype 2 more times this week' } },
+          ],
+        },
+      },
+    }
+    expect(parseHypeInfoPanel(raw)).toEqual({
+      stats: [],
+      sections: [],
+      remainingText: 'You can hype 2 more times this week',
+      requiresSignIn: false,
+    })
+  })
 })
 
 describe('parseHypeLeaderboard', () => {
@@ -596,6 +616,7 @@ describe('parseHypeLeaderboard', () => {
                                     title: { runs: [{ text: 'Gaming Clip' }] },
                                     shortViewCountText: { simpleText: '85K views' },
                                     publishedTimeText: { simpleText: '2 days ago' },
+                                    badges: [{ metadataBadgeRenderer: { label: '4K' } }],
                                     thumbnailOverlays: [{ thumbnailOverlayTimeStatusRenderer: { text: { simpleText: '1:02:03' } } }],
                                     shortBylineText: {
                                       runs: [{
@@ -626,33 +647,38 @@ describe('parseHypeLeaderboard', () => {
         {
           title: 'Top 100',
           playlistId: 'OLAK5uy_top100',
-          videos: [{
-            id: '2CyaewxXnSw',
-            title: 'First Hyped Video',
-            thumbnail: 'https://i.ytimg.com/vi/2CyaewxXnSw/hqdefault.jpg',
-            thumbnailSrcset: 'https://i.ytimg.com/vi/2CyaewxXnSw/mqdefault.jpg 320w, https://i.ytimg.com/vi/2CyaewxXnSw/hqdefault.jpg 480w',
-            durationSeconds: 966,
-            badges: ['#1 hyped'],
-            channel: {
-              id: 'UCHr1XaWy-s1n9-QVPK94_NA',
-              name: 'Rising Creator',
-              avatar: 'https://yt3.ggpht.com/avatar=s68',
-              isVerified: true,
+          entries: [{
+            rankBadge: '#1 hyped',
+            video: {
+              id: '2CyaewxXnSw',
+              title: 'First Hyped Video',
+              thumbnail: 'https://i.ytimg.com/vi/2CyaewxXnSw/hqdefault.jpg',
+              thumbnailSrcset: 'https://i.ytimg.com/vi/2CyaewxXnSw/mqdefault.jpg 320w, https://i.ytimg.com/vi/2CyaewxXnSw/hqdefault.jpg 480w',
+              durationSeconds: 966,
+              badges: [],
+              channel: {
+                id: 'UCHr1XaWy-s1n9-QVPK94_NA',
+                name: 'Rising Creator',
+                avatar: 'https://yt3.ggpht.com/avatar=s68',
+                isVerified: true,
+              },
             },
           }],
         },
         {
           title: 'Gaming',
-          videos: [{
-            id: '0W-8MMkaeFg',
-            title: 'Gaming Clip',
-            durationSeconds: 3723,
-            viewCount: '85K views',
-            publishedText: '2 days ago',
-            badges: [],
-            channel: {
-              id: 'UCgame123',
-              name: 'Indie Gamer',
+          entries: [{
+            video: {
+              id: '0W-8MMkaeFg',
+              title: 'Gaming Clip',
+              durationSeconds: 3723,
+              viewCount: '85K views',
+              publishedText: '2 days ago',
+              badges: ['4K'],
+              channel: {
+                id: 'UCgame123',
+                name: 'Indie Gamer',
+              },
             },
           }],
         },

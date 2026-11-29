@@ -217,7 +217,6 @@ const safeLeaderboardHref = (candidate: string | null | undefined) => {
     const parsed = new URL(candidate, 'https://www.youtube.com')
     if (parsed.pathname.startsWith('/feed/hype')) return HYPE_LEADERBOARD_PATH
   } catch {
-    // fallback to internal Hype leaderboard route
   }
   return HYPE_LEADERBOARD_PATH
 }

@@ -3053,10 +3053,13 @@ describe('youtube source', () => {
       title: 'Hype',
       shelves: [{
         title: 'Top 100',
-        videos: [{
-          id: 'vid-hype-1',
-          title: 'Eligible Video',
-          badges: ['#1 hyped'],
+        entries: [{
+          rankBadge: '#1 hyped',
+          video: {
+            id: 'vid-hype-1',
+            title: 'Eligible Video',
+            badges: [],
+          },
         }],
       }],
     })

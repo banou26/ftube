@@ -79,15 +79,18 @@ export type WatchHarnessOptions = {
     shelves: Array<{
       title: string
       playlistId?: string
-      videos: Array<{
-        id: string
-        title: string
-        durationSeconds?: number
-        viewCount?: string
-        publishedText?: string
-        thumbnail?: string | null
-        badges: string[]
-        channel?: { id: string, name: string, isVerified?: boolean }
+      entries: Array<{
+        rankBadge?: string
+        video: {
+          id: string
+          title: string
+          durationSeconds?: number
+          viewCount?: string
+          publishedText?: string
+          thumbnail?: string | null
+          badges: string[]
+          channel?: { id: string, name: string, isVerified?: boolean }
+        }
       }>
     }>
   }
@@ -234,9 +237,9 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
       shelves: [{
         title: 'Top 100',
         playlistId: 'OLAK5uy_top100',
-        videos: [{
-          ...makeRelatedVideo('2CyaewxXnSw', 'Top Hyped Leader Video', 'Rising Creator'),
-          badges: ['#1 hyped'],
+        entries: [{
+          rankBadge: '#1 hyped',
+          video: makeRelatedVideo('2CyaewxXnSw', 'Top Hyped Leader Video', 'Rising Creator'),
         }],
       }],
     },

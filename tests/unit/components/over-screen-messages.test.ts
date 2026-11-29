@@ -361,6 +361,18 @@ describe('over-screen live chat messages', () => {
     })).toBe(false)
     expect(isOverlayBotCommandReply({
       kind: 'TEXT',
+      isModerator: true,
+      text: 'Welcome back everyone!',
+      author: { name: 'Talbot', handle: '@talbot' },
+    }, now - 1_500, now)).toBe(false)
+    expect(isOverlayBotCommandReply({
+      kind: 'TEXT',
+      isModerator: true,
+      text: 'Checking audio levels now',
+      author: { name: 'mr_robot', handle: '@mr_robot' },
+    }, now - 1_500, now)).toBe(false)
+    expect(isOverlayBotCommandReply({
+      kind: 'TEXT',
       isModerator: false,
       text: 'Title: amazing comeback!',
       author: { name: 'RobotFan', handle: '@robotfan' },
@@ -457,5 +469,32 @@ describe('over-screen live chat messages', () => {
     })
     expect(bottomCleared).toEqual({ leftPx: 12, topPx: 296 })
     expect(bottomUnclear).toEqual({ leftPx: 588, topPx: 394 })
+
+    // Eight concurrent items spread across vertical rows and horizontal cycle shifts without overlap.
+    const boxesOverlap = (
+      a: { leftPx: number, topPx: number },
+      b: { leftPx: number, topPx: number },
+      w: number,
+      h: number,
+    ) => a.leftPx < b.leftPx + w && a.leftPx + w > b.leftPx && a.topPx < b.topPx + h && a.topPx + h > b.topPx
+
+    for (const [containerWidth, containerHeight] of [[960, 540], [800, 450]] as const) {
+      const placed = Array.from({ length: 8 }, (_, laneIndex) =>
+        computeOverlayItemPlacement({
+          containerWidth,
+          containerHeight,
+          itemWidth: 200,
+          itemHeight: 44,
+          laneIndex,
+          verticalPosition: 'top',
+          horizontalAlign: 'center',
+          keepClearOfSubtitles: true,
+        }))
+      for (let i = 0; i < placed.length; i += 1) {
+        for (let j = i + 1; j < placed.length; j += 1) {
+          expect(boxesOverlap(placed[i]!, placed[j]!, 200, 44)).toBe(false)
+        }
+      }
+    }
   })
 })

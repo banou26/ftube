@@ -5,9 +5,9 @@ import type {
   SourceHypeInfoPanel,
   SourceHypeInfoSection,
   SourceHypeLeaderboard,
+  SourceHypeLeaderboardEntry,
   SourceHypeShelf,
   SourceHypeStat,
-  SourceVideo,
   SourceWatchHype,
 } from '../types'
 
@@ -290,6 +290,10 @@ export const parseHypeInfoPanel = (data: unknown): SourceHypeInfo => {
         const bodyText = readText(paragraph?.text ?? paragraph?.body)?.trim()
         if (!bodyText) continue
         const titleText = readText(paragraph?.headline ?? paragraph?.title)?.trim()
+        const hasQuotaCopy = /^you can hype\b/i.test(bodyText)
+          || /^sign in to hype\b/i.test(bodyText)
+          || (titleText ? /how much can i hype/i.test(titleText) : false)
+        if (hasQuotaCopy) remainingText = bodyText
         if (parentHasHeadline && !titleText) continue
         const sectionKey = `${titleText ?? ''}\0${bodyText}`
         if (!sectionKeys.has(sectionKey)) {
@@ -299,10 +303,6 @@ export const parseHypeInfoPanel = (data: unknown): SourceHypeInfo => {
             body: bodyText,
           })
         }
-        const hasQuotaCopy = /^you can hype\b/i.test(bodyText)
-          || /^sign in to hype\b/i.test(bodyText)
-          || (titleText ? /how much can i hype/i.test(titleText) : false)
-        if (hasQuotaCopy) remainingText = bodyText
       }
     }
   })
@@ -393,7 +393,9 @@ type RawGridVideo = {
   thumbnailOverlays?: { thumbnailOverlayTimeStatusRenderer?: { text?: unknown } }[]
 }
 
-const normalizeLeaderboardVideo = (rawVideo: RawGridVideo | undefined): SourceVideo | undefined => {
+const HYPE_RANK_BADGE_RE = /^#\d+\s+hyped\b/i
+
+const normalizeLeaderboardEntry = (rawVideo: RawGridVideo | undefined): SourceHypeLeaderboardEntry | undefined => {
   const id = rawVideo?.videoId?.trim()
   const title = readText(rawVideo?.title)?.trim()
   if (!id || !title) return undefined
@@ -405,9 +407,12 @@ const normalizeLeaderboardVideo = (rawVideo: RawGridVideo | undefined): SourceVi
   const durationSeconds = parseDurationSeconds(overlayTime ?? readText(rawVideo?.lengthText))
   const viewCount = readText(rawVideo?.viewCountText) ?? readText(rawVideo?.shortViewCountText)
   const publishedText = readText(rawVideo?.publishedTimeText)
-  const badges = (rawVideo?.badges ?? [])
+  const rawBadges = (rawVideo?.badges ?? [])
     .map((badge) => readText(badge?.metadataBadgeRenderer?.label)?.trim())
     .filter((label): label is string => Boolean(label))
+  const rankBadge = rawBadges.find((label) => HYPE_RANK_BADGE_RE.test(label))
+  // Keep leaderboard rank tags out of Video.badges so normalized Video:<id> cache entries do not leak rank chips elsewhere.
+  const badges = rawBadges.filter((label) => !HYPE_RANK_BADGE_RE.test(label))
 
   const bylineRun = rawVideo?.shortBylineText?.runs?.[0] ?? rawVideo?.longBylineText?.runs?.[0]
   const channelName = bylineRun?.text?.trim()
@@ -431,15 +436,18 @@ const normalizeLeaderboardVideo = (rawVideo: RawGridVideo | undefined): SourceVi
     : undefined
 
   return {
-    id,
-    title,
-    ...(thumbnail ? { thumbnail } : {}),
-    ...(thumbnailSrcset ? { thumbnailSrcset } : {}),
-    ...(durationSeconds !== undefined ? { durationSeconds } : {}),
-    ...(viewCount ? { viewCount } : {}),
-    ...(publishedText ? { publishedText } : {}),
-    badges,
-    ...(channel ? { channel } : {}),
+    ...(rankBadge ? { rankBadge } : {}),
+    video: {
+      id,
+      title,
+      ...(thumbnail ? { thumbnail } : {}),
+      ...(thumbnailSrcset ? { thumbnailSrcset } : {}),
+      ...(durationSeconds !== undefined ? { durationSeconds } : {}),
+      ...(viewCount ? { viewCount } : {}),
+      ...(publishedText ? { publishedText } : {}),
+      badges,
+      ...(channel ? { channel } : {}),
+    },
   }
 }
 
@@ -516,17 +524,17 @@ export const parseHypeLeaderboard = (data: unknown): SourceHypeLeaderboard => {
         const rawItems = rawShelf.content?.horizontalListRenderer?.items
           ?? rawShelf.content?.expandedShelfContentsRenderer?.items
           ?? []
-        const videos: SourceVideo[] = []
+        const entries: SourceHypeLeaderboardEntry[] = []
         const seenVideoIds = new Set<string>()
-        for (const entry of rawItems) {
-          const video = normalizeLeaderboardVideo(
-            entry?.gridVideoRenderer ?? entry?.videoRenderer ?? entry?.compactVideoRenderer,
+        for (const item of rawItems) {
+          const entry = normalizeLeaderboardEntry(
+            item?.gridVideoRenderer ?? item?.videoRenderer ?? item?.compactVideoRenderer,
           )
-          if (!video || seenVideoIds.has(video.id)) continue
-          seenVideoIds.add(video.id)
-          videos.push(video)
+          if (!entry || seenVideoIds.has(entry.video.id)) continue
+          seenVideoIds.add(entry.video.id)
+          entries.push(entry)
         }
-        if (videos.length === 0) continue
+        if (entries.length === 0) continue
 
         const playlistId = playlistIdFromEndpoint(
           rawShelf.menu?.menuRenderer?.topLevelButtons?.[0]?.buttonRenderer?.navigationEndpoint ?? rawShelf.endpoint,
@@ -535,7 +543,7 @@ export const parseHypeLeaderboard = (data: unknown): SourceHypeLeaderboard => {
         shelves.push({
           title: shelfTitle,
           ...(playlistId ? { playlistId } : {}),
-          videos,
+          entries,
         })
       }
     }

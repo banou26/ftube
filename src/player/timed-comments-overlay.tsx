@@ -154,7 +154,6 @@ export const TimedCommentsOverlay = ({
         settings={overlaySettings}
         event={overlayEvent}
         resetSeq={resetSeq}
-        previewSeq={0}
         contained
         source='timed-comments'
       />

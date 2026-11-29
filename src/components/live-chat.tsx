@@ -1555,8 +1555,6 @@ export const LiveChat = ({
     }
   }, [overScreenOpen])
 
-  useEffect(() => () => setPreviewActive(false), [])
-
   useEffect(() => {
     onCustomEmojisRef.current?.(customEmojis)
   }, [customEmojis])
@@ -2092,15 +2090,13 @@ export const LiveChat = ({
                       className='over-screen-action primary'
                       aria-pressed={previewActive}
                       onClick={() => {
-                        setPreviewActive((prev) => {
-                          const next = !prev
-                          setOverScreenStatus(
-                            next
-                              ? 'Showing sample messages. Your saved over-screen setting stays unchanged.'
-                              : 'Preview stopped.',
-                          )
-                          return next
-                        })
+                        const next = !previewActive
+                        setPreviewActive(next)
+                        setOverScreenStatus(
+                          next
+                            ? 'Showing sample messages. Your saved over-screen setting stays unchanged.'
+                            : 'Preview stopped.',
+                        )
                       }}
                     >
                       {previewActive ? 'Stop preview' : 'Preview messages'}

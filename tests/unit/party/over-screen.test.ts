@@ -116,12 +116,6 @@ describe('party over-screen messages & chat settings helpers', () => {
     const reloaded = createPartyChatSettingsStore(legacyToggleStorage)
     expect(reloaded.get()).toEqual(updated)
 
-    let previews = 0
-    const off = reloaded.subscribePreview((seq) => { previews = seq })
-    reloaded.requestPreview()
-    expect(previews).toBe(1)
-    off()
-
     let activeState = false
     const offActive = reloaded.subscribePreviewActive((next) => { activeState = next })
     expect(reloaded.getPreviewActive()).toBe(false)

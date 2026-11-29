@@ -99,6 +99,7 @@ export const createCache = () => cacheExchange({
     HypeStat: () => null,
     HypeInfoSection: () => null,
     HypeInfo: () => null,
+    HypeLeaderboardEntry: () => null,
     HypeShelf: () => null,
     HypeLeaderboard: () => null,
     HypeAwardResult: () => null,

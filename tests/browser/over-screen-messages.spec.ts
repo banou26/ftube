@@ -531,16 +531,49 @@ test('supports Automatic reading duration and Manual fixed Display duration acro
   expect(longMs).toBeGreaterThan(shortMs)
   expect(longMs).toBeGreaterThan(emojiMs)
 
-  // Manual mode shows Display duration slider and applies exact duration in ms.
+  // Manual mode shows Display duration slider and applies exact duration to preview and newly spawned items
+  // while leaving already-spawned live items aligned with their active removal timers.
   await manualBtn.click()
   await expect(manualBtn).toHaveAttribute('aria-pressed', 'true')
   const durationSlider = panel.getByLabel('Display duration', { exact: true })
   await expect(durationSlider).toBeVisible()
+  await durationSlider.fill('5')
+  await durationSlider.dispatchEvent('input')
+  await panel.getByLabel('Enable over-screen messages', { exact: true }).check()
+
+  await page.evaluate(() => {
+    window.__liveChatHarness?.pushPage({
+      items: [{
+        id: 'duration-active-5s',
+        kind: 'TEXT',
+        text: 'Active live duration five seconds',
+        runs: [{ text: 'Active live duration five seconds' }],
+        author: { id: 'UCalice', name: 'Alice', handle: '@alice' },
+      }],
+    })
+  })
+  const activeItem = overlay.locator('[data-overlay-item="duration-active-5s"]')
+  await expect(activeItem).toHaveAttribute('data-overlay-duration-ms', '5000')
+
   await durationSlider.fill('10')
   await durationSlider.dispatchEvent('input')
 
   await expect(overlay.locator('[data-overlay-item="preview-short"]')).toHaveAttribute('data-overlay-duration-ms', '10000')
   await expect(overlay.locator('[data-overlay-item="preview-long"]')).toHaveAttribute('data-overlay-duration-ms', '10000')
+  await expect(activeItem).toHaveAttribute('data-overlay-duration-ms', '5000')
+
+  await page.evaluate(() => {
+    window.__liveChatHarness?.pushPage({
+      items: [{
+        id: 'duration-new-10s',
+        kind: 'TEXT',
+        text: 'New live message after change',
+        runs: [{ text: 'New live message after change' }],
+        author: { id: 'UCbob', name: 'Bob', handle: '@bob' },
+      }],
+    })
+  })
+  await expect(overlay.locator('[data-overlay-item="duration-new-10s"]')).toHaveAttribute('data-overlay-duration-ms', '10000')
 
   const reloaded = await mountHarness(page)
   const reloadedChat = reloaded.getByRole('region', { name: 'Live chat' })
@@ -865,6 +898,11 @@ test('positions overlay messages across top/bottom and left/center/right, avoids
   expect(stageBox).not.toBeNull()
   const topLeftBox = await sampleItem.boundingBox()
   expect(topLeftBox).not.toBeNull()
+
+  // Preview items spread across distinct coordinates and avoid identical stacking between first and last sample.
+  const emojiItemBox = await overlay.locator('[data-overlay-item="preview-emoji"]').boundingBox()
+  expect(emojiItemBox).not.toBeNull()
+  expect(Math.hypot(emojiItemBox!.x - topLeftBox!.x, emojiItemBox!.y - topLeftBox!.y)).toBeGreaterThan(20)
 
   // Toggling Keep clear of subtitles has no effect on Top placement.
   await subtitleToggle.uncheck()

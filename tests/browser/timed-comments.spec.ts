@@ -444,3 +444,28 @@ test('hides triggering timestamp in Timed comments overlay bubble while keeping 
   // Comments panel retains clickable 10:15 link untouched
   await expect(panelTimestamp).toBeVisible()
 })
+
+test('does not filter timed comments when Live Chat mention, bot-reply, and word-limit filters are enabled', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window !== top) return
+    localStorage.setItem('yt-client:settings', JSON.stringify({ timedComments: true }))
+    localStorage.setItem('yt-client:over-screen-messages', JSON.stringify({
+      enabled: false,
+      hideViewerMentions: true,
+      hideBotReplies: true,
+      maxWords: 2,
+      slowModeMs: 0,
+    }))
+  })
+
+  const player = await mountHarness(page, { videoId: 'video-metrik', duration: 700 })
+  const overlay = player.locator('[data-overlay-source="timed-comments"]')
+  await expect(overlay).toBeAttached()
+  await expect.poll(() => page.evaluate(() => window.__timedCommentsHarness?.requestedVideos() ?? [])).toEqual(['video-metrik'])
+
+  // Trigger the long multi-word timed comment (author @Thompson7177) that exceeds Live Chat maxWords: 2.
+  await page.evaluate(() => window.__timedCommentsHarness?.advanceTime(615.2))
+  const item = overlay.locator('[data-overlay-item="timed-comment:metrik-1015:615"]')
+  await expect(item).toHaveCount(1)
+  await expect(item).toContainText('Absolute perfection!')
+})

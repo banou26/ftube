@@ -33,8 +33,8 @@ export const PartyChatOverlay = ({
   const settings = usePartyChatSettings(settingsStore)
   const [overlayEvent, setOverlayEvent] = useState<OverlayChatEvent | undefined>(undefined)
   const [resetSeq, setResetSeq] = useState(0)
-  const [previewSeq, setPreviewSeq] = useState(0)
-  const [previewActive, setPreviewActive] = useState(() => settingsStore.getPreviewActive())
+  const activeParty = state.status === 'active'
+  const [previewActive, setPreviewActive] = useState(() => activeParty && settingsStore.getPreviewActive())
 
   const msgSeqRef = useRef(0)
   const eventSeqRef = useRef(0)
@@ -43,7 +43,6 @@ export const PartyChatOverlay = ({
   const stateRef = useRef(state)
   stateRef.current = state
 
-  const activeParty = state.status === 'active'
   const invite = activeParty ? state.invite : ''
 
   useLayoutEffect(() => {
@@ -54,18 +53,11 @@ export const PartyChatOverlay = ({
   }, [activeParty, invite])
 
   useEffect(() => {
-    return settingsStore.subscribePreview(() => {
-      if (stateRef.current.status !== 'active') return
-      setPreviewSeq((seq) => seq + 1)
-    })
-  }, [settingsStore])
-
-  useEffect(() => {
-    setPreviewActive(settingsStore.getPreviewActive())
+    setPreviewActive(activeParty && settingsStore.getPreviewActive())
     return settingsStore.subscribePreviewActive((next) => {
       setPreviewActive(stateRef.current.status === 'active' ? next : false)
     })
-  }, [settingsStore])
+  }, [settingsStore, activeParty])
 
   usePartyMessages((message, meta) => {
     const liveState = store.getState()
@@ -111,14 +103,13 @@ export const PartyChatOverlay = ({
   if (!activeParty) return null
 
   return (
-    <OverScreenOverlay
-      settings={settings.overScreen}
-      event={overlayEvent}
-      resetSeq={resetSeq}
-      previewSeq={previewSeq}
-      previewActive={previewActive}
-      source='party'
-    />
+      <OverScreenOverlay
+        settings={settings.overScreen}
+        event={overlayEvent}
+        resetSeq={resetSeq}
+        previewActive={previewActive}
+        source='party'
+      />
   )
 }
 

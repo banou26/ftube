@@ -473,8 +473,24 @@ const LIVE_CHAT_PREVIEW_SAMPLES: ChatRow[] = [
   makePreviewRow('preview-emoji', '🔥👏🚀', 'preview-8', 'lunarloop', '@lunarloop'),
 ]
 
+const isCaptionWithinStage = (
+  captionWindow: Element | undefined,
+  stageTop: number,
+  stageBottom: number,
+): Element | undefined => {
+  if (!captionWindow) return undefined
+  const capRect = captionWindow.getBoundingClientRect()
+  if (capRect.height <= 0) return undefined
+  if (capRect.top < stageTop - 4 || capRect.bottom > stageBottom + 4) return undefined
+  return captionWindow
+}
+
 const findAnchoredPlayerRect = (): { stageRect?: StageRect, captionWindow?: Element, surface?: HTMLElement } => {
-  if (typeof document === 'undefined' || getFullscreenElement()) return {}
+  if (typeof document === 'undefined') return {}
+  const fs = getFullscreenElement()
+  if (fs) {
+    return { captionWindow: fs.querySelector('[data-caption-window]') ?? undefined }
+  }
   const surfaces = document.querySelectorAll<HTMLElement>('[data-player-surface]')
   let bestRect: StageRect | undefined
   let bestSurface: HTMLElement | undefined
@@ -498,10 +514,11 @@ const findAnchoredPlayerRect = (): { stageRect?: StageRect, captionWindow?: Elem
       break
     }
   }
-  const captionWindow = bestSurface?.querySelector('[data-caption-window]')
-    ?? document.querySelector('[data-caption-window]')
-    ?? undefined
-  return { stageRect: bestRect, captionWindow, surface: bestSurface }
+  return {
+    stageRect: bestRect,
+    captionWindow: bestSurface?.querySelector('[data-caption-window]') ?? undefined,
+    surface: bestSurface,
+  }
 }
 
 const sameStageRect = (a: StageRect | undefined, b: StageRect | undefined): boolean =>
@@ -542,7 +559,6 @@ export const OverScreenOverlay = (
     settings,
     event,
     resetSeq,
-    previewSeq = 0,
     previewActive = false,
     contained = false,
     paused = false,
@@ -553,7 +569,6 @@ export const OverScreenOverlay = (
     settings: OverScreenSettings
     event: OverlayChatEvent | undefined
     resetSeq: number
-    previewSeq?: number
     previewActive?: boolean
     contained?: boolean
     paused?: boolean
@@ -563,7 +578,6 @@ export const OverScreenOverlay = (
   },
 ) => {
   const [liveItems, setLiveItems] = useState<ActiveOverlayItem[]>([])
-  const [burstPreviewItems, setBurstPreviewItems] = useState<ActiveOverlayItem[]>([])
   const [stageRect, setStageRect] = useState<StageRect | undefined>(undefined)
   const [portalTarget, setPortalTarget] = useState<Element | null>(() =>
     contained || typeof document === 'undefined' ? null : (getFullscreenElement() ?? document.body),
@@ -573,16 +587,21 @@ export const OverScreenOverlay = (
   const lastSpawnAtRef = useRef<number | undefined>(undefined)
   const lastCommandAtRef = useRef<number | undefined>(undefined)
   const lastEventSeqRef = useRef<number>(0)
-  const lastPreviewSeqRef = useRef<number>(previewSeq)
   const timersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map())
   const overlayRef = useRef<HTMLDivElement>(null)
   const itemElsRef = useRef<Map<number, HTMLDivElement>>(new Map())
+  const stableBroadcaster = useMemo<OverScreenBroadcaster | undefined>(
+    () => (broadcaster?.id || broadcaster?.name || broadcaster?.handle
+      ? { id: broadcaster.id, name: broadcaster.name, handle: broadcaster.handle }
+      : undefined),
+    [broadcaster?.id, broadcaster?.name, broadcaster?.handle],
+  )
   const settingsRef = useRef(settings)
   settingsRef.current = settings
   const pausedRef = useRef(paused)
   pausedRef.current = paused
-  const broadcasterRef = useRef(broadcaster)
-  broadcasterRef.current = broadcaster
+  const broadcasterRef = useRef(stableBroadcaster)
+  broadcasterRef.current = stableBroadcaster
   const sourceRef = useRef(source)
   sourceRef.current = source
   const prevEnabledRef = useRef(settings.enabled)
@@ -592,7 +611,6 @@ export const OverScreenOverlay = (
     for (const timer of timersRef.current.values()) clearTimeout(timer)
     timersRef.current.clear()
     setLiveItems([])
-    setBurstPreviewItems([])
   }
 
   useEffect(() => {
@@ -625,21 +643,10 @@ export const OverScreenOverlay = (
     }
   }, [settings.enabled, paused])
 
-  const appendItems = (spawned: ActiveOverlayItem[], isBurstPreview: boolean) => {
+  const appendItems = (spawned: ActiveOverlayItem[]) => {
     if (spawned.length === 0) return
-    const setter = isBurstPreview ? setBurstPreviewItems : setLiveItems
-    setter((current) => {
-      const retained = isBurstPreview
-        ? current.filter((entry) => {
-            const timer = timersRef.current.get(entry.key)
-            if (timer !== undefined) {
-              clearTimeout(timer)
-              timersRef.current.delete(entry.key)
-            }
-            return false
-          })
-        : current
-      const combined = [...retained, ...spawned]
+    setLiveItems((current) => {
+      const combined = [...current, ...spawned]
       const excess = combined.length - settingsRef.current.maxOnScreen
       if (excess <= 0) return combined
       const evicted = combined.slice(0, excess)
@@ -680,20 +687,23 @@ export const OverScreenOverlay = (
     const activeSettings = settingsRef.current
     if (!activeSettings.enabled || pausedRef.current || event.items.length === 0) return
 
-    const enableLiveFilters = sourceRef.current !== 'party'
+    const isLiveChat = sourceRef.current === 'live-chat'
+    const applyFilters = isLiveChat || sourceRef.current === 'party'
     const spawned: ActiveOverlayItem[] = []
     for (const row of event.items) {
       const now = Date.now()
-      if (enableLiveFilters && isOverlayCommandTrigger(row.text)) {
+      if (isLiveChat && isOverlayCommandTrigger(row.text)) {
         lastCommandAtRef.current = now
       }
-      const filterResult = shouldFilterOverlayMessage(row, activeSettings, {
-        broadcaster: broadcasterRef.current,
-        recentCommandAtMs: lastCommandAtRef.current,
-        nowMs: now,
-        enableLiveChatFilters: enableLiveFilters,
-      })
-      if (!filterResult.accepted) continue
+      if (applyFilters) {
+        const filterResult = shouldFilterOverlayMessage(row, activeSettings, {
+          broadcaster: broadcasterRef.current,
+          recentCommandAtMs: lastCommandAtRef.current,
+          nowMs: now,
+          enableLiveChatFilters: isLiveChat,
+        })
+        if (!filterResult.accepted) continue
+      }
       if (!shouldAcceptOverlayMessage(lastSpawnAtRef.current, now, activeSettings.slowModeMs)) {
         continue
       }
@@ -710,45 +720,18 @@ export const OverScreenOverlay = (
       timersRef.current.set(key, timer)
     }
 
-    appendItems(spawned, false)
+    appendItems(spawned)
   }, [event])
-
-  useEffect(() => {
-    if (previewSeq === lastPreviewSeqRef.current) return
-    lastPreviewSeqRef.current = previewSeq
-    const activeSettings = settingsRef.current
-    const samples = sourceRef.current === 'party' ? PARTY_PREVIEW_SAMPLES : LIVE_CHAT_PREVIEW_SAMPLES
-    const enableLiveFilters = sourceRef.current !== 'party'
-    const spawned: ActiveOverlayItem[] = []
-    samples.forEach((sample, index) => {
-      if (!shouldFilterOverlayMessage(sample, activeSettings, {
-        broadcaster: broadcasterRef.current,
-        enableLiveChatFilters: enableLiveFilters,
-      }).accepted) {
-        return
-      }
-      const key = ++itemSeqRef.current
-      const laneIndex = laneIdxRef.current++
-      const row = { ...sample, id: `${sample.id}-${previewSeq}-${index}` }
-      const item = buildItemFromRow(row, activeSettings, key, laneIndex, true)
-      spawned.push(item)
-      const timer = setTimeout(() => {
-        timersRef.current.delete(key)
-        setBurstPreviewItems((current) => current.filter((entry) => entry.key !== key))
-      }, item.durationMs)
-      timersRef.current.set(key, timer)
-    })
-    appendItems(spawned, true)
-  }, [previewSeq])
 
   const livePreviewItems = useMemo(() => {
     if (!previewActive) return []
     const samples = source === 'party' ? PARTY_PREVIEW_SAMPLES : LIVE_CHAT_PREVIEW_SAMPLES
-    const enableLiveFilters = source !== 'party'
+    const isLiveChat = source === 'live-chat'
+    const applyFilters = isLiveChat || source === 'party'
     return samples.flatMap((sample, index) => {
-      if (!shouldFilterOverlayMessage(sample, settings, {
-        broadcaster,
-        enableLiveChatFilters: enableLiveFilters,
+      if (applyFilters && !shouldFilterOverlayMessage(sample, settings, {
+        broadcaster: stableBroadcaster,
+        enableLiveChatFilters: isLiveChat,
       }).accepted) {
         return []
       }
@@ -757,15 +740,16 @@ export const OverScreenOverlay = (
   }, [
     previewActive,
     source,
-    broadcaster,
+    stableBroadcaster,
     settings,
   ])
 
   const activeLiveItems = useMemo(() => {
-    const enableLiveFilters = source !== 'party'
+    const isLiveChat = source === 'live-chat'
+    const applyFilters = isLiveChat || source === 'party'
     return liveItems
       .filter((entry) =>
-        shouldFilterOverlayMessage(
+        !applyFilters || shouldFilterOverlayMessage(
           {
             kind: 'TEXT',
             isOwner: entry.isOwner,
@@ -777,44 +761,54 @@ export const OverScreenOverlay = (
               : undefined,
           },
           settings,
-          { broadcaster, enableLiveChatFilters: enableLiveFilters },
+          { broadcaster: stableBroadcaster, enableLiveChatFilters: isLiveChat },
         ).accepted,
       )
       .map((entry) => {
         const animation = resolveOverlayAnimation(entry.classified.kind, settings)
-        const durationMs = computeOverlayDisplayDurationMs(entry.text, entry.runs, entry.classified, animation, settings)
-        return animation === entry.animation && durationMs === entry.durationMs
-          ? entry
-          : { ...entry, animation, durationMs }
+        // Preserve the original durationMs aligned with each spawned item's removal timer.
+        return animation === entry.animation ? entry : { ...entry, animation }
       })
-  }, [liveItems, settings, broadcaster, source])
+  }, [liveItems, settings, stableBroadcaster, source])
 
-  const renderedPreviewItems = previewActive ? livePreviewItems : burstPreviewItems
   const items = useMemo(
-    () => (settings.enabled && !paused ? [...activeLiveItems, ...renderedPreviewItems] : renderedPreviewItems),
-    [settings.enabled, paused, activeLiveItems, renderedPreviewItems],
+    () => (settings.enabled && !paused ? [...activeLiveItems, ...livePreviewItems] : livePreviewItems),
+    [settings.enabled, paused, activeLiveItems, livePreviewItems],
   )
 
-  const hasPreview = previewActive || burstPreviewItems.length > 0
-  const overlayVisible = (settings.enabled || hasPreview) && (!paused || hasPreview)
+  const overlayVisible = (settings.enabled || previewActive) && (!paused || previewActive)
 
   useLayoutEffect(() => {
     if (!overlayVisible || contained || !anchorToPlayer) {
       setStageRect((prev) => (prev === undefined ? prev : undefined))
       return
     }
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => measureStage()) : undefined
+    let observedSurface: HTMLElement | undefined
+    let mutationObserver: MutationObserver | undefined
+
     const measureStage = () => {
-      const { stageRect: next } = findAnchoredPlayerRect()
+      const { stageRect: next, surface } = findAnchoredPlayerRect()
+      if (surface && surface !== observedSurface && observer) {
+        observer.disconnect()
+        observer.observe(surface)
+        observedSurface = surface
+        mutationObserver?.disconnect()
+        mutationObserver = undefined
+      }
       setStageRect((prev) => (sameStageRect(prev, next) ? prev : next))
     }
+
     measureStage()
-    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measureStage) : undefined
-    const { surface } = findAnchoredPlayerRect()
-    if (surface && observer) observer.observe(surface)
+    if (!observedSurface && typeof MutationObserver !== 'undefined' && document.body) {
+      mutationObserver = new MutationObserver(measureStage)
+      mutationObserver.observe(document.body, { childList: true, subtree: true })
+    }
     window.addEventListener('scroll', measureStage, { capture: true, passive: true })
     window.addEventListener('resize', measureStage, { passive: true })
     return () => {
       observer?.disconnect()
+      mutationObserver?.disconnect()
       window.removeEventListener('scroll', measureStage, { capture: true })
       window.removeEventListener('resize', measureStage)
     }
@@ -835,20 +829,20 @@ export const OverScreenOverlay = (
       if (containerWidth <= 0 || containerHeight <= 0) return
 
       const overlayBox = overlay.getBoundingClientRect()
+      const stageTop = stageRect ? stageRect.top : overlayBox.top
       const stageBottom = stageRect ? stageRect.top + stageRect.height : overlayBox.bottom
       const reservedFloor = Math.min(144, Math.max(88, Math.round(containerHeight * 0.24)))
       let subtitleClearancePx = 0
       if (settings.verticalPosition === 'bottom' && settings.keepClearOfSubtitles) {
         subtitleClearancePx = reservedFloor
-        const captionWindow = findAnchoredPlayerRect().captionWindow
-          ?? document.querySelector('[data-caption-window]')
-          ?? undefined
+        const rawCaption = contained
+          ? (overlay.closest('[data-player-surface]')?.querySelector('[data-caption-window]') ?? undefined)
+          : findAnchoredPlayerRect().captionWindow
+        const captionWindow = isCaptionWithinStage(rawCaption, stageTop, stageBottom)
         if (captionWindow) {
           const capRect = captionWindow.getBoundingClientRect()
-          if (capRect.height > 0 && capRect.bottom <= stageBottom + 4) {
-            const needed = Math.ceil(stageBottom - capRect.top + 12)
-            if (needed > subtitleClearancePx) subtitleClearancePx = Math.min(needed, Math.round(containerHeight * 0.55))
-          }
+          const needed = Math.ceil(stageBottom - capRect.top + 12)
+          if (needed > subtitleClearancePx) subtitleClearancePx = Math.min(needed, Math.round(containerHeight * 0.55))
         }
       }
 
@@ -867,6 +861,7 @@ export const OverScreenOverlay = (
             horizontalAlign: settings.horizontalAlign,
             keepClearOfSubtitles: settings.keepClearOfSubtitles,
             subtitleBottomClearancePx: subtitleClearancePx,
+            isScroll: true,
           })
           el.style.left = '0px'
           el.style.top = `${topPx}px`
@@ -968,6 +963,9 @@ export const OverScreenOverlay = (
               ...positionStyle,
               fontSize: `${sizePx}px`,
               animationDuration: `${item.durationMs}ms`,
+              ...(item.isPreview && item.animation === 'scroll'
+                ? { animationDelay: `-${Math.round(item.durationMs * (0.14 + ((item.laneIndex % 6) / 6) * 0.56))}ms` }
+                : {}),
             }}
           >
             {isEmojiOnly

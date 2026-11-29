@@ -521,10 +521,15 @@ export type SourceHypeInfo = {
   requiresSignIn?: boolean
 }
 
+export type SourceHypeLeaderboardEntry = {
+  rankBadge?: string
+  video: SourceVideo
+}
+
 export type SourceHypeShelf = {
   title: string
   playlistId?: string
-  videos: SourceVideo[]
+  entries: SourceHypeLeaderboardEntry[]
 }
 
 export type SourceHypeLeaderboard = {

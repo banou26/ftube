@@ -525,8 +525,6 @@ const KNOWN_BOT_KEYS = new Set([
   'ytbot',
 ])
 
-const NON_BOT_SUFFIX_WORDS = new Set(['robot', 'abbot', 'turbot', 'sabot', 'cabot'])
-
 const isRecognizedBotAuthor = (
   author: { name?: string | null, handle?: string | null } | null | undefined,
   isModerator: boolean | null | undefined,
@@ -536,7 +534,7 @@ const isRecognizedBotAuthor = (
     .filter((value): value is string => Boolean(value))
   for (const key of candidates) {
     if (KNOWN_BOT_KEYS.has(key)) return true
-    if (isModerator === true && /(?:^|[_.\s-])?bot$/.test(key) && !NON_BOT_SUFFIX_WORDS.has(key)) {
+    if (isModerator === true && /(?:^|[_.\s-])bot$/.test(key)) {
       return true
     }
   }
@@ -715,9 +713,11 @@ export const clampContainedOverlayPosition = ({
   }
 }
 
+const CENTER_ROW_JITTER = [0, 0.05, -0.05, 0.05, -0.05] as const
+
 /**
  * Places an over-screen message according to vertical zone, horizontal alignment, bounds,
- * and optional lower subtitle clearance (applied exclusively for bottom placement).
+ * available vertical rows scaled to item height, and optional lower subtitle clearance.
  */
 export const computeOverlayItemPlacement = ({
   containerWidth,
@@ -730,6 +730,7 @@ export const computeOverlayItemPlacement = ({
   keepClearOfSubtitles,
   subtitleBottomClearancePx = 0,
   gutterPx = 12,
+  isScroll = false,
 }: {
   containerWidth: number
   containerHeight: number
@@ -741,6 +742,7 @@ export const computeOverlayItemPlacement = ({
   keepClearOfSubtitles: boolean
   subtitleBottomClearancePx?: number
   gutterPx?: number
+  isScroll?: boolean
 }): { leftPx: number, topPx: number } => {
   const safeWidth = Number.isFinite(containerWidth) && containerWidth > 0 ? containerWidth : 0
   const safeHeight = Number.isFinite(containerHeight) && containerHeight > 0 ? containerHeight : 0
@@ -752,33 +754,60 @@ export const computeOverlayItemPlacement = ({
   const effGutterY = Math.min(safeGutter, Math.max(0, (safeHeight - safeItemHeight) / 2))
   const minLeft = effGutterX
   const maxLeft = Math.max(minLeft, safeWidth - safeItemWidth - effGutterX)
-  const desiredLeft = horizontalAlign === 'left'
-    ? minLeft
-    : horizontalAlign === 'right'
-      ? maxLeft
-      : (safeWidth - safeItemWidth) / 2
-  const leftPx = Math.round(Math.max(minLeft, Math.min(desiredLeft, maxLeft)))
+  const slackX = maxLeft - minLeft
+  const centered = (safeWidth - safeItemWidth) / 2
 
+  const safeLaneIndex = Math.max(0, Math.floor(laneIndex))
   const minTop = effGutterY
   const absoluteMaxTop = Math.max(minTop, safeHeight - safeItemHeight - effGutterY)
-  const laneStep = ((Math.max(0, laneIndex) % 4) / 3)
+  const requestedClearance = verticalPosition === 'bottom' && keepClearOfSubtitles && Number.isFinite(subtitleBottomClearancePx)
+    ? Math.max(0, subtitleBottomClearancePx)
+    : 0
+  const bottomEdge = Math.max(minTop, safeHeight - safeItemHeight - Math.max(effGutterY, requestedClearance))
+  const zoneLimit = verticalPosition === 'bottom'
+    ? Math.min(bottomEdge - minTop, Math.round(safeHeight * 0.56))
+    : Math.min(absoluteMaxTop - minTop, Math.max(0, Math.round(safeHeight * 0.56) - safeItemHeight))
+  const zoneSpan = Math.max(0, zoneLimit)
+  const rowPitch = Math.max(1, safeItemHeight + 8)
+  const laneCount = zoneSpan > 0
+    ? Math.max(1, Math.min(12, Math.floor(zoneSpan / rowPitch) + 1))
+    : 1
+  const rowSlot = safeLaneIndex % laneCount
+  const cycle = Math.floor(safeLaneIndex / laneCount)
+  const effectiveRowPitch = laneCount > 1 ? Math.min(rowPitch, zoneSpan / (laneCount - 1)) : 0
 
-  if (verticalPosition === 'bottom') {
-    const requestedClearance = keepClearOfSubtitles && Number.isFinite(subtitleBottomClearancePx)
-      ? Math.max(0, subtitleBottomClearancePx)
-      : 0
-    const bottomEdge = Math.max(minTop, safeHeight - safeItemHeight - Math.max(effGutterY, requestedClearance))
-    const zoneSpan = Math.max(0, Math.min(bottomEdge - minTop, Math.round(safeHeight * 0.34)))
-    const zoneStart = Math.max(minTop, bottomEdge - zoneSpan)
-    const desiredTop = bottomEdge - laneStep * (bottomEdge - zoneStart)
-    return {
-      leftPx,
-      topPx: Math.round(Math.max(minTop, Math.min(desiredTop, absoluteMaxTop))),
+  let desiredLeft: number
+  const lateralStep = Math.max(safeItemWidth + 16, Math.round(slackX * 0.28))
+  if (horizontalAlign === 'left') {
+    const shift = cycle > 0 ? Math.min(slackX, cycle * lateralStep) : 0
+    desiredLeft = minLeft + shift
+  } else if (horizontalAlign === 'right') {
+    const shift = cycle > 0 ? Math.min(slackX, cycle * lateralStep) : 0
+    desiredLeft = maxLeft - shift
+  } else if (isScroll) {
+    desiredLeft = centered
+  } else {
+    const rowJitter = CENTER_ROW_JITTER[rowSlot % CENTER_ROW_JITTER.length] ?? 0
+    const baseCenter = centered + rowJitter * slackX
+    if (cycle === 0) {
+      desiredLeft = baseCenter
+    } else {
+      const preferLeft = rowJitter >= 0 ? (cycle % 2 === 1) : (cycle % 2 === 0)
+      const tier = Math.ceil(cycle / 2)
+      const shift = tier * lateralStep
+      const leftCandidate = baseCenter - shift
+      const rightCandidate = baseCenter + shift
+      desiredLeft = preferLeft
+        ? (leftCandidate >= minLeft ? leftCandidate : Math.min(maxLeft, rightCandidate))
+        : (rightCandidate <= maxLeft ? rightCandidate : Math.max(minLeft, leftCandidate))
     }
   }
+  const leftPx = Math.round(Math.max(minLeft, Math.min(desiredLeft, maxLeft)))
 
-  const topZoneMax = Math.max(minTop, Math.min(absoluteMaxTop, Math.round(safeHeight * 0.42) - safeItemHeight))
-  const desiredTop = minTop + laneStep * (topZoneMax - minTop)
+  const desiredTop = verticalPosition === 'bottom'
+    ? bottomEdge - rowSlot * effectiveRowPitch
+    : minTop + rowSlot * effectiveRowPitch
+
   return {
     leftPx,
     topPx: Math.round(Math.max(minTop, Math.min(desiredTop, absoluteMaxTop))),

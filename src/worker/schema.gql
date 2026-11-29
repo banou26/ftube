@@ -685,10 +685,15 @@ type HypeInfo {
   requiresSignIn: Boolean
 }
 
+type HypeLeaderboardEntry {
+  rankBadge: String
+  video: Video!
+}
+
 type HypeShelf {
   title: String!
   playlistId: ID
-  videos: [Video!]!
+  entries: [HypeLeaderboardEntry!]!
 }
 
 type HypeLeaderboard {

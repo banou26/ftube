@@ -81,8 +81,6 @@ export type PartyChatSettingsStore = {
   getPreviewActive: () => boolean
   setPreviewActive: (active: boolean) => boolean
   subscribePreviewActive: (listener: (active: boolean) => void) => () => void
-  requestPreview: () => void
-  subscribePreview: (listener: (seq: number) => void) => () => void
 }
 
 const resolveGlobalStorage = (): StorageLike | undefined => {
@@ -125,10 +123,8 @@ const readStoredPartyChatSettings = (storage: StorageLike | undefined): PartyCha
 export const createPartyChatSettingsStore = (explicitStorage?: StorageLike): PartyChatSettingsStore => {
   const storageOf = () => explicitStorage ?? resolveGlobalStorage()
   let current = readStoredPartyChatSettings(storageOf())
-  let previewSeq = 0
   let previewActive = false
   const listeners = new Set<(next: PartyChatSettings) => void>()
-  const previewListeners = new Set<(seq: number) => void>()
   const previewActiveListeners = new Set<(active: boolean) => void>()
 
   const notifyPreviewActive = (next: boolean) => {
@@ -183,16 +179,6 @@ export const createPartyChatSettingsStore = (explicitStorage?: StorageLike): Par
       previewActiveListeners.add(listener)
       return () => {
         previewActiveListeners.delete(listener)
-      }
-    },
-    requestPreview: () => {
-      previewSeq += 1
-      for (const listener of Array.from(previewListeners)) listener(previewSeq)
-    },
-    subscribePreview: (listener) => {
-      previewListeners.add(listener)
-      return () => {
-        previewListeners.delete(listener)
       }
     },
   }

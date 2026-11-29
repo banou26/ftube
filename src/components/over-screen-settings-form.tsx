@@ -387,8 +387,6 @@ export const OverScreenSettingsForm = ({
     onUpdate({ maxWords: bounded })
   }
 
-  const filterCount = showLiveChatFilters ? 4 : 2
-
   return (
     <>
       <label className='over-screen-enable'>
@@ -405,7 +403,6 @@ export const OverScreenSettingsForm = ({
       <details className='over-screen-section' open>
         <summary>
           <span>Which messages appear</span>
-          <small>{`${filterCount} settings`}</small>
         </summary>
         <div className='over-screen-section-body'>
           <label className='over-screen-row'>
@@ -473,8 +470,10 @@ export const OverScreenSettingsForm = ({
                 step={1}
                 inputMode='numeric'
                 placeholder='No limit'
-                onInput={(event: TargetedEvent<HTMLInputElement>) =>
-                  commitMaxWords(event.currentTarget.value, false)}
+                onInput={(event: TargetedEvent<HTMLInputElement>) => {
+                  if (event.currentTarget.validity.badInput) return
+                  commitMaxWords(event.currentTarget.value, false)
+                }}
                 onKeyDown={(event: TargetedEvent<HTMLInputElement, KeyboardEvent>) => {
                   if (event.key === 'Enter') {
                     commitMaxWords(event.currentTarget.value, true)
@@ -492,7 +491,6 @@ export const OverScreenSettingsForm = ({
       <details className='over-screen-section' open>
         <summary>
           <span>Appearance</span>
-          <small>7 settings</small>
         </summary>
         <div className='over-screen-section-body'>
           <div className='over-screen-row'>
@@ -622,7 +620,6 @@ export const OverScreenSettingsForm = ({
       <details className='over-screen-section' open>
         <summary>
           <span>Animation</span>
-          <small>5 settings</small>
         </summary>
         <div className='over-screen-section-body'>
           <div className='over-screen-row'>

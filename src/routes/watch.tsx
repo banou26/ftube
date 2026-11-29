@@ -1051,6 +1051,10 @@ const WatchPage = () => {
   const hasHype = Boolean(
     effectiveHype && (effectiveHype.canHype || effectiveHype.pointsText || effectiveHype.rankText || effectiveHype.infoPanel),
   )
+  const broadcaster = useMemo(
+    () => (channel ? { id: channel.id, name: channel.name, handle: channel.handle } : undefined),
+    [channel?.id, channel?.name, channel?.handle],
+  )
   const isLiveWatch = watch?.isLive === true
   const enabledActions = useMemo<readonly WatchActionId[]>(
     () => {
@@ -1515,7 +1519,7 @@ const WatchPage = () => {
             key={`chat:${videoId}`}
             videoId={videoId}
             subscribed={channel?.isSubscribed ?? undefined}
-            broadcaster={channel ? { id: channel.id, name: channel.name, handle: channel.handle } : undefined}
+            broadcaster={broadcaster}
             hidden={chatHidden}
             paused={playingHere && playerSession.paused}
             panelContainer={chatSlot}
