@@ -48,23 +48,6 @@ html, body {
   border-radius: 0;
   overflow: visible;
 }
-.pip-stage[data-pip-kind='short'] .bar {
-  display: none;
-}
-.pip-stage[data-pip-kind='short'] div:has(> .scrubber) {
-  padding: 0;
-  opacity: 1;
-  pointer-events: auto;
-}
-.pip-stage[data-pip-kind='short'] .scrubber {
-  padding-bottom: 0;
-}
-.pip-stage[data-pip-kind='short'] .rail {
-  height: 0.3rem;
-}
-.pip-stage[data-pip-kind='short'] .preview-chapter {
-  display: none;
-}
 `
 
 const readStyleSheetText = (style: HTMLStyleElement): { text: string, ruleCount: number } => {

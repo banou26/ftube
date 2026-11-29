@@ -1,3 +1,4 @@
+import type { TargetedKeyboardEvent, TargetedMouseEvent, TargetedPointerEvent } from 'preact'
 import type { PlayerState } from './use-player-state'
 
 import { css } from '@emotion/react'
@@ -5,8 +6,10 @@ import { Captions, CaptionsOff, ChevronDown, ChevronUp, Pause, PictureInPicture2
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 
 import { captionControlCopy } from '../frame/captions'
+import { useSetting } from '../settings'
 import { clock } from './controls'
 import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from './pip'
+import { SeekKnob } from './seek-knob'
 import { closePlayer } from './session'
 import { VolumeControl } from './volume-control'
 
@@ -242,6 +245,109 @@ const style = css`
       display: none;
     }
   }
+
+  &.short .time {
+    bottom: 2.7rem;
+  }
+
+  &.short .mini-volume {
+    bottom: 1.8rem;
+  }
+
+  .shorts-scrubber {
+    position: absolute;
+    inset: auto 0 0 0;
+    height: 1.6rem;
+    display: flex;
+    align-items: flex-end;
+    cursor: pointer;
+    touch-action: none;
+    pointer-events: auto;
+    z-index: 2;
+  }
+
+  .shorts-scrubber:focus-visible {
+    outline: none;
+  }
+
+  .shorts-scrubber:focus-visible .track {
+    outline: 2px solid var(--accent-focus, #3ea6ff);
+    outline-offset: 2px;
+  }
+
+  .shorts-scrubber .track {
+    position: relative;
+    width: 100%;
+    height: 0.3rem;
+    background: rgba(255, 255, 255, 0.3);
+    transition: height 0.1s ease;
+  }
+
+  .shorts-scrubber:hover .track,
+  .shorts-scrubber.scrubbing .track,
+  .shorts-scrubber:focus-visible .track {
+    height: 0.5rem;
+  }
+
+  .shorts-scrubber .fill {
+    position: relative;
+    height: 100%;
+    background: var(--brand-red);
+    transition: width 80ms linear;
+  }
+
+  .shorts-scrubber.scrubbing .fill {
+    transition: none;
+  }
+
+  .shorts-scrubber .knob {
+    position: absolute;
+    top: 50%;
+    transform: translate(-50%, -50%) scale(0);
+    pointer-events: none;
+    transition: left 80ms linear, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .shorts-scrubber:hover .knob,
+  .shorts-scrubber.scrubbing .knob,
+  .shorts-scrubber:focus-visible .knob {
+    transform: translate(-50%, -50%) scale(1);
+  }
+
+  .shorts-scrubber.scrubbing .knob {
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .shorts-scrubber .knob[data-seek-handle='emoji'],
+  .shorts-scrubber .knob[data-seek-handle='icon'] {
+    top: auto;
+    bottom: 0.35rem;
+    transform: translateX(-50%) scale(1);
+    transform-origin: center bottom;
+    transition: left 80ms linear, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .shorts-scrubber:hover .knob[data-seek-handle='emoji'],
+  .shorts-scrubber.scrubbing .knob[data-seek-handle='emoji'],
+  .shorts-scrubber:focus-visible .knob[data-seek-handle='emoji'],
+  .shorts-scrubber:hover .knob[data-seek-handle='icon'],
+  .shorts-scrubber.scrubbing .knob[data-seek-handle='icon'],
+  .shorts-scrubber:focus-visible .knob[data-seek-handle='icon'] {
+    transform: translateX(-50%) scale(1.15);
+  }
+
+  .shorts-scrubber.scrubbing .knob[data-seek-handle='emoji'],
+  .shorts-scrubber.scrubbing .knob[data-seek-handle='icon'] {
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .shorts-scrubber .track,
+    .shorts-scrubber .fill,
+    .shorts-scrubber .knob {
+      transition: none;
+    }
+  }
 `
 
 const cornerStyle = css`
@@ -384,11 +490,19 @@ export const MiniplayerControls = ({
   onUserPause?: () => void
 }) => {
   const [adjusting, setAdjusting] = useState(false)
+  const [scrubbing, setScrubbing] = useState(false)
+  const [scrubTime, setScrubTime] = useState<number | undefined>(undefined)
   const [nativePip, setNativePip] = useState(false)
   const [nativePipSupported, setNativePipSupported] = useState(false)
+  const seekHandle = useSetting('seekHandle')
   const stopDragRef = useRef<(() => void) | undefined>(undefined)
   const hostWindowRef = useRef<Window>(typeof window === 'undefined' ? (undefined as unknown as Window) : window)
   if (video?.ownerDocument.defaultView) hostWindowRef.current = video.ownerDocument.defaultView
+
+  useEffect(() => {
+    setScrubbing(false)
+    setScrubTime(undefined)
+  }, [video])
 
   useEffect(() => {
     if (!video) {
@@ -433,11 +547,62 @@ export const MiniplayerControls = ({
   }, [])
 
   const playing = video !== undefined && !state.ended
+  const duration = Number.isFinite(state.duration) && state.duration > 0
+    ? state.duration
+    : (video && Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0)
+  const currentTime = Math.max(0, Math.min(duration || Number.MAX_SAFE_INTEGER, state.currentTime))
+  const displayTime = scrubbing && scrubTime !== undefined ? scrubTime : currentTime
+  const progress = duration > 0 ? Math.max(0, Math.min(1, displayTime / duration)) : 0
+  const showShortTimeline = isShort && video !== undefined && !isLive
   const classes = [
     playing || isShort ? 'washed' : undefined,
-    adjusting ? 'adjusting' : undefined,
+    isShort ? 'short' : undefined,
+    adjusting || scrubbing ? 'adjusting' : undefined,
     revealed ? 'revealed' : undefined,
   ].filter(Boolean).join(' ') || undefined
+
+  const seekToTime = (nextTime: number) => {
+    if (!video || !(duration > 0)) return
+    video.currentTime = Math.max(0, Math.min(duration, nextTime))
+  }
+
+  const seekToPointer = (event: TargetedPointerEvent<HTMLDivElement>) => {
+    if (!video || !(duration > 0)) return
+    const box = event.currentTarget.getBoundingClientRect()
+    if (!(box.width > 0)) return
+    const ratio = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width))
+    const nextTime = ratio * duration
+    setScrubTime(nextTime)
+    video.currentTime = nextTime
+  }
+
+  const finishScrub = (event: TargetedPointerEvent<HTMLDivElement>) => {
+    const target = event.currentTarget
+    if (target.hasPointerCapture?.(event.pointerId)) target.releasePointerCapture(event.pointerId)
+    setScrubbing(false)
+    setScrubTime(undefined)
+  }
+
+  const onShortProgressKeyDown = (event: TargetedKeyboardEvent<HTMLDivElement>) => {
+    if (!(duration > 0)) return
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault()
+      event.stopPropagation()
+      seekToTime(displayTime - 5)
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault()
+      event.stopPropagation()
+      seekToTime(displayTime + 5)
+    } else if (event.key === 'Home') {
+      event.preventDefault()
+      event.stopPropagation()
+      seekToTime(0)
+    } else if (event.key === 'End') {
+      event.preventDefault()
+      event.stopPropagation()
+      seekToTime(duration)
+    }
+  }
 
   const pipAvailable = canDocumentPip || (video !== undefined && nativePipSupported)
   const pipActive = canDocumentPip ? inDocumentPip : nativePip
@@ -558,19 +723,72 @@ export const MiniplayerControls = ({
           </div>
         )
         : playButton}
-      {playing
+      {playing || showShortTimeline
         ? (
           <>
             {/* a live presentation timeline is the stream's own clock, with no duration to show */}
-            {isLive ? undefined : <span className='time'>{clock(state.currentTime)} / {clock(state.duration)}</span>}
-            <VolumeControl
-              video={video}
-              state={state}
-              variant='mini'
-              onAdjustingChange={setAdjustingState}
-              onWheelVolumeChange={onVolumeChange}
-            />
+            {isLive ? undefined : <span className='time'>{clock(displayTime)} / {clock(duration)}</span>}
+            {playing
+              ? (
+                <VolumeControl
+                  video={video}
+                  state={state}
+                  variant='mini'
+                  onAdjustingChange={setAdjustingState}
+                  onWheelVolumeChange={onVolumeChange}
+                />
+              )
+              : undefined}
           </>
+        )
+        : undefined}
+      {showShortTimeline
+        ? (
+          <div
+            className={scrubbing ? 'shorts-scrubber scrubbing' : 'shorts-scrubber'}
+            data-shorts-progress='true'
+            role='slider'
+            tabIndex={duration > 0 ? 0 : -1}
+            aria-label='Playback progress'
+            aria-orientation='horizontal'
+            aria-valuemin={0}
+            aria-valuemax={Math.round(duration)}
+            aria-valuenow={Math.round(displayTime)}
+            aria-valuetext={`${clock(displayTime)} of ${clock(duration)}`}
+            onClick={(event: TargetedMouseEvent<HTMLDivElement>) => event.stopPropagation()}
+            onKeyDown={onShortProgressKeyDown}
+            onPointerDown={(event: TargetedPointerEvent<HTMLDivElement>) => {
+              if (event.button !== 0 || !(duration > 0)) return
+              event.preventDefault()
+              event.stopPropagation()
+              try {
+                event.currentTarget.setPointerCapture(event.pointerId)
+              } catch {
+                // Synthetic or already-ended pointers may lack an active capture target.
+              }
+              setScrubbing(true)
+              seekToPointer(event)
+            }}
+            onPointerMove={(event: TargetedPointerEvent<HTMLDivElement>) => {
+              if (!scrubbing) return
+              event.stopPropagation()
+              seekToPointer(event)
+            }}
+            onPointerUp={finishScrub}
+            onPointerCancel={finishScrub}
+          >
+            <div className='track'>
+              <div className='fill' style={{ width: `${progress * 100}%` }} />
+              <SeekKnob
+                handle={seekHandle}
+                style={{
+                  left: seekHandle.kind === 'default'
+                    ? `clamp(0.6rem, ${progress * 100}%, calc(100% - 0.6rem))`
+                    : `clamp(1.4rem, ${progress * 100}%, calc(100% - 1.4rem))`,
+                }}
+              />
+            </div>
+          </div>
         )
         : undefined}
     </div>
