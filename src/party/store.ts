@@ -390,19 +390,11 @@ export const createPartyStore = (
         heard.set('nav', message)
         heard.delete('playback')
         if (heardPlayback?.path !== message.path) heardPlayback = undefined
-        const nextVideo = videoIdOfPath(message.path)
-        if (nextVideo && nextVideo !== sharedVideo) {
-          sharedVideo = nextVideo
-          bumpState()
-        }
+        syncSharedVideo(message.path)
       } else if (message.t === 'state') {
         heard.set('state', message)
         heardPlayback = message.s ? { path: message.path, state: message.s } : undefined
-        const nextVideo = videoIdOfPath(message.path)
-        if (nextVideo && nextVideo !== sharedVideo) {
-          sharedVideo = nextVideo
-          bumpState()
-        }
+        syncSharedVideo(message.path)
       } else if (message.t === 'playback') {
         heard.set('playback', message)
         const currentPath = hostPath()
@@ -530,6 +522,22 @@ export const createPartyStore = (
     return snapshot?.t === 'state' ? snapshot.path : undefined
   }
 
+  const syncSharedVideo = (path: string) => {
+    const nextVideo = videoIdOfPath(path)
+    const pathname = path.split(/[?#]/, 1)[0] ?? ''
+    if (nextVideo) {
+      if (nextVideo !== sharedVideo) {
+        sharedVideo = nextVideo
+        bumpState()
+      }
+      return
+    }
+    if ((pathname === '/shorts' || pathname.startsWith('/shorts/')) && sharedVideo !== undefined) {
+      sharedVideo = undefined
+      bumpState()
+    }
+  }
+
   return {
     getState: () => state,
     subscribe: (listener) => {
@@ -572,11 +580,7 @@ export const createPartyStore = (
     setLocation: (path) => {
       hostLocation = path
       if (state.status === 'active' && state.role === 'host') {
-        const nextVideo = videoIdOfPath(path)
-        if (nextVideo && nextVideo !== sharedVideo) {
-          sharedVideo = nextVideo
-          bumpState()
-        }
+        syncSharedVideo(path)
       }
     },
     setPlayback: (playback) => {

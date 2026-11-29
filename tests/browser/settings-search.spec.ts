@@ -14,15 +14,23 @@ const openSettings = async (page: Page, path = '/settings') => {
 const verifySearchFlow = async (page: Page, width: number, height: number) => {
   await page.setViewportSize({ width, height })
   const main = await openSettings(page)
-  const search = main.getByRole('searchbox', { name: 'Search settings', exact: true })
+  const search = main.getByRole('combobox', { name: 'Search settings', exact: true })
   await expect(search).toBeVisible()
+  await expect(search).toHaveAttribute('aria-expanded', 'false')
 
   // Search "captions" and select Preferred subtitle language -> opens Playback & focuses the select control
   await search.fill('captions')
-  const results = main.getByRole('list', { name: 'Matching settings' })
+  await expect(search).toHaveAttribute('aria-expanded', 'true')
+  const firstActive = await search.getAttribute('aria-activedescendant')
+  await expect(main.getByRole('status')).toContainText('matching settings')
+  const results = main.getByRole('listbox', { name: 'Matching settings' })
   await expect(results).toBeVisible()
-  await expect(results.getByRole('link', { name: /Always show captions/ })).toBeVisible()
-  const subtitleLink = results.getByRole('link', { name: /Preferred subtitle language/ })
+  await expect(results.getByRole('option', { name: /Always show captions/ })).toBeVisible()
+  await search.press('ArrowDown')
+  const nextActive = await search.getAttribute('aria-activedescendant')
+  expect(nextActive).toBeTruthy()
+  expect(nextActive).not.toBe(firstActive)
+  const subtitleLink = results.getByRole('option', { name: /Preferred subtitle language/ })
   await expect(subtitleLink).toBeVisible()
 
   if (width <= 420) {
@@ -40,7 +48,7 @@ const verifySearchFlow = async (page: Page, width: number, height: number) => {
 
   // Search "sleep" and pick Enable sleep timer -> opens Time management & focuses checkbox
   await search.fill('sleep')
-  const sleepLink = results.getByRole('link', { name: /Enable sleep timer/ })
+  const sleepLink = results.getByRole('option', { name: /Enable sleep timer/ })
   await expect(sleepLink).toBeVisible()
   await sleepLink.click()
   await expect(page).toHaveURL(/\/settings\?section=time-management$/)
@@ -48,7 +56,7 @@ const verifySearchFlow = async (page: Page, width: number, height: number) => {
 
   // Search "accent" and pick Accent color -> opens Customization > Appearance & focuses hex color field
   await search.fill('accent')
-  const accentLink = results.getByRole('link', { name: /Accent color/ })
+  const accentLink = results.getByRole('option', { name: /Accent color/ })
   await expect(accentLink).toBeVisible()
   await accentLink.click()
   await expect(page).toHaveURL(/\/settings\?section=customization$/)
@@ -56,7 +64,7 @@ const verifySearchFlow = async (page: Page, width: number, height: number) => {
 
   // Search "fullscreen" and pick Show fullscreen action buttons -> opens Customization > Player & focuses checkbox
   await search.fill('fullscreen')
-  const fsLink = results.getByRole('link', { name: /Show fullscreen action buttons/ })
+  const fsLink = results.getByRole('option', { name: /Show fullscreen action buttons/ })
   await expect(fsLink).toBeVisible()
   await fsLink.click()
   await expect(page).toHaveURL(/\/settings\?section=customization&tab=player$/)
@@ -72,7 +80,8 @@ const verifySearchFlow = async (page: Page, width: number, height: number) => {
 
   // Escape also clears the query and restores category browsing; unknown query shows clearable empty state
   await search.fill('no-such-setting-xyz')
-  await expect(main.getByText(/No matching settings/)).toBeVisible()
+  await expect(main.getByText('No matching settings for "no-such-setting-xyz".')).toBeVisible()
+  await expect(main.getByRole('status')).toHaveText('No matching settings')
   await main.getByRole('button', { name: 'Clear search', exact: true }).click()
   await expect(search).toHaveValue('')
   await expect(main.getByRole('checkbox', { name: 'Show fullscreen action buttons', exact: true })).toBeVisible()

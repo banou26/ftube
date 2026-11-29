@@ -576,6 +576,19 @@ const page = css`
     outline-offset: 4px;
   }
 
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
   @media (max-width: 860px) {
     grid-template-columns: minmax(0, 1fr);
     gap: 2rem;
@@ -716,12 +729,13 @@ export const SettingsPage = () => {
   const tabRefs = useRef<Partial<Record<CustomizationTabId, HTMLAnchorElement | null>>>({})
   const panelRef = useRef<HTMLElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const resultRefs = useRef<(HTMLAnchorElement | null)[]>([])
   const headingRef = useRef<HTMLHeadingElement>(null)
   const highlightCleanupRef = useRef<(() => void) | undefined>(undefined)
   const [historyFocusTick, setHistoryFocusTick] = useState(0)
   const [searchQuery, setSearchQuery] = useState('')
   const [highlightedIndex, setHighlightedIndex] = useState(0)
-  const [pendingFocus, setPendingFocus] = useState<{ item: SettingsSearchItem, tick: number } | undefined>(undefined)
+  const [pendingFocus, setPendingFocus] = useState<{ item: SettingsSearchItem } | undefined>(undefined)
   const [settings, setSettings] = useState<Settings>(getSettings)
   const [sleepTimer, setSleepTimerState] = useState<SleepTimer | undefined>(getSleepTimer)
   const [, setClockTick] = useState(0)
@@ -872,10 +886,18 @@ export const SettingsPage = () => {
   const isSearching = trimmedQuery.length > 0
   const searchResults = isSearching
     ? searchSettings(searchQuery, {
-        extensionExposed: extension === true,
+        extensionExposed: extension !== false,
         hasChannelHandle: Boolean(session.signedIn && session.handle),
       })
     : []
+  const activeOptionId = isSearching && searchResults.length > 0
+    ? `settings-search-option-${searchResults[Math.min(highlightedIndex, searchResults.length - 1)]!.id}`
+    : undefined
+
+  useEffect(() => {
+    if (!isSearching || searchResults.length === 0) return
+    resultRefs.current[Math.min(highlightedIndex, searchResults.length - 1)]?.scrollIntoView({ block: 'nearest' })
+  }, [highlightedIndex, isSearching, searchResults.length])
 
   const clearSearch = () => {
     setSearchQuery('')
@@ -891,7 +913,7 @@ export const SettingsPage = () => {
     setActiveSection(item.section)
     if (targetTab) setCustomizationTab(targetTab)
     navigate(targetHref, { replace: sameUrl })
-    setPendingFocus(prev => ({ item, tick: (prev?.tick ?? 0) + 1 }))
+    setPendingFocus({ item })
   }
 
   const onSearchKeyDown = (event: TargetedKeyboardEvent<HTMLInputElement>) => {
@@ -980,6 +1002,11 @@ export const SettingsPage = () => {
           <input
             ref={searchInputRef}
             type='search'
+            role='combobox'
+            aria-autocomplete='list'
+            aria-expanded={isSearching}
+            aria-controls='settings-search-results'
+            aria-activedescendant={activeOptionId}
             className='search-input'
             aria-label='Search settings'
             placeholder='Search settings'
@@ -1005,6 +1032,13 @@ export const SettingsPage = () => {
               </button>
             )
             : undefined}
+          <p className='sr-only' role='status' aria-live='polite'>
+            {isSearching
+              ? searchResults.length === 0
+                ? 'No matching settings'
+                : `${searchResults.length} matching ${searchResults.length === 1 ? 'setting' : 'settings'}`
+              : ''}
+          </p>
         </div>
         <nav className='side-nav' aria-label='Settings'>
           {SETTINGS_SECTIONS.map((section, index) => {
@@ -1042,18 +1076,20 @@ export const SettingsPage = () => {
           ? (
             searchResults.length > 0
               ? (
-                <ul className='search-results' aria-label='Matching settings'>
+                <ul id='settings-search-results' role='listbox' className='search-results' aria-label='Matching settings'>
                   {searchResults.map((item, index) => (
-                    <li key={item.id} className='search-result-row'>
+                    <li key={item.id} role='none' className='search-result-row'>
                       <Link
+                        id={`settings-search-option-${item.id}`}
+                        ref={(el: HTMLAnchorElement | null) => { resultRefs.current[index] = el }}
+                        role='option'
+                        aria-selected={index === highlightedIndex}
                         href={settingsSearchHref(item)}
                         className={index === highlightedIndex ? 'search-result-link highlighted' : 'search-result-link'}
                         onClick={(event: MouseEvent) => {
                           if (!isModifiedClick(event)) {
                             event.preventDefault()
                             selectSearchResult(item)
-                          } else {
-                            clearSearch()
                           }
                         }}
                       >

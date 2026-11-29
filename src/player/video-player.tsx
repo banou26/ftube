@@ -1656,8 +1656,6 @@ const VideoPlayer = (
           <PartyChatOverlay
             videoId={videoId}
             docked={docked || inDocumentPip}
-            compact={compact}
-            inPip={inPip}
           />
         )
         : undefined}

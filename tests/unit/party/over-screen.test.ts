@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { DEFAULT_OVER_SCREEN_SETTINGS } from '../../../src/components/over-screen-messages'
+import { classifyChatMessage, DEFAULT_OVER_SCREEN_SETTINGS } from '../../../src/components/over-screen-messages'
 import {
+  computePartyOverlayBand,
   formatPartyOverlayText,
   getPartyOverScreenEnabled,
   isPartyChatOpen,
   PARTY_OVER_SCREEN_KEY,
+  PARTY_OVERLAY_MAX_EMOJIS,
   PARTY_OVERLAY_MAX_ON_SCREEN,
+  PARTY_OVERLAY_MINIPLAYER_MAX_EMOJIS,
   PARTY_OVERLAY_MINIPLAYER_MAX_ON_SCREEN,
   partyChatMessageToRow,
   partySenderLabel,
@@ -96,13 +99,32 @@ describe('party over-screen messages helpers', () => {
     })
     expect(emojiRow.text).toBe('🔥🔥🎉')
     expect(emojiRow.author?.name).toBe('Alex')
+
+    const longEmoji = '🔥🎉🚀👏💜✨🎯🎵🎈🍀'
+    const watchEmoji = partyChatMessageToRow({
+      id: 'p2',
+      from: 'peer-1',
+      authorName: 'Alex',
+      text: longEmoji,
+      docked: false,
+    })
+    const miniEmoji = partyChatMessageToRow({
+      id: 'p3',
+      from: 'peer-1',
+      authorName: 'Alex',
+      text: longEmoji,
+      docked: true,
+    })
+    expect(classifyChatMessage(watchEmoji.text).emojis).toHaveLength(PARTY_OVERLAY_MAX_EMOJIS)
+    expect(classifyChatMessage(miniEmoji.text).emojis).toHaveLength(PARTY_OVERLAY_MINIPLAYER_MAX_EMOJIS)
   })
 
-  it('reuses over-screen styles with author visible and capped burst counts for watch vs miniplayer', () => {
+  it('reuses over-screen styles with author visible, zero slow-mode drops, and capped burst counts', () => {
     const customBase = {
       ...DEFAULT_OVER_SCREEN_SETTINGS,
       enabled: false,
       showAuthor: false,
+      slowModeMs: 3_000,
       fontFamily: 'mono' as const,
       fontSizePx: 32,
       opacity: 0.75,
@@ -111,6 +133,7 @@ describe('party over-screen messages helpers', () => {
     const watchOverlay = resolvePartyOverlaySettings(customBase, { active: true, docked: false })
     expect(watchOverlay.enabled).toBe(true)
     expect(watchOverlay.showAuthor).toBe(true)
+    expect(watchOverlay.slowModeMs).toBe(0)
     expect(watchOverlay.fontFamily).toBe('mono')
     expect(watchOverlay.fontSizePx).toBe(32)
     expect(watchOverlay.maxOnScreen).toBe(PARTY_OVERLAY_MAX_ON_SCREEN)
@@ -118,8 +141,61 @@ describe('party over-screen messages helpers', () => {
     const miniOverlay = resolvePartyOverlaySettings(customBase, { active: true, docked: true })
     expect(miniOverlay.enabled).toBe(true)
     expect(miniOverlay.showAuthor).toBe(true)
+    expect(miniOverlay.slowModeMs).toBe(0)
     expect(miniOverlay.fontSizePx).toBe(16)
     expect(miniOverlay.maxOnScreen).toBe(PARTY_OVERLAY_MINIPLAYER_MAX_ON_SCREEN)
+  })
+
+  it('chooses the larger vertical band clear of captions at bottom, top, and middle positions', () => {
+    const bottomCap = computePartyOverlayBand({
+      surfaceTop: 0,
+      surfaceHeight: 506,
+      docked: false,
+      fullscreen: false,
+      captionRect: { top: 360, bottom: 420, height: 60 },
+    })
+    expect(bottomCap.topPx).toBe(12)
+    expect(506 - bottomCap.bottomPx).toBeLessThanOrEqual(352)
+
+    const midLowCap = computePartyOverlayBand({
+      surfaceTop: 0,
+      surfaceHeight: 506,
+      docked: false,
+      fullscreen: false,
+      captionRect: { top: 220, bottom: 280, height: 60 },
+    })
+    expect(midLowCap.topPx).toBe(12)
+    expect(506 - midLowCap.bottomPx).toBeLessThanOrEqual(212)
+
+    const topCap = computePartyOverlayBand({
+      surfaceTop: 0,
+      surfaceHeight: 506,
+      docked: false,
+      fullscreen: false,
+      captionRect: { top: 24, bottom: 84, height: 60 },
+    })
+    expect(topCap.topPx).toBeGreaterThanOrEqual(92)
+    expect(topCap.bottomPx).toBeGreaterThanOrEqual(120)
+
+    const miniCap = computePartyOverlayBand({
+      surfaceTop: 0,
+      surfaceHeight: 225,
+      docked: true,
+      fullscreen: false,
+      captionRect: { top: 170, bottom: 215, height: 45 },
+    })
+    expect(miniCap.topPx).toBe(44)
+    expect(225 - miniCap.bottomPx).toBeLessThanOrEqual(144)
+
+    const noCap = computePartyOverlayBand({
+      surfaceTop: 100,
+      surfaceHeight: 506,
+      docked: false,
+      fullscreen: true,
+      captionRect: null,
+    })
+    expect(noCap.topPx).toBe(64)
+    expect(noCap.bottomPx).toBeGreaterThanOrEqual(120)
   })
 
   it('resolves participant sender labels in display priority order', () => {

@@ -270,6 +270,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     keywords: ['emoji', 'category', 'tab', 'smileys', 'gestures', 'hearts'],
     targetSelector: '[data-setting-target="emoji-default-category"] button',
   },
+  // Qualifier in label distinguishes emoji-picker toggles from general UI search/category controls.
   {
     id: 'emoji-show-search',
     label: 'Show search bar in emoji picker',

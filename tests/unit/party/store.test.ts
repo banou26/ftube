@@ -785,11 +785,21 @@ describe('createPartyStore', () => {
     expect(host.sharedVideoId()).toBe('shared-123')
     expect(guest.sharedVideoId()).toBe('shared-123')
 
-    // Docking to another route preserves the current sharedVideoId until a new watch route plays or party ends.
+    // Docking to another route preserves the current sharedVideoId until a new watch route plays, host switches to Shorts, or party ends.
     host.setLocation('/settings')
     host.send({ t: 'nav', path: '/settings' })
     expect(host.sharedVideoId()).toBe('shared-123')
     expect(guest.sharedVideoId()).toBe('shared-123')
+
+    host.setLocation('/shorts/short-1')
+    host.send({ t: 'nav', path: '/shorts/short-1' })
+    expect(host.sharedVideoId()).toBeUndefined()
+    expect(guest.sharedVideoId()).toBeUndefined()
+
+    host.setLocation('/watch?v=shared-456')
+    host.send({ t: 'nav', path: '/watch?v=shared-456' })
+    expect(host.sharedVideoId()).toBe('shared-456')
+    expect(guest.sharedVideoId()).toBe('shared-456')
 
     await host.leave()
     await vi.advanceTimersByTimeAsync(20)

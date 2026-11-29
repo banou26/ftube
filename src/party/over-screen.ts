@@ -1,6 +1,7 @@
 import type { OverScreenSettings } from '../components/over-screen-messages'
 import type { ChatRow } from '../components/use-live-chat-session'
-import type { PartyMessage, PartyMessageMeta, PartyState } from './store'
+import type { PartyMessage } from './protocol'
+import type { PartyMessageMeta, PartyState } from './store'
 
 import { useEffect, useState } from 'preact/hooks'
 
@@ -11,7 +12,10 @@ export const PARTY_OVERLAY_MAX_ON_SCREEN = 6
 export const PARTY_OVERLAY_MINIPLAYER_MAX_ON_SCREEN = 3
 export const PARTY_OVERLAY_MAX_TEXT_CHARS = 140
 export const PARTY_OVERLAY_MINIPLAYER_MAX_TEXT_CHARS = 90
+export const PARTY_OVERLAY_MAX_EMOJIS = 8
+export const PARTY_OVERLAY_MINIPLAYER_MAX_EMOJIS = 5
 const PARTY_OVERLAY_MINIPLAYER_MAX_FONT_PX = 16
+const CAPTION_CLEAR_GAP_PX = 8
 
 const readStoredEnabled = (): boolean => {
   try {
@@ -149,7 +153,10 @@ export const formatPartyOverlayText = (raw: string, maxChars = PARTY_OVERLAY_MAX
   return `${cut.trimEnd()}…`
 }
 
-/** Adapts shared Over-screen style settings for Watch Together without sharing live chat's toggle or overfilling small players. */
+/**
+ * Adapts shared Over-screen styling settings for Watch Together without sharing live chat's toggle,
+ * suppressing messages via live chat slow mode, or overfilling smaller players.
+ */
 export const resolvePartyOverlaySettings = (
   base: OverScreenSettings,
   { active, docked }: { active: boolean, docked: boolean },
@@ -157,9 +164,55 @@ export const resolvePartyOverlaySettings = (
   ...base,
   enabled: active,
   showAuthor: true,
+  slowModeMs: 0,
   maxOnScreen: Math.min(base.maxOnScreen, docked ? PARTY_OVERLAY_MINIPLAYER_MAX_ON_SCREEN : PARTY_OVERLAY_MAX_ON_SCREEN),
   fontSizePx: docked ? Math.min(base.fontSizePx, PARTY_OVERLAY_MINIPLAYER_MAX_FONT_PX) : base.fontSizePx,
 })
+
+/**
+ * Computes top and bottom inset pixels inside `[data-player-surface]` so the Party overlay stays
+ * clear of controls, miniplayer corner buttons, and captions regardless of where captions sit.
+ */
+export const computePartyOverlayBand = ({
+  surfaceTop,
+  surfaceHeight,
+  docked,
+  fullscreen,
+  captionRect,
+}: {
+  surfaceTop: number
+  surfaceHeight: number
+  docked: boolean
+  fullscreen: boolean
+  captionRect?: { top: number, bottom: number, height: number } | null
+}): { topPx: number, bottomPx: number } => {
+  const baseTop = docked ? (surfaceHeight <= 190 ? 42 : 44) : fullscreen ? 64 : 12
+  const baseBottom = docked
+    ? Math.max(72, Math.round(surfaceHeight * 0.36))
+    : Math.max(120, Math.round(surfaceHeight * 0.24))
+
+  if (!(surfaceHeight > 0)) {
+    return { topPx: baseTop, bottomPx: baseBottom }
+  }
+
+  const maxLimit = Math.max(baseTop, surfaceHeight - baseBottom)
+  if (!captionRect || captionRect.height <= 0) {
+    return { topPx: baseTop, bottomPx: Math.round(surfaceHeight - maxLimit) }
+  }
+
+  const capTop = captionRect.top - surfaceTop
+  const capBottom = captionRect.bottom - surfaceTop
+  const aboveLimit = Math.max(baseTop, Math.min(maxLimit, Math.floor(capTop - CAPTION_CLEAR_GAP_PX)))
+  const aboveHeight = aboveLimit - baseTop
+
+  const belowTop = Math.min(maxLimit, Math.max(baseTop, Math.ceil(capBottom + CAPTION_CLEAR_GAP_PX)))
+  const belowHeight = maxLimit - belowTop
+
+  if (aboveHeight >= belowHeight) {
+    return { topPx: baseTop, bottomPx: Math.max(baseBottom, Math.round(surfaceHeight - aboveLimit)) }
+  }
+  return { topPx: Math.round(belowTop), bottomPx: baseBottom }
+}
 
 /** Converts a live peer party chat message into a bounded `ChatRow` for `OverScreenOverlay`. */
 export const partyChatMessageToRow = ({
@@ -179,7 +232,10 @@ export const partyChatMessageToRow = ({
 }): ChatRow => {
   const classified = classifyChatMessage(text)
   const displayText = classified.kind === 'emoji-only'
-    ? text
+    ? classified.emojis
+        .slice(0, docked ? PARTY_OVERLAY_MINIPLAYER_MAX_EMOJIS : PARTY_OVERLAY_MAX_EMOJIS)
+        .map(token => (token.type === 'text' ? token.value : token.label))
+        .join('')
     : formatPartyOverlayText(text, docked ? PARTY_OVERLAY_MINIPLAYER_MAX_TEXT_CHARS : PARTY_OVERLAY_MAX_TEXT_CHARS)
   return {
     __typename: 'LiveChatMessage',

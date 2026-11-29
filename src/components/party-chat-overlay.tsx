@@ -6,6 +6,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { party } from '../party'
 import {
+  computePartyOverlayBand,
   getPartyOverScreenEnabled,
   isPartyChatOpen,
   partyChatMessageToRow,
@@ -17,6 +18,7 @@ import {
   usePartyOverScreenEnabled,
 } from '../party/over-screen'
 import { useParty, usePartyMessages, usePartyPresence } from '../party/use-party'
+import { getFullscreenElement, subscribeFullscreen } from '../player/fullscreen'
 import { useSetting } from '../settings'
 import { useOverScreenSettings } from './over-screen-messages'
 import { OverScreenOverlay } from './over-screen-overlay'
@@ -31,20 +33,6 @@ const zoneCss = css`
   pointer-events: none;
   z-index: 1;
 
-  [data-player-root]:fullscreen & {
-    top: 6.4rem;
-  }
-
-  &.top-captions {
-    top: clamp(7.6rem, 24%, 11rem);
-    bottom: clamp(14rem, 24%, 16rem);
-  }
-
-  &.docked {
-    top: 4.4rem;
-    bottom: clamp(8.4rem, 38%, 10rem);
-  }
-
   &.docked .overlay-item {
     max-width: calc(100% - 1.2rem);
   }
@@ -54,18 +42,11 @@ const zoneCss = css`
     border-radius: 1rem;
     line-height: 1.18;
   }
-
-  @container player (max-width: 340px) {
-    &.docked {
-      top: 4.2rem;
-      bottom: clamp(7rem, 38%, 8.8rem);
-    }
-  }
 `
 
 /**
  * Projects live Watch Together messages from other participants over the visible shared player,
- * following into the miniplayer while keeping clear of captions and playback controls.
+ * following into the miniplayer while keeping clear of controls and live/dragged captions.
  */
 export const PartyChatOverlay = ({
   videoId,
@@ -101,6 +82,8 @@ export const PartyChatOverlay = ({
 
   const [overlayEvent, setOverlayEvent] = useState<OverlayChatEvent | undefined>(undefined)
   const [resetSeq, setResetSeq] = useState(0)
+  const [band, setBand] = useState<{ topPx: number, bottomPx: number } | undefined>(undefined)
+  const zoneRef = useRef<HTMLDivElement>(null)
   const eventSeqRef = useRef(0)
   const lastCommittedSeqRef = useRef(0)
   const msgSeqRef = useRef(0)
@@ -132,6 +115,51 @@ export const PartyChatOverlay = ({
     setOverlayEvent(undefined)
     setResetSeq((seq) => seq + 1)
   }, [invite, videoId])
+
+  useLayoutEffect(() => {
+    const zone = zoneRef.current
+    const surface = zone?.closest('[data-player-surface]')
+    if (!zone || !surface) return
+
+    const updateBand = () => {
+      const surfaceRect = surface.getBoundingClientRect()
+      if (surfaceRect.height <= 0) return
+      const captionEl = surface.querySelector('[data-caption-window], .caption-sample')
+      const captionRect = captionEl ? captionEl.getBoundingClientRect() : null
+      const rootEl = surface.closest('[data-player-root]')
+      const fullscreen = Boolean(rootEl && getFullscreenElement() === rootEl)
+      const next = computePartyOverlayBand({
+        surfaceTop: surfaceRect.top,
+        surfaceHeight: surfaceRect.height,
+        docked,
+        fullscreen,
+        captionRect,
+      })
+      setBand((prev) => (prev && prev.topPx === next.topPx && prev.bottomPx === next.bottomPx ? prev : next))
+    }
+
+    updateBand()
+    const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateBand) : undefined
+    resizeObserver?.observe(surface)
+    const captionLayer = surface.querySelector('[data-caption-overlay]')
+    if (captionLayer) resizeObserver?.observe(captionLayer)
+
+    const mutationObserver = typeof MutationObserver !== 'undefined' ? new MutationObserver(updateBand) : undefined
+    if (mutationObserver) {
+      mutationObserver.observe(captionLayer ?? surface, {
+        attributes: true,
+        attributeFilter: ['style', 'class', 'data-dragging'],
+        childList: true,
+        subtree: true,
+      })
+    }
+    const offFullscreen = subscribeFullscreen(updateBand)
+    return () => {
+      resizeObserver?.disconnect()
+      mutationObserver?.disconnect()
+      offFullscreen()
+    }
+  }, [docked, captionPosition, active])
 
   usePartyMessages((message, meta) => {
     const liveState = store.getState()
@@ -178,11 +206,14 @@ export const PartyChatOverlay = ({
     [overScreen, active, docked],
   )
 
-  const topCaptions = Boolean(!docked && captionPosition && captionPosition.y < 0.35)
-  const zoneClass = [docked ? 'docked' : undefined, topCaptions ? 'top-captions' : undefined].filter(Boolean).join(' ') || undefined
-
   return (
-    <div css={zoneCss} className={zoneClass} data-party-over-screen-zone='true'>
+    <div
+      ref={zoneRef}
+      css={zoneCss}
+      className={docked ? 'docked' : undefined}
+      data-party-over-screen-zone='true'
+      style={band ? { top: `${band.topPx}px`, bottom: `${band.bottomPx}px` } : undefined}
+    >
       <OverScreenOverlay
         settings={overlaySettings}
         event={overlayEvent}

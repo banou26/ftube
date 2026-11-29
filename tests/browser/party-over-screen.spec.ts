@@ -100,7 +100,7 @@ test('follows shared video into miniplayer, stays clear of captions/controls, ha
   await page.getByRole('region', { name: 'Party chat' }).getByRole('button', { name: 'Over-screen messages', exact: true }).click()
   await page.getByRole('region', { name: 'Party chat' }).getByRole('button', { name: 'Close chat', exact: true }).click()
 
-  // Existing over-screen style settings apply (fontFamily + opacity + textAnimation).
+  // Existing over-screen style settings apply (fontFamily + opacity + textAnimation), and live chat slow mode never drops Party messages.
   await page.evaluate(() => {
     window.__partyOverScreenHarness?.updateOverScreenStyle({
       fontFamily: 'mono',
@@ -108,6 +108,7 @@ test('follows shared video into miniplayer, stays clear of captions/controls, ha
       textAnimation: 'pop',
       styleByType: false,
       fontSizePx: 26,
+      slowModeMs: 3_000,
     })
   })
 
@@ -141,6 +142,29 @@ test('follows shared video into miniplayer, stays clear of captions/controls, ha
   for (const check of watchClearance) {
     expect(check).toEqual({ withinSurface: true, aboveCaptions: true, aboveControls: true })
   }
+
+  // Dragging captions to the middle of the player moves the Party overlay zone clear of mid-screen captions too.
+  await page.evaluate(() => {
+    window.__partyOverScreenHarness?.setCaptionPosition({ x: 0.5, y: 0.5 })
+    window.__partyOverScreenHarness?.emitPeerChat('peer-3', 'Mid-caption check', { name: 'Carol' })
+  })
+  const midCaptionBubble = overlay.locator('[data-overlay-item]', { hasText: 'Mid-caption check' })
+  await expect(midCaptionBubble).toHaveCount(1)
+  const midClearance = await page.evaluate(() => {
+    const surface = document.querySelector('[data-player-surface]')!.getBoundingClientRect()
+    const captions = document.querySelector('[data-caption-window], .caption-sample')!.getBoundingClientRect()
+    const bar = document.querySelector('[data-player-surface] .bar')!.getBoundingClientRect()
+    const items = [...document.querySelectorAll('[data-overlay-source="party"] [data-overlay-item]')]
+    const box = items[items.length - 1]!.getBoundingClientRect()
+    const overlapsCaptions = !(box.bottom <= captions.top + 1 || box.top >= captions.bottom - 1)
+    return {
+      withinSurface: box.left >= surface.left - 1 && box.right <= surface.right + 1 && box.top >= surface.top - 1 && box.bottom <= surface.bottom + 1,
+      overlapsCaptions,
+      aboveControls: box.bottom <= bar.top + 1,
+    }
+  })
+  expect(midClearance).toEqual({ withinSurface: true, overlapsCaptions: false, aboveControls: true })
+  await page.evaluate(() => window.__partyOverScreenHarness?.setCaptionPosition(undefined))
 
   // Long message fits cleanly inside overlay while Party chat keeps the full untruncated text.
   const longText = Array.from({ length: 16 }, (_, i) => `segment${i + 1}-explanatory-detail`).join(' ')
@@ -239,4 +263,22 @@ test('follows shared video into miniplayer, stays clear of captions/controls, ha
 
   await page.evaluate(() => window.__partyOverScreenHarness?.leaveParty())
   await expect(overlay.locator('[data-overlay-item]')).toHaveCount(0)
+})
+
+test('keeps Party chat header toggle layout within a narrow 320px phone viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await mount(page)
+  await page.getByRole('button', { name: 'Party chat', exact: true }).click()
+  const panel = page.getByRole('region', { name: 'Party chat' })
+  await expect(panel).toBeVisible()
+  const metrics = await panel.evaluate((el) => {
+    const head = el.querySelector('.head') as HTMLElement
+    const btn = el.querySelector('.over-screen-btn') as HTMLElement
+    const close = el.querySelector('.close-btn') as HTMLElement
+    return {
+      headOverflow: head.scrollWidth <= head.clientWidth + 1,
+      toggleInside: btn.getBoundingClientRect().right <= close.getBoundingClientRect().left + 1,
+    }
+  })
+  expect(metrics).toEqual({ headOverflow: true, toggleInside: true })
 })

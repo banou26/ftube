@@ -90,6 +90,8 @@ const style = css`
   .head-title {
     min-width: 0;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .head-actions {
@@ -319,7 +321,7 @@ export const PartyChat = ({ store = party }: { store?: PartyStore } = {}) => {
                   onClick={() => setPartyOverScreenEnabled(!overScreenEnabled)}
                 >
                   <Sparkles size={13} strokeWidth={1.9} aria-hidden='true' />
-                  <span>Over-screen messages</span>
+                  <span>Over-screen</span>
                 </button>
                 <button type='button' className='close-btn' aria-label='Close chat' onClick={() => {
                   setPartyChatOpen(false)
