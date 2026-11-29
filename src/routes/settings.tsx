@@ -1,9 +1,11 @@
 import type { ComponentChildren, TargetedKeyboardEvent } from 'preact'
 import type { SleepTimer } from '../player/sleep-timer'
 import type { QualityPreference, Settings, ThemePreference } from '../settings'
+import type { SettingsSearchItem } from './settings-search'
 import type { CustomizationTabId, SettingsSectionId } from './settings-sections'
 
 import { css } from '@emotion/react'
+import { Search, X } from 'lucide-react'
 import { createPortal } from 'preact/compat'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Link, useLocation, useSearch } from 'wouter'
@@ -42,6 +44,7 @@ import { THEATER_MODES } from '../player/theater'
 import { atHandle, useSession } from '../session'
 import { getSettings, subscribeSettings, updateSettings } from '../settings'
 import { showUndoableToast } from '../undo'
+import { searchSettings, settingsSearchHref } from './settings-search'
 import { CUSTOMIZATION_TABS, readCustomizationTab, readSettingsSection, SETTINGS_SECTIONS } from './settings-sections'
 
 export { CUSTOMIZATION_TABS, readCustomizationTab, readSettingsSection, SETTINGS_SECTIONS }
@@ -91,6 +94,69 @@ const page = css`
     font-size: 2rem;
     font-weight: 500;
     color: var(--text-secondary);
+  }
+
+  .search-box {
+    position: relative;
+    margin: 0 0 1.4rem;
+  }
+
+  .search-icon {
+    position: absolute;
+    left: 1.1rem;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-secondary);
+    pointer-events: none;
+  }
+
+  .search-input {
+    box-sizing: border-box;
+    width: 100%;
+    height: 3.6rem;
+    padding: 0 3.2rem 0 3.4rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 0.8rem;
+    background: var(--bg-input);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 1.35rem;
+  }
+
+  .search-input::-webkit-search-cancel-button {
+    display: none;
+  }
+
+  .search-input:focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: 2px;
+  }
+
+  .search-clear {
+    position: absolute;
+    right: 0.5rem;
+    top: 50%;
+    transform: translateY(-50%);
+    display: grid;
+    place-items: center;
+    width: 2.6rem;
+    height: 2.6rem;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+
+  .search-clear:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .search-clear:focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: -2px;
   }
 
   .side-nav {
@@ -452,6 +518,64 @@ const page = css`
     color: var(--text-primary);
   }
 
+  .search-results {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .search-result-row {
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .search-result-link {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: 1.4rem 1rem;
+    border-radius: 0.8rem;
+    text-decoration: none;
+    color: var(--text-primary);
+    transition: background 0.15s ease;
+  }
+
+  .search-result-link:hover,
+  .search-result-link.highlighted {
+    background: var(--bg-hover);
+  }
+
+  .search-result-link:focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: -2px;
+  }
+
+  .search-result-title {
+    font-size: 1.45rem;
+    font-weight: 500;
+    line-height: 2rem;
+  }
+
+  .search-result-meta {
+    font-size: 1.25rem;
+    line-height: 1.8rem;
+    color: var(--text-secondary);
+  }
+
+  .search-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1.2rem;
+    padding: 2.4rem 0;
+  }
+
+  .search-highlight {
+    border-radius: 0.6rem;
+    background: var(--accent-tint, rgba(62, 166, 255, 0.12));
+    outline: 2px solid var(--accent-focus);
+    outline-offset: 4px;
+  }
+
   @media (max-width: 860px) {
     grid-template-columns: minmax(0, 1fr);
     gap: 2rem;
@@ -466,6 +590,10 @@ const page = css`
       margin-bottom: 1.2rem;
       font-size: 2.2rem;
       color: var(--text-primary);
+    }
+
+    .search-box {
+      margin-bottom: 1.2rem;
     }
 
     .side-nav {
@@ -525,14 +653,15 @@ const isSleepChoiceActive = (
 }
 
 const CheckboxRow = (
-  { label, checked, onChange, extra }: {
+  { label, checked, onChange, extra, targetId }: {
     label: string
     checked: boolean
     onChange: () => void
     extra?: ComponentChildren
+    targetId?: string
   },
 ) => (
-  <div className='row'>
+  <div className='row' data-setting-row={targetId}>
     <div className='row-label'>
       {label}
       {extra}
@@ -540,6 +669,7 @@ const CheckboxRow = (
     <input
       type='checkbox'
       className='toggle'
+      data-setting-target={targetId}
       aria-label={label}
       checked={checked}
       onChange={onChange}
@@ -550,11 +680,12 @@ const CheckboxRow = (
 const RecommendationsResetRow = (
   { dismissedCount }: { dismissedCount: number },
 ) => (
-  <div className='row'>
+  <div className='row' data-setting-row='reset-hidden-recommendations' tabIndex={-1}>
     <div className='row-label'>Hidden videos and channels ({dismissedCount})</div>
     <button
       type='button'
       className='choice'
+      data-setting-target='reset-hidden-recommendations'
       disabled={dismissedCount === 0}
       onClick={() => {
         const snapshot = getDismissed()
@@ -583,8 +714,14 @@ export const SettingsPage = () => {
   )
   const navRefs = useRef<Partial<Record<SettingsSectionId, HTMLAnchorElement | null>>>({})
   const tabRefs = useRef<Partial<Record<CustomizationTabId, HTMLAnchorElement | null>>>({})
+  const panelRef = useRef<HTMLElement>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
+  const highlightCleanupRef = useRef<(() => void) | undefined>(undefined)
   const [historyFocusTick, setHistoryFocusTick] = useState(0)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [highlightedIndex, setHighlightedIndex] = useState(0)
+  const [pendingFocus, setPendingFocus] = useState<{ item: SettingsSearchItem, tick: number } | undefined>(undefined)
   const [settings, setSettings] = useState<Settings>(getSettings)
   const [sleepTimer, setSleepTimerState] = useState<SleepTimer | undefined>(getSleepTimer)
   const [, setClockTick] = useState(0)
@@ -623,12 +760,16 @@ export const SettingsPage = () => {
     }
     const onPopState = () => {
       if (window.location.pathname !== '/settings') return
+      setSearchQuery('')
+      setHighlightedIndex(0)
+      setPendingFocus(undefined)
       syncFromLocation()
       setHistoryFocusTick(tick => tick + 1)
     }
     window.addEventListener('hashchange', syncFromLocation)
     window.addEventListener('popstate', onPopState)
     return () => {
+      highlightCleanupRef.current?.()
       window.removeEventListener('hashchange', syncFromLocation)
       window.removeEventListener('popstate', onPopState)
     }
@@ -652,6 +793,9 @@ export const SettingsPage = () => {
     next === activeSection && (next !== 'customization' || customizationTab === 'appearance')
 
   const applySection = (next: SettingsSectionId) => {
+    setSearchQuery('')
+    setHighlightedIndex(0)
+    setPendingFocus(undefined)
     if (next !== activeSection && typeof window !== 'undefined') window.scrollTo(0, 0)
     setActiveSection(next)
     if (next === 'customization') setCustomizationTab('appearance')
@@ -724,6 +868,96 @@ export const SettingsPage = () => {
 
   const set = (patch: Partial<Settings>) => setSettings(updateSettings(patch))
   const currentMeta = SETTINGS_SECTIONS.find(section => section.id === activeSection) ?? SETTINGS_SECTIONS[0]!
+  const trimmedQuery = searchQuery.trim()
+  const isSearching = trimmedQuery.length > 0
+  const searchResults = isSearching
+    ? searchSettings(searchQuery, {
+        extensionExposed: extension === true,
+        hasChannelHandle: Boolean(session.signedIn && session.handle),
+      })
+    : []
+
+  const clearSearch = () => {
+    setSearchQuery('')
+    setHighlightedIndex(0)
+  }
+
+  const selectSearchResult = (item: SettingsSearchItem) => {
+    clearSearch()
+    const targetHref = settingsSearchHref(item)
+    const targetTab = item.section === 'customization' ? (item.tab ?? 'appearance') : undefined
+    const sameUrl = item.section === activeSection && (item.section !== 'customization' || targetTab === customizationTab)
+    if (!sameUrl && typeof window !== 'undefined') window.scrollTo(0, 0)
+    setActiveSection(item.section)
+    if (targetTab) setCustomizationTab(targetTab)
+    navigate(targetHref, { replace: sameUrl })
+    setPendingFocus(prev => ({ item, tick: (prev?.tick ?? 0) + 1 }))
+  }
+
+  const onSearchKeyDown = (event: TargetedKeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape' && searchQuery) {
+      event.preventDefault()
+      clearSearch()
+      return
+    }
+    if (!isSearching || searchResults.length === 0) return
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      setHighlightedIndex(current => (current + 1) % searchResults.length)
+      return
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      setHighlightedIndex(current => (current - 1 + searchResults.length) % searchResults.length)
+      return
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      const chosen = searchResults[Math.min(highlightedIndex, searchResults.length - 1)]
+      if (chosen) selectSearchResult(chosen)
+    }
+  }
+
+  useEffect(() => {
+    if (!pendingFocus || isSearching) return
+    const { item } = pendingFocus
+    if (activeSection !== item.section) return
+    if (item.section === 'customization' && (item.tab ?? 'appearance') !== customizationTab) return
+    let cancelled = false
+    const frame = requestAnimationFrame(() => {
+      if (cancelled) return
+      const panel = panelRef.current
+      if (!panel) return
+      const isFocusable = (node: Element | null): node is HTMLElement => {
+        if (!(node instanceof HTMLElement)) return false
+        if ('disabled' in node && (node as HTMLButtonElement | HTMLInputElement | HTMLSelectElement).disabled) return false
+        return true
+      }
+      const primary = panel.querySelector(item.targetSelector)
+      const fallback = item.fallbackSelector ? panel.querySelector(item.fallbackSelector) : null
+      const target = isFocusable(primary) ? primary : isFocusable(fallback) ? fallback : headingRef.current
+      if (!target) return
+      target.scrollIntoView({ block: 'center', behavior: 'auto' })
+      target.focus({ preventScroll: true })
+      const highlightTarget = target.closest('.row, .menu-row') ?? target
+      highlightCleanupRef.current?.()
+      if (highlightTarget instanceof HTMLElement) {
+        highlightTarget.classList.add('search-highlight')
+        const timer = window.setTimeout(() => {
+          highlightTarget.classList.remove('search-highlight')
+        }, 1_800)
+        highlightCleanupRef.current = () => {
+          window.clearTimeout(timer)
+          highlightTarget.classList.remove('search-highlight')
+        }
+      }
+      setPendingFocus(undefined)
+    })
+    return () => {
+      cancelled = true
+      cancelAnimationFrame(frame)
+    }
+  }, [pendingFocus, isSearching, activeSection, customizationTab])
 
   const copyHandle = async (handle: string) => {
     const formatted = atHandle(handle)
@@ -741,6 +975,37 @@ export const SettingsPage = () => {
     <main css={page}>
       <aside className='sidebar'>
         <h1 className='sidebar-title'>Settings</h1>
+        <div className='search-box'>
+          <Search size={16} strokeWidth={1.75} className='search-icon' aria-hidden='true' />
+          <input
+            ref={searchInputRef}
+            type='search'
+            className='search-input'
+            aria-label='Search settings'
+            placeholder='Search settings'
+            value={searchQuery}
+            onInput={(event: { currentTarget: HTMLInputElement }) => {
+              setSearchQuery(event.currentTarget.value)
+              setHighlightedIndex(0)
+            }}
+            onKeyDown={onSearchKeyDown}
+          />
+          {searchQuery
+            ? (
+              <button
+                type='button'
+                className='search-clear'
+                aria-label='Clear settings search'
+                onClick={() => {
+                  clearSearch()
+                  searchInputRef.current?.focus()
+                }}
+              >
+                <X size={15} strokeWidth={1.8} aria-hidden='true' />
+              </button>
+            )
+            : undefined}
+        </div>
         <nav className='side-nav' aria-label='Settings'>
           {SETTINGS_SECTIONS.map((section, index) => {
             const active = activeSection === section.id
@@ -751,8 +1016,8 @@ export const SettingsPage = () => {
                 replace={isSameSectionTarget(section.id)}
                 ref={(el: HTMLAnchorElement | null) => { navRefs.current[section.id] = el }}
                 id={`settings-nav-${section.id}`}
-                aria-current={active ? 'page' : undefined}
-                className={active ? 'nav-item active' : 'nav-item'}
+                aria-current={active && !isSearching ? 'page' : undefined}
+                className={active && !isSearching ? 'nav-item active' : 'nav-item'}
                 onClick={(event: MouseEvent) => {
                   if (!isModifiedClick(event)) applySection(section.id)
                 }}
@@ -765,12 +1030,57 @@ export const SettingsPage = () => {
         </nav>
       </aside>
 
-      <section className='panel' aria-labelledby='settings-section-heading'>
+      <section className='panel' ref={panelRef} aria-labelledby='settings-section-heading'>
         <header className='panel-header'>
-          <p className='eyebrow'>{currentMeta.label}</p>
-          <h2 id='settings-section-heading' className='headline' tabIndex={-1} ref={headingRef}>{currentMeta.title}</h2>
+          <p className='eyebrow'>{isSearching ? 'Search results' : currentMeta.label}</p>
+          <h2 id='settings-section-heading' className='headline' tabIndex={-1} ref={headingRef}>
+            {isSearching ? `Matches for "${trimmedQuery}"` : currentMeta.title}
+          </h2>
         </header>
 
+        {isSearching
+          ? (
+            searchResults.length > 0
+              ? (
+                <ul className='search-results' aria-label='Matching settings'>
+                  {searchResults.map((item, index) => (
+                    <li key={item.id} className='search-result-row'>
+                      <Link
+                        href={settingsSearchHref(item)}
+                        className={index === highlightedIndex ? 'search-result-link highlighted' : 'search-result-link'}
+                        onClick={(event: MouseEvent) => {
+                          if (!isModifiedClick(event)) {
+                            event.preventDefault()
+                            selectSearchResult(item)
+                          } else {
+                            clearSearch()
+                          }
+                        }}
+                      >
+                        <span className='search-result-title'>{item.label}</span>
+                        <span className='search-result-meta'>{item.breadcrumb}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )
+              : (
+                <div className='search-empty'>
+                  <p className='sub-note'>No matching settings for "{trimmedQuery}".</p>
+                  <button
+                    type='button'
+                    className='choice'
+                    onClick={() => {
+                      clearSearch()
+                      searchInputRef.current?.focus()
+                    }}
+                  >
+                    Clear search
+                  </button>
+                </div>
+              )
+          )
+          : (
         <ErrorBoundary key={activeSection}>
         {activeSection === 'general'
           ? (
@@ -780,6 +1090,7 @@ export const SettingsPage = () => {
                 <div className='group-controls'>
                   <CheckboxRow
                     label='Hide Shorts'
+                    targetId='hide-shorts'
                     checked={settings.hideShorts}
                     onChange={() => set({ hideShorts: !settings.hideShorts })}
                   />
@@ -791,7 +1102,7 @@ export const SettingsPage = () => {
                 <div className='group-controls'>
                   <div className='row'>
                     <div className='row-label'>Subscriptions layout</div>
-                    <div className='choices' role='group' aria-label='Subscriptions layout'>
+                    <div className='choices' role='group' aria-label='Subscriptions layout' data-setting-target='subscriptions-layout'>
                       {(['grid', 'list'] as const).map(mode => (
                         <button
                           type='button'
@@ -807,7 +1118,7 @@ export const SettingsPage = () => {
                   </div>
                   <div className='row'>
                     <div className='row-label'>Channel Videos layout</div>
-                    <div className='choices' role='group' aria-label='Channel Videos layout'>
+                    <div className='choices' role='group' aria-label='Channel Videos layout' data-setting-target='channel-videos-layout'>
                       {(['grid', 'list'] as const).map(mode => (
                         <button
                           type='button'
@@ -823,11 +1134,13 @@ export const SettingsPage = () => {
                   </div>
                   <CheckboxRow
                     label='Show video durations'
+                    targetId='feed-show-duration'
                     checked={feedSettings.showDuration}
                     onChange={() => updateFeedViewSettings({ showDuration: !feedSettings.showDuration })}
                   />
                   <CheckboxRow
                     label='Show descriptions on channel Videos'
+                    targetId='feed-show-channel-descriptions'
                     checked={feedSettings.showChannelDescriptions}
                     onChange={() => updateFeedViewSettings({ showChannelDescriptions: !feedSettings.showChannelDescriptions })}
                   />
@@ -852,6 +1165,7 @@ export const SettingsPage = () => {
                     <input
                       type='checkbox'
                       className='toggle'
+                      data-setting-target='keyboard-navigation'
                       aria-label='Full keyboard navigation'
                       checked={settings.keyboardNavigation}
                       onChange={() => set({ keyboardNavigation: !settings.keyboardNavigation })}
@@ -862,6 +1176,7 @@ export const SettingsPage = () => {
                     <button
                       type='button'
                       className='action-pill'
+                      data-setting-target='keyboard-shortcuts'
                       aria-keyshortcuts={GLOBAL_SHORTCUTS.shortcutsDialog.ariaKeyShortcuts}
                       onClick={() => setShortcutsOpen(true)}
                     >
@@ -883,7 +1198,7 @@ export const SettingsPage = () => {
                   <div className='group-controls'>
                     <div className='row'>
                       <div className='row-label'>Per-channel notification levels</div>
-                      <Link className='action-pill' href='/feed/channels'>Manage channel notifications</Link>
+                      <Link className='action-pill' data-setting-target='channel-notifications' href='/feed/channels'>Manage channel notifications</Link>
                     </div>
                   </div>
                 </div>
@@ -897,7 +1212,7 @@ export const SettingsPage = () => {
                           ? `Signed in as ${session.handle ? atHandle(session.handle) : session.name ?? 'YouTube account'}`
                           : 'Sign in to sync subscriptions'}
                       </div>
-                      <Link className='action-pill' href={session.signedIn ? '/account' : '/signin'}>
+                      <Link className='action-pill' data-setting-target='notifications-account' href={session.signedIn ? '/account' : '/signin'}>
                         {session.signedIn ? 'Manage account' : 'Sign in'}
                       </Link>
                     </div>
@@ -945,7 +1260,7 @@ export const SettingsPage = () => {
                         <div className='setting-row'>
                           <h3 className='group-label'>Theme</h3>
                           <div className='group-controls'>
-                            <div className='choices'>
+                            <div className='choices' data-setting-target='theme-mode'>
                               {THEMES.map(theme => (
                                 <button
                                   type='button'
@@ -999,12 +1314,13 @@ export const SettingsPage = () => {
                     <div className='group-controls'>
                       <CheckboxRow
                         label='Enable sleep timer'
+                        targetId='sleep-timer-enabled'
                         checked={settings.sleepTimerEnabled}
                         onChange={() => set({ sleepTimerEnabled: !settings.sleepTimerEnabled })}
                       />
                       {settings.sleepTimerEnabled
                         ? (
-                          <div className='choices' role='group' aria-label='Sleep timer'>
+                          <div className='choices' role='group' aria-label='Sleep timer' data-setting-target='sleep-timer-presets'>
                             {SLEEP_CHOICES.map(choice => {
                               const active = isSleepChoiceActive(sleepTimer, choice.value)
                               return (
@@ -1036,7 +1352,7 @@ export const SettingsPage = () => {
                       <div className='setting-row'>
                         <h3 className='group-label'>Quality</h3>
                         <div className='group-controls'>
-                          <div className='choices'>
+                          <div className='choices' data-setting-target='quality-choices'>
                             {QUALITIES.map(quality => (
                               <button
                                 type='button'
@@ -1055,7 +1371,7 @@ export const SettingsPage = () => {
                       <div className='setting-row'>
                         <h3 className='group-label'>Theater mode</h3>
                         <div className='group-controls'>
-                          <div className='choices' role='group' aria-label='Theater mode'>
+                          <div className='choices' role='group' aria-label='Theater mode' data-setting-target='theater-choices'>
                             {THEATER_MODES.map(mode => {
                               const active = settings.theater === mode.value
                               return (
@@ -1079,6 +1395,7 @@ export const SettingsPage = () => {
                         <div className='group-controls'>
                           <CheckboxRow
                             label='Ambient mode'
+                            targetId='ambient-mode'
                             checked={settings.ambientMode}
                             onChange={() => set({ ambientMode: !settings.ambientMode })}
                           />
@@ -1097,7 +1414,7 @@ export const SettingsPage = () => {
                                       {AMBIENT_AREA_OPTIONS.find(option => option.value === settings.ambientArea)?.description}
                                     </p>
                                   </div>
-                                  <div className='choices' role='group' aria-label='Ambient area'>
+                                  <div className='choices' role='group' aria-label='Ambient area' data-setting-target='ambient-area'>
                                     {AMBIENT_AREA_OPTIONS.map(option => (
                                       <button
                                         type='button'
@@ -1121,6 +1438,7 @@ export const SettingsPage = () => {
                                     <input
                                       type='range'
                                       className='spread-slider'
+                                      data-setting-target='ambient-spread'
                                       min={AMBIENT_SPREAD_MIN}
                                       max={AMBIENT_SPREAD_MAX}
                                       step={5}
@@ -1155,7 +1473,7 @@ export const SettingsPage = () => {
                                       {AMBIENT_FILL_MODE_OPTIONS.find(option => option.value === settings.ambientFillMode)?.description}
                                     </p>
                                   </div>
-                                  <div className='choices' role='group' aria-label='Filling mode'>
+                                  <div className='choices' role='group' aria-label='Filling mode' data-setting-target='ambient-fill-mode'>
                                     {AMBIENT_FILL_MODE_OPTIONS.map(option => (
                                       <button
                                         type='button'
@@ -1181,21 +1499,25 @@ export const SettingsPage = () => {
                         <div className='group-controls'>
                           <CheckboxRow
                             label='Stable Volume'
+                            targetId='stable-volume'
                             checked={settings.stableVolume}
                             onChange={() => set({ stableVolume: !settings.stableVolume })}
                           />
                           <CheckboxRow
                             label='Autoplay'
+                            targetId='autoplay'
                             checked={settings.autoplay}
                             onChange={() => set({ autoplay: !settings.autoplay })}
                           />
                           <CheckboxRow
                             label='Annotations'
+                            targetId='annotations'
                             checked={settings.annotations}
                             onChange={() => set({ annotations: !settings.annotations })}
                           />
                           <CheckboxRow
                             label='Show dislike counts'
+                            targetId='show-dislikes'
                             checked={settings.showDislikes}
                             onChange={() => set({ showDislikes: !settings.showDislikes })}
                             extra={
@@ -1212,6 +1534,7 @@ export const SettingsPage = () => {
                           />
                           <CheckboxRow
                             label='Skip sponsors'
+                            targetId='skip-sponsors'
                             checked={settings.skipSponsors}
                             onChange={() => set({ skipSponsors: !settings.skipSponsors })}
                             extra={
@@ -1241,6 +1564,7 @@ export const SettingsPage = () => {
                         <div className='group-controls'>
                           <CheckboxRow
                             label='Always show captions'
+                            targetId='captions-enabled'
                             checked={settings.captionsEnabled}
                             onChange={() => set({ captionsEnabled: !settings.captionsEnabled })}
                           />
@@ -1254,6 +1578,7 @@ export const SettingsPage = () => {
                             <div className='inline-fields'>
                               <select
                                 className='select'
+                                data-setting-target='captions-language'
                                 aria-label='Preferred subtitle language'
                                 value={customLangOpen ? '__custom__' : (settings.captionsLanguage ?? '')}
                                 onChange={(event: { currentTarget: HTMLSelectElement }) => {
@@ -1325,6 +1650,7 @@ export const SettingsPage = () => {
                             <div className='skip-lang-controls'>
                               <select
                                 className='select'
+                                data-setting-target='captions-skip-languages'
                                 aria-label='Add skipped video language'
                                 value=''
                                 onChange={(event: { currentTarget: HTMLSelectElement }) => {
@@ -1404,7 +1730,7 @@ export const SettingsPage = () => {
                           <h3 className='group-label'>Privacy</h3>
                           <div className='group-controls'>
                             <p className='sub-note'>
-                              <Link className='link' href='/privacy'>What FTube keeps and where requests go</Link>
+                              <Link className='link' data-setting-target='privacy-policy' href='/privacy'>What FTube keeps and where requests go</Link>
                             </p>
                           </div>
                         </div>
@@ -1414,7 +1740,7 @@ export const SettingsPage = () => {
                           <div className='group-controls'>
                             <div className='row'>
                               <div className='row-label'>Recently watched videos</div>
-                              <Link className='action-pill' href='/feed/history'>Watch history</Link>
+                              <Link className='action-pill' data-setting-target='watch-history' href='/feed/history'>Watch history</Link>
                             </div>
                           </div>
                         </div>
@@ -1449,6 +1775,7 @@ export const SettingsPage = () => {
                               ? (
                                 <CheckboxRow
                                   label='Offer the extension in the header'
+                                  targetId='offer-extension'
                                   checked={settings.suggestExtension}
                                   onChange={() => set({ suggestExtension: !settings.suggestExtension })}
                                 />
@@ -1467,6 +1794,7 @@ export const SettingsPage = () => {
                                     type='text'
                                     readOnly
                                     className='readonly-input'
+                                    data-setting-target='channel-handle'
                                     aria-label='Channel handle'
                                     value={atHandle(session.handle)}
                                   />
@@ -1492,6 +1820,7 @@ export const SettingsPage = () => {
                               <button
                                 type='button'
                                 className='choice'
+                                data-setting-target='reset-feed-display'
                                 onClick={() => {
                                   resetFeedViewSettings()
                                   showToast('Feed display settings reset')
@@ -1505,6 +1834,7 @@ export const SettingsPage = () => {
                       </>
                     )}
         </ErrorBoundary>
+          )}
       </section>
       {shortcutsOpen ? createPortal(<ShortcutsDialog onClose={() => setShortcutsOpen(false)} />, getFullscreenElement() ?? document.body) : undefined}
     </main>

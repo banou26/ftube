@@ -555,7 +555,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
 
       <div>
         <h3 className='subhead'>Theme palette</h3>
-        <div className='choices'>
+        <div className='choices' data-setting-target='theme-palette'>
           <button
             type='button'
             className={!activeColor ? 'choice active' : 'choice'}
@@ -588,6 +588,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
           <input
             type='text'
             className='text-input hex-input'
+            data-setting-target='custom-theme-color-hex'
             aria-label='Custom primary color hex'
             placeholder='#ff0033'
             maxLength={7}
@@ -603,7 +604,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
 
       <div>
         <h3 className='subhead'>Seek bar handle</h3>
-        <div className='choices' role='tablist' aria-label='Seek bar handle type'>
+        <div className='choices' role='tablist' aria-label='Seek bar handle type' data-setting-target='seek-bar-handle'>
           <button
             type='button'
             role='tab'
@@ -710,7 +711,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
 
       <div>
         <h3 className='subhead'>Web app icon</h3>
-        <div className='icon-grid' role='group' aria-label='Web app icon variants'>
+        <div className='icon-grid' role='group' aria-label='Web app icon variants' data-setting-target='web-app-icon'>
           {APP_ICONS.map((option) => {
             const active = settings.appIcon === option.id
             return (
@@ -731,7 +732,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
       </div>
 
       <div className='actions-row'>
-        <button type='button' className='choice' onClick={handleReset}>
+        <button type='button' className='choice' data-setting-target='reset-custom-appearance' onClick={handleReset}>
           Reset to default
         </button>
       </div>

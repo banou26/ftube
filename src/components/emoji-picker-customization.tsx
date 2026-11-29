@@ -166,12 +166,12 @@ type BooleanSettingKey =
   | 'showSectionHeaders'
   | 'closeOnPick'
 
-const BEHAVIOR_TOGGLES: readonly { key: BooleanSettingKey, label: string }[] = [
-  { key: 'showSearch', label: 'Show search bar' },
-  { key: 'showSkinTone', label: 'Show skin tone selector' },
-  { key: 'showCategories', label: 'Show category bar' },
-  { key: 'showSectionHeaders', label: 'Show section headings' },
-  { key: 'closeOnPick', label: 'Close after picking an emoji' },
+const BEHAVIOR_TOGGLES: readonly { key: BooleanSettingKey, label: string, targetId: string }[] = [
+  { key: 'showSearch', label: 'Show search bar', targetId: 'emoji-show-search' },
+  { key: 'showSkinTone', label: 'Show skin tone selector', targetId: 'emoji-show-skin-tone' },
+  { key: 'showCategories', label: 'Show category bar', targetId: 'emoji-show-categories' },
+  { key: 'showSectionHeaders', label: 'Show section headings', targetId: 'emoji-show-section-headers' },
+  { key: 'closeOnPick', label: 'Close after picking an emoji', targetId: 'emoji-close-on-pick' },
 ]
 
 type Props = {
@@ -231,7 +231,7 @@ export const EmojiPickerCustomization = ({ settings, onUpdate }: Props) => {
 
       <div>
         <h3 className='subhead'>Default skin tone</h3>
-        <div className='choices' role='group' aria-label='Default skin tone'>
+        <div className='choices' role='group' aria-label='Default skin tone' data-setting-target='emoji-skin-tone'>
           {SKIN_TONES.map((tone) => {
             const active = picker.defaultSkinTone === tone.modifier
             return (
@@ -253,7 +253,7 @@ export const EmojiPickerCustomization = ({ settings, onUpdate }: Props) => {
 
       <div>
         <h3 className='subhead'>Emoji size</h3>
-        <div className='choices' role='group' aria-label='Emoji size'>
+        <div className='choices' role='group' aria-label='Emoji size' data-setting-target='emoji-size'>
           {EMOJI_PICKER_SIZES.map((option) => {
             const active = picker.emojiSize === option.value
             return (
@@ -273,7 +273,7 @@ export const EmojiPickerCustomization = ({ settings, onUpdate }: Props) => {
 
       <div>
         <h3 className='subhead'>Emojis per row</h3>
-        <div className='choices' role='group' aria-label='Emojis per row'>
+        <div className='choices' role='group' aria-label='Emojis per row' data-setting-target='emoji-columns'>
           {EMOJI_PICKER_COLUMNS.map((count) => {
             const active = picker.columns === count
             return (
@@ -293,7 +293,7 @@ export const EmojiPickerCustomization = ({ settings, onUpdate }: Props) => {
 
       <div>
         <h3 className='subhead'>Picker height</h3>
-        <div className='choices' role='group' aria-label='Picker height'>
+        <div className='choices' role='group' aria-label='Picker height' data-setting-target='emoji-height'>
           {EMOJI_PICKER_HEIGHTS.map((option) => {
             const active = picker.pickerHeight === option.value
             return (
@@ -313,7 +313,7 @@ export const EmojiPickerCustomization = ({ settings, onUpdate }: Props) => {
 
       <div>
         <h3 className='subhead'>Default category</h3>
-        <div className='choices' role='group' aria-label='Default category'>
+        <div className='choices' role='group' aria-label='Default category' data-setting-target='emoji-default-category'>
           {EMOJI_CATEGORIES.map((category) => {
             const active = picker.defaultCategory === category
             return (
@@ -344,6 +344,7 @@ export const EmojiPickerCustomization = ({ settings, onUpdate }: Props) => {
                 <input
                   type='checkbox'
                   className='toggle'
+                  data-setting-target={item.targetId}
                   aria-label={item.label}
                   checked={checked}
                   onChange={() => patchPicker({ [item.key]: !checked })}
@@ -355,7 +356,7 @@ export const EmojiPickerCustomization = ({ settings, onUpdate }: Props) => {
       </div>
 
       <div className='actions-row'>
-        <button type='button' className='choice' onClick={handleReset}>
+        <button type='button' className='choice' data-setting-target='reset-emoji-picker' onClick={handleReset}>
           Reset to default
         </button>
       </div>

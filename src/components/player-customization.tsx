@@ -522,7 +522,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
 
       <div>
         <h3 className='subhead'>Player bar controls</h3>
-        <div className='columns'>
+        <div className='columns' data-setting-target='player-bar-controls'>
           {(['left', 'right'] as const).map((side) => {
             const list = layout[side]
             const otherSide: PlayerBarSide = side === 'left' ? 'right' : 'left'
@@ -657,7 +657,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
 
       <div>
         <h3 className='subhead'>Player settings menu</h3>
-        <div className='menu-list' role='group' aria-label='Player settings menu items'>
+        <div className='menu-list' role='group' aria-label='Player settings menu items' data-setting-target='player-menu-items'>
           {PLAYER_SETTINGS_MENU_ITEMS.map((item) => {
             const Icon = MENU_ICONS[item.id]
             const checked = !hiddenMenu.has(item.id)
@@ -685,6 +685,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
             <input
               type='checkbox'
               className='toggle'
+              data-setting-target='player-customize-shortcut'
               aria-label='Show Customize shortcut in settings menu'
               checked={settings.showPlayerCustomizeShortcut}
               onChange={() => onUpdate({ showPlayerCustomizeShortcut: !settings.showPlayerCustomizeShortcut })}
@@ -732,7 +733,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
       </div>
 
       <div className='actions-row'>
-        <button type='button' className='choice' onClick={handleReset}>
+        <button type='button' className='choice' data-setting-target='reset-player-customization' onClick={handleReset}>
           Reset to default
         </button>
       </div>

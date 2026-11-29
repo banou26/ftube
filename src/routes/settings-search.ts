@@ -1,0 +1,597 @@
+import type { CustomizationTabId, SettingsSectionId } from './settings-sections'
+
+import { SETTINGS_SECTIONS } from './settings-sections'
+
+export type SettingsSearchCondition = 'extension-not-exposed' | 'signed-in-handle'
+
+/** Catalog entry linking a searchable setting name and its synonyms to its section URL and DOM focus target. */
+export type SettingsSearchItem = {
+  id: string
+  label: string
+  section: SettingsSectionId
+  tab?: CustomizationTabId
+  breadcrumb: string
+  keywords: readonly string[]
+  targetSelector: string
+  fallbackSelector?: string
+  condition?: SettingsSearchCondition
+}
+
+export type SettingsSearchAvailability = {
+  extensionExposed?: boolean
+  hasChannelHandle?: boolean
+}
+
+const SECTION_LABELS: Readonly<Record<SettingsSectionId, string>> = Object.fromEntries(
+  SETTINGS_SECTIONS.map(section => [section.id, section.label]),
+) as Record<SettingsSectionId, string>
+
+export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
+  // General
+  {
+    id: 'hide-shorts',
+    label: 'Hide Shorts',
+    section: 'general',
+    breadcrumb: 'General > Shorts',
+    keywords: ['shorts', 'short videos', 'feed', 'hide', 'shelf', 'vertical'],
+    targetSelector: '[data-setting-target="hide-shorts"]',
+  },
+  {
+    id: 'subscriptions-layout',
+    label: 'Subscriptions layout',
+    section: 'general',
+    breadcrumb: 'General > Feeds',
+    keywords: ['subscriptions', 'layout', 'grid', 'list', 'view', 'feed'],
+    targetSelector: '[data-setting-target="subscriptions-layout"] button',
+  },
+  {
+    id: 'channel-videos-layout',
+    label: 'Channel Videos layout',
+    section: 'general',
+    breadcrumb: 'General > Feeds',
+    keywords: ['channel', 'videos', 'layout', 'grid', 'list', 'view'],
+    targetSelector: '[data-setting-target="channel-videos-layout"] button',
+  },
+  {
+    id: 'feed-show-duration',
+    label: 'Show video durations',
+    section: 'general',
+    breadcrumb: 'General > Feeds',
+    keywords: ['duration', 'length', 'time', 'timestamp', 'badge', 'cards'],
+    targetSelector: '[data-setting-target="feed-show-duration"]',
+  },
+  {
+    id: 'feed-show-channel-descriptions',
+    label: 'Show descriptions on channel Videos',
+    section: 'general',
+    breadcrumb: 'General > Feeds',
+    keywords: ['description', 'channel', 'videos', 'summary', 'snippet'],
+    targetSelector: '[data-setting-target="feed-show-channel-descriptions"]',
+  },
+  {
+    id: 'reset-hidden-recommendations',
+    label: 'Reset hidden recommendations',
+    section: 'general',
+    breadcrumb: 'General > Recommendations',
+    keywords: ['recommendations', 'hidden', 'dismissed', 'not interested', 'reset', 'restore', 'channels', 'home'],
+    targetSelector: '[data-setting-target="reset-hidden-recommendations"]',
+    fallbackSelector: '[data-setting-row="reset-hidden-recommendations"]',
+  },
+  {
+    id: 'keyboard-navigation',
+    label: 'Full keyboard navigation',
+    section: 'general',
+    breadcrumb: 'General > Navigation',
+    keywords: ['keyboard', 'navigation', 'arrows', 'hjkl', 'vim', 'chords', 'spatial', 'shortcuts'],
+    targetSelector: '[data-setting-target="keyboard-navigation"]',
+  },
+  {
+    id: 'keyboard-shortcuts',
+    label: 'Keyboard shortcuts',
+    section: 'general',
+    breadcrumb: 'General > Navigation',
+    keywords: ['keyboard', 'shortcuts', 'hotkeys', 'keybindings', 'keys', 'help'],
+    targetSelector: '[data-setting-target="keyboard-shortcuts"]',
+  },
+
+  // Notifications
+  {
+    id: 'channel-notifications',
+    label: 'Per-channel notification levels',
+    section: 'notifications',
+    breadcrumb: 'Notifications > Channel notifications',
+    keywords: ['notifications', 'bell', 'alerts', 'channels', 'subscriptions'],
+    targetSelector: '[data-setting-target="channel-notifications"]',
+  },
+  {
+    id: 'notifications-account',
+    label: 'Sync subscriptions account',
+    section: 'notifications',
+    breadcrumb: 'Notifications > Account',
+    keywords: ['account', 'notifications', 'sign in', 'sync', 'subscriptions'],
+    targetSelector: '[data-setting-target="notifications-account"]',
+  },
+
+  // Customization -> Appearance
+  {
+    id: 'theme-mode',
+    label: 'Theme',
+    section: 'customization',
+    tab: 'appearance',
+    breadcrumb: 'Customization > Appearance',
+    keywords: ['theme', 'dark', 'light', 'device', 'night', 'mode', 'color scheme', 'appearance'],
+    targetSelector: '[data-setting-target="theme-mode"] button',
+  },
+  {
+    id: 'custom-theme-color',
+    label: 'Accent color',
+    section: 'customization',
+    tab: 'appearance',
+    breadcrumb: 'Customization > Appearance',
+    keywords: ['accent', 'accent color', 'custom color', 'primary color', 'hex', 'color', 'colour', 'tint', 'highlight'],
+    targetSelector: '[data-setting-target="custom-theme-color-hex"]',
+  },
+  {
+    id: 'theme-palette',
+    label: 'Theme palette',
+    section: 'customization',
+    tab: 'appearance',
+    breadcrumb: 'Customization > Appearance',
+    keywords: ['palette', 'preset', 'color', 'colour', 'accent', 'swatch', 'theme', 'appearance'],
+    targetSelector: '[data-setting-target="theme-palette"] button',
+  },
+  {
+    id: 'seek-bar-handle',
+    label: 'Seek bar handle',
+    section: 'customization',
+    tab: 'appearance',
+    breadcrumb: 'Customization > Appearance',
+    keywords: ['seek', 'handle', 'knob', 'scrubber', 'emoji', 'icon', 'thumb', 'progress'],
+    targetSelector: '[data-setting-target="seek-bar-handle"] [role="tab"]',
+  },
+  {
+    id: 'web-app-icon',
+    label: 'Web app icon',
+    section: 'customization',
+    tab: 'appearance',
+    breadcrumb: 'Customization > Appearance',
+    keywords: ['icon', 'app icon', 'logo', 'favicon', 'pwa', 'badge'],
+    targetSelector: '[data-setting-target="web-app-icon"] button',
+  },
+  {
+    id: 'reset-custom-appearance',
+    label: 'Reset custom appearance',
+    section: 'customization',
+    tab: 'appearance',
+    breadcrumb: 'Customization > Appearance',
+    keywords: ['reset', 'custom appearance', 'default', 'restore'],
+    targetSelector: '[data-setting-target="reset-custom-appearance"]',
+  },
+
+  // Customization -> Player
+  {
+    id: 'show-fullscreen-actions',
+    label: 'Show fullscreen action buttons',
+    section: 'customization',
+    tab: 'player',
+    breadcrumb: 'Customization > Player > Fullscreen',
+    keywords: ['fullscreen', 'full screen', 'action buttons', 'actions', 'pill', 'like', 'dislike', 'comments', 'share', 'save'],
+    targetSelector: '[data-setting-target="show-fullscreen-actions"]',
+  },
+  {
+    id: 'player-bar-controls',
+    label: 'Player bar controls',
+    section: 'customization',
+    tab: 'player',
+    breadcrumb: 'Customization > Player > Player bar controls',
+    keywords: ['player bar', 'controls', 'buttons', 'layout', 'reorder', 'hide', 'left', 'right', 'toolbar'],
+    targetSelector: '[data-setting-target="player-bar-controls"] input[type="checkbox"]',
+  },
+  {
+    id: 'player-menu-items',
+    label: 'Player settings menu items',
+    section: 'customization',
+    tab: 'player',
+    breadcrumb: 'Customization > Player > Player settings menu',
+    keywords: ['player menu', 'settings menu', 'gear', 'cog', 'popup', 'items'],
+    targetSelector: '[data-setting-target="player-menu-items"] input[type="checkbox"]',
+  },
+  {
+    id: 'player-customize-shortcut',
+    label: 'Customize shortcut in player menu',
+    section: 'customization',
+    tab: 'player',
+    breadcrumb: 'Customization > Player > Player settings menu',
+    keywords: ['customize shortcut', 'player menu', 'shortcut'],
+    targetSelector: '[data-setting-target="player-customize-shortcut"]',
+  },
+  {
+    id: 'show-most-replayed',
+    label: 'Show most replayed moments',
+    section: 'customization',
+    tab: 'player',
+    breadcrumb: 'Customization > Player > Seek bar',
+    keywords: ['most replayed', 'heatmap', 'peaks', 'seek bar', 'popular', 'graph'],
+    targetSelector: '[data-setting-target="show-most-replayed"]',
+  },
+  {
+    id: 'reset-player-customization',
+    label: 'Reset player customization',
+    section: 'customization',
+    tab: 'player',
+    breadcrumb: 'Customization > Player',
+    keywords: ['reset', 'player customization', 'default', 'restore'],
+    targetSelector: '[data-setting-target="reset-player-customization"]',
+  },
+
+  // Customization -> Emoji picker
+  {
+    id: 'emoji-skin-tone',
+    label: 'Default skin tone',
+    section: 'customization',
+    tab: 'emoji-picker',
+    breadcrumb: 'Customization > Emoji picker',
+    keywords: ['emoji', 'skin tone', 'tone', 'reaction'],
+    targetSelector: '[data-setting-target="emoji-skin-tone"] button',
+  },
+  {
+    id: 'emoji-size',
+    label: 'Emoji size',
+    section: 'customization',
+    tab: 'emoji-picker',
+    breadcrumb: 'Customization > Emoji picker',
+    keywords: ['emoji', 'size', 'compact', 'comfortable', 'large'],
+    targetSelector: '[data-setting-target="emoji-size"] button',
+  },
+  {
+    id: 'emoji-columns',
+    label: 'Emojis per row',
+    section: 'customization',
+    tab: 'emoji-picker',
+    breadcrumb: 'Customization > Emoji picker',
+    keywords: ['emoji', 'columns', 'per row', 'grid'],
+    targetSelector: '[data-setting-target="emoji-columns"] button',
+  },
+  {
+    id: 'emoji-height',
+    label: 'Picker height',
+    section: 'customization',
+    tab: 'emoji-picker',
+    breadcrumb: 'Customization > Emoji picker',
+    keywords: ['emoji', 'height', 'tall', 'picker'],
+    targetSelector: '[data-setting-target="emoji-height"] button',
+  },
+  {
+    id: 'emoji-default-category',
+    label: 'Default emoji category',
+    section: 'customization',
+    tab: 'emoji-picker',
+    breadcrumb: 'Customization > Emoji picker',
+    keywords: ['emoji', 'category', 'tab', 'smileys', 'gestures', 'hearts'],
+    targetSelector: '[data-setting-target="emoji-default-category"] button',
+  },
+  {
+    id: 'emoji-show-search',
+    label: 'Show search bar in emoji picker',
+    section: 'customization',
+    tab: 'emoji-picker',
+    breadcrumb: 'Customization > Emoji picker',
+    keywords: ['emoji', 'search bar', 'filter'],
+    targetSelector: '[data-setting-target="emoji-show-search"]',
+  },
+  {
+    id: 'emoji-show-skin-tone',
+    label: 'Show skin tone selector',
+    section: 'customization',
+    tab: 'emoji-picker',
+    breadcrumb: 'Customization > Emoji picker',
+    keywords: ['emoji', 'skin tone', 'selector'],
+    targetSelector: '[data-setting-target="emoji-show-skin-tone"]',
+  },
+  {
+    id: 'emoji-show-categories',
+    label: 'Show category bar in emoji picker',
+    section: 'customization',
+    tab: 'emoji-picker',
+    breadcrumb: 'Customization > Emoji picker',
+    keywords: ['emoji', 'category bar', 'categories'],
+    targetSelector: '[data-setting-target="emoji-show-categories"]',
+  },
+  {
+    id: 'emoji-show-section-headers',
+    label: 'Show emoji section headings',
+    section: 'customization',
+    tab: 'emoji-picker',
+    breadcrumb: 'Customization > Emoji picker',
+    keywords: ['emoji', 'headings', 'headers', 'sections'],
+    targetSelector: '[data-setting-target="emoji-show-section-headers"]',
+  },
+  {
+    id: 'emoji-close-on-pick',
+    label: 'Close after picking an emoji',
+    section: 'customization',
+    tab: 'emoji-picker',
+    breadcrumb: 'Customization > Emoji picker',
+    keywords: ['emoji', 'close', 'pick', 'auto close'],
+    targetSelector: '[data-setting-target="emoji-close-on-pick"]',
+  },
+  {
+    id: 'reset-emoji-picker',
+    label: 'Reset emoji picker settings',
+    section: 'customization',
+    tab: 'emoji-picker',
+    breadcrumb: 'Customization > Emoji picker',
+    keywords: ['reset', 'emoji', 'default', 'restore'],
+    targetSelector: '[data-setting-target="reset-emoji-picker"]',
+  },
+
+  // Time management
+  {
+    id: 'sleep-timer-enabled',
+    label: 'Enable sleep timer',
+    section: 'time-management',
+    breadcrumb: 'Time management > Sleep timer',
+    keywords: ['sleep', 'sleep timer', 'timer', 'bedtime', 'pause', 'stop playing', 'countdown', 'break'],
+    targetSelector: '[data-setting-target="sleep-timer-enabled"]',
+  },
+  {
+    id: 'sleep-timer-presets',
+    label: 'Sleep timer presets',
+    section: 'time-management',
+    breadcrumb: 'Time management > Sleep timer',
+    keywords: ['sleep', 'sleep timer', 'minutes', 'end of video', 'duration', 'schedule', 'bedtime'],
+    targetSelector: '[data-setting-target="sleep-timer-presets"] button',
+    fallbackSelector: '[data-setting-target="sleep-timer-enabled"]',
+  },
+
+  // Playback and performance
+  {
+    id: 'playback-quality',
+    label: 'Quality',
+    section: 'playback',
+    breadcrumb: 'Playback and performance > Quality',
+    keywords: ['quality', 'resolution', '1080p', '1440p', '2160p', '4k', '720p', 'hd', 'auto', 'video'],
+    targetSelector: '[data-setting-target="quality-choices"] button',
+  },
+  {
+    id: 'theater-mode',
+    label: 'Theater mode',
+    section: 'playback',
+    breadcrumb: 'Playback and performance > Theater mode',
+    keywords: ['theater', 'cinema', 'wide', 'player size', 'layout'],
+    targetSelector: '[data-setting-target="theater-choices"] button',
+  },
+  {
+    id: 'ambient-mode',
+    label: 'Ambient mode',
+    section: 'playback',
+    breadcrumb: 'Playback and performance > Ambient mode',
+    keywords: ['ambient', 'glow', 'cinematic lighting', 'backlight', 'lighting'],
+    targetSelector: '[data-setting-target="ambient-mode"]',
+  },
+  {
+    id: 'ambient-area',
+    label: 'Ambient area',
+    section: 'playback',
+    breadcrumb: 'Playback and performance > Ambient mode',
+    keywords: ['ambient', 'area', 'glow', 'full page', 'player'],
+    targetSelector: '[data-setting-target="ambient-area"] button',
+    fallbackSelector: '[data-setting-target="ambient-mode"]',
+  },
+  {
+    id: 'ambient-spread',
+    label: 'Ambient spread',
+    section: 'playback',
+    breadcrumb: 'Playback and performance > Ambient mode',
+    keywords: ['ambient', 'spread', 'bleed', 'glow', 'radius', 'intensity'],
+    targetSelector: '[data-setting-target="ambient-spread"]',
+    fallbackSelector: '[data-setting-target="ambient-mode"]',
+  },
+  {
+    id: 'ambient-fill-mode',
+    label: 'Filling mode',
+    section: 'playback',
+    breadcrumb: 'Playback and performance > Ambient mode',
+    keywords: ['ambient', 'filling mode', 'letterbox', 'bars', 'edges'],
+    targetSelector: '[data-setting-target="ambient-fill-mode"] button',
+    fallbackSelector: '[data-setting-target="ambient-mode"]',
+  },
+  {
+    id: 'stable-volume',
+    label: 'Stable Volume',
+    section: 'playback',
+    breadcrumb: 'Playback and performance > Playback',
+    keywords: ['stable volume', 'loudness', 'normalization', 'audio', 'sound', 'drc'],
+    targetSelector: '[data-setting-target="stable-volume"]',
+  },
+  {
+    id: 'autoplay',
+    label: 'Autoplay',
+    section: 'playback',
+    breadcrumb: 'Playback and performance > Playback',
+    keywords: ['autoplay', 'up next', 'queue', 'continuous', 'auto play'],
+    targetSelector: '[data-setting-target="autoplay"]',
+  },
+  {
+    id: 'annotations',
+    label: 'Annotations',
+    section: 'playback',
+    breadcrumb: 'Playback and performance > Playback',
+    keywords: ['annotations', 'end screen', 'info cards', 'cards', 'overlays'],
+    targetSelector: '[data-setting-target="annotations"]',
+  },
+  {
+    id: 'show-dislikes',
+    label: 'Show dislike counts',
+    section: 'playback',
+    breadcrumb: 'Playback and performance > Playback',
+    keywords: ['dislikes', 'thumbs down', 'return youtube dislike', 'ryd', 'ratio', 'counts'],
+    targetSelector: '[data-setting-target="show-dislikes"]',
+  },
+  {
+    id: 'skip-sponsors',
+    label: 'Skip sponsors',
+    section: 'playback',
+    breadcrumb: 'Playback and performance > Playback',
+    keywords: ['sponsorblock', 'skip sponsors', 'sponsors', 'segments', 'intro', 'outro', 'ads'],
+    targetSelector: '[data-setting-target="skip-sponsors"]',
+  },
+  {
+    id: 'playback-speed',
+    label: 'Playback speed',
+    section: 'playback',
+    breadcrumb: 'Playback and performance > Speed',
+    keywords: ['speed', 'rate', 'tempo', 'fast', 'slow', '1.5x', '2x'],
+    targetSelector: '[aria-label="Playback speed"]',
+  },
+  {
+    id: 'captions-enabled',
+    label: 'Always show captions',
+    section: 'playback',
+    breadcrumb: 'Playback and performance > Subtitles and closed captions',
+    keywords: ['captions', 'subtitles', 'cc', 'closed captions', 'always show', 'auto captions', 'transcript'],
+    targetSelector: '[data-setting-target="captions-enabled"]',
+  },
+  {
+    id: 'captions-language',
+    label: 'Preferred subtitle language',
+    section: 'playback',
+    breadcrumb: 'Playback and performance > Subtitles and closed captions',
+    keywords: ['captions', 'subtitles', 'cc', 'closed captions', 'language', 'translate', 'auto translate', 'preferred language'],
+    targetSelector: '[data-setting-target="captions-language"]',
+  },
+  {
+    id: 'captions-skip-languages',
+    label: 'Never show subtitles for video languages',
+    section: 'playback',
+    breadcrumb: 'Playback and performance > Subtitles and closed captions',
+    keywords: ['captions', 'subtitles', 'cc', 'skip language', 'exclude', 'spoken language', 'never show'],
+    targetSelector: '[data-setting-target="captions-skip-languages"]',
+  },
+
+  // Privacy
+  {
+    id: 'privacy-policy',
+    label: 'What FTube keeps and where requests go',
+    section: 'privacy',
+    breadcrumb: 'Privacy > Privacy',
+    keywords: ['privacy', 'data', 'storage', 'localstorage', 'requests', 'policy'],
+    targetSelector: '[data-setting-target="privacy-policy"]',
+  },
+  {
+    id: 'watch-history',
+    label: 'Watch history',
+    section: 'privacy',
+    breadcrumb: 'Privacy > Watch history',
+    keywords: ['history', 'watched', 'recent', 'clear history', 'privacy'],
+    targetSelector: '[data-setting-target="watch-history"]',
+  },
+  {
+    id: 'privacy-reset-recommendations',
+    label: 'Reset hidden recommendations (Privacy)',
+    section: 'privacy',
+    breadcrumb: 'Privacy > Recommendations',
+    keywords: ['recommendations', 'hidden', 'dismissed', 'reset', 'privacy'],
+    targetSelector: '[data-setting-target="reset-hidden-recommendations"]',
+    fallbackSelector: '[data-setting-row="reset-hidden-recommendations"]',
+  },
+
+  // Advanced settings
+  {
+    id: 'offer-extension',
+    label: 'Offer the extension in the header',
+    section: 'advanced',
+    breadcrumb: 'Advanced settings > Connection',
+    keywords: ['extension', 'relay', 'offer', 'header', 'connection', 'banner'],
+    targetSelector: '[data-setting-target="offer-extension"]',
+    condition: 'extension-not-exposed',
+  },
+  {
+    id: 'channel-handle',
+    label: 'Channel handle',
+    section: 'advanced',
+    breadcrumb: 'Advanced settings > Channel handle',
+    keywords: ['handle', 'channel handle', 'copy', 'username', 'account'],
+    targetSelector: '[data-setting-target="channel-handle"]',
+    condition: 'signed-in-handle',
+  },
+  {
+    id: 'reset-feed-display',
+    label: 'Reset feed display settings',
+    section: 'advanced',
+    breadcrumb: 'Advanced settings > Feed display',
+    keywords: ['feed', 'display', 'grid', 'list', 'card style', 'reset', 'default'],
+    targetSelector: '[data-setting-target="reset-feed-display"]',
+  },
+]
+
+/** Builds the existing `/settings` URL for a matching setting item. */
+export const settingsSearchHref = (item: Pick<SettingsSearchItem, 'section' | 'tab'>): string => {
+  if (item.section === 'general') return '/settings'
+  if (item.section === 'customization' && item.tab && item.tab !== 'appearance') {
+    return `/settings?section=customization&tab=${item.tab}`
+  }
+  return `/settings?section=${item.section}`
+}
+
+const normalize = (value: string): string => value.trim().toLowerCase().replace(/\s+/g, ' ')
+
+const isAvailable = (item: SettingsSearchItem, availability: SettingsSearchAvailability): boolean => {
+  if (item.condition === 'extension-not-exposed' && availability.extensionExposed) return false
+  if (item.condition === 'signed-in-handle' && !availability.hasChannelHandle) return false
+  return true
+}
+
+const scoreToken = (token: string, item: SettingsSearchItem, label: string, breadcrumb: string, sectionLabel: string): number => {
+  if (label === token) return 120
+  if (label.startsWith(token) || label.split(/\s+/).some(word => word.startsWith(token))) return 95
+  if (label.includes(token)) return 75
+
+  let bestKeyword = 0
+  for (const raw of item.keywords) {
+    const keyword = normalize(raw)
+    if (keyword === token) bestKeyword = Math.max(bestKeyword, 85)
+    else if (keyword.startsWith(token) || keyword.split(/\s+/).some(word => word.startsWith(token))) bestKeyword = Math.max(bestKeyword, 65)
+    else if (keyword.includes(token)) bestKeyword = Math.max(bestKeyword, 50)
+  }
+  if (bestKeyword > 0) return bestKeyword
+
+  if (breadcrumb.includes(token) || sectionLabel.includes(token)) return 30
+  return 0
+}
+
+/** Matches settings by name or synonym across all sections and sorts highest-relevance hits first. */
+export const searchSettings = (
+  rawQuery: string,
+  availability: SettingsSearchAvailability = {},
+): SettingsSearchItem[] => {
+  const query = normalize(rawQuery)
+  if (!query) return []
+  const tokens = query.split(' ').filter(Boolean)
+  if (tokens.length === 0) return []
+
+  const scored: { item: SettingsSearchItem, score: number, index: number }[] = []
+
+  SETTINGS_SEARCH_ITEMS.forEach((item, index) => {
+    if (!isAvailable(item, availability)) return
+    const label = normalize(item.label)
+    const breadcrumb = normalize(item.breadcrumb)
+    const sectionLabel = normalize(SECTION_LABELS[item.section] ?? '')
+
+    let total = 0
+    for (const token of tokens) {
+      const hit = scoreToken(token, item, label, breadcrumb, sectionLabel)
+      if (hit === 0) return
+      total += hit
+    }
+
+    if (label === query) total += 50
+    else if (label.startsWith(query) || label.split(/\s+/).some(word => word.startsWith(query))) total += 30
+    else if (item.keywords.some(keyword => normalize(keyword) === query)) total += 25
+
+    scored.push({ item, score: total, index })
+  })
+
+  scored.sort((a, b) => (b.score - a.score) || (a.index - b.index))
+  return scored.map(entry => entry.item)
+}
