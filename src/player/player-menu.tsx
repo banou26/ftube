@@ -37,7 +37,7 @@ export const PlayerMenu = (
   const link = (t?: number) => watchLink(location.origin, videoId, { list, t })
   const copyEmbed = () => {
     const { width, height } = video.closest('[data-player-root]')!.getBoundingClientRect()
-    void copy(embedCode({ videoId, title, width, height }), 'code')
+    void copy(embedCode({ origin: location.origin, videoId, title, width, height }), 'code')
   }
 
   return (

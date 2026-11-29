@@ -7,6 +7,8 @@ import type { WatchMetaQuery } from '../generated/graphql'
 import type { BezelCue } from './bezel'
 import type { PlayerChapter } from './chapters'
 import type { ClipRange } from './clips'
+import type { EmbedBackground, EmbedColor, EmbedFit } from './embed-params'
+import type { EmbedErrorCode, EmbedLiveControl } from './embed-api'
 import type { HeatMarker } from './heatmap'
 import type { SkipSegment } from './sponsorblock'
 import type { TheaterMode } from './theater'
@@ -18,6 +20,7 @@ import type { startShakaPlayback } from './shaka'
 import { Scissors } from 'lucide-react'
 import { LIVE_UNSUPPORTED, playbackRefusal } from '../frame/protocol'
 import { defaultTrack, detectVideoLanguage, startingCaption } from '../frame/captions'
+import { EMBED_ERROR_CODE } from './embed-api'
 
 import { css } from '@emotion/react'
 import { createPortal } from 'preact/compat'
@@ -91,6 +94,16 @@ export const playerStyle = css`
     background: transparent;
   }
 
+  &[data-embed-bg='transparent'],
+  &[data-embed-bg='transparent'][data-ambient-seamless='true'] {
+    background: transparent;
+  }
+
+  &[data-embed-color='white'] {
+    --brand-red: #ffffff;
+    --brand-mark-ink: #0f0f0f;
+  }
+
   video {
     position: relative;
     display: block;
@@ -108,8 +121,18 @@ export const playerStyle = css`
     pointer-events: none;
   }
 
+  &[data-embed-fit='cover'] video,
+  &[data-embed-fit='cover'] .poster {
+    object-fit: cover;
+  }
+
   &.idle {
     cursor: none;
+  }
+
+  &[data-embed-chromeless='true'],
+  &[data-embed-chromeless='true'].idle {
+    cursor: default;
   }
 
   .playback-status {
@@ -351,12 +374,59 @@ const captionBase = (video: HTMLVideoElement) => {
   return 0.05 * Math.min(picture.width, picture.height)
 }
 
+export type EmbedControllerHandle = {
+  player: shaka.Player
+  heights: number[]
+  captionTracks: CaptionTrack[]
+  selectQuality: (value: 'auto' | number) => void
+  selectCaption: (choice: CaptionPick | undefined) => void
+}
+
+export type EmbedVideoOptions = {
+  autoPlay: boolean
+  muted?: boolean
+  volume?: number
+  playbackRate?: number
+  quality?: 'auto' | number
+  chromeless: boolean
+  showControls: boolean
+  disableKeyboard: boolean
+  allowFullscreen: boolean
+  allowPip: boolean
+  fit: EmbedFit
+  background: EmbedBackground
+  accentColor: EmbedColor
+  playsInline: boolean
+  ccLoadPolicy?: 0 | 1
+  ccLangPref?: string
+  hl?: string
+  isolateSettings: boolean
+  liveControlRef?: { current: EmbedLiveControl }
+  endAt?: number
+  onEndReached?: () => void
+  onFatalError?: (code: EmbedErrorCode, message: string) => void
+  onControllerReady?: (handle: EmbedControllerHandle | undefined) => void
+  watchHref?: string
+}
+
+const classifyEmbedError = (error: unknown, refused: PlaybackRefusal | undefined): EmbedErrorCode => {
+  if (isStreamRefusal(error)) return EMBED_ERROR_CODE.NOT_EMBEDDABLE
+  if (refused) {
+    const text = `${refused.title} ${refused.description ?? ''}`.toLowerCase()
+    if (/unavailable|private|removed|deleted|not available|no longer available/.test(text)) {
+      return EMBED_ERROR_CODE.NOT_FOUND
+    }
+    return EMBED_ERROR_CODE.NOT_EMBEDDABLE
+  }
+  return EMBED_ERROR_CODE.HTML5_ERROR
+}
+
 const VideoPlayer = (
   {
     videoId, playerParams, list, title, poster, channelName, startAt, clip, clipSuspended = false, onExitClip,
     defaultLoop = false, docked = false, compact = false,
     isShort = false, onStepShort, canDocumentPip = false, inDocumentPip = false, onToggleDocumentPip,
-    theater = 'default', onTheater, onMiniplayer, upNext,
+    theater = 'default', onTheater, onMiniplayer, upNext, embed,
     chapters, heatmap, segments = [], teasers = [], cardsAvatar, ambientMode, onAmbientMode, annotations = true, onAnnotations, timedComments = false, onTimedComments, commentsHidden = false, onVideoElement, togglePlayRef, toggleCaptionRef, seekByRef,
   }: {
     videoId: string
@@ -381,6 +451,7 @@ const VideoPlayer = (
     onTheater?: () => void
     onMiniplayer?: () => void
     upNext?: PlayerUpNext
+    embed?: EmbedVideoOptions
     chapters?: readonly PlayerChapter[]
     heatmap?: readonly HeatMarker[]
     segments?: readonly SkipSegment[]
@@ -399,6 +470,11 @@ const VideoPlayer = (
     seekByRef?: { current?: (delta: number) => void }
   },
 ) => {
+  const isEmbed = Boolean(embed)
+  const isChromeless = Boolean(embed?.chromeless)
+  const isolateSettings = Boolean(embed?.isolateSettings)
+  const embedRef = useRef(embed)
+  embedRef.current = embed
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null)
   const bindVideo = useCallback((node: HTMLVideoElement | null) => {
@@ -407,6 +483,13 @@ const VideoPlayer = (
     onVideoElement?.(node)
   }, [onVideoElement])
   const resumeAt = useRef(startAt ?? 0)
+  const sourceKeyRef = useRef(`${videoId}:${startAt ?? 0}`)
+  const nextSourceKey = `${videoId}:${startAt ?? 0}`
+  if (sourceKeyRef.current !== nextSourceKey) {
+    sourceKeyRef.current = nextSourceKey
+    resumeAt.current = startAt ?? 0
+  }
+  const endReachedRef = useRef(false)
   const [attempt, setAttempt] = useState(0)
   const restarts = useMemo(() => createRestartBudget(), [videoId])
   const [loading, setLoading] = useState(true)
@@ -422,7 +505,7 @@ const VideoPlayer = (
   const [storyboards, setStoryboards] = useState<Storyboard[]>([])
   const [endScreen, setEndScreen] = useState<EndScreenElement[]>([])
   const [isLive, setIsLive] = useState(false)
-  const [quality, setQuality] = useState<'auto' | number>(() => getEffectiveQuality())
+  const [quality, setQuality] = useState<'auto' | number>(() => embed?.quality ?? (isolateSettings ? 'auto' : getEffectiveQuality()))
   const qualityRef = useRef(quality)
   const selectQualityRef = useRef<((height: number | 'auto') => Promise<void>) | undefined>(undefined)
   const [audioTracks, setAudioTracks] = useState<AudioTrack[]>([])
@@ -432,7 +515,7 @@ const VideoPlayer = (
   const audioTrackIdRef = useRef<string | undefined>(undefined)
   const [hasDrc, setHasDrc] = useState(false)
   const hasDrcRef = useRef<((trackId?: string) => boolean) | undefined>(undefined)
-  const [stableVolume, setStableVolume] = useState(() => getSettings().stableVolume)
+  const [stableVolume, setStableVolume] = useState(() => isolateSettings ? false : getSettings().stableVolume)
   const stableVolumeRef = useRef(stableVolume)
   const selectAudioRef = useRef<((trackId: string | undefined, drc: boolean) => Promise<void>) | undefined>(undefined)
   const lastSettingsRef = useRef(getSettings())
@@ -464,7 +547,7 @@ const VideoPlayer = (
   const [sample, setSample] = useState<number | undefined>(undefined)
   const sampleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [timesUp, setTimesUp] = useState(false)
-  const sleepTimerEnabled = useSetting('sleepTimerEnabled')
+  const sleepTimerEnabled = useSetting('sleepTimerEnabled') && !isEmbed
   const [sleepMenu, setSleepMenu] = useState(0)
   const closeTimesUp = useCallback(() => setTimesUp(false), [])
   // as on youtube.com, Escape on Time's up over a finished video also cancels the countdown to the next one
@@ -530,13 +613,17 @@ const VideoPlayer = (
   const state = usePlayerState(videoElement, player)
   const chapterList = chapters ?? []
   const chapterIndex = chapterIndexAt(chapterList, state.currentTime)
-  useEffect(() => setPlayingChapter(chapterIndex), [chapterIndex])
+  useEffect(() => {
+    if (!isEmbed) setPlayingChapter(chapterIndex)
+  }, [isEmbed, chapterIndex])
   // Wait until playback has initialized so initial pre-play mounting does not mark live chat overlays paused.
   useEffect(() => {
-    if (!player || loading) return
+    if (isEmbed || !player || loading) return
     setPlayerPaused(state.paused || state.ended)
-  }, [player, loading, state.paused, state.ended])
-  useEffect(() => () => setPlayerPaused(false), [])
+  }, [isEmbed, player, loading, state.paused, state.ended])
+  useEffect(() => () => {
+    if (!isEmbed) setPlayerPaused(false)
+  }, [isEmbed])
   const frame = useFrame()
   const grid = frame?.grid ?? false
   const annotationsEnabled = annotations !== false
@@ -637,13 +724,42 @@ const VideoPlayer = (
     if (!videoElement) return
     const onEnded = () => {
       if (latest.current.activeClip && !latest.current.clipSuspended) return
-      if (!latest.current.loop) return
-      videoElement.currentTime = 0
-      void videoElement.play().catch(() => {})
+      if (latest.current.loop) {
+        videoElement.currentTime = latest.current.loopStart
+        void videoElement.play().catch(() => {})
+        return
+      }
+      latest.current.onEndReached?.()
     }
     videoElement.addEventListener('ended', onEnded)
     return () => videoElement.removeEventListener('ended', onEnded)
   }, [videoElement])
+
+  const embedEndAt = embed?.endAt
+  const loopStart = startAt ?? 0
+  useEffect(() => {
+    endReachedRef.current = false
+    if (!videoElement || embedEndAt === undefined || !(embedEndAt > loopStart)) return
+    const checkEnd = () => {
+      if (videoElement.currentTime < embedEndAt - 0.1) endReachedRef.current = false
+      if (videoElement.seeking || videoElement.currentTime < embedEndAt) return
+      if (latest.current.loop) {
+        videoElement.currentTime = loopStart
+        if (videoElement.paused) void videoElement.play().catch(() => {})
+        return
+      }
+      if (endReachedRef.current) return
+      endReachedRef.current = true
+      videoElement.pause()
+      latest.current.onEndReached?.()
+    }
+    videoElement.addEventListener('timeupdate', checkEnd)
+    videoElement.addEventListener('seeked', checkEnd)
+    return () => {
+      videoElement.removeEventListener('timeupdate', checkEnd)
+      videoElement.removeEventListener('seeked', checkEnd)
+    }
+  }, [videoElement, embedEndAt, loopStart])
 
   useEffect(() => {
     if (state.ended && getSettings().sleepTimerEnabled && getSleepTimer() === 'end') endSleepTimer()
@@ -741,14 +857,19 @@ const VideoPlayer = (
     }
   }, [attempt])
 
+  const applyQualityCbRef = useRef<(value: 'auto' | number) => void>(() => {})
+  const applyCaptionCbRef = useRef<(next: CaptionPick | undefined) => void>(() => {})
+
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
     // applied BEFORE playback starts, or autoplay is attempted at volume 1 and the browser's block-then-mute fallback loses the stored volume
-    const audio = getSettings()
-    const effectiveRate = getEffectivePlaybackRate(audio)
-    video.volume = audio.volume
-    video.muted = audio.muted
+    const em = embedRef.current
+    const liveInit = em?.liveControlRef?.current
+    const audio = em?.isolateSettings ? undefined : getSettings()
+    const effectiveRate = liveInit?.playbackRate ?? em?.playbackRate ?? (audio ? getEffectivePlaybackRate(audio) : 1)
+    video.volume = liveInit?.volume ?? em?.volume ?? audio?.volume ?? 1
+    video.muted = liveInit?.muted ?? em?.muted ?? audio?.muted ?? false
     // loading a source puts the rate back to defaultPlaybackRate, and so does Shaka as it starts
     video.defaultPlaybackRate = effectiveRate
     video.playbackRate = effectiveRate
@@ -770,6 +891,7 @@ const VideoPlayer = (
           setLoading(false)
           setStatus('This video can\'t be played right now')
           setStreamRefused(true)
+          embedRef.current?.onFatalError?.(EMBED_ERROR_CODE.NOT_EMBEDDABLE, 'This video can\'t be played right now')
           console.error(error)
           return
         }
@@ -784,12 +906,13 @@ const VideoPlayer = (
         void controller?.destroy()
         setLoading(false)
         if (refused?.final !== true) console.error(error)
+        const message = refused ? refused.title : error instanceof Error ? error.message : String(error)
+        embedRef.current?.onFatalError?.(classifyEmbedError(error, refused), message)
         if (refused) {
           setStatus('')
           setRefusal(refused)
           return
         }
-        const message = error instanceof Error ? error.message : String(error)
         setStatus(`Playback failed: ${message}`)
         return
       }
@@ -812,9 +935,12 @@ const VideoPlayer = (
     void (async () => {
       const api = await startEngine()
       if (abort.signal.aborted) return
-      const settings = getSettings()
-      const startTime = resumeAt.current
-      const storedQuality = getEffectiveQuality(settings)
+      const currentEmbed = embedRef.current
+      const live = currentEmbed?.liveControlRef?.current
+      const settings = currentEmbed?.isolateSettings ? undefined : getSettings()
+      const startTime = live?.pendingSeek ?? resumeAt.current
+      if (live && live.pendingSeek !== undefined) live.pendingSeek = undefined
+      const storedQuality = live?.quality ?? currentEmbed?.quality ?? (settings ? getEffectiveQuality(settings) : 'auto')
       qualityRef.current = storedQuality
       setQuality(storedQuality)
       const elementHeight = Math.max(360, Math.ceil(video.getBoundingClientRect().height * devicePixelRatio))
@@ -830,21 +956,26 @@ const VideoPlayer = (
         : startTime > 0
         ? { prewarm: false }
         : undefined
+      const stableVol = settings ? settings.stableVolume : false
       const sessionPromise = openOptions
-        ? api.openPlayback(videoId, maxHeight, playerParams, settings.stableVolume, openOptions)
-        : api.openPlayback(videoId, maxHeight, playerParams, settings.stableVolume)
+        ? api.openPlayback(videoId, maxHeight, playerParams, stableVol, openOptions)
+        : api.openPlayback(videoId, maxHeight, playerParams, stableVol)
       void sessionPromise.catch(() => {})
       ownedSession = { api, promise: sessionPromise }
       const { startShakaPlayback } = await shakaModule
       if (abort.signal.aborted) return
       ownedSession = undefined
+      const prePlayEmbed = embedRef.current
+      const prePlayLive = prePlayEmbed?.liveControlRef?.current
+      const initialAutoPlay = prePlayLive?.desiredPlaying ?? prePlayEmbed?.autoPlay ?? true
       controller = await startShakaPlayback({
         api,
         video,
         videoId,
         playerParams,
-        stableVolume: settings.stableVolume,
+        stableVolume: stableVol,
         startTime,
+        autoPlay: initialAutoPlay,
         maxHeight,
         pinVideoFormat: storedQuality !== 'auto',
         openOptions,
@@ -857,16 +988,47 @@ const VideoPlayer = (
         },
       })
       if (abort.signal.aborted) return
+      const latestEmbed = embedRef.current
+      const latestLive = latestEmbed?.liveControlRef?.current
+      if (latestLive) {
+        if (latestLive.volume !== undefined && Math.abs(video.volume - latestLive.volume) > 0.001) {
+          video.volume = latestLive.volume
+        }
+        if (latestLive.muted !== undefined && video.muted !== latestLive.muted) {
+          video.muted = latestLive.muted
+        }
+        if (latestLive.playbackRate !== undefined && (video.playbackRate !== latestLive.playbackRate || video.defaultPlaybackRate !== latestLive.playbackRate)) {
+          video.defaultPlaybackRate = latestLive.playbackRate
+          video.playbackRate = latestLive.playbackRate
+        }
+        if (latestLive.pendingSeek !== undefined) {
+          const seekTarget = latestLive.pendingSeek
+          latestLive.pendingSeek = undefined
+          video.currentTime = seekTarget
+        }
+        if (latestLive.desiredPlaying === false && !video.paused) {
+          video.pause()
+        } else if (latestLive.desiredPlaying === true && video.paused) {
+          void video.play().catch(() => {})
+        }
+        if (latestLive.quality !== undefined && latestLive.quality !== qualityRef.current) {
+          qualityRef.current = latestLive.quality
+          setQuality(latestLive.quality)
+          void controller.selectQuality(latestLive.quality).catch(() => {})
+        }
+      }
       setLoading(false)
       setStatus('')
-      registerSeek(
-        videoId,
-        (seconds, play) => {
-          video.currentTime = seconds
-          if (play) void video.play().catch(() => {})
-        },
-        () => video.currentTime,
-      )
+      if (!isEmbed) {
+        registerSeek(
+          videoId,
+          (seconds, play) => {
+            video.currentTime = seconds
+            if (play) void video.play().catch(() => {})
+          },
+          () => video.currentTime,
+        )
+      }
       setPlayer(controller.player)
       setHeights(controller.heights)
       setStoryboards(controller.storyboards)
@@ -882,8 +1044,19 @@ const VideoPlayer = (
       setTranslationLanguages(controller.translationLanguages)
       selectCaptionRef.current = controller.selectCaption
       manualCaptionRef.current = false
-      const videoLanguage = detectVideoLanguage(controller.audioTracks, controller.captionTracks)
-      const wanted = startingCaption(controller.captionTracks, controller.translationLanguages, getSettings(), navigator.language, videoLanguage)
+      let wanted: CaptionPick | undefined
+      if (latestEmbed?.ccLoadPolicy === 0) {
+        wanted = undefined
+      } else if (latestEmbed?.ccLoadPolicy === 1) {
+        const preferred = latestEmbed.ccLangPref ?? latestEmbed.hl ?? navigator.language
+        const track = defaultTrack(controller.captionTracks, preferred) ?? controller.captionTracks[0]
+        wanted = track ? { trackId: track.id } : undefined
+      } else if (latestEmbed?.chromeless || latestEmbed?.isolateSettings) {
+        wanted = undefined
+      } else {
+        const videoLanguage = detectVideoLanguage(controller.audioTracks, controller.captionTracks)
+        wanted = startingCaption(controller.captionTracks, controller.translationLanguages, getSettings(), navigator.language, videoLanguage)
+      }
       captionRef.current = wanted
       setCaption(wanted)
       if (wanted) {
@@ -903,6 +1076,13 @@ const VideoPlayer = (
           })
         })
       }
+      latestEmbed?.onControllerReady?.({
+        player: controller.player,
+        heights: controller.heights,
+        captionTracks: controller.captionTracks,
+        selectQuality: (value) => applyQualityCbRef.current(value),
+        selectCaption: (choice) => applyCaptionCbRef.current(choice),
+      })
     })().catch((error) => {
       if (!abort.signal.aborted) restart(error)
     })
@@ -910,7 +1090,8 @@ const VideoPlayer = (
       abort.abort()
       video.removeEventListener('timeupdate', played)
       clearTimeout(retryTimer)
-      clearSeek(videoId)
+      if (!isEmbed) clearSeek(videoId)
+      embedRef.current?.onControllerReady?.(undefined)
       setPlayer(undefined)
       setHeights([])
       setStoryboards([])
@@ -935,16 +1116,19 @@ const VideoPlayer = (
       }
       void controller?.destroy()
     }
-  }, [attempt, videoId, playerParams])
+  }, [attempt, videoId, playerParams, isEmbed])
 
   const applyQuality = useCallback((value: 'auto' | number) => {
     qualityRef.current = value
     setQuality(value)
-    updateTabPlayback({ quality: value })
+    if (embedRef.current?.liveControlRef?.current) embedRef.current.liveControlRef.current.quality = value
+    if (!embedRef.current?.isolateSettings) updateTabPlayback({ quality: value })
     void selectQualityRef.current?.(value).catch(() => {})
   }, [])
+  applyQualityCbRef.current = applyQuality
 
   useEffect(() => {
+    if (isolateSettings) return
     const applyQualityValue = (effectiveQuality: 'auto' | number) => {
       if (effectiveQuality === qualityRef.current) return
       qualityRef.current = effectiveQuality
@@ -1012,7 +1196,7 @@ const VideoPlayer = (
       unsubSettings()
       unsubTab()
     }
-  }, [])
+  }, [isolateSettings])
 
   const applyAudioTrack = useCallback((trackId: string) => {
     setAudioTrackId(trackId)
@@ -1022,6 +1206,12 @@ const VideoPlayer = (
   }, [])
 
   const applyStableVolume = useCallback((value: boolean) => {
+    if (embedRef.current?.isolateSettings) {
+      stableVolumeRef.current = value
+      setStableVolume(value)
+      void selectAudioRef.current?.(audioTrackIdRef.current, value).catch(() => {})
+      return
+    }
     updateSettings({ stableVolume: value })
   }, [])
 
@@ -1029,6 +1219,7 @@ const VideoPlayer = (
   const applyCaption = useCallback((next: CaptionPick | undefined) => {
     manualCaptionRef.current = true
     const updateCaptionSettings = (patch: Partial<Pick<ReturnType<typeof getSettings>, 'captionsEnabled' | 'captionsLanguage'>>) => {
+      if (embedRef.current?.isolateSettings) return
       selfCaptionWriteRef.current = true
       try {
         updateSettings(patch)
@@ -1065,6 +1256,7 @@ const VideoPlayer = (
       showToast('Subtitles are not available for this video right now')
     })
   }, [captionTracks])
+  applyCaptionCbRef.current = applyCaption
 
   // remembering the last pick is what makes c and the CC button a toggle rather than a reset
   const lastCaption = useRef<CaptionPick | undefined>(undefined)
@@ -1126,7 +1318,7 @@ const VideoPlayer = (
     const current = getSettings().captionSize
     const size = stepCaptionSize(current, direction)
     if (!video || size === current) return
-    updateSettings({ captionSize: size })
+    if (!embedRef.current?.isolateSettings) updateSettings({ captionSize: size })
     const cueShown = [...video.textTracks].some(track => track.mode === 'showing' && (track.activeCues?.length ?? 0) > 0)
     setSample(cueShown ? undefined : captionBase(video) * size / 100)
     clearTimeout(sampleTimer.current)
@@ -1135,12 +1327,16 @@ const VideoPlayer = (
 
   // read at key time, so the listener is bound once rather than on every rendered frame
   const latest = useRef({
-    docked, inDocumentPip, grid, isLive, loop, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
-    toggleCaption, resizeCaptions, player, shortcuts, timesUp, chapterList,
+    docked, inDocumentPip, grid, isLive, loop, loopStart, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
+    toggleCaption, resizeCaptions, player, shortcuts, timesUp, chapterList, isEmbed,
+    allowFullscreen: embed?.allowFullscreen ?? true,
+    onEndReached: embed?.onEndReached,
   })
   latest.current = {
-    docked, inDocumentPip, grid, isLive, loop, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
-    toggleCaption, resizeCaptions, player, shortcuts, timesUp, chapterList,
+    docked, inDocumentPip, grid, isLive, loop, loopStart, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
+    toggleCaption, resizeCaptions, player, shortcuts, timesUp, chapterList, isEmbed,
+    allowFullscreen: embed?.allowFullscreen ?? true,
+    onEndReached: embed?.onEndReached,
   }
 
   useEffect(() => {
@@ -1153,18 +1349,32 @@ const VideoPlayer = (
     })
   }, [docked, inDocumentPip, isShort, compact, Boolean(onStepShort)])
 
+  const syncEmbedLiveAudio = useCallback((next: { volume: number, muted: boolean }) => {
+    const live = embedRef.current?.liveControlRef?.current
+    if (!live) return
+    live.volume = next.volume
+    live.muted = next.muted
+  }, [])
+
+  const syncEmbedLiveRate = useCallback((rate: number) => {
+    const live = embedRef.current?.liveControlRef?.current
+    if (live) live.playbackRate = rate
+  }, [])
+
   const handleWheelVolume = useCallback((next: { volume: number, muted: boolean }) => {
+    syncEmbedLiveAudio(next)
     wake()
     flash(next.muted ? 'mute' : 'volume', `${Math.round(next.volume * 100)}%`)
-  }, [wake, flash])
+  }, [syncEmbedLiveAudio, wake, flash])
 
   // Re-run on videoElement or Document PiP transitions so MediaSession ownership is restored cleanly.
   useEffect(() => {
+    if (isChromeless) return
     updateMediaSessionMetadata({ videoId, title, artist: channelName })
-  }, [videoElement, inDocumentPip, videoId, title, channelName])
+  }, [videoElement, inDocumentPip, videoId, title, channelName, isChromeless])
 
   useEffect(() => {
-    if (!videoElement) return
+    if (!videoElement || isEmbed) return
     const unregister = registerPrimaryPlayer({ id: videoId, video: videoElement, docked: latest.current.docked })
     const onAudioChange = () => notifyPrimaryAudible(videoElement)
     videoElement.addEventListener('play', onAudioChange)
@@ -1176,12 +1386,12 @@ const VideoPlayer = (
       videoElement.removeEventListener('volumechange', onAudioChange)
       unregister()
     }
-  }, [videoElement, videoId])
+  }, [videoElement, videoId, isEmbed])
 
   useEffect(() => {
-    if (!videoElement) return
+    if (!videoElement || isEmbed) return
     setPrimaryDocked(videoElement, docked)
-  }, [videoElement, docked])
+  }, [videoElement, docked, isEmbed])
 
   useEffect(() => {
     if (!videoElement) return
@@ -1196,7 +1406,7 @@ const VideoPlayer = (
   const hasNext = Boolean(onNext)
   const hasPrevious = Boolean(onPrevious)
   useEffect(() => {
-    if (!videoElement) return
+    if (!videoElement || isChromeless) return
     const target = {
       get paused () {
         return videoElement.paused
@@ -1231,19 +1441,21 @@ const VideoPlayer = (
       for (const event of events) videoElement.removeEventListener(event, sync)
       unbind()
     }
-  }, [videoElement, inDocumentPip, markExplicitPause])
+  }, [videoElement, inDocumentPip, markExplicitPause, isChromeless])
 
   // Must remain declared after bindMediaSession: Preact runs cleanups before effects in declaration order,
   // so track handlers update cleanly without tearing down metadata or playbackState when hasNext/hasPrevious flip.
   useEffect(() => {
-    if (!videoElement) return
+    if (!videoElement || isChromeless) return
     setMediaSessionTrackHandlers({
       onPrevious: hasPrevious ? () => latest.current.onPrevious?.() : undefined,
       onNext: hasNext ? () => latest.current.onNext?.() : undefined,
     })
-  }, [videoElement, inDocumentPip, hasNext, hasPrevious])
+  }, [videoElement, inDocumentPip, hasNext, hasPrevious, isChromeless])
 
+  const disableKeyboard = Boolean(embed?.disableKeyboard)
   useEffect(() => {
+    if (disableKeyboard) return
     const onKeyDown = (event: KeyboardEvent) => {
       const video = videoRef.current
       if (!video || event.defaultPrevented || isTypingTarget(event.target)) return
@@ -1271,7 +1483,8 @@ const VideoPlayer = (
       }
       const stepVolume = (steps: number) => {
         const next = stepVideoVolume(video, steps)
-        updateSettings(next)
+        syncEmbedLiveAudio(next)
+        if (!embedRef.current?.isolateSettings) updateSettings(next)
         flash(next.muted ? 'mute' : 'volume', `${Math.round(next.volume * 100)}%`)
       }
       const stepFrame = (direction: 1 | -1) => {
@@ -1305,7 +1518,8 @@ const VideoPlayer = (
         case 'm': {
           handled()
           const next = toggleVideoMute(video)
-          updateSettings(next)
+          syncEmbedLiveAudio(next)
+          if (!embedRef.current?.isolateSettings) updateSettings(next)
           flash(next.muted ? 'mute' : 'volume')
           return
         }
@@ -1328,7 +1542,8 @@ const VideoPlayer = (
           const rate = stepRate(video.playbackRate, key === '>' ? 1 : -1)
           video.defaultPlaybackRate = rate
           video.playbackRate = rate
-          updateTabPlayback({ playbackRate: rate })
+          syncEmbedLiveRate(rate)
+          if (!embedRef.current?.isolateSettings) updateTabPlayback({ playbackRate: rate })
           flash('speed', `${rate}x`)
           return
         }
@@ -1340,12 +1555,12 @@ const VideoPlayer = (
           return
         // youtube.com's miniplayer has no full screen or theater, and Escape closes it
         case 'f':
-          if (actions.docked || actions.inDocumentPip) return
+          if (actions.docked || actions.inDocumentPip || !actions.allowFullscreen) return
           handled()
           requestPlayerFullscreen(video)
           return
         case 't':
-          if (actions.docked || actions.inDocumentPip) return
+          if (actions.docked || actions.inDocumentPip || actions.isEmbed) return
           handled()
           actions.onTheater?.()
           return
@@ -1355,7 +1570,7 @@ const VideoPlayer = (
           closePlayer()
           return
         case 'i':
-          if (!actions.onMiniplayer) return
+          if (actions.isEmbed || !actions.onMiniplayer) return
           handled()
           actions.onMiniplayer()
           return
@@ -1496,7 +1711,7 @@ const VideoPlayer = (
     }
     togglePlay()
   }
-  const onSurfaceDoubleClick = docked ? undefined : () => {
+  const onSurfaceDoubleClick = docked || isChromeless || embed?.allowFullscreen === false ? undefined : () => {
     if (isRecentTouch(latestTouchAt(), Date.now())) return
     requestPlayerFullscreen(videoRef.current)
   }
@@ -1507,94 +1722,118 @@ const VideoPlayer = (
       css={[playerStyle, captionStyle(cueStyle)]}
       data-player-surface
       data-ambient-seamless={seamlessSurface ? 'true' : undefined}
+      data-embed-bg={embed?.background}
+      data-embed-fit={embed?.fit}
+      data-embed-color={embed?.accentColor}
+      data-embed-chromeless={isChromeless ? 'true' : undefined}
       className={playerClasses}
-      onTouchStart={(event: TouchEvent) => {
-        menuAtPress.current = menu !== undefined
-        touchGestureRef.current = true
-        lastPointerTypeRef.current = 'touch'
-        lastTouchAtRef.current = Date.now()
-        activeAtPressRef.current = active
-        touchMiniAtPressRef.current = touchMiniControls
-        if (docked && !compact && event.target instanceof Element && event.target.closest('[data-miniplayer-controls], [data-miniplayer-corners], [data-shorts-progress]')) {
-          revealTouchMiniControls()
-        }
-      }}
-      onTouchEnd={() => {
-        lastTouchEndAtRef.current = Date.now()
-      }}
-      onTouchCancel={() => {
-        lastTouchEndAtRef.current = Date.now()
-        touchGestureRef.current = false
-      }}
-      onPointerMove={(event: PointerEvent) => {
-        if (shouldIgnoreHoverPointer(event.pointerType)) return
-        if (!isExplicitNonTouchPointer(event.pointerType) && (touchGestureRef.current || isRecentTouch(latestTouchAt(), Date.now()))) return
-        touchGestureRef.current = false
-        hideTouchMiniControls()
-        wake()
-      }}
-      onPointerLeave={(event: PointerEvent) => {
-        if (shouldIgnoreHoverPointer(event.pointerType)) return
-        if (!isExplicitNonTouchPointer(event.pointerType) && (touchGestureRef.current || isRecentTouch(latestTouchAt(), Date.now()))) return
-        hideTouchMiniControls()
-        setActive(false)
-      }}
-      onPointerUp={(event: PointerEvent) => {
-        if (isTouchPointer(event.pointerType)) lastTouchEndAtRef.current = Date.now()
-      }}
-      onPointerCancel={(event: PointerEvent) => {
-        if (touchGestureRef.current || isTouchPointer(event.pointerType)) {
-          lastTouchEndAtRef.current = Date.now()
-        }
-        touchGestureRef.current = false
-        lastPointerTypeRef.current = ''
-      }}
-      onPointerDown={(event: PointerEvent) => {
-        const now = Date.now()
-        const touchPointer = isTouchPointer(event.pointerType)
-          || (!isExplicitNonTouchPointer(event.pointerType) && isRecentTouch(latestTouchAt(), now))
-        if (!touchPointer) {
-          touchGestureRef.current = false
-          if (isExplicitNonTouchPointer(event.pointerType)) {
-            lastTouchAtRef.current = 0
-            lastTouchEndAtRef.current = 0
+      onTouchStart={isChromeless
+        ? undefined
+        : (event: TouchEvent) => {
+          menuAtPress.current = menu !== undefined
+          touchGestureRef.current = true
+          lastPointerTypeRef.current = 'touch'
+          lastTouchAtRef.current = Date.now()
+          activeAtPressRef.current = active
+          touchMiniAtPressRef.current = touchMiniControls
+          if (docked && !compact && event.target instanceof Element && event.target.closest('[data-miniplayer-controls], [data-miniplayer-corners], [data-shorts-progress]')) {
+            revealTouchMiniControls()
           }
-          menuAtPress.current = menu !== undefined
-          lastPointerTypeRef.current = event.pointerType
-          activeAtPressRef.current = active
-          touchMiniAtPressRef.current = touchMiniControls
-          return
-        }
-        if (!touchGestureRef.current) {
-          menuAtPress.current = menu !== undefined
-          activeAtPressRef.current = active
-          touchMiniAtPressRef.current = touchMiniControls
-        }
-        touchGestureRef.current = true
-        lastPointerTypeRef.current = 'touch'
-        lastTouchAtRef.current = now
-        if (docked && !compact && event.target instanceof Element && event.target.closest('[data-miniplayer-controls], [data-miniplayer-corners], [data-shorts-progress]')) {
-          revealTouchMiniControls()
-        } else if (
-          active
-          && !(event.target instanceof HTMLVideoElement)
-          && !(event.target instanceof Element && event.target.closest('[data-caption-window]'))
-        ) {
+        }}
+      onTouchEnd={isChromeless
+        ? undefined
+        : () => {
+          lastTouchEndAtRef.current = Date.now()
+        }}
+      onTouchCancel={isChromeless
+        ? undefined
+        : () => {
+          lastTouchEndAtRef.current = Date.now()
+          touchGestureRef.current = false
+        }}
+      onPointerMove={isChromeless
+        ? undefined
+        : (event: PointerEvent) => {
+          if (shouldIgnoreHoverPointer(event.pointerType)) return
+          if (!isExplicitNonTouchPointer(event.pointerType) && (touchGestureRef.current || isRecentTouch(latestTouchAt(), Date.now()))) return
+          touchGestureRef.current = false
+          hideTouchMiniControls()
           wake()
-        }
-      }}
-      onContextMenu={onContextMenu}
+        }}
+      onPointerLeave={isChromeless
+        ? undefined
+        : (event: PointerEvent) => {
+          if (shouldIgnoreHoverPointer(event.pointerType)) return
+          if (!isExplicitNonTouchPointer(event.pointerType) && (touchGestureRef.current || isRecentTouch(latestTouchAt(), Date.now()))) return
+          hideTouchMiniControls()
+          setActive(false)
+        }}
+      onPointerUp={isChromeless
+        ? undefined
+        : (event: PointerEvent) => {
+          if (isTouchPointer(event.pointerType)) lastTouchEndAtRef.current = Date.now()
+        }}
+      onPointerCancel={isChromeless
+        ? undefined
+        : (event: PointerEvent) => {
+          if (touchGestureRef.current || isTouchPointer(event.pointerType)) {
+            lastTouchEndAtRef.current = Date.now()
+          }
+          touchGestureRef.current = false
+          lastPointerTypeRef.current = ''
+        }}
+      onPointerDown={isChromeless
+        ? undefined
+        : (event: PointerEvent) => {
+          const now = Date.now()
+          const touchPointer = isTouchPointer(event.pointerType)
+            || (!isExplicitNonTouchPointer(event.pointerType) && isRecentTouch(latestTouchAt(), now))
+          if (!touchPointer) {
+            touchGestureRef.current = false
+            if (isExplicitNonTouchPointer(event.pointerType)) {
+              lastTouchAtRef.current = 0
+              lastTouchEndAtRef.current = 0
+            }
+            menuAtPress.current = menu !== undefined
+            lastPointerTypeRef.current = event.pointerType
+            activeAtPressRef.current = active
+            touchMiniAtPressRef.current = touchMiniControls
+            return
+          }
+          if (!touchGestureRef.current) {
+            menuAtPress.current = menu !== undefined
+            activeAtPressRef.current = active
+            touchMiniAtPressRef.current = touchMiniControls
+          }
+          touchGestureRef.current = true
+          lastPointerTypeRef.current = 'touch'
+          lastTouchAtRef.current = now
+          if (docked && !compact && event.target instanceof Element && event.target.closest('[data-miniplayer-controls], [data-miniplayer-corners], [data-shorts-progress]')) {
+            revealTouchMiniControls()
+          } else if (
+            active
+            && !(event.target instanceof HTMLVideoElement)
+            && !(event.target instanceof Element && event.target.closest('[data-caption-window]'))
+          ) {
+            wake()
+          }
+        }}
+      onContextMenu={isChromeless ? undefined : onContextMenu}
     >
-      <AmbientBars
-        video={video}
-        enabled={ambientMode !== false}
-        fullscreen={frame?.fullscreen ?? false}
-        docked={docked || inDocumentPip}
-        hasFrame={hasFrame}
-        blocked={Boolean(status || refusal)}
-        fullPage={fullPageBackdrop}
-      />
-      {posterUrl
+      {!isChromeless
+        ? (
+          <AmbientBars
+            video={video}
+            enabled={ambientMode !== false}
+            fullscreen={frame?.fullscreen ?? false}
+            docked={docked || inDocumentPip}
+            hasFrame={hasFrame}
+            blocked={Boolean(status || refusal)}
+            fullPage={fullPageBackdrop}
+          />
+        )
+        : undefined}
+      {!isChromeless && posterUrl
         ? (
           <img
             className='poster'
@@ -1613,31 +1852,31 @@ const VideoPlayer = (
       <video
         key={attempt}
         ref={bindVideo}
-        playsInline
+        playsInline={embed?.playsInline ?? true}
         preload='auto'
-        loop={loop}
+        loop={loop && embedEndAt === undefined}
         onLoadedData={() => setHasFrame(true)}
         onPlaying={() => setHasFrame(true)}
-        onClick={onSurfaceClick}
+        onClick={isChromeless ? undefined : onSurfaceClick}
         onDblClick={onSurfaceDoubleClick}
       />
-      {showSpinner ? <div className='spinner' /> : undefined}
-      {video && !inPip && !status && !refusal
+      {!isChromeless && showSpinner ? <div className='spinner' /> : undefined}
+      {video && !inPip && !status && !refusal && (!isChromeless || caption !== undefined)
         ? (
           <CaptionOverlay
             video={video}
             cueStyle={cueStyle}
             baseSize={captionBaseSize}
-            controlsVisible={(active || state.paused || settingsOpen) && !grid}
+            controlsVisible={isChromeless ? false : (active || state.paused || settingsOpen) && !grid}
             docked={docked || inDocumentPip}
-            sample={sample}
-            onDragStart={wake}
-            onClick={onSurfaceClick}
+            sample={isChromeless ? undefined : sample}
+            onDragStart={isChromeless ? undefined : wake}
+            onClick={isChromeless ? undefined : onSurfaceClick}
             onDblClick={onSurfaceDoubleClick}
           />
         )
         : undefined}
-      {video && !inPip && !status && !refusal
+      {!isChromeless && video && !inPip && !status && !refusal
         ? (
           <TimedCommentsOverlay
             video={video}
@@ -1650,8 +1889,8 @@ const VideoPlayer = (
           />
         )
         : undefined}
-      {bezel && !compact ? <Bezel key={bezel.id} cue={bezel} /> : undefined}
-      {status
+      {!isChromeless && bezel && !compact ? <Bezel key={bezel.id} cue={bezel} /> : undefined}
+      {!isChromeless && status
         ? (
           <div className='playback-status'>
             {status}
@@ -1672,11 +1911,11 @@ const VideoPlayer = (
           </div>
         )
         : undefined}
-      {refusal ? <RefusalScreen refusal={refusal} /> : undefined}
-      {video && autoMuted && !docked && !inDocumentPip && !status && !refusal
+      {!isChromeless && refusal ? <RefusalScreen refusal={refusal} /> : undefined}
+      {!isChromeless && (!embed || embed.showControls) && video && autoMuted && !docked && !inDocumentPip && !status && !refusal
         ? <AudioPermissionPrompt video={video} onDismiss={dismissAutoMuted} />
         : undefined}
-      {video && player && !status && !refusal && annotationsEnabled && endScreen.length > 0
+      {!isChromeless && video && player && !status && !refusal && annotationsEnabled && endScreen.length > 0
         ? (
           <EndScreenElements
             elements={endScreen}
@@ -1689,7 +1928,7 @@ const VideoPlayer = (
           />
         )
         : undefined}
-      {video && player && !status && !refusal && !docked && !inDocumentPip && annotationsEnabled && teasers.length > 0
+      {!isChromeless && video && player && !status && !refusal && !docked && !inDocumentPip && annotationsEnabled && teasers.length > 0
         ? (
           <InfoCards
             teasers={teasers}
@@ -1701,12 +1940,12 @@ const VideoPlayer = (
           />
         )
         : undefined}
-      {upNext && ending === 'countdown' && upNext.pick
+      {!isChromeless && upNext && ending === 'countdown' && upNext.pick
         ? <UpNextCountdown target={upNext.pick} onOpen={upNext.onOpen} onCancel={() => setCancelled(true)} />
-        : upNext && ending === 'suggestions' && upNext.suggestions.length > 0
+        : !isChromeless && upNext && ending === 'suggestions' && upNext.suggestions.length > 0
           ? <EndScreen videos={upNext.suggestions} onOpen={upNext.onOpen} />
           : undefined}
-      {isShort && ((docked && !compact) || inDocumentPip)
+      {!isChromeless && isShort && ((docked && !compact) || inDocumentPip)
         ? (
           <MiniplayerControls
             video={video && !status && !refusal ? video : undefined}
@@ -1732,7 +1971,7 @@ const VideoPlayer = (
             onVolumeChange={handleWheelVolume}
           />
         )
-        : !isShort && ((docked && !compact) || inDocumentPip)
+        : !isChromeless && !isShort && ((docked && !compact) || inDocumentPip)
           ? (
             <MiniplayerCorners
               visible={(active || state.paused || settingsOpen || touchMiniControls) && !grid}
@@ -1741,11 +1980,13 @@ const VideoPlayer = (
             />
           )
           : undefined}
-      {video && !status && !refusal
+      {!isChromeless && video && !status && !refusal
         ? (
           <>
-            <PartyPlayback video={video} videoId={videoId} isLive={isLive} docked={docked || inDocumentPip} onUserPause={markExplicitPause} />
-            {isShort && ((docked && !compact) || inDocumentPip)
+            {!isEmbed
+              ? <PartyPlayback video={video} videoId={videoId} isLive={isLive} docked={docked || inDocumentPip} onUserPause={markExplicitPause} />
+              : undefined}
+            {(isShort && ((docked && !compact) || inDocumentPip)) || (embed && !embed.showControls)
               ? undefined
               : (
                 <PlayerControls
@@ -1775,10 +2016,10 @@ const VideoPlayer = (
                   onToggleCaption={toggleCaption}
                   theater={theater}
                   onTheater={() => onTheater?.()}
-                  onPrevious={((docked && !compact) || inDocumentPip) ? onPrevious : undefined}
+                  onPrevious={(isEmbed || (docked && !compact) || inDocumentPip) ? onPrevious : undefined}
                   onNext={onNext}
-                  autoplay={upNext?.autoplay}
-                  onAutoplay={upNext?.onAutoplay}
+                  autoplay={isEmbed ? undefined : upNext?.autoplay}
+                  onAutoplay={isEmbed ? undefined : upNext?.onAutoplay}
                   isLive={isLive}
                   chapters={chapters}
                   heatmap={heatmap}
@@ -1791,18 +2032,25 @@ const VideoPlayer = (
                   inDocumentPip={inDocumentPip}
                   canDocumentPip={canDocumentPip}
                   onToggleDocumentPip={onToggleDocumentPip}
+                  allowFullscreen={embed?.allowFullscreen}
+                  allowPip={embed?.allowPip}
+                  allowTheater={!isEmbed}
+                  persist={!isolateSettings}
+                  watchHref={embed?.watchHref}
                   clip={clipSuspended ? undefined : activeClip}
                   onFilmstripChange={setFilmstripOpen}
                   visible={(active || state.paused || touchMiniControls) && !grid}
                   onMenu={setSettingsOpen}
                   onUserPause={markExplicitPause}
                   onWheelVolumeChange={handleWheelVolume}
+                  onVolumeChange={syncEmbedLiveAudio}
+                  onPlaybackRateChange={syncEmbedLiveRate}
                 />
               )}
           </>
         )
         : undefined}
-      {video && !status && !refusal && !docked && !inDocumentPip && !grid && !filmstripOpen && displayClip
+      {!isChromeless && video && !status && !refusal && !docked && !inDocumentPip && !grid && !filmstripOpen && displayClip
         ? (
           <div
             className={(active || state.paused || settingsOpen) ? 'clip-bar raised' : 'clip-bar'}
@@ -1826,9 +2074,9 @@ const VideoPlayer = (
           </div>
         )
         : undefined}
-      {video && player && !status && !refusal && !activeClip && undoable
+      {!isChromeless && video && player && !status && !refusal && !activeClip && undoable
         ? <button type='button' className='sponsor-skip' onClick={undo}>Undo</button>
-        : video && player && !status && !refusal && !activeClip && upcoming
+        : !isChromeless && video && player && !status && !refusal && !activeClip && upcoming
           ? (
             <button
               type='button'
@@ -1839,10 +2087,10 @@ const VideoPlayer = (
             </button>
           )
           : undefined}
-      {frame?.fullscreen && frame.view
+      {!isChromeless && frame?.fullscreen && frame.view
         ? <frame.view.FullscreenView shown={active || state.paused || settingsOpen} settings={settingsOpen} />
         : undefined}
-      {video && menu
+      {!isChromeless && video && menu
         ? (
           <PlayerMenu
             at={() => {
@@ -1856,13 +2104,13 @@ const VideoPlayer = (
             title={title}
             loop={loop}
             onLoop={() => setLoop(value => !value)}
-            onMiniplayer={docked || inDocumentPip || getFullscreenElement() ? undefined : onMiniplayer}
+            onMiniplayer={isEmbed || docked || inDocumentPip || getFullscreenElement() ? undefined : onMiniplayer}
             onCopied={flash}
           />
         )
         : undefined}
-      {shortcuts ? createPortal(<ShortcutsDialog onClose={closeShortcuts} />, document.body) : undefined}
-      {sleepTimerEnabled && timesUp
+      {!isChromeless && shortcuts ? createPortal(<ShortcutsDialog onClose={closeShortcuts} />, document.body) : undefined}
+      {!isChromeless && sleepTimerEnabled && timesUp
         ? createPortal(
           <Dialog title={'Time\'s up'} onClose={closeTimesUp} onEscape={escapeTimesUp} closeButton={false}>
             <div css={timesUpStyle}>

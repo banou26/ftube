@@ -4,6 +4,7 @@ import {
   extractYoutubeMeta,
   handleEmbedRequest,
   handleOembedRequest,
+  handleStandardOembedRequest,
   isDiscordBot,
   onRequest,
   renderEmbedHtml,
@@ -398,5 +399,62 @@ describe('handleEmbedRequest and onRequest', () => {
       })
       expect(appNext).toHaveBeenCalledTimes(1)
     }
+  })
+})
+
+describe('/oembed endpoint', () => {
+  it('returns YouTube-compatible oEmbed JSON with FTube iframe html for FTube and YouTube URLs', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      title: 'Rick Astley & Friends',
+      author_name: 'Rick Astley',
+      author_url: 'https://www.youtube.com/@RickAstley',
+      thumbnail_url: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+      thumbnail_width: 480,
+      thumbnail_height: 360,
+    }), { status: 200 }))
+
+    const response = await handleEmbedRequest(
+      new Request('https://youtube.fkn.app/oembed?url=https%3A%2F%2Fyoutube.fkn.app%2Fwatch%3Fv%3DdQw4w9WgXcQ&maxwidth=400&format=json'),
+      async () => new Response('next'),
+      fetchMock,
+    )
+    expect(response.status).toBe(200)
+    expect(response.headers.get('access-control-allow-origin')).toBe('*')
+    const data = await response.json() as Record<string, unknown>
+    expect(data).toMatchObject({
+      version: '1.0',
+      type: 'video',
+      provider_name: 'FTube',
+      provider_url: 'https://youtube.fkn.app',
+      title: 'Rick Astley & Friends',
+      author_name: 'Rick Astley',
+      author_url: 'https://youtube.fkn.app/@RickAstley',
+      width: 400,
+      height: 225,
+    })
+    expect(data.html).toContain('src="https://youtube.fkn.app/embed/dQw4w9WgXcQ"')
+    expect(data.html).toContain('width="400" height="225"')
+  })
+
+  it('rejects missing/bad URLs, supports HEAD and youtu.be URLs, and rejects non-json formats with 501', async () => {
+    const missing = await handleStandardOembedRequest(new URL('https://youtube.fkn.app/oembed'), 'GET')
+    expect(missing.status).toBe(400)
+
+    const unsupported = await handleStandardOembedRequest(new URL('https://youtube.fkn.app/oembed?url=https://evil.example/watch?v=abc'), 'GET')
+    expect(unsupported.status).toBe(400)
+
+    const xml = await handleStandardOembedRequest(new URL('https://youtube.fkn.app/oembed?url=https://youtube.fkn.app/watch?v=dQw4w9WgXcQ&format=xml'), 'GET')
+    expect(xml.status).toBe(501)
+
+    const head = await handleStandardOembedRequest(new URL('https://youtube.fkn.app/oembed?url=https://youtu.be/dQw4w9WgXcQ'), 'HEAD')
+    expect(head.status).toBe(200)
+    expect(await head.text()).toBe('')
+
+    const notFound = await handleStandardOembedRequest(
+      new URL('https://youtube.fkn.app/oembed?url=https://www.youtube.com/embed/nonexistent'),
+      'GET',
+      async () => new Response(null, { status: 404 }),
+    )
+    expect(notFound.status).toBe(404)
   })
 })

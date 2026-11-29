@@ -61,10 +61,14 @@ export const skipTarget = (segments: readonly SkipSegment[], time: number, excus
  * The video's sponsor parts while Skip sponsors is on, asked of SponsorBlock straight from the browser. Empty until
  * they arrive, without an id, and on any failure, so nothing waits on them.
  */
-export const useSponsorSegments = (videoId: string | undefined) => {
-  const [enabled, setEnabled] = useState(() => getSettings().skipSponsors)
+export const useSponsorSegments = (videoId: string | undefined, enabledOverride?: boolean) => {
+  const [settingEnabled, setSettingEnabled] = useState(() => getSettings().skipSponsors)
   const [segments, setSegments] = useState(NONE)
-  useEffect(() => subscribeSettings(settings => setEnabled(settings.skipSponsors)), [])
+  useEffect(() => {
+    if (enabledOverride !== undefined) return
+    return subscribeSettings(settings => setSettingEnabled(settings.skipSponsors))
+  }, [enabledOverride])
+  const enabled = enabledOverride ?? settingEnabled
 
   useEffect(() => {
     setSegments(NONE)

@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preac
 
 import { clampTrimRange, MIN_CLIP_MS } from '../downloads/trim'
 import { clampClipRange, trimRangeToClip } from '../player/clips'
-import { shortsLink, watchLink } from '../player/links'
+import { embedCode, shortsLink, watchLink } from '../player/links'
 import { playheadOf } from '../player/seek'
 import { playerHost, usePlayerSession } from '../player/session'
 import { ClipRangeEditor, clipEditorStyle, useWatchClipPreview } from './clip-range-editor'
@@ -105,7 +105,7 @@ const style = css`
 
   .embed {
     width: 100%;
-    min-height: 8rem;
+    min-height: 9.6rem;
     padding: 0.8rem 1.2rem;
     border: 1px solid var(--border);
     border-radius: 0.8rem;
@@ -114,6 +114,31 @@ const style = css`
     font-family: monospace;
     font-size: 1.2rem;
     resize: vertical;
+  }
+
+  .embed-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.8rem 1.2rem;
+  }
+
+  .embed-option {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    font-size: 1.3rem;
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+
+  .embed-option.disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  .embed-actions {
+    display: flex;
+    justify-content: flex-end;
   }
 
   ${clipEditorStyle}
@@ -289,6 +314,12 @@ export const ShareDialog = (
   const hasWatchPlayer = !short && player.videoId === videoId
   const [startAt] = useState(() => short ? undefined : playheadOf(videoId))
   const [useStart, setUseStart] = useState(false)
+  const [embedChromeless, setEmbedChromeless] = useState(false)
+  const [embedControls, setEmbedControls] = useState(true)
+  const [embedAutoplay, setEmbedAutoplay] = useState(false)
+  const [embedMute, setEmbedMute] = useState(false)
+  const [embedLoop, setEmbedLoop] = useState(false)
+  const [embedJsApi, setEmbedJsApi] = useState(false)
   const [view, setView] = useState<'device' | 'share' | 'embed'>(() => deviceSheet() ? 'device' : 'share')
   const [durationMs, setDurationMs] = useState(() => short || isLive ? 0 : initialDurationMs(videoId, hasWatchPlayer, durationSeconds))
   const [videoLive, setVideoLive] = useState(false)
@@ -401,15 +432,78 @@ export const ShareDialog = (
   if (view === 'device') return null
 
   if (view === 'embed') {
-    const embedQuery = activeClip
-      ? `?${query({ start: String(Math.floor(activeClip.start)), end: String(Math.max(Math.floor(activeClip.start) + 1, Math.round(activeClip.end))) })}`
-      : (useStart && startAt !== undefined ? `?start=${startAt}` : '')
-    const embedSource = `https://www.youtube.com/embed/${encodeURIComponent(videoId)}${embedQuery}`
-    const embed = `<iframe width="560" height="315" src="${embedSource}" frameborder="0" allowfullscreen></iframe>`
+    const startParam = activeClip
+      ? Math.floor(activeClip.start)
+      : (useStart && startAt !== undefined && startAt > 0 ? startAt : undefined)
+    const endParam = activeClip
+      ? Math.max(Math.floor(activeClip.start) + 1, Math.round(activeClip.end))
+      : undefined
+    const embed = embedCode({
+      origin: location.origin,
+      videoId,
+      title,
+      list,
+      width: 560,
+      height: 315,
+      start: startParam,
+      end: endParam,
+      chromeless: embedChromeless,
+      controls: embedChromeless ? false : embedControls,
+      autoplay: embedAutoplay,
+      mute: embedMute,
+      loop: embedLoop,
+      enableJsApi: embedJsApi,
+    })
     return (
       <Dialog key='embed' title='Embed Video' onClose={handleClose}>
         <div css={style}>
           <textarea className='embed' readOnly value={embed} aria-label='Embed code' onFocus={(event: TargetedFocusEvent<HTMLTextAreaElement>) => event.currentTarget.select()} />
+          <div className='embed-options'>
+            <label className='embed-option'>
+              <input
+                type='checkbox'
+                checked={embedChromeless}
+                onChange={() => setEmbedChromeless(value => !value)}
+              />
+              Hide all player UI (chromeless)
+            </label>
+            <label className={embedChromeless ? 'embed-option disabled' : 'embed-option'}>
+              <input
+                type='checkbox'
+                checked={embedChromeless ? false : embedControls}
+                disabled={embedChromeless}
+                onChange={() => setEmbedControls(value => !value)}
+              />
+              Show player controls
+            </label>
+            <label className='embed-option'>
+              <input type='checkbox' checked={embedAutoplay} onChange={() => setEmbedAutoplay(value => !value)} />
+              Autoplay
+            </label>
+            <label className='embed-option'>
+              <input type='checkbox' checked={embedMute} onChange={() => setEmbedMute(value => !value)} />
+              Mute
+            </label>
+            <label className='embed-option'>
+              <input type='checkbox' checked={embedLoop} onChange={() => setEmbedLoop(value => !value)} />
+              Loop
+            </label>
+            <label className='embed-option'>
+              <input type='checkbox' checked={embedJsApi} onChange={() => setEmbedJsApi(value => !value)} />
+              Enable JS API
+            </label>
+            {!(canClip && clipEnabled) && startAt !== undefined && startAt > 0
+              ? (
+                <label className='embed-option'>
+                  <input type='checkbox' checked={useStart} onChange={() => setUseStart(value => !value)} />
+                  Start at {formatDuration(startAt) ?? '0:00'}
+                </label>
+              )
+              : undefined}
+          </div>
+          <div className='embed-actions'>
+            <button type='button' className='copy' onClick={() => copy(embed)}>Copy</button>
+          </div>
         </div>
       </Dialog>
     )

@@ -436,6 +436,26 @@ type YoutubeOembed = {
   thumbnail_height?: number
 }
 
+const parseYoutubeOembedData = (data: YoutubeOembed, siteOrigin: string): EmbedMeta | undefined => {
+  const title = typeof data.title === 'string' ? data.title.trim() : ''
+  if (!title) return undefined
+  const authorName = typeof data.author_name === 'string' && data.author_name.trim() ? data.author_name.trim() : undefined
+  const authorUrl = typeof data.author_url === 'string' ? rewriteYoutubeUrl(data.author_url, siteOrigin) : undefined
+  const image = typeof data.thumbnail_url === 'string' && data.thumbnail_url ? data.thumbnail_url : undefined
+  const imageWidth = typeof data.thumbnail_width === 'number' ? String(data.thumbnail_width) : undefined
+  const imageHeight = typeof data.thumbnail_height === 'number' ? String(data.thumbnail_height) : undefined
+  return {
+    title,
+    ...(image ? { image } : {}),
+    ...(imageWidth ? { imageWidth } : {}),
+    ...(imageHeight ? { imageHeight } : {}),
+    ogType: 'video.other',
+    twitterCard: 'summary_large_image',
+    ...(authorName ? { authorName } : {}),
+    ...(authorUrl ? { authorUrl } : {}),
+  }
+}
+
 const fetchYoutubeOembedMeta = async (
   youtubeUrl: string,
   siteOrigin: string,
@@ -446,32 +466,161 @@ const fetchYoutubeOembedMeta = async (
       signal: AbortSignal.timeout(OEMBED_TIMEOUT_MS),
     })
     if (!response.ok) return undefined
-    const data = await response.json() as YoutubeOembed
-    const title = typeof data.title === 'string' ? data.title.trim() : ''
-    if (!title) return undefined
-    const authorName = typeof data.author_name === 'string' && data.author_name.trim() ? data.author_name.trim() : undefined
-    const authorUrl = typeof data.author_url === 'string' ? rewriteYoutubeUrl(data.author_url, siteOrigin) : undefined
-    const image = typeof data.thumbnail_url === 'string' && data.thumbnail_url ? data.thumbnail_url : undefined
-    const imageWidth = typeof data.thumbnail_width === 'number' ? String(data.thumbnail_width) : undefined
-    const imageHeight = typeof data.thumbnail_height === 'number' ? String(data.thumbnail_height) : undefined
-    return {
-      title,
-      ...(image ? { image } : {}),
-      ...(imageWidth ? { imageWidth } : {}),
-      ...(imageHeight ? { imageHeight } : {}),
-      ogType: 'video.other',
-      twitterCard: 'summary_large_image',
-      ...(authorName ? { authorName } : {}),
-      ...(authorUrl ? { authorUrl } : {}),
-    }
+    return parseYoutubeOembedData(await response.json() as YoutubeOembed, siteOrigin)
   } catch {
     return undefined
   }
 }
 
+const OEMBED_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be'])
+const DEFAULT_OEMBED_WIDTH = 560
+const DEFAULT_OEMBED_HEIGHT = 315
+
+const extractOembedVideoId = (rawUrl: string, siteOrigin: string): { validOrigin: boolean, videoId?: string } => {
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    return { validOrigin: false }
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return { validOrigin: false }
+  const host = parsed.hostname.toLowerCase()
+  const isFkn = parsed.origin === siteOrigin || host.endsWith('.fkn.app')
+  const isYoutube = OEMBED_HOSTS.has(host)
+  if (!isFkn && !isYoutube) return { validOrigin: false }
+
+  const path = parsed.pathname.replace(/\/+$/, '') || '/'
+  if (host === 'youtu.be') {
+    const id = safeDecode(path.slice(1)).trim()
+    return { validOrigin: true, videoId: id && !id.includes('/') ? id : undefined }
+  }
+  if (path === '/watch') {
+    const id = parsed.searchParams.get('v')?.trim()
+    return { validOrigin: true, videoId: id || undefined }
+  }
+  const match = /^\/(watch|embed|shorts|live)\/([^/]+)$/.exec(path)
+  if (match?.[2]) {
+    const id = safeDecode(match[2]).trim()
+    if (match[1] === 'embed' && id.toLowerCase() === 'videoseries') return { validOrigin: true }
+    return { validOrigin: true, videoId: id || undefined }
+  }
+  return { validOrigin: true }
+}
+
+const parseOembedLimit = (raw: string | null): number | undefined => {
+  if (!raw) return undefined
+  const trimmed = raw.trim()
+  if (!/^\d+$/.test(trimmed)) return undefined
+  const value = Number.parseInt(trimmed, 10)
+  return Number.isSafeInteger(value) && value > 0 ? Math.min(4096, value) : undefined
+}
+
+const computeOembedDimensions = (url: URL): { width: number, height: number } => {
+  const maxWidth = parseOembedLimit(url.searchParams.get('maxwidth'))
+  const maxHeight = parseOembedLimit(url.searchParams.get('maxheight'))
+  let width = DEFAULT_OEMBED_WIDTH
+  let height = DEFAULT_OEMBED_HEIGHT
+  if (maxWidth !== undefined && width > maxWidth) {
+    width = maxWidth
+    height = Math.max(1, Math.round((width * 9) / 16))
+  }
+  if (maxHeight !== undefined && height > maxHeight) {
+    height = maxHeight
+    width = Math.max(1, Math.round((height * 16) / 9))
+  }
+  return { width, height }
+}
+
+/** Handles YouTube-compatible `/oembed` discovery requests for FTube and YouTube video URLs. */
+export const handleStandardOembedRequest = async (
+  url: URL,
+  method: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<Response> => {
+  const corsHeaders = {
+    'access-control-allow-origin': '*',
+    'cache-control': 'no-store',
+  }
+  const format = url.searchParams.get('format')?.trim().toLowerCase()
+  if (format && format !== 'json') {
+    return new Response('Not Implemented', { status: 501, headers: corsHeaders })
+  }
+  const targetRaw = url.searchParams.get('url')?.trim()
+  if (!targetRaw) {
+    return new Response(JSON.stringify({ error: 'Missing url parameter' }), {
+      status: 400,
+      headers: { 'content-type': 'application/json; charset=utf-8', ...corsHeaders },
+    })
+  }
+  const extracted = extractOembedVideoId(targetRaw, url.origin)
+  if (!extracted.validOrigin) {
+    return new Response(JSON.stringify({ error: 'Unsupported url host' }), {
+      status: 400,
+      headers: { 'content-type': 'application/json; charset=utf-8', ...corsHeaders },
+    })
+  }
+  if (!extracted.videoId) {
+    return new Response(JSON.stringify({ error: 'Video not found in url' }), {
+      status: 404,
+      headers: { 'content-type': 'application/json; charset=utf-8', ...corsHeaders },
+    })
+  }
+  if (method === 'HEAD') {
+    return new Response(null, {
+      status: 200,
+      headers: { 'content-type': 'application/json; charset=utf-8', ...corsHeaders },
+    })
+  }
+
+  const videoId = extracted.videoId
+  const { width, height } = computeOembedDimensions(url)
+  const upstreamWatch = `${YOUTUBE_ORIGIN}/watch?v=${encodeURIComponent(videoId)}`
+  let meta: EmbedMeta | undefined
+  try {
+    const response = await fetchImpl(`${YOUTUBE_ORIGIN}/oembed?format=json&url=${encodeURIComponent(upstreamWatch)}`, {
+      signal: AbortSignal.timeout(OEMBED_TIMEOUT_MS),
+    })
+    if (response.status === 400 || response.status === 401 || response.status === 403 || response.status === 404) {
+      return new Response(JSON.stringify({ error: 'Not Found' }), {
+        status: 404,
+        headers: { 'content-type': 'application/json; charset=utf-8', ...corsHeaders },
+      })
+    }
+    if (response.ok) {
+      meta = parseYoutubeOembedData(await response.json() as YoutubeOembed, url.origin)
+    }
+  } catch {
+    // Transient upstream failure falls back to minimal FTube oEmbed response below.
+  }
+
+  const title = meta?.title ?? 'FTube Video'
+  const embedSrc = `${url.origin}/embed/${encodeURIComponent(videoId)}`
+  const html = `<iframe width="${width}" height="${height}" src="${escapeHtml(embedSrc)}" title="${escapeHtml(title)}" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`
+  const thumbnailUrl = meta?.image ?? `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg`
+  const payload = {
+    version: '1.0',
+    type: 'video',
+    provider_name: SITE_NAME,
+    provider_url: url.origin,
+    title,
+    ...(meta?.authorName ? { author_name: meta.authorName } : {}),
+    ...(meta?.authorUrl ? { author_url: meta.authorUrl } : {}),
+    width,
+    height,
+    thumbnail_url: thumbnailUrl,
+    thumbnail_width: meta?.imageWidth ? Number(meta.imageWidth) : 480,
+    thumbnail_height: meta?.imageHeight ? Number(meta.imageHeight) : 360,
+    html,
+  }
+  return new Response(JSON.stringify(payload), {
+    status: 200,
+    headers: { 'content-type': 'application/json; charset=utf-8', ...corsHeaders },
+  })
+}
+
 /**
  * Serves FTube-branded Discord metadata for `Discordbot` on YouTube content routes (falling back to a
- * canonical `302` redirect if metadata lookup fails) and handles `/__oembed`, while passing browsers through.
+ * canonical `302` redirect if metadata lookup fails), handles `/__oembed` and `/oembed`, and passes browsers through.
  */
 export const handleEmbedRequest = async (
   request: Request,
@@ -492,6 +641,13 @@ export const handleEmbedRequest = async (
       })
     }
     return handleOembedRequest(url)
+  }
+
+  if (url.pathname === '/oembed') {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return new Response(null, { status: 405, headers: { 'access-control-allow-origin': '*' } })
+    }
+    return handleStandardOembedRequest(url, request.method, fetchImpl)
   }
 
   if (request.method !== 'GET' && request.method !== 'HEAD') return next()

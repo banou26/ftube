@@ -177,7 +177,7 @@ test("the copy rows write this app's link, the link at the current second and yo
   await select(page, 'Copy embed code')
   const { width, height } = (await player(page).boundingBox())!
   await expect.poll(clipboard).toBe(
-    `<iframe width="${Math.round(width)}" height="${Math.round(height)}" src="https://www.youtube.com/embed/${VIDEO_ID}" title="Me at the zoo"`
+    `<iframe width="${Math.round(width)}" height="${Math.round(height)}" src="${origin}/embed/${VIDEO_ID}" title="Me at the zoo"`
     + ' frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"'
     + ' referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>',
   )

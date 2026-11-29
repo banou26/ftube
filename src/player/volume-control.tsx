@@ -95,25 +95,50 @@ export type VolumeControlProps = {
   state: { volume: number, muted: boolean }
   variant: 'bar' | 'mini'
   controlId?: string
+  persist?: boolean
   onAdjustingChange?: (adjusting: boolean) => void
   onWheelVolumeChange?: (next: { volume: number, muted: boolean }) => void
+  onVolumeChange?: (next: { volume: number, muted: boolean }) => void
 }
 
 /** Shared mute toggle and volume slider for both the full player bar and docked miniplayer. */
-export const VolumeControl = ({ video, state, variant, controlId, onAdjustingChange, onWheelVolumeChange }: VolumeControlProps) => {
+export const VolumeControl = ({
+  video,
+  state,
+  variant,
+  controlId,
+  persist = true,
+  onAdjustingChange,
+  onWheelVolumeChange,
+  onVolumeChange,
+}: VolumeControlProps) => {
   const rootRef = useRef<HTMLDivElement>(null)
   const onWheelRef = useRef(onWheelVolumeChange)
   onWheelRef.current = onWheelVolumeChange
+  const onVolumeRef = useRef(onVolumeChange)
+  onVolumeRef.current = onVolumeChange
+  const persistRef = useRef(persist)
+  persistRef.current = persist
 
   useEffect(() => {
     const root = rootRef.current
     if (!root) return
     return bindWheelVolume(root, video, {
       stopPropagation: true,
-      onVolumeChange: next => onWheelRef.current?.(next),
-      onPersist: next => updateSettings(next),
+      onVolumeChange: next => {
+        onWheelRef.current?.(next)
+        onVolumeRef.current?.(next)
+      },
+      onPersist: next => {
+        if (persistRef.current) updateSettings(next)
+      },
     })
   }, [video])
+
+  const commitVolume = (next: { volume: number, muted: boolean }) => {
+    if (persistRef.current) updateSettings(next)
+    onVolumeRef.current?.(next)
+  }
 
   const config = VARIANT_CONFIG[variant]
   const effectiveVolume = effectiveVolumeOf(state)
@@ -125,7 +150,7 @@ export const VolumeControl = ({ video, state, variant, controlId, onAdjustingCha
       className={config.buttonClass}
       aria-label={effectiveVolume === 0 ? 'Unmute' : 'Mute'}
       aria-keyshortcuts='m'
-      onClick={() => updateSettings(toggleVideoMute(video))}
+      onClick={() => commitVolume(toggleVideoMute(video))}
     >
       <VolumeIcon size={config.iconSize} strokeWidth={config.iconStroke} />
     </button>
@@ -155,7 +180,7 @@ export const VolumeControl = ({ video, state, variant, controlId, onAdjustingCha
       onBlur={onAdjustingChange ? () => onAdjustingChange(false) : undefined}
       onInput={(event: TargetedEvent<HTMLInputElement>) => {
         const value = Number(event.currentTarget.value)
-        updateSettings(applyVideoVolume(video, value))
+        commitVolume(applyVideoVolume(video, value))
       }}
     />
   )

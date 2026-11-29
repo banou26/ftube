@@ -8,22 +8,24 @@ test('opens a live stream\'s Share link, /live/<id>, on its watch page', async (
   await expect(page).toHaveURL('/watch?v=rFZHOHl-L8A&t=30')
 })
 
-test('opens an embed address, /embed/<id>, on the watch page at its start', async ({ page }) => {
+test('opens an embed address, /embed/<id>, as the standalone embed player', async ({ page }) => {
   await page.goto('/embed/dQw4w9WgXcQ?start=42')
-  await expect(page).toHaveURL('/watch?v=dQw4w9WgXcQ&t=42')
+  await expect(page).toHaveURL('/embed/dQw4w9WgXcQ?start=42')
+  await expect(page.locator('[data-embed-root="true"][data-embed-video-id="dQw4w9WgXcQ"]')).toBeVisible({ timeout: 30_000 })
 })
 
-test('opens a playlist\'s embed on the playlist, and an embed inside a playlist on the watch page in it', async ({ page }) => {
+test('opens a playlist\'s embed and playlist video embed as standalone embed players', async ({ page }) => {
   test.setTimeout(180_000)
   await page.goto('/embed/videoseries?list=PLBsP89CPrMeNIuvr9j3_EQaMwaNJ6rhuQ')
-  await expect(page).toHaveURL('/playlist?list=PLBsP89CPrMeNIuvr9j3_EQaMwaNJ6rhuQ')
-  await expect(page.locator('main h1')).toHaveText('Retro Tech S2', { timeout: 120_000 })
+  await expect(page).toHaveURL('/embed/videoseries?list=PLBsP89CPrMeNIuvr9j3_EQaMwaNJ6rhuQ')
+  await expect(page.locator('[data-embed-root="true"]')).toHaveAttribute('data-embed-video-id', /.+/, { timeout: 120_000 })
 
   await page.goto('/embed/MhKiMPiZOdE?list=PLBsP89CPrMeNIuvr9j3_EQaMwaNJ6rhuQ&start=30')
-  await expect(page).toHaveURL('/watch?v=MhKiMPiZOdE&list=PLBsP89CPrMeNIuvr9j3_EQaMwaNJ6rhuQ&t=30')
+  await expect(page).toHaveURL('/embed/MhKiMPiZOdE?list=PLBsP89CPrMeNIuvr9j3_EQaMwaNJ6rhuQ&start=30')
+  await expect(page.locator('[data-embed-root="true"][data-embed-video-id="MhKiMPiZOdE"]')).toBeVisible({ timeout: 30_000 })
 })
 
-test('preserves playlist index and start position across /embed, /watch/:id, and /live/:id redirects (APP-1106)', async ({ page }) => {
+test('preserves standalone /embed params and playlist index across /watch/:id and /live/:id redirects (APP-1106)', async ({ page }) => {
   await page.route('https://*.sdbx.app/**', () => {})
   await page.route('https://www.youtube.com/**', () => {})
   await page.route('**/__yt_engine__/**', () => {})
@@ -31,7 +33,9 @@ test('preserves playlist index and start position across /embed, /watch/:id, and
   for (const viewport of [{ width: 1280, height: 800 }, { width: 412, height: 915 }]) {
     await page.setViewportSize(viewport)
     await page.goto('/embed/hMbNlxJhR7k?list=PL2aBZuCeDwlQvNtHhNJtarm9OewQwVntv&index=5&start=30', { waitUntil: 'domcontentloaded' })
-    await expect(page).toHaveURL('/watch?v=hMbNlxJhR7k&list=PL2aBZuCeDwlQvNtHhNJtarm9OewQwVntv&index=5&t=30')
+    await expect(page).toHaveURL('/embed/hMbNlxJhR7k?list=PL2aBZuCeDwlQvNtHhNJtarm9OewQwVntv&index=5&start=30')
+    await expect(page.locator('[data-embed-root="true"]')).toBeVisible({ timeout: 15_000 })
+    await expect(page.locator('header')).toHaveCount(0)
   }
 
   await page.setViewportSize({ width: 1280, height: 800 })

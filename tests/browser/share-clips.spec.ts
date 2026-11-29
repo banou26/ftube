@@ -137,7 +137,7 @@ test('Share dialog supports clip range selection, live preview and state restore
   await embedDialog.getByRole('button', { name: 'Embed', exact: true }).click()
   const embed = page.getByRole('dialog', { name: 'Embed Video' })
   await expect(embed.getByRole('textbox', { name: 'Embed code' })).toHaveValue(
-    /src="https:\/\/www\.youtube\.com\/embed\/share-clip-video\?start=1&end=4"/,
+    /\/embed\/share-clip-video\?(?:[^"]*&amp;)?start=1&amp;end=4"/,
   )
   await embed.getByRole('button', { name: 'Close', exact: true }).click()
   await page.evaluate(() => window.__shareClipCleanup?.())

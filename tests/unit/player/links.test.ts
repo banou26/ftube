@@ -28,16 +28,29 @@ describe("the player menu's copied links", () => {
 })
 
 describe("the player menu's embed code", () => {
-  it("is youtube.com's own, at the player's size, with the title escaped for its attribute", () => {
-    expect(embedCode({ videoId: 't0Q2otsqC4I', title: 'Tom & Jerry in "Full" Screen', width: 829.6, height: 466.6 })).toBe(
-      '<iframe width="830" height="467" src="https://www.youtube.com/embed/t0Q2otsqC4I" title="Tom &amp; Jerry in &quot;Full&quot; Screen"'
+  it("builds an FTube embed iframe URL at the player's size, with the title escaped for its attribute", () => {
+    expect(embedCode({ origin: ORIGIN, videoId: 't0Q2otsqC4I', title: 'Tom & Jerry in "Full" Screen', width: 829.6, height: 466.6 })).toBe(
+      `<iframe width="830" height="467" src="${ORIGIN}/embed/t0Q2otsqC4I" title="Tom &amp; Jerry in &quot;Full&quot; Screen"`
       + ' frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"'
       + ' referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>',
     )
   })
 
-  it('leaves the title out while it is not known', () => {
-    expect(embedCode({ videoId: 'jNQXAC9IVRw', width: 880, height: 495 })).not.toContain('title=')
+  it('supports chromeless ui=0 and extra embed options, and leaves the title out while not known', () => {
+    const chromeless = embedCode({
+      origin: 'https://0xdead.sdbx.app',
+      videoId: 'jNQXAC9IVRw',
+      width: 880,
+      height: 495,
+      chromeless: true,
+      autoplay: true,
+      mute: true,
+      loop: true,
+      enableJsApi: true,
+      fit: 'cover',
+    })
+    expect(chromeless).not.toContain('title=')
+    expect(chromeless).toContain('src="https://youtube.fkn.app/embed/jNQXAC9IVRw?ui=0&amp;autoplay=1&amp;mute=1&amp;loop=1&amp;enablejsapi=1&amp;fit=cover"')
   })
 })
 

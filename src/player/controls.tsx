@@ -597,6 +597,16 @@ const style = css`
     background: transparent;
   }
 
+  .embed-brand {
+    width: auto;
+    padding: 0 1.2rem;
+    font-size: 1.3rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
   .menu-anchor {
     position: relative;
     display: flex;
@@ -981,6 +991,14 @@ type ControlsProps = {
   /** Enables Document PiP when clicking the PiP toggle instead of native video PiP. */
   canDocumentPip?: boolean
   onToggleDocumentPip?: () => void
+  /** Hides or exposes fullscreen, PiP, and theater buttons (used by embed mode). */
+  allowFullscreen?: boolean
+  allowPip?: boolean
+  allowTheater?: boolean
+  /** Whether controls persist rate/volume/caption choices to FTube settings (`false` inside embeds). */
+  persist?: boolean
+  /** Optional external watch link shown in the embed control bar when branding is enabled. */
+  watchHref?: string
   /** Active Clip playback range, restricting seek/scrub controls inside `[clip.start, clip.end]` and highlighting it on the rail. */
   clip?: ClipRange
   /** Notified when fine-scrubbing filmstrip opens or closes. */
@@ -988,6 +1006,8 @@ type ControlsProps = {
   /** Called right before user controls pause playback explicitly. */
   onUserPause?: () => void
   onWheelVolumeChange?: (next: { volume: number, muted: boolean }) => void
+  onVolumeChange?: (next: { volume: number, muted: boolean }) => void
+  onPlaybackRateChange?: (rate: number) => void
 }
 
 export const PlayerControls = (
@@ -997,7 +1017,8 @@ export const PlayerControls = (
     captionTracks, translationLanguages = [], caption, onCaption, onToggleCaption,
     theater, onTheater, onPrevious, onNext, autoplay, onAutoplay, visible, isLive = false, chapters = [], heatmap = EMPTY_HEATMAP, onChapters, segments = [], onMenu,
     sleepTimer, sleepMenu = 0, docked = false, miniplayer = false, inDocumentPip = false, canDocumentPip = false, onToggleDocumentPip,
-    clip, onFilmstripChange, onUserPause, onWheelVolumeChange,
+    allowFullscreen = true, allowPip = true, allowTheater = true, persist = true, watchHref,
+    clip, onFilmstripChange, onUserPause, onWheelVolumeChange, onVolumeChange, onPlaybackRateChange,
   }: ControlsProps,
 ) => {
   const [scrubbing, setScrubbing] = useState(false)
@@ -1378,8 +1399,10 @@ export const PlayerControls = (
      that, and a render with the old speed puts it back in the slider for the next key press to step from. */
   const rate = video.playbackRate || getEffectivePlaybackRate()
   const onRate = (value: number) => {
+    video.defaultPlaybackRate = value
     video.playbackRate = value
-    updateTabPlayback({ playbackRate: value })
+    if (persist) updateTabPlayback({ playbackRate: value })
+    onPlaybackRateChange?.(value)
   }
 
   // as on youtube.com, the left arrow goes back to the settings rather than seeking, and the right one does nothing
@@ -1393,7 +1416,7 @@ export const PlayerControls = (
     void togglePlayerFullscreen(video.closest('[data-player-root]') ?? null, video).catch(() => {})
   }
 
-  const pipAvailable = canDocumentPip || pipSupported
+  const pipAvailable = allowPip && (canDocumentPip || pipSupported)
   const pipActive = canDocumentPip ? inDocumentPip : pip
 
   const togglePip = () => {
@@ -1443,7 +1466,7 @@ export const PlayerControls = (
       case 'audioTrack':
         return Boolean(audioTracks.length > 1 && onAudioTrack)
       case 'sleepTimer':
-        return settings.sleepTimerEnabled
+        return persist && settings.sleepTimerEnabled
       case 'subtitles':
       case 'playbackSpeed':
       case 'quality':
@@ -1466,13 +1489,13 @@ export const PlayerControls = (
     else if ((menu === 'captions' || menu === 'caption-translate' || menu === 'caption-options' || typeof menu === 'object') && !isMenuEntryVisible('subtitles')) {
       setMenu(undefined)
     }
-  }, [menu, isLive, settings.playerBarLayout, settings.playerMenuHidden, hasDrc, onStableVolume, onAmbientMode, onAnnotations, onTimedComments, pipSupported, audioTracks.length, onAudioTrack, settings.sleepTimerEnabled])
+  }, [menu, isLive, settings.playerBarLayout, settings.playerMenuHidden, hasDrc, onStableVolume, onAmbientMode, onAnnotations, onTimedComments, allowPip, pipSupported, audioTracks.length, onAudioTrack, persist, settings.sleepTimerEnabled])
 
   const renderSettingsPopup = (popupAlign: 'start' | 'end') => {
     if (menu === 'root') {
       return (
         <Popup label='Player settings' align={popupAlign} class='settings-menu'>
-          {settings.showPlayerCustomizeShortcut
+          {persist && settings.showPlayerCustomizeShortcut
             ? (
               <div className='settings-menu-header'>
                 <Link
@@ -1773,10 +1796,13 @@ export const PlayerControls = (
               {option.label}
             </MenuItem>
           ))}
-          <MenuItem onSelect={() => updateSettings({
-            ...Object.fromEntries(CAPTION_OPTIONS.map(({ key }) => [key, DEFAULT_SETTINGS[key]])),
-            captionPosition: undefined,
-          })}>
+          <MenuItem onSelect={() => {
+            if (!persist) return
+            updateSettings({
+              ...Object.fromEntries(CAPTION_OPTIONS.map(({ key }) => [key, DEFAULT_SETTINGS[key]])),
+              captionPosition: undefined,
+            })
+          }}>
             Reset
           </MenuItem>
         </Popup>
@@ -1790,7 +1816,9 @@ export const PlayerControls = (
             <MenuItem
               key={choice.value}
               icon={settings[menu.key] === choice.value ? Check : undefined}
-              onSelect={() => updateSettings({ [menu.key]: choice.value })}
+              onSelect={() => {
+                if (persist) updateSettings({ [menu.key]: choice.value })
+              }}
             >
               {menu.key === 'captionFont'
                 ? (
@@ -1842,7 +1870,7 @@ export const PlayerControls = (
           </button>
         )
       case 'next': {
-        const showPrevious = Boolean((miniplayer || inDocumentPip) && onPrevious)
+        const showPrevious = Boolean(onPrevious)
         if (!showPrevious && !onNext) return undefined
         return (
           <>
@@ -1864,7 +1892,7 @@ export const PlayerControls = (
         )
       }
       case 'volume':
-        return <VolumeControl key={id} video={video} state={state} variant='bar' controlId={id} onWheelVolumeChange={onWheelVolumeChange} />
+        return <VolumeControl key={id} video={video} state={state} variant='bar' controlId={id} persist={persist} onWheelVolumeChange={onWheelVolumeChange} onVolumeChange={onVolumeChange} />
       case 'time':
         /* a live presentation timeline is the stream's own clock: the position reads like 3348:05:43 and the duration is 0 */
         return isLive
@@ -1973,7 +2001,7 @@ export const PlayerControls = (
           )
           : undefined
       case 'theater':
-        if (miniplayer || inDocumentPip) return undefined
+        if (!allowTheater || miniplayer || inDocumentPip) return undefined
         return (
           <button
             key={id}
@@ -2007,7 +2035,7 @@ export const PlayerControls = (
           </button>
         )
       case 'fullscreen':
-        if (miniplayer || inDocumentPip) return undefined
+        if (!allowFullscreen || miniplayer || inDocumentPip) return undefined
         return (
           <button
             key={id}
@@ -2024,7 +2052,30 @@ export const PlayerControls = (
   }
 
   const leftItems = barLayout.left.map(id => renderBarControl(id, 'left')).filter((node): node is ComponentChildren => node !== undefined)
-  const rightItems = barLayout.right.map(id => renderBarControl(id, 'right')).filter((node): node is ComponentChildren => node !== undefined)
+  const rawRightItems = barLayout.right.map(id => renderBarControl(id, 'right')).filter((node): node is ComponentChildren => node !== undefined)
+  const rightItems = watchHref
+    ? (() => {
+        const brandLink = (
+          <a
+            key='embed-brand'
+            className='control embed-brand'
+            data-control-id='embed-brand'
+            href={watchHref}
+            target='_blank'
+            rel='noopener noreferrer'
+            aria-label='Watch on FTube'
+            title='Watch on FTube'
+          >
+            FTube
+          </a>
+        )
+        const fsIdx = rawRightItems.findIndex(item => typeof item === 'object' && item !== null && 'key' in item && item.key === 'fullscreen')
+        if (fsIdx >= 0) {
+          return [...rawRightItems.slice(0, fsIdx), brandLink, ...rawRightItems.slice(fsIdx)]
+        }
+        return [...rawRightItems, brandLink]
+      })()
+    : rawRightItems
   const heatmapGeometry = useMemo(
     () => (!docked && !inDocumentPip && !isLive && settings.showMostReplayed && duration > 0 ? buildHeatmapGeometry(heatmap, duration) : undefined),
     [docked, inDocumentPip, isLive, settings.showMostReplayed, duration, heatmap],

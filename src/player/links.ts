@@ -1,7 +1,9 @@
 import type { ClipRange } from './clips'
+import type { EmbedBackground, EmbedFit } from './embed-params'
 
 import { safeDecode } from '../components/format'
 import { parseClipParams, setClipParams } from './clips'
+import { buildEmbedUrl, embedOrigin } from './embed-params'
 
 /**
  * This app's link to a video, in youtube.com's /watch form: `list` keeps the playlist, `clip` writes `start` and
@@ -33,15 +35,77 @@ export const shortsLink = (origin: string, videoId: string) => `${origin}${short
 const attribute = (value: string) =>
   value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 
+export type EmbedCodeOptions = {
+  videoId: string
+  origin?: string
+  title?: string
+  width: number
+  height: number
+  list?: string
+  start?: number
+  end?: number
+  controls?: boolean
+  chromeless?: boolean
+  autoplay?: boolean
+  mute?: boolean
+  loop?: boolean
+  enableJsApi?: boolean
+  disableKeyboard?: boolean
+  rel?: 0 | 1
+  fit?: EmbedFit
+  background?: EmbedBackground
+  allowFullscreen?: boolean
+}
+
 /**
- * The embed code youtube.com's player menu copies (measured 2026-11-10): its own /embed page, since this app has no
- * page another site can embed, at the player's size as shown, with no playlist and no start.
+ * Produces an HTML `<iframe>` snippet embedding the video directly on FTube's own `/embed` route.
  */
-export const embedCode = ({ videoId, title, width, height }: { videoId: string, title?: string, width: number, height: number }) =>
-  `<iframe width="${Math.round(width)}" height="${Math.round(height)}" src="https://www.youtube.com/embed/${encodeURIComponent(videoId)}"`
-  + (title ? ` title="${attribute(title)}"` : '')
-  + ' frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"'
-  + ' referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>'
+export const embedCode = ({
+  videoId,
+  origin,
+  title,
+  width,
+  height,
+  list,
+  start,
+  end,
+  controls,
+  chromeless,
+  autoplay,
+  mute,
+  loop,
+  enableJsApi,
+  disableKeyboard,
+  rel,
+  fit,
+  background,
+  allowFullscreen = true,
+}: EmbedCodeOptions) => {
+  const src = buildEmbedUrl(embedOrigin(origin), {
+    videoId,
+    list,
+    start,
+    end,
+    controls,
+    chromeless,
+    autoplay,
+    mute,
+    loop,
+    enableJsApi,
+    disableKeyboard,
+    rel,
+    fit,
+    background,
+  })
+  return (
+    `<iframe width="${Math.round(width)}" height="${Math.round(height)}" src="${attribute(src)}"`
+    + (title ? ` title="${attribute(title)}"` : '')
+    + ' frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"'
+    + ' referrerpolicy="strict-origin-when-cross-origin"'
+    + (allowFullscreen ? ' allowfullscreen' : '')
+    + '></iframe>'
+  )
+}
 
 /**
  * Canonical destination for `/embed/:id`, `/watch/:id`, and `/live/:id` redirects:

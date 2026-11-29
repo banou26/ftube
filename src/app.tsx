@@ -17,6 +17,7 @@ import { useTruncatedTooltips } from './components/truncated-title'
 import ErrorBoundary from './components/ui/error-boundary'
 import { KeyboardNavigationHost } from './navigation/keyboard-nav'
 import PersistentPlayer from './player/persistent-player'
+import { isEmbedPath, parseEmbedRoute } from './player/embed-params'
 import { watchRedirectHref } from './player/links'
 import { CHANNEL_TAB_PATHS, channelTabFor } from './routes/channel-tabs'
 import HomePage from './routes/home'
@@ -29,6 +30,7 @@ const ChannelPage = lazyRoute(() => import('./routes/channel'))
 const ChannelCommunityPage = lazyRoute(() => import('./routes/channel-community'))
 const ChannelLivePage = lazyRoute(() => import('./routes/channel-live'))
 const DownloadsPage = lazyRoute(() => import('./routes/downloads'))
+const EmbedPage = lazyRoute(() => import('./routes/embed'))
 const FeedChannelsPage = lazyRoute(() => import('./routes/feed-channels'))
 const FeedClipsPage = lazyRoute(() => import('./routes/feed-clips'))
 const FeedGroupsPage = lazyRoute(() => import('./routes/feed-groups'))
@@ -180,7 +182,7 @@ export const useMediaQuery = (query: string) => {
   return matches
 }
 
-export const App = () => {
+const MainApp = () => {
   useTruncatedTooltips()
   const [location, navigate] = useLocation()
   const search = useSearch()
@@ -284,7 +286,6 @@ export const App = () => {
               <Route path='/watch/:videoId'>{(params: { videoId: string }) => <WatchRedirect videoId={params.videoId} />}</Route>
               {/* the link youtube.com's Share button gives for a live stream */}
               <Route path='/live/:videoId'>{(params: { videoId: string }) => <WatchRedirect videoId={params.videoId} />}</Route>
-              <Route path='/embed/:videoId'>{(params: { videoId: string }) => <WatchRedirect videoId={params.videoId} />}</Route>
               <Route path='/c/:name/:tab?'>
                 {(params: { name: string, tab?: string }) => <ChannelRoute id={`c/${params.name}`} base={`/c/${params.name}`} word={params.tab} />}
               </Route>
@@ -315,6 +316,22 @@ export const App = () => {
       <PartyChatOverlay />
     </div>
   )
+}
+
+export const App = () => {
+  const [location] = useLocation()
+  const search = useSearch()
+  if (isEmbedPath(location)) {
+    const bg = parseEmbedRoute(location, search).background === 'transparent' ? 'transparent' : '#000'
+    return (
+      <ErrorBoundary key={`${location}${search}`}>
+        <Suspense fallback={<div data-embed-root='true' data-embed-loading='true' style={{ position: 'fixed', inset: 0, background: bg }} />}>
+          <EmbedPage />
+        </Suspense>
+      </ErrorBoundary>
+    )
+  }
+  return <MainApp />
 }
 
 export default App

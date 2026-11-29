@@ -14,6 +14,7 @@ import { startEngine } from './engine/client'
 import { cleanUpScramjet } from './engine/scramjet-cleanup'
 import { safeDecode } from './components/format'
 import { cardParamsIn } from './player/card-params'
+import { isEmbedPath, parseEmbedRoute } from './player/embed-params'
 import { prefetchPlayback, warmShaka } from './player/prefetch'
 import { applyTheme, getSettings, watchDeviceTheme } from './settings'
 import { setSource } from './sources/runtime'
@@ -239,15 +240,22 @@ const globalStyles = css`
 
 // Before the first render so the page never paints the wrong theme and flashes, and replaces FKN Sandbox title.
 if (!document.title || document.title === 'FKN Sandbox') document.title = 'FTube'
+const bootPath = location.pathname
+const bootEmbed = isEmbedPath(bootPath)
+const bootEmbedConfig = bootEmbed ? parseEmbedRoute(bootPath, location.search) : undefined
 applyTheme()
 watchDeviceTheme()
-bindUndoShortcut()
+if (!bootEmbed) bindUndoShortcut()
 
 const root = document.createElement('div')
 root.id = 'app'
 document.body.appendChild(root)
-const bootPath = location.pathname
-if (bootPath.startsWith('/watch') || bootPath.startsWith('/shorts/') || (bootPath === '/shorts' && !getSettings().hideShorts)) {
+if (
+  bootPath.startsWith('/watch')
+  || bootPath.startsWith('/shorts/')
+  || (bootPath === '/shorts' && !getSettings().hideShorts)
+  || (bootEmbed && bootEmbedConfig?.videoId && (bootEmbedConfig.autoplay || bootEmbedConfig.chromeless))
+) {
   void warmShaka().catch(() => {})
 }
 void startEngine().then(
@@ -263,10 +271,17 @@ void startEngine().then(
     } else if (path.startsWith('/shorts/')) {
       const shortId = safeDecode(path.slice('/shorts/'.length).split('/')[0] ?? '')
       if (shortId) prefetchPlayback(shortId)
+    } else if (isEmbedPath(path)) {
+      const embedCfg = parseEmbedRoute(path, location.search)
+      if (embedCfg.videoId && (embedCfg.autoplay || embedCfg.chromeless)) {
+        prefetchPlayback(embedCfg.videoId)
+      } else {
+        void source.warmPlayback().catch(() => {})
+      }
     } else if (path === '/shorts') {
       void source.warmPlayback().catch(() => {})
     }
-    const browsePage = !path.startsWith('/watch') && !path.startsWith('/shorts') && path !== '/privacy' && path !== '/settings'
+    const browsePage = !isEmbedPath(path) && !path.startsWith('/watch') && !path.startsWith('/shorts') && path !== '/privacy' && path !== '/settings'
     if (browsePage) {
       void source.warmPlayback().catch(() => {})
     }
@@ -281,14 +296,16 @@ void startEngine().then(
     document.documentElement.dataset.engineError = error instanceof Error ? error.message : String(error)
   },
 )
-startGroupSync().catch((error: unknown) => console.warn('groups: FKN account sync did not start', error))
+if (!bootEmbed) {
+  startGroupSync().catch((error: unknown) => console.warn('groups: FKN account sync did not start', error))
+}
 
 render(
   <Provider value={client}>
     <Global styles={globalStyles} />
     <App />
-    <DownloadDialogHost />
-    <Toasts />
+    {!bootEmbed ? <DownloadDialogHost /> : undefined}
+    {!bootEmbedConfig?.chromeless ? <Toasts /> : undefined}
   </Provider>,
   root,
 )
