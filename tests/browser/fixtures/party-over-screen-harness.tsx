@@ -31,6 +31,7 @@ declare global {
       emitSelfChat: (text: string) => void
       emitPeerBurst: (from: string, texts: string[], options?: { name?: string }) => void
       setPlayerMode: (mode: PlayerMode) => void
+      setControlsVisible: (visible: boolean) => void
       enterFullscreen: () => void
       exitFullscreen: () => void
       setClickTargetRect: (rect: { left: number, top: number, width: number, height: number }) => void
@@ -175,6 +176,7 @@ const Harness = ({
   mode,
   sharedVideoId,
   fullscreen,
+  controlsVisible,
   clickRect,
   onClickTarget,
   playerRootRef,
@@ -184,6 +186,7 @@ const Harness = ({
   mode: PlayerMode
   sharedVideoId: string
   fullscreen: boolean
+  controlsVisible: boolean
   clickRect: { left: number, top: number, width: number, height: number }
   onClickTarget: () => void
   playerRootRef: { current: HTMLDivElement | null }
@@ -296,11 +299,11 @@ const Harness = ({
                       video={video}
                       cueStyle='color:#fff;background:rgba(8,8,8,0.85)'
                       baseSize={docked ? 12 : 20}
-                      controlsVisible
+                      controlsVisible={controlsVisible}
                       docked={docked}
                       sample={docked ? 12 : 20}
                     />
-                    {docked ? <MiniplayerCorners visible /> : undefined}
+                    {docked ? <MiniplayerCorners visible={controlsVisible} /> : undefined}
                     <PlayerControls
                       video={video}
                       player={undefined}
@@ -322,7 +325,7 @@ const Harness = ({
                       onChapters={() => {}}
                       docked={docked}
                       miniplayer={docked}
-                      visible
+                      visible={controlsVisible}
                     />
                     {fullscreen
                       ? (
@@ -378,6 +381,7 @@ export const mountPartyOverScreenHarness = async ({
 
   let currentMode: PlayerMode = 'watch'
   let fullscreen = false
+  let controlsVisible = true
   let fsElement: Element | null = null
   let clickCount = 0
   let clickRect = { left: 20, top: 20, width: 140, height: 48 }
@@ -397,6 +401,7 @@ export const mountPartyOverScreenHarness = async ({
         mode={currentMode}
         sharedVideoId={sharedVideoId}
         fullscreen={fullscreen}
+        controlsVisible={controlsVisible}
         clickRect={clickRect}
         onClickTarget={() => { clickCount += 1 }}
         playerRootRef={playerRootRef}
@@ -422,6 +427,10 @@ export const mountPartyOverScreenHarness = async ({
     },
     setPlayerMode: (nextMode) => {
       currentMode = nextMode
+      rerender()
+    },
+    setControlsVisible: (nextVisible) => {
+      controlsVisible = nextVisible
       rerender()
     },
     enterFullscreen: () => {

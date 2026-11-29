@@ -1,4 +1,4 @@
-import type { TargetedEvent, TargetedKeyboardEvent, TargetedSubmitEvent } from 'preact'
+import type { TargetedEvent, TargetedSubmitEvent } from 'preact'
 import type { PartyStore } from '../party'
 import type { PartyChatSettingsStore } from '../party/over-screen'
 
@@ -471,7 +471,18 @@ export const PartyChat = ({
   }, [active])
 
   useEffect(() => {
-    if (open && settingsOpen) settingsPanelRef.current?.focus()
+    if (!open || !settingsOpen) return
+    settingsPanelRef.current?.focus()
+    if (typeof window === 'undefined') return
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      setSettingsOpen(false)
+      settingsBtnRef.current?.focus()
+    }
+    window.addEventListener('keydown', onEscape, true)
+    return () => window.removeEventListener('keydown', onEscape, true)
   }, [open, settingsOpen])
 
   usePartyMessages((message, { self }) => {
@@ -601,15 +612,9 @@ export const PartyChat = ({
                   ref={settingsPanelRef}
                   className='settings-drawer'
                   role='dialog'
+                  aria-modal='true'
                   aria-label='Chat settings'
                   tabIndex={-1}
-                  onKeyDown={(event: TargetedKeyboardEvent<HTMLDivElement>) => {
-                    if (event.key !== 'Escape') return
-                    event.preventDefault()
-                    event.stopPropagation()
-                    setSettingsOpen(false)
-                    settingsBtnRef.current?.focus()
-                  }}
                 >
                   <div className='settings-body'>
                     <div className='settings-section'>

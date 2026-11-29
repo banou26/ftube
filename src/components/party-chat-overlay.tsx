@@ -209,6 +209,14 @@ const CONTROL_SELECTOR = [
 ].join(', ')
 const PANEL_SELECTOR = '[data-party-chat-panel="true"], [data-party-chat-root][data-party-chat-open="true"] .toggle'
 
+const OBSERVED_SIZE_SELECTOR = [
+  '[data-party-chat-panel="true"]',
+  '[data-player-surface]',
+  '[data-caption-overlay]',
+  '[data-caption-window]',
+].join(', ')
+const CAPTION_STYLE_SELECTOR = '[data-caption-window]'
+
 const currentViewportBounds = (fullscreenEl: Element | null): ViewportBounds => {
   if (fullscreenEl) {
     const r = fullscreenEl.getBoundingClientRect()
@@ -224,13 +232,16 @@ const currentViewportBounds = (fullscreenEl: Element | null): ViewportBounds => 
   }
 }
 
-const isElementObscuredOrHidden = (el: Element): boolean => {
-  const cs = getComputedStyle(el)
-  if (cs.display === 'none' || cs.visibility === 'hidden') return true
-  if (el.matches('.fs-heading, .fs-actions, .fs-more')) {
-    if (parseFloat(cs.opacity) <= 0.02) return true
-    const fsTop = el.closest('.fs-top')
-    if (fsTop && parseFloat(getComputedStyle(fsTop).opacity) <= 0.02) return true
+const isElementObscuredOrHidden = (el: Element, scopeRoot: Document | Element): boolean => {
+  let cur: Element | null = el
+  for (let depth = 0; cur && depth < 7; depth += 1) {
+    if (cur === document.body || cur === document.documentElement) break
+    const cs = getComputedStyle(cur)
+    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) <= 0.02) {
+      return true
+    }
+    if (cur === scopeRoot || cur.matches('[data-player-root], [data-party-chat-panel="true"]')) break
+    cur = cur.parentElement
   }
   return false
 }
@@ -239,7 +250,7 @@ const collectViewportObstacles = (scopeRoot: Document | Element, viewport: Viewp
   const obstacles: PartyViewportObstacle[] = []
   const addMatches = (selector: string, kind: PartyViewportObstacle['kind']) => {
     for (const el of scopeRoot.querySelectorAll(selector)) {
-      if (isElementObscuredOrHidden(el)) continue
+      if (isElementObscuredOrHidden(el, scopeRoot)) continue
       const r = el.getBoundingClientRect()
       if (!(r.width > 0) || !(r.height > 0)) continue
       const left = Math.max(viewport.left, r.left)
@@ -301,6 +312,8 @@ export const PartyChatOverlay = ({
 
   const overlayRef = useRef<HTMLDivElement>(null)
   const itemSeqRef = useRef(0)
+  const msgSeqRef = useRef(0)
+  const itemsRef = useRef<PartyOverlayItem[]>([])
   const timersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map())
   const regionRef = useRef(region)
   regionRef.current = region
@@ -318,6 +331,18 @@ export const PartyChatOverlay = ({
     hasPreview,
   })
 
+  const commitItems = (next: PartyOverlayItem[]) => {
+    itemsRef.current = next
+    setItems(next)
+  }
+
+  const clearItemTimer = (key: number) => {
+    const timer = timersRef.current.get(key)
+    if (timer === undefined) return
+    clearTimeout(timer)
+    timersRef.current.delete(key)
+  }
+
   const clearAllTimers = () => {
     for (const timer of timersRef.current.values()) clearTimeout(timer)
     timersRef.current.clear()
@@ -329,33 +354,28 @@ export const PartyChatOverlay = ({
   useLayoutEffect(() => {
     if (activeParty) return
     clearAllTimers()
-    setItems([])
+    commitItems([])
   }, [activeParty])
 
   useLayoutEffect(() => {
     clearAllTimers()
-    setItems([])
+    commitItems([])
   }, [invite])
 
   // Turning off the personal toggle clears live overlays immediately while keeping any explicit preview.
   useLayoutEffect(() => {
     if (settings.overScreenEnabled) return
-    setItems((current) => {
-      if (current.length === 0) return current
-      const kept: PartyOverlayItem[] = []
-      for (const item of current) {
-        if (item.isPreview) {
-          kept.push(item)
-        } else {
-          const timer = timersRef.current.get(item.key)
-          if (timer !== undefined) {
-            clearTimeout(timer)
-            timersRef.current.delete(item.key)
-          }
-        }
+    const current = itemsRef.current
+    if (current.length === 0) return
+    const kept: PartyOverlayItem[] = []
+    for (const item of current) {
+      if (item.isPreview) {
+        kept.push(item)
+      } else {
+        clearItemTimer(item.key)
       }
-      return kept
-    })
+    }
+    commitItems(kept)
   }, [settings.overScreenEnabled])
 
   useEffect(() => {
@@ -369,48 +389,42 @@ export const PartyChatOverlay = ({
   const scheduleOverlayItem = (nextItem: Omit<PartyOverlayItem, 'key'>) => {
     const key = ++itemSeqRef.current
     const durationMs = Math.max(2_000, nextItem.durationMs)
+    const current = itemsRef.current
+    const base = nextItem.isPreview
+      ? current.filter((entry) => {
+          if (!entry.isPreview) return true
+          clearItemTimer(entry.key)
+          return false
+        })
+      : current
+
     const timer = setTimeout(() => {
       timersRef.current.delete(key)
-      setItems((current) => current.filter((entry) => entry.key !== key))
+      commitItems(itemsRef.current.filter((entry) => entry.key !== key))
     }, durationMs)
     timersRef.current.set(key, timer)
 
-    setItems((current) => {
-      let base = current
-      if (nextItem.isPreview) {
-        base = current.filter((entry) => {
-          if (!entry.isPreview) return true
-          const oldTimer = timersRef.current.get(entry.key)
-          if (oldTimer !== undefined) {
-            clearTimeout(oldTimer)
-            timersRef.current.delete(entry.key)
-          }
-          return false
-        })
+    const combined = [...base, { ...nextItem, key, durationMs }]
+    const maxVisible = computePartyMaxVisibleItems(
+      regionRef.current.height || (typeof window === 'undefined' ? 600 : window.innerHeight * 0.6),
+      settingsRef.current.overlayFontSizePx,
+    )
+    const excess = combined.length - maxVisible
+    if (excess <= 0) {
+      commitItems(combined)
+      return
+    }
+    const nextList: PartyOverlayItem[] = []
+    let toDrop = excess
+    for (const entry of combined) {
+      if (toDrop > 0 && !entry.isPreview && entry.key !== key) {
+        clearItemTimer(entry.key)
+        toDrop -= 1
+        continue
       }
-      const combined = [...base, { ...nextItem, key, durationMs }]
-      const maxVisible = computePartyMaxVisibleItems(
-        regionRef.current.height || (typeof window === 'undefined' ? 600 : window.innerHeight * 0.6),
-        settingsRef.current.overlayFontSizePx,
-      )
-      const excess = combined.length - maxVisible
-      if (excess <= 0) return combined
-      const nextList: PartyOverlayItem[] = []
-      let toDrop = excess
-      for (const entry of combined) {
-        if (toDrop > 0 && !entry.isPreview && entry.key !== key) {
-          const oldTimer = timersRef.current.get(entry.key)
-          if (oldTimer !== undefined) {
-            clearTimeout(oldTimer)
-            timersRef.current.delete(entry.key)
-          }
-          toDrop -= 1
-          continue
-        }
-        nextList.push(entry)
-      }
-      return nextList
-    })
+      nextList.push(entry)
+    }
+    commitItems(nextList)
   }
 
   useEffect(() => {
@@ -420,7 +434,7 @@ export const PartyChatOverlay = ({
       const { displayText, isEmojiOnly } = formatDisplayMessage(PREVIEW_SAMPLE_TEXT)
       scheduleOverlayItem({
         id: `party-preview-${seq}`,
-        authorName: 'Host',
+        authorName: 'Preview',
         participant: undefined,
         displayText,
         isEmojiOnly,
@@ -443,7 +457,7 @@ export const PartyChatOverlay = ({
     })
     const { displayText, isEmojiOnly } = formatDisplayMessage(message.text)
     scheduleOverlayItem({
-      id: `party:${meta.from}:${++itemSeqRef.current}`,
+      id: `party:${meta.from}:${++msgSeqRef.current}`,
       authorName,
       participant: store.identityOf(meta.from),
       displayText,
@@ -486,16 +500,45 @@ export const PartyChatOverlay = ({
     window.addEventListener('scroll', scheduleMeasure, { passive: true })
     const offFullscreen = subscribeFullscreen(scheduleMeasure)
 
-    const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleMeasure) : undefined
     const observedScope: Document | Element = getFullscreenElement() ?? document
-    for (const el of observedScope.querySelectorAll('[data-party-chat-panel="true"], [data-player-surface], [data-caption-overlay]')) {
-      resizeObserver?.observe(el)
+    const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleMeasure) : undefined
+    const captionStyleObserver = typeof MutationObserver !== 'undefined'
+      ? new MutationObserver(scheduleMeasure)
+      : undefined
+
+    const refreshElementObservers = () => {
+      resizeObserver?.disconnect()
+      captionStyleObserver?.disconnect()
+      for (const el of observedScope.querySelectorAll(OBSERVED_SIZE_SELECTOR)) {
+        resizeObserver?.observe(el)
+      }
+      for (const el of observedScope.querySelectorAll(CAPTION_STYLE_SELECTOR)) {
+        captionStyleObserver?.observe(el, { attributes: true, attributeFilter: ['style'] })
+      }
     }
+
+    refreshElementObservers()
 
     const mutationObserver = typeof MutationObserver !== 'undefined'
       ? new MutationObserver((records) => {
           const ownOverlay = overlayRef.current
-          if (ownOverlay && records.every((record) => ownOverlay.contains(record.target))) return
+          let relevant = false
+          let domElementsChanged = false
+          for (const record of records) {
+            if (ownOverlay && (record.target === ownOverlay || ownOverlay.contains(record.target))) continue
+            if (record.type === 'childList') {
+              const hasElementChange = [...record.addedNodes, ...record.removedNodes].some(
+                (node) => node.nodeType === 1,
+              )
+              if (!hasElementChange) continue
+              domElementsChanged = true
+              relevant = true
+            } else {
+              relevant = true
+            }
+          }
+          if (!relevant) return
+          if (domElementsChanged) refreshElementObservers()
           scheduleMeasure()
         })
       : undefined
@@ -505,16 +548,28 @@ export const PartyChatOverlay = ({
         childList: true,
         subtree: true,
         attributes: true,
-        attributeFilter: ['style', 'class', 'data-party-chat-open', 'data-dragging'],
+        attributeFilter: ['class', 'hidden', 'data-party-chat-open', 'data-dragging', 'data-active'],
       })
     }
+
+    const onOpacityTransition = (event: Event) => {
+      if (!('propertyName' in event) || (event as TransitionEvent).propertyName !== 'opacity') return
+      const ownOverlay = overlayRef.current
+      if (ownOverlay && event.target instanceof Node && ownOverlay.contains(event.target)) return
+      scheduleMeasure()
+    }
+    mutationRoot?.addEventListener('transitionstart', onOpacityTransition, { passive: true })
+    mutationRoot?.addEventListener('transitionend', onOpacityTransition, { passive: true })
 
     return () => {
       if (rafId !== 0) cancelAnimationFrame(rafId)
       window.removeEventListener('resize', scheduleMeasure)
       window.removeEventListener('scroll', scheduleMeasure)
+      mutationRoot?.removeEventListener('transitionstart', onOpacityTransition)
+      mutationRoot?.removeEventListener('transitionend', onOpacityTransition)
       offFullscreen()
       resizeObserver?.disconnect()
+      captionStyleObserver?.disconnect()
       mutationObserver?.disconnect()
     }
   }, [

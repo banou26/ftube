@@ -189,6 +189,46 @@ test('shows overlays across scrolled viewport, navigation, miniplayer, and fulls
     overlapsBar: false,
     overlapsActions: false,
   })
+
+  // Faded-out controls stop blocking bottom space and reclaim avoidance when controls fade back in.
+  await page.getByRole('button', { name: 'Party chat', exact: true }).click()
+  const fsPanel = page.getByRole('region', { name: 'Party chat' })
+  await fsPanel.getByRole('button', { name: 'Chat settings', exact: true }).click()
+  const fsDialog = fsPanel.getByRole('dialog', { name: 'Chat settings' })
+  await fsDialog.getByRole('group', { name: 'Overlay vertical position' }).getByRole('button', { name: 'Bottom', exact: true }).click()
+  await fsDialog.getByRole('group', { name: 'Overlay horizontal alignment' }).getByRole('button', { name: 'Left', exact: true }).click()
+  await fsPanel.getByRole('button', { name: 'Close chat', exact: true }).click()
+  await page.evaluate(() => {
+    window.__partyOverScreenHarness?.emitPeerChat('guest-b', 'Fullscreen bar check', { name: 'Carol' })
+  })
+  const barCheckItem = partyOverlay(page).locator('[data-overlay-item]', { hasText: 'Fullscreen bar check' })
+  await expect(barCheckItem).toHaveCount(1)
+  await expect.poll(() => page.evaluate(() => {
+    const bar = document.querySelector('[data-player-surface] .bar')!.getBoundingClientRect()
+    const item = Array.from(document.querySelectorAll('[data-overlay-source="party"] [data-overlay-item]')).pop()!.getBoundingClientRect()
+    return item.bottom <= bar.top + 1
+  })).toBe(true)
+
+  await page.evaluate(() => window.__partyOverScreenHarness?.setControlsVisible(false))
+  await expect.poll(() => page.evaluate(() =>
+    parseFloat(getComputedStyle(document.querySelector('[data-player-surface] .bar')!.parentElement!).opacity),
+  )).toBe(0)
+  await expect.poll(() => page.evaluate(() => {
+    const bar = document.querySelector('[data-player-surface] .bar')!.getBoundingClientRect()
+    const item = Array.from(document.querySelectorAll('[data-overlay-source="party"] [data-overlay-item]')).pop()!.getBoundingClientRect()
+    return item.bottom > bar.top + 1 && item.bottom <= window.innerHeight
+  })).toBe(true)
+
+  await page.evaluate(() => window.__partyOverScreenHarness?.setControlsVisible(true))
+  await expect.poll(() => page.evaluate(() =>
+    parseFloat(getComputedStyle(document.querySelector('[data-player-surface] .bar')!.parentElement!).opacity),
+  )).toBe(1)
+  await expect.poll(() => page.evaluate(() => {
+    const bar = document.querySelector('[data-player-surface] .bar')!.getBoundingClientRect()
+    const item = Array.from(document.querySelectorAll('[data-overlay-source="party"] [data-overlay-item]')).pop()!.getBoundingClientRect()
+    return item.bottom <= bar.top + 1
+  })).toBe(true)
+
   await page.evaluate(() => window.__partyOverScreenHarness?.exitFullscreen())
 })
 
@@ -229,6 +269,8 @@ test('supports all Chat settings, static/reduced-motion animation suppression, p
 
   const previewItem = partyOverlay(page).locator('[data-overlay-preview="true"]')
   await expect(previewItem).toBeVisible()
+  await expect(previewItem).toContainText('Preview')
+  await expect(dialog).toHaveAttribute('aria-modal', 'true')
   await expect(partyOverlay(page)).toHaveAttribute('data-overlay-position', 'bottom')
   await expect(partyOverlay(page)).toHaveAttribute('data-overlay-align', 'center')
   await expect(partyOverlay(page)).toHaveAttribute('data-overlay-motion', 'pop')
@@ -240,6 +282,15 @@ test('supports all Chat settings, static/reduced-motion animation suppression, p
   await dialog.getByRole('group', { name: 'Overlay motion' }).getByRole('button', { name: 'Static', exact: true }).click()
   await expect(previewItem).toHaveCSS('animation-name', 'none')
   await expect(previewItem).toHaveCount(0, { timeout: 5_000 })
+
+  // Escape closes Chat settings even if focus moved to a header button, leaving Party chat open.
+  await panel.getByRole('button', { name: 'Over-screen messages', exact: true }).focus()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(panel).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Chat settings', exact: true })).toBeFocused()
+  await panel.getByRole('button', { name: 'Chat settings', exact: true }).click()
+  await expect(dialog).toBeVisible()
 
   // Verify live chat settings stay completely untouched and independent.
   await page.evaluate(() => window.__partyOverScreenHarness?.setLiveChatOverScreenEnabled(true))
