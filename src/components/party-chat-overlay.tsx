@@ -103,13 +103,13 @@ export const PartyChatOverlay = ({
   if (!activeParty) return null
 
   return (
-      <OverScreenOverlay
-        settings={settings.overScreen}
-        event={overlayEvent}
-        resetSeq={resetSeq}
-        previewActive={previewActive}
-        source='party'
-      />
+    <OverScreenOverlay
+      settings={settings.overScreen}
+      event={overlayEvent}
+      resetSeq={resetSeq}
+      previewActive={previewActive}
+      source='party'
+    />
   )
 }
 

@@ -583,7 +583,7 @@ export const OverScreenOverlay = (
     contained || typeof document === 'undefined' ? null : (getFullscreenElement() ?? document.body),
   )
   const itemSeqRef = useRef(0)
-  const laneIdxRef = useRef(0)
+  const liveItemsRef = useRef<ActiveOverlayItem[]>([])
   const lastSpawnAtRef = useRef<number | undefined>(undefined)
   const lastCommandAtRef = useRef<number | undefined>(undefined)
   const lastEventSeqRef = useRef<number>(0)
@@ -607,9 +607,16 @@ export const OverScreenOverlay = (
   const prevEnabledRef = useRef(settings.enabled)
   const prevPausedRef = useRef(paused)
 
+  const setTrackedLiveItems = (updater: (current: ActiveOverlayItem[]) => ActiveOverlayItem[]) => {
+    const next = updater(liveItemsRef.current)
+    liveItemsRef.current = next
+    setLiveItems(next)
+  }
+
   const clearLiveItems = () => {
     for (const timer of timersRef.current.values()) clearTimeout(timer)
     timersRef.current.clear()
+    liveItemsRef.current = []
     setLiveItems([])
   }
 
@@ -636,16 +643,14 @@ export const OverScreenOverlay = (
     prevEnabledRef.current = settings.enabled
     prevPausedRef.current = paused
     if (turnedOff || becamePaused) {
-      for (const timer of timersRef.current.values()) clearTimeout(timer)
-      timersRef.current.clear()
-      setLiveItems([])
+      clearLiveItems()
       lastSpawnAtRef.current = undefined
     }
   }, [settings.enabled, paused])
 
   const appendItems = (spawned: ActiveOverlayItem[]) => {
     if (spawned.length === 0) return
-    setLiveItems((current) => {
+    setTrackedLiveItems((current) => {
       const combined = [...current, ...spawned]
       const excess = combined.length - settingsRef.current.maxOnScreen
       if (excess <= 0) return combined
@@ -668,7 +673,7 @@ export const OverScreenOverlay = (
     if (event.removedIds.length > 0 || event.removedAuthorIds.length > 0) {
       const removedIds = new Set(event.removedIds)
       const removedAuthors = new Set(event.removedAuthorIds)
-      setLiveItems((current) =>
+      setTrackedLiveItems((current) =>
         current.filter((entry) => {
           const drop = removedIds.has(entry.messageId)
             || (entry.authorId !== undefined && removedAuthors.has(entry.authorId))
@@ -689,6 +694,7 @@ export const OverScreenOverlay = (
 
     const isLiveChat = sourceRef.current === 'live-chat'
     const applyFilters = isLiveChat || sourceRef.current === 'party'
+    const usedLanes = new Set(liveItemsRef.current.map((entry) => entry.laneIndex))
     const spawned: ActiveOverlayItem[] = []
     for (const row of event.items) {
       const now = Date.now()
@@ -709,13 +715,15 @@ export const OverScreenOverlay = (
       }
       lastSpawnAtRef.current = now
       const key = ++itemSeqRef.current
-      const laneIndex = laneIdxRef.current++
+      let laneIndex = 0
+      while (usedLanes.has(laneIndex)) laneIndex += 1
+      usedLanes.add(laneIndex)
       const item = buildItemFromRow(row, activeSettings, key, laneIndex, false)
       spawned.push(item)
 
       const timer = setTimeout(() => {
         timersRef.current.delete(key)
-        setLiveItems((current) => current.filter((entry) => entry.key !== key))
+        setTrackedLiveItems((current) => current.filter((entry) => entry.key !== key))
       }, item.durationMs)
       timersRef.current.set(key, timer)
     }
@@ -786,29 +794,59 @@ export const OverScreenOverlay = (
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => measureStage()) : undefined
     let observedSurface: HTMLElement | undefined
     let mutationObserver: MutationObserver | undefined
+    let parentObserver: MutationObserver | undefined
+
+    const watchForSurface = () => {
+      if (mutationObserver || typeof MutationObserver === 'undefined' || !document.body) return
+      mutationObserver = new MutationObserver((records) => {
+        for (const record of records) {
+          const targetEl = record.target instanceof Element ? record.target : record.target.parentElement
+          if (targetEl?.closest('.live-chat, [data-over-screen-overlay="true"]')) continue
+          for (const node of record.addedNodes) {
+            if (!(node instanceof Element)) continue
+            if (node.matches('[data-player-surface]') || node.querySelector('[data-player-surface]')) {
+              measureStage()
+              return
+            }
+          }
+        }
+      })
+      mutationObserver.observe(document.body, { childList: true, subtree: true })
+    }
 
     const measureStage = () => {
+      if (observedSurface && !observedSurface.isConnected) {
+        observer?.disconnect()
+        parentObserver?.disconnect()
+        parentObserver = undefined
+        observedSurface = undefined
+      }
       const { stageRect: next, surface } = findAnchoredPlayerRect()
-      if (surface && surface !== observedSurface && observer) {
-        observer.disconnect()
-        observer.observe(surface)
+      if (surface && surface !== observedSurface) {
+        observer?.disconnect()
+        observer?.observe(surface)
+        parentObserver?.disconnect()
+        parentObserver = undefined
+        if (typeof MutationObserver !== 'undefined' && surface.parentElement) {
+          parentObserver = new MutationObserver(measureStage)
+          parentObserver.observe(surface.parentElement, { childList: true })
+        }
         observedSurface = surface
         mutationObserver?.disconnect()
         mutationObserver = undefined
+      } else if (!observedSurface) {
+        watchForSurface()
       }
       setStageRect((prev) => (sameStageRect(prev, next) ? prev : next))
     }
 
     measureStage()
-    if (!observedSurface && typeof MutationObserver !== 'undefined' && document.body) {
-      mutationObserver = new MutationObserver(measureStage)
-      mutationObserver.observe(document.body, { childList: true, subtree: true })
-    }
     window.addEventListener('scroll', measureStage, { capture: true, passive: true })
     window.addEventListener('resize', measureStage, { passive: true })
     return () => {
       observer?.disconnect()
       mutationObserver?.disconnect()
+      parentObserver?.disconnect()
       window.removeEventListener('scroll', measureStage, { capture: true })
       window.removeEventListener('resize', measureStage)
     }
@@ -1001,7 +1039,7 @@ export const OverScreenOverlay = (
                           referrerpolicy='no-referrer'
                           onError={() => {
                             if (item.isPreview && previewActive) return
-                            setLiveItems((current) =>
+                            setTrackedLiveItems((current) =>
                               current.map((entry) => entry.key === item.key ? { ...entry, authorAvatar: undefined } : entry),
                             )
                           }}

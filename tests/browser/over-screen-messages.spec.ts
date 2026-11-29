@@ -968,4 +968,38 @@ test('positions overlay messages across top/bottom and left/center/right, avoids
     }))
     expect(panelMetrics.scrollWidth).toBeLessThanOrEqual(panelMetrics.clientWidth + 2)
   }
+
+  // Pushing 25 live messages with Left alignment keeps the 25th message aligned left rather than drifting right.
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await stage.scrollIntoViewIfNeeded()
+  await panel.getByRole('button', { name: 'Stop preview', exact: true }).click()
+  await verticalGroup.getByRole('button', { name: 'Top', exact: true }).click()
+  await horizontalGroup.getByRole('button', { name: 'Left', exact: true }).click()
+  await panel.getByLabel('Enable over-screen messages', { exact: true }).check()
+  const slowSlider = panel.getByLabel('Minimum time between messages', { exact: true })
+  await slowSlider.fill('0')
+  await slowSlider.dispatchEvent('input')
+  await page.keyboard.press('Escape')
+
+  await page.evaluate(() => {
+    for (let i = 1; i <= 25; i += 1) {
+      window.__liveChatHarness?.pushPage({
+        items: [{
+          id: `high-lane-msg-${i}`,
+          kind: 'TEXT',
+          text: `Msg ${i}`,
+          runs: [{ text: `Msg ${i}` }],
+          author: { id: `UC-${i}`, name: `User ${i}`, handle: `@user${i}` },
+        }],
+      })
+    }
+  })
+
+  const lastMsg = overlay.locator('[data-overlay-item="high-lane-msg-25"]')
+  await expect(lastMsg).toBeVisible()
+  const desktopStageBox = await stage.boundingBox()
+  const lastMsgBox = await lastMsg.boundingBox()
+  expect(desktopStageBox).not.toBeNull()
+  expect(lastMsgBox).not.toBeNull()
+  expect(lastMsgBox!.x).toBeLessThan(desktopStageBox!.x + desktopStageBox!.width / 2)
 })

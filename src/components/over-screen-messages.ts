@@ -778,22 +778,26 @@ export const computeOverlayItemPlacement = ({
 
   let desiredLeft: number
   const lateralStep = Math.max(safeItemWidth + 16, Math.round(slackX * 0.28))
+  const maxSideCols = slackX > 0 ? Math.max(1, Math.min(2, 1 + Math.floor(slackX / lateralStep))) : 1
   if (horizontalAlign === 'left') {
-    const shift = cycle > 0 ? Math.min(slackX, cycle * lateralStep) : 0
-    desiredLeft = minLeft + shift
+    const col = cycle % maxSideCols
+    desiredLeft = minLeft + col * lateralStep
   } else if (horizontalAlign === 'right') {
-    const shift = cycle > 0 ? Math.min(slackX, cycle * lateralStep) : 0
-    desiredLeft = maxLeft - shift
+    const col = cycle % maxSideCols
+    desiredLeft = maxLeft - col * lateralStep
   } else if (isScroll) {
     desiredLeft = centered
   } else {
     const rowJitter = CENTER_ROW_JITTER[rowSlot % CENTER_ROW_JITTER.length] ?? 0
     const baseCenter = centered + rowJitter * slackX
-    if (cycle === 0) {
+    const maxCenterSteps = slackX > 0 ? Math.floor((slackX / 2) / lateralStep) : 0
+    const centerCols = 1 + 2 * maxCenterSteps
+    const col = cycle % centerCols
+    if (col === 0) {
       desiredLeft = baseCenter
     } else {
-      const preferLeft = rowJitter >= 0 ? (cycle % 2 === 1) : (cycle % 2 === 0)
-      const tier = Math.ceil(cycle / 2)
+      const preferLeft = rowJitter >= 0 ? (col % 2 === 1) : (col % 2 === 0)
+      const tier = Math.ceil(col / 2)
       const shift = tier * lateralStep
       const leftCandidate = baseCenter - shift
       const rightCandidate = baseCenter + shift

@@ -496,5 +496,32 @@ describe('over-screen live chat messages', () => {
         }
       }
     }
+
+    // High lane indices wrap cleanly within bounded columns and never stick permanently at the far edge.
+    const stageLefts = (horizontalAlign: 'left' | 'center' | 'right', indices: number[]) =>
+      indices.map((laneIndex) =>
+        computeOverlayItemPlacement({
+          containerWidth: 960,
+          containerHeight: 540,
+          itemWidth: 200,
+          itemHeight: 44,
+          laneIndex,
+          verticalPosition: 'top',
+          horizontalAlign,
+          keepClearOfSubtitles: true,
+        }).leftPx)
+
+    const leftHigh = stageLefts('left', [0, 5, 20, 25, 100, 105])
+    expect(leftHigh.every((left) => left < 480)).toBe(true)
+    expect(leftHigh[2]).toBe(12)
+    expect(leftHigh[4]).toBe(12)
+
+    const rightHigh = stageLefts('right', [0, 5, 20, 25, 100, 105])
+    expect(rightHigh.every((left) => left + 200 > 480)).toBe(true)
+    expect(rightHigh[2]).toBe(748)
+    expect(rightHigh[4]).toBe(748)
+
+    const centerHigh = stageLefts('center', [0, 5, 10, 15, 100, 105])
+    expect(centerHigh).toEqual([380, 164, 596, 380, 596, 380])
   })
 })
