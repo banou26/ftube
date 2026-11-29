@@ -1149,7 +1149,7 @@ const VideoPlayer = (
     return bindShortsMiniplayerWheel(surface, {
       onStep: (delta) => latest.current.onStepShort?.(delta),
       shouldIgnore: (event) =>
-        event.target instanceof Element && Boolean(event.target.closest('.mini-volume, .scrubber')),
+        event.target instanceof Element && Boolean(event.target.closest('.mini-volume, .scrubber, .shorts-scrubber, [data-shorts-progress]')),
     })
   }, [docked, inDocumentPip, isShort, compact, Boolean(onStepShort)])
 
@@ -1515,7 +1515,7 @@ const VideoPlayer = (
         lastTouchAtRef.current = Date.now()
         activeAtPressRef.current = active
         touchMiniAtPressRef.current = touchMiniControls
-        if (docked && !compact && event.target instanceof Element && event.target.closest('[data-miniplayer-controls], [data-miniplayer-corners]')) {
+        if (docked && !compact && event.target instanceof Element && event.target.closest('[data-miniplayer-controls], [data-miniplayer-corners], [data-shorts-progress]')) {
           revealTouchMiniControls()
         }
       }}
@@ -1573,7 +1573,7 @@ const VideoPlayer = (
         touchGestureRef.current = true
         lastPointerTypeRef.current = 'touch'
         lastTouchAtRef.current = now
-        if (docked && !compact && event.target instanceof Element && event.target.closest('[data-miniplayer-controls], [data-miniplayer-corners]')) {
+        if (docked && !compact && event.target instanceof Element && event.target.closest('[data-miniplayer-controls], [data-miniplayer-corners], [data-shorts-progress]')) {
           revealTouchMiniControls()
         } else if (
           active
@@ -1710,6 +1710,7 @@ const VideoPlayer = (
         ? (
           <MiniplayerControls
             video={video && !status && !refusal ? video : undefined}
+            videoId={videoId}
             state={state}
             isLive={isLive}
             revealed={touchMiniControls}

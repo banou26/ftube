@@ -253,29 +253,29 @@ const style = css`
   &.short .mini-volume {
     bottom: 1.8rem;
   }
+`
 
-  .shorts-scrubber {
-    position: absolute;
-    inset: auto 0 0 0;
-    height: 1.6rem;
-    display: flex;
-    align-items: flex-end;
-    cursor: pointer;
-    touch-action: none;
-    pointer-events: auto;
-    z-index: 2;
-  }
+const shortsProgressStyle = css`
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 1.6rem;
+  display: flex;
+  align-items: flex-end;
+  cursor: pointer;
+  touch-action: none;
+  pointer-events: auto;
+  z-index: 3;
 
-  .shorts-scrubber:focus-visible {
+  &:focus-visible {
     outline: none;
   }
 
-  .shorts-scrubber:focus-visible .track {
+  &:focus-visible .track {
     outline: 2px solid var(--accent-focus, #3ea6ff);
     outline-offset: 2px;
   }
 
-  .shorts-scrubber .track {
+  .track {
     position: relative;
     width: 100%;
     height: 0.3rem;
@@ -283,24 +283,24 @@ const style = css`
     transition: height 0.1s ease;
   }
 
-  .shorts-scrubber:hover .track,
-  .shorts-scrubber.scrubbing .track,
-  .shorts-scrubber:focus-visible .track {
+  &:hover .track,
+  &.scrubbing .track,
+  &:focus-visible .track {
     height: 0.5rem;
   }
 
-  .shorts-scrubber .fill {
+  .fill {
     position: relative;
     height: 100%;
     background: var(--brand-red);
     transition: width 80ms linear;
   }
 
-  .shorts-scrubber.scrubbing .fill {
+  &.scrubbing .fill {
     transition: none;
   }
 
-  .shorts-scrubber .knob {
+  .knob {
     position: absolute;
     top: 50%;
     transform: translate(-50%, -50%) scale(0);
@@ -308,18 +308,18 @@ const style = css`
     transition: left 80ms linear, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  .shorts-scrubber:hover .knob,
-  .shorts-scrubber.scrubbing .knob,
-  .shorts-scrubber:focus-visible .knob {
+  &:hover .knob,
+  &.scrubbing .knob,
+  &:focus-visible .knob {
     transform: translate(-50%, -50%) scale(1);
   }
 
-  .shorts-scrubber.scrubbing .knob {
+  &.scrubbing .knob {
     transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  .shorts-scrubber .knob[data-seek-handle='emoji'],
-  .shorts-scrubber .knob[data-seek-handle='icon'] {
+  .knob[data-seek-handle='emoji'],
+  .knob[data-seek-handle='icon'] {
     top: auto;
     bottom: 0.35rem;
     transform: translateX(-50%) scale(1);
@@ -327,24 +327,24 @@ const style = css`
     transition: left 80ms linear, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  .shorts-scrubber:hover .knob[data-seek-handle='emoji'],
-  .shorts-scrubber.scrubbing .knob[data-seek-handle='emoji'],
-  .shorts-scrubber:focus-visible .knob[data-seek-handle='emoji'],
-  .shorts-scrubber:hover .knob[data-seek-handle='icon'],
-  .shorts-scrubber.scrubbing .knob[data-seek-handle='icon'],
-  .shorts-scrubber:focus-visible .knob[data-seek-handle='icon'] {
+  &:hover .knob[data-seek-handle='emoji'],
+  &.scrubbing .knob[data-seek-handle='emoji'],
+  &:focus-visible .knob[data-seek-handle='emoji'],
+  &:hover .knob[data-seek-handle='icon'],
+  &.scrubbing .knob[data-seek-handle='icon'],
+  &:focus-visible .knob[data-seek-handle='icon'] {
     transform: translateX(-50%) scale(1.15);
   }
 
-  .shorts-scrubber.scrubbing .knob[data-seek-handle='emoji'],
-  .shorts-scrubber.scrubbing .knob[data-seek-handle='icon'] {
+  &.scrubbing .knob[data-seek-handle='emoji'],
+  &.scrubbing .knob[data-seek-handle='icon'] {
     transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .shorts-scrubber .track,
-    .shorts-scrubber .fill,
-    .shorts-scrubber .knob {
+    .track,
+    .fill,
+    .knob {
       transition: none;
     }
   }
@@ -448,6 +448,7 @@ export const MiniplayerCorners = ({
  */
 export const MiniplayerControls = ({
   video,
+  videoId,
   state,
   isLive,
   revealed = false,
@@ -469,6 +470,7 @@ export const MiniplayerControls = ({
   onUserPause,
 }: {
   video?: HTMLVideoElement
+  videoId?: string
   state: PlayerState
   isLive: boolean
   revealed?: boolean
@@ -495,14 +497,40 @@ export const MiniplayerControls = ({
   const [nativePip, setNativePip] = useState(false)
   const [nativePipSupported, setNativePipSupported] = useState(false)
   const seekHandle = useSetting('seekHandle')
+  const scrubberRef = useRef<HTMLDivElement>(null)
+  const activePointerIdRef = useRef<number | undefined>(undefined)
   const stopDragRef = useRef<(() => void) | undefined>(undefined)
   const hostWindowRef = useRef<Window>(typeof window === 'undefined' ? (undefined as unknown as Window) : window)
   if (video?.ownerDocument.defaultView) hostWindowRef.current = video.ownerDocument.defaultView
 
-  useEffect(() => {
+  const resetScrub = useCallback(() => {
+    const pointerId = activePointerIdRef.current
+    const target = scrubberRef.current
+    if (pointerId !== undefined && target?.hasPointerCapture?.(pointerId)) {
+      try {
+        target.releasePointerCapture(pointerId)
+      } catch {
+        // Ignore if capture is already released or element detached.
+      }
+    }
+    activePointerIdRef.current = undefined
     setScrubbing(false)
     setScrubTime(undefined)
-  }, [video])
+  }, [])
+
+  useEffect(() => {
+    resetScrub()
+  }, [video, videoId, resetScrub])
+
+  useEffect(() => {
+    if (!video) return
+    video.addEventListener('emptied', resetScrub)
+    video.addEventListener('loadstart', resetScrub)
+    return () => {
+      video.removeEventListener('emptied', resetScrub)
+      video.removeEventListener('loadstart', resetScrub)
+    }
+  }, [video, resetScrub])
 
   useEffect(() => {
     if (!video) {
@@ -578,21 +606,29 @@ export const MiniplayerControls = ({
 
   const finishScrub = (event: TargetedPointerEvent<HTMLDivElement>) => {
     const target = event.currentTarget
-    if (target.hasPointerCapture?.(event.pointerId)) target.releasePointerCapture(event.pointerId)
-    setScrubbing(false)
-    setScrubTime(undefined)
+    if (target.hasPointerCapture?.(event.pointerId)) {
+      try {
+        target.releasePointerCapture(event.pointerId)
+      } catch {
+        // Ignore if capture was already released.
+      }
+    }
+    resetScrub()
   }
 
   const onShortProgressKeyDown = (event: TargetedKeyboardEvent<HTMLDivElement>) => {
     if (!(duration > 0)) return
+    const baseTime = scrubbing && scrubTime !== undefined
+      ? scrubTime
+      : (video && Number.isFinite(video.currentTime) ? video.currentTime : currentTime)
     if (event.key === 'ArrowLeft') {
       event.preventDefault()
       event.stopPropagation()
-      seekToTime(displayTime - 5)
+      seekToTime(baseTime - 5)
     } else if (event.key === 'ArrowRight') {
       event.preventDefault()
       event.stopPropagation()
-      seekToTime(displayTime + 5)
+      seekToTime(baseTime + 5)
     } else if (event.key === 'Home') {
       event.preventDefault()
       event.stopPropagation()
@@ -636,121 +672,126 @@ export const MiniplayerControls = ({
     : undefined
 
   return (
-    <div css={style} className={classes} data-miniplayer-controls>
-      <button type='button' className='expand' aria-label='Expand' aria-keyshortcuts='i' onClick={onExpand}>
-        <ExpandIcon />
-      </button>
-      {isShort
-        ? (
-          <div className='top-actions'>
-            <button
-              type='button'
-              className='top-btn autoplay-switch'
-              role='switch'
-              aria-label='Autoplay'
-              aria-checked={shortsAutoplay}
-              title={shortsAutoplay ? 'Autoplay is on' : 'Autoplay is off'}
-              onClick={() => onShortsAutoplay?.(!shortsAutoplay)}
-            >
-              <span className='autoplay-track'>
-                <span className='autoplay-knob'>
-                  {shortsAutoplay ? <Play size={9} fill='currentColor' strokeWidth={0} /> : <Pause size={9} fill='currentColor' strokeWidth={0} />}
+    <>
+      <div css={style} className={classes} data-miniplayer-controls>
+        <button type='button' className='expand' aria-label='Expand' aria-keyshortcuts='i' onClick={onExpand}>
+          <ExpandIcon />
+        </button>
+        {isShort
+          ? (
+            <div className='top-actions'>
+              <button
+                type='button'
+                className='top-btn autoplay-switch'
+                role='switch'
+                aria-label='Autoplay'
+                aria-checked={shortsAutoplay}
+                title={shortsAutoplay ? 'Autoplay is on' : 'Autoplay is off'}
+                onClick={() => onShortsAutoplay?.(!shortsAutoplay)}
+              >
+                <span className='autoplay-track'>
+                  <span className='autoplay-knob'>
+                    {shortsAutoplay ? <Play size={9} fill='currentColor' strokeWidth={0} /> : <Pause size={9} fill='currentColor' strokeWidth={0} />}
+                  </span>
                 </span>
-              </span>
-            </button>
-            {hasCaptions && onToggleCaption
-              ? (() => {
-                  const cc = captionControlCopy(captionEnabled)
-                  return (
-                    <button
-                      type='button'
-                      className='top-btn caption-toggle'
-                      aria-label={cc.label}
-                      aria-pressed={captionEnabled}
-                      aria-keyshortcuts={cc.shortcut}
-                      title={cc.title}
-                      onClick={onToggleCaption}
-                    >
-                      {captionEnabled ? <Captions size={20} strokeWidth={2} /> : <CaptionsOff size={20} strokeWidth={2} />}
-                    </button>
-                  )
-                })()
-              : undefined}
-            {pipAvailable
-              ? (
-                <button
-                  type='button'
-                  className='top-btn pip-toggle'
-                  aria-label={pipActive ? 'Exit picture in picture' : 'Picture in picture'}
-                  aria-pressed={pipActive}
-                  title={pipActive ? 'Exit picture in picture' : 'Picture in picture'}
-                  onClick={togglePip}
-                >
-                  <PictureInPicture2 size={20} strokeWidth={2} />
-                </button>
-              )
-              : undefined}
-          </div>
-        )
-        : undefined}
-      <button type='button' className='close' aria-label='Close miniplayer' onClick={closePlayer}>
-        <X size={24} strokeWidth={2} />
-      </button>
-      {isShort
-        ? (
-          <div className='shorts-transport'>
-            <button
-              type='button'
-              className='short-nav short-prev'
-              aria-label='Previous short'
-              title='Previous short'
-              disabled={!hasPreviousShort}
-              onClick={onPreviousShort}
-            >
-              <ChevronUp size={22} strokeWidth={2} />
-            </button>
-            {playButton}
-            <button
-              type='button'
-              className='short-nav short-next'
-              aria-label='Next short'
-              title='Next short'
-              disabled={!hasNextShort}
-              onClick={onNextShort}
-            >
-              <ChevronDown size={22} strokeWidth={2} />
-            </button>
-          </div>
-        )
-        : playButton}
-      {playing || showShortTimeline
-        ? (
-          <>
-            {/* a live presentation timeline is the stream's own clock, with no duration to show */}
-            {isLive ? undefined : <span className='time'>{clock(displayTime)} / {clock(duration)}</span>}
-            {playing
-              ? (
-                <VolumeControl
-                  video={video}
-                  state={state}
-                  variant='mini'
-                  onAdjustingChange={setAdjustingState}
-                  onWheelVolumeChange={onVolumeChange}
-                />
-              )
-              : undefined}
-          </>
-        )
-        : undefined}
+              </button>
+              {hasCaptions && onToggleCaption
+                ? (() => {
+                    const cc = captionControlCopy(captionEnabled)
+                    return (
+                      <button
+                        type='button'
+                        className='top-btn caption-toggle'
+                        aria-label={cc.label}
+                        aria-pressed={captionEnabled}
+                        aria-keyshortcuts={cc.shortcut}
+                        title={cc.title}
+                        onClick={onToggleCaption}
+                      >
+                        {captionEnabled ? <Captions size={20} strokeWidth={2} /> : <CaptionsOff size={20} strokeWidth={2} />}
+                      </button>
+                    )
+                  })()
+                : undefined}
+              {pipAvailable
+                ? (
+                  <button
+                    type='button'
+                    className='top-btn pip-toggle'
+                    aria-label={pipActive ? 'Exit picture in picture' : 'Picture in picture'}
+                    aria-pressed={pipActive}
+                    title={pipActive ? 'Exit picture in picture' : 'Picture in picture'}
+                    onClick={togglePip}
+                  >
+                    <PictureInPicture2 size={20} strokeWidth={2} />
+                  </button>
+                )
+                : undefined}
+            </div>
+          )
+          : undefined}
+        <button type='button' className='close' aria-label='Close miniplayer' onClick={closePlayer}>
+          <X size={24} strokeWidth={2} />
+        </button>
+        {isShort
+          ? (
+            <div className='shorts-transport'>
+              <button
+                type='button'
+                className='short-nav short-prev'
+                aria-label='Previous short'
+                title='Previous short'
+                disabled={!hasPreviousShort}
+                onClick={onPreviousShort}
+              >
+                <ChevronUp size={22} strokeWidth={2} />
+              </button>
+              {playButton}
+              <button
+                type='button'
+                className='short-nav short-next'
+                aria-label='Next short'
+                title='Next short'
+                disabled={!hasNextShort}
+                onClick={onNextShort}
+              >
+                <ChevronDown size={22} strokeWidth={2} />
+              </button>
+            </div>
+          )
+          : playButton}
+        {playing || showShortTimeline
+          ? (
+            <>
+              {/* a live presentation timeline is the stream's own clock, with no duration to show */}
+              {isLive ? undefined : <span className='time'>{clock(displayTime)} / {clock(duration)}</span>}
+              {playing
+                ? (
+                  <VolumeControl
+                    video={video}
+                    state={state}
+                    variant='mini'
+                    onAdjustingChange={setAdjustingState}
+                    onWheelVolumeChange={onVolumeChange}
+                  />
+                )
+                : undefined}
+            </>
+          )
+          : undefined}
+      </div>
       {showShortTimeline
         ? (
           <div
+            ref={scrubberRef}
+            css={shortsProgressStyle}
             className={scrubbing ? 'shorts-scrubber scrubbing' : 'shorts-scrubber'}
             data-shorts-progress='true'
             role='slider'
             tabIndex={duration > 0 ? 0 : -1}
             aria-label='Playback progress'
             aria-orientation='horizontal'
+            aria-disabled={duration > 0 ? undefined : 'true'}
             aria-valuemin={0}
             aria-valuemax={Math.round(duration)}
             aria-valuenow={Math.round(displayTime)}
@@ -761,6 +802,7 @@ export const MiniplayerControls = ({
               if (event.button !== 0 || !(duration > 0)) return
               event.preventDefault()
               event.stopPropagation()
+              activePointerIdRef.current = event.pointerId
               try {
                 event.currentTarget.setPointerCapture(event.pointerId)
               } catch {
@@ -791,6 +833,6 @@ export const MiniplayerControls = ({
           </div>
         )
         : undefined}
-    </div>
+    </>
   )
 }

@@ -394,15 +394,36 @@ test('Shorts Document PiP and Shorts Miniplayer render Shorts-only controls with
   await expect(pipFrame.getByRole('button', { name: 'Exit picture in picture', exact: true })).toBeVisible()
   await expect(pipFrame.getByRole('button', { name: 'Close miniplayer', exact: true })).toBeVisible()
 
-  await pipFrame.locator('[data-player-root]').hover()
+  // Shorts progress bar stays visible even when miniplayer controls overlay is not hovered/faded out.
+  await page.mouse.move(10, 10)
+  await expect.poll(() =>
+    pipFrame.locator('[data-miniplayer-controls]').evaluate(el => parseFloat(getComputedStyle(el).opacity)),
+  ).toBe(0)
   const pipProgress = pipFrame.getByRole('slider', { name: 'Playback progress', exact: true })
   await expect(pipProgress).toBeVisible()
   await expect(pipProgress).toHaveAttribute('data-shorts-progress', 'true')
   await expect(pipProgress).toHaveAttribute('aria-valuemin', '0')
   await expect(pipProgress).toHaveAttribute('aria-valuemax', '120')
+  const unhoveredPipMetrics = await pipProgress.evaluate((el) => {
+    let cur: Element | null = el
+    let visibleChain = true
+    while (cur && !cur.matches('[data-player-root]')) {
+      if (parseFloat(getComputedStyle(cur).opacity) < 0.99) {
+        visibleChain = false
+        break
+      }
+      cur = cur.parentElement
+    }
+    const trackH = el.querySelector('.track')?.getBoundingClientRect().height ?? 0
+    const fillW = el.querySelector('.fill')?.getBoundingClientRect().width ?? 0
+    return { visibleChain, trackH, fillW }
+  })
+  expect(unhoveredPipMetrics.visibleChain).toBe(true)
+  expect(unhoveredPipMetrics.trackH).toBeGreaterThanOrEqual(2)
+  expect(unhoveredPipMetrics.fillW).toBeGreaterThan(0)
+
+  await pipFrame.locator('[data-player-root]').hover()
   await expect(pipFrame.locator('.time')).toContainText('/ 2:00')
-  const initialFillW = await pipProgress.locator('.fill').evaluate(el => el.getBoundingClientRect().width)
-  expect(initialFillW).toBeGreaterThan(0)
 
   // Seeking along the Shorts progress bar updates playback position, clock text, and fill without toggling play/pause.
   const wasPausedBeforeSeek = await pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).paused)
@@ -425,13 +446,35 @@ test('Shorts Document PiP and Shorts Miniplayer render Shorts-only controls with
   expect(soughtFillRatio).toBeGreaterThan(0.4)
   expect(soughtFillRatio).toBeLessThan(0.6)
 
-  // Keyboard ArrowRight / ArrowLeft on the focused slider steps playback time by 5s.
+  // Pointer-capture drag continues seeking when moving vertically outside the bar, without toggling play/pause.
+  const dragBox = await pipProgress.boundingBox()
+  expect(dragBox).not.toBeNull()
+  await page.mouse.move(dragBox!.x + dragBox!.width * 0.25, dragBox!.y + dragBox!.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(dragBox!.x + dragBox!.width * 0.75, dragBox!.y - 40)
+  await page.mouse.up()
+  await expect.poll(() => pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(82)
+  expect(await pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeLessThanOrEqual(98)
+  expect(await pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).paused)).toBe(wasPausedBeforeSeek)
+
+  // Scrolling the mouse wheel over .shorts-scrubber does not step to another Short.
+  await pipProgress.evaluate((el) => {
+    el.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }))
+  })
+  await expect(pipProgress).toHaveAttribute('aria-valuemax', '120')
+
+  // Keyboard ArrowRight / ArrowLeft / End / Home step and jump playback position cleanly.
   await pipProgress.focus()
   const timeBeforeKey = await pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)
   await page.keyboard.press('ArrowRight')
   await expect.poll(() => pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(timeBeforeKey + 4)
   await page.keyboard.press('ArrowLeft')
   await expect.poll(() => pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeLessThanOrEqual(timeBeforeKey + 2)
+  await page.keyboard.press('End')
+  await expect.poll(() => pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(118)
+  expect(await pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeLessThanOrEqual(120)
+  await page.keyboard.press('Home')
+  await expect.poll(() => pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeLessThanOrEqual(2)
 
   // Transparent Previous/Next arrows with >= 40x40 hit box, icon contrast shadow, and focus ring.
   const pipPrev = pipFrame.getByRole('button', { name: 'Previous short', exact: true })
@@ -527,16 +570,51 @@ test('Shorts Document PiP and Shorts Miniplayer render Shorts-only controls with
   await expect(mini.getByRole('slider', { name: 'Seek' })).toHaveCount(0)
   await expect(mini.getByRole('button', { name: 'Settings', exact: true })).toHaveCount(0)
 
+  // Docked Shorts miniplayer keeps progress bar visible when unhovered, seeks cleanly, ignores wheel step, and honors reduced motion.
+  await page.mouse.move(10, 10)
+  await expect.poll(() =>
+    mini.locator('[data-miniplayer-controls]').evaluate(el => parseFloat(getComputedStyle(el).opacity)),
+  ).toBe(0)
+  const miniProgress = mini.getByRole('slider', { name: 'Playback progress', exact: true })
+  await expect(miniProgress).toBeVisible()
+  await expect(miniProgress).toHaveAttribute('aria-valuemax', '45')
+  const unhoveredMiniMetrics = await miniProgress.evaluate((el) => {
+    let cur: Element | null = el
+    let visibleChain = true
+    while (cur && !cur.matches('[data-player-root]')) {
+      if (parseFloat(getComputedStyle(cur).opacity) < 0.99) {
+        visibleChain = false
+        break
+      }
+      cur = cur.parentElement
+    }
+    const trackH = el.querySelector('.track')?.getBoundingClientRect().height ?? 0
+    return { visibleChain, trackH }
+  })
+  expect(unhoveredMiniMetrics.visibleChain).toBe(true)
+  expect(unhoveredMiniMetrics.trackH).toBeGreaterThanOrEqual(2)
+
   const miniBox = await box(mini.locator('video'))
   await page.mouse.move(miniBox.left + miniBox.width / 2, miniBox.top + miniBox.height / 2)
   const miniPrev = mini.getByRole('button', { name: 'Previous short', exact: true })
   const miniNext = mini.getByRole('button', { name: 'Next short', exact: true })
-  const miniProgress = mini.getByRole('slider', { name: 'Playback progress', exact: true })
-  await expect(miniProgress).toBeVisible()
-  await expect(miniProgress).toHaveAttribute('aria-valuemax', '45')
+  const wasMiniPaused = await mini.locator('video').evaluate(el => (el as HTMLVideoElement).paused)
   const miniProgressBox = await box(miniProgress)
   await miniProgress.click({ position: { x: miniProgressBox.width * 0.7, y: miniProgressBox.height / 2 } })
   await expect.poll(() => mini.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(27)
+  expect(await mini.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeLessThanOrEqual(36)
+  expect(await mini.locator('video').evaluate(el => (el as HTMLVideoElement).paused)).toBe(wasMiniPaused)
+
+  await miniProgress.evaluate((el) => {
+    el.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }))
+  })
+  await expect(miniProgress).toHaveAttribute('aria-valuemax', '45')
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect.poll(() =>
+    miniProgress.locator('.fill').evaluate(el => parseFloat(getComputedStyle(el).transitionDuration)),
+  ).toBe(0)
+
   await expect(miniPrev).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await expect(miniNext).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   const prevRect = await box(miniPrev)
