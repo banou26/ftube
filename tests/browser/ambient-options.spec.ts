@@ -215,6 +215,8 @@ test('tracks scene color switches within 100ms without per-frame layout reflows 
     return metrics ? metrics.centerRgb[2] - metrics.centerRgb[0] : 0
   }, { timeout: 10_000 }).toBeGreaterThan(140)
 
+  await expect(host.locator('[data-ambient-bars]')).toHaveAttribute('data-active', 'true')
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   await page.evaluate(() => window.__ambientDynamics!.resetRectCalls())
   await page.waitForTimeout(200)
   const steadyRectCalls = await page.evaluate(() => window.__ambientDynamics!.getRectCalls())
