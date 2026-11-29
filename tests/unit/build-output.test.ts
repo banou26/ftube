@@ -102,23 +102,27 @@ describe('a deploy renames only the files whose code changed', () => {
     )
     expect(mutatedSameName).toEqual([])
 
-    const importMap = importMapOf(files.get('index.html')) ?? {}
-    const jsPreloadEntries: [string, string][] = []
-    const unresolvablePreloadEntries: [string, string][] = []
-    for (const [name, code] of files) {
-      if (!name.endsWith('.js')) continue
-      for (const [, list] of code.matchAll(/m\.f=\[([^\]]+)\]/g)) {
-        if (!list) continue
-        for (const [, dep] of list.matchAll(/["'`](assets\/[^"'`]+)["'`]/g)) {
-          if (!dep) continue
-          if (dep.endsWith('.js')) jsPreloadEntries.push([name, dep])
-          const target = importMap[`/${dep}`]?.slice(1) ?? dep
-          if (!files.has(target)) unresolvablePreloadEntries.push([name, dep])
+    const checkPreloads = (built: Map<string, string>) => {
+      const importMap = importMapOf(built.get('index.html')) ?? {}
+      const jsPreloadEntries: [string, string][] = []
+      const unresolvablePreloadEntries: [string, string][] = []
+      for (const [name, code] of built) {
+        if (!name.endsWith('.js')) continue
+        for (const [, list] of code.matchAll(/m\.f=\[([^\]]+)\]/g)) {
+          if (!list) continue
+          for (const [, dep] of list.matchAll(/["'`](assets\/[^"'`]+)["'`]/g)) {
+            if (!dep) continue
+            if (dep.endsWith('.js')) jsPreloadEntries.push([name, dep])
+            const target = importMap[`/${dep}`]?.slice(1) ?? dep
+            if (!built.has(target)) unresolvablePreloadEntries.push([name, dep])
+          }
         }
       }
+      expect(jsPreloadEntries).toEqual([])
+      expect(unresolvablePreloadEntries).toEqual([])
     }
-    expect(jsPreloadEntries).toEqual([])
-    expect(unresolvablePreloadEntries).toEqual([])
+    checkPreloads(files)
+    checkPreloads(edited)
   }, 120_000)
 
   it('the app and its engine page name one build in their HTML, and no other file carries it', () => {

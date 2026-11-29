@@ -157,12 +157,17 @@ describe('rehashMutatedChunks', () => {
     const encodedHtml = new TextEncoder().encode(
       '<html><head><script type="importmap">{"imports":{"/assets/a-11111111.js":"/assets/a-11111111.js"}}</script></head></html>',
     )
+    const htmlAsset = makeAsset('index.html', encodedHtml)
     const firstPassBundle: MutableBundle = {
       'assets/a-11111111.js': makeChunk({ fileName: 'assets/a-11111111.js', code: mutatedCode }),
-      'index.html': makeAsset('index.html', encodedHtml),
+      'index.html': htmlAsset,
     }
     const firstRename = rehashMutatedChunks(firstPassBundle, new Map([['assets/a-11111111.js', 'old']]))
     const candidateName = firstRename.get('assets/a-11111111.js')!
+    const decodedHtmlMap = JSON.parse(
+      /<script type="importmap">([^<]*)<\/script>/.exec(String(htmlAsset.source))![1]!,
+    ) as { imports: Record<string, string> }
+    expect(decodedHtmlMap.imports['/assets/a-11111111.js']).toBe(`/${candidateName}`)
 
     const collisionBundle: MutableBundle = {
       'assets/a-11111111.js': makeChunk({ fileName: 'assets/a-11111111.js', code: mutatedCode }),
@@ -176,5 +181,18 @@ describe('rehashMutatedChunks', () => {
     expect(fallbackName).toMatch(/^assets\/a-[\w-]{8}\.js$/)
     expect(fallbackName).not.toBe(candidateName)
     expect(fallbackName).not.toBe('assets/a-11111111.js')
+
+    // Avoid colliding with an import-map specifier key even when no file exists at that key in bundle.
+    const keyCollisionBundle: MutableBundle = {
+      'assets/a-11111111.js': makeChunk({ fileName: 'assets/a-11111111.js', code: mutatedCode }),
+      'importmap.json': makeAsset('importmap.json', JSON.stringify({
+        imports: { [`/${candidateName}`]: '/assets/other-EXISTING.js' },
+      })),
+    }
+    const keyCollisionRename = rehashMutatedChunks(keyCollisionBundle, new Map([['assets/a-11111111.js', 'old']]))
+    const safeName = keyCollisionRename.get('assets/a-11111111.js')!
+    expect(safeName).toMatch(/^assets\/a-[\w-]{8}\.js$/)
+    expect(safeName).not.toBe(candidateName)
+    expect(safeName).not.toBe('assets/a-11111111.js')
   })
 })

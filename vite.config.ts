@@ -39,9 +39,10 @@ export default defineConfig({
     outDir: 'build',
     target: 'esnext',
     chunkImportMap: true,
-    // Keep HTML entry modulepreload links while skipping JS-chunk transitive preload arrays (`m.f`). Vite injects
-    // `m.f` in generateBundle after Rolldown hashes filenames, so dynamic-target graph changes mutate importer bytes
-    // under an unchanged immutable URL (or invalidate big chunks like `app` if re-hashed).
+    // Keep HTML entry modulepreload links while skipping JS-chunk transitive preload arrays (`m.f`).
+    // `resolveDependencies` keeps JS chunks (including `app`) from changing bytes when a dynamic target's
+    // transitive chunk graph changes, and `rehashMutatedChunks` deterministically re-hashes any chunk rewritten
+    // during `generateBundle` from its final bytes.
     modulePreload: {
       resolveDependencies: (_filename, deps, { hostType }) => (hostType === 'html' ? deps : []),
     },
@@ -86,8 +87,13 @@ export default defineConfig({
           }],
         },
       },
-      // Re-hash chunks mutated during generateBundle, then drop the standalone importmap.json once HTML and preloads
-      // have read it.
+      nodePolyfills({
+        globals: { Buffer: true, global: true, process: true },
+      }),
+      preact({
+        jsxImportSource: '@emotion/react',
+      }),
+      // Run last so every generateBundle mutation has landed before re-hashing chunks and dropping importmap.json.
       {
         name: 'yt-drop-importmap-file',
         apply: 'build',
@@ -100,12 +106,6 @@ export default defineConfig({
           },
         },
       },
-      nodePolyfills({
-        globals: { Buffer: true, global: true, process: true },
-      }),
-      preact({
-        jsxImportSource: '@emotion/react',
-      }),
     ]
   }),
   resolve: {
