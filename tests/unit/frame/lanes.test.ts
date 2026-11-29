@@ -324,21 +324,35 @@ describe('the catalog lane', () => {
     expect(relayed).toHaveLength(1)
   })
 
-  it('keeps the Accept-Language a call names, as youtubei.js\'s InnerTube calls do', async () => {
+  it('normalizes Accept-Language to English on YouTube metadata endpoints, including when youtubei.js sends *', async () => {
     const relayed: TransportRequest[] = []
     const lane = createCatalogLane({ extFetch: async () => null, relayFetch: async (_url, options) => { relayed.push(options); return transport() } })
     await lane(SEARCH, { method: 'POST', headers: { 'accept-language': '*' }, body: new ArrayBuffer(0) })
-    expect(relayed[0]!.headers).toEqual({ 'accept-language': '*', referer: 'https://www.youtube.com/', origin: 'https://www.youtube.com' })
+    await lane('https://www.youtube.com/sw.js_data', { method: 'GET', headers: { 'Accept-Language': 'fr-FR' } })
+    await lane('https://suggestqueries-clients6.youtube.com/complete/search?q=a', { method: 'GET', headers: {} })
+    expect(relayed[0]!.headers).toEqual({
+      'accept-language': 'en-US,en;q=0.9',
+      referer: 'https://www.youtube.com/',
+      origin: 'https://www.youtube.com',
+    })
+    expect(relayed[1]!.headers).toEqual({
+      'accept-language': 'en-US,en;q=0.9',
+      referer: 'https://www.youtube.com/',
+    })
+    expect(relayed[2]!.headers).toEqual({
+      'accept-language': 'en-US,en;q=0.9',
+      referer: 'https://www.youtube.com/',
+    })
   })
 
-  it('sends a write with www.youtube.com as its origin, which InnerTube needs on a POST', async () => {
+  it('sends a write with www.youtube.com as its origin, which InnerTube needs on a POST, in English on metadata endpoints', async () => {
     const relayed: TransportRequest[] = []
     const lane = createCatalogLane({ extFetch: async () => null, relayFetch: async (_url, options) => { relayed.push(options); return transport() } })
     const body = new TextEncoder().encode(PAYLOAD).buffer as ArrayBuffer
     await lane(SEARCH, { method: 'POST', headers: { 'content-type': 'application/json' }, body })
     expect(relayed[0]).toEqual({
       method: 'POST',
-      headers: { 'content-type': 'application/json', referer: 'https://www.youtube.com/', origin: 'https://www.youtube.com', 'accept-language': 'ja-JP,en-US;q=0.9,en;q=0.8' },
+      headers: { 'content-type': 'application/json', referer: 'https://www.youtube.com/', origin: 'https://www.youtube.com', 'accept-language': 'en-US,en;q=0.9' },
       body,
       redirect: 'follow',
     })
@@ -399,21 +413,24 @@ describe('the session lane, as a brand channel', () => {
 
   const listAccounts = (lane: Lane) => lane(ACCOUNTS_LIST, post())
 
-  it('sends X-Goog-PageId on every InnerTube call, keeping its other headers and body, and on no other request', async () => {
+  it('sends X-Goog-PageId and English Accept-Language on metadata calls while keeping watch and lookalike hosts untouched', async () => {
     const { sent, fetchThroughPage } = fknPage({})
     const lane = createSessionLane(fetchThroughPage, () => {}, BRAND_PAGE_ID)
     const calls: [string, LaneRequest][] = [
       [BROWSE, post()],
-      ['https://www.youtube.com/watch?v=dQw4w9WgXcQ', { method: 'GET', headers: {} }],
-      ['https://www.youtube.com/sw.js_data', { method: 'GET', headers: {} }],
+      ['https://www.youtube.com/watch?v=dQw4w9WgXcQ', { method: 'GET', headers: { 'accept-language': 'fr-FR' } }],
+      ['https://www.youtube.com/sw.js_data', { method: 'GET', headers: { 'Accept-Language': 'fr-FR' } }],
       ['https://www.youtube.com.example/youtubei/v1/browse', post()],
       ['https://suggestqueries-clients6.youtube.com/complete/search?q=a', { method: 'GET', headers: {} }],
     ]
     for (const [url, request] of calls) await lane(url, request)
     expect(sent.map(({ url }) => url)).toEqual(calls.map(([url]) => url))
     expect(sent.map(({ headers }) => headers)).toEqual([
-      { ...SIGNED_IN, 'x-goog-pageid': BRAND_PAGE_ID },
-      ...calls.slice(1).map(([, request]) => request.headers),
+      { ...SIGNED_IN, 'accept-language': 'en-US,en;q=0.9', 'x-goog-pageid': BRAND_PAGE_ID },
+      { 'accept-language': 'fr-FR' },
+      { 'accept-language': 'en-US,en;q=0.9' },
+      SIGNED_IN,
+      { 'accept-language': 'en-US,en;q=0.9' },
     ])
     expect(new TextDecoder().decode(sent[0]!.body)).toBe('{"context":{}}')
   })
@@ -446,7 +463,7 @@ describe('the session lane, as a brand channel', () => {
     expect(await (await listAccounts(lane)).json()).toEqual(own)
     expect(signedOut).not.toHaveBeenCalled()
     expect(store.has(CHANNEL_KEY)).toBe(false)
-    expect(sent[1]).toEqual({ url: ACCOUNTS_LIST, method: 'POST', headers: SIGNED_IN, body: sent[0]!.body })
+    expect(sent[1]).toEqual({ url: ACCOUNTS_LIST, method: 'POST', headers: { ...SIGNED_IN, 'accept-language': 'en-US,en;q=0.9' }, body: sent[0]!.body })
     await lane(BROWSE, post())
     expect(pageIds()).toEqual([BRAND_PAGE_ID, undefined, undefined])
   })

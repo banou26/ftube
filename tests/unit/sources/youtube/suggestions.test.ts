@@ -10,7 +10,7 @@ const LATIN_1 = 'text/javascript; charset=ISO-8859-1'
 
 const latin1 = (text: string) => Uint8Array.from(text, (char) => char.charCodeAt(0))
 
-const sourceAnswering = (body: string | TypeError) => {
+const sourceAnswering = (body: string | TypeError, hl = 'en', gl = 'US') => {
   const asked: string[] = []
   const source = createYoutubeSource({
     fetch: async (input) => {
@@ -18,7 +18,7 @@ const sourceAnswering = (body: string | TypeError) => {
       if (body instanceof TypeError) throw body
       return new Response(latin1(body), { headers: { 'content-type': LATIN_1 } })
     },
-    createClient: async () => ({ session: { logged_in: false, context: { client: { hl: 'en', gl: 'US' } } } }) as never,
+    createClient: async () => ({ session: { logged_in: false, context: { client: { hl, gl } } } }) as never,
   })
   return { source, asked }
 }
@@ -57,6 +57,13 @@ describe('search suggestions', () => {
   it('read an answer in the charset it names', async () => {
     const { source } = sourceAnswering('window.google.ac.h(["beyonc",[["beyoncé",0,[512]]],{"j":"0","k":1}])')
     expect(await source.searchSuggestions('beyonc')).toEqual([{ query: 'beyoncé' }])
+  })
+
+  it('always requests suggestions with hl=en even when session context has a non-English hl', async () => {
+    const { source, asked } = sourceAnswering(taylor, 'fr', 'FR')
+    await source.searchSuggestions('taylor s')
+    const url = new URL(asked[0]!)
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({ hl: 'en', gl: 'FR', q: 'taylor s' })
   })
 
   it('degrade to an empty list rather than failing the header', async () => {

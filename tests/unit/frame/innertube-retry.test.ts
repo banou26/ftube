@@ -11,7 +11,8 @@ const youtube = vi.hoisted(() => ({
   failPlayer: 0,
   pagePlayers: [] as string[],
   failPagePlayer: 0,
-  playerSession: undefined as { cache?: unknown, fetch?: unknown } | undefined,
+  playerSession: undefined as { cache?: unknown, fetch?: unknown, lang?: string } | undefined,
+  createLangs: [] as (string | undefined)[],
   pagePlayerFrom: [] as { cache: unknown, fetch: unknown }[],
 }))
 
@@ -19,7 +20,7 @@ vi.mock('youtubei.js/web', () => {
   // a player marks what it deciphered, so a test can read which one did
   const player = (id: string) => ({ player_id: id, signature_timestamp: 20774, decipher: async (url: string) => `${url}&player=${id}` })
   const context = {
-    client: { visitorData: 'visitor', clientVersion: '2.20261008.00.00', clientName: 'WEB', osName: 'X11', osVersion: '', userAgent: 'agent' },
+    client: { visitorData: 'visitor', clientVersion: '2.20261008.00.00', clientName: 'WEB', hl: 'fr', osName: 'X11', osVersion: '', userAgent: 'agent' },
   }
   const info = {
     playability_status: { status: 'OK' },
@@ -43,12 +44,14 @@ vi.mock('youtubei.js/web', () => {
     Utils: { generateRandomString: () => 'nonce' },
     YT: { VideoInfo: class { constructor() { return info } } },
     Innertube: {
-      create: async (options: { retrieve_player: boolean, cache?: unknown, fetch?: typeof fetch }) => {
+      create: async (options: { retrieve_player: boolean, cache?: unknown, fetch?: typeof fetch, lang?: string }) => {
         const kind = options.retrieve_player ? 'player' : 'catalog'
         youtube.builds.push(kind)
+        youtube.createLangs.push(options.lang)
         if (kind === 'catalog' && youtube.failCatalog-- > 0) throw new TypeError('Failed to fetch')
         if (kind === 'player' && youtube.failPlayer-- > 0) throw new TypeError('Failed to fetch')
         if (kind === 'player') youtube.playerSession = options
+        if (kind === 'catalog') context.client.hl = 'fr'
         // youtubei.js's Actions.execute: a JSON POST to /youtubei/v1<endpoint> through the client's fetch, answered as `data`
         const execute = async (endpoint: string, args: object) => {
           const response = await options.fetch!(`https://www.youtube.com/youtubei/v1${endpoint}?prettyPrint=false&alt=json`, {
@@ -95,6 +98,7 @@ describe('the frame Innertube sessions', () => {
     youtube.pagePlayers = []
     youtube.failPagePlayer = 0
     youtube.playerSession = undefined
+    youtube.createLangs = []
     youtube.pagePlayerFrom = []
     const storage = new Map<string, string>()
     vi.stubGlobal('localStorage', {
@@ -336,5 +340,13 @@ describe('the frame Innertube sessions', () => {
     expect(source.clientInfo.clientName).toBe(1)
     releaseCatalog()
     await settle()
+  })
+
+  it('requests English interface metadata (hl = en) even when upstream session initialization returns another locale', async () => {
+    const { catalogInnertube } = await loadFrame()
+    const client = await catalogInnertube()
+    const context = client.session.context as unknown as { client: { hl?: string } }
+    expect(youtube.createLangs).toEqual(['en'])
+    expect(context.client.hl).toBe('en')
   })
 })

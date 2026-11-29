@@ -13,6 +13,7 @@ import { liveChatToken, parseLiveChatLeaderboard } from './live-chat'
 import { createLiveChatManager } from './live-chat-session'
 import { approximateCount, chatReplayToken, EMOJI_WIDTH, extractRelatedChips, httpsUrl, normalizeChannel, normalizeChannelShelf, normalizeChannelTags, normalizeCommentThread, normalizeCommentView, normalizeFeedChannel, normalizeFeedVideo, normalizeGridPlaylist, normalizeGridShow, normalizeLiveChatMessage, normalizeLockupVideo, normalizeNotification, normalizePlaylistDetails, normalizePlaylistItem, normalizePlaylistLockup, normalizePlaylistLockupItem, normalizeChannelAbout, normalizeCommunityPost, normalizeFeaturedVideo, normalizeSearchCard, normalizeSearchChannel, normalizeSearchShelf, normalizeSearchTopic, normalizeSession, normalizeShortsLockup, normalizeStoreShelf, normalizeTranscript, normalizeVideoDetails, normalizeWatchDescription, normalizeWatchMeta, parseGuideSubscriptions, sortGuideSubscriptions, thumbnail } from './normalize'
 import { base64Bytes, encodeHashtagParams, protoField } from './protobuf'
+import { INTERFACE_LANGUAGE } from '../../engine/accept-language'
 import { readSearchSuggestions, searchSuggestionsUrl } from './suggestions'
 
 type Feed = {
@@ -844,7 +845,7 @@ installPostMembersOnlyParsers()
 
 export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSeed }: YoutubeSourceOptions): Source => {
   installPostMembersOnlyParsers()
-  const client = createClient?.() ?? Innertube.create({ fetch, retrieve_player: false }) as unknown as Promise<YoutubeClient>
+  const client = createClient?.() ?? Innertube.create({ fetch, lang: INTERFACE_LANGUAGE, retrieve_player: false }) as unknown as Promise<YoutubeClient>
   const videoContinuations = createContinuations<SourceVideoPage>()
   const relatedContinuations = createContinuations<SourceVideoPage>()
   const sectionContinuations = createContinuations<SourceSectionedVideoPage>()
@@ -1820,7 +1821,9 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
       if (query.trim() === '') return []
       try {
         const { session } = await client
-        return await readSearchSuggestions(await fetch(searchSuggestionsUrl(query, previousQuery, session.context.client)))
+        return await readSearchSuggestions(
+          await fetch(searchSuggestionsUrl(query, previousQuery, { hl: INTERFACE_LANGUAGE, gl: session.context.client.gl })),
+        )
       } catch {
         return []
       }

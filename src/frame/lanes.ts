@@ -3,7 +3,7 @@ import type { TransportRequest, TransportResponse } from '../engine/protocol'
 
 import type { ExtEgressFetch } from './egress-ports'
 
-import { withLanguage } from '../engine/accept-language'
+import { withInterfaceLanguage, withLanguage } from '../engine/accept-language'
 import { forgetChannel, readChannel } from '../engine/signed-in'
 
 export type DirectReport = (typeof DIRECT_STATES)[number]
@@ -52,6 +52,16 @@ export const laneOf = (url: string, method: string, signedIn: boolean): LaneName
 const isInnertube = (url: string) => {
   try {
     return new URL(url).pathname.startsWith('/youtubei/v1/')
+  } catch {
+    return false
+  }
+}
+
+const isMetadataUrl = (url: string) => {
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'https:' && YOUTUBE_HOST.test(parsed.hostname)
+      && (parsed.pathname.startsWith('/youtubei/') || parsed.pathname === '/sw.js_data' || parsed.pathname === '/complete/search')
   } catch {
     return false
   }
@@ -175,16 +185,18 @@ export const createYoutubeFetch = ({ signedIn, direct, catalog, session, media, 
 /**
  * The catalog lane: the extension's fetch when it is exposed and can make the request, else the FKN relay, whose
  * nonce the egress worker adds (relay-nonce.ts). The referer, and on a write the origin, are www.youtube.com's, as
- * its own pages send them: InnerTube answers a POST with no Origin with a 403. A call that names no Accept-Language
- * asks in the browser's languages (accept-language.ts).
+ * its own pages send them: InnerTube answers a POST with no Origin with a 403. YouTube metadata endpoints request
+ * English so interface copy and dates match FTube's English controls, while watch-page reads still send the browser's
+ * languages (accept-language.ts) so YouTube's caption recommendations match viewer preferences.
  */
 export const createCatalogLane = ({ extFetch, relayFetch }: {
   extFetch: ExtEgressFetch
   relayFetch: (url: string, options: TransportRequest) => Promise<TransportResponse>
 }): Lane => async (url, { method, headers, body }, signal) => {
+  const baseHeaders = { ...headers, referer: `${YOUTUBE_ORIGIN}/`, ...(method === 'GET' || method === 'HEAD' ? {} : { origin: YOUTUBE_ORIGIN }) }
   const options: TransportRequest = {
     method,
-    headers: withLanguage({ ...headers, referer: `${YOUTUBE_ORIGIN}/`, ...(method === 'GET' || method === 'HEAD' ? {} : { origin: YOUTUBE_ORIGIN }) }),
+    headers: isMetadataUrl(url) ? withInterfaceLanguage(baseHeaders) : withLanguage(baseHeaders),
     body: body ?? null,
     redirect: 'follow',
   }
@@ -267,13 +279,15 @@ export const createSessionLane = (fetchThroughPage: PageFetch, onSignedOut: () =
   return async (url, request, signal) => {
     const target = sessionTarget(url)
     const sent = channel !== undefined && readChannel() === channel && asChannel(target) ? channel : undefined
-    let { answer, text } = sent
-      ? await read(target, { ...request, headers: { ...request.headers, 'x-goog-pageid': sent } }, signal)
-      : await read(target, request, signal)
+    const baseHeaders = isMetadataUrl(target) ? withInterfaceLanguage(request.headers) : request.headers
+    const outboundHeaders = sent ? { ...baseHeaders, 'x-goog-pageid': sent } : baseHeaders
+    const outbound = outboundHeaders === request.headers ? request : { ...request, headers: outboundHeaders }
+    let { answer, text } = await read(target, outbound, signal)
     if (text !== undefined && sent) {
       if (LOGGED_OUT.test(text)) {
         drop(sent)
-        ;({ answer, text } = await read(target, request, signal))
+        const retryRequest = baseHeaders === request.headers ? request : { ...request, headers: baseHeaders }
+        ;({ answer, text } = await read(target, retryRequest, signal))
       } else if (selectsOther(text, sent)) {
         drop(sent)
       }

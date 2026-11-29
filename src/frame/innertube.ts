@@ -7,6 +7,7 @@ import { Constants, Innertube, Platform, Player, Types, UniversalCache, Utils, Y
 
 import type { PlaybackFormat } from './protocol'
 
+import { INTERFACE_ACCEPT_LANGUAGE, INTERFACE_LANGUAGE } from '../engine/accept-language'
 import { readChannel } from '../engine/signed-in'
 import { WEB_CLIENT_VERSION } from '../sources/youtube/client-version'
 import { engineAgent } from './agent'
@@ -58,6 +59,7 @@ type InnertubeContext = {
     visitorData: string
     clientVersion: string
     clientName: string
+    hl?: string
     osName: string
     osVersion: string
     userAgent: string
@@ -137,6 +139,7 @@ let resolvedCatalog: Innertube | undefined
 
 export const catalogInnertube = keepOnSuccess(() => Innertube.create({
   fetch: youtubeFetch,
+  lang: INTERFACE_LANGUAGE,
   generate_session_locally: false,
   retrieve_innertube_config: true,
   retrieve_player: false,
@@ -144,6 +147,7 @@ export const catalogInnertube = keepOnSuccess(() => Innertube.create({
   ...(authCookie && { cookie: authCookie }),
 }).then((client) => {
   const context = client.session.context as unknown as InnertubeContext
+  context.client.hl = INTERFACE_LANGUAGE
   // retrieve_innertube_config can hand back a canary/experiment clientVersion; YouTube's public innertube API then rejects EVERY request with FAILED_PRECONDITION.
   const rawVersion = context.client.clientVersion
   if (rawVersion && !/^\d+\.\d{8}\.\d{2}\.\d{2}$/.test(rawVersion)) {
@@ -156,6 +160,7 @@ export const catalogInnertube = keepOnSuccess(() => Innertube.create({
 
 const anonymousInnertube = keepOnSuccess(() => Innertube.create({
   fetch: (input, init) => realm.anonymousFetch(input, init),
+  lang: INTERFACE_LANGUAGE,
   generate_session_locally: true,
   retrieve_innertube_config: false,
   retrieve_player: false,
@@ -177,6 +182,7 @@ const innertube = keepOnSuccess(() => catalogInnertube().then((client) => {
   const context = client.session.context as unknown as InnertubeContext
   return Innertube.create({
     fetch: youtubeFetch,
+    lang: INTERFACE_LANGUAGE,
     generate_session_locally: true,
     retrieve_innertube_config: false,
     retrieve_player: true,
@@ -428,6 +434,7 @@ const fetchPreviewPlayerResponse = async (
       const response = await egressFetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
         method: 'POST',
         headers: {
+          'accept-language': INTERFACE_ACCEPT_LANGUAGE,
           'content-type': 'application/json',
           origin: 'https://www.youtube.com',
           referer: 'https://www.youtube.com/',
