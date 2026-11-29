@@ -13,7 +13,7 @@ import Header from '../../../src/components/header'
 import NotificationsMenu from '../../../src/components/notifications-menu'
 import { INTERFACE_LANGUAGE } from '../../../src/engine/accept-language'
 import { captionControlCopy, startingCaption } from '../../../src/frame/captions'
-import { createCatalogLane, createSessionLane } from '../../../src/frame/lanes'
+import { createCatalogLane, createSessionLane, createYoutubeFetch } from '../../../src/frame/lanes'
 import { createCache } from '../../../src/graphql'
 import FeedSubscriptionsPage from '../../../src/routes/feed-subscriptions'
 import HomePage from '../../../src/routes/home'
@@ -91,11 +91,12 @@ export const mountInterfaceLanguageHarness = async () => {
 
   const capturedSessionHeaders: Record<string, Record<string, string>> = {}
   const sessionLane = createSessionLane(async (url, request) => {
-    capturedSessionHeaders[url] = request.headers
+    const reqHeaders = request.headers ?? {}
+    capturedSessionHeaders[url] = reqHeaders
     const payload = url.includes('/youtubei/') && request.body
       ? JSON.parse(new TextDecoder().decode(request.body)) as { context?: { client?: { hl?: string } } }
       : undefined
-    const isEnglish = payload?.context?.client?.hl === 'en' && request.headers['accept-language'] === 'en-US,en;q=0.9'
+    const isEnglish = payload?.context?.client?.hl === 'en' && reqHeaders['accept-language'] === 'en-US,en;q=0.9'
     return {
       status: 200,
       statusText: 'OK',
@@ -108,7 +109,7 @@ export const mountInterfaceLanguageHarness = async () => {
   const catalogLane = createCatalogLane({
     extFetch: async () => null,
     relayFetch: async (url, options) => {
-      capturedCatalogHeaders[url] = options.headers
+      capturedCatalogHeaders[url] = options.headers ?? {}
       return {
         status: 200,
         statusText: 'OK',
@@ -118,8 +119,17 @@ export const mountInterfaceLanguageHarness = async () => {
     },
   })
 
+  const signedInFetch = createYoutubeFetch({
+    signedIn: true,
+    direct: undefined,
+    catalog: catalogLane,
+    session: sessionLane,
+    media: catalogLane,
+    report: () => {},
+  })
+
   const innertube = await Innertube.create({
-    fetch: sessionLane,
+    fetch: signedInFetch,
     lang: INTERFACE_LANGUAGE,
     generate_session_locally: true,
     retrieve_innertube_config: false,
