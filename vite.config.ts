@@ -6,6 +6,7 @@ import preact from '@preact/preset-vite'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
 
 import { lazyCode } from './src/lazy-code'
+import { rehashMutatedChunks, type MutableBundle } from './src/rehash-mutated-chunks'
 
 const fromRoot = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 
@@ -38,6 +39,12 @@ export default defineConfig({
     outDir: 'build',
     target: 'esnext',
     chunkImportMap: true,
+    // Keep HTML entry modulepreload links while skipping JS-chunk transitive preload arrays (`m.f`). Vite injects
+    // `m.f` in generateBundle after Rolldown hashes filenames, so dynamic-target graph changes mutate importer bytes
+    // under an unchanged immutable URL (or invalidate big chunks like `app` if re-hashed).
+    modulePreload: {
+      resolveDependencies: (_filename, deps, { hostType }) => (hostType === 'html' ? deps : []),
+    },
     rollupOptions: {
       input: {
         app: fromRoot('./index.html'),
@@ -45,41 +52,62 @@ export default defineConfig({
       },
     },
   },
-  plugins: lazyPlugins(() => [
-    { name: 'yt-build', transformIndexHtml: () => [buildTag] },
-    // in the app's own HTML, so the list always names the files of the document's own build
-    {
-      name: 'yt-lazy-code',
-      apply: 'build',
-      transformIndexHtml: {
-        order: 'post',
-        handler: (_html, { path, bundle, chunk }) => path !== '/index.html' || !bundle || !chunk ? undefined : [{
-          tag: 'script',
-          attrs: { type: 'application/json', id: 'lazy-code' },
-          children: JSON.stringify(lazyCode(bundle, chunk.fileName)),
-          injectTo: 'head',
-        }],
-      },
-    },
-    // Vite inlines the chunk import map into each HTML page in normal generateBundle order; the standalone
-    // importmap.json asset is unused on deploy, so drop it after Vite's HTML and preload hooks have read it.
-    {
-      name: 'yt-drop-importmap-file',
-      apply: 'build',
-      generateBundle: {
-        order: 'post',
-        handler: (_options, bundle) => {
-          delete bundle['importmap.json']
+  plugins: lazyPlugins(() => {
+    const preChunkCode = new Map<string, string>()
+    return [
+      { name: 'yt-build', transformIndexHtml: () => [buildTag] },
+      // Capture chunk code before Vite's normal generateBundle hooks rewrite preload markers so we can re-hash any
+      // chunk whose bytes change after Rolldown computed filenames.
+      {
+        name: 'yt-capture-pre-chunk-code',
+        apply: 'build',
+        generateBundle: {
+          order: 'pre',
+          handler: (_options, bundle) => {
+            preChunkCode.clear()
+            if (!('importmap.json' in bundle)) return
+            for (const output of Object.values(bundle)) {
+              if (output.type === 'chunk') preChunkCode.set(output.fileName, output.code)
+            }
+          },
         },
       },
-    },
-    nodePolyfills({
-      globals: { Buffer: true, global: true, process: true },
-    }),
-    preact({
-      jsxImportSource: '@emotion/react',
-    }),
-  ]),
+      // in the app's own HTML, so the list always names the files of the document's own build
+      {
+        name: 'yt-lazy-code',
+        apply: 'build',
+        transformIndexHtml: {
+          order: 'post',
+          handler: (_html, { path, bundle, chunk }) => path !== '/index.html' || !bundle || !chunk ? undefined : [{
+            tag: 'script',
+            attrs: { type: 'application/json', id: 'lazy-code' },
+            children: JSON.stringify(lazyCode(bundle, chunk.fileName)),
+            injectTo: 'head',
+          }],
+        },
+      },
+      // Re-hash chunks mutated during generateBundle, then drop the standalone importmap.json once HTML and preloads
+      // have read it.
+      {
+        name: 'yt-drop-importmap-file',
+        apply: 'build',
+        generateBundle: {
+          order: 'post',
+          handler: (_options, bundle) => {
+            rehashMutatedChunks(bundle as unknown as MutableBundle, preChunkCode)
+            preChunkCode.clear()
+            delete bundle['importmap.json']
+          },
+        },
+      },
+      nodePolyfills({
+        globals: { Buffer: true, global: true, process: true },
+      }),
+      preact({
+        jsxImportSource: '@emotion/react',
+      }),
+    ]
+  }),
   resolve: {
     alias: {
       react: 'preact/compat',

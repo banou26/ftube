@@ -84,3 +84,48 @@ test('production build boots with the import map and navigates to lazy routes wi
   expect(pageErrors).toEqual([])
   expect(consoleErrors).toEqual([])
 })
+
+test('embed route boots the engine iframe and lazy embed chunk with zero 404 assets or console errors', async ({ page }) => {
+  const pageErrors: string[] = []
+  const consoleErrors: string[] = []
+  const assetResponses: { path: string, status: number }[] = []
+
+  page.on('pageerror', error => pageErrors.push(error.message))
+  page.on('console', message => {
+    if (message.type() === 'error') consoleErrors.push(message.text())
+  })
+  page.on('response', response => {
+    const url = new URL(response.url())
+    if (url.origin === origin && url.pathname.startsWith('/assets/')) {
+      assetResponses.push({ path: url.pathname, status: response.status() })
+    }
+  })
+
+  await page.goto(`${origin}/embed/dQw4w9WgXcQ`)
+  await expect(page.locator('.embed-frame')).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 60_000 })
+
+  const engineFrame = page.frames().find(frame => frame.url().includes('/__yt_engine__/engine.html'))
+  expect(engineFrame, 'missing __yt_engine__/engine.html iframe').toBeDefined()
+  const engineSrc = await engineFrame!.locator('script[type="module"][src^="/assets/engine-"]').getAttribute('src')
+  expect(engineSrc).toMatch(/^\/assets\/engine-[\w-]{8}\.js$/)
+
+  const importMapRaw = await page.locator('script[type="importmap"]').textContent()
+  expect(importMapRaw).toBeTruthy()
+  const imports = (JSON.parse(importMapRaw!) as { imports?: Record<string, string> }).imports ?? {}
+  const remappedKeys = new Set(Object.entries(imports).filter(([key, target]) => key !== target).map(([key]) => key))
+
+  const loadedPaths = new Set(assetResponses.filter(({ status }) => status === 200).map(({ path }) => path))
+  const embedTarget = Object.values(imports).find(target => /^\/assets\/embed-[\w-]{8}\.js$/.test(target))
+  const frameTarget = Object.values(imports).find(target => /^\/assets\/frame-[\w-]{8}\.js$/.test(target))
+  expect(embedTarget).toBeDefined()
+  expect(frameTarget).toBeDefined()
+  expect(loadedPaths.has(engineSrc!), `${engineSrc} was not fetched with HTTP 200`).toBe(true)
+  expect(loadedPaths.has(embedTarget!), `${embedTarget} was not fetched with HTTP 200`).toBe(true)
+  expect(loadedPaths.has(frameTarget!), `${frameTarget} was not fetched with HTTP 200`).toBe(true)
+
+  expect(assetResponses.filter(({ path }) => remappedKeys.has(path))).toEqual([])
+  expect(assetResponses.filter(({ status }) => status !== 200)).toEqual([])
+  expect(pageErrors).toEqual([])
+  expect(consoleErrors).toEqual([])
+})

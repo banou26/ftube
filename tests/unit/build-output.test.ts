@@ -72,6 +72,7 @@ describe('a deploy renames only the files whose code changed', () => {
     expect(editedPrivacy).toHaveLength(1)
     expect(edited.size).toBe(files.size)
     expect(renamed(files, edited)).toEqual(privacy)
+    expect([...files.keys()].filter(name => name.startsWith('assets/') && edited.has(name) && files.get(name) !== edited.get(name))).toEqual([])
 
     const beforeMap = importMapOf(files.get('index.html'))
     const afterMap = importMapOf(edited.get('index.html'))
@@ -83,6 +84,41 @@ describe('a deploy renames only the files whose code changed', () => {
     expect(privacyEntry).toBeDefined()
     expect(privacyEntry![0]).not.toBe(privacyEntry![1])
     expect(afterMap![privacyEntry![0]]).toBe(`/${editedPrivacy[0]}`)
+  }, 120_000)
+
+  it('never serves changed bytes under an unchanged immutable asset name, and never preloads JS chunks via m.f', async () => {
+    const addFrameDep: Plugin = {
+      name: 'add-frame-dep',
+      enforce: 'pre',
+      transform: (code, id) => (
+        id.endsWith('/src/frame/index.ts')
+          ? `import _frameTestDep from '../routes/privacy'\n${code}\nif (Math.random() < 0) console.info(_frameTestDep)\n`
+          : undefined
+      ),
+    }
+    const edited = await buildFiles(addFrameDep)
+    const mutatedSameName = [...files.keys()].filter(
+      name => name.startsWith('assets/') && edited.has(name) && files.get(name) !== edited.get(name),
+    )
+    expect(mutatedSameName).toEqual([])
+
+    const importMap = importMapOf(files.get('index.html')) ?? {}
+    const jsPreloadEntries: [string, string][] = []
+    const unresolvablePreloadEntries: [string, string][] = []
+    for (const [name, code] of files) {
+      if (!name.endsWith('.js')) continue
+      for (const [, list] of code.matchAll(/m\.f=\[([^\]]+)\]/g)) {
+        if (!list) continue
+        for (const [, dep] of list.matchAll(/["'`](assets\/[^"'`]+)["'`]/g)) {
+          if (!dep) continue
+          if (dep.endsWith('.js')) jsPreloadEntries.push([name, dep])
+          const target = importMap[`/${dep}`]?.slice(1) ?? dep
+          if (!files.has(target)) unresolvablePreloadEntries.push([name, dep])
+        }
+      }
+    }
+    expect(jsPreloadEntries).toEqual([])
+    expect(unresolvablePreloadEntries).toEqual([])
   }, 120_000)
 
   it('the app and its engine page name one build in their HTML, and no other file carries it', () => {
