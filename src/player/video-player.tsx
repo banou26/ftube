@@ -38,7 +38,7 @@ import { Dialog } from '../components/ui/dialog'
 import { showToast } from '../components/ui/toast'
 import { PartyPlayback } from '../components/party-playback'
 import { AudioPermissionPrompt } from './audio-prompt'
-import { AmbientBars, resolveWatchAmbientSurface } from './ambient-glow'
+import { AmbientBars, useWatchAmbientSurface } from './ambient-glow'
 import { Bezel } from './bezel'
 import { CaptionOverlay } from './caption-overlay'
 import { captionDeclarations, stepCaptionSize } from './caption-style'
@@ -79,7 +79,7 @@ import { usePlayerState } from './use-player-state'
 import { stepVideoVolume, toggleVideoMute } from './volume'
 
 // the player's box is its frame's, which stays as the video changes; this fills it, less the panel beside it in full screen
-const playerStyle = css`
+export const playerStyle = css`
   position: absolute;
   inset: 0;
   background: #000;
@@ -1391,10 +1391,8 @@ const VideoPlayer = (
   const posterUrl = !hasFrame && !status && !refusal && posterTier !== 'none'
     ? poster ?? `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/${posterTier === 'maxres' ? 'maxresdefault' : 'hqdefault'}.jpg`
     : undefined
-  const ambientArea = useSetting('ambientArea')
-  const { fullPageBackdrop, seamlessSurface } = resolveWatchAmbientSurface({
+  const { fullPageBackdrop, seamlessSurface } = useWatchAmbientSurface({
     ambientMode: ambientMode !== false,
-    ambientArea,
     docked,
     inDocumentPip,
     fullscreen: frame?.fullscreen ?? false,

@@ -101,6 +101,8 @@ export const ambientBarOpacity = ({ enabled, fullscreen, docked, reducedMotion, 
  * Resolves whether Watch player bars should be suppressed (`fullPageBackdrop`) and
  * whether the stage container should paint transparent (`seamlessSurface`) so the
  * full-page ambient glow extends seamlessly behind the header and stage.
+ * Full-page Watch mode intentionally suppresses AmbientBars in both dark and light
+ * themes so the viewport-spanning glow flows continuously with no seam.
  */
 export const resolveWatchAmbientSurface = ({
   ambientMode,
@@ -108,6 +110,7 @@ export const resolveWatchAmbientSurface = ({
   docked,
   inDocumentPip,
   fullscreen,
+  reducedMotion,
   hasFrame,
   blocked,
 }: {
@@ -116,10 +119,11 @@ export const resolveWatchAmbientSurface = ({
   docked: boolean
   inDocumentPip: boolean
   fullscreen: boolean
+  reducedMotion: boolean
   hasFrame: boolean
   blocked: boolean
 }): WatchAmbientSurfaceState => {
-  const fullPageBackdrop = ambientMode && ambientArea === 'full-page' && !docked && !inDocumentPip && !fullscreen
+  const fullPageBackdrop = ambientMode && ambientArea === 'full-page' && !docked && !inDocumentPip && !fullscreen && !reducedMotion
   return {
     fullPageBackdrop,
     seamlessSurface: fullPageBackdrop && hasFrame && !blocked,
@@ -818,16 +822,16 @@ const glowStyle = css`
     transform: translateZ(0);
   }
 
-  /* Extend full-page canvas beyond viewport bounds so large CSS blurs sample mirrored edge colors instead of darkening the top header and edges. */
+  /* Extend full-page canvas by the active blur bleed so CSS blurs sample mirrored edge colors instead of darkening the top header and edges. */
   &[data-ambient-area='full-page'] {
     overflow: hidden;
 
     canvas {
       position: absolute;
-      top: -24rem;
-      left: -24rem;
-      width: calc(100% + 48rem);
-      height: calc(100% + 48rem);
+      top: calc(-1 * var(--ambient-bleed, 27.36rem));
+      left: calc(-1 * var(--ambient-bleed, 27.36rem));
+      width: calc(100% + 2 * var(--ambient-bleed, 27.36rem));
+      height: calc(100% + 2 * var(--ambient-bleed, 27.36rem));
     }
   }
 `
@@ -859,7 +863,8 @@ const prefersReducedMotion = () =>
     ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
     : false
 
-const useReducedMotion = () => {
+/** Tracks the OS `prefers-reduced-motion: reduce` media query. */
+export const useReducedMotion = () => {
   const [reducedMotion, setReducedMotion] = useState(prefersReducedMotion)
 
   useEffect(() => {
@@ -872,6 +877,44 @@ const useReducedMotion = () => {
   }, [])
 
   return reducedMotion
+}
+
+/** Returns whether full-page ambient mode is active for the current motion and ambient settings. */
+export const useFullPageAmbientActive = (ambientModeOverride?: boolean) => {
+  const settingMode = useSetting('ambientMode')
+  const ambientArea = useSetting('ambientArea')
+  const reducedMotion = useReducedMotion()
+  return (ambientModeOverride ?? settingMode) && ambientArea === 'full-page' && !reducedMotion
+}
+
+/** Resolves Watch player bar suppression and seamless stage transparency from live settings and playback state. */
+export const useWatchAmbientSurface = ({
+  ambientMode,
+  docked,
+  inDocumentPip,
+  fullscreen,
+  hasFrame,
+  blocked,
+}: {
+  ambientMode: boolean
+  docked: boolean
+  inDocumentPip: boolean
+  fullscreen: boolean
+  hasFrame: boolean
+  blocked: boolean
+}): WatchAmbientSurfaceState => {
+  const ambientArea = useSetting('ambientArea')
+  const reducedMotion = useReducedMotion()
+  return resolveWatchAmbientSurface({
+    ambientMode,
+    ambientArea,
+    docked,
+    inDocumentPip,
+    fullscreen,
+    reducedMotion,
+    hasFrame,
+    blocked,
+  })
 }
 
 /** Soft blurred color glow behind the watch or shorts player, sampled from the video element. */
@@ -935,6 +978,7 @@ export const AmbientGlow = (
         '--ambient-right': vars.right,
         '--ambient-bottom': vars.bottom,
         '--ambient-left': vars.left,
+        '--ambient-bleed': vars.bleed,
         '--ambient-mask': vars.mask,
         '--ambient-filter': vars.filter,
       }}

@@ -40,6 +40,7 @@ import { VideoCard, VideoCardSkeleton } from '../components/video-card'
 import { VideoCardCompact, VideoCardCompactSkeleton } from '../components/video-card-compact'
 import { watchPanel } from '../components/watch-panel'
 import { gql } from '../generated'
+import { useFullPageAmbientActive } from '../player/ambient-glow'
 import { cardParamsIn } from '../player/card-params'
 import { parseClipParams, sameClipRange, setClipParams } from '../player/clips'
 import { prefetchPlayback } from '../player/prefetch'
@@ -548,7 +549,7 @@ const style = css`
   }
 
   /* Full-page Watch ambient mode lets backdrop glow show through stage backdrop, action pills, Subscribe, and related chips while preserving crisp hierarchy and contrast. */
-  &[data-ambient-full-page='true'] .stage [data-player-root]:not(:fullscreen) {
+  &[data-ambient-full-page='true'] .stage [data-player-root]:not(:fullscreen):has(> [data-player-surface][data-ambient-seamless='true']) {
     background: transparent;
   }
 
@@ -859,9 +860,7 @@ const WatchPage = () => {
   const playerSession = usePlayerSession()
   const theater = playerSession.theater
   const inTheater = isTheaterActive(theater)
-  const ambientMode = useSetting('ambientMode')
-  const ambientArea = useSetting('ambientArea')
-  const ambientFullPage = ambientMode && ambientArea === 'full-page'
+  const ambientFullPage = useFullPageAmbientActive()
 
   const client = useClient()
   const relatedRequestRef = useRef({ seq: 0, videoId })

@@ -82,12 +82,14 @@ describe('ambientBarOpacity', () => {
       docked: false,
       inDocumentPip: false,
       fullscreen: false,
+      reducedMotion: false,
       hasFrame: true,
       blocked: false,
     }
     expect(resolveWatchAmbientSurface(base)).toEqual({ fullPageBackdrop: true, seamlessSurface: true })
     expect(resolveWatchAmbientSurface({ ...base, hasFrame: false })).toEqual({ fullPageBackdrop: true, seamlessSurface: false })
     expect(resolveWatchAmbientSurface({ ...base, blocked: true })).toEqual({ fullPageBackdrop: true, seamlessSurface: false })
+    expect(resolveWatchAmbientSurface({ ...base, reducedMotion: true })).toEqual({ fullPageBackdrop: false, seamlessSurface: false })
     expect(resolveWatchAmbientSurface({ ...base, ambientArea: 'around' })).toEqual({ fullPageBackdrop: false, seamlessSurface: false })
     expect(resolveWatchAmbientSurface({ ...base, ambientMode: false })).toEqual({ fullPageBackdrop: false, seamlessSurface: false })
     expect(resolveWatchAmbientSurface({ ...base, fullscreen: true })).toEqual({ fullPageBackdrop: false, seamlessSurface: false })
@@ -237,6 +239,9 @@ describe('ambient customization options', () => {
     expect(fullPage.mask).toBe('none')
     expect(fullPage.filter).toContain('saturate(2.2)')
     expect(fullPage.opacityScale).toBeGreaterThan(1)
+    expect(watchAround.bleed).toBe('0px')
+    expect(computeAmbientGlowVars('full-page', 100, 'edge', 'watch').bleed).toBe('27.36rem')
+    expect(computeAmbientGlowVars('full-page', 200, 'edge', 'watch').bleed).toBe('36.94rem')
   })
 
   it('computes cropped average color and dispatches fill modes in drawAmbientFrame', () => {

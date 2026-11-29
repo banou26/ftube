@@ -315,7 +315,7 @@ for (const vp of [
 const mountWatchHeaderSeam = async (
   page: Page,
   viewport: { width: number, height: number },
-  options: { theme?: 'dark' | 'light', theater?: 'default' | 'theater', ambientMode?: boolean, ambientArea?: AmbientArea, signedIn?: boolean } = {},
+  options: { theme?: 'dark' | 'light', theater?: 'default' | 'theater' | 'fullscreen', ambientMode?: boolean, ambientArea?: AmbientArea, spread?: number, signedIn?: boolean } = {},
 ) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
@@ -364,9 +364,13 @@ const colorSignal = (pixel: RgbPixel) =>
 for (const mode of [
   { name: 'theater-dark', theme: 'dark' as const, theater: 'theater' as const, signedIn: false, viewport: { width: 1680, height: 660 } },
   { name: 'theater-light', theme: 'light' as const, theater: 'theater' as const, signedIn: true, viewport: { width: 1680, height: 660 } },
+  { name: 'theater-fullscreen', theme: 'dark' as const, theater: 'fullscreen' as const, signedIn: true, viewport: { width: 1800, height: 600 } },
   { name: 'default-dark', theme: 'dark' as const, theater: 'default' as const, signedIn: true, viewport: { width: 1440, height: 700 } },
+  { name: 'default-light', theme: 'light' as const, theater: 'default' as const, signedIn: false, viewport: { width: 1440, height: 700 } },
+  { name: 'one-column-mobile', theme: 'dark' as const, theater: 'default' as const, signedIn: false, viewport: { width: 390, height: 844 } },
 ]) {
   test(`Watch full-page glow flows seamlessly through transparent header without seam or darkening in ${mode.name} (APP-1135)`, async ({ page }) => {
+    const isMobile = mode.viewport.width <= 656
     const host = await mountWatchHeaderSeam(page, mode.viewport, {
       theme: mode.theme,
       theater: mode.theater,
@@ -385,12 +389,12 @@ for (const mode of [
     await expect(playerRoot).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await expect(playerSurface).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
 
-    // Sample vertical strips on both sides of the centered search field (inside Theater pillarbox bars, outside rendered video pixels)
-    // across header top (y=12), header bottom inside header (y=54), stage top just under header bottom (y=57), and stage lower (y=72).
+    // Sample vertical strips across the header (y=12, y=54) and stage top (y=57, y=root+16) outside header buttons and video content.
     const sampleSeamStrips = async () => {
       const layout = await header.evaluate((el) => {
         const brand = el.querySelector('.brand')!.getBoundingClientRect()
         const searchBox = el.querySelector('.search-box')!.getBoundingClientRect()
+        const openSearch = el.querySelector('.open-search')!.getBoundingClientRect()
         const endRects = [...el.querySelectorAll('.end > *')]
           .map(child => child.getBoundingClientRect())
           .filter(r => r.width > 0 && r.height > 0)
@@ -399,6 +403,7 @@ for (const mode of [
           brandRight: brand.right,
           searchLeft: searchBox.left,
           searchRight: searchBox.right,
+          openSearchLeft: openSearch.left,
           endLeft,
           headerBox: el.getBoundingClientRect(),
         }
@@ -409,16 +414,37 @@ for (const mode of [
         const rect = v.getBoundingClientRect()
         const scale = Math.min(rect.width / (v.videoWidth || 16), rect.height / (v.videoHeight || 9))
         const vw = (v.videoWidth || 16) * scale
+        const vh = (v.videoHeight || 9) * scale
         const vx = rect.left + (rect.width - vw) * 0.5
-        return { left: vx, right: vx + vw }
+        const vy = rect.top + (rect.height - vh) * 0.5
+        return { left: vx, right: vx + vw, top: vy }
       })
-      const leftMax = Math.min(layout.searchLeft - 16, mode.theater === 'theater' ? videoMetrics.left - 16 : layout.searchLeft - 16)
-      const rightMin = Math.max(layout.searchRight + 16, mode.theater === 'theater' ? videoMetrics.right + 16 : layout.searchRight + 16)
-      const leftX = Math.round((layout.brandRight + 12 + leftMax) * 0.5)
-      const rightX = Math.round((rightMin + layout.endLeft - 12) * 0.5)
+      let leftX: number
+      let rightX: number
+      if (isMobile) {
+        const mobileGap = layout.openSearchLeft - layout.brandRight
+        expect(mobileGap).toBeGreaterThanOrEqual(30)
+        leftX = Math.round(layout.brandRight + mobileGap * 0.35)
+        rightX = Math.round(layout.brandRight + mobileGap * 0.65)
+      } else {
+        const wideStage = mode.theater === 'theater' || mode.theater === 'fullscreen'
+        const leftMax = Math.min(layout.searchLeft - 16, wideStage ? videoMetrics.left - 16 : layout.searchLeft - 16)
+        const rightMin = Math.max(layout.searchRight + 16, wideStage ? videoMetrics.right + 16 : layout.searchRight + 16)
+        expect(leftMax).toBeGreaterThan(layout.brandRight + 20)
+        expect(layout.endLeft - 12).toBeGreaterThan(rightMin + 12)
+        leftX = Math.round((layout.brandRight + 12 + leftMax) * 0.5)
+        rightX = Math.round((rightMin + layout.endLeft - 12) * 0.5)
+      }
+      if (mode.theater === 'fullscreen') {
+        expect(Math.abs(rootBox.height - (mode.viewport.height - 56))).toBeLessThanOrEqual(2)
+      }
       const headerTopY = Math.round(layout.headerBox.top + 12)
       const headerBottomY = Math.round(layout.headerBox.bottom - 2)
       const stageTopY = Math.round(layout.headerBox.bottom + 1)
+      if (isMobile) {
+        expect(Math.abs(rootBox.y - layout.headerBox.bottom)).toBeLessThanOrEqual(1)
+        expect(videoMetrics.top).toBeGreaterThan(stageTopY)
+      }
       const stageLowerY = Math.round(rootBox.y + 16)
       const [lhTop, lhBot, lsTop, lsLow, rhTop, rhBot, rsTop, rsLow] = await sampleViewportPixels(page, [
         { name: 'left-header-top', x: leftX, y: headerTopY },
@@ -445,7 +471,6 @@ for (const mode of [
 
     // Header navigation and search controls stay legible while the video colors change dynamically.
     const guideBtn = header.getByRole('button', { name: 'Guide', exact: true })
-    const searchInput = header.getByRole('combobox', { name: 'Search' })
     const headerLegibility = await header.evaluate((el) => {
       const h = getComputedStyle(el)
       const box = getComputedStyle(el.querySelector('.search-box')!)
@@ -459,9 +484,13 @@ for (const mode of [
     })
     expect(headerLegibility.headerBg).toBe('rgba(0, 0, 0, 0)')
     expect(headerLegibility.textShadow).not.toBe('none')
-    expect(headerLegibility.searchBorderTop).not.toBe('rgba(0, 0, 0, 0)')
     await expect(guideBtn).toBeVisible()
-    await expect(searchInput).toBeVisible()
+    if (isMobile) {
+      await expect(header.getByRole('button', { name: 'Search', exact: true })).toBeVisible()
+    } else {
+      expect(headerLegibility.searchBorderTop).not.toBe('rgba(0, 0, 0, 0)')
+      await expect(header.getByRole('combobox', { name: 'Search' })).toBeVisible()
+    }
     if (!mode.signedIn) {
       await expect(header.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
       expect(headerLegibility.signInBorderTop).not.toBe('rgba(0, 0, 0, 0)')
@@ -496,3 +525,96 @@ for (const mode of [
     await expect(playerSurface).toHaveCSS('background-color', 'rgb(0, 0, 0)')
   })
 }
+
+test('Watch full-page restores opaque black player backdrop on poster, error/refusal, reduced motion, and leaving full-page in light mode (APP-1135)', async ({ page }) => {
+  const host = await mountWatchHeaderSeam(page, { width: 1680, height: 660 }, {
+    theme: 'light',
+    theater: 'theater',
+    ambientMode: true,
+    ambientArea: 'full-page',
+    signedIn: true,
+  })
+
+  const main = host.locator('main')
+  const glow = host.locator('[data-ambient-glow]')
+  const bars = host.locator('[data-ambient-bars]')
+  const playerRoot = host.locator('[data-player-root]')
+  const playerSurface = host.locator('[data-player-surface]')
+
+  await expect(main).toHaveAttribute('data-ambient-full-page', 'true')
+  await expect(glow).toHaveAttribute('data-active', 'true')
+  await expect(bars).toHaveAttribute('data-active', 'false')
+  await expect(playerSurface).toHaveAttribute('data-ambient-seamless', 'true')
+  await expect(playerRoot).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(playerSurface).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+
+  // Loading / poster state (!hasFrame) restores opaque black backdrop.
+  await page.evaluate(() => window.__setSeamStageState?.({ hasFrame: false }))
+  await expect(bars).toHaveAttribute('data-active', 'false')
+  await expect(playerSurface).not.toHaveAttribute('data-ambient-seamless', 'true')
+  await expect(playerRoot).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+  await expect(playerSurface).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+
+  await page.evaluate(() => window.__setSeamStageState?.({ hasFrame: undefined }))
+  await expect(playerSurface).toHaveAttribute('data-ambient-seamless', 'true')
+  await expect(playerRoot).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(playerSurface).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+
+  // Error / refusal state (blocked: true) restores opaque black backdrop.
+  await page.evaluate(() => window.__setSeamStageState?.({ blocked: true }))
+  await expect(bars).toHaveAttribute('data-active', 'false')
+  await expect(playerSurface).not.toHaveAttribute('data-ambient-seamless', 'true')
+  await expect(playerRoot).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+  await expect(playerSurface).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+
+  await page.evaluate(() => window.__setSeamStageState?.({ blocked: false }))
+  await expect(playerSurface).toHaveAttribute('data-ambient-seamless', 'true')
+  await expect(playerRoot).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(playerSurface).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+
+  // Reduced motion disables glow and restores opaque black backdrop so light-mode page color never bleeds into letterbox bars.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(main).not.toHaveAttribute('data-ambient-full-page', 'true')
+  await expect(glow).toHaveAttribute('data-active', 'false')
+  await expect(bars).toHaveAttribute('data-active', 'false')
+  await expect(playerSurface).not.toHaveAttribute('data-ambient-seamless', 'true')
+  await expect(playerRoot).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+  await expect(playerSurface).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+
+  const rootBox = (await playerRoot.boundingBox())!
+  const [pillarboxSample] = await sampleViewportPixels(page, [
+    { name: 'reduced-motion-pillarbox', x: Math.round(rootBox.x + 40), y: Math.round(rootBox.y + 40) },
+  ])
+  expect(pillarboxSample!.pixel.r).toBeLessThanOrEqual(15)
+  expect(pillarboxSample!.pixel.g).toBeLessThanOrEqual(15)
+  expect(pillarboxSample!.pixel.b).toBeLessThanOrEqual(15)
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await expect(main).toHaveAttribute('data-ambient-full-page', 'true')
+  await expect(glow).toHaveAttribute('data-active', 'true')
+  await expect(playerSurface).toHaveAttribute('data-ambient-seamless', 'true')
+  await expect(playerRoot).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(playerSurface).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+
+  // Leaving full-page restores active AmbientBars and opaque black surface; disabling ambient turns both off cleanly.
+  await page.evaluate(async (path) => {
+    const settingsMod = await import(path) as typeof import('../../src/settings')
+    settingsMod.updateSettings({ ambientArea: 'around' })
+  }, SETTINGS_MOD)
+  await expect(main).not.toHaveAttribute('data-ambient-full-page', 'true')
+  await expect(bars).toHaveAttribute('data-active', 'true')
+  await expect(playerSurface).not.toHaveAttribute('data-ambient-seamless', 'true')
+  await expect(playerRoot).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+  await expect(playerSurface).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+
+  await page.evaluate(async (path) => {
+    const settingsMod = await import(path) as typeof import('../../src/settings')
+    settingsMod.updateSettings({ ambientArea: 'full-page', ambientMode: false })
+  }, SETTINGS_MOD)
+  await expect(main).not.toHaveAttribute('data-ambient-full-page', 'true')
+  await expect(glow).toHaveAttribute('data-active', 'false')
+  await expect(bars).toHaveAttribute('data-active', 'false')
+  await expect(playerRoot).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+  await expect(playerSurface).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+})

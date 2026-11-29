@@ -14,9 +14,10 @@ import { memoryLocation } from 'wouter/memory-location'
 import Guide from '../../../src/components/guide'
 import Header from '../../../src/components/header'
 import { createCache } from '../../../src/graphql'
-import { AmbientBars, AmbientGlow, resolveWatchAmbientSurface } from '../../../src/player/ambient-glow'
+import { AmbientBars, AmbientGlow, useFullPageAmbientActive, useWatchAmbientSurface } from '../../../src/player/ambient-glow'
 import { PlayerFrame } from '../../../src/player/player-frame'
 import { playerHost, setPlayerPaused, setTheater } from '../../../src/player/session'
+import { playerStyle } from '../../../src/player/video-player'
 import ShortsPage from '../../../src/routes/shorts'
 import WatchPage from '../../../src/routes/watch'
 import { applyTheme, DEFAULT_SETTINGS, updateSettings, useSetting } from '../../../src/settings'
@@ -281,11 +282,10 @@ export const mountShortsFullPageHarness = (options: {
   const { hook, searchHook } = memoryLocation({ path: '/shorts/short-1' })
 
   const Shell = () => {
-    const ambientMode = useSetting('ambientMode')
-    const ambientArea = useSetting('ambientArea')
+    const fullPageAmbient = useFullPageAmbientActive()
     const hideShorts = useSetting('hideShorts')
     const [drawerOpen, setDrawerOpen] = useState(Boolean(options.drawerOpen))
-    const transparentGuide = !hideShorts && ambientMode && ambientArea === 'full-page'
+    const transparentGuide = !hideShorts && fullPageAmbient
     return (
       <div css={appShellStyle}>
         <Header />
@@ -414,28 +414,10 @@ export const mountWatchFullPageHarness = (options: {
   )
 }
 
-const seamSurfaceStyle = css`
-  position: absolute;
-  inset: 0;
-  background: #000;
-  transition: background-color 0.2s ease;
-
-  &[data-ambient-seamless='true'] {
-    background: transparent;
-  }
-
-  video {
-    position: relative;
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-  }
-`
-
 declare global {
   interface Window {
     __setSeamVideoColors?: (left: string, right: string) => void
+    __setSeamStageState?: (next: { hasFrame?: boolean, blocked?: boolean }) => void
   }
 }
 
@@ -456,6 +438,7 @@ export const mountWatchHeaderSeamHarness = (options: {
     ambientMode: options.ambientMode ?? true,
     ambientArea: options.ambientArea ?? 'full-page',
     ambientSpread: options.spread ?? 100,
+    suggestExtension: false,
   })
   applyTheme()
   setTheater(options.theater ?? 'theater')
@@ -485,9 +468,10 @@ export const mountWatchHeaderSeamHarness = (options: {
 
   const WatchSeamShell = () => {
     const ambientMode = useSetting('ambientMode')
-    const ambientArea = useSetting('ambientArea')
     const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null)
     const [hasFrame, setHasFrame] = useState(false)
+    const [hasFrameOverride, setHasFrameOverride] = useState<boolean | undefined>(undefined)
+    const [blocked, setBlocked] = useState(false)
     const colorsRef = useRef({ left: options.leftColor ?? '#d96b14', right: options.rightColor ?? '#08b050' })
     const paintRef = useRef<() => void>(() => {})
     const portalRoot = playerHost()
@@ -497,8 +481,13 @@ export const mountWatchHeaderSeamHarness = (options: {
         colorsRef.current = { left, right }
         paintRef.current()
       }
+      window.__setSeamStageState = (next) => {
+        if ('hasFrame' in next) setHasFrameOverride(next.hasFrame)
+        if (next.blocked !== undefined) setBlocked(next.blocked)
+      }
       return () => {
         delete window.__setSeamVideoColors
+        delete window.__setSeamStageState
       }
     }, [])
 
@@ -538,14 +527,14 @@ export const mountWatchHeaderSeamHarness = (options: {
       }
     }, [videoEl])
 
-    const { fullPageBackdrop, seamlessSurface } = resolveWatchAmbientSurface({
+    const effectiveHasFrame = hasFrameOverride ?? hasFrame
+    const { fullPageBackdrop, seamlessSurface } = useWatchAmbientSurface({
       ambientMode,
-      ambientArea,
       docked: false,
       inDocumentPip: false,
       fullscreen: false,
-      hasFrame,
-      blocked: false,
+      hasFrame: effectiveHasFrame,
+      blocked,
     })
 
     return (
@@ -569,14 +558,14 @@ export const mountWatchHeaderSeamHarness = (options: {
                 chapter: -1,
               }}
             >
-              <div css={seamSurfaceStyle} data-player-surface='' data-ambient-seamless={seamlessSurface ? 'true' : undefined}>
+              <div css={playerStyle} data-player-surface='' data-ambient-seamless={seamlessSurface ? 'true' : undefined}>
                 <AmbientBars
                   video={videoEl}
                   enabled={ambientMode}
                   fullscreen={false}
                   docked={false}
-                  hasFrame={hasFrame}
-                  blocked={false}
+                  hasFrame={effectiveHasFrame}
+                  blocked={blocked}
                   fullPage={fullPageBackdrop}
                 />
                 <video ref={setVideoEl} muted playsInline />

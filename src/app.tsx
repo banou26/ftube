@@ -20,6 +20,7 @@ import { watchRedirectHref } from './player/links'
 import { CHANNEL_TAB_PATHS, channelTabFor } from './routes/channel-tabs'
 import HomePage from './routes/home'
 import NotFound from './routes/not-found'
+import { useFullPageAmbientActive } from './player/ambient-glow'
 import { getSettings, updateSettings, useSetting } from './settings'
 
 // HomePage is deliberately static while every other route is lazy: routing the landing page through Suspense would put a chunk fetch in front of the very first paint, the one navigation with no previous page to keep showing
@@ -195,10 +196,9 @@ export const App = () => {
   const overlayOnly = isWatch || tiny
   const guideVariant = overlayOnly ? undefined : collapsed || narrow ? 'mini' as const : 'expanded' as const
   const hideShorts = useSetting('hideShorts')
-  const ambientMode = useSetting('ambientMode')
-  const ambientArea = useSetting('ambientArea')
+  const fullPageAmbient = useFullPageAmbientActive()
   const isShorts = !hideShorts && (location === '/shorts' || location.startsWith('/shorts/'))
-  const guideTransparent = Boolean(guideVariant && isShorts && ambientMode && ambientArea === 'full-page')
+  const guideTransparent = Boolean(guideVariant && isShorts && fullPageAmbient)
 
   useEffect(() => {
     history.scrollRestoration = 'manual'

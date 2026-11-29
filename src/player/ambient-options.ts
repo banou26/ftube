@@ -84,6 +84,7 @@ export type AmbientGlowVars = {
   right: string
   bottom: string
   left: string
+  bleed: string
   mask: string
   filter: string
   opacityScale: number
@@ -111,6 +112,7 @@ export const computeAmbientGlowVars = (
 
   const baseBlur = 7.6 * (0.65 + 0.35 * scale)
   const blurRem = Math.min(13.5, Math.max(4.2, safeArea === 'full-page' ? baseBlur * 1.2 : baseBlur))
+  const fullPageBleed = `${(blurRem * 3).toFixed(2)}rem`
   const filter = safeFill === 'vivid'
     ? `blur(${blurRem.toFixed(2)}rem) saturate(2.2) brightness(1.16)`
     : safeFill === 'average'
@@ -134,6 +136,7 @@ export const computeAmbientGlowVars = (
       right: '0px',
       bottom: '0px',
       left: '0px',
+      bleed: fullPageBleed,
       mask: 'none',
       filter,
       opacityScale,
@@ -148,6 +151,7 @@ export const computeAmbientGlowVars = (
       right: remOffset(sideBase, scale),
       bottom: '0px',
       left: remOffset(sideBase, scale),
+      bleed: '0px',
       mask: MASK_SIDES,
       filter,
       opacityScale,
@@ -163,6 +167,7 @@ export const computeAmbientGlowVars = (
       right: '0px',
       bottom: remOffset(bottomBase, scale),
       left: '0px',
+      bleed: '0px',
       mask: MASK_TOP_BOTTOM,
       filter,
       opacityScale,
@@ -179,6 +184,7 @@ export const computeAmbientGlowVars = (
     right: remOffset(sideBase, scale),
     bottom: remOffset(bottomBase, scale),
     left: remOffset(sideBase, scale),
+    bleed: '0px',
     mask: MASK_AROUND,
     filter,
     opacityScale,
