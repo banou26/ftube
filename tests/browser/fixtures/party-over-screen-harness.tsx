@@ -1,7 +1,8 @@
 import type * as rooms from '@fkn/lib/rooms'
 import type { OverScreenSettings } from '../../../src/components/over-screen-messages'
+import type { PartyChatSettingsStore } from '../../../src/party/over-screen'
 import type { PartyMessage } from '../../../src/party/protocol'
-import type { PartyStore, RoomsApi } from '../../../src/party/store'
+import type { PartyStore, RoomsApi, StorageLike } from '../../../src/party/store'
 import type { PlayerState } from '../../../src/player/use-player-state'
 
 import { render } from 'preact'
@@ -13,8 +14,9 @@ import {
 } from '../../../src/components/over-screen-messages'
 import { PartyChat } from '../../../src/components/party-chat'
 import { PartyChatOverlay } from '../../../src/components/party-chat-overlay'
+import { createPartyChatSettingsStore, partyChatSettings } from '../../../src/party/over-screen'
+import { decodePartyMessage, encodePartyMessage } from '../../../src/party/protocol'
 import { createPartyStore } from '../../../src/party/store'
-import { encodePartyMessage } from '../../../src/party/protocol'
 import { CaptionOverlay } from '../../../src/player/caption-overlay'
 import { PlayerControls } from '../../../src/player/controls'
 import { MiniplayerCorners } from '../../../src/player/miniplayer'
@@ -29,6 +31,10 @@ declare global {
       emitSelfChat: (text: string) => void
       emitPeerBurst: (from: string, texts: string[], options?: { name?: string }) => void
       setPlayerMode: (mode: PlayerMode) => void
+      enterFullscreen: () => void
+      exitFullscreen: () => void
+      setClickTargetRect: (rect: { left: number, top: number, width: number, height: number }) => void
+      clickTargetCount: () => number
       leaveParty: () => Promise<void>
       rejoinWithHistory: (history: { from: string, name?: string, text: string }[]) => Promise<void>
       sentFrames: () => string[]
@@ -42,12 +48,59 @@ declare global {
 
 type Listener = (event: rooms.RoomEvent) => void
 
-const createControlledParty = (sharedId: string) => {
+type WireEnvelope = {
+  type: 'chat'
+  from: string
+  name?: string
+  raw: string
+}
+
+const createControlledParty = ({
+  sharedId,
+  selfId,
+  role,
+  selfName,
+  channelName,
+}: {
+  sharedId: string
+  selfId: string
+  role: 'host' | 'guest'
+  selfName: string
+  channelName?: string
+}) => {
   let listener: Listener | undefined
   let seq = 0
   let closed = Promise.withResolvers<rooms.RoomEnd>()
   const sent: string[] = []
-  let members: rooms.RoomMember[] = [{ id: 'host-1' } as rooms.RoomMember, { id: 'self-1' } as rooms.RoomMember]
+  const members: rooms.RoomMember[] = [
+    { id: 'host-1' } as rooms.RoomMember,
+    { id: 'guest-a' } as rooms.RoomMember,
+    { id: 'guest-b' } as rooms.RoomMember,
+  ]
+  const bc = channelName && typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(channelName) : undefined
+
+  const deliverEnvelope = (from: string, raw: string, replayed = false) => {
+    listener?.({
+      type: 'message',
+      message: {
+        seq: ++seq,
+        from,
+        at: Date.now(),
+        text: raw,
+        envelope: null,
+      },
+      replayed,
+    })
+  }
+
+  if (bc) {
+    bc.addEventListener('message', (event: MessageEvent<WireEnvelope>) => {
+      const payload = event.data
+      if (!payload || payload.type !== 'chat' || payload.from === selfId) return
+      if (payload.name) deliverEnvelope(payload.from, encodePartyMessage({ t: 'name', name: payload.name }), false)
+      deliverEnvelope(payload.from, payload.raw, false)
+    })
+  }
 
   const buildRoom = (): rooms.Room => {
     closed = Promise.withResolvers<rooms.RoomEnd>()
@@ -56,7 +109,7 @@ const createControlledParty = (sharedId: string) => {
       name: 'party-overlay-test',
       key: 'A'.repeat(43),
       invite: `${'A'.repeat(43)}.party-overlay-test`,
-      self: { id: 'self-1' } as rooms.RoomMember,
+      self: { id: selfId } as rooms.RoomMember,
       owner: 'host-1',
       claimed: false,
       mailbox: null,
@@ -65,11 +118,8 @@ const createControlledParty = (sharedId: string) => {
         const msg = JSON.parse(raw) as PartyMessage
         if (msg.t !== 'ping' && msg.t !== 'name') sent.push(raw)
         if (msg.t === 'chat') {
-          listener?.({
-            type: 'message',
-            message: { seq: ++seq, from: 'self-1', at: Date.now(), text: raw, envelope: null },
-            replayed: false,
-          })
+          deliverEnvelope(selfId, raw, false)
+          bc?.postMessage({ type: 'chat', from: selfId, name: selfName, raw } satisfies WireEnvelope)
         }
       },
       remove: async () => {},
@@ -100,40 +150,49 @@ const createControlledParty = (sharedId: string) => {
   })
 
   const deliver = (from: string, message: PartyMessage, replayed = false) => {
-    listener?.({
-      type: 'message',
-      message: {
-        seq: ++seq,
-        from,
-        at: Date.now(),
-        text: encodePartyMessage(message),
-        envelope: null,
-      },
-      replayed,
-    })
+    const encoded = encodePartyMessage(message)
+    // Round-trip sanity ensures only valid wire messages are emitted.
+    if (!decodePartyMessage(encoded)) return
+    deliverEnvelope(from, encoded, replayed)
   }
 
   const seedSharedRoute = () => {
     deliver('host-1', { t: 'state', path: `/watch?v=${sharedId}` }, false)
   }
 
-  return { store, deliver, seedSharedRoute, sent, setMembers: (next: rooms.RoomMember[]) => { members = next } }
+  return { store, deliver, seedSharedRoute, sent, role, closeChannel: () => bc?.close() }
 }
+
+const namespacedStorage = (prefix: string): StorageLike => ({
+  getItem: (key) => localStorage.getItem(`${prefix}:${key}`),
+  setItem: (key, value) => { localStorage.setItem(`${prefix}:${key}`, value) },
+  removeItem: (key) => { localStorage.removeItem(`${prefix}:${key}`) },
+})
 
 const Harness = ({
   store,
+  settingsStore,
   mode,
   sharedVideoId,
+  fullscreen,
+  clickRect,
+  onClickTarget,
+  playerRootRef,
 }: {
   store: PartyStore
+  settingsStore: PartyChatSettingsStore
   mode: PlayerMode
   sharedVideoId: string
+  fullscreen: boolean
+  clickRect: { left: number, top: number, width: number, height: number }
+  onClickTarget: () => void
+  playerRootRef: { current: HTMLDivElement | null }
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const [video, setVideo] = useState<HTMLVideoElement | null>(null)
   const docked = mode === 'miniplayer'
-  const width = docked ? 400 : 900
-  const height = Math.round((width * 9) / 16)
+  const width = fullscreen ? 1280 : docked ? 400 : 900
+  const height = fullscreen ? 800 : Math.round((width * 9) / 16)
   const videoId = mode === 'unrelated' ? 'unrelated-video-999' : sharedVideoId
 
   useEffect(() => {
@@ -166,20 +225,61 @@ const Harness = ({
   }
 
   return (
-    <div data-party-over-screen-harness='' style={{ padding: '2rem', background: '#111', minHeight: '100vh' }}>
+    <div data-party-over-screen-harness='' style={{ padding: fullscreen ? '0' : '2rem', background: '#111', minHeight: '240rem' }}>
+      <button
+        type='button'
+        data-click-through-btn='true'
+        onClick={onClickTarget}
+        style={{
+          position: 'fixed',
+          left: `${clickRect.left}px`,
+          top: `${clickRect.top}px`,
+          width: `${clickRect.width}px`,
+          height: `${clickRect.height}px`,
+          zIndex: 2150,
+          background: '#222',
+          color: '#fff',
+          border: '1px solid #555',
+        }}
+      >
+        Page Target
+      </button>
       {mode !== 'hidden'
         ? (
           <div
+            ref={(el: HTMLDivElement | null) => { playerRootRef.current = el }}
             data-player-root=''
-            style={{
-              position: 'relative',
-              width: `${width}px`,
-              height: `${height}px`,
-              background: '#000',
-              overflow: 'hidden',
-              containerType: 'inline-size',
-              containerName: 'player',
-            }}
+            style={fullscreen
+              ? {
+                  position: 'fixed',
+                  inset: 0,
+                  width: '100vw',
+                  height: '100vh',
+                  background: '#000',
+                  overflow: 'hidden',
+                  zIndex: 1200,
+                }
+              : docked
+                ? {
+                    position: 'fixed',
+                    right: '1.6rem',
+                    bottom: '1.6rem',
+                    width: `${width}px`,
+                    height: `${height}px`,
+                    background: '#000',
+                    overflow: 'hidden',
+                    containerType: 'inline-size',
+                    containerName: 'player',
+                  }
+                : {
+                    position: 'relative',
+                    width: `min(100%, ${width}px)`,
+                    height: `${height}px`,
+                    background: '#000',
+                    overflow: 'hidden',
+                    containerType: 'inline-size',
+                    containerName: 'player',
+                  }}
           >
             <div data-player-surface='' style={{ position: 'absolute', inset: 0 }}>
               <video
@@ -200,7 +300,6 @@ const Harness = ({
                       docked={docked}
                       sample={docked ? 12 : 20}
                     />
-                    <PartyChatOverlay videoId={videoId} docked={docked} store={store} />
                     {docked ? <MiniplayerCorners visible /> : undefined}
                     <PlayerControls
                       video={video}
@@ -225,33 +324,85 @@ const Harness = ({
                       miniplayer={docked}
                       visible
                     />
+                    {fullscreen
+                      ? (
+                        <div className='fs-actions' style={{ position: 'absolute', right: '1.2rem', bottom: '8rem', width: '18rem', height: '4rem', background: 'rgba(0,0,0,0.4)' }} />
+                      )
+                      : undefined}
                   </>
                 )
                 : undefined}
             </div>
           </div>
         )
-        : <div data-no-player=''>No shared player visible</div>}
-      <PartyChat store={store} />
+        : <div data-no-player=''>Other FTube route ({videoId})</div>}
+      <PartyChat store={store} settingsStore={settingsStore} />
+      <PartyChatOverlay store={store} settingsStore={settingsStore} />
     </div>
   )
 }
 
-export const mountPartyOverScreenHarness = async ({ sharedVideoId = 'shared-party-1' }: { sharedVideoId?: string } = {}) => {
+export const mountPartyOverScreenHarness = async ({
+  sharedVideoId = 'shared-party-1',
+  viewerId,
+  viewerName,
+  role = 'guest',
+  channelName,
+}: {
+  sharedVideoId?: string
+  viewerId?: string
+  viewerName?: string
+  role?: 'host' | 'guest'
+  channelName?: string
+} = {}) => {
   document.querySelector('[data-party-over-screen-host]')?.remove()
   const host = document.createElement('div')
   host.setAttribute('data-party-over-screen-host', '')
   document.body.prepend(host)
 
-  const controller = createControlledParty(sharedVideoId)
-  await controller.store.join(`${'A'.repeat(43)}.party-overlay-test`)
+  const selfId = viewerId ?? (role === 'host' ? 'host-1' : 'guest-a')
+  const selfName = viewerName ?? (selfId === 'host-1' ? 'Alice' : selfId === 'guest-a' ? 'Bob' : 'Carol')
+  const settingsStore = viewerId
+    ? createPartyChatSettingsStore(namespacedStorage(`party-harness:${viewerId}`))
+    : partyChatSettings
+
+  const controller = createControlledParty({ sharedId: sharedVideoId, selfId, role, selfName, channelName })
+  if (role === 'host') await controller.store.create()
+  else await controller.store.join(`${'A'.repeat(43)}.party-overlay-test`)
+
   controller.deliver('host-1', { t: 'name', name: 'Alice' }, true)
+  controller.deliver('guest-a', { t: 'name', name: 'Bob' }, true)
+  controller.deliver('guest-b', { t: 'name', name: 'Carol' }, true)
   controller.seedSharedRoute()
   controller.deliver('host-1', { t: 'chat', text: 'History before join' }, true)
 
   let currentMode: PlayerMode = 'watch'
+  let fullscreen = false
+  let fsElement: Element | null = null
+  let clickCount = 0
+  let clickRect = { left: 20, top: 20, width: 140, height: 48 }
+  const playerRootRef: { current: HTMLDivElement | null } = { current: null }
+
+  const fsDesc = Object.getOwnPropertyDescriptor(document, 'fullscreenElement')
+  Object.defineProperty(document, 'fullscreenElement', {
+    configurable: true,
+    get: () => fsElement ?? (fsDesc?.get ? fsDesc.get.call(document) : null),
+  })
+
   const rerender = () => {
-    render(<Harness store={controller.store} mode={currentMode} sharedVideoId={sharedVideoId} />, host)
+    render(
+      <Harness
+        store={controller.store}
+        settingsStore={settingsStore}
+        mode={currentMode}
+        sharedVideoId={sharedVideoId}
+        fullscreen={fullscreen}
+        clickRect={clickRect}
+        onClickTarget={() => { clickCount += 1 }}
+        playerRootRef={playerRootRef}
+      />,
+      host,
+    )
   }
   rerender()
 
@@ -261,7 +412,7 @@ export const mountPartyOverScreenHarness = async ({ sharedVideoId = 'shared-part
       controller.deliver(from, { t: 'chat', text }, Boolean(options.replayed))
     },
     emitSelfChat: (text) => {
-      controller.deliver('self-1', { t: 'chat', text }, false)
+      controller.deliver(selfId, { t: 'chat', text }, false)
     },
     emitPeerBurst: (from, texts, options = {}) => {
       if (options.name) controller.deliver(from, { t: 'name', name: options.name }, false)
@@ -273,6 +424,23 @@ export const mountPartyOverScreenHarness = async ({ sharedVideoId = 'shared-part
       currentMode = nextMode
       rerender()
     },
+    enterFullscreen: () => {
+      fullscreen = true
+      rerender()
+      fsElement = playerRootRef.current
+      document.dispatchEvent(new Event('fullscreenchange'))
+    },
+    exitFullscreen: () => {
+      fsElement = null
+      fullscreen = false
+      rerender()
+      document.dispatchEvent(new Event('fullscreenchange'))
+    },
+    setClickTargetRect: (rect) => {
+      clickRect = rect
+      rerender()
+    },
+    clickTargetCount: () => clickCount,
     leaveParty: async () => {
       await controller.store.leave()
     },

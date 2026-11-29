@@ -11,6 +11,7 @@ import Guide from './components/guide'
 import Header from './components/header'
 import { lazyRoute } from './components/lazy-route'
 import PartyChat from './components/party-chat'
+import PartyChatOverlay from './components/party-chat-overlay'
 import PartySync from './components/party-sync'
 import { useTruncatedTooltips } from './components/truncated-title'
 import ErrorBoundary from './components/ui/error-boundary'
@@ -311,6 +312,7 @@ export const App = () => {
       <KeyboardNavigationHost location={location} navigate={navigate} pageRef={pageRef} onOpenGuide={onMenu} />
       <PartySync />
       <PartyChat />
+      <PartyChatOverlay />
     </div>
   )
 }
