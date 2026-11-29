@@ -76,6 +76,36 @@ const style = css`
 
   &.transparent {
     background: transparent;
+    text-shadow: var(--ambient-glass-text-shadow, 0 1px 2px rgba(0, 0, 0, 0.55));
+  }
+
+  &.transparent .start svg,
+  &.transparent .back svg,
+  &.transparent .open-search svg,
+  &.transparent .search svg,
+  &.transparent .end svg {
+    filter: var(--ambient-glass-icon-shadow, drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5)));
+  }
+
+  &.transparent .search-box:not(:focus-within),
+  &.transparent .sign-in {
+    border-color: var(--ambient-glass-border, rgba(255, 255, 255, 0.24));
+  }
+
+  &.transparent .search-box input::placeholder {
+    color: color-mix(in srgb, var(--text-primary) 72%, transparent);
+  }
+
+  &.transparent .suggestions,
+  &.transparent [role='menu'],
+  &.transparent [role='dialog'] {
+    text-shadow: none;
+  }
+
+  &.transparent .suggestions svg,
+  &.transparent [role='menu'] svg,
+  &.transparent [role='dialog'] svg {
+    filter: none;
   }
 
   .start {

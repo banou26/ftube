@@ -547,7 +547,11 @@ const style = css`
     background: var(--bg-chip-hover);
   }
 
-  /* Full-page Watch ambient mode lets backdrop glow show through action pills, Subscribe, and related chips while preserving crisp hierarchy and contrast. */
+  /* Full-page Watch ambient mode lets backdrop glow show through stage backdrop, action pills, Subscribe, and related chips while preserving crisp hierarchy and contrast. */
+  &[data-ambient-full-page='true'] .stage [data-player-root]:not(:fullscreen) {
+    background: transparent;
+  }
+
   &[data-ambient-full-page='true'] .owner-row .subscribe {
     background: transparent;
     color: var(--text-primary);

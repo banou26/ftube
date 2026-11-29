@@ -6,7 +6,7 @@ import { css, Global } from '@emotion/react'
 import { createSchema, createYoga } from 'graphql-yoga'
 import { render } from 'preact'
 import { createPortal } from 'preact/compat'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { Client, fetchExchange, Provider } from 'urql'
 import { Router } from 'wouter'
 import { memoryLocation } from 'wouter/memory-location'
@@ -14,7 +14,8 @@ import { memoryLocation } from 'wouter/memory-location'
 import Guide from '../../../src/components/guide'
 import Header from '../../../src/components/header'
 import { createCache } from '../../../src/graphql'
-import { AmbientGlow } from '../../../src/player/ambient-glow'
+import { AmbientBars, AmbientGlow, resolveWatchAmbientSurface } from '../../../src/player/ambient-glow'
+import { PlayerFrame } from '../../../src/player/player-frame'
 import { playerHost, setPlayerPaused, setTheater } from '../../../src/player/session'
 import ShortsPage from '../../../src/routes/shorts'
 import WatchPage from '../../../src/routes/watch'
@@ -407,6 +408,192 @@ export const mountWatchFullPageHarness = (options: {
       <Provider value={client}>
         <Global styles={harnessThemeStyles} />
         <WatchShell />
+      </Provider>
+    </Router>,
+    host,
+  )
+}
+
+const seamSurfaceStyle = css`
+  position: absolute;
+  inset: 0;
+  background: #000;
+  transition: background-color 0.2s ease;
+
+  &[data-ambient-seamless='true'] {
+    background: transparent;
+  }
+
+  video {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+`
+
+declare global {
+  interface Window {
+    __setSeamVideoColors?: (left: string, right: string) => void
+  }
+}
+
+export const mountWatchHeaderSeamHarness = (options: {
+  theme?: 'dark' | 'light'
+  theater?: 'default' | 'theater' | 'fullscreen'
+  ambientMode?: boolean
+  ambientArea?: AmbientArea
+  spread?: number
+  signedIn?: boolean
+  leftColor?: string
+  rightColor?: string
+} = {}) => {
+  localStorage.clear()
+  updateSettings({
+    ...DEFAULT_SETTINGS,
+    theme: options.theme ?? 'dark',
+    ambientMode: options.ambientMode ?? true,
+    ambientArea: options.ambientArea ?? 'full-page',
+    ambientSpread: options.spread ?? 100,
+  })
+  applyTheme()
+  setTheater(options.theater ?? 'theater')
+  setPlayerPaused(false)
+  const videoId = 'watch-seam-1'
+  history.replaceState(null, '', `/watch?v=${videoId}`)
+  document.documentElement.dataset.engine = 'ready'
+
+  const app = document.getElementById('app')
+  if (app) {
+    render(null, app)
+    app.hidden = true
+  }
+  document.querySelectorAll('[data-ambient-full-page-harness]').forEach(el => el.remove())
+
+  const host = document.createElement('div')
+  host.setAttribute('data-ambient-full-page-harness', 'watch-seam')
+  document.body.append(host)
+
+  const baseSource = buildSource({ subscribed: false, withChips: false })
+  const signedIn = options.signedIn ?? true
+  const source = signedIn
+    ? baseSource
+    : { ...baseSource, session: async () => ({ signedIn: false, accounts: [] }) } as unknown as SourceApi
+  const client = makeClient(source, `watch-seam-${options.theme ?? 'dark'}-${options.theater ?? 'theater'}`)
+  const { hook, searchHook } = memoryLocation({ path: `/watch?v=${videoId}` })
+
+  const WatchSeamShell = () => {
+    const ambientMode = useSetting('ambientMode')
+    const ambientArea = useSetting('ambientArea')
+    const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null)
+    const [hasFrame, setHasFrame] = useState(false)
+    const colorsRef = useRef({ left: options.leftColor ?? '#d96b14', right: options.rightColor ?? '#08b050' })
+    const paintRef = useRef<() => void>(() => {})
+    const portalRoot = playerHost()
+
+    useEffect(() => {
+      window.__setSeamVideoColors = (left: string, right: string) => {
+        colorsRef.current = { left, right }
+        paintRef.current()
+      }
+      return () => {
+        delete window.__setSeamVideoColors
+      }
+    }, [])
+
+    useEffect(() => {
+      if (!videoEl) return
+      const srcCanvas = document.createElement('canvas')
+      srcCanvas.width = 160
+      srcCanvas.height = 90
+      const paint = () => {
+        const { left, right } = colorsRef.current
+        const ctx = srcCanvas.getContext('2d')!
+        const gradient = ctx.createLinearGradient(0, 0, srcCanvas.width, 0)
+        gradient.addColorStop(0, left)
+        gradient.addColorStop(0.5, left)
+        gradient.addColorStop(0.5, right)
+        gradient.addColorStop(1, right)
+        ctx.fillStyle = gradient
+        ctx.fillRect(0, 0, srcCanvas.width, srcCanvas.height)
+      }
+      paintRef.current = paint
+      paint()
+      const stream = srcCanvas.captureStream(15)
+      videoEl.srcObject = stream
+      const onFrame = () => {
+        if (videoEl.readyState >= 2 && videoEl.videoWidth > 0) setHasFrame(true)
+      }
+      videoEl.addEventListener('loadeddata', onFrame)
+      videoEl.addEventListener('playing', onFrame)
+      const timer = window.setInterval(paint, 120)
+      void videoEl.play().catch(() => {})
+      onFrame()
+      return () => {
+        window.clearInterval(timer)
+        videoEl.removeEventListener('loadeddata', onFrame)
+        videoEl.removeEventListener('playing', onFrame)
+        for (const track of stream.getTracks()) track.stop()
+      }
+    }, [videoEl])
+
+    const { fullPageBackdrop, seamlessSurface } = resolveWatchAmbientSurface({
+      ambientMode,
+      ambientArea,
+      docked: false,
+      inDocumentPip: false,
+      fullscreen: false,
+      hasFrame,
+      blocked: false,
+    })
+
+    return (
+      <div css={appShellStyle}>
+        <Header />
+        <div className='content'>
+          <div className='page'>
+            <WatchPage />
+          </div>
+        </div>
+        {createPortal(
+          <>
+            <AmbientGlow video={videoEl} enabled={ambientMode} fullscreen={false} docked={false} placement='watch' />
+            <PlayerFrame
+              details={{
+                videoId,
+                commentsHidden: true,
+                videos: [],
+                onOpen: () => {},
+                chapters: [],
+                chapter: -1,
+              }}
+            >
+              <div css={seamSurfaceStyle} data-player-surface='' data-ambient-seamless={seamlessSurface ? 'true' : undefined}>
+                <AmbientBars
+                  video={videoEl}
+                  enabled={ambientMode}
+                  fullscreen={false}
+                  docked={false}
+                  hasFrame={hasFrame}
+                  blocked={false}
+                  fullPage={fullPageBackdrop}
+                />
+                <video ref={setVideoEl} muted playsInline />
+              </div>
+            </PlayerFrame>
+          </>,
+          portalRoot,
+        )}
+      </div>
+    )
+  }
+
+  render(
+    <Router hook={hook} searchHook={searchHook}>
+      <Provider value={client}>
+        <Global styles={harnessThemeStyles} />
+        <WatchSeamShell />
       </Provider>
     </Router>,
     host,

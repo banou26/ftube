@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import type { AmbientArea } from '../../src/player/ambient-options'
 
-import { expect, test } from './test'
+import { expect, hideFknNotice, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/ambient-full-page-harness.tsx'
 const SETTINGS_MOD = '/src/settings.ts'
@@ -309,5 +309,190 @@ for (const vp of [
     }, SETTINGS_MOD)
     await expect(likePill).toHaveCSS('background-color', vp.solidChip)
     await expect(allChip).toHaveCSS('background-color', vp.solidInverse)
+  })
+}
+
+const mountWatchHeaderSeam = async (
+  page: Page,
+  viewport: { width: number, height: number },
+  options: { theme?: 'dark' | 'light', theater?: 'default' | 'theater', ambientMode?: boolean, ambientArea?: AmbientArea, signedIn?: boolean } = {},
+) => {
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.route('https://www.youtube.com/**', route => route.abort())
+  await page.route('**/__yt_engine__/**', route => route.abort())
+  await hideFknNotice(page)
+  await page.emulateMedia({ colorScheme: options.theme ?? 'dark' })
+  await page.setViewportSize(viewport)
+  await page.goto('/privacy')
+
+  const host = page.locator('[data-ambient-full-page-harness="watch-seam"]')
+  await expect(async () => {
+    if (await host.count() === 0) {
+      await page.evaluate(async ([path, opts]) => {
+        const mod = await import(path) as typeof import('./fixtures/ambient-full-page-harness')
+        mod.mountWatchHeaderSeamHarness(opts)
+      }, [HARNESS, options] as const)
+    }
+    await expect(host).toBeAttached({ timeout: 5_000 })
+  }).toPass({ timeout: 120_000 })
+
+  const glow = host.locator('[data-ambient-glow]')
+  const playerSurface = host.locator('[data-player-surface]')
+  await expect(glow).toHaveAttribute('data-active', 'true', { timeout: 15_000 })
+  await expect(playerSurface).toBeVisible({ timeout: 15_000 })
+  await expect.poll(async () => {
+    return glow.locator('canvas').evaluate((el) => {
+      const canvas = el as HTMLCanvasElement
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return 0
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+      let sum = 0
+      for (let i = 3; i < data.length; i += 4) sum += data[i] ?? 0
+      return sum
+    })
+  }, { timeout: 20_000 }).toBeGreaterThan(0)
+  await page.waitForTimeout(350)
+  return host
+}
+
+const channelMaxDelta = (a: RgbPixel, b: RgbPixel) =>
+  Math.max(Math.abs(a.r - b.r), Math.abs(a.g - b.g), Math.abs(a.b - b.b))
+
+const colorSignal = (pixel: RgbPixel) =>
+  Math.max(pixel.r, pixel.g, pixel.b) - Math.min(pixel.r, pixel.g, pixel.b)
+
+for (const mode of [
+  { name: 'theater-dark', theme: 'dark' as const, theater: 'theater' as const, signedIn: false, viewport: { width: 1680, height: 660 } },
+  { name: 'theater-light', theme: 'light' as const, theater: 'theater' as const, signedIn: true, viewport: { width: 1680, height: 660 } },
+  { name: 'default-dark', theme: 'dark' as const, theater: 'default' as const, signedIn: true, viewport: { width: 1440, height: 700 } },
+]) {
+  test(`Watch full-page glow flows seamlessly through transparent header without seam or darkening in ${mode.name} (APP-1135)`, async ({ page }) => {
+    const host = await mountWatchHeaderSeam(page, mode.viewport, {
+      theme: mode.theme,
+      theater: mode.theater,
+      ambientMode: true,
+      ambientArea: 'full-page',
+      signedIn: mode.signedIn,
+    })
+
+    const header = host.locator('header')
+    const playerRoot = host.locator('[data-player-root]')
+    const playerSurface = host.locator('[data-player-surface]')
+    const bars = host.locator('[data-ambient-bars]')
+
+    await expect(header).toHaveClass(/transparent/)
+    await expect(bars).toHaveAttribute('data-active', 'false')
+    await expect(playerRoot).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(playerSurface).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+
+    // Sample vertical strips on both sides of the centered search field (inside Theater pillarbox bars, outside rendered video pixels)
+    // across header top (y=12), header bottom inside header (y=54), stage top just under header bottom (y=57), and stage lower (y=72).
+    const sampleSeamStrips = async () => {
+      const layout = await header.evaluate((el) => {
+        const brand = el.querySelector('.brand')!.getBoundingClientRect()
+        const searchBox = el.querySelector('.search-box')!.getBoundingClientRect()
+        const endRects = [...el.querySelectorAll('.end > *')]
+          .map(child => child.getBoundingClientRect())
+          .filter(r => r.width > 0 && r.height > 0)
+        const endLeft = endRects.length > 0 ? Math.min(...endRects.map(r => r.left)) : window.innerWidth - 16
+        return {
+          brandRight: brand.right,
+          searchLeft: searchBox.left,
+          searchRight: searchBox.right,
+          endLeft,
+          headerBox: el.getBoundingClientRect(),
+        }
+      })
+      const rootBox = (await playerRoot.boundingBox())!
+      const videoMetrics = await playerSurface.locator('video').evaluate((el) => {
+        const v = el as HTMLVideoElement
+        const rect = v.getBoundingClientRect()
+        const scale = Math.min(rect.width / (v.videoWidth || 16), rect.height / (v.videoHeight || 9))
+        const vw = (v.videoWidth || 16) * scale
+        const vx = rect.left + (rect.width - vw) * 0.5
+        return { left: vx, right: vx + vw }
+      })
+      const leftMax = Math.min(layout.searchLeft - 16, mode.theater === 'theater' ? videoMetrics.left - 16 : layout.searchLeft - 16)
+      const rightMin = Math.max(layout.searchRight + 16, mode.theater === 'theater' ? videoMetrics.right + 16 : layout.searchRight + 16)
+      const leftX = Math.round((layout.brandRight + 12 + leftMax) * 0.5)
+      const rightX = Math.round((rightMin + layout.endLeft - 12) * 0.5)
+      const headerTopY = Math.round(layout.headerBox.top + 12)
+      const headerBottomY = Math.round(layout.headerBox.bottom - 2)
+      const stageTopY = Math.round(layout.headerBox.bottom + 1)
+      const stageLowerY = Math.round(rootBox.y + 16)
+      const [lhTop, lhBot, lsTop, lsLow, rhTop, rhBot, rsTop, rsLow] = await sampleViewportPixels(page, [
+        { name: 'left-header-top', x: leftX, y: headerTopY },
+        { name: 'left-header-bottom', x: leftX, y: headerBottomY },
+        { name: 'left-stage-top', x: leftX, y: stageTopY },
+        { name: 'left-stage-lower', x: leftX, y: stageLowerY },
+        { name: 'right-header-top', x: rightX, y: headerTopY },
+        { name: 'right-header-bottom', x: rightX, y: headerBottomY },
+        { name: 'right-stage-top', x: rightX, y: stageTopY },
+        { name: 'right-stage-lower', x: rightX, y: stageLowerY },
+      ])
+      return { lhTop: lhTop!, lhBot: lhBot!, lsTop: lsTop!, lsLow: lsLow!, rhTop: rhTop!, rhBot: rhBot!, rsTop: rsTop!, rsLow: rsLow! }
+    }
+
+    const first = await sampleSeamStrips()
+    // No sharp jump across the header/stage boundary at y=56px on either side of the search bar.
+    expect(channelMaxDelta(first.lhBot.pixel, first.lsTop.pixel), `left seam jump ${JSON.stringify(first)}`).toBeLessThanOrEqual(5)
+    expect(channelMaxDelta(first.rhBot.pixel, first.rsTop.pixel), `right seam jump ${JSON.stringify(first)}`).toBeLessThanOrEqual(5)
+    // Header glow is not clipped/darkened along the top edge (top vs bottom of header stay close and colorful).
+    expect(channelMaxDelta(first.lhTop.pixel, first.lhBot.pixel), `left top darkening ${JSON.stringify(first)}`).toBeLessThanOrEqual(12)
+    expect(channelMaxDelta(first.rhTop.pixel, first.rhBot.pixel), `right top darkening ${JSON.stringify(first)}`).toBeLessThanOrEqual(12)
+    expect(colorSignal(first.lhTop.pixel)).toBeGreaterThanOrEqual(mode.theme === 'dark' ? 8 : 3)
+    expect(colorSignal(first.rhTop.pixel)).toBeGreaterThanOrEqual(mode.theme === 'dark' ? 8 : 3)
+
+    // Header navigation and search controls stay legible while the video colors change dynamically.
+    const guideBtn = header.getByRole('button', { name: 'Guide', exact: true })
+    const searchInput = header.getByRole('combobox', { name: 'Search' })
+    const headerLegibility = await header.evaluate((el) => {
+      const h = getComputedStyle(el)
+      const box = getComputedStyle(el.querySelector('.search-box')!)
+      const signIn = el.querySelector('.sign-in')
+      return {
+        headerBg: h.backgroundColor,
+        textShadow: h.textShadow,
+        searchBorderTop: box.borderTopColor,
+        signInBorderTop: signIn ? getComputedStyle(signIn).borderTopColor : null,
+      }
+    })
+    expect(headerLegibility.headerBg).toBe('rgba(0, 0, 0, 0)')
+    expect(headerLegibility.textShadow).not.toBe('none')
+    expect(headerLegibility.searchBorderTop).not.toBe('rgba(0, 0, 0, 0)')
+    await expect(guideBtn).toBeVisible()
+    await expect(searchInput).toBeVisible()
+    if (!mode.signedIn) {
+      await expect(header.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+      expect(headerLegibility.signInBorderTop).not.toBe('rgba(0, 0, 0, 0)')
+    } else {
+      await expect(header.getByRole('button', { name: 'Notifications', exact: true })).toBeVisible()
+    }
+
+    // Switch live video colors from orange/green to cyan/magenta and verify seam stays invisible as glow updates.
+    await page.evaluate(() => window.__setSeamVideoColors?.('#00b4ff', '#d828f0'))
+    await page.waitForTimeout(450)
+    const shifted = await sampleSeamStrips()
+    expect(shifted.lhBot.pixel.b - shifted.lhBot.pixel.r).toBeGreaterThan(first.lhBot.pixel.b - first.lhBot.pixel.r)
+    expect(channelMaxDelta(shifted.lhBot.pixel, shifted.lsTop.pixel), `left seam jump after color shift ${JSON.stringify(shifted)}`).toBeLessThanOrEqual(5)
+    expect(channelMaxDelta(shifted.rhBot.pixel, shifted.rsTop.pixel), `right seam jump after color shift ${JSON.stringify(shifted)}`).toBeLessThanOrEqual(5)
+    expect(channelMaxDelta(shifted.lhTop.pixel, shifted.lhBot.pixel)).toBeLessThanOrEqual(12)
+    expect(channelMaxDelta(shifted.rhTop.pixel, shifted.rhBot.pixel)).toBeLessThanOrEqual(12)
+
+    // Leaving full-page or disabling ambient mode restores opaque player backdrop and active AmbientBars.
+    await page.evaluate(async (path) => {
+      const settingsMod = await import(path) as typeof import('../../src/settings')
+      settingsMod.updateSettings({ ambientArea: 'around' })
+    }, SETTINGS_MOD)
+    await expect(bars).toHaveAttribute('data-active', 'true')
+    await expect(playerSurface).not.toHaveAttribute('data-ambient-seamless', 'true')
+    await expect(playerSurface).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+
+    await page.evaluate(async (path) => {
+      const settingsMod = await import(path) as typeof import('../../src/settings')
+      settingsMod.updateSettings({ ambientArea: 'full-page', ambientMode: false })
+    }, SETTINGS_MOD)
+    await expect(bars).toHaveAttribute('data-active', 'false')
+    await expect(playerSurface).toHaveCSS('background-color', 'rgb(0, 0, 0)')
   })
 }

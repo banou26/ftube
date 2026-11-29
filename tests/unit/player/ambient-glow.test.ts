@@ -19,6 +19,7 @@ import {
   downsampleForGlow,
   drawAmbientFrame,
   drawEdgeMatchedFrame,
+  resolveWatchAmbientSurface,
 } from '../../../src/player/ambient-glow'
 import {
   AMBIENT_AREA_DEFAULT,
@@ -61,15 +62,37 @@ describe('ambientOpacity', () => {
 })
 
 describe('ambientBarOpacity', () => {
-  it('returns zero until a frame is ready or when disabled, blocked, fullscreen, docked, or reduced motion', () => {
+  it('returns zero until a frame is ready or when disabled, blocked, fullscreen, docked, full-page, or reduced motion', () => {
     const active = { enabled: true, fullscreen: false, docked: false, reducedMotion: false, hasFrame: true, blocked: false }
     expect(ambientBarOpacity(active)).toBeGreaterThan(0)
+    expect(ambientBarOpacity({ ...active, fullPage: false })).toBeGreaterThan(0)
+    expect(ambientBarOpacity({ ...active, fullPage: true })).toBe(0)
     expect(ambientBarOpacity({ ...active, hasFrame: false })).toBe(0)
     expect(ambientBarOpacity({ ...active, blocked: true })).toBe(0)
     expect(ambientBarOpacity({ ...active, enabled: false })).toBe(0)
     expect(ambientBarOpacity({ ...active, fullscreen: true })).toBe(0)
     expect(ambientBarOpacity({ ...active, docked: true })).toBe(0)
     expect(ambientBarOpacity({ ...active, reducedMotion: true })).toBe(0)
+  })
+
+  it('suppresses AmbientBars and enables seamless backdrop only in active non-docked Watch full-page mode', () => {
+    const base = {
+      ambientMode: true,
+      ambientArea: 'full-page' as const,
+      docked: false,
+      inDocumentPip: false,
+      fullscreen: false,
+      hasFrame: true,
+      blocked: false,
+    }
+    expect(resolveWatchAmbientSurface(base)).toEqual({ fullPageBackdrop: true, seamlessSurface: true })
+    expect(resolveWatchAmbientSurface({ ...base, hasFrame: false })).toEqual({ fullPageBackdrop: true, seamlessSurface: false })
+    expect(resolveWatchAmbientSurface({ ...base, blocked: true })).toEqual({ fullPageBackdrop: true, seamlessSurface: false })
+    expect(resolveWatchAmbientSurface({ ...base, ambientArea: 'around' })).toEqual({ fullPageBackdrop: false, seamlessSurface: false })
+    expect(resolveWatchAmbientSurface({ ...base, ambientMode: false })).toEqual({ fullPageBackdrop: false, seamlessSurface: false })
+    expect(resolveWatchAmbientSurface({ ...base, fullscreen: true })).toEqual({ fullPageBackdrop: false, seamlessSurface: false })
+    expect(resolveWatchAmbientSurface({ ...base, docked: true })).toEqual({ fullPageBackdrop: false, seamlessSurface: false })
+    expect(resolveWatchAmbientSurface({ ...base, inDocumentPip: true })).toEqual({ fullPageBackdrop: false, seamlessSurface: false })
   })
 })
 

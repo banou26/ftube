@@ -39,6 +39,12 @@ export type AmbientState = {
 export type AmbientBarState = AmbientState & {
   hasFrame: boolean
   blocked: boolean
+  fullPage?: boolean
+}
+
+export type WatchAmbientSurfaceState = {
+  fullPageBackdrop: boolean
+  seamlessSurface: boolean
 }
 
 export type AmbientCrop = {
@@ -85,10 +91,40 @@ export const ambientOpacity = ({ enabled, fullscreen, docked, reducedMotion }: A
 
 /**
  * Computes the inner bar-backdrop opacity so colored pillarbox/letterbox fills
- * appear inside the watch player once a decoded video frame is ready.
+ * appear inside the watch player once a decoded video frame is ready, staying hidden
+ * when Watch full-page ambient mode spans behind a transparent player surface.
  */
-export const ambientBarOpacity = ({ enabled, fullscreen, docked, reducedMotion, hasFrame, blocked }: AmbientBarState) =>
-  enabled && !fullscreen && !docked && !reducedMotion && hasFrame && !blocked ? AMBIENT_BAR_OPACITY : 0
+export const ambientBarOpacity = ({ enabled, fullscreen, docked, reducedMotion, hasFrame, blocked, fullPage = false }: AmbientBarState) =>
+  enabled && !fullscreen && !docked && !reducedMotion && !fullPage && hasFrame && !blocked ? AMBIENT_BAR_OPACITY : 0
+
+/**
+ * Resolves whether Watch player bars should be suppressed (`fullPageBackdrop`) and
+ * whether the stage container should paint transparent (`seamlessSurface`) so the
+ * full-page ambient glow extends seamlessly behind the header and stage.
+ */
+export const resolveWatchAmbientSurface = ({
+  ambientMode,
+  ambientArea,
+  docked,
+  inDocumentPip,
+  fullscreen,
+  hasFrame,
+  blocked,
+}: {
+  ambientMode: boolean
+  ambientArea: AmbientArea
+  docked: boolean
+  inDocumentPip: boolean
+  fullscreen: boolean
+  hasFrame: boolean
+  blocked: boolean
+}): WatchAmbientSurfaceState => {
+  const fullPageBackdrop = ambientMode && ambientArea === 'full-page' && !docked && !inDocumentPip && !fullscreen
+  return {
+    fullPageBackdrop,
+    seamlessSurface: fullPageBackdrop && hasFrame && !blocked,
+  }
+}
 
 /**
  * Crops symmetric encoded black bars (for example 4:3 inside 16:9 or 21:9 letterbox)
@@ -781,6 +817,19 @@ const glowStyle = css`
     filter: var(--ambient-filter, blur(7.6rem) saturate(1.65) brightness(1.08));
     transform: translateZ(0);
   }
+
+  /* Extend full-page canvas beyond viewport bounds so large CSS blurs sample mirrored edge colors instead of darkening the top header and edges. */
+  &[data-ambient-area='full-page'] {
+    overflow: hidden;
+
+    canvas {
+      position: absolute;
+      top: -24rem;
+      left: -24rem;
+      width: calc(100% + 48rem);
+      height: calc(100% + 48rem);
+    }
+  }
 `
 
 // Drawn behind <video> without z-index so transparent object-fit: contain pillarbox/letterbox areas show the video's colors while player controls keep stacking above <video>.
@@ -901,13 +950,14 @@ export const AmbientGlow = (
  * coloring any left/right or top/bottom matte bars with a smooth gradient of the video.
  */
 export const AmbientBars = (
-  { video, enabled, fullscreen, docked, hasFrame, blocked, fillMode }: {
+  { video, enabled, fullscreen, docked, hasFrame, blocked, fullPage = false, fillMode }: {
     video: HTMLVideoElement | null
     enabled: boolean
     fullscreen: boolean
     docked: boolean
     hasFrame: boolean
     blocked: boolean
+    fullPage?: boolean
     fillMode?: AmbientFillMode
   },
 ) => {
@@ -915,7 +965,7 @@ export const AmbientBars = (
   const reducedMotion = useReducedMotion()
   const settingFillMode = useSetting('ambientFillMode')
   const resolvedFillMode = fillMode !== undefined ? coerceAmbientFillMode(fillMode) : settingFillMode
-  const opacity = ambientBarOpacity({ enabled, fullscreen, docked, reducedMotion, hasFrame, blocked })
+  const opacity = ambientBarOpacity({ enabled, fullscreen, docked, reducedMotion, hasFrame, blocked, fullPage })
   const active = opacity > 0
 
   useEffect(() => {

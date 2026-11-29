@@ -38,7 +38,7 @@ import { Dialog } from '../components/ui/dialog'
 import { showToast } from '../components/ui/toast'
 import { PartyPlayback } from '../components/party-playback'
 import { AudioPermissionPrompt } from './audio-prompt'
-import { AmbientBars } from './ambient-glow'
+import { AmbientBars, resolveWatchAmbientSurface } from './ambient-glow'
 import { Bezel } from './bezel'
 import { CaptionOverlay } from './caption-overlay'
 import { captionDeclarations, stepCaptionSize } from './caption-style'
@@ -82,8 +82,14 @@ import { stepVideoVolume, toggleVideoMute } from './volume'
 const playerStyle = css`
   position: absolute;
   inset: 0;
+  background: #000;
+  transition: background-color 0.2s ease;
   /* the controls and the end screen lay out for the player's own width, which is the miniplayer's 400 px wherever the page is */
   container: player / inline-size;
+
+  &[data-ambient-seamless='true'] {
+    background: transparent;
+  }
 
   video {
     position: relative;
@@ -1385,6 +1391,16 @@ const VideoPlayer = (
   const posterUrl = !hasFrame && !status && !refusal && posterTier !== 'none'
     ? poster ?? `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/${posterTier === 'maxres' ? 'maxresdefault' : 'hqdefault'}.jpg`
     : undefined
+  const ambientArea = useSetting('ambientArea')
+  const { fullPageBackdrop, seamlessSurface } = resolveWatchAmbientSurface({
+    ambientMode: ambientMode !== false,
+    ambientArea,
+    docked,
+    inDocumentPip,
+    fullscreen: frame?.fullscreen ?? false,
+    hasFrame,
+    blocked: Boolean(status || refusal),
+  })
   const time = state.currentTime
   const undoable = skipped !== undefined && time > skipped.to - CLOCK_SLACK && time < skipped.to + SPONSOR_NOTICE
   const upcoming = undoable
@@ -1492,6 +1508,7 @@ const VideoPlayer = (
       ref={surfaceRef}
       css={[playerStyle, captionStyle(cueStyle)]}
       data-player-surface
+      data-ambient-seamless={seamlessSurface ? 'true' : undefined}
       className={playerClasses}
       onTouchStart={(event: TouchEvent) => {
         menuAtPress.current = menu !== undefined
@@ -1577,6 +1594,7 @@ const VideoPlayer = (
         docked={docked || inDocumentPip}
         hasFrame={hasFrame}
         blocked={Boolean(status || refusal)}
+        fullPage={fullPageBackdrop}
       />
       {posterUrl
         ? (
