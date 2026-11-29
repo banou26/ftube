@@ -462,12 +462,14 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
       playerMenuHidden: settings.playerMenuHidden,
       showPlayerCustomizeShortcut: settings.showPlayerCustomizeShortcut,
       showMostReplayed: settings.showMostReplayed,
+      showFullscreenActions: settings.showFullscreenActions,
     }
     onUpdate({
       playerBarLayout: cloneDefaultPlayerBarLayout(),
       playerMenuHidden: [],
       showPlayerCustomizeShortcut: DEFAULT_SETTINGS.showPlayerCustomizeShortcut,
       showMostReplayed: DEFAULT_SETTINGS.showMostReplayed,
+      showFullscreenActions: DEFAULT_SETTINGS.showFullscreenActions,
     })
     showUndoableToast('Player customization reset to default', {
       label: 'Reset player customization',
@@ -701,9 +703,29 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
             <input
               type='checkbox'
               className='toggle'
+              data-setting-target='show-most-replayed'
               aria-label='Show most replayed moments'
               checked={settings.showMostReplayed}
               onChange={() => onUpdate({ showMostReplayed: !settings.showMostReplayed })}
+            />
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <h3 className='subhead'>Fullscreen</h3>
+        <div className='menu-list'>
+          <div className='menu-row' data-setting-row='show-fullscreen-actions'>
+            <div className='menu-row-main'>
+              <span>Show fullscreen action buttons</span>
+            </div>
+            <input
+              type='checkbox'
+              className='toggle'
+              data-setting-target='show-fullscreen-actions'
+              aria-label='Show fullscreen action buttons'
+              checked={settings.showFullscreenActions}
+              onChange={() => onUpdate({ showFullscreenActions: !settings.showFullscreenActions })}
             />
           </div>
         </div>

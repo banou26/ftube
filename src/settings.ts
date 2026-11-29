@@ -98,6 +98,7 @@ export type Settings = {
   playerMenuHidden: PlayerSettingsMenuItemId[]
   showPlayerCustomizeShortcut: boolean
   showMostReplayed: boolean
+  showFullscreenActions: boolean
   timedComments: boolean
   emojiPicker: EmojiPickerSettings
 }
@@ -142,6 +143,7 @@ export const DEFAULT_SETTINGS: Settings = {
   playerMenuHidden: [],
   showPlayerCustomizeShortcut: true,
   showMostReplayed: true,
+  showFullscreenActions: true,
   timedComments: false,
   emojiPicker: DEFAULT_EMOJI_PICKER_SETTINGS,
 }
@@ -225,6 +227,7 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
     playerMenuHidden: coercePlayerMenuHidden(stored.playerMenuHidden),
     showPlayerCustomizeShortcut: typeof stored.showPlayerCustomizeShortcut === 'boolean' ? stored.showPlayerCustomizeShortcut : DEFAULT_SETTINGS.showPlayerCustomizeShortcut,
     showMostReplayed: typeof stored.showMostReplayed === 'boolean' ? stored.showMostReplayed : DEFAULT_SETTINGS.showMostReplayed,
+    showFullscreenActions: typeof stored.showFullscreenActions === 'boolean' ? stored.showFullscreenActions : DEFAULT_SETTINGS.showFullscreenActions,
     timedComments: typeof stored.timedComments === 'boolean' ? stored.timedComments : DEFAULT_SETTINGS.timedComments,
     emojiPicker: coerceEmojiPickerSettings(stored.emojiPicker),
   }
@@ -344,13 +347,14 @@ export const resetCustomAppearance = () =>
     appIconChosen: undefined,
   })
 
-/** Restores default player control bar layout, settings menu visibility, customize shortcut, and heatmap option. */
+/** Restores default player control bar layout, menu visibility, customize shortcut, heatmap, and fullscreen actions options. */
 export const resetPlayerCustomization = () =>
   updateSettings({
     playerBarLayout: cloneDefaultPlayerBarLayout(),
     playerMenuHidden: [],
     showPlayerCustomizeShortcut: DEFAULT_SETTINGS.showPlayerCustomizeShortcut,
     showMostReplayed: DEFAULT_SETTINGS.showMostReplayed,
+    showFullscreenActions: DEFAULT_SETTINGS.showFullscreenActions,
   })
 
 /** Restores default emoji picker layout, skin tone default, and behavior options. */

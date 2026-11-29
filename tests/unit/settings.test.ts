@@ -492,13 +492,16 @@ describe('player bar layout and settings menu customization', () => {
     expect(initial.playerMenuHidden).toEqual([])
     expect(initial.showPlayerCustomizeShortcut).toBe(true)
     expect(initial.showMostReplayed).toBe(true)
+    expect(initial.showFullscreenActions).toBe(true)
     expect(initial.timedComments).toBe(false)
 
-    expect((await load({ showPlayerCustomizeShortcut: 'yes', showMostReplayed: 'yes', timedComments: 'yes' })).getSettings().showPlayerCustomizeShortcut).toBe(true)
+    expect((await load({ showPlayerCustomizeShortcut: 'yes', showMostReplayed: 'yes', showFullscreenActions: 'no', timedComments: 'yes' })).getSettings().showPlayerCustomizeShortcut).toBe(true)
     expect((await load({ showMostReplayed: 'yes', timedComments: 'yes' })).getSettings().showMostReplayed).toBe(true)
+    expect((await load({ showFullscreenActions: 'no' })).getSettings().showFullscreenActions).toBe(true)
     expect((await load({ showMostReplayed: 'yes', timedComments: 'yes' })).getSettings().timedComments).toBe(false)
-    expect((await load({ showPlayerCustomizeShortcut: false, showMostReplayed: false, timedComments: true })).getSettings().showPlayerCustomizeShortcut).toBe(false)
+    expect((await load({ showPlayerCustomizeShortcut: false, showMostReplayed: false, showFullscreenActions: false, timedComments: true })).getSettings().showPlayerCustomizeShortcut).toBe(false)
     expect((await load({ showMostReplayed: false, timedComments: true })).getSettings().showMostReplayed).toBe(false)
+    expect((await load({ showFullscreenActions: false })).getSettings().showFullscreenActions).toBe(false)
     expect((await load({ showMostReplayed: true, timedComments: true })).getSettings().showMostReplayed).toBe(true)
     expect((await load({ showMostReplayed: true, timedComments: true })).getSettings().timedComments).toBe(true)
 
@@ -526,11 +529,13 @@ describe('player bar layout and settings menu customization', () => {
       playerMenuHidden: ['ambientMode', 'annotations'],
       showPlayerCustomizeShortcut: false,
       showMostReplayed: false,
+      showFullscreenActions: false,
     })
     const saved = JSON.parse(written.at(-1)!)
     expect((await load(saved)).getSettings().playerMenuHidden).toEqual(['ambientMode', 'annotations'])
     expect((await load(saved)).getSettings().showPlayerCustomizeShortcut).toBe(false)
     expect((await load(saved)).getSettings().showMostReplayed).toBe(false)
+    expect((await load(saved)).getSettings().showFullscreenActions).toBe(false)
 
     const afterReset = resetPlayerCustomization()
     expect(afterReset.playerBarLayout.hidden).toEqual([])
@@ -538,6 +543,7 @@ describe('player bar layout and settings menu customization', () => {
     expect(afterReset.playerMenuHidden).toEqual([])
     expect(afterReset.showPlayerCustomizeShortcut).toBe(true)
     expect(afterReset.showMostReplayed).toBe(true)
+    expect(afterReset.showFullscreenActions).toBe(true)
   })
 })
 

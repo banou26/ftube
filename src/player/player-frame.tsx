@@ -42,7 +42,7 @@ export type FrameAside = 'comments' | 'description'
 
 type FullscreenModule = typeof import('./fullscreen-view')
 
-type Frame = {
+export type Frame = {
   details: FrameDetails
   fullscreen: boolean
   grid: boolean
@@ -52,7 +52,7 @@ type Frame = {
   view?: FullscreenModule
 }
 
-const FrameContext = createContext<Frame | undefined>(undefined)
+export const FrameContext = createContext<Frame | undefined>(undefined)
 
 export const useFrame = () => useContext(FrameContext)
 

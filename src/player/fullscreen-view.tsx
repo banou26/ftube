@@ -11,6 +11,7 @@ import { RateGlyph, useRateVideo } from '../components/rate-video'
 import SaveMenu from '../components/save-menu'
 import ShareDialog from '../components/share-dialog'
 import { Thumbnail } from '../components/thumbnail'
+import { useSetting } from '../settings'
 import { isTypingTarget } from './controls'
 import { openOnClick, upNextHref } from './end-screen'
 import { getFullscreenElement } from './fullscreen'
@@ -235,6 +236,7 @@ export const FullscreenView = ({ shown, settings }: { shown: boolean, settings: 
   const { rate, rating, presses, burst } = useRateVideo(details.videoId, details.likeStatus)
   const latest = useRef({ grid, setGrid, sharing })
   latest.current = { grid, setGrid, sharing }
+  const showFullscreenActions = useSetting('showFullscreenActions')
 
   // on the player rather than the sheet, so an upward wheel pull from the top closes an open grid
   useEffect(() => {
@@ -283,53 +285,57 @@ export const FullscreenView = ({ shown, settings }: { shown: boolean, settings: 
       <div className='fs-top'>
         {details.title ? <h2 className='fs-heading'>{details.title}</h2> : undefined}
       </div>
-      <div className='fs-actions'>
-        <button
-          type='button'
-          className='fs-action fs-like'
-          aria-label='Like'
-          aria-pressed={liked}
-          disabled={rating}
-          onClick={() => rate('LIKE')}
-        >
-          <RateGlyph status='LIKE' size={20} on={liked} presses={presses('LIKE')} burst={burst('LIKE')} />
-        </button>
-        <button
-          type='button'
-          className='fs-action'
-          aria-label='Dislike'
-          aria-pressed={disliked}
-          disabled={rating}
-          onClick={() => rate('DISLIKE')}
-        >
-          <RateGlyph status='DISLIKE' size={20} on={disliked} presses={presses('DISLIKE')} burst={burst('DISLIKE')} />
-        </button>
-        {details.commentsHidden
-          ? undefined
-          : (
+      {showFullscreenActions
+        ? (
+          <div className='fs-actions'>
+            <button
+              type='button'
+              className='fs-action fs-like'
+              aria-label='Like'
+              aria-pressed={liked}
+              disabled={rating}
+              onClick={() => rate('LIKE')}
+            >
+              <RateGlyph status='LIKE' size={20} on={liked} presses={presses('LIKE')} burst={burst('LIKE')} />
+            </button>
             <button
               type='button'
               className='fs-action'
-              aria-label='Comments'
-              aria-pressed={aside === 'comments'}
-              onClick={() => setAside(aside === 'comments' ? undefined : 'comments')}
+              aria-label='Dislike'
+              aria-pressed={disliked}
+              disabled={rating}
+              onClick={() => rate('DISLIKE')}
             >
-              <MessageSquareText size={20} strokeWidth={1.5} />
+              <RateGlyph status='DISLIKE' size={20} on={disliked} presses={presses('DISLIKE')} burst={burst('DISLIKE')} />
             </button>
-          )}
-        <button type='button' className='fs-action' aria-label='Share' onClick={() => setSharing(true)}>
-          <Forward size={20} strokeWidth={1.5} />
-        </button>
-        {/* youtube.com keeps Save in a More actions menu beside Report, which FTube does not have */}
-        <SaveMenu
-          videoId={details.videoId}
-          trigger={
-            <button type='button' className='fs-action' aria-label='Save'>
-              <ListPlus size={20} strokeWidth={1.5} />
+            {details.commentsHidden
+              ? undefined
+              : (
+                <button
+                  type='button'
+                  className='fs-action'
+                  aria-label='Comments'
+                  aria-pressed={aside === 'comments'}
+                  onClick={() => setAside(aside === 'comments' ? undefined : 'comments')}
+                >
+                  <MessageSquareText size={20} strokeWidth={1.5} />
+                </button>
+              )}
+            <button type='button' className='fs-action' aria-label='Share' onClick={() => setSharing(true)}>
+              <Forward size={20} strokeWidth={1.5} />
             </button>
-          }
-        />
-      </div>
+            {/* youtube.com keeps Save in a More actions menu beside Report, which FTube does not have */}
+            <SaveMenu
+              videoId={details.videoId}
+              trigger={
+                <button type='button' className='fs-action' aria-label='Save'>
+                  <ListPlus size={20} strokeWidth={1.5} />
+                </button>
+              }
+            />
+          </div>
+        )
+        : undefined}
       <button type='button' css={round} className='fs-more' aria-label='More videos' onClick={() => setGrid(true)}>
         <ChevronUp size={24} strokeWidth={2} />
       </button>
