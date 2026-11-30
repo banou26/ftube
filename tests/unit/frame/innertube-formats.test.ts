@@ -113,6 +113,7 @@ it('lists only the best audio of each kind in the manifest while SABR keeps ever
         { itag: 249, mimeType: 'audio/webm; codecs="opus"', bitrate: 49_000, audioQuality: 'AUDIO_QUALITY_LOW', ...range },
         { itag: 250, mimeType: 'audio/webm; codecs="opus"', bitrate: 65_000, audioQuality: 'AUDIO_QUALITY_LOW', ...range },
         { itag: 251, mimeType: 'audio/webm; codecs="opus"', bitrate: 137_000, audioQuality: 'AUDIO_QUALITY_MEDIUM', ...range },
+        { itag: 258, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 384_000, audioChannels: 6, audioQuality: 'AUDIO_QUALITY_HIGH', ...range },
       ],
     },
     playerConfig: { mediaCommonConfig: { mediaUstreamerRequestConfig: { videoPlaybackUstreamerConfig: 'config' } } },
@@ -120,9 +121,9 @@ it('lists only the best audio of each kind in the manifest while SABR keeps ever
   vi.stubGlobal('fetch', async () => new Response(`<script>var ytInitialPlayerResponse = ${JSON.stringify(vodResponse)};</script>`))
   const { getSabrSource } = await import('../../../src/frame/innertube')
   const source = await getSabrSource('vod-bitrates')
-  expect(source.playbackFormats.map((format) => format.itag)).toEqual([137, 139, 140, 249, 250, 251])
+  expect(source.playbackFormats.map((format) => format.itag)).toEqual([137, 139, 140, 249, 250, 251, 258])
   expect(source.manifest).toContain('id="137"')
-  expect(source.manifest).toContain('id="140"')
-  expect(source.manifest).toContain('id="251"')
+  // 5.1 AAC 258 has a higher bitrate than stereo 140, and both stay
+  for (const itag of [140, 251, 258]) expect(source.manifest).toContain(`id="${itag}"`)
   for (const itag of [139, 249, 250]) expect(source.manifest).not.toContain(`id="${itag}"`)
 })

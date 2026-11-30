@@ -1,6 +1,8 @@
 import { MediaSource } from '@banou/ponyfill'
 import { BinaryReader, WireType } from '@bufbuild/protobuf/wire'
 
+import { codecsOf } from './protocol'
+
 export type AdaptiveFormat = {
   has_audio?: boolean
   has_video?: boolean
@@ -239,18 +241,20 @@ export const pickAudioFormat = <Format extends AudioFormatLike>(
 }
 
 /**
- * The formats the player manifest lists: every video format, and per audio track, Stable Volume variant and codec
- * family only the highest bitrate one. Shaka prices a variant as video plus audio, so with 249 and 250 listed it
+ * The formats the player manifest lists: every video format, and per audio track, Stable Volume variant, codec and
+ * channel count only the highest bitrate one. Shaka prices a variant as video plus audio, so with 249 and 250 listed it
  * paired 1080p with 49 kbps Opus whenever its estimate ran short, and kept it after a manual pick (measured
- * 2026-11-30). youtube.com streams 251 at every quality. Keeps the caller's order.
+ * 2026-11-30). youtube.com streams 251 at every quality. The codec is the codecs string's base, so IAMF (`iamf.*.Opus`)
+ * is not taken for Opus, and the channel count keeps stereo beside a surround sibling. Keeps the caller's order.
  */
-export const manifestFormats = <Format extends Pick<AudioFormatLike, 'mimeType' | 'bitrate' | 'audioTrackId' | 'isDrc'>>(
+export const manifestFormats = <Format extends Pick<AudioFormatLike, 'mimeType' | 'bitrate' | 'audioTrackId' | 'isDrc'> & { audioChannels?: number }>(
   formats: readonly Format[],
 ): Format[] => {
   const best = new Map<string, Format>()
   for (const format of formats) {
     if (!format.mimeType.startsWith('audio/')) continue
-    const group = `${format.audioTrackId ?? ''}|${Boolean(format.isDrc)}|${codecLabel(format.mimeType)}`
+    const codec = codecsOf(format.mimeType).split('.')[0]
+    const group = `${format.audioTrackId ?? ''}|${Boolean(format.isDrc)}|${codec}|${format.audioChannels ?? ''}`
     const kept = best.get(group)
     if (!kept || format.bitrate > kept.bitrate) best.set(group, format)
   }

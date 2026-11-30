@@ -49,4 +49,6 @@ test('plays the best audio with a pinned 1080p on a slow connection', async ({ p
     if (connection) Object.defineProperty(connection.prototype, 'downlink', { configurable: true, get: () => 2 })
   })
   expect(itagsOf(await playAt(page, 1080))).toEqual(['251'])
+  // the slow connection has to be in effect, or this case only repeats the one above
+  expect(await page.evaluate(() => (navigator as { connection?: { downlink?: number } }).connection?.downlink)).toBe(2)
 })

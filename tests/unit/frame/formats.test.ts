@@ -181,6 +181,18 @@ describe('manifestFormats', () => {
       .toEqual(['399', '137', '251', '251-drc', '140', '251-es'])
   })
 
+  // a surround or IAMF sibling at a higher bitrate would otherwise leave no stereo Opus or AAC for Shaka to open on
+  it('keeps stereo beside a surround sibling, and IAMF apart from Opus', () => {
+    const spatial = [
+      { key: '251', mimeType: opus, bitrate: 137_000, audioChannels: 2 },
+      { key: '773', mimeType: 'audio/mp4; codecs="iamf.001.001.Opus"', bitrate: 900_000, audioChannels: 2 },
+      { key: '140', mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 129_000, audioChannels: 2 },
+      { key: '258', mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 384_000, audioChannels: 6 },
+      { key: '256', mimeType: 'audio/mp4; codecs="mp4a.40.5"', bitrate: 192_000, audioChannels: 6 },
+    ]
+    expect(manifestFormats(spatial).map((format) => format.key)).toEqual(['251', '773', '140', '258'])
+  })
+
   it('leaves a list without audio, and a lone audio format, as it is', () => {
     expect(manifestFormats(formats.slice(0, 2))).toEqual(formats.slice(0, 2))
     expect(manifestFormats([formats[2]!])).toEqual([formats[2]])

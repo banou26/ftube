@@ -49,6 +49,7 @@ type YoutubeFormat = {
   has_audio: boolean
   has_video: boolean
   language?: string | null
+  audio_channels?: number
   audio_track?: { id: string, display_name?: string, audio_is_default?: boolean }
   init_range?: { start: number, end: number }
   index_range?: { start: number, end: number }
@@ -370,6 +371,7 @@ const playbackFormat = (format: YoutubeFormat, isLive: boolean): PlaybackFormat 
     isAutoDubbed: format.is_auto_dubbed || undefined,
     isDrc: format.is_drc || undefined,
     language: format.language ?? undefined,
+    audioChannels: format.audio_channels,
     initRange: format.init_range,
     indexRange: format.index_range,
     targetDurationMs: format.target_duration_sec ? format.target_duration_sec * 1_000 : undefined,

@@ -66,6 +66,7 @@ export type PlaybackFormat = {
   isAutoDubbed?: boolean
   isDrc?: boolean
   language?: string
+  audioChannels?: number
   // optional rather than zero-filled: a `{0,0}` range is a REAL range meaning "one byte"
   initRange?: { start: number, end: number }
   indexRange?: { start: number, end: number }
