@@ -1594,6 +1594,36 @@ test('a caption dragged to the top neither covers nor lifts Bottom messages', as
   expect(lowest, 'the caption lifted the Bottom messages').toBeGreaterThan(stage.top + 0.6 * (stage.bottom - stage.top))
 })
 
+test('a rendition switch or a caption layer that goes away never moves a shown Bottom message', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await mountHarness(page, BOTTOM_CLEAR_SETTINGS, { withPlayerStage: true, wideStage: true, withPlayerCaptions: true })
+  const overlay = page.locator('[data-over-screen-overlay="true"]')
+  await expect(overlay).toHaveAttribute('data-overlay-anchored', 'true')
+  await setCaption(page, ONE_LINE)
+  const layer = page.locator('[data-caption-overlay]')
+  await expect(page.locator('[data-caption-window]')).toBeVisible()
+
+  await pushMessages(page, Array.from({ length: 12 }, (_, index) => ({ id: `rend-${index + 1}`, text: `m${index + 1}` })))
+  await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBe(12)
+  const placed = await overlayPositions(overlay)
+  // The caption re-places messages on the frame after it changes.
+  const settled = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0)))))
+
+  // A picture 8px shorter than the player, as a 480p rendition with another aspect ratio draws, sizes cues 0.4px smaller.
+  const base = await layer.evaluate((el) => Number.parseFloat((el as HTMLElement).style.fontSize))
+  await page.evaluate((px) => window.__liveChatHarness?.setCaptionBaseSize(px), base - 0.4)
+  await expect.poll(() => layer.evaluate((el) => Number.parseFloat((el as HTMLElement).style.fontSize))).toBeCloseTo(base - 0.4, 5)
+  await settled()
+  const switched = await overlayPositions(overlay)
+  expect(switched, 'a message moved for the rendition').toEqual(placed)
+
+  await page.evaluate(() => window.__liveChatHarness?.setCaptionLayer(false))
+  await expect(layer).toHaveCount(0)
+  await settled()
+  expect(await overlayPositions(overlay), 'a message moved when the caption layer went away').toEqual(switched)
+  expect((await visibleOverlayRects(overlay)).length).toBe(12)
+})
+
 test('Top messages stay below the site header when the player scrolls under it', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   const harness = await mountHarness(page, BUSY_SETTINGS, { withPlayerStage: true, wideStage: true })

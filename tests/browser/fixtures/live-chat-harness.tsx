@@ -38,6 +38,10 @@ declare global {
       setControlsVisible: (visible: boolean) => void
       setCaptionPosition: (pos?: { x: number, y: number }) => void
       setFullscreen: (on: boolean) => void
+      /** Draws cues at this base size, as a rendition with another picture size does; undefined follows the stage. */
+      setCaptionBaseSize: (px?: number) => void
+      /** Removes or brings back the caption layer, as Picture-in-Picture or a playback error does. */
+      setCaptionLayer: (shown: boolean) => void
       unmount: () => void
     }
   }
@@ -46,15 +50,23 @@ declare global {
 type StageControls = {
   setControlsVisible: (visible: boolean) => void
   setFullscreen: (on: boolean) => void
+  setCaptionBaseSize: (px?: number) => void
+  setCaptionLayer: (shown: boolean) => void
   fullscreenElement: Element | null
 }
 
 const CUSTOM_EMOJI_IMG =
   'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10" fill="%233ea6ff"/></svg>'
 
-const StageCaptions = ({ stage, controlsVisible }: { stage: HTMLElement, controlsVisible: boolean }) => {
+const StageCaptions = ({ stage, controlsVisible, baseOverride, layer }: {
+  stage: HTMLElement
+  controlsVisible: boolean
+  baseOverride?: number
+  layer: boolean
+}) => {
   const [video, setVideo] = useState<HTMLVideoElement | null>(null)
-  const [baseSize, setBaseSize] = useState(0)
+  const [measuredBase, setBaseSize] = useState(0)
+  const baseSize = baseOverride ?? measuredBase
   useEffect(() => {
     const measure = () => setBaseSize(0.05 * Math.min(stage.clientWidth, stage.clientHeight))
     measure()
@@ -65,7 +77,7 @@ const StageCaptions = ({ stage, controlsVisible }: { stage: HTMLElement, control
   return (
     <>
       <video ref={setVideo} muted playsInline style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
-      {video
+      {video && layer
         ? (
           <CaptionOverlay
             video={video}
@@ -90,11 +102,15 @@ const PanelWrapper = ({
   const [hidden, setHidden] = useState(false)
   const [controlsVisible, setControlsVisible] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
+  const [captionBase, setCaptionBase] = useState<number>()
+  const [captionLayer, setCaptionLayer] = useState(true)
   const [stage, setStage] = useState<HTMLDivElement | null>(null)
   const overScreen = useOverScreenSettings()
   const keepMounted = !hidden || overScreen.enabled
   controls.setControlsVisible = setControlsVisible
   controls.setFullscreen = setFullscreen
+  controls.setCaptionBaseSize = setCaptionBase
+  controls.setCaptionLayer = setCaptionLayer
   useLayoutEffect(() => {
     if (!fullscreen && !controls.fullscreenElement) return
     controls.fullscreenElement = fullscreen ? stage : null
@@ -133,7 +149,9 @@ const PanelWrapper = ({
                 : {}),
             }}
           >
-            {withPlayerCaptions && stage ? <StageCaptions stage={stage} controlsVisible={controlsVisible} /> : undefined}
+            {withPlayerCaptions && stage
+              ? <StageCaptions stage={stage} controlsVisible={controlsVisible} baseOverride={captionBase} layer={captionLayer} />
+              : undefined}
             {withCaptionCue
               ? (
                 <div
@@ -186,11 +204,19 @@ export const mountLiveChatHarness = (options: LiveChatHarnessOptions = {}) => {
     setControlsVisible: (_visible: boolean) => {},
     setCaptionPosition: (_pos?: { x: number, y: number }) => {},
     setFullscreen: (_on: boolean) => {},
+    setCaptionBaseSize: (_px?: number) => {},
+    setCaptionLayer: (_shown: boolean) => {},
     unmount: () => {},
   }
   window.__liveChatHarness = state
 
-  const controls: StageControls = { setControlsVisible: () => {}, setFullscreen: () => {}, fullscreenElement: null }
+  const controls: StageControls = {
+    setControlsVisible: () => {},
+    setFullscreen: () => {},
+    setCaptionBaseSize: () => {},
+    setCaptionLayer: () => {},
+    fullscreenElement: null,
+  }
   if (options.withPlayerCaptions) {
     const fullscreenDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'fullscreenElement')
     Object.defineProperty(document, 'fullscreenElement', {
@@ -200,6 +226,8 @@ export const mountLiveChatHarness = (options: LiveChatHarnessOptions = {}) => {
   }
   state.setControlsVisible = (visible) => controls.setControlsVisible(visible)
   state.setFullscreen = (on) => controls.setFullscreen(on)
+  state.setCaptionBaseSize = (px) => controls.setCaptionBaseSize(px)
+  state.setCaptionLayer = (shown) => controls.setCaptionLayer(shown)
   state.setCaptionPosition = (pos) => updateSettings({ captionPosition: pos })
   // A cue the player shows: the caption layer reads activeCues on the track list's change event.
   state.setCaption = (text) => {

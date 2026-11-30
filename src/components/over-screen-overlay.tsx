@@ -910,8 +910,9 @@ export const OverScreenOverlay = (
       let subtitleClearancePx = 0
       let captionBox: OverlayPlacedRect | undefined
       if (settings.verticalPosition === 'bottom' && settings.keepClearOfSubtitles) {
-        const layer = captionRoot?.querySelector<HTMLElement>('[data-caption-overlay]')
-        const baseSize = Number.parseFloat(layer?.style.fontSize ?? '') || 0.05 * Math.min(containerWidth, containerHeight)
+        // Cues draw at 5% of the picture's smaller side, and the picture fits in the player: sized from the player, the
+        // band never reserves too little and never changes with the rendition or when the caption layer goes away.
+        const baseSize = 0.05 * Math.min(captionRoot?.clientWidth || containerWidth, captionRoot?.clientHeight || containerHeight)
         const rootFontPx = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 10
         const captionSize = getSettings().captionSize
         subtitleClearancePx = Math.ceil(raisedCaptionReachPx({ baseSize, captionSize, rootFontPx }) + 12)
