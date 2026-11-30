@@ -4,6 +4,8 @@ import { css } from '@emotion/react'
 import { X } from 'lucide-react'
 import { useLayoutEffect, useRef } from 'preact/hooks'
 
+import { syncDocumentPipStyles } from '../../player/session'
+
 const style = css`
   position: fixed;
   inset: 0;
@@ -96,6 +98,8 @@ export const Dialog = (
     const panel = panelRef.current
     // the panel's own document, which is the Document PiP window's for a dialog portalled there
     const doc = panel?.ownerDocument ?? document
+    // its rules went into the page's sheet: copied over now, they are there before the focus below lays the panel out
+    if (doc !== document) syncDocumentPipStyles()
     const previous = doc.activeElement as HTMLElement | null
     // Not `first?.focus() ?? panel?.focus()`: focus() returns undefined, so `??` always evaluated its right side too
     const first = panel?.querySelector<HTMLElement>(FOCUSABLE)

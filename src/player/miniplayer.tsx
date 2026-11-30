@@ -449,11 +449,16 @@ type ShareModule = typeof import('../components/share-dialog')
 // the sheet's code is fetched on the first press, so none of it weighs on the entry
 let shareCode: Promise<ShareModule> | undefined
 
-/** The Shorts miniplayer's Like and Share, for the video its frame shows. Share's sheet opens in the button's window. */
-const ShortActions = ({ inDocumentPip }: { inDocumentPip: boolean }) => {
+/**
+ * The Shorts miniplayer's Like and Share, for the video its frame shows. Share's sheet opens in the button's window. A
+ * touch while the controls are hidden (`revealed` false as it lands) only reveals them, as anywhere else on the dock.
+ */
+const ShortActions = ({ inDocumentPip, revealed }: { inDocumentPip: boolean, revealed: boolean }) => {
   const details = useFrame()?.details
   const { rate, rating, presses, burst } = useRateVideo(details?.videoId ?? '', details?.likeStatus)
   const [sheet, setSheet] = useState<{ Sheet: ShareModule['ShareDialog'], body: HTMLElement }>()
+  // set at the button's own pointerdown, which runs before the dock's handler reveals the controls for that touch
+  const hiddenAtTouch = useRef(false)
 
   // the sheet is drawn in the window the button was in, so a move into or out of Document PiP would strand it
   useEffect(() => {
@@ -462,6 +467,15 @@ const ShortActions = ({ inDocumentPip }: { inDocumentPip: boolean }) => {
 
   if (!details) return null
   const liked = details.likeStatus === 'LIKE'
+
+  const onPointerDown = (event: TargetedPointerEvent<HTMLButtonElement>) => {
+    hiddenAtTouch.current = event.pointerType === 'touch' && !revealed
+  }
+  const unseen = () => {
+    const hidden = hiddenAtTouch.current
+    hiddenAtTouch.current = false
+    return hidden
+  }
 
   const share = (event: TargetedMouseEvent<HTMLButtonElement>) => {
     const button = event.currentTarget
@@ -487,12 +501,25 @@ const ShortActions = ({ inDocumentPip }: { inDocumentPip: boolean }) => {
         aria-pressed={liked}
         title={liked ? 'Unlike' : 'I like this'}
         disabled={rating}
-        onClick={() => rate('LIKE')}
+        onPointerDown={onPointerDown}
+        onClick={() => {
+          if (!unseen()) rate('LIKE')
+        }}
       >
         <RateGlyph status='LIKE' size={20} on={liked} presses={presses('LIKE')} burst={burst('LIKE')} />
         {details.likeCountText ? <span>{details.likeCountText}</span> : undefined}
       </button>
-      <button type='button' className='top-btn' aria-label='Share' aria-haspopup='dialog' title='Share' onClick={share}>
+      <button
+        type='button'
+        className='top-btn'
+        aria-label='Share'
+        aria-haspopup='dialog'
+        title='Share'
+        onPointerDown={onPointerDown}
+        onClick={(event: TargetedMouseEvent<HTMLButtonElement>) => {
+          if (!unseen()) share(event)
+        }}
+      >
         <Share2 size={20} strokeWidth={2} />
       </button>
       {sheet
@@ -772,7 +799,7 @@ export const MiniplayerControls = ({
         <button type='button' className='expand' aria-label='Expand' aria-keyshortcuts='i' onClick={onExpand}>
           <ExpandIcon />
         </button>
-        {isShort ? <ShortActions inDocumentPip={inDocumentPip} /> : undefined}
+        {isShort ? <ShortActions inDocumentPip={inDocumentPip} revealed={revealed} /> : undefined}
         {isShort
           ? (
             <div className='top-actions'>

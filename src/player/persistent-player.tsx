@@ -1316,6 +1316,7 @@ const PersistentPlayer = () => {
     registerDocumentPipController({
       request: () => toggleDocumentPipRef.current(),
       exit: () => closeDocumentPipRef.current(),
+      syncStyles: () => pipHandleRef.current?.syncStyles(),
     })
     return () => registerDocumentPipController(null)
   }, [])

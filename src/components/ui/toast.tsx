@@ -1,9 +1,9 @@
 import { css } from '@emotion/react'
 import { createPortal } from 'preact/compat'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 
 import { getFullscreenElement, subscribeFullscreen } from '../../player/fullscreen'
-import { playerHost, usePlayerSession } from '../../player/session'
+import { playerHost, syncDocumentPipStyles, usePlayerSession } from '../../player/session'
 
 export type Toast = {
   id: number
@@ -146,6 +146,14 @@ export const Toasts = () => {
     }
   }, [])
 
+  // a toast on the page behind the Document PiP window goes unseen while that window has the focus
+  const pipDocument = inDocumentPip ? playerHost().ownerDocument : undefined
+  const inPip = items.length > 0 && !fullscreen && pipDocument !== undefined && pipDocument !== document && pipDocument.hasFocus()
+  // after the portal drew it, before the window paints it unstyled
+  useLayoutEffect(() => {
+    if (inPip) syncDocumentPipStyles()
+  }, [inPip, items])
+
   if (items.length === 0) return null
 
   const list = (
@@ -172,9 +180,7 @@ export const Toasts = () => {
     </div>
   )
   if (fullscreen) return createPortal(list, fullscreen)
-  // a toast on the page behind the Document PiP window goes unseen while that window has the focus
-  const pipDocument = inDocumentPip ? playerHost().ownerDocument : undefined
-  return pipDocument && pipDocument !== document && pipDocument.hasFocus() ? createPortal(list, pipDocument.body) : list
+  return inPip ? createPortal(list, pipDocument.body) : list
 }
 
 export default Toasts

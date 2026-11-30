@@ -270,6 +270,7 @@ export const playerHost = ensureHost
 export type DocumentPipController = {
   request: () => Promise<boolean> | boolean
   exit: () => void
+  syncStyles: () => void
 }
 
 let documentPipController: DocumentPipController | undefined
@@ -282,6 +283,14 @@ export const requestDocumentPip = () => documentPipController?.request() ?? fals
 
 export const exitDocumentPip = () => {
   documentPipController?.exit()
+}
+
+/**
+ * Copies the page's styles into the open Document PiP window now, for a node just drawn there. Production Emotion
+ * adds a rule with insertRule, which changes no DOM, so only the window's 250 ms poll would bring it otherwise.
+ */
+export const syncDocumentPipStyles = () => {
+  documentPipController?.syncStyles()
 }
 
 export type ShortsPipReturnPayload = {

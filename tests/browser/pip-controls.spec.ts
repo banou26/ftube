@@ -518,6 +518,8 @@ test('Shorts Document PiP and Shorts Miniplayer render Shorts-only controls with
   await expect(pipProgress).toHaveAttribute('aria-valuemax', '120')
 
   // Keyboard ArrowRight / ArrowLeft / End / Home step and jump playback position cleanly.
+  // paused, since a playing Short sitting at End ends on the mock's next tick and autoplay steps to Short Two
+  await pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).pause())
   await pipProgress.focus()
   const timeBeforeKey = await pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)
   await page.keyboard.press('ArrowRight')
@@ -529,6 +531,9 @@ test('Shorts Document PiP and Shorts Miniplayer render Shorts-only controls with
   expect(await pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeLessThanOrEqual(120)
   await page.keyboard.press('Home')
   await expect.poll(() => pipFrame.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeLessThanOrEqual(2)
+  await expect(pipProgress).toHaveAttribute('aria-valuemax', '120')
+  expect(await pipFrame.locator('html').evaluate(el => el.ownerDocument.title)).toBe('Vertical Short One')
+  await pipFrame.locator('video').evaluate(el => void (el as HTMLVideoElement).play())
 
   // Transparent Previous/Next arrows with >= 40x40 hit box, icon contrast shadow, and focus ring.
   const pipPrev = pipFrame.getByRole('button', { name: 'Previous short', exact: true })
@@ -588,7 +593,9 @@ test('Shorts Document PiP and Shorts Miniplayer render Shorts-only controls with
   await pipFrame.locator('video').evaluate((el) => {
     ;(el as HTMLVideoElement).currentTime = 17.5
   })
-  await expect.poll(() => pipProgress.getAttribute('aria-valuenow')).toBe('18')
+  // a range, since the clock keeps running: 18.5 s already rounds to 19
+  await expect.poll(async () => Number(await pipProgress.getAttribute('aria-valuenow'))).toBeGreaterThanOrEqual(17)
+  expect(Number(await pipProgress.getAttribute('aria-valuenow'))).toBeLessThanOrEqual(19)
   await expect.poll(async () => pipProgress.evaluate((el) => {
     const track = el.querySelector('.track')!.getBoundingClientRect()
     const fill = el.querySelector('.fill')!.getBoundingClientRect()
@@ -1150,12 +1157,11 @@ test('Shorts Document PiP shows Like with its count and Share at the top-left af
   expect(pageErrors).toEqual([])
 })
 
-test('Shorts Document PiP signed out: Like sends no rating and stays unpressed', async ({ page }) => {
+test('Shorts Document PiP signed out: Like starts sign-in, sends no rating and stays unpressed', async ({ page }) => {
   test.setTimeout(120_000)
   const pageErrors: string[] = []
   page.on('pageerror', error => pageErrors.push(error.message))
 
-  await page.context().route(/^https:\/\/accounts\.google\.com\//, route => route.abort())
   await page.addInitScript(setSignedIn, false)
   await page.addInitScript(installDocumentPipMock)
   await setupOfflineApp(page)
@@ -1165,11 +1171,22 @@ test('Shorts Document PiP signed out: Like sends no rating and stays unpressed',
   await expect(page.getByRole('button', { name: 'Sign in', exact: true }).first()).toBeVisible({ timeout: 30_000 })
   const { pipFrame } = await enterShortsPip(page)
 
+  // sign-in opens its window from the opener; no window is given, so it ends as a blocked one and nothing goes online
+  await page.evaluate(() => {
+    const spec = window as unknown as { __opens: string[] }
+    spec.__opens = []
+    window.open = (url?: string | URL) => {
+      spec.__opens.push(String(url))
+      return null
+    }
+  })
   await pipFrame.locator('[data-player-root]').hover()
   const { like } = topControls(pipFrame.locator('[data-miniplayer-controls]'))
   await expect(like).toBeVisible()
   await like.click()
-  await page.waitForTimeout(1_000)
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __opens: string[] }).__opens))
+    .toEqual([expect.stringMatching(/^https:\/\/fkn\.app\/attach-window\?/)])
+  await expect(pipFrame.getByRole('status').filter({ hasText: 'Allow pop-ups' })).toBeVisible()
   await expect(like).toHaveAttribute('aria-pressed', 'false')
   expect(await rateCalls(page)).toEqual([])
   await expect(pipFrame.locator('.pip-stage')).toBeVisible()
@@ -1201,6 +1218,21 @@ test('Share in Shorts Document PiP opens the Shorts share sheet in the PiP windo
     }
   })
 
+  // how the sheet and the toast look the moment they land in the window: the page's sync of its styles comes later
+  await pipFrame.locator('body').evaluate((body) => {
+    const landed: string[] = []
+    ;(body.ownerDocument.defaultView as unknown as { __landed: string[] }).__landed = landed
+    new MutationObserver((records) => {
+      for (const node of records.flatMap(record => [...record.addedNodes])) {
+        if (node.nodeType !== Node.ELEMENT_NODE) continue
+        const element = node as HTMLElement
+        const role = element.querySelector('[role="dialog"]') ? 'dialog' : element.getAttribute('role')
+        if (role) landed.push(`${role} ${getComputedStyle(element).position}`)
+      }
+    }).observe(body, { childList: true })
+  })
+  const landed = () => pipFrame.locator('body').evaluate(body => (body.ownerDocument.defaultView as unknown as { __landed: string[] }).__landed)
+
   await pipFrame.locator('[data-player-root]').hover()
   const { share } = topControls(pipFrame.locator('[data-miniplayer-controls]'))
   await expect(share).toBeVisible()
@@ -1223,10 +1255,15 @@ test('Share in Shorts Document PiP opens the Shorts share sheet in the PiP windo
   expect(placement.right, JSON.stringify(placement)).toBeLessThanOrEqual(placement.width)
   expect(placement.bottom, JSON.stringify(placement)).toBeLessThanOrEqual(placement.height)
   expect(placement.holdsFocus).toBe(true)
+  expect(await landed()).toEqual(['dialog fixed'])
 
-  // the PiP's own keys leave the open sheet alone: ArrowDown would step to the next Short
-  await page.keyboard.press('ArrowDown')
-  await page.waitForTimeout(500)
+  // the PiP's own keys leave the open sheet alone: its handler would take ArrowDown at once and step to the next Short
+  const arrowDownTaken = await sheet.evaluate((el) => {
+    const event = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+    ;(el.ownerDocument.activeElement ?? el).dispatchEvent(event)
+    return event.defaultPrevented
+  })
+  expect(arrowDownTaken).toBe(false)
   await expect(sheet).toBeVisible()
   expect(await pipTitle()).toBe('Vertical Short One')
 
@@ -1234,6 +1271,7 @@ test('Share in Shorts Document PiP opens the Shorts share sheet in the PiP windo
   await expect.poll(() => page.evaluate(() => (window as unknown as { __copies: string[][] }).__copies))
     .toEqual([['pip', expect.stringMatching(/\/shorts\/shortvid001$/)]])
   await expect(pipFrame.getByRole('status').filter({ hasText: 'Link copied to clipboard' })).toBeVisible()
+  expect(await landed()).toEqual(['dialog fixed', 'status fixed'])
 
   await page.keyboard.press('Escape')
   await expect(sheet).toHaveCount(0)
@@ -1302,8 +1340,87 @@ test('the docked Shorts miniplayer shows the same Like and Share, and its Share 
   const sheet = page.getByRole('dialog', { name: 'Share' })
   await expect(sheet).toBeVisible()
   await expect(sheet.getByRole('textbox', { name: 'Share link' })).toHaveValue(/\/shorts\/shortvid001$/)
+
+  // the docked Short's own keys stay off the open sheet: ArrowRight would seek it by 5 s and k would pause it
+  expect(await sheet.evaluate(el => el.contains(el.ownerDocument.activeElement))).toBe(true)
+  const dockVideo = mini.locator('video')
+  const playback = () => dockVideo.evaluate(el => ({ time: (el as HTMLVideoElement).currentTime, paused: (el as HTMLVideoElement).paused }))
+  const beforeKeys = await playback()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('k')
+  const afterKeys = await playback()
+  expect(afterKeys.paused).toBe(beforeKeys.paused)
+  expect(afterKeys.time).toBeLessThan(beforeKeys.time + 2)
+
   await page.keyboard.press('Escape')
   await expect(sheet).toHaveCount(0)
   await expect(mini).toBeVisible()
   expect(pageErrors).toEqual([])
+})
+
+test.describe('on a touch screen', () => {
+  test.use({ hasTouch: true })
+
+  test('a tap on the hidden Like or Share of the docked Shorts miniplayer only reveals the controls', async ({ page }) => {
+    test.setTimeout(120_000)
+    const pageErrors: string[] = []
+    page.on('pageerror', error => pageErrors.push(error.message))
+
+    await page.addInitScript(setSignedIn, true)
+    await page.addInitScript(installDocumentPipMock)
+    // a coarse pointer with the device's own share sheet would take Share there, in WebKit
+    await page.addInitScript(() => Object.defineProperty(navigator, 'share', { configurable: true, value: undefined }))
+    await setupOfflineApp(page)
+    await page.setViewportSize({ width: 1280, height: 800 })
+    // the bounce of a press then stays on, so a press that rated still shows once its rating came back
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+
+    await page.goto('/shorts/shortvid001')
+    const activeSlide = page.locator('[data-short-id="shortvid001"][data-active="true"]')
+    await expect.poll(
+      () => activeSlide.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime),
+      { timeout: 30_000 },
+    ).toBeGreaterThan(0.5)
+    await page.getByRole('link', { name: 'FTube home', exact: true }).click()
+    await expect(page).toHaveURL(/\/$/)
+    const mini = dock(page)
+    await expect(mini).toBeVisible({ timeout: 20_000 })
+    const layer = mini.locator('[data-miniplayer-controls]')
+    const { like, share } = topControls(layer)
+    await expect(like).toContainText('4.2K')
+
+    // counted after each button's own handler, so a count means that handler has run
+    for (const [button, key] of [[like, '__likeClicks'], [share, '__shareClicks']] as const) {
+      await button.evaluate((el, name) => el.addEventListener('click', () => {
+        const counts = window as unknown as Record<string, number>
+        counts[name] = (counts[name] ?? 0) + 1
+      }), key)
+    }
+    const clicks = (key: string) => page.evaluate(name => (window as unknown as Record<string, number | undefined>)[name] ?? 0, key)
+    const revealed = /(^|\s)revealed(\s|$)/
+
+    await expect(layer).not.toHaveClass(revealed)
+    await like.tap()
+    await expect.poll(() => clicks('__likeClicks')).toBe(1)
+    await expect(layer).toHaveClass(revealed)
+    await expect(like.locator('.pop')).toHaveCount(0)
+    expect(await rateCalls(page)).toEqual([])
+
+    await like.tap()
+    await expect.poll(() => rateCalls(page)).toEqual([['shortvid001', 'LIKE']])
+    await expect(like).toHaveAttribute('aria-pressed', 'true')
+
+    // a Share while shown loads the sheet's code, so from then on a sheet opens within the tap's own task
+    const sheet = page.getByRole('dialog', { name: 'Share' })
+    await share.tap()
+    await expect(sheet).toBeVisible()
+    await sheet.getByRole('button', { name: 'Close', exact: true }).tap()
+    await expect(sheet).toHaveCount(0)
+    await expect(layer).not.toHaveClass(revealed, { timeout: 10_000 })
+    await share.tap()
+    await expect.poll(() => clicks('__shareClicks')).toBe(2)
+    await expect(layer).toHaveClass(revealed)
+    await expect(sheet).toHaveCount(0)
+    expect(pageErrors).toEqual([])
+  })
 })
