@@ -806,7 +806,7 @@ export const overlayRiseHeadroomPx = (
 /**
  * Places an over-screen message according to vertical zone, horizontal alignment, bounds,
  * available vertical rows scaled to item height, and optional lower subtitle clearance.
- * `riseHeadroomPx` keeps that much room above the message, as far as the message still fits.
+ * `riseHeadroomPx` keeps that much room above the message, as far as the message still fits above the subtitle band.
  */
 export const computeOverlayItemPlacement = ({
   containerWidth,
@@ -850,12 +850,13 @@ export const computeOverlayItemPlacement = ({
 
   const safeLaneIndex = Math.max(0, Math.floor(laneIndex))
   const safeHeadroom = Number.isFinite(riseHeadroomPx) && riseHeadroomPx > 0 ? riseHeadroomPx : 0
-  const minTop = Math.max(effGutterY, Math.min(safeHeadroom, Math.max(0, safeHeight - safeItemHeight - effGutterY)))
-  const absoluteMaxTop = Math.max(minTop, safeHeight - safeItemHeight - effGutterY)
   const requestedClearance = verticalPosition === 'bottom' && keepClearOfSubtitles && Number.isFinite(subtitleBottomClearancePx)
     ? Math.max(0, subtitleBottomClearancePx)
     : 0
-  const bottomEdge = Math.max(minTop, safeHeight - safeItemHeight - Math.max(effGutterY, requestedClearance))
+  const bandEdge = safeHeight - safeItemHeight - Math.max(effGutterY, requestedClearance)
+  const minTop = Math.max(effGutterY, Math.min(safeHeadroom, bandEdge))
+  const absoluteMaxTop = Math.max(minTop, safeHeight - safeItemHeight - effGutterY)
+  const bottomEdge = Math.max(minTop, bandEdge)
   const zoneLimit = verticalPosition === 'bottom'
     ? Math.min(bottomEdge - minTop, Math.round(safeHeight * 0.56))
     : Math.min(absoluteMaxTop - minTop, Math.max(0, Math.round(safeHeight * 0.56) - safeItemHeight))

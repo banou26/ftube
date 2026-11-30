@@ -689,6 +689,27 @@ describe('over-screen Burst headroom', () => {
     expect(tight.topPx + 100).toBeLessThanOrEqual(120)
     expect(tight.topPx).toBe(10)
   })
+
+  it('Burst headroom never pushes a Bottom message into the subtitle band', () => {
+    const bottomTops = (containerHeight: number, riseHeadroomPx?: number) => [0, 1, 2].map((laneIndex) => computeOverlayItemPlacement({
+      containerWidth: 390,
+      containerHeight,
+      itemWidth: 150,
+      itemHeight: 52.5,
+      laneIndex,
+      verticalPosition: 'bottom',
+      horizontalAlign: 'center',
+      keepClearOfSubtitles: true,
+      subtitleBottomClearancePx: 122,
+      riseHeadroomPx,
+    }).topPx)
+    const headroom = overlayRiseHeadroomPx('burst', 52.5)
+    expect(bottomTops(219, headroom)).toEqual(bottomTops(219))
+    expect(bottomTops(219, headroom)[0]).toBe(45)
+    // Where the band leaves room, the top lane still keeps its headroom.
+    expect(bottomTops(320)).toContain(25)
+    expect(Math.min(...bottomTops(320, headroom))).toBeGreaterThanOrEqual(headroom)
+  })
 })
 
 describe('over-screen mention reading', () => {
