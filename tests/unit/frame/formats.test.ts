@@ -7,6 +7,7 @@ import {
   audioManifestRole,
   audioRepresentationId,
   audioTracksOf,
+  manifestFormats,
   pickAudioFormat,
   pickInitialVideoFormat,
   playableFormats,
@@ -155,6 +156,34 @@ describe('audioTracksOf, trackHasDrc, and pickAudioFormat', () => {
     expect(audioManifestRole(singleWithDrc[2]!, true)).toBe('main')
     expect(audioManifestRole(singleWithDrc[3]!, true)).toBe('alternate')
     expect(audioManifestRole(singleWithDrc[2]!, false)).toBe('')
+  })
+})
+
+describe('manifestFormats', () => {
+  const opus = 'audio/webm; codecs="opus"'
+  const formats = [
+    { key: '399', mimeType: 'video/mp4; codecs="av01.0.08M.08"', bitrate: 2_000_000, width: 1920 },
+    { key: '137', mimeType: 'video/mp4; codecs="avc1.640028"', bitrate: 4_000_000, width: 1920 },
+    { key: '249', mimeType: opus, bitrate: 49_000 },
+    { key: '250', mimeType: opus, bitrate: 65_000 },
+    { key: '251', mimeType: opus, bitrate: 137_000 },
+    { key: '251-drc', mimeType: opus, bitrate: 136_000, isDrc: true },
+    { key: '249-drc', mimeType: opus, bitrate: 50_000, isDrc: true },
+    { key: '139', mimeType: 'audio/mp4; codecs="mp4a.40.5"', bitrate: 48_000 },
+    { key: '140', mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 129_000 },
+    { key: '250-es', mimeType: opus, bitrate: 70_000, audioTrackId: 'es.3' },
+    { key: '251-es', mimeType: opus, bitrate: 140_000, audioTrackId: 'es.3' },
+  ]
+
+  // Shaka paired 1080p with 249 when it could pick it, while youtube.com plays 251 at every quality
+  it('keeps every video and only the best audio per track, Stable Volume variant and codec', () => {
+    expect(manifestFormats(formats).map((format) => format.key))
+      .toEqual(['399', '137', '251', '251-drc', '140', '251-es'])
+  })
+
+  it('leaves a list without audio, and a lone audio format, as it is', () => {
+    expect(manifestFormats(formats.slice(0, 2))).toEqual(formats.slice(0, 2))
+    expect(manifestFormats([formats[2]!])).toEqual([formats[2]])
   })
 })
 

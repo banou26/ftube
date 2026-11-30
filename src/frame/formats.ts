@@ -238,6 +238,26 @@ export const pickAudioFormat = <Format extends AudioFormatLike>(
   )[0]
 }
 
+/**
+ * The formats the player manifest lists: every video format, and per audio track, Stable Volume variant and codec
+ * family only the highest bitrate one. Shaka prices a variant as video plus audio, so with 249 and 250 listed it
+ * paired 1080p with 49 kbps Opus whenever its estimate ran short, and kept it after a manual pick (measured
+ * 2026-11-30). youtube.com streams 251 at every quality. Keeps the caller's order.
+ */
+export const manifestFormats = <Format extends Pick<AudioFormatLike, 'mimeType' | 'bitrate' | 'audioTrackId' | 'isDrc'>>(
+  formats: readonly Format[],
+): Format[] => {
+  const best = new Map<string, Format>()
+  for (const format of formats) {
+    if (!format.mimeType.startsWith('audio/')) continue
+    const group = `${format.audioTrackId ?? ''}|${Boolean(format.isDrc)}|${codecLabel(format.mimeType)}`
+    const kept = best.get(group)
+    if (!kept || format.bitrate > kept.bitrate) best.set(group, format)
+  }
+  const keep = new Set(best.values())
+  return formats.filter((format) => !format.mimeType.startsWith('audio/') || keep.has(format))
+}
+
 /** DASH `<Representation id>` emitted by youtubei.js `toDash` for a VOD audio format (Shaka's `originalAudioId`). */
 export const audioRepresentationId = (format: Pick<AudioFormatLike, 'itag' | 'audioTrackId' | 'isDrc'>) => {
   const parts = [String(format.itag)]

@@ -97,3 +97,32 @@ it('keeps dubbed and DRC audio formats while dropping vb=1, and aligns playbackF
   expect(source.manifest).toContain('id="251-en-US.4"')
   expect(source.manifest).not.toContain('-vb')
 })
+
+// Shaka prices a variant as video plus audio, so a listed 249 or 250 paired 1080p with 49 kbps Opus on a short estimate
+it('lists only the best audio of each kind in the manifest while SABR keeps every audio format', async () => {
+  const range = { initRange: { start: '0', end: '265' }, indexRange: { start: '266', end: '900' }, approxDurationMs: '120000' }
+  const vodResponse = {
+    playabilityStatus: { status: 'OK' },
+    videoDetails: { videoId: 'vod-bitrates', title: 'Bitrate ladder VOD', lengthSeconds: '120', isLive: false },
+    streamingData: {
+      serverAbrStreamingUrl: 'https://rr1.googlevideo.com/videoplayback?id=3',
+      adaptiveFormats: [
+        { itag: 137, mimeType: 'video/mp4; codecs="avc1.640028"', bitrate: 4_000_000, width: 1920, height: 1080, qualityLabel: '1080p', ...range },
+        { itag: 139, mimeType: 'audio/mp4; codecs="mp4a.40.5"', bitrate: 48_000, audioQuality: 'AUDIO_QUALITY_LOW', ...range },
+        { itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 129_000, audioQuality: 'AUDIO_QUALITY_MEDIUM', ...range },
+        { itag: 249, mimeType: 'audio/webm; codecs="opus"', bitrate: 49_000, audioQuality: 'AUDIO_QUALITY_LOW', ...range },
+        { itag: 250, mimeType: 'audio/webm; codecs="opus"', bitrate: 65_000, audioQuality: 'AUDIO_QUALITY_LOW', ...range },
+        { itag: 251, mimeType: 'audio/webm; codecs="opus"', bitrate: 137_000, audioQuality: 'AUDIO_QUALITY_MEDIUM', ...range },
+      ],
+    },
+    playerConfig: { mediaCommonConfig: { mediaUstreamerRequestConfig: { videoPlaybackUstreamerConfig: 'config' } } },
+  }
+  vi.stubGlobal('fetch', async () => new Response(`<script>var ytInitialPlayerResponse = ${JSON.stringify(vodResponse)};</script>`))
+  const { getSabrSource } = await import('../../../src/frame/innertube')
+  const source = await getSabrSource('vod-bitrates')
+  expect(source.playbackFormats.map((format) => format.itag)).toEqual([137, 139, 140, 249, 250, 251])
+  expect(source.manifest).toContain('id="137"')
+  expect(source.manifest).toContain('id="140"')
+  expect(source.manifest).toContain('id="251"')
+  for (const itag of [139, 249, 250]) expect(source.manifest).not.toContain(`id="${itag}"`)
+})

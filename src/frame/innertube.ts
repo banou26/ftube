@@ -19,7 +19,7 @@ import type { Storyboard } from './storyboard'
 import { parseCaptionTracks, parseTranslationLanguages } from './captions'
 import { egressFetch } from './egress'
 import { parseEndScreen } from './end-screen'
-import { pickAudioFormat, pickInitialVideoFormat, playableFormats } from './formats'
+import { manifestFormats, pickAudioFormat, pickInitialVideoFormat, playableFormats } from './formats'
 import { PLAYBACK_REFUSED } from './protocol'
 import { readRefusal } from './refusal'
 import { parseStoryboards } from './storyboard'
@@ -533,7 +533,8 @@ export const getSabrSource = async (
     .map((format) => playbackFormat(format, isLive))
     .filter((format) => format !== undefined)
   // The manifest must advertise EXACTLY the formats the SABR session can serve, so it is filtered by format KEY rather than by itag: a DRC or dubbed audio track shares itag 251 with the plain one and differs only in xtags.
-  let allowedKeys = new Set(playbackFormats.map((format) => format.key))
+  // Only the best audio per track goes in the manifest (see manifestFormats); SABR and downloads keep every format.
+  let allowedKeys = new Set(manifestFormats(playbackFormats).map((format) => format.key))
   // Hover previews are pinned to one video + one audio format (ABR off, no quality/track menu), so emit a 2-track DASH
   // manifest instead of serializing and probing ~35 unused representations.
   if (preview && !isLive && previewMaxHeight !== undefined) {
