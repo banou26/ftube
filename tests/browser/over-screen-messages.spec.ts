@@ -1636,11 +1636,14 @@ test('Top messages stay below the site header when the player scrolls under it',
   await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBe(6)
   const highestShown = async () => Math.min(...(await shownScreenRects(overlay)).map((rect) => rect.top))
 
+  expect((await screenRectOf(overlay)).top).toBeGreaterThan(headerBottom + 0.5)
   await harness.evaluate((el) => { el.scrollTop = 200 })
   await expect.poll(async () => (await screenRectOf(page.locator('[data-player-surface]'))).top).toBeLessThan(headerBottom - 100)
+  // The overlay follows the scroll a frame later, so the checks wait for it to reach the header.
+  await expect.poll(async () => Math.round((await screenRectOf(overlay)).top)).toBe(Math.round(headerBottom))
   await expect(overlay).toHaveAttribute('data-overlay-anchored', 'true')
-  await expect.poll(async () => (await screenRectOf(overlay)).top).toBeGreaterThanOrEqual(headerBottom - 0.5)
-  await expect.poll(highestShown).toBeGreaterThanOrEqual(headerBottom - 0.5)
+  await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBe(6)
+  expect(await highestShown()).toBeGreaterThanOrEqual(headerBottom - 0.5)
 
   // With the player scrolled away, the messages fall back to the page below the header.
   await harness.evaluate((el) => { el.scrollTop = el.scrollHeight })
