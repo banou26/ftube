@@ -1,5 +1,6 @@
 import type {
   ClassifiedChatMessage,
+  OverlayPlacedRect,
   OverScreenBroadcaster,
   OverScreenSettings,
 } from './over-screen-messages'
@@ -9,12 +10,14 @@ import { css, keyframes } from '@emotion/react'
 import { createPortal } from 'preact/compat'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 
+import { useReducedMotion } from '../player/ambient-glow'
 import { getFullscreenElement, subscribeFullscreen } from '../player/fullscreen'
 import {
   classifyChatMessage,
   clampContainedOverlayPosition,
+  chooseOverlayPlacement,
   computeOverlayDisplayDurationMs,
-  computeOverlayItemPlacement,
+  computeOverlayItemRect,
   isOverlayCommandTrigger,
   OVERLAY_FONT_STACKS,
   resolveOverlayAnimation,
@@ -91,6 +94,13 @@ const softFade = keyframes`
   16% { opacity: 1; transform: translate3d(0, 0, 0); }
   82% { opacity: 1; transform: translate3d(0, 0, 0); }
   100% { opacity: 0; transform: translate3d(0, -6px, 0); }
+`
+
+const reducedFade = keyframes`
+  0% { opacity: 0; }
+  16% { opacity: 1; }
+  82% { opacity: 1; }
+  100% { opacity: 0; }
 `
 
 const emojiBurst = keyframes`
@@ -256,34 +266,45 @@ const overlayCss = css`
     opacity: 1;
   }
 
-  @container (max-width: 600px) {
-    &:not([data-overlay-contained='true']) .overlay-item:not(.anim-scroll) {
-      max-width: calc(100cqi - 2.4rem);
-      white-space: normal;
-      overflow: visible;
-      text-overflow: clip;
-      overflow-wrap: anywhere;
-      word-break: break-word;
-    }
+  /* A message that stays in place wraps at every player width, so a long message stays readable. */
+  &:not([data-overlay-contained='true']) .overlay-item:not(.anim-scroll) {
+    max-width: min(calc(100cqi - 2.4rem), 68rem);
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
 
-    &:not([data-overlay-contained='true']) .overlay-item.text-bubble:not(.anim-scroll) {
-      display: block;
-      border-radius: 1.4rem;
-    }
+  &:not([data-overlay-contained='true']) .overlay-item.text-bubble:not(.anim-scroll) {
+    display: block;
+    border-radius: 1em;
+  }
 
-    &:not([data-overlay-contained='true']) .overlay-item.text-bubble:not(.anim-scroll) .overlay-avatar {
-      display: inline-block;
-      vertical-align: -0.22em;
-      margin-right: 0.4em;
-    }
+  &:not([data-overlay-contained='true']) .overlay-item.emoji-only:not(.anim-scroll) {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
 
-    &:not([data-overlay-contained='true']) .overlay-item.text-bubble:not(.anim-scroll) .overlay-avatar.fallback {
-      display: inline-flex;
-    }
+  &:not([data-overlay-contained='true']) .overlay-item.text-bubble:not(.anim-scroll) .overlay-avatar {
+    display: inline-block;
+    vertical-align: -0.22em;
+    margin-right: 0.4em;
+  }
 
-    &:not([data-overlay-contained='true']) .overlay-item.text-bubble:not(.anim-scroll) .overlay-author {
-      margin-right: 0.45em;
-    }
+  &:not([data-overlay-contained='true']) .overlay-item.text-bubble:not(.anim-scroll) .overlay-avatar.fallback {
+    display: inline-flex;
+  }
+
+  &:not([data-overlay-contained='true']) .overlay-item.text-bubble:not(.anim-scroll) .overlay-author {
+    margin-right: 0.45em;
+  }
+
+  /* A scrolling message stays on one line and shows all of it as it crosses the player. */
+  &:not([data-overlay-contained='true']) .overlay-item.anim-scroll {
+    max-width: none;
+    overflow: visible;
+    text-overflow: clip;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -295,18 +316,13 @@ const overlayCss = css`
     .overlay-item.anim-fade,
     .overlay-item.anim-burst,
     .overlay-item.anim-shatter {
-      animation-name: ${softFade};
+      animation-name: ${reducedFade};
       animation-timing-function: ease-out;
     }
 
     .overlay-item[data-overlay-preview='true'] {
       animation-name: none;
       opacity: 1;
-    }
-
-    .overlay-item.anim-scroll {
-      left: auto;
-      right: 1.6rem;
     }
   }
 `
@@ -369,21 +385,15 @@ const containedOverlayCss = css`
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .overlay-item.anim-scroll,
     .overlay-item.anim-pop,
     .overlay-item.anim-bounce {
-      animation-name: ${softFade};
+      animation-name: ${reducedFade};
       animation-timing-function: ease-out;
     }
 
     .overlay-item[data-overlay-preview='true'] {
       animation-name: none;
       opacity: 1;
-    }
-
-    .overlay-item.anim-scroll {
-      left: auto;
-      right: 1.2rem;
     }
   }
 `
@@ -590,6 +600,8 @@ export const OverScreenOverlay = (
   const timersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map())
   const overlayRef = useRef<HTMLDivElement>(null)
   const itemElsRef = useRef<Map<number, HTMLDivElement>>(new Map())
+  const placedRef = useRef<Map<number, OverlayPlacedRect>>(new Map())
+  const placedLayoutRef = useRef('')
   const stableBroadcaster = useMemo<OverScreenBroadcaster | undefined>(
     () => (broadcaster?.id || broadcaster?.name || broadcaster?.handle
       ? { id: broadcaster.id, name: broadcaster.name, handle: broadcaster.handle }
@@ -606,6 +618,10 @@ export const OverScreenOverlay = (
   sourceRef.current = source
   const prevEnabledRef = useRef(settings.enabled)
   const prevPausedRef = useRef(paused)
+  // Under reduced motion a scrolling message does not cross the player: it fades in place, aligned like the others.
+  const reducedMotion = useReducedMotion()
+  const layoutAnimationFor = (animation: ActiveOverlayItem['animation']) =>
+    reducedMotion && animation === 'scroll' ? 'fade' : animation
 
   const setTrackedLiveItems = (updater: (current: ActiveOverlayItem[]) => ActiveOverlayItem[]) => {
     const next = updater(liveItemsRef.current)
@@ -884,42 +900,73 @@ export const OverScreenOverlay = (
         }
       }
 
-      for (const item of items) {
+      // Placed messages stay put; only a change to what sizes or places them places them all again.
+      const signature = [
+        containerWidth,
+        containerHeight,
+        subtitleClearancePx,
+        reducedMotion,
+        settings.fontFamily,
+        settings.fontSizePx,
+        settings.showAvatar,
+        settings.showAuthor,
+        settings.emojiOnlyEnlarged,
+        settings.styleByType,
+        settings.textAnimation,
+        settings.emojiAnimation,
+        settings.capsAnimation,
+        settings.questionAnimation,
+        settings.exclamationAnimation,
+        settings.verticalPosition,
+        settings.horizontalAlign,
+        settings.keepClearOfSubtitles,
+      ].join('|')
+      const placed = placedRef.current
+      if (placedLayoutRef.current !== signature) {
+        placed.clear()
+        placedLayoutRef.current = signature
+      }
+      const shownKeys = new Set(items.map((item) => item.key))
+      for (const key of placed.keys()) {
+        if (!shownKeys.has(key)) placed.delete(key)
+      }
+
+      // Reset and measure every new message first, then place them, so the layout is read once.
+      const fresh = items.flatMap((item) => {
         const el = itemElsRef.current.get(item.key)
-        if (!el) continue
-        if (item.animation === 'scroll') {
-          el.style.top = '12px'
-          const { topPx } = computeOverlayItemPlacement({
+        if (!el) return []
+        const known = placed.get(item.key)
+        if (known) {
+          el.style.left = `${known.leftPx}px`
+          el.style.top = `${known.topPx}px`
+          return []
+        }
+        const isScroll = layoutAnimationFor(item.animation) === 'scroll'
+        el.style.left = isScroll ? '0px' : '12px'
+        el.style.top = '12px'
+        return [{ item, el, isScroll }]
+      }).map((entry) => ({ ...entry, width: entry.el.offsetWidth, height: entry.el.offsetHeight }))
+
+      for (const { item, el, isScroll, width, height } of fresh) {
+        const position = chooseOverlayPlacement(
+          (laneIndex) => computeOverlayItemRect({
             containerWidth,
             containerHeight,
-            itemWidth: el.offsetWidth,
-            itemHeight: el.offsetHeight,
-            laneIndex: item.laneIndex,
+            itemWidth: width,
+            itemHeight: height,
+            laneIndex,
             verticalPosition: settings.verticalPosition,
             horizontalAlign: settings.horizontalAlign,
             keepClearOfSubtitles: settings.keepClearOfSubtitles,
             subtitleBottomClearancePx: subtitleClearancePx,
-            isScroll: true,
-          })
-          el.style.left = '0px'
-          el.style.top = `${topPx}px`
-          continue
-        }
-        el.style.left = '12px'
-        el.style.top = '12px'
-        const { leftPx, topPx } = computeOverlayItemPlacement({
-          containerWidth,
-          containerHeight,
-          itemWidth: el.offsetWidth,
-          itemHeight: el.offsetHeight,
-          laneIndex: item.laneIndex,
-          verticalPosition: settings.verticalPosition,
-          horizontalAlign: settings.horizontalAlign,
-          keepClearOfSubtitles: settings.keepClearOfSubtitles,
-          subtitleBottomClearancePx: subtitleClearancePx,
-        })
-        el.style.left = `${leftPx}px`
-        el.style.top = `${topPx}px`
+            isScroll,
+          }),
+          placed.values(),
+          item.laneIndex,
+        )
+        placed.set(item.key, position)
+        el.style.left = `${position.leftPx}px`
+        el.style.top = `${position.topPx}px`
       }
     }
 
@@ -935,7 +982,7 @@ export const OverScreenOverlay = (
         window.removeEventListener('resize', positionAll)
       }
     }
-  }, [contained, overlayVisible, stageRect, items, settings])
+  }, [contained, overlayVisible, stageRect, items, settings, reducedMotion])
 
   if (!overlayVisible || (!contained && !portalTarget)) return null
 
@@ -974,13 +1021,14 @@ export const OverScreenOverlay = (
           ? Math.round(settings.fontSizePx * 1.5)
           : settings.fontSizePx
         const typeClass = settings.styleByType ? `kind-${item.classified.kind}` : ''
+        const layoutAnimation = layoutAnimationFor(item.animation)
         const classes = [
           'overlay-item',
           isEmojiOnly ? 'emoji-only' : 'text-bubble',
           typeClass,
-          `anim-${item.animation}`,
+          `anim-${layoutAnimation}`,
         ].filter(Boolean).join(' ')
-        const positionStyle = item.animation === 'scroll'
+        const positionStyle = layoutAnimation === 'scroll'
           ? { top: '12px', left: '0px' }
           : { top: '12px', left: '12px' }
 
@@ -1001,7 +1049,7 @@ export const OverScreenOverlay = (
               ...positionStyle,
               fontSize: `${sizePx}px`,
               animationDuration: `${item.durationMs}ms`,
-              ...(item.isPreview && item.animation === 'scroll'
+              ...(item.isPreview && layoutAnimation === 'scroll'
                 ? { animationDelay: `-${Math.round(item.durationMs * (0.14 + ((item.laneIndex % 6) / 6) * 0.56))}ms` }
                 : {}),
             }}

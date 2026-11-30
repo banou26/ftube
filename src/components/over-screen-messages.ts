@@ -817,3 +817,37 @@ export const computeOverlayItemPlacement = ({
     topPx: Math.round(Math.max(minTop, Math.min(desiredTop, absoluteMaxTop))),
   }
 }
+
+// A placed overlay message's box; a scrolling message spans its whole row, since it crosses the player.
+export type OverlayPlacedRect = { leftPx: number, topPx: number, right: number, bottom: number }
+
+const OVERLAY_PLACEMENT_GAP_PX = 4
+// More than lanes (12) times side columns ever reach.
+const OVERLAY_MAX_LANE_PROBES = 48
+
+/** The box a message takes at a lane, from computeOverlayItemPlacement. */
+export const computeOverlayItemRect = (args: Parameters<typeof computeOverlayItemPlacement>[0]): OverlayPlacedRect => {
+  const { leftPx, topPx } = computeOverlayItemPlacement(args)
+  return args.isScroll
+    ? { leftPx: 0, topPx, right: args.containerWidth, bottom: topPx + args.itemHeight }
+    : { leftPx, topPx, right: leftPx + args.itemWidth, bottom: topPx + args.itemHeight }
+}
+
+const overlapsOverlayRect = (rect: OverlayPlacedRect, others: readonly OverlayPlacedRect[]): boolean =>
+  others.some((other) =>
+    rect.leftPx < other.right + OVERLAY_PLACEMENT_GAP_PX && other.leftPx < rect.right + OVERLAY_PLACEMENT_GAP_PX
+    && rect.topPx < other.bottom + OVERLAY_PLACEMENT_GAP_PX && other.topPx < rect.bottom + OVERLAY_PLACEMENT_GAP_PX)
+
+/** The first lane position free of every placed message; past capacity, the message's own lane. */
+export const chooseOverlayPlacement = (
+  placeAt: (laneIndex: number) => OverlayPlacedRect,
+  placed: Iterable<OverlayPlacedRect>,
+  fallbackLane: number,
+): OverlayPlacedRect => {
+  const others = [...placed]
+  for (let lane = 0; lane < OVERLAY_MAX_LANE_PROBES; lane += 1) {
+    const candidate = placeAt(lane)
+    if (!overlapsOverlayRect(candidate, others)) return candidate
+  }
+  return placeAt(fallbackLane)
+}

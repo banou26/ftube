@@ -1,3 +1,5 @@
+import type { OverlayPlacedRect } from '../../../src/components/over-screen-messages'
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import {
@@ -5,7 +7,9 @@ import {
   classifyChatMessage,
   coerceOverScreenSettings,
   computeOverlayDisplayDurationMs,
+  chooseOverlayPlacement,
   computeOverlayItemPlacement,
+  computeOverlayItemRect,
   countOverlayMessageWords,
   DEFAULT_OVER_SCREEN_SETTINGS,
   getOverScreenSettings,
@@ -417,6 +421,56 @@ describe('over-screen live chat messages', () => {
       'scroll',
       { displayTimeMode: 'manual', displayTimeSec: 9, speed: 1 },
     )).toBe(9_000)
+  })
+
+  it('places each new message at the first lane no placed message covers, and its own lane past capacity', () => {
+    const overlaps = (a: OverlayPlacedRect, b: OverlayPlacedRect) =>
+      a.leftPx < b.right && b.leftPx < a.right && a.topPx < b.bottom && b.topPx < a.bottom
+    const place = (placed: OverlayPlacedRect[], itemHeight: number, laneIndex: number, extra: { isScroll?: boolean, itemWidth?: number } = {}) =>
+      chooseOverlayPlacement(
+        (lane) => computeOverlayItemRect({
+          containerWidth: 960,
+          containerHeight: 600,
+          itemWidth: extra.itemWidth ?? 300,
+          itemHeight,
+          laneIndex: lane,
+          verticalPosition: 'bottom',
+          horizontalAlign: 'left',
+          keepClearOfSubtitles: true,
+          subtitleBottomClearancePx: 120,
+          isScroll: extra.isScroll,
+        }),
+        placed,
+        laneIndex,
+      )
+
+    // Bottom with subtitle room: a wrapped message and the two after it never overlap and stay above the subtitles.
+    const placed: OverlayPlacedRect[] = []
+    for (const [height, lane] of [[110, 0], [44, 1], [44, 2]] as const) placed.push(place(placed, height, lane))
+    for (let i = 0; i < placed.length; i += 1) {
+      expect(placed[i]!.bottom).toBeLessThanOrEqual(600 - 120)
+      for (let j = i + 1; j < placed.length; j += 1) expect(overlaps(placed[i]!, placed[j]!)).toBe(false)
+    }
+
+    // A scrolling message claims its whole row, so a still message is never put across its path.
+    const scrolling = place([], 44, 0, { isScroll: true })
+    expect(scrolling).toMatchObject({ leftPx: 0, right: 960 })
+    const still = place([scrolling], 44, 1)
+    expect(still.bottom <= scrolling.topPx || still.topPx >= scrolling.bottom).toBe(true)
+
+    // With no free position left, the message takes its own lane rather than vanishing.
+    const full: OverlayPlacedRect[] = [{ leftPx: 0, topPx: 0, right: 960, bottom: 600 }]
+    expect(place(full, 44, 2)).toEqual(computeOverlayItemRect({
+      containerWidth: 960,
+      containerHeight: 600,
+      itemWidth: 300,
+      itemHeight: 44,
+      laneIndex: 2,
+      verticalPosition: 'bottom',
+      horizontalAlign: 'left',
+      keepClearOfSubtitles: true,
+      subtitleBottomClearancePx: 120,
+    }))
   })
 
   it('places overlay items in top/bottom + left/center/right and applies subtitle clearance only on bottom', () => {

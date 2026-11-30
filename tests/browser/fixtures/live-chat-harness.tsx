@@ -14,6 +14,8 @@ import typeDefs from '../../../src/worker/schema.gql?raw'
 export type LiveChatHarnessOptions = {
   withPlayerStage?: boolean
   withCaptionCue?: boolean
+  /** Gives the player stage a row of its own, wider than 600px, as a desktop or fullscreen player is. */
+  wideStage?: boolean
 }
 
 declare global {
@@ -35,7 +37,7 @@ declare global {
 const CUSTOM_EMOJI_IMG =
   'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10" fill="%233ea6ff"/></svg>'
 
-const PanelWrapper = ({ withPlayerStage = false, withCaptionCue = false }: LiveChatHarnessOptions) => {
+const PanelWrapper = ({ withPlayerStage = false, withCaptionCue = false, wideStage = false }: LiveChatHarnessOptions) => {
   const [hidden, setHidden] = useState(false)
   const overScreen = useOverScreenSettings()
   const keepMounted = !hidden || overScreen.enabled
@@ -59,9 +61,9 @@ const PanelWrapper = ({ withPlayerStage = false, withCaptionCue = false }: LiveC
             data-player-surface='true'
             style={{
               position: 'relative',
-              flex: '1 1 32rem',
+              flex: wideStage ? '1 1 100%' : '1 1 32rem',
               minWidth: 'min(100%, 26rem)',
-              maxWidth: '52rem',
+              maxWidth: wideStage ? 'none' : '52rem',
               aspectRatio: '16 / 9',
               background: '#111',
             }}

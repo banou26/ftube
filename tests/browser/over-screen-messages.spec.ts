@@ -8,7 +8,7 @@ let seedCounter = 0
 const mountHarness = async (
   page: import('@playwright/test').Page,
   storedSettings?: Record<string, unknown>,
-  options?: { withPlayerStage?: boolean, withCaptionCue?: boolean },
+  options?: { withPlayerStage?: boolean, withCaptionCue?: boolean, wideStage?: boolean },
 ) => {
   if (storedSettings) {
     const seedKey = `live-chat-seed:${++seedCounter}:${Date.now()}`
@@ -1002,4 +1002,150 @@ test('positions overlay messages across top/bottom and left/center/right, avoids
   expect(desktopStageBox).not.toBeNull()
   expect(lastMsgBox).not.toBeNull()
   expect(lastMsgBox!.x).toBeLessThan(desktopStageBox!.x + desktopStageBox!.width / 2)
+})
+
+test('keeps long messages whole on a wide player, and keeps alignment and a still fade under reduced motion', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  // Manual display time keeps the live messages up for every step, whatever the run's speed.
+  const harness = await mountHarness(page, { displayTimeMode: 'manual', displayTimeSec: 15 }, { withPlayerStage: true, wideStage: true })
+  const stage = page.locator('[data-player-surface]')
+  await expect(stage).toBeVisible()
+  const stageBox = await stage.boundingBox()
+  expect(stageBox!.width, 'the stage is wider than the 600px narrow-player rule').toBeGreaterThan(700)
+
+  const chat = harness.getByRole('region', { name: 'Live chat' })
+  await chat.getByRole('button', { name: 'Customize over-screen messages', exact: true }).click()
+  const panel = chat.getByRole('dialog', { name: 'Over-screen chat messages' })
+  await panel.getByLabel('Style by message type', { exact: true }).uncheck()
+  await panel.getByRole('button', { name: 'Preview messages', exact: true }).click()
+  const overlay = page.locator('[data-over-screen-overlay="true"]')
+  await expect(overlay).toHaveAttribute('data-overlay-anchored', 'true')
+  const longItem = overlay.locator('[data-overlay-item="preview-long"]')
+  const isClipped = () => longItem.evaluate((el) => el.scrollWidth > el.clientWidth + 1)
+
+  // Scroll across, the default, shows the whole message on one line as it crosses the player.
+  await expect(longItem).toHaveAttribute('data-overlay-animation', 'scroll')
+  expect(await isClipped(), 'a scrolling long message is cut off').toBe(false)
+
+  // A message that stays in place wraps inside the player instead of being cut off.
+  await pickMenuOption(page, panel, 'Text animation', 'Pop in')
+  await expect(longItem).toHaveAttribute('data-overlay-animation', 'pop')
+  expect(await isClipped(), 'a long Pop in message is cut off').toBe(false)
+  await expect(async () => {
+    const box = await longItem.boundingBox()
+    expect(box!.x).toBeGreaterThanOrEqual(stageBox!.x - 1)
+    expect(box!.x + box!.width).toBeLessThanOrEqual(stageBox!.x + stageBox!.width + 1)
+  }).toPass()
+  // Layout heights ignore the Pop in scale, so a single line can never pass for a wrapped one.
+  const shortHeight = await overlay.locator('[data-overlay-item="preview-short"]').evaluate((el) => (el as HTMLElement).offsetHeight)
+  const longHeight = await longItem.evaluate((el) => (el as HTMLElement).offsetHeight)
+  expect(longHeight, 'the long message wraps onto more lines').toBeGreaterThan(shortHeight * 1.5)
+
+  // Under reduced motion a scrolling message fades in place and follows the chosen alignment.
+  await pickMenuOption(page, panel, 'Text animation', 'Scroll across')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const shortItem = overlay.locator('[data-overlay-item="preview-short"]')
+  await expect(shortItem).toHaveAttribute('data-overlay-animation', 'scroll')
+  await expect(shortItem).toHaveClass(/\banim-fade\b/)
+  const alignGroup = panel.getByRole('group', { name: 'Horizontal alignment', exact: true })
+  await alignGroup.getByRole('button', { name: 'Right', exact: true }).click()
+  await expect(async () => {
+    const box = await shortItem.boundingBox()
+    expect(box!.x).toBeGreaterThan(stageBox!.x + stageBox!.width / 2)
+    expect(box!.x + box!.width).toBeGreaterThan(stageBox!.x + stageBox!.width - 60)
+  }).toPass()
+  await alignGroup.getByRole('button', { name: 'Left', exact: true }).click()
+  await expect(async () => {
+    const box = await shortItem.boundingBox()
+    expect(box!.x).toBeLessThan(stageBox!.x + 60)
+    expect(box!.x + box!.width).toBeLessThan(stageBox!.x + stageBox!.width / 2)
+  }).toPass()
+
+  // A wrapped live message never covers the message in the lane after it while both lanes fit the zone.
+  await panel.getByRole('button', { name: 'Stop preview', exact: true }).click()
+  await panel.getByLabel('Enable over-screen messages', { exact: true }).check()
+  // The overlay covers only the visible part of the player, and the settings panel below it scrolled it up.
+  await stage.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await expect.poll(() => overlay.evaluate((el) => (el as HTMLElement).clientHeight)).toBeGreaterThan(500)
+  await page.evaluate(() => {
+    const longText = 'does anyone know if the next stream covers the final boss fight'
+    window.__liveChatHarness?.pushPage({
+      items: [
+        { id: 'wrapped-live', kind: 'TEXT', text: longText, runs: [{ text: longText }], author: { id: 'UCwrap', name: 'Asker', handle: '@asker' } },
+        { id: 'next-live', kind: 'TEXT', text: 'gg', runs: [{ text: 'gg' }], author: { id: 'UCnext', name: 'Fan', handle: '@fan' } },
+      ],
+    })
+  })
+  const rectOf = (id: string) => overlay.locator(`[data-overlay-item="${id}"]`).evaluate((el) => {
+    const node = el as HTMLElement
+    return { left: node.offsetLeft, top: node.offsetTop, right: node.offsetLeft + node.offsetWidth, bottom: node.offsetTop + node.offsetHeight }
+  })
+  await expect(async () => {
+    const wrapped = await rectOf('wrapped-live')
+    const next = await rectOf('next-live')
+    expect(wrapped.bottom - wrapped.top, 'the live message wraps').toBeGreaterThan(shortHeight * 1.5)
+    const overlaps = wrapped.left < next.right && next.left < wrapped.right && wrapped.top < next.bottom && next.top < wrapped.bottom
+    expect(overlaps, 'the wrapped message covers the next lane').toBe(false)
+  }).toPass()
+
+  // A message on screen keeps its place when a taller one arrives (here past what the zone holds).
+  const nextBefore = await rectOf('next-live')
+  await page.evaluate(() => {
+    const tallText = 'quick question for chat: is the speedrun category for this game any percent or one hundred percent these days'
+    window.__liveChatHarness?.pushPage({
+      items: [{ id: 'tall-live', kind: 'TEXT', text: tallText, runs: [{ text: tallText }], author: { id: 'UCtall', name: 'Runner', handle: '@runner' } }],
+    })
+  })
+  await expect(overlay.locator('[data-overlay-item="tall-live"]')).toBeAttached()
+  expect(await rectOf('next-live'), 'a message on screen moved').toEqual(nextBefore)
+  // ...and when the message above it is removed.
+  await page.evaluate(() => window.__liveChatHarness?.pushPage({ items: [], removedIds: ['wrapped-live'] }))
+  await expect(overlay.locator('[data-overlay-item="wrapped-live"]')).toHaveCount(0)
+  expect(await rectOf('next-live'), 'a message on screen moved up').toEqual(nextBefore)
+
+  // A long emoji-only row wraps inside its box instead of spilling past it.
+  await page.evaluate(() => {
+    const emojiRow = '🔥'.repeat(40)
+    window.__liveChatHarness?.pushPage({
+      items: [{ id: 'emoji-row', kind: 'TEXT', text: emojiRow, runs: [{ text: emojiRow }], author: { id: 'UCemoji', name: 'Hype', handle: '@hype' } }],
+    })
+  })
+  const emojiRow = overlay.locator('[data-overlay-item="emoji-row"]')
+  await expect(emojiRow).toHaveAttribute('data-overlay-kind', 'emoji-only')
+  expect(await emojiRow.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'the emoji row spills past its box').toBe(true)
+
+  // A live message under reduced motion only fades: its keyframes change opacity and never move it.
+  await page.evaluate(() => {
+    window.__liveChatHarness?.pushPage({
+      items: [
+        {
+          id: 'still-live',
+          kind: 'TEXT',
+          text: 'hello from chat',
+          runs: [{ text: 'hello from chat' }],
+          author: { id: 'UCstill', name: 'Viewer', handle: '@viewer' },
+        },
+      ],
+    })
+  })
+  const liveItem = overlay.locator('[data-overlay-item="still-live"]')
+  await expect(liveItem).toBeAttached()
+  const keyframes = await liveItem.evaluate((el) => {
+    const name = getComputedStyle(el).animationName
+    for (const sheet of Array.from(document.styleSheets)) {
+      let rules: CSSRuleList
+      try {
+        rules = sheet.cssRules
+      } catch {
+        continue
+      }
+      for (const rule of Array.from(rules)) {
+        if (rule instanceof CSSKeyframesRule && rule.name === name) return rule.cssText
+      }
+    }
+    return `missing keyframes ${name}`
+  })
+  expect(keyframes).not.toContain('missing keyframes')
+  expect(keyframes).toContain('opacity')
+  expect(keyframes).not.toContain('transform')
 })
