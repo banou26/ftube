@@ -599,35 +599,40 @@ test('supports Automatic reading duration and Manual fixed Display duration acro
   await expect(manualBtn).toHaveAttribute('aria-pressed', 'true')
   const durationSlider = panel.getByLabel('Display duration', { exact: true })
   await expect(durationSlider).toBeVisible()
-  await durationSlider.fill('5')
+  await durationSlider.fill('12')
   await durationSlider.dispatchEvent('input')
   await panel.getByLabel('Enable over-screen messages', { exact: true }).check()
+  // A live message that finds every spot taken by the preview's samples is skipped, so each push runs without them.
+  const previewToggle = (name: 'Preview messages' | 'Stop preview') => panel.getByRole('button', { name, exact: true }).click()
+  await previewToggle('Stop preview')
 
   await page.evaluate(() => {
     window.__liveChatHarness?.pushPage({
       items: [{
-        id: 'duration-active-5s',
+        id: 'duration-active-12s',
         kind: 'TEXT',
-        text: 'Active live duration five seconds',
-        runs: [{ text: 'Active live duration five seconds' }],
+        text: 'Active live duration twelve seconds',
+        runs: [{ text: 'Active live duration twelve seconds' }],
         author: { id: 'UCalice', name: 'Alice', handle: '@alice' },
       }],
     })
   })
-  const activeItem = overlay.locator('[data-overlay-item="duration-active-5s"]')
-  await expect(activeItem).toHaveAttribute('data-overlay-duration-ms', '5000')
+  const activeItem = overlay.locator('[data-overlay-item="duration-active-12s"]')
+  await expect(activeItem).toHaveAttribute('data-overlay-duration-ms', '12000')
 
-  await durationSlider.fill('10')
+  await durationSlider.fill('15')
   await durationSlider.dispatchEvent('input')
+  await previewToggle('Preview messages')
 
-  await expect(overlay.locator('[data-overlay-item="preview-short"]')).toHaveAttribute('data-overlay-duration-ms', '10000')
-  await expect(overlay.locator('[data-overlay-item="preview-long"]')).toHaveAttribute('data-overlay-duration-ms', '10000')
-  await expect(activeItem).toHaveAttribute('data-overlay-duration-ms', '5000')
+  await expect(overlay.locator('[data-overlay-item="preview-short"]')).toHaveAttribute('data-overlay-duration-ms', '15000')
+  await expect(overlay.locator('[data-overlay-item="preview-long"]')).toHaveAttribute('data-overlay-duration-ms', '15000')
+  await expect(activeItem).toHaveAttribute('data-overlay-duration-ms', '12000')
+  await previewToggle('Stop preview')
 
   await page.evaluate(() => {
     window.__liveChatHarness?.pushPage({
       items: [{
-        id: 'duration-new-10s',
+        id: 'duration-new-15s',
         kind: 'TEXT',
         text: 'New live message after change',
         runs: [{ text: 'New live message after change' }],
@@ -635,14 +640,14 @@ test('supports Automatic reading duration and Manual fixed Display duration acro
       }],
     })
   })
-  await expect(overlay.locator('[data-overlay-item="duration-new-10s"]')).toHaveAttribute('data-overlay-duration-ms', '10000')
+  await expect(overlay.locator('[data-overlay-item="duration-new-15s"]')).toHaveAttribute('data-overlay-duration-ms', '15000')
 
   const reloaded = await mountHarness(page)
   const reloadedChat = reloaded.getByRole('region', { name: 'Live chat' })
   await reloadedChat.getByRole('button', { name: 'Customize over-screen messages', exact: true }).click()
   const reloadedPanel = reloadedChat.getByRole('dialog', { name: 'Over-screen chat messages' })
   await expect(reloadedPanel.getByRole('group', { name: 'Message display time', exact: true }).getByRole('button', { name: 'Manual', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await expect(reloadedPanel.getByLabel('Display duration', { exact: true })).toHaveValue('10')
+  await expect(reloadedPanel.getByLabel('Display duration', { exact: true })).toHaveValue('15')
 })
 
 test('hides viewer-to-viewer mentions while keeping broadcaster mentions and leaving slow-mode slots unconsumed', async ({ page }) => {
@@ -1187,8 +1192,8 @@ test('keeps long messages whole on a wide player, and keeps alignment and a stil
     expect(overlaps, 'the wrapped message covers the next lane').toBe(false)
   }).toPass()
 
-  // A message taller than the zone has no spot, so it is skipped instead of covering the others, which keep their
-  // place, also when the message above them is removed.
+  // A message taller than what is left of the zone finds no spot, so it is skipped instead of covering the others,
+  // which keep their place, also when the message above them is removed.
   const nextBefore = await rectOf('next-live')
   await page.evaluate(() => {
     const tallText = 'quick question for chat: is the speedrun category for this game any percent or one hundred percent these days '.repeat(4)
@@ -1260,7 +1265,7 @@ test('keeps each message for its whole display time and never over another in a 
   const overlay = page.locator('[data-over-screen-overlay="true"]')
   await expect(overlay).toHaveAttribute('data-overlay-anchored', 'true')
 
-  // More messages than the old cap of 16, all of which fit the zone: the first stays for its display time.
+  // Seventeen short messages, all of which fit the zone: the first stays for its whole display time.
   await pushMessages(page, Array.from({ length: 17 }, (_, index) => ({ id: `busy-${index + 1}`, text: `m${index + 1}` })))
   await expect(overlay.locator('[data-overlay-item="busy-17"]')).toBeVisible()
   await expect(overlay.locator('[data-overlay-item="busy-1"]')).toBeVisible()
@@ -1330,5 +1335,91 @@ test('what no longer fits a smaller player waits hidden and comes back', async (
 
   await page.setViewportSize({ width: 1280, height: 900 })
   await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBe(15)
+  expectNoOverlap(await visibleOverlayRects(overlay))
+})
+
+test('renders at most 40 newcomers from one busy poll', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await mountHarness(page, BUSY_SETTINGS, { withPlayerStage: true, wideStage: true })
+  const overlay = page.locator('[data-over-screen-overlay="true"]')
+  await expect(overlay).toHaveAttribute('data-overlay-anchored', 'true')
+  // Counts every message node the overlay ever adds, including newcomers dropped for room before paint.
+  await overlay.evaluate((el) => {
+    const counter = window as unknown as { overlayItemsAdded: number }
+    counter.overlayItemsAdded = 0
+    new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (node instanceof HTMLElement && node.hasAttribute('data-overlay-item')) counter.overlayItemsAdded += 1
+        }
+      }
+    }).observe(el, { childList: true })
+  })
+  await page.evaluate(() => window.__liveChatHarness?.pushPage({
+    items: Array.from({ length: 45 }, (_, index) => ({
+      id: `poll-${index}`,
+      kind: 'TEXT',
+      text: `p${index}`,
+      runs: [{ text: `p${index}` }],
+      author: { id: `UC-poll-${index}`, name: `poll${index}`, handle: `@poll${index}` },
+    })),
+  }))
+  await expect(overlay.locator('[data-overlay-item="poll-0"]')).toBeVisible()
+  const added = await page.evaluate(() => (window as unknown as { overlayItemsAdded: number }).overlayItemsAdded)
+  expect(added).toBeGreaterThan(0)
+  expect(added, 'more newcomers rendered than the bound').toBeLessThanOrEqual(40)
+})
+
+test('skips a live message that finds the preview samples on every spot, and does not show it once the preview stops', async ({ page }) => {
+  const harness = await mountHarness(page, { enabled: true, slowModeMs: 0, displayTimeMode: 'manual', displayTimeSec: 15 }, { withPlayerStage: true })
+  const chat = harness.getByRole('region', { name: 'Live chat' })
+  await chat.getByRole('button', { name: 'Customize over-screen messages', exact: true }).click()
+  const panel = chat.getByRole('dialog', { name: 'Over-screen chat messages' })
+  await panel.getByRole('button', { name: 'Preview messages', exact: true }).click()
+  const overlay = page.locator('[data-over-screen-overlay="true"]')
+  // The small stage cannot hold all eight samples, so its zone is full.
+  await expect.poll(() => overlay.locator('[data-overlay-item^="preview-"]').evaluateAll((els) =>
+    els.filter((el) => getComputedStyle(el).visibility === 'hidden').length)).toBeGreaterThan(0)
+
+  await pushMessages(page, [{ id: 'during-preview', text: 'arrives while the samples fill the zone' }])
+  await expect(chat.locator('.log')).toContainText('arrives while the samples fill the zone')
+  await expect(overlay.locator('[data-overlay-item="during-preview"]')).toHaveCount(0)
+
+  await panel.getByRole('button', { name: 'Stop preview', exact: true }).click()
+  await expect(overlay.locator('[data-overlay-item^="preview-"]')).toHaveCount(0)
+  await pushMessages(page, [{ id: 'after-preview', text: 'arrives after the preview' }])
+  await expect(overlay.locator('[data-overlay-item="after-preview"]')).toBeVisible()
+  await expect(overlay.locator('[data-overlay-item="during-preview"]'), 'a skipped message came back as a queue').toHaveCount(0)
+})
+
+test('a shown message that a filter hid for a while waits for room when it comes back, instead of being dropped', async ({ page }) => {
+  const harness = await mountHarness(
+    page,
+    { enabled: true, slowModeMs: 0, displayTimeMode: 'manual', displayTimeSec: 15, textAnimation: 'none', emojiAnimation: 'none' },
+    { withPlayerStage: true },
+  )
+  const overlay = page.locator('[data-over-screen-overlay="true"]')
+  await pushMessages(page, [{ id: 'mention-msg', text: '@bob nice play' }])
+  const mention = overlay.locator('[data-overlay-item="mention-msg"]')
+  await expect(mention).toBeVisible()
+
+  const chat = harness.getByRole('region', { name: 'Live chat' })
+  await chat.getByRole('button', { name: 'Customize over-screen messages', exact: true }).click()
+  const mentionFilter = chat.getByRole('dialog', { name: 'Over-screen chat messages' })
+    .getByLabel('Hide messages mentioning other viewers', { exact: true })
+  await mentionFilter.check()
+  await expect(mention).toHaveCount(0)
+
+  // While it is hidden, other messages fill the small stage's zone.
+  await pushMessages(page, Array.from({ length: 12 }, (_, index) => ({ id: `fill-${index + 1}`, text: `filler ${index + 1}` })))
+  await expect(overlay.locator('[data-overlay-item="fill-1"]')).toBeVisible()
+
+  await mentionFilter.uncheck()
+  await expect(mention, 'a message already shown was dropped like a newcomer').toHaveCount(1)
+  await expect(mention).toBeHidden()
+
+  // Once a spot frees, it shows again for the rest of its display time.
+  await page.evaluate(() => window.__liveChatHarness?.pushPage({ items: [], removedIds: ['fill-1'] }))
+  await expect(mention).toBeVisible()
   expectNoOverlap(await visibleOverlayRects(overlay))
 })

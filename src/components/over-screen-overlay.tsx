@@ -723,6 +723,8 @@ export const OverScreenOverlay = (
         if (!filterResult.accepted) continue
       }
       if (liveItemsRef.current.length + spawned.length >= MAX_LIVE_ITEMS) continue
+      // Decided before the message is measured: with slow mode on, one later dropped for room still holds the slot for
+      // the rest of its own poll.
       if (!shouldAcceptOverlayMessage(lastSpawnAtRef.current, now, activeSettings.slowModeMs)) {
         continue
       }
@@ -936,8 +938,10 @@ export const OverScreenOverlay = (
       for (const key of placed.keys()) {
         if (!itemKeys.has(key)) placed.delete(key)
       }
+      // A message a filter hides for a while is still one that was shown, so it waits for room when it comes back.
+      const liveKeys = new Set(liveItemsRef.current.map((entry) => entry.key))
       for (const key of shown) {
-        if (!itemKeys.has(key)) shown.delete(key)
+        if (!itemKeys.has(key) && !liveKeys.has(key)) shown.delete(key)
       }
 
       // Reset and measure every new message first, then place them, so the layout is read once.
@@ -956,7 +960,6 @@ export const OverScreenOverlay = (
         return [{ item, el, isScroll }]
       }).map((entry) => ({ ...entry, width: entry.el.offsetWidth, height: entry.el.offsetHeight }))
 
-      const previewShown = items.some((item) => item.isPreview)
       const dropped: ActiveOverlayItem[] = []
       for (const { item, el, isScroll, width, height } of fresh) {
         const position = chooseOverlayPlacement(
@@ -975,11 +978,10 @@ export const OverScreenOverlay = (
           placed.values(),
         )
         // Nothing is drawn over another message: a newcomer with no free spot leaves before paint, while a message
-        // already shown (the player got smaller), a preview sample, or a message held back by the preview's samples
-        // waits hidden for room.
+        // already shown (the player got smaller) or a preview sample waits hidden for room.
         if (!position) {
           el.style.visibility = 'hidden'
-          if (!previewShown && !shown.has(item.key)) dropped.push(item)
+          if (!item.isPreview && !shown.has(item.key)) dropped.push(item)
           continue
         }
         placed.set(item.key, position)
