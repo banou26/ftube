@@ -682,12 +682,32 @@ describe('over-screen mention reading', () => {
     ['info＠example.jp まで', true],
     ['@streamers hi', false],
     ['@streamer.bot hi', false],
+    // ＠ read as あと ('N more') and times written in full-width digits are counts, not handles
+    ['＠1人募集', true],
+    ['あと@2人!', true],
+    ['残り＠3分', true],
+    ['配信まで@5分', true],
+    ['＠１人', true],
+    ['集合は＠１０：３０', true],
+    ['@123さん', false],
+    ['@2pac hi', false],
+    ['@4-ever hi', false],
+    ['@24-7news hi', false],
+    ['@99.problems hi', false],
+    // a mention typed right before another, and handles with a middle dot, are still viewer mentions
+    ['@alice@bob hi', false],
+    ['@streamer·fan hi', false],
+    // a full-width broadcaster handle is the broadcaster
+    ['＠ｓｔｒｅａｍｅｒ ありがとう', true],
   ] as const)('%s: shown with the filter on is %s, always shown with it off', (text, shownWithFilter) => {
     expect(shown(text, filterOn)).toBe(shownWithFilter)
     expect(shown(text, filterOff)).toBe(true)
   })
 
   it('reads the broadcaster by handle or name, spaced or not, with an honorific or punctuation after it', () => {
+    // Lowercasing İ adds a combining dot, so the name is compared letter by letter.
+    expect(shouldHideOverlayViewerMention('@İrem selam', undefined, { id: 'UCtr', name: 'İrem', handle: '@iremyayin' })).toBe(false)
+    expect(shouldHideOverlayViewerMention('@İzmir Yayın selam', undefined, { id: 'UCtr2', name: 'İzmir Yayın' })).toBe(false)
     const pekora = { id: 'UCjp', name: '兎田ぺこら', handle: '@usadapekora' }
     expect(shouldHideOverlayViewerMention('@兎田ぺこらさん おつぺこ', undefined, pekora)).toBe(false)
     expect(shouldHideOverlayViewerMention('＠usadapekora ちゃん', undefined, pekora)).toBe(false)
@@ -717,6 +737,8 @@ describe('over-screen mention reading', () => {
     expect(countOverlayMessageWords('(@_@)')).toBe(0)
     expect(countOverlayMessageWords('meet @5pm')).toBe(2)
     expect(countOverlayMessageWords('@Display Name thanks')).toBe(3)
+    expect(countOverlayMessageWords('@ana·maria hi')).toBe(2)
+    expect(countOverlayMessageWords('＠ｄｉｓｐｌａｙ　ｎａｍｅ thanks', undefined, names)).toBe(2)
     expect(shouldFilterOverlayMessage(
       { text: '@Display Name thanks', author: { name: 'Viewer' } },
       { hideViewerMentions: false, hideBotReplies: false, maxWords: 2 },

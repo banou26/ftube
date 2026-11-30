@@ -363,7 +363,7 @@ const stripInlineUrls = (raw: string): { stripped: string, urlCount: number } =>
 }
 
 const countWordsInPlainString = (raw: string, names: readonly string[]): number => {
-  const { stripped, urlCount } = stripInlineUrls(raw)
+  const { stripped, urlCount } = stripInlineUrls(raw.normalize('NFKC'))
   let total = urlCount
   let last = 0
   for (const mention of readOverlayMentions(stripped, names)) {
@@ -410,8 +410,9 @@ export const countOverlayMessageWords = (
   return countWordsInPlainString(text, names)
 }
 
+// NFKC reads full-width forms (＠, ｓｔｒｅａｍｅｒ, １０：３０) as the plain ones.
 const normalizeHandleToken = (value: string | null | undefined): string | undefined => {
-  const trimmed = value?.trim().toLowerCase()
+  const trimmed = value?.normalize('NFKC').trim().toLowerCase()
   if (!trimmed) return undefined
   return trimmed.startsWith('@') ? trimmed.slice(1) : trimmed
 }
@@ -431,13 +432,19 @@ const buildBroadcasterKeys = (broadcaster?: OverScreenBroadcaster): Set<string> 
 
 // CJK text joins what it follows with no space: it opens a mention (すごい@alice), ends a Latin handle (@aliceさん) and
 // follows a name as an honorific (さん, 様, 님, 老师). Script_Extensions also takes in ー and the CJK punctuation.
-const ATTACHED_SCRIPTS = String.raw`\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}`
+// The middle dot and combining marks also carry those scripts, but they belong to handles in every script.
+const ATTACHED = String.raw`(?:(?![·\u0300-\u036f])[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}])`
 const HANDLE_CHARS = String.raw`\p{L}\p{N}\p{M}_.·\-`
 // After a letter or digit of a spaced script `@` is an email address, and after `/` a channel path.
-const MENTION_AT_RE = new RegExp(String.raw`(?<=^|[^\p{L}\p{N}\p{M}_/]|[${ATTACHED_SCRIPTS}])[@＠]`, 'gu')
-const MENTION_HANDLE_RE = new RegExp(String.raw`(?:(?![${ATTACHED_SCRIPTS}])[${HANDLE_CHARS}])+|[${HANDLE_CHARS}]+`, 'uy')
-const MENTION_NAME_END_RE = new RegExp(String.raw`[.·\-]*(?:$|[^${HANDLE_CHARS}]|[${ATTACHED_SCRIPTS}])`, 'uy')
-const MENTION_TIME_RE = /\d{1,2}(?:[:.h]\d\d)?(?:\s?[ap]m)?(?![\p{L}\p{N}_])/iuy
+const MENTION_AT_RE = new RegExp(String.raw`(?<=^|[^\p{L}\p{N}\p{M}_/]|${ATTACHED})[@＠]`, 'gu')
+const MENTION_HANDLE_RE = new RegExp(String.raw`(?:(?!${ATTACHED})[${HANDLE_CHARS}])+|[${HANDLE_CHARS}]+`, 'uy')
+const MENTION_NAME_END_RE = new RegExp(String.raw`[.·\-]*(?:$|[^${HANDLE_CHARS}]|${ATTACHED})`, 'uy')
+// A time or a count, never a handle (handles have at least 3 characters): @5pm, @10:30, and ＠1人 (Japanese 'N more'),
+// but not @2pac or @4-ever.
+const MENTION_TIME_RE = new RegExp(
+  String.raw`\d{1,2}(?:[:.h]\d\d)?(?:\s?[ap]m)?(?!(?!${ATTACHED})[\p{L}\p{N}_]|[.·\-][\p{L}\p{N}])`,
+  'iuy',
+)
 const MENTION_POSSESSIVE_RE = /['’]s(?![\p{L}\p{N}_])/uy
 
 type OverlayMention = { start: number, end: number, name?: string }
@@ -456,11 +463,23 @@ const readHandleEnd = (text: string, from: number): number | undefined => {
   MENTION_HANDLE_RE.lastIndex = from
   const raw = MENTION_HANDLE_RE.exec(text)?.[0] ?? ''
   const handle = raw.replace(/[.·-]+$/u, '')
+  const eyes = handle.length <= 2 && /[@＠]/.test(text[from + raw.length] ?? '')
   MENTION_TIME_RE.lastIndex = from
-  if (!handle || /[@＠]/.test(text[from + raw.length] ?? '') || MENTION_TIME_RE.test(text)) {
-    return undefined
-  }
+  if (!handle || eyes || MENTION_TIME_RE.test(text)) return undefined
   return from + handle.length
+}
+
+// Where the lowercase `name` written at `from` ends, compared letter by letter: lowercasing can change a length (İ).
+const nameEndAt = (text: string, from: number, name: string): number | undefined => {
+  let folded = ''
+  let index = from
+  while (folded.length < name.length && index < text.length) {
+    const char = String.fromCodePoint(text.codePointAt(index) ?? 0)
+    folded += char.toLowerCase()
+    index += char.length
+    if (!name.startsWith(folded)) return undefined
+  }
+  return folded === name ? index : undefined
 }
 
 // `names` are lowercase and longest first, so `@Streamer Fan` reads as that viewer and not as `@streamer`.
@@ -468,12 +487,18 @@ const readOverlayMentions = (text: string, names: readonly string[]): OverlayMen
   const mentions: OverlayMention[] = []
   for (const { index: start } of text.matchAll(MENTION_AT_RE)) {
     const from = start + 1
-    const name = names.find((candidate) => {
-      if (text.slice(from, from + candidate.length).toLowerCase() !== candidate) return false
-      MENTION_NAME_END_RE.lastIndex = from + candidate.length
-      return MENTION_NAME_END_RE.test(text)
-    })
-    let end = name ? from + name.length : readHandleEnd(text, from)
+    let name: string | undefined
+    let end: number | undefined
+    for (const candidate of names) {
+      const nameEnd = nameEndAt(text, from, candidate)
+      if (nameEnd === undefined) continue
+      MENTION_NAME_END_RE.lastIndex = nameEnd
+      if (!MENTION_NAME_END_RE.test(text)) continue
+      name = candidate
+      end = nameEnd
+      break
+    }
+    end ??= readHandleEnd(text, from)
     if (end === undefined) continue
     MENTION_POSSESSIVE_RE.lastIndex = end
     if (MENTION_POSSESSIVE_RE.test(text)) end += 2
@@ -500,7 +525,7 @@ export const shouldHideOverlayViewerMention = (
   let mentionsBroadcaster = false
 
   const scanText = (raw: string) => {
-    for (const mention of readOverlayMentions(stripInlineUrls(raw).stripped, names)) {
+    for (const mention of readOverlayMentions(stripInlineUrls(raw.normalize('NFKC')).stripped, names)) {
       hasMention = true
       if (mention.name !== undefined && broadcasterKeys.has(mention.name)) mentionsBroadcaster = true
     }

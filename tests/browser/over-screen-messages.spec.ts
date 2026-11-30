@@ -826,6 +826,27 @@ test('filters long messages by max word count without counting emoji-only or con
   await expect(reloadedChat.getByRole('dialog', { name: 'Over-screen chat messages' }).getByLabel('Hide messages longer than', { exact: true })).toHaveValue('')
 })
 
+test('counts a mention of a chat author with no handle as one word, by the names the chat knows', async ({ page }) => {
+  await mountHarness(page, { enabled: true, slowModeMs: 0, maxWords: 2, displayTimeMode: 'manual', displayTimeSec: 15 })
+  const overlay = page.locator('[data-over-screen-overlay="true"]')
+  await page.evaluate(() => {
+    window.__liveChatHarness?.pushPage({
+      items: [{ id: 'no-handle-author', kind: 'TEXT', text: 'hi', runs: [{ text: 'hi' }], author: { id: 'UCdisplay', name: 'Display Name' } }],
+    })
+    window.__liveChatHarness?.pushPage({
+      items: [{
+        id: 'spaced-mention',
+        kind: 'TEXT',
+        text: '@Display Name thanks',
+        runs: [{ text: '@Display Name thanks' }],
+        author: { id: 'UCfan', name: 'Fan', handle: '@fan' },
+      }],
+    })
+  })
+  await expect(overlay.locator('[data-overlay-item="no-handle-author"]')).toBeVisible()
+  await expect(overlay.locator('[data-overlay-item="spaced-mention"]'), 'the mention counted as two words').toBeVisible()
+})
+
 test('hides bot command replies while keeping ordinary chat, human moderators, and non-command announcements', async ({ page }) => {
   const harness = await mountHarness(page, { enabled: true, slowModeMs: 0 })
   const chat = harness.getByRole('region', { name: 'Live chat' })

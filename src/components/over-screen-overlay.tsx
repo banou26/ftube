@@ -416,9 +416,10 @@ type ActiveOverlayItem = {
   animation: ReturnType<typeof resolveOverlayAnimation>
   durationMs: number
   isPreview: boolean
-  /** The last viewer !command time and the spawn time, so turning a filter on later judges the message as it arrived. */
+  /** The last viewer !command time, the spawn time and the chat's names then, so a later filter change judges the message as it arrived. */
   commandAtMs?: number
   spawnedAtMs?: number
+  mentionNames?: readonly string[]
   /** The interval slot before this one took it, given back when the message is skipped for room. */
   previousSpawnAtMs?: number
 }
@@ -736,6 +737,7 @@ export const OverScreenOverlay = (
         commandAtMs: lastCommandAtRef.current,
         spawnedAtMs: now,
         previousSpawnAtMs,
+        mentionNames: mentionNamesRef.current,
       }
       spawned.push(item)
       timersRef.current.set(key, setTimeout(() => removeLiveItems((entry) => entry.key === key), item.durationMs))
@@ -791,7 +793,7 @@ export const OverScreenOverlay = (
             enableLiveChatFilters: isLiveChat,
             recentCommandAtMs: entry.commandAtMs,
             nowMs: entry.spawnedAtMs,
-            mentionNames: mentionNamesRef.current,
+            mentionNames: entry.mentionNames,
           },
         ).accepted,
       )
