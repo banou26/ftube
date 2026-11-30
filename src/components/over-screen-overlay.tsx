@@ -416,6 +416,9 @@ type ActiveOverlayItem = {
   animation: ReturnType<typeof resolveOverlayAnimation>
   durationMs: number
   isPreview: boolean
+  /** The last viewer !command time and the spawn time, so turning a filter on later judges the message as it arrived. */
+  commandAtMs?: number
+  spawnedAtMs?: number
 }
 
 type StageRect = {
@@ -734,7 +737,7 @@ export const OverScreenOverlay = (
       let laneIndex = 0
       while (usedLanes.has(laneIndex)) laneIndex += 1
       usedLanes.add(laneIndex)
-      const item = buildItemFromRow(row, activeSettings, key, laneIndex, false)
+      const item = { ...buildItemFromRow(row, activeSettings, key, laneIndex, false), commandAtMs: lastCommandAtRef.current, spawnedAtMs: now }
       spawned.push(item)
 
       const timer = setTimeout(() => {
@@ -753,9 +756,12 @@ export const OverScreenOverlay = (
     const isLiveChat = source === 'live-chat'
     const applyFilters = isLiveChat || source === 'party'
     return samples.flatMap((sample, index) => {
+      // The samples play a chat where a viewer has just sent a command, so the bot sample answers it.
       if (applyFilters && !shouldFilterOverlayMessage(sample, settings, {
         broadcaster: stableBroadcaster,
         enableLiveChatFilters: isLiveChat,
+        recentCommandAtMs: 0,
+        nowMs: 0,
       }).accepted) {
         return []
       }
@@ -785,7 +791,12 @@ export const OverScreenOverlay = (
               : undefined,
           },
           settings,
-          { broadcaster: stableBroadcaster, enableLiveChatFilters: isLiveChat },
+          {
+            broadcaster: stableBroadcaster,
+            enableLiveChatFilters: isLiveChat,
+            recentCommandAtMs: entry.commandAtMs,
+            nowMs: entry.spawnedAtMs,
+          },
         ).accepted,
       )
       .map((entry) => {

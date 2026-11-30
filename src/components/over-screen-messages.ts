@@ -539,16 +539,21 @@ const isRecognizedBotAuthor = (
 }
 
 const BOT_ANNOUNCEMENT_PREFIX_RE = /^(?:announcement|announcements|reminder|schedule\s+reminder|notice|welcome)\s*:/i
-const BOT_COMMAND_ARROW_RE = /^(?:@[^\s,]+\s*(?:->|=>|:|,)|![a-z0-9_-]+\s*(?:->|=>|:)|(?:->|=>)\s*\S)/i
-const BOT_KEY_VALUE_RE = /^[a-z0-9][a-z0-9 _/-]{1,28}(?:\s*(?:->|=>)|:)\s+\S/i
+// A bot's own moderation notice, such as Nightbot's spam filter ("@user -> Please stop spamming caps [warning]").
+const BOT_MODERATION_SUFFIX_RE = /\[(?:warning|timeout|ban(?:ned)?)\]\s*$/i
+// A bot's greeting or thanks ("@newbie, welcome to the stream!", "Thanks for the follow!").
+const BOT_GREETING_RE = /^(?:@[^\s,]+,?\s+)?(?:welcome|thanks?(?:\s+you)?\s+for)\b/i
+// Shapes only a command reply takes: a reply addressed to a viewer ("@user -> ...") or naming its command ("!uptime -> ...").
+const BOT_COMMAND_ARROW_RE = /^(?:@[^\s,]+\s*(?:->|=>|:)|![a-z0-9_-]+\s*(?:->|=>|:)|(?:->|=>)\s*\S)/i
 const BOT_TARGETED_STATUS_RE = /^@[^\s,]+,\s+(?:the\s+stream|you\s+have|your\s+|currently\s+|next\s+)/i
 
-const isBotCommandReplyText = (rawText: string): boolean => {
+// A reply-only shape always counts; any other bot line counts only right after a viewer's !command.
+const isBotCommandReplyText = (rawText: string, followsCommand: boolean): boolean => {
   const trimmed = rawText.trim()
-  if (!trimmed || BOT_ANNOUNCEMENT_PREFIX_RE.test(trimmed)) return false
-  return BOT_COMMAND_ARROW_RE.test(trimmed)
-    || BOT_KEY_VALUE_RE.test(trimmed)
-    || BOT_TARGETED_STATUS_RE.test(trimmed)
+  if (!trimmed || [BOT_ANNOUNCEMENT_PREFIX_RE, BOT_MODERATION_SUFFIX_RE, BOT_GREETING_RE].some((re) => re.test(trimmed))) {
+    return false
+  }
+  return followsCommand || BOT_COMMAND_ARROW_RE.test(trimmed) || BOT_TARGETED_STATUS_RE.test(trimmed)
 }
 
 /** True when a viewer message starts with a `!command` token that could trigger an automated bot response. */
@@ -574,11 +579,8 @@ export const isOverlayBotCommandReply = (
   if (row.kind && row.kind !== 'TEXT') return false
   if (row.isOwner === true) return false
   if (!isRecognizedBotAuthor(row.author, row.isModerator)) return false
-  if (isBotCommandReplyText(row.text)) return true
-  if (recentCommandAtMs !== undefined && nowMs - recentCommandAtMs <= BOT_COMMAND_WINDOW_MS) {
-    return !BOT_ANNOUNCEMENT_PREFIX_RE.test(row.text.trim())
-  }
-  return false
+  const followsCommand = recentCommandAtMs !== undefined && nowMs - recentCommandAtMs <= BOT_COMMAND_WINDOW_MS
+  return isBotCommandReplyText(row.text, followsCommand)
 }
 
 export type OverlayFilterContext = {

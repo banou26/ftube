@@ -769,7 +769,7 @@ test('filters long messages by max word count without counting emoji-only or con
 })
 
 test('hides bot command replies while keeping ordinary chat, human moderators, and non-command announcements', async ({ page }) => {
-  const harness = await mountHarness(page, { enabled: true, slowModeMs: 3000 })
+  const harness = await mountHarness(page, { enabled: true, slowModeMs: 0 })
   const chat = harness.getByRole('region', { name: 'Live chat' })
   await chat.getByRole('button', { name: 'Customize over-screen messages', exact: true }).click()
   const panel = chat.getByRole('dialog', { name: 'Over-screen chat messages' })
@@ -788,7 +788,7 @@ test('hides bot command replies while keeping ordinary chat, human moderators, a
   await panel.getByRole('button', { name: 'Stop preview', exact: true }).click()
   await page.keyboard.press('Escape')
 
-  // Bot reply is skipped without consuming slowModeMs; human mod right after renders immediately.
+  // With no interval, only the filter can keep the reply that follows a viewer's !command off the overlay.
   await page.evaluate(() => {
     window.__liveChatHarness?.pushPage({
       items: [
@@ -811,9 +811,10 @@ test('hides bot command replies while keeping ordinary chat, human moderators, a
     })
   })
   await expect(chat.locator('.log')).toContainText('The channel has been live for 2 hours!')
+  await expect(overlay.locator('[data-overlay-item="cmd-trigger"]')).toHaveCount(1)
   await expect(overlay.locator('[data-overlay-item="bot-reply"]')).toHaveCount(0)
 
-  // A new human mod message renders after slow mode passes or in non-slow-mode mode without bot interference.
+  // A skipped reply does not use up the interval: the human moderator right after it appears at once.
   const harness2 = await mountHarness(page, { enabled: true, hideBotReplies: true, slowModeMs: 3000 })
   await page.evaluate(() => {
     window.__liveChatHarness?.pushPage({
@@ -822,8 +823,8 @@ test('hides bot command replies while keeping ordinary chat, human moderators, a
           id: 'bot-structured-reply',
           kind: 'TEXT',
           isModerator: true,
-          text: 'Stream Title: Gaming',
-          runs: [{ text: 'Stream Title: Gaming' }],
+          text: '@viewer -> Stream Title: Gaming',
+          runs: [{ text: '@viewer -> Stream Title: Gaming' }],
           author: { id: 'UCnightbot', name: 'Nightbot', handle: '@nightbot' },
         },
         {
@@ -855,6 +856,14 @@ test('hides bot command replies while keeping ordinary chat, human moderators, a
           author: { id: 'UCnightbot', name: 'Nightbot', handle: '@nightbot' },
         },
         {
+          id: 'bot-timer',
+          kind: 'TEXT',
+          isModerator: true,
+          text: 'Join our Discord: https://discord.gg/example',
+          runs: [{ text: 'Join our Discord: https://discord.gg/example' }],
+          author: { id: 'UCnightbot', name: 'Nightbot', handle: '@nightbot' },
+        },
+        {
           id: 'ordinary-title-word',
           kind: 'TEXT',
           text: 'Title: amazing comeback!',
@@ -866,8 +875,34 @@ test('hides bot command replies while keeping ordinary chat, human moderators, a
   })
   const overlay3 = page.locator('[data-over-screen-overlay="true"]')
   await expect(overlay3.locator('[data-overlay-item="bot-announcement"]')).toBeVisible()
+  await expect(overlay3.locator('[data-overlay-item="bot-timer"]')).toBeVisible()
   await expect(overlay3.locator('[data-overlay-item="ordinary-title-word"]')).toBeVisible()
   expect(harness3).toBeTruthy()
+
+  // Turning the filter on removes a reply already on screen, judged with the command that came before it.
+  const harness4 = await mountHarness(page, { enabled: true, slowModeMs: 0, displayTimeMode: 'manual', displayTimeSec: 15 })
+  await page.evaluate(() => {
+    window.__liveChatHarness?.pushPage({
+      items: [
+        { id: 'title-cmd', kind: 'TEXT', text: '!title', runs: [{ text: '!title' }], author: { id: 'UCviewer', name: 'Viewer', handle: '@viewer' } },
+        {
+          id: 'title-reply',
+          kind: 'TEXT',
+          isModerator: true,
+          text: 'Stream Title: Gaming',
+          runs: [{ text: 'Stream Title: Gaming' }],
+          author: { id: 'UCnightbot', name: 'Nightbot', handle: '@nightbot' },
+        },
+      ],
+    })
+  })
+  const overlay4 = page.locator('[data-over-screen-overlay="true"]')
+  await expect(overlay4.locator('[data-overlay-item="title-reply"]')).toHaveCount(1)
+  const chat4 = harness4.getByRole('region', { name: 'Live chat' })
+  await chat4.getByRole('button', { name: 'Customize over-screen messages', exact: true }).click()
+  await chat4.getByRole('dialog', { name: 'Over-screen chat messages' }).getByLabel('Hide bot command replies', { exact: true }).check()
+  await expect(overlay4.locator('[data-overlay-item="title-reply"]')).toHaveCount(0)
+  await expect(overlay4.locator('[data-overlay-item="title-cmd"]')).toHaveCount(1)
 })
 
 test('positions overlay messages across top/bottom and left/center/right, avoids subtitles on bottom, and clamps on narrow viewports', async ({ page }) => {

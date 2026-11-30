@@ -326,12 +326,32 @@ describe('over-screen live chat messages', () => {
     expect(isOverlayCommandTrigger('!uptime')).toBe(true)
     expect(isOverlayCommandTrigger('hello !uptime')).toBe(false)
 
+    // A `Label: value` line is a reply only right after a viewer's !command; a timed one stays visible
+    const nightbot = { name: 'Nightbot', handle: '@nightbot' }
+    expect(isOverlayBotCommandReply({ kind: 'TEXT', isModerator: true, text: 'Stream Title: Gaming', author: nightbot }, 49_000, 50_000))
+      .toBe(true)
+    expect(isOverlayBotCommandReply({ kind: 'TEXT', isModerator: true, text: 'Stream Title: Gaming', author: nightbot }))
+      .toBe(false)
+    expect(isOverlayBotCommandReply({ kind: 'TEXT', isModerator: true, text: 'Join our Discord: https://discord.gg/x', author: nightbot }))
+      .toBe(false)
+    expect(isOverlayBotCommandReply({ kind: 'TEXT', isModerator: true, text: 'Follow me on Twitter: https://x.com/a', author: nightbot }))
+      .toBe(false)
+
+    // The bot's moderation notices and greetings are not command replies, even right after a command
     expect(isOverlayBotCommandReply({
       kind: 'TEXT',
       isModerator: true,
-      text: 'Stream Title: Gaming',
-      author: { name: 'Nightbot', handle: '@nightbot' },
-    })).toBe(true)
+      text: '@user -> Please stop spamming caps [warning]',
+      author: nightbot,
+    }, 49_000, 50_000)).toBe(false)
+    expect(isOverlayBotCommandReply({
+      kind: 'TEXT',
+      isModerator: true,
+      text: '@newbie, welcome to the stream!',
+      author: nightbot,
+    }, 49_000, 50_000)).toBe(false)
+    expect(isOverlayBotCommandReply({ kind: 'TEXT', isModerator: true, text: 'Thanks for the follow, @newbie!', author: nightbot }, 49_000, 50_000))
+      .toBe(false)
 
     expect(isOverlayBotCommandReply({
       kind: 'TEXT',
