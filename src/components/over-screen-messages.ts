@@ -363,7 +363,7 @@ const stripInlineUrls = (raw: string): { stripped: string, urlCount: number } =>
 }
 
 const countWordsInPlainString = (raw: string, names: readonly string[]): number => {
-  const { stripped, urlCount } = stripInlineUrls(raw.normalize('NFKC'))
+  const { stripped, urlCount } = stripInlineUrls(plainWidth(raw))
   let total = urlCount
   let last = 0
   for (const mention of readOverlayMentions(stripped, names)) {
@@ -410,9 +410,19 @@ export const countOverlayMessageWords = (
   return countWordsInPlainString(text, names)
 }
 
-// NFKC reads full-width forms (＠, ｓｔｒｅａｍｅｒ, １０：３０) as the plain ones.
+// Full-width forms (＠, ｓｔｒｅａｍｅｒ, １０：３０) read as the plain ones, half-width katakana as full-width, and accents
+// typed apart (NFC) as one letter. Unlike NFKC this leaves emoji such as ㊗ or ™ alone, so they still count as emoji.
+const plainWidth = (value: string): string =>
+  value.normalize('NFC')
+    .replace(/[\uff01-\uff5e]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0))
+    .replace(/\u3000/g, ' ')
+    .replace(/[\uff61-\uff9f]+/g, (kana) => kana.normalize('NFKC'))
+
+// Greek capitals lowercase to a final ς at the end of a word but to σ one letter at a time, so both read as σ.
+const foldCase = (value: string): string => value.toLowerCase().replace(/ς/g, 'σ')
+
 const normalizeHandleToken = (value: string | null | undefined): string | undefined => {
-  const trimmed = value?.normalize('NFKC').trim().toLowerCase()
+  const trimmed = value ? foldCase(plainWidth(value).trim()) : undefined
   if (!trimmed) return undefined
   return trimmed.startsWith('@') ? trimmed.slice(1) : trimmed
 }
@@ -439,10 +449,15 @@ const HANDLE_CHARS = String.raw`\p{L}\p{N}\p{M}_.·\-`
 const MENTION_AT_RE = new RegExp(String.raw`(?<=^|[^\p{L}\p{N}\p{M}_/]|${ATTACHED})[@＠]`, 'gu')
 const MENTION_HANDLE_RE = new RegExp(String.raw`(?:(?!${ATTACHED})[${HANDLE_CHARS}])+|[${HANDLE_CHARS}]+`, 'uy')
 const MENTION_NAME_END_RE = new RegExp(String.raw`[.·\-]*(?:$|[^${HANDLE_CHARS}]|${ATTACHED})`, 'uy')
-// A time or a count, never a handle (handles have at least 3 characters): @5pm, @10:30, and ＠1人 (Japanese 'N more'),
-// but not @2pac or @4-ever.
+// After a number of 3 or more digits, a CJK letter makes it a count (＠500円, ＠100人) unless it starts an honorific,
+// which keeps it a handle (@123さん); punctuation after it keeps it a handle too (@12345。).
+const HONORIFIC = '(?:さん|さま|様|ちゃん|くん|君|氏|殿|たん|サン|チャン|クン|先生|せんせい|先輩|老师|老師|桑|酱|醬|님|씨)'
+// A time or a count, never a handle (handles have at least 3 characters): @5pm, @10:30, ＠1人 (Japanese 'N more') and
+// ＠500円 (a unit price), but not @2pac or @4-ever. A number joined to more digits (@1.5x, @1-2pm) reads as a handle,
+// the price of keeping @24-7news one.
 const MENTION_TIME_RE = new RegExp(
-  String.raw`\d{1,2}(?:[:.h]\d\d)?(?:\s?[ap]m)?(?!(?!${ATTACHED})[\p{L}\p{N}_]|[.·\-][\p{L}\p{N}])`,
+  String.raw`(?:\d{1,2}(?:[:.h]\d\d)?(?:\s?[ap]m)?(?!(?!${ATTACHED})[\p{L}\p{N}_]|[.·\-][\p{L}\p{N}])`
+    + String.raw`|\d{3,}(?:,\d{3})*(?=(?=\p{L})${ATTACHED})(?!${HONORIFIC}))`,
   'iuy',
 )
 const MENTION_POSSESSIVE_RE = /['’]s(?![\p{L}\p{N}_])/uy
@@ -475,7 +490,7 @@ const nameEndAt = (text: string, from: number, name: string): number | undefined
   let index = from
   while (folded.length < name.length && index < text.length) {
     const char = String.fromCodePoint(text.codePointAt(index) ?? 0)
-    folded += char.toLowerCase()
+    folded += foldCase(char)
     index += char.length
     if (!name.startsWith(folded)) return undefined
   }
@@ -525,7 +540,7 @@ export const shouldHideOverlayViewerMention = (
   let mentionsBroadcaster = false
 
   const scanText = (raw: string) => {
-    for (const mention of readOverlayMentions(stripInlineUrls(raw.normalize('NFKC')).stripped, names)) {
+    for (const mention of readOverlayMentions(stripInlineUrls(plainWidth(raw)).stripped, names)) {
       hasMention = true
       if (mention.name !== undefined && broadcasterKeys.has(mention.name)) mentionsBroadcaster = true
     }

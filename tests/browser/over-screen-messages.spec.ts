@@ -847,6 +847,40 @@ test('counts a mention of a chat author with no handle as one word, by the names
   await expect(overlay.locator('[data-overlay-item="spaced-mention"]'), 'the mention counted as two words').toBeVisible()
 })
 
+test('keeps judging a shown message by the names the chat knew when it appeared', async ({ page }) => {
+  const harness = await mountHarness(page, { enabled: true, slowModeMs: 0, hideViewerMentions: true, displayTimeMode: 'manual', displayTimeSec: 15 })
+  const overlay = page.locator('[data-over-screen-overlay="true"]')
+  // With no author called Streamer Fan yet, this reads as a mention of the broadcaster, Streamer, and is shown.
+  await pushMessages(page, [{ id: 'snapshot-mention', text: '@Streamer Fan hi' }])
+  const shown = overlay.locator('[data-overlay-item="snapshot-mention"]')
+  await expect(shown).toBeVisible()
+
+  // Then a viewer with that name speaks, and a filter change judges the messages on screen again.
+  await page.evaluate(() => window.__liveChatHarness?.pushPage({
+    items: [{ id: 'streamer-fan', kind: 'TEXT', text: 'hello', runs: [{ text: 'hello' }], author: { id: 'UCsf', name: 'Streamer Fan' } }],
+  }))
+  await expect(overlay.locator('[data-overlay-item="streamer-fan"]')).toBeVisible()
+  // A bot reply on screen (with no mention, which the mention filter would hide) proves the filter change judged
+  // the messages again before the last check.
+  await page.evaluate(() => window.__liveChatHarness?.pushPage({
+    items: [{
+      id: 'bot-uptime',
+      kind: 'TEXT',
+      isModerator: true,
+      text: '!uptime -> 1h 2m',
+      runs: [{ text: '!uptime -> 1h 2m' }],
+      author: { id: 'UCnightbot', name: 'Nightbot', handle: '@nightbot' },
+    }],
+  }))
+  const botReply = overlay.locator('[data-overlay-item="bot-uptime"]')
+  await expect(botReply).toBeVisible()
+  const chat = harness.getByRole('region', { name: 'Live chat' })
+  await chat.getByRole('button', { name: 'Customize over-screen messages', exact: true }).click()
+  await chat.getByRole('dialog', { name: 'Over-screen chat messages' }).getByLabel('Hide bot command replies', { exact: true }).check()
+  await expect(botReply).toHaveCount(0)
+  await expect(shown, 'a message on screen was judged again with names learned later').toBeVisible()
+})
+
 test('hides bot command replies while keeping ordinary chat, human moderators, and non-command announcements', async ({ page }) => {
   const harness = await mountHarness(page, { enabled: true, slowModeMs: 0 })
   const chat = harness.getByRole('region', { name: 'Live chat' })

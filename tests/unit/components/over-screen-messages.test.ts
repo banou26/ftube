@@ -689,7 +689,13 @@ describe('over-screen mention reading', () => {
     ['配信まで@5分', true],
     ['＠１人', true],
     ['集合は＠１０：３０', true],
+    ['＠500円', true],
+    ['＠100人まで', true],
+    ['@1000円です', true],
     ['@123さん', false],
+    ['@123先生', false],
+    ['@123サン', false],
+    ['@12345。', false],
     ['@2pac hi', false],
     ['@4-ever hi', false],
     ['@24-7news hi', false],
@@ -699,12 +705,23 @@ describe('over-screen mention reading', () => {
     ['@streamer·fan hi', false],
     // a full-width broadcaster handle is the broadcaster
     ['＠ｓｔｒｅａｍｅｒ ありがとう', true],
+    ['＠ｓｔｒｅａｍｅｒ ａｎｄ ＠ｂｏｂ', true],
+    ['＠ｂｏｂ ありがとう', false],
+    // a number joined to more digits reads as a handle, the price of keeping @24-7news one
+    ['watch it @1.5x speed', false],
   ] as const)('%s: shown with the filter on is %s, always shown with it off', (text, shownWithFilter) => {
     expect(shown(text, filterOn)).toBe(shownWithFilter)
     expect(shown(text, filterOff)).toBe(true)
   })
 
   it('reads the broadcaster by handle or name, spaced or not, with an honorific or punctuation after it', () => {
+    // Greek capitals end in a final ς when the whole name is lowercased, but in σ one letter at a time.
+    expect(shouldHideOverlayViewerMention('@ΝΙΚΟΣ γεια', undefined, { id: 'UCgr', name: 'ΝΙΚΟΣ' })).toBe(false)
+    expect(shouldHideOverlayViewerMention('@ΝΊΚΟΣ ΠΑΠΆΣ γεια', undefined, { id: 'UCgr2', name: 'Νίκος Παπάς' })).toBe(false)
+    expect(shouldHideOverlayViewerMention('@νίκος γεια', undefined, { id: 'UCgr3', name: 'Νίκος' })).toBe(false)
+    // Accents typed apart and half-width katakana read like the stored name.
+    expect(shouldHideOverlayViewerMention('@Hoa\u0300ng Anh ơi', undefined, { id: 'UCvn', name: 'Hoàng Anh' })).toBe(false)
+    expect(shouldHideOverlayViewerMention('@ｽﾄﾘｰﾏｰさん', undefined, { id: 'UCkana', name: 'ストリーマー' })).toBe(false)
     // Lowercasing İ adds a combining dot, so the name is compared letter by letter.
     expect(shouldHideOverlayViewerMention('@İrem selam', undefined, { id: 'UCtr', name: 'İrem', handle: '@iremyayin' })).toBe(false)
     expect(shouldHideOverlayViewerMention('@İzmir Yayın selam', undefined, { id: 'UCtr2', name: 'İzmir Yayın' })).toBe(false)
@@ -738,6 +755,9 @@ describe('over-screen mention reading', () => {
     expect(countOverlayMessageWords('meet @5pm')).toBe(2)
     expect(countOverlayMessageWords('@Display Name thanks')).toBe(3)
     expect(countOverlayMessageWords('@ana·maria hi')).toBe(2)
+    // Emoji that NFKC would turn into letters stay emoji, so an emoji-only message still counts no words.
+    expect(countOverlayMessageWords('㊗️㊗️㊗️')).toBe(0)
+    expect(countOverlayMessageWords('🈚🈯🈲')).toBe(0)
     expect(countOverlayMessageWords('＠ｄｉｓｐｌａｙ　ｎａｍｅ thanks', undefined, names)).toBe(2)
     expect(shouldFilterOverlayMessage(
       { text: '@Display Name thanks', author: { name: 'Viewer' } },
