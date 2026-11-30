@@ -451,14 +451,14 @@ let shareCode: Promise<ShareModule> | undefined
 
 /**
  * The Shorts miniplayer's Like and Share, for the video its frame shows. Share's sheet opens in the button's window. A
- * touch while the controls are hidden (`revealed` false as it lands) only reveals them, as anywhere else on the dock.
+ * touch on them while the controls are not drawn only reveals the controls, as a tap on the dock's video does.
  */
 const ShortActions = ({ inDocumentPip, revealed }: { inDocumentPip: boolean, revealed: boolean }) => {
   const details = useFrame()?.details
   const { rate, rating, presses, burst } = useRateVideo(details?.videoId ?? '', details?.likeStatus)
   const [sheet, setSheet] = useState<{ Sheet: ShareModule['ShareDialog'], body: HTMLElement }>()
   // set at the button's own pointerdown, which runs before the dock's handler reveals the controls for that touch
-  const hiddenAtTouch = useRef(false)
+  const touchPress = useRef({ hidden: false, at: 0 })
 
   // the sheet is drawn in the window the button was in, so a move into or out of Document PiP would strand it
   useEffect(() => {
@@ -468,13 +468,19 @@ const ShortActions = ({ inDocumentPip, revealed }: { inDocumentPip: boolean, rev
   if (!details) return null
   const liked = details.likeStatus === 'LIKE'
 
+  // keyboard focus or a drag also show the layer while `revealed` is false; hover cannot count, because the finger's own
+  // tap already hovers the dock by the time it lands
   const onPointerDown = (event: TargetedPointerEvent<HTMLButtonElement>) => {
-    hiddenAtTouch.current = event.pointerType === 'touch' && !revealed
+    const layer = event.currentTarget.closest('[data-miniplayer-controls]')
+    const drawn = revealed || Boolean(layer?.matches(':has(:focus-visible), .adjusting'))
+    touchPress.current = { hidden: event.pointerType === 'touch' && !drawn, at: event.timeStamp }
   }
-  const unseen = () => {
-    const hidden = hiddenAtTouch.current
-    hiddenAtTouch.current = false
-    return hidden
+  // only the click of that press counts: a press that never became a click must not swallow a later keyboard or
+  // assistive activation (detail 0) or a click long after it
+  const unseen = (event: TargetedMouseEvent<HTMLButtonElement>) => {
+    const { hidden, at } = touchPress.current
+    touchPress.current = { hidden: false, at: 0 }
+    return hidden && event.detail !== 0 && event.timeStamp - at < 1_000
   }
 
   const share = (event: TargetedMouseEvent<HTMLButtonElement>) => {
@@ -502,8 +508,8 @@ const ShortActions = ({ inDocumentPip, revealed }: { inDocumentPip: boolean, rev
         title={liked ? 'Unlike' : 'I like this'}
         disabled={rating}
         onPointerDown={onPointerDown}
-        onClick={() => {
-          if (!unseen()) rate('LIKE')
+        onClick={(event: TargetedMouseEvent<HTMLButtonElement>) => {
+          if (!unseen(event)) rate('LIKE')
         }}
       >
         <RateGlyph status='LIKE' size={20} on={liked} presses={presses('LIKE')} burst={burst('LIKE')} />
@@ -517,7 +523,7 @@ const ShortActions = ({ inDocumentPip, revealed }: { inDocumentPip: boolean, rev
         title='Share'
         onPointerDown={onPointerDown}
         onClick={(event: TargetedMouseEvent<HTMLButtonElement>) => {
-          if (!unseen()) share(event)
+          if (!unseen(event)) share(event)
         }}
       >
         <Share2 size={20} strokeWidth={2} />

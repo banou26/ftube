@@ -1407,13 +1407,14 @@ test.describe('on a touch screen', () => {
     expect(await rateCalls(page)).toEqual([])
 
     await like.tap()
-    await expect.poll(() => rateCalls(page)).toEqual([['shortvid001', 'LIKE']])
-    await expect(like).toHaveAttribute('aria-pressed', 'true')
-
-    // a Share while shown loads the sheet's code, so from then on a sheet opens within the tap's own task
+    // a Share while shown loads the sheet's code, so from then on a sheet opens within the tap's own task; it goes
+    // right after the Like, while the first tap's reveal (2.5 s) still holds
     const sheet = page.getByRole('dialog', { name: 'Share' })
+    await expect(layer).toHaveClass(revealed)
     await share.tap()
     await expect(sheet).toBeVisible()
+    await expect.poll(() => rateCalls(page)).toEqual([['shortvid001', 'LIKE']])
+    await expect(like).toHaveAttribute('aria-pressed', 'true')
     await sheet.getByRole('button', { name: 'Close', exact: true }).tap()
     await expect(sheet).toHaveCount(0)
     await expect(layer).not.toHaveClass(revealed, { timeout: 10_000 })
@@ -1421,6 +1422,13 @@ test.describe('on a touch screen', () => {
     await expect.poll(() => clicks('__shareClicks')).toBe(2)
     await expect(layer).toHaveClass(revealed)
     await expect(sheet).toHaveCount(0)
+
+    // a touch press on the hidden Share that never became a click does not swallow a later keyboard Enter
+    await expect(layer).not.toHaveClass(revealed, { timeout: 10_000 })
+    await share.evaluate(el => el.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true })))
+    await share.focus()
+    await page.keyboard.press('Enter')
+    await expect(sheet).toBeVisible()
     expect(pageErrors).toEqual([])
   })
 })
