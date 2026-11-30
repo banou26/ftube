@@ -5,7 +5,7 @@ import shaka from 'shaka-player'
 
 import { captionLabel } from '../frame/captions'
 import { audioManifestLabel, audioManifestRole, audioRepresentationId, audioTracksOf, pickAudioFormat, trackHasDrc } from '../frame/formats'
-import { codecsOf } from '../frame/protocol'
+import { codecsOf, SEGMENT_CANCELLED } from '../frame/protocol'
 import { markStartup } from '../perf'
 import { resolveQualityHeight } from './quality'
 import { createStallWatch, isStreamRefusal } from './restart'
@@ -14,6 +14,8 @@ type Bridge = {
   api: FrameApi
   generation: number
   initialLiveManifest?: string
+  // the newest generation Shaka loaded an index at, per track: an update loads it at the generation it began in
+  latestInit: Record<'audio' | 'video', number>
   pendingInits: Set<Promise<unknown>>
   player: shaka.Player
   requestNumber: number
@@ -90,6 +92,25 @@ const networkError = (uri: string, error: unknown) => error instanceof shaka.uti
       error,
     )
 
+// errors the player made on purpose and that end nothing: the player error handler skips them
+const quietErrors = new WeakSet<object>()
+
+/**
+ * Ends an init that a newer update of the same track has taken over. Two updates on one track deadlock Shaka 4.16.37,
+ * and Shaka counts a failed index against the stream its update streams by then, which may be another one (APP-1212,
+ * measured 2026-12-01). TIMEOUT is the one network failure Shaka disables no stream for, and CRITICAL is not retried.
+ */
+const supersededInit = (uri: string) => {
+  const error = new shaka.util.Error(
+    shaka.util.Error.Severity.CRITICAL,
+    shaka.util.Error.Category.NETWORK,
+    shaka.util.Error.Code.TIMEOUT,
+    uri,
+  )
+  quietErrors.add(error)
+  return error
+}
+
 const installScheme = () => {
   if (schemeInstalled) return
   schemeInstalled = true
@@ -142,31 +163,64 @@ const installScheme = () => {
       const formatKey = url.searchParams.get('key')
       if (!formatKey) throw new Error('shaka: SABR format key is missing')
       const generation = Number(url.searchParams.get('generation') ?? 0)
-      if (generation < bridge.generation) throw abortError(uri)
       const kind = url.searchParams.get('kind') === 'media' ? 'media' : 'init'
+      // a seek outdates the media asked before it, but an init or index is the same at every position
+      if (kind === 'media' && generation < bridge.generation) throw abortError(uri)
       isInit = kind === 'init'
-      segmentRequestId = `${url.searchParams.get('session')}:${++bridge.requestNumber}`
-      const segment = await bridge.api.requestSegment({
-        requestId: segmentRequestId,
-        sessionId: bridge.session.id,
-        generation,
-        track,
-        kind,
-        formatKey,
-        range: rangeFromRequest(request),
-        startTimeMs: Number(url.searchParams.get('start') ?? 0),
-        // `n` is the live template's $Number$, which the manifest generator pins to the SABR sequence
-        sequenceNumber: url.searchParams.has('n') ? Number(url.searchParams.get('n')) : undefined,
-        snapshot: {
-          currentTimeMs: bridge.video.currentTime * 1_000,
-          playbackRate: bridge.video.playbackRate,
-          bandwidthEstimate: bridge.player.getStats().estimatedBandwidth || 10_000_000,
-          viewportWidth: Math.max(1, bridge.video.clientWidth),
-          viewportHeight: Math.max(1, bridge.video.clientHeight),
-        },
-      })
+      const activeBridge = bridge
+      // An index load asked at a newer generation means a seek began a newer update on the track. The loads of one update
+      // share its generation (WebM asks the index and the init together), and a retry keeps its URL's, so neither counts.
+      // An init segment Shaka fetches inside an update that is already running is never superseded: it is that update.
+      const isIndex = isInit && url.searchParams.get('index') === '1'
+      if (isIndex) activeBridge.latestInit[track] = Math.max(activeBridge.latestInit[track], generation)
+      const superseded = () => isIndex && generation < activeBridge.latestInit[track]
+      let stamp = generation
+      let startTimeMs = Number(url.searchParams.get('start') ?? 0)
+      const catchUp = () => {
+        stamp = activeBridge.generation
+        startTimeMs = activeBridge.video.currentTime * 1_000
+      }
+      if (isInit && generation < activeBridge.generation) catchUp()
+      const ask = () => {
+        segmentRequestId = `${url.searchParams.get('session')}:${++activeBridge.requestNumber}`
+        return activeBridge.api.requestSegment({
+          requestId: segmentRequestId,
+          sessionId: activeBridge.session.id,
+          generation: stamp,
+          track,
+          kind,
+          formatKey,
+          range: rangeFromRequest(request),
+          startTimeMs,
+          // `n` is the live template's $Number$, which the manifest generator pins to the SABR sequence
+          sequenceNumber: url.searchParams.has('n') ? Number(url.searchParams.get('n')) : undefined,
+          snapshot: {
+            currentTimeMs: activeBridge.video.currentTime * 1_000,
+            playbackRate: activeBridge.video.playbackRate,
+            bandwidthEstimate: activeBridge.player.getStats().estimatedBandwidth || 10_000_000,
+            viewportWidth: Math.max(1, activeBridge.video.clientWidth),
+            viewportHeight: Math.max(1, activeBridge.video.clientHeight),
+          },
+        })
+      }
+      let segment: Awaited<ReturnType<typeof ask>>
+      for (;;) {
+        try {
+          segment = await ask()
+        } catch (error) {
+          // the frame cancels what a seek outdated, an init included; an init Shaka still waits on is asked again
+          const outdated = isInit && !isAborted && stamp < activeBridge.generation
+            && error instanceof Error && error.message === SEGMENT_CANCELLED
+          if (!outdated) throw error
+          if (superseded()) throw supersededInit(uri)
+          catchUp()
+          continue
+        }
+        if (superseded()) throw supersededInit(uri)
+        break
+      }
       if (isAborted) throw abortError(uri)
-      traceSegment(kind, track, Number(url.searchParams.get('start') ?? 0), segment)
+      traceSegment(kind, track, startTimeMs, segment)
       if (segment.end) throw new Error(`youtube: ${track} ended before the DASH timeline`)
       const headers = {
         'content-length': String(segment.data.byteLength),
@@ -378,7 +432,7 @@ export const startShakaPlayback = async ({
     if (!networking) throw new Error('shaka: networking engine is missing')
     playerError = (event: Event) => {
       const detail = (event as Event & { detail?: shaka.util.Error }).detail
-      if (destroyed || !detail) return
+      if (destroyed || !detail || quietErrors.has(detail)) return
       const error = describeShakaError(detail)
       // a refused session answers every later request at once, so Shaka, which takes it for a variant's failure, would
       // spin through its variants (measured 2026-11-10: about 1600 requests a second): this player ends here
@@ -422,6 +476,7 @@ export const startShakaPlayback = async ({
     const bridge: Bridge = {
       api,
       generation: 0,
+      latestInit: { audio: 0, video: 0 },
       initialLiveManifest: session.isLive && session.manifest ? session.manifest : undefined,
       pendingInits: new Set<Promise<unknown>>(),
       player: activePlayer,
@@ -443,6 +498,8 @@ export const startShakaPlayback = async ({
         url.searchParams.set('generation', String(bridge.generation))
         // SegmentBase index requests have no SegmentReference and reuse the init response cache.
         url.searchParams.set('kind', context?.segment ? 'media' : 'init')
+        // createSegmentIndex loads the index (and for WebM the init) with no stream; StreamingEngine's fetches name one
+        url.searchParams.set('index', context?.segment || context?.stream ? '0' : '1')
         url.searchParams.set('start', String((context?.segment?.getStartTime() ?? video.currentTime) * 1_000))
         return url.toString()
       })

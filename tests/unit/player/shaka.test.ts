@@ -9,7 +9,7 @@ const fake = vi.hoisted(() => {
   class ShakaError extends Error {
     static Severity = { RECOVERABLE: 1, CRITICAL: 2 }
     static Category = { NETWORK: 1 }
-    static Code = { HTTP_ERROR: 1002, OPERATION_ABORTED: 7001 }
+    static Code = { HTTP_ERROR: 1002, TIMEOUT: 1003, OPERATION_ABORTED: 7001 }
     data: unknown[]
     constructor(readonly severity: number, readonly category: number, readonly code: number, ...data: unknown[]) {
       super(`shaka error ${code}`)
@@ -21,9 +21,9 @@ const fake = vi.hoisted(() => {
   class Player extends EventTarget {
     static isBrowserSupported = () => true
     destroyed = false
-    requestFilter: ((type: number, request: { uris: string[], headers: Record<string, string> }, context?: { segment?: unknown }) => void) | undefined
+    requestFilter: ((type: number, request: { uris: string[], headers: Record<string, string> }, context?: { segment?: unknown, stream?: unknown }) => void) | undefined
     networking = {
-      registerRequestFilter: (fn: (type: number, request: { uris: string[], headers: Record<string, string> }, context?: { segment?: unknown }) => void) => {
+      registerRequestFilter: (fn: (type: number, request: { uris: string[], headers: Record<string, string> }, context?: { segment?: unknown, stream?: unknown }) => void) => {
         this.requestFilter = fn
       },
       unregisterRequestFilter: () => { this.requestFilter = undefined },
@@ -323,6 +323,138 @@ describe('audio track and Stable Volume selection in Shaka', () => {
 
     expect(api.selectAudioFormat).toHaveBeenCalledExactlyOnceWith('playback:1', '251:es')
     expect(player.selectedAudioCalls).toEqual([[esTrack, 1]])
+  })
+
+  // Shaka 4.16.37 counts a failed index against the stream it streams by then, and deadlocks with two updates on a track
+  describe('an init a seek outdated', () => {
+    const initSegment = { generation: 1, track: 'audio', kind: 'init', formatKey: '251:en-drc', mimeType: 'audio/webm; codecs="opus"', elapsedMs: 1, end: false, data: new Uint8Array([1, 2, 3, 4]).buffer }
+    const cancelled = () => new Error('youtube: segment request cancelled')
+
+    const setup = async () => {
+      const started = await start({ videoFormats, audioFormats, selectedVideoKey: '399:', selectedAudioKey: '251:en' }, undefined, false)
+      const scheme = fake.getScheme()!
+      const ask = (uri: string, context: { segment?: unknown, stream?: unknown } = {}) => {
+        const req = { uris: [uri], headers: { Range: 'bytes=0-255' } }
+        started.player.requestFilter!(fake.shaka.net.NetworkingEngine.RequestType.SEGMENT, req, context)
+        return req
+      }
+      const send = (req: { uris: string[] }) =>
+        (scheme(req.uris[0], req, fake.shaka.net.NetworkingEngine.RequestType.SEGMENT, () => {}, () => {}) as { promise: Promise<{ data: ArrayBuffer }> }).promise
+      const seek = (to: number) => {
+        started.video.currentTime = to
+        started.video.dispatchEvent(new Event('seeking'))
+      }
+      return { ...started, ask, send, seek }
+    }
+
+    const pending = () => {
+      let settle: { resolve: (value: unknown) => void, reject: (error: Error) => void } = { resolve: () => {}, reject: () => {} }
+      const promise = new Promise((resolve, reject) => { settle = { resolve, reject } })
+      return { promise, settle: () => settle }
+    }
+
+    it('is asked again at the new generation and position while no newer update asked its track', async () => {
+      const { api, ask, send, seek } = await setup()
+      const first = pending()
+      const requestSegment = vi.fn().mockImplementationOnce(() => first.promise).mockResolvedValue(initSegment)
+      ;(api as unknown as { requestSegment: typeof requestSegment }).requestSegment = requestSegment
+      const op = send(ask('sabr://audio?key=251%3Aen-drc'))
+      seek(20)
+      first.settle().reject(cancelled())
+      expect((await op).data.byteLength).toBe(4)
+      expect(requestSegment.mock.calls.map(([request]) => {
+        const { generation, startTimeMs } = request as { generation: number, startTimeMs: number }
+        return [generation, startTimeMs]
+      })).toEqual([[0, 0], [1, 20_000]])
+
+      // asked before the seek and sent after it, an init goes at once at the new generation and position
+      const stale = ask('sabr://audio?key=251%3Aen-drc')
+      seek(30)
+      await send(stale)
+      expect(requestSegment).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'init', generation: 2, startTimeMs: 30_000 }))
+    })
+
+    it('ends quietly once a newer update asked its track, cancelled or answered, and never restarts the player', async () => {
+      const { api, onError, player, ask, send, seek } = await setup()
+      const first = pending()
+      const late = pending()
+      const requestSegment = vi.fn()
+        .mockImplementationOnce(() => first.promise)
+        .mockImplementationOnce(() => late.promise)
+        .mockResolvedValue(initSegment)
+      ;(api as unknown as { requestSegment: typeof requestSegment }).requestSegment = requestSegment
+
+      // cancelled after the seek's update asked the same init again
+      const old = send(ask('sabr://audio?key=251%3Aen-drc'))
+      seek(20)
+      const newer = send(ask('sabr://audio?key=251%3Aen-drc'))
+      first.settle().reject(cancelled())
+      const ended = await old.catch((error: unknown) => error) as InstanceType<typeof fake.ShakaError>
+      expect([ended.code, ended.severity]).toEqual([fake.ShakaError.Code.TIMEOUT, CRITICAL])
+      late.settle().resolve(initSegment)
+      expect((await newer).data.byteLength).toBe(4)
+      player.dispatchEvent(Object.assign(new Event('error'), { detail: ended }))
+      expect(onError).not.toHaveBeenCalled()
+
+      // answered only after a seek and a newer init for the track (Spanish, after a track switch)
+      const answered = pending()
+      requestSegment.mockImplementationOnce(() => answered.promise)
+      const drc = send(ask('sabr://audio?key=251%3Aen-drc'))
+      seek(40)
+      await send(ask('sabr://audio?key=251%3Aes'))
+      answered.settle().resolve(initSegment)
+      await expect(drc).rejects.toMatchObject({ code: fake.ShakaError.Code.TIMEOUT })
+    })
+
+    // WebM asks an update's index and init together, so one must never end the other's update
+    it('keeps both inits of one update alive across a seek, and ends a retry that a newer update overtook', async () => {
+      const { api, ask, send, seek } = await setup()
+      const index = pending()
+      const init = pending()
+      const requestSegment = vi.fn()
+        .mockImplementationOnce(() => index.promise)
+        .mockImplementationOnce(() => init.promise)
+        .mockResolvedValue(initSegment)
+      ;(api as unknown as { requestSegment: typeof requestSegment }).requestSegment = requestSegment
+      const indexOp = send(ask('sabr://audio?key=251%3Aes'))
+      const initOp = send(ask('sabr://audio?key=251%3Aes'))
+      seek(55)
+      index.settle().reject(cancelled())
+      init.settle().resolve(initSegment)
+      expect((await indexOp).data.byteLength).toBe(4)
+      expect((await initOp).data.byteLength).toBe(4)
+
+      // a networking engine retry sends the old URL again, after the seek's update asked at the new generation
+      const old = ask('sabr://audio?key=251%3Aes')
+      seek(60)
+      await send(ask('sabr://audio?key=251%3Aes'))
+      await expect(send(old)).rejects.toMatchObject({ code: fake.ShakaError.Code.TIMEOUT })
+    })
+
+    // makeAbortDecision_ loads a switch's index while the only update fetches its init segment
+    it('asks an outdated init segment again even when a later index load came for its track', async () => {
+      const { api, ask, send, seek } = await setup()
+      const segment = pending()
+      const requestSegment = vi.fn().mockImplementationOnce(() => segment.promise).mockResolvedValue(initSegment)
+      ;(api as unknown as { requestSegment: typeof requestSegment }).requestSegment = requestSegment
+      const initOp = send(ask('sabr://video?key=400%3A', { stream: {} }))
+      seek(55)
+      await send(ask('sabr://video?key=401%3A'))
+      segment.settle().reject(cancelled())
+      expect((await initOp).data.byteLength).toBe(4)
+      expect(requestSegment).toHaveBeenLastCalledWith(expect.objectContaining({ formatKey: '400:', generation: 1 }))
+    })
+
+    it('still drops outdated media, and fails an init the app cancelled with no seek since', async () => {
+      const { api, ask, send, seek } = await setup()
+      const requestSegment = vi.fn().mockRejectedValueOnce(cancelled()).mockResolvedValue(initSegment)
+      ;(api as unknown as { requestSegment: typeof requestSegment }).requestSegment = requestSegment
+      await expect(send(ask('sabr://audio?key=251%3Aen-drc'))).rejects.toMatchObject({ code: fake.ShakaError.Code.HTTP_ERROR })
+      const staleMedia = ask('sabr://audio?key=251%3Aen-drc', { segment: { getStartTime: () => 0 } })
+      seek(20)
+      await expect(send(staleMedia)).rejects.toMatchObject({ code: fake.ShakaError.Code.OPERATION_ABORTED })
+      expect(requestSegment).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('filters supported audio tracks using ManagedMediaSource when MediaSource is absent (iOS WebKit)', async () => {

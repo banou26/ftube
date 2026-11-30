@@ -20,6 +20,9 @@ export const LIVE_UNSUPPORTED = 'youtube: live streams are not playable in this 
  */
 export const STREAM_REFUSED = 'youtube: stream refused'
 
+/** The message a segment request fails with when the app aborted it, or a later seek outdated it before it ran. */
+export const SEGMENT_CANCELLED = 'youtube: segment request cancelled'
+
 /**
  * What youtube.com shows in place of the player when upstream refuses a video, in its own words: the title and the
  * line under it, the channel's avatar over the video's thumbnail for a members-only video, and whether it offers

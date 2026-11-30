@@ -3,7 +3,7 @@ import type { OpenPlaybackOptions, SegmentEnvelope, SegmentRequest } from './pro
 import type { LiveSessionCallbacks } from './sabr'
 
 import { getSabrSource } from './innertube'
-import { STREAM_REFUSED } from './protocol'
+import { SEGMENT_CANCELLED, STREAM_REFUSED } from './protocol'
 import { createSabrSession, isSabrSessionRefreshError } from './sabr'
 
 type SabrSession = ReturnType<typeof createSabrSession>
@@ -33,7 +33,6 @@ export type PlaybackEntry = {
   liveWindowStartMs?: number
 }
 
-const SEGMENT_CANCELLED = 'youtube: segment request cancelled'
 const LIVE_HANDOFF_WAIT_MS = 8_000
 
 const closeWaiters = new WeakMap<PlaybackEntry, Set<() => void>>()
