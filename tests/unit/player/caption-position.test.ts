@@ -4,6 +4,7 @@ import {
   DEFAULT_CAPTION_POSITION,
   extractCueLines,
   positionFromPointer,
+  raisedCaptionReachPx,
 } from '../../../src/player/caption-position'
 
 describe('positionFromPointer', () => {
@@ -95,5 +96,15 @@ describe('extractCueLines', () => {
       'Fallback first',
       'Fallback second',
     ])
+  })
+})
+
+describe('raisedCaptionReachPx', () => {
+  it('sizes the raised caption from the real metrics', () => {
+    expect(raisedCaptionReachPx({ baseSize: 54, captionSize: 100, rootFontPx: 10, lines: 1 })).toBeCloseTo(152.9, 5)
+    expect(raisedCaptionReachPx({ baseSize: 54, captionSize: 100, rootFontPx: 10 })).toBeCloseTo(225.8, 5)
+    expect(raisedCaptionReachPx({ baseSize: 54, captionSize: 50, rootFontPx: 10 }))
+      .toBe(raisedCaptionReachPx({ baseSize: 54, captionSize: 100, rootFontPx: 10 }))
+    expect(raisedCaptionReachPx({ baseSize: 54, captionSize: 200, rootFontPx: 10 })).toBeCloseTo(80 + 2 * 145.8, 5)
   })
 })

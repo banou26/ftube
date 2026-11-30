@@ -17,6 +17,7 @@ import {
   isOverlayCommandTrigger,
   OVERLAY_FONT_STACKS,
   OVERLAY_TYPE_ANIMATION_FIELDS,
+  overlayRiseHeadroomPx,
   resetOverScreenSettings,
   resolveOverlayAnimation,
   shouldAcceptOverlayMessage,
@@ -650,6 +651,43 @@ describe('over-screen live chat messages', () => {
 
     const centerHigh = stageLefts('center', [0, 5, 10, 15, 100, 105])
     expect(centerHigh).toEqual([380, 164, 596, 380, 596, 380])
+  })
+})
+
+describe('over-screen Burst headroom', () => {
+  it('Burst gets top headroom for its rise and scale', () => {
+    expect(overlayRiseHeadroomPx('burst', 52.5)).toBe(68)
+    for (const animation of ['shatter', 'bounce', 'scroll', 'fade', 'none', 'shake', 'pop'] as const) {
+      expect(overlayRiseHeadroomPx(animation, 52.5), animation).toBe(0)
+    }
+
+    const topRow = (riseHeadroomPx?: number) => computeOverlayItemPlacement({
+      containerWidth: 920,
+      containerHeight: 517,
+      itemWidth: 150,
+      itemHeight: 52.5,
+      laneIndex: 0,
+      verticalPosition: 'top',
+      horizontalAlign: 'center',
+      keepClearOfSubtitles: true,
+      riseHeadroomPx,
+    }).topPx
+    expect(topRow(68)).toBe(68)
+    expect(topRow()).toBe(12)
+
+    const tight = computeOverlayItemPlacement({
+      containerWidth: 400,
+      containerHeight: 120,
+      itemWidth: 150,
+      itemHeight: 100,
+      laneIndex: 0,
+      verticalPosition: 'top',
+      horizontalAlign: 'center',
+      keepClearOfSubtitles: true,
+      riseHeadroomPx: 68,
+    })
+    expect(tight.topPx + 100).toBeLessThanOrEqual(120)
+    expect(tight.topPx).toBe(10)
   })
 })
 

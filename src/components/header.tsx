@@ -692,6 +692,7 @@ export const Header = ({ onMenu, onSkip }: { onMenu?: () => void, onSkip?: () =>
   return (
     <header
       ref={headerRef}
+      data-site-header=''
       css={style}
       className={[searchOpen ? 'search-open' : '', transparentHeader ? 'transparent' : ''].filter(Boolean).join(' ') || undefined}
     >

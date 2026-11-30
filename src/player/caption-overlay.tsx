@@ -4,7 +4,13 @@ import { css } from '@emotion/react'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
 import { updateSettings, useSetting } from '../settings'
-import { DEFAULT_CAPTION_POSITION, extractCueLines, positionFromPointer } from './caption-position'
+import {
+  CAPTION_CONTROLS_INSET_REM,
+  CAPTION_LINE_HEIGHT,
+  DEFAULT_CAPTION_POSITION,
+  extractCueLines,
+  positionFromPointer,
+} from './caption-position'
 import { isTouchPointer } from './surface-interaction'
 
 const DRAG_THRESHOLD_PX = 2
@@ -20,7 +26,7 @@ const layerStyle = css`
   transition: bottom 0.2s ease;
 
   &.controls-visible {
-    bottom: 8rem;
+    bottom: ${CAPTION_CONTROLS_INSET_REM}rem;
   }
 
   &.docked {
@@ -77,7 +83,7 @@ const layerStyle = css`
     display: inline;
     padding: 0 0.25em;
     border-radius: 0.12em;
-    line-height: 1.35;
+    line-height: ${CAPTION_LINE_HEIGHT};
     white-space: pre-wrap;
     box-decoration-break: clone;
     -webkit-box-decoration-break: clone;

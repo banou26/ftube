@@ -11,15 +11,21 @@ import { createPortal } from 'preact/compat'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { useReducedMotion } from '../player/ambient-glow'
+import { raisedCaptionReachPx } from '../player/caption-position'
 import { getFullscreenElement, subscribeFullscreen } from '../player/fullscreen'
+import { getSettings } from '../settings'
 import {
+  BURST_END_SCALE,
+  BURST_RISE_PX,
   classifyChatMessage,
   clampContainedOverlayPosition,
   chooseOverlayPlacement,
   computeOverlayDisplayDurationMs,
   computeOverlayItemRect,
   isOverlayCommandTrigger,
+  overlapsOverlayRect,
   OVERLAY_FONT_STACKS,
+  overlayRiseHeadroomPx,
   resolveOverlayAnimation,
   shouldAcceptOverlayMessage,
   shouldFilterOverlayMessage,
@@ -107,8 +113,8 @@ const emojiBurst = keyframes`
   0% { opacity: 0; transform: scale(0.25) rotate(-10deg); }
   20% { opacity: 1; transform: scale(1.32) rotate(6deg); }
   38% { transform: scale(0.98) rotate(-3deg); }
-  78% { opacity: 1; transform: scale(1.08) translate3d(0, -24px, 0); }
-  100% { opacity: 0; transform: scale(1.45) translate3d(0, -56px, 0); }
+  78% { opacity: 1; transform: translate3d(0, -24px, 0) scale(1.08); }
+  100% { opacity: 0; transform: translate3d(0, -${BURST_RISE_PX}px, 0) scale(${BURST_END_SCALE}); }
 `
 
 const emojiShatter = keyframes`
@@ -429,6 +435,8 @@ type StageRect = {
   top: number
   width: number
   height: number
+  /** False for the page below the site header, used while no player is on screen. */
+  onPlayer: boolean
 }
 
 const PREVIEW_AVATAR_SVG = 'data:image/svg+xml,' + encodeURIComponent(
@@ -492,56 +500,61 @@ const LIVE_CHAT_PREVIEW_SAMPLES: ChatRow[] = [
 // More than any zone holds (12 rows of at most 3 columns), so a newcomer past it is skipped before it renders.
 const MAX_LIVE_ITEMS = 40
 
-const isCaptionWithinStage = (
-  captionWindow: Element | undefined,
-  stageTop: number,
-  stageBottom: number,
-): Element | undefined => {
-  if (!captionWindow) return undefined
-  const capRect = captionWindow.getBoundingClientRect()
-  if (capRect.height <= 0) return undefined
-  if (capRect.top < stageTop - 4 || capRect.bottom > stageBottom + 4) return undefined
-  return captionWindow
-}
+// The fixed site header paints under the overlay, so the stage stops at its bottom edge.
+const siteHeaderBottom = (): number =>
+  Math.max(0, document.querySelector('[data-site-header]')?.getBoundingClientRect().bottom ?? 0)
 
-const findAnchoredPlayerRect = (): { stageRect?: StageRect, captionWindow?: Element, surface?: HTMLElement } => {
-  if (typeof document === 'undefined') return {}
-  const fs = getFullscreenElement()
-  if (fs) {
-    return { captionWindow: fs.querySelector('[data-caption-window]') ?? undefined }
-  }
-  const surfaces = document.querySelectorAll<HTMLElement>('[data-player-surface]')
-  let bestRect: StageRect | undefined
-  let bestSurface: HTMLElement | undefined
-  for (const surface of surfaces) {
+const findAnchoredPlayerRect = (): { stageRect?: StageRect, surface?: HTMLElement } => {
+  if (typeof document === 'undefined' || getFullscreenElement()) return {}
+  const headerBottom = siteHeaderBottom()
+  for (const surface of document.querySelectorAll<HTMLElement>('[data-player-surface]')) {
     if (surface.closest('[data-miniplayer-corners], .dock-slot')) continue
     const raw = surface.getBoundingClientRect()
     const left = Math.max(0, raw.left)
-    const top = Math.max(0, raw.top)
+    const top = Math.max(headerBottom, raw.top)
     const right = Math.min(window.innerWidth, raw.right)
     const bottom = Math.min(window.innerHeight, raw.bottom)
     const width = right - left
     const height = bottom - top
     if (width >= 200 && height >= 120) {
-      bestRect = {
-        left: Math.round(left),
-        top: Math.round(top),
-        width: Math.round(width),
-        height: Math.round(height),
+      return {
+        stageRect: {
+          left: Math.round(left),
+          top: Math.round(top),
+          width: Math.round(width),
+          height: Math.round(height),
+          onPlayer: true,
+        },
+        surface,
       }
-      bestSurface = surface
-      break
     }
   }
-  return {
-    stageRect: bestRect,
-    captionWindow: bestSurface?.querySelector('[data-caption-window]') ?? undefined,
-    surface: bestSurface,
-  }
+  // The viewport without its scrollbars, as the overlay's own inset: 0 covered.
+  const { clientWidth, clientHeight } = document.documentElement
+  const top = Math.round(headerBottom)
+  return { stageRect: { left: 0, top, width: clientWidth, height: Math.max(0, clientHeight - top), onPlayer: false } }
 }
 
 const sameStageRect = (a: StageRect | undefined, b: StageRect | undefined): boolean =>
-  a === b || Boolean(a && b && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height)
+  a === b || Boolean(a && b && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height
+    && a.onPlayer === b.onPlayer)
+
+const findCaptionRoot = (overlay: HTMLElement, contained: boolean): Element | undefined =>
+  contained
+    ? (overlay.closest('[data-player-surface]') ?? undefined)
+    : (getFullscreenElement() ?? findAnchoredPlayerRect().surface)
+
+const CAPTION_SELECTOR = '[data-caption-overlay], [data-caption-window]'
+
+const holdsCaption = (node: Node) =>
+  node instanceof Element && (node.matches(CAPTION_SELECTOR) || node.querySelector(CAPTION_SELECTOR) !== null)
+
+const isCaptionMutation = (record: MutationRecord) => {
+  const target = record.target instanceof Element ? record.target : record.target.parentElement
+  return Boolean(target?.closest(CAPTION_SELECTOR))
+    || Array.from(record.addedNodes).some(holdsCaption)
+    || Array.from(record.removedNodes).some(holdsCaption)
+}
 
 const buildItemFromRow = (
   row: ChatRow,
@@ -574,8 +587,9 @@ const buildItemFromRow = (
 
 /**
  * Portaled non-interactive overlay projecting live chat messages across the player stage/screen, or contained inside a player surface.
- * Each message shows for its whole display time and never over another: a newcomer with no free spot is skipped, and one
- * that loses its spot to a smaller player waits hidden for room.
+ * Each message shows for its whole display time and never over another or the live caption: a newcomer with no free spot
+ * is skipped, one that loses its spot to a smaller player waits hidden for room, and one the caption covers waits hidden
+ * in place.
  */
 export const OverScreenOverlay = (
   {
@@ -881,6 +895,7 @@ export const OverScreenOverlay = (
     if (!overlayVisible || items.length === 0) return
     const overlay = overlayRef.current
     if (!overlay) return
+    const captionRoot = findCaptionRoot(overlay, contained)
 
     const positionAll = () => {
       const containerWidth = contained
@@ -891,21 +906,25 @@ export const OverScreenOverlay = (
         : (stageRect?.height ?? (overlay.clientHeight || window.innerHeight))
       if (containerWidth <= 0 || containerHeight <= 0) return
 
-      const overlayBox = overlay.getBoundingClientRect()
-      const stageTop = stageRect ? stageRect.top : overlayBox.top
-      const stageBottom = stageRect ? stageRect.top + stageRect.height : overlayBox.bottom
-      const reservedFloor = Math.min(144, Math.max(88, Math.round(containerHeight * 0.24)))
+      // A fixed band, and the live caption as an obstacle, so a caption that changes never moves a message.
       let subtitleClearancePx = 0
+      let captionBox: OverlayPlacedRect | undefined
       if (settings.verticalPosition === 'bottom' && settings.keepClearOfSubtitles) {
-        subtitleClearancePx = reservedFloor
-        const rawCaption = contained
-          ? (overlay.closest('[data-player-surface]')?.querySelector('[data-caption-window]') ?? undefined)
-          : findAnchoredPlayerRect().captionWindow
-        const captionWindow = isCaptionWithinStage(rawCaption, stageTop, stageBottom)
-        if (captionWindow) {
-          const capRect = captionWindow.getBoundingClientRect()
-          const needed = Math.ceil(stageBottom - capRect.top + 12)
-          if (needed > subtitleClearancePx) subtitleClearancePx = Math.min(needed, Math.round(containerHeight * 0.55))
+        const layer = captionRoot?.querySelector<HTMLElement>('[data-caption-overlay]')
+        const baseSize = Number.parseFloat(layer?.style.fontSize ?? '') || 0.05 * Math.min(containerWidth, containerHeight)
+        const rootFontPx = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 10
+        const captionSize = getSettings().captionSize
+        subtitleClearancePx = Math.ceil(raisedCaptionReachPx({ baseSize, captionSize, rootFontPx }) + 12)
+        const capRect = captionRoot?.querySelector('[data-caption-window]')?.getBoundingClientRect()
+        if (capRect && capRect.width > 0 && capRect.height > 0) {
+          // 4px plus the placement gap stays inside the band's 12px, so a rounded stage size never hides a lane.
+          const origin = overlay.getBoundingClientRect()
+          captionBox = {
+            leftPx: capRect.left - origin.left - 4,
+            topPx: capRect.top - origin.top - 4,
+            right: capRect.right - origin.left + 4,
+            bottom: capRect.bottom - origin.top + 4,
+          }
         }
       }
 
@@ -954,6 +973,8 @@ export const OverScreenOverlay = (
         if (known) {
           el.style.left = `${known.leftPx}px`
           el.style.top = `${known.topPx}px`
+          // Covered by the caption, a shown message waits hidden in its own spot until the caption moves away.
+          el.style.visibility = captionBox && overlapsOverlayRect(known, [captionBox]) ? 'hidden' : ''
           return []
         }
         const isScroll = layoutAnimationFor(item.animation) === 'scroll'
@@ -976,8 +997,10 @@ export const OverScreenOverlay = (
             keepClearOfSubtitles: settings.keepClearOfSubtitles,
             subtitleBottomClearancePx: subtitleClearancePx,
             isScroll,
+            // Reduced motion swaps every animation for a fade in place.
+            riseHeadroomPx: reducedMotion ? 0 : overlayRiseHeadroomPx(layoutAnimationFor(item.animation), height),
           }),
-          placed.values(),
+          captionBox ? [...placed.values(), captionBox] : placed.values(),
         )
         // Nothing is drawn over another message: a newcomer with no free spot leaves before paint, while a message
         // already shown (the player got smaller) or a preview sample waits hidden for room.
@@ -1009,18 +1032,56 @@ export const OverScreenOverlay = (
     if (!contained && typeof window !== 'undefined') {
       window.addEventListener('resize', positionAll, { passive: true })
     }
+
+    // The caption appears, grows, is dragged and rises with the controls long after placement.
+    let frame = 0
+    const schedule = () => {
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        positionAll()
+      })
+    }
+    const captionResize = captionRoot && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : undefined
+    const observeCaption = () => {
+      if (!captionRoot || !captionResize) return
+      captionResize.disconnect()
+      for (const el of captionRoot.querySelectorAll(CAPTION_SELECTOR)) captionResize.observe(el)
+    }
+    observeCaption()
+    // Filtered to the caption: in fullscreen the overlay's own style writes land in this subtree and would loop.
+    const captionMutations = captionRoot && typeof MutationObserver !== 'undefined'
+      ? new MutationObserver((records) => {
+        if (!records.some(isCaptionMutation)) return
+        observeCaption()
+        schedule()
+      })
+      : undefined
+    if (captionRoot) {
+      captionMutations?.observe(captionRoot, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ['class', 'style'],
+      })
+    }
+
     return () => {
       observer?.disconnect()
+      captionResize?.disconnect()
+      captionMutations?.disconnect()
+      cancelAnimationFrame(frame)
       if (!contained && typeof window !== 'undefined') {
         window.removeEventListener('resize', positionAll)
       }
     }
-  }, [contained, overlayVisible, stageRect, items, settings, reducedMotion])
+  }, [contained, overlayVisible, stageRect, items, settings, reducedMotion, portalTarget])
 
   if (!overlayVisible || (!contained && !portalTarget)) return null
 
   const fontFamily = OVERLAY_FONT_STACKS[settings.fontFamily]
-  const stagePositionStyle = !contained && anchorToPlayer && stageRect
+  const stagePositionStyle = stageRect
     ? {
         inset: 'auto',
         left: `${stageRect.left}px`,
@@ -1037,7 +1098,7 @@ export const OverScreenOverlay = (
       aria-hidden='true'
       data-over-screen-overlay='true'
       data-overlay-contained={contained ? 'true' : undefined}
-      data-overlay-anchored={!contained && anchorToPlayer && stageRect ? 'true' : undefined}
+      data-overlay-anchored={stageRect?.onPlayer ? 'true' : undefined}
       data-overlay-source={source}
       data-text-animation={settings.textAnimation}
       data-emoji-animation={settings.emojiAnimation}

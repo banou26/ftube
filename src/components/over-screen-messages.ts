@@ -793,9 +793,20 @@ export const clampContainedOverlayPosition = ({
 
 const CENTER_ROW_JITTER = [0, 0.05, -0.05, 0.05, -0.05] as const
 
+/** How far the Burst animation lifts a message by its end, in px, and how much it has grown by then. */
+export const BURST_RISE_PX = 56
+export const BURST_END_SCALE = 1.45
+
+/** The room a message needs above its box to stay inside the stage as it animates: Burst rises and grows. */
+export const overlayRiseHeadroomPx = (
+  animation: OverlayTextAnimation | OverlayEmojiAnimation,
+  itemHeight: number,
+): number => animation === 'burst' ? Math.ceil(BURST_RISE_PX + ((BURST_END_SCALE - 1) / 2) * itemHeight) : 0
+
 /**
  * Places an over-screen message according to vertical zone, horizontal alignment, bounds,
  * available vertical rows scaled to item height, and optional lower subtitle clearance.
+ * `riseHeadroomPx` keeps that much room above the message, as far as the message still fits.
  */
 export const computeOverlayItemPlacement = ({
   containerWidth,
@@ -809,6 +820,7 @@ export const computeOverlayItemPlacement = ({
   subtitleBottomClearancePx = 0,
   gutterPx = 12,
   isScroll = false,
+  riseHeadroomPx = 0,
 }: {
   containerWidth: number
   containerHeight: number
@@ -821,6 +833,7 @@ export const computeOverlayItemPlacement = ({
   subtitleBottomClearancePx?: number
   gutterPx?: number
   isScroll?: boolean
+  riseHeadroomPx?: number
 }): { leftPx: number, topPx: number } => {
   const safeWidth = Number.isFinite(containerWidth) && containerWidth > 0 ? containerWidth : 0
   const safeHeight = Number.isFinite(containerHeight) && containerHeight > 0 ? containerHeight : 0
@@ -836,7 +849,8 @@ export const computeOverlayItemPlacement = ({
   const centered = (safeWidth - safeItemWidth) / 2
 
   const safeLaneIndex = Math.max(0, Math.floor(laneIndex))
-  const minTop = effGutterY
+  const safeHeadroom = Number.isFinite(riseHeadroomPx) && riseHeadroomPx > 0 ? riseHeadroomPx : 0
+  const minTop = Math.max(effGutterY, Math.min(safeHeadroom, Math.max(0, safeHeight - safeItemHeight - effGutterY)))
   const absoluteMaxTop = Math.max(minTop, safeHeight - safeItemHeight - effGutterY)
   const requestedClearance = verticalPosition === 'bottom' && keepClearOfSubtitles && Number.isFinite(subtitleBottomClearancePx)
     ? Math.max(0, subtitleBottomClearancePx)
@@ -911,7 +925,8 @@ export const computeOverlayItemRect = (args: Parameters<typeof computeOverlayIte
     : { leftPx, topPx, right: leftPx + args.itemWidth, bottom: topPx + args.itemHeight }
 }
 
-const overlapsOverlayRect = (rect: OverlayPlacedRect, others: readonly OverlayPlacedRect[]): boolean =>
+/** Whether `rect` comes within the placement gap of any of `others`. */
+export const overlapsOverlayRect = (rect: OverlayPlacedRect, others: readonly OverlayPlacedRect[]): boolean =>
   others.some((other) =>
     rect.leftPx < other.right + OVERLAY_PLACEMENT_GAP_PX && other.leftPx < rect.right + OVERLAY_PLACEMENT_GAP_PX
     && rect.topPx < other.bottom + OVERLAY_PLACEMENT_GAP_PX && other.topPx < rect.bottom + OVERLAY_PLACEMENT_GAP_PX)

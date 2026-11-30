@@ -2,6 +2,28 @@ import type { CaptionPosition } from '../settings'
 
 export const DEFAULT_CAPTION_POSITION: CaptionPosition = { x: 0.5, y: 1 }
 
+/** The line height of a drawn cue, relative to its font size. */
+export const CAPTION_LINE_HEIGHT = 1.35
+
+/** How far above the player's bottom edge the caption layer ends while the controls show, in rem. */
+export const CAPTION_CONTROLS_INSET_REM = 8
+
+/**
+ * How far above the player's bottom edge `lines` caption lines reach while the controls show, in px. A cue under 100%
+ * still takes a 100% line, since the layer font's line box sets the line height there.
+ */
+export const raisedCaptionReachPx = ({
+  baseSize,
+  captionSize,
+  rootFontPx,
+  lines = 2,
+}: {
+  baseSize: number
+  captionSize: number
+  rootFontPx: number
+  lines?: number
+}) => CAPTION_CONTROLS_INSET_REM * rootFontPx + lines * CAPTION_LINE_HEIGHT * baseSize * Math.max(captionSize, 100) / 100
+
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
 
 /** Computes normalized `[0, 1]` travel fractions from pointer drag coordinates within the caption layer bounds. */

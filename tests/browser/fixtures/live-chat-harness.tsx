@@ -2,12 +2,15 @@ import type { SourceApi } from '../../../src/sources/types'
 
 import { createSchema, createYoga } from 'graphql-yoga'
 import { render } from 'preact'
-import { useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import { Client, fetchExchange, Provider } from 'urql'
 
 import { LiveChat, LiveChatTeaser } from '../../../src/components/live-chat'
 import { useOverScreenSettings } from '../../../src/components/over-screen-messages'
 import { createCache } from '../../../src/graphql'
+import { CaptionOverlay } from '../../../src/player/caption-overlay'
+import { captionDeclarations } from '../../../src/player/caption-style'
+import { getSettings, updateSettings } from '../../../src/settings'
 import { resolvers } from '../../../src/worker/resolvers'
 import typeDefs from '../../../src/worker/schema.gql?raw'
 
@@ -16,6 +19,8 @@ export type LiveChatHarnessOptions = {
   withCaptionCue?: boolean
   /** Gives the player stage a row of its own, wider than 600px, as a desktop or fullscreen player is. */
   wideStage?: boolean
+  /** Renders the player's real caption layer on the stage, driven by setCaption, setControlsVisible and setFullscreen. */
+  withPlayerCaptions?: boolean
 }
 
 declare global {
@@ -29,18 +34,72 @@ declare global {
       clearPin: () => void
       pushPage: (extra: Record<string, unknown>) => void
       setRestricted: (restricted: boolean) => void
+      setCaption: (text?: string) => void
+      setControlsVisible: (visible: boolean) => void
+      setCaptionPosition: (pos?: { x: number, y: number }) => void
+      setFullscreen: (on: boolean) => void
       unmount: () => void
     }
   }
 }
 
+type StageControls = {
+  setControlsVisible: (visible: boolean) => void
+  setFullscreen: (on: boolean) => void
+  fullscreenElement: Element | null
+}
+
 const CUSTOM_EMOJI_IMG =
   'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10" fill="%233ea6ff"/></svg>'
 
-const PanelWrapper = ({ withPlayerStage = false, withCaptionCue = false, wideStage = false }: LiveChatHarnessOptions) => {
+const StageCaptions = ({ stage, controlsVisible }: { stage: HTMLElement, controlsVisible: boolean }) => {
+  const [video, setVideo] = useState<HTMLVideoElement | null>(null)
+  const [baseSize, setBaseSize] = useState(0)
+  useEffect(() => {
+    const measure = () => setBaseSize(0.05 * Math.min(stage.clientWidth, stage.clientHeight))
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(stage)
+    return () => observer.disconnect()
+  }, [stage])
+  return (
+    <>
+      <video ref={setVideo} muted playsInline style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
+      {video
+        ? (
+          <CaptionOverlay
+            video={video}
+            cueStyle={captionDeclarations(getSettings(), baseSize)}
+            baseSize={baseSize}
+            controlsVisible={controlsVisible}
+            docked={false}
+          />
+        )
+        : undefined}
+    </>
+  )
+}
+
+const PanelWrapper = ({
+  withPlayerStage = false,
+  withCaptionCue = false,
+  wideStage = false,
+  withPlayerCaptions = false,
+  controls,
+}: LiveChatHarnessOptions & { controls: StageControls }) => {
   const [hidden, setHidden] = useState(false)
+  const [controlsVisible, setControlsVisible] = useState(false)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [stage, setStage] = useState<HTMLDivElement | null>(null)
   const overScreen = useOverScreenSettings()
   const keepMounted = !hidden || overScreen.enabled
+  controls.setControlsVisible = setControlsVisible
+  controls.setFullscreen = setFullscreen
+  useLayoutEffect(() => {
+    if (!fullscreen && !controls.fullscreenElement) return
+    controls.fullscreenElement = fullscreen ? stage : null
+    document.dispatchEvent(new Event('fullscreenchange'))
+  }, [fullscreen])
   return (
     <div
       style={withPlayerStage
@@ -52,12 +111,14 @@ const PanelWrapper = ({ withPlayerStage = false, withCaptionCue = false, wideSta
             gap: '1.6rem',
             width: 'min(100%, 92rem)',
             margin: '0 auto',
+            paddingBottom: '100vh',
           }
         : { width: 'min(100%, 40rem)', margin: '0 auto' }}
     >
       {withPlayerStage
         ? (
           <div
+            ref={setStage}
             data-player-surface='true'
             style={{
               position: 'relative',
@@ -66,8 +127,13 @@ const PanelWrapper = ({ withPlayerStage = false, withCaptionCue = false, wideSta
               maxWidth: wideStage ? 'none' : '52rem',
               aspectRatio: '16 / 9',
               background: '#111',
+              ...(withPlayerCaptions ? { containerType: 'inline-size', containerName: 'player' } : {}),
+              ...(fullscreen
+                ? { position: 'fixed', inset: '0', width: '100vw', height: '100vh', maxWidth: 'none', aspectRatio: 'auto', zIndex: 1 }
+                : {}),
             }}
           >
+            {withPlayerCaptions && stage ? <StageCaptions stage={stage} controlsVisible={controlsVisible} /> : undefined}
             {withCaptionCue
               ? (
                 <div
@@ -116,9 +182,35 @@ export const mountLiveChatHarness = (options: LiveChatHarnessOptions = {}) => {
     clearPin: () => {},
     pushPage: (_extra: Record<string, unknown>) => {},
     setRestricted: (_restricted: boolean) => {},
+    setCaption: (_text?: string) => {},
+    setControlsVisible: (_visible: boolean) => {},
+    setCaptionPosition: (_pos?: { x: number, y: number }) => {},
+    setFullscreen: (_on: boolean) => {},
     unmount: () => {},
   }
   window.__liveChatHarness = state
+
+  const controls: StageControls = { setControlsVisible: () => {}, setFullscreen: () => {}, fullscreenElement: null }
+  if (options.withPlayerCaptions) {
+    const fullscreenDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'fullscreenElement')
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => controls.fullscreenElement ?? fullscreenDesc?.get?.call(document) ?? null,
+    })
+  }
+  state.setControlsVisible = (visible) => controls.setControlsVisible(visible)
+  state.setFullscreen = (on) => controls.setFullscreen(on)
+  state.setCaptionPosition = (pos) => updateSettings({ captionPosition: pos })
+  // A cue the player shows: the caption layer reads activeCues on the track list's change event.
+  state.setCaption = (text) => {
+    const video = document.querySelector<HTMLVideoElement>('[data-live-chat-harness] [data-player-surface] video')
+    if (!video) return
+    const track = video.textTracks[0] ?? video.addTextTrack('captions', 'English', 'en')
+    track.mode = 'showing'
+    const cues = text ? [{ text }] : []
+    Object.defineProperty(track, 'activeCues', { configurable: true, get: () => cues })
+    video.textTracks.dispatchEvent(new Event('change'))
+  }
 
   let pinPending = true
   let restricted = false
@@ -423,7 +515,7 @@ export const mountLiveChatHarness = (options: LiveChatHarnessOptions = {}) => {
 
   const host = document.createElement('div')
   host.setAttribute('data-live-chat-harness', 'true')
-  host.style.cssText = 'position: fixed; inset: 0; z-index: 2150; background: var(--bg-base); overflow: auto; padding: 2.4rem'
+  host.style.cssText = 'position: fixed; inset: var(--header-height) 0 0; z-index: 2150; background: var(--bg-base); overflow: auto; padding: 2.4rem'
   document.body.append(host)
 
   const yoga = createYoga<{ source: SourceApi }>({
@@ -445,7 +537,7 @@ export const mountLiveChatHarness = (options: LiveChatHarnessOptions = {}) => {
   document.documentElement.dataset.engine = 'ready'
   render(
     <Provider value={client}>
-      <PanelWrapper {...options} />
+      <PanelWrapper {...options} controls={controls} />
     </Provider>,
     host,
   )
