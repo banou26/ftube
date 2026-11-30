@@ -575,6 +575,87 @@ describe('youtube comment writes', () => {
   })
 })
 
+const continuationItem = (token: string) => ({
+  continuationItemRenderer: {
+    continuationEndpoint: {
+      commandMetadata: { webCommandMetadata: { sendPost: true, apiUrl: '/youtubei/v1/next' } },
+      continuationCommand: { token, request: 'CONTINUATION_REQUEST_TYPE_WATCH_NEXT' },
+    },
+  },
+})
+
+// 20 threads a page, about what youtube.com serves, so a few pages hold more cursors than the engine keeps
+const threadItems = (videoId: string, page: number) => [
+  ...Array.from({ length: 20 }, (_, row) => ({
+    commentThreadRenderer: {
+      commentViewModel: { commentViewModel: { commentId: `${videoId}-${page}-${row}` } },
+      replies: { commentRepliesRenderer: { subThreads: [continuationItem(`REPLIES_${videoId}-${page}-${row}`)] } },
+    },
+  })),
+  continuationItem(`PAGE_${videoId}-${page + 1}`),
+]
+
+const commentsAnswer = (endpoints: unknown[]) =>
+  Parser.parseResponse({ frameworkUpdates: { entityBatchUpdate: { mutations: [] } }, onResponseReceivedEndpoints: endpoints } as never)
+
+// youtubei.js's own Comments, so the page cursor is read from the page layout the real client builds
+const threadSource = () => {
+  const client = createFakeClient()
+  const execute = client.actions.execute
+  client.getComments = (async (videoId: string) => new YT.Comments(client.actions as never, commentsAnswer([
+    { reloadContinuationItemsCommand: { continuationItems: [] } },
+    { reloadContinuationItemsCommand: { continuationItems: threadItems(videoId, 1) } },
+  ]), true)) as never
+  client.actions.execute = async (endpoint: string, args?: Record<string, unknown>) => {
+    const [, videoId, page] = /^PAGE_(.+)-(\d+)$/.exec(String(args?.continuation)) ?? []
+    if (!videoId) return execute(endpoint, args)
+    client.payloads.push({ endpoint, args })
+    return commentsAnswer([{ appendContinuationItemsAction: { continuationItems: threadItems(videoId, Number(page)) } }]) as never
+  }
+  return { client, source: createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client }) }
+}
+
+describe('youtube comment cursors the engine no longer holds', () => {
+  it('opens the first page\'s replies after three more pages of comments', async () => {
+    const { client, source } = threadSource()
+    const first = await source.comments('abc')
+    let page = first
+    for (let more = 0; more < 3; more += 1) page = await source.comments('abc', undefined, page.cursor!)
+    expect(page.items[0]?.id).toBe('abc-4-0')
+    await source.commentReplies(first.items[0]!.repliesCursor!)
+    expect(client.payloads.at(-1)?.args).toMatchObject({ continuation: 'REPLIES_abc-1-0' })
+  })
+
+  it('opens a replies cursor read before an engine restart', async () => {
+    const first = await threadSource().source.comments('abc')
+    const { client, source } = threadSource()
+    await source.commentReplies(first.items[3]!.repliesCursor!)
+    expect(client.payloads.at(-1)?.args).toMatchObject({ continuation: 'REPLIES_abc-1-3' })
+  })
+
+  it('opens a Show more cursor that other videos\' comments pushed out, and pages on from it', async () => {
+    const { client, source } = threadSource()
+    const first = await source.comments('abc')
+    for (const other of ['v1', 'v2', 'v3', 'v4']) await source.comments(other)
+    const second = await source.comments('abc', undefined, first.cursor!)
+    expect(client.payloads.at(-1)?.args).toMatchObject({ continuation: 'PAGE_abc-2' })
+    expect(second.items.map((item) => item.id)).toEqual(Array.from({ length: 20 }, (_, row) => `abc-2-${row}`))
+    await source.commentReplies(second.items[5]!.repliesCursor!)
+    expect(client.payloads.at(-1)?.args).toMatchObject({ continuation: 'REPLIES_abc-2-5' })
+    expect((await source.comments('abc', undefined, second.cursor!)).items[0]?.id).toBe('abc-3-0')
+  })
+
+  it('opens a Show more cursor read before an engine restart, and only for its own feed', async () => {
+    const first = await threadSource().source.comments('abc')
+    const { client, source } = threadSource()
+    await expect(source.comments('other', undefined, first.cursor!)).rejects.toThrow('unknown continuation')
+    await expect(source.comments('abc', 'NEWEST', first.cursor!)).rejects.toThrow('unknown continuation')
+    await expect(source.commentReplies(first.cursor!)).rejects.toThrow('unknown continuation')
+    expect((await source.comments('abc', undefined, first.cursor!)).items[0]?.id).toBe('abc-2-0')
+    expect(client.payloads.at(-1)?.args).toMatchObject({ continuation: 'PAGE_abc-2' })
+  })
+})
+
 describe('youtube search', () => {
   it('keeps channel and playlist hits that the videos getter drops', async () => {
     const source = createYoutubeSource({

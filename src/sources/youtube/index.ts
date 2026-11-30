@@ -2,7 +2,7 @@ import type { Source, SourceChannel, SourceChannelHome, SourceChannelPage, Sourc
 import type { ParsedCommunityPost, PostActionTokens } from './community'
 import type { EntityMutation } from './normalize'
 
-import { Innertube, Parser, Utils, YTNodes } from 'youtubei.js/web'
+import { Innertube, Parser, Utils, YT, YTNodes } from 'youtubei.js/web'
 
 import { isMostRelevantShelfTitle } from '../../feeds/filter'
 import { CHANNEL_NOT_FOUND, CHANNEL_UNAVAILABLE, PLAYLIST_UNAVAILABLE } from '../types'
@@ -218,6 +218,31 @@ const findContinuation = (nodes: Iterable<unknown>): EndpointNode | undefined =>
   return undefined
 }
 
+// A comment cursor carries YouTube's own token since urql and open threads keep it after the list drops it (its limit, an engine restart), and the token opens from any session.
+const continuationTail = (endpoint: unknown) => {
+  const { name, payload } = (endpoint ?? {}) as { name?: string, payload?: { request?: unknown, token?: unknown } }
+  return name === 'continuationCommand' && typeof payload?.request === 'string' && typeof payload.token === 'string'
+    ? `${payload.request}|${payload.token}`
+    : undefined
+}
+
+const TAILED_CURSOR = /^youtube:(.+):[a-z0-9]*\.\d+\|([A-Z_]+)\|([^|]+)$/
+
+const reopenedContinuation = (cursor: string) => {
+  const [, kind, request, token] = TAILED_CURSOR.exec(cursor) ?? []
+  if (!kind || !request || !token) return undefined
+  return { kind, endpoint: new YTNodes.NavigationEndpoint({ continuationCommand: { request, token } }) as EndpointNode }
+}
+
+// Comments keeps its next page private: getContinuation() calls the ContinuationItem in the page's body slot.
+const pageContinuation = (comments: CommentsFeed) => {
+  for (const node of comments.page?.on_response_received_endpoints?.[1]?.contents ?? []) {
+    const item = node as { type?: string, endpoint?: unknown }
+    if (item.type === 'ContinuationItem') return item.endpoint
+  }
+  return undefined
+}
+
 type ContinuationActionNode = {
   contents?: Iterable<unknown>
 }
@@ -283,6 +308,7 @@ type CommentsFeed = {
   }
   has_continuation: boolean
   getContinuation(): Promise<CommentsFeed>
+  page?: { on_response_received_endpoints?: readonly ({ contents?: Iterable<unknown> | null } | undefined)[] }
 }
 
 type PlaylistsFeed = {
@@ -500,8 +526,8 @@ export const createContinuations = <Page>() => {
   const instance = Math.random().toString(36).slice(2, 8)
   let cursorId = 0
 
-  const register = (kind: string, load: () => Promise<Page>) => {
-    const cursor = `youtube:${kind}:${instance}.${++cursorId}`
+  const register = (kind: string, load: () => Promise<Page>, tail?: string) => {
+    const cursor = `youtube:${kind}:${instance}.${++cursorId}${tail === undefined ? '' : `|${tail}`}`
     entries.set(cursor, { kind, load })
     // Insertion order is eviction order, and `resolve` re-inserts on read, so the cursors a user is actually paging through stay live.
     while (entries.size > CONTINUATION_LIMIT) {
@@ -1625,7 +1651,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
         ? commentContinuations.register(`replies:${base.id}`, async () => {
           const response = await continuationEndpoint.call((await client).actions, { parse: true }) as ContinuationResponse
           return repliesPage(`replies:${base.id}`, response)
-        })
+        }, continuationTail(continuationEndpoint))
         : undefined
       return {
         ...base,
@@ -1669,7 +1695,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
       result.cursor = commentContinuations.register(kind, async () => {
         const nextResponse = await nextEndpoint.call((await client).actions, { parse: true }) as ContinuationResponse
         return repliesPage(kind, nextResponse)
-      })
+      }, continuationTail(nextEndpoint))
     }
     return result
   }
@@ -1717,9 +1743,20 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
       result.cursor = commentContinuations.register(
         kind,
         async () => commentPage(kind, await comments.getContinuation()),
+        continuationTail(pageContinuation(comments)),
       )
     }
     return result
+  }
+
+  const nextCommentPage = async (kind: string, cursor: string) => {
+    const reopened = commentContinuations.kindOf(cursor) === undefined ? reopenedContinuation(cursor) : undefined
+    if (reopened?.kind !== kind) return commentContinuations.resolve(kind, cursor)
+    const { actions } = await client
+    const answer = await reopened.endpoint.call(actions, { parse: true }) as { on_response_received_endpoints?: readonly unknown[] }
+    // A continuation answer is the body alone, and Comments reads its threads from slot 1, where getContinuation() puts the body.
+    const endpoints = answer.on_response_received_endpoints && [undefined, answer.on_response_received_endpoints[0]]
+    return commentPage(kind, new YT.Comments(actions as never, { ...answer, on_response_received_endpoints: endpoints } as never, true) as unknown as CommentsFeed)
   }
 
   const postCommentEndpoints = new Map<string, EndpointNode>()
@@ -2272,16 +2309,20 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
       if (kind !== undefined && !kind.startsWith('replies:')) {
         throw new Error(`youtube: continuation ${cursor} belongs to ${kind}, not a reply thread`)
       }
+      const reopened = kind === undefined ? reopenedContinuation(cursor) : undefined
+      if (reopened?.kind.startsWith('replies:')) {
+        return repliesPage(reopened.kind, await reopened.endpoint.call((await client).actions, { parse: true }) as ContinuationResponse)
+      }
       return commentContinuations.resolve(kind ?? 'replies:unknown', cursor)
     },
     comments: async (videoId, sort, cursor) => {
       const kind = `comments:${videoId}:${sort ?? 'TOP'}`
-      if (cursor) return commentContinuations.resolve(kind, cursor)
+      if (cursor) return nextCommentPage(kind, cursor)
       return firstCommentPage(kind, async () => (await client).getComments(videoId, upstreamCommentSort(sort)))
     },
     postComments: async (postId, channelId, sort, cursor) => {
       const kind = `post-comments:${postId}:${sort ?? 'TOP'}`
-      if (cursor) return commentContinuations.resolve(kind, cursor)
+      if (cursor) return nextCommentPage(kind, cursor)
       return firstCommentPage(kind, async () => {
         const feed = await (await client).getPostComments(postId, channelId, upstreamCommentSort(sort))
         rememberPostCommentEndpoint(postId, channelId, feed)
