@@ -1,4 +1,4 @@
-import type { AmbientArea, AmbientFillMode, AmbientPlacement } from './ambient-options'
+import type { AmbientArea, AmbientFillMode, AmbientFilter, AmbientPlacement } from './ambient-options'
 
 import { css } from '@emotion/react'
 import { useEffect, useRef, useState } from 'preact/hooks'
@@ -9,6 +9,7 @@ import {
   coerceAmbientFillMode,
   coerceAmbientSpread,
   computeAmbientGlowVars,
+  formatAmbientFilter,
 } from './ambient-options'
 
 export const AMBIENT_SAMPLE_WIDTH = 32
@@ -17,12 +18,22 @@ export const AMBIENT_GLOW_GRID_WIDTH = 8
 export const AMBIENT_GLOW_GRID_HEIGHT = 5
 export const AMBIENT_OPACITY = 0.72
 export const AMBIENT_BAR_OPACITY = 0.88
-export const AMBIENT_INTERVAL_MS = 20
-export const AMBIENT_BLEND_TAU_MS = 24
-export const AMBIENT_MIN_BLEND_ALPHA = 0.6
-export const AMBIENT_SNAP_DT_MS = 85
-export const AMBIENT_BARS_FILTER_DEFAULT = 'blur(3.8rem) saturate(1.55) brightness(0.92)'
-export const AMBIENT_BARS_FILTER_VIVID = 'blur(3.8rem) saturate(2.1) brightness(1.02)'
+/**
+ * How often the video is read back. Every frame (up to 50 a second) cost 7.7% of the main thread at 1080p in Chrome 159
+ * and dropped 100 of 250 frames with a software GPU, enough to starve audio on a busy laptop (APP-1212, 2026-12-01).
+ */
+export const AMBIENT_INTERVAL_MS = 100
+/** How often a baked glow repaints between two samples while it eases toward the newest one. */
+export const AMBIENT_PAINT_INTERVAL_MS = 30
+export const AMBIENT_BLEND_TAU_MS = 45
+export const AMBIENT_MIN_BLEND_ALPHA = 0.2
+export const AMBIENT_SNAP_DT_MS = 250
+/** Below this many 8-bit levels between the painted glow and the newest sample, the glow stops repainting. */
+export const AMBIENT_SETTLED_LEVELS = 2
+/** The blur, in canvas pixels, a baked canvas is sized for: a few pixels keeps the stretched result free of banding. */
+export const AMBIENT_BAKED_BLUR_PX = 4
+export const AMBIENT_BARS_FILTER_DEFAULT: AmbientFilter = { blurRem: 3.8, saturate: 1.55, brightness: 0.92 }
+export const AMBIENT_BARS_FILTER_VIVID: AmbientFilter = { blurRem: 3.8, saturate: 2.1, brightness: 1.02 }
 
 const BLACK_THRESHOLD = 28
 const SIGNAL_THRESHOLD = 36
@@ -473,7 +484,11 @@ export const computeAverageFrameColor = (
   return `rgb(${Math.round(rSum / count)}, ${Math.round(gSum / count)}, ${Math.round(bSum / count)})`
 }
 
-/** Computes the temporal smoothing alpha so scene changes track well within 100ms without hard strobe flicker. */
+/**
+ * Computes the share of the newest sample a paint blends in, `dtMs` after the previous paint. Painting every frame
+ * (a baked glow) eases a scene cut over about 100 ms; painting only at each sample (a CSS blurred glow) covers most
+ * of it in the first step.
+ */
 export const computeAmbientBlendAlpha = (dtMs: number, instant = false): number => {
   if (instant || !Number.isFinite(dtMs) || dtMs >= AMBIENT_SNAP_DT_MS) return 1
   if (dtMs <= 0) return AMBIENT_MIN_BLEND_ALPHA
@@ -647,66 +662,169 @@ export const drawAmbientFrame = (
     ctx.drawImage(source, sx, sy, sw, sh, 0, 0, canvasWidth, canvasHeight)
     return
   }
-  drawEdgeMatchedFrame(ctx, source, sourceWidth, sourceHeight, canvasWidth, canvasHeight, videoRect, crop, clear)
+  if (clear) ctx.clearRect(0, 0, canvasWidth, canvasHeight)
+  // WebKit antialiases the fractional edges where the mirrored strips meet the picture, and those half covered pixels
+  // showed through the blur as a dark seam around the video once the glow stopped repainting the same frame dozens of
+  // times a second (WebKit 26.5, 2026-12-01): 70% opaque where four pieces meet. Four passes leave them over 99%
+  // opaque, in the colors repainting gave them.
+  const passes = clear ? 4 : 1
+  for (let pass = 0; pass < passes; pass += 1) {
+    drawEdgeMatchedFrame(ctx, source, sourceWidth, sourceHeight, canvasWidth, canvasHeight, videoRect, crop, false)
+  }
+}
+
+let canvasFilterSupport: boolean | undefined
+
+/**
+ * Whether 2D canvases apply `ctx.filter`, so the glow's blur can be baked into a small canvas instead of a CSS
+ * filter. WebKit 26.5 has none (2026-12-01) and keeps the CSS filter.
+ */
+export const supportsCanvasFilter = (): boolean => {
+  canvasFilterSupport ??= typeof CanvasRenderingContext2D !== 'undefined' && 'filter' in CanvasRenderingContext2D.prototype
+  return canvasFilterSupport
+}
+
+export type AmbientBakedCanvas = {
+  width: number
+  height: number
+  /** The `ctx.filter` that, drawn into a canvas of `width` by `height` stretched to the CSS box, matches the CSS filter. */
+  filter: string
+}
+
+/**
+ * Sizes a canvas shown at `cssWidth` by `cssHeight` so `filter`'s blur covers about `AMBIENT_BAKED_BLUR_PX` of its
+ * pixels. A CSS blur of 38 to 135 px on a layer that changes up to 50 times a second kept a software GPU at 97% and
+ * dropped 100 of 250 frames; baked into a small canvas it took 20 to 24% and dropped none (APP-1212, 2026-12-01).
+ */
+export const computeAmbientBakedCanvas = (
+  cssWidth: number,
+  cssHeight: number,
+  filter: AmbientFilter,
+  remPx: number,
+): AmbientBakedCanvas => {
+  const safeWidth = Number.isFinite(cssWidth) && cssWidth > 0 ? cssWidth : 0
+  const safeHeight = Number.isFinite(cssHeight) && cssHeight > 0 ? cssHeight : 0
+  const blurPx = Math.max(0, filter.blurRem * remPx)
+  const scale = Math.max(1, blurPx / AMBIENT_BAKED_BLUR_PX)
+  const width = Math.max(1, Math.round(safeWidth / scale))
+  const height = Math.max(1, Math.round(safeHeight / scale))
+  const blur = safeWidth > 0 ? blurPx * width / safeWidth : blurPx / scale
+  return {
+    width,
+    height,
+    filter: `blur(${blur.toFixed(2)}px) saturate(${filter.saturate}) brightness(${filter.brightness})`,
+  }
 }
 
 type CanvasTarget = {
   canvas: HTMLCanvasElement
+  // What the sampler paints and blends: the shown canvas itself under a CSS filter, or a sample-sized canvas the
+  // shown one redraws through a baked filter. Blending there keeps every pixel opaque, where blending the blurred
+  // canvas would build up alpha along its faded edges.
+  source: HTMLCanvasElement
   kind: 'glow' | 'bars'
   fillMode: AmbientFillMode
+  filter: AmbientFilter
+  bakedFilter: string
   seeded: boolean
   rectDirty: boolean
   cachedRect?: AmbientVideoRect
+  measuredKey: string
   lastRectKey: string
   lastFillMode?: AmbientFillMode
+  visible: boolean
+  covered: boolean
 }
 
 type VideoSampler = {
   targets: Set<CanvasTarget>
   hasSample: () => boolean
+  hasAverageColor: () => boolean
   sample: (instant: boolean) => void
   drawTarget: (target: CanvasTarget, instant: boolean, alpha: number) => void
+  revive: (target: CanvasTarget) => void
   destroy: () => void
 }
 
 const samplers = new WeakMap<HTMLVideoElement, VideoSampler>()
 
-const rectForTarget = (
-  video: HTMLVideoElement,
-  canvas: HTMLCanvasElement,
-): { rect: AmbientVideoRect, key: string } => {
-  const cw = canvas.width
-  const ch = canvas.height
+const rootRemPx = () => {
+  const size = Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
+  return Number.isFinite(size) && size > 0 ? size : 16
+}
+
+const measureTarget = (video: HTMLVideoElement, target: CanvasTarget) => {
+  const { canvas, source } = target
   const cRect = canvas.getBoundingClientRect()
   const vRect = video.getBoundingClientRect()
-  const rect = cRect.width > 0 && cRect.height > 0 && vRect.width > 0 && vRect.height > 0
-    ? (() => {
-        const contained = computeContainedVideoRect(vRect.width, vRect.height, video.videoWidth, video.videoHeight)
-        const sx = cw / cRect.width
-        const sy = ch / cRect.height
-        return {
-          x: (vRect.left + contained.x - cRect.left) * sx,
-          y: (vRect.top + contained.y - cRect.top) * sy,
-          width: contained.width * sx,
-          height: contained.height * sy,
-        }
-      })()
-    : computeContainedVideoRect(cw, ch, video.videoWidth, video.videoHeight)
-  const key = `${rect.x.toFixed(2)},${rect.y.toFixed(2)},${rect.width.toFixed(2)},${rect.height.toFixed(2)}`
-  return { rect, key }
+  const measurable = cRect.width > 0 && cRect.height > 0 && vRect.width > 0 && vRect.height > 0
+  const contained = computeContainedVideoRect(vRect.width, vRect.height, video.videoWidth, video.videoHeight)
+  const rect = measurable
+    ? {
+        x: (vRect.left + contained.x - cRect.left) * source.width / cRect.width,
+        y: (vRect.top + contained.y - cRect.top) * source.height / cRect.height,
+        width: contained.width * source.width / cRect.width,
+        height: contained.height * source.height / cRect.height,
+      }
+    : computeContainedVideoRect(source.width, source.height, video.videoWidth, video.videoHeight)
+  target.cachedRect = rect
+  target.measuredKey = `${rect.x.toFixed(2)},${rect.y.toFixed(2)},${rect.width.toFixed(2)},${rect.height.toFixed(2)}`
+  target.rectDirty = false
+
+  // The bars sit behind the video, so they show nothing while the picture fills the whole player.
+  const box = target.kind === 'bars' ? canvas.parentElement?.getBoundingClientRect() : undefined
+  target.covered = Boolean(
+    measurable && box && box.width > 0 && box.height > 0
+    && vRect.left + contained.x <= box.left + 1
+    && vRect.top + contained.y <= box.top + 1
+    && vRect.left + contained.x + contained.width >= box.right - 1
+    && vRect.top + contained.y + contained.height >= box.bottom - 1,
+  )
+
+  if (source === canvas) return
+  const baked = computeAmbientBakedCanvas(cRect.width, cRect.height, target.filter, rootRemPx())
+  if (canvas.width !== baked.width) canvas.width = baked.width
+  if (canvas.height !== baked.height) canvas.height = baked.height
+  target.bakedFilter = baked.filter
+  if (canvas.dataset.ambientBakedFilter !== baked.filter) canvas.dataset.ambientBakedFilter = baked.filter
+}
+
+const presentTarget = (target: CanvasTarget) => {
+  const { canvas, source } = target
+  if (source === canvas) return
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  ctx.clearRect(0, 0, canvas.width, canvas.height)
+  ctx.filter = target.bakedFilter
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height)
+  ctx.filter = 'none'
+}
+
+const isLive = (target: CanvasTarget) => target.visible && !target.covered
+
+const maxChannelDelta = (a: Uint8ClampedArray, b: Uint8ClampedArray) => {
+  let max = 0
+  for (let i = 0; i < a.length; i += 4) {
+    max = Math.max(max, Math.abs(a[i]! - b[i]!), Math.abs(a[i + 1]! - b[i + 1]!), Math.abs(a[i + 2]! - b[i + 2]!))
+  }
+  return max
 }
 
 const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
   const scratch = document.createElement('canvas')
   scratch.width = AMBIENT_SAMPLE_WIDTH
   scratch.height = AMBIENT_SAMPLE_HEIGHT
-  const scratchCtx = scratch.getContext('2d', { willReadFrequently: true })
+  // An explicit false keeps the canvas on the GPU, which shrinks the frame before the tiny readback. With true, or
+  // with no hint, Chromium copies the whole decoded frame back first: 3.1 ms per sample at 1080p and 7 ms at 2160p,
+  // against 0.15 ms plus 1.1 ms for getImageData (Chrome 159, Metal, 2026-12-01).
+  const scratchCtx = scratch.getContext('2d', { willReadFrequently: false })
 
   const glowCanvas = document.createElement('canvas')
   glowCanvas.width = AMBIENT_GLOW_GRID_WIDTH
   glowCanvas.height = AMBIENT_GLOW_GRID_HEIGHT
   const glowCtx = glowCanvas.getContext('2d')
   const glowImageData = glowCtx ? new ImageData(AMBIENT_GLOW_GRID_WIDTH, AMBIENT_GLOW_GRID_HEIGHT) : null
+  const previousPixels = new Uint8ClampedArray(AMBIENT_SAMPLE_WIDTH * AMBIENT_SAMPLE_HEIGHT * 4)
 
   const targets = new Set<CanvasTarget>()
   let lastCrop: AmbientCrop = { x: 0, y: 0, w: AMBIENT_SAMPLE_WIDTH, h: AMBIENT_SAMPLE_HEIGHT }
@@ -715,55 +833,80 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
   let hasSample = false
   let frameId = 0
   let vfcId = 0
-  let lastDrawn = 0
+  let lastSampled = Number.NEGATIVE_INFINITY
+  let lastFrameKey: number | undefined
+  let lastPainted = 0
+  // An upper bound, in 8-bit levels, on how far the painted glow still is from the newest sample.
+  let pendingLevels = 0
+
+  const anyLive = () => {
+    for (const target of targets) if (isLive(target)) return true
+    return false
+  }
+
+  const anyBaked = () => {
+    for (const target of targets) if (target.source !== target.canvas) return true
+    return false
+  }
 
   const drawTarget = (target: CanvasTarget, instant: boolean, alpha: number) => {
     if (!hasSample) return
-    const ctx = target.canvas.getContext('2d')
-    if (!ctx) return
-    let rect = target.cachedRect
-    let key = target.lastRectKey
-    if (target.rectDirty || !rect) {
-      const measured = rectForTarget(video, target.canvas)
-      rect = measured.rect
-      key = measured.key
-      target.cachedRect = rect
-      target.rectDirty = false
+    if (target.rectDirty || !target.cachedRect) measureTarget(video, target)
+    if (!isLive(target)) {
+      target.seeded = false
+      return
     }
+    const ctx = target.source.getContext('2d')
+    const rect = target.cachedRect
+    if (!ctx || !rect) return
+    const key = target.measuredKey
     const snap = instant || !target.seeded || target.lastRectKey !== key || target.lastFillMode !== target.fillMode || alpha >= 1
     const previousAlpha = ctx.globalAlpha
     ctx.globalAlpha = snap ? 1 : alpha
+    const { width, height } = target.source
     if (target.kind === 'glow') {
       const sourceCrop = glowUsesCroppedGrid ? undefined : lastCrop
-      drawAmbientFrame(ctx, glowCanvas, AMBIENT_GLOW_GRID_WIDTH, AMBIENT_GLOW_GRID_HEIGHT, target.canvas.width, target.canvas.height, rect, sourceCrop, target.fillMode, lastAverageColor, snap)
+      drawAmbientFrame(ctx, glowCanvas, AMBIENT_GLOW_GRID_WIDTH, AMBIENT_GLOW_GRID_HEIGHT, width, height, rect, sourceCrop, target.fillMode, lastAverageColor, snap)
     } else {
-      drawAmbientFrame(ctx, scratch, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT, target.canvas.width, target.canvas.height, rect, lastCrop, target.fillMode, lastAverageColor, snap)
+      drawAmbientFrame(ctx, scratch, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT, width, height, rect, lastCrop, target.fillMode, lastAverageColor, snap)
     }
     ctx.globalAlpha = previousAlpha
     target.seeded = true
     target.lastRectKey = key
     target.lastFillMode = target.fillMode
+    presentTarget(target)
   }
 
-  const sample = (instant: boolean) => {
+  const paintTargets = (instant: boolean, now: number) => {
+    const alpha = computeAmbientBlendAlpha(lastPainted > 0 ? now - lastPainted : Number.POSITIVE_INFINITY, instant)
+    for (const target of targets) drawTarget(target, instant, alpha)
+    lastPainted = now
+    pendingLevels = alpha >= 1 ? 0 : pendingLevels * (1 - alpha)
+  }
+
+  const sample = (instant: boolean, now = performance.now()) => {
     if (!scratchCtx || video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) return
+    if (!instant && !anyLive()) return
     try {
-      const now = performance.now()
-      const dtMs = lastDrawn > 0 ? now - lastDrawn : AMBIENT_SNAP_DT_MS
-      const alpha = computeAmbientBlendAlpha(dtMs, instant)
       scratchCtx.drawImage(video, 0, 0, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT)
       let crop: AmbientCrop = { x: 0, y: 0, w: AMBIENT_SAMPLE_WIDTH, h: AMBIENT_SAMPLE_HEIGHT }
       let averageColor: string | undefined
       let downsampled = false
+      let delta = 255
       try {
         const data = scratchCtx.getImageData(0, 0, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT).data
         crop = detectSymmetricBarCrop(data, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT)
-        averageColor = computeAverageFrameColor(data, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT, crop)
+        if ([...targets].some(target => target.fillMode === 'average')) {
+          averageColor = computeAverageFrameColor(data, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT, crop)
+        }
         if (glowCtx && glowImageData) {
           downsampleForGlow(data, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT, crop, AMBIENT_GLOW_GRID_WIDTH, AMBIENT_GLOW_GRID_HEIGHT, glowImageData.data)
           glowCtx.putImageData(glowImageData, 0, 0)
           downsampled = true
         }
+        const sameCrop = crop.x === lastCrop.x && crop.y === lastCrop.y && crop.w === lastCrop.w && crop.h === lastCrop.h
+        if (hasSample && glowUsesCroppedGrid && sameCrop) delta = maxChannelDelta(data, previousPixels)
+        previousPixels.set(data)
       } catch {
         // Cross-origin readback blocked; fall back to low-res canvas draw below.
       }
@@ -775,8 +918,17 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
       lastCrop = crop
       lastAverageColor = averageColor
       hasSample = true
-      lastDrawn = now
-      for (const target of targets) drawTarget(target, instant, alpha)
+      lastSampled = now
+      if (instant) {
+        paintTargets(true, now)
+        return
+      }
+      // A settled glow starts easing as if one paint interval had passed, rather than snapping after a long idle.
+      if (pendingLevels < AMBIENT_SETTLED_LEVELS) {
+        lastPainted = Math.max(lastPainted, now - (anyBaked() ? AMBIENT_PAINT_INTERVAL_MS : AMBIENT_INTERVAL_MS))
+      }
+      pendingLevels = Math.min(255, pendingLevels + delta)
+      if (pendingLevels >= AMBIENT_SETTLED_LEVELS) paintTargets(false, now)
     } catch {
       // Ignore transient frame-read errors before the first decoded frame.
     }
@@ -793,22 +945,35 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
     }
   }
 
+  const playing = () => !video.paused && !video.ended && document.visibilityState === 'visible'
+
+  // `now` is the frame's timestamp and `frameKey` tells frames apart, so a callback showing the frame already sampled
+  // reads nothing back. A CSS blurred glow paints only at samples, since each paint makes the browser redo the blur.
+  const tick = (now: number, frameKey: number) => {
+    if (!playing()) return
+    if (anyLive()) {
+      if (now - lastSampled >= AMBIENT_INTERVAL_MS - 5 && frameKey !== lastFrameKey) {
+        lastFrameKey = frameKey
+        sample(false, now)
+      } else if (pendingLevels >= AMBIENT_SETTLED_LEVELS && now - lastPainted >= AMBIENT_PAINT_INTERVAL_MS && anyBaked()) {
+        paintTargets(false, now)
+      }
+    }
+    scheduleNext()
+  }
+
   const scheduleNext = () => {
-    if (video.paused || video.ended || document.visibilityState !== 'visible') return
+    if (!playing()) return
     if (typeof video.requestVideoFrameCallback === 'function') {
-      vfcId = video.requestVideoFrameCallback((now) => {
+      vfcId = video.requestVideoFrameCallback((now, metadata) => {
         vfcId = 0
-        if (video.paused || video.ended || document.visibilityState !== 'visible') return
-        if (now - lastDrawn >= AMBIENT_INTERVAL_MS) sample(false)
-        scheduleNext()
+        tick(now, metadata.presentedFrames)
       })
       return
     }
     frameId = requestAnimationFrame((now) => {
       frameId = 0
-      if (video.paused || video.ended || document.visibilityState !== 'visible') return
-      if (now - lastDrawn >= AMBIENT_INTERVAL_MS) sample(false)
-      scheduleNext()
+      tick(now, video.currentTime)
     })
   }
 
@@ -820,10 +985,18 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
   const syncPlayback = () => {
     sample(true)
     cancelLoop()
-    if (!video.paused && !video.ended && document.visibilityState === 'visible') scheduleNext()
+    scheduleNext()
   }
 
   const onSeeked = () => sample(true)
+
+  // Redraws one target that just became visible or changed size: from the newest sample while the loop keeps it
+  // fresh (or the video is paused), otherwise from a new one.
+  const revive = (target: CanvasTarget) => {
+    const othersLive = [...targets].some(other => other !== target && isLive(other))
+    if (hasSample && (othersLive || video.paused)) drawTarget(target, true, 1)
+    else sample(true)
+  }
 
   video.addEventListener('loadedmetadata', syncPlayback)
   video.addEventListener('loadeddata', syncPlayback)
@@ -838,8 +1011,10 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
   return {
     targets,
     hasSample: () => hasSample,
-    sample,
+    hasAverageColor: () => lastAverageColor !== undefined,
+    sample: instant => sample(instant),
     drawTarget,
+    revive,
     destroy: () => {
       cancelLoop()
       video.removeEventListener('loadedmetadata', syncPlayback)
@@ -859,6 +1034,7 @@ const subscribeAmbientVideo = (
   canvas: HTMLCanvasElement,
   kind: 'glow' | 'bars',
   fillMode: AmbientFillMode,
+  filter: AmbientFilter,
   trackViewportScroll = false,
 ) => {
   let sampler = samplers.get(video)
@@ -866,13 +1042,31 @@ const subscribeAmbientVideo = (
     sampler = createVideoSampler(video)
     samplers.set(video, sampler)
   }
-  const target: CanvasTarget = { canvas, kind, fillMode, seeded: false, rectDirty: true, lastRectKey: '' }
+  const source = supportsCanvasFilter() ? document.createElement('canvas') : canvas
+  if (source !== canvas) {
+    source.width = AMBIENT_SAMPLE_WIDTH
+    source.height = AMBIENT_SAMPLE_HEIGHT
+  }
+  const target: CanvasTarget = {
+    canvas,
+    source,
+    kind,
+    fillMode,
+    filter,
+    bakedFilter: 'none',
+    seeded: false,
+    rectDirty: true,
+    measuredKey: '',
+    lastRectKey: '',
+    visible: true,
+    covered: false,
+  }
   sampler.targets.add(target)
-  if (sampler.hasSample()) sampler.drawTarget(target, true, 1)
+  if (sampler.hasSample() && (fillMode !== 'average' || sampler.hasAverageColor())) sampler.drawTarget(target, true, 1)
   else sampler.sample(true)
   const markDirtyAndRedraw = () => {
     target.rectDirty = true
-    sampler?.drawTarget(target, true, 1)
+    sampler?.revive(target)
   }
   let initialObserve = true
   const observer = typeof ResizeObserver !== 'undefined'
@@ -887,6 +1081,15 @@ const subscribeAmbientVideo = (
   observer?.observe(video)
   observer?.observe(canvas)
   if (canvas.parentElement) observer?.observe(canvas.parentElement)
+  const visibility = typeof IntersectionObserver !== 'undefined'
+    ? new IntersectionObserver((entries) => {
+        const entry = entries[entries.length - 1]
+        if (!entry || entry.isIntersecting === target.visible) return
+        target.visible = entry.isIntersecting
+        if (target.visible) sampler?.revive(target)
+      })
+    : undefined
+  visibility?.observe(canvas)
   window.addEventListener('resize', markDirtyAndRedraw)
   const onScroll = () => {
     if (trackViewportScroll) target.rectDirty = true
@@ -894,6 +1097,7 @@ const subscribeAmbientVideo = (
   if (trackViewportScroll) window.addEventListener('scroll', onScroll, { passive: true })
   return () => {
     observer?.disconnect()
+    visibility?.disconnect()
     window.removeEventListener('resize', markDirtyAndRedraw)
     if (trackViewportScroll) window.removeEventListener('scroll', onScroll)
     sampler.targets.delete(target)
@@ -965,7 +1169,7 @@ const barsStyle = css`
     display: block;
     width: calc(100% + 8rem);
     height: calc(100% + 8rem);
-    filter: var(--ambient-bars-filter, ${AMBIENT_BARS_FILTER_DEFAULT});
+    filter: var(--ambient-bars-filter, ${formatAmbientFilter(AMBIENT_BARS_FILTER_DEFAULT)});
     transform: translateZ(0);
   }
 
@@ -1070,6 +1274,7 @@ export const AmbientGlow = (
   )
   const opacity = baseOpacity > 0 && !watchScrollSuppressed ? Math.min(0.95, baseOpacity * vars.opacityScale) : 0
   const active = opacity > 0
+  const bakesFilter = supportsCanvasFilter()
 
   useEffect(() => {
     clearCanvas(canvasRef.current)
@@ -1082,11 +1287,11 @@ export const AmbientGlow = (
       return
     }
     if (!active || !canvas) return
-    const unsubscribe = subscribeAmbientVideo(video, canvas, 'glow', resolvedFillMode, resolvedArea === 'full-page')
+    const unsubscribe = subscribeAmbientVideo(video, canvas, 'glow', resolvedFillMode, vars.filterSpec, resolvedArea === 'full-page')
     return () => {
       unsubscribe()
     }
-  }, [active, video, resolvedFillMode, resolvedArea])
+  }, [active, video, resolvedFillMode, resolvedArea, vars.filter])
 
   if (docked || fullscreen) return null
 
@@ -1109,7 +1314,7 @@ export const AmbientGlow = (
         '--ambient-left': vars.left,
         '--ambient-bleed': vars.bleed,
         '--ambient-mask': vars.mask,
-        '--ambient-filter': vars.filter,
+        '--ambient-filter': bakesFilter ? 'none' : vars.filter,
       }}
       aria-hidden='true'
     >
@@ -1140,6 +1345,7 @@ export const AmbientBars = (
   const resolvedFillMode = fillMode !== undefined ? coerceAmbientFillMode(fillMode) : settingFillMode
   const opacity = ambientBarOpacity({ enabled, fullscreen, docked, reducedMotion, hasFrame, blocked, fullPage })
   const active = opacity > 0
+  const filter = resolvedFillMode === 'vivid' ? AMBIENT_BARS_FILTER_VIVID : AMBIENT_BARS_FILTER_DEFAULT
 
   useEffect(() => {
     clearCanvas(canvasRef.current)
@@ -1152,8 +1358,8 @@ export const AmbientBars = (
       return
     }
     if (!active || !canvas) return
-    return subscribeAmbientVideo(video, canvas, 'bars', resolvedFillMode)
-  }, [active, video, resolvedFillMode])
+    return subscribeAmbientVideo(video, canvas, 'bars', resolvedFillMode, filter)
+  }, [active, video, resolvedFillMode, filter])
 
   if (docked || fullscreen) return null
 
@@ -1165,9 +1371,7 @@ export const AmbientBars = (
       data-ambient-fill-mode={resolvedFillMode}
       style={{
         opacity,
-        '--ambient-bars-filter': resolvedFillMode === 'vivid'
-          ? AMBIENT_BARS_FILTER_VIVID
-          : AMBIENT_BARS_FILTER_DEFAULT,
+        '--ambient-bars-filter': supportsCanvasFilter() ? 'none' : formatAmbientFilter(filter),
       }}
       aria-hidden='true'
     >

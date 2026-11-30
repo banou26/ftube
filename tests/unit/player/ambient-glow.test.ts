@@ -7,11 +7,15 @@ vi.mock('@emotion/react/jsx-dev-runtime', () => ({ jsxDEV: () => null }))
 import type { AmbientDrawContext } from '../../../src/player/ambient-glow'
 
 import {
+  AMBIENT_BAKED_BLUR_PX,
+  AMBIENT_BARS_FILTER_DEFAULT,
   AMBIENT_GLOW_GRID_HEIGHT,
   AMBIENT_GLOW_GRID_WIDTH,
   AMBIENT_INTERVAL_MS,
+  AMBIENT_PAINT_INTERVAL_MS,
   ambientBarOpacity,
   ambientOpacity,
+  computeAmbientBakedCanvas,
   computeAmbientBlendAlpha,
   computeAverageFrameColor,
   computeContainedVideoRect,
@@ -32,6 +36,7 @@ import {
   coerceAmbientFillMode,
   coerceAmbientSpread,
   computeAmbientGlowVars,
+  formatAmbientFilter,
 } from '../../../src/player/ambient-options'
 
 const makePixels = (width: number, height: number, colorAt: (x: number, y: number) => [number, number, number]) => {
@@ -316,16 +321,68 @@ describe('ambient customization options', () => {
     expect(splitGrid[rightIdx + 2]! - splitGrid[leftIdx + 2]!).toBeGreaterThan(150)
   })
 
-  it('converges within 100ms via low-latency sampling interval and time-aware blending alpha', () => {
-    expect(AMBIENT_INTERVAL_MS).toBeLessThanOrEqual(25)
+  it('reads the video about 10 times a second and eases a scene cut within 200 ms without visible steps (APP-1212)', () => {
+    // At most about 10.5 readbacks a second, the loop allowing 5 ms of frame timing jitter.
+    expect(1000 / (AMBIENT_INTERVAL_MS - 5)).toBeLessThanOrEqual(10.6)
     expect(computeAmbientBlendAlpha(16, true)).toBe(1)
-    expect(computeAmbientBlendAlpha(90, false)).toBe(1)
 
-    const alpha33ms = computeAmbientBlendAlpha(33, false)
-    expect(alpha33ms).toBeGreaterThanOrEqual(0.6)
-    // Two 30fps frames (~66ms total) reach >90% of a full 0 -> 255 scene switch.
-    const afterFrame1 = 255 * alpha33ms
-    const afterFrame2 = afterFrame1 * (1 - alpha33ms) + 255 * alpha33ms
-    expect(afterFrame2 / 255).toBeGreaterThan(0.9)
+    // A baked glow repaints at most every AMBIENT_PAINT_INTERVAL_MS between samples: frames of 24, 30 and 60 fps
+    // video. The first paint after a cut eases from one paint interval, as the sampler does after a settled glow.
+    for (const frameMs of [1000 / 24, 1000 / 30, 1000 / 60]) {
+      const paintMs = Math.ceil(AMBIENT_PAINT_INTERVAL_MS / frameMs) * frameMs
+      let shown = 0
+      let largestStep = 0
+      let sinceSample = 0
+      let dt = AMBIENT_PAINT_INTERVAL_MS
+      while (shown < 0.9 && sinceSample < 1000) {
+        const next = shown + (1 - shown) * computeAmbientBlendAlpha(dt)
+        largestStep = Math.max(largestStep, next - shown)
+        shown = next
+        if (shown < 0.9) sinceSample += paintMs
+        dt = paintMs
+      }
+      // The sample comes at most one interval after the cut, so 90% of the change shows within about 200 ms of it,
+      // and no single paint jumps more than half of it.
+      expect(AMBIENT_INTERVAL_MS + sinceSample).toBeLessThanOrEqual(210)
+      expect(largestStep).toBeLessThanOrEqual(0.5)
+    }
+
+    // A CSS blurred glow paints only at samples: the first one covers most of a cut and the second all but a trace.
+    const atSample = computeAmbientBlendAlpha(AMBIENT_INTERVAL_MS)
+    expect(atSample).toBeGreaterThanOrEqual(0.8)
+    expect(atSample).toBeLessThan(1)
+    expect(1 - (1 - atSample) ** 2).toBeGreaterThanOrEqual(0.98)
+  })
+
+  it('bakes the glow filter into a canvas a few blur radii across that matches the CSS filter it replaces (APP-1212)', () => {
+    const blurPxOf = (filter: string) => Number(/blur\((\d+(?:\.\d+)?)px\)/.exec(filter)?.[1] ?? 0)
+    const around = computeAmbientGlowVars('around', 100, 'edge', 'watch')
+    expect(around.filter).toBe('blur(7.60rem) saturate(1.65) brightness(1.08)')
+    expect(formatAmbientFilter(around.filterSpec)).toBe(around.filter)
+
+    // Watch 'around' glow box of a 1280x720 player: 1408x880 CSS px, blur 7.6rem at 10 px per rem.
+    const baked = computeAmbientBakedCanvas(1408, 880, around.filterSpec, 10)
+    expect(baked.width).toBeLessThan(1408 / 10)
+    expect(baked.height).toBeLessThan(880 / 10)
+    expect(blurPxOf(baked.filter)).toBeGreaterThanOrEqual(AMBIENT_BAKED_BLUR_PX * 0.9)
+    expect(blurPxOf(baked.filter)).toBeLessThanOrEqual(AMBIENT_BAKED_BLUR_PX * 1.1)
+    // Stretched back to its CSS box, the baked blur is the CSS blur within 2%, in both directions.
+    expect(Math.abs(blurPxOf(baked.filter) * 1408 / baked.width - 76)).toBeLessThanOrEqual(76 * 0.02)
+    expect(Math.abs(blurPxOf(baked.filter) * 880 / baked.height - 76)).toBeLessThanOrEqual(76 * 0.02)
+    expect(baked.filter).toContain('saturate(1.65) brightness(1.08)')
+
+    for (const [area, spread, fill] of [['full-page', 200, 'vivid'], ['sides', 25, 'average'], ['top-bottom', 150, 'stretch']] as const) {
+      const vars = computeAmbientGlowVars(area, spread, fill, 'watch')
+      const css = vars.filterSpec.blurRem * 10
+      const box = computeAmbientBakedCanvas(2468, 1628, vars.filterSpec, 10)
+      expect(Math.abs(blurPxOf(box.filter) * 2468 / box.width - css)).toBeLessThanOrEqual(css * 0.02)
+      expect(box.filter).toContain(`saturate(${vars.filterSpec.saturate}) brightness(${vars.filterSpec.brightness})`)
+    }
+
+    const bars = computeAmbientBakedCanvas(1360, 800, AMBIENT_BARS_FILTER_DEFAULT, 10)
+    expect(Math.abs(blurPxOf(bars.filter) * 1360 / bars.width - 38)).toBeLessThanOrEqual(38 * 0.02)
+    expect(bars.filter).toContain('saturate(1.55) brightness(0.92)')
+
+    expect(computeAmbientBakedCanvas(0, Number.NaN, around.filterSpec, 10)).toMatchObject({ width: 1, height: 1 })
   })
 })

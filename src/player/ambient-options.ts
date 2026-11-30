@@ -78,6 +78,17 @@ export const coerceAmbientSpread = (value: unknown): number => {
 export const coerceAmbientFillMode = (value: unknown): AmbientFillMode =>
   typeof value === 'string' && FILL_SET.has(value) ? value as AmbientFillMode : AMBIENT_FILL_MODE_DEFAULT
 
+/** The blur, saturation and brightness an ambient layer gets, kept apart so a canvas can bake them in with `ctx.filter`. */
+export type AmbientFilter = {
+  blurRem: number
+  saturate: number
+  brightness: number
+}
+
+/** Writes an ambient filter as a CSS `filter` value, with the blur in rem. */
+export const formatAmbientFilter = ({ blurRem, saturate, brightness }: AmbientFilter): string =>
+  `blur(${blurRem.toFixed(2)}rem) saturate(${saturate}) brightness(${brightness})`
+
 export type AmbientGlowVars = {
   position: 'absolute' | 'fixed'
   top: string
@@ -86,7 +97,9 @@ export type AmbientGlowVars = {
   left: string
   bleed: string
   mask: string
+  /** `filterSpec` as a CSS `filter` value. */
   filter: string
+  filterSpec: AmbientFilter
   opacityScale: number
 }
 
@@ -113,13 +126,14 @@ export const computeAmbientGlowVars = (
   const baseBlur = 7.6 * (0.65 + 0.35 * scale)
   const blurRem = Math.min(13.5, Math.max(4.2, safeArea === 'full-page' ? baseBlur * 1.2 : baseBlur))
   const fullPageBleed = `${(blurRem * 3).toFixed(2)}rem`
-  const filter = safeFill === 'vivid'
-    ? `blur(${blurRem.toFixed(2)}rem) saturate(2.2) brightness(1.16)`
+  const filterSpec: AmbientFilter = safeFill === 'vivid'
+    ? { blurRem, saturate: 2.2, brightness: 1.16 }
     : safeFill === 'average'
-      ? `blur(${blurRem.toFixed(2)}rem) saturate(1.45) brightness(1.05)`
+      ? { blurRem, saturate: 1.45, brightness: 1.05 }
       : safeFill === 'stretch'
-        ? `blur(${blurRem.toFixed(2)}rem) saturate(1.55) brightness(1.06)`
-        : `blur(${blurRem.toFixed(2)}rem) saturate(1.65) brightness(1.08)`
+        ? { blurRem, saturate: 1.55, brightness: 1.06 }
+        : { blurRem, saturate: 1.65, brightness: 1.08 }
+  const filter = formatAmbientFilter(filterSpec)
 
   const opacityScale = safeFill === 'vivid'
     ? 1.15
@@ -139,6 +153,7 @@ export const computeAmbientGlowVars = (
       bleed: fullPageBleed,
       mask: 'none',
       filter,
+      filterSpec,
       opacityScale,
     }
   }
@@ -154,6 +169,7 @@ export const computeAmbientGlowVars = (
       bleed: '0px',
       mask: MASK_SIDES,
       filter,
+      filterSpec,
       opacityScale,
     }
   }
@@ -170,6 +186,7 @@ export const computeAmbientGlowVars = (
       bleed: '0px',
       mask: MASK_TOP_BOTTOM,
       filter,
+      filterSpec,
       opacityScale,
     }
   }
@@ -187,6 +204,7 @@ export const computeAmbientGlowVars = (
     bleed: '0px',
     mask: MASK_AROUND,
     filter,
+    filterSpec,
     opacityScale,
   }
 }

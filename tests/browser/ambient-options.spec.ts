@@ -1,7 +1,20 @@
+import type { Locator } from '@playwright/test'
+
 import { expect, hideFknNotice, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/ambient-edges-harness.tsx'
 const SETTINGS_MOD = '/src/settings.ts'
+
+// The filter a viewer gets on a glow canvas: its CSS filter, or, where canvases take ctx.filter (Chromium), the one
+// baked into the canvas, its blur scaled back to CSS pixels.
+const shownFilter = (canvas: Locator) => canvas.evaluate((el) => {
+  const target = el as HTMLCanvasElement
+  const blurOf = (filter: string) => Number(/blur\((\d+(?:\.\d+)?)px\)/.exec(filter)?.[1] ?? 0)
+  const css = getComputedStyle(target).filter
+  if (css !== 'none') return { css, filter: css, blurPx: blurOf(css) }
+  const baked = target.dataset.ambientBakedFilter ?? 'none'
+  return { css, filter: baked, blurPx: blurOf(baked) * target.getBoundingClientRect().width / target.width }
+})
 
 test('configures ambient area, spread, filling mode, and live preview in Playback settings with persistence', async ({ page }) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
@@ -62,7 +75,7 @@ test('configures ambient area, spread, filling mode, and live preview in Playbac
   await expect(preview).toHaveAttribute('data-ambient-area', 'full-page')
 })
 
-test('applies generous Shorts spread, rail layering, sides, top-bottom, vivid filter, and full-page fixed glow live', async ({ page }) => {
+test('applies generous Shorts spread, rail layering, sides, top-bottom, vivid filter, and full-page fixed glow live', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/privacy')
 
@@ -119,8 +132,8 @@ test('applies generous Shorts spread, rail layering, sides, top-bottom, vivid fi
   await expect(shortsGlow).toHaveAttribute('data-ambient-spread', '180')
   await expect(shortsGlow).toHaveAttribute('data-ambient-fill-mode', 'vivid')
 
-  const sidesCanvasFilter = await shortsGlow.locator('canvas').evaluate(el => getComputedStyle(el).filter)
-  expect(sidesCanvasFilter).toContain('saturate(2.2)')
+  await expect.poll(async () => (await shownFilter(shortsGlow.locator('canvas'))).filter).toContain('saturate(2.2)')
+  if (browserName === 'chromium') expect((await shownFilter(shortsGlow.locator('canvas'))).css).toBe('none')
 
   await page.evaluate(async (path) => {
     const settingsMod = await import(path) as typeof import('../../src/settings')
@@ -137,7 +150,7 @@ test('applies generous Shorts spread, rail layering, sides, top-bottom, vivid fi
   expect(fixedPos.height).toBeGreaterThanOrEqual(798)
 })
 
-test('softens ambient glow into a low-detail blurry gradient rather than a crisp video mirror (APP-1125)', async ({ page }) => {
+test('softens ambient glow into a low-detail blurry gradient rather than a crisp video mirror (APP-1125)', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/privacy')
 
@@ -155,11 +168,8 @@ test('softens ambient glow into a low-detail blurry gradient rather than a crisp
   const glow = host.locator('[data-ambient-glow]')
   await expect(glow).toHaveAttribute('data-active', 'true')
 
-  const filterBlurPx = await glow.locator('canvas').evaluate((canvas) => {
-    const match = /blur\((\d+(?:\.\d+)?)px\)/.exec(getComputedStyle(canvas).filter)
-    return match ? Number(match[1]) : 0
-  })
-  expect(filterBlurPx).toBeGreaterThanOrEqual(70)
+  await expect.poll(async () => (await shownFilter(glow.locator('canvas'))).blurPx).toBeGreaterThanOrEqual(70)
+  if (browserName === 'chromium') expect((await shownFilter(glow.locator('canvas'))).css).toBe('none')
 
   await expect.poll(async () => {
     const metrics = await page.evaluate(() => window.__ambientDynamics?.readGlowMetrics())
@@ -182,14 +192,10 @@ test('softens ambient glow into a low-detail blurry gradient rather than a crisp
     const settingsMod = await import(path) as typeof import('../../src/settings')
     settingsMod.updateSettings({ ambientArea: 'full-page', ambientSpread: 150 })
   }, SETTINGS_MOD)
-  const fullBlurPx = await glow.locator('canvas').evaluate((canvas) => {
-    const match = /blur\((\d+(?:\.\d+)?)px\)/.exec(getComputedStyle(canvas).filter)
-    return match ? Number(match[1]) : 0
-  })
-  expect(fullBlurPx).toBeGreaterThanOrEqual(95)
+  await expect.poll(async () => (await shownFilter(glow.locator('canvas'))).blurPx).toBeGreaterThanOrEqual(95)
 })
 
-test('tracks scene color switches within 100ms without per-frame layout reflows (APP-1137)', async ({ page }) => {
+test('tracks scene color switches within 200ms without per-frame layout reflows (APP-1137, APP-1212)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/privacy')
 
@@ -225,7 +231,8 @@ test('tracks scene color switches within 100ms without per-frame layout reflows 
   const timing = await page.evaluate(() => window.__ambientDynamics!.measureColorSwitchLatency())
   expect(timing.videoSawRedMs).toBeGreaterThanOrEqual(0)
   expect(timing.glowSwitchedMs).toBeGreaterThanOrEqual(0)
-  expect(timing.lagMs).toBeLessThan(100)
+  // Sampling about 10 times a second (APP-1212) leaves up to one interval before the cut is seen, then a short ease.
+  expect(timing.lagMs).toBeLessThan(200)
 })
 
 test('aligns Settings live preview canvas, bar fill, theme opacity, and full-page chrome with real AmbientGlow (APP-1094)', async ({ page }) => {

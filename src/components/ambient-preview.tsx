@@ -1,4 +1,4 @@
-import type { AmbientArea, AmbientFillMode } from '../player/ambient-options'
+import type { AmbientArea, AmbientFillMode, AmbientFilter } from '../player/ambient-options'
 
 import { css } from '@emotion/react'
 import { useLayoutEffect, useRef } from 'preact/hooks'
@@ -24,6 +24,7 @@ import {
   coerceAmbientFillMode,
   coerceAmbientSpread,
   computeAmbientGlowVars,
+  formatAmbientFilter,
 } from '../player/ambient-options'
 
 const PREVIEW_SCALE = 0.25
@@ -340,10 +341,9 @@ const scaleCssRem = (value: string, factor: number): string => {
   return `${(Number(match[1]) * factor).toFixed(2)}rem`
 }
 
-const scaleBlurFilter = (filter: string, factor: number): string =>
-  filter.replace(/blur\((-?\d+(?:\.\d+)?)rem\)/, (_, num: string) =>
-    `blur(${Math.max(0.75, Number(num) * factor).toFixed(2)}rem)`,
-  )
+// The preview paints once per setting change, so its CSS blur costs nothing and stays in every browser.
+const scaleBlurFilter = (filter: AmbientFilter, factor: number): string =>
+  formatAmbientFilter({ ...filter, blurRem: Math.max(0.75, filter.blurRem * factor) })
 
 const paintPreviewSample = (canvas: HTMLCanvasElement) => {
   const ctx = canvas.getContext('2d')
@@ -426,7 +426,7 @@ export const AmbientPreview = (
   }, [safeFill, safeArea, safeSpread])
 
   const glowOpacity = Math.min(0.95, AMBIENT_OPACITY * vars.opacityScale)
-  const glowFilter = scaleBlurFilter(vars.filter, PREVIEW_SCALE)
+  const glowFilter = scaleBlurFilter(vars.filterSpec, PREVIEW_SCALE)
   const barsFilter = scaleBlurFilter(
     safeFill === 'vivid' ? AMBIENT_BARS_FILTER_VIVID : AMBIENT_BARS_FILTER_DEFAULT,
     PREVIEW_SCALE,
