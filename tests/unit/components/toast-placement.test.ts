@@ -1,0 +1,69 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+
+vi.mock('@emotion/react', () => ({ css: () => '' }))
+vi.mock('@emotion/react/jsx-runtime', () => ({ jsx: () => 'list', jsxs: () => 'list' }))
+vi.mock('@emotion/react/jsx-dev-runtime', () => ({ jsxDEV: () => 'list' }))
+vi.mock('preact/compat', () => ({ createPortal: (children: unknown, target: unknown) => ({ children, target }) }))
+vi.mock('preact/hooks', () => ({
+  useEffect: () => {},
+  useState: (initial: unknown) => [typeof initial === 'function' ? (initial as () => unknown)() : initial, () => {}],
+}))
+
+const state = vi.hoisted(() => ({
+  fullscreen: null as object | null,
+  inDocumentPip: false,
+  hostDocument: undefined as unknown,
+}))
+
+vi.mock('../../../src/player/fullscreen', () => ({
+  getFullscreenElement: () => state.fullscreen,
+  subscribeFullscreen: () => () => {},
+}))
+vi.mock('../../../src/player/session', () => ({
+  usePlayerSession: () => ({ inDocumentPip: state.inDocumentPip }),
+  playerHost: () => ({ ownerDocument: state.hostDocument }),
+}))
+
+const { dismissToast, showToast, Toasts } = await import('../../../src/components/ui/toast')
+
+const fakeDocument = (focused: boolean) => ({ body: { name: 'body' }, hasFocus: () => focused })
+
+describe('where the toasts are drawn', () => {
+  const page = fakeDocument(false)
+  let id = 0
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.stubGlobal('document', page)
+    state.fullscreen = null
+    state.inDocumentPip = false
+    state.hostDocument = page
+    id = showToast('Link copied to clipboard')
+  })
+
+  afterEach(() => {
+    dismissToast(id)
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  it('on the page while the player is in it', () => {
+    expect(Toasts()).toBe('list')
+  })
+
+  it('in the Document PiP window while that window has the focus, and on the page once it has lost it', () => {
+    const pip = fakeDocument(true)
+    state.inDocumentPip = true
+    state.hostDocument = pip
+    expect(Toasts()).toEqual({ children: 'list', target: pip.body })
+    state.hostDocument = fakeDocument(false)
+    expect(Toasts()).toBe('list')
+  })
+
+  it('on the full screen element even with a Document PiP window focused', () => {
+    state.fullscreen = { name: 'fullscreen' }
+    state.inDocumentPip = true
+    state.hostDocument = fakeDocument(true)
+    expect(Toasts()).toEqual({ children: 'list', target: state.fullscreen })
+  })
+})

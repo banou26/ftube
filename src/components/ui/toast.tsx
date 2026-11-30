@@ -3,6 +3,7 @@ import { createPortal } from 'preact/compat'
 import { useEffect, useState } from 'preact/hooks'
 
 import { getFullscreenElement, subscribeFullscreen } from '../../player/fullscreen'
+import { playerHost, usePlayerSession } from '../../player/session'
 
 export type Toast = {
   id: number
@@ -133,6 +134,7 @@ export const Toasts = () => {
   const [items, setItems] = useState(toasts)
   // drawn on the full screen element while there is one, since nothing outside it shows
   const [fullscreen, setFullscreen] = useState(() => getFullscreenElement())
+  const { inDocumentPip } = usePlayerSession()
   useEffect(() => {
     listeners.add(setItems)
     setItems(toasts)
@@ -169,7 +171,10 @@ export const Toasts = () => {
       ))}
     </div>
   )
-  return fullscreen ? createPortal(list, fullscreen) : list
+  if (fullscreen) return createPortal(list, fullscreen)
+  // a toast on the page behind the Document PiP window goes unseen while that window has the focus
+  const pipDocument = inDocumentPip ? playerHost().ownerDocument : undefined
+  return pipDocument && pipDocument !== document && pipDocument.hasFocus() ? createPortal(list, pipDocument.body) : list
 }
 
 export default Toasts

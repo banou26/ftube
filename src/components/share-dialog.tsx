@@ -1,4 +1,4 @@
-import type { ComponentChildren, TargetedFocusEvent } from 'preact'
+import type { ComponentChildren, TargetedFocusEvent, TargetedMouseEvent } from 'preact'
 import type { ClipRange } from '../player/clips'
 
 import { css } from '@emotion/react'
@@ -66,8 +66,10 @@ const style = css`
     gap: 0.8rem;
   }
 
+  /* the width: WebKit counts an input's own 20 characters in the sheet's narrowest width, 3 px over a 320 px window */
   .link {
     flex: 1;
+    width: 0;
     min-width: 0;
     height: 4rem;
     padding: 0 1.2rem;
@@ -144,8 +146,9 @@ const style = css`
   ${clipEditorStyle}
 `
 
-const copy = (value: string) => {
-  const clipboard = navigator.clipboard
+// the window the sheet is in, since a write to the page's clipboard is refused while the Document PiP window has the focus
+const copy = (value: string, view: Window = window) => {
+  const clipboard = view.navigator.clipboard
   if (!clipboard) {
     showToast('Could not copy the link')
     return
@@ -502,7 +505,7 @@ export const ShareDialog = (
               : undefined}
           </div>
           <div className='embed-actions'>
-            <button type='button' className='copy' onClick={() => copy(embed)}>Copy</button>
+            <button type='button' className='copy' onClick={(event: TargetedMouseEvent<HTMLButtonElement>) => copy(embed, event.currentTarget.ownerDocument.defaultView ?? window)}>Copy</button>
           </div>
         </div>
       </Dialog>
@@ -539,7 +542,7 @@ export const ShareDialog = (
         </div>
         <div className='link-row'>
           <input className='link' readOnly value={url} aria-label='Share link' onFocus={(event: TargetedFocusEvent<HTMLInputElement>) => event.currentTarget.select()} />
-          <button type='button' className='copy' onClick={() => copy(url)}>Copy</button>
+          <button type='button' className='copy' onClick={(event: TargetedMouseEvent<HTMLButtonElement>) => copy(url, event.currentTarget.ownerDocument.defaultView ?? window)}>Copy</button>
         </div>
         {!(canClip && clipEnabled) && startAt !== undefined && startAt > 0
           ? (

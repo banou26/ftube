@@ -1163,6 +1163,8 @@ const PersistentPlayer = () => {
 
   const handlePipKeyDown = useCallback((event: KeyboardEvent) => {
     if (event.defaultPrevented || isTypingTarget(event.target)) return
+    // duck typed: an element of the PiP document is no instance of the opener's Element
+    if ((event.target as Element | null)?.closest?.('[role="dialog"]')) return
     if (event.ctrlKey || event.metaKey || event.altKey) return
     const key = event.key
     const current = getPlayerSession()

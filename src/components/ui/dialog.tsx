@@ -93,14 +93,16 @@ export const Dialog = (
 
   // a layout effect, so Escape and the focus trap are live before the dialog first paints
   useLayoutEffect(() => {
-    const previous = document.activeElement as HTMLElement | null
     const panel = panelRef.current
+    // the panel's own document, which is the Document PiP window's for a dialog portalled there
+    const doc = panel?.ownerDocument ?? document
+    const previous = doc.activeElement as HTMLElement | null
     // Not `first?.focus() ?? panel?.focus()`: focus() returns undefined, so `??` always evaluated its right side too
     const first = panel?.querySelector<HTMLElement>(FOCUSABLE)
     if (first) first.focus()
     else panel?.focus()
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    const previousOverflow = doc.body.style.overflow
+    doc.body.style.overflow = 'hidden'
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation()
@@ -112,7 +114,7 @@ export const Dialog = (
       if (focusable.length === 0) return
       const first = focusable[0]!
       const last = focusable[focusable.length - 1]!
-      const active = document.activeElement
+      const active = doc.activeElement
       if (event.shiftKey && (active === first || active === panel)) {
         event.preventDefault()
         last.focus()
@@ -121,10 +123,10 @@ export const Dialog = (
         first.focus()
       }
     }
-    document.addEventListener('keydown', onKeyDown)
+    doc.addEventListener('keydown', onKeyDown)
     return () => {
-      document.removeEventListener('keydown', onKeyDown)
-      document.body.style.overflow = previousOverflow
+      doc.removeEventListener('keydown', onKeyDown)
+      doc.body.style.overflow = previousOverflow
       previous?.focus()
     }
   }, [onEscape])
