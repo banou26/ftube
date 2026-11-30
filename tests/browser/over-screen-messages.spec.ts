@@ -450,9 +450,18 @@ test('organizes Over-screen settings into collapsible sections with sticky foote
   const filtersSection = panel.locator('details.over-screen-section').filter({ hasText: 'Which messages appear' })
   const appearanceSection = panel.locator('details.over-screen-section').filter({ hasText: 'Appearance' })
   const animationSection = panel.locator('details.over-screen-section').filter({ hasText: 'Animation' })
+  const layoutSection = panel.locator('details.over-screen-section').filter({ hasText: 'On-screen layout' })
+  await expect(panel.locator('details.over-screen-section > summary'))
+    .toHaveText(['Which messages appear', 'Appearance', 'Animation', 'On-screen layout'])
   await expect(filtersSection).toHaveAttribute('open', '')
   await expect(appearanceSection).toHaveAttribute('open', '')
   await expect(animationSection).toHaveAttribute('open', '')
+  await expect(layoutSection).toHaveAttribute('open', '')
+  await expect(layoutSection.getByRole('group', { name: 'Vertical position', exact: true })).toBeVisible()
+  await expect(layoutSection.getByRole('group', { name: 'Horizontal alignment', exact: true })).toBeVisible()
+  await expect(layoutSection.getByLabel('Keep clear of subtitles', { exact: true })).toBeVisible()
+  await expect(appearanceSection.getByRole('group', { name: 'Vertical position', exact: true })).toHaveCount(0)
+  await expect(animationSection).toContainText(/ALL CAPS, questions, and exclamations/)
 
   // Collapsing and reopening a section works cleanly while footer actions stay visible.
   await filtersSection.locator('> summary').click()

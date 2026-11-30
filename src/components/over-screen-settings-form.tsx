@@ -495,52 +495,6 @@ export const OverScreenSettingsForm = ({
         <div className='over-screen-section-body'>
           <div className='over-screen-row'>
             <span className='over-screen-label'>
-              <b>Message position</b>
-            </span>
-            <div className='over-screen-pos-controls'>
-              <div className='over-screen-seg' role='group' aria-label='Vertical position'>
-                {OVERLAY_VERTICAL_POSITIONS.map((option) => (
-                  <button
-                    key={option.value}
-                    type='button'
-                    className={settings.verticalPosition === option.value ? 'over-screen-seg-btn active' : 'over-screen-seg-btn'}
-                    aria-pressed={settings.verticalPosition === option.value}
-                    onClick={() => onUpdate({ verticalPosition: option.value as OverlayVerticalPosition })}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-              <div className='over-screen-seg' role='group' aria-label='Horizontal alignment'>
-                {OVERLAY_HORIZONTAL_ALIGNS.map((option) => (
-                  <button
-                    key={option.value}
-                    type='button'
-                    className={settings.horizontalAlign === option.value ? 'over-screen-seg-btn active' : 'over-screen-seg-btn'}
-                    aria-pressed={settings.horizontalAlign === option.value}
-                    onClick={() => onUpdate({ horizontalAlign: option.value as OverlayHorizontalAlign })}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-          <label className='over-screen-check'>
-            <span className='over-screen-label'>
-              <b>Keep clear of subtitles</b>
-              <small>Reserves lower subtitle area for bottom placement</small>
-            </span>
-            <input
-              type='checkbox'
-              aria-label='Keep clear of subtitles'
-              checked={settings.keepClearOfSubtitles}
-              onChange={(event: TargetedEvent<HTMLInputElement>) =>
-                onUpdate({ keepClearOfSubtitles: event.currentTarget.checked })}
-            />
-          </label>
-          <div className='over-screen-row'>
-            <span className='over-screen-label'>
               <b>Font</b>
             </span>
             <PreviewSelect
@@ -698,7 +652,7 @@ export const OverScreenSettingsForm = ({
           <label className='over-screen-check'>
             <span className='over-screen-label'>
               <b>Style by message type</b>
-              <small>Set a separate animation for certain messages</small>
+              <small>Separate color and animation for ALL CAPS, questions, and exclamations</small>
             </span>
             <input
               type='checkbox'
@@ -741,6 +695,60 @@ export const OverScreenSettingsForm = ({
               checked={settings.emojiOnlyEnlarged}
               onChange={(event: TargetedEvent<HTMLInputElement>) =>
                 onUpdate({ emojiOnlyEnlarged: event.currentTarget.checked })}
+            />
+          </label>
+        </div>
+      </details>
+
+      <details className='over-screen-section' open>
+        <summary>
+          <span>On-screen layout</span>
+        </summary>
+        <div className='over-screen-section-body'>
+          <div className='over-screen-row'>
+            <span className='over-screen-label'>
+              <b>Message position</b>
+            </span>
+            <div className='over-screen-pos-controls'>
+              <div className='over-screen-seg' role='group' aria-label='Vertical position'>
+                {OVERLAY_VERTICAL_POSITIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type='button'
+                    className={settings.verticalPosition === option.value ? 'over-screen-seg-btn active' : 'over-screen-seg-btn'}
+                    aria-pressed={settings.verticalPosition === option.value}
+                    onClick={() => onUpdate({ verticalPosition: option.value as OverlayVerticalPosition })}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              <div className='over-screen-seg' role='group' aria-label='Horizontal alignment'>
+                {OVERLAY_HORIZONTAL_ALIGNS.map((option) => (
+                  <button
+                    key={option.value}
+                    type='button'
+                    className={settings.horizontalAlign === option.value ? 'over-screen-seg-btn active' : 'over-screen-seg-btn'}
+                    aria-pressed={settings.horizontalAlign === option.value}
+                    onClick={() => onUpdate({ horizontalAlign: option.value as OverlayHorizontalAlign })}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          <label className='over-screen-check'>
+            <span className='over-screen-label'>
+              <b>Keep clear of subtitles</b>
+              <small>Reserves lower subtitle area for bottom placement</small>
+            </span>
+            <input
+              type='checkbox'
+              aria-label='Keep clear of subtitles'
+              checked={settings.keepClearOfSubtitles}
+              onChange={(event: TargetedEvent<HTMLInputElement>) =>
+                onUpdate({ keepClearOfSubtitles: event.currentTarget.checked })}
             />
           </label>
         </div>
