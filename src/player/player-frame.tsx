@@ -22,6 +22,8 @@ export type FrameDetails = {
   list?: string
   title?: string
   likeStatus?: LikeStatus | null
+  /** The like count as YouTube writes it, which the Shorts miniplayer's Like shows. */
+  likeCountText?: string | null
   commentsHidden: boolean
   commentCountText?: string | null
   /** The related list, the current video left out: the grid shows its first 12, as youtube.com's does. */

@@ -2,13 +2,16 @@ import type { TargetedKeyboardEvent, TargetedMouseEvent, TargetedPointerEvent } 
 import type { PlayerState } from './use-player-state'
 
 import { css } from '@emotion/react'
-import { Captions, CaptionsOff, ChevronDown, ChevronUp, Pause, PictureInPicture2, Play, X } from 'lucide-react'
+import { Captions, CaptionsOff, ChevronDown, ChevronUp, Pause, PictureInPicture2, Play, Share2, X } from 'lucide-react'
+import { createPortal } from 'preact/compat'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 
+import { RateGlyph, useRateVideo } from '../components/rate-video'
 import { captionControlCopy } from '../frame/captions'
 import { useSetting } from '../settings'
 import { clock } from './controls'
 import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from './pip'
+import { useFrame } from './player-frame'
 import { SeekKnob } from './seek-knob'
 import { closePlayer } from './session'
 import { VolumeControl } from './volume-control'
@@ -100,11 +103,42 @@ const style = css`
     pointer-events: none;
   }
 
+  /* in the top row it needs about 272 px: up to 118 px on the left, and the right-hand group from 154 px short of the edge */
+  .short-actions {
+    position: absolute;
+    top: 0;
+    left: 4rem;
+    display: flex;
+    align-items: center;
+    gap: 0.2rem;
+    height: 4rem;
+    pointer-events: none;
+  }
+
+  @container player (max-width: 279px) {
+    .short-actions {
+      top: 4rem;
+      left: 0;
+      flex-direction: column;
+      height: auto;
+    }
+  }
+
   .top-btn {
     width: 3.6rem;
     height: 3.6rem;
     border-radius: 50%;
     transition: background 0.15s ease;
+  }
+
+  .top-btn.like {
+    width: 4rem;
+    height: 4rem;
+    border-radius: 1.2rem;
+    font-size: 1rem;
+    font-weight: 500;
+    line-height: 1.2rem;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
   }
 
   .top-btn:hover {
@@ -410,6 +444,67 @@ const cornerStyle = css`
   }
 `
 
+type ShareModule = typeof import('../components/share-dialog')
+
+// the sheet's code is fetched on the first press, so none of it weighs on the entry
+let shareCode: Promise<ShareModule> | undefined
+
+/** The Shorts miniplayer's Like and Share, for the video its frame shows. Share's sheet opens in the button's window. */
+const ShortActions = ({ inDocumentPip }: { inDocumentPip: boolean }) => {
+  const details = useFrame()?.details
+  const { rate, rating, presses, burst } = useRateVideo(details?.videoId ?? '', details?.likeStatus)
+  const [sheet, setSheet] = useState<{ Sheet: ShareModule['ShareDialog'], body: HTMLElement }>()
+
+  // the sheet is drawn in the window the button was in, so a move into or out of Document PiP would strand it
+  useEffect(() => {
+    setSheet(undefined)
+  }, [inDocumentPip])
+
+  if (!details) return null
+  const liked = details.likeStatus === 'LIKE'
+
+  const share = (event: TargetedMouseEvent<HTMLButtonElement>) => {
+    const button = event.currentTarget
+    // WebKit leaves a clicked button unfocused, and the sheet gives the focus back to what had it
+    button.focus()
+    shareCode ??= import('../components/share-dialog')
+    shareCode.then(
+      (module) => {
+        if (button.isConnected) setSheet({ Sheet: module.ShareDialog, body: button.ownerDocument.body })
+      },
+      () => {
+        shareCode = undefined
+      },
+    )
+  }
+
+  return (
+    <div className='short-actions'>
+      <button
+        type='button'
+        className='top-btn like'
+        aria-label='Like'
+        aria-pressed={liked}
+        title={liked ? 'Unlike' : 'I like this'}
+        disabled={rating}
+        onClick={() => rate('LIKE')}
+      >
+        <RateGlyph status='LIKE' size={20} on={liked} presses={presses('LIKE')} burst={burst('LIKE')} />
+        {details.likeCountText ? <span>{details.likeCountText}</span> : undefined}
+      </button>
+      <button type='button' className='top-btn' aria-label='Share' aria-haspopup='dialog' title='Share' onClick={share}>
+        <Share2 size={20} strokeWidth={2} />
+      </button>
+      {sheet
+        ? createPortal(
+          <sheet.Sheet videoId={details.videoId} title={details.title} short onClose={() => setSheet(undefined)} />,
+          sheet.body,
+        )
+        : undefined}
+    </div>
+  )
+}
+
 const ExpandIcon = () => (
   <svg width='24' height='24' viewBox='0 0 24 24' aria-hidden='true' fill='none' stroke='currentColor' strokeWidth='2' strokeLinecap='round' strokeLinejoin='round'>
     <path d='M22 11V5a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h9' />
@@ -443,8 +538,8 @@ export const MiniplayerCorners = ({
 
 /**
  * The docked player's own controls, drawn over the video in place of the player bar. `video` is left out while the
- * video cannot play, which leaves Expand and Close (and Shorts nav/autoplay/captions/PiP when in Shorts mode); at the
- * end of the video the end screen has the middle of it.
+ * video cannot play, which leaves Expand and Close (and Shorts Like, Share, nav/autoplay/captions/PiP when in Shorts
+ * mode); at the end of the video the end screen has the middle of it. Like and Share read the video from `useFrame()`.
  */
 export const MiniplayerControls = ({
   video,
@@ -677,6 +772,7 @@ export const MiniplayerControls = ({
         <button type='button' className='expand' aria-label='Expand' aria-keyshortcuts='i' onClick={onExpand}>
           <ExpandIcon />
         </button>
+        {isShort ? <ShortActions inDocumentPip={inDocumentPip} /> : undefined}
         {isShort
           ? (
             <div className='top-actions'>

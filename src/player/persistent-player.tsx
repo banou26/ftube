@@ -1569,6 +1569,7 @@ const PersistentPlayer = () => {
                   list: session.list,
                   title: watch?.title ?? session.title,
                   likeStatus: watch?.likeStatus,
+                  likeCountText: watch?.likeCountText,
                   commentsHidden: watch?.commentsHidden === true,
                   commentCountText: watch?.commentCountText,
                   videos: suggestions,
