@@ -49,6 +49,59 @@ const pickMenuOption = async (
   await expect(listbox).toHaveCount(0)
 }
 
+type OverlayRect = { id: string, left: number, top: number, right: number, bottom: number }
+
+// Layout boxes, which ignore the animations' transforms, of the messages not waiting hidden for room.
+const visibleOverlayRects = (overlay: import('@playwright/test').Locator): Promise<OverlayRect[]> =>
+  overlay.locator('[data-overlay-item]').evaluateAll((els) =>
+    els.filter((el) => getComputedStyle(el).visibility !== 'hidden').map((el) => {
+      const node = el as HTMLElement
+      return {
+        id: node.getAttribute('data-overlay-item') ?? '',
+        left: node.offsetLeft,
+        top: node.offsetTop,
+        right: node.offsetLeft + node.offsetWidth,
+        bottom: node.offsetTop + node.offsetHeight,
+      }
+    }))
+
+const expectNoOverlap = (rects: OverlayRect[]) => {
+  for (let i = 0; i < rects.length; i += 1) {
+    for (let j = i + 1; j < rects.length; j += 1) {
+      const a = rects[i]!
+      const b = rects[j]!
+      const overlaps = a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+      expect(overlaps, `${a.id} covers ${b.id}`).toBe(false)
+    }
+  }
+}
+
+// Every item the harness pushes in one page answers one poll, so each becomes its own overlay event.
+const pushMessages = (page: import('@playwright/test').Page, messages: { id: string, text: string }[]) =>
+  page.evaluate((list) => {
+    for (const { id, text } of list) {
+      window.__liveChatHarness?.pushPage({
+        items: [{ id, kind: 'TEXT', text, runs: [{ text }], author: { id: `UC-${id}`, name: id, handle: `@${id}` } }],
+      })
+    }
+  }, messages)
+
+const BUSY_SETTINGS = {
+  enabled: true,
+  slowModeMs: 0,
+  displayTimeMode: 'manual',
+  displayTimeSec: 15,
+  textAnimation: 'none',
+  capsAnimation: 'none',
+  questionAnimation: 'none',
+  exclamationAnimation: 'none',
+  emojiAnimation: 'none',
+  fontSizePx: 16,
+  showAvatar: false,
+  showAuthor: false,
+  horizontalAlign: 'center',
+}
+
 test('projects incremental chat and emoji-only messages over the screen with customizable settings and moderation cleanup', async ({ page }) => {
   const harness = await mountHarness(page)
   const chat = harness.getByRole('region', { name: 'Live chat' })
@@ -943,10 +996,9 @@ test('positions overlay messages across top/bottom and left/center/right, avoids
   const topLeftBox = await sampleItem.boundingBox()
   expect(topLeftBox).not.toBeNull()
 
-  // Preview items spread across distinct coordinates and avoid identical stacking between first and last sample.
-  const emojiItemBox = await overlay.locator('[data-overlay-item="preview-emoji"]').boundingBox()
-  expect(emojiItemBox).not.toBeNull()
-  expect(Math.hypot(emojiItemBox!.x - topLeftBox!.x, emojiItemBox!.y - topLeftBox!.y)).toBeGreaterThan(20)
+  // The preview samples never cover each other: the ones the zone has no room for wait hidden.
+  await expect(sampleItem).toBeVisible()
+  expectNoOverlap(await visibleOverlayRects(overlay))
 
   // Toggling Keep clear of subtitles has no effect on Top placement.
   await subtitleToggle.uncheck()
@@ -1013,7 +1065,7 @@ test('positions overlay messages across top/bottom and left/center/right, avoids
     expect(panelMetrics.scrollWidth).toBeLessThanOrEqual(panelMetrics.clientWidth + 2)
   }
 
-  // Pushing 25 live messages with Left alignment keeps the 25th message aligned left rather than drifting right.
+  // Pushing 25 live messages with Left alignment keeps every message shown aligned left rather than drifting right.
   await page.setViewportSize({ width: 1280, height: 800 })
   await stage.scrollIntoViewIfNeeded()
   await panel.getByRole('button', { name: 'Stop preview', exact: true }).click()
@@ -1039,13 +1091,15 @@ test('positions overlay messages across top/bottom and left/center/right, avoids
     }
   })
 
-  const lastMsg = overlay.locator('[data-overlay-item="high-lane-msg-25"]')
-  await expect(lastMsg).toBeVisible()
+  // The zone holds only a few of them, so the rest are skipped; let the last event and its layout pass settle.
+  await expect(chat.locator('.log')).toContainText('Msg 25')
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0)))))
   const desktopStageBox = await stage.boundingBox()
-  const lastMsgBox = await lastMsg.boundingBox()
   expect(desktopStageBox).not.toBeNull()
-  expect(lastMsgBox).not.toBeNull()
-  expect(lastMsgBox!.x).toBeLessThan(desktopStageBox!.x + desktopStageBox!.width / 2)
+  const shownLefts = await overlay.locator('[data-overlay-item]').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().left))
+  expect(shownLefts.length).toBeGreaterThan(0)
+  for (const left of shownLefts) expect(left).toBeLessThan(desktopStageBox!.x + desktopStageBox!.width / 2)
+  expectNoOverlap(await visibleOverlayRects(overlay))
 })
 
 test('keeps long messages whole on a wide player, and keeps alignment and a still fade under reduced motion', async ({ page }) => {
@@ -1075,6 +1129,7 @@ test('keeps long messages whole on a wide player, and keeps alignment and a stil
   await pickMenuOption(page, panel, 'Text animation', 'Pop in')
   await expect(longItem).toHaveAttribute('data-overlay-animation', 'pop')
   expect(await isClipped(), 'a long Pop in message is cut off').toBe(false)
+  expectNoOverlap(await visibleOverlayRects(overlay))
   await expect(async () => {
     const box = await longItem.boundingBox()
     expect(box!.x).toBeGreaterThanOrEqual(stageBox!.x - 1)
@@ -1132,26 +1187,30 @@ test('keeps long messages whole on a wide player, and keeps alignment and a stil
     expect(overlaps, 'the wrapped message covers the next lane').toBe(false)
   }).toPass()
 
-  // A message on screen keeps its place when a taller one arrives (here past what the zone holds).
+  // A message taller than the zone has no spot, so it is skipped instead of covering the others, which keep their
+  // place, also when the message above them is removed.
   const nextBefore = await rectOf('next-live')
   await page.evaluate(() => {
-    const tallText = 'quick question for chat: is the speedrun category for this game any percent or one hundred percent these days'
+    const tallText = 'quick question for chat: is the speedrun category for this game any percent or one hundred percent these days '.repeat(4)
     window.__liveChatHarness?.pushPage({
       items: [{ id: 'tall-live', kind: 'TEXT', text: tallText, runs: [{ text: tallText }], author: { id: 'UCtall', name: 'Runner', handle: '@runner' } }],
     })
+    window.__liveChatHarness?.pushPage({
+      items: [{ id: 'after-tall', kind: 'TEXT', text: 'ok', runs: [{ text: 'ok' }], author: { id: 'UCok', name: 'Viewer', handle: '@viewer' } }],
+      removedIds: ['wrapped-live'],
+    })
   })
-  await expect(overlay.locator('[data-overlay-item="tall-live"]')).toBeAttached()
-  expect(await rectOf('next-live'), 'a message on screen moved').toEqual(nextBefore)
-  // ...and when the message above it is removed.
-  await page.evaluate(() => window.__liveChatHarness?.pushPage({ items: [], removedIds: ['wrapped-live'] }))
+  await expect(overlay.locator('[data-overlay-item="after-tall"]')).toBeVisible()
   await expect(overlay.locator('[data-overlay-item="wrapped-live"]')).toHaveCount(0)
-  expect(await rectOf('next-live'), 'a message on screen moved up').toEqual(nextBefore)
+  await expect(overlay.locator('[data-overlay-item="tall-live"]')).toHaveCount(0)
+  expect(await rectOf('next-live'), 'a message on screen moved').toEqual(nextBefore)
 
-  // A long emoji-only row wraps inside its box instead of spilling past it.
+  // A long emoji-only row wraps inside its box instead of spilling past it (the messages before it make room).
   await page.evaluate(() => {
     const emojiRow = '🔥'.repeat(40)
     window.__liveChatHarness?.pushPage({
       items: [{ id: 'emoji-row', kind: 'TEXT', text: emojiRow, runs: [{ text: emojiRow }], author: { id: 'UCemoji', name: 'Hype', handle: '@hype' } }],
+      removedIds: ['next-live', 'after-tall'],
     })
   })
   const emojiRow = overlay.locator('[data-overlay-item="emoji-row"]')
@@ -1161,6 +1220,7 @@ test('keeps long messages whole on a wide player, and keeps alignment and a stil
   // A live message under reduced motion only fades: its keyframes change opacity and never move it.
   await page.evaluate(() => {
     window.__liveChatHarness?.pushPage({
+      removedIds: ['emoji-row'],
       items: [
         {
           id: 'still-live',
@@ -1192,4 +1252,83 @@ test('keeps long messages whole on a wide player, and keeps alignment and a stil
   expect(keyframes).not.toContain('missing keyframes')
   expect(keyframes).toContain('opacity')
   expect(keyframes).not.toContain('transform')
+})
+
+test('keeps each message for its whole display time and never over another in a busy chat', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await mountHarness(page, BUSY_SETTINGS, { withPlayerStage: true, wideStage: true })
+  const overlay = page.locator('[data-over-screen-overlay="true"]')
+  await expect(overlay).toHaveAttribute('data-overlay-anchored', 'true')
+
+  // More messages than the old cap of 16, all of which fit the zone: the first stays for its display time.
+  await pushMessages(page, Array.from({ length: 17 }, (_, index) => ({ id: `busy-${index + 1}`, text: `m${index + 1}` })))
+  await expect(overlay.locator('[data-overlay-item="busy-17"]')).toBeVisible()
+  await expect(overlay.locator('[data-overlay-item="busy-1"]')).toBeVisible()
+
+  // Past what the zone holds, newcomers are skipped, and moderation still removes a message on screen.
+  const longText = 'so many messages are coming in at once right now that the zone cannot hold them all '.repeat(4)
+  await pushMessages(page, [
+    ...Array.from({ length: 10 }, (_, index) => ({ id: `busy-long-${index + 1}`, text: longText })),
+    ...Array.from({ length: 10 }, (_, index) => ({ id: `busy-more-${index + 1}`, text: `more ${index + 1}` })),
+  ])
+  await page.evaluate(() => window.__liveChatHarness?.pushPage({
+    items: [{ id: 'busy-sentinel', kind: 'TEXT', text: 'ok', runs: [{ text: 'ok' }], author: { id: 'UC-sentinel', name: 'Sentinel', handle: '@sentinel' } }],
+    removedIds: ['busy-2'],
+  }))
+  await expect(overlay.locator('[data-overlay-item="busy-sentinel"]')).toBeVisible()
+  const hidden = await overlay.locator('[data-overlay-item]').evaluateAll((els) =>
+    els.filter((el) => getComputedStyle(el).visibility === 'hidden').map((el) => el.getAttribute('data-overlay-item')))
+  expect(hidden, 'a skipped newcomer is left on the page').toEqual([])
+  expectNoOverlap(await visibleOverlayRects(overlay))
+  await expect(overlay.locator('[data-overlay-item="busy-1"]')).toBeVisible()
+  await expect(overlay.locator('[data-overlay-item="busy-2"]')).toHaveCount(0)
+})
+
+test('a message skipped for room does not take the interval slot', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await mountHarness(page, {
+    ...BUSY_SETTINGS,
+    slowModeMs: 500,
+    fontSizePx: 28,
+    showAvatar: true,
+    showAuthor: true,
+  }, { withPlayerStage: true, wideStage: true })
+  const overlay = page.locator('[data-over-screen-overlay="true"]')
+  await expect(overlay).toHaveAttribute('data-overlay-anchored', 'true')
+
+  const fillText = 'this one message is long enough to fill the whole top zone of the player on its own, '.repeat(7)
+  await pushMessages(page, [{ id: 'fills-zone', text: fillText }])
+  await expect(overlay.locator('[data-overlay-item="fills-zone"]')).toBeVisible()
+  // Only a lower bound: the next message must be past the interval after the first one.
+  await page.waitForTimeout(600)
+
+  await pushMessages(page, [{ id: 'no-room', text: 'no room' }])
+  await page.evaluate(() => window.__liveChatHarness?.pushPage({
+    items: [{ id: 'after-room', kind: 'TEXT', text: 'room again', runs: [{ text: 'room again' }], author: { id: 'UC-after', name: 'After', handle: '@after' } }],
+    removedIds: ['fills-zone'],
+  }))
+  await expect(overlay.locator('[data-overlay-item="after-room"]')).toBeVisible()
+  await expect(overlay.locator('[data-overlay-item="no-room"]')).toHaveCount(0)
+})
+
+test('what no longer fits a smaller player waits hidden and comes back', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await mountHarness(page, BUSY_SETTINGS, { withPlayerStage: true, wideStage: true })
+  const stage = page.locator('[data-player-surface]')
+  const overlay = page.locator('[data-over-screen-overlay="true"]')
+  await expect(overlay).toHaveAttribute('data-overlay-anchored', 'true')
+  const items = overlay.locator('[data-overlay-item]')
+
+  await pushMessages(page, Array.from({ length: 15 }, (_, index) => ({ id: `fit-${index + 1}`, text: `m${index + 1}` })))
+  await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBe(15)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await stage.scrollIntoViewIfNeeded()
+  await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBeLessThan(15)
+  await expect(items).toHaveCount(15)
+  expectNoOverlap(await visibleOverlayRects(overlay))
+
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBe(15)
+  expectNoOverlap(await visibleOverlayRects(overlay))
 })

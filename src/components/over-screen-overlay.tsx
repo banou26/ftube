@@ -412,13 +412,15 @@ type ActiveOverlayItem = {
   text: string
   runs: ChatRow['runs']
   classified: ClassifiedChatMessage
-  laneIndex: number
+  sampleIndex: number
   animation: ReturnType<typeof resolveOverlayAnimation>
   durationMs: number
   isPreview: boolean
   /** The last viewer !command time and the spawn time, so turning a filter on later judges the message as it arrived. */
   commandAtMs?: number
   spawnedAtMs?: number
+  /** The interval slot before this one took it, given back when the message is skipped for room. */
+  previousSpawnAtMs?: number
 }
 
 type StageRect = {
@@ -486,6 +488,9 @@ const LIVE_CHAT_PREVIEW_SAMPLES: ChatRow[] = [
   makePreviewRow('preview-emoji', '🔥👏🚀', 'preview-8', 'lunarloop', '@lunarloop'),
 ]
 
+// More than any zone holds (12 rows of at most 3 columns), so a newcomer past it is skipped before it renders.
+const MAX_LIVE_ITEMS = 40
+
 const isCaptionWithinStage = (
   captionWindow: Element | undefined,
   stageTop: number,
@@ -541,7 +546,7 @@ const buildItemFromRow = (
   row: ChatRow,
   settings: OverScreenSettings,
   key: number,
-  laneIndex: number,
+  sampleIndex: number,
   isPreview: boolean,
 ): ActiveOverlayItem => {
   const classified = classifyChatMessage(row.text, row.runs)
@@ -559,14 +564,18 @@ const buildItemFromRow = (
     text: row.text,
     runs: row.runs,
     classified,
-    laneIndex,
+    sampleIndex,
     animation,
     durationMs,
     isPreview,
   }
 }
 
-/** Portaled non-interactive overlay projecting live chat messages across the player stage/screen, or contained inside a player surface. */
+/**
+ * Portaled non-interactive overlay projecting live chat messages across the player stage/screen, or contained inside a player surface.
+ * Each message shows for its whole display time and never over another: a newcomer with no free spot is skipped, and one
+ * that loses its spot to a smaller player waits hidden for room.
+ */
 export const OverScreenOverlay = (
   {
     settings,
@@ -604,6 +613,7 @@ export const OverScreenOverlay = (
   const overlayRef = useRef<HTMLDivElement>(null)
   const itemElsRef = useRef<Map<number, HTMLDivElement>>(new Map())
   const placedRef = useRef<Map<number, OverlayPlacedRect>>(new Map())
+  const shownRef = useRef<Set<number>>(new Set())
   const placedLayoutRef = useRef('')
   const stableBroadcaster = useMemo<OverScreenBroadcaster | undefined>(
     () => (broadcaster?.id || broadcaster?.name || broadcaster?.handle
@@ -639,6 +649,15 @@ export const OverScreenOverlay = (
     setLiveItems([])
   }
 
+  const removeLiveItems = (drop: (entry: ActiveOverlayItem) => boolean) => {
+    setTrackedLiveItems((current) => current.filter((entry) => {
+      if (!drop(entry)) return true
+      clearTimeout(timersRef.current.get(entry.key))
+      timersRef.current.delete(entry.key)
+      return false
+    }))
+  }
+
   useEffect(() => {
     if (contained) return
     const syncPortal = () => {
@@ -667,24 +686,6 @@ export const OverScreenOverlay = (
     }
   }, [settings.enabled, paused])
 
-  const appendItems = (spawned: ActiveOverlayItem[]) => {
-    if (spawned.length === 0) return
-    setTrackedLiveItems((current) => {
-      const combined = [...current, ...spawned]
-      const excess = combined.length - settingsRef.current.maxOnScreen
-      if (excess <= 0) return combined
-      const evicted = combined.slice(0, excess)
-      for (const dropped of evicted) {
-        const timer = timersRef.current.get(dropped.key)
-        if (timer !== undefined) {
-          clearTimeout(timer)
-          timersRef.current.delete(dropped.key)
-        }
-      }
-      return combined.slice(excess)
-    })
-  }
-
   useEffect(() => {
     if (!event || event.seq === lastEventSeqRef.current) return
     lastEventSeqRef.current = event.seq
@@ -692,20 +693,8 @@ export const OverScreenOverlay = (
     if (event.removedIds.length > 0 || event.removedAuthorIds.length > 0) {
       const removedIds = new Set(event.removedIds)
       const removedAuthors = new Set(event.removedAuthorIds)
-      setTrackedLiveItems((current) =>
-        current.filter((entry) => {
-          const drop = removedIds.has(entry.messageId)
-            || (entry.authorId !== undefined && removedAuthors.has(entry.authorId))
-          if (drop) {
-            const timer = timersRef.current.get(entry.key)
-            if (timer !== undefined) {
-              clearTimeout(timer)
-              timersRef.current.delete(entry.key)
-            }
-          }
-          return !drop
-        }),
-      )
+      removeLiveItems((entry) =>
+        removedIds.has(entry.messageId) || (entry.authorId !== undefined && removedAuthors.has(entry.authorId)))
     }
 
     const activeSettings = settingsRef.current
@@ -713,7 +702,6 @@ export const OverScreenOverlay = (
 
     const isLiveChat = sourceRef.current === 'live-chat'
     const applyFilters = isLiveChat || sourceRef.current === 'party'
-    const usedLanes = new Set(liveItemsRef.current.map((entry) => entry.laneIndex))
     const spawned: ActiveOverlayItem[] = []
     for (const row of event.items) {
       const now = Date.now()
@@ -729,25 +717,24 @@ export const OverScreenOverlay = (
         })
         if (!filterResult.accepted) continue
       }
+      if (liveItemsRef.current.length + spawned.length >= MAX_LIVE_ITEMS) continue
       if (!shouldAcceptOverlayMessage(lastSpawnAtRef.current, now, activeSettings.slowModeMs)) {
         continue
       }
+      const previousSpawnAtMs = lastSpawnAtRef.current
       lastSpawnAtRef.current = now
       const key = ++itemSeqRef.current
-      let laneIndex = 0
-      while (usedLanes.has(laneIndex)) laneIndex += 1
-      usedLanes.add(laneIndex)
-      const item = { ...buildItemFromRow(row, activeSettings, key, laneIndex, false), commandAtMs: lastCommandAtRef.current, spawnedAtMs: now }
+      const item = {
+        ...buildItemFromRow(row, activeSettings, key, 0, false),
+        commandAtMs: lastCommandAtRef.current,
+        spawnedAtMs: now,
+        previousSpawnAtMs,
+      }
       spawned.push(item)
-
-      const timer = setTimeout(() => {
-        timersRef.current.delete(key)
-        setTrackedLiveItems((current) => current.filter((entry) => entry.key !== key))
-      }, item.durationMs)
-      timersRef.current.set(key, timer)
+      timersRef.current.set(key, setTimeout(() => removeLiveItems((entry) => entry.key === key), item.durationMs))
     }
 
-    appendItems(spawned)
+    if (spawned.length > 0) setTrackedLiveItems((current) => [...current, ...spawned])
   }, [event])
 
   const livePreviewItems = useMemo(() => {
@@ -933,13 +920,17 @@ export const OverScreenOverlay = (
         settings.keepClearOfSubtitles,
       ].join('|')
       const placed = placedRef.current
+      const shown = shownRef.current
       if (placedLayoutRef.current !== signature) {
         placed.clear()
         placedLayoutRef.current = signature
       }
-      const shownKeys = new Set(items.map((item) => item.key))
+      const itemKeys = new Set(items.map((item) => item.key))
       for (const key of placed.keys()) {
-        if (!shownKeys.has(key)) placed.delete(key)
+        if (!itemKeys.has(key)) placed.delete(key)
+      }
+      for (const key of shown) {
+        if (!itemKeys.has(key)) shown.delete(key)
       }
 
       // Reset and measure every new message first, then place them, so the layout is read once.
@@ -958,6 +949,8 @@ export const OverScreenOverlay = (
         return [{ item, el, isScroll }]
       }).map((entry) => ({ ...entry, width: entry.el.offsetWidth, height: entry.el.offsetHeight }))
 
+      const previewShown = items.some((item) => item.isPreview)
+      const dropped: ActiveOverlayItem[] = []
       for (const { item, el, isScroll, width, height } of fresh) {
         const position = chooseOverlayPlacement(
           (laneIndex) => computeOverlayItemRect({
@@ -973,11 +966,29 @@ export const OverScreenOverlay = (
             isScroll,
           }),
           placed.values(),
-          item.laneIndex,
         )
+        // Nothing is drawn over another message: a newcomer with no free spot leaves before paint, while a message
+        // already shown (the player got smaller), a preview sample, or a message held back by the preview's samples
+        // waits hidden for room.
+        if (!position) {
+          el.style.visibility = 'hidden'
+          if (!previewShown && !shown.has(item.key)) dropped.push(item)
+          continue
+        }
         placed.set(item.key, position)
+        shown.add(item.key)
+        el.style.visibility = ''
         el.style.left = `${position.leftPx}px`
         el.style.top = `${position.topPx}px`
+      }
+
+      if (dropped.length > 0) {
+        // A dropped newcomer never reached the screen, so it gives back its Minimum time between messages slot.
+        for (const item of [...dropped].reverse()) {
+          if (lastSpawnAtRef.current === item.spawnedAtMs) lastSpawnAtRef.current = item.previousSpawnAtMs
+        }
+        const droppedKeys = new Set(dropped.map((item) => item.key))
+        removeLiveItems((entry) => droppedKeys.has(entry.key))
       }
     }
 
@@ -1061,7 +1072,7 @@ export const OverScreenOverlay = (
               fontSize: `${sizePx}px`,
               animationDuration: `${item.durationMs}ms`,
               ...(item.isPreview && layoutAnimation === 'scroll'
-                ? { animationDelay: `-${Math.round(item.durationMs * (0.14 + ((item.laneIndex % 6) / 6) * 0.56))}ms` }
+                ? { animationDelay: `-${Math.round(item.durationMs * (0.14 + ((item.sampleIndex % 6) / 6) * 0.56))}ms` }
                 : {}),
             }}
           >

@@ -38,7 +38,6 @@ export type OverScreenSettings = {
   emojiOnlyEnlarged: boolean
   styleByType: boolean
   slowModeMs: number
-  maxOnScreen: number
   hideViewerMentions: boolean
   hideBotReplies: boolean
   maxWords: number | null
@@ -126,7 +125,6 @@ export const DEFAULT_OVER_SCREEN_SETTINGS: OverScreenSettings = {
   emojiOnlyEnlarged: true,
   styleByType: true,
   slowModeMs: 0,
-  maxOnScreen: 16,
   hideViewerMentions: false,
   hideBotReplies: false,
   maxWords: null,
@@ -205,7 +203,6 @@ export const coerceOverScreenSettings = (
       : DEFAULT_OVER_SCREEN_SETTINGS.emojiOnlyEnlarged,
     styleByType: typeof raw.styleByType === 'boolean' ? raw.styleByType : DEFAULT_OVER_SCREEN_SETTINGS.styleByType,
     slowModeMs: clampNumber(raw.slowModeMs, DEFAULT_OVER_SCREEN_SETTINGS.slowModeMs, 0, 5_000),
-    maxOnScreen: clampNumber(raw.maxOnScreen, DEFAULT_OVER_SCREEN_SETTINGS.maxOnScreen, 1, 40),
     hideViewerMentions: typeof raw.hideViewerMentions === 'boolean'
       ? raw.hideViewerMentions
       : DEFAULT_OVER_SCREEN_SETTINGS.hideViewerMentions,
@@ -833,16 +830,15 @@ const overlapsOverlayRect = (rect: OverlayPlacedRect, others: readonly OverlayPl
     rect.leftPx < other.right + OVERLAY_PLACEMENT_GAP_PX && other.leftPx < rect.right + OVERLAY_PLACEMENT_GAP_PX
     && rect.topPx < other.bottom + OVERLAY_PLACEMENT_GAP_PX && other.topPx < rect.bottom + OVERLAY_PLACEMENT_GAP_PX)
 
-/** The first lane position free of every placed message; past capacity, the message's own lane. */
+/** The first lane position free of every placed message, or undefined when the zone has no free position left. */
 export const chooseOverlayPlacement = (
   placeAt: (laneIndex: number) => OverlayPlacedRect,
   placed: Iterable<OverlayPlacedRect>,
-  fallbackLane: number,
-): OverlayPlacedRect => {
+): OverlayPlacedRect | undefined => {
   const others = [...placed]
   for (let lane = 0; lane < OVERLAY_MAX_LANE_PROBES; lane += 1) {
     const candidate = placeAt(lane)
     if (!overlapsOverlayRect(candidate, others)) return candidate
   }
-  return placeAt(fallbackLane)
+  return undefined
 }

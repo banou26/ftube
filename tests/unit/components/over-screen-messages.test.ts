@@ -83,7 +83,6 @@ describe('over-screen live chat messages', () => {
       fontSizePx: 200,
       opacity: 5,
       slowModeMs: -50,
-      maxOnScreen: 99,
     })
 
     expect(coerced).toEqual({
@@ -97,12 +96,13 @@ describe('over-screen live chat messages', () => {
       fontSizePx: 56,
       opacity: 1,
       slowModeMs: 0,
-      maxOnScreen: 40,
     })
 
     expect(OVERLAY_FONT_STACKS[coerced.fontFamily]).toContain('monospace')
     // A stored speed has no control, so it must not scale display time.
     expect('speed' in coerceOverScreenSettings({ speed: 2.5 } as never)).toBe(false)
+    // A stored cap has no control either, so it must not remove messages before their display time ends.
+    expect('maxOnScreen' in coerceOverScreenSettings({ maxOnScreen: 3 } as never)).toBe(false)
 
     updateOverScreenSettings({ enabled: true, fontFamily: 'rounded', fontSizePx: 34 })
     expect(getOverScreenSettings().enabled).toBe(true)
@@ -443,10 +443,11 @@ describe('over-screen live chat messages', () => {
     )).toBe(9_000)
   })
 
-  it('places each new message at the first lane no placed message covers, and its own lane past capacity', () => {
-    const overlaps = (a: OverlayPlacedRect, b: OverlayPlacedRect) =>
-      a.leftPx < b.right && b.leftPx < a.right && a.topPx < b.bottom && b.topPx < a.bottom
-    const place = (placed: OverlayPlacedRect[], itemHeight: number, laneIndex: number, extra: { isScroll?: boolean, itemWidth?: number } = {}) =>
+  const overlaps = (a: OverlayPlacedRect, b: OverlayPlacedRect) =>
+    a.leftPx < b.right && b.leftPx < a.right && a.topPx < b.bottom && b.topPx < a.bottom
+
+  it('places each new message at the first lane no placed message covers, and none once the zone is full', () => {
+    const place = (placed: OverlayPlacedRect[], itemHeight: number, extra: { isScroll?: boolean, itemWidth?: number } = {}) =>
       chooseOverlayPlacement(
         (lane) => computeOverlayItemRect({
           containerWidth: 960,
@@ -461,36 +462,88 @@ describe('over-screen live chat messages', () => {
           isScroll: extra.isScroll,
         }),
         placed,
-        laneIndex,
       )
 
     // Bottom with subtitle room: a wrapped message and the two after it never overlap and stay above the subtitles.
     const placed: OverlayPlacedRect[] = []
-    for (const [height, lane] of [[110, 0], [44, 1], [44, 2]] as const) placed.push(place(placed, height, lane))
+    for (const height of [110, 44, 44]) placed.push(place(placed, height)!)
     for (let i = 0; i < placed.length; i += 1) {
       expect(placed[i]!.bottom).toBeLessThanOrEqual(600 - 120)
       for (let j = i + 1; j < placed.length; j += 1) expect(overlaps(placed[i]!, placed[j]!)).toBe(false)
     }
 
     // A scrolling message claims its whole row, so a still message is never put across its path.
-    const scrolling = place([], 44, 0, { isScroll: true })
+    const scrolling = place([], 44, { isScroll: true })!
     expect(scrolling).toMatchObject({ leftPx: 0, right: 960 })
-    const still = place([scrolling], 44, 1)
+    const still = place([scrolling], 44)!
     expect(still.bottom <= scrolling.topPx || still.topPx >= scrolling.bottom).toBe(true)
 
-    // With no free position left, the message takes its own lane rather than vanishing.
     const full: OverlayPlacedRect[] = [{ leftPx: 0, topPx: 0, right: 960, bottom: 600 }]
-    expect(place(full, 44, 2)).toEqual(computeOverlayItemRect({
-      containerWidth: 960,
-      containerHeight: 600,
-      itemWidth: 300,
-      itemHeight: 44,
-      laneIndex: 2,
-      verticalPosition: 'bottom',
-      horizontalAlign: 'left',
-      keepClearOfSubtitles: true,
-      subtitleBottomClearancePx: 120,
-    }))
+    expect(place(full, 44)).toBeUndefined()
+  })
+
+  it('never places two messages over each other and reports a full zone, at every player size', () => {
+    const sizes = [[390, 219], [920, 517], [1280, 720], [1920, 1080]] as const
+    for (const [containerWidth, containerHeight] of sizes) {
+      for (const verticalPosition of ['top', 'bottom'] as const) {
+        for (const horizontalAlign of ['left', 'center', 'right'] as const) {
+          for (const isScroll of [false, true]) {
+            const placed: OverlayPlacedRect[] = []
+            let full = false
+            for (let index = 0; index < 60 && !full; index += 1) {
+              const wrapped = !isScroll && index % 3 === 2
+              const rect = chooseOverlayPlacement(
+                (laneIndex) => computeOverlayItemRect({
+                  containerWidth,
+                  containerHeight,
+                  itemWidth: wrapped ? Math.min(680, containerWidth - 24) : 300,
+                  itemHeight: wrapped ? 127 : 57,
+                  laneIndex,
+                  verticalPosition,
+                  horizontalAlign,
+                  keepClearOfSubtitles: true,
+                  subtitleBottomClearancePx: Math.min(144, Math.max(88, Math.round(containerHeight * 0.24))),
+                  isScroll,
+                }),
+                placed,
+              )
+              if (rect) placed.push(rect)
+              else full = true
+            }
+            const label = `${containerWidth}x${containerHeight} ${verticalPosition} ${horizontalAlign}${isScroll ? ' scroll' : ''}`
+            expect(placed.length, label).toBeGreaterThanOrEqual(1)
+            expect(full, label).toBe(true)
+            for (let i = 0; i < placed.length; i += 1) {
+              for (let j = i + 1; j < placed.length; j += 1) expect(overlaps(placed[i]!, placed[j]!), label).toBe(false)
+            }
+          }
+        }
+      }
+    }
+
+    // Two wrapped messages leave a short line no row of its own on a 920px player, so it gets no spot at all.
+    for (const horizontalAlign of ['left', 'center', 'right'] as const) {
+      const placed: OverlayPlacedRect[] = []
+      const place = (itemWidth: number, itemHeight: number) => chooseOverlayPlacement(
+        (laneIndex) => computeOverlayItemRect({
+          containerWidth: 920,
+          containerHeight: 517,
+          itemWidth,
+          itemHeight,
+          laneIndex,
+          verticalPosition: 'top',
+          horizontalAlign,
+          keepClearOfSubtitles: true,
+        }),
+        placed,
+      )
+      for (let i = 0; i < 2; i += 1) {
+        const rect = place(680, 92)
+        expect(rect, horizontalAlign).toBeDefined()
+        placed.push(rect!)
+      }
+      expect(place(300, 57), horizontalAlign).toBeUndefined()
+    }
   })
 
   it('places overlay items in top/bottom + left/center/right and applies subtitle clearance only on bottom', () => {

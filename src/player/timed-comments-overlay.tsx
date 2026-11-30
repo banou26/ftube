@@ -115,6 +115,8 @@ export const TimedCommentsOverlay = ({
       }
       if (result.cue) {
         const seq = ++eventSeqRef.current
+        // A new cue replaces the one on screen: the overlay runs its reset before it handles the event of the same render.
+        setResetSeq((count) => count + 1)
         setOverlayEvent({
           seq,
           items: [timedCommentCueToChatRow(result.cue)],
@@ -143,7 +145,6 @@ export const TimedCommentsOverlay = ({
       ...overScreen,
       enabled: active,
       slowModeMs: 0,
-      maxOnScreen: 1,
     }),
     [overScreen, active],
   )
