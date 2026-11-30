@@ -1491,6 +1491,130 @@ export const PlayerControls = (
     }
   }, [menu, isLive, settings.playerBarLayout, settings.playerMenuHidden, hasDrc, onStableVolume, onAmbientMode, onAnnotations, onTimedComments, allowPip, pipSupported, audioTracks.length, onAudioTrack, persist, settings.sleepTimerEnabled])
 
+  const renderRootItem = (id: PlayerSettingsMenuItemId) => {
+    switch (id) {
+      case 'stableVolume':
+        return onStableVolume
+          ? (
+            <MenuItem
+              key={id}
+              icon={AudioLines}
+              role='menuitemcheckbox'
+              selected={stableVolume}
+              detail={stableVolume ? 'On' : 'Off'}
+              toggle
+              onSelect={() => onStableVolume(!stableVolume)}
+            >
+              Stable Volume
+            </MenuItem>
+          )
+          : undefined
+      case 'ambientMode':
+        return (
+          <MenuItem
+            key={id}
+            icon={Tv}
+            role='menuitemcheckbox'
+            selected={ambientMode}
+            detail={ambientMode ? 'On' : 'Off'}
+            toggle
+            onSelect={onAmbientMode}
+          >
+            Ambient mode
+          </MenuItem>
+        )
+      case 'annotations':
+        return (
+          <MenuItem
+            key={id}
+            icon={MessageSquareQuote}
+            role='menuitemcheckbox'
+            selected={annotations}
+            detail={annotations ? 'On' : 'Off'}
+            toggle
+            onSelect={onAnnotations}
+          >
+            Annotations
+          </MenuItem>
+        )
+      case 'timedComments':
+        return (
+          <MenuItem
+            key={id}
+            icon={MessageSquareText}
+            role='menuitemcheckbox'
+            selected={timedComments}
+            detail={timedComments ? 'On' : 'Off'}
+            toggle
+            onSelect={onTimedComments}
+          >
+            Timed comments
+          </MenuItem>
+        )
+      case 'pip':
+        return (
+          <MenuItem
+            key={id}
+            icon={PictureInPicture2}
+            role='menuitemcheckbox'
+            selected={pipActive}
+            detail={pipActive ? 'On' : 'Off'}
+            toggle
+            onSelect={() => {
+              togglePip()
+              setMenu(undefined)
+            }}
+          >
+            Picture in picture
+          </MenuItem>
+        )
+      case 'subtitles':
+        return (
+          <MenuItem
+            key={id}
+            icon={Captions}
+            detail={activeCaptionLabel ?? 'Off'}
+            disabled={captionTracks.length === 0}
+            submenu
+            onSelect={() => setMenu('captions')}
+          >
+            Subtitles
+          </MenuItem>
+        )
+      case 'audioTrack':
+        return (
+          <MenuItem key={id} icon={Languages} detail={activeAudioTrack?.label} submenu onSelect={() => setMenu('audio')}>
+            Audio track
+          </MenuItem>
+        )
+      case 'sleepTimer':
+        return (
+          <MenuItem key={id} icon={Moon} detail={sleepDetail(sleepTimer, videoLeft)} submenu onSelect={() => setMenu('sleep')}>
+            Sleep timer
+          </MenuItem>
+        )
+      case 'playbackSpeed':
+        return (
+          <MenuItem key={id} icon={Gauge} detail={rateDetail(rate)} submenu onSelect={() => setMenu('speed')}>
+            Playback speed
+          </MenuItem>
+        )
+      case 'quality':
+        return (
+          <MenuItem
+            key={id}
+            icon={SlidersHorizontal}
+            detail={resolvedQuality.detail}
+            disabled={heights.length === 0}
+            submenu
+            onSelect={() => setMenu('quality')}
+          >
+            Quality
+          </MenuItem>
+        )
+    }
+  }
+
   const renderSettingsPopup = (popupAlign: 'start' | 'end') => {
     if (menu === 'root') {
       return (
@@ -1513,131 +1637,7 @@ export const PlayerControls = (
               </div>
             )
             : undefined}
-          {isMenuEntryVisible('stableVolume') && onStableVolume
-            ? (
-              <MenuItem
-                icon={AudioLines}
-                role='menuitemcheckbox'
-                selected={stableVolume}
-                detail={stableVolume ? 'On' : 'Off'}
-                toggle
-                onSelect={() => onStableVolume(!stableVolume)}
-              >
-                Stable Volume
-              </MenuItem>
-            )
-            : undefined}
-          {isMenuEntryVisible('ambientMode') && onAmbientMode
-            ? (
-              <MenuItem
-                icon={Tv}
-                role='menuitemcheckbox'
-                selected={ambientMode}
-                detail={ambientMode ? 'On' : 'Off'}
-                toggle
-                onSelect={onAmbientMode}
-              >
-                Ambient mode
-              </MenuItem>
-            )
-            : undefined}
-          {isMenuEntryVisible('annotations') && onAnnotations
-            ? (
-              <MenuItem
-                icon={MessageSquareQuote}
-                role='menuitemcheckbox'
-                selected={annotations}
-                detail={annotations ? 'On' : 'Off'}
-                toggle
-                onSelect={onAnnotations}
-              >
-                Annotations
-              </MenuItem>
-            )
-            : undefined}
-          {isMenuEntryVisible('timedComments') && onTimedComments
-            ? (
-              <MenuItem
-                icon={MessageSquareText}
-                role='menuitemcheckbox'
-                selected={timedComments}
-                detail={timedComments ? 'On' : 'Off'}
-                toggle
-                onSelect={onTimedComments}
-              >
-                Timed comments
-              </MenuItem>
-            )
-            : undefined}
-          {isMenuEntryVisible('pip')
-            ? (
-              <MenuItem
-                icon={PictureInPicture2}
-                role='menuitemcheckbox'
-                selected={pipActive}
-                detail={pipActive ? 'On' : 'Off'}
-                toggle
-                onSelect={() => {
-                  togglePip()
-                  setMenu(undefined)
-                }}
-              >
-                Picture in picture
-              </MenuItem>
-            )
-            : undefined}
-          {isMenuEntryVisible('subtitles')
-            ? (
-              <MenuItem
-                icon={Captions}
-                detail={activeCaptionLabel ?? 'Off'}
-                disabled={captionTracks.length === 0}
-                submenu
-                onSelect={() => setMenu('captions')}
-              >
-                Subtitles
-              </MenuItem>
-            )
-            : undefined}
-          {isMenuEntryVisible('audioTrack') && onAudioTrack
-            ? (
-              <MenuItem
-                icon={Languages}
-                detail={activeAudioTrack?.label}
-                submenu
-                onSelect={() => setMenu('audio')}
-              >
-                Audio track
-              </MenuItem>
-            )
-            : undefined}
-          {isMenuEntryVisible('sleepTimer')
-            ? (
-              <MenuItem icon={Moon} detail={sleepDetail(sleepTimer, videoLeft)} submenu onSelect={() => setMenu('sleep')}>
-                Sleep timer
-              </MenuItem>
-            )
-            : undefined}
-          {isMenuEntryVisible('playbackSpeed')
-            ? (
-              <MenuItem icon={Gauge} detail={rateDetail(rate)} submenu onSelect={() => setMenu('speed')}>
-                Playback speed
-              </MenuItem>
-            )
-            : undefined}
-          {isMenuEntryVisible('quality')
-            ? (
-              <MenuItem
-                icon={SlidersHorizontal}
-                detail={resolvedQuality.detail}
-                disabled={heights.length === 0}
-                submenu
-                onSelect={() => setMenu('quality')}
-              >
-                Quality
-              </MenuItem>
-            )
-            : undefined}
+          {settings.playerMenuOrder.map(id => (isMenuEntryVisible(id) ? renderRootItem(id) : undefined))}
         </Popup>
       )
     }

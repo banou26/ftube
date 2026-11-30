@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
+import type { PlayerSettingsMenuItemId } from '../../src/player/control-layout'
+
 const load = async (stored?: unknown) => {
   vi.resetModules()
   vi.stubGlobal('localStorage', {
@@ -548,6 +550,49 @@ describe('player bar layout and settings menu customization', () => {
     expect(afterReset.showPlayerCustomizeShortcut).toBe(true)
     expect(afterReset.showMostReplayed).toBe(true)
     expect(afterReset.showFullscreenActions).toBe(true)
+  })
+})
+
+describe('the gear menu order setting', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const DEFAULT_ORDER: PlayerSettingsMenuItemId[] = [
+    'stableVolume',
+    'ambientMode',
+    'annotations',
+    'timedComments',
+    'pip',
+    'subtitles',
+    'audioTrack',
+    'sleepTimer',
+    'playbackSpeed',
+    'quality',
+  ]
+
+  it('loads saved settings without an order in the default order and keeps their hidden entries', async () => {
+    const old = (await load({ playerMenuHidden: ['quality', 'ambientMode'] })).getSettings()
+    expect(old.playerMenuOrder).toEqual(DEFAULT_ORDER)
+    expect(old.playerMenuHidden).toEqual(['quality', 'ambientMode'])
+    expect((await load()).getSettings().playerMenuOrder).toEqual(DEFAULT_ORDER)
+  })
+
+  it('repairs, saves, and resets a custom order', async () => {
+    const repaired = (await load({ playerMenuOrder: ['quality', 'nope', 'quality'] })).getSettings()
+    expect(repaired.playerMenuOrder).toEqual(['quality', ...DEFAULT_ORDER.filter(id => id !== 'quality')])
+
+    const written: string[] = []
+    vi.resetModules()
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    const { updateSettings, resetPlayerCustomization } = await import('../../src/settings')
+    const custom: PlayerSettingsMenuItemId[] = ['sleepTimer', 'quality', 'stableVolume', 'ambientMode', 'annotations', 'timedComments', 'pip', 'subtitles', 'audioTrack', 'playbackSpeed']
+    updateSettings({ playerMenuOrder: custom })
+    expect((await load(JSON.parse(written.at(-1)!))).getSettings().playerMenuOrder).toEqual(custom)
+
+    expect(updateSettings({ playerMenuOrder: ['sleepTimer', 'sleepTimer'] }).playerMenuOrder)
+      .toEqual(['sleepTimer', ...DEFAULT_ORDER.filter(id => id !== 'sleepTimer')])
+    expect(resetPlayerCustomization().playerMenuOrder).toEqual(DEFAULT_ORDER)
   })
 })
 

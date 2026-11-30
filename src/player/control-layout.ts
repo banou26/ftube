@@ -148,6 +148,32 @@ export const coercePlayerMenuHidden = (value: unknown): PlayerSettingsMenuItemId
   return next
 }
 
+/** Default order of the player settings popup menu entries, the order of `PLAYER_SETTINGS_MENU_ITEMS`. */
+export const DEFAULT_PLAYER_MENU_ORDER: readonly PlayerSettingsMenuItemId[] = MENU_ITEM_IDS
+
+/**
+ * Normalizes a stored menu order into a fresh list holding every entry once: known ids keep their stored order, and
+ * missing ones are appended in default order.
+ */
+export const coercePlayerMenuOrder = (value: unknown): PlayerSettingsMenuItemId[] => {
+  const order = coercePlayerMenuHidden(value)
+  for (const id of MENU_ITEM_IDS) {
+    if (!order.includes(id)) order.push(id)
+  }
+  return order
+}
+
+/** Returns a new menu order with `id` at the final position `index`, clamped to the list. */
+export const movePlayerMenuItem = (
+  order: readonly PlayerSettingsMenuItemId[],
+  id: PlayerSettingsMenuItemId,
+  index: number,
+): PlayerSettingsMenuItemId[] => {
+  const next = coercePlayerMenuOrder(order).filter(entry => entry !== id)
+  next.splice(Math.max(0, Math.min(next.length, index)), 0, id)
+  return next
+}
+
 /** Returns whether a control is currently visible in the main player bar. */
 export const isBarControlVisible = (layout: PlayerBarLayout, id: PlayerBarControlId) =>
   !layout.hidden.includes(id)

@@ -23,7 +23,9 @@ const AUDIO_TRACKS = [
   { id: 'ja', label: 'Japanese', isDefault: false, autoDubbed: true },
 ]
 
-const Harness = ({ width = 900 }: { width?: number }) => {
+type HarnessOptions = { width?: number, isLive?: boolean, persist?: boolean }
+
+const Harness = ({ width = 900, isLive, persist }: HarnessOptions) => {
   const autoplay = useSetting('autoplay')
   const ambientMode = useSetting('ambientMode')
   const annotations = useSetting('annotations')
@@ -108,6 +110,8 @@ const Harness = ({ width = 900 }: { width?: number }) => {
             onAutoplay={(value: boolean) => updateSettings({ autoplay: value })}
             chapters={CHAPTERS}
             onChapters={() => {}}
+            isLive={isLive}
+            persist={persist}
             visible
           />
         )
@@ -116,10 +120,10 @@ const Harness = ({ width = 900 }: { width?: number }) => {
   )
 }
 
-export const mountPlayerCustomizationHarness = (options: { width?: number } = {}) => {
+export const mountPlayerCustomizationHarness = (options: HarnessOptions = {}) => {
   document.querySelector('[data-player-customization-harness]')?.remove()
   const host = document.createElement('div')
   host.setAttribute('data-player-customization-host', '')
   document.body.prepend(host)
-  render(<Harness width={options.width} />, host)
+  render(<Harness {...options} />, host)
 }

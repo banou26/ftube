@@ -4,12 +4,15 @@ import {
   cloneDefaultPlayerBarLayout,
   coercePlayerBarLayout,
   coercePlayerMenuHidden,
+  coercePlayerMenuOrder,
   DEFAULT_PLAYER_BAR_LAYOUT,
+  DEFAULT_PLAYER_MENU_ORDER,
   isBarControlVisible,
   isPlayerBarLayoutDefault,
   isPlayerMenuHiddenDefault,
   moveBarControlByStep,
   moveBarControlToSide,
+  movePlayerMenuItem,
   moveVisibleBarControlByStep,
   moveVisibleBarControlToSide,
   PLAYER_SETTINGS_MENU_ITEMS,
@@ -117,5 +120,45 @@ describe('player control layout', () => {
     expect(twice).toEqual([])
     expect(isPlayerMenuHiddenDefault(twice)).toBe(true)
     expect(isPlayerBarLayoutDefault(DEFAULT_PLAYER_BAR_LAYOUT)).toBe(true)
+  })
+})
+
+describe('gear menu order', () => {
+  it('defaults to the menu item order and hands out a fresh copy for missing or malformed input', () => {
+    expect(DEFAULT_PLAYER_MENU_ORDER).toEqual(PLAYER_SETTINGS_MENU_ITEMS.map(item => item.id))
+    const copy = coercePlayerMenuOrder(undefined)
+    expect(copy).toEqual(DEFAULT_PLAYER_MENU_ORDER)
+    copy.reverse()
+    expect(DEFAULT_PLAYER_MENU_ORDER[0]).toBe('stableVolume')
+    expect(coercePlayerMenuOrder('quality')).toEqual(DEFAULT_PLAYER_MENU_ORDER)
+    expect(coercePlayerMenuOrder({ 0: 'quality' })).toEqual(DEFAULT_PLAYER_MENU_ORDER)
+  })
+
+  it('keeps known entries in stored order, drops unknown and repeated ones, and appends missing ones in default order', () => {
+    expect(coercePlayerMenuOrder(['quality', 'bogus', 'quality', 42, 'sleepTimer'])).toEqual([
+      'quality',
+      'sleepTimer',
+      'stableVolume',
+      'ambientMode',
+      'annotations',
+      'timedComments',
+      'pip',
+      'subtitles',
+      'audioTrack',
+      'playbackSpeed',
+    ])
+  })
+
+  it('moves an entry to a final, clamped index without changing the input', () => {
+    const base = coercePlayerMenuOrder(undefined)
+    const toTop = movePlayerMenuItem(base, 'quality', 0)
+    expect(toTop.slice(0, 3)).toEqual(['quality', 'stableVolume', 'ambientMode'])
+    expect(base).toEqual(DEFAULT_PLAYER_MENU_ORDER)
+    expect(movePlayerMenuItem(base, 'stableVolume', 1).slice(0, 3)).toEqual(['ambientMode', 'stableVolume', 'annotations'])
+    expect(movePlayerMenuItem(base, 'ambientMode', 0).slice(0, 2)).toEqual(['ambientMode', 'stableVolume'])
+    expect(movePlayerMenuItem(base, 'stableVolume', 99).at(-1)).toBe('stableVolume')
+    expect(movePlayerMenuItem(base, 'quality', -5)[0]).toBe('quality')
+    expect(movePlayerMenuItem(base, 'pip', base.indexOf('pip'))).toEqual(base)
+    expect(new Set(movePlayerMenuItem(base, 'subtitles', 3)).size).toBe(base.length)
   })
 })

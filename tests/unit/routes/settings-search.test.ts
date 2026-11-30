@@ -44,6 +44,11 @@ describe('settings search', () => {
     expect(searchSettings('emoji skin tone').map(item => item.id)).toContain('emoji-skin-tone')
   })
 
+  it('finds the gear menu list when asked to reorder it', () => {
+    expect(searchSettings('reorder gear')[0]?.id).toBe('player-menu-items')
+    expect(searchSettings('gear menu order').map(item => item.id)).toContain('player-menu-items')
+  })
+
   it('returns empty results for blank or non-matching queries', () => {
     expect(searchSettings('')).toEqual([])
     expect(searchSettings('   ')).toEqual([])

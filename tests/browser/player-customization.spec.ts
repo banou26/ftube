@@ -57,15 +57,33 @@ const readPreviewIds = (section: import('@playwright/test').Locator, side: 'left
     els => els.map(el => (el as HTMLElement).dataset.previewControl ?? ''),
   )
 
-const mountPlayerHarness = async (page: import('@playwright/test').Page, width = 900) => {
+const mountPlayerHarness = async (
+  page: import('@playwright/test').Page,
+  width = 900,
+  context: { isLive?: boolean, persist?: boolean } = {},
+) => {
   await page.goto('/privacy')
-  await page.evaluate(async ([path, harnessWidth]) => {
-    const mod = await import(path) as { mountPlayerCustomizationHarness: (options?: { width?: number }) => void }
-    mod.mountPlayerCustomizationHarness({ width: harnessWidth })
-  }, [HARNESS, width] as const)
+  await page.evaluate(async ([path, options]) => {
+    const mod = await import(path) as { mountPlayerCustomizationHarness: (options?: { width?: number, isLive?: boolean, persist?: boolean }) => void }
+    mod.mountPlayerCustomizationHarness(options)
+  }, [HARNESS, { width, ...context }] as const)
   const player = page.locator('[data-player-customization-harness]')
   await expect(player.locator('.bar')).toBeVisible()
   return player
+}
+
+const DEFAULT_MENU_ORDER = ['stableVolume', 'ambientMode', 'annotations', 'timedComments', 'pip', 'subtitles', 'audioTrack', 'sleepTimer', 'playbackSpeed', 'quality']
+
+const readMenuOrder = (section: import('@playwright/test').Locator) =>
+  section.locator('[data-menu-item-row]').evaluateAll(
+    els => els.map(el => (el as HTMLElement).dataset.menuItemRow ?? ''),
+  )
+
+const readPlayerMenu = async (player: import('@playwright/test').Locator) => {
+  await player.getByRole('button', { name: 'Settings', exact: true }).click()
+  const menu = player.getByRole('menu', { name: 'Player settings' })
+  await expect(menu).toBeVisible()
+  return menu.locator('[role^="menuitem"] .label').allTextContents()
 }
 
 test('keeps general appearance in the first tab and renders flat visible lists, collapsed gear disclosure, and preview in Player tab', async ({ page }) => {
@@ -466,4 +484,121 @@ test('renders each caption font family option in its own typeface inside player 
   expect(samples.find((s) => s.name === 'Casual')?.fontFamily).toContain('comic sans')
   expect(samples.find((s) => s.name === 'Cursive')?.fontFamily).toContain('cursive')
   expect(samples.find((s) => s.name === 'Small Capitals')?.fontVariant).toBe('small-caps')
+})
+
+test('reorders gear menu entries from row menus and drag, keeps hidden entries in place, and the player menu follows', async ({ page }) => {
+  test.setTimeout(90_000)
+  const section = await openPlayerTab(page)
+  const gear = await openGearMenu(section)
+  expect(await readMenuOrder(section)).toEqual(DEFAULT_MENU_ORDER)
+
+  // Move to top from the row menu keeps focus on the row's trigger and disables the upward moves
+  await gear.getByRole('button', { name: 'Actions for Quality in settings menu', exact: true }).click()
+  await page.getByRole('menu', { name: 'Quality settings menu actions', exact: true })
+    .getByRole('menuitem', { name: 'Move to top', exact: true }).click()
+  expect((await readMenuOrder(section)).slice(0, 2)).toEqual(['quality', 'stableVolume'])
+  await expect(section.locator('[data-menu-action-trigger="quality"]')).toBeFocused()
+  await section.locator('[data-menu-action-trigger="quality"]').click()
+  const qualityMenu = page.getByRole('menu', { name: 'Quality settings menu actions', exact: true })
+  await expect(qualityMenu.getByRole('menuitem', { name: 'Move up', exact: true })).toHaveAttribute('aria-disabled', 'true')
+  await expect(qualityMenu.getByRole('menuitem', { name: 'Move to top', exact: true })).toHaveAttribute('aria-disabled', 'true')
+  await page.keyboard.press('Escape')
+
+  // Mouse drag Playback speed onto the upper half of Stable Volume
+  await gear.getByRole('group', { name: 'Player settings menu items', exact: true }).evaluate(el => el.scrollIntoView({ block: 'center' }))
+  const speedHandle = (await section.locator('[data-menu-drag-handle="playbackSpeed"]').boundingBox())!
+  const stableRow = section.locator('[data-menu-item-row="stableVolume"]')
+  const stableBox = (await stableRow.boundingBox())!
+  await page.mouse.move(speedHandle.x + speedHandle.width / 2, speedHandle.y + speedHandle.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(stableBox.x + stableBox.width / 2, stableBox.y + stableBox.height * 0.25, { steps: 10 })
+  await expect(stableRow).toHaveAttribute('data-drop-edge', 'before')
+  await page.mouse.up()
+  const custom = ['quality', 'playbackSpeed', 'stableVolume', 'ambientMode', 'annotations', 'timedComments', 'pip', 'subtitles', 'audioTrack', 'sleepTimer']
+  expect(await readMenuOrder(section)).toEqual(custom)
+  await expect(section.getByRole('status')).toHaveText('Moved Playback speed to position 2 of 10.')
+  expect(await readListIds(section, 'right')).toEqual(['autoplay', 'captions', 'settings', 'pip', 'theater', 'fullscreen'])
+
+  // Hiding entries keeps their place in the list
+  await gear.getByRole('checkbox', { name: 'Show Stable Volume in settings menu' }).uncheck()
+  await gear.getByRole('checkbox', { name: 'Show Picture in picture in settings menu' }).uncheck()
+  expect(await readMenuOrder(section)).toEqual(custom)
+  await expect(gear.locator('[data-gear-count]')).toHaveText('9 of 11 shown')
+
+  const shown = ['quality', 'playbackSpeed', 'ambientMode', 'annotations', 'timedComments', 'subtitles', 'audioTrack', 'sleepTimer']
+  await section.getByRole('button', { name: 'Preview gear menu', exact: true }).click()
+  const previewPopover = section.locator('[data-preview-gear-menu]')
+  await expect(previewPopover.locator('.preview-gear-item').first()).toHaveText('Customize')
+  expect(await previewPopover.locator('[data-preview-menu-item]').evaluateAll(
+    els => els.map(el => (el as HTMLElement).dataset.previewMenuItem ?? ''),
+  )).toEqual(shown)
+  await page.keyboard.press('Escape')
+
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    await expect.poll(
+      () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      { message: `overflow at width ${width}` },
+    ).toBe(true)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+
+  await page.reload()
+  // the Settings route loads lazily, so the rows are polled for rather than read once after the load event
+  await expect.poll(() => readMenuOrder(page.getByRole('region', { name: 'Player customization' }))).toEqual(custom)
+
+  const player = await mountPlayerHarness(page)
+  expect(await readPlayerMenu(player)).toEqual(['Quality', 'Playback speed', 'Ambient mode', 'Annotations', 'Timed comments', 'Subtitles', 'Audio track', 'Sleep timer'])
+
+  // Reset restores the default order and Undo brings the custom one back
+  const resetSection = await openPlayerTab(page)
+  await resetSection.getByRole('button', { name: 'Reset player settings', exact: true }).click()
+  await expect.poll(() => readMenuOrder(resetSection)).toEqual(DEFAULT_MENU_ORDER)
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(resetSection.locator('[data-gear-count]')).toHaveText('9 of 11 shown')
+  expect(await readMenuOrder(resetSection)).toEqual(custom)
+})
+
+test('moves gear menu entries with the inline arrows under Full keyboard navigation, keeping focus in the row', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window !== top) return
+    localStorage.setItem('yt-client:settings', JSON.stringify({ keyboardNavigation: true }))
+  })
+  const section = await openPlayerTab(page)
+  const gear = await openGearMenu(section)
+
+  const up = gear.getByRole('button', { name: 'Move Ambient mode up in settings menu', exact: true })
+  const down = gear.getByRole('button', { name: 'Move Ambient mode down in settings menu', exact: true })
+  await expect(section.locator('[data-menu-item-row="ambientMode"] [data-menu-drag-handle]')).toHaveAttribute('tabindex', '-1')
+  await expect(up).toBeHidden()
+  await gear.getByRole('checkbox', { name: 'Show Ambient mode in settings menu' }).focus()
+  await expect(up).toBeVisible()
+
+  await up.press('Enter')
+  expect((await readMenuOrder(section)).slice(0, 2)).toEqual(['ambientMode', 'stableVolume'])
+  await expect(up).toBeDisabled()
+  await expect(down).toBeFocused()
+  await expect(section.getByRole('status')).toHaveText('Moved Ambient mode up, now 1 of 10.')
+
+  // a screen reader hears a repeated move only when the status text changes
+  await down.press('Enter')
+  await expect(section.getByRole('status')).toHaveText('Moved Ambient mode down, now 2 of 10.')
+  await down.press('Enter')
+  await expect(section.getByRole('status')).toHaveText('Moved Ambient mode down, now 3 of 10.')
+  await expect(down).toBeFocused()
+})
+
+test('keeps the stored gear menu order in live and embedded players, skipping the entries they leave out', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window !== top) return
+    localStorage.setItem('yt-client:settings', JSON.stringify({
+      playerMenuOrder: ['sleepTimer', 'timedComments', 'quality', 'subtitles', 'unknownEntry'],
+      playerMenuHidden: ['pip'],
+    }))
+  })
+  const rest = ['Stable Volume', 'Ambient mode', 'Annotations', 'Audio track', 'Playback speed']
+
+  expect(await readPlayerMenu(await mountPlayerHarness(page))).toEqual(['Sleep timer', 'Timed comments', 'Quality', 'Subtitles', ...rest])
+  expect(await readPlayerMenu(await mountPlayerHarness(page, 900, { isLive: true }))).toEqual(['Sleep timer', 'Quality', 'Subtitles', ...rest])
+  expect(await readPlayerMenu(await mountPlayerHarness(page, 900, { persist: false }))).toEqual(['Timed comments', 'Quality', 'Subtitles', ...rest])
 })

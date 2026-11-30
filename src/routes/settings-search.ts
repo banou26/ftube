@@ -193,7 +193,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     section: 'customization',
     tab: 'player',
     breadcrumb: 'Customization > Player > Show in gear menu',
-    keywords: ['player menu', 'settings menu', 'gear', 'cog', 'popup', 'items'],
+    keywords: ['player menu', 'settings menu', 'gear', 'cog', 'popup', 'items', 'reorder', 'order', 'arrange'],
     targetSelector: '[data-setting-target="player-menu-items"] > summary',
   },
   {

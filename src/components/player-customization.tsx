@@ -9,9 +9,11 @@ import type { Settings } from '../settings'
 import { css } from '@emotion/react'
 import {
   ArrowDown,
+  ArrowDownToLine,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  ArrowUpToLine,
   AudioLines,
   Bookmark,
   Captions,
@@ -40,6 +42,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import {
   isBarControlVisible,
+  movePlayerMenuItem,
   moveVisibleBarControlByStep,
   moveVisibleBarControlToSide,
   PLAYER_BAR_CONTROL_META,
@@ -79,6 +82,8 @@ const MENU_ICONS: Record<PlayerSettingsMenuItemId, IconComp> = {
   playbackSpeed: Gauge,
   quality: SlidersHorizontal,
 }
+
+const MENU_LABELS = Object.fromEntries(PLAYER_SETTINGS_MENU_ITEMS.map(item => [item.id, item.label])) as Record<PlayerSettingsMenuItemId, string>
 
 const ALL_CONTROL_IDS = Object.keys(PLAYER_BAR_CONTROL_META) as PlayerBarControlId[]
 
@@ -320,7 +325,8 @@ const style = css`
     transition: background-color 0.12s ease;
   }
 
-  .side-column.drop-active {
+  .side-column.drop-active,
+  .gear-list.drop-active {
     background: color-mix(in srgb, var(--accent) 8%, transparent);
     outline: 1px dashed var(--accent);
     outline-offset: 0.3rem;
@@ -363,7 +369,8 @@ const style = css`
     background: var(--bg-subtle);
   }
 
-  .control-row[data-dragging='true'] .row-main {
+  .control-row[data-dragging='true'] .row-main,
+  .control-row[data-dragging='true'] .gear-item {
     opacity: 0.6;
   }
 
@@ -571,11 +578,9 @@ const style = css`
     transform: rotate(180deg);
   }
 
-  .gear-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 2.2rem;
+  .gear-list {
     padding-bottom: 0.8rem;
+    border-bottom: 0;
   }
 
   .gear-item {
@@ -593,6 +598,16 @@ const style = css`
   .gear-item svg {
     flex: none;
     color: var(--text-secondary);
+  }
+
+  .control-row .gear-item {
+    flex: 1 1 auto;
+    order: 0;
+    border-top: 0;
+  }
+
+  .gear-pinned {
+    padding-left: 3.6rem;
   }
 
   .menu-list {
@@ -646,10 +661,6 @@ const style = css`
       grid-template-columns: minmax(0, 1fr);
       gap: 1.6rem;
     }
-
-    .gear-grid {
-      grid-template-columns: minmax(0, 1fr);
-    }
   }
 
   @media (pointer: coarse) {
@@ -672,20 +683,35 @@ const style = css`
     .preview-gear-btn {
       min-width: 4.4rem;
     }
+
+    .gear-pinned {
+      padding-left: 5rem;
+    }
   }
 `
 
+type DragList = 'bar' | 'menu'
+
+const DRAG_ATTRS: Record<DragList, { group: string, row: string }> = {
+  bar: { group: 'data-bar-side', row: 'data-bar-control-row' },
+  menu: { group: 'data-menu-order', row: 'data-menu-item-row' },
+}
+
 type DropTarget = {
-  side: PlayerBarSide
-  visibleIndex: number
-  overId?: PlayerBarControlId
+  list: DragList
+  group: string
+  index: number
+  overId?: string
   edge?: 'before' | 'after'
 }
 
 type PendingFocus =
-  | { kind: 'inline', id: PlayerBarControlId, dir: 'up' | 'down' }
-  | { kind: 'trigger', id: PlayerBarControlId }
+  | { kind: 'inline', row: string, dir: 'up' | 'down' }
+  | { kind: 'trigger', row: string }
   | { kind: 'add-controls' }
+
+const barRow = (id: PlayerBarControlId) => `[data-bar-control-row="${id}"]`
+const menuRow = (id: PlayerSettingsMenuItemId) => `[data-menu-item-row="${id}"]`
 
 type Props = {
   settings: Settings
@@ -694,10 +720,12 @@ type Props = {
 
 const resolveDropTarget = (
   container: HTMLElement,
+  list: DragList,
   clientX: number,
   clientY: number,
 ): DropTarget | null => {
-  const sides = [...container.querySelectorAll<HTMLElement>('[data-bar-side]')]
+  const attrs = DRAG_ATTRS[list]
+  const sides = [...container.querySelectorAll<HTMLElement>(`[${attrs.group}]`)]
   if (sides.length === 0) return null
 
   let chosenSideEl = sides.find((el) => {
@@ -720,26 +748,26 @@ const resolveDropTarget = (
   }
 
   if (!chosenSideEl) return null
-  const side = chosenSideEl.dataset.barSide as PlayerBarSide
-  const rows = [...chosenSideEl.querySelectorAll<HTMLElement>('[data-bar-control-row]')]
+  const group = chosenSideEl.getAttribute(attrs.group) ?? ''
+  const rows = [...chosenSideEl.querySelectorAll<HTMLElement>(`[${attrs.row}]`)]
   if (rows.length === 0) {
-    return { side, visibleIndex: 0 }
+    return { list, group, index: 0 }
   }
 
   for (let i = 0; i < rows.length; i += 1) {
     const row = rows[i]!
     const r = row.getBoundingClientRect()
-    const rowId = row.dataset.barControlRow as PlayerBarControlId
+    const rowId = row.getAttribute(attrs.row) ?? ''
     const midpoint = r.top + r.height / 2
     if (clientY <= midpoint) {
-      return { side, visibleIndex: i, overId: rowId, edge: 'before' }
+      return { list, group, index: i, overId: rowId, edge: 'before' }
     }
     if (clientY <= r.bottom) {
-      return { side, visibleIndex: i + 1, overId: rowId, edge: 'after' }
+      return { list, group, index: i + 1, overId: rowId, edge: 'after' }
     }
   }
 
-  return { side, visibleIndex: rows.length }
+  return { list, group, index: rows.length }
 }
 
 /**
@@ -748,6 +776,7 @@ const resolveDropTarget = (
  */
 export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
   const layout = settings.playerBarLayout
+  const menuOrder = settings.playerMenuOrder
   const hiddenMenu = new Set<PlayerSettingsMenuItemId>(settings.playerMenuHidden)
 
   const containerRef = useRef<HTMLElement>(null)
@@ -756,9 +785,11 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
   const pendingFocusRef = useRef<PendingFocus | null>(null)
   const layoutRef = useRef(layout)
   layoutRef.current = layout
+  const menuOrderRef = useRef(menuOrder)
+  menuOrderRef.current = menuOrder
   const cleanupDragRef = useRef<(() => void) | null>(null)
 
-  const [draggingId, setDraggingId] = useState<PlayerBarControlId | null>(null)
+  const [dragging, setDragging] = useState<{ list: DragList, id: string } | null>(null)
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null)
   const [previewGearOpen, setPreviewGearOpen] = useState(false)
   const [announcement, setAnnouncement] = useState('')
@@ -771,7 +802,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
   }
   const hiddenControls = ALL_CONTROL_IDS.filter(id => !isBarControlVisible(layout, id))
 
-  const visibleMenuItems = PLAYER_SETTINGS_MENU_ITEMS.filter(item => !hiddenMenu.has(item.id))
+  const visibleMenuItems = menuOrder.filter(id => !hiddenMenu.has(id))
   const totalGearCount = PLAYER_SETTINGS_MENU_ITEMS.length + 1
   const gearShownCount = visibleMenuItems.length + (settings.showPlayerCustomizeShortcut ? 1 : 0)
 
@@ -816,10 +847,11 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
       container.querySelector<HTMLElement>('[data-add-controls] > summary')?.focus()
       return
     }
-    const row = container.querySelector<HTMLElement>(`[data-bar-control-row="${pending.id}"]`)
+    const row = container.querySelector<HTMLElement>(pending.row)
     if (!row) return
+    const trigger = row.querySelector<HTMLButtonElement>('.action-trigger')
     if (pending.kind === 'trigger') {
-      row.querySelector<HTMLButtonElement>(`[data-action-trigger="${pending.id}"]`)?.focus()
+      trigger?.focus()
       return
     }
     const primary = row.querySelector<HTMLButtonElement>(`[data-inline-move="${pending.dir}"]`)
@@ -831,13 +863,13 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
       if (fallbackBtn && !fallbackBtn.disabled) {
         fallbackBtn.focus()
       } else {
-        row.querySelector<HTMLButtonElement>(`[data-action-trigger="${pending.id}"]`)?.focus()
+        trigger?.focus()
       }
     }
     row.removeAttribute('data-retain-focus')
-  }, [layout])
+  }, [layout, menuOrder])
 
-  const startPointerDrag = (event: PointerEvent, id: PlayerBarControlId) => {
+  const startPointerDrag = (event: PointerEvent, list: DragList, id: string, commit: (drop: DropTarget) => void) => {
     if (event.pointerType === 'mouse' && event.button !== 0) return
     const container = containerRef.current
     if (!container) return
@@ -857,21 +889,11 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
     let active = false
     let latestDrop: DropTarget | null = null
 
-    const finish = (commit: boolean) => {
+    const finish = (drop: boolean) => {
       cleanup()
-      setDraggingId(null)
+      setDragging(null)
       setDropTarget(null)
-      if (!commit || !active || !latestDrop) return
-      const sideLabel = latestDrop.side === 'left' ? 'Left side' : 'Right side'
-      onUpdate({
-        playerBarLayout: moveVisibleBarControlToSide(
-          layoutRef.current,
-          id,
-          latestDrop.side,
-          latestDrop.visibleIndex,
-        ),
-      })
-      setAnnouncement(`Moved ${PLAYER_BAR_CONTROL_META[id].label} to ${sideLabel}.`)
+      if (drop && active && latestDrop) commit(latestDrop)
     }
 
     const onMove = (moveEvent: PointerEvent) => {
@@ -879,17 +901,17 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
       if (!active) {
         if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < 4) return
         active = true
-        setDraggingId(id)
+        setDragging({ list, id })
       }
       if (moveEvent.cancelable) moveEvent.preventDefault()
-      latestDrop = resolveDropTarget(container, moveEvent.clientX, moveEvent.clientY)
+      latestDrop = resolveDropTarget(container, list, moveEvent.clientX, moveEvent.clientY)
       setDropTarget(latestDrop)
     }
 
     const onUp = (upEvent: PointerEvent) => {
       if (upEvent.pointerId !== pointerId) return
       if (active) {
-        latestDrop = resolveDropTarget(container, upEvent.clientX, upEvent.clientY) ?? latestDrop
+        latestDrop = resolveDropTarget(container, list, upEvent.clientX, upEvent.clientY) ?? latestDrop
       }
       finish(true)
     }
@@ -927,24 +949,57 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
     window.addEventListener('keydown', onKeyDown)
   }
 
+  // a keyed row moved in the DOM drops its focus, so the layout effect puts it back on the same button
+  const keepFocus = (row: string, on: 'trigger' | 'up' | 'down') => {
+    if (on === 'trigger') {
+      pendingFocusRef.current = { kind: 'trigger', row }
+      return
+    }
+    pendingFocusRef.current = { kind: 'inline', row, dir: on }
+    containerRef.current?.querySelector<HTMLElement>(row)?.setAttribute('data-retain-focus', 'true')
+  }
+
+  const dropBarControl = (id: PlayerBarControlId, drop: DropTarget) => {
+    const side = drop.group as PlayerBarSide
+    onUpdate({ playerBarLayout: moveVisibleBarControlToSide(layoutRef.current, id, side, drop.index) })
+    setAnnouncement(`Moved ${PLAYER_BAR_CONTROL_META[id].label} to ${side === 'left' ? 'Left side' : 'Right side'}.`)
+  }
+
   const moveByStep = (id: PlayerBarControlId, delta: -1 | 1, fromInlineArrow: boolean) => {
     const nextLayout = moveVisibleBarControlByStep(layout, id, delta)
     if (nextLayout === layout) return
-    if (fromInlineArrow) {
-      pendingFocusRef.current = { kind: 'inline', id, dir: delta === -1 ? 'up' : 'down' }
-      containerRef.current?.querySelector<HTMLElement>(`[data-bar-control-row="${id}"]`)?.setAttribute('data-retain-focus', 'true')
-    } else {
-      pendingFocusRef.current = { kind: 'trigger', id }
-    }
+    keepFocus(barRow(id), fromInlineArrow ? (delta === -1 ? 'up' : 'down') : 'trigger')
     onUpdate({ playerBarLayout: nextLayout })
     setAnnouncement(`Moved ${PLAYER_BAR_CONTROL_META[id].label} ${delta === -1 ? 'up' : 'down'}.`)
   }
 
   const moveToOtherSide = (id: PlayerBarControlId, otherSide: PlayerBarSide) => {
     const sideLabel = otherSide === 'left' ? 'Left side' : 'Right side'
-    pendingFocusRef.current = { kind: 'trigger', id }
+    keepFocus(barRow(id), 'trigger')
     onUpdate({ playerBarLayout: moveVisibleBarControlToSide(layout, id, otherSide) })
     setAnnouncement(`Moved ${PLAYER_BAR_CONTROL_META[id].label} to ${sideLabel}.`)
+  }
+
+  const moveMenuItem = (
+    id: PlayerSettingsMenuItemId,
+    index: number,
+    words: string,
+    focus?: 'trigger' | 'up' | 'down',
+  ) => {
+    const order = menuOrderRef.current
+    if (order.indexOf(id) === index) return
+    if (focus) keepFocus(menuRow(id), focus)
+    onUpdate({ playerMenuOrder: movePlayerMenuItem(order, id, index) })
+    // the position makes every move read differently, so a repeated move is announced again
+    const position = `${index + 1} of ${order.length}`
+    setAnnouncement(words ? `Moved ${MENU_LABELS[id]} ${words}, now ${position}.` : `Moved ${MENU_LABELS[id]} to position ${position}.`)
+  }
+
+  // a drop slot counts the dragged row itself, a final index does not
+  const dropMenuItem = (id: PlayerSettingsMenuItemId, drop: DropTarget) => {
+    const from = menuOrderRef.current.indexOf(id)
+    const index = drop.index > from ? drop.index - 1 : drop.index
+    moveMenuItem(id, index, '')
   }
 
   const hideControl = (id: PlayerBarControlId) => {
@@ -996,15 +1051,6 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
                 role='region'
                 aria-label='Preview gear menu items'
               >
-                {visibleMenuItems.map((item) => {
-                  const ItemIcon = MENU_ICONS[item.id]
-                  return (
-                    <div key={item.id} className='preview-gear-item'>
-                      <ItemIcon size={14} strokeWidth={1.7} aria-hidden='true' />
-                      <span>{item.label}</span>
-                    </div>
-                  )
-                })}
                 {settings.showPlayerCustomizeShortcut
                   ? (
                     <div className='preview-gear-item'>
@@ -1013,6 +1059,15 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
                     </div>
                   )
                   : undefined}
+                {visibleMenuItems.map((itemId) => {
+                  const ItemIcon = MENU_ICONS[itemId]
+                  return (
+                    <div key={itemId} className='preview-gear-item' data-preview-menu-item={itemId}>
+                      <ItemIcon size={14} strokeWidth={1.7} aria-hidden='true' />
+                      <span>{MENU_LABELS[itemId]}</span>
+                    </div>
+                  )
+                })}
                 {gearShownCount === 0
                   ? <div className='preview-gear-empty'>All menu items hidden</div>
                   : undefined}
@@ -1033,6 +1088,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
     const previous = {
       playerBarLayout: settings.playerBarLayout,
       playerMenuHidden: settings.playerMenuHidden,
+      playerMenuOrder: settings.playerMenuOrder,
       showPlayerCustomizeShortcut: settings.showPlayerCustomizeShortcut,
       showMostReplayed: settings.showMostReplayed,
       showFullscreenActions: settings.showFullscreenActions,
@@ -1123,7 +1179,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
             const otherSide: PlayerBarSide = side === 'left' ? 'right' : 'left'
             const sideLabel = side === 'left' ? 'Left side' : 'Right side'
             const otherLabel = otherSide === 'left' ? 'Move to left' : 'Move to right'
-            const sideActive = dropTarget?.side === side && !dropTarget.overId
+            const sideActive = dropTarget?.list === 'bar' && dropTarget.group === side && !dropTarget.overId
 
             return (
               <div
@@ -1141,7 +1197,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
                     : visibleList.map((id, index) => {
                       const meta = PLAYER_BAR_CONTROL_META[id]
                       const Icon = CONTROL_ICONS[id]
-                      const dropEdge = dropTarget?.side === side && dropTarget.overId === id
+                      const dropEdge = dropTarget?.list === 'bar' && dropTarget.group === side && dropTarget.overId === id
                         ? dropTarget.edge
                         : undefined
 
@@ -1150,7 +1206,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
                           key={id}
                           className='control-row'
                           data-bar-control-row={id}
-                          data-dragging={draggingId === id ? 'true' : undefined}
+                          data-dragging={dragging?.list === 'bar' && dragging.id === id ? 'true' : undefined}
                           data-drop-edge={dropEdge}
                         >
                           <button
@@ -1159,7 +1215,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
                             className='drag-handle'
                             data-drag-handle={id}
                             aria-label={`Reorder ${meta.label}`}
-                            onPointerDown={(event: PointerEvent) => startPointerDrag(event, id)}
+                            onPointerDown={(event: PointerEvent) => startPointerDrag(event, 'bar', id, drop => dropBarControl(id, drop))}
                           >
                             <GripVertical size={16} strokeWidth={1.8} aria-hidden='true' />
                           </button>
@@ -1284,36 +1340,130 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
           <ChevronDown size={16} strokeWidth={1.8} className='disclosure-chevron' aria-hidden='true' />
         </summary>
 
-        <div className='gear-grid' role='group' aria-label='Player settings menu items'>
-          {PLAYER_SETTINGS_MENU_ITEMS.map((item) => {
-            const Icon = MENU_ICONS[item.id]
-            const checked = !hiddenMenu.has(item.id)
+        <label className='gear-item gear-pinned' data-player-customize-shortcut-row>
+          <input
+            type='checkbox'
+            className='checkbox'
+            data-setting-target='player-customize-shortcut'
+            aria-label='Show Customize shortcut in settings menu'
+            checked={settings.showPlayerCustomizeShortcut}
+            onChange={() => onUpdate({ showPlayerCustomizeShortcut: !settings.showPlayerCustomizeShortcut })}
+          />
+          <ArrowRight size={16} strokeWidth={1.7} aria-hidden='true' />
+          <span>Customize shortcut</span>
+        </label>
+
+        <div
+          className={dropTarget?.list === 'menu' && !dropTarget.overId ? 'control-list gear-list drop-active' : 'control-list gear-list'}
+          data-menu-order=''
+          role='group'
+          aria-label='Player settings menu items'
+        >
+          {menuOrder.map((id, index) => {
+            const label = MENU_LABELS[id]
+            const Icon = MENU_ICONS[id]
+            const last = index === menuOrder.length - 1
             return (
-              <label key={item.id} className='gear-item' data-menu-item-row={item.id}>
-                <input
-                  type='checkbox'
-                  className='checkbox'
-                  aria-label={`Show ${item.label} in settings menu`}
-                  checked={checked}
-                  onChange={() => onUpdate({ playerMenuHidden: toggleSettingsMenuItem(settings.playerMenuHidden, item.id) })}
-                />
-                <Icon size={16} strokeWidth={1.7} aria-hidden='true' />
-                <span>{item.label}</span>
-              </label>
+              <div
+                key={id}
+                className='control-row'
+                data-menu-item-row={id}
+                data-dragging={dragging?.list === 'menu' && dragging.id === id ? 'true' : undefined}
+                data-drop-edge={dropTarget?.list === 'menu' && dropTarget.overId === id ? dropTarget.edge : undefined}
+              >
+                <button
+                  type='button'
+                  tabIndex={-1}
+                  className='drag-handle'
+                  data-menu-drag-handle={id}
+                  aria-label={`Reorder ${label} in settings menu`}
+                  onPointerDown={(event: PointerEvent) => startPointerDrag(event, 'menu', id, drop => dropMenuItem(id, drop))}
+                >
+                  <GripVertical size={16} strokeWidth={1.8} aria-hidden='true' />
+                </button>
+
+                <label className='gear-item'>
+                  <input
+                    type='checkbox'
+                    className='checkbox'
+                    aria-label={`Show ${label} in settings menu`}
+                    checked={!hiddenMenu.has(id)}
+                    onChange={() => onUpdate({ playerMenuHidden: toggleSettingsMenuItem(settings.playerMenuHidden, id) })}
+                  />
+                  <Icon size={16} strokeWidth={1.7} aria-hidden='true' />
+                  <span>{label}</span>
+                </label>
+
+                <Menu
+                  className='row-menu-wrap'
+                  label={`${label} settings menu actions`}
+                  align='end'
+                  trigger={(
+                    <button
+                      type='button'
+                      className='action-trigger'
+                      data-menu-action-trigger={id}
+                      aria-label={`Actions for ${label} in settings menu`}
+                    >
+                      <MoreVertical size={16} strokeWidth={1.8} aria-hidden='true' />
+                    </button>
+                  )}
+                >
+                  <MenuItem
+                    icon={ArrowUpToLine}
+                    label='Move to top'
+                    disabled={index === 0}
+                    onSelect={() => moveMenuItem(id, 0, 'to top', 'trigger')}
+                  />
+                  <MenuItem
+                    icon={ArrowUp}
+                    label='Move up'
+                    disabled={index === 0}
+                    onSelect={() => moveMenuItem(id, index - 1, 'up', 'trigger')}
+                  />
+                  <MenuItem
+                    icon={ArrowDown}
+                    label='Move down'
+                    disabled={last}
+                    onSelect={() => moveMenuItem(id, index + 1, 'down', 'trigger')}
+                  />
+                  <MenuItem
+                    icon={ArrowDownToLine}
+                    label='Move to bottom'
+                    disabled={last}
+                    onSelect={() => moveMenuItem(id, menuOrder.length - 1, 'to bottom', 'trigger')}
+                  />
+                </Menu>
+
+                {settings.keyboardNavigation
+                  ? (
+                    <div className='reorder-buttons'>
+                      <button
+                        type='button'
+                        className='inline-move-btn'
+                        data-inline-move='up'
+                        aria-label={`Move ${label} up in settings menu`}
+                        disabled={index === 0}
+                        onClick={() => moveMenuItem(id, index - 1, 'up', 'up')}
+                      >
+                        <ArrowUp size={15} strokeWidth={2} aria-hidden='true' />
+                      </button>
+                      <button
+                        type='button'
+                        className='inline-move-btn'
+                        data-inline-move='down'
+                        aria-label={`Move ${label} down in settings menu`}
+                        disabled={last}
+                        onClick={() => moveMenuItem(id, index + 1, 'down', 'down')}
+                      >
+                        <ArrowDown size={15} strokeWidth={2} aria-hidden='true' />
+                      </button>
+                    </div>
+                  )
+                  : undefined}
+              </div>
             )
           })}
-          <label className='gear-item' data-player-customize-shortcut-row>
-            <input
-              type='checkbox'
-              className='checkbox'
-              data-setting-target='player-customize-shortcut'
-              aria-label='Show Customize shortcut in settings menu'
-              checked={settings.showPlayerCustomizeShortcut}
-              onChange={() => onUpdate({ showPlayerCustomizeShortcut: !settings.showPlayerCustomizeShortcut })}
-            />
-            <ArrowRight size={16} strokeWidth={1.7} aria-hidden='true' />
-            <span>Customize shortcut</span>
-          </label>
         </div>
       </details>
 

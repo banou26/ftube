@@ -28,7 +28,9 @@ import {
   cloneDefaultPlayerBarLayout,
   coercePlayerBarLayout,
   coercePlayerMenuHidden,
+  coercePlayerMenuOrder,
   DEFAULT_PLAYER_BAR_LAYOUT,
+  DEFAULT_PLAYER_MENU_ORDER,
 } from './player/control-layout'
 import { coerceMiniplayerPosition, coerceMiniplayerWidth } from './player/miniplayer-size'
 import { toRate } from './player/rates'
@@ -96,6 +98,8 @@ export type Settings = {
   appIconChosen?: boolean
   playerBarLayout: PlayerBarLayout
   playerMenuHidden: PlayerSettingsMenuItemId[]
+  // every entry, hidden ones included, so one shown again comes back in its old place
+  playerMenuOrder: PlayerSettingsMenuItemId[]
   showPlayerCustomizeShortcut: boolean
   showMostReplayed: boolean
   showFullscreenActions: boolean
@@ -141,6 +145,7 @@ export const DEFAULT_SETTINGS: Settings = {
   appIcon: 'default',
   playerBarLayout: DEFAULT_PLAYER_BAR_LAYOUT,
   playerMenuHidden: [],
+  playerMenuOrder: [...DEFAULT_PLAYER_MENU_ORDER],
   showPlayerCustomizeShortcut: true,
   showMostReplayed: true,
   showFullscreenActions: true,
@@ -225,6 +230,7 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
     appIconChosen: stored.appIconChosen === true ? true : undefined,
     playerBarLayout: coercePlayerBarLayout(stored.playerBarLayout),
     playerMenuHidden: coercePlayerMenuHidden(stored.playerMenuHidden),
+    playerMenuOrder: coercePlayerMenuOrder(stored.playerMenuOrder),
     showPlayerCustomizeShortcut: typeof stored.showPlayerCustomizeShortcut === 'boolean' ? stored.showPlayerCustomizeShortcut : DEFAULT_SETTINGS.showPlayerCustomizeShortcut,
     showMostReplayed: typeof stored.showMostReplayed === 'boolean' ? stored.showMostReplayed : DEFAULT_SETTINGS.showMostReplayed,
     showFullscreenActions: typeof stored.showFullscreenActions === 'boolean' ? stored.showFullscreenActions : DEFAULT_SETTINGS.showFullscreenActions,
@@ -241,6 +247,7 @@ const read = (): Settings => {
         ...DEFAULT_SETTINGS,
         playerBarLayout: cloneDefaultPlayerBarLayout(),
         playerMenuHidden: [],
+        playerMenuOrder: coercePlayerMenuOrder(undefined),
         emojiPicker: cloneDefaultEmojiPickerSettings(),
       }
     }
@@ -250,6 +257,7 @@ const read = (): Settings => {
         ...DEFAULT_SETTINGS,
         playerBarLayout: cloneDefaultPlayerBarLayout(),
         playerMenuHidden: [],
+        playerMenuOrder: coercePlayerMenuOrder(undefined),
         emojiPicker: cloneDefaultEmojiPickerSettings(),
       }
     }
@@ -259,6 +267,7 @@ const read = (): Settings => {
       ...DEFAULT_SETTINGS,
       playerBarLayout: cloneDefaultPlayerBarLayout(),
       playerMenuHidden: [],
+      playerMenuOrder: coercePlayerMenuOrder(undefined),
       emojiPicker: cloneDefaultEmojiPickerSettings(),
     }
   }
@@ -303,6 +312,7 @@ export const updateSettings = (patch: Partial<Settings>) => {
     ...('appIcon' in patch ? { appIcon: coerceAppIcon(patch.appIcon) } : {}),
     ...('playerBarLayout' in patch ? { playerBarLayout: coercePlayerBarLayout(patch.playerBarLayout) } : {}),
     ...('playerMenuHidden' in patch ? { playerMenuHidden: coercePlayerMenuHidden(patch.playerMenuHidden) } : {}),
+    ...('playerMenuOrder' in patch ? { playerMenuOrder: coercePlayerMenuOrder(patch.playerMenuOrder) } : {}),
     ...('emojiPicker' in patch ? { emojiPicker: coerceEmojiPickerSettings(patch.emojiPicker) } : {}),
   }
   const hasCustomColor = 'customThemeColor' in patch
@@ -345,11 +355,12 @@ export const resetCustomAppearance = () =>
     appIconChosen: undefined,
   })
 
-/** Restores default player control bar layout, menu visibility, customize shortcut, heatmap, and fullscreen actions options. */
+/** Restores default player control bar layout, menu visibility and order, customize shortcut, heatmap, and fullscreen actions options. */
 export const resetPlayerCustomization = () =>
   updateSettings({
     playerBarLayout: cloneDefaultPlayerBarLayout(),
     playerMenuHidden: [],
+    playerMenuOrder: [...DEFAULT_PLAYER_MENU_ORDER],
     showPlayerCustomizeShortcut: DEFAULT_SETTINGS.showPlayerCustomizeShortcut,
     showMostReplayed: DEFAULT_SETTINGS.showMostReplayed,
     showFullscreenActions: DEFAULT_SETTINGS.showFullscreenActions,
