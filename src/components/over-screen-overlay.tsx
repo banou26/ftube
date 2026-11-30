@@ -911,7 +911,8 @@ export const OverScreenOverlay = (
       let captionBox: OverlayPlacedRect | undefined
       if (settings.verticalPosition === 'bottom' && settings.keepClearOfSubtitles) {
         // Cues draw at 5% of the picture's smaller side, and the picture fits in the player: sized from the player, the
-        // band never reserves too little and never changes with the rendition or when the caption layer goes away.
+        // band never reserves too little and never changes with the rendition or when the caption layer goes away. It
+        // reserves more than needed for a pillarboxed or letterboxed picture (a vertical video, a 2.39:1 film).
         const baseSize = 0.05 * Math.min(captionRoot?.clientWidth || containerWidth, captionRoot?.clientHeight || containerHeight)
         const rootFontPx = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 10
         const captionSize = getSettings().captionSize
