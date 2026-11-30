@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'preact/hooks'
 
-import { splitMentionRuns } from './live-chat-helpers'
-
 export type OverlayRunInput = {
   text?: string | null
   emojiUrl?: string | null
@@ -364,30 +362,34 @@ const stripInlineUrls = (raw: string): { stripped: string, urlCount: number } =>
   return { stripped, urlCount }
 }
 
-const countWordsInPlainString = (raw: string): number => {
+const countWordsInPlainString = (raw: string, names: readonly string[]): number => {
   const { stripped, urlCount } = stripInlineUrls(raw)
   let total = urlCount
-  for (const part of splitMentionRuns(stripped)) {
-    if (part.mention) total += 1
-    else total += countPlainSegmentWords(part.text)
+  let last = 0
+  for (const mention of readOverlayMentions(stripped, names)) {
+    total += countPlainSegmentWords(stripped.slice(last, mention.start)) + 1
+    last = mention.end
   }
-  return total
+  return total + countPlainSegmentWords(stripped.slice(last))
 }
 
 /**
  * Counts words in the message body only (ignoring author metadata and emojis).
- * Each URL or `@mention` counts as one word, and `Intl.Segmenter` handles scripts without spaces.
+ * Each URL or `@mention` counts as one word, `@` followed by one of `mentionNames` (spaces allowed) included,
+ * and `Intl.Segmenter` handles scripts without spaces.
  */
 export const countOverlayMessageWords = (
   text: string,
   runs?: readonly OverlayRunInput[] | null,
+  mentionNames: readonly (string | null | undefined)[] = [],
 ): number => {
+  const names = mentionNameList(mentionNames)
   if (runs && runs.length > 0) {
     let total = 0
     let pendingPlain = ''
     const flushPending = () => {
       if (!pendingPlain) return
-      total += countWordsInPlainString(pendingPlain)
+      total += countWordsInPlainString(pendingPlain, names)
       pendingPlain = ''
     }
     for (const run of runs) {
@@ -405,7 +407,7 @@ export const countOverlayMessageWords = (
     flushPending()
     return total
   }
-  return countWordsInPlainString(text)
+  return countWordsInPlainString(text, names)
 }
 
 const normalizeHandleToken = (value: string | null | undefined): string | undefined => {
@@ -427,62 +429,100 @@ const buildBroadcasterKeys = (broadcaster?: OverScreenBroadcaster): Set<string> 
   return keys
 }
 
+// CJK text joins what it follows with no space: it opens a mention (すごい@alice), ends a Latin handle (@aliceさん) and
+// follows a name as an honorific (さん, 様, 님, 老师). Script_Extensions also takes in ー and the CJK punctuation.
+const ATTACHED_SCRIPTS = String.raw`\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}`
+const HANDLE_CHARS = String.raw`\p{L}\p{N}\p{M}_.·\-`
+// After a letter or digit of a spaced script `@` is an email address, and after `/` a channel path.
+const MENTION_AT_RE = new RegExp(String.raw`(?<=^|[^\p{L}\p{N}\p{M}_/]|[${ATTACHED_SCRIPTS}])[@＠]`, 'gu')
+const MENTION_HANDLE_RE = new RegExp(String.raw`(?:(?![${ATTACHED_SCRIPTS}])[${HANDLE_CHARS}])+|[${HANDLE_CHARS}]+`, 'uy')
+const MENTION_NAME_END_RE = new RegExp(String.raw`[.·\-]*(?:$|[^${HANDLE_CHARS}]|[${ATTACHED_SCRIPTS}])`, 'uy')
+const MENTION_TIME_RE = /\d{1,2}(?:[:.h]\d\d)?(?:\s?[ap]m)?(?![\p{L}\p{N}_])/iuy
+const MENTION_POSSESSIVE_RE = /['’]s(?![\p{L}\p{N}_])/uy
+
+type OverlayMention = { start: number, end: number, name?: string }
+
+const mentionNameList = (names: readonly (string | null | undefined)[]): string[] => {
+  const keys = new Set<string>()
+  for (const name of names) {
+    const key = normalizeHandleToken(name)
+    if (key) keys.add(key)
+  }
+  return [...keys].sort((a, b) => b.length - a.length)
+}
+
+// Where a handle written at `from` ends, or undefined for kaomoji eyes (@_@, @o@) and times (@5pm, @10:30).
+const readHandleEnd = (text: string, from: number): number | undefined => {
+  MENTION_HANDLE_RE.lastIndex = from
+  const raw = MENTION_HANDLE_RE.exec(text)?.[0] ?? ''
+  const handle = raw.replace(/[.·-]+$/u, '')
+  MENTION_TIME_RE.lastIndex = from
+  if (!handle || /[@＠]/.test(text[from + raw.length] ?? '') || MENTION_TIME_RE.test(text)) {
+    return undefined
+  }
+  return from + handle.length
+}
+
+// `names` are lowercase and longest first, so `@Streamer Fan` reads as that viewer and not as `@streamer`.
+const readOverlayMentions = (text: string, names: readonly string[]): OverlayMention[] => {
+  const mentions: OverlayMention[] = []
+  for (const { index: start } of text.matchAll(MENTION_AT_RE)) {
+    const from = start + 1
+    const name = names.find((candidate) => {
+      if (text.slice(from, from + candidate.length).toLowerCase() !== candidate) return false
+      MENTION_NAME_END_RE.lastIndex = from + candidate.length
+      return MENTION_NAME_END_RE.test(text)
+    })
+    let end = name ? from + name.length : readHandleEnd(text, from)
+    if (end === undefined) continue
+    MENTION_POSSESSIVE_RE.lastIndex = end
+    if (MENTION_POSSESSIVE_RE.test(text)) end += 2
+    mentions.push({ start, end, name })
+  }
+  return mentions
+}
+
 /**
  * True when an over-screen message contains `@` viewer mentions without mentioning the broadcaster.
  * Broadcaster mentions take precedence even when another viewer is mentioned in the same message.
+ * `mentionNames` are the chat's own mention tags; the longest name after `@` decides who is mentioned.
  */
 export const shouldHideOverlayViewerMention = (
   text: string,
   runs: readonly OverlayRunInput[] | null | undefined,
   broadcaster?: OverScreenBroadcaster,
+  mentionNames: readonly (string | null | undefined)[] = [],
 ): boolean => {
   const broadcasterKeys = buildBroadcasterKeys(broadcaster)
   const broadcasterId = broadcaster?.id?.trim() || undefined
-  const spacedBroadcasterName = broadcaster?.name?.trim()
-  const spacedNameRe = spacedBroadcasterName && /\s/.test(spacedBroadcasterName)
-    ? new RegExp(`(?:^|[\\s([{"',;:!?])@${spacedBroadcasterName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[\\s.,;:!?()\\[\\]{}"'])`, 'i')
-    : undefined
+  const names = mentionNameList([...broadcasterKeys, ...mentionNames])
   let hasMention = false
   let mentionsBroadcaster = false
 
   const scanText = (raw: string) => {
-    const { stripped } = stripInlineUrls(raw)
-    if (spacedNameRe?.test(stripped)) {
+    for (const mention of readOverlayMentions(stripInlineUrls(raw).stripped, names)) {
       hasMention = true
-      mentionsBroadcaster = true
-    }
-    for (const part of splitMentionRuns(stripped)) {
-      if (!part.mention) continue
-      hasMention = true
-      const token = normalizeHandleToken(part.mention)
-      if (token && broadcasterKeys.has(token)) {
-        mentionsBroadcaster = true
-      }
+      if (mention.name !== undefined && broadcasterKeys.has(mention.name)) mentionsBroadcaster = true
     }
   }
 
   if (runs && runs.length > 0) {
     let pending = ''
     for (const run of runs) {
-      if (run.emojiUrl || run.url) {
-        if (pending) {
-          scanText(pending)
-          pending = ''
-        }
-        continue
-      }
-      if (run.browseId && broadcasterId && run.browseId === broadcasterId && run.text?.includes('@')) {
-        hasMention = true
-        mentionsBroadcaster = true
-        if (pending) {
-          scanText(pending)
-          pending = ''
+      // A channel link carries a url too (YouTube pairs browseEndpoint with webCommandMetadata.url), and is read as text.
+      const linksBroadcaster = Boolean(broadcasterId && run.browseId === broadcasterId && /^\s*[@＠]/.test(run.text ?? ''))
+      if (run.emojiUrl || linksBroadcaster || (run.url && !run.browseId)) {
+        scanText(pending)
+        pending = ''
+        if (linksBroadcaster) {
+          hasMention = true
+          mentionsBroadcaster = true
         }
         continue
       }
       if (run.text) pending += run.text
     }
-    if (pending) scanText(pending)
+    scanText(pending)
   } else {
     scanText(text)
   }
@@ -585,6 +625,8 @@ export type OverlayFilterContext = {
   recentCommandAtMs?: number
   nowMs?: number
   enableLiveChatFilters?: boolean
+  /** Tags the chat's mention picker inserts after `@` (handles, or names of authors with none). */
+  mentionNames?: readonly string[]
 }
 
 export type OverlayFilterReason = 'viewer-mention' | 'bot-reply' | 'word-limit'
@@ -606,11 +648,15 @@ export const shouldFilterOverlayMessage = (
   if (runLiveFilters && settings.hideBotReplies && isOverlayBotCommandReply(row, context.recentCommandAtMs, context.nowMs)) {
     return { accepted: false, reason: 'bot-reply' }
   }
-  if (runLiveFilters && settings.hideViewerMentions && shouldHideOverlayViewerMention(row.text, row.runs, context.broadcaster)) {
+  if (runLiveFilters && settings.hideViewerMentions && shouldHideOverlayViewerMention(row.text, row.runs, context.broadcaster, context.mentionNames)) {
     return { accepted: false, reason: 'viewer-mention' }
   }
   if (settings.maxWords !== null) {
-    const words = countOverlayMessageWords(row.text, row.runs)
+    const words = countOverlayMessageWords(row.text, row.runs, [
+      context.broadcaster?.name,
+      context.broadcaster?.handle,
+      ...(context.mentionNames ?? []),
+    ])
     if (words > settings.maxWords) {
       return { accepted: false, reason: 'word-limit' }
     }

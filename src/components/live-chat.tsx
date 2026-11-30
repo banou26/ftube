@@ -1509,6 +1509,7 @@ export const LiveChat = ({
     triggerReaction,
     overlayEvent,
     overlayResetSeq,
+    mentionNames,
     logRef,
     onScroll,
     pinned,
@@ -2125,6 +2126,7 @@ export const LiveChat = ({
             previewActive={previewActive}
             anchorToPlayer
             broadcaster={broadcaster}
+            mentionNames={mentionNames}
             paused={paused}
             source='live-chat'
           />

@@ -586,6 +586,7 @@ export const OverScreenOverlay = (
     paused = false,
     anchorToPlayer = false,
     broadcaster,
+    mentionNames,
     source,
   }: {
     settings: OverScreenSettings
@@ -596,6 +597,7 @@ export const OverScreenOverlay = (
     paused?: boolean
     anchorToPlayer?: boolean
     broadcaster?: OverScreenBroadcaster
+    mentionNames?: readonly string[]
     source?: string
   },
 ) => {
@@ -627,6 +629,8 @@ export const OverScreenOverlay = (
   pausedRef.current = paused
   const broadcasterRef = useRef(stableBroadcaster)
   broadcasterRef.current = stableBroadcaster
+  const mentionNamesRef = useRef(mentionNames)
+  mentionNamesRef.current = mentionNames
   const sourceRef = useRef(source)
   sourceRef.current = source
   const prevEnabledRef = useRef(settings.enabled)
@@ -714,6 +718,7 @@ export const OverScreenOverlay = (
           recentCommandAtMs: lastCommandAtRef.current,
           nowMs: now,
           enableLiveChatFilters: isLiveChat,
+          mentionNames: mentionNamesRef.current,
         })
         if (!filterResult.accepted) continue
       }
@@ -749,6 +754,7 @@ export const OverScreenOverlay = (
         enableLiveChatFilters: isLiveChat,
         recentCommandAtMs: 0,
         nowMs: 0,
+        mentionNames: mentionNamesRef.current,
       }).accepted) {
         return []
       }
@@ -783,6 +789,7 @@ export const OverScreenOverlay = (
             enableLiveChatFilters: isLiveChat,
             recentCommandAtMs: entry.commandAtMs,
             nowMs: entry.spawnedAtMs,
+            mentionNames: mentionNamesRef.current,
           },
         ).accepted,
       )

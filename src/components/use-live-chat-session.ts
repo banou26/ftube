@@ -797,6 +797,7 @@ export const useLiveChatSession = ({
     }
     return authors
   }, [messages, pinnedMessage])
+  const mentionNames = useMemo(() => [...new Set(candidates.map(mentionTagFor))], [candidates])
 
   const mentionSuggestions = useMemo(() => {
     if (!mentionMatch || dismissedMentionAt === mentionMatch.start) return []
@@ -1013,6 +1014,7 @@ export const useLiveChatSession = ({
     triggerReaction,
     overlayEvent,
     overlayResetSeq,
+    mentionNames,
     logRef,
     onScroll,
     pinned,

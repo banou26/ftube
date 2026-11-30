@@ -652,3 +652,75 @@ describe('over-screen live chat messages', () => {
     expect(centerHigh).toEqual([380, 164, 596, 380, 596, 380])
   })
 })
+
+describe('over-screen mention reading', () => {
+  const broadcaster = { id: 'UCowner', name: 'Streamer', handle: '@streamer' }
+  const filterOn = { hideViewerMentions: true, hideBotReplies: false, maxWords: null }
+  const filterOff = { ...filterOn, hideViewerMentions: false }
+  const shown = (text: string, settings: typeof filterOn, context: Parameters<typeof shouldFilterOverlayMessage>[2] = { broadcaster }) =>
+    shouldFilterOverlayMessage({ text, runs: [{ text }], author: { name: 'Viewer', handle: '@viewer' } }, settings, context).accepted
+
+  it.each([
+    // [message, shown with the filter on]
+    ['すごい@alice', false],
+    ['ありがとう！@alice', false],
+    ['＠alice nice', false],
+    ['@aliceさん', false],
+    ['@streamer’s best run', true],
+    ['@streamerさん', true],
+    ['@streamer様 最高', true],
+    ['@streamer님 최고', true],
+    ['@streamer。', true],
+    ['@streamer～', true],
+    ['(@_@)', true],
+    ['@.@ what', true],
+    ['(@ @)', true],
+    ['(@o@)', true],
+    ['meet @5pm', true],
+    ['starts @10:30 today', true],
+    ['check youtube.com/@alice/live', true],
+    ['info＠example.jp まで', true],
+    ['@streamers hi', false],
+    ['@streamer.bot hi', false],
+  ] as const)('%s: shown with the filter on is %s, always shown with it off', (text, shownWithFilter) => {
+    expect(shown(text, filterOn)).toBe(shownWithFilter)
+    expect(shown(text, filterOff)).toBe(true)
+  })
+
+  it('reads the broadcaster by handle or name, spaced or not, with an honorific or punctuation after it', () => {
+    const pekora = { id: 'UCjp', name: '兎田ぺこら', handle: '@usadapekora' }
+    expect(shouldHideOverlayViewerMention('@兎田ぺこらさん おつぺこ', undefined, pekora)).toBe(false)
+    expect(shouldHideOverlayViewerMention('＠usadapekora ちゃん', undefined, pekora)).toBe(false)
+    const spaced = { id: 'UCowner2', name: 'Channel Name', handle: '@channelhandle' }
+    expect(shouldHideOverlayViewerMention('@Channel Nameさん すごい', undefined, spaced)).toBe(false)
+    expect(shouldHideOverlayViewerMention('@Channel Name。', undefined, spaced)).toBe(false)
+    // The longest name the chat knows wins: a viewer named "Streamer Fan" is not the broadcaster.
+    expect(shouldHideOverlayViewerMention('@Streamer Fan hi', undefined, broadcaster, ['Streamer Fan'])).toBe(true)
+  })
+
+  it('reads a channel-linked run by its browseId or its text, and skips plain links', () => {
+    const linked = (text: string, browseId: string) => ({ text, url: `/channel/${browseId}`, browseId })
+    expect(shouldHideOverlayViewerMention('@streamer and @bob hi', [linked('@streamer', 'UCowner'), { text: ' and @bob hi' }], broadcaster)).toBe(false)
+    expect(shouldHideOverlayViewerMention('@alice gg', [linked('@alice', 'UCalice'), { text: ' gg' }], broadcaster)).toBe(true)
+    expect(shouldHideOverlayViewerMention('Streamer rocks', [linked('Streamer', 'UCowner'), { text: ' rocks' }], broadcaster)).toBe(false)
+    expect(shouldHideOverlayViewerMention('youtube.com/@alice', [{ text: 'youtube.com/@alice', url: 'https://www.youtube.com/redirect?q=x' }], broadcaster)).toBe(false)
+  })
+
+  it('counts a mention as one word, a spaced name the chat knows included', () => {
+    const names = ['Streamer', '@streamer', 'Display Name']
+    expect(countOverlayMessageWords('@Display Name thanks', undefined, names)).toBe(2)
+    expect(countOverlayMessageWords('@Display Name thanks', [{ text: '@Display Name thanks' }], names)).toBe(2)
+    expect(countOverlayMessageWords('@Channel Name great stream', undefined, ['Channel Name'])).toBe(3)
+    expect(countOverlayMessageWords('@streamer’s best run', undefined, names)).toBe(3)
+    expect(countOverlayMessageWords("@alice's clip")).toBe(2)
+    expect(countOverlayMessageWords('@alice今日の配信最高')).toBeGreaterThan(1)
+    expect(countOverlayMessageWords('(@_@)')).toBe(0)
+    expect(countOverlayMessageWords('meet @5pm')).toBe(2)
+    expect(countOverlayMessageWords('@Display Name thanks')).toBe(3)
+    expect(shouldFilterOverlayMessage(
+      { text: '@Display Name thanks', author: { name: 'Viewer' } },
+      { hideViewerMentions: false, hideBotReplies: false, maxWords: 2 },
+      { broadcaster, mentionNames: ['Display Name'] },
+    )).toEqual({ accepted: true })
+  })
+})
