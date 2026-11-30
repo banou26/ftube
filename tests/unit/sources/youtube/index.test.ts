@@ -584,15 +584,29 @@ const continuationItem = (token: string) => ({
   },
 })
 
+// A replies page hangs its next page off a "Show more replies" button rather than the item's own endpoint
+const moreRepliesItem = (token: string) => ({
+  continuationItemRenderer: {
+    button: {
+      buttonRenderer: {
+        command: {
+          commandMetadata: { webCommandMetadata: { sendPost: true, apiUrl: '/youtubei/v1/next' } },
+          continuationCommand: { token, request: 'CONTINUATION_REQUEST_TYPE_WATCH_NEXT' },
+        },
+      },
+    },
+  },
+})
+
 // 20 threads a page, about what youtube.com serves, so a few pages hold more cursors than the engine keeps
-const threadItems = (videoId: string, page: number) => [
+const threadItems = (feedId: string, page: number) => [
   ...Array.from({ length: 20 }, (_, row) => ({
     commentThreadRenderer: {
-      commentViewModel: { commentViewModel: { commentId: `${videoId}-${page}-${row}` } },
-      replies: { commentRepliesRenderer: { subThreads: [continuationItem(`REPLIES_${videoId}-${page}-${row}`)] } },
+      commentViewModel: { commentViewModel: { commentId: `${feedId}-${page}-${row}` } },
+      replies: { commentRepliesRenderer: { subThreads: [continuationItem(`REPLIES_${feedId}-${page}-${row}`)] } },
     },
   })),
-  continuationItem(`PAGE_${videoId}-${page + 1}`),
+  continuationItem(`PAGE_${feedId}-${page + 1}`),
 ]
 
 const commentsAnswer = (endpoints: unknown[]) =>
@@ -602,15 +616,22 @@ const commentsAnswer = (endpoints: unknown[]) =>
 const threadSource = () => {
   const client = createFakeClient()
   const execute = client.actions.execute
-  client.getComments = (async (videoId: string) => new YT.Comments(client.actions as never, commentsAnswer([
+  const firstPage = async (feedId: string) => new YT.Comments(client.actions as never, commentsAnswer([
     { reloadContinuationItemsCommand: { continuationItems: [] } },
-    { reloadContinuationItemsCommand: { continuationItems: threadItems(videoId, 1) } },
-  ]), true)) as never
+    { reloadContinuationItemsCommand: { continuationItems: threadItems(feedId, 1) } },
+  ]), true)
+  client.getComments = firstPage as never
+  client.getPostComments = firstPage as never
   client.actions.execute = async (endpoint: string, args?: Record<string, unknown>) => {
-    const [, videoId, page] = /^PAGE_(.+)-(\d+)$/.exec(String(args?.continuation)) ?? []
-    if (!videoId) return execute(endpoint, args)
+    const token = String(args?.continuation)
+    const [, feedId, page] = /^PAGE_(.+)-(\d+)$/.exec(token) ?? []
+    const replies = /^(MORE_)*REPLIES_/.test(token)
+    if (!feedId && !replies) return execute(endpoint, args)
     client.payloads.push({ endpoint, args })
-    return commentsAnswer([{ appendContinuationItemsAction: { continuationItems: threadItems(videoId, Number(page)) } }]) as never
+    const items = feedId
+      ? threadItems(feedId, Number(page))
+      : [{ commentThreadRenderer: { commentViewModel: { commentViewModel: { commentId: `reply-${token}` } } } }, moreRepliesItem(`MORE_${token}`)]
+    return commentsAnswer([{ appendContinuationItemsAction: { continuationItems: items } }]) as never
   }
   return { client, source: createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client }) }
 }
@@ -653,6 +674,34 @@ describe('youtube comment cursors the engine no longer holds', () => {
     await expect(source.commentReplies(first.cursor!)).rejects.toThrow('unknown continuation')
     expect((await source.comments('abc', undefined, first.cursor!)).items[0]?.id).toBe('abc-2-0')
     expect(client.payloads.at(-1)?.args).toMatchObject({ continuation: 'PAGE_abc-2' })
+  })
+
+  it('opens a post\'s Show more cursor read before an engine restart, and refuses it for another post', async () => {
+    const first = await threadSource().source.postComments('post-a', 'UC1')
+    const { client, source } = threadSource()
+    await expect(source.postComments('post-b', 'UC1', undefined, first.cursor!)).rejects.toThrow('unknown continuation')
+    expect(client.payloads).toEqual([])
+    expect((await source.postComments('post-a', 'UC1', undefined, first.cursor!)).items[0]?.id).toBe('post-a-2-0')
+    expect(client.payloads.at(-1)?.args).toMatchObject({ continuation: 'PAGE_post-a-2' })
+  })
+
+  it('opens the next page of a replies page another engine read', async () => {
+    const before = threadSource().source
+    const replies = await before.commentReplies((await before.comments('abc')).items[2]!.repliesCursor!)
+    expect(replies.items.map((item) => item.id)).toEqual(['reply-REPLIES_abc-1-2'])
+    const { client, source } = threadSource()
+    const more = await source.commentReplies(replies.cursor!)
+    expect(client.payloads.at(-1)?.args).toMatchObject({ continuation: 'MORE_REPLIES_abc-1-2' })
+    expect(more.items.map((item) => item.id)).toEqual(['reply-MORE_REPLIES_abc-1-2'])
+  })
+
+  it('rejects a reopened cursor with YouTube\'s own failure', async () => {
+    const first = await threadSource().source.comments('abc')
+    const { client, source } = threadSource()
+    const failure = new Error('Request to https://www.youtube.com/youtubei/v1/next failed with status code 403')
+    client.actions.execute = async () => { throw failure }
+    await expect(source.comments('abc', undefined, first.cursor!)).rejects.toBe(failure)
+    await expect(source.commentReplies(first.items[0]!.repliesCursor!)).rejects.toBe(failure)
   })
 })
 
@@ -1908,9 +1957,9 @@ describe('youtube source', () => {
   })
 
   // Nothing in the type system ties SOURCE_CURSOR_ARGUMENT's index to the real signature, so these cases pin the position
-  // commentReplies and relatedVideos are deliberately absent: their ONLY argument is the cursor, so there are no leading arguments
+  // relatedVideos is deliberately absent: its ONLY argument is the cursor, so there are no leading arguments
   const CURSOR_CASES: Record<
-    Exclude<keyof typeof SOURCE_CURSOR_ARGUMENT, 'commentReplies' | 'relatedVideos'>,
+    Exclude<keyof typeof SOURCE_CURSOR_ARGUMENT, 'relatedVideos'>,
     string[]
   > = {
     home: [undefined as unknown as string],
@@ -1921,8 +1970,6 @@ describe('youtube source', () => {
     search: ['query', undefined as unknown as string],
     hashtag: ['asmr', undefined as unknown as string],
     channel: ['c', undefined as unknown as string, undefined as unknown as string, undefined as unknown as string],
-    comments: ['abc', undefined as unknown as string],
-    postComments: ['post', 'UC1', undefined as unknown as string],
     liveChat: ['abc'],
     liveChatReplay: ['abc', 0 as unknown as string, undefined as unknown as string],
     communityPosts: ['c'],
@@ -2697,7 +2744,7 @@ describe('youtube source', () => {
   })
 
   it('covers every cursored method declared to runtime.ts', () => {
-    const covered = [...Object.keys(CURSOR_CASES), 'commentReplies', 'relatedVideos']
+    const covered = [...Object.keys(CURSOR_CASES), 'relatedVideos']
     expect(covered.sort()).toEqual(Object.keys(SOURCE_CURSOR_ARGUMENT).sort())
   })
 

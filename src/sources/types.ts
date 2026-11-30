@@ -1036,6 +1036,7 @@ export type Exhaustive<Unlisted extends never> = Unlisted
 export type SourceMethodsAreExhaustive = Exhaustive<Exclude<keyof SourceApi, SourceMethod>>
 
 // The index marks which argument carries a cursor: a call that passes one must fail rather than silently replay from the start
+// Comment cursors are absent and always replay: they carry YouTube's own token, so the new engine reopens them
 export const SOURCE_CURSOR_ARGUMENT = {
   home: 1,
   shorts: 1,
@@ -1045,9 +1046,6 @@ export const SOURCE_CURSOR_ARGUMENT = {
   search: 2,
   hashtag: 2,
   channel: 4,
-  comments: 2,
-  postComments: 3,
-  commentReplies: 0,
   liveChat: 1,
   liveChatReplay: 3,
   relatedVideos: 0,
@@ -1084,9 +1082,9 @@ export const SOURCE_REPLAY = {
   hypeLeaderboard: 'always',
   transcript: 'always',
   transcriptSearch: 'always',
-  comments: 'unless-cursor',
-  postComments: 'unless-cursor',
-  commentReplies: 'unless-cursor',
+  comments: 'always',
+  postComments: 'always',
+  commentReplies: 'always',
   liveChat: 'unless-cursor',
   liveChatLeaderboard: 'always',
   liveChatReplay: 'unless-cursor',
