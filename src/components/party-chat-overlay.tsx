@@ -18,7 +18,7 @@ import { OverScreenOverlay } from './over-screen-overlay'
 
 /**
  * Portaled viewport-wide Watch Together chat overlay powered by `OverScreenOverlay` so party
- * messages inherit Live Chat animations, message-type styling, fonts, sizes, opacity, speed, and
+ * messages inherit Live Chat animations, message-type styling, fonts, sizes, opacity, and
  * fullscreen/viewport projection while keeping Watch Together settings isolated.
  */
 export const PartyChatOverlay = ({

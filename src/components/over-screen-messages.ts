@@ -32,7 +32,6 @@ export type OverScreenSettings = {
   exclamationAnimation: OverlayTextAnimation
   fontFamily: OverlayFontFamily
   fontSizePx: number
-  speed: number
   opacity: number
   showAvatar: boolean
   showAuthor: boolean
@@ -121,7 +120,6 @@ export const DEFAULT_OVER_SCREEN_SETTINGS: OverScreenSettings = {
   exclamationAnimation: 'pop',
   fontFamily: 'system',
   fontSizePx: 28,
-  speed: 1,
   opacity: 0.92,
   showAvatar: true,
   showAuthor: true,
@@ -199,7 +197,6 @@ export const coerceOverScreenSettings = (
       ? raw.fontFamily as OverlayFontFamily
       : DEFAULT_OVER_SCREEN_SETTINGS.fontFamily,
     fontSizePx: clampNumber(raw.fontSizePx, DEFAULT_OVER_SCREEN_SETTINGS.fontSizePx, 16, 56),
-    speed: clampNumber(raw.speed, DEFAULT_OVER_SCREEN_SETTINGS.speed, 0.5, 2.5, false),
     opacity: clampNumber(raw.opacity, DEFAULT_OVER_SCREEN_SETTINGS.opacity, 0.2, 1, false),
     showAvatar,
     showAuthor,
@@ -655,22 +652,18 @@ export const computeOverlayDisplayDurationMs = (
   runs: readonly OverlayRunInput[] | null | undefined,
   classified: ClassifiedChatMessage,
   animation: OverlayTextAnimation | OverlayEmojiAnimation,
-  settings: Pick<OverScreenSettings, 'displayTimeMode' | 'displayTimeSec' | 'speed'>,
+  settings: Pick<OverScreenSettings, 'displayTimeMode' | 'displayTimeSec'>,
 ): number => {
   if (settings.displayTimeMode === 'manual') {
     const sec = clampNumber(settings.displayTimeSec, DEFAULT_OVER_SCREEN_SETTINGS.displayTimeSec, 2, 15)
     return sec * 1_000
   }
-  const speed = clampNumber(settings.speed, DEFAULT_OVER_SCREEN_SETTINGS.speed, 0.5, 2.5, false)
-  if (classified.kind === 'emoji-only') {
-    return Math.max(1_200, Math.min(4_500, Math.round(3_000 / speed)))
-  }
+  if (classified.kind === 'emoji-only') return 3_000
   const words = countOverlayMessageWords(text, runs)
   const chars = text.replace(EMOJI_TOKEN_RE, '').trim().length
   const baseMs = animation === 'scroll' ? 5_000 : 3_200
   const readingMs = Math.max(words * 280, chars * 45)
-  const rawMs = Math.min(12_000, baseMs + readingMs)
-  return Math.max(1_500, Math.min(14_000, Math.round(rawMs / speed)))
+  return Math.min(12_000, baseMs + readingMs)
 }
 
 /** Clamps a contained overlay bubble inside `[gutterPx, container - item - gutterPx]` bounds. */

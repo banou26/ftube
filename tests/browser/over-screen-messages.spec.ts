@@ -252,7 +252,7 @@ test('keeps over-screen messages active after closing the live chat panel and st
 
 test('independently toggles over-screen avatars and usernames, migrates legacy showAuthor, and toggles style-by-type', async ({ page }) => {
   // Legacy persisted state without showAvatar migrates showAvatar from showAuthor.
-  const harness = await mountHarness(page, { enabled: true, showAuthor: false, speed: 0.5 })
+  const harness = await mountHarness(page, { enabled: true, showAuthor: false })
   const chat = harness.getByRole('region', { name: 'Live chat' })
   await chat.getByRole('button', { name: 'Customize over-screen messages', exact: true }).click()
   const panel = chat.getByRole('dialog', { name: 'Over-screen chat messages' })

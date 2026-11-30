@@ -81,7 +81,6 @@ describe('over-screen live chat messages', () => {
       exclamationAnimation: 'bounce',
       fontFamily: 'mono',
       fontSizePx: 200,
-      speed: 0.1,
       opacity: 5,
       slowModeMs: -50,
       maxOnScreen: 99,
@@ -96,13 +95,14 @@ describe('over-screen live chat messages', () => {
       exclamationAnimation: 'bounce',
       fontFamily: 'mono',
       fontSizePx: 56,
-      speed: 0.5,
       opacity: 1,
       slowModeMs: 0,
       maxOnScreen: 40,
     })
 
     expect(OVERLAY_FONT_STACKS[coerced.fontFamily]).toContain('monospace')
+    // A stored speed has no control, so it must not scale display time.
+    expect('speed' in coerceOverScreenSettings({ speed: 2.5 } as never)).toBe(false)
 
     updateOverScreenSettings({ enabled: true, fontFamily: 'rounded', fontSizePx: 34 })
     expect(getOverScreenSettings().enabled).toBe(true)
@@ -403,14 +403,14 @@ describe('over-screen live chat messages', () => {
       undefined,
       classifyChatMessage(shortText),
       'pop',
-      { displayTimeMode: 'auto', displayTimeSec: 5, speed: 1 },
+      { displayTimeMode: 'auto', displayTimeSec: 5 },
     )
     const longDuration = computeOverlayDisplayDurationMs(
       longText,
       undefined,
       classifyChatMessage(longText),
       'pop',
-      { displayTimeMode: 'auto', displayTimeSec: 5, speed: 1 },
+      { displayTimeMode: 'auto', displayTimeSec: 5 },
     )
     expect(longDuration).toBeGreaterThan(shortDuration)
 
@@ -419,7 +419,7 @@ describe('over-screen live chat messages', () => {
       undefined,
       classifyChatMessage(longText),
       'scroll',
-      { displayTimeMode: 'manual', displayTimeSec: 9, speed: 1 },
+      { displayTimeMode: 'manual', displayTimeSec: 9 },
     )).toBe(9_000)
   })
 
