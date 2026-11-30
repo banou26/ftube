@@ -41,17 +41,19 @@ const instrument = () => {
   } as typeof HTMLCanvasElement.prototype.getContext
 }
 
-const mountDynamics = async (page: Page) => {
+type DynamicsOptions = NonNullable<Parameters<typeof import('./fixtures/ambient-edges-harness').mountAmbientDynamicsHarness>[0]>
+
+const mountDynamics = async (page: Page, options: DynamicsOptions = {}) => {
   await page.addInitScript(instrument)
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/privacy')
   const host = page.locator('[data-ambient-dynamics-harness="true"]')
   await expect(async () => {
     if (await host.count() === 0) {
-      await page.evaluate(async ([path]) => {
+      await page.evaluate(async ([path, opts]) => {
         const mod = await import(path) as typeof import('./fixtures/ambient-edges-harness')
-        mod.mountAmbientDynamicsHarness({ area: 'around', spread: 100, fillMode: 'edge', pattern: 'split' })
-      }, [HARNESS] as const)
+        mod.mountAmbientDynamicsHarness(opts)
+      }, [HARNESS, { area: 'around', spread: 100, fillMode: 'edge', pattern: 'split', ...options }] as const)
     }
     await expect(host).toBeAttached({ timeout: 5_000 })
   }).toPass({ timeout: 120_000 })
@@ -184,4 +186,137 @@ test('bakes the glow and bar blur into small canvases with no CSS blur where can
   expect(bars!.bakedCssBlurPx).toBeGreaterThan(37)
   expect(bars!.bakedCssBlurPx).toBeLessThan(39)
   expect(bars!.baked).toContain('saturate(1.55) brightness(0.92)')
+})
+
+test('blurs the baked glow canvas itself, fading it out along its edges as the CSS blur does (APP-1212)', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'WebKit has no ctx.filter and keeps the CSS blur')
+  const host = await mountDynamics(page)
+  const canvas = host.locator('[data-ambient-glow] canvas')
+  await expect(canvas).toHaveAttribute('data-ambient-baked-filter', /blur/)
+  await page.waitForTimeout(500)
+  const alpha = await canvas.evaluate((el) => {
+    const target = el as HTMLCanvasElement
+    const { width, height } = target
+    const data = target.getContext('2d')!.getImageData(0, 0, width, height).data
+    const at = (x: number, y: number) => data[(y * width + x) * 4 + 3]!
+    let border = 0
+    for (let x = 0; x < width; x += 1) border = Math.max(border, at(x, 0), at(x, height - 1))
+    for (let y = 0; y < height; y += 1) border = Math.max(border, at(0, y), at(width - 1, y))
+    return { border, center: at(Math.floor(width / 2), Math.floor(height / 2)) }
+  })
+  // The blur pulls in the transparency around the canvas, leaving its border pixels about half opaque (141 of 255 in
+  // Chromium, 2026-12-01), where the same picture drawn without ctx.filter covers them fully.
+  expect(alpha.center).toBe(255)
+  expect(alpha.border).toBeLessThan(192)
+})
+
+test('moves the full-page glow with the video when the page scrolls over a still scene (APP-1212)', async ({ page }) => {
+  const host = await mountDynamics(page, { area: 'full-page', pattern: 'stacked' })
+  // The page itself scrolls, with the middle of the video 580 px down.
+  await host.evaluate((el) => {
+    (el as HTMLElement).style.cssText = 'position: absolute; top: 0; left: 0; width: 100%; height: 3000px; background: #0f0f0f; z-index: 10000;'
+    el.querySelector<HTMLElement>('[data-ambient-stage="watch"]')!.style.marginTop = '400px'
+    window.dispatchEvent(new Event('resize'))
+  })
+  // How far the red over blue edge of the glow sits from the middle of the video, in CSS pixels.
+  const offset = () => host.evaluate((el) => {
+    const canvas = el.querySelector<HTMLCanvasElement>('[data-ambient-glow] canvas')!
+    const { width, height } = canvas
+    const data = canvas.getContext('2d')!.getImageData(0, 0, width, height).data
+    const x = Math.floor(width / 2)
+    const lead = (y: number) => data[(y * width + x) * 4]! - data[(y * width + x) * 4 + 2]!
+    let edge = Number.NaN
+    for (let y = 0; y + 1 < height; y += 1) {
+      const above = lead(y)
+      const below = lead(y + 1)
+      if (above > 0 && below <= 0) {
+        edge = y + 0.5 + above / (above - below)
+        break
+      }
+    }
+    const box = canvas.getBoundingClientRect()
+    const video = el.querySelector('video')!.getBoundingClientRect()
+    return Math.round(box.top + edge * box.height / height - (video.top + video.height / 2))
+  })
+  await expect.poll(async () => Math.abs(await offset()), { timeout: 5_000 }).toBeLessThan(40)
+  // By now the still scene has stopped painting the glow.
+  await page.waitForTimeout(500)
+
+  await page.evaluate(() => window.scrollTo(0, 400))
+  await expect.poll(async () => Math.abs(await offset()), { timeout: 2_000 }).toBeLessThan(40)
+})
+
+test('finishes easing a scene cut long before the next frame of a 1 fps video (APP-1212)', async ({ page }) => {
+  const host = await mountDynamics(page, { pattern: 'split', frameRate: 1 })
+  const canvas = host.locator('[data-ambient-glow] canvas')
+  // Red minus blue at the right of the glow: blue under the split picture, red once the video cuts to solid red.
+  const lead = () => canvas.evaluate((el) => {
+    const target = el as HTMLCanvasElement
+    const [r = 0, , b = 0] = target.getContext('2d')!.getImageData(Math.floor(target.width * 0.85), Math.floor(target.height / 2), 1, 1).data
+    return r - b
+  })
+  await expect.poll(lead, { timeout: 10_000 }).toBeLessThan(-100)
+  await page.waitForTimeout(1_500)
+
+  const trace = await canvas.evaluate(async (el) => {
+    const target = el as HTMLCanvasElement
+    const ctx = target.getContext('2d')!
+    const read = () => {
+      const [r = 0, , b = 0] = ctx.getImageData(Math.floor(target.width * 0.85), Math.floor(target.height / 2), 1, 1).data
+      return r - b
+    }
+    const points: { t: number, lead: number }[] = []
+    const start = performance.now()
+    points.push({ t: 0, lead: read() })
+    window.__ambientDynamics!.setPattern('solid-red')
+    while (performance.now() - start < 2_500) {
+      await new Promise(resolve => requestAnimationFrame(resolve))
+      points.push({ t: performance.now() - start, lead: read() })
+    }
+    return points
+  })
+  const from = trace[0]!.lead
+  const to = trace[trace.length - 1]!.lead
+  const firstMove = trace.find(p => (p.lead - from) / (to - from) >= 0.1)!
+  const done = trace.find(p => (p.lead - from) / (to - from) >= 0.95)!
+  // The frames come a second apart; the ease is over within a few paint intervals of its first step.
+  expect(done.t - firstMove.t).toBeLessThan(500)
+})
+
+test('redraws a glow being resized from the newest sample, without a readback per resize (APP-1212)', async ({ page }) => {
+  const host = await mountDynamics(page)
+  await page.waitForTimeout(500)
+  const counts = await host.evaluate(async (el) => {
+    const cost = window.__ambientCost!
+    const stage = el.querySelector<HTMLElement>('[data-ambient-stage="watch"]')!
+    const glow = el.querySelector('[data-ambient-glow] canvas')
+    const before = { video: cost.videoDraws, glow: cost.drawsOnto(glow) }
+    const start = performance.now()
+    // The player keeps its 16:9 shape, so the picture still covers the bars and the glow stays the one live canvas.
+    for (let i = 1; i <= 30; i += 1) {
+      stage.style.width = `${640 - i * 16}px`
+      stage.style.height = `${360 - i * 9}px`
+      await new Promise(resolve => requestAnimationFrame(resolve))
+    }
+    return { video: cost.videoDraws - before.video, glow: cost.drawsOnto(glow) - before.glow, ms: performance.now() - start }
+  })
+  // Every resize redraws the glow, while the video is read back only by the loop, about 10 times a second.
+  expect(counts.glow).toBeGreaterThanOrEqual(25)
+  expect(counts.video).toBeLessThanOrEqual(Math.ceil(counts.ms / 95) + 2)
+
+  // Scrolled off screen, no canvas is live, so resizing reads nothing back
+  const stage = host.locator('[data-ambient-stage="watch"]')
+  await stage.evaluate((el) => { (el as HTMLElement).style.marginTop = '3000px' })
+  await page.waitForTimeout(500)
+  const offscreen = await stage.evaluate(async (el) => {
+    const cost = window.__ambientCost!
+    const before = cost.videoDraws
+    for (let i = 1; i <= 30; i += 1) {
+      (el as HTMLElement).style.width = `${400 + i * 8}px`
+      ;(el as HTMLElement).style.height = `${225 + i * 4.5}px`
+      await new Promise(resolve => requestAnimationFrame(resolve))
+    }
+    return cost.videoDraws - before
+  })
+  expect(offscreen).toBe(0)
 })

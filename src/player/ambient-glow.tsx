@@ -19,8 +19,9 @@ export const AMBIENT_GLOW_GRID_HEIGHT = 5
 export const AMBIENT_OPACITY = 0.72
 export const AMBIENT_BAR_OPACITY = 0.88
 /**
- * How often the video is read back. Every frame (up to 50 a second) cost 7.7% of the main thread at 1080p in Chrome 159
- * and dropped 100 of 250 frames with a software GPU, enough to starve audio on a busy laptop (APP-1212, 2026-12-01).
+ * How often the video is read back. Reading every frame cost 78 ms a second (7.8%) of the main thread at 1080p in
+ * Chrome 159 on the real GPU (Metal, APP-1212, 2026-12-01). The frames a software GPU dropped came from the CSS blur,
+ * not from this rate: sampling at 10 Hz alone still dropped 66 to 74 of 751 (`computeAmbientBakedCanvas`).
  */
 export const AMBIENT_INTERVAL_MS = 100
 /** How often a baked glow repaints between two samples while it eases toward the newest one. */
@@ -693,8 +694,9 @@ export type AmbientBakedCanvas = {
 
 /**
  * Sizes a canvas shown at `cssWidth` by `cssHeight` so `filter`'s blur covers about `AMBIENT_BAKED_BLUR_PX` of its
- * pixels. A CSS blur of 38 to 135 px on a layer that changes up to 50 times a second kept a software GPU at 97% and
- * dropped 100 of 250 frames; baked into a small canvas it took 20 to 24% and dropped none (APP-1212, 2026-12-01).
+ * pixels. With a software GPU (Chrome's headless shell, 1080p25 video), the CSS blur of 38 to 135 px kept the GPU
+ * process at 99.6% and dropped 91 of 751 frames, and still 66 to 74 with the video sampled 10 times a second; baked
+ * into a small canvas it took 30% and dropped none (APP-1212, 2026-12-01).
  */
 export const computeAmbientBakedCanvas = (
   cssWidth: number,
@@ -742,7 +744,7 @@ type VideoSampler = {
   hasAverageColor: () => boolean
   sample: (instant: boolean) => void
   drawTarget: (target: CanvasTarget, instant: boolean, alpha: number) => void
-  revive: (target: CanvasTarget) => void
+  revive: (target: CanvasTarget, change: () => void) => void
   destroy: () => void
 }
 
@@ -833,6 +835,7 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
   let hasSample = false
   let frameId = 0
   let vfcId = 0
+  let easeId = 0
   let lastSampled = Number.NEGATIVE_INFINITY
   let lastFrameKey: number | undefined
   let lastPainted = 0
@@ -924,11 +927,10 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
         return
       }
       // A settled glow starts easing as if one paint interval had passed, rather than snapping after a long idle.
-      if (pendingLevels < AMBIENT_SETTLED_LEVELS) {
-        lastPainted = Math.max(lastPainted, now - (anyBaked() ? AMBIENT_PAINT_INTERVAL_MS : AMBIENT_INTERVAL_MS))
-      }
+      if (pendingLevels < AMBIENT_SETTLED_LEVELS) lastPainted = Math.max(lastPainted, now - paintInterval())
       pendingLevels = Math.min(255, pendingLevels + delta)
       if (pendingLevels >= AMBIENT_SETTLED_LEVELS) paintTargets(false, now)
+      scheduleEase()
     } catch {
       // Ignore transient frame-read errors before the first decoded frame.
     }
@@ -943,12 +945,33 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
       video.cancelVideoFrameCallback(vfcId)
       vfcId = 0
     }
+    if (easeId !== 0) {
+      cancelAnimationFrame(easeId)
+      easeId = 0
+    }
   }
 
   const playing = () => !video.paused && !video.ended && document.visibilityState === 'visible'
 
+  // A CSS blurred glow paints only at samples, since each paint makes the browser redo the blur.
+  const paintInterval = () => anyBaked() ? AMBIENT_PAINT_INTERVAL_MS : AMBIENT_INTERVAL_MS
+
+  // Video frames pace the easing paints (`tick`). Once they come two paint intervals apart (a slideshow, a lyric video,
+  // a slow playback rate), animation frames take over, so a cut does not hold a half blended glow until the next video
+  // frame. Painting on every animation frame instead added a third more paints to 25 fps video (APP-1212, 2026-12-01).
+  const ease = (now: number) => {
+    easeId = 0
+    if (!playing() || !anyLive()) return
+    if (now - lastPainted >= 2 * paintInterval()) paintTargets(false, now)
+    scheduleEase()
+  }
+
+  const scheduleEase = () => {
+    if (easeId === 0 && pendingLevels >= AMBIENT_SETTLED_LEVELS) easeId = requestAnimationFrame(ease)
+  }
+
   // `now` is the frame's timestamp and `frameKey` tells frames apart, so a callback showing the frame already sampled
-  // reads nothing back. A CSS blurred glow paints only at samples, since each paint makes the browser redo the blur.
+  // reads nothing back.
   const tick = (now: number, frameKey: number) => {
     if (!playing()) return
     if (anyLive()) {
@@ -990,12 +1013,15 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
 
   const onSeeked = () => sample(true)
 
-  // Redraws one target that just became visible or changed size: from the newest sample while the loop keeps it
-  // fresh (or the video is paused), otherwise from a new one.
-  const revive = (target: CanvasTarget) => {
-    const othersLive = [...targets].some(other => other !== target && isLive(other))
-    if (hasSample && (othersLive || video.paused)) drawTarget(target, true, 1)
-    else sample(true)
+  // Redraws one target after `change` resizes or reveals it. While the loop already samples for a live target (this one
+  // included, as it was before the change) or the video is paused, the newest sample is current, so a window drag
+  // resize reads nothing back; otherwise it takes a new one.
+  const revive = (target: CanvasTarget, change: () => void) => {
+    const current = hasSample && (video.paused || anyLive())
+    change()
+    if (current) drawTarget(target, true, 1)
+    // an off-screen canvas needs nothing now: the IntersectionObserver reads the video again when it comes back
+    else if (target.visible) sample(true)
   }
 
   video.addEventListener('loadedmetadata', syncPlayback)
@@ -1064,10 +1090,9 @@ const subscribeAmbientVideo = (
   sampler.targets.add(target)
   if (sampler.hasSample() && (fillMode !== 'average' || sampler.hasAverageColor())) sampler.drawTarget(target, true, 1)
   else sampler.sample(true)
-  const markDirtyAndRedraw = () => {
+  const markDirtyAndRedraw = () => sampler?.revive(target, () => {
     target.rectDirty = true
-    sampler?.revive(target)
-  }
+  })
   let initialObserve = true
   const observer = typeof ResizeObserver !== 'undefined'
     ? new ResizeObserver(() => {
@@ -1085,14 +1110,27 @@ const subscribeAmbientVideo = (
     ? new IntersectionObserver((entries) => {
         const entry = entries[entries.length - 1]
         if (!entry || entry.isIntersecting === target.visible) return
-        target.visible = entry.isIntersecting
-        if (target.visible) sampler?.revive(target)
+        if (!entry.isIntersecting) {
+          target.visible = false
+          return
+        }
+        sampler?.revive(target, () => {
+          target.visible = true
+        })
       })
     : undefined
   visibility?.observe(canvas)
   window.addEventListener('resize', markDirtyAndRedraw)
+  // A still scene paints nothing between samples, so the full-page glow redraws its mirrored edges from the newest
+  // sample on the frame after a scroll moves the video under it.
+  let scrollFrame = 0
   const onScroll = () => {
-    if (trackViewportScroll) target.rectDirty = true
+    target.rectDirty = true
+    if (scrollFrame !== 0) return
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = 0
+      sampler?.drawTarget(target, true, 1)
+    })
   }
   if (trackViewportScroll) window.addEventListener('scroll', onScroll, { passive: true })
   return () => {
@@ -1100,6 +1138,7 @@ const subscribeAmbientVideo = (
     visibility?.disconnect()
     window.removeEventListener('resize', markDirtyAndRedraw)
     if (trackViewportScroll) window.removeEventListener('scroll', onScroll)
+    if (scrollFrame !== 0) cancelAnimationFrame(scrollFrame)
     sampler.targets.delete(target)
     if (sampler.targets.size === 0) {
       sampler.destroy()

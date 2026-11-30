@@ -268,7 +268,8 @@ export const mountAmbientOptionsHarness = (placement: AmbientPlacement) => {
   render(<AmbientOptionsHarness placement={placement} />, host)
 }
 
-export type AmbientDynamicsPattern = 'solid-blue' | 'solid-red' | 'stripes' | 'split'
+// 'split' is red beside blue, 'stacked' red above blue.
+export type AmbientDynamicsPattern = 'solid-blue' | 'solid-red' | 'stripes' | 'split' | 'stacked'
 
 declare global {
   interface Window {
@@ -314,6 +315,13 @@ const paintDynamicsPattern = (canvas: HTMLCanvasElement, pattern: AmbientDynamic
     ctx.fillRect(Math.floor(w / 2), 0, Math.ceil(w / 2), h)
     return
   }
+  if (pattern === 'stacked') {
+    ctx.fillStyle = '#ff0040'
+    ctx.fillRect(0, 0, w, Math.floor(h / 2))
+    ctx.fillStyle = '#0040ff'
+    ctx.fillRect(0, Math.floor(h / 2), w, Math.ceil(h / 2))
+    return
+  }
   const stripes = 8
   const stripeW = w / stripes
   for (let i = 0; i < stripes; i += 1) {
@@ -323,7 +331,7 @@ const paintDynamicsPattern = (canvas: HTMLCanvasElement, pattern: AmbientDynamic
 }
 
 const AmbientDynamicsHarness = (
-  { initialPattern }: { initialPattern: AmbientDynamicsPattern },
+  { initialPattern, frameRate }: { initialPattern: AmbientDynamicsPattern, frameRate: number },
 ) => {
   const ambientMode = useSetting('ambientMode')
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -357,7 +365,7 @@ const AmbientDynamicsHarness = (
     source.height = 180
     let tick = 0
     paintDynamicsPattern(source, patternRef.current, tick)
-    const stream = source.captureStream(30)
+    const stream = source.captureStream(frameRate)
     video.srcObject = stream
     video.muted = true
     video.playsInline = true
@@ -478,6 +486,8 @@ export const mountAmbientDynamicsHarness = (
     spread?: number
     fillMode?: AmbientFillMode
     pattern?: AmbientDynamicsPattern
+    /** The most frames a second the harness video presents. */
+    frameRate?: number
   } = {},
 ) => {
   updateSettings({
@@ -491,5 +501,5 @@ export const mountAmbientDynamicsHarness = (
   host.setAttribute('data-ambient-dynamics-harness', 'true')
   host.style.cssText = 'position: fixed; inset: 0; z-index: 10000; background: #0f0f0f; overflow: hidden;'
   document.body.append(host)
-  render(<AmbientDynamicsHarness initialPattern={options.pattern ?? 'solid-blue'} />, host)
+  render(<AmbientDynamicsHarness initialPattern={options.pattern ?? 'solid-blue'} frameRate={options.frameRate ?? 30} />, host)
 }
