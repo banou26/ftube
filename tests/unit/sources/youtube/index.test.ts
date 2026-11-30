@@ -849,6 +849,17 @@ describe('youtube comment actions the engine no longer holds', () => {
     expect(client.payloads.at(-1)?.args).toEqual({ actions: ['UNLIKE_abc-1-5'] })
   })
 
+  it('takes a rating back with undislike where youtube.com sent no unlike, read or rebuilt', async () => {
+    const noUnlike: ActionParams = (action, id) => action === 'UNLIKE' ? '' : `${action}_${id}`
+    const reading = actionSource(noUnlike)
+    const token = (await reading.source.comments('abc')).items[4]!.actionsToken!
+    await expect(reading.source.rateComment(token, 'INDIFFERENT')).resolves.toMatchObject({ id: 'abc-1-4' })
+    expect(reading.client.payloads.at(-1)).toEqual({ endpoint: 'comment/perform_comment_action', args: { actions: ['UNDISLIKE_abc-1-4'] } })
+    const { client, source } = actionSource()
+    await expect(source.rateComment(token, 'INDIFFERENT')).resolves.toMatchObject({ id: 'abc-1-4' })
+    expect(client.payloads).toEqual([{ endpoint: 'comment/perform_comment_action', args: { actions: ['UNDISLIKE_abc-1-4'] } }])
+  })
+
   it('never acts on the comment a later engine gave the same number', async () => {
     const first = await actionSource().source.comments('abc')
     const { client, source } = actionSource()

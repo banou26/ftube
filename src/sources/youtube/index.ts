@@ -649,7 +649,7 @@ const ACTION_LIMIT = 256
 type CommentActions = {
   like?: EndpointNode
   dislike?: EndpointNode
-  // what taking a rating back calls
+  // what taking a rating back calls: unlike, or undislike where youtube.com sent no unlike
   remove?: EndpointNode
   reply?: EndpointNode
 }
@@ -1703,10 +1703,11 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
 
   const actionsToken = (node: unknown, commentId: string) => {
     const commands = node as CommentActionNode | undefined
+    const unlike = commands?.unlike_command
     const actions: CommentActions = {
       like: commands?.like_command,
       dislike: commands?.dislike_command,
-      remove: commands?.unlike_command ?? commands?.undislike_command,
+      remove: unlike && !isEmptyEndpoint(unlike as ParsedEndpoint) ? unlike : commands?.undislike_command,
       // Resolved through the reply command's DIALOG, mirroring CommentView.reply(): the command endpoint alone opens a dialog instead of posting.
       reply: commands?.reply_command?.dialog?.reply_button?.endpoint,
     }
