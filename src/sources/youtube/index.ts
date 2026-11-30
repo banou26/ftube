@@ -234,6 +234,90 @@ const reopenedContinuation = (cursor: string) => {
   return { kind, endpoint: new YTNodes.NavigationEndpoint({ continuationCommand: { request, token } }) as EndpointNode }
 }
 
+const COMMENT_ACTION_PATH = 'comment/perform_comment_action'
+const COMMENT_REPLY_PATH = 'comment/create_comment_reply'
+
+type ParsedCommand = {
+  type?: string
+  commands?: readonly ParsedCommand[]
+  getApiPath?: () => unknown
+  buildRequest?: () => unknown
+}
+
+type ParsedEndpoint = {
+  type?: string
+  name?: string
+  command?: ParsedCommand
+  payload?: unknown
+  metadata?: { api_url?: string }
+}
+
+// youtubei.js builds every toolbar command, so an absent one is a NavigationEndpoint with nothing to call
+const isEmptyEndpoint = (endpoint: ParsedEndpoint) =>
+  endpoint.type === 'NavigationEndpoint' && !endpoint.name && !endpoint.command && !endpoint.metadata?.api_url
+
+const soleField = (value: unknown, key: string) =>
+  typeof value === 'object' && value !== null && Object.keys(value).length === 1 ? (value as Record<string, unknown>)[key] : undefined
+
+// Mirrors NavigationEndpoint.call(), which runs the last command of a CommandExecutorCommand.
+const performParams = (endpoint: ParsedEndpoint) => {
+  const command = endpoint.command?.type === 'CommandExecutorCommand' ? endpoint.command.commands?.at(-1) : endpoint.command
+  if (command?.type !== 'PerformCommentActionEndpoint' || command.getApiPath?.() !== COMMENT_ACTION_PATH) return undefined
+  const actions = soleField(command.buildRequest?.(), 'actions')
+  return Array.isArray(actions) && actions.length === 1 && typeof actions[0] === 'string' ? actions[0] : undefined
+}
+
+// The reply button's endpoint has no command class, so call() posts its payload to its api_url.
+const replyParams = (endpoint: ParsedEndpoint) => {
+  if (endpoint.name !== 'createCommentReplyEndpoint' || endpoint.command || endpoint.metadata?.api_url !== COMMENT_REPLY_PATH) return undefined
+  const params = soleField(endpoint.payload, 'createReplyParams')
+  return typeof params === 'string' ? params : undefined
+}
+
+const ACTION_ID = /^[\w.-]+$/
+const ACTION_PARAMS = /^[\w%+/=.-]+$/
+
+const TAILED_ACTIONS = /^youtube:comment:[a-z0-9]*\.\d+\|([\w.-]+)\|([\w%+/=.-]*)\|([\w%+/=.-]*)\|([\w%+/=.-]*)\|([\w%+/=.-]*)$/
+
+const actionField = (endpoint: EndpointNode | undefined, read: (endpoint: ParsedEndpoint) => string | undefined) => {
+  const node = endpoint as ParsedEndpoint | undefined
+  if (!node || isEmptyEndpoint(node)) return ''
+  const params = read(node)
+  return params !== undefined && ACTION_PARAMS.test(params) ? params : undefined
+}
+
+// undefined when any present endpoint is not one of the two calls a rebuilt token makes, so the token stays registry-only
+const actionsTail = (commentId: string, actions: CommentActions) => {
+  const fields = [
+    actionField(actions.like, performParams),
+    actionField(actions.dislike, performParams),
+    actionField(actions.remove, performParams),
+    actionField(actions.reply, replyParams),
+  ]
+  return ACTION_ID.test(commentId) && fields.every((field) => field !== undefined)
+    ? [commentId, ...fields].join('|')
+    : undefined
+}
+
+type ActionCaller = { execute(endpoint: string, args: Record<string, unknown>): Promise<unknown> }
+
+const rebuiltActions = (token: string) => {
+  const [, id, like, dislike, remove, reply] = TAILED_ACTIONS.exec(token) ?? []
+  if (!id) return undefined
+  const perform = (action: string | undefined): EndpointNode | undefined => action
+    ? { call: (caller) => (caller as ActionCaller).execute(COMMENT_ACTION_PATH, { actions: [action] }) }
+    : undefined
+  const actions: CommentActions = {
+    like: perform(like),
+    dislike: perform(dislike),
+    remove: perform(remove),
+    reply: reply
+      ? { call: (caller, args) => (caller as ActionCaller).execute(COMMENT_REPLY_PATH, { createReplyParams: reply, ...args }) }
+      : undefined,
+  }
+  return { id, actions }
+}
+
 // Comments keeps its next page private: getContinuation() calls the ContinuationItem in the page's body slot.
 const pageContinuation = (comments: CommentsFeed) => {
   for (const node of comments.page?.on_response_received_endpoints?.[1]?.contents ?? []) {
@@ -559,23 +643,27 @@ export const createContinuations = <Page>() => {
   return { register, resolve, kindOf }
 }
 
-// Comment actions are opaque protobuf endpoints minted per comment per session: there is no id or token that can be rebuilt from the comment id.
+// A comment token carries the comment id and YouTube's own like, dislike, take-back and reply params after a '|', so any engine rebuilds the calls once its registry has dropped the token.
 const ACTION_LIMIT = 256
 
 type CommentActions = {
   like?: EndpointNode
   dislike?: EndpointNode
-  unlike?: EndpointNode
-  undislike?: EndpointNode
+  // what taking a rating back calls
+  remove?: EndpointNode
   reply?: EndpointNode
 }
 
-const createActionRegistry = <T>(prefix: string, expiredMessage: string) => {
-  const entries = new Map<string, { id: string, actions: T, status?: SourceLikeStatus }>()
+type ActionEntry<T> = { id: string, actions: T, status?: SourceLikeStatus }
+
+const createActionRegistry = <T>(prefix: string, expiredMessage: string, reopen?: (token: string) => ActionEntry<T> | undefined) => {
+  const entries = new Map<string, ActionEntry<T>>()
+  // every engine counts from 1, so without it a token from an earlier engine names whatever this one numbered the same
+  const instance = Math.random().toString(36).slice(2, 8)
   let actionId = 0
 
-  const register = (id: string, actions: T, status?: SourceLikeStatus) => {
-    const token = `${prefix}:${++actionId}`
+  const register = (id: string, actions: T, status?: SourceLikeStatus, tail?: string) => {
+    const token = `${prefix}:${instance}.${++actionId}${tail === undefined ? '' : `|${tail}`}`
     entries.set(token, { id, actions, status })
     while (entries.size > ACTION_LIMIT) {
       const oldest = entries.keys().next().value
@@ -588,6 +676,8 @@ const createActionRegistry = <T>(prefix: string, expiredMessage: string) => {
   const resolve = (token: string) => {
     const entry = entries.get(token)
     if (!entry) {
+      const reopened = reopen?.(token)
+      if (reopened) return reopened
       throw new Error(expiredMessage)
     }
     entries.delete(token)
@@ -968,6 +1058,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
   const commentActions = createActionRegistry<CommentActions>(
     'youtube:comment',
     'youtube: this comment is no longer available, reload the page and try again',
+    rebuiltActions,
   )
   const postActions = createActionRegistry<PostActionTokens>(
     'youtube:post',
@@ -1615,13 +1706,12 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     const actions: CommentActions = {
       like: commands?.like_command,
       dislike: commands?.dislike_command,
-      unlike: commands?.unlike_command,
-      undislike: commands?.undislike_command,
+      remove: commands?.unlike_command ?? commands?.undislike_command,
       // Resolved through the reply command's DIALOG, mirroring CommentView.reply(): the command endpoint alone opens a dialog instead of posting.
       reply: commands?.reply_command?.dialog?.reply_button?.endpoint,
     }
     if (!actions.like && !actions.dislike && !actions.reply) return undefined
-    return commentActions.register(commentId, actions)
+    return commentActions.register(commentId, actions, undefined, actionsTail(commentId, actions))
   }
 
   const extractCommentNode = (node: unknown): SourceComment | undefined => {
@@ -2494,7 +2584,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
         ? actions.like
         : status === 'DISLIKE'
           ? actions.dislike
-          : actions.unlike ?? actions.undislike
+          : actions.remove
       if (!endpoint) throw new Error('youtube: this comment cannot be rated')
       await endpoint.call(active.actions)
       return {

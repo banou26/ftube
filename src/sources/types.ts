@@ -810,7 +810,7 @@ export type SourceComment = {
   isMember?: boolean
   repliesCursor?: string
   replies?: SourceComment[]
-  // Opaque handle for this comment's like, dislike and reply endpoints, which cannot be rebuilt from the id
+  // Opaque handle for this comment's like, dislike and reply endpoints; it carries YouTube's own action params, so any engine can act on it
   actionsToken?: string
 }
 
@@ -1058,6 +1058,7 @@ export const SOURCE_CURSOR_ARGUMENT = {
 } as const satisfies Partial<Record<SourceMethod, number>>
 
 // src/sources/runtime.ts replays a failed call unless the policy forbids it: every write method MUST be 'never'
+// Comment writes stay 'never' though their tokens rebuild on any engine: a replay after an engine death could post a reply twice or undo a newer rating
 export const SOURCE_REPLAY = {
   home: 'unless-cursor',
   shorts: 'unless-cursor',

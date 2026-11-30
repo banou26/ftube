@@ -705,6 +705,238 @@ describe('youtube comment cursors the engine no longer holds', () => {
   })
 })
 
+// '' stands for a command youtube.com left out of the toolbar
+type ActionParams = (action: string, id: string) => string
+
+// youtube.com wraps a toolbar's comment action in a CommandExecutorCommand
+const performCommand = (action: string) => action
+  ? {
+      innertubeCommand: {
+        commandExecutorCommand: {
+          commands: [{
+            commandMetadata: { webCommandMetadata: { sendPost: true, apiUrl: '/youtubei/v1/comment/perform_comment_action' } },
+            performCommentActionEndpoint: { action },
+          }],
+        },
+      },
+    }
+  : undefined
+
+const replyCommand = (createReplyParams: string) => createReplyParams
+  ? {
+      innertubeCommand: {
+        createCommentReplyDialogEndpoint: {
+          dialog: {
+            commentReplyDialogRenderer: {
+              replyButton: {
+                buttonRenderer: {
+                  text: { runs: [{ text: 'Reply' }] },
+                  serviceEndpoint: {
+                    commandMetadata: { webCommandMetadata: { sendPost: true, apiUrl: '/youtubei/v1/comment/create_comment_reply' } },
+                    createCommentReplyEndpoint: { createReplyParams },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    }
+  : undefined
+
+const toolbarMutation = (id: string, params: ActionParams) => ({
+  entityKey: `toolbar-${id}`,
+  payload: {
+    engagementToolbarSurfaceEntityPayload: {
+      key: `toolbar-${id}`,
+      likeCommand: performCommand(params('LIKE', id)),
+      dislikeCommand: performCommand(params('DISLIKE', id)),
+      unlikeCommand: performCommand(params('UNLIKE', id)),
+      undislikeCommand: performCommand(params('UNDISLIKE', id)),
+      replyCommand: replyCommand(params('REPLY', id)),
+    },
+  },
+})
+
+// 100 threads a page, so four pages hold more tokens than the engine keeps
+const actionThreads = (feedId: string, page: number) => {
+  const ids = Array.from({ length: 100 }, (_, row) => `${feedId}-${page}-${row}`)
+  return {
+    ids,
+    items: [
+      ...ids.map((commentId) => ({
+        commentThreadRenderer: { commentViewModel: { commentViewModel: { commentId, toolbarSurfaceKey: `toolbar-${commentId}` } } },
+      })),
+      continuationItem(`PAGE_${feedId}-${page + 1}`),
+    ],
+  }
+}
+
+const actionsAnswer = (endpoints: unknown[], ids: string[], params: ActionParams) => Parser.parseResponse({
+  frameworkUpdates: { entityBatchUpdate: { mutations: ids.map((id) => toolbarMutation(id, params)) } },
+  onResponseReceivedEndpoints: endpoints,
+} as never)
+
+const actionSource = (params: ActionParams = (action, id) => `${action}_${id}`) => {
+  const client = createFakeClient()
+  const execute = client.actions.execute
+  client.getComments = (async (feedId: string) => {
+    const { ids, items } = actionThreads(feedId, 1)
+    return new YT.Comments(client.actions as never, actionsAnswer([
+      { reloadContinuationItemsCommand: { continuationItems: [] } },
+      { reloadContinuationItemsCommand: { continuationItems: items } },
+    ], ids, params), true)
+  }) as never
+  client.actions.execute = async (endpoint: string, args?: Record<string, unknown>) => {
+    const [, feedId, page] = /^PAGE_(.+)-(\d+)$/.exec(String(args?.continuation)) ?? []
+    if (!feedId) return execute(endpoint, args)
+    client.payloads.push({ endpoint, args })
+    const { ids, items } = actionThreads(feedId, Number(page))
+    return actionsAnswer([{ appendContinuationItemsAction: { continuationItems: items } }], ids, params) as never
+  }
+  return { client, source: createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client }) }
+}
+
+const actOn = async (source: ReturnType<typeof createYoutubeSource>, token: string) => {
+  await source.rateComment(token, 'LIKE')
+  await source.rateComment(token, 'DISLIKE')
+  await source.rateComment(token, 'INDIFFERENT')
+  await source.replyToComment(token, 'same words')
+}
+
+const commentWrites = (client: ReturnType<typeof createFakeClient>) =>
+  client.payloads.filter((call) => call.endpoint.startsWith('comment/'))
+
+const ratedPosts = (id: string): FakePosts => ({
+  ...posts(id),
+  posts: [{ id, content: { text: id }, author: { id: 'UC1', name: 'Chan' }, action_buttons: { like_button: { endpoint: { payload: { action: `LIKE_${id}` } } } } }],
+})
+
+const postSource = (postId: string) => {
+  const client = createFakeClient()
+  const getChannel = client.getChannel
+  client.getChannel = async () => ({ ...(await getChannel()), getCommunity: async () => ratedPosts(postId) })
+  return { client, source: createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client }) }
+}
+
+describe('youtube comment actions the engine no longer holds', () => {
+  it('likes a first-page comment after three more pages of comments', async () => {
+    const { client, source } = actionSource()
+    const first = await source.comments('abc')
+    let page = first
+    for (let more = 0; more < 3; more += 1) page = await source.comments('abc', undefined, page.cursor!)
+    expect(page.items[0]?.id).toBe('abc-4-0')
+    await expect(source.rateComment(first.items[0]!.actionsToken!, 'LIKE')).resolves.toMatchObject({ id: 'abc-1-0', isLiked: true })
+    expect(client.payloads.at(-1)).toEqual({ endpoint: 'comment/perform_comment_action', args: { actions: ['LIKE_abc-1-0'] } })
+  })
+
+  it('replies to a comment read before an engine restart', async () => {
+    const first = await actionSource().source.comments('abc')
+    const { client, source } = actionSource()
+    await expect(source.replyToComment(first.items[3]!.actionsToken!, 'well said')).resolves.toBe(true)
+    expect(client.payloads.at(-1)).toEqual({
+      endpoint: 'comment/create_comment_reply',
+      args: { createReplyParams: 'REPLY_abc-1-3', commentText: 'well said' },
+    })
+  })
+
+  it('dislikes, and takes a rating back, on a comment read before an engine restart', async () => {
+    const token = (await actionSource().source.comments('abc')).items[5]!.actionsToken!
+    const { client, source } = actionSource()
+    await expect(source.rateComment(token, 'DISLIKE')).resolves.toMatchObject({ id: 'abc-1-5', isDisliked: true })
+    expect(client.payloads.at(-1)?.args).toEqual({ actions: ['DISLIKE_abc-1-5'] })
+    await expect(source.rateComment(token, 'INDIFFERENT')).resolves.toMatchObject({ id: 'abc-1-5' })
+    expect(client.payloads.at(-1)?.args).toEqual({ actions: ['UNLIKE_abc-1-5'] })
+  })
+
+  it('never acts on the comment a later engine gave the same number', async () => {
+    const first = await actionSource().source.comments('abc')
+    const { client, source } = actionSource()
+    await source.comments('other')
+    await source.rateComment(first.items[0]!.actionsToken!, 'LIKE')
+    expect(client.payloads.at(-1)?.args).toEqual({ actions: ['LIKE_abc-1-0'] })
+    await source.replyToComment(first.items[1]!.actionsToken!, 'hi')
+    expect(client.payloads.at(-1)?.args).toEqual({ createReplyParams: 'REPLY_abc-1-1', commentText: 'hi' })
+  })
+
+  it('sends the same requests from a rebuilt token as from the endpoints the read carried', async () => {
+    const reading = actionSource()
+    const token = (await reading.source.comments('abc')).items[7]!.actionsToken!
+    await actOn(reading.source, token)
+    const fresh = actionSource()
+    await actOn(fresh.source, token)
+    expect(commentWrites(reading.client)).toHaveLength(4)
+    expect(commentWrites(fresh.client)).toEqual(commentWrites(reading.client))
+  })
+
+  it('carries youtube.com\'s long, padded params unchanged', async () => {
+    const long: ActionParams = (action, id) => `${action}CAUQAhoa${'VWd6SzRfLWFi_-+/'.repeat(8)}${id}%3D%3D`
+    const token = (await actionSource(long).source.comments('abc')).items[2]!.actionsToken!
+    const { client, source } = actionSource()
+    await actOn(source, token)
+    expect(commentWrites(client)).toEqual([
+      { endpoint: 'comment/perform_comment_action', args: { actions: [long('LIKE', 'abc-1-2')] } },
+      { endpoint: 'comment/perform_comment_action', args: { actions: [long('DISLIKE', 'abc-1-2')] } },
+      { endpoint: 'comment/perform_comment_action', args: { actions: [long('UNLIKE', 'abc-1-2')] } },
+      { endpoint: 'comment/create_comment_reply', args: { createReplyParams: long('REPLY', 'abc-1-2'), commentText: 'same words' } },
+    ])
+  })
+
+  it('rebuilds a comment that has no dislike or reply, and refuses only those', async () => {
+    const partial: ActionParams = (action, id) => action === 'DISLIKE' || action === 'REPLY' ? '' : `${action}_${id}`
+    const token = (await actionSource(partial).source.comments('abc')).items[0]!.actionsToken!
+    const { client, source } = actionSource()
+    await expect(source.rateComment(token, 'DISLIKE')).rejects.toThrow('cannot be rated')
+    await expect(source.replyToComment(token, 'hi')).rejects.toThrow('replies are turned off')
+    await expect(source.rateComment(token, 'LIKE')).resolves.toMatchObject({ id: 'abc-1-0', isLiked: true })
+    expect(client.payloads).toEqual([{ endpoint: 'comment/perform_comment_action', args: { actions: ['LIKE_abc-1-0'] } }])
+  })
+
+  it('refuses a forged or garbled token as reloadable and sends nothing', async () => {
+    const token = (await actionSource().source.comments('abc')).items[0]!.actionsToken!
+    const { client, source } = actionSource()
+    const forged = [
+      'youtube:comment:99999',
+      'garbage',
+      '',
+      `${token}|extra`,
+      token.replace('LIKE_abc-1-0', 'LIKE_abc-1-0"],"commentText":["x'),
+      token.replace('DISLIKE_abc-1-0', 'DISLIKE|abc-1-0'),
+      token.replace('youtube:comment:', 'youtube:post:'),
+    ]
+    for (const forgedToken of forged) {
+      await expect(source.rateComment(forgedToken, 'LIKE')).rejects.toThrow('no longer available')
+      await expect(source.replyToComment(forgedToken, 'hi')).rejects.toThrow('no longer available')
+    }
+    expect(client.payloads).toEqual([])
+  })
+
+  it('keeps a comment whose endpoints it cannot carry reloadable rather than guessing', async () => {
+    const before = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => createFakeClient() })
+    const token = (await before.comments('abc')).items[0]!.actionsToken!
+    expect(token).not.toContain('|')
+    commentCalls.length = 0
+    const client = createFakeClient()
+    const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client })
+    await expect(source.rateComment(token, 'LIKE')).rejects.toThrow('no longer available')
+    await expect(source.replyToComment(token, 'hi')).rejects.toThrow('no longer available')
+    expect(client.payloads).toEqual([])
+    expect(commentCalls).toEqual([])
+  })
+
+  it('never rates the post a later engine gave the same number', async () => {
+    const token = (await postSource('post-a').source.communityPosts('UC1')).items[0]!.actionsToken!
+    const { client, source } = postSource('post-b')
+    expect((await source.communityPosts('UC1')).items[0]?.id).toBe('post-b')
+    await expect(source.ratePost(token, 'LIKE')).rejects.toThrow('no longer available')
+    expect(client.payloads).toEqual([])
+  })
+
+  it('keeps comment and post writes out of replays though comment tokens rebuild', () => {
+    for (const method of ['rateComment', 'replyToComment', 'ratePost'] as const) expect(SOURCE_REPLAY[method]).toBe('never')
+  })
+})
+
 describe('youtube search', () => {
   it('keeps channel and playlist hits that the videos getter drops', async () => {
     const source = createYoutubeSource({
