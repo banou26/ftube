@@ -81,6 +81,7 @@ export type Settings = {
   sleepTimerEnabled: boolean
   miniplayerWidth?: number
   miniplayerPosition?: MiniplayerPosition
+  logoClosesMiniplayer: boolean
   showDislikes: boolean
   skipSponsors: boolean
   guideCollapsed: boolean
@@ -134,6 +135,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sleepTimerEnabled: true,
   miniplayerWidth: undefined,
   miniplayerPosition: undefined,
+  logoClosesMiniplayer: false,
   showDislikes: true,
   skipSponsors: true,
   guideCollapsed: false,
@@ -216,6 +218,7 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
     sleepTimerEnabled: typeof stored.sleepTimerEnabled === 'boolean' ? stored.sleepTimerEnabled : DEFAULT_SETTINGS.sleepTimerEnabled,
     miniplayerWidth: coerceMiniplayerWidth(stored.miniplayerWidth),
     miniplayerPosition: coerceMiniplayerPosition(stored.miniplayerPosition),
+    logoClosesMiniplayer: typeof stored.logoClosesMiniplayer === 'boolean' ? stored.logoClosesMiniplayer : DEFAULT_SETTINGS.logoClosesMiniplayer,
     showDislikes: typeof stored.showDislikes === 'boolean' ? stored.showDislikes : DEFAULT_SETTINGS.showDislikes,
     skipSponsors: typeof stored.skipSponsors === 'boolean' ? stored.skipSponsors : DEFAULT_SETTINGS.skipSponsors,
     guideCollapsed: typeof stored.guideCollapsed === 'boolean' ? stored.guideCollapsed : DEFAULT_SETTINGS.guideCollapsed,

@@ -616,3 +616,24 @@ describe('the Shorts miniplayer autoplay setting', () => {
     })
   })
 })
+
+describe('the FTube logo closes the miniplayer setting', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('defaults to off, persists toggles, and ignores non-boolean values', async () => {
+    expect((await load()).getSettings().logoClosesMiniplayer).toBe(false)
+    expect((await load({ logoClosesMiniplayer: 'yes' })).getSettings().logoClosesMiniplayer).toBe(false)
+    expect((await load({ logoClosesMiniplayer: 1 })).getSettings().logoClosesMiniplayer).toBe(false)
+    expect((await load({ logoClosesMiniplayer: true })).getSettings().logoClosesMiniplayer).toBe(true)
+
+    const written: string[] = []
+    vi.resetModules()
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    const { updateSettings } = await import('../../src/settings')
+    updateSettings({ logoClosesMiniplayer: true })
+    expect(JSON.parse(written.at(-1)!).logoClosesMiniplayer).toBe(true)
+    expect((await load(JSON.parse(written.at(-1)!))).getSettings().logoClosesMiniplayer).toBe(true)
+  })
+})

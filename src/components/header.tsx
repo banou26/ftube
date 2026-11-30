@@ -19,8 +19,9 @@ import { PartyWidget } from './party-widget'
 import { splitSuggestion } from './suggestion'
 import Keycaps from '../navigation/keycaps'
 import { GLOBAL_SHORTCUTS } from '../navigation/spatial'
+import { closeInPageMiniplayer } from '../player/session'
 import { useSession } from '../session'
-import { useSetting } from '../settings'
+import { getSettings, useSetting } from '../settings'
 import { signIn } from '../sign-in'
 
 const SEARCH_SUGGESTIONS_QUERY = gql(`
@@ -51,8 +52,13 @@ const logoStyle = css`
   }
 `
 
+const onLogoClick = () => {
+  if (getSettings().logoClosesMiniplayer) closeInPageMiniplayer()
+}
+
+/** The FTube home link, which also closes the in-page miniplayer when the logoClosesMiniplayer setting is on. */
 export const Logo = () => (
-  <Link href='/' css={logoStyle} aria-label='FTube home'>
+  <Link href='/' css={logoStyle} aria-label='FTube home' onClick={onLogoClick}>
     <BrandMark className='mark' width={30} height={21} />
     <span className='wordmark'>FTube</span>
   </Link>

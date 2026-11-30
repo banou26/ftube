@@ -117,3 +117,16 @@ test('searches settings by name or synonym, focuses selected controls, and resto
 test('searches settings by name or synonym without horizontal overflow on phone width', async ({ page }) => {
   await verifySearchFlow(page, 390, 844)
 })
+
+test('finds the FTube logo miniplayer setting by "logo" and focuses its checkbox', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const main = await openSettings(page)
+  const search = main.getByRole('combobox', { name: 'Search settings', exact: true })
+  await search.fill('logo')
+  const results = main.getByRole('listbox', { name: 'Matching settings' })
+  const option = results.getByRole('option', { name: /Close the miniplayer when clicking the FTube logo/ })
+  await expect(results.getByRole('option').first()).toHaveText(/Close the miniplayer when clicking the FTube logo/)
+  await option.click()
+  await expect(page).toHaveURL(/\/settings\?section=playback$/)
+  await expect(main.getByRole('checkbox', { name: 'Close the miniplayer when clicking the FTube logo', exact: true })).toBeFocused()
+})

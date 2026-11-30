@@ -1432,3 +1432,208 @@ test.describe('on a touch screen', () => {
     expect(pageErrors).toEqual([])
   })
 })
+
+const closeMiniplayerFromLogo = () => {
+  if (window.top !== window) return
+  localStorage.setItem('yt-client:settings', JSON.stringify({ logoClosesMiniplayer: true }))
+}
+
+const logo = (page: Page) => page.getByRole('link', { name: 'FTube home', exact: true })
+
+const startWatch = async (page: Page) => {
+  await page.goto('/watch?v=dockvid0001')
+  const watchVideo = page.locator('.player-slot video')
+  await expect.poll(
+    () => watchVideo.evaluate(el => (el as HTMLVideoElement).currentTime),
+    { timeout: 30_000 },
+  ).toBeGreaterThan(0.5)
+}
+
+// a route change that is no logo click, so the video docks whatever the setting says
+const leaveFor = async (page: Page, path: string) => {
+  await page.evaluate((next) => {
+    history.pushState(null, '', next)
+    dispatchEvent(new PopStateEvent('popstate'))
+  }, path)
+  await expect(dock(page)).toBeVisible({ timeout: 20_000 })
+}
+
+const currentTimeOf = (video: Locator) => video.evaluate(el => (el as HTMLVideoElement).currentTime)
+
+test.describe('the FTube logo with Close the miniplayer on', () => {
+  test('from Watch it goes Home with no miniplayer', async ({ page }) => {
+    test.setTimeout(120_000)
+    const pageErrors: string[] = []
+    page.on('pageerror', error => pageErrors.push(error.message))
+    await page.addInitScript(closeMiniplayerFromLogo)
+    await setupOfflineApp(page)
+    await page.setViewportSize({ width: 1280, height: 800 })
+
+    await startWatch(page)
+    await logo(page).click()
+    await expect(page).toHaveURL(/\/$/)
+    await expect(page.getByRole('main').getByText('First Search Video', { exact: true }).first()).toBeVisible({ timeout: 20_000 })
+    await expect(dock(page)).toHaveCount(0)
+    await expect(page.locator('video')).toHaveCount(0)
+    expect(pageErrors).toEqual([])
+  })
+
+  test('on Home, Enter on the logo closes the docked video', async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.addInitScript(closeMiniplayerFromLogo)
+    await setupOfflineApp(page)
+    await page.setViewportSize({ width: 1280, height: 800 })
+
+    await startWatch(page)
+    await leaveFor(page, '/')
+    await logo(page).focus()
+    await page.keyboard.press('Enter')
+    await expect(dock(page)).toHaveCount(0)
+    await expect(page.locator('video')).toHaveCount(0)
+    await expect(page).toHaveURL(/\/$/)
+  })
+
+  test('from a playing Short it goes Home without ever docking the Short', async ({ page }) => {
+    test.setTimeout(120_000)
+    const pageErrors: string[] = []
+    page.on('pageerror', error => pageErrors.push(error.message))
+    await page.addInitScript(closeMiniplayerFromLogo)
+    await setupOfflineApp(page)
+    await page.setViewportSize({ width: 1280, height: 800 })
+
+    await page.goto('/shorts/shortvid001')
+    const activeSlide = page.locator('[data-short-id="shortvid001"][data-active="true"]')
+    await expect.poll(() => currentTimeOf(activeSlide.locator('video')), { timeout: 30_000 }).toBeGreaterThan(0.5)
+    // a dock that shows for one frame and closes again would pass a check made after the click
+    await page.evaluate(() => {
+      const docked: string[] = []
+      ;(window as unknown as { __docked: string[] }).__docked = docked
+      new MutationObserver((records) => {
+        for (const record of records) docked.push((record.target as Element).getAttribute('data-miniplayer-aspect') ?? '')
+      }).observe(document.querySelector('aside[aria-label="Miniplayer"]')!, { attributeFilter: ['data-miniplayer-aspect'] })
+    })
+
+    await logo(page).click()
+    await expect(page).toHaveURL(/\/$/)
+    await expect(page.getByRole('main').getByText('First Search Video', { exact: true }).first()).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('video')).toHaveCount(0)
+    expect(await page.evaluate(() => (window as unknown as { __docked: string[] }).__docked)).toEqual([])
+    await expect(dock(page)).toHaveCount(0)
+    expect(pageErrors).toEqual([])
+  })
+
+  test('a modified or middle click opens Home in a new tab and keeps the miniplayer', async ({ page, context, browserName }) => {
+    test.setTimeout(120_000)
+    await page.addInitScript(closeMiniplayerFromLogo)
+    await setupOfflineApp(page)
+    await page.setViewportSize({ width: 1280, height: 800 })
+
+    await startWatch(page)
+    await leaveFor(page, '/')
+    const mini = dock(page)
+    // Playwright's WebKit sends a link no click and no auxclick for a middle press, so it opens no tab (2026-11-30)
+    const clicks = [{ modifiers: ['ControlOrMeta' as const] }, ...browserName === 'webkit' ? [] : [{ button: 'middle' as const }]]
+    for (const options of clicks) {
+      const [tab] = await Promise.all([context.waitForEvent('page'), logo(page).click(options)])
+      await tab.close()
+      await expect(mini).toBeVisible()
+      const before = await currentTimeOf(mini.locator('video'))
+      await expect.poll(() => currentTimeOf(mini.locator('video'))).toBeGreaterThan(before + 0.5)
+    }
+
+    await logo(page).click()
+    await expect(mini).toHaveCount(0)
+  })
+
+  test('a video in Document picture in picture keeps playing, and closes from the dock once back', async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.addInitScript(closeMiniplayerFromLogo)
+    await page.addInitScript(installDocumentPipMock)
+    await setupOfflineApp(page)
+    await page.setViewportSize({ width: 1280, height: 800 })
+
+    await startWatch(page)
+    await page.locator('[data-player-root]').hover()
+    await page.getByRole('button', { name: 'Picture in picture', exact: true }).click()
+    const pipFrame = page.frameLocator('iframe[data-mock-pip-window="true"]')
+    await expect(pipFrame.locator('.pip-stage')).toHaveAttribute('data-pip-kind', 'video', { timeout: 10_000 })
+
+    await logo(page).click()
+    await expect(page).toHaveURL(/\/$/)
+    await expect(page.locator('iframe[data-mock-pip-window="true"]')).toHaveCount(1)
+    const before = await currentTimeOf(pipFrame.locator('video'))
+    await expect.poll(() => currentTimeOf(pipFrame.locator('video'))).toBeGreaterThan(before + 0.5)
+
+    await pipFrame.locator('[data-player-root]').hover()
+    await pipFrame.getByRole('button', { name: 'Exit picture in picture', exact: true }).click()
+    await expect(page.locator('iframe[data-mock-pip-window="true"]')).toHaveCount(0)
+    await expect(dock(page)).toBeVisible()
+    await logo(page).click()
+    await expect(dock(page)).toHaveCount(0)
+  })
+
+  test('a docked video in native picture in picture stays, and closes once back in the page', async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.addInitScript(closeMiniplayerFromLogo)
+    await page.addInitScript(installNativePipMock, true)
+    await setupOfflineApp(page)
+    await page.setViewportSize({ width: 1280, height: 800 })
+
+    await startWatch(page)
+    await leaveFor(page, '/')
+    const mini = dock(page)
+    await mini.locator('[data-player-root]').hover()
+    await mini.getByRole('button', { name: 'Picture in picture', exact: true }).click()
+    const nativeCalls = () => page.evaluate(() => (window as unknown as { __nativePipCalls: { action: string }[] }).__nativePipCalls.map(call => call.action))
+    await expect.poll(nativeCalls).toEqual(['enter'])
+
+    await logo(page).click()
+    await expect(mini).toBeVisible()
+    expect(await nativeCalls()).toEqual(['enter'])
+
+    await mini.locator('[data-player-root]').hover()
+    await mini.getByRole('button', { name: 'Exit picture in picture', exact: true }).click()
+    await expect.poll(nativeCalls).toEqual(['enter', 'exit'])
+    await logo(page).click()
+    await expect(mini).toHaveCount(0)
+  })
+
+  test.describe('on a touch screen', () => {
+    test.use({ hasTouch: true })
+
+    test('a tap on the logo closes the docked video', async ({ page }) => {
+      test.setTimeout(120_000)
+      await page.addInitScript(closeMiniplayerFromLogo)
+      await setupOfflineApp(page)
+      await page.setViewportSize({ width: 1280, height: 800 })
+
+      await startWatch(page)
+      await leaveFor(page, '/settings')
+      await logo(page).tap()
+      await expect(page).toHaveURL(/\/$/)
+      await expect(dock(page)).toHaveCount(0)
+    })
+  })
+})
+
+test('the logo docks the video until Close the miniplayer is turned on in Settings', async ({ page }) => {
+  test.setTimeout(120_000)
+  await setupOfflineApp(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+
+  await startWatch(page)
+  await logo(page).click()
+  await expect(page).toHaveURL(/\/$/)
+  await expect(dock(page)).toBeVisible({ timeout: 20_000 })
+
+  await leaveFor(page, '/settings?section=playback')
+  const toggle = page.getByRole('checkbox', { name: 'Close the miniplayer when clicking the FTube logo', exact: true })
+  await expect(toggle).toBeVisible()
+  await expect(toggle).not.toBeChecked()
+  await toggle.check()
+  await logo(page).click()
+  await expect(page).toHaveURL(/\/$/)
+  await expect(dock(page)).toHaveCount(0)
+  await expect(page.locator('video')).toHaveCount(0)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}').logoClosesMiniplayer)).toBe(true)
+})

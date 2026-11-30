@@ -31,7 +31,7 @@ import { SHORTS_FEED_QUERY } from '../player/shorts-feed-query'
 import { playheadAt } from '../player/seek'
 import { isDocumentPipSupported } from '../player/document-pip'
 import {
-  closePlayer, type DockedShortsFeed, exitDocumentPip, getPlayerSession, openPlayer, playerHost,
+  canDockOnLeave, closePlayer, type DockedShortsFeed, exitDocumentPip, getPlayerSession, openPlayer, playerHost,
   registerShortsPipReturnHandler, requestDocumentPip, usePlayerSession,
 } from '../player/session'
 import { useSetting } from '../settings'
@@ -1192,10 +1192,11 @@ export const ShortsPage = () => {
     void requestDocumentPip()
   }, [buildShortFeedForSession])
 
-  // Hand off an actively playing Short into a vertical miniplayer when navigating away from /shorts (except to /watch).
+  // Hand off an actively playing Short into a vertical miniplayer when navigating away from /shorts (except to /watch,
+  // or by a logo click that closes the miniplayer).
   useLayoutEffect(() => () => {
     const dest = window.location.pathname
-    if (dest.startsWith('/watch') || dest.startsWith('/shorts') || getPlayerSession().inDocumentPip) return
+    if (dest.startsWith('/watch') || dest.startsWith('/shorts') || getPlayerSession().inDocumentPip || !canDockOnLeave()) return
     const snap = activePlaybackRef.current
     if (!snap) return
     const livePlaying = snap.video ? (!snap.video.paused && !snap.video.ended) : snap.playing

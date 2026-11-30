@@ -4,6 +4,7 @@ import type { TheaterMode } from './theater'
 import { useEffect, useState } from 'preact/hooks'
 
 import { sameClipRange } from './clips'
+import { isVideoInPip } from './pip'
 import { clearQueue } from './queue'
 
 import { getSettings, subscribeSettings, updateSettings } from '../settings'
@@ -266,6 +267,29 @@ export const returnPlayerFromPip = () => {
 }
 
 export const playerHost = ensureHost
+
+let dockBlocked = false
+
+/**
+ * Closes the in-page miniplayer as its Close button does, for a click that also navigates. Until the click's task
+ * ends canDockOnLeave() is false: the Shorts route docks a playing Short while it unmounts, in Preact's render
+ * microtask after the click handler returns. A video in a Document or native picture-in-picture window is not in the
+ * page and keeps playing.
+ */
+export const closeInPageMiniplayer = () => {
+  // Only the host's video outlives the page. A Short Safari put in native picture in picture is its slide's own
+  // element and leaves with the Shorts page, so it does not keep the dock open.
+  const video = host?.querySelector('video')
+  if (session.inDocumentPip || (video && isVideoInPip(video, video.ownerDocument))) return
+  if (session.videoId) closePlayer()
+  dockBlocked = true
+  setTimeout(() => {
+    dockBlocked = false
+  })
+}
+
+/** False from closeInPageMiniplayer() until the end of that task, when a route leaving must not dock its video. */
+export const canDockOnLeave = () => !dockBlocked
 
 export type DocumentPipController = {
   request: () => Promise<boolean> | boolean

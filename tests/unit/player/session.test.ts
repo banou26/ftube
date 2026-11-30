@@ -267,3 +267,76 @@ describe('player session theater persistence and sync', () => {
     expect((getPlayerSession() as { inDocumentPip?: boolean }).inDocumentPip).toBe(false)
   })
 })
+
+describe('closing the in-page miniplayer from the FTube logo', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('closes the player and its queue, and blocks a route from docking until the click\'s task ends', async () => {
+    vi.useFakeTimers()
+    const { getPlayerSession, openPlayer, closeInPageMiniplayer, canDockOnLeave } = await load()
+    const { appendQueueEntry, getQueue } = await import('../../../src/player/queue')
+    openPlayer({ videoId: 'dockvid0001', title: 'Docked video' })
+    appendQueueEntry({ id: 'prevvid0002', title: 'Queued video' })
+    expect(getQueue().items).toHaveLength(1)
+
+    closeInPageMiniplayer()
+    expect(getPlayerSession().videoId).toBeUndefined()
+    expect(getQueue().items).toEqual([])
+    expect(canDockOnLeave()).toBe(false)
+
+    vi.runAllTimers()
+    expect(canDockOnLeave()).toBe(true)
+  })
+
+  it('still blocks the dock with no player open, for a Short that docks only as its route leaves', async () => {
+    vi.useFakeTimers()
+    const { getPlayerSession, closeInPageMiniplayer, canDockOnLeave } = await load()
+    closeInPageMiniplayer()
+    expect(getPlayerSession().videoId).toBeUndefined()
+    expect(canDockOnLeave()).toBe(false)
+    vi.runAllTimers()
+    expect(canDockOnLeave()).toBe(true)
+  })
+
+  it('keeps a video playing in Document picture in picture', async () => {
+    vi.useFakeTimers()
+    const { getPlayerSession, openPlayer, setDocumentPipActive, closeInPageMiniplayer, canDockOnLeave } = await load()
+    openPlayer({ videoId: 'dockvid0001', title: 'Docked video' })
+    setDocumentPipActive(true)
+
+    closeInPageMiniplayer()
+    expect(getPlayerSession()).toMatchObject({ videoId: 'dockvid0001', inDocumentPip: true })
+    expect(canDockOnLeave()).toBe(true)
+
+    setDocumentPipActive(false)
+    closeInPageMiniplayer()
+    expect(getPlayerSession().videoId).toBeUndefined()
+  })
+
+  // Safari has no Document PiP, so a Short goes to native picture in picture in its own element, outside the host:
+  // that element leaves with the Shorts page, and docking it would open the miniplayer the click closes
+  it('blocks the dock for a Short outside the host in native picture in picture, and keeps a host video in it', async () => {
+    vi.useFakeTimers()
+    const pip: { element?: object } = {}
+    const doc = { get pictureInPictureElement() { return pip.element ?? null } }
+    const hostVideo = { ownerDocument: doc }
+    const short = { ownerDocument: doc }
+    vi.stubGlobal('document', { createElement: () => ({ querySelector: () => hostVideo }), querySelectorAll: () => [hostVideo, short] })
+    const { getPlayerSession, openPlayer, playerHost, closeInPageMiniplayer, canDockOnLeave } = await load()
+    playerHost()
+
+    pip.element = short
+    closeInPageMiniplayer()
+    expect(canDockOnLeave()).toBe(false)
+    vi.runAllTimers()
+
+    openPlayer({ videoId: 'dockvid0001', title: 'Docked video' })
+    pip.element = hostVideo
+    closeInPageMiniplayer()
+    expect(getPlayerSession().videoId).toBe('dockvid0001')
+    expect(canDockOnLeave()).toBe(true)
+  })
+})

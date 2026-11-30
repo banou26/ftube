@@ -414,6 +414,14 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     targetSelector: '[data-setting-target="autoplay"]',
   },
   {
+    id: 'logo-closes-miniplayer',
+    label: 'Close the miniplayer when clicking the FTube logo',
+    section: 'playback',
+    breadcrumb: 'Playback and performance > Playback',
+    keywords: ['miniplayer', 'mini player', 'logo', 'home', 'picture in picture', 'pip', 'dock', 'close', 'stop'],
+    targetSelector: '[data-setting-target="logo-closes-miniplayer"]',
+  },
+  {
     id: 'annotations',
     label: 'Annotations',
     section: 'playback',
