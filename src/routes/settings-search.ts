@@ -488,10 +488,10 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   },
   {
     id: 'captions-skip-languages',
-    label: 'Never show subtitles for video languages',
+    label: 'Skip automatic captions for these languages',
     section: 'playback',
     breadcrumb: 'Playback and performance > Subtitles and closed captions',
-    keywords: ['captions', 'subtitles', 'cc', 'skip language', 'exclude', 'spoken language', 'never show'],
+    keywords: ['captions', 'subtitles', 'cc', 'automatic captions', 'skip language', 'exclude', 'spoken language', 'never show'],
     targetSelector: '[data-setting-target="captions-skip-languages"]',
   },
 

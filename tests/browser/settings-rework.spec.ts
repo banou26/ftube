@@ -210,8 +210,10 @@ test('pushes history entries for deliberate Settings section changes and focuses
 
   const nav = page.getByRole('main').getByRole('navigation', { name: 'Settings' })
   const heading = page.locator('#settings-section-heading')
+  const description = page.locator('.panel-description')
   await expect(nav).toBeVisible()
-  await expect(heading).toHaveText('Choose your preferences')
+  await expect(heading).toHaveText('General')
+  await expect(description).toHaveText('Choose your preferences')
 
   // Clicking the already-active section does not push a duplicate history entry.
   const depthBeforeSameClick = await page.evaluate(() => history.length)
@@ -221,36 +223,41 @@ test('pushes history entries for deliberate Settings section changes and focuses
   // Select Privacy, then Time management.
   await nav.getByRole('link', { name: 'Privacy', exact: true }).click()
   await expect(page).toHaveURL(/\/settings\?section=privacy$/)
-  await expect(heading).toHaveText('Manage what FTube stores and shares')
+  await expect(heading).toHaveText('Privacy')
+  await expect(description).toHaveText('Manage what FTube stores and shares')
 
   await nav.getByRole('link', { name: 'Time management', exact: true }).click()
   await expect(page).toHaveURL(/\/settings\?section=time-management$/)
-  await expect(heading).toHaveText('Manage your viewing time')
+  await expect(heading).toHaveText('Time management')
+  await expect(description).toHaveText('Manage your viewing time')
 
   // Back restores Privacy and focuses its heading.
   await page.goBack()
   await expect(page).toHaveURL(/\/settings\?section=privacy$/)
   await expect(nav.getByRole('link', { name: 'Privacy', exact: true })).toHaveAttribute('aria-current', 'page')
-  await expect(heading).toHaveText('Manage what FTube stores and shares')
+  await expect(heading).toHaveText('Privacy')
+  await expect(description).toHaveText('Manage what FTube stores and shares')
   await expect(heading).toBeFocused()
 
   // Forward restores Time management and focuses its heading.
   await page.goForward()
   await expect(page).toHaveURL(/\/settings\?section=time-management$/)
   await expect(nav.getByRole('link', { name: 'Time management', exact: true })).toHaveAttribute('aria-current', 'page')
-  await expect(heading).toHaveText('Manage your viewing time')
+  await expect(heading).toHaveText('Time management')
+  await expect(description).toHaveText('Manage your viewing time')
   await expect(heading).toBeFocused()
 
   // Repeated Back steps through Privacy -> General -> original Watch video.
   await page.goBack()
   await expect(page).toHaveURL(/\/settings\?section=privacy$/)
-  await expect(heading).toHaveText('Manage what FTube stores and shares')
+  await expect(heading).toHaveText('Privacy')
   await expect(heading).toBeFocused()
 
   await page.goBack()
   await expect(page).toHaveURL(/\/settings$/)
   await expect(nav.getByRole('link', { name: 'General', exact: true })).toHaveAttribute('aria-current', 'page')
-  await expect(heading).toHaveText('Choose your preferences')
+  await expect(heading).toHaveText('General')
+  await expect(description).toHaveText('Choose your preferences')
   await expect(heading).toBeFocused()
 
   await page.goBack()
@@ -269,4 +276,76 @@ test('pushes history entries for deliberate Settings section changes and focuses
   await expect(page).toHaveURL(/\/settings\?section=customization$/)
   await expect(page.getByRole('tab', { name: 'Appearance', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(heading).toBeFocused()
+})
+
+test('settings aligns page and category heading styles and caption exclusion helper copy', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('/downloads')
+  const downloadsH1 = page.getByRole('heading', { level: 1, name: 'Downloads', exact: true })
+  await expect(downloadsH1).toBeVisible()
+  const downloadsH1Style = await downloadsH1.evaluate((el) => {
+    const cs = getComputedStyle(el)
+    return { fontSize: cs.fontSize, fontWeight: cs.fontWeight, color: cs.color }
+  })
+
+  await page.goto('/settings')
+  const pageTitle = page.getByRole('heading', { level: 1, name: 'Settings', exact: true })
+  await expect(pageTitle).toBeVisible()
+  const settingsH1Style = await pageTitle.evaluate((el) => {
+    const cs = getComputedStyle(el)
+    return { fontSize: cs.fontSize, fontWeight: cs.fontWeight, color: cs.color }
+  })
+  expect(settingsH1Style).toEqual(downloadsH1Style)
+
+  const sectionHeading = page.locator('#settings-section-heading')
+  const sectionDesc = page.locator('.panel-description')
+  await expect(sectionHeading).toHaveText('General')
+  await expect(sectionDesc).toHaveText('Choose your preferences')
+
+  const hierarchy = await Promise.all([
+    sectionHeading.evaluate((el) => {
+      const cs = getComputedStyle(el)
+      return {
+        fontSize: parseFloat(cs.fontSize),
+        fontWeight: parseInt(cs.fontWeight, 10),
+        color: cs.color,
+      }
+    }),
+    sectionDesc.evaluate((el) => {
+      const cs = getComputedStyle(el)
+      return {
+        fontSize: parseFloat(cs.fontSize),
+        fontWeight: parseInt(cs.fontWeight, 10),
+        color: cs.color,
+      }
+    }),
+  ])
+  expect(hierarchy[0].fontSize).toBeCloseTo(18, 0)
+  expect(hierarchy[0].fontWeight).toBeGreaterThanOrEqual(600)
+  expect(hierarchy[0].fontSize).toBeGreaterThan(hierarchy[1].fontSize)
+  expect(hierarchy[0].fontWeight).toBeGreaterThan(hierarchy[1].fontWeight)
+  expect(hierarchy[1].fontSize).toBeCloseTo(14, 0)
+
+  await page.getByRole('main').getByRole('navigation', { name: 'Settings', exact: true }).getByRole('link', { name: 'Playback and performance', exact: true }).click()
+  await expect(sectionHeading).toHaveText('Playback and performance')
+  await expect(sectionDesc).toHaveText('Control your video viewing experience')
+
+  await expect(page.getByText('Skip automatic captions for these languages', { exact: true })).toBeVisible()
+  const skipNote = page.locator('#captions-skip-languages-note')
+  await expect(skipNote).toContainText('automatic captions')
+  await expect(skipNote).toContainText('You can still turn captions on manually')
+  await expect(page.getByRole('combobox', { name: 'Add skipped video language', exact: true })).toHaveAttribute(
+    'aria-describedby',
+    'captions-skip-languages-note',
+  )
+  await expect(page.getByRole('textbox', { name: 'Custom skipped video language code', exact: true })).toHaveAttribute(
+    'aria-describedby',
+    'captions-skip-languages-note',
+  )
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  const mobileH1FontSize = await pageTitle.evaluate((el) => getComputedStyle(el).fontSize)
+  expect(mobileH1FontSize).toBe(downloadsH1Style.fontSize)
+  const noOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+  expect(noOverflow).toBe(true)
 })

@@ -10,6 +10,7 @@ describe('settings search', () => {
       'captions-language',
       'captions-skip-languages',
     ]))
+    expect(searchSettings('skip automatic captions')[0]?.id).toBe('captions-skip-languages')
     expect(settingsSearchHref(captions[0]!)).toBe('/settings?section=playback')
 
     const sleep = searchSettings('sleep')

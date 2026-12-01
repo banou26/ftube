@@ -87,8 +87,9 @@ const page = css`
     margin: 0 0 1.4rem;
     padding: 0 1.4rem;
     font-size: 2rem;
-    font-weight: 500;
-    color: var(--text-secondary);
+    font-weight: 700;
+    line-height: 2.8rem;
+    color: var(--text-primary);
   }
 
   .search-box {
@@ -256,19 +257,20 @@ const page = css`
     outline-offset: -2px;
   }
 
-  .eyebrow {
-    margin: 0 0 1.2rem;
-    font-size: 1.5rem;
-    font-weight: 500;
+  .headline {
+    margin: 0;
+    font-size: 1.8rem;
+    font-weight: 600;
+    line-height: 2.4rem;
     color: var(--text-primary);
   }
 
-  .headline {
-    margin: 0;
-    font-size: 2.4rem;
-    font-weight: 700;
-    line-height: 3.2rem;
-    color: var(--text-primary);
+  .panel-description {
+    margin: 0.4rem 0 0;
+    font-size: 1.4rem;
+    font-weight: 400;
+    line-height: 2rem;
+    color: var(--text-secondary);
   }
 
   .headline:focus {
@@ -596,8 +598,6 @@ const page = css`
     .sidebar-title {
       padding: 0;
       margin-bottom: 1.2rem;
-      font-size: 2.2rem;
-      color: var(--text-primary);
     }
 
     .search-box {
@@ -1066,10 +1066,12 @@ export const SettingsPage = () => {
 
       <section className='panel' ref={panelRef} aria-labelledby='settings-section-heading'>
         <header className='panel-header'>
-          <p className='eyebrow'>{isSearching ? 'Search results' : currentMeta.label}</p>
           <h2 id='settings-section-heading' className='headline' tabIndex={-1} ref={headingRef}>
-            {isSearching ? `Matches for "${trimmedQuery}"` : currentMeta.title}
+            {isSearching ? `Matches for "${trimmedQuery}"` : currentMeta.label}
           </h2>
+          <p className='panel-description'>
+            {isSearching ? 'Select a matching setting below.' : currentMeta.title}
+          </p>
         </header>
 
         {isSearching
@@ -1693,14 +1695,17 @@ export const SettingsPage = () => {
                           </div>
                           <div className='row row-stack-top'>
                             <div>
-                              <div className='row-label'>Never show subtitles for video languages</div>
-                              <p className='sub-note'>Skip automatic subtitles when the video speaks one of these languages.</p>
+                              <div className='row-label' id='captions-skip-languages-label'>Skip automatic captions for these languages</div>
+                              <p className='sub-note' id='captions-skip-languages-note'>
+                                Skip automatic captions when the video speaks one of these languages. You can still turn captions on manually.
+                              </p>
                             </div>
                             <div className='skip-lang-controls'>
                               <select
                                 className='select'
                                 data-setting-target='captions-skip-languages'
                                 aria-label='Add skipped video language'
+                                aria-describedby='captions-skip-languages-note'
                                 value=''
                                 onChange={(event: { currentTarget: HTMLSelectElement }) => {
                                   const nextCode = event.currentTarget.value
@@ -1722,6 +1727,7 @@ export const SettingsPage = () => {
                                   type='text'
                                   className='lang-input'
                                   aria-label='Custom skipped video language code'
+                                  aria-describedby='captions-skip-languages-note'
                                   placeholder='e.g. pt-BR'
                                   value={skipLangDraft}
                                   onInput={(event: { currentTarget: HTMLInputElement }) => setSkipLangDraft(event.currentTarget.value)}
