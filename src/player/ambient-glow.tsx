@@ -52,6 +52,7 @@ export type AmbientBarState = AmbientState & {
   hasFrame: boolean
   blocked: boolean
   fullPage?: boolean
+  allowFullscreen?: boolean
 }
 
 export type WatchAmbientSurfaceState = {
@@ -106,8 +107,8 @@ export const ambientOpacity = ({ enabled, fullscreen, docked, reducedMotion }: A
  * appear inside the watch player once a decoded video frame is ready, staying hidden
  * when Watch full-page ambient mode spans behind a transparent player surface.
  */
-export const ambientBarOpacity = ({ enabled, fullscreen, docked, reducedMotion, hasFrame, blocked, fullPage = false }: AmbientBarState) =>
-  enabled && !fullscreen && !docked && !reducedMotion && !fullPage && hasFrame && !blocked ? AMBIENT_BAR_OPACITY : 0
+export const ambientBarOpacity = ({ enabled, fullscreen, docked, reducedMotion, hasFrame, blocked, fullPage = false, allowFullscreen = false }: AmbientBarState) =>
+  enabled && (!fullscreen || allowFullscreen) && !docked && !reducedMotion && !fullPage && hasFrame && !blocked ? AMBIENT_BAR_OPACITY : 0
 
 /**
  * Resolves whether Watch player bars should be suppressed (`fullPageBackdrop`) and
@@ -1121,6 +1122,8 @@ const subscribeAmbientVideo = (
     : undefined
   visibility?.observe(canvas)
   window.addEventListener('resize', markDirtyAndRedraw)
+  document.addEventListener('fullscreenchange', markDirtyAndRedraw)
+  document.addEventListener('webkitfullscreenchange', markDirtyAndRedraw)
   // A still scene paints nothing between samples, so the full-page glow redraws its mirrored edges from the newest
   // sample on the frame after a scroll moves the video under it.
   let scrollFrame = 0
@@ -1137,6 +1140,8 @@ const subscribeAmbientVideo = (
     observer?.disconnect()
     visibility?.disconnect()
     window.removeEventListener('resize', markDirtyAndRedraw)
+    document.removeEventListener('fullscreenchange', markDirtyAndRedraw)
+    document.removeEventListener('webkitfullscreenchange', markDirtyAndRedraw)
     if (trackViewportScroll) window.removeEventListener('scroll', onScroll)
     if (scrollFrame !== 0) cancelAnimationFrame(scrollFrame)
     sampler.targets.delete(target)
@@ -1361,7 +1366,7 @@ export const AmbientGlow = (
  * coloring any left/right or top/bottom matte bars with a smooth gradient of the video.
  */
 export const AmbientBars = (
-  { video, enabled, fullscreen, docked, hasFrame, blocked, fullPage = false, fillMode }: {
+  { video, enabled, fullscreen, docked, hasFrame, blocked, fullPage = false, allowFullscreen = false, fillMode }: {
     video: HTMLVideoElement | null
     enabled: boolean
     fullscreen: boolean
@@ -1369,6 +1374,7 @@ export const AmbientBars = (
     hasFrame: boolean
     blocked: boolean
     fullPage?: boolean
+    allowFullscreen?: boolean
     fillMode?: AmbientFillMode
   },
 ) => {
@@ -1376,7 +1382,7 @@ export const AmbientBars = (
   const reducedMotion = useReducedMotion()
   const settingFillMode = useSetting('ambientFillMode')
   const resolvedFillMode = fillMode !== undefined ? coerceAmbientFillMode(fillMode) : settingFillMode
-  const opacity = ambientBarOpacity({ enabled, fullscreen, docked, reducedMotion, hasFrame, blocked, fullPage })
+  const opacity = ambientBarOpacity({ enabled, fullscreen, docked, reducedMotion, hasFrame, blocked, fullPage, allowFullscreen })
   const active = opacity > 0
   const filter = resolvedFillMode === 'vivid' ? AMBIENT_BARS_FILTER_VIVID : AMBIENT_BARS_FILTER_DEFAULT
 
@@ -1394,7 +1400,7 @@ export const AmbientBars = (
     return subscribeAmbientVideo(video, canvas, 'bars', resolvedFillMode, filter)
   }, [active, video, resolvedFillMode, filter])
 
-  if (docked || fullscreen) return null
+  if (docked || (fullscreen && !allowFullscreen)) return null
 
   return (
     <div

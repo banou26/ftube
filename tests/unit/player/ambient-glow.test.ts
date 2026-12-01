@@ -79,6 +79,13 @@ describe('ambientBarOpacity', () => {
     expect(ambientBarOpacity({ ...active, fullscreen: true })).toBe(0)
     expect(ambientBarOpacity({ ...active, docked: true })).toBe(0)
     expect(ambientBarOpacity({ ...active, reducedMotion: true })).toBe(0)
+    expect(ambientBarOpacity({ ...active, fullscreen: true, allowFullscreen: true })).toBeGreaterThan(0)
+    expect(ambientBarOpacity({ ...active, fullscreen: true, allowFullscreen: true, enabled: false })).toBe(0)
+    expect(ambientBarOpacity({ ...active, fullscreen: true, allowFullscreen: true, hasFrame: false })).toBe(0)
+    expect(ambientBarOpacity({ ...active, fullscreen: true, allowFullscreen: true, blocked: true })).toBe(0)
+    expect(ambientBarOpacity({ ...active, fullscreen: true, allowFullscreen: true, reducedMotion: true })).toBe(0)
+    expect(ambientBarOpacity({ ...active, fullscreen: true, allowFullscreen: true, docked: true })).toBe(0)
+    expect(ambientBarOpacity({ ...active, fullscreen: true, allowFullscreen: true, fullPage: true })).toBe(0)
   })
 
   it('suppresses AmbientBars and enables seamless backdrop only in active non-docked Watch full-page mode', () => {

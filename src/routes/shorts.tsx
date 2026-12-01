@@ -1,5 +1,6 @@
 import type { ShortsFeedQuery } from '../generated/graphql'
 
+import { exitFullscreen, requestFullscreen } from '@banou/ponyfill/fullscreen'
 import { css } from '@emotion/react'
 import { Check, ChevronDown, ChevronUp, MessageCircle, MoreVertical, Share2 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
@@ -23,6 +24,7 @@ import { useDislikes } from '../dislikes'
 import { gql } from '../generated'
 import { AmbientGlow } from '../player/ambient-glow'
 import { isTypingTarget } from '../player/controls'
+import { getFullscreenElement } from '../player/fullscreen'
 import { shortsHrefFor, shortsLink } from '../player/links'
 import { prefetchPlayback } from '../player/prefetch'
 import { type ShortsFocusedRegion, resolveShortsFocusMove } from '../player/shorts-focus'
@@ -1399,7 +1401,24 @@ export const ShortsPage = () => {
   const step = (by: 1 | -1) => {
     const target = items[activeIndex + by]
     if (!target) return
-    scrollerRef.current?.querySelector(`[data-short-id="${CSS.escape(target.id)}"]`)?.scrollIntoView({ behavior: 'smooth' })
+    const targetSlide = scrollerRef.current?.querySelector<HTMLElement>(`[data-short-id="${CSS.escape(target.id)}"]`)
+    if (!targetSlide) return
+    const fs = getFullscreenElement()
+    const inShortsFullscreen = fs instanceof Element && Boolean(fs.closest('[data-short-id]'))
+    const targetPlayer = targetSlide.querySelector<HTMLElement>('[data-shorts-player-root]')
+    if (inShortsFullscreen && targetPlayer) {
+      targetSlide.inert = false
+      setActiveId(target.id)
+      targetSlide.scrollIntoView({ behavior: 'instant' })
+      if (targetPlayer !== fs) {
+        void Promise.resolve(exitFullscreen(document))
+          .catch(() => {})
+          .then(() => requestFullscreen(targetPlayer))
+          .catch(() => {})
+      }
+      return
+    }
+    targetSlide.scrollIntoView({ behavior: 'smooth' })
   }
 
   const descriptionOpen = Boolean(activeId && descriptionFor === activeId)

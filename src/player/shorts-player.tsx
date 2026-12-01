@@ -42,6 +42,10 @@ const playerStyle = css`
   &:fullscreen {
     border-radius: 0;
 
+    .scrubber {
+      background: linear-gradient(to top, rgba(0, 0, 0, 0.45), transparent);
+    }
+
     video::-webkit-media-text-track-container {
       transform: translateY(-2.4rem);
     }
@@ -1187,7 +1191,7 @@ const ShortsPlayer = (
   }, [mediaState])
 
   return (
-    <div ref={rootRef} css={cueStyle ? [playerStyle, captionStyle(cueStyle)] : playerStyle} onClick={togglePlay}>
+    <div ref={rootRef} css={cueStyle ? [playerStyle, captionStyle(cueStyle)] : playerStyle} data-shorts-player-root='' onClick={togglePlay}>
       <AmbientBars
         video={videoEl}
         enabled={ambientMode && active}
@@ -1195,6 +1199,7 @@ const ShortsPlayer = (
         docked={false}
         hasFrame={hasFrame}
         blocked={Boolean(visibleStatus)}
+        allowFullscreen
       />
       {poster && !hasFrame ? <img className='poster' src={poster} alt='' /> : undefined}
       <video key={attempt} ref={bindVideo} playsInline preload='auto' />
