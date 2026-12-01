@@ -1,6 +1,7 @@
 import type { Frame, FrameAside } from '../../../src/player/player-frame'
 import type { SourceApi } from '../../../src/sources/types'
 
+import { css } from '@emotion/react'
 import { createSchema, createYoga } from 'graphql-yoga'
 import { render } from 'preact'
 import { useState } from 'preact/hooks'
@@ -8,7 +9,7 @@ import { Client, fetchExchange, Provider } from 'urql'
 
 import { createCache } from '../../../src/graphql'
 import { FullscreenView } from '../../../src/player/fullscreen-view'
-import { FrameContext } from '../../../src/player/player-frame'
+import { FrameContext, PlayerFrame, useFrame } from '../../../src/player/player-frame'
 import { updateSettings } from '../../../src/settings'
 import { resolvers } from '../../../src/worker/resolvers'
 import typeDefs from '../../../src/worker/schema.gql?raw'
@@ -110,6 +111,74 @@ export const mountFullscreenViewHarness = () => {
   const client = createOfflineClient()
   render(<Harness client={client} />, host)
   return { updateSettings }
+}
+
+const theaterSurfaceStyle = css`
+  position: absolute;
+  inset: 0;
+  background: #000;
+`
+
+const TheaterSurface = () => {
+  const frame = useFrame()
+  return (
+    <div css={theaterSurfaceStyle} data-player-surface=''>
+      {frame?.fullscreenTheater && frame.view
+        ? <frame.view.FullscreenActions shown settings={false} />
+        : undefined}
+    </div>
+  )
+}
+
+let updateTheaterMode: ((enabled: boolean) => void) | undefined
+
+const TheaterHarness = ({ client, initialEnabled }: { client: Client, initialEnabled: boolean }) => {
+  const [enabled, setEnabled] = useState(initialEnabled)
+  updateTheaterMode = setEnabled
+  const details: Frame['details'] = {
+    videoId: 'fs-theater-video',
+    title: 'Fullscreen Theater Harness Video',
+    likeStatus: null,
+    commentsHidden: false,
+    commentCountText: '8',
+    videos: [],
+    onOpen: () => {},
+    chapters: [],
+    chapter: 0,
+  }
+  return (
+    <Provider value={client}>
+      <div
+        data-fullscreen-theater-harness=''
+        style={{
+          position: 'relative',
+          width: '960px',
+          height: '540px',
+          overflow: 'hidden',
+        }}
+      >
+        <PlayerFrame details={details} fullscreenTheater={enabled}>
+          <TheaterSurface />
+        </PlayerFrame>
+      </div>
+    </Provider>
+  )
+}
+
+export const mountFullscreenTheaterHarness = (enabled = true) => {
+  const app = document.getElementById('app')
+  if (app) app.hidden = true
+  document.querySelector('[data-fullscreen-view-host]')?.remove()
+  const host = document.createElement('div')
+  host.setAttribute('data-fullscreen-view-host', '')
+  document.body.prepend(host)
+  const client = createOfflineClient()
+  render(<TheaterHarness client={client} initialEnabled={enabled} />, host)
+  return { updateSettings }
+}
+
+export const setFullscreenTheater = (enabled: boolean) => {
+  updateTheaterMode?.(enabled)
 }
 
 export const setShowFullscreenActions = (enabled: boolean) => {

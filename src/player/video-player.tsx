@@ -2095,7 +2095,9 @@ const VideoPlayer = (
           : undefined}
       {!isChromeless && frame?.fullscreen && frame.view
         ? <frame.view.FullscreenView shown={active || state.paused || settingsOpen} settings={settingsOpen} />
-        : undefined}
+        : !isChromeless && !docked && !inDocumentPip && frame?.fullscreenTheater && frame.view
+          ? <frame.view.FullscreenActions shown={active || state.paused || settingsOpen} settings={settingsOpen} />
+          : undefined}
       {!isChromeless && video && menu
         ? (
           <PlayerMenu

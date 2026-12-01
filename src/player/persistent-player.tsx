@@ -1578,6 +1578,7 @@ const PersistentPlayer = () => {
               />
               <PlayerFrame
                 aspect={aspect}
+                fullscreenTheater={session.theater === 'fullscreen' && !docked && !inDocumentPip && !isShort}
                 onFullscreenChange={setFullscreen}
                 details={{
                   videoId: session.videoId,

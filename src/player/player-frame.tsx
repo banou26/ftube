@@ -11,6 +11,7 @@ import { createContext } from 'preact'
 import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 
 import { watchPanel } from '../components/watch-panel'
+import { useSetting } from '../settings'
 import { getFullscreenElement, subscribeFullscreen } from './fullscreen'
 import { setPanel } from './session'
 
@@ -47,6 +48,7 @@ type FullscreenModule = typeof import('./fullscreen-view')
 export type Frame = {
   details: FrameDetails
   fullscreen: boolean
+  fullscreenTheater?: boolean
   grid: boolean
   setGrid: (open: boolean) => void
   aside?: FrameAside
@@ -87,8 +89,8 @@ const frameStyle = css`
     border-radius: 0;
   }
 
-  /* above the view's like and share buttons, which take this corner in full screen */
-  &:fullscreen .sponsor-skip {
+  /* above the view's like and share buttons, which take this corner in full screen and fullscreen theater */
+  &[data-fullscreen-actions='true'] .sponsor-skip {
     bottom: 13.2rem;
   }
 
@@ -109,6 +111,7 @@ const frameStyle = css`
     right: 1.6rem;
     bottom: 1.6rem;
     width: 32rem;
+    max-width: calc(100% - 3.2rem);
   }
 `
 
@@ -118,12 +121,14 @@ const frameStyle = css`
  * It stays mounted while the video inside it changes, so a video picked in full screen plays without leaving it. In
  * full screen it carries the view's state: the grid of more videos, and the one slot beside the video that holds the
  * session's open list (the chapters or the transcript), the comments or the description. Opening one closes the
- * others, and all of them close when the video changes or full screen starts or ends.
+ * others, and all of them close when the video changes or full screen starts or ends. In fullscreen theater mode it
+ * can also host the floating action pill and comments side panel when `showFullscreenActions` is enabled.
  */
 export const PlayerFrame = (
-  { details, aspect = 'landscape', onFullscreenChange, children }: {
+  { details, aspect = 'landscape', fullscreenTheater = false, onFullscreenChange, children }: {
     details: FrameDetails
     aspect?: 'landscape' | 'vertical'
+    fullscreenTheater?: boolean
     onFullscreenChange?: (fullscreen: boolean) => void
     children: ComponentChildren
   },
@@ -133,6 +138,8 @@ export const PlayerFrame = (
   const [grid, setGrid] = useState(false)
   const [aside, setAside] = useState<FrameAside | undefined>(undefined)
   const [view, setView] = useState<FullscreenModule | undefined>(undefined)
+  const showFullscreenActions = useSetting('showFullscreenActions')
+  const wantsView = fullscreen || (fullscreenTheater && showFullscreenActions)
 
   // youtube.com closes the open list on every switch in or out, including one open beside the player on the watch page
   useEffect(() => {
@@ -161,6 +168,10 @@ export const PlayerFrame = (
     if (details.panel) setAside(undefined)
   }, [details.panel])
 
+  useEffect(() => {
+    if (!wantsView) setAside(undefined)
+  }, [wantsView])
+
   const showAside = (open: FrameAside | undefined) => {
     if (open) setPanel(undefined)
     setAside(open)
@@ -179,7 +190,7 @@ export const PlayerFrame = (
   }, [fullscreen])
 
   useEffect(() => {
-    if (!fullscreen || view) return
+    if (!wantsView || view) return
     let live = true
     loading ??= import('./fullscreen-view')
     loading.then(
@@ -193,7 +204,7 @@ export const PlayerFrame = (
     return () => {
       live = false
     }
-  }, [fullscreen])
+  }, [wantsView, view])
 
   const list = fullscreen
     ? watchPanel({
@@ -206,19 +217,25 @@ export const PlayerFrame = (
     })
     : undefined
   const close = () => setAside(undefined)
-  const panel = list ?? (!fullscreen || !view
+  const panel = list ?? (!wantsView || !view
     ? undefined
     : aside === 'comments' && !details.commentsHidden
       ? <view.CommentsPanel key={details.videoId} videoId={details.videoId} commentCountText={details.commentCountText} onClose={close} />
-      : aside === 'description' && details.description
+      : fullscreen && aside === 'description' && details.description
         ? <view.DescriptionPanel key={details.videoId} details={details} onClose={close} />
         : undefined)
 
   const classes = [aspect === 'vertical' ? 'vertical' : undefined, panel ? 'panel-open' : undefined].filter(Boolean).join(' ') || undefined
 
   return (
-    <div css={frameStyle} data-player-root ref={ref} className={classes}>
-      <FrameContext.Provider value={{ details, fullscreen, grid, setGrid, aside, setAside: showAside, view }}>
+    <div
+      css={frameStyle}
+      data-player-root
+      data-fullscreen-actions={(fullscreen || fullscreenTheater) && showFullscreenActions ? 'true' : undefined}
+      ref={ref}
+      className={classes}
+    >
+      <FrameContext.Provider value={{ details, fullscreen, fullscreenTheater, grid, setGrid, aside, setAside: showAside, view }}>
         {children}
         {panel ? <div className='side-panel'>{panel}</div> : undefined}
       </FrameContext.Provider>
