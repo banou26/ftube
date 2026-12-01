@@ -38,6 +38,8 @@ type YoutubeFormat = {
   average_bitrate?: number
   mime_type: string
   quality_label?: string
+  fps?: number
+  color_info?: { primaries?: string, transfer_characteristics?: string, matrix_coefficients?: string }
   xtags?: string
   is_drc?: boolean
   is_vb?: boolean
@@ -348,6 +350,10 @@ const beaconFormats = (raw: Record<string, unknown>): BeaconFormat[] => {
   })
 }
 
+const isHdrFormat = (format: YoutubeFormat) =>
+  /\bHDR\b/i.test(format.quality_label ?? '')
+  || /SMPTEST2084|ARIB_STD_B67/i.test(format.color_info?.transfer_characteristics ?? '')
+
 /* `init_range` is required for VOD and absent for live. It still gates VOD on purpose: letting range-less
    formats through there admits ones the VOD manifest cannot describe and playback stops before the first
    frame. Requiring it unconditionally is what dropped every live format before a session could be built. */
@@ -365,6 +371,8 @@ const playbackFormat = (format: YoutubeFormat, isLive: boolean): PlaybackFormat 
     width: format.width,
     height: format.height,
     qualityLabel: format.quality_label,
+    fps: typeof format.fps === 'number' && Number.isFinite(format.fps) && format.fps > 0 ? format.fps : undefined,
+    hdr: isHdrFormat(format) || undefined,
     audioTrackId: format.audio_track?.id,
     audioTrackName: format.audio_track?.display_name,
     isOriginal: format.is_original || undefined,

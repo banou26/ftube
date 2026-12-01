@@ -12,6 +12,7 @@ import type { PlayerChapter } from './chapters'
 import type { ClipRange } from './clips'
 import type { PlayerBarControlId, PlayerBarSide, PlayerSettingsMenuItemId } from './control-layout'
 import type { HeatMarker } from './heatmap'
+import type { QualityOption } from './quality'
 import type { SleepTimer } from './sleep-timer'
 import type { SkipSegment } from './sponsorblock'
 import type { TheaterMode } from './theater'
@@ -32,7 +33,7 @@ import { buildHeatmapGeometry, HEATMAP_VIEWBOX_HEIGHT, HEATMAP_VIEWBOX_WIDTH } f
 import { buildFilmstripWindow, FILMSTRIP_PULL_DOWN_PX, FILMSTRIP_PULL_UP_PX, FILMSTRIP_TILE_HEIGHT, filmstripTimeDelta } from './filmstrip'
 import { isPlayerFullscreen, subscribeFullscreen, togglePlayerFullscreen } from './fullscreen'
 import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from './pip'
-import { qualityBadgeLabel, resolveQualityBadgeHeight, resolveQualityDisplay } from './quality'
+import { qualityBadgeLabel, resolveQualityBadgeHeight, resolveQualityDisplay, formatQualityLabel } from './quality'
 import { rateDetail } from './rates'
 import { clampToWindow, liveBarClock, liveBarState } from './seek-window'
 import { SeekKnob } from './seek-knob'
@@ -948,6 +949,8 @@ type ControlsProps = {
   player: shaka.Player | undefined
   state: PlayerState
   heights: number[]
+  qualityOptions?: readonly QualityOption[]
+  playingHdr?: boolean
   storyboards: Storyboard[]
   quality: 'auto' | number
   onQuality: (value: 'auto' | number) => void
@@ -1015,7 +1018,7 @@ type ControlsProps = {
 
 export const PlayerControls = (
   {
-    video, state, heights, storyboards, quality, onQuality, audioTracks = [], audioTrackId, onAudioTrack, hasDrc = false, stableVolume = false, onStableVolume,
+    video, state, heights, qualityOptions, playingHdr, storyboards, quality, onQuality, audioTracks = [], audioTrackId, onAudioTrack, hasDrc = false, stableVolume = false, onStableVolume,
     ambientMode = true, onAmbientMode, annotations = true, onAnnotations, timedComments = false, onTimedComments,
     captionTracks, translationLanguages = [], caption, onCaption, onToggleCaption,
     theater, onTheater, onPrevious, onNext, autoplay, onAutoplay, visible, isLive = false, chapters = [], heatmap = EMPTY_HEATMAP, onChapters, segments = [], onMenu,
@@ -1438,7 +1441,15 @@ export const PlayerControls = (
   const canTranslate = Boolean(activeTrack?.translatable && translationLanguages.length > 0)
   const playingHeight = state.videoHeight && state.videoHeight > 0 ? state.videoHeight : video.videoHeight
   const playingWidth = state.videoWidth && state.videoWidth > 0 ? state.videoWidth : video.videoWidth
-  const resolvedQuality = resolveQualityDisplay({ preference: quality, heights, playingHeight })
+  const optionByHeight = qualityOptions ? new Map(qualityOptions.map(option => [option.height, option])) : undefined
+  const resolvedQuality = resolveQualityDisplay({
+    preference: quality,
+    heights,
+    playingHeight,
+    qualityOptions,
+    playingFps: state.videoFps,
+    playingHdr,
+  })
   const badgeHeight = resolveQualityBadgeHeight({ preference: quality, heights, playingHeight, playingWidth })
   const qualityBadge = qualityBadgeLabel(badgeHeight)
   const videoLeft = Math.max(0, state.duration - state.currentTime)
@@ -1758,7 +1769,7 @@ export const PlayerControls = (
                 setMenu(undefined)
               }}
             >
-              {`${height}p`}
+              {formatQualityLabel(height, optionByHeight?.get(height))}
             </MenuItem>
           ))}
         </Popup>

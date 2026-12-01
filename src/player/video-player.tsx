@@ -10,6 +10,7 @@ import type { ClipRange } from './clips'
 import type { EmbedBackground, EmbedColor, EmbedFit } from './embed-params'
 import type { EmbedErrorCode, EmbedLiveControl } from './embed-api'
 import type { HeatMarker } from './heatmap'
+import type { QualityOption } from './quality'
 import type { SkipSegment } from './sponsorblock'
 import type { TheaterMode } from './theater'
 import type { UpNext } from './up-next'
@@ -502,6 +503,8 @@ const VideoPlayer = (
   const dismissAutoMuted = useCallback(() => setAutoMuted(false), [])
   const [player, setPlayer] = useState<shaka.Player | undefined>(undefined)
   const [heights, setHeights] = useState<number[]>([])
+  const [qualityOptions, setQualityOptions] = useState<QualityOption[]>([])
+  const [hdrTrackIds, setHdrTrackIds] = useState<ReadonlySet<string>>(() => new Set())
   const [storyboards, setStoryboards] = useState<Storyboard[]>([])
   const [endScreen, setEndScreen] = useState<EndScreenElement[]>([])
   const [isLive, setIsLive] = useState(false)
@@ -1031,6 +1034,8 @@ const VideoPlayer = (
       }
       setPlayer(controller.player)
       setHeights(controller.heights)
+      setQualityOptions(controller.qualityOptions)
+      setHdrTrackIds(controller.hdrTrackIds)
       setStoryboards(controller.storyboards)
       setIsLive(controller.isLive)
       selectQualityRef.current = controller.selectQuality
@@ -1094,6 +1099,8 @@ const VideoPlayer = (
       embedRef.current?.onControllerReady?.(undefined)
       setPlayer(undefined)
       setHeights([])
+      setQualityOptions([])
+      setHdrTrackIds(new Set())
       setStoryboards([])
       setEndScreen([])
       setIsLive(false)
@@ -2000,6 +2007,8 @@ const VideoPlayer = (
                   player={player}
                   state={state}
                   heights={heights}
+                  qualityOptions={qualityOptions}
+                  playingHdr={state.videoTrackId ? hdrTrackIds.has(state.videoTrackId) : undefined}
                   storyboards={storyboards}
                   quality={quality}
                   onQuality={applyQuality}

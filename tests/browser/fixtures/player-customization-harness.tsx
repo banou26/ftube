@@ -1,6 +1,7 @@
 import type { CaptionTrack, Storyboard } from '../../../src/frame/protocol'
 import type { PlayerChapter } from '../../../src/player/chapters'
 import type { HeatMarker } from '../../../src/player/heatmap'
+import type { QualityOption } from '../../../src/player/quality'
 import type { PlayerState } from '../../../src/player/use-player-state'
 
 import { render } from 'preact'
@@ -31,9 +32,24 @@ type HarnessOptions = {
   storyboards?: Storyboard[]
   heatmap?: HeatMarker[]
   chapters?: PlayerChapter[]
+  qualityOptions?: QualityOption[]
+  playingHeight?: number
+  playingFps?: number
+  playingHdr?: boolean
 }
 
-const Harness = ({ width = 900, isLive, persist, storyboards = [], heatmap, chapters = CHAPTERS }: HarnessOptions) => {
+const Harness = ({
+  width = 900,
+  isLive,
+  persist,
+  storyboards = [],
+  heatmap,
+  chapters = CHAPTERS,
+  qualityOptions,
+  playingHeight,
+  playingFps,
+  playingHdr,
+}: HarnessOptions) => {
   const autoplay = useSetting('autoplay')
   const ambientMode = useSetting('ambientMode')
   const annotations = useSetting('annotations')
@@ -42,6 +58,7 @@ const Harness = ({ width = 900, isLive, persist, storyboards = [], heatmap, chap
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const [video, setVideo] = useState<HTMLVideoElement | null>(null)
   const [audioTrackId, setAudioTrackId] = useState('en')
+  const [quality, setQuality] = useState<'auto' | number>('auto')
   const height = Math.round((width * 9) / 16)
 
   useEffect(() => {
@@ -69,7 +86,10 @@ const Harness = ({ width = 900, isLive, persist, storyboards = [], heatmap, chap
     playbackRate: 1,
     buffering: false,
     seeking: false,
+    videoHeight: playingHeight,
+    videoFps: playingFps,
   }
+  const heights = qualityOptions ? qualityOptions.map(option => option.height) : [2160, 1080, 720]
 
   return (
     <div
@@ -91,10 +111,12 @@ const Harness = ({ width = 900, isLive, persist, storyboards = [], heatmap, chap
             video={video}
             player={undefined}
             state={state}
-            heights={[2160, 1080, 720]}
+            heights={heights}
+            qualityOptions={qualityOptions}
+            playingHdr={playingHdr}
             storyboards={storyboards}
-            quality='auto'
-            onQuality={() => {}}
+            quality={quality}
+            onQuality={setQuality}
             audioTracks={AUDIO_TRACKS}
             audioTrackId={audioTrackId}
             onAudioTrack={setAudioTrackId}

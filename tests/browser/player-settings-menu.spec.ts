@@ -143,3 +143,44 @@ test('navigates from the Player settings Customize shortcut via click and new-ta
   await expect(page.getByRole('tab', { name: 'Player', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('region', { name: 'Player customization' })).toBeVisible()
 })
+
+test('shows FPS and HDR badges in the player quality menu and root detail row', async ({ page }) => {
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.route('https://www.youtube.com/**', route => route.abort())
+  await page.route('**/__yt_engine__/**', route => route.abort())
+  await page.goto('/privacy')
+
+  const player = page.locator('[data-player-customization-harness]')
+  await page.evaluate(async (path) => {
+    const mod = await import(path) as { mountPlayerCustomizationHarness: (opts: unknown) => void }
+    mod.mountPlayerCustomizationHarness({
+      width: 900,
+      qualityOptions: [
+        { height: 2160, fps: 60, hdr: true },
+        { height: 1080, fps: 60 },
+        { height: 720, fps: 30 },
+      ],
+      playingHeight: 1080,
+      playingFps: 60,
+      playingHdr: true,
+    })
+  }, '/tests/browser/fixtures/player-customization-harness.tsx')
+
+  await expect(player.getByRole('button', { name: 'Settings', exact: true })).toBeVisible({ timeout: 30_000 })
+  await player.getByRole('button', { name: 'Settings', exact: true }).click()
+
+  const rootMenu = player.getByRole('menu', { name: 'Player settings' })
+  const qualityRow = rootMenu.getByRole('menuitem', { name: /^Quality/ })
+  await expect(qualityRow).toContainText('Auto (1080p60 HDR)')
+  await qualityRow.click()
+
+  const qualityMenu = player.getByRole('menu', { name: 'Quality', exact: true })
+  await expect(qualityMenu.getByRole('menuitem', { name: 'Auto 1080p60 HDR' })).toBeVisible()
+  await expect(qualityMenu.getByRole('menuitem', { name: '2160p60 HDR', exact: true })).toBeVisible()
+  await expect(qualityMenu.getByRole('menuitem', { name: '1080p60', exact: true })).toBeVisible()
+  await expect(qualityMenu.getByRole('menuitem', { name: '720p', exact: true })).toBeVisible()
+
+  await qualityMenu.getByRole('menuitem', { name: '2160p60 HDR', exact: true }).click()
+  await player.getByRole('button', { name: 'Settings', exact: true }).click()
+  await expect(rootMenu.getByRole('menuitem', { name: /^Quality/ })).toContainText('2160p60 HDR')
+})

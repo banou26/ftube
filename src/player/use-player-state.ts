@@ -17,6 +17,8 @@ export type PlayerState = {
   seeking: boolean
   videoWidth?: number
   videoHeight?: number
+  videoFps?: number
+  videoTrackId?: string
   // a live stream's DVR window, in the same presentation time as currentTime
   liveWindow?: SeekWindow
 }
@@ -34,6 +36,8 @@ const EMPTY: PlayerState = {
   seeking: false,
   videoWidth: 0,
   videoHeight: 0,
+  videoFps: 0,
+  videoTrackId: undefined,
 }
 
 const BUFFER_RANGE_SLACK = 0.5
@@ -58,7 +62,7 @@ const read = (
   video: HTMLVideoElement,
   player: shaka.Player | undefined,
   buffering: boolean,
-  variant: { width: number, height: number },
+  variant: { width: number, height: number, fps: number, trackId?: string },
   preferVariant: boolean,
 ): PlayerState => ({
   paused: video.paused,
@@ -77,6 +81,8 @@ const read = (
   videoHeight: preferVariant && variant.height > 0
     ? variant.height
     : (video.videoHeight > 0 ? video.videoHeight : variant.height),
+  videoFps: variant.fps > 0 ? variant.fps : undefined,
+  videoTrackId: variant.trackId,
   liveWindow: player?.isLive() ? player.seekRange() : undefined,
 })
 
@@ -87,14 +93,19 @@ export const usePlayerState = (video: HTMLVideoElement | null, player: shaka.Pla
   useEffect(() => {
     if (!video) return
     let buffering = false
-    let variant = { width: 0, height: 0 }
+    let variant: { width: number, height: number, fps: number, trackId?: string } = { width: 0, height: 0, fps: 0, trackId: undefined }
     let preferVariant = false
     let frame = 0
     let running = true
 
     const readVariant = () => {
       const active = player?.getVariantTracks?.().find((track) => track.active)
-      return { width: active?.width ?? 0, height: active?.height ?? 0 }
+      return {
+        width: active?.width ?? 0,
+        height: active?.height ?? 0,
+        fps: active?.frameRate ?? 0,
+        trackId: active?.originalVideoId ?? undefined,
+      }
     }
     variant = readVariant()
 

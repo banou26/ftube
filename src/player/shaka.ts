@@ -7,7 +7,7 @@ import { captionLabel } from '../frame/captions'
 import { audioManifestLabel, audioManifestRole, audioRepresentationId, audioTracksOf, pickAudioFormat, trackHasDrc } from '../frame/formats'
 import { codecsOf, SEGMENT_CANCELLED } from '../frame/protocol'
 import { markStartup } from '../perf'
-import { resolveQualityHeight } from './quality'
+import { buildQualityOptions, resolveQualityHeight } from './quality'
 import { createStallWatch, isStreamRefusal } from './restart'
 
 type Bridge = {
@@ -620,11 +620,13 @@ export const startShakaPlayback = async ({
 
     const supportedVideo = session.videoFormats.filter((format) => MediaSource.isTypeSupported(format.mimeType))
     const videoPool = supportedVideo.length > 0 ? supportedVideo : session.videoFormats
-    const heights = [...new Set(
+    const qualityOptions = buildQualityOptions(videoPool)
+    const heights = qualityOptions.map(option => option.height)
+    const hdrTrackIds = new Set(
       videoPool
-        .map((format) => format.height)
-        .filter((height): height is number => typeof height === 'number' && height > 0),
-    )].sort((a, b) => b - a)
+        .filter((format) => format.hdr || /\bHDR\b/i.test(format.qualityLabel ?? ''))
+        .flatMap((format) => [String(format.itag), format.key]),
+    )
 
     // switching quality is two coordinated moves: the Shaka half alone leaves the SABR adapter advertising the old format
     let qualityRequestId = 0
@@ -785,6 +787,8 @@ export const startShakaPlayback = async ({
       play,
       destroy,
       heights,
+      qualityOptions,
+      hdrTrackIds,
       selectQuality,
       audioTracks,
       audioTrackId: initialAudio?.audioTrackId,

@@ -127,3 +127,45 @@ it('lists only the best audio of each kind in the manifest while SABR keeps ever
   for (const itag of [140, 251, 258]) expect(source.manifest).toContain(`id="${itag}"`)
   for (const itag of [139, 249, 250]) expect(source.manifest).not.toContain(`id="${itag}"`)
 })
+
+it('preserves fps and HDR color metadata on parsed video formats', async () => {
+  const range = { initRange: { start: '0', end: '265' }, indexRange: { start: '266', end: '900' }, approxDurationMs: '120000' }
+  const vodResponse = {
+    playabilityStatus: { status: 'OK' },
+    videoDetails: { videoId: 'vod-hdr', title: 'HDR VOD', lengthSeconds: '120', isLive: false },
+    streamingData: {
+      serverAbrStreamingUrl: 'https://rr1.googlevideo.com/videoplayback?id=4',
+      adaptiveFormats: [
+        {
+          itag: 337,
+          mimeType: 'video/webm; codecs="vp09.02.51.10.01.09.16.09.00"',
+          bitrate: 20_000_000,
+          width: 3840,
+          height: 2160,
+          fps: 60,
+          qualityLabel: '2160p60 HDR',
+          colorInfo: { transferCharacteristics: 'TRANSFER_CHARACTERISTICS_SMPTEST2084' },
+          ...range,
+        },
+        {
+          itag: 248,
+          mimeType: 'video/webm; codecs="vp9"',
+          bitrate: 2_500_000,
+          width: 1920,
+          height: 1080,
+          fps: 30,
+          qualityLabel: '1080p',
+          ...range,
+        },
+      ],
+    },
+    playerConfig: { mediaCommonConfig: { mediaUstreamerRequestConfig: { videoPlaybackUstreamerConfig: 'config' } } },
+  }
+  vi.stubGlobal('fetch', async () => new Response(`<script>var ytInitialPlayerResponse = ${JSON.stringify(vodResponse)};</script>`))
+  const { getSabrSource } = await import('../../../src/frame/innertube')
+  const source = await getSabrSource('vod-hdr')
+  expect(source.playbackFormats.map(format => ({ itag: format.itag, fps: format.fps, hdr: format.hdr }))).toEqual([
+    { itag: 337, fps: 60, hdr: true },
+    { itag: 248, fps: 30, hdr: undefined },
+  ])
+})

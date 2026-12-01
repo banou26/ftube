@@ -60,6 +60,8 @@ export type PlaybackFormat = {
   width?: number
   height?: number
   qualityLabel?: string
+  fps?: number
+  hdr?: boolean
   audioTrackId?: string
   audioTrackName?: string
   isOriginal?: boolean

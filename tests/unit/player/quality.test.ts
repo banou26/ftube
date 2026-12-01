@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { normalizeQualityHeight, qualityBadgeLabel, resolveQualityBadgeHeight, resolveQualityDisplay, resolveQualityHeight } from '../../../src/player/quality'
+import {
+  buildQualityOptions,
+  formatQualityLabel,
+  normalizeQualityHeight,
+  qualityBadgeLabel,
+  resolveQualityBadgeHeight,
+  resolveQualityDisplay,
+  resolveQualityHeight,
+} from '../../../src/player/quality'
 
 const STANDARD_HEIGHTS = [1080, 720, 480, 360, 240, 144]
 
@@ -170,5 +178,68 @@ describe('resolveQualityBadgeHeight', () => {
     expect(resolveQualityBadgeHeight({ preference: 'auto', heights: STANDARD_HEIGHTS, playingHeight: 0 })).toBeUndefined()
     expect(resolveQualityBadgeHeight({ preference: 2160, heights: STANDARD_HEIGHTS, playingHeight: 1080 })).toBe(1080)
     expect(resolveQualityBadgeHeight({ preference: 2160, heights: [], playingHeight: 720 })).toBe(720)
+  })
+})
+
+describe('formatQualityLabel', () => {
+  it('appends rounded FPS above 30 and HDR suffix when present while keeping 30fps or less plain', () => {
+    expect(formatQualityLabel(2160, { fps: 60, hdr: true })).toBe('2160p60 HDR')
+    expect(formatQualityLabel(1080, { fps: 59.94 })).toBe('1080p60')
+    expect(formatQualityLabel(720, { fps: 50 })).toBe('720p50')
+    expect(formatQualityLabel(1080, { fps: 30, hdr: true })).toBe('1080p HDR')
+    expect(formatQualityLabel(1080, { fps: 24 })).toBe('1080p')
+    expect(formatQualityLabel(720)).toBe('720p')
+  })
+})
+
+describe('buildQualityOptions', () => {
+  it('groups distinct heights descending using the highest-bitrate stream and falls back to qualityLabel', () => {
+    const options = buildQualityOptions([
+      { height: 720, bitrate: 1_000_000, fps: 30, hdr: false, qualityLabel: '720p' },
+      { height: 1080, bitrate: 2_500_000, fps: 30, qualityLabel: '1080p' },
+      { height: 1080, bitrate: 4_500_000, fps: 60, qualityLabel: '1080p60' },
+      { height: 2160, bitrate: 12_000_000, qualityLabel: '2160p60 HDR' },
+    ])
+    expect(options).toEqual([
+      { height: 2160, fps: 60, hdr: true },
+      { height: 1080, fps: 60 },
+      { height: 720, fps: 30 },
+    ])
+  })
+})
+
+describe('resolveQualityDisplay with FPS and HDR metadata', () => {
+  const OPTIONS = [
+    { height: 2160, fps: 60, hdr: true },
+    { height: 1080, fps: 60 },
+    { height: 720, fps: 30 },
+  ]
+
+  it('includes active FPS and HDR in Auto detail and manual detail', () => {
+    expect(resolveQualityDisplay({
+      preference: 'auto',
+      heights: [2160, 1080, 720],
+      playingHeight: 1080,
+      qualityOptions: OPTIONS,
+      playingFps: 60,
+      playingHdr: true,
+    })).toEqual({
+      selected: 'auto',
+      detail: 'Auto (1080p60 HDR)',
+      activeLabel: '1080p60 HDR',
+    })
+
+    expect(resolveQualityDisplay({
+      preference: 2160,
+      heights: [2160, 1080, 720],
+      playingHeight: 1080,
+      qualityOptions: OPTIONS,
+      playingFps: 60,
+      playingHdr: false,
+    })).toEqual({
+      selected: 2160,
+      detail: '2160p60 HDR',
+      activeLabel: '1080p60',
+    })
   })
 })
