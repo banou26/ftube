@@ -27,6 +27,25 @@ test('Settings links the privacy page, which lists every server the browser reac
   await expect(main.getByRole('link', { name: 'extension privacy policy' })).toHaveAttribute('href', 'https://fkn.app/extension/privacy')
   await expect(main.getByRole('link', { name: 'SponsorBlock' })).toHaveAttribute('href', 'https://sponsor.ajay.app')
   await expect(main.locator('p').filter({ has: page.getByRole('link', { name: 'SponsorBlock' }) })).toHaveText('Skip sponsors: Using SponsorBlock')
+
+  const summary = main.getByRole('region', { name: 'Practical summary', exact: true })
+  await expect(summary).toBeVisible()
+  await expect(summary.getByRole('heading', { name: 'Quick summary', exact: true })).toBeVisible()
+  await expect(summary.getByText('Does YouTube see my IP address?')).toBeVisible()
+  await expect(summary.getByText('What changes when I sign in or install the FKN extension?')).toBeVisible()
+  await expect(summary.getByText('What stays in this browser vs on my FKN account?')).toBeVisible()
+  await expect(summary.getByText('How can I clear my data or stop syncing?')).toBeVisible()
+  await expect(summary.locator('a[href="#requests"]')).toHaveCount(2)
+  await expect(summary.locator('a[href="#direct-servers"]')).toHaveCount(1)
+  await expect(summary.locator('a[href="#local-storage"]')).toHaveCount(2)
+  await expect(summary.locator('a[href="#fkn-account"]')).toHaveCount(1)
+  await expect(summary.locator('a[href="#not-done"]')).toHaveCount(1)
+
+  for (const id of ['local-storage', 'fkn-account', 'requests', 'direct-servers', 'not-done']) {
+    await expect(main.locator(`section#${id}`)).toBeAttached()
+  }
+  await summary.locator('a[href="#direct-servers"]').click()
+  await expect(page).toHaveURL(/\/privacy#direct-servers$/)
 })
 
 test("the guide's footer links the privacy page", async ({ page }) => {

@@ -76,8 +76,33 @@ const style = css`
   }
 
   .section {
+    scroll-margin-top: 7.2rem;
     padding: 2.4rem 0;
     border-top: 1px solid var(--border-subtle);
+  }
+
+  .summary {
+    margin: 2rem 0 2.4rem;
+    padding: 1.6rem 2rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: 1.2rem;
+    background: var(--bg-chip);
+  }
+
+  .summary-list {
+    margin: 0;
+    display: grid;
+    gap: 1.2rem;
+  }
+
+  .summary-list dt {
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .summary-list dd {
+    margin: 0.2rem 0 0;
+    color: var(--text-secondary);
   }
 
   .section-title {
@@ -117,7 +142,44 @@ export const PrivacyPage = () => {
       <h1 className='heading'>Privacy</h1>
       <p>FTube is a YouTube client that runs in your browser.</p>
 
-      <section className='section'>
+      <section className='summary' aria-label='Practical summary'>
+        <h2 className='section-title'>Quick summary</h2>
+        <dl className='summary-list'>
+          <div>
+            <dt>Does YouTube see my IP address?</dt>
+            <dd>
+              Without the FKN extension, YouTube pages, feeds, and video go through FKN so YouTube sees FKN's address instead of yours. Thumbnails, captions, unauthenticated API calls, and Cloudflare asset delivery go straight from your browser.{' '}
+              <a className='link' href='#requests'>Where requests go</a>{' · '}
+              <a className='link' href='#direct-servers'>Direct servers</a>
+            </dd>
+          </div>
+          <div>
+            <dt>What changes when I sign in or install the FKN extension?</dt>
+            <dd>
+              Signed-in YouTube requests stay in FKN's sealed session container and bypass the relay cache. Installing the FKN extension routes those requests directly from your browser (so YouTube sees your IP address) and lets you import watch history locally.{' '}
+              <a className='link' href='#requests'>Request routing details</a>
+            </dd>
+          </div>
+          <div>
+            <dt>What stays in this browser vs on my FKN account?</dt>
+            <dd>
+              Settings, hidden videos/channels, download history, imported watch history, and playback tokens stay locally in this browser. Only encrypted channel groups are stored on your FKN account when signed in to FKN.{' '}
+              <a className='link' href='#local-storage'>Browser data</a>{' · '}
+              <a className='link' href='#fkn-account'>FKN account data</a>
+            </dd>
+          </div>
+          <div>
+            <dt>How can I clear my data or stop syncing?</dt>
+            <dd>
+              Sign out of YouTube in the account menu, sign out of FKN in the More menu, or clear site data in your browser. Deleting imported watch history on the History page removes it locally.{' '}
+              <a className='link' href='#local-storage'>Clearing local data</a>{' · '}
+              <a className='link' href='#not-done'>What FTube does not do</a>
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      <section className='section' id='local-storage'>
         <h2 className='section-title'>What FTube keeps in this browser</h2>
         <ul>
           {KEPT.map(item => (
@@ -130,7 +192,7 @@ export const PrivacyPage = () => {
         </p>
       </section>
 
-      <section className='section'>
+      <section className='section' id='fkn-account'>
         <h2 className='section-title'>What FTube keeps on your FKN account</h2>
         <p>
           FTube is signed in to FKN when you sign in from the More menu, and also, with nothing to click, when this
@@ -147,7 +209,7 @@ export const PrivacyPage = () => {
         </p>
       </section>
 
-      <section className='section'>
+      <section className='section' id='requests'>
         <h2 className='section-title'>Where requests go</h2>
         <p>
           Without the FKN browser extension, FTube reaches YouTube's pages and video through FKN, the platform it runs
@@ -203,7 +265,7 @@ export const PrivacyPage = () => {
         </p>
       </section>
 
-      <section className='section'>
+      <section className='section' id='direct-servers'>
         <h2 className='section-title'>Servers your browser reaches itself</h2>
         <p>
           These load straight from your browser, not through FKN, so each of them sees your IP address and what it serves
@@ -220,7 +282,7 @@ export const PrivacyPage = () => {
         </p>
       </section>
 
-      <section className='section'>
+      <section className='section' id='not-done'>
         <h2 className='section-title'>What FTube does not do</h2>
         <ul>
           <li>It has no account and no server of its own, and runs no analytics.</li>
