@@ -1,3 +1,4 @@
+import { installFakeBar } from './fkn-bar-helper'
 import { expect, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/emoji-picker-harness.tsx'
@@ -124,4 +125,38 @@ test('separates YouTube global emojis from locked channel membership emojis and 
 
   const picked = await page.evaluate(() => (window as unknown as { __emojiHarness: { picked: () => string[] } }).__emojiHarness.picked())
   expect(picked).toEqual([':ytwave: '])
+})
+
+test('keeps the emoji picker popover clear of FKN\'s Docked bar when opening above', async ({ page }) => {
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.route('https://www.youtube.com/**', route => route.abort())
+  await page.route('**/__yt_engine__/**', route => route.abort())
+  await installFakeBar(page, 'docked')
+  await page.setViewportSize({ width: 1280, height: 420 })
+  await page.goto('/privacy', { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('main')).toBeVisible()
+
+  const root = page.locator('[data-emoji-harness="true"]')
+  await expect(async () => {
+    if (await root.count() === 0) {
+      await page.evaluate(async (path) => {
+        const harness = await import(path) as { mountEmojiPickerHarness: () => { picked: () => string[] } }
+        harness.mountEmojiPickerHarness()
+      }, HARNESS)
+    }
+    await expect(root.getByRole('button', { name: 'Insert emoji', exact: true })).toBeVisible({ timeout: 5_000 })
+  }).toPass({ timeout: 120_000 })
+
+  const trigger = root.getByRole('button', { name: 'Insert emoji', exact: true })
+  await trigger.evaluate((button) => {
+    button.style.position = 'fixed'
+    button.style.left = '280px'
+    button.style.top = '340px'
+    button.style.zIndex = '2000'
+  })
+  await trigger.click()
+
+  const picker = page.getByRole('dialog', { name: 'Emoji picker', exact: true })
+  await expect(picker).toBeVisible()
+  await expect.poll(async () => (await picker.boundingBox())?.y ?? 0).toBeGreaterThanOrEqual(48)
 })

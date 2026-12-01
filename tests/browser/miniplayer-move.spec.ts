@@ -46,6 +46,12 @@ test('moves miniplayer via drag and keyboard, clamps under header, stays above p
   await expect.poll(async () => Math.round((await boxOf()).top)).toBe(72)
   expect(new URL(page.url()).pathname).toBe('/settings')
 
+  // Live toggling of FKN's Docked bar inset updates docked bounds without a window resize.
+  await page.evaluate(() => document.documentElement.style.setProperty('--fkn-inset-top', '40px'))
+  await expect.poll(async () => Math.round((await boxOf()).top)).toBe(112)
+  await page.evaluate(() => document.documentElement.style.removeProperty('--fkn-inset-top'))
+  await expect.poll(async () => Math.round((await boxOf()).top)).toBe(72)
+
   const storedMoved = await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') || '{}').miniplayerPosition)
   expect(storedMoved).toMatchObject({ x: 0, y: 0 })
 

@@ -187,6 +187,10 @@ test('in full screen End of video holds the next video, and Time\'s up shows ove
   test.setTimeout(300_000)
   const timesUp = await sleepAtEnd(page, { fullscreen: true })
   expect(await timesUp.evaluate(dialog => document.fullscreenElement?.contains(dialog) ?? false)).toBe(true)
+  // Inside fullscreen the dialog fills the fullscreen element rather than reserving FKN's Docked bar inset.
+  await page.evaluate(() => document.documentElement.style.setProperty('--fkn-inset-top', '40px'))
+  await expect.poll(() => timesUp.evaluate(dialog => Math.round(dialog.parentElement!.getBoundingClientRect().top))).toBe(0)
+  await page.evaluate(() => document.documentElement.style.removeProperty('--fkn-inset-top'))
   // the countdown draws with the ended video, before Time's up opens, so none now is the hold
   expect(await countdown(page).count()).toBe(0)
 

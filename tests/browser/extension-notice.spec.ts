@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 
+import { installFakeBar, setFknBar } from './fkn-bar-helper'
 import { expect, test } from './test'
 
 /* exposure is simulated through the extension's own page-visible contract, `data-fkn-extension` on <html> plus the content script's event, which is what `@fkn/lib`'s `isExtensionExposed()` reads */
@@ -68,12 +69,23 @@ test('paints the offer on the first render once it has been seen before', async 
 
 // the narrowest window that still shows the offer: at 620 px and less the header keeps its middle free for FKN's bar
 test('keeps the panel on screen in a narrow window', async ({ page }) => {
+  await installFakeBar(page)
   await page.setViewportSize({ width: 640, height: 800 })
-  await page.goto('/settings')
+  await page.goto('/settings', { waitUntil: 'domcontentloaded' })
   await openPanel(page)
+  const header = page.locator('#app header[data-site-header]')
   const panel = (await panelOf(page).boundingBox())!
+  const headerBox = (await header.boundingBox())!
   expect(panel.x, 'the panel runs off the left edge').toBeGreaterThanOrEqual(0)
   expect(panel.x + panel.width, 'the panel runs off the right edge').toBeLessThanOrEqual(640)
+  expect(Math.round(panel.x + panel.width), 'fixed panel aligns to right edge').toBe(640 - 16)
+  expect(Math.round(panel.y), 'folded panel top matches header bottom').toBe(Math.round(headerBox.y + headerBox.height))
+
+  await setFknBar(page, 'docked')
+  const dockedHeader = (await header.boundingBox())!
+  const dockedPanel = (await panelOf(page).boundingBox())!
+  expect(Math.round(dockedHeader.y)).toBe(40)
+  expect(Math.round(dockedPanel.y), 'docked panel top matches header bottom').toBe(Math.round(dockedHeader.y + dockedHeader.height))
 })
 
 test('closes the panel on escape and on a click outside it', async ({ page }) => {

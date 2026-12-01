@@ -9,6 +9,7 @@ import { Link } from 'wouter'
 
 import { consumeCardMenuReturnTarget, restoreFocusToCardStop } from '../../navigation/spatial'
 import { getFullscreenElement } from '../../player/fullscreen'
+import { fknInsetTop, subscribeFknInsetTop } from '../../player/miniplayer-size'
 
 /**
  * `panelRef` is for a panel drawn outside `rootRef`, as an anchored Popup is: a press inside either keeps it open. The
@@ -103,16 +104,29 @@ const popupStyle = css`
 // youtube.com's gap between a menu and its button, in CSS pixels
 const GAP = 8
 
+/**
+ * Returns FKN's Docked bar top inset when `panel` is portalled directly onto the main `document.body` outside
+ * fullscreen (`0` inside Document PiP or a fullscreen element, neither of which carries FKN's bar).
+ */
+export const floatingTopInset = (panel: HTMLElement): number => {
+  if (typeof document === 'undefined') return 0
+  if (panel.ownerDocument !== document || panel.parentElement !== document.body) return 0
+  return getFullscreenElement() ? 0 : fknInsetTop()
+}
+
 const place = (panel: HTMLElement, anchor: HTMLElement, align: 'start' | 'end', side: 'below' | 'above') => {
+  const topEdge = floatingTopInset(panel)
   const button = anchor.getBoundingClientRect()
   const { clientWidth: width, clientHeight: height } = panel.ownerDocument.documentElement
+  const usableHeight = Math.max(0, height - topEdge)
   // scrollHeight is the whole list even while an earlier max-height cuts it short
-  const wanted = Math.min(panel.scrollHeight, height * 0.7)
-  const room = { below: height - button.bottom - GAP, above: button.top - GAP }
+  const wanted = Math.min(panel.scrollHeight, usableHeight * 0.7)
+  const belowTop = Math.max(topEdge, button.bottom + GAP)
+  const room = { below: height - belowTop, above: button.top - topEdge - GAP }
   const other = side === 'below' ? 'above' : 'below'
   const chosen = wanted <= room[side] ? side : wanted <= room[other] || room[other] > room[side] ? other : side
-  panel.style.maxHeight = `${Math.max(Math.min(height * 0.7, room[chosen]), 0)}px`
-  panel.style.top = chosen === 'below' ? `${button.bottom + GAP}px` : 'auto'
+  panel.style.maxHeight = `${Math.max(Math.min(usableHeight * 0.7, room[chosen]), 0)}px`
+  panel.style.top = chosen === 'below' ? `${belowTop}px` : 'auto'
   panel.style.bottom = chosen === 'above' ? `${height - button.top + GAP}px` : 'auto'
   const startLeft = button.left
   const endLeft = button.right - panel.offsetWidth
@@ -127,9 +141,11 @@ export type Point = { x: number, y: number }
 // youtube.com's player menu opens 1 px down and right of the pointer and, short of room, slides back inside the
 // viewport rather than flipping (measured 2026-11-10)
 const placeAt = (panel: HTMLElement, { x, y }: Point) => {
+  const topEdge = floatingTopInset(panel)
   const { clientWidth: width, clientHeight: height } = panel.ownerDocument.documentElement
-  panel.style.top = `${Math.max(0, Math.min(y + 1, height - panel.offsetHeight))}px`
-  panel.style.left = `${Math.max(0, Math.min(x + 1, width - panel.offsetWidth))}px`
+  const maxTop = Math.max(topEdge, height - panel.offsetHeight)
+  panel.style.top = `${Math.max(topEdge, Math.min(y + 1, maxTop))}px`
+  panel.style.left = `${Math.max(0, Math.min(x + 1, Math.max(0, width - panel.offsetWidth)))}px`
 }
 
 /**
@@ -193,11 +209,13 @@ export const Popup = (
     win.addEventListener('resize', update)
     const observer = new Observer(update)
     observer.observe(panel)
+    const unsubscribeInset = panel.ownerDocument === document ? subscribeFknInsetTop(update) : undefined
     return () => {
       if (frame !== undefined) win.cancelAnimationFrame(frame)
       win.removeEventListener('scroll', update, { capture: true })
       win.removeEventListener('resize', update)
       observer.disconnect()
+      unsubscribeInset?.()
     }
   }, [anchor, panelRef, align, side, portalDocument])
 

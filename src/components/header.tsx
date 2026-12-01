@@ -1,3 +1,4 @@
+import type { PartyStore } from '../party'
 import type { TargetedEvent, TargetedKeyboardEvent, TargetedSubmitEvent } from 'preact'
 
 import { css } from '@emotion/react'
@@ -553,7 +554,7 @@ const HeaderAccount = () => {
   )
 }
 
-export const Header = ({ onMenu, onSkip }: { onMenu?: () => void, onSkip?: () => void }) => {
+export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, onSkip?: () => void, partyStore?: PartyStore }) => {
   const [location, navigate] = useLocation()
   const search = useSearch()
   const ambientMode = useSetting('ambientMode')
@@ -837,7 +838,7 @@ export const Header = ({ onMenu, onSkip }: { onMenu?: () => void, onSkip?: () =>
         {/* renders nothing at all with the extension installed, or once declined */}
         <ExtensionNotice />
         <DownloadsMenu />
-        <PartyWidget />
+        <PartyWidget store={partyStore} />
         <HeaderMenu />
         <HeaderAccount />
       </div>

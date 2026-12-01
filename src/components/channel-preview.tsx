@@ -7,8 +7,10 @@ import { useQuery } from 'urql'
 import { Link } from 'wouter'
 
 import { gql } from '../generated'
+import { subscribeFknInsetTop } from '../player/miniplayer-size'
 import { formatDuration } from './format'
 import { Thumbnail } from './thumbnail'
+import { floatingTopInset } from './ui/popup'
 import { VerifiedBadge } from './verified-badge'
 import { watchHrefFor } from './video-card'
 
@@ -211,6 +213,7 @@ const style = css`
 `
 
 const placeBeside = (card: HTMLElement, anchor: HTMLElement) => {
+  const topMin = floatingTopInset(card) + EDGE
   const box = anchor.getBoundingClientRect()
   const { clientWidth: vw, clientHeight: vh } = document.documentElement
   const width = card.offsetWidth
@@ -220,7 +223,7 @@ const placeBeside = (card: HTMLElement, anchor: HTMLElement) => {
   const left = rightSpace >= width || rightSpace >= leftSpace
     ? Math.min(box.right + GAP, vw - width - EDGE)
     : Math.max(EDGE, box.left - width - GAP)
-  const top = Math.max(EDGE, Math.min(box.top - 12, vh - height - EDGE))
+  const top = Math.max(topMin, Math.min(box.top - 12, vh - height - EDGE))
   card.style.left = `${Math.max(EDGE, left)}px`
   card.style.top = `${top}px`
 }
@@ -253,10 +256,12 @@ export const ChannelPreviewCard = (
     window.addEventListener('resize', update)
     const observer = new ResizeObserver(update)
     observer.observe(card)
+    const unsubscribeInset = subscribeFknInsetTop(update)
     return () => {
       window.removeEventListener('scroll', update, { capture: true })
       window.removeEventListener('resize', update)
       observer.disconnect()
+      unsubscribeInset()
     }
   }, [anchor])
 

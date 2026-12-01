@@ -1,5 +1,5 @@
 import type { TargetedEvent } from 'preact'
-import type { PartyEndReason, PartyRosterMember } from '../party'
+import type { PartyEndReason, PartyRosterMember, PartyStore } from '../party'
 
 import { css } from '@emotion/react'
 import { Check, Copy, LogOut, Play, Radio, Users } from 'lucide-react'
@@ -212,9 +212,9 @@ export const failMessage = (code: string): string => {
 }
 
 /** Header control for starting, sharing, following, and leaving a Watch Together session. */
-export const PartyWidget = () => {
-  const state = useParty()
-  const presence = usePartyPresence()
+export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
+  const state = useParty(store)
+  const presence = usePartyPresence(store)
   const [open, setOpen] = useState(false)
   const [roster, setRoster] = useState<PartyRosterMember[]>([])
   const [copied, setCopied] = useState(false)
@@ -249,7 +249,7 @@ export const PartyWidget = () => {
   const onTrigger = () => {
     if (state.status === 'idle') {
       setOpen(true)
-      void party.create()
+      void store.create()
       return
     }
     setOpen((value) => !value)
@@ -263,13 +263,13 @@ export const PartyWidget = () => {
       return
     }
     let cancelled = false
-    void party.roster().then((list) => {
+    void store.roster().then((list) => {
       if (!cancelled) setRoster(list)
     })
     return () => {
       cancelled = true
     }
-  }, [open, active, memberCount, presence])
+  }, [open, active, memberCount, presence, store])
 
   const socialMembers = roster.filter((member) => member.identity?.identity)
   const renderAvatars = () => {
@@ -319,81 +319,81 @@ export const PartyWidget = () => {
               {state.status === 'joining'
                 ? (
                   <>
-                    <div className='title'>Connecting…</div>
-                    <div className='actions'>
-                      <button type='button' onClick={() => { void party.leave(); close() }}>Cancel</button>
-                    </div>
-                  </>
-                )
-                : active
-                  ? (
-                    <>
-                      <div className='head'>
-                        <span className='title'>{state.role === 'host' ? 'Hosting' : 'Following'}</span>
-                        <span className='meta'>{state.members === 1 ? '1 viewer' : `${state.members} viewers`}</span>
-                      </div>
-                      {renderAvatars()}
-                      <div className='link-row'>
-                        <input
-                          readOnly
-                          value={link}
-                          aria-label='Invite link'
-                          onFocus={(event: TargetedEvent<HTMLInputElement>) => event.currentTarget.select()}
-                        />
-                        <button type='button' onClick={() => void copy()}>
-                          {copied ? <Check size={16} strokeWidth={1.75} /> : <Copy size={16} strokeWidth={1.75} />}
-                          {copied ? 'Copied' : 'Copy'}
-                        </button>
-                      </div>
-                      {state.role === 'guest'
-                        ? (
-                          <label className='follow'>
-                            <span>Follow host</span>
-                            <input
-                              type='checkbox'
-                              checked={party.following()}
-                              onChange={(event: TargetedEvent<HTMLInputElement>) => party.setFollowing(event.currentTarget.checked)}
-                            />
-                          </label>
-                        )
-                        : undefined}
+                      <div className='title'>Connecting…</div>
                       <div className='actions'>
-                        {state.role === 'guest'
-                          ? (
-                            <button type='button' onClick={() => { party.replay(); close() }}>
-                              <Play size={14} strokeWidth={1.75} />
-                              Catch up
-                            </button>
-                          )
-                          : undefined}
-                        <Link href={PARTY_PATH} onClick={close}>
-                          Manage
-                        </Link>
-                        <button type='button' className='danger' onClick={() => { void party.leave(); close() }}>
-                          <LogOut size={14} strokeWidth={1.75} />
-                          {state.role === 'host' ? 'End' : 'Leave'}
-                        </button>
+                        <button type='button' onClick={() => { void store.leave(); close() }}>Cancel</button>
                       </div>
                     </>
                   )
-                  : ended
+                  : active
                     ? (
                       <>
-                        <div className='title'>Watch together</div>
-                        <div className='message'>
-                          {state.status === 'ended' ? endMessage(state.reason) : failMessage(state.code)}
+                        <div className='head'>
+                          <span className='title'>{state.role === 'host' ? 'Hosting' : 'Following'}</span>
+                          <span className='meta'>{state.members === 1 ? '1 viewer' : `${state.members} viewers`}</span>
                         </div>
-                        <div className='actions'>
-                          <button type='button' onClick={() => { party.dismiss(); void party.create() }}>
-                            Start new
+                        {renderAvatars()}
+                        <div className='link-row'>
+                          <input
+                            readOnly
+                            value={link}
+                            aria-label='Invite link'
+                            onFocus={(event: TargetedEvent<HTMLInputElement>) => event.currentTarget.select()}
+                          />
+                          <button type='button' onClick={() => void copy()}>
+                            {copied ? <Check size={16} strokeWidth={1.75} /> : <Copy size={16} strokeWidth={1.75} />}
+                            {copied ? 'Copied' : 'Copy'}
                           </button>
-                          <button type='button' onClick={() => { party.dismiss(); close() }}>
-                            Dismiss
+                        </div>
+                        {state.role === 'guest'
+                          ? (
+                            <label className='follow'>
+                              <span>Follow host</span>
+                              <input
+                                type='checkbox'
+                                checked={store.following()}
+                                onChange={(event: TargetedEvent<HTMLInputElement>) => store.setFollowing(event.currentTarget.checked)}
+                              />
+                            </label>
+                          )
+                          : undefined}
+                        <div className='actions'>
+                          {state.role === 'guest'
+                            ? (
+                              <button type='button' onClick={() => { store.replay(); close() }}>
+                                <Play size={14} strokeWidth={1.75} />
+                                Catch up
+                              </button>
+                            )
+                            : undefined}
+                          <Link href={PARTY_PATH} onClick={close}>
+                            Manage
+                          </Link>
+                          <button type='button' className='danger' onClick={() => { void store.leave(); close() }}>
+                            <LogOut size={14} strokeWidth={1.75} />
+                            {state.role === 'host' ? 'End' : 'Leave'}
                           </button>
                         </div>
                       </>
                     )
-                    : undefined}
+                    : ended
+                      ? (
+                        <>
+                          <div className='title'>Watch together</div>
+                          <div className='message'>
+                            {state.status === 'ended' ? endMessage(state.reason) : failMessage(state.code)}
+                          </div>
+                          <div className='actions'>
+                            <button type='button' onClick={() => { store.dismiss(); void store.create() }}>
+                              Start new
+                            </button>
+                            <button type='button' onClick={() => { store.dismiss(); close() }}>
+                              Dismiss
+                            </button>
+                          </div>
+                        </>
+                      )
+                      : undefined}
             </div>
           </Popup>
         )

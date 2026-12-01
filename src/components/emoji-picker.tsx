@@ -8,9 +8,10 @@ import { createPortal } from 'preact/compat'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { getFullscreenElement } from '../player/fullscreen'
+import { subscribeFknInsetTop } from '../player/miniplayer-size'
 import { useSetting } from '../settings'
 import { EMOJI_CATEGORIES, emojiPickerMetrics, SKIN_TONES } from './emoji-picker-settings'
-import { useDismiss } from './ui/popup'
+import { floatingTopInset, useDismiss } from './ui/popup'
 
 export type { EmojiCategory, EmojiPickerSettings, SkinToneModifier, SkinToneOption }
 export { EMOJI_CATEGORIES, SKIN_TONES }
@@ -593,14 +594,24 @@ const popoverStyle = css`
 const GAP = 8
 
 const placePanel = (panel: HTMLElement, trigger: HTMLElement) => {
+  const topEdge = floatingTopInset(panel)
   const anchor = trigger.getBoundingClientRect()
-  const { clientWidth: width, clientHeight: height } = document.documentElement
-  const roomBelow = height - anchor.bottom - GAP
-  const roomAbove = anchor.top - GAP
+  const { clientWidth: width, clientHeight: height } = panel.ownerDocument.documentElement
+  const belowTop = Math.max(topEdge + GAP, anchor.bottom + GAP)
+  const roomBelow = height - belowTop
+  const roomAbove = anchor.top - topEdge - GAP
   const wanted = panel.offsetHeight || 340
   const below = wanted <= roomBelow || roomBelow >= roomAbove
-  panel.style.top = below ? `${anchor.bottom + GAP}px` : 'auto'
-  panel.style.bottom = below ? 'auto' : `${height - anchor.top + GAP}px`
+  if (below) {
+    panel.style.top = `${belowTop}px`
+    panel.style.bottom = 'auto'
+  } else if (anchor.top - GAP - wanted < topEdge + GAP) {
+    panel.style.top = `${topEdge + GAP}px`
+    panel.style.bottom = 'auto'
+  } else {
+    panel.style.top = 'auto'
+    panel.style.bottom = `${height - anchor.top + GAP}px`
+  }
   const maxLeft = Math.max(GAP, width - panel.offsetWidth - GAP)
   panel.style.left = `${Math.max(GAP, Math.min(anchor.left, maxLeft))}px`
 }
@@ -1009,11 +1020,13 @@ export const EmojiButton = ({
     window.addEventListener('resize', schedule)
     const observer = new ResizeObserver(schedule)
     observer.observe(panel)
+    const unsubscribeInset = panel.ownerDocument === document ? subscribeFknInsetTop(schedule) : undefined
     return () => {
       if (frame !== undefined) cancelAnimationFrame(frame)
       window.removeEventListener('scroll', schedule, { capture: true })
       window.removeEventListener('resize', schedule)
       observer.disconnect()
+      unsubscribeInset?.()
     }
   }, [open, customEmojis.length, metrics.popoverWidthRem, metrics.popoverHeightRem])
 

@@ -14,6 +14,15 @@ const style = css`
   place-items: center;
   padding: 2.4rem;
 
+  /* Lead with * so Emotion's compat pass keeps :fullscreen on the ancestor rather than prefixing it with &. */
+  *:fullscreen & {
+    --fkn-inset-top: 0px;
+  }
+
+  *:-webkit-full-screen & {
+    --fkn-inset-top: 0px;
+  }
+
   .scrim {
     position: absolute;
     inset: 0;

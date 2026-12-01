@@ -19,6 +19,7 @@ import { isDocumentPipSupported, openDocumentPipWindow } from './document-pip'
 import {
   clampMiniplayerWidth,
   draggedMiniplayerWidth,
+  fknInsetTop,
   MINIPLAYER_META_HEIGHT,
   MINIPLAYER_MOVE_LARGE_STEP,
   MINIPLAYER_MOVE_STEP,
@@ -30,6 +31,7 @@ import {
   resizedMiniplayerRect,
   resolveMiniplayerRect,
   stepMiniplayerWidth,
+  subscribeFknInsetTop,
 } from './miniplayer-size'
 import {
   closePlayer, exitClipMode, getPlayerSession, hasShortsPipReturnHandler, invokeShortsPipReturn, openPlayer, playerHost,
@@ -472,10 +474,11 @@ const isInteractiveDragControl = (target: EventTarget | null) =>
   && Boolean(target.closest('button:not(.dock-move), input, select, textarea, [role="slider"], [role="button"], [role="switch"], [role="menu"], .settings-menu, .volume, .filmstrip-track, .resize-handle, .scrubber, .mini-volume'))
 
 const readViewport = () => (typeof document === 'undefined'
-  ? { width: 1280, height: 800 }
+  ? { width: 1280, height: 800, inset: 0 }
   : {
       width: document.documentElement.clientWidth || window.innerWidth || 1280,
       height: document.documentElement.clientHeight || window.innerHeight || 800,
+      inset: fknInsetTop(),
     })
 
 /**
@@ -556,10 +559,21 @@ const PersistentPlayer = () => {
       stopDragRef.current?.()
       return
     }
-    const update = () => setViewport(readViewport())
+    const update = () => {
+      const next = readViewport()
+      setViewport(current => (
+        current.width === next.width && current.height === next.height && current.inset === next.inset
+          ? current
+          : next
+      ))
+    }
     update()
     window.addEventListener('resize', update)
-    return () => window.removeEventListener('resize', update)
+    const unsubscribeInset = subscribeFknInsetTop(update)
+    return () => {
+      window.removeEventListener('resize', update)
+      unsubscribeInset()
+    }
   }, [docked])
 
   useEffect(() => {

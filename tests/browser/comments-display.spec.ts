@@ -1,3 +1,4 @@
+import { installFakeBar } from './fkn-bar-helper'
 import { expect, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/comments-harness.tsx'
@@ -345,4 +346,46 @@ test('reveals comment composer actions and animated underline on focus, and inse
   await expect(topInput).toHaveValue('')
   await expect(topComposer).not.toHaveClass(/active/)
   await expect(topComposer.locator('.composer-actions')).toHaveCount(0)
+})
+
+test('keeps comment profile card clear of FKN\'s Docked bar in tall and short viewports', async ({ page }) => {
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.route('https://www.youtube.com/**', route => route.abort())
+  await page.route('**/__yt_engine__/**', route => route.abort())
+  await installFakeBar(page, 'docked')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/privacy', { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('main')).toBeVisible()
+
+  const root = page.locator('[data-comments-harness="true"]')
+  await expect(async () => {
+    if (await root.count() === 0) {
+      await page.evaluate(async (path) => {
+        const harness = await import(path) as typeof import('./fixtures/comments-harness')
+        harness.mountCommentsHarness()
+      }, HARNESS)
+    }
+    await expect(root.locator('.comment')).toHaveCount(2, { timeout: 5_000 })
+  }).toPass({ timeout: 120_000 })
+
+  const avatar = root.locator('.comment').nth(0).getByRole('button', { name: 'View @fan profile', exact: true })
+  await avatar.click()
+
+  const card = page.locator('[data-comment-profile-card="UC1"]')
+  await expect(card).toBeVisible()
+  await avatar.evaluate((el) => {
+    document.body.style.paddingBottom = '800px'
+    const top = el.getBoundingClientRect().top + window.scrollY
+    window.scrollTo(0, Math.max(0, top - 20))
+  })
+  await expect.poll(async () => (await card.boundingBox())?.y ?? 0).toBeGreaterThanOrEqual(48)
+
+  await page.setViewportSize({ width: 1280, height: 240 })
+  await expect.poll(async () => {
+    const box = await card.boundingBox()
+    return box ? { top: box.y >= 48, bottom: box.y + box.height <= 240 - 8 } : null
+  }).toEqual({ top: true, bottom: true })
+  const shortBox = (await card.boundingBox())!
+  expect(shortBox.y).toBeGreaterThanOrEqual(48)
+  expect(shortBox.y + shortBox.height).toBeLessThanOrEqual(240 - 8)
 })

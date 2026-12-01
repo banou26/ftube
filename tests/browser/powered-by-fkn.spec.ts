@@ -10,7 +10,18 @@ const resolvedTokenRgb = async (page: import('@playwright/test').Page, token: st
     return color
   }, token)
 
+const barState = (page: import('@playwright/test').Page) => page.evaluate(() => {
+  const frame = document.querySelector('iframe[src^="https://fkn.app/api"]')
+  if (!frame) return 'absent'
+  if (document.elementFromPoint(1, 20) === frame) return 'out'
+  return document.elementFromPoint(document.documentElement.clientWidth / 2, 4) === frame ? 'folded' : 'hidden'
+})
+
 test('displays Powered by FKN badge beside FTube header logo with themed popover and phone hiding', async ({ page }) => {
+  await page.route('https://fkn.app/**', route => route.abort())
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.route('https://www.youtube.com/**', route => route.abort())
+  await page.route('**/__yt_engine__/**', route => route.abort())
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.goto('/settings?tab=appearance')
@@ -65,4 +76,34 @@ test('displays Powered by FKN badge beside FTube header logo with themed popover
     await page.setViewportSize({ width, height: 800 })
     await expect(poweredButton).toBeHidden()
   }
+})
+
+test('slides FKN\'s live bar out on click and closes the popover while connected', async ({ page, request }) => {
+  test.setTimeout(180_000)
+  const reachable = await request.get('https://fkn.app/api', { timeout: 15_000 }).then(response => response.ok(), () => false)
+  test.skip(!reachable, 'fkn.app is unreachable, so FKN\'s live bar cannot be checked')
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/settings?tab=appearance')
+
+  const header = page.locator('#app header[data-site-header]')
+  const poweredButton = header.getByRole('button', { name: 'Powered by FKN', exact: true })
+  const popover = page.getByRole('group', { name: 'Powered by FKN' })
+  await expect(poweredButton).toBeVisible({ timeout: 60_000 })
+
+  // Keep the pointer clear of the top edge so FKN-1607 does not hold the bar open.
+  await page.mouse.move(720, 450)
+  await expect(async () => {
+    expect(await barState(page), 'FKN\'s bar is folded').toBe('folded')
+  }).toPass({ timeout: 120_000, intervals: [500] })
+
+  await poweredButton.hover()
+  await expect(poweredButton).toHaveAttribute('aria-expanded', 'true')
+  await expect(popover).toBeVisible()
+
+  await poweredButton.click()
+  await expect(poweredButton).toHaveAttribute('aria-expanded', 'false')
+  await expect(popover).toBeHidden()
+  await page.mouse.move(720, 450)
+  await expect.poll(() => barState(page), { timeout: 15_000 }).toBe('out')
 })

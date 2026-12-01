@@ -37,10 +37,20 @@ const MINIPLAYER_KEYBOARD_LARGE_STEP = 80
 const FALLBACK_VIEWPORT_WIDTH = 1280
 const FALLBACK_VIEWPORT_HEIGHT = 800
 
-// FKN's Docked bar moves the header down by the root's --fkn-inset-top, which @fkn/lib sets inline in that mode only
-const fknInsetTop = () => (typeof document === 'undefined'
-  ? 0
-  : Number.parseFloat(document.documentElement.style.getPropertyValue('--fkn-inset-top')) || 0)
+/** Returns FKN's Docked bar top inset from `document.documentElement` in CSS pixels (`0` when folded or absent). */
+export const fknInsetTop = (): number => {
+  if (typeof document === 'undefined') return 0
+  const value = Number.parseFloat(document.documentElement.style.getPropertyValue('--fkn-inset-top'))
+  return Number.isFinite(value) && value > 0 ? value : 0
+}
+
+/** Subscribes to inline root `style` mutations (where `@fkn/lib` toggles `--fkn-inset-top`). */
+export const subscribeFknInsetTop = (onChange: () => void): (() => void) => {
+  if (typeof document === 'undefined' || typeof MutationObserver !== 'function') return () => {}
+  const observer = new MutationObserver(onChange)
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
+  return () => observer.disconnect()
+}
 
 const ASPECT_CONFIG: Record<MiniplayerAspect, { ratioW: number, ratioH: number, defaultWidth: number, minWidth: number, maxWidth: number }> = {
   landscape: { ratioW: 16, ratioH: 9, defaultWidth: DEFAULT_MINIPLAYER_WIDTH, minWidth: MIN_MINIPLAYER_WIDTH, maxWidth: MAX_MINIPLAYER_WIDTH },

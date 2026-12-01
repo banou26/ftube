@@ -817,6 +817,37 @@ const drawerStyle = css`
   .panel-sections {
     padding: 1.2rem;
   }
+
+  /* Match header.tsx narrow breakpoints so the drawer's Close button and Logo clear FKN's folded handle on phones. */
+  @media (max-width: 656px) {
+    .panel-header {
+      padding: 0 0.8rem;
+    }
+  }
+
+  @media (max-width: 399px) {
+    .panel-header {
+      padding: 0 0.4rem;
+      gap: 0.4rem;
+    }
+
+    .icon-button {
+      width: 3.2rem;
+      height: 3.2rem;
+    }
+  }
+
+  @media (max-width: 340px) {
+    .panel-header {
+      padding: 0 0.2rem;
+      gap: 0.2rem;
+    }
+
+    .icon-button {
+      width: 2.8rem;
+      height: 2.8rem;
+    }
+  }
 `
 
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'

@@ -2,6 +2,11 @@ import { describe, expect, it, vi } from 'vite-plus/test'
 
 import { isDocumentPipSupported, openDocumentPipWindow } from '../../../src/player/document-pip'
 
+type MockStyle = {
+  cssText: string
+  removeProperty: (name: string) => string
+}
+
 type MockEl = {
   tagName: string
   rel?: string
@@ -10,12 +15,38 @@ type MockEl = {
   className: string
   textContent: string
   dataset: Record<string, string>
-  style: { cssText: string }
+  style: MockStyle
   children: MockEl[]
   sheet?: { cssRules: { cssText: string }[] }
   getAttribute: (name: string) => string | null
   append: (...nodes: MockEl[]) => void
 }
+
+const createMockStyle = (): MockStyle => ({
+  cssText: '',
+  removeProperty (name: string) {
+    const target = name.trim().toLowerCase()
+    let removed = ''
+    const kept: string[] = []
+    for (const part of this.cssText.split(';')) {
+      const trimmed = part.trim()
+      if (!trimmed) continue
+      const colon = trimmed.indexOf(':')
+      if (colon === -1) {
+        kept.push(trimmed)
+        continue
+      }
+      const prop = trimmed.slice(0, colon).trim().toLowerCase()
+      if (prop === target) {
+        removed = trimmed.slice(colon + 1).trim()
+      } else {
+        kept.push(trimmed)
+      }
+    }
+    this.cssText = kept.length > 0 ? `${kept.join('; ')};` : ''
+    return removed
+  },
+})
 
 const createMockElement = (tag: string): MockEl => {
   const el: MockEl = {
@@ -23,7 +54,7 @@ const createMockElement = (tag: string): MockEl => {
     className: '',
     textContent: '',
     dataset: {},
-    style: { cssText: '' },
+    style: createMockStyle(),
     children: [],
     getAttribute (name: string) {
       return name === 'href' ? (this.href ?? null) : null
@@ -230,5 +261,57 @@ describe('document picture-in-picture helpers', () => {
     expect(requestWindow).toHaveBeenLastCalledWith({ width: 320, height: 568 })
     expect(shortPipDoc.body.children[0]?.dataset.pipKind).toBe('short')
     shortHandle!.close()
+  })
+
+  it('strips FKN Docked bar top inset styles from the PiP root on open, syncStyles, and root style mutations', async () => {
+    const srcDoc = createMockDocument()
+    srcDoc.documentElement.dataset.theme = 'dark'
+    srcDoc.documentElement.style.cssText = '--accent: #fff; margin-top: 40px !important; --fkn-inset-top: 40px;'
+
+    const observerCallbacks: (() => void)[] = []
+    class MockMutationObserver {
+      constructor (callback: () => void) {
+        observerCallbacks.push(callback)
+      }
+      observe () {}
+      disconnect () {}
+    }
+
+    const pipDoc = createMockDocument()
+    const pipWin = createMockWindow(pipDoc)
+    const srcWin = createMockWindow(srcDoc) as ReturnType<typeof createMockWindow> & {
+      documentPictureInPicture?: { requestWindow: (opts?: { width?: number, height?: number }) => Promise<unknown> }
+      MutationObserver?: typeof MockMutationObserver
+    }
+    srcWin.MutationObserver = MockMutationObserver
+    srcWin.documentPictureInPicture = { requestWindow: vi.fn().mockResolvedValue(pipWin) }
+
+    const host = createMockElement('div') as unknown as HTMLElement
+    const handle = await openDocumentPipWindow({
+      host,
+      kind: 'video',
+      title: 'Docked Inset Strip Test',
+      onClose: () => {},
+      sourceWindow: srcWin as unknown as Window,
+    })
+
+    expect(pipDoc.documentElement.style.cssText).toContain('--accent: #fff')
+    expect(pipDoc.documentElement.style.cssText).not.toContain('margin-top')
+    expect(pipDoc.documentElement.style.cssText).not.toContain('--fkn-inset-top')
+
+    srcDoc.documentElement.style.cssText = '--accent: #0f0; margin-top: 48px !important; --fkn-inset-top: 48px;'
+    handle!.syncStyles()
+    expect(pipDoc.documentElement.style.cssText).toContain('--accent: #0f0')
+    expect(pipDoc.documentElement.style.cssText).not.toContain('margin-top')
+    expect(pipDoc.documentElement.style.cssText).not.toContain('--fkn-inset-top')
+
+    // Trigger root observer callback (second registered observer in openDocumentPipWindow).
+    srcDoc.documentElement.style.cssText = '--accent: #00f; margin-top: 40px !important; --fkn-inset-top: 40px;'
+    observerCallbacks[1]?.()
+    expect(pipDoc.documentElement.style.cssText).toContain('--accent: #00f')
+    expect(pipDoc.documentElement.style.cssText).not.toContain('margin-top')
+    expect(pipDoc.documentElement.style.cssText).not.toContain('--fkn-inset-top')
+
+    handle!.close()
   })
 })

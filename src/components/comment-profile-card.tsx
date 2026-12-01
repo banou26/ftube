@@ -5,11 +5,13 @@ import { useQuery } from 'urql'
 import { Link } from 'wouter'
 
 import { gql } from '../generated'
+import { subscribeFknInsetTop } from '../player/miniplayer-size'
 import { signIn } from '../sign-in'
 import { lineFor } from './data-failure'
 import { formatDuration } from './format'
 import { useToggleSubscription } from './subscribe-button'
 import { Thumbnail } from './thumbnail'
+import { floatingTopInset } from './ui/popup'
 import { VerifiedBadge } from './verified-badge'
 import { watchHrefFor } from './video-card'
 
@@ -62,8 +64,8 @@ const style = css`
   z-index: calc(var(--z-dialog) + 1);
   width: 34rem;
   max-width: calc(100vw - 1.6rem);
-  max-height: calc(100vh - 1.6rem);
-  max-height: calc(100dvh - 1.6rem);
+  max-height: calc(100vh - 1.6rem - var(--fkn-inset-top, 0px));
+  max-height: calc(100dvh - 1.6rem - var(--fkn-inset-top, 0px));
   border: 1px solid var(--border-subtle);
   border-radius: 1.2rem;
   overflow-x: hidden;
@@ -275,6 +277,7 @@ const style = css`
 `
 
 const placeBeside = (card: HTMLElement, anchor: HTMLElement) => {
+  const topMin = floatingTopInset(card) + EDGE
   const box = anchor.getBoundingClientRect()
   const { clientWidth: vw, clientHeight: vh } = document.documentElement
   const width = card.offsetWidth
@@ -284,7 +287,7 @@ const placeBeside = (card: HTMLElement, anchor: HTMLElement) => {
   const left = rightSpace >= width || rightSpace >= leftSpace
     ? Math.min(box.right + GAP, vw - width - EDGE)
     : Math.max(EDGE, box.left - width - GAP)
-  const top = Math.max(EDGE, Math.min(box.top - 12, vh - height - EDGE))
+  const top = Math.max(topMin, Math.min(box.top - 12, vh - height - EDGE))
   card.style.left = `${Math.max(EDGE, left)}px`
   card.style.top = `${top}px`
 }
@@ -335,11 +338,13 @@ export const CommentProfileCard = (
       if (!anchor.isConnected) onCloseRef.current()
     })
     if (document.body) mutationObserver.observe(document.body, { childList: true, subtree: true })
+    const unsubscribeInset = subscribeFknInsetTop(update)
     return () => {
       window.removeEventListener('scroll', update, { capture: true })
       window.removeEventListener('resize', update)
       resizeObserver.disconnect()
       mutationObserver.disconnect()
+      unsubscribeInset()
     }
   }, [anchor])
 
