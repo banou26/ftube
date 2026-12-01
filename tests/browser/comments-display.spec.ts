@@ -113,7 +113,7 @@ test('renders creator hearts, vertical reply thread connectors, creator pills, a
   await topComposer.getByRole('button', { name: 'Comment', exact: true }).click()
   await expect(topInput).toHaveValue('')
 
-  await firstComment.locator(':scope > .body > .actions').getByRole('button', { name: 'Reply', exact: true }).click()
+  await firstComment.locator(':scope > .body > .comment-lead > .actions').getByRole('button', { name: 'Reply', exact: true }).click()
   const replyComposer = firstComment.locator('.composer')
   const replyInput = replyComposer.getByRole('textbox', { name: 'Add a reply', exact: true })
   await replyInput.fill('Great')
@@ -219,33 +219,57 @@ test('renders nested comment replies with curved connectors, per-reply actions, 
     await expect(root.locator('.comment')).toHaveCount(2, { timeout: 5_000 })
   }).toPass({ timeout: 120_000 })
 
+  const readParentStem = async (row: import('@playwright/test').Locator) =>
+    row.evaluate((el) => {
+      const target = el.querySelector(':scope > .body > .comment-lead') ?? el
+      const before = getComputedStyle(target, '::before')
+      return {
+        content: before.content,
+        height: Number.parseFloat(before.height) || 0,
+        borderLeftWidth: Number.parseFloat(before.borderLeftWidth),
+        borderBottomWidth: Number.parseFloat(before.borderBottomWidth),
+        borderBottomLeftRadius: Number.parseFloat(before.borderBottomLeftRadius),
+      }
+    })
+
   const firstComment = root.locator('.comment').nth(0)
   await expect(firstComment).toHaveClass(/has-replies/)
-  const collapsedStem = await firstComment.evaluate((el) => {
-    const before = getComputedStyle(el, '::before')
-    return {
-      content: before.content,
-      borderLeftWidth: Number.parseFloat(before.borderLeftWidth),
-      borderBottomWidth: Number.parseFloat(before.borderBottomWidth),
-      borderBottomLeftRadius: Number.parseFloat(before.borderBottomLeftRadius),
-    }
-  })
+  const collapsedStem = await readParentStem(firstComment)
   expect(collapsedStem.content).not.toBe('none')
+  expect(collapsedStem.height).toBeGreaterThan(0)
   expect(collapsedStem.borderLeftWidth).toBeGreaterThan(0)
   expect(collapsedStem.borderBottomWidth).toBeGreaterThan(0)
   expect(collapsedStem.borderBottomLeftRadius).toBeGreaterThan(0)
 
   await firstComment.getByRole('button', { name: '3 replies', exact: true }).click()
 
+  const expandedStem = await readParentStem(firstComment)
+  expect(expandedStem.content).not.toBe('none')
+  expect(expandedStem.height).toBeGreaterThan(0)
+  expect(expandedStem.borderLeftWidth).toBeGreaterThan(0)
+  expect(expandedStem.borderBottomWidth).toBeGreaterThan(0)
+  expect(expandedStem.borderBottomLeftRadius).toBeGreaterThan(0)
+
   const lvl1Row = firstComment.locator(':scope > .body > .replies-block > .reply-list > .reply-rows > .reply-row').nth(0)
   await expect(lvl1Row).toContainText('Level 1 reply')
-  await expect(lvl1Row.locator(':scope > .body > .actions').getByRole('button', { name: 'Like', exact: true })).toBeVisible()
-  await expect(lvl1Row.locator(':scope > .body > .actions').getByRole('button', { name: 'Dislike', exact: true })).toBeVisible()
-  await expect(lvl1Row.locator(':scope > .body > .actions').getByRole('button', { name: 'Reply', exact: true })).toBeVisible()
+  await expect(lvl1Row).toHaveClass(/has-replies/)
+  const lvl1Stem = await readParentStem(lvl1Row)
+  expect(lvl1Stem.content).not.toBe('none')
+  expect(lvl1Stem.height).toBeGreaterThan(0)
+  expect(lvl1Stem.borderLeftWidth).toBeGreaterThan(0)
+  expect(lvl1Stem.borderBottomWidth).toBeGreaterThan(0)
+  await expect(lvl1Row.locator(':scope > .body > .comment-lead > .actions').getByRole('button', { name: 'Like', exact: true })).toBeVisible()
+  await expect(lvl1Row.locator(':scope > .body > .comment-lead > .actions').getByRole('button', { name: 'Dislike', exact: true })).toBeVisible()
+  await expect(lvl1Row.locator(':scope > .body > .comment-lead > .actions').getByRole('button', { name: 'Reply', exact: true })).toBeVisible()
 
   const lvl2List = lvl1Row.locator(':scope > .body > .replies-block > .reply-list')
   const lvl2Row = lvl2List.locator(':scope > .reply-rows > .reply-row').nth(0)
   await expect(lvl2Row).toContainText('Level 2 inline reply')
+  await expect(lvl2Row).toHaveClass(/has-replies/)
+  const lvl2CollapsedStem = await readParentStem(lvl2Row)
+  expect(lvl2CollapsedStem.content).not.toBe('none')
+  expect(lvl2CollapsedStem.borderLeftWidth).toBeGreaterThan(0)
+  expect(lvl2CollapsedStem.borderBottomWidth).toBeGreaterThan(0)
   await expect(lvl2List.locator(':scope > .reply-rows > button.thread-line')).toBeVisible()
   const lvl2Curve = await lvl2Row.evaluate((el) => {
     const before = getComputedStyle(el, '::before')
@@ -263,8 +287,12 @@ test('renders nested comment replies with curved connectors, per-reply actions, 
   const lvl3Row = lvl2Row.locator(':scope > .body > .replies-block > .reply-list > .reply-rows > .reply-row').nth(0)
   await expect(lvl3Row).toContainText('Level 3 nested reply')
 
-  await lvl2Row.locator(':scope > .body > .actions').getByRole('button', { name: 'Reply', exact: true }).click()
-  const deepComposer = lvl2Row.locator(':scope > .body > .composer')
+  // Expanding nested level 3 preserves both the nested parent stem and the top-level parent stem.
+  expect((await readParentStem(lvl2Row)).content).not.toBe('none')
+  expect((await readParentStem(firstComment)).content).not.toBe('none')
+
+  await lvl2Row.locator(':scope > .body > .comment-lead > .actions').getByRole('button', { name: 'Reply', exact: true }).click()
+  const deepComposer = lvl2Row.locator(':scope > .body > .comment-lead > .composer')
   await deepComposer.getByRole('textbox', { name: 'Add a reply', exact: true }).fill('Deep reply')
   await deepComposer.getByRole('button', { name: 'Reply', exact: true }).click()
   await expect(deepComposer).toHaveCount(0)

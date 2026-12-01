@@ -163,16 +163,33 @@ const style = css`
     align-items: flex-start;
   }
 
-  .comment.has-replies:not(:has(> .body > .replies-block > .reply-list))::before {
+  .comment-lead {
+    position: relative;
+  }
+
+  .comment.has-replies > .body > .comment-lead::before {
     content: '';
     position: absolute;
     top: 4.4rem;
-    left: 2rem;
-    bottom: 2rem;
+    left: -3.6rem;
+    bottom: -2.4rem;
     width: 2rem;
     border-left: 1.5px solid var(--border);
     border-bottom: 1.5px solid var(--border);
     border-bottom-left-radius: 1.2rem;
+    pointer-events: none;
+  }
+
+  .reply-row.has-replies > .body > .comment-lead::before {
+    content: '';
+    position: absolute;
+    top: 2.8rem;
+    left: -2.4rem;
+    bottom: -2.4rem;
+    width: 1rem;
+    border-left: 1.5px solid var(--border);
+    border-bottom: 1.5px solid var(--border);
+    border-bottom-left-radius: 0.8rem;
     pointer-events: none;
   }
 
@@ -795,10 +812,17 @@ const style = css`
     margin-left: 1.2rem;
   }
 
-  &.compact .comment.has-replies:not(:has(> .body > .replies-block > .reply-list))::before {
+  &.compact .comment.has-replies > .body > .comment-lead::before {
     top: 3.6rem;
-    left: 1.6rem;
+    left: -2.8rem;
+    bottom: -2rem;
     width: 1.4rem;
+  }
+
+  &.compact .reply-row.has-replies > .body > .comment-lead::before {
+    left: -2.2rem;
+    bottom: -2rem;
+    width: 1rem;
   }
 
   &.compact .actions {
@@ -1269,8 +1293,9 @@ const ReplyRow = (
 ) => {
   const replyAuthor = reply.author
   const inlineReplies = reply.replies ?? []
+  const hasNestedReplies = inlineReplies.length > 0 || Boolean(reply.repliesCursor)
   return (
-    <div className='reply-row'>
+    <div className={hasNestedReplies ? 'reply-row has-replies' : 'reply-row'}>
       <AuthorAvatarButton
         profileKey={reply.id}
         author={replyAuthor}
@@ -1278,20 +1303,22 @@ const ReplyRow = (
         onOpenProfile={onOpenProfile}
       />
       <div className='body'>
-        <div className='byline'>
-          {replyAuthor
-            ? (
-              <Link href={`/channel/${replyAuthor.id}`} className={reply.isCreator ? 'name creator' : 'name'}>
-                <span className='name-text'>{replyAuthor.name}</span>
-                <VerifiedBadge channel={replyAuthor} size={12} />
-              </Link>
-            )
-            : undefined}
-          {reply.publishedText ? <span className='age'>{reply.publishedText}</span> : undefined}
+        <div className='comment-lead'>
+          <div className='byline'>
+            {replyAuthor
+              ? (
+                <Link href={`/channel/${replyAuthor.id}`} className={reply.isCreator ? 'name creator' : 'name'}>
+                  <span className='name-text'>{replyAuthor.name}</span>
+                  <VerifiedBadge channel={replyAuthor} size={12} />
+                </Link>
+              )
+              : undefined}
+            {reply.publishedText ? <span className='age'>{reply.publishedText}</span> : undefined}
+          </div>
+          <CommentText runs={reply.runs} text={reply.text} videoId={videoId} />
+          <CommentActions comment={reply} customEmojis={customEmojis} />
         </div>
-        <CommentText runs={reply.runs} text={reply.text} videoId={videoId} />
-        <CommentActions comment={reply} customEmojis={customEmojis} />
-        {inlineReplies.length > 0 || reply.repliesCursor
+        {hasNestedReplies
           ? (
             <ReplyThread
               initialReplies={inlineReplies}
@@ -1601,19 +1628,21 @@ const RydComments = ({ videoId, compact = false }: { videoId: string, compact?: 
       </div>
       <div className='list'>
         {items.map(comment => (
-          <div className='comment' key={comment.id}>
+          <div className={comment.replyCount > 0 ? 'comment has-replies' : 'comment'} key={comment.id}>
             <span className='avatar fallback' aria-hidden='true'>{comment.authorName.slice(0, 1).toUpperCase()}</span>
             <div className='body'>
-              <div className='byline'>
-                <span className='author'><span className='name-text'>{comment.authorName}</span></span>
-                {comment.createdAt ? <span className='age'>{formatAgo(comment.createdAt)}{comment.edited ? ' (edited)' : ''}</span> : undefined}
-              </div>
-              <div className='comment-text'>
-                <ReadMore>{comment.text}</ReadMore>
-              </div>
-              <div className='actions'>
-                <span className='age'><ThumbsUp size={16} strokeWidth={1.5} /> {formatCompact(comment.likes)}</span>
-                <span className='age'><ThumbsDown size={16} strokeWidth={1.5} /> {formatCompact(comment.dislikes)}</span>
+              <div className='comment-lead'>
+                <div className='byline'>
+                  <span className='author'><span className='name-text'>{comment.authorName}</span></span>
+                  {comment.createdAt ? <span className='age'>{formatAgo(comment.createdAt)}{comment.edited ? ' (edited)' : ''}</span> : undefined}
+                </div>
+                <div className='comment-text'>
+                  <ReadMore>{comment.text}</ReadMore>
+                </div>
+                <div className='actions'>
+                  <span className='age'><ThumbsUp size={16} strokeWidth={1.5} /> {formatCompact(comment.likes)}</span>
+                  <span className='age'><ThumbsDown size={16} strokeWidth={1.5} /> {formatCompact(comment.dislikes)}</span>
+                </div>
               </div>
               {comment.replyCount > 0 ? <RydReplies rootId={comment.id} count={comment.replyCount} /> : undefined}
             </div>
@@ -1697,27 +1726,29 @@ export const Comments = ({ videoId, post, commentCountText, extraCustomEmojis, v
               onOpenProfile={toggleProfile}
             />
             <div className='body'>
-              {comment.isPinned
-                ? (
-                  <div className='pinned' data-pinned-comment='true'>
-                    <Pin size={13} strokeWidth={1.75} aria-hidden='true' />
-                    <span>{comment.pinnedText || 'Pinned'}</span>
-                  </div>
-                )
-                : undefined}
-              <div className='byline'>
-                {author
+              <div className='comment-lead'>
+                {comment.isPinned
                   ? (
-                    <Link href={`/channel/${author.id}`} className={comment.isCreator ? 'author creator' : 'author'}>
-                      <span className='name-text'>{author.name}</span>
-                      <VerifiedBadge channel={author} size={12} />
-                    </Link>
+                    <div className='pinned' data-pinned-comment='true'>
+                      <Pin size={13} strokeWidth={1.75} aria-hidden='true' />
+                      <span>{comment.pinnedText || 'Pinned'}</span>
+                    </div>
                   )
                   : undefined}
-                {comment.publishedText ? <span className='age'>{comment.publishedText}</span> : undefined}
+                <div className='byline'>
+                  {author
+                    ? (
+                      <Link href={`/channel/${author.id}`} className={comment.isCreator ? 'author creator' : 'author'}>
+                        <span className='name-text'>{author.name}</span>
+                        <VerifiedBadge channel={author} size={12} />
+                      </Link>
+                    )
+                    : undefined}
+                  {comment.publishedText ? <span className='age'>{comment.publishedText}</span> : undefined}
+                </div>
+                <CommentText runs={comment.runs} text={comment.text} videoId={videoId} />
+                <CommentActions comment={comment} customEmojis={customEmojis} />
               </div>
-              <CommentText runs={comment.runs} text={comment.text} videoId={videoId} />
-              <CommentActions comment={comment} customEmojis={customEmojis} />
               {inlineReplies.length > 0 || comment.repliesCursor
                 ? (
                   <ReplyThread
@@ -1734,7 +1765,7 @@ export const Comments = ({ videoId, post, commentCountText, extraCustomEmojis, v
                   />
                 )
                 : comment.replyCount
-                  ? <div className='replies'>{comment.replyCount === 1 ? '1 reply' : `${comment.replyCount} replies`}</div>
+                  ? <div className='replies-block'><div className='replies'>{comment.replyCount === 1 ? '1 reply' : `${comment.replyCount} replies`}</div></div>
                   : undefined}
             </div>
           </div>

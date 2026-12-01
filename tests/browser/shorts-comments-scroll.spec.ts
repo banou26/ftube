@@ -154,9 +154,27 @@ test('uses a single compact header, pins the composer while scrolling, avoids 0 
   expect(Math.abs(footerAfter.y - footerBefore.y)).toBeLessThanOrEqual(1)
   await scroll.evaluate((el) => { el.scrollTop = 0 })
 
-  // Expanding level-1 and depth-3 replies must never show "0 replies" and caps visual nesting past depth 2.
+  // Expanding level-1 and depth-3 replies must never show "0 replies", keeps parent stem visible, and caps nesting past depth 2.
   const firstComment = panel.locator('.comment').first()
+  const readCompactStem = () => firstComment.evaluate((el) => {
+    const target = el.querySelector(':scope > .body > .comment-lead') ?? el
+    const before = getComputedStyle(target, '::before')
+    return {
+      content: before.content,
+      borderLeftWidth: Number.parseFloat(before.borderLeftWidth),
+      borderBottomWidth: Number.parseFloat(before.borderBottomWidth),
+    }
+  })
+  const compactCollapsedStem = await readCompactStem()
+  expect(compactCollapsedStem.content).not.toBe('none')
+  expect(compactCollapsedStem.borderLeftWidth).toBeGreaterThan(0)
+  expect(compactCollapsedStem.borderBottomWidth).toBeGreaterThan(0)
+
   await firstComment.getByRole('button', { name: '1 reply', exact: true }).first().click()
+  const compactExpandedStem = await readCompactStem()
+  expect(compactExpandedStem.content).not.toBe('none')
+  expect(compactExpandedStem.borderLeftWidth).toBeGreaterThan(0)
+  expect(compactExpandedStem.borderBottomWidth).toBeGreaterThan(0)
   const depth3Reply = firstComment.locator('.reply-list[data-depth="3"]')
   await expect(depth3Reply).toBeVisible()
   expect(await panel.locator('button.replies').allTextContents()).not.toContain('0 replies')
