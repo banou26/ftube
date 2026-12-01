@@ -1,6 +1,7 @@
 import type { Settings } from '../settings'
 
 import { languageMatches } from '../frame/captions'
+import { toRate } from './rates'
 
 export type PlayerSettingsSyncPlan = {
   playbackRate?: number
@@ -46,7 +47,9 @@ export const planPlayerSettingsSync = (
     }
   }
   return {
-    playbackRate: next.playbackRate !== prev.playbackRate ? next.playbackRate : undefined,
+    playbackRate: next.playbackRate !== prev.playbackRate || next.maxPlaybackRate !== prev.maxPlaybackRate
+      ? toRate(next.playbackRate, next.maxPlaybackRate)
+      : undefined,
     volume: volumeChanged ? next.volume : undefined,
     muted: mutedChanged ? next.muted : undefined,
     clearAutoMuted: (volumeChanged || mutedChanged) && !next.muted && next.volume > 0,

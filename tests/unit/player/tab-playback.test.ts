@@ -68,4 +68,24 @@ describe('tab-scoped playback overrides', () => {
     expect(sessionStorage.getItem('yt-client:tab-playback')).toBeNull()
     expect(tabMod.getEffectivePlaybackRate()).toBe(1.25)
   })
+
+  it('clamps tab playback speed to Settings.maxPlaybackRate on update and when maxPlaybackRate drops', async () => {
+    const settingsMod = await import('../../../src/settings')
+    const tabMod = await import('../../../src/player/tab-playback')
+
+    tabMod.updateTabPlayback({ playbackRate: 2.75 })
+    expect(tabMod.getEffectivePlaybackRate()).toBe(2.75)
+
+    settingsMod.updateSettings({ maxPlaybackRate: 2 })
+    expect(tabMod.getTabPlayback()).toEqual({ playbackRate: 2 })
+    expect(tabMod.getEffectivePlaybackRate()).toBe(2)
+
+    tabMod.updateTabPlayback({ playbackRate: 3 })
+    expect(tabMod.getEffectivePlaybackRate()).toBe(2)
+
+    settingsMod.updateSettings({ maxPlaybackRate: 2.5 })
+    tabMod.updateTabPlayback({ playbackRate: 1.5 })
+    settingsMod.updateSettings({ maxPlaybackRate: 2 })
+    expect(tabMod.getEffectivePlaybackRate()).toBe(1.5)
+  })
 })

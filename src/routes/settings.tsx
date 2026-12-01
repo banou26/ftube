@@ -39,6 +39,7 @@ import { SPONSORBLOCK_URL } from '../player/sponsorblock'
 import Keycaps from '../navigation/keycaps'
 import { GLOBAL_SHORTCUTS } from '../navigation/spatial'
 import { getFullscreenElement } from '../player/fullscreen'
+import { MAX_RATE_OPTIONS } from '../player/rates'
 import { ShortcutsDialog } from '../player/shortcuts'
 import { THEATER_MODES } from '../player/theater'
 import { atHandle, useSession } from '../session'
@@ -1577,7 +1578,33 @@ export const SettingsPage = () => {
                       <div className='setting-row'>
                         <h3 className='group-label'>Speed</h3>
                         <div className='group-controls'>
-                          <SpeedPicker rate={settings.playbackRate} onRate={(playbackRate: number) => set({ playbackRate })} />
+                          <div className='row row-stack-top'>
+                            <div>
+                              <div className='row-label'>Maximum playback speed</div>
+                              <p className='sub-note'>Caps the playback speed slider, presets, and keyboard shortcuts.</p>
+                            </div>
+                            <div className='choices' role='group' aria-label='Maximum playback speed' data-setting-target='max-playback-speed'>
+                              {MAX_RATE_OPTIONS.map(limit => {
+                                const active = settings.maxPlaybackRate === limit
+                                return (
+                                  <button
+                                    key={limit}
+                                    type='button'
+                                    className={active ? 'choice active' : 'choice'}
+                                    aria-pressed={active}
+                                    onClick={() => set({ maxPlaybackRate: limit })}
+                                  >
+                                    {`${limit}x`}
+                                  </button>
+                                )
+                              })}
+                            </div>
+                          </div>
+                          <SpeedPicker
+                            rate={settings.playbackRate}
+                            maxRate={settings.maxPlaybackRate}
+                            onRate={(playbackRate: number) => set({ playbackRate })}
+                          />
                         </div>
                       </div>
 

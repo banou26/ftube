@@ -454,6 +454,14 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     targetSelector: '[aria-label="Playback speed"]',
   },
   {
+    id: 'max-playback-speed',
+    label: 'Maximum playback speed',
+    section: 'playback',
+    breadcrumb: 'Playback and performance > Speed',
+    keywords: ['max speed', 'maximum playback speed', 'speed limit', 'cap', '2x', '1.5x', '2.5x', '3x'],
+    targetSelector: '[data-setting-target="max-playback-speed"]',
+  },
+  {
     id: 'captions-enabled',
     label: 'Always show captions',
     section: 'playback',

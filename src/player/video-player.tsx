@@ -61,7 +61,7 @@ import { MiniplayerControls, MiniplayerCorners } from './miniplayer'
 import { isVideoInPip, subscribeVideoPip } from './pip'
 import { useFrame } from './player-frame'
 import { RefusalScreen } from './refusal-screen'
-import { stepRate } from './rates'
+import { MAX_RATE, stepRate } from './rates'
 import { PlayerMenu } from './player-menu'
 import { planPlayerSettingsSync } from './settings-sync'
 import { bindShortsMiniplayerWheel, type ShortsWheelStep } from './shorts-miniplayer-wheel'
@@ -1548,7 +1548,8 @@ const VideoPlayer = (
         case '<':
         case '>': {
           handled()
-          const rate = stepRate(video.playbackRate, key === '>' ? 1 : -1)
+          const maxRate = embedRef.current?.isolateSettings ? MAX_RATE : getSettings().maxPlaybackRate
+          const rate = stepRate(video.playbackRate, key === '>' ? 1 : -1, maxRate)
           video.defaultPlaybackRate = rate
           video.playbackRate = rate
           syncEmbedLiveRate(rate)

@@ -41,6 +41,8 @@ describe('settings search', () => {
     expect(searchSettings('bedtime').map(item => item.id)).toContain('sleep-timer-enabled')
     expect(searchSettings('thumbs down').map(item => item.id)).toContain('show-dislikes')
     expect(searchSettings('playback speed').map(item => item.id)).toContain('playback-speed')
+    expect(searchSettings('max speed').map(item => item.id)).toContain('max-playback-speed')
+    expect(searchSettings('maximum playback speed')[0]?.id).toBe('max-playback-speed')
     expect(searchSettings('emoji skin tone').map(item => item.id)).toContain('emoji-skin-tone')
   })
 

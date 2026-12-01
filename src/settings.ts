@@ -33,8 +33,8 @@ import {
   DEFAULT_PLAYER_MENU_ORDER,
 } from './player/control-layout'
 import { coerceMiniplayerPosition, coerceMiniplayerWidth } from './player/miniplayer-size'
-import { toRate } from './player/rates'
-import { clearTabPlaybackFields } from './player/tab-playback'
+import { coerceMaxRate, MAX_RATE, toRate } from './player/rates'
+import { clampTabPlaybackRate, clearTabPlaybackFields } from './player/tab-playback'
 import { coerceTheaterMode } from './player/theater'
 import { applyAppIcon, coerceAppIcon } from './theme/app-icon'
 import { applyCustomPalette, normalizeHexColor } from './theme/palette'
@@ -53,6 +53,7 @@ export type Settings = {
   volume: number
   muted: boolean
   playbackRate: number
+  maxPlaybackRate: number
   // a ceiling on the video height, not an exact pick: ABR still moves below it
   quality: QualityPreference
   stableVolume: boolean
@@ -115,6 +116,7 @@ export const DEFAULT_SETTINGS: Settings = {
   volume: 1,
   muted: false,
   playbackRate: 1,
+  maxPlaybackRate: MAX_RATE,
   quality: 'auto',
   stableVolume: false,
   captionsEnabled: false,
@@ -181,6 +183,7 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
   const quality = stored.quality
   const volume = stored.volume
   const playbackRate = stored.playbackRate
+  const maxPlaybackRate = coerceMaxRate(stored.maxPlaybackRate)
   const captionsLanguage = stored.captionsLanguage
   const rawPosition = stored.captionPosition as { x?: unknown, y?: unknown } | null | undefined
   const captionPosition = rawPosition && typeof rawPosition === 'object'
@@ -194,7 +197,8 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
     shortsAutoplay: typeof stored.shortsAutoplay === 'boolean' ? stored.shortsAutoplay : DEFAULT_SETTINGS.shortsAutoplay,
     volume: typeof volume === 'number' && Number.isFinite(volume) ? clamp(volume, 0, 1) : DEFAULT_SETTINGS.volume,
     muted: typeof stored.muted === 'boolean' ? stored.muted : DEFAULT_SETTINGS.muted,
-    playbackRate: typeof playbackRate === 'number' && Number.isFinite(playbackRate) ? toRate(playbackRate) : DEFAULT_SETTINGS.playbackRate,
+    playbackRate: typeof playbackRate === 'number' && Number.isFinite(playbackRate) ? toRate(playbackRate, maxPlaybackRate) : DEFAULT_SETTINGS.playbackRate,
+    maxPlaybackRate,
     quality: quality === 'auto' || (typeof quality === 'number' && Number.isFinite(quality))
       ? quality
       : DEFAULT_SETTINGS.quality,
@@ -302,6 +306,7 @@ export const useSetting = <Key extends keyof Settings>(key: Key): Settings[Key] 
 export const updateSettings = (patch: Partial<Settings>) => {
   const normalizedPatch: Partial<Settings> = {
     ...patch,
+    ...('maxPlaybackRate' in patch ? { maxPlaybackRate: coerceMaxRate(patch.maxPlaybackRate) } : {}),
     ...('captionsLanguage' in patch ? { captionsLanguage: normalizeLanguageCode(patch.captionsLanguage) } : {}),
     ...('captionsSkipLanguages' in patch ? { captionsSkipLanguages: coerceSkipLanguages(patch.captionsSkipLanguages) } : {}),
     ...('ambientArea' in patch ? { ambientArea: coerceAmbientArea(patch.ambientArea) } : {}),
@@ -326,10 +331,15 @@ export const updateSettings = (patch: Partial<Settings>) => {
         ? { appIcon: 'default' as AppIconId }
         : {}
     : {}
+  const nextMaxRate = normalizedPatch.maxPlaybackRate ?? current.maxPlaybackRate
+  const candidateRate = typeof normalizedPatch.playbackRate === 'number' && Number.isFinite(normalizedPatch.playbackRate)
+    ? normalizedPatch.playbackRate
+    : current.playbackRate
   const next: Settings = {
     ...current,
     ...normalizedPatch,
     ...autoAppIcon,
+    playbackRate: toRate(candidateRate, nextMaxRate),
     ...('theme' in patch ? { themeChosen: 'themeChosen' in patch ? patch.themeChosen : true } : {}),
     ...('captionsEnabled' in patch ? { captionsChosen: true } : {}),
     ...('appIcon' in patch ? { appIconChosen: 'appIconChosen' in patch ? patch.appIconChosen : true } : {}),
@@ -345,6 +355,9 @@ export const updateSettings = (patch: Partial<Settings>) => {
       quality: 'quality' in patch,
       playbackRate: 'playbackRate' in patch,
     })
+  }
+  if ('maxPlaybackRate' in patch) {
+    clampTabPlaybackRate(nextMaxRate)
   }
   for (const listener of listeners) listener(next)
   return next

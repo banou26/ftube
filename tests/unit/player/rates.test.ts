@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { MAX_RATE, RATE_CHIPS, rateDetail, stepRate, toRate } from '../../../src/player/rates'
+import { coerceMaxRate, MAX_RATE, MAX_RATE_OPTIONS, RATE_CHIPS, rateChipsFor, rateDetail, stepRate, toRate } from '../../../src/player/rates'
 
 describe('the < and > speed keys', () => {
   it('step 0.25 from the speed, as youtube.com does from one the chips do not offer', () => {
@@ -33,5 +33,21 @@ describe('a speed', () => {
     expect(rateDetail(toRate(1.1 + 0.05))).toBe('1.15')
     expect(rateDetail(2)).toBe('2')
     expect(rateDetail(3)).toBe('3')
+  })
+
+  it('enforces custom maxPlaybackRate presets across toRate, stepRate, and quick-select chips', () => {
+    expect(MAX_RATE_OPTIONS).toEqual([1.5, 2, 2.5, 3])
+    expect(coerceMaxRate(2)).toBe(2)
+    expect(coerceMaxRate(1.5)).toBe(1.5)
+    expect(coerceMaxRate(4)).toBe(3)
+    expect(coerceMaxRate('2')).toBe(3)
+
+    expect(toRate(2.8, 2)).toBe(2)
+    expect(toRate(2.4, 2.5)).toBe(2.4)
+    expect(stepRate(1.9, 1, 2)).toBe(2)
+    expect(stepRate(1.4, 1, 1.5)).toBe(1.5)
+    expect(rateChipsFor(3)).toEqual([1, 1.25, 1.5, 2, 3])
+    expect(rateChipsFor(2)).toEqual([1, 1.25, 1.5, 2])
+    expect(rateChipsFor(1.5)).toEqual([1, 1.25, 1.5])
   })
 })

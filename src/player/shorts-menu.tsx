@@ -41,6 +41,7 @@ export type ShortsMediaState = {
   audioTrackId: string | undefined
   onAudioTrack: (trackId: string) => void
   playbackRate: number
+  maxPlaybackRate?: number
   onPlaybackRate: (rate: number) => void
   ambientMode: boolean
   onAmbientMode: () => void
@@ -434,7 +435,7 @@ export const ShortsOptionsMenu = ({
                           <span role='heading' aria-level={2}>Playback speed</span>
                         </div>
                         <div className='speed-picker'>
-                          <SpeedPicker rate={playbackRate} onRate={(rate: number) => media?.onPlaybackRate(rate)} />
+                          <SpeedPicker rate={playbackRate} maxRate={media?.maxPlaybackRate} onRate={(rate: number) => media?.onPlaybackRate(rate)} />
                         </div>
                       </>
                     )}

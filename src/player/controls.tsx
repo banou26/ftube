@@ -34,7 +34,7 @@ import { buildFilmstripWindow, FILMSTRIP_PULL_DOWN_PX, FILMSTRIP_PULL_UP_PX, FIL
 import { isPlayerFullscreen, subscribeFullscreen, togglePlayerFullscreen } from './fullscreen'
 import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from './pip'
 import { qualityBadgeLabel, resolveQualityBadgeHeight, resolveQualityDisplay, formatQualityLabel } from './quality'
-import { rateDetail } from './rates'
+import { MAX_RATE, rateDetail, toRate } from './rates'
 import { clampToWindow, liveBarClock, liveBarState } from './seek-window'
 import { SeekKnob } from './seek-knob'
 import { layoutSeekPreview } from './seek-preview'
@@ -1406,12 +1406,15 @@ export const PlayerControls = (
   /* Shaka holds the video at rate 0 while it buffers, when the speed chosen is the stored one. Read off the video rather
      than the state, which learns of a new speed only at the next frame or ratechange: saving the speed renders before
      that, and a render with the old speed puts it back in the slider for the next key press to step from. */
-  const rate = video.playbackRate || getEffectivePlaybackRate()
+  const maxRate = persist ? settings.maxPlaybackRate : MAX_RATE
+  const rawRate = video.playbackRate || getEffectivePlaybackRate()
+  const rate = persist ? toRate(rawRate, maxRate) : rawRate
   const onRate = (value: number) => {
-    video.playbackRate = value
-    if (persist) updateTabPlayback({ playbackRate: value })
-    else video.defaultPlaybackRate = value
-    onPlaybackRateChange?.(value)
+    const nextRate = persist ? toRate(value, maxRate) : value
+    video.playbackRate = nextRate
+    if (persist) updateTabPlayback({ playbackRate: nextRate }, maxRate)
+    else video.defaultPlaybackRate = nextRate
+    onPlaybackRateChange?.(nextRate)
   }
 
   // as on youtube.com, the left arrow goes back to the settings rather than seeking, and the right one does nothing
@@ -1689,7 +1692,7 @@ export const PlayerControls = (
             <span role='heading' aria-level={2}>Playback speed</span>
           </div>
           <div className='speed-picker'>
-            <SpeedPicker rate={rate} onRate={onRate} />
+            <SpeedPicker rate={rate} maxRate={maxRate} onRate={onRate} />
           </div>
         </Popup>
       )

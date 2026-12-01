@@ -56,4 +56,11 @@ describe('planPlayerSettingsSync', () => {
     const disabledEn = { ...enabledEn, captionsEnabled: false }
     expect(planPlayerSettingsSync(disabledEn, { ...disabledEn, captionsSkipLanguages: ['en'] }, { hasCaption: false, videoLanguage: 'en' }).captionAction).toBe('none')
   })
+
+  it('re-syncs active playback rate when maxPlaybackRate changes even if settings.playbackRate stays unchanged', () => {
+    const prev = { ...DEFAULT_SETTINGS, playbackRate: 1, maxPlaybackRate: 3 }
+    const next = { ...prev, maxPlaybackRate: 2 }
+    const plan = planPlayerSettingsSync(prev, next, { hasCaption: false })
+    expect(plan.playbackRate).toBe(1)
+  })
 })

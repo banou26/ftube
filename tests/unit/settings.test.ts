@@ -637,3 +637,29 @@ describe('the FTube logo closes the miniplayer setting', () => {
     expect((await load(JSON.parse(written.at(-1)!))).getSettings().logoClosesMiniplayer).toBe(true)
   })
 })
+
+describe('the maximum playback speed setting', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('defaults to 3, coerces invalid stored values, and clamps playbackRate to maxPlaybackRate', async () => {
+    expect((await load()).getSettings().maxPlaybackRate).toBe(3)
+    expect((await load({ maxPlaybackRate: 'fast' })).getSettings().maxPlaybackRate).toBe(3)
+    expect((await load({ maxPlaybackRate: 4 })).getSettings().maxPlaybackRate).toBe(3)
+
+    const loaded = (await load({ maxPlaybackRate: 2, playbackRate: 3 })).getSettings()
+    expect(loaded.maxPlaybackRate).toBe(2)
+    expect(loaded.playbackRate).toBe(2)
+
+    const { updateSettings, getSettings } = await load({ maxPlaybackRate: 3, playbackRate: 2.75 })
+    expect(getSettings().playbackRate).toBe(2.75)
+
+    updateSettings({ maxPlaybackRate: 2 })
+    expect(getSettings().maxPlaybackRate).toBe(2)
+    expect(getSettings().playbackRate).toBe(2)
+
+    updateSettings({ playbackRate: 2.5 })
+    expect(getSettings().playbackRate).toBe(2)
+  })
+})

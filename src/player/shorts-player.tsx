@@ -24,6 +24,7 @@ import { getFullscreenElement, isVideoFullscreen, subscribeFullscreen, togglePla
 import { bindMediaSession, setMediaSessionTrackHandlers, syncMediaSessionState, updateMediaSessionMetadata } from './media-session'
 import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from './pip'
 import { warmShaka } from './prefetch'
+import { toRate } from './rates'
 import { SeekKnob } from './seek-knob'
 import { planPlayerSettingsSync } from './settings-sync'
 import { ShortsOptionsMenu } from './shorts-menu'
@@ -487,6 +488,7 @@ const ShortsPlayer = (
   const [paused, setPaused] = useState(false)
   const seekHandle = useSetting('seekHandle')
   const ambientMode = useSetting('ambientMode')
+  const maxPlaybackRate = useSetting('maxPlaybackRate')
   const [playbackRate, setPlaybackRate] = useState(() => getEffectivePlaybackRate())
   const playbackRateRef = useRef(playbackRate)
   playbackRateRef.current = playbackRate
@@ -1119,10 +1121,12 @@ const ShortsPlayer = (
   }, [])
 
   const applyPlaybackRate = useCallback((rate: number) => {
+    const maxRate = getSettings().maxPlaybackRate
+    const clamped = toRate(rate, maxRate)
     const video = videoRef.current
-    if (video) video.playbackRate = rate
-    setPlaybackRate(rate)
-    updateTabPlayback({ playbackRate: rate })
+    if (video) video.playbackRate = clamped
+    setPlaybackRate(clamped)
+    updateTabPlayback({ playbackRate: clamped }, maxRate)
   }, [])
 
   const toggleAmbientMode = useCallback(() => {
@@ -1155,6 +1159,7 @@ const ShortsPlayer = (
     audioTrackId,
     onAudioTrack: applyAudioTrack,
     playbackRate,
+    maxPlaybackRate,
     onPlaybackRate: applyPlaybackRate,
     ambientMode,
     onAmbientMode: toggleAmbientMode,
@@ -1169,6 +1174,7 @@ const ShortsPlayer = (
     audioTrackId,
     applyAudioTrack,
     playbackRate,
+    maxPlaybackRate,
     applyPlaybackRate,
     ambientMode,
     toggleAmbientMode,

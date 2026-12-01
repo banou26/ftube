@@ -2,7 +2,7 @@ import type { TargetedEvent } from 'preact'
 
 import { css } from '@emotion/react'
 
-import { MAX_RATE, MIN_RATE, RATE_CHIPS, RATE_STEP, toRate } from './rates'
+import { coerceMaxRate, MAX_RATE, MIN_RATE, RATE_STEP, rateChipsFor, toRate } from './rates'
 
 /* Playback speed panel: 24.4 rem wide (shrinking to fit narrow players) with 5 equal-flex chips in a 0.6 rem gap */
 const style = css`
@@ -125,45 +125,50 @@ const style = css`
 const chipLabel = (rate: number) => (Number.isInteger(rate) ? rate.toFixed(1) : String(rate))
 
 /** youtube.com's speed picker: the speed, a slider between - and + buttons that step by 0.05, and chips. */
-export const SpeedPicker = ({ rate, onRate }: { rate: number, onRate: (rate: number) => void }) => (
-  <div css={style}>
-    <div className='speed' aria-live='polite'>{`${rate.toFixed(2)}x`}</div>
-    <div className='slider-row'>
-      <button
-        type='button'
-        className='speed-button step'
-        aria-label='Decrease playback speed 0.05'
-        onClick={() => onRate(toRate(rate - RATE_STEP))}
-      >
-        -
-      </button>
-      <input
-        type='range'
-        min={MIN_RATE}
-        max={MAX_RATE}
-        step={RATE_STEP}
-        value={rate}
-        aria-label='Playback speed'
-        aria-valuetext={`${rate.toFixed(2)}x`}
-        style={{ '--fill': `${((rate - MIN_RATE) / (MAX_RATE - MIN_RATE)) * 100}%` }}
-        onInput={(event: TargetedEvent<HTMLInputElement>) => onRate(toRate(Number(event.currentTarget.value)))}
-      />
-      <button
-        type='button'
-        className='speed-button step'
-        aria-label='Increase playback speed 0.05'
-        onClick={() => onRate(toRate(rate + RATE_STEP))}
-      >
-        +
-      </button>
+export const SpeedPicker = ({ rate, maxRate = MAX_RATE, onRate }: { rate: number, maxRate?: number, onRate: (rate: number) => void }) => {
+  const max = coerceMaxRate(maxRate)
+  const clamped = toRate(rate, max)
+  const chips = rateChipsFor(max)
+  return (
+    <div css={style}>
+      <div className='speed' aria-live='polite'>{`${clamped.toFixed(2)}x`}</div>
+      <div className='slider-row'>
+        <button
+          type='button'
+          className='speed-button step'
+          aria-label='Decrease playback speed 0.05'
+          onClick={() => onRate(toRate(clamped - RATE_STEP, max))}
+        >
+          -
+        </button>
+        <input
+          type='range'
+          min={MIN_RATE}
+          max={max}
+          step={RATE_STEP}
+          value={clamped}
+          aria-label='Playback speed'
+          aria-valuetext={`${clamped.toFixed(2)}x`}
+          style={{ '--fill': `${((clamped - MIN_RATE) / (max - MIN_RATE)) * 100}%` }}
+          onInput={(event: TargetedEvent<HTMLInputElement>) => onRate(toRate(Number(event.currentTarget.value), max))}
+        />
+        <button
+          type='button'
+          className='speed-button step'
+          aria-label='Increase playback speed 0.05'
+          onClick={() => onRate(toRate(clamped + RATE_STEP, max))}
+        >
+          +
+        </button>
+      </div>
+      <div className='chips'>
+        {chips.map(chip => (
+          <div key={chip} className='chip'>
+            <button type='button' className='speed-button' onClick={() => onRate(chip)}>{chipLabel(chip)}</button>
+            {chip === 1 ? <span className='chip-label'>Normal</span> : undefined}
+          </div>
+        ))}
+      </div>
     </div>
-    <div className='chips'>
-      {RATE_CHIPS.map(chip => (
-        <div key={chip} className='chip'>
-          <button type='button' className='speed-button' onClick={() => onRate(chip)}>{chipLabel(chip)}</button>
-          {chip === 1 ? <span className='chip-label'>Normal</span> : undefined}
-        </div>
-      ))}
-    </div>
-  </div>
-)
+  )
+}

@@ -1,7 +1,7 @@
 import type { QualityPreference, Settings } from '../settings'
 
 import { getSettings } from '../settings'
-import { toRate } from './rates'
+import { MAX_RATE, toRate } from './rates'
 
 export type TabPlayback = {
   quality?: QualityPreference
@@ -15,8 +15,8 @@ const coerceQuality = (value: unknown): QualityPreference | undefined => {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
 }
 
-const coercePlaybackRate = (value: unknown): number | undefined =>
-  typeof value === 'number' && Number.isFinite(value) ? toRate(value) : undefined
+const coercePlaybackRate = (value: unknown, maxRate: number = MAX_RATE): number | undefined =>
+  typeof value === 'number' && Number.isFinite(value) ? toRate(value, maxRate) : undefined
 
 const coerce = (raw: unknown): TabPlayback => {
   if (!raw || typeof raw !== 'object') return {}
@@ -64,8 +64,10 @@ export const getEffectiveQuality = (settings: Pick<Settings, 'quality'> = getSet
   current.quality ?? settings.quality
 
 /** Returns effective playback rate for this tab: player override if set, else persistent Settings default. */
-export const getEffectivePlaybackRate = (settings: Pick<Settings, 'playbackRate'> = getSettings()): number =>
-  current.playbackRate ?? settings.playbackRate
+export const getEffectivePlaybackRate = (
+  settings: Pick<Settings, 'playbackRate'> & Partial<Pick<Settings, 'maxPlaybackRate'>> = getSettings(),
+): number =>
+  toRate(current.playbackRate ?? settings.playbackRate, settings.maxPlaybackRate ?? MAX_RATE)
 
 /** Subscribes to tab-scoped quality/playback-rate override changes. */
 export const subscribeTabPlayback = (listener: (next: TabPlayback, prev: TabPlayback) => void): (() => void) => {
@@ -85,12 +87,23 @@ const commit = (next: TabPlayback) => {
 }
 
 /** Saves player quality and/or playback speed overrides only for the current browser tab. */
-export const updateTabPlayback = (patch: TabPlayback): TabPlayback =>
+export const updateTabPlayback = (patch: TabPlayback, maxRate?: number): TabPlayback =>
   commit({
     ...current,
     ...('quality' in patch ? { quality: coerceQuality(patch.quality) } : {}),
-    ...('playbackRate' in patch ? { playbackRate: coercePlaybackRate(patch.playbackRate) } : {}),
+    ...(
+      'playbackRate' in patch
+        ? { playbackRate: coercePlaybackRate(patch.playbackRate, maxRate ?? getSettings().maxPlaybackRate) }
+        : {}
+    ),
   })
+
+/** Clamps any active tab playback speed override to `maxRate`. */
+export const clampTabPlaybackRate = (maxRate: number): TabPlayback => {
+  if (current.playbackRate === undefined) return current
+  const clamped = toRate(current.playbackRate, maxRate)
+  return clamped === current.playbackRate ? current : commit({ ...current, playbackRate: clamped })
+}
 
 /** Clears specified tab overrides (e.g. when persistent Settings explicitly change quality or speed). */
 export const clearTabPlaybackFields = (fields: { quality?: boolean, playbackRate?: boolean }): TabPlayback =>
