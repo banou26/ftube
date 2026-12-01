@@ -63,6 +63,7 @@ import { useFrame } from './player-frame'
 import { RefusalScreen } from './refusal-screen'
 import { MAX_RATE, stepRate } from './rates'
 import { PlayerMenu } from './player-menu'
+import { StatsForNerds } from './stats-for-nerds'
 import { planPlayerSettingsSync } from './settings-sync'
 import { bindShortsMiniplayerWheel, type ShortsWheelStep } from './shorts-miniplayer-wheel'
 import { ShortcutsDialog } from './shortcuts'
@@ -581,6 +582,7 @@ const VideoPlayer = (
   // from the player's corner, so the menu follows the player as the page scrolls
   const [menu, setMenu] = useState<Point | undefined>(undefined)
   const closeMenu = useCallback(() => setMenu(undefined), [])
+  const [statsOpen, setStatsOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const menuAtPress = useRef(false)
   const lastPointerTypeRef = useRef('')
@@ -2116,6 +2118,17 @@ const VideoPlayer = (
         : !isChromeless && !docked && !inDocumentPip && frame?.fullscreenTheater && frame.view
           ? <frame.view.FullscreenActions shown={active || state.paused || settingsOpen} settings={settingsOpen} />
           : undefined}
+      {!isChromeless && video && statsOpen
+        ? (
+          <StatsForNerds
+            video={video}
+            videoId={videoId}
+            shakaPlayer={player}
+            isLive={isLive}
+            onClose={() => setStatsOpen(false)}
+          />
+        )
+        : undefined}
       {!isChromeless && video && menu
         ? (
           <PlayerMenu
@@ -2131,6 +2144,7 @@ const VideoPlayer = (
             loop={loop}
             onLoop={() => setLoop(value => !value)}
             onMiniplayer={isEmbed || docked || inDocumentPip || getFullscreenElement() ? undefined : onMiniplayer}
+            onStats={() => setStatsOpen(open => !open)}
             onCopied={flash}
           />
         )

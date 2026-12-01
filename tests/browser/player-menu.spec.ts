@@ -7,7 +7,7 @@ import { expect, test } from './test'
 
 const VIDEO_ID = 'jNQXAC9IVRw'
 const QUEUED_ID = 'dQw4w9WgXcQ'
-const ROWS = ['Loop', 'Miniplayer', 'Copy video URL', 'Copy video URL at current time', 'Copy embed code']
+const ROWS = ['Loop', 'Miniplayer', 'Copy video URL', 'Copy video URL at current time', 'Copy embed code', 'Stats for nerds']
 
 const startPlayback = async (page: Page) => {
   const video = page.locator('video')
