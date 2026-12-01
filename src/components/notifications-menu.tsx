@@ -370,7 +370,12 @@ export const NotificationsMenu = () => {
         </div>
         {fetching && visibleItems.length === 0 ? <MenuItem label='Loading…' disabled /> : undefined}
         {!fetching && !error && visibleItems.length === 0
-          ? <MenuItem label='No notifications' disabled />
+          ? (
+            <>
+              <MenuItem label='No notifications' disabled />
+              <MenuItem label='Manage channel notifications' href='/feed/channels' />
+            </>
+          )
           : undefined}
         {visibleItems.map((notification, index) => (
           <MenuItem

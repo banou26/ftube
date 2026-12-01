@@ -152,9 +152,16 @@ test('keyboard opening focuses the first notification (including after async loa
   const emptyMenu = page.getByRole('menu', { name: 'Notifications' })
   await expect(emptyMenu.getByRole('menuitem', { name: 'No notifications' })).toBeVisible()
   await expect(emptyMenu.getByRole('menuitem', { name: 'No notifications' })).toBeFocused()
+  await expect(emptyMenu.getByRole('menuitem', { name: 'Manage channel notifications', exact: true })).toHaveAttribute('href', '/feed/channels')
   await page.keyboard.press('Escape')
   await expect(emptyMenu).toHaveCount(0)
   await expect(bell).toBeFocused()
+
+  // Following Manage channel notifications from the empty bell menu opens /feed/channels.
+  await page.keyboard.press('Enter')
+  const manageMenu = page.getByRole('menu', { name: 'Notifications' })
+  await manageMenu.getByRole('menuitem', { name: 'Manage channel notifications', exact: true }).click()
+  await expect(page).toHaveURL(/\/feed\/channels$/)
 
   // 4. Server failure shows the error toast and keeps notifications intact.
   await page.reload()
