@@ -71,7 +71,6 @@ test('remembers search filters across queries, supports Clear filters, respects 
     history.pushState(null, '', '/settings?section=general')
     window.dispatchEvent(new PopStateEvent('popstate'))
   })
-  const hideShortsRow = host.locator('[data-setting-row="hide-shorts"]').locator('..')
   await expect(host.getByText('Applies to Home, Subscriptions, Search results and filters, channel pages, Watch Up Next, and History. Direct Shorts links still open.')).toBeVisible()
   await host.getByRole('checkbox', { name: 'Hide Shorts', exact: true }).check()
 

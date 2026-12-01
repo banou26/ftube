@@ -19,7 +19,7 @@ import { closeDownloadDialog, formatBytes, pickDefaultAudioForVideo, startVideoD
 import { estimateTrimmedBytes, isFullRange } from '../downloads/trim'
 import { startEngine } from '../engine/client'
 import { audioTracksOf } from '../frame/formats'
-import { usePlayerSession } from '../player/session'
+import { getPlayerSession, usePlayerSession } from '../player/session'
 import { ClipRangeEditor, clipEditorStyle, useWatchClipPreview } from './clip-range-editor'
 import { Dialog } from './ui/dialog'
 
@@ -331,7 +331,8 @@ export const DownloadDialog = (
         const defaultTrackId = (tracks.find((track) => track.original) ?? tracks[0])?.id
         setSelectedTrackId(defaultTrackId)
         const preference = readDownloadFormatPreference()
-        const playingHeight = player.videoId === videoId ? player.playingHeight : undefined
+        const livePlayer = getPlayerSession()
+        const playingHeight = livePlayer.videoId === videoId ? livePlayer.playingHeight : undefined
         setSelectedVideoKey(pickDefaultVideoFormat(result.videoFormats, { playingHeight, preference })?.key)
         const trackAudio = defaultTrackId
           ? result.audioFormats.filter((item) => item.audioTrackId === defaultTrackId)

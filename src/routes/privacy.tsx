@@ -13,6 +13,10 @@ const KEPT: { title: string, what: string }[] = [
     what: 'Your theme, custom theme color, seek bar handle, web app icon, autoplay, volume and mute, quality, speed, captions, their language, skipped video languages, look and position, theater mode, ambient mode and its area, spread and filling style, whether sleep timer is enabled, whether to show dislike counts and skip sponsors, whether to hide Shorts, whether the guide is collapsed, whether to offer the FKN extension, and whether it was there on your last visit. Kept until you change them.',
   },
   {
+    title: 'Remembered search filters',
+    what: 'Your active Search filter choices (type, upload date, duration, sort order, features, and unwatched status), stored locally in this browser so subsequent searches keep your filters until you clear them.',
+  },
+  {
     title: 'Hidden recommendations',
     what: 'Up to 500 videos you marked "Not interested" and up to 500 channels you marked "Don\'t recommend channel", stored locally in this browser so they stay hidden across visits. Kept until you undo them or reset them in Settings.',
   },
@@ -163,7 +167,7 @@ export const PrivacyPage = () => {
           <div>
             <dt>What stays in this browser vs on my FKN account?</dt>
             <dd>
-              Settings, hidden videos/channels, download history, imported watch history, and playback tokens stay locally in this browser. Only encrypted channel groups are stored on your FKN account when signed in to FKN.{' '}
+              Settings, remembered search filters, hidden videos/channels, download history, imported watch history, and playback tokens stay in this browser. Only encrypted channel groups are stored on your FKN account when signed in to FKN.{' '}
               <a className='link' href='#local-storage'>Browser data</a>{' · '}
               <a className='link' href='#fkn-account'>FKN account data</a>
             </dd>

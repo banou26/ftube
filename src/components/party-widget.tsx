@@ -167,6 +167,7 @@ const panelStyle = css`
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
+    flex: none;
     height: 3.4rem;
     padding: 0 1.2rem;
     border: 1px solid var(--border-strong);
@@ -176,6 +177,7 @@ const panelStyle = css`
     font-size: 1.3rem;
     font-weight: 500;
     text-decoration: none;
+    white-space: nowrap;
     cursor: pointer;
     transition: background 0.15s ease;
   }
