@@ -38,6 +38,7 @@ test('syncs navigation, playback, chat, and moderation between host and guest', 
 
     // Host starts a party from the header control and copies the fragment invite link.
     await partyButton(host.page).click()
+    await host.page.getByRole('button', { name: 'Start a room', exact: true }).click()
     await expect(partyButton(host.page)).toHaveText(/Hosting.*1/, { timeout: 30_000 })
     const inviteInput = host.page.getByRole('textbox', { name: 'Invite link' })
     await expect(inviteInput).toBeVisible()

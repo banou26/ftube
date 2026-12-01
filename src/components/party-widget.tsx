@@ -185,6 +185,17 @@ const panelStyle = css`
     background: var(--bg-chip-hover);
   }
 
+  button.primary {
+    border-color: var(--bg-inverse);
+    background: var(--bg-inverse);
+    color: var(--text-inverse);
+  }
+
+  button.primary:hover {
+    opacity: 0.9;
+    background: var(--bg-inverse);
+  }
+
   button.danger {
     color: var(--danger);
   }
@@ -222,15 +233,17 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
   const panelRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const prevStatusRef = useRef(state.status)
 
   const close = useCallback(() => setOpen(false), [])
   useDismiss({ open, onClose: close, rootRef, panelRef, triggerRef })
 
   useEffect(() => () => clearTimeout(copyTimer.current), [])
 
-  // Clear stale popover when returning cleanly to idle after dismissal.
+  // Close the popover only when transitioning out of an active/connecting room back to idle.
   useEffect(() => {
-    if (state.status === 'idle') setOpen(false)
+    if (prevStatusRef.current !== 'idle' && state.status === 'idle') setOpen(false)
+    prevStatusRef.current = state.status
   }, [state.status])
 
   const invite = state.status === 'active' ? state.invite : undefined
@@ -247,11 +260,6 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
   }
 
   const onTrigger = () => {
-    if (state.status === 'idle') {
-      setOpen(true)
-      void store.create()
-      return
-    }
     setOpen((value) => !value)
   }
 
@@ -314,12 +322,28 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
       </button>
       {open
         ? (
-          <Popup label='Watch together' align='end' anchor={triggerRef} panelRef={panelRef}>
+          <Popup label='Watch together' role='dialog' align='end' anchor={triggerRef} panelRef={panelRef}>
             <div css={panelStyle}>
-              {state.status === 'joining'
+              {state.status === 'idle'
                 ? (
                   <>
-                      <div className='title'>Connecting…</div>
+                    <div className='title'>Watch together</div>
+                    <div className='message'>
+                      Watch videos in sync with friends. The host controls playback and video switching; guests stay in sync.
+                    </div>
+                    <div className='actions'>
+                      <button type='button' className='primary' onClick={() => void store.create()}>
+                        <Users size={16} strokeWidth={1.75} />
+                        Start a room
+                      </button>
+                    </div>
+                  </>
+                )
+                : state.status === 'joining'
+                  ? (
+                    <>
+                      <div className='title'>{state.invite ? 'Joining room…' : 'Starting room…'}</div>
+                      <div className='message'>Setting up your shared room and invite link.</div>
                       <div className='actions'>
                         <button type='button' onClick={() => { void store.leave(); close() }}>Cancel</button>
                       </div>
@@ -329,8 +353,13 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
                     ? (
                       <>
                         <div className='head'>
-                          <span className='title'>{state.role === 'host' ? 'Hosting' : 'Following'}</span>
+                          <span className='title'>{state.role === 'host' ? 'Hosting room' : 'Following host'}</span>
                           <span className='meta'>{state.members === 1 ? '1 viewer' : `${state.members} viewers`}</span>
+                        </div>
+                        <div className='message'>
+                          {state.role === 'host'
+                            ? 'You control playback and video switching for the room.'
+                            : 'Host controls playback and video switching. Your player stays in sync.'}
                         </div>
                         {renderAvatars()}
                         <div className='link-row'>
@@ -340,9 +369,9 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
                             aria-label='Invite link'
                             onFocus={(event: TargetedEvent<HTMLInputElement>) => event.currentTarget.select()}
                           />
-                          <button type='button' onClick={() => void copy()}>
+                          <button type='button' className='primary' onClick={() => void copy()}>
                             {copied ? <Check size={16} strokeWidth={1.75} /> : <Copy size={16} strokeWidth={1.75} />}
-                            {copied ? 'Copied' : 'Copy'}
+                            {copied ? 'Copied invite' : 'Copy invite'}
                           </button>
                         </div>
                         {state.role === 'guest'
@@ -371,7 +400,7 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
                           </Link>
                           <button type='button' className='danger' onClick={() => { void store.leave(); close() }}>
                             <LogOut size={14} strokeWidth={1.75} />
-                            {state.role === 'host' ? 'End' : 'Leave'}
+                            {state.role === 'host' ? 'End room' : 'Leave room'}
                           </button>
                         </div>
                       </>
@@ -384,8 +413,8 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
                             {state.status === 'ended' ? endMessage(state.reason) : failMessage(state.code)}
                           </div>
                           <div className='actions'>
-                            <button type='button' onClick={() => { store.dismiss(); void store.create() }}>
-                              Start new
+                            <button type='button' className='primary' onClick={() => { store.dismiss(); void store.create() }}>
+                              Start a new room
                             </button>
                             <button type='button' onClick={() => { store.dismiss(); close() }}>
                               Dismiss

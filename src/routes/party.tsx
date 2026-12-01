@@ -269,11 +269,11 @@ const PartyPage = () => {
           : state.status === 'joining'
             ? 'Connecting to the party…'
             : active && state.role === 'host'
-              ? <>Hosting. <Link href='/'>Browse videos</Link></>
+              ? <>Hosting room. You control playback and video switching. <Link href='/'>Browse videos</Link></>
               : active && state.role === 'guest' && invite
                 ? 'Connected. Waiting for the host…'
                 : active && state.role === 'guest'
-                  ? <>Following the host. <Link href='/'>Go home</Link></>
+                  ? <>Following host. Host controls playback and video switching. <Link href='/'>Go home</Link></>
                   : state.status === 'failed'
                     ? failMessage(state.code)
                     : state.status === 'ended'
@@ -324,9 +324,9 @@ const PartyPage = () => {
                   aria-label='Invite link'
                   onFocus={(event: TargetedEvent<HTMLInputElement>) => event.currentTarget.select()}
                 />
-                <button type='button' className='action' onClick={() => void copy()}>
+                <button type='button' className='action primary' onClick={() => void copy()}>
                   {copied ? <Check size={16} strokeWidth={1.75} /> : <Copy size={16} strokeWidth={1.75} />}
-                  {copied ? 'Copied' : 'Copy'}
+                  {copied ? 'Copied invite' : 'Copy invite'}
                 </button>
               </div>
             </div>
