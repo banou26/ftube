@@ -33,7 +33,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     label: 'Hide Shorts',
     section: 'general',
     breadcrumb: 'General > Shorts',
-    keywords: ['shorts', 'short videos', 'feed', 'hide', 'shelf', 'vertical'],
+    keywords: ['shorts', 'short videos', 'feed', 'hide', 'shelf', 'vertical', 'search', 'subscriptions', 'history', 'channel', 'watch', 'up next'],
     targetSelector: '[data-setting-target="hide-shorts"]',
   },
   {

@@ -1132,6 +1132,9 @@ export const SettingsPage = () => {
                     checked={settings.hideShorts}
                     onChange={() => set({ hideShorts: !settings.hideShorts })}
                   />
+                  <p className='sub-note'>
+                    Applies to Home, Subscriptions, Search results and filters, channel pages, Watch Up Next, and History. Direct Shorts links still open.
+                  </p>
                 </div>
               </div>
 

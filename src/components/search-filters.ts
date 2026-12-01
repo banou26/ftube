@@ -146,6 +146,115 @@ export const filterSearch = (params: URLSearchParams, group: FilterGroup, value:
   return next.toString()
 }
 
+export const SEARCH_FILTERS_STORAGE_KEY = 'yt-client:search-filters'
+
+export type SavedSearchFilters = Partial<Record<'upload_date' | 'type' | 'duration' | 'sort' | 'features' | 'unwatched', string>>
+
+const SAVED_FILTER_KEYS = new Set<keyof SavedSearchFilters>([
+  'upload_date',
+  'type',
+  'duration',
+  'sort',
+  'features',
+  'unwatched',
+])
+
+const sanitizeParamsRecord = (source: URLSearchParams): SavedSearchFilters => {
+  const normalized = searchParams(source.toString())
+  const out: SavedSearchFilters = {}
+  for (const group of FILTER_GROUPS) {
+    const val = normalized.get(group.param)
+    if (val) out[group.param] = val
+  }
+  if (normalized.get('unwatched') === '1') out.unwatched = '1'
+  return out
+}
+
+export const extractSearchFilterParams = (params: URLSearchParams): SavedSearchFilters =>
+  sanitizeParamsRecord(params)
+
+export const hasActiveSearchFilters = (params: URLSearchParams): boolean =>
+  Object.keys(extractSearchFilterParams(params)).length > 0
+
+export const readSavedSearchFilters = (): SavedSearchFilters => {
+  try {
+    const raw = globalThis.localStorage?.getItem(SEARCH_FILTERS_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object') return {}
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (SAVED_FILTER_KEYS.has(key as keyof SavedSearchFilters) && typeof value === 'string' && value.length > 0) {
+        params.set(key, value)
+      }
+    }
+    return sanitizeParamsRecord(params)
+  } catch {
+    return {}
+  }
+}
+
+export const writeSavedSearchFilters = (input: URLSearchParams | SavedSearchFilters): SavedSearchFilters => {
+  const next = input instanceof URLSearchParams
+    ? sanitizeParamsRecord(input)
+    : (() => {
+        const params = new URLSearchParams()
+        for (const [key, value] of Object.entries(input)) {
+          if (SAVED_FILTER_KEYS.has(key as keyof SavedSearchFilters) && typeof value === 'string' && value.length > 0) {
+            params.set(key, value)
+          }
+        }
+        return sanitizeParamsRecord(params)
+      })()
+  try {
+    if (Object.keys(next).length === 0) globalThis.localStorage?.removeItem(SEARCH_FILTERS_STORAGE_KEY)
+    else globalThis.localStorage?.setItem(SEARCH_FILTERS_STORAGE_KEY, JSON.stringify(next))
+  } catch {
+    // Ignore storage quota or sandbox restrictions.
+  }
+  return next
+}
+
+export const clearSavedSearchFilters = (): void => {
+  try {
+    globalThis.localStorage?.removeItem(SEARCH_FILTERS_STORAGE_KEY)
+  } catch {
+    // Ignore storage access errors.
+  }
+}
+
+export const applySavedSearchFilters = (
+  params: URLSearchParams,
+  saved: SavedSearchFilters,
+  options: { hideShorts?: boolean } = {},
+): URLSearchParams => {
+  const next = new URLSearchParams(params)
+  for (const key of SAVED_FILTER_KEYS) {
+    const value = saved[key]
+    if (!value || next.has(key)) continue
+    if (options.hideShorts && key === 'type' && value === 'SHORTS') continue
+    next.set(key, value)
+  }
+  if (options.hideShorts && next.get('type') === 'SHORTS') next.delete('type')
+  return next
+}
+
+export const searchQueryHref = (
+  query: string,
+  saved: SavedSearchFilters = readSavedSearchFilters(),
+  options: { hideShorts?: boolean } = {},
+): string => {
+  const base = new URLSearchParams({ search_query: query })
+  return `/results?${applySavedSearchFilters(base, saved, options).toString()}`
+}
+
+export const clearFilterSearch = (params: URLSearchParams): string => {
+  const query = params.get('search_query')
+  const next = new URLSearchParams()
+  if (query !== null) next.set('search_query', query)
+  return next.toString()
+}
+
 /** The search's filters for the API, from `searchParams`'s answer. */
 export const searchFilters = (params: URLSearchParams): SearchFilters => {
   const features = params.get('features')?.split(',') as SearchFeature[] | undefined

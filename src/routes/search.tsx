@@ -19,7 +19,20 @@ import { Rail } from '../components/rail'
 import { MusicNote } from '../components/row-marks'
 import { SearchCard } from '../components/search-card'
 import { activeChip, chipSearch, SEARCH_CHIPS } from '../components/search-chips'
-import { chosen, FILTER_GROUPS, filterSearch, removable, searchFilters, searchParams } from '../components/search-filters'
+import {
+  chosen,
+  clearFilterSearch,
+  clearSavedSearchFilters,
+  FILTER_GROUPS,
+  filterSearch,
+  hasActiveSearchFilters,
+  readSavedSearchFilters,
+  removable,
+  searchFilters,
+  searchParams,
+  searchQueryHref,
+  writeSavedSearchFilters,
+} from '../components/search-filters'
 import { ShortsShelf } from '../components/shorts-shelf'
 import SubscribeButton from '../components/subscribe-button'
 import { Thumbnail } from '../components/thumbnail'
@@ -262,6 +275,50 @@ const style = css`
 
   .filter-toggle:hover {
     background: var(--bg-hover);
+  }
+
+  .filter-clear,
+  .filters-clear-link {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    height: 3.4rem;
+    padding: 0 1.2rem;
+    border-radius: 1.7rem;
+    font-size: 1.3rem;
+    font-weight: 500;
+    color: var(--accent);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background 0.15s ease;
+  }
+
+  .filter-clear:hover,
+  .filters-clear-link:hover {
+    background: var(--accent-tint);
+  }
+
+  .filters-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.2rem;
+    margin-top: 1.6rem;
+    padding-top: 1.2rem;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .filters-note {
+    margin: 0;
+    font-size: 1.3rem;
+    line-height: 1.9rem;
+    color: var(--text-secondary);
+  }
+
+  .filters-note a {
+    color: var(--accent);
+    text-decoration: underline;
   }
 
   .filters {
@@ -1007,17 +1064,32 @@ const SearchPage = () => {
       <h1 className='sr-only'>Results for {query}</h1>
       <div className='toolbar'>
         <div className='filter-chips'>
-          {SEARCH_CHIPS.filter(entry => (entry.id !== 'unwatched' || unwatchedChip) && (!hideShorts || entry.id !== 'shorts')).map(entry => (
-            <Link
-              key={entry.id}
-              href={`/results?${chipSearch(params, entry)}`}
-              className={entry.id === chip ? 'filter-chip active' : 'filter-chip'}
-              aria-current={entry.id === chip ? 'true' : undefined}
-            >
-              {entry.label}
-            </Link>
-          ))}
+          {SEARCH_CHIPS.filter(entry => (entry.id !== 'unwatched' || unwatchedChip) && (!hideShorts || entry.id !== 'shorts')).map((entry) => {
+            const nextQuery = chipSearch(params, entry)
+            return (
+              <Link
+                key={entry.id}
+                href={`/results?${nextQuery}`}
+                className={entry.id === chip ? 'filter-chip active' : 'filter-chip'}
+                aria-current={entry.id === chip ? 'true' : undefined}
+                onClick={() => writeSavedSearchFilters(searchParams(nextQuery))}
+              >
+                {entry.label}
+              </Link>
+            )
+          })}
         </div>
+        {hasActiveSearchFilters(params)
+          ? (
+            <Link
+              href={`/results?${clearFilterSearch(params)}`}
+              className='filter-clear'
+              onClick={clearSavedSearchFilters}
+            >
+              Clear filters
+            </Link>
+          )
+          : undefined}
         <button type='button' className='filter-toggle' onClick={() => setFiltersOpen(true)}>
           Filters
           <SlidersHorizontal size={20} strokeWidth={1.5} />
@@ -1034,10 +1106,11 @@ const SearchPage = () => {
                     .filter(option => !hideShorts || !(group.param === 'type' && option.value === 'SHORTS'))
                     .map(option => {
                     const active = chosen(params, group).includes(option.value)
+                    const nextQuery = active && !removable(group) ? params.toString() : filterSearch(params, group, option.value)
                     return (
                       <Link
                         key={option.value}
-                        href={`/results?${active && !removable(group) ? params.toString() : filterSearch(params, group, option.value)}`}
+                        href={`/results?${nextQuery}`}
                         className={active ? 'option active' : 'option'}
                         aria-current={active ? 'true' : undefined}
                         onClick={(event: MouseEvent) => {
@@ -1045,6 +1118,7 @@ const SearchPage = () => {
                             event.preventDefault()
                             return
                           }
+                          writeSavedSearchFilters(searchParams(nextQuery))
                           setFiltersOpen(false)
                         }}
                       >
@@ -1056,6 +1130,34 @@ const SearchPage = () => {
                 </div>
               ))}
             </div>
+            {hideShorts || hasActiveSearchFilters(params)
+              ? (
+                <div className='filters-footer'>
+                  {hideShorts
+                    ? (
+                      <p className='filters-note'>
+                        Shorts filter and Shorts results are hidden by{' '}
+                        <Link href='/settings?section=general' onClick={closeFilters}>Hide Shorts</Link> in Settings.
+                      </p>
+                    )
+                    : <span />}
+                  {hasActiveSearchFilters(params)
+                    ? (
+                      <Link
+                        href={`/results?${clearFilterSearch(params)}`}
+                        className='filters-clear-link'
+                        onClick={() => {
+                          clearSavedSearchFilters()
+                          closeFilters()
+                        }}
+                      >
+                        Clear all filters
+                      </Link>
+                    )
+                    : undefined}
+                </div>
+              )
+              : undefined}
           </Dialog>
         )
         : undefined}
@@ -1065,7 +1167,7 @@ const SearchPage = () => {
             {page.refinements.map(refinement => (
               <Link
                 key={refinement}
-                href={`/results?${new URLSearchParams({ search_query: refinement })}`}
+                href={searchQueryHref(refinement, readSavedSearchFilters(), { hideShorts })}
                 className='refinement'
               >
                 {refinement}

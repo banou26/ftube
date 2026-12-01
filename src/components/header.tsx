@@ -17,6 +17,7 @@ import { HeaderMenu } from './header-menu'
 import { MOBILE_SEARCH_MAX_WIDTH, registerHeaderSearchFocus, setMobileSearchOpen, useMobileSearchOpen } from './mobile-search'
 import { NotificationsMenu } from './notifications-menu'
 import { PartyWidget } from './party-widget'
+import { readSavedSearchFilters, searchQueryHref } from './search-filters'
 import { splitSuggestion } from './suggestion'
 import Keycaps from '../navigation/keycaps'
 import { GLOBAL_SHORTCUTS } from '../navigation/spatial'
@@ -660,6 +661,7 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
   const suggestions = suggestOpen && debounced.length > 0 ? suggestData?.searchSuggestions ?? [] : []
 
   const currentQuery = new URLSearchParams(search).get('search_query') ?? undefined
+  const hideShorts = useSetting('hideShorts')
 
   const closeSuggestions = () => {
     setSuggestOpen(false)
@@ -671,7 +673,7 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
     const trimmed = query.trim()
     if (!trimmed) return
     closeSuggestions()
-    navigate(`/results?search_query=${encodeURIComponent(trimmed)}`)
+    navigate(searchQueryHref(trimmed, readSavedSearchFilters(), { hideShorts }))
   }
 
   const onSearchKeyDown = (event: TargetedKeyboardEvent<HTMLInputElement>) => {
@@ -799,7 +801,7 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
                     >
                       <Link
                         className='suggestion-link'
-                        href={`/results?search_query=${encodeURIComponent(query)}`}
+                        href={searchQueryHref(query, readSavedSearchFilters(), { hideShorts })}
                         tabIndex={-1}
                         onClick={closeSuggestions}
                       >
