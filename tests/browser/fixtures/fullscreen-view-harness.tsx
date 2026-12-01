@@ -4,19 +4,20 @@ import type { SourceApi } from '../../../src/sources/types'
 import { css } from '@emotion/react'
 import { createSchema, createYoga } from 'graphql-yoga'
 import { render } from 'preact'
-import { useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { Client, fetchExchange, Provider } from 'urql'
 
 import { createCache } from '../../../src/graphql'
+import { PlayerControls } from '../../../src/player/controls'
 import { FullscreenView } from '../../../src/player/fullscreen-view'
 import { FrameContext, PlayerFrame, useFrame } from '../../../src/player/player-frame'
 import { updateSettings } from '../../../src/settings'
 import { resolvers } from '../../../src/worker/resolvers'
 import typeDefs from '../../../src/worker/schema.gql?raw'
 
-const createOfflineClient = () => {
+const createOfflineClient = (signedIn = false) => {
   const source = {
-    session: async () => ({ signedIn: false, accounts: [] }),
+    session: async () => ({ signedIn, accounts: [] }),
     playlists: async () => ({ items: [], cursor: null }),
   } as unknown as SourceApi
   const yoga = createYoga<{ source: SourceApi }>({
@@ -119,10 +120,61 @@ const theaterSurfaceStyle = css`
   background: #000;
 `
 
-const TheaterSurface = () => {
+const TheaterSurface = ({ withControls }: { withControls?: boolean }) => {
   const frame = useFrame()
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const [video, setVideo] = useState<HTMLVideoElement | null>(null)
+
+  useEffect(() => {
+    setVideo(videoRef.current)
+  }, [])
+
   return (
-    <div css={theaterSurfaceStyle} data-player-surface=''>
+    <div css={theaterSurfaceStyle} data-player-surface='' data-player-root=''>
+      <video ref={videoRef} width={960} height={540} muted style={{ width: '100%', height: '100%', display: 'block' }} />
+      {withControls && video
+        ? (
+          <PlayerControls
+            video={video}
+            player={undefined}
+            state={{
+              paused: true,
+              ended: false,
+              currentTime: 24,
+              duration: 120,
+              buffered: 80,
+              volume: 1,
+              muted: false,
+              playbackRate: 1,
+              buffering: false,
+              seeking: false,
+            }}
+            heights={[1080, 720]}
+            storyboards={[{
+              templateUrl: 'https://i.ytimg.com/sb/demo/storyboard3_L2/M$M.jpg',
+              thumbnailWidth: 320,
+              thumbnailHeight: 180,
+              thumbnailCount: 120,
+              intervalMs: 1_000,
+              columns: 5,
+              rows: 5,
+              sheetCount: 5,
+            }]}
+            quality='auto'
+            onQuality={() => {}}
+            audioTracks={[]}
+            audioTrackId=''
+            captionTracks={[]}
+            translationLanguages={[]}
+            caption={undefined}
+            onCaption={() => {}}
+            onToggleCaption={() => {}}
+            theater='fullscreen'
+            onTheater={() => {}}
+            visible
+          />
+        )
+        : undefined}
       {frame?.fullscreenTheater && frame.view
         ? <frame.view.FullscreenActions shown settings={false} />
         : undefined}
@@ -132,7 +184,7 @@ const TheaterSurface = () => {
 
 let updateTheaterMode: ((enabled: boolean) => void) | undefined
 
-const TheaterHarness = ({ client, initialEnabled }: { client: Client, initialEnabled: boolean }) => {
+const TheaterHarness = ({ client, initialEnabled, withControls }: { client: Client, initialEnabled: boolean, withControls?: boolean }) => {
   const [enabled, setEnabled] = useState(initialEnabled)
   updateTheaterMode = setEnabled
   const details: Frame['details'] = {
@@ -158,22 +210,23 @@ const TheaterHarness = ({ client, initialEnabled }: { client: Client, initialEna
         }}
       >
         <PlayerFrame details={details} fullscreenTheater={enabled}>
-          <TheaterSurface />
+          <TheaterSurface withControls={withControls} />
         </PlayerFrame>
       </div>
     </Provider>
   )
 }
 
-export const mountFullscreenTheaterHarness = (enabled = true) => {
+export const mountFullscreenTheaterHarness = (options: boolean | { enabled?: boolean, signedIn?: boolean, withControls?: boolean } = true) => {
+  const { enabled = true, signedIn = false, withControls = false } = typeof options === 'boolean' ? { enabled: options } : options
   const app = document.getElementById('app')
   if (app) app.hidden = true
   document.querySelector('[data-fullscreen-view-host]')?.remove()
   const host = document.createElement('div')
   host.setAttribute('data-fullscreen-view-host', '')
   document.body.prepend(host)
-  const client = createOfflineClient()
-  render(<TheaterHarness client={client} initialEnabled={enabled} />, host)
+  const client = createOfflineClient(signedIn)
+  render(<TheaterHarness client={client} initialEnabled={enabled} withControls={withControls} />, host)
   return { updateSettings }
 }
 

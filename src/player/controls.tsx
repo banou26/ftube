@@ -340,6 +340,7 @@ const style = css`
   }
 
   .preview-frame {
+    box-sizing: content-box;
     margin: 0 auto;
     border: 2px solid #ffffff;
     border-radius: 0.4rem;
@@ -2099,18 +2100,6 @@ export const PlayerControls = (
   )
   const showHeatmap = Boolean(heatmapGeometry && !filmstrip && (scrubbing || (visible && desktopHover)))
 
-  useLayoutEffect(() => {
-    if (!hover || filmstrip) return
-    const nextRail = railRef.current?.clientWidth ?? 0
-    const nextPlayer = video.clientHeight || controlsRef.current?.parentElement?.clientHeight || 0
-    const nextPreview = previewRef.current?.offsetWidth ?? 0
-    setPreviewMetrics(current => (
-      current.railWidth === nextRail && current.playerHeight === nextPlayer && current.previewWidth === nextPreview
-        ? current
-        : { railWidth: nextRail, playerHeight: nextPlayer, previewWidth: nextPreview }
-    ))
-  }, [hover, filmstrip, frame?.width, frame?.height, hoverChapter?.title, showHeatmap, visible, video])
-
   const previewLayout = hover && !filmstrip
     ? layoutSeekPreview({
       ratio: hover.ratio,
@@ -2122,6 +2111,18 @@ export const PlayerControls = (
       previewWidth: previewMetrics.previewWidth,
     })
     : undefined
+
+  useLayoutEffect(() => {
+    if (!hover || filmstrip) return
+    const nextRail = railRef.current?.clientWidth ?? 0
+    const nextPlayer = video.clientHeight || controlsRef.current?.parentElement?.clientHeight || 0
+    const nextPreview = previewRef.current?.offsetWidth ?? 0
+    setPreviewMetrics(current => (
+      current.railWidth === nextRail && current.playerHeight === nextPlayer && current.previewWidth === nextPreview
+        ? current
+        : { railWidth: nextRail, playerHeight: nextPlayer, previewWidth: nextPreview }
+    ))
+  }, [hover, filmstrip, frame?.width, frame?.height, hoverChapter?.title, showHeatmap, visible, video, previewLayout?.frameWidth, previewLayout?.frameHeight])
 
   return (
     <div
@@ -2220,7 +2221,9 @@ export const PlayerControls = (
             <div
               ref={previewRef}
               className='preview'
-              style={{ left: previewLayout.clampedLeft !== undefined ? `${previewLayout.clampedLeft}px` : `${hover.ratio * 100}%` }}
+              style={previewLayout.clampedLeft !== undefined
+                ? { left: '0px', transform: `translateX(calc(${previewLayout.clampedLeft}px - 50%))` }
+                : { left: `${hover.ratio * 100}%`, transform: undefined }}
             >
               {frame && previewLayout.frameWidth && previewLayout.frameHeight
                 ? (

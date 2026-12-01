@@ -90,3 +90,44 @@ test('keeps seekbar preview thumbnails and chapter pill within mobile player bou
     await expect(withHeatmap.locator('.scrubber')).toHaveClass(/\bheatmap-visible\b/)
   }
 })
+
+test('clamps accurately on first hover, avoids right-half shrinking, and uses content-box frames', async ({ page }) => {
+  const noChapters = await mountMobilePlayer(page, 390, { chapters: [] })
+  const railBox = (await noChapters.locator('.rail').boundingBox())!
+
+  // First hover near the left edge must clamp flush to rail left instead of sticking at dead center from stale initial measurement
+  await page.mouse.move(railBox.x + railBox.width * 0.05, railBox.y + railBox.height / 2)
+  const preview = noChapters.locator('.preview')
+  const frame = noChapters.locator('.preview-frame')
+  await expect(preview).toBeVisible()
+  const firstLeftBox = (await preview.boundingBox())!
+  expect(firstLeftBox.x).toBeLessThanOrEqual(railBox.x + 2)
+
+  // Hovering near the right edge must flush to rail right without shrinking frame box
+  await page.mouse.move(railBox.x + railBox.width * 0.95, railBox.y + railBox.height / 2)
+  const rightBox = (await preview.boundingBox())!
+  expect(rightBox.x + rightBox.width).toBeGreaterThanOrEqual(railBox.x + railBox.width - 2)
+
+  // With long chapters, hovering on the right half must not shrink the chapter pill narrower than on the left half
+  const withChapters = await mountMobilePlayer(page, 390, { chapters: LONG_CHAPTERS })
+  const chRail = (await withChapters.locator('.rail').boundingBox())!
+  await page.mouse.move(chRail.x + chRail.width * 0.1, chRail.y + chRail.height / 2)
+  await expect(withChapters.locator('.preview')).toBeVisible()
+  const leftChapterWidth = (await withChapters.locator('.preview').boundingBox())!.width
+
+  await page.mouse.move(chRail.x + chRail.width * 0.9, chRail.y + chRail.height / 2)
+  const rightChapterWidth = (await withChapters.locator('.preview').boundingBox())!.width
+  expect(Math.abs(rightChapterWidth - leftChapterWidth)).toBeLessThanOrEqual(1)
+
+  // .preview-frame uses box-sizing: content-box so the 2px border adds 4px outside background painting area
+  const frameSizing = await frame.evaluate(el => ({
+    boxSizing: getComputedStyle(el).boxSizing,
+    clientWidth: el.clientWidth,
+    offsetWidth: (el as HTMLElement).offsetWidth,
+    clientHeight: el.clientHeight,
+    offsetHeight: (el as HTMLElement).offsetHeight,
+  }))
+  expect(frameSizing.boxSizing).toBe('content-box')
+  expect(frameSizing.offsetWidth).toBe(frameSizing.clientWidth + 4)
+  expect(frameSizing.offsetHeight).toBe(frameSizing.clientHeight + 4)
+})

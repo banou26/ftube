@@ -135,3 +135,61 @@ test('shows .fs-actions and CommentsPanel in fullscreen theater mode when enable
   await expect(player.locator('.fs-actions')).toHaveCount(0)
   await expect(commentsPanel).toHaveCount(0)
 })
+
+test('portals ShareDialog and NewPlaylistDialog out of PlayerFrame and stacks seekbar preview above .fs-actions', async ({ page }) => {
+  await page.route('https://i.ytimg.com/**', route =>
+    route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"/>' }))
+  await page.goto('/privacy')
+  await page.evaluate(async (path) => {
+    const mod = await import(path) as { mountFullscreenTheaterHarness: (opts: { enabled?: boolean, signedIn?: boolean, withControls?: boolean }) => void }
+    mod.mountFullscreenTheaterHarness({ enabled: true, signedIn: true, withControls: true })
+  }, HARNESS)
+
+  const player = page.locator('[data-fullscreen-theater-harness]')
+  await expect(player.locator('.fs-actions')).toBeVisible()
+
+  // Share dialog from FullscreenActions must portal to document.body outside PlayerFrame's stacking context
+  await player.locator('.fs-actions').getByRole('button', { name: 'Share', exact: true }).click()
+  const shareDialog = page.getByRole('dialog', { name: 'Share' })
+  await expect(shareDialog).toBeVisible()
+  expect(await shareDialog.evaluate(el => !el.closest('[data-player-frame]') && el.parentElement?.parentElement === document.body)).toBe(true)
+  await shareDialog.getByRole('button', { name: 'Close' }).click()
+  await expect(shareDialog).toHaveCount(0)
+
+  // Save -> Create new playlist must portal NewPlaylistDialog to document.body outside PlayerFrame's stacking context
+  await player.locator('.fs-actions').getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Create new playlist' }).click()
+  const playlistDialog = page.getByRole('dialog', { name: 'New playlist' })
+  await expect(playlistDialog).toBeVisible()
+  expect(await playlistDialog.evaluate(el => !el.closest('[data-player-frame]') && el.parentElement?.parentElement === document.body)).toBe(true)
+  await playlistDialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(playlistDialog).toHaveCount(0)
+
+  // Hovering the right side of the seekbar keeps .preview above .fs-actions
+  const railBox = (await player.locator('.rail').boundingBox())!
+  await page.mouse.move(railBox.x + railBox.width * 0.92, railBox.y + railBox.height / 2)
+  await expect(player.locator('.preview')).toBeVisible()
+  const hitPreviewFirst = await player.evaluate((root) => {
+    const preview = root.querySelector('.preview') as HTMLElement
+    const actions = root.querySelector('.fs-actions') as HTMLElement
+    const pRect = preview.getBoundingClientRect()
+    const aRect = actions.getBoundingClientRect()
+    const left = Math.max(pRect.left, aRect.left)
+    const right = Math.min(pRect.right, aRect.right)
+    const top = Math.max(pRect.top, aRect.top)
+    const bottom = Math.min(pRect.bottom, aRect.bottom)
+    if (right <= left || bottom <= top) return { overlaps: false, onTop: true }
+    const cx = (left + right) / 2
+    const cy = (top + bottom) / 2
+    preview.style.pointerEvents = 'auto'
+    const topEl = document.elementFromPoint(cx, cy)
+    preview.style.pointerEvents = ''
+    return {
+      overlaps: true,
+      onTop: preview.contains(topEl),
+      fsActionsZ: getComputedStyle(actions).zIndex,
+    }
+  })
+  expect(hitPreviewFirst.overlaps).toBe(true)
+  expect(hitPreviewFirst.onTop).toBe(true)
+})

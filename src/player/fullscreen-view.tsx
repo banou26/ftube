@@ -1,5 +1,6 @@
 import { css } from '@emotion/react'
 import { ChevronDown, ChevronUp, Forward, ListPlus, MessageSquareText, X } from 'lucide-react'
+import { createPortal } from 'preact/compat'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
 import type { Frame, FrameDetails } from './player-frame'
@@ -92,7 +93,7 @@ const style = css`
     position: absolute;
     right: 1.2rem;
     bottom: 8rem;
-    z-index: 2;
+    z-index: 1;
     display: flex;
     align-items: center;
     padding: 0.4rem;
@@ -301,7 +302,12 @@ export const FullscreenActions = ({ shown, settings }: { shown: boolean, setting
   return (
     <div css={style} className={[shown && 'fs-shown', settings && 'fs-settings'].filter(Boolean).join(' ') || undefined}>
       <ActionPill details={details} aside={aside} setAside={setAside} onShare={() => setSharing(true)} />
-      {sharing ? <ShareDialog videoId={details.videoId} title={details.title} list={details.list} onClose={() => setSharing(false)} /> : undefined}
+      {sharing
+        ? createPortal(
+          <ShareDialog videoId={details.videoId} title={details.title} list={details.list} onClose={() => setSharing(false)} />,
+          getFullscreenElement() ?? document.body,
+        )
+        : undefined}
     </div>
   )
 }
@@ -401,7 +407,12 @@ export const FullscreenView = ({ shown, settings }: { shown: boolean, settings: 
           </div>
         )
         : undefined}
-      {sharing ? <ShareDialog videoId={details.videoId} title={details.title} list={details.list} onClose={() => setSharing(false)} /> : undefined}
+      {sharing
+        ? createPortal(
+          <ShareDialog videoId={details.videoId} title={details.title} list={details.list} onClose={() => setSharing(false)} />,
+          getFullscreenElement() ?? document.body,
+        )
+        : undefined}
     </div>
   )
 }

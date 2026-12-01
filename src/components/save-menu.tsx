@@ -3,12 +3,14 @@ import type { VNode } from 'preact'
 import { css } from '@emotion/react'
 import { ListPlus, Plus, Square, SquareCheck } from 'lucide-react'
 import { cloneElement } from 'preact'
+import { createPortal } from 'preact/compat'
 import { useEffect, useState } from 'preact/hooks'
 import { useMutation, useQuery } from 'urql'
 
 import type { PlaylistPrivacy, SavePlaylistsQuery } from '../generated/graphql'
 
 import { gql } from '../generated'
+import { getFullscreenElement } from '../player/fullscreen'
 import { useSession } from '../session'
 import { DataFailure, lineFor, MenuDataFailure } from './data-failure'
 import { privacyIcon, WATCH_LATER_ID } from './playlist'
@@ -598,7 +600,7 @@ export const SaveMenu = (
       </Menu>
       {/* rendered outside the panel so the dialog's own focus trap owns the page alone */}
       {state.creating
-        ? (
+        ? createPortal(
           <NewPlaylistDialog
             name={state.name}
             privacy={state.privacy}
@@ -607,7 +609,8 @@ export const SaveMenu = (
             onPrivacy={state.onPrivacy}
             onCreate={state.onCreate}
             onClose={() => state.setCreating(false)}
-          />
+          />,
+          getFullscreenElement() ?? document.body,
         )
         : undefined}
     </>
