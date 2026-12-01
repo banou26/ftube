@@ -1260,7 +1260,7 @@ type Mutation {
   closeLiveChat(videoId: ID!): Boolean!
   replyToComment(actionsToken: String!, text: String!): Boolean!
   rateComment(actionsToken: String!, status: LikeStatus!): Comment!
-  ratePost(actionsToken: String!, status: LikeStatus!): Post!
+  ratePost(actionsToken: String!, status: LikeStatus!, currentStatus: LikeStatus): Post!
   # Resolves to the notification id so the cache can mark just that row read.
   markNotificationRead(id: ID!): ID!
   # Resolves to the dismissed notification ids so the cache can drop them and refresh the badge.

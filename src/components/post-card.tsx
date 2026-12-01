@@ -58,8 +58,8 @@ export type PostCardData = {
 
 // Keep selection minimal (`{ id likeStatus }`): returning `text` would overwrite or require re-sending it under non-null cache rules.
 const RATE_POST = gql(`
-  mutation RatePost($actionsToken: String!, $status: LikeStatus!) {
-    ratePost(actionsToken: $actionsToken, status: $status) {
+  mutation RatePost($actionsToken: String!, $status: LikeStatus!, $currentStatus: LikeStatus) {
+    ratePost(actionsToken: $actionsToken, status: $status, currentStatus: $currentStatus) {
       id
       likeStatus
     }
@@ -318,7 +318,7 @@ const PostActions = ({ post }: { post: PostCardData }) => {
     if (!token) return
     const next: LikeStatus = effectiveStatus === target ? 'INDIFFERENT' : target
     setOptimisticStatus(next)
-    void ratePost({ actionsToken: token, status: next }).then((result) => {
+    void ratePost({ actionsToken: token, status: next, currentStatus: effectiveStatus }).then((result) => {
       if (result.error) {
         setOptimisticStatus(undefined)
         showToast(lineFor(result.error))

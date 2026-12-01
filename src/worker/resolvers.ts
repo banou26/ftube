@@ -101,7 +101,8 @@ export const resolvers = {
     closeLiveChat: (_, { videoId }, context) => context.source.closeLiveChat(videoId),
     replyToComment: (_, { actionsToken, text }, context) => context.source.replyToComment(actionsToken, text),
     rateComment: (_, { actionsToken, status }, context) => context.source.rateComment(actionsToken, status),
-    ratePost: (_, { actionsToken, status }, context) => context.source.ratePost(actionsToken, status),
+    ratePost: (_, { actionsToken, status, currentStatus }, context) =>
+      context.source.ratePost(actionsToken, status, currentStatus ?? undefined),
     setSubscribed: (_, { channelId, subscribed }, context) => context.source.setSubscribed(channelId, subscribed),
     setNotificationLevel: (_, { channelId, level }, context) => context.source.setNotificationLevel(channelId, level),
     addToPlaylist: (_, { playlistId, videoIds }, context) => context.source.addToPlaylist(playlistId, videoIds),

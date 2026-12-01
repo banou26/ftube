@@ -948,7 +948,7 @@ export type Source = {
   closeLiveChat(videoId: string): Promise<boolean>
   replyToComment(actionsToken: string, text: string): Promise<boolean>
   rateComment(actionsToken: string, status: SourceLikeStatus): Promise<SourceComment>
-  ratePost(actionsToken: string, status: SourceLikeStatus): Promise<SourcePost>
+  ratePost(actionsToken: string, status: SourceLikeStatus, currentStatus?: SourceLikeStatus): Promise<SourcePost>
   setSubscribed(channelId: string, subscribed: boolean): Promise<SourceChannel>
   setNotificationLevel(channelId: string, level: SourceNotificationLevel): Promise<SourceChannel>
   addToPlaylist(playlistId: string, videoIds: string[]): Promise<SourcePlaylist>

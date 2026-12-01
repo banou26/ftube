@@ -504,4 +504,103 @@ describe('createYoutubeSource community & ratePost (APP-865)', () => {
     expect(scanned.get('UgkxMembers1')).toBe('Members only')
     expect(scanned.has('UgkxPublic')).toBe(false)
   })
+
+  it('rates and unrates posts after an engine restart and after eviction past ACTION_LIMIT (APP-1206)', async () => {
+    const makePostClient = (postsCount = 1) => {
+      const calls: { endpoint: string, args: unknown }[] = []
+      const rawPosts = Array.from({ length: postsCount }, (_, idx) => ({
+        backstagePostThreadRenderer: {
+          post: {
+            backstagePostRenderer: {
+              postId: `UgkxOldPost_${idx}`,
+              authorText: { simpleText: 'Host' },
+              authorEndpoint: { browseEndpoint: { browseId: 'UCHost' } },
+              contentText: { simpleText: `Post ${idx}` },
+              actionButtons: {
+                commentActionButtonsRenderer: {
+                  likeButton: {
+                    toggleButtonRenderer: {
+                      defaultServiceEndpoint: { performCommentActionEndpoint: { action: `LIKE_${idx}` } },
+                      toggledServiceEndpoint: { performCommentActionEndpoint: { action: `UNLIKE_${idx}` } },
+                    },
+                  },
+                  dislikeButton: {
+                    toggleButtonRenderer: {
+                      defaultServiceEndpoint: { performCommentActionEndpoint: { action: `DISLIKE_${idx}` } },
+                      toggledServiceEndpoint: { performCommentActionEndpoint: { action: `UNDISLIKE_${idx}` } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      }))
+      const client = {
+        session: { logged_in: true },
+        resolveURL: async () => ({ payload: { browseId: 'FEcommunity_page', params: 'pHost' } }),
+        actions: {
+          execute: async (endpoint: string, args: unknown) => {
+            calls.push({ endpoint, args })
+            if (endpoint === '/browse') {
+              return {
+                data: {
+                  contents: {
+                    twoColumnBrowseResultsRenderer: {
+                      tabs: [{
+                        tabRenderer: {
+                          selected: true,
+                          content: {
+                            sectionListRenderer: {
+                              contents: [{ itemSectionRenderer: { contents: rawPosts } }],
+                            },
+                          },
+                        },
+                      }],
+                    },
+                  },
+                },
+              }
+            }
+            return {}
+          },
+        },
+      }
+      return {
+        calls,
+        source: createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client as never }),
+      }
+    }
+
+    // Engine 1 issues tokens (including more than ACTION_LIMIT=256 in one engine, evicting earlier entries)
+    const firstEngine = makePostClient(270)
+    const page1 = await firstEngine.source.channelCommunity('@host')
+    const evictedToken = page1.posts.items[0]!.actionsToken!
+    await expect(firstEngine.source.ratePost(evictedToken, 'LIKE')).resolves.toMatchObject({ id: 'UgkxOldPost_0', likeStatus: 'LIKE' })
+
+    // Engine 2 simulates a restart where no in-memory post entries exist from Engine 1
+    const restarted = makePostClient(1)
+    await expect(restarted.source.ratePost(evictedToken, 'LIKE')).resolves.toMatchObject({ id: 'UgkxOldPost_0', likeStatus: 'LIKE' })
+    await expect(restarted.source.ratePost(evictedToken, 'INDIFFERENT')).resolves.toMatchObject({ id: 'UgkxOldPost_0', likeStatus: 'INDIFFERENT' })
+    await expect(restarted.source.ratePost(evictedToken, 'DISLIKE')).resolves.toMatchObject({ id: 'UgkxOldPost_0', likeStatus: 'DISLIKE' })
+
+    // Even immediately after another restart while currently DISLIKE, passing currentStatus selects UNDISLIKE over UNLIKE
+    const restartedAgain = makePostClient(1)
+    await expect(
+      (restartedAgain.source.ratePost as (token: string, status: 'LIKE' | 'DISLIKE' | 'INDIFFERENT', currentStatus?: 'LIKE' | 'DISLIKE' | 'INDIFFERENT') => Promise<{ id: string, likeStatus?: string }>)(
+        evictedToken,
+        'INDIFFERENT',
+        'DISLIKE',
+      ),
+    ).resolves.toMatchObject({ id: 'UgkxOldPost_0', likeStatus: 'INDIFFERENT' })
+
+    expect(restarted.calls.map(c => c.args)).toEqual([
+      { actions: ['LIKE_0'] },
+      { actions: ['UNLIKE_0'] },
+      { actions: ['DISLIKE_0'] },
+    ])
+    expect(restartedAgain.calls.map(c => c.args)).toEqual([
+      { actions: ['UNDISLIKE_0'] },
+    ])
+  })
 })

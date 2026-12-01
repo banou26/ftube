@@ -939,8 +939,14 @@ describe('youtube comment actions the engine no longer holds', () => {
     const token = (await postSource('post-a').source.communityPosts('UC1')).items[0]!.actionsToken!
     const { client, source } = postSource('post-b')
     expect((await source.communityPosts('UC1')).items[0]?.id).toBe('post-b')
-    await expect(source.ratePost(token, 'LIKE')).rejects.toThrow('no longer available')
-    expect(client.payloads).toEqual([])
+    await expect(source.ratePost(token, 'LIKE')).resolves.toMatchObject({ id: 'post-a', likeStatus: 'LIKE' })
+    expect(client.payloads).toEqual([{ endpoint: '/comment/perform_comment_action', args: { actions: ['LIKE_post-a'] } }])
+
+    const untailed = token.split('|')[0]!
+    for (const bad of [untailed, 'youtube:post:99999', `${token}|extra`, token.replace('LIKE_post-a', 'LIKE|bad')]) {
+      await expect(source.ratePost(bad, 'LIKE')).rejects.toThrow('no longer available')
+    }
+    expect(client.payloads).toHaveLength(1)
   })
 
   it('keeps comment and post writes out of replays though comment tokens rebuild', () => {

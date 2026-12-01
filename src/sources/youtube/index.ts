@@ -318,6 +318,42 @@ const rebuiltActions = (token: string) => {
   return { id, actions }
 }
 
+const TAILED_POST_ACTIONS = /^youtube:post:[a-z0-9]*\.\d+\|([\w.-]+)\|([\w%+/=.-]*)\|([\w%+/=.-]*)\|([\w%+/=.-]*)\|([\w%+/=.-]*)(?:\|(LIKE|DISLIKE|INDIFFERENT|))?$/
+
+const postActionField = (value: string | undefined) => {
+  if (!value) return ''
+  return ACTION_PARAMS.test(value) ? value : undefined
+}
+
+const postActionsTail = (postId: string, actions: PostActionTokens, status?: SourceLikeStatus) => {
+  const fields = [
+    postActionField(actions.like),
+    postActionField(actions.unlike),
+    postActionField(actions.dislike),
+    postActionField(actions.undislike),
+  ]
+  return ACTION_ID.test(postId) && fields.every((field) => field !== undefined)
+    ? [postId, ...fields, status ?? ''].join('|')
+    : undefined
+}
+
+const rebuiltPostActions = (token: string): ActionEntry<PostActionTokens> | undefined => {
+  const match = TAILED_POST_ACTIONS.exec(token)
+  if (!match) return undefined
+  const [, id, like, unlike, dislike, undislike, status] = match
+  if (!id || (!like && !unlike && !dislike && !undislike)) return undefined
+  return {
+    id,
+    actions: {
+      ...(like ? { like } : {}),
+      ...(unlike ? { unlike } : {}),
+      ...(dislike ? { dislike } : {}),
+      ...(undislike ? { undislike } : {}),
+    },
+    status: status ? status as SourceLikeStatus : undefined,
+  }
+}
+
 // Comments keeps its next page private: getContinuation() calls the ContinuationItem in the page's body slot.
 const pageContinuation = (comments: CommentsFeed) => {
   for (const node of comments.page?.on_response_received_endpoints?.[1]?.contents ?? []) {
@@ -677,8 +713,14 @@ const createActionRegistry = <T>(prefix: string, expiredMessage: string, reopen?
     const entry = entries.get(token)
     if (!entry) {
       const reopened = reopen?.(token)
-      if (reopened) return reopened
-      throw new Error(expiredMessage)
+      if (!reopened) throw new Error(expiredMessage)
+      entries.set(token, reopened)
+      while (entries.size > ACTION_LIMIT) {
+        const oldest = entries.keys().next().value
+        if (oldest === undefined) break
+        entries.delete(oldest)
+      }
+      return reopened
     }
     entries.delete(token)
     entries.set(token, entry)
@@ -1063,6 +1105,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
   const postActions = createActionRegistry<PostActionTokens>(
     'youtube:post',
     'youtube: this post is no longer available, reload the page and try again',
+    rebuiltPostActions,
   )
   const notificationContinuations = createContinuations<SourceNotificationPage>()
   const liveChatContinuations = createContinuations<SourceLiveChatPage>()
@@ -1621,7 +1664,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     if (!actions) return post
     return {
       ...post,
-      actionsToken: postActions.register(post.id, actions, post.likeStatus),
+      actionsToken: postActions.register(post.id, actions, post.likeStatus, postActionsTail(post.id, actions, post.likeStatus)),
     }
   }
 
@@ -2596,15 +2639,16 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
         isDisliked: status === 'DISLIKE' ? true : undefined,
       }
     },
-    ratePost: async (token, status) => {
+    ratePost: async (token, status, currentStatus) => {
       const active = await client
       requireSignIn(active, 'rate a post')
       const entry = postActions.resolve(token)
+      const prior = currentStatus ?? entry.status
       const action = status === 'LIKE'
         ? entry.actions.like
         : status === 'DISLIKE'
           ? entry.actions.dislike
-          : entry.status === 'DISLIKE'
+          : prior === 'DISLIKE'
             ? (entry.actions.undislike ?? entry.actions.unlike)
             : (entry.actions.unlike ?? entry.actions.undislike)
       if (!action) throw new Error('youtube: this post cannot be rated')
