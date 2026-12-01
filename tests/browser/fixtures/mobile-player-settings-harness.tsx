@@ -50,53 +50,66 @@ const Harness = () => {
   }
 
   return (
-    <div
-      data-mobile-player-settings-harness=''
-      data-player-root=''
-      style={{
-        position: 'relative',
-        width: `${playerWidth}px`,
-        height: `${playerHeight}px`,
-        background: '#000',
-        containerType: 'inline-size',
-        containerName: 'player',
-      }}
-    >
-      <video ref={videoRef} width={playerWidth} height={playerHeight} muted playsInline style={{ width: '100%', height: '100%', display: 'block' }} />
-      {video
-        ? (
-          <PlayerControls
-            video={video}
-            player={undefined}
-            state={state}
-            heights={[2160, 1080, 720, 480]}
-            storyboards={STORYBOARDS}
-            quality={quality}
-            onQuality={setQuality}
-            hasDrc
-            stableVolume={stableVolume}
-            onStableVolume={(value: boolean) => updateSettings({ stableVolume: value })}
-            ambientMode={ambientMode}
-            onAmbientMode={() => updateSettings({ ambientMode: !ambientMode })}
-            annotations={annotations}
-            onAnnotations={() => updateSettings({ annotations: !annotations })}
-            timedComments={timedComments}
-            onTimedComments={() => updateSettings({ timedComments: !timedComments })}
-            captionTracks={CAPTIONS}
-            caption={undefined}
-            onCaption={() => {}}
-            onToggleCaption={() => {}}
-            theater='default'
-            onTheater={() => {}}
-            onNext={() => {}}
-            autoplay={autoplay}
-            onAutoplay={(value: boolean) => updateSettings({ autoplay: value })}
-            onPlaybackRateChange={setPlaybackRate}
-            visible
-          />
-        )
-        : undefined}
-    </div>
+    <>
+      <div
+        data-mobile-player-settings-harness=''
+        data-player-root=''
+        style={{
+          position: 'relative',
+          width: `${playerWidth}px`,
+          height: `${playerHeight}px`,
+          background: '#000',
+          containerType: 'inline-size',
+          containerName: 'player',
+        }}
+      >
+        <video ref={videoRef} width={playerWidth} height={playerHeight} muted playsInline style={{ width: '100%', height: '100%', display: 'block' }} />
+        {video
+          ? (
+            <PlayerControls
+              video={video}
+              player={undefined}
+              state={state}
+              heights={[2160, 1080, 720, 480]}
+              storyboards={STORYBOARDS}
+              quality={quality}
+              onQuality={setQuality}
+              hasDrc
+              stableVolume={stableVolume}
+              onStableVolume={(value: boolean) => updateSettings({ stableVolume: value })}
+              ambientMode={ambientMode}
+              onAmbientMode={() => updateSettings({ ambientMode: !ambientMode })}
+              annotations={annotations}
+              onAnnotations={() => updateSettings({ annotations: !annotations })}
+              timedComments={timedComments}
+              onTimedComments={() => updateSettings({ timedComments: !timedComments })}
+              captionTracks={CAPTIONS}
+              caption={undefined}
+              onCaption={() => {}}
+              onToggleCaption={() => {}}
+              theater='default'
+              onTheater={() => {}}
+              onNext={() => {}}
+              autoplay={autoplay}
+              onAutoplay={(value: boolean) => updateSettings({ autoplay: value })}
+              onPlaybackRateChange={setPlaybackRate}
+              visible
+            />
+          )
+          : undefined}
+      </div>
+      <button
+        type='button'
+        data-underlying-target=''
+        onClick={() => {
+          const w = window as unknown as { __backdropLeakedClicks?: number }
+          w.__backdropLeakedClicks = (w.__backdropLeakedClicks ?? 0) + 1
+        }}
+        style={{ display: 'block', width: '120px', height: '48px', margin: '16px 0 0 8px' }}
+      >
+        Behind backdrop
+      </button>
+    </>
   )
 }
 

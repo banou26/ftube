@@ -953,26 +953,28 @@ const mobileSheetOverlayStyle = css`
     inset: 0;
     z-index: var(--z-popup, 2200);
     background: rgba(0, 0, 0, 0.55);
+    touch-action: none;
   }
 
   .sheet-panel {
     position: fixed;
-    left: 0.8rem;
-    right: 0.8rem;
+    left: max(0.8rem, env(safe-area-inset-left));
+    right: max(0.8rem, env(safe-area-inset-right));
     bottom: max(0.8rem, env(safe-area-inset-bottom));
-    max-height: min(72dvh, 52rem);
+    max-height: min(72dvh, calc(100dvh - var(--fkn-inset-top, 0px) - 2.4rem), 52rem);
     overflow-y: auto;
     overscroll-behavior: contain;
     z-index: calc(var(--z-popup, 2200) + 1);
     display: flex;
     flex-direction: column;
-    padding: 0.6rem 0 calc(1rem + env(safe-area-inset-bottom));
+    padding: 0.6rem 0 1rem;
     border-radius: 1.6rem;
     border: 1px solid rgba(255, 255, 255, 0.1);
     --bg-menu: #212121;
     --text-primary: #ffffff;
     --text-secondary: rgba(255, 255, 255, 0.72);
     --bg-hover: rgba(255, 255, 255, 0.1);
+    --bg-hover-strong: rgba(255, 255, 255, 0.16);
     --border-subtle: rgba(255, 255, 255, 0.12);
     background: var(--bg-menu);
     color: var(--text-primary);
@@ -1049,6 +1051,8 @@ const mobileSheetOverlayStyle = css`
   }
 
   .sheet-speed-picker {
+    display: flex;
+    justify-content: center;
     padding: 1.6rem;
   }
 `
@@ -1169,6 +1173,7 @@ export const PlayerControls = (
   } | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const menuPanelRef = useRef<HTMLDivElement>(null)
+  const sheetPanelRef = useRef<HTMLDivElement>(null)
   const menuTriggerRef = useRef<HTMLButtonElement>(null)
   const [fullscreen, setFullscreen] = useState(false)
   const [viewportWidth, setViewportWidth] = useState(() => {
@@ -1210,13 +1215,32 @@ export const PlayerControls = (
 
   useEffect(() => {
     if (!mobileSheet || !menuOpen || fullscreen) return
-    const docEl = video.ownerDocument.documentElement
-    const previous = docEl.style.overflow
+    const doc = video.ownerDocument
+    const docEl = doc.documentElement
+    const body = doc.body
+    const previousDocOverflow = docEl.style.overflow
+    const previousBodyOverflow = body?.style.overflow ?? ''
     docEl.style.overflow = 'hidden'
+    if (body) body.style.overflow = 'hidden'
     return () => {
-      docEl.style.overflow = previous
+      docEl.style.overflow = previousDocOverflow
+      if (body) body.style.overflow = previousBodyOverflow
     }
   }, [mobileSheet, menuOpen, fullscreen, video])
+
+  useEffect(() => {
+    if (!mobileSheet || !menuOpen) return
+    const doc = video.ownerDocument
+    const frame = requestAnimationFrame(() => {
+      const sheetPanel = sheetPanelRef.current
+      if (!sheetPanel || sheetPanel.contains(doc.activeElement)) return
+      const firstFocusable = sheetPanel.querySelector<HTMLElement>(
+        '.sheet-back, [role^="menuitem"], button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
+      )
+      ;(firstFocusable ?? sheetPanel).focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [mobileSheet, menuOpen, menu, video])
 
   useEffect(() => {
     onFilmstripChange?.(filmstrip)
@@ -1785,7 +1809,6 @@ export const PlayerControls = (
 
   const describeSettingsPanel = (): {
     label: string
-    title?: string
     onBack?: () => void
     desktopBackRow?: boolean
     extraClass?: string
@@ -2034,28 +2057,50 @@ export const PlayerControls = (
 
     if (mobileSheet) {
       const targetDoc = video.ownerDocument
-      const portalRoot = targetDoc === document
-        ? (getFullscreenElement(targetDoc) ?? targetDoc.body)
-        : (targetDoc.fullscreenElement ?? targetDoc.body)
+      const portalRoot = getFullscreenElement(targetDoc) ?? targetDoc.body
       if (!portalRoot) return undefined
+      const onSheetKeyDown = (event: KeyboardEvent) => {
+        if (event.key === 'Tab') {
+          const sheetPanel = sheetPanelRef.current
+          if (!sheetPanel) return
+          const focusable = Array.from(sheetPanel.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
+          )).filter(el => el.offsetParent !== null)
+          if (focusable.length === 0) {
+            event.preventDefault()
+            sheetPanel.focus()
+            return
+          }
+          const currentIndex = focusable.indexOf(targetDoc.activeElement as HTMLElement)
+          const nextIndex = event.shiftKey
+            ? (currentIndex <= 0 ? focusable.length - 1 : currentIndex - 1)
+            : (currentIndex === -1 || currentIndex >= focusable.length - 1 ? 0 : currentIndex + 1)
+          event.preventDefault()
+          focusable[nextIndex]?.focus()
+          return
+        }
+        panel.onKeyDown?.(event)
+      }
       return createPortal(
-        <div css={mobileSheetOverlayStyle}>
+        <div ref={menuPanelRef} css={mobileSheetOverlayStyle}>
           <div
             className='sheet-backdrop'
             data-player-settings-sheet-backdrop='true'
+            onPointerDown={(event: PointerEvent) => event.stopPropagation()}
             onClick={(event: MouseEvent) => {
               event.stopPropagation()
               closeMenu()
             }}
           />
           <div
-            ref={menuPanelRef}
+            ref={sheetPanelRef}
             className='sheet-panel'
             role='menu'
             aria-label={panel.label}
             data-player-settings-sheet='true'
             tabIndex={-1}
-            onKeyDown={panel.onKeyDown}
+            onKeyDown={onSheetKeyDown}
+            onPointerDown={(event: PointerEvent) => event.stopPropagation()}
             onClick={(event: MouseEvent) => event.stopPropagation()}
           >
             <div className='sheet-handle' aria-hidden='true' />

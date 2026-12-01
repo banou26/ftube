@@ -42,28 +42,41 @@ test('renders player settings as a bottom sheet on phone viewports and as a popu
   expect(box.y + box.height).toBeLessThanOrEqual(844)
   expect(box.width).toBeGreaterThan(340)
 
+  // Verify modal focus moved inside the sheet and Tab stays trapped within it.
+  await expect.poll(() => page.evaluate(() => Boolean(document.querySelector('[data-player-settings-sheet="true"]')?.contains(document.activeElement)))).toBe(true)
+  await page.keyboard.press('Tab')
+  await expect.poll(() => page.evaluate(() => Boolean(document.querySelector('[data-player-settings-sheet="true"]')?.contains(document.activeElement)))).toBe(true)
+
   // Navigate to Quality submenu, verify clean choices without duplicate ChevronLeft menuitem, and go back.
   await sheet.getByRole('menuitem', { name: /^Quality/ }).click()
   const qualitySheet = page.getByRole('menu', { name: 'Quality', exact: true })
   await expect(qualitySheet).toBeVisible()
   await expect(qualitySheet.getByRole('menuitem', { name: '1080p', exact: true })).toBeVisible()
+  await expect.poll(() => page.evaluate(() => Boolean(document.querySelector('[data-player-settings-sheet="true"]')?.contains(document.activeElement)))).toBe(true)
   await qualitySheet.getByRole('button', { name: 'Back to previous menu', exact: true }).click()
   await expect(page.getByRole('menu', { name: 'Player settings', exact: true })).toBeVisible()
+  await expect.poll(() => page.evaluate(() => Boolean(document.querySelector('[data-player-settings-sheet="true"]')?.contains(document.activeElement)))).toBe(true)
 
-  // Navigate to Playback speed submenu, then dismiss via backdrop click and confirm scroll overflow restores.
+  // Navigate to Playback speed submenu, click directly over the underlying target to confirm backdrop absorbs pointerdown/click, and confirm overflow restores.
   await page.getByRole('menu', { name: 'Player settings', exact: true }).getByRole('menuitem', { name: /^Playback speed/ }).click()
   await expect(page.getByRole('menu', { name: 'Playback speed', exact: true })).toBeVisible()
   await expect(page.getByRole('menu', { name: 'Playback speed', exact: true }).getByRole('slider', { name: 'Playback speed' })).toBeVisible()
-  await page.locator('[data-player-settings-sheet-backdrop="true"]').click({ position: { x: 20, y: 20 } })
+  const targetBox = (await page.locator('[data-underlying-target]').boundingBox())!
+  await page.locator('[data-player-settings-sheet-backdrop="true"]').click({
+    position: { x: targetBox.x + targetBox.width / 2, y: targetBox.y + targetBox.height / 2 },
+  })
   await expect(sheet).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => document.documentElement.style.overflow)).toBe('')
+  expect(await page.evaluate(() => (window as unknown as { __backdropLeakedClicks?: number }).__backdropLeakedClicks ?? 0)).toBe(0)
 
-  // Reopen and verify Escape dismisses the mobile sheet as well.
+  // Reopen and verify Escape dismisses the mobile sheet and restores focus to the Settings button.
   await host.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(sheet).toBeVisible()
+  await expect.poll(() => page.evaluate(() => Boolean(document.querySelector('[data-player-settings-sheet="true"]')?.contains(document.activeElement)))).toBe(true)
   await page.keyboard.press('Escape')
   await expect(sheet).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => document.documentElement.style.overflow)).toBe('')
+  await expect(host.getByRole('button', { name: 'Settings', exact: true })).toBeFocused()
 
   // Resize to desktop width and confirm Settings reverts to the existing anchored popup.
   await page.setViewportSize({ width: 1280, height: 800 })

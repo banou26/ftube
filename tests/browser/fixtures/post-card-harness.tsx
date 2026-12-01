@@ -2,10 +2,8 @@ import type { PostCardData } from '../../../src/components/post-card'
 
 import { render } from 'preact'
 import { Client, fetchExchange, Provider } from 'urql'
-import { Route } from 'wouter'
 
 import { PostCard } from '../../../src/components/post-card'
-import { ChannelPage } from '../../../src/routes/channel'
 
 const svgDataUrl = (fill: string, label: string) =>
   `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="${fill}"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" fill="#ffffff" font-size="48">${label}</text></svg>`)}`
@@ -84,14 +82,9 @@ export const mountPostCardHarness = (variant: 'single' | 'multi' | 'members' | '
   host.style.margin = '2.4rem auto'
   document.body.append(host)
 
-  // Keep ChannelPage's Emotion stylesheet reference reachable in CSS scope checks when testing `video`.
-  const channelReference = typeof ChannelPage === 'function' && typeof Route === 'function'
-
   render(
     <Provider value={client}>
-      <div data-channel-scope={channelReference ? 'true' : undefined}>
-        <PostCard post={post} readMore={false} />
-      </div>
+      <PostCard post={post} readMore={false} />
     </Provider>,
     host,
   )

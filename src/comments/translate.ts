@@ -190,10 +190,6 @@ export const formatCommentLanguageName = (code: string): string => {
   const lower = normalized.toLowerCase()
   const exact = COMMON_CAPTION_LANGUAGES.find(lang => lang.code.toLowerCase() === lower)
   if (exact) return exact.label
-  if (!lower.includes('-')) {
-    const baseMatch = COMMON_CAPTION_LANGUAGES.find(lang => lang.code.toLowerCase() === lower)
-    if (baseMatch) return baseMatch.label
-  }
   if (typeof Intl !== 'undefined' && typeof Intl.DisplayNames === 'function') {
     try {
       const display = new Intl.DisplayNames(['en'], { type: 'language' }).of(normalized)
@@ -206,7 +202,7 @@ export const formatCommentLanguageName = (code: string): string => {
 }
 
 const detectLatinLanguageMismatch = (cleaned: string, targetBase: string): boolean => {
-  const tokens = cleaned.toLowerCase().match(/\p{L}[\p{L}'’-]*/gu) ?? []
+  const tokens = cleaned.toLowerCase().replaceAll('’', "'").match(/\p{L}[\p{L}'-]*/gu) ?? []
   if (tokens.length < 2) return false
 
   const scores = new Map<string, number>()
@@ -230,9 +226,7 @@ const detectLatinLanguageMismatch = (cleaned: string, targetBase: string): boole
   }
 
   if (!bestLang || bestLang === targetBase) return false
-  if (bestScore >= 2 && bestScore > targetScore) return true
-  const bestHasDistinctiveChars = LATIN_MARKERS[bestLang]?.strongChars?.test(cleaned) ?? false
-  return bestHasDistinctiveChars && bestScore >= 2 && targetScore === 0
+  return bestScore >= 2 && bestScore > targetScore
 }
 
 /**
@@ -263,6 +257,7 @@ export const shouldOfferCommentTranslation = (text: string, targetLanguage: stri
   }
 
   if (expected === 'ja') {
+    if (kana === 0 && han >= 4) return true
     const other = totalLetters - (kana + han)
     return other >= 3 && other / totalLetters >= 0.35
   }
@@ -289,8 +284,10 @@ const translationCache = new Map<string, string>()
 const inFlightTranslations = new Map<string, Promise<string>>()
 const concurrencyWaiters: (() => void)[] = []
 let activeTranslations = 0
+let cacheEpoch = 0
 
-const releaseSlot = () => {
+const releaseSlot = (runEpoch: number) => {
+  if (runEpoch !== cacheEpoch) return
   const next = concurrencyWaiters.shift()
   if (next) {
     next()
@@ -302,7 +299,8 @@ const releaseSlot = () => {
 const cacheKey = (text: string, targetLanguage: string) =>
   `${normalizeLanguageCode(targetLanguage)?.toLowerCase() ?? targetLanguage.trim().toLowerCase()}\0${text}`
 
-const writeCache = (key: string, value: string) => {
+const writeCache = (key: string, value: string, runEpoch: number) => {
+  if (runEpoch !== cacheEpoch) return
   if (translationCache.has(key)) translationCache.delete(key)
   translationCache.set(key, value)
   if (translationCache.size > MAX_CACHE_ENTRIES) {
@@ -323,12 +321,13 @@ export const translateCommentCached = (
   const key = cacheKey(text, targetLanguage)
   const cached = translationCache.get(key)
   if (cached !== undefined) {
-    writeCache(key, cached)
+    writeCache(key, cached, cacheEpoch)
     return Promise.resolve(cached)
   }
   const existing = inFlightTranslations.get(key)
   if (existing) return existing
 
+  const runEpoch = cacheEpoch
   const run = async () => {
     if (activeTranslations < MAX_CONCURRENT_TRANSLATIONS) {
       activeTranslations += 1
@@ -338,12 +337,18 @@ export const translateCommentCached = (
       })
     }
     try {
-      const translated = await fetcher(text, targetLanguage)
-      writeCache(key, translated)
+      let call: Promise<string>
+      try {
+        call = Promise.resolve(fetcher(text, targetLanguage))
+      } catch (err) {
+        call = Promise.reject(err)
+      }
+      const translated = await call
+      writeCache(key, translated, runEpoch)
       return translated
     } finally {
-      inFlightTranslations.delete(key)
-      releaseSlot()
+      if (runEpoch === cacheEpoch) inFlightTranslations.delete(key)
+      releaseSlot(runEpoch)
     }
   }
 
@@ -354,8 +359,11 @@ export const translateCommentCached = (
 
 /** Clears cached and in-flight comment translations. Intended for tests. */
 export const clearCommentTranslationCache = () => {
+  cacheEpoch += 1
   translationCache.clear()
   inFlightTranslations.clear()
   activeTranslations = 0
-  concurrencyWaiters.length = 0
+  while (concurrencyWaiters.length > 0) {
+    concurrencyWaiters.shift()?.()
+  }
 }

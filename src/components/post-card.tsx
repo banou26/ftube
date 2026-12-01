@@ -207,6 +207,12 @@ const style = css`
     }
   }
 
+  @media (max-width: 420px) {
+    .post-video {
+      --compact-thumb-width: 11.2rem;
+    }
+  }
+
   .post-poll {
     display: flex;
     flex-direction: column;
@@ -581,8 +587,7 @@ export const PostCard = (
   const images = post.attachedImages && post.attachedImages.length > 1
     ? post.attachedImages
     : undefined
-  const standaloneImage = post.attachedImage
-    && (!post.attachedVideo || post.attachedImage !== post.attachedVideo.thumbnail)
+  const standaloneImage = !post.attachedVideo && post.attachedImage
     ? post.attachedImage
     : undefined
   const allImages = images ?? (standaloneImage ? [standaloneImage] : [])

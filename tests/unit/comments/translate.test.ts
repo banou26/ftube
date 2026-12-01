@@ -56,6 +56,7 @@ describe('shouldOfferCommentTranslation', () => {
     expect(shouldOfferCommentTranslation('Great track! Thanks for watching everyone', 'ja')).toBe(true)
     expect(shouldOfferCommentTranslation('また良い曲作りましたなAyase氏', 'ja')).toBe(false)
     expect(shouldOfferCommentTranslation('こんにちは世界', 'zh-TW')).toBe(true)
+    expect(shouldOfferCommentTranslation('这个视频太棒了非常喜欢', 'ja')).toBe(true)
   })
 
   it('detects common Latin-script languages cleanly while avoiding English false positives', () => {
@@ -111,6 +112,17 @@ describe('translateCommentCached', () => {
     await expect(translateCommentCached('失敗', 'en', flaky)).rejects.toThrow('temporary failure')
     await expect(translateCommentCached('失敗', 'en', flaky)).resolves.toBe('Recovered')
     expect(attempt).toBe(2)
+
+    // Synchronous fetcher throws also release in-flight state rather than poisoning retries.
+    let syncAttempt = 0
+    const syncFlaky = vi.fn(() => {
+      syncAttempt += 1
+      if (syncAttempt === 1) throw new Error('sync throw')
+      return Promise.resolve('Recovered sync')
+    })
+    await expect(translateCommentCached('同期失敗', 'en', syncFlaky)).rejects.toThrow('sync throw')
+    await expect(translateCommentCached('同期失敗', 'en', syncFlaky)).resolves.toBe('Recovered sync')
+    expect(syncAttempt).toBe(2)
   })
 
   it('bounds concurrent upstream translation requests to 3 and evicts oldest entries past 500', async () => {

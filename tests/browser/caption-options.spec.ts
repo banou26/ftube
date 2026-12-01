@@ -311,9 +311,9 @@ const menuFit = (page: Page) => page.evaluate(() => {
   }
 })
 
-test('at a phone\'s width the settings menus keep youtube.com\'s height inside the player', async ({ page }) => {
+test('on compact viewports the anchored settings popup keeps youtube.com\'s height inside the player, and phones use a bottom sheet', async ({ page }) => {
   test.setTimeout(240_000)
-  await page.setViewportSize({ width: 412, height: 860 })
+  await page.setViewportSize({ width: 650, height: 860 })
   await startPlayback(page)
   await page.locator('video').evaluate(video => (video as HTMLVideoElement).pause())
   await page.getByRole('button', { name: 'Settings' }).click()
@@ -326,4 +326,11 @@ test('at a phone\'s width the settings menus keep youtube.com\'s height inside t
   const subtitles = await menuFit(page)
   expect(subtitles.inside).toBe(true)
   expect(subtitles.rows).toBeGreaterThanOrEqual(2)
+
+  // Phone widths (<= 640px) use the modal bottom sheet instead of cramping inside 16:9 height.
+  await page.setViewportSize({ width: 412, height: 860 })
+  const sheet = page.locator('[data-player-settings-sheet="true"]')
+  await expect(sheet).toBeVisible()
+  const mobileSubtitles = await menuFit(page)
+  expect(mobileSubtitles.rows).toBeGreaterThanOrEqual(2)
 })

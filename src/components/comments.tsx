@@ -1202,8 +1202,11 @@ const TranslatableCommentBody = ({
   const activeTargetRef = useRef({ text, targetLanguage: translation.targetLanguage })
   const mountedRef = useRef(true)
 
-  useEffect(() => () => {
-    mountedRef.current = false
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
   }, [])
 
   useEffect(() => {
@@ -1294,39 +1297,27 @@ const TranslatableCommentBody = ({
       {showControl
         ? (
           <div className='translate-row'>
-            {mode === 'translated'
-              ? (
-                <>
-                  <button
-                    type='button'
-                    className='translate-toggle'
-                    data-comment-translate='translated'
-                    onClick={() => {
-                      setOptedOut(true)
-                      setMode('idle')
-                    }}
-                  >
-                    See original
-                  </button>
-                  <span className='translate-credit'>(Translated by Google)</span>
-                </>
-              )
-              : mode === 'loading'
-                ? (
-                  <button type='button' className='translate-toggle' data-comment-translate='loading' disabled>
-                    Translating…
-                  </button>
-                )
-                : (
-                  <button
-                    type='button'
-                    className='translate-toggle'
-                    data-comment-translate='idle'
-                    onClick={() => { void runTranslate(false) }}
-                  >
-                    {`Translate to ${translation.languageName}`}
-                  </button>
-                )}
+            <button
+              type='button'
+              className='translate-toggle'
+              data-comment-translate={mode}
+              disabled={mode === 'loading'}
+              onClick={() => {
+                if (mode === 'translated') {
+                  setOptedOut(true)
+                  setMode('idle')
+                  return
+                }
+                if (mode === 'idle') void runTranslate(false)
+              }}
+            >
+              {mode === 'translated'
+                ? 'See original'
+                : mode === 'loading'
+                  ? 'Translating…'
+                  : `Translate to ${translation.languageName}`}
+            </button>
+            {mode === 'translated' ? <span className='translate-credit'>(Translated by Google)</span> : undefined}
           </div>
         )
         : undefined}

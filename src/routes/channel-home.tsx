@@ -190,6 +190,14 @@ const style = css`
     overflow: hidden;
   }
 
+  .post-shelf .post-avatar-link {
+    display: none;
+  }
+
+  .post-shelf .post-content {
+    display: contents;
+  }
+
   .post-shelf .post-head {
     grid-column: 1 / -1;
     gap: 1.2rem;
@@ -214,11 +222,17 @@ const style = css`
     overflow: hidden;
   }
 
-  .post-shelf .post-image {
+  .post-shelf .post-image-btn {
     grid-area: 2 / 2;
     width: 11.6rem;
     height: 11.6rem;
     margin-top: 1.2rem;
+  }
+
+  .post-shelf .post-image {
+    width: 100%;
+    height: 100%;
+    margin-top: 0;
     object-fit: cover;
   }
 

@@ -1494,7 +1494,10 @@ const VideoPlayer = (
       const video = videoRef.current
       if (!video || event.defaultPrevented || isTypingTarget(event.target)) return
       // a modal sheet over the player, the docked Short's Share among them, keeps its keys
-      if ((event.target as Element | null)?.closest?.('[role="dialog"][aria-modal="true"]')) return
+      if (
+        (event.target as Element | null)?.closest?.('[role="dialog"][aria-modal="true"], [data-player-settings-sheet="true"]')
+        || document.querySelector('[data-player-settings-sheet="true"]')
+      ) return
       const actions = latest.current
       if (actions.shortcuts || actions.timesUp) return
       const key = event.key

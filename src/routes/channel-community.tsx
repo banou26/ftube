@@ -41,12 +41,13 @@ const CHANNEL_COMMUNITY_QUERY = gql(`
           attachedVideo {
             id
             title
+            descriptionSnippet
             thumbnail
             thumbnailSrcset
             durationSeconds
             viewCount
             publishedText
-            channel { id name }
+            channel { id name isVerified isVerifiedArtist }
           }
           poll {
             totalVotesText

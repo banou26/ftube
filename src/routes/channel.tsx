@@ -59,12 +59,13 @@ const COMMUNITY_POSTS_QUERY = gql(`
         attachedVideo {
           id
           title
+          descriptionSnippet
           thumbnail
           thumbnailSrcset
           durationSeconds
           viewCount
           publishedText
-          channel { id name }
+          channel { id name isVerified isVerifiedArtist }
         }
         poll {
           totalVotesText
@@ -233,12 +234,13 @@ const CHANNEL_VIEW_QUERY = gql(`
             attachedVideo {
               id
               title
+              descriptionSnippet
               thumbnail
               thumbnailSrcset
               durationSeconds
               viewCount
               publishedText
-              channel { id name }
+              channel { id name isVerified isVerifiedArtist }
             }
             poll {
               totalVotesText
@@ -273,12 +275,13 @@ const CHANNEL_VIEW_QUERY = gql(`
           attachedVideo {
             id
             title
+            descriptionSnippet
             thumbnail
             thumbnailSrcset
             durationSeconds
             viewCount
             publishedText
-            channel { id name }
+            channel { id name isVerified isVerifiedArtist }
           }
           poll {
             totalVotesText

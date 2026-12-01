@@ -2483,7 +2483,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
       try {
         return await runTranslate(trimmed)
       } catch (firstError) {
-        const stripped = trimmed.replace(/[^\p{L}\p{N}\p{P}\p{Z}\n]/gu, '').trim()
+        const stripped = trimmed.replace(/[^\p{L}\p{M}\p{N}\p{P}\p{Z}\n]/gu, '').trim()
         if (stripped && stripped !== trimmed) {
           return runTranslate(stripped)
         }
