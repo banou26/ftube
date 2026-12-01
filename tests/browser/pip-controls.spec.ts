@@ -1267,7 +1267,7 @@ test('Share in Shorts Document PiP opens the Shorts share sheet in the PiP windo
   await expect(sheet).toBeVisible()
   expect(await pipTitle()).toBe('Vertical Short One')
 
-  await sheet.getByRole('button', { name: 'Copy', exact: true }).click()
+  await sheet.getByRole('button', { name: 'Copy link', exact: true }).click()
   await expect.poll(() => page.evaluate(() => (window as unknown as { __copies: string[][] }).__copies))
     .toEqual([['pip', expect.stringMatching(/\/shorts\/shortvid001$/)]])
   await expect(pipFrame.getByRole('status').filter({ hasText: 'Link copied to clipboard' })).toBeVisible()

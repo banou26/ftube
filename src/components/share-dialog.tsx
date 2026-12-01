@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preac
 
 import { clampTrimRange, MIN_CLIP_MS } from '../downloads/trim'
 import { clampClipRange, trimRangeToClip } from '../player/clips'
-import { embedCode, shortsLink, watchLink } from '../player/links'
+import { embedCode, shortsLink, watchLink, youtubeShortsLink, youtubeWatchLink } from '../player/links'
 import { playheadOf } from '../player/seek'
 import { playerHost, usePlayerSession } from '../player/session'
 import { ClipRangeEditor, clipEditorStyle, useWatchClipPreview } from './clip-range-editor'
@@ -21,7 +21,7 @@ import { showToast } from './ui/toast'
 const style = css`
   display: flex;
   flex-direction: column;
-  gap: 1.6rem;
+  gap: 1.2rem;
 
   /* contained, or the dialog's column grows to the whole row and runs off a phone's screen */
   .targets {
@@ -61,9 +61,16 @@ const style = css`
     height: 6rem;
   }
 
+  .quick-copy-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.8rem;
+  }
+
   .link-row {
     display: flex;
     gap: 0.8rem;
+    align-items: center;
   }
 
   /* the width: WebKit counts an input's own 20 characters in the sheet's narrowest width, 3 px over a 320 px window */
@@ -71,7 +78,7 @@ const style = css`
     flex: 1;
     width: 0;
     min-width: 0;
-    height: 4rem;
+    height: 3.8rem;
     padding: 0 1.2rem;
     border: 1px solid var(--border);
     border-radius: 0.8rem;
@@ -82,12 +89,13 @@ const style = css`
 
   .copy {
     flex: none;
-    height: 4rem;
+    height: 3.8rem;
     padding: 0 1.6rem;
     border: none;
     border-radius: 0.8rem;
     background: var(--bg-inverse);
     color: var(--text-inverse);
+    font: inherit;
     font-size: 1.4rem;
     font-weight: 500;
     cursor: pointer;
@@ -95,6 +103,41 @@ const style = css`
 
   .copy:hover {
     background: var(--bg-inverse-hover);
+  }
+
+  .copy.secondary {
+    background: var(--bg-chip);
+    color: var(--text-primary);
+  }
+
+  .copy.secondary:hover {
+    background: var(--bg-chip-hover);
+  }
+
+  .youtube-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.8rem;
+    padding-top: 0.2rem;
+  }
+
+  .youtube-link {
+    color: var(--accent, var(--text-primary));
+    font-size: 1.35rem;
+    font-weight: 500;
+    text-decoration: none;
+  }
+
+  .youtube-link:hover {
+    text-decoration: underline;
+  }
+
+  .youtube-copy {
+    height: 3.2rem;
+    padding: 0 1.2rem;
+    font-size: 1.3rem;
   }
 
   .start-at {
@@ -418,9 +461,16 @@ export const ShareDialog = (
     ? trimRangeToClip({ startMs, endMs })
     : undefined
 
-  const url = short
+  const baseUrl = short
     ? shortsLink(location.origin, videoId)
-    : watchLink(location.origin, videoId, { list, t: useStart && !activeClip ? startAt : undefined, clip: activeClip })
+    : watchLink(location.origin, videoId, { list, clip: activeClip })
+  const timedUrl = !short && !activeClip && startAt !== undefined && startAt > 0
+    ? watchLink(location.origin, videoId, { list, t: startAt })
+    : undefined
+  const url = useStart && timedUrl ? timedUrl : baseUrl
+  const youtubeUrl = short
+    ? youtubeShortsLink(videoId)
+    : youtubeWatchLink(videoId, { list, t: useStart && !activeClip ? startAt : undefined })
   const still = short ? undefined : `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/maxresdefault.jpg`
 
   // a layout effect, so the sheet is asked for as soon as the dialog opens: a browser opens it only shortly after a press
@@ -512,39 +562,47 @@ export const ShareDialog = (
     )
   }
 
+  const copyButtonLabel = activeClip ? 'Copy clip link' : 'Copy link'
+
   return (
     <Dialog key='share' title='Share' onClose={handleClose}>
       <div css={style}>
-        <div className='targets'>
-          <Rail label='share targets' count={TARGETS.length + (short ? 0 : 1)}>
-            {short
-              ? undefined
-              : (
-                <button
-                  type='button'
-                  className='target'
-                  onClick={() => {
-                    restoreWatchState()
-                    setView('embed')
-                  }}
-                >
-                  <Mark>{EMBED_MARK}</Mark>
-                  Embed
-                </button>
-              )}
-            {TARGETS.map(target => (
-              <a key={target.name} className='target' href={target.address(url, title, still)} target='_blank' rel='noopener noreferrer'>
-                <Mark>{target.mark}</Mark>
-                {target.name}
-              </a>
-            ))}
-          </Rail>
-        </div>
+        {timedUrl
+          ? (
+            <div className='quick-copy-row'>
+              <button
+                type='button'
+                className='copy'
+                onClick={(event: TargetedMouseEvent<HTMLButtonElement>) => copy(baseUrl, event.currentTarget.ownerDocument.defaultView ?? window)}
+              >
+                {copyButtonLabel}
+              </button>
+              <button
+                type='button'
+                className='copy secondary'
+                title={`Copy link starting at ${formatDuration(startAt) ?? '0:00'}`}
+                onClick={(event: TargetedMouseEvent<HTMLButtonElement>) => copy(timedUrl, event.currentTarget.ownerDocument.defaultView ?? window)}
+              >
+                Copy at current time
+              </button>
+            </div>
+          )
+          : undefined}
         <div className='link-row'>
           <input className='link' readOnly value={url} aria-label='Share link' onFocus={(event: TargetedFocusEvent<HTMLInputElement>) => event.currentTarget.select()} />
-          <button type='button' className='copy' onClick={(event: TargetedMouseEvent<HTMLButtonElement>) => copy(url, event.currentTarget.ownerDocument.defaultView ?? window)}>Copy</button>
+          {!timedUrl
+            ? (
+              <button
+                type='button'
+                className='copy'
+                onClick={(event: TargetedMouseEvent<HTMLButtonElement>) => copy(url, event.currentTarget.ownerDocument.defaultView ?? window)}
+              >
+                {copyButtonLabel}
+              </button>
+            )
+            : undefined}
         </div>
-        {!(canClip && clipEnabled) && startAt !== undefined && startAt > 0
+        {timedUrl
           ? (
             <label className='start-at'>
               <input type='checkbox' checked={useStart} onChange={() => setUseStart(value => !value)} />
@@ -552,6 +610,16 @@ export const ShareDialog = (
             </label>
           )
           : undefined}
+        <div className='youtube-row'>
+          <a className='youtube-link' href={youtubeUrl} target='_blank' rel='noopener noreferrer'>Open on YouTube</a>
+          <button
+            type='button'
+            className='copy secondary youtube-copy'
+            onClick={(event: TargetedMouseEvent<HTMLButtonElement>) => copy(youtubeUrl, event.currentTarget.ownerDocument.defaultView ?? window)}
+          >
+            Copy YouTube link
+          </button>
+        </div>
         {canClip
           ? (
             <ClipRangeEditor
@@ -586,6 +654,31 @@ export const ShareDialog = (
             />
           )
           : undefined}
+        <div className='targets'>
+          <Rail label='share targets' count={TARGETS.length + (short ? 0 : 1)}>
+            {short
+              ? undefined
+              : (
+                <button
+                  type='button'
+                  className='target'
+                  onClick={() => {
+                    restoreWatchState()
+                    setView('embed')
+                  }}
+                >
+                  <Mark>{EMBED_MARK}</Mark>
+                  Embed
+                </button>
+              )}
+            {TARGETS.map(target => (
+              <a key={target.name} className='target' href={target.address(url, title, still)} target='_blank' rel='noopener noreferrer'>
+                <Mark>{target.mark}</Mark>
+                {target.name}
+              </a>
+            ))}
+          </Rail>
+        </div>
       </div>
     </Dialog>
   )

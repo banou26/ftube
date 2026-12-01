@@ -157,7 +157,7 @@ test('its actions open what the watch page opens, signed out', async ({ page }) 
   await expect(share).toBeVisible()
   await expect(share.getByRole('textbox', { name: 'Share link' })).toHaveValue(new RegExp(`/watch\\?v=${VIDEO_ID}$`))
   // its toast shows in full screen too, whether the clipboard took the link or not
-  await share.getByRole('button', { name: 'Copy' }).click()
+  await share.getByRole('button', { name: 'Copy link', exact: true }).click()
   await expect(player.getByRole('status')).toHaveText(/copied|copy/)
   await share.getByRole('button', { name: 'Close' }).click()
   await expect(share).toHaveCount(0)

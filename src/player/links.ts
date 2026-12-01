@@ -32,6 +32,16 @@ export const shortsHrefFor = (videoId: string) => `/shorts/${encodeURIComponent(
 /** This app's link to a Short, in the /shorts form youtube.com's Share copies for one, so it opens in the Shorts player. */
 export const shortsLink = (origin: string, videoId: string) => `${origin}${shortsHrefFor(videoId)}`
 
+/** The canonical YouTube origin used when linking out to the original video or Short. */
+export const YOUTUBE_ORIGIN = 'https://www.youtube.com'
+
+/** The /shorts link for a Short on `youtube.com`. */
+export const youtubeShortsLink = (videoId: string) => shortsLink(YOUTUBE_ORIGIN, videoId)
+
+/** The /watch link for a video on `youtube.com`, preserving playlist or whole-second timestamp when set. */
+export const youtubeWatchLink = (videoId: string, { list, t }: { list?: string, t?: number } = {}) =>
+  watchLink(YOUTUBE_ORIGIN, videoId, { list, t })
+
 const attribute = (value: string) =>
   value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 

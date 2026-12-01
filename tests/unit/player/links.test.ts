@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { embedCode, watchLink, watchRedirectHref } from '../../../src/player/links'
+import { embedCode, watchLink, watchRedirectHref, youtubeShortsLink, youtubeWatchLink } from '../../../src/player/links'
 
 const ORIGIN = 'https://youtube.fkn.app'
 
@@ -90,5 +90,14 @@ describe('watchRedirectHref', () => {
       .toBe('/watch?v=hMbNlxJhR7k&list=PL1&index=2&start=10&end=25')
     expect(watchRedirectHref('dQw4w9WgXcQ', '?start=15&end=10&t=5'))
       .toBe('/watch?v=dQw4w9WgXcQ&t=5')
+  })
+})
+
+describe('youtubeWatchLink & youtubeShortsLink (APP-1055)', () => {
+  it('builds canonical youtube.com watch and shorts URLs with optional list and timestamp', () => {
+    expect(youtubeWatchLink('dQw4w9WgXcQ')).toBe('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+    expect(youtubeWatchLink('dQw4w9WgXcQ', { list: 'PL1', t: 42.9 }))
+      .toBe('https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1&t=42')
+    expect(youtubeShortsLink('y2Vqj-59Hqc')).toBe('https://www.youtube.com/shorts/y2Vqj-59Hqc')
   })
 })
