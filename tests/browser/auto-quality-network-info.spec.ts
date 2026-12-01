@@ -71,10 +71,10 @@ test('Auto adapts down to low quality without stalling when actual segment throu
   // Report ~280 kbps (35 B/ms) delivery timing for non-cached SABR media replies from the engine port.
   await page.addInitScript(() => {
     if (window !== top) return
-    const nativeAdd = MessagePort.prototype.addEventListener
+    const nativeAdd = Reflect.get(MessagePort.prototype, 'addEventListener') as MessagePort['addEventListener']
     MessagePort.prototype.addEventListener = function (type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) {
       if (type !== 'message' || typeof listener !== 'function') {
-        return nativeAdd.call(this, type, listener, options)
+        return Reflect.apply(nativeAdd, this, [type, listener, options])
       }
       const wrapped: EventListener = (event) => {
         const msg = event as MessageEvent
@@ -84,7 +84,7 @@ test('Auto adapts down to low quality without stalling when actual segment throu
         }
         listener.call(this, event)
       }
-      return nativeAdd.call(this, type, wrapped, options)
+      return Reflect.apply(nativeAdd, this, [type, wrapped, options])
     }
   })
 
