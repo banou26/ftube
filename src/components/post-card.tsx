@@ -67,9 +67,41 @@ const RATE_POST = gql(`
 `)
 
 const style = css`
+  display: flex;
+  align-items: flex-start;
+  gap: 1.6rem;
   padding: 1.6rem;
   border: 1px solid var(--border-subtle);
   border-radius: 1.2rem;
+
+  .post-avatar-link {
+    flex: none;
+    display: block;
+    width: 4rem;
+    height: 4rem;
+    border-radius: 50%;
+    overflow: hidden;
+    color: var(--text-primary);
+    text-decoration: none;
+  }
+
+  .post-avatar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
+    background: var(--bg-chip);
+    font-size: 1.4rem;
+    font-weight: 500;
+  }
+
+  .post-content {
+    flex: 1;
+    min-width: 0;
+  }
 
   .post-head {
     display: flex;
@@ -83,21 +115,9 @@ const style = css`
   .post-author {
     display: inline-flex;
     align-items: center;
-    gap: 0.8rem;
+    gap: 0.5rem;
     color: var(--text-primary);
     font-weight: 500;
-  }
-
-  .post-avatar {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 2.4rem;
-    height: 2.4rem;
-    border-radius: 50%;
-    object-fit: cover;
-    background: var(--bg-chip);
-    font-size: 1.1rem;
   }
 
   .creator-badge {
@@ -167,6 +187,24 @@ const style = css`
 
   .post-images .post-image-btn {
     margin-top: 0;
+  }
+
+  .post-video {
+    margin-top: 1.2rem;
+    --compact-thumb-width: 21rem;
+  }
+
+  @media (max-width: 560px) {
+    gap: 1.2rem;
+
+    .post-avatar-link {
+      width: 3.2rem;
+      height: 3.2rem;
+    }
+
+    .post-video {
+      --compact-thumb-width: 14rem;
+    }
   }
 
   .post-poll {
@@ -543,7 +581,11 @@ export const PostCard = (
   const images = post.attachedImages && post.attachedImages.length > 1
     ? post.attachedImages
     : undefined
-  const allImages = images ?? (post.attachedImage ? [post.attachedImage] : [])
+  const standaloneImage = post.attachedImage
+    && (!post.attachedVideo || post.attachedImage !== post.attachedVideo.thumbnail)
+    ? post.attachedImage
+    : undefined
+  const allImages = images ?? (standaloneImage ? [standaloneImage] : [])
   const [viewerIndex, setViewerIndex] = useState<number>()
 
   useEffect(() => {
@@ -557,112 +599,126 @@ export const PostCard = (
 
   return (
     <article css={style} className='post'>
-      <div className='post-head'>
-        {post.author
+      {post.author
+        ? (
+          <Link href={`/channel/${post.author.id}`} className='post-avatar-link' aria-hidden='true' tabIndex={-1}>
+            {post.author.avatar
+              ? <img className='post-avatar' src={post.author.avatar} alt='' loading='lazy' />
+              : <span className='post-avatar'>{post.author.name.slice(0, 1)}</span>}
+          </Link>
+        )
+        : undefined}
+      <div className='post-content'>
+        <div className='post-head'>
+          {post.author
+            ? (
+              <Link href={`/channel/${post.author.id}`} className='post-author'>
+                <span>{post.author.name}</span>
+                <VerifiedBadge channel={post.author} size={13} />
+              </Link>
+            )
+            : undefined}
+          {post.isCreator ? <span className='creator-badge'>Creator</span> : undefined}
+          {post.publishedText ? <Link href={`/post/${post.id}`} className='post-date'>{post.publishedText}</Link> : undefined}
+          {post.isMembersOnly
+            ? (
+              <span className='members-only-pill'>
+                <MembersOnly label={post.membersOnlyLabel ?? undefined} />
+              </span>
+            )
+            : undefined}
+        </div>
+        {post.text
+          ? readMore
+            ? <ReadMore className='post-text' text={post.text}>{body}</ReadMore>
+            : <p className='post-text'>{body}</p>
+          : undefined}
+        {images
           ? (
-            <Link href={`/channel/${post.author.id}`} className='post-author'>
-              {post.author.avatar
-                ? <img className='post-avatar' src={post.author.avatar} alt='' loading='lazy' />
-                : <span className='post-avatar' aria-hidden='true'>{post.author.name.slice(0, 1)}</span>}
-              <span>{post.author.name}</span>
-              <VerifiedBadge channel={post.author} size={13} />
-            </Link>
+            <div className='post-images'>
+              {images.map((src, index) => (
+                <button
+                  key={`${src}-${index}`}
+                  type='button'
+                  className='post-image-btn'
+                  aria-label={`View image ${index + 1} of ${images.length} full size`}
+                  onClick={() => setViewerIndex(index)}
+                >
+                  <img className='post-image' src={src} alt='' loading='lazy' />
+                </button>
+              ))}
+            </div>
+          )
+          : standaloneImage
+            ? (
+              <button
+                type='button'
+                className='post-image-btn'
+                aria-label='View image full size'
+                onClick={() => setViewerIndex(0)}
+              >
+                <img className='post-image' src={standaloneImage} alt='' loading='lazy' />
+              </button>
+            )
+            : undefined}
+        {post.attachedVideo
+          ? (
+            <div className='post-video'>
+              <VideoCardCompact video={post.attachedVideo} />
+            </div>
           )
           : undefined}
-        {post.isCreator ? <span className='creator-badge'>Creator</span> : undefined}
-        {post.publishedText ? <Link href={`/post/${post.id}`} className='post-date'>{post.publishedText}</Link> : undefined}
-        {post.isMembersOnly
+        {post.poll && post.poll.choices.length > 0
           ? (
-            <span className='members-only-pill'>
-              <MembersOnly label={post.membersOnlyLabel ?? undefined} />
-            </span>
+            <div className='post-poll'>
+              {post.poll.choices.map((choice, index) => {
+                const pct = parsePercentage(choice.votePercentage)
+                return (
+                  <div key={`${choice.text}-${index}`} className='poll-choice'>
+                    {pct !== undefined ? <span className='poll-bar' style={{ width: `${pct}%` }} aria-hidden='true' /> : undefined}
+                    <span className='poll-label'>
+                      {choice.image ? <img className='poll-choice-img' src={choice.image} alt='' loading='lazy' /> : undefined}
+                      <span>{choice.text}</span>
+                    </span>
+                    {choice.votePercentage ? <span className='poll-pct'>{choice.votePercentage}</span> : undefined}
+                  </div>
+                )
+              })}
+              {post.poll.totalVotesText ? <span className='poll-total'>{post.poll.totalVotesText}</span> : undefined}
+            </div>
+          )
+          : undefined}
+        {(readMore || post.voteCountText || hasCommentLink)
+          ? (
+            <div className='post-footer'>
+              {readMore
+                ? <PostActions post={post} />
+                : post.voteCountText
+                  ? <span className='post-votes'><ThumbsUp size={18} strokeWidth={1.5} />{post.voteCountText}</span>
+                  : undefined}
+              {post.commentCountText
+                ? (
+                  <Link
+                    href={`/post/${post.id}`}
+                    className='post-comments'
+                    aria-label={post.commentCountLabel ?? `${post.commentCountText} comments`}
+                  >
+                    <MessageSquareText size={18} strokeWidth={1.5} />
+                    {post.commentCountText}
+                  </Link>
+                )
+                : showCommentLink
+                  ? (
+                    <Link href={`/post/${post.id}`} className='post-comments' aria-label='Comments'>
+                      <MessageSquareText size={18} strokeWidth={1.5} />
+                      Comments
+                    </Link>
+                  )
+                  : undefined}
+            </div>
           )
           : undefined}
       </div>
-      {post.text
-        ? readMore
-          ? <ReadMore className='post-text' text={post.text}>{body}</ReadMore>
-          : <p className='post-text'>{body}</p>
-        : undefined}
-      {images
-        ? (
-          <div className='post-images'>
-            {images.map((src, index) => (
-              <button
-                key={`${src}-${index}`}
-                type='button'
-                className='post-image-btn'
-                aria-label={`View image ${index + 1} of ${images.length} full size`}
-                onClick={() => setViewerIndex(index)}
-              >
-                <img className='post-image' src={src} alt='' loading='lazy' />
-              </button>
-            ))}
-          </div>
-        )
-        : post.attachedImage
-          ? (
-            <button
-              type='button'
-              className='post-image-btn'
-              aria-label='View image full size'
-              onClick={() => setViewerIndex(0)}
-            >
-              <img className='post-image' src={post.attachedImage} alt='' loading='lazy' />
-            </button>
-          )
-          : undefined}
-      {post.attachedVideo ? <VideoCardCompact video={post.attachedVideo} /> : undefined}
-      {post.poll && post.poll.choices.length > 0
-        ? (
-          <div className='post-poll'>
-            {post.poll.choices.map((choice, index) => {
-              const pct = parsePercentage(choice.votePercentage)
-              return (
-                <div key={`${choice.text}-${index}`} className='poll-choice'>
-                  {pct !== undefined ? <span className='poll-bar' style={{ width: `${pct}%` }} aria-hidden='true' /> : undefined}
-                  <span className='poll-label'>
-                    {choice.image ? <img className='poll-choice-img' src={choice.image} alt='' loading='lazy' /> : undefined}
-                    <span>{choice.text}</span>
-                  </span>
-                  {choice.votePercentage ? <span className='poll-pct'>{choice.votePercentage}</span> : undefined}
-                </div>
-              )
-            })}
-            {post.poll.totalVotesText ? <span className='poll-total'>{post.poll.totalVotesText}</span> : undefined}
-          </div>
-        )
-        : undefined}
-      {(readMore || post.voteCountText || hasCommentLink)
-        ? (
-          <div className='post-footer'>
-            {readMore
-              ? <PostActions post={post} />
-              : post.voteCountText
-                ? <span className='post-votes'><ThumbsUp size={18} strokeWidth={1.5} />{post.voteCountText}</span>
-                : undefined}
-            {post.commentCountText
-              ? (
-                <Link
-                  href={`/post/${post.id}`}
-                  className='post-comments'
-                  aria-label={post.commentCountLabel ?? `${post.commentCountText} comments`}
-                >
-                  <MessageSquareText size={18} strokeWidth={1.5} />
-                  {post.commentCountText}
-                </Link>
-              )
-              : showCommentLink
-                ? (
-                  <Link href={`/post/${post.id}`} className='post-comments' aria-label='Comments'>
-                    <MessageSquareText size={18} strokeWidth={1.5} />
-                    Comments
-                  </Link>
-                )
-                : undefined}
-          </div>
-        )
-        : undefined}
       {viewerIndex !== undefined
         ? (
           <PostImageLightbox

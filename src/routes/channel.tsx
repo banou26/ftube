@@ -401,14 +401,14 @@ const style = css`
     min-width: 0;
   }
 
-  .name {
+  .header .name {
     font-size: 3.6rem;
     font-weight: 700;
     line-height: 5rem;
     color: var(--text-primary);
   }
 
-  .meta {
+  .header .meta {
     margin-top: 0.4rem;
     font-size: 1.4rem;
     line-height: 2rem;
@@ -881,7 +881,7 @@ const style = css`
       margin-inline: auto;
     }
 
-    .name {
+    .header .name {
       font-size: 2.4rem;
       line-height: 3.2rem;
     }

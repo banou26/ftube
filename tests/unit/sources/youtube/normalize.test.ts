@@ -172,6 +172,25 @@ describe('youtube normalization', () => {
       isMembersOnly: true,
       membersOnlyLabel: 'Members only',
     })
+    expect(normalizeCommunityPost({
+      id: 'UgkxVideoPost',
+      author: { id: 'UC1', name: 'IGN' },
+      content: { text: 'Check out this gameplay clip' },
+      attachment: {
+        type: 'Video',
+        id: 'vid-attached-1',
+        title: { text: 'GTA 6 Trailer' },
+        thumbnails: [{ url: 'https://i.ytimg.com/vi/vid-attached-1/hqdefault.jpg', width: 480 }],
+      },
+    })).toMatchObject({
+      id: 'UgkxVideoPost',
+      attachedImage: undefined,
+      attachedVideo: {
+        id: 'vid-attached-1',
+        title: 'GTA 6 Trailer',
+        thumbnail: 'https://i.ytimg.com/vi/vid-attached-1/hqdefault.jpg',
+      },
+    })
   })
 
   it('keeps the shorts that every feed used to drop', () => {

@@ -4,7 +4,7 @@ import { expect, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/post-card-harness.tsx'
 
-const mountVariant = async (page: Page, variant: 'single' | 'multi' | 'members') => {
+const mountVariant = async (page: Page, variant: 'single' | 'multi' | 'members' | 'text-only' | 'video') => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await page.route('**/__yt_engine__/**', route => route.abort())
@@ -81,4 +81,34 @@ test('displays members-only badge pill on members-only posts', async ({ page }) 
   await page.setViewportSize({ width: 1280, height: 800 })
   const host = await mountVariant(page, 'members')
   await expect(host.locator('.members-only-pill')).toContainText('Members only')
+})
+
+test('lays out text-only and video posts cleanly without duplicate video thumbnails (APP-1049)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+
+  const textHost = await mountVariant(page, 'text-only')
+  await expect(textHost.getByText('Just a short status update with no media attached.')).toBeVisible()
+  await expect(textHost.locator('.post-image')).toHaveCount(0)
+  await expect(textHost.getByRole('button', { name: /View image/ })).toHaveCount(0)
+  await expect(textHost.locator('img')).toHaveCount(0)
+
+  const videoHost = await mountVariant(page, 'video')
+  await expect(videoHost.getByText('Check out our newest breakdown video!')).toBeVisible()
+  await expect(videoHost.getByText('GTA 6 First Two Hours Breakdown')).toBeVisible()
+  await expect(videoHost.locator('.post-image')).toHaveCount(0)
+  await expect(videoHost.getByRole('button', { name: /View image/ })).toHaveCount(0)
+  await expect(videoHost.locator('.post-avatar')).toBeVisible()
+
+  const gutterLayout = await videoHost.locator('article.post').evaluate((article) => {
+    const avatar = article.querySelector<HTMLElement>('.post-avatar')!.getBoundingClientRect()
+    const head = article.querySelector<HTMLElement>('.post-head')!.getBoundingClientRect()
+    const channelLink = article.querySelector<HTMLElement>('.channel-name .name')!
+    const channelFontSize = Number.parseFloat(getComputedStyle(channelLink).fontSize)
+    return {
+      avatarLeftOfHead: avatar.right <= head.left,
+      channelFontSize,
+    }
+  })
+  expect(gutterLayout.avatarLeftOfHead).toBe(true)
+  expect(gutterLayout.channelFontSize).toBeLessThanOrEqual(16)
 })

@@ -231,12 +231,14 @@ const rawAttachedVideo = (video: unknown): SourceVideo | undefined => {
     videoId?: string
     title?: RawText
     thumbnail?: { thumbnails?: RawThumbnail[] }
+    descriptionSnippet?: RawText
     lengthText?: RawText
     shortViewCountText?: RawText
     viewCountText?: RawText
     publishedTimeText?: RawText
     ownerText?: RawText
     shortBylineText?: RawText
+    ownerBadges?: unknown
   } | undefined
   if (!v?.videoId) return undefined
   const title = rawText(v.title)
@@ -244,15 +246,18 @@ const rawAttachedVideo = (video: unknown): SourceVideo | undefined => {
   const byline = (v.ownerText ?? v.shortBylineText) as RawText | undefined
   const channelName = rawText(byline)
   const channelId = byline?.runs?.[0]?.navigationEndpoint?.browseEndpoint?.browseId ?? ''
+  const descriptionSnippet = rawText(v.descriptionSnippet)
+  const channelBadges = badgeFlags(v.ownerBadges)
   return {
     id: v.videoId,
     title,
     thumbnail: bestThumbnail(v.thumbnail?.thumbnails),
+    ...(descriptionSnippet ? { descriptionSnippet } : {}),
     durationSeconds: parseDurationText(rawText(v.lengthText)),
     viewCount: rawText(v.shortViewCountText) ?? rawText(v.viewCountText),
     publishedText: rawText(v.publishedTimeText),
     badges: [],
-    channel: channelName ? { id: channelId, name: channelName } : undefined,
+    channel: channelName ? { id: channelId, name: channelName, ...channelBadges } : undefined,
   }
 }
 

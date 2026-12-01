@@ -971,6 +971,10 @@ export const normalizeCommunityPost = (input: unknown): SourcePost | undefined =
     : undefined
   const isMembersOnly = node?.is_members_only === true
   const membersOnlyLabel = node?.members_only_label?.trim() || undefined
+  const attachedVideo = node?.attachment === undefined ? undefined : normalizeFeedVideo(node.attachment)
+  const attachedImage = attachedVideo || attachment?.type === 'Poll' || multiImages.length > 0
+    ? undefined
+    : thumbnail(attachment?.image ?? attachment?.thumbnails)
   return {
     id,
     author: authorChannel(node?.author),
@@ -983,8 +987,8 @@ export const normalizeCommunityPost = (input: unknown): SourcePost | undefined =
     ...(commentCountText ? { commentCountText } : {}),
     ...(commentCountLabel ? { commentCountLabel } : {}),
     // guarded because normalizeFeedVideo takes a node rather than a maybe-node and throws on undefined
-    attachedVideo: node?.attachment === undefined ? undefined : normalizeFeedVideo(node.attachment),
-    attachedImage: thumbnail(attachment?.image ?? attachment?.thumbnails),
+    attachedVideo,
+    attachedImage,
     ...(multiImages.length > 0 ? { attachedImages: multiImages } : {}),
     ...(poll ? { poll } : {}),
   }
