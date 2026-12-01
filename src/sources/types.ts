@@ -917,6 +917,7 @@ export type Source = {
   // `channelId` is the post's author: upstream keys a post's comments by both
   postComments(postId: string, channelId: string, sort?: SourceCommentSort, cursor?: string): Promise<SourceCommentPage>
   commentReplies(cursor: string): Promise<SourceCommentPage>
+  translateComment(text: string, targetLanguage: string): Promise<string>
   // Polled rather than streamed: the session drains whatever actions arrived since the previous cursor
   liveChat(videoId: string, cursor?: string, view?: SourceChatReplayView): Promise<SourceLiveChatPage>
   liveChatLeaderboard(panelId: string, params: string): Promise<SourceLiveChatLeaderboard>
@@ -992,6 +993,7 @@ export const SOURCE_METHODS = [
   'comments',
   'postComments',
   'commentReplies',
+  'translateComment',
   'liveChat',
   'liveChatLeaderboard',
   'liveChatReplay',
@@ -1087,6 +1089,7 @@ export const SOURCE_REPLAY = {
   comments: 'always',
   postComments: 'always',
   commentReplies: 'always',
+  translateComment: 'always',
   liveChat: 'unless-cursor',
   liveChatLeaderboard: 'always',
   liveChatReplay: 'unless-cursor',

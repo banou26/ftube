@@ -1217,6 +1217,8 @@ type Query {
   # Replies to one comment. The cursor comes from `Comment.repliesCursor` and
   # names its thread, so no video or comment id is needed alongside it.
   commentReplies(cursor: String!): CommentPage!
+  # Translates a comment body into `targetLanguage` (BCP-47 code such as `en`, `ja`, `fr`) via YouTube InnerTube. Works signed out.
+  translateComment(text: String!, targetLanguage: String!): String!
   # More of the watch sidebar. The cursor comes from `WatchMeta.relatedCursor`
   # and names the video it belongs to, so no id is needed alongside it.
   relatedVideos(cursor: String!): VideoPage!

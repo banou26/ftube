@@ -101,6 +101,22 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     keywords: ['share', 'quick share', 'quickshare', 'copy link', 'clipboard', 'shift click', 'fullscreen'],
     targetSelector: '[data-setting-target="quick-share-button"]',
   },
+  {
+    id: 'auto-translate-comments',
+    label: 'Auto-translate comments',
+    section: 'general',
+    breadcrumb: 'General > Comments',
+    keywords: ['comments', 'translate', 'auto translate', 'translation', 'language', 'foreign'],
+    targetSelector: '[data-setting-target="auto-translate-comments"]',
+  },
+  {
+    id: 'comment-translate-language',
+    label: 'Comment translation language',
+    section: 'general',
+    breadcrumb: 'General > Comments',
+    keywords: ['comments', 'translate', 'translation', 'language', 'target language'],
+    targetSelector: '[data-setting-target="comment-translate-language"]',
+  },
 
   // Notifications
   {

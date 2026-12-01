@@ -26,6 +26,7 @@ import {
   useFeedViewSettings,
 } from '../feeds/settings'
 import { COMMON_CAPTION_LANGUAGES, normalizeLanguageCode } from '../frame/captions'
+import { formatCommentLanguageName, resolveCommentTargetLanguage } from '../comments/translate'
 import {
   AMBIENT_AREA_OPTIONS,
   AMBIENT_FILL_MODE_OPTIONS,
@@ -1249,6 +1250,61 @@ export const SettingsPage = () => {
                       checked={settings.quickShareButton}
                       onChange={() => set({ quickShareButton: !settings.quickShareButton })}
                     />
+                  </div>
+                </div>
+              </div>
+
+              <div className='setting-row'>
+                <h3 className='group-label'>Comments</h3>
+                <div className='group-controls'>
+                  <div className='row'>
+                    <div>
+                      <div className='row-label'>Auto-translate comments</div>
+                      <p className='sub-note' id='auto-translate-comments-note'>
+                        Automatically translate comments written in other languages as they scroll into view.
+                      </p>
+                    </div>
+                    <input
+                      type='checkbox'
+                      className='toggle'
+                      data-setting-target='auto-translate-comments'
+                      aria-label='Auto-translate comments'
+                      aria-describedby='auto-translate-comments-note'
+                      checked={settings.autoTranslateComments}
+                      onChange={() => set({ autoTranslateComments: !settings.autoTranslateComments })}
+                    />
+                  </div>
+                  <div className='row'>
+                    <div>
+                      <div className='row-label'>Comment translation language</div>
+                      <p className='sub-note' id='comment-translate-language-note'>
+                        Target language for manual Translate buttons and auto-translated comments.
+                      </p>
+                    </div>
+                    <select
+                      className='select'
+                      data-setting-target='comment-translate-language'
+                      aria-label='Comment translation language'
+                      aria-describedby='comment-translate-language-note'
+                      value={settings.commentTranslateLanguage ?? ''}
+                      onChange={(event: { currentTarget: HTMLSelectElement }) => {
+                        const nextValue = event.currentTarget.value
+                        set({ commentTranslateLanguage: nextValue || undefined })
+                      }}
+                    >
+                      <option value=''>
+                        {`Browser default (${formatCommentLanguageName(resolveCommentTargetLanguage(undefined))})`}
+                      </option>
+                      {COMMON_CAPTION_LANGUAGES.map(lang => (
+                        <option key={lang.code} value={lang.code}>
+                          {`${lang.label} (${lang.code})`}
+                        </option>
+                      ))}
+                      {settings.commentTranslateLanguage
+                        && !COMMON_CAPTION_LANGUAGES.some(lang => lang.code === settings.commentTranslateLanguage)
+                        ? <option value={settings.commentTranslateLanguage}>{settings.commentTranslateLanguage}</option>
+                        : undefined}
+                    </select>
                   </div>
                 </div>
               </div>

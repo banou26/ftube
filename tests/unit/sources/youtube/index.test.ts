@@ -3823,4 +3823,50 @@ describe('youtube source', () => {
     expect(single.items.map(item => item.id)).toEqual(['n-page-2'])
     expect(single.cursor).toBeUndefined()
   })
+
+  it('translates comments signed out via perform_comment_action and retries with stripped symbols on upstream 400 errors', async () => {
+    const client = createFakeClient()
+    let failFirst = false
+    const requests: { endpoint: string, actions: string[] }[] = []
+    client.actions.execute = async (endpoint: string, args?: Record<string, unknown>) => {
+      if (endpoint === '/comment/perform_comment_action') {
+        const actions = (args?.actions ?? []) as string[]
+        requests.push({ endpoint, actions })
+        if (failFirst && requests.length === 1) {
+          throw new Error('Request failed with status code 400')
+        }
+        return {
+          data: {
+            frameworkUpdates: {
+              entityBatchUpdate: {
+                mutations: [
+                  {
+                    payload: {
+                      commentEntityPayload: {
+                        translatedContent: { content: 'Translated comment text' },
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        } as never
+      }
+      return { success: true, data: {} } as never
+    }
+
+    const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client, signedIn: () => false })
+    await expect(source.translateComment('また良い曲作りましたなAyase氏🔥', 'en')).resolves.toBe('Translated comment text')
+    expect(requests).toHaveLength(1)
+    expect(decodeURIComponent(requests[0]!.actions[0]!)).not.toMatch(/[+/]/)
+
+    requests.length = 0
+    failFirst = true
+    await expect(source.translateComment('また良い曲✨', 'en')).resolves.toBe('Translated comment text')
+    expect(requests).toHaveLength(2)
+
+    client.actions.execute = async () => ({ data: { frameworkUpdates: { entityBatchUpdate: { mutations: [] } } } }) as never
+    await expect(source.translateComment('また良い曲', 'en')).rejects.toThrow('youtube: comment translation unavailable')
+  })
 })

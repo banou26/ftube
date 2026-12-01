@@ -7,9 +7,15 @@ import type { RydComment, RydCommentSort } from '../ryd-comments'
 import { css } from '@emotion/react'
 import { ChevronDown, ChevronUp, Heart, ListFilter, Pin, ThumbsDown, ThumbsUp, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { useMutation, useQuery } from 'urql'
+import { useClient, useMutation, useQuery } from 'urql'
 import { Link } from 'wouter'
 
+import {
+  formatCommentLanguageName,
+  resolveCommentTargetLanguage,
+  shouldOfferCommentTranslation,
+  translateCommentCached,
+} from '../comments/translate'
 import { gql } from '../generated'
 import { fetchRydComments, fetchRydReplies } from '../ryd-comments'
 import { useSession } from '../session'
@@ -112,6 +118,12 @@ const COMMENT_ON_POST = gql(`
 const REPLY_TO_COMMENT = gql(`
   mutation ReplyToComment($actionsToken: String!, $text: String!) {
     replyToComment(actionsToken: $actionsToken, text: $text)
+  }
+`)
+
+const TRANSLATE_COMMENT_QUERY = gql(`
+  query TranslateComment($text: String!, $targetLanguage: String!) {
+    translateComment(text: $text, targetLanguage: $targetLanguage)
   }
 `)
 
@@ -304,6 +316,42 @@ const style = css`
 
   .read-more {
     margin-top: 0.4rem;
+  }
+
+  .translate-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin-top: 0.4rem;
+  }
+
+  .translate-toggle {
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 1.2rem;
+    font-weight: 500;
+    line-height: 1.8rem;
+    cursor: pointer;
+  }
+
+  .translate-toggle:hover:not(:disabled),
+  .translate-toggle:focus-visible {
+    color: var(--text-primary);
+    text-decoration: underline;
+  }
+
+  .translate-toggle:disabled {
+    opacity: 0.7;
+    cursor: default;
+  }
+
+  .translate-credit {
+    font-size: 1.2rem;
+    line-height: 1.8rem;
+    color: var(--text-secondary);
   }
 
   .actions {
@@ -1118,6 +1166,12 @@ const Composer = ({
   )
 }
 
+type CommentTranslationConfig = {
+  autoTranslate: boolean
+  targetLanguage: string
+  languageName: string
+}
+
 const CommentText = (
   { runs, text, videoId }: { runs: CommentNode['runs'], text: string, videoId?: string },
 ) => (
@@ -1127,6 +1181,158 @@ const CommentText = (
       : <span className='text'>{text}</span>}
   </ReadMore>
 )
+
+const TranslatableCommentBody = ({
+  runs,
+  text,
+  videoId,
+  translation,
+}: {
+  runs: CommentNode['runs']
+  text: string
+  videoId?: string
+  translation: CommentTranslationConfig
+}) => {
+  const client = useClient()
+  const containerRef = useRef<HTMLDivElement>(null)
+  const [mode, setMode] = useState<'idle' | 'loading' | 'translated'>('idle')
+  const [translatedText, setTranslatedText] = useState<string | undefined>(undefined)
+  const [optedOut, setOptedOut] = useState(false)
+  const [autoAttempted, setAutoAttempted] = useState(false)
+  const activeTargetRef = useRef({ text, targetLanguage: translation.targetLanguage })
+  const mountedRef = useRef(true)
+
+  useEffect(() => () => {
+    mountedRef.current = false
+  }, [])
+
+  useEffect(() => {
+    activeTargetRef.current = { text, targetLanguage: translation.targetLanguage }
+    setMode('idle')
+    setTranslatedText(undefined)
+    setOptedOut(false)
+    setAutoAttempted(false)
+  }, [text, translation.targetLanguage])
+
+  const eligible = shouldOfferCommentTranslation(text, translation.targetLanguage)
+
+  const runTranslate = async (isAuto: boolean) => {
+    if (mode === 'loading') return
+    const reqText = text
+    const reqLang = translation.targetLanguage
+    setMode('loading')
+    if (!isAuto) setOptedOut(false)
+    try {
+      const translated = await translateCommentCached(reqText, reqLang, async (bodyText, lang) => {
+        const result = await client.query(
+          TRANSLATE_COMMENT_QUERY,
+          { text: bodyText, targetLanguage: lang },
+          { requestPolicy: 'network-only' },
+        ).toPromise()
+        if (result.error) throw result.error
+        const content = result.data?.translateComment
+        if (!content) throw new Error('Unable to translate comment.')
+        return content
+      })
+      if (
+        !mountedRef.current
+        || activeTargetRef.current.text !== reqText
+        || activeTargetRef.current.targetLanguage !== reqLang
+      ) {
+        return
+      }
+      setTranslatedText(translated)
+      setMode('translated')
+    } catch {
+      if (
+        !mountedRef.current
+        || activeTargetRef.current.text !== reqText
+        || activeTargetRef.current.targetLanguage !== reqLang
+      ) {
+        return
+      }
+      setMode('idle')
+      if (isAuto) {
+        setAutoAttempted(true)
+      } else {
+        showToast('Unable to translate comment.')
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (!translation.autoTranslate || !eligible || mode !== 'idle' || optedOut || autoAttempted) return
+    const element = containerRef.current
+    if (!element) return
+    if (typeof IntersectionObserver === 'undefined') {
+      void runTranslate(true)
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some(entry => entry.isIntersecting)) return
+        observer.disconnect()
+        void runTranslate(true)
+      },
+      { rootMargin: '120px 0px' },
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [translation.autoTranslate, translation.targetLanguage, eligible, mode, optedOut, autoAttempted, text])
+
+  const showControl = eligible || mode === 'loading' || mode === 'translated'
+
+  return (
+    <div ref={containerRef}>
+      {mode === 'translated' && translatedText
+        ? (
+          <ReadMore className='comment-text' text={translatedText}>
+            <span className='text' data-comment-translated='true'>{translatedText}</span>
+          </ReadMore>
+        )
+        : <CommentText runs={runs} text={text} videoId={videoId} />}
+      {showControl
+        ? (
+          <div className='translate-row'>
+            {mode === 'translated'
+              ? (
+                <>
+                  <button
+                    type='button'
+                    className='translate-toggle'
+                    data-comment-translate='translated'
+                    onClick={() => {
+                      setOptedOut(true)
+                      setMode('idle')
+                    }}
+                  >
+                    See original
+                  </button>
+                  <span className='translate-credit'>(Translated by Google)</span>
+                </>
+              )
+              : mode === 'loading'
+                ? (
+                  <button type='button' className='translate-toggle' data-comment-translate='loading' disabled>
+                    Translating…
+                  </button>
+                )
+                : (
+                  <button
+                    type='button'
+                    className='translate-toggle'
+                    data-comment-translate='idle'
+                    onClick={() => { void runTranslate(false) }}
+                  >
+                    {`Translate to ${translation.languageName}`}
+                  </button>
+                )}
+          </div>
+        )
+        : undefined}
+    </div>
+  )
+}
 
 /**
  * The like, dislike and reply controls for one comment.
@@ -1281,7 +1487,7 @@ const AuthorAvatarButton = (
   : <span className='avatar fallback'>?</span>
 
 const ReplyRow = (
-  { reply, videoId, customEmojis, activeProfileKey, onOpenProfile, depth, compact }: {
+  { reply, videoId, customEmojis, activeProfileKey, onOpenProfile, depth, compact, translation }: {
     reply: CommentNode
     videoId?: string
     customEmojis?: readonly CustomEmoji[]
@@ -1289,6 +1495,7 @@ const ReplyRow = (
     onOpenProfile: (key: string, author: CommentProfileAuthor, anchor: HTMLElement) => void
     depth: number
     compact: boolean
+    translation: CommentTranslationConfig
   },
 ) => {
   const replyAuthor = reply.author
@@ -1315,7 +1522,7 @@ const ReplyRow = (
               : undefined}
             {reply.publishedText ? <span className='age'>{reply.publishedText}</span> : undefined}
           </div>
-          <CommentText runs={reply.runs} text={reply.text} videoId={videoId} />
+          <TranslatableCommentBody runs={reply.runs} text={reply.text} videoId={videoId} translation={translation} />
           <CommentActions comment={reply} customEmojis={customEmojis} />
         </div>
         {hasNestedReplies
@@ -1331,6 +1538,7 @@ const ReplyRow = (
               onOpenProfile={onOpenProfile}
               depth={depth + 1}
               compact={compact}
+              translation={translation}
             />
           )
           : undefined}
@@ -1344,7 +1552,7 @@ const ReplyRow = (
  * collapsible along its vertical thread rail.
  */
 const ReplyThread = (
-  { initialReplies, cursor, count, defaultOpen = false, videoId, customEmojis, activeProfileKey, onOpenProfile, depth = 1, compact = false }: {
+  { initialReplies, cursor, count, defaultOpen = false, videoId, customEmojis, activeProfileKey, onOpenProfile, depth = 1, compact = false, translation }: {
     initialReplies?: readonly CommentNode[]
     cursor?: string | null
     count?: number | null
@@ -1355,6 +1563,7 @@ const ReplyThread = (
     onOpenProfile: (key: string, author: CommentProfileAuthor, anchor: HTMLElement) => void
     depth?: number
     compact?: boolean
+    translation: CommentTranslationConfig
   },
 ) => {
   const hasInitial = Boolean(initialReplies && initialReplies.length > 0)
@@ -1439,6 +1648,7 @@ const ReplyThread = (
                       onOpenProfile={onOpenProfile}
                       depth={depth}
                       compact={compact}
+                      translation={translation}
                     />
                   ))}
                 </div>
@@ -1671,6 +1881,27 @@ export const Comments = ({ videoId, post, commentCountText, extraCustomEmojis, v
   onClose?: () => void
 }) => {
   const compact = variant === 'compact'
+  const [translatePrefs, setTranslatePrefs] = useState(() => {
+    const { autoTranslateComments, commentTranslateLanguage } = getSettings()
+    return { autoTranslateComments, commentTranslateLanguage }
+  })
+  useEffect(() => subscribeSettings((settings) => {
+    setTranslatePrefs((prev) =>
+      prev.autoTranslateComments === settings.autoTranslateComments
+      && prev.commentTranslateLanguage === settings.commentTranslateLanguage
+        ? prev
+        : {
+            autoTranslateComments: settings.autoTranslateComments,
+            commentTranslateLanguage: settings.commentTranslateLanguage,
+          },
+    )
+  }), [])
+  const targetLanguage = resolveCommentTargetLanguage(translatePrefs.commentTranslateLanguage)
+  const translation: CommentTranslationConfig = {
+    autoTranslate: translatePrefs.autoTranslateComments,
+    targetLanguage,
+    languageName: formatCommentLanguageName(targetLanguage),
+  }
   const [sort, setSort] = useState<CommentSort>('TOP')
   // pages carry the sort they came from: without it the accumulator dedupes a reorder into a drop
   const [loaded, setLoaded] = useState<{ sort: CommentSort, pages: CommentPage[] }>({ sort, pages: [] })
@@ -1746,7 +1977,7 @@ export const Comments = ({ videoId, post, commentCountText, extraCustomEmojis, v
                     : undefined}
                   {comment.publishedText ? <span className='age'>{comment.publishedText}</span> : undefined}
                 </div>
-                <CommentText runs={comment.runs} text={comment.text} videoId={videoId} />
+                <TranslatableCommentBody runs={comment.runs} text={comment.text} videoId={videoId} translation={translation} />
                 <CommentActions comment={comment} customEmojis={customEmojis} />
               </div>
               {inlineReplies.length > 0 || comment.repliesCursor
@@ -1762,6 +1993,7 @@ export const Comments = ({ videoId, post, commentCountText, extraCustomEmojis, v
                     onOpenProfile={toggleProfile}
                     depth={1}
                     compact={compact}
+                    translation={translation}
                   />
                 )
                 : comment.replyCount

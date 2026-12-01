@@ -13,7 +13,7 @@ import { extractWatchHype, parseHypeAwardResponse, parseHypeInfoPanel, parseHype
 import { liveChatToken, parseLiveChatLeaderboard } from './live-chat'
 import { createLiveChatManager } from './live-chat-session'
 import { approximateCount, chatReplayToken, EMOJI_WIDTH, extractRelatedChips, httpsUrl, normalizeChannel, normalizeChannelShelf, normalizeChannelTags, normalizeCommentThread, normalizeCommentView, normalizeFeedChannel, normalizeFeedVideo, normalizeGridPlaylist, normalizeGridShow, normalizeLiveChatMessage, normalizeLockupVideo, normalizeNotification, normalizePlaylistDetails, normalizePlaylistItem, normalizePlaylistLockup, normalizePlaylistLockupItem, normalizeChannelAbout, normalizeCommunityPost, normalizeFeaturedVideo, normalizeSearchCard, normalizeSearchChannel, normalizeSearchShelf, normalizeSearchTopic, normalizeSession, normalizeShortsLockup, normalizeStoreShelf, normalizeTranscript, normalizeVideoDetails, normalizeWatchDescription, normalizeWatchMeta, parseGuideSubscriptions, sortGuideSubscriptions, thumbnail } from './normalize'
-import { base64Bytes, encodeHashtagParams, protoField } from './protobuf'
+import { base64Bytes, encodeCommentTranslateAction, encodeHashtagParams, protoField } from './protobuf'
 import { INTERFACE_LANGUAGE } from '../../engine/accept-language'
 import { readSearchSuggestions, searchSuggestionsUrl } from './suggestions'
 
@@ -2448,6 +2448,47 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
         return repliesPage(reopened.kind, await reopened.endpoint.call((await client).actions, { parse: true }) as ContinuationResponse)
       }
       return commentContinuations.resolve(kind ?? 'replies:unknown', cursor)
+    },
+    translateComment: async (text, targetLanguage) => {
+      const trimmed = text.trim()
+      if (!trimmed) return ''
+      const lang = targetLanguage.trim() || 'en'
+      const active = await client
+      const runTranslate = async (bodyText: string): Promise<string> => {
+        const action = encodeCommentTranslateAction(bodyText, lang)
+        const response = await active.actions.execute('/comment/perform_comment_action', {
+          actions: [action],
+        }) as {
+          data?: {
+            frameworkUpdates?: {
+              entityBatchUpdate?: {
+                mutations?: {
+                  payload?: {
+                    commentEntityPayload?: {
+                      translatedContent?: { content?: string }
+                    }
+                  }
+                }[]
+              }
+            }
+          }
+        }
+        const mutations = response?.data?.frameworkUpdates?.entityBatchUpdate?.mutations ?? []
+        for (const mutation of mutations) {
+          const translated = mutation?.payload?.commentEntityPayload?.translatedContent?.content
+          if (typeof translated === 'string' && translated.length > 0) return translated
+        }
+        throw new Error('youtube: comment translation unavailable')
+      }
+      try {
+        return await runTranslate(trimmed)
+      } catch (firstError) {
+        const stripped = trimmed.replace(/[^\p{L}\p{N}\p{P}\p{Z}\n]/gu, '').trim()
+        if (stripped && stripped !== trimmed) {
+          return runTranslate(stripped)
+        }
+        throw firstError
+      }
     },
     comments: async (videoId, sort, cursor) => {
       const kind = `comments:${videoId}:${sort ?? 'TOP'}`

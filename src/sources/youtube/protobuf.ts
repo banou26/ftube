@@ -48,6 +48,12 @@ export const base64Bytes = (text: string) =>
     (char) => char.charCodeAt(0),
   )
 
+const bytesToBase64 = (bytes: Uint8Array) => {
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary)
+}
+
 /** Encodes `FEhashtag` browse params (field 93 wrapping `{ 1: tag, 2: 0, 3: 1 | 3 }`). */
 export const encodeHashtagParams = (tag: string, tab: 'ALL' | 'SHORTS' = 'ALL') => {
   const bytes = new BinaryWriter()
@@ -61,9 +67,7 @@ export const encodeHashtagParams = (tag: string, tab: 'ALL' | 'SHORTS' = 'ALL') 
     .int32(tab === 'SHORTS' ? 3 : 1)
     .join()
     .finish()
-  let binary = ''
-  for (const byte of bytes) binary += String.fromCharCode(byte)
-  return encodeURIComponent(btoa(binary))
+  return encodeURIComponent(bytesToBase64(bytes))
 }
 
 /** Encodes fallback InnerTube `send_message` params when `actionPanel` did not supply them. */
@@ -84,9 +88,7 @@ export const encodeLiveMessageParams = (videoId: string, channelId = '') => {
     .tag(3, WireType.Varint)
     .int32(4)
     .finish()
-  let binary = ''
-  for (const byte of bytes) binary += String.fromCharCode(byte)
-  return btoa(encodeURIComponent(btoa(binary)))
+  return btoa(encodeURIComponent(bytesToBase64(bytes)))
 }
 
 /** Encodes `PAhype_info_panel` params (field 234 wrapping `{ 1: videoId, 2: channelId, 3: 1 }`). */
@@ -102,7 +104,40 @@ export const encodeHypeInfoParams = (videoId: string, channelId: string) => {
     .int32(1)
     .join()
     .finish()
-  let binary = ''
-  for (const byte of bytes) binary += String.fromCharCode(byte)
-  return encodeURIComponent(btoa(binary))
+  return encodeURIComponent(bytesToBase64(bytes))
+}
+
+/**
+ * Encodes `comment/perform_comment_action` type 22 translation params in URL-safe base64url
+ * so non-ASCII UTF-8 bytes that produce `+` or `/` do not trigger HTTP 400 upstream.
+ */
+export const encodeCommentTranslateAction = (text: string, targetLanguage: string) => {
+  const bytes = new BinaryWriter()
+    .tag(1, WireType.Varint)
+    .int32(22)
+    .tag(3, WireType.LengthDelimited)
+    .string(' ')
+    .tag(5, WireType.LengthDelimited)
+    .string(' ')
+    .tag(2, WireType.Varint)
+    .int32(2)
+    .tag(23, WireType.LengthDelimited)
+    .string(' ')
+    .tag(31, WireType.LengthDelimited)
+    .fork()
+    .tag(3, WireType.LengthDelimited)
+    .fork()
+    .tag(1, WireType.LengthDelimited)
+    .fork()
+    .tag(1, WireType.LengthDelimited)
+    .string(text)
+    .join()
+    .join()
+    .tag(2, WireType.LengthDelimited)
+    .string(' ')
+    .tag(4, WireType.LengthDelimited)
+    .string(targetLanguage)
+    .join()
+    .finish()
+  return encodeURIComponent(bytesToBase64(bytes).replaceAll('+', '-').replaceAll('/', '_'))
 }

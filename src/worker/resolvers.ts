@@ -77,6 +77,8 @@ export const resolvers = {
     liveChatReplay: (_, { videoId, offsetMs, view, cursor }, context) =>
       context.source.liveChatReplay(videoId, offsetMs, view ?? undefined, cursor ?? undefined),
     commentReplies: (_, { cursor }, context) => context.source.commentReplies(cursor),
+    translateComment: (_, { text, targetLanguage }, context) =>
+      context.source.translateComment(text, targetLanguage),
     relatedVideos: (_, { cursor }, context) => context.source.relatedVideos(cursor),
     playlists: (_, { cursor }, context) => context.source.playlists(cursor ?? undefined),
     playlist: (_, { id, cursor }, context) => context.source.playlist(id, cursor ?? undefined),

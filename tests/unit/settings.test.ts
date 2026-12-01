@@ -707,3 +707,43 @@ describe('the quick share button setting', () => {
     expect((await load(saved)).getSettings().quickShareButton).toBe(true)
   })
 })
+
+describe('the comment translation settings', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('defaults autoTranslateComments to false, normalizes target language codes, and persists updates', async () => {
+    expect((await load()).getSettings()).toMatchObject({
+      autoTranslateComments: false,
+      commentTranslateLanguage: undefined,
+    })
+    expect((await load({
+      autoTranslateComments: 'yes',
+      commentTranslateLanguage: 'not valid',
+    })).getSettings()).toMatchObject({
+      autoTranslateComments: false,
+      commentTranslateLanguage: undefined,
+    })
+    expect((await load({
+      autoTranslateComments: true,
+      commentTranslateLanguage: 'pt_br',
+    })).getSettings()).toMatchObject({
+      autoTranslateComments: true,
+      commentTranslateLanguage: 'pt-BR',
+    })
+
+    const written: string[] = []
+    vi.resetModules()
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    const { updateSettings } = await import('../../src/settings')
+    updateSettings({ autoTranslateComments: true, commentTranslateLanguage: 'ja_JP' })
+    const saved = JSON.parse(written.at(-1)!)
+    expect(saved.autoTranslateComments).toBe(true)
+    expect(saved.commentTranslateLanguage).toBe('ja-JP')
+    expect((await load(saved)).getSettings()).toMatchObject({
+      autoTranslateComments: true,
+      commentTranslateLanguage: 'ja-JP',
+    })
+  })
+})

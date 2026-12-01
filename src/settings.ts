@@ -110,6 +110,8 @@ export type Settings = {
   showFullscreenActions: boolean
   sponsorColor: string
   timedComments: boolean
+  autoTranslateComments: boolean
+  commentTranslateLanguage?: string
   emojiPicker: EmojiPickerSettings
 }
 
@@ -160,6 +162,8 @@ export const DEFAULT_SETTINGS: Settings = {
   showFullscreenActions: true,
   sponsorColor: DEFAULT_SPONSOR_COLOR,
   timedComments: false,
+  autoTranslateComments: false,
+  commentTranslateLanguage: undefined,
   emojiPicker: DEFAULT_EMOJI_PICKER_SETTINGS,
 }
 
@@ -250,6 +254,12 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
     showFullscreenActions: typeof stored.showFullscreenActions === 'boolean' ? stored.showFullscreenActions : DEFAULT_SETTINGS.showFullscreenActions,
     sponsorColor: normalizeHexColor(stored.sponsorColor) ?? DEFAULT_SPONSOR_COLOR,
     timedComments: typeof stored.timedComments === 'boolean' ? stored.timedComments : DEFAULT_SETTINGS.timedComments,
+    autoTranslateComments: typeof stored.autoTranslateComments === 'boolean'
+      ? stored.autoTranslateComments
+      : DEFAULT_SETTINGS.autoTranslateComments,
+    commentTranslateLanguage: typeof stored.commentTranslateLanguage === 'string'
+      ? normalizeLanguageCode(stored.commentTranslateLanguage)
+      : undefined,
     emojiPicker: coerceEmojiPickerSettings(stored.emojiPicker),
   }
 }
@@ -316,6 +326,7 @@ export const updateSettings = (patch: Partial<Settings>) => {
     ...patch,
     ...('maxPlaybackRate' in patch ? { maxPlaybackRate: coerceMaxRate(patch.maxPlaybackRate) } : {}),
     ...('captionsLanguage' in patch ? { captionsLanguage: normalizeLanguageCode(patch.captionsLanguage) } : {}),
+    ...('commentTranslateLanguage' in patch ? { commentTranslateLanguage: normalizeLanguageCode(patch.commentTranslateLanguage) } : {}),
     ...('captionsSkipLanguages' in patch ? { captionsSkipLanguages: coerceSkipLanguages(patch.captionsSkipLanguages) } : {}),
     ...('ambientArea' in patch ? { ambientArea: coerceAmbientArea(patch.ambientArea) } : {}),
     ...('ambientSpread' in patch ? { ambientSpread: coerceAmbientSpread(patch.ambientSpread) } : {}),
