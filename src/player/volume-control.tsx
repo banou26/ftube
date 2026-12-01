@@ -150,6 +150,7 @@ export const VolumeControl = ({
       className={config.buttonClass}
       aria-label={effectiveVolume === 0 ? 'Unmute' : 'Mute'}
       aria-keyshortcuts='m'
+      title={effectiveVolume === 0 ? 'Unmute (m)' : 'Mute (m)'}
       onClick={() => commitVolume(toggleVideoMute(video))}
     >
       <VolumeIcon size={config.iconSize} strokeWidth={config.iconStroke} />

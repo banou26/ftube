@@ -559,10 +559,10 @@ export const MiniplayerCorners = ({
   const classes = [visible ? 'visible' : undefined, revealed ? 'revealed' : undefined].filter(Boolean).join(' ') || undefined
   return (
     <div css={cornerStyle} className={classes} data-miniplayer-corners='true'>
-      <button type='button' className='expand' aria-label='Expand' aria-keyshortcuts='i' onClick={onExpand}>
+      <button type='button' className='expand' aria-label='Expand' aria-keyshortcuts='i' title='Expand (i)' onClick={onExpand}>
         <ExpandIcon />
       </button>
-      <button type='button' className='close' aria-label='Close miniplayer' onClick={closePlayer}>
+      <button type='button' className='close' aria-label='Close miniplayer' title='Close miniplayer' onClick={closePlayer}>
         <X size={24} strokeWidth={2} />
       </button>
     </div>
@@ -785,6 +785,7 @@ export const MiniplayerControls = ({
         className='play'
         aria-label={state.paused ? 'Play' : 'Pause'}
         aria-keyshortcuts='k'
+        title={state.paused ? 'Play (k)' : 'Pause (k)'}
         onClick={() => {
           if (state.paused) {
             void video.play().catch(() => {})
@@ -802,7 +803,7 @@ export const MiniplayerControls = ({
   return (
     <>
       <div css={style} className={classes} data-miniplayer-controls>
-        <button type='button' className='expand' aria-label='Expand' aria-keyshortcuts='i' onClick={onExpand}>
+        <button type='button' className='expand' aria-label='Expand' aria-keyshortcuts='i' title='Expand (i)' onClick={onExpand}>
           <ExpandIcon />
         </button>
         {isShort ? <ShortActions inDocumentPip={inDocumentPip} revealed={revealed} /> : undefined}
@@ -859,7 +860,7 @@ export const MiniplayerControls = ({
             </div>
           )
           : undefined}
-        <button type='button' className='close' aria-label='Close miniplayer' onClick={closePlayer}>
+        <button type='button' className='close' aria-label='Close miniplayer' title='Close miniplayer' onClick={closePlayer}>
           <X size={24} strokeWidth={2} />
         </button>
         {isShort

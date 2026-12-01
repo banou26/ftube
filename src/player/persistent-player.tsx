@@ -1447,6 +1447,7 @@ const PersistentPlayer = () => {
                     <button
                       type='button'
                       className='dock-clip-exit'
+                      title='Watch full video'
                       onPointerDown={(event: PointerEvent) => event.stopPropagation()}
                       onClick={() => exitClipMode()}
                     >

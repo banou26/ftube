@@ -530,7 +530,7 @@ const ChannelSubscribe = ({ channelId, subscribed }: { channelId: string, subscr
     })
   }
   return (
-    <button type='button' className='subscribe' aria-pressed={on} disabled={fetching} onClick={onClick}>
+    <button type='button' className='subscribe' aria-pressed={on} title={on ? 'Subscribed' : 'Subscribe'} disabled={fetching} onClick={onClick}>
       {on ? 'Subscribed' : 'Subscribe'}
     </button>
   )
@@ -647,6 +647,7 @@ export const EndScreenElements = (
             type='button'
             className='hide'
             aria-label={hidden ? 'Show endscreen cards' : 'Hide endscreen cards'}
+            title={hidden ? 'Show endscreen cards' : 'Hide endscreen cards'}
             aria-pressed={hidden}
             onClick={() => setHidden(value => !value)}
           >

@@ -1686,7 +1686,7 @@ export const PlayerControls = (
       return (
         <Popup label='Playback speed' align={popupAlign} class='settings-menu speed-menu' onKeyDown={onSpeedKey}>
           <div className='panel-header'>
-            <button type='button' className='panel-back' aria-label='Back to previous menu' onClick={() => setMenu('root')}>
+            <button type='button' className='panel-back' aria-label='Back to previous menu' title='Back to previous menu' onClick={() => setMenu('root')}>
               <ChevronLeft size={24} strokeWidth={2} />
             </button>
             <span role='heading' aria-level={2}>Playback speed</span>
@@ -1876,6 +1876,7 @@ export const PlayerControls = (
             className='control group play'
             data-control-id={id}
             aria-label={state.ended ? 'Replay' : state.paused ? 'Play' : 'Pause'}
+            title={state.ended ? 'Replay' : state.paused ? 'Play (k)' : 'Pause (k)'}
             onClick={() => {
               if (state.paused) {
                 void video.play().catch(() => {})
@@ -1897,14 +1898,14 @@ export const PlayerControls = (
           <>
             {showPrevious
               ? (
-                <button key='previous' type='button' className='control group prev previous' data-control-id='previous' aria-label='Previous' onClick={onPrevious}>
+                <button key='previous' type='button' className='control group prev previous' data-control-id='previous' aria-label='Previous' title='Previous (Shift+P)' onClick={onPrevious}>
                   <SkipBack size={22} fill='currentColor' strokeWidth={2} />
                 </button>
               )
               : undefined}
             {onNext
               ? (
-                <button key={id} type='button' className='control group next' data-control-id={id} aria-label='Next' onClick={onNext}>
+                <button key={id} type='button' className='control group next' data-control-id={id} aria-label='Next' title='Next (Shift+N)' onClick={onNext}>
                   <SkipForward size={22} fill='currentColor' strokeWidth={2} />
                 </button>
               )
@@ -1925,6 +1926,7 @@ export const PlayerControls = (
               data-control-id={id}
               disabled={!behind}
               aria-label={behind ? 'Skip ahead to live broadcast' : undefined}
+              title={behind ? 'Skip ahead to live broadcast' : 'Live'}
               onClick={() => {
                 if (!live) return
                 video.currentTime = live.end
@@ -1938,7 +1940,7 @@ export const PlayerControls = (
       case 'chapter':
         return chapter && !isLive
           ? (
-            <button key={id} type='button' className='group chapter' data-control-id={id} aria-label={chapter.title} onClick={onChapters}>
+            <button key={id} type='button' className='group chapter' data-control-id={id} aria-label={chapter.title} title={chapter.title} onClick={onChapters}>
               <span className='chapter-title'>{chapter.title}</span>
               <ChevronRight size={20} strokeWidth={2} />
             </button>
@@ -1955,6 +1957,7 @@ export const PlayerControls = (
               role='switch'
               aria-label='Autoplay'
               aria-checked={autoplay === true}
+              title={autoplay ? 'Autoplay is on' : 'Autoplay is off'}
               onClick={() => onAutoplay(!autoplay)}
             >
               <span className='autoplay-track'>
@@ -1993,6 +1996,7 @@ export const PlayerControls = (
               type='button'
               className={solo ? 'control group' : 'control'}
               aria-label='Settings'
+              title='Settings'
               aria-haspopup='menu'
               aria-expanded={menu !== undefined}
               onClick={() => setMenu(value => (value === undefined ? 'root' : undefined))}
@@ -2015,6 +2019,7 @@ export const PlayerControls = (
               data-control-id={id}
               aria-label={pipActive ? 'Exit picture in picture' : 'Picture in picture'}
               aria-pressed={pipActive}
+              title={pipActive ? 'Exit picture in picture' : 'Picture in picture'}
               onClick={togglePip}
             >
               <PictureInPicture2 size={24} strokeWidth={1.8} />
@@ -2064,6 +2069,7 @@ export const PlayerControls = (
             className={solo ? 'control group' : 'control'}
             data-control-id={id}
             aria-label={fullscreen ? 'Exit full screen' : 'Full screen'}
+            title={fullscreen ? 'Exit full screen (f)' : 'Full screen (f)'}
             onClick={toggleFullscreen}
           >
             {fullscreen ? <Minimize size={24} strokeWidth={1.8} /> : <Maximize size={24} strokeWidth={1.8} />}
@@ -2151,6 +2157,7 @@ export const PlayerControls = (
               type='button'
               className='filmstrip-close'
               aria-label='Close fine scrubbing'
+              title='Close fine scrubbing'
               onClick={cancelFilmstrip}
             >
               <X size={20} strokeWidth={2} aria-hidden='true' />
@@ -2273,6 +2280,7 @@ export const PlayerControls = (
                 className='filmstrip-tile'
                 data-tile-time={String(tile.time)}
                 aria-label={`Seek to ${barClock(tile.time)}`}
+                title={`Seek to ${barClock(tile.time)}`}
                 style={{
                   left: `${tile.leftPx}px`,
                   width: `${filmWindow.tileWidth}px`,

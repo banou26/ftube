@@ -179,6 +179,7 @@ export const InfoCards = (
         type='button'
         className={shown && !current && !ended ? 'cards-button shown' : 'cards-button'}
         aria-label='Show cards'
+        title='Show cards'
         onClick={open}
       >
         <Info size={22} strokeWidth={2} />
@@ -194,11 +195,11 @@ export const InfoCards = (
               setTeaser(shown => shown && !shown.out ? { ...shown, left: true } : shown)
             }}
           >
-            <button type='button' className='teaser-open' onClick={open}>
+            <button type='button' className='teaser-open' title={current.text} onClick={open}>
               {avatar ? <img className='teaser-avatar' src={avatar} alt='' /> : undefined}
               <span className='teaser-text'>{current.text}</span>
             </button>
-            <button type='button' className='teaser-close' aria-label='Close' onClick={() => setTeaser({ ...teaser!, out: true })}>
+            <button type='button' className='teaser-close' aria-label='Close' title='Close' onClick={() => setTeaser({ ...teaser!, out: true })}>
               <X size={20} strokeWidth={2} />
             </button>
           </div>

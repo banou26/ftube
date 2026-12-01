@@ -263,7 +263,7 @@ export const AudioPermissionPrompt = (
       onDblClick={(event: TargetedMouseEvent<HTMLDivElement>) => event.stopPropagation()}
     >
       <div className='pill'>
-        <button type='button' className='unmute' onClick={enableSound}>
+        <button type='button' className='unmute' title='Tap for sound' onClick={enableSound}>
           <VolumeX size={15} strokeWidth={2} aria-hidden='true' />
           <span>Tap for sound</span>
         </button>

@@ -137,6 +137,7 @@ export const SpeedPicker = ({ rate, maxRate = MAX_RATE, onRate }: { rate: number
           type='button'
           className='speed-button step'
           aria-label='Decrease playback speed 0.05'
+          title='Decrease playback speed 0.05'
           onClick={() => onRate(toRate(clamped - RATE_STEP, max))}
         >
           -
@@ -156,6 +157,7 @@ export const SpeedPicker = ({ rate, maxRate = MAX_RATE, onRate }: { rate: number
           type='button'
           className='speed-button step'
           aria-label='Increase playback speed 0.05'
+          title='Increase playback speed 0.05'
           onClick={() => onRate(toRate(clamped + RATE_STEP, max))}
         >
           +
@@ -164,7 +166,14 @@ export const SpeedPicker = ({ rate, maxRate = MAX_RATE, onRate }: { rate: number
       <div className='chips'>
         {chips.map(chip => (
           <div key={chip} className='chip'>
-            <button type='button' className='speed-button' onClick={() => onRate(chip)}>{chipLabel(chip)}</button>
+            <button
+              type='button'
+              className='speed-button'
+              title={chip === 1 ? 'Normal speed' : `${chipLabel(chip)}x speed`}
+              onClick={() => onRate(chip)}
+            >
+              {chipLabel(chip)}
+            </button>
             {chip === 1 ? <span className='chip-label'>Normal</span> : undefined}
           </div>
         ))}

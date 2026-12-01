@@ -1913,6 +1913,7 @@ const VideoPlayer = (
                 <button
                   type='button'
                   className='playback-retry'
+                  title='Retry'
                   onClick={() => {
                     restarts.reset()
                     setAttempt((value) => value + 1)
@@ -2083,6 +2084,7 @@ const VideoPlayer = (
             <button
               type='button'
               className='clip-exit'
+              title='Watch full video'
               onClick={() => onExitClip?.()}
             >
               Watch full video
@@ -2091,12 +2093,13 @@ const VideoPlayer = (
         )
         : undefined}
       {!isChromeless && video && player && !status && !refusal && !activeClip && undoable
-        ? <button type='button' className='sponsor-skip' onClick={undo}>Undo</button>
+        ? <button type='button' className='sponsor-skip' title='Undo sponsor skip' onClick={undo}>Undo</button>
         : !isChromeless && video && player && !status && !refusal && !activeClip && upcoming
           ? (
             <button
               type='button'
               className='sponsor-skip'
+              title='Skip sponsor'
               onClick={() => skip(video, skipTarget(segments, upcoming.start, excused.current) ?? upcoming.end)}
             >
               Skip sponsor

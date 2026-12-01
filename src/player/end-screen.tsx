@@ -256,8 +256,8 @@ export const UpNextCountdown = (
         </span>
       </a>
       <div className='actions'>
-        <button type='button' className='cancel' onClick={onCancel}>Cancel</button>
-        <button type='button' className='play-now' aria-label='Play now' onClick={() => onOpen(target)}>
+        <button type='button' className='cancel' title='Cancel' onClick={onCancel}>Cancel</button>
+        <button type='button' className='play-now' aria-label='Play now' title='Play now' onClick={() => onOpen(target)}>
           <svg className='ring' viewBox='0 0 64 64' aria-hidden='true'>
             <circle cx='32' cy='32' r='30' />
           </svg>

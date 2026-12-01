@@ -244,6 +244,7 @@ const ActionPill = (
         type='button'
         className='fs-action fs-like'
         aria-label='Like'
+        title={liked ? 'Unlike' : 'I like this'}
         aria-pressed={liked}
         disabled={rating}
         onClick={() => rate('LIKE')}
@@ -254,6 +255,7 @@ const ActionPill = (
         type='button'
         className='fs-action'
         aria-label='Dislike'
+        title={disliked ? 'Remove dislike' : 'I dislike this'}
         aria-pressed={disliked}
         disabled={rating}
         onClick={() => rate('DISLIKE')}
@@ -267,20 +269,21 @@ const ActionPill = (
             type='button'
             className='fs-action'
             aria-label='Comments'
+            title='Comments'
             aria-pressed={aside === 'comments'}
             onClick={() => setAside(aside === 'comments' ? undefined : 'comments')}
           >
             <MessageSquareText size={20} strokeWidth={1.5} />
           </button>
         )}
-      <button type='button' className='fs-action' aria-label='Share' onClick={onShare}>
+      <button type='button' className='fs-action' aria-label='Share' title='Share' onClick={onShare}>
         <Forward size={20} strokeWidth={1.5} />
       </button>
       {/* youtube.com keeps Save in a More actions menu beside Report, which FTube does not have */}
       <SaveMenu
         videoId={details.videoId}
         trigger={
-          <button type='button' className='fs-action' aria-label='Save'>
+          <button type='button' className='fs-action' aria-label='Save' title='Save'>
             <ListPlus size={20} strokeWidth={1.5} />
           </button>
         }
@@ -374,13 +377,13 @@ export const FullscreenView = ({ shown, settings }: { shown: boolean, settings: 
       {showFullscreenActions
         ? <ActionPill details={details} aside={aside} setAside={setAside} onShare={() => setSharing(true)} />
         : undefined}
-      <button type='button' css={round} className='fs-more' aria-label='More videos' onClick={() => setGrid(true)}>
+      <button type='button' css={round} className='fs-more' aria-label='More videos' title='More videos (v)' onClick={() => setGrid(true)}>
         <ChevronUp size={24} strokeWidth={2} />
       </button>
       {grid
         ? (
           <div className='fs-sheet'>
-            <button type='button' css={round} className='fs-hide' aria-label='Hide videos' onClick={() => setGrid(false)}>
+            <button type='button' css={round} className='fs-hide' aria-label='Hide videos' title='Hide videos (v)' onClick={() => setGrid(false)}>
               <ChevronDown size={24} strokeWidth={2} />
             </button>
             <div className='fs-scroll' ref={scrollRef}>
@@ -500,7 +503,7 @@ export const CommentsPanel = (
   { videoId, commentCountText, onClose }: { videoId: string, commentCountText?: string | null, onClose: () => void },
 ) => (
   <aside css={panelStyle} aria-label='Comments'>
-    <button type='button' className='fs-close' aria-label='Close comments' onClick={onClose}>
+    <button type='button' className='fs-close' aria-label='Close comments' title='Close comments' onClick={onClose}>
       <X size={24} strokeWidth={1.5} />
     </button>
     <div className='fs-body'>
@@ -512,7 +515,7 @@ export const CommentsPanel = (
 /** The description beside the video in full screen, as youtube.com's info cards open it there, every section listed. */
 export const DescriptionPanel = ({ details, onClose }: { details: FrameDetails, onClose: () => void }) => (
   <aside css={panelStyle} aria-label='Description'>
-    <button type='button' className='fs-close' aria-label='Close description' onClick={onClose}>
+    <button type='button' className='fs-close' aria-label='Close description' title='Close description' onClick={onClose}>
       <X size={24} strokeWidth={1.5} />
     </button>
     <div className='fs-body'>

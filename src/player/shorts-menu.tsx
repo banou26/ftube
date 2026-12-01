@@ -428,6 +428,7 @@ export const ShortsOptionsMenu = ({
                             type='button'
                             className='panel-back'
                             aria-label='Back to previous menu'
+                            title='Back to previous menu'
                             onClick={() => setPanel('root')}
                           >
                             <ChevronLeft size={22} strokeWidth={2} />
@@ -732,7 +733,7 @@ export const ShortsDescriptionPanel = ({
       >
         <div className='desc-head'>
           <h2 className='desc-title'>{title || 'Description'}</h2>
-          <button ref={closeBtnRef} type='button' className='desc-close' aria-label='Close description' onClick={onClose}>
+          <button ref={closeBtnRef} type='button' className='desc-close' aria-label='Close description' title='Close description' onClick={onClose}>
             <X size={20} strokeWidth={1.75} aria-hidden='true' />
           </button>
         </div>

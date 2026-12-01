@@ -804,6 +804,7 @@ export const HoverPreview = (
             <button
               type='button'
               aria-label={muted ? 'Unmute preview' : 'Mute preview'}
+              title={muted ? 'Unmute preview' : 'Mute preview'}
               onKeyDown={(event: TargetedKeyboardEvent<HTMLButtonElement>) => {
                 if (event.key === ' ') event.stopPropagation()
               }}
@@ -827,6 +828,7 @@ export const HoverPreview = (
                 <button
                   type='button'
                   aria-label='Subtitles/CC'
+                  title={caption ? 'Turn off subtitles/closed captions' : 'Subtitles/closed captions'}
                   aria-pressed={caption !== undefined}
                   onKeyDown={(event: TargetedKeyboardEvent<HTMLButtonElement>) => {
                     if (event.key === ' ') event.stopPropagation()
