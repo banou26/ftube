@@ -142,7 +142,7 @@ const HarnessRoot = ({ onOpen }: { onOpen?: () => void }) => {
             title='Sample Format Video'
             onClose={() => setDialogOpen(false)}
             loadFormats={async () => SAMPLE_FORMATS}
-            startDownload={async (input) => {
+            startDownload={async (input: Parameters<typeof startVideoDownload>[0]) => {
               return startVideoDownload(input, {
                 engine: async () => ({
                   startDownload: async () => ({

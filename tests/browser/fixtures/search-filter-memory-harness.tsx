@@ -120,7 +120,7 @@ export const mountSearchFilterMemoryHarness = () => {
     preferGetMethod: false,
   })
   const idleParty = createPartyStore(async () => ({
-    host: async () => { throw new Error('unused') },
+    create: async () => { throw new Error('unused') },
     join: async () => { throw new Error('unused') },
   }))
 
