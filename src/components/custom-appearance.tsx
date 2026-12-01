@@ -9,7 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { SeekKnob } from '../player/seek-knob'
 import { resetCustomAppearance } from '../settings'
 import { APP_ICONS, buildAppIconDataUri } from '../theme/app-icon'
-import { normalizeHexColor, THEME_PRESETS } from '../theme/palette'
+import { isHexEditableDraft, normalizeHexColor, THEME_PRESETS } from '../theme/palette'
 import { filterSeekIcons, SEEK_ICON_CATEGORIES, SEEK_ICONS } from '../theme/seek-handle'
 import { SEEK_ICON_COMPONENTS } from '../theme/seek-icons'
 import { showUndoableToast } from '../undo'
@@ -725,8 +725,6 @@ type Props = {
 }
 
 const formatDisplayHex = (color: string | undefined) => (color ?? '#ff0033').toUpperCase()
-
-const isHexEditableDraft = (value: string) => /^#?[0-9a-f]{0,6}$/i.test(value.trim())
 
 /** Settings panel tab for theme mode, palette swatches, custom accent color, seek handle, and app icon. */
 export const CustomAppearance = ({ settings, onUpdate }: Props) => {

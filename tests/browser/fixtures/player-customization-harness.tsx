@@ -2,6 +2,7 @@ import type { CaptionTrack, Storyboard } from '../../../src/frame/protocol'
 import type { PlayerChapter } from '../../../src/player/chapters'
 import type { HeatMarker } from '../../../src/player/heatmap'
 import type { QualityOption } from '../../../src/player/quality'
+import type { SkipSegment } from '../../../src/player/sponsorblock'
 import type { PlayerState } from '../../../src/player/use-player-state'
 
 import { render } from 'preact'
@@ -36,6 +37,7 @@ type HarnessOptions = {
   playingHeight?: number
   playingFps?: number
   playingHdr?: boolean
+  segments?: SkipSegment[]
 }
 
 const Harness = ({
@@ -49,6 +51,7 @@ const Harness = ({
   playingHeight,
   playingFps,
   playingHdr,
+  segments,
 }: HarnessOptions) => {
   const autoplay = useSetting('autoplay')
   const ambientMode = useSetting('ambientMode')
@@ -140,6 +143,7 @@ const Harness = ({
             onAutoplay={(value: boolean) => updateSettings({ autoplay: value })}
             chapters={chapters}
             heatmap={heatmap}
+            segments={segments}
             onChapters={() => {}}
             isLive={isLive}
             persist={persist}

@@ -43,6 +43,7 @@ describe('settings search', () => {
     expect(searchSettings('playback speed').map(item => item.id)).toContain('playback-speed')
     expect(searchSettings('max speed').map(item => item.id)).toContain('max-playback-speed')
     expect(searchSettings('maximum playback speed')[0]?.id).toBe('max-playback-speed')
+    expect(searchSettings('sponsor color').map(item => item.id)).toContain('sponsor-color')
     expect(searchSettings('emoji skin tone').map(item => item.id)).toContain('emoji-skin-tone')
   })
 

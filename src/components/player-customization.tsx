@@ -1,4 +1,4 @@
-import type { ComponentChildren, FunctionComponent } from 'preact'
+import type { ComponentChildren, FunctionComponent, TargetedEvent, TargetedKeyboardEvent } from 'preact'
 import type {
   PlayerBarControlId,
   PlayerBarSide,
@@ -50,7 +50,8 @@ import {
   toggleBarControlVisibility,
   toggleSettingsMenuItem,
 } from '../player/control-layout'
-import { resetPlayerCustomization } from '../settings'
+import { DEFAULT_SPONSOR_COLOR, resetPlayerCustomization } from '../settings'
+import { isHexEditableDraft, normalizeHexColor } from '../theme/palette'
 import { showUndoableToast } from '../undo'
 import { Menu, MenuItem, MenuSeparator } from './ui/menu'
 
@@ -170,6 +171,14 @@ const style = css`
     width: 38%;
     border-radius: 999px;
     background: var(--brand-red);
+  }
+
+  .preview-rail-sponsor {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 34%;
+    width: 14%;
   }
 
   .preview-bar {
@@ -302,6 +311,117 @@ const style = css`
     font-size: 1.35rem;
     color: var(--text-primary);
     cursor: pointer;
+  }
+
+  .seek-section {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .seek-color-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+  }
+
+  .seek-color-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 1rem 1.6rem;
+  }
+
+  .seek-color-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+
+  .seek-color-label {
+    font-size: 1.4rem;
+    font-weight: 500;
+    color: var(--text-primary);
+  }
+
+  .seek-color-controls {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.8rem;
+  }
+
+  .color-swatch {
+    width: 2.8rem;
+    height: 2.8rem;
+    border-radius: 0.6rem;
+    border: 1px solid var(--border-strong);
+    flex: none;
+  }
+
+  .color-picker {
+    width: 3.8rem;
+    height: 3.6rem;
+    padding: 0.25rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 0.7rem;
+    background: var(--bg-input);
+    cursor: pointer;
+  }
+
+  .hex-input {
+    width: 11rem;
+    max-width: 100%;
+    height: 3.6rem;
+    padding: 0 1rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 0.8rem;
+    background: var(--bg-input);
+    color: var(--text-primary);
+    font-family: var(--font-mono, monospace);
+    font-size: 1.35rem;
+  }
+
+  .hex-input[aria-invalid='true'] {
+    border-color: var(--danger);
+  }
+
+  .color-picker:focus-visible,
+  .hex-input:focus-visible,
+  .reset-color-btn:focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: 2px;
+  }
+
+  .reset-color-btn {
+    height: 3.6rem;
+    padding: 0 1.2rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 0.8rem;
+    background: var(--bg-chip);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 1.3rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+  }
+
+  .reset-color-btn:hover:not(:disabled) {
+    background: var(--bg-chip-hover);
+  }
+
+  .reset-color-btn:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+
+  .error-text {
+    margin: 0;
+    font-size: 1.25rem;
+    color: var(--danger);
   }
 
   .checkbox {
@@ -676,8 +796,19 @@ const style = css`
     .add-controls > summary,
     .restore-pill,
     .reset-player,
+    .reset-color-btn,
     .preview-gear-btn {
       min-height: 4.4rem;
+    }
+
+    .color-picker,
+    .hex-input {
+      height: 4.4rem;
+      font-size: 1.6rem;
+    }
+
+    .color-picker {
+      width: 4.4rem;
     }
 
     .preview-gear-btn {
@@ -793,6 +924,15 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null)
   const [previewGearOpen, setPreviewGearOpen] = useState(false)
   const [announcement, setAnnouncement] = useState('')
+  const [hexDraft, setHexDraft] = useState(() => settings.sponsorColor.toUpperCase())
+  const [invalidHex, setInvalidHex] = useState(false)
+  const hexDirtyRef = useRef(false)
+
+  useLayoutEffect(() => {
+    setHexDraft(settings.sponsorColor.toUpperCase())
+    setInvalidHex(false)
+    hexDirtyRef.current = false
+  }, [settings.sponsorColor])
 
   const leftVisible = layout.left.filter(id => isBarControlVisible(layout, id))
   const rightVisible = layout.right.filter(id => isBarControlVisible(layout, id))
@@ -1084,6 +1224,71 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
     )
   }
 
+  const applySponsorColor = (color: string) => {
+    hexDirtyRef.current = false
+    setInvalidHex(false)
+    setHexDraft(color.toUpperCase())
+    if (color !== settings.sponsorColor) onUpdate({ sponsorColor: color })
+  }
+
+  const handleHexTyping = (raw: string) => {
+    hexDirtyRef.current = true
+    setHexDraft(raw)
+    const trimmed = raw.trim()
+    const bare = trimmed.replace(/^#/, '')
+    if (/^[0-9a-f]{6}$/i.test(bare)) {
+      const normalized = normalizeHexColor(`#${bare}`)
+      if (normalized) {
+        applySponsorColor(normalized)
+        return
+      }
+    }
+    setInvalidHex(!isHexEditableDraft(trimmed))
+  }
+
+  const commitHex = (rawOverride?: string) => {
+    const trimmed = (rawOverride ?? hexDraft).trim()
+    if (!trimmed) {
+      if (hexDirtyRef.current) setInvalidHex(true)
+      return
+    }
+    const withHash = trimmed.startsWith('#') ? trimmed : `#${trimmed}`
+    const normalized = normalizeHexColor(withHash)
+    if (!normalized) {
+      setInvalidHex(true)
+      return
+    }
+    applySponsorColor(normalized)
+  }
+
+  const onHexKeyDown = (event: TargetedKeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      commitHex(event.currentTarget.value)
+      return
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      hexDirtyRef.current = false
+      setHexDraft(settings.sponsorColor.toUpperCase())
+      setInvalidHex(false)
+    }
+  }
+
+  const handleResetSponsorColor = () => {
+    const previousColor = settings.sponsorColor
+    applySponsorColor(DEFAULT_SPONSOR_COLOR)
+    setAnnouncement('Reset sponsor segment color to default.')
+    if (previousColor !== DEFAULT_SPONSOR_COLOR) {
+      showUndoableToast('Sponsor segment color reset to default', {
+        label: 'Reset sponsor segment color',
+        undo: () => {
+          onUpdate({ sponsorColor: previousColor })
+        },
+      })
+    }
+  }
+
   const handleReset = () => {
     const previous = {
       playerBarLayout: settings.playerBarLayout,
@@ -1092,8 +1297,12 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
       showPlayerCustomizeShortcut: settings.showPlayerCustomizeShortcut,
       showMostReplayed: settings.showMostReplayed,
       showFullscreenActions: settings.showFullscreenActions,
+      sponsorColor: settings.sponsorColor,
     }
     resetPlayerCustomization()
+    hexDirtyRef.current = false
+    setInvalidHex(false)
+    setHexDraft(DEFAULT_SPONSOR_COLOR.toUpperCase())
     setPreviewGearOpen(false)
     setAnnouncement('Reset player settings to defaults.')
     showUndoableToast('Player settings reset to default', {
@@ -1103,6 +1312,8 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
       },
     })
   }
+
+  const isDefaultSponsorColor = settings.sponsorColor === DEFAULT_SPONSOR_COLOR
 
   return (
     <section
@@ -1139,6 +1350,11 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
               : undefined}
             <div className='preview-rail'>
               <div className='preview-rail-fill' />
+              <div
+                className='preview-rail-sponsor'
+                data-preview-sponsor-marker='true'
+                style={{ backgroundColor: settings.sponsorColor }}
+              />
             </div>
           </div>
           <div className='preview-bar'>
@@ -1155,7 +1371,10 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
               : undefined}
           </div>
         </div>
+      </div>
 
+      <div className='seek-section'>
+        <h2 className='section-heading'>Seek bar</h2>
         <label className='seek-option'>
           <input
             type='checkbox'
@@ -1167,6 +1386,66 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
           />
           <span>Show most replayed moments</span>
         </label>
+        <div className='seek-color-row' data-setting-target='sponsor-color'>
+          <div className='seek-color-header'>
+            <div className='seek-color-info'>
+              <label htmlFor='sponsor-color-hex' className='seek-color-label'>
+                Sponsor segment color
+              </label>
+              <p className='section-hint'>Shown on sponsor segments across desktop and mobile seek bars.</p>
+            </div>
+            <div className='seek-color-controls'>
+              <span
+                className='color-swatch'
+                data-sponsor-swatch='true'
+                style={{ backgroundColor: settings.sponsorColor }}
+                aria-hidden='true'
+              />
+              <input
+                type='color'
+                className='color-picker'
+                aria-label='Sponsor segment color picker'
+                value={settings.sponsorColor}
+                onInput={(event: TargetedEvent<HTMLInputElement>) => {
+                  const normalized = normalizeHexColor(event.currentTarget.value)
+                  if (normalized) applySponsorColor(normalized)
+                }}
+              />
+              <input
+                id='sponsor-color-hex'
+                type='text'
+                className='hex-input'
+                aria-label='Sponsor segment hex color'
+                aria-invalid={invalidHex}
+                aria-describedby={invalidHex ? 'sponsor-color-error' : undefined}
+                placeholder='#00D400'
+                maxLength={7}
+                autocomplete='off'
+                spellcheck={false}
+                value={hexDraft}
+                onInput={(event: TargetedEvent<HTMLInputElement>) => handleHexTyping(event.currentTarget.value)}
+                onBlur={(event: TargetedEvent<HTMLInputElement>) => commitHex(event.currentTarget.value)}
+                onKeyDown={onHexKeyDown}
+              />
+              <button
+                type='button'
+                className='reset-color-btn'
+                data-setting-target='reset-sponsor-color'
+                disabled={isDefaultSponsorColor && !invalidHex}
+                onClick={handleResetSponsorColor}
+              >
+                Reset color
+              </button>
+            </div>
+          </div>
+          {invalidHex
+            ? (
+              <p id='sponsor-color-error' className='error-text' role='alert'>
+                Enter a valid hex color such as #00D400.
+              </p>
+            )
+            : undefined}
+        </div>
       </div>
 
       <div>

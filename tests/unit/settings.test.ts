@@ -663,3 +663,26 @@ describe('the maximum playback speed setting', () => {
     expect(getSettings().playbackRate).toBe(2)
   })
 })
+
+describe('the sponsor segment color setting', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('defaults to SponsorBlock green, keeps valid hex, ignores invalid values, and resets cleanly', async () => {
+    expect((await load()).getSettings().sponsorColor).toBe('#00d400')
+    expect((await load({ sponsorColor: 'not-a-color' })).getSettings().sponsorColor).toBe('#00d400')
+    expect((await load({ sponsorColor: '#F60' })).getSettings().sponsorColor).toBe('#ff6600')
+
+    const { updateSettings, getSettings, resetPlayerCustomization } = await load()
+    expect(updateSettings({ sponsorColor: '#2563EB' }).sponsorColor).toBe('#2563eb')
+    expect(updateSettings({ sponsorColor: 'invalid-hex' }).sponsorColor).toBe('#2563eb')
+    expect(getSettings().sponsorColor).toBe('#2563eb')
+
+    updateSettings({ showMostReplayed: false })
+    expect(resetPlayerCustomization()).toMatchObject({
+      sponsorColor: '#00d400',
+      showMostReplayed: true,
+    })
+  })
+})

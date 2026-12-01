@@ -46,6 +46,8 @@ export type QualityPreference = 'auto' | number
 
 export type CaptionPosition = { x: number, y: number }
 
+export const DEFAULT_SPONSOR_COLOR = '#00d400'
+
 export type Settings = {
   theme: ThemePreference
   autoplay: boolean
@@ -105,6 +107,7 @@ export type Settings = {
   showPlayerCustomizeShortcut: boolean
   showMostReplayed: boolean
   showFullscreenActions: boolean
+  sponsorColor: string
   timedComments: boolean
   emojiPicker: EmojiPickerSettings
 }
@@ -153,6 +156,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showPlayerCustomizeShortcut: true,
   showMostReplayed: true,
   showFullscreenActions: true,
+  sponsorColor: DEFAULT_SPONSOR_COLOR,
   timedComments: false,
   emojiPicker: DEFAULT_EMOJI_PICKER_SETTINGS,
 }
@@ -241,6 +245,7 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
     showPlayerCustomizeShortcut: typeof stored.showPlayerCustomizeShortcut === 'boolean' ? stored.showPlayerCustomizeShortcut : DEFAULT_SETTINGS.showPlayerCustomizeShortcut,
     showMostReplayed: typeof stored.showMostReplayed === 'boolean' ? stored.showMostReplayed : DEFAULT_SETTINGS.showMostReplayed,
     showFullscreenActions: typeof stored.showFullscreenActions === 'boolean' ? stored.showFullscreenActions : DEFAULT_SETTINGS.showFullscreenActions,
+    sponsorColor: normalizeHexColor(stored.sponsorColor) ?? DEFAULT_SPONSOR_COLOR,
     timedComments: typeof stored.timedComments === 'boolean' ? stored.timedComments : DEFAULT_SETTINGS.timedComments,
     emojiPicker: coerceEmojiPickerSettings(stored.emojiPicker),
   }
@@ -313,6 +318,15 @@ export const updateSettings = (patch: Partial<Settings>) => {
     ...('ambientSpread' in patch ? { ambientSpread: coerceAmbientSpread(patch.ambientSpread) } : {}),
     ...('ambientFillMode' in patch ? { ambientFillMode: coerceAmbientFillMode(patch.ambientFillMode) } : {}),
     ...('customThemeColor' in patch ? { customThemeColor: normalizeHexColor(patch.customThemeColor) } : {}),
+    ...(
+      'sponsorColor' in patch
+        ? {
+            sponsorColor: patch.sponsorColor === undefined
+              ? DEFAULT_SPONSOR_COLOR
+              : (normalizeHexColor(patch.sponsorColor) ?? current.sponsorColor),
+          }
+        : {}
+    ),
     ...('theater' in patch ? { theater: coerceTheaterMode(patch.theater) } : {}),
     ...('miniplayerWidth' in patch ? { miniplayerWidth: coerceMiniplayerWidth(patch.miniplayerWidth) } : {}),
     ...('miniplayerPosition' in patch ? { miniplayerPosition: coerceMiniplayerPosition(patch.miniplayerPosition) } : {}),
@@ -371,7 +385,7 @@ export const resetCustomAppearance = () =>
     appIconChosen: undefined,
   })
 
-/** Restores default player control bar layout, menu visibility and order, customize shortcut, heatmap, and fullscreen actions options. */
+/** Restores default player control bar layout, menu visibility and order, customize shortcut, heatmap, sponsor color, and fullscreen actions options. */
 export const resetPlayerCustomization = () =>
   updateSettings({
     playerBarLayout: cloneDefaultPlayerBarLayout(),
@@ -380,6 +394,7 @@ export const resetPlayerCustomization = () =>
     showPlayerCustomizeShortcut: DEFAULT_SETTINGS.showPlayerCustomizeShortcut,
     showMostReplayed: DEFAULT_SETTINGS.showMostReplayed,
     showFullscreenActions: DEFAULT_SETTINGS.showFullscreenActions,
+    sponsorColor: DEFAULT_SPONSOR_COLOR,
   })
 
 /** Restores default emoji picker layout, skin tone default, and behavior options. */

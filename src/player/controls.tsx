@@ -273,12 +273,12 @@ const style = css`
     transition: none;
   }
 
-  /* SponsorBlock's own colour for sponsors */
+  /* SponsorBlock's default or customized colour for sponsor segments */
   .sponsor {
     position: absolute;
     top: 0;
     bottom: 0;
-    background: #00d400;
+    background: var(--sponsor-segment-color, #00d400);
   }
 
   .clip-window {
@@ -2134,7 +2134,10 @@ export const PlayerControls = (
       data-miniplayer={miniplayer ? 'true' : undefined}
       data-pip-controls={inDocumentPip ? 'true' : undefined}
       className={[visible || scrubbing || menuOpen || filmstrip ? 'visible' : '', filmstrip ? 'filmstrip-active' : ''].filter(Boolean).join(' ') || undefined}
-      style={{ '--player-height': `${video.clientHeight}px` }}
+      style={{
+        '--player-height': `${video.clientHeight}px`,
+        '--sponsor-segment-color': settings.sponsorColor,
+      }}
     >
       {filmstrip && filmWindow
         ? (

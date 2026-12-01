@@ -170,6 +170,15 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
 
   // Customization -> Player
   {
+    id: 'sponsor-color',
+    label: 'Sponsor segment color',
+    section: 'customization',
+    tab: 'player',
+    breadcrumb: 'Customization > Player > Seek bar',
+    keywords: ['sponsor', 'sponsorblock', 'segment', 'color', 'colour', 'hex', 'seek bar', 'green', 'highlight'],
+    targetSelector: '[data-setting-target="sponsor-color"]',
+  },
+  {
     id: 'show-fullscreen-actions',
     label: 'Show fullscreen action buttons',
     section: 'customization',

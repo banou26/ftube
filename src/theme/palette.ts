@@ -69,6 +69,8 @@ export const normalizeHexColor = (value: unknown): string | undefined => {
   return `#${r}${r}${g}${g}${b}${b}`
 }
 
+export const isHexEditableDraft = (value: string): boolean => /^#?[0-9a-f]{0,6}$/i.test(value.trim())
+
 const hexToRgb = (hex: string): Rgb => {
   const clean = normalizeHexColor(hex) ?? '#000000'
   return {

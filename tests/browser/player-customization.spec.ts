@@ -60,11 +60,11 @@ const readPreviewIds = (section: import('@playwright/test').Locator, side: 'left
 const mountPlayerHarness = async (
   page: import('@playwright/test').Page,
   width = 900,
-  context: { isLive?: boolean, persist?: boolean } = {},
+  context: { isLive?: boolean, persist?: boolean, segments?: { start: number, end: number }[] } = {},
 ) => {
   await page.goto('/privacy')
   await page.evaluate(async ([path, options]) => {
-    const mod = await import(path) as { mountPlayerCustomizationHarness: (options?: { width?: number, isLive?: boolean, persist?: boolean }) => void }
+    const mod = await import(path) as { mountPlayerCustomizationHarness: (options?: { width?: number, isLive?: boolean, persist?: boolean, segments?: { start: number, end: number }[] }) => void }
     mod.mountPlayerCustomizationHarness(options)
   }, [HARNESS, { width, ...context }] as const)
   const player = page.locator('[data-player-customization-harness]')
@@ -606,4 +606,88 @@ test('keeps the stored gear menu order in live and embedded players, skipping th
   expect(await readPlayerMenu(await mountPlayerHarness(page))).toEqual(['Sleep timer', 'Timed comments', 'Quality', 'Subtitles', ...rest])
   expect(await readPlayerMenu(await mountPlayerHarness(page, 900, { isLive: true }))).toEqual(['Sleep timer', 'Quality', 'Subtitles', ...rest])
   expect(await readPlayerMenu(await mountPlayerHarness(page, 900, { persist: false }))).toEqual(['Timed comments', 'Quality', 'Subtitles', ...rest])
+})
+
+test('customizes sponsor segment color in Seek bar with live preview, validation, player rendering, and resets', async ({ page }) => {
+  const section = await openPlayerTab(page)
+
+  // Default state: green swatch, color picker, hex input, disabled color-only reset, and sample preview marker
+  const previewMarker = section.locator('[data-preview-sponsor-marker]')
+  const swatch = section.locator('[data-sponsor-swatch]')
+  const picker = section.getByLabel('Sponsor segment color picker', { exact: true })
+  const hexInput = section.getByRole('textbox', { name: 'Sponsor segment hex color', exact: true })
+  const resetColorBtn = section.getByRole('button', { name: 'Reset color', exact: true })
+
+  await expect(section.getByRole('heading', { name: 'Seek bar', exact: true })).toBeVisible()
+  await expect(previewMarker).toBeVisible()
+  await expect(previewMarker).toHaveCSS('background-color', 'rgb(0, 212, 0)')
+  await expect(swatch).toHaveCSS('background-color', 'rgb(0, 212, 0)')
+  await expect(picker).toHaveValue('#00d400')
+  await expect(hexInput).toHaveValue('#00D400')
+  await expect(resetColorBtn).toBeDisabled()
+
+  // Invalid hex entry keeps the last valid color in place and shows an alert
+  await hexInput.focus()
+  await hexInput.fill('not-hex')
+  await page.keyboard.press('Enter')
+  await expect(section.getByRole('alert')).toBeVisible()
+  await expect(hexInput).toHaveAttribute('aria-invalid', 'true')
+  await expect(previewMarker).toHaveCSS('background-color', 'rgb(0, 212, 0)')
+
+  // Valid keyboard hex entry updates preview, swatch, picker, and persists across reload
+  await hexInput.fill('#ff6600')
+  await page.keyboard.press('Enter')
+  await expect(section.getByRole('alert')).toHaveCount(0)
+  await expect(hexInput).toHaveValue('#FF6600')
+  await expect(picker).toHaveValue('#ff6600')
+  await expect(swatch).toHaveCSS('background-color', 'rgb(255, 102, 0)')
+  await expect(previewMarker).toHaveCSS('background-color', 'rgb(255, 102, 0)')
+  await expect(resetColorBtn).toBeEnabled()
+
+  // Unrelated player customization preference set alongside sponsor color
+  const replayToggle = section.getByRole('checkbox', { name: 'Show most replayed moments', exact: true })
+  await replayToggle.uncheck()
+  await expect(replayToggle).not.toBeChecked()
+
+  // Zero horizontal overflow on phone widths (390 and 320)
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    await expect.poll(
+      () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      { message: `no overflow at ${width}px with sponsor color control` },
+    ).toBe(true)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+
+  // Reloading preserves the customized sponsor segment color
+  await page.reload()
+  const reloadedSection = page.getByRole('region', { name: 'Player customization' })
+  await expect(reloadedSection.locator('[data-preview-sponsor-marker]')).toHaveCSS('background-color', 'rgb(255, 102, 0)')
+  await expect(reloadedSection.getByRole('textbox', { name: 'Sponsor segment hex color', exact: true })).toHaveValue('#FF6600')
+
+  // Desktop and mobile player seek bar render actual sponsor markers with the saved color
+  const segments = [{ start: 30, end: 50 }]
+  const desktopPlayer = await mountPlayerHarness(page, 900, { segments })
+  await expect(desktopPlayer.locator('.rail .sponsor')).toHaveCSS('background-color', 'rgb(255, 102, 0)')
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  const mobilePlayer = await mountPlayerHarness(page, 390, { segments })
+  await expect(mobilePlayer.locator('.rail .sponsor')).toHaveCSS('background-color', 'rgb(255, 102, 0)')
+  await page.setViewportSize({ width: 1440, height: 900 })
+
+  // Color-only reset restores green while preserving other player settings, and Undo brings back custom color
+  const afterPlayer = await openPlayerTab(page)
+  await afterPlayer.getByRole('button', { name: 'Reset color', exact: true }).click()
+  await expect(afterPlayer.locator('[data-preview-sponsor-marker]')).toHaveCSS('background-color', 'rgb(0, 212, 0)')
+  await expect(afterPlayer.getByRole('checkbox', { name: 'Show most replayed moments', exact: true })).not.toBeChecked()
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(afterPlayer.locator('[data-preview-sponsor-marker]')).toHaveCSS('background-color', 'rgb(255, 102, 0)')
+
+  // Changing via native color input + page-wide reset also restores green
+  await afterPlayer.getByLabel('Sponsor segment color picker', { exact: true }).fill('#2563eb')
+  await expect(afterPlayer.locator('[data-preview-sponsor-marker]')).toHaveCSS('background-color', 'rgb(37, 99, 235)')
+  await afterPlayer.getByRole('button', { name: 'Reset player settings', exact: true }).click()
+  await expect(afterPlayer.locator('[data-preview-sponsor-marker]')).toHaveCSS('background-color', 'rgb(0, 212, 0)')
+  await expect(afterPlayer.getByRole('checkbox', { name: 'Show most replayed moments', exact: true })).toBeChecked()
 })
