@@ -1309,6 +1309,11 @@ const VideoPlayer = (
   }, [inDocumentPip, closeMenu])
 
   const onContextMenu = (event: MouseEvent) => {
+    if (event.target instanceof Element && event.target.closest('a[href]')) {
+      menuAtPress.current = false
+      closeMenu()
+      return
+    }
     // a second right-click gets the browser's own menu, as on youtube.com
     const second = menuAtPress.current
     menuAtPress.current = false
