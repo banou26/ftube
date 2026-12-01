@@ -46,6 +46,7 @@ describe('settings search', () => {
     expect(searchSettings('maximum playback speed')[0]?.id).toBe('max-playback-speed')
     expect(searchSettings('sponsor color').map(item => item.id)).toContain('sponsor-color')
     expect(searchSettings('emoji skin tone').map(item => item.id)).toContain('emoji-skin-tone')
+    expect(searchSettings('quickshare').map(item => item.id)).toContain('quick-share-button')
   })
 
   it('finds the gear menu list when asked to reorder it', () => {

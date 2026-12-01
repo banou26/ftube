@@ -1226,6 +1226,29 @@ export const SettingsPage = () => {
                   </div>
                 </div>
               </div>
+
+              <div className='setting-row'>
+                <h3 className='group-label'>Sharing</h3>
+                <div className='group-controls'>
+                  <div className='row'>
+                    <div>
+                      <div className='row-label'>Quick share button</div>
+                      <p className='sub-note' id='quick-share-button-note'>
+                        Copy the link directly when clicking Share. Hold Shift while clicking Share to toggle between copying and opening the Share dialog.
+                      </p>
+                    </div>
+                    <input
+                      type='checkbox'
+                      className='toggle'
+                      data-setting-target='quick-share-button'
+                      aria-label='Quick share button'
+                      aria-describedby='quick-share-button-note'
+                      checked={settings.quickShareButton}
+                      onChange={() => set({ quickShareButton: !settings.quickShareButton })}
+                    />
+                  </div>
+                </div>
+              </div>
             </>
           )
           : activeSection === 'notifications'

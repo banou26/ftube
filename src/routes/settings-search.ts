@@ -93,6 +93,14 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     keywords: ['keyboard', 'shortcuts', 'hotkeys', 'keybindings', 'keys', 'help'],
     targetSelector: '[data-setting-target="keyboard-shortcuts"]',
   },
+  {
+    id: 'quick-share-button',
+    label: 'Quick share button',
+    section: 'general',
+    breadcrumb: 'General > Sharing',
+    keywords: ['share', 'quick share', 'quickshare', 'copy link', 'clipboard', 'shift click', 'fullscreen'],
+    targetSelector: '[data-setting-target="quick-share-button"]',
+  },
 
   // Notifications
   {

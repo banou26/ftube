@@ -41,11 +41,12 @@ test('hides .fs-actions pill in FullscreenView when disabled while keeping title
   await expect(player.locator('.fs-top')).toContainText('Fullscreen Harness Video Title')
   await expect(player.getByRole('button', { name: 'More videos' })).toBeVisible()
 
-  // Enabled by default: Like, Dislike, Comments, Share, Copy link (Quick share), and Save buttons are rendered in .fs-actions
+  // Enabled by default: Like, Dislike, Comments, Share, and Save buttons are rendered in .fs-actions
   await expect(player.locator('.fs-actions')).toBeVisible()
-  for (const label of ['Like', 'Dislike', 'Comments', 'Share', 'Copy link', 'Save']) {
+  for (const label of ['Like', 'Dislike', 'Comments', 'Share', 'Save']) {
     await expect(player.locator('.fs-actions').getByRole('button', { name: label, exact: true })).toBeVisible()
   }
+  await expect(player.locator('.fs-actions button')).toHaveCount(5)
 
   // Turning showFullscreenActions off hides .fs-actions immediately while keeping title and More videos
   await page.evaluate(async (path) => {
@@ -76,7 +77,7 @@ test('shows .fs-actions and CommentsPanel in fullscreen theater mode when enable
 
   const player = page.locator('[data-fullscreen-theater-harness]')
   await expect(player.locator('.fs-actions')).toBeVisible()
-  for (const label of ['Like', 'Dislike', 'Comments', 'Share', 'Copy link', 'Save']) {
+  for (const label of ['Like', 'Dislike', 'Comments', 'Share', 'Save']) {
     await expect(player.locator('.fs-actions').getByRole('button', { name: label, exact: true })).toBeVisible()
   }
   await expect(player.locator('.fs-top')).toHaveCount(0)
@@ -194,7 +195,7 @@ test('portals ShareDialog and NewPlaylistDialog out of PlayerFrame and stacks se
   expect(hitPreviewFirst.onTop).toBe(true)
 })
 
-test('copies the watch URL directly on Quick share in FullscreenView and fullscreen theater', async ({ page }) => {
+test('supports Shift+click quick share by default and flips Share behavior when Quick share button is enabled', async ({ page }) => {
   await page.addInitScript(() => {
     const copiedTexts: string[] = []
     Object.assign(window, { __copiedTexts: copiedTexts })
@@ -214,12 +215,49 @@ test('copies the watch URL directly on Quick share in FullscreenView and fullscr
   }, HARNESS)
 
   const player = page.locator('[data-fullscreen-view-harness]')
-  const quickShareBtn = player.locator('.fs-actions').getByRole('button', { name: 'Copy link', exact: true })
-  await expect(quickShareBtn).toHaveAttribute('title', 'Quick share (copy link)')
-  await quickShareBtn.click()
+  const shareBtn = player.locator('.fs-actions').getByRole('button', { name: 'Share', exact: true })
+  await expect(shareBtn).toHaveAttribute('title', 'Share (Shift+click to copy link)')
+  await expect(shareBtn).not.toHaveAttribute('data-quick-share', 'true')
 
-  await expect(quickShareBtn).toHaveAttribute('title', 'Link copied')
+  // Default mode: Shift+click copies the watch URL directly without opening the Share dialog
+  await shareBtn.click({ modifiers: ['Shift'] })
+  await expect(shareBtn).toHaveAttribute('title', 'Link copied')
   await expect(page.getByText('Link copied to clipboard', { exact: true })).toBeVisible()
-  const copied = await page.evaluate(() => (window as unknown as { __copiedTexts: string[] }).__copiedTexts)
-  expect(copied).toEqual([`${new URL(page.url()).origin}/watch?v=fs-harness-video`])
+  await expect(page.getByRole('dialog', { name: 'Share' })).toHaveCount(0)
+  const expectedUrl = `${new URL(page.url()).origin}/watch?v=fs-harness-video`
+  expect(await page.evaluate(() => (window as unknown as { __copiedTexts: string[] }).__copiedTexts)).toEqual([expectedUrl])
+
+  // Default mode: normal click still opens the Share dialog
+  await shareBtn.click()
+  const dialog = page.getByRole('dialog', { name: 'Share' })
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+
+  // Enable Quick share button in General settings
+  await page.goto('/settings')
+  const quickShareToggle = page.getByRole('checkbox', { name: 'Quick share button', exact: true })
+  await expect(quickShareToggle).not.toBeChecked()
+  await quickShareToggle.check()
+  await expect(quickShareToggle).toBeChecked()
+
+  // Remount harness: normal click now copies directly, Shift+click opens the Share dialog
+  await page.goto('/privacy')
+  await page.evaluate(async (path) => {
+    const mod = await import(path) as { mountFullscreenViewHarness: () => void }
+    mod.mountFullscreenViewHarness()
+  }, HARNESS)
+
+  const shareBtnQuick = player.locator('.fs-actions').getByRole('button', { name: 'Share', exact: true })
+  await expect(shareBtnQuick).toHaveAttribute('data-quick-share', 'true')
+  await expect(shareBtnQuick).toHaveAttribute('title', 'Quick share (copy link; Shift+click for Share)')
+
+  await shareBtnQuick.click()
+  await expect(shareBtnQuick).toHaveAttribute('title', 'Link copied')
+  await expect(page.getByText('Link copied to clipboard', { exact: true }).first()).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Share' })).toHaveCount(0)
+  expect(await page.evaluate(() => (window as unknown as { __copiedTexts: string[] }).__copiedTexts)).toEqual([expectedUrl])
+
+  await shareBtnQuick.click({ modifiers: ['Shift'] })
+  await expect(page.getByRole('dialog', { name: 'Share' })).toBeVisible()
 })

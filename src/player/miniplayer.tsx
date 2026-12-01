@@ -2,14 +2,16 @@ import type { TargetedKeyboardEvent, TargetedMouseEvent, TargetedPointerEvent } 
 import type { PlayerState } from './use-player-state'
 
 import { css } from '@emotion/react'
-import { Captions, CaptionsOff, ChevronDown, ChevronUp, Pause, PictureInPicture2, Play, Share2, X } from 'lucide-react'
+import { Captions, CaptionsOff, Check, ChevronDown, ChevronUp, Pause, PictureInPicture2, Play, Share2, X } from 'lucide-react'
 import { createPortal } from 'preact/compat'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 
 import { RateGlyph, useRateVideo } from '../components/rate-video'
+import { useQuickShare } from '../components/use-quick-share'
 import { captionControlCopy } from '../frame/captions'
 import { useSetting } from '../settings'
 import { clock } from './controls'
+import { shortsLink } from './links'
 import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from './pip'
 import { useFrame } from './player-frame'
 import { SeekKnob } from './seek-knob'
@@ -456,6 +458,8 @@ let shareCode: Promise<ShareModule> | undefined
 const ShortActions = ({ inDocumentPip, revealed }: { inDocumentPip: boolean, revealed: boolean }) => {
   const details = useFrame()?.details
   const { rate, rating, presses, burst } = useRateVideo(details?.videoId ?? '', details?.likeStatus)
+  const origin = typeof location !== 'undefined' ? location.origin : ''
+  const quickShare = useQuickShare(details ? shortsLink(origin, details.videoId) : '')
   const [sheet, setSheet] = useState<{ Sheet: ShareModule['ShareDialog'], body: HTMLElement }>()
   // set at the button's own pointerdown, which runs before the dock's handler reveals the controls for that touch
   const touchPress = useRef({ hidden: false, at: 0 })
@@ -518,15 +522,16 @@ const ShortActions = ({ inDocumentPip, revealed }: { inDocumentPip: boolean, rev
       <button
         type='button'
         className='top-btn'
+        data-quick-share={quickShare.quickShareButton ? 'true' : undefined}
         aria-label='Share'
-        aria-haspopup='dialog'
-        title='Share'
+        aria-haspopup={quickShare.quickShareButton ? undefined : 'dialog'}
+        title={quickShare.title}
         onPointerDown={onPointerDown}
         onClick={(event: TargetedMouseEvent<HTMLButtonElement>) => {
-          if (!unseen(event)) share(event)
+          if (!unseen(event)) quickShare.onShareClick(event, () => share(event))
         }}
       >
-        <Share2 size={20} strokeWidth={2} />
+        {quickShare.copied ? <Check size={20} strokeWidth={2} /> : <Share2 size={20} strokeWidth={2} />}
       </button>
       {sheet
         ? createPortal(

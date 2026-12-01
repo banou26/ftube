@@ -6,7 +6,7 @@ import type { ClipRange } from '../player/clips'
 import type { VideoCardData } from '../components/video-card'
 
 import { css } from '@emotion/react'
-import { Bookmark, Download, Ellipsis, Flag, FolderPlus, Share2, Sparkles } from 'lucide-react'
+import { Bookmark, Check, Download, Ellipsis, Flag, FolderPlus, Share2, Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useClient, useQuery } from 'urql'
 import { Link, useLocation, useSearch } from 'wouter'
@@ -36,6 +36,7 @@ import ShareDialog from '../components/share-dialog'
 import SubscribeButton, { subscribeStyle } from '../components/subscribe-button'
 import { computeVisibleWatchActions } from '../components/watch-actions-layout'
 import { FeedSentinel } from '../components/use-infinite-feed'
+import { useQuickShare } from '../components/use-quick-share'
 import { VerifiedBadge } from '../components/verified-badge'
 import { VideoCard, VideoCardSkeleton } from '../components/video-card'
 import { VideoCardCompact, VideoCardCompactSkeleton } from '../components/video-card-compact'
@@ -44,6 +45,7 @@ import { gql } from '../generated'
 import { registerWatchAmbientStage, useFullPageAmbientActive } from '../player/ambient-glow'
 import { cardParamsIn } from '../player/card-params'
 import { parseClipParams, sameClipRange, setClipParams } from '../player/clips'
+import { watchLink } from '../player/links'
 import { prefetchPlayback } from '../player/prefetch'
 import { useQueue } from '../player/queue'
 import {
@@ -1032,6 +1034,8 @@ const WatchPage = () => {
     listId === undefined || watch?.playlist?.id !== listId ? undefined : watch.playlist
 
   const [sharing, setSharing] = useState(false)
+  const origin = typeof location !== 'undefined' ? location.origin : ''
+  const quickShare = useQuickShare(watchLink(origin, videoId, { list: listId }))
   const [saving, setSaving] = useState(false)
   const [grouping, setGrouping] = useState(false)
   const [hyping, setHyping] = useState(false)
@@ -1279,12 +1283,15 @@ const WatchPage = () => {
                           <button
                             type='button'
                             className='round'
+                            data-quick-share={quickShare.quickShareButton ? 'true' : undefined}
                             aria-label='Share'
-                            onClick={() => setSharing(true)}
+                            onClick={(event: MouseEvent) => quickShare.onShareClick(event, () => setSharing(true))}
                           >
-                            <Share2 size={20} strokeWidth={1.5} aria-hidden='true' />
+                            {quickShare.copied
+                              ? <Check size={20} strokeWidth={1.5} aria-hidden='true' />
+                              : <Share2 size={20} strokeWidth={1.5} aria-hidden='true' />}
                           </button>
-                          <span className='action-tooltip' role='tooltip'>Share</span>
+                          <span className='action-tooltip' role='tooltip'>{quickShare.title}</span>
                         </div>
                       )
                     }

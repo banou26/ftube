@@ -1,7 +1,7 @@
 import type { ShortsFeedQuery } from '../generated/graphql'
 
 import { css } from '@emotion/react'
-import { ChevronDown, ChevronUp, MessageCircle, MoreVertical, Share2 } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, MessageCircle, MoreVertical, Share2 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 import { Link, useRoute } from 'wouter'
@@ -17,12 +17,13 @@ import ShareDialog from '../components/share-dialog'
 import { shortsSequenceIn } from '../components/shorts-tile'
 import SubscribeButton from '../components/subscribe-button'
 import useInfiniteFeed from '../components/use-infinite-feed'
+import { useQuickShare } from '../components/use-quick-share'
 import { VerifiedBadge } from '../components/verified-badge'
 import { useDislikes } from '../dislikes'
 import { gql } from '../generated'
 import { AmbientGlow } from '../player/ambient-glow'
 import { isTypingTarget } from '../player/controls'
-import { shortsHrefFor } from '../player/links'
+import { shortsHrefFor, shortsLink } from '../player/links'
 import { prefetchPlayback } from '../player/prefetch'
 import { type ShortsFocusedRegion, resolveShortsFocusMove } from '../player/shorts-focus'
 import { ShortsDescriptionPanel, type ShortsMediaState, type ShortsMenuActions, ShortsOptionsMenu } from '../player/shorts-menu'
@@ -671,6 +672,8 @@ const Slide = (
   const title = meta?.title || fallbackTitle || undefined
   const channelName = meta?.channel?.name?.trim() || undefined
   const { rate, rating, presses, burst } = useRateVideo(id, meta?.likeStatus)
+  const origin = typeof location !== 'undefined' ? location.origin : ''
+  const quickShare = useQuickShare(shortsLink(origin, id))
   const dislikes = useDislikes(active || preload ? id : '')
   const liked = meta?.likeStatus === 'LIKE'
   const disliked = meta?.likeStatus === 'DISLIKE'
@@ -829,9 +832,19 @@ const Slide = (
           <span className='glyph'><MessageCircle size={24} strokeWidth={1.5} /></span>
           {meta?.commentCountText ?? 'Comments'}
         </button>
-        <button type='button' className='rail-button' aria-label='Share' tabIndex={inactiveTabIndex} onClick={onShare}>
-          <span className='glyph'><Share2 size={24} strokeWidth={1.5} /></span>
-          Share
+        <button
+          type='button'
+          className='rail-button'
+          data-quick-share={quickShare.quickShareButton ? 'true' : undefined}
+          aria-label='Share'
+          title={quickShare.title}
+          tabIndex={inactiveTabIndex}
+          onClick={(event: MouseEvent) => quickShare.onShareClick(event, onShare)}
+        >
+          <span className='glyph'>
+            {quickShare.copied ? <Check size={24} strokeWidth={1.5} /> : <Share2 size={24} strokeWidth={1.5} />}
+          </span>
+          {quickShare.copied ? 'Copied' : 'Share'}
         </button>
         <ShortsOptionsMenu
           label='More actions'

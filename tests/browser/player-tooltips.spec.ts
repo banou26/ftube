@@ -133,7 +133,7 @@ test('gives every visible button in FullscreenView a state-accurate title toolti
   await expect(host.getByRole('button', { name: 'Like', exact: true })).toHaveAttribute('title', 'I like this')
   await expect(host.getByRole('button', { name: 'Dislike', exact: true })).toHaveAttribute('title', 'I dislike this')
   await expect(host.getByRole('button', { name: 'Comments', exact: true })).toHaveAttribute('title', 'Comments')
-  await expect(host.getByRole('button', { name: 'Share', exact: true })).toHaveAttribute('title', 'Share')
+  await expect(host.getByRole('button', { name: 'Share', exact: true })).toHaveAttribute('title', 'Share (Shift+click to copy link)')
   await expect(host.getByRole('button', { name: 'Save', exact: true })).toHaveAttribute('title', 'Save')
   await expect(host.getByRole('button', { name: 'More videos', exact: true })).toHaveAttribute('title', 'More videos (v)')
 
