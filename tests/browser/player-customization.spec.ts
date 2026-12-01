@@ -86,7 +86,7 @@ const readPlayerMenu = async (player: import('@playwright/test').Locator) => {
   return menu.locator('[role^="menuitem"] .label').allTextContents()
 }
 
-test('keeps general appearance in the first tab and renders flat visible lists, collapsed gear disclosure, and preview in Player tab', async ({ page }) => {
+test('keeps general appearance in the first tab and renders flat visible lists, expanded gear disclosure, and preview in Player tab', async ({ page }) => {
   const section = await openPlayerTab(page)
 
   // Player preview + Show most replayed moments sit at the top
@@ -113,10 +113,15 @@ test('keeps general appearance in the first tab and renders flat visible lists, 
   await expect(rightGroup.locator('input[type="checkbox"]')).toHaveCount(0)
   await expect(section.locator('[data-add-controls]')).toHaveCount(0)
 
-  // Show in gear menu starts collapsed with accurate "11 of 11 shown" count; Fullscreen row stays preserved
+  // Show in gear menu starts expanded with accurate "11 of 11 shown" count and can still collapse; Fullscreen row stays preserved
   const gearDetails = section.locator('[data-setting-target="player-menu-items"]')
-  await expect(gearDetails).not.toHaveAttribute('open', '')
+  await expect(gearDetails).toHaveAttribute('open', '')
   await expect(gearDetails.locator('[data-gear-count]')).toHaveText('11 of 11 shown')
+  await expect(gearDetails.getByRole('checkbox', { name: 'Show Customize shortcut in settings menu' })).toBeVisible()
+  await gearDetails.locator('> summary').click()
+  await expect(gearDetails).not.toHaveAttribute('open', '')
+  await gearDetails.locator('> summary').click()
+  await expect(gearDetails).toHaveAttribute('open', '')
   await expect(section.getByRole('checkbox', { name: 'Show fullscreen action buttons', exact: true })).toBeChecked()
 
   await page.reload()

@@ -1331,7 +1331,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
           : undefined}
       </div>
 
-      <details className='gear-section' data-setting-target='player-menu-items'>
+      <details className='gear-section' data-setting-target='player-menu-items' open>
         <summary>
           <span>Show in gear menu</span>
           <span className='gear-count' data-gear-count>
