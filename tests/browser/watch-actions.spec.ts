@@ -131,7 +131,7 @@ test('renders icon-only watch action buttons with labels revealed only on hover'
   const likeBtn = actions.getByRole('button', { name: 'Like', exact: true })
   const dislikeBtn = actions.getByRole('button', { name: 'Dislike', exact: true })
   await expect(actions.getByRole('tooltip', { name: 'I like this', exact: true })).toBeHidden()
-  await expect(actions.getByRole('tooltip', { name: 'Share', exact: true })).toBeHidden()
+  await expect(actions.getByRole('tooltip', { name: 'Share (Shift+click to copy link)', exact: true })).toBeHidden()
 
   const hoverAndCheck = async (target: import('@playwright/test').Locator, label: string) => {
     await target.hover()
@@ -146,7 +146,7 @@ test('renders icon-only watch action buttons with labels revealed only on hover'
 
   await hoverAndCheck(likeBtn, 'I like this')
   await hoverAndCheck(dislikeBtn, 'I dislike this')
-  await hoverAndCheck(actions.getByRole('button', { name: 'Share', exact: true }), 'Share')
+  await hoverAndCheck(actions.getByRole('button', { name: 'Share', exact: true }), 'Share (Shift+click to copy link)')
   await hoverAndCheck(actions.getByRole('button', { name: 'Save', exact: true }), 'Save')
   await hoverAndCheck(actions.getByRole('button', { name: 'Download', exact: true }), 'Download')
   await hoverAndCheck(actions.getByRole('button', { name: 'More actions', exact: true }), 'More actions')
@@ -160,7 +160,7 @@ test('renders icon-only watch action buttons with labels revealed only on hover'
   await page.keyboard.press(process.platform === 'darwin' && browserName === 'webkit' ? 'Alt+Tab' : 'Tab')
   const shareBtn = actions.getByRole('button', { name: 'Share', exact: true })
   await expect(shareBtn).toBeFocused()
-  await expect(actions.getByRole('tooltip', { name: 'Share', exact: true })).toBeVisible()
+  await expect(actions.getByRole('tooltip', { name: 'Share (Shift+click to copy link)', exact: true })).toBeVisible()
 })
 
 test('overflows lower-priority actions cleanly on narrower desktop widths and two-row phone viewports', async ({ page }) => {
