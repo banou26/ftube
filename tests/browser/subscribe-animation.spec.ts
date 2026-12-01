@@ -9,9 +9,12 @@ const openHarness = async (page: Page, options: { subscribed?: boolean, compact?
   await page.route('https://*.sdbx.app/**', route => route.abort())
 
   let status = 200
+  let hold: (() => void) | undefined
+  let heldPromise: Promise<void> | undefined
   const calls: string[] = []
-  await page.route('**/subscribe-harness/**', (route) => {
+  await page.route('**/subscribe-harness/**', async (route) => {
     calls.push(new URL(route.request().url()).pathname)
+    if (heldPromise) await heldPromise
     return route.fulfill({ status, body: status === 200 ? 'ok' : 'error' })
   })
 
@@ -50,6 +53,15 @@ const openHarness = async (page: Page, options: { subscribed?: boolean, compact?
     root,
     calls,
     setStatus: (next: number) => { status = next },
+    holdNext: () => {
+      heldPromise = new Promise<void>((resolve) => {
+        hold = () => {
+          heldPromise = undefined
+          resolve()
+        }
+      })
+    },
+    releaseHold: () => { hold?.() },
     animations,
     clearAnimations,
   }
@@ -115,4 +127,25 @@ test('does not trigger animation when channel opens already subscribed or under 
   await expect(reduced.root.locator('[data-subscribe-burst="true"]')).toHaveCount(0)
   await expect(reducedBtn).not.toHaveClass(/bursting/)
   expect(await reduced.animations()).toEqual([])
+})
+
+test('does not burst a newly opened already-subscribed channel if an earlier subscribe finishes after navigation', async ({ page }) => {
+  const { root, holdNext, releaseHold, animations } = await openHarness(page, { subscribed: false })
+  holdNext()
+  await root.getByRole('button', { name: 'Subscribe', exact: true }).click()
+
+  // Navigate to a different subscribed channel before channel-0's mutation resolves
+  await page.evaluate(async ([path]) => {
+    const mod = await import(path) as { switchSubscribeTarget: (id: string, subscribed: boolean) => void }
+    mod.switchSubscribeTarget('channel-1', true)
+  }, [HARNESS] as const)
+
+  const subscribedBtn = root.getByRole('button', { name: 'Subscribed', exact: true })
+  await expect(subscribedBtn).toBeVisible()
+
+  releaseHold()
+  await page.waitForTimeout(100)
+  await expect(root.locator('[data-subscribe-burst="true"]')).toHaveCount(0)
+  await expect(subscribedBtn).not.toHaveClass(/bursting/)
+  expect(await animations()).toEqual([])
 })

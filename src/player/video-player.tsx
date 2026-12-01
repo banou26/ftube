@@ -2135,8 +2135,8 @@ const VideoPlayer = (
         ? createPortal(
           <Dialog title={'Time\'s up'} onClose={closeTimesUp} onEscape={escapeTimesUp} closeButton={false}>
             <div css={timesUpStyle}>
-              <button type='button' className='add-time' onClick={addTime}>Add time</button>
-              <button type='button' className='done' onClick={closeTimesUp}>Close</button>
+              <button type='button' className='add-time' title='Add time' onClick={addTime}>Add time</button>
+              <button type='button' className='done' title='Close' onClick={closeTimesUp}>Close</button>
             </div>
           </Dialog>,
           getFullscreenElement() ?? document.body,

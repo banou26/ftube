@@ -160,7 +160,7 @@ export const RefusalScreen = ({ refusal }: { refusal: PlaybackRefusal }) => {
       <p className='refusal-title'>{refusal.title}</p>
       {description}
       {refusal.signIn
-        ? <button type='button' className={refusal.largeSignIn ? 'refusal-sign-in large' : 'refusal-sign-in'} onClick={signIn}>Sign in</button>
+        ? <button type='button' className={refusal.largeSignIn ? 'refusal-sign-in large' : 'refusal-sign-in'} title='Sign in' onClick={signIn}>Sign in</button>
         : undefined}
     </div>
   )

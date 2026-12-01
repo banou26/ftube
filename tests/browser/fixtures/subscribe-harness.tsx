@@ -3,6 +3,7 @@ import type { SourceApi } from '../../../src/sources/types'
 
 import { createSchema, createYoga } from 'graphql-yoga'
 import { render } from 'preact'
+import { useState } from 'preact/hooks'
 import { Client, fetchExchange, gql, Provider, useQuery } from 'urql'
 
 import { SubscribeButton } from '../../../src/components/subscribe-button'
@@ -26,21 +27,30 @@ const WATCH_SUBSCRIBE = gql`
   }
 `
 
+let setChannelOverride: ((next: { channelId: string, subscribed: boolean } | undefined) => void) | undefined
+
 const SubscribedView = ({ compact }: { compact?: boolean }) => {
+  const [override, setOverride] = useState<{ channelId: string, subscribed: boolean } | undefined>(undefined)
+  setChannelOverride = setOverride
   const [{ data }] = useQuery({ query: WATCH_SUBSCRIBE, variables: { id: 'video-0' } })
   const channel = (data?.watch as {
     channel?: { id: string, isSubscribed?: boolean | null, notificationLevel?: NotificationLevel | null } | null
   } | undefined)?.channel
-  return channel
+  const active = override ?? (channel ? { channelId: channel.id, subscribed: channel.isSubscribed } : undefined)
+  return active
     ? (
       <SubscribeButton
-        channelId={channel.id}
-        subscribed={channel.isSubscribed}
-        notificationLevel={channel.notificationLevel}
+        channelId={active.channelId}
+        subscribed={active.subscribed}
+        notificationLevel={channel?.notificationLevel}
         compact={compact}
       />
     )
     : null
+}
+
+export const switchSubscribeTarget = (channelId: string, subscribed: boolean) => {
+  setChannelOverride?.({ channelId, subscribed })
 }
 
 export type SubscribeHarnessOptions = {

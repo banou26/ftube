@@ -1407,7 +1407,7 @@ export const PlayerControls = (
      than the state, which learns of a new speed only at the next frame or ratechange: saving the speed renders before
      that, and a render with the old speed puts it back in the slider for the next key press to step from. */
   const maxRate = persist ? settings.maxPlaybackRate : MAX_RATE
-  const rawRate = video.playbackRate || getEffectivePlaybackRate()
+  const rawRate = persist ? (video.playbackRate || getEffectivePlaybackRate()) : (video.playbackRate || 1)
   const rate = persist ? toRate(rawRate, maxRate) : rawRate
   const onRate = (value: number) => {
     const nextRate = persist ? toRate(value, maxRate) : value

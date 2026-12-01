@@ -248,6 +248,9 @@ export const SubscribeButton = (
   const [burstKey, setBurstKey] = useState(0)
   const [bursting, setBursting] = useState(false)
   const burstTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const mountedRef = useRef(true)
+  const currentChannelRef = useRef(channelId)
+  currentChannelRef.current = channelId
   const prevSubscribedRef = useRef(isSubscribed)
   const prevChannelRef = useRef(channelId)
 
@@ -271,9 +274,13 @@ export const SubscribeButton = (
     }, BURST_DURATION_MS)
   }, [])
 
-  useEffect(() => () => {
-    clearTimeout(burstTimerRef.current)
-    if (openRef.current) notifyRef.current?.(false)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      clearTimeout(burstTimerRef.current)
+      if (openRef.current) notifyRef.current?.(false)
+    }
   }, [])
 
   useEffect(() => {
@@ -327,8 +334,10 @@ export const SubscribeButton = (
       signIn()
       return
     }
+    const targetChannelId = channelId
     const wasSubscribed = isSubscribed
-    void toggle(channelId, wasSubscribed).then((nowSubscribed) => {
+    void toggle(targetChannelId, wasSubscribed).then((nowSubscribed) => {
+      if (!mountedRef.current || currentChannelRef.current !== targetChannelId) return
       if (nowSubscribed === true && !wasSubscribed) triggerBurst()
     })
   }

@@ -516,6 +516,7 @@ export const startShakaPlayback = async ({
     // Track the outer NetworkingEngine.request operation across Shaka's retry backoff timers, not only each attempt.
     const originalRequest = Reflect.get(networking, 'request') as shaka.net.NetworkingEngine['request'] | undefined
     if (typeof originalRequest === 'function') {
+      const hadOwnRequest = Object.hasOwn(networking, 'request')
       const wrappedRequest: shaka.net.NetworkingEngine['request'] = function (this: shaka.net.NetworkingEngine, type, request, context) {
         const pending = Reflect.apply(originalRequest, this, [type, request, context])
         const isInit =
@@ -527,9 +528,9 @@ export const startShakaPlayback = async ({
       }
       networking.request = wrappedRequest
       restoreRequest = () => {
-        if (networking && networking.request === wrappedRequest) {
-          networking.request = originalRequest
-        }
+        if (!networking || networking.request !== wrappedRequest) return
+        if (hadOwnRequest) networking.request = originalRequest
+        else Reflect.deleteProperty(networking, 'request')
       }
     }
     seeking = () => {
