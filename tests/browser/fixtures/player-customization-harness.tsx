@@ -1,5 +1,6 @@
-import type { CaptionTrack } from '../../../src/frame/protocol'
+import type { CaptionTrack, Storyboard } from '../../../src/frame/protocol'
 import type { PlayerChapter } from '../../../src/player/chapters'
+import type { HeatMarker } from '../../../src/player/heatmap'
 import type { PlayerState } from '../../../src/player/use-player-state'
 
 import { render } from 'preact'
@@ -23,9 +24,16 @@ const AUDIO_TRACKS = [
   { id: 'ja', label: 'Japanese', isDefault: false, autoDubbed: true },
 ]
 
-type HarnessOptions = { width?: number, isLive?: boolean, persist?: boolean }
+type HarnessOptions = {
+  width?: number
+  isLive?: boolean
+  persist?: boolean
+  storyboards?: Storyboard[]
+  heatmap?: HeatMarker[]
+  chapters?: PlayerChapter[]
+}
 
-const Harness = ({ width = 900, isLive, persist }: HarnessOptions) => {
+const Harness = ({ width = 900, isLive, persist, storyboards = [], heatmap, chapters = CHAPTERS }: HarnessOptions) => {
   const autoplay = useSetting('autoplay')
   const ambientMode = useSetting('ambientMode')
   const annotations = useSetting('annotations')
@@ -84,7 +92,7 @@ const Harness = ({ width = 900, isLive, persist }: HarnessOptions) => {
             player={undefined}
             state={state}
             heights={[2160, 1080, 720]}
-            storyboards={[]}
+            storyboards={storyboards}
             quality='auto'
             onQuality={() => {}}
             audioTracks={AUDIO_TRACKS}
@@ -108,7 +116,8 @@ const Harness = ({ width = 900, isLive, persist }: HarnessOptions) => {
             onNext={() => {}}
             autoplay={autoplay}
             onAutoplay={(value: boolean) => updateSettings({ autoplay: value })}
-            chapters={CHAPTERS}
+            chapters={chapters}
+            heatmap={heatmap}
             onChapters={() => {}}
             isLive={isLive}
             persist={persist}

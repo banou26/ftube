@@ -36,6 +36,7 @@ import { qualityBadgeLabel, resolveQualityBadgeHeight, resolveQualityDisplay } f
 import { rateDetail } from './rates'
 import { clampToWindow, liveBarClock, liveBarState } from './seek-window'
 import { SeekKnob } from './seek-knob'
+import { layoutSeekPreview } from './seek-preview'
 import { setSleepTimer, SLEEP_MINUTES, sleepDetail, sleepDuration } from './sleep-timer'
 import { SpeedPicker } from './speed-picker'
 import { isTouchPointer, shouldIgnoreHoverPointer } from './surface-interaction'
@@ -326,6 +327,7 @@ const style = css`
   .preview {
     position: absolute;
     bottom: 100%;
+    max-width: 100%;
     margin-bottom: 0.8rem;
     transform: translateX(-50%);
     pointer-events: none;
@@ -337,6 +339,7 @@ const style = css`
   }
 
   .preview-frame {
+    margin: 0 auto;
     border: 2px solid #ffffff;
     border-radius: 0.4rem;
     background-color: #000;
@@ -346,7 +349,7 @@ const style = css`
   .preview-time {
     display: inline-flex;
     gap: 0.8rem;
-    max-width: 30rem;
+    max-width: min(30rem, 100%);
     margin-top: 0.4rem;
     padding: 0 0.8rem;
     border-radius: 1.2rem;
@@ -1036,7 +1039,9 @@ export const PlayerControls = (
   const controlsRef = useRef<HTMLDivElement>(null)
   const scrubberRef = useRef<HTMLDivElement>(null)
   const railRef = useRef<HTMLDivElement>(null)
+  const previewRef = useRef<HTMLDivElement>(null)
   const stripRef = useRef<HTMLDivElement>(null)
+  const [previewMetrics, setPreviewMetrics] = useState({ railWidth: 0, playerHeight: 0, previewWidth: 0 })
   const closeBtnRef = useRef<HTMLButtonElement>(null)
   const dragRef = useRef<{
     source: 'scrubber' | 'strip'
@@ -2083,6 +2088,30 @@ export const PlayerControls = (
   )
   const showHeatmap = Boolean(heatmapGeometry && !filmstrip && (scrubbing || (visible && desktopHover)))
 
+  useLayoutEffect(() => {
+    if (!hover || filmstrip) return
+    const nextRail = railRef.current?.clientWidth ?? 0
+    const nextPlayer = video.clientHeight || controlsRef.current?.parentElement?.clientHeight || 0
+    const nextPreview = previewRef.current?.offsetWidth ?? 0
+    setPreviewMetrics(current => (
+      current.railWidth === nextRail && current.playerHeight === nextPlayer && current.previewWidth === nextPreview
+        ? current
+        : { railWidth: nextRail, playerHeight: nextPlayer, previewWidth: nextPreview }
+    ))
+  }, [hover, filmstrip, frame?.width, frame?.height, hoverChapter?.title, showHeatmap, visible, video])
+
+  const previewLayout = hover && !filmstrip
+    ? layoutSeekPreview({
+      ratio: hover.ratio,
+      railWidth: previewMetrics.railWidth,
+      playerHeight: previewMetrics.playerHeight,
+      frame,
+      board,
+      heatmapVisible: showHeatmap,
+      previewWidth: previewMetrics.previewWidth,
+    })
+    : undefined
+
   return (
     <div
       ref={controlsRef}
@@ -2175,18 +2204,23 @@ export const PlayerControls = (
             : undefined}
           <SeekKnob handle={settings.seekHandle} style={{ left: pinnedFull ? '100%' : offset(position) }} />
         </div>
-        {hover && !filmstrip
+        {hover && !filmstrip && previewLayout
           ? (
-            <div className='preview' style={{ left: `${hover.ratio * 100}%` }}>
-              {frame
+            <div
+              ref={previewRef}
+              className='preview'
+              style={{ left: previewLayout.clampedLeft !== undefined ? `${previewLayout.clampedLeft}px` : `${hover.ratio * 100}%` }}
+            >
+              {frame && previewLayout.frameWidth && previewLayout.frameHeight
                 ? (
                   <div
                     className='preview-frame'
                     style={{
-                      width: `${frame.width}px`,
-                      height: `${frame.height}px`,
+                      width: `${previewLayout.frameWidth}px`,
+                      height: `${previewLayout.frameHeight}px`,
                       backgroundImage: `url("${frame.url}")`,
-                      backgroundPosition: `-${frame.x}px -${frame.y}px`,
+                      backgroundSize: previewLayout.sheetWidth ? `${previewLayout.sheetWidth}px auto` : undefined,
+                      backgroundPosition: `-${previewLayout.bgX ?? frame.x}px -${previewLayout.bgY ?? frame.y}px`,
                     }}
                   />
                 )
