@@ -72,10 +72,10 @@ test('keeps Subscriptions groups in one scrollable row with All pinned, directio
   await page.setViewportSize({ width: 1280, height: 800 })
   const root = await openGroupsFeed(page, MANY_GROUPS)
 
-  // Manage groups lives outside the scrolling row near All subscriptions (APP-1148 / APP-1056).
+  // Manage groups lives outside the scrolling row near Manage channels (APP-1148 / APP-1056).
   const head = root.locator('.head')
   await expect(head.getByRole('link', { name: 'Manage groups', exact: true })).toHaveAttribute('href', '/feed/groups')
-  await expect(head.getByRole('link', { name: 'All subscriptions', exact: true })).toHaveAttribute('href', '/feed/channels')
+  await expect(head.getByRole('link', { name: 'Manage channels', exact: true })).toHaveAttribute('href', '/feed/channels')
 
   const bar = root.getByRole('group', { name: 'Groups', exact: true })
   await expect(bar.getByRole('link')).toHaveCount(0)

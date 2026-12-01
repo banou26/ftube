@@ -28,10 +28,11 @@ test('navigates to /feed/channels from Subscriptions feed and left guide categor
 
   const harness = page.locator('[data-channels-harness]')
 
-  // 1. "All subscriptions" button on /feed/subscriptions moves to /feed/channels
-  const allSubs = harness.getByRole('link', { name: 'All subscriptions', exact: true })
-  await expect(allSubs).toBeVisible()
-  await allSubs.click()
+  // 1. "Manage channels" and "Manage groups" buttons on /feed/subscriptions link to their management pages
+  await expect(harness.getByRole('link', { name: 'Manage groups', exact: true })).toHaveAttribute('href', '/feed/groups')
+  const manageChannels = harness.getByRole('link', { name: 'Manage channels', exact: true })
+  await expect(manageChannels).toBeVisible()
+  await manageChannels.click()
   await expect(page).toHaveURL('/feed/channels')
   await expect(harness.getByRole('heading', { name: 'All subscriptions' })).toBeVisible()
 

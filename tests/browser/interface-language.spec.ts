@@ -33,10 +33,11 @@ test.describe('interface language under a French browser locale', () => {
     await expect(home).not.toContainText('Publiees recemment')
     await expect(home).not.toContainText('il y a ')
 
-    // Subscriptions keeps English heading, All subscriptions link, and English relative date with verbatim French creator title.
+    // Subscriptions keeps English heading, Manage channels / Manage groups links, and English relative date with verbatim French creator title.
     const subs = host.locator('[data-section="subscriptions"]')
     await expect(subs.getByRole('heading', { name: 'Subscriptions', exact: true })).toBeVisible()
-    await expect(subs.getByRole('link', { name: 'All subscriptions', exact: true })).toBeVisible()
+    await expect(subs.getByRole('link', { name: 'Manage channels', exact: true })).toBeVisible()
+    await expect(subs.getByRole('link', { name: 'Manage groups', exact: true })).toBeVisible()
     await expect(subs).toContainText('42K views')
     await expect(subs).toContainText('5 hours ago')
     await expect(subs).toContainText('Recette du croissant parfait a la maison')

@@ -271,8 +271,8 @@ const SubscriptionsFeedPage = () => {
       <div className='head'>
         <h1 className='heading'>Subscriptions</h1>
         <div className='head-actions'>
+          <Link href='/feed/channels' className='all-subscriptions'>Manage channels</Link>
           <Link href='/feed/groups' className='head-link'>Manage groups</Link>
-          <Link href='/feed/channels' className='all-subscriptions'>All subscriptions</Link>
         </div>
       </div>
       <div className='filters'>
