@@ -1054,11 +1054,13 @@ export const chatStyles = css`
   }
 `
 
-const liveChatMobileStyle = css`
+export const chatMobileStyle = css`
   @media (max-width: 999px) {
     height: 48rem;
   }
 `
+
+const liveChatMobileStyle = chatMobileStyle
 
 const teaserStyle = css`
   margin-bottom: 0.4rem;

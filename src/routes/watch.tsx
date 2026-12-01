@@ -365,7 +365,8 @@ const style = css`
 
   .theater-chat-rail > .live-chat,
   .theater-chat-rail > .live-chat-slot > .live-chat,
-  .theater-chat-rail > .chat-replay {
+  .theater-chat-rail > .chat-replay,
+  .theater-chat-rail > .live-chat-slot > .chat-replay {
     flex: 1 1 auto;
     min-height: 0;
     height: 100%;
@@ -1143,20 +1144,19 @@ const WatchPage = () => {
   const [replayFor, setReplayFor] = useState<string | undefined>(undefined)
   const replayOpen = watch?.hasChatReplay === true && replayFor === videoId
   const oneColumn = useMediaQuery(ONE_COLUMN)
-  const replay = replayOpen
-    ? <ChatReplay key={`replay:${videoId}`} videoId={videoId} onClose={() => setReplayFor(undefined)} />
+  const [replaySlot, setReplaySlot] = useState<HTMLDivElement | null>(null)
+  const [chatSlot, setChatSlot] = useState<HTMLDivElement | null>(null)
+  const keepConnectedSlot = (el: HTMLDivElement | null) => (current: HTMLDivElement | null) =>
+    el ?? (current && !current.isConnected ? null : current)
+  const bindReplaySlot = useCallback((el: HTMLDivElement | null) => setReplaySlot(keepConnectedSlot(el)), [])
+  const replaySlotNode = replayOpen
+    ? <div className='live-chat-slot' ref={bindReplaySlot} />
     : undefined
   const overScreen = useOverScreenSettings()
   const chatHidden = chatHiddenFor === videoId
   const keepChatMounted = !chatHidden || overScreen.enabled
   const theaterChatDocked = inTheater && !oneColumn && ((watch?.isLive === true && !chatHidden) || replayOpen)
-  const [chatSlot, setChatSlot] = useState<HTMLDivElement | null>(null)
-  const bindChatSlot = useCallback((el: HTMLDivElement | null) => {
-    setChatSlot((current) => {
-      if (el) return el
-      return current && !current.isConnected ? null : current
-    })
-  }, [])
+  const bindChatSlot = useCallback((el: HTMLDivElement | null) => setChatSlot(keepConnectedSlot(el)), [])
   const liveChatSlot = watch?.isLive
     ? keepChatMounted
       ? <div className='live-chat-slot' ref={bindChatSlot} />
@@ -1218,7 +1218,7 @@ const WatchPage = () => {
       {oneColumn && videoPanel ? <div className='panel-slot'>{videoPanel}</div> : undefined}
       <div className='columns'>
         <div className='primary'>
-          {oneColumn ? (replay ?? liveChatSlot) : undefined}
+          {oneColumn ? (replaySlotNode ?? liveChatSlot) : undefined}
           {watch?.title ? <h1 className='title'>{watch.title}</h1> : undefined}
           {watch?.isMembersOnly ? <MembersOnly /> : undefined}
           {watchError && !watch && !watchFetching ? <DataFailure error={watchError} reexecute={reexecuteWatch} /> : undefined}
@@ -1416,7 +1416,7 @@ const WatchPage = () => {
         {watchFetching || playlist || queue.items.length > 0 || (watch?.isLive && !oneColumn && !theaterChatDocked) || (replayOpen && !theaterChatDocked) || (related && related.length > 0) || relatedChips.length > 0 || chipLoading || Boolean(chipError) || (!oneColumn && videoPanel)
           ? (
             <aside className='secondary'>
-              {oneColumn || theaterChatDocked ? undefined : replay}
+              {oneColumn || theaterChatDocked ? undefined : replaySlotNode}
               {oneColumn || theaterChatDocked ? undefined : liveChatSlot}
               {oneColumn ? undefined : videoPanel}
               {playlist ? <PlaylistPanel playlist={playlist} /> : queue.items.length > 0 ? <QueuePanel /> : undefined}
@@ -1518,7 +1518,17 @@ const WatchPage = () => {
         </div>
       </div>
       {theaterChatDocked
-        ? <aside className='theater-chat-rail' aria-label='Live chat rail'>{replay ?? liveChatSlot}</aside>
+        ? <aside className='theater-chat-rail' aria-label='Live chat rail'>{replaySlotNode ?? liveChatSlot}</aside>
+        : undefined}
+      {replayOpen
+        ? (
+          <ChatReplay
+            key={`replay:${videoId}`}
+            videoId={videoId}
+            onClose={() => setReplayFor(undefined)}
+            panelContainer={replaySlot}
+          />
+        )
         : undefined}
       {watch?.isLive && keepChatMounted
         ? (

@@ -9,6 +9,7 @@ import { Route, Router, Switch } from 'wouter'
 import { memoryLocation } from 'wouter/memory-location'
 
 import { createCache } from '../../../src/graphql'
+import { registerSeek } from '../../../src/player/seek'
 import { setPlayerPaused, setTheater as setPlayerTheater } from '../../../src/player/session'
 import { coerceTheaterMode } from '../../../src/player/theater'
 import FeedHypePage from '../../../src/routes/feed-hype'
@@ -31,6 +32,7 @@ declare global {
   interface Window {
     __watchHarness?: {
       liveChatInitialCalls: number
+      chatReplayCalls: number
       closeLiveChatCalls: number
       liveChatPollReady: boolean
       hypeInfoCalls: number
@@ -55,6 +57,7 @@ export type WatchHarnessOptions = {
   isLive?: boolean
   hasChatReplay?: boolean
   initialLiveChatMessages?: WatchHarnessLiveChatPage['items']
+  initialChatReplayMessages?: Array<WatchHarnessLiveChatPage['items'][number] & { offsetMs?: number }>
   theater?: TheaterMode | boolean
   longDescription?: boolean
   withChips?: boolean
@@ -123,6 +126,7 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
   let level: NotificationLevel = options.notificationLevel ?? 'PERSONALIZED'
   setPlayerTheater(updateSettings({ theater: coerceTheaterMode(options.theater) }).theater)
   setPlayerPaused(false)
+  if (options.hasChatReplay) registerSeek(videoId, () => {}, () => 1)
 
   const app = document.getElementById('app')
   if (app) app.hidden = true
@@ -154,6 +158,7 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
   const queuedPages: Record<string, unknown>[] = []
   const controller = {
     liveChatInitialCalls: 0,
+    chatReplayCalls: 0,
     closeLiveChatCalls: 0,
     liveChatPollReady: false,
     hypeInfoCalls: 0,
@@ -297,17 +302,23 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
       resolve?.({ items: [] })
       return true
     },
-    liveChatReplay: async () => ({
-      items: [{
+    liveChatReplay: async (_id: string, _offsetMs?: number, view?: 'TOP' | 'ALL') => {
+      controller.chatReplayCalls += 1
+      const base = options.initialChatReplayMessages ?? [{
         id: 'cr-1',
         kind: 'TEXT',
         offsetMs: 0,
         text: 'Hello chat replay!',
         runs: [{ text: 'Hello chat replay!' }],
         author: { id: 'UC-replayer', name: 'Replayer', handle: '@replayer' },
-      }],
-      view: 'TOP',
-    }),
+      }]
+      return {
+        items: view === 'ALL'
+          ? base.map((item, index) => ({ ...item, id: `all-${item.id ?? index}` }))
+          : base,
+        view: view ?? 'TOP',
+      }
+    },
     relatedVideos: async (cursor: string) => {
       const delay = options.chipDelays?.[cursor] ?? 0
       if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay))

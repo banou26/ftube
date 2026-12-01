@@ -2,13 +2,14 @@ import type { ChatReplayView, LiveChatReplayQuery } from '../generated/graphql'
 
 import { css } from '@emotion/react'
 import { ChevronDown, MessagesSquare, X } from 'lucide-react'
+import { createPortal } from 'preact/compat'
 import { useEffect, useState } from 'preact/hooks'
 import { useClient } from 'urql'
 
 import { gql } from '../generated'
 import { playheadAt } from '../player/seek'
 import { followChatReplay } from './chat-replay-follow'
-import { ChatLine, chatStyles, TRANSCRIPT_LIMIT, usePinnedLog } from './live-chat'
+import { ChatLine, chatMobileStyle, chatStyles, TRANSCRIPT_LIMIT, usePinnedLog } from './live-chat'
 import { Menu, MenuItem } from './ui/menu'
 
 type ReplayLine = LiveChatReplayQuery['liveChatReplay']['items'][number]
@@ -42,37 +43,8 @@ const VIEWS: { value: ChatReplayView, label: string }[] = [
 ]
 
 const panelStyle = css`
-  .head {
-    padding: 0.4rem 0.4rem 0.4rem 0.8rem;
-  }
-
-  .view,
-  .close {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    border: none;
-    background: none;
-    color: var(--text-primary);
-    font: inherit;
-    cursor: pointer;
-    border-radius: 1.8rem;
-  }
-
-  .view {
-    padding: 0.6rem 0.8rem;
-    font-size: 1.6rem;
-    font-weight: 400;
-  }
-
-  .close {
-    padding: 0.8rem;
+  .head .close {
     margin-left: auto;
-  }
-
-  .view:hover,
-  .close:hover {
-    background: var(--bg-hover);
   }
 `
 
@@ -131,11 +103,22 @@ export const ChatReplayTeaser = ({ open, onOpen }: { open: boolean, onOpen: () =
  * appear once the video reaches the point they were said at, and a seek either way clears the log and starts it over
  * from the new point.
  */
-export const ChatReplay = ({ videoId, onClose }: { videoId: string, onClose: () => void }) => {
+export const ChatReplay = ({
+  videoId,
+  onClose,
+  panelContainer,
+  scrollKey,
+}: {
+  videoId: string
+  onClose: () => void
+  panelContainer?: Element | null
+  scrollKey?: unknown
+}) => {
   const client = useClient()
   const [view, setView] = useState<ChatReplayView>('TOP')
   const [messages, setMessages] = useState<ReplayLine[]>([])
-  const { logRef, onScroll, pinned, setPinned } = usePinnedLog(messages)
+  const hidden = panelContainer === null
+  const { logRef, onScroll, pinned, setPinned } = usePinnedLog(messages, hidden, scrollKey ?? panelContainer)
 
   useEffect(() => followChatReplay({
     playhead: () => playheadAt(videoId),
@@ -151,8 +134,8 @@ export const ChatReplay = ({ videoId, onClose }: { videoId: string, onClose: () 
   }), [client, videoId, view])
 
   const current = VIEWS.find((option) => option.value === view)!
-  return (
-    <section css={[chatStyles, panelStyle]} className='chat-replay' aria-label='Chat replay'>
+  const panel = (
+    <section css={[chatStyles, panelStyle, chatMobileStyle]} className='chat-replay' aria-label='Chat replay'>
       <div className='head'>
         <Menu
           label='Chat replay view'
@@ -175,17 +158,23 @@ export const ChatReplay = ({ videoId, onClose }: { videoId: string, onClose: () 
           ))}
         </Menu>
         <button type='button' className='close' aria-label='Close' onClick={onClose}>
-          <X size={24} strokeWidth={1.5} />
+          <X size={20} strokeWidth={1.5} />
         </button>
       </div>
-      <div className='log' ref={logRef} onScroll={onScroll}>
-        {messages.map((message) => <ChatLine key={message.id} message={message} />)}
+      <div className='log-wrap'>
+        <div className='log' ref={logRef} onScroll={onScroll}>
+          {messages.map((message) => <ChatLine key={message.id} message={message} />)}
+        </div>
+        {!pinned && messages.length > 0
+          ? <button type='button' className='resume' onClick={() => setPinned(true)}>Jump to latest</button>
+          : undefined}
       </div>
-      {!pinned && messages.length > 0
-        ? <button type='button' className='resume' onClick={() => setPinned(true)}>Jump to latest</button>
-        : undefined}
     </section>
   )
+
+  return panelContainer !== undefined
+    ? (panelContainer ? createPortal(panel, panelContainer) : null)
+    : panel
 }
 
 export default ChatReplay

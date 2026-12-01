@@ -396,3 +396,132 @@ test('hides over-screen messages while live stream is paused and resumes on play
   await expect(rail.locator('.log')).toContainText('Live msg skipped during paused preview')
   await expect(overlay.locator('[data-overlay-item="during-paused-preview"]')).toHaveCount(0)
 })
+
+test('aligns chat replay bounds with live chat across theater, default, and narrow layouts while preserving view and reading anchor (APP-1133)', async ({ page }) => {
+  const liveHost = await mountTheaterWatch(page, 'live-parity', { width: 1280, height: 900 }, {
+    isLive: true,
+    theater: 'theater',
+  })
+
+  const liveRailPanel = liveHost.locator('.theater-chat-rail .live-chat')
+  await expect(liveRailPanel).toBeVisible()
+  const liveTheaterMetrics = await liveRailPanel.evaluate((el) => {
+    const head = el.querySelector<HTMLElement>('.head')!
+    const log = el.querySelector<HTMLElement>('.log')!
+    const panelBox = el.getBoundingClientRect()
+    const headBox = head.getBoundingClientRect()
+    const logBox = log.getBoundingClientRect()
+    return {
+      panelWidth: Math.round(panelBox.width),
+      panelHeight: Math.round(panelBox.height),
+      headHeight: Math.round(headBox.height),
+      logLeftOffset: Math.round(logBox.left - panelBox.left),
+      logWidth: Math.round(logBox.width),
+      viewFontSize: getComputedStyle(el.querySelector('.head .view')!).fontSize,
+      viewFontWeight: getComputedStyle(el.querySelector('.head .view')!).fontWeight,
+    }
+  })
+
+  await page.setViewportSize({ width: 900, height: 900 })
+  await expect(liveHost.locator('.primary .live-chat')).toBeVisible()
+  const liveNarrowHeight = await liveHost.locator('.primary .live-chat').evaluate(el => Math.round(el.getBoundingClientRect().height))
+  expect(liveNarrowHeight).toBe(480)
+
+  const replayMessages = Array.from({ length: 40 }, (_, i) => ({
+    id: `cr-msg-${i}`,
+    kind: 'TEXT' as const,
+    offsetMs: 0,
+    text: `Replay message ${i}: scrolling check across layouts`,
+    runs: [{ text: `Replay message ${i}: scrolling check across layouts` }],
+    author: { id: `UC-rep-${i}`, name: `Replayer ${i}`, handle: `@rep${i}` },
+  }))
+
+  const host = await mountTheaterWatch(page, 'replay-parity', { width: 1280, height: 900 }, {
+    hasChatReplay: true,
+    initialChatReplayMessages: replayMessages,
+    theater: 'theater',
+  })
+  await host.getByRole('button', { name: 'Open panel', exact: true }).click()
+
+  const replayRailPanel = host.locator('.theater-chat-rail .chat-replay')
+  await expect(replayRailPanel).toBeVisible()
+  await expect(replayRailPanel.locator('.log')).toContainText('Replay message 39')
+
+  const replayTheaterMetrics = await replayRailPanel.evaluate((el) => {
+    const head = el.querySelector<HTMLElement>('.head')!
+    const log = el.querySelector<HTMLElement>('.log')!
+    const panelBox = el.getBoundingClientRect()
+    const headBox = head.getBoundingClientRect()
+    const logBox = log.getBoundingClientRect()
+    return {
+      panelWidth: Math.round(panelBox.width),
+      panelHeight: Math.round(panelBox.height),
+      headHeight: Math.round(headBox.height),
+      logLeftOffset: Math.round(logBox.left - panelBox.left),
+      logWidth: Math.round(logBox.width),
+      viewFontSize: getComputedStyle(el.querySelector('.head .view')!).fontSize,
+      viewFontWeight: getComputedStyle(el.querySelector('.head .view')!).fontWeight,
+    }
+  })
+  expect(replayTheaterMetrics).toEqual(liveTheaterMetrics)
+  expect(await replayRailPanel.locator('.log-wrap .log').count()).toBe(1)
+
+  const callsAfterOpen = await page.evaluate(() => window.__watchHarness?.chatReplayCalls ?? 0)
+  await replayRailPanel.getByRole('button', { name: /Top chat replay/ }).click()
+  await page.getByRole('menu', { name: 'Chat replay view', exact: true }).getByRole('menuitemcheckbox', { name: 'Live chat replay', exact: true }).click()
+  await expect(replayRailPanel.getByRole('button', { name: /Live chat replay/ })).toBeVisible()
+  await expect.poll(() => page.evaluate(() => window.__watchHarness?.chatReplayCalls ?? 0)).toBeGreaterThan(callsAfterOpen)
+  const callsAfterViewSwitch = await page.evaluate(() => window.__watchHarness?.chatReplayCalls ?? 0)
+  await expect(replayRailPanel.locator('.log')).toContainText('Replay message 39')
+
+  const anchorText = await replayRailPanel.locator('.log').evaluate((log) => {
+    log.scrollTop = Math.floor((log.scrollHeight - log.clientHeight) * 0.4)
+    log.dispatchEvent(new Event('scroll'))
+    const logBox = log.getBoundingClientRect()
+    const midY = logBox.top + logBox.height / 2
+    const midRow = [...log.children].find((row) => {
+      const box = row.getBoundingClientRect()
+      return box.top <= midY && box.bottom >= midY
+    })
+    return midRow?.textContent?.trim() ?? ''
+  })
+  expect(anchorText).toContain('Replay message')
+  await expect(replayRailPanel.getByRole('button', { name: 'Jump to latest', exact: true })).toBeVisible()
+
+  const activeReplay = host.locator('.chat-replay')
+  const anchorVisible = () => activeReplay.evaluate((panel, text) => {
+    const log = panel.querySelector<HTMLElement>('.log')!
+    const logBox = log.getBoundingClientRect()
+    const row = [...log.children].find(child => child.textContent?.includes(text))
+    if (!row) return false
+    const box = row.getBoundingClientRect()
+    return box.bottom > logBox.top + 4 && box.top < logBox.bottom - 4
+  }, anchorText)
+  await expect.poll(anchorVisible).toBe(true)
+
+  // Leave Theater -> Default: view ('Live chat replay') and reading anchor survive without refetching.
+  await page.evaluate(() => window.__watchHarness?.setTheater('default'))
+  const defaultReplay = host.locator('aside.secondary .chat-replay')
+  await expect(defaultReplay).toBeVisible()
+  await expect(defaultReplay.getByRole('button', { name: /Live chat replay/ })).toBeVisible()
+  expect(await defaultReplay.evaluate(el => Math.round(el.getBoundingClientRect().height))).toBe(596)
+  expect(await page.evaluate(() => window.__watchHarness?.chatReplayCalls ?? 0)).toBe(callsAfterViewSwitch)
+  await expect.poll(anchorVisible).toBe(true)
+
+  // Resize below 1000px: moves under player at mobile height (480px) and preserves view + anchor.
+  await page.setViewportSize({ width: 900, height: 900 })
+  const narrowReplay = host.locator('.primary .chat-replay')
+  await expect(narrowReplay).toBeVisible()
+  expect(await narrowReplay.evaluate(el => Math.round(el.getBoundingClientRect().height))).toBe(480)
+  await expect(narrowReplay.getByRole('button', { name: /Live chat replay/ })).toBeVisible()
+  expect(await page.evaluate(() => window.__watchHarness?.chatReplayCalls ?? 0)).toBe(callsAfterViewSwitch)
+  await expect.poll(anchorVisible).toBe(true)
+
+  // Resize back to 1280px and return to Theater: panel docks full-height again with view preserved.
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await expect(defaultReplay).toBeVisible()
+  await page.evaluate(() => window.__watchHarness?.setTheater('theater'))
+  await expect(replayRailPanel).toBeVisible()
+  await expect(replayRailPanel.getByRole('button', { name: /Live chat replay/ })).toBeVisible()
+  expect(await page.evaluate(() => window.__watchHarness?.chatReplayCalls ?? 0)).toBe(callsAfterViewSwitch)
+})
