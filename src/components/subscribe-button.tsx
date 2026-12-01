@@ -31,6 +31,20 @@ export const SET_NOTIFICATION_LEVEL = gql(`
   }
 `)
 
+/** Sparks positioned along the button perimeter so particles radiate cleanly around the label. */
+const BURST_SPARKS = [
+  { sx: '12%', sy: '14%', tx: '-1.5rem', ty: '-1.6rem', delay: '0s', color: 'var(--brand-red, #ff0033)' },
+  { sx: '36%', sy: '0%', tx: '-0.5rem', ty: '-1.9rem', delay: '0.03s', color: '#ffd600' },
+  { sx: '64%', sy: '0%', tx: '0.5rem', ty: '-1.9rem', delay: '0.05s', color: 'var(--accent, #3ea6ff)' },
+  { sx: '90%', sy: '18%', tx: '1.6rem', ty: '-1.5rem', delay: '0.02s', color: 'var(--brand-red, #ff0033)' },
+  { sx: '92%', sy: '82%', tx: '1.6rem', ty: '1.5rem', delay: '0.04s', color: '#ffd600' },
+  { sx: '64%', sy: '100%', tx: '0.5rem', ty: '1.9rem', delay: '0.01s', color: 'var(--brand-red, #ff0033)' },
+  { sx: '34%', sy: '100%', tx: '-0.5rem', ty: '1.9rem', delay: '0.05s', color: 'var(--accent, #3ea6ff)' },
+  { sx: '10%', sy: '82%', tx: '-1.5rem', ty: '1.5rem', delay: '0.03s', color: '#ffd600' },
+] as const
+
+const BURST_DURATION_MS = 750
+
 /** Draws a `.subscribe` button inside it as this one, for a Subscribe that opens something else (a collaboration's). */
 export const subscribeStyle = css`
   display: flex;
@@ -38,6 +52,8 @@ export const subscribeStyle = css`
   gap: 0.8rem;
 
   .subscribe {
+    position: relative;
+    z-index: 1;
     flex: none;
     display: flex;
     align-items: center;
@@ -72,8 +88,89 @@ export const subscribeStyle = css`
     background: var(--bg-chip-hover);
   }
 
+  .subscribe.subscribed.bursting {
+    animation: subscribe-pop 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
   .bell {
     position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .subscribe-burst {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .subscribe-burst::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: calc(var(--action-height, 3.6rem) / 2);
+    border: 2px solid var(--brand-red, #ff0033);
+    opacity: 0;
+    animation: subscribe-ring 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .subscribe-spark {
+    position: absolute;
+    width: 0.6rem;
+    height: 0.6rem;
+    margin: -0.3rem 0 0 -0.3rem;
+    border-radius: 50%;
+    opacity: 0;
+    animation: subscribe-spark 0.7s cubic-bezier(0.16, 1, 0.3, 1) var(--delay, 0s) forwards;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .subscribe.subscribed.bursting {
+      animation: none;
+    }
+
+    .subscribe-burst {
+      display: none;
+    }
+  }
+
+  @keyframes subscribe-pop {
+    0% {
+      transform: scale(0.95);
+    }
+    45% {
+      transform: scale(1.06);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+
+  @keyframes subscribe-ring {
+    0% {
+      transform: scale(0.96);
+      opacity: 0.7;
+    }
+    100% {
+      transform: scale(1.24, 1.48);
+      opacity: 0;
+    }
+  }
+
+  @keyframes subscribe-spark {
+    0% {
+      opacity: 1;
+      transform: translate(calc(var(--tx) * 0.25), calc(var(--ty) * 0.25)) scale(0.4);
+    }
+    35% {
+      opacity: 1;
+      transform: translate(var(--tx), var(--ty)) scale(1.05);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(calc(var(--tx) * 1.25), calc(var(--ty) * 1.25)) scale(0);
+    }
   }
 `
 
@@ -148,10 +245,47 @@ export const SubscribeButton = (
   const pending = subscribing || levelState.fetching
   const isSubscribed = subscribed === true
   const level = LEVELS.find(entry => entry.level === notificationLevel) ?? LEVELS[1]!
+  const [burstKey, setBurstKey] = useState(0)
+  const [bursting, setBursting] = useState(false)
+  const burstTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const prevSubscribedRef = useRef(isSubscribed)
+  const prevChannelRef = useRef(channelId)
+
+  const clearBurst = useCallback(() => {
+    clearTimeout(burstTimerRef.current)
+    burstTimerRef.current = undefined
+    setBursting(false)
+  }, [])
+
+  const triggerBurst = useCallback(() => {
+    const prefersReduced = typeof window !== 'undefined'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (prefersReduced) return
+    clearTimeout(burstTimerRef.current)
+    setBurstKey(n => n + 1)
+    setBursting(true)
+    burstTimerRef.current = setTimeout(() => {
+      burstTimerRef.current = undefined
+      setBursting(false)
+    }, BURST_DURATION_MS)
+  }, [])
 
   useEffect(() => () => {
+    clearTimeout(burstTimerRef.current)
     if (openRef.current) notifyRef.current?.(false)
   }, [])
+
+  useEffect(() => {
+    if (prevChannelRef.current !== channelId) {
+      prevChannelRef.current = channelId
+      prevSubscribedRef.current = isSubscribed
+      clearBurst()
+      return
+    }
+    if (prevSubscribedRef.current && !isSubscribed) clearBurst()
+    prevSubscribedRef.current = isSubscribed
+  }, [channelId, isSubscribed, clearBurst])
 
   useEffect(() => {
     if ((!active || !isSubscribed) && open) changeOpen(false)
@@ -193,7 +327,10 @@ export const SubscribeButton = (
       signIn()
       return
     }
-    void toggle(channelId, isSubscribed)
+    const wasSubscribed = isSubscribed
+    void toggle(channelId, wasSubscribed).then((nowSubscribed) => {
+      if (nowSubscribed === true && !wasSubscribed) triggerBurst()
+    })
   }
 
   const onLevel = (next: NotificationLevel) => {
@@ -216,10 +353,30 @@ export const SubscribeButton = (
     return (
       <div css={subscribeStyle} ref={rootRef}>
         <div className='bell'>
+          {bursting
+            ? (
+              <span key={burstKey} className='subscribe-burst' data-subscribe-burst='true' aria-hidden='true'>
+                {BURST_SPARKS.map((spark, index) => (
+                  <span
+                    key={index}
+                    className='subscribe-spark'
+                    style={{
+                      left: spark.sx,
+                      top: spark.sy,
+                      background: spark.color,
+                      '--tx': spark.tx,
+                      '--ty': spark.ty,
+                      '--delay': spark.delay,
+                    }}
+                  />
+                ))}
+              </span>
+            )
+            : undefined}
           <button
             ref={triggerRef}
             type='button'
-            className='subscribe subscribed'
+            className={bursting ? 'subscribe subscribed bursting' : 'subscribe subscribed'}
             aria-label={compact ? `Subscribed, notifications: ${level.label}` : undefined}
             title={compact ? undefined : `Notifications: ${level.label}`}
             aria-haspopup='menu'
