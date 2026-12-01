@@ -449,7 +449,9 @@ export const startShakaPlayback = async ({
     activePlayer.addEventListener('buffering', buffering)
     activePlayer.configure({
       preferredAudioCodecs: ['opus', 'mp4a.40.2', 'mp4a.40.5'],
-      abr: { restrictToElementSize: true },
+      // Ignore navigator.connection.downlink so Brave/Chromium privacy caps do not drag Auto startup to 144p;
+      // Shaka still adapts down from measured segment transfer rates on slow links.
+      abr: { restrictToElementSize: true, useNetworkInformation: false, defaultBandwidthEstimate: 2_000_000 },
       streaming: {
         bufferingGoal,
         rebufferingGoal: 0,

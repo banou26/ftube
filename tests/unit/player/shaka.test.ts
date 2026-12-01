@@ -677,6 +677,13 @@ describe('startup ABR alignment and cache reporting in Shaka', () => {
       selectedVideoKey: '398:',
       selectedAudioKey: '251:',
     })
+    expect(player.configs[0]).toMatchObject({
+      abr: expect.objectContaining({
+        restrictToElementSize: true,
+        useNetworkInformation: false,
+        defaultBandwidthEstimate: 2_000_000,
+      }),
+    })
     expect(player.configs).toContainEqual(expect.objectContaining({
       preferredVideoCodecs: ['av01'],
       abr: expect.objectContaining({
