@@ -86,6 +86,13 @@ test('renders icons, pill toggle switches, right chevrons, and dark glass surfac
   expect(firstItemBox).not.toBeNull()
   expect(linkBox!.y + linkBox!.height).toBeLessThanOrEqual(firstItemBox!.y + 2)
   expect(linkBox!.x + linkBox!.width).toBeGreaterThan(menuBox!.x + menuBox!.width * 0.5)
+  await expect(customizeLink.locator('svg')).toHaveCount(2)
+  await expect(customizeLink.locator('svg').nth(0)).toBeVisible()
+  await expect(customizeLink.locator('svg').nth(1)).toBeVisible()
+  expect(linkBox!.height).toBeLessThanOrEqual(24)
+  expect(linkBox!.height).toBeLessThan(firstItemBox!.height)
+  const linkFontSize = await customizeLink.evaluate(el => Number.parseFloat(getComputedStyle(el).fontSize))
+  expect(linkFontSize).toBeLessThanOrEqual(11)
 
   await page.evaluate(async (path) => {
     const { updateSettings } = await import(path!) as typeof import('../../src/settings')

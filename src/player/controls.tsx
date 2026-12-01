@@ -684,21 +684,21 @@ const style = css`
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    padding: 0 1rem 0.5rem;
-    margin-bottom: 0.4rem;
+    padding: 0 0.8rem 0.35rem;
+    margin-bottom: 0.3rem;
     border-bottom: 1px solid var(--border-subtle);
   }
 
   .settings-customize-link {
     display: inline-flex;
     align-items: center;
-    gap: 0.4rem;
-    padding: 0.35rem 0.6rem;
-    border-radius: 0.6rem;
+    gap: 0.3rem;
+    padding: 0.2rem 0.45rem;
+    border-radius: 0.5rem;
     color: var(--text-secondary);
-    font-size: 1.2rem;
+    font-size: 1.05rem;
     font-weight: 500;
-    line-height: 1.2;
+    line-height: 1.1;
     text-decoration: none;
     transition: color 0.15s ease, background 0.15s ease;
   }
@@ -1631,8 +1631,9 @@ export const PlayerControls = (
                     }
                   }}
                 >
+                  <Settings size={11} strokeWidth={2} aria-hidden='true' />
                   <span>Customize</span>
-                  <ArrowRight size={12} strokeWidth={2} aria-hidden='true' />
+                  <ArrowRight size={10} strokeWidth={2} aria-hidden='true' />
                 </Link>
               </div>
             )
