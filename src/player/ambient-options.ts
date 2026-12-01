@@ -103,9 +103,15 @@ export type AmbientGlowVars = {
   opacityScale: number
 }
 
-const MASK_AROUND = 'radial-gradient(ellipse 54% 54% at 50% 46%, rgba(0, 0, 0, 1) 48%, rgba(0, 0, 0, 0.78) 72%, rgba(0, 0, 0, 0.36) 90%, transparent 100%)'
-const MASK_SIDES = 'linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.55) 14%, rgba(0, 0, 0, 1) 30%, rgba(0, 0, 0, 1) 70%, rgba(0, 0, 0, 0.55) 86%, transparent 100%)'
-const MASK_TOP_BOTTOM = 'linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.55) 14%, rgba(0, 0, 0, 1) 30%, rgba(0, 0, 0, 1) 70%, rgba(0, 0, 0, 0.55) 86%, transparent 100%)'
+const MASK_AROUND_HORIZONTAL = 'linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.65) 5%, rgba(0, 0, 0, 1) 11%, rgba(0, 0, 0, 1) 89%, rgba(0, 0, 0, 0.65) 95%, transparent 100%)'
+const MASK_AROUND_VERTICAL = 'linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.7) 7%, rgba(0, 0, 0, 1) 15%, rgba(0, 0, 0, 1) 82%, rgba(0, 0, 0, 0.65) 92%, transparent 100%)'
+const MASK_AROUND = `${MASK_AROUND_HORIZONTAL}, ${MASK_AROUND_VERTICAL}`
+const MASK_SIDES_HORIZONTAL = 'linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.55) 14%, rgba(0, 0, 0, 1) 30%, rgba(0, 0, 0, 1) 70%, rgba(0, 0, 0, 0.55) 86%, transparent 100%)'
+const MASK_SIDES_VERTICAL = 'linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 1) 3%, rgba(0, 0, 0, 1) 97%, transparent 100%)'
+const MASK_SIDES = `${MASK_SIDES_HORIZONTAL}, ${MASK_SIDES_VERTICAL}`
+const MASK_TOP_BOTTOM_VERTICAL = 'linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.72) 8%, rgba(0, 0, 0, 1) 18%, rgba(0, 0, 0, 1) 82%, rgba(0, 0, 0, 0.72) 92%, transparent 100%)'
+const MASK_TOP_BOTTOM_HORIZONTAL = 'linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 1) 2.5%, rgba(0, 0, 0, 1) 97.5%, transparent 100%)'
+const MASK_TOP_BOTTOM = `${MASK_TOP_BOTTOM_VERTICAL}, ${MASK_TOP_BOTTOM_HORIZONTAL}`
 
 const remOffset = (baseRem: number, scale: number) =>
   baseRem === 0 ? '0px' : `${(-baseRem * scale).toFixed(2)}rem`
@@ -125,7 +131,7 @@ export const computeAmbientGlowVars = (
 
   const baseBlur = 7.6 * (0.65 + 0.35 * scale)
   const blurRem = Math.min(13.5, Math.max(4.2, safeArea === 'full-page' ? baseBlur * 1.2 : baseBlur))
-  const fullPageBleed = `${(blurRem * 3).toFixed(2)}rem`
+  const blurBleed = `${(blurRem * 3).toFixed(2)}rem`
   const filterSpec: AmbientFilter = safeFill === 'vivid'
     ? { blurRem, saturate: 2.2, brightness: 1.16 }
     : safeFill === 'average'
@@ -150,7 +156,7 @@ export const computeAmbientGlowVars = (
       right: '0px',
       bottom: '0px',
       left: '0px',
-      bleed: fullPageBleed,
+      bleed: blurBleed,
       mask: 'none',
       filter,
       filterSpec,
@@ -166,7 +172,7 @@ export const computeAmbientGlowVars = (
       right: remOffset(sideBase, scale),
       bottom: '0px',
       left: remOffset(sideBase, scale),
-      bleed: '0px',
+      bleed: blurBleed,
       mask: MASK_SIDES,
       filter,
       filterSpec,
@@ -183,7 +189,7 @@ export const computeAmbientGlowVars = (
       right: '0px',
       bottom: remOffset(bottomBase, scale),
       left: '0px',
-      bleed: '0px',
+      bleed: blurBleed,
       mask: MASK_TOP_BOTTOM,
       filter,
       filterSpec,
@@ -201,7 +207,7 @@ export const computeAmbientGlowVars = (
     right: remOffset(sideBase, scale),
     bottom: remOffset(bottomBase, scale),
     left: remOffset(sideBase, scale),
-    bleed: '0px',
+    bleed: blurBleed,
     mask: MASK_AROUND,
     filter,
     filterSpec,

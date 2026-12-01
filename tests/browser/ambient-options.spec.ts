@@ -303,3 +303,82 @@ test('aligns Settings live preview canvas, bar fill, theme opacity, and full-pag
     return lightOpacity / darkOpacity
   }, { timeout: 5_000 }).toBeCloseTo(0.35, 1)
 })
+
+const samplePagePixels = async (
+  page: import('@playwright/test').Page,
+  points: readonly { x: number, y: number }[],
+) => {
+  const png = await page.screenshot()
+  const url = `data:image/png;base64,${png.toString('base64')}`
+  return page.evaluate(async ({ imageUrl, coords }) => {
+    const img = new Image()
+    img.src = imageUrl
+    await img.decode()
+    const dpr = window.devicePixelRatio || 1
+    const canvas = document.createElement('canvas')
+    canvas.width = img.naturalWidth
+    canvas.height = img.naturalHeight
+    const ctx = canvas.getContext('2d')!
+    ctx.drawImage(img, 0, 0)
+    return coords.map(({ x, y }) => {
+      const px = Math.max(0, Math.min(canvas.width - 1, Math.round(x * dpr)))
+      const py = Math.max(0, Math.min(canvas.height - 1, Math.round(y * dpr)))
+      const [r = 0, g = 0, b = 0, a = 0] = ctx.getImageData(px, py, 1, 1).data
+      return { r, g, b, a }
+    })
+  }, { imageUrl: url, coords: points })
+}
+
+test('spans around and top-bottom ambient glow across the full player width (APP-1126)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/privacy')
+
+  const host = page.locator('[data-ambient-dynamics-harness="true"]')
+  await expect(async () => {
+    if (await host.count() === 0) {
+      await page.evaluate(async ([path]) => {
+        const mod = await import(path) as typeof import('./fixtures/ambient-edges-harness')
+        mod.mountAmbientDynamicsHarness({ area: 'around', spread: 100, fillMode: 'edge', pattern: 'solid-red' })
+      }, [HARNESS] as const)
+    }
+    await expect(host).toBeAttached({ timeout: 5_000 })
+  }).toPass({ timeout: 120_000 })
+
+  const glow = host.locator('[data-ambient-glow]')
+  await expect(glow).toHaveAttribute('data-active', 'true')
+
+  await expect.poll(async () => {
+    const metrics = await page.evaluate(() => window.__ambientDynamics?.readGlowMetrics())
+    return metrics ? metrics.centerRgb[0] - metrics.centerRgb[2] : 0
+  }, { timeout: 10_000 }).toBeGreaterThan(100)
+
+  const stageBox = (await host.locator('[data-ambient-stage="watch"]').boundingBox())!
+  const sampleXs = [
+    Math.round(stageBox.x + stageBox.width * 0.08),
+    Math.round(stageBox.x + stageBox.width * 0.5),
+    Math.round(stageBox.x + stageBox.width * 0.92),
+  ]
+  const topY = Math.round(stageBox.y - 12)
+  const bottomY = Math.round(stageBox.y + stageBox.height + 18)
+  const samplePoints = [
+    ...sampleXs.map(x => ({ x, y: topY })),
+    ...sampleXs.map(x => ({ x, y: bottomY })),
+  ]
+
+  for (const area of ['around', 'top-bottom'] as const) {
+    await page.evaluate(async ([path, nextArea]) => {
+      const settingsMod = await import(path) as typeof import('../../src/settings')
+      settingsMod.updateSettings({ ambientArea: nextArea })
+    }, [SETTINGS_MOD, area] as const)
+    await expect(glow).toHaveAttribute('data-ambient-area', area)
+    await expect.poll(async () => {
+      const pixels = await samplePagePixels(page, samplePoints)
+      const [tl, tc, tr, bl, bc, br] = pixels.map(p => p.r - 15)
+      return Math.min(tc!, bc!) > 40
+        && tl! >= tc! * 0.75
+        && tr! >= tc! * 0.75
+        && bl! >= bc! * 0.75
+        && br! >= bc! * 0.75
+    }, { timeout: 10_000 }).toBe(true)
+  }
+})

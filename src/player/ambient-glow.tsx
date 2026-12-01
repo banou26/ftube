@@ -1159,31 +1159,25 @@ const glowStyle = css`
   bottom: var(--ambient-bottom, -11.2rem);
   left: var(--ambient-left, -6.4rem);
   z-index: -1;
+  overflow: hidden;
   pointer-events: none;
   opacity: calc(var(--ambient-opacity, 0) * var(--ambient-theme-scale, 1));
   transition: opacity 0.2s ease;
-  mask-image: var(--ambient-mask, radial-gradient(ellipse 54% 54% at 50% 46%, rgba(0, 0, 0, 1) 48%, rgba(0, 0, 0, 0.78) 72%, rgba(0, 0, 0, 0.36) 90%, transparent 100%));
-  -webkit-mask-image: var(--ambient-mask, radial-gradient(ellipse 54% 54% at 50% 46%, rgba(0, 0, 0, 1) 48%, rgba(0, 0, 0, 0.78) 72%, rgba(0, 0, 0, 0.36) 90%, transparent 100%));
+  mask-image: var(--ambient-mask, none);
+  mask-composite: intersect;
+  -webkit-mask-image: var(--ambient-mask, none);
+  -webkit-mask-composite: source-in;
 
+  /* Extend the canvas by the blur bleed on every edge so CSS and baked blurs sample mirrored edge colors instead of transparent borders. */
   canvas {
+    position: absolute;
+    top: calc(-1 * var(--ambient-bleed, 22.8rem));
+    left: calc(-1 * var(--ambient-bleed, 22.8rem));
     display: block;
-    width: 100%;
-    height: 100%;
+    width: calc(100% + 2 * var(--ambient-bleed, 22.8rem));
+    height: calc(100% + 2 * var(--ambient-bleed, 22.8rem));
     filter: var(--ambient-filter, blur(7.6rem) saturate(1.65) brightness(1.08));
     transform: translateZ(0);
-  }
-
-  /* Extend full-page canvas by the active blur bleed so CSS blurs sample mirrored edge colors instead of darkening the top header and edges. */
-  &[data-ambient-area='full-page'] {
-    overflow: hidden;
-
-    canvas {
-      position: absolute;
-      top: calc(-1 * var(--ambient-bleed, 27.36rem));
-      left: calc(-1 * var(--ambient-bleed, 27.36rem));
-      width: calc(100% + 2 * var(--ambient-bleed, 27.36rem));
-      height: calc(100% + 2 * var(--ambient-bleed, 27.36rem));
-    }
   }
 
   @media (prefers-reduced-motion: reduce) {

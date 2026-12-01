@@ -322,14 +322,20 @@ const miniGlowCss = css`
   pointer-events: none;
   position: absolute;
   z-index: 0;
+  overflow: hidden;
   border-radius: 0.8rem;
   opacity: calc(var(--ambient-preview-opacity, 0.72) * var(--ambient-theme-scale, 1));
   transition: opacity 0.2s ease;
+  mask-composite: intersect;
+  -webkit-mask-composite: source-in;
 
   canvas {
+    position: absolute;
+    top: calc(-1 * var(--ambient-preview-bleed, 0px));
+    left: calc(-1 * var(--ambient-preview-bleed, 0px));
     display: block;
-    width: 100%;
-    height: 100%;
+    width: calc(100% + 2 * var(--ambient-preview-bleed, 0px));
+    height: calc(100% + 2 * var(--ambient-preview-bleed, 0px));
     filter: var(--ambient-preview-filter);
     transform: translateZ(0);
   }
@@ -439,6 +445,7 @@ export const AmbientPreview = (
     left: isFullPage ? '0px' : scaleCssRem(vars.left, PREVIEW_SCALE),
     maskImage: vars.mask === 'none' ? undefined : vars.mask,
     WebkitMaskImage: vars.mask === 'none' ? undefined : vars.mask,
+    '--ambient-preview-bleed': scaleCssRem(vars.bleed, PREVIEW_SCALE),
     '--ambient-preview-opacity': String(glowOpacity),
     '--ambient-preview-filter': glowFilter,
   }
