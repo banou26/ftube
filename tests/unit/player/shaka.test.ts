@@ -18,15 +18,52 @@ const fake = vi.hoisted(() => {
   }
   const players: Player[] = []
   let scheme: ((...args: unknown[]) => unknown) | undefined
+  type NetworkingRequest = (
+    type: number,
+    request: { uris: string[], headers: Record<string, string> },
+    context?: { segment?: unknown, stream?: unknown },
+  ) => { promise: Promise<unknown>, abort: () => Promise<void> }
   class Player extends EventTarget {
     static isBrowserSupported = () => true
     destroyed = false
     requestFilter: ((type: number, request: { uris: string[], headers: Record<string, string> }, context?: { segment?: unknown, stream?: unknown }) => void) | undefined
-    networking = {
-      registerRequestFilter: (fn: (type: number, request: { uris: string[], headers: Record<string, string> }, context?: { segment?: unknown, stream?: unknown }) => void) => {
-        this.requestFilter = fn
-      },
-      unregisterRequestFilter: () => { this.requestFilter = undefined },
+    retryPlans: Array<Array<(() => Promise<void>) | null>> = []
+    networking: {
+      registerRequestFilter: (fn: (type: number, request: { uris: string[], headers: Record<string, string> }, context?: { segment?: unknown, stream?: unknown }) => void) => void
+      unregisterRequestFilter: () => void
+      request: NetworkingRequest
+    }
+    initialNetworkingRequest: NetworkingRequest
+    constructor() {
+      super()
+      const request: NetworkingRequest = (type, requestInput, context) => {
+        const attempts = this.retryPlans.shift() ?? [null]
+        const invoke = async () => {
+          let lastError: unknown
+          for (const beforeAttempt of attempts) {
+            if (beforeAttempt) await beforeAttempt()
+            const cloned = { ...requestInput, uris: [...requestInput.uris], headers: { ...requestInput.headers } }
+            this.requestFilter?.(type, cloned, context)
+            const op = scheme!(cloned.uris[0], cloned, type, () => {}, () => {}) as { promise: Promise<unknown> }
+            try {
+              return await op.promise
+            } catch (error) {
+              lastError = error
+            }
+          }
+          throw lastError
+        }
+        return new shaka.util.AbortableOperation(invoke(), async () => {})
+      }
+      this.initialNetworkingRequest = request
+      this.networking = {
+        registerRequestFilter: (fn) => {
+          this.requestFilter = fn
+        },
+        unregisterRequestFilter: () => { this.requestFilter = undefined },
+        request,
+      }
+      players.push(this)
     }
     abrEnabled = true
     configs: Record<string, unknown>[] = []
@@ -34,10 +71,6 @@ const fake = vi.hoisted(() => {
     audioTracks: Record<string, unknown>[] = []
     selectedVariantCalls: unknown[][] = []
     selectedAudioCalls: unknown[][] = []
-    constructor() {
-      super()
-      players.push(this)
-    }
     getNetworkingEngine = () => this.networking
     getStats = () => ({ estimatedBandwidth: 10_000_000 })
     configure = (config: Record<string, unknown>) => {
@@ -323,6 +356,139 @@ describe('audio track and Stable Volume selection in Shaka', () => {
 
     expect(api.selectAudioFormat).toHaveBeenCalledExactlyOnceWith('playback:1', '251:es')
     expect(player.selectedAudioCalls).toEqual([[esTrack, 1]])
+  })
+
+  it('waits across index retry backoff before switching audio or quality, does not hang on exhausted retries, and skips media retries', async () => {
+    const audioSegment = (formatKey: string) => ({
+      generation: 0,
+      track: 'audio',
+      kind: 'init' as const,
+      formatKey,
+      mimeType: 'audio/webm; codecs="opus"',
+      elapsedMs: 1,
+      end: false,
+      data: new Uint8Array([1, 2, 3, 4]).buffer,
+    })
+
+    const defer = <T = void>() => {
+      let resolve!: (value: T) => void
+      let reject!: (error: Error) => void
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res
+        reject = rej
+      })
+      return { promise, resolve, reject }
+    }
+
+    const requestSegment = vi.fn()
+    const { api, controller, player } = await start({
+      videoFormats: [
+        ...videoFormats,
+        { key: '398:', itag: 398, mimeType: 'video/mp4; codecs="av01.0.05M.08"', bitrate: 1_200_000, width: 1_280, height: 720 },
+      ],
+      audioFormats,
+      selectedVideoKey: '399:',
+      selectedAudioKey: '251:en-drc',
+    })
+    ;(api as unknown as { requestSegment: typeof requestSegment }).requestSegment = requestSegment
+    const enDrcTrack = { language: 'en-US', label: 'English (US) original (Stable Volume)', codecs: 'opus', roles: ['main', 'enhanced-audio-intelligibility'], active: false }
+    const esTrack = { language: 'es', label: 'Spanish', codecs: 'opus', roles: ['alternate', 'dub'], active: false }
+    player.audioTracks = [enDrcTrack, esTrack]
+    player.variants = [
+      { id: 1, height: 720, bandwidth: 1_200_000, audioId: 11, originalAudioId: '251-en-US.4-drc', originalVideoId: '398', language: 'en-US', label: 'English (US) original (Stable Volume)', audioCodec: 'opus', audioRoles: ['main', 'enhanced-audio-intelligibility'], active: false },
+      { id: 2, height: 1_080, bandwidth: 2_131_000, audioId: 11, originalAudioId: '251-en-US.4-drc', originalVideoId: '399', language: 'en-US', label: 'English (US) original (Stable Volume)', audioCodec: 'opus', audioRoles: ['main', 'enhanced-audio-intelligibility'], active: true },
+      { id: 3, height: 1_080, bandwidth: 2_130_000, audioId: 12, originalAudioId: '251-es.3', originalVideoId: '399', language: 'es', label: 'Spanish', audioCodec: 'opus', audioRoles: ['alternate', 'dub'], active: false },
+    ]
+    const SEGMENT = fake.shaka.net.NetworkingEngine.RequestType.SEGMENT
+
+    // 1. selectAudio waits across a retry backoff timer between failed index attempt 1 and retried attempt 2
+    const attempt1 = defer<unknown>()
+    const backoff1 = defer()
+    const attempt2 = defer<unknown>()
+    requestSegment.mockImplementationOnce(() => attempt1.promise).mockImplementationOnce(() => attempt2.promise)
+    player.retryPlans.push([null, () => backoff1.promise])
+    const initOp1 = player.networking.request(SEGMENT, { uris: ['sabr://audio?key=251%3Aen-drc'], headers: { Range: 'bytes=0-255' } }, {})
+
+    attempt1.reject(new Error('transient index error'))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    const switchingAudio = controller.selectAudio('es.3', true)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    // Must still wait during the retry backoff gap before calling selectAudioFormat / selectAudioTrack
+    expect(api.selectAudioFormat).not.toHaveBeenCalled()
+    expect(player.selectedAudioCalls).toEqual([])
+
+    backoff1.resolve()
+    attempt2.resolve(audioSegment('251:en-drc'))
+    await initOp1.promise
+    await switchingAudio
+    expect(api.selectAudioFormat).toHaveBeenCalledExactlyOnceWith('playback:1', '251:es')
+    expect(player.selectedAudioCalls).toEqual([[esTrack, 1]])
+
+    // 2. selectQuality also waits across a retry backoff gap before calling selectVideoFormat / selectVariantTrack
+    const qAttempt1 = defer<unknown>()
+    const qBackoff = defer()
+    const qAttempt2 = defer<unknown>()
+    requestSegment.mockImplementationOnce(() => qAttempt1.promise).mockImplementationOnce(() => qAttempt2.promise)
+    player.retryPlans.push([null, () => qBackoff.promise])
+    const initOp2 = player.networking.request(SEGMENT, { uris: ['sabr://video?key=399%3A'], headers: { Range: 'bytes=0-255' } }, {})
+
+    qAttempt1.reject(new Error('transient video index error'))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    const switchingQuality = controller.selectQuality(720)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(api.selectVideoFormat).not.toHaveBeenCalled()
+    expect(player.selectedVariantCalls).toEqual([])
+
+    qBackoff.resolve()
+    qAttempt2.resolve({ ...audioSegment('399:'), track: 'video', mimeType: 'video/mp4' })
+    await initOp2.promise
+    await switchingQuality
+    expect(api.selectVideoFormat).toHaveBeenCalledExactlyOnceWith('playback:1', '398:')
+    expect(player.selectedVariantCalls).toHaveLength(1)
+
+    // 3. Exhausted retries unblock selectAudio instead of hanging
+    const eAttempt1 = defer<unknown>()
+    const eBackoff = defer()
+    const eAttempt2 = defer<unknown>()
+    requestSegment.mockImplementationOnce(() => eAttempt1.promise).mockImplementationOnce(() => eAttempt2.promise)
+    player.retryPlans.push([null, () => eBackoff.promise])
+    const initOp3 = player.networking.request(SEGMENT, { uris: ['sabr://audio?key=251%3Aes'], headers: { Range: 'bytes=0-255' } }, {})
+    const handledOp3 = initOp3.promise.catch((error: unknown) => error)
+
+    eAttempt1.reject(new Error('attempt 1 failed'))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    const switchAfterExhausted = controller.selectAudio('en-US.4', false)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(player.selectedAudioCalls).toHaveLength(1)
+
+    eBackoff.resolve()
+    eAttempt2.reject(new Error('attempt 2 failed'))
+    expect(await handledOp3).toBeTruthy()
+    await switchAfterExhausted
+    expect(api.selectAudioFormat).toHaveBeenLastCalledWith('playback:1', '251:en')
+
+    // 4. Media segment retries do NOT block track switches
+    const mAttempt1 = defer<unknown>()
+    const mBackoff = defer()
+    requestSegment.mockImplementationOnce(() => mAttempt1.promise)
+    player.retryPlans.push([null, () => mBackoff.promise])
+    const mediaOp = player.networking.request(
+      SEGMENT,
+      { uris: ['sabr://video?key=398%3A'], headers: {} },
+      { segment: { getStartTime: () => 5 } },
+    )
+    mAttempt1.reject(new Error('media timeout'))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await controller.selectAudio('es.3', true)
+    expect(api.selectAudioFormat).toHaveBeenLastCalledWith('playback:1', '251:es')
+
+    const handledMedia = mediaOp.promise.catch((error: unknown) => error)
+    mBackoff.resolve()
+    await handledMedia
+
+    expect(player.networking.request).not.toBe(player.initialNetworkingRequest)
+    await controller.destroy()
+    expect(player.networking.request).toBe(player.initialNetworkingRequest)
   })
 
   // Shaka 4.16.37 counts a failed index against the stream it streams by then, and deadlocks with two updates on a track

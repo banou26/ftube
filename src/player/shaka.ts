@@ -25,6 +25,12 @@ type Bridge = {
 
 const SAFE_MARGIN_SECONDS = 1
 
+const trackPendingInit = (bridge: Bridge, settled: Promise<unknown>) => {
+  const done = settled.then(() => {}, () => {})
+  bridge.pendingInits.add(done)
+  void done.finally(() => bridge.pendingInits.delete(done))
+}
+
 const waitForPendingInits = async (bridge: Bridge, isStopped: () => boolean) => {
   while (!isStopped() && bridge.pendingInits.size > 0) {
     await Promise.allSettled(Array.from(bridge.pendingInits))
@@ -248,10 +254,7 @@ const installScheme = () => {
     })
     const settled = Promise.race([response, aborted])
     if (isInit && bridge) {
-      const pendingBridge = bridge
-      const done = settled.then(() => {}, () => {})
-      pendingBridge.pendingInits.add(done)
-      void done.finally(() => pendingBridge.pendingInits.delete(done))
+      trackPendingInit(bridge, settled)
     }
     return new shaka.util.AbortableOperation(settled, async () => {
       abort()
@@ -391,6 +394,7 @@ export const startShakaPlayback = async ({
   let networking: shaka.net.NetworkingEngine | undefined
   let manifestUrl: string | undefined
   let requestFilter: shaka.extern.RequestFilter | undefined
+  let restoreRequest: (() => void) | undefined
   let playerError: ((event: Event) => void) | undefined
   let buffering: ((event: Event) => void) | undefined
   let seeking: (() => void) | undefined
@@ -408,6 +412,7 @@ export const startShakaPlayback = async ({
     if (abortListener) signal.removeEventListener('abort', abortListener)
     clearInterval(stallTimer)
     bridges.delete(bridgeId)
+    restoreRequest?.()
     if (networking && requestFilter) networking.unregisterRequestFilter(requestFilter)
     if (player && playerError) player.removeEventListener('error', playerError)
     if (player && buffering) player.removeEventListener('buffering', buffering)
@@ -508,6 +513,25 @@ export const startShakaPlayback = async ({
       })
     }
     networking.registerRequestFilter(requestFilter)
+    // Track the outer NetworkingEngine.request operation across Shaka's retry backoff timers, not only each attempt.
+    const originalRequest = Reflect.get(networking, 'request') as shaka.net.NetworkingEngine['request'] | undefined
+    if (typeof originalRequest === 'function') {
+      const wrappedRequest: shaka.net.NetworkingEngine['request'] = function (this: shaka.net.NetworkingEngine, type, request, context) {
+        const pending = Reflect.apply(originalRequest, this, [type, request, context])
+        const isInit =
+          type === shaka.net.NetworkingEngine.RequestType.SEGMENT
+          && !context?.segment
+          && request.uris?.some((uri) => uri.startsWith('sabr:'))
+        if (isInit) trackPendingInit(bridge, pending.promise)
+        return pending
+      }
+      networking.request = wrappedRequest
+      restoreRequest = () => {
+        if (networking && networking.request === wrappedRequest) {
+          networking.request = originalRequest
+        }
+      }
+    }
     seeking = () => {
       bridge.generation += 1
     }
