@@ -1,8 +1,9 @@
 import { css } from '@emotion/react'
-import { Download, RotateCcw, Trash2, X } from 'lucide-react'
+import { Download, RotateCcw, Search, Trash2, X } from 'lucide-react'
 import { Link } from 'wouter'
 
 import { useDocumentTitle } from '../app'
+import { focusHeaderSearch } from '../components/mobile-search'
 import {
   cancelDownload,
   clearCompletedDownloads,
@@ -192,10 +193,51 @@ const style = css`
   }
 
   .empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1.6rem;
     padding: 4.8rem 1.6rem;
     border-top: 1px solid var(--border-subtle);
     color: var(--text-secondary);
     font-size: 1.4rem;
+  }
+
+  .empty-copy {
+    margin: 0;
+  }
+
+  .empty-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.8rem;
+    min-height: 3.6rem;
+    padding: 0.6rem 1.8rem;
+    border: none;
+    border-radius: 1.8rem;
+    background: var(--bg-inverse);
+    color: var(--text-inverse);
+    font-family: inherit;
+    font-size: 1.4rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .empty-action:hover {
+    background: var(--bg-inverse-hover);
+  }
+
+  .empty-action:focus-visible {
+    outline: 2px solid var(--accent-focus, var(--accent));
+    outline-offset: 2px;
+  }
+
+  @media (pointer: coarse) {
+    .empty-action {
+      min-height: 4.4rem;
+    }
   }
 
   @media (max-width: 640px) {
@@ -233,7 +275,13 @@ export const DownloadsPage = () => {
       {items.length === 0
         ? (
           <div className='empty'>
-            No downloads yet. Choose Download on a video page or card menu to save MP4 video or audio.
+            <p className='empty-copy'>
+              No downloads yet. Choose Download on a video page or card menu to save MP4 video or audio.
+            </p>
+            <button type='button' className='empty-action' onClick={focusHeaderSearch}>
+              <Search size={18} strokeWidth={1.75} aria-hidden='true' />
+              Find a video
+            </button>
           </div>
         )
         : undefined}
