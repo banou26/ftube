@@ -197,7 +197,7 @@ const style = css`
   @media (max-width: 656px) {
     .panel {
       position: fixed;
-      top: var(--header-height);
+      top: var(--header-bottom);
       right: 1.6rem;
     }
   }

@@ -4,7 +4,7 @@ const STYLE_ID = 'yt-sign-in-modal-style'
 const STYLE_CSS = `
 #${MODAL_ID} {
   position: fixed;
-  inset: 0;
+  inset: var(--fkn-inset-top, 0px) 0 0;
   z-index: var(--z-dialog, 2300);
   display: grid;
   place-items: center;
@@ -83,7 +83,7 @@ const STYLE_CSS = `
   #${MODAL_ID} .yt-signin-panel {
     max-width: none;
     width: 100%;
-    height: 100dvh;
+    height: calc(100dvh - var(--fkn-inset-top, 0px));
     border: none;
     border-radius: 0;
     padding-top: env(safe-area-inset-top);

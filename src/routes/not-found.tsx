@@ -15,7 +15,7 @@ const style = css`
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: calc(100vh - var(--header-height));
+  min-height: calc(100vh - var(--header-bottom));
   padding: 2.4rem 1.6rem;
   text-align: center;
 

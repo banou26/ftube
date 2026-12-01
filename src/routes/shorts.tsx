@@ -61,10 +61,10 @@ type ShortsPage = ShortsFeedQuery['shorts']
 
 const style = css`
   --slide-pad: 1.2rem;
-  --stage-height: calc(100vh - var(--header-height, 5.6rem) - var(--slide-pad) * 2);
+  --stage-height: calc(100vh - var(--header-bottom, 5.6rem) - var(--slide-pad) * 2);
   /* Owns the viewport below the header: the pager scrolls itself rather than
      the document, so snapping is not fighting the page's own scroll. */
-  height: calc(100vh - var(--header-height, 5.6rem));
+  height: calc(100vh - var(--header-bottom, 5.6rem));
   overflow-y: auto;
   overflow-x: hidden;
   scroll-snap-type: y mandatory;
@@ -407,7 +407,7 @@ const style = css`
 
     .comments-panel {
       position: fixed;
-      inset: calc(var(--header-height) + 11%) 0 10%;
+      inset: calc(var(--header-bottom) + 11%) 0 10%;
       z-index: var(--z-dialog);
       width: auto;
       max-width: 48rem;

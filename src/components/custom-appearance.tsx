@@ -62,7 +62,7 @@ const style = css`
       grid-column: 2;
       grid-row: 1;
       position: sticky;
-      top: calc(var(--header-height, 5.6rem) + 2rem);
+      top: calc(var(--header-bottom, 5.6rem) + 2rem);
     }
   }
 

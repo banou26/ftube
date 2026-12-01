@@ -651,7 +651,7 @@ const GuideSections = () => {
 
 const expandedStyle = css`
   position: fixed;
-  top: var(--header-height);
+  top: var(--header-bottom);
   bottom: 0;
   left: 0;
   width: var(--guide-width);
@@ -687,7 +687,7 @@ const expandedStyle = css`
 
 const miniStyle = css`
   position: fixed;
-  top: var(--header-height);
+  top: var(--header-bottom);
   bottom: 0;
   left: 0;
   width: var(--guide-mini-width);
@@ -753,7 +753,7 @@ const miniStyle = css`
 
 const drawerStyle = css`
   position: fixed;
-  inset: 0;
+  inset: var(--fkn-inset-top, 0px) 0 0;
   z-index: var(--z-drawer);
 
   .scrim {

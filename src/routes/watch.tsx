@@ -68,7 +68,7 @@ const style = css`
      and only what is left past both centers the two. From 1000 to 1007 px wide
      the two keep the left margin and run into the right one (theater centers
      them instead). */
-  --player-max: max(64rem, calc((100vh - var(--header-height) - 6rem) * 16 / 9));
+  --player-max: max(64rem, calc((100vh - var(--header-bottom) - 6rem) * 16 / 9));
   --sidebar: clamp(32rem, max(27.5vw, 100% - 1.6rem - var(--player-max)), min(35vw, 70rem));
   grid-template-columns: minmax(64rem, var(--player-max)) var(--sidebar);
   justify-content: safe center;
@@ -113,7 +113,7 @@ const style = css`
     gap: 1.2rem;
     width: 100%;
     aspect-ratio: 16 / 9;
-    max-height: calc(100vh - 10rem);
+    max-height: calc(100vh - 10rem - var(--fkn-inset-top, 0px));
     padding: 2.4rem;
     border-radius: 1.2rem;
     background: #0f0f0f;
@@ -306,15 +306,15 @@ const style = css`
      Matched on the player's own attribute rather than on a direct child: the
      player is moved in through a slot and a host node, two levels down. */
   &.theater .stage [data-player-root]:not(:fullscreen) {
-    max-height: calc(100vh - 169px);
+    max-height: calc(100vh - 169px - var(--fkn-inset-top, 0px));
     min-height: 480px;
     border-radius: 0;
   }
 
   &.theater-fullscreen .stage [data-player-root]:not(:fullscreen) {
     width: 100%;
-    height: calc(100vh - var(--header-height, 5.6rem));
-    height: calc(100dvh - var(--header-height, 5.6rem));
+    height: calc(100vh - var(--header-bottom, 5.6rem));
+    height: calc(100dvh - var(--header-bottom, 5.6rem));
     max-height: none;
     min-height: 24rem;
     aspect-ratio: auto;
@@ -338,7 +338,7 @@ const style = css`
 
   .theater-chat-rail {
     position: fixed;
-    top: var(--header-height, 5.6rem);
+    top: var(--header-bottom, 5.6rem);
     right: 0;
     bottom: 0;
     width: var(--theater-chat-width);
@@ -740,15 +740,15 @@ const style = css`
 
     .stage [data-player-root]:not(:fullscreen),
     &.theater .stage [data-player-root]:not(:fullscreen) {
-      max-height: calc(100vh - 169px);
+      max-height: calc(100vh - 169px - var(--fkn-inset-top, 0px));
       min-height: 240px;
       border-radius: 0;
     }
 
     &.theater-fullscreen .stage [data-player-root]:not(:fullscreen) {
       width: 100%;
-      height: calc(100vh - var(--header-height, 5.6rem));
-      height: calc(100dvh - var(--header-height, 5.6rem));
+      height: calc(100vh - var(--header-bottom, 5.6rem));
+      height: calc(100dvh - var(--header-bottom, 5.6rem));
       max-height: none;
       min-height: 24rem;
       aspect-ratio: auto;

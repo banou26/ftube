@@ -329,7 +329,7 @@ const style = css`
   /* youtube.com glides the cards up until they end 24 px above the bottom (measured 2026-11-10); cards above the
      page's top land under the masthead */
   .channel-card {
-    scroll-margin: var(--header-height) 0 2.4rem;
+    scroll-margin: var(--header-bottom) 0 2.4rem;
   }
 
   /* youtube.com's info cards, measured 2026-11-10: rows 64 px tall and 12 px apart, a 112 px wide picture with a

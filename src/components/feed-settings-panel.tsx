@@ -48,7 +48,7 @@ const SURFACE_LABELS: Record<FeedSurface, string> = {
 
 const panelStyle = css`
   position: fixed;
-  top: var(--header-height, 5.6rem);
+  top: var(--header-bottom, 5.6rem);
   right: 0;
   bottom: 0;
   z-index: 1500;

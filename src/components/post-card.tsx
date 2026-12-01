@@ -355,7 +355,7 @@ const PostActions = ({ post }: { post: PostCardData }) => {
 
 const lightboxStyle = css`
   position: fixed;
-  inset: 0;
+  inset: var(--fkn-inset-top, 0px) 0 0;
   z-index: var(--z-dialog);
   display: flex;
   align-items: center;

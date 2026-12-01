@@ -66,7 +66,7 @@ export const Logo = () => (
 
 const style = css`
   position: fixed;
-  top: 0;
+  top: var(--fkn-inset-top, 0px);
   left: 0;
   right: 0;
   height: var(--header-height);

@@ -111,7 +111,7 @@ const style = css`
   .side {
     position: sticky;
     /* Under the fixed header rather than at the viewport top. */
-    top: calc(var(--header-height) + 2.4rem);
+    top: calc(var(--header-bottom) + 2.4rem);
     min-width: 0;
     padding: 2.4rem;
     border-radius: 1.2rem;

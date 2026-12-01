@@ -53,7 +53,7 @@ const SignInPage = lazyRoute(() => import('./routes/signin'))
 const WatchPage = lazyRoute(() => import('./routes/watch'))
 
 const style = css`
-  min-height: 100vh;
+  min-height: calc(100vh - var(--fkn-inset-top, 0px));
 
   .content {
     padding-top: var(--header-height);

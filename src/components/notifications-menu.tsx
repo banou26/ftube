@@ -99,7 +99,7 @@ const panelStyle = css`
   &,
   &.anchored {
     width: min(48rem, calc(100vw - 2.4rem));
-    max-height: min(64rem, calc(100vh - 8rem));
+    max-height: min(64rem, calc(100vh - 8rem - var(--fkn-inset-top, 0px)));
   }
 
   .panel-header {

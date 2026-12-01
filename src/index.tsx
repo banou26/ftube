@@ -91,6 +91,10 @@ const globalStyles = css`
     --text-on-media: #ffffff;
 
     --header-height: 5.6rem;
+    /* FKN's bar in its Docked mode pushes the page down: @fkn/lib then sets html's margin-top and --fkn-inset-top on
+       the root (40 px, 48 px at 620 px wide or less), and in no other mode. The fixed header starts below it, so
+       anything placed under the header uses this rather than --header-height. */
+    --header-bottom: calc(var(--fkn-inset-top, 0px) + var(--header-height));
     --guide-width: 24rem;
     --guide-mini-width: 7.2rem;
 
@@ -176,11 +180,12 @@ const globalStyles = css`
     scrollbar-color: var(--text-tertiary) transparent;
   }
 
+  /* less the margin FKN's Docked bar puts above it, or every page would scroll by that much */
   html {
     font-size: 62.5%;
+    min-height: calc(100% - var(--fkn-inset-top, 0px));
   }
 
-  html,
   body,
   #app {
     min-height: 100%;
@@ -220,7 +225,7 @@ const globalStyles = css`
   }
 
   [data-kb-card='true'] {
-    scroll-margin-top: calc(var(--header-height) + 6.4rem);
+    scroll-margin-top: calc(var(--header-bottom) + 6.4rem);
     scroll-margin-bottom: 2.4rem;
     scroll-margin-inline: 2.4rem;
   }
@@ -232,7 +237,7 @@ const globalStyles = css`
   [data-kb-nav-focus='true'] {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
-    scroll-margin-top: calc(var(--header-height) + 6.4rem);
+    scroll-margin-top: calc(var(--header-bottom) + 6.4rem);
     scroll-margin-bottom: 2.4rem;
     scroll-margin-inline: 2.4rem;
   }

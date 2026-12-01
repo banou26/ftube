@@ -74,7 +74,7 @@ const style = css`
 
   .rail {
     position: sticky;
-    top: var(--header-height);
+    top: var(--header-bottom);
     z-index: 100;
     display: flex;
     align-items: center;

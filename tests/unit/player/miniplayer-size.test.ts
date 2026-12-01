@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import {
   clampMiniplayerWidth,
@@ -166,6 +166,38 @@ describe('miniplayer sizing helpers', () => {
 
     const nudged = nudgeMiniplayerPosition({ x: 0, y: 0 }, 64, 24, 400, height, 1280, 800)
     expect(resolveMiniplayerRect(nudged, 400, height, 1280, 800)).toMatchObject({ left: 80, top: 96 })
+  })
+
+  describe('under FKN\'s Docked bar', () => {
+    // what @fkn/lib puts on the root in Docked mode: the header then starts 40 px down
+    const docked = (inset: string) => vi.stubGlobal('document', {
+      documentElement: { style: { getPropertyValue: (name: string) => (name === '--fkn-inset-top' ? inset : '') } },
+    })
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    it('keeps the box below the header that the bar pushed down', () => {
+      docked('40px')
+      const height = miniplayerBoxHeight(400)
+      expect(miniplayerPositionBounds(1280, 800, 400, height)).toEqual({ minLeft: 16, maxLeft: 864, minTop: 112, maxTop: 483 })
+      expect(resolveMiniplayerRect({ x: 0, y: 0 }, 400, height, 1280, 800)).toMatchObject({ top: 112 })
+      // 800 - 76 - 88 - 40 = 596 tall at most, so 9:16 is at most Math.floor(596 * 9 / 16) = 335 wide
+      expect(miniplayerWidthBounds(1280, 800, 'vertical')).toEqual({ min: 200, max: 335 })
+      expect(resizedMiniplayerRect({
+        startRect: { left: 864, top: 400, width: 400, height },
+        edge: 'top',
+        dx: 0,
+        dy: -600,
+        viewportWidth: 1280,
+        viewportHeight: 800,
+      })).toMatchObject({ top: 112 })
+    })
+
+    it('changes nothing when the bar is in another mode', () => {
+      docked('')
+      expect(miniplayerPositionBounds(1280, 800, 400, miniplayerBoxHeight(400)).minTop).toBe(72)
+    })
   })
 
   it('resizes anchored at top-left for right, bottom, and bottom-right handles without leaving bounds', () => {

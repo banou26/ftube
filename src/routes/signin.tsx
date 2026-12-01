@@ -5,7 +5,7 @@ import { useSession } from '../session'
 import { signIn } from '../sign-in'
 
 const style = css`
-  min-height: calc(100vh - var(--header-height));
+  min-height: calc(100vh - var(--header-bottom));
   display: flex;
   align-items: center;
   justify-content: center;

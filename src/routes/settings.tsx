@@ -78,7 +78,7 @@ const page = css`
 
   .sidebar {
     position: sticky;
-    top: calc(var(--header-height) + 2rem);
+    top: calc(var(--header-bottom) + 2rem);
     min-width: 0;
   }
 

@@ -225,7 +225,7 @@ const style = css`
       grid-column: 2;
       grid-row: 1 / span 2;
       position: sticky;
-      top: calc(var(--header-height) + 2.4rem);
+      top: calc(var(--header-bottom) + 2.4rem);
       gap: 1.2rem;
       margin-bottom: 0;
       padding-top: 0.4rem;

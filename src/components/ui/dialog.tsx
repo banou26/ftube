@@ -8,7 +8,7 @@ import { syncDocumentPipStyles } from '../../player/session'
 
 const style = css`
   position: fixed;
-  inset: 0;
+  inset: var(--fkn-inset-top, 0px) 0 0;
   z-index: var(--z-dialog);
   display: grid;
   place-items: center;
@@ -24,7 +24,7 @@ const style = css`
     position: relative;
     width: 100%;
     max-width: 48rem;
-    max-height: calc(100vh - 4.8rem);
+    max-height: calc(100vh - 4.8rem - var(--fkn-inset-top, 0px));
     display: flex;
     flex-direction: column;
     border-radius: 1.2rem;

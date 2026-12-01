@@ -166,6 +166,7 @@ export const mountShortsMenuHarness = (mode: 'full' | 'tracks' = 'full') => {
   }
   document.documentElement.style.fontSize = '62.5%'
   document.documentElement.style.setProperty('--header-height', '5.6rem')
+  document.documentElement.style.setProperty('--header-bottom', '5.6rem')
   document.documentElement.style.setProperty('--z-popup', '2200')
   document.documentElement.style.setProperty('--z-dialog', '2300')
   document.documentElement.style.setProperty('--z-toast', '2400')
