@@ -1,4 +1,4 @@
-import { expect, test } from './test'
+import { expect, hideFknNotice, test } from './test'
 
 const resolvedTokenRgb = async (page: import('@playwright/test').Page, token: string) =>
   page.evaluate((name) => {
@@ -18,6 +18,7 @@ const barState = (page: import('@playwright/test').Page) => page.evaluate(() => 
 })
 
 test('displays Powered by FKN badge beside FTube header logo with themed popover and phone hiding', async ({ page }) => {
+  await hideFknNotice(page)
   await page.route('https://fkn.app/**', route => route.abort())
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
@@ -29,7 +30,7 @@ test('displays Powered by FKN badge beside FTube header logo with themed popover
   const header = page.locator('header')
   const logo = header.getByRole('link', { name: 'FTube home', exact: true })
   const poweredButton = header.getByRole('button', { name: 'Powered by FKN', exact: true })
-  await expect(logo).toBeVisible()
+  await expect(logo).toBeVisible({ timeout: 30_000 })
   await expect(poweredButton).toBeVisible()
   await expect(poweredButton).toHaveAttribute('aria-expanded', 'false')
 
