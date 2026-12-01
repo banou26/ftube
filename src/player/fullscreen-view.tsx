@@ -1,5 +1,5 @@
 import { css } from '@emotion/react'
-import { ChevronDown, ChevronUp, Forward, ListPlus, MessageSquareText, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, Forward, Link2, ListPlus, MessageSquareText, X } from 'lucide-react'
 import { createPortal } from 'preact/compat'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
@@ -12,10 +12,12 @@ import { RateGlyph, useRateVideo } from '../components/rate-video'
 import SaveMenu from '../components/save-menu'
 import ShareDialog from '../components/share-dialog'
 import { Thumbnail } from '../components/thumbnail'
+import { showToast } from '../components/ui/toast'
 import { useSetting } from '../settings'
 import { isTypingTarget } from './controls'
 import { openOnClick, upNextHref } from './end-screen'
 import { getFullscreenElement } from './fullscreen'
+import { watchLink } from './links'
 import { useFrame } from './player-frame'
 import { setPanel } from './session'
 
@@ -238,6 +240,33 @@ const ActionPill = (
   const { rate, rating, presses, burst } = useRateVideo(details.videoId, details.likeStatus)
   const liked = details.likeStatus === 'LIKE'
   const disliked = details.likeStatus === 'DISLIKE'
+  const [copied, setCopied] = useState(false)
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  useEffect(() => {
+    clearTimeout(copyTimer.current)
+    setCopied(false)
+    return () => clearTimeout(copyTimer.current)
+  }, [details.videoId])
+
+  const quickShare = (event: MouseEvent) => {
+    const clipboard = (event.currentTarget as HTMLButtonElement).ownerDocument.defaultView?.navigator.clipboard ?? navigator.clipboard
+    const url = watchLink(location.origin, details.videoId, { list: details.list })
+    if (!clipboard?.writeText) {
+      showToast('Could not copy the link')
+      return
+    }
+    void clipboard.writeText(url).then(
+      () => {
+        showToast('Link copied to clipboard')
+        setCopied(true)
+        clearTimeout(copyTimer.current)
+        copyTimer.current = setTimeout(() => setCopied(false), 1_800)
+      },
+      () => showToast('Could not copy the link'),
+    )
+  }
+
   return (
     <div className='fs-actions'>
       <button
@@ -278,6 +307,16 @@ const ActionPill = (
         )}
       <button type='button' className='fs-action' aria-label='Share' title='Share' onClick={onShare}>
         <Forward size={20} strokeWidth={1.5} />
+      </button>
+      <button
+        type='button'
+        className='fs-action'
+        data-quick-share=''
+        aria-label='Copy link'
+        title={copied ? 'Link copied' : 'Quick share (copy link)'}
+        onClick={quickShare}
+      >
+        {copied ? <Check size={20} strokeWidth={1.5} /> : <Link2 size={20} strokeWidth={1.5} />}
       </button>
       {/* youtube.com keeps Save in a More actions menu beside Report, which FTube does not have */}
       <SaveMenu

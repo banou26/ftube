@@ -41,9 +41,9 @@ test('hides .fs-actions pill in FullscreenView when disabled while keeping title
   await expect(player.locator('.fs-top')).toContainText('Fullscreen Harness Video Title')
   await expect(player.getByRole('button', { name: 'More videos' })).toBeVisible()
 
-  // Enabled by default: Like, Dislike, Comments, Share, and Save buttons are rendered in .fs-actions
+  // Enabled by default: Like, Dislike, Comments, Share, Copy link (Quick share), and Save buttons are rendered in .fs-actions
   await expect(player.locator('.fs-actions')).toBeVisible()
-  for (const label of ['Like', 'Dislike', 'Comments', 'Share', 'Save']) {
+  for (const label of ['Like', 'Dislike', 'Comments', 'Share', 'Copy link', 'Save']) {
     await expect(player.locator('.fs-actions').getByRole('button', { name: label, exact: true })).toBeVisible()
   }
 
@@ -76,7 +76,7 @@ test('shows .fs-actions and CommentsPanel in fullscreen theater mode when enable
 
   const player = page.locator('[data-fullscreen-theater-harness]')
   await expect(player.locator('.fs-actions')).toBeVisible()
-  for (const label of ['Like', 'Dislike', 'Comments', 'Share', 'Save']) {
+  for (const label of ['Like', 'Dislike', 'Comments', 'Share', 'Copy link', 'Save']) {
     await expect(player.locator('.fs-actions').getByRole('button', { name: label, exact: true })).toBeVisible()
   }
   await expect(player.locator('.fs-top')).toHaveCount(0)
@@ -192,4 +192,34 @@ test('portals ShareDialog and NewPlaylistDialog out of PlayerFrame and stacks se
   })
   expect(hitPreviewFirst.overlaps).toBe(true)
   expect(hitPreviewFirst.onTop).toBe(true)
+})
+
+test('copies the watch URL directly on Quick share in FullscreenView and fullscreen theater', async ({ page }) => {
+  await page.addInitScript(() => {
+    const copiedTexts: string[] = []
+    Object.assign(window, { __copiedTexts: copiedTexts })
+    Object.defineProperty(Navigator.prototype, 'clipboard', {
+      configurable: true,
+      get: () => ({
+        writeText: async (text: string) => {
+          copiedTexts.push(text)
+        },
+      }),
+    })
+  })
+  await page.goto('/privacy')
+  await page.evaluate(async (path) => {
+    const mod = await import(path) as { mountFullscreenViewHarness: () => void }
+    mod.mountFullscreenViewHarness()
+  }, HARNESS)
+
+  const player = page.locator('[data-fullscreen-view-harness]')
+  const quickShareBtn = player.locator('.fs-actions').getByRole('button', { name: 'Copy link', exact: true })
+  await expect(quickShareBtn).toHaveAttribute('title', 'Quick share (copy link)')
+  await quickShareBtn.click()
+
+  await expect(quickShareBtn).toHaveAttribute('title', 'Link copied')
+  await expect(page.getByText('Link copied to clipboard', { exact: true })).toBeVisible()
+  const copied = await page.evaluate(() => (window as unknown as { __copiedTexts: string[] }).__copiedTexts)
+  expect(copied).toEqual([`${new URL(page.url()).origin}/watch?v=fs-harness-video`])
 })
