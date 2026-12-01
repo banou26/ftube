@@ -812,10 +812,10 @@ const FeedChannelsPage = () => {
           onChange={(event: TargetedEvent<HTMLSelectElement>) => setActivity(event.currentTarget.value as ActivityWindow)}
         >
           <option value='all'>Any upload date</option>
-          <option value='7d'>Posted in last week</option>
-          <option value='30d'>Posted in last month</option>
-          <option value='custom'>Custom</option>
-          <option value='inactive-custom'>Inactivity</option>
+          <option value='7d'>Last 7 days</option>
+          <option value='30d'>Last 30 days</option>
+          <option value='custom'>Custom date range…</option>
+          <option value='inactive-custom'>Inactive for…</option>
         </select>
         <select
           className='select'

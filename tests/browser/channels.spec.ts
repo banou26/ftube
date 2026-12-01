@@ -73,17 +73,23 @@ test('navigates to /feed/channels from Subscriptions feed and left guide categor
   // 6. Filter by last video posted date (loads upload dates automatically)
   await expect(harness.getByLabel('Filter by last video posted').locator('option')).toHaveText([
     'Any upload date',
-    'Posted in last week',
-    'Posted in last month',
-    'Custom',
-    'Inactivity',
+    'Last 7 days',
+    'Last 30 days',
+    'Custom date range…',
+    'Inactive for…',
   ])
   await harness.getByLabel('Filter by last video posted').selectOption('7d')
   await expect(rows).toHaveCount(1, { timeout: 15_000 })
   await expect(rows.first()).toContainText('Alpha Tech')
   await expect(rows.first()).toContainText(/Last video 2 days ago/)
 
+  await harness.getByLabel('Filter by last video posted').selectOption('30d')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.nth(0)).toContainText('Alpha Tech')
+  await expect(rows.nth(1)).toContainText('Beta Music')
+
   await harness.getByLabel('Filter by last video posted').selectOption('inactive-custom')
+  await expect(harness.getByRole('button', { name: '1 year', exact: true })).toBeVisible()
   await harness.getByRole('button', { name: '1 year', exact: true }).click()
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText('Old Archive')
