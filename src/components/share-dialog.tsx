@@ -134,6 +134,12 @@ const style = css`
     text-decoration: underline;
   }
 
+  .youtube-link:focus-visible {
+    outline: 2px solid var(--focus, var(--accent, var(--text-primary)));
+    outline-offset: 2px;
+    border-radius: 0.4rem;
+  }
+
   .youtube-copy {
     height: 3.2rem;
     padding: 0 1.2rem;

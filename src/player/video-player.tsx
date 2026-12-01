@@ -1311,7 +1311,12 @@ const VideoPlayer = (
   }, [inDocumentPip, closeMenu])
 
   const onContextMenu = (event: MouseEvent) => {
-    if (event.target instanceof Element && event.target.closest('a[href]')) {
+    const targetElement = event.target instanceof Element
+      ? event.target
+      : event.target instanceof Node
+        ? event.target.parentElement
+        : null
+    if (targetElement?.closest('a[href]')) {
       menuAtPress.current = false
       closeMenu()
       return

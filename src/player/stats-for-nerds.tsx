@@ -19,6 +19,8 @@ const style = css`
   left: 1.2rem;
   z-index: 4;
   max-width: min(46rem, calc(100% - 2.4rem));
+  max-height: calc(100% - 2.4rem);
+  overflow-y: auto;
   padding: 1.2rem 1.4rem;
   border-radius: 0.8rem;
   background: rgba(16, 16, 16, 0.88);
@@ -63,6 +65,11 @@ const style = css`
   .stats-btn:hover {
     background: rgba(255, 255, 255, 0.14);
     color: #ffffff;
+  }
+
+  .stats-btn:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
   }
 
   .stats-grid {
@@ -122,9 +129,9 @@ export const StatsForNerds = (
       data-stats-for-nerds='true'
       role='region'
       aria-label='Stats for nerds'
-      onPointerDown={(event: PointerEvent) => event.stopPropagation()}
       onClick={(event: MouseEvent) => event.stopPropagation()}
       onDoubleClick={(event: MouseEvent) => event.stopPropagation()}
+      onContextMenu={(event: MouseEvent) => event.stopPropagation()}
     >
       <div className='stats-head'>
         <span>Stats for nerds</span>

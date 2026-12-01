@@ -43,9 +43,15 @@ test('opens Stats for nerds from the player right-click menu, copies debug info,
   await expect(overlay).toContainText('Buffer Health')
   await expect(overlay).toContainText('Playback Speed')
 
-  // Clicking the overlay does not start paused playback
+  // Clicking the overlay does not start paused playback and containment styles apply
   await overlay.click({ position: { x: 12, y: 12 } })
   expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(true)
+  const overlayStyles = await overlay.evaluate((el) => {
+    const cs = getComputedStyle(el)
+    return { overflowY: cs.overflowY, maxHeight: cs.maxHeight }
+  })
+  expect(overlayStyles.overflowY).toBe('auto')
+  expect(overlayStyles.maxHeight).not.toBe('none')
 
   const copyBtn = overlay.getByRole('button', { name: 'Copy debug info', exact: true })
   await expect(copyBtn).toHaveAttribute('title', 'Copy debug info')
@@ -60,4 +66,22 @@ test('opens Stats for nerds from the player right-click menu, copies debug info,
   await expect(closeBtn).toHaveAttribute('title', 'Close stats for nerds')
   await closeBtn.click()
   await expect(overlay).toHaveCount(0)
+
+  // Reopen Stats for nerds and verify right-clicking inside it lets the browser handle text selection instead of reopening Player menu
+  await page.mouse.click(Math.round(box.x + box.width * 0.4), Math.round(box.y + box.height * 0.4), { button: 'right' })
+  await expect(menu).toBeVisible()
+  await menu.getByRole('menuitem', { name: 'Stats for nerds', exact: true }).click()
+  await expect(overlay).toBeVisible()
+
+  await overlay.evaluate((el) => {
+    const win = window as unknown as { __statsContextResult?: { defaultPrevented: boolean } }
+    win.__statsContextResult = undefined
+    el.addEventListener('contextmenu', (e) => {
+      win.__statsContextResult = { defaultPrevented: e.defaultPrevented }
+    }, { once: true })
+  })
+  await overlay.click({ button: 'right', position: { x: 12, y: 12 } })
+  const rightClickResult = await page.evaluate(() => (window as unknown as { __statsContextResult?: { defaultPrevented: boolean } }).__statsContextResult)
+  expect(rightClickResult).toEqual({ defaultPrevented: false })
+  await expect(menu).toHaveCount(0)
 })

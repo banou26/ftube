@@ -11,8 +11,18 @@ export const useQuickShare = (url: string) => {
   const quickShareButton = useSetting('quickShareButton')
   const [copied, setCopied] = useState(false)
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const mountedRef = useRef(true)
+  const copySeqRef = useRef(0)
 
   useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    copySeqRef.current += 1
     clearTimeout(timerRef.current)
     setCopied(false)
     return () => clearTimeout(timerRef.current)
@@ -24,8 +34,10 @@ export const useQuickShare = (url: string) => {
       openDialog()
       return
     }
+    const seq = copySeqRef.current
     const target = event.currentTarget as Element | null
     void copyShareLink(url, target).then((ok) => {
+      if (!mountedRef.current || copySeqRef.current !== seq) return
       if (!ok) {
         showToast('Could not copy the link')
         return
@@ -33,7 +45,9 @@ export const useQuickShare = (url: string) => {
       showToast('Link copied to clipboard')
       setCopied(true)
       clearTimeout(timerRef.current)
-      timerRef.current = setTimeout(() => setCopied(false), COPIED_RESET_MS)
+      timerRef.current = setTimeout(() => {
+        if (mountedRef.current && copySeqRef.current === seq) setCopied(false)
+      }, COPIED_RESET_MS)
     })
   }
 
