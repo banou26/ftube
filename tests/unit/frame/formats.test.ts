@@ -139,6 +139,45 @@ describe('audioTracksOf, trackHasDrc, and pickAudioFormat', () => {
     expect(pickAudioFormat(singleWithDrc, { drc: true })?.key).toBe('251:drc')
   })
 
+  it('prefers stereo or mono audio ahead of surround formats even when surround has higher bitrate or Opus', () => {
+    const aacStereoVsSurround = [
+      { key: '258:', itag: 258, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 384_000, audioChannels: 6 },
+      { key: '140:', itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128_000, audioChannels: 2 },
+    ]
+    expect(pickAudioFormat(aacStereoVsSurround)?.key).toBe('140:')
+
+    const stereoAacVsSurroundOpus = [
+      { key: '338:', itag: 338, mimeType: 'audio/webm; codecs="opus"', bitrate: 480_000, audioChannels: 6 },
+      { key: '140:', itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128_000, audioChannels: 2 },
+    ]
+    expect(pickAudioFormat(stereoAacVsSurroundOpus)?.key).toBe('140:')
+
+    const missingChannelsAndMono = [
+      { key: '258:', itag: 258, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 384_000, audioChannels: 6 },
+      { key: '140:', itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128_000 },
+      { key: '139:', itag: 139, mimeType: 'audio/mp4; codecs="mp4a.40.5"', bitrate: 48_000, audioChannels: 1 },
+    ]
+    expect(pickAudioFormat(missingChannelsAndMono)?.key).toBe('140:')
+
+    const surroundOnly = [
+      { key: '256:', itag: 256, mimeType: 'audio/mp4; codecs="mp4a.40.5"', bitrate: 192_000, audioChannels: 6 },
+      { key: '258:', itag: 258, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 384_000, audioChannels: 6 },
+    ]
+    expect(pickAudioFormat(surroundOnly)?.key).toBe('258:')
+
+    const multiTrackStereo = [
+      { key: '258:en', itag: 258, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 384_000, audioChannels: 6, audioTrackId: 'en.4', isOriginal: true },
+      { key: '140:en', itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128_000, audioChannels: 2, audioTrackId: 'en.4', isOriginal: true },
+      { key: '258:en-drc', itag: 258, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 384_000, audioChannels: 6, audioTrackId: 'en.4', isOriginal: true, isDrc: true },
+      { key: '140:en-drc', itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128_000, audioChannels: 2, audioTrackId: 'en.4', isOriginal: true, isDrc: true },
+      { key: '258:es', itag: 258, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 384_000, audioChannels: 6, audioTrackId: 'es.3' },
+      { key: '140:es', itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128_000, audioChannels: 2, audioTrackId: 'es.3' },
+    ]
+    expect(pickAudioFormat(multiTrackStereo, { drc: false })?.key).toBe('140:en')
+    expect(pickAudioFormat(multiTrackStereo, { drc: true })?.key).toBe('140:en-drc')
+    expect(pickAudioFormat(multiTrackStereo, { trackId: 'es.3', drc: false })?.key).toBe('140:es')
+  })
+
   it('matches youtubei.js DASH representation IDs, labels, and roles', () => {
     expect(audioRepresentationId(multi[5]!)).toBe('251-en-US.4')
     expect(audioRepresentationId(multi[3]!)).toBe('251-en-US.4-drc')

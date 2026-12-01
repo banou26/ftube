@@ -487,6 +487,56 @@ describe('audio track and Stable Volume selection in Shaka', () => {
     await controller.selectAudio('es.3', false)
     expect(api.selectAudioFormat).toHaveBeenCalledWith('playback:1', '140:es')
   })
+
+  it('aligns opening preferences and ABR or manual audio track switches to stereo when 5.1 surround shares metadata', async () => {
+    const stereoAndSurround = [
+      { key: '258:en', itag: 258, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 384_000, audioChannels: 6, audioTrackId: 'en-US.4', audioTrackName: 'English (US) original', language: 'en-US', isOriginal: true },
+      { key: '140:en', itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128_000, audioChannels: 2, audioTrackId: 'en-US.4', audioTrackName: 'English (US) original', language: 'en-US', isOriginal: true },
+      { key: '258:en-drc', itag: 258, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 384_000, audioChannels: 6, audioTrackId: 'en-US.4', audioTrackName: 'English (US) original', language: 'en-US', isOriginal: true, isDrc: true },
+      { key: '140:en-drc', itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128_000, audioChannels: 2, audioTrackId: 'en-US.4', audioTrackName: 'English (US) original', language: 'en-US', isOriginal: true, isDrc: true },
+      { key: '258:es', itag: 258, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 384_000, audioChannels: 6, audioTrackId: 'es.3', audioTrackName: 'Spanish', language: 'es' },
+      { key: '140:es', itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128_000, audioChannels: 2, audioTrackId: 'es.3', audioTrackName: 'Spanish', language: 'es' },
+    ]
+    const { api, controller, player } = await start({
+      videoFormats,
+      audioFormats: stereoAndSurround,
+      selectedVideoKey: '399:',
+      selectedAudioKey: '140:en',
+    }, undefined, false)
+
+    expect(player.configs).toContainEqual(expect.objectContaining({
+      preferredAudioLanguage: 'en-US',
+      preferredAudioRole: 'main',
+      preferredAudioLabel: 'English (US) original',
+      preferredAudioChannelCount: 2,
+    }))
+
+    const enSurround = { language: 'en-US', label: 'English (US) original', codecs: 'mp4a.40.2', roles: ['main'], channelsCount: 6, active: false }
+    const enStereo = { language: 'en-US', label: 'English (US) original', codecs: 'mp4a.40.2', roles: ['main'], channelsCount: 2, active: true }
+    const enDrcSurround = { language: 'en-US', label: 'English (US) original (Stable Volume)', codecs: 'mp4a.40.2', roles: ['main', 'enhanced-audio-intelligibility'], channelsCount: 6, active: false }
+    const enDrcStereo = { language: 'en-US', label: 'English (US) original (Stable Volume)', codecs: 'mp4a.40.2', roles: ['main', 'enhanced-audio-intelligibility'], channelsCount: 2, active: false }
+    const esSurround = { language: 'es', label: 'Spanish', codecs: 'mp4a.40.2', roles: ['alternate', 'dub'], channelsCount: 6, active: false }
+    const esStereo = { language: 'es', label: 'Spanish', codecs: 'mp4a.40.2', roles: ['alternate', 'dub'], channelsCount: 2, active: false }
+    player.audioTracks = [enSurround, enStereo, enDrcSurround, enDrcStereo, esSurround, esStereo]
+    player.variants = [
+      { id: 1, height: 1_080, bandwidth: 2_384_000, audioId: 20, originalAudioId: '258-en-US.4', originalVideoId: '399', language: 'en-US', label: 'English (US) original', audioCodec: 'mp4a.40.2', audioRoles: ['main'], channelsCount: 6, active: false },
+      { id: 2, height: 1_080, bandwidth: 2_128_000, audioId: 21, originalAudioId: '140-en-US.4', originalVideoId: '399', language: 'en-US', label: 'English (US) original', audioCodec: 'mp4a.40.2', audioRoles: ['main'], channelsCount: 2, active: true },
+      { id: 3, height: 1_080, bandwidth: 2_384_000, audioId: 22, originalAudioId: '258-en-US.4-drc', originalVideoId: '399', language: 'en-US', label: 'English (US) original (Stable Volume)', audioCodec: 'mp4a.40.2', audioRoles: ['main', 'enhanced-audio-intelligibility'], channelsCount: 6, active: false },
+      { id: 4, height: 1_080, bandwidth: 2_128_000, audioId: 23, originalAudioId: '140-en-US.4-drc', originalVideoId: '399', language: 'en-US', label: 'English (US) original (Stable Volume)', audioCodec: 'mp4a.40.2', audioRoles: ['main', 'enhanced-audio-intelligibility'], channelsCount: 2, active: false },
+      { id: 5, height: 1_080, bandwidth: 2_384_000, audioId: 24, originalAudioId: '258-es.3', originalVideoId: '399', language: 'es', label: 'Spanish', audioCodec: 'mp4a.40.2', audioRoles: ['alternate', 'dub'], channelsCount: 6, active: false },
+      { id: 6, height: 1_080, bandwidth: 2_128_000, audioId: 25, originalAudioId: '140-es.3', originalVideoId: '399', language: 'es', label: 'Spanish', audioCodec: 'mp4a.40.2', audioRoles: ['alternate', 'dub'], channelsCount: 2, active: false },
+    ]
+
+    await controller.selectAudio('en-US.4', true)
+    expect(api.selectAudioFormat).toHaveBeenLastCalledWith('playback:1', '140:en-drc')
+    expect(player.selectedAudioCalls.at(-1)).toEqual([enDrcStereo, 1])
+
+    await controller.selectQuality(1_080)
+    await controller.selectAudio('es.3', true)
+    expect(api.selectAudioFormat).toHaveBeenLastCalledWith('playback:1', '140:es')
+    expect(player.selectedVariantCalls.at(-1)?.[0]).toMatchObject({ id: 6, originalAudioId: '140-es.3', channelsCount: 2 })
+    await controller.destroy()
+  })
 })
 
 describe('preloading without autoplay in Shaka', () => {

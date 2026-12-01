@@ -31,6 +31,7 @@ export type AudioFormatLike = {
   itag: number
   mimeType: string
   bitrate: number
+  audioChannels?: number
   audioTrackId?: string
   audioTrackName?: string
   isOriginal?: boolean
@@ -235,8 +236,12 @@ export const pickAudioFormat = <Format extends AudioFormatLike>(
   }
   const drcMatched = trackGroup.filter((format) => Boolean(format.isDrc) === drc)
   const pool = drcMatched.length > 0 ? drcMatched : trackGroup
+  // Shaka opens on preferredAudioChannelCount (2), so stereo/mono must beat surround regardless of codec or bitrate.
+  const isStereoOrLess = (format: AudioFormatLike) => (format.audioChannels ?? 2) <= 2
   return [...pool].sort((a, b) =>
-    Number(b.mimeType.includes('opus')) - Number(a.mimeType.includes('opus')) || b.bitrate - a.bitrate,
+    Number(isStereoOrLess(b)) - Number(isStereoOrLess(a))
+    || Number(b.mimeType.includes('opus')) - Number(a.mimeType.includes('opus'))
+    || b.bitrate - a.bitrate,
   )[0]
 }
 

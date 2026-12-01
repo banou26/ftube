@@ -293,6 +293,7 @@ const vodAudioOpening = (session: PlaybackSession) => {
     preferredAudioLanguage: audio.language ?? '',
     preferredAudioRole: audioManifestRole(audio, hasAnyDrc),
     preferredAudioLabel: audioManifestLabel(audio, hasAnyDrc),
+    preferredAudioChannelCount: audio.audioChannels ?? 2,
     preferredAudioCodecs: codec ? [codec, 'opus', 'mp4a.40.2', 'mp4a.40.5'] : ['opus', 'mp4a.40.2', 'mp4a.40.5'],
   }
 }
@@ -726,7 +727,8 @@ export const startShakaPlayback = async ({
             candidate.language === sample.language
             && candidate.label === sample.label
             && candidate.codecs === sample.audioCodec
-            && (candidate.roles[0] ?? '') === (sample.audioRoles?.[0] ?? ''),
+            && (candidate.roles[0] ?? '') === (sample.audioRoles?.[0] ?? '')
+            && (sample.channelsCount == null || candidate.channelsCount == null || candidate.channelsCount === sample.channelsCount),
           )
         : undefined
       if (audioTrack) {
