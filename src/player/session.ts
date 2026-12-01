@@ -45,6 +45,8 @@ export type PlayerSession = {
   claimed: boolean
   // the index of the chapter playing, which the player publishes for the watch page's list and cards
   chapter: number
+  // decoded video height of the active stream (`videoElement.videoHeight`) for default download quality matching
+  playingHeight?: number
   // the list open beside the player, or over it in full screen
   panel?: VideoPanel
   // true while the live/video element is paused or ended so overlays suppress stale live chat
@@ -142,6 +144,7 @@ export const openPlayer = (
     playerParams,
     theater: getSettings().theater,
     chapter: -1,
+    playingHeight: undefined,
     panel: undefined,
     paused: false,
   })
@@ -183,7 +186,7 @@ export const closePlayer = () => {
   update({
     videoId: undefined, startAt: undefined, clip: undefined, clipSuspended: false, title: undefined, poster: undefined,
     channelName: undefined, kind: 'video', shortsFeed: undefined, list: undefined, index: undefined,
-    playerParams: undefined, theater: 'default', chapter: -1, panel: undefined, paused: false, inDocumentPip: false,
+    playerParams: undefined, theater: 'default', chapter: -1, playingHeight: undefined, panel: undefined, paused: false, inDocumentPip: false,
   })
 }
 
@@ -206,6 +209,10 @@ export const setPanel = (panel: VideoPanel | undefined) => {
 
 export const setPlayerPaused = (paused: boolean) => {
   if (paused !== session.paused) update({ paused })
+}
+
+export const setPlayerPlayingHeight = (playingHeight: number | undefined) => {
+  if (playingHeight !== session.playingHeight) update({ playingHeight })
 }
 
 export const usePlayerSession = () => {

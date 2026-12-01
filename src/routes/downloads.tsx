@@ -7,8 +7,8 @@ import { focusHeaderSearch } from '../components/mobile-search'
 import {
   cancelDownload,
   clearCompletedDownloads,
+  downloadItemStatusLabel,
   downloadPercent,
-  downloadStatusLabel,
   formatBytes,
   isDownloadActive,
   openDownloadDialog,
@@ -301,7 +301,7 @@ export const DownloadsPage = () => {
                       <div className='details'>
                         <span>{item.qualityLabel}</span>
                         {item.clipLabel ? <span>{item.clipLabel}</span> : undefined}
-                        <span>{downloadStatusLabel(item.status)}</span>
+                        <span>{downloadItemStatusLabel(item)}</span>
                         <span>
                           {formatBytes(item.loadedBytes)}
                           {item.totalBytes ? ` / ~${formatBytes(item.totalBytes)}` : ''}
@@ -350,7 +350,8 @@ export const DownloadsPage = () => {
                     <div className='details'>
                       <span>{item.qualityLabel}</span>
                       {item.clipLabel ? <span>{item.clipLabel}</span> : undefined}
-                      <span>{item.status === 'completed' && item.sizeBytes ? formatBytes(item.sizeBytes) : downloadStatusLabel(item.status)}</span>
+                      <span>{downloadItemStatusLabel(item)}</span>
+                      {item.status === 'completed' && item.sizeBytes ? <span>{formatBytes(item.sizeBytes)}</span> : undefined}
                       {item.channelName ? <span>{item.channelName}</span> : undefined}
                     </div>
                     {item.error ? <div className='error-text'>{item.error}</div> : undefined}
@@ -360,7 +361,7 @@ export const DownloadsPage = () => {
                       ? (
                         <button type='button' className='action-btn' onClick={() => saveCompletedAgain(item.id)}>
                           <Download size={16} strokeWidth={1.75} />
-                          Save file
+                          {item.saveState === 'saved' ? 'Save again' : 'Save file'}
                         </button>
                       )
                       : (

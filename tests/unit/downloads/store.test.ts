@@ -651,4 +651,57 @@ describe('download store history and flow', () => {
     expect(chunks).toHaveLength(0)
     expect(terminated).toEqual([true])
   })
+
+  it('tracks explicit saveState labels across completion, manual save, and persisted history reload (APP-1053)', async () => {
+    const map = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => { map.set(key, value) },
+    })
+    vi.stubGlobal('document', {
+      createElement: () => ({ style: {}, click: () => {}, setAttribute: () => {}, remove: () => {} }),
+      body: { appendChild: () => {} },
+    })
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:app-1053')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+
+    const store = await loadStore()
+    const completed = await store.startVideoDownload({
+      target: { videoId: 'vid-status', title: 'Status Clip' },
+      mode: 'audio',
+      audioKey: '251',
+      qualityLabel: 'WebM 130 kbps',
+      container: 'webm',
+    }, {
+      engine: async () => ({
+        startDownload: async () => ({ downloadId: 'sess-status', container: 'webm', mimeType: 'audio/webm' }),
+        pollDownload: async () => ({
+          videoChunks: [],
+          audioChunks: [Uint8Array.from([1, 2]).buffer],
+          loadedBytes: 2,
+          done: true,
+        }),
+        cancelDownload: async () => {},
+      }),
+      notify: () => {},
+      saveFile: () => {},
+    })
+
+    expect(completed.status).toBe('completed')
+    expect(completed.saveState).toBe('ready')
+    expect(store.downloadItemStatusLabel(completed)).toBe('Sent to browser downloads')
+    expect(store.downloadItemStatusLabel({ status: 'failed' })).toBe('Failed')
+
+    expect(store.saveCompletedAgain(completed.id)).toBe(true)
+    const afterManualSave = store.getDownloads().find((entry) => entry.id === completed.id)!
+    expect(afterManualSave.saveState).toBe('saved')
+    expect(store.downloadItemStatusLabel(afterManualSave)).toBe('Saved again')
+
+    // Reloading persisted history drops ephemeral blob URL and reports expired in-page save buffer.
+    const reloaded = await loadStore()
+    const restored = reloaded.getDownloads().find((entry) => entry.id === completed.id)!
+    expect(restored.blobUrl).toBeUndefined()
+    expect(restored.saveState).toBeUndefined()
+    expect(reloaded.downloadItemStatusLabel(restored)).toBe('Saved earlier (re-download to save)')
+  })
 })

@@ -9,8 +9,8 @@ import {
   cancelDownload,
   dismissDownloadFromTray,
   dismissFinishedFromTray,
+  downloadItemStatusLabel,
   downloadPercent,
-  downloadStatusLabel,
   formatBytes,
   isDownloadActive,
   openDownloadDialog,
@@ -449,7 +449,7 @@ export const DownloadsMenu = () => {
                           {!isActive && item.status === 'completed' && item.blobUrl
                             ? (
                               <button type='button' className='item-btn' onClick={() => saveCompletedAgain(item.id)}>
-                                Save file
+                                {item.saveState === 'saved' ? 'Save again' : 'Save file'}
                               </button>
                             )
                             : !isActive
@@ -489,11 +489,10 @@ export const DownloadsMenu = () => {
                       <div className='item-meta'>
                         <span>{item.qualityLabel}</span>
                         {item.clipLabel ? <span>{item.clipLabel}</span> : undefined}
-                        <span>
-                          {!isActive && item.status === 'completed' && item.sizeBytes
-                            ? formatBytes(item.sizeBytes)
-                            : downloadStatusLabel(item.status)}
-                        </span>
+                        <span>{downloadItemStatusLabel(item)}</span>
+                        {!isActive && item.status === 'completed' && item.sizeBytes
+                          ? <span>{formatBytes(item.sizeBytes)}</span>
+                          : undefined}
                         {isActive
                           ? (
                             <span>

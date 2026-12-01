@@ -37,6 +37,7 @@ export type DownloadItem = {
   createdAt: number
   completedAt?: number
   blobUrl?: string
+  saveState?: 'ready' | 'saved'
 }
 
 /** Arguments accepted by `startVideoDownload`. */
@@ -122,7 +123,7 @@ export const readDownloadHistory = (storage: StorageLike | undefined = defaultSt
           && FINAL_STATUSES.has(candidate.status as DownloadItem['status'])
       })
       .slice(0, MAX_HISTORY)
-      .map((entry) => ({ ...entry, blobUrl: undefined }))
+      .map((entry) => ({ ...entry, blobUrl: undefined, saveState: undefined }))
   } catch {
     return []
   }
@@ -138,7 +139,7 @@ export const writeDownloadHistory = (
     const serializable = items
       .filter((item) => FINAL_STATUSES.has(item.status))
       .slice(0, MAX_HISTORY)
-      .map(({ blobUrl: _blobUrl, ...rest }) => rest)
+      .map(({ blobUrl: _blobUrl, saveState: _saveState, ...rest }) => rest)
     storage.setItem(DOWNLOADS_STORAGE_KEY, JSON.stringify(serializable))
   } catch {}
 }
@@ -161,6 +162,17 @@ export const downloadStatusLabel = (status: DownloadItem['status']): string => {
   if (status === 'cancelled') return 'Cancelled'
   if (status === 'failed') return 'Failed'
   return 'Completed'
+}
+
+/** Explicit status label for completed and in-flight downloads across the tray and Downloads page. */
+export const downloadItemStatusLabel = (
+  item: Pick<DownloadItem, 'status' | 'blobUrl' | 'saveState'>,
+): string => {
+  if (item.status === 'completed') {
+    if (item.blobUrl) return item.saveState === 'saved' ? 'Saved again' : 'Sent to browser downloads'
+    return 'Saved earlier (re-download to save)'
+  }
+  return downloadStatusLabel(item.status)
 }
 
 /** Floating header tray snapshot containing active downloads and current-session finished items not yet dismissed. */
@@ -337,6 +349,7 @@ export const saveCompletedAgain = (id: string): boolean => {
   const item = items.find((entry) => entry.id === id)
   if (!item?.blobUrl) return false
   triggerBrowserSave(item.blobUrl, item.filename)
+  updateItem(id, { saveState: 'saved' }, true)
   return true
 }
 
@@ -399,6 +412,7 @@ export const startVideoDownload = async (
     engine?: () => Promise<Pick<FrameApi, 'startDownload' | 'pollDownload' | 'cancelDownload'>>
     notify?: (message: string) => void
     saveFile?: (blobUrl: string, filename: string) => void
+    mux?: typeof muxInWorker
   } = {},
 ): Promise<DownloadItem> => {
   const effectiveTrim = input.trim
@@ -430,6 +444,7 @@ export const startVideoDownload = async (
   const getApi = deps.engine ?? startEngine
   const notify = deps.notify ?? ((message: string) => showToast(message))
   const saveFile = deps.saveFile ?? triggerBrowserSave
+  const mux = deps.mux ?? muxInWorker
 
   try {
     if (input.estimatedBytes !== undefined && input.estimatedBytes > MAX_DOWNLOAD_BYTES) {
@@ -501,7 +516,7 @@ export const startVideoDownload = async (
       muxAbortControllers.set(id, muxAbort)
       try {
         blob = input.mode === 'video'
-          ? await muxInWorker({
+          ? await mux({
               kind: 'mp4',
               videoChunks,
               audioChunks,
@@ -509,13 +524,13 @@ export const startVideoDownload = async (
               mimeType: started.mimeType,
             }, muxAbort.signal)
           : input.container === 'webm'
-          ? await muxInWorker({
+          ? await mux({
               kind: 'webm-trim',
               audioChunks,
               trim: effectiveTrim!,
               mimeType: started.mimeType,
             }, muxAbort.signal)
-          : await muxInWorker({
+          : await mux({
               kind: 'm4a',
               audioChunks,
               trim: effectiveTrim,
@@ -555,6 +570,7 @@ export const startVideoDownload = async (
       sizeBytes: blob.size,
       completedAt,
       blobUrl: keepSessionBlob ? blobUrl : undefined,
+      saveState: keepSessionBlob ? 'ready' : undefined,
     }
     updateItem(id, completedPatch, true)
     notify(`Saved ${filename}`)

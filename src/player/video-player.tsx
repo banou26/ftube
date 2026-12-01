@@ -35,7 +35,7 @@ import { createRestartBudget, isStreamRefusal, resetsEngine } from './restart'
 import { revealCards } from './cards'
 import { registerSeek, clearSeek } from './seek'
 import { clampToWindow, liveResumeTime, seekWindow, timeAtShare } from './seek-window'
-import { closePlayer, setPanel, setPlayerPaused, setPlayingChapter } from './session'
+import { closePlayer, setPanel, setPlayerPaused, setPlayerPlayingHeight, setPlayingChapter } from './session'
 import { getSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
 import { getEffectivePlaybackRate, getEffectiveQuality, subscribeTabPlayback, updateTabPlayback } from './tab-playback'
 import { Dialog } from '../components/ui/dialog'
@@ -738,6 +738,21 @@ const VideoPlayer = (
     }
     videoElement.addEventListener('ended', onEnded)
     return () => videoElement.removeEventListener('ended', onEnded)
+  }, [videoElement])
+
+  useEffect(() => {
+    if (!videoElement) return
+    const syncHeight = () => {
+      setPlayerPlayingHeight(videoElement.videoHeight > 0 ? videoElement.videoHeight : undefined)
+    }
+    syncHeight()
+    videoElement.addEventListener('loadedmetadata', syncHeight)
+    videoElement.addEventListener('resize', syncHeight)
+    return () => {
+      videoElement.removeEventListener('loadedmetadata', syncHeight)
+      videoElement.removeEventListener('resize', syncHeight)
+      setPlayerPlayingHeight(undefined)
+    }
   }, [videoElement])
 
   const embedEndAt = embed?.endAt

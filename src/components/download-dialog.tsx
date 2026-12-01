@@ -7,6 +7,14 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
 import { LARGE_DOWNLOAD_WARNING_BYTES, MAX_DOWNLOAD_BYTES } from '../downloads/bytes'
+import {
+  isCompatibleVideoFormat,
+  pickCompatibleVideoFormatKey,
+  pickDefaultAudioFormat,
+  pickDefaultVideoFormat,
+  readDownloadFormatPreference,
+  writeDownloadFormatPreference,
+} from '../downloads/format-selection'
 import { closeDownloadDialog, formatBytes, pickDefaultAudioForVideo, startVideoDownload, useDownloadDialogTarget } from '../downloads/store'
 import { estimateTrimmedBytes, isFullRange } from '../downloads/trim'
 import { startEngine } from '../engine/client'
@@ -163,6 +171,12 @@ const style = css`
     font-size: 1.2rem;
   }
 
+  .format-badge.compatible {
+    background: var(--accent-tint);
+    color: var(--accent);
+    font-weight: 500;
+  }
+
   .format-size {
     color: var(--text-secondary);
     font-size: 1.3rem;
@@ -251,13 +265,14 @@ const style = css`
 
 /** Modal dialog for choosing Video (MP4) or Audio (M4A/WebM) download options, optional clip cropping, and starting a download. */
 export const DownloadDialog = (
-  { videoId, title, thumbnail, channelName, onClose, loadFormats }: {
+  { videoId, title, thumbnail, channelName, onClose, loadFormats, startDownload = startVideoDownload }: {
     videoId: string
     title: string
     thumbnail?: string | null
     channelName?: string | null
     onClose: () => void
     loadFormats?: (videoId: string) => Promise<DownloadFormatsResult>
+    startDownload?: typeof startVideoDownload
   },
 ) => {
   const player = usePlayerSession()
@@ -315,8 +330,15 @@ export const DownloadDialog = (
         const tracks = audioTracksOf(result.audioFormats)
         const defaultTrackId = (tracks.find((track) => track.original) ?? tracks[0])?.id
         setSelectedTrackId(defaultTrackId)
-        setSelectedVideoKey(result.videoFormats[0]?.key)
-        const firstAudio = pickDefaultAudioForVideo(result.audioFormats, defaultTrackId) ?? result.audioFormats[0]
+        const preference = readDownloadFormatPreference()
+        const playingHeight = player.videoId === videoId ? player.playingHeight : undefined
+        setSelectedVideoKey(pickDefaultVideoFormat(result.videoFormats, { playingHeight, preference })?.key)
+        const trackAudio = defaultTrackId
+          ? result.audioFormats.filter((item) => item.audioTrackId === defaultTrackId)
+          : result.audioFormats
+        const firstAudio = pickDefaultAudioFormat(trackAudio.length > 0 ? trackAudio : result.audioFormats, preference)
+          ?? pickDefaultAudioForVideo(result.audioFormats, defaultTrackId)
+          ?? result.audioFormats[0]
         setSelectedAudioKey(firstAudio?.key)
         if (result.videoFormats.length === 0 && result.audioFormats.length > 0) setMode('audio')
       } catch (err) {
@@ -336,6 +358,7 @@ export const DownloadDialog = (
   const mp4AudioForTrack = pickDefaultAudioForVideo(audioFormats, selectedTrackId)
   const activeVideo = videoFormats.find((item) => item.key === selectedVideoKey) ?? videoFormats[0]
   const activeAudio = audioFormats.find((item) => item.key === selectedAudioKey) ?? audioFormats[0]
+  const compatibleVideoKey = pickCompatibleVideoFormatKey(videoFormats, hasWatchPlayer ? player.playingHeight : undefined)
 
   const currentRange = cropEnabled && durationMs > 0 && !isFullRange({ startMs, endMs }, durationMs)
     ? { startMs, endMs }
@@ -392,7 +415,11 @@ export const DownloadDialog = (
     restoreWatchState()
     if (mode === 'video') {
       if (!activeVideo || !mp4AudioForTrack) return
-      void startVideoDownload({
+      writeDownloadFormatPreference({
+        ...(activeVideo.height ? { maxHeight: activeVideo.height } : {}),
+        preferCompatibleVideo: isCompatibleVideoFormat(activeVideo),
+      })
+      void startDownload({
         target: { videoId, title, thumbnail, channelName },
         mode: 'video',
         videoKey: activeVideo.key,
@@ -407,7 +434,8 @@ export const DownloadDialog = (
       return
     }
     if (!activeAudio) return
-    void startVideoDownload({
+    writeDownloadFormatPreference({ audioContainer: activeAudio.container === 'webm' ? 'webm' : 'm4a' })
+    void startDownload({
       target: { videoId, title, thumbnail, channelName },
       mode: 'audio',
       audioKey: activeAudio.key,
@@ -550,6 +578,9 @@ export const DownloadDialog = (
                           <span className='format-main'>
                             <span className='format-label'>{format.qualityLabel}</span>
                             <span className='format-badge'>{format.codec}</span>
+                            {format.key === compatibleVideoKey
+                              ? <span className='format-badge compatible'>Most compatible</span>
+                              : undefined}
                           </span>
                           {totalBytes ? <span className='format-size'>~{formatBytes(totalBytes)}</span> : undefined}
                         </button>

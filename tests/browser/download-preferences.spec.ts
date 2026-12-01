@@ -1,0 +1,109 @@
+import { expect, test } from './test'
+
+const HARNESS = '/tests/browser/fixtures/download-preferences-harness.tsx'
+
+const openHarness = async (
+  page: import('@playwright/test').Page,
+  opts: { playingHeight?: number, seedPersistedExpired?: boolean, resetStorage?: boolean } = {},
+) => {
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.route('https://www.youtube.com/**', route => route.abort())
+  await page.route('**/__yt_engine__/**', route => route.abort())
+  if (opts.seedPersistedExpired) {
+    await page.addInitScript(() => {
+      localStorage.removeItem('yt-client:download-prefs')
+      localStorage.setItem('yt-client:downloads', JSON.stringify([{
+        id: 'dl-expired-1',
+        videoId: 'vid-expired',
+        title: 'Reloaded History Video',
+        mode: 'video',
+        container: 'mp4',
+        qualityLabel: '1080p (H.264)',
+        filename: 'Reloaded History Video.mp4',
+        status: 'completed',
+        loadedBytes: 1_048_576,
+        sizeBytes: 1_048_576,
+        createdAt: Date.now() - 10_000,
+        completedAt: Date.now() - 5_000,
+      }]))
+    })
+  }
+  await page.goto('/privacy')
+  const host = page.locator('[data-download-preferences-harness="true"]')
+  await expect(async () => {
+    if (await host.count() === 0) {
+      await page.evaluate(async ([path, options]) => {
+        const mod = await import(path!) as typeof import('./fixtures/download-preferences-harness')
+        await mod.mountDownloadPreferencesHarness({
+          ...options,
+          resetStorage: options.seedPersistedExpired ? false : (options.resetStorage ?? true),
+        })
+      }, [HARNESS, opts] as const)
+    }
+    await expect(host).toBeVisible({ timeout: 5_000 })
+  }).toPass({ timeout: 30_000 })
+  return host
+}
+
+test('DownloadDialog defaults to compatible H.264 matching playback height, remembers choices, and clarifies save state across menu and page (APP-1053)', async ({ page }) => {
+  const host = await openHarness(page, { playingHeight: 720, seedPersistedExpired: true })
+
+  // Persisted history without in-memory blob makes expired re-save state explicit.
+  const expiredRow = host.locator('article', { hasText: 'Reloaded History Video' })
+  await expect(expiredRow).toContainText('Saved earlier (re-download to save)')
+
+  // 1. Opening DownloadDialog with playingHeight=720 selects 720p H.264 and badges it Most compatible.
+  await host.getByRole('button', { name: 'Open download dialog', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: /Download/ })
+  await expect(dialog).toBeVisible()
+  const r720 = dialog.getByRole('radio', { name: /720p/ })
+  await expect(r720).toBeChecked()
+  await expect(r720).toContainText('Most compatible')
+  await expect(dialog.getByRole('radio', { name: /2160p/ })).not.toBeChecked()
+
+  // Selecting 1440p VP9 and starting remembers it across reopen, while Video remains the default tab.
+  const r1440 = dialog.getByRole('radio', { name: /1440p/ })
+  await r1440.click()
+  await expect(r1440).toBeChecked()
+  await dialog.getByRole('button', { name: /^Download/ }).click()
+  await expect(dialog).toHaveCount(0)
+
+  // Floating tray and /downloads list both report clear completion status before and after Save file.
+  const trayToggle = host.getByRole('button', { name: /^Downloads:/ })
+  await expect(trayToggle).toBeVisible()
+  await trayToggle.click()
+  const trayMenu = page.getByRole('dialog', { name: 'Downloads', exact: true })
+  await expect(trayMenu).toBeVisible()
+  await expect(trayMenu).toContainText('Sent to browser downloads')
+  await expect(trayMenu.getByRole('button', { name: 'Save file', exact: true })).toBeVisible()
+
+  const freshRow = host.locator('article', { hasText: 'Sample Format Video' }).first()
+  await expect(freshRow).toContainText('Sent to browser downloads')
+  await trayMenu.getByRole('button', { name: 'Save file', exact: true }).click()
+
+  await expect(trayMenu).toContainText('Saved again')
+  await expect(trayMenu.getByRole('button', { name: 'Save again', exact: true })).toBeVisible()
+  await expect(freshRow).toContainText('Saved again')
+  await expect(freshRow.getByRole('button', { name: 'Save again', exact: true })).toBeVisible()
+
+  // 2. Close tray and reopen dialog with remembered video preference -> 1440p VP9 stays selected.
+  await trayToggle.click()
+  await expect(trayMenu).toHaveCount(0)
+  await host.getByRole('button', { name: 'Open download dialog', exact: true }).click()
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('tab', { name: /Video/ })).toHaveAttribute('aria-selected', 'true')
+  await expect(dialog.getByRole('radio', { name: /1440p/ })).toBeChecked()
+
+  // 3. Audio tab defaults to M4A, and choosing WebM persists across reopen without replacing default Video tab.
+  await dialog.getByRole('tab', { name: 'Audio', exact: true }).click()
+  await expect(dialog.getByRole('radio', { name: /M4A/ })).toBeChecked()
+  await dialog.getByRole('radio', { name: /WEBM/i }).click()
+  await dialog.getByRole('button', { name: /^Download/ }).click()
+  await expect(dialog).toHaveCount(0)
+
+  await host.getByRole('button', { name: 'Open download dialog', exact: true }).click()
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('tab', { name: /Video/ })).toHaveAttribute('aria-selected', 'true')
+  await dialog.getByRole('tab', { name: 'Audio', exact: true }).click()
+  await expect(dialog.getByRole('radio', { name: /WEBM/i })).toBeChecked()
+})
