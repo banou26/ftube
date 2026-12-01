@@ -3,6 +3,7 @@ import type shaka from 'shaka-player'
 
 import { css } from '@emotion/react'
 import { ArrowRight, AudioLines, Captions, CaptionsOff, Check, ChevronLeft, ChevronRight, Gauge, Languages, Maximize, MessageSquareQuote, MessageSquareText, Minimize, Moon, Pause, PictureInPicture, PictureInPicture2, Play, RotateCcw, Settings, SkipBack, SkipForward, SlidersHorizontal, Tv, X } from 'lucide-react'
+import { createPortal } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
@@ -31,7 +32,8 @@ import { clampClipRange, clipRailSpan } from './clips'
 import { PLAYER_SETTINGS_MENU_ITEMS } from './control-layout'
 import { buildHeatmapGeometry, HEATMAP_VIEWBOX_HEIGHT, HEATMAP_VIEWBOX_WIDTH } from './heatmap'
 import { buildFilmstripWindow, FILMSTRIP_PULL_DOWN_PX, FILMSTRIP_PULL_UP_PX, FILMSTRIP_TILE_HEIGHT, filmstripTimeDelta } from './filmstrip'
-import { isPlayerFullscreen, subscribeFullscreen, togglePlayerFullscreen } from './fullscreen'
+import { getFullscreenElement, isPlayerFullscreen, subscribeFullscreen, togglePlayerFullscreen } from './fullscreen'
+import { MOBILE_SETTINGS_MAX_WIDTH, shouldUseMobileSettingsSheet } from './mobile-settings-sheet'
 import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from './pip'
 import { qualityBadgeLabel, resolveQualityBadgeHeight, resolveQualityDisplay, formatQualityLabel } from './quality'
 import { MAX_RATE, rateDetail, toRate } from './rates'
@@ -945,6 +947,112 @@ const style = css`
   }
 `
 
+const mobileSheetOverlayStyle = css`
+  .sheet-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-popup, 2200);
+    background: rgba(0, 0, 0, 0.55);
+  }
+
+  .sheet-panel {
+    position: fixed;
+    left: 0.8rem;
+    right: 0.8rem;
+    bottom: max(0.8rem, env(safe-area-inset-bottom));
+    max-height: min(72dvh, 52rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    z-index: calc(var(--z-popup, 2200) + 1);
+    display: flex;
+    flex-direction: column;
+    padding: 0.6rem 0 calc(1rem + env(safe-area-inset-bottom));
+    border-radius: 1.6rem;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    --bg-menu: #212121;
+    --text-primary: #ffffff;
+    --text-secondary: rgba(255, 255, 255, 0.72);
+    --bg-hover: rgba(255, 255, 255, 0.1);
+    --border-subtle: rgba(255, 255, 255, 0.12);
+    background: var(--bg-menu);
+    color: var(--text-primary);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+  }
+
+  .sheet-handle {
+    flex: none;
+    width: 3.6rem;
+    height: 0.4rem;
+    margin: 0.4rem auto 0.6rem;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.28);
+  }
+
+  .sheet-header {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.4rem 1.2rem 0.8rem;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .sheet-back {
+    display: grid;
+    place-items: center;
+    width: 3.6rem;
+    height: 3.6rem;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-primary);
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .sheet-back:hover,
+  .sheet-back:focus-visible {
+    background: var(--bg-hover);
+  }
+
+  .sheet-title {
+    flex: 1;
+    min-width: 0;
+    font-size: 1.5rem;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .sheet-customize {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.45rem 0.8rem;
+    border-radius: 0.8rem;
+    color: var(--text-secondary);
+    font-size: 1.2rem;
+    font-weight: 500;
+    text-decoration: none;
+    transition: color 0.15s ease, background 0.15s ease;
+  }
+
+  .sheet-customize:hover,
+  .sheet-customize:focus-visible {
+    color: var(--text-primary);
+    background: var(--bg-hover);
+  }
+
+  .sheet-panel [role^='menuitem'] {
+    min-height: 4.8rem;
+    padding: 0 1.6rem;
+    font-size: 1.5rem;
+  }
+
+  .sheet-speed-picker {
+    padding: 1.6rem;
+  }
+`
+
 type ControlsProps = {
   video: HTMLVideoElement
   player: shaka.Player | undefined
@@ -1060,16 +1168,55 @@ export const PlayerControls = (
     tileTime?: number
   } | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  const menuPanelRef = useRef<HTMLDivElement>(null)
   const menuTriggerRef = useRef<HTMLButtonElement>(null)
   const [fullscreen, setFullscreen] = useState(false)
+  const [viewportWidth, setViewportWidth] = useState(() => {
+    const doc = video.ownerDocument
+    return doc.defaultView?.innerWidth ?? doc.documentElement.clientWidth
+  })
 
+  useEffect(() => {
+    const doc = video.ownerDocument
+    const win = doc.defaultView ?? window
+    const sync = () => setViewportWidth(win.innerWidth || doc.documentElement.clientWidth)
+    sync()
+    const mql = typeof win.matchMedia === 'function'
+      ? win.matchMedia(`(max-width: ${MOBILE_SETTINGS_MAX_WIDTH}px)`)
+      : undefined
+    win.addEventListener('resize', sync)
+    mql?.addEventListener('change', sync)
+    return () => {
+      win.removeEventListener('resize', sync)
+      mql?.removeEventListener('change', sync)
+    }
+  }, [video])
+
+  const mobileSheet = shouldUseMobileSettingsSheet({ viewportWidth, inDocumentPip, miniplayer })
   const closeMenu = useCallback(() => setMenu(undefined), [])
   const menuOpen = menu !== undefined
-  useDismiss({ open: menuOpen, onClose: closeMenu, rootRef: menuRef, triggerRef: menuTriggerRef })
+  useDismiss({
+    open: menuOpen,
+    onClose: closeMenu,
+    rootRef: menuRef,
+    panelRef: menuPanelRef,
+    triggerRef: menuTriggerRef,
+    targetDocument: video.ownerDocument,
+  })
   useEffect(() => {
     onMenu?.(menuOpen || filmstrip)
     return () => onMenu?.(false)
   }, [menuOpen, filmstrip])
+
+  useEffect(() => {
+    if (!mobileSheet || !menuOpen || fullscreen) return
+    const docEl = video.ownerDocument.documentElement
+    const previous = docEl.style.overflow
+    docEl.style.overflow = 'hidden'
+    return () => {
+      docEl.style.overflow = previous
+    }
+  }, [mobileSheet, menuOpen, fullscreen, video])
 
   useEffect(() => {
     onFilmstripChange?.(filmstrip)
@@ -1636,231 +1783,333 @@ export const PlayerControls = (
     }
   }
 
-  const renderSettingsPopup = (popupAlign: 'start' | 'end') => {
+  const describeSettingsPanel = (): {
+    label: string
+    title?: string
+    onBack?: () => void
+    desktopBackRow?: boolean
+    extraClass?: string
+    onKeyDown?: (event: KeyboardEvent) => void
+    isSpeedPanel?: boolean
+    body: ComponentChildren
+  } | undefined => {
     if (menu === 'root') {
-      return (
-        <Popup label='Player settings' align={popupAlign} class='settings-menu'>
-          {persist && settings.showPlayerCustomizeShortcut
-            ? (
-              <div className='settings-menu-header'>
-                <Link
-                  href='/settings?section=customization&tab=player'
-                  className='settings-customize-link'
-                  onClick={(event: MouseEvent) => {
-                    if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
-                      setMenu(undefined)
-                    }
-                  }}
-                >
-                  <Settings size={11} strokeWidth={2} aria-hidden='true' />
-                  <span>Customize</span>
-                  <ArrowRight size={10} strokeWidth={2} aria-hidden='true' />
-                </Link>
-              </div>
-            )
-            : undefined}
-          {settings.playerMenuOrder.map(id => (isMenuEntryVisible(id) ? renderRootItem(id) : undefined))}
-        </Popup>
-      )
+      return {
+        label: 'Player settings',
+        body: settings.playerMenuOrder.map(id => (isMenuEntryVisible(id) ? renderRootItem(id) : undefined)),
+      }
     }
     if (menu === 'audio' && audioTracks.length > 1 && onAudioTrack) {
-      return (
-        <Popup label='Audio track' align={popupAlign} class='settings-menu'>
-          <MenuItem icon={ChevronLeft} onSelect={() => setMenu('root')}>Audio track</MenuItem>
-          {audioTracks.map(track => (
-            <MenuItem
-              key={track.id}
-              icon={audioTrackId === track.id ? Check : undefined}
-              detail={track.autoDubbed && !/auto/i.test(track.label) ? 'auto-dubbed' : undefined}
-              onSelect={() => {
-                onAudioTrack(track.id)
-                setMenu(undefined)
-              }}
-            >
-              {track.label}
-            </MenuItem>
-          ))}
-        </Popup>
-      )
+      return {
+        label: 'Audio track',
+        onBack: () => setMenu('root'),
+        desktopBackRow: true,
+        body: audioTracks.map(track => (
+          <MenuItem
+            key={track.id}
+            icon={audioTrackId === track.id ? Check : undefined}
+            detail={track.autoDubbed && !/auto/i.test(track.label) ? 'auto-dubbed' : undefined}
+            onSelect={() => {
+              onAudioTrack(track.id)
+              setMenu(undefined)
+            }}
+          >
+            {track.label}
+          </MenuItem>
+        )),
+      }
     }
     if (menu === 'speed') {
-      return (
-        <Popup label='Playback speed' align={popupAlign} class='settings-menu speed-menu' onKeyDown={onSpeedKey}>
-          <div className='panel-header'>
-            <button type='button' className='panel-back' aria-label='Back to previous menu' title='Back to previous menu' onClick={() => setMenu('root')}>
-              <ChevronLeft size={24} strokeWidth={2} />
-            </button>
-            <span role='heading' aria-level={2}>Playback speed</span>
-          </div>
-          <div className='speed-picker'>
-            <SpeedPicker rate={rate} maxRate={maxRate} onRate={onRate} />
-          </div>
-        </Popup>
-      )
+      return {
+        label: 'Playback speed',
+        onBack: () => setMenu('root'),
+        extraClass: 'speed-menu',
+        onKeyDown: onSpeedKey,
+        isSpeedPanel: true,
+        body: <SpeedPicker rate={rate} maxRate={maxRate} onRate={onRate} />,
+      }
     }
     if (menu === 'captions') {
-      return (
-        <Popup label='Subtitles' align={popupAlign} class='settings-menu'>
-          <MenuItem
-            icon={caption === undefined ? Check : undefined}
-            onSelect={() => {
-              onCaption(undefined)
-              setMenu(undefined)
-            }}
-          >
-            Off
-          </MenuItem>
-          {captionTracks.map(track => (
+      return {
+        label: 'Subtitles',
+        onBack: () => setMenu('root'),
+        body: (
+          <>
             <MenuItem
-              key={track.id}
-              icon={caption?.trackId === track.id && !caption.translateTo ? Check : undefined}
-              detail={track.auto ? 'auto' : undefined}
+              icon={caption === undefined ? Check : undefined}
               onSelect={() => {
-                onCaption({ trackId: track.id })
+                onCaption(undefined)
                 setMenu(undefined)
               }}
             >
-              {track.label}
+              Off
             </MenuItem>
-          ))}
-          {canTranslate
-            ? <MenuItem onSelect={() => setMenu('caption-translate')}>Auto-translate</MenuItem>
-            : undefined}
-          {caption?.translateTo && activeCaptionLabel
-            ? <MenuItem icon={Check} onSelect={() => setMenu(undefined)}>{activeCaptionLabel}</MenuItem>
-            : undefined}
-          {persist ? <MenuItem onSelect={() => setMenu('caption-options')}>Options</MenuItem> : undefined}
-        </Popup>
-      )
+            {captionTracks.map(track => (
+              <MenuItem
+                key={track.id}
+                icon={caption?.trackId === track.id && !caption.translateTo ? Check : undefined}
+                detail={track.auto ? 'auto' : undefined}
+                onSelect={() => {
+                  onCaption({ trackId: track.id })
+                  setMenu(undefined)
+                }}
+              >
+                {track.label}
+              </MenuItem>
+            ))}
+            {canTranslate
+              ? <MenuItem onSelect={() => setMenu('caption-translate')}>Auto-translate</MenuItem>
+              : undefined}
+            {caption?.translateTo && activeCaptionLabel
+              ? <MenuItem icon={Check} onSelect={() => setMenu(undefined)}>{activeCaptionLabel}</MenuItem>
+              : undefined}
+            {persist ? <MenuItem onSelect={() => setMenu('caption-options')}>Options</MenuItem> : undefined}
+          </>
+        ),
+      }
     }
     if (menu === 'caption-translate' && caption) {
-      return (
-        <Popup label='Auto-translate' align={popupAlign} class='settings-menu'>
-          <MenuItem icon={ChevronLeft} onSelect={() => setMenu('captions')}>Auto-translate</MenuItem>
-          {translationLanguages.map(language => (
-            <MenuItem
-              key={language.languageCode}
-              icon={caption.translateTo === language.languageCode ? Check : undefined}
-              onSelect={() => {
-                onCaption({ trackId: caption.trackId, translateTo: language.languageCode })
-                setMenu(undefined)
-              }}
-            >
-              {language.label}
-            </MenuItem>
-          ))}
-        </Popup>
-      )
-    }
-    if (menu === 'quality') {
-      return (
-        <Popup label='Quality' align={popupAlign} class='settings-menu'>
+      return {
+        label: 'Auto-translate',
+        onBack: () => setMenu('captions'),
+        desktopBackRow: true,
+        body: translationLanguages.map(language => (
           <MenuItem
-            icon={resolvedQuality.selected === 'auto' ? Check : undefined}
-            detail={resolvedQuality.activeLabel}
+            key={language.languageCode}
+            icon={caption.translateTo === language.languageCode ? Check : undefined}
             onSelect={() => {
-              onQuality('auto')
+              onCaption({ trackId: caption.trackId, translateTo: language.languageCode })
               setMenu(undefined)
             }}
           >
-            Auto
+            {language.label}
           </MenuItem>
-          {heights.map(height => (
+        )),
+      }
+    }
+    if (menu === 'quality') {
+      return {
+        label: 'Quality',
+        onBack: () => setMenu('root'),
+        body: (
+          <>
             <MenuItem
-              key={height}
-              icon={resolvedQuality.selected === height ? Check : undefined}
+              icon={resolvedQuality.selected === 'auto' ? Check : undefined}
+              detail={resolvedQuality.activeLabel}
               onSelect={() => {
-                onQuality(height)
+                onQuality('auto')
                 setMenu(undefined)
               }}
             >
-              {formatQualityLabel(height, optionByHeight?.get(height))}
+              Auto
             </MenuItem>
-          ))}
-        </Popup>
-      )
+            {heights.map(height => (
+              <MenuItem
+                key={height}
+                icon={resolvedQuality.selected === height ? Check : undefined}
+                onSelect={() => {
+                  onQuality(height)
+                  setMenu(undefined)
+                }}
+              >
+                {formatQualityLabel(height, optionByHeight?.get(height))}
+              </MenuItem>
+            ))}
+          </>
+        ),
+      }
     }
     if (settings.sleepTimerEnabled && menu === 'sleep') {
-      return (
-        <Popup label='Sleep timer' align={popupAlign} class='settings-menu'>
-          <MenuItem icon={sleepTimer === undefined ? Check : undefined} onSelect={() => pickSleep(undefined)}>
-            Off
-          </MenuItem>
-          {SLEEP_MINUTES.map(minutes => (
-            <MenuItem
-              key={minutes}
-              icon={typeof sleepTimer === 'object' && sleepTimer.minutes === minutes ? Check : undefined}
-              onSelect={() => pickSleep(minutes)}
-            >
-              {`${minutes} minutes`}
+      return {
+        label: 'Sleep timer',
+        onBack: () => setMenu('root'),
+        body: (
+          <>
+            <MenuItem icon={sleepTimer === undefined ? Check : undefined} onSelect={() => pickSleep(undefined)}>
+              Off
             </MenuItem>
-          ))}
-          {!isLive && duration > 0
-            ? (
-              <MenuItem icon={sleepTimer === 'end' ? Check : undefined} detail={sleepDuration(videoLeft)} onSelect={() => pickSleep('end')}>
-                End of video
+            {SLEEP_MINUTES.map(minutes => (
+              <MenuItem
+                key={minutes}
+                icon={typeof sleepTimer === 'object' && sleepTimer.minutes === minutes ? Check : undefined}
+                onSelect={() => pickSleep(minutes)}
+              >
+                {`${minutes} minutes`}
               </MenuItem>
-            )
-            : undefined}
-        </Popup>
-      )
+            ))}
+            {!isLive && duration > 0
+              ? (
+                <MenuItem icon={sleepTimer === 'end' ? Check : undefined} detail={sleepDuration(videoLeft)} onSelect={() => pickSleep('end')}>
+                  End of video
+                </MenuItem>
+              )
+              : undefined}
+          </>
+        ),
+      }
     }
     if (menu === 'caption-options') {
-      return (
-        <Popup label='Options' align={popupAlign} class='settings-menu'>
-          <MenuItem icon={ChevronLeft} onSelect={() => setMenu('captions')}>Options</MenuItem>
-          {CAPTION_OPTIONS.map(option => (
-            <MenuItem
-              key={option.key}
-              detail={option.choices.find(choice => choice.value === settings[option.key])?.label}
-              onSelect={() => setMenu(option)}
-            >
-              {option.label}
+      return {
+        label: 'Options',
+        onBack: () => setMenu('captions'),
+        desktopBackRow: true,
+        body: (
+          <>
+            {CAPTION_OPTIONS.map(option => (
+              <MenuItem
+                key={option.key}
+                detail={option.choices.find(choice => choice.value === settings[option.key])?.label}
+                onSelect={() => setMenu(option)}
+              >
+                {option.label}
+              </MenuItem>
+            ))}
+            <MenuItem onSelect={() => {
+              if (!persist) return
+              updateSettings({
+                ...Object.fromEntries(CAPTION_OPTIONS.map(({ key }) => [key, DEFAULT_SETTINGS[key]])),
+                captionPosition: undefined,
+              })
+            }}>
+              Reset
             </MenuItem>
-          ))}
-          <MenuItem onSelect={() => {
-            if (!persist) return
-            updateSettings({
-              ...Object.fromEntries(CAPTION_OPTIONS.map(({ key }) => [key, DEFAULT_SETTINGS[key]])),
-              captionPosition: undefined,
-            })
-          }}>
-            Reset
-          </MenuItem>
-        </Popup>
-      )
+          </>
+        ),
+      }
     }
     if (typeof menu === 'object') {
+      return {
+        label: menu.label,
+        onBack: () => setMenu('caption-options'),
+        desktopBackRow: true,
+        body: menu.choices.map(choice => (
+          <MenuItem
+            key={choice.value}
+            icon={settings[menu.key] === choice.value ? Check : undefined}
+            onSelect={() => {
+              if (persist) updateSettings({ [menu.key]: choice.value })
+            }}
+          >
+            {menu.key === 'captionFont'
+              ? (
+                <span
+                  data-caption-font={String(choice.value)}
+                  style={{
+                    fontFamily: CAPTION_FONT_STACKS[String(choice.value)],
+                    ...(choice.value === 'Small Capitals' ? { fontVariant: 'small-caps' } : {}),
+                  }}
+                >
+                  {choice.label}
+                </span>
+              )
+              : choice.label}
+          </MenuItem>
+        )),
+      }
+    }
+    return undefined
+  }
+
+  const renderSettingsPopup = (popupAlign: 'start' | 'end') => {
+    const panel = describeSettingsPanel()
+    if (!panel) return undefined
+
+    const customizeLink = menu === 'root' && persist && settings.showPlayerCustomizeShortcut
+      ? (
+        <Link
+          href='/settings?section=customization&tab=player'
+          className={mobileSheet ? 'sheet-customize' : 'settings-customize-link'}
+          onClick={(event: MouseEvent) => {
+            if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
+              setMenu(undefined)
+            }
+          }}
+        >
+          <Settings size={11} strokeWidth={2} aria-hidden='true' />
+          <span>Customize</span>
+          <ArrowRight size={10} strokeWidth={2} aria-hidden='true' />
+        </Link>
+      )
+      : undefined
+
+    if (mobileSheet) {
+      const targetDoc = video.ownerDocument
+      const portalRoot = targetDoc === document
+        ? (getFullscreenElement(targetDoc) ?? targetDoc.body)
+        : (targetDoc.fullscreenElement ?? targetDoc.body)
+      if (!portalRoot) return undefined
+      return createPortal(
+        <div css={mobileSheetOverlayStyle}>
+          <div
+            className='sheet-backdrop'
+            data-player-settings-sheet-backdrop='true'
+            onClick={(event: MouseEvent) => {
+              event.stopPropagation()
+              closeMenu()
+            }}
+          />
+          <div
+            ref={menuPanelRef}
+            className='sheet-panel'
+            role='menu'
+            aria-label={panel.label}
+            data-player-settings-sheet='true'
+            tabIndex={-1}
+            onKeyDown={panel.onKeyDown}
+            onClick={(event: MouseEvent) => event.stopPropagation()}
+          >
+            <div className='sheet-handle' aria-hidden='true' />
+            {(panel.onBack || customizeLink)
+              ? (
+                <div className='sheet-header'>
+                  {panel.onBack
+                    ? (
+                      <button
+                        type='button'
+                        className='sheet-back'
+                        aria-label='Back to previous menu'
+                        title='Back to previous menu'
+                        onClick={panel.onBack}
+                      >
+                        <ChevronLeft size={22} strokeWidth={2} />
+                      </button>
+                    )
+                    : undefined}
+                  <span className='sheet-title'>{panel.onBack ? panel.label : 'Settings'}</span>
+                  {customizeLink}
+                </div>
+              )
+              : undefined}
+            {panel.isSpeedPanel ? <div className='sheet-speed-picker'>{panel.body}</div> : panel.body}
+          </div>
+        </div>,
+        portalRoot,
+      )
+    }
+
+    if (panel.isSpeedPanel && panel.onBack) {
       return (
-        <Popup label={menu.label} align={popupAlign} class='settings-menu'>
-          <MenuItem icon={ChevronLeft} onSelect={() => setMenu('caption-options')}>{menu.label}</MenuItem>
-          {menu.choices.map(choice => (
-            <MenuItem
-              key={choice.value}
-              icon={settings[menu.key] === choice.value ? Check : undefined}
-              onSelect={() => {
-                if (persist) updateSettings({ [menu.key]: choice.value })
-              }}
-            >
-              {menu.key === 'captionFont'
-                ? (
-                  <span
-                    data-caption-font={String(choice.value)}
-                    style={{
-                      fontFamily: CAPTION_FONT_STACKS[String(choice.value)],
-                      ...(choice.value === 'Small Capitals' ? { fontVariant: 'small-caps' } : {}),
-                    }}
-                  >
-                    {choice.label}
-                  </span>
-                )
-                : choice.label}
-            </MenuItem>
-          ))}
+        <Popup label={panel.label} align={popupAlign} class='settings-menu speed-menu' onKeyDown={panel.onKeyDown}>
+          <div className='panel-header'>
+            <button type='button' className='panel-back' aria-label='Back to previous menu' title='Back to previous menu' onClick={panel.onBack}>
+              <ChevronLeft size={24} strokeWidth={2} />
+            </button>
+            <span role='heading' aria-level={2}>{panel.label}</span>
+          </div>
+          <div className='speed-picker'>{panel.body}</div>
         </Popup>
       )
     }
-    return undefined
+
+    return (
+      <Popup label={panel.label} align={popupAlign} class='settings-menu' onKeyDown={panel.onKeyDown}>
+        {customizeLink ? <div className='settings-menu-header'>{customizeLink}</div> : undefined}
+        {panel.desktopBackRow && panel.onBack
+          ? <MenuItem icon={ChevronLeft} onSelect={panel.onBack}>{panel.label}</MenuItem>
+          : undefined}
+        {panel.body}
+      </Popup>
+    )
   }
 
   const renderBarControl = (id: PlayerBarControlId, side: PlayerBarSide): ComponentChildren => {

@@ -463,7 +463,9 @@ test('fits crowded custom left-side controls cleanly inside a 390px phone player
   }
 
   await player.getByRole('button', { name: 'Settings', exact: true }).click()
-  await expect(player.getByRole('menu', { name: 'Player settings' })).toBeVisible()
+  const menu = page.getByRole('menu', { name: 'Player settings' })
+  await expect(menu).toBeVisible()
+  await expect(menu).toHaveAttribute('data-player-settings-sheet', 'true')
 })
 
 test('renders each caption font family option in its own typeface inside player settings', async ({ page }) => {
