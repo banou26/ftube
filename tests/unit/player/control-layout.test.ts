@@ -39,7 +39,7 @@ describe('player control layout', () => {
       hidden: ['autoplay', 'autoplay', 'nope'],
     })
     expect(coerced.left).toEqual(['time', 'fullscreen', 'next', 'volume', 'chapter'])
-    expect(coerced.right).toEqual(['play', 'autoplay', 'captions', 'settings', 'pip', 'theater'])
+    expect(coerced.right).toEqual(['play', 'autoplay', 'captions', 'settings', 'miniplayer', 'pip', 'theater'])
     expect(coerced.hidden).toEqual(['autoplay'])
   })
 
@@ -60,7 +60,7 @@ describe('player control layout', () => {
     const base = cloneDefaultPlayerBarLayout()
     const movedToLeft = moveBarControlToSide(base, 'settings', 'left', 1)
     expect(movedToLeft.left).toEqual(['play', 'settings', 'next', 'volume', 'time', 'chapter'])
-    expect(movedToLeft.right).toEqual(['autoplay', 'captions', 'pip', 'theater', 'fullscreen'])
+    expect(movedToLeft.right).toEqual(['autoplay', 'captions', 'miniplayer', 'pip', 'theater', 'fullscreen'])
 
     // Same-side forward move shifts target index cleanly past removed item
     const movedLater = moveBarControlToSide(base, 'play', 'left', 3)
@@ -87,7 +87,7 @@ describe('player control layout', () => {
     // When a visible neighbor before a hidden control moves past it, restoring places the hidden
     // control relative to the next visible neighbor left in place (['play', H:'next', 'volume'] -> step 'play' down)
     const middleHidden = toggleBarControlVisibility(
-      { left: ['play', 'next', 'volume'], right: ['time', 'chapter', 'autoplay', 'captions', 'settings', 'pip', 'theater', 'fullscreen'], hidden: [] },
+      { left: ['play', 'next', 'volume'], right: ['time', 'chapter', 'autoplay', 'captions', 'settings', 'miniplayer', 'pip', 'theater', 'fullscreen'], hidden: [] },
       'next',
     )
     const swapped = moveVisibleBarControlByStep(middleHidden, 'play', 1)
@@ -96,7 +96,7 @@ describe('player control layout', () => {
     // Moving Settings onto the left side at visible index 2 skips hidden Volume and restores cleanly
     const crossMoved = moveVisibleBarControlToSide(withHidden, 'settings', 'left', 2)
     expect(crossMoved.left.filter(id => id !== 'volume')).toEqual(['play', 'next', 'settings', 'time', 'chapter'])
-    expect(crossMoved.right).toEqual(['autoplay', 'captions', 'pip', 'theater', 'fullscreen'])
+    expect(crossMoved.right).toEqual(['autoplay', 'captions', 'miniplayer', 'pip', 'theater', 'fullscreen'])
 
     // Same-side visible move earlier & later ignores hidden items
     const movedEarlier = moveVisibleBarControlToSide(withHidden, 'chapter', 'left', 1)

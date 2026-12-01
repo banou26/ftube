@@ -159,9 +159,9 @@ test('customizes controls via row menus, mouse drag, Add a control restore, coll
   await runRowAction(page, section, 'Theater mode', 'Hide from bar')
 
   expect(await readListIds(section, 'left')).toEqual(['play', 'time', 'chapter'])
-  expect(await readListIds(section, 'right')).toEqual(['captions', 'settings', 'pip', 'fullscreen'])
+  expect(await readListIds(section, 'right')).toEqual(['captions', 'settings', 'miniplayer', 'pip', 'fullscreen'])
   expect(await readPreviewIds(section, 'left')).toEqual(['play', 'time', 'chapter'])
-  expect(await readPreviewIds(section, 'right')).toEqual(['captions', 'settings', 'pip', 'fullscreen'])
+  expect(await readPreviewIds(section, 'right')).toEqual(['captions', 'settings', 'miniplayer', 'pip', 'fullscreen'])
 
   const addDetails = section.locator('[data-add-controls]')
   await expect(addDetails).toBeVisible()
@@ -179,7 +179,7 @@ test('customizes controls via row menus, mouse drag, Add a control restore, coll
   await runRowAction(page, section, 'Volume', 'Move to right')
   await expect(section.locator('[data-action-trigger="volume"]')).toBeFocused()
   expect(await readListIds(section, 'left')).toEqual(['play', 'chapter', 'time'])
-  expect(await readListIds(section, 'right')).toEqual(['captions', 'settings', 'pip', 'fullscreen', 'volume'])
+  expect(await readListIds(section, 'right')).toEqual(['captions', 'settings', 'miniplayer', 'pip', 'fullscreen', 'volume'])
 
   // Mouse pointer drag Settings handle onto lower half of Time shows drop-edge='after' and updates bar + preview
   const settingsHandle = (await section.locator('[data-drag-handle="settings"]').boundingBox())!
@@ -191,9 +191,9 @@ test('customizes controls via row menus, mouse drag, Add a control restore, coll
   await page.mouse.up()
 
   expect(await readListIds(section, 'left')).toEqual(['play', 'chapter', 'time', 'settings'])
-  expect(await readListIds(section, 'right')).toEqual(['captions', 'pip', 'fullscreen', 'volume'])
+  expect(await readListIds(section, 'right')).toEqual(['captions', 'miniplayer', 'pip', 'fullscreen', 'volume'])
   expect(await readPreviewIds(section, 'left')).toEqual(['play', 'chapter', 'time', 'settings'])
-  expect(await readPreviewIds(section, 'right')).toEqual(['captions', 'pip', 'fullscreen', 'volume'])
+  expect(await readPreviewIds(section, 'right')).toEqual(['captions', 'miniplayer', 'pip', 'fullscreen', 'volume'])
 
   // Open Show in gear menu, hide 4 entries -> count becomes "7 of 11 shown" and preview gear popover reflects changes
   const gearDetails = await openGearMenu(section)
@@ -220,7 +220,7 @@ test('customizes controls via row menus, mouse drag, Add a control restore, coll
   await expect(reloadedSection.locator('[data-gear-count]')).toHaveText('7 of 11 shown')
   await expect(reloadedSection.locator('[data-add-controls]')).not.toHaveAttribute('open', '')
   expect(await readListIds(reloadedSection, 'left')).toEqual(['play', 'chapter', 'time', 'settings'])
-  expect(await readListIds(reloadedSection, 'right')).toEqual(['captions', 'pip', 'fullscreen', 'volume'])
+  expect(await readListIds(reloadedSection, 'right')).toEqual(['captions', 'miniplayer', 'pip', 'fullscreen', 'volume'])
 
   // Mount real PlayerControls and verify order, coordinates, and settings popup items
   const player = await mountPlayerHarness(page)
@@ -240,7 +240,7 @@ test('customizes controls via row menus, mouse drag, Add a control restore, coll
     }
   })
   expect(layout.left.map(item => item.id)).toEqual(['play', 'chapter', 'time', 'settings'])
-  expect(layout.right.map(item => item.id)).toEqual(['captions', 'pip', 'fullscreen', 'volume'])
+  expect(layout.right.map(item => item.id)).toEqual(['captions', 'miniplayer', 'pip', 'fullscreen', 'volume'])
   for (let i = 1; i < layout.left.length; i++) {
     expect(layout.left[i]!.x).toBeGreaterThan(layout.left[i - 1]!.x)
   }
@@ -284,7 +284,7 @@ test('customizes controls via row menus, mouse drag, Add a control restore, coll
   await expect(resetPageSection.locator('[data-gear-count]')).toHaveText('11 of 11 shown')
   await expect(resetPageSection.locator('[data-add-controls]')).toHaveCount(0)
   expect(await readListIds(resetPageSection, 'left')).toEqual(['play', 'next', 'volume', 'time', 'chapter'])
-  expect(await readListIds(resetPageSection, 'right')).toEqual(['autoplay', 'captions', 'settings', 'pip', 'theater', 'fullscreen'])
+  expect(await readListIds(resetPageSection, 'right')).toEqual(['autoplay', 'captions', 'settings', 'miniplayer', 'pip', 'theater', 'fullscreen'])
 
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(resetPageSection.locator('[data-gear-count]')).toHaveText('0 of 11 shown')
@@ -298,7 +298,7 @@ test('customizes controls via row menus, mouse drag, Add a control restore, coll
     els => els.map(el => (el as HTMLElement).dataset.controlId),
   )
   expect(resetLeft).toEqual(['play', 'next', 'volume', 'time', 'chapter'])
-  expect(resetRight).toEqual(['autoplay', 'captions', 'settings', 'pip', 'theater', 'fullscreen'])
+  expect(resetRight).toEqual(['autoplay', 'captions', 'settings', 'miniplayer', 'pip', 'theater', 'fullscreen'])
   await resetPlayer.getByRole('button', { name: 'Settings', exact: true }).click()
   const resetMenu = resetPlayer.getByRole('menu', { name: 'Player settings' })
   await expect(resetMenu.getByRole('menuitem', { name: 'Quality' })).toBeVisible()
@@ -355,7 +355,7 @@ test('supports touch pointer drag-and-drop with edge indicator and live preview 
 
   expect(await readListIds(section, 'left')).toEqual(['fullscreen', 'play', 'next', 'volume', 'time', 'chapter'])
   expect(await readPreviewIds(section, 'left')).toEqual(['fullscreen', 'play', 'next', 'volume', 'time', 'chapter'])
-  expect(await readListIds(section, 'right')).toEqual(['autoplay', 'captions', 'settings', 'pip', 'theater'])
+  expect(await readListIds(section, 'right')).toEqual(['autoplay', 'captions', 'settings', 'miniplayer', 'pip', 'theater'])
 })
 
 test('reveals inline reorder buttons only when Full keyboard navigation is on and keeps focus across boundary moves', async ({ page }) => {
@@ -415,7 +415,7 @@ test('hydrates saved player preferences on load and restores hidden control at e
   await expect(section.locator('[data-gear-count]')).toHaveText('8 of 11 shown')
 
   expect(await readListIds(section, 'left')).toEqual(['play', 'time', 'chapter'])
-  expect(await readListIds(section, 'right')).toEqual(['autoplay', 'next', 'captions', 'settings', 'theater', 'fullscreen'])
+  expect(await readListIds(section, 'right')).toEqual(['autoplay', 'next', 'captions', 'settings', 'theater', 'fullscreen', 'miniplayer'])
 
   await openAddControls(section)
   await section.getByRole('button', { name: 'Add Volume', exact: true }).click()
@@ -455,7 +455,7 @@ test('fits crowded custom left-side controls cleanly inside a 390px phone player
         return { id: (el as HTMLElement).dataset.controlId ?? '', left: rect.left, right: rect.right, width: rect.width }
       }),
   )
-  expect(controlBoxes.map(box => box.id)).toEqual(['play', 'next', 'volume', 'time', 'captions', 'settings', 'pip', 'fullscreen'])
+  expect(controlBoxes.map(box => box.id)).toEqual(['play', 'next', 'volume', 'time', 'captions', 'settings', 'pip', 'fullscreen', 'miniplayer'])
   for (const box of controlBoxes) {
     expect(box.width).toBeGreaterThan(0)
     expect(box.left).toBeGreaterThanOrEqual(playerBox.x - 0.5)
@@ -522,7 +522,7 @@ test('reorders gear menu entries from row menus and drag, keeps hidden entries i
   const custom = ['quality', 'playbackSpeed', 'stableVolume', 'ambientMode', 'annotations', 'timedComments', 'pip', 'subtitles', 'audioTrack', 'sleepTimer']
   expect(await readMenuOrder(section)).toEqual(custom)
   await expect(section.getByRole('status')).toHaveText('Moved Playback speed to position 2 of 10.')
-  expect(await readListIds(section, 'right')).toEqual(['autoplay', 'captions', 'settings', 'pip', 'theater', 'fullscreen'])
+  expect(await readListIds(section, 'right')).toEqual(['autoplay', 'captions', 'settings', 'miniplayer', 'pip', 'theater', 'fullscreen'])
 
   // Hiding entries keeps their place in the list
   await gear.getByRole('checkbox', { name: 'Show Stable Volume in settings menu' }).uncheck()

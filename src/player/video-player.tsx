@@ -2059,6 +2059,7 @@ const VideoPlayer = (
                   allowFullscreen={embed?.allowFullscreen}
                   allowPip={embed?.allowPip}
                   allowTheater={!isEmbed}
+                  onMiniplayer={isEmbed || docked || inDocumentPip || getFullscreenElement() ? undefined : onMiniplayer}
                   persist={!isolateSettings}
                   watchHref={embed?.watchHref}
                   clip={clipSuspended ? undefined : activeClip}

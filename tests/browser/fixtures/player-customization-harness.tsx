@@ -138,6 +138,7 @@ const Harness = ({
             onToggleCaption={() => {}}
             theater='default'
             onTheater={() => {}}
+            onMiniplayer={() => {}}
             onNext={() => {}}
             autoplay={autoplay}
             onAutoplay={(value: boolean) => updateSettings({ autoplay: value })}

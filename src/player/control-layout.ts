@@ -8,6 +8,7 @@ export type PlayerBarControlId =
   | 'autoplay'
   | 'captions'
   | 'settings'
+  | 'miniplayer'
   | 'pip'
   | 'theater'
   | 'fullscreen'
@@ -45,6 +46,7 @@ export const PLAYER_BAR_CONTROL_META: Record<PlayerBarControlId, { label: string
   autoplay: { label: 'Autoplay', defaultSide: 'right' },
   captions: { label: 'Subtitles / Captions', defaultSide: 'right' },
   settings: { label: 'Settings', defaultSide: 'right' },
+  miniplayer: { label: 'Miniplayer', defaultSide: 'right' },
   pip: { label: 'Picture in picture', defaultSide: 'right' },
   theater: { label: 'Theater mode', defaultSide: 'right' },
   fullscreen: { label: 'Full screen', defaultSide: 'right' },
@@ -72,7 +74,7 @@ const MENU_ITEM_ID_SET = new Set<string>(MENU_ITEM_IDS)
 /** Default order and full visibility for all main player bar controls. */
 export const DEFAULT_PLAYER_BAR_LAYOUT: PlayerBarLayout = {
   left: ['play', 'next', 'volume', 'time', 'chapter'],
-  right: ['autoplay', 'captions', 'settings', 'pip', 'theater', 'fullscreen'],
+  right: ['autoplay', 'captions', 'settings', 'miniplayer', 'pip', 'theater', 'fullscreen'],
   hidden: [],
 }
 

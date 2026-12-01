@@ -492,7 +492,7 @@ describe('player bar layout and settings menu customization', () => {
     const initial = (await load()).getSettings()
     expect(initial.playerBarLayout).toEqual({
       left: ['play', 'next', 'volume', 'time', 'chapter'],
-      right: ['autoplay', 'captions', 'settings', 'pip', 'theater', 'fullscreen'],
+      right: ['autoplay', 'captions', 'settings', 'miniplayer', 'pip', 'theater', 'fullscreen'],
       hidden: [],
     })
     expect(initial.playerMenuHidden).toEqual([])
@@ -521,7 +521,7 @@ describe('player bar layout and settings menu customization', () => {
     })).getSettings()
     expect(coerced.playerBarLayout).toEqual({
       left: ['settings', 'play', 'next', 'volume', 'time', 'chapter'],
-      right: ['fullscreen', 'autoplay', 'captions', 'pip', 'theater'],
+      right: ['fullscreen', 'autoplay', 'captions', 'miniplayer', 'pip', 'theater'],
       hidden: ['theater'],
     })
     expect(coerced.playerMenuHidden).toEqual(['ambientMode'])

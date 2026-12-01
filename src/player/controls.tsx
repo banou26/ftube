@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import type shaka from 'shaka-player'
 
 import { css } from '@emotion/react'
-import { ArrowRight, AudioLines, Captions, CaptionsOff, Check, ChevronLeft, ChevronRight, Gauge, Languages, Maximize, MessageSquareQuote, MessageSquareText, Minimize, Moon, Pause, PictureInPicture2, Play, RotateCcw, Settings, SkipBack, SkipForward, SlidersHorizontal, Tv, X } from 'lucide-react'
+import { ArrowRight, AudioLines, Captions, CaptionsOff, Check, ChevronLeft, ChevronRight, Gauge, Languages, Maximize, MessageSquareQuote, MessageSquareText, Minimize, Moon, Pause, PictureInPicture, PictureInPicture2, Play, RotateCcw, Settings, SkipBack, SkipForward, SlidersHorizontal, Tv, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
@@ -974,6 +974,7 @@ type ControlsProps = {
   onToggleCaption: () => void
   theater: TheaterMode
   onTheater: () => void
+  onMiniplayer?: () => void
   onPrevious?: () => void
   onNext?: () => void
   autoplay?: boolean
@@ -1022,7 +1023,7 @@ export const PlayerControls = (
     video, state, heights, qualityOptions, playingHdr, storyboards, quality, onQuality, audioTracks = [], audioTrackId, onAudioTrack, hasDrc = false, stableVolume = false, onStableVolume,
     ambientMode = true, onAmbientMode, annotations = true, onAnnotations, timedComments = false, onTimedComments,
     captionTracks, translationLanguages = [], caption, onCaption, onToggleCaption,
-    theater, onTheater, onPrevious, onNext, autoplay, onAutoplay, visible, isLive = false, chapters = [], heatmap = EMPTY_HEATMAP, onChapters, segments = [], onMenu,
+    theater, onTheater, onMiniplayer, onPrevious, onNext, autoplay, onAutoplay, visible, isLive = false, chapters = [], heatmap = EMPTY_HEATMAP, onChapters, segments = [], onMenu,
     sleepTimer, sleepMenu = 0, docked = false, miniplayer = false, inDocumentPip = false, canDocumentPip = false, onToggleDocumentPip,
     allowFullscreen = true, allowPip = true, allowTheater = true, persist = true, watchHref,
     clip, onFilmstripChange, onUserPause, onWheelVolumeChange, onVolumeChange, onPlaybackRateChange,
@@ -2009,6 +2010,22 @@ export const PlayerControls = (
             {renderSettingsPopup(popupAlign)}
           </div>
         )
+      case 'miniplayer':
+        if (!onMiniplayer || !allowTheater || docked || miniplayer || inDocumentPip || fullscreen) return undefined
+        return (
+          <button
+            key={id}
+            type='button'
+            className={solo ? 'control group' : 'control'}
+            data-control-id={id}
+            aria-label='Miniplayer'
+            title='In-page miniplayer (i)'
+            aria-keyshortcuts='i'
+            onClick={onMiniplayer}
+          >
+            <PictureInPicture size={24} strokeWidth={1.8} />
+          </button>
+        )
       case 'pip':
         return pipAvailable
           ? (
@@ -2019,7 +2036,7 @@ export const PlayerControls = (
               data-control-id={id}
               aria-label={pipActive ? 'Exit picture in picture' : 'Picture in picture'}
               aria-pressed={pipActive}
-              title={pipActive ? 'Exit picture in picture' : 'Picture in picture'}
+              title={pipActive ? 'Exit browser picture in picture' : 'Browser picture in picture'}
               onClick={togglePip}
             >
               <PictureInPicture2 size={24} strokeWidth={1.8} />
