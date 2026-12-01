@@ -185,10 +185,9 @@ const style = css`
     }
   }
 
-  /* The header's narrow row (guide, logo, search icon, this offer, More, Sign
-     in) is 440px wide signed out, measured 2026-11-09, so below that the offer
-     makes way for the Sign in button. */
-  @media (max-width: 439px) {
+  /* the narrow header keeps its middle free for FKN's folded bar at 620 px and less (header.tsx), with no room left
+     for the offer */
+  @media (max-width: 620px) {
     display: none;
   }
 

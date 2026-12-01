@@ -16,6 +16,9 @@ const PHONE = 620
 // that takes clicks. Folded: an 8 px band and the reach of its handle at the middle of the top edge. Out: a 40 px band
 // (48 px at 620 px wide or less) with the reach hanging below it. Docked: the band alone, with the page pushed below it.
 const bandOf = (width: number) => width <= PHONE ? 48 : 40
+const reachOf = (width: number) => width <= PHONE ? { width: 70, height: 39 } : { width: 62, height: 29 }
+// "a few px" around the handle's reach, which a control on a phone keeps clear of
+const MARGIN = 2
 
 // runs before the app: the bar fkn.app would mount is held off, and a frame of the measured shape stands in for it.
 // Init scripts run in every frame, the stand-in's own among them, so only the top one mounts it.
@@ -116,6 +119,46 @@ const takesAt = (page: Page, x: number, y: number) => page.evaluate(([x, y]) => 
   const hit = document.elementFromPoint(x, y)
   return hit instanceof HTMLIFrameElement && hit.title === 'FKN' ? 'FKN' : 'page'
 }, [x, y] as const)
+
+// FKN-1607 (FKN's bar takes clicks in an app's header, and its folded handle sits over the middle of it): above 620 px
+// the handle reaches FTube's centred search box, whose centre it covers at 1440 px and grazes at 900 px, where the box
+// is as wide as the end's offers leave it. Named, so the line goes when FKN moves its handle.
+const KNOWN_OVERLAP = 'input Search'
+
+test('keeps every header control out of the reach of FKN\'s folded bar, signed in and out', async ({ page }) => {
+  test.setTimeout(120_000)
+  await open(page)
+  for (const session of ['signed-out', 'signed-in'] as const) {
+    const header = await mountHarness(page, session)
+    for (const width of [320, 341, 360, 375, 390, 400, 412, 480, 540, 620, 900, 1440]) {
+      await resize(page, width, 'out')
+      // the checker can see the bar: out, it takes the Guide button's press, as FKN-1607 has it
+      const guide = (await controlsOf(page, header)).find(control => control.name === 'button Guide')!
+      expect(guide.takes, `the out bar at ${width}`).toBe('FKN')
+
+      await resize(page, width, 'folded')
+      const reach = reachOf(width)
+      expect(await takesAt(page, width / 2, reach.height - 4), `the folded handle at ${width}`).toBe('FKN')
+      expect(await page.locator(header).evaluate(element => element.getBoundingClientRect().top)).toBe(0)
+      const controls = await controlsOf(page, header)
+      expect(controls.length, `the controls at ${width}`).toBeGreaterThanOrEqual(5)
+      if (width >= 1440) expect(controls.map(control => control.name)).toContain(KNOWN_OVERLAP)
+      for (const control of controls) {
+        const where = `${session} at ${width}: ${control.name}`
+        if (width > PHONE && control.name === KNOWN_OVERLAP) {
+          if (width >= 1440) expect(control.takes, `${where} is no longer under FKN's handle (FKN-1607)`).toBe('FKN')
+          continue
+        }
+        expect(control.takes, `${where} takes no press at its centre`).toBe('itself')
+        if (width > PHONE) continue
+        const clear = control.top >= reach.height + MARGIN
+          || control.right <= width / 2 - reach.width / 2 - MARGIN
+          || control.left >= width / 2 + reach.width / 2 + MARGIN
+        expect(clear, `${where} (${Math.round(control.left)} to ${Math.round(control.right)}) lies under FKN's folded handle`).toBe(true)
+      }
+    }
+  }
+})
 
 test('starts the header below FKN\'s Docked bar', async ({ page }) => {
   test.setTimeout(120_000)

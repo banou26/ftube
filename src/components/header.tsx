@@ -468,44 +468,58 @@ const style = css`
     }
   }
 
-  /* The narrow row needs 395px signed out (measured 2026-11-10), and youtube.com
-     keeps Sign in whole at 360px, the most common phone width. */
-  @media (max-width: 399px) {
-    .start {
-      gap: 0.8rem;
-    }
-
-    .icon-button {
-      width: 3.6rem;
-      height: 3.6rem;
-    }
-
+  /* At 620 px wide or less FKN's bar folds to a handle at the middle of the top edge, and a press within 35 px of the
+     middle and 39 px of the top opens FKN's bar (measured 2026-12-01), so the row keeps its middle free, signed in or
+     out, down to 320 px: the end's buttons close up, Sign in drops its icon (youtube.com keeps the word whole at
+     360 px), the extension offer makes way (extension-notice.tsx) and the steps below shrink the rest. */
+  @media (max-width: 620px) {
     .end {
       gap: 0;
     }
 
     .sign-in {
-      padding: 0 1rem;
-      gap: 0.5rem;
+      padding: 0 1.2rem;
+    }
+
+    .sign-in svg {
+      display: none;
     }
   }
 
-  /* Keep all header controls inside 320px viewports when classic vertical scrollbars reduce clientWidth. */
-  @media (max-width: 340px) {
+  @media (max-width: 399px) {
     padding: 0 0.4rem;
 
     .start {
       gap: 0.4rem;
     }
 
-    .icon-button {
+    .icon-button,
+    .end .bell {
       width: 3.2rem;
       height: 3.2rem;
     }
 
+    .pending-bell {
+      margin: 0;
+    }
+
     .sign-in {
       padding: 0 0.8rem;
-      gap: 0.4rem;
+    }
+  }
+
+  /* also keeps every control inside a 320 px window less a classic scrollbar */
+  @media (max-width: 340px) {
+    padding: 0 0.2rem;
+
+    .icon-button,
+    .end .bell,
+    .pending-bell {
+      width: 2.8rem;
+      height: 2.8rem;
+    }
+
+    .sign-in {
       font-size: 1.3rem;
     }
   }

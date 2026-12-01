@@ -66,13 +66,14 @@ test('paints the offer on the first render once it has been seen before', async 
   await expect(pillOf(page)).toBeVisible({ timeout: 500 })
 })
 
+// the narrowest window that still shows the offer: at 620 px and less the header keeps its middle free for FKN's bar
 test('keeps the panel on screen in a narrow window', async ({ page }) => {
-  await page.setViewportSize({ width: 440, height: 800 })
+  await page.setViewportSize({ width: 640, height: 800 })
   await page.goto('/settings')
   await openPanel(page)
   const panel = (await panelOf(page).boundingBox())!
   expect(panel.x, 'the panel runs off the left edge').toBeGreaterThanOrEqual(0)
-  expect(panel.x + panel.width, 'the panel runs off the right edge').toBeLessThanOrEqual(440)
+  expect(panel.x + panel.width, 'the panel runs off the right edge').toBeLessThanOrEqual(640)
 })
 
 test('closes the panel on escape and on a click outside it', async ({ page }) => {
