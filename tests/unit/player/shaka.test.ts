@@ -866,11 +866,12 @@ describe('startup ABR alignment and cache reporting in Shaka', () => {
       .mockResolvedValueOnce({ generation: 0, track: 'video', kind: 'init', formatKey: '398:', mimeType: 'video/mp4', elapsedMs: 0, end: false, data: new Uint8Array(64).buffer })
       .mockResolvedValueOnce({ generation: 0, track: 'video', kind: 'media', formatKey: '398:', mimeType: 'video/mp4', elapsedMs: 0, end: false, data: new Uint8Array(1024).buffer })
       .mockResolvedValueOnce({ generation: 0, track: 'video', kind: 'media', formatKey: '398:', mimeType: 'video/mp4', elapsedMs: 120, end: false, data: new Uint8Array(2048).buffer })
+      .mockResolvedValueOnce({ generation: 0, track: 'audio', kind: 'media', formatKey: '251:', mimeType: 'audio/webm', elapsedMs: 400, end: false, data: new Uint8Array(4096).buffer })
     ;(api as unknown as { requestSegment: typeof requestSegment }).requestSegment = requestSegment
 
     const scheme = fake.getScheme()!
-    const run = async (media: boolean) => {
-      const req = { uris: ['sabr://video?key=398%3A'], headers: {} }
+    const run = async (media: boolean, track: 'video' | 'audio' = 'video', key = '398%3A') => {
+      const req = { uris: [`sabr://${track}?key=${key}`], headers: {} }
       player.requestFilter!(fake.shaka.net.NetworkingEngine.RequestType.SEGMENT, req, media ? { segment: { getStartTime: () => 0 } } : {})
       const progress = vi.fn()
       const op = scheme(req.uris[0], req, fake.shaka.net.NetworkingEngine.RequestType.SEGMENT, progress, () => {}) as { promise: Promise<{ fromCache: boolean, timeMs: number }> }
@@ -889,6 +890,10 @@ describe('startup ABR alignment and cache reporting in Shaka', () => {
     expect(liveMedia.res.fromCache).toBe(false)
     expect(liveMedia.res.timeMs).toBe(120)
     expect(liveMedia.progress).toHaveBeenCalledExactlyOnceWith(120, 2048, 0)
+
+    const audioMedia = await run(true, 'audio', '251%3A')
+    expect(audioMedia.res.fromCache).toBe(false)
+    expect(audioMedia.progress).not.toHaveBeenCalled()
     await controller.destroy()
   })
 

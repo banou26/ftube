@@ -172,6 +172,7 @@ const api = {
     const entry = sessions.get(id)
     if (!entry) throw new Error(`youtube: unknown playback session ${id}`)
     cancelTrackMediaRequests(entry, 'video', key)
+    if (entry.player.videoFormat.key !== key) entry.player.cancelHarvest()
     const run = entry.chain.then(() => {
       if (entry.closed) throw new Error(`youtube: unknown playback session ${id}`)
       entry.player.selectVideoFormat(key)

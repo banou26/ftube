@@ -552,7 +552,7 @@ export const createSabrSession = (
       sequenceNumber: segment.header.sequenceNumber,
       startMs,
       track: format.width ? 'video' : 'audio',
-      ...(segment.elapsedMs >= 10 ? { harvestElapsedMs: Math.round(segment.elapsedMs) } : {}),
+      ...(format.width && segment.elapsedMs >= 10 ? { harvestElapsedMs: Math.round(segment.elapsedMs) } : {}),
     }
     mediaCache.set(cacheKey, cached)
     if (source.isLive) {
@@ -1337,6 +1337,7 @@ export const createSabrSession = (
     get videoFormat() { return videoFormat },
     get audioFormat() { return audioFormat },
     requestSegment,
+    cancelHarvest: () => { void cancelActiveHarvest() },
     selectVideoFormat: (key: string) => selectFormat('video', key),
     selectAudioFormat: (key: string) => selectFormat('audio', key),
     close: () => {

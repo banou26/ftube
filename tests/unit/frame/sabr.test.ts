@@ -858,4 +858,70 @@ describe('preview startup optimization', () => {
     session.close()
     jumpedSession.close()
   })
+
+  it('cancels an active harvest via cancelHarvest() and keeps harvested audio segments at elapsedMs 0', async () => {
+    const videoInit = new Uint8Array(64).fill(1)
+    const audioSeg = new Uint8Array([5, 6, 7])
+    const vodSource: SabrSource = {
+      videoId: 'cancel-harvest-vod',
+      isLive: false,
+      durationMs: 120_000,
+      manifest: '<MPD/>',
+      streamingUrl: 'https://rr1---sn-test.googlevideo.com/videoplayback?id=1',
+      ustreamerConfig: 'AA==',
+      formats: [
+        { itag: 398, lastModified: '1', width: 1_280, height: 720, mimeType: 'video/mp4; codecs="av01.0.05M.08"', bitrate: 800_000, approxDurationMs: 120_000 },
+        { itag: 251, lastModified: '1', mimeType: 'audio/webm; codecs="opus"', bitrate: 130_000, approxDurationMs: 120_000 },
+      ],
+      playbackFormats: [
+        { key: '398:', itag: 398, mimeType: 'video/mp4; codecs="av01.0.05M.08"', bitrate: 800_000, width: 1_280, height: 720, initRange: { start: 0, end: 31 }, indexRange: { start: 32, end: 63 } },
+        { key: '251:', itag: 251, mimeType: 'audio/webm; codecs="opus"', bitrate: 130_000, initRange: { start: 0, end: 23 }, indexRange: { start: 24, end: 47 } },
+      ],
+      storyboards: [],
+      captions: [],
+      translations: [],
+      endScreen: [],
+      clientInfo: { clientName: 1, clientVersion: '2.20261008.00.00' },
+      mint: async () => 'AAAA',
+      recoverMint: vi.fn(async () => {}),
+    }
+
+    let pushAudioTail!: () => void
+    let harvestCancelled = false
+    vi.mocked(egressFetch)
+      .mockImplementationOnce(async () => new Response(new ReadableStream<Uint8Array>({
+        async start(controller) {
+          controller.enqueue(initPart(1, 398, videoInit))
+          controller.enqueue(part(UMPPartId.MEDIA_HEADER, MediaHeader.encode({
+            headerId: 2,
+            itag: 251,
+            startMs: '0',
+            durationMs: '5000',
+            contentLength: String(audioSeg.byteLength),
+          }).finish()))
+          await new Promise<void>((resolve) => { pushAudioTail = resolve })
+          controller.enqueue(part(UMPPartId.MEDIA, Uint8Array.of(2, ...audioSeg)))
+          controller.enqueue(part(UMPPartId.MEDIA_END, [2]))
+        },
+        cancel() {
+          harvestCancelled = true
+        },
+      })))
+
+    const session = createSabrSession(vodSource, 720)
+    await session.requestSegment({
+      requestId: 'v-init', sessionId: 's', generation: 0, track: 'video', kind: 'init', formatKey: '398:', range: { start: 0, end: 31 }, startTimeMs: 0, snapshot,
+    })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    pushAudioTail()
+    const audio0 = await session.requestSegment({
+      requestId: 'a-0', sessionId: 's', generation: 0, track: 'audio', kind: 'media', formatKey: '251:', startTimeMs: 0, snapshot,
+    })
+    expect(audio0.elapsedMs).toBe(0)
+
+    expect(harvestCancelled).toBe(false)
+    session.cancelHarvest()
+    await vi.waitFor(() => expect(harvestCancelled).toBe(true))
+    session.close()
+  })
 })

@@ -266,9 +266,9 @@ const installScheme = () => {
       // estimator is not poisoned with fake multi-gigabit speeds that cause a 1440p stall on segment 0.
       const fromCache = segment.elapsedMs === 0
       headersReceived(headers)
-      if (kind === 'media' && !fromCache) {
+      if (kind === 'media' && track === 'video' && !fromCache) {
         progressUpdated(segment.elapsedMs, segment.data.byteLength, 0)
-        if (track === 'video') activeBridge.onVideoMediaSample?.(segment.data.byteLength, segment.elapsedMs)
+        activeBridge.onVideoMediaSample?.(segment.data.byteLength, segment.elapsedMs)
       }
       return {
         uri,
