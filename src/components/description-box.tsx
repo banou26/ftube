@@ -174,11 +174,39 @@ const style = css`
 
   /* youtube.com pads each section 16px above and below */
   .chapters,
+  .video-summary,
+  .how-this-was-made,
   .music,
   .transcript,
   .channel-card,
   .video-details {
     padding: 1.6rem 0;
+  }
+
+  .summary-subtitle {
+    margin: 0.4rem 0 0;
+    color: var(--text-secondary);
+    font-size: 1.2rem;
+    line-height: 1.8rem;
+  }
+
+  .summary-paragraph {
+    margin: 0.8rem 0 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .how-made-header {
+    margin-top: 0.8rem;
+    font-weight: 500;
+  }
+
+  .how-made-body {
+    display: block;
+    margin-top: 0.2rem;
+    color: var(--text-secondary);
+    font-size: 1.3rem;
+    line-height: 1.9rem;
   }
 
   .chapters-head {
@@ -505,7 +533,7 @@ export const DescriptionBox = (
   {
     viewCountText, publishedDateText, shortViewCountText, relativeDateText, likeCount, likeCountText, hashtags = [],
     hypePointsText, hypeExactPointsText, hypeRankText, hypeLeaderboardUrl, onOpenHype,
-    description, runs, videoId, thumbnail, chapters = [], currentChapter = -1, onViewChapters, onShowTranscript, music, channelCard, open = false,
+    description, runs, videoId, thumbnail, chapters = [], currentChapter = -1, onViewChapters, onShowTranscript, summary, howThisWasMade, music, channelCard, open = false,
   }: {
     viewCountText?: string | null
     publishedDateText?: string | null
@@ -528,6 +556,8 @@ export const DescriptionBox = (
     onViewChapters?: () => void
     // set for a video with a transcript, which youtube.com's expanded description offers under the chapters
     onShowTranscript?: () => void
+    summary?: Watch['summary']
+    howThisWasMade?: Watch['howThisWasMade']
     music?: Watch['music']
     channelCard?: Watch['channelCard']
     /* youtube.com's description panel in full screen: every section listed, and the text cut at 20 lines, with ...more
@@ -690,6 +720,28 @@ export const DescriptionBox = (
                 scrollTo({ top: 0 })
               }}
             />
+          </section>
+        )
+        : undefined}
+      {full && summary && summary.paragraphs.length > 0
+        ? (
+          <section className='video-summary' aria-label={summary.title}>
+            <h2 className='chapters-heading'>{summary.title}</h2>
+            {summary.subtitle ? <p className='summary-subtitle'>{summary.subtitle}</p> : undefined}
+            {summary.paragraphs.map((paragraph, index) => (
+              <p key={index} className='summary-paragraph'>{paragraph}</p>
+            ))}
+          </section>
+        )
+        : undefined}
+      {full && howThisWasMade
+        ? (
+          <section className='how-this-was-made' aria-label={howThisWasMade.title}>
+            <h2 className='chapters-heading'>{howThisWasMade.title}</h2>
+            {howThisWasMade.header ? <div className='how-made-header'>{howThisWasMade.header}</div> : undefined}
+            {howThisWasMade.bodyRuns.length > 0
+              ? <RichText className='how-made-body' runs={howThisWasMade.bodyRuns} videoId={videoId} />
+              : howThisWasMade.body ? <p className='how-made-body'>{howThisWasMade.body}</p> : undefined}
           </section>
         )
         : undefined}

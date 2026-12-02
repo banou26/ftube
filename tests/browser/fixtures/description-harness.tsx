@@ -2,12 +2,22 @@ import { render } from 'preact'
 
 import { DescriptionBox } from '../../../src/components/description-box'
 
-type PanelDescriptionOptions = {
-  viewCountText?: string | null
-  publishedDateText?: string | null
-  likeCount?: number | null
-  likeCountText?: string | null
-}
+type DescriptionBoxProps = Parameters<typeof DescriptionBox>[0]
+
+type PanelDescriptionOptions = Pick<
+  DescriptionBoxProps,
+  | 'viewCountText'
+  | 'publishedDateText'
+  | 'likeCount'
+  | 'likeCountText'
+  | 'videoId'
+  | 'chapters'
+  | 'summary'
+  | 'howThisWasMade'
+  | 'music'
+  | 'onShowTranscript'
+  | 'open'
+>
 
 // served by the dev server and imported from a spec: the full screen panel's description, as wide as youtube.com's, with a text of `lines` lines
 export const mountPanelDescription = (lines: number, options?: PanelDescriptionOptions) => {
