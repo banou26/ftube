@@ -4,7 +4,7 @@ import { expect, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/post-card-harness.tsx'
 
-const mountVariant = async (page: Page, variant: 'single' | 'multi' | 'members' | 'text-only' | 'video') => {
+const mountVariant = async (page: Page, variant: 'single' | 'multi' | 'members' | 'text-only' | 'video' | 'shelf') => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await page.route('**/__yt_engine__/**', route => route.abort())
@@ -17,7 +17,7 @@ const mountVariant = async (page: Page, variant: 'single' | 'multi' | 'members' 
         mod.mountPostCardHarness(kind)
       }, [HARNESS, variant] as const)
     }
-    await expect(host.locator('article.post')).toBeVisible({ timeout: 5_000 })
+    await expect(host.locator('article.post').first()).toBeVisible({ timeout: 5_000 })
   }).toPass({ timeout: 120_000 })
   return host
 }
@@ -111,4 +111,86 @@ test('lays out text-only and video posts cleanly without duplicate video thumbna
   })
   expect(gutterLayout.avatarLeftOfHead).toBe(true)
   expect(gutterLayout.channelFontSize).toBeLessThanOrEqual(16)
+})
+
+test('renders channel Home Posts shelf cards matching YouTube compact horizontal card layout (APP-1262)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const host = await mountVariant(page, 'shelf')
+
+  const cards = host.locator('article.post')
+  await expect(cards).toHaveCount(3)
+
+  const card0 = cards.nth(0)
+  const card0Metrics = await card0.evaluate((el) => {
+    const style = getComputedStyle(el)
+    const rect = el.getBoundingClientRect()
+    const head = el.querySelector('.post-head')!
+    const avatar = head.querySelector('.post-avatar-link')?.getBoundingClientRect()
+    const dot = head.querySelector('.post-dot')?.textContent?.trim()
+    const textRect = el.querySelector('.post-text')!.getBoundingClientRect()
+    return {
+      bg: style.backgroundColor,
+      width: rect.width,
+      height: rect.height,
+      hasAvatarInHead: Boolean(avatar),
+      avatarW: avatar?.width ?? 0,
+      avatarH: avatar?.height ?? 0,
+      dot,
+      textW: textRect.width,
+    }
+  })
+
+  expect(card0Metrics.bg).not.toBe('rgba(0, 0, 0, 0)')
+  expect(card0Metrics.width).toBeGreaterThanOrEqual(432)
+  expect(card0Metrics.width).toBeLessThanOrEqual(440)
+  expect(card0Metrics.height).toBeGreaterThanOrEqual(206)
+  expect(card0Metrics.height).toBeLessThanOrEqual(214)
+  expect(card0Metrics.hasAvatarInHead).toBe(true)
+  expect(card0Metrics.avatarW).toBeGreaterThanOrEqual(23)
+  expect(card0Metrics.avatarW).toBeLessThanOrEqual(25)
+  expect(card0Metrics.avatarH).toBeGreaterThanOrEqual(23)
+  expect(card0Metrics.avatarH).toBeLessThanOrEqual(25)
+  expect(card0Metrics.dot).toBe('•')
+  expect(card0Metrics.textW).toBeGreaterThan(360)
+
+  await expect(card0.locator('.post-head .post-date')).toHaveAttribute('href', '/post/post-shelf-text')
+  await expect(card0.locator('.post-image-btn')).toHaveCount(0)
+  await expect(card0.getByRole('button', { name: 'Like post', exact: true })).toBeVisible()
+  await expect(card0.locator('.post-vote-count')).toHaveText('125')
+  await expect(card0.getByRole('button', { name: 'Dislike post', exact: true })).toBeVisible()
+  await expect(card0.getByRole('button', { name: 'Share post', exact: true })).toBeVisible()
+  await expect(card0.locator('.post-comments')).toHaveAttribute('href', '/post/post-shelf-text')
+  await expect(card0.locator('.post-comments')).toContainText('62')
+
+  const card1 = cards.nth(1)
+  const card1ImgBtn = card1.locator('.post-image-btn')
+  await expect(card1ImgBtn).toBeVisible()
+  const [card1Box, card1ImgBox] = await Promise.all([card1.boundingBox(), card1ImgBtn.boundingBox()])
+  expect(card1Box).not.toBeNull()
+  expect(card1ImgBox).not.toBeNull()
+  expect(card1ImgBox!.width).toBeGreaterThanOrEqual(114)
+  expect(card1ImgBox!.width).toBeLessThanOrEqual(118)
+  expect(card1ImgBox!.height).toBeGreaterThanOrEqual(114)
+  expect(card1ImgBox!.height).toBeLessThanOrEqual(118)
+  expect(card1ImgBox!.x).toBeGreaterThan(card1Box!.x + card1Box!.width / 2)
+
+  await card1ImgBtn.click()
+  const viewer = page.getByRole('dialog', { name: 'Post image viewer' })
+  await expect(viewer).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(viewer).toHaveCount(0)
+
+  const card2 = cards.nth(2)
+  const [card2TextBox, card2ImgBox] = await Promise.all([
+    card2.locator('.post-text').boundingBox(),
+    card2.locator('.post-image-btn').boundingBox(),
+  ])
+  expect(card2TextBox).not.toBeNull()
+  expect(card2ImgBox).not.toBeNull()
+  expect(card2TextBox!.x + card2TextBox!.width).toBeLessThanOrEqual(card2ImgBox!.x + 1)
+
+  await card0.getByRole('button', { name: 'More actions', exact: true }).click()
+  const menu = page.getByRole('menu', { name: 'Post actions' })
+  await expect(menu.getByRole('menuitem', { name: 'View post' })).toHaveAttribute('href', '/post/post-shelf-text')
+  await expect(menu.getByRole('menuitem', { name: 'Copy link' })).toBeVisible()
 })

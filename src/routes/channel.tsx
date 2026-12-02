@@ -1395,7 +1395,7 @@ export const ChannelPage = ({ id, base, tab: requestedTab }: { id: string, base:
           : activeTab === 'HOME' && visibleHome
           ? (
             <div className='videos'>
-              <ChannelHome home={visibleHome} />
+              <ChannelHome home={visibleHome} interactive />
               {!visibleHome.featured && visibleHome.shelves.length === 0
                 ? <p className='status'>{visibleHome.message ?? emptyMessageFor('HOME')}</p>
                 : undefined}

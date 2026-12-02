@@ -171,77 +171,11 @@ const style = css`
     width: 20.6rem;
   }
 
-  /* A channel's own posts row on youtube.com: 436 by 210px cards on a 444px
-     step, five lines of text with its line breaks run together, the picture a
-     116px square beside it, and the comment count at the far end. Measured on
-     youtube.com/@mkbhd at 1280px, 2026-11-10. */
+  /* A channel's own posts row on youtube.com: 436 by 210px elevated cards on a
+     444px step. Card internals live on PostCard variant='shelf'. */
   .post-shelf {
     --rail-arrow-top: 8.5rem;
     margin-top: 1.6rem;
-  }
-
-  .post-shelf .post {
-    display: grid;
-    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) auto;
-    column-gap: 1.6rem;
-    width: 43.6rem;
-    height: 21rem;
-    padding: 1.2rem 2.4rem 0;
-    overflow: hidden;
-  }
-
-  .post-shelf .post-avatar-link {
-    display: none;
-  }
-
-  .post-shelf .post-content {
-    display: contents;
-  }
-
-  .post-shelf .post-head {
-    grid-column: 1 / -1;
-    gap: 1.2rem;
-    font-size: 1.2rem;
-    line-height: 1.8rem;
-  }
-
-  .post-shelf .post-author {
-    font-weight: 400;
-    color: var(--text-secondary);
-  }
-
-  .post-shelf .post-text {
-    align-self: start;
-    margin-top: 1.4rem;
-    font-size: 1.4rem;
-    line-height: 2rem;
-    white-space: normal;
-    display: -webkit-box;
-    -webkit-line-clamp: 5;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-
-  .post-shelf .post-image-btn {
-    grid-area: 2 / 2;
-    width: 11.6rem;
-    height: 11.6rem;
-    margin-top: 1.2rem;
-  }
-
-  .post-shelf .post-image {
-    width: 100%;
-    height: 100%;
-    margin-top: 0;
-    object-fit: cover;
-  }
-
-  .post-shelf .post-footer {
-    grid-column: 1 / -1;
-  }
-
-  .post-shelf .post-comments {
-    margin-left: auto;
   }
 
   .channel-tile {
@@ -361,7 +295,7 @@ const ShelfHeading = ({ shelf }: { shelf: Shelf }) => (
   </>
 )
 
-const RichShelfRow = ({ shelf }: { shelf: Shelf }) => {
+const RichShelfRow = ({ shelf, interactive = false }: { shelf: Shelf, interactive?: boolean }) => {
   const gridRef = useRef<HTMLDivElement>(null)
   const [columns, setColumns] = useState<number>()
   const [expanded, setExpanded] = useState(false)
@@ -386,7 +320,7 @@ const RichShelfRow = ({ shelf }: { shelf: Shelf }) => {
         videoCountText={playlist.videoCountText}
       />
     )),
-    ...shelf.posts.map(post => <PostCard key={post.id} post={post} readMore={false} />),
+    ...shelf.posts.map(post => <PostCard key={post.id} post={post} readMore={false} interactive={interactive} />),
   ]
   const more = columns !== undefined && cards.length > columns
   return (
@@ -407,11 +341,11 @@ const RichShelfRow = ({ shelf }: { shelf: Shelf }) => {
   )
 }
 
-const ShelfRow = ({ shelf }: { shelf: Shelf }) => {
+const ShelfRow = ({ shelf, interactive = false }: { shelf: Shelf, interactive?: boolean }) => {
   if (shelf.shorts.length > 0 && shelf.videos.length + shelf.playlists.length + shelf.channels.length + shelf.games.length + shelf.posts.length === 0) {
     return <ShortsShelf shorts={shelf.shorts} />
   }
-  if (isRichRow(shelf)) return <RichShelfRow shelf={shelf} />
+  if (isRichRow(shelf)) return <RichShelfRow shelf={shelf} interactive={interactive} />
   const count = shelf.videos.length + shelf.playlists.length + shelf.channels.length + shelf.games.length + shelf.posts.length
   return (
     <section aria-label={shelf.title}>
@@ -450,7 +384,9 @@ const ShelfRow = ({ shelf }: { shelf: Shelf }) => {
               <span className='name'>{game.title}</span>
             </Link>
           ))}
-          {shelf.posts.map(post => <PostCard key={post.id} post={post} readMore={false} />)}
+          {shelf.posts.map(post => (
+            <PostCard key={post.id} post={post} variant='shelf' readMore={false} showCommentLink interactive={interactive} />
+          ))}
         </Rail>
       </div>
     </section>
@@ -543,10 +479,10 @@ const FeaturedVideo = ({ featured }: { featured: Featured }) => {
   )
 }
 
-export const ChannelHome = ({ home }: { home: Home }) => (
+export const ChannelHome = ({ home, interactive = false }: { home: Home, interactive?: boolean }) => (
   <div css={style}>
     {home.featured ? <FeaturedVideo featured={home.featured} /> : undefined}
-    {home.shelves.map((shelf, index) => <ShelfRow key={`${index}:${shelf.title}`} shelf={shelf} />)}
+    {home.shelves.map((shelf, index) => <ShelfRow key={`${index}:${shelf.title}`} shelf={shelf} interactive={interactive} />)}
   </div>
 )
 

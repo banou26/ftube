@@ -16,7 +16,7 @@ export const MULTI_IMAGE_URLS = [
   svgDataUrl('#7e22ce', 'Slide Three'),
 ] as const
 
-export const mountPostCardHarness = (variant: 'single' | 'multi' | 'members' | 'text-only' | 'video') => {
+export const mountPostCardHarness = (variant: 'single' | 'multi' | 'members' | 'text-only' | 'video' | 'shelf') => {
   const app = document.getElementById('app')
   if (app) app.hidden = true
   document.querySelectorAll('[data-post-card-harness]').forEach(node => node.remove())
@@ -26,6 +26,57 @@ export const mountPostCardHarness = (variant: 'single' | 'multi' | 'members' | '
     exchanges: [fetchExchange],
     fetch: async () => new Response(JSON.stringify({ data: {} }), { headers: { 'content-type': 'application/json' } }),
   })
+
+  if (variant === 'shelf') {
+    const shelfPosts: PostCardData[] = [
+      {
+        id: 'post-shelf-text',
+        text: "Hey guys, Going for a little rebranding since I'm now focused mostly on MMA content, I'll now be known as \"Cage Fiction\" Still the same guy, didn't sell the channel or get hacked. Let me know what you want to see next !",
+        publishedText: '6 months ago (edited)',
+        voteCountText: '125',
+        commentCountText: '62',
+        author: { id: 'UC-cf', name: 'Cage Fiction', avatar: SINGLE_IMAGE_URL },
+      },
+      {
+        id: 'post-shelf-image',
+        text: '',
+        publishedText: '7 months ago',
+        voteCountText: '100',
+        commentCountText: '8',
+        attachedImage: SINGLE_IMAGE_URL,
+        author: { id: 'UC-cf', name: 'Cage Fiction', avatar: SINGLE_IMAGE_URL },
+      },
+      {
+        id: 'post-shelf-both',
+        text: 'Behind the scenes from last weekend.',
+        publishedText: '8 months ago',
+        voteCountText: '343',
+        commentCountText: '6',
+        attachedImage: SINGLE_IMAGE_URL,
+        author: { id: 'UC-cf', name: 'Cage Fiction', avatar: SINGLE_IMAGE_URL },
+      },
+    ]
+
+    const host = document.createElement('div')
+    host.setAttribute('data-post-card-harness', variant)
+    host.style.display = 'flex'
+    host.style.gap = '0.8rem'
+    host.style.padding = '2.4rem'
+    host.style.overflowX = 'auto'
+    document.body.append(host)
+
+    render(
+      <Provider value={client}>
+        <>
+          {shelfPosts.map(item => (
+            <PostCard key={item.id} post={item} variant='shelf' readMore={false} showCommentLink interactive />
+          ))}
+        </>
+      </Provider>,
+      host,
+    )
+    return
+  }
 
   const post: PostCardData = variant === 'single'
     ? {
