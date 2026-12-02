@@ -14,6 +14,7 @@ import { chordForRoute, spokenShortcut } from '../navigation/spatial'
 import { warmShaka } from '../player/prefetch'
 import { atHandle, useSession } from '../session'
 import { useSetting } from '../settings'
+import { recordVersionClick, setEasterEggReturnPath } from '../easter-egg/header-bridge'
 import { signIn } from '../sign-in'
 import { sortGuideSubscriptions } from '../sources/youtube/normalize'
 import {
@@ -603,11 +604,27 @@ const sectionsStyle = css`
   }
 
   .version {
+    background: none;
+    border: none;
+    padding: 0;
+    margin: 0;
+    color: inherit;
+    font: inherit;
     font-variant-numeric: tabular-nums;
+    cursor: default;
+    appearance: none;
+  }
+
+  .version:focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: 2px;
+    border-radius: 0.2rem;
   }
 `
 
 const GuideSections = () => {
+  const [location, navigate] = useLocation()
+  const search = useSearch()
   const { handle, ready, signedIn } = useSession()
   const hideShorts = useSetting('hideShorts')
   const mainEntries = hideShorts ? MAIN_ENTRIES.filter(entry => entry.href !== '/shorts') : MAIN_ENTRIES
@@ -643,7 +660,19 @@ const GuideSections = () => {
         </div>
         <div className='copyright'>
           <span>© 2026 FTube</span>
-          <span className='version' data-app-version={APP_VERSION}>v{APP_VERSION}</span>
+          <button
+            type='button'
+            className='version'
+            data-app-version={APP_VERSION}
+            onClick={() => {
+              if (!recordVersionClick()) return
+              const qs = search.replace(/^\?/, '')
+              setEasterEggReturnPath(qs ? `${location}?${qs}` : location)
+              navigate('/easter-egg')
+            }}
+          >
+            v{APP_VERSION}
+          </button>
         </div>
       </div>
     </div>

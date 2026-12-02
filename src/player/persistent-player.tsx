@@ -495,8 +495,8 @@ const readViewport = () => (typeof document === 'undefined'
  */
 const PersistentPlayer = () => {
   const session = usePlayerSession()
-  const docked = Boolean(session.videoId) && !session.claimed
   const [location, navigate] = useLocation()
+  const docked = Boolean(session.videoId) && !session.claimed && location !== '/easter-egg'
   const search = useSearch()
   const [autoplay, setAutoplay] = useState(() => getSettings().autoplay)
   useEffect(() => subscribeSettings(settings => setAutoplay(settings.autoplay)), [])

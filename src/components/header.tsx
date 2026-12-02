@@ -23,6 +23,12 @@ import { splitSuggestion } from './suggestion'
 import Keycaps from '../navigation/keycaps'
 import { GLOBAL_SHORTCUTS } from '../navigation/spatial'
 import { closeInPageMiniplayer } from '../player/session'
+import {
+  isEasterEggHeaderActive,
+  registerEasterEggHeaderLogo,
+  registerEasterEggSearchBox,
+  useEasterEggHeaderActive,
+} from '../easter-egg/header-bridge'
 import { useSession } from '../session'
 import { getSettings, useSetting } from '../settings'
 import { signIn } from '../sign-in'
@@ -40,6 +46,69 @@ const logoStyle = css`
   align-items: center;
   gap: 0.5rem;
   color: var(--text-primary);
+
+  .logo-body {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    transform-origin: 50% 85%;
+  }
+
+  .logo-body.ee-dancing::before,
+  .logo-body.ee-dancing::after {
+    content: '';
+    position: absolute;
+    top: 63%;
+    width: 1.1rem;
+    height: 0.6rem;
+    border-bottom: 0.3rem solid #ff795c;
+    border-radius: 0 0 0.4rem 0.4rem;
+    pointer-events: none;
+  }
+
+  .logo-body.ee-dancing::before {
+    right: 100%;
+    border-left: 0.3rem solid #ff795c;
+    transform-origin: 100% 0;
+    transform: rotate(var(--ee-arm-left, 0deg));
+  }
+
+  .logo-body.ee-dancing::after {
+    left: 100%;
+    border-right: 0.3rem solid #ff795c;
+    transform-origin: 0 0;
+    transform: rotate(var(--ee-arm-right, 0deg));
+  }
+
+  .ee-shoe,
+  .ee-spider {
+    display: none;
+    position: absolute;
+    pointer-events: none;
+  }
+
+  .logo-body.ee-dancing .ee-shoe {
+    display: block;
+    left: 50%;
+    top: 90%;
+    width: 1.6rem;
+    height: 0.7rem;
+    border-left: 0.4rem solid #ff795c;
+    border-bottom: 0.4rem solid #ff795c;
+    border-radius: 0.2rem;
+    transform-origin: 0 0;
+    transform: var(--ee-kick, none);
+  }
+
+  .logo-body.ee-dancing .ee-spider {
+    display: block;
+    left: 50%;
+    top: 85%;
+    font-size: 1.3rem;
+    line-height: 1;
+    transform: var(--ee-scuttle, none);
+  }
 
   .mark {
     display: block;
@@ -60,10 +129,20 @@ const onLogoClick = () => {
 }
 
 /** The FTube home link, which also closes the in-page miniplayer when the navigation-closes-miniplayer setting is on. */
-export const Logo = () => (
+export const Logo = ({ danceable = false }: { danceable?: boolean }) => (
   <Link href='/' css={logoStyle} aria-label='FTube home' onClick={onLogoClick}>
-    <BrandMark className='mark' width={30} height={21} />
-    <span className='wordmark'>FTube</span>
+    <span className='logo-body' ref={danceable ? registerEasterEggHeaderLogo : undefined}>
+      <BrandMark className='mark' width={30} height={21} />
+      <span className='wordmark'>FTube</span>
+      {danceable
+        ? (
+          <>
+            <span className='ee-shoe' aria-hidden='true' />
+            <span className='ee-spider' aria-hidden='true'>🕷️</span>
+          </>
+        )
+        : undefined}
+    </span>
   </Link>
 )
 
@@ -578,6 +657,23 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
   const [activeSuggestion, setActiveSuggestion] = useState(-1)
   const searchOpen = useMobileSearchOpen()
   const [engineReady, setEngineReady] = useState(() => document.documentElement.dataset.engine === 'ready')
+  const easterEggActive = useEasterEggHeaderActive()
+  const savedSearchRef = useRef('')
+
+  useLayoutEffect(() => {
+    const input = inputRef.current
+    if (!input) return
+    if (!easterEggActive) return
+    savedSearchRef.current = input.value
+    input.value = 'darude sandstorm'
+    setSuggestOpen(false)
+    setActiveSuggestion(-1)
+    return () => {
+      if (input.value === 'darude sandstorm') {
+        input.value = savedSearchRef.current
+      }
+    }
+  }, [easterEggActive])
 
   useEffect(() => {
     if (isAmbientRoute) setMobileSearchOpen(false)
@@ -627,7 +723,7 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== '/' || event.defaultPrevented) return
+      if (event.key !== '/' || event.defaultPrevented || isEasterEggHeaderActive()) return
       const target = event.target as HTMLElement | null
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
       event.preventDefault()
@@ -677,6 +773,7 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
   }
 
   const submitQuery = (query: string) => {
+    if (isEasterEggHeaderActive()) return
     const trimmed = query.trim()
     if (!trimmed) return
     closeSuggestions()
@@ -705,6 +802,7 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
   }
 
   const onClear = () => {
+    if (isEasterEggHeaderActive()) return
     const input = inputRef.current
     if (!input) return
     input.value = ''
@@ -715,6 +813,7 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
 
   const onSubmit = (event: TargetedSubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (isEasterEggHeaderActive()) return
     submitQuery(inputRef.current?.value ?? '')
   }
 
@@ -733,7 +832,7 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
         </button>
         <div className='brand'>
           <span className='brand-anchor'>
-            <Logo />
+            <Logo danceable />
             <button type='button' className='skip' onClick={onSkip}>Skip navigation</button>
           </span>
           <PoweredByFkn
@@ -748,7 +847,7 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
         <ArrowLeft size={24} strokeWidth={1.5} />
       </button>
       <form className='search' role='search' onSubmit={onSubmit}>
-        <div className='search-box'>
+        <div className='search-box' ref={registerEasterEggSearchBox}>
           <Search className='search-icon' size={20} strokeWidth={1.5} aria-hidden='true' />
           <input
             key={currentQuery ?? ''}
@@ -760,6 +859,7 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
             aria-label='Search'
             aria-keyshortcuts={kbNav ? GLOBAL_SHORTCUTS.search.ariaKeyShortcuts : undefined}
             defaultValue={currentQuery}
+            readOnly={easterEggActive}
             autoComplete='off'
             role='combobox'
             aria-expanded={suggestions.length > 0}
@@ -767,11 +867,13 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
             aria-autocomplete='list'
             aria-activedescendant={activeSuggestion === -1 ? undefined : `suggestion-${activeSuggestion}`}
             onInput={(event: TargetedEvent<HTMLInputElement>) => {
+              if (isEasterEggHeaderActive()) return
               setTyped(event.currentTarget.value)
               setSuggestOpen(true)
               setActiveSuggestion(-1)
             }}
             onFocus={() => {
+              if (isEasterEggHeaderActive()) return
               setSuggestOpen(true)
               setSearchFocused(true)
             }}

@@ -39,6 +39,7 @@ const ChannelPage = lazyRoute(() => import('./routes/channel'))
 const ChannelCommunityPage = lazyRoute(() => import('./routes/channel-community'))
 const ChannelLivePage = lazyRoute(() => import('./routes/channel-live'))
 const DownloadsPage = lazyRoute(() => import('./routes/downloads'))
+const EasterEggPage = lazyRoute(() => import('./routes/easter-egg'))
 const EmbedPage = lazyRoute(() => import('./routes/embed'))
 const FeedChannelsPage = lazyRoute(() => import('./routes/feed-channels'))
 const FeedClipsPage = lazyRoute(() => import('./routes/feed-clips'))
@@ -322,6 +323,7 @@ const MainApp = () => {
               </Route>
               <Route path='/settings' component={SettingsPage} />
               <Route path='/downloads' component={DownloadsPage} />
+              <Route path='/easter-egg' component={EasterEggPage} />
               <Route path='/privacy' component={PrivacyPage} />
               <Route path='/party' component={PartyPage} />
               <Route path='/account' component={AccountPage} />

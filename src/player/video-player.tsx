@@ -36,6 +36,7 @@ import { revealCards } from './cards'
 import { registerSeek, clearSeek } from './seek'
 import { clampToWindow, liveResumeTime, seekWindow, timeAtShare } from './seek-window'
 import { closePlayer, setPanel, setPlayerPaused, setPlayerPlayingHeight, setPlayingChapter } from './session'
+import { isEasterEggHeaderActive } from '../easter-egg/header-bridge'
 import { getSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
 import { getEffectivePlaybackRate, getEffectiveQuality, subscribeTabPlayback, updateTabPlayback } from './tab-playback'
 import { Dialog } from '../components/ui/dialog'
@@ -1524,7 +1525,7 @@ const VideoPlayer = (
     if (disableKeyboard) return
     const onKeyDown = (event: KeyboardEvent) => {
       const video = videoRef.current
-      if (!video || event.defaultPrevented || isTypingTarget(event.target)) return
+      if (!video || event.defaultPrevented || isTypingTarget(event.target) || isEasterEggHeaderActive()) return
       // a modal sheet over the player, the docked Short's Share among them, keeps its keys
       if (
         (event.target as Element | null)?.closest?.('[role="dialog"][aria-modal="true"], [data-player-settings-sheet="true"]')
