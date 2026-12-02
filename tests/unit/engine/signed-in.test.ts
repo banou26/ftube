@@ -1,6 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { CHANNEL_KEY, clearSignedIn, forgetChannel, markSignedIn, readChannel, SIGNED_IN_KEY, storeChannel } from '../../../src/engine/signed-in'
+import {
+  AUTH_USER_KEY,
+  CHANNEL_KEY,
+  clearSignedIn,
+  ensureSignedIn,
+  forgetAuthUser,
+  forgetChannel,
+  markSignedIn,
+  readAuthUser,
+  readAuthUserIndex,
+  readChannel,
+  SIGNED_IN_KEY,
+  storeAuthUser,
+  storeChannel,
+} from '../../../src/engine/signed-in'
 import { BRAND_PAGE_ID, OTHER_PAGE_ID } from '../fixtures/accounts-list'
 
 const stubStorage = () => {
@@ -73,5 +87,64 @@ describe('the stored channel without storage', () => {
     expect(() => storeChannel(BRAND_PAGE_ID)).not.toThrow()
     expect(() => storeChannel()).not.toThrow()
     expect(() => forgetChannel(BRAND_PAGE_ID)).not.toThrow()
+    expect(readAuthUser()).toBeUndefined()
+    expect(readAuthUserIndex()).toBe(0)
+    expect(() => storeAuthUser('1')).not.toThrow()
+    expect(() => storeAuthUser()).not.toThrow()
+    expect(() => forgetAuthUser('1')).not.toThrow()
+  })
+})
+
+describe('the stored Google authuser index', () => {
+  let store: Map<string, string>
+
+  beforeEach(() => {
+    store = stubStorage()
+  })
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('stores positive integer indices and clears index 0 as absence', () => {
+    storeAuthUser('2')
+    expect(store.get(AUTH_USER_KEY)).toBe('2')
+    expect(readAuthUser()).toBe('2')
+    expect(readAuthUserIndex()).toBe(2)
+
+    storeAuthUser('0')
+    expect(store.has(AUTH_USER_KEY)).toBe(false)
+    expect(readAuthUser()).toBeUndefined()
+    expect(readAuthUserIndex()).toBe(0)
+  })
+
+  it('ignores zero, negative, non-numeric, and unsafe values', () => {
+    for (const value of ['', '0', '-1', 'abc', '1\r\nx: 2', ' 1', '9007199254740992']) {
+      store.set(AUTH_USER_KEY, value)
+      expect(readAuthUser()).toBeUndefined()
+      expect(readAuthUserIndex()).toBe(0)
+    }
+  })
+
+  it('clears with markSignedIn/clearSignedIn, preserves on ensureSignedIn, and forgets only matching index', () => {
+    markSignedIn()
+    storeAuthUser('1')
+    storeChannel(BRAND_PAGE_ID)
+    ensureSignedIn()
+    expect(store.get(SIGNED_IN_KEY)).toBe('1')
+    expect(readAuthUser()).toBe('1')
+    expect(readChannel()).toBe(BRAND_PAGE_ID)
+
+    forgetAuthUser('2')
+    expect(readAuthUser()).toBe('1')
+    forgetAuthUser('1')
+    expect(readAuthUser()).toBeUndefined()
+
+    storeAuthUser('3')
+    markSignedIn()
+    expect(store.has(AUTH_USER_KEY)).toBe(false)
+
+    storeAuthUser('2')
+    clearSignedIn()
+    expect(store.has(SIGNED_IN_KEY)).toBe(false)
+    expect(store.has(AUTH_USER_KEY)).toBe(false)
   })
 })

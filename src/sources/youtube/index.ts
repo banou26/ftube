@@ -2903,7 +2903,8 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
       try {
         // WEB's list holds every channel of the Google account; TV's, which account.getInfo() reads, only the current one (measured 2026-11-06)
         const list = await (await client).actions.execute('/account/accounts_list', { client: 'WEB', parse: true })
-        return signedIn() ? normalizeSession(list.actions_memo?.get('AccountItem')) : { signedIn: false, accounts: [] }
+        const sections = list.actions_memo?.get('AccountItemSection')
+        return signedIn() ? normalizeSession(sections?.length ? sections : list.actions_memo?.get('AccountItem')) : { signedIn: false, accounts: [] }
       } catch {
         return { signedIn: signedIn(), accounts: [] }
       }

@@ -8,7 +8,7 @@ import { showToast } from './components/ui/toast'
 import { mountHiddenFrame, stopAgentHost } from './engine/agent-host'
 import { resetEngine, startEngine } from './engine/client'
 import { loadedLib, startPlatform } from './engine/platform'
-import { clearSignedIn, markSignedIn, readChannel, readSignedIn, storeChannel } from './engine/signed-in'
+import { clearSignedIn, ensureSignedIn, markSignedIn, readAuthUser, readChannel, readSignedIn, storeAuthUser, storeChannel } from './engine/signed-in'
 import { clearDismissedNotifications } from './notifications/dismissed'
 import { mountSignInModal } from './sign-in-modal'
 import { clearSeenSubscriptions } from './subscriptions/seen'
@@ -17,7 +17,7 @@ import { clearUndo, setUndoAccountScope } from './undo'
 setUndoAccountScope(() => (
   typeof localStorage === 'undefined'
     ? 'ssr'
-    : `${readSignedIn() ? 'in' : 'out'}:${readChannel() ?? ''}`
+    : `${readSignedIn() ? 'in' : 'out'}:${readAuthUser() ?? '0'}:${readChannel() ?? ''}`
 ))
 
 /**
@@ -31,6 +31,7 @@ export type SignInOutcome = 'authed' | 'closed' | 'blocked' | 'unsupported'
 // does not get past the identifier (projects/mirage-google-login.md); ?app=desktop avoids m.youtube.com redirects
 // on mobile UAs without setting a persistent desktop preference cookie, while m.youtube.com stays allowed as fallback
 const SIGN_IN_URL = 'https://www.youtube.com/?app=desktop'
+const ADD_ACCOUNT_URL = 'https://accounts.google.com/AddSession?service=youtube&uilel=3&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Ddesktop%26hl%3Den%26next%3Dhttps%253A%252F%252Fwww.youtube.com%252F&hl=en'
 const SIGN_IN_DOMAINS = ['www.youtube.com', 'm.youtube.com', 'accounts.google.com']
 const YOUTUBE_HOSTS = new Set(['www.youtube.com', 'm.youtube.com'])
 const MOBILE_YOUTUBE_HOST = 'm.youtube.com'
@@ -39,6 +40,8 @@ const MOBILE_YOU_TAB = '[role="tab"].pivot-you'
 // youtube.com's signed-in header; a SAPISID left in the jar by an ended session would read as signed in
 const AVATAR = '#avatar-btn, button.topbar-menu-button-avatar-button'
 const SIGN_IN_INTERACTION_REASON = 'Use your YouTube account in FTube'
+const ADD_ACCOUNT_INTERACTION_REASON = 'Add another YouTube account in FTube'
+const PENDING_ADDED_ACCOUNT_KEY = 'yt-client:select-added-account'
 const IS_VISIBLE_TIMEOUT_MS = 250
 // Inline attachFrame shares the persistent jar without WindowFrame's close flush, so pause briefly after authed
 // navigation for Mirage's scheduled IndexedDB cookie commit before removing the iframe.
@@ -96,6 +99,13 @@ const sessionSync = createSessionSync<TabMessage>({
   },
 })
 
+const writePendingAddedAccounts = (knownAuthUsers: string[]) => {
+  if (knownAuthUsers.length === 0 || typeof sessionStorage === 'undefined') return
+  try {
+    sessionStorage.setItem(PENDING_ADDED_ACCOUNT_KEY, JSON.stringify(knownAuthUsers))
+  } catch {}
+}
+
 const finishSignIn = async () => {
   if (finishing) return
   finishing = true
@@ -103,6 +113,19 @@ const finishSignIn = async () => {
   clearUndo()
   await startEngine().then((engine) => engine.resetIdentity()).catch(() => {})
   sessionSync.post(SIGNED_IN)
+  landSignedIn()
+}
+
+const finishAddAccount = async (knownAuthUsers: string[]) => {
+  if (finishing) return
+  finishing = true
+  ensureSignedIn()
+  writePendingAddedAccounts(knownAuthUsers)
+  clearSeenSubscriptions()
+  clearDismissedNotifications()
+  clearUndo()
+  await startEngine().then((engine) => engine.resetIdentity()).catch(() => {})
+  sessionSync.post(SWITCHED)
   landSignedIn()
 }
 
@@ -212,6 +235,59 @@ const createYouTubeSignInAdapter = (clientSource: ClientSource): AuthAdapter<voi
   }
 }
 
+const createYouTubeAddAccountAdapter = (clientSource: ClientSource): AuthAdapter<void> => {
+  const base = youtubeAuthAdapter({
+    id: 'youtube-add-account',
+    entryUrl: ADD_ACCOUNT_URL,
+    domains: SIGN_IN_DOMAINS,
+    loginLinkSelector: '',
+    signedInSelector: AVATAR,
+    cookies: 'persistent',
+    interactionReason: ADD_ACCOUNT_INTERACTION_REASON,
+  })
+  const baseOnTick = base.onTick
+  let assistDisabled = false
+  let consecutiveLocatorUnsupported = 0
+
+  const tolerateLocatorUnsupported = (error: unknown): boolean => {
+    if (!isLocatorUnsupported(clientSource, error)) return false
+    consecutiveLocatorUnsupported += 1
+    return consecutiveLocatorUnsupported <= MAX_TRANSIENT_LOCATOR_UNSUPPORTED
+  }
+
+  return {
+    ...base,
+    isSignedIn: async (frame, ctx) => {
+      if (ctx.origin !== '' && !YOUTUBE_HOSTS.has(originHost(ctx.origin) ?? '')) {
+        consecutiveLocatorUnsupported = 0
+        return false
+      }
+      try {
+        const signedIn = await base.isSignedIn(frame, ctx)
+        consecutiveLocatorUnsupported = 0
+        return signedIn
+      } catch (error) {
+        if (tolerateLocatorUnsupported(error)) return false
+        throw error
+      }
+    },
+    onTick: async (ctx: AuthStepContext) => {
+      if (assistDisabled || ctx.signal.aborted) return
+      try {
+        await baseOnTick?.(ctx)
+        consecutiveLocatorUnsupported = 0
+      } catch (error) {
+        if (tolerateLocatorUnsupported(error)) return
+        if (isAssistDenied(clientSource, error)) {
+          assistDisabled = true
+          return
+        }
+        throw error
+      }
+    },
+  }
+}
+
 const isTerminal = (error: unknown) => loadedLib()?.isTerminalError?.(error) ?? false
 
 const resolveClient = (source: ClientSource): FknClient | undefined =>
@@ -226,8 +302,8 @@ const mapOutcome = (outcome: AuthOutcome<void>): SignInOutcome => {
   throw outcome.error
 }
 
-const openInlineSignIn = (lib: FknClient): Promise<SignInOutcome> => {
-  const modal = mountSignInModal()
+const openInlineAuth = (lib: FknClient, baseAdapter: AuthAdapter<void>, modalTitle: string): Promise<SignInOutcome> => {
+  const modal = mountSignInModal(modalTitle)
   let settled = false
   let shouldCommit = false
   let attached: Frame | undefined
@@ -268,7 +344,6 @@ const openInlineSignIn = (lib: FknClient): Promise<SignInOutcome> => {
     }) as FknClient['attachFrame'],
   }
 
-  const baseAdapter = createYouTubeSignInAdapter(lib)
   const inlineAdapter: AuthAdapter<void> = {
     ...baseAdapter,
     isSignedIn: async (frame, ctx) => {
@@ -292,20 +367,17 @@ const openInlineSignIn = (lib: FknClient): Promise<SignInOutcome> => {
     })
 }
 
-/**
- * Opens youtube.com on the jar every fkn.app app shares ('persistent'), clicks its Sign in link, and
- * resolves once youtube.com shows the account there, the popup/modal ended, or FKN refused a window. Uses an
- * inline modal iframe directly when running as a standalone PWA (or on `jar-unreachable`) so iOS Home Screen
- * apps keep the app's persistent cookie partition. Call directly in the click handler without an await first so
- * non-standalone browsers preserve popup activation.
- */
-export const openSignInWindow = (clientSource: ClientSource = () => loadedLib()): Promise<SignInOutcome> => {
+const openManagedAuthWindow = (
+  clientSource: ClientSource,
+  createAdapter: (source: ClientSource) => AuthAdapter<void>,
+  modalTitle: string,
+): Promise<SignInOutcome> => {
   if (isStandalonePwa() && hasDomHost()) {
     const lib = resolveClient(clientSource)
-    return lib ? openInlineSignIn(lib) : Promise.resolve('unsupported')
+    return lib ? openInlineAuth(lib, createAdapter(lib), modalTitle) : Promise.resolve('unsupported')
   }
   // first statement on purpose so popup activation stays intact
-  return openAuthWindow(createYouTubeSignInAdapter(clientSource), {
+  return openAuthWindow(createAdapter(clientSource), {
     client: clientSource,
     cookies: 'persistent',
     onOpen: (frame) => {
@@ -319,11 +391,29 @@ export const openSignInWindow = (clientSource: ClientSource = () => loadedLib())
       && hasDomHost()
     ) {
       const lib = resolveClient(clientSource)
-      if (lib) return openInlineSignIn(lib)
+      if (lib) return openInlineAuth(lib, createAdapter(lib), modalTitle)
     }
     return mapOutcome(outcome)
   })
 }
+
+/**
+ * Opens youtube.com on the jar every fkn.app app shares ('persistent'), clicks its Sign in link, and
+ * resolves once youtube.com shows the account there, the popup/modal ended, or FKN refused a window. Uses an
+ * inline modal iframe directly when running as a standalone PWA (or on `jar-unreachable`) so iOS Home Screen
+ * apps keep the app's persistent cookie partition. Call directly in the click handler without an await first so
+ * non-standalone browsers preserve popup activation.
+ */
+export const openSignInWindow = (clientSource: ClientSource = () => loadedLib()): Promise<SignInOutcome> =>
+  openManagedAuthWindow(clientSource, createYouTubeSignInAdapter, 'Sign in to YouTube')
+
+/**
+ * Opens Google's AddSession flow on FKN's shared persistent jar and resolves once Google redirects back to
+ * YouTube with an active session avatar, the window closed, or FKN refused a window. Call synchronously from a
+ * click handler so popup activation is preserved.
+ */
+export const openAddAccountWindow = (clientSource: ClientSource = () => loadedLib()): Promise<SignInOutcome> =>
+  openManagedAuthWindow(clientSource, createYouTubeAddAccountAdapter, 'Add Google account')
 
 /** What every Sign in control calls on its click. While a window is open, a click does nothing more. */
 export const signIn = () => {
@@ -352,10 +442,41 @@ export const signIn = () => {
 }
 
 /**
- * Makes every tab act as another channel of the signed-in Google account: a brand channel's page ID, or none for the
- * account's own channel. The next engine of each tab sends it (lanes.ts), so every tab loads again.
+ * Opens Google's multi-login AddSession flow while keeping FTube's existing session active. When completed, records
+ * previously known authuser indices so the next session load activates any newly added Google account automatically.
  */
-export const switchChannel = (brandPageId?: string) => {
+export const addAccount = (knownAuthUsers: string[] = []) => {
+  if (finishing || opening) return
+  const retry = () => addAccount(knownAuthUsers)
+  if (!loadedLib()) {
+    void startPlatform().then(
+      () => showToast('Sign-in is ready.', { label: 'Add account', onAction: retry }),
+      () => showToast('Could not open the account sign-in window.', { label: 'Try again', onAction: retry }),
+    )
+    return
+  }
+  opening = true
+  void openAddAccountWindow(() => loadedLib()).then(
+    (outcome) => {
+      opening = false
+      if (outcome === 'blocked') showToast('The browser blocked the sign-in window. Allow pop-ups for this site.', { label: 'Try again', onAction: retry })
+      else if (outcome === 'unsupported') showToast('Could not open the account sign-in window.', { label: 'Try again', onAction: retry })
+      else if (outcome === 'authed') void finishAddAccount(knownAuthUsers)
+    },
+    (error: unknown) => {
+      opening = false
+      console.warn('[yt-client] add-account failed:', error instanceof Error ? error.message : String(error))
+      showToast('Could not open the account sign-in window.', { label: 'Try again', onAction: retry })
+    },
+  )
+}
+
+/**
+ * Makes every tab act as the chosen Google account (`authUser`, or undefined/'0' for the primary login) and channel
+ * (`brandPageId`, or undefined for that login's own channel), then reloads every tab.
+ */
+export const switchAccount = ({ authUser, brandPageId }: { authUser?: string, brandPageId?: string } = {}) => {
+  storeAuthUser(authUser)
   storeChannel(brandPageId)
   clearSeenSubscriptions()
   clearDismissedNotifications()
@@ -363,6 +484,46 @@ export const switchChannel = (brandPageId?: string) => {
   sessionSync.post(SWITCHED)
   location.assign('/')
 }
+
+/**
+ * After `addAccount` finishes and reloads, activates the first Google account whose `authUser` index was not
+ * present before the flow started. Consumes its one-shot marker immediately so a missing new account never loops.
+ */
+export const consumePendingAddedAccount = (
+  accounts: readonly { authUser?: string, brandPageId?: string, selected?: boolean }[],
+): boolean => {
+  if (typeof sessionStorage === 'undefined' || accounts.length === 0) return false
+  let raw: string | null = null
+  try {
+    raw = sessionStorage.getItem(PENDING_ADDED_ACCOUNT_KEY)
+    if (raw === null) return false
+    sessionStorage.removeItem(PENDING_ADDED_ACCOUNT_KEY)
+  } catch {
+    return false
+  }
+  let knownList: unknown
+  try {
+    knownList = JSON.parse(raw)
+  } catch {
+    return false
+  }
+  if (!Array.isArray(knownList) || knownList.length === 0) return false
+  const known = new Set(knownList.filter((item): item is string => typeof item === 'string'))
+  const candidates = accounts.filter((account) => !known.has(account.authUser ?? '0'))
+  if (candidates.length === 0) return false
+  const preferred = candidates.find((account) => !account.brandPageId) ?? candidates[0]!
+  if (preferred.selected && (preferred.authUser ?? undefined) === readAuthUser() && (preferred.brandPageId ?? undefined) === readChannel()) {
+    return false
+  }
+  switchAccount({ authUser: preferred.authUser, brandPageId: preferred.brandPageId })
+  return true
+}
+
+/**
+ * Makes every tab act as another channel of the current Google account: a brand channel's page ID, or none for the
+ * account's own channel. The next engine of each tab sends it (lanes.ts), so every tab loads again.
+ */
+export const switchChannel = (brandPageId?: string) => switchAccount({ authUser: readAuthUser(), brandPageId })
 
 /**
  * The domains whose sites sign-out clears in FKN's jar: `clearCookies` reaches each one's whole site, so every
@@ -380,6 +541,7 @@ export const signOut = async () => {
   await startPlatform()
   const lib = loadedLib()!
   await startEngine().then((engine) => engine.resetIdentity()).catch(() => {})
+  const authUser = readAuthUser()
   const channel = readChannel()
   // cleared first, so an engine started meanwhile attaches its page on a jar of its own
   clearSignedIn()
@@ -401,6 +563,7 @@ export const signOut = async () => {
     })
   } catch (error) {
     markSignedIn()
+    storeAuthUser(authUser)
     storeChannel(channel)
     // an engine or page started while the attach was awaited read the cleared flag and runs signed out
     resetEngine()

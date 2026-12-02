@@ -5,7 +5,7 @@ import { expose } from 'osra'
 
 import { buildId, ENGINE_BUILD_MISMATCH } from '../engine/engine-build'
 import { EGRESS_KEY, ENGINE_READY, HOST_BOOTSTRAP, HOST_HELLO, HOST_RESTART } from '../engine/protocol'
-import { clearSignedIn, readChannel } from '../engine/signed-in'
+import { clearSignedIn, readAuthUser, readChannel } from '../engine/signed-in'
 import { connectAgent, pageCookie, pageFetch, reportEngine } from './agent'
 import { connectEgress, egressFetch } from './egress'
 import { createExtFetch, serveMediaPort } from './egress-ports'
@@ -80,10 +80,15 @@ const boot = async () => {
     signedIn: session.cookie !== undefined,
     direct: directFetch,
     catalog: catalogLane,
-    session: createSessionLane(pageFetch, () => {
-      realm.signedOut = true
-      clearSignedIn()
-    }, session.cookie === undefined ? undefined : readChannel()),
+    session: createSessionLane(
+      pageFetch,
+      () => {
+        realm.signedOut = true
+        clearSignedIn()
+      },
+      session.cookie === undefined ? undefined : readChannel(),
+      session.cookie === undefined ? undefined : readAuthUser(),
+    ),
     media: mediaLane,
     report: (value) => reportEngine({ direct: value }),
   })

@@ -113,7 +113,7 @@ const ensureStyle = () => {
  * Mounts an in-app modal dialog containing a connected iframe for inline FKN sign-in.
  * Used in standalone PWA environments where `window.open` isolates the popup jar.
  */
-export const mountSignInModal = (): SignInModal => {
+export const mountSignInModal = (title = 'Sign in to YouTube'): SignInModal => {
   document.getElementById(MODAL_ID)?.remove()
   ensureStyle()
 
@@ -131,7 +131,7 @@ export const mountSignInModal = (): SignInModal => {
   panel.className = 'yt-signin-panel'
   panel.setAttribute('role', 'dialog')
   panel.setAttribute('aria-modal', 'true')
-  panel.setAttribute('aria-label', 'Sign in to YouTube')
+  panel.setAttribute('aria-label', title)
   panel.tabIndex = -1
 
   const head = document.createElement('div')
@@ -139,7 +139,7 @@ export const mountSignInModal = (): SignInModal => {
 
   const heading = document.createElement('h2')
   heading.className = 'yt-signin-title'
-  heading.textContent = 'Sign in to YouTube'
+  heading.textContent = title
 
   const closeButton = document.createElement('button')
   closeButton.type = 'button'
@@ -149,7 +149,7 @@ export const mountSignInModal = (): SignInModal => {
 
   const iframe = document.createElement('iframe')
   iframe.className = 'yt-signin-frame'
-  iframe.title = 'Sign in to YouTube'
+  iframe.title = title
 
   head.append(heading, closeButton)
   panel.append(head, iframe)

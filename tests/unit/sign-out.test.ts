@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { CHANNEL_KEY, SIGNED_IN_KEY } from '../../src/engine/signed-in'
+import { AUTH_USER_KEY, CHANNEL_KEY, SIGNED_IN_KEY } from '../../src/engine/signed-in'
 import { BRAND_PAGE_ID } from './fixtures/accounts-list'
 
 const calls: string[] = []
@@ -52,7 +52,7 @@ class FakeBroadcastChannel {
 }
 
 const install = () => {
-  const stored: Record<string, string> = { [SIGNED_IN_KEY]: '1', [CHANNEL_KEY]: BRAND_PAGE_ID }
+  const stored: Record<string, string> = { [SIGNED_IN_KEY]: '1', [AUTH_USER_KEY]: '2', [CHANNEL_KEY]: BRAND_PAGE_ID }
   const assign = vi.fn((path: string) => { calls.push(`go to ${path}`) })
   const reload = vi.fn(() => { calls.push('reload') })
   vi.stubGlobal('localStorage', {
@@ -89,6 +89,7 @@ describe('signing out', () => {
     expect(calls).toEqual(['reset identity', 'reset engine', 'detach the page', 'attach persistent', 'clear cookies', 'remove the frame', 'go to /'])
     expect(attachFrame).toHaveBeenCalledWith({ iframe, cookies: 'persistent', domains: ['www.youtube.com', 'accounts.google.com'] })
     expect(stored[SIGNED_IN_KEY]).toBeUndefined()
+    expect(stored[AUTH_USER_KEY]).toBeUndefined()
     expect(stored[CHANNEL_KEY]).toBeUndefined()
     // the other tab loads again too
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
@@ -120,6 +121,7 @@ describe('signing out', () => {
     expect(calls).toContain('remove the frame')
     expect(assign).not.toHaveBeenCalled()
     expect(stored[SIGNED_IN_KEY]).toBe('1')
+    expect(stored[AUTH_USER_KEY]).toBe('2')
     expect(stored[CHANNEL_KEY]).toBe(BRAND_PAGE_ID)
   })
 

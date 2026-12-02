@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import { Parser, YTNodes } from 'youtubei.js'
 
-import type { AccountRowFixture } from '../../fixtures/accounts-list'
+import type { AccountRowFixture, AccountSectionFixture } from '../../fixtures/accounts-list'
 
 import { handleFromUrl, normalizeAccountSettings, normalizeChannel, normalizeChannelAbout, normalizeChannelTags, normalizeNotification, normalizeRuns, normalizeCommentThread, normalizeCommentView, normalizeCommunityPost, normalizeFeedVideo, normalizeLiveChatEmojis, normalizeLiveChatPinned, normalizeShortsLockup, normalizeGridPlaylist, normalizeLockupVideo, normalizePlaylistDetails, normalizePlaylistItem, normalizePlaylistLockup, normalizePlaylistPanelVideo, normalizeSearchChannel, normalizeSearchCorrection, normalizeSearchEmptyNotice, normalizeSearchTopic, normalizeSession, normalizeVideoDetails, normalizeWatchMeta, normalizeWatchPlaylist, parseChannelKeywords } from '../../../../src/sources/youtube/normalize'
-import { accountsListAnswer, BRAND_PAGE_ID, twoChannels } from '../../fixtures/accounts-list'
+import { accountsListAnswer, BRAND_PAGE_ID, multiAccountsListAnswer, OTHER_PAGE_ID, twoChannels, twoGoogleAccounts } from '../../fixtures/accounts-list'
 
 // the AccountItem nodes youtubei.js parses out of a WEB accounts_list answer, as the source's session read takes them
 const accountItems = (rows: AccountRowFixture[]) => Parser.parseResponse(accountsListAnswer(rows)).actions_memo?.get('AccountItem')
+const accountSections = (sections: AccountSectionFixture[]) => Parser.parseResponse(multiAccountsListAnswer(sections)).actions_memo?.get('AccountItemSection')
 
 describe('youtube normalization', () => {
   it('keeps the notification avatar and still in their own slots', () => {
@@ -1310,6 +1311,22 @@ describe('youtube normalization', () => {
     const session = normalizeSession(accountItems(twoChannels('brand')))
     expect(session).toMatchObject({ name: 'Viewer', avatar: 'https://yt3.ggpht.com/viewer-brand=s88', handle: '@viewer-brand' })
     expect(session.accounts.map((account) => [account.brandPageId, account.selected])).toEqual([[undefined, undefined], [BRAND_PAGE_ID, true]])
+  })
+
+  it('groups channels across multiple Google accounts with per-section email and authUser from signinUrl', () => {
+    const session = normalizeSession(accountSections(twoGoogleAccounts('second-own')))
+    expect(session).toEqual({
+      signedIn: true,
+      name: 'Second',
+      avatar: 'https://yt3.ggpht.com/second=s88',
+      handle: '@second',
+      accounts: [
+        { authUser: '1', email: 'second@example.com', brandPageId: undefined, name: 'Second', avatar: 'https://yt3.ggpht.com/second=s88', handle: '@second', selected: true, hasChannel: true },
+        { authUser: '1', email: 'second@example.com', brandPageId: OTHER_PAGE_ID, name: 'Second Brand', avatar: 'https://yt3.ggpht.com/second-brand=s88', handle: '@second-brand', selected: undefined, hasChannel: true },
+        { email: 'first@example.com', brandPageId: undefined, name: 'Viewer', avatar: 'https://yt3.ggpht.com/viewer=s88', handle: '@viewer', selected: undefined, hasChannel: true },
+        { email: 'first@example.com', brandPageId: BRAND_PAGE_ID, name: 'Viewer', avatar: 'https://yt3.ggpht.com/viewer-brand=s88', handle: '@viewer-brand', selected: undefined, hasChannel: true },
+      ],
+    })
   })
 
   it("treats youtubei.js's 'N/A' account texts as absent", () => {

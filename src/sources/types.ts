@@ -901,8 +901,10 @@ export type SourcePlaylistListPage = {
   cursor?: string
 }
 
-/** One channel of the signed-in Google account. `brandPageId` is a brand channel's page ID, absent on the account's own. */
+/** One channel of a signed-in Google account. `authUser` is the multi-login session index ('1', '2', ...; absent for '0'). `brandPageId` is a brand channel's page ID, absent on the account's own. */
 export type SourceAccount = {
+  authUser?: string
+  email?: string
   brandPageId?: string
   name?: string
   avatar?: string

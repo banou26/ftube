@@ -108,6 +108,7 @@ export const createCache = () => cacheExchange({
     HypeLeaderboard: () => null,
     HypeAwardResult: () => null,
     Author: () => null,
+    Account: () => null,
     Session: () => null,
     AccountSettingsPage: () => null,
     AccountSettingSection: () => null,

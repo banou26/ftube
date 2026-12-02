@@ -1,12 +1,12 @@
 import type { SessionAccount } from '../session'
 
 import { css } from '@emotion/react'
-import { Check, CircleUser, LogOut, UserRoundCog } from 'lucide-react'
+import { Check, CircleUser, LogOut, UserPlus, UserRoundCog } from 'lucide-react'
 import { useCallback, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
-import { atHandle, channelKey } from '../session'
-import { signOut, switchChannel } from '../sign-in'
+import { accountGroupLabel, atHandle, channelKey, groupAccounts } from '../session'
+import { addAccount, signOut, switchAccount } from '../sign-in'
 import { useDismiss } from './ui/popup'
 
 const style = css`
@@ -50,6 +50,9 @@ const style = css`
     top: calc(100% + 0.8rem);
     right: 0;
     min-width: 26rem;
+    max-width: 32rem;
+    max-height: calc(100dvh - var(--header-height) - var(--fkn-inset-top, 0px) - 1.6rem);
+    overflow-y: auto;
     padding: 0.8rem 0;
     border-radius: 1.2rem;
     background: var(--bg-menu);
@@ -84,12 +87,17 @@ const style = css`
     text-overflow: ellipsis;
   }
 
-  .handle {
+  .handle,
+  .email {
     font-size: 1.4rem;
     color: var(--text-secondary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .email {
+    font-size: 1.2rem;
   }
 
   .divider {
@@ -98,6 +106,7 @@ const style = css`
     background: var(--border-subtle);
   }
 
+  .menu-action,
   .sign-out {
     width: 100%;
     height: 4rem;
@@ -108,16 +117,19 @@ const style = css`
     border: none;
     background: transparent;
     color: var(--text-primary);
+    font: inherit;
     font-size: 1.4rem;
     text-align: left;
     cursor: pointer;
     transition: background 0.15s ease;
   }
 
+  .menu-action:hover:not(:disabled),
   .sign-out:hover:not(:disabled) {
     background: var(--bg-hover);
   }
 
+  .menu-action:disabled,
   .sign-out:disabled {
     opacity: 0.5;
     cursor: default;
@@ -186,6 +198,15 @@ const style = css`
     font-size: 1.2rem;
     color: var(--text-secondary);
   }
+
+  .group-title {
+    padding: 0.6rem 1.6rem 0.2rem;
+    font-size: 1.2rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 `
 
 const Avatar = ({ name, avatar }: { name?: string, avatar?: string }) =>
@@ -224,12 +245,24 @@ export const AccountMenu = (
   }
 
   const busy = signingOut || switching !== undefined
+  const currentAccount = accounts.find((account) => account.selected)
+  const allGroups = groupAccounts(accounts)
+  const groupLabels = new Map(allGroups.map((group, index) => [group.authUser ?? '0', accountGroupLabel(group, index)]))
+  const multiGoogleAccount = allGroups.length > 1
   const switchable = accounts.filter((account) => !account.selected)
+  const switchableGroups = groupAccounts(switchable)
 
   const onSwitch = (account: SessionAccount) => {
     if (busy) return
     setSwitching(channelKey(account))
-    switchChannel(account.brandPageId)
+    switchAccount({ authUser: account.authUser, brandPageId: account.brandPageId })
+  }
+
+  const onAddAccount = () => {
+    if (busy) return
+    const known = [...new Set(accounts.map((account) => account.authUser ?? '0'))]
+    onClose()
+    addAccount(known)
   }
 
   return (
@@ -253,6 +286,7 @@ export const AccountMenu = (
               <div className='identity'>
                 <div className='name'>{name}</div>
                 {handle ? <div className='handle'>{atHandle(handle)}</div> : undefined}
+                {currentAccount?.email ? <div className='email'>{currentAccount.email}</div> : undefined}
               </div>
             </div>
             <div className='divider' role='presentation' />
@@ -274,27 +308,38 @@ export const AccountMenu = (
                 <>
                   <div className='divider' role='presentation' />
                   <div className='section-title' role='presentation'>Switch account</div>
-                  {switchable.map((account, index) => (
-                    <button
-                      key={channelKey(account)}
-                      type='button'
-                      className='row'
-                      role='menuitem'
-                      disabled={busy}
-                      onClick={() => onSwitch(account)}
-                    >
-                      <Avatar name={account.name} avatar={account.avatar} />
-                      <span className='label channel'>
-                        <span>{account.name ?? `Account ${index + 1}`}</span>
-                        {account.handle ? <span className='channel-handle'>{atHandle(account.handle)}</span> : undefined}
-                      </span>
-                      {switching === channelKey(account) ? <Check size={16} strokeWidth={1.5} /> : undefined}
-                    </button>
+                  {switchableGroups.map((group) => (
+                    <div key={group.authUser ?? '0'} role='presentation'>
+                      {multiGoogleAccount
+                        ? <div className='group-title' role='presentation'>{groupLabels.get(group.authUser ?? '0')}</div>
+                        : undefined}
+                      {group.accounts.map((account, index) => (
+                        <button
+                          key={channelKey(account)}
+                          type='button'
+                          className='row'
+                          role='menuitem'
+                          disabled={busy}
+                          onClick={() => onSwitch(account)}
+                        >
+                          <Avatar name={account.name} avatar={account.avatar} />
+                          <span className='label channel'>
+                            <span>{account.name ?? `Account ${index + 1}`}</span>
+                            {account.handle ? <span className='channel-handle'>{atHandle(account.handle)}</span> : undefined}
+                          </span>
+                          {switching === channelKey(account) ? <Check size={16} strokeWidth={1.5} /> : undefined}
+                        </button>
+                      ))}
+                    </div>
                   ))}
                 </>
               )
               : undefined}
             <div className='divider' role='presentation' />
+            <button type='button' className='menu-action' role='menuitem' disabled={busy} onClick={onAddAccount}>
+              <UserPlus size={20} strokeWidth={1.5} />
+              Add account
+            </button>
             <button type='button' className='sign-out' role='menuitem' disabled={busy} onClick={onSignOut}>
               <LogOut size={20} strokeWidth={1.5} />
               {signingOut ? 'Signing out…' : 'Sign out'}

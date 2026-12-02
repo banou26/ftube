@@ -1152,8 +1152,12 @@ type PlaylistListPage {
   cursor: String
 }
 
-# One channel of the signed-in Google account.
+# One channel of a signed-in Google account.
 type Account {
+  # Google multi-login session index sent as X-Goog-AuthUser (`1`, `2`, ...). Null for the default account (`0`).
+  authUser: String
+  # Google account email shown on that account's section header when available.
+  email: String
   # A brand channel's page ID, which the engine sends as X-Goog-PageId to act as
   # it. Null for the Google account's own channel.
   brandPageId: String

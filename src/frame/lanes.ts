@@ -4,7 +4,7 @@ import type { TransportRequest, TransportResponse } from '../engine/protocol'
 import type { ExtEgressFetch } from './egress-ports'
 
 import { withInterfaceLanguage, withLanguage } from '../engine/accept-language'
-import { forgetChannel, readChannel } from '../engine/signed-in'
+import { forgetAuthUser, forgetChannel, readAuthUser, readChannel } from '../engine/signed-in'
 
 export type DirectReport = (typeof DIRECT_STATES)[number]
 
@@ -233,7 +233,15 @@ const sessionTarget = (url: string) => {
 const asChannel = (target: string) => target.startsWith('https://www.youtube.com/youtubei/')
   || target.startsWith(`https://www.youtube.com${PLAYBACK_STATS_PATH}`)
 
-type AccountRow = { isSelected?: boolean, serviceEndpoint?: { selectActiveIdentityEndpoint?: { supportedTokens?: { pageIdToken?: { pageId?: string } }[] } } }
+type AccountToken = {
+  pageIdToken?: { pageId?: string }
+  accountSigninToken?: { signinUrl?: string }
+}
+
+type AccountRow = {
+  isSelected?: boolean
+  serviceEndpoint?: { selectActiveIdentityEndpoint?: { supportedTokens?: AccountToken[] } }
+}
 
 const accountRows = (value: unknown): AccountRow[] => {
   if (Array.isArray(value)) return value.flatMap(accountRows)
@@ -241,58 +249,149 @@ const accountRows = (value: unknown): AccountRow[] => {
   return Object.entries(value).flatMap(([key, child]) => key === 'accountItem' ? [child as AccountRow] : accountRows(child))
 }
 
+const parseAuthUserToken = (signinUrl?: string): string | undefined => {
+  if (!signinUrl) return undefined
+  try {
+    const value = new URL(signinUrl, YOUTUBE_ORIGIN).searchParams.get('authuser')
+    if (!value || !/^\d+$/.test(value)) return undefined
+    const parsed = Number(value)
+    return Number.isSafeInteger(parsed) && parsed > 0 ? String(parsed) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+const rowAuthUser = (row: AccountRow): { known: boolean, authUser?: string } => {
+  const signinUrl = row.serviceEndpoint?.selectActiveIdentityEndpoint?.supportedTokens?.find(
+    (token) => typeof token.accountSigninToken?.signinUrl === 'string',
+  )?.accountSigninToken?.signinUrl
+  return signinUrl === undefined ? { known: false } : { known: true, authUser: parseAuthUserToken(signinUrl) }
+}
+
+const rowPageId = (row: AccountRow): string | undefined =>
+  row.serviceEndpoint?.selectActiveIdentityEndpoint?.supportedTokens?.find((token) => token.pageIdToken?.pageId)?.pageIdToken?.pageId
+
+const hasHeader = (headers: Record<string, string>, name: string): boolean => {
+  const target = name.toLowerCase()
+  return Object.keys(headers).some((key) => key.toLowerCase() === target)
+}
+
+const withHeader = (headers: Record<string, string>, name: string, value?: string): Record<string, string> => {
+  const target = name.toLowerCase()
+  const next: Record<string, string> = {}
+  for (const [key, entry] of Object.entries(headers)) {
+    if (key.toLowerCase() !== target) next[key] = entry
+  }
+  if (value !== undefined) next[target] = value
+  return next
+}
+
+const buildSessionHeaders = (
+  baseHeaders: Record<string, string>,
+  onChannel: boolean,
+  sentAuthUser: string | undefined,
+  sentPageId: string | undefined,
+  resetStaleAuthUser: boolean,
+) => {
+  let headers = baseHeaders
+  if (sentAuthUser) {
+    headers = withHeader(headers, 'x-goog-authuser', sentAuthUser)
+  } else if (resetStaleAuthUser && onChannel && hasHeader(headers, 'x-goog-authuser')) {
+    headers = withHeader(headers, 'x-goog-authuser', '0')
+  }
+  if (sentPageId) {
+    headers = { ...headers, 'x-goog-pageid': sentPageId }
+  }
+  return headers
+}
+
 // an unknown id is answered as the account's own channel with no error (measured 2026-11-06)
-const selectsOther = (text: string, pageId: string) => {
+const selectionMismatch = (text: string, sentPageId?: string, sentAuthUser?: string): { dropPageId: boolean, dropAuthUser: boolean } => {
   let rows: AccountRow[]
   try {
     rows = accountRows(JSON.parse(text))
   } catch {
-    return false
+    return { dropPageId: false, dropAuthUser: false }
   }
-  return rows.length > 0 && !rows.some((row) => row.isSelected
-    && row.serviceEndpoint?.selectActiveIdentityEndpoint?.supportedTokens?.some((token) => token.pageIdToken?.pageId === pageId))
+  if (rows.length === 0) return { dropPageId: false, dropAuthUser: false }
+  const selected = rows.find((row) => row.isSelected)
+  if (!selected) return { dropPageId: sentPageId !== undefined, dropAuthUser: sentAuthUser !== undefined }
+  if (sentAuthUser) {
+    const selectedAccount = rowAuthUser(selected)
+    if (selectedAccount.known && selectedAccount.authUser !== sentAuthUser) {
+      return { dropPageId: sentPageId !== undefined, dropAuthUser: true }
+    }
+  }
+  const pageMatches = sentPageId === undefined || rowPageId(selected) === sentPageId
+  return { dropPageId: !pageMatches, dropAuthUser: false }
 }
 
 /**
  * The session lane: the FKN page's own fetch on its jar, with the playback registration sent to www.youtube.com. An
  * accounts_list answer that says `loggedOut` means the jar's session has ended, which `onSignedOut` hears.
  *
- * With `pageId`, the engine acts as that brand channel of the signed-in Google account: every InnerTube call and the
- * playback registration carry it as X-Goog-PageId, the one header youtube.com's own client sends for it. Alone the
- * header picks the channel of the InnerTube reads measured (accounts_list and browse, 2026-11-06); that it does the
- * same for writes is inferred from youtube.com sending it on them too. It acts as the channel only while `readChannel`
- * still names `pageId`, so a sign-out or a new pick in another tab stops it at once. accounts_list keeps the channel
- * honest: an answer that selects another row drops it, and a `loggedOut` answer to it, which is how YouTube answers a
- * page ID another Google login owns (measured 2026-11-06), drops it and asks once more without it, so only that second
- * answer can say the session ended.
+ * With `pageId` and/or `authUser`, the engine acts as that channel and Google multi-login session: every InnerTube call
+ * and playback registration carries `X-Goog-AuthUser` (when non-default) and `X-Goog-PageId` (for brand channels). It
+ * sends each header only while localStorage still names it, so a sign-out or a switch in another tab stops it at once.
+ * `accounts_list` keeps both honest: a selection mismatch drops stale ids, and a `loggedOut` answer drops the page ID
+ * first and retries, then drops a non-zero `authUser` and retries as `'0'` before declaring the whole jar signed out.
  */
-export const createSessionLane = (fetchThroughPage: PageFetch, onSignedOut: () => void, pageId?: string): Lane => {
+export const createSessionLane = (
+  fetchThroughPage: PageFetch,
+  onSignedOut: () => void,
+  pageId?: string,
+  authUser?: string,
+): Lane => {
+  const initialAuthUser = authUser && /^[1-9]\d*$/.test(authUser) ? authUser : undefined
   let channel = pageId
-  const drop = (sent: string) => {
+  let account = initialAuthUser
+  const dropChannel = (sent: string) => {
     channel = undefined
     forgetChannel(sent)
+  }
+  const dropAccount = (sent: string) => {
+    account = undefined
+    forgetAuthUser(sent)
   }
   const read = async (url: string, request: PageRequest, signal?: AbortSignal) => {
     const answer = await fetchThroughPage(url, request, signal)
     return { answer, text: url.startsWith(ACCOUNTS_LIST) ? new TextDecoder().decode(answer.body) : undefined }
   }
+  const formatOutbound = (request: LaneRequest, headers: Record<string, string>) =>
+    headers === request.headers ? request : { ...request, headers }
+
   return async (url, request, signal) => {
     const target = sessionTarget(url)
-    const sent = channel !== undefined && readChannel() === channel && asChannel(target) ? channel : undefined
+    const onChannel = asChannel(target)
+    const sentPageId = channel !== undefined && readChannel() === channel && onChannel ? channel : undefined
+    const sentAuthUser = account !== undefined && readAuthUser() === account && onChannel ? account : undefined
     const baseHeaders = isMetadataUrl(target) ? withInterfaceLanguage(request.headers) : request.headers
-    const outboundHeaders = sent ? { ...baseHeaders, 'x-goog-pageid': sent } : baseHeaders
-    const outbound = outboundHeaders === request.headers ? request : { ...request, headers: outboundHeaders }
-    let { answer, text } = await read(target, outbound, signal)
-    if (text !== undefined && sent) {
-      if (LOGGED_OUT.test(text)) {
-        drop(sent)
-        const retryRequest = baseHeaders === request.headers ? request : { ...request, headers: baseHeaders }
-        ;({ answer, text } = await read(target, retryRequest, signal))
-      } else if (selectsOther(text, sent)) {
-        drop(sent)
+    const resetStaleAuthUser = initialAuthUser !== undefined
+    const outboundHeaders = buildSessionHeaders(baseHeaders, onChannel, sentAuthUser, sentPageId, resetStaleAuthUser)
+    let { answer, text } = await read(target, formatOutbound(request, outboundHeaders), signal)
+    if (text !== undefined) {
+      let activeAuthUser = sentAuthUser
+      let activePageId = sentPageId
+      if (LOGGED_OUT.test(text) && activePageId) {
+        dropChannel(activePageId)
+        activePageId = undefined
+        const retryHeaders = buildSessionHeaders(baseHeaders, onChannel, activeAuthUser, undefined, resetStaleAuthUser)
+        ;({ answer, text } = await read(target, formatOutbound(request, retryHeaders), signal))
+      }
+      if (text !== undefined && LOGGED_OUT.test(text) && activeAuthUser) {
+        dropAccount(activeAuthUser)
+        activeAuthUser = undefined
+        const retryHeaders = buildSessionHeaders(baseHeaders, onChannel, undefined, undefined, resetStaleAuthUser)
+        ;({ answer, text } = await read(target, formatOutbound(request, retryHeaders), signal))
+      }
+      if (text !== undefined && LOGGED_OUT.test(text)) {
+        onSignedOut()
+      } else if (text !== undefined && (activePageId || activeAuthUser)) {
+        const mismatch = selectionMismatch(text, activePageId, activeAuthUser)
+        if (mismatch.dropAuthUser && activeAuthUser) dropAccount(activeAuthUser)
+        if (mismatch.dropPageId && activePageId) dropChannel(activePageId)
       }
     }
-    if (text !== undefined && LOGGED_OUT.test(text)) onSignedOut()
     return toResponse(answer)
   }
 }

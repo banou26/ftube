@@ -1,13 +1,13 @@
 import { css } from '@emotion/react'
-import { Check, CircleUser, LogOut } from 'lucide-react'
+import { Check, CircleUser, LogOut, UserPlus } from 'lucide-react'
 import { useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
 import type { SessionAccount } from '../session'
 
 import { useDocumentTitle } from '../app'
-import { atHandle, channelKey, useSession } from '../session'
-import { signIn, signOut, switchChannel } from '../sign-in'
+import { accountGroupLabel, atHandle, channelKey, groupAccounts, useSession } from '../session'
+import { addAccount, signIn, signOut, switchAccount } from '../sign-in'
 
 const style = css`
   max-width: 78rem;
@@ -66,6 +66,11 @@ const style = css`
     color: var(--text-secondary);
   }
 
+  .email {
+    font-size: 1.3rem;
+    color: var(--text-secondary);
+  }
+
   .section {
     margin-top: 3.2rem;
   }
@@ -77,7 +82,15 @@ const style = css`
     color: var(--text-primary);
   }
 
-  .row {
+  .group-heading {
+    margin: 1.6rem 0 0.8rem;
+    font-size: 1.3rem;
+    font-weight: 500;
+    color: var(--text-secondary);
+  }
+
+  .row,
+  .add-account {
     width: 100%;
     display: flex;
     align-items: center;
@@ -96,9 +109,11 @@ const style = css`
     transition: background 0.15s ease;
   }
 
-  .row:hover:not(:disabled) { background: var(--bg-hover); }
-  .row:disabled { cursor: default; }
-  .row.selected { cursor: default; }
+  .row:hover:not(:disabled),
+  .add-account:hover:not(:disabled) { background: var(--bg-hover); }
+  .row:disabled,
+  .add-account:disabled { cursor: default; opacity: 0.5; }
+  .row.selected { cursor: default; opacity: 1; }
 
   .row .avatar,
   .row .initial {
@@ -107,7 +122,8 @@ const style = css`
     font-size: 1.4rem;
   }
 
-  .row .label {
+  .row .label,
+  .add-account .label {
     flex: 1;
     min-width: 0;
     white-space: nowrap;
@@ -149,6 +165,12 @@ const style = css`
     color: var(--danger);
   }
 
+  .sign-out-note {
+    margin: 0.6rem 0 0;
+    font-size: 1.2rem;
+    color: var(--text-secondary);
+  }
+
   .signed-out {
     color: var(--text-secondary);
     font-size: 1.4rem;
@@ -180,12 +202,20 @@ export const AccountPage = () => {
   const [failed, setFailed] = useState<string>()
 
   const busy = signingOut || switching !== undefined
+  const currentAccount = accounts.find((account) => account.selected)
+  const groups = groupAccounts(accounts)
+  const multiGoogleAccount = groups.length > 1
 
   const onSwitch = (account: SessionAccount) => {
     if (busy) return
     setSwitching(channelKey(account))
     setFailed(undefined)
-    switchChannel(account.brandPageId)
+    switchAccount({ authUser: account.authUser, brandPageId: account.brandPageId })
+  }
+
+  const onAddAccount = () => {
+    if (busy) return
+    addAccount([...new Set(accounts.map((account) => account.authUser ?? '0'))])
   }
 
   const onSignOut = async () => {
@@ -218,6 +248,7 @@ export const AccountPage = () => {
         <div className='identity'>
           <div className='name'>{name ?? 'Signed in'}</div>
           {handle ? <div className='handle'>{atHandle(handle)}</div> : undefined}
+          {currentAccount?.email ? <div className='email'>{currentAccount.email}</div> : undefined}
         </div>
       </div>
 
@@ -232,11 +263,14 @@ export const AccountPage = () => {
         )
         : undefined}
 
-      {accounts.length > 1
-        ? (
-          <div className='section'>
-            <h2 className='section-heading'>Accounts</h2>
-            {accounts.map((account, index) => (
+      <div className='section'>
+        <h2 className='section-heading'>Accounts</h2>
+        {groups.map((group, groupIndex) => (
+          <div key={group.authUser ?? '0'}>
+            {multiGoogleAccount
+              ? <h3 className='group-heading'>{accountGroupLabel(group, groupIndex)}</h3>
+              : undefined}
+            {group.accounts.map((account, index) => (
               <button
                 key={channelKey(account)}
                 type='button'
@@ -257,14 +291,21 @@ export const AccountPage = () => {
               </button>
             ))}
           </div>
-        )
-        : undefined}
+        ))}
+        <button type='button' className='add-account' disabled={busy} onClick={onAddAccount}>
+          <UserPlus size={20} strokeWidth={1.5} />
+          <span className='label'>Add account</span>
+        </button>
+      </div>
 
       <div className='section'>
         <button type='button' className='row danger' disabled={busy} onClick={onSignOut}>
           <LogOut size={20} strokeWidth={1.5} />
           <span className='label'>{signingOut ? 'Signing out…' : 'Sign out'}</span>
         </button>
+        {multiGoogleAccount
+          ? <p className='sign-out-note'>Signs out of all Google accounts in this browser session.</p>
+          : undefined}
         {failed ? <p className='error'>{failed}</p> : undefined}
       </div>
     </main>

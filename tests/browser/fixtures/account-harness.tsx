@@ -8,13 +8,26 @@ import AccountPage from '../../../src/routes/account'
 import { BRAND_PAGE_ID, OTHER_PAGE_ID } from '../../unit/fixtures/accounts-list'
 
 export type Selected = 'own' | 'brand'
+export type MultiSelected = 'first-own' | 'first-brand' | 'second-own' | 'second-brand'
 
 // one Google account's channels, all named alike as two of the owner's were (measured 2026-11-06), told apart by handle
 const channels = (selected: Selected, brands: number): SessionAccount[] => [
   { name: 'Viewer', handle: '@viewer', selected: selected === 'own' || undefined, hasChannel: true },
-  { brandPageId: BRAND_PAGE_ID, name: 'Viewer', handle: '@viewer-brand', selected: selected === 'brand' || undefined, hasChannel: true },
+  ...(brands > 0 ? [{ brandPageId: BRAND_PAGE_ID, name: 'Viewer', handle: '@viewer-brand', selected: selected === 'brand' || undefined, hasChannel: true }] : []),
   ...(brands > 1 ? [{ brandPageId: OTHER_PAGE_ID, name: 'Viewer', handle: '@viewer-other', hasChannel: true }] : []),
 ]
+
+const multiAccounts = (selected: MultiSelected): SessionAccount[] => {
+  const first: SessionAccount[] = [
+    { email: 'first@example.com', name: 'Viewer', handle: '@viewer', selected: selected === 'first-own' || undefined, hasChannel: true },
+    { email: 'first@example.com', brandPageId: BRAND_PAGE_ID, name: 'Viewer', handle: '@viewer-brand', selected: selected === 'first-brand' || undefined, hasChannel: true },
+  ]
+  const second: SessionAccount[] = [
+    { authUser: '1', email: 'second@example.com', name: 'Second', handle: '@second', selected: selected === 'second-own' || undefined, hasChannel: true },
+    { authUser: '1', email: 'second@example.com', brandPageId: OTHER_PAGE_ID, name: 'Second Brand', handle: '@second-brand', selected: selected === 'second-brand' || undefined, hasChannel: true },
+  ]
+  return selected.startsWith('second-') ? [...second, ...first] : [...first, ...second]
+}
 
 // above the app the harness is mounted on, whose fixed guide would take its clicks
 const host = (name: string) => {
@@ -25,16 +38,7 @@ const host = (name: string) => {
   return element
 }
 
-// served by the dev server and imported from a spec: the account menu over fixed channels
-export const mountAccountMenu = (selected: Selected, brands = 1) => {
-  const accounts = channels(selected, brands)
-  const current = accounts.find((account) => account.selected)!
-  render(<AccountMenu name={current.name} handle={current.handle} accounts={accounts} />, host('menu'))
-}
-
-// the /account page against a fixed Session answer
-export const mountAccountPage = (selected: Selected, brands = 1) => {
-  const accounts = channels(selected, brands)
+const renderPageWithAccounts = (accounts: SessionAccount[]) => {
   const current = accounts.find((account) => account.selected)!
   const session = {
     signedIn: true,
@@ -42,6 +46,8 @@ export const mountAccountPage = (selected: Selected, brands = 1) => {
     avatar: null,
     handle: current.handle,
     accounts: accounts.map((account) => ({
+      authUser: account.authUser ?? null,
+      email: account.email ?? null,
       brandPageId: account.brandPageId ?? null,
       name: account.name,
       avatar: null,
@@ -59,4 +65,26 @@ export const mountAccountPage = (selected: Selected, brands = 1) => {
   // useSession reads only once the engine is up
   document.documentElement.dataset.engine = 'ready'
   render(<Provider value={client}><AccountPage /></Provider>, host('page'))
+}
+
+// served by the dev server and imported from a spec: the account menu over fixed channels
+export const mountAccountMenu = (selected: Selected, brands = 1) => {
+  const accounts = channels(selected, brands)
+  const current = accounts.find((account) => account.selected)!
+  render(<AccountMenu name={current.name} handle={current.handle} accounts={accounts} />, host('menu'))
+}
+
+// the /account page against a fixed Session answer
+export const mountAccountPage = (selected: Selected, brands = 1) => {
+  renderPageWithAccounts(channels(selected, brands))
+}
+
+export const mountMultiAccountMenu = (selected: MultiSelected) => {
+  const accounts = multiAccounts(selected)
+  const current = accounts.find((account) => account.selected)!
+  render(<AccountMenu name={current.name} handle={current.handle} accounts={accounts} />, host('menu'))
+}
+
+export const mountMultiAccountPage = (selected: MultiSelected) => {
+  renderPageWithAccounts(multiAccounts(selected))
 }

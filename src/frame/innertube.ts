@@ -8,7 +8,7 @@ import { Constants, Innertube, Platform, Player, Types, UniversalCache, Utils, Y
 import type { PlaybackFormat } from './protocol'
 
 import { INTERFACE_ACCEPT_LANGUAGE, INTERFACE_LANGUAGE } from '../engine/accept-language'
-import { readChannel } from '../engine/signed-in'
+import { readAuthUser, readAuthUserIndex, readChannel } from '../engine/signed-in'
 import { WEB_CLIENT_VERSION } from '../sources/youtube/client-version'
 import { engineAgent } from './agent'
 import { mintPoToken, recoverPoTokenSession, warmPoTokenSession } from './botguard'
@@ -147,7 +147,7 @@ export const catalogInnertube = keepOnSuccess(() => Innertube.create({
   retrieve_innertube_config: true,
   retrieve_player: false,
   visitor_data: readVisitorData(),
-  ...(authCookie && { cookie: authCookie }),
+  ...(authCookie && { cookie: authCookie, account_index: readAuthUserIndex() }),
 }).then((client) => {
   const context = client.session.context as unknown as InnertubeContext
   context.client.hl = INTERFACE_LANGUAGE
@@ -192,7 +192,7 @@ const innertube = keepOnSuccess(() => catalogInnertube().then((client) => {
     cache: playerCache,
     visitor_data: context.client.visitorData,
     user_agent: context.client.userAgent,
-    ...(authCookie && { cookie: authCookie }),
+    ...(authCookie && { cookie: authCookie, account_index: readAuthUserIndex() }),
   })
 }))
 
@@ -326,7 +326,7 @@ const trackingAnswer = async (
   client: Innertube,
   signatureTimestamp: () => Promise<number | undefined>,
 ) => {
-  if (!hasSessionCookie() || readChannel() === undefined) return raw
+  if (!hasSessionCookie() || (readChannel() === undefined && readAuthUser() === undefined)) return raw
   const { data } = await client.actions.execute('/player', {
     videoId,
     racyCheckOk: true,

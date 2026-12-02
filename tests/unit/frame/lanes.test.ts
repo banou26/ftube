@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import type { TransportRequest, TransportResponse } from '../../../src/engine/protocol'
 import type { DirectReport, Lane, LaneRequest } from '../../../src/frame/lanes'
 
-import { CHANNEL_KEY } from '../../../src/engine/signed-in'
+import { AUTH_USER_KEY, CHANNEL_KEY } from '../../../src/engine/signed-in'
 import { createCatalogLane, createSessionLane, createYoutubeFetch, DIRECT_SKIP_MS, laneOf, toResponse } from '../../../src/frame/lanes'
-import { accountsListAnswer, BRAND_PAGE_ID, OTHER_PAGE_ID, twoChannels } from '../fixtures/accounts-list'
+import { accountsListAnswer, BRAND_PAGE_ID, multiAccountsListAnswer, OTHER_PAGE_ID, twoChannels, twoGoogleAccounts } from '../fixtures/accounts-list'
 
 const SEARCH = 'https://www.youtube.com/youtubei/v1/search?prettyPrint=false&alt=json'
 const VISITOR = 'CgtWSVNJVE9SXzEyMyiA'
@@ -519,6 +519,105 @@ describe('the session lane, as a brand channel', () => {
     await listAccounts(lane)
     expect(pageIds()).toEqual([BRAND_PAGE_ID, undefined, undefined, undefined])
     expect(new URL(sent[2]!.url).host).toBe('www.youtube.com')
+  })
+})
+
+describe('the session lane, as another Google account (authuser > 0)', () => {
+  let store: Map<string, string>
+
+  beforeEach(() => {
+    store = new Map([[AUTH_USER_KEY, '1']])
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+      removeItem: (key: string) => void store.delete(key),
+    })
+  })
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  const listAccounts = (lane: Lane) => lane(ACCOUNTS_LIST, post())
+
+  it('sends X-Goog-AuthUser (plus X-Goog-PageId when a brand channel is chosen) on InnerTube and playback calls only', async () => {
+    store.set(CHANNEL_KEY, OTHER_PAGE_ID)
+    const { sent, fetchThroughPage } = fknPage({})
+    const lane = createSessionLane(fetchThroughPage, () => {}, OTHER_PAGE_ID, '1')
+    await lane(BROWSE, post())
+    await lane(PING, { method: 'POST', headers: {} })
+    await lane('https://www.youtube.com/watch?v=dQw4w9WgXcQ', { method: 'GET', headers: {} })
+    expect(sent[0]!.headers['x-goog-authuser']).toBe('1')
+    expect(sent[0]!.headers['x-goog-pageid']).toBe(OTHER_PAGE_ID)
+    expect(sent[1]!.headers['x-goog-authuser']).toBe('1')
+    expect(sent[1]!.headers['x-goog-pageid']).toBe(OTHER_PAGE_ID)
+    expect(sent[2]!.headers['x-goog-authuser']).toBeUndefined()
+    expect(sent[2]!.headers['x-goog-pageid']).toBeUndefined()
+  })
+
+  it('drops brand channel first on loggedOut, then drops authUser and retries as 0 before declaring signed out', async () => {
+    store.set(CHANNEL_KEY, BRAND_PAGE_ID)
+    const signedOut = vi.fn()
+    const ownPrimary = multiAccountsListAnswer(twoGoogleAccounts('first-own'))
+    const { sent, fetchThroughPage } = fknPage(LOGGED_OUT, LOGGED_OUT, ownPrimary)
+    const lane = createSessionLane(fetchThroughPage, signedOut, BRAND_PAGE_ID, '1')
+
+    expect(await (await listAccounts(lane)).json()).toEqual(ownPrimary)
+    expect(signedOut).not.toHaveBeenCalled()
+    expect(sent.map((entry) => [entry.headers['x-goog-authuser'], entry.headers['x-goog-pageid']])).toEqual([
+      ['1', BRAND_PAGE_ID],
+      ['1', undefined],
+      ['0', undefined],
+    ])
+    expect(store.has(CHANNEL_KEY)).toBe(false)
+    expect(store.has(AUTH_USER_KEY)).toBe(false)
+
+    await lane(BROWSE, post())
+    expect(sent[3]!.headers['x-goog-authuser']).toBe('0')
+  })
+
+  it('keeps authUser=1 when only the brand pageId fails loggedOut', async () => {
+    store.set(CHANNEL_KEY, BRAND_PAGE_ID)
+    const signedOut = vi.fn()
+    const secondOwn = multiAccountsListAnswer(twoGoogleAccounts('second-own'))
+    const { sent, fetchThroughPage } = fknPage(LOGGED_OUT, secondOwn)
+    const lane = createSessionLane(fetchThroughPage, signedOut, BRAND_PAGE_ID, '1')
+
+    expect(await (await listAccounts(lane)).json()).toEqual(secondOwn)
+    expect(signedOut).not.toHaveBeenCalled()
+    expect(store.has(CHANNEL_KEY)).toBe(false)
+    expect(store.get(AUTH_USER_KEY)).toBe('1')
+    expect(sent.map((entry) => [entry.headers['x-goog-authuser'], entry.headers['x-goog-pageid']])).toEqual([
+      ['1', BRAND_PAGE_ID],
+      ['1', undefined],
+    ])
+  })
+
+  it('declares signed out if retry as authuser 0 still answers loggedOut', async () => {
+    const signedOut = vi.fn()
+    const { sent, fetchThroughPage } = fknPage(LOGGED_OUT)
+    await listAccounts(createSessionLane(fetchThroughPage, signedOut, undefined, '1'))
+    expect(signedOut).toHaveBeenCalledOnce()
+    expect(sent.map((entry) => entry.headers['x-goog-authuser'])).toEqual(['1', '0'])
+    expect(store.has(AUTH_USER_KEY)).toBe(false)
+  })
+
+  it('drops stale authUser when accounts_list selects authuser=0, while preserving a pick from another tab', async () => {
+    store.set(CHANNEL_KEY, OTHER_PAGE_ID)
+    const { fetchThroughPage } = fknPage(multiAccountsListAnswer(twoGoogleAccounts('first-own')))
+    const lane = createSessionLane(fetchThroughPage, () => {}, OTHER_PAGE_ID, '1')
+    await listAccounts(lane)
+    expect(store.has(AUTH_USER_KEY)).toBe(false)
+    expect(store.has(CHANNEL_KEY)).toBe(false)
+
+    // Another tab updates storage mid-flight: must not overwrite newer pick
+    store.set(AUTH_USER_KEY, '2')
+    const pickedElsewhere: typeof fetchThroughPage = vi.fn(async (url, request) => {
+      store.set(AUTH_USER_KEY, '3')
+      return fetchThroughPage(url, request)
+    })
+    store.set(AUTH_USER_KEY, '1')
+    const second = createSessionLane(pickedElsewhere, () => {}, undefined, '1')
+    await listAccounts(second)
+    expect(store.get(AUTH_USER_KEY)).toBe('3')
   })
 })
 

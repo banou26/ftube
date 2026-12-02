@@ -6,7 +6,7 @@ import type { YoutubeClient } from '../../../../src/sources/youtube'
 
 import { createYoutubeSource } from '../../../../src/sources/youtube'
 import { CHANNEL_NOT_FOUND, CHANNEL_UNAVAILABLE, PLAYLIST_UNAVAILABLE, SOURCE_CURSOR_ARGUMENT, SOURCE_REPLAY } from '../../../../src/sources/types'
-import { accountsListAnswer, BRAND_PAGE_ID, twoChannels } from '../../fixtures/accounts-list'
+import { accountsListAnswer, BRAND_PAGE_ID, multiAccountsListAnswer, twoChannels, twoGoogleAccounts } from '../../fixtures/accounts-list'
 
 type FakeFeed = {
   videos: { video_id: string, title: { text: string } }[]
@@ -2289,6 +2289,38 @@ describe('youtube source', () => {
       ],
     })
     expect(client.payloads).toEqual([{ endpoint: '/account/accounts_list', args: { client: 'WEB', parse: true } }])
+  })
+
+  it('lists channels across multiple signed-in Google accounts with email and authUser', async () => {
+    const baseClient = createFakeClient()
+    const client = {
+      ...baseClient,
+      actions: {
+        ...baseClient.actions,
+        execute: async (endpoint: string, args: Record<string, unknown> | undefined) => ({
+          ...(await baseClient.actions.execute(endpoint, args)),
+          actions_memo: endpoint === '/account/accounts_list'
+            ? Parser.parseResponse(multiAccountsListAnswer(twoGoogleAccounts('second-own'))).actions_memo
+            : undefined,
+        }),
+      },
+    }
+    const source = createYoutubeSource({
+      fetch: globalThis.fetch,
+      createClient: async () => client as unknown as ReturnType<typeof createFakeClient>,
+      signedIn: () => true,
+    })
+    await expect(source.session()).resolves.toMatchObject({
+      signedIn: true,
+      name: 'Second',
+      handle: '@second',
+      accounts: [
+        { authUser: '1', email: 'second@example.com', brandPageId: undefined, handle: '@second', selected: true },
+        { authUser: '1', email: 'second@example.com', handle: '@second-brand' },
+        { email: 'first@example.com', handle: '@viewer' },
+        { email: 'first@example.com', brandPageId: BRAND_PAGE_ID, handle: '@viewer-brand' },
+      ],
+    })
   })
 
   // Nothing in the type system ties SOURCE_CURSOR_ARGUMENT's index to the real signature, so these cases pin the position

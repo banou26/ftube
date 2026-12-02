@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { CHANNEL_KEY, SIGNED_IN_KEY } from '../../src/engine/signed-in'
+import { AUTH_USER_KEY, CHANNEL_KEY, SIGNED_IN_KEY } from '../../src/engine/signed-in'
 import scramjetSignInStub from '../../public/__yt_scramjet__/signin.html?raw'
 import { BRAND_PAGE_ID } from './fixtures/accounts-list'
 
@@ -569,7 +569,8 @@ const installDom = () => {
         const walk = (node: FakeElement) => {
           for (const child of node.children) {
             if ((selector === 'iframe' && child.tagName === 'IFRAME')
-              || (selector === 'button' && child.tagName === 'BUTTON')) out.push(child)
+              || (selector === 'button' && child.tagName === 'BUTTON')
+              || (selector.startsWith('.') && child.className.split(/\s+/).includes(selector.slice(1)))) out.push(child)
             walk(child)
           }
         }
@@ -801,6 +802,108 @@ describe('switching channel', () => {
     switchChannel()
     expect(stored[CHANNEL_KEY]).toBeUndefined()
     expect(assign).toHaveBeenCalledWith('/')
+  })
+
+  it('switches across Google accounts (authUser + optional brandPageId) and clears authUser for primary account 0', async () => {
+    const { reload, assign, stored } = install(fakeLogin())
+    const tab = await import('../../src/sign-in')
+    vi.resetModules()
+    await import('../../src/sign-in')
+
+    tab.switchAccount({ authUser: '1', brandPageId: BRAND_PAGE_ID })
+    expect(stored[AUTH_USER_KEY]).toBe('1')
+    expect(stored[CHANNEL_KEY]).toBe(BRAND_PAGE_ID)
+    expect(assign).toHaveBeenCalledWith('/')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(reload).toHaveBeenCalledOnce()
+
+    tab.switchAccount({ authUser: undefined, brandPageId: undefined })
+    expect(stored[AUTH_USER_KEY]).toBeUndefined()
+    expect(stored[CHANNEL_KEY]).toBeUndefined()
+  })
+})
+
+describe('adding another Google account', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    calls.length = 0
+    clickReasons.length = 0
+    styleTags.length = 0
+    channels.clear()
+    showToast.mockClear()
+    resetIdentity.mockClear()
+    startPlatform.mockClear()
+    lib.attachFrame.mockReset()
+    lib.isLocatorUnsupported.mockReset().mockReturnValue(false)
+    lib.isPermissionDenied.mockReset().mockReturnValue(false)
+    lib.isLocatorDenied.mockReset().mockReturnValue(false)
+    lib.loaded = true
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('opens AddSession, ignores accounts.google.com, preserves existing authUser until YouTube returns, and auto-picks new account', async () => {
+    const login = fakeLogin()
+    login.page.avatar = true
+    const sessionStored: Record<string, string> = {}
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key: string) => sessionStored[key] ?? null,
+      setItem: (key: string, value: string) => { sessionStored[key] = value },
+      removeItem: (key: string) => { delete sessionStored[key] },
+    })
+    const { reload, stored, assign } = install(login)
+    stored[SIGNED_IN_KEY] = '1'
+    stored[AUTH_USER_KEY] = '0'
+    const { addAccount, consumePendingAddedAccount } = await import('../../src/sign-in')
+
+    addAccount(['0'])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(calls.some((call) => call.startsWith('goto https://accounts.google.com/AddSession'))).toBe(true)
+
+    login.emitDocument('https://accounts.google.com')
+    await poll(2)
+    expect(login.close).not.toHaveBeenCalled()
+    expect(reload).not.toHaveBeenCalled()
+
+    login.emitDocument('https://www.youtube.com')
+    await poll(1)
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    expect(stored[SIGNED_IN_KEY]).toBe('1')
+    expect(resetIdentity).toHaveBeenCalledOnce()
+    expect(sessionStored['yt-client:select-added-account']).toBe('["0"]')
+
+    const switched = consumePendingAddedAccount([
+      { authUser: undefined, brandPageId: undefined, selected: true },
+      { authUser: '1', brandPageId: BRAND_PAGE_ID, selected: false },
+      { authUser: '1', brandPageId: undefined, selected: false },
+    ])
+    expect(switched).toBe(true)
+    expect(stored[AUTH_USER_KEY]).toBe('1')
+    expect(stored[CHANNEL_KEY]).toBeUndefined()
+    expect(assign).toHaveBeenCalledWith('/')
+    expect(sessionStored['yt-client:select-added-account']).toBeUndefined()
+    expect(consumePendingAddedAccount([{ authUser: '1' }])).toBe(false)
+  })
+
+  it('uses an inline modal titled Add Google account in standalone PWA mode', async () => {
+    const inline = createFakeFrame()
+    inline.page.avatar = true
+    const { reload } = install(inline as unknown as Login)
+    const { body } = installDom()
+    vi.stubGlobal('navigator', { standalone: true })
+    const { addAccount } = await import('../../src/sign-in')
+
+    addAccount(['0'])
+    await vi.advanceTimersByTimeAsync(0)
+    const title = body.querySelectorAll('.yt-signin-title')[0]
+    expect(title?.textContent).toBe('Add Google account')
+    await poll(1)
+    await vi.advanceTimersByTimeAsync(300)
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
   })
 })
 

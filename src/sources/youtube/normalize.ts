@@ -305,13 +305,27 @@ type PlaylistDetails = {
 }
 
 type AccountItemNode = {
+  type?: string
   account_name?: Text
   account_photo?: Thumbnail[]
   channel_handle?: Text
   is_selected?: boolean
   has_channel?: boolean
-  // selectActiveIdentityEndpoint's: only a brand channel's row has a pageIdToken (measured 2026-11-06)
-  endpoint?: { payload?: { supportedTokens?: { pageIdToken?: { pageId?: string } }[] } }
+  // selectActiveIdentityEndpoint's: only a brand channel's row carries pageIdToken; accountSigninToken carries `?authuser=<N>` (measured 2026-11-06)
+  endpoint?: {
+    payload?: {
+      supportedTokens?: {
+        pageIdToken?: { pageId?: string }
+        accountSigninToken?: { signinUrl?: string }
+      }[]
+    }
+  }
+}
+
+type AccountItemSectionNode = {
+  type?: string
+  header?: { title?: Text } | null
+  contents?: unknown[]
 }
 
 type CommentViewNode = {
@@ -2461,16 +2475,69 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
   }
 }
 
-/** The channels of the signed-in Google account, from the AccountItem nodes of WEB's accounts_list. */
+const isAccountItemNode = (item: unknown): item is AccountItemNode => {
+  if (!item || typeof item !== 'object') return false
+  const node = item as AccountItemNode
+  if (node.type === 'AccountItem') return true
+  if (node.type !== undefined) return false
+  return 'account_name' in node || 'channel_handle' in node || 'is_selected' in node || 'has_channel' in node || 'endpoint' in node
+}
+
+const isAccountSectionNode = (item: unknown): item is AccountItemSectionNode =>
+  Boolean(item && typeof item === 'object' && ((item as AccountItemSectionNode).type === 'AccountItemSection' || Array.isArray((item as AccountItemSectionNode).contents)))
+
+const accountAuthUser = (row: AccountItemNode): string | undefined => {
+  const signinUrl = row.endpoint?.payload?.supportedTokens?.find(
+    (token) => typeof token.accountSigninToken?.signinUrl === 'string',
+  )?.accountSigninToken?.signinUrl
+  if (!signinUrl) return undefined
+  try {
+    const value = new URL(signinUrl, 'https://www.youtube.com').searchParams.get('authuser')
+    if (!value || !/^\d+$/.test(value)) return undefined
+    const parsed = Number(value)
+    return Number.isSafeInteger(parsed) && parsed > 0 ? String(parsed) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** The channels of the signed-in Google account(s), from WEB accounts_list `AccountItemSection` or flat `AccountItem` nodes. */
 export const normalizeSession = (input: unknown): SourceSession => {
-  const rows = Array.isArray(input) ? input as AccountItemNode[] : []
-  const account = rows.find((row) => row.is_selected === true) ?? rows[0]
+  const list = Array.isArray(input) ? input : []
+  const entries: { row: AccountItemNode, email?: string, authUser?: string }[] = []
+
+  if (list.some(isAccountSectionNode)) {
+    for (const entry of list) {
+      if (!isAccountSectionNode(entry) || !Array.isArray(entry.contents)) continue
+      const email = presentText(entry.header?.title)
+      const sectionRows = entry.contents.filter(isAccountItemNode)
+      const parsedAuthUsers = sectionRows.map(accountAuthUser)
+      const fallbackAuthUser = parsedAuthUsers.find((value) => value !== undefined)
+      sectionRows.forEach((row, index) => {
+        entries.push({
+          row,
+          ...(email ? { email } : {}),
+          ...((parsedAuthUsers[index] ?? fallbackAuthUser) ? { authUser: parsedAuthUsers[index] ?? fallbackAuthUser } : {}),
+        })
+      })
+    }
+  } else {
+    for (const item of list) {
+      if (!isAccountItemNode(item)) continue
+      const authUser = accountAuthUser(item)
+      entries.push({ row: item, ...(authUser ? { authUser } : {}) })
+    }
+  }
+
+  const active = entries.find((entry) => entry.row.is_selected === true) ?? entries[0]
   return {
     signedIn: true,
-    name: presentText(account?.account_name),
-    avatar: thumbnail(account?.account_photo, AVATAR_WIDTH),
-    handle: presentText(account?.channel_handle),
-    accounts: rows.map((row) => ({
+    name: presentText(active?.row.account_name),
+    avatar: thumbnail(active?.row.account_photo, AVATAR_WIDTH),
+    handle: presentText(active?.row.channel_handle),
+    accounts: entries.map(({ row, email, authUser }) => ({
+      ...(authUser ? { authUser } : {}),
+      ...(email ? { email } : {}),
       brandPageId: row.endpoint?.payload?.supportedTokens?.find((token) => token.pageIdToken?.pageId)?.pageIdToken?.pageId,
       name: presentText(row.account_name),
       avatar: thumbnail(row.account_photo, AVATAR_WIDTH),

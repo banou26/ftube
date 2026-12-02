@@ -47,6 +47,8 @@ const NOT_FETCHED_FROM_THE_PAGE: Record<string, string[]> = {
   'docs.fkn.dev': ['src/components/header.tsx'],
   // External Google My Activity links opened in a new tab by the user from Watch history controls, never fetched by the page
   'myactivity.google.com': ['src/routes/feed-history.tsx'],
+  // Opened only inside FKN's attached popup/inline window, never fetched directly by the page
+  'accounts.google.com': ['src/sign-in.ts'],
 }
 
 // Named by no code or fixture: the standard emoji in live chat messages (fonts.gstatic.com/s/e/notoemoji, read again
