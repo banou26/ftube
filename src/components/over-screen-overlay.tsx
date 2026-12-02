@@ -153,6 +153,10 @@ const overlayCss = css`
     animation-iteration-count: infinite;
   }
 
+  &[data-overlay-frozen='true'] .overlay-item {
+    animation-play-state: paused;
+  }
+
   .overlay-item.text-bubble {
     padding: 0.35em 0.7em;
     border-radius: 999px;
@@ -591,6 +595,12 @@ const buildItemFromRow = (
  * is skipped, one that loses its spot to a smaller player waits hidden for room, and one the caption covers waits hidden
  * in place.
  */
+type OverlayTimer = {
+  timer?: ReturnType<typeof setTimeout>
+  startedAt: number
+  remainingMs: number
+}
+
 export const OverScreenOverlay = (
   {
     settings,
@@ -599,6 +609,7 @@ export const OverScreenOverlay = (
     previewActive = false,
     contained = false,
     paused = false,
+    freeze = false,
     anchorToPlayer = false,
     broadcaster,
     mentionNames,
@@ -610,6 +621,7 @@ export const OverScreenOverlay = (
     previewActive?: boolean
     contained?: boolean
     paused?: boolean
+    freeze?: boolean
     anchorToPlayer?: boolean
     broadcaster?: OverScreenBroadcaster
     mentionNames?: readonly string[]
@@ -626,7 +638,7 @@ export const OverScreenOverlay = (
   const lastSpawnAtRef = useRef<number | undefined>(undefined)
   const lastCommandAtRef = useRef<number | undefined>(undefined)
   const lastEventSeqRef = useRef<number>(0)
-  const timersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map())
+  const timersRef = useRef<Map<number, OverlayTimer>>(new Map())
   const overlayRef = useRef<HTMLDivElement>(null)
   const itemElsRef = useRef<Map<number, HTMLDivElement>>(new Map())
   const placedRef = useRef<Map<number, OverlayPlacedRect>>(new Map())
@@ -642,6 +654,8 @@ export const OverScreenOverlay = (
   settingsRef.current = settings
   const pausedRef = useRef(paused)
   pausedRef.current = paused
+  const freezeRef = useRef(freeze)
+  freezeRef.current = freeze
   const broadcasterRef = useRef(stableBroadcaster)
   broadcasterRef.current = stableBroadcaster
   const mentionNamesRef = useRef(mentionNames)
@@ -662,7 +676,7 @@ export const OverScreenOverlay = (
   }
 
   const clearLiveItems = () => {
-    for (const timer of timersRef.current.values()) clearTimeout(timer)
+    for (const entry of timersRef.current.values()) clearTimeout(entry.timer)
     timersRef.current.clear()
     liveItemsRef.current = []
     setLiveItems([])
@@ -671,11 +685,33 @@ export const OverScreenOverlay = (
   const removeLiveItems = (drop: (entry: ActiveOverlayItem) => boolean) => {
     setTrackedLiveItems((current) => current.filter((entry) => {
       if (!drop(entry)) return true
-      clearTimeout(timersRef.current.get(entry.key))
+      clearTimeout(timersRef.current.get(entry.key)?.timer)
       timersRef.current.delete(entry.key)
       return false
     }))
   }
+
+  const scheduleRemoval = (key: number, delayMs: number) =>
+    setTimeout(() => removeLiveItems((entry) => entry.key === key), Math.max(0, delayMs))
+
+  useEffect(() => {
+    freezeRef.current = freeze
+    const now = Date.now()
+    if (freeze) {
+      for (const entry of timersRef.current.values()) {
+        if (!entry.timer) continue
+        clearTimeout(entry.timer)
+        entry.timer = undefined
+        entry.remainingMs = Math.max(0, entry.remainingMs - Math.max(0, now - entry.startedAt))
+      }
+      return
+    }
+    for (const [key, entry] of timersRef.current) {
+      if (entry.timer) continue
+      entry.startedAt = now
+      entry.timer = scheduleRemoval(key, entry.remainingMs)
+    }
+  }, [freeze])
 
   useEffect(() => {
     if (contained) return
@@ -754,7 +790,12 @@ export const OverScreenOverlay = (
         mentionNames: mentionNamesRef.current,
       }
       spawned.push(item)
-      timersRef.current.set(key, setTimeout(() => removeLiveItems((entry) => entry.key === key), item.durationMs))
+      const nowMs = Date.now()
+      timersRef.current.set(key, {
+        startedAt: nowMs,
+        remainingMs: item.durationMs,
+        timer: freezeRef.current ? undefined : scheduleRemoval(key, item.durationMs),
+      })
     }
 
     if (spawned.length > 0) setTrackedLiveItems((current) => [...current, ...spawned])
@@ -1101,6 +1142,7 @@ export const OverScreenOverlay = (
       data-over-screen-overlay='true'
       data-overlay-contained={contained ? 'true' : undefined}
       data-overlay-anchored={stageRect?.onPlayer ? 'true' : undefined}
+      data-overlay-frozen={freeze ? 'true' : undefined}
       data-overlay-source={source}
       data-text-animation={settings.textAnimation}
       data-emoji-animation={settings.emojiAnimation}

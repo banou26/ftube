@@ -485,3 +485,49 @@ test('does not filter timed comments when Live Chat mention, bot-reply, and word
   await expect(item).toHaveCount(1)
   await expect(item).toContainText('Absolute perfection!')
 })
+
+test('freezes timed comment animation and expiry timer while video playback is paused and resumes on play (APP-1266)', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window !== top) return
+    localStorage.setItem('yt-client:settings', JSON.stringify({ timedComments: true, playerMenuHidden: [] }))
+    localStorage.setItem('yt-client:over-screen-messages', JSON.stringify({
+      enabled: false,
+      textAnimation: 'scroll',
+      displayTimeMode: 'manual',
+      displayTimeSec: 2,
+      slowModeMs: 0,
+    }))
+  })
+
+  const player = await mountHarness(page, { videoId: 'video-1' })
+  const overlay = player.locator('[data-overlay-source="timed-comments"]')
+  await expect(overlay).toBeAttached()
+  await expect.poll(() => page.evaluate(() => window.__timedCommentsHarness?.requestedVideos() ?? [])).toEqual(['video-1'])
+
+  await page.evaluate(() => window.__timedCommentsHarness?.advanceTime(59.5))
+  await page.evaluate(() => window.__timedCommentsHarness?.advanceTime(60.2))
+  const item = overlay.locator('[data-overlay-item="timed-comment:c-shared-high:60"]')
+  await expect(item).toHaveCount(1)
+
+  await page.waitForTimeout(250)
+  await player.getByRole('button', { name: 'Pause', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => window.__timedCommentsHarness?.paused())).toBe(true)
+  await expect(overlay).toHaveAttribute('data-overlay-frozen', 'true')
+  await expect(item).toHaveCSS('animation-play-state', 'paused')
+
+  const pausedBox = await item.boundingBox()
+  expect(pausedBox).not.toBeNull()
+
+  // Wait past the full 2s display duration while paused: the item must stay mounted and motionless.
+  await page.waitForTimeout(2300)
+  await expect(item).toHaveCount(1)
+  const stillPausedBox = await item.boundingBox()
+  expect(stillPausedBox).not.toBeNull()
+  expect(Math.abs(stillPausedBox!.x - pausedBox!.x)).toBeLessThanOrEqual(1)
+
+  // Resuming playback unfreezes the animation and lets the remaining timer expire the item.
+  await player.getByRole('button', { name: 'Play', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => window.__timedCommentsHarness?.paused())).toBe(false)
+  await expect(item).toHaveCSS('animation-play-state', 'running')
+  await expect(item).toHaveCount(0, { timeout: 4000 })
+})

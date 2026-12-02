@@ -75,6 +75,7 @@ export const TimedCommentsOverlay = ({
   const [overlayEvent, setOverlayEvent] = useState<OverlayChatEvent | undefined>(undefined)
   const [announcement, setAnnouncement] = useState<{ seq: number, text: string } | undefined>(undefined)
   const [resetSeq, setResetSeq] = useState(0)
+  const [videoPaused, setVideoPaused] = useState(() => video.paused)
 
   const resetOverlay = (initialTime?: number) => {
     clockRef.current = createTimedCommentClockState(initialTime)
@@ -84,11 +85,15 @@ export const TimedCommentsOverlay = ({
   }
 
   useEffect(() => {
+    setVideoPaused(video.paused)
     if (!active) {
       resetOverlay(undefined)
       return
     }
     resetOverlay(Number.isFinite(video.currentTime) ? video.currentTime : 0)
+
+    const onPause = () => setVideoPaused(true)
+    const onPlay = () => setVideoPaused(false)
 
     const onSeeking = () => {
       clockRef.current = beginTimedCommentSeek(clockRef.current, video.currentTime)
@@ -133,10 +138,16 @@ export const TimedCommentsOverlay = ({
     video.addEventListener('seeking', onSeeking)
     video.addEventListener('seeked', onSeeked)
     video.addEventListener('timeupdate', onTimeUpdate)
+    video.addEventListener('pause', onPause)
+    video.addEventListener('play', onPlay)
+    video.addEventListener('playing', onPlay)
     return () => {
       video.removeEventListener('seeking', onSeeking)
       video.removeEventListener('seeked', onSeeked)
       video.removeEventListener('timeupdate', onTimeUpdate)
+      video.removeEventListener('pause', onPause)
+      video.removeEventListener('play', onPlay)
+      video.removeEventListener('playing', onPlay)
     }
   }, [active, video, videoId])
 
@@ -156,6 +167,7 @@ export const TimedCommentsOverlay = ({
         event={overlayEvent}
         resetSeq={resetSeq}
         contained
+        freeze={videoPaused}
         source='timed-comments'
       />
       {active

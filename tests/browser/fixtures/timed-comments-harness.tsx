@@ -163,10 +163,13 @@ const Harness = ({
     el.play = async () => {
       clockStateRef.current.paused = false
       setPaused(false)
+      el.dispatchEvent(new Event('play'))
+      el.dispatchEvent(new Event('playing'))
     }
     el.pause = () => {
       clockStateRef.current.paused = true
       setPaused(true)
+      el.dispatchEvent(new Event('pause'))
     }
     setVideo(el)
   }, [])
