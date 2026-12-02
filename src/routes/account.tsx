@@ -59,16 +59,19 @@ const style = css`
   .name {
     font-size: 1.8rem;
     color: var(--text-primary);
+    overflow-wrap: anywhere;
   }
 
   .handle {
     font-size: 1.4rem;
     color: var(--text-secondary);
+    overflow-wrap: anywhere;
   }
 
   .email {
     font-size: 1.3rem;
     color: var(--text-secondary);
+    overflow-wrap: anywhere;
   }
 
   .section {
@@ -87,6 +90,7 @@ const style = css`
     font-size: 1.3rem;
     font-weight: 500;
     color: var(--text-secondary);
+    overflow-wrap: anywhere;
   }
 
   .row,
@@ -265,14 +269,14 @@ export const AccountPage = () => {
 
       <div className='section'>
         <h2 className='section-heading'>Accounts</h2>
-        {groups.map((group, groupIndex) => (
+        {groups.map((group) => (
           <div key={group.authUser ?? '0'}>
             {multiGoogleAccount
-              ? <h3 className='group-heading'>{accountGroupLabel(group, groupIndex)}</h3>
+              ? <h3 className='group-heading'>{accountGroupLabel(group)}</h3>
               : undefined}
             {group.accounts.map((account, index) => (
               <button
-                key={channelKey(account)}
+                key={`${channelKey(account)}:${index}`}
                 type='button'
                 className={`row ${account.selected ? 'selected' : ''}`}
                 disabled={busy || account.selected}

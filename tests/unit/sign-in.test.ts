@@ -804,7 +804,13 @@ describe('switching channel', () => {
     expect(assign).toHaveBeenCalledWith('/')
   })
 
-  it('switches across Google accounts (authUser + optional brandPageId) and clears authUser for primary account 0', async () => {
+  it('switches across Google accounts (authUser + optional brandPageId) and clears authUser and stale pending marker', async () => {
+    const sessionStored: Record<string, string> = { 'yt-client:select-added-account': '["0"]' }
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key: string) => sessionStored[key] ?? null,
+      setItem: (key: string, value: string) => { sessionStored[key] = value },
+      removeItem: (key: string) => { delete sessionStored[key] },
+    })
     const { reload, assign, stored } = install(fakeLogin())
     const tab = await import('../../src/sign-in')
     vi.resetModules()
@@ -813,6 +819,7 @@ describe('switching channel', () => {
     tab.switchAccount({ authUser: '1', brandPageId: BRAND_PAGE_ID })
     expect(stored[AUTH_USER_KEY]).toBe('1')
     expect(stored[CHANNEL_KEY]).toBe(BRAND_PAGE_ID)
+    expect(sessionStored['yt-client:select-added-account']).toBeUndefined()
     expect(assign).toHaveBeenCalledWith('/')
     await vi.advanceTimersByTimeAsync(0)
     expect(reload).toHaveBeenCalledOnce()

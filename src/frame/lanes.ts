@@ -4,7 +4,7 @@ import type { TransportRequest, TransportResponse } from '../engine/protocol'
 import type { ExtEgressFetch } from './egress-ports'
 
 import { withInterfaceLanguage, withLanguage } from '../engine/accept-language'
-import { forgetAuthUser, forgetChannel, readAuthUser, readChannel } from '../engine/signed-in'
+import { forgetAuthUser, forgetChannel, normalizeAuthUser, readAuthUser, readChannel } from '../engine/signed-in'
 
 export type DirectReport = (typeof DIRECT_STATES)[number]
 
@@ -249,15 +249,16 @@ const accountRows = (value: unknown): AccountRow[] => {
   return Object.entries(value).flatMap(([key, child]) => key === 'accountItem' ? [child as AccountRow] : accountRows(child))
 }
 
-const parseAuthUserToken = (signinUrl?: string): string | undefined => {
-  if (!signinUrl) return undefined
+const parseAuthUserToken = (signinUrl?: string): { known: boolean, authUser?: string } => {
+  if (!signinUrl) return { known: false }
   try {
     const value = new URL(signinUrl, YOUTUBE_ORIGIN).searchParams.get('authuser')
-    if (!value || !/^\d+$/.test(value)) return undefined
+    if (!value || !/^\d+$/.test(value)) return { known: false }
     const parsed = Number(value)
-    return Number.isSafeInteger(parsed) && parsed > 0 ? String(parsed) : undefined
+    if (!Number.isSafeInteger(parsed)) return { known: false }
+    return { known: true, authUser: parsed > 0 ? String(parsed) : undefined }
   } catch {
-    return undefined
+    return { known: false }
   }
 }
 
@@ -265,7 +266,7 @@ const rowAuthUser = (row: AccountRow): { known: boolean, authUser?: string } => 
   const signinUrl = row.serviceEndpoint?.selectActiveIdentityEndpoint?.supportedTokens?.find(
     (token) => typeof token.accountSigninToken?.signinUrl === 'string',
   )?.accountSigninToken?.signinUrl
-  return signinUrl === undefined ? { known: false } : { known: true, authUser: parseAuthUserToken(signinUrl) }
+  return parseAuthUserToken(signinUrl)
 }
 
 const rowPageId = (row: AccountRow): string | undefined =>
@@ -300,7 +301,7 @@ const buildSessionHeaders = (
     headers = withHeader(headers, 'x-goog-authuser', '0')
   }
   if (sentPageId) {
-    headers = { ...headers, 'x-goog-pageid': sentPageId }
+    headers = withHeader(headers, 'x-goog-pageid', sentPageId)
   }
   return headers
 }
@@ -342,7 +343,7 @@ export const createSessionLane = (
   pageId?: string,
   authUser?: string,
 ): Lane => {
-  const initialAuthUser = authUser && /^[1-9]\d*$/.test(authUser) ? authUser : undefined
+  const initialAuthUser = normalizeAuthUser(authUser)
   let channel = pageId
   let account = initialAuthUser
   const dropChannel = (sent: string) => {

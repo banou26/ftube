@@ -54,10 +54,10 @@ export const groupAccounts = (accounts: SessionAccount[]): AccountGroup[] => {
 }
 
 /** Fallback section label for a Google account group when `accounts_list` omitted an email header. */
-export const accountGroupLabel = (group: Pick<AccountGroup, 'authUser' | 'email'>, index: number): string => {
+export const accountGroupLabel = (group: Pick<AccountGroup, 'authUser' | 'email'>): string => {
   if (group.email) return group.email
   const parsed = group.authUser ? Number(group.authUser) : 0
-  return parsed > 0 ? `Google account ${parsed + 1}` : index === 0 ? 'Primary Google account' : `Google account ${index + 1}`
+  return Number.isSafeInteger(parsed) && parsed > 0 ? `Google account ${parsed + 1}` : 'Primary Google account'
 }
 
 /** A channel handle as youtube.com shows it, with the leading @ added when the answer left it out. */

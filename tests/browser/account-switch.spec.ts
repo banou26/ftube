@@ -20,14 +20,14 @@ const mount = async (page: Page, which: 'menu' | 'page', selected: Selected, bra
   return page.locator(`[data-account-harness="${which}"]`)
 }
 
-const mountMulti = async (page: Page, which: 'menu' | 'page', selected: MultiSelected) => {
+const mountMulti = async (page: Page, which: 'menu' | 'page', selected: MultiSelected, options?: { emails?: boolean }) => {
   await page.goto('/privacy')
-  await page.evaluate(async ([which, selected]) => {
+  await page.evaluate(async ([which, selected, options]) => {
     const harness = '/tests/browser/fixtures/account-harness.tsx'
     const { mountMultiAccountMenu, mountMultiAccountPage } = await import(harness) as typeof import('./fixtures/account-harness')
-    if (which === 'menu') mountMultiAccountMenu(selected)
-    else mountMultiAccountPage(selected)
-  }, [which, selected] as const)
+    if (which === 'menu') mountMultiAccountMenu(selected, options)
+    else mountMultiAccountPage(selected, options)
+  }, [which, selected, options] as const)
   return page.locator(`[data-account-harness="${which}"]`)
 }
 
@@ -177,4 +177,7 @@ test('switching to another Google account brand channel stores both authUser and
   await expect.poll(() => home.length).toBe(2)
   expect(await storedAuthUser(page)).toBeNull()
   expect(await storedChannel(page)).toBeNull()
+
+  const fallbackHarness = await mountMulti(page, 'page', 'second-own', { emails: false })
+  await expect(fallbackHarness.locator('.group-heading')).toHaveText(['Google account 2', 'Primary Google account'])
 })

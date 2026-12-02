@@ -17,14 +17,14 @@ const channels = (selected: Selected, brands: number): SessionAccount[] => [
   ...(brands > 1 ? [{ brandPageId: OTHER_PAGE_ID, name: 'Viewer', handle: '@viewer-other', hasChannel: true }] : []),
 ]
 
-const multiAccounts = (selected: MultiSelected): SessionAccount[] => {
+const multiAccounts = (selected: MultiSelected, { emails = true } = {}): SessionAccount[] => {
   const first: SessionAccount[] = [
-    { email: 'first@example.com', name: 'Viewer', handle: '@viewer', selected: selected === 'first-own' || undefined, hasChannel: true },
-    { email: 'first@example.com', brandPageId: BRAND_PAGE_ID, name: 'Viewer', handle: '@viewer-brand', selected: selected === 'first-brand' || undefined, hasChannel: true },
+    { ...(emails ? { email: 'first@example.com' } : {}), name: 'Viewer', handle: '@viewer', selected: selected === 'first-own' || undefined, hasChannel: true },
+    { ...(emails ? { email: 'first@example.com' } : {}), brandPageId: BRAND_PAGE_ID, name: 'Viewer', handle: '@viewer-brand', selected: selected === 'first-brand' || undefined, hasChannel: true },
   ]
   const second: SessionAccount[] = [
-    { authUser: '1', email: 'second@example.com', name: 'Second', handle: '@second', selected: selected === 'second-own' || undefined, hasChannel: true },
-    { authUser: '1', email: 'second@example.com', brandPageId: OTHER_PAGE_ID, name: 'Second Brand', handle: '@second-brand', selected: selected === 'second-brand' || undefined, hasChannel: true },
+    { authUser: '1', ...(emails ? { email: 'second@example.com' } : {}), name: 'Second', handle: '@second', selected: selected === 'second-own' || undefined, hasChannel: true },
+    { authUser: '1', ...(emails ? { email: 'second@example.com' } : {}), brandPageId: OTHER_PAGE_ID, name: 'Second Brand', handle: '@second-brand', selected: selected === 'second-brand' || undefined, hasChannel: true },
   ]
   return selected.startsWith('second-') ? [...second, ...first] : [...first, ...second]
 }
@@ -79,12 +79,12 @@ export const mountAccountPage = (selected: Selected, brands = 1) => {
   renderPageWithAccounts(channels(selected, brands))
 }
 
-export const mountMultiAccountMenu = (selected: MultiSelected) => {
-  const accounts = multiAccounts(selected)
+export const mountMultiAccountMenu = (selected: MultiSelected, options?: { emails?: boolean }) => {
+  const accounts = multiAccounts(selected, options)
   const current = accounts.find((account) => account.selected)!
   render(<AccountMenu name={current.name} handle={current.handle} accounts={accounts} />, host('menu'))
 }
 
-export const mountMultiAccountPage = (selected: MultiSelected) => {
-  renderPageWithAccounts(multiAccounts(selected))
+export const mountMultiAccountPage = (selected: MultiSelected, options?: { emails?: boolean }) => {
+  renderPageWithAccounts(multiAccounts(selected, options))
 }

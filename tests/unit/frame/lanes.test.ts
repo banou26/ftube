@@ -619,6 +619,42 @@ describe('the session lane, as another Google account (authuser > 0)', () => {
     await listAccounts(second)
     expect(store.get(AUTH_USER_KEY)).toBe('3')
   })
+
+  it('keeps authUser=1 when accounts_list selected row omits the authuser query param', async () => {
+    const withoutParam = {
+      actions: [{
+        getMultiPageMenuAction: {
+          menu: {
+            multiPageMenuRenderer: {
+              sections: [{
+                accountSectionListRenderer: {
+                  contents: [{
+                    accountItemSectionRenderer: {
+                      contents: [{
+                        accountItem: {
+                          isSelected: true,
+                          serviceEndpoint: {
+                            selectActiveIdentityEndpoint: {
+                              supportedTokens: [{ accountSigninToken: { signinUrl: '/signin?next=%2F' } }],
+                            },
+                          },
+                        },
+                      }],
+                    },
+                  }],
+                },
+              }],
+            },
+          },
+        },
+      }],
+    }
+    const { sent, fetchThroughPage } = fknPage(withoutParam)
+    const lane = createSessionLane(fetchThroughPage, () => {}, undefined, '1')
+    await lane(ACCOUNTS_LIST, { method: 'POST', headers: { 'X-Goog-PageId': BRAND_PAGE_ID, 'X-Goog-AuthUser': '1' } })
+    expect(store.get(AUTH_USER_KEY)).toBe('1')
+    expect(sent[0]!.headers['x-goog-authuser']).toBe('1')
+  })
 })
 
 describe('a lane answer as a Response', () => {

@@ -23,7 +23,7 @@ export const AUTH_USER_KEY = 'yt-client:authuser'
 
 const PAGE_ID = /^\d+$/
 
-const normalizeAuthUser = (value?: string | null): string | undefined => {
+export const normalizeAuthUser = (value?: string | null): string | undefined => {
   if (!value || !PAGE_ID.test(value)) return undefined
   const parsed = Number(value)
   return Number.isSafeInteger(parsed) && parsed > 0 ? String(parsed) : undefined

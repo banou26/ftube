@@ -99,6 +99,13 @@ const sessionSync = createSessionSync<TabMessage>({
   },
 })
 
+const clearPendingAddedAccounts = () => {
+  if (typeof sessionStorage === 'undefined') return
+  try {
+    sessionStorage.removeItem(PENDING_ADDED_ACCOUNT_KEY)
+  } catch {}
+}
+
 const writePendingAddedAccounts = (knownAuthUsers: string[]) => {
   if (knownAuthUsers.length === 0 || typeof sessionStorage === 'undefined') return
   try {
@@ -109,6 +116,7 @@ const writePendingAddedAccounts = (knownAuthUsers: string[]) => {
 const finishSignIn = async () => {
   if (finishing) return
   finishing = true
+  clearPendingAddedAccounts()
   markSignedIn()
   clearUndo()
   await startEngine().then((engine) => engine.resetIdentity()).catch(() => {})
@@ -476,6 +484,7 @@ export const addAccount = (knownAuthUsers: string[] = []) => {
  * (`brandPageId`, or undefined for that login's own channel), then reloads every tab.
  */
 export const switchAccount = ({ authUser, brandPageId }: { authUser?: string, brandPageId?: string } = {}) => {
+  clearPendingAddedAccounts()
   storeAuthUser(authUser)
   storeChannel(brandPageId)
   clearSeenSubscriptions()
@@ -544,6 +553,7 @@ export const signOut = async () => {
   const authUser = readAuthUser()
   const channel = readChannel()
   // cleared first, so an engine started meanwhile attaches its page on a jar of its own
+  clearPendingAddedAccounts()
   clearSignedIn()
   clearSeenSubscriptions()
   clearDismissedNotifications()

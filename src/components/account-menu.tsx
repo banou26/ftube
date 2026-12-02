@@ -50,7 +50,7 @@ const style = css`
     top: calc(100% + 0.8rem);
     right: 0;
     min-width: 26rem;
-    max-width: 32rem;
+    max-width: min(32rem, calc(100vw - 1.6rem));
     max-height: calc(100dvh - var(--header-height) - var(--fkn-inset-top, 0px) - 1.6rem);
     overflow-y: auto;
     padding: 0.8rem 0;
@@ -247,7 +247,7 @@ export const AccountMenu = (
   const busy = signingOut || switching !== undefined
   const currentAccount = accounts.find((account) => account.selected)
   const allGroups = groupAccounts(accounts)
-  const groupLabels = new Map(allGroups.map((group, index) => [group.authUser ?? '0', accountGroupLabel(group, index)]))
+  const groupLabels = new Map(allGroups.map((group) => [group.authUser ?? '0', accountGroupLabel(group)]))
   const multiGoogleAccount = allGroups.length > 1
   const switchable = accounts.filter((account) => !account.selected)
   const switchableGroups = groupAccounts(switchable)
@@ -315,7 +315,7 @@ export const AccountMenu = (
                         : undefined}
                       {group.accounts.map((account, index) => (
                         <button
-                          key={channelKey(account)}
+                          key={`${channelKey(account)}:${index}`}
                           type='button'
                           className='row'
                           role='menuitem'
