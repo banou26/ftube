@@ -51,7 +51,7 @@ test('loads YouTube notification and privacy settings when signed in, saves togg
     ;(window as unknown as { __accountSettingsHarness: { setFailNext: (value: boolean) => void } }).__accountSettingsHarness.setFailNext(true)
   })
   await privSubsToggle.click()
-  await expect(page.getByRole('status')).toContainText('Upstream rejected setting update')
+  await expect(page.locator('.toast', { hasText: 'Upstream rejected setting update' })).toBeVisible()
   await expect(privSubsToggle).toBeChecked()
 
   // Settings search discovers both YouTube notification and privacy items
