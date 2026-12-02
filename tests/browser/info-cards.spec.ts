@@ -14,6 +14,13 @@ const VIDEO_ID = 'kJQP7kiw5Fk'
 const FIRST = 'Listen to Luis\' new single'
 const SECOND = 'Becky G - Glitch | Official Live Performance'
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window !== top || localStorage.getItem('yt-client:settings')) return
+    localStorage.setItem('yt-client:settings', JSON.stringify({ annotations: true }))
+  })
+})
+
 const video = (page: Page) => page.locator('[data-player-root] video')
 
 const currentTime = (page: Page) => video(page).evaluate(element => (element as HTMLVideoElement).currentTime)

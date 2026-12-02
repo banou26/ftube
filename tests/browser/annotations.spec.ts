@@ -21,13 +21,40 @@ test('toggles Annotations in Player settings and /settings to show or hide cards
   const endScreenTile = harness.getByRole('link', { name: 'Recommended end screen video, video', exact: true })
   const hideEndScreen = harness.getByRole('button', { name: 'Hide endscreen cards', exact: true })
 
+  // Annotations and the gear-menu shortcut are off/hidden by default
+  await expect(showCards).toHaveCount(0)
+  await expect(endScreenTile).toHaveCount(0)
+  await expect(hideEndScreen).toHaveCount(0)
+  await harness.getByRole('button', { name: 'Settings', exact: true }).click()
+  const menu = page.getByRole('menu', { name: 'Player settings' })
+  const annotationsRow = menu.getByRole('menuitemcheckbox', { name: /^Annotations/ })
+  await expect(annotationsRow).toHaveCount(0)
+
+  // Enable Annotations in /settings and unhide it in Player settings gear menu
+  await page.goto('/settings')
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Playback and performance', exact: true }).click()
+  const settingsToggle = page.getByRole('checkbox', { name: 'Annotations', exact: true })
+  await expect(settingsToggle).not.toBeChecked()
+  await settingsToggle.check()
+  await expect(settingsToggle).toBeChecked()
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') || '{}').annotations)).toBe(true)
+
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Customization', exact: true }).click()
+  await page.getByRole('tab', { name: 'Player', exact: true }).click()
+  const playerCustomization = page.getByRole('region', { name: 'Player customization' })
+  await playerCustomization.getByRole('checkbox', { name: 'Show Annotations in settings menu' }).check()
+
+  await page.goto('/privacy')
+  await page.evaluate(async (path) => {
+    const harnessMod = await import(path) as typeof import('./fixtures/annotations-harness')
+    harnessMod.mountAnnotationsHarness()
+  }, '/tests/browser/fixtures/annotations-harness.tsx')
+
   await expect(showCards).toBeVisible()
   await expect(endScreenTile).toBeVisible()
   await expect(hideEndScreen).toBeVisible()
 
   await harness.getByRole('button', { name: 'Settings', exact: true }).click()
-  const menu = page.getByRole('menu', { name: 'Player settings' })
-  const annotationsRow = menu.getByRole('menuitemcheckbox', { name: /^Annotations/ })
   await expect(annotationsRow).toHaveAttribute('aria-checked', 'true')
   await expect(annotationsRow).toHaveText('AnnotationsOn')
 
@@ -52,7 +79,6 @@ test('toggles Annotations in Player settings and /settings to show or hide cards
 
   await page.goto('/settings')
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Playback and performance', exact: true }).click()
-  const settingsToggle = page.getByRole('checkbox', { name: 'Annotations', exact: true })
   await expect(settingsToggle).not.toBeChecked()
   await settingsToggle.check()
   await expect(settingsToggle).toBeChecked()

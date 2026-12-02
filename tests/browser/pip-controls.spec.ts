@@ -769,11 +769,16 @@ test('Standard video in Document PiP and Miniplayer aligns with PlayerControls, 
   await expect(pipContextMenu).toHaveCount(0)
   await expect(pipFrame.locator('.pip-stage')).toBeVisible()
 
-  // Settings menu opens cleanly inside 560x315 Document PiP with Picture in picture synced On; Escape closes menu without exiting PiP.
+  // Settings menu hides Picture in picture by default, and unhiding it shows synced On state inside 560x315 Document PiP; Escape closes menu without exiting PiP.
   await pipFrame.locator('[data-player-root]').hover()
   await pipFrame.getByRole('button', { name: 'Settings', exact: true }).click()
   const pipMenu = pipFrame.getByRole('menu', { name: 'Player settings', exact: true })
   await expect(pipMenu).toBeVisible()
+  await expect(pipMenu.getByRole('menuitemcheckbox', { name: /Picture in picture/ })).toHaveCount(0)
+  await page.evaluate(async (path) => {
+    const settingsMod = await import(path) as typeof import('../../src/settings')
+    settingsMod.updateSettings({ playerMenuHidden: [] })
+  }, '/src/settings.ts')
   await expect(pipMenu.getByRole('menuitemcheckbox', { name: /Picture in picture/ })).toHaveAttribute('aria-checked', 'true')
   const pipMenuMetrics = await pipMenu.evaluate((el) => {
     const r = el.getBoundingClientRect()
@@ -1016,6 +1021,11 @@ test('falls back to native Video PiP with MediaSession handlers when Document Pi
 test('hides Picture in picture toggle on Watch, Miniplayer, and Shorts only when neither Document PiP nor native PiP is supported', async ({ page }) => {
   test.setTimeout(120_000)
   await page.addInitScript(installNativePipMock, false)
+  await page.addInitScript(() => {
+    if (window === top && !localStorage.getItem('yt-client:settings')) {
+      localStorage.setItem('yt-client:settings', JSON.stringify({ playerMenuHidden: [] }))
+    }
+  })
   await setupOfflineApp(page)
   await page.setViewportSize({ width: 1280, height: 800 })
 

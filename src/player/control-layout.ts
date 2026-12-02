@@ -137,8 +137,13 @@ export const coercePlayerBarLayout = (value: unknown): PlayerBarLayout => {
   return { left, right, hidden }
 }
 
-/** Normalizes stored hidden menu item IDs, discarding unknown or duplicate entries. */
-export const coercePlayerMenuHidden = (value: unknown): PlayerSettingsMenuItemId[] => {
+/** Default hidden entries inside the player settings popup menu. */
+export const DEFAULT_PLAYER_MENU_HIDDEN: readonly PlayerSettingsMenuItemId[] = ['annotations', 'timedComments', 'pip']
+
+/** Returns a fresh mutable clone of `DEFAULT_PLAYER_MENU_HIDDEN`. */
+export const cloneDefaultPlayerMenuHidden = (): PlayerSettingsMenuItemId[] => [...DEFAULT_PLAYER_MENU_HIDDEN]
+
+const dedupeMenuItemIds = (value: unknown): PlayerSettingsMenuItemId[] => {
   if (!Array.isArray(value)) return []
   const seen = new Set<PlayerSettingsMenuItemId>()
   const next: PlayerSettingsMenuItemId[] = []
@@ -150,6 +155,10 @@ export const coercePlayerMenuHidden = (value: unknown): PlayerSettingsMenuItemId
   return next
 }
 
+/** Normalizes stored hidden menu item IDs, discarding unknown or duplicate entries and defaulting non-arrays. */
+export const coercePlayerMenuHidden = (value: unknown): PlayerSettingsMenuItemId[] =>
+  Array.isArray(value) ? dedupeMenuItemIds(value) : cloneDefaultPlayerMenuHidden()
+
 /** Default order of the player settings popup menu entries, the order of `PLAYER_SETTINGS_MENU_ITEMS`. */
 export const DEFAULT_PLAYER_MENU_ORDER: readonly PlayerSettingsMenuItemId[] = MENU_ITEM_IDS
 
@@ -158,7 +167,7 @@ export const DEFAULT_PLAYER_MENU_ORDER: readonly PlayerSettingsMenuItemId[] = ME
  * missing ones are appended in default order.
  */
 export const coercePlayerMenuOrder = (value: unknown): PlayerSettingsMenuItemId[] => {
-  const order = coercePlayerMenuHidden(value)
+  const order = dedupeMenuItemIds(value)
   for (const id of MENU_ITEM_IDS) {
     if (!order.includes(id)) order.push(id)
   }
@@ -332,6 +341,9 @@ export const isPlayerBarLayoutDefault = (layout: PlayerBarLayout) =>
   && sameList(layout.right, DEFAULT_PLAYER_BAR_LAYOUT.right)
   && layout.hidden.length === 0
 
-/** Returns true when every player settings menu entry is visible. */
-export const isPlayerMenuHiddenDefault = (hidden: readonly PlayerSettingsMenuItemId[]) =>
-  hidden.length === 0
+/** Returns true when the hidden player settings menu entries match `DEFAULT_PLAYER_MENU_HIDDEN`. */
+export const isPlayerMenuHiddenDefault = (hidden: readonly PlayerSettingsMenuItemId[]) => {
+  const normalized = dedupeMenuItemIds(hidden)
+  return normalized.length === DEFAULT_PLAYER_MENU_HIDDEN.length
+    && DEFAULT_PLAYER_MENU_HIDDEN.every(id => normalized.includes(id))
+}

@@ -29,16 +29,20 @@ test('renders icons, pill toggle switches, right chevrons, and dark glass surfac
   const panelBg = await menu.evaluate(el => getComputedStyle(el).backgroundColor)
   expect(panelBg).toMatch(/^rgba\(28,\s*28,\s*28,/)
 
+  await expect(menu.getByRole('menuitemcheckbox', { name: /^Annotations/ })).toHaveCount(0)
+  await expect(menu.getByRole('menuitemcheckbox', { name: /^Timed comments/ })).toHaveCount(0)
+  await expect(menu.getByRole('menuitemcheckbox', { name: /^Picture in picture/ })).toHaveCount(0)
+
   const rows = menu.locator('> button')
   const rowCount = await rows.count()
-  expect(rowCount).toBeGreaterThanOrEqual(6)
+  expect(rowCount).toBe(5)
   for (let i = 0; i < rowCount; i++) {
     await expect(rows.nth(i).locator('svg').first()).toBeVisible()
   }
 
   const checkboxes = menu.getByRole('menuitemcheckbox')
   const checkCount = await checkboxes.count()
-  expect(checkCount).toBeGreaterThanOrEqual(2)
+  expect(checkCount).toBe(1)
   for (let i = 0; i < checkCount; i++) {
     const row = checkboxes.nth(i)
     await expect(row.locator('.menu-switch')).toBeVisible()

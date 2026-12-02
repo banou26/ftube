@@ -101,19 +101,19 @@ describe('the Annotations setting', () => {
     vi.unstubAllGlobals()
   })
 
-  it('is on until turned off and ignores non-boolean values', async () => {
-    expect((await load()).getSettings().annotations).toBe(true)
-    expect((await load({ annotations: 'no' })).getSettings().annotations).toBe(true)
-    expect((await load({ annotations: 0 })).getSettings().annotations).toBe(true)
-    expect((await load({ annotations: false })).getSettings().annotations).toBe(false)
+  it('is off until turned on and ignores non-boolean values', async () => {
+    expect((await load()).getSettings().annotations).toBe(false)
+    expect((await load({ annotations: 'no' })).getSettings().annotations).toBe(false)
+    expect((await load({ annotations: 1 })).getSettings().annotations).toBe(false)
+    expect((await load({ annotations: true })).getSettings().annotations).toBe(true)
 
     const written: string[] = []
     vi.resetModules()
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
     const { updateSettings } = await import('../../src/settings')
-    updateSettings({ annotations: false })
-    expect(JSON.parse(written.at(-1)!).annotations).toBe(false)
-    expect((await load(JSON.parse(written.at(-1)!))).getSettings().annotations).toBe(false)
+    updateSettings({ annotations: true })
+    expect(JSON.parse(written.at(-1)!).annotations).toBe(true)
+    expect((await load(JSON.parse(written.at(-1)!))).getSettings().annotations).toBe(true)
   })
 })
 
@@ -553,19 +553,22 @@ describe('player bar layout and settings menu customization', () => {
     vi.unstubAllGlobals()
   })
 
-  it('defaults to standard bar layout and full menu, coerces corrupt values, persists, and resets', async () => {
+  it('defaults to standard bar layout and default gear menu visibility, coerces corrupt values, persists, and resets', async () => {
     const initial = (await load()).getSettings()
     expect(initial.playerBarLayout).toEqual({
       left: ['play', 'next', 'volume', 'time', 'chapter'],
       right: ['autoplay', 'captions', 'settings', 'miniplayer', 'pip', 'theater', 'fullscreen'],
       hidden: [],
     })
-    expect(initial.playerMenuHidden).toEqual([])
+    expect(initial.playerMenuHidden).toEqual(['annotations', 'timedComments', 'pip'])
+    expect(initial.annotations).toBe(false)
     expect(initial.showPlayerCustomizeShortcut).toBe(true)
     expect(initial.showMostReplayed).toBe(true)
     expect(initial.showFullscreenActions).toBe(true)
     expect(initial.timedComments).toBe(false)
 
+    expect((await load({ playerMenuHidden: [] })).getSettings().playerMenuHidden).toEqual([])
+    expect((await load({ playerMenuHidden: 'bad' })).getSettings().playerMenuHidden).toEqual(['annotations', 'timedComments', 'pip'])
     expect((await load({ showPlayerCustomizeShortcut: 'yes', showMostReplayed: 'yes', showFullscreenActions: 'no', timedComments: 'yes' })).getSettings().showPlayerCustomizeShortcut).toBe(true)
     expect((await load({ showMostReplayed: 'yes', timedComments: 'yes' })).getSettings().showMostReplayed).toBe(true)
     expect((await load({ showFullscreenActions: 'no' })).getSettings().showFullscreenActions).toBe(true)
@@ -611,7 +614,8 @@ describe('player bar layout and settings menu customization', () => {
     const afterReset = resetPlayerCustomization()
     expect(afterReset.playerBarLayout.hidden).toEqual([])
     expect(afterReset.playerBarLayout.right).toContain('settings')
-    expect(afterReset.playerMenuHidden).toEqual([])
+    expect(afterReset.playerBarLayout.right).toContain('pip')
+    expect(afterReset.playerMenuHidden).toEqual(['annotations', 'timedComments', 'pip'])
     expect(afterReset.showPlayerCustomizeShortcut).toBe(true)
     expect(afterReset.showMostReplayed).toBe(true)
     expect(afterReset.showFullscreenActions).toBe(true)

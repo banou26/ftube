@@ -23,17 +23,22 @@ const mountHarness = async (page: import('@playwright/test').Page, scenario: Tim
 test('defaults off, toggles from regular settings menu (hidden on live), and works with comments panel closed and at 2x speed', async ({ page }) => {
   const player = await mountHarness(page, { videoId: 'video-1' })
 
-  // Off by default: overlay absent and comments query not triggered while disabled
+  // Off and hidden from the default player settings gear menu until shown via customization
   await expect(player.locator('[data-overlay-source="timed-comments"]')).toHaveCount(0)
   expect(await page.evaluate(() => window.__timedCommentsHarness?.requestedVideos() ?? [])).toEqual([])
 
   await player.evaluate(() => window.__timedCommentsHarness?.advanceTime(42.2))
   await expect(player.locator('[data-overlay-source="timed-comments"]')).toHaveCount(0)
 
-  // Opt-in toggle exists inside regular player Settings menu and starts Unchecked / Off
   await player.getByRole('button', { name: 'Settings', exact: true }).click()
   const menu = player.getByRole('menu', { name: 'Player settings' })
   const toggle = menu.getByRole('menuitemcheckbox', { name: /Timed comments/ })
+  await expect(toggle).toHaveCount(0)
+
+  await page.evaluate(async (path) => {
+    const { updateSettings } = await import(path) as typeof import('../../src/settings')
+    updateSettings({ playerMenuHidden: [] })
+  }, '/src/settings.ts')
   await expect(toggle).toHaveAttribute('aria-checked', 'false')
 
   await toggle.click()
@@ -76,7 +81,7 @@ test('defaults off, toggles from regular settings menu (hidden on live), and wor
 test('clears and skips on seek, replays after rewind, clears on video switch and toggle off, and stays clickable in windowed and fullscreen playback', async ({ page }) => {
   await page.addInitScript(() => {
     if (window !== top) return
-    localStorage.setItem('yt-client:settings', JSON.stringify({ timedComments: true }))
+    localStorage.setItem('yt-client:settings', JSON.stringify({ timedComments: true, playerMenuHidden: [] }))
   })
   const player = await mountHarness(page, { videoId: 'video-1' })
   const overlay = player.locator('[data-overlay-source="timed-comments"]')
@@ -164,6 +169,10 @@ test('leaves playback usable when comments are disabled, empty, or unavailable',
 })
 
 test('exposes timed comment cues once to screen readers without moving focus and stays silent when off', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window !== top) return
+    localStorage.setItem('yt-client:settings', JSON.stringify({ playerMenuHidden: [] }))
+  })
   const player = await mountHarness(page, { videoId: 'video-1' })
 
   // With Timed comments off, advancing across cues creates no live announcer region
@@ -330,6 +339,9 @@ test('Space toggles Timed comments inside real /watch Player settings on desktop
   await page.route('**/__yt_engine__/**', () => {})
 
   await page.addInitScript(() => {
+    if (window === top && !localStorage.getItem('yt-client:settings')) {
+      localStorage.setItem('yt-client:settings', JSON.stringify({ playerMenuHidden: [] }))
+    }
     const w = window as unknown as { __playCalls?: number, __pauseCalls?: number }
     w.__playCalls = 0
     w.__pauseCalls = 0
@@ -416,6 +428,10 @@ test('Space toggles Timed comments inside real /watch Player settings on desktop
 })
 
 test('hides triggering timestamp in Timed comments overlay bubble while keeping clickable timestamp intact in Comments panel (APP-1107)', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window !== top) return
+    localStorage.setItem('yt-client:settings', JSON.stringify({ playerMenuHidden: [] }))
+  })
   const player = await mountHarness(page, { videoId: 'video-metrik', duration: 700, showCommentsPanel: true })
 
   await player.getByRole('button', { name: 'Settings', exact: true }).click()

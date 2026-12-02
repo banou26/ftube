@@ -78,7 +78,8 @@ describe('resolvePreviewCaptions', () => {
 
 describe('playback disclosure summaries', () => {
   it('formats current selections concisely without em/en dashes', () => {
-    expect(summarizePlaybackOptions(DEFAULT_SETTINGS)).toBe('Autoplay, Annotations, Dislikes, SponsorBlock')
+    expect(summarizePlaybackOptions(DEFAULT_SETTINGS)).toBe('Autoplay, Dislikes, SponsorBlock')
+    expect(summarizePlaybackOptions({ ...DEFAULT_SETTINGS, annotations: true })).toBe('Autoplay, Annotations, Dislikes, SponsorBlock')
     expect(summarizePlaybackOptions({
       stableVolume: false,
       autoplay: false,

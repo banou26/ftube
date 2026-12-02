@@ -22,6 +22,10 @@ const showCards = (page: Page) => page.getByRole('button', { name: 'Show cards',
 
 test('toggles Annotations off and on in Player settings, persisting across reload and hiding both cards and end screen elements', async ({ page }) => {
   test.setTimeout(300_000)
+  await page.addInitScript(() => {
+    if (window !== top || localStorage.getItem('yt-client:settings')) return
+    localStorage.setItem('yt-client:settings', JSON.stringify({ annotations: true, playerMenuHidden: [] }))
+  })
   await playFrom(page, 271)
 
   const hide = page.getByRole('button', { name: 'Hide endscreen cards', exact: true })

@@ -125,6 +125,10 @@ test('reflects real quality, theater, playback, speed, captions, fullscreen, sho
   await expect(preview).toHaveAttribute('data-ambient-spread', '105')
 
   // 3. Playback toggles, speed limit + slider, and subtitle selection/skip match real player rules.
+  await expect(main.getByRole('checkbox', { name: 'Annotations', exact: true })).not.toBeChecked()
+  await expect(preview.locator('[data-preview-annotations-badge]')).toHaveCount(0)
+  await main.getByRole('checkbox', { name: 'Annotations', exact: true }).check()
+  await expect(preview.locator('[data-preview-annotations-badge]')).toBeVisible()
   await main.getByRole('checkbox', { name: 'Stable Volume', exact: true }).check()
   await main.getByRole('checkbox', { name: 'Autoplay', exact: true }).uncheck()
   await main.getByRole('checkbox', { name: 'Annotations', exact: true }).uncheck()

@@ -6,6 +6,13 @@ import { expect, plainTest as test } from './test'
    2026-11-10). Each spec reads its numbers from the page, since a creator can move the elements. In youtube.com's
    miniplayer the elements show without Hide, under the hover wash, where a click plays or pauses the video. */
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window !== top || localStorage.getItem('yt-client:settings')) return
+    localStorage.setItem('yt-client:settings', JSON.stringify({ annotations: true }))
+  })
+})
+
 const VIDEO_ID = 'g6Die8gVFn0'
 
 const startPlayback = async (page: Page) => {

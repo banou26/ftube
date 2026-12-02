@@ -27,6 +27,7 @@ import {
 import { CAPTION_OPTIONS } from './player/caption-style'
 import {
   cloneDefaultPlayerBarLayout,
+  cloneDefaultPlayerMenuHidden,
   coercePlayerBarLayout,
   coercePlayerMenuHidden,
   coercePlayerMenuOrder,
@@ -143,7 +144,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ambientArea: AMBIENT_AREA_DEFAULT,
   ambientSpread: AMBIENT_SPREAD_DEFAULT,
   ambientFillMode: AMBIENT_FILL_MODE_DEFAULT,
-  annotations: true,
+  annotations: false,
   sleepTimerEnabled: true,
   miniplayerWidth: undefined,
   miniplayerPosition: undefined,
@@ -159,7 +160,7 @@ export const DEFAULT_SETTINGS: Settings = {
   seekHandle: { kind: 'default' },
   appIcon: 'default',
   playerBarLayout: DEFAULT_PLAYER_BAR_LAYOUT,
-  playerMenuHidden: [],
+  playerMenuHidden: cloneDefaultPlayerMenuHidden(),
   playerMenuOrder: [...DEFAULT_PLAYER_MENU_ORDER],
   showPlayerCustomizeShortcut: true,
   showMostReplayed: true,
@@ -270,40 +271,24 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
   }
 }
 
+const fallbackDefaults = (): Settings => ({
+  ...DEFAULT_SETTINGS,
+  playerBarLayout: cloneDefaultPlayerBarLayout(),
+  playerMenuHidden: cloneDefaultPlayerMenuHidden(),
+  playerMenuOrder: coercePlayerMenuOrder(undefined),
+  emojiPicker: cloneDefaultEmojiPickerSettings(),
+  pageBackground: cloneDefaultPageBackground(),
+})
+
 const read = (): Settings => {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) {
-      return {
-        ...DEFAULT_SETTINGS,
-        playerBarLayout: cloneDefaultPlayerBarLayout(),
-        playerMenuHidden: [],
-        playerMenuOrder: coercePlayerMenuOrder(undefined),
-        emojiPicker: cloneDefaultEmojiPickerSettings(),
-        pageBackground: cloneDefaultPageBackground(),
-      }
-    }
+    if (!raw) return fallbackDefaults()
     const parsed: unknown = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object') {
-      return {
-        ...DEFAULT_SETTINGS,
-        playerBarLayout: cloneDefaultPlayerBarLayout(),
-        playerMenuHidden: [],
-        playerMenuOrder: coercePlayerMenuOrder(undefined),
-        emojiPicker: cloneDefaultEmojiPickerSettings(),
-        pageBackground: cloneDefaultPageBackground(),
-      }
-    }
+    if (!parsed || typeof parsed !== 'object') return fallbackDefaults()
     return coerce(parsed as Partial<Record<keyof Settings, unknown>>)
   } catch {
-    return {
-      ...DEFAULT_SETTINGS,
-      playerBarLayout: cloneDefaultPlayerBarLayout(),
-      playerMenuHidden: [],
-      playerMenuOrder: coercePlayerMenuOrder(undefined),
-      emojiPicker: cloneDefaultEmojiPickerSettings(),
-      pageBackground: cloneDefaultPageBackground(),
-    }
+    return fallbackDefaults()
   }
 }
 
@@ -421,7 +406,7 @@ export const resetPageBackground = () => {
 export const resetPlayerCustomization = () =>
   updateSettings({
     playerBarLayout: cloneDefaultPlayerBarLayout(),
-    playerMenuHidden: [],
+    playerMenuHidden: cloneDefaultPlayerMenuHidden(),
     playerMenuOrder: [...DEFAULT_PLAYER_MENU_ORDER],
     showPlayerCustomizeShortcut: DEFAULT_SETTINGS.showPlayerCustomizeShortcut,
     showMostReplayed: DEFAULT_SETTINGS.showMostReplayed,

@@ -6,6 +6,7 @@ import {
   coercePlayerMenuHidden,
   coercePlayerMenuOrder,
   DEFAULT_PLAYER_BAR_LAYOUT,
+  DEFAULT_PLAYER_MENU_HIDDEN,
   DEFAULT_PLAYER_MENU_ORDER,
   isBarControlVisible,
   isPlayerBarLayoutDefault,
@@ -109,15 +110,25 @@ describe('player control layout', () => {
   })
 
   it('coerces and toggles settings menu items cleanly', () => {
-    expect(coercePlayerMenuHidden(null)).toEqual([])
+    const nullHidden = coercePlayerMenuHidden(null)
+    expect(nullHidden).toEqual(DEFAULT_PLAYER_MENU_HIDDEN)
+    expect(coercePlayerMenuHidden(undefined)).toEqual(DEFAULT_PLAYER_MENU_HIDDEN)
+    nullHidden.push('quality')
+    expect(DEFAULT_PLAYER_MENU_HIDDEN).toEqual(['annotations', 'timedComments', 'pip'])
+
+    expect(coercePlayerMenuHidden([])).toEqual([])
     expect(coercePlayerMenuHidden(['quality', 'quality', 'unknown', 42])).toEqual(['quality'])
     expect(PLAYER_SETTINGS_MENU_ITEMS.length).toBe(10)
 
-    const once = toggleSettingsMenuItem([], 'ambientMode')
-    expect(once).toEqual(['ambientMode'])
+    expect(isPlayerMenuHiddenDefault(DEFAULT_PLAYER_MENU_HIDDEN)).toBe(true)
+    expect(isPlayerMenuHiddenDefault(['pip', 'annotations', 'timedComments'])).toBe(true)
+    expect(isPlayerMenuHiddenDefault([])).toBe(false)
+
+    const once = toggleSettingsMenuItem(DEFAULT_PLAYER_MENU_HIDDEN, 'ambientMode')
+    expect(once).toEqual(['annotations', 'timedComments', 'pip', 'ambientMode'])
     expect(isPlayerMenuHiddenDefault(once)).toBe(false)
     const twice = toggleSettingsMenuItem(once, 'ambientMode')
-    expect(twice).toEqual([])
+    expect(twice).toEqual(DEFAULT_PLAYER_MENU_HIDDEN)
     expect(isPlayerMenuHiddenDefault(twice)).toBe(true)
     expect(isPlayerBarLayoutDefault(DEFAULT_PLAYER_BAR_LAYOUT)).toBe(true)
   })
@@ -128,6 +139,7 @@ describe('gear menu order', () => {
     expect(DEFAULT_PLAYER_MENU_ORDER).toEqual(PLAYER_SETTINGS_MENU_ITEMS.map(item => item.id))
     const copy = coercePlayerMenuOrder(undefined)
     expect(copy).toEqual(DEFAULT_PLAYER_MENU_ORDER)
+    expect(coercePlayerMenuOrder(null)).toEqual(DEFAULT_PLAYER_MENU_ORDER)
     copy.reverse()
     expect(DEFAULT_PLAYER_MENU_ORDER[0]).toBe('stableVolume')
     expect(coercePlayerMenuOrder('quality')).toEqual(DEFAULT_PLAYER_MENU_ORDER)
