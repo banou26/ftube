@@ -7,7 +7,7 @@ const AVATAR_SVG = 'data:image/svg+xml,' + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#cc0000"/></svg>',
 )
 
-export const mountCommentsHarness = (options?: { nested?: boolean }) => {
+export const mountCommentsHarness = (options?: { nested?: boolean, moreReplies?: boolean }) => {
   document.documentElement.dataset.engine = 'ready'
   document.querySelector('[data-comments-harness]')?.remove()
   const container = document.createElement('div')
@@ -163,7 +163,7 @@ export const mountCommentsHarness = (options?: { nested?: boolean }) => {
                   ],
                 },
               ],
-              cursor: null,
+              cursor: options?.moreReplies ? 'replies-1-page-2' : null,
             },
           },
         }), { headers: { 'content-type': 'application/json' } })
@@ -211,7 +211,7 @@ export const mountCommentsHarness = (options?: { nested?: boolean }) => {
                 author: { id: 'UCcreator', name: 'Creator', avatar: null, isVerified: false, isVerifiedArtist: false },
               },
             ],
-            cursor: null,
+            cursor: options?.moreReplies ? 'replies-1-page-2' : null,
           },
         },
       }), { headers: { 'content-type': 'application/json' } })

@@ -191,7 +191,7 @@ test('opens mini profile card when clicking top-level or reply commenter avatar'
   await expect(replyCard).toContainText('Reply Author')
 
   // Collapsing the reply thread removes the anchor and must close the floating card cleanly.
-  await repliesToggle.click()
+  await firstComment.locator('.reply-rows button.thread-line').click()
   await expect(replyCard).toHaveCount(0)
 
   await repliesToggle.click()
@@ -243,21 +243,23 @@ test('renders nested comment replies with curved connectors, per-reply actions, 
 
   await firstComment.getByRole('button', { name: '3 replies', exact: true }).click()
 
+  const lvl1Row = firstComment.locator(':scope > .body > .replies-block > .reply-list > .reply-rows > .reply-row').nth(0)
+  await expect(lvl1Row).toBeVisible()
+  await expect(lvl1Row).toContainText('Level 1 reply')
+  await expect(lvl1Row).toHaveClass(/has-replies/)
+
   const expandedStem = await readParentStem(firstComment)
   expect(expandedStem.content).not.toBe('none')
   expect(expandedStem.height).toBeGreaterThan(0)
   expect(expandedStem.borderLeftWidth).toBeGreaterThan(0)
-  expect(expandedStem.borderBottomWidth).toBeGreaterThan(0)
-  expect(expandedStem.borderBottomLeftRadius).toBeGreaterThan(0)
+  expect(expandedStem.borderBottomWidth).toBe(0)
+  expect(expandedStem.borderBottomLeftRadius).toBe(0)
 
-  const lvl1Row = firstComment.locator(':scope > .body > .replies-block > .reply-list > .reply-rows > .reply-row').nth(0)
-  await expect(lvl1Row).toContainText('Level 1 reply')
-  await expect(lvl1Row).toHaveClass(/has-replies/)
   const lvl1Stem = await readParentStem(lvl1Row)
   expect(lvl1Stem.content).not.toBe('none')
   expect(lvl1Stem.height).toBeGreaterThan(0)
   expect(lvl1Stem.borderLeftWidth).toBeGreaterThan(0)
-  expect(lvl1Stem.borderBottomWidth).toBeGreaterThan(0)
+  expect(lvl1Stem.borderBottomWidth).toBe(0)
   await expect(lvl1Row.locator(':scope > .body > .comment-lead > .actions').getByRole('button', { name: 'Like', exact: true })).toBeVisible()
   await expect(lvl1Row.locator(':scope > .body > .comment-lead > .actions').getByRole('button', { name: 'Dislike', exact: true })).toBeVisible()
   await expect(lvl1Row.locator(':scope > .body > .comment-lead > .actions').getByRole('button', { name: 'Reply', exact: true })).toBeVisible()
@@ -416,4 +418,122 @@ test('keeps comment profile card clear of FKN\'s Docked bar in tall and short vi
   const shortBox = (await card.boundingBox())!
   expect(shortBox.y).toBeGreaterThanOrEqual(48)
   expect(shortBox.y + shortBox.height).toBeLessThanOrEqual(240 - 8)
+})
+
+test('aligns multi-level thread trunks with parent avatars, hides open toggle, and connects Show more replies (APP-1260)', async ({ page }) => {
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.route('https://www.youtube.com/**', route => route.abort())
+  await page.route('**/__yt_engine__/**', route => route.abort())
+  await page.goto('/privacy')
+
+  const root = page.locator('[data-comments-harness="true"]')
+  await expect(async () => {
+    if (await root.count() === 0) {
+      await page.evaluate(async (path) => {
+        const harness = await import(path) as typeof import('./fixtures/comments-harness')
+        harness.mountCommentsHarness({ nested: true, moreReplies: true })
+      }, HARNESS)
+    }
+    await expect(root.locator('.comment')).toHaveCount(2, { timeout: 5_000 })
+  }).toPass({ timeout: 120_000 })
+
+  const firstComment = root.locator('.comment').nth(0)
+  await firstComment.getByRole('button', { name: '3 replies', exact: true }).click()
+
+  const lvl1Row = firstComment.locator(':scope > .body > .replies-block > .reply-list > .reply-rows > .reply-row').nth(0)
+  await expect(lvl1Row).toBeVisible()
+  const lvl2Row = lvl1Row.locator(':scope > .body > .replies-block > .reply-list > .reply-rows > .reply-row').nth(0)
+  await lvl2Row.getByRole('button', { name: '1 reply', exact: true }).click()
+  const lvl3Row = lvl2Row.locator(':scope > .body > .replies-block > .reply-list > .reply-rows > .reply-row').nth(0)
+  await expect(lvl3Row).toBeVisible()
+
+  await expect(firstComment.locator(':scope > .body > .replies-block > button.replies')).toHaveCount(0)
+  await expect(lvl2Row.locator(':scope > .body > .replies-block > button.replies')).toHaveCount(0)
+
+  const geometry = await firstComment.evaluate((topEl) => {
+    const strokeX = (el: Element, pseudo: '::before' | '::after') => {
+      const rect = el.getBoundingClientRect()
+      const style = getComputedStyle(el, pseudo)
+      return rect.left + Number.parseFloat(style.left) + Number.parseFloat(style.borderLeftWidth) / 2
+    }
+    const avatarCenterX = (el: Element) => {
+      const r = el.querySelector(':scope > .avatar')!.getBoundingClientRect()
+      return r.left + r.width / 2
+    }
+    const stemStyle = (el: Element) => {
+      const lead = el.querySelector(':scope > .body > .comment-lead')!
+      const s = getComputedStyle(lead, '::before')
+      const leadRect = lead.getBoundingClientRect()
+      return {
+        borderLeftWidth: Number.parseFloat(s.borderLeftWidth),
+        borderBottomWidth: Number.parseFloat(s.borderBottomWidth),
+        borderBottomLeftRadius: Number.parseFloat(s.borderBottomLeftRadius),
+        strokeX: strokeX(lead, '::before'),
+        bottomY: leadRect.top + Number.parseFloat(s.top) + Number.parseFloat(s.height),
+      }
+    }
+
+    const r1 = topEl.querySelector(':scope > .body > .replies-block > .reply-list > .reply-rows > .reply-row')!
+    const r2 = r1.querySelector(':scope > .body > .replies-block > .reply-list > .reply-rows > .reply-row')!
+    const r3 = r2.querySelector(':scope > .body > .replies-block > .reply-list > .reply-rows > .reply-row')!
+    const more = topEl.querySelector(':scope > .body > .replies-block > .reply-list > .reply-rows > .reply-more')
+    const moreBefore = more ? getComputedStyle(more, '::before') : undefined
+    const r1After = getComputedStyle(r1, '::after')
+
+    return {
+      topAvatarCenterX: avatarCenterX(topEl),
+      topBodyLeft: topEl.querySelector(':scope > .body')!.getBoundingClientRect().left,
+      topStem: stemStyle(topEl),
+      lvl1AvatarLeft: r1.querySelector(':scope > .avatar')!.getBoundingClientRect().left,
+      lvl1RowTop: r1.getBoundingClientRect().top,
+      lvl1ElbowX: strokeX(r1, '::before'),
+      lvl1AvatarCenterX: avatarCenterX(r1),
+      lvl1BodyLeft: r1.querySelector(':scope > .body')!.getBoundingClientRect().left,
+      lvl1Stem: stemStyle(r1),
+      lvl2AvatarLeft: r2.querySelector(':scope > .avatar')!.getBoundingClientRect().left,
+      lvl2ElbowX: strokeX(r2, '::before'),
+      lvl2AvatarCenterX: avatarCenterX(r2),
+      lvl2BodyLeft: r2.querySelector(':scope > .body')!.getBoundingClientRect().left,
+      lvl2Stem: stemStyle(r2),
+      lvl3AvatarLeft: r3.querySelector(':scope > .avatar')!.getBoundingClientRect().left,
+      lvl3ElbowX: strokeX(r3, '::before'),
+      hasMoreInsideRows: Boolean(more?.querySelector('button.replies')),
+      moreBorderLeft: moreBefore ? Number.parseFloat(moreBefore.borderLeftWidth) : 0,
+      moreBorderBottom: moreBefore ? Number.parseFloat(moreBefore.borderBottomWidth) : 0,
+      moreRadius: moreBefore ? Number.parseFloat(moreBefore.borderBottomLeftRadius) : 0,
+      moreElbowX: more ? strokeX(more, '::before') : -1,
+      r1AfterContent: r1After.content,
+      r1AfterBorderLeft: Number.parseFloat(r1After.borderLeftWidth),
+    }
+  })
+
+  expect(geometry.topStem.borderLeftWidth).toBeGreaterThan(0)
+  expect(geometry.topStem.borderBottomWidth).toBe(0)
+  expect(geometry.topStem.borderBottomLeftRadius).toBe(0)
+  expect(Math.abs(geometry.topStem.strokeX - geometry.topAvatarCenterX)).toBeLessThanOrEqual(1.5)
+  expect(Math.abs(geometry.lvl1ElbowX - geometry.topAvatarCenterX)).toBeLessThanOrEqual(1.5)
+  expect(geometry.lvl1RowTop - geometry.topStem.bottomY).toBeLessThanOrEqual(1)
+  expect(Math.abs(geometry.lvl1AvatarLeft - geometry.topBodyLeft)).toBeLessThanOrEqual(1)
+
+  expect(geometry.lvl1Stem.borderLeftWidth).toBeGreaterThan(0)
+  expect(geometry.lvl1Stem.borderBottomWidth).toBe(0)
+  expect(geometry.lvl1Stem.borderBottomLeftRadius).toBe(0)
+  expect(Math.abs(geometry.lvl1Stem.strokeX - geometry.lvl1AvatarCenterX)).toBeLessThanOrEqual(1.5)
+  expect(Math.abs(geometry.lvl2ElbowX - geometry.lvl1AvatarCenterX)).toBeLessThanOrEqual(1.5)
+  expect(Math.abs(geometry.lvl2AvatarLeft - geometry.lvl1BodyLeft)).toBeLessThanOrEqual(1)
+
+  expect(geometry.lvl2Stem.borderLeftWidth).toBeGreaterThan(0)
+  expect(geometry.lvl2Stem.borderBottomWidth).toBe(0)
+  expect(geometry.lvl2Stem.borderBottomLeftRadius).toBe(0)
+  expect(Math.abs(geometry.lvl2Stem.strokeX - geometry.lvl2AvatarCenterX)).toBeLessThanOrEqual(1.5)
+  expect(Math.abs(geometry.lvl3ElbowX - geometry.lvl2AvatarCenterX)).toBeLessThanOrEqual(1.5)
+  expect(Math.abs(geometry.lvl3AvatarLeft - geometry.lvl2BodyLeft)).toBeLessThanOrEqual(1)
+
+  expect(geometry.hasMoreInsideRows).toBe(true)
+  expect(geometry.moreBorderLeft).toBeGreaterThan(0)
+  expect(geometry.moreBorderBottom).toBeGreaterThan(0)
+  expect(geometry.moreRadius).toBeGreaterThan(0)
+  expect(Math.abs(geometry.moreElbowX - geometry.topAvatarCenterX)).toBeLessThanOrEqual(1.5)
+  expect(geometry.r1AfterContent).not.toBe('none')
+  expect(geometry.r1AfterBorderLeft).toBeGreaterThan(0)
 })

@@ -179,30 +179,34 @@ const style = css`
     position: relative;
   }
 
-  .comment.has-replies > .body > .comment-lead::before {
-    content: '';
-    position: absolute;
-    top: 4.4rem;
-    left: -3.6rem;
-    bottom: -2.4rem;
-    width: 2rem;
-    border-left: 1.5px solid var(--border);
-    border-bottom: 1.5px solid var(--border);
-    border-bottom-left-radius: 1.2rem;
-    pointer-events: none;
-  }
-
+  .comment.has-replies > .body > .comment-lead::before,
   .reply-row.has-replies > .body > .comment-lead::before {
     content: '';
     position: absolute;
-    top: 2.8rem;
-    left: -2.4rem;
-    bottom: -2.4rem;
-    width: 1rem;
+    top: var(--thread-stem-top);
+    left: calc(var(--thread-x) - 0.75px);
+    bottom: calc(var(--thread-stem-gap) * -1);
+    width: var(--thread-collapsed-w);
     border-left: 1.5px solid var(--border);
     border-bottom: 1.5px solid var(--border);
-    border-bottom-left-radius: 0.8rem;
+    border-bottom-left-radius: var(--thread-elbow-r);
     pointer-events: none;
+    transition: border-color 0.15s ease;
+  }
+
+  .comment.has-replies:has(> .body > .replies-block.expanded) > .body > .comment-lead::before,
+  .reply-row.has-replies:has(> .body > .replies-block.expanded) > .body > .comment-lead::before {
+    bottom: -0.8rem;
+    width: 0;
+    border-bottom: none;
+    border-bottom-left-radius: 0;
+  }
+
+  .comment.has-replies:has(> .body > .replies-block.expanded > .reply-list > .reply-rows > .thread-line:hover) > .body > .comment-lead::before,
+  .comment.has-replies:has(> .body > .replies-block.expanded > .reply-list > .reply-rows > .thread-line:focus-visible) > .body > .comment-lead::before,
+  .reply-row.has-replies:has(> .body > .replies-block.expanded > .reply-list > .reply-rows > .thread-line:hover) > .body > .comment-lead::before,
+  .reply-row.has-replies:has(> .body > .replies-block.expanded > .reply-list > .reply-rows > .thread-line:focus-visible) > .body > .comment-lead::before {
+    border-color: var(--text-primary);
   }
 
   .avatar {
@@ -248,6 +252,13 @@ const style = css`
     flex: 1;
     min-width: 0;
     margin-left: 1.6rem;
+    --thread-x: -3.6rem;
+    --thread-elbow-w: 3.1rem;
+    --thread-collapsed-w: 2rem;
+    --thread-elbow-r: 1.2rem;
+    --thread-stem-top: 4.4rem;
+    --thread-stem-gap: 2.4rem;
+    --thread-more-h: 2rem;
   }
 
   .pinned {
@@ -560,6 +571,13 @@ const style = css`
     flex: 1;
     min-width: 0;
     margin-left: 0;
+    --thread-x: -2.4rem;
+    --thread-elbow-w: 1.9rem;
+    --thread-collapsed-w: 1rem;
+    --thread-elbow-r: 1rem;
+    --thread-stem-top: 2.8rem;
+    --thread-stem-gap: 2.4rem;
+    --thread-more-h: 2rem;
   }
 
   .reply-row .actions {
@@ -617,6 +635,10 @@ const style = css`
     margin-top: 0.4rem;
   }
 
+  .replies-block.expanded {
+    margin-top: 0.8rem;
+  }
+
   /* A disclosure rather than a label: it was inert text before, which read as a
      count that ought to be clickable and was not. The negative margin lines its
      text up with the comment's, as youtube.com does. */
@@ -645,9 +667,11 @@ const style = css`
     display: flex;
     flex-direction: column;
     margin-top: 0.8rem;
-    /* Indented to the depth of the parent's avatar column, so a reply reads as
-       hanging off the comment above it rather than as a sibling. */
-    padding-left: 2.4rem;
+    padding-left: 0;
+  }
+
+  .replies-block.expanded > .reply-list {
+    margin-top: 0;
   }
 
   .reply-rows {
@@ -662,9 +686,9 @@ const style = css`
 
   .thread-line {
     position: absolute;
-    top: -0.4rem;
+    top: 0;
     bottom: 0;
-    left: -2.4rem;
+    left: calc(var(--thread-x) - 1.1rem);
     width: 2.2rem;
     padding: 0;
     border: none;
@@ -684,44 +708,59 @@ const style = css`
     gap: 1.2rem;
   }
 
-  .reply-row:has(+ .reply-row) {
+  .reply-row:has(+ .reply-row, + .reply-more) {
     padding-bottom: 1.6rem;
   }
 
   .reply-row::before {
     content: '';
     position: absolute;
-    left: -1.6rem;
+    left: calc(var(--thread-x) - 0.75px);
     top: 0;
-    width: 1.2rem;
+    width: var(--thread-elbow-w);
     height: 1.2rem;
     border-left: 1.5px solid var(--border);
     border-bottom: 1.5px solid var(--border);
-    border-bottom-left-radius: 0.8rem;
+    border-bottom-left-radius: var(--thread-elbow-r);
     pointer-events: none;
     transition: border-color 0.15s ease;
   }
 
-  .reply-row:first-of-type::before {
-    top: -0.4rem;
-    height: 1.6rem;
-  }
-
-  .reply-row:has(+ .reply-row)::after {
+  .reply-row:has(+ .reply-row, + .reply-more)::after {
     content: '';
     position: absolute;
-    left: -1.6rem;
-    top: 0.4rem;
+    left: calc(var(--thread-x) - 0.75px);
+    top: 0;
     bottom: 0;
     border-left: 1.5px solid var(--border);
     pointer-events: none;
     transition: border-color 0.15s ease;
   }
 
+  .reply-more {
+    position: relative;
+  }
+
+  .reply-more::before {
+    content: '';
+    position: absolute;
+    left: calc(var(--thread-x) - 0.75px);
+    top: 0;
+    width: var(--thread-elbow-w);
+    height: var(--thread-more-h);
+    border-left: 1.5px solid var(--border);
+    border-bottom: 1.5px solid var(--border);
+    border-bottom-left-radius: var(--thread-elbow-r);
+    pointer-events: none;
+    transition: border-color 0.15s ease;
+  }
+
   .reply-rows:has(> .thread-line:hover) > .reply-row::before,
-  .reply-rows:has(> .thread-line:hover) > .reply-row:has(+ .reply-row)::after,
+  .reply-rows:has(> .thread-line:hover) > .reply-row:has(+ .reply-row, + .reply-more)::after,
+  .reply-rows:has(> .thread-line:hover) > .reply-more::before,
   .reply-rows:has(> .thread-line:focus-visible) > .reply-row::before,
-  .reply-rows:has(> .thread-line:focus-visible) > .reply-row:has(+ .reply-row)::after {
+  .reply-rows:has(> .thread-line:focus-visible) > .reply-row:has(+ .reply-row, + .reply-more)::after,
+  .reply-rows:has(> .thread-line:focus-visible) > .reply-more::before {
     border-color: var(--text-primary);
   }
 
@@ -858,19 +897,23 @@ const style = css`
 
   &.compact .comment > .body {
     margin-left: 1.2rem;
+    --thread-x: -2.8rem;
+    --thread-elbow-w: 2.3rem;
+    --thread-collapsed-w: 1.4rem;
+    --thread-elbow-r: 1rem;
+    --thread-stem-top: 3.6rem;
+    --thread-stem-gap: 2rem;
+    --thread-more-h: 1.6rem;
   }
 
-  &.compact .comment.has-replies > .body > .comment-lead::before {
-    top: 3.6rem;
-    left: -2.8rem;
-    bottom: -2rem;
-    width: 1.4rem;
-  }
-
-  &.compact .reply-row.has-replies > .body > .comment-lead::before {
-    left: -2.2rem;
-    bottom: -2rem;
-    width: 1rem;
+  &.compact .reply-row > .body {
+    --thread-x: -2.2rem;
+    --thread-elbow-w: 1.7rem;
+    --thread-collapsed-w: 1rem;
+    --thread-elbow-r: 0.9rem;
+    --thread-stem-top: 2.8rem;
+    --thread-stem-gap: 2rem;
+    --thread-more-h: 1.6rem;
   }
 
   &.compact .actions {
@@ -901,24 +944,6 @@ const style = css`
     color: var(--accent);
   }
 
-  &.compact .reply-list {
-    padding-left: 1.6rem;
-  }
-
-  &.compact .reply-rows > .thread-line {
-    left: -1.8rem;
-    width: 1.8rem;
-  }
-
-  &.compact .reply-rows > .reply-row::before {
-    left: -1.2rem;
-    width: 0.9rem;
-  }
-
-  &.compact .reply-rows > .reply-row:has(+ .reply-row)::after {
-    left: -1.2rem;
-  }
-
   &.compact .reply-row {
     gap: 1rem;
   }
@@ -929,7 +954,8 @@ const style = css`
   }
 
   &.compact .reply-list.flat > .reply-rows > .reply-row::before,
-  &.compact .reply-list.flat > .reply-rows > .reply-row::after {
+  &.compact .reply-list.flat > .reply-rows > .reply-row::after,
+  &.compact .reply-list.flat > .reply-rows > .reply-more::before {
     display: none;
   }
 
@@ -1585,7 +1611,15 @@ const ReplyThread = (
       : `${resolvedCount} replies`
   // Cap visual indentation at depth 2 in narrow Shorts panels so deeper nested replies keep full width.
   const flat = Boolean(compact && depth >= 3)
+  const hideToggle = open && items.length > 0 && !flat
   const showMore = !fetching && !error && (hasInitial && !fetchingMore ? Boolean(cursor) : Boolean(next))
+  const focusToggleRef = useRef(false)
+  useLayoutEffect(() => {
+    if (!open && focusToggleRef.current) {
+      focusToggleRef.current = false
+      toggleRef.current?.focus()
+    }
+  }, [open])
   const onShowMore = () => {
     if (!fetchingMore) {
       setFetchingMore(true)
@@ -1596,22 +1630,26 @@ const ReplyThread = (
     }
   }
   const collapse = () => {
+    focusToggleRef.current = true
     setOpen(false)
-    toggleRef.current?.focus()
   }
 
   return (
-    <div className='replies-block'>
-      <button
-        ref={toggleRef}
-        type='button'
-        className='replies'
-        aria-expanded={open}
-        onClick={() => setOpen(value => !value)}
-      >
-        {label}
-        {open ? <ChevronUp size={20} strokeWidth={1.5} /> : <ChevronDown size={20} strokeWidth={1.5} />}
-      </button>
+    <div className={hideToggle ? 'replies-block expanded' : 'replies-block'}>
+      {!hideToggle
+        ? (
+          <button
+            ref={toggleRef}
+            type='button'
+            className='replies'
+            aria-expanded={open}
+            onClick={() => setOpen(value => !value)}
+          >
+            {label}
+            {open ? <ChevronUp size={20} strokeWidth={1.5} /> : <ChevronDown size={20} strokeWidth={1.5} />}
+          </button>
+        )
+        : undefined}
       {open
         ? (
           <div className={flat ? 'reply-list flat' : 'reply-list'} data-depth={depth}>
@@ -1642,15 +1680,26 @@ const ReplyThread = (
                       translation={translation}
                     />
                   ))}
+                  {showMore
+                    ? (
+                      <div className='reply-more'>
+                        <button type='button' className='replies' onClick={onShowMore}>
+                          Show more replies
+                          <ChevronDown size={18} strokeWidth={1.5} />
+                        </button>
+                      </div>
+                    )
+                    : undefined}
                 </div>
               )
               : undefined}
             {fetching ? <div className='age'>Loading replies…</div> : undefined}
             {error && !fetching ? <DataFailure error={error} reexecute={reexecute} /> : undefined}
-            {showMore
+            {items.length === 0 && showMore
               ? (
                 <button type='button' className='replies' onClick={onShowMore}>
                   Show more replies
+                  <ChevronDown size={18} strokeWidth={1.5} />
                 </button>
               )
               : undefined}
@@ -1673,6 +1722,14 @@ const RydReplies = ({ rootId, count }: { rootId: string, count: number }) => {
   const [loaded, setLoaded] = useState(false)
   const [loading, setLoading] = useState(false)
   const toggleRef = useRef<HTMLButtonElement>(null)
+  const focusToggleRef = useRef(false)
+
+  useLayoutEffect(() => {
+    if (!open && focusToggleRef.current) {
+      focusToggleRef.current = false
+      toggleRef.current?.focus()
+    }
+  }, [open])
 
   const load = async (nextCursor?: string) => {
     setLoading(true)
@@ -1694,18 +1751,23 @@ const RydReplies = ({ rootId, count }: { rootId: string, count: number }) => {
   }
 
   const collapse = () => {
+    focusToggleRef.current = true
     setOpen(false)
-    toggleRef.current?.focus()
   }
 
   const label = count === 1 ? '1 reply' : `${count} replies`
+  const hideToggle = open && items.length > 0
 
   return (
-    <div className='replies-block'>
-      <button ref={toggleRef} type='button' className='replies' aria-expanded={open} onClick={toggle}>
-        {label}
-        {open ? <ChevronUp size={20} strokeWidth={1.5} /> : <ChevronDown size={20} strokeWidth={1.5} />}
-      </button>
+    <div className={hideToggle ? 'replies-block expanded' : 'replies-block'}>
+      {!hideToggle
+        ? (
+          <button ref={toggleRef} type='button' className='replies' aria-expanded={open} onClick={toggle}>
+            {label}
+            {open ? <ChevronUp size={20} strokeWidth={1.5} /> : <ChevronDown size={20} strokeWidth={1.5} />}
+          </button>
+        )
+        : undefined}
       {open
         ? (
           <div className='reply-list'>
@@ -1741,12 +1803,27 @@ const RydReplies = ({ rootId, count }: { rootId: string, count: number }) => {
                       </div>
                     </div>
                   ))}
+                  {cursor && !loading
+                    ? (
+                      <div className='reply-more'>
+                        <button type='button' className='replies' onClick={() => void load(cursor)}>
+                          Show more replies
+                          <ChevronDown size={18} strokeWidth={1.5} />
+                        </button>
+                      </div>
+                    )
+                    : undefined}
                 </div>
               )
               : undefined}
             {loading ? <div className='age'>Loading replies…</div> : undefined}
-            {cursor && !loading
-              ? <button type='button' className='replies' onClick={() => void load(cursor)}>Show more replies</button>
+            {items.length === 0 && cursor && !loading
+              ? (
+                <button type='button' className='replies' onClick={() => void load(cursor)}>
+                  Show more replies
+                  <ChevronDown size={18} strokeWidth={1.5} />
+                </button>
+              )
               : undefined}
           </div>
         )
