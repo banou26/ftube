@@ -135,6 +135,15 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     keywords: ['account', 'notifications', 'sign in', 'sync', 'subscriptions'],
     targetSelector: '[data-setting-target="notifications-account"]',
   },
+  {
+    id: 'youtube-account-notifications',
+    label: 'YouTube notification preferences',
+    section: 'notifications',
+    breadcrumb: 'Notifications > YouTube notifications',
+    keywords: ['notifications', 'subscriptions', 'recommended videos', 'activity', 'replies', 'mentions', 'email', 'youtube'],
+    targetSelector: '[data-setting-target="youtube-account-notifications"]',
+    fallbackSelector: '[data-setting-row="youtube-account-notifications"]',
+  },
 
   // Customization -> Appearance
   {
@@ -562,6 +571,15 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     keywords: ['recommendations', 'hidden', 'dismissed', 'reset', 'privacy'],
     targetSelector: '[data-setting-target="reset-hidden-recommendations"]',
     fallbackSelector: '[data-setting-row="reset-hidden-recommendations"]',
+  },
+  {
+    id: 'youtube-account-privacy',
+    label: 'YouTube privacy preferences',
+    section: 'privacy',
+    breadcrumb: 'Privacy > YouTube privacy',
+    keywords: ['privacy', 'subscriptions private', 'saved playlists private', 'playlists', 'youtube'],
+    targetSelector: '[data-setting-target="youtube-account-privacy"]',
+    fallbackSelector: '[data-setting-row="youtube-account-privacy"]',
   },
 
   // Advanced settings

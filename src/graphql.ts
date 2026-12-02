@@ -52,6 +52,8 @@ export const createCache = () => cacheExchange({
     ChannelAbout: () => null,
     ChannelLink: () => null,
     SearchPage: () => null,
+    SearchCorrection: () => null,
+    SearchNotice: () => null,
     HashtagPage: () => null,
     SearchCard: () => null,
     SearchShelf: () => null,
@@ -89,6 +91,8 @@ export const createCache = () => cacheExchange({
     Transcript: () => null,
     TranscriptSection: () => null,
     TranscriptLine: () => null,
+    VideoSummary: () => null,
+    HowThisWasMade: () => null,
     MusicSection: () => null,
     Song: () => null,
     ChannelCard: () => null,
@@ -105,6 +109,10 @@ export const createCache = () => cacheExchange({
     HypeAwardResult: () => null,
     Author: () => null,
     Session: () => null,
+    AccountSettingsPage: () => null,
+    AccountSettingSection: () => null,
+    AccountSettingItem: () => null,
+    AccountSettingDropdownOption: () => null,
   },
   // a rating shows at the press, as on youtube.com, and goes back if YouTube refuses it
   optimistic: {
@@ -131,6 +139,9 @@ export const createCache = () => cacheExchange({
       dismissNotifications: (_result, _args, cache) => {
         invalidateQueryField(cache, 'notifications', () => true)
         invalidateQueryField(cache, 'unseenNotificationCount', () => true)
+      },
+      setAccountSetting: (_result, _args, cache) => {
+        invalidateQueryField(cache, 'accountSettings', () => true)
       },
     },
   },

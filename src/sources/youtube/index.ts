@@ -1,6 +1,6 @@
-import type { Source, SourceChannel, SourceChannelHome, SourceChannelPage, SourceChannelTab, SourceComment, SourceCommentPage, SourceCommentSort, SourceCommunityPage, SourceFeedChip, SourceHashtagPage, SourceHashtagTab, SourceHistoryActivityLink, SourceLikeStatus, SourceLiveChatEmoji, SourceLiveChatPage, SourceNotificationLevel, SourcePlaylist, SourcePlaylistItem, SourcePlaylistListPage, SourcePlaylistPage, SourcePlaylistPrivacy, SourcePost, SourceSearchFeature, SourceSearchFilters, SourceSearchPage, SourceSearchResult, SourceHomePage, SourceNotificationPage, SourcePostPage, SourceSectionedVideoPage, SourceShort, SourceShortsPage, SourceVideo, SourceVideoPage } from '../types'
+import type { Source, SourceAccountSettingsPageKind, SourceChannel, SourceChannelHome, SourceChannelPage, SourceChannelTab, SourceComment, SourceCommentPage, SourceCommentSort, SourceCommunityPage, SourceFeedChip, SourceHashtagPage, SourceHashtagTab, SourceHistoryActivityLink, SourceLikeStatus, SourceLiveChatEmoji, SourceLiveChatPage, SourceNotificationLevel, SourcePlaylist, SourcePlaylistItem, SourcePlaylistListPage, SourcePlaylistPage, SourcePlaylistPrivacy, SourcePost, SourceSearchFeature, SourceSearchFilters, SourceSearchPage, SourceSearchResult, SourceHomePage, SourceNotificationPage, SourcePostPage, SourceSectionedVideoPage, SourceShort, SourceShortsPage, SourceVideo, SourceVideoPage } from '../types'
 import type { ParsedCommunityPost, PostActionTokens } from './community'
-import type { EntityMutation } from './normalize'
+import type { AccountSettingAction, EntityMutation } from './normalize'
 
 import { Innertube, Parser, Utils, YT, YTNodes } from 'youtubei.js/web'
 
@@ -12,8 +12,8 @@ import { classifyCustomEmoji, collectEmojiCategoryMeta } from './emoji'
 import { extractWatchHype, parseHypeAwardResponse, parseHypeInfoPanel, parseHypeLeaderboard } from './hype'
 import { liveChatToken, parseLiveChatLeaderboard } from './live-chat'
 import { createLiveChatManager } from './live-chat-session'
-import { approximateCount, chatReplayToken, EMOJI_WIDTH, extractRelatedChips, httpsUrl, normalizeChannel, normalizeChannelShelf, normalizeChannelTags, normalizeCommentThread, normalizeCommentView, normalizeFeedChannel, normalizeFeedVideo, normalizeGridPlaylist, normalizeGridShow, normalizeLiveChatMessage, normalizeLockupVideo, normalizeNotification, normalizePlaylistDetails, normalizePlaylistItem, normalizePlaylistLockup, normalizePlaylistLockupItem, normalizeChannelAbout, normalizeCommunityPost, normalizeFeaturedVideo, normalizeSearchCard, normalizeSearchChannel, normalizeSearchShelf, normalizeSearchTopic, normalizeSession, normalizeShortsLockup, normalizeStoreShelf, normalizeTranscript, normalizeVideoDetails, normalizeWatchDescription, normalizeWatchMeta, parseGuideSubscriptions, sortGuideSubscriptions, thumbnail } from './normalize'
-import { base64Bytes, encodeCommentTranslateAction, encodeHashtagParams, protoField } from './protobuf'
+import { approximateCount, chatReplayToken, EMOJI_WIDTH, extractRelatedChips, httpsUrl, normalizeAccountSettings, normalizeChannel, normalizeChannelShelf, normalizeChannelTags, normalizeCommentThread, normalizeCommentView, normalizeFeedChannel, normalizeFeedVideo, normalizeGridPlaylist, normalizeGridShow, normalizeLiveChatMessage, normalizeLockupVideo, normalizeNotification, normalizePlaylistDetails, normalizePlaylistItem, normalizePlaylistLockup, normalizePlaylistLockupItem, normalizeChannelAbout, normalizeCommunityPost, normalizeFeaturedVideo, normalizeSearchCard, normalizeSearchChannel, normalizeSearchCorrection, normalizeSearchEmptyNotice, normalizeSearchShelf, normalizeSearchTopic, normalizeSession, normalizeShortsLockup, normalizeStoreShelf, normalizeTranscript, normalizeVideoDetails, normalizeWatchDescription, normalizeWatchMeta, parseGuideSubscriptions, sortGuideSubscriptions, thumbnail } from './normalize'
+import { base64Bytes, encodeCommentTranslateAction, encodeExactSearchParams, encodeHashtagParams, protoField } from './protobuf'
 import { INTERFACE_LANGUAGE } from '../../engine/accept-language'
 import { readSearchSuggestions, searchSuggestionsUrl } from './suggestions'
 
@@ -131,7 +131,7 @@ type SearchFeed = Feed & {
   refinements?: string[]
   estimated_results?: number
   watch_card?: unknown
-  page?: { entity_mutations?: EntityMutation[] }
+  page?: { entity_mutations?: EntityMutation[], contents_memo?: Map<string, unknown[]> }
   header?: { chip_bar?: { chips?: SearchChip[] } }
   applyRefinement?: (chip: SearchChip) => Promise<SearchFeed>
 }
@@ -805,9 +805,15 @@ const filterKey = (filters: SourceSearchFilters | undefined) =>
     filters?.sortBy ?? '',
     [...(filters?.features ?? [])].sort().join('+'),
     filters?.unwatched ? 'unwatched' : '',
+    filters?.exact ? 'exact' : '',
   ].join('|')
 
-type SearchChip = { endpoint?: { payload?: { token?: unknown } } }
+type SearchChip = {
+  endpoint?: {
+    payload?: { token?: unknown }
+    call?: (caller: unknown, args: { parse: true }) => Promise<unknown>
+  }
+}
 
 // A search chip's token carries the search's params, base64 in its field 2.3, and their field 2.18.7 is the filter the
 // chip applies. Unwatched's is {3: {3: 1}}, and no other chip's: measured 2026-11-10 on bars of 6 and 5 chips (with and
@@ -1109,6 +1115,10 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
   )
   const notificationContinuations = createContinuations<SourceNotificationPage>()
   const liveChatContinuations = createContinuations<SourceLiveChatPage>()
+  const accountSettingActions = createActionRegistry<AccountSettingAction>(
+    'youtube:account-setting',
+    'youtube: this setting expired, reload the settings page and try again',
+  )
   const paceFeed = createPacer(FEED_INTERVAL_MS)
   const VIDEO_DESCRIPTION_TTL_MS = 15 * 60_000
   const VIDEO_DESCRIPTION_CACHE_MAX = 500
@@ -1286,9 +1296,10 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
 
   // Search rows are read off `results` rather than the `videos` getter, which emits only videos and would drop channel and playlist hits.
   const searchPage = (kind: string, feed: SearchFeed, unwatchedChip: boolean): SourceSearchPage => {
+    const rawResults = [...(feed.results ?? [])]
     const results: SourceSearchResult[] = []
     const seen = new Set<string>()
-    for (const node of feed.results ?? []) {
+    for (const node of rawResults) {
       const video = normalizeFeedVideo(node) ?? normalizeLockupVideo(node)
       if (video) {
         if (seen.has(`video:${video.id}`)) continue
@@ -1318,9 +1329,13 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
       const shelf = normalizeSearchShelf(node)
       if (shelf) results.push({ ...shelf, kind: 'shelf' })
     }
+    const correction = normalizeSearchCorrection(rawResults)
+    const emptyNotice = results.length === 0 ? normalizeSearchEmptyNotice(rawResults, feed.page?.contents_memo) : undefined
     const result: SourceSearchPage = {
       results,
       topic: normalizeSearchTopic(feed.watch_card),
+      ...(correction ? { correction } : {}),
+      ...(emptyNotice ? { emptyNotice } : {}),
       refinements: feed.refinements ?? [],
       estimatedResults: feed.estimated_results,
       unwatchedChip,
@@ -1332,6 +1347,38 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
       )
     }
     return result
+  }
+
+  type ParsedSearchResponse = {
+    contents_memo?: Map<string, unknown[]>
+    on_response_received_commands_memo?: Map<string, unknown[]>
+    header?: { item?: () => { chip_bar?: { chips?: SearchChip[] } } }
+    refinements?: string[]
+    estimated_results?: number
+    entity_mutations?: EntityMutation[]
+  }
+
+  const parsedSearchFeed = (activeClient: YoutubeClient, raw: unknown): SearchFeed => {
+    const response = raw as ParsedSearchResponse
+    const memo = response.contents_memo ?? response.on_response_received_commands_memo
+    const sections = (memo?.get('ItemSection') ?? []) as { contents?: unknown[] }[]
+    const continuation = findContinuation(memo?.get('ContinuationItem') ?? [])
+    const headerItem = response.header?.item?.()
+    return {
+      videos: [],
+      results: sections.flatMap((section) => section.contents ?? []),
+      refinements: response.refinements ?? [],
+      estimated_results: response.estimated_results,
+      watch_card: memo?.get('UniversalWatchCard')?.[0],
+      header: headerItem,
+      page: { entity_mutations: response.entity_mutations, contents_memo: memo },
+      has_continuation: continuation !== undefined,
+      getContinuation: async () => parsedSearchFeed(activeClient, await continuation!.call(activeClient.actions, { parse: true })),
+      applyRefinement: async (chip) => {
+        if (!chip.endpoint?.call) return parsedSearchFeed(activeClient, response)
+        return parsedSearchFeed(activeClient, await chip.endpoint.call(activeClient.actions, { parse: true }))
+      },
+    }
   }
 
   const hashtagHeader = (headerNode: unknown, fallbackTag: string) => {
@@ -2129,7 +2176,17 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     search: async (query, filters, cursor) => {
       const kind = `search:${query}:${filterKey(filters)}`
       if (cursor) return searchContinuations.resolve(kind, cursor)
-      const feed = await (await client).search(query, upstreamFilters(filters))
+      const activeClient = await client
+      const feed = filters?.exact
+        ? parsedSearchFeed(
+            activeClient,
+            await activeClient.actions.execute('/search', {
+              query,
+              params: encodeExactSearchParams(filters),
+              parse: true,
+            }),
+          )
+        : await activeClient.search(query, upstreamFilters(filters))
       const chip = findUnwatchedChip(feed)
       const shown = filters?.unwatched && chip && feed.applyRefinement ? await feed.applyRefinement(chip) : feed
       return searchPage(kind, shown, chip !== undefined)
@@ -2850,6 +2907,24 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
       } catch {
         return { signedIn: signedIn(), accounts: [] }
       }
+    },
+    accountSettings: async (page: SourceAccountSettingsPageKind) => {
+      const active = await client
+      requireSignIn(active, 'manage your YouTube settings')
+      const browseId = page === 'PRIVACY' ? 'SPaccount_privacy' : 'SPaccount_notifications'
+      const response = await active.actions.execute('/browse', { browseId, parse: false })
+      return normalizeAccountSettings(response, page, (id, action) => accountSettingActions.register(id, action))
+    },
+    setAccountSetting: async (token: string) => {
+      const active = await client
+      requireSignIn(active, 'change your YouTube settings')
+      const entry = accountSettingActions.resolve(token)
+      if (entry.actions.endpoint?.call) {
+        await entry.actions.endpoint.call(active.actions, { parse: false })
+      } else {
+        await active.actions.execute(entry.actions.apiUrl, { ...entry.actions.payload, parse: false })
+      }
+      return true
     },
   }
 }

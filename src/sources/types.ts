@@ -162,6 +162,25 @@ export type SourceSearchFilters = {
   features?: SourceSearchFeature[]
   // youtube.com's Unwatched chip
   unwatched?: boolean
+  // youtube.com's "Search instead for" verbatim override (sp=QgIIAQ==)
+  exact?: boolean
+}
+
+export type SourceSearchCorrectionKind = 'SHOWING_RESULTS_FOR' | 'DID_YOU_MEAN'
+
+/** Spelling correction or verbatim "Search instead for" notice emitted by YouTube search. */
+export type SourceSearchCorrection = {
+  kind: SourceSearchCorrectionKind
+  label: string
+  correctedQuery: string
+  originalLabel?: string
+  originalQuery?: string
+}
+
+/** Explicit empty-search notice emitted by YouTube (BackgroundPromo) when no matches exist. */
+export type SourceSearchNotice = {
+  title: string
+  body?: string
 }
 
 // A mix has no playlist page: it plays at /watch on `videoId` inside its list
@@ -232,6 +251,8 @@ export type SourceSearchPage = {
   results: SourceSearchResult[]
   // only on a search's first page
   topic?: SourceSearchTopic
+  correction?: SourceSearchCorrection
+  emptyNotice?: SourceSearchNotice
   refinements: string[]
   estimatedResults?: number
   cursor?: string
@@ -480,6 +501,10 @@ export type SourceWatchMeta = {
   heatmap: SourceHeatMarker[]
   /** What youtube.com's description section "Transcript" opens, absent for a video without one. */
   transcriptPanel?: SourceTranscriptPanel
+  /** YouTube-supplied AI video summary shown in the expanded description, absent when unavailable. */
+  summary?: SourceVideoSummary
+  /** YouTube's "How this was made" disclosure section (e.g. Auto-dubbed, Altered or synthetic content), absent when unavailable. */
+  howThisWasMade?: SourceHowThisWasMade
   /** youtube.com's description section "Music", absent for a video without one. */
   music?: SourceMusicSection
   /** The card for the video's channel that ends youtube.com's expanded description. */
@@ -488,6 +513,20 @@ export type SourceWatchMeta = {
   cardTeasers: SourceCardTeaser[]
   /** YouTube Hype points, leaderboard rank, and award eligibility, omitted when unavailable. */
   hype?: SourceWatchHype
+}
+
+export type SourceVideoSummary = {
+  title: string
+  label?: string
+  subtitle?: string
+  paragraphs: string[]
+}
+
+export type SourceHowThisWasMade = {
+  title: string
+  header?: string
+  body: string
+  bodyRuns: SourceTextRun[]
 }
 
 export type SourceHypeInfoPanel = {
@@ -646,6 +685,8 @@ export type SourceTextRun = {
   videoId?: string
   startSeconds?: number
   browseId?: string
+  emojiUrl?: string
+  emojiLabel?: string
 }
 
 export type SourceLiveChatMessageKind =
@@ -878,6 +919,43 @@ export type SourceSession = {
   accounts: SourceAccount[]
 }
 
+export type SourceAccountSettingsPageKind = 'NOTIFICATIONS' | 'PRIVACY'
+
+export type SourceAccountSettingKind = 'TOGGLE' | 'DROPDOWN'
+
+export type SourceAccountSettingDropdownOption = {
+  label: string
+  description?: string
+  selected: boolean
+  actionToken?: string
+}
+
+export type SourceAccountSettingItem = {
+  id: string
+  kind: SourceAccountSettingKind
+  title: string
+  description?: string
+  enabled?: boolean
+  disabled?: boolean
+  enableToken?: string
+  disableToken?: string
+  options?: SourceAccountSettingDropdownOption[]
+}
+
+export type SourceAccountSettingSection = {
+  id: string
+  title?: string
+  description?: string
+  items: SourceAccountSettingItem[]
+}
+
+export type SourceAccountSettingsPage = {
+  kind: SourceAccountSettingsPageKind
+  title?: string
+  description?: string
+  sections: SourceAccountSettingSection[]
+}
+
 export type Source = {
   id: string
   home(chip?: string, cursor?: string): Promise<SourceHomeFeed>
@@ -933,6 +1011,7 @@ export type Source = {
   notifications(cursor?: string): Promise<SourceNotificationPage>
   unseenNotificationCount(): Promise<number>
   session(): Promise<SourceSession>
+  accountSettings(page: SourceAccountSettingsPageKind): Promise<SourceAccountSettingsPage>
   // Writes resolve to the affected entity: only identity and the changed fields are meaningful, the rest is placeholders
   rateVideo(id: string, status: SourceLikeStatus): Promise<SourceWatchMeta>
   removeFromHistory(videoId: string): Promise<string>
@@ -940,6 +1019,7 @@ export type Source = {
   setHistoryPaused(paused: boolean): Promise<boolean>
   hypeVideo(videoId: string): Promise<SourceHypeAwardResult>
   submitFeedback(token: string): Promise<boolean>
+  setAccountSetting(token: string): Promise<boolean>
   markNotificationRead(id: string): Promise<string>
   dismissNotifications(ids: string[]): Promise<string[]>
   postComment(videoId: string, text: string): Promise<boolean>
@@ -1003,12 +1083,14 @@ export const SOURCE_METHODS = [
   'notifications',
   'unseenNotificationCount',
   'session',
+  'accountSettings',
   'rateVideo',
   'removeFromHistory',
   'clearHistory',
   'setHistoryPaused',
   'hypeVideo',
   'submitFeedback',
+  'setAccountSetting',
   'markNotificationRead',
   'dismissNotifications',
   'postComment',
@@ -1099,12 +1181,14 @@ export const SOURCE_REPLAY = {
   notifications: 'unless-cursor',
   unseenNotificationCount: 'always',
   session: 'always',
+  accountSettings: 'always',
   rateVideo: 'never',
   removeFromHistory: 'never',
   clearHistory: 'never',
   setHistoryPaused: 'never',
   hypeVideo: 'never',
   submitFeedback: 'never',
+  setAccountSetting: 'never',
   markNotificationRead: 'never',
   dismissNotifications: 'never',
   postComment: 'never',

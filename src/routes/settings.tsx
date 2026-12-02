@@ -16,6 +16,7 @@ import { PAGE_BACKDROP_CHROME_BG } from '../components/page-backdrop'
 import { CustomAppearance } from '../components/custom-appearance'
 import { EmojiPickerCustomization } from '../components/emoji-picker-customization'
 import { PlayerCustomization } from '../components/player-customization'
+import { YouTubeAccountSettings } from '../components/youtube-account-settings'
 import { clearDismissed, getDismissed, restoreDismissed, useDismissed } from '../components/dismissed-videos'
 import { EXTENSION_URL, useExtensionExposed } from '../components/extension-notice'
 import { ErrorBoundary } from '../components/ui/error-boundary'
@@ -1603,6 +1604,8 @@ export const SettingsPage = () => {
                     </div>
                   </div>
                 </div>
+
+                <YouTubeAccountSettings page='NOTIFICATIONS' signedIn={session.signedIn} />
               </>
             )
             : activeSection === 'customization'
@@ -2214,6 +2217,8 @@ export const SettingsPage = () => {
                             <RecommendationsResetRow dismissedCount={dismissedCount} />
                           </div>
                         </div>
+
+                        <YouTubeAccountSettings page='PRIVACY' signedIn={session.signedIn} />
                       </>
                     )
                     : (

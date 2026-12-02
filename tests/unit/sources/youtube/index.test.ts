@@ -994,6 +994,92 @@ describe('youtube search', () => {
       .rejects.toThrow('belongs to')
     await expect(source.search('query', undefined, unfiltered.cursor)).resolves.toBeTruthy()
   })
+
+  it('sends QgIIAQ== for verbatim exact search and surfaces corrections and empty notices', async () => {
+    const client = createFakeClient()
+    const baseSearch = client.search
+    client.search = async (query, filters) => {
+      if (query === 'mincraft') {
+        return {
+          videos: [],
+          results: [
+            {
+              type: 'ShowingResultsFor',
+              showing_results_for: { text: 'Showing results for' },
+              corrected_query: { text: 'minecraft' },
+              search_instead_for: { text: 'Search instead for' },
+              original_query: { text: 'mincraft' },
+            },
+            { video_id: 'mc1', title: { text: 'Minecraft' } },
+          ],
+          refinements: [],
+          estimated_results: 100,
+          has_continuation: false,
+          getContinuation: async () => { throw new Error('none') },
+        }
+      }
+      return baseSearch(query, filters)
+    }
+    const baseExecute = client.actions.execute
+    client.actions.execute = async (endpoint, args) => {
+      if (endpoint === '/search') {
+        client.payloads.push({ endpoint, args })
+        const query = typeof args?.query === 'string' ? args.query : ''
+        return {
+          contents_memo: query === 'mincraft'
+            ? new Map<string, unknown[]>([
+                ['ItemSection', [{
+                  contents: [
+                    { type: 'DidYouMean', text: 'Did you mean:', corrected_query: { text: 'minecraft' } },
+                    { video_id: 'raw1', title: { text: 'Mincraft clip' } },
+                  ],
+                }]],
+              ])
+            : new Map<string, unknown[]>([
+                ['ItemSection', [{ contents: [] }]],
+                ['BackgroundPromo', [{
+                  type: 'BackgroundPromo',
+                  icon_type: 'EMPTY_SEARCH',
+                  title: { text: 'No results found' },
+                  body_text: { text: 'Try different keywords or remove search filters' },
+                }]],
+              ]),
+          refinements: [],
+          estimated_results: 415,
+        } as never
+      }
+      return baseExecute(endpoint, args)
+    }
+    const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client })
+
+    const corrected = await source.search('mincraft')
+    expect(corrected.correction).toEqual({
+      kind: 'SHOWING_RESULTS_FOR',
+      label: 'Showing results for',
+      correctedQuery: 'minecraft',
+      originalLabel: 'Search instead for',
+      originalQuery: 'mincraft',
+    })
+    expect(corrected.emptyNotice).toBeUndefined()
+
+    const verbatim = await source.search('mincraft', { exact: true })
+    expect(client.payloads.find(p => p.endpoint === '/search')?.args).toMatchObject({
+      query: 'mincraft',
+      params: 'QgIIAQ==',
+    })
+    expect(verbatim.correction).toEqual({
+      kind: 'DID_YOU_MEAN',
+      label: 'Did you mean:',
+      correctedQuery: 'minecraft',
+    })
+
+    const empty = await source.search('"zxqvnvxxqq7459201845"', { exact: true })
+    expect(empty.results).toEqual([])
+    expect(empty.emptyNotice).toEqual({
+      title: 'No results found',
+      body: 'Try different keywords or remove search filters',
+    })
+  })
 })
 
 describe('youtube channel tabs', () => {
@@ -3868,5 +3954,122 @@ describe('youtube source', () => {
 
     client.actions.execute = async () => ({ data: { frameworkUpdates: { entityBatchUpdate: { mutations: [] } } } }) as never
     await expect(source.translateComment('また良い曲', 'en')).rejects.toThrow('youtube: comment translation unavailable')
+  })
+
+  it('loads account notification/privacy settings via /browse with parse:false and executes setAccountSetting', async () => {
+    const signedOutClient = createFakeClient()
+    signedOutClient.session.logged_in = false
+    const signedOutSource = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => signedOutClient })
+    await expect(signedOutSource.accountSettings('NOTIFICATIONS')).rejects.toThrow('youtube: sign in')
+    await expect(signedOutSource.setAccountSetting('youtube:account-setting:missing')).rejects.toThrow('youtube: sign in')
+
+    const client = createFakeClient()
+    client.session.logged_in = true
+    const calls: { endpoint: string, args?: Record<string, unknown> }[] = []
+    client.actions.execute = async (endpoint: string, args?: Record<string, unknown>) => {
+      calls.push({ endpoint, args })
+      if (endpoint === '/browse' && args?.browseId === 'SPaccount_notifications') {
+        return {
+          success: true,
+          data: {
+            contents: {
+              twoColumnBrowseResultsRenderer: {
+                tabs: [{
+                  tabRenderer: {
+                    selected: true,
+                    content: {
+                      sectionListRenderer: {
+                        contents: [{
+                          itemSectionRenderer: {
+                            contents: [{
+                              settingsOptionsRenderer: {
+                                title: { runs: [{ text: 'Notifications' }] },
+                                options: [{
+                                  settingsSwitchRenderer: {
+                                    title: { runs: [{ text: 'Subscriptions' }] },
+                                    enabled: false,
+                                    enableServiceEndpoint: {
+                                      commandMetadata: { webCommandMetadata: { apiUrl: '/youtubei/v1/account/set_setting' } },
+                                      setSettingEndpoint: { settingItemId: 'notif_sub', boolValue: true },
+                                    },
+                                  },
+                                }],
+                              },
+                            }],
+                          },
+                        }],
+                      },
+                    },
+                  },
+                }],
+              },
+            },
+          },
+        } as never
+      }
+      if (endpoint === '/browse' && args?.browseId === 'SPaccount_privacy') {
+        return {
+          success: true,
+          data: {
+            contents: {
+              twoColumnBrowseResultsRenderer: {
+                tabs: [{
+                  tabRenderer: {
+                    selected: true,
+                    content: {
+                      sectionListRenderer: {
+                        contents: [{
+                          itemSectionRenderer: {
+                            contents: [{
+                              settingCategoryCollectionRenderer: {
+                                title: { runs: [{ text: 'Privacy' }] },
+                                items: [{
+                                  settingsCheckboxRenderer: {
+                                    id: 'priv_sub',
+                                    title: { runs: [{ text: 'Keep all my subscriptions private' }] },
+                                    enabled: true,
+                                    disableServiceEndpoint: {
+                                      setSettingEndpoint: { settingItemId: 'priv_sub', boolValue: false },
+                                    },
+                                  },
+                                }],
+                              },
+                            }],
+                          },
+                        }],
+                      },
+                    },
+                  },
+                }],
+              },
+            },
+          },
+        } as never
+      }
+      return { success: true, data: {} } as never
+    }
+
+    const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client })
+    const notifPage = await source.accountSettings('NOTIFICATIONS')
+    expect(calls[0]).toEqual({ endpoint: '/browse', args: { browseId: 'SPaccount_notifications', parse: false } })
+    const enableToken = notifPage.sections[0]!.items[0]!.enableToken!
+    expect(enableToken).toBeTruthy()
+
+    await expect(source.setAccountSetting(enableToken)).resolves.toBe(true)
+    expect(calls[1]).toEqual({
+      endpoint: 'account/set_setting',
+      args: { settingItemId: 'notif_sub', boolValue: true, parse: false },
+    })
+
+    const privacyPage = await source.accountSettings('PRIVACY')
+    expect(calls[2]).toEqual({ endpoint: '/browse', args: { browseId: 'SPaccount_privacy', parse: false } })
+    const disableToken = privacyPage.sections[0]!.items[0]!.disableToken!
+    await expect(source.setAccountSetting(disableToken)).resolves.toBe(true)
+    expect(calls[3]).toEqual({
+      endpoint: 'account/set_setting',
+      args: { settingItemId: 'priv_sub', boolValue: false, parse: false },
+    })
+
+    await expect(source.setAccountSetting('youtube:account-setting:unknown')).rejects.toThrow('reload the settings page')
   })
 })

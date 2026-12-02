@@ -263,10 +263,32 @@ type SearchTopic {
 # than a second place that has to know youtubei.js node shapes.
 union SearchResult = Video | Channel | Playlist | SearchCard | SearchShelf
 
+enum SearchCorrectionKind {
+  SHOWING_RESULTS_FOR
+  DID_YOU_MEAN
+}
+
+# Upstream spelling correction or verbatim "Search instead for" notice.
+type SearchCorrection {
+  kind: SearchCorrectionKind!
+  label: String!
+  correctedQuery: String!
+  originalLabel: String
+  originalQuery: String
+}
+
+# Explicit empty-search notice emitted by upstream when zero results match.
+type SearchNotice {
+  title: String!
+  body: String
+}
+
 type SearchPage {
   results: [SearchResult!]!
   # Only on a search's first page.
   topic: SearchTopic
+  correction: SearchCorrection
+  emptyNotice: SearchNotice
   # Upstream's "did you mean" and related-query chips, as plain query strings.
   refinements: [String!]!
   estimatedResults: Float
@@ -358,6 +380,8 @@ input SearchFilters {
   features: [SearchFeature!]
   # youtube.com's Unwatched chip, which no other filter can say.
   unwatched: Boolean
+  # youtube.com's verbatim exact-query override (sp=QgIIAQ==).
+  exact: Boolean
 }
 
 # The tabs a channel can expose. Which ones actually exist varies per channel,
@@ -642,6 +666,10 @@ type WatchMeta {
   # What youtube.com's description section "Transcript" opens: pass it to
   # `transcript`. Null for a video without one.
   transcriptPanel: TranscriptPanel
+  # YouTube-supplied AI video summary in the expanded description. Null when unavailable.
+  summary: VideoSummary
+  # YouTube's "How this was made" disclosure section. Null when unavailable.
+  howThisWasMade: HowThisWasMade
   # youtube.com's description section "Music". Null for a video without one.
   music: MusicSection
   # The card for the video's channel that ends youtube.com's expanded
@@ -778,6 +806,20 @@ type TranscriptPanel {
   params: String!
 }
 
+type VideoSummary {
+  title: String!
+  label: String
+  subtitle: String
+  paragraphs: [String!]!
+}
+
+type HowThisWasMade {
+  title: String!
+  header: String
+  body: String!
+  bodyRuns: [TextRun!]!
+}
+
 # A video's spoken text, as youtube.com's transcript panel lists it.
 type Transcript {
   # One per chapter, or a single untitled one for a video without chapters.
@@ -828,6 +870,9 @@ type TextRun {
   startSeconds: Int
   # A channel, hashtag or other browse target.
   browseId: String
+  # Set for custom emoji runs (:shortcut:); plain Unicode emojis stay in `text`.
+  emojiUrl: String
+  emojiLabel: String
 }
 
 # Who wrote a comment or a chat line, as that line names them: by @handle where
@@ -1130,6 +1175,49 @@ type Session {
   accounts: [Account!]!
 }
 
+enum AccountSettingsPageKind {
+  NOTIFICATIONS
+  PRIVACY
+}
+
+enum AccountSettingKind {
+  TOGGLE
+  DROPDOWN
+}
+
+type AccountSettingDropdownOption {
+  label: String!
+  description: String
+  selected: Boolean!
+  actionToken: String
+}
+
+type AccountSettingItem {
+  id: ID!
+  kind: AccountSettingKind!
+  title: String!
+  description: String
+  enabled: Boolean
+  disabled: Boolean
+  enableToken: String
+  disableToken: String
+  options: [AccountSettingDropdownOption!]
+}
+
+type AccountSettingSection {
+  id: ID!
+  title: String
+  description: String
+  items: [AccountSettingItem!]!
+}
+
+type AccountSettingsPage {
+  kind: AccountSettingsPageKind!
+  title: String
+  description: String
+  sections: [AccountSettingSection!]!
+}
+
 type Query {
   # `chip` is a FeedChip.id; omitting it is the All feed. Applying one costs a
   # second browse round trip on top of the base feed.
@@ -1233,6 +1321,8 @@ type Query {
   notifications(cursor: String): NotificationPage!
   unseenNotificationCount: Int!
   session: Session!
+  # Signed-in only. Reads YouTube's SPaccount_notifications or SPaccount_privacy browse page.
+  accountSettings(page: AccountSettingsPageKind!): AccountSettingsPage!
 }
 
 # Writes return the affected entity rather than a Boolean so the normalized
@@ -1250,6 +1340,7 @@ type Mutation {
   setHistoryPaused(paused: Boolean!): Boolean!
   hypeVideo(videoId: ID!): HypeAwardResult!
   submitFeedback(token: String!): Boolean!
+  setAccountSetting(token: String!): Boolean!
   # Resolves to a Boolean, not a Comment: upstream answers a create with an
   # opaque response carrying no parseable comment, and a fabricated id would
   # poison the normalized cache. The composer prepends its own row instead.

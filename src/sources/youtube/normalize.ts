@@ -1,4 +1,4 @@
-import type { SourceBylinePart, SourceCardTeaser, SourceChannel, SourceChannelAbout, SourceChannelCard, SourceChannelShelf, SourceChapter, SourceFeedChip, SourceGame, SourceHeatMarker, SourceInfoCard, SourceNotification, SourceTextRun, SourceComment, SourceLikeStatus, SourceLiveChatEmoji, SourceLiveChatMessage, SourceLiveChatPinnedMessage, SourceLiveChatRun, SourceMix, SourceMusicSection, SourcePost, SourceNotificationLevel, SourcePlaylist, SourcePlaylistItem, SourceSearchCard, SourceSearchShelf, SourceSearchTopic, SourceSession, SourceStoreShelf, SourceTopicVideo, SourceTranscript, SourceTranscriptLine, SourceTranscriptPanel, SourceVideo, SourceWatchMeta, SourceWatchPlaylist } from '../types'
+import type { SourceBylinePart, SourceCardTeaser, SourceChannel, SourceChannelAbout, SourceChannelCard, SourceChannelShelf, SourceChapter, SourceFeedChip, SourceGame, SourceHeatMarker, SourceHowThisWasMade, SourceInfoCard, SourceNotification, SourceTextRun, SourceComment, SourceLikeStatus, SourceLiveChatEmoji, SourceLiveChatMessage, SourceLiveChatPinnedMessage, SourceLiveChatRun, SourceMix, SourceMusicSection, SourcePost, SourceNotificationLevel, SourcePlaylist, SourcePlaylistItem, SourceSearchCard, SourceSearchCorrection, SourceSearchNotice, SourceSearchShelf, SourceSearchTopic, SourceSession, SourceStoreShelf, SourceTopicVideo, SourceTranscript, SourceTranscriptLine, SourceTranscriptPanel, SourceVideo, SourceVideoSummary, SourceWatchMeta, SourceWatchPlaylist } from '../types'
 
 import { sanitizeHeatMarkers } from '../../player/heatmap'
 import { classifyCustomEmoji } from './emoji'
@@ -19,6 +19,12 @@ type Text = {
 type RunNode = {
   text?: string
   bold?: boolean
+  emoji?: {
+    image?: Thumbnail[]
+    shortcuts?: string[]
+    is_custom?: boolean
+    is_custom_emoji?: boolean
+  }
   attachment?: { element?: { type?: { imageType?: { image?: { sources?: { clientResource?: { imageName?: string } }[] } } } } }
   endpoint?: {
     payload?: {
@@ -1002,7 +1008,25 @@ export const normalizeRuns = (value: string | Text | undefined): SourceTextRun[]
     const flat = presentText(value)
     return flat ? [{ text: flat }] : []
   }
-  return runs.flatMap((run) => {
+  return runs.flatMap<SourceTextRun>((run): SourceTextRun[] => {
+    const emoji = run.emoji
+    const isCustomEmoji = Boolean(
+      emoji
+      && (emoji.is_custom === true
+        || emoji.is_custom_emoji === true
+        || (typeof run.text === 'string' && /^:[^:]+:$/.test(run.text) && (emoji.image?.length ?? 0) > 0)),
+    )
+    if (isCustomEmoji && emoji) {
+      const emojiUrl = thumbnail(emoji.image, EMOJI_WIDTH)
+      const label = emoji.shortcuts?.find((s) => Boolean(s.trim())) ?? run.text ?? ''
+      if (emojiUrl && label) {
+        return [{
+          text: run.text || label,
+          emojiUrl,
+          emojiLabel: label,
+        }]
+      }
+    }
     const runText = run.text
     if (!runText) return []
     const payload = run.endpoint?.payload
@@ -1010,7 +1034,7 @@ export const normalizeRuns = (value: string | Text | undefined): SourceTextRun[]
     return [{
       text: runText,
       bold: run.bold === true ? true : undefined,
-      url: payload?.url,
+      url: httpsUrl(payload?.url),
       videoId: payload?.videoId,
       startSeconds: typeof startSeconds === 'number' && Number.isFinite(startSeconds) ? startSeconds : undefined,
       browseId: payload?.browseId,
@@ -1918,6 +1942,74 @@ const descriptionItems = (input: unknown): { type?: string }[] =>
   ((input as { engagement_panels?: { content?: { items?: { type?: string }[] } }[] }).engagement_panels ?? [])
     .flatMap((panel) => panel.content?.items ?? [])
 
+type ExpandableSummaryNode = {
+  type?: string
+  header?: {
+    collapsed_label?: Text
+    collapsed_title?: Text
+    expanded_title?: Text
+    expanded_subtitle?: Text
+  }
+  expanded_content?: {
+    type?: string
+    paragraphs?: { text?: Text }[]
+  }
+}
+
+type HowThisWasMadeNode = {
+  type?: string
+  section_title?: Text
+  body_header?: Text
+  body_text?: Text
+}
+
+const normalizeVideoSummary = (input: unknown): SourceVideoSummary | undefined => {
+  // Chapters also use ExpandableMetadata with HorizontalCardList/HorizontalList; gate on VideoSummaryContentView.
+  const node = descriptionItems(input).find((item): item is ExpandableSummaryNode =>
+    item.type === 'ExpandableMetadata'
+    && (item as ExpandableSummaryNode).expanded_content?.type === 'VideoSummaryContentView',
+  )
+  if (!node) return undefined
+  const fromParagraphs = (node.expanded_content?.paragraphs ?? [])
+    .map(paragraph => presentText(paragraph.text)?.trim())
+    .filter((line): line is string => Boolean(line))
+  const fallback = presentText(node.header?.collapsed_title)?.trim()
+  const paragraphs = fromParagraphs.length > 0 ? fromParagraphs : (fallback ? [fallback] : [])
+  if (paragraphs.length === 0) return undefined
+  const title = presentText(node.header?.expanded_title)?.trim()
+    || presentText(node.header?.collapsed_label)?.trim()
+    || 'AI-generated video summary'
+  return {
+    title,
+    label: presentText(node.header?.collapsed_label)?.trim() || undefined,
+    subtitle: presentText(node.header?.expanded_subtitle)?.trim() || undefined,
+    paragraphs,
+  }
+}
+
+const normalizeHowThisWasMade = (input: unknown): SourceHowThisWasMade | undefined => {
+  const node = descriptionItems(input).find((item): item is HowThisWasMadeNode =>
+    item.type === 'HowThisWasMadeSectionView',
+  )
+  if (!node) return undefined
+  const header = presentText(node.body_header)?.trim() || undefined
+  const body = presentText(node.body_text)?.trim() ?? ''
+  if (!header && !body) return undefined
+  // youtubei.js 18.3.0 reads `sectionText` instead of YouTube's `sectionTitle`, so section_title is commonly absent.
+  const title = presentText(node.section_title)?.trim() || 'How this was made'
+  const bodyRuns = normalizeRuns(node.body_text).map((run) => {
+    if (!run.url) return run
+    const safeUrl = outboundUrl(httpsUrl(run.url))
+    return safeUrl ? { ...run, url: safeUrl } : { ...run, url: undefined }
+  })
+  return {
+    title,
+    ...(header ? { header } : {}),
+    body,
+    bodyRuns,
+  }
+}
+
 type SongNode = {
   type?: string
   title?: string
@@ -2302,6 +2394,8 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
     ? (keptSuperTitleRuns && keptSuperTitleRuns.length > 0 ? { runs: keptSuperTitleRuns } : undefined)
     : primary?.super_title_link
   const { hype } = extractWatchHype(input, id, resolvedChannel?.id ?? author?.id)
+  const summary = normalizeVideoSummary(input)
+  const howThisWasMade = normalizeHowThisWasMade(input)
   return {
     id,
     unavailableText: presentText(promo?.title),
@@ -2336,6 +2430,8 @@ export const normalizeWatchMeta = (input: unknown, id: string): SourceWatchMeta 
     chapters: normalizeChapters(input),
     heatmap: normalizeHeatmap(input),
     transcriptPanel: normalizeTranscriptPanel(input),
+    ...(summary ? { summary } : {}),
+    ...(howThisWasMade ? { howThisWasMade } : {}),
     music: normalizeMusicSection(input),
     channelCard: normalizeChannelCard(input),
     cardTeasers: normalizeCardTeasers(input),
@@ -2422,7 +2518,7 @@ export const argbColor = (value: number | undefined) => {
 const normalizeLiveChatRuns = (value: Text | undefined): SourceLiveChatRun[] => {
   const runs = (value as { runs?: (RunNode & { emoji?: { image?: Thumbnail[], shortcuts?: string[], is_custom?: boolean } })[] } | undefined)?.runs
   if (!runs?.length) return normalizeRuns(value)
-  return runs.flatMap((run) => {
+  return runs.flatMap<SourceLiveChatRun>((run): SourceLiveChatRun[] => {
     const emoji = run.emoji
     if (emoji) {
       const url = thumbnail(emoji.image, EMOJI_WIDTH)
@@ -2505,6 +2601,70 @@ export const normalizeLiveChatPinned = (input: unknown): SourceLiveChatPinnedMes
   return header ? { id, header, message } : { id, message }
 }
 
+/** Extracts YouTube search spelling corrections (`ShowingResultsFor` / `DidYouMean`) from search result nodes. */
+export const normalizeSearchCorrection = (nodes: readonly unknown[]): SourceSearchCorrection | undefined => {
+  for (const raw of nodes) {
+    if (!raw || typeof raw !== 'object') continue
+    const node = raw as {
+      type?: string
+      showing_results_for?: Text
+      corrected_query?: Text
+      search_instead_for?: Text
+      original_query?: Text
+      text?: string | Text
+    }
+    if (node.type === 'ShowingResultsFor') {
+      const correctedQuery = presentText(node.corrected_query)
+      if (!correctedQuery) continue
+      return {
+        kind: 'SHOWING_RESULTS_FOR',
+        label: presentText(node.showing_results_for) ?? 'Showing results for',
+        correctedQuery,
+        originalLabel: presentText(node.search_instead_for),
+        originalQuery: presentText(node.original_query),
+      }
+    }
+    if (node.type === 'DidYouMean') {
+      const correctedQuery = presentText(node.corrected_query)
+      if (!correctedQuery) continue
+      return {
+        kind: 'DID_YOU_MEAN',
+        label: presentText(node.text) ?? 'Did you mean:',
+        correctedQuery,
+      }
+    }
+  }
+  return undefined
+}
+
+/** Extracts YouTube's explicit empty-search promo (`BackgroundPromo`) when no search results matched. */
+export const normalizeSearchEmptyNotice = (
+  nodes: readonly unknown[],
+  contentsMemo?: Map<string, unknown[]>,
+): SourceSearchNotice | undefined => {
+  const candidates = [
+    ...nodes,
+    ...(contentsMemo?.get('BackgroundPromo') ?? []),
+  ]
+  for (const raw of candidates) {
+    if (!raw || typeof raw !== 'object') continue
+    const node = raw as {
+      type?: string
+      title?: Text
+      body_text?: Text
+      icon_type?: string
+    }
+    if (node.type !== 'BackgroundPromo') continue
+    const title = presentText(node.title)
+    if (!title) continue
+    return {
+      title,
+      body: presentText(node.body_text),
+    }
+  }
+  return undefined
+}
+
 /** Extracts channel custom emojis from a live chat continuation response. */
 export const normalizeLiveChatEmojis = (input: unknown): SourceLiveChatEmoji[] => {
   if (!Array.isArray(input)) return []
@@ -2526,3 +2686,5 @@ export const normalizeLiveChatEmojis = (input: unknown): SourceLiveChatEmoji[] =
   }
   return emojis
 }
+
+export { normalizeAccountSettings, type AccountSettingAction } from './account-settings'

@@ -12,6 +12,7 @@ const searchFilters = (filters: SearchFilters | null | undefined): SourceSearchF
     sortBy: filters.sortBy ?? undefined,
     features: filters.features ?? undefined,
     unwatched: filters.unwatched ?? undefined,
+    exact: filters.exact ?? undefined,
   }
 }
 
@@ -85,6 +86,7 @@ export const resolvers = {
     notifications: (_, { cursor }, context) => context.source.notifications(cursor ?? undefined),
     unseenNotificationCount: (_, _args, context) => context.source.unseenNotificationCount(),
     session: (_, _args, context) => context.source.session(),
+    accountSettings: (_, { page }, context) => context.source.accountSettings(page),
   },
   Mutation: {
     rateVideo: (_, { id, status }, context) => context.source.rateVideo(id, status),
@@ -93,6 +95,7 @@ export const resolvers = {
     setHistoryPaused: (_, { paused }, context) => context.source.setHistoryPaused(paused),
     hypeVideo: (_, { videoId }, context) => context.source.hypeVideo(videoId),
     submitFeedback: (_, { token }, context) => context.source.submitFeedback(token),
+    setAccountSetting: (_, { token }, context) => context.source.setAccountSetting(token),
     markNotificationRead: (_, { id }, context) => context.source.markNotificationRead(id),
     dismissNotifications: (_, { ids }, context) => context.source.dismissNotifications(ids),
     postComment: (_, { videoId, text }, context) => context.source.postComment(videoId, text),

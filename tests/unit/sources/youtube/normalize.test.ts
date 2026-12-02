@@ -4,7 +4,7 @@ import { Parser, YTNodes } from 'youtubei.js'
 
 import type { AccountRowFixture } from '../../fixtures/accounts-list'
 
-import { handleFromUrl, normalizeChannel, normalizeChannelAbout, normalizeChannelTags, normalizeNotification, normalizeRuns, normalizeCommentThread, normalizeCommentView, normalizeCommunityPost, normalizeFeedVideo, normalizeLiveChatEmojis, normalizeLiveChatPinned, normalizeShortsLockup, normalizeGridPlaylist, normalizeLockupVideo, normalizePlaylistDetails, normalizePlaylistItem, normalizePlaylistLockup, normalizePlaylistPanelVideo, normalizeSearchChannel, normalizeSearchTopic, normalizeSession, normalizeVideoDetails, normalizeWatchMeta, normalizeWatchPlaylist, parseChannelKeywords } from '../../../../src/sources/youtube/normalize'
+import { handleFromUrl, normalizeAccountSettings, normalizeChannel, normalizeChannelAbout, normalizeChannelTags, normalizeNotification, normalizeRuns, normalizeCommentThread, normalizeCommentView, normalizeCommunityPost, normalizeFeedVideo, normalizeLiveChatEmojis, normalizeLiveChatPinned, normalizeShortsLockup, normalizeGridPlaylist, normalizeLockupVideo, normalizePlaylistDetails, normalizePlaylistItem, normalizePlaylistLockup, normalizePlaylistPanelVideo, normalizeSearchChannel, normalizeSearchCorrection, normalizeSearchEmptyNotice, normalizeSearchTopic, normalizeSession, normalizeVideoDetails, normalizeWatchMeta, normalizeWatchPlaylist, parseChannelKeywords } from '../../../../src/sources/youtube/normalize'
 import { accountsListAnswer, BRAND_PAGE_ID, twoChannels } from '../../fixtures/accounts-list'
 
 // the AccountItem nodes youtubei.js parses out of a WEB accounts_list answer, as the source's session read takes them
@@ -1582,6 +1582,393 @@ describe('live chat banners and custom emojis', () => {
     expect(handleFromUrl('/@Pok%C3%A9monFR/shorts')).toBe('@PokémonFR')
     expect(handleFromUrl('/@bad%E0%A4%Ahandle')).toBe('@bad%E0%A4%Ahandle')
     expect(handleFromUrl(undefined)).toBeUndefined()
+  })
+})
+
+describe('search correction and empty-search notices', () => {
+  it('parses ShowingResultsFor, DidYouMean, and BackgroundPromo while ignoring ordinary video nodes', () => {
+    expect(normalizeSearchCorrection([
+      {
+        type: 'ShowingResultsFor',
+        showing_results_for: { text: 'Showing results for' },
+        corrected_query: { text: 'minecraft' },
+        search_instead_for: { text: 'Search instead for' },
+        original_query: { text: 'mincraft' },
+      },
+      { video_id: 'v1', title: { text: 'Minecraft' } },
+    ])).toEqual({
+      kind: 'SHOWING_RESULTS_FOR',
+      label: 'Showing results for',
+      correctedQuery: 'minecraft',
+      originalLabel: 'Search instead for',
+      originalQuery: 'mincraft',
+    })
+
+    expect(normalizeSearchCorrection([
+      {
+        type: 'DidYouMean',
+        text: 'Did you mean:',
+        corrected_query: { text: 'minecraft' },
+      },
+    ])).toEqual({
+      kind: 'DID_YOU_MEAN',
+      label: 'Did you mean:',
+      correctedQuery: 'minecraft',
+    })
+
+    expect(normalizeSearchCorrection([
+      { video_id: 'v1', title: { text: 'Ordinary result' } },
+    ])).toBeUndefined()
+
+    const memo = new Map<string, unknown[]>([
+      ['BackgroundPromo', [{
+        type: 'BackgroundPromo',
+        icon_type: 'EMPTY_SEARCH',
+        title: { text: 'No results found' },
+        body_text: { text: 'Try different keywords or remove search filters' },
+      }]],
+    ])
+    expect(normalizeSearchEmptyNotice([], memo)).toEqual({
+      title: 'No results found',
+      body: 'Try different keywords or remove search filters',
+    })
+    expect(normalizeSearchEmptyNotice([{ video_id: 'v1' }])).toBeUndefined()
+  })
+})
+
+describe('watch description AI summary and How this was made (APP-976)', () => {
+  it('extracts YouTube-supplied AI summary and How this was made while ignoring chapter ExpandableMetadata', () => {
+    const memo = new Map<string, unknown[]>([['VideoPrimaryInfo', [{ title: { text: 'Test' } }]]])
+    const withSections = normalizeWatchMeta({
+      contents_memo: memo,
+      engagement_panels: [
+        {
+          panel_identifier: 'engagement-panel-structured-description',
+          content: {
+            items: [
+              {
+                type: 'ExpandableMetadata',
+                header: { expanded_title: { text: 'In this video' } },
+                expanded_content: { type: 'HorizontalCardList', cards: [] },
+              },
+              {
+                type: 'ExpandableMetadata',
+                header: {
+                  collapsed_label: { text: 'Summary' },
+                  collapsed_title: { text: 'Collapsed fallback summary.' },
+                  expanded_title: { text: 'AI-generated video summary' },
+                  expanded_subtitle: { text: 'AI can make mistakes, so double-check it.' },
+                },
+                expanded_content: {
+                  type: 'VideoSummaryContentView',
+                  paragraphs: [
+                    { text: { text: 'First summary paragraph.' } },
+                    { text: { text: 'Second summary paragraph.' } },
+                  ],
+                },
+              },
+              {
+                type: 'HowThisWasMadeSectionView',
+                body_header: { text: 'Auto-dubbed' },
+                body_text: {
+                  text: 'Audio tracks for some languages were automatically generated. Learn more',
+                  runs: [
+                    { text: 'Audio tracks for some languages were automatically generated. ' },
+                    { text: 'Learn more', endpoint: { payload: { url: '//support.google.com/youtube/answer/15569972?hl=en' } } },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      ],
+    }, 'dgavC1xqb0s')
+
+    expect(withSections?.summary).toEqual({
+      title: 'AI-generated video summary',
+      label: 'Summary',
+      subtitle: 'AI can make mistakes, so double-check it.',
+      paragraphs: ['First summary paragraph.', 'Second summary paragraph.'],
+    })
+    expect(withSections?.howThisWasMade).toEqual({
+      title: 'How this was made',
+      header: 'Auto-dubbed',
+      body: 'Audio tracks for some languages were automatically generated. Learn more',
+      bodyRuns: [
+        { text: 'Audio tracks for some languages were automatically generated. ', bold: undefined, url: undefined, videoId: undefined, startSeconds: undefined, browseId: undefined },
+        { text: 'Learn more', bold: undefined, url: 'https://support.google.com/youtube/answer/15569972?hl=en', videoId: undefined, startSeconds: undefined, browseId: undefined },
+      ],
+    })
+
+    const chapterOnly = normalizeWatchMeta({
+      contents_memo: memo,
+      engagement_panels: [{
+        content: {
+          items: [{
+            type: 'ExpandableMetadata',
+            header: { expanded_title: { text: 'In this video' }, collapsed_title: { text: 'Chapter 1' } },
+            expanded_content: { type: 'HorizontalCardList', cards: [] },
+          }],
+        },
+      }],
+    }, 'plain1')
+    expect(chapterOnly?.summary).toBeUndefined()
+    expect(chapterOnly?.howThisWasMade).toBeUndefined()
+  })
+
+  it('populates emojiUrl and emojiLabel on custom emoji runs while omitting them on standard Unicode runs', () => {
+    expect(normalizeRuns({
+      runs: [
+        { text: 'Wave ' },
+        { text: '😀', emoji: { is_custom_emoji: false } },
+        {
+          text: ':hand-pink-waving:',
+          emoji: {
+            is_custom_emoji: true,
+            shortcuts: [':hand-pink-waving:'],
+            image: [{ url: 'https://yt3.ggpht.com/waving.png' }],
+          },
+        },
+      ],
+    })).toEqual([
+      { text: 'Wave ', bold: undefined, url: undefined, videoId: undefined, startSeconds: undefined, browseId: undefined },
+      { text: '😀', bold: undefined, url: undefined, videoId: undefined, startSeconds: undefined, browseId: undefined },
+      {
+        text: ':hand-pink-waving:',
+        emojiUrl: 'https://yt3.ggpht.com/waving.png',
+        emojiLabel: ':hand-pink-waving:',
+      },
+    ])
+  })
+
+  it('normalizes SPaccount_notifications and SPaccount_privacy raw Innertube browse payloads', () => {
+    const actions: Record<string, { apiUrl: string, payload: Record<string, unknown> }> = {}
+    let seq = 0
+    const register = (id: string, action: { apiUrl: string, payload: Record<string, unknown> }) => {
+      const token = `${id}#${++seq}`
+      actions[token] = action
+      return token
+    }
+
+    const notifications = normalizeAccountSettings({
+      data: {
+        contents: {
+          twoColumnBrowseResultsRenderer: {
+            tabs: [{
+              tabRenderer: {
+                selected: true,
+                content: {
+                  sectionListRenderer: {
+                    contents: [
+                      {
+                        itemSectionRenderer: {
+                          contents: [{
+                            pageIntroductionRenderer: {
+                              headerText: { runs: [{ text: 'Notifications' }] },
+                              bodyText: { runs: [{ text: 'Choose when and how to be notified' }] },
+                            },
+                          }],
+                        },
+                      },
+                      {
+                        itemSectionRenderer: {
+                          contents: [{
+                            settingsOptionsRenderer: {
+                              title: { runs: [{ text: 'General' }] },
+                              options: [
+                                {
+                                  settingsSwitchRenderer: {
+                                    title: { runs: [{ text: 'Subscriptions' }] },
+                                    subtitle: { runs: [{ text: 'Notify me about activity from the channels I subscribe to' }] },
+                                    enabled: true,
+                                    enableServiceEndpoint: {
+                                      commandMetadata: { webCommandMetadata: { apiUrl: '/youtubei/v1/account/set_setting' } },
+                                      setSettingEndpoint: { settingItemId: 'sub_id', boolValue: true },
+                                    },
+                                    disableServiceEndpoint: {
+                                      setSettingEndpoint: { settingItemId: 'sub_id', boolValue: false },
+                                    },
+                                  },
+                                },
+                                {
+                                  settingBooleanRenderer: {
+                                    itemId: 'rec_id',
+                                    title: { simpleText: 'Recommended videos' },
+                                    summary: { simpleText: 'Notify me of videos I might like' },
+                                    enabled: false,
+                                    disabled: true,
+                                    enableServiceEndpoint: {
+                                      setSettingEndpoint: { settingItemId: 'rec_id', boolValue: true },
+                                    },
+                                  },
+                                },
+                                {
+                                  dropdownRenderer: {
+                                    label: 'Email frequency',
+                                    entries: [
+                                      {
+                                        dropdownItemRenderer: {
+                                          label: { simpleText: 'Only occasional emails' },
+                                          descriptionText: { simpleText: 'Important updates only' },
+                                          isSelected: true,
+                                          onSelectCommand: {
+                                            commandMetadata: { webCommandMetadata: { apiUrl: '/youtubei/v1/account/set_setting' } },
+                                            setSettingEndpoint: { settingItemId: 'email_freq', stringValue: 'occasional' },
+                                          },
+                                        },
+                                      },
+                                      {
+                                        dropdownItemRenderer: {
+                                          label: { simpleText: 'Every update' },
+                                          isSelected: false,
+                                          onSelectCommand: {
+                                            setSettingEndpoint: { settingItemId: 'email_freq', stringValue: 'all' },
+                                          },
+                                        },
+                                      },
+                                    ],
+                                  },
+                                },
+                              ],
+                            },
+                          }],
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            }],
+          },
+        },
+      },
+    }, 'NOTIFICATIONS', register)
+
+    expect(notifications.kind).toBe('NOTIFICATIONS')
+    expect(notifications.title).toBe('Notifications')
+    expect(notifications.description).toBe('Choose when and how to be notified')
+    expect(notifications.sections).toHaveLength(1)
+    expect(notifications.sections[0]?.title).toBe('General')
+    expect(notifications.sections[0]?.items).toHaveLength(3)
+
+    const [subItem, recItem, dropdownItem] = notifications.sections[0]!.items
+    expect(subItem).toMatchObject({
+      kind: 'TOGGLE',
+      title: 'Subscriptions',
+      description: 'Notify me about activity from the channels I subscribe to',
+      enabled: true,
+    })
+    expect(actions[subItem!.disableToken!]).toEqual({
+      apiUrl: 'account/set_setting',
+      payload: { settingItemId: 'sub_id', boolValue: false },
+    })
+
+    expect(recItem).toMatchObject({
+      id: 'rec_id',
+      kind: 'TOGGLE',
+      title: 'Recommended videos',
+      enabled: false,
+      disabled: true,
+    })
+
+    expect(dropdownItem?.kind).toBe('DROPDOWN')
+    expect(dropdownItem?.options?.map(option => ({
+      label: option.label,
+      description: option.description,
+      selected: option.selected,
+    }))).toEqual([
+      { label: 'Only occasional emails', description: 'Important updates only', selected: true },
+      { label: 'Every update', selected: false },
+    ])
+    expect(actions[dropdownItem!.options![1]!.actionToken!]).toEqual({
+      apiUrl: 'account/set_setting',
+      payload: { settingItemId: 'email_freq', stringValue: 'all' },
+    })
+
+    const privacy = normalizeAccountSettings({
+      data: {
+        contents: {
+          twoColumnBrowseResultsRenderer: {
+            tabs: [{
+              tabRenderer: {
+                selected: true,
+                content: {
+                  sectionListRenderer: {
+                    contents: [{
+                      itemSectionRenderer: {
+                        contents: [{
+                          settingCategoryCollectionRenderer: {
+                            title: { runs: [{ text: 'Playlists and subscriptions' }] },
+                            items: [
+                              {
+                                settingsCheckboxRenderer: {
+                                  id: 'priv_subs',
+                                  title: { runs: [{ text: 'Keep all my subscriptions private' }] },
+                                  helpText: { runs: [{ text: 'Your subscriptions will not be visible to others' }] },
+                                  enabled: true,
+                                  enableServiceEndpoint: {
+                                    setSettingEndpoint: { settingItemId: 'priv_subs', boolValue: true },
+                                  },
+                                  disableServiceEndpoint: {
+                                    setSettingEndpoint: { settingItemId: 'priv_subs', boolValue: false },
+                                  },
+                                },
+                              },
+                              {
+                                settingSingleOptionMenuRenderer: {
+                                  title: { runs: [{ text: 'Saved playlists' }] },
+                                  items: [
+                                    {
+                                      settingMenuItemRenderer: {
+                                        name: 'Private',
+                                        selected: true,
+                                        serviceEndpoint: {
+                                          setSettingEndpoint: { settingItemId: 'priv_pl', stringValue: 'private' },
+                                        },
+                                      },
+                                    },
+                                    {
+                                      settingMenuItemRenderer: {
+                                        name: 'Public',
+                                        selected: false,
+                                        serviceEndpoint: {
+                                          setSettingEndpoint: { settingItemId: 'priv_pl', stringValue: 'public' },
+                                        },
+                                      },
+                                    },
+                                  ],
+                                },
+                              },
+                            ],
+                          },
+                        }],
+                      },
+                    }],
+                  },
+                },
+              },
+            }],
+          },
+        },
+      },
+    }, 'PRIVACY', register)
+
+    expect(privacy.kind).toBe('PRIVACY')
+    expect(privacy.sections).toHaveLength(1)
+    expect(privacy.sections[0]?.items[0]).toMatchObject({
+      id: 'priv_subs',
+      kind: 'TOGGLE',
+      title: 'Keep all my subscriptions private',
+      enabled: true,
+    })
+    expect(privacy.sections[0]?.items[1]).toMatchObject({
+      kind: 'DROPDOWN',
+      title: 'Saved playlists',
+    })
+    expect(actions[privacy.sections[0]!.items[1]!.options![1]!.actionToken!]).toEqual({
+      apiUrl: 'account/set_setting',
+      payload: { settingItemId: 'priv_pl', stringValue: 'public' },
+    })
   })
 })
 
