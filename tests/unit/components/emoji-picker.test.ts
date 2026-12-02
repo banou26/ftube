@@ -134,7 +134,10 @@ describe('categories and skin tones', () => {
   it('ships the full Unicode 15.1 emoji catalog including Flags', () => {
     expect(EMOJIS.length).toBeGreaterThan(1800)
     expect(EMOJI_CATEGORIES).toContain('Flags')
+    expect(EMOJIS.some(entry => entry.name.startsWith('Emoji '))).toBe(false)
     expect(filterEmojis('melting').map(entry => entry.emoji)).toContain('🫠')
+    const keycapHash = filterEmojis('keycap: #').find(entry => entry.name === 'Keycap: #')
+    expect(keycapHash?.emoji).toBe('#️⃣')
     const japan = filterEmojis('japan').find(entry => entry.category === 'Flags')
     expect(japan?.emoji).toBe('🇯🇵')
   })

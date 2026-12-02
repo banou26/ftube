@@ -610,6 +610,8 @@ export const PartyChat = ({
                               src={segment.emojiUrl}
                               alt={segment.emojiLabel ?? segment.text}
                               title={segment.emojiLabel ?? segment.text}
+                              loading='lazy'
+                              referrerPolicy='no-referrer'
                             />
                           )
                           : segment.text)}

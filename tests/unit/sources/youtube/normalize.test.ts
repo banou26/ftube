@@ -1716,7 +1716,7 @@ describe('watch description AI summary and How this was made (APP-976)', () => {
     expect(chapterOnly?.howThisWasMade).toBeUndefined()
   })
 
-  it('populates emojiUrl and emojiLabel on custom emoji runs while omitting them on standard Unicode runs', () => {
+  it('populates emojiUrl and emojiLabel on custom emoji runs while omitting them on standard Unicode runs and sanitizes URLs', () => {
     expect(normalizeRuns({
       runs: [
         { text: 'Wave ' },
@@ -1726,9 +1726,19 @@ describe('watch description AI summary and How this was made (APP-976)', () => {
           emoji: {
             is_custom_emoji: true,
             shortcuts: [':hand-pink-waving:'],
-            image: [{ url: 'https://yt3.ggpht.com/waving.png' }],
+            image: [{ url: '//yt3.ggpht.com/waving.png' }],
           },
         },
+        {
+          text: ':bad-xss:',
+          emoji: {
+            is_custom_emoji: true,
+            shortcuts: [':bad-xss:'],
+            image: [{ url: 'javascript:alert(1)' }],
+          },
+        },
+        { text: 'Bad link', endpoint: { payload: { url: 'javascript:alert(1)' } } },
+        { text: 'Out link', endpoint: { payload: { url: '/redirect?q=https%3A%2F%2Fexample.com%2Fdocs' } } },
       ],
     })).toEqual([
       { text: 'Wave ', bold: undefined, url: undefined, videoId: undefined, startSeconds: undefined, browseId: undefined },
@@ -1738,6 +1748,9 @@ describe('watch description AI summary and How this was made (APP-976)', () => {
         emojiUrl: 'https://yt3.ggpht.com/waving.png',
         emojiLabel: ':hand-pink-waving:',
       },
+      { text: ':bad-xss:', bold: undefined, url: undefined, videoId: undefined, startSeconds: undefined, browseId: undefined },
+      { text: 'Bad link', bold: undefined, url: undefined, videoId: undefined, startSeconds: undefined, browseId: undefined },
+      { text: 'Out link', bold: undefined, url: 'https://example.com/docs', videoId: undefined, startSeconds: undefined, browseId: undefined },
     ])
   })
 

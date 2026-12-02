@@ -837,7 +837,7 @@ export const DescriptionBox = (
           </section>
         )
         : undefined}
-      {(description || details.length > 0) && expanded && !open ? less : undefined}
+      {(description || details.length > 0 || Boolean(summary) || Boolean(howThisWasMade)) && expanded && !open ? less : undefined}
     </div>
   )
 }

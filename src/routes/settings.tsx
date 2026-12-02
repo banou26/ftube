@@ -995,6 +995,7 @@ export const SettingsPage = () => {
   const headingRef = useRef<HTMLHeadingElement>(null)
   const highlightCleanupRef = useRef<(() => void) | undefined>(undefined)
   const [historyFocusTick, setHistoryFocusTick] = useState(0)
+  const [asyncFocusTick, setAsyncFocusTick] = useState(0)
   const [searchQuery, setSearchQuery] = useState('')
   const [highlightedIndex, setHighlightedIndex] = useState(0)
   const [pendingFocus, setPendingFocus] = useState<{ item: SettingsSearchItem } | undefined>(undefined)
@@ -1221,6 +1222,7 @@ export const SettingsPage = () => {
       }
       const primary = panel.querySelector(item.targetSelector)
       const fallback = item.fallbackSelector ? panel.querySelector(item.fallbackSelector) : null
+      if (!primary && fallback?.hasAttribute('data-setting-loading')) return
       for (let node: HTMLElement | null = (primary ?? fallback) as HTMLElement | null; node; node = node.parentElement) {
         if (node instanceof HTMLDetailsElement && !node.open) node.open = true
       }
@@ -1246,7 +1248,7 @@ export const SettingsPage = () => {
       cancelled = true
       cancelAnimationFrame(frame)
     }
-  }, [pendingFocus, isSearching, activeSection, customizationTab])
+  }, [pendingFocus, isSearching, activeSection, customizationTab, asyncFocusTick])
 
   const copyHandle = async (handle: string) => {
     const formatted = atHandle(handle)
@@ -1605,7 +1607,11 @@ export const SettingsPage = () => {
                   </div>
                 </div>
 
-                <YouTubeAccountSettings page='NOTIFICATIONS' signedIn={session.signedIn} />
+                <YouTubeAccountSettings
+                  page='NOTIFICATIONS'
+                  signedIn={session.signedIn}
+                  onSettingsReady={() => setAsyncFocusTick((tick) => tick + 1)}
+                />
               </>
             )
             : activeSection === 'customization'
@@ -2218,7 +2224,11 @@ export const SettingsPage = () => {
                           </div>
                         </div>
 
-                        <YouTubeAccountSettings page='PRIVACY' signedIn={session.signedIn} />
+                        <YouTubeAccountSettings
+                          page='PRIVACY'
+                          signedIn={session.signedIn}
+                          onSettingsReady={() => setAsyncFocusTick((tick) => tick + 1)}
+                        />
                       </>
                     )
                     : (

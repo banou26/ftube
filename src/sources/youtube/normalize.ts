@@ -862,6 +862,28 @@ export const outboundUrl = (url: string | undefined) => {
   }
 }
 
+const safeRunUrl = (url: string | undefined): string | undefined => {
+  if (!url) return undefined
+  const upgraded = httpsUrl(url)
+  if (!upgraded) return undefined
+  if (upgraded.startsWith('/redirect?') || upgraded.startsWith('/redirect/')) {
+    return outboundUrl(`https://www.youtube.com${upgraded}`)
+  }
+  if (upgraded.startsWith('/')) return upgraded
+  try {
+    const parsed = new URL(upgraded)
+    if (parsed.hostname === 'www.youtube.com' && parsed.pathname === '/redirect') {
+      return outboundUrl(upgraded)
+    }
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? upgraded : undefined
+  } catch {
+    return undefined
+  }
+}
+
+const safeEmojiUrl = (images: Thumbnail[] | undefined): string | undefined =>
+  outboundUrl(httpsUrl(thumbnail(images, EMOJI_WIDTH)))
+
 export const normalizeChannelAbout = (input: unknown): SourceChannelAbout | undefined => {
   const node = input as {
     metadata?: {
@@ -1017,7 +1039,7 @@ export const normalizeRuns = (value: string | Text | undefined): SourceTextRun[]
         || (typeof run.text === 'string' && /^:[^:]+:$/.test(run.text) && (emoji.image?.length ?? 0) > 0)),
     )
     if (isCustomEmoji && emoji) {
-      const emojiUrl = thumbnail(emoji.image, EMOJI_WIDTH)
+      const emojiUrl = safeEmojiUrl(emoji.image)
       const label = emoji.shortcuts?.find((s) => Boolean(s.trim())) ?? run.text ?? ''
       if (emojiUrl && label) {
         return [{
@@ -1034,7 +1056,7 @@ export const normalizeRuns = (value: string | Text | undefined): SourceTextRun[]
     return [{
       text: runText,
       bold: run.bold === true ? true : undefined,
-      url: httpsUrl(payload?.url),
+      url: safeRunUrl(payload?.url),
       videoId: payload?.videoId,
       startSeconds: typeof startSeconds === 'number' && Number.isFinite(startSeconds) ? startSeconds : undefined,
       browseId: payload?.browseId,
@@ -2521,7 +2543,7 @@ const normalizeLiveChatRuns = (value: Text | undefined): SourceLiveChatRun[] => 
   return runs.flatMap<SourceLiveChatRun>((run): SourceLiveChatRun[] => {
     const emoji = run.emoji
     if (emoji) {
-      const url = thumbnail(emoji.image, EMOJI_WIDTH)
+      const url = safeEmojiUrl(emoji.image)
       if (!url) return run.text ? [{ text: run.text }] : []
       return [{ text: run.text ?? '', emojiUrl: url, emojiLabel: emoji.shortcuts?.[0] ?? run.text ?? '' }]
     }
@@ -2673,7 +2695,7 @@ export const normalizeLiveChatEmojis = (input: unknown): SourceLiveChatEmoji[] =
   for (const entry of input as LiveChatEmojiNode[]) {
     if (entry.is_custom_emoji === false) continue
     const shortcut = entry.shortcuts?.find((item) => Boolean(item?.trim()))
-    const url = thumbnail(entry.image, EMOJI_WIDTH)
+    const url = safeEmojiUrl(entry.image)
     if (!shortcut || !url || seen.has(shortcut)) continue
     seen.add(shortcut)
     const id = entry.emoji_id ?? shortcut

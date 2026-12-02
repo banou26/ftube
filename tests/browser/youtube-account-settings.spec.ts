@@ -54,12 +54,22 @@ test('loads YouTube notification and privacy settings when signed in, saves togg
   await expect(page.locator('.toast', { hasText: 'Upstream rejected setting update' })).toBeVisible()
   await expect(privSubsToggle).toBeChecked()
 
-  // Settings search discovers both YouTube notification and privacy items
+  // Settings search discovers both YouTube notification and privacy items and focuses live controls after loading
   const searchInput = host.getByRole('combobox', { name: 'Search settings', exact: true })
   await searchInput.fill('subscriptions private')
   await expect(host.getByRole('option', { name: /YouTube privacy preferences/i })).toBeVisible()
   await searchInput.fill('YouTube notification')
-  await expect(host.getByRole('option', { name: /YouTube notification preferences/i })).toBeVisible()
+  const notifOption = host.getByRole('option', { name: /YouTube notification preferences/i })
+  await expect(notifOption).toBeVisible()
+  await notifOption.click()
+  await expect(host.getByRole('checkbox', { name: 'Subscriptions', exact: true })).toBeFocused()
+  await expect(host.getByRole('checkbox', { name: 'Subscriptions', exact: true })).not.toBeChecked()
+
+  // Single refetch per successful write without duplicate /browse calls
+  const fetched = await page.evaluate(() =>
+    (window as unknown as { __accountSettingsHarness: { fetchedPages: () => string[] } }).__accountSettingsHarness.fetchedPages(),
+  )
+  expect(fetched.filter(p => p === 'PRIVACY')).toHaveLength(1)
 })
 
 test('prompts sign-in without fetching YouTube account settings when signed out (APP-1181)', async ({ page }) => {

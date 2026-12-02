@@ -43,6 +43,13 @@ export type ParsedCommunityContinuation = {
 type RawTextRun = {
   text?: string
   bold?: boolean
+  emoji?: {
+    image?: { thumbnails?: RawThumbnail[] } | RawThumbnail[]
+    shortcuts?: string[]
+    isCustomEmoji?: boolean
+    is_custom_emoji?: boolean
+    isCustom?: boolean
+  }
   navigationEndpoint?: {
     urlEndpoint?: { url?: string }
     watchEndpoint?: { videoId?: string, startTimeSeconds?: number }
@@ -100,7 +107,28 @@ const rawRuns = (value: unknown): SourceTextRun[] => {
       ? [{ text: obj.simpleText }]
       : []
   }
-  return obj.runs.flatMap((run) => {
+  return obj.runs.flatMap<SourceTextRun>((run): SourceTextRun[] => {
+    const emoji = run.emoji
+    const emojiThumbnails = Array.isArray(emoji?.image) ? emoji.image : emoji?.image?.thumbnails
+    const isCustomEmoji = Boolean(
+      emoji
+      && (emoji.isCustomEmoji === true
+        || emoji.is_custom_emoji === true
+        || emoji.isCustom === true
+        || (typeof run.text === 'string' && /^:[^:]+:$/.test(run.text) && (emojiThumbnails?.length ?? 0) > 0)),
+    )
+    if (isCustomEmoji && emoji) {
+      const rawUrl = bestThumbnail(emojiThumbnails, 48)
+      const safeUrl = rawUrl ? unwrapRedirectUrl(rawUrl.startsWith('//') ? `https:${rawUrl}` : rawUrl) : undefined
+      const label = emoji.shortcuts?.find((item) => Boolean(item.trim())) ?? run.text ?? ''
+      if (safeUrl && (safeUrl.startsWith('https://') || safeUrl.startsWith('http://')) && label) {
+        return [{
+          text: run.text || label,
+          emojiUrl: safeUrl,
+          emojiLabel: label,
+        }]
+      }
+    }
     const text = run.text
     if (!text) return []
     const ep = run.navigationEndpoint

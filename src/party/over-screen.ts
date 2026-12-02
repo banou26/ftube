@@ -260,7 +260,7 @@ export const partyChatMessageToRow = ({
   const capped = classified.kind === 'emoji-only' ? classified.emojis.slice(0, PARTY_OVERLAY_MAX_EMOJIS) : null
   const displayText = capped
     ? capped.map((token) => (token.type === 'text' ? token.value : token.label)).join('')
-    : formatPartyOverlayText(text, PARTY_OVERLAY_MAX_TEXT_CHARS)
+    : formatPartyOverlayText(text, PARTY_OVERLAY_MAX_TEXT_CHARS).replace(/:[A-Za-z0-9_+-]+…$/, '…').trimEnd()
   const runs: ChatRow['runs'] = capped
     ? capped.map((token) => ({
         __typename: 'LiveChatRun',

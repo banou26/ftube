@@ -1,7 +1,7 @@
 import type { TargetedEvent } from 'preact'
 import type { AccountSettingsPageKind } from '../generated/graphql'
 
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { gql, useMutation, useQuery } from 'urql'
 import { Link } from 'wouter'
 
@@ -79,6 +79,11 @@ type AccountSettingsResult = {
   }
 }
 
+type PendingEntry<T> = {
+  value: T
+  seq: number
+}
+
 const TARGET_ID: Record<AccountSettingsPageKind, string> = {
   NOTIFICATIONS: 'youtube-account-notifications',
   PRIVACY: 'youtube-account-privacy',
@@ -98,9 +103,11 @@ const SIGNED_OUT_PROMPT: Record<AccountSettingsPageKind, string> = {
 export const YouTubeAccountSettings = ({
   page,
   signedIn,
+  onSettingsReady,
 }: {
   page: AccountSettingsPageKind
   signedIn: boolean
+  onSettingsReady?: () => void
 }) => {
   const targetId = TARGET_ID[page]
   const fallbackLabel = FALLBACK_LABEL[page]
@@ -113,20 +120,55 @@ export const YouTubeAccountSettings = ({
     SET_ACCOUNT_SETTING_MUTATION,
   )
 
-  const [pendingToggle, setPendingToggle] = useState<Record<string, boolean>>({})
-  const [pendingDropdown, setPendingDropdown] = useState<Record<string, number>>({})
+  const [pendingToggle, setPendingToggle] = useState<Record<string, PendingEntry<boolean>>>({})
+  const [pendingDropdown, setPendingDropdown] = useState<Record<string, PendingEntry<number>>>({})
   const [savingIds, setSavingIds] = useState<Record<string, boolean>>({})
+
+  const mutationSeqRef = useRef(0)
+  const activeFetchSeqRef = useRef(0)
+  const inFlightRef = useRef<Map<string, number>>(new Map())
+  const wasFetchingRef = useRef(false)
 
   useEffect(() => {
     setPendingToggle({})
     setPendingDropdown({})
     setSavingIds({})
+    inFlightRef.current.clear()
+    activeFetchSeqRef.current = mutationSeqRef.current
   }, [page])
 
   useEffect(() => {
-    setPendingToggle({})
-    setPendingDropdown({})
+    if (result.fetching && !wasFetchingRef.current) {
+      activeFetchSeqRef.current = mutationSeqRef.current
+    }
+    wasFetchingRef.current = result.fetching
+  }, [result.fetching])
+
+  useEffect(() => {
+    const completedFetchSeq = activeFetchSeqRef.current
+    const prune = <T,>(current: Record<string, PendingEntry<T>>): Record<string, PendingEntry<T>> => {
+      let changed = false
+      const next: Record<string, PendingEntry<T>> = {}
+      for (const [id, entry] of Object.entries(current)) {
+        const inFlight = (inFlightRef.current.get(id) ?? 0) > 0
+        if (!inFlight && entry.seq <= completedFetchSeq) {
+          changed = true
+          continue
+        }
+        next[id] = entry
+      }
+      return changed ? next : current
+    }
+    setPendingToggle(prune)
+    setPendingDropdown(prune)
   }, [result.data])
+
+  const pageData = result.data?.accountSettings
+
+  useEffect(() => {
+    if (!signedIn || (result.fetching && !pageData)) return
+    onSettingsReady?.()
+  }, [signedIn, page, result.fetching, Boolean(pageData), Boolean(result.error)])
 
   if (!signedIn) {
     return (
@@ -142,11 +184,9 @@ export const YouTubeAccountSettings = ({
     )
   }
 
-  const pageData = result.data?.accountSettings
-
   if (result.fetching && !pageData) {
     return (
-      <div className='setting-row' data-setting-row={targetId} data-setting-target={targetId}>
+      <div className='setting-row' data-setting-row={targetId} data-setting-loading='true'>
         <h3 className='group-label'>{fallbackLabel}</h3>
         <div className='group-controls'>
           <p className='sub-note'>Loading YouTube settings...</p>
@@ -190,26 +230,30 @@ export const YouTubeAccountSettings = ({
   }
 
   const toggleItem = async (item: SettingItem) => {
-    const current = pendingToggle[item.id] ?? Boolean(item.enabled)
+    const current = pendingToggle[item.id]?.value ?? Boolean(item.enabled)
     const next = !current
     const token = next ? item.enableToken : item.disableToken
     if (!token || item.disabled || savingIds[item.id]) return
 
-    setPendingToggle((prev) => ({ ...prev, [item.id]: next }))
+    const seq = ++mutationSeqRef.current
+    inFlightRef.current.set(item.id, (inFlightRef.current.get(item.id) ?? 0) + 1)
+    setPendingToggle((prev) => ({ ...prev, [item.id]: { value: next, seq } }))
     setSavingIds((prev) => ({ ...prev, [item.id]: true }))
     try {
       const response = await setAccountSetting({ token })
       if (response.error || !response.data?.setAccountSetting) {
         setPendingToggle((prev) => {
+          if (prev[item.id]?.seq !== seq) return prev
           const copy = { ...prev }
           delete copy[item.id]
           return copy
         })
         showToast(response.error?.message || 'Could not update YouTube setting')
-        return
       }
-      reexecute({ requestPolicy: 'network-only' })
     } finally {
+      const count = (inFlightRef.current.get(item.id) ?? 1) - 1
+      if (count <= 0) inFlightRef.current.delete(item.id)
+      else inFlightRef.current.set(item.id, count)
       setSavingIds((prev) => {
         const copy = { ...prev }
         delete copy[item.id]
@@ -224,21 +268,25 @@ export const YouTubeAccountSettings = ({
     const token = option?.actionToken
     if (!option || !token || item.disabled || savingIds[item.id]) return
 
-    setPendingDropdown((prev) => ({ ...prev, [item.id]: nextIndex }))
+    const seq = ++mutationSeqRef.current
+    inFlightRef.current.set(item.id, (inFlightRef.current.get(item.id) ?? 0) + 1)
+    setPendingDropdown((prev) => ({ ...prev, [item.id]: { value: nextIndex, seq } }))
     setSavingIds((prev) => ({ ...prev, [item.id]: true }))
     try {
       const response = await setAccountSetting({ token })
       if (response.error || !response.data?.setAccountSetting) {
         setPendingDropdown((prev) => {
+          if (prev[item.id]?.seq !== seq) return prev
           const copy = { ...prev }
           delete copy[item.id]
           return copy
         })
         showToast(response.error?.message || 'Could not update YouTube setting')
-        return
       }
-      reexecute({ requestPolicy: 'network-only' })
     } finally {
+      const count = (inFlightRef.current.get(item.id) ?? 1) - 1
+      if (count <= 0) inFlightRef.current.delete(item.id)
+      else inFlightRef.current.set(item.id, count)
       setSavingIds((prev) => {
         const copy = { ...prev }
         delete copy[item.id]
@@ -272,7 +320,7 @@ export const YouTubeAccountSettings = ({
               if (item.kind === 'DROPDOWN') {
                 const options = item.options ?? []
                 const serverIndex = Math.max(0, options.findIndex((option) => option.selected))
-                const selectedIndex = pendingDropdown[item.id] ?? serverIndex
+                const selectedIndex = pendingDropdown[item.id]?.value ?? serverIndex
                 const hasActionable = options.some((option) => Boolean(option.actionToken))
                 return (
                   <div key={item.id} className='row' data-setting-row={rowTarget}>
@@ -295,7 +343,7 @@ export const YouTubeAccountSettings = ({
                         <option
                           key={`${item.id}:${optionIndex}`}
                           value={String(optionIndex)}
-                          disabled={!option.actionToken}
+                          disabled={!option.actionToken && !option.selected}
                         >
                           {option.label}
                         </option>
@@ -305,7 +353,7 @@ export const YouTubeAccountSettings = ({
                 )
               }
 
-              const checked = pendingToggle[item.id] ?? Boolean(item.enabled)
+              const checked = pendingToggle[item.id]?.value ?? Boolean(item.enabled)
               const nextToken = checked ? item.disableToken : item.enableToken
               return (
                 <div key={item.id} className='row' data-setting-row={rowTarget}>

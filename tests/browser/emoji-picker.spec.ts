@@ -225,6 +225,8 @@ test('supports global YouTube emojis, Unicode 15.1 search, Flags tab, and RichTe
   await expect(picker.getByRole('tab', { name: 'YouTube', exact: true })).toBeVisible()
   await expect(picker.getByRole('tab', { name: 'Flags', exact: true })).toBeVisible()
   await expect(picker.getByRole('tab', { name: 'Smileys', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect.poll(() => picker.locator('.emoji-grid').evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  await expect.poll(() => picker.locator('.emoji-tabs').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
 
   const searchBox = picker.getByRole('searchbox', { name: 'Search emoji', exact: true })
   await searchBox.fill('melting')

@@ -84,18 +84,23 @@ export const extractSettingAction = (rawEndpoint: unknown): AccountSettingAction
     }
   }
 
-  for (const key of ['innertubeCommand', 'command', 'performOnceCommand'] as const) {
-    if (isRecord(candidate[key])) {
-      candidate = candidate[key] as Record<string, unknown>
-      break
-    }
+  const seen = new Set<unknown>()
+  while (!seen.has(candidate)) {
+    seen.add(candidate)
+    const unwrapped = ['innertubeCommand', 'command', 'performOnceCommand']
+      .map((key) => candidate[key])
+      .find(isRecord)
+    if (!unwrapped) break
+    candidate = isRecord(unwrapped.serviceEndpoint) ? unwrapped.serviceEndpoint : unwrapped
   }
 
   const executor = isRecord(candidate.serialCommand)
     ? candidate.serialCommand
     : isRecord(candidate.parallelCommand)
       ? candidate.parallelCommand
-      : undefined
+      : isRecord(candidate.commandExecutorCommand)
+        ? candidate.commandExecutorCommand
+        : undefined
   if (executor && Array.isArray(executor.commands)) {
     for (let index = executor.commands.length - 1; index >= 0; index -= 1) {
       const nested = extractSettingAction(executor.commands[index])

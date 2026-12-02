@@ -283,9 +283,9 @@ const panelStyle = css`
 
   .emoji-tabs {
     display: flex;
-    justify-content: center;
-    gap: 0.2rem;
-    padding: 0 0.8rem;
+    justify-content: safe center;
+    gap: 0.1rem;
+    padding: 0 0.6rem;
     border-bottom: 1px solid var(--border-subtle);
     overflow-x: auto;
     scrollbar-width: none;
@@ -293,11 +293,12 @@ const panelStyle = css`
 
   .emoji-tab {
     position: relative;
-    flex: none;
+    flex: 1 1 2.4rem;
+    min-width: 2.2rem;
+    max-width: 3.4rem;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 3.4rem;
     height: 3.4rem;
     padding: 0;
     border: none;
@@ -559,7 +560,8 @@ export const EmojiPickerPanel = ({
   }
 
   useLayoutEffect(() => {
-    if (hasChannel || hasCallerYoutube || activeSettings.defaultCategory === 'Smileys') return
+    if (hasChannel || hasCallerYoutube) return
+    if (!hasYoutube && activeSettings.defaultCategory === 'Smileys') return
     const grid = gridRef.current
     const section = sectionRefs.current[activeSettings.defaultCategory]
     if (grid && section) grid.scrollTop = section.offsetTop

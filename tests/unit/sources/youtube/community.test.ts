@@ -603,4 +603,36 @@ describe('createYoutubeSource community & ratePost (APP-865)', () => {
       { actions: ['UNDISLIKE_0'] },
     ])
   })
+
+  it('extracts custom emoji runs from raw community posts and blocks non-http emoji URLs', () => {
+    const post = normalizeRawCommunityPost({
+      postId: 'UgkxEmojiPost',
+      contentText: {
+        runs: [
+          { text: 'Hi ' },
+          {
+            text: ':hand-pink-waving:',
+            emoji: {
+              isCustomEmoji: true,
+              shortcuts: [':hand-pink-waving:'],
+              image: { thumbnails: [{ url: '//yt3.ggpht.com/waving.png', width: 48 }] },
+            },
+          },
+          {
+            text: ':bad:',
+            emoji: {
+              isCustomEmoji: true,
+              shortcuts: [':bad:'],
+              image: { thumbnails: [{ url: 'javascript:alert(1)', width: 48 }] },
+            },
+          },
+        ],
+      },
+    })
+    expect(post?.post.runs).toEqual([
+      { text: 'Hi ' },
+      { text: ':hand-pink-waving:', emojiUrl: 'https://yt3.ggpht.com/waving.png', emojiLabel: ':hand-pink-waving:' },
+      { text: ':bad:' },
+    ])
+  })
 })
