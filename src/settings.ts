@@ -88,6 +88,7 @@ export type Settings = {
   sleepTimerEnabled: boolean
   miniplayerWidth?: number
   miniplayerPosition?: MiniplayerPosition
+  /** Persisted key kept for backwards compatibility; closes the in-page miniplayer on any navigation. */
   logoClosesMiniplayer: boolean
   showDislikes: boolean
   skipSponsors: boolean

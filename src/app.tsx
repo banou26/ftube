@@ -20,6 +20,12 @@ import { KeyboardNavigationHost } from './navigation/keyboard-nav'
 import PersistentPlayer from './player/persistent-player'
 import { isEmbedPath, parseEmbedRoute } from './player/embed-params'
 import { watchRedirectHref } from './player/links'
+import {
+  closeInPageMiniplayer,
+  isExplicitMiniplayerDock,
+  isPlayerDestination,
+  shouldCloseMiniplayerForAnchor,
+} from './player/session'
 import { CHANNEL_TAB_PATHS, channelTabFor } from './routes/channel-tabs'
 import HomePage from './routes/home'
 import NotFound from './routes/not-found'
@@ -229,13 +235,31 @@ const MainApp = () => {
     return () => removeEventListener('scroll', onScroll)
   }, [])
 
+  useEffect(() => {
+    const onDocumentClickCapture = (event: MouseEvent) => {
+      if (!getSettings().logoClosesMiniplayer) return
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      const anchor = (event.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null
+      if (anchor && shouldCloseMiniplayerForAnchor(anchor, window.location)) closeInPageMiniplayer()
+    }
+    document.addEventListener('click', onDocumentClickCapture, { capture: true })
+    return () => document.removeEventListener('click', onDocumentClickCapture, { capture: true })
+  }, [])
+
   useLayoutEffect(() => {
     if (currentRoute.current === route) return
     currentRoute.current = route
     setDrawerOpen(false)
+    if (
+      getSettings().logoClosesMiniplayer
+      && !isExplicitMiniplayerDock()
+      && !isPlayerDestination(location)
+    ) {
+      closeInPageMiniplayer()
+    }
     const restored = cameBack() ? offsets.current.get(route) : undefined
     scrollTo(0, restored ?? 0)
-  }, [route])
+  }, [route, location])
 
   const onMenu = useCallback(() => {
     if (overlayOnly || narrow) {

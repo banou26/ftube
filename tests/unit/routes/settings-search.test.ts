@@ -70,13 +70,15 @@ describe('settings search', () => {
     expect(searchSettings('channel handle', { hasChannelHandle: true }).map(item => item.id)).toContain('channel-handle')
   })
 
-  it('finds the FTube logo miniplayer setting by miniplayer, logo, and pip', () => {
-    expect(searchSettings('miniplayer').map(item => item.id)).toContain('logo-closes-miniplayer')
+  it('finds the close miniplayer on navigation setting by miniplayer, navigating, pip, and logo', () => {
+    expect(searchSettings('miniplayer')[0]!.id).toBe('logo-closes-miniplayer')
+    expect(searchSettings('navigating')[0]!.id).toBe('logo-closes-miniplayer')
     expect(searchSettings('pip').map(item => item.id)).toContain('logo-closes-miniplayer')
+    expect(searchSettings('channel').map(item => item.id)).toContain('logo-closes-miniplayer')
     const logo = searchSettings('logo')
-    expect(logo[0]!.id).toBe('logo-closes-miniplayer')
+    expect(logo.map(item => item.id)).toContain('logo-closes-miniplayer')
     expect(logo.map(item => item.id)).toContain('web-app-icon')
-    expect(settingsSearchHref(logo[0]!)).toBe('/settings?section=playback')
+    expect(settingsSearchHref(searchSettings('miniplayer')[0]!)).toBe('/settings?section=playback')
   })
 
   it('uses unique item ids and valid existing settings URLs for every catalog entry', () => {

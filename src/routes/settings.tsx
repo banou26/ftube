@@ -1895,7 +1895,7 @@ export const SettingsPage = () => {
                                   onChange={() => set({ autoplay: !settings.autoplay })}
                                 />
                                 <CheckboxRow
-                                  label='Close the miniplayer when clicking the FTube logo'
+                                  label='Close the miniplayer when navigating'
                                   targetId='logo-closes-miniplayer'
                                   checked={settings.logoClosesMiniplayer}
                                   onChange={() => set({ logoClosesMiniplayer: !settings.logoClosesMiniplayer })}

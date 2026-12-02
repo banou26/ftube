@@ -34,8 +34,9 @@ import {
   subscribeFknInsetTop,
 } from './miniplayer-size'
 import {
-  closePlayer, exitClipMode, getPlayerSession, hasShortsPipReturnHandler, invokeShortsPipReturn, openPlayer, playerHost,
-  registerDocumentPipController, registerPlayerDock, returnPlayerFromPip, setDocumentPipActive, setTheater, updateShortsFeed, usePlayerSession,
+  allowNextMiniplayerDock, closePlayer, exitClipMode, getPlayerSession, hasShortsPipReturnHandler, invokeShortsPipReturn,
+  openPlayer, playerHost, registerDocumentPipController, registerPlayerDock, returnPlayerFromPip, setDocumentPipActive,
+  setTheater, updateShortsFeed, usePlayerSession,
 } from './session'
 import { nextTheaterMode } from './theater'
 import { upNextHref } from './end-screen'
@@ -1170,6 +1171,7 @@ const PersistentPlayer = () => {
       return
     }
     setMobileSearchOpen(false)
+    if (current.claimed) allowNextMiniplayerDock()
     navigate(current.claimed ? lastPage.current : expandHrefFor(current))
   }
   const toggleMiniplayerRef = useRef(toggleMiniplayer)

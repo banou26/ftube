@@ -1443,7 +1443,7 @@ test.describe('on a touch screen', () => {
   })
 })
 
-const closeMiniplayerFromLogo = () => {
+const closeMiniplayerOnNav = () => {
   if (window.top !== window) return
   localStorage.setItem('yt-client:settings', JSON.stringify({ logoClosesMiniplayer: true }))
 }
@@ -1459,23 +1459,55 @@ const startWatch = async (page: Page) => {
   ).toBeGreaterThan(0.5)
 }
 
-// a route change that is no logo click, so the video docks whatever the setting says
-const leaveFor = async (page: Page, path: string) => {
-  await page.evaluate((next) => {
-    history.pushState(null, '', next)
-    dispatchEvent(new PopStateEvent('popstate'))
-  }, path)
+// Explicit miniplayer toggle (`i`) still docks intentionally even when close-on-navigation is enabled.
+const dockViaShortcut = async (page: Page) => {
+  await page.locator('main h1').click()
+  await page.keyboard.press('i')
   await expect(dock(page)).toBeVisible({ timeout: 20_000 })
 }
 
 const currentTimeOf = (video: Locator) => video.evaluate(el => (el as HTMLVideoElement).currentTime)
 
-test.describe('the FTube logo with Close the miniplayer on', () => {
+test.describe('navigation with Close the miniplayer when navigating on', () => {
+  test('from Watch clicking the video channel link goes to the channel with no miniplayer', async ({ page }) => {
+    test.setTimeout(120_000)
+    const pageErrors: string[] = []
+    page.on('pageerror', error => pageErrors.push(error.message))
+    await page.addInitScript(closeMiniplayerOnNav)
+    await setupOfflineApp(page)
+    await page.setViewportSize({ width: 1280, height: 800 })
+
+    await startWatch(page)
+    await page.locator('.primary .owner-info .channel-name').click()
+    await expect(page).toHaveURL(/\/channel\/UCdockvid0001$/)
+    await expect(dock(page)).toHaveCount(0)
+    await expect(page.locator('video')).toHaveCount(0)
+    expect(pageErrors).toEqual([])
+  })
+
+  test('from Watch clicking a left guide link navigates with no miniplayer', async ({ page }) => {
+    test.setTimeout(120_000)
+    const pageErrors: string[] = []
+    page.on('pageerror', error => pageErrors.push(error.message))
+    await page.addInitScript(closeMiniplayerOnNav)
+    await setupOfflineApp(page)
+    await page.setViewportSize({ width: 1280, height: 800 })
+
+    await startWatch(page)
+    await page.getByRole('button', { name: 'Guide', exact: true }).click()
+    const drawer = page.getByRole('dialog', { name: 'Guide', exact: true })
+    await drawer.getByRole('link', { name: 'Downloads', exact: true }).click()
+    await expect(page).toHaveURL(/\/downloads$/)
+    await expect(dock(page)).toHaveCount(0)
+    await expect(page.locator('video')).toHaveCount(0)
+    expect(pageErrors).toEqual([])
+  })
+
   test('from Watch it goes Home with no miniplayer', async ({ page }) => {
     test.setTimeout(120_000)
     const pageErrors: string[] = []
     page.on('pageerror', error => pageErrors.push(error.message))
-    await page.addInitScript(closeMiniplayerFromLogo)
+    await page.addInitScript(closeMiniplayerOnNav)
     await setupOfflineApp(page)
     await page.setViewportSize({ width: 1280, height: 800 })
 
@@ -1488,14 +1520,41 @@ test.describe('the FTube logo with Close the miniplayer on', () => {
     expect(pageErrors).toEqual([])
   })
 
-  test('on Home, Enter on the logo closes the docked video', async ({ page }) => {
+  test('explicitly docked via i, a left guide link closes it while Expand returns to Watch', async ({ page }) => {
     test.setTimeout(120_000)
-    await page.addInitScript(closeMiniplayerFromLogo)
+    const pageErrors: string[] = []
+    page.on('pageerror', error => pageErrors.push(error.message))
+    await page.addInitScript(closeMiniplayerOnNav)
     await setupOfflineApp(page)
-    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.setViewportSize({ width: 1440, height: 900 })
 
     await startWatch(page)
-    await leaveFor(page, '/')
+    await dockViaShortcut(page)
+    await expect(page).toHaveURL(/\/$/)
+
+    // Expanding the explicitly docked miniplayer keeps playback and returns to /watch.
+    await dock(page).locator('.dock-title').click()
+    await expect(page).toHaveURL(/\/watch\?v=dockvid0001/)
+    await expect(page.locator('.player-slot video')).toBeVisible()
+
+    // Dock again via i, then click a left sidebar link: closes the miniplayer.
+    await dockViaShortcut(page)
+    const guide = page.getByRole('navigation', { name: 'Guide', exact: true })
+    await guide.getByRole('link', { name: 'Downloads', exact: true }).click()
+    await expect(page).toHaveURL(/\/downloads$/)
+    await expect(dock(page)).toHaveCount(0)
+    await expect(page.locator('video')).toHaveCount(0)
+    expect(pageErrors).toEqual([])
+  })
+
+  test('on Home, Enter on the logo closes an explicitly docked video', async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.addInitScript(closeMiniplayerOnNav)
+    await setupOfflineApp(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+
+    await startWatch(page)
+    await dockViaShortcut(page)
     await logo(page).focus()
     await page.keyboard.press('Enter')
     await expect(dock(page)).toHaveCount(0)
@@ -1503,13 +1562,13 @@ test.describe('the FTube logo with Close the miniplayer on', () => {
     await expect(page).toHaveURL(/\/$/)
   })
 
-  test('from a playing Short it goes Home without ever docking the Short', async ({ page }) => {
+  test('from a playing Short leaving via logo or left guide goes there without ever docking the Short', async ({ page }) => {
     test.setTimeout(120_000)
     const pageErrors: string[] = []
     page.on('pageerror', error => pageErrors.push(error.message))
-    await page.addInitScript(closeMiniplayerFromLogo)
+    await page.addInitScript(closeMiniplayerOnNav)
     await setupOfflineApp(page)
-    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.setViewportSize({ width: 1440, height: 900 })
 
     await page.goto('/shorts/shortvid001')
     const activeSlide = page.locator('[data-short-id="shortvid001"][data-active="true"]')
@@ -1523,9 +1582,9 @@ test.describe('the FTube logo with Close the miniplayer on', () => {
       }).observe(document.querySelector('aside[aria-label="Miniplayer"]')!, { attributeFilter: ['data-miniplayer-aspect'] })
     })
 
-    await logo(page).click()
-    await expect(page).toHaveURL(/\/$/)
-    await expect(page.getByRole('main').getByText('First Search Video', { exact: true }).first()).toBeVisible({ timeout: 20_000 })
+    const guide = page.getByRole('navigation', { name: 'Guide', exact: true })
+    await guide.getByRole('link', { name: 'Downloads', exact: true }).click()
+    await expect(page).toHaveURL(/\/downloads$/)
     await expect(page.locator('video')).toHaveCount(0)
     expect(await page.evaluate(() => (window as unknown as { __docked: string[] }).__docked)).toEqual([])
     await expect(dock(page)).toHaveCount(0)
@@ -1534,12 +1593,12 @@ test.describe('the FTube logo with Close the miniplayer on', () => {
 
   test('a modified or middle click opens Home in a new tab and keeps the miniplayer', async ({ page, context, browserName }) => {
     test.setTimeout(120_000)
-    await page.addInitScript(closeMiniplayerFromLogo)
+    await page.addInitScript(closeMiniplayerOnNav)
     await setupOfflineApp(page)
-    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.setViewportSize({ width: 1440, height: 900 })
 
     await startWatch(page)
-    await leaveFor(page, '/')
+    await dockViaShortcut(page)
     const mini = dock(page)
     // Playwright's WebKit sends a link no click and no auxclick for a middle press, so it opens no tab (2026-11-30)
     const clicks = [{ modifiers: ['ControlOrMeta' as const] }, ...browserName === 'webkit' ? [] : [{ button: 'middle' as const }]]
@@ -1555,12 +1614,12 @@ test.describe('the FTube logo with Close the miniplayer on', () => {
     await expect(mini).toHaveCount(0)
   })
 
-  test('a video in Document picture in picture keeps playing, and closes from the dock once back', async ({ page }) => {
+  test('a video in Document picture in picture keeps playing across navigation, and closes from the dock once back', async ({ page }) => {
     test.setTimeout(120_000)
-    await page.addInitScript(closeMiniplayerFromLogo)
+    await page.addInitScript(closeMiniplayerOnNav)
     await page.addInitScript(installDocumentPipMock)
     await setupOfflineApp(page)
-    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.setViewportSize({ width: 1440, height: 900 })
 
     await startWatch(page)
     await page.locator('[data-player-root]').hover()
@@ -1578,19 +1637,19 @@ test.describe('the FTube logo with Close the miniplayer on', () => {
     await pipFrame.getByRole('button', { name: 'Exit picture in picture', exact: true }).click()
     await expect(page.locator('iframe[data-mock-pip-window="true"]')).toHaveCount(0)
     await expect(dock(page)).toBeVisible()
-    await logo(page).click()
+    await page.getByRole('navigation', { name: 'Guide', exact: true }).getByRole('link', { name: 'Downloads', exact: true }).click()
     await expect(dock(page)).toHaveCount(0)
   })
 
   test('a docked video in native picture in picture stays, and closes once back in the page', async ({ page }) => {
     test.setTimeout(120_000)
-    await page.addInitScript(closeMiniplayerFromLogo)
+    await page.addInitScript(closeMiniplayerOnNav)
     await page.addInitScript(installNativePipMock, true)
     await setupOfflineApp(page)
     await page.setViewportSize({ width: 1280, height: 800 })
 
     await startWatch(page)
-    await leaveFor(page, '/')
+    await dockViaShortcut(page)
     const mini = dock(page)
     await mini.locator('[data-player-root]').hover()
     await mini.getByRole('button', { name: 'Picture in picture', exact: true }).click()
@@ -1613,12 +1672,12 @@ test.describe('the FTube logo with Close the miniplayer on', () => {
 
     test('a tap on the logo closes the docked video', async ({ page }) => {
       test.setTimeout(120_000)
-      await page.addInitScript(closeMiniplayerFromLogo)
+      await page.addInitScript(closeMiniplayerOnNav)
       await setupOfflineApp(page)
       await page.setViewportSize({ width: 1280, height: 800 })
 
       await startWatch(page)
-      await leaveFor(page, '/settings')
+      await dockViaShortcut(page)
       await logo(page).tap()
       await expect(page).toHaveURL(/\/$/)
       await expect(dock(page)).toHaveCount(0)
@@ -1626,23 +1685,33 @@ test.describe('the FTube logo with Close the miniplayer on', () => {
   })
 })
 
-test('the logo docks the video until Close the miniplayer is turned on in Settings', async ({ page }) => {
+test('any navigation docks the video until Close the miniplayer when navigating is turned on in Settings', async ({ page }) => {
   test.setTimeout(120_000)
   await setupOfflineApp(page)
-  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.setViewportSize({ width: 1440, height: 900 })
 
   await startWatch(page)
   await logo(page).click()
   await expect(page).toHaveURL(/\/$/)
   await expect(dock(page)).toBeVisible({ timeout: 20_000 })
 
-  await leaveFor(page, '/settings?section=playback')
-  const toggle = page.getByRole('checkbox', { name: 'Close the miniplayer when clicking the FTube logo', exact: true })
+  const guide = page.getByRole('navigation', { name: 'Guide', exact: true })
+  await guide.getByRole('link', { name: 'Downloads', exact: true }).click()
+  await expect(page).toHaveURL(/\/downloads$/)
+  await expect(dock(page)).toBeVisible()
+
+  await page.evaluate(() => {
+    history.pushState(null, '', '/settings?section=playback')
+    dispatchEvent(new PopStateEvent('popstate'))
+  })
+  const toggle = page.getByRole('checkbox', { name: 'Close the miniplayer when navigating', exact: true })
   await expect(toggle).toBeVisible()
   await expect(toggle).not.toBeChecked()
   await toggle.check()
-  await logo(page).click()
-  await expect(page).toHaveURL(/\/$/)
+  await expect(dock(page)).toBeVisible()
+
+  await guide.getByRole('link', { name: 'Downloads', exact: true }).click()
+  await expect(page).toHaveURL(/\/downloads$/)
   await expect(dock(page)).toHaveCount(0)
   await expect(page.locator('video')).toHaveCount(0)
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}').logoClosesMiniplayer)).toBe(true)

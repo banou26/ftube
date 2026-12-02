@@ -133,7 +133,8 @@ const previewCss = css`
     flex: none;
   }
 
-  .mini-logo-badge[data-closes-miniplayer='true'] {
+  .mini-logo-badge[data-closes-miniplayer='true'],
+  .mini-sidebar[data-closes-miniplayer='true'] {
     outline: 1px solid color-mix(in srgb, var(--accent) 70%, transparent);
     outline-offset: 1px;
   }
@@ -978,14 +979,18 @@ export const AmbientPreview = ({
           <span
             className='mini-logo-badge'
             data-closes-miniplayer={logoClosesMiniplayer ? 'true' : 'false'}
-            title={logoClosesMiniplayer ? 'FTube home (closes miniplayer)' : 'FTube home'}
+            title={logoClosesMiniplayer ? 'Navigation closes miniplayer' : 'FTube home'}
           >
             FTube
           </span>
           <span className='mini-pill search' />
         </div>
         <div className='mini-body'>
-          <div className='mini-sidebar'>
+          <div
+            className='mini-sidebar'
+            data-closes-miniplayer={logoClosesMiniplayer ? 'true' : 'false'}
+            title={logoClosesMiniplayer ? 'Navigation closes miniplayer' : undefined}
+          >
             <span className='mini-rail-bar' />
             <span className='mini-rail-bar' />
             <span className='mini-rail-bar' />

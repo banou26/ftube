@@ -189,7 +189,7 @@ export const summarizePlaybackOptions = (
   if (settings.annotations) active.push('Annotations')
   if (settings.showDislikes) active.push('Dislikes')
   if (settings.skipSponsors) active.push('SponsorBlock')
-  if (settings.logoClosesMiniplayer) active.push('Logo closes miniplayer')
+  if (settings.logoClosesMiniplayer) active.push('Navigation closes miniplayer')
   return active.length > 0 ? active.join(', ') : 'All off'
 }
 

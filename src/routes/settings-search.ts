@@ -475,10 +475,10 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   },
   {
     id: 'logo-closes-miniplayer',
-    label: 'Close the miniplayer when clicking the FTube logo',
+    label: 'Close the miniplayer when navigating',
     section: 'playback',
     breadcrumb: 'Playback and performance > Playback',
-    keywords: ['miniplayer', 'mini player', 'logo', 'home', 'picture in picture', 'pip', 'dock', 'close', 'stop'],
+    keywords: ['miniplayer', 'mini player', 'navigate', 'navigation', 'route', 'page', 'channel', 'sidebar', 'guide', 'logo', 'home', 'picture in picture', 'pip', 'dock', 'close', 'stop'],
     targetSelector: '[data-setting-target="logo-closes-miniplayer"]',
   },
   {

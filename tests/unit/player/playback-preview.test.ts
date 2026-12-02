@@ -83,6 +83,14 @@ describe('playback disclosure summaries', () => {
     expect(summarizePlaybackOptions({
       stableVolume: false,
       autoplay: false,
+      logoClosesMiniplayer: true,
+      annotations: false,
+      showDislikes: false,
+      skipSponsors: false,
+    })).toBe('Navigation closes miniplayer')
+    expect(summarizePlaybackOptions({
+      stableVolume: false,
+      autoplay: false,
       logoClosesMiniplayer: false,
       annotations: false,
       showDislikes: false,

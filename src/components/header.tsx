@@ -59,7 +59,7 @@ const onLogoClick = () => {
   if (getSettings().logoClosesMiniplayer) closeInPageMiniplayer()
 }
 
-/** The FTube home link, which also closes the in-page miniplayer when the logoClosesMiniplayer setting is on. */
+/** The FTube home link, which also closes the in-page miniplayer when the navigation-closes-miniplayer setting is on. */
 export const Logo = () => (
   <Link href='/' css={logoStyle} aria-label='FTube home' onClick={onLogoClick}>
     <BrandMark className='mark' width={30} height={21} />
@@ -680,6 +680,7 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
     const trimmed = query.trim()
     if (!trimmed) return
     closeSuggestions()
+    if (getSettings().logoClosesMiniplayer) closeInPageMiniplayer()
     navigate(searchQueryHref(trimmed, readSavedSearchFilters(), { hideShorts }))
   }
 

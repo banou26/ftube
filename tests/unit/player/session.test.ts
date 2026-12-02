@@ -339,4 +339,63 @@ describe('closing the in-page miniplayer from the FTube logo', () => {
     expect(getPlayerSession().videoId).toBe('dockvid0001')
     expect(canDockOnLeave()).toBe(true)
   })
+
+  it('closes on leave in claimPlayer(null) when close-on-navigation is on unless explicitly docked or staying on watch', async () => {
+    vi.useFakeTimers()
+    const loc = { origin: 'https://youtube.fkn.app', pathname: '/channel/UCone', search: '' }
+    vi.stubGlobal('window', { location: loc })
+    vi.stubGlobal('document', { createElement: () => ({ querySelector: () => null }) })
+    const {
+      getPlayerSession, openPlayer, claimPlayer, allowNextMiniplayerDock, isExplicitMiniplayerDock,
+    } = await load({ logoClosesMiniplayer: true })
+
+    openPlayer({ videoId: 'vid-a', title: 'Video A' })
+    claimPlayer(null)
+    expect(getPlayerSession().videoId).toBeUndefined()
+    expect(getPlayerSession().claimed).toBe(false)
+
+    // Staying on /watch or /live/ keeps the session alive across Watch remounts.
+    loc.pathname = '/watch'
+    openPlayer({ videoId: 'vid-b', title: 'Video B' })
+    claimPlayer(null)
+    expect(getPlayerSession().videoId).toBe('vid-b')
+
+    loc.pathname = '/live/vid-b'
+    claimPlayer(null)
+    expect(getPlayerSession().videoId).toBe('vid-b')
+
+    // Explicit miniplayer dock allows leaving /watch to non-watch routes until the task ends.
+    loc.pathname = '/'
+    allowNextMiniplayerDock()
+    expect(isExplicitMiniplayerDock()).toBe(true)
+    claimPlayer(null)
+    expect(getPlayerSession().videoId).toBe('vid-b')
+    expect(getPlayerSession().claimed).toBe(false)
+    vi.runAllTimers()
+    expect(isExplicitMiniplayerDock()).toBe(false)
+  })
+
+  it('filters anchors that should close an open miniplayer on navigation', async () => {
+    const { shouldCloseMiniplayerForAnchor } = await load()
+    const current = { origin: 'https://youtube.fkn.app', pathname: '/', search: '' }
+    const makeAnchor = (href: string, { target = '', download = false, inDock = false } = {}) => ({
+      href,
+      target,
+      hasAttribute: (name: string) => download && name === 'download',
+      closest: (selector: string) => (inDock && selector.includes('Miniplayer') ? ({} as Element) : null),
+    })
+
+    expect(shouldCloseMiniplayerForAnchor(makeAnchor('/channel/UCone'), current)).toBe(true)
+    expect(shouldCloseMiniplayerForAnchor(makeAnchor('/feed/subscriptions'), current)).toBe(true)
+    expect(shouldCloseMiniplayerForAnchor(makeAnchor('/'), current)).toBe(true)
+    expect(shouldCloseMiniplayerForAnchor(makeAnchor('/watch?v=abc'), current)).toBe(false)
+    expect(shouldCloseMiniplayerForAnchor(makeAnchor('/watch/abc'), current)).toBe(false)
+    expect(shouldCloseMiniplayerForAnchor(makeAnchor('/shorts/short1'), current)).toBe(false)
+    expect(shouldCloseMiniplayerForAnchor(makeAnchor('/live/stream1'), current)).toBe(false)
+    expect(shouldCloseMiniplayerForAnchor(makeAnchor('https://example.com/out'), current)).toBe(false)
+    expect(shouldCloseMiniplayerForAnchor(makeAnchor('/channel/UCone', { target: '_blank' }), current)).toBe(false)
+    expect(shouldCloseMiniplayerForAnchor(makeAnchor('/channel/UCone', { download: true }), current)).toBe(false)
+    expect(shouldCloseMiniplayerForAnchor(makeAnchor('/channel/UCone', { inDock: true }), current)).toBe(false)
+    expect(shouldCloseMiniplayerForAnchor(makeAnchor('/#top'), current)).toBe(false)
+  })
 })

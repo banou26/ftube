@@ -174,6 +174,27 @@ export const setClipPlaybackSuspended = (suspended: boolean) => {
   update({ clipSuspended: next })
 }
 
+const CLOSED_PLAYER_SESSION = {
+  videoId: undefined,
+  startAt: undefined,
+  clip: undefined,
+  clipSuspended: false,
+  title: undefined,
+  poster: undefined,
+  channelName: undefined,
+  kind: 'video' as const,
+  shortsFeed: undefined,
+  list: undefined,
+  index: undefined,
+  playerParams: undefined,
+  theater: 'default' as const,
+  chapter: -1,
+  playingHeight: undefined,
+  panel: undefined,
+  paused: false,
+  inDocumentPip: false,
+}
+
 // the ONLY thing that closes the frame's SABR session: route unmount deliberately does not
 /**
  * Stop playback entirely.
@@ -183,11 +204,7 @@ export const setClipPlaybackSuspended = (suspended: boolean) => {
  */
 export const closePlayer = () => {
   clearQueue()
-  update({
-    videoId: undefined, startAt: undefined, clip: undefined, clipSuspended: false, title: undefined, poster: undefined,
-    channelName: undefined, kind: 'video', shortsFeed: undefined, list: undefined, index: undefined,
-    playerParams: undefined, theater: 'default', chapter: -1, playingHeight: undefined, panel: undefined, paused: false, inDocumentPip: false,
-  })
+  update(CLOSED_PLAYER_SESSION)
 }
 
 export const setTheater = (theater: TheaterMode) => {
@@ -248,13 +265,29 @@ export const setDocumentPipActive = (inDocumentPip: boolean) => {
   if (inDocumentPip !== session.inDocumentPip) update({ inDocumentPip })
 }
 
+/** True when `pathname` is a dedicated player route (/watch, /shorts, or /live/*). */
+export const isPlayerDestination = (pathname: string): boolean =>
+  pathname === '/watch'
+  || pathname.startsWith('/watch/')
+  || pathname === '/shorts'
+  || pathname.startsWith('/shorts/')
+  || pathname.startsWith('/live/')
+
+const isActiveInPip = (): boolean => {
+  if (session.inDocumentPip) return true
+  const video = host?.querySelector('video')
+  return Boolean(video && isVideoInPip(video, video.ownerDocument))
+}
+
 /**
  * Move the player into `slot`, or back to the dock when it is null.
  *
  * Called from a ref callback, so it runs with the element on mount and with
  * null on unmount, which is exactly the claim/release pair the dock needs.
  * While Document PiP is active, claim changes update tracking without yanking
- * the host out of the active PiP window.
+ * the host out of the active PiP window. When close-on-navigation is enabled
+ * and leaving to a non-player route without an explicit miniplayer toggle or
+ * active PiP, close the session in the same update so no miniplayer flashes.
  */
 export const claimPlayer = (slot: HTMLElement | null) => {
   claimedSlot = slot ?? undefined
@@ -262,6 +295,15 @@ export const claimPlayer = (slot: HTMLElement | null) => {
   if (!session.inDocumentPip) {
     const target = slot ?? dock
     if (target && element.parentElement !== target) target.append(element)
+  }
+  if (!slot && getSettings().logoClosesMiniplayer && !explicitDockAllowed && session.videoId) {
+    const dest = typeof window !== 'undefined' ? window.location.pathname : ''
+    const keepingWatchOrLive = dest === '/watch' || dest.startsWith('/watch/') || dest.startsWith('/live/')
+    if (!keepingWatchOrLive && !isActiveInPip()) {
+      clearQueue()
+      update({ ...CLOSED_PLAYER_SESSION, claimed: false })
+      return
+    }
   }
   if (session.claimed !== Boolean(slot)) update({ claimed: Boolean(slot) })
 }
@@ -276,9 +318,12 @@ export const returnPlayerFromPip = () => {
 export const playerHost = ensureHost
 
 let dockBlocked = false
+let dockBlockSeq = 0
+let explicitDockAllowed = false
+let explicitDockSeq = 0
 
 /**
- * Closes the in-page miniplayer as its Close button does, for a click that also navigates. Until the click's task
+ * Closes the in-page miniplayer as its Close button does, for an interaction that navigates. Until the task
  * ends canDockOnLeave() is false: the Shorts route docks a playing Short while it unmounts, in Preact's render
  * microtask after the click handler returns. A video in a Document or native picture-in-picture window is not in the
  * page and keeps playing.
@@ -290,13 +335,53 @@ export const closeInPageMiniplayer = () => {
   if (session.inDocumentPip || (video && isVideoInPip(video, video.ownerDocument))) return
   if (session.videoId) closePlayer()
   dockBlocked = true
+  const seq = ++dockBlockSeq
   setTimeout(() => {
-    dockBlocked = false
+    if (seq === dockBlockSeq) dockBlocked = false
   })
 }
 
 /** False from closeInPageMiniplayer() until the end of that task, when a route leaving must not dock its video. */
 export const canDockOnLeave = () => !dockBlocked
+
+/** Marks the current navigation task as an explicit miniplayer dock (for example the i shortcut or player button). */
+export const allowNextMiniplayerDock = () => {
+  explicitDockAllowed = true
+  const seq = ++explicitDockSeq
+  setTimeout(() => {
+    if (seq === explicitDockSeq) explicitDockAllowed = false
+  })
+}
+
+/** True during an explicit miniplayer dock task started by allowNextMiniplayerDock(). */
+export const isExplicitMiniplayerDock = () => explicitDockAllowed
+
+/**
+ * Returns true when clicking `anchor` navigates away from player routes and should close any in-page miniplayer
+ * when close-on-navigation is enabled. Leaves /watch, /shorts, /live/, external/new-tab/download links, hash-only
+ * jumps, and links inside the miniplayer dock itself open.
+ */
+export const shouldCloseMiniplayerForAnchor = (
+  anchor: Pick<HTMLAnchorElement, 'href' | 'target' | 'hasAttribute' | 'closest'>,
+  currentLocation: Pick<Location, 'origin' | 'pathname' | 'search'>,
+): boolean => {
+  if (!anchor.href) return false
+  if (anchor.target && anchor.target !== '_self') return false
+  if (anchor.hasAttribute('download')) return false
+  if (anchor.closest('aside[aria-label="Miniplayer"]')) return false
+  let parsed: URL
+  try {
+    parsed = new URL(anchor.href, `${currentLocation.origin}${currentLocation.pathname}${currentLocation.search}`)
+  } catch {
+    return false
+  }
+  if (parsed.origin !== currentLocation.origin) return false
+  if (isPlayerDestination(parsed.pathname)) return false
+  if (parsed.pathname === currentLocation.pathname && parsed.search === currentLocation.search && parsed.hash !== '') {
+    return false
+  }
+  return true
+}
 
 export type DocumentPipController = {
   request: () => Promise<boolean> | boolean
