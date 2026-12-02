@@ -37,7 +37,7 @@ import {
   canDockOnLeave, closePlayer, type DockedShortsFeed, exitDocumentPip, getPlayerSession, isExplicitMiniplayerDock, openPlayer, playerHost,
   registerShortsPipReturnHandler, requestDocumentPip, usePlayerSession,
 } from '../player/session'
-import { useSetting } from '../settings'
+import { getSettings, useSetting } from '../settings'
 import { showUndoableToast } from '../undo'
 
 const SHORT_META_QUERY = gql(`
