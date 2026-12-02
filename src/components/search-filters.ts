@@ -107,6 +107,7 @@ const fromSp = (sp: string) => {
       : group.options.filter(option => protoField(bytes, group.field) === option.code)
     if (options.length > 0) params.set(group.param, options.map(option => option.value).join(','))
   }
+  if (protoField(bytes, [8, 1]) === 1) params.set('exact', '1')
   return params
 }
 
@@ -124,6 +125,9 @@ export const searchParams = (search: string) => {
     if (value === undefined) params.delete(group.param)
     else params.set(group.param, value)
   }
+  const exact = params.get('exact') === '1' || sp.get('exact') === '1'
+  if (exact) params.set('exact', '1')
+  else params.delete('exact')
   return params
 }
 
@@ -255,6 +259,19 @@ export const clearFilterSearch = (params: URLSearchParams): string => {
   return next.toString()
 }
 
+/** Builds a search href for spelling corrections or "Search instead for", keeping current filters. */
+export const searchCorrectionHref = (
+  query: string,
+  params: URLSearchParams,
+  exact: boolean,
+): string => {
+  const next = new URLSearchParams(params)
+  next.set('search_query', query)
+  if (exact) next.set('exact', '1')
+  else next.delete('exact')
+  return `/results?${next.toString()}`
+}
+
 /** The search's filters for the API, from `searchParams`'s answer. */
 export const searchFilters = (params: URLSearchParams): SearchFilters => {
   const features = params.get('features')?.split(',') as SearchFeature[] | undefined
@@ -265,5 +282,6 @@ export const searchFilters = (params: URLSearchParams): SearchFilters => {
     sortBy: (params.get('sort') ?? undefined) as SearchSort | undefined,
     features,
     unwatched: params.get('unwatched') ? true : undefined,
+    ...(params.get('exact') === '1' ? { exact: true } : {}),
   }
 }

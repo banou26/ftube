@@ -28,6 +28,7 @@ import {
   hasActiveSearchFilters,
   readSavedSearchFilters,
   removable,
+  searchCorrectionHref,
   searchFilters,
   searchParams,
   searchQueryHref,
@@ -118,6 +119,17 @@ const SEARCH_RESULTS_QUERY = gql(`
         videos { id title thumbnail durationSeconds subtitle scheduledAt channel { id name } }
       }
       refinements
+      correction {
+        kind
+        label
+        correctedQuery
+        originalLabel
+        originalQuery
+      }
+      emptyNotice {
+        title
+        body
+      }
       cursor
       unwatchedChip
     }
@@ -202,6 +214,61 @@ const style = css`
   }
 
   .status {
+    color: var(--text-secondary);
+  }
+
+  .search-correction {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 0.8rem 0 0.4rem;
+    font-size: 1.5rem;
+    line-height: 2.2rem;
+    color: var(--text-primary);
+  }
+
+  .search-correction .correction-line {
+    margin: 0;
+  }
+
+  .search-correction .correction-line.secondary {
+    font-size: 1.3rem;
+    line-height: 2rem;
+    color: var(--text-secondary);
+  }
+
+  .search-correction a {
+    color: var(--accent);
+    text-decoration: none;
+  }
+
+  .search-correction a.correction-primary {
+    font-weight: 500;
+    font-style: italic;
+  }
+
+  .search-correction a:hover,
+  .search-correction a:focus-visible {
+    text-decoration: underline;
+  }
+
+  .empty-notice {
+    padding: 4.8rem 1.6rem;
+    text-align: center;
+  }
+
+  .empty-notice .empty-title {
+    margin: 0;
+    font-size: 1.8rem;
+    font-weight: 500;
+    line-height: 2.6rem;
+    color: var(--text-primary);
+  }
+
+  .empty-notice .empty-body {
+    margin: 0.8rem 0 0;
+    font-size: 1.4rem;
+    line-height: 2rem;
     color: var(--text-secondary);
   }
 
@@ -1049,6 +1116,8 @@ const SearchPage = () => {
   // shown until the first page says upstream has none, so the row does not shift on most searches
   const unwatchedChip = (pages[0] ?? page)?.unwatchedChip ?? true
   const topic = (pages[0] ?? page)?.topic
+  const correction = (pages[0] ?? page)?.correction
+  const emptyNotice = (pages[0] ?? page)?.emptyNotice
   const topicChannel = topic
     ? items.find((row): row is Extract<SearchRow, { __typename: 'Channel' }> =>
         row.__typename === 'Channel' && row.id === topic.channelId)
@@ -1061,7 +1130,11 @@ const SearchPage = () => {
 
   return (
     <main css={style} className={topic ? 'with-topic' : undefined}>
-      <h1 className='sr-only'>Results for {query}</h1>
+      <h1 className='sr-only'>
+        {correction?.kind === 'SHOWING_RESULTS_FOR'
+          ? `Showing results for ${correction.correctedQuery} instead of ${query}`
+          : `Results for ${query}`}
+      </h1>
       <div className='toolbar'>
         <div className='filter-chips'>
           {SEARCH_CHIPS.filter(entry => (entry.id !== 'unwatched' || unwatchedChip) && (!hideShorts || entry.id !== 'shorts')).map((entry) => {
@@ -1176,6 +1249,34 @@ const SearchPage = () => {
           </div>
         )
         : undefined}
+      {correction
+        ? (
+          <div className='search-correction' role='status' aria-live='polite'>
+            <p className='correction-line'>
+              {correction.label}{' '}
+              <Link
+                href={searchCorrectionHref(correction.correctedQuery, params, false)}
+                className='correction-primary'
+              >
+                {correction.correctedQuery}
+              </Link>
+            </p>
+            {correction.kind === 'SHOWING_RESULTS_FOR' && correction.originalQuery
+              ? (
+                <p className='correction-line secondary'>
+                  {correction.originalLabel ?? 'Search instead for'}{' '}
+                  <Link
+                    href={searchCorrectionHref(correction.originalQuery, params, true)}
+                    className='correction-secondary'
+                  >
+                    {correction.originalQuery}
+                  </Link>
+                </p>
+              )
+              : undefined}
+          </div>
+        )
+        : undefined}
       <div className='columns'>
         <div className='results'>
           {visibleItems.map(row => {
@@ -1282,7 +1383,14 @@ const SearchPage = () => {
           : undefined}
       </div>
       {query.length > 0 && !fetching && !error && visibleItems.length === 0
-        ? <p className='status'>No results found.</p>
+        ? emptyNotice
+          ? (
+            <div className='status empty-notice' role='status'>
+              <p className='empty-title'>{emptyNotice.title}</p>
+              {emptyNotice.body ? <p className='empty-body'>{emptyNotice.body}</p> : undefined}
+            </div>
+          )
+          : <p className='status'>No results found.</p>
         : undefined}
       {fetching && visibleItems.length > 0 ? <p className='status'>Loading more…</p> : undefined}
       {error && !fetching ? <DataFailure error={error} reexecute={reexecute} /> : undefined}

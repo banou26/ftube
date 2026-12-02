@@ -12,6 +12,7 @@ import {
   readSavedSearchFilters,
   removable,
   SEARCH_FILTERS_STORAGE_KEY,
+  searchCorrectionHref,
   searchFilters,
   searchParams,
   searchQueryHref,
@@ -201,5 +202,19 @@ describe('search filter memory', () => {
 
     const href = searchQueryHref('jazz', { upload_date: 'TODAY', type: 'SHORTS' }, { hideShorts: true })
     expect(href).toBe('/results?search_query=jazz&upload_date=TODAY')
+  })
+
+  it('decodes verbatim sp=QgIIAQ== to exact=1 without saving it as a persistent filter', () => {
+    const exactParams = searchParams('search_query=mincraft&sp=QgIIAQ%253D%253D')
+    expect(exactParams.toString()).toBe('search_query=mincraft&exact=1')
+    expect(hasActiveSearchFilters(exactParams)).toBe(false)
+    expect(searchFilters(exactParams)).toMatchObject({ exact: true })
+
+    expect(searchParams('search_query=mincraft&exact=bogus').has('exact')).toBe(false)
+
+    const withFilter = searchParams('search_query=mincraft&type=VIDEO')
+    expect(searchCorrectionHref('mincraft', withFilter, true)).toBe('/results?search_query=mincraft&type=VIDEO&exact=1')
+    const fromExact = searchParams('search_query=mincraft&type=VIDEO&exact=1')
+    expect(searchCorrectionHref('minecraft', fromExact, false)).toBe('/results?search_query=minecraft&type=VIDEO')
   })
 })

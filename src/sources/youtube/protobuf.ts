@@ -141,3 +141,54 @@ export const encodeCommentTranslateAction = (text: string, targetLanguage: strin
     .finish()
   return encodeURIComponent(bytesToBase64(bytes).replaceAll('+', '-').replaceAll('/', '_'))
 }
+
+const EXACT_SORT_CODE: Record<string, number> = { POPULARITY: 3 }
+const EXACT_UPLOAD_DATE_CODE: Record<string, number> = { TODAY: 2, WEEK: 3, MONTH: 4, YEAR: 5 }
+const EXACT_TYPE_CODE: Record<string, number> = { VIDEO: 1, SHORTS: 9, CHANNEL: 2, PLAYLIST: 3, MOVIE: 4 }
+const EXACT_DURATION_CODE: Record<string, number> = { UNDER_THREE_MINS: 4, THREE_TO_TWENTY_MINS: 5, OVER_TWENTY_MINS: 2 }
+const EXACT_FEATURE_CODE: Record<string, number> = {
+  LIVE: 8,
+  FOUR_K: 14,
+  HD: 4,
+  SUBTITLES: 5,
+  CREATIVE_COMMONS: 6,
+  THREE_SIXTY: 15,
+  VR180: 26,
+  THREE_D: 7,
+  HDR: 25,
+  LOCATION: 23,
+  PURCHASED: 9,
+}
+
+/** Encodes verbatim exact-query search params (`QgIIAQ==` plus any active filter fields) matching youtube.com's `sp=`. */
+export const encodeExactSearchParams = (filters?: {
+  uploadDate?: string
+  type?: string
+  duration?: string
+  sortBy?: string
+  features?: readonly string[]
+}): string => {
+  const writer = new BinaryWriter()
+  const sortCode = filters?.sortBy ? EXACT_SORT_CODE[filters.sortBy] : undefined
+  if (sortCode !== undefined) writer.tag(1, WireType.Varint).int32(sortCode)
+
+  const uploadCode = filters?.uploadDate ? EXACT_UPLOAD_DATE_CODE[filters.uploadDate] : undefined
+  const typeCode = filters?.type ? EXACT_TYPE_CODE[filters.type] : undefined
+  const durationCode = filters?.duration ? EXACT_DURATION_CODE[filters.duration] : undefined
+  const featureCodes = (filters?.features ?? [])
+    .map(feature => EXACT_FEATURE_CODE[feature])
+    .filter((code): code is number => code !== undefined)
+
+  if (uploadCode !== undefined || typeCode !== undefined || durationCode !== undefined || featureCodes.length > 0) {
+    writer.tag(2, WireType.LengthDelimited).fork()
+    if (uploadCode !== undefined) writer.tag(1, WireType.Varint).int32(uploadCode)
+    if (typeCode !== undefined) writer.tag(2, WireType.Varint).int32(typeCode)
+    if (durationCode !== undefined) writer.tag(3, WireType.Varint).int32(durationCode)
+    for (const code of featureCodes) writer.tag(code, WireType.Varint).int32(1)
+    writer.join()
+  }
+
+  // Field 8 = { field 1 = 1 } signals YouTube to search verbatim without autocorrecting.
+  writer.tag(8, WireType.LengthDelimited).fork().tag(1, WireType.Varint).int32(1).join()
+  return bytesToBase64(writer.finish())
+}

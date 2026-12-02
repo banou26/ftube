@@ -81,6 +81,8 @@ const answer = {
       ],
     },
     refinements: [],
+    correction: null,
+    emptyNotice: null,
     cursor: null,
     unwatchedChip: true,
   },
