@@ -358,8 +358,8 @@ export const isExplicitMiniplayerDock = () => explicitDockAllowed
 
 /**
  * Returns true when clicking `anchor` navigates away from player routes and should close any in-page miniplayer
- * when close-on-navigation is enabled. Leaves /watch, /shorts, /live/, external/new-tab/download links, hash-only
- * jumps, and links inside the miniplayer dock itself open.
+ * when close-on-navigation is enabled. Leaves /watch, /shorts, /live/, external/new-tab/download/no-op links,
+ * hash-only jumps, and links inside the miniplayer dock itself open.
  */
 export const shouldCloseMiniplayerForAnchor = (
   anchor: Pick<HTMLAnchorElement, 'href' | 'target' | 'hasAttribute' | 'closest'>,
@@ -367,7 +367,7 @@ export const shouldCloseMiniplayerForAnchor = (
 ): boolean => {
   if (!anchor.href) return false
   if (anchor.target && anchor.target !== '_self') return false
-  if (anchor.hasAttribute('download')) return false
+  if (anchor.hasAttribute('download') || anchor.hasAttribute('data-no-nav')) return false
   if (anchor.closest('aside[aria-label="Miniplayer"]')) return false
   let parsed: URL
   try {

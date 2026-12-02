@@ -884,7 +884,7 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
             }}
             onKeyDown={onSearchKeyDown}
           />
-          {kbNav && !searchFocused && !(typed ?? currentQuery)
+          {!easterEggActive && kbNav && !searchFocused && !(typed ?? currentQuery)
             ? <Keycaps keys={GLOBAL_SHORTCUTS.search.keys} dataHint='search' class='search-shortcut' />
             : undefined}
           <button type='button' className='clear' aria-label='Clear search query' onClick={onClear}>

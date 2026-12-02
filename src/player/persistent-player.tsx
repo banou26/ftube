@@ -1006,7 +1006,7 @@ const PersistentPlayer = () => {
   // where i leaves the watch page for, as youtube.com returns to the page the video was opened from
   const lastPage = useRef('/')
   useEffect(() => {
-    if (!location.startsWith('/watch') && !location.startsWith('/shorts')) {
+    if (!location.startsWith('/watch') && !location.startsWith('/shorts') && location !== '/easter-egg') {
       lastPage.current = search ? `${location}?${search}` : location
     }
   }, [location, search])

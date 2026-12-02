@@ -378,10 +378,10 @@ describe('closing the in-page miniplayer from the FTube logo', () => {
   it('filters anchors that should close an open miniplayer on navigation', async () => {
     const { shouldCloseMiniplayerForAnchor } = await load()
     const current = { origin: 'https://youtube.fkn.app', pathname: '/', search: '' }
-    const makeAnchor = (href: string, { target = '', download = false, inDock = false } = {}) => ({
+    const makeAnchor = (href: string, { target = '', download = false, inDock = false, noNav = false } = {}) => ({
       href,
       target,
-      hasAttribute: (name: string) => download && name === 'download',
+      hasAttribute: (name: string) => (download && name === 'download') || (noNav && name === 'data-no-nav'),
       closest: (selector: string) => (inDock && selector.includes('Miniplayer') ? ({} as Element) : null),
     })
 
@@ -396,6 +396,7 @@ describe('closing the in-page miniplayer from the FTube logo', () => {
     expect(shouldCloseMiniplayerForAnchor(makeAnchor('/channel/UCone', { target: '_blank' }), current)).toBe(false)
     expect(shouldCloseMiniplayerForAnchor(makeAnchor('/channel/UCone', { download: true }), current)).toBe(false)
     expect(shouldCloseMiniplayerForAnchor(makeAnchor('/channel/UCone', { inDock: true }), current)).toBe(false)
+    expect(shouldCloseMiniplayerForAnchor(makeAnchor('/results?search_query=cats', { noNav: true }), current)).toBe(false)
     expect(shouldCloseMiniplayerForAnchor(makeAnchor('/#top'), current)).toBe(false)
   })
 })

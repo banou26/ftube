@@ -76,18 +76,25 @@ test('ten version clicks open the easter egg stage with dancing logo, darude san
 
 test('keyboard activation of version opens /easter-egg and Escape restores normal header state', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => {
+    if (window.top !== window) return
+    localStorage.setItem('yt-client:settings', JSON.stringify({ keyboardNavigation: true }))
+  })
   await setupOfflineStage(page)
 
   await page.goto('/privacy')
+  await expect(page.locator('.search-shortcut')).toBeVisible()
   const versionBtn = page.getByRole('navigation', { name: 'Guide', exact: true }).locator('[data-app-version]')
   await versionBtn.focus()
   for (let i = 0; i < 10; i++) await page.keyboard.press('Enter')
 
   await expect(page).toHaveURL(/\/easter-egg$/)
   await expect(page.locator('[data-easter-egg-stage="true"]')).toBeVisible()
+  await expect(page.locator('.search-shortcut')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(page).toHaveURL(/\/privacy$/)
   await expect(page.getByRole('combobox', { name: 'Search', exact: true })).toHaveValue('')
+  await expect(page.locator('.search-shortcut')).toBeVisible()
 })
 
 test('CS Gun Sounds Song projects Over-screen transcript lines even when timedComments setting is false and preserves setting', async ({ page }) => {
@@ -102,6 +109,7 @@ test('CS Gun Sounds Song projects Over-screen transcript lines even when timedCo
   const stage = page.locator('[data-easter-egg-stage="true"]')
   const monitorVideo = stage.locator('.monitor-screen video')
   await expect(monitorVideo).toBeVisible()
+  await expect.poll(() => monitorVideo.evaluate(el => (el as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(1)
 
   await monitorVideo.evaluate((el) => {
     const video = el as HTMLVideoElement
@@ -131,12 +139,19 @@ test('Call of Duty 4 clip shows 1:50 duration cap and finishes playback at 110s 
   const monitorVideo = stage.locator('.monitor-screen video')
   await expect(monitorVideo).toBeVisible()
   await expect(stage.locator('.timecode')).toContainText('/ 1:50')
+  await expect.poll(() => monitorVideo.evaluate(el => (el as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(1)
 
   await monitorVideo.evaluate((el) => {
     ;(el as HTMLVideoElement).currentTime = 110.2
   })
   await expect(stage.getByRole('status')).toHaveText('Playback finished.')
   await expect(stage.getByRole('button', { name: 'Replay', exact: true })).toBeVisible()
+
+  await stage.locator('.monitor-screen').getByRole('button', { name: 'Play', exact: true }).click()
+  await expect(stage.getByRole('status')).toHaveCount(0)
+  await expect(stage.locator('button.primary')).toHaveText('Pause')
+  await expect.poll(() => monitorVideo.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeLessThan(10)
+  await expect.poll(() => monitorVideo.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
 })
 
 test('respects prefers-reduced-motion while keeping static Over-screen transcript centered', async ({ page }) => {
@@ -148,6 +163,7 @@ test('respects prefers-reduced-motion while keeping static Over-screen transcrip
   const stage = page.locator('[data-easter-egg-stage="true"]')
   const monitorVideo = stage.locator('.monitor-screen video')
   await expect(monitorVideo).toBeVisible()
+  await expect.poll(() => monitorVideo.evaluate(el => (el as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(1)
   await monitorVideo.evaluate((el) => {
     ;(el as HTMLVideoElement).currentTime = 1.5
   })

@@ -2,7 +2,7 @@ import type { TargetedEvent } from 'preact'
 import type { ArenaRenderer } from '../easter-egg/arena'
 
 import { css } from '@emotion/react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { Link, useLocation, useSearch } from 'wouter'
 
 import { useDocumentTitle } from '../app'
@@ -404,6 +404,24 @@ const EasterEggPage = () => {
 
   const pausedBackgroundVideoRef = useRef<HTMLVideoElement | null>(null)
 
+  const handleTrackSwitch = useCallback((nextIndex: number) => {
+    const settings = getSettings()
+    setInitialAudio({ muted: settings.muted, volume: settings.volume })
+    setFallbackOffline(false)
+    setCompleted(false)
+    completedRef.current = false
+    setIsPaused(false)
+    setStatusMessage(null)
+    waitingRef.current = false
+    localOffsetRef.current = 0
+    localOriginRef.current = performance.now()
+    localPausedRef.current = false
+    entryOriginRef.current = performance.now()
+    setVideoEl(null)
+    setTrackIndex(nextIndex)
+    setReplayNonce(n => n + 1)
+  }, [])
+
   const clipFromSearch = useMemo(() => new URLSearchParams(search).get('clip'), [search])
   const lastClipParamRef = useRef<string | null>(clipFromSearch)
   useEffect(() => {
@@ -413,19 +431,26 @@ const EasterEggPage = () => {
     if (!matched) return
     const nextIndex = EASTER_EGG_TRACKS.indexOf(matched)
     if (nextIndex >= 0 && nextIndex !== trackIndex) {
-      setTrackIndex(nextIndex)
+      handleTrackSwitch(nextIndex)
     }
-  }, [clipFromSearch, trackIndex])
+  }, [clipFromSearch, trackIndex, handleTrackSwitch])
 
   // Activate the header logo dance & `darude sandstorm` search override while mounted, and restore on leave.
-  useEffect(() => {
+  useLayoutEffect(() => {
     setEasterEggHeaderActive(true)
-    const bgVideo = playerHost().querySelector('video')
-    if (bgVideo && !bgVideo.paused && !bgVideo.ended) {
-      pausedBackgroundVideoRef.current = bgVideo
-      bgVideo.pause()
+    const host = playerHost()
+    const pauseBackground = (video: HTMLVideoElement | null) => {
+      if (!video || video.paused || video.ended) return
+      pausedBackgroundVideoRef.current = video
+      video.pause()
     }
+    pauseBackground(host.querySelector('video'))
+    const onHostPlay = (event: Event) => {
+      if (event.target instanceof HTMLVideoElement) pauseBackground(event.target)
+    }
+    host.addEventListener('play', onHostPlay, true)
     return () => {
+      host.removeEventListener('play', onHostPlay, true)
       setEasterEggHeaderActive(false)
       consumeEasterEggReturnPath()
       const pausedBg = pausedBackgroundVideoRef.current
@@ -487,24 +512,6 @@ const EasterEggPage = () => {
       pill.style.transform = `translateX(${x}px)`
     }
   }, [track.transcript])
-
-  const handleTrackSwitch = useCallback((nextIndex: number) => {
-    const settings = getSettings()
-    setInitialAudio({ muted: settings.muted, volume: settings.volume })
-    setFallbackOffline(false)
-    setCompleted(false)
-    completedRef.current = false
-    setIsPaused(false)
-    setStatusMessage(null)
-    waitingRef.current = false
-    localOffsetRef.current = 0
-    localOriginRef.current = performance.now()
-    localPausedRef.current = false
-    entryOriginRef.current = performance.now()
-    setVideoEl(null)
-    setTrackIndex(nextIndex)
-    setReplayNonce(n => n + 1)
-  }, [])
 
   const finishPlayback = useCallback((pauseVideo = true) => {
     if (completedRef.current) return
@@ -611,7 +618,7 @@ const EasterEggPage = () => {
       if (knobRef.current) knobRef.current.style.left = `${pct}%`
       if (timecodeRef.current) timecodeRef.current.textContent = `${formatTimecode(t)} / ${formatTimecode(dur)}`
 
-      if (!isDone && ((t >= limit && limit < Infinity) || (fallbackOffline && t >= dur))) {
+      if (!isDone && ((t >= limit && limit < Infinity && !videoEl?.seeking) || (fallbackOffline && t >= dur))) {
         renderer.draw(dur, 99)
         paintTranscript(t * 1000, reduced, track.id)
         finishPlayback(true)
@@ -662,7 +669,9 @@ const EasterEggPage = () => {
       restartLoop()
     } else if (videoEl) {
       const onPlay = () => {
-        if (completedRef.current && videoEl.currentTime < limit - 0.1) {
+        const pastCap = limit < Infinity && videoEl.currentTime >= limit - 0.1
+        if (pastCap) videoEl.currentTime = 0
+        if (pastCap || completedRef.current) {
           completedRef.current = false
           setCompleted(false)
           setStatusMessage(null)

@@ -1186,6 +1186,7 @@ const SearchPage = () => {
                         href={`/results?${nextQuery}`}
                         className={active ? 'option active' : 'option'}
                         aria-current={active ? 'true' : undefined}
+                        data-no-nav={active && !removable(group) ? 'true' : undefined}
                         onClick={(event: MouseEvent) => {
                           if (active && !removable(group)) {
                             event.preventDefault()
