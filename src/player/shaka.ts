@@ -21,9 +21,11 @@ type Bridge = {
   pendingInits: Set<Promise<unknown>>
   activeVideoMedia: Map<number, { formatKey: string, abort: () => void }>
   videoMediaOpId: number
+  videoSwitchId: number
   switchingVideoTo?: string
   videoSwitchDone?: Promise<void>
   onVideoMediaSample?: (bytes: number, elapsedMs: number) => void
+  onVideoMediaDelivered?: (formatKey: string) => void
   player: shaka.Player
   requestNumber: number
   session: PlaybackSession
@@ -43,6 +45,16 @@ const waitForPendingInits = async (bridge: Bridge, isStopped: () => boolean) => 
     await Promise.allSettled(Array.from(bridge.pendingInits))
     // yield a macrotask so Shaka's createSegmentIndex() -> onUpdate_() settles before switchInternal_() clears buffers
     await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+}
+
+const drainAndSelect = async (bridge: Bridge, stopped: () => boolean, select: () => Promise<unknown>) => {
+  for (;;) {
+    await waitForPendingInits(bridge, stopped)
+    if (stopped()) return false
+    await select()
+    if (stopped()) return false
+    if (bridge.pendingInits.size === 0) return true
   }
 }
 
@@ -262,14 +274,15 @@ const installScheme = () => {
         'content-length': String(segment.data.byteLength),
         'content-type': segment.mimeType.split(';')[0] ?? 'application/octet-stream',
       }
-      // Cached init/harvested segments return in 0 ms; mark them fromCache and skip progressUpdated so Shaka's ABR
-      // estimator is not poisoned with fake multi-gigabit speeds that cause a 1440p stall on segment 0.
-      const fromCache = segment.elapsedMs === 0
+      // Only uncached video media fetches represent genuine video throughput; mark everything else fromCache so
+      // Shaka's NetworkingEngine.request fallback never feeds cached, init, or audio timings into the ABR estimator.
+      const reportAbrSample = kind === 'media' && track === 'video' && segment.elapsedMs > 0
       headersReceived(headers)
-      if (kind === 'media' && track === 'video' && !fromCache) {
+      if (reportAbrSample) {
         progressUpdated(segment.elapsedMs, segment.data.byteLength, 0)
         activeBridge.onVideoMediaSample?.(segment.data.byteLength, segment.elapsedMs)
       }
+      if (kind === 'media' && track === 'video') activeBridge.onVideoMediaDelivered?.(formatKey)
       return {
         uri,
         originalUri: uri,
@@ -277,7 +290,7 @@ const installScheme = () => {
         data: segment.data,
         status: 200,
         headers,
-        fromCache,
+        fromCache: !reportAbrSample,
         timeMs: segment.elapsedMs,
       }
     })().catch((error) => {
@@ -375,6 +388,7 @@ export const startShakaPlayback = async ({
   maxHeight: requestedMaxHeight,
   preview = false,
   pinVideoFormat = false,
+  abrMaxHeight,
   openOptions,
   sessionPromise: existingSessionPromise,
   signal,
@@ -396,6 +410,8 @@ export const startShakaPlayback = async ({
   preview?: boolean
   /** Keeps ABR off on `session.selectedVideoKey` after load (used by Shorts and fixed manual Watch quality). */
   pinVideoFormat?: boolean
+  /** Caps ABR max height when restarting after a pinned-quality fallback while leaving ABR enabled. */
+  abrMaxHeight?: number
   openOptions?: OpenPlaybackOptions
   sessionPromise?: Promise<PlaybackSession>
   signal: AbortSignal
@@ -434,6 +450,7 @@ export const startShakaPlayback = async ({
   let seeking: (() => void) | undefined
   let unlockAbr: (() => void) | undefined
   let openingRestricted = false
+  let pendingAbrUnlock: { key: string, config: Record<string, unknown> } | undefined
   let isBuffering = false
   let stallTimer: ReturnType<typeof setInterval> | undefined
   let pinnedWatchTimer: ReturnType<typeof setInterval> | undefined
@@ -448,6 +465,7 @@ export const startShakaPlayback = async ({
     if (abortListener) signal.removeEventListener('abort', abortListener)
     clearInterval(stallTimer)
     clearInterval(pinnedWatchTimer)
+    pendingAbrUnlock = undefined
     bridges.delete(bridgeId)
     restoreRequest?.()
     if (networking && requestFilter) networking.unregisterRequestFilter(requestFilter)
@@ -526,6 +544,7 @@ export const startShakaPlayback = async ({
       pendingInits: new Set<Promise<unknown>>(),
       activeVideoMedia: new Map(),
       videoMediaOpId: 0,
+      videoSwitchId: 0,
       initialLiveManifest: session.isLive && session.manifest ? session.manifest : undefined,
       player: activePlayer,
       requestNumber: 0,
@@ -601,7 +620,12 @@ export const startShakaPlayback = async ({
       openingRestricted = true
       activePlayer.configure(vodOpening(session, { pinned: false }))
     } else {
-      activePlayer.configure(vodAudioOpening(session))
+      activePlayer.configure({
+        ...vodAudioOpening(session),
+        ...(abrMaxHeight !== undefined
+          ? { abr: { restrictToElementSize: false, restrictions: { minHeight: 0, maxHeight: abrMaxHeight } } }
+          : {}),
+      })
     }
     await activePlayer.load(loadUrl, startTime || undefined, 'application/dash+xml')
     if (signal.aborted) throw signal.reason
@@ -617,10 +641,18 @@ export const startShakaPlayback = async ({
         if (!openingRestricted || destroyed) return
         openingRestricted = false
         if (unlockAbr) video.removeEventListener('loadeddata', unlockAbr)
-        activePlayer.configure({ abr: { restrictToElementSize: true, restrictions: { minHeight: 0, maxHeight: Infinity } } })
+        activePlayer.configure({
+          abr: abrMaxHeight !== undefined
+            ? { enabled: true, restrictToElementSize: false, restrictions: { minHeight: 0, maxHeight: abrMaxHeight } }
+            : { restrictToElementSize: true, restrictions: { minHeight: 0, maxHeight: Infinity } },
+        })
       }
       if (video.readyState >= 2) unlockAbr()
       else video.addEventListener('loadeddata', unlockAbr, { once: true })
+    } else if (!session.isLive && abrMaxHeight !== undefined) {
+      activePlayer.configure({
+        abr: { enabled: true, restrictToElementSize: false, restrictions: { minHeight: 0, maxHeight: abrMaxHeight } },
+      })
     }
     // no goToLive(): it seeks to the availability end, which is where the NEXT segment will begin, not where the newest one is
     if (session.isLive) {
@@ -677,9 +709,22 @@ export const startShakaPlayback = async ({
 
     // switching quality is two coordinated moves: the Shaka half alone leaves the SABR adapter advertising the old format
     let qualityRequestId = 0
+    let qualityChain: Promise<void> = Promise.resolve()
+    let switchNonce = 0
+    const enqueueQuality = (run: () => Promise<void>) => {
+      const next = qualityChain.then(run, run)
+      qualityChain = next.catch(() => {})
+      return next
+    }
     const pinnedGuard = createPinnedQualityGuard()
     if (!session.isLive && !preview) {
       bridge.onVideoMediaSample = (bytes, elapsedMs) => pinnedGuard.recordSample(bytes, elapsedMs)
+      bridge.onVideoMediaDelivered = (formatKey) => {
+        if (destroyed || !pendingAbrUnlock || pendingAbrUnlock.key !== formatKey) return
+        const { config } = pendingAbrUnlock
+        pendingAbrUnlock = undefined
+        activePlayer.configure(config)
+      }
       if (pinVideoFormat) {
         const openingFormat = videoPool.find((format) => format.key === session.selectedVideoKey)
         pinnedGuard.arm(openingFormat?.height, Date.now())
@@ -692,17 +737,21 @@ export const startShakaPlayback = async ({
         forceClear,
         safeMargin,
         abrConfig,
+        unlockAbrOnDelivery,
         preferLowestBitrateVariant,
         stopped,
       }: {
         forceClear: boolean
         safeMargin: number
         abrConfig: Record<string, unknown>
+        unlockAbrOnDelivery?: Record<string, unknown>
         preferLowestBitrateVariant: boolean
         stopped: () => boolean
       },
     ) => {
+      const switchId = ++switchNonce
       let resolveSwitch: (() => void) | undefined
+      bridge.videoSwitchId = switchId
       bridge.switchingVideoTo = format.key
       bridge.videoSwitchDone = new Promise<void>((resolve) => {
         resolveSwitch = resolve
@@ -713,18 +762,9 @@ export const startShakaPlayback = async ({
         }
         // Drain in-flight init/index fetches before switching tracks (same Shaka 4.16.37 StreamingEngine.onUpdate_ bug
         // documented in applyAudio below).
-        for (;;) {
-          await waitForPendingInits(bridge, stopped)
-          if (stopped()) return false
-          await api.selectVideoFormat(session.id, format.key)
-          if (stopped()) return false
-          if (bridge.pendingInits.size === 0) break
-        }
-        activePlayer.configure(
-          preferLowestBitrateVariant
-            ? { abr: { enabled: false, restrictToElementSize: false, restrictions: { minHeight: 0, maxHeight: Infinity } } }
-            : abrConfig,
-        )
+        const drained = await drainAndSelect(bridge, stopped, () => api.selectVideoFormat(session.id, format.key))
+        if (!drained) return false
+        activePlayer.configure(abrConfig)
         const variants = activePlayer.getVariantTracks()
         const activeTrack = variants.find((candidate) => candidate.active)
         const activeAudioId = activeTrack?.audioId
@@ -743,11 +783,11 @@ export const startShakaPlayback = async ({
         if (!track) return false
         const currentHeight = activeTrack?.height || video.videoHeight || 0
         const changed = forceClear || (currentHeight > 0 && format.height !== currentHeight)
+        pendingAbrUnlock = unlockAbrOnDelivery ? { key: format.key, config: unlockAbrOnDelivery } : undefined
         activePlayer.selectVariantTrack(track, changed, changed ? safeMargin : 0)
-        if (preferLowestBitrateVariant) activePlayer.configure(abrConfig)
         return true
       } finally {
-        if (bridge.switchingVideoTo === format.key) {
+        if (bridge.videoSwitchId === switchId) {
           bridge.switchingVideoTo = undefined
           bridge.videoSwitchDone = undefined
         }
@@ -755,31 +795,34 @@ export const startShakaPlayback = async ({
       }
     }
 
-    const selectQuality = async (height: number | 'auto') => {
+    const selectQuality = (height: number | 'auto') => {
       const token = ++qualityRequestId
       const stopped = () => destroyed || token !== qualityRequestId
-      if (stopped()) return
       openingRestricted = false
       if (unlockAbr) video.removeEventListener('loadeddata', unlockAbr)
-      if (height === 'auto') {
-        pinnedGuard.arm(undefined, Date.now())
-        activePlayer.configure({ abr: { enabled: true, restrictToElementSize: true, restrictions: { minHeight: 0, maxHeight: Infinity } } })
-        return
-      }
-      const targetHeight = resolveQualityHeight(heights, height)
-      if (targetHeight === undefined) return
-      const format = videoPool
-        .filter((candidate) => candidate.height === targetHeight)
-        .sort((a, b) => b.bitrate - a.bitrate)[0]
-      if (!format) return
-      pinnedGuard.arm(targetHeight, Date.now())
-      await switchVideoFormat(format, {
-        forceClear: false,
-        safeMargin: SAFE_MARGIN_SECONDS,
-        // restrictToElementSize also restricts manual picks, so it has to come off before selecting a taller track
-        abrConfig: { abr: { enabled: false, restrictToElementSize: false, restrictions: { minHeight: 0, maxHeight: Infinity } } },
-        preferLowestBitrateVariant: false,
-        stopped,
+      pendingAbrUnlock = undefined
+      return enqueueQuality(async () => {
+        if (stopped()) return
+        if (height === 'auto') {
+          pinnedGuard.arm(undefined, Date.now())
+          activePlayer.configure({ abr: { enabled: true, restrictToElementSize: true, restrictions: { minHeight: 0, maxHeight: Infinity } } })
+          return
+        }
+        const targetHeight = resolveQualityHeight(heights, height)
+        if (targetHeight === undefined) return
+        const format = videoPool
+          .filter((candidate) => candidate.height === targetHeight)
+          .sort((a, b) => b.bitrate - a.bitrate)[0]
+        if (!format) return
+        pinnedGuard.arm(targetHeight, Date.now())
+        await switchVideoFormat(format, {
+          forceClear: false,
+          safeMargin: SAFE_MARGIN_SECONDS,
+          // restrictToElementSize also restricts manual picks, so it has to come off before selecting a taller track
+          abrConfig: { abr: { enabled: false, restrictToElementSize: false, restrictions: { minHeight: 0, maxHeight: Infinity } } },
+          preferLowestBitrateVariant: false,
+          stopped,
+        })
       })
     }
 
@@ -811,7 +854,7 @@ export const startShakaPlayback = async ({
         pinnedGuard.noteFallback(fallback.height, Date.now())
         const targetCap = restrictionHeight(fallback) ?? fallback.height
         const measured = pinnedGuard.measuredBps
-        const abrConfig = {
+        const unlockAbrConfig = {
           abr: {
             enabled: true,
             restrictToElementSize: false,
@@ -819,14 +862,17 @@ export const startShakaPlayback = async ({
             restrictions: { minHeight: 0, maxHeight: targetCap },
           },
         }
-        void switchVideoFormat(fallback, {
-          forceClear: true,
-          safeMargin: 0,
-          abrConfig,
-          preferLowestBitrateVariant: true,
-          stopped,
-        }).then((switched) => {
-          if (switched && !stopped()) onQualityFallback?.(fallback.height!)
+        void enqueueQuality(async () => {
+          if (stopped()) return
+          const switched = await switchVideoFormat(fallback, {
+            forceClear: true,
+            safeMargin: 0,
+            abrConfig: { abr: { enabled: false, restrictToElementSize: false, restrictions: { minHeight: 0, maxHeight: Infinity } } },
+            unlockAbrOnDelivery: unlockAbrConfig,
+            preferLowestBitrateVariant: true,
+            stopped,
+          })
+          if (switched && !stopped()) onQualityFallback?.(targetCap)
         }).catch(() => {}).finally(() => {
           steppingDown = false
         })
@@ -873,13 +919,8 @@ export const startShakaPlayback = async ({
       // stream.createSegmentIndex() init request is in flight: case 6 schedules an update while clearingBuffer is true,
       // and case 1 returns before resetting updateTimer, leaving a dead non-null timer that blocks every later update
       // and seek. Wait for in-flight init fetches to settle and re-sync the frame format if an old init ran meanwhile.
-      for (;;) {
-        await waitForPendingInits(bridge, stopped)
-        if (stopped()) return
-        await api.selectAudioFormat(session.id, format.key)
-        if (stopped()) return
-        if (bridge.pendingInits.size === 0) break
-      }
+      const drained = await drainAndSelect(bridge, stopped, () => api.selectAudioFormat(session.id, format.key))
+      if (!drained) return
       activeAudioKey = format.key
       const variants = activePlayer.getVariantTracks?.() ?? []
       const repId = audioRepresentationId(format)

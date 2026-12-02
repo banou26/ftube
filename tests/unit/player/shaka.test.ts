@@ -129,6 +129,7 @@ const start = async (
     muted?: boolean
     readyState?: number
     pinVideoFormat?: boolean
+    abrMaxHeight?: number
     onQualityFallback?: (height: number) => void
     signal?: AbortSignal
     onAutoplayMuted?: () => void
@@ -167,6 +168,7 @@ const start = async (
     autoPlay: options?.autoPlay,
     bufferingGoal: options?.bufferingGoal,
     pinVideoFormat: options?.pinVideoFormat,
+    abrMaxHeight: options?.abrMaxHeight,
     onQualityFallback: options?.onQualityFallback,
     signal: options?.signal ?? new AbortController().signal,
     onError,
@@ -864,6 +866,7 @@ describe('startup ABR alignment and cache reporting in Shaka', () => {
     })
     const requestSegment = vi.fn()
       .mockResolvedValueOnce({ generation: 0, track: 'video', kind: 'init', formatKey: '398:', mimeType: 'video/mp4', elapsedMs: 0, end: false, data: new Uint8Array(64).buffer })
+      .mockResolvedValueOnce({ generation: 0, track: 'video', kind: 'init', formatKey: '398:', mimeType: 'video/mp4', elapsedMs: 90, end: false, data: new Uint8Array(64).buffer })
       .mockResolvedValueOnce({ generation: 0, track: 'video', kind: 'media', formatKey: '398:', mimeType: 'video/mp4', elapsedMs: 0, end: false, data: new Uint8Array(1024).buffer })
       .mockResolvedValueOnce({ generation: 0, track: 'video', kind: 'media', formatKey: '398:', mimeType: 'video/mp4', elapsedMs: 120, end: false, data: new Uint8Array(2048).buffer })
       .mockResolvedValueOnce({ generation: 0, track: 'audio', kind: 'media', formatKey: '251:', mimeType: 'audio/webm', elapsedMs: 400, end: false, data: new Uint8Array(4096).buffer })
@@ -882,6 +885,10 @@ describe('startup ABR alignment and cache reporting in Shaka', () => {
     expect(initHit.res.fromCache).toBe(true)
     expect(initHit.progress).not.toHaveBeenCalled()
 
+    const initMiss = await run(false)
+    expect(initMiss.res.fromCache).toBe(true)
+    expect(initMiss.progress).not.toHaveBeenCalled()
+
     const cachedMedia = await run(true)
     expect(cachedMedia.res.fromCache).toBe(true)
     expect(cachedMedia.progress).not.toHaveBeenCalled()
@@ -892,7 +899,7 @@ describe('startup ABR alignment and cache reporting in Shaka', () => {
     expect(liveMedia.progress).toHaveBeenCalledExactlyOnceWith(120, 2048, 0)
 
     const audioMedia = await run(true, 'audio', '251%3A')
-    expect(audioMedia.res.fromCache).toBe(false)
+    expect(audioMedia.res.fromCache).toBe(true)
     expect(audioMedia.progress).not.toHaveBeenCalled()
     await controller.destroy()
   })
@@ -1112,10 +1119,11 @@ describe('startup ABR alignment and cache reporting in Shaka', () => {
     const err = await rejection
     expect(err).toMatchObject({ code: fake.ShakaError.Code.OPERATION_ABORTED })
     expect(api.selectVideoFormat).toHaveBeenCalledWith('playback:1', '399:')
+    // ABR stays disabled through selectVariantTrack until the first fallback video media segment is delivered
     expect(player.configs.at(-1)).toMatchObject({
       abr: expect.objectContaining({
-        enabled: true,
-        restrictions: { minHeight: 0, maxHeight: 1_080 },
+        enabled: false,
+        restrictToElementSize: false,
       }),
     })
     expect(player.selectedVariantCalls.at(-1)).toEqual([
@@ -1124,7 +1132,86 @@ describe('startup ABR alignment and cache reporting in Shaka', () => {
       0,
     ])
     expect(onQualityFallback).toHaveBeenCalledExactlyOnceWith(1_080)
+
+    ;(api as unknown as { requestSegment: ReturnType<typeof vi.fn> }).requestSegment = vi.fn().mockResolvedValueOnce({
+      generation: 0, track: 'video', kind: 'media', formatKey: '399:', mimeType: 'video/mp4', elapsedMs: 120, end: false, data: new Uint8Array(2048).buffer,
+    })
+    const nextReq = { uris: ['sabr://video?key=399%3A'], headers: {} }
+    player.requestFilter!(fake.shaka.net.NetworkingEngine.RequestType.SEGMENT, nextReq, { segment: { getStartTime: () => 10 } })
+    const nextOp = scheme(nextReq.uris[0], nextReq, fake.shaka.net.NetworkingEngine.RequestType.SEGMENT, () => {}, () => {}) as { promise: Promise<unknown> }
+    await nextOp.promise
+    expect(player.configs.at(-1)).toMatchObject({
+      abr: expect.objectContaining({
+        enabled: true,
+        restrictToElementSize: false,
+        restrictions: { minHeight: 0, maxHeight: 1_080 },
+      }),
+    })
     vi.useRealTimers()
+    await controller.destroy()
+  })
+
+  it('serializes overlapping selectQuality calls so auto supersedes an in-flight manual pick cleanly', async () => {
+    const formats = [
+      { key: '313:', itag: 313, mimeType: 'video/webm; codecs="vp9"', bitrate: 18_000_000, width: 3_840, height: 2_160 },
+      { key: '399:', itag: 399, mimeType: 'video/mp4; codecs="av01.0.08M.08"', bitrate: 2_000_000, width: 1_920, height: 1_080 },
+    ]
+    const { api, controller, player } = await start(
+      {
+        videoFormats: formats,
+        audioFormats,
+        selectedVideoKey: '313:',
+        selectedAudioKey: '251:',
+      },
+      undefined,
+      undefined,
+      { pinVideoFormat: true },
+    )
+    player.variants = [
+      { active: true, audioId: 1, height: 2_160, bandwidth: 18_000_000, originalVideoId: '313' },
+      { active: false, audioId: 1, height: 1_080, bandwidth: 2_000_000, originalVideoId: '399' },
+    ]
+    let releaseSelect!: () => void
+    ;(api as unknown as { selectVideoFormat: ReturnType<typeof vi.fn> }).selectVideoFormat = vi.fn(
+      () => new Promise<void>((resolve) => { releaseSelect = resolve }),
+    )
+
+    const first = controller.selectQuality(1_080)
+    await vi.waitFor(() => expect(api.selectVideoFormat).toHaveBeenCalledOnce())
+    const second = controller.selectQuality('auto')
+    expect(player.selectedVariantCalls).toHaveLength(0)
+
+    releaseSelect()
+    await Promise.all([first, second])
+
+    expect(player.selectedVariantCalls).toHaveLength(0)
+    expect(player.abrEnabled).toBe(true)
+    expect(player.configs.at(-1)).toEqual({
+      abr: { enabled: true, restrictToElementSize: true, restrictions: { minHeight: 0, maxHeight: Infinity } },
+    })
+    await controller.destroy()
+  })
+
+  it('preserves fallback abrMaxHeight cap when unlocking after loadeddata on restart', async () => {
+    const formats = [
+      { key: '313:', itag: 313, mimeType: 'video/webm; codecs="vp9"', bitrate: 18_000_000, width: 3_840, height: 2_160 },
+      { key: '399:', itag: 399, mimeType: 'video/mp4; codecs="av01.0.08M.08"', bitrate: 2_000_000, width: 1_920, height: 1_080 },
+    ]
+    const { video, controller, player } = await start(
+      {
+        videoFormats: formats,
+        audioFormats,
+        selectedVideoKey: '399:',
+        selectedAudioKey: '251:',
+      },
+      undefined,
+      undefined,
+      { pinVideoFormat: false, abrMaxHeight: 1_080 },
+    )
+    video.dispatchEvent(new Event('loadeddata'))
+    expect(player.configs.at(-1)).toEqual({
+      abr: { enabled: true, restrictToElementSize: false, restrictions: { minHeight: 0, maxHeight: 1_080 } },
+    })
     await controller.destroy()
   })
 })

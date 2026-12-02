@@ -123,4 +123,36 @@ describe('createPinnedQualityGuard', () => {
     expect(guard.check(7_000, { paused: false, ended: false, seeking: false, stalled: true, currentTime: 2 })).toBe(false)
     expect(guard.check(10_000, { paused: false, ended: false, seeking: false, stalled: true, currentTime: 2 })).toBe(false)
   })
+
+  it('clears in-flight stalls and re-anchors lastTime on backward seeks without false triggers', () => {
+    const guard = createPinnedQualityGuard()
+    guard.arm(2_160, 0)
+    expect(guard.check(1_000, { paused: false, ended: false, seeking: false, stalled: false, currentTime: 60 })).toBe(false)
+    expect(guard.check(5_000, { paused: false, ended: false, seeking: false, stalled: true, currentTime: 60 })).toBe(false)
+
+    // Backward seek to t=10s clears the pre-seek stall and updates lastTime so advancing from 10->10.5 clears any new stall
+    expect(guard.check(10_000, { paused: false, ended: false, seeking: true, stalled: true, currentTime: 10 })).toBe(false)
+    expect(guard.check(13_000, { paused: false, ended: false, seeking: false, stalled: true, currentTime: 10 })).toBe(false)
+    expect(guard.check(14_000, { paused: false, ended: false, seeking: false, stalled: false, currentTime: 10.5 })).toBe(false)
+
+    // A fresh stall at 11s starts its own 8s budget from 15_000 rather than carrying over 5_000
+    expect(guard.check(15_000, { paused: false, ended: false, seeking: false, stalled: true, currentTime: 11 })).toBe(false)
+    expect(guard.check(15_000 + PINNED_STALL_MS - 1, { paused: false, ended: false, seeking: false, stalled: true, currentTime: 11 })).toBe(false)
+    expect(guard.check(15_000 + PINNED_STALL_MS, { paused: false, ended: false, seeking: false, stalled: true, currentTime: 11 })).toBe(true)
+  })
+
+  it('does not treat a startup forward seek jump as played playback until >= 0.5s plays post-seek', () => {
+    const guard = createPinnedQualityGuard()
+    guard.arm(2_160, 0)
+    expect(guard.check(0, { paused: false, ended: false, seeking: false, stalled: true, currentTime: 0 })).toBe(false)
+    // User seeks to 120s during initial stall: jump from 0->120 while seeking must not set hasPlayed
+    expect(guard.check(2_000, { paused: false, ended: false, seeking: true, stalled: true, currentTime: 120 })).toBe(false)
+    expect(guard.check(4_000, { paused: false, ended: false, seeking: false, stalled: false, currentTime: 120 })).toBe(false)
+
+    // Only one mid-playback 3s stall after playing 0.2s (< 0.5s) does not count as repeated stall
+    expect(guard.check(5_000, { paused: false, ended: false, seeking: false, stalled: true, currentTime: 120.2 })).toBe(false)
+    expect(guard.check(7_500, { paused: false, ended: false, seeking: false, stalled: false, currentTime: 120.4 })).toBe(false)
+    expect(guard.check(9_000, { paused: false, ended: false, seeking: false, stalled: true, currentTime: 120.4 })).toBe(false)
+    expect(guard.check(12_000, { paused: false, ended: false, seeking: false, stalled: true, currentTime: 120.4 })).toBe(false)
+  })
 })

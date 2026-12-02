@@ -76,13 +76,17 @@ export const createPinnedQualityGuard = () => {
   let lastTime: number | undefined
   let ewmaBps: number | undefined
 
-  const resetStallTracking = () => {
-    hasPlayed = false
-    playBaselineTime = undefined
+  const clearCurrentStall = () => {
     stallSince = undefined
     stallSeeking = false
     stallAfterPlay = false
     stallRecorded = false
+  }
+
+  const resetStallTracking = () => {
+    hasPlayed = false
+    playBaselineTime = undefined
+    clearCurrentStall()
     recentStalls = []
     lastTime = undefined
   }
@@ -126,23 +130,30 @@ export const createPinnedQualityGuard = () => {
     check(now: number, state: PinnedQualitySampleState): boolean {
       if (armedHeight === undefined || now < cooldownUntil) return false
       if (state.paused || state.ended) {
-        stallSince = undefined
-        stallAfterPlay = false
-        stallRecorded = false
+        clearCurrentStall()
         lastTime = state.currentTime
+        if (!hasPlayed) playBaselineTime = state.seeking ? undefined : state.currentTime
         return false
       }
 
       recentStalls = recentStalls.filter((entry) => now - entry.at <= PINNED_REPEAT_WINDOW_MS)
-      if (playBaselineTime === undefined) playBaselineTime = state.currentTime
-      if (state.currentTime - playBaselineTime >= 0.5) hasPlayed = true
+      if (!hasPlayed) {
+        if (state.seeking) {
+          playBaselineTime = undefined
+        } else {
+          if (playBaselineTime === undefined) playBaselineTime = state.currentTime
+          if (state.currentTime - playBaselineTime >= 0.5) hasPlayed = true
+        }
+      }
 
-      if (lastTime !== undefined && state.currentTime - lastTime >= 0.25) {
+      if (lastTime !== undefined && state.currentTime < lastTime - 0.5) {
+        clearCurrentStall()
+        lastTime = state.currentTime
+        if (!state.stalled) return false
+      } else if (lastTime !== undefined && state.currentTime - lastTime >= 0.25) {
         if (stallSince !== undefined) {
           recordCompletedStall(now)
-          stallSince = undefined
-          stallAfterPlay = false
-          stallRecorded = false
+          clearCurrentStall()
         }
         lastTime = state.currentTime
         if (!state.stalled) return false
@@ -152,9 +163,7 @@ export const createPinnedQualityGuard = () => {
       if (!state.stalled) {
         if (stallSince !== undefined) {
           recordCompletedStall(now)
-          stallSince = undefined
-          stallAfterPlay = false
-          stallRecorded = false
+          clearCurrentStall()
         }
         return false
       }

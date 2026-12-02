@@ -616,6 +616,22 @@ export const createSabrSession = (
     })
   }
 
+  const waitWithProgress = async <T>(
+    listeners: Set<(phase: string) => void>,
+    progress: (phase: string) => void,
+    phase: string,
+    promise: Promise<T>,
+    waitSignal?: AbortSignal,
+  ): Promise<T> => {
+    listeners.add(progress)
+    try {
+      progress(phase)
+      return await withAbort(promise, waitSignal)
+    } finally {
+      listeners.delete(progress)
+    }
+  }
+
   const cancelActiveHarvest = async () => {
     const harvest = activeHarvest
     if (!harvest) return
@@ -1123,17 +1139,11 @@ export const createSabrSession = (
           await cancelActiveHarvest()
           return
         }
-        harvest.onProgress.add(progress)
-        try {
-          while (activeHarvest === harvest) {
-            const changed = cacheChange
-            progress('cache-wait')
-            await withAbort(Promise.race([changed, harvest.done]), signal)
-            cached = getCachedSegment()
-            if (cached) return cached
-          }
-        } finally {
-          harvest.onProgress.delete(progress)
+        while (activeHarvest === harvest) {
+          const changed = cacheChange
+          await waitWithProgress(harvest.onProgress, progress, 'cache-wait', Promise.race([changed, harvest.done]), signal)
+          cached = getCachedSegment()
+          if (cached) return cached
         }
         return getCachedSegment()
       }
@@ -1202,13 +1212,7 @@ export const createSabrSession = (
           if (cached) return cached
           const harvest = activeHarvest
           if (harvest?.formatKeys.has(format.key)) {
-            harvest.onProgress.add(progress)
-            try {
-              progress('live-wait')
-              await withAbort(Promise.race([changed, harvest.done]), fetchSignal)
-            } finally {
-              harvest.onProgress.delete(progress)
-            }
+            await waitWithProgress(harvest.onProgress, progress, 'live-wait', Promise.race([changed, harvest.done]), fetchSignal)
             continue
           }
           /* behind what the pump has reached, so the pump will never bring it in this format: listed because another
@@ -1272,13 +1276,7 @@ export const createSabrSession = (
           if (!pendingDual && hasMediaForFormat()) break
           const changed = cacheChange
           const progressSet = pendingDual ? pendingDual.onProgress : harvest!.onProgress
-          progressSet.add(progress)
-          try {
-            progress('cache-wait')
-            await withAbort(Promise.race([changed, pendingDual ? pendingDual.done : harvest!.done]), signal)
-          } finally {
-            progressSet.delete(progress)
-          }
+          await waitWithProgress(progressSet, progress, 'cache-wait', Promise.race([changed, pendingDual ? pendingDual.done : harvest!.done]), signal)
           cached = getCachedSegment()
           if (cached) return cached
         }
@@ -1343,6 +1341,7 @@ export const createSabrSession = (
     close: () => {
       closeController.abort(new Error('youtube: playback session closed'))
       initFetches.clear()
+      initProgress.clear()
       dualInit = undefined
       void cancelActiveHarvest()
       mediaCache.clear()

@@ -15,7 +15,7 @@ test('pinned 2160p steps down smoothly instead of timing out or freezing when se
     // Pace large engine-frame media streams at ~4 Mbps (500 B/ms, 25 KB chunks) so pinned 2160p cannot sustain real time.
     const bytesPerMs = 500
     const chunkSize = 25_000
-    const nativeRead = ReadableStreamDefaultReader.prototype.read
+    const nativeRead = Reflect.get(ReadableStreamDefaultReader.prototype, 'read') as ReadableStreamDefaultReader<Uint8Array>['read']
     const states = new WeakMap<ReadableStreamDefaultReader<Uint8Array>, {
       queue: Uint8Array[]
       offset: number

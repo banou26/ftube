@@ -967,24 +967,27 @@ const VideoPlayer = (
       const startTime = live?.pendingSeek ?? resumeAt.current
       if (live && live.pendingSeek !== undefined) live.pendingSeek = undefined
       const storedQuality = live?.quality ?? currentEmbed?.quality ?? (settings ? getEffectiveQuality(settings) : 'auto')
-      const effectiveStoredQuality = storedQuality !== 'auto'
+      const fallbackCap = storedQuality !== 'auto'
         && fallbackMaxHeightRef.current !== undefined
         && fallbackMaxHeightRef.current < storedQuality
         ? fallbackMaxHeightRef.current
-        : storedQuality
-      const activeQuality = effectiveStoredQuality !== storedQuality ? 'auto' : storedQuality
+        : undefined
+      const pinned = storedQuality !== 'auto' && fallbackCap === undefined
+      const activeQuality = fallbackCap !== undefined ? 'auto' : storedQuality
       qualityRef.current = activeQuality
       setQuality(activeQuality)
       const elementHeight = Math.max(360, Math.ceil(video.getBoundingClientRect().height * devicePixelRatio))
       // In auto mode at t = 0, cap segment 0 at 720p so the prewarmed opening segment paints fast over WebVPN;
       // Shaka unlocks full ABR on loadeddata and steps up to 1080p/1440p cleanly on segment 1.
-      const maxHeight = effectiveStoredQuality !== 'auto'
-        ? effectiveStoredQuality
+      const maxHeight = fallbackCap !== undefined
+        ? fallbackCap
+        : storedQuality !== 'auto'
+        ? storedQuality
         : startTime === 0
         ? Math.min(720, elementHeight)
         : elementHeight
-      const openOptions = effectiveStoredQuality !== 'auto'
-        ? { pinnedHeight: effectiveStoredQuality, ...(startTime > 0 ? { prewarm: false } : {}) }
+      const openOptions = pinned
+        ? { pinnedHeight: storedQuality, ...(startTime > 0 ? { prewarm: false } : {}) }
         : startTime > 0
         ? { prewarm: false }
         : undefined
@@ -1009,7 +1012,8 @@ const VideoPlayer = (
         startTime,
         autoPlay: initialAutoPlay,
         maxHeight,
-        pinVideoFormat: effectiveStoredQuality !== 'auto',
+        pinVideoFormat: pinned,
+        abrMaxHeight: fallbackCap,
         openOptions,
         sessionPromise,
         signal: abort.signal,
@@ -1173,8 +1177,8 @@ const VideoPlayer = (
 
   useEffect(() => {
     if (isolateSettings) return
-    const applyQualityValue = (effectiveQuality: 'auto' | number) => {
-      if (effectiveQuality === qualityRef.current) return
+    const applyQualityValue = (effectiveQuality: 'auto' | number, hadFallback: boolean) => {
+      if (effectiveQuality === qualityRef.current && !hadFallback) return
       qualityRef.current = effectiveQuality
       setQuality(effectiveQuality)
       void selectQualityRef.current?.(effectiveQuality).catch(() => {})
@@ -1183,8 +1187,9 @@ const VideoPlayer = (
       const prev = lastSettingsRef.current
       lastSettingsRef.current = next
       if (next.quality !== prev.quality) {
+        const hadFallback = fallbackMaxHeightRef.current !== undefined
         fallbackMaxHeightRef.current = undefined
-        applyQualityValue(getEffectiveQuality(next))
+        applyQualityValue(getEffectiveQuality(next), hadFallback)
       }
       if (next.stableVolume !== stableVolumeRef.current) {
         stableVolumeRef.current = next.stableVolume
@@ -1232,8 +1237,9 @@ const VideoPlayer = (
     const unsubTab = subscribeTabPlayback((next, prev) => {
       const settings = getSettings()
       if (next.quality !== prev.quality) {
+        const hadFallback = fallbackMaxHeightRef.current !== undefined
         fallbackMaxHeightRef.current = undefined
-        applyQualityValue(getEffectiveQuality(settings))
+        applyQualityValue(getEffectiveQuality(settings), hadFallback)
       }
       const effectiveRate = getEffectivePlaybackRate(settings)
       const el = videoRef.current

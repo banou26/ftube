@@ -825,18 +825,25 @@ describe('preview startup optimization', () => {
     expect(audioInitEvents).toContain('body')
 
     // Reader paused before pushing videoSeg0 MEDIA_HEADER -> activeHarvest is streaming in background
-    const videoMediaEvents: string[] = []
-    const videoSegPromise = session.requestSegment(
-      { requestId: 'v-0', sessionId: 's', generation: 0, track: 'video', kind: 'media', formatKey: '398:', startTimeMs: 0, snapshot },
-      (phase) => videoMediaEvents.push(phase),
-    )
-    await vi.waitFor(() => expect(videoMediaEvents).toContain('cache-wait'))
-    pushSecondChunk()
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    releaseTail()
-    const delivered0 = await videoSegPromise
-    expect(videoMediaEvents).toContain('body')
-    expect(delivered0.elapsedMs).toBeGreaterThanOrEqual(10)
+    let fakeNow = 1_000
+    const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => fakeNow)
+    try {
+      const videoMediaEvents: string[] = []
+      const videoSegPromise = session.requestSegment(
+        { requestId: 'v-0', sessionId: 's', generation: 0, track: 'video', kind: 'media', formatKey: '398:', startTimeMs: 0, snapshot },
+        (phase) => videoMediaEvents.push(phase),
+      )
+      await vi.waitFor(() => expect(videoMediaEvents).toContain('cache-wait'))
+      pushSecondChunk()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      fakeNow = 1_025
+      releaseTail()
+      const delivered0 = await videoSegPromise
+      expect(videoMediaEvents).toContain('body')
+      expect(delivered0.elapsedMs).toBe(25)
+    } finally {
+      nowSpy.mockRestore()
+    }
 
     // Reading the same harvested segment from cache again returns elapsedMs: 0 so ABR isn't poisoned twice
     const replay0 = await session.requestSegment(
@@ -909,15 +916,22 @@ describe('preview startup optimization', () => {
       })))
 
     const session = createSabrSession(vodSource, 720)
-    await session.requestSegment({
-      requestId: 'v-init', sessionId: 's', generation: 0, track: 'video', kind: 'init', formatKey: '398:', range: { start: 0, end: 31 }, startTimeMs: 0, snapshot,
-    })
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    pushAudioTail()
-    const audio0 = await session.requestSegment({
-      requestId: 'a-0', sessionId: 's', generation: 0, track: 'audio', kind: 'media', formatKey: '251:', startTimeMs: 0, snapshot,
-    })
-    expect(audio0.elapsedMs).toBe(0)
+    let fakeNow = 1_000
+    const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => fakeNow)
+    try {
+      await session.requestSegment({
+        requestId: 'v-init', sessionId: 's', generation: 0, track: 'video', kind: 'init', formatKey: '398:', range: { start: 0, end: 31 }, startTimeMs: 0, snapshot,
+      })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      fakeNow = 1_025
+      pushAudioTail()
+      const audio0 = await session.requestSegment({
+        requestId: 'a-0', sessionId: 's', generation: 0, track: 'audio', kind: 'media', formatKey: '251:', startTimeMs: 0, snapshot,
+      })
+      expect(audio0.elapsedMs).toBe(0)
+    } finally {
+      nowSpy.mockRestore()
+    }
 
     expect(harvestCancelled).toBe(false)
     session.cancelHarvest()
