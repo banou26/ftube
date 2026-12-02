@@ -1366,6 +1366,7 @@ describe('youtube channel tabs', () => {
     await expect(restarted.source.communityPosts('@Other', postsPage1.posts?.cursor)).rejects.toThrow('belongs to')
     await expect(restarted.source.channel('@IGN', 'PLAYLISTS', undefined, undefined, videosPage1.videos.cursor)).rejects.toThrow('belongs to')
     await expect(restarted.source.communityPosts('@IGN', 'youtube:bogus')).rejects.toThrow('unknown continuation')
+    await expect(restarted.source.channel('@IGN', 'VIDEOS', undefined, undefined, 'youtube:bogus')).rejects.toThrow('unknown continuation')
 
     // End-of-feed empty continuation answer returns empty items cleanly without throwing.
     const plPage1 = await restarted.source.channel('@IGN', 'PLAYLISTS')
@@ -1404,7 +1405,20 @@ describe('youtube channel tabs', () => {
         return {
           success: true,
           data: {
-            header: { c4TabbedHeaderRenderer: { channelId: 'UC-comm', title: 'Chan' } },
+            header: {
+              pageHeaderRenderer: {
+                content: {
+                  pageHeaderViewModel: {
+                    title: { dynamicTextViewModel: { text: { content: 'Chan' } } },
+                    image: {
+                      decoratedAvatarViewModel: {
+                        avatar: { avatarViewModel: { image: { sources: [{ url: 'https://yt3.ggpht.com/chan=s160', width: 160, height: 160 }] } } },
+                      },
+                    },
+                  },
+                },
+              },
+            },
             contents: {
               twoColumnBrowseResultsRenderer: {
                 tabs: [{
@@ -1412,6 +1426,14 @@ describe('youtube channel tabs', () => {
                     selected: true,
                     content: {
                       sectionListRenderer: {
+                        header: {
+                          feedFilterChipBarRenderer: {
+                            contents: [
+                              { chipCloudChipRenderer: { text: { simpleText: 'Latest' }, isSelected: true } },
+                              { chipCloudChipRenderer: { text: { simpleText: 'Top' }, isSelected: false } },
+                            ],
+                          },
+                        },
                         contents: [{
                           itemSectionRenderer: {
                             contents: [
@@ -1452,6 +1474,10 @@ describe('youtube channel tabs', () => {
 
     const restarted = makeCommunitySource()
     const page2 = await restarted.channelCommunity('@Chan', undefined, page1.posts.cursor)
+    expect(page2.title).toBe('Chan')
+    expect(page2.avatar).toBe('https://yt3.ggpht.com/chan=s160')
+    expect(page2.channelId).toBe('UC-comm')
+    expect(page2.sortOptions).toEqual(['Latest', 'Top'])
     expect(page2.posts.items.map((p) => p.id)).toEqual(['comm-post-2'])
     await expect(restarted.channelCommunity('@Other', undefined, page1.posts.cursor)).rejects.toThrow('belongs to')
     await expect(restarted.channelCommunity('@Chan', undefined, 'youtube:bogus')).rejects.toThrow('unknown continuation')

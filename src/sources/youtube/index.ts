@@ -2180,6 +2180,31 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     return { channel, feed, selected, rest }
   }
 
+  const loadCommunityHeader = async (channelId: string) => {
+    const active = await client
+    const communityUrl = CHANNEL_PATH.test(channelId)
+      ? `https://www.youtube.com/${channelId}/community`
+      : `https://www.youtube.com/channel/${encodeURIComponent(channelId)}/community`
+    const resolvedHostId = CHANNEL_PATH.test(channelId)
+      ? await resolveChannelPath(channelId).catch((error: unknown) => {
+        if (error instanceof Error && error.message === CHANNEL_NOT_FOUND) throw error
+        return undefined
+      })
+      : isChannelId(channelId) ? channelId : undefined
+    const endpoint = await active.resolveURL(communityUrl).catch((error: unknown) => {
+      if (String(error).includes('status code 404')) return undefined
+      throw error
+    })
+    const { browseId, params } = (endpoint as { payload?: { browseId?: string, params?: string } } | undefined)?.payload ?? {}
+    if (!browseId) return { resolvedHostId }
+    const raw = await active.actions.execute('/browse', {
+      browseId,
+      ...(params ? { params } : {}),
+      parse: false,
+    })
+    return { resolvedHostId, parsed: parseCommunityBrowseResponse(raw.data, resolvedHostId) }
+  }
+
   return {
     id: 'youtube',
     home: async (chip, cursor) => {
@@ -2391,17 +2416,19 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
           throw new Error(`youtube: continuation ${cursor} belongs to ${reopened.kind}, not ${kind}`)
         }
         if (reopened) {
+          const cachedChannel = channels.get(id)
+          const cachedPage = channelPages.get(kind)
           const [{ actions }, restored] = await Promise.all([
             client,
-            (!channels.has(id) || !channelPages.has(kind))
+            (!cachedChannel || !cachedPage)
               ? openChannelState(id, tab, sort, query, filter, false)
               : Promise.resolve(undefined),
           ])
           const videos = page(kind, await callReopenedFeed(actions, reopened.endpoint), { own: true })
-          const baseChannel = channels.get(id) ?? restored!.channel
+          const baseChannel = cachedChannel ?? restored!.channel
           const liveChannel = enrichChannelLive(baseChannel, videos.items, { allowMissingChannel: true })
           if (!channels.has(id) || liveChannel !== baseChannel) channels.set(id, liveChannel)
-          const knownPage = channelPages.get(kind) ?? restored!.rest
+          const knownPage = cachedPage ?? restored!.rest
           if (!channelPages.has(kind)) rememberChannelPage(kind, knownPage)
           return {
             ...knownPage,
@@ -2409,10 +2436,12 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
             videos,
           }
         }
-        const knownChannel = channels.get(id)
-        if (!knownChannel) throw new Error(`youtube: channel ${id} is not loaded`)
+        const cachedChannel = channels.get(id)
+        const cachedPage = channelPages.get(kind)
         const videos = await videoContinuations.resolve(kind, cursor)
-        const knownPage = channelPages.get(kind) ?? {
+        const knownChannel = cachedChannel ?? channels.get(id)
+        if (!knownChannel) throw new Error(`youtube: channel ${id} is not loaded`)
+        const knownPage = cachedPage ?? {
           availableTabs: [],
           tab: tab ?? 'VIDEOS',
           sortOptions: [],
@@ -2509,49 +2538,39 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
           throw new Error(`youtube: continuation ${cursor} belongs to ${reopened.kind}, not ${kind}`)
         }
         if (reopened) {
-          const active = await client
-          const resolvedHostId = isChannelId(channelId) ? channelId : undefined
-          const meta = communityMeta.get(kind) ?? {
-            ...(resolvedHostId ? { channelId: resolvedHostId } : {}),
-            sortOptions: [],
-            ...(sort ? { appliedSort: sort } : {}),
-          }
-          const next = await active.actions.execute('/browse', { continuation: reopened.token, parse: false })
+          const cachedMeta = communityMeta.get(kind)
+          const [{ actions }, restored] = await Promise.all([
+            client,
+            !cachedMeta ? loadCommunityHeader(channelId) : Promise.resolve(undefined),
+          ])
+          const parsed = restored?.parsed
+          const resolvedHostId = restored?.resolvedHostId ?? (isChannelId(channelId) ? channelId : undefined)
+          const sortOptions = parsed?.available ? parsed.sortChips.map((chip) => chip.label) : []
+          const selectedChip = parsed?.available ? parsed.sortChips.find((chip) => chip.selected) : undefined
+          const targetChip = sort && parsed?.available
+            ? parsed.sortChips.find((chip) => chip.label.toLowerCase() === sort.toLowerCase())
+            : undefined
+          const meta = cachedMeta ?? (parsed?.available
+            ? {
+                channelId: parsed.channelId ?? resolvedHostId,
+                title: parsed.title,
+                avatar: parsed.avatar,
+                sortOptions,
+                appliedSort: targetChip?.label ?? selectedChip?.label ?? sortOptions[0],
+              }
+            : {
+                ...(resolvedHostId ? { channelId: resolvedHostId } : {}),
+                sortOptions: [],
+                ...(sort ? { appliedSort: sort } : {}),
+              })
+          const next = await actions.execute('/browse', { continuation: reopened.token, parse: false })
           const cont = parseCommunityContinuationResponse(next.data, meta.channelId)
           return buildCommunityPage(kind, meta, cont.posts, cont.continuationToken)
         }
         return communityContinuations.resolve(kind, cursor)
       }
-      const active = await client
-      const communityUrl = CHANNEL_PATH.test(channelId)
-        ? `https://www.youtube.com/${channelId}/community`
-        : `https://www.youtube.com/channel/${encodeURIComponent(channelId)}/community`
-      const resolvedHostId = CHANNEL_PATH.test(channelId)
-        ? await resolveChannelPath(channelId).catch((error: unknown) => {
-          if (error instanceof Error && error.message === CHANNEL_NOT_FOUND) throw error
-          return undefined
-        })
-        : isChannelId(channelId) ? channelId : undefined
-      const endpoint = await active.resolveURL(communityUrl).catch((error: unknown) => {
-        if (String(error).includes('status code 404')) return undefined
-        throw error
-      })
-      const { browseId, params } = (endpoint as { payload?: { browseId?: string, params?: string } } | undefined)?.payload ?? {}
-      if (!browseId) {
-        return {
-          available: false,
-          ...(resolvedHostId ? { channelId: resolvedHostId } : {}),
-          sortOptions: [],
-          posts: { items: [] },
-        }
-      }
-      const raw = await active.actions.execute('/browse', {
-        browseId,
-        ...(params ? { params } : {}),
-        parse: false,
-      })
-      const parsed = parseCommunityBrowseResponse(raw.data, resolvedHostId)
-      if (!parsed.available) {
+      const { resolvedHostId, parsed } = await loadCommunityHeader(channelId)
+      if (!parsed?.available) {
         return {
           available: false,
           ...(resolvedHostId ? { channelId: resolvedHostId } : {}),
@@ -2565,6 +2584,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
         ? parsed.sortChips.find((chip) => chip.label.toLowerCase() === sort.toLowerCase())
         : undefined
       if (targetChip && !targetChip.selected && targetChip.token) {
+        const active = await client
         const sortedRaw = await active.actions.execute('/browse', { continuation: targetChip.token, parse: false })
         const sorted = parseCommunityContinuationResponse(sortedRaw.data, resolvedHostId)
         return buildCommunityPage(

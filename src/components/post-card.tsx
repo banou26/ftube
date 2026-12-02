@@ -733,20 +733,35 @@ export const PostCard = (
   const [copied, setCopied] = useState(false)
   const shareRef = useRef<HTMLButtonElement>(null)
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-
-  useEffect(() => () => clearTimeout(copiedTimerRef.current), [])
+  const mountedRef = useRef(true)
+  const shareSeqRef = useRef(0)
 
   useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      clearTimeout(copiedTimerRef.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    shareSeqRef.current += 1
+    clearTimeout(copiedTimerRef.current)
     setViewerIndex(undefined)
     setCopied(false)
   }, [post.id])
 
   const sharePost = async () => {
+    const seq = shareSeqRef.current
     const url = new URL(`/post/${post.id}`, window.location.origin).href
-    if (await copyShareLink(url, shareRef.current)) {
+    const ok = await copyShareLink(url, shareRef.current)
+    if (!mountedRef.current || shareSeqRef.current !== seq) return
+    if (ok) {
       setCopied(true)
       clearTimeout(copiedTimerRef.current)
-      copiedTimerRef.current = setTimeout(() => setCopied(false), 2000)
+      copiedTimerRef.current = setTimeout(() => {
+        if (mountedRef.current && shareSeqRef.current === seq) setCopied(false)
+      }, 2000)
       showToast('Link copied')
       return
     }
@@ -862,14 +877,18 @@ export const PostCard = (
                   >
                     {copied ? <Check size={18} strokeWidth={1.5} /> : <Forward size={18} strokeWidth={1.5} />}
                   </button>
-                  <Link
-                    href={`/post/${post.id}`}
-                    className='post-comments'
-                    aria-label={post.commentCountLabel ?? (post.commentCountText ? `${post.commentCountText} comments` : 'Comments')}
-                  >
-                    <MessageSquareText size={18} strokeWidth={1.5} />
-                    {post.commentCountText ? <span>{post.commentCountText}</span> : undefined}
-                  </Link>
+                  {hasCommentLink
+                    ? (
+                      <Link
+                        href={`/post/${post.id}`}
+                        className='post-comments'
+                        aria-label={post.commentCountLabel ?? (post.commentCountText ? `${post.commentCountText} comments` : 'Comments')}
+                      >
+                        <MessageSquareText size={18} strokeWidth={1.5} />
+                        {post.commentCountText ? <span>{post.commentCountText}</span> : undefined}
+                      </Link>
+                    )
+                    : undefined}
                   <Menu
                     label='Post actions'
                     align='end'
