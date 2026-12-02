@@ -569,6 +569,9 @@ describe('player bar layout and settings menu customization', () => {
 
     expect((await load({ playerMenuHidden: [] })).getSettings().playerMenuHidden).toEqual([])
     expect((await load({ playerMenuHidden: 'bad' })).getSettings().playerMenuHidden).toEqual(['annotations', 'timedComments', 'pip'])
+    const upgraded = (await load({ autoplay: false })).getSettings()
+    expect(upgraded.annotations).toBe(false)
+    expect(upgraded.playerMenuHidden).toEqual(['annotations', 'timedComments', 'pip'])
     expect((await load({ showPlayerCustomizeShortcut: 'yes', showMostReplayed: 'yes', showFullscreenActions: 'no', timedComments: 'yes' })).getSettings().showPlayerCustomizeShortcut).toBe(true)
     expect((await load({ showMostReplayed: 'yes', timedComments: 'yes' })).getSettings().showMostReplayed).toBe(true)
     expect((await load({ showFullscreenActions: 'no' })).getSettings().showFullscreenActions).toBe(true)

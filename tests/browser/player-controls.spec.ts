@@ -738,10 +738,12 @@ test('blocks clicks and double-clicks across the bottom control bar even when hi
 
     await touchPage.touchscreen.tap(spacerBox.x + spacerBox.width / 2, spacerBox.y + spacerBox.height / 2)
     await touchPage.waitForTimeout(150)
+    await expect(controls).not.toHaveClass(/visible/)
     expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
 
     await touchPage.touchscreen.tap(pauseBox.x + pauseBox.width / 2, pauseBox.y + pauseBox.height / 2)
     await touchPage.waitForTimeout(150)
+    await expect(controls).not.toHaveClass(/visible/)
     expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
 
     await touchPage.touchscreen.tap(videoBox.x + videoBox.width * 0.25, videoBox.y + videoBox.height * 0.3)
@@ -750,6 +752,21 @@ test('blocks clicks and double-clicks across the bottom control bar even when hi
 
     await pauseBtn.tap()
     await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(true)
+
+    await touchPage.setViewportSize({ width: 320, height: 740 })
+    const compactMetrics = await touchPage.evaluate(() => {
+      const surface = document.querySelector('[data-player-surface]')!.getBoundingClientRect()
+      const barEl = document.querySelector('[data-player-root] .bar')!
+      const barRect = barEl.getBoundingClientRect()
+      return {
+        overflow: barEl.scrollWidth - barEl.clientWidth,
+        leftDelta: Math.abs(barRect.left - surface.left),
+        rightDelta: Math.abs(barRect.right - surface.right),
+      }
+    })
+    expect(compactMetrics.overflow).toBeLessThanOrEqual(0)
+    expect(compactMetrics.leftDelta).toBeLessThanOrEqual(1)
+    expect(compactMetrics.rightDelta).toBeLessThanOrEqual(1)
   } finally {
     await touchContext.close()
   }

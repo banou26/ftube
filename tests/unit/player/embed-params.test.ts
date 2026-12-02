@@ -107,6 +107,7 @@ describe('parseEmbedRoute', () => {
     expect(cfg.modestBranding).toBe(true)
     expect(cfg.widgetId).toBe(7)
     expect(cfg.playsInline).toBe(false)
+    expect(cfg.showAnnotations).toBe(true)
 
     const fallbackV = parseEmbedRoute('/embed', '?v=fallback123&t=1m30s&playlist=v1, v2 , ,v3')
     expect(fallbackV.videoId).toBe('fallback123')
