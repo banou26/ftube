@@ -1188,6 +1188,278 @@ describe('youtube channel tabs', () => {
       .rejects.toThrow('belongs to')
   })
 
+  it('reopens channel Posts and Videos cursors after an engine restart and excludes header About continuations (APP-1259)', async () => {
+    const browseContinuationNode = (token: string) => new YTNodes.ContinuationItem({
+      continuationEndpoint: {
+        commandMetadata: { webCommandMetadata: { apiUrl: '/youtubei/v1/browse', sendPost: true } },
+        continuationCommand: { token, request: 'CONTINUATION_REQUEST_TYPE_BROWSE' },
+      },
+    } as never)
+
+    const createBrowseSource = () => {
+      const client = createFakeClient()
+      const baseExecute = client.actions.execute
+      client.actions.execute = (async (endpoint: string, args?: Record<string, unknown>) => {
+        if ((endpoint === 'browse' || endpoint === '/browse') && typeof args?.continuation === 'string') {
+          client.calls.push(`${endpoint}:${args.continuation}`)
+          client.payloads.push({ endpoint, args })
+          if (args.continuation === 'POSTS_PAGE_2') {
+            return Parser.parseResponse({
+              onResponseReceivedEndpoints: [{
+                appendContinuationItemsAction: {
+                  continuationItems: [
+                    {
+                      backstagePostThreadRenderer: {
+                        post: {
+                          backstagePostRenderer: {
+                            postId: 'post-reopen-2',
+                            authorText: { runs: [{ text: 'IGN' }] },
+                            contentText: { runs: [{ text: 'Page 2 post' }] },
+                            publishedTimeText: { runs: [{ text: '2 weeks ago' }] },
+                          },
+                        },
+                      },
+                    },
+                    {
+                      continuationItemRenderer: {
+                        trigger: 'CONTINUATION_TRIGGER_ON_ITEM_SHOWN',
+                        continuationEndpoint: {
+                          commandMetadata: { webCommandMetadata: { apiUrl: '/youtubei/v1/browse', sendPost: true } },
+                          continuationCommand: { token: 'POSTS_PAGE_3', request: 'CONTINUATION_REQUEST_TYPE_BROWSE' },
+                        },
+                      },
+                    },
+                  ],
+                },
+              }],
+            } as never)
+          }
+          if (args.continuation === 'POSTS_PAGE_3') {
+            return Parser.parseResponse({
+              onResponseReceivedEndpoints: [{
+                appendContinuationItemsAction: {
+                  continuationItems: [
+                    {
+                      backstagePostThreadRenderer: {
+                        post: {
+                          backstagePostRenderer: {
+                            postId: 'post-reopen-3',
+                            authorText: { runs: [{ text: 'IGN' }] },
+                            contentText: { runs: [{ text: 'Page 3 post' }] },
+                            publishedTimeText: { runs: [{ text: '3 weeks ago' }] },
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
+              }],
+            } as never)
+          }
+          if (args.continuation === 'VIDEOS_PAGE_2') {
+            return Parser.parseResponse({
+              onResponseReceivedActions: [{
+                appendContinuationItemsAction: {
+                  continuationItems: [
+                    {
+                      richItemRenderer: {
+                        content: {
+                          videoRenderer: {
+                            videoId: 'vid-reopen-2',
+                            title: { runs: [{ text: 'Reopened video 2' }] },
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
+              }],
+            } as never)
+          }
+          if (args.continuation === 'VIDEOS_EMPTY_END') {
+            return { frameworkUpdates: {} }
+          }
+        }
+        return baseExecute(endpoint, args)
+      }) as typeof client.actions.execute
+
+      const aboutHeaderItem = browseContinuationNode('ABOUT_HEADER_DO_NOT_PICK')
+      const postBodyItem = browseContinuationNode('POSTS_PAGE_2')
+      const videoBodyItem = browseContinuationNode('VIDEOS_PAGE_2')
+      const emptyVideoItem = browseContinuationNode('VIDEOS_EMPTY_END')
+
+      client.getChannel = async () => ({
+        ...feed('channel'),
+        metadata: { external_id: 'UC-ign', title: 'IGN', channel_handle: '@IGN' },
+        has_home: true,
+        has_videos: true,
+        has_playlists: true,
+        has_community: true,
+        has_about: true,
+        async getVideos() {
+          return {
+            ...feed('vid-1'),
+            memo: new Map<string, unknown[]>([
+              ['ChipView', ['Latest', 'Popular'].map((text) => ({ text, display_type: 'CHIP_VIEW_MODEL_DISPLAY_TYPE_UNSPECIFIED' }))],
+              ['ContinuationItem', [aboutHeaderItem, videoBodyItem]],
+            ]),
+            page: { header_memo: new Map<string, unknown[]>([['ContinuationItem', [aboutHeaderItem]]]) },
+            has_continuation: true,
+            getContinuation: async () => new YT.ChannelListContinuation(client.actions as never, await client.actions.execute('browse', { continuation: 'VIDEOS_PAGE_2', parse: true }) as never, true) as never,
+          }
+        },
+        async getPlaylists() {
+          return {
+            ...feed('pl-1'),
+            memo: new Map<string, unknown[]>([['ContinuationItem', [emptyVideoItem]]]),
+            has_continuation: true,
+            getContinuation: async () => { throw new Error('Unexpected continuation data') },
+          }
+        },
+        async getCommunity() {
+          return {
+            ...posts('post-1'),
+            memo: new Map<string, unknown[]>([['ContinuationItem', [aboutHeaderItem, postBodyItem]]]),
+            page: { header_memo: new Map<string, unknown[]>([['ContinuationItem', [aboutHeaderItem]]]) },
+            has_continuation: true,
+            getContinuation: async () => new YT.ChannelListContinuation(client.actions as never, await client.actions.execute('browse', { continuation: 'POSTS_PAGE_2', parse: true }) as never, true) as never,
+          }
+        },
+      }) as never
+
+      return { client, source: createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client }) }
+    }
+
+    // Engine 1 opens Posts & Videos and mints cursors (header About token ignored).
+    const firstEngine = createBrowseSource()
+    const postsPage1 = await firstEngine.source.channel('@IGN', 'COMMUNITY')
+    expect(postsPage1.posts?.cursor).toContain('|CONTINUATION_REQUEST_TYPE_BROWSE|POSTS_PAGE_2')
+    expect(postsPage1.posts?.cursor).not.toContain('ABOUT_HEADER_DO_NOT_PICK')
+
+    const videosPage1 = await firstEngine.source.channel('@IGN', 'VIDEOS')
+    expect(videosPage1.videos.cursor).toContain('|CONTINUATION_REQUEST_TYPE_BROWSE|VIDEOS_PAGE_2')
+    expect(videosPage1.videos.cursor).not.toContain('ABOUT_HEADER_DO_NOT_PICK')
+
+    // Switching tabs on the same engine must not overwrite VIDEOS metadata when continuing VIDEOS.
+    await firstEngine.source.channel('@IGN', 'HOME')
+    const sameEngineVideos2 = await firstEngine.source.channel('@IGN', 'VIDEOS', undefined, undefined, videosPage1.videos.cursor)
+    expect(sameEngineVideos2.tab).toBe('VIDEOS')
+    expect(sameEngineVideos2.sortOptions).toEqual(['Latest', 'Popular'])
+
+    // Engine 2 simulates a complete engine restart (fresh maps, no prior channel/cursor entries).
+    const restarted = createBrowseSource()
+    const postsPage2 = await restarted.source.communityPosts('@IGN', postsPage1.posts?.cursor)
+    expect(postsPage2.items.map((p) => p.id)).toEqual(['post-reopen-2'])
+    expect(postsPage2.cursor).toContain('|CONTINUATION_REQUEST_TYPE_BROWSE|POSTS_PAGE_3')
+
+    const postsPage3 = await restarted.source.communityPosts('@IGN', postsPage2.cursor)
+    expect(postsPage3.items.map((p) => p.id)).toEqual(['post-reopen-3'])
+    expect(postsPage3.cursor).toBeUndefined()
+
+    const videosPage2 = await restarted.source.channel('@IGN', 'VIDEOS', undefined, undefined, videosPage1.videos.cursor)
+    expect(videosPage2.channel.name).toBe('IGN')
+    expect(videosPage2.tab).toBe('VIDEOS')
+    expect(videosPage2.sortOptions).toEqual(['Latest', 'Popular'])
+    expect(videosPage2.videos.items.map((v) => v.id)).toEqual(['vid-reopen-2'])
+
+    // Cross-feed or cross-tab tailed cursors still reject cleanly.
+    await expect(restarted.source.communityPosts('@Other', postsPage1.posts?.cursor)).rejects.toThrow('belongs to')
+    await expect(restarted.source.channel('@IGN', 'PLAYLISTS', undefined, undefined, videosPage1.videos.cursor)).rejects.toThrow('belongs to')
+    await expect(restarted.source.communityPosts('@IGN', 'youtube:bogus')).rejects.toThrow('unknown continuation')
+
+    // End-of-feed empty continuation answer returns empty items cleanly without throwing.
+    const plPage1 = await restarted.source.channel('@IGN', 'PLAYLISTS')
+    const plPage2 = await restarted.source.channel('@IGN', 'PLAYLISTS', undefined, undefined, plPage1.videos.cursor)
+    expect(plPage2.videos.items).toEqual([])
+  })
+
+  it('reopens channelCommunity cursors after an engine restart and keeps replay policies repeatable (APP-1259)', async () => {
+    const makeCommunitySource = () => {
+      const client = createFakeClient()
+      client.resolveURL = async () => ({ payload: { browseId: 'UC-comm', params: 'p1' } })
+      client.actions.execute = (async (_endpoint: string, args?: Record<string, unknown>) => {
+        const cont = typeof args?.continuation === 'string' ? args.continuation : undefined
+        if (cont === 'COMM_CONT_2') {
+          return {
+            success: true,
+            data: {
+              onResponseReceivedEndpoints: [{
+                appendContinuationItemsAction: {
+                  continuationItems: [{
+                    backstagePostThreadRenderer: {
+                      post: {
+                        backstagePostRenderer: {
+                          postId: 'comm-post-2',
+                          authorText: { runs: [{ text: 'Chan' }] },
+                          contentText: { runs: [{ text: 'Second community post' }] },
+                        },
+                      },
+                    },
+                  }],
+                },
+              }],
+            },
+          }
+        }
+        return {
+          success: true,
+          data: {
+            header: { c4TabbedHeaderRenderer: { channelId: 'UC-comm', title: 'Chan' } },
+            contents: {
+              twoColumnBrowseResultsRenderer: {
+                tabs: [{
+                  tabRenderer: {
+                    selected: true,
+                    content: {
+                      sectionListRenderer: {
+                        contents: [{
+                          itemSectionRenderer: {
+                            contents: [
+                              {
+                                backstagePostThreadRenderer: {
+                                  post: {
+                                    backstagePostRenderer: {
+                                      postId: 'comm-post-1',
+                                      authorText: { runs: [{ text: 'Chan' }] },
+                                      contentText: { runs: [{ text: 'First community post' }] },
+                                    },
+                                  },
+                                },
+                              },
+                              {
+                                continuationItemRenderer: {
+                                  continuationEndpoint: { continuationCommand: { token: 'COMM_CONT_2' } },
+                                },
+                              },
+                            ],
+                          },
+                        }],
+                      },
+                    },
+                  },
+                }],
+              },
+            },
+          },
+        }
+      }) as typeof client.actions.execute
+      return createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client })
+    }
+
+    const first = makeCommunitySource()
+    const page1 = await first.channelCommunity('@Chan')
+    expect(page1.posts.cursor).toContain('|CONTINUATION_REQUEST_TYPE_BROWSE|COMM_CONT_2')
+
+    const restarted = makeCommunitySource()
+    const page2 = await restarted.channelCommunity('@Chan', undefined, page1.posts.cursor)
+    expect(page2.posts.items.map((p) => p.id)).toEqual(['comm-post-2'])
+    await expect(restarted.channelCommunity('@Other', undefined, page1.posts.cursor)).rejects.toThrow('belongs to')
+    await expect(restarted.channelCommunity('@Chan', undefined, 'youtube:bogus')).rejects.toThrow('unknown continuation')
+    expect(SOURCE_REPLAY.channel).toBe('always')
+    expect(SOURCE_REPLAY.communityPosts).toBe('always')
+    expect(SOURCE_REPLAY.channelCommunity).toBe('always')
+  })
+
   it('enriches channel live status from the channel feed while ignoring other channels live streams', async () => {
     const liveOwn = createFakeClient()
     const ownInner = liveOwn.getChannel
@@ -2336,11 +2608,8 @@ describe('youtube source', () => {
     clips: [],
     search: ['query', undefined as unknown as string],
     hashtag: ['asmr', undefined as unknown as string],
-    channel: ['c', undefined as unknown as string, undefined as unknown as string, undefined as unknown as string],
     liveChat: ['abc'],
     liveChatReplay: ['abc', 0 as unknown as string, undefined as unknown as string],
-    communityPosts: ['c'],
-    channelCommunity: ['c', undefined as unknown as string],
     notifications: [],
     playlists: [],
     playlist: ['PL1'],

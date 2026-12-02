@@ -183,9 +183,13 @@ type PostsFeed = Feed & {
   posts?: Iterable<unknown>
 }
 
+type FeedWithPage = Feed & {
+  page?: { header_memo?: Map<string, unknown[]> }
+}
+
 type ContinuationNode = {
-  endpoint?: { call(actions: unknown, args: { parse: true }): Promise<unknown> }
-  button?: { endpoint?: { call(actions: unknown, args: { parse: true }): Promise<unknown> } }
+  endpoint?: EndpointNode
+  button?: { endpoint?: EndpointNode }
 }
 
 type CommentThreadNode = {
@@ -218,6 +222,49 @@ const findContinuation = (nodes: Iterable<unknown>): EndpointNode | undefined =>
   return undefined
 }
 
+const feedContinuationEndpoint = (feed: FeedWithPage): EndpointNode | undefined => {
+  const headerMemo = feed.page?.header_memo
+  const headerContinuations = new Set([
+    ...(headerMemo?.get('ContinuationItem') ?? []),
+    ...(headerMemo?.get('ContinuationItemView') ?? []),
+  ])
+  const bodyContinuations = [
+    ...(feed.memo?.get('ContinuationItem') ?? []),
+    ...(feed.memo?.get('ContinuationItemView') ?? []),
+  ].filter((item) => !headerContinuations.has(item))
+  return findContinuation(bodyContinuations)
+}
+
+const EMPTY_CONTINUATION_FEED: Feed & PostsFeed = {
+  videos: [],
+  posts: [],
+  memo: new Map(),
+  has_continuation: false,
+  getContinuation: async () => EMPTY_CONTINUATION_FEED,
+}
+
+const isEmptyContinuationError = (error: unknown) =>
+  error instanceof Error && /Unexpected continuation data|No memo found in feed/i.test(error.message)
+
+const hasAnyMemo = (response: unknown) => {
+  if (!response || typeof response !== 'object') return false
+  const parsed = response as Record<string, unknown>
+  return Boolean(
+    parsed.contents_memo
+    || parsed.continuation_contents_memo
+    || parsed.on_response_received_commands_memo
+    || parsed.on_response_received_endpoints_memo
+    || parsed.on_response_received_actions_memo
+    || parsed.sidebar_memo
+    || parsed.header_memo,
+  )
+}
+
+const continuationFeedFromResponse = (actions: YoutubeClient['actions'], response: unknown): Feed & PostsFeed =>
+  hasAnyMemo(response)
+    ? new YT.ChannelListContinuation(actions as never, response as never, true) as unknown as Feed & PostsFeed
+    : EMPTY_CONTINUATION_FEED
+
 // A comment cursor carries YouTube's own token since urql and open threads keep it after the list drops it (its limit, an engine restart), and the token opens from any session.
 const continuationTail = (endpoint: unknown) => {
   const { name, payload } = (endpoint ?? {}) as { name?: string, payload?: { request?: unknown, token?: unknown } }
@@ -231,7 +278,7 @@ const TAILED_CURSOR = /^youtube:(.+):[a-z0-9]*\.\d+\|([A-Z_]+)\|([^|]+)$/
 const reopenedContinuation = (cursor: string) => {
   const [, kind, request, token] = TAILED_CURSOR.exec(cursor) ?? []
   if (!kind || !request || !token) return undefined
-  return { kind, endpoint: new YTNodes.NavigationEndpoint({ continuationCommand: { request, token } }) as EndpointNode }
+  return { kind, token, endpoint: new YTNodes.NavigationEndpoint({ continuationCommand: { request, token } }) as EndpointNode }
 }
 
 const COMMENT_ACTION_PATH = 'comment/perform_comment_action'
@@ -1234,14 +1281,32 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     })
   }
 
-  const channels = new Map<string, {
-    channel: SourceChannel
-    page: Omit<SourceChannelPage, 'channel' | 'videos'>
-  }>()
+  type CommunityMeta = { channelId?: string, title?: string, avatar?: string, sortOptions: string[], appliedSort?: string }
+  const channels = new Map<string, SourceChannel>()
+  const channelPages = new Map<string, Omit<SourceChannelPage, 'channel' | 'videos'>>()
+  const communityMeta = new Map<string, CommunityMeta>()
+  const rememberChannelPage = (kind: string, pageMeta: Omit<SourceChannelPage, 'channel' | 'videos'>) => {
+    channelPages.delete(kind)
+    channelPages.set(kind, pageMeta)
+    while (channelPages.size > CONTINUATION_LIMIT) {
+      const oldest = channelPages.keys().next().value
+      if (oldest === undefined) break
+      channelPages.delete(oldest)
+    }
+  }
+  const rememberCommunityMeta = (kind: string, meta: CommunityMeta) => {
+    communityMeta.delete(kind)
+    communityMeta.set(kind, meta)
+    while (communityMeta.size > CONTINUATION_LIMIT) {
+      const oldest = communityMeta.keys().next().value
+      if (oldest === undefined) break
+      communityMeta.delete(oldest)
+    }
+  }
   // keyed by what the page was opened with, so one channel can sit under its UC id and a handle at once
   const updateChannel = (channelId: string, change: Partial<SourceChannel>) => {
-    for (const [key, entry] of channels) {
-      if (entry.channel.id === channelId) channels.set(key, { ...entry, channel: { ...entry.channel, ...change } })
+    for (const [key, channel] of channels) {
+      if (channel.id === channelId) channels.set(key, { ...channel, ...change })
     }
   }
   const knownPlaylists = new Map<string, SourcePlaylist>()
@@ -1260,7 +1325,18 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
   const page = (kind: string, feed: Feed, { own = false } = {}): SourceVideoPage => {
     const result: SourceVideoPage = { items: pageItems(feed, { own }), playlists: pagePlaylists(feed, { own }) }
     if (feed.has_continuation) {
-      result.cursor = videoContinuations.register(kind, async () => page(kind, await feed.getContinuation(), { own }))
+      result.cursor = videoContinuations.register(
+        kind,
+        async () => {
+          try {
+            return page(kind, await feed.getContinuation(), { own })
+          } catch (error) {
+            if (isEmptyContinuationError(error)) return { items: [], playlists: [] }
+            throw error
+          }
+        },
+        continuationTail(feedContinuationEndpoint(feed as FeedWithPage)),
+      )
     }
     return result
   }
@@ -1721,6 +1797,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     parsedPosts: ParsedCommunityPost[],
     continuationToken?: string,
   ): SourceCommunityPage => {
+    rememberCommunityMeta(kind, meta)
     const posts: SourcePostPage = {
       items: parsedPosts.map(({ post, actions }) => withPostActionToken(post, actions)),
     }
@@ -1734,12 +1811,16 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
       posts,
     }
     if (continuationToken) {
-      posts.cursor = communityContinuations.register(kind, async () => {
-        const active = await client
-        const next = await active.actions.execute('/browse', { continuation: continuationToken, parse: false })
-        const cont = parseCommunityContinuationResponse(next.data, meta.channelId)
-        return buildCommunityPage(kind, meta, cont.posts, cont.continuationToken)
-      })
+      posts.cursor = communityContinuations.register(
+        kind,
+        async () => {
+          const active = await client
+          const next = await active.actions.execute('/browse', { continuation: continuationToken, parse: false })
+          const cont = parseCommunityContinuationResponse(next.data, meta.channelId)
+          return buildCommunityPage(kind, meta, cont.posts, cont.continuationToken)
+        },
+        `CONTINUATION_REQUEST_TYPE_BROWSE|${continuationToken}`,
+      )
     }
     return result
   }
@@ -1764,7 +1845,15 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     if (feed.has_continuation) {
       result.cursor = postContinuations.register(
         kind,
-        async () => postPage(kind, await feed.getContinuation() as PostsFeed),
+        async () => {
+          try {
+            return postPage(kind, await feed.getContinuation() as PostsFeed)
+          } catch (error) {
+            if (isEmptyContinuationError(error)) return { items: [] }
+            throw error
+          }
+        },
+        continuationTail(feedContinuationEndpoint(feed as FeedWithPage)),
       )
     }
     return result
@@ -2036,6 +2125,61 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     return result
   }
 
+  const callReopenedFeed = async (actions: YoutubeClient['actions'], endpoint: EndpointNode): Promise<Feed & PostsFeed> => {
+    try {
+      const nextResponse = await endpoint.call(actions, { parse: true })
+      return continuationFeedFromResponse(actions, nextResponse)
+    } catch (error) {
+      if (isEmptyContinuationError(error)) return EMPTY_CONTINUATION_FEED
+      throw error
+    }
+  }
+
+  const openChannelState = async (
+    id: string,
+    tab?: SourceChannelTab,
+    sort?: string,
+    query?: string,
+    filter?: string,
+    applyChips = true,
+  ) => {
+    // youtubei.js throws upstream's alert as a ChannelError
+    const result = await fetchChannel(id).catch((error: unknown) => {
+      throw error instanceof Utils.ChannelError ? new Error(`${CHANNEL_UNAVAILABLE}${error.message}`, { cause: error }) : error
+    })
+    const channel = normalizeChannel(result, id)
+    const availableTabs = availableChannelTabs(result)
+    const selected = tab && availableTabs.includes(tab) ? tab : landedTab(result) ?? defaultChannelTab(availableTabs)
+    let feed = await openChannelTab(result, selected, query)
+    const chips = tabChips(feed)
+    const sortOptions = feed.sort_filters?.length ? feed.sort_filters : chips.sorts.map((chip) => chip.text)
+    const appliedSort = sort && sortOptions.includes(sort) ? sort : undefined
+    const filterOptions = chips.filters.map((chip) => chip.text)
+    const appliedFilter = filter && filterOptions.includes(filter) ? filter : undefined
+    if (applyChips) {
+      const chip = chips.sorts.find((candidate) => candidate.text === appliedSort)
+      const filterChip = chips.filters.find((candidate) => candidate.text === appliedFilter)
+      if (chip && !chip.selected && feed.applyFilter) {
+        // a dropdown's sort goes by its label, then the filter chip of the answer it brings, as youtube.com sends them
+        feed = await (chips.menu ? feed.applyFilter(chip.text, appliedFilter) : feed.applyFilter(chip))
+      } else if (filterChip && !filterChip.selected && feed.applyFilter) {
+        feed = await feed.applyFilter(filterChip)
+      } else if (!chip && appliedSort && feed.applySort) {
+        feed = await feed.applySort(appliedSort)
+      }
+    }
+    const rest: Omit<SourceChannelPage, 'channel' | 'videos'> = {
+      availableTabs,
+      tab: selected,
+      sortOptions,
+      appliedSort,
+      sortMenu: chips.menu,
+      filterOptions,
+      appliedFilter,
+    }
+    return { channel, feed, selected, rest }
+  }
+
   return {
     id: 'youtube',
     home: async (chip, cursor) => {
@@ -2240,56 +2384,69 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     },
     channel: async (id, tab, sort, query, cursor, filter) => {
       const kind = `channel:${id}:${tab ?? 'DEFAULT'}:${sort ?? ''}:${query ?? ''}:${filter ?? ''}`
-      const known = channels.get(id)
       if (cursor) {
-        if (!known) throw new Error(`youtube: channel ${id} is not loaded`)
+        const existingKind = videoContinuations.kindOf(cursor)
+        const reopened = existingKind === undefined ? reopenedContinuation(cursor) : undefined
+        if (reopened && reopened.kind !== kind) {
+          throw new Error(`youtube: continuation ${cursor} belongs to ${reopened.kind}, not ${kind}`)
+        }
+        if (reopened) {
+          const [{ actions }, restored] = await Promise.all([
+            client,
+            (!channels.has(id) || !channelPages.has(kind))
+              ? openChannelState(id, tab, sort, query, filter, false)
+              : Promise.resolve(undefined),
+          ])
+          const videos = page(kind, await callReopenedFeed(actions, reopened.endpoint), { own: true })
+          const baseChannel = channels.get(id) ?? restored!.channel
+          const liveChannel = enrichChannelLive(baseChannel, videos.items, { allowMissingChannel: true })
+          if (!channels.has(id) || liveChannel !== baseChannel) channels.set(id, liveChannel)
+          const knownPage = channelPages.get(kind) ?? restored!.rest
+          if (!channelPages.has(kind)) rememberChannelPage(kind, knownPage)
+          return {
+            ...knownPage,
+            channel: liveChannel,
+            videos,
+          }
+        }
+        const knownChannel = channels.get(id)
+        if (!knownChannel) throw new Error(`youtube: channel ${id} is not loaded`)
+        const videos = await videoContinuations.resolve(kind, cursor)
+        const knownPage = channelPages.get(kind) ?? {
+          availableTabs: [],
+          tab: tab ?? 'VIDEOS',
+          sortOptions: [],
+          sortMenu: false,
+          filterOptions: [],
+        }
         return {
-          ...known.page,
-          channel: known.channel,
-          videos: await videoContinuations.resolve(kind, cursor),
+          ...knownPage,
+          channel: knownChannel,
+          videos,
         }
       }
-      // youtubei.js throws upstream's alert as a ChannelError
-      const result = await fetchChannel(id).catch((error: unknown) => {
-        throw error instanceof Utils.ChannelError ? new Error(`${CHANNEL_UNAVAILABLE}${error.message}`, { cause: error }) : error
-      })
-      const channel = normalizeChannel(result, id)
-      const availableTabs = availableChannelTabs(result)
-      const selected = tab && availableTabs.includes(tab) ? tab : landedTab(result) ?? defaultChannelTab(availableTabs)
-      let feed = await openChannelTab(result, selected, query)
-      const chips = tabChips(feed)
-      const sortOptions = feed.sort_filters?.length ? feed.sort_filters : chips.sorts.map((chip) => chip.text)
-      const appliedSort = sort && sortOptions.includes(sort) ? sort : undefined
-      const filterOptions = chips.filters.map((chip) => chip.text)
-      const appliedFilter = filter && filterOptions.includes(filter) ? filter : undefined
-      const chip = chips.sorts.find((candidate) => candidate.text === appliedSort)
-      const filterChip = chips.filters.find((candidate) => candidate.text === appliedFilter)
-      if (chip && !chip.selected && feed.applyFilter) {
-        // a dropdown's sort goes by its label, then the filter chip of the answer it brings, as youtube.com sends them
-        feed = await (chips.menu ? feed.applyFilter(chip.text, appliedFilter) : feed.applyFilter(chip))
-      } else if (filterChip && !filterChip.selected && feed.applyFilter) {
-        feed = await feed.applyFilter(filterChip)
-      } else if (!chip && appliedSort && feed.applySort) {
-        feed = await feed.applySort(appliedSort)
-      }
-      const rest = { availableTabs, tab: selected, sortOptions, appliedSort, sortMenu: chips.menu, filterOptions, appliedFilter }
+      const { channel, feed, selected, rest } = await openChannelState(id, tab, sort, query, filter, true)
       if (selected === 'HOME') {
         const { home, channel: liveChannel } = enrichHomeChannelLive(channel, feed)
-        channels.set(id, { channel: liveChannel, page: rest })
+        channels.set(id, liveChannel)
+        rememberChannelPage(kind, rest)
         return { ...rest, channel: liveChannel, videos: { items: [], playlists: [] }, home }
       }
       if (selected === 'STORE') {
-        channels.set(id, { channel, page: rest })
+        channels.set(id, channel)
+        rememberChannelPage(kind, rest)
         const store = (feed.memo?.get('Shelf') ?? []).flatMap((shelf) => normalizeStoreShelf(shelf) ?? [])
         return { ...rest, channel, videos: { items: [], playlists: [] }, store }
       }
       if (selected === 'COMMUNITY') {
-        channels.set(id, { channel, page: rest })
+        channels.set(id, channel)
+        rememberChannelPage(kind, rest)
         return { ...rest, channel, videos: { items: [], playlists: [] }, posts: postPage(`community:${id}`, feed as PostsFeed) }
       }
       const videos = page(kind, feed, { own: true })
       const liveChannel = enrichChannelLive(channel, videos.items, { allowMissingChannel: true })
-      channels.set(id, { channel: liveChannel, page: rest })
+      channels.set(id, liveChannel)
+      rememberChannelPage(kind, rest)
       return { ...rest, channel: liveChannel, videos }
     },
     channelLiveVideo: async (channelId) => {
@@ -2327,14 +2484,44 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     channelTags: async (id) => normalizeChannelTags(await fetchChannel(id)),
     communityPosts: async (channelId, cursor) => {
       const kind = `community:${channelId}`
-      if (cursor) return postContinuations.resolve(kind, cursor)
+      if (cursor) {
+        const existingKind = postContinuations.kindOf(cursor)
+        const reopened = existingKind === undefined ? reopenedContinuation(cursor) : undefined
+        if (reopened && reopened.kind !== kind) {
+          throw new Error(`youtube: continuation ${cursor} belongs to ${reopened.kind}, not ${kind}`)
+        }
+        if (reopened) {
+          const { actions } = await client
+          return postPage(kind, await callReopenedFeed(actions, reopened.endpoint))
+        }
+        return postContinuations.resolve(kind, cursor)
+      }
       const result = await fetchChannel(channelId)
       if (result.has_community !== true || !result.getCommunity) return { items: [] }
       return postPage(kind, await result.getCommunity.call(result) as PostsFeed)
     },
     channelCommunity: async (channelId, sort, cursor) => {
       const kind = `channel-community:${channelId}:${sort ?? ''}`
-      if (cursor) return communityContinuations.resolve(kind, cursor)
+      if (cursor) {
+        const existingKind = communityContinuations.kindOf(cursor)
+        const reopened = existingKind === undefined ? reopenedContinuation(cursor) : undefined
+        if (reopened && reopened.kind !== kind) {
+          throw new Error(`youtube: continuation ${cursor} belongs to ${reopened.kind}, not ${kind}`)
+        }
+        if (reopened) {
+          const active = await client
+          const resolvedHostId = isChannelId(channelId) ? channelId : undefined
+          const meta = communityMeta.get(kind) ?? {
+            ...(resolvedHostId ? { channelId: resolvedHostId } : {}),
+            sortOptions: [],
+            ...(sort ? { appliedSort: sort } : {}),
+          }
+          const next = await active.actions.execute('/browse', { continuation: reopened.token, parse: false })
+          const cont = parseCommunityContinuationResponse(next.data, meta.channelId)
+          return buildCommunityPage(kind, meta, cont.posts, cont.continuationToken)
+        }
+        return communityContinuations.resolve(kind, cursor)
+      }
       const active = await client
       const communityUrl = CHANNEL_PATH.test(channelId)
         ? `https://www.youtube.com/${channelId}/community`
@@ -2761,7 +2948,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
       // the memo is keyed by what the page was opened with, a handle included, so all of it goes
       channelFetches.clear()
       const known = channels.get(channelId)
-      const next: SourceChannel = { ...known?.channel, id: channelId, name: known?.channel.name ?? '', isSubscribed: subscribed }
+      const next: SourceChannel = { ...known, id: channelId, name: known?.name ?? '', isSubscribed: subscribed }
       updateChannel(channelId, { isSubscribed: subscribed })
       return next
     },
@@ -2771,7 +2958,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
       await active.interact.setNotificationPreferences(channelId, level)
       channelFetches.clear()
       const known = channels.get(channelId)
-      const next: SourceChannel = { ...known?.channel, id: channelId, name: known?.channel.name ?? '', notificationLevel: level }
+      const next: SourceChannel = { ...known, id: channelId, name: known?.name ?? '', notificationLevel: level }
       updateChannel(channelId, { notificationLevel: level })
       return next
     },
