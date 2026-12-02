@@ -382,6 +382,8 @@ test('Home and Watch previews match Watch ambient modes and real /watch parity (
     const bg = await previewMenu.evaluate(el => getComputedStyle(el).backgroundColor)
     return bg.startsWith('rgb(') && !bg.startsWith('rgba(')
   }).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(previewMenu).toHaveCount(0)
 
   const ambientSwitch = panel.getByRole('switch', { name: /Watch ambient mode/ })
   await expect(ambientSwitch).toHaveAttribute('aria-checked', 'true')

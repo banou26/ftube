@@ -79,11 +79,19 @@ const previewCss = css`
   .viewport {
     position: relative;
     overflow: hidden;
-    height: 19.2rem;
+    display: flex;
+    flex-direction: column;
+    min-height: 19.2rem;
+    height: auto;
     border: 1px solid var(--border-subtle);
     border-radius: 0.8rem;
     background: var(--bg-base);
     color: var(--text-primary);
+  }
+
+  .viewport[data-theater-mode='fullscreen'],
+  .viewport[data-preview-fullscreen='true'] {
+    height: 19.2rem;
   }
 
   .mini-header,
@@ -144,9 +152,10 @@ const previewCss = css`
 
   .mini-body {
     position: relative;
+    flex: 1;
+    min-height: 0;
     display: grid;
     grid-template-columns: 2.6rem minmax(0, 1fr);
-    height: calc(100% - 2.2rem);
   }
 
   .viewport[data-theater-mode='theater'] .mini-body,
@@ -190,12 +199,13 @@ const previewCss = css`
     gap: 0.7rem;
     padding: 0.9rem;
     align-items: start;
-    height: 100%;
+    min-height: 100%;
+    height: auto;
   }
 
   .viewport[data-theater-mode='theater'] .mini-content {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 1fr;
+    grid-template-rows: auto auto;
     gap: 0.6rem;
     padding: 0;
   }
@@ -203,12 +213,14 @@ const previewCss = css`
   .viewport[data-theater-mode='fullscreen'] .mini-content {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
+    height: 100%;
     padding: 0;
   }
 
   .viewport[data-preview-fullscreen='true'] .mini-content {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
+    height: 100%;
     padding: 0;
   }
 
@@ -218,6 +230,10 @@ const previewCss = css`
     flex-direction: column;
     gap: 0.55rem;
     min-width: 0;
+  }
+
+  .viewport[data-theater-mode='fullscreen'] .mini-stage-wrap,
+  .viewport[data-preview-fullscreen='true'] .mini-stage-wrap {
     height: 100%;
   }
 
@@ -647,6 +663,12 @@ const previewCss = css`
 
   @media (max-width: 520px) {
     .viewport {
+      min-height: 16.5rem;
+      height: auto;
+    }
+
+    .viewport[data-theater-mode='fullscreen'],
+    .viewport[data-preview-fullscreen='true'] {
       height: 16.5rem;
     }
 

@@ -16,7 +16,7 @@ import {
   drawAmbientFrame,
   useReducedMotion,
 } from '../player/ambient-glow'
-import { computeAmbientGlowVars, formatAmbientFilter } from '../player/ambient-options'
+import { AMBIENT_AREA_OPTIONS, computeAmbientGlowVars, formatAmbientFilter } from '../player/ambient-options'
 import { SeekKnob } from '../player/seek-knob'
 import { resetCustomAppearance, resetPageBackground } from '../settings'
 import { APP_ICONS, buildAppIconDataUri } from '../theme/app-icon'
@@ -89,6 +89,9 @@ const style = css`
       grid-row: 1;
       position: sticky;
       top: calc(var(--header-bottom, 5.6rem) + 2rem);
+      max-height: calc(100vh - var(--header-bottom, 5.6rem) - 2.4rem);
+      overflow-y: auto;
+      scrollbar-gutter: stable;
     }
   }
 
@@ -1538,6 +1541,8 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const previewTabRefs = useRef<Partial<Record<PreviewPageTab, HTMLButtonElement | null>>>({})
   const bgKindRefs = useRef<Partial<Record<PageBackgroundKind, HTMLButtonElement | null>>>({})
+  const watchMenuWrapRef = useRef<HTMLDivElement>(null)
+  const watchMenuBtnRef = useRef<HTMLButtonElement>(null)
   const watchGlowCanvasRef = useRef<HTMLCanvasElement>(null)
   const reducedMotion = useReducedMotion()
   const [deviceLight, setDeviceLight] = useState(() =>
@@ -1577,13 +1582,36 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
     setWatchAmbientOverride(undefined)
   }, [settings.ambientMode])
 
+  useLayoutEffect(() => {
+    if (!watchMenuOpen) return
+    const doc = watchMenuWrapRef.current?.ownerDocument ?? document
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      setWatchMenuOpen(false)
+      watchMenuBtnRef.current?.focus()
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null
+      if (target && watchMenuWrapRef.current?.contains(target)) return
+      setWatchMenuOpen(false)
+    }
+    doc.addEventListener('keydown', onKeyDown)
+    doc.addEventListener('pointerdown', onPointerDown)
+    return () => {
+      doc.removeEventListener('keydown', onKeyDown)
+      doc.removeEventListener('pointerdown', onPointerDown)
+    }
+  }, [watchMenuOpen])
+
   useEffect(() => {
     if (window.location.hash !== '#custom-appearance') return
     document.getElementById('custom-appearance')?.scrollIntoView({ behavior: 'auto', block: 'start' })
   }, [])
 
   const bg = settings.pageBackground
-  const bgImage = useBackgroundImage(bg.kind === 'image' || bgKindTab === 'image' ? bg.imageId : undefined)
+  const bgImage = useBackgroundImage(bg.imageId)
   const updateBg = (patch: Partial<PageBackgroundSettings>) =>
     onUpdate({ pageBackground: { ...bg, ...patch } })
 
@@ -1761,9 +1789,16 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
   }
 
   const onPreviewTabKeyDown = (event: TargetedKeyboardEvent<HTMLButtonElement>) => {
-    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+    let next: PreviewPageTab | undefined
+    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+      next = previewPage === 'home' ? 'watch' : 'home'
+    } else if (event.key === 'Home') {
+      next = 'home'
+    } else if (event.key === 'End') {
+      next = 'watch'
+    }
+    if (!next) return
     event.preventDefault()
-    const next: PreviewPageTab = previewPage === 'home' ? 'watch' : 'home'
     setPreviewPage(next)
     previewTabRefs.current[next]?.focus()
   }
@@ -1797,12 +1832,9 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
     resetPageBackground()
     showUndoableToast('Background reset to default', {
       label: 'Reset background',
-      undo: () => {
+      undo: async () => {
         if (previous.imageId && cachedBlob) {
-          void restoreBackgroundImageBlob(previous.imageId, cachedBlob, cachedName).then(() => {
-            onUpdate({ pageBackground: previous })
-          })
-          return
+          await restoreBackgroundImageBlob(previous.imageId, cachedBlob, cachedName)
         }
         onUpdate({ pageBackground: previous })
       },
@@ -1858,6 +1890,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
                 role='tab'
                 className='preview-view-tab'
                 aria-selected={previewPage === 'home'}
+                tabIndex={previewPage === 'home' ? 0 : -1}
                 onClick={() => setPreviewPage('home')}
                 onKeyDown={onPreviewTabKeyDown}
               >
@@ -1869,6 +1902,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
                 role='tab'
                 className='preview-view-tab'
                 aria-selected={previewPage === 'watch'}
+                tabIndex={previewPage === 'watch' ? 0 : -1}
                 onClick={() => setPreviewPage('watch')}
                 onKeyDown={onPreviewTabKeyDown}
               >
@@ -1992,7 +2026,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
                     <span>Watch ambient mode</span>
                     <span>{watchAmbientEnabled ? 'On' : 'Off'}</span>
                   </button>
-                  <span>{settings.ambientArea === 'full-page' ? 'Full page' : 'Around player'}</span>
+                  <span>{AMBIENT_AREA_OPTIONS.find(option => option.value === settings.ambientArea)?.label ?? 'Around player'}</span>
                 </div>
 
                 <div
@@ -2055,7 +2089,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
                       <h3 className='watch-preview-title'>Watch preview video</h3>
                       <div className='watch-preview-owner'>
                         <span className='watch-preview-channel'>Studio channel</span>
-                        <div className='watch-preview-actions'>
+                        <div className='watch-preview-actions' ref={watchMenuWrapRef}>
                           <button
                             type='button'
                             className='watch-preview-sub'
@@ -2074,6 +2108,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
                             <span>{watchLiked ? '4.3K' : '4.2K'}</span>
                           </button>
                           <button
+                            ref={watchMenuBtnRef}
                             type='button'
                             className='watch-preview-action'
                             aria-label='Watch preview more actions'
@@ -2353,8 +2388,9 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
                       ref={fileInputRef}
                       type='file'
                       className='bg-file-input'
+                      tabIndex={-1}
+                      aria-hidden='true'
                       accept='image/png,image/jpeg,image/webp'
-                      aria-label='Upload background image'
                       data-setting-target='page-background-image-input'
                       onChange={(event: TargetedEvent<HTMLInputElement>) => void handleImageFileChange(event)}
                     />

@@ -1,16 +1,18 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import {
+  ALLOWED_BACKGROUND_IMAGE_MIME_TYPES,
   cloneDefaultPageBackground,
   coercePageBackground,
   computePageBackgroundStyle,
   computePageDimmerOpacity,
   DEFAULT_PAGE_BACKGROUND,
   isPageBackgroundActive,
+  MAX_BACKGROUND_IMAGE_BYTES,
   pageBackgroundScopeForPath,
   resolveWatchBackdropLayers,
 } from '../../../src/theme/background'
-import { detectAllowedImageMime } from '../../../src/theme/background-storage'
+import { detectAllowedImageMime, validateAndDecodeBackgroundImage } from '../../../src/theme/background-storage'
 
 describe('page background model', () => {
   it('defaults to default kind with browsing enabled and watch opt-in disabled', () => {
@@ -157,5 +159,48 @@ describe('page background model', () => {
     expect(detectAllowedImageMime(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).toBe('image/jpeg')
     expect(detectAllowedImageMime(new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]))).toBe('image/webp')
     expect(detectAllowedImageMime(new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>'))).toBeUndefined()
+  })
+
+  it('validates MIME, empty/oversize bounds, magic bytes, and bitmap decode cleanly', async () => {
+    const empty = new Blob([], { type: 'image/png' })
+    expect(await validateAndDecodeBackgroundImage(empty)).toEqual({ ok: false, error: 'Selected image file is empty.' })
+
+    const svg = new Blob(['<svg></svg>'], { type: 'image/svg+xml' })
+    expect(await validateAndDecodeBackgroundImage(svg)).toEqual({ ok: false, error: 'Choose a PNG, JPEG, or WebP image file.' })
+
+    const fakePng = new Blob(['not png bytes'], { type: 'image/png' })
+    expect(await validateAndDecodeBackgroundImage(fakePng)).toEqual({
+      ok: false,
+      error: 'File does not contain a valid PNG, JPEG, or WebP image.',
+    })
+
+    const fakeOversize = {
+      type: ALLOWED_BACKGROUND_IMAGE_MIME_TYPES[0],
+      size: MAX_BACKGROUND_IMAGE_BYTES + 1,
+      slice: () => new Blob([]),
+    } as unknown as Blob & { type: string }
+    expect(await validateAndDecodeBackgroundImage(fakeOversize)).toEqual({
+      ok: false,
+      error: 'Image must be 20 MB or smaller.',
+    })
+
+    const prevBitmap = (globalThis as { createImageBitmap?: unknown }).createImageBitmap
+    let closed = false
+    ;(globalThis as { createImageBitmap?: unknown }).createImageBitmap = async () => ({
+      width: 4,
+      height: 4,
+      close: () => {
+        closed = true
+      },
+    })
+    try {
+      const validHeader = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0])], {
+        type: 'IMAGE/PNG',
+      })
+      expect(await validateAndDecodeBackgroundImage(validHeader)).toEqual({ ok: true, mimeType: 'image/png' })
+      expect(closed).toBe(true)
+    } finally {
+      ;(globalThis as { createImageBitmap?: unknown }).createImageBitmap = prevBitmap
+    }
   })
 })

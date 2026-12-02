@@ -195,6 +195,10 @@ const style = css`
     backdrop-filter: blur(8px);
   }
 
+  html[data-page-backdrop='true'] & .rail-arrow:hover .circle {
+    background: var(--bg-hover);
+  }
+
   .notice {
     padding: 2.4rem 0;
     color: var(--text-secondary);

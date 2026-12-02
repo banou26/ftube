@@ -171,18 +171,42 @@ test('reflects real quality, theater, playback, speed, captions, fullscreen, sho
   await expect(preview).toHaveAttribute('data-preview-fullscreen', 'false')
   await expect(preview.locator('[data-ambient-preview-glow]')).toHaveAttribute('data-active', 'true')
 
-  // 6. Short viewport keeps sticky preview inside viewport bounds without clipping; mobile width stacks with zero overflow.
+  // 6. Short, intermediate, and narrow viewports keep preview controls and Watch meta unclipped with zero horizontal overflow.
   await page.setViewportSize({ width: 1280, height: 520 })
   await main.locator('[data-setting-target="ambient-fill-mode"]').scrollIntoViewIfNeeded()
   const shortBox = (await preview.boundingBox())!
   expect(shortBox.y).toBeGreaterThanOrEqual(0)
   expect(shortBox.y + shortBox.height).toBeLessThanOrEqual(520)
 
-  await page.setViewportSize({ width: 390, height: 844 })
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-  const mobileBox = (await preview.boundingBox())!
-  expect(mobileBox.x).toBeGreaterThanOrEqual(0)
-  expect(mobileBox.x + mobileBox.width).toBeLessThanOrEqual(390)
+  for (const vp of [
+    { width: 900, height: 800 },
+    { width: 390, height: 844 },
+    { width: 320, height: 740 },
+  ]) {
+    await page.setViewportSize(vp)
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    const previewBox = (await preview.boundingBox())!
+    expect(previewBox.x).toBeGreaterThanOrEqual(0)
+    expect(previewBox.x + previewBox.width).toBeLessThanOrEqual(vp.width)
+
+    const clipCheck = await preview.evaluate((root) => {
+      const viewport = root.querySelector('.viewport')?.getBoundingClientRect()
+      const chrome = root.querySelector('.mini-chrome')?.getBoundingClientRect()
+      const meta = root.querySelector('.mini-meta')?.getBoundingClientRect()
+      if (!viewport || !chrome || !meta) return null
+      return {
+        chromeBottomDelta: chrome.bottom - viewport.bottom,
+        metaBottomDelta: meta.bottom - viewport.bottom,
+        chromeTopDelta: chrome.top - viewport.top,
+        metaTopDelta: meta.top - viewport.top,
+      }
+    })
+    expect(clipCheck).not.toBeNull()
+    expect(clipCheck!.chromeTopDelta).toBeGreaterThanOrEqual(-1)
+    expect(clipCheck!.metaTopDelta).toBeGreaterThanOrEqual(-1)
+    expect(clipCheck!.chromeBottomDelta).toBeLessThanOrEqual(1)
+    expect(clipCheck!.metaBottomDelta).toBeLessThanOrEqual(1)
+  }
 })
 
 test('applies generous Shorts spread, rail layering, sides, top-bottom, vivid filter, and full-page fixed glow live', async ({ page, browserName }) => {

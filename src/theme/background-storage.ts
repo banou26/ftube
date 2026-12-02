@@ -182,7 +182,8 @@ const decodeImageBlob = async (blob: Blob): Promise<void> => {
 export const validateAndDecodeBackgroundImage = async (
   file: Blob & { type?: string },
 ): Promise<{ ok: true, mimeType: string } | { ok: false, error: string }> => {
-  if (file.type && !ALLOWED_SET.has(file.type)) {
+  const declaredType = typeof file.type === 'string' ? file.type.toLowerCase() : ''
+  if (declaredType && !ALLOWED_SET.has(declaredType)) {
     return { ok: false, error: 'Choose a PNG, JPEG, or WebP image file.' }
   }
   if (file.size <= 0) {
@@ -191,7 +192,12 @@ export const validateAndDecodeBackgroundImage = async (
   if (file.size > MAX_BACKGROUND_IMAGE_BYTES) {
     return { ok: false, error: 'Image must be 20 MB or smaller.' }
   }
-  const head = new Uint8Array(await file.slice(0, 16).arrayBuffer())
+  let head: Uint8Array
+  try {
+    head = new Uint8Array(await file.slice(0, 16).arrayBuffer())
+  } catch {
+    return { ok: false, error: 'Could not read the selected image file.' }
+  }
   const detectedMime = detectAllowedImageMime(head)
   if (!detectedMime) {
     return { ok: false, error: 'File does not contain a valid PNG, JPEG, or WebP image.' }
@@ -206,8 +212,11 @@ export const validateAndDecodeBackgroundImage = async (
 
 const setCacheReady = (id: string, blob: Blob, name: string, prunePrevious: boolean): string => {
   if (prunePrevious) {
-    for (const [oldId, entry] of cache.entries()) {
-      if (oldId !== id && entry.url) URL.revokeObjectURL(entry.url)
+    for (const oldId of inflight.keys()) {
+      if (oldId !== id) inflight.delete(oldId)
+    }
+    for (const entry of cache.values()) {
+      if (entry.url) URL.revokeObjectURL(entry.url)
     }
     cache.clear()
   } else {
