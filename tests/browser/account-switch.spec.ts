@@ -33,8 +33,9 @@ const mountMulti = async (page: Page, which: 'menu' | 'page', selected: MultiSel
 
 // a switch goes home to load every engine again; answered with a 204, the page stays to be read in its switching state
 const holdNavigation = async (page: Page) => {
+  const origin = new URL(page.url()).origin
   const home: string[] = []
-  await page.route((url) => url.pathname === '/', (route) => {
+  await page.route((url) => url.origin === origin && url.pathname === '/', (route) => {
     home.push(route.request().url())
     return route.fulfill({ status: 204 })
   })
