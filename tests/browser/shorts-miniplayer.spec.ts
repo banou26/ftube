@@ -476,8 +476,11 @@ test('supports wheel navigation with momentum debouncing, volume/page scroll iso
 
   // A rapid trackpad momentum tail over the miniplayer moves at most one Short and does not scroll the page.
   await mini.locator('[data-player-surface]').evaluate((surface) => {
+    const rect = surface.getBoundingClientRect()
+    const clientX = rect.left + rect.width / 2
+    const clientY = rect.top + rect.height / 2
     for (const deltaY of [48, 36, 28, 22, 18, 14, 10, 8, 6, 4]) {
-      surface.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY }))
+      surface.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX, clientY, deltaY }))
     }
   })
   await expect(mini.locator('.dock-title')).toHaveText('Vertical Short Two', { timeout: 10_000 })
