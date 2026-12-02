@@ -157,6 +157,7 @@ const CATEGORY_LABELS: Record<EmojiCategory, string> = {
   Travel: 'Travel',
   Activities: 'Activities',
   Objects: 'Objects',
+  Flags: 'Flags',
 }
 
 type BooleanSettingKey =
@@ -223,6 +224,7 @@ export const EmojiPickerCustomization = ({ settings, onUpdate }: Props) => {
         <div className='preview-picker-wrap'>
           <EmojiPickerPanel
             variant='inline'
+            includeYoutubeEmojis
             pickerSettings={picker}
             onPick={(emoji: string) => setSample(current => `${current}${emoji}`)}
           />

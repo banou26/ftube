@@ -10,6 +10,7 @@ import {
   coerceOverScreenSettings,
   DEFAULT_OVER_SCREEN_SETTINGS,
 } from '../components/over-screen-messages'
+import { tokenizeCustomEmojis } from '../components/youtube-emojis'
 
 export const PARTY_CHAT_SETTINGS_KEY = 'yt-client:party-chat-settings'
 export const PARTY_OVER_SCREEN_KEY = 'yt-client:party-over-screen'
@@ -245,28 +246,62 @@ export const partyChatMessageToRow = ({
   avatar?: string | null
   text: string
 }): ChatRow => {
-  const classified = classifyChatMessage(text)
-  const displayText = classified.kind === 'emoji-only'
-    ? classified.emojis
-        .slice(0, PARTY_OVERLAY_MAX_EMOJIS)
-        .map((token) => (token.type === 'text' ? token.value : token.label))
-        .join('')
+  const initialRuns = tokenizeCustomEmojis(text).map((segment) => ({
+    __typename: 'LiveChatRun' as const,
+    text: segment.text,
+    url: null,
+    videoId: null,
+    startSeconds: null,
+    browseId: null,
+    emojiUrl: segment.emojiUrl ?? null,
+    emojiLabel: segment.emojiLabel ?? null,
+  }))
+  const classified = classifyChatMessage(text, initialRuns)
+  const capped = classified.kind === 'emoji-only' ? classified.emojis.slice(0, PARTY_OVERLAY_MAX_EMOJIS) : null
+  const displayText = capped
+    ? capped.map((token) => (token.type === 'text' ? token.value : token.label)).join('')
     : formatPartyOverlayText(text, PARTY_OVERLAY_MAX_TEXT_CHARS)
+  const runs: ChatRow['runs'] = capped
+    ? capped.map((token) => ({
+        __typename: 'LiveChatRun',
+        text: token.type === 'text' ? token.value : token.label,
+        url: null,
+        videoId: null,
+        startSeconds: null,
+        browseId: null,
+        emojiUrl: token.type === 'custom' ? token.url : null,
+        emojiLabel: token.type === 'custom' ? token.label : null,
+      }))
+    : (() => {
+        const segments = tokenizeCustomEmojis(displayText)
+        return segments.length > 0
+          ? segments.map((segment) => ({
+              __typename: 'LiveChatRun',
+              text: segment.text,
+              url: null,
+              videoId: null,
+              startSeconds: null,
+              browseId: null,
+              emojiUrl: segment.emojiUrl ?? null,
+              emojiLabel: segment.emojiLabel ?? null,
+            }))
+          : [{
+              __typename: 'LiveChatRun',
+              text: displayText,
+              url: null,
+              videoId: null,
+              startSeconds: null,
+              browseId: null,
+              emojiUrl: null,
+              emojiLabel: null,
+            }]
+      })()
   return {
     __typename: 'LiveChatMessage',
     id,
     kind: 'TEXT',
     text: displayText,
-    runs: [{
-      __typename: 'LiveChatRun',
-      text: displayText,
-      url: null,
-      videoId: null,
-      startSeconds: null,
-      browseId: null,
-      emojiUrl: null,
-      emojiLabel: null,
-    }],
+    runs,
     timestampText: null,
     isOwner: false,
     isModerator: false,

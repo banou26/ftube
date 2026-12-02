@@ -5,6 +5,9 @@ import {
   DEFAULT_OVER_SCREEN_SETTINGS,
 } from '../../../src/components/over-screen-messages'
 import {
+  YOUTUBE_GLOBAL_EMOJIS,
+} from '../../../src/components/youtube-emojis'
+import {
   coercePartyChatSettings,
   createPartyChatSettingsStore,
   DEFAULT_PARTY_CHAT_SETTINGS,
@@ -166,6 +169,36 @@ describe('party over-screen messages & chat settings helpers', () => {
     expect(row.author?.name).toBe('Alex')
     expect(row.author?.avatar).toBe('https://cdn.example/alex.png')
     expect(classifyChatMessage(row.text).emojis).toHaveLength(PARTY_OVERLAY_MAX_EMOJIS)
+  })
+
+  it('projects custom YouTube emoji shortcuts in both emoji-only and mixed party chat messages', () => {
+    const waving = YOUTUBE_GLOBAL_EMOJIS.find(entry => entry.shortcut === ':hand-pink-waving:')!
+
+    const emojiOnly = partyChatMessageToRow({
+      id: 'p-emoji',
+      from: 'p1',
+      authorName: 'Alex',
+      text: Array.from({ length: PARTY_OVERLAY_MAX_EMOJIS + 3 }, () => ':hand-pink-waving:').join(' '),
+    })
+    expect(emojiOnly.runs).toHaveLength(PARTY_OVERLAY_MAX_EMOJIS)
+    expect(emojiOnly.runs[0]).toMatchObject({
+      text: ':hand-pink-waving:',
+      emojiUrl: waving.url,
+      emojiLabel: ':hand-pink-waving:',
+    })
+
+    const mixed = partyChatMessageToRow({
+      id: 'p-mixed',
+      from: 'p1',
+      authorName: 'Alex',
+      text: 'hello :hand-pink-waving: world',
+    })
+    expect(mixed.text).toBe('hello :hand-pink-waving: world')
+    expect(mixed.runs.map(run => ({ text: run.text, emojiUrl: run.emojiUrl, emojiLabel: run.emojiLabel }))).toEqual([
+      { text: 'hello ', emojiUrl: null, emojiLabel: null },
+      { text: ':hand-pink-waving:', emojiUrl: waving.url, emojiLabel: ':hand-pink-waving:' },
+      { text: ' world', emojiUrl: null, emojiLabel: null },
+    ])
   })
 
   it('resolves participant sender labels in display priority order', () => {

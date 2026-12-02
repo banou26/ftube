@@ -6,6 +6,7 @@ vi.mock('@emotion/react/jsx-dev-runtime', () => ({ jsxDEV: () => null }))
 vi.mock('lucide-react', () => ({
   Cake: () => null,
   Car: () => null,
+  Flag: () => null,
   Flower2: () => null,
   Hand: () => null,
   Heart: () => null,
@@ -27,6 +28,12 @@ vi.mock('preact/hooks', () => ({
   useState: () => [false, () => {}],
 }))
 vi.mock('wouter', () => ({ Link: () => null }))
+
+const {
+  YOUTUBE_GLOBAL_EMOJIS,
+  mergeWithYoutubeEmojis,
+  tokenizeCustomEmojis,
+} = await import('../../../src/components/youtube-emojis')
 
 const {
   EMOJI_CATEGORIES,
@@ -122,5 +129,32 @@ describe('categories and skin tones', () => {
     expect(applySkinTone(victory, '\u{1F3FD}')).toBe('\u270C\u{1F3FD}')
     expect(applySkinTone(grinning, '\u{1F3FD}')).toBe('😀')
     expect(applySkinTone(fire, '\u{1F3FF}')).toBe('🔥')
+  })
+
+  it('ships the full Unicode 15.1 emoji catalog including Flags', () => {
+    expect(EMOJIS.length).toBeGreaterThan(1800)
+    expect(EMOJI_CATEGORIES).toContain('Flags')
+    expect(filterEmojis('melting').map(entry => entry.emoji)).toContain('🫠')
+    const japan = filterEmojis('japan').find(entry => entry.category === 'Flags')
+    expect(japan?.emoji).toBe('🇯🇵')
+  })
+
+  it('merges global YouTube emojis without duplicates and tokenizes custom shortcuts', () => {
+    expect(YOUTUBE_GLOBAL_EMOJIS).toHaveLength(54)
+    const handWaving = YOUTUBE_GLOBAL_EMOJIS.find(entry => entry.shortcut === ':hand-pink-waving:')!
+    expect(handWaving.url).toMatch(/^https:\/\/yt3\.ggpht\.com\//)
+
+    const merged = mergeWithYoutubeEmojis([
+      { id: 'c1', shortcut: ':channel:', url: 'https://yt3.ggpht.com/c1.png', group: 'channel' },
+      { id: handWaving.id, shortcut: ':HAND-PINK-WAVING:', url: handWaving.url, group: 'youtube' },
+    ])
+    expect(merged.length).toBe(55)
+    expect(merged.filter(entry => entry.shortcut.toLowerCase() === ':hand-pink-waving:')).toHaveLength(1)
+
+    expect(tokenizeCustomEmojis('hi :hand-pink-waving: :unknown-xyz:!')).toEqual([
+      { text: 'hi ' },
+      { text: ':hand-pink-waving:', emojiUrl: handWaving.url, emojiLabel: ':hand-pink-waving:' },
+      { text: ' :unknown-xyz:!' },
+    ])
   })
 })

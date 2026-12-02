@@ -41,7 +41,7 @@ gql(`
   fragment CommentCore on Comment {
     id
     text
-    runs { text url videoId startSeconds browseId }
+    runs { text url videoId startSeconds browseId emojiUrl emojiLabel }
     publishedText
     likeCountText
     replyCount
@@ -1074,7 +1074,7 @@ const DraftBox = ({
         {expanded
           ? (
             <div className='composer-actions'>
-              <EmojiButton customEmojis={customEmojis} onPick={onPickEmoji} disabled={sending} />
+              <EmojiButton customEmojis={customEmojis} includeYoutubeEmojis onPick={onPickEmoji} disabled={sending} />
               <div className='composer-buttons'>
                 <button type='button' className='composer-cancel' onClick={onCancel} disabled={cancelDisabled}>
                   Cancel

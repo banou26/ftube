@@ -7,11 +7,19 @@ import { Link } from 'wouter'
 import { seekTo } from '../player/seek'
 import { watchHrefFor } from './video-card'
 
-export type RichTextRun = Pick<TextRun, 'text'> & Partial<Pick<TextRun, 'browseId' | 'startSeconds' | 'url' | 'videoId'>>
+export type RichTextRun = Pick<TextRun, 'text'> & Partial<Pick<TextRun, 'browseId' | 'startSeconds' | 'url' | 'videoId' | 'emojiUrl' | 'emojiLabel'>>
 
 const style = css`
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+
+  .inline-emoji {
+    display: inline-block;
+    width: 1.35em;
+    height: 1.35em;
+    vertical-align: -0.25em;
+    object-fit: contain;
+  }
 
   a,
   .seek {
@@ -79,6 +87,21 @@ export const RichText = <Run extends RichTextRun>(
 
       const custom = renderRun?.(run, key)
       if (custom !== undefined) return custom
+
+      if (run.emojiUrl) {
+        const label = run.emojiLabel ?? run.text
+        return (
+          <img
+            key={key}
+            className='inline-emoji'
+            src={run.emojiUrl}
+            alt={label}
+            title={label}
+            loading='lazy'
+            referrerPolicy='no-referrer'
+          />
+        )
+      }
 
       if (run.videoId) {
         const seconds = run.startSeconds ?? undefined

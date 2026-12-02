@@ -19,6 +19,7 @@ import { useParty, usePartyMessages, usePartyPresence } from '../party/use-party
 import { EmojiButton, insertAtCursor } from './emoji-picker'
 import { overScreenFormStyles, OverScreenSettingsForm } from './over-screen-settings-form'
 import { PartyAvatar } from './party-avatar'
+import { tokenizeCustomEmojis } from './youtube-emojis'
 
 const style = css`
   position: fixed;
@@ -187,6 +188,13 @@ const style = css`
     flex-direction: column;
     gap: 0.1rem;
     overflow-wrap: anywhere;
+
+    .inline-emoji {
+      width: 1.8rem;
+      height: 1.8rem;
+      vertical-align: -0.35rem;
+      object-fit: contain;
+    }
   }
 
   .panel[data-panel-density='compact'] .line {
@@ -592,7 +600,20 @@ export const PartyChat = ({
                       <PartyAvatar participant={store.identityOf(line.from)} size={avatarSize} />
                       <span>{senderLabel(line, state.owner, store)}</span>
                     </span>
-                    <span className='text'>{line.text}</span>
+                    <span className='text'>
+                      {tokenizeCustomEmojis(line.text).map((segment, index) =>
+                        segment.emojiUrl
+                          ? (
+                            <img
+                              key={index}
+                              className='inline-emoji'
+                              src={segment.emojiUrl}
+                              alt={segment.emojiLabel ?? segment.text}
+                              title={segment.emojiLabel ?? segment.text}
+                            />
+                          )
+                          : segment.text)}
+                    </span>
                   </div>
                 ))}
             </div>
@@ -605,7 +626,7 @@ export const PartyChat = ({
                 aria-label='Party message'
                 onInput={(event: TargetedEvent<HTMLInputElement>) => setDraft(event.currentTarget.value)}
               />
-              <EmojiButton onPick={pickEmoji} />
+              <EmojiButton onPick={pickEmoji} includeYoutubeEmojis />
               <button type='submit' aria-label='Send message'>
                 <Send size={16} strokeWidth={1.75} />
               </button>

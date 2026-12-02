@@ -3,18 +3,20 @@ import type { LiveChatEmoji } from '../generated/graphql'
 import type { EmojiCategory, EmojiPickerSettings, SkinToneModifier, SkinToneOption } from './emoji-picker-settings'
 
 import { css } from '@emotion/react'
-import { Cake, Car, Flower2, Hand, Heart, Lightbulb, Lock, Search, Smile, Sparkles, Trophy, Tv } from 'lucide-react'
+import { Cake, Car, Flag, Flower2, Hand, Heart, Lightbulb, Lock, Search, Smile, Sparkles, Trophy, Tv } from 'lucide-react'
 import { createPortal } from 'preact/compat'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { getFullscreenElement } from '../player/fullscreen'
 import { subscribeFknInsetTop } from '../player/miniplayer-size'
 import { useSetting } from '../settings'
+import { EMOJIS } from './emoji-catalog'
 import { EMOJI_CATEGORIES, emojiPickerMetrics, SKIN_TONES } from './emoji-picker-settings'
 import { floatingTopInset, useDismiss } from './ui/popup'
+import { mergeWithYoutubeEmojis } from './youtube-emojis'
 
 export type { EmojiCategory, EmojiPickerSettings, SkinToneModifier, SkinToneOption }
-export { EMOJI_CATEGORIES, SKIN_TONES }
+export { EMOJI_CATEGORIES, EMOJIS, SKIN_TONES }
 
 export type EmojiEntry = {
   emoji: string
@@ -40,6 +42,7 @@ const SECTION_LABELS: Record<PickerTab, string> = {
   Travel: 'Travel & places',
   Activities: 'Activities',
   Objects: 'Objects',
+  Flags: 'Flags',
 }
 
 const CATEGORY_ICONS: Record<EmojiCategory, typeof Smile> = {
@@ -51,169 +54,16 @@ const CATEGORY_ICONS: Record<EmojiCategory, typeof Smile> = {
   Travel: Car,
   Activities: Trophy,
   Objects: Lightbulb,
+  Flags: Flag,
 }
 
-export const EMOJIS: readonly EmojiEntry[] = [
-  { emoji: '😀', name: 'Grinning face', category: 'Smileys', keywords: ['smile', 'happy', 'grin'] },
-  { emoji: '😃', name: 'Grinning face with big eyes', category: 'Smileys', keywords: ['smile', 'happy'] },
-  { emoji: '😄', name: 'Grinning face with smiling eyes', category: 'Smileys', keywords: ['happy', 'laugh'] },
-  { emoji: '😁', name: 'Beaming face', category: 'Smileys', keywords: ['grin', 'teeth'] },
-  { emoji: '😆', name: 'Grinning squinting face', category: 'Smileys', keywords: ['laugh', 'xd', 'haha'] },
-  { emoji: '😅', name: 'Grinning face with sweat', category: 'Smileys', keywords: ['nervous', 'relief'] },
-  { emoji: '🤣', name: 'Rolling on the floor laughing', category: 'Smileys', keywords: ['rofl', 'lol', 'funny'] },
-  { emoji: '😂', name: 'Face with tears of joy', category: 'Smileys', keywords: ['lol', 'cry', 'laugh', 'funny'] },
-  { emoji: '🙂', name: 'Slightly smiling face', category: 'Smileys', keywords: ['smile', 'mild'] },
-  { emoji: '😉', name: 'Winking face', category: 'Smileys', keywords: ['wink'] },
-  { emoji: '😊', name: 'Smiling face with smiling eyes', category: 'Smileys', keywords: ['blush', 'warm'] },
-  { emoji: '😇', name: 'Smiling face with halo', category: 'Smileys', keywords: ['angel', 'innocent'] },
-  { emoji: '🥰', name: 'Smiling face with hearts', category: 'Smileys', keywords: ['love', 'adore'] },
-  { emoji: '😍', name: 'Heart eyes', category: 'Smileys', keywords: ['love', 'crush'] },
-  { emoji: '🤩', name: 'Star struck', category: 'Smileys', keywords: ['wow', 'excited', 'amazing'] },
-  { emoji: '😘', name: 'Face blowing a kiss', category: 'Smileys', keywords: ['kiss', 'love'] },
-  { emoji: '😋', name: 'Face savoring food', category: 'Smileys', keywords: ['yum', 'delicious'] },
-  { emoji: '😜', name: 'Winking face with tongue', category: 'Smileys', keywords: ['silly', 'playful'] },
-  { emoji: '🤔', name: 'Thinking face', category: 'Smileys', keywords: ['think', 'hmm', 'wonder'] },
-  { emoji: '🤨', name: 'Face with raised eyebrow', category: 'Smileys', keywords: ['skeptical', 'sus'] },
-  { emoji: '😐', name: 'Neutral face', category: 'Smileys', keywords: ['meh', 'blank'] },
-  { emoji: '😏', name: 'Smirking face', category: 'Smileys', keywords: ['smirk'] },
-  { emoji: '🙄', name: 'Face with rolling eyes', category: 'Smileys', keywords: ['eyeroll', 'whatever'] },
-  { emoji: '😴', name: 'Sleeping face', category: 'Smileys', keywords: ['sleep', 'tired', 'zzz'] },
-  { emoji: '🥳', name: 'Partying face', category: 'Smileys', keywords: ['party', 'celebrate', 'birthday'] },
-  { emoji: '😎', name: 'Smiling face with sunglasses', category: 'Smileys', keywords: ['cool', 'shades'] },
-  { emoji: '🤓', name: 'Nerd face', category: 'Smileys', keywords: ['nerd', 'glasses', 'geek'] },
-  { emoji: '🤯', name: 'Exploding head', category: 'Smileys', keywords: ['mindblown', 'shock', 'whoa'] },
-  { emoji: '😮', name: 'Face with open mouth', category: 'Smileys', keywords: ['wow', 'surprised'] },
-  { emoji: '😲', name: 'Astonished face', category: 'Smileys', keywords: ['shocked', 'omg'] },
-  { emoji: '😳', name: 'Flushed face', category: 'Smileys', keywords: ['blush', 'embarrassed'] },
-  { emoji: '🥺', name: 'Pleading face', category: 'Smileys', keywords: ['please', 'puppy', 'sad'] },
-  { emoji: '😭', name: 'Loudly crying face', category: 'Smileys', keywords: ['cry', 'sob', 'sad'] },
-  { emoji: '😢', name: 'Crying face', category: 'Smileys', keywords: ['tear', 'sad'] },
-  { emoji: '😤', name: 'Face with steam from nose', category: 'Smileys', keywords: ['proud', 'frustrated'] },
-  { emoji: '😡', name: 'Enraged face', category: 'Smileys', keywords: ['angry', 'mad'] },
-  { emoji: '💀', name: 'Skull', category: 'Smileys', keywords: ['dead', 'funny', 'skeleton'] },
-  { emoji: '👻', name: 'Ghost', category: 'Smileys', keywords: ['spooky', 'halloween'] },
-  { emoji: '🤖', name: 'Robot', category: 'Smileys', keywords: ['bot', 'ai', 'tech'] },
-  { emoji: '👽', name: 'Alien', category: 'Smileys', keywords: ['ufo', 'space'] },
-
-  { emoji: '👍', name: 'Thumbs up', category: 'Gestures', keywords: ['like', 'yes', 'good', 'approve'], skinTone: true },
-  { emoji: '👎', name: 'Thumbs down', category: 'Gestures', keywords: ['dislike', 'no', 'bad'], skinTone: true },
-  { emoji: '👏', name: 'Clapping hands', category: 'Gestures', keywords: ['applause', 'bravo', 'clap'], skinTone: true },
-  { emoji: '🙌', name: 'Raising hands', category: 'Gestures', keywords: ['hooray', 'praise', 'celebrate'], skinTone: true },
-  { emoji: '🙏', name: 'Folded hands', category: 'Gestures', keywords: ['please', 'thanks', 'pray'], skinTone: true },
-  { emoji: '🤝', name: 'Handshake', category: 'Gestures', keywords: ['deal', 'agree'] },
-  { emoji: '✌️', name: 'Victory hand', category: 'Gestures', keywords: ['peace', 'two'], skinTone: true },
-  { emoji: '🤞', name: 'Crossed fingers', category: 'Gestures', keywords: ['luck', 'hope'], skinTone: true },
-  { emoji: '🫶', name: 'Heart hands', category: 'Gestures', keywords: ['love', 'support'], skinTone: true },
-  { emoji: '👌', name: 'OK hand', category: 'Gestures', keywords: ['ok', 'nice', 'perfect'], skinTone: true },
-  { emoji: '👋', name: 'Waving hand', category: 'Gestures', keywords: ['hi', 'hello', 'bye'], skinTone: true },
-  { emoji: '🤙', name: 'Call me hand', category: 'Gestures', keywords: ['hang', 'loose'], skinTone: true },
-  { emoji: '💪', name: 'Flexed biceps', category: 'Gestures', keywords: ['strong', 'muscle', 'gym'], skinTone: true },
-  { emoji: '👀', name: 'Eyes', category: 'Gestures', keywords: ['look', 'watch', 'see'] },
-  { emoji: '🫡', name: 'Saluting face', category: 'Gestures', keywords: ['salute', 'respect'] },
-  { emoji: '🤷', name: 'Person shrugging', category: 'Gestures', keywords: ['shrug', 'idk'], skinTone: true },
-
-  { emoji: '❤️', name: 'Red heart', category: 'Hearts', keywords: ['love', 'heart'] },
-  { emoji: '🧡', name: 'Orange heart', category: 'Hearts', keywords: ['love', 'heart'] },
-  { emoji: '💛', name: 'Yellow heart', category: 'Hearts', keywords: ['love', 'heart'] },
-  { emoji: '💚', name: 'Green heart', category: 'Hearts', keywords: ['love', 'heart'] },
-  { emoji: '💙', name: 'Blue heart', category: 'Hearts', keywords: ['love', 'heart'] },
-  { emoji: '💜', name: 'Purple heart', category: 'Hearts', keywords: ['love', 'heart'] },
-  { emoji: '🩷', name: 'Pink heart', category: 'Hearts', keywords: ['love', 'heart'] },
-  { emoji: '🤍', name: 'White heart', category: 'Hearts', keywords: ['love', 'heart'] },
-  { emoji: '💔', name: 'Broken heart', category: 'Hearts', keywords: ['sad', 'heartbreak'] },
-  { emoji: '💖', name: 'Sparkling heart', category: 'Hearts', keywords: ['love', 'sparkle'] },
-  { emoji: '💯', name: 'Hundred points', category: 'Hearts', keywords: ['100', 'perfect', 'agree'] },
-  { emoji: '✨', name: 'Sparkles', category: 'Hearts', keywords: ['magic', 'shine', 'star'] },
-  { emoji: '🔥', name: 'Fire', category: 'Hearts', keywords: ['lit', 'hot', 'flame'] },
-  { emoji: '⚡', name: 'High voltage', category: 'Hearts', keywords: ['lightning', 'fast', 'energy'] },
-  { emoji: '✅', name: 'Check mark button', category: 'Hearts', keywords: ['check', 'done', 'yes'] },
-  { emoji: '❌', name: 'Cross mark', category: 'Hearts', keywords: ['no', 'wrong', 'close'] },
-
-  { emoji: '🌟', name: 'Glowing star', category: 'Nature', keywords: ['star', 'shine'] },
-  { emoji: '⭐', name: 'Star', category: 'Nature', keywords: ['star', 'favorite'] },
-  { emoji: '🌈', name: 'Rainbow', category: 'Nature', keywords: ['color', 'pride'] },
-  { emoji: '☀️', name: 'Sun', category: 'Nature', keywords: ['sunny', 'bright'] },
-  { emoji: '🌙', name: 'Crescent moon', category: 'Nature', keywords: ['night', 'moon'] },
-  { emoji: '🌸', name: 'Cherry blossom', category: 'Nature', keywords: ['flower', 'spring'] },
-  { emoji: '🌿', name: 'Herb', category: 'Nature', keywords: ['leaf', 'plant', 'green'] },
-  { emoji: '🍀', name: 'Four leaf clover', category: 'Nature', keywords: ['luck', 'plant'] },
-  { emoji: '🐶', name: 'Dog face', category: 'Nature', keywords: ['dog', 'puppy', 'pet'] },
-  { emoji: '🐱', name: 'Cat face', category: 'Nature', keywords: ['cat', 'kitty', 'pet'] },
-  { emoji: '🦊', name: 'Fox', category: 'Nature', keywords: ['fox', 'animal'] },
-  { emoji: '🐧', name: 'Penguin', category: 'Nature', keywords: ['linux', 'bird'] },
-  { emoji: '🐸', name: 'Frog', category: 'Nature', keywords: ['frog', 'toad'] },
-  { emoji: '🦋', name: 'Butterfly', category: 'Nature', keywords: ['bug', 'insect'] },
-  { emoji: '🌊', name: 'Water wave', category: 'Nature', keywords: ['ocean', 'sea', 'surf'] },
-  { emoji: '❄️', name: 'Snowflake', category: 'Nature', keywords: ['snow', 'cold', 'winter'] },
-
-  { emoji: '☕', name: 'Hot beverage', category: 'Food', keywords: ['coffee', 'tea', 'morning'] },
-  { emoji: '🍵', name: 'Teacup without handle', category: 'Food', keywords: ['tea', 'matcha'] },
-  { emoji: '🍕', name: 'Pizza', category: 'Food', keywords: ['food', 'slice'] },
-  { emoji: '🍔', name: 'Hamburger', category: 'Food', keywords: ['burger', 'fast food'] },
-  { emoji: '🍟', name: 'French fries', category: 'Food', keywords: ['fries', 'snack'] },
-  { emoji: '🍿', name: 'Popcorn', category: 'Food', keywords: ['movie', 'snack', 'drama'] },
-  { emoji: '🍣', name: 'Sushi', category: 'Food', keywords: ['food', 'japanese'] },
-  { emoji: '🍜', name: 'Steaming bowl', category: 'Food', keywords: ['ramen', 'noodles'] },
-  { emoji: '🍪', name: 'Cookie', category: 'Food', keywords: ['sweet', 'dessert'] },
-  { emoji: '🍰', name: 'Shortcake', category: 'Food', keywords: ['cake', 'birthday', 'dessert'] },
-  { emoji: '🍓', name: 'Strawberry', category: 'Food', keywords: ['fruit', 'berry'] },
-  { emoji: '🍉', name: 'Watermelon', category: 'Food', keywords: ['fruit', 'summer'] },
-  { emoji: '🍺', name: 'Beer mug', category: 'Food', keywords: ['drink', 'cheers'] },
-  { emoji: '🥂', name: 'Clinking glasses', category: 'Food', keywords: ['cheers', 'toast'] },
-  { emoji: '🌶️', name: 'Hot pepper', category: 'Food', keywords: ['spicy', 'hot'] },
-  { emoji: '🍫', name: 'Chocolate bar', category: 'Food', keywords: ['sweet', 'candy'] },
-
-  { emoji: '🚀', name: 'Rocket', category: 'Travel', keywords: ['launch', 'fast', 'space'] },
-  { emoji: '✈️', name: 'Airplane', category: 'Travel', keywords: ['flight', 'trip', 'travel'] },
-  { emoji: '🚗', name: 'Automobile', category: 'Travel', keywords: ['car', 'drive', 'road'] },
-  { emoji: '🚕', name: 'Taxi', category: 'Travel', keywords: ['cab', 'ride'] },
-  { emoji: '🚌', name: 'Bus', category: 'Travel', keywords: ['transit', 'ride'] },
-  { emoji: '🚆', name: 'Train', category: 'Travel', keywords: ['rail', 'commute'] },
-  { emoji: '🚲', name: 'Bicycle', category: 'Travel', keywords: ['bike', 'cycle'] },
-  { emoji: '🛸', name: 'Flying saucer', category: 'Travel', keywords: ['ufo', 'space'] },
-  { emoji: '⛵', name: 'Sailboat', category: 'Travel', keywords: ['boat', 'sea', 'sail'] },
-  { emoji: '🏖️', name: 'Beach with umbrella', category: 'Travel', keywords: ['vacation', 'beach'] },
-  { emoji: '🏔️', name: 'Snow-capped mountain', category: 'Travel', keywords: ['mountain', 'hike'] },
-  { emoji: '🗺️', name: 'World map', category: 'Travel', keywords: ['map', 'explore'] },
-  { emoji: '🧭', name: 'Compass', category: 'Travel', keywords: ['navigate', 'direction'] },
-  { emoji: '🌍', name: 'Globe showing Europe-Africa', category: 'Travel', keywords: ['earth', 'world'] },
-  { emoji: '🏙️', name: 'Cityscape', category: 'Travel', keywords: ['city', 'buildings'] },
-  { emoji: '⛺', name: 'Tent', category: 'Travel', keywords: ['camp', 'outdoors'] },
-
-  { emoji: '🎉', name: 'Party popper', category: 'Activities', keywords: ['celebrate', 'congrats', 'party'] },
-  { emoji: '🏆', name: 'Trophy', category: 'Activities', keywords: ['win', 'champion', 'award'] },
-  { emoji: '🎮', name: 'Video game', category: 'Activities', keywords: ['game', 'controller', 'gaming'] },
-  { emoji: '⚽', name: 'Soccer ball', category: 'Activities', keywords: ['soccer', 'football', 'sport'] },
-  { emoji: '🏀', name: 'Basketball', category: 'Activities', keywords: ['hoops', 'sport'] },
-  { emoji: '🏈', name: 'American football', category: 'Activities', keywords: ['football', 'sport'] },
-  { emoji: '⚾', name: 'Baseball', category: 'Activities', keywords: ['ball', 'sport'] },
-  { emoji: '🎾', name: 'Tennis', category: 'Activities', keywords: ['racket', 'sport'] },
-  { emoji: '🎸', name: 'Guitar', category: 'Activities', keywords: ['rock', 'music', 'instrument'] },
-  { emoji: '🎤', name: 'Microphone', category: 'Activities', keywords: ['sing', 'karaoke', 'mic'] },
-  { emoji: '🎧', name: 'Headphone', category: 'Activities', keywords: ['audio', 'music', 'listen'] },
-  { emoji: '🎨', name: 'Artist palette', category: 'Activities', keywords: ['art', 'paint', 'draw'] },
-  { emoji: '🎭', name: 'Performing arts', category: 'Activities', keywords: ['theater', 'drama'] },
-  { emoji: '🎯', name: 'Bullseye', category: 'Activities', keywords: ['target', 'dart', 'goal'] },
-  { emoji: '🎲', name: 'Game die', category: 'Activities', keywords: ['dice', 'luck', 'boardgame'] },
-  { emoji: '🎳', name: 'Bowling', category: 'Activities', keywords: ['strike', 'game'] },
-
-  { emoji: '🎵', name: 'Musical note', category: 'Objects', keywords: ['music', 'song'] },
-  { emoji: '🎶', name: 'Musical notes', category: 'Objects', keywords: ['music', 'melody'] },
-  { emoji: '🎬', name: 'Clapper board', category: 'Objects', keywords: ['video', 'film', 'cinema'] },
-  { emoji: '📸', name: 'Camera with flash', category: 'Objects', keywords: ['photo', 'camera'] },
-  { emoji: '💡', name: 'Light bulb', category: 'Objects', keywords: ['idea', 'bright'] },
-  { emoji: '💻', name: 'Laptop', category: 'Objects', keywords: ['code', 'computer', 'tech'] },
-  { emoji: '📚', name: 'Books', category: 'Objects', keywords: ['study', 'read', 'learn'] },
-  { emoji: '⏳', name: 'Hourglass', category: 'Objects', keywords: ['time', 'wait'] },
-  { emoji: '🔔', name: 'Bell', category: 'Objects', keywords: ['notify', 'subscribe', 'alert'] },
-  { emoji: '📌', name: 'Pushpin', category: 'Objects', keywords: ['pin', 'note'] },
-  { emoji: '🏁', name: 'Chequered flag', category: 'Objects', keywords: ['finish', 'race', 'done'] },
-  { emoji: '🔧', name: 'Wrench', category: 'Objects', keywords: ['tool', 'fix'] },
-  { emoji: '🛠️', name: 'Hammer and wrench', category: 'Objects', keywords: ['tools', 'build'] },
-  { emoji: '🔑', name: 'Key', category: 'Objects', keywords: ['lock', 'unlock'] },
-  { emoji: '🎁', name: 'Wrapped gift', category: 'Objects', keywords: ['present', 'gift'] },
-  { emoji: '💼', name: 'Briefcase', category: 'Objects', keywords: ['work', 'bag', 'business'] },
-]
+const EMOJIS_BY_CATEGORY = EMOJI_CATEGORIES.reduce(
+  (acc, category) => {
+    acc[category] = EMOJIS.filter(entry => entry.category === category)
+    return acc
+  },
+  {} as Record<EmojiCategory, readonly EmojiEntry[]>,
+)
 
 /** Applies `modifier` to an emoji entry when `entry.skinTone` is true, stripping trailing VS16 (`U+FE0F`) first. */
 export const applySkinTone = (
@@ -242,7 +92,7 @@ export const insertAtCursor = (
 /** Filters built-in Unicode emojis by search `query` (or returns all entries in `category` when `query` is empty). */
 export const filterEmojis = (query: string, category?: EmojiCategory): readonly EmojiEntry[] => {
   const term = query.trim().toLowerCase()
-  if (!term) return category ? EMOJIS.filter(entry => entry.category === category) : EMOJIS
+  if (!term) return category ? EMOJIS_BY_CATEGORY[category] : EMOJIS
   return EMOJIS.filter(entry =>
     entry.name.toLowerCase().includes(term)
     || entry.emoji.includes(term)
@@ -622,6 +472,7 @@ export const EmojiPickerPanel = ({
   fluidGrid = false,
   onPick,
   customEmojis = [],
+  includeYoutubeEmojis = false,
   selected,
   autoFocus = false,
   searchPlaceholder = 'Search emoji',
@@ -632,6 +483,7 @@ export const EmojiPickerPanel = ({
   fluidGrid?: boolean
   onPick: (emoji: string) => void
   customEmojis?: readonly CustomEmoji[]
+  includeYoutubeEmojis?: boolean
   selected?: string
   autoFocus?: boolean
   searchPlaceholder?: string
@@ -643,8 +495,11 @@ export const EmojiPickerPanel = ({
   const [query, setQuery] = useState('')
   const [skinTone, setSkinTone] = useState<SkinToneModifier>(() => activeSettings.defaultSkinTone)
   const [toneOpen, setToneOpen] = useState(false)
-  const { channel: channelEmojis, youtube: youtubeEmojis } = splitCustomEmojis(customEmojis)
+  const { channel: channelEmojis, youtube: callerYoutubeEmojis } = splitCustomEmojis(customEmojis)
+  const effectiveCustomEmojis = includeYoutubeEmojis ? mergeWithYoutubeEmojis(customEmojis) : customEmojis
+  const { youtube: youtubeEmojis } = splitCustomEmojis(effectiveCustomEmojis)
   const hasChannel = channelEmojis.length > 0
+  const hasCallerYoutube = callerYoutubeEmojis.length > 0
   const hasYoutube = youtubeEmojis.length > 0
   const tabs: readonly PickerTab[] = [
     ...(hasChannel ? ['Channel' as const] : []),
@@ -652,7 +507,7 @@ export const EmojiPickerPanel = ({
     ...EMOJI_CATEGORIES,
   ]
   const [activeTab, setActiveTab] = useState<PickerTab>(() =>
-    hasChannel ? 'Channel' : hasYoutube ? 'YouTube' : activeSettings.defaultCategory,
+    hasChannel ? 'Channel' : hasCallerYoutube ? 'YouTube' : activeSettings.defaultCategory,
   )
   const searchRef = useRef<HTMLInputElement>(null)
   const tabsRef = useRef<HTMLDivElement>(null)
@@ -704,7 +559,7 @@ export const EmojiPickerPanel = ({
   }
 
   useLayoutEffect(() => {
-    if (hasChannel || hasYoutube || activeSettings.defaultCategory === 'Smileys') return
+    if (hasChannel || hasCallerYoutube || activeSettings.defaultCategory === 'Smileys') return
     const grid = gridRef.current
     const section = sectionRefs.current[activeSettings.defaultCategory]
     if (grid && section) grid.scrollTop = section.offsetTop
@@ -968,12 +823,14 @@ export const EmojiButton = ({
   onPick,
   disabled = false,
   customEmojis = [],
+  includeYoutubeEmojis = false,
   label = 'Insert emoji',
   closeOnPick,
 }: {
   onPick: (emoji: string) => void
   disabled?: boolean
   customEmojis?: readonly CustomEmoji[]
+  includeYoutubeEmojis?: boolean
   label?: string
   closeOnPick?: boolean
 }) => {
@@ -1028,7 +885,7 @@ export const EmojiButton = ({
       observer.disconnect()
       unsubscribeInset?.()
     }
-  }, [open, customEmojis.length, metrics.popoverWidthRem, metrics.popoverHeightRem])
+  }, [open, customEmojis.length, includeYoutubeEmojis, metrics.popoverWidthRem, metrics.popoverHeightRem])
 
   const handlePick = (emoji: string) => {
     onPick(emoji)
@@ -1062,6 +919,7 @@ export const EmojiButton = ({
               variant='popover'
               autoFocus
               customEmojis={customEmojis}
+              includeYoutubeEmojis={includeYoutubeEmojis}
               pickerSettings={pickerSettings}
               onPick={handlePick}
             />

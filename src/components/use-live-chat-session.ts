@@ -3,6 +3,7 @@ import type { TargetedEvent } from 'preact'
 
 import type { ChatReplayView, LiveChatQuery } from '../generated/graphql'
 import type { CustomEmoji } from './emoji-picker'
+import { tokenizeCustomEmojis } from './youtube-emojis'
 import type { MentionCandidate } from './live-chat-helpers'
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
@@ -865,7 +866,16 @@ export const useLiveChatSession = ({
           id: localId,
           kind: 'TEXT',
           text,
-          runs: [{ __typename: 'LiveChatRun', text, url: null, videoId: null, startSeconds: null, browseId: null, emojiUrl: null, emojiLabel: null }],
+          runs: tokenizeCustomEmojis(text, customEmojis).map((segment) => ({
+            __typename: 'LiveChatRun' as const,
+            text: segment.text,
+            url: null,
+            videoId: null,
+            startSeconds: null,
+            browseId: null,
+            emojiUrl: segment.emojiUrl ?? null,
+            emojiLabel: segment.emojiLabel ?? null,
+          })),
           timestampText: null,
           isOwner: false,
           isModerator: false,

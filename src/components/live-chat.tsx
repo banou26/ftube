@@ -1912,7 +1912,7 @@ export const LiveChat = ({
                       )
                       : undefined}
                     <form className='compose' onSubmit={submit}>
-                      <EmojiButton customEmojis={customEmojis} disabled={sending} onPick={pickEmoji} />
+                      <EmojiButton customEmojis={customEmojis} includeYoutubeEmojis disabled={sending} onPick={pickEmoji} />
                       <input
                         ref={inputRef}
                         value={draft}

@@ -13,7 +13,7 @@ const POST_QUERY = gql(`
     post(id: $id) {
       id
       text
-      runs { text url videoId startSeconds browseId }
+      runs { text url videoId startSeconds browseId emojiUrl emojiLabel }
       publishedText
       voteCountText
       likeStatus

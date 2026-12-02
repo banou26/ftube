@@ -7,6 +7,7 @@ export type EmojiCategory =
   | 'Travel'
   | 'Activities'
   | 'Objects'
+  | 'Flags'
 
 export const EMOJI_CATEGORIES: readonly EmojiCategory[] = [
   'Smileys',
@@ -17,6 +18,7 @@ export const EMOJI_CATEGORIES: readonly EmojiCategory[] = [
   'Travel',
   'Activities',
   'Objects',
+  'Flags',
 ]
 
 export type SkinToneModifier =

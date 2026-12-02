@@ -1,3 +1,5 @@
+import type { TextRun } from '../../../src/generated/graphql'
+
 import { render } from 'preact'
 import { useState } from 'preact/hooks'
 import { Client, fetchExchange, Provider } from 'urql'
@@ -5,6 +7,7 @@ import { Client, fetchExchange, Provider } from 'urql'
 import { CustomAppearance } from '../../../src/components/custom-appearance'
 import { type CustomEmoji, EmojiButton } from '../../../src/components/emoji-picker'
 import { GroupDialog } from '../../../src/components/group-dialog'
+import { RichText } from '../../../src/components/rich-text'
 import { DEFAULT_SETTINGS, type Settings } from '../../../src/settings'
 
 const CUSTOM_SVG = 'data:image/svg+xml,' + encodeURIComponent(
@@ -17,9 +20,13 @@ const DEFAULT_CUSTOM_EMOJIS: readonly CustomEmoji[] = [
 
 const EmojiPickerHarness = ({
   customEmojis = DEFAULT_CUSTOM_EMOJIS,
+  includeYoutubeEmojis = false,
+  previewRuns,
   onPicked,
 }: {
   customEmojis?: readonly CustomEmoji[]
+  includeYoutubeEmojis?: boolean
+  previewRuns?: readonly TextRun[]
   onPicked: (value: string) => void
 }) => {
   const [settings, setSettings] = useState<Settings>(() => ({ ...DEFAULT_SETTINGS }))
@@ -30,12 +37,20 @@ const EmojiPickerHarness = ({
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
         <EmojiButton
           customEmojis={customEmojis}
+          includeYoutubeEmojis={includeYoutubeEmojis}
           onPick={onPicked}
         />
         <button type='button' onClick={() => setGroupOpen(true)}>
           Open group dialog
         </button>
       </div>
+      {previewRuns
+        ? (
+          <div data-testid='rich-text-preview'>
+            <RichText runs={previewRuns} />
+          </div>
+        )
+        : undefined}
       <div data-testid='seek-handle-state'>
         {settings.seekHandle.kind === 'emoji' ? settings.seekHandle.value : settings.seekHandle.kind}
       </div>
@@ -48,7 +63,10 @@ const EmojiPickerHarness = ({
   )
 }
 
-export const mountEmojiPickerHarness = (customEmojis?: readonly CustomEmoji[]) => {
+export const mountEmojiPickerHarness = (
+  customEmojis?: readonly CustomEmoji[],
+  options?: { includeYoutubeEmojis?: boolean, previewRuns?: readonly TextRun[] },
+) => {
   document.querySelector('[data-emoji-harness]')?.remove()
   const container = document.createElement('div')
   container.setAttribute('data-emoji-harness', 'true')
@@ -74,7 +92,12 @@ export const mountEmojiPickerHarness = (customEmojis?: readonly CustomEmoji[]) =
 
   render(
     <Provider value={client}>
-      <EmojiPickerHarness customEmojis={customEmojis} onPicked={(value: string) => picked.push(value)} />
+      <EmojiPickerHarness
+        customEmojis={customEmojis}
+        includeYoutubeEmojis={options?.includeYoutubeEmojis}
+        previewRuns={options?.previewRuns}
+        onPicked={(value: string) => picked.push(value)}
+      />
     </Provider>,
     container,
   )

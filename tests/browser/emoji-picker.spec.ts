@@ -160,3 +160,83 @@ test('keeps the emoji picker popover clear of FKN\'s Docked bar when opening abo
   await expect(picker).toBeVisible()
   await expect.poll(async () => (await picker.boundingBox())?.y ?? 0).toBeGreaterThanOrEqual(48)
 })
+
+test('supports global YouTube emojis, Unicode 15.1 search, Flags tab, and RichText inline custom images', async ({ page }) => {
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.route('https://www.youtube.com/**', route => route.abort())
+  await page.route('**/__yt_engine__/**', route => route.abort())
+  await page.route('https://yt3.ggpht.com/**', route =>
+    route.fulfill({
+      status: 200,
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="#ff66aa"/></svg>',
+    }))
+  await page.goto('/privacy')
+
+  const root = page.locator('[data-emoji-harness="true"]')
+  await expect(async () => {
+    if (await root.count() === 0) {
+      await page.evaluate(async (path) => {
+        const harness = await import(path) as {
+          mountEmojiPickerHarness: (
+            customEmojis?: unknown[],
+            options?: { includeYoutubeEmojis?: boolean, previewRuns?: unknown[] },
+          ) => { picked: () => string[] }
+        }
+        const state = harness.mountEmojiPickerHarness([], {
+          includeYoutubeEmojis: true,
+          previewRuns: [
+            {
+              __typename: 'TextRun',
+              text: 'Wave ',
+              bold: null,
+              url: null,
+              videoId: null,
+              startSeconds: null,
+              browseId: null,
+              emojiUrl: null,
+              emojiLabel: null,
+            },
+            {
+              __typename: 'TextRun',
+              text: ':hand-pink-waving:',
+              bold: null,
+              url: null,
+              videoId: null,
+              startSeconds: null,
+              browseId: null,
+              emojiUrl: 'https://yt3.ggpht.com/waving-test.png',
+              emojiLabel: ':hand-pink-waving:',
+            },
+          ],
+        })
+        ;(window as unknown as { __emojiHarness?: typeof state }).__emojiHarness = state
+      }, HARNESS)
+    }
+    await expect(root.getByRole('button', { name: 'Insert emoji', exact: true })).toBeVisible({ timeout: 5_000 })
+  }).toPass({ timeout: 120_000 })
+
+  const inlineImg = root.getByTestId('rich-text-preview').locator('img.inline-emoji')
+  await expect(inlineImg).toHaveAttribute('src', 'https://yt3.ggpht.com/waving-test.png')
+  await expect(inlineImg).toHaveAttribute('alt', ':hand-pink-waving:')
+
+  await root.getByRole('button', { name: 'Insert emoji', exact: true }).click()
+  const picker = page.getByRole('dialog', { name: 'Emoji picker', exact: true })
+  await expect(picker.getByRole('tab', { name: 'YouTube', exact: true })).toBeVisible()
+  await expect(picker.getByRole('tab', { name: 'Flags', exact: true })).toBeVisible()
+  await expect(picker.getByRole('tab', { name: 'Smileys', exact: true })).toHaveAttribute('aria-selected', 'true')
+
+  const searchBox = picker.getByRole('searchbox', { name: 'Search emoji', exact: true })
+  await searchBox.fill('melting')
+  await expect(picker.getByRole('button', { name: 'Melting face', exact: true })).toBeVisible()
+  await searchBox.fill('japan')
+  await expect(picker.getByRole('button', { name: 'Flag: Japan', exact: true })).toBeVisible()
+
+  await searchBox.fill('')
+  await picker.getByRole('tab', { name: 'YouTube', exact: true }).click()
+  await expect(picker.getByRole('button', { name: ':hand-pink-waving:', exact: true })).toBeVisible()
+  await picker.getByRole('button', { name: ':hand-pink-waving:', exact: true }).click()
+
+  const picked = await page.evaluate(() => (window as unknown as { __emojiHarness: { picked: () => string[] } }).__emojiHarness.picked())
+  expect(picked).toEqual([':hand-pink-waving: '])
+})

@@ -43,7 +43,7 @@ const COMMUNITY_POSTS_QUERY = gql(`
       items {
         id
         text
-        runs { text url videoId startSeconds browseId }
+        runs { text url videoId startSeconds browseId emojiUrl emojiLabel }
         publishedText
         voteCountText
         likeStatus
@@ -218,7 +218,7 @@ const CHANNEL_VIEW_QUERY = gql(`
           posts {
             id
             text
-            runs { text url videoId startSeconds browseId }
+            runs { text url videoId startSeconds browseId emojiUrl emojiLabel }
             publishedText
             voteCountText
             likeStatus
@@ -259,7 +259,7 @@ const CHANNEL_VIEW_QUERY = gql(`
         items {
           id
           text
-          runs { text url videoId startSeconds browseId }
+          runs { text url videoId startSeconds browseId emojiUrl emojiLabel }
           publishedText
           voteCountText
           likeStatus

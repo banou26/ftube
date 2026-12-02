@@ -25,7 +25,7 @@ const CHANNEL_COMMUNITY_QUERY = gql(`
         items {
           id
           text
-          runs { text url videoId startSeconds browseId }
+          runs { text url videoId startSeconds browseId emojiUrl emojiLabel }
           publishedText
           voteCountText
           likeStatus
