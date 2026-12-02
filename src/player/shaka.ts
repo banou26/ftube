@@ -751,6 +751,7 @@ export const startShakaPlayback = async ({
     ) => {
       const switchId = ++switchNonce
       let resolveSwitch: (() => void) | undefined
+      pendingAbrUnlock = undefined
       bridge.videoSwitchId = switchId
       bridge.switchingVideoTo = format.key
       bridge.videoSwitchDone = new Promise<void>((resolve) => {
@@ -801,20 +802,23 @@ export const startShakaPlayback = async ({
       openingRestricted = false
       if (unlockAbr) video.removeEventListener('loadeddata', unlockAbr)
       pendingAbrUnlock = undefined
+      if (height === 'auto') {
+        pinnedGuard.arm(undefined, Date.now())
+        return enqueueQuality(async () => {
+          if (stopped()) return
+          activePlayer.configure({ abr: { enabled: true, restrictToElementSize: true, restrictions: { minHeight: 0, maxHeight: Infinity } } })
+        })
+      }
+      const targetHeight = resolveQualityHeight(heights, height)
+      const format = targetHeight === undefined
+        ? undefined
+        : videoPool
+            .filter((candidate) => candidate.height === targetHeight)
+            .sort((a, b) => b.bitrate - a.bitrate)[0]
+      if (!format) return Promise.resolve()
+      pinnedGuard.arm(targetHeight, Date.now())
       return enqueueQuality(async () => {
         if (stopped()) return
-        if (height === 'auto') {
-          pinnedGuard.arm(undefined, Date.now())
-          activePlayer.configure({ abr: { enabled: true, restrictToElementSize: true, restrictions: { minHeight: 0, maxHeight: Infinity } } })
-          return
-        }
-        const targetHeight = resolveQualityHeight(heights, height)
-        if (targetHeight === undefined) return
-        const format = videoPool
-          .filter((candidate) => candidate.height === targetHeight)
-          .sort((a, b) => b.bitrate - a.bitrate)[0]
-        if (!format) return
-        pinnedGuard.arm(targetHeight, Date.now())
         await switchVideoFormat(format, {
           forceClear: false,
           safeMargin: SAFE_MARGIN_SECONDS,

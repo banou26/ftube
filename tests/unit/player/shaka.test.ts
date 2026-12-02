@@ -125,6 +125,7 @@ const start = async (
   options?: {
     autoPlay?: boolean
     bufferingGoal?: number
+    startTime?: number
     play?: () => Promise<void>
     muted?: boolean
     readyState?: number
@@ -164,7 +165,7 @@ const start = async (
     videoId: 'video-1',
     playerParams: (session.playerParams as string | undefined) ?? 'params-1',
     stableVolume,
-    startTime: 0,
+    startTime: options?.startTime ?? 0,
     autoPlay: options?.autoPlay,
     bufferingGoal: options?.bufferingGoal,
     pinVideoFormat: options?.pinVideoFormat,
@@ -1192,7 +1193,7 @@ describe('startup ABR alignment and cache reporting in Shaka', () => {
     await controller.destroy()
   })
 
-  it('preserves fallback abrMaxHeight cap when unlocking after loadeddata on restart', async () => {
+  it('preserves fallback abrMaxHeight cap when unlocking after loadeddata on restart and on startTime > 0', async () => {
     const formats = [
       { key: '313:', itag: 313, mimeType: 'video/webm; codecs="vp9"', bitrate: 18_000_000, width: 3_840, height: 2_160 },
       { key: '399:', itag: 399, mimeType: 'video/mp4; codecs="av01.0.08M.08"', bitrate: 2_000_000, width: 1_920, height: 1_080 },
@@ -1213,5 +1214,21 @@ describe('startup ABR alignment and cache reporting in Shaka', () => {
       abr: { enabled: true, restrictToElementSize: false, restrictions: { minHeight: 0, maxHeight: 1_080 } },
     })
     await controller.destroy()
+
+    const mid = await start(
+      {
+        videoFormats: formats,
+        audioFormats,
+        selectedVideoKey: '399:',
+        selectedAudioKey: '251:',
+      },
+      undefined,
+      undefined,
+      { startTime: 10, pinVideoFormat: false, abrMaxHeight: 1_080 },
+    )
+    expect(mid.player.configs.at(-1)).toEqual({
+      abr: { enabled: true, restrictToElementSize: false, restrictions: { minHeight: 0, maxHeight: 1_080 } },
+    })
+    await mid.controller.destroy()
   })
 })

@@ -154,5 +154,12 @@ describe('createPinnedQualityGuard', () => {
     expect(guard.check(7_500, { paused: false, ended: false, seeking: false, stalled: false, currentTime: 120.4 })).toBe(false)
     expect(guard.check(9_000, { paused: false, ended: false, seeking: false, stalled: true, currentTime: 120.4 })).toBe(false)
     expect(guard.check(12_000, { paused: false, ended: false, seeking: false, stalled: true, currentTime: 120.4 })).toBe(false)
+
+    // Backward seek between ticks while !hasPlayed re-anchors playBaselineTime to the post-seek time
+    expect(guard.check(13_000, { paused: false, ended: false, seeking: false, stalled: false, currentTime: 10 })).toBe(false)
+    expect(guard.check(14_000, { paused: false, ended: false, seeking: false, stalled: true, currentTime: 10.2 })).toBe(false)
+    expect(guard.check(16_500, { paused: false, ended: false, seeking: false, stalled: false, currentTime: 10.3 })).toBe(false)
+    expect(guard.check(18_000, { paused: false, ended: false, seeking: false, stalled: true, currentTime: 10.3 })).toBe(false)
+    expect(guard.check(22_000, { paused: false, ended: false, seeking: false, stalled: true, currentTime: 10.3 })).toBe(false)
   })
 })

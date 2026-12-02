@@ -114,10 +114,7 @@ export const createPinnedQualityGuard = () => {
     },
     noteFallback(nextHeight: number | undefined, now: number) {
       armedHeight = nextHeight
-      stallSince = undefined
-      stallSeeking = false
-      stallAfterPlay = false
-      stallRecorded = false
+      clearCurrentStall()
       recentStalls = []
       cooldownUntil = now + PINNED_FALLBACK_COOLDOWN_MS
     },
@@ -149,6 +146,7 @@ export const createPinnedQualityGuard = () => {
       if (lastTime !== undefined && state.currentTime < lastTime - 0.5) {
         clearCurrentStall()
         lastTime = state.currentTime
+        if (!hasPlayed) playBaselineTime = state.seeking ? undefined : state.currentTime
         if (!state.stalled) return false
       } else if (lastTime !== undefined && state.currentTime - lastTime >= 0.25) {
         if (stallSince !== undefined) {
