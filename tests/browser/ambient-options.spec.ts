@@ -27,14 +27,24 @@ test('configures ambient area, spread, filling mode, and live preview in Playbac
   await main.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Playback and performance', exact: true }).click()
   await expect(page).toHaveURL(/\/settings\?section=playback$/)
 
-  const ambientCheckbox = main.getByRole('checkbox', { name: 'Ambient mode', exact: true })
+  // Single Ambient mode heading paired with one clearly named Enable ambient glow switch.
+  await expect(main.getByRole('heading', { name: 'Ambient mode', exact: true })).toHaveCount(1)
+  await expect(main.getByRole('checkbox', { name: 'Ambient mode', exact: true })).toHaveCount(0)
+  const ambientCheckbox = main.getByRole('checkbox', { name: 'Enable ambient glow', exact: true })
   await expect(ambientCheckbox).toBeChecked()
 
+  // Live preview renders beside Ambient controls on wide screens and uses sticky positioning.
   const preview = main.locator('[data-ambient-preview="true"]')
   await expect(preview).toBeVisible()
+  await expect(preview).toHaveAttribute('data-ambient-mode', 'true')
   await expect(preview).toHaveAttribute('data-ambient-area', 'around')
   await expect(preview).toHaveAttribute('data-ambient-spread', '100')
   await expect(preview).toHaveAttribute('data-ambient-fill-mode', 'edge')
+  const controlsCol = main.locator('.playback-controls-col')
+  const previewRail = main.locator('.playback-preview-rail')
+  const [controlsBox, previewBox] = await Promise.all([controlsCol.boundingBox(), previewRail.boundingBox()])
+  expect(previewBox!.x).toBeGreaterThan(controlsBox!.x)
+  await expect(previewRail).toHaveCSS('position', 'sticky')
 
   const areaGroup = main.getByRole('group', { name: 'Ambient area', exact: true })
   const fillGroup = main.getByRole('group', { name: 'Filling mode', exact: true })
@@ -59,20 +69,120 @@ test('configures ambient area, spread, filling mode, and live preview in Playbac
   await expect(main.getByText('Fills the entire page backdrop behind the header and sidebar.')).toBeVisible()
   await expect(main.getByText('Boosts color saturation and brightness for a stronger glow.')).toBeVisible()
 
-  // Toggling Ambient mode off hides the customization sub-options and preview without erasing them.
+  // Toggling Enable ambient glow off disables customization sub-options without erasing them and updates the shared preview to glow off.
   await ambientCheckbox.uncheck()
-  await expect(areaGroup).toHaveCount(0)
-  await expect(spreadSlider).toHaveCount(0)
-  await expect(fillGroup).toHaveCount(0)
-  await expect(preview).toHaveCount(0)
+  await expect(areaGroup.getByRole('button', { name: 'Full page', exact: true })).toBeDisabled()
+  await expect(spreadSlider).toBeDisabled()
+  await expect(fillGroup.getByRole('button', { name: 'Vivid', exact: true })).toBeDisabled()
+  await expect(preview).toHaveAttribute('data-ambient-mode', 'false')
+  await expect(preview.locator('[data-ambient-preview-glow]')).toHaveAttribute('data-active', 'false')
+  await expect(preview.locator('[data-ambient-preview-bars]')).toHaveAttribute('data-active', 'false')
+  await expect(preview.locator('.viewport')).not.toHaveAttribute('data-full-page', 'true')
 
   await page.reload()
   await expect(ambientCheckbox).not.toBeChecked()
+  await expect(preview).toHaveAttribute('data-ambient-mode', 'false')
   await ambientCheckbox.check()
+  await expect(areaGroup.getByRole('button', { name: 'Full page', exact: true })).toBeEnabled()
+  await expect(spreadSlider).toBeEnabled()
+  await expect(fillGroup.getByRole('button', { name: 'Vivid', exact: true })).toBeEnabled()
   await expect(areaGroup.getByRole('button', { name: 'Full page', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(spreadSlider).toHaveValue('150')
   await expect(fillGroup.getByRole('button', { name: 'Vivid', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(preview).toHaveAttribute('data-ambient-area', 'full-page')
+})
+
+test('reflects real quality, theater, playback, speed, captions, fullscreen, short viewports, and mobile width in Playback live preview (APP-1090)', async ({ page }) => {
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await hideFknNotice(page)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('/settings?section=playback')
+
+  const main = page.getByRole('main')
+  const preview = main.locator('[data-ambient-preview="true"]')
+  await expect(preview).toBeVisible({ timeout: 30_000 })
+
+  // 1. Quality and Theater choices stay compact at the top and update real preview state.
+  await main.getByRole('group', { name: 'Default quality', exact: true }).getByRole('button', { name: '2160p', exact: true }).click()
+  await expect(preview).toHaveAttribute('data-preview-quality', '2160p')
+  await expect(preview.locator('[data-preview-quality-label]')).toHaveText('2160p')
+  await expect(preview.locator('[data-preview-quality-badge]')).toHaveText('4K')
+
+  await main.getByRole('group', { name: 'Theater mode', exact: true }).getByRole('button', { name: 'Theater', exact: true }).click()
+  await expect(preview).toHaveAttribute('data-theater-mode', 'theater')
+  await expect(preview.locator('.mini-upnext')).toBeHidden()
+  await main.getByRole('group', { name: 'Theater mode', exact: true }).getByRole('button', { name: 'Fullscreen theater', exact: true }).click()
+  await expect(preview).toHaveAttribute('data-theater-mode', 'fullscreen')
+  await expect(preview.locator('.mini-meta')).toBeHidden()
+  await main.getByRole('group', { name: 'Theater mode', exact: true }).getByRole('button', { name: 'Default', exact: true }).click()
+  await expect(preview.locator('.mini-upnext')).toBeVisible()
+  await expect(preview.locator('.mini-meta')).toBeVisible()
+
+  // 2. Range input updates preview continuously during input events.
+  const spreadSlider = main.getByRole('slider', { name: 'Ambient spread', exact: true })
+  await spreadSlider.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(preview).toHaveAttribute('data-ambient-spread', '105')
+
+  // 3. Playback toggles, speed limit + slider, and subtitle selection/skip match real player rules.
+  await main.getByRole('checkbox', { name: 'Stable Volume', exact: true }).check()
+  await main.getByRole('checkbox', { name: 'Autoplay', exact: true }).uncheck()
+  await main.getByRole('checkbox', { name: 'Annotations', exact: true }).uncheck()
+  await main.getByRole('checkbox', { name: 'Show dislike counts', exact: true }).uncheck()
+  await main.getByRole('checkbox', { name: 'Skip sponsors', exact: true }).uncheck()
+  await expect(preview.locator('[data-preview-stable-volume-badge]')).toBeVisible()
+  await expect(preview.locator('[data-preview-autoplay]')).toHaveAttribute('data-preview-autoplay', 'off')
+  await expect(preview.locator('[data-preview-annotations-badge]')).toHaveCount(0)
+  await expect(preview.locator('[data-preview-dislike-count]')).toHaveCount(0)
+  await expect(preview.locator('[data-preview-sponsor-segment]')).toHaveCount(0)
+
+  await main.getByRole('button', { name: '2.0', exact: true }).click()
+  await expect(preview).toHaveAttribute('data-preview-speed', '2x')
+  await main.getByRole('group', { name: 'Maximum playback speed', exact: true }).getByRole('button', { name: '1.5x', exact: true }).click()
+  await expect(preview).toHaveAttribute('data-preview-speed', '1.5x')
+
+  await main.getByRole('checkbox', { name: 'Always show captions', exact: true }).check()
+  await main.getByLabel('Preferred subtitle language', { exact: true }).selectOption('ja')
+  await expect(preview).toHaveAttribute('data-preview-captions-state', 'on')
+  await expect(preview.locator('[data-preview-caption-cue]')).toHaveAttribute('data-preview-caption-lang', 'ja')
+  await main.getByLabel('Add skipped video language', { exact: true }).selectOption('en')
+  await expect(preview).toHaveAttribute('data-preview-captions-state', 'skipped')
+  await expect(preview.locator('[data-preview-caption-cue]')).toHaveCount(0)
+
+  // 4. Lower disclosure sections collapse cleanly while showing accurate current selection summaries.
+  for (const key of ['options', 'speed', 'captions'] as const) {
+    const details = main.locator(`[data-playback-section="${key}"]`)
+    await details.locator('> summary').click()
+    await expect(details).not.toHaveAttribute('open', '')
+    await expect(details.locator(`[data-playback-summary="${key}"]`)).toBeVisible()
+  }
+  await expect(main.locator('[data-playback-summary="options"]')).toHaveText('Stable Volume')
+  await expect(main.locator('[data-playback-summary="speed"]')).toHaveText('1.50x · Max 1.5x')
+  await expect(main.locator('[data-playback-summary="captions"]')).toHaveText('Always on · Japanese (ja) · Skip 1')
+
+  // 5. Preview fullscreen suppresses ambient glow/bars and fills the preview viewport.
+  const fsToggle = preview.locator('[data-preview-fullscreen-toggle]')
+  await fsToggle.click()
+  await expect(preview).toHaveAttribute('data-preview-fullscreen', 'true')
+  await expect(preview.locator('[data-ambient-preview-glow]')).toHaveAttribute('data-active', 'false')
+  await expect(preview.locator('[data-ambient-preview-bars]')).toHaveAttribute('data-active', 'false')
+  await expect(preview.locator('.mini-header')).toBeHidden()
+  await fsToggle.click()
+  await expect(preview).toHaveAttribute('data-preview-fullscreen', 'false')
+  await expect(preview.locator('[data-ambient-preview-glow]')).toHaveAttribute('data-active', 'true')
+
+  // 6. Short viewport keeps sticky preview inside viewport bounds without clipping; mobile width stacks with zero overflow.
+  await page.setViewportSize({ width: 1280, height: 520 })
+  await main.locator('[data-setting-target="ambient-fill-mode"]').scrollIntoViewIfNeeded()
+  const shortBox = (await preview.boundingBox())!
+  expect(shortBox.y).toBeGreaterThanOrEqual(0)
+  expect(shortBox.y + shortBox.height).toBeLessThanOrEqual(520)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  const mobileBox = (await preview.boundingBox())!
+  expect(mobileBox.x).toBeGreaterThanOrEqual(0)
+  expect(mobileBox.x + mobileBox.width).toBeLessThanOrEqual(390)
 })
 
 test('applies generous Shorts spread, rail layering, sides, top-bottom, vivid filter, and full-page fixed glow live', async ({ page, browserName }) => {

@@ -126,7 +126,7 @@ test('ambient glow fills video bars in theater mode, glows outside the frame, av
 
   await page.goto('/settings')
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Playback and performance', exact: true }).click()
-  const settingsToggle = page.getByRole('checkbox', { name: 'Ambient mode', exact: true })
+  const settingsToggle = page.getByRole('checkbox', { name: 'Enable ambient glow', exact: true })
   await expect(settingsToggle).not.toBeChecked()
   await settingsToggle.check()
   await expect(settingsToggle).toBeChecked()

@@ -381,10 +381,10 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   // Playback and performance
   {
     id: 'playback-quality',
-    label: 'Quality',
+    label: 'Default quality',
     section: 'playback',
-    breadcrumb: 'Playback and performance > Quality',
-    keywords: ['quality', 'resolution', '1080p', '1440p', '2160p', '4k', '720p', 'hd', 'auto', 'video'],
+    breadcrumb: 'Playback and performance > Default quality',
+    keywords: ['quality', 'default quality', 'resolution', '1080p', '1440p', '2160p', '4k', '720p', 'hd', 'auto', 'video'],
     targetSelector: '[data-setting-target="quality-choices"] button',
   },
   {
@@ -397,10 +397,10 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   },
   {
     id: 'ambient-mode',
-    label: 'Ambient mode',
+    label: 'Enable ambient glow',
     section: 'playback',
     breadcrumb: 'Playback and performance > Ambient mode',
-    keywords: ['ambient', 'glow', 'cinematic lighting', 'backlight', 'lighting'],
+    keywords: ['ambient', 'ambient mode', 'glow', 'cinematic lighting', 'backlight', 'lighting'],
     targetSelector: '[data-setting-target="ambient-mode"]',
   },
   {

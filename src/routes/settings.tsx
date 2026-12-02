@@ -5,7 +5,7 @@ import type { SettingsSearchItem } from './settings-search'
 import type { CustomizationTabId, SettingsSectionId } from './settings-sections'
 
 import { css } from '@emotion/react'
-import { Search, X } from 'lucide-react'
+import { ChevronDown, Search, X } from 'lucide-react'
 import { createPortal } from 'preact/compat'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Link, useLocation, useSearch } from 'wouter'
@@ -40,6 +40,7 @@ import { SPONSORBLOCK_URL } from '../player/sponsorblock'
 import Keycaps from '../navigation/keycaps'
 import { GLOBAL_SHORTCUTS } from '../navigation/spatial'
 import { getFullscreenElement } from '../player/fullscreen'
+import { summarizeCaptions, summarizePlaybackOptions, summarizePlaybackSpeed } from '../player/playback-preview'
 import { MAX_RATE_OPTIONS } from '../player/rates'
 import { ShortcutsDialog } from '../player/shortcuts'
 import { THEATER_MODES } from '../player/theater'
@@ -440,6 +441,7 @@ const page = css`
     color: var(--text-primary);
     font-family: inherit;
     font-size: 1.35rem;
+    max-width: 100%;
   }
 
   .lang-input {
@@ -504,7 +506,7 @@ const page = css`
   }
 
   .spread-slider {
-    width: 14rem;
+    width: min(16rem, 100%);
     accent-color: var(--accent);
     cursor: pointer;
   }
@@ -514,6 +516,252 @@ const page = css`
     font-size: 1.35rem;
     font-variant-numeric: tabular-nums;
     color: var(--text-primary);
+  }
+
+  .playback-page {
+    display: flex;
+    flex-direction: column;
+    gap: 2rem;
+    padding-top: 1.8rem;
+    container-type: inline-size;
+  }
+
+  .playback-quick-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.4rem;
+    padding-bottom: 1.8rem;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .playback-quick-group {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+  }
+
+  .playback-quick-group > legend.group-label {
+    padding: 0;
+  }
+
+  .playback-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2rem;
+    align-items: start;
+  }
+
+  .playback-controls-col {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .playback-preview-rail {
+    min-width: 0;
+    order: -1;
+  }
+
+  @container (min-width: 640px) {
+    .playback-quick-bar {
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+      gap: 1.6rem 2.4rem;
+    }
+
+    .playback-workspace {
+      grid-template-columns: minmax(0, 1.05fr) minmax(28rem, 0.95fr);
+      gap: 2.2rem;
+    }
+
+    .playback-controls-col {
+      grid-column: 1;
+      grid-row: 1;
+    }
+
+    .playback-preview-rail {
+      grid-column: 2;
+      grid-row: 1;
+      order: 0;
+      position: sticky;
+      top: calc(var(--header-bottom, 5.6rem) + 1.6rem);
+      max-height: calc(100vh - var(--header-bottom, 5.6rem) - 2.4rem);
+      overflow-y: auto;
+    }
+  }
+
+  .playback-ambient-section {
+    display: flex;
+    flex-direction: column;
+    gap: 1.4rem;
+    padding-bottom: 2rem;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .playback-ambient-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.2rem;
+    flex-wrap: wrap;
+  }
+
+  .ambient-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 1rem;
+    min-height: 3.4rem;
+    font-size: 1.4rem;
+    font-weight: 500;
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+
+  .ambient-switch-input {
+    position: relative;
+    appearance: none;
+    flex: none;
+    width: 4rem;
+    height: 2.2rem;
+    border-radius: 999px;
+    background: var(--border-strong);
+    transition: background 0.15s ease;
+    cursor: pointer;
+  }
+
+  .ambient-switch-input::after {
+    content: '';
+    position: absolute;
+    top: 0.3rem;
+    left: 0.3rem;
+    width: 1.6rem;
+    height: 1.6rem;
+    border-radius: 50%;
+    background: #ffffff;
+    transition: transform 0.15s ease;
+  }
+
+  .ambient-switch-input:checked {
+    background: var(--accent);
+  }
+
+  .ambient-switch-input:checked::after {
+    transform: translateX(1.8rem);
+  }
+
+  .ambient-switch-input:focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: 2px;
+  }
+
+  .ambient-options-fieldset {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1.4rem;
+    transition: opacity 0.15s ease;
+  }
+
+  .ambient-options-fieldset:disabled {
+    opacity: 0.52;
+  }
+
+  .ambient-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+    min-width: 0;
+  }
+
+  .ambient-field-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .playback-disclosure {
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .playback-disclosure > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.2rem;
+    min-height: 4.8rem;
+    padding: 0.8rem 0;
+    list-style: none;
+    font-size: 1.45rem;
+    font-weight: 500;
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+
+  .playback-disclosure > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .playback-disclosure > summary:focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: 2px;
+    border-radius: 0.4rem;
+  }
+
+  .playback-summary-end {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.8rem;
+    min-width: 0;
+    color: var(--text-secondary);
+    font-size: 1.25rem;
+    font-weight: 400;
+    text-align: right;
+  }
+
+  .playback-summary-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 24rem;
+  }
+
+  .playback-disclosure-chevron {
+    flex: none;
+    transition: transform 0.15s ease;
+  }
+
+  .playback-disclosure[open] .playback-disclosure-chevron {
+    transform: rotate(180deg);
+  }
+
+  .playback-disclosure-body {
+    display: flex;
+    flex-direction: column;
+    gap: 1.2rem;
+    padding: 0.4rem 0 2rem;
+  }
+
+  @media (pointer: coarse) {
+    .choice,
+    .action-pill,
+    .ambient-switch,
+    .playback-disclosure > summary {
+      min-height: 4.4rem;
+    }
+
+    .select,
+    .lang-input {
+      height: 4.4rem;
+      font-size: 1.6rem;
+    }
   }
 
   .search-results {
@@ -1447,74 +1695,76 @@ export const SettingsPage = () => {
                     </div>
                   </div>
                 )
-                : activeSection === 'playback'
-                  ? (
-                    <>
-                      <div className='setting-row'>
-                        <h3 className='group-label'>Quality</h3>
-                        <div className='group-controls'>
-                          <div className='choices' data-setting-target='quality-choices'>
-                            {QUALITIES.map(quality => (
-                              <button
-                                type='button'
-                                key={String(quality.value)}
-                                className={settings.quality === quality.value ? 'choice active' : 'choice'}
-                                aria-pressed={settings.quality === quality.value}
-                                onClick={() => set({ quality: quality.value })}
-                              >
-                                {quality.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className='setting-row'>
-                        <h3 className='group-label'>Theater mode</h3>
-                        <div className='group-controls'>
-                          <div className='choices' role='group' aria-label='Theater mode' data-setting-target='theater-choices'>
-                            {THEATER_MODES.map(mode => {
-                              const active = settings.theater === mode.value
-                              return (
+                  : activeSection === 'playback'
+                    ? (
+                      <div className='playback-page'>
+                        <div className='playback-quick-bar'>
+                          <div className='playback-quick-group'>
+                            <h3 className='group-label'>Default quality</h3>
+                            <div className='choices' role='group' aria-label='Default quality' data-setting-target='quality-choices'>
+                              {QUALITIES.map(quality => (
                                 <button
                                   type='button'
-                                  key={mode.value}
-                                  className={active ? 'choice active' : 'choice'}
-                                  aria-pressed={active}
-                                  onClick={() => set({ theater: mode.value })}
+                                  key={String(quality.value)}
+                                  className={settings.quality === quality.value ? 'choice active' : 'choice'}
+                                  aria-pressed={settings.quality === quality.value}
+                                  onClick={() => set({ quality: quality.value })}
                                 >
-                                  {mode.label}
+                                  {quality.label}
                                 </button>
-                              )
-                            })}
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className='playback-quick-group'>
+                            <h3 className='group-label'>Theater mode</h3>
+                            <div className='choices' role='group' aria-label='Theater mode' data-setting-target='theater-choices'>
+                              {THEATER_MODES.map(mode => {
+                                const active = settings.theater === mode.value
+                                return (
+                                  <button
+                                    type='button'
+                                    key={mode.value}
+                                    className={active ? 'choice active' : 'choice'}
+                                    aria-pressed={active}
+                                    onClick={() => set({ theater: mode.value })}
+                                  >
+                                    {mode.label}
+                                  </button>
+                                )
+                              })}
+                            </div>
                           </div>
                         </div>
-                      </div>
 
-                      <div className='setting-row'>
-                        <h3 className='group-label'>Ambient mode</h3>
-                        <div className='group-controls'>
-                          <CheckboxRow
-                            label='Ambient mode'
-                            targetId='ambient-mode'
-                            checked={settings.ambientMode}
-                            onChange={() => set({ ambientMode: !settings.ambientMode })}
-                          />
-                          {settings.ambientMode
-                            ? (
-                              <>
-                                <AmbientPreview
-                                  area={settings.ambientArea}
-                                  spread={settings.ambientSpread}
-                                  fillMode={settings.ambientFillMode}
-                                />
-                                <div className='row'>
-                                  <div>
-                                    <div className='row-label'>Ambient area</div>
+                        <div className='playback-workspace'>
+                          <div className='playback-controls-col'>
+                            <section className='playback-ambient-section' aria-labelledby='playback-ambient-heading'>
+                              <div className='playback-ambient-head'>
+                                <h3 id='playback-ambient-heading' className='group-label'>Ambient mode</h3>
+                                <label className='ambient-switch'>
+                                  <input
+                                    type='checkbox'
+                                    className='ambient-switch-input'
+                                    data-setting-target='ambient-mode'
+                                    checked={settings.ambientMode}
+                                    onChange={() => set({ ambientMode: !settings.ambientMode })}
+                                  />
+                                  <span>Enable ambient glow</span>
+                                </label>
+                              </div>
+
+                              <fieldset className='ambient-options-fieldset' disabled={!settings.ambientMode}>
+                                {!settings.ambientMode
+                                  ? (
                                     <p className='sub-note'>
-                                      {AMBIENT_AREA_OPTIONS.find(option => option.value === settings.ambientArea)?.description}
+                                      Turn on Enable ambient glow to adjust area, spread, and filling mode.
                                     </p>
-                                  </div>
+                                  )
+                                  : undefined}
+
+                                <div className='ambient-field'>
+                                  <div className='row-label'>Ambient area</div>
                                   <div className='choices' role='group' aria-label='Ambient area' data-setting-target='ambient-area'>
                                     {AMBIENT_AREA_OPTIONS.map(option => (
                                       <button
@@ -1529,12 +1779,19 @@ export const SettingsPage = () => {
                                       </button>
                                     ))}
                                   </div>
+                                  <p className='sub-note'>
+                                    {AMBIENT_AREA_OPTIONS.find(option => option.value === settings.ambientArea)?.description}
+                                  </p>
                                 </div>
-                                <div className='row'>
-                                  <div>
-                                    <div className='row-label'>Ambient spread</div>
-                                    <p className='sub-note'>Controls how far ambient colors bleed around the player.</p>
+
+                                <div className='ambient-field'>
+                                  <div className='ambient-field-head'>
+                                    <span className='row-label'>Ambient spread</span>
+                                    <output className='spread-value' data-ambient-spread-value='true'>
+                                      {`${settings.ambientSpread}%`}
+                                    </output>
                                   </div>
+                                  <p className='sub-note'>Controls how far ambient colors bleed around the player.</p>
                                   <div className='inline-fields'>
                                     <input
                                       type='range'
@@ -1549,9 +1806,6 @@ export const SettingsPage = () => {
                                         ambientSpread: Number(event.currentTarget.value),
                                       })}
                                     />
-                                    <span className='spread-value' data-ambient-spread-value='true'>
-                                      {`${settings.ambientSpread}%`}
-                                    </span>
                                     <div className='choices' role='group' aria-label='Ambient spread presets'>
                                       {AMBIENT_SPREAD_PRESETS.map(preset => (
                                         <button
@@ -1567,13 +1821,9 @@ export const SettingsPage = () => {
                                     </div>
                                   </div>
                                 </div>
-                                <div className='row'>
-                                  <div>
-                                    <div className='row-label'>Filling mode</div>
-                                    <p className='sub-note'>
-                                      {AMBIENT_FILL_MODE_OPTIONS.find(option => option.value === settings.ambientFillMode)?.description}
-                                    </p>
-                                  </div>
+
+                                <div className='ambient-field'>
+                                  <div className='row-label'>Filling mode</div>
                                   <div className='choices' role='group' aria-label='Filling mode' data-setting-target='ambient-fill-mode'>
                                     {AMBIENT_FILL_MODE_OPTIONS.map(option => (
                                       <button
@@ -1588,279 +1838,338 @@ export const SettingsPage = () => {
                                       </button>
                                     ))}
                                   </div>
+                                  <p className='sub-note'>
+                                    {AMBIENT_FILL_MODE_OPTIONS.find(option => option.value === settings.ambientFillMode)?.description}
+                                  </p>
                                 </div>
-                              </>
-                            )
-                            : undefined}
-                        </div>
-                      </div>
+                              </fieldset>
+                            </section>
 
-                      <div className='setting-row'>
-                        <h3 className='group-label'>Playback</h3>
-                        <div className='group-controls'>
-                          <CheckboxRow
-                            label='Stable Volume'
-                            targetId='stable-volume'
-                            checked={settings.stableVolume}
-                            onChange={() => set({ stableVolume: !settings.stableVolume })}
-                          />
-                          <CheckboxRow
-                            label='Autoplay'
-                            targetId='autoplay'
-                            checked={settings.autoplay}
-                            onChange={() => set({ autoplay: !settings.autoplay })}
-                          />
-                          <CheckboxRow
-                            label='Close the miniplayer when clicking the FTube logo'
-                            targetId='logo-closes-miniplayer'
-                            checked={settings.logoClosesMiniplayer}
-                            onChange={() => set({ logoClosesMiniplayer: !settings.logoClosesMiniplayer })}
-                          />
-                          <CheckboxRow
-                            label='Annotations'
-                            targetId='annotations'
-                            checked={settings.annotations}
-                            onChange={() => set({ annotations: !settings.annotations })}
-                          />
-                          <CheckboxRow
-                            label='Show dislike counts'
-                            targetId='show-dislikes'
-                            checked={settings.showDislikes}
-                            onChange={() => set({ showDislikes: !settings.showDislikes })}
-                            extra={
-                              <>
-                                {' '}
-                                <span className='credit'>
-                                  Using{' '}
-                                  <a className='link' href='https://returnyoutubedislike.com' target='_blank' rel='noreferrer'>
-                                    Return YouTube Dislike
-                                  </a>
+                            <details className='playback-disclosure' data-playback-section='options' open>
+                              <summary>
+                                <span>Playback options</span>
+                                <span className='playback-summary-end'>
+                                  <span className='playback-summary-text' data-playback-summary='options'>
+                                    {summarizePlaybackOptions(settings)}
+                                  </span>
+                                  <ChevronDown size={16} strokeWidth={1.8} className='playback-disclosure-chevron' aria-hidden='true' />
                                 </span>
-                              </>
-                            }
-                          />
-                          <CheckboxRow
-                            label='Skip sponsors'
-                            targetId='skip-sponsors'
-                            checked={settings.skipSponsors}
-                            onChange={() => set({ skipSponsors: !settings.skipSponsors })}
-                            extra={
-                              <>
-                                {' '}
-                                <span className='credit'>
-                                  Using{' '}
-                                  <a className='link' href={SPONSORBLOCK_URL} target='_blank' rel='noreferrer'>
-                                    SponsorBlock
-                                  </a>
-                                </span>
-                              </>
-                            }
-                          />
-                        </div>
-                      </div>
-
-                      <div className='setting-row'>
-                        <h3 className='group-label'>Speed</h3>
-                        <div className='group-controls'>
-                          <div className='row row-stack-top'>
-                            <div>
-                              <div className='row-label'>Maximum playback speed</div>
-                              <p className='sub-note'>Caps the playback speed slider, presets, and keyboard shortcuts.</p>
-                            </div>
-                            <div className='choices' role='group' aria-label='Maximum playback speed' data-setting-target='max-playback-speed'>
-                              {MAX_RATE_OPTIONS.map(limit => {
-                                const active = settings.maxPlaybackRate === limit
-                                return (
-                                  <button
-                                    key={limit}
-                                    type='button'
-                                    className={active ? 'choice active' : 'choice'}
-                                    aria-pressed={active}
-                                    onClick={() => set({ maxPlaybackRate: limit })}
-                                  >
-                                    {`${limit}x`}
-                                  </button>
-                                )
-                              })}
-                            </div>
-                          </div>
-                          <SpeedPicker
-                            rate={settings.playbackRate}
-                            maxRate={settings.maxPlaybackRate}
-                            onRate={(playbackRate: number) => set({ playbackRate })}
-                          />
-                        </div>
-                      </div>
-
-                      <div className='setting-row'>
-                        <h3 className='group-label'>Subtitles and closed captions</h3>
-                        <div className='group-controls'>
-                          <CheckboxRow
-                            label='Always show captions'
-                            targetId='captions-enabled'
-                            checked={settings.captionsEnabled}
-                            onChange={() => set({ captionsEnabled: !settings.captionsEnabled })}
-                          />
-                          <div className='row'>
-                            <div>
-                              <div className='row-label'>Preferred subtitle language</div>
-                              {!settings.captionsEnabled
-                                ? <p className='sub-note'>Applies once captions are turned on.</p>
-                                : undefined}
-                            </div>
-                            <div className='inline-fields'>
-                              <select
-                                className='select'
-                                data-setting-target='captions-language'
-                                aria-label='Preferred subtitle language'
-                                value={customLangOpen ? '__custom__' : (settings.captionsLanguage ?? '')}
-                                onChange={(event: { currentTarget: HTMLSelectElement }) => {
-                                  const nextValue = event.currentTarget.value
-                                  if (nextValue === '__custom__') {
-                                    setCustomLangDraft(settings.captionsLanguage ?? '')
-                                    setCustomLangOpen(true)
-                                    return
+                              </summary>
+                              <div className='playback-disclosure-body'>
+                                <CheckboxRow
+                                  label='Stable Volume'
+                                  targetId='stable-volume'
+                                  checked={settings.stableVolume}
+                                  onChange={() => set({ stableVolume: !settings.stableVolume })}
+                                />
+                                <CheckboxRow
+                                  label='Autoplay'
+                                  targetId='autoplay'
+                                  checked={settings.autoplay}
+                                  onChange={() => set({ autoplay: !settings.autoplay })}
+                                />
+                                <CheckboxRow
+                                  label='Close the miniplayer when clicking the FTube logo'
+                                  targetId='logo-closes-miniplayer'
+                                  checked={settings.logoClosesMiniplayer}
+                                  onChange={() => set({ logoClosesMiniplayer: !settings.logoClosesMiniplayer })}
+                                />
+                                <CheckboxRow
+                                  label='Annotations'
+                                  targetId='annotations'
+                                  checked={settings.annotations}
+                                  onChange={() => set({ annotations: !settings.annotations })}
+                                />
+                                <CheckboxRow
+                                  label='Show dislike counts'
+                                  targetId='show-dislikes'
+                                  checked={settings.showDislikes}
+                                  onChange={() => set({ showDislikes: !settings.showDislikes })}
+                                  extra={
+                                    <>
+                                      {' '}
+                                      <span className='credit'>
+                                        Using{' '}
+                                        <a className='link' href='https://returnyoutubedislike.com' target='_blank' rel='noreferrer'>
+                                          Return YouTube Dislike
+                                        </a>
+                                      </span>
+                                    </>
                                   }
-                                  setCustomLangOpen(false)
-                                  set({ captionsLanguage: nextValue || undefined })
-                                }}
-                              >
-                                <option value=''>Auto (browser language)</option>
-                                {COMMON_CAPTION_LANGUAGES.map(lang => (
-                                  <option key={lang.code} value={lang.code}>
-                                    {`${lang.label} (${lang.code})`}
-                                  </option>
-                                ))}
-                                {settings.captionsLanguage
-                                  && !COMMON_CAPTION_LANGUAGES.some(lang => lang.code === settings.captionsLanguage)
-                                  ? <option value={settings.captionsLanguage}>{settings.captionsLanguage}</option>
-                                  : undefined}
-                                <option value='__custom__'>Custom code…</option>
-                              </select>
-                              {customLangOpen
-                                ? (
-                                  <>
-                                    <input
-                                      type='text'
-                                      className='lang-input'
-                                      aria-label='Custom preferred subtitle language code'
-                                      placeholder='e.g. pt-BR'
-                                      value={customLangDraft}
-                                      onInput={(event: { currentTarget: HTMLInputElement }) => setCustomLangDraft(event.currentTarget.value)}
-                                    />
-                                    <button
-                                      type='button'
-                                      className='choice'
-                                      onClick={() => {
-                                        const normalized = normalizeLanguageCode(customLangDraft)
-                                        if (!normalized) {
-                                          showToast('Enter a valid language code (for example en or pt-BR)')
+                                />
+                                <CheckboxRow
+                                  label='Skip sponsors'
+                                  targetId='skip-sponsors'
+                                  checked={settings.skipSponsors}
+                                  onChange={() => set({ skipSponsors: !settings.skipSponsors })}
+                                  extra={
+                                    <>
+                                      {' '}
+                                      <span className='credit'>
+                                        Using{' '}
+                                        <a className='link' href={SPONSORBLOCK_URL} target='_blank' rel='noreferrer'>
+                                          SponsorBlock
+                                        </a>
+                                      </span>
+                                    </>
+                                  }
+                                />
+                              </div>
+                            </details>
+
+                            <details className='playback-disclosure' data-playback-section='speed' open>
+                              <summary>
+                                <span>Playback speed</span>
+                                <span className='playback-summary-end'>
+                                  <span className='playback-summary-text' data-playback-summary='speed'>
+                                    {summarizePlaybackSpeed(settings.playbackRate, settings.maxPlaybackRate)}
+                                  </span>
+                                  <ChevronDown size={16} strokeWidth={1.8} className='playback-disclosure-chevron' aria-hidden='true' />
+                                </span>
+                              </summary>
+                              <div className='playback-disclosure-body'>
+                                <div className='row row-stack-top'>
+                                  <div>
+                                    <div className='row-label'>Maximum playback speed</div>
+                                    <p className='sub-note'>Caps the playback speed slider, presets, and keyboard shortcuts.</p>
+                                  </div>
+                                  <div className='choices' role='group' aria-label='Maximum playback speed' data-setting-target='max-playback-speed'>
+                                    {MAX_RATE_OPTIONS.map(limit => {
+                                      const active = settings.maxPlaybackRate === limit
+                                      return (
+                                        <button
+                                          key={limit}
+                                          type='button'
+                                          className={active ? 'choice active' : 'choice'}
+                                          aria-pressed={active}
+                                          onClick={() => set({ maxPlaybackRate: limit })}
+                                        >
+                                          {`${limit}x`}
+                                        </button>
+                                      )
+                                    })}
+                                  </div>
+                                </div>
+                                <SpeedPicker
+                                  rate={settings.playbackRate}
+                                  maxRate={settings.maxPlaybackRate}
+                                  onRate={(playbackRate: number) => set({ playbackRate })}
+                                />
+                              </div>
+                            </details>
+
+                            <details className='playback-disclosure' data-playback-section='captions' open>
+                              <summary>
+                                <span>Subtitles and closed captions</span>
+                                <span className='playback-summary-end'>
+                                  <span className='playback-summary-text' data-playback-summary='captions'>
+                                    {summarizeCaptions(settings)}
+                                  </span>
+                                  <ChevronDown size={16} strokeWidth={1.8} className='playback-disclosure-chevron' aria-hidden='true' />
+                                </span>
+                              </summary>
+                              <div className='playback-disclosure-body'>
+                                <CheckboxRow
+                                  label='Always show captions'
+                                  targetId='captions-enabled'
+                                  checked={settings.captionsEnabled}
+                                  onChange={() => set({ captionsEnabled: !settings.captionsEnabled })}
+                                />
+                                <div className='row'>
+                                  <div>
+                                    <div className='row-label'>Preferred subtitle language</div>
+                                    {!settings.captionsEnabled
+                                      ? <p className='sub-note'>Applies once captions are turned on.</p>
+                                      : undefined}
+                                  </div>
+                                  <div className='inline-fields'>
+                                    <select
+                                      className='select'
+                                      data-setting-target='captions-language'
+                                      aria-label='Preferred subtitle language'
+                                      value={customLangOpen ? '__custom__' : (settings.captionsLanguage ?? '')}
+                                      onChange={(event: { currentTarget: HTMLSelectElement }) => {
+                                        const nextValue = event.currentTarget.value
+                                        if (nextValue === '__custom__') {
+                                          setCustomLangDraft(settings.captionsLanguage ?? '')
+                                          setCustomLangOpen(true)
                                           return
                                         }
-                                        set({ captionsLanguage: normalized })
                                         setCustomLangOpen(false)
+                                        set({ captionsLanguage: nextValue || undefined })
                                       }}
                                     >
-                                      Apply
-                                    </button>
-                                    <button
-                                      type='button'
-                                      className='choice'
-                                      onClick={() => setCustomLangOpen(false)}
+                                      <option value=''>Auto (browser language)</option>
+                                      {COMMON_CAPTION_LANGUAGES.map(lang => (
+                                        <option key={lang.code} value={lang.code}>
+                                          {`${lang.label} (${lang.code})`}
+                                        </option>
+                                      ))}
+                                      {settings.captionsLanguage
+                                        && !COMMON_CAPTION_LANGUAGES.some(lang => lang.code === settings.captionsLanguage)
+                                        ? <option value={settings.captionsLanguage}>{settings.captionsLanguage}</option>
+                                        : undefined}
+                                      <option value='__custom__'>Custom code…</option>
+                                    </select>
+                                    {customLangOpen
+                                      ? (
+                                        <>
+                                          <input
+                                            type='text'
+                                            className='lang-input'
+                                            aria-label='Custom preferred subtitle language code'
+                                            placeholder='e.g. pt-BR'
+                                            value={customLangDraft}
+                                            onInput={(event: { currentTarget: HTMLInputElement }) => setCustomLangDraft(event.currentTarget.value)}
+                                          />
+                                          <button
+                                            type='button'
+                                            className='choice'
+                                            onClick={() => {
+                                              const normalized = normalizeLanguageCode(customLangDraft)
+                                              if (!normalized) {
+                                                showToast('Enter a valid language code (for example en or pt-BR)')
+                                                return
+                                              }
+                                              set({ captionsLanguage: normalized })
+                                              setCustomLangOpen(false)
+                                            }}
+                                          >
+                                            Apply
+                                          </button>
+                                          <button
+                                            type='button'
+                                            className='choice'
+                                            onClick={() => setCustomLangOpen(false)}
+                                          >
+                                            Cancel
+                                          </button>
+                                        </>
+                                      )
+                                      : undefined}
+                                  </div>
+                                </div>
+                                <div className='row row-stack-top'>
+                                  <div>
+                                    <div className='row-label' id='captions-skip-languages-label'>Skip automatic captions for these languages</div>
+                                    <p className='sub-note' id='captions-skip-languages-note'>
+                                      Skip automatic captions when the video speaks one of these languages. You can still turn captions on manually.
+                                    </p>
+                                  </div>
+                                  <div className='skip-lang-controls'>
+                                    <select
+                                      className='select'
+                                      data-setting-target='captions-skip-languages'
+                                      aria-label='Add skipped video language'
+                                      aria-describedby='captions-skip-languages-note'
+                                      value=''
+                                      onChange={(event: { currentTarget: HTMLSelectElement }) => {
+                                        const nextCode = event.currentTarget.value
+                                        if (!nextCode) return
+                                        set({ captionsSkipLanguages: [...settings.captionsSkipLanguages, nextCode] })
+                                      }}
                                     >
-                                      Cancel
-                                    </button>
-                                  </>
-                                )
-                                : undefined}
-                            </div>
-                          </div>
-                          <div className='row row-stack-top'>
-                            <div>
-                              <div className='row-label' id='captions-skip-languages-label'>Skip automatic captions for these languages</div>
-                              <p className='sub-note' id='captions-skip-languages-note'>
-                                Skip automatic captions when the video speaks one of these languages. You can still turn captions on manually.
-                              </p>
-                            </div>
-                            <div className='skip-lang-controls'>
-                              <select
-                                className='select'
-                                data-setting-target='captions-skip-languages'
-                                aria-label='Add skipped video language'
-                                aria-describedby='captions-skip-languages-note'
-                                value=''
-                                onChange={(event: { currentTarget: HTMLSelectElement }) => {
-                                  const nextCode = event.currentTarget.value
-                                  if (!nextCode) return
-                                  set({ captionsSkipLanguages: [...settings.captionsSkipLanguages, nextCode] })
-                                }}
-                              >
-                                <option value=''>Add language…</option>
-                                {COMMON_CAPTION_LANGUAGES
-                                  .filter(lang => !settings.captionsSkipLanguages.some(entry => entry.toLowerCase() === lang.code.toLowerCase()))
-                                  .map(lang => (
-                                    <option key={lang.code} value={lang.code}>
-                                      {`${lang.label} (${lang.code})`}
-                                    </option>
-                                  ))}
-                              </select>
-                              <div className='skip-lang-custom'>
-                                <input
-                                  type='text'
-                                  className='lang-input'
-                                  aria-label='Custom skipped video language code'
-                                  aria-describedby='captions-skip-languages-note'
-                                  placeholder='e.g. pt-BR'
-                                  value={skipLangDraft}
-                                  onInput={(event: { currentTarget: HTMLInputElement }) => setSkipLangDraft(event.currentTarget.value)}
-                                />
-                                <button
-                                  type='button'
-                                  className='choice'
-                                  onClick={() => {
-                                    const normalized = normalizeLanguageCode(skipLangDraft)
-                                    if (!normalized) {
-                                      showToast('Enter a valid language code (for example en or pt-BR)')
-                                      return
-                                    }
-                                    set({ captionsSkipLanguages: [...settings.captionsSkipLanguages, normalized] })
-                                    setSkipLangDraft('')
-                                  }}
-                                >
-                                  Add
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                          {settings.captionsSkipLanguages.length > 0
-                            ? (
-                              <div className='lang-chips' role='list' aria-label='Skipped video languages'>
-                                {settings.captionsSkipLanguages.map(code => {
-                                  const known = COMMON_CAPTION_LANGUAGES.find(lang => lang.code.toLowerCase() === code.toLowerCase())
-                                  const display = known ? `${known.label} (${code})` : code
-                                  return (
-                                    <button
-                                      key={code}
-                                      type='button'
-                                      className='lang-chip'
-                                      aria-label={`Remove ${display} from skipped subtitle languages`}
-                                      onClick={() => set({
-                                        captionsSkipLanguages: settings.captionsSkipLanguages.filter(entry => entry !== code),
+                                      <option value=''>Add language…</option>
+                                      {COMMON_CAPTION_LANGUAGES
+                                        .filter(lang => !settings.captionsSkipLanguages.some(entry => entry.toLowerCase() === lang.code.toLowerCase()))
+                                        .map(lang => (
+                                          <option key={lang.code} value={lang.code}>
+                                            {`${lang.label} (${lang.code})`}
+                                          </option>
+                                        ))}
+                                    </select>
+                                    <div className='skip-lang-custom'>
+                                      <input
+                                        type='text'
+                                        className='lang-input'
+                                        aria-label='Custom skipped video language code'
+                                        aria-describedby='captions-skip-languages-note'
+                                        placeholder='e.g. pt-BR'
+                                        value={skipLangDraft}
+                                        onInput={(event: { currentTarget: HTMLInputElement }) => setSkipLangDraft(event.currentTarget.value)}
+                                      />
+                                      <button
+                                        type='button'
+                                        className='choice'
+                                        onClick={() => {
+                                          const normalized = normalizeLanguageCode(skipLangDraft)
+                                          if (!normalized) {
+                                            showToast('Enter a valid language code (for example en or pt-BR)')
+                                            return
+                                          }
+                                          set({ captionsSkipLanguages: [...settings.captionsSkipLanguages, normalized] })
+                                          setSkipLangDraft('')
+                                        }}
+                                      >
+                                        Add
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                                {settings.captionsSkipLanguages.length > 0
+                                  ? (
+                                    <div className='lang-chips' role='list' aria-label='Skipped video languages'>
+                                      {settings.captionsSkipLanguages.map(code => {
+                                        const known = COMMON_CAPTION_LANGUAGES.find(lang => lang.code.toLowerCase() === code.toLowerCase())
+                                        const display = known ? `${known.label} (${code})` : code
+                                        return (
+                                          <button
+                                            key={code}
+                                            type='button'
+                                            className='lang-chip'
+                                            aria-label={`Remove ${display} from skipped subtitle languages`}
+                                            onClick={() => set({
+                                              captionsSkipLanguages: settings.captionsSkipLanguages.filter(entry => entry !== code),
+                                            })}
+                                          >
+                                            <span>{display}</span>
+                                            <span aria-hidden='true'>×</span>
+                                          </button>
+                                        )
                                       })}
-                                    >
-                                      <span>{display}</span>
-                                      <span aria-hidden='true'>×</span>
-                                    </button>
+                                    </div>
                                   )
-                                })}
+                                  : undefined}
                               </div>
-                            )
-                            : undefined}
+                            </details>
+                          </div>
+
+                          <aside className='playback-preview-rail' aria-label='Playback live preview'>
+                            <AmbientPreview
+                              ambientMode={settings.ambientMode}
+                              area={settings.ambientArea}
+                              spread={settings.ambientSpread}
+                              fillMode={settings.ambientFillMode}
+                              theater={settings.theater}
+                              quality={settings.quality}
+                              autoplay={settings.autoplay}
+                              stableVolume={settings.stableVolume}
+                              annotations={settings.annotations}
+                              showDislikes={settings.showDislikes}
+                              skipSponsors={settings.skipSponsors}
+                              sponsorColor={settings.sponsorColor}
+                              logoClosesMiniplayer={settings.logoClosesMiniplayer}
+                              playbackRate={settings.playbackRate}
+                              maxPlaybackRate={settings.maxPlaybackRate}
+                              captionsEnabled={settings.captionsEnabled}
+                              captionsLanguage={settings.captionsLanguage}
+                              captionsSkipLanguages={settings.captionsSkipLanguages}
+                              captionLook={{
+                                captionFont: settings.captionFont,
+                                captionColor: settings.captionColor,
+                                captionSize: settings.captionSize,
+                                captionBackground: settings.captionBackground,
+                                captionBackgroundOpacity: settings.captionBackgroundOpacity,
+                                captionEdge: settings.captionEdge,
+                                captionOpacity: settings.captionOpacity,
+                              }}
+                              seekHandle={settings.seekHandle}
+                            />
+                          </aside>
                         </div>
                       </div>
-                    </>
-                  )
-                  : activeSection === 'privacy'
+                    )
+                    : activeSection === 'privacy'
                     ? (
                       <>
                         <div className='setting-row'>
