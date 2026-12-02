@@ -14,6 +14,7 @@ import { seekTo } from '../player/seek'
 import { cardHoverStyle, useCardHoverTint } from './card-hover-tint'
 import { ChapterCards } from './chapters'
 import { descriptionHoverDetails, descriptionMeta, videoDetailsOf } from './format'
+import { PAGE_BACKDROP_CARD_BG } from './page-backdrop'
 import { Rail } from './rail'
 import { hashtagHrefFor, RichText } from './rich-text'
 import { Thumbnail } from './thumbnail'
@@ -38,6 +39,12 @@ const style = css`
   line-height: 2rem;
   color: var(--text-primary);
   transition: background 0.15s ease;
+
+  html[data-page-backdrop='true'] & {
+    background: ${PAGE_BACKDROP_CARD_BG};
+    border: 1px solid var(--border-subtle);
+    backdrop-filter: blur(8px);
+  }
 
   &.collapsed {
     cursor: pointer;

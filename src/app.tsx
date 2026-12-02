@@ -10,6 +10,7 @@ import { safeDecode } from './components/format'
 import Guide from './components/guide'
 import Header from './components/header'
 import { lazyRoute } from './components/lazy-route'
+import { PageBackdrop } from './components/page-backdrop'
 import PartyChat from './components/party-chat'
 import PartyChatOverlay from './components/party-chat-overlay'
 import PartySync from './components/party-sync'
@@ -24,6 +25,8 @@ import HomePage from './routes/home'
 import NotFound from './routes/not-found'
 import { useFullPageAmbientActive } from './player/ambient-glow'
 import { getSettings, updateSettings, useSetting } from './settings'
+import { isPageBackgroundActive, pageBackgroundScopeForPath } from './theme/background'
+import { useBackgroundImage } from './theme/background-storage'
 
 // HomePage is deliberately static while every other route is lazy: routing the landing page through Suspense would put a chunk fetch in front of the very first paint, the one navigation with no previous page to keep showing
 const ChannelPage = lazyRoute(() => import('./routes/channel'))
@@ -53,6 +56,8 @@ const SignInPage = lazyRoute(() => import('./routes/signin'))
 const WatchPage = lazyRoute(() => import('./routes/watch'))
 
 const style = css`
+  position: relative;
+  isolation: isolate;
   min-height: calc(100vh - var(--fkn-inset-top, 0px));
 
   .content {
@@ -203,6 +208,19 @@ const MainApp = () => {
   const fullPageAmbient = useFullPageAmbientActive()
   const isShorts = !hideShorts && (location === '/shorts' || location.startsWith('/shorts/'))
   const guideTransparent = Boolean(guideVariant && isShorts && fullPageAmbient)
+  const pageBackground = useSetting('pageBackground')
+  const bgScope = pageBackgroundScopeForPath(location)
+  const bgImage = useBackgroundImage(pageBackground.kind === 'image' ? pageBackground.imageId : undefined)
+  const backdropActive = isPageBackgroundActive(pageBackground, bgScope, bgImage.status)
+
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    if (backdropActive) root.dataset.pageBackdrop = 'true'
+    else delete root.dataset.pageBackdrop
+    return () => {
+      delete root.dataset.pageBackdrop
+    }
+  }, [backdropActive])
 
   useEffect(() => {
     history.scrollRestoration = 'manual'
@@ -245,7 +263,13 @@ const MainApp = () => {
   }, [])
 
   return (
-    <div css={style}>
+    <div css={style} data-page-backdrop={backdropActive ? 'true' : undefined}>
+      <PageBackdrop
+        background={pageBackground}
+        scope={bgScope}
+        imageUrl={bgImage.url}
+        imageStatus={bgImage.status}
+      />
       <Header onMenu={onMenu} onSkip={onSkip} />
       <div className='content'>
         {guideVariant ? <Guide variant={guideVariant} transparent={guideTransparent} /> : undefined}

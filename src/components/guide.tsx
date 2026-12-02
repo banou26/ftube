@@ -25,6 +25,7 @@ import {
 } from '../subscriptions/seen'
 import { APP_VERSION } from '../version'
 import { Logo } from './header'
+import { PAGE_BACKDROP_GUIDE_BG } from './page-backdrop'
 import { LIKED_VIDEOS_ID, playlistHrefFor, WATCH_LATER_ID } from './playlist'
 
 const GUIDE_SUBSCRIPTIONS_QUERY = gql(`
@@ -661,6 +662,11 @@ const expandedStyle = css`
   transition: background 0.2s ease;
   z-index: var(--z-guide);
 
+  html[data-page-backdrop='true'] &:not(.transparent) {
+    background: ${PAGE_BACKDROP_GUIDE_BG};
+    backdrop-filter: blur(10px);
+  }
+
   &.transparent {
     background: transparent;
   }
@@ -696,6 +702,11 @@ const miniStyle = css`
   background: var(--bg-base);
   transition: background 0.2s ease;
   z-index: var(--z-guide);
+
+  html[data-page-backdrop='true'] &:not(.transparent) {
+    background: ${PAGE_BACKDROP_GUIDE_BG};
+    backdrop-filter: blur(10px);
+  }
 
   &.transparent {
     background: transparent;

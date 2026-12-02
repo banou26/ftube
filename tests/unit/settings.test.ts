@@ -438,6 +438,71 @@ describe('custom appearance settings', () => {
     expect(reset.appIconChosen).toBeUndefined()
     expect(updateSettings({ customThemeColor: '#10b981' }).appIcon).toBe('theme')
   })
+
+  it('resetPageBackground and resetCustomAppearance reset independently', async () => {
+    const written: string[] = []
+    vi.resetModules()
+    vi.stubGlobal('localStorage', {
+      getItem: () => JSON.stringify({
+        theme: 'light',
+        themeChosen: true,
+        customThemeColor: '#2563eb',
+        seekHandle: { kind: 'emoji', value: '🚀' },
+        appIcon: 'theme',
+        appIconChosen: true,
+        pageBackground: {
+          kind: 'gradient',
+          gradientFrom: '#112233',
+          gradientTo: '#445566',
+          gradientAngle: 200,
+          dimmer: 25,
+          applyToBrowsing: true,
+          applyToWatch: true,
+        },
+      }),
+      setItem: (_key: string, value: string) => written.push(value),
+    })
+
+    const { getSettings, resetCustomAppearance, resetPageBackground } = await import('../../src/settings')
+    const afterBgReset = resetPageBackground()
+    expect(afterBgReset.pageBackground.kind).toBe('default')
+    expect(afterBgReset.pageBackground.applyToBrowsing).toBe(true)
+    expect(afterBgReset.pageBackground.applyToWatch).toBe(false)
+    expect(afterBgReset.customThemeColor).toBe('#2563eb')
+    expect(afterBgReset.seekHandle).toEqual({ kind: 'emoji', value: '🚀' })
+    expect(afterBgReset.appIcon).toBe('theme')
+
+    const { updateSettings } = await import('../../src/settings')
+    updateSettings({
+      customThemeColor: '#10b981',
+      seekHandle: { kind: 'icon', value: 'Star' },
+      appIcon: 'dark',
+      pageBackground: {
+        kind: 'solid',
+        solidColor: '#123456',
+        gradientFrom: '#1e3a5f',
+        gradientTo: '#4c1d4f',
+        gradientAngle: 135,
+        imagePosX: 50,
+        imagePosY: 50,
+        dimmer: 30,
+        applyToBrowsing: true,
+        applyToWatch: true,
+      },
+    })
+    const afterAppearanceReset = resetCustomAppearance()
+    expect(afterAppearanceReset.customThemeColor).toBeUndefined()
+    expect(afterAppearanceReset.seekHandle).toEqual({ kind: 'default' })
+    expect(afterAppearanceReset.appIcon).toBe('default')
+    expect(afterAppearanceReset.pageBackground).toMatchObject({
+      kind: 'solid',
+      solidColor: '#123456',
+      dimmer: 30,
+      applyToWatch: true,
+    })
+    expect(getSettings().pageBackground.kind).toBe('solid')
+    expect(JSON.parse(written.at(-1)!).pageBackground.solidColor).toBe('#123456')
+  })
 })
 
 describe('the Theater mode setting', () => {

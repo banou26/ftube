@@ -12,6 +12,7 @@ import { isDismissedVideo, useDismissed } from '../components/dismissed-videos'
 import { FeedSettingsPanel } from '../components/feed-settings-panel'
 import { FeedFilterChips, FeedViewButtons } from '../components/feed-view-controls'
 import { focusHeaderSearch } from '../components/mobile-search'
+import { PAGE_BACKDROP_CHROME_BG, PAGE_BACKDROP_GUIDE_BG } from '../components/page-backdrop'
 import { FeedSentinel, useInfiniteFeed } from '../components/use-infinite-feed'
 import { ShortsShelf } from '../components/shorts-shelf'
 import { VideoGrid } from '../components/video-grid'
@@ -175,6 +176,23 @@ const style = css`
 
   .rail-arrow:hover .circle {
     background: var(--bg-hover);
+  }
+
+  html[data-page-backdrop='true'] & .rail {
+    background: ${PAGE_BACKDROP_GUIDE_BG};
+    backdrop-filter: blur(10px);
+    border-radius: 0.8rem;
+    padding-inline: 0.8rem;
+  }
+
+  html[data-page-backdrop='true'] & .rail-arrow.start,
+  html[data-page-backdrop='true'] & .rail-arrow.end {
+    background: transparent;
+  }
+
+  html[data-page-backdrop='true'] & .rail-arrow .circle {
+    background: ${PAGE_BACKDROP_CHROME_BG};
+    backdrop-filter: blur(8px);
   }
 
   .notice {

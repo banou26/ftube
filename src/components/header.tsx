@@ -9,6 +9,7 @@ import { useQuery } from 'urql'
 import { Link, useLocation, useSearch } from 'wouter'
 
 import { gql } from '../generated'
+import { PAGE_BACKDROP_CHROME_BG } from './page-backdrop'
 import { BrandMark } from './brand-mark'
 import { AccountMenu } from './account-menu'
 import { DownloadsMenu } from './downloads-menu'
@@ -81,6 +82,12 @@ const style = css`
   padding: 0 1.6rem;
   background: var(--bg-base);
   transition: background 0.2s ease;
+
+  html[data-page-backdrop='true'] &:not(.transparent) {
+    background: ${PAGE_BACKDROP_CHROME_BG};
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border-subtle);
+  }
 
   &.transparent {
     background: transparent;

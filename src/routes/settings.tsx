@@ -12,6 +12,7 @@ import { Link, useLocation, useSearch } from 'wouter'
 
 import { useDocumentTitle } from '../app'
 import { AmbientPreview } from '../components/ambient-preview'
+import { PAGE_BACKDROP_CHROME_BG } from '../components/page-backdrop'
 import { CustomAppearance } from '../components/custom-appearance'
 import { EmojiPickerCustomization } from '../components/emoji-picker-customization'
 import { PlayerCustomization } from '../components/player-customization'
@@ -198,6 +199,22 @@ const page = css`
   .panel {
     min-width: 0;
     max-width: 84rem;
+  }
+
+  html[data-page-backdrop='true'] & .panel {
+    padding: 1.8rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: 1.2rem;
+    background: ${PAGE_BACKDROP_CHROME_BG};
+    backdrop-filter: blur(10px);
+  }
+
+  html[data-page-backdrop='true'] & .side-nav {
+    padding: 0.8rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: 1.2rem;
+    background: ${PAGE_BACKDROP_CHROME_BG};
+    backdrop-filter: blur(10px);
   }
 
   .panel-header {

@@ -47,6 +47,8 @@ describe('settings search', () => {
     expect(searchSettings('sponsor color').map(item => item.id)).toContain('sponsor-color')
     expect(searchSettings('emoji skin tone').map(item => item.id)).toContain('emoji-skin-tone')
     expect(searchSettings('quickshare').map(item => item.id)).toContain('quick-share-button')
+    expect(searchSettings('wallpaper').map(item => item.id)).toContain('page-background')
+    expect(searchSettings('reset background').map(item => item.id)).toContain('reset-page-background')
   })
 
   it('finds the gear menu list when asked to reorder it', () => {

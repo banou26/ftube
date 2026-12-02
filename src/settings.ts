@@ -5,6 +5,7 @@ import type { PlayerBarLayout, PlayerSettingsMenuItemId } from './player/control
 import type { MiniplayerPosition } from './player/miniplayer-size'
 import type { TheaterMode } from './player/theater'
 import type { AppIconId } from './theme/app-icon'
+import type { PageBackgroundSettings } from './theme/background'
 import type { SeekHandle } from './theme/seek-handle'
 
 import { useEffect, useState } from 'preact/hooks'
@@ -37,6 +38,8 @@ import { coerceMaxRate, MAX_RATE, toRate } from './player/rates'
 import { clampTabPlaybackRate, clearTabPlaybackFields } from './player/tab-playback'
 import { coerceTheaterMode } from './player/theater'
 import { applyAppIcon, coerceAppIcon } from './theme/app-icon'
+import { cloneDefaultPageBackground, coercePageBackground, DEFAULT_PAGE_BACKGROUND } from './theme/background'
+import { deleteBackgroundImage } from './theme/background-storage'
 import { applyCustomPalette, normalizeHexColor } from './theme/palette'
 import { coerceSeekHandle } from './theme/seek-handle'
 
@@ -113,6 +116,7 @@ export type Settings = {
   autoTranslateComments: boolean
   commentTranslateLanguage?: string
   emojiPicker: EmojiPickerSettings
+  pageBackground: PageBackgroundSettings
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -165,6 +169,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoTranslateComments: false,
   commentTranslateLanguage: undefined,
   emojiPicker: DEFAULT_EMOJI_PICKER_SETTINGS,
+  pageBackground: DEFAULT_PAGE_BACKGROUND,
 }
 
 const STORAGE_KEY = 'yt-client:settings'
@@ -261,6 +266,7 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
       ? normalizeLanguageCode(stored.commentTranslateLanguage)
       : undefined,
     emojiPicker: coerceEmojiPickerSettings(stored.emojiPicker),
+    pageBackground: coercePageBackground(stored.pageBackground),
   }
 }
 
@@ -274,6 +280,7 @@ const read = (): Settings => {
         playerMenuHidden: [],
         playerMenuOrder: coercePlayerMenuOrder(undefined),
         emojiPicker: cloneDefaultEmojiPickerSettings(),
+        pageBackground: cloneDefaultPageBackground(),
       }
     }
     const parsed: unknown = JSON.parse(raw)
@@ -284,6 +291,7 @@ const read = (): Settings => {
         playerMenuHidden: [],
         playerMenuOrder: coercePlayerMenuOrder(undefined),
         emojiPicker: cloneDefaultEmojiPickerSettings(),
+        pageBackground: cloneDefaultPageBackground(),
       }
     }
     return coerce(parsed as Partial<Record<keyof Settings, unknown>>)
@@ -294,6 +302,7 @@ const read = (): Settings => {
       playerMenuHidden: [],
       playerMenuOrder: coercePlayerMenuOrder(undefined),
       emojiPicker: cloneDefaultEmojiPickerSettings(),
+      pageBackground: cloneDefaultPageBackground(),
     }
   }
 }
@@ -350,6 +359,7 @@ export const updateSettings = (patch: Partial<Settings>) => {
     ...('playerMenuHidden' in patch ? { playerMenuHidden: coercePlayerMenuHidden(patch.playerMenuHidden) } : {}),
     ...('playerMenuOrder' in patch ? { playerMenuOrder: coercePlayerMenuOrder(patch.playerMenuOrder) } : {}),
     ...('emojiPicker' in patch ? { emojiPicker: coerceEmojiPickerSettings(patch.emojiPicker) } : {}),
+    ...('pageBackground' in patch ? { pageBackground: coercePageBackground(patch.pageBackground) } : {}),
   }
   const hasCustomColor = 'customThemeColor' in patch
   const autoAppIcon = hasCustomColor && !('appIcon' in patch)
@@ -398,6 +408,14 @@ export const resetCustomAppearance = () =>
     appIcon: DEFAULT_SETTINGS.appIcon,
     appIconChosen: undefined,
   })
+
+/** Restores the default page background independently of theme mode, palette, seek handle, and app icon. */
+export const resetPageBackground = () => {
+  const prevImageId = current.pageBackground.imageId
+  const next = updateSettings({ pageBackground: cloneDefaultPageBackground() })
+  if (prevImageId) void deleteBackgroundImage(prevImageId)
+  return next
+}
 
 /** Restores default player control bar layout, menu visibility and order, customize shortcut, heatmap, sponsor color, and fullscreen actions options. */
 export const resetPlayerCustomization = () =>

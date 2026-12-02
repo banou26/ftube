@@ -55,6 +55,8 @@ import { isTheaterActive } from '../player/theater'
 import { descriptionOf, WATCH_META_QUERY } from '../player/watch-query'
 import { Menu, MenuItem } from '../components/ui/menu'
 import { useSetting } from '../settings'
+import { resolveWatchBackdropLayers } from '../theme/background'
+import { useBackgroundImage } from '../theme/background-storage'
 
 // youtube.com's one column, from 999 px down, which also opens the chat replay and chapters under the player
 const ONE_COLUMN = '(max-width: 999px)'
@@ -405,6 +407,11 @@ const style = css`
     font-weight: 700;
     line-height: 2.8rem;
     color: var(--text-primary);
+  }
+
+  html[data-page-backdrop='true'] & .title,
+  html[data-page-backdrop='true'] & .owner-text {
+    text-shadow: var(--ambient-glass-text-shadow);
   }
 
   .owner-row {
@@ -865,6 +872,19 @@ const WatchPage = () => {
   const theater = playerSession.theater
   const inTheater = isTheaterActive(theater)
   const ambientFullPage = useFullPageAmbientActive(undefined, { respectWatchScroll: true })
+  const pageBackground = useSetting('pageBackground')
+  const ambientMode = useSetting('ambientMode')
+  const ambientArea = useSetting('ambientArea')
+  const bgImage = useBackgroundImage(pageBackground.kind === 'image' ? pageBackground.imageId : undefined)
+  const watchBackdropLayers = resolveWatchBackdropLayers({
+    background: pageBackground,
+    imageStatus: bgImage.status,
+    ambientMode,
+    ambientArea,
+    fullscreen: theater === 'fullscreen',
+    inDocumentPip: Boolean(playerSession.videoId === videoId && playerSession.inDocumentPip),
+    scrollSuppressed: ambientArea === 'full-page' && !ambientFullPage,
+  })
 
   const client = useClient()
   const relatedRequestRef = useRef({ seq: 0, videoId })
@@ -1197,6 +1217,7 @@ const WatchPage = () => {
     <main
       css={style}
       data-ambient-full-page={ambientFullPage ? 'true' : undefined}
+      data-watch-layer-order={watchBackdropLayers.layerOrder.join(',')}
       className={inTheater
         ? ['theater', theater === 'fullscreen' ? 'theater-fullscreen' : '', theaterChatDocked ? 'theater-chat' : ''].filter(Boolean).join(' ')
         : undefined}

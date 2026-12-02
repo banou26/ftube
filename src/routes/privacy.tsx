@@ -10,7 +10,11 @@ const EXTENSION_PRIVACY_URL = 'https://fkn.app/extension/privacy'
 const KEPT: { title: string, what: string }[] = [
   {
     title: 'Settings',
-    what: 'Your theme, custom theme color, seek bar handle, web app icon, autoplay, volume and mute, quality, speed, captions, their language, skipped video languages, look and position, theater mode, ambient mode and its area, spread and filling style, whether sleep timer is enabled, whether to show dislike counts and skip sponsors, whether to hide Shorts, whether the guide is collapsed, comment translation preferences, whether to offer the FKN extension, and whether it was there on your last visit. Kept until you change them.',
+    what: 'Your theme, custom theme color, page background preferences, seek bar handle, web app icon, autoplay, volume and mute, quality, speed, captions, their language, skipped video languages, look and position, theater mode, ambient mode and its area, spread and filling style, whether sleep timer is enabled, whether to show dislike counts and skip sponsors, whether to hide Shorts, whether the guide is collapsed, comment translation preferences, whether to offer the FKN extension, and whether it was there on your last visit. Kept until you change them.',
+  },
+  {
+    title: 'Uploaded background image',
+    what: 'If you pick a custom background image in Appearance settings, that image file stays locally in this browser\'s IndexedDB storage so it never leaves your device. Kept until you replace it, reset your background, or clear site data.',
   },
   {
     title: 'Remembered search filters',

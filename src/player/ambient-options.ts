@@ -4,6 +4,76 @@ export type AmbientFillMode = 'edge' | 'stretch' | 'average' | 'vivid'
 
 export type AmbientPlacement = 'watch' | 'shorts'
 
+export const AMBIENT_OPACITY = 0.72
+export const AMBIENT_BAR_OPACITY = 0.88
+
+export type AmbientState = {
+  enabled: boolean
+  fullscreen: boolean
+  docked: boolean
+  reducedMotion: boolean
+}
+
+export type AmbientBarState = AmbientState & {
+  hasFrame: boolean
+  blocked: boolean
+  fullPage?: boolean
+  allowFullscreen?: boolean
+}
+
+export type WatchAmbientSurfaceState = {
+  fullPageBackdrop: boolean
+  seamlessSurface: boolean
+}
+
+/**
+ * Computes the halo opacity so ambient lighting shows only on the watch page
+ * when enabled and motion is allowed.
+ */
+export const ambientOpacity = ({ enabled, fullscreen, docked, reducedMotion }: AmbientState) =>
+  enabled && !fullscreen && !docked && !reducedMotion ? AMBIENT_OPACITY : 0
+
+/**
+ * Computes the inner bar-backdrop opacity so colored pillarbox/letterbox fills
+ * appear inside the watch player once a decoded video frame is ready, staying hidden
+ * when Watch full-page ambient mode spans behind a transparent player surface.
+ */
+export const ambientBarOpacity = ({ enabled, fullscreen, docked, reducedMotion, hasFrame, blocked, fullPage = false, allowFullscreen = false }: AmbientBarState) =>
+  enabled && (!fullscreen || allowFullscreen) && !docked && !reducedMotion && !fullPage && hasFrame && !blocked ? AMBIENT_BAR_OPACITY : 0
+
+/**
+ * Resolves whether Watch player bars should be suppressed (`fullPageBackdrop`) and
+ * whether the stage container should paint transparent (`seamlessSurface`) so the
+ * full-page ambient glow extends seamlessly behind the header and stage.
+ */
+export const resolveWatchAmbientSurface = ({
+  ambientMode,
+  ambientArea,
+  docked,
+  inDocumentPip,
+  fullscreen,
+  reducedMotion,
+  scrollSuppressed = false,
+  hasFrame,
+  blocked,
+}: {
+  ambientMode: boolean
+  ambientArea: AmbientArea
+  docked: boolean
+  inDocumentPip: boolean
+  fullscreen: boolean
+  reducedMotion: boolean
+  scrollSuppressed?: boolean
+  hasFrame: boolean
+  blocked: boolean
+}): WatchAmbientSurfaceState => {
+  const fullPageBackdrop = ambientMode && ambientArea === 'full-page' && !docked && !inDocumentPip && !fullscreen && !reducedMotion
+  return {
+    fullPageBackdrop,
+    seamlessSurface: fullPageBackdrop && !scrollSuppressed && hasFrame && !blocked,
+  }
+}
+
 export const AMBIENT_AREA_DEFAULT: AmbientArea = 'around'
 export const AMBIENT_FILL_MODE_DEFAULT: AmbientFillMode = 'edge'
 export const AMBIENT_SPREAD_MIN = 25

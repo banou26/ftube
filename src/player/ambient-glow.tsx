@@ -1,23 +1,43 @@
-import type { AmbientArea, AmbientFillMode, AmbientFilter, AmbientPlacement } from './ambient-options'
+import type {
+  AmbientArea,
+  AmbientBarState,
+  AmbientFillMode,
+  AmbientFilter,
+  AmbientPlacement,
+  AmbientState,
+  WatchAmbientSurfaceState,
+} from './ambient-options'
 
 import { css } from '@emotion/react'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
 import { useSetting } from '../settings'
 import {
+  AMBIENT_BAR_OPACITY,
+  AMBIENT_OPACITY,
+  ambientBarOpacity,
+  ambientOpacity,
   coerceAmbientArea,
   coerceAmbientFillMode,
   coerceAmbientSpread,
   computeAmbientGlowVars,
   formatAmbientFilter,
+  resolveWatchAmbientSurface,
 } from './ambient-options'
+
+export {
+  AMBIENT_BAR_OPACITY,
+  AMBIENT_OPACITY,
+  ambientBarOpacity,
+  ambientOpacity,
+  resolveWatchAmbientSurface,
+}
+export type { AmbientBarState, AmbientState, WatchAmbientSurfaceState }
 
 export const AMBIENT_SAMPLE_WIDTH = 32
 export const AMBIENT_SAMPLE_HEIGHT = 18
 export const AMBIENT_GLOW_GRID_WIDTH = 8
 export const AMBIENT_GLOW_GRID_HEIGHT = 5
-export const AMBIENT_OPACITY = 0.72
-export const AMBIENT_BAR_OPACITY = 0.88
 /**
  * How often the video is read back. Reading every frame cost 78 ms a second (7.8%) of the main thread at 1080p in
  * Chrome 159 on the real GPU (Metal, APP-1212, 2026-12-01). The frames a software GPU dropped came from the CSS blur,
@@ -40,25 +60,6 @@ const BLACK_THRESHOLD = 28
 const SIGNAL_THRESHOLD = 36
 const MAX_CROP_FRACTION = 0.2
 const EDGE_MARGIN_EPSILON = 0.05
-
-export type AmbientState = {
-  enabled: boolean
-  fullscreen: boolean
-  docked: boolean
-  reducedMotion: boolean
-}
-
-export type AmbientBarState = AmbientState & {
-  hasFrame: boolean
-  blocked: boolean
-  fullPage?: boolean
-  allowFullscreen?: boolean
-}
-
-export type WatchAmbientSurfaceState = {
-  fullPageBackdrop: boolean
-  seamlessSurface: boolean
-}
 
 export type AmbientCrop = {
   x: number
@@ -93,56 +94,6 @@ export type AmbientDrawContext = {
   scale: (x: number, y: number) => void
   fillStyle?: string | CanvasGradient | CanvasPattern
   fillRect?: (x: number, y: number, width: number, height: number) => void
-}
-
-/**
- * Computes the halo opacity so ambient lighting shows only on the watch page
- * when enabled and motion is allowed.
- */
-export const ambientOpacity = ({ enabled, fullscreen, docked, reducedMotion }: AmbientState) =>
-  enabled && !fullscreen && !docked && !reducedMotion ? AMBIENT_OPACITY : 0
-
-/**
- * Computes the inner bar-backdrop opacity so colored pillarbox/letterbox fills
- * appear inside the watch player once a decoded video frame is ready, staying hidden
- * when Watch full-page ambient mode spans behind a transparent player surface.
- */
-export const ambientBarOpacity = ({ enabled, fullscreen, docked, reducedMotion, hasFrame, blocked, fullPage = false, allowFullscreen = false }: AmbientBarState) =>
-  enabled && (!fullscreen || allowFullscreen) && !docked && !reducedMotion && !fullPage && hasFrame && !blocked ? AMBIENT_BAR_OPACITY : 0
-
-/**
- * Resolves whether Watch player bars should be suppressed (`fullPageBackdrop`) and
- * whether the stage container should paint transparent (`seamlessSurface`) so the
- * full-page ambient glow extends seamlessly behind the header and stage.
- * Full-page Watch mode intentionally suppresses AmbientBars in both dark and light
- * themes so the viewport-spanning glow flows continuously with no seam.
- */
-export const resolveWatchAmbientSurface = ({
-  ambientMode,
-  ambientArea,
-  docked,
-  inDocumentPip,
-  fullscreen,
-  reducedMotion,
-  scrollSuppressed = false,
-  hasFrame,
-  blocked,
-}: {
-  ambientMode: boolean
-  ambientArea: AmbientArea
-  docked: boolean
-  inDocumentPip: boolean
-  fullscreen: boolean
-  reducedMotion: boolean
-  scrollSuppressed?: boolean
-  hasFrame: boolean
-  blocked: boolean
-}): WatchAmbientSurfaceState => {
-  const fullPageBackdrop = ambientMode && ambientArea === 'full-page' && !docked && !inDocumentPip && !fullscreen && !reducedMotion
-  return {
-    fullPageBackdrop,
-    seamlessSurface: fullPageBackdrop && !scrollSuppressed && hasFrame && !blocked,
-  }
 }
 
 /**

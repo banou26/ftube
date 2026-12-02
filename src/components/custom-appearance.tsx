@@ -1,14 +1,39 @@
 import type { TargetedEvent, TargetedKeyboardEvent } from 'preact'
 import type { Settings, ThemePreference } from '../settings'
+import type { PageBackgroundKind, PageBackgroundSettings } from '../theme/background'
 import type { SeekHandle, SeekIconCategory, SeekIconName } from '../theme/seek-handle'
 
 import { css } from '@emotion/react'
-import { Bell, Check, ChevronDown, Home, Play, Search } from 'lucide-react'
+import { Bell, Check, ChevronDown, Ellipsis, Home, Play, Search, ThumbsUp, Upload } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
+import {
+  AMBIENT_OPACITY,
+  AMBIENT_SAMPLE_HEIGHT,
+  AMBIENT_SAMPLE_WIDTH,
+  computeAverageFrameColor,
+  downsampleForGlow,
+  drawAmbientFrame,
+  useReducedMotion,
+} from '../player/ambient-glow'
+import { computeAmbientGlowVars, formatAmbientFilter } from '../player/ambient-options'
 import { SeekKnob } from '../player/seek-knob'
-import { resetCustomAppearance } from '../settings'
+import { resetCustomAppearance, resetPageBackground } from '../settings'
 import { APP_ICONS, buildAppIconDataUri } from '../theme/app-icon'
+import {
+  DEFAULT_BACKGROUND_DIMMER,
+  DEFAULT_GRADIENT_ANGLE,
+  DEFAULT_GRADIENT_FROM,
+  DEFAULT_GRADIENT_TO,
+  DEFAULT_IMAGE_POS_X,
+  DEFAULT_IMAGE_POS_Y,
+  DEFAULT_SOLID_COLOR,
+  GRADIENT_ANGLE_PRESETS,
+  isPageBackgroundActive,
+  resolveWatchBackdropLayers,
+  summarizePageBackground,
+} from '../theme/background'
+import { restoreBackgroundImageBlob, saveBackgroundImage, useBackgroundImage } from '../theme/background-storage'
 import { isHexEditableDraft, normalizeHexColor, THEME_PRESETS } from '../theme/palette'
 import { filterSeekIcons, SEEK_ICON_CATEGORIES, SEEK_ICONS } from '../theme/seek-handle'
 import { SEEK_ICON_COMPONENTS } from '../theme/seek-icons'
@@ -16,6 +41,7 @@ import { showUndoableToast } from '../undo'
 import { BrandMark } from './brand-mark'
 import { EmojiPickerPanel } from './emoji-picker'
 import { DEFAULT_EMOJI_PICKER_SETTINGS } from './emoji-picker-settings'
+import { PAGE_BACKDROP_CARD_BG, PAGE_BACKDROP_CHROME_BG, PAGE_BACKDROP_GUIDE_BG, PageBackdrop } from './page-backdrop'
 
 const THEMES: { value: ThemePreference, label: string }[] = [
   { value: 'device', label: 'Device theme' },
@@ -88,23 +114,128 @@ const style = css`
     color: var(--text-secondary);
   }
 
+  .preview-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.8rem;
+    flex-wrap: wrap;
+  }
+
+  .preview-view-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.3rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: 0.8rem;
+    background: var(--bg-subtle);
+  }
+
+  .preview-view-tab {
+    min-height: 2.8rem;
+    padding: 0.3rem 0.9rem;
+    border: 0;
+    border-radius: 0.55rem;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 1.25rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+
+  .preview-view-tab[aria-selected='true'] {
+    background: var(--bg-inverse);
+    color: var(--text-inverse);
+  }
+
+  .preview-view-tab:focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: 2px;
+  }
+
+  .preview-scope-pill {
+    font-size: 1.15rem;
+    color: var(--text-secondary);
+  }
+
+  .preview-watch-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.8rem;
+    flex-wrap: wrap;
+    font-size: 1.2rem;
+    color: var(--text-secondary);
+  }
+
+  .preview-ambient-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 2.8rem;
+    padding: 0.25rem 0.85rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--bg-subtle);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 1.2rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .preview-ambient-switch[aria-checked='true'] {
+    border-color: var(--text-primary);
+    background: var(--bg-chip);
+  }
+
+  .preview-ambient-switch:focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: 2px;
+  }
+
   .preview-window {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
-    gap: 1.1rem;
-    padding: 1.2rem;
+    gap: 1rem;
+    padding: 1.1rem;
     border: 1px solid var(--border-subtle);
     border-radius: 1rem;
-    background: var(--bg-subtle);
+    background: var(--bg-base);
     color: var(--text-primary);
   }
 
   .preview-top {
+    position: relative;
+    z-index: 2;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 0.8rem;
     min-width: 0;
+    padding: 0.45rem 0.6rem;
+    border-radius: 0.7rem;
+    background: var(--bg-base);
+    transition: background 0.15s ease;
+  }
+
+  .preview-window[data-page-backdrop='true'] .preview-top {
+    background: ${PAGE_BACKDROP_CHROME_BG};
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .preview-window[data-ambient-full-page='true'] .preview-top {
+    background: transparent;
+    border-color: transparent;
+    backdrop-filter: none;
+    text-shadow: var(--ambient-glass-text-shadow);
   }
 
   .preview-brand {
@@ -166,10 +297,55 @@ const style = css`
   }
 
   .preview-surface-row {
+    position: relative;
+    z-index: 2;
     display: flex;
     align-items: center;
     gap: 0.6rem;
     flex-wrap: wrap;
+    padding: 0.45rem 0.6rem;
+    border-radius: 0.7rem;
+    background: var(--bg-base);
+  }
+
+  .preview-window[data-page-backdrop='true'] .preview-surface-row {
+    background: ${PAGE_BACKDROP_GUIDE_BG};
+    backdrop-filter: blur(10px);
+  }
+
+  .preview-home-chips {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    padding: 0.45rem 0.6rem;
+    border-radius: 0.7rem;
+    background: var(--bg-base);
+  }
+
+  .preview-window[data-page-backdrop='true'] .preview-home-chips {
+    background: ${PAGE_BACKDROP_GUIDE_BG};
+    backdrop-filter: blur(10px);
+  }
+
+  .preview-home-chip {
+    height: 2.4rem;
+    padding: 0 0.85rem;
+    border: 0;
+    border-radius: 0.6rem;
+    background: var(--bg-chip);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 1.15rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .preview-home-chip.active {
+    background: var(--bg-inverse);
+    color: var(--text-inverse);
   }
 
   .preview-nav-active {
@@ -195,6 +371,8 @@ const style = css`
   }
 
   .preview-player {
+    position: relative;
+    z-index: 2;
     display: flex;
     flex-direction: column;
     gap: 0.8rem;
@@ -203,6 +381,249 @@ const style = css`
     background: var(--bg-chip);
     color: var(--text-primary);
     border: 1px solid var(--border-subtle);
+  }
+
+  .watch-preview-main {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+  }
+
+  .watch-preview-grid {
+    position: relative;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.8rem;
+  }
+
+  .watch-preview-stage {
+    position: relative;
+    z-index: 1;
+  }
+
+  .watch-preview-player-box {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    border-radius: 0.7rem;
+  }
+
+  .watch-preview-glow {
+    pointer-events: none;
+    position: absolute;
+    z-index: -1;
+    overflow: hidden;
+    border-radius: 0.7rem;
+    transition: opacity 0.2s ease;
+    mask-composite: intersect;
+    -webkit-mask-composite: source-in;
+  }
+
+  .watch-preview-glow canvas {
+    position: absolute;
+    inset: -1.4rem;
+    width: calc(100% + 2.8rem);
+    height: calc(100% + 2.8rem);
+    display: block;
+    filter: var(--watch-preview-glow-filter);
+    transform: translateZ(0);
+  }
+
+  .watch-preview-player {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    border-radius: 0.7rem;
+    border: 1px solid var(--border-subtle);
+    background: #000000;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: 0.65rem 0.8rem;
+  }
+
+  .watch-preview-player[data-ambient-seamless='true'] {
+    background: transparent;
+    border-color: color-mix(in srgb, var(--text-primary) 18%, transparent);
+  }
+
+  .watch-preview-bars {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    opacity: 0.88;
+    background: linear-gradient(90deg, #0f766e 0%, #3b2466 50%, #9d174d 100%);
+    filter: blur(12px) saturate(1.4);
+  }
+
+  .watch-preview-video-box {
+    position: relative;
+    z-index: 1;
+    margin: auto;
+    width: 78%;
+    height: 62%;
+    border-radius: 0.4rem;
+    background: radial-gradient(circle at 25% 40%, #2dd4bf, transparent 60%), radial-gradient(circle at 80% 30%, #fb923c, transparent 58%), #1e1b4b;
+  }
+
+  .watch-preview-title {
+    margin: 0;
+    font-size: 1.3rem;
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+
+  .preview-window[data-page-backdrop='true'] .watch-preview-title,
+  .preview-window[data-page-backdrop='true'] .watch-preview-channel {
+    text-shadow: var(--ambient-glass-text-shadow);
+  }
+
+  .watch-preview-owner {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+  }
+
+  .watch-preview-channel {
+    font-size: 1.2rem;
+    font-weight: 500;
+    color: var(--text-primary);
+  }
+
+  .watch-preview-actions {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+
+  .watch-preview-sub,
+  .watch-preview-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-height: 2.6rem;
+    padding: 0 0.8rem;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    font-family: inherit;
+    font-size: 1.15rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .watch-preview-sub {
+    background: var(--bg-inverse);
+    color: var(--text-inverse);
+  }
+
+  .watch-preview-sub[aria-pressed='true'] {
+    background: var(--bg-chip);
+    color: var(--text-primary);
+  }
+
+  .watch-preview-action {
+    background: var(--bg-chip);
+    color: var(--text-primary);
+  }
+
+  .preview-window[data-ambient-full-page='true'] .watch-preview-sub {
+    background: transparent;
+    color: var(--text-primary);
+    border: 2px solid var(--text-primary);
+    text-shadow: var(--ambient-glass-text-shadow);
+  }
+
+  .preview-window[data-ambient-full-page='true'] .watch-preview-sub[aria-pressed='true'],
+  .preview-window[data-ambient-full-page='true'] .watch-preview-action {
+    background: transparent;
+    color: var(--text-primary);
+    border: 1px solid var(--ambient-glass-border);
+    text-shadow: var(--ambient-glass-text-shadow);
+  }
+
+  .watch-preview-menu {
+    position: absolute;
+    top: calc(100% + 0.4rem);
+    right: 0;
+    z-index: 10;
+    min-width: 11rem;
+    padding: 0.4rem;
+    border-radius: 0.8rem;
+    background: var(--bg-menu);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-menu);
+    color: var(--text-primary);
+    font-size: 1.15rem;
+  }
+
+  .watch-preview-menu-item {
+    display: block;
+    width: 100%;
+    padding: 0.45rem 0.65rem;
+    border: 0;
+    border-radius: 0.5rem;
+    background: transparent;
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 1.15rem;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .watch-preview-menu-item:hover {
+    background: var(--bg-hover);
+  }
+
+  .watch-preview-description {
+    padding: 0.7rem 0.85rem;
+    border-radius: 0.7rem;
+    background: var(--bg-hover);
+    color: var(--text-primary);
+    font-size: 1.15rem;
+    line-height: 1.5;
+  }
+
+  .preview-window[data-page-backdrop='true'] .watch-preview-description {
+    background: ${PAGE_BACKDROP_CARD_BG};
+    border: 1px solid var(--border-subtle);
+    backdrop-filter: blur(8px);
+  }
+
+  .watch-preview-chat {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.7rem 0.85rem;
+    border: 1px solid var(--border);
+    border-radius: 0.7rem;
+    background: var(--bg-subtle);
+    color: var(--text-primary);
+    font-size: 1.15rem;
+  }
+
+  .watch-preview-chat-head {
+    font-weight: 600;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 0.35rem;
+  }
+
+  .watch-preview-chat-row {
+    color: var(--text-primary);
+  }
+
+  .watch-preview-chat-author {
+    color: var(--text-secondary);
+    font-weight: 600;
+    margin-right: 0.4rem;
   }
 
   .preview-frame {
@@ -276,10 +697,30 @@ const style = css`
   }
 
   .preview-accent-row {
+    position: relative;
+    z-index: 2;
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: 0.7rem 0.9rem;
+  }
+
+  .preview-installed {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding-top: 0.9rem;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .preview-app-icon {
+    display: block;
+    width: 3.2rem;
+    height: 3.2rem;
+    object-fit: contain;
+    flex: none;
   }
 
   .preview-cta {
@@ -319,22 +760,6 @@ const style = css`
     flex-shrink: 0;
   }
 
-  .preview-installed {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-    padding-top: 0.9rem;
-    border-top: 1px solid var(--border-subtle);
-  }
-
-  .preview-app-icon {
-    display: block;
-    width: 3.2rem;
-    height: 3.2rem;
-    object-fit: contain;
-    flex: none;
-  }
-
   .preview-installed-meta {
     display: flex;
     flex-direction: column;
@@ -348,11 +773,206 @@ const style = css`
     font-size: 1.2rem;
   }
 
-  .theme-section {
+  .theme-section,
+  .background-section {
     display: flex;
     flex-direction: column;
     gap: 1.4rem;
     margin-bottom: 1.8rem;
+  }
+
+  .background-section {
+    padding-top: 1.6rem;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .bg-section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.8rem;
+    flex-wrap: wrap;
+  }
+
+  .bg-section-summary {
+    font-size: 1.25rem;
+    color: var(--text-secondary);
+  }
+
+  .bg-type-group {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.6rem;
+  }
+
+  @container (max-width: 400px) {
+    .bg-type-group {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .bg-type-btn {
+    min-height: 3.6rem;
+    padding: 0.5rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 0.8rem;
+    background: var(--bg-subtle);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 1.35rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+
+  .bg-type-btn:hover {
+    background: var(--bg-chip);
+  }
+
+  .bg-type-btn.active {
+    border-color: var(--text-primary);
+    box-shadow: inset 0 0 0 1px var(--text-primary);
+    background: var(--bg-chip);
+    font-weight: 600;
+  }
+
+  .bg-type-btn:focus-visible,
+  .bg-range:focus-visible,
+  .bg-scope-check:focus-visible,
+  .bg-upload-btn:focus-visible,
+  .bg-preset-btn:focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: 2px;
+  }
+
+  .bg-slider-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+  }
+
+  .bg-slider-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.8rem;
+  }
+
+  .bg-slider-value {
+    font-size: 1.25rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+  }
+
+  .bg-range {
+    width: 100%;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+
+  .bg-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .bg-preset-btn {
+    min-height: 3rem;
+    padding: 0.35rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 0.65rem;
+    background: var(--bg-subtle);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 1.25rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .bg-preset-btn.active {
+    background: var(--bg-inverse);
+    color: var(--text-inverse);
+    border-color: transparent;
+  }
+
+  .bg-upload-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+
+  .bg-file-input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .bg-upload-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.65rem;
+    min-height: 3.6rem;
+    padding: 0 1.2rem;
+    border: 1px solid var(--border);
+    border-radius: 0.8rem;
+    background: var(--bg-subtle);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 1.35rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .bg-upload-btn:hover {
+    background: var(--bg-chip);
+  }
+
+  .bg-file-name {
+    font-size: 1.25rem;
+    color: var(--text-secondary);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .bg-note {
+    margin: 0;
+    font-size: 1.25rem;
+    color: var(--text-secondary);
+  }
+
+  .bg-scope-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.2rem 2rem;
+  }
+
+  .bg-scope-option {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.7rem;
+    min-height: 3.2rem;
+    font-size: 1.35rem;
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+
+  .bg-scope-check {
+    width: 1.7rem;
+    height: 1.7rem;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+
+  .bg-actions-row {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
   }
 
   .field-group {
@@ -701,7 +1321,16 @@ const style = css`
     .mode-btn,
     .palette-btn,
     .app-icon-tile,
-    .reset-appearance {
+    .reset-appearance,
+    .bg-type-btn,
+    .bg-upload-btn,
+    .bg-preset-btn,
+    .bg-scope-option,
+    .preview-view-tab,
+    .preview-ambient-switch,
+    .watch-preview-sub,
+    .watch-preview-action,
+    .preview-home-chip {
       min-height: 4.4rem;
     }
 
@@ -719,6 +1348,17 @@ const style = css`
 
 type HandleTab = 'default' | 'emoji' | 'icon'
 
+type PreviewPageTab = 'home' | 'watch'
+
+const BACKGROUND_KINDS: readonly { value: PageBackgroundKind, label: string }[] = [
+  { value: 'default', label: 'Default' },
+  { value: 'solid', label: 'Solid' },
+  { value: 'gradient', label: 'Gradient' },
+  { value: 'image', label: 'Image' },
+]
+
+const HOME_PREVIEW_CHIPS = ['All', 'Music', 'Live'] as const
+
 type Props = {
   settings: Settings
   onUpdate: (patch: Partial<Settings>) => void
@@ -726,7 +1366,160 @@ type Props = {
 
 const formatDisplayHex = (color: string | undefined) => (color ?? '#ff0033').toUpperCase()
 
-/** Settings panel tab for theme mode, palette swatches, custom accent color, seek handle, and app icon. */
+const ColorHexRow = ({
+  id,
+  label,
+  pickerLabel,
+  hexLabel,
+  targetId,
+  value,
+  errorId,
+  onChange,
+}: {
+  id: string
+  label: string
+  pickerLabel: string
+  hexLabel: string
+  targetId?: string
+  value: string
+  errorId: string
+  onChange: (nextHex: string) => void
+}) => {
+  const [draft, setDraft] = useState(() => value.toUpperCase())
+  const [invalid, setInvalid] = useState(false)
+
+  useLayoutEffect(() => {
+    setDraft(value.toUpperCase())
+    setInvalid(false)
+  }, [value])
+
+  const commit = (raw: string) => {
+    const trimmed = raw.trim()
+    if (!trimmed) {
+      setDraft(value.toUpperCase())
+      setInvalid(false)
+      return
+    }
+    const normalized = normalizeHexColor(trimmed.startsWith('#') ? trimmed : `#${trimmed}`)
+    if (!normalized) {
+      setInvalid(true)
+      return
+    }
+    setInvalid(false)
+    setDraft(normalized.toUpperCase())
+    if (normalized !== value) onChange(normalized)
+  }
+
+  return (
+    <div>
+      <div className='custom-color-row'>
+        <label htmlFor={id} className='custom-label'>{label}</label>
+        <div className='color-fields'>
+          <input
+            type='color'
+            className='color-picker'
+            aria-label={pickerLabel}
+            value={value}
+            onInput={(event: TargetedEvent<HTMLInputElement>) => {
+              const normalized = normalizeHexColor(event.currentTarget.value)
+              if (normalized && normalized !== value) onChange(normalized)
+            }}
+          />
+          <input
+            id={id}
+            type='text'
+            className='text-input hex-input'
+            data-setting-target={targetId}
+            aria-label={hexLabel}
+            aria-invalid={invalid ? 'true' : undefined}
+            aria-describedby={invalid ? errorId : undefined}
+            placeholder={value.toUpperCase()}
+            maxLength={7}
+            autocomplete='off'
+            spellcheck={false}
+            value={draft}
+            onInput={(event: TargetedEvent<HTMLInputElement>) => {
+              const raw = event.currentTarget.value
+              setDraft(raw)
+              const bare = raw.trim().replace(/^#/, '')
+              if (/^[0-9a-f]{6}$/i.test(bare)) {
+                const normalized = normalizeHexColor(`#${bare}`)
+                if (normalized) {
+                  setInvalid(false)
+                  setDraft(normalized.toUpperCase())
+                  if (normalized !== value) onChange(normalized)
+                  return
+                }
+              }
+              setInvalid(!isHexEditableDraft(raw.trim()))
+            }}
+            onBlur={(event: TargetedEvent<HTMLInputElement>) => commit(event.currentTarget.value)}
+            onKeyDown={(event: TargetedKeyboardEvent<HTMLInputElement>) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                commit(event.currentTarget.value)
+              } else if (event.key === 'Escape') {
+                event.preventDefault()
+                setDraft(value.toUpperCase())
+                setInvalid(false)
+              }
+            }}
+          />
+        </div>
+      </div>
+      {invalid
+        ? (
+          <p id={errorId} className='error-text' role='alert'>
+            Enter a valid hex color such as #2563EB.
+          </p>
+        )
+        : undefined}
+    </div>
+  )
+}
+
+const paintWatchPreviewGlow = (canvas: HTMLCanvasElement, fillMode: Settings['ambientFillMode']) => {
+  const source = document.createElement('canvas')
+  source.width = AMBIENT_SAMPLE_WIDTH
+  source.height = AMBIENT_SAMPLE_HEIGHT
+  const sCtx = source.getContext('2d', { willReadFrequently: true })
+  const glowCtx = canvas.getContext('2d')
+  if (!sCtx || !glowCtx) return
+
+  const grad = sCtx.createLinearGradient(0, 0, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT)
+  grad.addColorStop(0, '#0f766e')
+  grad.addColorStop(0.5, '#3b2466')
+  grad.addColorStop(1, '#9d174d')
+  sCtx.fillStyle = grad
+  sCtx.fillRect(0, 0, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT)
+
+  const pixels = sCtx.getImageData(0, 0, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT).data
+  const crop = { x: 0, y: 0, w: AMBIENT_SAMPLE_WIDTH, h: AMBIENT_SAMPLE_HEIGHT }
+  const averageColor = computeAverageFrameColor(pixels, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT, crop)
+
+  const gridCanvas = document.createElement('canvas')
+  gridCanvas.width = 8
+  gridCanvas.height = 5
+  const gCtx = gridCanvas.getContext('2d')
+  if (!gCtx) return
+  const gridPixels = downsampleForGlow(pixels, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT, crop)
+  gCtx.putImageData(new ImageData(new Uint8ClampedArray(gridPixels), 8, 5), 0, 0)
+  drawAmbientFrame(
+    glowCtx,
+    gridCanvas,
+    8,
+    5,
+    AMBIENT_SAMPLE_WIDTH,
+    AMBIENT_SAMPLE_HEIGHT,
+    { x: 0, y: 0, width: AMBIENT_SAMPLE_WIDTH, height: AMBIENT_SAMPLE_HEIGHT },
+    undefined,
+    fillMode,
+    averageColor,
+    true,
+  )
+}
+
+/** Settings panel tab for theme mode, palette, custom page background, seek handle, and app icon. */
 export const CustomAppearance = ({ settings, onUpdate }: Props) => {
   const [hexDraft, setHexDraft] = useState(() => formatDisplayHex(settings.customThemeColor))
   const [invalidHex, setInvalidHex] = useState(false)
@@ -734,6 +1527,19 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
   const [handleTab, setHandleTab] = useState<HandleTab>(settings.seekHandle.kind)
   const [iconCategory, setIconCategory] = useState<SeekIconCategory | 'All'>('All')
   const [iconQuery, setIconQuery] = useState('')
+  const [previewPage, setPreviewPage] = useState<PreviewPageTab>('home')
+  const [activeHomeChip, setActiveHomeChip] = useState<string>('All')
+  const [watchAmbientOverride, setWatchAmbientOverride] = useState<boolean | undefined>(undefined)
+  const [watchSubscribed, setWatchSubscribed] = useState(false)
+  const [watchLiked, setWatchLiked] = useState(false)
+  const [watchMenuOpen, setWatchMenuOpen] = useState(false)
+  const [bgKindTab, setBgKindTab] = useState<PageBackgroundKind>(settings.pageBackground.kind)
+  const [uploadError, setUploadError] = useState<string | undefined>(undefined)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const previewTabRefs = useRef<Partial<Record<PreviewPageTab, HTMLButtonElement | null>>>({})
+  const bgKindRefs = useRef<Partial<Record<PageBackgroundKind, HTMLButtonElement | null>>>({})
+  const watchGlowCanvasRef = useRef<HTMLCanvasElement>(null)
+  const reducedMotion = useReducedMotion()
   const [deviceLight, setDeviceLight] = useState(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(prefers-color-scheme: light)').matches
@@ -764,9 +1570,22 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
   }, [settings.seekHandle])
 
   useEffect(() => {
+    setBgKindTab(settings.pageBackground.kind)
+  }, [settings.pageBackground.kind])
+
+  useEffect(() => {
+    setWatchAmbientOverride(undefined)
+  }, [settings.ambientMode])
+
+  useEffect(() => {
     if (window.location.hash !== '#custom-appearance') return
     document.getElementById('custom-appearance')?.scrollIntoView({ behavior: 'auto', block: 'start' })
   }, [])
+
+  const bg = settings.pageBackground
+  const bgImage = useBackgroundImage(bg.kind === 'image' || bgKindTab === 'image' ? bg.imageId : undefined)
+  const updateBg = (patch: Partial<PageBackgroundSettings>) =>
+    onUpdate({ pageBackground: { ...bg, ...patch } })
 
   const activeColor = settings.customThemeColor
   const colorPickerValue = activeColor ?? '#ff0033'
@@ -775,6 +1594,39 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
   const activePreset = THEME_PRESETS.find(preset => preset.color === activeColor)
   const isCustomColor = Boolean(activeColor && !activePreset)
   const paletteLabel = activePreset ? activePreset.name : activeColor ? `Custom (${activeColor.toUpperCase()})` : 'Default'
+  const bgSummary = summarizePageBackground(bg, bgImage.status)
+
+  const homeBackdropActive = isPageBackgroundActive(bg, 'browsing', bgImage.status)
+  const watchAmbientEnabled = watchAmbientOverride ?? settings.ambientMode
+  const watchLayers = resolveWatchBackdropLayers({
+    background: bg,
+    imageStatus: bgImage.status,
+    ambientMode: watchAmbientEnabled,
+    ambientArea: settings.ambientArea,
+    reducedMotion,
+    fullscreen: false,
+    docked: false,
+    inDocumentPip: false,
+    hasFrame: true,
+    blocked: false,
+    scrollSuppressed: false,
+  })
+  const watchAmbientVars = computeAmbientGlowVars(
+    settings.ambientArea,
+    settings.ambientSpread,
+    settings.ambientFillMode,
+    'watch',
+  )
+  const watchGlowOpacity = watchLayers.ambientGlowActive
+    ? Math.min(0.95, AMBIENT_OPACITY * watchAmbientVars.opacityScale)
+    : 0
+
+  useLayoutEffect(() => {
+    if (previewPage !== 'watch') return
+    const canvas = watchGlowCanvasRef.current
+    if (!canvas) return
+    paintWatchPreviewGlow(canvas, settings.ambientFillMode)
+  }, [previewPage, settings.ambientFillMode, settings.ambientArea, settings.ambientSpread, watchAmbientEnabled])
 
   const seekHandle = settings.seekHandle
   const seekIconLabel = seekHandle.kind === 'icon'
@@ -880,6 +1732,115 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
     })
   }
 
+  const selectBgKind = (nextKind: PageBackgroundKind) => {
+    setUploadError(undefined)
+    setBgKindTab(nextKind)
+    if (nextKind === 'image' && !bg.imageId) {
+      // Keep the last valid background active until an uploaded image decodes cleanly.
+      return
+    }
+    updateBg({ kind: nextKind })
+  }
+
+  const onBgKindKeyDown = (index: number, event: TargetedKeyboardEvent<HTMLButtonElement>) => {
+    let nextIndex: number | undefined
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      nextIndex = (index + 1) % BACKGROUND_KINDS.length
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      nextIndex = (index - 1 + BACKGROUND_KINDS.length) % BACKGROUND_KINDS.length
+    } else if (event.key === 'Home') {
+      nextIndex = 0
+    } else if (event.key === 'End') {
+      nextIndex = BACKGROUND_KINDS.length - 1
+    }
+    if (nextIndex === undefined) return
+    event.preventDefault()
+    const target = BACKGROUND_KINDS[nextIndex]!
+    selectBgKind(target.value)
+    bgKindRefs.current[target.value]?.focus()
+  }
+
+  const onPreviewTabKeyDown = (event: TargetedKeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+    event.preventDefault()
+    const next: PreviewPageTab = previewPage === 'home' ? 'watch' : 'home'
+    setPreviewPage(next)
+    previewTabRefs.current[next]?.focus()
+  }
+
+  const handleImageFileChange = async (event: TargetedEvent<HTMLInputElement>) => {
+    const input = event.currentTarget
+    const file = input.files?.[0]
+    input.value = ''
+    if (!file) return
+
+    const saved = await saveBackgroundImage(file)
+    if (!saved.ok) {
+      setUploadError(saved.error)
+      return
+    }
+    setUploadError(undefined)
+    setBgKindTab('image')
+    updateBg({
+      kind: 'image',
+      imageId: saved.id,
+      imageName: saved.name,
+    })
+  }
+
+  const handleResetBackground = () => {
+    const previous = { ...bg }
+    const cachedBlob = bgImage.blob
+    const cachedName = bgImage.name ?? previous.imageName ?? 'Background image'
+    setUploadError(undefined)
+    setBgKindTab('default')
+    resetPageBackground()
+    showUndoableToast('Background reset to default', {
+      label: 'Reset background',
+      undo: () => {
+        if (previous.imageId && cachedBlob) {
+          void restoreBackgroundImageBlob(previous.imageId, cachedBlob, cachedName).then(() => {
+            onUpdate({ pageBackground: previous })
+          })
+          return
+        }
+        onUpdate({ pageBackground: previous })
+      },
+    })
+  }
+
+  const watchGlowScaledVars = {
+    top: watchLayers.fullPageAmbient ? '0px' : `${Number.parseFloat(watchAmbientVars.top) * 0.25}rem`,
+    right: watchLayers.fullPageAmbient ? '0px' : `${Number.parseFloat(watchAmbientVars.right) * 0.25}rem`,
+    bottom: watchLayers.fullPageAmbient ? '0px' : `${Number.parseFloat(watchAmbientVars.bottom) * 0.25}rem`,
+    left: watchLayers.fullPageAmbient ? '0px' : `${Number.parseFloat(watchAmbientVars.left) * 0.25}rem`,
+    filter: formatAmbientFilter({
+      ...watchAmbientVars.filterSpec,
+      blurRem: Math.max(0.75, watchAmbientVars.filterSpec.blurRem * 0.25),
+    }),
+  }
+
+  const watchGlowNode = (
+    <div
+      className='watch-preview-glow'
+      data-watch-preview-ambient-glow={watchLayers.fullPageAmbient ? 'full-page' : 'stage'}
+      data-active={watchLayers.ambientGlowActive ? 'true' : 'false'}
+      style={{
+        top: watchGlowScaledVars.top,
+        right: watchGlowScaledVars.right,
+        bottom: watchGlowScaledVars.bottom,
+        left: watchGlowScaledVars.left,
+        opacity: watchGlowOpacity * (resolvedMode === 'light' ? 0.35 : 1),
+        maskImage: watchAmbientVars.mask === 'none' ? undefined : watchAmbientVars.mask,
+        WebkitMaskImage: watchAmbientVars.mask === 'none' ? undefined : watchAmbientVars.mask,
+        '--watch-preview-glow-filter': watchGlowScaledVars.filter,
+      }}
+      aria-hidden='true'
+    >
+      <canvas ref={watchGlowCanvasRef} width={AMBIENT_SAMPLE_WIDTH} height={AMBIENT_SAMPLE_HEIGHT} />
+    </div>
+  )
+
   return (
     <section id='custom-appearance' css={style} aria-label='Appearance'>
       <div className='appearance-layout'>
@@ -889,76 +1850,283 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
             <span className='preview-meta'>{paletteLabel} ({resolvedMode})</span>
           </div>
 
-          <div className='preview-window' aria-hidden='true'>
-            <div className='preview-top'>
-              <div className='preview-brand'>
-                <BrandMark className='preview-brand-mark' width={24} height={17} />
-                <span>FTube</span>
-              </div>
-              <div className='preview-search'>
-                <Search size={13} strokeWidth={2} aria-hidden='true' />
-                <span>Search</span>
-              </div>
-              <span className='preview-bell'>
-                <Bell size={15} strokeWidth={1.75} aria-hidden='true' />
-                <span className='preview-badge'>3</span>
-              </span>
+          <div className='preview-toolbar'>
+            <div className='preview-view-tabs' role='tablist' aria-label='Appearance preview page'>
+              <button
+                ref={(el: HTMLButtonElement | null) => { previewTabRefs.current.home = el }}
+                type='button'
+                role='tab'
+                className='preview-view-tab'
+                aria-selected={previewPage === 'home'}
+                onClick={() => setPreviewPage('home')}
+                onKeyDown={onPreviewTabKeyDown}
+              >
+                Home
+              </button>
+              <button
+                ref={(el: HTMLButtonElement | null) => { previewTabRefs.current.watch = el }}
+                type='button'
+                role='tab'
+                className='preview-view-tab'
+                aria-selected={previewPage === 'watch'}
+                onClick={() => setPreviewPage('watch')}
+                onKeyDown={onPreviewTabKeyDown}
+              >
+                Watch
+              </button>
             </div>
-
-            <div className='preview-surface-row'>
-              <div className='preview-nav-active'>
-                <Home size={14} strokeWidth={2} aria-hidden='true' />
-                <span>Home</span>
-              </div>
-              <div className='preview-nav-chip'>Subscriptions</div>
-            </div>
-
-            <div className='preview-player' aria-label='Seek bar preview'>
-              <div className='preview-frame'>
-                <span className='preview-play-pill'>
-                  <Play size={14} fill='currentColor' aria-hidden='true' />
-                </span>
-              </div>
-              <div className='preview-player-row'>
-                <span className='preview-player-title'>Now playing</span>
-                <span className='preview-timestamp'>02:14 / 08:30</span>
-              </div>
-              <div className='preview-scrubber'>
-                <div className='preview-track'>
-                  <div className='preview-played' />
-                  <SeekKnob handle={settings.seekHandle} />
-                </div>
-              </div>
-            </div>
-
-            <div className='preview-accent-row'>
-              <span className='preview-cta'>Chapter 2</span>
-              <span className='preview-link'>Show more</span>
-              <span className='preview-check-item'>
-                <span className='preview-check'>
-                  <Check size={12} strokeWidth={2.5} aria-hidden='true' />
-                </span>
-                <span>Autoplay</span>
-              </span>
-            </div>
-
-            <div className='preview-installed'>
-              <img
-                className='preview-app-icon'
-                data-preview-app-icon={settings.appIcon}
-                src={appIconUri}
-                alt=''
-                aria-hidden='true'
-              />
-              <div className='preview-installed-meta'>
-                <span>Installed app icon</span>
-                <small data-preview-icon-label>{activeAppIcon.title}</small>
-              </div>
-            </div>
+            <span className='preview-scope-pill' data-preview-scope-status='true'>
+              {previewPage === 'home'
+                ? (bg.applyToBrowsing ? 'Applied on browsing pages' : 'Off on browsing pages')
+                : (bg.applyToWatch ? 'Applied on Watch' : 'Off on Watch')}
+            </span>
           </div>
 
+          {previewPage === 'home'
+            ? (
+              <div
+                className='preview-window'
+                data-appearance-preview-page='home'
+                data-page-backdrop={homeBackdropActive ? 'true' : undefined}
+                data-backdrop-active={homeBackdropActive ? 'true' : 'false'}
+              >
+                <PageBackdrop
+                  contained
+                  background={bg}
+                  scope='browsing'
+                  imageUrl={bgImage.url}
+                  imageStatus={bgImage.status}
+                />
+
+                <div className='preview-top'>
+                  <div className='preview-brand'>
+                    <BrandMark className='preview-brand-mark' width={24} height={17} />
+                    <span>FTube</span>
+                  </div>
+                  <div className='preview-search'>
+                    <Search size={13} strokeWidth={2} aria-hidden='true' />
+                    <span>Search</span>
+                  </div>
+                  <span className='preview-bell'>
+                    <Bell size={15} strokeWidth={1.75} aria-hidden='true' />
+                    <span className='preview-badge'>3</span>
+                  </span>
+                </div>
+
+                <div className='preview-surface-row'>
+                  <div className='preview-nav-active'>
+                    <Home size={14} strokeWidth={2} aria-hidden='true' />
+                    <span>Home</span>
+                  </div>
+                  <div className='preview-nav-chip'>Subscriptions</div>
+                </div>
+
+                <div className='preview-home-chips' data-preview-home-chips='true' role='group' aria-label='Preview feed filters'>
+                  {HOME_PREVIEW_CHIPS.map(chip => (
+                    <button
+                      key={chip}
+                      type='button'
+                      className={activeHomeChip === chip ? 'preview-home-chip active' : 'preview-home-chip'}
+                      aria-pressed={activeHomeChip === chip}
+                      onClick={() => setActiveHomeChip(chip)}
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
+
+                <div className='preview-player' aria-label='Seek bar preview'>
+                  <div className='preview-frame'>
+                    <span className='preview-play-pill'>
+                      <Play size={14} fill='currentColor' aria-hidden='true' />
+                    </span>
+                  </div>
+                  <div className='preview-player-row'>
+                    <span className='preview-player-title'>{activeHomeChip === 'All' ? 'Now playing' : `${activeHomeChip} mix`}</span>
+                    <span className='preview-timestamp'>02:14 / 08:30</span>
+                  </div>
+                  <div className='preview-scrubber'>
+                    <div className='preview-track'>
+                      <div className='preview-played' />
+                      <SeekKnob handle={settings.seekHandle} />
+                    </div>
+                  </div>
+                </div>
+
+                <div className='preview-accent-row'>
+                  <span className='preview-cta'>Chapter 2</span>
+                  <span className='preview-link'>Show more</span>
+                  <span className='preview-check-item'>
+                    <span className='preview-check'>
+                      <Check size={12} strokeWidth={2.5} aria-hidden='true' />
+                    </span>
+                    <span>Autoplay</span>
+                  </span>
+                </div>
+
+                <div className='preview-installed'>
+                  <img
+                    className='preview-app-icon'
+                    data-preview-app-icon={settings.appIcon}
+                    src={appIconUri}
+                    alt=''
+                    aria-hidden='true'
+                  />
+                  <div className='preview-installed-meta'>
+                    <span>Installed app icon</span>
+                    <small data-preview-icon-label>{activeAppIcon.title}</small>
+                  </div>
+                </div>
+              </div>
+            )
+            : (
+              <>
+                <div className='preview-watch-toolbar' data-watch-preview-toolbar='true'>
+                  <button
+                    type='button'
+                    role='switch'
+                    className='preview-ambient-switch'
+                    aria-checked={watchAmbientEnabled}
+                    onClick={() => setWatchAmbientOverride(!watchAmbientEnabled)}
+                  >
+                    <span>Watch ambient mode</span>
+                    <span>{watchAmbientEnabled ? 'On' : 'Off'}</span>
+                  </button>
+                  <span>{settings.ambientArea === 'full-page' ? 'Full page' : 'Around player'}</span>
+                </div>
+
+                <div
+                  className='preview-window watch-preview'
+                  data-appearance-preview-page='watch'
+                  data-page-backdrop={watchLayers.pageBackdropActive ? 'true' : undefined}
+                  data-backdrop-active={watchLayers.pageBackdropActive ? 'true' : 'false'}
+                  data-ambient-full-page={watchLayers.fullPageAmbient ? 'true' : undefined}
+                  data-ambient-glow-active={watchLayers.ambientGlowActive ? 'true' : 'false'}
+                  data-ambient-bars-active={watchLayers.ambientBarsActive ? 'true' : 'false'}
+                  data-watch-layer-order={watchLayers.layerOrder.join(',')}
+                >
+                  <PageBackdrop
+                    contained
+                    background={bg}
+                    scope='watch'
+                    imageUrl={bgImage.url}
+                    imageStatus={bgImage.status}
+                  />
+                  {watchLayers.fullPageAmbient ? watchGlowNode : undefined}
+
+                  <div className='preview-top watch-preview-header'>
+                    <div className='preview-brand'>
+                      <BrandMark className='preview-brand-mark' width={24} height={17} />
+                      <span>FTube</span>
+                    </div>
+                    <div className='preview-search'>
+                      <Search size={13} strokeWidth={2} aria-hidden='true' />
+                      <span>Search</span>
+                    </div>
+                    <span className='preview-bell'>
+                      <Bell size={15} strokeWidth={1.75} aria-hidden='true' />
+                      <span className='preview-badge'>3</span>
+                    </span>
+                  </div>
+
+                  <main className='watch-preview-main'>
+                    <div className='watch-preview-stage'>
+                      <div className='watch-preview-player-box'>
+                        {watchLayers.fullPageAmbient ? undefined : watchGlowNode}
+                        <div
+                          className='watch-preview-player'
+                          data-ambient-seamless={watchLayers.seamlessStage ? 'true' : undefined}
+                        >
+                          {watchLayers.ambientBarsActive
+                            ? <div className='watch-preview-bars' data-watch-preview-bars='true' aria-hidden='true' />
+                            : undefined}
+                          <div className='watch-preview-video-box' aria-hidden='true' />
+                          <div className='preview-scrubber'>
+                            <div className='preview-track'>
+                              <div className='preview-played' />
+                              <SeekKnob handle={settings.seekHandle} />
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className='watch-preview-grid'>
+                      <h3 className='watch-preview-title'>Watch preview video</h3>
+                      <div className='watch-preview-owner'>
+                        <span className='watch-preview-channel'>Studio channel</span>
+                        <div className='watch-preview-actions'>
+                          <button
+                            type='button'
+                            className='watch-preview-sub'
+                            aria-pressed={watchSubscribed}
+                            onClick={() => setWatchSubscribed(value => !value)}
+                          >
+                            {watchSubscribed ? 'Subscribed' : 'Subscribe'}
+                          </button>
+                          <button
+                            type='button'
+                            className='watch-preview-action'
+                            aria-pressed={watchLiked}
+                            onClick={() => setWatchLiked(value => !value)}
+                          >
+                            <ThumbsUp size={12} strokeWidth={2} aria-hidden='true' />
+                            <span>{watchLiked ? '4.3K' : '4.2K'}</span>
+                          </button>
+                          <button
+                            type='button'
+                            className='watch-preview-action'
+                            aria-label='Watch preview more actions'
+                            aria-haspopup='menu'
+                            aria-expanded={watchMenuOpen}
+                            onClick={() => setWatchMenuOpen(open => !open)}
+                          >
+                            <Ellipsis size={13} strokeWidth={2} aria-hidden='true' />
+                          </button>
+                          {watchMenuOpen
+                            ? (
+                              <div className='watch-preview-menu' role='menu' data-watch-preview-menu='true'>
+                                <button
+                                  type='button'
+                                  role='menuitem'
+                                  className='watch-preview-menu-item'
+                                  onClick={() => setWatchMenuOpen(false)}
+                                >
+                                  Save to playlist
+                                </button>
+                                <button
+                                  type='button'
+                                  role='menuitem'
+                                  className='watch-preview-menu-item'
+                                  onClick={() => setWatchMenuOpen(false)}
+                                >
+                                  Share video
+                                </button>
+                              </div>
+                            )
+                            : undefined}
+                        </div>
+                      </div>
+
+                      <div className='watch-preview-description' data-watch-preview-description='true'>
+                        240K views · Video description stays readable over custom backdrops.
+                      </div>
+
+                      <div className='watch-preview-chat' data-watch-preview-chat='true'>
+                        <div className='watch-preview-chat-head'>Live chat</div>
+                        <div className='watch-preview-chat-row'>
+                          <span className='watch-preview-chat-author'>@viewer</span>
+                          <span>Backdrop contrast holds clearly here.</span>
+                        </div>
+                      </div>
+                    </div>
+                  </main>
+                </div>
+              </>
+            )}
+
           <p className='sr-only' role='status' aria-live='polite' data-preview-status>
-            {`${activeModeLabel}, ${paletteLabel} palette, ${handleSummary} seek handle, ${activeAppIcon.title} app icon.`}
+            {`${activeModeLabel}, ${paletteLabel} palette, ${bgSummary} background, ${handleSummary} seek handle, ${activeAppIcon.title} app icon.`}
           </p>
         </aside>
 
@@ -1066,6 +2234,278 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
                   </p>
                 )
                 : undefined}
+            </div>
+          </section>
+
+          <section className='background-section' aria-labelledby='appearance-background-heading' data-setting-target='page-background'>
+            <div className='bg-section-head'>
+              <h2 id='appearance-background-heading' className='section-heading'>Background</h2>
+              <span className='bg-section-summary' data-background-summary='true'>{bgSummary}</span>
+            </div>
+
+            <fieldset className='field-group'>
+              <legend className='field-legend'>Style</legend>
+              <div
+                className='bg-type-group'
+                role='radiogroup'
+                aria-label='Background type'
+                data-setting-target='page-background-kind'
+              >
+                {BACKGROUND_KINDS.map((option, index) => {
+                  const selected = bgKindTab === option.value
+                  return (
+                    <button
+                      ref={(el: HTMLButtonElement | null) => { bgKindRefs.current[option.value] = el }}
+                      key={option.value}
+                      type='button'
+                      role='radio'
+                      aria-checked={selected}
+                      tabIndex={selected ? 0 : -1}
+                      className={selected ? 'bg-type-btn active' : 'bg-type-btn'}
+                      onClick={() => selectBgKind(option.value)}
+                      onKeyDown={(event: TargetedKeyboardEvent<HTMLButtonElement>) => onBgKindKeyDown(index, event)}
+                    >
+                      {option.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </fieldset>
+
+            {bgKindTab === 'solid'
+              ? (
+                <ColorHexRow
+                  id='appearance-bg-solid-hex'
+                  label='Background color'
+                  pickerLabel='Background solid color picker'
+                  hexLabel='Background solid color hex'
+                  targetId='page-background-solid-hex'
+                  value={bg.solidColor ?? DEFAULT_SOLID_COLOR}
+                  errorId='appearance-bg-solid-error'
+                  onChange={(solidColor: string) => updateBg({ kind: 'solid', solidColor })}
+                />
+              )
+              : undefined}
+
+            {bgKindTab === 'gradient'
+              ? (
+                <>
+                  <ColorHexRow
+                    id='appearance-bg-grad-from'
+                    label='Start color'
+                    pickerLabel='Gradient start color picker'
+                    hexLabel='Gradient start color hex'
+                    value={bg.gradientFrom ?? DEFAULT_GRADIENT_FROM}
+                    errorId='appearance-bg-grad-from-error'
+                    onChange={(gradientFrom: string) => updateBg({ kind: 'gradient', gradientFrom })}
+                  />
+                  <ColorHexRow
+                    id='appearance-bg-grad-to'
+                    label='End color'
+                    pickerLabel='Gradient end color picker'
+                    hexLabel='Gradient end color hex'
+                    value={bg.gradientTo ?? DEFAULT_GRADIENT_TO}
+                    errorId='appearance-bg-grad-to-error'
+                    onChange={(gradientTo: string) => updateBg({ kind: 'gradient', gradientTo })}
+                  />
+                  <div className='bg-slider-row'>
+                    <div className='bg-slider-head'>
+                      <label htmlFor='appearance-bg-angle' className='custom-label'>Direction</label>
+                      <output className='bg-slider-value' data-gradient-angle-value='true'>
+                        {`${bg.gradientAngle ?? DEFAULT_GRADIENT_ANGLE} deg`}
+                      </output>
+                    </div>
+                    <input
+                      id='appearance-bg-angle'
+                      type='range'
+                      className='bg-range'
+                      aria-label='Gradient direction'
+                      min={0}
+                      max={360}
+                      step={1}
+                      value={bg.gradientAngle ?? DEFAULT_GRADIENT_ANGLE}
+                      onInput={(event: TargetedEvent<HTMLInputElement>) =>
+                        updateBg({ kind: 'gradient', gradientAngle: Number(event.currentTarget.value) })}
+                    />
+                    <div className='bg-presets' role='group' aria-label='Gradient direction presets'>
+                      {GRADIENT_ANGLE_PRESETS.map(angle => (
+                        <button
+                          key={angle}
+                          type='button'
+                          className={bg.gradientAngle === angle ? 'bg-preset-btn active' : 'bg-preset-btn'}
+                          aria-pressed={bg.gradientAngle === angle}
+                          onClick={() => updateBg({ kind: 'gradient', gradientAngle: angle })}
+                        >
+                          {`${angle} deg`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )
+              : undefined}
+
+            {bgKindTab === 'image'
+              ? (
+                <>
+                  <div className='bg-upload-row'>
+                    <input
+                      ref={fileInputRef}
+                      type='file'
+                      className='bg-file-input'
+                      accept='image/png,image/jpeg,image/webp'
+                      aria-label='Upload background image'
+                      data-setting-target='page-background-image-input'
+                      onChange={(event: TargetedEvent<HTMLInputElement>) => void handleImageFileChange(event)}
+                    />
+                    <button
+                      type='button'
+                      className='bg-upload-btn'
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <Upload size={16} strokeWidth={1.8} aria-hidden='true' />
+                      <span>{bg.imageId ? 'Replace image' : 'Choose image'}</span>
+                    </button>
+                    <span className='bg-file-name' data-background-image-name='true'>
+                      {bg.imageName ?? 'PNG, JPEG, or WebP'}
+                    </span>
+                  </div>
+
+                  {uploadError
+                    ? (
+                      <p className='error-text' role='alert' data-background-image-error='true'>
+                        {uploadError}
+                      </p>
+                    )
+                    : undefined}
+
+                  {bg.kind === 'image' && bgImage.status === 'missing'
+                    ? (
+                      <p className='bg-note' role='status' data-background-missing-notice='true'>
+                        Saved image is unavailable on this device. Showing the theme background.
+                      </p>
+                    )
+                    : undefined}
+
+                  <div className='bg-slider-row'>
+                    <div className='bg-slider-head'>
+                      <label htmlFor='appearance-bg-pos-x' className='custom-label'>Horizontal crop</label>
+                      <output className='bg-slider-value' data-image-pos-x-value='true'>
+                        {`${bg.imagePosX ?? DEFAULT_IMAGE_POS_X}%`}
+                      </output>
+                    </div>
+                    <input
+                      id='appearance-bg-pos-x'
+                      type='range'
+                      className='bg-range'
+                      aria-label='Image horizontal position'
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={bg.imagePosX ?? DEFAULT_IMAGE_POS_X}
+                      onInput={(event: TargetedEvent<HTMLInputElement>) =>
+                        updateBg({ imagePosX: Number(event.currentTarget.value) })}
+                    />
+                  </div>
+
+                  <div className='bg-slider-row'>
+                    <div className='bg-slider-head'>
+                      <label htmlFor='appearance-bg-pos-y' className='custom-label'>Vertical crop</label>
+                      <output className='bg-slider-value' data-image-pos-y-value='true'>
+                        {`${bg.imagePosY ?? DEFAULT_IMAGE_POS_Y}%`}
+                      </output>
+                    </div>
+                    <input
+                      id='appearance-bg-pos-y'
+                      type='range'
+                      className='bg-range'
+                      aria-label='Image vertical position'
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={bg.imagePosY ?? DEFAULT_IMAGE_POS_Y}
+                      onInput={(event: TargetedEvent<HTMLInputElement>) =>
+                        updateBg({ imagePosY: Number(event.currentTarget.value) })}
+                    />
+                    <div className='bg-actions-row'>
+                      <button
+                        type='button'
+                        className='bg-preset-btn'
+                        onClick={() => updateBg({ imagePosX: DEFAULT_IMAGE_POS_X, imagePosY: DEFAULT_IMAGE_POS_Y })}
+                      >
+                        Center crop
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )
+              : undefined}
+
+            {bgKindTab !== 'default' || bg.kind !== 'default'
+              ? (
+                <>
+                  <div className='bg-slider-row'>
+                    <div className='bg-slider-head'>
+                      <label htmlFor='appearance-bg-dimmer' className='custom-label'>Dimmer</label>
+                      <output className='bg-slider-value' data-background-dimmer-value='true'>
+                        {`${bg.dimmer ?? DEFAULT_BACKGROUND_DIMMER}%`}
+                      </output>
+                    </div>
+                    <input
+                      id='appearance-bg-dimmer'
+                      type='range'
+                      className='bg-range'
+                      data-setting-target='page-background-dimmer'
+                      aria-label='Background dimmer'
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={bg.dimmer ?? DEFAULT_BACKGROUND_DIMMER}
+                      onInput={(event: TargetedEvent<HTMLInputElement>) =>
+                        updateBg({ dimmer: Number(event.currentTarget.value) })}
+                    />
+                  </div>
+
+                  <fieldset className='field-group' data-setting-target='page-background-scopes'>
+                    <legend className='field-legend'>Show background on</legend>
+                    <div className='bg-scope-list'>
+                      <label className='bg-scope-option'>
+                        <input
+                          type='checkbox'
+                          className='bg-scope-check'
+                          data-setting-target='page-background-browsing'
+                          checked={bg.applyToBrowsing}
+                          onChange={(event: TargetedEvent<HTMLInputElement>) =>
+                            updateBg({ applyToBrowsing: event.currentTarget.checked })}
+                        />
+                        <span>Browsing pages</span>
+                      </label>
+                      <label className='bg-scope-option'>
+                        <input
+                          type='checkbox'
+                          className='bg-scope-check'
+                          data-setting-target='page-background-watch'
+                          checked={bg.applyToWatch}
+                          onChange={(event: TargetedEvent<HTMLInputElement>) =>
+                            updateBg({ applyToWatch: event.currentTarget.checked })}
+                        />
+                        <span>Watch</span>
+                      </label>
+                    </div>
+                  </fieldset>
+                </>
+              )
+              : undefined}
+
+            <div className='bg-actions-row'>
+              <button
+                type='button'
+                className='reset-appearance'
+                data-setting-target='reset-page-background'
+                onClick={handleResetBackground}
+              >
+                Reset background
+              </button>
             </div>
           </section>
 
