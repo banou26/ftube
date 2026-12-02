@@ -511,6 +511,12 @@ const VideoPlayer = (
   const [isLive, setIsLive] = useState(false)
   const [quality, setQuality] = useState<'auto' | number>(() => embed?.quality ?? (isolateSettings ? 'auto' : getEffectiveQuality()))
   const qualityRef = useRef(quality)
+  const fallbackMaxHeightRef = useRef<number | undefined>(undefined)
+  const fallbackVideoIdRef = useRef(videoId)
+  if (fallbackVideoIdRef.current !== videoId) {
+    fallbackVideoIdRef.current = videoId
+    fallbackMaxHeightRef.current = undefined
+  }
   const selectQualityRef = useRef<((height: number | 'auto') => Promise<void>) | undefined>(undefined)
   const [audioTracks, setAudioTracks] = useState<AudioTrack[]>([])
   const audioTracksRef = useRef<AudioTrack[]>([])
@@ -961,18 +967,24 @@ const VideoPlayer = (
       const startTime = live?.pendingSeek ?? resumeAt.current
       if (live && live.pendingSeek !== undefined) live.pendingSeek = undefined
       const storedQuality = live?.quality ?? currentEmbed?.quality ?? (settings ? getEffectiveQuality(settings) : 'auto')
-      qualityRef.current = storedQuality
-      setQuality(storedQuality)
+      const effectiveStoredQuality = storedQuality !== 'auto'
+        && fallbackMaxHeightRef.current !== undefined
+        && fallbackMaxHeightRef.current < storedQuality
+        ? fallbackMaxHeightRef.current
+        : storedQuality
+      const activeQuality = effectiveStoredQuality !== storedQuality ? 'auto' : storedQuality
+      qualityRef.current = activeQuality
+      setQuality(activeQuality)
       const elementHeight = Math.max(360, Math.ceil(video.getBoundingClientRect().height * devicePixelRatio))
       // In auto mode at t = 0, cap segment 0 at 720p so the prewarmed opening segment paints fast over WebVPN;
       // Shaka unlocks full ABR on loadeddata and steps up to 1080p/1440p cleanly on segment 1.
-      const maxHeight = storedQuality !== 'auto'
-        ? storedQuality
+      const maxHeight = effectiveStoredQuality !== 'auto'
+        ? effectiveStoredQuality
         : startTime === 0
         ? Math.min(720, elementHeight)
         : elementHeight
-      const openOptions = storedQuality !== 'auto'
-        ? { pinnedHeight: storedQuality, ...(startTime > 0 ? { prewarm: false } : {}) }
+      const openOptions = effectiveStoredQuality !== 'auto'
+        ? { pinnedHeight: effectiveStoredQuality, ...(startTime > 0 ? { prewarm: false } : {}) }
         : startTime > 0
         ? { prewarm: false }
         : undefined
@@ -997,7 +1009,7 @@ const VideoPlayer = (
         startTime,
         autoPlay: initialAutoPlay,
         maxHeight,
-        pinVideoFormat: storedQuality !== 'auto',
+        pinVideoFormat: effectiveStoredQuality !== 'auto',
         openOptions,
         sessionPromise,
         signal: abort.signal,
@@ -1005,6 +1017,12 @@ const VideoPlayer = (
         onEndScreen: setEndScreen,
         onAutoplayMuted: () => {
           if (!abort.signal.aborted) setAutoMuted(true)
+        },
+        onQualityFallback: (nextHeight) => {
+          if (abort.signal.aborted) return
+          fallbackMaxHeightRef.current = nextHeight
+          qualityRef.current = 'auto'
+          setQuality('auto')
         },
       })
       if (abort.signal.aborted) return
@@ -1031,7 +1049,8 @@ const VideoPlayer = (
         } else if (latestLive.desiredPlaying === true && video.paused) {
           void video.play().catch(() => {})
         }
-        if (latestLive.quality !== undefined && latestLive.quality !== qualityRef.current) {
+        if (latestLive.quality !== undefined && latestLive.quality !== storedQuality && latestLive.quality !== qualityRef.current) {
+          fallbackMaxHeightRef.current = undefined
           qualityRef.current = latestLive.quality
           setQuality(latestLive.quality)
           void controller.selectQuality(latestLive.quality).catch(() => {})
@@ -1143,6 +1162,7 @@ const VideoPlayer = (
   }, [attempt, videoId, playerParams, isEmbed])
 
   const applyQuality = useCallback((value: 'auto' | number) => {
+    fallbackMaxHeightRef.current = undefined
     qualityRef.current = value
     setQuality(value)
     if (embedRef.current?.liveControlRef?.current) embedRef.current.liveControlRef.current.quality = value
@@ -1162,7 +1182,10 @@ const VideoPlayer = (
     const unsubSettings = subscribeSettings((next) => {
       const prev = lastSettingsRef.current
       lastSettingsRef.current = next
-      applyQualityValue(getEffectiveQuality(next))
+      if (next.quality !== prev.quality) {
+        fallbackMaxHeightRef.current = undefined
+        applyQualityValue(getEffectiveQuality(next))
+      }
       if (next.stableVolume !== stableVolumeRef.current) {
         stableVolumeRef.current = next.stableVolume
         setStableVolume(next.stableVolume)
@@ -1206,9 +1229,12 @@ const VideoPlayer = (
         }
       }
     })
-    const unsubTab = subscribeTabPlayback(() => {
+    const unsubTab = subscribeTabPlayback((next, prev) => {
       const settings = getSettings()
-      applyQualityValue(getEffectiveQuality(settings))
+      if (next.quality !== prev.quality) {
+        fallbackMaxHeightRef.current = undefined
+        applyQualityValue(getEffectiveQuality(settings))
+      }
       const effectiveRate = getEffectivePlaybackRate(settings)
       const el = videoRef.current
       if (el && (el.playbackRate !== effectiveRate || el.defaultPlaybackRate !== effectiveRate)) {

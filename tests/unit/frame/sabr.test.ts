@@ -733,4 +733,129 @@ describe('preview startup optimization', () => {
     expect(session.videoFormat.key).toBe('396:')
     session.close()
   })
+
+  it('forwards progress heartbeats to callers waiting on activeHarvest, dualInit, and skips stale t=0 harvest after a jump', async () => {
+    const videoInit = new Uint8Array(64).fill(1)
+    const audioInit = new Uint8Array(48).fill(2)
+    const videoSeg0 = new Uint8Array([9, 8, 7, 6])
+
+    const streamVodSource: SabrSource = {
+      videoId: 'harvest-heartbeat',
+      isLive: false,
+      durationMs: 120_000,
+      manifest: '<MPD/>',
+      streamingUrl: 'https://rr1---sn-test.googlevideo.com/videoplayback?id=1',
+      ustreamerConfig: 'AA==',
+      formats: [
+        { itag: 398, lastModified: '1', width: 1_280, height: 720, mimeType: 'video/mp4; codecs="av01.0.05M.08"', bitrate: 800_000, approxDurationMs: 120_000 },
+        { itag: 251, lastModified: '1', mimeType: 'audio/webm; codecs="opus"', bitrate: 130_000, approxDurationMs: 120_000 },
+      ],
+      playbackFormats: [
+        { key: '398:', itag: 398, mimeType: 'video/mp4; codecs="av01.0.05M.08"', bitrate: 800_000, width: 1_280, height: 720, initRange: { start: 0, end: 31 }, indexRange: { start: 32, end: 63 } },
+        { key: '251:', itag: 251, mimeType: 'audio/webm; codecs="opus"', bitrate: 130_000, initRange: { start: 0, end: 23 }, indexRange: { start: 24, end: 47 } },
+      ],
+      storyboards: [],
+      captions: [],
+      translations: [],
+      endScreen: [],
+      clientInfo: { clientName: 1, clientVersion: '2.20261008.00.00' },
+      mint: async () => 'AAAA',
+      recoverMint: vi.fn(async () => {}),
+    }
+
+    let pushSecondChunk!: () => void
+    let releaseTail!: () => void
+    let neverEndsController!: ReadableStreamDefaultController<Uint8Array>
+    let stalledHarvestCancelled = false
+    vi.mocked(egressFetch)
+      .mockImplementationOnce(async () => {
+        const body = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            controller.enqueue(join([
+              initPart(1, 398, videoInit),
+              initPart(2, 251, audioInit),
+            ]))
+            await new Promise<void>((resolve) => { pushSecondChunk = resolve })
+            controller.enqueue(part(UMPPartId.MEDIA_HEADER, MediaHeader.encode({
+              headerId: 3,
+              itag: 398,
+              startMs: '0',
+              durationMs: '5000',
+              contentLength: String(videoSeg0.byteLength),
+            }).finish()))
+            await new Promise<void>((resolve) => { releaseTail = resolve })
+            controller.enqueue(part(UMPPartId.MEDIA, Uint8Array.of(3, ...videoSeg0)))
+            controller.enqueue(part(UMPPartId.MEDIA_END, [3]))
+            controller.close()
+          },
+        })
+        return new Response(body)
+      })
+      .mockImplementationOnce(async () => new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          neverEndsController = controller
+          controller.enqueue(initPart(5, 398, videoInit))
+        },
+        cancel() {
+          stalledHarvestCancelled = true
+        },
+      })))
+      .mockImplementationOnce(async () => new Response(join([
+        part(UMPPartId.MEDIA_HEADER, MediaHeader.encode({
+          headerId: 6,
+          itag: 398,
+          startMs: '30000',
+          durationMs: '5000',
+          contentLength: '3',
+        }).finish()),
+        part(UMPPartId.MEDIA, Uint8Array.of(6, 4, 5, 6)),
+        part(UMPPartId.MEDIA_END, [6]),
+      ])))
+
+    const session = createSabrSession(streamVodSource, 720)
+    session.prewarmStart()
+
+    const audioInitEvents: string[] = []
+    const audioInitPromise = session.requestSegment(
+      { requestId: 'a-init', sessionId: 's', generation: 0, track: 'audio', kind: 'init', formatKey: '251:', range: { start: 0, end: 23 }, startTimeMs: 0, snapshot },
+      (phase) => audioInitEvents.push(phase),
+    )
+    await vi.waitFor(() => expect(audioInitEvents).toContain('cache-wait'))
+    expect((await audioInitPromise).end).toBe(false)
+    expect(audioInitEvents).toContain('body')
+
+    // Reader paused before pushing videoSeg0 MEDIA_HEADER -> activeHarvest is streaming in background
+    const videoMediaEvents: string[] = []
+    const videoSegPromise = session.requestSegment(
+      { requestId: 'v-0', sessionId: 's', generation: 0, track: 'video', kind: 'media', formatKey: '398:', startTimeMs: 0, snapshot },
+      (phase) => videoMediaEvents.push(phase),
+    )
+    await vi.waitFor(() => expect(videoMediaEvents).toContain('cache-wait'))
+    pushSecondChunk()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    releaseTail()
+    const delivered0 = await videoSegPromise
+    expect(videoMediaEvents).toContain('body')
+    expect(delivered0.elapsedMs).toBeGreaterThanOrEqual(10)
+
+    // Reading the same harvested segment from cache again returns elapsedMs: 0 so ABR isn't poisoned twice
+    const replay0 = await session.requestSegment(
+      { requestId: 'v-0-dup', sessionId: 's', generation: 0, track: 'video', kind: 'media', formatKey: '398:', startTimeMs: 0, snapshot },
+    )
+    expect(replay0.elapsedMs).toBe(0)
+
+    // Jump to t=30s while a t=0 fromInit harvest would otherwise be waited on -> cancels harvest and fetches 30s directly
+    const jumpedSession = createSabrSession(streamVodSource, 720)
+    await jumpedSession.requestSegment({
+      requestId: 'v-init-jump', sessionId: 's', generation: 0, track: 'video', kind: 'init', formatKey: '398:', range: { start: 0, end: 31 }, startTimeMs: 0, snapshot,
+    })
+    const jumpedSeg = await jumpedSession.requestSegment({
+      requestId: 'v-jump', sessionId: 's', generation: 0, track: 'video', kind: 'media', formatKey: '398:', startTimeMs: 30_000, snapshot,
+    })
+    expect(stalledHarvestCancelled).toBe(true)
+    expect(jumpedSeg.startMs).toBe(30_000)
+    try { neverEndsController.close() } catch {}
+    session.close()
+    jumpedSession.close()
+  })
 })

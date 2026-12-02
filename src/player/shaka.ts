@@ -8,7 +8,9 @@ import { audioManifestLabel, audioManifestRole, audioRepresentationId, audioTrac
 import { codecsOf, SEGMENT_CANCELLED } from '../frame/protocol'
 import { markStartup } from '../perf'
 import { buildQualityOptions, resolveQualityHeight } from './quality'
+import { createPinnedQualityGuard, pickFallbackFormat } from './pinned-quality'
 import { createStallWatch, isStreamRefusal } from './restart'
+import { bufferedAhead } from './use-player-state'
 
 type Bridge = {
   api: FrameApi
@@ -17,6 +19,11 @@ type Bridge = {
   // the newest generation Shaka loaded an index at, per track: an update loads it at the generation it began in
   latestInit: Record<'audio' | 'video', number>
   pendingInits: Set<Promise<unknown>>
+  activeVideoMedia: Map<number, { formatKey: string, abort: () => void }>
+  videoMediaOpId: number
+  switchingVideoTo?: string
+  videoSwitchDone?: Promise<void>
+  onVideoMediaSample?: (bytes: number, elapsedMs: number) => void
   player: shaka.Player
   requestNumber: number
   session: PlaybackSession
@@ -210,20 +217,43 @@ const installScheme = () => {
         })
       }
       let segment: Awaited<ReturnType<typeof ask>>
-      for (;;) {
-        try {
-          segment = await ask()
-        } catch (error) {
-          // the frame cancels what a seek outdated, an init included; an init Shaka still waits on is asked again
-          const outdated = isInit && !isAborted && stamp < activeBridge.generation
-            && error instanceof Error && error.message === SEGMENT_CANCELLED
-          if (!outdated) throw error
+      let opId: number | undefined
+      try {
+        for (;;) {
+          if (track === 'video' && kind === 'media') {
+            if (activeBridge.switchingVideoTo && formatKey !== activeBridge.switchingVideoTo) {
+              await activeBridge.videoSwitchDone
+              throw abortError(uri)
+            }
+            if (opId === undefined) {
+              opId = ++activeBridge.videoMediaOpId
+              activeBridge.activeVideoMedia.set(opId, {
+                formatKey,
+                abort: () => {
+                  abort()
+                  if (segmentRequestId) {
+                    void activeBridge.api.cancelSegment(activeBridge.session.id, segmentRequestId).catch(() => {})
+                  }
+                },
+              })
+            }
+          }
+          try {
+            segment = await ask()
+          } catch (error) {
+            // the frame cancels what a seek outdated, an init included; an init Shaka still waits on is asked again
+            const outdated = isInit && !isAborted && stamp < activeBridge.generation
+              && error instanceof Error && error.message === SEGMENT_CANCELLED
+            if (!outdated) throw error
+            if (superseded()) throw supersededInit(uri)
+            catchUp()
+            continue
+          }
           if (superseded()) throw supersededInit(uri)
-          catchUp()
-          continue
+          break
         }
-        if (superseded()) throw supersededInit(uri)
-        break
+      } finally {
+        if (opId !== undefined) activeBridge.activeVideoMedia.delete(opId)
       }
       if (isAborted) throw abortError(uri)
       traceSegment(kind, track, startTimeMs, segment)
@@ -238,6 +268,7 @@ const installScheme = () => {
       headersReceived(headers)
       if (kind === 'media' && !fromCache) {
         progressUpdated(segment.elapsedMs, segment.data.byteLength, 0)
+        if (track === 'video') activeBridge.onVideoMediaSample?.(segment.data.byteLength, segment.elapsedMs)
       }
       return {
         uri,
@@ -350,6 +381,7 @@ export const startShakaPlayback = async ({
   onError,
   onEndScreen,
   onAutoplayMuted,
+  onQualityFallback,
 }: {
   api: FrameApi
   video: HTMLVideoElement
@@ -372,6 +404,8 @@ export const startShakaPlayback = async ({
   onEndScreen?: (elements: EndScreenElement[]) => void
   // called when the browser blocks unmuted autoplay and playback falls back to muted
   onAutoplayMuted?: () => void
+  /** Called after sustained or repeated stalls force a pinned VOD quality down to a lower tier. */
+  onQualityFallback?: (height: number) => void
 }) => {
   if (signal.aborted) throw signal.reason
   installScheme()
@@ -400,7 +434,9 @@ export const startShakaPlayback = async ({
   let seeking: (() => void) | undefined
   let unlockAbr: (() => void) | undefined
   let openingRestricted = false
+  let isBuffering = false
   let stallTimer: ReturnType<typeof setInterval> | undefined
+  let pinnedWatchTimer: ReturnType<typeof setInterval> | undefined
   const captionUrls: string[] = []
   // eslint-disable-next-line prefer-const
   let abortListener: (() => void) | undefined
@@ -411,6 +447,7 @@ export const startShakaPlayback = async ({
     destroyed = true
     if (abortListener) signal.removeEventListener('abort', abortListener)
     clearInterval(stallTimer)
+    clearInterval(pinnedWatchTimer)
     bridges.delete(bridgeId)
     restoreRequest?.()
     if (networking && requestFilter) networking.unregisterRequestFilter(requestFilter)
@@ -449,6 +486,7 @@ export const startShakaPlayback = async ({
       if (destroyed) return
       diagnosticBridgeId = bridgeId
       const active = Boolean((event as Event & { buffering?: boolean }).buffering)
+      isBuffering = active
       document.documentElement.dataset.playbackBuffering = String(active)
     }
     activePlayer.addEventListener('error', playerError)
@@ -485,8 +523,10 @@ export const startShakaPlayback = async ({
       api,
       generation: 0,
       latestInit: { audio: 0, video: 0 },
-      initialLiveManifest: session.isLive && session.manifest ? session.manifest : undefined,
       pendingInits: new Set<Promise<unknown>>(),
+      activeVideoMedia: new Map(),
+      videoMediaOpId: 0,
+      initialLiveManifest: session.isLive && session.manifest ? session.manifest : undefined,
       player: activePlayer,
       requestNumber: 0,
       session,
@@ -624,6 +664,175 @@ export const startShakaPlayback = async ({
     }
     video.addEventListener('timeupdate', markFirstFrame)
     document.documentElement.dataset.playerEngine = 'shaka'
+
+    const supportedVideo = session.videoFormats.filter((format) => MediaSource.isTypeSupported(format.mimeType))
+    const videoPool = supportedVideo.length > 0 ? supportedVideo : session.videoFormats
+    const qualityOptions = buildQualityOptions(videoPool)
+    const heights = qualityOptions.map(option => option.height)
+    const hdrTrackIds = new Set(
+      videoPool
+        .filter((format) => format.hdr || /\bHDR\b/i.test(format.qualityLabel ?? ''))
+        .flatMap((format) => [String(format.itag), format.key]),
+    )
+
+    // switching quality is two coordinated moves: the Shaka half alone leaves the SABR adapter advertising the old format
+    let qualityRequestId = 0
+    const pinnedGuard = createPinnedQualityGuard()
+    if (!session.isLive && !preview) {
+      bridge.onVideoMediaSample = (bytes, elapsedMs) => pinnedGuard.recordSample(bytes, elapsedMs)
+      if (pinVideoFormat) {
+        const openingFormat = videoPool.find((format) => format.key === session.selectedVideoKey)
+        pinnedGuard.arm(openingFormat?.height, Date.now())
+      }
+    }
+
+    const switchVideoFormat = async (
+      format: (typeof videoPool)[number],
+      {
+        forceClear,
+        safeMargin,
+        abrConfig,
+        preferLowestBitrateVariant,
+        stopped,
+      }: {
+        forceClear: boolean
+        safeMargin: number
+        abrConfig: Record<string, unknown>
+        preferLowestBitrateVariant: boolean
+        stopped: () => boolean
+      },
+    ) => {
+      let resolveSwitch: (() => void) | undefined
+      bridge.switchingVideoTo = format.key
+      bridge.videoSwitchDone = new Promise<void>((resolve) => {
+        resolveSwitch = resolve
+      })
+      try {
+        for (const op of Array.from(bridge.activeVideoMedia.values())) {
+          if (op.formatKey !== format.key) op.abort()
+        }
+        // Drain in-flight init/index fetches before switching tracks (same Shaka 4.16.37 StreamingEngine.onUpdate_ bug
+        // documented in applyAudio below).
+        for (;;) {
+          await waitForPendingInits(bridge, stopped)
+          if (stopped()) return false
+          await api.selectVideoFormat(session.id, format.key)
+          if (stopped()) return false
+          if (bridge.pendingInits.size === 0) break
+        }
+        activePlayer.configure(
+          preferLowestBitrateVariant
+            ? { abr: { enabled: false, restrictToElementSize: false, restrictions: { minHeight: 0, maxHeight: Infinity } } }
+            : abrConfig,
+        )
+        const variants = activePlayer.getVariantTracks()
+        const activeTrack = variants.find((candidate) => candidate.active)
+        const activeAudioId = activeTrack?.audioId
+        const sameAudio = activeAudioId != null
+          ? variants.filter((candidate) => candidate.audioId === activeAudioId)
+          : variants
+        const pool = sameAudio.some((candidate) => candidate.height === format.height) ? sameAudio : variants
+        const matchingHeight = pool.filter((candidate) => candidate.height === format.height)
+        const exactVideo = preferLowestBitrateVariant
+          ? matchingHeight.filter((candidate) => candidate.originalVideoId === String(format.itag) || candidate.originalVideoId === format.key)
+          : []
+        const sourcePool = exactVideo.length > 0 ? exactVideo : matchingHeight
+        const track = [...sourcePool].sort((a, b) =>
+          preferLowestBitrateVariant ? a.bandwidth - b.bandwidth : b.bandwidth - a.bandwidth,
+        )[0]
+        if (!track) return false
+        const currentHeight = activeTrack?.height || video.videoHeight || 0
+        const changed = forceClear || (currentHeight > 0 && format.height !== currentHeight)
+        activePlayer.selectVariantTrack(track, changed, changed ? safeMargin : 0)
+        if (preferLowestBitrateVariant) activePlayer.configure(abrConfig)
+        return true
+      } finally {
+        if (bridge.switchingVideoTo === format.key) {
+          bridge.switchingVideoTo = undefined
+          bridge.videoSwitchDone = undefined
+        }
+        resolveSwitch?.()
+      }
+    }
+
+    const selectQuality = async (height: number | 'auto') => {
+      const token = ++qualityRequestId
+      const stopped = () => destroyed || token !== qualityRequestId
+      if (stopped()) return
+      openingRestricted = false
+      if (unlockAbr) video.removeEventListener('loadeddata', unlockAbr)
+      if (height === 'auto') {
+        pinnedGuard.arm(undefined, Date.now())
+        activePlayer.configure({ abr: { enabled: true, restrictToElementSize: true, restrictions: { minHeight: 0, maxHeight: Infinity } } })
+        return
+      }
+      const targetHeight = resolveQualityHeight(heights, height)
+      if (targetHeight === undefined) return
+      const format = videoPool
+        .filter((candidate) => candidate.height === targetHeight)
+        .sort((a, b) => b.bitrate - a.bitrate)[0]
+      if (!format) return
+      pinnedGuard.arm(targetHeight, Date.now())
+      await switchVideoFormat(format, {
+        forceClear: false,
+        safeMargin: SAFE_MARGIN_SECONDS,
+        // restrictToElementSize also restricts manual picks, so it has to come off before selecting a taller track
+        abrConfig: { abr: { enabled: false, restrictToElementSize: false, restrictions: { minHeight: 0, maxHeight: Infinity } } },
+        preferLowestBitrateVariant: false,
+        stopped,
+      })
+    }
+
+    if (!session.isLive && !preview) {
+      let steppingDown = false
+      pinnedWatchTimer = setInterval(() => {
+        if (destroyed || steppingDown || pinnedGuard.activeHeight === undefined) return
+        const ahead = video.buffered ? bufferedAhead(video.buffered, video.currentTime) - video.currentTime : 0
+        const stalled = isBuffering || (typeof video.readyState === 'number' && video.readyState < 3 && ahead < 0.25)
+        if (!pinnedGuard.check(Date.now(), {
+          paused: video.paused,
+          ended: Boolean(video.ended),
+          seeking: Boolean(video.seeking),
+          stalled,
+          currentTime: video.currentTime,
+        })) return
+        const activeVariantHeight = activePlayer.getVariantTracks?.().find((candidate) => candidate.active)?.height ?? 0
+        const currentHeight = activeVariantHeight > 0
+          ? Math.min(pinnedGuard.activeHeight, activeVariantHeight)
+          : pinnedGuard.activeHeight
+        const fallback = pickFallbackFormat(videoPool, currentHeight, pinnedGuard.measuredBps)
+        if (!fallback?.height) {
+          pinnedGuard.arm(undefined, Date.now())
+          return
+        }
+        steppingDown = true
+        const token = ++qualityRequestId
+        const stopped = () => destroyed || token !== qualityRequestId
+        pinnedGuard.noteFallback(fallback.height, Date.now())
+        const targetCap = restrictionHeight(fallback) ?? fallback.height
+        const measured = pinnedGuard.measuredBps
+        const abrConfig = {
+          abr: {
+            enabled: true,
+            restrictToElementSize: false,
+            defaultBandwidthEstimate: Math.max(250_000, Math.round(measured ? measured * 0.75 : fallback.bitrate * 1.15)),
+            restrictions: { minHeight: 0, maxHeight: targetCap },
+          },
+        }
+        void switchVideoFormat(fallback, {
+          forceClear: true,
+          safeMargin: 0,
+          abrConfig,
+          preferLowestBitrateVariant: true,
+          stopped,
+        }).then((switched) => {
+          if (switched && !stopped()) onQualityFallback?.(fallback.height!)
+        }).catch(() => {}).finally(() => {
+          steppingDown = false
+        })
+      }, 1_000)
+    }
+
     // the mute is the browser's choice, not the viewer's, so it is never written back to settings
     const play = async () => {
       if (destroyed) return
@@ -644,62 +853,6 @@ export const startShakaPlayback = async ({
       // previews also return controls/storyboards immediately while video.play() settles
       if (session.isLive || preview) void play()
       else await play()
-    }
-
-    const supportedVideo = session.videoFormats.filter((format) => MediaSource.isTypeSupported(format.mimeType))
-    const videoPool = supportedVideo.length > 0 ? supportedVideo : session.videoFormats
-    const qualityOptions = buildQualityOptions(videoPool)
-    const heights = qualityOptions.map(option => option.height)
-    const hdrTrackIds = new Set(
-      videoPool
-        .filter((format) => format.hdr || /\bHDR\b/i.test(format.qualityLabel ?? ''))
-        .flatMap((format) => [String(format.itag), format.key]),
-    )
-
-    // switching quality is two coordinated moves: the Shaka half alone leaves the SABR adapter advertising the old format
-    let qualityRequestId = 0
-    const selectQuality = async (height: number | 'auto') => {
-      const token = ++qualityRequestId
-      const stopped = () => destroyed || token !== qualityRequestId
-      if (stopped()) return
-      openingRestricted = false
-      if (unlockAbr) video.removeEventListener('loadeddata', unlockAbr)
-      if (height === 'auto') {
-        activePlayer.configure({ abr: { enabled: true, restrictToElementSize: true, restrictions: { minHeight: 0, maxHeight: Infinity } } })
-        return
-      }
-      const targetHeight = resolveQualityHeight(heights, height)
-      if (targetHeight === undefined) return
-      const format = videoPool
-        .filter((candidate) => candidate.height === targetHeight)
-        .sort((a, b) => b.bitrate - a.bitrate)[0]
-      if (!format) return
-      // Drain in-flight init/index fetches before switching tracks (same Shaka 4.16.37 StreamingEngine.onUpdate_ bug
-      // documented in applyAudio below).
-      for (;;) {
-        await waitForPendingInits(bridge, stopped)
-        if (stopped()) return
-        await api.selectVideoFormat(session.id, format.key)
-        if (stopped()) return
-        if (bridge.pendingInits.size === 0) break
-      }
-      // restrictToElementSize also restricts manual picks, so it has to come off before selecting a taller track
-      activePlayer.configure({ abr: { enabled: false, restrictToElementSize: false, restrictions: { minHeight: 0, maxHeight: Infinity } } })
-      const variants = activePlayer.getVariantTracks()
-      const activeTrack = variants.find((candidate) => candidate.active)
-      const activeAudioId = activeTrack?.audioId
-      const sameAudio = activeAudioId != null
-        ? variants.filter((candidate) => candidate.audioId === activeAudioId)
-        : variants
-      const pool = sameAudio.some((candidate) => candidate.height === targetHeight) ? sameAudio : variants
-      const track = pool
-        .filter((candidate) => candidate.height === targetHeight)
-        .sort((a, b) => b.bandwidth - a.bandwidth)[0]
-      if (!track) return
-      // Changing manual quality drops already-buffered segments past SAFE_MARGIN so upgrades and downgrades take effect promptly.
-      const currentHeight = activeTrack?.height || video.videoHeight || 0
-      const changed = currentHeight > 0 && targetHeight !== currentHeight
-      activePlayer.selectVariantTrack(track, changed, changed ? SAFE_MARGIN_SECONDS : 0)
     }
 
     const supportedAudio = session.isLive

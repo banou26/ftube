@@ -127,6 +127,9 @@ const start = async (
     bufferingGoal?: number
     play?: () => Promise<void>
     muted?: boolean
+    readyState?: number
+    pinVideoFormat?: boolean
+    onQualityFallback?: (height: number) => void
     signal?: AbortSignal
     onAutoplayMuted?: () => void
   },
@@ -147,6 +150,7 @@ const start = async (
     currentTime: 0,
     paused: false,
     muted: options?.muted ?? false,
+    ...(options?.readyState !== undefined ? { readyState: options.readyState } : {}),
     videoHeight: 720,
     buffered: { length: 1, start: () => 0, end: () => 10 },
   })
@@ -162,6 +166,8 @@ const start = async (
     startTime: 0,
     autoPlay: options?.autoPlay,
     bufferingGoal: options?.bufferingGoal,
+    pinVideoFormat: options?.pinVideoFormat,
+    onQualityFallback: options?.onQualityFallback,
     signal: options?.signal ?? new AbortController().signal,
     onError,
     onEndScreen,
@@ -1023,6 +1029,97 @@ describe('startup ABR alignment and cache reporting in Shaka', () => {
       true,
       1,
     ])
+    await controller.destroy()
+  })
+
+  it('aborts an in-flight high-bitrate video media request immediately on manual selectQuality', async () => {
+    const formats = [
+      { key: '313:', itag: 313, mimeType: 'video/webm; codecs="vp9"', bitrate: 18_000_000, width: 3_840, height: 2_160 },
+      { key: '398:', itag: 398, mimeType: 'video/mp4; codecs="av01.0.05M.08"', bitrate: 900_000, width: 1_280, height: 720 },
+    ]
+    const { api, controller, player } = await start({
+      videoFormats: formats,
+      audioFormats,
+      selectedVideoKey: '313:',
+      selectedAudioKey: '251:',
+    })
+    player.variants = [
+      { active: true, audioId: 1, height: 2_160, bandwidth: 18_000_000, originalVideoId: '313' },
+      { active: false, audioId: 1, height: 720, bandwidth: 900_000, originalVideoId: '398' },
+    ]
+    ;(api as unknown as { requestSegment: ReturnType<typeof vi.fn>, cancelSegment: ReturnType<typeof vi.fn> }).requestSegment = vi.fn(() => new Promise(() => {}))
+    ;(api as unknown as { cancelSegment: ReturnType<typeof vi.fn> }).cancelSegment = vi.fn(async () => {})
+
+    const scheme = fake.getScheme()!
+    const req = { uris: ['sabr://video?key=313%3A'], headers: {} }
+    player.requestFilter!(fake.shaka.net.NetworkingEngine.RequestType.SEGMENT, req, { segment: { getStartTime: () => 0 } })
+    const inFlight = scheme(req.uris[0], req, fake.shaka.net.NetworkingEngine.RequestType.SEGMENT, () => {}, () => {}) as { promise: Promise<unknown> }
+    const rejection = inFlight.promise.catch((error: unknown) => error)
+
+    await controller.selectQuality(720)
+    const err = await rejection
+    expect(err).toMatchObject({ code: fake.ShakaError.Code.OPERATION_ABORTED })
+    expect(api.selectVideoFormat).toHaveBeenCalledWith('playback:1', '398:')
+    await controller.destroy()
+  })
+
+  it('steps down a stalled pinned 2160p playback after 8s, aborts in-flight 4K media, and calls onQualityFallback without saving auto', async () => {
+    vi.useFakeTimers()
+    const formats = [
+      { key: '313:', itag: 313, mimeType: 'video/webm; codecs="vp9"', bitrate: 18_000_000, width: 3_840, height: 2_160 },
+      { key: '399:', itag: 399, mimeType: 'video/mp4; codecs="av01.0.08M.08"', bitrate: 2_000_000, width: 1_920, height: 1_080 },
+      { key: '398:', itag: 398, mimeType: 'video/mp4; codecs="av01.0.05M.08"', bitrate: 900_000, width: 1_280, height: 720 },
+    ]
+    const onQualityFallback = vi.fn()
+    const { api, controller, player } = await start(
+      {
+        videoFormats: formats,
+        audioFormats,
+        selectedVideoKey: '313:',
+        selectedAudioKey: '251:',
+      },
+      undefined,
+      undefined,
+      {
+        pinVideoFormat: true,
+        autoPlay: false,
+        readyState: 1,
+        onQualityFallback,
+      },
+    )
+    player.variants = [
+      { active: true, audioId: 1, height: 2_160, bandwidth: 18_000_000, originalVideoId: '313' },
+      { active: false, audioId: 1, height: 1_080, bandwidth: 2_000_000, originalVideoId: '399' },
+      { active: false, audioId: 1, height: 720, bandwidth: 900_000, originalVideoId: '398' },
+    ]
+    ;(api as unknown as { requestSegment: ReturnType<typeof vi.fn>, cancelSegment: ReturnType<typeof vi.fn> }).requestSegment = vi.fn(() => new Promise(() => {}))
+    ;(api as unknown as { cancelSegment: ReturnType<typeof vi.fn> }).cancelSegment = vi.fn(async () => {})
+
+    player.dispatchEvent(Object.assign(new Event('buffering'), { buffering: true }))
+    const scheme = fake.getScheme()!
+    const req = { uris: ['sabr://video?key=313%3A'], headers: {} }
+    player.requestFilter!(fake.shaka.net.NetworkingEngine.RequestType.SEGMENT, req, { segment: { getStartTime: () => 0 } })
+    const inFlight = scheme(req.uris[0], req, fake.shaka.net.NetworkingEngine.RequestType.SEGMENT, () => {}, () => {}) as { promise: Promise<unknown> }
+    const rejection = inFlight.promise.catch((error: unknown) => error)
+
+    await vi.advanceTimersByTimeAsync(9_000)
+
+    const err = await rejection
+    expect(err).toMatchObject({ code: fake.ShakaError.Code.OPERATION_ABORTED })
+    expect(api.selectVideoFormat).toHaveBeenCalledWith('playback:1', '399:')
+    expect(player.configs.at(-1)).toMatchObject({
+      abr: expect.objectContaining({
+        enabled: true,
+        restrictions: { minHeight: 0, maxHeight: 1_080 },
+      }),
+    })
+    expect(player.selectedVariantCalls.at(-1)).toEqual([
+      expect.objectContaining({ height: 1_080 }),
+      true,
+      0,
+    ])
+    expect(onQualityFallback).toHaveBeenCalledExactlyOnceWith(1_080)
+    vi.useRealTimers()
     await controller.destroy()
   })
 })

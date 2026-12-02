@@ -8,6 +8,13 @@ import { createSabrSession, isSabrSessionRefreshError } from './sabr'
 
 type SabrSession = ReturnType<typeof createSabrSession>
 
+export type PendingPlaybackRequest = {
+  controller: AbortController
+  track: 'audio' | 'video'
+  kind: 'init' | 'media'
+  formatKey?: string
+}
+
 export type PlaybackEntry = {
   videoId: string
   maxHeight?: number
@@ -16,7 +23,8 @@ export type PlaybackEntry = {
   player: SabrSession
   chain: Promise<unknown>
   serial: Promise<unknown>
-  requests: Map<string, AbortController>
+  requests: Map<string, PendingPlaybackRequest>
+  progressListeners: Set<(phase: string) => void>
   generation: number
   closed: boolean
   refreshing?: Promise<void>
@@ -102,6 +110,7 @@ export const openPlaybackEntry = async (
     chain: Promise.resolve(),
     serial: Promise.resolve(),
     requests: new Map(),
+    progressListeners: new Set(),
     generation: 0,
     closed: false,
     // Shaka rejects a side-loaded text track against an infinite presentation
@@ -119,9 +128,28 @@ export const openPlaybackEntry = async (
 export const closePlaybackEntry = (entry: PlaybackEntry) => {
   entry.closed = true
   notifyClose(entry)
-  for (const controller of entry.requests.values()) controller.abort()
+  for (const pending of entry.requests.values()) pending.controller.abort()
   entry.requests.clear()
+  entry.progressListeners.clear()
   entry.player.close()
+}
+
+/** Aborts one pending segment request if it is still queued or running. */
+export const cancelPlaybackRequest = (entry: PlaybackEntry, requestId: string) => {
+  entry.requests.get(requestId)?.controller.abort()
+}
+
+/** Aborts in-flight or queued media requests on `track` when switching away from their format key. */
+export const cancelTrackMediaRequests = (
+  entry: PlaybackEntry,
+  track: 'audio' | 'video',
+  exceptFormatKey?: string,
+) => {
+  for (const pending of entry.requests.values()) {
+    if (pending.track !== track || pending.kind !== 'media') continue
+    if (exceptFormatKey && pending.formatKey === exceptFormatKey) continue
+    pending.controller.abort()
+  }
 }
 
 // Returns true when a live replacement already delivered at least one media segment during handoff.
@@ -239,7 +267,23 @@ export const requestPlaybackSegment = (
   progress: (phase: string) => void,
 ): Promise<SegmentEnvelope> => {
   const controller = new AbortController()
-  entry.requests.set(request.requestId, controller)
+  entry.requests.set(request.requestId, {
+    controller,
+    track: request.track,
+    kind: request.kind,
+    formatKey: request.formatKey,
+  })
+  entry.progressListeners.add(progress)
+  let lastBroadcastAt = -Infinity
+  const fanOutProgress = (phase: string) => {
+    progress(phase)
+    const now = Date.now()
+    if (now - lastBroadcastAt < 1_000) return
+    lastBroadcastAt = now
+    for (const listener of entry.progressListeners) {
+      if (listener !== progress) listener(phase)
+    }
+  }
   entry.generation = Math.max(entry.generation, request.generation)
   document.documentElement.dataset.segmentStartMs = String(request.startTimeMs)
   const assertActive = () => {
@@ -253,7 +297,7 @@ export const requestPlaybackSegment = (
     if (entry.refused) throw entry.refused
     const player = entry.player
     try {
-      const segment = await player.requestSegment(request, progress, controller.signal)
+      const segment = await player.requestSegment(request, fanOutProgress, controller.signal)
       assertActive()
       if (request.kind === 'media') entry.recovered = undefined
       return segment
@@ -267,7 +311,7 @@ export const requestPlaybackSegment = (
         throw entry.refused
       }
       setSegmentRecovery(error.message)
-      progress('session-refresh')
+      fanOutProgress('session-refresh')
       // refresh only if the player that failed is still current, or a stale failure disposes a fresh session
       if (entry.player === player) {
         await startRefresh(entry).catch((failure: unknown) => {
@@ -279,7 +323,10 @@ export const requestPlaybackSegment = (
     }
   }
   const base = request.kind === 'init' ? entry.serial : entry.chain
-  const run = base.then(attempt).finally(() => entry.requests.delete(request.requestId))
+  const run = base.then(attempt).finally(() => {
+    entry.requests.delete(request.requestId)
+    entry.progressListeners.delete(progress)
+  })
   if (request.kind === 'init') {
     entry.chain = Promise.allSettled([entry.chain, run]).then(() => {})
   } else {

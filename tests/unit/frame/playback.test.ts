@@ -5,7 +5,7 @@ import type { SabrSource } from '../../../src/frame/innertube'
 import type { SegmentRequest } from '../../../src/frame/protocol'
 import { egressFetch } from '../../../src/frame/egress'
 import { getSabrSource } from '../../../src/frame/innertube'
-import { closePlaybackEntry, openPlaybackEntry, requestPlaybackSegment } from '../../../src/frame/playback'
+import { cancelTrackMediaRequests, closePlaybackEntry, openPlaybackEntry, requestPlaybackSegment } from '../../../src/frame/playback'
 import { STREAM_REFUSED } from '../../../src/frame/protocol'
 import { createSabrSession } from '../../../src/frame/sabr'
 import { createRestartBudget, isStreamRefusal } from '../../../src/player/restart'
@@ -531,5 +531,128 @@ describe('proactive background live session refresh', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(s2Aborted).toBe(true)
     expect(entry.refreshing).toBeUndefined()
+  })
+})
+
+describe('queued progress fan-out and video format switch cancellation', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    vi.stubGlobal('MediaSource', { isTypeSupported: () => true })
+    vi.stubGlobal('document', { documentElement: { dataset: {} } })
+    vi.mocked(getSabrSource).mockReset().mockResolvedValue(source)
+  })
+
+  afterEach(() => {
+    vi.mocked(createSabrSession).mockImplementation(realSession)
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('fans throttled progress from an active request to queued sibling requests without fabricating progress while silent', async () => {
+    let emitProgress: ((phase: string) => void) | undefined
+    let finishFirst!: () => void
+    vi.mocked(createSabrSession).mockImplementationOnce((...args) => {
+      const inner = realSession(...args)
+      const requestSegment: typeof inner.requestSegment = (req, progress) => {
+        if (req.requestId === 'v1') {
+          emitProgress = progress
+          return new Promise((resolve) => {
+            finishFirst = () => resolve({
+              generation: req.generation,
+              track: req.track,
+              kind: req.kind,
+              formatKey: '399:',
+              mimeType: video.mimeType,
+              elapsedMs: 100,
+              end: false,
+              data: new ArrayBuffer(8),
+            })
+          })
+        }
+        return Promise.resolve({
+          generation: req.generation,
+          track: req.track,
+          kind: req.kind,
+          formatKey: '251:',
+          mimeType: audio.mimeType,
+          elapsedMs: 10,
+          end: false,
+          data: new ArrayBuffer(4),
+        })
+      }
+      return Object.create(inner, { requestSegment: { value: requestSegment } }) as typeof inner
+    })
+
+    const { entry } = await openPlaybackEntry('video-1')
+    const firstEvents: string[] = []
+    const siblingEvents: string[] = []
+    const first = requestPlaybackSegment(entry, { ...segment('v1'), formatKey: '399:' }, (phase) => firstEvents.push(phase))
+    const sibling = requestPlaybackSegment(entry, { ...segment('a1'), track: 'audio', formatKey: '251:' }, (phase) => siblingEvents.push(phase))
+
+    await vi.advanceTimersByTimeAsync(0)
+    expect(emitProgress).toBeDefined()
+
+    // No active progress -> silent queued sibling gets nothing
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(siblingEvents).toEqual([])
+
+    // Burst within 1s fans out at most once, then again after 1s
+    emitProgress!('body')
+    emitProgress!('body')
+    expect(firstEvents).toEqual(['body', 'body'])
+    expect(siblingEvents).toEqual(['body'])
+
+    await vi.advanceTimersByTimeAsync(1_100)
+    emitProgress!('body')
+    expect(siblingEvents).toEqual(['body', 'body'])
+
+    finishFirst()
+    await Promise.all([first, sibling])
+    closePlaybackEntry(entry)
+  })
+
+  it('aborts only old-format video media requests during cancelTrackMediaRequests', async () => {
+    const signals = new Map<string, AbortSignal | undefined>()
+    vi.mocked(createSabrSession).mockImplementationOnce((...args) => {
+      const inner = realSession(...args)
+      const requestSegment: typeof inner.requestSegment = (req, _progress, signal) => {
+        signals.set(req.requestId, signal)
+        if (req.requestId === 'v-old') {
+          return new Promise((_resolve, reject) => {
+            signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
+          })
+        }
+        return Promise.resolve({
+          generation: req.generation,
+          track: req.track,
+          kind: req.kind,
+          formatKey: req.formatKey ?? '399:',
+          mimeType: req.track === 'audio' ? audio.mimeType : video.mimeType,
+          elapsedMs: 10,
+          end: false,
+          data: new ArrayBuffer(4),
+        })
+      }
+      return Object.create(inner, { requestSegment: { value: requestSegment } }) as typeof inner
+    })
+
+    const { entry } = await openPlaybackEntry('video-1')
+    const oldVideo = requestPlaybackSegment(entry, { ...segment('v-old'), formatKey: '313:' }, () => {}).then(() => 'ok', () => 'aborted')
+    await vi.advanceTimersByTimeAsync(0)
+    const videoInit = requestPlaybackSegment(entry, { ...init('v-init'), formatKey: '313:' }, () => {}).then(() => 'ok', () => 'aborted')
+    const audioReq = requestPlaybackSegment(entry, { ...segment('a-1'), track: 'audio', formatKey: '251:' }, () => {}).then(() => 'ok', () => 'aborted')
+    const sameFormatVideo = requestPlaybackSegment(entry, { ...segment('v-new'), formatKey: '399:' }, () => {}).then(() => 'ok', () => 'aborted')
+
+    cancelTrackMediaRequests(entry, 'video', '399:')
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(signals.get('v-old')?.aborted).toBe(true)
+    expect(signals.get('v-init')?.aborted).toBe(false)
+    expect(signals.get('a-1')?.aborted).toBe(false)
+    expect(signals.get('v-new')?.aborted).toBe(false)
+    expect(await oldVideo).toBe('aborted')
+    expect(await Promise.all([videoInit, audioReq, sameFormatVideo])).toEqual(['ok', 'ok', 'ok'])
+
+    closePlaybackEntry(entry)
   })
 })

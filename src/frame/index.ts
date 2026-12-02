@@ -12,7 +12,7 @@ import { parseEndScreen } from './end-screen'
 import { anonymousCueTracks, catalogInnertube, hasSessionCookie, prefetchInitialPlayerResponse, warmPlaybackResources, youtubeFetch } from './innertube'
 import { buildLiveManifest, liveAnchor, timelineEndMs } from './live-manifest'
 import { openLiveManifest } from './live-open'
-import { closePlaybackEntry, isCancellation, openPlaybackEntry, requestPlaybackSegment } from './playback'
+import { cancelPlaybackRequest, cancelTrackMediaRequests, closePlaybackEntry, isCancellation, openPlaybackEntry, requestPlaybackSegment } from './playback'
 import { resetIdentity } from './identity'
 import { isFrameMethod } from './protocol'
 
@@ -165,11 +165,13 @@ const api = {
     throw new Error(`youtube: ${subject} was answered with no cues`)
   },
   cancelSegment: async (id, requestId) => {
-    sessions.get(id)?.requests.get(requestId)?.abort()
+    const entry = sessions.get(id)
+    if (entry) cancelPlaybackRequest(entry, requestId)
   },
   selectVideoFormat: async (id, key) => {
     const entry = sessions.get(id)
     if (!entry) throw new Error(`youtube: unknown playback session ${id}`)
+    cancelTrackMediaRequests(entry, 'video', key)
     const run = entry.chain.then(() => {
       if (entry.closed) throw new Error(`youtube: unknown playback session ${id}`)
       entry.player.selectVideoFormat(key)

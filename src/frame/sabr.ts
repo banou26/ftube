@@ -167,11 +167,29 @@ export const createUmpFramer = () => {
   }
 }
 
+const createProgressThrottle = (emit: (phase: string) => void, intervalMs = 250) => {
+  let lastPhase: string | undefined
+  let lastBodyAt = -Infinity
+  return (phase: string) => {
+    if (phase !== 'body' || lastPhase !== 'body') {
+      lastPhase = phase
+      if (phase === 'body') lastBodyAt = performance.now()
+      emit(phase)
+      return
+    }
+    const now = performance.now()
+    if (now - lastBodyAt < intervalMs) return
+    lastBodyAt = now
+    emit(phase)
+  }
+}
+
 type UmpFrame = ReturnType<ReturnType<typeof createUmpFramer>['push']>[number]
 type CollectedUmpSegment = {
   formatKey: string
   header: ReturnType<typeof MediaHeader.decode>
   data: Uint8Array
+  elapsedMs: number
 }
 
 export const createUmpSegmentCollector = () => {
@@ -179,12 +197,13 @@ export const createUmpSegmentCollector = () => {
     header: ReturnType<typeof MediaHeader.decode>
     chunks: Uint8Array[]
     size: number
+    startedAt: number
   }>()
   return {
     push(frame: UmpFrame): CollectedUmpSegment | undefined {
       if (frame.type === UMPPartId.MEDIA_HEADER) {
         const header = MediaHeader.decode(frame.payload)
-        pending.set(header.headerId ?? 0, { header, chunks: [], size: 0 })
+        pending.set(header.headerId ?? 0, { header, chunks: [], size: 0, startedAt: performance.now() })
         return
       }
       if (frame.type !== UMPPartId.MEDIA && frame.type !== UMPPartId.MEDIA_END) return
@@ -212,6 +231,7 @@ export const createUmpSegmentCollector = () => {
         formatKey: FormatKeyUtils.fromMediaHeader(segment.header),
         header: segment.header,
         data,
+        elapsedMs: Math.max(0, performance.now() - segment.startedAt),
       }
     },
     clear: () => pending.clear(),
@@ -418,11 +438,15 @@ export const createSabrSession = (
     sequenceNumber?: number
     startMs: number
     track: 'audio' | 'video'
+    harvestElapsedMs?: number
   }
   type ActiveHarvest = {
     done: Promise<void>
     formatKeys: Set<string>
     generation: number
+    fromInit: boolean
+    startTimeMs: number
+    onProgress: Set<(phase: string) => void>
     reader: ReadableStreamDefaultReader<Uint8Array>
   }
   const mediaCache = new Map<string, CachedMedia>()
@@ -528,6 +552,7 @@ export const createSabrSession = (
       sequenceNumber: segment.header.sequenceNumber,
       startMs,
       track: format.width ? 'video' : 'audio',
+      ...(segment.elapsedMs >= 10 ? { harvestElapsedMs: Math.round(segment.elapsedMs) } : {}),
     }
     mediaCache.set(cacheKey, cached)
     if (source.isLive) {
@@ -735,6 +760,7 @@ export const createSabrSession = (
         }
       }
     }
+    const reportBody = createProgressThrottle(progress)
     if (reader) {
       while (!result) {
         const chunk = await reader.read()
@@ -742,12 +768,12 @@ export const createSabrSession = (
           readerDone = true
           break
         }
-        progress('body')
+        reportBody('body')
         await process(chunk.value)
       }
     } else {
       const chunk = new Uint8Array(await response.arrayBuffer())
-      progress('body')
+      reportBody('body')
       await process(chunk)
       readerDone = true
     }
@@ -790,20 +816,27 @@ export const createSabrSession = (
       metadata.streamInfo.mediaHeader = mediaHeader
     }
     if (reader && result?.done && !readerDone) {
-      const harvest = {
+      const harvest: ActiveHarvest = {
         done: Promise.resolve(),
         formatKeys: new Set([state.audio, state.video].flatMap((format) => {
           const key = FormatKeyUtils.fromFormat(format)
           return key ? [key] : []
         })),
         generation,
+        fromInit: init,
+        startTimeMs,
+        onProgress: new Set(),
         reader,
-      } satisfies ActiveHarvest
+      }
+      const notifyHarvest = createProgressThrottle((phase) => {
+        for (const listener of harvest.onProgress) listener(phase)
+      })
       activeHarvest = harvest
       harvest.done = (async () => {
         for (;;) {
           const chunk = await reader.read()
           if (chunk.done) break
+          notifyHarvest('body')
           await process(chunk.value)
         }
       })().catch(() => {}).finally(() => {
@@ -908,7 +941,8 @@ export const createSabrSession = (
   }
 
   const initFetches = new Map<string, Promise<Uint8Array>>()
-  let dualInit: { formats: Set<string>, done: Promise<void> } | undefined
+  const initProgress = new Map<string, Set<(phase: string) => void>>()
+  let dualInit: { formats: Set<string>, done: Promise<void>, onProgress: Set<(phase: string) => void> } | undefined
   // init blob fetches are shared between requesters, so they die with the session, not with one signal
   const closeController = new AbortController()
 
@@ -972,14 +1006,26 @@ export const createSabrSession = (
     progress: (phase: string) => void,
     wantDual: boolean,
   ) => {
-    const blobPromise = fetchInitBlob(track, format, startTimeMs, generation, progress, wantDual)
+    const listeners = new Set<(phase: string) => void>([progress])
+    initProgress.set(format.key, listeners)
+    const dualListeners = wantDual ? new Set<(phase: string) => void>() : undefined
+    const forward = (phase: string) => {
+      for (const listener of listeners) listener(phase)
+      if (dualListeners) {
+        for (const listener of dualListeners) listener(phase)
+      }
+    }
+    const blobPromise = fetchInitBlob(track, format, startTimeMs, generation, forward, wantDual)
     initFetches.set(format.key, blobPromise)
     const currentDual = wantDual
-      ? { formats: new Set([videoFormat.key, audioFormat.key]), done: blobPromise.then(() => {}, () => {}) }
+      ? { formats: new Set([videoFormat.key, audioFormat.key]), done: blobPromise.then(() => {}, () => {}), onProgress: dualListeners! }
       : undefined
     if (currentDual) dualInit = currentDual
     void blobPromise.catch(() => {}).finally(() => {
-      if (initFetches.get(format.key) === blobPromise) initFetches.delete(format.key)
+      if (initFetches.get(format.key) === blobPromise) {
+        initFetches.delete(format.key)
+        initProgress.delete(format.key)
+      }
       if (currentDual && dualInit === currentDual) dualInit = undefined
     })
     return blobPromise
@@ -1047,13 +1093,15 @@ export const createSabrSession = (
             ? findCachedMedia(request.track, format.key, request.startTimeMs)
             : findCachedSequence(request.track, format.key, request.sequenceNumber)
           if (!cached) return
+          const elapsedMs = cached.harvestElapsedMs ?? 0
+          cached.harvestElapsedMs = undefined
           return {
             generation: request.generation,
             track: request.track,
             kind: request.kind,
             formatKey: format.key,
             mimeType: format.mimeType,
-            elapsedMs: 0,
+            elapsedMs,
             end: false as const,
             sequenceNumber: cached.sequenceNumber,
             startMs: cached.startMs,
@@ -1071,12 +1119,21 @@ export const createSabrSession = (
           await cancelActiveHarvest()
           return
         }
-        while (activeHarvest === harvest) {
-          const changed = cacheChange
-          progress('cache-wait')
-          await withAbort(Promise.race([changed, harvest.done]), signal)
-          cached = getCachedSegment()
-          if (cached) return cached
+        if (!source.isLive && harvest.fromInit && request.kind === 'media' && Math.abs(request.startTimeMs - harvest.startTimeMs) > 15_000) {
+          await cancelActiveHarvest()
+          return
+        }
+        harvest.onProgress.add(progress)
+        try {
+          while (activeHarvest === harvest) {
+            const changed = cacheChange
+            progress('cache-wait')
+            await withAbort(Promise.race([changed, harvest.done]), signal)
+            cached = getCachedSegment()
+            if (cached) return cached
+          }
+        } finally {
+          harvest.onProgress.delete(progress)
         }
         return getCachedSegment()
       }
@@ -1145,8 +1202,13 @@ export const createSabrSession = (
           if (cached) return cached
           const harvest = activeHarvest
           if (harvest?.formatKeys.has(format.key)) {
-            progress('live-wait')
-            await withAbort(Promise.race([changed, harvest.done]), fetchSignal)
+            harvest.onProgress.add(progress)
+            try {
+              progress('live-wait')
+              await withAbort(Promise.race([changed, harvest.done]), fetchSignal)
+            } finally {
+              harvest.onProgress.delete(progress)
+            }
             continue
           }
           /* behind what the pump has reached, so the pump will never bring it in this format: listed because another
@@ -1209,17 +1271,33 @@ export const createSabrSession = (
           if (!pendingDual && !harvest) break
           if (!pendingDual && hasMediaForFormat()) break
           const changed = cacheChange
-          progress('cache-wait')
-          await withAbort(Promise.race([changed, pendingDual ? pendingDual.done : harvest!.done]), signal)
+          const progressSet = pendingDual ? pendingDual.onProgress : harvest!.onProgress
+          progressSet.add(progress)
+          try {
+            progress('cache-wait')
+            await withAbort(Promise.race([changed, pendingDual ? pendingDual.done : harvest!.done]), signal)
+          } finally {
+            progressSet.delete(progress)
+          }
           cached = getCachedSegment()
           if (cached) return cached
         }
         let blobPromise = initFetches.get(format.key)
+        let attachedInitProgress: Set<(phase: string) => void> | undefined
         if (!blobPromise) {
           const wantDual = initFetches.size === 0 && !dualInit
           blobPromise = startInitFetch(request.track, format, startTimeMs, request.generation, progress, wantDual)
+          attachedInitProgress = initProgress.get(format.key)
+        } else {
+          attachedInitProgress = initProgress.get(format.key)
+          attachedInitProgress?.add(progress)
         }
-        const blob = await withAbort(blobPromise, signal)
+        let blob: Uint8Array
+        try {
+          blob = await withAbort(blobPromise, signal)
+        } finally {
+          attachedInitProgress?.delete(progress)
+        }
         if (requestedRange.end < blob.byteLength) {
           return {
             generation: request.generation,
