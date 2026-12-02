@@ -72,6 +72,10 @@ const style = css`
   [data-player-root]:has(:focus-visible) &[data-pip-controls='true'] {
     opacity: 1;
     pointer-events: auto;
+
+    .bar > * {
+      pointer-events: auto;
+    }
   }
 
   &.filmstrip-active {
@@ -371,11 +375,19 @@ const style = css`
   }
 
   .bar {
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     height: 5.6rem;
     min-width: 0;
-    max-width: 100%;
+    margin: 0 -1.2rem;
+    padding: 0 1.2rem;
+    pointer-events: auto;
+    user-select: none;
+  }
+
+  .bar > * {
+    pointer-events: none;
   }
 
   /* the groups left of the spacer, which the player's frame can hold short of the middle */
@@ -790,6 +802,8 @@ const style = css`
 
     .bar {
       height: 4.8rem;
+      margin: 0 -0.8rem;
+      padding: 0 0.8rem;
     }
 
     .group {
@@ -1133,7 +1147,7 @@ type ControlsProps = {
 export const PlayerControls = (
   {
     video, state, heights, qualityOptions, playingHdr, storyboards, quality, onQuality, audioTracks = [], audioTrackId, onAudioTrack, hasDrc = false, stableVolume = false, onStableVolume,
-    ambientMode = true, onAmbientMode, annotations = true, onAnnotations, timedComments = false, onTimedComments,
+    ambientMode = true, onAmbientMode, annotations = false, onAnnotations, timedComments = false, onTimedComments,
     captionTracks, translationLanguages = [], caption, onCaption, onToggleCaption,
     theater, onTheater, onMiniplayer, onPrevious, onNext, autoplay, onAutoplay, visible, isLive = false, chapters = [], heatmap = EMPTY_HEATMAP, onChapters, segments = [], onMenu,
     sleepTimer, sleepMenu = 0, docked = false, miniplayer = false, inDocumentPip = false, canDocumentPip = false, onToggleDocumentPip,
@@ -2612,7 +2626,11 @@ export const PlayerControls = (
           </div>
         )
         : (
-          <div className='bar'>
+          <div
+            className='bar'
+            onClick={(event: MouseEvent) => event.stopPropagation()}
+            onDblClick={(event: MouseEvent) => event.stopPropagation()}
+          >
             <div className='left'>
               {leftItems}
             </div>

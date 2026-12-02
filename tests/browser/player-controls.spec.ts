@@ -591,3 +591,166 @@ test('Watch touch taps handle slow touches, caption window taps, explicit button
     await context.close()
   }
 })
+
+test('blocks clicks and double-clicks across the bottom control bar even when hidden (APP-1169)', async ({ browser }) => {
+  test.setTimeout(120_000)
+
+  // Desktop: hidden .bar is a non-pass-through dead zone while hidden buttons stay unclickable and hover still reveals controls.
+  const desktopContext = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  await answerLookups(desktopContext)
+  const desktopPage = await desktopContext.newPage()
+  await hideFknNotice(desktopPage)
+  await desktopPage.route('https://*.sdbx.app/**', route => route.abort())
+  await desktopPage.route('https://www.youtube.com/**', route => route.abort())
+  await installMockPlayback(desktopPage)
+
+  try {
+    await desktopPage.goto('/watch?v=dockvid0001')
+    const video = desktopPage.locator('[data-player-root] video')
+    await expect(video).toBeVisible({ timeout: 30_000 })
+    await expect.poll(() => video.evaluate(el => !(el as HTMLVideoElement).paused && (el as HTMLVideoElement).currentTime > 0)).toBe(true)
+
+    const surface = desktopPage.locator('[data-player-surface]')
+    const controls = desktopPage.locator('[aria-label="Seek"]').locator('..')
+    const bar = desktopPage.locator('[data-player-root] .bar')
+    const pauseBtn = bar.getByRole('button', { name: 'Pause', exact: true })
+    const spacer = bar.locator('.spacer')
+
+    const pauseBox = (await pauseBtn.boundingBox())!
+    const spacerBox = (await spacer.boundingBox())!
+    const barBox = (await bar.boundingBox())!
+
+    const pauseCenter = { x: Math.round(pauseBox.x + pauseBox.width / 2), y: Math.round(pauseBox.y + pauseBox.height / 2) }
+    const spacerCenter = { x: Math.round(spacerBox.x + spacerBox.width / 2), y: Math.round(spacerBox.y + spacerBox.height / 2) }
+    const leftEdge = { x: Math.round(barBox.x + 4), y: spacerCenter.y }
+    const rightEdge = { x: Math.round(barBox.x + barBox.width - 4), y: spacerCenter.y }
+
+    // Park pointer over empty .bar space and wait for auto-hide.
+    await desktopPage.mouse.move(spacerCenter.x, spacerCenter.y)
+    await expect(controls).not.toHaveClass(/visible/, { timeout: 10_000 })
+    await expect(surface).toHaveClass(/idle/)
+
+    const hitWhenHidden = await desktopPage.evaluate((pts) => {
+      const barEl = document.querySelector('[data-player-root] .bar')
+      const hitIsBar = (p: { x: number, y: number }) => document.elementFromPoint(p.x, p.y) === barEl
+      const pauseEl = document.querySelector('[data-player-root] .bar button[aria-label="Pause"]') as HTMLElement | null
+      return {
+        pausePointIsBar: hitIsBar(pts.pauseCenter),
+        spacerPointIsBar: hitIsBar(pts.spacerCenter),
+        leftEdgeIsBar: hitIsBar(pts.leftEdge),
+        rightEdgeIsBar: hitIsBar(pts.rightEdge),
+        pausePointerEvents: pauseEl ? getComputedStyle(pauseEl).pointerEvents : null,
+      }
+    }, { pauseCenter, spacerCenter, leftEdge, rightEdge })
+
+    expect(hitWhenHidden.pausePointIsBar).toBe(true)
+    expect(hitWhenHidden.spacerPointIsBar).toBe(true)
+    expect(hitWhenHidden.leftEdgeIsBar).toBe(true)
+    expect(hitWhenHidden.rightEdgeIsBar).toBe(true)
+    expect(hitWhenHidden.pausePointerEvents).toBe('none')
+
+    // Single and double clicks in place over hidden empty .bar space must neither pause nor enter fullscreen.
+    await desktopPage.mouse.down()
+    await desktopPage.mouse.up()
+    await desktopPage.waitForTimeout(150)
+    expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
+    await expect(controls).not.toHaveClass(/visible/)
+
+    await desktopPage.mouse.down()
+    await desktopPage.mouse.up()
+    await desktopPage.mouse.down()
+    await desktopPage.mouse.up()
+    await desktopPage.waitForTimeout(150)
+    expect(await desktopPage.evaluate(() => document.fullscreenElement === null)).toBe(true)
+    expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
+
+    // Park pointer directly over the Pause button, wait for auto-hide, then click in place: must not pause or click Pause.
+    await desktopPage.mouse.move(pauseCenter.x, pauseCenter.y)
+    await expect(controls).toHaveClass(/visible/)
+    await expect(controls).not.toHaveClass(/visible/, { timeout: 10_000 })
+    await desktopPage.mouse.down()
+    await desktopPage.mouse.up()
+    await desktopPage.waitForTimeout(150)
+    expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
+
+    // Hovering over .bar still reveals controls; clicking empty .spacer stays a dead zone while Pause works again.
+    await desktopPage.mouse.move(spacerCenter.x + 8, spacerCenter.y)
+    await expect(controls).toHaveClass(/visible/)
+    const pausePointVisible = await desktopPage.evaluate((pt) => {
+      const target = document.elementFromPoint(pt.x, pt.y)
+      return Boolean(target?.closest('.bar button[aria-label="Pause"]'))
+    }, pauseCenter)
+    expect(pausePointVisible).toBe(true)
+
+    await desktopPage.mouse.click(spacerCenter.x, spacerCenter.y)
+    await desktopPage.waitForTimeout(150)
+    expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
+
+    await pauseBtn.click()
+    await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(true)
+  } finally {
+    await desktopContext.close()
+  }
+
+  // Touch: tapping hidden .bar never pauses or activates hidden buttons, while tapping video surface reveals controls.
+  const touchContext = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 844 } })
+  await answerLookups(touchContext)
+  const touchPage = await touchContext.newPage()
+  await touchPage.addInitScript(() => {
+    const match = window.matchMedia.bind(window)
+    window.matchMedia = (query: string) => {
+      if (query === '(pointer: coarse)' || query === '(hover: none)') {
+        return {
+          media: query,
+          matches: true,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        } as unknown as MediaQueryList
+      }
+      return match(query)
+    }
+  })
+  await hideFknNotice(touchPage)
+  await touchPage.route('https://*.sdbx.app/**', route => route.abort())
+  await touchPage.route('https://www.youtube.com/**', route => route.abort())
+  await installMockPlayback(touchPage)
+
+  try {
+    await touchPage.goto('/watch?v=dockvid0001')
+    const video = touchPage.locator('[data-player-root] video')
+    await expect(video).toBeVisible({ timeout: 30_000 })
+    await expect.poll(() => video.evaluate(el => !(el as HTMLVideoElement).paused && (el as HTMLVideoElement).currentTime > 0)).toBe(true)
+
+    const controls = touchPage.locator('[aria-label="Seek"]').locator('..')
+    const bar = touchPage.locator('[data-player-root] .bar')
+    const pauseBtn = bar.getByRole('button', { name: 'Pause', exact: true })
+    const spacer = bar.locator('.spacer')
+
+    await expect(controls).not.toHaveClass(/visible/, { timeout: 10_000 })
+
+    const spacerBox = (await spacer.boundingBox())!
+    const pauseBox = (await pauseBtn.boundingBox())!
+    const videoBox = (await video.boundingBox())!
+
+    await touchPage.touchscreen.tap(spacerBox.x + spacerBox.width / 2, spacerBox.y + spacerBox.height / 2)
+    await touchPage.waitForTimeout(150)
+    expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
+
+    await touchPage.touchscreen.tap(pauseBox.x + pauseBox.width / 2, pauseBox.y + pauseBox.height / 2)
+    await touchPage.waitForTimeout(150)
+    expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
+
+    await touchPage.touchscreen.tap(videoBox.x + videoBox.width * 0.25, videoBox.y + videoBox.height * 0.3)
+    await expect(controls).toHaveClass(/visible/)
+    expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
+
+    await pauseBtn.tap()
+    await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(true)
+  } finally {
+    await touchContext.close()
+  }
+})
