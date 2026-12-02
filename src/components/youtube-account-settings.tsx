@@ -1,7 +1,7 @@
 import type { TargetedEvent } from 'preact'
 import type { AccountSettingsPageKind } from '../generated/graphql'
 
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { gql, useMutation, useQuery } from 'urql'
 import { Link } from 'wouter'
 
@@ -125,26 +125,40 @@ export const YouTubeAccountSettings = ({
   const [savingIds, setSavingIds] = useState<Record<string, boolean>>({})
 
   const mutationSeqRef = useRef(0)
+  const succeededSeqRef = useRef(0)
   const activeFetchSeqRef = useRef(0)
+  const expectedRefetchesRef = useRef(0)
   const inFlightRef = useRef<Map<string, number>>(new Map())
-  const wasFetchingRef = useRef(false)
+  const isBusyRef = useRef(false)
+  const wasBusyRef = useRef(false)
+  const prevDataRef = useRef<AccountSettingsResult | undefined>(undefined)
+
+  const pageData = result.data?.accountSettings
+  const isBusy = Boolean(result.fetching || result.stale)
+  isBusyRef.current = isBusy
 
   useEffect(() => {
     setPendingToggle({})
     setPendingDropdown({})
     setSavingIds({})
     inFlightRef.current.clear()
+    expectedRefetchesRef.current = 0
     activeFetchSeqRef.current = mutationSeqRef.current
   }, [page])
 
-  useEffect(() => {
-    if (result.fetching && !wasFetchingRef.current) {
-      activeFetchSeqRef.current = mutationSeqRef.current
-    }
-    wasFetchingRef.current = result.fetching
-  }, [result.fetching])
+  useLayoutEffect(() => {
+    const dataChanged = result.data !== prevDataRef.current
+    prevDataRef.current = result.data
 
-  useEffect(() => {
+    if (isBusy && !wasBusyRef.current) {
+      activeFetchSeqRef.current = Math.max(activeFetchSeqRef.current, succeededSeqRef.current)
+    } else if (!isBusy && !wasBusyRef.current && dataChanged) {
+      activeFetchSeqRef.current = Math.max(activeFetchSeqRef.current, succeededSeqRef.current)
+    }
+    wasBusyRef.current = isBusy
+
+    if (!dataChanged || isBusy) return
+    expectedRefetchesRef.current = 0
     const completedFetchSeq = activeFetchSeqRef.current
     const prune = <T,>(current: Record<string, PendingEntry<T>>): Record<string, PendingEntry<T>> => {
       let changed = false
@@ -161,9 +175,7 @@ export const YouTubeAccountSettings = ({
     }
     setPendingToggle(prune)
     setPendingDropdown(prune)
-  }, [result.data])
-
-  const pageData = result.data?.accountSettings
+  }, [isBusy, result.data])
 
   useEffect(() => {
     if (!signedIn || (result.fetching && !pageData)) return
@@ -249,6 +261,15 @@ export const YouTubeAccountSettings = ({
           return copy
         })
         showToast(response.error?.message || 'Could not update YouTube setting')
+        return
+      }
+      succeededSeqRef.current = Math.max(succeededSeqRef.current, seq)
+      if (isBusyRef.current || expectedRefetchesRef.current > 0) {
+        activeFetchSeqRef.current = Math.max(activeFetchSeqRef.current, seq)
+        expectedRefetchesRef.current = 1
+        reexecute({ requestPolicy: 'network-only' })
+      } else {
+        expectedRefetchesRef.current = 1
       }
     } finally {
       const count = (inFlightRef.current.get(item.id) ?? 1) - 1
@@ -282,6 +303,15 @@ export const YouTubeAccountSettings = ({
           return copy
         })
         showToast(response.error?.message || 'Could not update YouTube setting')
+        return
+      }
+      succeededSeqRef.current = Math.max(succeededSeqRef.current, seq)
+      if (isBusyRef.current || expectedRefetchesRef.current > 0) {
+        activeFetchSeqRef.current = Math.max(activeFetchSeqRef.current, seq)
+        expectedRefetchesRef.current = 1
+        reexecute({ requestPolicy: 'network-only' })
+      } else {
+        expectedRefetchesRef.current = 1
       }
     } finally {
       const count = (inFlightRef.current.get(item.id) ?? 1) - 1

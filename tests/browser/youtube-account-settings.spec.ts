@@ -70,6 +70,15 @@ test('loads YouTube notification and privacy settings when signed in, saves togg
     (window as unknown as { __accountSettingsHarness: { fetchedPages: () => string[] } }).__accountSettingsHarness.fetchedPages(),
   )
   expect(fetched.filter(p => p === 'PRIVACY')).toHaveLength(1)
+
+  // Optimistic toggle prunes back to server truth when a successful mutation is unchanged on refetch (Graphcache stale:true refetch)
+  const subsAfterSearch = host.getByRole('checkbox', { name: 'Subscriptions', exact: true })
+  await expect(subsAfterSearch).not.toBeChecked()
+  await page.evaluate(() => {
+    ;(window as unknown as { __accountSettingsHarness: { setIgnoreNext: (value: boolean) => void } }).__accountSettingsHarness.setIgnoreNext(true)
+  })
+  await subsAfterSearch.click()
+  await expect(subsAfterSearch).not.toBeChecked()
 })
 
 test('prompts sign-in without fetching YouTube account settings when signed out (APP-1181)', async ({ page }) => {

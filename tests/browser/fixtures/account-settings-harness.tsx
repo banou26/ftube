@@ -51,6 +51,7 @@ export type AccountSettingsHarnessOptions = {
 export const mountAccountSettingsHarness = (options: AccountSettingsHarnessOptions = {}) => {
   const signedIn = options.signedIn ?? true
   let failNext = options.failNextMutation ?? false
+  let ignoreNext = false
   localStorage.clear()
   updateSettings({ ...DEFAULT_SETTINGS })
   history.replaceState(null, '', options.initialUrl ?? '/settings?section=notifications')
@@ -157,6 +158,10 @@ export const mountAccountSettingsHarness = (options: AccountSettingsHarnessOptio
         failNext = false
         throw new Error('Upstream rejected setting update')
       }
+      if (ignoreNext) {
+        ignoreNext = false
+        return true
+      }
       if (token === 'tok-subs-off') subEnabled = false
       else if (token === 'tok-subs-on') subEnabled = true
       else if (token === 'tok-rec-on') recEnabled = true
@@ -199,5 +204,6 @@ export const mountAccountSettingsHarness = (options: AccountSettingsHarnessOptio
     fetchedPages: () => [...fetchedPages],
     mutatedTokens: () => [...mutatedTokens],
     setFailNext: (value: boolean) => { failNext = value },
+    setIgnoreNext: (value: boolean) => { ignoreNext = value },
   }
 }
