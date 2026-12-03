@@ -1,6 +1,7 @@
 import { css } from '@emotion/react'
 
 import { useDocumentTitle } from '../app'
+import { DEARROW_URL } from '../player/dearrow'
 import { SPONSORBLOCK_URL } from '../player/sponsorblock'
 import { DIRECT_HOSTS, FKN_DOMAINS } from '../privacy-hosts'
 
@@ -10,7 +11,7 @@ const EXTENSION_PRIVACY_URL = 'https://fkn.app/extension/privacy'
 const KEPT: { title: string, what: string }[] = [
   {
     title: 'Settings',
-    what: 'Your theme, custom theme color, page background preferences, seek bar handle, web app icon, autoplay, volume and mute, quality, speed, captions, their language, skipped video languages, look and position, theater mode, ambient mode and its area, spread and filling style, whether sleep timer is enabled, whether to show dislike counts and skip sponsors, whether to hide Shorts, whether the guide is collapsed, comment translation preferences, whether to offer the FKN extension, and whether it was there on your last visit. Kept until you change them.',
+    what: 'Your theme, custom theme color, page background preferences, seek bar handle, web app icon, autoplay, volume and mute, quality, speed, captions, their language, skipped video languages, look and position, theater mode, ambient mode and its area, spread and filling style, whether sleep timer is enabled, whether to show dislike counts, skip sponsors, and use DeArrow titles and thumbnails, whether to hide Shorts, whether the guide is collapsed, comment translation preferences, whether to offer the FKN extension, and whether it was there on your last visit. Kept until you change them.',
   },
   {
     title: 'Uploaded background image',
@@ -170,7 +171,7 @@ export const PrivacyPage = () => {
           <div>
             <dt>What does a video play or preview send?</dt>
             <dd>
-              When a video or preview starts, FTube sends YouTube's playback start report and your YouTube visitor ID (used for Home recommendations). Without the FKN extension, YouTube pages, signed-in requests, and video go through FKN rather than your IP address; thumbnails, captions, unauthenticated API calls, and optional external services (dislike counts and SponsorBlock) load directly from your browser.{' '}
+              When a video or preview starts, FTube sends YouTube's playback start report and your YouTube visitor ID (used for Home recommendations). Without the FKN extension, YouTube pages, signed-in requests, and video go through FKN rather than your IP address; thumbnails, captions, unauthenticated API calls, and optional external services (dislike counts, SponsorBlock, and DeArrow) load directly from your browser.{' '}
               <a className='link' href='#preview-reporting'>Preview reporting details</a>{' · '}
               <a className='link' href='#requests'>Where requests go</a>{' · '}
               <a className='link' href='#direct-servers'>Direct servers</a>
@@ -223,7 +224,8 @@ export const PrivacyPage = () => {
           Without the FKN browser extension, FTube reaches YouTube's pages and video through FKN, the platform it runs
           on, so YouTube sees FKN's address there rather than yours. Your browser makes some requests itself instead, to
           the servers listed further down: YouTube's API while FTube is not signed in to YouTube, and captions, without
-          your youtube.com cookies; thumbnails and pictures; and dislike counts and sponsor segments while they are on.
+          your youtube.com cookies; thumbnails and pictures; and dislike counts, sponsor segments, and DeArrow titles and
+          thumbnails while they are on.
         </p>
         <ul>
           <li>
@@ -263,6 +265,9 @@ export const PrivacyPage = () => {
         </p>
         <p>
           Skip sponsors: Using <a className='link' href={SPONSORBLOCK_URL} target='_blank' rel='noreferrer'>SponsorBlock</a>
+        </p>
+        <p>
+          Better titles and thumbnails: Using <a className='link' href={DEARROW_URL} target='_blank' rel='noreferrer'>DeArrow</a>
         </p>
         <p>
           What FKN keeps, in this browser and on its servers, is in the{' '}

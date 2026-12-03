@@ -38,6 +38,7 @@ import {
 } from '../player/ambient-options'
 import { getSleepTimer, setSleepTimer, SLEEP_MINUTES, sleepDuration, subscribeSleepTimer } from '../player/sleep-timer'
 import { SpeedPicker } from '../player/speed-picker'
+import { DEARROW_URL } from '../player/dearrow'
 import { SPONSORBLOCK_URL } from '../player/sponsorblock'
 import Keycaps from '../navigation/keycaps'
 import { GLOBAL_SHORTCUTS } from '../navigation/spatial'
@@ -340,6 +341,10 @@ const page = css`
     justify-content: space-between;
     gap: 1.6rem;
     min-height: 3.2rem;
+  }
+
+  .row.sub-row {
+    padding-left: 1.8rem;
   }
 
   .row-label {
@@ -928,15 +933,16 @@ const isSleepChoiceActive = (
 }
 
 const CheckboxRow = (
-  { label, checked, onChange, extra, targetId }: {
+  { label, checked, onChange, extra, targetId, className }: {
     label: string
     checked: boolean
     onChange: () => void
     extra?: ComponentChildren
     targetId?: string
+    className?: string
   },
 ) => (
-  <div className='row' data-setting-row={targetId}>
+  <div className={className ? `row ${className}` : 'row'} data-setting-row={targetId}>
     <div className='row-label'>
       {label}
       {extra}
@@ -1940,6 +1946,43 @@ export const SettingsPage = () => {
                                     </>
                                   }
                                 />
+                                <CheckboxRow
+                                  label='Better titles and thumbnails'
+                                  targetId='dearrow'
+                                  checked={settings.deArrow}
+                                  onChange={() => set({ deArrow: !settings.deArrow })}
+                                  extra={
+                                    <>
+                                      {' '}
+                                      <span className='credit'>
+                                        Using{' '}
+                                        <a className='link' href={DEARROW_URL} target='_blank' rel='noreferrer'>
+                                          DeArrow
+                                        </a>
+                                      </span>
+                                    </>
+                                  }
+                                />
+                                {settings.deArrow
+                                  ? (
+                                    <>
+                                      <CheckboxRow
+                                        label='Replace titles'
+                                        targetId='dearrow-titles'
+                                        className='sub-row'
+                                        checked={settings.deArrowTitles}
+                                        onChange={() => set({ deArrowTitles: !settings.deArrowTitles })}
+                                      />
+                                      <CheckboxRow
+                                        label='Replace thumbnails'
+                                        targetId='dearrow-thumbnails'
+                                        className='sub-row'
+                                        checked={settings.deArrowThumbnails}
+                                        onChange={() => set({ deArrowThumbnails: !settings.deArrowThumbnails })}
+                                      />
+                                    </>
+                                  )
+                                  : undefined}
                               </div>
                             </details>
 

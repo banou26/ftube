@@ -79,7 +79,7 @@ describe('resolvePreviewCaptions', () => {
 describe('playback disclosure summaries', () => {
   it('formats current selections concisely without em/en dashes', () => {
     expect(summarizePlaybackOptions(DEFAULT_SETTINGS)).toBe('Autoplay, Dislikes, SponsorBlock')
-    expect(summarizePlaybackOptions({ ...DEFAULT_SETTINGS, annotations: true })).toBe('Autoplay, Annotations, Dislikes, SponsorBlock')
+    expect(summarizePlaybackOptions({ ...DEFAULT_SETTINGS, annotations: true, deArrow: true })).toBe('Autoplay, Annotations, Dislikes, SponsorBlock, DeArrow')
     expect(summarizePlaybackOptions({
       stableVolume: false,
       autoplay: false,
@@ -87,6 +87,7 @@ describe('playback disclosure summaries', () => {
       annotations: false,
       showDislikes: false,
       skipSponsors: false,
+      deArrow: false,
     })).toBe('Navigation closes miniplayer')
     expect(summarizePlaybackOptions({
       stableVolume: false,
@@ -95,6 +96,7 @@ describe('playback disclosure summaries', () => {
       annotations: false,
       showDislikes: false,
       skipSponsors: false,
+      deArrow: false,
     })).toBe('All off')
     expect(summarizePlaybackSpeed(1, 3)).toBe('1.00x (Normal) · Max 3x')
     expect(summarizePlaybackSpeed(2.5, 2)).toBe('2.00x · Max 2x')

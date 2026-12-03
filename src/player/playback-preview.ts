@@ -180,7 +180,7 @@ export const resolvePreviewCaptions = ({
 export const summarizePlaybackOptions = (
   settings: Pick<
     Settings,
-    'stableVolume' | 'autoplay' | 'logoClosesMiniplayer' | 'annotations' | 'showDislikes' | 'skipSponsors'
+    'stableVolume' | 'autoplay' | 'logoClosesMiniplayer' | 'annotations' | 'showDislikes' | 'skipSponsors' | 'deArrow'
   >,
 ): string => {
   const active: string[] = []
@@ -189,6 +189,7 @@ export const summarizePlaybackOptions = (
   if (settings.annotations) active.push('Annotations')
   if (settings.showDislikes) active.push('Dislikes')
   if (settings.skipSponsors) active.push('SponsorBlock')
+  if (settings.deArrow) active.push('DeArrow')
   if (settings.logoClosesMiniplayer) active.push('Navigation closes miniplayer')
   return active.length > 0 ? active.join(', ') : 'All off'
 }

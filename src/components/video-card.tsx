@@ -20,6 +20,7 @@ import { HoverPreview } from '../player/hover-preview'
 import { shortsHrefFor, shortsLink } from '../player/links'
 import { appendQueueEntry, removeFromQueueById } from '../player/queue'
 import { getPlayerSession, openPlayer } from '../player/session'
+import { useDeArrow } from '../player/dearrow'
 import { useSession } from '../session'
 import { showUndoableToast } from '../undo'
 import { AvatarStack, BylineNames, CollaboratorsButton } from './byline'
@@ -843,6 +844,12 @@ export const VideoCard = (
   const hasSubline = hasNames || hasChannel || hasMeta
   const articleRef = useRef<HTMLElement>(null)
   const titleId = useId()
+  const deArrow = useDeArrow(video.id, {
+    title: video.title,
+    thumbnail: video.thumbnail,
+    containerRef: articleRef,
+    allowThumbnail: video.isLive !== true && video.isUpcoming !== true,
+  })
   const duration = showDuration ? formatDuration(video.durationSeconds) : undefined
   const inlineDescription = normalizeDescriptionText(video.descriptionSnippet) || normalizeDescriptionText(video.description)
   const lazyDescription = useVideoDescription(
@@ -885,8 +892,16 @@ export const VideoCard = (
     >
       <div className='thumb-wrap' {...preview.containerProps}>
         <Link href={watchHref} state={state} className='thumb' tabIndex={-1} aria-hidden='true'>
-          {video.thumbnail
-            ? <Thumbnail src={video.thumbnail} srcSet={video.thumbnailSrcset} sizes='(max-width: 500px) 100vw, 38rem' />
+          {deArrow.thumbnail
+            ? (
+              <Thumbnail
+                src={deArrow.thumbnail}
+                srcSet={deArrow.isDeArrowThumbnail ? undefined : video.thumbnailSrcset}
+                fallbackSrc={deArrow.isDeArrowThumbnail ? video.thumbnail : undefined}
+                fallbackSrcSet={deArrow.isDeArrowThumbnail ? video.thumbnailSrcset : undefined}
+                sizes='(max-width: 500px) 100vw, 38rem'
+              />
+            )
             : undefined}
           {hover.moving ? <img className='moving' src={hover.moving} alt='' /> : undefined}
           {video.thumbnailBadge ? <CornerBadge label={video.thumbnailBadge} /> : undefined}
@@ -910,7 +925,7 @@ export const VideoCard = (
         {canPreview
           ? (
             <PreviewTriggerButton
-              title={video.title}
+              title={deArrow.title}
               active={preview.keyboardActive}
               onToggle={preview.toggleKeyboard}
               buttonRef={preview.triggerRef}
@@ -953,7 +968,7 @@ export const VideoCard = (
           : undefined}
         <div className='text'>
           <h3 className='title'>
-            <Link id={titleId} href={watchHref} state={state} data-kb-card-primary='true'>{video.title}</Link>
+            <Link id={titleId} href={watchHref} state={state} data-kb-card-primary='true'>{deArrow.title}</Link>
           </h3>
           {/* youtube.com opens the video from a collaboration's names, and the choice of its channels from the avatars */}
           {hasSubline

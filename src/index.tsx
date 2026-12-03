@@ -98,6 +98,7 @@ const globalStyles = css`
     --guide-width: 24rem;
     --guide-mini-width: 7.2rem;
 
+    --z-easter-egg: 900;
     --z-guide: 1000;
     --z-header: 2000;
     --z-drawer: 2100;

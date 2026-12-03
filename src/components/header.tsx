@@ -329,6 +329,12 @@ const style = css`
     transition: border-color 0.15s ease;
   }
 
+  .search-box.ee-search-dancing {
+    border-color: var(--brand-red, #ff4e45);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand-red, #ff4e45) 28%, transparent);
+    will-change: transform;
+  }
+
   .search-icon {
     display: none;
     flex: none;

@@ -1,8 +1,11 @@
+import type { QueueEntry } from '../player/queue'
+
 import { css } from '@emotion/react'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, ListVideo, X } from 'lucide-react'
-import { useState } from 'preact/hooks'
+import { useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
+import { useDeArrow } from '../player/dearrow'
 import { clearQueue, getQueue, insertQueueEntry, moveInQueue, removeFromQueue, restoreQueue, setQueueIndex, useQueue } from '../player/queue'
 import { showUndoableToast } from '../undo'
 import { formatDuration } from './format'
@@ -205,6 +208,90 @@ const style = css`
   }
 `
 
+const QueuePanelRow = ({
+  item,
+  index,
+  total,
+  active,
+}: {
+  item: QueueEntry
+  index: number
+  total: number
+  active: boolean
+}) => {
+  const rowRef = useRef<HTMLLIElement>(null)
+  const deArrow = useDeArrow(item.id, {
+    title: item.title,
+    thumbnail: item.thumbnail,
+    containerRef: rowRef,
+  })
+  const duration = formatDuration(item.durationSeconds)
+  return (
+    <li ref={rowRef} className='row' data-active={active ? 'true' : undefined}>
+      <Link
+        href={watchHrefFor(item.id)}
+        className='item-link'
+        onClick={() => setQueueIndex(index)}
+      >
+        <span className='index'>{active ? '▶' : index + 1}</span>
+        <span className='thumb'>
+          {deArrow.thumbnail
+            ? (
+              <Thumbnail
+                src={deArrow.thumbnail}
+                fallbackSrc={deArrow.isDeArrowThumbnail ? item.thumbnail : undefined}
+                sizes='10rem'
+              />
+            )
+            : undefined}
+          {duration ? <span className='badge'>{duration}</span> : undefined}
+        </span>
+        <span className='info'>
+          <span className='video-title'>{deArrow.title}</span>
+          {item.channel?.name ? <span className='channel'>{item.channel.name}</span> : undefined}
+        </span>
+      </Link>
+      <div className='row-actions'>
+        <button
+          type='button'
+          className='icon-btn'
+          aria-label={`Move ${deArrow.title} up`}
+          disabled={index === 0}
+          onClick={() => moveInQueue(index, index - 1)}
+        >
+          <ArrowUp size={14} strokeWidth={1.5} />
+        </button>
+        <button
+          type='button'
+          className='icon-btn'
+          aria-label={`Move ${deArrow.title} down`}
+          disabled={index === total - 1}
+          onClick={() => moveInQueue(index, index + 1)}
+        >
+          <ArrowDown size={14} strokeWidth={1.5} />
+        </button>
+        <button
+          type='button'
+          className='icon-btn'
+          aria-label={`Remove ${deArrow.title} from queue`}
+          onClick={() => {
+            const removed = item
+            const wasCurrent = active
+            removeFromQueue(index)
+            showUndoableToast('Removed from queue', {
+              label: `Remove ${deArrow.title} from queue`,
+              undo: () => insertQueueEntry(removed, index, wasCurrent),
+              undoneMessage: 'Restored to queue',
+            })
+          }}
+        >
+          <X size={14} strokeWidth={1.5} />
+        </button>
+      </div>
+    </li>
+  )
+}
+
 /** Watch-page panel displaying the local playback queue with reorder, remove, and clear controls. */
 export const QueuePanel = () => {
   const queue = useQueue()
@@ -255,66 +342,15 @@ export const QueuePanel = () => {
       {!collapsed
         ? (
           <ol className='rows'>
-            {queue.items.map((item, index) => {
-              const duration = formatDuration(item.durationSeconds)
-              const active = index === queue.currentIndex
-              return (
-                <li key={item.id} className='row' data-active={active ? 'true' : undefined}>
-                  <Link
-                    href={watchHrefFor(item.id)}
-                    className='item-link'
-                    onClick={() => setQueueIndex(index)}
-                  >
-                    <span className='index'>{active ? '▶' : index + 1}</span>
-                    <span className='thumb'>
-                      {item.thumbnail ? <Thumbnail src={item.thumbnail} sizes='10rem' /> : undefined}
-                      {duration ? <span className='badge'>{duration}</span> : undefined}
-                    </span>
-                    <span className='info'>
-                      <span className='video-title'>{item.title}</span>
-                      {item.channel?.name ? <span className='channel'>{item.channel.name}</span> : undefined}
-                    </span>
-                  </Link>
-                  <div className='row-actions'>
-                    <button
-                      type='button'
-                      className='icon-btn'
-                      aria-label={`Move ${item.title} up`}
-                      disabled={index === 0}
-                      onClick={() => moveInQueue(index, index - 1)}
-                    >
-                      <ArrowUp size={14} strokeWidth={1.5} />
-                    </button>
-                    <button
-                      type='button'
-                      className='icon-btn'
-                      aria-label={`Move ${item.title} down`}
-                      disabled={index === queue.items.length - 1}
-                      onClick={() => moveInQueue(index, index + 1)}
-                    >
-                      <ArrowDown size={14} strokeWidth={1.5} />
-                    </button>
-                    <button
-                      type='button'
-                      className='icon-btn'
-                      aria-label={`Remove ${item.title} from queue`}
-                      onClick={() => {
-                        const removed = item
-                        const wasCurrent = active
-                        removeFromQueue(index)
-                        showUndoableToast('Removed from queue', {
-                          label: `Remove ${item.title} from queue`,
-                          undo: () => insertQueueEntry(removed, index, wasCurrent),
-                          undoneMessage: 'Restored to queue',
-                        })
-                      }}
-                    >
-                      <X size={14} strokeWidth={1.5} />
-                    </button>
-                  </div>
-                </li>
-              )
-            })}
+            {queue.items.map((item, index) => (
+              <QueuePanelRow
+                key={item.id}
+                item={item}
+                index={index}
+                total={queue.items.length}
+                active={index === queue.currentIndex}
+              />
+            ))}
           </ol>
         )
         : undefined}

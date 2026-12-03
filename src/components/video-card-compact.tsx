@@ -3,9 +3,10 @@ import type { TargetedPointerEvent } from 'preact'
 import type { VideoCardData, WatchContext } from './video-card'
 
 import { css } from '@emotion/react'
-import { useEffect, useId, useState } from 'preact/hooks'
+import { useEffect, useId, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
+import { useDeArrow } from '../player/dearrow'
 import { usePrefetchOnIntent } from '../player/prefetch'
 import { BylineNames } from './byline'
 import { cardHoverStyle, useCardHoverTint } from './card-hover-tint'
@@ -197,8 +198,15 @@ const style = css`
 `
 
 export const VideoCardCompact = ({ video, context, recommendable }: { video: VideoCardData, context?: WatchContext, recommendable?: boolean }) => {
+  const articleRef = useRef<HTMLElement>(null)
   const titleId = useId()
   const watchHref = watchHrefFor(video.id, context)
+  const deArrow = useDeArrow(video.id, {
+    title: video.title,
+    thumbnail: video.thumbnail,
+    containerRef: articleRef,
+    allowThumbnail: video.isLive !== true && video.isUpcoming !== true,
+  })
   const duration = formatDuration(video.durationSeconds)
   const progress = resumePercent(video.progressPercent)
   const prefetch = usePrefetchOnIntent(video.id)
@@ -210,6 +218,7 @@ export const VideoCardCompact = ({ video, context, recommendable }: { video: Vid
   const moving = hovered && video.animatedThumbnail ? video.animatedThumbnail : undefined
   return (
     <article
+      ref={articleRef}
       css={style}
       style={cardHoverStyle(hoverTint)}
       data-kb-card='true'
@@ -228,7 +237,17 @@ export const VideoCardCompact = ({ video, context, recommendable }: { video: Vid
       onFocusCapture={() => setTintRequested(true)}
     >
       <Link href={watchHref} className='thumb' tabIndex={-1} aria-hidden='true'>
-        {video.thumbnail ? <Thumbnail src={video.thumbnail} srcSet={video.thumbnailSrcset} sizes='16.8rem' /> : undefined}
+        {deArrow.thumbnail
+          ? (
+            <Thumbnail
+              src={deArrow.thumbnail}
+              srcSet={deArrow.isDeArrowThumbnail ? undefined : video.thumbnailSrcset}
+              fallbackSrc={deArrow.isDeArrowThumbnail ? video.thumbnail : undefined}
+              fallbackSrcSet={deArrow.isDeArrowThumbnail ? video.thumbnailSrcset : undefined}
+              sizes='16.8rem'
+            />
+          )
+          : undefined}
         {moving ? <img className='moving' src={moving} alt='' /> : undefined}
         {video.thumbnailBadge ? <CornerBadge label={video.thumbnailBadge} /> : undefined}
         {video.isLive
@@ -245,7 +264,7 @@ export const VideoCardCompact = ({ video, context, recommendable }: { video: Vid
       </Link>
       <div className='text'>
         <h3 className='title'>
-          <Link id={titleId} href={watchHref} data-kb-card-primary='true'>{video.title}</Link>
+          <Link id={titleId} href={watchHref} data-kb-card-primary='true'>{deArrow.title}</Link>
         </h3>
         {rowByline(video) === 'names'
           ? (

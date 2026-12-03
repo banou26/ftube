@@ -27,6 +27,8 @@ test('Settings links the privacy page, which lists every server the browser reac
   await expect(main.getByRole('link', { name: 'extension privacy policy' })).toHaveAttribute('href', 'https://fkn.app/extension/privacy')
   await expect(main.getByRole('link', { name: 'SponsorBlock' })).toHaveAttribute('href', 'https://sponsor.ajay.app')
   await expect(main.locator('p').filter({ has: page.getByRole('link', { name: 'SponsorBlock' }) })).toHaveText('Skip sponsors: Using SponsorBlock')
+  await expect(main.getByRole('link', { name: 'DeArrow' })).toHaveAttribute('href', 'https://dearrow.ajay.app')
+  await expect(main.locator('p').filter({ has: page.getByRole('link', { name: 'DeArrow' }) })).toHaveText('Better titles and thumbnails: Using DeArrow')
 
   const summary = main.getByRole('region', { name: 'Practical summary', exact: true })
   await expect(summary).toBeVisible()

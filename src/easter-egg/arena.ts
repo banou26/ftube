@@ -4,23 +4,163 @@ import { planEvents, TURRET_MODULES, upperBound } from './tracks'
 
 const TAU = Math.PI * 2
 const ENTRY_FIREWORK_DURATION = 1.6
+const BULLET_LIFETIME = 2.15
+const AMBIENT_FLASH_DURATION = 0.24
+const VIEWPORT_MARGIN = 6
 const FIREWORK_PALETTE = ['#ffad72', '#73dce9', '#7ddab5', '#b0a2fc', '#f196be', '#fff8e5'] as const
 
-type Surface = {
-  ctx: CanvasRenderingContext2D
-  plate: HTMLCanvasElement
-  w: number
-  h: number
+const getViewportSize = () => (typeof window === 'undefined'
+  ? { width: 1280, height: 800, dpr: 1 }
+  : {
+    width: Math.max(1, window.innerWidth),
+    height: Math.max(1, window.innerHeight),
+    dpr: Math.min(window.devicePixelRatio || 1, 2),
+  })
+
+export type EasterEggTarget = {
+  card: HTMLElement
+  anchor: HTMLElement
+}
+
+export type ProjectileBounceSample = {
   x: number
   y: number
-  scale: number
-  face: HTMLElement
-  bars: NodeListOf<HTMLElement>
+  tailX: number
+  tailY: number
+  bounces: number
+  lastBounceAge: number
+  lastBounceX: number
+  lastBounceY: number
+}
+
+export type ArenaDrawResult = {
+  targetCount: number
+  targetCenters: { x: number, y: number }[]
+  bounceCount: number
+  ambientFlash: number
+  flashX: number
+  flashY: number
+  flashColor: string
 }
 
 export type ArenaRenderer = {
-  draw: (mediaSeconds: number, entryElapsedSeconds?: number) => void
+  draw: (mediaSeconds: number, entryElapsedSeconds?: number) => ArenaDrawResult
   destroy: () => void
+}
+
+type MeasuredSurface = {
+  card: HTMLElement
+  anchor: HTMLElement
+  lane: number
+  x: number
+  y: number
+  w: number
+  h: number
+  scale: number
+}
+
+type AppliedRecoil = {
+  dx: number
+  dy: number
+  rotDeg: number
+}
+
+const reflectAxis = (start: number, velocity: number, age: number, min: number, max: number) => {
+  const safeMin = min
+  const safeMax = Math.max(min + 2, max)
+  const p0 = Math.min(safeMax - 1, Math.max(safeMin + 1, start))
+  const span = safeMax - safeMin
+  const raw = p0 - safeMin + velocity * age
+  const period = 2 * span
+  const rem = ((raw % period) + period) % period
+  const pos = rem <= span ? safeMin + rem : safeMax - (rem - span)
+
+  if (age <= 0 || velocity === 0) {
+    return { pos, hits: 0, lastHitAge: -1, lastHitPos: pos }
+  }
+  if (velocity > 0) {
+    if (raw < span) return { pos, hits: 0, lastHitAge: -1, lastHitPos: pos }
+    const hits = Math.floor(raw / span)
+    const hitTime = (hits * span - (p0 - safeMin)) / velocity
+    return {
+      pos,
+      hits,
+      lastHitAge: Math.max(0, age - hitTime),
+      lastHitPos: hits % 2 === 1 ? safeMax : safeMin,
+    }
+  }
+  if (raw > 0) return { pos, hits: 0, lastHitAge: -1, lastHitPos: pos }
+  const hits = Math.floor(-raw / span) + 1
+  const hitTime = (-(hits - 1) * span - (p0 - safeMin)) / velocity
+  return {
+    pos,
+    hits,
+    lastHitAge: Math.max(0, age - hitTime),
+    lastHitPos: hits % 2 === 1 ? safeMin : safeMax,
+  }
+}
+
+/**
+ * Samples one projectile along `[minX..maxX, minY..maxY]` with deterministic wall reflections and
+ * returns head/tail coordinates plus the most recent wall bounce age and position.
+ */
+export const sampleBouncingProjectile = ({
+  ox,
+  oy,
+  vx,
+  vy,
+  age,
+  tailDuration,
+  width,
+  height,
+  margin = VIEWPORT_MARGIN,
+}: {
+  ox: number
+  oy: number
+  vx: number
+  vy: number
+  age: number
+  tailDuration: number
+  width: number
+  height: number
+  margin?: number
+}): ProjectileBounceSample => {
+  const minX = margin
+  const maxX = Math.max(margin + 4, width - margin)
+  const minY = margin
+  const maxY = Math.max(margin + 4, height - margin)
+  const tailAge = Math.max(0, age - tailDuration)
+
+  const headX = reflectAxis(ox, vx, age, minX, maxX)
+  const headY = reflectAxis(oy, vy, age, minY, maxY)
+  const tailX = reflectAxis(ox, vx, tailAge, minX, maxX)
+  const tailY = reflectAxis(oy, vy, tailAge, minY, maxY)
+
+  const bounces = headX.hits + headY.hits
+  let lastBounceAge = -1
+  let lastBounceX = headX.pos
+  let lastBounceY = headY.pos
+
+  if (headX.lastHitAge >= 0 && (headY.lastHitAge < 0 || headX.lastHitAge <= headY.lastHitAge)) {
+    lastBounceAge = headX.lastHitAge
+    lastBounceX = headX.lastHitPos
+    lastBounceY = reflectAxis(oy, vy, Math.max(0, age - headX.lastHitAge), minY, maxY).pos
+  } else if (headY.lastHitAge >= 0) {
+    lastBounceAge = headY.lastHitAge
+    lastBounceX = reflectAxis(ox, vx, Math.max(0, age - headY.lastHitAge), minX, maxX).pos
+    lastBounceY = headY.lastHitPos
+  }
+
+  return {
+    x: headX.pos,
+    y: headY.pos,
+    tailX: tailX.pos,
+    tailY: tailY.pos,
+    bounces,
+    lastBounceAge,
+    lastBounceX,
+    lastBounceY,
+  }
 }
 
 const polygon = (g: CanvasRenderingContext2D, points: readonly number[], fill: string) => {
@@ -102,40 +242,6 @@ const drawSprite = (g: CanvasRenderingContext2D, lane: number) => {
   circle(g, -9, 0, 3.5, ink)
 }
 
-const makePlate = (w: number, h: number, lane: number, scale: number): HTMLCanvasElement => {
-  const result = document.createElement('canvas')
-  result.width = Math.max(1, Math.ceil(w * scale))
-  result.height = Math.max(1, Math.ceil(h * scale))
-  const g = result.getContext('2d')
-  if (!g) return result
-  g.scale(scale, scale)
-  const { ink, dark } = TURRET_MODULES[lane]!
-  const grad = g.createRadialGradient(w * 0.46, h * 0.54, 1, w * 0.5, h * 0.5, w * 0.78)
-  grad.addColorStop(0, dark)
-  grad.addColorStop(1, '#111a21')
-  g.fillStyle = grad
-  g.fillRect(0, 0, w, h)
-  const cell = Math.max(12, Math.round(w / 12))
-  g.fillStyle = ink
-  g.globalAlpha = 0.2
-  for (let x = 8; x < w; x += cell) {
-    for (let y = 8; y < h; y += cell) g.fillRect(x, y, 1, 1)
-  }
-  g.translate(w / 2, h / 2)
-  g.strokeStyle = ink
-  g.lineWidth = 1
-  for (const radius of [0.30, 0.39]) {
-    g.beginPath()
-    g.arc(0, 0, h * radius, 0, TAU)
-    g.stroke()
-  }
-  for (let j = 0; j < 24; j++) {
-    g.rotate(TAU / 24)
-    g.fillRect(h * 0.39, 0, j % 3 === 0 ? 5 : 2, 1)
-  }
-  return result
-}
-
 const drawEntryFireworks = (
   g: CanvasRenderingContext2D,
   launchX: number,
@@ -195,79 +301,75 @@ const drawEntryFireworks = (
 }
 
 /**
- * Creates the 6-turret canvas + viewport projectile renderer synced deterministically to media playback time.
+ * Draws card-mounted turrets, bouncing volleys, and wall-impact flashes in a single unified viewport
+ * `#fx` canvas so collapsing the left menu or resizing the viewport keeps turrets and shots aligned.
  */
-export const createArenaRenderer = ({
-  cards,
+export const createViewportArenaRenderer = ({
   fxCanvas,
-  monitorFillEl,
+  getTargets,
+  getDockRect,
   map,
   kit,
   isReducedMotion,
 }: {
-  cards: readonly HTMLElement[]
   fxCanvas: HTMLCanvasElement
-  monitorFillEl: HTMLElement | null
+  getTargets: () => readonly EasterEggTarget[]
+  getDockRect?: () => DOMRect | null
   map: EasterEggCueMap
   kit: EasterEggKit
   isReducedMotion: () => boolean
 }): ArenaRenderer => {
   const { events, lanes } = planEvents(map, kit)
   const fxCtx = fxCanvas.getContext('2d')
-  let surfaces: Surface[] = []
-  let dirty = true
-  let screenWidth = 0
-  let screenHeight = 0
-  let dpr = 1
+  const appliedRecoils = new WeakMap<HTMLElement, AppliedRecoil>()
+  const touchedAnchors = new Set<HTMLElement>()
+  const seenBouncedKeys = new Map<string, number>()
+  let cumulativeBounces = 0
+  let lastSampleTime = 0
 
-  const markDirty = () => {
-    dirty = true
-  }
-
-  const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(markDirty) : undefined
-  for (const card of cards) observer?.observe(card)
-  window.addEventListener('scroll', markDirty, { passive: true })
-
-  const measure = () => {
-    dpr = Math.min(window.devicePixelRatio || 1, 2)
-    screenWidth = window.innerWidth
-    screenHeight = window.innerHeight
-    fxCanvas.width = Math.max(1, Math.round(screenWidth * dpr))
-    fxCanvas.height = Math.max(1, Math.round(screenHeight * dpr))
+  const measureSurfaces = (): { surfaces: MeasuredSurface[], width: number, height: number } => {
+    const { width, height, dpr } = getViewportSize()
+    const canvasW = Math.max(1, Math.round(width * dpr))
+    const canvasH = Math.max(1, Math.round(height * dpr))
+    if (fxCanvas.width !== canvasW || fxCanvas.height !== canvasH) {
+      fxCanvas.width = canvasW
+      fxCanvas.height = canvasH
+    }
     fxCtx?.setTransform(dpr, 0, 0, dpr, 0, 0)
 
-    surfaces = cards.map((card, lane) => {
-      const canvas = card.querySelector('canvas')!
-      const box = card.getBoundingClientRect()
-      const w = Math.max(1, canvas.clientWidth)
-      const h = Math.max(1, canvas.clientHeight)
-      const ctx = canvas.getContext('2d')!
-      const width = Math.max(1, Math.round(w * dpr))
-      const height = Math.max(1, Math.round(h * dpr))
-      let plate = surfaces[lane]?.plate
-      if (!plate || canvas.width !== width || canvas.height !== height) {
-        canvas.width = width
-        canvas.height = height
-        plate = makePlate(w, h, lane, dpr)
+    const targets = getTargets()
+    const nextAnchors = new Set(targets.map(target => target.anchor))
+    for (const prevAnchor of touchedAnchors) {
+      if (!nextAnchors.has(prevAnchor)) {
+        prevAnchor.style.removeProperty('transform')
+        appliedRecoils.delete(prevAnchor)
+        touchedAnchors.delete(prevAnchor)
       }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      return {
-        ctx,
-        plate,
-        w,
-        h,
-        x: box.left + 1 + w / 2,
-        y: box.top + 1 + h / 2,
-        scale: Math.min(w / 115, h / 87, 1.9),
-        face: card.firstElementChild as HTMLElement,
-        bars: card.querySelectorAll('.meter i'),
-      }
+    }
+
+    const surfaces: MeasuredSurface[] = []
+    targets.forEach((target, lane) => {
+      const rect = target.anchor.getBoundingClientRect()
+      if (rect.width <= 4 || rect.height <= 4) return
+      const prior = appliedRecoils.get(target.anchor)
+      const cx = rect.left + rect.width / 2 - (prior?.dx ?? 0)
+      const cy = rect.top + rect.height / 2 - (prior?.dy ?? 0)
+      surfaces.push({
+        card: target.card,
+        anchor: target.anchor,
+        lane: lane % TURRET_MODULES.length,
+        x: cx,
+        y: cy,
+        w: rect.width,
+        h: rect.height,
+        scale: Math.max(0.55, Math.min(rect.width / 150, rect.height / 95, 1.35)),
+      })
     })
-    dirty = false
+    return { surfaces, width, height }
   }
 
-  const drawCard = (s: Surface, lane: number, t: number, quiet: boolean) => {
-    const seq = lanes[lane]!
+  const drawTurret = (g: CanvasRenderingContext2D, s: MeasuredSurface, t: number, quiet: boolean) => {
+    const seq = lanes[s.lane]!
     const index = upperBound(seq, t)
     const prev = seq[index - 1]
     const next = seq[index]
@@ -280,102 +382,165 @@ export const createArenaRenderer = ({
       blend = blend * blend * (3 - 2 * blend)
       a += Math.atan2(Math.sin(next.angle - a), Math.cos(next.angle - a)) * blend
     }
+
     const recoil = quiet ? 0 : Math.exp(-age * 18) * Math.cos(age * 23) * kick
-    const shove = 6.5 * recoil
-    s.face.style.transform = quiet
-      ? ''
-      : `translate(${(-Math.cos(a) * shove).toFixed(2)}px,${(-Math.sin(a) * shove).toFixed(2)}px) rotate(${(Math.sin(a) * recoil * 1.8).toFixed(2)}deg)`
-    const c = s.ctx
-    c.clearRect(0, 0, s.w, s.h)
-    c.drawImage(s.plate, 0, 0, s.w, s.h)
-    c.save()
-    c.translate(s.w / 2, s.h / 2)
-    c.scale(s.scale, s.scale)
-    if (age < 0.34 && !quiet) {
-      c.strokeStyle = TURRET_MODULES[lane]!.ink
-      c.lineWidth = 1
-      c.globalAlpha = (1 - age / 0.34) * 0.45 * kick
-      c.beginPath()
-      c.arc(0, 0, 17 + age * 92, 0, TAU)
-      c.stroke()
-      c.globalAlpha = 1
+    const shove = 5.5 * recoil
+    const dx = -Math.cos(a) * shove
+    const dy = -Math.sin(a) * shove
+    const rotDeg = Math.sin(a) * recoil * 1.4
+    if (quiet || Math.abs(recoil) < 0.002) {
+      if (appliedRecoils.has(s.anchor)) {
+        s.anchor.style.removeProperty('transform')
+        appliedRecoils.delete(s.anchor)
+      }
+    } else {
+      touchedAnchors.add(s.anchor)
+      appliedRecoils.set(s.anchor, { dx, dy, rotDeg })
+      s.anchor.style.transform = `translate(${dx.toFixed(2)}px,${dy.toFixed(2)}px) rotate(${rotDeg.toFixed(2)}deg)`
     }
-    c.rotate(quiet ? 0 : a)
-    c.translate(-6.5 * recoil, 0)
-    drawSprite(c, lane)
+
+    const { ink, dark } = TURRET_MODULES[s.lane]!
+    const baseRadius = 25 * s.scale
+    g.save()
+    g.translate(s.x, s.y)
+
+    g.globalAlpha = 0.84
+    g.fillStyle = dark
+    g.beginPath()
+    g.arc(0, 0, baseRadius + 3 * s.scale, 0, TAU)
+    g.fill()
+    g.globalAlpha = 0.92
+    g.strokeStyle = ink
+    g.lineWidth = Math.max(1.2, 1.5 * s.scale)
+    g.beginPath()
+    g.arc(0, 0, baseRadius, 0, TAU)
+    g.stroke()
+    g.globalAlpha = 1
+
+    g.scale(s.scale, s.scale)
+    if (age < 0.34 && !quiet) {
+      g.strokeStyle = ink
+      g.lineWidth = 1.2
+      g.globalAlpha = (1 - age / 0.34) * 0.5 * kick
+      g.beginPath()
+      g.arc(0, 0, 17 + age * 92, 0, TAU)
+      g.stroke()
+      g.globalAlpha = 1
+    }
+    g.rotate(quiet ? 0 : a)
+    g.translate(-6.5 * recoil, 0)
+    drawSprite(g, s.lane)
     if (age < 0.085 && !quiet) {
       const flash = (1 - age / 0.085) * kick
-      c.translate(34, 0)
-      polygon(c, [0, -3, 6, -5, 4, -2, 9 + 18 * flash, 0, 4, 2, 6, 5, 0, 3], TURRET_MODULES[lane]!.ink)
-      polygon(c, [0, -2, 5 + 10 * flash, 0, 0, 2], '#fff7df')
+      g.translate(34, 0)
+      polygon(g, [0, -3, 6, -5, 4, -2, 9 + 18 * flash, 0, 4, 2, 6, 5, 0, 3], ink)
+      polygon(g, [0, -2, 5 + 10 * flash, 0, 0, 2], '#fff7df')
     }
-    c.restore()
-    const lit = age < 0.4 ? Math.ceil((1 - age / 0.4) * kick * 5) : 0
-    s.bars.forEach((el, i) => {
-      const v = i < lit ? '1' : '.14'
-      if (el.style.opacity !== v) el.style.opacity = v
-    })
+    g.restore()
   }
 
-  // Projectiles are sampled purely from score time so pausing freezes them and seeking reconstructs any frame.
-  const drawVolley = (g: CanvasRenderingContext2D, e: PlannedEasterEggEvent, age: number) => {
-    const lane = e.lane
-    const s = surfaces[lane]
-    if (!s) return
+  const drawVolley = (
+    g: CanvasRenderingContext2D,
+    e: PlannedEasterEggEvent,
+    age: number,
+    surfaces: readonly MeasuredSurface[],
+    width: number,
+    height: number,
+  ): { bouncesAdded: number, freshestBounceAge: number, freshestX: number, freshestY: number, ink: string } => {
+    const surfaceIndex = e.lane % surfaces.length
+    const s = surfaces[surfaceIndex]!
     const power = e.power
+    const lane = s.lane
     const ring = lane === 0 || lane === 5
-    const numbers = [38, 22, 25, 32, 18, 42] as const
+    const numbers = [32, 18, 22, 26, 16, 36] as const
     const count = Math.round(numbers[lane]! * (0.68 + 0.44 * power))
-    const span = Math.max(420, Math.min(1550, Math.hypot(screenWidth, screenHeight)))
-    const speed = span * (0.35 + 0.16 * power) * kit.speed
+    const span = Math.max(460, Math.min(1650, Math.hypot(width, height)))
+    const speed = span * (0.44 + 0.20 * power) * kit.speed
     const size = s.scale
     const dir = e.sequence % 2 === 0 ? 1 : -1
     const muzzle = (34 - 6.5 * power) * size - 6.5 * power
     const ox = s.x + Math.cos(e.angle) * muzzle
     const oy = s.y + Math.sin(e.angle) * muzzle
-    const opacity = Math.min(1, (2.15 - age) * 2.6)
+    const opacity = Math.min(1, (BULLET_LIFETIME - age) * 2.6)
     const ink = TURRET_MODULES[lane]!.ink
+    const tailDuration = lane === 4 ? 0.060 : lane === 0 ? 0.016 : 0.030
+
     g.globalAlpha = opacity
     g.strokeStyle = ink
     g.fillStyle = ink
-    const weight = screenWidth < 560 ? 0.84 : 1
+    const weight = width < 560 ? 0.84 : 1
     g.lineWidth = (lane === 4 ? 3.4 : 2.3) * weight
     g.beginPath()
+
     const heads: number[] = []
+    const sparks: { x: number, y: number, age: number }[] = []
+    let bouncesAdded = 0
+    let freshestBounceAge = Infinity
+    let freshestX = width * 0.5
+    let freshestY = height * 0.5
+
     for (let j = 0; j < count; j++) {
       const u = count === 1 ? 0 : j / (count - 1) - 0.5
       let angle = e.angle
       let velocity = speed
-      let curve = 0
       if (ring) {
         angle += (TAU * j) / count
-        velocity *= lane === 0 ? (0.75 + 0.16 * (j % 2)) : (0.76 + 0.22 * Math.cos((5 * j / count) * TAU))
-        curve = lane === 5 ? dir * 0.48 : 0
+        velocity *= lane === 0 ? (0.78 + 0.18 * (j % 2)) : (0.80 + 0.22 * Math.cos((5 * j / count) * TAU))
       } else if (lane === 1) {
         angle += Math.floor(j / 2) * Math.PI * 0.5 + ((j % 2) - 0.5) * 0.085
-        velocity *= 1.18 - 0.18 * Math.floor(j / 8)
+        velocity *= 1.18 - 0.16 * Math.floor(j / 8)
       } else if (lane === 2) {
         angle += u * 2.4 * kit.spread
-        velocity *= (j % 2 ? 0.84 : 1.10) * (0.82 + 0.22 * Math.cos(u * Math.PI))
+        velocity *= (j % 2 ? 0.86 : 1.12) * (0.84 + 0.20 * Math.cos(u * Math.PI))
       } else if (lane === 3) {
-        angle += (TAU * (j % 3)) / 3 + Math.floor(j / 3) * 0.13
-        curve = dir * (0.75 + Math.floor(j / 3) * 0.12)
-        velocity *= 0.86
+        angle += (TAU * (j % 3)) / 3 + Math.floor(j / 3) * 0.13 + dir * 0.15
+        velocity *= 0.92
       } else {
         angle += (TAU * (j % 3)) / 3 + Math.floor(j / 3) * 0.045
-        velocity *= 1.24 - Math.floor(j / 3) * 0.12
+        velocity *= 1.24 - Math.floor(j / 3) * 0.10
       }
-      const tail = Math.max(0, age - (lane === 4 ? 0.060 : lane === 0 ? 0.016 : 0.030))
-      const a = angle + curve * age
-      const b = angle + curve * tail
-      const x = ox + Math.cos(a) * velocity * age
-      const y = oy + Math.sin(a) * velocity * age
-      if (x < -28 || x > screenWidth + 28 || y < -28 || y > screenHeight + 28) continue
-      g.moveTo(ox + Math.cos(b) * velocity * tail, oy + Math.sin(b) * velocity * tail)
-      g.lineTo(x, y)
-      heads.push(x, y)
+
+      const sample = sampleBouncingProjectile({
+        ox,
+        oy,
+        vx: Math.cos(angle) * velocity,
+        vy: Math.sin(angle) * velocity,
+        age,
+        tailDuration,
+        width,
+        height,
+      })
+
+      if (sample.bounces > 0) {
+        const hitKey = `${e.index}:${j}:${sample.bounces}`
+        if (!seenBouncedKeys.has(hitKey)) {
+          seenBouncedKeys.set(hitKey, e.t)
+          bouncesAdded += 1
+        }
+        if (sample.lastBounceAge >= 0 && sample.lastBounceAge < freshestBounceAge) {
+          freshestBounceAge = sample.lastBounceAge
+          freshestX = sample.lastBounceX
+          freshestY = sample.lastBounceY
+        }
+        if (sample.lastBounceAge >= 0 && sample.lastBounceAge < 0.16) {
+          sparks.push({ x: sample.lastBounceX, y: sample.lastBounceY, age: sample.lastBounceAge })
+        }
+      }
+
+      const jump = Math.hypot(sample.x - sample.tailX, sample.y - sample.tailY)
+      if (sample.lastBounceAge >= 0 && sample.lastBounceAge < tailDuration) {
+        g.moveTo(sample.tailX, sample.tailY)
+        g.lineTo(sample.lastBounceX, sample.lastBounceY)
+        g.moveTo(sample.lastBounceX, sample.lastBounceY)
+        g.lineTo(sample.x, sample.y)
+      } else if (jump < span) {
+        g.moveTo(sample.tailX, sample.tailY)
+        g.lineTo(sample.x, sample.y)
+      }
+      heads.push(sample.x, sample.y)
     }
     g.stroke()
+
     const r = (lane === 0 ? 4.8 : lane === 5 ? 4.4 : 3.4) * weight
     g.beginPath()
     for (let j = 0; j < heads.length; j += 2) {
@@ -393,45 +558,121 @@ export const createArenaRenderer = ({
       }
     }
     g.fill()
+
     g.fillStyle = '#fff8e5'
     for (let j = 0; j < heads.length; j += 2) {
       g.fillRect(heads[j]! - 1.3, heads[j + 1]! - 1.3, 2.6, 2.6)
     }
+
+    for (const spark of sparks) {
+      const p = spark.age / 0.16
+      g.globalAlpha = opacity * (1 - p) * 0.85
+      g.strokeStyle = '#fff8e5'
+      g.lineWidth = 2
+      g.beginPath()
+      g.arc(spark.x, spark.y, 4 + p * 22, 0, TAU)
+      g.stroke()
+    }
+
     g.globalAlpha = 1
+    return { bouncesAdded, freshestBounceAge, freshestX, freshestY, ink }
   }
 
-  const draw = (t: number, entryElapsedSeconds = ENTRY_FIREWORK_DURATION) => {
-    const nextDpr = Math.min(window.devicePixelRatio || 1, 2)
-    if (dirty || screenWidth !== window.innerWidth || screenHeight !== window.innerHeight || dpr !== nextDpr) {
-      measure()
+  const draw = (t: number, entryElapsedSeconds = ENTRY_FIREWORK_DURATION): ArenaDrawResult => {
+    if (t + 0.25 < lastSampleTime) {
+      seenBouncedKeys.clear()
+      cumulativeBounces = 0
     }
+    lastSampleTime = t
+
+    const { surfaces, width, height } = measureSurfaces()
     const quiet = isReducedMotion()
-    surfaces.forEach((surface, lane) => drawCard(surface, lane, t, quiet))
-    if (!fxCtx) return
-    fxCtx.clearRect(0, 0, screenWidth, screenHeight)
-    if (quiet) return
-    fxCtx.lineCap = 'round'
-    for (let i = upperBound(events, t - 2.15), end = upperBound(events, t); i < end; i++) {
-      drawVolley(fxCtx, events[i]!, t - events[i]!.t)
+    const targetCenters = surfaces.map(s => ({ x: Math.round(s.x * 10) / 10, y: Math.round(s.y * 10) / 10 }))
+
+    if (!fxCtx) {
+      return {
+        targetCount: surfaces.length,
+        targetCenters,
+        bounceCount: cumulativeBounces,
+        ambientFlash: 0,
+        flashX: width * 0.5,
+        flashY: height * 0.5,
+        flashColor: kit.accent,
+      }
     }
+
+    fxCtx.clearRect(0, 0, width, height)
+
+    if (quiet || surfaces.length === 0) {
+      for (const s of surfaces) drawTurret(fxCtx, s, t, true)
+      return {
+        targetCount: surfaces.length,
+        targetCenters,
+        bounceCount: cumulativeBounces,
+        ambientFlash: 0,
+        flashX: width * 0.5,
+        flashY: height * 0.5,
+        flashColor: kit.accent,
+      }
+    }
+
+    fxCtx.lineCap = 'round'
+    let freshestAge = Infinity
+    let flashX = width * 0.5
+    let flashY = height * 0.5
+    let flashColor = kit.accent
+
+    for (let i = upperBound(events, t - BULLET_LIFETIME), end = upperBound(events, t); i < end; i++) {
+      const outcome = drawVolley(fxCtx, events[i]!, t - events[i]!.t, surfaces, width, height)
+      cumulativeBounces += outcome.bouncesAdded
+      if (outcome.freshestBounceAge < freshestAge) {
+        freshestAge = outcome.freshestBounceAge
+        flashX = outcome.freshestX
+        flashY = outcome.freshestY
+        flashColor = outcome.ink
+      }
+    }
+
+    for (const s of surfaces) drawTurret(fxCtx, s, t, false)
+
     if (entryElapsedSeconds < ENTRY_FIREWORK_DURATION) {
-      const box = monitorFillEl?.getBoundingClientRect()
-      const launchX = box && box.width > 0 ? box.left + box.width : screenWidth * 0.72
-      const launchY = box && box.height > 0 ? box.top + box.height / 2 : screenHeight * 0.65
-      drawEntryFireworks(fxCtx, launchX, launchY, entryElapsedSeconds, screenWidth, screenHeight, kit.accent)
+      const dock = getDockRect?.()
+      const launchX = dock && dock.width > 0 ? dock.left + dock.width * 0.5 : width * 0.78
+      const launchY = dock && dock.height > 0 ? dock.top : height * 0.85
+      drawEntryFireworks(fxCtx, launchX, launchY, entryElapsedSeconds, width, height, kit.accent)
+    }
+
+    if (seenBouncedKeys.size > 2000) {
+      const cutoff = t - BULLET_LIFETIME
+      for (const [key, eventTime] of seenBouncedKeys) {
+        if (eventTime < cutoff) seenBouncedKeys.delete(key)
+      }
+    }
+
+    const ambientFlash = freshestAge < AMBIENT_FLASH_DURATION
+      ? Math.max(0, 1 - freshestAge / AMBIENT_FLASH_DURATION)
+      : 0
+
+    return {
+      targetCount: surfaces.length,
+      targetCenters,
+      bounceCount: cumulativeBounces,
+      ambientFlash,
+      flashX,
+      flashY,
+      flashColor,
     }
   }
 
   const destroy = () => {
-    observer?.disconnect()
-    window.removeEventListener('scroll', markDirty)
-    fxCtx?.clearRect(0, 0, screenWidth, screenHeight)
-    for (const surface of surfaces) {
-      surface.face.style.removeProperty('transform')
-      surface.bars.forEach((el) => {
-        el.style.removeProperty('opacity')
-      })
+    const { width, height } = getViewportSize()
+    fxCtx?.clearRect(0, 0, width, height)
+    for (const anchor of touchedAnchors) {
+      anchor.style.removeProperty('transform')
+      appliedRecoils.delete(anchor)
     }
+    touchedAnchors.clear()
+    seenBouncedKeys.clear()
   }
 
   return { draw, destroy }

@@ -31,7 +31,8 @@
       "youtubei.googleapis.com",
       "jnn-pa.googleapis.com",
       "returnyoutubedislikeapi.com",
-      "sponsor.ajay.app"
+      "sponsor.ajay.app",
+      "dearrow-thumb.ajay.app"
     ],
     "embed": [
       "*"

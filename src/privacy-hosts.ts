@@ -18,7 +18,7 @@ export const DIRECT_HOSTS: readonly DirectHost[] = [
   { domain: 'returnyoutubedislikeapi.com', what: 'Dislike counts, and comments when YouTube comments are turned off, from Return YouTube Dislike, which gets the ID of each video you open' },
   {
     domain: 'ajay.app',
-    what: 'SponsorBlock\'s sponsor segments, asked for with the first 4 characters of a hash of the video\'s ID, which about 150 videos in SponsorBlock share',
+    what: 'SponsorBlock sponsor segments and DeArrow crowdsourced titles and thumbnail timestamps, asked for with the first 4 characters of a hash of the video\'s ID (which about 150 videos share), plus the video ID and timestamp to dearrow-thumb.ajay.app when DeArrow thumbnails are on and a replacement thumbnail exists',
   },
 ]
 

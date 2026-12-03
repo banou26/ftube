@@ -21,6 +21,9 @@ import PersistentPlayer from './player/persistent-player'
 import { isEmbedPath, parseEmbedRoute } from './player/embed-params'
 import { watchRedirectHref } from './player/links'
 import {
+  useEasterEggOverlay,
+} from './easter-egg/header-bridge'
+import {
   closeInPageMiniplayer,
   isExplicitMiniplayerDock,
   isPlayerDestination,
@@ -40,6 +43,7 @@ const ChannelCommunityPage = lazyRoute(() => import('./routes/channel-community'
 const ChannelLivePage = lazyRoute(() => import('./routes/channel-live'))
 const DownloadsPage = lazyRoute(() => import('./routes/downloads'))
 const EasterEggPage = lazyRoute(() => import('./routes/easter-egg'))
+const EasterEggOverlay = lazyRoute(() => import('./easter-egg/overlay'))
 const EmbedPage = lazyRoute(() => import('./routes/embed'))
 const FeedChannelsPage = lazyRoute(() => import('./routes/feed-channels'))
 const FeedClipsPage = lazyRoute(() => import('./routes/feed-clips'))
@@ -219,6 +223,7 @@ const MainApp = () => {
   const bgScope = pageBackgroundScopeForPath(location)
   const bgImage = useBackgroundImage(pageBackground.kind === 'image' ? pageBackground.imageId : undefined)
   const backdropActive = isPageBackgroundActive(pageBackground, bgScope, bgImage.status)
+  const easterEggOverlay = useEasterEggOverlay()
 
   useLayoutEffect(() => {
     const root = document.documentElement
@@ -362,6 +367,7 @@ const MainApp = () => {
       {(overlayOnly || narrow) && drawerOpen ? <Guide variant='drawer' onClose={closeDrawer} /> : undefined}
       {/* outside the <Switch> on purpose: the one thing that has to survive a route change */}
       <PersistentPlayer />
+      {easterEggOverlay.open && location !== '/easter-egg' ? <Suspense fallback={null}><EasterEggOverlay /></Suspense> : undefined}
       <KeyboardNavigationHost location={location} navigate={navigate} pageRef={pageRef} onOpenGuide={onMenu} />
       <PartySync />
       <PartyChat />

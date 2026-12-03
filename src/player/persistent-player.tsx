@@ -46,6 +46,8 @@ import { getFullscreenElement, subscribeFullscreen } from './fullscreen'
 import { shortsHrefFor } from './links'
 import { PlayerFrame } from './player-frame'
 import { SHORTS_FEED_QUERY } from './shorts-feed-query'
+import { useEasterEggOverlay } from '../easter-egg/header-bridge'
+import { useDeArrow } from './dearrow'
 import { useSponsorSegments } from './sponsorblock'
 import { hasNextInQueue, markPlayed, nextQueueIndex, pickAutoplay, previousQueueIndex } from './up-next'
 import { nextInQueueIndex, previousInQueueIndex, syncQueueVideo, useQueue } from './queue'
@@ -496,7 +498,8 @@ const readViewport = () => (typeof document === 'undefined'
 const PersistentPlayer = () => {
   const session = usePlayerSession()
   const [location, navigate] = useLocation()
-  const docked = Boolean(session.videoId) && !session.claimed && location !== '/easter-egg'
+  const easterEggOverlay = useEasterEggOverlay()
+  const docked = Boolean(session.videoId) && !session.claimed && location !== '/easter-egg' && !easterEggOverlay.open
   const search = useSearch()
   const [autoplay, setAutoplay] = useState(() => getSettings().autoplay)
   useEffect(() => subscribeSettings(settings => setAutoplay(settings.autoplay)), [])
@@ -938,6 +941,9 @@ const PersistentPlayer = () => {
     pause: !videoId,
   })
   const watch = videoId !== undefined && data?.watch?.id === videoId ? data.watch : undefined
+  const rawTitle = watch?.title ?? session.title
+  const deArrow = useDeArrow(videoId, { title: rawTitle ?? '', eager: true, allowThumbnail: false })
+  const activeTitle = rawTitle ? deArrow.title : undefined
   const segments = useSponsorSegments(watch && !watch.isLive ? watch.id : undefined)
 
   useEffect(() => {
@@ -1292,8 +1298,8 @@ const PersistentPlayer = () => {
       const handle = await openDocumentPipWindow({
         host: playerHost(),
         kind: initialKind,
-        title: watch?.id === current.videoId && watch?.title
-          ? watch.title
+        title: watch?.id === current.videoId && activeTitle
+          ? activeTitle
           : (current.title ?? (initialKind === 'short' ? 'FTube Shorts' : 'FTube')),
         onClose: () => {
           pipHandleRef.current = undefined
@@ -1321,7 +1327,7 @@ const PersistentPlayer = () => {
     } finally {
       pipOpeningRef.current = false
     }
-  }, [canDocumentPip, closeDocumentPip, completePipReturn, handlePipKeyDown, watch?.id, watch?.title])
+  }, [canDocumentPip, closeDocumentPip, completePipReturn, handlePipKeyDown, watch?.id, activeTitle])
 
   const toggleDocumentPipRef = useRef(toggleDocumentPip)
   toggleDocumentPipRef.current = toggleDocumentPip
@@ -1349,9 +1355,9 @@ const PersistentPlayer = () => {
       activePipKindRef.current = nextKind
       handle.setKind(nextKind)
     }
-    handle.window.document.title = watch?.title ?? session.title ?? (isShort ? 'FTube Shorts' : 'FTube')
+    handle.window.document.title = activeTitle ?? (isShort ? 'FTube Shorts' : 'FTube')
     handle.syncStyles()
-  }, [inDocumentPip, isShort, watch?.title, session.title, session.videoId])
+  }, [inDocumentPip, isShort, activeTitle, session.videoId])
 
   useEffect(() => () => {
     pipOpeningRef.current = false
@@ -1422,7 +1428,7 @@ const PersistentPlayer = () => {
                     href={expandHref}
                     onClick={() => setMobileSearchOpen(false)}
                   >
-                    {watch?.title ?? session.title ?? 'Now playing'}
+                    {activeTitle ?? 'Now playing'}
                   </Link>
                   {/* youtube.com names the playlist and the place in it where it would name the channel */}
                   {playlist || localQueue.currentIndex >= 0 || watch?.channel?.name || session.channelName
@@ -1586,7 +1592,7 @@ const PersistentPlayer = () => {
                 details={{
                   videoId: session.videoId,
                   list: session.list,
-                  title: watch?.title ?? session.title,
+                  title: activeTitle,
                   likeStatus: watch?.likeStatus,
                   likeCountText: watch?.likeCountText,
                   commentsHidden: watch?.commentsHidden === true,
@@ -1605,7 +1611,7 @@ const PersistentPlayer = () => {
                   videoId={session.videoId}
                   playerParams={session.playerParams}
                   list={session.list}
-                  title={watch?.title ?? session.title}
+                  title={activeTitle}
                   poster={session.poster}
                   channelName={watch?.channel?.name ?? session.channelName ?? undefined}
                   startAt={session.startAt}

@@ -3,7 +3,7 @@ import type { TargetedPointerEvent } from 'preact'
 
 import { css } from '@emotion/react'
 import { ChevronDown, ListVideo, SlidersHorizontal, X } from 'lucide-react'
-import { useCallback, useId, useState } from 'preact/hooks'
+import { useCallback, useId, useRef, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 import { Link, useSearch } from 'wouter'
 
@@ -45,6 +45,7 @@ import { VideoCard, VideoCardMenu, watchHrefFor } from '../components/video-card
 import { useFeedViewSettings } from '../feeds/settings'
 import { gql } from '../generated'
 import { cardState } from '../player/card-params'
+import { useDeArrow } from '../player/dearrow'
 import { HoverPreview } from '../player/hover-preview'
 import { usePrefetchOnIntent } from '../player/prefetch'
 import { useSetting } from '../settings'
@@ -934,12 +935,19 @@ const ResultPlaceholder = () => (
 )
 
 const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, showDuration?: boolean }) => {
+  const articleRef = useRef<HTMLElement>(null)
   const titleId = useId()
   // youtube.com mounts a player only on a row that carries its inline playback params
   const playerParams = row.isUpcoming !== true ? row.inlinePlayerParams ?? undefined : undefined
   const prefetch = usePrefetchOnIntent(row.id, playerParams)
   const [hovered, setHovered] = useState(false)
   const preview = usePreviewActivation({ canPreview: Boolean(playerParams), hovered })
+  const deArrow = useDeArrow(row.id, {
+    title: row.title,
+    thumbnail: row.thumbnail,
+    containerRef: articleRef,
+    allowThumbnail: row.isLive !== true && row.isUpcoming !== true,
+  })
   const watchHref = watchHrefFor(row.id)
   const duration = showDuration ? formatDuration(row.durationSeconds) : undefined
   const meta = formatMeta(row.viewCount, row.publishedText)
@@ -949,6 +957,7 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
   const state = cardState(playerParams)
   return (
     <article
+      ref={articleRef}
       className='result'
       data-kb-card='true'
       data-kb-card-key={`video:${row.id}`}
@@ -965,7 +974,17 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
     >
       <div className='thumb-wrap' {...preview.containerProps}>
         <Link href={watchHref} state={state} className='thumb' tabIndex={-1} aria-hidden='true'>
-          {row.thumbnail ? <Thumbnail src={row.thumbnail} srcSet={row.thumbnailSrcset} sizes='50rem' /> : undefined}
+          {deArrow.thumbnail
+            ? (
+              <Thumbnail
+                src={deArrow.thumbnail}
+                srcSet={deArrow.isDeArrowThumbnail ? undefined : row.thumbnailSrcset}
+                fallbackSrc={deArrow.isDeArrowThumbnail ? row.thumbnail : undefined}
+                fallbackSrcSet={deArrow.isDeArrowThumbnail ? row.thumbnailSrcset : undefined}
+                sizes='50rem'
+              />
+            )
+            : undefined}
           {row.isLive
             ? <span className='badge live'>LIVE</span>
             : duration ? <span className='badge'>{row.isMusic ? <MusicNote /> : undefined}{duration}</span> : undefined}
@@ -973,7 +992,7 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
         {playerParams
           ? (
             <PreviewTriggerButton
-              title={row.title}
+              title={deArrow.title}
               active={preview.keyboardActive}
               onToggle={preview.toggleKeyboard}
               buttonRef={preview.triggerRef}
@@ -987,7 +1006,7 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
       <div className='info'>
         <div className='title-row'>
           <h2 className='title'>
-            <Link id={titleId} href={watchHref} state={state} data-kb-card-primary='true'>{row.title}</Link>
+            <Link id={titleId} href={watchHref} state={state} data-kb-card-primary='true'>{deArrow.title}</Link>
           </h2>
           <VideoCardMenu
             videoId={row.id}

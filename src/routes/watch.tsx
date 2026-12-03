@@ -45,6 +45,7 @@ import { gql } from '../generated'
 import { registerWatchAmbientStage, useFullPageAmbientActive } from '../player/ambient-glow'
 import { cardParamsIn } from '../player/card-params'
 import { parseClipParams, sameClipRange, setClipParams } from '../player/clips'
+import { useDeArrow } from '../player/dearrow'
 import { watchLink } from '../player/links'
 import { prefetchPlayback } from '../player/prefetch'
 import { useQueue } from '../player/queue'
@@ -401,11 +402,45 @@ const style = css`
     flex-basis: 100%;
   }
 
+  .title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.6rem 1.2rem;
+    margin: 1.2rem 0 0;
+  }
+
   .title {
     margin: 1.2rem 0 0;
     font-size: 2rem;
     font-weight: 700;
     line-height: 2.8rem;
+    color: var(--text-primary);
+  }
+
+  .title-row .title {
+    margin: 0;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .dearrow-toggle {
+    flex: none;
+    height: 2.6rem;
+    padding: 0 1rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: 1.3rem;
+    background: var(--bg-subtle);
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 1.2rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+
+  .dearrow-toggle:hover {
+    background: var(--bg-hover);
     color: var(--text-primary);
   }
 
@@ -919,7 +954,13 @@ const WatchPage = () => {
   }, [videoId])
 
   const watch = watchData?.watch
-  useDocumentTitle(watch?.title ?? undefined)
+  const deArrow = useDeArrow(videoId || undefined, {
+    title: watch?.title ?? '',
+    eager: true,
+    allowThumbnail: false,
+  })
+  const displayTitle = watch?.title ? deArrow.title : undefined
+  useDocumentTitle(displayTitle)
   const channel = watch?.channel
   const unavailable = watch?.unavailableText ?? undefined
   const appliedClipRef = useRef<{ videoId: string, clip: ClipRange | undefined } | undefined>(undefined)
@@ -1240,7 +1281,26 @@ const WatchPage = () => {
       <div className='columns'>
         <div className='primary'>
           {oneColumn ? (replaySlotNode ?? liveChatSlot) : undefined}
-          {watch?.title ? <h1 className='title'>{watch.title}</h1> : undefined}
+          {displayTitle
+            ? (
+              <div className='title-row'>
+                <h1 className='title'>{displayTitle}</h1>
+                {deArrow.hasDeArrow
+                  ? (
+                    <button
+                      type='button'
+                      className='dearrow-toggle'
+                      data-dearrow-toggle='true'
+                      aria-pressed={deArrow.showingOriginal}
+                      onClick={deArrow.toggleOriginal}
+                    >
+                      {deArrow.showingOriginal ? 'Show DeArrow' : 'Show original'}
+                    </button>
+                  )
+                  : undefined}
+              </div>
+            )
+            : undefined}
           {watch?.isMembersOnly ? <MembersOnly /> : undefined}
           {watchError && !watch && !watchFetching ? <DataFailure error={watchError} reexecute={reexecuteWatch} /> : undefined}
           {watch

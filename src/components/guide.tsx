@@ -14,7 +14,7 @@ import { chordForRoute, spokenShortcut } from '../navigation/spatial'
 import { warmShaka } from '../player/prefetch'
 import { atHandle, useSession } from '../session'
 import { useSetting } from '../settings'
-import { recordVersionClick, setEasterEggReturnPath } from '../easter-egg/header-bridge'
+import { openEasterEggOverlay, recordVersionClick } from '../easter-egg/header-bridge'
 import { signIn } from '../sign-in'
 import { sortGuideSubscriptions } from '../sources/youtube/normalize'
 import {
@@ -622,9 +622,7 @@ const sectionsStyle = css`
   }
 `
 
-const GuideSections = () => {
-  const [location, navigate] = useLocation()
-  const search = useSearch()
+const GuideSections = ({ onActivateEasterEgg }: { onActivateEasterEgg?: () => void } = {}) => {
   const { handle, ready, signedIn } = useSession()
   const hideShorts = useSetting('hideShorts')
   const mainEntries = hideShorts ? MAIN_ENTRIES.filter(entry => entry.href !== '/shorts') : MAIN_ENTRIES
@@ -666,9 +664,8 @@ const GuideSections = () => {
             data-app-version={APP_VERSION}
             onClick={() => {
               if (!recordVersionClick()) return
-              const qs = search.replace(/^\?/, '')
-              setEasterEggReturnPath(qs ? `${location}?${qs}` : location)
-              navigate('/easter-egg')
+              openEasterEggOverlay()
+              onActivateEasterEgg?.()
             }}
           >
             v{APP_VERSION}
@@ -1006,7 +1003,7 @@ export const Guide = (
                 <Logo />
               </div>
               <div className='panel-sections'>
-                <GuideSections />
+                <GuideSections onActivateEasterEgg={onClose} />
               </div>
             </nav>
           </div>

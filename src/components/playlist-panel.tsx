@@ -5,6 +5,7 @@ import { Play, Repeat, Shuffle, SkipBack, SkipForward } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Link, useLocation } from 'wouter'
 
+import { useDeArrow } from '../player/dearrow'
 import { usePrefetchOnIntent } from '../player/prefetch'
 import { hasNextInQueue, nextQueueIndex, previousQueueIndex, queueMode } from '../player/up-next'
 import { formatDuration } from './format'
@@ -251,11 +252,17 @@ const QueueRow = (
     playlistId: string
   },
 ) => {
+  const rowRef = useRef<HTMLLIElement>(null)
   const prefetch = usePrefetchOnIntent(video.id)
+  const deArrow = useDeArrow(video.id, {
+    title: video.title,
+    thumbnail: video.thumbnail,
+    containerRef: rowRef,
+  })
   const duration = formatDuration(video.durationSeconds)
 
   return (
-    <li className='row' data-current={current ? 'true' : undefined} {...prefetch}>
+    <li ref={rowRef} className='row' data-current={current ? 'true' : undefined} {...prefetch}>
       <Link
         href={queueHrefFor(video.id, playlistId, position)}
         className='row-link'
@@ -265,10 +272,17 @@ const QueueRow = (
           {current ? <Play size={12} strokeWidth={1.5} fill='currentColor' /> : position + 1}
         </span>
         <span className='thumb'>
-          {video.thumbnail ? <Thumbnail src={video.thumbnail} /> : undefined}
+          {deArrow.thumbnail
+            ? (
+              <Thumbnail
+                src={deArrow.thumbnail}
+                fallbackSrc={deArrow.isDeArrowThumbnail ? video.thumbnail : undefined}
+              />
+            )
+            : undefined}
           {duration ? <span className='badge'>{duration}</span> : undefined}
         </span>
-        <span className='row-title'>{video.title}</span>
+        <span className='row-title'>{deArrow.title}</span>
       </Link>
     </li>
   )

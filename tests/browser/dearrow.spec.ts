@@ -1,0 +1,131 @@
+import { createHash } from 'node:crypto'
+
+import { installMockPlayback } from './mock-playback'
+import { expect, hideFknNotice, test } from './test'
+
+const prefixOf = (videoId: string) =>
+  createHash('sha256').update(videoId).digest('hex').slice(0, 4)
+
+const REPLACEMENT_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#10b981"/></svg>`
+
+test('DeArrow stays off by default with zero branding requests', async ({ page }) => {
+  await hideFknNotice(page)
+  await installMockPlayback(page)
+  const brandingUrls: string[] = []
+  await page.route('https://sponsor.ajay.app/api/branding/**', (route) => {
+    brandingUrls.push(route.request().url())
+    return route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, json: {} })
+  })
+
+  await page.goto('/results?search_query=test')
+  await expect(page.locator('[data-kb-card-key="video:dockvid0001"] [data-kb-card-primary]')).toHaveText('First Search Video')
+  await page.goto('/watch?v=dockvid0001')
+  await expect(page.locator('h1.title')).toHaveText('First Search Video')
+  expect(brandingUrls).toEqual([])
+})
+
+test('DeArrow persists settings, fetches by 4-char hash prefix, handles 204 thumbnail fallback, and toggles original on Watch', async ({ page }) => {
+  await hideFknNotice(page)
+  await installMockPlayback(page)
+
+  const dockPrefix = prefixOf('dockvid0001')
+  const prevPrefix = prefixOf('prevvid0002')
+  const requestedUrls: string[] = []
+
+  await page.route('https://sponsor.ajay.app/api/branding/**', (route) => {
+    const url = route.request().url()
+    requestedUrls.push(url)
+    const prefix = new URL(url).pathname.split('/').pop() ?? ''
+    if (prefix === dockPrefix) {
+      return route.fulfill({
+        status: 200,
+        headers: { 'access-control-allow-origin': '*' },
+        json: {
+          dockvid0001: {
+            titles: [{ title: '>Clean >First Title', original: false, votes: 2, locked: false }],
+            thumbnails: [{ timestamp: 12.5, original: false, votes: 2, locked: false }],
+          },
+        },
+      })
+    }
+    if (prefix === prevPrefix) {
+      return route.fulfill({
+        status: 200,
+        headers: { 'access-control-allow-origin': '*' },
+        json: {
+          prevvid0002: {
+            titles: [{ title: 'Clean Second Title', original: false, votes: 1, locked: true }],
+            thumbnails: [{ timestamp: 8, original: false, votes: 1, locked: true }],
+          },
+        },
+      })
+    }
+    return route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, json: {} })
+  })
+
+  await page.route('https://dearrow-thumb.ajay.app/**', (route) => {
+    const url = new URL(route.request().url())
+    if (url.searchParams.get('videoID') === 'dockvid0001') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'image/svg+xml',
+        headers: { 'access-control-allow-origin': '*' },
+        body: REPLACEMENT_SVG,
+      })
+    }
+    return route.fulfill({
+      status: 204,
+      headers: { 'access-control-allow-origin': '*' },
+      body: '',
+    })
+  })
+
+  await page.goto('/settings?section=playback')
+  const master = page.locator('[data-setting-target="dearrow"]')
+  await expect(master).not.toBeChecked()
+  await master.check()
+  await expect(page.locator('[data-setting-target="dearrow-titles"]')).toBeChecked()
+  await expect(page.locator('[data-setting-target="dearrow-thumbnails"]')).toBeChecked()
+
+  await page.reload()
+  await expect(page.locator('[data-setting-target="dearrow"]')).toBeChecked()
+
+  await page.goto('/results?search_query=test')
+  const card1 = page.locator('[data-kb-card-key="video:dockvid0001"]')
+  const card2 = page.locator('[data-kb-card-key="video:prevvid0002"]')
+
+  await expect(card1.locator('[data-kb-card-primary]')).toHaveText('Clean First Title')
+  await expect(card1.locator('.thumb img').first()).toHaveAttribute(
+    'src',
+    'https://dearrow-thumb.ajay.app/api/v1/getThumbnail?videoID=dockvid0001&time=12.5',
+  )
+
+  await expect(card2.locator('[data-kb-card-primary]')).toHaveText('Clean Second Title')
+  await expect(card2.locator('.thumb img').first()).toHaveAttribute('src', /^data:image\/svg\+xml/)
+  await expect(card2.locator('.thumb img').first()).toBeVisible()
+
+  expect(requestedUrls.length).toBeGreaterThanOrEqual(2)
+  for (const url of requestedUrls) {
+    expect(url).toMatch(/\/api\/branding\/[0-9a-f]{4}$/)
+    expect(url).not.toContain('dockvid0001')
+    expect(url).not.toContain('prevvid0002')
+  }
+
+  await page.goto('/watch?v=dockvid0001')
+  await expect(page.locator('h1.title')).toHaveText('Clean First Title')
+  await expect(page).toHaveTitle(/^Clean First Title - /)
+  const toggle = page.locator('[data-dearrow-toggle="true"]')
+  await expect(toggle).toHaveText('Show original')
+  await toggle.click()
+  await expect(page.locator('h1.title')).toHaveText('First Search Video')
+  await expect(page).toHaveTitle(/^First Search Video - /)
+  await expect(toggle).toHaveText('Show DeArrow')
+  await toggle.click()
+  await expect(page.locator('h1.title')).toHaveText('Clean First Title')
+
+  await page.goto('/settings?section=playback')
+  await page.locator('[data-setting-target="dearrow-thumbnails"]').uncheck()
+  await page.goto('/results?search_query=test')
+  await expect(page.locator('[data-kb-card-key="video:dockvid0001"] [data-kb-card-primary]')).toHaveText('Clean First Title')
+  await expect(page.locator('[data-kb-card-key="video:dockvid0001"] .thumb img').first()).toHaveAttribute('src', /^data:image\/svg\+xml/)
+})
