@@ -53,6 +53,20 @@ const REPLAYABLE_METHODS = ['GET', 'HEAD']
 export const mayHonourManualRedirect = (method: string | undefined) =>
   REPLAYABLE_METHODS.includes((method ?? 'GET').toUpperCase())
 
+const isSabrVideoplaybackPost = (url: string, method: string | undefined) => {
+  if ((method ?? 'GET').toUpperCase() !== 'POST') return false
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'https:' && parsed.hostname.endsWith('.googlevideo.com') && parsed.pathname === '/videoplayback'
+  } catch {
+    return false
+  }
+}
+
+/** Whether an `extension.fetch` call stopped by an idle MV3 worker restart is safe to retry once. */
+export const mayRetryOnBackgroundStop = (url: string, method: string | undefined) =>
+  mayHonourManualRedirect(method) || isSabrVideoplaybackPost(url, method)
+
 /**
  * `response` with a body that calls `release` once it is read to its end, fails or is cancelled; with no body,
  * `release` runs at once. osra (0.6.5) keeps a signal it forwarded to the extension, with a port and three listeners
@@ -184,25 +198,34 @@ const create = async () => {
     // a throw here is answered as null for a named upstream bug: @fkn/lib's forgeable-header validator `(headers ?? []).map(([name]) => ...)` wants an array of [name, value] pairs and throws `(p ?? []).map is not a function` (surfacing as `botguard: challenge failed`) when the lib and the extension build disagree about that shape, which they can since they are separate artifacts on separate release cadences
     // without the catch that throw reaches the attestation calls, no minter session is ever built, and the whole session stays on cold-start tokens at the ~60s preview cap
     // an abort is rethrown rather than swallowed: it is this caller's own cancellation and the tunnel must not re-issue behind it
-    const response = await lib.extension.fetch(request.url, {
+    const send = () => lib.extension.fetch(request.url, {
       method: request.options.method,
       headers: request.options.headers,
       body: request.options.body ?? undefined,
       redirect,
       signal,
-    }).catch((error: unknown) => {
-      if (signal.aborted) throw error
-      if (!warnedExtFetchFailure) {
-        warnedExtFetchFailure = true
-        // message AND stack, as separate arguments: FIREFOX'S `error.stack` DOES NOT INCLUDE THE MESSAGE the way V8's does
-        console.warn(
-          '[yt-client] extension fetch failed, falling back to the tunnel for this and later requests:',
-          error instanceof Error ? error.message : String(error),
-          error instanceof Error ? error.stack : undefined,
-        )
-      }
-      return undefined
     })
+    const response = await send()
+      .catch((error: unknown) => {
+        // Retry once on an idle MV3 service-worker stop for idempotent requests and SABR fetches rather than dropping to the WebVPN tunnel.
+        if (!signal.aborted && lib.isBackgroundStopped?.(error) && mayRetryOnBackgroundStop(request.url, request.options.method)) {
+          return send()
+        }
+        throw error
+      })
+      .catch((error: unknown) => {
+        if (signal.aborted) throw error
+        if (!warnedExtFetchFailure) {
+          warnedExtFetchFailure = true
+          // message AND stack, as separate arguments: FIREFOX'S `error.stack` DOES NOT INCLUDE THE MESSAGE the way V8's does
+          console.warn(
+            '[yt-client] extension fetch failed, falling back to the tunnel for this and later requests:',
+            error instanceof Error ? error.message : String(error),
+            error instanceof Error ? error.stack : undefined,
+          )
+        }
+        return undefined
+      })
     if (!response) return null
     if (isOpaqueRedirect(response)) return null
     return {

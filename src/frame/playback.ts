@@ -10,6 +10,7 @@ type SabrSession = ReturnType<typeof createSabrSession>
 
 export type PendingPlaybackRequest = {
   controller: AbortController
+  generation: number
   track: 'audio' | 'video'
   kind: 'init' | 'media'
   formatKey?: string
@@ -269,6 +270,7 @@ export const requestPlaybackSegment = (
   const controller = new AbortController()
   entry.requests.set(request.requestId, {
     controller,
+    generation: request.generation,
     track: request.track,
     kind: request.kind,
     formatKey: request.formatKey,
@@ -284,7 +286,15 @@ export const requestPlaybackSegment = (
       if (listener !== progress) listener(phase)
     }
   }
-  entry.generation = Math.max(entry.generation, request.generation)
+  if (request.generation > entry.generation) {
+    entry.generation = request.generation
+    for (const [id, pending] of entry.requests) {
+      if (id !== request.requestId && pending.generation < request.generation && pending.kind === 'media') {
+        pending.controller.abort()
+      }
+    }
+    entry.player.cancelHarvest()
+  }
   document.documentElement.dataset.segmentStartMs = String(request.startTimeMs)
   const assertActive = () => {
     if (controller.signal.aborted || request.generation < entry.generation) {

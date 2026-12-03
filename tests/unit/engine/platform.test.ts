@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { carriesIdentity, isOpaqueRedirect, mayHonourManualRedirect } from '../../../src/engine/platform'
+import { carriesIdentity, isOpaqueRedirect, mayHonourManualRedirect, mayRetryOnBackgroundStop } from '../../../src/engine/platform'
 
 // the extension's native fetch cannot carry an identity: the `new Request(...)` constructor drops forbidden header names, and the lib smuggles only `origin` and `referer` back out
 describe('carriesIdentity', () => {
@@ -71,5 +71,16 @@ describe('which requests may read their own redirects', () => {
     expect(mayHonourManualRedirect('PUT')).toBe(false)
     expect(mayHonourManualRedirect('DELETE')).toBe(false)
     expect(mayHonourManualRedirect('PATCH')).toBe(false)
+  })
+})
+
+describe('retrying extension fetch after an idle service-worker stop', () => {
+  it('retries GET and HEAD requests and SABR videoplayback POSTs, never non-SABR POSTs', () => {
+    expect(mayRetryOnBackgroundStop('https://www.youtube.com/watch?v=1', 'GET')).toBe(true)
+    expect(mayRetryOnBackgroundStop('https://www.youtube.com/watch?v=1', 'HEAD')).toBe(true)
+    expect(mayRetryOnBackgroundStop('https://rr1---sn-test.googlevideo.com/videoplayback?rn=1', 'POST')).toBe(true)
+    expect(mayRetryOnBackgroundStop('http://rr1---sn-test.googlevideo.com/videoplayback?rn=1', 'POST')).toBe(false)
+    expect(mayRetryOnBackgroundStop('https://www.youtube.com/youtubei/v1/like/like', 'POST')).toBe(false)
+    expect(mayRetryOnBackgroundStop('not a url', 'POST')).toBe(false)
   })
 })

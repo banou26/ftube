@@ -655,4 +655,63 @@ describe('queued progress fan-out and video format switch cancellation', () => {
 
     closePlaybackEntry(entry)
   })
+
+  it('aborts older-generation in-flight media requests and cancels active harvest when a newer generation arrives', async () => {
+    const signals = new Map<string, AbortSignal | undefined>()
+    let cancelHarvestSpy!: ReturnType<typeof vi.fn>
+    vi.mocked(createSabrSession).mockImplementationOnce((...args) => {
+      const inner = realSession(...args)
+      cancelHarvestSpy = vi.fn(inner.cancelHarvest)
+      const requestSegment: typeof inner.requestSegment = (req, _progress, signal) => {
+        signals.set(req.requestId, signal)
+        if (req.requestId === 'old-media' || req.requestId === 'old-init') {
+          return new Promise((resolve, reject) => {
+            signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
+            if (req.requestId === 'old-init') {
+              setTimeout(() => resolve({
+                generation: req.generation,
+                track: req.track,
+                kind: req.kind,
+                formatKey: '251:',
+                mimeType: audio.mimeType,
+                elapsedMs: 5,
+                end: false,
+                data: new ArrayBuffer(4),
+              }), 20)
+            }
+          })
+        }
+        return Promise.resolve({
+          generation: req.generation,
+          track: req.track,
+          kind: req.kind,
+          formatKey: '399:',
+          mimeType: video.mimeType,
+          elapsedMs: 5,
+          end: false,
+          data: new ArrayBuffer(4),
+        })
+      }
+      return Object.create(inner, {
+        requestSegment: { value: requestSegment },
+        cancelHarvest: { value: cancelHarvestSpy },
+      }) as typeof inner
+    })
+
+    const { entry } = await openPlaybackEntry('video-1')
+    const oldMedia = failureOf(requestPlaybackSegment(entry, { ...segment('old-media'), generation: 0 }, () => {}))
+    const oldInit = failureOf(requestPlaybackSegment(entry, { ...init('old-init'), track: 'audio', generation: 0 }, () => {}))
+    await vi.advanceTimersByTimeAsync(0)
+
+    const newMedia = requestPlaybackSegment(entry, { ...segment('new-seek'), generation: 1 }, () => {})
+    expect(signals.get('old-media')?.aborted).toBe(true)
+    expect(entry.requests.get('old-init')?.controller.signal.aborted).toBe(false)
+    expect(cancelHarvestSpy).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(30)
+    expect(await oldMedia).toBe('youtube: segment request cancelled')
+    expect(await oldInit).toBe('youtube: segment request cancelled')
+    expect((await newMedia).generation).toBe(1)
+    closePlaybackEntry(entry)
+  })
 })

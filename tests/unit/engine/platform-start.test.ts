@@ -4,11 +4,15 @@ const relayWorker = vi.fn<() => Promise<void>>()
 const extensionFetch = vi.fn(async (_url: string, _init: RequestInit) => new Response(null))
 const getCookie = vi.fn(async (_details: { url: string, name: string }) => null)
 const requestPermissions = vi.fn(async (_requests: unknown[]) => [{ allow: true }])
+const isExtensionExposed = vi.fn(() => false)
+const isBackgroundStopped = vi.fn((error: unknown) =>
+  error instanceof Error && error.name === 'BackgroundStoppedError')
 
 vi.mock('@fkn/lib', () => ({
   FORGEABLE_HEADERS: ['origin', 'referer', 'cookie'],
   extension: { fetch: extensionFetch, cookies: { get: getCookie }, permissions: { request: requestPermissions } },
-  isExtensionExposed: () => false,
+  isBackgroundStopped,
+  isExtensionExposed,
   promptInstall: async () => false,
   relayWorker,
   setMissingExtensionHandler: () => {},
@@ -34,6 +38,8 @@ describe('starting the platform', () => {
   beforeEach(() => {
     vi.resetModules()
     relayWorker.mockReset()
+    isExtensionExposed.mockReset().mockReturnValue(false)
+    extensionFetch.mockReset().mockImplementation(async () => new Response(null))
     installWindow()
   })
 
@@ -121,5 +127,55 @@ describe('starting the platform', () => {
 
     emitPagehide(false)
     expect(terminate).toHaveBeenCalledTimes(1)
+  })
+
+  it('retries a SABR videoplayback POST once through the extension when the service worker stopped mid-call', async () => {
+    isExtensionExposed.mockReturnValue(true)
+    relayWorker.mockResolvedValue(undefined)
+    extensionFetch
+      .mockRejectedValueOnce(Object.assign(new Error('stopped'), { name: 'BackgroundStoppedError' }))
+      .mockResolvedValueOnce(new Response('ok-after-wake', { status: 200 }))
+
+    const { startPlatform } = await import('../../../src/engine/platform')
+    const { openExtFetchPort } = await startPlatform()
+    const port = openExtFetchPort()
+    const reply = await new Promise<{ response?: { status: number, body: ReadableStream<Uint8Array> | null } | null, error?: string }>((resolve) => {
+      port.addEventListener('message', (event: MessageEvent) => resolve(event.data), { once: true })
+      port.start()
+      port.postMessage({ type: 'fetch', id: 1, url: 'https://rr1---sn-test.googlevideo.com/videoplayback?rn=1', options: { method: 'POST' } })
+    })
+    expect(reply.error).toBeUndefined()
+    expect(reply.response?.status).toBe(200)
+    expect(await new Response(reply.response?.body).text()).toBe('ok-after-wake')
+    expect(extensionFetch).toHaveBeenCalledTimes(2)
+    port.close()
+  })
+
+  it('caps BackgroundStoppedError retries at one attempt and never retries non-SABR POSTs', async () => {
+    isExtensionExposed.mockReturnValue(true)
+    relayWorker.mockResolvedValue(undefined)
+    const stoppedError = () => Object.assign(new Error('stopped'), { name: 'BackgroundStoppedError' })
+    const sendPortFetch = (port: MessagePort, id: number, url: string, method: string) =>
+      new Promise<{ response?: { status: number } | null, error?: string }>((resolve) => {
+        port.addEventListener('message', (event: MessageEvent) => resolve(event.data), { once: true })
+        port.postMessage({ type: 'fetch', id, url, options: { method } })
+      })
+
+    const { startPlatform } = await import('../../../src/engine/platform')
+    const { openExtFetchPort } = await startPlatform()
+    const port = openExtFetchPort()
+    port.start()
+
+    extensionFetch.mockRejectedValueOnce(stoppedError()).mockRejectedValueOnce(stoppedError())
+    const twiceStopped = await sendPortFetch(port, 1, 'https://rr1---sn-test.googlevideo.com/videoplayback?rn=1', 'POST')
+    expect(twiceStopped).toEqual({ id: 1, response: null })
+    expect(extensionFetch).toHaveBeenCalledTimes(2)
+
+    extensionFetch.mockClear()
+    extensionFetch.mockRejectedValueOnce(stoppedError())
+    const nonSabrPost = await sendPortFetch(port, 2, 'https://www.youtube.com/youtubei/v1/like/like', 'POST')
+    expect(nonSabrPost).toEqual({ id: 2, response: null })
+    expect(extensionFetch).toHaveBeenCalledTimes(1)
+    port.close()
   })
 })

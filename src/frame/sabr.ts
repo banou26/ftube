@@ -606,6 +606,21 @@ export const createSabrSession = (
     return closest
   }
 
+  const hasCachedNear = (track: 'audio' | 'video', formatKey: string, targetMs: number) => {
+    for (const segment of mediaCache.values()) {
+      if (segment.track !== track || segment.formatKey !== formatKey) continue
+      const durationMs = segment.durationMs ?? 0
+      if (durationMs > 0) {
+        if (targetMs >= segment.startMs - START_TIME_TOLERANCE_MS && targetMs < segment.startMs + durationMs - START_TIME_TOLERANCE_MS) {
+          return true
+        }
+      } else if (Math.abs(targetMs - segment.startMs) <= START_TIME_TOLERANCE_MS) {
+        return true
+      }
+    }
+    return false
+  }
+
   const withAbort = <T>(promise: Promise<T>, signal?: AbortSignal) => {
     if (!signal) return promise
     if (signal.aborted) return Promise.reject(signal.reason)
@@ -648,6 +663,8 @@ export const createSabrSession = (
   // clearing it on ANY seek is what makes the next request look like a fresh start; without it the request claims a tiny buffered window far behind the position and the server withholds media entirely (streamProtectionStatus 2 + PLAYBACK_START_POLICY, no MEDIA parts), which the retry loop refresh-loops on
   // the playback cookie is deliberately NOT reset here: it carries session/format state and a seek only changes playerTimeMs, not the session
   let seekGeneration = 0
+  let resetGeneration = 0
+  let dualMediaGeneration = 0
   const resetBufferTracking = (formatKeys?: string[]) => {
     const internals = adapter as unknown as {
       initializedFormats?: { clear?: () => void, delete?: (key: string) => void }
@@ -701,6 +718,8 @@ export const createSabrSession = (
     }
     progress('request-filter')
     const filtered = await state.requestFilter?.(request) ?? request
+    if (signal?.aborted) throw signal.reason
+    let sentDualTrack = false
     let requestBody = bytes(filtered.body)
     if (requestBody && filtered.url.includes('googlevideo.com')) {
       const decoded = VideoPlaybackAbrRequest.decode(requestBody)
@@ -712,13 +731,16 @@ export const createSabrSession = (
       // the adapter's trip through seconds sends 9007199254740990, which googlevideo answers sabr.invalid_input_stream (measured 2026-11-11)
       if (startTimeMs === LIVE_HEAD_MS) decoded.clientAbrState.playerTimeMs = String(LIVE_HEAD_MS)
       const cachedTracks = new Set(Array.from(mediaCache.values(), (segment) => segment.track))
-      if (init && dualTrack && state.audio && state.video && cachedTracks.size < 2) {
+      const wantsDualInit = Boolean(init && dualTrack && state.audio && state.video && cachedTracks.size < 2)
+      const wantsDualMedia = Boolean(!init && dualTrack && !source.isLive && state.audio && state.video)
+      if (wantsDualInit || wantsDualMedia) {
+        sentDualTrack = true
         decoded.clientAbrState.enabledTrackTypesBitfield = 0
-        decoded.clientAbrState.stickyResolution = state.video.height
-        decoded.clientAbrState.lastManualSelectedResolution = state.video.height
-        decoded.preferredAudioFormatIds = [state.audio]
-        decoded.preferredVideoFormatIds = [state.video]
-        decoded.selectedFormatIds = []
+        decoded.clientAbrState.stickyResolution = state.video!.height
+        decoded.clientAbrState.lastManualSelectedResolution = state.video!.height
+        decoded.preferredAudioFormatIds = [state.audio!]
+        decoded.preferredVideoFormatIds = [state.video!]
+        decoded.selectedFormatIds = wantsDualInit ? [] : [state.audio!, state.video!]
         decoded.bufferedRanges = []
       }
       // the adapter claims the segment the pump just delivered as buffered, and a live init asked there is answered with no video at all (measured 2026-11-06: three empty answers, then a session refresh)
@@ -760,6 +782,7 @@ export const createSabrSession = (
     type ProcessingResult = Awaited<ReturnType<typeof processor.processChunk>>
     let result: ProcessingResult
     let readerDone = false
+    const initHeaderIds = new Set<number>()
     const process = async (chunk: Uint8Array) => {
       for (const frame of framer.push(chunk)) {
         partTypes.push(frame.type)
@@ -767,6 +790,24 @@ export const createSabrSession = (
         if (frame.type === CUEPOINT_LIST && source.isLive) noteCuepoints(frame.payload)
         const collected = collector.push(frame)
         if (collected) storeCollectedSegment(collected, startTimeMs)
+        // A dual-track or unbuffered media response may carry init segments; cache them via collector without letting SabrUmpProcessor return an init blob as media.
+        if (!init) {
+          if (frame.type === UMPPartId.MEDIA_HEADER) {
+            const header = MediaHeader.decode(frame.payload)
+            const headerId = header.headerId ?? 0
+            if (header.isInitSeg) {
+              initHeaderIds.add(headerId)
+              continue
+            }
+            initHeaderIds.delete(headerId)
+          } else if (frame.type === UMPPartId.MEDIA || frame.type === UMPPartId.MEDIA_END) {
+            const headerId = frame.payload[0]
+            if (headerId !== undefined && initHeaderIds.has(headerId)) {
+              if (frame.type === UMPPartId.MEDIA_END) initHeaderIds.delete(headerId)
+              continue
+            }
+          }
+        }
         const mediaPart = frame.type === UMPPartId.MEDIA_HEADER
           || frame.type === UMPPartId.MEDIA
           || frame.type === UMPPartId.MEDIA_END
@@ -801,22 +842,26 @@ export const createSabrSession = (
       ? { actual: actualLength, expected: expectedLength }
       : undefined
     if (incomplete && metadata.streamInfo) delete metadata.streamInfo.mediaHeader
+    let delegated = false
     const output: ExecutedResponse = {
       url: filtered.url,
       method: filtered.method,
       headers: headers(response.headers),
       data,
-      makeRequest: (nextUrl, nextHeaders) => execute(
-        nextUrl,
-        nextHeaders,
-        startTimeMs,
-        init,
-        generation,
-        progress,
-        signal,
-        0,
-        dualTrack,
-      ),
+      makeRequest: (nextUrl, nextHeaders) => {
+        delegated = true
+        return execute(
+          nextUrl,
+          nextHeaders,
+          startTimeMs,
+          init,
+          generation,
+          progress,
+          signal,
+          0,
+          dualTrack,
+        )
+      },
       metadata,
       elapsedMs: performance.now() - started,
       incomplete,
@@ -831,35 +876,43 @@ export const createSabrSession = (
       metadata.streamInfo ??= {}
       metadata.streamInfo.mediaHeader = mediaHeader
     }
-    if (reader && result?.done && !readerDone) {
-      const harvest: ActiveHarvest = {
-        done: Promise.resolve(),
-        formatKeys: new Set([state.audio, state.video].flatMap((format) => {
-          const key = FormatKeyUtils.fromFormat(format)
-          return key ? [key] : []
-        })),
-        generation,
-        fromInit: init,
-        startTimeMs,
-        onProgress: new Set(),
-        reader,
-      }
-      const notifyHarvest = createProgressThrottle((phase) => {
-        for (const listener of harvest.onProgress) listener(phase)
-      })
-      activeHarvest = harvest
-      harvest.done = (async () => {
-        for (;;) {
-          const chunk = await reader.read()
-          if (chunk.done) break
-          notifyHarvest('body')
-          await process(chunk.value)
-        }
-      })().catch(() => {}).finally(() => {
+    if (reader && result?.done && !readerDone && !delegated && result.data?.byteLength) {
+      if (closeController.signal.aborted || generation < seekGeneration) {
         collector.clear()
-        if (activeHarvest === harvest) activeHarvest = undefined
-        notifyCacheChange()
-      })
+        void reader.cancel().catch(() => {})
+      } else {
+        // Cancel any prior harvest before replacing activeHarvest so a prewarm/live stream cannot leak its reader.
+        void cancelActiveHarvest()
+        const harvestFormats = sentDualTrack || source.isLive ? [state.audio, state.video] : [metadata.format]
+        const harvest: ActiveHarvest = {
+          done: Promise.resolve(),
+          formatKeys: new Set(harvestFormats.flatMap((format) => {
+            const key = FormatKeyUtils.fromFormat(format)
+            return key ? [key] : []
+          })),
+          generation,
+          fromInit: init,
+          startTimeMs,
+          onProgress: new Set(),
+          reader,
+        }
+        const notifyHarvest = createProgressThrottle((phase) => {
+          for (const listener of harvest.onProgress) listener(phase)
+        })
+        activeHarvest = harvest
+        harvest.done = (async () => {
+          for (;;) {
+            const chunk = await reader.read()
+            if (chunk.done) break
+            notifyHarvest('body')
+            await process(chunk.value)
+          }
+        })().catch(() => {}).finally(() => {
+          collector.clear()
+          if (activeHarvest === harvest) activeHarvest = undefined
+          notifyCacheChange()
+        })
+      }
     } else {
       collector.clear()
     }
@@ -1057,13 +1110,18 @@ export const createSabrSession = (
     progress: (phase: string) => void = () => {},
     signal?: AbortSignal,
   ) => {
+    const crossesGeneration = request.generation > seekGeneration || request.generation > resetGeneration
     if (request.generation > seekGeneration) {
       seekGeneration = request.generation
-      resetBufferTracking()
     }
-    const base = request.kind === 'init' ? serialTail : chain
+    // Wait on chain across generation boundaries so an older-generation init cannot overlap a newer resetBufferTracking().
+    const base = request.kind === 'init' && !crossesGeneration ? serialTail : chain
     const run = base.then(async () => {
       if (signal?.aborted) throw signal.reason
+      if (request.generation > resetGeneration) {
+        resetGeneration = request.generation
+        resetBufferTracking()
+      }
       state.snapshot = request.snapshot
       const currentFormat = request.track === 'video' ? videoFormat : audioFormat
       const format = request.formatKey && request.formatKey !== currentFormat.key
@@ -1150,6 +1208,16 @@ export const createSabrSession = (
       const fetchSegment = async (attempt = 0): Promise<SegmentEnvelope> => {
         const harvested = await getHarvestedSegment()
         if (harvested) return harvested
+        if (activeHarvest) await cancelActiveHarvest()
+        const otherTrack = request.track === 'video' ? 'audio' : 'video'
+        const otherFormat = request.track === 'video' ? audioFormat : videoFormat
+        const wantDualMedia = !source.isLive
+          && request.kind === 'media'
+          && attempt === 0
+          && request.generation > 0
+          && request.generation > dualMediaGeneration
+          && !hasCachedNear(otherTrack, otherFormat.key, startTimeMs)
+        if (wantDualMedia) dualMediaGeneration = request.generation
         const response = await execute(
           `sabr://${request.track}?key=${encodeURIComponent(format.key)}`,
           range ? { Range: range } : {},
@@ -1158,6 +1226,8 @@ export const createSabrSession = (
           request.generation,
           progress,
           signal,
+          0,
+          wantDualMedia,
         )
         const common = {
           generation: request.generation,

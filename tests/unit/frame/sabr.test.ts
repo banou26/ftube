@@ -939,3 +939,308 @@ describe('preview startup optimization', () => {
     session.close()
   })
 })
+
+describe('post-seek VOD dual-track requests and single-track harvest isolation', () => {
+  const video = { itag: 398, lastModified: '1', width: 1_280, height: 720, mimeType: 'video/mp4; codecs="av01.0.05M.08"', bitrate: 800_000, approxDurationMs: 120_000 }
+  const audio = { itag: 251, lastModified: '1', mimeType: 'audio/webm; codecs="opus"', bitrate: 130_000, approxDurationMs: 120_000 }
+  const recoverMint = vi.fn(async () => {})
+  const snapshot = { currentTimeMs: 30_000, playbackRate: 1, bandwidthEstimate: 10_000_000, viewportWidth: 1_280, viewportHeight: 720 }
+
+  const makeSource = (): SabrSource => ({
+    videoId: 'vod-seek-opt',
+    isLive: false,
+    durationMs: 120_000,
+    manifest: '<MPD/>',
+    streamingUrl: 'https://rr1---sn-test.googlevideo.com/videoplayback?id=1',
+    ustreamerConfig: 'AA==',
+    formats: [video, audio],
+    playbackFormats: [
+      { key: '398:', itag: 398, mimeType: video.mimeType, bitrate: 800_000, width: 1_280, height: 720, initRange: { start: 0, end: 31 }, indexRange: { start: 32, end: 63 } },
+      { key: '251:', itag: 251, mimeType: audio.mimeType, bitrate: 130_000, initRange: { start: 0, end: 23 }, indexRange: { start: 24, end: 47 } },
+    ],
+    storyboards: [],
+    captions: [],
+    translations: [],
+    endScreen: [],
+    clientInfo: { clientName: 1, clientVersion: '2.20261008.00.00' },
+    mint: async () => 'AAAA',
+    recoverMint,
+  })
+
+  const mediaPart = (headerId: number, itag: number, startMs: number, dataBytes: number[]) => join([
+    part(UMPPartId.MEDIA_HEADER, MediaHeader.encode({
+      headerId,
+      itag,
+      formatId: { itag, lastModified: '1' },
+      sequenceNumber: 1,
+      startMs: String(startMs),
+      durationMs: '5000',
+      contentLength: String(dataBytes.length),
+    }).finish()),
+    part(UMPPartId.MEDIA, Uint8Array.of(headerId, ...dataBytes)),
+    part(UMPPartId.MEDIA_END, [headerId]),
+  ])
+
+  beforeEach(() => {
+    vi.stubGlobal('MediaSource', { isTypeSupported: () => true })
+    recoverMint.mockReset()
+    vi.mocked(egressFetch).mockReset()
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('does not stall a single-track VOD companion request in cache-wait behind a single-track harvest', async () => {
+    let neverEndsController!: ReadableStreamDefaultController<Uint8Array>
+    let videoHarvestCancelled = false
+    vi.mocked(egressFetch)
+      .mockImplementationOnce(async () => new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          neverEndsController = controller
+          controller.enqueue(mediaPart(1, 398, 0, [10, 11, 12]))
+        },
+        cancel() {
+          videoHarvestCancelled = true
+        },
+      })))
+      .mockImplementationOnce(async () => new Response(mediaPart(2, 251, 0, [20, 21, 22])))
+
+    const session = createSabrSession(makeSource(), 720)
+    // Generation 0 is single-track video; its trailing UMP body stays open as an active harvest.
+    const video0 = await session.requestSegment({
+      requestId: 'v0', sessionId: 's', generation: 0, track: 'video', kind: 'media', formatKey: '398:', startTimeMs: 0, snapshot,
+    })
+    expect(video0.end ? [] : [...new Uint8Array(video0.data)]).toEqual([10, 11, 12])
+
+    const audioEvents: string[] = []
+    const audio0 = await session.requestSegment(
+      { requestId: 'a0', sessionId: 's', generation: 0, track: 'audio', kind: 'media', formatKey: '251:', startTimeMs: 0, snapshot },
+      (phase) => audioEvents.push(phase),
+    )
+    expect(videoHarvestCancelled).toBe(true)
+    expect(audioEvents).not.toContain('cache-wait')
+    expect(audio0.end ? [] : [...new Uint8Array(audio0.data)]).toEqual([20, 21, 22])
+    expect(vi.mocked(egressFetch)).toHaveBeenCalledTimes(2)
+    try { neverEndsController.close() } catch {}
+    session.close()
+  })
+
+  it('sends dual-track on first uncached post-seek VOD request, serves companion from harvest, and falls back to single-track on retry', async () => {
+    const requests: ReturnType<typeof VideoPlaybackAbrRequest.decode>[] = []
+    let releaseTail!: () => void
+    let callIndex = 0
+    vi.mocked(egressFetch).mockImplementation(async (_url, init) => {
+      requests.push(VideoPlaybackAbrRequest.decode(new Uint8Array(init?.body as ArrayBuffer)))
+      callIndex += 1
+      if (callIndex === 1) {
+        return new Response(new ReadableStream<Uint8Array>({
+          async start(controller) {
+            controller.enqueue(mediaPart(1, 398, 30_000, [1, 2, 3, 4]))
+            await new Promise<void>((resolve) => { releaseTail = resolve })
+            controller.enqueue(mediaPart(2, 251, 30_000, [5, 6, 7]))
+            controller.close()
+          },
+        }))
+      }
+      if (callIndex === 2) {
+        // First attempt on generation 2 returns no media so retry runs single-track.
+        return new Response(part(UMPPartId.STREAM_PROTECTION_STATUS, StreamProtectionStatus.encode({ status: 1 }).finish()))
+      }
+      return new Response(mediaPart(3, 398, 60_000, [8, 9]))
+    })
+
+    const session = createSabrSession(makeSource(), 720)
+    const videoSeek = await session.requestSegment({
+      requestId: 'v-seek1', sessionId: 's', generation: 1, track: 'video', kind: 'media', formatKey: '398:', startTimeMs: 30_000, snapshot,
+    })
+    expect(videoSeek.end ? [] : [...new Uint8Array(videoSeek.data)]).toEqual([1, 2, 3, 4])
+
+    const audioSeekPromise = session.requestSegment({
+      requestId: 'a-seek1', sessionId: 's', generation: 1, track: 'audio', kind: 'media', formatKey: '251:', startTimeMs: 30_000, snapshot,
+    })
+    releaseTail()
+    const audioSeek = await audioSeekPromise
+    expect(audioSeek.end ? [] : [...new Uint8Array(audioSeek.data)]).toEqual([5, 6, 7])
+    expect(vi.mocked(egressFetch)).toHaveBeenCalledTimes(1)
+    expect(requests[0]?.clientAbrState?.enabledTrackTypesBitfield).toBe(0)
+    expect(requests[0]?.selectedFormatIds.map((f) => f.itag).sort()).toEqual([251, 398])
+    expect(requests[0]?.bufferedRanges).toEqual([])
+
+    // Post-seek generation 2: attempt 0 sends dual-track, retry falls back to VIDEO_ONLY (2).
+    const retrySeek = await session.requestSegment({
+      requestId: 'v-seek2', sessionId: 's', generation: 2, track: 'video', kind: 'media', formatKey: '398:', startTimeMs: 60_000, snapshot,
+    })
+    expect(retrySeek.end ? [] : [...new Uint8Array(retrySeek.data)]).toEqual([8, 9])
+    expect(requests[1]?.clientAbrState?.enabledTrackTypesBitfield).toBe(0)
+    expect(requests[2]?.clientAbrState?.enabledTrackTypesBitfield).toBe(2)
+    session.close()
+  })
+
+  it('caches and skips interleaved init segments inside a media response without returning init bytes as media', async () => {
+    const videoInit = new Uint8Array(64).fill(9)
+    vi.mocked(egressFetch).mockImplementationOnce(async () => new Response(join([
+      part(UMPPartId.MEDIA_HEADER, MediaHeader.encode({
+        headerId: 1,
+        itag: 398,
+        isInitSeg: true,
+        contentLength: String(videoInit.byteLength),
+      }).finish()),
+      part(UMPPartId.MEDIA, Uint8Array.of(1, ...videoInit)),
+      part(UMPPartId.MEDIA_END, [1]),
+      mediaPart(2, 398, 45_000, [42, 43, 44, 45]),
+    ])))
+
+    const session = createSabrSession(makeSource(), 720)
+    const videoMedia = await session.requestSegment({
+      requestId: 'v-interleaved', sessionId: 's', generation: 1, track: 'video', kind: 'media', formatKey: '398:', startTimeMs: 45_000, snapshot,
+    })
+    expect(videoMedia.end ? [] : [...new Uint8Array(videoMedia.data)]).toEqual([42, 43, 44, 45])
+
+    // Cached init segment satisfies a later init request without another egressFetch call.
+    const cachedInit = await session.requestSegment({
+      requestId: 'v-init-after', sessionId: 's', generation: 1, track: 'video', kind: 'init', formatKey: '398:', range: { start: 0, end: 31 }, startTimeMs: 45_000, snapshot,
+    })
+    expect(cachedInit.end ? 0 : cachedInit.data.byteLength).toBe(32)
+    expect(vi.mocked(egressFetch)).toHaveBeenCalledTimes(1)
+    session.close()
+  })
+
+  it('defers resetBufferTracking until prior serialized chain work settles', async () => {
+    const requests: ReturnType<typeof VideoPlaybackAbrRequest.decode>[] = []
+    let releaseMint!: () => void
+    const source = makeSource()
+    const mintRecover = vi.fn(() => new Promise<void>((resolve) => { releaseMint = resolve }))
+    source.recoverMint = mintRecover
+
+    let callCount = 0
+    vi.mocked(egressFetch).mockImplementation(async (_url, init) => {
+      requests.push(VideoPlaybackAbrRequest.decode(new Uint8Array(init?.body as ArrayBuffer)))
+      callCount += 1
+      if (callCount === 1) return new Response(mediaPart(1, 398, 0, [1, 2, 3]))
+      if (callCount === 2) return new Response(null, { status: 403 })
+      return new Response(mediaPart(2, 398, 10_000, [4, 5, 6]))
+    })
+
+    const session = createSabrSession(source, 720)
+    // Populates initializedFormats for 398: at generation 0.
+    await session.requestSegment({
+      requestId: 'g0-1', sessionId: 's', generation: 0, track: 'video', kind: 'media', formatKey: '398:', startTimeMs: 0, snapshot,
+    })
+    // Triggers 403 -> pauses on source.recoverMint while holding chain.
+    const pendingG0 = session.requestSegment({
+      requestId: 'g0-2', sessionId: 's', generation: 0, track: 'video', kind: 'media', formatKey: '398:', startTimeMs: 5_000, snapshot,
+    })
+    await vi.waitFor(() => expect(mintRecover).toHaveBeenCalledTimes(1))
+
+    // Enqueue generation 1 while g0-2 is mid-retry; g0-2 retry must still see initializedFormats for 398:.
+    const pendingG1 = session.requestSegment({
+      requestId: 'g1-1', sessionId: 's', generation: 1, track: 'video', kind: 'media', formatKey: '398:', startTimeMs: 30_000, snapshot,
+    })
+    releaseMint()
+    await Promise.all([pendingG0, pendingG1])
+
+    const retryReq = requests[2]!
+    expect(retryReq.bufferedRanges.some((range) => range.formatId?.itag === 398 && range.startSegmentIndex === 1)).toBe(true)
+    session.close()
+  })
+
+  it('delivers media when a non-init MEDIA_HEADER reuses a headerId after an unclosed init header', async () => {
+    const partialInit = new Uint8Array(16).fill(8)
+    vi.mocked(egressFetch).mockImplementationOnce(async () => new Response(join([
+      part(UMPPartId.MEDIA_HEADER, MediaHeader.encode({
+        headerId: 1,
+        itag: 398,
+        isInitSeg: true,
+        contentLength: String(partialInit.byteLength),
+      }).finish()),
+      part(UMPPartId.MEDIA, Uint8Array.of(1, ...partialInit.subarray(0, 8))),
+      // Server reuses headerId 1 for real media without closing the init with MEDIA_END.
+      mediaPart(1, 398, 45_000, [51, 52, 53]),
+    ])))
+
+    const session = createSabrSession(makeSource(), 720)
+    const videoMedia = await session.requestSegment({
+      requestId: 'v-reuse-id', sessionId: 's', generation: 1, track: 'video', kind: 'media', formatKey: '398:', startTimeMs: 45_000, snapshot,
+    })
+    expect(videoMedia.end ? [] : [...new Uint8Array(videoMedia.data)]).toEqual([51, 52, 53])
+    session.close()
+  })
+
+  it('enables dual-track media on an exact companion segment boundary seek', async () => {
+    const requests: ReturnType<typeof VideoPlaybackAbrRequest.decode>[] = []
+    vi.mocked(egressFetch).mockImplementation(async (_url, init) => {
+      requests.push(VideoPlaybackAbrRequest.decode(new Uint8Array(init?.body as ArrayBuffer)))
+      if (requests.length === 1) {
+        return new Response(mediaPart(1, 251, 0, [1, 2]))
+      }
+      return new Response(join([
+        mediaPart(1, 398, 5_000, [3, 4]),
+        mediaPart(2, 251, 5_000, [5, 6]),
+      ]))
+    })
+
+    const session = createSabrSession(makeSource(), 720)
+    await session.requestSegment({
+      requestId: 'a-boundary-0', sessionId: 's', generation: 0, track: 'audio', kind: 'media', formatKey: '251:', startTimeMs: 0, snapshot,
+    })
+    // Companion audio cached [0, 5000); seeking directly to 5_000 must still ask dual-track.
+    const seekMedia = await session.requestSegment({
+      requestId: 'v-boundary-5s', sessionId: 's', generation: 1, track: 'video', kind: 'media', formatKey: '398:', startTimeMs: 5_000, snapshot,
+    })
+    expect(seekMedia.end ? [] : [...new Uint8Array(seekMedia.data)]).toEqual([3, 4])
+    expect(requests[1]?.clientAbrState?.enabledTrackTypesBitfield).toBe(0)
+    expect(requests[1]?.selectedFormatIds.map((f) => f.itag).sort()).toEqual([251, 398])
+    session.close()
+  })
+
+  it('cancels stale generation-0 readers instead of clobbering a newer generation activeHarvest', async () => {
+    let releasePrewarm!: () => void
+    const prewarmReady = new Promise<void>((resolve) => { releasePrewarm = resolve })
+    const staleReaderCancel = vi.fn()
+    let releaseSeekTail!: () => void
+    const seekTailGate = new Promise<void>((resolve) => { releaseSeekTail = resolve })
+
+    let callCount = 0
+    vi.mocked(egressFetch).mockImplementation(async () => {
+      callCount += 1
+      if (callCount === 1) {
+        await prewarmReady
+        return new Response(new ReadableStream({
+          start(controller) {
+            controller.enqueue(mediaPart(1, 398, 0, [1, 2]))
+          },
+          cancel: staleReaderCancel,
+        }))
+      }
+      return new Response(new ReadableStream({
+        async start(controller) {
+          controller.enqueue(mediaPart(1, 398, 30_000, [3, 4]))
+          await seekTailGate
+          controller.enqueue(mediaPart(2, 251, 30_000, [5, 6]))
+          controller.close()
+        },
+      }))
+    })
+
+    const session = createSabrSession(makeSource(), 720)
+    session.prewarmStart()
+    const videoSeek = await session.requestSegment({
+      requestId: 'v-new-gen', sessionId: 's', generation: 1, track: 'video', kind: 'media', formatKey: '398:', startTimeMs: 30_000, snapshot,
+    })
+    expect(videoSeek.end ? [] : [...new Uint8Array(videoSeek.data)]).toEqual([3, 4])
+
+    // Release stale generation-0 response while generation-1 activeHarvest is open.
+    releasePrewarm()
+    await vi.waitFor(() => expect(staleReaderCancel).toHaveBeenCalledTimes(1))
+
+    const audioSeekPromise = session.requestSegment({
+      requestId: 'a-new-gen', sessionId: 's', generation: 1, track: 'audio', kind: 'media', formatKey: '251:', startTimeMs: 30_000, snapshot,
+    })
+    releaseSeekTail()
+    const audioSeek = await audioSeekPromise
+    expect(audioSeek.end ? [] : [...new Uint8Array(audioSeek.data)]).toEqual([5, 6])
+    expect(vi.mocked(egressFetch)).toHaveBeenCalledTimes(2)
+    session.close()
+  })
+})
