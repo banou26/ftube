@@ -1231,4 +1231,19 @@ describe('startup ABR alignment and cache reporting in Shaka', () => {
     })
     await mid.controller.destroy()
   })
+
+  it('uses zero manifest tolerance for VOD seeks and preserves 2s tolerance on live streams', async () => {
+    const toleranceOf = (configs: unknown[]) => configs.findLast(
+      (entry): entry is { streaming: { inaccurateManifestTolerance: number } } =>
+        Boolean((entry as { streaming?: { inaccurateManifestTolerance?: number } })?.streaming?.inaccurateManifestTolerance !== undefined),
+    )?.streaming.inaccurateManifestTolerance
+
+    const vod = await start({})
+    expect(toleranceOf(vod.player.configs)).toBe(0)
+    await vod.controller.destroy()
+
+    const live = await start({ isLive: true })
+    expect(toleranceOf(live.player.configs)).toBe(2)
+    await live.controller.destroy()
+  })
 })

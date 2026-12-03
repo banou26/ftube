@@ -165,3 +165,15 @@ export const resolveQualityBadgeHeight = ({
   }
   return normalizeQualityHeight(actual, playingWidth)
 }
+
+/**
+ * Caps auto-selected opening segment height near 720p (in device px) while snapping mid-tier desktop
+ * viewports (>480 CSS px tall) up to 720p so segment 0 matches the 720p prewarm format instead of
+ * opening at 480p and switching up on loadeddata. Keeps phones (<=480 CSS px tall, even at high DPR)
+ * capped by device px so cellular startup stays light.
+ */
+export const openingAutoMaxHeight = (elementHeight: number, cssHeight: number, startTime: number) => {
+  if (startTime !== 0) return elementHeight
+  if (cssHeight > 480) return 720
+  return Math.min(720, elementHeight)
+}

@@ -31,6 +31,7 @@ import { resetEngine, startEngine } from '../engine/client'
 import { registerPrimaryPlayer, notifyPrimaryAudible, setPrimaryDocked } from './audio-coordinator'
 import { clampClipRange, clipPlayAction, clipTickAction, formatClipRangeLabel } from './clips'
 import { warmShaka } from './prefetch'
+import { openingAutoMaxHeight } from './quality'
 import { createRestartBudget, isStreamRefusal, resetsEngine } from './restart'
 import { revealCards } from './cards'
 import { registerSeek, clearSeek } from './seek'
@@ -977,16 +978,15 @@ const VideoPlayer = (
       const activeQuality = fallbackCap !== undefined ? 'auto' : storedQuality
       qualityRef.current = activeQuality
       setQuality(activeQuality)
-      const elementHeight = Math.max(360, Math.ceil(video.getBoundingClientRect().height * devicePixelRatio))
-      // In auto mode at t = 0, cap segment 0 at 720p so the prewarmed opening segment paints fast over WebVPN;
-      // Shaka unlocks full ABR on loadeddata and steps up to 1080p/1440p cleanly on segment 1.
+      const cssHeight = Math.ceil(video.getBoundingClientRect().height)
+      const elementHeight = Math.max(360, Math.ceil(cssHeight * devicePixelRatio))
+      // In auto mode at t = 0, snap mid-tier desktop viewports to 720p so segment 0 matches the 720p prewarm format
+      // and steps up to 1080p/1440p cleanly after loadeddata.
       const maxHeight = fallbackCap !== undefined
         ? fallbackCap
         : storedQuality !== 'auto'
         ? storedQuality
-        : startTime === 0
-        ? Math.min(720, elementHeight)
-        : elementHeight
+        : openingAutoMaxHeight(elementHeight, cssHeight, startTime)
       const openOptions = pinned
         ? { pinnedHeight: storedQuality, ...(startTime > 0 ? { prewarm: false } : {}) }
         : startTime > 0

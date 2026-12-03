@@ -4,6 +4,7 @@ import {
   buildQualityOptions,
   formatQualityLabel,
   normalizeQualityHeight,
+  openingAutoMaxHeight,
   qualityBadgeLabel,
   resolveQualityBadgeHeight,
   resolveQualityDisplay,
@@ -241,5 +242,25 @@ describe('resolveQualityDisplay with FPS and HDR metadata', () => {
       detail: '2160p60 HDR',
       activeLabel: '1080p60',
     })
+  })
+})
+
+describe('openingAutoMaxHeight', () => {
+  it('snaps mid-tier desktop viewports (>480 CSS px) at t = 0 to 720p while capping high/small and mobile viewports', () => {
+    expect(openingAutoMaxHeight(360, 360, 0)).toBe(360)
+    expect(openingAutoMaxHeight(480, 480, 0)).toBe(480)
+    expect(openingAutoMaxHeight(481, 481, 0)).toBe(720)
+    expect(openingAutoMaxHeight(540, 540, 0)).toBe(720)
+    expect(openingAutoMaxHeight(719, 719, 0)).toBe(720)
+    expect(openingAutoMaxHeight(720, 720, 0)).toBe(720)
+    expect(openingAutoMaxHeight(1080, 1080, 0)).toBe(720)
+    // High-DPR phone (e.g. 202 CSS px * 3 DPR = 607 device px) stays below 720p for light cellular startup
+    expect(openingAutoMaxHeight(607, 202, 0)).toBe(607)
+  })
+
+  it('keeps the full element height when playback starts mid-video', () => {
+    expect(openingAutoMaxHeight(360, 360, 30)).toBe(360)
+    expect(openingAutoMaxHeight(540, 540, 30)).toBe(540)
+    expect(openingAutoMaxHeight(1080, 1080, 30)).toBe(1080)
   })
 })

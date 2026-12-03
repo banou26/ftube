@@ -61,6 +61,15 @@ const readStoredToken = (identifier: string) => {
   return stored && stored.expiresAt > Date.now() ? stored.token : undefined
 }
 
+export const clearStoredToken = (identifier: string) => {
+  try {
+    const tokens = readStoredTokens()
+    if (!(identifier in tokens)) return
+    delete tokens[identifier]
+    localStorage.setItem(TOKEN_STORE_KEY, JSON.stringify(tokens))
+  } catch {}
+}
+
 export const clearStoredTokens = () => {
   try {
     localStorage.removeItem(TOKEN_STORE_KEY)

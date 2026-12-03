@@ -532,6 +532,64 @@ describe('proactive background live session refresh', () => {
     expect(s2Aborted).toBe(true)
     expect(entry.refreshing).toBeUndefined()
   })
+
+  it('recovers live-pump HTTP 403 via clearStoredToken and one recoverMint before refusing', async () => {
+    const clearStoredToken = vi.fn()
+    const recoverMint = vi.fn(async () => {})
+    let sourceReads = 0
+    vi.mocked(getSabrSource).mockImplementation(async () => {
+      sourceReads += 1
+      return { ...liveSource(`s${sourceReads}`), clearStoredToken, recoverMint }
+    })
+
+    let s1Calls = 0
+    vi.mocked(egressFetch).mockImplementation(async (url) => {
+      const tag = new URL(url).searchParams.get('id') ?? 's1'
+      if (tag === 's1') {
+        s1Calls += 1
+        if (s1Calls === 1) return liveSegmentResponse(HEAD, HEAD + 2)
+        return new Response(null, { status: 403 })
+      }
+      if (tag === 's2') return new Response(null, { status: 403 })
+      return liveSegmentResponse(HEAD + 1, HEAD + 3)
+    })
+
+    const { entry } = await openPlaybackEntry('live-1', 360)
+    entry.player.startLivePump()
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(clearStoredToken).toHaveBeenCalledTimes(1)
+    expect(recoverMint).toHaveBeenCalledTimes(1)
+    expect(sourceReads).toBe(3)
+    expect(entry.refused).toBeUndefined()
+    const seg = await requestPlaybackSegment(entry, liveRequest('live-403-recovered', HEAD + 1), () => {})
+    expect(seg.end).toBe(false)
+    closePlaybackEntry(entry)
+
+    // Persistent 403 on session 3 refuses without looping recoverMint or watch-page refreshes.
+    clearStoredToken.mockClear()
+    recoverMint.mockClear()
+    sourceReads = 0
+    s1Calls = 0
+    vi.mocked(egressFetch).mockImplementation(async (url) => {
+      const tag = new URL(url).searchParams.get('id') ?? 's1'
+      if (tag === 's1') {
+        s1Calls += 1
+        if (s1Calls === 1) return liveSegmentResponse(HEAD, HEAD + 2)
+      }
+      return new Response(null, { status: 403 })
+    })
+
+    const { entry: refusedEntry } = await openPlaybackEntry('live-1', 360)
+    refusedEntry.player.startLivePump()
+    await vi.advanceTimersByTimeAsync(20_000)
+
+    expect(clearStoredToken).toHaveBeenCalledTimes(1)
+    expect(recoverMint).toHaveBeenCalledTimes(1)
+    expect(sourceReads).toBe(3)
+    expect(refusedEntry.refused?.message).toBe(`${STREAM_REFUSED} (segment returned 403)`)
+    closePlaybackEntry(refusedEntry)
+  })
 })
 
 describe('queued progress fan-out and video format switch cancellation', () => {
@@ -713,5 +771,106 @@ describe('queued progress fan-out and video format switch cancellation', () => {
     expect(await oldInit).toBe('youtube: segment request cancelled')
     expect((await newMedia).generation).toBe(1)
     closePlaybackEntry(entry)
+  })
+
+  it('fast-refreshes a 403 by clearing the stored token without calling recoverMint when the refreshed session works', async () => {
+    const clearStoredToken = vi.fn()
+    const localRecoverMint = vi.fn(async () => {})
+    vi.mocked(getSabrSource).mockImplementation(async (_videoId, playerParams) => ({
+      ...source,
+      playerParams,
+      recoverMint: localRecoverMint,
+      clearStoredToken,
+    }))
+    vi.mocked(egressFetch).mockImplementationOnce(async () => new Response(null, { status: 403 }))
+    serve((_, session) => session === 2)
+
+    const { entry } = await openPlaybackEntry('video-1')
+    const data = await requestPlaybackSegment(entry, segment('r403-fast'), () => {})
+    expect(data.end).toBe(false)
+    expect(clearStoredToken).toHaveBeenCalledTimes(1)
+    expect(localRecoverMint).not.toHaveBeenCalled()
+    expect(getSabrSource).toHaveBeenCalledTimes(2)
+    closePlaybackEntry(entry)
+  })
+
+  it('runs recoverMint once for concurrent persistent 403s on the refreshed session, then refuses if 403 continues', async () => {
+    const clearStoredToken = vi.fn()
+    let releaseMint!: () => void
+    const localRecoverMint = vi.fn(() => new Promise<void>((resolve) => { releaseMint = resolve }))
+    vi.mocked(getSabrSource).mockImplementation(async (_videoId, playerParams) => ({
+      ...source,
+      playerParams,
+      recoverMint: localRecoverMint,
+      clearStoredToken,
+    }))
+
+    let sessions = 0
+    let session2Calls = 0
+    vi.mocked(createSabrSession).mockImplementation((...args) => {
+      const inner = realSession(...args)
+      const number = ++sessions
+      const requestSegment: typeof inner.requestSegment = (req, progress, signal) => {
+        if (number === 2) {
+          session2Calls += 1
+          return Promise.reject(Object.assign(new Error('youtube: segment returned 403'), { name: 'SabrSessionRefreshError', status: 403 }))
+        }
+        if (number >= 3) {
+          return Promise.resolve({
+            generation: req.generation,
+            track: req.track,
+            kind: req.kind,
+            formatKey: '399:',
+            mimeType: video.mimeType,
+            elapsedMs: 1,
+            end: false,
+            data: new ArrayBuffer(8),
+          })
+        }
+        return inner.requestSegment(req, progress, signal)
+      }
+      return Object.create(inner, { requestSegment: { value: requestSegment } }) as typeof inner
+    })
+
+    vi.mocked(egressFetch).mockImplementation(async () => new Response(null, { status: 403 }))
+
+    const { entry } = await openPlaybackEntry('video-1')
+    // Parallel video+audio inits both read `entry.serial` and therefore overlap on session 2's 403 recovery.
+    const videoInitPromise = requestPlaybackSegment(entry, init('v-init-403-persist'), () => {})
+    const audioInitPromise = requestPlaybackSegment(entry, { ...init('a-init-403-persist'), track: 'audio' }, () => {})
+
+    await vi.waitFor(() => expect(localRecoverMint).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(session2Calls).toBe(2))
+    expect(localRecoverMint).toHaveBeenCalledTimes(1)
+
+    releaseMint()
+    const [videoInitSeg, audioInitSeg] = await Promise.all([videoInitPromise, audioInitPromise])
+    expect(videoInitSeg.end).toBe(false)
+    expect(audioInitSeg.end).toBe(false)
+    expect(clearStoredToken).toHaveBeenCalledTimes(1)
+    expect(localRecoverMint).toHaveBeenCalledTimes(1)
+    expect(getSabrSource).toHaveBeenCalledTimes(3)
+    closePlaybackEntry(entry)
+
+    // When session 3 also keeps returning 403, refuse instead of looping recoverMint/watch reads.
+    clearStoredToken.mockClear()
+    const terminalRecoverMint = vi.fn(async () => {})
+    vi.mocked(getSabrSource).mockImplementation(async (_videoId, playerParams) => ({
+      ...source,
+      playerParams,
+      recoverMint: terminalRecoverMint,
+      clearStoredToken,
+    }))
+    vi.mocked(getSabrSource).mockClear()
+    vi.mocked(createSabrSession).mockImplementation(realSession)
+    vi.mocked(egressFetch).mockImplementation(async () => new Response(null, { status: 403 }))
+
+    const { entry: refusedEntry } = await openPlaybackEntry('video-1')
+    const refused = await requestPlaybackSegment(refusedEntry, segment('v-403-refused'), () => {}).catch((e: unknown) => e as Error)
+    expect(isStreamRefusal(refused)).toBe(true)
+    expect(clearStoredToken).toHaveBeenCalledTimes(1)
+    expect(terminalRecoverMint).toHaveBeenCalledTimes(1)
+    expect(getSabrSource).toHaveBeenCalledTimes(3)
+    closePlaybackEntry(refusedEntry)
   })
 })

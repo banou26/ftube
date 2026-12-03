@@ -9,7 +9,7 @@ import { DownloadDialogHost } from './components/download-dialog'
 import Toasts from './components/ui/toast'
 import { client } from './graphql'
 import { startGroupSync } from './groups/sync-live'
-import { markStartup } from './perf'
+import { markStartup, onStartupMilestone } from './perf'
 import { startEngine } from './engine/client'
 import { cleanUpScramjet } from './engine/scramjet-cleanup'
 import { safeDecode } from './components/format'
@@ -256,10 +256,11 @@ if (!bootEmbed) bindUndoShortcut()
 const root = document.createElement('div')
 root.id = 'app'
 document.body.appendChild(root)
-if (
-  bootPath.startsWith('/watch')
+const isPlayerBootRoute = bootPath.startsWith('/watch')
   || bootPath.startsWith('/shorts/')
   || (bootPath === '/shorts' && !getSettings().hideShorts)
+if (
+  isPlayerBootRoute
   || (bootEmbed && bootEmbedConfig?.videoId && (bootEmbedConfig.autoplay || bootEmbedConfig.chromeless))
 ) {
   void warmShaka().catch(() => {})
@@ -317,7 +318,22 @@ render(
 )
 
 // after the first render rather than on load, which waits for the FKN and engine frames and comes 0.3 to 0.6 s later
-// (measured 2026-11-10 in Chrome, Firefox and WebKit)
+// (measured 2026-11-10 in Chrome, Firefox and WebKit); on watch and shorts routes wait until first-frame so lazy
+// chunk downloads never compete with player startup fetches
 if (!bootEmbed) {
-  setTimeout(() => warmLazyCode(lazyCodeList()), 0)
+  if (isPlayerBootRoute) {
+    let started = false
+    let unsubscribe = () => {}
+    const startWarm = () => {
+      if (started) return
+      started = true
+      clearTimeout(fallbackTimer)
+      unsubscribe()
+      warmLazyCode(lazyCodeList())
+    }
+    const fallbackTimer = setTimeout(startWarm, 4_000)
+    unsubscribe = onStartupMilestone('first-frame', () => setTimeout(startWarm, 0))
+  } else {
+    setTimeout(() => warmLazyCode(lazyCodeList()), 0)
+  }
 }

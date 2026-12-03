@@ -14,7 +14,7 @@ import type { SabrSource } from './innertube'
 import { MediaSource } from '@banou/ponyfill'
 import { BinaryReader, BinaryWriter, WireType } from '@bufbuild/protobuf/wire'
 import { SabrStreamingAdapter, SabrUmpProcessor } from 'googlevideo/sabr-streaming-adapter'
-import { LiveMetadata, MediaHeader, UMPPartId, VideoPlaybackAbrRequest } from 'googlevideo/protos'
+import { LiveMetadata, MediaHeader, SabrContextWritePolicy, UMPPartId, VideoPlaybackAbrRequest } from 'googlevideo/protos'
 import { FormatKeyUtils } from 'googlevideo/utils'
 import { GVS_ORIGIN_KEY } from './innertube'
 import { egressFetch } from './egress'
@@ -99,10 +99,39 @@ export const wait = (durationMs: number, signal?: AbortSignal) => new Promise<vo
   signal?.addEventListener('abort', aborted, { once: true })
 })
 
-const refreshError = (message: string) => Object.assign(new Error(message), { name: REFRESH_ERROR })
+export type SabrSessionRefreshError = Error & { status?: number }
 
-export const isSabrSessionRefreshError = (error: unknown): error is Error =>
+const refreshError = (message: string, status?: number): SabrSessionRefreshError =>
+  Object.assign(new Error(message), { name: REFRESH_ERROR, ...(status !== undefined ? { status } : {}) })
+
+export const isSabrSessionRefreshError = (error: unknown): error is SabrSessionRefreshError =>
   error instanceof Error && error.name === REFRESH_ERROR
+
+const raceAbort = <T>(value: Promise<T> | T, signal?: AbortSignal): Promise<T> => {
+  const promise = Promise.resolve(value)
+  if (!signal) return promise
+  if (signal.aborted) {
+    void promise.catch(() => {})
+    return Promise.reject(signal.reason)
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      void promise.catch(() => {})
+      reject(signal.reason)
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (resolved) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(resolved)
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(error)
+      },
+    )
+  })
+}
 
 type UmpVarInt = { value: number, offset: number }
 
@@ -362,7 +391,7 @@ const initSegmentPrefix = (data: Uint8Array) => extractMoovInit(data) ?? data
 /** Callbacks a live SABR session uses to notify its owner of delivered media and session-level refusals. */
 export type LiveSessionCallbacks = {
   onLiveMedia?: () => void
-  onLiveRefresh?: (reason: string) => void
+  onLiveRefresh?: (reason: string, status?: number) => void
 }
 
 /**
@@ -665,15 +694,49 @@ export const createSabrSession = (
   let seekGeneration = 0
   let resetGeneration = 0
   let dualMediaGeneration = 0
+  const sabrInternals = () => adapter as unknown as {
+    initializedFormats?: { clear?: () => void, delete?: (key: string) => void }
+    activeDelayPromise?: Promise<void> | null
+    lastPlaybackCookie?: unknown
+    sabrContexts?: Map<number, unknown>
+    activeSabrContextTypes?: Set<number>
+    isDisposed?: boolean
+  }
   const resetBufferTracking = (formatKeys?: string[]) => {
-    const internals = adapter as unknown as {
-      initializedFormats?: { clear?: () => void, delete?: (key: string) => void }
-    }
+    const internals = sabrInternals()
     if (!formatKeys) {
       internals.initializedFormats?.clear?.()
+      internals.activeDelayPromise = null
       return
     }
     for (const key of formatKeys) internals.initializedFormats?.delete?.(key)
+  }
+  const applyHarvestControlPart = (
+    partType: number,
+    streamInfo: SabrRequestMetadata['streamInfo'],
+    generation: number,
+  ) => {
+    const internals = sabrInternals()
+    if (!streamInfo || closeController.signal.aborted || internals.isDisposed || generation !== seekGeneration) return
+    if (partType === UMPPartId.SABR_REDIRECT && streamInfo.redirect?.url) {
+      adapter.setStreamingURL(streamInfo.redirect.url)
+    } else if (partType === UMPPartId.NEXT_REQUEST_POLICY && streamInfo.nextRequestPolicy) {
+      // Backoff delays in harvest are ignored so background draining never parks the next request, and live cookies
+      // are skipped because an older harvest tail can overtake a newer live request's cookie.
+      if (!source.isLive) internals.lastPlaybackCookie = streamInfo.nextRequestPolicy.playbackCookie
+    } else if (partType === UMPPartId.SABR_CONTEXT_SENDING_POLICY && streamInfo.sabrContextSendingPolicy) {
+      const policy = streamInfo.sabrContextSendingPolicy
+      for (const type of policy.startPolicy ?? []) internals.activeSabrContextTypes?.add(type)
+      for (const type of policy.stopPolicy ?? []) internals.activeSabrContextTypes?.delete(type)
+      for (const type of policy.discardPolicy ?? []) internals.sabrContexts?.delete(type)
+    } else if (partType === UMPPartId.SABR_CONTEXT_UPDATE && streamInfo.sabrContextUpdate) {
+      const update = streamInfo.sabrContextUpdate
+      if (update.type === undefined || !update.value?.length) return
+      if (!internals.sabrContexts?.has(update.type) || update.writePolicy === SabrContextWritePolicy.OVERWRITE) {
+        internals.sabrContexts?.set(update.type, update)
+      }
+      if (update.sendByDefault) internals.activeSabrContextTypes?.add(update.type)
+    }
   }
 
   const selectFormat = (track: 'audio' | 'video', key: string) => {
@@ -703,7 +766,6 @@ export const createSabrSession = (
     generation: number,
     progress: (phase: string) => void,
     signal?: AbortSignal,
-    attempt = 0,
     dualTrack = false,
   ): Promise<ExecutedResponse> => {
     if (signal?.aborted) throw signal.reason
@@ -717,7 +779,7 @@ export const createSabrSession = (
       },
     }
     progress('request-filter')
-    const filtered = await state.requestFilter?.(request) ?? request
+    const filtered = (state.requestFilter ? await raceAbort(state.requestFilter(request), signal) : undefined) ?? request
     if (signal?.aborted) throw signal.reason
     let sentDualTrack = false
     let requestBody = bytes(filtered.body)
@@ -764,15 +826,9 @@ export const createSabrSession = (
       redirect: 'manual',
     }, signal)
     progress('headers')
-    if (response.status === 403 && attempt === 0) {
-      await response.body?.cancel()
-      progress('token-reset')
-      await source.recoverMint()
-      return execute(url, requestHeaders, startTimeMs, init, generation, progress, signal, attempt + 1, dualTrack)
-    }
     if (!response.ok) {
-      if (response.status === 403) await source.recoverMint()
-      throw refreshError(`youtube: segment returned ${response.status}`)
+      await response.body?.cancel().catch(() => {})
+      throw refreshError(`youtube: segment returned ${response.status}`, response.status)
     }
     const processor = new SabrUmpProcessor(metadata, state.cache ?? undefined)
     const collector = createUmpSegmentCollector()
@@ -782,6 +838,7 @@ export const createSabrSession = (
     type ProcessingResult = Awaited<ReturnType<typeof processor.processChunk>>
     let result: ProcessingResult
     let readerDone = false
+    let harvesting = false
     const initHeaderIds = new Set<number>()
     const process = async (chunk: Uint8Array) => {
       for (const frame of framer.push(chunk)) {
@@ -812,7 +869,11 @@ export const createSabrSession = (
           || frame.type === UMPPartId.MEDIA
           || frame.type === UMPPartId.MEDIA_END
         if (!result || !mediaPart) {
+          const prevStreamInfo = metadata.streamInfo
           const next = await processor.processChunk(frame.data)
+          if (harvesting && !mediaPart && metadata.streamInfo !== prevStreamInfo) {
+            applyHarvestControlPart(frame.type, metadata.streamInfo, generation)
+          }
           if (next?.done && !result) result = next
         }
       }
@@ -858,7 +919,6 @@ export const createSabrSession = (
           generation,
           progress,
           signal,
-          0,
           dualTrack,
         )
       },
@@ -900,6 +960,7 @@ export const createSabrSession = (
           for (const listener of harvest.onProgress) listener(phase)
         })
         activeHarvest = harvest
+        harvesting = true
         harvest.done = (async () => {
           for (;;) {
             const chunk = await reader.read()
@@ -925,9 +986,11 @@ export const createSabrSession = (
   // a position the server keeps answering with no media
   let refused: { atMs: number, count: number } | undefined
 
-  const stopLivePumpForRefresh = (reason: string) => {
+  const stopLivePumpForRefresh = (reason: string, status?: number) => {
     livePumpStopped = true
-    if (!closeController.signal.aborted) callbacks?.onLiveRefresh?.(reason)
+    if (closeController.signal.aborted) return
+    if (status !== undefined) callbacks?.onLiveRefresh?.(reason, status)
+    else callbacks?.onLiveRefresh?.(reason)
   }
 
   const runLivePump = async () => {
@@ -994,7 +1057,7 @@ export const createSabrSession = (
       } catch (error) {
         if (closeController.signal.aborted) return
         if (isSabrSessionRefreshError(error)) {
-          stopLivePumpForRefresh(error.message)
+          stopLivePumpForRefresh(error.message, error.status)
           return
         }
         await wait(1_000, closeController.signal).catch(() => {})
@@ -1034,7 +1097,6 @@ export const createSabrSession = (
       generation,
       progress,
       closeController.signal,
-      0,
       dualTrack,
     )
     // which answer is the init depends on how it was asked: a RANGE request (VOD) returns the init+index head as the BODY, a rangeless one (live) returns a several-hundred-KB MEDIA blob as the body while the real init arrives on the stream, filed under the same key by storeCollectedSegment
@@ -1226,7 +1288,6 @@ export const createSabrSession = (
           request.generation,
           progress,
           signal,
-          0,
           wantDualMedia,
         )
         const common = {

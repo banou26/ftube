@@ -1,4 +1,4 @@
-import type { ComponentChildren, RefObject, TargetedEvent, TargetedPointerEvent } from 'preact'
+import type { ComponentChildren, RefObject, TargetedEvent, TargetedKeyboardEvent, TargetedMouseEvent, TargetedPointerEvent } from 'preact'
 
 import type { TranscriptPanel as TranscriptArgs } from '../generated/graphql'
 
@@ -10,8 +10,11 @@ import { useQuery } from 'urql'
 
 import { gql } from '../generated'
 import { playheadOf, seekTo } from '../player/seek'
+import type { PointerPress } from './transcript-selection'
+
 import { DataFailure } from './data-failure'
 import { SidePanel } from './side-panel'
+import { hasSelectionIn, onActivateKey, selectionSnapshotIn, shouldIgnoreRowClick } from './transcript-selection'
 
 const TRANSCRIPT_QUERY = gql(`
   query Transcript($panelId: String!, $params: String!) {
@@ -90,7 +93,8 @@ const style = css`
     overflow-y: auto;
   }
 
-  .transcript-chapter button {
+  .transcript-chapter-button,
+  .transcript-chapter-title {
     display: block;
     width: 100%;
     padding: 0.8rem 2.4rem 0.8rem 0.8rem;
@@ -101,10 +105,15 @@ const style = css`
     font-weight: 700;
     line-height: 2.8rem;
     text-align: left;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .transcript-chapter-button {
     cursor: pointer;
   }
 
-  .transcript-chapter button:hover {
+  .transcript-chapter-button:hover {
     background: var(--bg-hover);
   }
 
@@ -120,10 +129,18 @@ const style = css`
     line-height: 2.6rem;
     text-align: left;
     cursor: pointer;
+    user-select: text;
+    -webkit-user-select: text;
   }
 
   .transcript-line:hover {
     background: var(--bg-hover);
+  }
+
+  .transcript-chapter-button:focus-visible,
+  .transcript-line:focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: -2px;
   }
 
   .transcript-line[aria-current='true'] {
@@ -217,20 +234,59 @@ export const TranscriptPanel = (
   }, [videoId, starts])
 
   const listRef = useRef<HTMLDivElement>(null)
+  const pressRef = useRef<PointerPress | null>(null)
+  const pendingSeekRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const skipScrollRef = useRef(false)
+  const clearPendingSeek = () => {
+    if (pendingSeekRef.current === undefined) return
+    clearTimeout(pendingSeekRef.current)
+    pendingSeekRef.current = undefined
+  }
+  useEffect(() => clearPendingSeek, [])
   const [following, setFollowing] = useState(true)
   const placed = useRef(false)
   useLayoutEffect(() => {
     const list = listRef.current
     const row = list?.querySelector<HTMLElement>('[aria-current="true"]')
-    if (!following || !list || !row) return
+    if (skipScrollRef.current) {
+      skipScrollRef.current = false
+      if (list && row && row.offsetTop >= list.scrollTop && row.offsetTop + row.offsetHeight <= list.scrollTop + list.clientHeight) {
+        placed.current = true
+        return
+      }
+    }
+    if (!following || !list || !row || hasSelectionIn(list)) return
     list.scrollTo({ top: row.offsetTop - list.clientHeight * ALIGN, behavior: placed.current ? 'smooth' : 'instant' })
     placed.current = true
   }, [active, following, starts])
   const detach = () => setFollowing(false)
-  const seek = (time: number) => {
+  const seek = (time: number, keepVisibleRow = false) => {
+    clearPendingSeek()
+    const nextActive = starts.findLastIndex(start => start <= time)
+    skipScrollRef.current = keepVisibleRow && (nextActive !== active || !following)
     seekTo(videoId, time, false)
     follow(time)
     setFollowing(true)
+  }
+  const activate = (time: number, event: MouseEvent) => {
+    const press = pressRef.current
+    pressRef.current = null
+    if (event.detail >= 2 || shouldIgnoreRowClick(press, event, listRef.current)) {
+      clearPendingSeek()
+      return
+    }
+    if (event.detail === 0) {
+      clearPendingSeek()
+      if (hasSelectionIn(listRef.current)) globalThis.getSelection?.()?.removeAllRanges()
+      seek(time)
+      return
+    }
+    clearPendingSeek()
+    pendingSeekRef.current = setTimeout(() => {
+      pendingSeekRef.current = undefined
+      if (hasSelectionIn(listRef.current)) globalThis.getSelection?.()?.removeAllRanges()
+      seek(time, true)
+    }, 260)
   }
 
   let position = 0
@@ -280,7 +336,14 @@ export const TranscriptPanel = (
           onTouchMove={detach}
           // a press on the list itself rather than on a line is a press on its scrollbar
           onPointerDown={(event: TargetedPointerEvent<HTMLDivElement>) => {
+            if (event.button === 0) {
+              clearPendingSeek()
+              pressRef.current = { x: event.clientX, y: event.clientY, selection: selectionSnapshotIn(listRef.current) }
+            }
             if (event.target === event.currentTarget) detach()
+          }}
+          onMouseDown={(event: TargetedMouseEvent<HTMLDivElement>) => {
+            if (event.detail >= 2) clearPendingSeek()
           }}
         >
           {transcript?.sections.map(({ title, startSeconds, lines }, index) => {
@@ -290,29 +353,38 @@ export const TranscriptPanel = (
                 {title
                   ? (
                     <h3 className='transcript-chapter'>
-                      <button
-                        type='button'
-                        aria-current={chapterAt === active ? 'true' : undefined}
-                        onClick={() => startSeconds == null || seek(startSeconds)}
-                      >
-                        {title}
-                      </button>
+                      {startSeconds == null
+                        ? <span className='transcript-chapter-title'>{title}</span>
+                        : (
+                          <span
+                            role='button'
+                            tabIndex={0}
+                            className='transcript-chapter-button'
+                            aria-current={chapterAt === active ? 'true' : undefined}
+                            onClick={(event: TargetedMouseEvent<HTMLSpanElement>) => activate(startSeconds, event)}
+                            onKeyDown={(event: TargetedKeyboardEvent<HTMLSpanElement>) => onActivateKey(event, () => seek(startSeconds))}
+                          >
+                            {title}
+                          </span>
+                        )}
                     </h3>
                   )
                   : undefined}
                 {lines.map((line) => {
                   const at = position++
                   return (
-                    <button
-                      type='button'
+                    <div
+                      role='button'
+                      tabIndex={0}
                       key={at}
                       className='transcript-line'
                       aria-current={at === active ? 'true' : undefined}
-                      onClick={() => seek(line.startSeconds)}
+                      onClick={(event: TargetedMouseEvent<HTMLDivElement>) => activate(line.startSeconds, event)}
+                      onKeyDown={(event: TargetedKeyboardEvent<HTMLDivElement>) => onActivateKey(event, () => seek(line.startSeconds))}
                     >
                       <span className='transcript-time'>{line.timestamp}</span>
                       {line.text}
-                    </button>
+                    </div>
                   )
                 })}
               </Fragment>

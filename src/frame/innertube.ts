@@ -11,7 +11,7 @@ import { INTERFACE_ACCEPT_LANGUAGE, INTERFACE_LANGUAGE } from '../engine/accept-
 import { readAuthUser, readAuthUserIndex, readChannel } from '../engine/signed-in'
 import { WEB_CLIENT_VERSION } from '../sources/youtube/client-version'
 import { engineAgent } from './agent'
-import { mintPoToken, recoverPoTokenSession, warmPoTokenSession } from './botguard'
+import { clearStoredToken, mintPoToken, recoverPoTokenSession, warmPoTokenSession } from './botguard'
 import type { CaptionSource, TranslationLanguage } from './captions'
 import type { EndScreenElement } from './end-screen'
 import type { Storyboard } from './storyboard'
@@ -404,6 +404,7 @@ export type SabrSource = {
   clientInfo: Record<string, unknown>
   mint(): Promise<string>
   recoverMint(): Promise<void>
+  clearStoredToken?(): void
 }
 
 // a card's params work for their own video only: on another, the answer was unplayable with no formats (2026-11-10)
@@ -613,6 +614,7 @@ export const getSabrSource = async (
     },
     mint: () => mintPoToken(mintIdentifier),
     recoverMint: () => recoverPoTokenSession(),
+    clearStoredToken: () => clearStoredToken(mintIdentifier),
   }
 }
 

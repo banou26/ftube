@@ -158,12 +158,30 @@ const create = async () => {
   window.addEventListener('pagehide', onPageHide)
 
   const brokerLoaded = mountBroker()
-  const [, lib] = await Promise.all([brokerLoaded, import('@fkn/lib').then((module) => (fknLib = module))])
+  // Attach early rejection handler while @fkn/lib is still importing so an eager broker failure never goes unhandled.
+  void brokerLoaded.catch(() => {})
+  const lib = await import('@fkn/lib').then((module) => (fknLib = module))
   // the automatic install prompt is the one way the extension surface can pull the broker in, and a missing extension is the ORDINARY case here
   lib.setMissingExtensionHandler(null)
-  // async since @fkn/lib 0.9.13, and awaited so a rejection fails this start rather than going unhandled
-  // it rejects ONLY when this realm has no FKN transport (no document, or a broker iframe with no window), and the lib resolves that transport once per document, so a retry rejects the same way; a broker that loads but never answers resolves here, and the worker's calls then time out at the lib's API deadline
-  await lib.relayWorker(worker, { unregisterSignal: relayAbort.signal })
+  const relayWorkerOnBrokerLoad = () =>
+    brokerLoaded
+      .then(() => {
+        if (relayAbort.signal.aborted) return
+        // async since @fkn/lib 0.9.13, and awaited so a rejection fails non-extension start rather than going unhandled
+        // it rejects ONLY when this realm has no FKN transport (no document, or a broker iframe with no window), and the lib resolves that transport once per document, so a retry rejects the same way; a broker that loads but never answers resolves here, and the worker's calls then time out at the lib's API deadline
+        return lib.relayWorker(worker, { unregisterSignal: relayAbort.signal })
+      })
+  let relayReady: Promise<void> = Promise.resolve()
+  if (lib.isExtensionExposed()) {
+    // When the FKN extension is already exposed in this page, extension.fetch and DOM transport work without waiting for
+    // the remote broker iframe's HTTP load; connect the worker relay in the background once the broker finishes loading.
+    relayReady = relayWorkerOnBrokerLoad()
+    void relayReady.catch((error: unknown) => {
+      if (!relayAbort.signal.aborted) console.warn('[yt-client] background broker relay did not start:', error)
+    })
+  } else {
+    await relayWorkerOnBrokerLoad()
+  }
 
   // the one broker call this realm makes, and it is UI rather than egress
   const promptInstall = (reason?: string) => lib.promptInstall(reason)
@@ -178,6 +196,25 @@ const create = async () => {
   // probed rather than version-gated: @fkn/lib builds up to 0.9.3 rescue only `origin` and `referer`, and would discard a cookie silently
   const forgeableCookie = ((lib as { FORGEABLE_HEADERS?: string[] }).FORGEABLE_HEADERS ?? []).includes('cookie')
 
+  const fallbackToTunnel = async (signal: AbortSignal) => {
+    if (signal.aborted) throw signal.reason
+    await new Promise<void>((resolve, reject) => {
+      const onAbort = () => reject(signal.reason)
+      signal.addEventListener('abort', onAbort, { once: true })
+      relayReady.then(
+        () => {
+          signal.removeEventListener('abort', onAbort)
+          resolve()
+        },
+        (error: unknown) => {
+          signal.removeEventListener('abort', onAbort)
+          reject(error)
+        },
+      )
+    })
+    return null
+  }
+
   let lastEgressMode: boolean | undefined
   let warnedExtFetchFailure = false
   const runExtFetch = async (request: ExtFetch, signal: AbortSignal) => {
@@ -188,9 +225,9 @@ const create = async () => {
         ? `FKN extension (direct native fetch${forgeableCookie ? '' : ', anonymous requests only'})`
         : 'FKN relay + webvpn tunnel'}`)
     }
-    if (!exposed) return null
+    if (!exposed) return fallbackToTunnel(signal)
     // null is exactly the not-exposed answer, so the caller falls back to the tunnel with no extra branch on either side
-    if (!forgeableCookie && carriesIdentity(request.options.headers)) return null
+    if (!forgeableCookie && carriesIdentity(request.options.headers)) return fallbackToTunnel(signal)
     // `extension.fetch`, NOT the root `fetch`: the root auto-selects and could put a CLOUD request in the relaying realm
     const redirect = mayHonourManualRedirect(request.options.method)
       ? request.options.redirect ?? 'follow'
@@ -226,8 +263,8 @@ const create = async () => {
         }
         return undefined
       })
-    if (!response) return null
-    if (isOpaqueRedirect(response)) return null
+    if (!response) return fallbackToTunnel(signal)
+    if (isOpaqueRedirect(response)) return fallbackToTunnel(signal)
     return {
       status: response.status,
       statusText: response.statusText,

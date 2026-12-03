@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { BinaryWriter, WireType } from '@bufbuild/protobuf/wire'
-import { LiveMetadata, MediaHeader, NextRequestPolicy, ReloadPlaybackContext, StreamProtectionStatus, UMPPartId, VideoPlaybackAbrRequest } from 'googlevideo/protos'
+import { LiveMetadata, MediaHeader, NextRequestPolicy, PlaybackCookie, ReloadPlaybackContext, SabrContextSendingPolicy, SabrContextUpdate, SabrContextWritePolicy, SabrRedirect, StreamProtectionStatus, UMPPartId, VideoPlaybackAbrRequest } from 'googlevideo/protos'
 import type { SabrSource } from '../../../src/frame/innertube'
 import type { SegmentRequest } from '../../../src/frame/protocol'
 import { egressFetch } from '../../../src/frame/egress'
-import { createSabrSession, createUmpFramer, createUmpSegmentCollector, inspectUmpChunks, LIVE_HEAD_MS } from '../../../src/frame/sabr'
+import { createSabrSession, createUmpFramer, createUmpSegmentCollector, inspectUmpChunks, isSabrSessionRefreshError, LIVE_HEAD_MS } from '../../../src/frame/sabr'
 
 vi.mock('../../../src/frame/egress', () => ({ egressFetch: vi.fn() }))
 vi.mock('../../../src/frame/innertube', () => ({ GVS_ORIGIN_KEY: 'gvs-origin' }))
@@ -461,21 +461,24 @@ describe('live pump refresh detection and backfill buffer tracking', () => {
   })
 
   it('calls onLiveRefresh immediately on reloadPlaybackContext and HTTP refresh errors', async () => {
-    for (const [label, failResponse, expected] of [
+    for (const [label, failResponse, expected, expectedStatus] of [
       [
         'reloadPlaybackContext',
         () => new Response(part(UMPPartId.RELOAD_PLAYER_RESPONSE, ReloadPlaybackContext.encode({ reloadPlaybackParams: { token: 'reload-1' } }).finish())),
         'SABR player reload requested',
+        undefined,
       ],
       [
         'HTTP 503',
         () => new Response('', { status: 503 }),
         'youtube: segment returned 503',
+        503,
       ],
       [
-        'persistent HTTP 403',
+        'HTTP 403',
         () => new Response('', { status: 403 }),
         'youtube: segment returned 403',
+        403,
       ],
     ] as const) {
       recoverMint.mockClear()
@@ -489,7 +492,8 @@ describe('live pump refresh detection and backfill buffer tracking', () => {
       const session = createSabrSession(liveSource, 360, startMsOf(HEAD), false, { onLiveRefresh })
       session.startLivePump()
       await vi.advanceTimersByTimeAsync(5_000)
-      expect(onLiveRefresh, label).toHaveBeenCalledExactlyOnceWith(expected)
+      if (expectedStatus !== undefined) expect(onLiveRefresh, label).toHaveBeenCalledExactlyOnceWith(expected, expectedStatus)
+      else expect(onLiveRefresh, label).toHaveBeenCalledExactlyOnceWith(expected)
       session.close()
     }
   })
@@ -1118,7 +1122,10 @@ describe('post-seek VOD dual-track requests and single-track harvest isolation',
       requests.push(VideoPlaybackAbrRequest.decode(new Uint8Array(init?.body as ArrayBuffer)))
       callCount += 1
       if (callCount === 1) return new Response(mediaPart(1, 398, 0, [1, 2, 3]))
-      if (callCount === 2) return new Response(null, { status: 403 })
+      if (callCount === 2) {
+        const status3 = StreamProtectionStatus.encode({ status: 3 }).finish()
+        return new Response(part(UMPPartId.STREAM_PROTECTION_STATUS, status3))
+      }
       return new Response(mediaPart(2, 398, 10_000, [4, 5, 6]))
     })
 
@@ -1242,5 +1249,173 @@ describe('post-seek VOD dual-track requests and single-track harvest isolation',
     expect(audioSeek.end ? [] : [...new Uint8Array(audioSeek.data)]).toEqual([5, 6])
     expect(vi.mocked(egressFetch)).toHaveBeenCalledTimes(2)
     session.close()
+  })
+
+  it('throws a session refresh error on HTTP 403 in one request without calling recoverMint', async () => {
+    vi.mocked(egressFetch).mockResolvedValueOnce(new Response(null, { status: 403 }))
+    const source = makeSource()
+    const session = createSabrSession(source, 720)
+
+    const error = await session.requestSegment({
+      requestId: 'v-403', sessionId: 's', generation: 0, track: 'video', kind: 'media', formatKey: '398:', startTimeMs: 0, snapshot,
+    }).catch((err: unknown) => err)
+
+    expect(isSabrSessionRefreshError(error)).toBe(true)
+    expect((error as Error).message).toContain('403')
+    expect(vi.mocked(egressFetch)).toHaveBeenCalledTimes(1)
+    expect(recoverMint).not.toHaveBeenCalled()
+    session.close()
+  })
+
+  it('clears a pending activeDelayPromise when advancing seek generation', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      let callCount = 0
+      const backoff = NextRequestPolicy.encode({ backoffTimeMs: 10_000 }).finish()
+      vi.mocked(egressFetch).mockImplementation(async () => {
+        callCount += 1
+        if (callCount === 1) {
+          return new Response(join([
+            part(UMPPartId.NEXT_REQUEST_POLICY, backoff),
+            mediaPart(1, 398, 0, [1, 2]),
+          ]))
+        }
+        return new Response(mediaPart(2, 398, 30_000, [3, 4]))
+      })
+
+      const session = createSabrSession(makeSource(), 720)
+      const opening = await session.requestSegment({
+        requestId: 'v-open', sessionId: 's', generation: 0, track: 'video', kind: 'media', formatKey: '398:', startTimeMs: 0, snapshot,
+      })
+      expect(opening.end ? [] : [...new Uint8Array(opening.data)]).toEqual([1, 2])
+
+      // Advancing generation must clear activeDelayPromise so the seek does not wait 10s.
+      const seek = session.requestSegment({
+        requestId: 'v-seek', sessionId: 's', generation: 1, track: 'video', kind: 'media', formatKey: '398:', startTimeMs: 30_000, snapshot,
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      const seekResult = await seek
+      expect(seekResult.end ? [] : [...new Uint8Array(seekResult.data)]).toEqual([3, 4])
+      session.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('applies control parts arriving during activeHarvest to subsequent requests', async () => {
+    let tailController!: ReadableStreamDefaultController<Uint8Array>
+    const requests: { url: string, abr: ReturnType<typeof VideoPlaybackAbrRequest.decode> }[] = []
+    let callCount = 0
+
+    vi.mocked(egressFetch).mockImplementation(async (url, init) => {
+      requests.push({
+        url,
+        abr: VideoPlaybackAbrRequest.decode(new Uint8Array(init?.body as ArrayBuffer)),
+      })
+      callCount += 1
+      if (callCount === 1) {
+        return new Response(new ReadableStream<Uint8Array>({
+          start(controller) {
+            tailController = controller
+            controller.enqueue(mediaPart(1, 398, 0, [1, 2]))
+          },
+        }))
+      }
+      return new Response(mediaPart(2, 398, 10_000, [3, 4]))
+    })
+
+    const session = createSabrSession(makeSource(), 720)
+    const first = await session.requestSegment({
+      requestId: 'v-first', sessionId: 's', generation: 0, track: 'video', kind: 'media', formatKey: '398:', startTimeMs: 0, snapshot,
+    })
+    expect(first.end ? [] : [...new Uint8Array(first.data)]).toEqual([1, 2])
+
+    const expectedCookieBytes = PlaybackCookie.encode({ resolution: 720 }).finish()
+    tailController.enqueue(join([
+      part(UMPPartId.SABR_REDIRECT, SabrRedirect.encode({ url: 'https://rr2---sn-harvest.googlevideo.com/videoplayback?id=2' }).finish()),
+      part(UMPPartId.NEXT_REQUEST_POLICY, NextRequestPolicy.encode({ playbackCookie: { resolution: 720 } }).finish()),
+      part(UMPPartId.SABR_CONTEXT_UPDATE, SabrContextUpdate.encode({
+        type: 7,
+        scope: 1,
+        value: new Uint8Array([9, 8]),
+        sendByDefault: false,
+        writePolicy: SabrContextWritePolicy.OVERWRITE,
+      }).finish()),
+      part(UMPPartId.SABR_CONTEXT_SENDING_POLICY, SabrContextSendingPolicy.encode({
+        startPolicy: [7],
+        stopPolicy: [],
+        discardPolicy: [],
+      }).finish()),
+    ]))
+    tailController.close()
+
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    const second = await session.requestSegment({
+      requestId: 'v-second', sessionId: 's', generation: 0, track: 'video', kind: 'media', formatKey: '398:', startTimeMs: 10_000, snapshot,
+    })
+    expect(second.end ? [] : [...new Uint8Array(second.data)]).toEqual([3, 4])
+    expect(requests[1]!.url).toContain('https://rr2---sn-harvest.googlevideo.com/videoplayback')
+    expect(requests[1]!.abr.streamerContext?.playbackCookie).toEqual(expectedCookieBytes)
+    expect(requests[1]!.abr.streamerContext?.sabrContexts).toEqual([
+      expect.objectContaining({ type: 7, value: new Uint8Array([9, 8]) }),
+    ])
+    session.close()
+  })
+
+  it('releases the serialized chain immediately on abort while requestFilter is parked on activeDelayPromise', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      let callCount = 0
+      const backoff = NextRequestPolicy.encode({ backoffTimeMs: 10_000 }).finish()
+      vi.mocked(egressFetch).mockImplementation(async () => {
+        callCount += 1
+        if (callCount === 1) {
+          return new Response(join([
+            part(UMPPartId.NEXT_REQUEST_POLICY, backoff),
+            mediaPart(1, 398, 0, [1, 2]),
+          ]))
+        }
+        return new Response(mediaPart(2, 398, 30_000, [3, 4]))
+      })
+
+      const session = createSabrSession(makeSource(), 720)
+      const opening = await session.requestSegment({
+        requestId: 'v-open', sessionId: 's', generation: 0, track: 'video', kind: 'media', formatKey: '398:', startTimeMs: 0, snapshot,
+      })
+      expect(opening.end ? [] : [...new Uint8Array(opening.data)]).toEqual([1, 2])
+
+      const abortController = new AbortController()
+      const parked = session.requestSegment({
+        requestId: 'v-parked',
+        sessionId: 's',
+        generation: 0,
+        track: 'video',
+        kind: 'media',
+        formatKey: '398:',
+        startTimeMs: 5_000,
+        snapshot,
+      }, undefined, abortController.signal)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(vi.mocked(egressFetch)).toHaveBeenCalledTimes(1)
+
+      abortController.abort(new DOMException('Aborted', 'AbortError'))
+      const seek = session.requestSegment({
+        requestId: 'v-seek',
+        sessionId: 's',
+        generation: 1,
+        track: 'video',
+        kind: 'media',
+        formatKey: '398:',
+        startTimeMs: 30_000,
+        snapshot,
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      await expect(parked).rejects.toThrow()
+      const seekResult = await seek
+      expect(seekResult.end ? [] : [...new Uint8Array(seekResult.data)]).toEqual([3, 4])
+      session.close()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

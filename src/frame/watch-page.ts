@@ -61,21 +61,24 @@ export const readJsonObject = (text: string, open: number) => {
   return undefined
 }
 
+const OVERLAP = 64
 const HOME_URL = 'https://www.youtube.com/?app=desktop'
 const PLAYER_RESPONSE_START = /\b(?:ytInitialPlayerResponse|window\[['"]ytInitialPlayerResponse['"]\])\s*=\s*\{/g
 
-const readPlayerResponse = (html: string) => {
-  PLAYER_RESPONSE_START.lastIndex = 0
+const readPlayerResponse = (html: string, fromIndex = 0): { parsed?: Record<string, unknown>, nextFrom: number } => {
+  PLAYER_RESPONSE_START.lastIndex = Math.max(0, fromIndex)
   let match: RegExpExecArray | null
+  let firstIncompleteStart: number | undefined
   while ((match = PLAYER_RESPONSE_START.exec(html)) !== null) {
     try {
       const parsed = readJsonObject(html, match.index + match[0].length - 1)
-      if (parsed) return parsed
+      if (parsed) return { parsed, nextFrom: match.index }
+      firstIncompleteStart ??= match.index
     } catch {
       // Skip non-JSON brace blocks (e.g. inline scripts following `ytInitialPlayerResponse = null`) and keep scanning.
     }
   }
-  return undefined
+  return { nextFrom: firstIncompleteStart ?? Math.max(fromIndex, html.length - OVERLAP) }
 }
 
 /**
@@ -84,8 +87,8 @@ const readPlayerResponse = (html: string) => {
  * `ytInitialPlayerResponse`, and its config as its first `ytcfg.set({...})`. Throws on a page whose
  * challenge is incomplete, or that carries no complete ytcfg.
  */
-export const readPageChallenge = (html: string): PageChallenge | undefined => {
-  const call = html.indexOf('window.ytAtN({')
+export const readPageChallenge = (html: string, fromIndex = 0): PageChallenge | undefined => {
+  const call = html.indexOf('window.ytAtN({', Math.max(0, fromIndex))
   if (call < 0) return undefined
   const key = /'R'\s*:\s*'/g
   key.lastIndex = call
@@ -116,6 +119,18 @@ const pagePlayers = new WeakMap<object, string>()
 const readPagePlayerId = (html: string) => html.match(/"PLAYER_JS_URL"\s*:\s*"([^"]+)"/)?.[1]
   ?.replace(/\\\//g, '/')
   .match(/\/s\/player\/([\w-]+)\//)?.[1]
+
+const findPagePlayerId = (html: string, fromIndex: number) => {
+  const marker = html.indexOf('"PLAYER_JS_URL"', Math.max(0, fromIndex))
+  if (marker < 0) return { nextFrom: Math.max(fromIndex, html.length - OVERLAP) }
+  return { playerId: readPagePlayerId(html.slice(marker)), nextFrom: marker }
+}
+
+const scanChallenge = (html: string, fromIndex: number) => {
+  const marker = html.indexOf('window.ytAtN({', Math.max(0, fromIndex))
+  if (marker < 0) return { nextFrom: Math.max(fromIndex, html.length - OVERLAP) }
+  return { challenge: readPageChallenge(html, marker), nextFrom: marker }
+}
 
 /** The id of the player the watch page answering `raw` was rendered with, from its PLAYER_JS_URL; undefined when it names none. */
 export const pagePlayerOf = (raw: object) => pagePlayers.get(raw)
@@ -155,23 +170,36 @@ const readWatchPage = (
     let player: Record<string, unknown> | undefined
     let playerId: string | undefined
     let foundChallenge: PageChallenge | undefined
+    let playerIdFrom = 0
+    let playerFrom = 0
+    let challengeFrom = 0
     for (;;) {
       const chunk = reader ? await reader.read() : { done: true as const }
       html += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true })
       if (!playerId) {
-        playerId = readPagePlayerId(html)
+        const scannedId = findPagePlayerId(html, playerIdFrom)
+        playerIdFrom = scannedId.nextFrom
+        playerId = scannedId.playerId
         if (playerId) onPlayerId?.(playerId)
       }
       if (!player) {
-        player = readPlayerResponse(html)
+        const scannedPlayer = readPlayerResponse(html, playerFrom)
+        playerFrom = scannedPlayer.nextFrom
+        player = scannedPlayer.parsed
         if (player) {
-          playerId ??= readPagePlayerId(html)
+          if (!playerId) {
+            const scannedId = findPagePlayerId(html, playerIdFrom)
+            playerIdFrom = scannedId.nextFrom
+            playerId = scannedId.playerId
+          }
           if (playerId) pagePlayers.set(player, playerId)
           playerResponse.resolve(player)
         }
       }
       if (!foundChallenge) {
-        foundChallenge = readPageChallenge(html)
+        const scannedChallenge = scanChallenge(html, challengeFrom)
+        challengeFrom = scannedChallenge.nextFrom
+        foundChallenge = scannedChallenge.challenge
         if (foundChallenge) challenge.resolve(foundChallenge)
       }
       if (player && foundChallenge) {
@@ -201,14 +229,20 @@ const readChallengeOnlyPage = (
     const decoder = new TextDecoder()
     let html = reader ? '' : await response.text()
     let playerId: string | undefined
+    let playerIdFrom = 0
+    let challengeFrom = 0
     for (;;) {
       const chunk = reader ? await reader.read() : { done: true as const }
       html += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true })
       if (!playerId) {
-        playerId = readPagePlayerId(html)
+        const scannedId = findPagePlayerId(html, playerIdFrom)
+        playerIdFrom = scannedId.nextFrom
+        playerId = scannedId.playerId
         if (playerId) onPlayerId?.(playerId)
       }
-      const page = readPageChallenge(html)
+      const scannedChallenge = scanChallenge(html, challengeFrom)
+      challengeFrom = scannedChallenge.nextFrom
+      const page = scannedChallenge.challenge
       if (page) {
         challenge.resolve(page)
         void reader?.cancel().catch(() => {})

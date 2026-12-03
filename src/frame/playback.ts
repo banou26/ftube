@@ -36,6 +36,10 @@ export type PlaybackEntry = {
   translations: TranslationLanguage[]
   cueSources?: Promise<CaptionSource[]>
   mint(): Promise<string>
+  recoverMint?: () => Promise<void>
+  clearStoredToken?: () => void
+  recoveredMintOn403?: boolean
+  recovering403?: Promise<void>
 
   lastLiveManifest?: string
   liveAnchorMs?: number
@@ -60,12 +64,19 @@ const setSegmentRecovery = (reason: string) => {
 const refusalError = (reason: string) =>
   new Error(`${STREAM_REFUSED} (${reason.replace(/^youtube: /, '')})`)
 
-const handleLiveRefresh = (entry: PlaybackEntry, session: SabrSession, reason: string) => {
-  if (entry.closed || entry.player !== session || entry.refreshing || entry.refused) return
+const handleLiveRefresh = (entry: PlaybackEntry, session: SabrSession, reason: string, status?: number) => {
+  if (entry.closed || entry.player !== session || entry.refreshing || entry.recovering403 || entry.refused) return
   if (session === entry.recovered) {
+    if (status === 403 && !entry.recoveredMintOn403 && entry.recoverMint) {
+      entry.recoveredMintOn403 = true
+      setSegmentRecovery(reason)
+      void start403Recovery(entry, session, entry.recoverMint).catch(() => {})
+      return
+    }
     entry.refused ??= refusalError(reason)
     return
   }
+  if (status === 403) entry.clearStoredToken?.()
   setSegmentRecovery(reason)
   void startRefresh(entry).catch(() => {})
 }
@@ -94,10 +105,13 @@ export const openPlaybackEntry = async (
   const player = source.isLive
     ? createSabrSession(source, maxHeight, undefined, stableVolume, {
         onLiveMedia: () => {
-          if (ref.entry && ref.session && ref.entry.player === ref.session) ref.entry.recovered = undefined
+          if (ref.entry && ref.session && ref.entry.player === ref.session) {
+            ref.entry.recovered = undefined
+            ref.entry.recoveredMintOn403 = false
+          }
         },
-        onLiveRefresh: (reason) => {
-          if (ref.entry && ref.session) handleLiveRefresh(ref.entry, ref.session, reason)
+        onLiveRefresh: (reason, status) => {
+          if (ref.entry && ref.session) handleLiveRefresh(ref.entry, ref.session, reason, status)
         },
       })
     : videoSelection
@@ -118,6 +132,8 @@ export const openPlaybackEntry = async (
     captions: source.isLive ? [] : source.captions,
     translations: source.isLive ? [] : source.translations,
     mint: () => source.mint(),
+    recoverMint: () => source.recoverMint(),
+    clearStoredToken: () => source.clearStoredToken?.(),
   }
   ref.entry = entry
   ref.session = player
@@ -167,22 +183,27 @@ const refreshSession = async (entry: PlaybackEntry): Promise<boolean> => {
   const nextRef: { session?: SabrSession } = {}
   let nextDelivered = false
   let nextRefusedReason: string | undefined
+  let nextRefusedStatus: number | undefined
   let settleHandoff: (() => void) | undefined
   const liveCallbacks: LiveSessionCallbacks | undefined = source.isLive
     ? {
         onLiveMedia: () => {
           nextDelivered = true
           settleHandoff?.()
-          if (nextRef.session && entry.player === nextRef.session) entry.recovered = undefined
+          if (nextRef.session && entry.player === nextRef.session) {
+            entry.recovered = undefined
+            entry.recoveredMintOn403 = false
+          }
         },
-        onLiveRefresh: (reason) => {
+        onLiveRefresh: (reason, status) => {
           if (!nextRef.session || entry.closed) return
           if (entry.player !== nextRef.session) {
             nextRefusedReason = reason
+            nextRefusedStatus = status
             settleHandoff?.()
             return
           }
-          handleLiveRefresh(entry, nextRef.session, reason)
+          handleLiveRefresh(entry, nextRef.session, reason, status)
         },
       }
     : undefined
@@ -228,6 +249,15 @@ const refreshSession = async (entry: PlaybackEntry): Promise<boolean> => {
     }
     if (nextRefusedReason !== undefined && next.liveSegments.length === 0) {
       next.close()
+      if (nextRefusedStatus === 403 && !entry.recoveredMintOn403 && entry.recoverMint) {
+        entry.recoveredMintOn403 = true
+        setSegmentRecovery(nextRefusedReason)
+        entry.recoverMint = () => source.recoverMint()
+        entry.clearStoredToken = () => source.clearStoredToken?.()
+        await entry.recoverMint()
+        if (entry.closed) throw new Error('youtube: playback session closed during refresh')
+        return refreshSession(entry)
+      }
       entry.refused ??= refusalError(nextRefusedReason)
       throw entry.refused
     }
@@ -239,6 +269,8 @@ const refreshSession = async (entry: PlaybackEntry): Promise<boolean> => {
     entry.translations = source.translations
   }
   entry.mint = () => source.mint()
+  entry.recoverMint = () => source.recoverMint()
+  entry.clearStoredToken = () => source.clearStoredToken?.()
   return nextDelivered
 }
 
@@ -262,6 +294,18 @@ const startRefresh = (entry: PlaybackEntry) =>
  * few seconds as well. A refresh that itself fails counts the same, so a playback reads at most one more watch page
  * per stretch of delivered media.
  */
+const start403Recovery = (entry: PlaybackEntry, player: SabrSession, recoverMint: () => Promise<void>) =>
+  entry.recovering403 ??= (async () => {
+    try {
+      await recoverMint()
+      if (!entry.closed && entry.player === player) {
+        await startRefresh(entry)
+      }
+    } finally {
+      entry.recovering403 = undefined
+    }
+  })()
+
 export const requestPlaybackSegment = (
   entry: PlaybackEntry,
   request: SegmentRequest,
@@ -309,7 +353,10 @@ export const requestPlaybackSegment = (
     try {
       const segment = await player.requestSegment(request, fanOutProgress, controller.signal)
       assertActive()
-      if (request.kind === 'media') entry.recovered = undefined
+      if (request.kind === 'media') {
+        entry.recovered = undefined
+        entry.recoveredMintOn403 = false
+      }
       return segment
     } catch (error) {
       assertActive()
@@ -317,9 +364,22 @@ export const requestPlaybackSegment = (
       if (entry.player !== player) return attempt()
       if (!isSabrSessionRefreshError(error)) throw error
       if (player === entry.recovered) {
+        const recoverMint = entry.recoverMint
+        if (error.status === 403 && recoverMint && (!entry.recoveredMintOn403 || entry.recovering403)) {
+          entry.recoveredMintOn403 = true
+          setSegmentRecovery(error.message)
+          fanOutProgress('token-reset')
+          await start403Recovery(entry, player, recoverMint).catch((failure: unknown) => {
+            assertActive()
+            throw failure
+          })
+          assertActive()
+          return attempt()
+        }
         entry.refused ??= refusalError(error.message)
         throw entry.refused
       }
+      if (error.status === 403) entry.clearStoredToken?.()
       setSegmentRecovery(error.message)
       fanOutProgress('session-refresh')
       // refresh only if the player that failed is still current, or a stale failure disposes a fresh session

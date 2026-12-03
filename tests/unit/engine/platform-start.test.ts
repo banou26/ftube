@@ -178,4 +178,109 @@ describe('starting the platform', () => {
     expect(extensionFetch).toHaveBeenCalledTimes(1)
     port.close()
   })
+
+  it('starts immediately when the extension is exposed and connects relayWorker once the broker loads', async () => {
+    isExtensionExposed.mockReturnValue(true)
+    relayWorker.mockResolvedValue(undefined)
+    extensionFetch.mockResolvedValueOnce(new Response('ext-ok', { status: 200 }))
+    let triggerBrokerLoad!: () => void
+    vi.stubGlobal('document', {
+      createElement: () => {
+        const listeners = new Map<string, () => void>()
+        return { addEventListener: (type: string, listener: () => void) => listeners.set(type, listener), listeners }
+      },
+      body: {
+        appendChild: (element: { listeners: Map<string, () => void> }) => {
+          triggerBrokerLoad = () => element.listeners.get('load')?.()
+        },
+      },
+    })
+
+    const { startPlatform } = await import('../../../src/engine/platform')
+    const platform = await startPlatform()
+    expect(relayWorker).not.toHaveBeenCalled()
+
+    const port = platform.openExtFetchPort()
+    const reply = await new Promise<{ response?: { status: number, body: ReadableStream<Uint8Array> | null } | null }>((resolve) => {
+      port.addEventListener('message', (event: MessageEvent) => resolve(event.data), { once: true })
+      port.start()
+      port.postMessage({ type: 'fetch', id: 1, url: 'https://www.youtube.com/watch?v=1', options: { method: 'GET' } })
+    })
+    expect(reply.response?.status).toBe(200)
+    expect(await new Response(reply.response?.body).text()).toBe('ext-ok')
+    port.close()
+
+    triggerBrokerLoad()
+    await vi.waitFor(() => expect(relayWorker).toHaveBeenCalledTimes(1))
+  })
+
+  it('skips delayed relayWorker registration if pagehide aborts before the broker finishes loading', async () => {
+    isExtensionExposed.mockReturnValue(true)
+    relayWorker.mockResolvedValue(undefined)
+    let triggerBrokerLoad!: () => void
+    vi.stubGlobal('document', {
+      createElement: () => {
+        const listeners = new Map<string, () => void>()
+        return { addEventListener: (type: string, listener: () => void) => listeners.set(type, listener), listeners }
+      },
+      body: {
+        appendChild: (element: { listeners: Map<string, () => void> }) => {
+          triggerBrokerLoad = () => element.listeners.get('load')?.()
+        },
+      },
+    })
+    const pageListeners = new Map<string, Set<(event: { persisted?: boolean }) => void>>()
+    vi.stubGlobal('window', {
+      addEventListener: (type: string, listener: (event: { persisted?: boolean }) => void) => {
+        const set = pageListeners.get(type) ?? new Set()
+        set.add(listener)
+        pageListeners.set(type, set)
+      },
+      removeEventListener: (type: string, listener: (event: { persisted?: boolean }) => void) => {
+        pageListeners.get(type)?.delete(listener)
+      },
+    })
+
+    const { startPlatform } = await import('../../../src/engine/platform')
+    await startPlatform()
+    for (const listener of Array.from(pageListeners.get('pagehide') ?? [])) listener({ persisted: false })
+    triggerBrokerLoad()
+    await Promise.resolve()
+    expect(relayWorker).not.toHaveBeenCalled()
+  })
+
+  it('waits for relayReady on tunnel fallback and surfaces broker load failures cleanly', async () => {
+    isExtensionExposed.mockReturnValue(true)
+    relayWorker.mockResolvedValue(undefined)
+    extensionFetch.mockRejectedValueOnce(new Error('ext failed'))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    let failBrokerLoad!: () => void
+    vi.stubGlobal('document', {
+      createElement: () => {
+        const listeners = new Map<string, () => void>()
+        return { addEventListener: (type: string, listener: () => void) => listeners.set(type, listener), listeners }
+      },
+      body: {
+        appendChild: (element: { listeners: Map<string, () => void> }) => {
+          failBrokerLoad = () => element.listeners.get('error')?.()
+        },
+      },
+    })
+
+    const { startPlatform } = await import('../../../src/engine/platform')
+    const platform = await startPlatform()
+    const port = platform.openExtFetchPort()
+    const replyPromise = new Promise<{ response?: unknown, error?: string }>((resolve) => {
+      port.addEventListener('message', (event: MessageEvent) => resolve(event.data), { once: true })
+      port.start()
+      port.postMessage({ type: 'fetch', id: 1, url: 'https://www.youtube.com/watch?v=1', options: { method: 'GET' } })
+    })
+
+    failBrokerLoad()
+    const reply = await replyPromise
+    expect(reply.response).toBeUndefined()
+    expect(reply.error).toContain('broker failed to load')
+    port.close()
+    warn.mockRestore()
+  })
 })

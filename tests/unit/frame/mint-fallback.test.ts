@@ -572,4 +572,18 @@ describe('the interpreter cache', () => {
     await recoverPoTokenSession()
     expect(egress.egressFetch.mock.calls.map(([url]) => endpoint(url as string))).toEqual(['interpreter', 'GenerateIT', 'GenerateIT'])
   })
+
+  it('clearStoredToken removes only the named identifier while preserving other cached tokens', async () => {
+    installRealm()
+    const { clearStoredToken, mintPoToken } = await import('../../../src/frame/botguard')
+    agent = await sessionAgent()
+    await readWatchPage()
+    expect(await mintPoToken('video-1')).toBe('token-of-1')
+    expect(await mintPoToken('video-2')).toBe('token-of-1')
+
+    clearStoredToken('video-1')
+    const stored = JSON.parse(localStorage.getItem('www.youtube.com@yt-client:po-tokens') ?? '{}') as Record<string, unknown>
+    expect(stored['video-1']).toBeUndefined()
+    expect(stored['video-2']).toBeDefined()
+  })
 })

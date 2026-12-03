@@ -2,6 +2,7 @@
    the startup timings, and the number this is here to protect is the FIRST one. */
 
 const marked = new Set<string>()
+const listeners = new Map<Milestone, Set<() => void>>()
 
 /** Every startup milestone worth a budget, in the order they can happen. */
 export type Milestone =
@@ -18,6 +19,29 @@ export const markStartup = (milestone: Milestone) => {
   try {
     performance.mark(`yt:${milestone}`)
   } catch {
+  }
+  const waiting = listeners.get(milestone)
+  if (!waiting) return
+  listeners.delete(milestone)
+  for (const listener of waiting) {
+    try {
+      listener()
+    } catch {
+    }
+  }
+}
+
+/** Runs `listener` once `milestone` is reached (or immediately if it already fired). */
+export const onStartupMilestone = (milestone: Milestone, listener: () => void): (() => void) => {
+  if (marked.has(milestone)) {
+    listener()
+    return () => {}
+  }
+  const waiting = listeners.get(milestone) ?? new Set()
+  waiting.add(listener)
+  listeners.set(milestone, waiting)
+  return () => {
+    waiting.delete(listener)
   }
 }
 

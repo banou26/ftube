@@ -297,4 +297,42 @@ describe('reading a watch page', () => {
     const { fetchPlayerResponse } = await import('../../../src/frame/watch-page')
     expect(await fetchPlayerResponse('video-1')).toEqual({ videoDetails: { videoId: 'video-1', title: 'a {brace} and a "quote"' } })
   })
+
+  it('finds markers split across every possible chunk boundary inside incremental markers', async () => {
+    const page = watchPage({ playerJsUrl: '/s/player/f1e2d3c4/player_ias.vflset/en_US/base.js' })
+    const checks: Array<[string, number]> = [
+      ['"PLAYER_JS_URL"', page.indexOf('"PLAYER_JS_URL"')],
+      ['var ytInitialPlayerResponse = {', page.indexOf('var ytInitialPlayerResponse = {')],
+      ['window.ytAtN({', page.indexOf('window.ytAtN({')],
+    ]
+    for (const [marker, start] of checks) {
+      for (let offset = 1; offset < marker.length; offset += 1) {
+        vi.resetModules()
+        const splitAt = start + offset
+        vi.stubGlobal('fetch', async () => streamed([page.slice(0, splitAt), page.slice(splitAt)]))
+        const seen: string[] = []
+        const { fetchPlayerResponse, takePageChallenge } = await import('../../../src/frame/watch-page')
+        expect(await fetchPlayerResponse('video-1', undefined, undefined, (id) => seen.push(id))).toEqual({
+          videoDetails: { videoId: 'video-1', title: 'a {brace} and a "quote"' },
+        })
+        expect(seen).toEqual(['f1e2d3c4'])
+        expect(await takePageChallenge()).toEqual({
+          ...CHALLENGE,
+          config: { ...CHALLENGE.config, PLAYER_JS_URL: '/s/player/f1e2d3c4/player_ias.vflset/en_US/base.js' },
+        })
+      }
+    }
+  })
+
+  it('skips an incomplete non-JSON ytInitialPlayerResponse block followed by the real block in a later chunk', async () => {
+    const realPage = watchPage()
+    const prMarker = 'var ytInitialPlayerResponse = '
+    const [head, tail] = realPage.split(prMarker) as [string, string]
+    const splitFake = `${head}var ytInitialPlayerResponse = {broken js block;`
+    const rest = `still broken}${tail.slice(0, 10)}`
+    const finalChunk = `${prMarker}${tail}`
+    vi.stubGlobal('fetch', async () => streamed([splitFake, rest, finalChunk]))
+    const { fetchPlayerResponse } = await import('../../../src/frame/watch-page')
+    expect(await fetchPlayerResponse('video-1')).toEqual({ videoDetails: { videoId: 'video-1', title: 'a {brace} and a "quote"' } })
+  })
 })

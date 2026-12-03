@@ -519,6 +519,7 @@ export const startShakaPlayback = async ({
         rebufferingGoal: 0,
         bufferBehind: 30,
         segmentPrefetchLimit: 0,
+        inaccurateManifestTolerance: 0,
         ignoreTextStreamFailures: true,
         retryParameters: {
           maxAttempts: 3,
@@ -604,6 +605,7 @@ export const startShakaPlayback = async ({
           bufferingGoal: 10,
           rebufferingGoal: 0.5,
           bufferBehind: 30,
+          inaccurateManifestTolerance: 2,
           gapDetectionThreshold: 0.3,
           gapPadding: 0.1,
           stallEnabled: true,
