@@ -395,4 +395,34 @@ describe('ambient customization options', () => {
 
     expect(computeAmbientBakedCanvas(0, Number.NaN, around.filterSpec, 10)).toMatchObject({ width: 1, height: 1 })
   })
+
+  it('draws a single seam pass when seamlessPasses is 1 for baked canvases vs 4 passes by default', () => {
+    const createSpyCtx = () => {
+      let drawCalls = 0
+      const ctx: AmbientDrawContext = {
+        clearRect: () => {},
+        drawImage: () => { drawCalls += 1 },
+        save: () => {},
+        restore: () => {},
+        translate: () => {},
+        scale: () => {},
+      }
+      return { ctx, draws: () => drawCalls }
+    }
+
+    const baked = createSpyCtx()
+    drawAmbientFrame(baked.ctx, {} as CanvasImageSource, 64, 36, 64, 36, { x: 10, y: 0, width: 44, height: 36 }, undefined, 'edge', undefined, true, 1)
+    expect(baked.draws()).toBe(3)
+
+    const css = createSpyCtx()
+    drawAmbientFrame(css.ctx, {} as CanvasImageSource, 64, 36, 64, 36, { x: 10, y: 0, width: 44, height: 36 }, undefined, 'edge', undefined, true)
+    expect(css.draws()).toBe(12)
+
+    const bakedInset = createSpyCtx()
+    drawAmbientFrame(bakedInset.ctx, {} as CanvasImageSource, 64, 36, 64, 36, { x: 10, y: 6, width: 44, height: 24 }, undefined, 'edge', undefined, true, 1)
+    const cssInset = createSpyCtx()
+    drawAmbientFrame(cssInset.ctx, {} as CanvasImageSource, 64, 36, 64, 36, { x: 10, y: 6, width: 44, height: 24 }, undefined, 'edge', undefined, true)
+    expect(bakedInset.draws()).toBe(9)
+    expect(cssInset.draws()).toBe(36)
+  })
 })

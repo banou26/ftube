@@ -63,7 +63,7 @@ const enginePage = (label: string): EnginePage => {
   return page
 }
 
-const startHost = (attachOutcome?: () => Promise<never>) => {
+const startHost = (attachOutcome?: () => Promise<never>, options?: { lazy?: boolean }) => {
   const pages: EnginePage[] = []
   const published: [string, string][] = []
   const host = createAgentHost({
@@ -75,6 +75,7 @@ const startHost = (attachOutcome?: () => Promise<never>) => {
     },
     source: async () => AGENT_SOURCE,
     publish: (name, value) => { published.push([name, value]) },
+    lazy: options?.lazy,
   })
   return { host, pages, published }
 }
@@ -379,5 +380,25 @@ describe('the engine page heartbeat', () => {
     const next = bridgeOf(host)
     await expect(next.call('create', CHALLENGE)).rejects.toThrow(AGENT_UNAVAILABLE)
     expect(pages).toHaveLength(1)
+  })
+
+  it('defers attaching when lazy until warm() or the first bridged call', async () => {
+    const warmed = startHost(undefined, { lazy: true })
+    const warmedBridge = bridgeOf(warmed.host)
+    await turn()
+    expect(warmed.pages).toHaveLength(0)
+
+    warmed.host.warm()
+    await turn()
+    expect(warmed.pages).toHaveLength(1)
+    expect((await mintThrough(warmedBridge, 'video-warm')).token).toBe(mintedBy('page-1', 'video-warm'))
+
+    const onCall = startHost(undefined, { lazy: true })
+    const callBridge = bridgeOf(onCall.host)
+    await turn()
+    expect(onCall.pages).toHaveLength(0)
+
+    expect((await mintThrough(callBridge, 'video-call')).token).toBe(mintedBy('page-1', 'video-call'))
+    expect(onCall.pages).toHaveLength(1)
   })
 })

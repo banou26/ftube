@@ -21,4 +21,20 @@ describe('startup milestones', () => {
     onStartupMilestone('first-frame', immediateListener)
     expect(immediateListener).toHaveBeenCalledTimes(1)
   })
+
+  it('supports feed-ready milestone before and after marking', async () => {
+    vi.resetModules()
+    const { markStartup, onStartupMilestone, startupTiming } = await import('../../src/perf')
+    const waiting = vi.fn()
+    onStartupMilestone('feed-ready', waiting)
+    expect(waiting).not.toHaveBeenCalled()
+
+    markStartup('feed-ready')
+    expect(waiting).toHaveBeenCalledTimes(1)
+    expect(startupTiming('feed-ready')).toBeTypeOf('number')
+
+    const immediate = vi.fn()
+    onStartupMilestone('feed-ready', immediate)
+    expect(immediate).toHaveBeenCalledTimes(1)
+  })
 })

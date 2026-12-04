@@ -19,6 +19,7 @@ import { VideoGrid } from '../components/video-grid'
 import { EMPTY_PAGES_LIMIT, matchesBlockedKeywords, matchesFeedViewFilter, trailingEmptyPages } from '../feeds/filter'
 import { useFeedViewSettings } from '../feeds/settings'
 import { gql } from '../generated'
+import { markStartup } from '../perf'
 import { useSetting } from '../settings'
 import { homeFeedPages } from './home-feed'
 
@@ -336,6 +337,10 @@ const HomePage = () => {
   const hasFeedContent = items.length > 0 || visibleShorts.length > 0
   const showDisplayControls = hasFeedContent || chips.length > 0
   const empty = !fetching && !error && visibleItems.length === 0 && (stalled || !cursor)
+
+  useEffect(() => {
+    if (!fetching && (page !== undefined || Boolean(error))) markStartup('feed-ready')
+  }, [fetching, page, error])
 
   useEffect(() => {
     if (!showDisplayControls && panelOpen) setPanelOpen(false)

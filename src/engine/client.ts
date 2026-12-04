@@ -121,14 +121,18 @@ const invalidateEngine = (generation: number, error: Error) => {
  * Starts the in-process engine once per generation (`__yt_engine__/local.ts`), retrying transient chunk load drops on
  * `online` or an exponential backoff timer so initial playback never gets stranded by a brief network hiccup.
  */
-export const startEngine = () => {
-  if (engine) return engine
+export const startEngine = (options?: { deferAgent?: boolean }) => {
+  const deferAgent = Boolean(options?.deferAgent)
+  if (engine) {
+    if (!deferAgent) startAgentHost({ lazy: false })
+    return engine
+  }
   const generation = ++engineGeneration
   engine = new Promise<FrameApi>((resolve, reject) => {
     engineReject = reject
     const platformReady = startPlatform()
     platformReady.catch(() => {})
-    const agentHost = startAgentHost()
+    const agentHost = startAgentHost({ lazy: deferAgent })
     const direct = stepEnabled('direct')
 
     let retryCount = 0

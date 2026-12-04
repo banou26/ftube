@@ -12,6 +12,7 @@ import { client } from './graphql'
 import { startGroupSync } from './groups/sync-live'
 import { markStartup, onStartupMilestone } from './perf'
 import { startEngine } from './engine/client'
+import { warmAgentHost } from './engine/agent-host'
 import { readLastPlayer } from './engine/last-player'
 import { armEarlyPlayerPrefetch, armEarlyWatchPrefetch } from './engine/platform'
 import { cleanUpScramjet } from './engine/scramjet-cleanup'
@@ -264,6 +265,12 @@ document.body.appendChild(root)
 const isPlayerBootRoute = bootPath.startsWith('/watch')
   || bootPath.startsWith('/shorts/')
   || (bootPath === '/shorts' && !getSettings().hideShorts)
+const isHomeBootRoute = !bootEmbed && bootPath === '/'
+const isBrowseBootRoute = !bootEmbed
+  && !isPlayerBootRoute
+  && bootPath !== '/privacy'
+  && bootPath !== '/settings'
+  && bootPath !== '/shorts'
 if (
   isPlayerBootRoute
   || (bootEmbed && bootEmbedConfig?.videoId && (bootEmbedConfig.autoplay || bootEmbedConfig.chromeless))
@@ -286,8 +293,34 @@ if (bootVideoId && !readSignedIn()) {
     armEarlyWatchPrefetch(bootVideoId)
   }
 }
-void startEngine().then(
+
+let readySource: Awaited<ReturnType<typeof startEngine>> | undefined
+let postBrowseWarmTriggered = false
+
+const scheduleIdle = (run: () => void, timeoutMs = 1_500) => {
+  if (typeof globalThis.requestIdleCallback === 'function') {
+    globalThis.requestIdleCallback(run, { timeout: timeoutMs })
+  } else {
+    setTimeout(run, timeoutMs)
+  }
+}
+
+const triggerBrowsePostFeedWarm = () => {
+  if (postBrowseWarmTriggered) return
+  postBrowseWarmTriggered = true
+  warmAgentHost()
+  void readySource?.warmPlayback().catch(() => {})
+  registerAppShellWorker()
+  warmLazyCode(lazyCodeList())
+  scheduleIdle(() => {
+    void cleanUpScramjet()
+    void warmShaka().catch(() => {})
+  }, 1_000)
+}
+
+void startEngine({ deferAgent: isBrowseBootRoute }).then(
   (source) => {
+    readySource = source
     setSource(source)
     markStartup('engine-ready')
     document.documentElement.dataset.engine = 'ready'
@@ -311,13 +344,12 @@ void startEngine().then(
     }
     const browsePage = !isEmbedPath(path) && !path.startsWith('/watch') && !path.startsWith('/shorts') && path !== '/privacy' && path !== '/settings'
     if (browsePage) {
-      void source.warmPlayback().catch(() => {})
+      if (postBrowseWarmTriggered) void source.warmPlayback().catch(() => {})
+      return
     }
-    const whenIdle = globalThis.requestIdleCallback ?? ((run: () => void) => setTimeout(run, 1_000))
-    whenIdle(() => {
+    scheduleIdle(() => {
       void cleanUpScramjet()
-      if (browsePage) void warmShaka().catch(() => {})
-    })
+    }, 1_000)
   },
   (error) => {
     document.documentElement.dataset.engine = 'error'
@@ -379,8 +411,28 @@ if (!bootEmbed) {
     }
     const fallbackTimer = setTimeout(startWarm, 4_000)
     unsubscribe = onStartupMilestone('first-frame', () => setTimeout(startWarm, 0))
+  } else if (isHomeBootRoute) {
+    let unsubscribe = () => {}
+    const startWarm = () => {
+      clearTimeout(fallbackTimer)
+      unsubscribe()
+      triggerBrowsePostFeedWarm()
+    }
+    const fallbackTimer = setTimeout(startWarm, 3_500)
+    unsubscribe = onStartupMilestone('feed-ready', () => setTimeout(startWarm, 0))
+  } else if (isBrowseBootRoute) {
+    let fired = false
+    const startWarm = () => {
+      if (fired) return
+      fired = true
+      clearTimeout(fallbackTimer)
+      triggerBrowsePostFeedWarm()
+    }
+    const fallbackTimer = setTimeout(startWarm, 1_500)
+    scheduleIdle(startWarm, 1_500)
   } else {
     setTimeout(() => {
+      warmAgentHost()
       registerAppShellWorker()
       warmLazyCode(lazyCodeList())
     }, 0)

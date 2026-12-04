@@ -29,6 +29,19 @@ const instrument = () => {
     draws.set(this.canvas, (draws.get(this.canvas) ?? 0) + 1)
     return drawImage.apply(this, args)
   } as typeof CanvasRenderingContext2D.prototype.drawImage
+  const createImageBitmapOrig = window.createImageBitmap?.bind(window)
+  if (createImageBitmapOrig) {
+    window.createImageBitmap = function (source: ImageBitmapSource, ...args: unknown[]) {
+      const promise = createImageBitmapOrig(source, ...(args as []))
+      if (source instanceof HTMLVideoElement) {
+        return promise.then((bitmap) => {
+          cost.videoDraws += 1
+          return bitmap
+        })
+      }
+      return promise
+    } as typeof window.createImageBitmap
+  }
   const getContext = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'getContext')!.value as (this: HTMLCanvasElement, ...args: unknown[]) => unknown
   const seen = new WeakSet<HTMLCanvasElement>()
   HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: unknown[]) {

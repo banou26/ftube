@@ -56,6 +56,10 @@ export const AMBIENT_BAKED_BLUR_PX = 4
 export const AMBIENT_BARS_FILTER_DEFAULT: AmbientFilter = { blurRem: 3.8, saturate: 1.55, brightness: 0.92 }
 export const AMBIENT_BARS_FILTER_VIVID: AmbientFilter = { blurRem: 3.8, saturate: 2.1, brightness: 1.02 }
 
+/** Minimum interval between `getImageData` readbacks during settled vs active playback (ms). */
+const AMBIENT_READBACK_SETTLED_MS = 200
+const AMBIENT_READBACK_ACTIVE_MS = 300
+
 const BLACK_THRESHOLD = 28
 const SIGNAL_THRESHOLD = 36
 const MAX_CROP_FRACTION = 0.2
@@ -597,6 +601,7 @@ export const drawAmbientFrame = (
   fillMode: AmbientFillMode,
   averageColor: string | undefined,
   clear = true,
+  seamlessPasses?: number,
 ) => {
   if (fillMode === 'average' && averageColor && ctx.fillRect) {
     if (clear) ctx.clearRect(0, 0, canvasWidth, canvasHeight)
@@ -619,8 +624,8 @@ export const drawAmbientFrame = (
   // WebKit antialiases the fractional edges where the mirrored strips meet the picture, and those half covered pixels
   // showed through the blur as a dark seam around the video once the glow stopped repainting the same frame dozens of
   // times a second (WebKit 26.5, 2026-12-01): 70% opaque where four pieces meet. Four passes leave them over 99%
-  // opaque, in the colors repainting gave them.
-  const passes = clear ? 4 : 1
+  // opaque, in the colors repainting gave them; baked canvases blur the buffer via ctx.filter so one pass suffices.
+  const passes = seamlessPasses ?? (clear ? 4 : 1)
   for (let pass = 0; pass < passes; pass += 1) {
     drawEdgeMatchedFrame(ctx, source, sourceWidth, sourceHeight, canvasWidth, canvasHeight, videoRect, crop, false)
   }
@@ -696,6 +701,7 @@ type VideoSampler = {
   hasAverageColor: () => boolean
   sample: (instant: boolean) => void
   drawTarget: (target: CanvasTarget, instant: boolean, alpha: number) => void
+  redrawOnScroll: (target: CanvasTarget) => void
   revive: (target: CanvasTarget, change: () => void) => void
   destroy: () => void
 }
@@ -707,7 +713,7 @@ const rootRemPx = () => {
   return Number.isFinite(size) && size > 0 ? size : 16
 }
 
-const measureTarget = (video: HTMLVideoElement, target: CanvasTarget) => {
+const measureTarget = (video: HTMLVideoElement, target: CanvasTarget, resizeBaked = true) => {
   const { canvas, source } = target
   const cRect = canvas.getBoundingClientRect()
   const vRect = video.getBoundingClientRect()
@@ -735,7 +741,7 @@ const measureTarget = (video: HTMLVideoElement, target: CanvasTarget) => {
     && vRect.top + contained.y + contained.height >= box.bottom - 1,
   )
 
-  if (source === canvas) return
+  if (source === canvas || !resizeBaked) return
   const baked = computeAmbientBakedCanvas(cRect.width, cRect.height, target.filter, rootRemPx())
   if (canvas.width !== baked.width) canvas.width = baked.width
   if (canvas.height !== baked.height) canvas.height = baked.height
@@ -789,8 +795,12 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
   let vfcId = 0
   let easeId = 0
   let lastSampled = Number.NEGATIVE_INFINITY
+  let lastReadbackAt = Number.NEGATIVE_INFINITY
   let lastFrameKey: number | undefined
   let lastPainted = 0
+  let sampleSeq = 0
+  let captureInFlight = false
+  let destroyed = false
   // An upper bound, in 8-bit levels, on how far the painted glow still is from the newest sample.
   let pendingLevels = 0
 
@@ -819,11 +829,12 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
     const previousAlpha = ctx.globalAlpha
     ctx.globalAlpha = snap ? 1 : alpha
     const { width, height } = target.source
+    const seamlessPasses = target.source !== target.canvas ? 1 : undefined
     if (target.kind === 'glow') {
       const sourceCrop = glowUsesCroppedGrid ? undefined : lastCrop
-      drawAmbientFrame(ctx, glowCanvas, AMBIENT_GLOW_GRID_WIDTH, AMBIENT_GLOW_GRID_HEIGHT, width, height, rect, sourceCrop, target.fillMode, lastAverageColor, snap)
+      drawAmbientFrame(ctx, glowCanvas, AMBIENT_GLOW_GRID_WIDTH, AMBIENT_GLOW_GRID_HEIGHT, width, height, rect, sourceCrop, target.fillMode, lastAverageColor, snap, seamlessPasses)
     } else {
-      drawAmbientFrame(ctx, scratch, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT, width, height, rect, lastCrop, target.fillMode, lastAverageColor, snap)
+      drawAmbientFrame(ctx, scratch, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT, width, height, rect, lastCrop, target.fillMode, lastAverageColor, snap, seamlessPasses)
     }
     ctx.globalAlpha = previousAlpha
     target.seeded = true
@@ -839,19 +850,21 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
     pendingLevels = alpha >= 1 ? 0 : pendingLevels * (1 - alpha)
   }
 
-  const sample = (instant: boolean, now = performance.now()) => {
-    if (!scratchCtx || video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) return
-    if (!instant && !anyLive()) return
-    try {
-      scratchCtx.drawImage(video, 0, 0, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT)
-      let crop: AmbientCrop = { x: 0, y: 0, w: AMBIENT_SAMPLE_WIDTH, h: AMBIENT_SAMPLE_HEIGHT }
-      let averageColor: string | undefined
-      let downsampled = false
-      let delta = 255
+  const processScratchFrame = (instant: boolean, now: number) => {
+    let crop = lastCrop
+    let averageColor = lastAverageColor
+    let downsampled = false
+    let delta = 0
+    const needsAverage = [...targets].some(target => target.fillMode === 'average')
+    const readbackInterval = pendingLevels < AMBIENT_SETTLED_LEVELS ? AMBIENT_READBACK_SETTLED_MS : AMBIENT_READBACK_ACTIVE_MS
+    const shouldReadback = !hasSample || instant || needsAverage || (now - lastReadbackAt >= readbackInterval)
+    if (shouldReadback) {
+      lastReadbackAt = now
+      delta = 255
       try {
-        const data = scratchCtx.getImageData(0, 0, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT).data
+        const data = scratchCtx!.getImageData(0, 0, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT).data
         crop = detectSymmetricBarCrop(data, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT)
-        if ([...targets].some(target => target.fillMode === 'average')) {
+        if (needsAverage) {
           averageColor = computeAverageFrameColor(data, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT, crop)
         }
         if (glowCtx && glowImageData) {
@@ -865,27 +878,77 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
       } catch {
         // Cross-origin readback blocked; fall back to low-res canvas draw below.
       }
-      if (!downsampled && glowCtx) {
-        glowCtx.clearRect(0, 0, AMBIENT_GLOW_GRID_WIDTH, AMBIENT_GLOW_GRID_HEIGHT)
-        glowCtx.drawImage(scratch, 0, 0, AMBIENT_GLOW_GRID_WIDTH, AMBIENT_GLOW_GRID_HEIGHT)
-      }
-      glowUsesCroppedGrid = downsampled
-      lastCrop = crop
-      lastAverageColor = averageColor
-      hasSample = true
-      lastSampled = now
-      if (instant) {
-        paintTargets(true, now)
-        return
-      }
-      // A settled glow starts easing as if one paint interval had passed, rather than snapping after a long idle.
-      if (pendingLevels < AMBIENT_SETTLED_LEVELS) lastPainted = Math.max(lastPainted, now - paintInterval())
-      pendingLevels = Math.min(255, pendingLevels + delta)
-      if (pendingLevels >= AMBIENT_SETTLED_LEVELS) paintTargets(false, now)
-      scheduleEase()
-    } catch {
-      // Ignore transient frame-read errors before the first decoded frame.
     }
+    if (!downsampled && glowCtx) {
+      glowCtx.clearRect(0, 0, AMBIENT_GLOW_GRID_WIDTH, AMBIENT_GLOW_GRID_HEIGHT)
+      glowCtx.drawImage(scratch, crop.x, crop.y, crop.w, crop.h, 0, 0, AMBIENT_GLOW_GRID_WIDTH, AMBIENT_GLOW_GRID_HEIGHT)
+      downsampled = true
+    }
+    glowUsesCroppedGrid = downsampled
+    lastCrop = crop
+    lastAverageColor = averageColor
+    hasSample = true
+    lastSampled = now
+    if (instant) {
+      paintTargets(true, now)
+      return
+    }
+    if (!shouldReadback && pendingLevels >= AMBIENT_SETTLED_LEVELS) {
+      pendingLevels = Math.max(pendingLevels, AMBIENT_SETTLED_LEVELS * 4)
+    }
+    // A settled glow starts easing as if one paint interval had passed, rather than snapping after a long idle.
+    if (delta > 0 && pendingLevels < AMBIENT_SETTLED_LEVELS) lastPainted = Math.max(lastPainted, now - paintInterval())
+    if (delta > 0) pendingLevels = Math.min(255, pendingLevels + delta)
+    if (pendingLevels >= AMBIENT_SETTLED_LEVELS) paintTargets(false, now)
+    scheduleEase()
+  }
+
+  const sample = (instant: boolean, now = performance.now()) => {
+    if (destroyed || !scratchCtx || video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) return
+    if (!instant && !anyLive()) return
+    const drawSync = () => {
+      sampleSeq += 1
+      scratchCtx.drawImage(video, 0, 0, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT)
+      processScratchFrame(instant, now)
+    }
+    if (instant || typeof createImageBitmap !== 'function') {
+      try {
+        drawSync()
+      } catch {
+        // Ignore transient frame-read errors before the first decoded frame.
+      }
+      return
+    }
+    if (captureInFlight) return
+    captureInFlight = true
+    lastSampled = now
+    const seq = ++sampleSeq
+    void createImageBitmap(video, {
+      resizeWidth: AMBIENT_SAMPLE_WIDTH,
+      resizeHeight: AMBIENT_SAMPLE_HEIGHT,
+      resizeQuality: 'low',
+    })
+      .then((bitmap) => {
+        captureInFlight = false
+        try {
+          if (destroyed || seq !== sampleSeq) return
+          if (!anyLive() || video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) return
+          scratchCtx.clearRect(0, 0, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT)
+          scratchCtx.drawImage(bitmap, 0, 0, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT)
+          processScratchFrame(false, performance.now())
+        } finally {
+          bitmap.close()
+        }
+      })
+      .catch(() => {
+        captureInFlight = false
+        if (destroyed || seq !== sampleSeq) return
+        try {
+          drawSync()
+        } catch {
+          // Ignore transient frame-read errors before the first decoded frame.
+        }
+      })
   }
 
   const cancelLoop = () => {
@@ -976,6 +1039,20 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
     else if (target.visible) sample(true)
   }
 
+  const redrawOnScroll = (target: CanvasTarget) => {
+    if (!hasSample || !target.visible) return
+    const prevKey = target.measuredKey
+    const prevSeeded = target.seeded
+    const needsBakeResize = target.source !== target.canvas && target.canvas.dataset.ambientBakedFilter === undefined
+    measureTarget(video, target, needsBakeResize)
+    if (!isLive(target)) {
+      target.seeded = false
+      return
+    }
+    if (prevSeeded && prevKey === target.measuredKey) return
+    drawTarget(target, true, 1)
+  }
+
   video.addEventListener('loadedmetadata', syncPlayback)
   video.addEventListener('loadeddata', syncPlayback)
   video.addEventListener('resize', onResize)
@@ -992,8 +1069,10 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
     hasAverageColor: () => lastAverageColor !== undefined,
     sample: instant => sample(instant),
     drawTarget,
+    redrawOnScroll,
     revive,
     destroy: () => {
+      destroyed = true
       cancelLoop()
       video.removeEventListener('loadedmetadata', syncPlayback)
       video.removeEventListener('loadeddata', syncPlayback)
@@ -1083,7 +1162,7 @@ const subscribeAmbientVideo = (
     if (scrollFrame !== 0) return
     scrollFrame = requestAnimationFrame(() => {
       scrollFrame = 0
-      sampler?.drawTarget(target, true, 1)
+      sampler?.redrawOnScroll(target)
     })
   }
   if (trackViewportScroll) window.addEventListener('scroll', onScroll, { passive: true })

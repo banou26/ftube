@@ -18,6 +18,8 @@ export type AgentHostOptions = {
   source: () => Promise<string>
   publish: (name: 'ytMint' | 'ytEngine' | 'ytDirect', value: string) => void
   now?: () => number
+  /** Defer attaching the hidden FKN frame until `warm()` or the first bridged agent call. */
+  lazy?: boolean
 }
 
 /** The answer to every bridged call while the engine page cannot be had, so the frame falls back at once. */
@@ -60,8 +62,8 @@ const isCancel = (message: unknown): message is AgentCancel =>
  * backoff (`RETRY_MS`, doubling) has passed; then the next call or bridge attaches again and the call
  * waits for it. `stop` detaches for good.
  */
-export const createAgentHost = ({ attach, source, publish, now = Date.now }: AgentHostOptions) => {
-  let state: 'attaching' | 'ready' | 'failed' | 'stopped' = 'attaching'
+export const createAgentHost = ({ attach, source, publish, now = Date.now, lazy = false }: AgentHostOptions) => {
+  let state: 'idle' | 'attaching' | 'ready' | 'failed' | 'stopped' = lazy ? 'idle' : 'attaching'
   let failures = 0
   let retryAt = 0
   let generation = 0
@@ -99,7 +101,8 @@ export const createAgentHost = ({ attach, source, publish, now = Date.now }: Age
   }
 
   const send = (request: AgentRequest) => {
-    retry()
+    if (state === 'idle') void attachAgain()
+    else retry()
     if (state === 'failed' || state === 'stopped') answerBridge(request.id, AGENT_UNAVAILABLE)
     else if (!agent) queued.push(request)
     else {
@@ -215,8 +218,14 @@ export const createAgentHost = ({ attach, source, publish, now = Date.now }: Age
     attachment = undefined
   }
 
-  void attachAgain()
-  return { openBridge, stop }
+  /** Starts attaching if the host is still idle, or retries after backoff. */
+  const warm = () => {
+    if (state === 'idle') void attachAgain()
+    else retry()
+  }
+
+  if (!lazy) void attachAgain()
+  return { openBridge, stop, warm }
 }
 
 // rendered rather than display: none, as the brief has it; whether an off screen cross-origin frame's timers slow is measured at Y1
@@ -252,18 +261,28 @@ let host: (ReturnType<typeof createAgentHost> & { signedIn: boolean }) | undefin
  * Starts attaching the FKN page, once per app realm until `stopAgentHost`. `signedIn` is the jar it attached on,
  * read from `yt-client:signed-in` at that start, and it is what the engine is told.
  */
-export const startAgentHost = () => {
-  if (host) return host
+export const startAgentHost = (options?: { lazy?: boolean }) => {
+  if (host) {
+    if (!options?.lazy) host.warm()
+    return host
+  }
   const signedIn = readSignedIn()
   host = {
     ...createAgentHost({
       attach: () => attachEnginePage(signedIn),
       source: () => import('./agent-source').then(({ agentSource }) => agentSource(location.origin)),
       publish: (name, value) => { document.documentElement.dataset[name] = value },
+      // Signed-in sessions need the attachment immediately for pageCookie() and the session lane.
+      lazy: Boolean(options?.lazy && !signedIn),
     }),
     signedIn,
   }
   return host
+}
+
+/** Triggers attachment on a lazy `agentHost` once initial browse UI has rendered. */
+export const warmAgentHost = () => {
+  host?.warm()
 }
 
 /** Detaches the FKN page, so nothing in flight on its jar can set a cookie again; the next start attaches anew. */

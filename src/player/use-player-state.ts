@@ -41,6 +41,25 @@ const EMPTY: PlayerState = {
 }
 
 const BUFFER_RANGE_SLACK = 0.5
+export const PLAY_SYNC_INTERVAL_MS = 200
+
+export const shallowEqualPlayerState = (a: PlayerState, b: PlayerState): boolean =>
+  a.paused === b.paused
+  && a.ended === b.ended
+  && a.currentTime === b.currentTime
+  && a.duration === b.duration
+  && a.buffered === b.buffered
+  && a.volume === b.volume
+  && a.muted === b.muted
+  && a.playbackRate === b.playbackRate
+  && a.buffering === b.buffering
+  && a.seeking === b.seeking
+  && a.videoWidth === b.videoWidth
+  && a.videoHeight === b.videoHeight
+  && a.videoFps === b.videoFps
+  && a.videoTrackId === b.videoTrackId
+  && a.liveWindow?.start === b.liveWindow?.start
+  && a.liveWindow?.end === b.liveWindow?.end
 
 /**
  * Returns the buffered end time covering `currentTime` so seeking back inside a
@@ -97,6 +116,7 @@ export const usePlayerState = (video: HTMLVideoElement | null, player: shaka.Pla
     let preferVariant = false
     let frame = 0
     let running = true
+    let lastSyncAt = Number.NEGATIVE_INFINITY
 
     const readVariant = () => {
       const active = player?.getVariantTracks?.().find((track) => track.active)
@@ -109,58 +129,84 @@ export const usePlayerState = (video: HTMLVideoElement | null, player: shaka.Pla
     }
     variant = readVariant()
 
-    const sync = () => setState(read(video, player, buffering, variant, preferVariant))
+    const sync = () => {
+      lastSyncAt = performance.now()
+      const next = read(video, player, buffering, variant, preferVariant)
+      setState(previous => shallowEqualPlayerState(previous, next) ? previous : next)
+    }
 
-    let liveRead = 0
-    const tick = () => {
+    const shouldPoll = () => !video.paused || video.seeking || Boolean(player?.isLive())
+
+    const schedule = () => {
       if (!running) return
-      if (!video.paused || video.seeking) sync()
+      if (!shouldPoll()) {
+        if (frame !== 0) {
+          cancelAnimationFrame(frame)
+          frame = 0
+        }
+        return
+      }
+      if (frame !== 0) return
+      frame = requestAnimationFrame(tick)
+    }
+
+    const tick = () => {
+      const now = performance.now()
+      frame = 0
+      if (!running) return
+      if (video.seeking) {
+        sync()
+      } else if (!video.paused) {
+        if (now - lastSyncAt >= PLAY_SYNC_INTERVAL_MS) sync()
       // a paused live stream's edge moves on at a second per second, so its window is read once a second
-      else if (player?.isLive() && performance.now() - liveRead >= 1_000) {
-        liveRead = performance.now()
+      } else if (player?.isLive() && now - lastSyncAt >= 1_000) {
         sync()
       }
-      frame = requestAnimationFrame(tick)
+      schedule()
+    }
+
+    const onMediaSync = () => {
+      sync()
+      schedule()
     }
 
     const onBuffering = (event: Event) => {
       buffering = Boolean((event as Event & { buffering?: boolean }).buffering)
-      sync()
+      onMediaSync()
     }
     const onAdaptation = () => {
       variant = readVariant()
-      sync()
+      onMediaSync()
     }
     const onVariantChanged = () => {
       const next = readVariant()
       preferVariant = next.height > 0 && next.height !== variant.height && next.height !== video.videoHeight
       variant = next
-      sync()
+      onMediaSync()
     }
     const onResize = () => {
       if (video.videoHeight > 0) preferVariant = false
-      sync()
+      onMediaSync()
     }
     const onEmptied = () => {
       preferVariant = false
       variant = readVariant()
-      sync()
+      onMediaSync()
     }
 
     const events = ['play', 'pause', 'ended', 'seeking', 'seeked', 'volumechange', 'ratechange', 'durationchange', 'loadedmetadata', 'progress', 'timeupdate']
-    for (const event of events) video.addEventListener(event, sync)
+    for (const event of events) video.addEventListener(event, onMediaSync)
     video.addEventListener('resize', onResize)
     video.addEventListener('emptied', onEmptied)
     player?.addEventListener('buffering', onBuffering)
     player?.addEventListener('adaptation', onAdaptation)
     player?.addEventListener('variantchanged', onVariantChanged)
-    sync()
-    frame = requestAnimationFrame(tick)
+    onMediaSync()
 
     return () => {
       running = false
       cancelAnimationFrame(frame)
-      for (const event of events) video.removeEventListener(event, sync)
+      for (const event of events) video.removeEventListener(event, onMediaSync)
       video.removeEventListener('resize', onResize)
       video.removeEventListener('emptied', onEmptied)
       player?.removeEventListener('buffering', onBuffering)

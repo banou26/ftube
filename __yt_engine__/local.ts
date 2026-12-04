@@ -39,7 +39,7 @@ export const startLocalEngine = async ({
   isCurrent = () => true,
 }: {
   platform: Platform
-  agentHost: ReturnType<typeof startAgentHost>
+  agentHost: Pick<ReturnType<typeof startAgentHost>, 'openBridge' | 'signedIn'>
   direct: boolean
   isCurrent?: () => boolean
 }): Promise<LocalEngineHandle> => {

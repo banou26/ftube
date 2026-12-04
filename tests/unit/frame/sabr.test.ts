@@ -134,6 +134,61 @@ describe('createUmpSegmentCollector', () => {
 
     expect(framer.push(envelope).flatMap((frame) => collector.push(frame) ?? [])).toEqual([])
   })
+
+  it('frames multi-byte varints split byte-by-byte and handles multi-MB streams in linear time', () => {
+    const framer = createUmpFramer()
+    expect(framer.partial).toBe(false)
+
+    // 3-byte type varint (0x10_00_05 -> 1_048_581 > 16_383) and 2-byte length varint (200).
+    const largeType = [0xc0 | (1_048_581 & 0x1f), (1_048_581 >> 5) & 0xff, (1_048_581 >> 13) & 0xff]
+    const payload = Array.from({ length: 200 }, (_, i) => (i * 7) & 0xff)
+    const byteByByteEnvelope = new Uint8Array([...largeType, ...encodeVarInt(payload.length), ...payload])
+
+    const collected: ReturnType<typeof framer.push> = []
+    for (let i = 0; i < byteByByteEnvelope.byteLength; i += 1) {
+      const frames = framer.push(byteByByteEnvelope.subarray(i, i + 1))
+      collected.push(...frames)
+      expect(framer.partial).toBe(i < byteByByteEnvelope.byteLength - 1)
+    }
+    expect(collected).toHaveLength(1)
+    expect(collected[0]!.type).toBe(1_048_581)
+    expect([...collected[0]!.payload]).toEqual(payload)
+    expect(framer.partial).toBe(false)
+
+    // 4 MiB payload pushed across 1024 x 4 KiB chunks to catch quadratic re-concatenation.
+    const bigFramer = createUmpFramer()
+    const totalBytes = 4 * 1024 * 1024
+    const chunkSize = 4096
+    const header = new Uint8Array([
+      UMPPartId.MEDIA,
+      0xf0,
+      totalBytes & 0xff,
+      (totalBytes >> 8) & 0xff,
+      (totalBytes >> 16) & 0xff,
+      (totalBytes >>> 24) & 0xff,
+    ])
+    const body = new Uint8Array(totalBytes)
+    body[0] = 0x5a
+    body[totalBytes - 1] = 0xa5
+    const bigEnvelope = new Uint8Array(header.byteLength + totalBytes)
+    bigEnvelope.set(header, 0)
+    bigEnvelope.set(body, header.byteLength)
+
+    const startedAt = performance.now()
+    const bigFrames: ReturnType<typeof bigFramer.push> = []
+    for (let offset = 0; offset < bigEnvelope.byteLength; offset += chunkSize) {
+      bigFrames.push(...bigFramer.push(bigEnvelope.subarray(offset, offset + chunkSize)))
+    }
+    const elapsedMs = performance.now() - startedAt
+
+    expect(bigFrames).toHaveLength(1)
+    expect(bigFrames[0]!.type).toBe(UMPPartId.MEDIA)
+    expect(bigFrames[0]!.payload.byteLength).toBe(totalBytes)
+    expect(bigFrames[0]!.payload[0]).toBe(0x5a)
+    expect(bigFrames[0]!.payload[totalBytes - 1]).toBe(0xa5)
+    expect(bigFramer.partial).toBe(false)
+    expect(elapsedMs).toBeLessThan(200)
+  })
 })
 
 describe('a SABR session answered with no media', () => {

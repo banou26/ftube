@@ -65,10 +65,41 @@ type InnertubeContext = {
     clientVersion: string
     clientName: string
     hl?: string
+    gl?: string
+    remoteHost?: string
+    configInfo?: Record<string, unknown>
+    rolloutToken?: string
+    deviceExperimentId?: string
     osName: string
     osVersion: string
     userAgent: string
   }
+}
+
+export const CATALOG_CONTEXT_KEY = 'yt-client:catalog-context:v1'
+export const CATALOG_CONTEXT_TTL_MS = 12 * 60 * 60 * 1000
+export const CATALOG_CONTEXT_REFRESH_MS = 60 * 60 * 1000
+
+export type CatalogIdentity = {
+  hl: string
+  signedIn: boolean
+  authUser?: string
+  channel?: string
+}
+
+export type CachedCatalogContext = CatalogIdentity & {
+  v: 1
+  visitorData: string
+  clientVersion: string
+  gl?: string
+  remoteHost?: string
+  configInfo?: Record<string, unknown>
+  rolloutToken?: string
+  deviceExperimentId?: string
+  userAgent?: string
+  apiKey?: string
+  configData?: string
+  savedAt: number
 }
 
 ;(Constants as unknown as { CLIENTS: { WEB: { VERSION: string } } }).CLIENTS.WEB.VERSION = WEB_CLIENT_VERSION
@@ -177,8 +208,158 @@ const keepOnSuccess = <T>(build: () => Promise<T>) => {
 
 let resolvedCatalog: Innertube | undefined
 
+const sanitizeClientVersion = (rawVersion: string | undefined) => {
+  if (!rawVersion) return WEB_CLIENT_VERSION
+  if (/^\d+\.\d{8}\.\d{2}\.\d{2}$/.test(rawVersion)) return rawVersion
+  return rawVersion.match(/(\d+\.\d{8}\.\d{2}\.\d{2})$/)?.[1] ?? WEB_CLIENT_VERSION
+}
+
+const sameCatalogIdentity = (a: CatalogIdentity, b: CatalogIdentity) =>
+  a.hl === b.hl
+  && a.signedIn === b.signedIn
+  && (a.authUser ?? undefined) === (b.authUser ?? undefined)
+  && (a.channel ?? undefined) === (b.channel ?? undefined)
+
+const currentCatalogIdentity = (): CatalogIdentity => {
+  const signedIn = hasSessionCookie()
+  return {
+    hl: INTERFACE_LANGUAGE,
+    signedIn,
+    authUser: signedIn ? readAuthUser() : undefined,
+    channel: signedIn ? readChannel() : undefined,
+  }
+}
+
+/** Reads a non-expired cached YouTube session context for the matching language and signed-in account. */
+export const readCachedCatalogContext = (
+  identity: CatalogIdentity,
+  now = Date.now(),
+): CachedCatalogContext | undefined => {
+  try {
+    const raw = localStorage.getItem(CATALOG_CONTEXT_KEY)
+    if (!raw) return undefined
+    const parsed = JSON.parse(raw) as Partial<CachedCatalogContext> | null
+    if (!parsed || parsed.v !== 1 || typeof parsed.savedAt !== 'number') return undefined
+    if (parsed.savedAt > now || now - parsed.savedAt >= CATALOG_CONTEXT_TTL_MS) return undefined
+    if (typeof parsed.visitorData !== 'string' || !parsed.visitorData) return undefined
+    if (typeof parsed.clientVersion !== 'string' || !parsed.clientVersion) return undefined
+    if (!parsed.hl || typeof parsed.signedIn !== 'boolean' || !sameCatalogIdentity(parsed as CatalogIdentity, identity)) return undefined
+    return parsed as CachedCatalogContext
+  } catch {
+    return undefined
+  }
+}
+
+/** Persists a resolved YouTube session context so returning loads skip `/sw.js_data` and `/config`. */
+export const writeCachedCatalogContext = (entry: CachedCatalogContext) => {
+  try {
+    localStorage.setItem(CATALOG_CONTEXT_KEY, JSON.stringify(entry))
+  } catch {}
+}
+
+/** Clears the cached YouTube session context. */
+export const clearCachedCatalogContext = () => {
+  try {
+    localStorage.removeItem(CATALOG_CONTEXT_KEY)
+  } catch {}
+}
+
+/** Hydrates an `Innertube` client's session context from a cached snapshot. */
+export const applyCachedCatalogContext = (client: Innertube, cached: CachedCatalogContext) => {
+  const session = client.session as unknown as { context: InnertubeContext, api_key?: string, config_data?: string }
+  const clientCtx = session.context.client
+  clientCtx.hl = cached.hl
+  clientCtx.visitorData = cached.visitorData
+  // retrieve_innertube_config can hand back a canary/experiment clientVersion; sanitize before applying.
+  clientCtx.clientVersion = sanitizeClientVersion(cached.clientVersion)
+  if (cached.gl) clientCtx.gl = cached.gl
+  if (cached.remoteHost !== undefined) clientCtx.remoteHost = cached.remoteHost
+  if (cached.configInfo) clientCtx.configInfo = cached.configInfo
+  if (cached.rolloutToken !== undefined) clientCtx.rolloutToken = cached.rolloutToken
+  if (cached.deviceExperimentId !== undefined) clientCtx.deviceExperimentId = cached.deviceExperimentId
+  if (cached.apiKey) session.api_key = cached.apiKey
+  if (cached.configData !== undefined) session.config_data = cached.configData
+}
+
+const persistCatalogClient = (client: Innertube, identity: CatalogIdentity, now = Date.now()) => {
+  const session = client.session as unknown as { context: InnertubeContext, api_key?: string, config_data?: string }
+  const clientCtx = session.context.client
+  clientCtx.hl = identity.hl
+  clientCtx.clientVersion = sanitizeClientVersion(clientCtx.clientVersion)
+  storeVisitorData(clientCtx.visitorData)
+  const snapshot: CachedCatalogContext = {
+    v: 1,
+    ...identity,
+    visitorData: clientCtx.visitorData,
+    clientVersion: clientCtx.clientVersion,
+    ...(clientCtx.gl ? { gl: clientCtx.gl } : {}),
+    ...(clientCtx.remoteHost !== undefined ? { remoteHost: clientCtx.remoteHost } : {}),
+    ...(clientCtx.configInfo ? { configInfo: clientCtx.configInfo } : {}),
+    ...(clientCtx.rolloutToken !== undefined ? { rolloutToken: clientCtx.rolloutToken } : {}),
+    ...(clientCtx.deviceExperimentId !== undefined ? { deviceExperimentId: clientCtx.deviceExperimentId } : {}),
+    ...(clientCtx.userAgent ? { userAgent: clientCtx.userAgent } : {}),
+    ...(session.api_key ? { apiKey: session.api_key } : {}),
+    ...(session.config_data !== undefined ? { configData: session.config_data } : {}),
+    savedAt: now,
+  }
+  writeCachedCatalogContext(snapshot)
+  return snapshot
+}
+
+const scheduleCatalogRefresh = (
+  expected: CatalogIdentity,
+  targetClient: Innertube,
+  authCookie: string | undefined,
+) => {
+  const run = () => {
+    void Innertube.create({
+      fetch: youtubeFetch,
+      lang: INTERFACE_LANGUAGE,
+      generate_session_locally: false,
+      retrieve_innertube_config: true,
+      retrieve_player: false,
+      visitor_data: readVisitorData(),
+      ...(authCookie && { cookie: authCookie, account_index: readAuthUserIndex() }),
+    }).then((fresh) => {
+      if (resolvedCatalog !== targetClient) return
+      const currentIdentity = currentCatalogIdentity()
+      if (!sameCatalogIdentity(currentIdentity, expected)) return
+      const snapshot = persistCatalogClient(fresh, currentIdentity)
+      applyCachedCatalogContext(targetClient, snapshot)
+    }).catch(() => {})
+  }
+  if (typeof requestIdleCallback === 'function') {
+    requestIdleCallback(run, { timeout: 5_000 })
+  } else {
+    setTimeout(run, 1_500)
+  }
+}
+
 export const catalogInnertube = keepOnSuccess(() => {
   const authCookie = currentAuthCookie()
+  const identity = currentCatalogIdentity()
+  // resetIdentity clears VISITOR_DATA_KEY; require an existing matching visitor id before reusing the cached context.
+  const visitorData = readVisitorData()
+  const cached = visitorData ? readCachedCatalogContext(identity) : undefined
+  if (cached && cached.visitorData === visitorData) {
+    return Innertube.create({
+      fetch: youtubeFetch,
+      lang: INTERFACE_LANGUAGE,
+      generate_session_locally: true,
+      retrieve_innertube_config: false,
+      retrieve_player: false,
+      visitor_data: cached.visitorData,
+      ...(cached.userAgent && { user_agent: cached.userAgent }),
+      ...(authCookie && { cookie: authCookie, account_index: readAuthUserIndex() }),
+    }).then((client) => {
+      applyCachedCatalogContext(client, cached)
+      resolvedCatalog = client
+      if (Date.now() - cached.savedAt >= CATALOG_CONTEXT_REFRESH_MS) {
+        scheduleCatalogRefresh(identity, client, authCookie)
+      }
+      return client
+    })
+  }
   return Innertube.create({
     fetch: youtubeFetch,
     lang: INTERFACE_LANGUAGE,
@@ -188,14 +369,7 @@ export const catalogInnertube = keepOnSuccess(() => {
     visitor_data: readVisitorData(),
     ...(authCookie && { cookie: authCookie, account_index: readAuthUserIndex() }),
   }).then((client) => {
-    const context = client.session.context as unknown as InnertubeContext
-    context.client.hl = INTERFACE_LANGUAGE
-    // retrieve_innertube_config can hand back a canary/experiment clientVersion; YouTube's public innertube API then rejects EVERY request with FAILED_PRECONDITION.
-    const rawVersion = context.client.clientVersion
-    if (rawVersion && !/^\d+\.\d{8}\.\d{2}\.\d{2}$/.test(rawVersion)) {
-      context.client.clientVersion = rawVersion.match(/(\d+\.\d{8}\.\d{2}\.\d{2})$/)?.[1] ?? WEB_CLIENT_VERSION
-    }
-    storeVisitorData(context.client.visitorData)
+    persistCatalogClient(client, identity)
     resolvedCatalog = client
     return client
   })

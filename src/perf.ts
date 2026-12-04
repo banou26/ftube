@@ -8,6 +8,8 @@ const listeners = new Map<Milestone, Set<() => void>>()
 export type Milestone =
   /** The engine frame answers, so the app can query YouTube at all. */
   | 'engine-ready'
+  /** The Home feed's initial query settled (cards, empty state, or error rendered). */
+  | 'feed-ready'
   /** Shaka is attached to the media element and owns the stream. */
   | 'player-attached'
   /** The media element has actually advanced: the first frame a viewer sees. */

@@ -150,64 +150,108 @@ const raceAbort = <T>(value: Promise<T> | T, signal?: AbortSignal): Promise<T> =
 
 type UmpVarInt = { value: number, offset: number }
 
-const readUmpVarInt = (data: Uint8Array, offset: number): UmpVarInt | undefined => {
-  if (offset >= data.byteLength) return undefined
-  const first = data[offset]!
-  const length = first < 128 ? 1 : first < 192 ? 2 : first < 224 ? 3 : first < 240 ? 4 : 5
-  if (offset + length > data.byteLength) return undefined
-  if (length === 1) return { value: first, offset: offset + 1 }
-  if (length === 2) return { value: (first & 0x3f) + 64 * data[offset + 1]!, offset: offset + 2 }
-  if (length === 3) {
-    return {
-      value: (first & 0x1f) + 32 * (data[offset + 1]! + 256 * data[offset + 2]!),
-      offset: offset + 3,
-    }
-  }
-  if (length === 4) {
-    return {
-      value: (first & 0x0f) + 16 * (data[offset + 1]! + 256 * (data[offset + 2]! + 256 * data[offset + 3]!)),
-      offset: offset + 4,
-    }
-  }
-  return {
-    value: new DataView(data.buffer, data.byteOffset + offset + 1, 4).getUint32(0, true),
-    offset: offset + 5,
-  }
-}
+const readUmpVarIntLength = (first: number) =>
+  first < 128 ? 1 : first < 192 ? 2 : first < 224 ? 3 : first < 240 ? 4 : 5
+
+const COMPACT_HEAD_THRESHOLD = 32
 
 export const createUmpFramer = () => {
-  let pending = new Uint8Array()
+  let chunks: Uint8Array[] = []
+  let headIndex = 0
+  let headOffset = 0
+  let bufferedBytes = 0
+
+  const peekByte = (offset: number): number | undefined => {
+    if (offset >= bufferedBytes) return undefined
+    let remaining = offset
+    for (let index = headIndex; index < chunks.length; index += 1) {
+      const chunk = chunks[index]!
+      const start = index === headIndex ? headOffset : 0
+      const available = chunk.byteLength - start
+      if (remaining < available) return chunk[start + remaining]
+      remaining -= available
+    }
+    return undefined
+  }
+
+  const peekVarInt = (offset: number): UmpVarInt | undefined => {
+    const first = peekByte(offset)
+    if (first === undefined) return undefined
+    const length = readUmpVarIntLength(first)
+    if (offset + length > bufferedBytes) return undefined
+    if (length === 1) return { value: first, offset: offset + 1 }
+    if (length === 2) return { value: (first & 0x3f) + 64 * peekByte(offset + 1)!, offset: offset + 2 }
+    if (length === 3) {
+      return {
+        value: (first & 0x1f) + 32 * (peekByte(offset + 1)! + 256 * peekByte(offset + 2)!),
+        offset: offset + 3,
+      }
+    }
+    if (length === 4) {
+      return {
+        value: (first & 0x0f) + 16 * (peekByte(offset + 1)! + 256 * (peekByte(offset + 2)! + 256 * peekByte(offset + 3)!)),
+        offset: offset + 4,
+      }
+    }
+    const b1 = peekByte(offset + 1)!
+    const b2 = peekByte(offset + 2)!
+    const b3 = peekByte(offset + 3)!
+    const b4 = peekByte(offset + 4)!
+    return {
+      value: b1 + 256 * (b2 + 256 * (b3 + 256 * b4)),
+      offset: offset + 5,
+    }
+  }
+
+  const takeBytes = (byteLength: number): Uint8Array => {
+    const encoded = new Uint8Array(byteLength)
+    let copied = 0
+    while (copied < byteLength) {
+      const chunk = chunks[headIndex]!
+      const available = chunk.byteLength - headOffset
+      const need = Math.min(available, byteLength - copied)
+      encoded.set(chunk.subarray(headOffset, headOffset + need), copied)
+      copied += need
+      headOffset += need
+      if (headOffset === chunk.byteLength) {
+        headIndex += 1
+        headOffset = 0
+      }
+    }
+    bufferedBytes -= byteLength
+    if (bufferedBytes === 0) {
+      chunks = []
+      headIndex = 0
+      headOffset = 0
+    } else if (headIndex >= COMPACT_HEAD_THRESHOLD) {
+      chunks = chunks.slice(headIndex)
+      headIndex = 0
+    }
+    return encoded
+  }
+
   return {
     push(chunk: Uint8Array) {
-      const data = pending.byteLength
-        ? (() => {
-            const joined = new Uint8Array(pending.byteLength + chunk.byteLength)
-            joined.set(pending)
-            joined.set(chunk, pending.byteLength)
-            return joined
-          })()
-        : chunk
+      if (chunk.byteLength > 0) {
+        chunks.push(chunk)
+        bufferedBytes += chunk.byteLength
+      }
       const frames: { type: number, data: Uint8Array, payload: Uint8Array }[] = []
-      let offset = 0
-      while (offset < data.byteLength) {
-        const start = offset
-        const type = readUmpVarInt(data, offset)
+      while (bufferedBytes > 0) {
+        const type = peekVarInt(0)
         if (!type) break
-        const size = readUmpVarInt(data, type.offset)
-        if (!size || size.offset + size.value > data.byteLength) break
-        const end = size.offset + size.value
-        const encoded = data.slice(start, end)
+        const size = peekVarInt(type.offset)
+        if (!size || size.offset + size.value > bufferedBytes) break
+        const encoded = takeBytes(size.offset + size.value)
         frames.push({
           type: type.value,
           data: encoded,
-          payload: encoded.subarray(size.offset - start),
+          payload: encoded.subarray(size.offset),
         })
-        offset = end
       }
-      pending = data.slice(offset)
       return frames
     },
-    get partial() { return pending.byteLength > 0 },
+    get partial() { return bufferedBytes > 0 },
   }
 }
 
@@ -259,7 +303,7 @@ export const createUmpSegmentCollector = () => {
         const chunk = frame.payload.subarray(1)
         segment.size += chunk.byteLength
         if (segment.size > MAX_HARVESTED_SEGMENT_BYTES) pending.delete(headerId)
-        else segment.chunks.push(Uint8Array.from(chunk))
+        else segment.chunks.push(chunk)
         return
       }
       pending.delete(headerId)
