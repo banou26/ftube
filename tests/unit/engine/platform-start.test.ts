@@ -557,4 +557,65 @@ describe('starting the platform', () => {
     expect(extensionFetch).toHaveBeenCalledTimes(1)
     expect(extensionFetch.mock.calls[0]![0]).toBe('https://www.youtube.com/watch?v=relay-err-ext&app=desktop')
   })
+
+  it('clears armed earlyWatch prefetch before tunnel fallback when /watch arrives prior to late exposure', async () => {
+    let exposed = false
+    isExtensionExposed.mockImplementation(() => exposed)
+    extensionFetch.mockImplementation(async () => new Response('unexpected', { status: 200 }))
+
+    let brokerTrigger!: () => void
+    const docListeners = new Map<string, Set<() => void>>()
+    vi.stubGlobal('MutationObserver', class {
+      observe() {}
+      disconnect() {}
+    })
+    vi.stubGlobal('document', {
+      documentElement: {},
+      addEventListener: (type: string, listener: () => void) => {
+        const set = docListeners.get(type) ?? new Set()
+        set.add(listener)
+        docListeners.set(type, set)
+      },
+      removeEventListener: (type: string, listener: () => void) => {
+        docListeners.get(type)?.delete(listener)
+      },
+      createElement: () => {
+        const listeners = new Map<string, () => void>()
+        return { addEventListener: (type: string, listener: () => void) => listeners.set(type, listener), listeners }
+      },
+      body: {
+        appendChild: (element: { listeners: Map<string, () => void> }) => {
+          brokerTrigger = () => element.listeners.get('load')?.()
+        },
+      },
+    })
+
+    relayWorker.mockResolvedValue(undefined)
+    const { armEarlyWatchPrefetch, startPlatform } = await import('../../../src/engine/platform')
+    armEarlyWatchPrefetch('tunnel-first')
+    const startPromise = startPlatform()
+    brokerTrigger()
+    const platform = await startPromise
+
+    const port = platform.openExtFetchPort()
+    const tunnelReply = await new Promise<{ response?: unknown, error?: string }>((resolve) => {
+      port.addEventListener('message', (event: MessageEvent) => resolve(event.data), { once: true })
+      port.start()
+      port.postMessage({
+        type: 'fetch',
+        id: 1,
+        url: 'https://www.youtube.com/watch?v=tunnel-first&app=desktop',
+        options: { method: 'GET' },
+      })
+    })
+    expect(tunnelReply).toEqual({ id: 1, response: null })
+
+    // Exposure arrives afterwards: late watcher was stopped, so no duplicate /watch prefetch fires.
+    exposed = true
+    for (const listener of docListeners.get('FKN_WEB_EXTENSION_MAIN_WORLD_CONTENT_SCRIPT_ENABLED_EVENT_KEY') ?? []) listener()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(extensionFetch).not.toHaveBeenCalled()
+    port.close()
+  })
 })

@@ -271,6 +271,7 @@ const create = async () => {
         return lib.relayWorker(worker, { unregisterSignal: relayAbort.signal })
       })
   let relayReady: Promise<void> = Promise.resolve()
+  let stopLateExposure: (() => void) | undefined
   if (lib.isExtensionExposed()) {
     // When the FKN extension is already exposed in this page, extension.fetch and DOM transport work without waiting for
     // the remote broker iframe's HTTP load; connect the worker relay in the background once the broker finishes loading.
@@ -295,28 +296,40 @@ const create = async () => {
     ])
     abortExposureRace()
     relayAbort.signal.removeEventListener('abort', abortExposureRace)
-      if (outcome.winner === 'extension') {
-        relayReady = brokerRelay
+    if (outcome.winner === 'extension') {
+      relayReady = brokerRelay
+      void relayReady.catch((error: unknown) => {
+        if (!relayAbort.signal.aborted) console.warn('[yt-client] background broker relay did not start:', error)
+      })
+      startPendingEarlyWatch(lib)
+    } else if (outcome.winner === 'relay-error') {
+      if (lib.isExtensionExposed()) {
+        relayReady = Promise.reject(outcome.error)
         void relayReady.catch((error: unknown) => {
           if (!relayAbort.signal.aborted) console.warn('[yt-client] background broker relay did not start:', error)
         })
         startPendingEarlyWatch(lib)
-      } else if (outcome.winner === 'relay-error') {
-        if (lib.isExtensionExposed()) {
-          relayReady = Promise.reject(outcome.error)
-          void relayReady.catch((error: unknown) => {
-            if (!relayAbort.signal.aborted) console.warn('[yt-client] background broker relay did not start:', error)
-          })
-          startPendingEarlyWatch(lib)
-        } else {
-          throw outcome.error
-        }
-      } else if (pendingEarlyWatchUrl) {
-        void waitForExtensionExposure(() => lib.isExtensionExposed(), relayAbort.signal)
-          .then(() => {
-            if (!relayAbort.signal.aborted) startPendingEarlyWatch(lib)
-          })
+      } else {
+        throw outcome.error
       }
+    } else if (pendingEarlyWatchUrl) {
+      const lateAbort = new AbortController()
+      const stopLate = () => {
+        clearTimeout(lateTimer)
+        lateAbort.abort()
+        relayAbort.signal.removeEventListener('abort', stopLate)
+        if (stopLateExposure === stopLate) stopLateExposure = undefined
+      }
+      const lateTimer = setTimeout(stopLate, EARLY_WATCH_TTL_MS)
+      ;(lateTimer as { unref?: () => void }).unref?.()
+      relayAbort.signal.addEventListener('abort', stopLate, { once: true })
+      stopLateExposure = stopLate
+      void waitForExtensionExposure(() => lib.isExtensionExposed(), lateAbort.signal)
+        .then(() => {
+          stopLate()
+          if (!relayAbort.signal.aborted) startPendingEarlyWatch(lib)
+        })
+    }
   }
 
   // the one broker call this realm makes, and it is UI rather than egress
@@ -354,6 +367,10 @@ const create = async () => {
   let lastEgressMode: boolean | undefined
   let warnedExtFetchFailure = false
   const runExtFetch = async (request: ExtFetch, signal: AbortSignal) => {
+    if (pendingEarlyWatchUrl === request.url) {
+      pendingEarlyWatchUrl = undefined
+      stopLateExposure?.()
+    }
     const exposed = lib.isExtensionExposed()
     if (exposed !== lastEgressMode) {
       lastEgressMode = exposed
@@ -364,7 +381,6 @@ const create = async () => {
     if (!exposed) return fallbackToTunnel(signal)
     // null is exactly the not-exposed answer, so the caller falls back to the tunnel with no extra branch on either side
     if (!forgeableCookie && carriesIdentity(request.options.headers)) return fallbackToTunnel(signal)
-    if (pendingEarlyWatchUrl === request.url) pendingEarlyWatchUrl = undefined
     if (
       earlyWatch
       && earlyWatch.url === request.url
@@ -463,6 +479,7 @@ const create = async () => {
     browserSession,
     abortEgress: () => {
       pendingEarlyWatchUrl = undefined
+      stopLateExposure?.()
       clearEarlyWatch(true)
       worker.postMessage({ type: EGRESS_ABORT_ALL })
     },

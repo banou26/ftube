@@ -29,9 +29,10 @@ const YOUTUBE_HOST = /(^|\.)youtube\.com$/
 
 /**
  * The lane a request takes. Signed out: InnerTube POSTs on www.youtube.com go direct, which InnerTube answers for
- * youtube.fkn.app's origin, and every other youtube.com url takes the catalog lane. Signed in: every youtube.com url
- * takes the session lane, since InnerTube's answers carry no Access-Control-Allow-Credentials. Caption GETs go direct
- * either way, their urls being signed and needing no cookie. Anything else (googlevideo, the BotGuard interpreter,
+ * youtube.fkn.app's origin, and every other youtube.com url takes the catalog lane. Signed in: static player asset
+ * GETs (`/s/player/*` and `/iframe_api`) still take the catalog lane, and every other youtube.com url takes the
+ * session lane, since InnerTube's answers carry no Access-Control-Allow-Credentials. Caption GETs go direct either
+ * way, their urls being signed and needing no cookie. Anything else (googlevideo, the BotGuard interpreter,
  * GenerateIT) is media.
  */
 export const laneOf = (url: string, method: string, signedIn: boolean): LaneName => {
@@ -158,7 +159,10 @@ export const createYoutubeFetch = ({ signedIn, direct, catalog, session, media, 
     const request = { method, headers, body }
     const lane = laneOf(url, method, signedIn)
     if (lane === 'media') return media(url, request, signal)
-    if (lane === 'catalog') return catalog(url, request, signal)
+    if (lane === 'catalog') {
+      if (isInnertube(url) && !direct) report('off')
+      return catalog(url, request, signal)
+    }
     if (lane === 'session') {
       if (isInnertube(url)) report('off')
       return session(url, request, signal)
