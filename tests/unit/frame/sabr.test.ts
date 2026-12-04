@@ -1480,7 +1480,6 @@ describe('cold-start 403 in-place upgrade', () => {
 
   it('upgrades cold-start 403 once in place, preserves Range header on init retry, and re-mints from warm session', async () => {
     let warm = false
-    let coldMints = 0
     const upgradeColdMint = vi.fn(async () => {
       warm = true
       return true
@@ -1488,14 +1487,8 @@ describe('cold-start 403 in-place upgrade', () => {
     const recoverMint = vi.fn(async () => {})
     const source: SabrSource = {
       ...baseSource(),
-      mint: async () => {
-        if (!warm) {
-          coldMints += 1
-          return 'COLD'
-        }
-        return 'WARM'
-      },
-      coldMintCount: () => coldMints,
+      mint: async () => (warm ? 'WARM' : 'COLD'),
+      mintWithKind: async () => (warm ? { token: 'WARM', kind: 'session' } : { token: 'COLD', kind: 'cold' }),
       upgradeColdMint,
       recoverMint,
     }
@@ -1539,21 +1532,14 @@ describe('cold-start 403 in-place upgrade', () => {
 
   it('throws SabrSessionRefreshError(403) without calling upgradeColdMint a second time if the upgraded retry also returns 403', async () => {
     let warm = false
-    let coldMints = 0
     const upgradeColdMint = vi.fn(async () => {
       warm = true
       return true
     })
     const source: SabrSource = {
       ...baseSource(),
-      mint: async () => {
-        if (!warm) {
-          coldMints += 1
-          return 'COLD'
-        }
-        return 'WARM'
-      },
-      coldMintCount: () => coldMints,
+      mint: async () => (warm ? 'WARM' : 'COLD'),
+      mintWithKind: async () => (warm ? { token: 'WARM', kind: 'session' } : { token: 'COLD', kind: 'cold' }),
       upgradeColdMint,
       recoverMint: vi.fn(async () => {}),
     }
@@ -1586,7 +1572,7 @@ describe('cold-start 403 in-place upgrade', () => {
     const source: SabrSource = {
       ...baseSource(),
       mint: async () => 'WARM',
-      coldMintCount: () => 0,
+      mintWithKind: async () => ({ token: 'WARM', kind: 'session' }),
       upgradeColdMint,
       recoverMint: vi.fn(async () => {}),
     }
@@ -1614,15 +1600,11 @@ describe('cold-start 403 in-place upgrade', () => {
 
   it('rejects cleanly with the abort reason when signal aborts while upgradeColdMint is pending', async () => {
     let resolveUpgrade!: (ok: boolean) => void
-    let coldMints = 0
     const upgradeColdMint = vi.fn(() => new Promise<boolean>((resolve) => { resolveUpgrade = resolve }))
     const source: SabrSource = {
       ...baseSource(),
-      mint: async () => {
-        coldMints += 1
-        return 'COLD'
-      },
-      coldMintCount: () => coldMints,
+      mint: async () => 'COLD',
+      mintWithKind: async () => ({ token: 'COLD', kind: 'cold' }),
       upgradeColdMint,
       recoverMint: vi.fn(async () => {}),
     }
@@ -1662,6 +1644,66 @@ describe('cold-start 403 in-place upgrade', () => {
       snapshot,
     })
     expect(next.end ? [] : [...new Uint8Array(next.data)]).toEqual([1, 2])
+    session.close()
+  })
+
+  it('tracks cold tokens per request so an overlapping attested request returning 403 does not trigger upgradeColdMint', async () => {
+    let releaseFirstMint!: () => void
+    let mintCalls = 0
+    const upgradeColdMint = vi.fn(async () => true)
+    const source: SabrSource = {
+      ...baseSource(),
+      mint: async () => 'WARM',
+      mintWithKind: async () => {
+        if (++mintCalls === 1) {
+          await new Promise<void>((resolve) => { releaseFirstMint = resolve })
+          return { token: 'COLD', kind: 'cold' }
+        }
+        return { token: 'WARM', kind: 'session' }
+      },
+      upgradeColdMint,
+      recoverMint: vi.fn(async () => {}),
+    }
+
+    vi.mocked(egressFetch).mockImplementation(async (_url, init) => {
+      const decoded = VideoPlaybackAbrRequest.decode(new Uint8Array(init?.body as ArrayBuffer))
+      const token = btoa(String.fromCharCode(...(decoded.streamerContext?.poToken ?? [])))
+      if (token === 'WARM') return new Response(null, { status: 403 })
+      return new Response(initPart(1, 398, new Uint8Array(32).fill(5)))
+    })
+
+    const session = createSabrSession(source, 720)
+    const videoInitPromise = session.requestSegment({
+      requestId: 'v-overlap',
+      sessionId: 's',
+      generation: 0,
+      track: 'video',
+      kind: 'init',
+      formatKey: '398:',
+      startTimeMs: 0,
+      snapshot,
+    })
+    await vi.waitFor(() => expect(mintCalls).toBe(1))
+
+    const audioInitPromise = session.requestSegment({
+      requestId: 'a-overlap',
+      sessionId: 's',
+      generation: 0,
+      track: 'audio',
+      kind: 'init',
+      formatKey: '251:',
+      startTimeMs: 0,
+      snapshot,
+    })
+    // Wait until the warm audio request is in flight, then let video mint its cold token before audio sees 403.
+    await vi.waitFor(() => expect(vi.mocked(egressFetch)).toHaveBeenCalledTimes(1))
+    releaseFirstMint()
+
+    const audioError = await audioInitPromise.catch((err: unknown) => err)
+    expect(isSabrSessionRefreshError(audioError)).toBe(true)
+    expect((audioError as { status?: number }).status).toBe(403)
+    expect(upgradeColdMint).not.toHaveBeenCalled()
+    expect((await videoInitPromise).end).toBe(false)
     session.close()
   })
 })

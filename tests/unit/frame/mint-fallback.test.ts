@@ -606,16 +606,14 @@ describe('the interpreter cache', () => {
     agent = { ...connected, shutdowns: [] }
     await readWatchPage()
 
-    let resolveId = 0
     const firstCreateCheck = until(() => connected.requests.includes('create')).then(() => {
-      resolveId = 1
       releaseCreate = (id) => connected.reply(1, { result: id })
     })
 
     const opening = await mintPoToken('video-1', { allowColdStart: true })
     expect(opening).not.toBe('token-of-1')
     await firstCreateCheck
-    expect(resolveId).toBe(1)
+    expect(connected.requests).toContain('create')
     await until(() => connected.reports.some((entry) => (entry as { mint?: string }).mint === 'cold'))
 
     releaseCreate(1)

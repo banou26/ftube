@@ -100,6 +100,7 @@ export const openPlaybackEntry = async (
   const source = preview
     ? await getSabrSource(videoId, playerParams, true, maxHeight)
     : await getSabrSource(videoId, playerParams)
+  if (!source.isLive) source.enableColdStart?.()
   const videoSelection = cover || pinnedHeight !== undefined ? { cover, pinnedHeight } : undefined
   const ref: { entry?: PlaybackEntry, session?: SabrSession } = {}
   const player = source.isLive
@@ -178,7 +179,6 @@ const refreshSession = async (entry: PlaybackEntry): Promise<boolean> => {
   const audioKey = previous.audioFormat.key
   const audioMimeType = previous.audioFormat.mimeType
   const source = await getSabrSource(entry.videoId, entry.playerParams)
-  source.requireAttestedSession?.()
   if (entry.closed) throw new Error('youtube: playback session closed during refresh')
   const isDrc = Boolean(previous.audioFormat.isDrc)
   const nextRef: { session?: SabrSession } = {}

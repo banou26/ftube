@@ -84,6 +84,21 @@ const bytes = (value: ArrayBuffer | ArrayBufferView | null | undefined) => {
 
 const headers = (input: Headers) => Object.fromEntries(input.entries())
 
+const bytesToHex = (input: Uint8Array) => Array.from(input, (byte) => byte.toString(16).padStart(2, '0')).join('')
+
+const base64ToKey = (token: string) => {
+  try {
+    const normalized = token.replace(/-/g, '+').replace(/_/g, '/')
+    const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4)
+    const raw = atob(padded)
+    const out = new Uint8Array(raw.length)
+    for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i)
+    return bytesToHex(out)
+  } catch {
+    return undefined
+  }
+}
+
 export const wait = (durationMs: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
   if (signal?.aborted) return reject(signal.reason)
   const complete = () => {
@@ -447,7 +462,20 @@ export const createSabrSession = (
   adapter.setStreamingURL(source.streamingUrl)
   adapter.setUstreamerConfig(source.ustreamerConfig)
   adapter.setServerAbrFormats(source.formats)
-  adapter.onMintPoToken(() => source.mint())
+  const coldTokenKeys = new Set<string>()
+  const coldTokenStrings = new Set<string>()
+  adapter.onMintPoToken(async () => {
+    if (source.mintWithKind) {
+      const { token, kind } = await source.mintWithKind()
+      if (kind === 'cold') {
+        coldTokenStrings.add(token)
+        const key = base64ToKey(token)
+        if (key) coldTokenKeys.add(key)
+      }
+      return token
+    }
+    return source.mint()
+  })
   adapter.attach(null)
 
   /* Status 3 asks for a new BotGuard session. About 1 session in 10 (9 of 95, 2026-11-05) is answered status 2 on an
@@ -781,14 +809,15 @@ export const createSabrSession = (
       },
     }
     progress('request-filter')
-    const coldBefore = source.coldMintCount?.() ?? 0
     const filtered = (state.requestFilter ? await raceAbort(state.requestFilter(request), signal) : undefined) ?? request
-    const mintedCold = (source.coldMintCount?.() ?? 0) > coldBefore
     if (signal?.aborted) throw signal.reason
+    let mintedCold = false
     let sentDualTrack = false
     let requestBody = bytes(filtered.body)
     if (requestBody && filtered.url.includes('googlevideo.com')) {
       const decoded = VideoPlaybackAbrRequest.decode(requestBody)
+      const poToken = decoded.streamerContext?.poToken
+      if (poToken?.byteLength && coldTokenKeys.has(bytesToHex(poToken))) mintedCold = true
       // SabrStreamingAdapter fills audioTrackId and drcEnabled from the requested format, which leaves them unset on video requests
       applyClientAbrDefaults(decoded, state.audio)
       decoded.clientAbrState ??= {}
@@ -813,6 +842,12 @@ export const createSabrSession = (
       if (init && source.isLive) decoded.bufferedRanges = []
       requestBody = Uint8Array.of(...VideoPlaybackAbrRequest.encode(decoded).finish(), ...encodeSsapPlaybackInfos(announcedCuepoints(startTimeMs)))
       filtered.body = requestBody
+    } else if (coldTokenStrings.size > 0) {
+      try {
+        const parsed = new URL(filtered.url)
+        const pot = parsed.searchParams.get('pot') ?? parsed.pathname.match(/\/pot\/([^/]+)/)?.[1]
+        if (pot && coldTokenStrings.has(pot)) mintedCold = true
+      } catch {}
     }
     const metadata = state.metadata?.getRequestMetadata(filtered.url)
     if (!metadata) throw new Error('youtube: SABR request metadata is missing')

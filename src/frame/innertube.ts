@@ -403,10 +403,10 @@ export type SabrSource = {
   playerParams?: string
   clientInfo: Record<string, unknown>
   mint(): Promise<string>
-  coldMintCount?(): number
+  mintWithKind?(): Promise<{ token: string, kind: 'session' | 'stored' | 'cold' }>
+  enableColdStart?(): void
   upgradeColdMint?(): Promise<boolean>
   recoverMint(): Promise<void>
-  requireAttestedSession?(): void
   clearStoredToken?(): void
 }
 
@@ -591,10 +591,22 @@ export const getSabrSource = async (
   const ustreamerConfig = info.player_config?.media_common_config?.media_ustreamer_request_config?.video_playback_ustreamer_config
   if (!ustreamerConfig) throw new Error('youtube: ustreamer configuration is missing')
   const activeContext = (catalogClient ?? resolvedCatalog)?.session.context as unknown as InnertubeContext | undefined
-  let allowColdStart = !isLive
-  let coldMints = 0
+  let allowColdStart = false
+  let sawColdMint = false
   let coldUpgradeDone = false
   let coldUpgradeInFlight: Promise<boolean> | undefined
+  const mintWithKind = async (): Promise<{ token: string, kind: 'session' | 'stored' | 'cold' }> => {
+    let kind: 'session' | 'stored' | 'cold' = 'cold'
+    const token = await mintPoToken(mintIdentifier, {
+      allowColdStart,
+      onMintKind: (resolved) => {
+        kind = resolved
+        if (resolved === 'cold') sawColdMint = true
+        else allowColdStart = false
+      },
+    })
+    return { token, kind }
+  }
   return {
     videoId,
     isLive,
@@ -619,18 +631,16 @@ export const getSabrSource = async (
       osName: activeContext?.client.osName ?? '',
       osVersion: activeContext?.client.osVersion ?? '',
     },
-    mint: () => mintPoToken(mintIdentifier, {
-      allowColdStart,
-      onMintKind: (kind) => {
-        if (kind === 'cold') coldMints += 1
-      },
-    }),
-    coldMintCount: () => coldMints,
+    mint: () => mintWithKind().then(({ token }) => token),
+    mintWithKind,
+    enableColdStart: () => {
+      if (!isLive) allowColdStart = true
+    },
     upgradeColdMint: async () => {
       if (isLive) return false
       if (coldUpgradeInFlight) return coldUpgradeInFlight
       if (coldUpgradeDone) return hasLivePoTokenSession()
-      if (coldMints === 0) return false
+      if (!sawColdMint) return false
       allowColdStart = false
       const upgrade = awaitWarmPoTokenSession().then((ok) => {
         coldUpgradeDone = true
@@ -640,9 +650,6 @@ export const getSabrSource = async (
       })
       coldUpgradeInFlight = upgrade
       return upgrade
-    },
-    requireAttestedSession: () => {
-      allowColdStart = false
     },
     recoverMint: () => {
       allowColdStart = false

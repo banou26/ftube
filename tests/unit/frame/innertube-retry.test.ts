@@ -14,6 +14,7 @@ const youtube = vi.hoisted(() => ({
   playerSession: undefined as { cache?: unknown, fetch?: unknown, lang?: string } | undefined,
   createLangs: [] as (string | undefined)[],
   pagePlayerFrom: [] as { cache: unknown, fetch: unknown }[],
+  isLive: false,
 }))
 
 vi.mock('youtubei.js/web', () => {
@@ -24,7 +25,10 @@ vi.mock('youtubei.js/web', () => {
   }
   const info = {
     playability_status: { status: 'OK' },
-    basic_info: { is_live: false, duration: 213 },
+    basic_info: {
+      get is_live() { return youtube.isLive },
+      duration: 213,
+    },
     streaming_data: { server_abr_streaming_url: 'https://rr1.googlevideo.com/videoplayback?id=1', adaptive_formats: [] },
     player_config: { media_common_config: { media_ustreamer_request_config: { video_playback_ustreamer_config: 'config' } } },
     toDash: async () => '<MPD/>',
@@ -69,11 +73,14 @@ vi.mock('youtubei.js/web', () => {
 })
 
 vi.mock('../../../src/frame/botguard', () => ({
+  awaitWarmPoTokenSession: vi.fn(),
+  clearStoredToken: vi.fn(),
+  clearStoredTokens: vi.fn(),
+  hasLivePoTokenSession: vi.fn(),
   mintPoToken: vi.fn(),
   recoverPoTokenSession: vi.fn(),
-  warmPoTokenSession: vi.fn(),
-  clearStoredTokens: vi.fn(),
   resetPoTokenSession: vi.fn(),
+  warmPoTokenSession: vi.fn(),
 }))
 
 vi.mock('../../../src/frame/egress', () => ({ egressFetch: vi.fn() }))
@@ -100,6 +107,7 @@ describe('the frame Innertube sessions', () => {
     youtube.playerSession = undefined
     youtube.createLangs = []
     youtube.pagePlayerFrom = []
+    youtube.isLive = false
     const storage = new Map<string, string>()
     vi.stubGlobal('localStorage', {
       getItem: (key: string) => storage.get(key) ?? null,
@@ -348,5 +356,98 @@ describe('the frame Innertube sessions', () => {
     const context = client.session.context as unknown as { client: { hl?: string } }
     expect(youtube.createLangs).toEqual(['en'])
     expect(context.client.hl).toBe('en')
+  })
+
+  describe('getSabrSource cold-start opt-in and upgradeColdMint', () => {
+    beforeEach(async () => {
+      const botguard = await import('../../../src/frame/botguard')
+      vi.mocked(botguard.awaitWarmPoTokenSession).mockReset()
+      vi.mocked(botguard.hasLivePoTokenSession).mockReset()
+      vi.mocked(botguard.mintPoToken).mockReset()
+    })
+
+    it('defaults allowColdStart to false and returns false from upgradeColdMint unless enableColdStart was opted in', async () => {
+      const botguard = await import('../../../src/frame/botguard')
+      vi.mocked(botguard.mintPoToken).mockResolvedValueOnce('WARM')
+      const { getSabrSource } = await loadFrame()
+      const source = await getSabrSource(VIDEO)
+
+      expect(await source.mint()).toBe('WARM')
+      expect(vi.mocked(botguard.mintPoToken)).toHaveBeenCalledWith(VIDEO, expect.objectContaining({ allowColdStart: false }))
+      expect(await source.upgradeColdMint!()).toBe(false)
+      expect(vi.mocked(botguard.awaitWarmPoTokenSession)).not.toHaveBeenCalled()
+    })
+
+    it('coalesces concurrent upgradeColdMint calls onto one awaitWarmPoTokenSession and locks allowColdStart false afterward', async () => {
+      const botguard = await import('../../../src/frame/botguard')
+      let releaseWarm!: (ok: boolean) => void
+      vi.mocked(botguard.awaitWarmPoTokenSession).mockImplementationOnce(() => new Promise((resolve) => { releaseWarm = resolve }))
+      vi.mocked(botguard.hasLivePoTokenSession).mockReturnValue(true)
+      vi.mocked(botguard.mintPoToken).mockImplementation(async (_id, options) => {
+        if (options?.allowColdStart) {
+          options.onMintKind?.('cold')
+          return 'COLD'
+        }
+        options?.onMintKind?.('session')
+        return 'WARM'
+      })
+
+      const { getSabrSource } = await loadFrame()
+      const source = await getSabrSource(VIDEO)
+      source.enableColdStart!()
+      expect(await source.mintWithKind!()).toEqual({ token: 'COLD', kind: 'cold' })
+      expect(vi.mocked(botguard.mintPoToken)).toHaveBeenLastCalledWith(VIDEO, expect.objectContaining({ allowColdStart: true }))
+
+      const first = source.upgradeColdMint!()
+      const second = source.upgradeColdMint!()
+      expect(vi.mocked(botguard.awaitWarmPoTokenSession)).toHaveBeenCalledTimes(1)
+      releaseWarm(true)
+      expect(await Promise.all([first, second])).toEqual([true, true])
+
+      expect(await source.mintWithKind!()).toEqual({ token: 'WARM', kind: 'session' })
+      expect(vi.mocked(botguard.mintPoToken)).toHaveBeenLastCalledWith(VIDEO, expect.objectContaining({ allowColdStart: false }))
+
+      expect(await source.upgradeColdMint!()).toBe(true)
+      expect(vi.mocked(botguard.awaitWarmPoTokenSession)).toHaveBeenCalledTimes(1)
+      expect(vi.mocked(botguard.hasLivePoTokenSession)).toHaveBeenCalledTimes(1)
+    })
+
+    it('clears allowColdStart permanently once a non-cold token is minted on an opted-in VOD source', async () => {
+      const botguard = await import('../../../src/frame/botguard')
+      vi.mocked(botguard.mintPoToken)
+        .mockImplementationOnce(async (_id, options) => {
+          options?.onMintKind?.('session')
+          return 'WARM'
+        })
+        .mockImplementationOnce(async (_id, options) => {
+          options?.onMintKind?.('cold')
+          return 'COLD'
+        })
+
+      const { getSabrSource } = await loadFrame()
+      const source = await getSabrSource(VIDEO)
+      source.enableColdStart!()
+      expect(await source.mintWithKind!()).toEqual({ token: 'WARM', kind: 'session' })
+      await source.mintWithKind!()
+
+      expect(vi.mocked(botguard.mintPoToken).mock.calls[0]?.[1]).toEqual(expect.objectContaining({ allowColdStart: true }))
+      expect(vi.mocked(botguard.mintPoToken).mock.calls[1]?.[1]).toEqual(expect.objectContaining({ allowColdStart: false }))
+    })
+
+    it('keeps allowColdStart disabled on live sources even if enableColdStart is called', async () => {
+      youtube.isLive = true
+      const botguard = await import('../../../src/frame/botguard')
+      vi.mocked(botguard.mintPoToken).mockImplementationOnce(async (_id, options) => {
+        options?.onMintKind?.('session')
+        return 'WARM'
+      })
+
+      const { getSabrSource } = await loadFrame()
+      const source = await getSabrSource(VIDEO)
+      source.enableColdStart!()
+      expect(await source.mintWithKind!()).toEqual({ token: 'WARM', kind: 'session' })
+      expect(vi.mocked(botguard.mintPoToken)).toHaveBeenCalledWith(VIDEO, expect.objectContaining({ allowColdStart: false }))
+      expect(await source.upgradeColdMint!()).toBe(false)
+    })
   })
 })

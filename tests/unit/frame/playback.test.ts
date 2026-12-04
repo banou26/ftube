@@ -873,4 +873,22 @@ describe('queued progress fan-out and video format switch cancellation', () => {
     expect(getSabrSource).toHaveBeenCalledTimes(3)
     closePlaybackEntry(refusedEntry)
   })
+
+  it('opts into cold start on initial VOD open and leaves refreshed sources attested', async () => {
+    const openEnableColdStart = vi.fn()
+    const refreshEnableColdStart = vi.fn()
+    vi.mocked(getSabrSource)
+      .mockResolvedValueOnce({ ...source, enableColdStart: openEnableColdStart })
+      .mockResolvedValueOnce({ ...source, enableColdStart: refreshEnableColdStart })
+    vi.mocked(egressFetch).mockImplementationOnce(async () => new Response(null, { status: 403 }))
+    serve((_, session) => session === 2)
+
+    const { entry } = await openPlaybackEntry('video-1')
+    expect(openEnableColdStart).toHaveBeenCalledTimes(1)
+
+    const delivered = await requestPlaybackSegment(entry, segment('r-cold-refresh'), () => {})
+    expect(delivered.end).toBe(false)
+    expect(refreshEnableColdStart).not.toHaveBeenCalled()
+    closePlaybackEntry(entry)
+  })
 })

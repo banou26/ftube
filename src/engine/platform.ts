@@ -295,23 +295,28 @@ const create = async () => {
     ])
     abortExposureRace()
     relayAbort.signal.removeEventListener('abort', abortExposureRace)
-    if (outcome.winner === 'extension') {
-      relayReady = brokerRelay
-      void relayReady.catch((error: unknown) => {
-        if (!relayAbort.signal.aborted) console.warn('[yt-client] background broker relay did not start:', error)
-      })
-      startPendingEarlyWatch(lib)
-    } else if (outcome.winner === 'relay-error') {
-      if (lib.isExtensionExposed()) {
-        relayReady = Promise.reject(outcome.error)
+      if (outcome.winner === 'extension') {
+        relayReady = brokerRelay
         void relayReady.catch((error: unknown) => {
           if (!relayAbort.signal.aborted) console.warn('[yt-client] background broker relay did not start:', error)
         })
         startPendingEarlyWatch(lib)
-      } else {
-        throw outcome.error
+      } else if (outcome.winner === 'relay-error') {
+        if (lib.isExtensionExposed()) {
+          relayReady = Promise.reject(outcome.error)
+          void relayReady.catch((error: unknown) => {
+            if (!relayAbort.signal.aborted) console.warn('[yt-client] background broker relay did not start:', error)
+          })
+          startPendingEarlyWatch(lib)
+        } else {
+          throw outcome.error
+        }
+      } else if (pendingEarlyWatchUrl) {
+        void waitForExtensionExposure(() => lib.isExtensionExposed(), relayAbort.signal)
+          .then(() => {
+            if (!relayAbort.signal.aborted) startPendingEarlyWatch(lib)
+          })
       }
-    }
   }
 
   // the one broker call this realm makes, and it is UI rather than egress
@@ -359,6 +364,7 @@ const create = async () => {
     if (!exposed) return fallbackToTunnel(signal)
     // null is exactly the not-exposed answer, so the caller falls back to the tunnel with no extra branch on either side
     if (!forgeableCookie && carriesIdentity(request.options.headers)) return fallbackToTunnel(signal)
+    if (pendingEarlyWatchUrl === request.url) pendingEarlyWatchUrl = undefined
     if (
       earlyWatch
       && earlyWatch.url === request.url
@@ -379,13 +385,15 @@ const create = async () => {
       }
       if (signal.aborted) throw signal.reason
       if (prefetched && !isOpaqueRedirect(prefetched)) {
-        return {
+        return releaseWhenOver({
           status: prefetched.status,
           statusText: prefetched.statusText,
           headers: [...prefetched.headers] as [string, string][],
           body: prefetched.body,
-        } satisfies TransportResponse
+        }, () => hit.controller.abort())!
       }
+      hit.controller.abort()
+      void prefetched?.body?.cancel().catch(() => {})
     }
     // `extension.fetch`, NOT the root `fetch`: the root auto-selects and could put a CLOUD request in the relaying realm
     const redirect = mayHonourManualRedirect(request.options.method)

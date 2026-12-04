@@ -1,5 +1,4 @@
 import type { Exhaustive, SourceApi } from '../sources/types'
-import type { TransportResponse } from '../engine/protocol'
 
 import type { CaptionTrack, TranslationLanguage } from './captions'
 import type { EndScreenElement } from './end-screen'
@@ -285,29 +284,4 @@ export type FrameResponse = {
 export type FrameProgress = {
   id: number
   progress: string
-}
-
-export type FrameEgressRequest = {
-  type: 'fetch'
-  id: number
-  url: string
-  options: {
-    method?: string
-    headers?: Record<string, string>
-    body?: ArrayBuffer | null
-    redirect?: 'follow' | 'manual'
-  }
-} | {
-  type: 'cancel'
-  id: number
-}
-
-export type FrameEgressResponse = {
-  id: number
-  response: TransportResponse
-  error?: never
-} | {
-  id: number
-  response?: never
-  error: string
 }

@@ -280,7 +280,10 @@ const sessionWait = () => new Promise<undefined>((resolve) => { setTimeout(() =>
 
 let waitedOut: Promise<MinterSession> | undefined
 
-// MUST wait rather than start cold: SABR fixes attestation state from a stream's first request, for its whole life.
+// Live streams, downloads, refreshes, and mid-stream renewals wait for an attested session. Initial VOD opens may
+// start cold via `allowColdStart` while BotGuard warms in the background (measured 2026-12-04 on 01HtjRF8I7E in
+// Firefox 161.0: cold open transitioning to session tokens cleared the 60 s preview window on 3 of 3 sustained runs,
+// and cold-start 403s upgrade in place via `awaitWarmPoTokenSession`).
 // A session waited the whole SESSION_WAIT_MS is not waited on again, and is used if it settles; one new session starts
 // in its place, not waited on either, so a session that never settles costs one wait instead of every token after it
 // (measured 2026-10-16: an interpreter fetch that died with fkn.app's data plane worker never settled)

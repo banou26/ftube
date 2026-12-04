@@ -1,54 +1,26 @@
-import type { FrameEgressRequest, FrameEgressResponse } from './protocol'
-
-type EgressResponsePayload = Extract<FrameEgressResponse, { response: unknown }>['response']
+import type { TransportRequest, TransportResponse } from '../engine/protocol'
 
 /** Direct in-realm fetch handler used by the engine frame to bypass a redundant local MessageChannel hop. */
 export type DirectEgressHandler = (
   url: string,
-  options: Extract<FrameEgressRequest, { type: 'fetch' }>['options'],
+  options: TransportRequest,
   signal?: AbortSignal,
-) => Promise<EgressResponsePayload>
+) => Promise<TransportResponse>
 
-type EgressBackend =
-  | { kind: 'port', port: MessagePort }
-  | { kind: 'direct', handler: DirectEgressHandler }
-
-let resolveBackend: (backend: EgressBackend) => void = () => {}
-const backendReady = new Promise<EgressBackend>((resolve) => {
-  resolveBackend = resolve
+let resolveHandler: (handler: DirectEgressHandler) => void = () => {}
+const handlerReady = new Promise<DirectEgressHandler>((resolve) => {
+  resolveHandler = resolve
 })
-const pending = new Map<number, {
-  resolve(response: EgressResponsePayload): void
-  reject(error: unknown): void
-}>()
-let requestId = 0
-
-/** Connects the media lane to the port egress-ports.ts serves; `egressFetch` waits for it. */
-export const connectEgress = (port: MessagePort) => {
-  port.addEventListener('message', (event) => {
-    const message = event.data as FrameEgressResponse
-    const request = pending.get(message.id)
-    if (!request) {
-      void message.response?.body?.cancel()
-      return
-    }
-    pending.delete(message.id)
-    if (message.error) request.reject(new Error(message.error))
-    else request.resolve(message.response!)
-  })
-  port.start()
-  resolveBackend({ kind: 'port', port })
-}
 
 /** Connects the media lane directly to an in-realm handler without posting through a local MessagePort. */
 export const connectDirectEgress = (handler: DirectEgressHandler) => {
-  resolveBackend({ kind: 'direct', handler })
+  resolveHandler(handler)
 }
 
 const abortReason = (signal?: AbortSignal) => signal?.reason ?? new DOMException('The operation was aborted', 'AbortError')
 
 const wrapResponse = (
-  response: EgressResponsePayload,
+  response: TransportResponse,
   onCancel: (reason: unknown) => void,
   signal: AbortSignal | undefined,
   onAbort: () => void,
@@ -113,74 +85,34 @@ const wrapResponse = (
 
 export const egressFetch = async (
   url: string,
-  options: Extract<FrameEgressRequest, { type: 'fetch' }>['options'],
+  options: TransportRequest,
   signal?: AbortSignal,
 ) => {
-  const backend = await backendReady
+  const handler = await handlerReady
   if (signal?.aborted) throw abortReason(signal)
-  if (backend.kind === 'direct') {
-    const localAbort = new AbortController()
-    const control: { abortStream?: (reason: unknown) => void } = {}
-    const onAbort = () => {
-      const reason = abortReason(signal)
-      localAbort.abort(reason)
-      control.abortStream?.(reason)
-    }
-    signal?.addEventListener('abort', onAbort, { once: true })
-    let raw: EgressResponsePayload
-    try {
-      raw = await backend.handler(url, options, localAbort.signal)
-    } catch (error) {
-      signal?.removeEventListener('abort', onAbort)
-      throw error
-    }
-    if (signal?.aborted) {
-      const reason = abortReason(signal)
-      signal.removeEventListener('abort', onAbort)
-      localAbort.abort(reason)
-      void raw.body?.cancel(reason).catch(() => {})
-      throw reason
-    }
-    const wrapped = wrapResponse(raw, (reason) => localAbort.abort(reason), signal, onAbort)
-    control.abortStream = wrapped.abortStream
-    return wrapped.response
-  }
-
-  const port = backend.port
-  const id = ++requestId
+  const localAbort = new AbortController()
   const control: { abortStream?: (reason: unknown) => void } = {}
-  let aborted = false
-  const cancel = () => {
-    if (aborted) return
-    aborted = true
+  const onAbort = () => {
     const reason = abortReason(signal)
-    port.postMessage({ type: 'cancel', id } satisfies FrameEgressRequest)
-    const request = pending.get(id)
-    pending.delete(id)
-    request?.reject(reason)
+    localAbort.abort(reason)
     control.abortStream?.(reason)
   }
-  signal?.addEventListener('abort', cancel, { once: true })
-  const response = await new Promise<EgressResponsePayload>((resolve, reject) => {
-    pending.set(id, { resolve, reject })
-    const message = { type: 'fetch', id, url, options } satisfies FrameEgressRequest
-    port.postMessage(message, options.body ? [options.body] : [])
-  })
-  if (signal?.aborted) {
-    cancel()
-    throw abortReason(signal)
+  signal?.addEventListener('abort', onAbort, { once: true })
+  let raw: TransportResponse
+  try {
+    raw = await handler(url, options, localAbort.signal)
+  } catch (error) {
+    signal?.removeEventListener('abort', onAbort)
+    throw error
   }
-  const wrapped = wrapResponse(
-    response,
-    () => {
-      if (!aborted) {
-        aborted = true
-        port.postMessage({ type: 'cancel', id } satisfies FrameEgressRequest)
-      }
-    },
-    signal,
-    cancel,
-  )
+  if (signal?.aborted) {
+    const reason = abortReason(signal)
+    signal.removeEventListener('abort', onAbort)
+    localAbort.abort(reason)
+    void raw.body?.cancel(reason).catch(() => {})
+    throw reason
+  }
+  const wrapped = wrapResponse(raw, (reason) => localAbort.abort(reason), signal, onAbort)
   control.abortStream = wrapped.abortStream
   return wrapped.response
 }

@@ -408,4 +408,153 @@ describe('starting the platform', () => {
     port.close()
     vi.useRealTimers()
   })
+
+  it('aborts the consumed earlyWatch signal once its response body finishes or is cancelled', async () => {
+    isExtensionExposed.mockReturnValue(true)
+    relayWorker.mockResolvedValue(undefined)
+    const signals: AbortSignal[] = []
+    const controllers: ReadableStreamDefaultController<Uint8Array>[] = []
+    extensionFetch.mockImplementation(async (_url: string, init: RequestInit) => {
+      signals.push(init.signal!)
+      return new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          controllers.push(controller)
+          controller.enqueue(new TextEncoder().encode('watch-body'))
+        },
+      }), { status: 200 })
+    })
+
+    const { armEarlyWatchPrefetch, startPlatform } = await import('../../../src/engine/platform')
+    armEarlyWatchPrefetch('01HtjRF8I7E')
+    const platform = await startPlatform()
+    const port = platform.openExtFetchPort()
+    port.start()
+    const sendPortFetch = (id: number, url: string) =>
+      new Promise<{ response?: { status: number, body: ReadableStream<Uint8Array> | null } | null }>((resolve) => {
+        port.addEventListener('message', (event: MessageEvent) => {
+          if (event.data?.id === id) resolve(event.data)
+        })
+        port.postMessage({ type: 'fetch', id, url, options: { method: 'GET' } })
+      })
+
+    const eofReply = await sendPortFetch(1, 'https://www.youtube.com/watch?v=01HtjRF8I7E&app=desktop')
+    expect(signals[0]!.aborted).toBe(false)
+    controllers[0]!.close()
+    expect(await new Response(eofReply.response?.body).text()).toBe('watch-body')
+    await vi.waitFor(() => expect(signals[0]!.aborted).toBe(true))
+
+    armEarlyWatchPrefetch('dQw4w9WgXcQ')
+    const cancelReply = await sendPortFetch(2, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&app=desktop')
+    expect(signals[1]!.aborted).toBe(false)
+    await cancelReply.response?.body?.cancel()
+    await vi.waitFor(() => expect(signals[1]!.aborted).toBe(true))
+    port.close()
+  })
+
+  it('clears armed earlyWatch prefetch on pagehide and abortEgress, and runs late exposure after relay or relay-error wins', async () => {
+    let exposed = false
+    isExtensionExposed.mockImplementation(() => exposed)
+    const signals: AbortSignal[] = []
+    extensionFetch.mockImplementation(async (_url: string, init: RequestInit) => {
+      signals.push(init.signal!)
+      return new Response('watch-late', { status: 200 })
+    })
+
+    let brokerTrigger!: () => void
+    const docListeners = new Map<string, Set<() => void>>()
+    const pageListeners = new Map<string, Set<(event: { persisted?: boolean }) => void>>()
+    vi.stubGlobal('MutationObserver', class {
+      observe() {}
+      disconnect() {}
+    })
+    vi.stubGlobal('window', {
+      addEventListener: (type: string, listener: (event: { persisted?: boolean }) => void) => {
+        const set = pageListeners.get(type) ?? new Set()
+        set.add(listener)
+        pageListeners.set(type, set)
+      },
+      removeEventListener: (type: string, listener: (event: { persisted?: boolean }) => void) => {
+        pageListeners.get(type)?.delete(listener)
+      },
+    })
+    vi.stubGlobal('document', {
+      documentElement: {},
+      addEventListener: (type: string, listener: () => void) => {
+        const set = docListeners.get(type) ?? new Set()
+        set.add(listener)
+        docListeners.set(type, set)
+      },
+      removeEventListener: (type: string, listener: () => void) => {
+        docListeners.get(type)?.delete(listener)
+      },
+      createElement: () => {
+        const listeners = new Map<string, () => void>()
+        return { addEventListener: (type: string, listener: () => void) => listeners.set(type, listener), listeners }
+      },
+      body: {
+        appendChild: (element: { listeners: Map<string, () => void> }) => {
+          brokerTrigger = () => element.listeners.get('load')?.()
+        },
+      },
+    })
+
+    relayWorker.mockResolvedValue(undefined)
+    const mod1 = await import('../../../src/engine/platform')
+    mod1.armEarlyWatchPrefetch('relay-wins')
+    const platform1Promise = mod1.startPlatform()
+    brokerTrigger()
+    const platform1 = await platform1Promise
+    expect(extensionFetch).not.toHaveBeenCalled()
+
+    // Late exposure after relay won still starts the armed prefetch.
+    exposed = true
+    for (const listener of docListeners.get('FKN_WEB_EXTENSION_MAIN_WORLD_CONTENT_SCRIPT_ENABLED_EVENT_KEY') ?? []) listener()
+    await vi.waitFor(() => expect(extensionFetch).toHaveBeenCalledTimes(1))
+    expect(signals[0]!.aborted).toBe(false)
+
+    // abortEgress aborts active prefetch and clears any pending armed URL.
+    mod1.abortPlatformEgress()
+    await vi.waitFor(() => expect(signals[0]!.aborted).toBe(true))
+    mod1.armEarlyWatchPrefetch('after-abort')
+    for (const listener of pageListeners.get('pagehide') ?? []) listener({ persisted: false })
+    expect(extensionFetch).toHaveBeenCalledTimes(2)
+    expect(signals[1]!.aborted).toBe(true)
+    void platform1
+
+    // Fresh module: relay-error succeeds when extension exposes first or at error time.
+    vi.resetModules()
+    extensionFetch.mockClear()
+    exposed = false
+    docListeners.clear()
+    pageListeners.clear()
+    vi.stubGlobal('document', {
+      documentElement: {},
+      addEventListener: (type: string, listener: () => void) => {
+        const set = docListeners.get(type) ?? new Set()
+        set.add(listener)
+        docListeners.set(type, set)
+      },
+      removeEventListener: (type: string, listener: () => void) => {
+        docListeners.get(type)?.delete(listener)
+      },
+      createElement: () => {
+        const listeners = new Map<string, () => void>()
+        return { addEventListener: (type: string, listener: () => void) => listeners.set(type, listener), listeners }
+      },
+      body: {
+        appendChild: (element: { listeners: Map<string, () => void> }) => {
+          brokerTrigger = () => element.listeners.get('error')?.()
+        },
+      },
+    })
+    relayWorker.mockRejectedValue(new Error('broker load error'))
+    const mod2 = await import('../../../src/engine/platform')
+    mod2.armEarlyWatchPrefetch('relay-err-ext')
+    const platform2Promise = mod2.startPlatform()
+    exposed = true
+    brokerTrigger()
+    await platform2Promise
+    expect(extensionFetch).toHaveBeenCalledTimes(1)
+    expect(extensionFetch.mock.calls[0]![0]).toBe('https://www.youtube.com/watch?v=relay-err-ext&app=desktop')
+  })
 })

@@ -158,8 +158,13 @@ export const createYoutubeFetch = ({ signedIn, direct, catalog, session, media, 
     const request = { method, headers, body }
     const lane = laneOf(url, method, signedIn)
     if (lane === 'media') return media(url, request, signal)
-    if (lane !== 'direct' || !direct || (method === 'POST' && text === undefined)) {
-      if (isInnertube(url) && (signedIn || !direct)) report('off')
+    if (lane === 'catalog') return catalog(url, request, signal)
+    if (lane === 'session') {
+      if (isInnertube(url)) report('off')
+      return session(url, request, signal)
+    }
+    if (!direct || (method === 'POST' && text === undefined)) {
+      if (isInnertube(url) && !direct) report('off')
       return behind(url, request, signal)
     }
     if (now() < skipUntil) return behind(url, request, signal)

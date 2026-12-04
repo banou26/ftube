@@ -62,6 +62,7 @@ const boot = async () => {
   connectDirectEgress(async (url, options, signal) => {
     const viaExtension = await extFetch(url, options, signal)
     if (viaExtension) return viaExtension
+    if (signal?.aborted) throw signal.reason
     const egressRequestId = `${egressPrefix}:${++egressSeq}`
     signal?.addEventListener('abort', () => {
       void remote.then((api) => api.cancelLibcurlFetch(egressRequestId)).catch(() => {})

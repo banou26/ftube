@@ -360,6 +360,35 @@ describe('the catalog lane', () => {
       redirect: 'follow',
     })
   })
+
+  it('signed in without the extension routes /s/player/* and /iframe_api GETs through relayFetch via catalog lane', async () => {
+    const relayed: string[] = []
+    const session = recordingLane('session')
+    const media = recordingLane('media')
+    const catalog = createCatalogLane({
+      extFetch: async () => null,
+      relayFetch: async (url) => {
+        relayed.push(url)
+        return transport(200, 'relayed-player')
+      },
+    })
+    const youtubeFetch = createYoutubeFetch({
+      signedIn: true,
+      direct: undefined,
+      catalog,
+      session: session.lane,
+      media: media.lane,
+      report: () => {},
+    })
+
+    const playerJs = 'https://www.youtube.com/s/player/05692067/player_ias.vflset/en_US/base.js'
+    const iframeApi = 'https://www.youtube.com/iframe_api'
+    expect(await (await youtubeFetch(playerJs, { method: 'GET' })).text()).toBe('relayed-player')
+    expect(await (await youtubeFetch(iframeApi, { method: 'GET' })).text()).toBe('relayed-player')
+    expect(relayed).toEqual([playerJs, iframeApi])
+    expect(session.lane).not.toHaveBeenCalled()
+    expect(media.lane).not.toHaveBeenCalled()
+  })
 })
 
 const ACCOUNTS_LIST = 'https://www.youtube.com/youtubei/v1/account/accounts_list?prettyPrint=false&alt=json'
