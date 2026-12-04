@@ -11,7 +11,7 @@ import { INTERFACE_ACCEPT_LANGUAGE, INTERFACE_LANGUAGE } from '../engine/accept-
 import { readAuthUser, readAuthUserIndex, readChannel } from '../engine/signed-in'
 import { WEB_CLIENT_VERSION } from '../sources/youtube/client-version'
 import { engineAgent } from './agent'
-import { clearStoredToken, mintPoToken, recoverPoTokenSession, warmPoTokenSession } from './botguard'
+import { awaitWarmPoTokenSession, clearStoredToken, hasLivePoTokenSession, mintPoToken, recoverPoTokenSession, warmPoTokenSession } from './botguard'
 import type { CaptionSource, TranslationLanguage } from './captions'
 import type { EndScreenElement } from './end-screen'
 import type { Storyboard } from './storyboard'
@@ -403,6 +403,8 @@ export type SabrSource = {
   playerParams?: string
   clientInfo: Record<string, unknown>
   mint(): Promise<string>
+  coldMintCount?(): number
+  upgradeColdMint?(): Promise<boolean>
   recoverMint(): Promise<void>
   requireAttestedSession?(): void
   clearStoredToken?(): void
@@ -590,6 +592,9 @@ export const getSabrSource = async (
   if (!ustreamerConfig) throw new Error('youtube: ustreamer configuration is missing')
   const activeContext = (catalogClient ?? resolvedCatalog)?.session.context as unknown as InnertubeContext | undefined
   let allowColdStart = !isLive
+  let coldMints = 0
+  let coldUpgradeDone = false
+  let coldUpgradeInFlight: Promise<boolean> | undefined
   return {
     videoId,
     isLive,
@@ -614,7 +619,28 @@ export const getSabrSource = async (
       osName: activeContext?.client.osName ?? '',
       osVersion: activeContext?.client.osVersion ?? '',
     },
-    mint: () => mintPoToken(mintIdentifier, { allowColdStart }),
+    mint: () => mintPoToken(mintIdentifier, {
+      allowColdStart,
+      onMintKind: (kind) => {
+        if (kind === 'cold') coldMints += 1
+      },
+    }),
+    coldMintCount: () => coldMints,
+    upgradeColdMint: async () => {
+      if (isLive) return false
+      if (coldUpgradeInFlight) return coldUpgradeInFlight
+      if (coldUpgradeDone) return hasLivePoTokenSession()
+      if (coldMints === 0) return false
+      allowColdStart = false
+      const upgrade = awaitWarmPoTokenSession().then((ok) => {
+        coldUpgradeDone = true
+        return ok
+      }).finally(() => {
+        if (coldUpgradeInFlight === upgrade) coldUpgradeInFlight = undefined
+      })
+      coldUpgradeInFlight = upgrade
+      return upgrade
+    },
     requireAttestedSession: () => {
       allowColdStart = false
     },

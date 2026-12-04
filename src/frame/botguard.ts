@@ -227,6 +227,8 @@ const startSession = () => {
   return attempt
 }
 
+export const hasLivePoTokenSession = () => Boolean(session && performance.now() < session.expiresAt)
+
 const getSession = () => {
   if (session && performance.now() < session.expiresAt) return Promise.resolve(session)
   pending ??= startSession()
@@ -290,35 +292,57 @@ const waitForSession = async (waitOver: Promise<undefined>) => {
   return live
 }
 
-export const mintPoToken = async (identifier: string, options?: { allowColdStart?: boolean }) => {
+export const mintPoToken = async (
+  identifier: string,
+  options?: { allowColdStart?: boolean, onMintKind?: (kind: 'session' | 'stored' | 'cold') => void },
+) => {
   if (session && performance.now() < session.expiresAt) {
     const minted = await mintLive(session, identifier)
-    if (minted !== undefined) return minted
+    if (minted !== undefined) {
+      options?.onMintKind?.('session')
+      return minted
+    }
   }
   const stored = readStoredToken(identifier)
   if (stored) {
     reportEngine({ mint: 'stored' })
     warmPoTokenSession(identifier)
+    options?.onMintKind?.('stored')
     return stored
   }
   if (options?.allowColdStart) {
     // Allow initial VOD SABR requests to start with a cold-start token while BotGuard warms in the background.
     warmPoTokenSession(identifier)
     reportEngine({ mint: 'cold' })
+    options?.onMintKind?.('cold')
     return BG.PoToken.generateColdStartToken(identifier)
   }
   const waitOver = sessionWait()
   const live = await waitForSession(waitOver).catch(() => undefined)
   if (live) {
     const minted = await mintLive(live, identifier)
-    if (minted !== undefined) return minted
+    if (minted !== undefined) {
+      options?.onMintKind?.('session')
+      return minted
+    }
     // its first mint failed, which dropped it, so a new session gets the rest of the wait
     const next = await Promise.race([getSession().catch(() => undefined), waitOver])
     const retried = next && await mintLive(next, identifier)
-    if (retried !== undefined) return retried
+    if (retried !== undefined) {
+      options?.onMintKind?.('session')
+      return retried
+    }
   }
   reportEngine({ mint: 'cold' })
+  options?.onMintKind?.('cold')
   return BG.PoToken.generateColdStartToken(identifier)
+}
+
+/** Awaits the in-flight or new BotGuard session without clearing stored tokens or tearing down a warming VM. */
+export const awaitWarmPoTokenSession = async (): Promise<boolean> => {
+  if (hasLivePoTokenSession()) return true
+  const live = await waitForSession(sessionWait()).catch(() => undefined)
+  return Boolean(live)
 }
 
 export const recoverPoTokenSession = async () => {

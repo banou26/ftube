@@ -1419,3 +1419,249 @@ describe('post-seek VOD dual-track requests and single-track harvest isolation',
     }
   })
 })
+
+describe('cold-start 403 in-place upgrade', () => {
+  const video = { itag: 398, lastModified: '1', width: 1_280, height: 720, mimeType: 'video/mp4; codecs="av01.0.05M.08"', bitrate: 800_000, approxDurationMs: 120_000 }
+  const audio = { itag: 251, lastModified: '1', mimeType: 'audio/webm; codecs="opus"', bitrate: 130_000, approxDurationMs: 120_000 }
+  const snapshot = { currentTimeMs: 0, playbackRate: 1, bandwidthEstimate: 10_000_000, viewportWidth: 1_280, viewportHeight: 720 }
+
+  const initPart = (headerId: number, itag: number, initBytes: Uint8Array) => join([
+    part(UMPPartId.MEDIA_HEADER, MediaHeader.encode({
+      headerId,
+      itag,
+      isInitSeg: true,
+      contentLength: String(initBytes.byteLength),
+    }).finish()),
+    part(UMPPartId.MEDIA, Uint8Array.of(headerId, ...initBytes)),
+    part(UMPPartId.MEDIA_END, [headerId]),
+  ])
+
+  const mediaPart = (headerId: number, itag: number, startMs: number, dataBytes: number[]) => join([
+    part(UMPPartId.MEDIA_HEADER, MediaHeader.encode({
+      headerId,
+      itag,
+      formatId: { itag, lastModified: '1' },
+      sequenceNumber: 1,
+      startMs: String(startMs),
+      durationMs: '5000',
+      contentLength: String(dataBytes.length),
+    }).finish()),
+    part(UMPPartId.MEDIA, Uint8Array.of(headerId, ...dataBytes)),
+    part(UMPPartId.MEDIA_END, [headerId]),
+  ])
+
+  const baseSource = (): Omit<SabrSource, 'mint' | 'recoverMint'> => ({
+    videoId: 'cold-upgrade-vod',
+    isLive: false,
+    durationMs: 120_000,
+    manifest: '<MPD/>',
+    streamingUrl: 'https://rr1---sn-test.googlevideo.com/videoplayback?id=1',
+    ustreamerConfig: 'AA==',
+    formats: [video, audio],
+    playbackFormats: [
+      { key: '398:', itag: 398, mimeType: video.mimeType, bitrate: 800_000, width: 1_280, height: 720 },
+      { key: '251:', itag: 251, mimeType: audio.mimeType, bitrate: 130_000 },
+    ],
+    storyboards: [],
+    captions: [],
+    translations: [],
+    endScreen: [],
+    clientInfo: { clientName: 1, clientVersion: '2.20261008.00.00' },
+  })
+
+  beforeEach(() => {
+    vi.stubGlobal('MediaSource', { isTypeSupported: () => true })
+    vi.mocked(egressFetch).mockReset()
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('upgrades cold-start 403 once in place, preserves Range header on init retry, and re-mints from warm session', async () => {
+    let warm = false
+    let coldMints = 0
+    const upgradeColdMint = vi.fn(async () => {
+      warm = true
+      return true
+    })
+    const recoverMint = vi.fn(async () => {})
+    const source: SabrSource = {
+      ...baseSource(),
+      mint: async () => {
+        if (!warm) {
+          coldMints += 1
+          return 'COLD'
+        }
+        return 'WARM'
+      },
+      coldMintCount: () => coldMints,
+      upgradeColdMint,
+      recoverMint,
+    }
+
+    const tokens: Uint8Array[] = []
+    const phases: string[] = []
+    const initPayload = Uint8Array.from({ length: 64 }, (_, i) => i + 1)
+    vi.mocked(egressFetch)
+      .mockImplementationOnce(async (_url, init) => {
+        const decoded = VideoPlaybackAbrRequest.decode(new Uint8Array(init?.body as ArrayBuffer))
+        tokens.push(decoded.streamerContext?.poToken ?? new Uint8Array())
+        return new Response(null, { status: 403 })
+      })
+      .mockImplementationOnce(async (_url, init) => {
+        const decoded = VideoPlaybackAbrRequest.decode(new Uint8Array(init?.body as ArrayBuffer))
+        tokens.push(decoded.streamerContext?.poToken ?? new Uint8Array())
+        return new Response(initPart(1, 398, initPayload))
+      })
+
+    const session = createSabrSession(source, 720)
+    const result = await session.requestSegment({
+      requestId: 'v-init-403',
+      sessionId: 's',
+      generation: 0,
+      track: 'video',
+      kind: 'init',
+      formatKey: '398:',
+      range: { start: 0, end: 31 },
+      startTimeMs: 0,
+      snapshot,
+    }, (phase) => phases.push(phase))
+
+    expect(upgradeColdMint).toHaveBeenCalledTimes(1)
+    expect(recoverMint).not.toHaveBeenCalled()
+    expect(phases).toContain('token-upgrade')
+    expect(tokens.map((bytes) => btoa(String.fromCharCode(...bytes)))).toEqual(['COLD', 'WARM'])
+    // Only preserved Range (bytes=0-31) on retry makes SabrUmpProcessor slice the 64-byte payload to 32 bytes.
+    expect(result.end ? [] : Array.from(new Uint8Array(result.data))).toEqual(Array.from(initPayload.slice(0, 32)))
+    session.close()
+  })
+
+  it('throws SabrSessionRefreshError(403) without calling upgradeColdMint a second time if the upgraded retry also returns 403', async () => {
+    let warm = false
+    let coldMints = 0
+    const upgradeColdMint = vi.fn(async () => {
+      warm = true
+      return true
+    })
+    const source: SabrSource = {
+      ...baseSource(),
+      mint: async () => {
+        if (!warm) {
+          coldMints += 1
+          return 'COLD'
+        }
+        return 'WARM'
+      },
+      coldMintCount: () => coldMints,
+      upgradeColdMint,
+      recoverMint: vi.fn(async () => {}),
+    }
+
+    vi.mocked(egressFetch)
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+
+    const session = createSabrSession(source, 720)
+    const error = await session.requestSegment({
+      requestId: 'v-double-403',
+      sessionId: 's',
+      generation: 0,
+      track: 'video',
+      kind: 'media',
+      formatKey: '398:',
+      startTimeMs: 0,
+      snapshot,
+    }).catch((err: unknown) => err)
+
+    expect(isSabrSessionRefreshError(error)).toBe(true)
+    expect((error as { status?: number }).status).toBe(403)
+    expect(upgradeColdMint).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(egressFetch)).toHaveBeenCalledTimes(2)
+    session.close()
+  })
+
+  it('does not call upgradeColdMint on 403 when the request did not mint a cold token', async () => {
+    const upgradeColdMint = vi.fn(async () => true)
+    const source: SabrSource = {
+      ...baseSource(),
+      mint: async () => 'WARM',
+      coldMintCount: () => 0,
+      upgradeColdMint,
+      recoverMint: vi.fn(async () => {}),
+    }
+
+    vi.mocked(egressFetch).mockResolvedValueOnce(new Response(null, { status: 403 }))
+
+    const session = createSabrSession(source, 720)
+    const error = await session.requestSegment({
+      requestId: 'v-noncold-403',
+      sessionId: 's',
+      generation: 0,
+      track: 'video',
+      kind: 'media',
+      formatKey: '398:',
+      startTimeMs: 0,
+      snapshot,
+    }).catch((err: unknown) => err)
+
+    expect(isSabrSessionRefreshError(error)).toBe(true)
+    expect((error as { status?: number }).status).toBe(403)
+    expect(upgradeColdMint).not.toHaveBeenCalled()
+    expect(vi.mocked(egressFetch)).toHaveBeenCalledTimes(1)
+    session.close()
+  })
+
+  it('rejects cleanly with the abort reason when signal aborts while upgradeColdMint is pending', async () => {
+    let resolveUpgrade!: (ok: boolean) => void
+    let coldMints = 0
+    const upgradeColdMint = vi.fn(() => new Promise<boolean>((resolve) => { resolveUpgrade = resolve }))
+    const source: SabrSource = {
+      ...baseSource(),
+      mint: async () => {
+        coldMints += 1
+        return 'COLD'
+      },
+      coldMintCount: () => coldMints,
+      upgradeColdMint,
+      recoverMint: vi.fn(async () => {}),
+    }
+
+    vi.mocked(egressFetch).mockResolvedValueOnce(new Response(null, { status: 403 }))
+
+    const session = createSabrSession(source, 720)
+    const controller = new AbortController()
+    const reason = new DOMException('Aborted', 'AbortError')
+    const request = session.requestSegment({
+      requestId: 'v-abort-upgrade',
+      sessionId: 's',
+      generation: 0,
+      track: 'video',
+      kind: 'media',
+      formatKey: '398:',
+      startTimeMs: 0,
+      snapshot,
+    }, undefined, controller.signal)
+
+    await vi.waitFor(() => expect(upgradeColdMint).toHaveBeenCalledTimes(1))
+    controller.abort(reason)
+    await expect(request).rejects.toBe(reason)
+    expect(vi.mocked(egressFetch)).toHaveBeenCalledTimes(1)
+    resolveUpgrade(true)
+    await Promise.resolve()
+    // Follow-up media request still works cleanly with mediaPart.
+    vi.mocked(egressFetch).mockResolvedValueOnce(new Response(mediaPart(1, 398, 5_000, [1, 2])))
+    const next = await session.requestSegment({
+      requestId: 'v-after-abort',
+      sessionId: 's',
+      generation: 1,
+      track: 'video',
+      kind: 'media',
+      formatKey: '398:',
+      startTimeMs: 5_000,
+      snapshot,
+    })
+    expect(next.end ? [] : [...new Uint8Array(next.data)]).toEqual([1, 2])
+    session.close()
+  })
+})

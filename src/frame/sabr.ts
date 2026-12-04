@@ -767,19 +767,23 @@ export const createSabrSession = (
     progress: (phase: string) => void,
     signal?: AbortSignal,
     dualTrack = false,
+    coldUpgraded = false,
   ): Promise<ExecutedResponse> => {
     if (signal?.aborted) throw signal.reason
     const request: PlayerHttpRequest = {
       url,
       method: 'GET',
-      headers: requestHeaders,
+      // Clone because SabrStreamingAdapter.requestFilter deletes request.headers.Range in place.
+      headers: { ...requestHeaders },
       segment: {
         getStartTime: () => startTimeMs / 1_000,
         isInit: () => init,
       },
     }
     progress('request-filter')
+    const coldBefore = source.coldMintCount?.() ?? 0
     const filtered = (state.requestFilter ? await raceAbort(state.requestFilter(request), signal) : undefined) ?? request
+    const mintedCold = (source.coldMintCount?.() ?? 0) > coldBefore
     if (signal?.aborted) throw signal.reason
     let sentDualTrack = false
     let requestBody = bytes(filtered.body)
@@ -828,6 +832,22 @@ export const createSabrSession = (
     progress('headers')
     if (!response.ok) {
       await response.body?.cancel().catch(() => {})
+      if (response.status === 403 && !coldUpgraded && mintedCold && source.upgradeColdMint) {
+        progress('token-upgrade')
+        if (await raceAbort(source.upgradeColdMint(), signal)) {
+          return execute(
+            url,
+            requestHeaders,
+            startTimeMs,
+            init,
+            generation,
+            progress,
+            signal,
+            dualTrack,
+            true,
+          )
+        }
+      }
       throw refreshError(`youtube: segment returned ${response.status}`, response.status)
     }
     const processor = new SabrUmpProcessor(metadata, state.cache ?? undefined)
@@ -920,6 +940,7 @@ export const createSabrSession = (
           progress,
           signal,
           dualTrack,
+          coldUpgraded,
         )
       },
       metadata,

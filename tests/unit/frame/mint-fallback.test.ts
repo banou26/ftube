@@ -625,4 +625,73 @@ describe('the interpreter cache', () => {
     await until(() => connected.reports.some((entry) => (entry as { mint?: string }).mint === 'session'))
     expect(connected.reports).toContainEqual({ type: 'report', mint: 'session' })
   })
+
+  it('awaitWarmPoTokenSession awaits an in-flight warmPoTokenSession without shutting down the VM or clearing stored tokens', async () => {
+    installRealm()
+    localStorage.setItem('www.youtube.com@yt-client:po-tokens', JSON.stringify({
+      'other-video': { token: 'kept-stored-token', expiresAt: Date.now() + 60_000 },
+    }))
+    let created = 0
+    const shutdowns: unknown[] = []
+    const { awaitWarmPoTokenSession, mintPoToken, warmPoTokenSession } = await import('../../../src/frame/botguard')
+    const connected = await connectAgent(({ method, args }) => {
+      if (method === 'create') {
+        if (++created === 1) return undefined
+        return { result: created }
+      }
+      if (method === 'snapshot') return { result: 'agent snapshot' }
+      if (method === 'mint') return { result: `token-of-${String(args[0])}` }
+      if (method === 'shutdown') shutdowns.push(args[0])
+      return { result: undefined }
+    })
+    agent = { ...connected, shutdowns }
+    await readWatchPage()
+
+    warmPoTokenSession('video-1')
+    await until(() => connected.requests.includes('create'))
+    const releaseCreate = (id: number) => connected.reply(1, { result: id })
+
+    let upgraded: boolean | undefined
+    const waiting = awaitWarmPoTokenSession().then((ok) => { upgraded = ok; return ok })
+    await immediate()
+    expect(upgraded).toBeUndefined()
+
+    releaseCreate(1)
+    expect(await waiting).toBe(true)
+    expect(shutdowns).toEqual([])
+    expect(connected.requests).toEqual(['create', 'snapshot', 'minter'])
+    expect(JSON.parse(localStorage.getItem('www.youtube.com@yt-client:po-tokens') ?? '{}')).toHaveProperty('other-video')
+    expect(await mintPoToken('video-1', { allowColdStart: true })).toBe('token-of-1')
+  })
+
+  it('mintPoToken reports cold, session, and stored kinds via onMintKind', async () => {
+    installRealm()
+    let created = 0
+    const shutdowns: unknown[] = []
+    const { mintPoToken, resetPoTokenSession } = await import('../../../src/frame/botguard')
+    const connected = await connectAgent(({ method, args }) => {
+      if (method === 'create') {
+        if (++created === 1) return undefined
+        return { error: AGENT_UNAVAILABLE }
+      }
+      if (method === 'snapshot') return { result: 'agent snapshot' }
+      if (method === 'mint') return { result: `token-of-${String(args[0])}` }
+      if (method === 'shutdown') shutdowns.push(args[0])
+      return { result: undefined }
+    })
+    agent = { ...connected, shutdowns }
+    await readWatchPage()
+
+    const kinds: string[] = []
+    await mintPoToken('video-1', { allowColdStart: true, onMintKind: (kind) => kinds.push(kind) })
+    await until(() => connected.requests.includes('create'))
+    connected.reply(1, { result: 1 })
+    await vi.waitFor(async () => {
+      expect(await mintPoToken('video-1', { allowColdStart: true })).toBe('token-of-1')
+    })
+    await mintPoToken('video-1', { allowColdStart: true, onMintKind: (kind) => kinds.push(kind) })
+    await resetPoTokenSession()
+    expect(await mintPoToken('video-1', { allowColdStart: true, onMintKind: (kind) => kinds.push(kind) })).toBe('token-of-1')
+    expect(kinds).toEqual(['cold', 'session', 'stored'])
+  })
 })
