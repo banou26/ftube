@@ -87,6 +87,35 @@ export default defineConfig({
           }],
         },
       },
+      // Preload dynamic imports from engine.html so module graphs download in parallel at engine startup.
+      {
+        name: 'yt-engine-preload',
+        apply: 'build',
+        transformIndexHtml: {
+          order: 'post',
+          handler: (_html, { path, bundle, chunk }) => {
+            if (path !== '/__yt_engine__/engine.html' || !bundle || !chunk) return undefined
+            const preloaded = new Set<string>([chunk.fileName, ...chunk.imports])
+            const seen = new Set<string>()
+            const visit = (file: string) => {
+              if (seen.has(file)) return
+              seen.add(file)
+              const entry = bundle[file]
+              if (entry?.type !== 'chunk') return
+              for (const dep of entry.imports) visit(dep)
+            }
+            for (const dep of chunk.dynamicImports) visit(dep)
+            const files = [...seen].filter((file) => !preloaded.has(file) && bundle[file]?.type === 'chunk')
+            return files.length > 0
+              ? files.map((file) => ({
+                  tag: 'link' as const,
+                  attrs: { rel: 'modulepreload', crossorigin: true, href: `/${file}` },
+                  injectTo: 'head' as const,
+                }))
+              : undefined
+          },
+        },
+      },
       nodePolyfills({
         globals: { Buffer: true, global: true, process: true },
       }),

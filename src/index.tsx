@@ -11,7 +11,9 @@ import { client } from './graphql'
 import { startGroupSync } from './groups/sync-live'
 import { markStartup, onStartupMilestone } from './perf'
 import { startEngine } from './engine/client'
+import { armEarlyWatchPrefetch } from './engine/platform'
 import { cleanUpScramjet } from './engine/scramjet-cleanup'
+import { readSignedIn } from './engine/signed-in'
 import { safeDecode } from './components/format'
 import { cardParamsIn } from './player/card-params'
 import { isEmbedPath, parseEmbedRoute } from './player/embed-params'
@@ -264,6 +266,16 @@ if (
   || (bootEmbed && bootEmbedConfig?.videoId && (bootEmbedConfig.autoplay || bootEmbedConfig.chromeless))
 ) {
   void warmShaka().catch(() => {})
+}
+const bootVideoId = bootPath === '/watch' && !cardParamsIn(history.state)
+  ? (new URLSearchParams(location.search).get('v') ?? undefined)
+  : bootPath.startsWith('/shorts/')
+    ? (safeDecode(bootPath.slice('/shorts/'.length).split('/')[0] ?? '') || undefined)
+    : bootEmbed && bootEmbedConfig?.videoId && (bootEmbedConfig.autoplay || bootEmbedConfig.chromeless)
+      ? bootEmbedConfig.videoId
+      : undefined
+if (bootVideoId && !readSignedIn()) {
+  armEarlyWatchPrefetch(bootVideoId)
 }
 void startEngine().then(
   (source) => {

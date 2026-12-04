@@ -7,8 +7,8 @@ import { buildId, ENGINE_BUILD_MISMATCH } from '../engine/engine-build'
 import { EGRESS_KEY, ENGINE_READY, HOST_BOOTSTRAP, HOST_HELLO, HOST_RESTART } from '../engine/protocol'
 import { clearSignedIn, readAuthUser, readChannel } from '../engine/signed-in'
 import { connectAgent, pageCookie, pageFetch, reportEngine } from './agent'
-import { connectEgress, egressFetch } from './egress'
-import { createExtFetch, serveMediaPort } from './egress-ports'
+import { connectDirectEgress, egressFetch } from './egress'
+import { createExtFetch } from './egress-ports'
 import { createCatalogLane, createSessionLane, createYoutubeFetch } from './lanes'
 import { readSession, realm } from './realm'
 
@@ -57,14 +57,22 @@ const boot = async () => {
   egress.start()
   const remote = expose<EgressApi>({}, { key: EGRESS_KEY, transport: { receive: egress, emit: egress } })
   const extFetch = createExtFetch(extFetchPort)
-  const media = new MessageChannel()
-  serveMediaPort(media.port2, { extFetch, remote, prefix: `frame:${crypto.randomUUID().slice(0, 8)}` })
-  connectEgress(media.port1)
+  const egressPrefix = `frame:${crypto.randomUUID().slice(0, 8)}`
+  let egressSeq = 0
+  connectDirectEgress(async (url, options, signal) => {
+    const viaExtension = await extFetch(url, options, signal)
+    if (viaExtension) return viaExtension
+    const egressRequestId = `${egressPrefix}:${++egressSeq}`
+    signal?.addEventListener('abort', () => {
+      void remote.then((api) => api.cancelLibcurlFetch(egressRequestId)).catch(() => {})
+    }, { once: true })
+    return (await remote).libcurlFetch(egressRequestId, url, options)
+  })
   connectAgent(agent)
   const onPageHide = (event: PageTransitionEvent) => {
     if (event.persisted) return
     window.removeEventListener('pagehide', onPageHide)
-    for (const port of [egress, extFetchPort, media.port1, media.port2, agent]) port.close()
+    for (const port of [egress, extFetchPort, agent]) port.close()
   }
   window.addEventListener('pagehide', onPageHide)
 

@@ -290,7 +290,7 @@ const waitForSession = async (waitOver: Promise<undefined>) => {
   return live
 }
 
-export const mintPoToken = async (identifier: string) => {
+export const mintPoToken = async (identifier: string, options?: { allowColdStart?: boolean }) => {
   if (session && performance.now() < session.expiresAt) {
     const minted = await mintLive(session, identifier)
     if (minted !== undefined) return minted
@@ -300,6 +300,12 @@ export const mintPoToken = async (identifier: string) => {
     reportEngine({ mint: 'stored' })
     warmPoTokenSession(identifier)
     return stored
+  }
+  if (options?.allowColdStart) {
+    // Allow initial VOD SABR requests to start with a cold-start token while BotGuard warms in the background.
+    warmPoTokenSession(identifier)
+    reportEngine({ mint: 'cold' })
+    return BG.PoToken.generateColdStartToken(identifier)
   }
   const waitOver = sessionWait()
   const live = await waitForSession(waitOver).catch(() => undefined)

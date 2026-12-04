@@ -586,4 +586,43 @@ describe('the interpreter cache', () => {
     expect(stored['video-1']).toBeUndefined()
     expect(stored['video-2']).toBeDefined()
   })
+
+  it('allowColdStart returns a cold token immediately while warming the BotGuard session in the background', async () => {
+    installRealm()
+    let releaseCreate!: (value: number) => void
+    let created = 0
+    const { mintPoToken } = await import('../../../src/frame/botguard')
+    const connected = await connectAgent(({ method }) => {
+      if (method === 'create') {
+        if (++created === 1) {
+          return undefined
+        }
+        return { result: created }
+      }
+      if (method === 'snapshot') return { result: 'agent snapshot' }
+      if (method === 'mint') return { result: 'token-of-1' }
+      return { result: undefined }
+    })
+    agent = { ...connected, shutdowns: [] }
+    await readWatchPage()
+
+    let resolveId = 0
+    const firstCreateCheck = until(() => connected.requests.includes('create')).then(() => {
+      resolveId = 1
+      releaseCreate = (id) => connected.reply(1, { result: id })
+    })
+
+    const opening = await mintPoToken('video-1', { allowColdStart: true })
+    expect(opening).not.toBe('token-of-1')
+    await firstCreateCheck
+    expect(resolveId).toBe(1)
+    await until(() => connected.reports.some((entry) => (entry as { mint?: string }).mint === 'cold'))
+
+    releaseCreate(1)
+    await vi.waitFor(async () => {
+      expect(await mintPoToken('video-1', { allowColdStart: true })).toBe('token-of-1')
+    })
+    await until(() => connected.reports.some((entry) => (entry as { mint?: string }).mint === 'session'))
+    expect(connected.reports).toContainEqual({ type: 'report', mint: 'session' })
+  })
 })

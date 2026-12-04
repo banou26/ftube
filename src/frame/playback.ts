@@ -178,6 +178,7 @@ const refreshSession = async (entry: PlaybackEntry): Promise<boolean> => {
   const audioKey = previous.audioFormat.key
   const audioMimeType = previous.audioFormat.mimeType
   const source = await getSabrSource(entry.videoId, entry.playerParams)
+  source.requireAttestedSession?.()
   if (entry.closed) throw new Error('youtube: playback session closed during refresh')
   const isDrc = Boolean(previous.audioFormat.isDrc)
   const nextRef: { session?: SabrSession } = {}

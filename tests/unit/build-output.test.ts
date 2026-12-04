@@ -145,8 +145,12 @@ describe('the app page lists the code it can import later, for src/warm-code.ts'
     const atStart = [...page.matchAll(/<(?:script type="module"|link rel="modulepreload") crossorigin (?:src|href)="([^"]+)"/g)].map(([, href]) => href)
     expect(atStart.length).toBeGreaterThan(1)
     expect(list.filter(href => atStart.includes(href))).toEqual([])
-    expect(files.get('__yt_engine__/engine.html')).toContain('yt-build')
-    expect(files.get('__yt_engine__/engine.html')).not.toContain('lazy-code')
+    const engineHtml = files.get('__yt_engine__/engine.html') ?? ''
+    expect(engineHtml).toContain('yt-build')
+    expect(engineHtml).not.toContain('lazy-code')
+    const enginePreloads = [...engineHtml.matchAll(/<link rel="modulepreload" crossorigin href="([^"]+)"/g)].map(([, href]) => href!)
+    expect(enginePreloads).toContainEqual(expect.stringMatching(/^\/assets\/frame-[\w-]{8}\.js$/))
+    expect(enginePreloads.filter(href => !files.has(href.slice(1)))).toEqual([])
   })
 })
 

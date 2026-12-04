@@ -44,6 +44,7 @@ export const laneOf = (url: string, method: string, signedIn: boolean): LaneName
   if (parsed.protocol !== 'https:' || !YOUTUBE_HOST.test(parsed.hostname)) return 'media'
   if (parsed.hostname === 'www.youtube.com') {
     if (method === 'GET' && parsed.pathname === '/api/timedtext') return 'direct'
+    if (method === 'GET' && (parsed.pathname.startsWith('/s/player/') || parsed.pathname === '/iframe_api')) return 'catalog'
     if (!signedIn && method === 'POST' && parsed.pathname.startsWith('/youtubei/v1/')) return 'direct'
   }
   return signedIn ? 'session' : 'catalog'

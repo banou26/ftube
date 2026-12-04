@@ -283,4 +283,129 @@ describe('starting the platform', () => {
     port.close()
     warn.mockRestore()
   })
+
+  it('resolves startPlatform as soon as late extension exposure arrives before the broker finishes loading', async () => {
+    let exposed = false
+    isExtensionExposed.mockImplementation(() => exposed)
+    relayWorker.mockResolvedValue(undefined)
+    let triggerBrokerLoad!: () => void
+    const docListeners = new Map<string, Set<() => void>>()
+    let observedCallback: (() => void) | undefined
+    vi.stubGlobal('MutationObserver', class {
+      constructor(callback: () => void) {
+        observedCallback = callback
+      }
+      observe() {}
+      disconnect() { observedCallback = undefined }
+    })
+    vi.stubGlobal('document', {
+      documentElement: {},
+      addEventListener: (type: string, listener: () => void) => {
+        const set = docListeners.get(type) ?? new Set()
+        set.add(listener)
+        docListeners.set(type, set)
+      },
+      removeEventListener: (type: string, listener: () => void) => {
+        docListeners.get(type)?.delete(listener)
+      },
+      createElement: () => {
+        const listeners = new Map<string, () => void>()
+        return { addEventListener: (type: string, listener: () => void) => listeners.set(type, listener), listeners }
+      },
+      body: {
+        appendChild: (element: { listeners: Map<string, () => void> }) => {
+          triggerBrokerLoad = () => element.listeners.get('load')?.()
+        },
+      },
+    })
+
+    const { armEarlyWatchPrefetch, startPlatform } = await import('../../../src/engine/platform')
+    armEarlyWatchPrefetch('01HtjRF8I7E')
+    let started = false
+    const startPromise = startPlatform().then((api) => {
+      started = true
+      return api
+    })
+
+    await vi.waitFor(() => expect(docListeners.get('FKN_WEB_EXTENSION_MAIN_WORLD_CONTENT_SCRIPT_ENABLED_EVENT_KEY')?.size).toBe(1))
+    expect(started).toBe(false)
+    expect(extensionFetch).not.toHaveBeenCalled()
+
+    exposed = true
+    for (const listener of docListeners.get('FKN_WEB_EXTENSION_MAIN_WORLD_CONTENT_SCRIPT_ENABLED_EVENT_KEY') ?? []) listener()
+    const platform = await startPromise
+    expect(started).toBe(true)
+    expect(relayWorker).not.toHaveBeenCalled()
+    expect(observedCallback).toBeUndefined()
+    expect(docListeners.get('FKN_WEB_EXTENSION_MAIN_WORLD_CONTENT_SCRIPT_ENABLED_EVENT_KEY')?.size).toBe(0)
+    expect(extensionFetch).toHaveBeenCalledTimes(1)
+    expect(extensionFetch.mock.calls[0]![0]).toBe('https://www.youtube.com/watch?v=01HtjRF8I7E&app=desktop')
+
+    const port = platform.openExtFetchPort()
+    const matchReply = await new Promise<{ response?: { status: number, body: ReadableStream<Uint8Array> | null } | null }>((resolve) => {
+      port.addEventListener('message', (event: MessageEvent) => resolve(event.data), { once: true })
+      port.start()
+      port.postMessage({ type: 'fetch', id: 1, url: 'https://www.youtube.com/watch?v=01HtjRF8I7E&app=desktop', options: { method: 'GET' } })
+    })
+    expect(matchReply.response?.status).toBe(200)
+    expect(extensionFetch).toHaveBeenCalledTimes(1)
+    port.close()
+
+    triggerBrokerLoad()
+    await vi.waitFor(() => expect(relayWorker).toHaveBeenCalledTimes(1))
+  })
+
+  it('skips consuming armed watch prefetch on visitor-header or non-GET requests and forwards abort', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    isExtensionExposed.mockReturnValue(true)
+    relayWorker.mockResolvedValue(undefined)
+    let prefetchSignal!: AbortSignal
+    extensionFetch
+      .mockImplementationOnce((_url: string, init: RequestInit) => {
+        prefetchSignal = init.signal!
+        return new Promise((_resolve, reject) => {
+          prefetchSignal.addEventListener('abort', () => reject(prefetchSignal.reason), { once: true })
+        })
+      })
+      .mockImplementation(async () => new Response('fresh', { status: 200 }))
+
+    const { armEarlyWatchPrefetch, startPlatform } = await import('../../../src/engine/platform')
+    armEarlyWatchPrefetch('01HtjRF8I7E')
+    const platform = await startPlatform()
+    expect(extensionFetch).toHaveBeenCalledTimes(1)
+
+    const port = platform.openExtFetchPort()
+    port.start()
+    const sendPortFetch = (id: number, url: string, options: { method: string, headers?: Record<string, string> }) =>
+      new Promise<{ response?: { status: number, body: ReadableStream<Uint8Array> | null } | null, error?: string }>((resolve) => {
+        port.addEventListener('message', (event: MessageEvent) => {
+          if (event.data?.id === id) resolve(event.data)
+        })
+        port.postMessage({ type: 'fetch', id, url, options })
+      })
+
+    const withVisitor = await sendPortFetch(1, 'https://www.youtube.com/watch?v=01HtjRF8I7E&app=desktop', {
+      method: 'GET',
+      headers: { 'x-goog-visitor-id': 'VISITOR' },
+    })
+    expect(withVisitor.response?.status).toBe(200)
+    expect(extensionFetch).toHaveBeenCalledTimes(2)
+    expect(prefetchSignal.aborted).toBe(false)
+
+    const cancelPromise = sendPortFetch(2, 'https://www.youtube.com/watch?v=01HtjRF8I7E&app=desktop', { method: 'GET' })
+    port.postMessage({ type: 'cancel', id: 2 })
+    const cancelled = await cancelPromise
+    expect(cancelled.error).toBeDefined()
+    expect(prefetchSignal.aborted).toBe(true)
+
+    armEarlyWatchPrefetch('dQw4w9WgXcQ')
+    expect(extensionFetch).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(15_000)
+    const afterExpiry = await sendPortFetch(3, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&app=desktop', { method: 'GET' })
+    expect(afterExpiry.response?.status).toBe(200)
+    expect(extensionFetch).toHaveBeenCalledTimes(4)
+
+    port.close()
+    vi.useRealTimers()
+  })
 })

@@ -404,6 +404,7 @@ export type SabrSource = {
   clientInfo: Record<string, unknown>
   mint(): Promise<string>
   recoverMint(): Promise<void>
+  requireAttestedSession?(): void
   clearStoredToken?(): void
 }
 
@@ -588,6 +589,7 @@ export const getSabrSource = async (
   const ustreamerConfig = info.player_config?.media_common_config?.media_ustreamer_request_config?.video_playback_ustreamer_config
   if (!ustreamerConfig) throw new Error('youtube: ustreamer configuration is missing')
   const activeContext = (catalogClient ?? resolvedCatalog)?.session.context as unknown as InnertubeContext | undefined
+  let allowColdStart = !isLive
   return {
     videoId,
     isLive,
@@ -612,8 +614,14 @@ export const getSabrSource = async (
       osName: activeContext?.client.osName ?? '',
       osVersion: activeContext?.client.osVersion ?? '',
     },
-    mint: () => mintPoToken(mintIdentifier),
-    recoverMint: () => recoverPoTokenSession(),
+    mint: () => mintPoToken(mintIdentifier, { allowColdStart }),
+    requireAttestedSession: () => {
+      allowColdStart = false
+    },
+    recoverMint: () => {
+      allowColdStart = false
+      return recoverPoTokenSession()
+    },
     clearStoredToken: () => clearStoredToken(mintIdentifier),
   }
 }
