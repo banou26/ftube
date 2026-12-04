@@ -15,7 +15,7 @@ export const useParty = (store: PartyStore = party) => {
   return state
 }
 
-/** Increments whenever verified FKN Social room presence changes (names, avatars, friend badges). */
+/** Increments whenever verified Social room presence changes (names, avatars, friend badges). */
 export const usePartyPresence = (store: PartyStore = party) => {
   const [tick, setTick] = useState(0)
   useEffect(() => store.onPresence(() => setTick((value) => value + 1)), [store])

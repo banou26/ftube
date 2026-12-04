@@ -8,7 +8,7 @@ Live app: [youtube.fkn.app](https://youtube.fkn.app)
 
 - Home, subscriptions, channels, playlists, hashtags, posts, shorts, and live streams
 - SABR playback via Shaka Player with multi-audio tracks, stable volume, ambient mode, chapters, transcripts, downloadable subtitles, SponsorBlock segments, and Return YouTube Dislike counts
-- Local Watch History, custom channel groups (with optional encrypted FKN account sync), offline VOD/audio MP4 downloads, and encrypted Watch Together rooms with FKN Social names and avatars
+- Local Watch History, custom channel groups (with optional encrypted FKN account sync), offline VOD/audio MP4 downloads, and encrypted Watch Together rooms with Social names and avatars
 - Direct FKN relay / WebVPN / FKN extension egress with no analytics or tracking
 
 ## Development

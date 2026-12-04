@@ -36,7 +36,7 @@ const avatarStyle = css`
 `
 
 /**
- * Verified FKN Social avatar (uploaded image or deterministic identicon, with initial fallback).
+ * Verified Social avatar (uploaded image or deterministic identicon, with initial fallback).
  * Renders nothing when no verified social identity is held, keeping signed-out UI unchanged.
  */
 export const PartyAvatar = ({ participant, size = 24 }: { participant?: Participant, size?: number }) => {

@@ -44,7 +44,7 @@ export type PartyChatLine = {
 export type PartyRosterMember = {
   id: string
   name?: string
-  /** Verified FKN Social identity for this member, when available. */
+  /** Verified Social identity for this member, when available. */
   identity?: Participant
   host: boolean
   self: boolean
@@ -56,7 +56,7 @@ export type PartyStore = {
   getState: () => PartyState
   subscribe: (listener: (state: PartyState) => void) => () => void
   onMessage: (listener: (message: PartyMessage, meta: PartyMessageMeta) => void) => () => void
-  /** Subscribes to verified FKN Social room presence changes (names, avatars, friend statuses). */
+  /** Subscribes to verified Social room presence changes (names, avatars, friend statuses). */
   onPresence: (listener: () => void) => () => void
   create: () => Promise<void>
   join: (invite: string) => Promise<void>
@@ -78,7 +78,7 @@ export type PartyStore = {
   name: () => string | undefined
   setName: (name: string | undefined) => void
   nameOf: (id: string) => string | undefined
-  /** Verified FKN Social participant for a member, or undefined while silent or unverified. */
+  /** Verified Social participant for a member, or undefined while silent or unverified. */
   identityOf: (id: string) => Participant | undefined
   roster: () => Promise<PartyRosterMember[]>
   kick: (id: string) => Promise<void>

@@ -64,7 +64,7 @@
   "dependencies": {
     "@banou/fkn-3p-auth": "^0.1.1",
     "@banou/ponyfill": "^0.0.18",
-    "@banou/social": "^0.0.16",
+    "@banou/social": "^0.0.19",
     "@bufbuild/protobuf": "2.12.1",
     "@emotion/react": "^11.14.0",
     "@fkn/lib": "^0.9.91",
@@ -75,7 +75,7 @@
     "graphql-yoga": "^5.15.1",
     "libcurl.js": "0.7.5",
     "lucide-react": "^1.24.0",
-    "osra": "^0.6.3",
+    "osra": "^0.6.17",
     "preact": "11.0.0-beta.0",
     "shaka-player": "4.16.37",
     "urql": "^5.0.1",

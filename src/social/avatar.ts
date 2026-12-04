@@ -11,7 +11,7 @@ export const safeAvatarSrc = (value: string | null | undefined): string | null =
   return trimmed.startsWith('data:image/') || trimmed.startsWith('https://') ? trimmed : null
 }
 
-/** Picks the single-grapheme fallback initial for a verified FKN Social participant. */
+/** Picks the single-grapheme fallback initial for a verified Social participant. */
 export const avatarInitialOf = (identity: SocialIdentity, status: Participant['status']): string => {
   const source = (
     (status === 'friend' ? identity.nickname?.trim() : undefined)
