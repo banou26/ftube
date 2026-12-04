@@ -9,9 +9,9 @@ const holdEngine = async (page: Page) => {
   const held = new Promise<void>((resolve) => {
     release = resolve
   })
-  await page.route('**/__yt_engine__/engine.html', async (route) => {
+  await page.route('**/__yt_engine__/**', async (route) => {
     await held
-    await route.continue()
+    await route.fallback()
   })
   return release
 }
@@ -137,7 +137,7 @@ test('initial video load shows the player and spinner with no Loading player tex
   const root = page.locator('[data-player-root]')
   await expect(root).toBeVisible({ timeout: 30_000 })
   await expect(root.locator('.spinner')).toBeVisible()
-  await expect(root.getByRole('button', { name: 'Play' })).toBeVisible()
+  await expect(root.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
   await expect(root.getByRole('button', { name: 'Settings' })).toBeVisible()
   await expect(root.getByRole('slider', { name: 'Seek' })).toBeVisible()
   await expect(page.getByText('Loading player')).toHaveCount(0)

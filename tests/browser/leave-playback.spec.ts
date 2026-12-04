@@ -1,24 +1,16 @@
-import type { Frame, Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 
 import { expect, test } from './test'
 
-/* Leaving a video while one of its segments downloads cancels that request on purpose: the frame answers it as failed and
+/* Leaving a video while one of its segments downloads cancels that request on purpose: the engine answers it as failed and
    logs nothing. `dQw4w9WgXcQ` is a 213 s static video with a related list. */
 
 const VIDEO_ID = 'dQw4w9WgXcQ'
 
-const frameCall = (frame: Frame) => frame.evaluate(() => document.documentElement.dataset.frameApi).catch(() => undefined)
+const frameCall = (page: Page) => page.evaluate(() => document.documentElement.dataset.frameApi).catch(() => undefined)
 
-// the engine frame, which marks each call it serves on its <html>
-const engineFrame = async (page: Page) => {
-  for (const frame of page.frames()) {
-    if (frame !== page.mainFrame() && await frameCall(frame)) return frame
-  }
-  throw new Error('no engine frame')
-}
-
-// every call mark the frame sets from now on, read back with `marks`
-const recordMarks = (frame: Frame) => frame.evaluate(() => {
+// every call mark the in-process engine sets from now on, read back with `marks`
+const recordMarks = (page: Page) => page.evaluate(() => {
   const marks: string[] = []
   Object.assign(window, { marks })
   new MutationObserver((records) => {
@@ -26,7 +18,7 @@ const recordMarks = (frame: Frame) => frame.evaluate(() => {
   }).observe(document.documentElement, { attributeFilter: ['data-frame-api'], attributeOldValue: true })
 })
 
-const marks = (frame: Frame) => frame.evaluate(() => [
+const marks = (page: Page) => page.evaluate(() => [
   ...(window as unknown as { marks: string[] }).marks,
   document.documentElement.dataset.frameApi ?? '',
 ])
@@ -42,13 +34,12 @@ test('leaving a video mid-download logs no failed segment request', async ({ pag
   await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).currentTime), { timeout: 120_000 }).toBeGreaterThan(0)
   const related = page.locator('main aside article a[href^="/watch"]').first()
   await expect(related).toBeVisible({ timeout: 60_000 })
-  const frame = await engineFrame(page)
-  await recordMarks(frame)
+  await recordMarks(page)
 
-  await expect.poll(() => frameCall(frame), { timeout: 60_000, intervals: [20] }).toBe('requestSegment')
+  await expect.poll(() => frameCall(page), { timeout: 60_000, intervals: [20] }).toBe('requestSegment')
   await related.click()
-  // the frame answered the request it was serving as failed: it was cancelled
-  await expect.poll(() => marks(frame), { timeout: 10_000 }).toContain('requestSegment:error')
+  // the engine answered the request it was serving as failed: it was cancelled
+  await expect.poll(() => marks(page), { timeout: 10_000 }).toContain('requestSegment:error')
   await page.waitForTimeout(2_000)
   expect(failures).toEqual([])
 })

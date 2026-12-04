@@ -1,27 +1,15 @@
 import type { Page } from '@playwright/test'
 
+import { holdEnginePlayback } from './mock-engine'
 import { expect, hideFknNotice, test } from './test'
 
 const THEATER_HARNESS = '/tests/browser/fixtures/theater-bigger-harness.tsx'
 const SHORTS_HARNESS = '/tests/browser/fixtures/shorts-menu-harness.tsx'
 
-const holdPlayback = () => {
-  if (window.top !== window) return
-  const post = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'postMessage')!.value as (
-    this: MessagePort,
-    message: unknown,
-    ...rest: unknown[]
-  ) => void
-  MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown, ...rest: unknown[]) {
-    if ((message as { method?: string } | null)?.method === 'openPlayback') return
-    return post.call(this, message, ...rest)
-  } as typeof MessagePort.prototype.postMessage
-}
-
 const mountWatchPlayer = async (page: Page, theater: 'default' | 'theater' | 'fullscreen', videoId: string) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
-  await page.addInitScript(holdPlayback)
+  await holdEnginePlayback(page)
   await page.addInitScript(() => {
     localStorage.setItem('yt-client:settings', JSON.stringify({ volume: 0.5, muted: false }))
   })
@@ -101,7 +89,7 @@ test('adjusts Shorts volume with mouse wheel on the volume pill without scrollin
   test.setTimeout(120_000)
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
-  await page.addInitScript(holdPlayback)
+  await holdEnginePlayback(page)
   await hideFknNotice(page)
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/privacy')

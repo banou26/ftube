@@ -2,7 +2,6 @@ import type { Page, Request } from '@playwright/test'
 
 import { chromium, firefox } from '@playwright/test'
 
-import { ENGINE_PATH } from '../../src/engine/protocol'
 import { extensionBuild } from './extension-build'
 import { dismissFknNotice, expect, laneOrigin, startCaptionsOff, test } from './test'
 
@@ -11,22 +10,16 @@ const turnOff = (page: Page) => page.addInitScript(() => localStorage.setItem('y
 
 type Seen = { url: string, method: string, fromEngine: boolean, headers: Record<string, string> }
 
-const sentByEngine = (request: Request) => {
-  try {
-    return new URL(request.frame().url(), 'http://base.invalid').pathname === ENGINE_PATH
-  } catch {
-    return false
-  }
-}
+const sentByEngine = (page: Page, request: Request) => request.frame() === page.mainFrame()
 
-// every request the browser sends itself under a www.youtube.com path, and whether the engine frame sent it; the
-// catalog lane's requests leave from the relay or the extension, so none of them is seen here
+// every request the browser sends itself under a www.youtube.com path from the in-process engine; the catalog lane's
+// requests leave from the relay or the extension, so none of them is seen here
 const watchYoutube = (page: Page, path = '/youtubei/v1/') => {
   const direct: Promise<Seen>[] = []
   page.on('request', (request: Request) => {
     const url = request.url()
     if (!url.startsWith(`https://www.youtube.com${path}`)) return
-    direct.push(request.allHeaders().then((headers) => ({ url, method: request.method(), fromEngine: sentByEngine(request), headers })))
+    direct.push(request.allHeaders().then((headers) => ({ url, method: request.method(), fromEngine: sentByEngine(page, request), headers })))
   })
   return { direct: () => Promise.all(direct) }
 }

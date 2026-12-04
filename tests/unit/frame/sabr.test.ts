@@ -1706,4 +1706,55 @@ describe('cold-start 403 in-place upgrade', () => {
     expect((await videoInitPromise).end).toBe(false)
     session.close()
   })
+
+  it('upgrades cold-start HTTP 200 streamProtectionStatus 2 in place via upgradeColdMint without calling recoverMint', async () => {
+    let warm = false
+    const upgradeColdMint = vi.fn(async () => {
+      warm = true
+      return true
+    })
+    const recoverMint = vi.fn(async () => {})
+    const source: SabrSource = {
+      ...baseSource(),
+      mint: async () => (warm ? 'WARM' : 'COLD'),
+      mintWithKind: async () => (warm ? { token: 'WARM', kind: 'session' } : { token: 'COLD', kind: 'cold' }),
+      upgradeColdMint,
+      recoverMint,
+    }
+
+    const tokens: Uint8Array[] = []
+    const phases: string[] = []
+    const initPayload = Uint8Array.from({ length: 64 }, (_, i) => i + 1)
+    vi.mocked(egressFetch)
+      .mockImplementationOnce(async (_url, init) => {
+        const decoded = VideoPlaybackAbrRequest.decode(new Uint8Array(init?.body as ArrayBuffer))
+        tokens.push(decoded.streamerContext?.poToken ?? new Uint8Array())
+        return new Response(part(UMPPartId.STREAM_PROTECTION_STATUS, StreamProtectionStatus.encode({ status: 2 }).finish()), { status: 200 })
+      })
+      .mockImplementationOnce(async (_url, init) => {
+        const decoded = VideoPlaybackAbrRequest.decode(new Uint8Array(init?.body as ArrayBuffer))
+        tokens.push(decoded.streamerContext?.poToken ?? new Uint8Array())
+        return new Response(initPart(1, 398, initPayload), { status: 200 })
+      })
+
+    const session = createSabrSession(source, 720)
+    const result = await session.requestSegment({
+      requestId: 'v-init-status2',
+      sessionId: 's',
+      generation: 0,
+      track: 'video',
+      kind: 'init',
+      formatKey: '398:',
+      range: { start: 0, end: 31 },
+      startTimeMs: 0,
+      snapshot,
+    }, (phase) => phases.push(phase))
+
+    expect(upgradeColdMint).toHaveBeenCalledTimes(1)
+    expect(recoverMint).not.toHaveBeenCalled()
+    expect(phases).toContain('token-upgrade')
+    expect(tokens.map((bytes) => btoa(String.fromCharCode(...bytes)))).toEqual(['COLD', 'WARM'])
+    expect(result.end ? [] : Array.from(new Uint8Array(result.data))).toEqual(Array.from(initPayload.slice(0, 32)))
+    session.close()
+  })
 })

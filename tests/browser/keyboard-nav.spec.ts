@@ -1,3 +1,4 @@
+import { installEngineHook } from './mock-engine'
 import { expect, hideFknNotice, test } from './test'
 
 const installBrowseFeedMock = async (page: import('@playwright/test').Page, { signedIn = false } = {}) => {
@@ -87,8 +88,7 @@ const installBrowseFeedMock = async (page: import('@playwright/test').Page, { si
       `,
     }))
 
-  await page.addInitScript(({ thumbUrl, isSignedIn }) => {
-    if (window.top !== window) return
+  await installEngineHook(page, ({ thumbUrl, isSignedIn }) => {
     const makeVideo = (id: string, title: string, channelName: string, extra: Record<string, unknown> = {}) => ({
       kind: 'video',
       id,
@@ -140,94 +140,74 @@ const installBrowseFeedMock = async (page: import('@playwright/test').Page, { si
       makeVideo('srchvid03', 'Search Video 3', 'Search Channel 3'),
     ]
     const allVideos = [...homeVideos, ...homeShorts, ...subVideos, ...searchVideos.filter(item => item.kind === 'video')]
-    const post = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'postMessage')!.value as (
-      this: MessagePort,
-      message: unknown,
-      ...rest: unknown[]
-    ) => void
 
-    MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown, ...rest: unknown[]) {
-      const req = message as { id?: number, method?: string, args?: unknown[] } | null
-      if (!req?.method) return post.call(this, message, ...rest)
-      const reply = (result: unknown) => {
-        setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: { id: req.id, result } })), 0)
-      }
-      switch (req.method) {
-        case 'session':
-          reply(isSignedIn ? { signedIn: true, handle: 'tester', name: 'Tester', accounts: [] } : { signedIn: false, accounts: [] })
-          return
-        case 'subscribedChannels':
-          reply([])
-          return
-        case 'unseenNotificationCount':
-          reply(0)
-          return
-        case 'playlists':
-          reply({ items: [], playlists: [] })
-          return
-        case 'home':
-          reply({
-            items: homeVideos,
-            shorts: homeShorts,
-            chips: [{ id: 'all', label: 'All', selected: true }, { id: 'music', label: 'Music', selected: false }],
-          })
-          return
-        case 'subscriptions':
-          reply({ items: subVideos, playlists: [] })
-          return
-        case 'search':
-          reply({ results: searchVideos, refinements: [], unwatchedChip: false })
-          return
-        case 'watch': {
-          const id = typeof req.args?.[0] === 'string' ? req.args[0] : 'homevid01'
-          const found = allVideos.find(item => (item as { id?: string }).id === id) as { title?: string } | undefined
-          reply({
-            id,
-            title: found?.title ?? 'Watch Video',
-            viewCountText: '120,000 views',
-            publishedDateText: 'Nov 26, 2026',
-            shortViewCountText: '120K views',
-            relativeDateText: '2d ago',
-            hashtags: [],
-            likeCountText: '5K',
-            commentCountText: '0',
-            description: 'Mock watch video',
-            descriptionRuns: [{ text: 'Mock watch video' }],
-            likeStatus: 'INDIFFERENT',
-            channel: {
-              id: `UC${id}`,
-              name: 'Channel One',
-              avatar: thumbUrl,
-              subscriberCountText: '500K subscribers',
-              isSubscribed: false,
-              isVerified: true,
-            },
-            related: homeVideos.slice(0, 4),
-            relatedChips: [],
-            chapters: [],
-            cardTeasers: [],
-            commentsHidden: true,
-          })
-          return
+    return {
+      call: ({ method, args, next }) => {
+        switch (method) {
+          case 'session':
+            return isSignedIn ? { signedIn: true, handle: 'tester', name: 'Tester', accounts: [] } : { signedIn: false, accounts: [] }
+          case 'subscribedChannels':
+            return []
+          case 'unseenNotificationCount':
+            return 0
+          case 'playlists':
+            return { items: [], playlists: [] }
+          case 'home':
+            return {
+              items: homeVideos,
+              shorts: homeShorts,
+              chips: [{ id: 'all', label: 'All', selected: true }, { id: 'music', label: 'Music', selected: false }],
+            }
+          case 'subscriptions':
+            return { items: subVideos, playlists: [] }
+          case 'search':
+            return { results: searchVideos, refinements: [], unwatchedChip: false }
+          case 'watch': {
+            const id = typeof args[0] === 'string' ? args[0] : 'homevid01'
+            const found = allVideos.find(item => (item as { id?: string }).id === id) as { title?: string } | undefined
+            return {
+              id,
+              title: found?.title ?? 'Watch Video',
+              viewCountText: '120,000 views',
+              publishedDateText: 'Nov 26, 2026',
+              shortViewCountText: '120K views',
+              relativeDateText: '2d ago',
+              hashtags: [],
+              likeCountText: '5K',
+              commentCountText: '0',
+              description: 'Mock watch video',
+              descriptionRuns: [{ text: 'Mock watch video' }],
+              likeStatus: 'INDIFFERENT',
+              channel: {
+                id: `UC${id}`,
+                name: 'Channel One',
+                avatar: thumbUrl,
+                subscriberCountText: '500K subscribers',
+                isSubscribed: false,
+                isVerified: true,
+              },
+              related: homeVideos.slice(0, 4),
+              relatedChips: [],
+              chapters: [],
+              cardTeasers: [],
+              commentsHidden: true,
+            }
+          }
+          case 'comments':
+            return { items: [], hidden: true }
+          case 'openPlayback':
+            return { id: `session-${typeof args[0] === 'string' ? args[0] : 'v'}` }
+          case 'endScreen':
+            return []
+          case 'closePlayback':
+          case 'prefetchPlayback':
+          case 'warmPlayback':
+            return null
+          default:
+            return next(...args)
         }
-        case 'comments':
-          reply({ items: [], hidden: true })
-          return
-        case 'openPlayback':
-          reply({ id: `session-${typeof req.args?.[0] === 'string' ? req.args[0] : 'v'}` })
-          return
-        case 'endScreen':
-          reply([])
-          return
-        case 'closePlayback':
-        case 'prefetchPlayback':
-        case 'warmPlayback':
-          reply(null)
-          return
-        default:
-          return post.call(this, message, ...rest)
-      }
-    } as typeof MessagePort.prototype.postMessage
+      },
+    }
   }, { thumbUrl: thumb, isSignedIn: signedIn })
 }
 

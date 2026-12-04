@@ -3,6 +3,7 @@ import type { Page, Route } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 
 import { BUILD, startBuildServer } from './built-server'
+import { installEngineHook } from './mock-engine'
 import { expect, test } from './test'
 
 /* These run on the built app (`npm run build` first), served as Cloudflare Pages serves it, since the dev server
@@ -115,13 +116,26 @@ test('a docked video keeps playing while a page opens during a network drop', as
 
 test('recovers playback when the engine resets during a network drop', async ({ page }) => {
   test.setTimeout(300_000)
-  await page.addInitScript(() => {
-    window.addEventListener('message', (event) => {
-      if (event.data?.type === 'yt-client-engine-ready' && event.ports[0]) {
-        Object.assign(window, { lastEnginePort: event.ports[0] })
-      }
-    })
-  })
+  await installEngineHook(page, () => {
+    const state = window as unknown as {
+      __engineDropGen1?: boolean
+      __engineGenSeen?: number[]
+      __engineHoldGen2?: Promise<void>
+      __engineReleaseGen2?: () => void
+    }
+    state.__engineDropGen1 = false
+    state.__engineGenSeen = []
+    return {
+      call: async ({ method, args, generation, next }) => {
+        if (!state.__engineGenSeen!.includes(generation)) state.__engineGenSeen!.push(generation)
+        if (generation === 1 && state.__engineDropGen1 && method === 'requestSegment') {
+          throw new Error('youtube: 503 engine drop')
+        }
+        if (generation > 1 && state.__engineHoldGen2) await state.__engineHoldGen2
+        return next(...args)
+      },
+    }
+  }, undefined, { includeBuilt: true })
   await page.setViewportSize({ width: 1280, height: 800 })
   await open(page, '/watch?v=dQw4w9WgXcQ')
   const video = page.locator('video')
@@ -129,20 +143,34 @@ test('recovers playback when the engine resets during a network drop', async ({ 
   await expect(video).toBeVisible({ timeout: 60_000 })
   await expect.poll(time, { timeout: 120_000, message: 'playback did not start' }).toBeGreaterThan(1)
 
-  // Drop the app's own engine page and assets, then force an engine reset
-  await page.route(`${origin}/__yt_engine__/**`, drop)
+  // Drop built assets, arm a generation-1 segment failure, and seek past buffered media to force an engine reset
   await page.route(`${origin}/assets/**`, drop)
   await page.evaluate(() => {
-    const port = (window as unknown as { lastEnginePort?: MessagePort }).lastEnginePort
-    if (!port) throw new Error('missing engine port')
-    port.dispatchEvent(new MessageEvent('messageerror'))
+    const state = window as unknown as {
+      __engineDropGen1?: boolean
+      __engineHoldGen2?: Promise<void>
+      __engineReleaseGen2?: () => void
+    }
+    state.__engineHoldGen2 = new Promise<void>((resolve) => {
+      state.__engineReleaseGen2 = resolve
+    })
+    state.__engineDropGen1 = true
+    const video = document.querySelector('video')!
+    video.currentTime = Number.isFinite(video.duration)
+      ? Math.min(video.duration - 20, video.currentTime + 45)
+      : video.currentTime + 45
   })
 
-  // Stay dropped long enough for the first reset attempt to fail before connectivity returns
-  await page.waitForTimeout(7_000)
+  await expect.poll(
+    () => page.evaluate(() => (window as unknown as { __engineGenSeen?: number[] }).__engineGenSeen?.includes(2) ?? false),
+    { timeout: 30_000, message: 'engine did not reset after generation 1 failure' },
+  ).toBe(true)
+
+  // Stay dropped briefly before connectivity returns, then release generation 2
+  await page.waitForTimeout(2_000)
   const before = await time()
-  await page.unroute(`${origin}/__yt_engine__/**`, drop)
   await page.unroute(`${origin}/assets/**`, drop)
+  await page.evaluate(() => (window as unknown as { __engineReleaseGen2?: () => void }).__engineReleaseGen2?.())
 
   await expect.poll(time, { timeout: 120_000, message: 'playback did not recover after the drop ended' }).toBeGreaterThan(before + 1)
   expect(await page.evaluate(() => 'sameDocument' in window), 'the page reloaded').toBe(true)

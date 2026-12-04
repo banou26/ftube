@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 
+import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
 import { expect, test } from './test'
 
@@ -13,76 +14,59 @@ const dragText = async (page: Page, from: { x: number, y: number }, to: { x: num
 test('transcript lines and chapters allow mouse text selection without seeking, while click and keyboard still seek', async ({ page }) => {
   test.setTimeout(120_000)
   await installMockPlayback(page)
-  await page.addInitScript(() => {
-    if (window.top !== window) return
+  await installEngineHook(page, () => {
     const thumb = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
       '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#1e293b"/></svg>',
     )}`
-    const prevPost = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'postMessage')!.value as (
-      this: MessagePort,
-      message: unknown,
-      ...rest: unknown[]
-    ) => void
-    MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown, ...rest: unknown[]) {
-      const req = message as { id?: number, method?: string, args?: unknown[] } | null
-      if (req?.method === 'watch') {
-        const id = typeof req.args?.[0] === 'string' ? req.args[0] : 'dockvid0001'
-        setTimeout(() => this.dispatchEvent(new MessageEvent('message', {
-          data: {
-            id: req.id,
-            result: {
-              id,
-              title: 'First Search Video',
-              viewCountText: '120,000 views',
-              publishedDateText: 'Nov 26, 2026',
-              shortViewCountText: '120K views',
-              relativeDateText: '2d ago',
-              hashtags: [],
-              likeCountText: '5K',
-              commentCountText: '0',
-              description: 'Mock watch video',
-              descriptionRuns: [{ text: 'Mock watch video' }],
-              likeStatus: 'INDIFFERENT',
-              channel: {
-                id: `UC${id}`,
-                name: 'Channel One',
-                avatar: thumb,
-                subscriberCountText: '500K subscribers',
-                isSubscribed: false,
-                isVerified: true,
-              },
-              related: [],
-              relatedChips: [],
-              chapters: [],
-              cardTeasers: [],
-              commentsHidden: true,
-              transcriptPanel: { panelId: 'p1', params: 'params1' },
+    return {
+      call: ({ method, args, next }) => {
+        if (method === 'watch') {
+          const id = typeof args[0] === 'string' ? args[0] : 'dockvid0001'
+          return {
+            id,
+            title: 'First Search Video',
+            viewCountText: '120,000 views',
+            publishedDateText: 'Nov 26, 2026',
+            shortViewCountText: '120K views',
+            relativeDateText: '2d ago',
+            hashtags: [],
+            likeCountText: '5K',
+            commentCountText: '0',
+            description: 'Mock watch video',
+            descriptionRuns: [{ text: 'Mock watch video' }],
+            likeStatus: 'INDIFFERENT',
+            channel: {
+              id: `UC${id}`,
+              name: 'Channel One',
+              avatar: thumb,
+              subscriberCountText: '500K subscribers',
+              isSubscribed: false,
+              isVerified: true,
             },
-          },
-        })), 0)
-        return
-      }
-      if (req?.method === 'transcript') {
-        setTimeout(() => this.dispatchEvent(new MessageEvent('message', {
-          data: {
-            id: req.id,
-            result: {
-              searchToken: null,
-              sections: [{
-                title: 'Chapter 1: Opening overview',
-                startSeconds: 0,
-                lines: [
-                  { startSeconds: 5, timestamp: '0:05', text: 'First transcript sentence to select cleanly.' },
-                  { startSeconds: 12, timestamp: '0:12', text: 'Second transcript sentence across the next row.' },
-                ],
-              }],
-            },
-          },
-        })), 0)
-        return
-      }
-      return (prevPost as (this: MessagePort, message: unknown, ...args: unknown[]) => void).call(this, message, ...rest)
-    } as typeof MessagePort.prototype.postMessage
+            related: [],
+            relatedChips: [],
+            chapters: [],
+            cardTeasers: [],
+            commentsHidden: true,
+            transcriptPanel: { panelId: 'p1', params: 'params1' },
+          }
+        }
+        if (method === 'transcript') {
+          return {
+            searchToken: null,
+            sections: [{
+              title: 'Chapter 1: Opening overview',
+              startSeconds: 0,
+              lines: [
+                { startSeconds: 5, timestamp: '0:05', text: 'First transcript sentence to select cleanly.' },
+                { startSeconds: 12, timestamp: '0:12', text: 'Second transcript sentence across the next row.' },
+              ],
+            }],
+          }
+        }
+        return next(...args)
+      },
+    }
   })
 
   await page.goto('/watch?v=dockvid0001')

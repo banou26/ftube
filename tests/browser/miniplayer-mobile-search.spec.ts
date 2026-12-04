@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 
+import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
 import { expect, hideFknNotice, test } from './test'
 
@@ -99,14 +100,7 @@ const THUMB = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="180" height="320"><rect width="180" height="320" fill="#1e293b"/></svg>',
 )}`
 
-const installHomeAndShortsOverlay = (thumbUrl: string) => {
-  if (window.top !== window) return
-  const post = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'postMessage')!.value as (
-    this: MessagePort,
-    message: unknown,
-    ...rest: unknown[]
-  ) => void
-
+const installHomeAndShortsOverlay = (page: Page, thumbUrl: string) => installEngineHook(page, (thumb) => {
   const homeItems = [
     {
       kind: 'video',
@@ -116,7 +110,7 @@ const installHomeAndShortsOverlay = (thumbUrl: string) => {
       description: 'Home video description',
       descriptionSnippet: 'Home video snippet',
       snippetRuns: [{ text: 'Home video snippet', bold: false }],
-      thumbnail: thumbUrl,
+      thumbnail: thumb,
       thumbnailSrcset: undefined,
       animatedThumbnail: undefined,
       durationSeconds: 180,
@@ -128,7 +122,7 @@ const installHomeAndShortsOverlay = (thumbUrl: string) => {
       isShort: false,
       progressPercent: undefined,
       badges: [],
-      channel: { id: 'UCdock', name: 'Channel One', avatar: thumbUrl, isVerified: true, isVerifiedArtist: false },
+      channel: { id: 'UCdock', name: 'Channel One', avatar: thumb, isVerified: true, isVerifiedArtist: false },
       chapters: [],
       chaptersTitle: undefined,
       byline: [],
@@ -136,35 +130,25 @@ const installHomeAndShortsOverlay = (thumbUrl: string) => {
     },
   ]
 
-  MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown, ...rest: unknown[]) {
-    const req = message as { id?: number, method?: string, args?: unknown[] } | null
-    if (!req?.method) return post.call(this, message, ...rest)
-    const reply = (result: unknown) => {
-      setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: { id: req.id, result } })), 0)
-    }
-    if (req.method === 'home') {
-      reply({ items: homeItems, shorts: [], chips: [], cursor: undefined })
-      return
-    }
-    if (req.method === 'shorts') {
-      const seed = typeof req.args?.[0] === 'string' ? req.args[0] : undefined
-      const all = [
-        { id: 'shortvid001', poster: thumbUrl, title: 'Vertical Short One' },
-        { id: 'shortvid002', poster: thumbUrl, title: 'Vertical Short Two' },
-      ]
-      const ordered = seed && all.some(item => item.id === seed)
-        ? [all.find(item => item.id === seed)!, ...all.filter(item => item.id !== seed)]
-        : all
-      reply({ items: ordered, cursor: null })
-      return
-    }
-    if (req.method === 'searchSuggestions') {
-      reply([])
-      return
-    }
-    return post.call(this, message, ...rest)
-  } as typeof MessagePort.prototype.postMessage
-}
+  return {
+    call: ({ method, args, next }) => {
+      if (method === 'home') return { items: homeItems, shorts: [], chips: [], cursor: undefined }
+      if (method === 'shorts') {
+        const seed = typeof args[0] === 'string' ? args[0] : undefined
+        const all = [
+          { id: 'shortvid001', poster: thumb, title: 'Vertical Short One' },
+          { id: 'shortvid002', poster: thumb, title: 'Vertical Short Two' },
+        ]
+        const ordered = seed && all.some(item => item.id === seed)
+          ? [all.find(item => item.id === seed)!, ...all.filter(item => item.id !== seed)]
+          : all
+        return { items: ordered, cursor: null }
+      }
+      if (method === 'searchSuggestions') return []
+      return next(...args)
+    },
+  }
+}, thumbUrl)
 
 const dock = (page: Page) => page.locator('aside[aria-label="Miniplayer"]')
 
@@ -187,7 +171,7 @@ test('collapses mobile Watch and Shorts miniplayers into a compact strip when Se
   await page.route('**/src/player/shaka.ts*', route =>
     route.fulfill({ status: 200, contentType: 'application/javascript', body: SHAKA_FULL_MOCK_JS }),
   )
-  await page.addInitScript(installHomeAndShortsOverlay, THUMB)
+  await installHomeAndShortsOverlay(page, THUMB)
   await page.setViewportSize({ width: 390, height: 844 })
 
   // Start playing a regular Watch video, then leave to Home so the Watch miniplayer docks at mobile width.

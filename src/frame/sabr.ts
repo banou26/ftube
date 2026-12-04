@@ -988,6 +988,31 @@ export const createSabrSession = (
     progress('response-filter')
     const modified = await state.responseFilter?.(output)
     Object.assign(output, modified)
+    const streamStatus = output.metadata.streamInfo?.streamProtectionStatus?.status
+    if (
+      !output.data?.byteLength
+      && !delegated
+      && !coldUpgraded
+      && mintedCold
+      && (streamStatus === 2 || streamStatus === 3)
+      && source.upgradeColdMint
+    ) {
+      if (reader && !readerDone) void reader.cancel().catch(() => {})
+      progress('token-upgrade')
+      if (await raceAbort(source.upgradeColdMint(), signal)) {
+        return execute(
+          url,
+          requestHeaders,
+          startTimeMs,
+          init,
+          generation,
+          progress,
+          signal,
+          dualTrack,
+          true,
+        )
+      }
+    }
     if (incomplete && mediaHeader) {
       metadata.streamInfo ??= {}
       metadata.streamInfo.mediaHeader = mediaHeader

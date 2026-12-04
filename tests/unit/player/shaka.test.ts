@@ -84,7 +84,7 @@ const fake = vi.hoisted(() => {
     selectVariantTrack = (...args: unknown[]) => { this.selectedVariantCalls.push(args) }
     selectAudioTrack = (...args: unknown[]) => { this.selectedAudioCalls.push(args) }
     attach = async () => {}
-    load = async () => {}
+    async load() {}
     destroy = async () => { this.destroyed = true }
   }
   const shaka = {
@@ -1245,5 +1245,120 @@ describe('startup ABR alignment and cache reporting in Shaka', () => {
     const live = await start({ isLive: true })
     expect(toleranceOf(live.player.configs)).toBe(2)
     await live.controller.destroy()
+  })
+})
+
+describe('pooled Shaka players', () => {
+  const pageListeners = new Map<string, Set<(event: { persisted?: boolean }) => void>>()
+  let detachSpy: ReturnType<typeof vi.fn<() => Promise<void>>>
+  let resetConfigSpy: ReturnType<typeof vi.fn<() => void>>
+
+  beforeEach(() => {
+    pageListeners.clear()
+    detachSpy = vi.fn(async () => {})
+    resetConfigSpy = vi.fn()
+    Reflect.set(fake.shaka.Player.prototype, 'detach', detachSpy)
+    Reflect.set(fake.shaka.Player.prototype, 'resetConfiguration', resetConfigSpy)
+    vi.stubGlobal('devicePixelRatio', 1)
+    vi.stubGlobal('document', { documentElement: { dataset: {} }, visibilityState: 'visible' })
+    vi.stubGlobal('MediaSource', { isTypeSupported: () => true })
+    vi.stubGlobal('window', {
+      addEventListener: (type: string, listener: (event: { persisted?: boolean }) => void) => {
+        const set = pageListeners.get(type) ?? new Set()
+        set.add(listener)
+        pageListeners.set(type, set)
+      },
+    })
+  })
+
+  afterEach(() => {
+    for (const listener of pageListeners.get('pagehide') ?? []) listener({ persisted: false })
+    Reflect.deleteProperty(fake.shaka.Player.prototype, 'detach')
+    Reflect.deleteProperty(fake.shaka.Player.prototype, 'resetConfiguration')
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('parks a healthy VOD player on destroy via detach + resetConfiguration and reuses it next load', async () => {
+    const first = await start({})
+    expect(detachSpy).not.toHaveBeenCalled()
+    await first.controller.destroy()
+    expect(detachSpy).toHaveBeenCalledTimes(1)
+    expect(resetConfigSpy).toHaveBeenCalledTimes(1)
+    expect(first.player.destroyed).toBe(false)
+
+    const second = await start({})
+    expect(second.player).toBe(first.player)
+    expect(second.player.destroyed).toBe(false)
+    await second.controller.destroy()
+  })
+
+  it('destroys instead of pooling when the stream is refused, load fails, or playback is a preview', async () => {
+    const refusedSession = await start({})
+    const refusal = new Error(`${STREAM_REFUSED} (SABR stream status 2)`)
+    refusedSession.player.dispatchEvent(failure(RECOVERABLE, refusal))
+    await vi.waitFor(() => expect(refusedSession.player.destroyed).toBe(true))
+    expect(detachSpy).not.toHaveBeenCalled()
+
+    const countBeforePreview = fake.players.length
+    const previewApi = {
+      openPlayback: vi.fn(async () => ({
+        id: 'playback:preview',
+        isLive: false,
+        manifest: '<MPD/>',
+        videoFormats: [],
+        audioFormats: [],
+        storyboards: [],
+        captionTracks: [],
+        translationLanguages: [],
+        endScreen: [],
+      })),
+      closePlayback: vi.fn(async () => {}),
+    }
+    const previewVideo = Object.assign(new EventTarget(), {
+      getBoundingClientRect: () => ({ height: 360 }),
+      play: vi.fn(async () => {}),
+      currentTime: 0,
+      paused: false,
+      muted: true,
+      videoHeight: 360,
+      buffered: { length: 1, start: () => 0, end: () => 10 },
+    })
+    const previewController = await startShakaPlayback({
+      api: previewApi as unknown as FrameApi,
+      video: previewVideo as unknown as HTMLVideoElement,
+      videoId: 'preview-1',
+      startTime: 0,
+      preview: true,
+      signal: new AbortController().signal,
+      onError: vi.fn(),
+    })
+    const previewPlayer = fake.players[countBeforePreview]!
+    await previewController.destroy()
+    expect(previewPlayer.destroyed).toBe(true)
+    expect(detachSpy).not.toHaveBeenCalled()
+
+    const countBeforeFail = fake.players.length
+    const loadSpy = vi.spyOn(fake.shaka.Player.prototype, 'load').mockRejectedValueOnce(new Error('load failed'))
+    await expect(start({})).rejects.toThrow('load failed')
+    loadSpy.mockRestore()
+    const failedPlayer = fake.players[countBeforeFail]!
+    expect(failedPlayer.destroyed).toBe(true)
+    expect(detachSpy).not.toHaveBeenCalled()
+  })
+
+  it('destroys a parked player automatically when its 30s idle TTL expires', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const first = await start({})
+    await first.controller.destroy()
+    expect(first.player.destroyed).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(30_000)
+    await Promise.resolve()
+    expect(first.player.destroyed).toBe(true)
+
+    const second = await start({})
+    expect(second.player).not.toBe(first.player)
+    await second.controller.destroy()
   })
 })

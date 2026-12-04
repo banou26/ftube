@@ -1,21 +1,9 @@
 import type { Page } from '@playwright/test'
 
+import { holdEnginePlayback } from './mock-engine'
 import { expect, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/shorts-menu-harness.tsx'
-
-const holdPlayback = () => {
-  if (window.top !== window) return
-  const post = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'postMessage')!.value as (
-    this: MessagePort,
-    message: unknown,
-    ...rest: unknown[]
-  ) => void
-  MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown, ...rest: unknown[]) {
-    if ((message as { method?: string } | null)?.method === 'openPlayback') return
-    return post.call(this, message, ...rest)
-  } as typeof MessagePort.prototype.postMessage
-}
 
 type HarnessApi = {
   subscriptionMutations: () => { kind: 'subscribe' | 'level', channelId: string, value: boolean | string }[]
@@ -24,7 +12,7 @@ type HarnessApi = {
 const openShortsControlsHarness = async (page: Page, viewport: { width: number, height: number }) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
-  await page.addInitScript(holdPlayback)
+  await holdEnginePlayback(page)
   await page.setViewportSize(viewport)
   await page.goto('/privacy')
   // Move pointer onto the main document below the top FKN bar iframe and away from the Shorts rail

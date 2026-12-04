@@ -335,4 +335,28 @@ describe('reading a watch page', () => {
     const { fetchPlayerResponse } = await import('../../../src/frame/watch-page')
     expect(await fetchPlayerResponse('video-1')).toEqual({ videoDetails: { videoId: 'video-1', title: 'a {brace} and a "quote"' } })
   })
+
+  it('emits playerId as soon as the early jsUrl chunk arrives before PLAYER_JS_URL or ytInitialPlayerResponse', async () => {
+    let send: (text: string) => void = () => {}
+    let close = () => {}
+    vi.stubGlobal('fetch', async () => new Response(new ReadableStream({
+      start: (controller) => {
+        send = (text) => controller.enqueue(new TextEncoder().encode(text))
+        close = () => controller.close()
+      },
+    })))
+    const { fetchPlayerResponse } = await import('../../../src/frame/watch-page')
+    const seen: string[] = []
+    const tailPage = watchPage({ playerJsUrl: '/s/player/05692067/player_ias.vflset/en_US/base.js' })
+    const headChunk = '<!DOCTYPE html><html><head><script>var cfg={"jsUrl":"/s/player/05692067/player_ias.vflset/ja_JP/base.js"};</script></head>'
+    const player = fetchPlayerResponse('video-1', undefined, undefined, (id) => seen.push(id))
+    await immediate()
+    send(headChunk)
+    for (let tries = 0; tries < 50 && seen.length === 0; tries++) await immediate()
+    expect(seen).toEqual(['05692067'])
+    send(tailPage.slice(tailPage.indexOf('<script>ytcfg.set')))
+    close()
+    await player
+    expect(seen).toEqual(['05692067'])
+  })
 })

@@ -62,6 +62,70 @@ const bridges = new Map<string, Bridge>()
 let schemeInstalled = false
 let diagnosticBridgeId: string | undefined
 
+const POOLED_PLAYER_TTL_MS = 30_000
+
+type PooledPlayer = {
+  player: shaka.Player
+  ready: Promise<boolean>
+  timer: ReturnType<typeof setTimeout>
+}
+
+let pooledPlayer: PooledPlayer | undefined
+let pageHideBound = false
+
+const clearPooledPlayer = (destroy = true) => {
+  const parked = pooledPlayer
+  if (!parked) return
+  pooledPlayer = undefined
+  clearTimeout(parked.timer)
+  if (destroy) void parked.ready.finally(() => parked.player.destroy().catch(() => {}))
+}
+
+const bindPageHidePoolCleanup = () => {
+  if (pageHideBound || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
+  pageHideBound = true
+  window.addEventListener('pagehide', (event) => {
+    if (!event.persisted) clearPooledPlayer(true)
+  })
+}
+
+const takePooledPlayer = async (): Promise<shaka.Player> => {
+  const parked = pooledPlayer
+  if (!parked) return new shaka.Player()
+  pooledPlayer = undefined
+  clearTimeout(parked.timer)
+  const ok = await parked.ready.catch(() => false)
+  return ok ? parked.player : new shaka.Player()
+}
+
+const parkPooledPlayer = async (candidate: shaka.Player) => {
+  bindPageHidePoolCleanup()
+  if (pooledPlayer) {
+    await candidate.destroy().catch(() => {})
+    return
+  }
+  const timer = setTimeout(() => {
+    if (pooledPlayer === entry) clearPooledPlayer(true)
+  }, POOLED_PLAYER_TTL_MS)
+  ;(timer as { unref?: () => void }).unref?.()
+  const ready = candidate.detach()
+    .then(() => {
+      candidate.resetConfiguration()
+      return true
+    })
+    .catch(() => {
+      if (pooledPlayer === entry) {
+        pooledPlayer = undefined
+        clearTimeout(timer)
+      }
+      void candidate.destroy().catch(() => {})
+      return false
+    })
+  const entry: PooledPlayer = { player: candidate, ready, timer }
+  pooledPlayer = entry
+  await ready
+}
+
 type SegmentTrace = {
   at: number
   kind: string
@@ -449,6 +513,7 @@ export const startShakaPlayback = async ({
   let buffering: ((event: Event) => void) | undefined
   let seeking: (() => void) | undefined
   let unlockAbr: (() => void) | undefined
+  let markFirstFrame: (() => void) | undefined
   let openingRestricted = false
   let pendingAbrUnlock: { key: string, config: Record<string, unknown> } | undefined
   let isBuffering = false
@@ -457,6 +522,9 @@ export const startShakaPlayback = async ({
   const captionUrls: string[] = []
   // eslint-disable-next-line prefer-const
   let abortListener: (() => void) | undefined
+  let attached = false
+  let refused = false
+  let failed = false
   let destroyed = false
 
   const destroy = async () => {
@@ -473,6 +541,7 @@ export const startShakaPlayback = async ({
     if (player && buffering) player.removeEventListener('buffering', buffering)
     if (seeking) video.removeEventListener('seeking', seeking)
     if (unlockAbr) video.removeEventListener('loadeddata', unlockAbr)
+    if (markFirstFrame) video.removeEventListener('timeupdate', markFirstFrame)
     if (diagnosticBridgeId === bridgeId) {
       diagnosticBridgeId = undefined
       delete document.documentElement.dataset.playbackBuffering
@@ -480,14 +549,26 @@ export const startShakaPlayback = async ({
     }
     if (manifestUrl) URL.revokeObjectURL(manifestUrl)
     for (const url of captionUrls) URL.revokeObjectURL(url)
-    await player?.destroy().catch(() => {})
+    const poolable = player
+      && !preview
+      && !refused
+      && !failed
+      && attached
+      && typeof player.detach === 'function'
+      && typeof player.resetConfiguration === 'function'
+    if (poolable) await parkPooledPlayer(player!)
+    else await player?.destroy().catch(() => {})
     closeSession()
   }
   abortListener = () => void destroy()
   signal.addEventListener('abort', abortListener, { once: true })
 
   try {
-    const activePlayer = new shaka.Player()
+    const activePlayer = await takePooledPlayer()
+    if (destroyed || signal.aborted) {
+      await activePlayer.destroy().catch(() => {})
+      throw signal.reason
+    }
     player = activePlayer
     networking = activePlayer.getNetworkingEngine() ?? undefined
     if (!networking) throw new Error('shaka: networking engine is missing')
@@ -497,7 +578,12 @@ export const startShakaPlayback = async ({
       const error = describeShakaError(detail)
       // a refused session answers every later request at once, so Shaka, which takes it for a variant's failure, would
       // spin through its variants (measured 2026-11-10: about 1600 requests a second): this player ends here
-      if (isStreamRefusal(error)) void destroy()
+      if (isStreamRefusal(error)) {
+        refused = true
+        void destroy()
+      } else if (detail.severity === shaka.util.Error.Severity.CRITICAL) {
+        failed = true
+      }
       if (detail.severity === shaka.util.Error.Severity.CRITICAL || isStreamRefusal(error)) onError(error)
     }
     buffering = (event: Event) => {
@@ -534,6 +620,7 @@ export const startShakaPlayback = async ({
     })
 
     await activePlayer.attach(video)
+    attached = true
     if (signal.aborted) throw signal.reason
 
     const session = await sessionPromise
@@ -691,10 +778,10 @@ export const startShakaPlayback = async ({
     diagnosticBridgeId = bridgeId
     markStartup('player-attached')
     // `timeupdate` rather than `playing`: an element fires `playing` when it intends to play, and this has to mean the clock moved
-    const markFirstFrame = () => {
+    markFirstFrame = () => {
       if (video.currentTime <= 0) return
       markStartup('first-frame')
-      video.removeEventListener('timeupdate', markFirstFrame)
+      if (markFirstFrame) video.removeEventListener('timeupdate', markFirstFrame)
     }
     video.addEventListener('timeupdate', markFirstFrame)
     document.documentElement.dataset.playerEngine = 'shaka'
@@ -1031,6 +1118,7 @@ export const startShakaPlayback = async ({
       isLive: session.isLive,
     }
   } catch (error) {
+    failed = true
     await destroy()
     throw error instanceof shaka.util.Error ? describeShakaError(error) : error
   }

@@ -7,6 +7,7 @@ import type { VideoCardData } from '../components/video-card'
 
 import { css } from '@emotion/react'
 import { Bookmark, Check, Download, Ellipsis, Flag, FolderPlus, Share2, Sparkles } from 'lucide-react'
+import { lazy, Suspense } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useClient, useQuery } from 'urql'
 import { Link, useLocation, useSearch } from 'wouter'
@@ -14,7 +15,6 @@ import { Link, useLocation, useSearch } from 'wouter'
 import { useDocumentTitle, useMediaQuery } from '../app'
 import { AvatarStack, BylineNames, CollaboratorsButton } from '../components/byline'
 import { ChatReplay, ChatReplayTeaser } from '../components/chat-replay'
-import Comments from '../components/comments'
 import { DataFailure } from '../components/data-failure'
 import DescriptionBox from '../components/description-box'
 import { isDismissedVideo, useDismissed } from '../components/dismissed-videos'
@@ -53,11 +53,14 @@ import {
   claimPlayer, closePlayer, exitDocumentPip, getPlayerSession, openPlayer, setPanel, setPlayerClip, usePlayerSession,
 } from '../player/session'
 import { isTheaterActive } from '../player/theater'
+import { onStartupMilestone, startupTiming } from '../perf'
 import { descriptionOf, WATCH_META_QUERY } from '../player/watch-query'
 import { Menu, MenuItem } from '../components/ui/menu'
 import { useSetting } from '../settings'
 import { resolveWatchBackdropLayers } from '../theme/background'
 import { useBackgroundImage } from '../theme/background-storage'
+
+const Comments = lazy(() => import('../components/comments'))
 
 // youtube.com's one column, from 999 px down, which also opens the chat replay and chapters under the player
 const ONE_COLUMN = '(max-width: 999px)'
@@ -954,6 +957,26 @@ const WatchPage = () => {
   }, [videoId])
 
   const watch = watchData?.watch
+  const hasVisibleComments = !watchFetching && Boolean(watch && !watch.commentsHidden)
+  const [commentsReady, setCommentsReady] = useState(() => startupTiming('first-frame') !== undefined)
+  useEffect(() => {
+    if (commentsReady) return
+    let done = false
+    const ready = () => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      unsubscribe()
+      setCommentsReady(true)
+    }
+    const timer = hasVisibleComments ? setTimeout(ready, 600) : undefined
+    const unsubscribe = onStartupMilestone('first-frame', ready)
+    return () => {
+      done = true
+      clearTimeout(timer)
+      unsubscribe()
+    }
+  }, [commentsReady, hasVisibleComments])
   const deArrow = useDeArrow(videoId || undefined, {
     title: watch?.title ?? '',
     eager: true,
@@ -1586,14 +1609,16 @@ const WatchPage = () => {
           )
           : undefined}
         <div className='comments-slot'>
-          {!watchFetching && watch && !watch.commentsHidden
+          {commentsReady && !watchFetching && watch && !watch.commentsHidden
             ? (
-              <Comments
-                key={`comments:${videoId}`}
-                videoId={videoId}
-                commentCountText={watch.commentCountText}
-                extraCustomEmojis={chatEmojis.videoId === videoId ? chatEmojis.items : undefined}
-              />
+              <Suspense fallback={null}>
+                <Comments
+                  key={`comments:${videoId}`}
+                  videoId={videoId}
+                  commentCountText={watch.commentCountText}
+                  extraCustomEmojis={chatEmojis.videoId === videoId ? chatEmojis.items : undefined}
+                />
+              </Suspense>
             )
             : undefined}
         </div>

@@ -2,18 +2,21 @@ import './fonts/roboto.css'
 
 import { css, Global } from '@emotion/react'
 import { render } from 'preact'
+import { lazy, Suspense } from 'preact/compat'
 import { Provider } from 'urql'
 
 import App from './app'
-import { DownloadDialogHost } from './components/download-dialog'
 import Toasts from './components/ui/toast'
+import { useDownloadDialogTarget } from './downloads/store'
 import { client } from './graphql'
 import { startGroupSync } from './groups/sync-live'
 import { markStartup, onStartupMilestone } from './perf'
 import { startEngine } from './engine/client'
-import { armEarlyWatchPrefetch } from './engine/platform'
+import { readLastPlayer } from './engine/last-player'
+import { armEarlyPlayerPrefetch, armEarlyWatchPrefetch } from './engine/platform'
 import { cleanUpScramjet } from './engine/scramjet-cleanup'
 import { readSignedIn } from './engine/signed-in'
+import { stepEnabled } from './engine/step-flag'
 import { safeDecode } from './components/format'
 import { cardParamsIn } from './player/card-params'
 import { isEmbedPath, parseEmbedRoute } from './player/embed-params'
@@ -275,7 +278,12 @@ const bootVideoId = bootPath === '/watch' && !cardParamsIn(history.state)
       ? bootEmbedConfig.videoId
       : undefined
 if (bootVideoId && !readSignedIn()) {
-  armEarlyWatchPrefetch(bootVideoId)
+  const lastPlayer = readLastPlayer()
+  if (lastPlayer?.directSafe && stepEnabled('direct')) {
+    armEarlyPlayerPrefetch(bootVideoId, lastPlayer.signatureTimestamp)
+  } else {
+    armEarlyWatchPrefetch(bootVideoId)
+  }
 }
 void startEngine().then(
   (source) => {
@@ -315,15 +323,38 @@ void startEngine().then(
     document.documentElement.dataset.engineError = error instanceof Error ? error.message : String(error)
   },
 )
-if (!bootEmbed) {
+const LazyDownloadDialogHost = lazy(() => import('./components/download-dialog').then((mod) => ({ default: mod.DownloadDialogHost })))
+
+const DownloadDialogGate = () => {
+  const target = useDownloadDialogTarget()
+  if (!target) return null
+  return (
+    <Suspense fallback={null}>
+      <LazyDownloadDialogHost />
+    </Suspense>
+  )
+}
+
+const runGroupSync = () => {
   startGroupSync().catch((error: unknown) => console.warn('groups: FKN account sync did not start', error))
+}
+
+const registerAppShellWorker = () => {
+  if (import.meta.env.DEV || import.meta.env.VITE_APP_SHELL_SW !== true || bootEmbed) return
+  const host = location.hostname
+  if (host === 'sdbx.app' || host.endsWith('.sdbx.app') || host.endsWith('.sdbx.localhost')) return
+  void navigator.serviceWorker?.register('/sw.js', { scope: '/' }).catch(() => {})
+}
+
+if (!bootEmbed && !isPlayerBootRoute) {
+  runGroupSync()
 }
 
 render(
   <Provider value={client}>
     <Global styles={globalStyles} />
     <App />
-    {!bootEmbed ? <DownloadDialogHost /> : undefined}
+    {!bootEmbed ? <DownloadDialogGate /> : undefined}
     {!bootEmbedConfig?.chromeless ? <Toasts /> : undefined}
   </Provider>,
   root,
@@ -331,7 +362,7 @@ render(
 
 // after the first render rather than on load, which waits for the FKN and engine frames and comes 0.3 to 0.6 s later
 // (measured 2026-11-10 in Chrome, Firefox and WebKit); on watch and shorts routes wait until first-frame so lazy
-// chunk downloads never compete with player startup fetches
+// chunk downloads and background group sync never compete with player startup fetches
 if (!bootEmbed) {
   if (isPlayerBootRoute) {
     let started = false
@@ -341,11 +372,16 @@ if (!bootEmbed) {
       started = true
       clearTimeout(fallbackTimer)
       unsubscribe()
+      runGroupSync()
+      registerAppShellWorker()
       warmLazyCode(lazyCodeList())
     }
     const fallbackTimer = setTimeout(startWarm, 4_000)
     unsubscribe = onStartupMilestone('first-frame', () => setTimeout(startWarm, 0))
   } else {
-    setTimeout(() => warmLazyCode(lazyCodeList()), 0)
+    setTimeout(() => {
+      registerAppShellWorker()
+      warmLazyCode(lazyCodeList())
+    }, 0)
   }
 }

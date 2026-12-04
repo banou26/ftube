@@ -1,6 +1,5 @@
-import type { Frame, Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 
-import { ENGINE_PATH } from '../../src/engine/protocol'
 import { expect, test } from './test'
 
 /* `kJQP7kiw5Fk` is enforced: in a browser that announces automation, YouTube refuses its stream after a far seek, to
@@ -8,40 +7,31 @@ import { expect, test } from './test'
 
 const VIDEO_ID = 'kJQP7kiw5Fk'
 
-// every read of the video's watch page by the engine, by the time it was asked: they leave through FKN's relay or the
-// extension, where no request of the page shows them, so `count` wraps the fetch of each engine frame that booted
-// (realm.ts), which its boot sets
+// every read of the video's watch page by the in-process engine, by the time it was asked: they leave through FKN's
+// relay or the extension, where no request of the page shows them, so `count` wraps `realm.fetch`.
 const watchReads = async (page: Page) => {
   const reads: number[] = []
-  const counted = new WeakSet<Frame>()
+  let wrapped = false
   await page.exposeFunction('watchRead', () => reads.push(Date.now()))
   const count = async () => {
-    for (const frame of page.frames()) {
-      if (counted.has(frame) || new URL(frame.url(), 'http://base.invalid').pathname !== ENGINE_PATH) continue
-      counted.add(frame)
-      await frame.evaluate(async ({ path, video }) => {
-        const { realm } = await import(path) as typeof import('../../src/frame/realm')
-        const fetch = realm.fetch
-        realm.fetch = (input, init) => {
-          const url = input instanceof Request ? input.url : String(input)
-          if (url.includes(`youtube.com/watch?v=${video}`)) (window as unknown as { watchRead(): void }).watchRead()
-          return fetch(input, init)
-        }
-      }, { path: '/src/frame/realm.ts', video: VIDEO_ID })
-    }
+    if (wrapped) return
+    wrapped = true
+    await page.evaluate(async ({ path, video }) => {
+      const { realm } = await import(path) as typeof import('../../src/frame/realm')
+      const baseFetch = realm.fetch
+      realm.fetch = (input, init) => {
+        const url = input instanceof Request ? input.url : String(input)
+        if (url.includes(`youtube.com/watch?v=${video}`)) (window as unknown as { watchRead(): void }).watchRead()
+        return baseFetch(input, init)
+      }
+    }, { path: '/src/frame/realm.ts', video: VIDEO_ID })
   }
   return { reads, count }
 }
 
-// the frame's note of a stream it had to replace, which a refused far seek always leaves
-const frameRecovery = async (page: Page) => {
-  for (const frame of page.frames()) {
-    if (frame === page.mainFrame()) continue
-    const value = await frame.locator('html').getAttribute('data-segment-recovery', { timeout: 1_000 }).catch(() => null)
-    if (value) return value
-  }
-  return null
-}
+// the engine's note of a stream it had to replace, which a refused far seek always leaves
+const frameRecovery = (page: Page) =>
+  page.locator('html').getAttribute('data-segment-recovery', { timeout: 1_000 }).catch(() => null)
 
 test('a refused video is tried again a few times, then says so once, with Retry', async ({ page }) => {
   test.setTimeout(300_000)

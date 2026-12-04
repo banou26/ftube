@@ -11,9 +11,8 @@ import Guide from './components/guide'
 import Header from './components/header'
 import { lazyRoute } from './components/lazy-route'
 import { PageBackdrop } from './components/page-backdrop'
-import PartyChat from './components/party-chat'
-import PartyChatOverlay from './components/party-chat-overlay'
-import PartySync from './components/party-sync'
+import { PARTY_SESSION_KEY } from './party/store'
+import { useParty } from './party/use-party'
 import { useTruncatedTooltips } from './components/truncated-title'
 import ErrorBoundary from './components/ui/error-boundary'
 import { KeyboardNavigationHost } from './navigation/keyboard-nav'
@@ -55,7 +54,10 @@ const FeedSubscriptionsPage = lazyRoute(() => import('./routes/feed-subscription
 const FeedYouPage = lazyRoute(() => import('./routes/feed-you'))
 const GroupPage = lazyRoute(() => import('./routes/group'))
 const HashtagPage = lazyRoute(() => import('./routes/hashtag'))
+const PartyChat = lazyRoute(() => import('./components/party-chat'))
+const PartyChatOverlay = lazyRoute(() => import('./components/party-chat-overlay'))
 const PartyPage = lazyRoute(() => import('./routes/party'))
+const PartySync = lazyRoute(() => import('./components/party-sync'))
 const PlaylistPage = lazyRoute(() => import('./routes/playlist'))
 const PostPage = lazyRoute(() => import('./routes/post'))
 const PrivacyPage = lazyRoute(() => import('./routes/privacy'))
@@ -203,6 +205,16 @@ const MainApp = () => {
   useTruncatedTooltips()
   const [location, navigate] = useLocation()
   const search = useSearch()
+  const partyState = useParty()
+  const [hasStoredParty] = useState(() => {
+    try {
+      return sessionStorage.getItem(PARTY_SESSION_KEY) !== null
+    } catch {
+      return false
+    }
+  })
+  const mountPartySync = hasStoredParty || partyState.status !== 'idle' || location === '/party' || search.includes('party=')
+  const mountPartyChat = partyState.status === 'active' || partyState.status === 'joining'
   const route = routeKeyOf(location, search)
   const [collapsed, setCollapsed] = useState(() => getSettings().guideCollapsed)
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -369,9 +381,13 @@ const MainApp = () => {
       <PersistentPlayer />
       {easterEggOverlay.open && location !== '/easter-egg' ? <Suspense fallback={null}><EasterEggOverlay /></Suspense> : undefined}
       <KeyboardNavigationHost location={location} navigate={navigate} pageRef={pageRef} onOpenGuide={onMenu} />
-      <PartySync />
-      <PartyChat />
-      <PartyChatOverlay />
+      {mountPartySync ? <Suspense fallback={null}><PartySync /></Suspense> : undefined}
+      {mountPartyChat ? (
+        <Suspense fallback={null}>
+          <PartyChat />
+          <PartyChatOverlay />
+        </Suspense>
+      ) : undefined}
     </div>
   )
 }

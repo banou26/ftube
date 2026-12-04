@@ -1,5 +1,8 @@
 import type { Page } from '@playwright/test'
 
+import type { EngineHook } from './mock-engine'
+import { installEngineHook } from './mock-engine'
+
 const SHAKA_MOCK_JS = `
 const installVideoController = (video, options) => {
   if (video.__mockInstalled) return video.__mockController
@@ -103,8 +106,7 @@ const THUMB = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#1e293b"/></svg>',
 )}`
 
-const installEnginePortMock = (thumbUrl: string) => {
-  if (window.top !== window) return
+const createPlaybackHook = (thumbUrl: string): EngineHook => {
   const makeVideo = (id: string, title: string, channelName: string) => ({
     kind: 'video',
     id,
@@ -172,46 +174,30 @@ const installEnginePortMock = (thumbUrl: string) => {
     commentsHidden: true,
   })
 
-  const post = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'postMessage')!.value as (
-    this: MessagePort,
-    message: unknown,
-    ...rest: unknown[]
-  ) => void
-
-  MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown, ...rest: unknown[]) {
-    const req = message as { id?: number, method?: string, args?: unknown[] } | null
-    if (!req?.method) return post.call(this, message, ...rest)
-    const reply = (result: unknown) => {
-      setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: { id: req.id, result } })), 0)
-    }
-    switch (req.method) {
-      case 'session':
-        reply({ signedIn: false, accounts: [] })
-        return
-      case 'search':
-        reply({ results, refinements: [], unwatchedChip: false })
-        return
-      case 'watch':
-        reply(watchMeta(typeof req.args?.[0] === 'string' ? req.args[0] : 'dockvid0001'))
-        return
-      case 'comments':
-        reply({ items: [], hidden: true })
-        return
-      case 'openPlayback':
-        reply({ id: `session-${typeof req.args?.[0] === 'string' ? req.args[0] : 'v'}` })
-        return
-      case 'endScreen':
-        reply([])
-        return
-      case 'closePlayback':
-      case 'prefetchPlayback':
-      case 'warmPlayback':
-        reply(null)
-        return
-      default:
-        return post.call(this, message, ...rest)
-    }
-  } as typeof MessagePort.prototype.postMessage
+  return {
+    call: ({ method, args, next }) => {
+      switch (method) {
+        case 'session':
+          return { signedIn: false, accounts: [] }
+        case 'search':
+          return { results, refinements: [], unwatchedChip: false }
+        case 'watch':
+          return watchMeta(typeof args[0] === 'string' ? args[0] : 'dockvid0001')
+        case 'comments':
+          return { items: [], hidden: true }
+        case 'openPlayback':
+          return { id: `session-${typeof args[0] === 'string' ? args[0] : 'v'}` }
+        case 'endScreen':
+          return []
+        case 'closePlayback':
+        case 'prefetchPlayback':
+        case 'warmPlayback':
+          return null
+        default:
+          return next(...args)
+      }
+    },
+  }
 }
 
 /**
@@ -225,5 +211,5 @@ export const installMockPlayback = async (page: Page) => {
     route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { likes: 0, dislikes: 0 } }))
   await page.route('https://sponsor.ajay.app/**', route =>
     route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, json: [] }))
-  await page.addInitScript(installEnginePortMock, THUMB)
+  await installEngineHook(page, createPlaybackHook, THUMB)
 }

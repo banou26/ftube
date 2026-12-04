@@ -7,6 +7,7 @@ const botguard = vi.hoisted(() => ({
 
 vi.mock('../../../src/frame/botguard', () => botguard)
 
+import { LAST_PLAYER_KEY } from '../../../src/engine/last-player'
 import { GVS_ORIGIN_KEY, resetIdentity, VISITOR_DATA_KEY } from '../../../src/frame/identity'
 
 const createFakeStorage = () => {
@@ -69,6 +70,7 @@ describe('resetIdentity', () => {
     const storage = createFakeStorage()
     storage.setItem(VISITOR_DATA_KEY, 'visitor')
     storage.setItem(GVS_ORIGIN_KEY, 'https://gvs.example')
+    storage.setItem(LAST_PLAYER_KEY, JSON.stringify({ playerId: 'abc12345', signatureTimestamp: 20788, savedAt: Date.now() }))
     storage.setItem('yt-client:unrelated', 'keep')
     vi.stubGlobal('localStorage', storage)
     const idb = createFakeIndexedDb()
@@ -76,6 +78,7 @@ describe('resetIdentity', () => {
     await resetIdentity()
     expect(storage.store.has(VISITOR_DATA_KEY)).toBe(false)
     expect(storage.store.has(GVS_ORIGIN_KEY)).toBe(false)
+    expect(storage.store.has(LAST_PLAYER_KEY)).toBe(false)
     expect(storage.store.get('yt-client:unrelated')).toBe('keep')
     expect(botguard.clearStoredTokens).toHaveBeenCalledOnce()
     expect(botguard.resetPoTokenSession).toHaveBeenCalledOnce()

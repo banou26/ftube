@@ -203,7 +203,10 @@ export const createCatalogLane = ({ extFetch, relayFetch }: {
   extFetch: ExtEgressFetch
   relayFetch: (url: string, options: TransportRequest) => Promise<TransportResponse>
 }): Lane => async (url, { method, headers, body }, signal) => {
-  const baseHeaders = { ...headers, referer: `${YOUTUBE_ORIGIN}/`, ...(method === 'GET' || method === 'HEAD' ? {} : { origin: YOUTUBE_ORIGIN }) }
+  const isRead = method === 'GET' || method === 'HEAD'
+  const baseHeaders = isRead
+    ? { ...headers }
+    : { ...headers, referer: `${YOUTUBE_ORIGIN}/`, origin: YOUTUBE_ORIGIN }
   const options: TransportRequest = {
     method,
     headers: isMetadataUrl(url) ? withInterfaceLanguage(baseHeaders) : withLanguage(baseHeaders),

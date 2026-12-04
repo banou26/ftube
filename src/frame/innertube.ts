@@ -8,6 +8,8 @@ import { Constants, Innertube, Platform, Player, Types, UniversalCache, Utils, Y
 import type { PlaybackFormat } from './protocol'
 
 import { INTERFACE_ACCEPT_LANGUAGE, INTERFACE_LANGUAGE } from '../engine/accept-language'
+import { clearLastPlayer, fastPlayerRequestBody, PLAYER_ENDPOINT, readLastPlayer, writeLastPlayer } from '../engine/last-player'
+import { loadedLib, takeEarlyPlayerPrefetch } from '../engine/platform'
 import { readAuthUser, readAuthUserIndex, readChannel } from '../engine/signed-in'
 import { WEB_CLIENT_VERSION } from '../sources/youtube/client-version'
 import { engineAgent } from './agent'
@@ -86,16 +88,47 @@ const isEvalCspError = (error: unknown) =>
   error instanceof EvalError
   || /content security policy|unsafe-eval|blocked by csp/i.test(error instanceof Error ? error.message : String(error))
 
+const NSIG_PROC_MARKER = '\nfunction process(n = "", sp = "", s = "") {'
+const NSIG_CALL_MARKER = '\n\nreturn process('
+const MAX_COMPILED_PROCESSORS = 4
+type CompiledProcess = (n?: string, sp?: string, s?: string) => unknown
+const compiledProcessors = new Map<string, CompiledProcess>()
+
+const runCompiledProcessor = (output: string, env: Record<string, Types.VMPrimative>) => {
+  const procIndex = output.indexOf(NSIG_PROC_MARKER)
+  if (procIndex < 0) return undefined
+  const callIndex = output.lastIndexOf(NSIG_CALL_MARKER)
+  if (callIndex <= procIndex) return undefined
+  const key = output.slice(0, callIndex)
+  let fn = compiledProcessors.get(key)
+  if (!fn) {
+    // oxlint-disable-next-line typescript/no-implied-eval
+    fn = new Function(`${key}\nreturn process;`)() as CompiledProcess
+    if (compiledProcessors.size >= MAX_COMPILED_PROCESSORS) {
+      compiledProcessors.delete(compiledProcessors.keys().next().value!)
+    }
+    compiledProcessors.set(key, fn)
+  }
+  const n = typeof env.n === 'string' ? env.n : ''
+  const sp = typeof env.sp === 'string' ? env.sp : ''
+  const sig = typeof env.sig === 'string' ? env.sig : ''
+  return { result: fn(n, sp, sig) }
+}
+
 /* Evaluates only what youtubei.js already built: Player.decipher appends its own processor ending in
-   `return process(n, sp, s)`, so `env` is deliberately unused. Do not re-add a second `return` reading
-   `exportedVars.nFunction`/`sigFunction`: neither name exists in youtubei.js 18.3.0, whose only export is `nsigFunction`.
+   `return process(n, sp, s)`. Cache the compiled base script + process function per playerId so repeat n/sig deciphers
+   invoke `process(n, sp, s)` directly instead of re-parsing 180 KB of extracted JS per format.
    Inside FKN sandbox realms whose CSP omits `unsafe-eval`, delegate to the attached YouTube page agent instead. */
-Platform.shim.eval = async (data: Types.BuildScriptResult, _env: Record<string, Types.VMPrimative>) => {
+Platform.shim.eval = async (data: Types.BuildScriptResult, env: Record<string, Types.VMPrimative>) => {
   if (evalBlocked || isSandboxOrigin()) {
     const agent = engineAgent()
     if (agent) return agent.decipher(data.output)
   }
   try {
+    if (env && ('n' in env || 'sp' in env || 'sig' in env)) {
+      const compiled = runCompiledProcessor(data.output, env)
+      if (compiled) return compiled.result
+    }
     // oxlint-disable-next-line typescript/no-implied-eval
     return new Function(data.output)()
   } catch (error) {
@@ -124,42 +157,49 @@ const storeVisitorData = (visitorData: string) => {
 /** Whether this engine reads YouTube signed in: the FKN page answered a session at boot, and no answer ended it since. */
 export const hasSessionCookie = () => realm.cookie !== undefined && !realm.signedOut
 
-const authCookie = realm.cookie
+const currentAuthCookie = () => (realm.signedOut ? undefined : realm.cookie)
 
 /** The engine's fetch for youtubei.js, captions and the watch page: each request takes its lane (lanes.ts). */
 export const youtubeFetch = (input: RequestInfo | URL, init?: RequestInit) => realm.fetch(input, init)
 
-// One build per frame, but a failed build is dropped so the next call builds it again: a kept rejection fails every later playback in the frame.
+// One build per session, but a failed build is dropped so the next call builds it again: a kept rejection fails every later playback.
 const keepOnSuccess = <T>(build: () => Promise<T>) => {
   let pending: Promise<T> | undefined
-  return () => pending ??= build().catch((error: unknown) => {
+  const run = () => pending ??= build().catch((error: unknown) => {
     pending = undefined
     throw error
   })
+  run.reset = () => {
+    pending = undefined
+  }
+  return run
 }
 
 let resolvedCatalog: Innertube | undefined
 
-export const catalogInnertube = keepOnSuccess(() => Innertube.create({
-  fetch: youtubeFetch,
-  lang: INTERFACE_LANGUAGE,
-  generate_session_locally: false,
-  retrieve_innertube_config: true,
-  retrieve_player: false,
-  visitor_data: readVisitorData(),
-  ...(authCookie && { cookie: authCookie, account_index: readAuthUserIndex() }),
-}).then((client) => {
-  const context = client.session.context as unknown as InnertubeContext
-  context.client.hl = INTERFACE_LANGUAGE
-  // retrieve_innertube_config can hand back a canary/experiment clientVersion; YouTube's public innertube API then rejects EVERY request with FAILED_PRECONDITION.
-  const rawVersion = context.client.clientVersion
-  if (rawVersion && !/^\d+\.\d{8}\.\d{2}\.\d{2}$/.test(rawVersion)) {
-    context.client.clientVersion = rawVersion.match(/(\d+\.\d{8}\.\d{2}\.\d{2})$/)?.[1] ?? WEB_CLIENT_VERSION
-  }
-  storeVisitorData(context.client.visitorData)
-  resolvedCatalog = client
-  return client
-}))
+export const catalogInnertube = keepOnSuccess(() => {
+  const authCookie = currentAuthCookie()
+  return Innertube.create({
+    fetch: youtubeFetch,
+    lang: INTERFACE_LANGUAGE,
+    generate_session_locally: false,
+    retrieve_innertube_config: true,
+    retrieve_player: false,
+    visitor_data: readVisitorData(),
+    ...(authCookie && { cookie: authCookie, account_index: readAuthUserIndex() }),
+  }).then((client) => {
+    const context = client.session.context as unknown as InnertubeContext
+    context.client.hl = INTERFACE_LANGUAGE
+    // retrieve_innertube_config can hand back a canary/experiment clientVersion; YouTube's public innertube API then rejects EVERY request with FAILED_PRECONDITION.
+    const rawVersion = context.client.clientVersion
+    if (rawVersion && !/^\d+\.\d{8}\.\d{2}\.\d{2}$/.test(rawVersion)) {
+      context.client.clientVersion = rawVersion.match(/(\d+\.\d{8}\.\d{2}\.\d{2})$/)?.[1] ?? WEB_CLIENT_VERSION
+    }
+    storeVisitorData(context.client.visitorData)
+    resolvedCatalog = client
+    return client
+  })
+})
 
 const anonymousInnertube = keepOnSuccess(() => Innertube.create({
   fetch: (input, init) => realm.anonymousFetch(input, init),
@@ -183,6 +223,7 @@ const playerCache = new UniversalCache(true)
 // Building this eagerly on boot downloads /iframe_api + a 2.5 MB base.js that matched the watch page's player 0 of 78 times (2026-11-05).
 const innertube = keepOnSuccess(() => catalogInnertube().then((client) => {
   const context = client.session.context as unknown as InnertubeContext
+  const authCookie = currentAuthCookie()
   return Innertube.create({
     fetch: youtubeFetch,
     lang: INTERFACE_LANGUAGE,
@@ -196,39 +237,89 @@ const innertube = keepOnSuccess(() => catalogInnertube().then((client) => {
   })
 }))
 
-void catalogInnertube()
-  .then((client) => {
-    const context = client.session.context as unknown as InnertubeContext
-    warmPoTokenSession(context.client.visitorData)
-  })
-  .catch(() => {})
-
 const prewarmEgress = (origin: string) => {
   void Promise.resolve(egressFetch(`${origin}/generate_204`, { method: 'GET' }))
     .then((response) => response?.body?.cancel())
     .catch(() => {})
 }
 
-try {
-  const gvsOrigin = localStorage.getItem(GVS_ORIGIN_KEY)
-  if (gvsOrigin) prewarmEgress(gvsOrigin)
-} catch {}
-// Prewarm libcurl/WebVPN sockets for BotGuard's interpreter, GenerateIT, and hover-preview /player calls.
-prewarmEgress('https://www.google.com')
-prewarmEgress('https://www.youtube.com')
-prewarmEgress(new URL(buildURL('GenerateIT', true)).origin)
+export const initInnertube = () => {
+  void catalogInnertube()
+    .then((client) => {
+      const context = client.session.context as unknown as InnertubeContext
+      warmPoTokenSession(context.client.visitorData)
+    })
+    .catch(() => {})
+  try {
+    const gvsOrigin = localStorage.getItem(GVS_ORIGIN_KEY)
+    if (gvsOrigin) prewarmEgress(gvsOrigin)
+  } catch {}
+  // Prewarm libcurl/WebVPN sockets for BotGuard's interpreter, GenerateIT, and /player calls when tunneling.
+  if (!loadedLib()?.isExtensionExposed()) {
+    prewarmEgress('https://www.google.com')
+    prewarmEgress('https://www.youtube.com')
+    prewarmEgress(new URL(buildURL('GenerateIT', true)).origin)
+  }
+}
+
+export const resetInnertubeState = () => {
+  catalogInnertube.reset()
+  anonymousInnertube.reset()
+  innertube.reset()
+  resolvedCatalog = undefined
+  playbackResponseCache.clear()
+  pagePlayers.clear()
+  lastPlayerId = undefined
+  lastResolvedPlayer = undefined
+  persistedPlayerHint = false
+}
+
+initInnertube()
 
 const pagePlayers = new Map<string, () => Promise<Player>>()
 let lastPlayerId: string | undefined
+let lastResolvedPlayer: { playerId: string, signatureTimestamp: number } | undefined
+let persistedPlayerHint = false
+
+const persistResolvedPlayer = (playerId: string, player: Player) => {
+  if (player.signature_timestamp > 0) {
+    lastResolvedPlayer = { playerId, signatureTimestamp: player.signature_timestamp }
+    if (writeLastPlayer(playerId, player.signature_timestamp, Boolean(loadedLib()?.isExtensionExposed()))) {
+      persistedPlayerHint = true
+    }
+  }
+}
+
+const currentPlayerHint = () => {
+  const stored = readLastPlayer()
+  if (stored) {
+    persistedPlayerHint = true
+    return stored
+  }
+  if (persistedPlayerHint) {
+    // clearLastPlayer() cleared localStorage (resetIdentity or playback refresh), so drop the in-memory hint too.
+    lastResolvedPlayer = undefined
+    persistedPlayerHint = false
+    return undefined
+  }
+  return lastResolvedPlayer
+}
 
 const loadPagePlayer = (pageId: string) => {
   lastPlayerId = pageId
   let build = pagePlayers.get(pageId)
   if (!build) {
-    build = keepOnSuccess(() => Player.create(playerCache, youtubeFetch, undefined, pageId))
+    build = keepOnSuccess(async () => {
+      const player = await Player.create(playerCache, youtubeFetch, undefined, pageId)
+      persistResolvedPlayer(pageId, player)
+      return player
+    })
     pagePlayers.set(pageId, build)
   }
-  return build()
+  return build().then((player) => {
+    if (!readLastPlayer()) persistResolvedPlayer(pageId, player)
+    return player
+  })
 }
 
 /* The watch page names the exact player that deciphers its stream URLs (`PLAYER_JS_URL`); /iframe_api's player
@@ -263,27 +354,131 @@ export const warmPlaybackResources = () => {
 
 const playbackResponseCache = new Map<string, Promise<Record<string, unknown>>>()
 const prefetchedPlayerFor = new WeakMap<Promise<Record<string, unknown>>, () => Promise<Player> | undefined>()
+type FastPathMeta = { used: boolean, playerId?: string }
+const fastPathMeta = new WeakMap<Promise<Record<string, unknown>>, FastPathMeta>()
 
 const playbackCacheKey = (videoId: string, playerParams?: string) =>
   playerParams ? `${videoId}\0${playerParams}` : videoId
 
+const resolveCachedPlayer = async (hint: { playerId: string, signatureTimestamp: number }) => {
+  const inMemory = pagePlayers.get(hint.playerId)
+  if (inMemory) {
+    const player = await inMemory().catch(() => undefined)
+    return player ? { player, playerId: hint.playerId } : undefined
+  }
+  if (typeof Player.fromCache !== 'function') return undefined
+  try {
+    const cached = await Player.fromCache(playerCache, hint.playerId)
+    if (!cached) {
+      clearLastPlayer()
+      return undefined
+    }
+    lastPlayerId = hint.playerId
+    persistResolvedPlayer(hint.playerId, cached)
+    pagePlayers.set(hint.playerId, keepOnSuccess(() => Promise.resolve(cached)))
+    return { player: cached, playerId: hint.playerId }
+  } catch {
+    return undefined
+  }
+}
+
+const fetchFastPlayerResponse = async (videoId: string): Promise<{ raw: Record<string, unknown>, player: Player, playerId: string } | undefined> => {
+  if (hasSessionCookie()) return undefined
+  const hint = currentPlayerHint()
+  if (!hint) return undefined
+
+  const extExposed = Boolean(loadedLib()?.isExtensionExposed())
+  const early = takeEarlyPlayerPrefetch(videoId)
+  if (early && !extExposed) {
+    void early.then((response) => response?.body?.cancel().catch(() => {})).catch(() => {})
+  }
+
+  const cachedPromise = resolveCachedPlayer(hint)
+  const body = fastPlayerRequestBody(videoId, hint.signatureTimestamp)
+  const responsePromise: Promise<Response | undefined> = early && extExposed
+    ? early
+    : extExposed
+      ? Promise.resolve(youtubeFetch(PLAYER_ENDPOINT, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body,
+        })).catch(() => undefined)
+      : Promise.resolve(egressFetch(PLAYER_ENDPOINT, {
+          method: 'POST',
+          headers: {
+            'accept-language': INTERFACE_ACCEPT_LANGUAGE,
+            'content-type': 'application/json',
+            origin: 'https://www.youtube.com',
+            referer: 'https://www.youtube.com/',
+          },
+          body: new TextEncoder().encode(body).buffer as ArrayBuffer,
+          redirect: 'follow',
+        })).catch(() => undefined)
+
+  const [cached, response] = await Promise.all([cachedPromise, responsePromise])
+  if (!cached) {
+    void response?.body?.cancel().catch(() => {})
+    return undefined
+  }
+  if (!response) return undefined
+  if (!response.ok) {
+    void response.body?.cancel().catch(() => {})
+    clearLastPlayer()
+    if (lastResolvedPlayer?.playerId === hint.playerId) lastResolvedPlayer = undefined
+    return undefined
+  }
+  let raw: Record<string, unknown>
+  try {
+    raw = await response.json() as Record<string, unknown>
+  } catch {
+    return undefined
+  }
+  if (!playsWithParams(raw)) return undefined
+  writeLastPlayer(cached.playerId, cached.player.signature_timestamp || hint.signatureTimestamp, extExposed)
+  return { raw, player: cached.player, playerId: cached.playerId }
+}
+
+const readWatchFallback = (
+  videoId: string,
+  playerParams: string | undefined,
+  onPlayer: (started: Promise<Player>) => void,
+) => fetchPlayerResponse(
+  videoId,
+  playerParams ? catalogVisitor() : undefined,
+  playerParams,
+  (pageId) => {
+    const started = loadPagePlayer(pageId)
+    void started.catch(() => {})
+    onPlayer(started)
+  },
+)
+
 /* Plain /watch reads omit X-Goog-Visitor-Id: sending it on plain signed-out reads scheduled pre-roll ads on 16 of 18
    opens (5.9 to 15.2 s start), whereas omitting it dropped pre-roll scheduling to 0 of 4 (1.78 to 2.91 s start,
-   measured 2026-11-21). Card reads carry playerParams (pp), which skip pre-roll holds, so they send the catalog's visitor. */
-export const prefetchInitialPlayerResponse = (videoId: string, playerParams?: string) => {
+   measured 2026-11-21). Card reads carry playerParams (pp), which skip pre-roll holds, so they send the catalog's visitor.
+   When signed out with a cached player, plain reads without playerParams use fast `/youtubei/v1/player` with no visitorData
+   or params (0 ms ad backoff), while card clicks with playerParams keep `readWatchFallback` (`GET /watch?v=...&pp=...`). */
+export const prefetchInitialPlayerResponse = (videoId: string, playerParams?: string, skipFastPath = false) => {
   const key = playbackCacheKey(videoId, playerParams)
   const cached = playbackResponseCache.get(key)
   if (cached) return cached
   let startedPlayer: Promise<Player> | undefined
-  const promise = fetchPlayerResponse(
-    videoId,
-    playerParams ? catalogVisitor() : undefined,
-    playerParams,
-    (pageId) => {
-      startedPlayer = loadPagePlayer(pageId)
-      void startedPlayer.catch(() => {})
-    },
-  )
+  const fastMeta: FastPathMeta = { used: false }
+  const promise = (async () => {
+    if (!skipFastPath && !playerParams && !hasSessionCookie() && currentPlayerHint()) {
+      const fast = await fetchFastPlayerResponse(videoId)
+      if (fast) {
+        fastMeta.used = true
+        fastMeta.playerId = fast.playerId
+        startedPlayer = Promise.resolve(fast.player)
+        return fast.raw
+      }
+    }
+    return readWatchFallback(videoId, playerParams, (started) => {
+      startedPlayer = started
+    })
+  })()
+  fastPathMeta.set(promise, fastMeta)
   prefetchedPlayerFor.set(promise, () => startedPlayer)
   playbackResponseCache.set(key, promise)
   promise.catch(() => {
@@ -480,12 +675,14 @@ export const getSabrSource = async (
   playerParams?: string,
   preview = false,
   previewMaxHeight?: number,
+  forceWatchPage = false,
 ): Promise<SabrSource> => {
-  // The /player API alternative is NOT an option for full watch playback: anonymous /player calls yield preview-tier (~60s) SABR sessions.
   let startedPlayer: Promise<Player> | undefined
   let catalogClient = resolvedCatalog
   let raw: Record<string, unknown>
   let rawPromise: Promise<Record<string, unknown>> | undefined
+  let usedFastPath = false
+  let fastPlayerId: string | undefined
   // The WEB GVS/streaming poToken is bound to the VIDEO ID, not the visitor or datasync id; the botguard session itself stays visitor/attestation-bound.
   const mintIdentifier = videoId
   warmPoTokenSession(mintIdentifier)
@@ -505,10 +702,16 @@ export const getSabrSource = async (
     /* YouTube counts a playback toward the Home of the visitor its watch page was read as, and only when the
        registration names that visitor too (3 of 3 with both, 0 of 4 with either alone, measured 2026-11-10). Card reads
        carry playerParams (pp), which skip pre-roll holds, so they send the catalog's visitor while plain reads omit it. */
-    const cacheKey = playbackCacheKey(videoId, playerParams)
-    rawPromise = prefetchInitialPlayerResponse(videoId, playerParams)
-    // Consumed and EVICTED: a session refresh or retry re-enters here needing fresh streaming URLs and must not reuse the cached response.
-    playbackResponseCache.delete(cacheKey)
+    if (forceWatchPage) {
+      rawPromise = readWatchFallback(videoId, playerParams, (started) => {
+        startedPlayer = started
+      })
+    } else {
+      const cacheKey = playbackCacheKey(videoId, playerParams)
+      rawPromise = prefetchInitialPlayerResponse(videoId, playerParams, preview)
+      // Consumed and EVICTED: a session refresh or retry re-enters here needing fresh streaming URLs and must not reuse the cached response.
+      playbackResponseCache.delete(cacheKey)
+    }
     void rawPromise.catch(() => {})
     void rawPromise.then((answer) => {
       const streamingUrl = (answer as {
@@ -521,7 +724,13 @@ export const getSabrSource = async (
     // Do not stall cold direct /watch or /shorts opens on catalogInnertube() (/sw.js_data + /config): playback
     // builds its DASH manifest and SABR URL off the watch page alone while catalog warms in the background.
     raw = await rawPromise
+    const meta = fastPathMeta.get(rawPromise)
+    usedFastPath = Boolean(meta?.used)
+    fastPlayerId = meta?.playerId
     catalogClient = resolvedCatalog
+  }
+  if (usedFastPath && !(typeof hasLivePoTokenSession === 'function' && hasLivePoTokenSession())) {
+    warmChallengePage(undefined, warmPagePlayer)
   }
   const catalogReady = catalogClient ? Promise.resolve(catalogClient) : catalogInnertube()
   if (catalogClient) {
@@ -531,7 +740,10 @@ export const getSabrSource = async (
       warmPoTokenSession((client.session.context as unknown as InnertubeContext).client.visitorData)
     }).catch(() => {})
   }
-  if (playerParams && !playsWithParams(raw)) return getSabrSource(videoId, undefined, preview, previewMaxHeight)
+  const effectivePlayerParams = usedFastPath ? undefined : playerParams
+  if (effectivePlayerParams && !playsWithParams(raw)) {
+    return getSabrSource(videoId, undefined, preview, previewMaxHeight, forceWatchPage)
+  }
   const nonce = Utils.generateRandomString(16)
   const actions = catalogClient?.actions && 'session' in catalogClient.actions
     ? catalogClient.actions
@@ -564,7 +776,7 @@ export const getSabrSource = async (
     }
   }
   const playerPromise = decipherPlayer(
-    pagePlayerOf(raw) ?? previewAnswer?.playerId,
+    pagePlayerOf(raw) ?? previewAnswer?.playerId ?? fastPlayerId,
     startedPlayer ?? (rawPromise ? prefetchedPlayerFor.get(rawPromise)?.() : undefined),
   )
   if (!preview || playerParams) {
@@ -622,7 +834,7 @@ export const getSabrSource = async (
     captions: parseCaptionTracks(info.captions),
     translations: parseTranslationLanguages(info.captions),
     endScreen: parseEndScreen(raw),
-    playerParams,
+    playerParams: effectivePlayerParams,
     clientInfo: {
       clientName: activeContext
         ? Number((Constants.CLIENT_NAME_IDS as Record<string, string>)[activeContext.client.clientName])

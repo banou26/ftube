@@ -70,21 +70,9 @@ export const packageProblems = (pkg, repo, tree) => {
     problems.push(`${main} contains no ES import or export`)
   }
 
-  const engineHtml = tree.read('__yt_engine__/engine.html')
-  if (engineHtml === undefined) {
-    problems.push('__yt_engine__/engine.html is missing')
-  } else {
-    if (engineHtml.includes('yt-build')) {
-      problems.push('__yt_engine__/engine.html must not embed meta[name="yt-build"] without the matching tag in sandbox index.html')
-    }
-    if (engineHtml.includes('<script type="importmap">')) {
-      problems.push('__yt_engine__/engine.html must not contain a chunk importmap')
-    }
-  }
-
-  // Walk every root-relative asset/chunk/CSS reference reachable from main and engine.html.
-  const visited = new Set([main, '__yt_engine__/engine.html'])
-  const queue = [main, '__yt_engine__/engine.html']
+  // Walk every root-relative asset/chunk/CSS reference reachable from main.
+  const visited = new Set([main])
+  const queue = [main]
   while (queue.length > 0) {
     const file = queue.pop()
     const body = tree.read(file)

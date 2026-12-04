@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 
+import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
 import { answerLookups, dismissFknNotice, expect, hideFknNotice, plainTest, test } from './test'
 
@@ -196,22 +197,21 @@ plain('a click on a preview in its first 10 s opens the video from its start', a
   await expect(page).toHaveURL(new RegExp(`/watch\\?v=${COURSE}$`))
 })
 
-// what the app asks the engine for, `{ id, method, args }`, each passed on
-const recordAsked = () => {
-  if (window.top !== window) return
+// what the app asks the engine for, each passed on
+const recordAsked = (page: Page) => installEngineHook(page, () => {
   const state = window as unknown as Asked
   state.asked = []
-  const post = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'postMessage')!.value as (this: MessagePort, message: unknown, ...rest: unknown[]) => void
-  MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown, ...rest: unknown[]) {
-    const request = message as { method?: string, args?: unknown[] } | null
-    if (request?.method) state.asked.push({ method: request.method, args: request.args ?? [] })
-    return post.call(this, message, ...rest)
-  } as typeof MessagePort.prototype.postMessage
-}
+  return {
+    call: ({ method, args, next }) => {
+      state.asked.push({ method, args })
+      return next(...args)
+    },
+  }
+})
 
 plain('a click on a preview moved past its start opens the video where the preview is, with the card\'s params', async ({ page }) => {
   plain.setTimeout(240_000)
-  await page.addInitScript(recordAsked)
+  await recordAsked(page)
   const card = await hoverCourse(page)
   const preview = card.locator('[data-painted]')
   const bar = (await card.locator('.scrubber').boundingBox())!
@@ -298,25 +298,24 @@ test('a related video plays its moving thumbnail on hover, in place of the durat
 
 type Asked = { asked: { method: string, args: unknown[] }[] }
 
-// the app asks the engine over a MessagePort, `{ id, method, args }`: a playback is answered here, so no YouTube answer is read
-const answerPlaybackHere = () => {
-  if (window.top !== window) return
+// the app asks the engine: a playback is answered here, so no YouTube answer is read
+const answerPlaybackHere = (page: Page) => installEngineHook(page, () => {
   const state = window as unknown as Asked
   state.asked = []
-  const post = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'postMessage')!.value as (this: MessagePort, message: unknown, ...rest: unknown[]) => void
-  MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown, ...rest: unknown[]) {
-    const request = message as { id?: number, method?: string, args?: unknown[] } | null
-    if (request?.method !== 'openPlayback' && request?.method !== 'prefetchPlayback') return post.call(this, message, ...rest)
-    state.asked.push({ method: request.method, args: request.args ?? [] })
-    const answer = request.method === 'openPlayback' ? { id: request.id, error: 'answered by the spec' } : { id: request.id, result: null }
-    setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: answer })), 0)
-  } as typeof MessagePort.prototype.postMessage
-}
+  return {
+    call: ({ method, args, next }) => {
+      if (method !== 'openPlayback' && method !== 'prefetchPlayback') return next(...args)
+      state.asked.push({ method, args })
+      if (method === 'openPlayback') return Promise.reject(new Error('answered by the spec'))
+      return null
+    },
+  }
+})
 
 test('a row or card with inline params opens its preview with them, and one without plays its moving thumbnail', async ({ page }) => {
   test.setTimeout(240_000)
   await hideFknNotice(page)
-  await page.addInitScript(answerPlaybackHere)
+  await answerPlaybackHere(page)
   await page.setViewportSize({ width: 1280, height: 1200 })
   await page.goto('/privacy?search_query=guitar+lesson')
   const known = await page.evaluate(async () => {
@@ -363,20 +362,15 @@ test('a row or card with inline params opens its preview with them, and one with
 })
 
 // the harness's videos are made up: their details are never answered, so the watch page cannot close the player as unavailable
-const holdWatchDetails = () => {
-  if (window.top !== window) return
-  const post = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'postMessage')!.value as (this: MessagePort, message: unknown, ...rest: unknown[]) => void
-  MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown, ...rest: unknown[]) {
-    if ((message as { method?: string } | null)?.method === 'watch') return
-    return post.call(this, message, ...rest)
-  } as typeof MessagePort.prototype.postMessage
-}
+const holdWatchDetails = (page: Page) => installEngineHook(page, () => ({
+  call: ({ method, args, next }) => (method === 'watch' ? new Promise(() => {}) : next(...args)),
+}))
 
 test('a click on a row or card with inline params opens its video with them, and a reload or a shared link without', async ({ page }) => {
   test.setTimeout(240_000)
   await hideFknNotice(page)
-  await page.addInitScript(answerPlaybackHere)
-  await page.addInitScript(holdWatchDetails)
+  await answerPlaybackHere(page)
+  await holdWatchDetails(page)
   await page.setViewportSize({ width: 1280, height: 1200 })
   await page.goto('/privacy?search_query=guitar+lesson')
   const known = await page.evaluate(async () => {
@@ -417,7 +411,7 @@ test('a click on a row or card with inline params opens its video with them, and
 test('a live row or card opens its preview with its inline params', async ({ page }) => {
   test.setTimeout(240_000)
   await hideFknNotice(page)
-  await page.addInitScript(answerPlaybackHere)
+  await answerPlaybackHere(page)
   await page.setViewportSize({ width: 1280, height: 1200 })
   await page.goto('/privacy?search_query=lofi')
   const params = await page.evaluate(async () => {
@@ -449,7 +443,7 @@ for (const tab of ['HOME', 'VIDEOS'] as const) {
   test(`a channel's ${tab === 'HOME' ? 'Home row' : 'Videos tab'} plays its moving thumbnail on hover and opens no preview`, async ({ page }) => {
     test.setTimeout(240_000)
     await hideFknNotice(page)
-    await page.addInitScript(answerPlaybackHere)
+    await answerPlaybackHere(page)
     await page.goto('/privacy')
     const moving = await page.evaluate(async (tab) => {
       const harness = '/tests/browser/fixtures/preview-harness.tsx'
@@ -481,7 +475,7 @@ for (const tab of ['HOME', 'VIDEOS'] as const) {
 test('subscriptions cards open hover previews with params when present and even when params are absent', async ({ page }) => {
   test.setTimeout(240_000)
   await hideFknNotice(page)
-  await page.addInitScript(answerPlaybackHere)
+  await answerPlaybackHere(page)
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/privacy')
   const cardParams = await page.evaluate(async () => {
@@ -512,7 +506,7 @@ test('subscriptions cards open hover previews with params when present and even 
 test('home cards open hover previews even without params, and fall back to animatedThumbnail when playback fails', async ({ page }) => {
   test.setTimeout(240_000)
   await hideFknNotice(page)
-  await page.addInitScript(answerPlaybackHere)
+  await answerPlaybackHere(page)
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/privacy')
   const known = await page.evaluate(async () => {
@@ -545,7 +539,7 @@ test('home cards open hover previews even without params, and fall back to anima
 test('hovering a video card paints a stationary rounded backdrop without scaling or horizontal overflow', async ({ page }) => {
   test.setTimeout(240_000)
   await hideFknNotice(page)
-  await page.addInitScript(answerPlaybackHere)
+  await answerPlaybackHere(page)
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/privacy')
   await page.evaluate(async () => {
@@ -583,7 +577,7 @@ test('hovering a video card paints a stationary rounded backdrop without scaling
 test('hovering or focusing a Shorts tile paints a stationary rounded backdrop without shifting layout or highlighting skeletons', async ({ page }) => {
   test.setTimeout(240_000)
   await hideFknNotice(page)
-  await page.addInitScript(answerPlaybackHere)
+  await answerPlaybackHere(page)
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/privacy')
   await page.evaluate(async () => {
@@ -672,7 +666,7 @@ test('hovering or focusing a Shorts tile paints a stationary rounded backdrop wi
 test('Shorts tiles open hover previews, fall back to animatedThumbnail, and preserve /shorts/ state on click', async ({ page }) => {
   test.setTimeout(240_000)
   await hideFknNotice(page)
-  await page.addInitScript(answerPlaybackHere)
+  await answerPlaybackHere(page)
   await page.setViewportSize({ width: 1280, height: 1000 })
   await page.goto('/privacy')
   const known = await page.evaluate(async () => {
@@ -749,7 +743,7 @@ const parseRgba = (value: string) => {
 test('video and Shorts cards adapt hover backdrop tint to their thumbnails in dark, light, focus, and reduced-motion modes', async ({ page }) => {
   test.setTimeout(240_000)
   await hideFknNotice(page)
-  await page.addInitScript(answerPlaybackHere)
+  await answerPlaybackHere(page)
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.setViewportSize({ width: 1280, height: 1000 })
   await page.goto('/privacy')

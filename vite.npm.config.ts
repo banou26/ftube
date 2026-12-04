@@ -9,6 +9,9 @@ const fromRoot = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 /** Dedicated production build for the npm package (`dist/`), mapped 1:1 to an FKN tenant root. */
 export default defineConfig({
   publicDir: false,
+  define: {
+    'import.meta.env.VITE_APP_SHELL_SW': 'false',
+  },
   build: {
     outDir: 'dist',
     emptyOutDir: true,
@@ -17,7 +20,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         index: fromRoot('./index.html'),
-        engine: fromRoot('./__yt_engine__/engine.html'),
       },
       output: {
         entryFileNames: (chunk) => (chunk.name === 'index' ? 'index-[hash].js' : 'assets/[name]-[hash].js'),

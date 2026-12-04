@@ -1,3 +1,4 @@
+import { installEngineHook } from './mock-engine'
 import { expect, test } from './test'
 
 const CHANNEL_ID = 'UCSMOQeBJ2RAnuFungnQOxLg'
@@ -96,20 +97,14 @@ test('shows youtube.com\'s own line for a channel that does not exist', async ({
   await expect(page.locator('main .status')).toHaveText('This channel does not exist.', { timeout: 120_000 })
 })
 
-// the app asks the engine over a MessagePort, `{ id, method, args }` answered by `{ id, result | error }`
-const failChannelCalls = () => {
-  if (window.top !== window) return
-  const post = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'postMessage')!.value as (this: MessagePort, message: unknown, ...rest: unknown[]) => void
-  MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown, ...rest: unknown[]) {
-    const call = message as { id?: number, method?: string } | null
-    if (call?.method !== 'channel') return post.call(this, message, ...rest)
-    setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: { id: call.id, error: 'Tab "featured" not found' } })))
-  } as typeof MessagePort.prototype.postMessage
-}
-
 test('says in one line that a channel did not load, never the raw error', async ({ page }) => {
   test.setTimeout(180_000)
-  await page.addInitScript(failChannelCalls)
+  await installEngineHook(page, () => ({
+    call: ({ method, args, next }) => {
+      if (method === 'channel') return Promise.reject(new Error('Tab "featured" not found'))
+      return next(...args)
+    },
+  }))
   await page.goto(`/channel/${CHANNEL_ID}`)
   const alert = page.locator('main').getByRole('alert')
   await expect(alert.locator('p')).toHaveText('Something went wrong.', { timeout: 120_000 })
@@ -189,20 +184,19 @@ test('renders posts on /@MKBHD/posts with loading skeletons and a single fetch',
   const held = new Promise<void>((resolve) => {
     release = resolve
   })
-  await page.route('**/__yt_engine__/engine.html', async (route) => {
-    await held
-    await route.continue()
-  })
-  await page.addInitScript(() => {
-    if (window.top !== window) return
+  await installEngineHook(page, () => {
     const methods: string[] = []
     ;(window as unknown as { __channelPostRpc?: string[] }).__channelPostRpc = methods
-    const post = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'postMessage')!.value as (this: MessagePort, message: unknown, ...rest: unknown[]) => void
-    MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown, ...rest: unknown[]) {
-      const call = message as { method?: string } | null
-      if (call?.method) methods.push(call.method)
-      return post.call(this, message, ...rest)
-    } as typeof MessagePort.prototype.postMessage
+    return {
+      call: ({ method, args, next }) => {
+        methods.push(method)
+        return next(...args)
+      },
+    }
+  })
+  await page.route('**/__yt_engine__/**', async (route) => {
+    await held
+    await route.fallback()
   })
   await page.goto('/@MKBHD/posts', { waitUntil: 'domcontentloaded' })
   await expect(page.locator('main .post-skeleton').first()).toBeVisible({ timeout: 30_000 })

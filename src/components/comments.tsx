@@ -37,55 +37,8 @@ type CommentPage = CommentsQuery['comments']
 type RepliesPage = CommentRepliesQuery['commentReplies']
 type CommentNode = CommentCoreFragment & { replies?: readonly CommentNode[] | null }
 
-gql(`
-  fragment CommentCore on Comment {
-    id
-    text
-    runs { text url videoId startSeconds browseId emojiUrl emojiLabel }
-    publishedText
-    likeCountText
-    replyCount
-    repliesCursor
-    actionsToken
-    isPinned
-    pinnedText
-    isHearted
-    heartAvatar
-    heartTooltip
-    isCreator
-    isMember
-    isLiked
-    isDisliked
-    author { id name avatar isVerified isVerifiedArtist }
-  }
-`)
-
-gql(`
-  fragment CommentPageFields on CommentPage {
-    items {
-      ...CommentCore
-      replies {
-        ...CommentCore
-        replies {
-          ...CommentCore
-          replies {
-            ...CommentCore
-          }
-        }
-      }
-    }
-    cursor
-    disabled
-    countText
-    customEmojis { id shortcut url group locked lockReason }
-  }
-`)
-
-export const COMMENTS_QUERY = gql(`
-  query Comments($videoId: ID!, $sort: CommentSort, $cursor: String) {
-    comments(videoId: $videoId, sort: $sort, cursor: $cursor) { ...CommentPageFields }
-  }
-`)
+import { COMMENTS_QUERY } from './comments-query'
+export { COMMENTS_QUERY }
 
 const POST_COMMENTS_QUERY = gql(`
   query PostComments($postId: ID!, $channelId: ID!, $sort: CommentSort, $cursor: String) {

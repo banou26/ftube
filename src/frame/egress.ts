@@ -7,6 +7,7 @@ export type DirectEgressHandler = (
   signal?: AbortSignal,
 ) => Promise<TransportResponse>
 
+let currentHandler: DirectEgressHandler | undefined
 let resolveHandler: (handler: DirectEgressHandler) => void = () => {}
 const handlerReady = new Promise<DirectEgressHandler>((resolve) => {
   resolveHandler = resolve
@@ -14,6 +15,7 @@ const handlerReady = new Promise<DirectEgressHandler>((resolve) => {
 
 /** Connects the media lane directly to an in-realm handler without posting through a local MessagePort. */
 export const connectDirectEgress = (handler: DirectEgressHandler) => {
+  currentHandler = handler
   resolveHandler(handler)
 }
 
@@ -88,7 +90,7 @@ export const egressFetch = async (
   options: TransportRequest,
   signal?: AbortSignal,
 ) => {
-  const handler = await handlerReady
+  const handler = currentHandler ?? await handlerReady
   if (signal?.aborted) throw abortReason(signal)
   const localAbort = new AbortController()
   const control: { abortStream?: (reason: unknown) => void } = {}

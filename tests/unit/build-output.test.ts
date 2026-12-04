@@ -78,7 +78,6 @@ describe('a deploy renames only the files whose code changed', () => {
     const afterMap = importMapOf(edited.get('index.html'))
     expect(beforeMap).toBeDefined()
     expect(afterMap).toBeDefined()
-    expect(importMapOf(files.get('__yt_engine__/engine.html'))).toBeDefined()
     expect(Object.values(beforeMap!).filter(target => !files.has(target.slice(1)))).toEqual([])
     const privacyEntry = Object.entries(beforeMap!).find(([, target]) => target === `/${privacy[0]}`)
     expect(privacyEntry).toBeDefined()
@@ -125,16 +124,15 @@ describe('a deploy renames only the files whose code changed', () => {
     checkPreloads(edited)
   }, 120_000)
 
-  it('the app and its engine page name one build in their HTML, and no other file carries it', () => {
-    const builds = ['index.html', '__yt_engine__/engine.html'].map(page => buildOf(files.get(page)))
-    expect(builds[0]).toMatch(/^[0-9a-f-]{36}$/)
-    expect(new Set(builds)).toEqual(new Set([builds[0]]))
-    expect([...files].filter(([name, text]) => !name.endsWith('.html') && text.includes(builds[0]!)).map(([name]) => name)).toEqual([])
+  it('the app page names one build in its HTML, and no other file carries it', () => {
+    const build = buildOf(files.get('index.html'))
+    expect(build).toMatch(/^[0-9a-f-]{36}$/)
+    expect([...files].filter(([name, text]) => !name.endsWith('.html') && text.includes(build!)).map(([name]) => name)).toEqual([])
   })
 })
 
 describe('the app page lists the code it can import later, for src/warm-code.ts', () => {
-  it('index.html lists every page\'s file and the player\'s, none it loads at start, and the engine pages list nothing', () => {
+  it('index.html lists every page\'s file and shaka, preloads local engine chunks, and keeps deferred features out of boot', () => {
     const page = files.get('index.html') ?? ''
     const list = JSON.parse(/<script type="application\/json" id="lazy-code">([^<]*)<\/script>/.exec(page)?.[1] ?? '[]') as string[]
     for (const name of ['search', 'watch', 'settings', 'privacy', 'party', 'feed-history', 'shaka']) {
@@ -144,13 +142,11 @@ describe('the app page lists the code it can import later, for src/warm-code.ts'
     expect(list.filter(href => !files.has(href.slice(1)))).toEqual([])
     const atStart = [...page.matchAll(/<(?:script type="module"|link rel="modulepreload") crossorigin (?:src|href)="([^"]+)"/g)].map(([, href]) => href)
     expect(atStart.length).toBeGreaterThan(1)
+    expect(atStart).toContainEqual(expect.stringMatching(/^\/assets\/local-[\w-]{8}\.js$/))
     expect(list.filter(href => atStart.includes(href))).toEqual([])
-    const engineHtml = files.get('__yt_engine__/engine.html') ?? ''
-    expect(engineHtml).toContain('yt-build')
-    expect(engineHtml).not.toContain('lazy-code')
-    const enginePreloads = [...engineHtml.matchAll(/<link rel="modulepreload" crossorigin href="([^"]+)"/g)].map(([, href]) => href!)
-    expect(enginePreloads).toContainEqual(expect.stringMatching(/^\/assets\/frame-[\w-]{8}\.js$/))
-    expect(enginePreloads.filter(href => !files.has(href.slice(1)))).toEqual([])
+    for (const deferred of ['comments', 'download-dialog', 'party-chat']) {
+      expect(atStart.filter(href => new RegExp(`^/assets/${deferred}-[\\w-]{8}\\.js$`).test(href!))).toEqual([])
+    }
   })
 })
 
@@ -162,13 +158,13 @@ describe('repeat visits take the build\'s hashed files from the browser cache', 
     expect(assets.filter(name => cacheControl(`/${name}`) !== YEAR)).toEqual([])
   })
 
-  it('index.html, the app\'s routes, the engine page and every other public file keep Pages\' revalidation', () => {
+  it('index.html, the app\'s routes and every other public file keep Pages\' revalidation', () => {
     const pages = [...files.keys()].filter(name => !name.startsWith('assets/')).map(name => `/${name}`)
-    expect(pages.sort()).toEqual(['/__yt_engine__/engine.html', '/index.html'])
+    expect(pages.sort()).toEqual(['/index.html'])
     expect(files.has('importmap.json')).toBe(false)
     expect(publicFiles).toContain('/__yt_scramjet__/host.html')
     const others = publicFiles.filter(path => path !== '/_headers' && !path.startsWith('/assets/'))
-    const paths = ['/', '/watch', '/__yt_engine__/engine', ...pages, ...others]
+    const paths = ['/', '/watch', ...pages, ...others]
     expect(paths.filter(path => cacheControl(path) !== undefined)).toEqual([])
   })
 

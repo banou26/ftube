@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 
+import { installEngineHook } from './mock-engine'
 import { expect, plainTest as test } from './test'
 
 // a 24/7 stream with its chat on, and the VOD a finished NASA broadcast left behind (both read 2026-11-06)
@@ -17,40 +18,27 @@ declare global {
   interface Window { frameApiLog?: FrameApiLog }
 }
 
-// the app reaches the engine through a MessagePort: calls are `{ id, method, args }`, answers `{ id, result | error }`
-const watchFrameApi = () => {
-  if (window.top !== window) return
+const installFrameApiMonitor = (page: Page) => installEngineHook(page, () => {
   const log: FrameApiLog = { openPlayback: 0, selectedVideoKeys: [], videoKeys: [], chatAnswers: [] }
   window.frameApiLog = log
-  const asked = new WeakMap<MessagePort, Map<number, string>>()
-  const askedOn = (port: MessagePort) => asked.get(port) ?? asked.set(port, new Map()).get(port)!
-  const post = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'postMessage')!.value as (this: MessagePort, message: unknown, ...rest: unknown[]) => void
-  MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown, ...rest: unknown[]) {
-    const call = message as { id?: number, method?: string, args?: [{ track?: string, kind?: string, formatKey?: string }] } | null
-    if (call?.method && call.id !== undefined) askedOn(this).set(call.id, call.method)
-    if (call?.method === 'openPlayback') log.openPlayback += 1
-    const segment = call?.method === 'requestSegment' ? call.args?.[0] : undefined
-    if (segment?.track === 'video' && segment.kind === 'media' && segment.formatKey) log.videoKeys.push(segment.formatKey)
-    return post.call(this, message, ...rest)
-  } as typeof MessagePort.prototype.postMessage
-  // inherited from EventTarget, so MessagePort.prototype has no own descriptor for it
-  const listen = Object.getOwnPropertyDescriptor(EventTarget.prototype, 'addEventListener')!.value as MessagePort['addEventListener']
-  const note = (port: MessagePort, event: MessageEvent) => {
-    const answer = event.data as { id?: number, progress?: unknown, result?: { selectedVideoKey?: string }, error?: unknown } | null
-    if (!answer || answer.id === undefined || 'progress' in answer || answer.error) return
-    const method = askedOn(port).get(answer.id)
-    if (method === 'openPlayback' && answer.result?.selectedVideoKey) log.selectedVideoKeys.push(answer.result.selectedVideoKey)
-    if (method === 'liveChat') log.chatAnswers.push(Date.now())
+  const generations = new Set<number>()
+  ;(window as unknown as { __engineGenerations?: number }).__engineGenerations = 0
+  return {
+    call: async ({ method, args, generation, next }) => {
+      if (!generations.has(generation)) {
+        generations.add(generation)
+        ;(window as unknown as { __engineGenerations?: number }).__engineGenerations = generations.size
+      }
+      if (method === 'openPlayback') log.openPlayback += 1
+      const segment = method === 'requestSegment' ? (args[0] as { track?: string, kind?: string, formatKey?: string } | undefined) : undefined
+      if (segment?.track === 'video' && segment.kind === 'media' && segment.formatKey) log.videoKeys.push(segment.formatKey)
+      const result = await next(...args) as { selectedVideoKey?: string } | undefined
+      if (method === 'openPlayback' && result?.selectedVideoKey) log.selectedVideoKeys.push(result.selectedVideoKey)
+      if (method === 'liveChat') log.chatAnswers.push(Date.now())
+      return result
+    },
   }
-  MessagePort.prototype.addEventListener = function (this: MessagePort, type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) {
-    if (type !== 'message' || typeof listener !== 'function') return listen.call(this, type, listener, options)
-    const wrapped = (event: MessageEvent) => {
-      note(this, event)
-      return listener.call(this, event)
-    }
-    return listen.call(this, type, wrapped as EventListener, options)
-  } as typeof MessagePort.prototype.addEventListener
-}
+})
 
 const frameApiLog = (page: Page) => page.evaluate(() => window.frameApiLog!)
 
@@ -76,11 +64,7 @@ const wake = async (page: Page) => {
 
 test('a 24/7 live stream plays near its head for 60 s on one engine, with its chat', async ({ page }) => {
   test.setTimeout(300_000)
-  let engineLoads = 0
-  page.on('request', (request) => {
-    if (request.resourceType() === 'document' && /^\/__yt_[a-z]+__\/(host|engine)\.html$/.test(new URL(request.url()).pathname)) engineLoads += 1
-  })
-  await page.addInitScript(watchFrameApi)
+  await installFrameApiMonitor(page)
   await page.goto(`/watch/${LIVE}`)
   await expect.poll(async () => {
     const point = await sample(page)
@@ -102,6 +86,7 @@ test('a 24/7 live stream plays near its head for 60 s on one engine, with its ch
   const edges = samples.map((point) => point.edge ?? 0)
   const advanced = edges.at(-1)! - edges[0]!
   const log = await frameApiLog(page)
+  const engineLoads = await page.evaluate(() => (window as unknown as { __engineGenerations?: number }).__engineGenerations ?? 0)
   const rows = await chatRows(page)
   console.log(`live: played ${played.toFixed(1)} s of 60 (${playedLast.toFixed(1)} of the last 10), at most ${behind.toFixed(1)} s behind the timeline's end, `
     + `which moved ${advanced.toFixed(1)} s; engine loads ${engineLoads}, playback opens ${log.openPlayback}, `
@@ -158,7 +143,7 @@ test('the live bar seeks back through the stream\'s 12 h window, and Live takes 
 
 test('live chat keeps polling across an engine reset', async ({ page }) => {
   test.setTimeout(300_000)
-  await page.addInitScript(watchFrameApi)
+  await installFrameApiMonitor(page)
   await page.goto(`/watch/${LIVE}`)
   await expect.poll(() => chatRows(page), { timeout: 120_000 }).toBeGreaterThan(0)
   // the dev server hands back the app's own module instance, so this is the reset the player itself makes

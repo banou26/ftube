@@ -15,6 +15,9 @@ const fromRoot = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 const buildTag = { tag: 'meta', attrs: { name: 'yt-build', content: randomUUID() } }
 
 export default defineConfig({
+  define: {
+    'import.meta.env.VITE_APP_SHELL_SW': 'true',
+  },
   fmt: { semi: false, singleQuote: true },
   lint: {
     jsPlugins: [{ name: 'vite-plus', specifier: 'vite-plus/oxlint-plugin' }],
@@ -49,7 +52,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         app: fromRoot('./index.html'),
-        engine: fromRoot('./__yt_engine__/engine.html'),
       },
     },
   },
@@ -79,33 +81,50 @@ export default defineConfig({
         apply: 'build',
         transformIndexHtml: {
           order: 'post',
-          handler: (_html, { path, bundle, chunk }) => path !== '/index.html' || !bundle || !chunk ? undefined : [{
-            tag: 'script',
-            attrs: { type: 'application/json', id: 'lazy-code' },
-            children: JSON.stringify(lazyCode(bundle, chunk.fileName)),
-            injectTo: 'head',
-          }],
+          handler: (_html, { path, bundle, chunk }) => {
+            if (path !== '/index.html' || !bundle || !chunk) return undefined
+            const localChunk = Object.values(bundle).find(
+              (entry) => entry.type === 'chunk' && entry.facadeModuleId?.endsWith('/__yt_engine__/local.ts'),
+            )
+            const engineRoots = localChunk?.type === 'chunk'
+              ? [localChunk.fileName, ...localChunk.dynamicImports]
+              : []
+            return [{
+              tag: 'script',
+              attrs: { type: 'application/json', id: 'lazy-code' },
+              children: JSON.stringify(lazyCode(bundle, chunk.fileName, engineRoots)),
+              injectTo: 'head',
+            }]
+          },
         },
       },
-      // Preload dynamic imports from engine.html so module graphs download in parallel at engine startup.
+      // Preload the in-process local engine chunk, its dynamic engine modules (frame/index + innertube), and their
+      // static dependency trees from index.html so they download at T=0 in parallel with index.tsx without bloating
+      // #lazy-code.
       {
         name: 'yt-engine-preload',
         apply: 'build',
         transformIndexHtml: {
           order: 'post',
           handler: (_html, { path, bundle, chunk }) => {
-            if (path !== '/__yt_engine__/engine.html' || !bundle || !chunk) return undefined
-            const preloaded = new Set<string>([chunk.fileName, ...chunk.imports])
-            const seen = new Set<string>()
-            const visit = (file: string) => {
-              if (seen.has(file)) return
-              seen.add(file)
+            if (path !== '/index.html' || !bundle || !chunk) return undefined
+            const localChunk = Object.values(bundle).find(
+              (entry) => entry.type === 'chunk' && entry.facadeModuleId?.endsWith('/__yt_engine__/local.ts'),
+            )
+            if (!localChunk || localChunk.type !== 'chunk') return undefined
+            const engineRoots = [localChunk.fileName, ...localChunk.dynamicImports]
+            const appStatic = new Set<string>()
+            const engineStatic = new Set<string>()
+            const collect = (file: string, out: Set<string>) => {
+              if (out.has(file)) return
               const entry = bundle[file]
               if (entry?.type !== 'chunk') return
-              for (const dep of entry.imports) visit(dep)
+              out.add(file)
+              for (const dep of entry.imports) collect(dep, out)
             }
-            for (const dep of chunk.dynamicImports) visit(dep)
-            const files = [...seen].filter((file) => !preloaded.has(file) && bundle[file]?.type === 'chunk')
+            collect(chunk.fileName, appStatic)
+            for (const root of engineRoots) collect(root, engineStatic)
+            const files = [...engineStatic].filter((file) => !appStatic.has(file))
             return files.length > 0
               ? files.map((file) => ({
                   tag: 'link' as const,

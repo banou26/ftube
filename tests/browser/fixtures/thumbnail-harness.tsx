@@ -1,4 +1,5 @@
 import { render } from 'preact'
+import { Client, fetchExchange, Provider } from 'urql'
 
 import { VideoCardCompact } from '../../../src/components/video-card-compact'
 import { VideoGrid } from '../../../src/components/video-grid'
@@ -12,11 +13,19 @@ export const mountThumbnails = (grid: string[], compact: string) => {
   host.setAttribute('data-thumbnail-harness', '')
   host.style.cssText = 'position: fixed; inset: 0; z-index: 10000; overflow: auto; padding: 2rem; background: var(--bg-base)'
   document.body.append(host)
+  const client = new Client({
+    url: '/thumbnail-harness',
+    exchanges: [fetchExchange],
+    fetch: async () => new Response(JSON.stringify({ data: null }), { headers: { 'content-type': 'application/json' } }),
+    preferGetMethod: false,
+  })
   render(
-    <div>
-      <VideoGrid videos={grid.map(video)} />
-      <VideoCardCompact video={video(compact, grid.length)} />
-    </div>,
+    <Provider value={client}>
+      <div>
+        <VideoGrid videos={grid.map(video)} />
+        <VideoCardCompact video={video(compact, grid.length)} />
+      </div>
+    </Provider>,
     host,
   )
 }

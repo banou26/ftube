@@ -401,3 +401,230 @@ index d907b82..e35ecad 100644
      const continuation = data.continuation ? parseC(data.continuation) : null;
      if (continuation) {
          parsed_data.continuation = continuation;
+diff --git a/node_modules/youtubei.js/dist/src/utils/javascript/JsAnalyzer.js b/node_modules/youtubei.js/dist/src/utils/javascript/JsAnalyzer.js
+index 2a79316..d8afe06 100644
+--- a/node_modules/youtubei.js/dist/src/utils/javascript/JsAnalyzer.js
++++ b/node_modules/youtubei.js/dist/src/utils/javascript/JsAnalyzer.js
+@@ -12,6 +12,9 @@ export class JsAnalyzer {
+     pendingPrototypeAliasBinding = null;
+     iifeParamName = null;
+     declaredVariables = new Map();
++    _lazySpecs = new Map();
++    _neededNames = new Set();
++    _resolvedNames = new Set();
+     /**
+      * Creates a new instance over the provided source.
+      * @param code JavaScript source to parse and inspect.
+@@ -95,15 +98,25 @@ export class JsAnalyzer {
+                         if (!existingVariable)
+                             continue;
+                         existingVariable.node.init = right;
+-                        if (this.needsDependencyAnalysis(right)) {
++                        let neededUpdated = false;
++                        if (this.hasExtractions) {
++                            this._lazySpecs.set(existingVariable, { rhs: right, requireNeedsCheck: true });
++                            if (this._neededNames.has(left.name)) {
++                                this._resolvedNames.delete(left.name);
++                                this._resolveNeeded([left.name]);
++                                neededUpdated = true;
++                            }
++                        }
++                        else if (this.needsDependencyAnalysis(right)) {
+                             existingVariable.dependencies = this.findDependencies(assignment.right, left.name);
+                         }
+-                        if (this.onMatch(existingVariable.node, existingVariable))
++                        if (this.onMatch(existingVariable.node, existingVariable, neededUpdated))
+                             return;
+                     }
+                     else if (assignment.left.type === 'MemberExpression') {
+                         const memberName = memberToString(assignment.left, this.source);
+                         const activeAliasExpr = this.pendingPrototypeAliasBinding?.[0];
++                        let neededUpdated = false;
+                         // While an alias binding is active, collect member assignments made through the alias (`g.q.foo = ...`).
+                         if (activeAliasExpr && (memberName?.includes(activeAliasExpr) || memberName === activeAliasExpr.slice(0, -1))) {
+                             const aliasOwnerMeta = this.declaredVariables.get(this.pendingPrototypeAliasBinding?.[1].name || '');
+@@ -115,8 +128,19 @@ export class JsAnalyzer {
+                                     dependents: this.dependentsTracker.get(memberName) || new Set(),
+                                     predeclared: false,
+                                     prototypeAliases: new Map(),
+-                                    dependencies: this.findDependencies(right, memberName)
++                                    dependencies: new Set()
+                                 };
++                                if (this.hasExtractions) {
++                                    this._lazySpecs.set(aliasedMemberMeta, { rhs: right, requireNeedsCheck: false });
++                                    if (this._neededNames.has(aliasOwnerMeta.name)) {
++                                        this._resolveMetadataDependencies(aliasedMemberMeta);
++                                        this._resolveNeeded(aliasedMemberMeta.dependencies);
++                                        neededUpdated = true;
++                                    }
++                                }
++                                else {
++                                    aliasedMemberMeta.dependencies = this.findDependencies(right, memberName);
++                                }
+                                 if (existingAliasedMembers) {
+                                     existingAliasedMembers.add(aliasedMemberMeta);
+                                 }
+@@ -136,17 +160,31 @@ export class JsAnalyzer {
+                             dependents: this.dependentsTracker.get(memberName) || new Set(),
+                             predeclared: false,
+                             prototypeAliases: new Map(),
+-                            dependencies: this.findDependencies(right, memberName)
++                            dependencies: new Set()
+                         };
+                         const baseName = memberBaseName(assignment.left, this.source);
+-                        if (baseName && baseName !== memberName && !baseName.startsWith('this.')) {
+-                            metadata.dependencies.add(baseName.replace('.prototype', ''));
++                        const baseDep = (baseName && baseName !== memberName && !baseName.startsWith('this.'))
++                            ? baseName.replace('.prototype', '')
++                            : null;
++                        if (this.hasExtractions) {
++                            this._lazySpecs.set(metadata, { rhs: right, requireNeedsCheck: false, baseDep });
++                        }
++                        else {
++                            metadata.dependencies = this.findDependencies(right, memberName);
++                            if (baseDep) {
++                                metadata.dependencies.add(baseDep);
++                            }
+                         }
+                         if (this.dependentsTracker.has(memberName)) {
+                             this.dependentsTracker.delete(memberName);
+                         }
+                         this.declaredVariables.set(memberName, metadata);
+-                        if (this.onMatch(currentNode, metadata))
++                        if (this.hasExtractions && this._neededNames.has(memberName)) {
++                            this._resolvedNames.delete(memberName);
++                            this._resolveNeeded([memberName]);
++                            neededUpdated = true;
++                        }
++                        if (this.onMatch(currentNode, metadata, neededUpdated))
+                             return;
+                     }
+                     break;
+@@ -165,17 +203,28 @@ export class JsAnalyzer {
+                             predeclared: false
+                         };
+                         const init = declaration.init;
++                        let neededUpdated = false;
+                         if (!init && currentNode.kind === 'var') {
+                             metadata.predeclared = true; // "var x, y, z;"
+                         }
+-                        else if (init && this.needsDependencyAnalysis(init)) {
+-                            metadata.dependencies = this.findDependencies(init, metadata.name);
++                        else if (init) {
++                            if (this.hasExtractions) {
++                                this._lazySpecs.set(metadata, { rhs: init, requireNeedsCheck: true });
++                            }
++                            else if (this.needsDependencyAnalysis(init)) {
++                                metadata.dependencies = this.findDependencies(init, metadata.name);
++                            }
+                         }
+                         if (this.dependentsTracker.has(metadata.name)) {
+                             this.dependentsTracker.delete(metadata.name);
+                         }
+                         this.declaredVariables.set(metadata.name, metadata);
+-                        if (this.onMatch(declaration, metadata))
++                        if (this.hasExtractions && this._neededNames.has(metadata.name)) {
++                            this._resolvedNames.delete(metadata.name);
++                            this._resolveNeeded([metadata.name]);
++                            neededUpdated = true;
++                        }
++                        if (this.onMatch(declaration, metadata, neededUpdated))
+                             return;
+                     }
+                     break;
+@@ -208,11 +257,72 @@ export class JsAnalyzer {
+                 return false;
+         }
+     }
++    _resolveMetadataDependencies(metadata) {
++        const spec = this._lazySpecs.get(metadata);
++        if (!spec)
++            return;
++        this._lazySpecs.delete(metadata);
++        if (!spec.requireNeedsCheck || this.needsDependencyAnalysis(spec.rhs)) {
++            const found = this.findDependencies(spec.rhs, metadata.name);
++            for (const dep of found) {
++                metadata.dependencies.add(dep);
++            }
++        }
++        if (spec.baseDep) {
++            metadata.dependencies.add(spec.baseDep);
++        }
++    }
++    _resolveNeeded(initialNames) {
++        if (!initialNames)
++            return;
++        const queue = [];
++        for (const name of initialNames) {
++            if (!name || jsBuiltIns.has(name) || name === this.iifeParamName)
++                continue;
++            this._neededNames.add(name);
++            if (!this._resolvedNames.has(name)) {
++                queue.push(name);
++            }
++        }
++        while (queue.length > 0) {
++            const name = queue.pop();
++            if (this._resolvedNames.has(name))
++                continue;
++            const meta = this.declaredVariables.get(name);
++            if (!meta)
++                continue;
++            this._resolvedNames.add(name);
++            this._resolveMetadataDependencies(meta);
++            for (const dep of meta.dependencies) {
++                if (!dep || jsBuiltIns.has(dep) || dep === this.iifeParamName)
++                    continue;
++                this._neededNames.add(dep);
++                if (!this._resolvedNames.has(dep)) {
++                    queue.push(dep);
++                }
++            }
++            if (meta.prototypeAliases.size > 0) {
++                for (const [, aliasMembers] of meta.prototypeAliases) {
++                    for (const member of aliasMembers) {
++                        this._resolveMetadataDependencies(member);
++                        for (const dep of member.dependencies) {
++                            if (!dep || jsBuiltIns.has(dep) || dep === this.iifeParamName)
++                                continue;
++                            this._neededNames.add(dep);
++                            if (!this._resolvedNames.has(dep)) {
++                                queue.push(dep);
++                            }
++                        }
++                    }
++                }
++            }
++        }
++    }
+     /**
+      * Records a match, attaches metadata, and updates readiness state.
+      * @returns True when traversal can stop as a result of the match.
+      */
+-    onMatch(node, metadata) {
++    onMatch(node, metadata, neededUpdated = false) {
+         if (!this.hasExtractions)
+             return false;
+         let matched = false;
+@@ -227,6 +337,9 @@ export class JsAnalyzer {
+                 state.node = node;
+                 matched = true;
+                 if (metadata) {
++                    if (state.config.collectDependencies !== false) {
++                        this._resolveNeeded([metadata.name]);
++                    }
+                     state.metadata = metadata;
+                     state.dependents = metadata.dependents;
+                     state.dependencies = metadata.dependencies;
+@@ -235,9 +348,8 @@ export class JsAnalyzer {
+                 }
+                 this.refreshExtractionState(state);
+             }
+-            else if (state.node !== node) {
+-                // Use this as a chance to refresh readiness in case dependencies were resolved since last time
+-                // we checked.
++            else if (state.node !== node && !state.ready && neededUpdated) {
++                // Refresh readiness only when a needed dependency just resolved.
+                 this.refreshExtractionState(state);
+                 if (this.shouldStopTraversal()) {
+                     return true;

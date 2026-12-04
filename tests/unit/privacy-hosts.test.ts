@@ -20,7 +20,7 @@ const sources = import.meta.glob(
     '../../src/**/*.{ts,tsx,css,html}',
     '!../../src/generated/**',
     '../../index.html',
-    '../../__yt_engine__/*.html',
+    '../../__yt_engine__/*.ts',
     '../../public/**/*.{js,html}',
   ],
   { query: '?raw', import: 'default', eager: true },
@@ -75,7 +75,7 @@ describe('the hosts the privacy page lists', () => {
         .map((host) => `${file}: ${host}`)
     })
     expect(Object.keys(sources).length).toBeGreaterThan(100)
-    expect(Object.keys(sources)).toEqual(expect.arrayContaining(['../../__yt_engine__/engine.html', '../../public/__yt_scramjet__/host.html']))
+    expect(Object.keys(sources)).toEqual(expect.arrayContaining(['../../__yt_engine__/local.ts', '../../public/__yt_scramjet__/host.html']))
     expect(unlisted).toEqual([])
   })
 

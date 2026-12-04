@@ -2,8 +2,6 @@ import type { Page } from '@playwright/test'
 
 import { expect, test } from './test'
 
-import { ENGINE_PATH } from '../../src/engine/protocol'
-
 /* Startup budgets: every other suite's timeouts are sized so a run never flakes, so a change
    that made startup twice as slow would pass all of them. These ceilings are the only ones that fail. */
 
@@ -88,8 +86,8 @@ test('a first visit reaches nothing under /__yt_scramjet__/ and registers no ser
   await video.evaluate((element) => { (element as HTMLVideoElement).currentTime = 60 })
   await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).currentTime), { timeout: 60_000 }).toBeGreaterThan(61)
 
-  // the control: the watch sees the app's own requests, the engine frame among them
-  expect(paths).toContain(ENGINE_PATH)
+  // the control: the watch sees the app's own requests, the in-process local engine chunk among them
+  expect(paths.some((path) => path.startsWith('/__yt_engine__/') || /^\/assets\/local-[\w-]+\.js$/.test(path))).toBe(true)
   expect(paths.filter((path) => path.startsWith('/__yt_scramjet__/'))).toEqual([])
   expect(await page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration('/__yt_scramjet__/')))).toBe(false)
 })

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 
+import { installEngineHook } from './mock-engine'
 import { expect, laneOrigin, plainTest, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/home-harness.tsx'
@@ -75,42 +76,19 @@ const playedSeconds = (page: Page) => page.evaluate(() => document.querySelector
 
 type CatalogRequest = { url: string, method: string, visitor: string | null }
 
-// captures every catalog-lane fetch the engine posts to the app's extension-fetch port, with its exact headers
-const captureCatalogRequests = () => {
-  if (window !== top) return
+// captures every catalog-lane fetch the engine passes through extFetch, with its exact headers
+const captureCatalogRequests = (page: Page) => installEngineHook(page, () => {
   const seen: CatalogRequest[] = []
   ;(window as unknown as { __catalogRequests: CatalogRequest[] }).__catalogRequests = seen
-  const addListener = Object.getOwnPropertyDescriptor(EventTarget.prototype, 'addEventListener')!.value as (
-    this: EventTarget,
-    type: string,
-    listener: EventListenerOrEventListenerObject | null,
-    options?: boolean | AddEventListenerOptions,
-  ) => void
-  EventTarget.prototype.addEventListener = function (
-    this: EventTarget,
-    type: string,
-    listener: EventListenerOrEventListenerObject | null,
-    options?: boolean | AddEventListenerOptions,
-  ) {
-    if (this instanceof MessagePort && type === 'message' && typeof listener === 'function') {
-      const wrapped = function (this: EventTarget, event: Event) {
-        const data = (event as MessageEvent).data as {
-          type?: string
-          url?: string
-          options?: { method?: string, headers?: Record<string, string> }
-        } | null
-        if (data?.type === 'fetch' && typeof data.url === 'string' && data.options) {
-          const headers = data.options.headers ?? {}
-          const key = Object.keys(headers).find(name => name.toLowerCase() === 'x-goog-visitor-id')
-          seen.push({ url: data.url, method: data.options.method ?? 'GET', visitor: key ? headers[key]! : null })
-        }
-        return listener.call(this, event)
-      }
-      return addListener.call(this, type, wrapped, options)
-    }
-    return addListener.call(this, type, listener, options)
+  return {
+    extFetch: (url, options, signal, next) => {
+      const headers = (options.headers as Record<string, string> | undefined) ?? {}
+      const key = Object.keys(headers).find(name => name.toLowerCase() === 'x-goog-visitor-id')
+      seen.push({ url, method: (options.method as string | undefined) ?? 'GET', visitor: key ? headers[key]! : null })
+      return next(url, options, signal)
+    },
   }
-}
+})
 
 const catalogRequests = (page: Page) =>
   page.evaluate(() => (window as unknown as { __catalogRequests: CatalogRequest[] }).__catalogRequests)
@@ -146,7 +124,7 @@ const watchTwoThenOpenHome = async (page: Page, origin: string) => {
 plainTest('omits X-Goog-Visitor-Id on plain /watch reads while keeping it on warmup, card clicks and playback beacons', async ({ page, baseURL }) => {
   plainTest.setTimeout(240_000)
   const origin = laneOrigin(baseURL)
-  await page.addInitScript(captureCatalogRequests)
+  await captureCatalogRequests(page)
 
   // plain /watch open (no card params): GET /watch omits X-Goog-Visitor-Id while /api/stats/playback carries it
   await page.goto(`${origin}/watch?v=dQw4w9WgXcQ`)
@@ -183,7 +161,7 @@ plainTest('omits X-Goog-Visitor-Id on plain /watch reads while keeping it on war
 plainTest('a signed-out Home fills once two videos were watched from cards, and going back to it keeps its feed', async ({ page, baseURL }) => {
   plainTest.setTimeout(300_000)
   const origin = laneOrigin(baseURL)
-  await page.addInitScript(captureCatalogRequests)
+  await captureCatalogRequests(page)
   const videos = await watchTwoThenOpenHome(page, origin)
 
   const warmReads = (await catalogRequests(page)).filter(req => req.url === 'https://www.youtube.com/?app=desktop')

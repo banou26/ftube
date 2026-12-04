@@ -50,4 +50,30 @@ describe('Platform.shim.eval', () => {
     expect(spy).not.toHaveBeenCalled()
     expect(decipher).toHaveBeenCalledWith('return { n: "sdbx" }')
   })
+
+  it('compiles repeated decipher calls on the same player script once and runs process with env args', async () => {
+    vi.stubGlobal('location', { hostname: 'youtube.fkn.app' })
+    const RealFunction = globalThis.Function
+    let compileCount = 0
+    const CountingFunction = function (...args: string[]) {
+      compileCount += 1
+      return RealFunction(...args)
+    } as unknown as FunctionConstructor
+    vi.stubGlobal('Function', CountingFunction)
+    await import('../../../src/frame/innertube')
+    const base = 'const exportedVars = { mult: 2 };'
+    const tail = (n: string, sp: string, s: string) =>
+      `\nfunction process(n = "", sp = "", s = "") {\n  return { n: n + "_" + exportedVars.mult, sig: s ? sp + ":" + s : undefined };\n}\n\nreturn process("${n}", "${sp}", "${s}");`
+    const first = await Platform.shim.eval(
+      { output: base + tail('abc', 'sig', 'xyz') } as never,
+      { n: 'abc', sp: 'sig', sig: 'xyz' },
+    )
+    const second = await Platform.shim.eval(
+      { output: base + tail('def', '', '') } as never,
+      { n: 'def' },
+    )
+    expect(first).toEqual({ n: 'abc_2', sig: 'sig:xyz' })
+    expect(second).toEqual({ n: 'def_2', sig: undefined })
+    expect(compileCount).toBe(1)
+  })
 })

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 
+import { installEngineHook } from './mock-engine'
 import { expect, test } from './test'
 
 const THUMB = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
@@ -124,12 +125,11 @@ export const startShakaPlayback = async (options) => {
 }
 `
 
-const installIframeEngineMock = (thumbUrl: string) => {
-  if (window.location.pathname.startsWith('/__yt_engine__') || window.location.origin === 'https://fkn.app') return
+const installIframeEngineMock = (page: Page, thumbUrl: string) => installEngineHook(page, (thumb) => {
   const makeRelated = (id: string, title: string, channelId: string, channelName: string) => ({
     id,
     title,
-    thumbnail: thumbUrl,
+    thumbnail: thumb,
     thumbnailSrcset: undefined,
     animatedThumbnail: undefined,
     thumbnailBadge: undefined,
@@ -149,135 +149,120 @@ const installIframeEngineMock = (thumbUrl: string) => {
     dontRecommendToken: null,
   })
 
-  const post = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'postMessage')!.value as (
-    this: MessagePort,
-    message: unknown,
-    ...rest: unknown[]
-  ) => void
-
-  MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown, ...rest: unknown[]) {
-    const req = message as { id?: number, method?: string, args?: unknown[] } | null
-    if (!req?.method) return post.call(this, message, ...rest)
-    const reply = (result: unknown) => {
-      setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: { id: req.id, result } })), 0)
-    }
-    switch (req.method) {
-      case 'session':
-        reply({ signedIn: false, accounts: [] })
-        return
-      case 'watch': {
-        const videoId = typeof req.args?.[0] === 'string' ? req.args[0] : 'embedvid1'
-        const listId = typeof req.args?.[1] === 'string' ? req.args[1] : undefined
-        reply({
-          id: videoId,
-          unavailableText: videoId === 'unavailablevid' ? 'Video unavailable' : null,
-          isLive: false,
-          hasChatReplay: false,
-          concurrentViewers: null,
-          title: `Embed Title: ${videoId}`,
-          isMembersOnly: false,
-          commentsHidden: true,
-          viewCountText: '10,000 views',
-          publishedDateText: 'Nov 28, 2026',
-          shortViewCountText: '10K views',
-          relativeDateText: '1d ago',
-          hashtags: [],
-          likeCount: 100,
-          likeCountText: '100',
-          commentCountText: '0',
-          description: 'Mock embed video',
-          descriptionRuns: [],
-          likeStatus: 'INDIFFERENT',
-          channel: {
-            id: 'UC_SAME_CHANNEL',
-            name: 'Embed Channel',
-            avatar: thumbUrl,
-            handle: '@embedchannel',
-            subscriberCountText: '100K',
-            isSubscribed: false,
-            notificationLevel: 'NONE',
-            isVerified: true,
-            isVerifiedArtist: false,
-          },
-          byline: null,
-          collaborators: null,
-          relatedCursor: null,
-          relatedChips: [],
-          autoplayId: 'prevvid0002',
-          chapters: [],
-          heatmap: [],
-          transcriptPanel: null,
-          music: null,
-          channelCard: null,
-          cardTeasers: [],
-          related: [
-            makeRelated('prevvid0002', 'Same Channel Suggestion', 'UC_SAME_CHANNEL', 'Embed Channel'),
-            makeRelated('prevvid0003', 'Other Channel Suggestion', 'UC_OTHER_CHANNEL', 'Other Channel'),
-          ],
-          playlist: listId
-            ? {
-                id: listId,
-                title: 'Mock Playlist',
-                author: 'Embed Channel',
-                currentIndex: 0,
-                isInfinite: false,
-                items: [
-                  { id: 'embedvid1', title: 'Embed Title: embedvid1', thumbnail: thumbUrl, durationSeconds: 30 },
-                  { id: 'prevvid0002', title: 'Embed Title: prevvid0002', thumbnail: thumbUrl, durationSeconds: 45 },
-                ],
-              }
-            : null,
-        })
-        return
-      }
-      case 'playlist': {
-        const listId = typeof req.args?.[0] === 'string' ? req.args[0] : 'PLTEST1'
-        reply({
-          playlist: {
-            id: listId,
-            title: 'Mock Playlist',
-            description: null,
-            thumbnail: thumbUrl,
-            videoCountText: '2 videos',
-            viewCountText: '100 views',
-            updatedText: 'Updated today',
-            privacy: 'PUBLIC',
-            isEditable: false,
-            canReorder: false,
-            channel: { id: 'UC_SAME_CHANNEL', name: 'Embed Channel', avatar: thumbUrl },
-          },
-          items: [
-            {
-              setVideoId: 'set1',
-              index: 0,
-              video: makeRelated('embedvid1', 'Embed Title: embedvid1', 'UC_SAME_CHANNEL', 'Embed Channel'),
+  return {
+    call: ({ method, args, next }) => {
+      switch (method) {
+        case 'session':
+          return { signedIn: false, accounts: [] }
+        case 'watch': {
+          const videoId = typeof args[0] === 'string' ? args[0] : 'embedvid1'
+          const listId = typeof args[1] === 'string' ? args[1] : undefined
+          return {
+            id: videoId,
+            unavailableText: videoId === 'unavailablevid' ? 'Video unavailable' : null,
+            isLive: false,
+            hasChatReplay: false,
+            concurrentViewers: null,
+            title: `Embed Title: ${videoId}`,
+            isMembersOnly: false,
+            commentsHidden: true,
+            viewCountText: '10,000 views',
+            publishedDateText: 'Nov 28, 2026',
+            shortViewCountText: '10K views',
+            relativeDateText: '1d ago',
+            hashtags: [],
+            likeCount: 100,
+            likeCountText: '100',
+            commentCountText: '0',
+            description: 'Mock embed video',
+            descriptionRuns: [],
+            likeStatus: 'INDIFFERENT',
+            channel: {
+              id: 'UC_SAME_CHANNEL',
+              name: 'Embed Channel',
+              avatar: thumb,
+              handle: '@embedchannel',
+              subscriberCountText: '100K',
+              isSubscribed: false,
+              notificationLevel: 'NONE',
+              isVerified: true,
+              isVerifiedArtist: false,
             },
-            {
-              setVideoId: 'set2',
-              index: 1,
-              video: makeRelated('prevvid0002', 'Embed Title: prevvid0002', 'UC_SAME_CHANNEL', 'Embed Channel'),
+            byline: null,
+            collaborators: null,
+            relatedCursor: null,
+            relatedChips: [],
+            autoplayId: 'prevvid0002',
+            chapters: [],
+            heatmap: [],
+            transcriptPanel: null,
+            music: null,
+            channelCard: null,
+            cardTeasers: [],
+            related: [
+              makeRelated('prevvid0002', 'Same Channel Suggestion', 'UC_SAME_CHANNEL', 'Embed Channel'),
+              makeRelated('prevvid0003', 'Other Channel Suggestion', 'UC_OTHER_CHANNEL', 'Other Channel'),
+            ],
+            playlist: listId
+              ? {
+                  id: listId,
+                  title: 'Mock Playlist',
+                  author: 'Embed Channel',
+                  currentIndex: 0,
+                  isInfinite: false,
+                  items: [
+                    { id: 'embedvid1', title: 'Embed Title: embedvid1', thumbnail: thumb, durationSeconds: 30 },
+                    { id: 'prevvid0002', title: 'Embed Title: prevvid0002', thumbnail: thumb, durationSeconds: 45 },
+                  ],
+                }
+              : null,
+          }
+        }
+        case 'playlist': {
+          const listId = typeof args[0] === 'string' ? args[0] : 'PLTEST1'
+          return {
+            playlist: {
+              id: listId,
+              title: 'Mock Playlist',
+              description: null,
+              thumbnail: thumb,
+              videoCountText: '2 videos',
+              viewCountText: '100 views',
+              updatedText: 'Updated today',
+              privacy: 'PUBLIC',
+              isEditable: false,
+              canReorder: false,
+              channel: { id: 'UC_SAME_CHANNEL', name: 'Embed Channel', avatar: thumb },
             },
-          ],
-          cursor: null,
-        })
-        return
+            items: [
+              {
+                setVideoId: 'set1',
+                index: 0,
+                video: makeRelated('embedvid1', 'Embed Title: embedvid1', 'UC_SAME_CHANNEL', 'Embed Channel'),
+              },
+              {
+                setVideoId: 'set2',
+                index: 1,
+                video: makeRelated('prevvid0002', 'Embed Title: prevvid0002', 'UC_SAME_CHANNEL', 'Embed Channel'),
+              },
+            ],
+            cursor: null,
+          }
+        }
+        case 'openPlayback':
+          return { id: `session-${typeof args[0] === 'string' ? args[0] : 'v'}` }
+        case 'endScreen':
+          return []
+        case 'closePlayback':
+        case 'prefetchPlayback':
+        case 'warmPlayback':
+          return null
+        default:
+          return next(...args)
       }
-      case 'openPlayback':
-        reply({ id: `session-${typeof req.args?.[0] === 'string' ? req.args[0] : 'v'}` })
-        return
-      case 'endScreen':
-        reply([])
-        return
-      case 'closePlayback':
-      case 'prefetchPlayback':
-      case 'warmPlayback':
-        reply(null)
-        return
-      default:
-        return post.call(this, message, ...rest)
-    }
-  } as typeof MessagePort.prototype.postMessage
-}
+    },
+  }
+}, thumbUrl, { allowSubframes: true })
 
 const installOfflineEmbedEnv = async (page: Page) => {
   await page.route('**/src/player/shaka.ts*', route =>
@@ -286,7 +271,7 @@ const installOfflineEmbedEnv = async (page: Page) => {
     route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html><body></body></html>' }))
   await page.route('https://i.ytimg.com/**', route =>
     route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"><rect width="1280" height="720" fill="#111827"/></svg>' }))
-  await page.addInitScript(installIframeEngineMock, THUMB)
+  await installIframeEngineMock(page, THUMB)
 }
 
 const mountHostWithIframe = async (page: Page, iframeSrc: string, earlyCommands?: string[]) => {

@@ -45,6 +45,7 @@ export type VideoFormatLike = {
   bitrate: number
   width?: number
   height?: number
+  fps?: number
 }
 
 export type VideoSelection = {
@@ -59,7 +60,7 @@ export type VideoSelection = {
  * - `pinnedHeight`: exact manual height when available.
  * - `cover`: smallest format covering an `object-fit: contain` box (`width >= boxW || height >= boxH`) at >= 1:1
  *   physical pixels (used by Shorts so vertical, 4:5 and landscape Shorts never over-fetch 1440p/4K or upscale 360p).
- * - default: largest format whose short side is at most `maxHeight`, preferring the lowest bitrate at that tier.
+ * - default: largest format whose short side is at most `maxHeight`, preferring the highest fps then lowest bitrate at that tier.
  */
 export const pickInitialVideoFormat = <Format extends VideoFormatLike>(
   videoFormats: readonly Format[],
@@ -69,21 +70,22 @@ export const pickInitialVideoFormat = <Format extends VideoFormatLike>(
   const supported = videoFormats.filter((format) => format.width && format.height && isSupported(format.mimeType))
   if (supported.length === 0) return undefined
   const shortSide = (format: Format) => Math.min(format.width!, format.height!)
+  const byFpsDesc = (a: Format, b: Format) => (b.fps ?? 0) - (a.fps ?? 0)
   if (pinnedHeight !== undefined) {
     const exact = supported
       .filter((format) => format.height === pinnedHeight)
-      .sort((a, b) => b.bitrate - a.bitrate)[0]
+      .sort((a, b) => byFpsDesc(a, b) || b.bitrate - a.bitrate)[0]
     if (exact) return exact
   }
   if (cover && cover.width > 0 && cover.height > 0) {
     const covering = supported
       .filter((format) => format.width! >= cover.width || format.height! >= cover.height)
-      .sort((a, b) => shortSide(a) - shortSide(b) || a.bitrate - b.bitrate)[0]
-    return covering ?? [...supported].sort((a, b) => shortSide(b) - shortSide(a) || a.bitrate - b.bitrate)[0]
+      .sort((a, b) => shortSide(a) - shortSide(b) || byFpsDesc(a, b) || a.bitrate - b.bitrate)[0]
+    return covering ?? [...supported].sort((a, b) => shortSide(b) - shortSide(a) || byFpsDesc(a, b) || a.bitrate - b.bitrate)[0]
   }
   return supported
     .filter((format) => shortSide(format) <= maxHeight)
-    .sort((a, b) => shortSide(b) - shortSide(a) || a.bitrate - b.bitrate)[0]
+    .sort((a, b) => shortSide(b) - shortSide(a) || byFpsDesc(a, b) || a.bitrate - b.bitrate)[0]
     ?? supported[0]
 }
 

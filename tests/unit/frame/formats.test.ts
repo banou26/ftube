@@ -286,4 +286,14 @@ describe('pickInitialVideoFormat', () => {
     vi.stubGlobal('ManagedMediaSource', { isTypeSupported: (mime: string) => mime.includes('mp4') })
     expect(pickInitialVideoFormat(landscape, { maxHeight: 720, pinnedHeight: 720 })?.key).toBe('398:')
   })
+
+  it('prefers higher fps at the chosen tier before comparing bitrate so 60fps streams do not switch 247 -> 302 after start', () => {
+    const withHighFps = [
+      { key: '247:', mimeType: 'video/webm; codecs="vp9"', bitrate: 1_100_000, width: 1_280, height: 720, fps: 30 },
+      { key: '302:', mimeType: 'video/webm; codecs="vp9"', bitrate: 1_900_000, width: 1_280, height: 720, fps: 60 },
+      { key: '298:', mimeType: 'video/mp4; codecs="avc1.4d4020"', bitrate: 2_300_000, width: 1_280, height: 720, fps: 60 },
+    ]
+    expect(pickInitialVideoFormat(withHighFps, { maxHeight: 720 })?.key).toBe('302:')
+    expect(pickInitialVideoFormat(withHighFps, { maxHeight: 720, pinnedHeight: 720 })?.key).toBe('298:')
+  })
 })

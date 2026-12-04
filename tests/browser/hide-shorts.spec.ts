@@ -1,17 +1,9 @@
 import type { Page } from '@playwright/test'
 
+import { holdEnginePlayback } from './mock-engine'
 import { expect, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/hide-shorts-harness.tsx'
-
-const holdPlayback = () => {
-  if (window.top !== window) return
-  const post = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'postMessage')!.value as (this: MessagePort, message: unknown, ...rest: unknown[]) => void
-  MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown, ...rest: unknown[]) {
-    if ((message as { method?: string } | null)?.method === 'openPlayback') return
-    return post.call(this, message, ...rest)
-  } as typeof MessagePort.prototype.postMessage
-}
 
 const seedHideShorts = (page: Page) => page.addInitScript(() => {
   if (window !== top || localStorage.getItem('yt-client:settings')) return
@@ -101,7 +93,7 @@ test('Hide Shorts removes Shorts from Home, Search, Channel, Watch, Subscription
   test.setTimeout(180_000)
   const errors: Error[] = []
   page.on('pageerror', error => errors.push(error))
-  await page.addInitScript(holdPlayback)
+  await holdEnginePlayback(page)
   await page.setViewportSize({ width: 1280, height: 900 })
   await openReadySettings(page)
 

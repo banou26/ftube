@@ -48,8 +48,7 @@ describe('check-npm-package', () => {
       'assets/chunk-12345678.js': 'export const ok = true',
       'assets/style-12345678.css': '@font-face{src:url(./roboto-latin-12345678.woff2)}',
       'assets/roboto-latin-12345678.woff2': 'woff2bytes',
-      '__yt_engine__/engine.html': '<script type="module" src="/assets/engine-12345678.js"></script>',
-      'assets/engine-12345678.js': 'export {}',
+      'assets/local-12345678.js': 'export {}',
       'favicon.ico': 'ico',
       'app.webmanifest': JSON.stringify({ icons: [{ src: './icons/icon-192.png', purpose: 'any' }] }),
       'icons/icon-192.png': 'png',
@@ -60,19 +59,16 @@ describe('check-npm-package', () => {
     expect(packageProblems(pkg, repoPkg, tree)).toEqual([])
   })
 
-  it('rejects nested main, importmap in engine.html, missing assets, and empty files', () => {
+  it('rejects nested main, invalid manifest, missing assets, and empty files', () => {
     const pkg = { ...repoPkg, main: 'dist/index.js' }
     const tree = makeTree({
       'package.json': JSON.stringify(pkg),
       'dist/index.js': 'import "/assets/missing-12345678.js";\nexport {}',
-      '__yt_engine__/engine.html': '<meta name="yt-build" content="1"><script type="importmap">{}</script>',
       'app.webmanifest': '{bad',
       'assets/empty-12345678.js': '',
     })
     const problems = packageProblems(pkg, repoPkg, tree)
     expect(problems.some((p) => p.includes('package root'))).toBe(true)
-    expect(problems.some((p) => p.includes('importmap'))).toBe(true)
-    expect(problems.some((p) => p.includes('yt-build'))).toBe(true)
     expect(problems.some((p) => p.includes('/assets/missing-12345678.js'))).toBe(true)
     expect(problems.some((p) => p.includes('0 bytes'))).toBe(true)
   })

@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 
+import { holdEnginePlayback } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
 import { expect, hideFknNotice, test } from './test'
 
@@ -115,18 +116,7 @@ const openOfflineShorts = async (page: Page, viewport: { width: number, height: 
   await page.route('https://www.youtube.com/**', route => route.abort())
   await page.route('**/src/player/shaka.ts*', route =>
     route.fulfill({ status: 200, contentType: 'application/javascript', body: SHAKA_SHORTS_MOCK_JS }))
-  await page.addInitScript(() => {
-    if (window.top !== window) return
-    const post = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'postMessage')!.value as (
-      this: MessagePort,
-      message: unknown,
-      ...rest: unknown[]
-    ) => void
-    MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown, ...rest: unknown[]) {
-      if ((message as { method?: string } | null)?.method === 'openPlayback') return
-      return post.call(this, message, ...rest)
-    } as typeof MessagePort.prototype.postMessage
-  })
+  await holdEnginePlayback(page)
   await page.setViewportSize(viewport)
   await page.goto('/privacy')
   const root = page.locator('[data-shorts-menu-harness="true"]')

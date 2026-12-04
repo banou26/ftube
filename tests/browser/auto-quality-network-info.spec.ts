@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 
+import { installEngineHook } from './mock-engine'
 import { expect, plainTest as test } from './test'
 
 const VIDEO_ID = 'dQw4w9WgXcQ'
@@ -68,25 +69,16 @@ test('Auto starts at 720p or higher on a fast connection even when navigator.con
 test('Auto adapts down to low quality without stalling when actual segment throughput is slow', async ({ page }) => {
   test.setTimeout(180_000)
 
-  // Report ~280 kbps (35 B/ms) delivery timing for non-cached SABR media replies from the engine port.
-  await page.addInitScript(() => {
-    if (window !== top) return
-    const nativeAdd = Reflect.get(MessagePort.prototype, 'addEventListener') as MessagePort['addEventListener']
-    MessagePort.prototype.addEventListener = function (type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) {
-      if (type !== 'message' || typeof listener !== 'function') {
-        return Reflect.apply(nativeAdd, this, [type, listener, options])
+  // Report ~280 kbps (35 B/ms) delivery timing for non-cached SABR media replies from the engine.
+  await installEngineHook(page, () => ({
+    call: async ({ method, args, next }) => {
+      const result = await next(...args) as { kind?: string, data?: ArrayBuffer | ArrayBufferView, elapsedMs?: number } | undefined
+      if (method === 'requestSegment' && result?.kind === 'media' && result.data) {
+        result.elapsedMs = Math.max(200, Math.round(result.data.byteLength / 35))
       }
-      const wrapped: EventListener = (event) => {
-        const msg = event as MessageEvent
-        const result = msg.data?.result as { kind?: string, data?: ArrayBuffer, elapsedMs?: number } | undefined
-        if (result?.kind === 'media' && result.data instanceof ArrayBuffer) {
-          result.elapsedMs = Math.max(200, Math.round(result.data.byteLength / 35))
-        }
-        listener.call(this, event)
-      }
-      return Reflect.apply(nativeAdd, this, [type, wrapped, options])
-    }
-  })
+      return result
+    },
+  }))
 
   await playAuto(page, `/watch?v=${VIDEO_ID}&t=25`, 25.5)
 

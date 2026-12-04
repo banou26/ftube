@@ -317,7 +317,7 @@ describe('the catalog lane', () => {
     expect(relayed[0]![1]).toBe(extFetch.mock.calls[0]![1])
     expect(relayed[0]![1]).toEqual({
       method: 'GET',
-      headers: { 'x-goog-visitor-id': VISITOR, referer: 'https://www.youtube.com/', 'accept-language': 'ja-JP,en-US;q=0.9,en;q=0.8' },
+      headers: { 'x-goog-visitor-id': VISITOR, 'accept-language': 'ja-JP,en-US;q=0.9,en;q=0.8' },
       body: null,
       redirect: 'follow',
     })
@@ -327,7 +327,7 @@ describe('the catalog lane', () => {
     expect(relayed).toHaveLength(1)
   })
 
-  it('normalizes Accept-Language to English on YouTube metadata endpoints, including when youtubei.js sends *', async () => {
+  it('normalizes Accept-Language to English on YouTube metadata endpoints, omits forged referer on GET, and sends origin on POST', async () => {
     const relayed: TransportRequest[] = []
     const lane = createCatalogLane({ extFetch: async () => null, relayFetch: async (_url, options) => { relayed.push(options); return transport() } })
     await lane(SEARCH, { method: 'POST', headers: { 'accept-language': '*' }, body: new ArrayBuffer(0) })
@@ -340,11 +340,9 @@ describe('the catalog lane', () => {
     })
     expect(relayed[1]!.headers).toEqual({
       'accept-language': 'en-US,en;q=0.9',
-      referer: 'https://www.youtube.com/',
     })
     expect(relayed[2]!.headers).toEqual({
       'accept-language': 'en-US,en;q=0.9',
-      referer: 'https://www.youtube.com/',
     })
   })
 

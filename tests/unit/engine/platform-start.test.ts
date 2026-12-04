@@ -60,7 +60,7 @@ describe('starting the platform', () => {
     relayWorker.mockResolvedValue(undefined)
     const { startPlatform } = await import('../../../src/engine/platform')
     const platform = await startPlatform()
-    expect(Object.keys(platform).sort()).toEqual(['abortEgress', 'browserSession', 'openEgressPort', 'openExtFetchPort', 'promptInstall'])
+    expect(Object.keys(platform).sort()).toEqual(['abortEgress', 'browserSession', 'extFetch', 'openEgressPort', 'openExtFetchPort', 'promptInstall'])
     expect(relayWorker).toHaveBeenCalledTimes(1)
   })
 
@@ -179,10 +179,18 @@ describe('starting the platform', () => {
     port.close()
   })
 
-  it('starts immediately when the extension is exposed and connects relayWorker once the broker loads', async () => {
+  it('starts immediately when the extension is exposed and spawns the egress worker lazily on tunnel fallback', async () => {
     isExtensionExposed.mockReturnValue(true)
     relayWorker.mockResolvedValue(undefined)
-    extensionFetch.mockResolvedValueOnce(new Response('ext-ok', { status: 200 }))
+    let workerConstructions = 0
+    vi.stubGlobal('Worker', class {
+      constructor() { workerConstructions += 1 }
+      postMessage() {}
+      terminate() {}
+    })
+    extensionFetch
+      .mockResolvedValueOnce(new Response('ext-ok', { status: 200 }))
+      .mockRejectedValueOnce(new Error('ext failed'))
     let triggerBrokerLoad!: () => void
     vi.stubGlobal('document', {
       createElement: () => {
@@ -198,6 +206,7 @@ describe('starting the platform', () => {
 
     const { startPlatform } = await import('../../../src/engine/platform')
     const platform = await startPlatform()
+    expect(workerConstructions).toBe(0)
     expect(relayWorker).not.toHaveBeenCalled()
 
     const port = platform.openExtFetchPort()
@@ -208,10 +217,22 @@ describe('starting the platform', () => {
     })
     expect(reply.response?.status).toBe(200)
     expect(await new Response(reply.response?.body).text()).toBe('ext-ok')
-    port.close()
 
     triggerBrokerLoad()
-    await vi.waitFor(() => expect(relayWorker).toHaveBeenCalledTimes(1))
+    await Promise.resolve()
+    expect(workerConstructions).toBe(0)
+    expect(relayWorker).not.toHaveBeenCalled()
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const fallbackReply = await new Promise<{ response?: unknown, error?: string }>((resolve) => {
+      port.addEventListener('message', (event: MessageEvent) => resolve(event.data), { once: true })
+      port.postMessage({ type: 'fetch', id: 2, url: 'https://www.youtube.com/watch?v=2', options: { method: 'GET' } })
+    })
+    expect(fallbackReply).toEqual({ id: 2, response: null })
+    expect(workerConstructions).toBe(1)
+    expect(relayWorker).toHaveBeenCalledTimes(1)
+    warn.mockRestore()
+    port.close()
   })
 
   it('skips delayed relayWorker registration if pagehide aborts before the broker finishes loading', async () => {
@@ -352,7 +373,8 @@ describe('starting the platform', () => {
     port.close()
 
     triggerBrokerLoad()
-    await vi.waitFor(() => expect(relayWorker).toHaveBeenCalledTimes(1))
+    await Promise.resolve()
+    expect(relayWorker).not.toHaveBeenCalled()
   })
 
   it('skips consuming armed watch prefetch on visitor-header or non-GET requests and forwards abort', async () => {

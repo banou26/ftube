@@ -12,19 +12,6 @@ type Band = {
 
 type RgbPixel = { r: number, g: number, b: number, a: number }
 
-const holdPlayback = () => {
-  if (window.top !== window) return
-  const post = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'postMessage')!.value as (
-    this: MessagePort,
-    message: unknown,
-    ...rest: unknown[]
-  ) => void
-  MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown, ...rest: unknown[]) {
-    if ((message as { method?: string } | null)?.method === 'openPlayback') return
-    return post.call(this, message, ...rest)
-  } as typeof MessagePort.prototype.postMessage
-}
-
 /**
  * Playwright's headless WebKit binary disables the Fullscreen API (`webkitFullscreenEnabled: false`).
  * When native fullscreen is unsupported, shim fullscreen methods so the real Shorts fullscreen UI,
@@ -179,7 +166,6 @@ test('Shorts fullscreen renders live ambient sidebars, keeps controls usable, sw
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await page.route('**/__yt_engine__/**', route => route.abort())
-  await page.addInitScript(holdPlayback)
   await page.addInitScript(shimFullscreenWhenUnsupported)
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto('/privacy')

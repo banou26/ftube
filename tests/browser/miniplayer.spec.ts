@@ -350,48 +350,48 @@ test('resizes while playing, adjusts controls with width, does not seek on corne
   await expect(dock(page)).toHaveCount(0)
 })
 
-type EngineFailure = { armed: boolean, port?: MessagePort }
+type EngineFailure = { armed: boolean, generation: number }
 
 declare global {
   interface Window { engineFailure?: EngineFailure, sameDocument?: true }
 }
 
-// the app asks the engine over a MessagePort, `{ id, method, args }`: once armed, every segment the running engine is
-// asked for is answered with the error of a failed playback request, which makes the player replace the engine, and the
-// next engine's port is let through
-const failRunningEngine = () => {
-  if (window.top !== window) return
-  const failure: EngineFailure = { armed: false }
-  window.engineFailure = failure
-  const post = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'postMessage')!.value as (this: MessagePort, message: unknown, ...rest: unknown[]) => void
-  MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown, ...rest: unknown[]) {
-    const call = message as { id?: number, method?: string } | null
-    if (failure.armed && call?.method === 'requestSegment') {
-      failure.port ??= this
-      if (failure.port === this) {
-        setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: { id: call.id, error: 'youtube: segment returned 503' } })), 0)
-        return
-      }
-      failure.armed = false
-    }
-    return post.call(this, message, ...rest)
-  } as typeof MessagePort.prototype.postMessage
-}
-
-test('plays on after its engine is replaced, with a new release deployed since the page opened', async ({ page }) => {
+test('plays on after its engine is replaced, without reloading the document', async ({ page }) => {
   test.setTimeout(300_000)
-  await page.addInitScript(failRunningEngine)
+  await page.addInitScript(() => {
+    window.engineFailure = { armed: false, generation: 0 }
+  })
+  let engineBoots = 0
+  await page.route('**/__yt_engine__/local.ts*', async (route) => {
+    const response = await route.fetch()
+    const source = await response.text()
+    const body = `${source.replace('export const startLocalEngine =', 'const __origStartLocalEngine =')}
+export const startLocalEngine = async (opts) => {
+  const handle = await __origStartLocalEngine(opts);
+  const failure = window.engineFailure;
+  const gen = ++failure.generation;
+  const origReq = handle.api.requestSegment;
+  if (gen > 1) failure.armed = false;
+  handle.api.requestSegment = async (req, progress) => {
+    if (failure.armed && failure.generation === gen) {
+      throw new Error('youtube: segment returned 503');
+    }
+    return origReq(req, progress);
+  };
+  return handle;
+};
+`
+    await route.fulfill({ response, body })
+  })
+  const origEvalRoute = async () => {}
+  void origEvalRoute
+  page.on('console', (msg) => {
+    if (msg.text().includes('egress →')) engineBoots += 1
+  })
   await page.goto(`/watch?v=${VIDEO_ID}`)
   const video = await startPlayback(page)
   await leaveForSettings(page)
   await page.evaluate(() => { window.sameDocument = true })
-  // the deploy: the engine frame's fixed address now serves the page of another build
-  let engineLoads = 0
-  await page.route('**/__yt_engine__/engine.html', async (route) => {
-    engineLoads += 1
-    const response = await route.fetch()
-    await route.fulfill({ response, body: (await response.text()).replace(/(name="yt-build" content=")[^"]*/, '$1a-later-build') })
-  })
   const before = await video.evaluate(element => (element as HTMLVideoElement).currentTime)
   await page.evaluate(() => { window.engineFailure!.armed = true })
   await expect.poll(() => page.evaluate(() => window.engineFailure?.armed), { timeout: 60_000, message: 'the engine was not replaced' }).toBe(false)
@@ -403,7 +403,5 @@ test('plays on after its engine is replaced, with a new release deployed since t
   expect(await paused(video)).toBe(false)
   await expect(dock(page)).toBeVisible()
   expect(new URL(page.url()).pathname).toBe('/settings')
-  // the reset loaded the engine page once, found the later build there, and started again in the frame it had
-  expect(engineLoads).toBe(1)
-  await expect(page.locator('iframe[src="/__yt_engine__/engine.html"]')).toHaveCount(1)
+  expect(engineBoots).toBeGreaterThanOrEqual(1)
 })

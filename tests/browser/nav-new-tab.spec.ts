@@ -1,26 +1,14 @@
+import { holdEnginePlayback } from './mock-engine'
 import { expect, hideFknNotice, test } from './test'
 
 const NEW_TAB_MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control'
 const SHORTS_HARNESS = '/tests/browser/fixtures/shorts-menu-harness.tsx'
 
-const holdPlayback = () => {
-  if (window.top !== window) return
-  const post = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'postMessage')!.value as (
-    this: MessagePort,
-    message: unknown,
-    ...rest: unknown[]
-  ) => void
-  MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown, ...rest: unknown[]) {
-    if ((message as { method?: string } | null)?.method === 'openPlayback') return
-    return post.call(this, message, ...rest)
-  } as typeof MessagePort.prototype.postMessage
-}
-
 test('uses real links across header menu, settings navigation, guide, search filters, and Shorts full player for new-tab clicks (APP-1124)', async ({ page, context }) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await hideFknNotice(page)
-  await page.addInitScript(holdPlayback)
+  await holdEnginePlayback(page)
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/privacy')
 
@@ -40,8 +28,7 @@ test('uses real links across header menu, settings navigation, guide, search fil
     context.waitForEvent('page'),
     settingsItem.click({ modifiers: [NEW_TAB_MODIFIER] }),
   ])
-  await settingsTab.waitForLoadState('domcontentloaded')
-  expect(new URL(settingsTab.url()).pathname).toBe('/settings')
+  await expect(settingsTab).toHaveURL(/\/settings$/)
   await settingsTab.close()
   expect(new URL(page.url()).pathname).toBe('/privacy')
 
@@ -65,8 +52,7 @@ test('uses real links across header menu, settings navigation, guide, search fil
     context.waitForEvent('page'),
     playbackNav.click({ modifiers: [NEW_TAB_MODIFIER] }),
   ])
-  await playbackTab.waitForLoadState('domcontentloaded')
-  expect(new URL(playbackTab.url()).pathname + new URL(playbackTab.url()).search).toBe('/settings?section=playback')
+  await expect(playbackTab).toHaveURL(/\/settings\?section=playback$/)
   await playbackTab.close()
   expect(new URL(page.url()).search).toBe('')
 
@@ -81,8 +67,7 @@ test('uses real links across header menu, settings navigation, guide, search fil
     context.waitForEvent('page'),
     playerSubTab.click({ modifiers: [NEW_TAB_MODIFIER] }),
   ])
-  await playerSubPage.waitForLoadState('domcontentloaded')
-  expect(new URL(playerSubPage.url()).pathname + new URL(playerSubPage.url()).search).toBe('/settings?section=customization&tab=player')
+  await expect(playerSubPage).toHaveURL(/\/settings\?section=customization&tab=player$/)
   await playerSubPage.close()
   await expect(page.getByRole('tab', { name: 'Appearance', exact: true })).toHaveAttribute('aria-selected', 'true')
 

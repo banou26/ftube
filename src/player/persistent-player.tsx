@@ -934,10 +934,19 @@ const PersistentPlayer = () => {
   }, [renderedWidth, storedMiniplayerPosition, viewport.width, viewport.height])
 
   const videoId = session.videoId
+  const routeParams = location === '/watch' ? new URLSearchParams(search) : undefined
+  const watchRouteOwnsQuery = Boolean(
+    videoId
+    && session.claimed
+    && session.kind !== 'short'
+    && routeParams?.get('v') === videoId
+    && (routeParams.get('list') ?? undefined) === session.list,
+  )
   // the same document and variables as the watch route, so on the watch page both share its one /next
   const [{ data }] = useQuery({
     query: WATCH_META_QUERY,
     variables: { id: videoId ?? '', playlistId: session.list, playlistIndex: session.index },
+    requestPolicy: watchRouteOwnsQuery ? 'cache-only' : 'cache-first',
     pause: !videoId,
   })
   const watch = videoId !== undefined && data?.watch?.id === videoId ? data.watch : undefined

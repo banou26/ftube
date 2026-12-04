@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 
+import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
 import { expect, hideFknNotice, test } from './test'
 
@@ -7,59 +8,50 @@ const THUMB = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#1e293b"/></svg>',
 )}`
 
-const installHomeMock = (options: { withCards: boolean, thumbUrl: string }) => {
-  if (window.top !== window) return
-  const makeHomeVideo = (idx: number) => ({
-    kind: 'video',
-    id: `homevid000${idx}`,
-    title: `Home Card Video ${idx}`,
-    inlinePlayerParams: undefined,
-    description: `Description ${idx}`,
-    descriptionSnippet: undefined,
-    snippetRuns: undefined,
-    thumbnail: options.thumbUrl,
-    thumbnailSrcset: undefined,
-    animatedThumbnail: undefined,
-    durationSeconds: 180 + idx * 15,
-    isMusic: false,
-    viewCount: '120K',
-    publishedText: '2d ago',
-    isLive: false,
-    isUpcoming: false,
-    isShort: false,
-    progressPercent: undefined,
-    badges: [],
-    channel: {
-      id: `UChome000${idx}`,
-      name: `Channel ${idx}`,
-      avatar: options.thumbUrl,
-      isVerified: true,
-      isVerifiedArtist: false,
-    },
-    chapters: [],
-    chaptersTitle: undefined,
-    byline: [],
-    collaborators: [],
-  })
+const installHomeMock = (page: Page, options: { withCards: boolean, thumbUrl: string }) => {
+  return installEngineHook(page, ({ withCards, thumbUrl }) => {
+    const makeHomeVideo = (idx: number) => ({
+      kind: 'video',
+      id: `homevid000${idx}`,
+      title: `Home Card Video ${idx}`,
+      inlinePlayerParams: undefined,
+      description: `Description ${idx}`,
+      descriptionSnippet: undefined,
+      snippetRuns: undefined,
+      thumbnail: thumbUrl,
+      thumbnailSrcset: undefined,
+      animatedThumbnail: undefined,
+      durationSeconds: 180 + idx * 15,
+      isMusic: false,
+      viewCount: '120K',
+      publishedText: '2d ago',
+      isLive: false,
+      isUpcoming: false,
+      isShort: false,
+      progressPercent: undefined,
+      badges: [],
+      channel: {
+        id: `UChome000${idx}`,
+        name: `Channel ${idx}`,
+        avatar: thumbUrl,
+        isVerified: true,
+        isVerifiedArtist: false,
+      },
+      chapters: [],
+      chaptersTitle: undefined,
+      byline: [],
+      collaborators: [],
+    })
 
-  const items = options.withCards ? [1, 2, 3, 4, 5, 6].map(makeHomeVideo) : []
-  const post = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'postMessage')!.value as (
-    this: MessagePort,
-    message: unknown,
-    ...rest: unknown[]
-  ) => void
-  MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown, ...rest: unknown[]) {
-    const req = message as { id?: number, method?: string } | null
-    if (req?.method === 'home') {
-      setTimeout(() => {
-        this.dispatchEvent(new MessageEvent('message', {
-          data: { id: req.id, result: { items, shorts: [], chips: [], cursor: undefined } },
-        }))
-      }, 0)
-      return
+    const items = withCards ? [1, 2, 3, 4, 5, 6].map(makeHomeVideo) : []
+    return {
+      call: ({ method, args, next }) => (
+        method === 'home'
+          ? { items, shorts: [], chips: [], cursor: undefined }
+          : next(...args)
+      ),
     }
-    return post.call(this, message, ...rest)
-  } as typeof MessagePort.prototype.postMessage
+  }, options)
 }
 
 const setupOfflineStage = async (page: Page, withCards = true) => {
@@ -67,7 +59,7 @@ const setupOfflineStage = async (page: Page, withCards = true) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await installMockPlayback(page)
-  await page.addInitScript(installHomeMock, { withCards, thumbUrl: THUMB })
+  await installHomeMock(page, { withCards, thumbUrl: THUMB })
 }
 
 test('ten version clicks open in-page card turrets without redirecting, keep alignment on guide collapse, dance the search bar, and bounce bullets with ambient flash', async ({ page }) => {

@@ -2,10 +2,6 @@ import type { ConsoleMessage } from '@playwright/test'
 
 import { expect, test } from './test'
 
-import { ENGINE_PATH } from '../../src/engine/protocol'
-
-const isEngineFrame = (url: string) => new URL(url, 'http://base.invalid').pathname === ENGINE_PATH
-
 test('plays a complete static YouTube video', async ({ page }) => {
   test.setTimeout(420_000)
   const logs: string[] = []
@@ -14,7 +10,6 @@ test('plays a complete static YouTube video', async ({ page }) => {
   await expect(page.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 30_000 })
   const video = page.locator('video')
   await expect(video).toBeVisible()
-  const currentFrame = () => page.frames().find((candidate) => isEngineFrame(candidate.url()))
   const fail = async (error: Error): Promise<never> => {
     const media = await video.evaluate((element) => {
       const player = element as HTMLVideoElement
@@ -32,9 +27,8 @@ test('plays a complete static YouTube video', async ({ page }) => {
         error: player.error?.message,
       }
     })
-    const frame = currentFrame()
-    const api = await frame?.locator('html').getAttribute('data-frame-api').catch(() => null)
-    const segmentStartMs = await frame?.locator('html').getAttribute('data-segment-start-ms').catch(() => null)
+    const api = await page.locator('html').getAttribute('data-frame-api').catch(() => null)
+    const segmentStartMs = await page.locator('html').getAttribute('data-segment-start-ms').catch(() => null)
     const content = await page.locator('main').innerText()
     throw new Error(`${error.message}\nmedia=${JSON.stringify(media)}\napi=${api}\nsegmentStartMs=${segmentStartMs}\ncontent=${JSON.stringify(content)}\nconsole=${JSON.stringify(logs)}`)
   }
@@ -48,7 +42,7 @@ test('plays a complete static YouTube video', async ({ page }) => {
   ).toBeGreaterThan(120).catch(fail)
   expect(await video.evaluate((element) => (element as HTMLVideoElement).duration)).toBeLessThan(240)
   await expect.poll(
-    async () => Number(await currentFrame()?.locator('html').getAttribute('data-segment-start-ms')),
+    async () => Number(await page.locator('html').getAttribute('data-segment-start-ms')),
     { timeout: 150_000 },
   ).toBeGreaterThanOrEqual(60_000).catch(fail)
   await expect.poll(
@@ -90,8 +84,7 @@ test('starts repeated playback sessions in one frame', async ({ page }) => {
       () => video.evaluate((element) => (element as HTMLVideoElement).currentTime),
       { timeout: 100_000, message: `playback session ${attempt} did not start` },
     ).toBeGreaterThan(1).catch(async (error) => {
-      const frame = page.frames().find((candidate) => isEngineFrame(candidate.url()))
-      const api = await frame?.locator('html').getAttribute('data-frame-api').catch(() => null)
+      const api = await page.locator('html').getAttribute('data-frame-api').catch(() => null)
       throw new Error(`${error.message}\napi=${api}\nconsole=${JSON.stringify(logs)}`)
     })
   }
@@ -136,22 +129,28 @@ test('starts promptly and sustains fast playback after rapid seeks', async ({ pa
 
 test('rebuilds the engine after a lost segment request', async ({ page }) => {
   test.setTimeout(180_000)
-  await page.addInitScript(() => {
-    // oxlint-disable-next-line typescript/unbound-method
-    const send = MessagePort.prototype.postMessage as (...args: unknown[]) => void
-    let dropped = false
-    Object.defineProperty(MessagePort.prototype, 'postMessage', {
-      configurable: true,
-      value(this: MessagePort, ...args: unknown[]) {
-        const message = args[0] as { method?: string } | undefined
-        if (!dropped && message?.method === 'requestSegment') {
-          dropped = true
-          document.documentElement.dataset.testDroppedSegment = 'true'
-          return
-        }
-        Reflect.apply(send, this, args)
-      },
-    })
+  await page.route('**/__yt_engine__/local.ts*', async (route) => {
+    const response = await route.fetch()
+    const source = await response.text()
+    const patched = source.replace(
+      /const startLocalEngine =/,
+      'const __origStartLocalEngine =',
+    ) + `
+export const startLocalEngine = async (opts) => {
+  const handle = await __origStartLocalEngine(opts);
+  const origReq = handle.api.requestSegment;
+  handle.api.requestSegment = (req, progress) => {
+    if (!window.__testDroppedSegment) {
+      window.__testDroppedSegment = true;
+      document.documentElement.dataset.testDroppedSegment = 'true';
+      return new Promise(() => {});
+    }
+    return origReq(req, progress);
+  };
+  return handle;
+};
+`.replace('export { __origStartLocalEngine as startLocalEngine }', '')
+    await route.fulfill({ response, body: patched })
   })
   await page.goto('/watch/dQw4w9WgXcQ')
   await expect(page.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 30_000 })
@@ -163,30 +162,24 @@ test('rebuilds the engine after a lost segment request', async ({ page }) => {
   ).toBeGreaterThan(1)
 })
 
-test('boots the frame engine and loads YouTube search results', async ({ page }) => {
+test('boots the in-process engine and loads YouTube search results', async ({ page }) => {
   const errors: string[] = []
   const logs: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('console', (message) => logs.push(message.text()))
   await page.goto('/search/rick%20astley')
   await expect(page.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 30_000 }).catch(async (error) => {
-    const state = await Promise.all(page.frames().map(async (frame) => ({
-      url: frame.url(),
-      stage: await frame.locator('html').getAttribute('data-stage').catch(() => null),
-    })))
-    throw new Error(`${error.message}\nframes=${JSON.stringify(state)}\nconsole=${JSON.stringify(logs)}`)
+    const stage = await page.locator('html').getAttribute('data-stage').catch(() => null)
+    throw new Error(`${error.message}\nstage=${stage}\nconsole=${JSON.stringify(logs)}`)
   })
-  expect(page.frames().filter((candidate) => isEngineFrame(candidate.url()))).toHaveLength(1)
+  await expect(page.locator('html')).toHaveAttribute('data-stage', 'ready')
   await expect(page.getByRole('heading', { name: 'Results for rick astley' })).toBeVisible()
   await expect(page.locator('article').first()).toBeVisible({ timeout: 75_000 }).catch(async (error) => {
     const content = await page.locator('main').innerText()
-    const state = await Promise.all(page.frames().map(async (frame) => ({
-      url: frame.url(),
-      api: await frame.locator('html').getAttribute('data-frame-api').catch(() => null),
-    })))
+    const api = await page.locator('html').getAttribute('data-frame-api').catch(() => null)
     const request = await page.locator('html').getAttribute('data-frame-request')
     const response = await page.locator('html').getAttribute('data-frame-response')
-    throw new Error(`${error.message}\ncontent=${JSON.stringify(content)}\nrequest=${request}\nresponse=${response}\nframes=${JSON.stringify(state)}\nconsole=${JSON.stringify(logs)}`)
+    throw new Error(`${error.message}\ncontent=${JSON.stringify(content)}\nrequest=${request}\nresponse=${response}\napi=${api}\nconsole=${JSON.stringify(logs)}`)
   })
   expect(errors.filter((error) => error.includes('yt-client'))).toEqual([])
 })

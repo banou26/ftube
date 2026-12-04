@@ -1,7 +1,8 @@
 import type { BrowserSession } from '../history/browser-history'
-import type { ExtFetchRequest, ExtFetchResponse, TransportResponse } from './protocol'
+import type { ExtFetchRequest, ExtFetchResponse, TransportRequest, TransportResponse } from './protocol'
 
 import { withLanguage } from './accept-language'
+import { fastPlayerRequestBody, PLAYER_ENDPOINT } from './last-player'
 import { EGRESS_ABORT_ALL, EGRESS_KEY } from './protocol'
 
 // `@fkn/lib` lives in the APP realm rather than the engine frame because importing it injects the `fkn.app/api` broker iframe into the importing document, and the broker renders the platform's own trusted UI (connect popup, relay picker, quota toast)
@@ -151,13 +152,31 @@ type EarlyWatch = {
   promise: Promise<Response | undefined>
 }
 
+type EarlyPlayer = {
+  videoId: string
+  controller: AbortController
+  timer: ReturnType<typeof setTimeout>
+  promise: Promise<Response | undefined>
+}
+
 let pendingEarlyWatchUrl: string | undefined
 let earlyWatch: EarlyWatch | undefined
+let earlyPlayer: EarlyPlayer | undefined
 
 const clearEarlyWatch = (abort = true) => {
   const active = earlyWatch
   if (!active) return
   earlyWatch = undefined
+  clearTimeout(active.timer)
+  if (!abort) return
+  active.controller.abort()
+  void active.promise.then((response) => response?.body?.cancel().catch(() => {})).catch(() => {})
+}
+
+const clearEarlyPlayer = (abort = true) => {
+  const active = earlyPlayer
+  if (!active) return
+  earlyPlayer = undefined
   clearTimeout(active.timer)
   if (!abort) return
   active.controller.abort()
@@ -175,7 +194,7 @@ const startPendingEarlyWatch = (lib: typeof import('@fkn/lib')) => {
   const controller = new AbortController()
   const send = () => lib.extension.fetch(url, {
     method: 'GET',
-    headers: withLanguage({ referer: 'https://www.youtube.com/' }),
+    headers: withLanguage({}),
     redirect: 'follow',
     signal: controller.signal,
   })
@@ -200,6 +219,42 @@ export const armEarlyWatchPrefetch = (videoId: string) => {
   if (!videoId) return
   pendingEarlyWatchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&app=desktop`
   if (fknLib?.isExtensionExposed()) startPendingEarlyWatch(fknLib)
+}
+
+/**
+ * Starts a direct CORS `/youtubei/v1/player` read on warm reloads when a cached player is already known, skipping
+ * `visitorData` so startup gets an ad-free stream manifest before the engine module finishes loading.
+ */
+export const armEarlyPlayerPrefetch = (videoId: string, signatureTimestamp: number) => {
+  if (!videoId || !(signatureTimestamp > 0)) return
+  clearEarlyPlayer(true)
+  const controller = new AbortController()
+  const promise = fetch(PLAYER_ENDPOINT, {
+    method: 'POST',
+    headers: { 'content-type': 'text/plain;charset=UTF-8' },
+    body: fastPlayerRequestBody(videoId, signatureTimestamp),
+    credentials: 'omit',
+    mode: 'cors',
+    redirect: 'follow',
+    signal: controller.signal,
+  }).catch(() => undefined)
+  const timer = setTimeout(() => {
+    if (earlyPlayer?.promise === promise) clearEarlyPlayer(true)
+  }, EARLY_WATCH_TTL_MS)
+  ;(timer as { unref?: () => void }).unref?.()
+  earlyPlayer = { videoId, controller, timer, promise }
+}
+
+/** Claims the in-flight warm-reload `/player` response for `videoId`, or cancels any stale entry for another video. */
+export const takeEarlyPlayerPrefetch = (videoId: string): Promise<Response | undefined> | undefined => {
+  const active = earlyPlayer
+  if (!active) return undefined
+  if (active.videoId !== videoId) {
+    clearEarlyPlayer(true)
+    return undefined
+  }
+  clearEarlyPlayer(false)
+  return active.promise
 }
 
 const waitForExtensionExposure = (isExposed: () => boolean, signal: AbortSignal) => {
@@ -244,15 +299,20 @@ const waitForExtensionExposure = (isExposed: () => boolean, signal: AbortSignal)
 export const loadedLib = () => fknLib
 
 const create = async () => {
-  const worker = new Worker(new URL('./egress.worker.ts', import.meta.url), { type: 'module' })
+  let worker: Worker | undefined
+  let pendingEgressPort: MessagePort | undefined
+  let relayReady: Promise<void> | undefined
   const relayAbort = new AbortController()
   const onPageHide = (event: PageTransitionEvent) => {
     if (event.persisted) return
     window.removeEventListener('pagehide', onPageHide)
     pendingEarlyWatchUrl = undefined
     clearEarlyWatch(true)
+    clearEarlyPlayer(true)
     relayAbort.abort()
-    worker.terminate()
+    pendingEgressPort?.close()
+    pendingEgressPort = undefined
+    worker?.terminate()
   }
   window.addEventListener('pagehide', onPageHide)
 
@@ -262,101 +322,118 @@ const create = async () => {
   const lib = await import('@fkn/lib').then((module) => (fknLib = module))
   // the automatic install prompt is the one way the extension surface can pull the broker in, and a missing extension is the ORDINARY case here
   lib.setMissingExtensionHandler(null)
-  const relayWorkerOnBrokerLoad = () =>
-    brokerLoaded
+
+  const ensureWorker = () => {
+    if (worker) return worker
+    worker = new Worker(new URL('./egress.worker.ts', import.meta.url), { type: 'module' })
+    if (pendingEgressPort) {
+      worker.postMessage({ type: EGRESS_KEY, port: pendingEgressPort }, [pendingEgressPort])
+      pendingEgressPort = undefined
+    }
+    return worker
+  }
+
+  const ensureRelay = () => {
+    relayReady ??= brokerLoaded
       .then(() => {
         if (relayAbort.signal.aborted) return
         // async since @fkn/lib 0.9.13, and awaited so a rejection fails non-extension start rather than going unhandled
         // it rejects ONLY when this realm has no FKN transport (no document, or a broker iframe with no window), and the lib resolves that transport once per document, so a retry rejects the same way; a broker that loads but never answers resolves here, and the worker's calls then time out at the lib's API deadline
-        return lib.relayWorker(worker, { unregisterSignal: relayAbort.signal })
+        return lib.relayWorker(ensureWorker(), { unregisterSignal: relayAbort.signal })
       })
-  let relayReady: Promise<void> = Promise.resolve()
+      .catch((error: unknown) => {
+        relayReady = undefined
+        throw error
+      })
+    return relayReady
+  }
+
   let stopLateExposure: (() => void) | undefined
   if (lib.isExtensionExposed()) {
-    // When the FKN extension is already exposed in this page, extension.fetch and DOM transport work without waiting for
-    // the remote broker iframe's HTTP load; connect the worker relay in the background once the broker finishes loading.
-    relayReady = relayWorkerOnBrokerLoad()
-    void relayReady.catch((error: unknown) => {
-      if (!relayAbort.signal.aborted) console.warn('[yt-client] background broker relay did not start:', error)
-    })
+    // When the FKN extension is exposed in this page, extension.fetch works immediately without spawning the 2 MB egress
+    // worker or waiting for the broker iframe; the worker spawns lazily only if a request actually falls back to the tunnel.
     startPendingEarlyWatch(lib)
   } else {
     // Race broker readiness against content-script exposure (e.g., Firefox's async loader) so late exposure never waits on the broker.
     const exposureRaceAbort = new AbortController()
     const abortExposureRace = () => exposureRaceAbort.abort()
     relayAbort.signal.addEventListener('abort', abortExposureRace, { once: true })
-    const brokerRelay = relayWorkerOnBrokerLoad()
+    const brokerLoadOutcome = brokerLoaded.then(
+      () => ({ winner: 'broker' as const }),
+      (error: unknown) => ({ winner: 'broker-error' as const, error }),
+    )
     const outcome = await Promise.race([
-      brokerRelay.then(
-        () => ({ winner: 'relay' as const }),
-        (error: unknown) => ({ winner: 'relay-error' as const, error }),
-      ),
+      brokerLoadOutcome,
       waitForExtensionExposure(() => lib.isExtensionExposed(), exposureRaceAbort.signal)
         .then(() => ({ winner: 'extension' as const })),
     ])
     abortExposureRace()
     relayAbort.signal.removeEventListener('abort', abortExposureRace)
     if (outcome.winner === 'extension') {
-      relayReady = brokerRelay
-      void relayReady.catch((error: unknown) => {
-        if (!relayAbort.signal.aborted) console.warn('[yt-client] background broker relay did not start:', error)
-      })
       startPendingEarlyWatch(lib)
-    } else if (outcome.winner === 'relay-error') {
+    } else if (outcome.winner === 'broker-error') {
       if (lib.isExtensionExposed()) {
-        relayReady = Promise.reject(outcome.error)
-        void relayReady.catch((error: unknown) => {
-          if (!relayAbort.signal.aborted) console.warn('[yt-client] background broker relay did not start:', error)
-        })
         startPendingEarlyWatch(lib)
       } else {
         throw outcome.error
       }
-    } else if (pendingEarlyWatchUrl) {
-      const lateAbort = new AbortController()
-      const stopLate = () => {
-        clearTimeout(lateTimer)
-        lateAbort.abort()
-        relayAbort.signal.removeEventListener('abort', stopLate)
-        if (stopLateExposure === stopLate) stopLateExposure = undefined
+    } else if (lib.isExtensionExposed()) {
+      startPendingEarlyWatch(lib)
+    } else {
+      // Broker loaded without the extension: spawn and connect the relay worker now so tunnel egress is ready.
+      await ensureRelay()
+      if (pendingEarlyWatchUrl) {
+        const lateAbort = new AbortController()
+        const stopLate = () => {
+          clearTimeout(lateTimer)
+          lateAbort.abort()
+          relayAbort.signal.removeEventListener('abort', stopLate)
+          if (stopLateExposure === stopLate) stopLateExposure = undefined
+        }
+        const lateTimer = setTimeout(stopLate, EARLY_WATCH_TTL_MS)
+        ;(lateTimer as { unref?: () => void }).unref?.()
+        relayAbort.signal.addEventListener('abort', stopLate, { once: true })
+        stopLateExposure = stopLate
+        void waitForExtensionExposure(() => lib.isExtensionExposed(), lateAbort.signal)
+          .then(() => {
+            stopLate()
+            if (!relayAbort.signal.aborted) startPendingEarlyWatch(lib)
+          })
       }
-      const lateTimer = setTimeout(stopLate, EARLY_WATCH_TTL_MS)
-      ;(lateTimer as { unref?: () => void }).unref?.()
-      relayAbort.signal.addEventListener('abort', stopLate, { once: true })
-      stopLateExposure = stopLate
-      void waitForExtensionExposure(() => lib.isExtensionExposed(), lateAbort.signal)
-        .then(() => {
-          stopLate()
-          if (!relayAbort.signal.aborted) startPendingEarlyWatch(lib)
-        })
     }
   }
 
   // the one broker call this realm makes, and it is UI rather than egress
   const promptInstall = (reason?: string) => lib.promptInstall(reason)
 
-  // one live port: handing the worker a new one releases the previous engine's
+  // one live port: handing the worker a new one releases the previous engine's (or hold until the worker spawns)
   const openEgressPort = () => {
     const channel = new MessageChannel()
-    worker.postMessage({ type: EGRESS_KEY, port: channel.port1 }, [channel.port1])
+    if (worker) {
+      worker.postMessage({ type: EGRESS_KEY, port: channel.port1 }, [channel.port1])
+    } else {
+      pendingEgressPort?.close()
+      pendingEgressPort = channel.port1
+    }
     return channel.port2
   }
 
   // probed rather than version-gated: @fkn/lib builds up to 0.9.3 rescue only `origin` and `referer`, and would discard a cookie silently
   const forgeableCookie = ((lib as { FORGEABLE_HEADERS?: string[] }).FORGEABLE_HEADERS ?? []).includes('cookie')
 
-  const fallbackToTunnel = async (signal: AbortSignal) => {
-    if (signal.aborted) throw signal.reason
+  const fallbackToTunnel = async (signal?: AbortSignal) => {
+    if (signal?.aborted) throw signal.reason
+    const relay = ensureRelay()
     await new Promise<void>((resolve, reject) => {
-      const onAbort = () => reject(signal.reason)
-      signal.addEventListener('abort', onAbort, { once: true })
-      relayReady.then(
+      const onAbort = () => reject(signal?.reason)
+      signal?.addEventListener('abort', onAbort, { once: true })
+      relay.then(
         () => {
-          signal.removeEventListener('abort', onAbort)
+          signal?.removeEventListener('abort', onAbort)
           resolve()
         },
         (error: unknown) => {
-          signal.removeEventListener('abort', onAbort)
+          signal?.removeEventListener('abort', onAbort)
           reject(error)
         },
       )
@@ -366,8 +443,9 @@ const create = async () => {
 
   let lastEgressMode: boolean | undefined
   let warnedExtFetchFailure = false
-  const runExtFetch = async (request: ExtFetch, signal: AbortSignal) => {
-    if (pendingEarlyWatchUrl === request.url) {
+  const extFetch = async (url: string, requestOptions: TransportRequest, signal?: AbortSignal): Promise<TransportResponse | null> => {
+    if (signal?.aborted) throw signal.reason
+    if (pendingEarlyWatchUrl === url) {
       pendingEarlyWatchUrl = undefined
       stopLateExposure?.()
     }
@@ -380,26 +458,26 @@ const create = async () => {
     }
     if (!exposed) return fallbackToTunnel(signal)
     // null is exactly the not-exposed answer, so the caller falls back to the tunnel with no extra branch on either side
-    if (!forgeableCookie && carriesIdentity(request.options.headers)) return fallbackToTunnel(signal)
+    if (!forgeableCookie && carriesIdentity(requestOptions.headers)) return fallbackToTunnel(signal)
     if (
       earlyWatch
-      && earlyWatch.url === request.url
-      && (request.options.method ?? 'GET').toUpperCase() === 'GET'
-      && !carriesIdentity(request.options.headers)
-      && !hasVisitorHeader(request.options.headers)
+      && earlyWatch.url === url
+      && (requestOptions.method ?? 'GET').toUpperCase() === 'GET'
+      && !carriesIdentity(requestOptions.headers)
+      && !hasVisitorHeader(requestOptions.headers)
     ) {
       const hit = earlyWatch
       earlyWatch = undefined
       clearTimeout(hit.timer)
-      const onAbort = () => hit.controller.abort(signal.reason)
-      signal.addEventListener('abort', onAbort, { once: true })
+      const onAbort = () => hit.controller.abort(signal?.reason)
+      signal?.addEventListener('abort', onAbort, { once: true })
       let prefetched: Response | undefined
       try {
         prefetched = await hit.promise
       } finally {
-        signal.removeEventListener('abort', onAbort)
+        signal?.removeEventListener('abort', onAbort)
       }
-      if (signal.aborted) throw signal.reason
+      if (signal?.aborted) throw signal.reason
       if (prefetched && !isOpaqueRedirect(prefetched)) {
         return releaseWhenOver({
           status: prefetched.status,
@@ -412,29 +490,29 @@ const create = async () => {
       void prefetched?.body?.cancel().catch(() => {})
     }
     // `extension.fetch`, NOT the root `fetch`: the root auto-selects and could put a CLOUD request in the relaying realm
-    const redirect = mayHonourManualRedirect(request.options.method)
-      ? request.options.redirect ?? 'follow'
+    const redirect = mayHonourManualRedirect(requestOptions.method)
+      ? requestOptions.redirect ?? 'follow'
       : 'follow'
     // a throw here is answered as null for a named upstream bug: @fkn/lib's forgeable-header validator `(headers ?? []).map(([name]) => ...)` wants an array of [name, value] pairs and throws `(p ?? []).map is not a function` (surfacing as `botguard: challenge failed`) when the lib and the extension build disagree about that shape, which they can since they are separate artifacts on separate release cadences
     // without the catch that throw reaches the attestation calls, no minter session is ever built, and the whole session stays on cold-start tokens at the ~60s preview cap
     // an abort is rethrown rather than swallowed: it is this caller's own cancellation and the tunnel must not re-issue behind it
-    const send = () => lib.extension.fetch(request.url, {
-      method: request.options.method,
-      headers: request.options.headers,
-      body: request.options.body ?? undefined,
+    const send = () => lib.extension.fetch(url, {
+      method: requestOptions.method,
+      headers: requestOptions.headers,
+      body: requestOptions.body ?? undefined,
       redirect,
       signal,
     })
     const response = await send()
       .catch((error: unknown) => {
         // Retry once on an idle MV3 service-worker stop for idempotent requests and SABR fetches rather than dropping to the WebVPN tunnel.
-        if (!signal.aborted && lib.isBackgroundStopped?.(error) && mayRetryOnBackgroundStop(request.url, request.options.method)) {
+        if (!signal?.aborted && lib.isBackgroundStopped?.(error) && mayRetryOnBackgroundStop(url, requestOptions.method)) {
           return send()
         }
         throw error
       })
       .catch((error: unknown) => {
-        if (signal.aborted) throw error
+        if (signal?.aborted) throw error
         if (!warnedExtFetchFailure) {
           warnedExtFetchFailure = true
           // message AND stack, as separate arguments: FIREFOX'S `error.stack` DOES NOT INCLUDE THE MESSAGE the way V8's does
@@ -461,7 +539,7 @@ const create = async () => {
     extFetchPort?.close()
     const channel = new MessageChannel()
     extFetchPort = channel.port1
-    serveExtFetch(channel.port1, runExtFetch)
+    serveExtFetch(channel.port1, (request, signal) => extFetch(request.url, request.options, signal))
     return channel.port2
   }
 
@@ -473,6 +551,7 @@ const create = async () => {
   }
 
   return {
+    extFetch,
     openEgressPort,
     openExtFetchPort,
     promptInstall,
@@ -481,7 +560,8 @@ const create = async () => {
       pendingEarlyWatchUrl = undefined
       stopLateExposure?.()
       clearEarlyWatch(true)
-      worker.postMessage({ type: EGRESS_ABORT_ALL })
+      clearEarlyPlayer(true)
+      worker?.postMessage({ type: EGRESS_ABORT_ALL })
     },
   }
 }

@@ -19,7 +19,7 @@ export const prefetchPlayback = (videoId: string, playerParams?: string) => {
   )).catch(() => {})
 }
 
-const HOVER_DWELL_MS = 140
+const HOVER_DWELL_MS = 60
 
 export const usePrefetchOnIntent = (videoId: string, playerParams?: string) => {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)

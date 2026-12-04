@@ -5,8 +5,12 @@ type BundleFile = { type: 'asset' } | { type: 'chunk', imports: readonly string[
  * once dynamic imports are followed, less what static imports alone reach, which loads with the page. Run at build
  * time over the bundle; `src/warm-code.ts` downloads the result.
  */
-export const lazyCode = (bundle: Readonly<Record<string, BundleFile>>, entry: string): string[] => {
-  const reach = (dynamic: boolean) => {
+export const lazyCode = (
+  bundle: Readonly<Record<string, BundleFile>>,
+  entry: string,
+  extraAtStart: readonly string[] = [],
+): string[] => {
+  const reach = (dynamic: boolean, roots: readonly string[]) => {
     const seen = new Set<string>()
     const visit = (file: string) => {
       const chunk = bundle[file]
@@ -14,9 +18,9 @@ export const lazyCode = (bundle: Readonly<Record<string, BundleFile>>, entry: st
       seen.add(file)
       for (const next of dynamic ? [...chunk.imports, ...chunk.dynamicImports] : chunk.imports) visit(next)
     }
-    visit(entry)
+    for (const root of roots) visit(root)
     return seen
   }
-  const atStart = reach(false)
-  return [...reach(true)].filter(file => !atStart.has(file)).map(file => `/${file}`)
+  const atStart = reach(false, [entry, ...extraAtStart])
+  return [...reach(true, [entry])].filter(file => !atStart.has(file)).map(file => `/${file}`)
 }

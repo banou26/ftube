@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 
+import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
 import { expect, hideFknNotice, test } from './test'
 
@@ -121,14 +122,7 @@ const THUMB = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="180" height="320"><rect width="180" height="320" fill="#1e293b"/></svg>',
 )}`
 
-const installShortsAndHomeMock = (thumbUrl: string) => {
-  if (window.top !== window) return
-  const post = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'postMessage')!.value as (
-    this: MessagePort,
-    message: unknown,
-    ...rest: unknown[]
-  ) => void
-
+const installShortsAndHomeMock = (page: Page, thumbUrl: string) => installEngineHook(page, (thumb) => {
   const w = window as unknown as { __shortsRpcCount?: number, __watchRpcIds?: string[] }
   w.__shortsRpcCount = 0
   w.__watchRpcIds = []
@@ -142,7 +136,7 @@ const installShortsAndHomeMock = (thumbUrl: string) => {
       description: 'Home video description',
       descriptionSnippet: 'Home video snippet',
       snippetRuns: [{ text: 'Home video snippet', bold: false }],
-      thumbnail: thumbUrl,
+      thumbnail: thumb,
       thumbnailSrcset: undefined,
       animatedThumbnail: undefined,
       durationSeconds: 180,
@@ -154,7 +148,7 @@ const installShortsAndHomeMock = (thumbUrl: string) => {
       isShort: false,
       progressPercent: undefined,
       badges: [],
-      channel: { id: 'UCdock', name: 'Channel One', avatar: thumbUrl, isVerified: true, isVerifiedArtist: false },
+      channel: { id: 'UCdock', name: 'Channel One', avatar: thumb, isVerified: true, isVerifiedArtist: false },
       chapters: [],
       chaptersTitle: undefined,
       byline: [],
@@ -169,83 +163,72 @@ const installShortsAndHomeMock = (thumbUrl: string) => {
     unrelated99: 'Unrelated Watch Video',
   }
 
-  MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown, ...rest: unknown[]) {
-    const req = message as { id?: number, method?: string, args?: unknown[] } | null
-    if (!req?.method) return post.call(this, message, ...rest)
-    const reply = (result: unknown) => {
-      setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: { id: req.id, result } })), 0)
-    }
-    if (req.method === 'shorts') {
-      w.__shortsRpcCount = (w.__shortsRpcCount ?? 0) + 1
-      const seed = typeof req.args?.[0] === 'string' ? req.args[0] : undefined
-      const all = [
-        { id: 'shortvid001', poster: thumbUrl, title: 'Vertical Short One' },
-        { id: 'shortvid002', poster: thumbUrl, title: 'Vertical Short Two' },
-        { id: 'shortvid003', poster: thumbUrl, title: 'Vertical Short Three' },
-      ]
-      const ordered = seed && all.some(item => item.id === seed)
-        ? [all.find(item => item.id === seed)!, ...all.filter(item => item.id !== seed)]
-        : all
-      reply({ items: ordered, cursor: null })
-      return
-    }
-    if (req.method === 'home') {
-      reply({ items: homeItems, shorts: [], chips: [], cursor: undefined })
-      return
-    }
-    if (req.method === 'watch') {
-      const id = typeof req.args?.[0] === 'string' ? req.args[0] : 'shortvid001'
-      w.__watchRpcIds!.push(id)
-      reply({
-        id,
-        title: titles[id] ?? 'Home Feed Video',
-        viewCountText: '85K views',
-        shortViewCountText: '85K',
-        publishedDateText: 'Nov 28, 2026',
-        relativeDateText: '1d ago',
-        hashtags: [],
-        likeCount: 4200,
-        likeCountText: '4.2K',
-        commentCountText: '0',
-        description: 'Mock Short description',
-        descriptionRuns: [{ text: 'Mock Short description' }],
-        likeStatus: 'INDIFFERENT',
-        channel: {
-          id: `UC${id}`,
-          name: 'Short Creator',
-          avatar: thumbUrl,
-          handle: '@shortcreator',
-          subscriberCountText: '100K',
-          isSubscribed: false,
-          notificationLevel: 'NONE',
-          isVerified: true,
-          isVerifiedArtist: false,
-        },
-        autoplayId: 'unrelated99',
-        related: [
-          {
-            id: 'unrelated99',
-            title: 'Unrelated Watch Video',
-            thumbnail: thumbUrl,
-            durationSeconds: 180,
-            isShort: false,
-            channel: { id: 'UCunrelated', name: 'Other Channel', isVerified: true, isVerifiedArtist: false },
+  return {
+    call: ({ method, args, next }) => {
+      if (method === 'shorts') {
+        w.__shortsRpcCount = (w.__shortsRpcCount ?? 0) + 1
+        const seed = typeof args[0] === 'string' ? args[0] : undefined
+        const all = [
+          { id: 'shortvid001', poster: thumb, title: 'Vertical Short One' },
+          { id: 'shortvid002', poster: thumb, title: 'Vertical Short Two' },
+          { id: 'shortvid003', poster: thumb, title: 'Vertical Short Three' },
+        ]
+        const ordered = seed && all.some(item => item.id === seed)
+          ? [all.find(item => item.id === seed)!, ...all.filter(item => item.id !== seed)]
+          : all
+        return { items: ordered, cursor: null }
+      }
+      if (method === 'home') return { items: homeItems, shorts: [], chips: [], cursor: undefined }
+      if (method === 'watch') {
+        const id = typeof args[0] === 'string' ? args[0] : 'shortvid001'
+        w.__watchRpcIds!.push(id)
+        return {
+          id,
+          title: titles[id] ?? 'Home Feed Video',
+          viewCountText: '85K views',
+          shortViewCountText: '85K',
+          publishedDateText: 'Nov 28, 2026',
+          relativeDateText: '1d ago',
+          hashtags: [],
+          likeCount: 4200,
+          likeCountText: '4.2K',
+          commentCountText: '0',
+          description: 'Mock Short description',
+          descriptionRuns: [{ text: 'Mock Short description' }],
+          likeStatus: 'INDIFFERENT',
+          channel: {
+            id: `UC${id}`,
+            name: 'Short Creator',
+            avatar: thumb,
+            handle: '@shortcreator',
+            subscriberCountText: '100K',
+            isSubscribed: false,
+            notificationLevel: 'NONE',
+            isVerified: true,
+            isVerifiedArtist: false,
           },
-        ],
-        relatedChips: [],
-        chapters: [],
-        cardTeasers: [],
-        commentsHidden: true,
-      })
-      return
-    }
-    if (req.method === 'searchSuggestions') {
-      reply([])
-      return
-    }
-    return post.call(this, message, ...rest)
-  } as typeof MessagePort.prototype.postMessage
-}
+          autoplayId: 'unrelated99',
+          related: [
+            {
+              id: 'unrelated99',
+              title: 'Unrelated Watch Video',
+              thumbnail: thumb,
+              durationSeconds: 180,
+              isShort: false,
+              channel: { id: 'UCunrelated', name: 'Other Channel', isVerified: true, isVerifiedArtist: false },
+            },
+          ],
+          relatedChips: [],
+          chapters: [],
+          cardTeasers: [],
+          commentsHidden: true,
+        }
+      }
+      if (method === 'searchSuggestions') return []
+      return next(...args)
+    },
+  }
+}, thumbUrl)
 
 const box = (locator: Locator) => locator.evaluate((element) => {
   const { left, top, right, bottom, width, height } = element.getBoundingClientRect()
@@ -264,7 +247,7 @@ const setupShortsRoutes = async (page: Page) => {
   await page.route('**/src/player/shaka.ts*', route =>
     route.fulfill({ status: 200, contentType: 'application/javascript', body: SHAKA_SHORTS_MOCK_JS }),
   )
-  await page.addInitScript(installShortsAndHomeMock, THUMB)
+  await installShortsAndHomeMock(page, THUMB)
 }
 
 const dockActiveShort = async (page: Page, startId = 'shortvid001') => {

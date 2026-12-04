@@ -1,10 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { HOST_BOOTSTRAP, HOST_HELLO } from '../../../src/engine/protocol'
-import { BUILD, querySelector } from '../fixtures/build-tag'
+import type { FrameApi } from '../../../src/frame/protocol'
+
+const startedArgs: Array<{ direct: boolean, close: () => void }> = []
+const startLocalEngine = vi.fn(async ({ direct }: { direct: boolean }) => {
+  const close = vi.fn()
+  startedArgs.push({ direct, close })
+  return { api: {} as FrameApi, signedIn: false, close }
+})
 
 vi.mock('../../../src/engine/platform', () => ({
   startPlatform: async () => ({
+    extFetch: async () => null,
     openEgressPort: () => new MessageChannel().port2,
     openExtFetchPort: () => new MessageChannel().port2,
   }),
@@ -15,68 +22,47 @@ vi.mock('../../../src/engine/agent-host', () => ({
   startAgentHost: () => ({ openBridge: () => new MessageChannel().port2, signedIn: false }),
 }))
 
-const ORIGIN = 'https://youtube.fkn.app'
+vi.mock('../../../__yt_engine__/local', () => ({
+  startLocalEngine,
+}))
 
-type Posted = { message: { type?: string, direct?: boolean }, transfer: unknown[] }
-
-// just enough of a window for client.ts to post its bootstrap to one host frame
-const installWindow = (flags: Record<string, string>) => {
-  const posted: Posted[] = []
-  const listeners = new Set<(event: MessageEvent) => void>()
-  const dataset: Record<string, string> = {}
-  const contentWindow = { postMessage: (message: Posted['message'], _origin: string, transfer: unknown[] = []) => posted.push({ message, transfer }) }
-  vi.stubGlobal('document', {
-    createElement: () => ({ contentWindow, remove: () => {} }),
-    body: { appendChild: () => {} },
-    documentElement: { dataset },
-    querySelector,
-  })
+const installDom = (flags: Record<string, string>) => {
+  vi.stubGlobal('document', { documentElement: { dataset: {} } })
   vi.stubGlobal('window', {
-    addEventListener: (_type: string, listener: (event: MessageEvent) => void) => listeners.add(listener),
-    removeEventListener: (_type: string, listener: (event: MessageEvent) => void) => listeners.delete(listener),
+    addEventListener: () => {},
+    removeEventListener: () => {},
   })
-  vi.stubGlobal('location', { origin: ORIGIN })
   vi.stubGlobal('localStorage', { getItem: (key: string) => flags[key] ?? null })
-  const hello = () => {
-    for (const listener of listeners) {
-      listener({ origin: ORIGIN, source: contentWindow, data: { type: HOST_HELLO, build: BUILD }, ports: [] } as unknown as MessageEvent)
-    }
-  }
-  return { posted, dataset, hello }
 }
-
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 
 describe('the engine bootstrap and the direct lane', () => {
   beforeEach(() => {
     vi.resetModules()
+    startedArgs.length = 0
+    startLocalEngine.mockClear()
   })
 
   afterEach(() => {
     vi.unstubAllGlobals()
   })
 
-  it('tells the engine frame to send nothing direct when the step is turned off', async () => {
-    const window = installWindow({ 'yt-client:step:direct': '0' })
+  it('tells the local engine to send nothing direct when the step is turned off', async () => {
+    installDom({ 'yt-client:step:direct': '0' })
     const { startEngine, resetEngine } = await import('../../../src/engine/client')
-    void startEngine().catch(() => {})
-    window.hello()
-    await settle()
-    const [bootstrap] = window.posted.filter(({ message }) => message.type === HOST_BOOTSTRAP)
-    expect(bootstrap?.message).toEqual({ type: HOST_BOOTSTRAP, build: BUILD, signedIn: false, direct: false, attempt: 1 })
-    expect(bootstrap?.transfer).toHaveLength(3)
+    await startEngine()
+    expect(startedArgs).toHaveLength(1)
+    expect(startedArgs[0]!.direct).toBe(false)
     resetEngine()
+    expect(startedArgs[0]!.close).toHaveBeenCalledTimes(1)
   })
 
-  it('lets the engine frame send direct by default', async () => {
-    const window = installWindow({})
+  it('lets the local engine send direct by default', async () => {
+    installDom({})
     const { startEngine, resetEngine } = await import('../../../src/engine/client')
-    void startEngine().catch(() => {})
-    window.hello()
-    await settle()
-    const [bootstrap] = window.posted.filter(({ message }) => message.type === HOST_BOOTSTRAP)
-    expect(bootstrap?.message).toEqual({ type: HOST_BOOTSTRAP, build: BUILD, signedIn: false, direct: true, attempt: 1 })
-    expect(bootstrap?.transfer).toHaveLength(3)
+    await startEngine()
+    expect(startedArgs).toHaveLength(1)
+    expect(startedArgs[0]!.direct).toBe(true)
     resetEngine()
+    expect(startedArgs[0]!.close).toHaveBeenCalledTimes(1)
   })
 })

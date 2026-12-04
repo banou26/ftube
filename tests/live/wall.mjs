@@ -91,16 +91,15 @@ const observeRecovery = () => {
       videos.add(video)
       seen.videos++
     }
-    for (const frame of document.querySelectorAll('iframe[src$="/__yt_engine__/engine.html"]')) {
-      if (hosts.has(frame)) continue
-      hosts.add(frame)
+    const stage = document.documentElement?.dataset.stage
+    if (stage === 'bootstrap' && !hosts.has(stage + seen.engine.length)) {
       seen.hosts++
     }
     const engine = document.documentElement?.dataset.engine
     if (engine && engine !== seen.engine.at(-1)) seen.engine.push(engine)
   }
   window.__wall = seen
-  new MutationObserver(scan).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-engine'] })
+  new MutationObserver(scan).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-engine', 'data-stage'] })
 }
 
 // the element is queried afresh on every call, since a retry replaces it and a held one reads a detached buffer

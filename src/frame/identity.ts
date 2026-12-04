@@ -1,3 +1,4 @@
+import { clearLastPlayer } from '../engine/last-player'
 import { clearStoredTokens, resetPoTokenSession } from './botguard'
 
 // the names Scramjet's www.youtube.com realm stored these under (`<host>@<key>`), kept so a browser keeps its visitor id
@@ -49,6 +50,7 @@ export const resetIdentity = async () => {
   try {
     localStorage.removeItem(GVS_ORIGIN_KEY)
   } catch {}
+  clearLastPlayer()
   clearStoredTokens()
   await resetPoTokenSession()
   await deleteInnertubeSessionData()

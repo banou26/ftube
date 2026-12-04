@@ -4,7 +4,7 @@ import { css } from '@emotion/react'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 
-import { COMMENTS_QUERY } from '../components/comments'
+import { COMMENTS_QUERY } from '../components/comments-query'
 import { useOverScreenSettings } from '../components/over-screen-messages'
 import { OverScreenOverlay } from '../components/over-screen-overlay'
 import {

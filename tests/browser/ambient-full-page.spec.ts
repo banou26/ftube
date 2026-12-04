@@ -1,25 +1,13 @@
 import type { Page } from '@playwright/test'
 import type { AmbientArea } from '../../src/player/ambient-options'
 
+import { holdEnginePlayback } from './mock-engine'
 import { expect, hideFknNotice, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/ambient-full-page-harness.tsx'
 const SETTINGS_MOD = '/src/settings.ts'
 
 type RgbPixel = { r: number, g: number, b: number, a: number }
-
-const holdPlayback = () => {
-  if (window.top !== window) return
-  const post = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'postMessage')!.value as (
-    this: MessagePort,
-    message: unknown,
-    ...rest: unknown[]
-  ) => void
-  MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown, ...rest: unknown[]) {
-    if ((message as { method?: string } | null)?.method === 'openPlayback') return
-    return post.call(this, message, ...rest)
-  } as typeof MessagePort.prototype.postMessage
-}
 
 const sampleViewportPixels = async (
   page: Page,
@@ -53,7 +41,7 @@ const mountShortsFullPage = async (
 ) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
-  await page.addInitScript(holdPlayback)
+  await holdEnginePlayback(page)
   await page.emulateMedia({ colorScheme: options.theme ?? 'dark' })
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/privacy')

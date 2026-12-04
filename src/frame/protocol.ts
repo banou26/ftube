@@ -220,7 +220,7 @@ export type FrameApi = SourceApi & {
   ): Promise<PlaybackSession>
   /** The end screen of the video's plain watch page, which the answer to a card's params leaves out. */
   endScreen(videoId: string): Promise<EndScreenElement[]>
-  requestSegment(request: SegmentRequest): Promise<SegmentEnvelope>
+  requestSegment(request: SegmentRequest, progress?: (phase: string) => void): Promise<SegmentEnvelope>
   liveManifest(sessionId: string): Promise<string>
   captionCues(sessionId: string, trackId: string, translateTo?: string): Promise<string>
   cancelSegment(sessionId: string, requestId: string): Promise<void>

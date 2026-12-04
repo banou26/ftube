@@ -2,6 +2,7 @@ import type { CaptionSource, TranslationLanguage } from './captions'
 import type { OpenPlaybackOptions, SegmentEnvelope, SegmentRequest } from './protocol'
 import type { LiveSessionCallbacks } from './sabr'
 
+import { clearLastPlayer } from '../engine/last-player'
 import { getSabrSource } from './innertube'
 import { SEGMENT_CANCELLED, STREAM_REFUSED } from './protocol'
 import { createSabrSession, isSabrSessionRefreshError } from './sabr'
@@ -76,7 +77,10 @@ const handleLiveRefresh = (entry: PlaybackEntry, session: SabrSession, reason: s
     entry.refused ??= refusalError(reason)
     return
   }
-  if (status === 403) entry.clearStoredToken?.()
+  if (status === 403) {
+    entry.clearStoredToken?.()
+    clearLastPlayer()
+  }
   setSegmentRecovery(reason)
   void startRefresh(entry).catch(() => {})
 }
@@ -178,6 +182,7 @@ const refreshSession = async (entry: PlaybackEntry): Promise<boolean> => {
   const videoMimeType = previous.videoFormat.mimeType
   const audioKey = previous.audioFormat.key
   const audioMimeType = previous.audioFormat.mimeType
+  clearLastPlayer()
   const source = await getSabrSource(entry.videoId, entry.playerParams)
   if (entry.closed) throw new Error('youtube: playback session closed during refresh')
   const isDrc = Boolean(previous.audioFormat.isDrc)
@@ -380,7 +385,10 @@ export const requestPlaybackSegment = (
         entry.refused ??= refusalError(error.message)
         throw entry.refused
       }
-      if (error.status === 403) entry.clearStoredToken?.()
+      if (error.status === 403) {
+        entry.clearStoredToken?.()
+        clearLastPlayer()
+      }
       setSegmentRecovery(error.message)
       fanOutProgress('session-refresh')
       // refresh only if the player that failed is still current, or a stale failure disposes a fresh session

@@ -115,15 +115,31 @@ export const readPageChallenge = (html: string, fromIndex = 0): PageChallenge | 
 
 const pagePlayers = new WeakMap<object, string>()
 
-// the page's first ytcfg carries it ahead of the player response, with its slashes escaped
-const readPagePlayerId = (html: string) => html.match(/"PLAYER_JS_URL"\s*:\s*"([^"]+)"/)?.[1]
-  ?.replace(/\\\//g, '/')
-  .match(/\/s\/player\/([\w-]+)\//)?.[1]
+// Live watch HTML emits `"jsUrl":"/s/player/<id>/..."` around 65 KB, well ahead of `"PLAYER_JS_URL"` around 818 KB.
+const PLAYER_ID_KEY = /(?:"jsUrl"|"PLAYER_JS_URL")\s*:\s*"([^"]*)"/g
+
+const readPagePlayerId = (html: string, fromIndex = 0) => {
+  PLAYER_ID_KEY.lastIndex = Math.max(0, fromIndex)
+  let match: RegExpExecArray | null
+  while ((match = PLAYER_ID_KEY.exec(html)) !== null) {
+    const id = match[1]?.replace(/\\\//g, '/').match(/\/s\/player\/([\w-]+)\//)?.[1]
+    if (id) return id
+  }
+  return undefined
+}
 
 const findPagePlayerId = (html: string, fromIndex: number) => {
-  const marker = html.indexOf('"PLAYER_JS_URL"', Math.max(0, fromIndex))
+  const start = Math.max(0, fromIndex)
+  const jsUrlAt = html.indexOf('"jsUrl"', start)
+  const legacyAt = html.indexOf('"PLAYER_JS_URL"', start)
+  const marker = jsUrlAt < 0 ? legacyAt : legacyAt < 0 ? jsUrlAt : Math.min(jsUrlAt, legacyAt)
   if (marker < 0) return { nextFrom: Math.max(fromIndex, html.length - OVERLAP) }
-  return { playerId: readPagePlayerId(html.slice(marker)), nextFrom: marker }
+  const playerId = readPagePlayerId(html, marker)
+  if (playerId) return { playerId, nextFrom: marker }
+  const colonAt = html.indexOf(':', marker)
+  const openQuoteAt = colonAt >= 0 ? html.indexOf('"', colonAt + 1) : -1
+  const closeQuoteAt = openQuoteAt >= 0 ? html.indexOf('"', openQuoteAt + 1) : -1
+  return { nextFrom: closeQuoteAt >= 0 ? Math.max(marker + 1, html.length - OVERLAP) : marker }
 }
 
 const scanChallenge = (html: string, fromIndex: number) => {
@@ -261,7 +277,16 @@ let lastRead: { videoId: string, visitorData: Promise<string> | undefined, playe
 let lastWarm: { visitorData: Promise<string> | undefined } | undefined
 let unusedChallenge: Promise<PageChallenge> | undefined
 let hasStartedRead = false
-const firstRead = Promise.withResolvers<void>()
+let firstRead = Promise.withResolvers<void>()
+
+/** Resets module-level watch page read/challenge state when restarting the in-process engine. */
+export const resetWatchPageState = () => {
+  lastRead = undefined
+  lastWarm = undefined
+  unusedChallenge = undefined
+  hasStartedRead = false
+  firstRead = Promise.withResolvers<void>()
+}
 
 /**
  * A watch page's player response, read as the visitor `visitorData` names when given (omitting `X-Goog-Visitor-Id`

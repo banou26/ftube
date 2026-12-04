@@ -128,7 +128,6 @@ describe('youtubeEmbedRedirect', () => {
       '/signin',
       '/feed/subscriptions',
       '/assets/app.js',
-      '/__yt_engine__/engine.html',
       '/unknown',
     ]) {
       expect(mapUrl(path)).toBeUndefined()

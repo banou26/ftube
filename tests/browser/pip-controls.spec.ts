@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 
+import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
 import { expect, hideFknNotice, test } from './test'
 
@@ -122,14 +123,7 @@ const THUMB = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#1e293b"/></svg>',
 )}`
 
-const installUnifiedEngineMock = (thumbUrl: string) => {
-  if (window.top !== window) return
-  const post = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'postMessage')!.value as (
-    this: MessagePort,
-    message: unknown,
-    ...rest: unknown[]
-  ) => void
-
+const installUnifiedEngineMock = (page: Page, thumbUrl: string) => installEngineHook(page, (thumb) => {
   const homeItems = [
     {
       kind: 'video',
@@ -139,7 +133,7 @@ const installUnifiedEngineMock = (thumbUrl: string) => {
       description: 'First video description',
       descriptionSnippet: 'First video snippet',
       snippetRuns: [{ text: 'First video snippet', bold: false }],
-      thumbnail: thumbUrl,
+      thumbnail: thumb,
       thumbnailSrcset: undefined,
       animatedThumbnail: undefined,
       durationSeconds: 180,
@@ -151,7 +145,7 @@ const installUnifiedEngineMock = (thumbUrl: string) => {
       isShort: false,
       progressPercent: undefined,
       badges: [],
-      channel: { id: 'UCdock', name: 'Channel One', avatar: thumbUrl, isVerified: true, isVerifiedArtist: false },
+      channel: { id: 'UCdock', name: 'Channel One', avatar: thumb, isVerified: true, isVerifiedArtist: false },
       chapters: [],
       chaptersTitle: undefined,
       byline: [],
@@ -171,90 +165,77 @@ const installUnifiedEngineMock = (thumbUrl: string) => {
   const spec = window as unknown as { __signedIn?: boolean, __rateCalls: unknown[][] }
   spec.__rateCalls = []
 
-  MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown, ...rest: unknown[]) {
-    const req = message as { id?: number, method?: string, args?: unknown[] } | null
-    if (!req?.method) return post.call(this, message, ...rest)
-    const reply = (result: unknown) => {
-      setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: { id: req.id, result } })), 0)
-    }
-    if (req.method === 'session') {
-      reply(spec.__signedIn ? { signedIn: true, name: 'Viewer', handle: 'viewer', accounts: [] } : { signedIn: false, accounts: [] })
-      return
-    }
-    if (req.method === 'rateVideo') {
-      spec.__rateCalls.push(req.args ?? [])
-      reply({ id: req.args?.[0], likeStatus: req.args?.[1] })
-      return
-    }
-    if (req.method === 'home') {
-      reply({ items: homeItems, shorts: [], chips: [], cursor: undefined })
-      return
-    }
-    if (req.method === 'shorts') {
-      const seed = typeof req.args?.[0] === 'string' ? req.args[0] : undefined
-      const all = [
-        { id: 'shortvid001', poster: thumbUrl, title: 'Vertical Short One' },
-        { id: 'shortvid002', poster: thumbUrl, title: 'Vertical Short Two' },
-        { id: 'shortvid003', poster: thumbUrl, title: 'Vertical Short Three' },
-      ]
-      const ordered = seed && all.some(item => item.id === seed)
-        ? [all.find(item => item.id === seed)!, ...all.filter(item => item.id !== seed)]
-        : all
-      reply({ items: ordered, cursor: null })
-      return
-    }
-    if (req.method === 'watch') {
-      const id = typeof req.args?.[0] === 'string' ? req.args[0] : 'dockvid0001'
-      reply({
-        id,
-        title: titles[id] ?? 'First Search Video',
-        viewCountText: '120,000 views',
-        shortViewCountText: '120K views',
-        publishedDateText: 'Nov 28, 2026',
-        relativeDateText: '1d ago',
-        hashtags: [],
-        likeCount: 4200,
-        likeCountText: '4.2K',
-        commentCountText: '0',
-        description: 'Mock description',
-        descriptionRuns: [{ text: 'Mock description' }],
-        likeStatus: 'INDIFFERENT',
-        channel: {
-          id: `UC${id}`,
-          name: id.startsWith('short') ? 'Short Creator' : 'Channel One',
-          avatar: thumbUrl,
-          handle: '@creator',
-          subscriberCountText: '100K',
-          isSubscribed: false,
-          notificationLevel: 'NONE',
-          isVerified: true,
-          isVerifiedArtist: false,
-        },
-        autoplayId: id === 'dockvid0001' ? 'prevvid0003' : 'dockvid0001',
-        related: [
-          {
-            id: id === 'dockvid0001' ? 'prevvid0003' : 'dockvid0001',
-            title: id === 'dockvid0001' ? 'Third Preview Video' : 'First Search Video',
-            thumbnail: thumbUrl,
-            durationSeconds: 180,
-            isShort: false,
-            channel: { id: 'UCother', name: 'Other Channel', isVerified: true, isVerifiedArtist: false },
+  return {
+    call: ({ method, args, next }) => {
+      if (method === 'session') {
+        return spec.__signedIn ? { signedIn: true, name: 'Viewer', handle: 'viewer', accounts: [] } : { signedIn: false, accounts: [] }
+      }
+      if (method === 'rateVideo') {
+        spec.__rateCalls.push(args)
+        return { id: args[0], likeStatus: args[1] }
+      }
+      if (method === 'home') return { items: homeItems, shorts: [], chips: [], cursor: undefined }
+      if (method === 'shorts') {
+        const seed = typeof args[0] === 'string' ? args[0] : undefined
+        const all = [
+          { id: 'shortvid001', poster: thumb, title: 'Vertical Short One' },
+          { id: 'shortvid002', poster: thumb, title: 'Vertical Short Two' },
+          { id: 'shortvid003', poster: thumb, title: 'Vertical Short Three' },
+        ]
+        const ordered = seed && all.some(item => item.id === seed)
+          ? [all.find(item => item.id === seed)!, ...all.filter(item => item.id !== seed)]
+          : all
+        return { items: ordered, cursor: null }
+      }
+      if (method === 'watch') {
+        const id = typeof args[0] === 'string' ? args[0] : 'dockvid0001'
+        return {
+          id,
+          title: titles[id] ?? 'First Search Video',
+          viewCountText: '120,000 views',
+          shortViewCountText: '120K views',
+          publishedDateText: 'Nov 28, 2026',
+          relativeDateText: '1d ago',
+          hashtags: [],
+          likeCount: 4200,
+          likeCountText: '4.2K',
+          commentCountText: '0',
+          description: 'Mock description',
+          descriptionRuns: [{ text: 'Mock description' }],
+          likeStatus: 'INDIFFERENT',
+          channel: {
+            id: `UC${id}`,
+            name: id.startsWith('short') ? 'Short Creator' : 'Channel One',
+            avatar: thumb,
+            handle: '@creator',
+            subscriberCountText: '100K',
+            isSubscribed: false,
+            notificationLevel: 'NONE',
+            isVerified: true,
+            isVerifiedArtist: false,
           },
-        ],
-        relatedChips: [],
-        chapters: [],
-        cardTeasers: [],
-        commentsHidden: true,
-      })
-      return
-    }
-    if (req.method === 'searchSuggestions') {
-      reply([])
-      return
-    }
-    return post.call(this, message, ...rest)
-  } as typeof MessagePort.prototype.postMessage
-}
+          autoplayId: id === 'dockvid0001' ? 'prevvid0003' : 'dockvid0001',
+          related: [
+            {
+              id: id === 'dockvid0001' ? 'prevvid0003' : 'dockvid0001',
+              title: id === 'dockvid0001' ? 'Third Preview Video' : 'First Search Video',
+              thumbnail: thumb,
+              durationSeconds: 180,
+              isShort: false,
+              channel: { id: 'UCother', name: 'Other Channel', isVerified: true, isVerifiedArtist: false },
+            },
+          ],
+          relatedChips: [],
+          chapters: [],
+          cardTeasers: [],
+          commentsHidden: true,
+        }
+      }
+      if (method === 'searchSuggestions') return []
+      return next(...args)
+    },
+  }
+}, thumbUrl)
 
 const installDocumentPipMock = () => {
   if (window.top !== window) return
@@ -352,7 +333,7 @@ const setupOfflineApp = async (page: Page) => {
   await page.route('**/src/player/shaka.ts*', route =>
     route.fulfill({ status: 200, contentType: 'application/javascript', body: SHAKA_PIP_MOCK_JS }),
   )
-  await page.addInitScript(installUnifiedEngineMock, THUMB)
+  await installUnifiedEngineMock(page, THUMB)
 }
 
 const box = (locator: Locator) => locator.evaluate((element) => {
