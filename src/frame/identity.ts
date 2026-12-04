@@ -6,6 +6,8 @@ export const VISITOR_DATA_KEY = 'www.youtube.com@yt-client:visitor-data'
 
 export const GVS_ORIGIN_KEY = 'www.youtube.com@yt-client:gvs-origin'
 
+export const CATALOG_CONTEXT_KEY = 'yt-client:catalog-context:v1'
+
 const INNERTUBE_DB = 'youtubei.js'
 const INNERTUBE_STORE = 'kv-store'
 const INNERTUBE_SESSION_KEY = 'innertube_session_data'
@@ -49,6 +51,9 @@ export const resetIdentity = async () => {
   } catch {}
   try {
     localStorage.removeItem(GVS_ORIGIN_KEY)
+  } catch {}
+  try {
+    localStorage.removeItem(CATALOG_CONTEXT_KEY)
   } catch {}
   clearLastPlayer()
   clearStoredTokens()

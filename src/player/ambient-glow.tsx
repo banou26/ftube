@@ -56,7 +56,8 @@ export const AMBIENT_BAKED_BLUR_PX = 4
 export const AMBIENT_BARS_FILTER_DEFAULT: AmbientFilter = { blurRem: 3.8, saturate: 1.55, brightness: 0.92 }
 export const AMBIENT_BARS_FILTER_VIVID: AmbientFilter = { blurRem: 3.8, saturate: 2.1, brightness: 1.02 }
 
-/** Minimum interval between `getImageData` readbacks during settled vs active playback (ms). */
+// Settled playback polls CPU pixels at 200ms to catch scene cuts promptly; active motion already updates
+// glowCanvas on the GPU every 100ms, so CPU readbacks only need to refresh crop/bars and settlement at 300ms.
 const AMBIENT_READBACK_SETTLED_MS = 200
 const AMBIENT_READBACK_ACTIVE_MS = 300
 
@@ -857,7 +858,7 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
     let delta = 0
     const needsAverage = [...targets].some(target => target.fillMode === 'average')
     const readbackInterval = pendingLevels < AMBIENT_SETTLED_LEVELS ? AMBIENT_READBACK_SETTLED_MS : AMBIENT_READBACK_ACTIVE_MS
-    const shouldReadback = !hasSample || instant || needsAverage || (now - lastReadbackAt >= readbackInterval)
+    const shouldReadback = !hasSample || instant || (needsAverage && lastAverageColor === undefined) || (now - lastReadbackAt >= readbackInterval)
     if (shouldReadback) {
       lastReadbackAt = now
       delta = 255
@@ -928,27 +929,31 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
       resizeHeight: AMBIENT_SAMPLE_HEIGHT,
       resizeQuality: 'low',
     })
-      .then((bitmap) => {
-        captureInFlight = false
-        try {
+      .then(
+        (bitmap) => {
+          captureInFlight = false
+          try {
+            if (destroyed || seq !== sampleSeq) return
+            if (!anyLive() || video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) return
+            scratchCtx.clearRect(0, 0, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT)
+            scratchCtx.drawImage(bitmap, 0, 0, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT)
+            processScratchFrame(false, performance.now())
+          } catch {
+            // Ignore transient frame-read errors once bitmap capture succeeded.
+          } finally {
+            bitmap.close()
+          }
+        },
+        () => {
+          captureInFlight = false
           if (destroyed || seq !== sampleSeq) return
-          if (!anyLive() || video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) return
-          scratchCtx.clearRect(0, 0, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT)
-          scratchCtx.drawImage(bitmap, 0, 0, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT)
-          processScratchFrame(false, performance.now())
-        } finally {
-          bitmap.close()
-        }
-      })
-      .catch(() => {
-        captureInFlight = false
-        if (destroyed || seq !== sampleSeq) return
-        try {
-          drawSync()
-        } catch {
-          // Ignore transient frame-read errors before the first decoded frame.
-        }
-      })
+          try {
+            drawSync()
+          } catch {
+            // Ignore transient frame-read errors before the first decoded frame.
+          }
+        },
+      )
   }
 
   const cancelLoop = () => {

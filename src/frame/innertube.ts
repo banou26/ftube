@@ -25,11 +25,11 @@ import { manifestFormats, pickAudioFormat, pickInitialVideoFormat, playableForma
 import { PLAYBACK_REFUSED } from './protocol'
 import { readRefusal } from './refusal'
 import { parseStoryboards } from './storyboard'
-import { GVS_ORIGIN_KEY, VISITOR_DATA_KEY } from './identity'
+import { CATALOG_CONTEXT_KEY, GVS_ORIGIN_KEY, VISITOR_DATA_KEY } from './identity'
 import { realm } from './realm'
 import { fetchPlayerResponse, pagePlayerOf, warmChallengePage } from './watch-page'
 
-export { GVS_ORIGIN_KEY }
+export { CATALOG_CONTEXT_KEY, GVS_ORIGIN_KEY }
 
 type YoutubeFormat = {
   itag: number
@@ -76,7 +76,6 @@ type InnertubeContext = {
   }
 }
 
-export const CATALOG_CONTEXT_KEY = 'yt-client:catalog-context:v1'
 export const CATALOG_CONTEXT_TTL_MS = 12 * 60 * 60 * 1000
 export const CATALOG_CONTEXT_REFRESH_MS = 60 * 60 * 1000
 
@@ -311,19 +310,26 @@ const scheduleCatalogRefresh = (
   targetClient: Innertube,
   authCookie: string | undefined,
 ) => {
+  const initialVisitor = readVisitorData()
   const run = () => {
+    if (readVisitorData() !== initialVisitor) return
     void Innertube.create({
       fetch: youtubeFetch,
       lang: INTERFACE_LANGUAGE,
       generate_session_locally: false,
       retrieve_innertube_config: true,
       retrieve_player: false,
-      visitor_data: readVisitorData(),
+      visitor_data: initialVisitor,
       ...(authCookie && { cookie: authCookie, account_index: readAuthUserIndex() }),
     }).then((fresh) => {
       if (resolvedCatalog !== targetClient) return
+      // Abort refresh writeback if resetIdentity() ran or visitorData changed while the request was in flight.
+      if (readVisitorData() !== initialVisitor) return
       const currentIdentity = currentCatalogIdentity()
       if (!sameCatalogIdentity(currentIdentity, expected)) return
+      if (initialVisitor) {
+        (fresh.session.context as unknown as InnertubeContext).client.visitorData = initialVisitor
+      }
       const snapshot = persistCatalogClient(fresh, currentIdentity)
       applyCachedCatalogContext(targetClient, snapshot)
     }).catch(() => {})

@@ -233,8 +233,39 @@ describe('catalog context localStorage cache', () => {
     expect(youtube.createCalls).toHaveLength(2)
     expect(youtube.createCalls[1]!.generate_session_locally).toBe(false)
     expect(youtube.createCalls[1]!.retrieve_innertube_config).toBe(true)
-    expect(youtube.clients[0]!.session.context.client.visitorData).toBe('refreshed-visitor-2')
+    // Preserve live visitorData across background config refresh so minted tokens remain consistent.
+    expect(youtube.clients[0]!.session.context.client.visitorData).toBe('cached-visitor-old')
+    expect(storage.get(VISITOR_DATA_KEY)).toBe('cached-visitor-old')
     expect(youtube.clients[0]!.session.context.client.clientVersion).toBe('2.20261205.00.00')
+  })
+
+  it('drops background refresh writeback when resetIdentity clears VISITOR_DATA_KEY in flight', async () => {
+    const { CATALOG_CONTEXT_KEY, VISITOR_DATA_KEY } = await import('../../../src/frame/identity')
+    storage.set(VISITOR_DATA_KEY, 'cached-visitor-stale')
+    storage.set(CATALOG_CONTEXT_KEY, JSON.stringify({
+      v: 1,
+      hl: 'en',
+      signedIn: false,
+      visitorData: 'cached-visitor-stale',
+      clientVersion: '2.20261008.00.00',
+      savedAt: Date.now() - (61 * 60 * 1000),
+    }))
+
+    youtube.visitorFromServer = 'stale-refresh-visitor'
+    youtube.configVersion = '2.20261205.00.00'
+    await import('../../../src/frame/innertube')
+    await settle()
+
+    expect(queuedIdle).toHaveLength(1)
+    storage.delete(VISITOR_DATA_KEY)
+    storage.delete(CATALOG_CONTEXT_KEY)
+
+    queuedIdle.shift()!()
+    await settle()
+
+    expect(storage.get(VISITOR_DATA_KEY)).toBeUndefined()
+    expect(storage.get(CATALOG_CONTEXT_KEY)).toBeUndefined()
+    expect(youtube.clients[0]!.session.context.client.visitorData).toBe('cached-visitor-stale')
   })
 
   it('bypasses cache when VISITOR_DATA_KEY differs or auth account changes', async () => {

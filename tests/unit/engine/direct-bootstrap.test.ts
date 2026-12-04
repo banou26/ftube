@@ -17,8 +17,10 @@ vi.mock('../../../src/engine/platform', () => ({
   abortPlatformEgress: () => {},
 }))
 
+const startAgentHost = vi.fn(() => ({ openBridge: () => new MessageChannel().port2, signedIn: false }))
+
 vi.mock('../../../src/engine/agent-host', () => ({
-  startAgentHost: () => ({ openBridge: () => new MessageChannel().port2, signedIn: false }),
+  startAgentHost,
 }))
 
 vi.mock('../../../__yt_engine__/local', () => ({
@@ -39,6 +41,7 @@ describe('the engine bootstrap and the direct lane', () => {
     vi.resetModules()
     startedArgs.length = 0
     startLocalEngine.mockClear()
+    startAgentHost.mockClear()
   })
 
   afterEach(() => {
@@ -63,5 +66,21 @@ describe('the engine bootstrap and the direct lane', () => {
     expect(startedArgs[0]!.direct).toBe(true)
     resetEngine()
     expect(startedArgs[0]!.close).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps deferred agent lazy across bare startEngine() calls until warmAgent is requested', async () => {
+    installDom({})
+    const { startEngine, resetEngine } = await import('../../../src/engine/client')
+    await startEngine({ deferAgent: true })
+    expect(startAgentHost).toHaveBeenCalledTimes(1)
+    expect(startAgentHost).toHaveBeenLastCalledWith({ lazy: true })
+
+    await startEngine()
+    expect(startAgentHost).toHaveBeenCalledTimes(1)
+
+    await startEngine({ warmAgent: true })
+    expect(startAgentHost).toHaveBeenCalledTimes(2)
+    expect(startAgentHost).toHaveBeenLastCalledWith({ lazy: false })
+    resetEngine()
   })
 })

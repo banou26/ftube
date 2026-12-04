@@ -617,7 +617,7 @@ const ShortsPlayer = (
     const shakaModule = warmShaka()
     void shakaModule.catch(() => {})
     void (async () => {
-      const api = await startEngine()
+      const api = await startEngine({ warmAgent: true })
       if (abort.signal.aborted) return
       // Pick the smallest format covering the rendered box BEFORE load so prewarmStart() and Shaka open directly on
       // the final Short tier without downloading a low-res segment only to clear buffers and re-fetch.

@@ -961,7 +961,7 @@ const VideoPlayer = (
     const shakaModule = warmShaka()
     void shakaModule.catch(() => {})
     void (async () => {
-      const api = await startEngine()
+      const api = await startEngine({ warmAgent: true })
       if (abort.signal.aborted) return
       const currentEmbed = embedRef.current
       const live = currentEmbed?.liveControlRef?.current

@@ -14,7 +14,7 @@ export const prefetchPlayback = (videoId: string, playerParams?: string) => {
   prefetched.add(key)
   if (prefetched.size > 128) prefetched.delete(prefetched.values().next().value!)
   void warmShaka().catch(() => {})
-  void startEngine().then((api) => (
+  void startEngine({ warmAgent: true }).then((api) => (
     playerParams ? api.prefetchPlayback(videoId, playerParams) : api.prefetchPlayback(videoId)
   )).catch(() => {})
 }

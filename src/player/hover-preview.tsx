@@ -605,7 +605,7 @@ export const HoverPreview = (
         // Start importing the local Shaka chunk only once the pointer settles past the dwell window.
         const shakaModule = warmShaka()
         void shakaModule.catch(() => {})
-        const api = await startEngine()
+        const api = await startEngine({ warmAgent: true })
         if (abort.signal.aborted || token !== activeToken) return
         const maxHeight = Math.min(PREVIEW_MAX_HEIGHT, Math.max(240, Math.ceil(video.getBoundingClientRect().height * devicePixelRatio)))
         const sessionPromise = api.openPlayback(videoId, maxHeight, playerParams, undefined, true)

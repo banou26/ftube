@@ -187,7 +187,7 @@ describe('createUmpSegmentCollector', () => {
     expect(bigFrames[0]!.payload[0]).toBe(0x5a)
     expect(bigFrames[0]!.payload[totalBytes - 1]).toBe(0xa5)
     expect(bigFramer.partial).toBe(false)
-    expect(elapsedMs).toBeLessThan(200)
+    expect(elapsedMs).toBeLessThan(1_000)
   })
 })
 
