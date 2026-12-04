@@ -13,7 +13,6 @@ vi.mock('../../../src/engine/platform', () => ({
   startPlatform: async () => ({
     extFetch: async () => null,
     openEgressPort: () => new MessageChannel().port2,
-    openExtFetchPort: () => new MessageChannel().port2,
   }),
   abortPlatformEgress: () => {},
 }))

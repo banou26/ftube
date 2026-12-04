@@ -1,5 +1,5 @@
 import type { BrowserSession } from '../history/browser-history'
-import type { ExtFetchRequest, ExtFetchResponse, TransportRequest, TransportResponse } from './protocol'
+import type { TransportRequest, TransportResponse } from './protocol'
 
 import { withLanguage } from './accept-language'
 import { fastPlayerRequestBody, PLAYER_ENDPOINT } from './last-player'
@@ -98,46 +98,6 @@ export const releaseWhenOver = (response: TransportResponse | null, release: () 
     },
   })
   return { ...response, body }
-}
-
-type ExtFetch = Extract<ExtFetchRequest, { type: 'fetch' }>
-
-/**
- * Answers the extension fetches asked on `port` with `run`, and aborts one on its `cancel`. Each request's signal is
- * also aborted once its answer is over (`releaseWhenOver`) or `run` failed, which is what lets osra let it go.
- */
-export const serveExtFetch = (port: MessagePort, run: (request: ExtFetch, signal: AbortSignal) => Promise<TransportResponse | null>) => {
-  const aborts = new Map<number, AbortController>()
-  port.addEventListener('message', (event) => {
-    const request = event.data as ExtFetchRequest
-    if (request.type === 'cancel') {
-      aborts.get(request.id)?.abort()
-      aborts.delete(request.id)
-      return
-    }
-    const abort = new AbortController()
-    aborts.set(request.id, abort)
-    void run(request, abort.signal).then(
-      (answer) => {
-        aborts.delete(request.id)
-        const response = releaseWhenOver(answer, () => abort.abort())
-        // the response BODY transfers (a ReadableStream cannot be cloned), the REQUEST body never does: the tunnelled fallback reuses the same options object
-        port.postMessage(
-          { id: request.id, response } satisfies ExtFetchResponse,
-          response?.body ? [response.body] : [],
-        )
-      },
-      (error) => {
-        aborts.delete(request.id)
-        abort.abort()
-        port.postMessage({
-          id: request.id,
-          error: error instanceof Error ? error.message : String(error),
-        } satisfies ExtFetchResponse)
-      },
-    )
-  })
-  port.start()
 }
 
 let fknLib: typeof import('@fkn/lib') | undefined
@@ -496,51 +456,62 @@ const create = async () => {
     // a throw here is answered as null for a named upstream bug: @fkn/lib's forgeable-header validator `(headers ?? []).map(([name]) => ...)` wants an array of [name, value] pairs and throws `(p ?? []).map is not a function` (surfacing as `botguard: challenge failed`) when the lib and the extension build disagree about that shape, which they can since they are separate artifacts on separate release cadences
     // without the catch that throw reaches the attestation calls, no minter session is ever built, and the whole session stays on cold-start tokens at the ~60s preview cap
     // an abort is rethrown rather than swallowed: it is this caller's own cancellation and the tunnel must not re-issue behind it
+    const requestAbort = new AbortController()
+    const onCallerAbort = () => requestAbort.abort(signal?.reason)
+    signal?.addEventListener('abort', onCallerAbort, { once: true })
+    const releaseSignal = () => {
+      signal?.removeEventListener('abort', onCallerAbort)
+      requestAbort.abort()
+    }
     const send = () => lib.extension.fetch(url, {
       method: requestOptions.method,
       headers: requestOptions.headers,
       body: requestOptions.body ?? undefined,
       redirect,
-      signal,
+      signal: requestAbort.signal,
     })
-    const response = await send()
-      .catch((error: unknown) => {
-        // Retry once on an idle MV3 service-worker stop for idempotent requests and SABR fetches rather than dropping to the WebVPN tunnel.
-        if (!signal?.aborted && lib.isBackgroundStopped?.(error) && mayRetryOnBackgroundStop(url, requestOptions.method)) {
-          return send()
-        }
-        throw error
-      })
-      .catch((error: unknown) => {
-        if (signal?.aborted) throw error
-        if (!warnedExtFetchFailure) {
-          warnedExtFetchFailure = true
-          // message AND stack, as separate arguments: FIREFOX'S `error.stack` DOES NOT INCLUDE THE MESSAGE the way V8's does
-          console.warn(
-            '[yt-client] extension fetch failed, falling back to the tunnel for this and later requests:',
-            error instanceof Error ? error.message : String(error),
-            error instanceof Error ? error.stack : undefined,
-          )
-        }
-        return undefined
-      })
-    if (!response) return fallbackToTunnel(signal)
-    if (isOpaqueRedirect(response)) return fallbackToTunnel(signal)
-    return {
+    let response: Response | undefined
+    try {
+      response = await send()
+        .catch((error: unknown) => {
+          // Retry once on an idle MV3 service-worker stop for idempotent requests and SABR fetches rather than dropping to the WebVPN tunnel.
+          if (!signal?.aborted && lib.isBackgroundStopped?.(error) && mayRetryOnBackgroundStop(url, requestOptions.method)) {
+            return send()
+          }
+          throw error
+        })
+        .catch((error: unknown) => {
+          if (signal?.aborted) throw error
+          if (!warnedExtFetchFailure) {
+            warnedExtFetchFailure = true
+            // message AND stack, as separate arguments: FIREFOX'S `error.stack` DOES NOT INCLUDE THE MESSAGE the way V8's does
+            console.warn(
+              '[yt-client] extension fetch failed, falling back to the tunnel for this and later requests:',
+              error instanceof Error ? error.message : String(error),
+              error instanceof Error ? error.stack : undefined,
+            )
+          }
+          return undefined
+        })
+    } catch (error) {
+      releaseSignal()
+      throw error
+    }
+    if (!response) {
+      releaseSignal()
+      return fallbackToTunnel(signal)
+    }
+    if (isOpaqueRedirect(response)) {
+      releaseSignal()
+      void response.body?.cancel().catch(() => {})
+      return fallbackToTunnel(signal)
+    }
+    return releaseWhenOver({
       status: response.status,
       statusText: response.statusText,
       headers: [...response.headers] as [string, string][],
       body: response.body,
-    } satisfies TransportResponse
-  }
-
-  let extFetchPort: MessagePort | undefined
-  const openExtFetchPort = () => {
-    extFetchPort?.close()
-    const channel = new MessageChannel()
-    extFetchPort = channel.port1
-    serveExtFetch(channel.port1, (request, signal) => extFetch(request.url, request.options, signal))
-    return channel.port2
+    }, releaseSignal)
   }
 
   // the history import's only way to the browser's own YouTube session: each call goes to the extension alone, never to the broker or a relay
@@ -553,7 +524,6 @@ const create = async () => {
   return {
     extFetch,
     openEgressPort,
-    openExtFetchPort,
     promptInstall,
     browserSession,
     abortEgress: () => {

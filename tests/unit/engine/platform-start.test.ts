@@ -60,7 +60,7 @@ describe('starting the platform', () => {
     relayWorker.mockResolvedValue(undefined)
     const { startPlatform } = await import('../../../src/engine/platform')
     const platform = await startPlatform()
-    expect(Object.keys(platform).sort()).toEqual(['abortEgress', 'browserSession', 'extFetch', 'openEgressPort', 'openExtFetchPort', 'promptInstall'])
+    expect(Object.keys(platform).sort()).toEqual(['abortEgress', 'browserSession', 'extFetch', 'openEgressPort', 'promptInstall'])
     expect(relayWorker).toHaveBeenCalledTimes(1)
   })
 
@@ -137,46 +137,31 @@ describe('starting the platform', () => {
       .mockResolvedValueOnce(new Response('ok-after-wake', { status: 200 }))
 
     const { startPlatform } = await import('../../../src/engine/platform')
-    const { openExtFetchPort } = await startPlatform()
-    const port = openExtFetchPort()
-    const reply = await new Promise<{ response?: { status: number, body: ReadableStream<Uint8Array> | null } | null, error?: string }>((resolve) => {
-      port.addEventListener('message', (event: MessageEvent) => resolve(event.data), { once: true })
-      port.start()
-      port.postMessage({ type: 'fetch', id: 1, url: 'https://rr1---sn-test.googlevideo.com/videoplayback?rn=1', options: { method: 'POST' } })
-    })
-    expect(reply.error).toBeUndefined()
-    expect(reply.response?.status).toBe(200)
-    expect(await new Response(reply.response?.body).text()).toBe('ok-after-wake')
+    const { extFetch } = await startPlatform()
+    const reply = await extFetch('https://rr1---sn-test.googlevideo.com/videoplayback?rn=1', { method: 'POST' })
+    expect(reply?.status).toBe(200)
+    expect(await new Response(reply?.body).text()).toBe('ok-after-wake')
     expect(extensionFetch).toHaveBeenCalledTimes(2)
-    port.close()
   })
 
   it('caps BackgroundStoppedError retries at one attempt and never retries non-SABR POSTs', async () => {
     isExtensionExposed.mockReturnValue(true)
     relayWorker.mockResolvedValue(undefined)
     const stoppedError = () => Object.assign(new Error('stopped'), { name: 'BackgroundStoppedError' })
-    const sendPortFetch = (port: MessagePort, id: number, url: string, method: string) =>
-      new Promise<{ response?: { status: number } | null, error?: string }>((resolve) => {
-        port.addEventListener('message', (event: MessageEvent) => resolve(event.data), { once: true })
-        port.postMessage({ type: 'fetch', id, url, options: { method } })
-      })
 
     const { startPlatform } = await import('../../../src/engine/platform')
-    const { openExtFetchPort } = await startPlatform()
-    const port = openExtFetchPort()
-    port.start()
+    const { extFetch } = await startPlatform()
 
     extensionFetch.mockRejectedValueOnce(stoppedError()).mockRejectedValueOnce(stoppedError())
-    const twiceStopped = await sendPortFetch(port, 1, 'https://rr1---sn-test.googlevideo.com/videoplayback?rn=1', 'POST')
-    expect(twiceStopped).toEqual({ id: 1, response: null })
+    const twiceStopped = await extFetch('https://rr1---sn-test.googlevideo.com/videoplayback?rn=1', { method: 'POST' })
+    expect(twiceStopped).toBeNull()
     expect(extensionFetch).toHaveBeenCalledTimes(2)
 
     extensionFetch.mockClear()
     extensionFetch.mockRejectedValueOnce(stoppedError())
-    const nonSabrPost = await sendPortFetch(port, 2, 'https://www.youtube.com/youtubei/v1/like/like', 'POST')
-    expect(nonSabrPost).toEqual({ id: 2, response: null })
+    const nonSabrPost = await extFetch('https://www.youtube.com/youtubei/v1/like/like', { method: 'POST' })
+    expect(nonSabrPost).toBeNull()
     expect(extensionFetch).toHaveBeenCalledTimes(1)
-    port.close()
   })
 
   it('starts immediately when the extension is exposed and spawns the egress worker lazily on tunnel fallback', async () => {
@@ -209,14 +194,9 @@ describe('starting the platform', () => {
     expect(workerConstructions).toBe(0)
     expect(relayWorker).not.toHaveBeenCalled()
 
-    const port = platform.openExtFetchPort()
-    const reply = await new Promise<{ response?: { status: number, body: ReadableStream<Uint8Array> | null } | null }>((resolve) => {
-      port.addEventListener('message', (event: MessageEvent) => resolve(event.data), { once: true })
-      port.start()
-      port.postMessage({ type: 'fetch', id: 1, url: 'https://www.youtube.com/watch?v=1', options: { method: 'GET' } })
-    })
-    expect(reply.response?.status).toBe(200)
-    expect(await new Response(reply.response?.body).text()).toBe('ext-ok')
+    const reply = await platform.extFetch('https://www.youtube.com/watch?v=1', { method: 'GET' })
+    expect(reply?.status).toBe(200)
+    expect(await new Response(reply?.body).text()).toBe('ext-ok')
 
     triggerBrokerLoad()
     await Promise.resolve()
@@ -224,15 +204,11 @@ describe('starting the platform', () => {
     expect(relayWorker).not.toHaveBeenCalled()
 
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const fallbackReply = await new Promise<{ response?: unknown, error?: string }>((resolve) => {
-      port.addEventListener('message', (event: MessageEvent) => resolve(event.data), { once: true })
-      port.postMessage({ type: 'fetch', id: 2, url: 'https://www.youtube.com/watch?v=2', options: { method: 'GET' } })
-    })
-    expect(fallbackReply).toEqual({ id: 2, response: null })
+    const fallbackReply = await platform.extFetch('https://www.youtube.com/watch?v=2', { method: 'GET' })
+    expect(fallbackReply).toBeNull()
     expect(workerConstructions).toBe(1)
     expect(relayWorker).toHaveBeenCalledTimes(1)
     warn.mockRestore()
-    port.close()
   })
 
   it('skips delayed relayWorker registration if pagehide aborts before the broker finishes loading', async () => {
@@ -290,18 +266,10 @@ describe('starting the platform', () => {
 
     const { startPlatform } = await import('../../../src/engine/platform')
     const platform = await startPlatform()
-    const port = platform.openExtFetchPort()
-    const replyPromise = new Promise<{ response?: unknown, error?: string }>((resolve) => {
-      port.addEventListener('message', (event: MessageEvent) => resolve(event.data), { once: true })
-      port.start()
-      port.postMessage({ type: 'fetch', id: 1, url: 'https://www.youtube.com/watch?v=1', options: { method: 'GET' } })
-    })
+    const replyPromise = platform.extFetch('https://www.youtube.com/watch?v=1', { method: 'GET' })
 
     failBrokerLoad()
-    const reply = await replyPromise
-    expect(reply.response).toBeUndefined()
-    expect(reply.error).toContain('broker failed to load')
-    port.close()
+    await expect(replyPromise).rejects.toThrow('broker failed to load')
     warn.mockRestore()
   })
 
@@ -362,15 +330,9 @@ describe('starting the platform', () => {
     expect(extensionFetch).toHaveBeenCalledTimes(1)
     expect(extensionFetch.mock.calls[0]![0]).toBe('https://www.youtube.com/watch?v=01HtjRF8I7E&app=desktop')
 
-    const port = platform.openExtFetchPort()
-    const matchReply = await new Promise<{ response?: { status: number, body: ReadableStream<Uint8Array> | null } | null }>((resolve) => {
-      port.addEventListener('message', (event: MessageEvent) => resolve(event.data), { once: true })
-      port.start()
-      port.postMessage({ type: 'fetch', id: 1, url: 'https://www.youtube.com/watch?v=01HtjRF8I7E&app=desktop', options: { method: 'GET' } })
-    })
-    expect(matchReply.response?.status).toBe(200)
+    const matchReply = await platform.extFetch('https://www.youtube.com/watch?v=01HtjRF8I7E&app=desktop', { method: 'GET' })
+    expect(matchReply?.status).toBe(200)
     expect(extensionFetch).toHaveBeenCalledTimes(1)
-    port.close()
 
     triggerBrokerLoad()
     await Promise.resolve()
@@ -396,38 +358,31 @@ describe('starting the platform', () => {
     const platform = await startPlatform()
     expect(extensionFetch).toHaveBeenCalledTimes(1)
 
-    const port = platform.openExtFetchPort()
-    port.start()
-    const sendPortFetch = (id: number, url: string, options: { method: string, headers?: Record<string, string> }) =>
-      new Promise<{ response?: { status: number, body: ReadableStream<Uint8Array> | null } | null, error?: string }>((resolve) => {
-        port.addEventListener('message', (event: MessageEvent) => {
-          if (event.data?.id === id) resolve(event.data)
-        })
-        port.postMessage({ type: 'fetch', id, url, options })
-      })
-
-    const withVisitor = await sendPortFetch(1, 'https://www.youtube.com/watch?v=01HtjRF8I7E&app=desktop', {
+    const withVisitor = await platform.extFetch('https://www.youtube.com/watch?v=01HtjRF8I7E&app=desktop', {
       method: 'GET',
       headers: { 'x-goog-visitor-id': 'VISITOR' },
     })
-    expect(withVisitor.response?.status).toBe(200)
+    expect(withVisitor?.status).toBe(200)
     expect(extensionFetch).toHaveBeenCalledTimes(2)
     expect(prefetchSignal.aborted).toBe(false)
 
-    const cancelPromise = sendPortFetch(2, 'https://www.youtube.com/watch?v=01HtjRF8I7E&app=desktop', { method: 'GET' })
-    port.postMessage({ type: 'cancel', id: 2 })
-    const cancelled = await cancelPromise
-    expect(cancelled.error).toBeDefined()
+    const abort = new AbortController()
+    const cancelPromise = platform.extFetch(
+      'https://www.youtube.com/watch?v=01HtjRF8I7E&app=desktop',
+      { method: 'GET' },
+      abort.signal,
+    )
+    abort.abort(new DOMException('Aborted', 'AbortError'))
+    await expect(cancelPromise).rejects.toThrow()
     expect(prefetchSignal.aborted).toBe(true)
 
     armEarlyWatchPrefetch('dQw4w9WgXcQ')
     expect(extensionFetch).toHaveBeenCalledTimes(3)
     await vi.advanceTimersByTimeAsync(15_000)
-    const afterExpiry = await sendPortFetch(3, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&app=desktop', { method: 'GET' })
-    expect(afterExpiry.response?.status).toBe(200)
+    const afterExpiry = await platform.extFetch('https://www.youtube.com/watch?v=dQw4w9WgXcQ&app=desktop', { method: 'GET' })
+    expect(afterExpiry?.status).toBe(200)
     expect(extensionFetch).toHaveBeenCalledTimes(4)
 
-    port.close()
     vi.useRealTimers()
   })
 
@@ -449,28 +404,18 @@ describe('starting the platform', () => {
     const { armEarlyWatchPrefetch, startPlatform } = await import('../../../src/engine/platform')
     armEarlyWatchPrefetch('01HtjRF8I7E')
     const platform = await startPlatform()
-    const port = platform.openExtFetchPort()
-    port.start()
-    const sendPortFetch = (id: number, url: string) =>
-      new Promise<{ response?: { status: number, body: ReadableStream<Uint8Array> | null } | null }>((resolve) => {
-        port.addEventListener('message', (event: MessageEvent) => {
-          if (event.data?.id === id) resolve(event.data)
-        })
-        port.postMessage({ type: 'fetch', id, url, options: { method: 'GET' } })
-      })
 
-    const eofReply = await sendPortFetch(1, 'https://www.youtube.com/watch?v=01HtjRF8I7E&app=desktop')
+    const eofReply = await platform.extFetch('https://www.youtube.com/watch?v=01HtjRF8I7E&app=desktop', { method: 'GET' })
     expect(signals[0]!.aborted).toBe(false)
     controllers[0]!.close()
-    expect(await new Response(eofReply.response?.body).text()).toBe('watch-body')
+    expect(await new Response(eofReply?.body).text()).toBe('watch-body')
     await vi.waitFor(() => expect(signals[0]!.aborted).toBe(true))
 
     armEarlyWatchPrefetch('dQw4w9WgXcQ')
-    const cancelReply = await sendPortFetch(2, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&app=desktop')
+    const cancelReply = await platform.extFetch('https://www.youtube.com/watch?v=dQw4w9WgXcQ&app=desktop', { method: 'GET' })
     expect(signals[1]!.aborted).toBe(false)
-    await cancelReply.response?.body?.cancel()
+    await cancelReply?.body?.cancel()
     await vi.waitFor(() => expect(signals[1]!.aborted).toBe(true))
-    port.close()
   })
 
   it('clears armed earlyWatch prefetch on pagehide and abortEgress, and runs late exposure after relay or relay-error wins', async () => {
@@ -619,18 +564,8 @@ describe('starting the platform', () => {
     brokerTrigger()
     const platform = await startPromise
 
-    const port = platform.openExtFetchPort()
-    const tunnelReply = await new Promise<{ response?: unknown, error?: string }>((resolve) => {
-      port.addEventListener('message', (event: MessageEvent) => resolve(event.data), { once: true })
-      port.start()
-      port.postMessage({
-        type: 'fetch',
-        id: 1,
-        url: 'https://www.youtube.com/watch?v=tunnel-first&app=desktop',
-        options: { method: 'GET' },
-      })
-    })
-    expect(tunnelReply).toEqual({ id: 1, response: null })
+    const tunnelReply = await platform.extFetch('https://www.youtube.com/watch?v=tunnel-first&app=desktop', { method: 'GET' })
+    expect(tunnelReply).toBeNull()
 
     // Exposure arrives afterwards: late watcher was stopped, so no duplicate /watch prefetch fires.
     exposed = true
@@ -638,6 +573,5 @@ describe('starting the platform', () => {
     await Promise.resolve()
     await Promise.resolve()
     expect(extensionFetch).not.toHaveBeenCalled()
-    port.close()
   })
 })

@@ -1,4 +1,4 @@
-import type { DownloadPollResult, FrameApi, FrameProgress, FrameRequest, FrameResponse, SegmentEnvelope } from './protocol'
+import type { FrameApi } from './protocol'
 
 import type { YoutubeClient } from '../sources/youtube'
 
@@ -14,7 +14,6 @@ import { buildLiveManifest, liveAnchor, timelineEndMs } from './live-manifest'
 import { openLiveManifest } from './live-open'
 import { cancelPlaybackRequest, cancelTrackMediaRequests, closePlaybackEntry, isCancellation, openPlaybackEntry, requestPlaybackSegment } from './playback'
 import { resetIdentity } from './identity'
-import { isFrameMethod } from './protocol'
 import { FRAME_METHODS } from './protocol'
 
 const sessions = new Map<string, PlaybackEntry>()
@@ -208,9 +207,6 @@ const buildApi = (): FrameApi => {
   } satisfies FrameApi
 }
 
-let defaultApi: FrameApi | undefined
-const portApi = () => (defaultApi ??= buildApi())
-
 // a refused stream fails every later segment request of its playback with the same error, which is logged once
 let lastLogged: unknown
 
@@ -218,14 +214,6 @@ const logFailure = (method: string, error: unknown) => {
   if (isCancellation(error) || error === lastLogged) return
   lastLogged = error
   console.error(`yt-client: ${method} failed`, error)
-}
-
-const dispatch = async (request: FrameRequest, progress: (phase: string) => void) => {
-  const target = portApi()
-  // only requestSegment takes the progress callback: its RPC heartbeat is what keeps the app realm's inactivity deadline from firing mid-download
-  if (request.method === 'requestSegment') return target.requestSegment(request.args[0], progress)
-  if (!isFrameMethod(request.method)) throw new Error(`yt-client: unknown frame method ${String(request.method)}`)
-  return (target[request.method] as (...args: unknown[]) => Promise<unknown>)(...request.args)
 }
 
 /** Cancels active playback and download sessions when resetting the in-process engine. */
@@ -236,8 +224,8 @@ export const closeEngineSessions = () => {
 }
 
 /**
- * Serves the FrameApi directly in-process with zero MessagePort serialization or buffer transfers, recording the same
- * diagnostics (`data-frame-api`, error logs) as the port transport.
+ * Serves the FrameApi directly in-process with zero MessagePort serialization or buffer transfers, recording the
+ * `data-frame-api` diagnostics and structured error logs.
  */
 export const createDirectFrameApi = (): FrameApi => {
   const target = buildApi()
@@ -260,45 +248,4 @@ export const createDirectFrameApi = (): FrameApi => {
       )
     }]),
   ) as FrameApi
-}
-
-/**
- * Serves the FrameApi on `port`, the one ENGINE_READY hands the app realm, and answers how to end it: the port closes,
- * and so does every playback open in the engine.
- */
-export const connect = (port: MessagePort) => {
-  port.addEventListener('message', (event) => {
-    const request = event.data as FrameRequest
-    document.documentElement.dataset.frameApi = request.method
-    const progress = (phase: string) => {
-      try {
-        port.postMessage({ id: request.id, progress: phase } satisfies FrameProgress)
-      } catch {}
-    }
-    void dispatch(request, progress).then(
-      (result) => {
-        document.documentElement.dataset.frameApi = `${request.method}:done`
-        const segment = result as SegmentEnvelope
-        const transferables: Transferable[] = request.method === 'requestSegment' && !segment.end
-          ? [segment.data]
-          : request.method === 'pollDownload'
-          ? [...(result as DownloadPollResult).videoChunks, ...(result as DownloadPollResult).audioChunks]
-          : []
-        port.postMessage({ id: request.id, result } satisfies FrameResponse, transferables)
-      },
-      (error) => {
-        document.documentElement.dataset.frameApi = `${request.method}:error`
-        logFailure(request.method, error)
-        port.postMessage({
-          id: request.id,
-          error: error instanceof Error ? error.message : String(error),
-        } satisfies FrameResponse)
-      },
-    )
-  })
-  port.start()
-  return () => {
-    port.close()
-    closeEngineSessions()
-  }
 }

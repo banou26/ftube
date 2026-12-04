@@ -4,9 +4,7 @@ import type { Platform } from '../../../src/engine/platform'
 import type { FrameApi } from '../../../src/frame/protocol'
 
 import { AGENT_UNAVAILABLE } from '../../../src/engine/agent-host'
-import { buildId, reloadOnceForBuild } from '../../../src/engine/engine-build'
 import { SIGNED_IN_KEY } from '../../../src/engine/signed-in'
-import { BUILD, querySelector } from '../fixtures/build-tag'
 
 const frameModule = vi.hoisted(() => ({ created: 0, closed: 0 }))
 vi.mock('../../../src/frame/index', () => ({
@@ -19,50 +17,33 @@ vi.mock('../../../src/frame/index', () => ({
   },
 }))
 
+const innertubeState = vi.hoisted(() => ({ resets: 0 }))
 vi.mock('../../../src/frame/innertube', () => ({
   initInnertube: () => {},
-  resetInnertubeState: () => {},
+  resetInnertubeState: () => {
+    innertubeState.resets += 1
+  },
+}))
+
+const watchPageState = vi.hoisted(() => ({ resets: 0 }))
+vi.mock('../../../src/frame/watch-page', () => ({
+  resetWatchPageState: () => {
+    watchPageState.resets += 1
+  },
 }))
 
 vi.mock('../../../src/frame/botguard', () => ({
   resetPoTokenSession: async () => {},
 }))
 
-describe('the build id', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals()
-  })
-
-  it('is the one the page names in its yt-build tag', () => {
-    vi.stubGlobal('document', { querySelector })
-    expect(buildId()).toBe(BUILD)
-  })
-
-  it('reloads once per pair of builds instead of looping', () => {
-    const reload = vi.fn()
-    const storage = new Map<string, string>()
-    vi.stubGlobal('document', { querySelector })
-    vi.stubGlobal('sessionStorage', {
-      getItem: (key: string) => storage.get(key) ?? null,
-      setItem: (key: string, value: string) => { storage.set(key, value) },
-    })
-    expect(reloadOnceForBuild('next-build', reload)).toBe(true)
-    expect(reloadOnceForBuild('next-build', reload)).toBe(false)
-    expect(reload).toHaveBeenCalledTimes(1)
-  })
-})
-
 describe('starting the in-process local engine', () => {
   const open: MessagePort[] = []
+  let openedEgressPorts = 0
 
   const fakePlatform = (): Platform => ({
     extFetch: async () => null,
     openEgressPort: () => {
-      const ch = new MessageChannel()
-      open.push(ch.port1, ch.port2)
-      return ch.port2
-    },
-    openExtFetchPort: () => {
+      openedEgressPorts += 1
       const ch = new MessageChannel()
       open.push(ch.port1, ch.port2)
       return ch.port2
@@ -90,7 +71,7 @@ describe('starting the in-process local engine', () => {
   }
 
   const installHost = (stored: Record<string, string> = {}) => {
-    vi.stubGlobal('document', { documentElement: { dataset: {} }, querySelector })
+    vi.stubGlobal('document', { documentElement: { dataset: {} } })
     vi.stubGlobal('localStorage', {
       getItem: (key: string) => stored[key] ?? null,
       removeItem: (key: string) => { delete stored[key] },
@@ -102,6 +83,9 @@ describe('starting the in-process local engine', () => {
     vi.resetModules()
     frameModule.created = 0
     frameModule.closed = 0
+    innertubeState.resets = 0
+    watchPageState.resets = 0
+    openedEgressPorts = 0
   })
 
   afterEach(() => {
@@ -178,5 +162,61 @@ describe('starting the in-process local engine', () => {
     expect(handle.signedIn).toBe(false)
     expect(stored[SIGNED_IN_KEY]).toBe('1')
     handle.close()
+  })
+
+  it('prevents a superseded startLocalEngine generation from mutating globals or tearing down live state', async () => {
+    const stored = installHost({ [SIGNED_IN_KEY]: '1' })
+    const cookieQueue: string[] = []
+    const pendingPorts: { port: MessagePort, id: number }[] = []
+    const host = {
+      openBridge: () => {
+        const ch = new MessageChannel()
+        open.push(ch.port1, ch.port2)
+        ch.port1.addEventListener('message', (event) => {
+          const request = event.data as { id?: number, method?: string }
+          if (request.method !== 'cookie' || typeof request.id !== 'number') return
+          if (cookieQueue.length > 0) {
+            ch.port1.postMessage({ id: request.id, result: cookieQueue.shift() })
+          } else {
+            pendingPorts.push({ port: ch.port1, id: request.id })
+          }
+        })
+        ch.port1.start()
+        return ch.port2
+      },
+      stop: () => {},
+      signedIn: true,
+    }
+    const platform = fakePlatform()
+    const { startLocalEngine } = await import('../../../__yt_engine__/local')
+    const { realm } = await import('../../../src/frame/realm')
+
+    let firstCurrent = true
+    const first = startLocalEngine({ platform, agentHost: host, direct: true, isCurrent: () => firstCurrent })
+    const firstRejection = expect(first).rejects.toThrow('yt-client: engine start superseded')
+    await vi.waitFor(() => expect(pendingPorts).toHaveLength(1))
+
+    firstCurrent = false
+    cookieQueue.push('PREF=f6=40000000; SAPISID=live/new')
+    const secondHandle = await startLocalEngine({ platform, agentHost: host, direct: true, isCurrent: () => true })
+    expect(secondHandle.signedIn).toBe(true)
+    const liveFetch = realm.fetch
+    expect(realm.cookie).toBe('PREF=f6=40000000; SAPISID=live/new')
+    expect(stored[SIGNED_IN_KEY]).toBe('1')
+
+    pendingPorts[0]!.port.postMessage({ id: pendingPorts[0]!.id, result: 'PREF=f6=40000000' })
+    await firstRejection
+    expect(realm.cookie).toBe('PREF=f6=40000000; SAPISID=live/new')
+    expect(realm.fetch).toBe(liveFetch)
+    expect(stored[SIGNED_IN_KEY]).toBe('1')
+    expect(openedEgressPorts).toBe(0)
+    expect(frameModule.closed).toBe(0)
+    expect(innertubeState.resets).toBe(0)
+    expect(watchPageState.resets).toBe(0)
+
+    secondHandle.close()
+    expect(frameModule.closed).toBe(1)
+    expect(innertubeState.resets).toBe(1)
+    expect(watchPageState.resets).toBe(1)
   })
 })

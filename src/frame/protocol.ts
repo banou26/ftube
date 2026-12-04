@@ -257,31 +257,3 @@ export const FRAME_METHODS = [
 export type FrameMethod = (typeof FRAME_METHODS)[number]
 
 export type FrameMethodsAreExhaustive = Exhaustive<Exclude<keyof FrameApi, FrameMethod>>
-
-const frameMethods: ReadonlySet<string> = new Set(FRAME_METHODS)
-
-export const isFrameMethod = (value: unknown): value is FrameMethod =>
-  typeof value === 'string' && frameMethods.has(value)
-
-export type FrameRequest = {
-  [Method in keyof FrameApi]: {
-    id: number
-    method: Method
-    args: Parameters<FrameApi[Method]>
-  }
-}[keyof FrameApi]
-
-export type FrameResponse = {
-  id: number
-  result: unknown
-  error?: never
-} | {
-  id: number
-  result?: never
-  error: string
-}
-
-export type FrameProgress = {
-  id: number
-  progress: string
-}

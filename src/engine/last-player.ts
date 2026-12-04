@@ -52,12 +52,18 @@ export const writeLastPlayer = (playerId: string, signatureTimestamp: number, di
   }
 }
 
+let clearRevision = 0
+
 /** Removes the persisted player hint when resetting identity or after a 403 / player mismatch. */
 export const clearLastPlayer = () => {
+  clearRevision += 1
   try {
     localStorage.removeItem(LAST_PLAYER_KEY)
   } catch {}
 }
+
+/** Monotonic counter incremented on every `clearLastPlayer()` call so memory hints drop even when storage throws. */
+export const lastPlayerClearRevision = () => clearRevision
 
 /**
  * Signed-out `/youtubei/v1/player` body without `visitorData`. Omitting `visitorData` and `X-Goog-Visitor-Id` eliminates

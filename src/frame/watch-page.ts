@@ -281,11 +281,13 @@ let firstRead = Promise.withResolvers<void>()
 
 /** Resets module-level watch page read/challenge state when restarting the in-process engine. */
 export const resetWatchPageState = () => {
+  const previous = firstRead
   lastRead = undefined
   lastWarm = undefined
   unusedChallenge = undefined
   hasStartedRead = false
   firstRead = Promise.withResolvers<void>()
+  void firstRead.promise.then(() => previous.resolve())
 }
 
 /**

@@ -105,6 +105,7 @@ const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => void): 
 
 const invalidateEngine = (generation: number, error: Error) => {
   if (generation !== engineGeneration) return
+  engineGeneration += 1
   abortPlatformEgress()
   engineCleanup?.()
   engineCleanup = undefined
@@ -166,7 +167,12 @@ export const startEngine = () => {
         if (generation !== engineGeneration) return
         const platform = await platformReady
         if (generation !== engineGeneration) return
-        const handle = await startLocalEngine({ platform, agentHost, direct })
+        const handle = await startLocalEngine({
+          platform,
+          agentHost,
+          direct,
+          isCurrent: () => generation === engineGeneration,
+        })
         if (generation !== engineGeneration) {
           handle.close()
           return

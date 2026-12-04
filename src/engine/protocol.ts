@@ -25,23 +25,3 @@ export type EgressApi = {
 
 export const EGRESS_KEY = 'yt-client-egress'
 export const EGRESS_ABORT_ALL = 'yt-client-egress-abort-all'
-
-export type ExtFetchRequest = {
-  type: 'fetch'
-  id: number
-  url: string
-  options: TransportRequest
-} | {
-  type: 'cancel'
-  id: number
-}
-
-export type ExtFetchResponse = {
-  id: number
-  response: TransportResponse | null
-  error?: never
-} | {
-  id: number
-  response?: never
-  error: string
-}

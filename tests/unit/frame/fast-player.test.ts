@@ -380,4 +380,56 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
       : headers?.['X-Goog-Visitor-Id'] ?? headers?.['x-goog-visitor-id']
     expect(visitor).toBe('visitor-catalog')
   })
+
+  it('preserves LAST_PLAYER_KEY on transient /player statuses (429, 503) and clears on 400/403/404 or clearLastPlayer even when storage throws', async () => {
+    state.extExposed = false
+    writeLastPlayer(PLAYER_ID, 20788, true)
+    const { getSabrSource } = await import('../../../src/frame/innertube')
+
+    // 429 and 503 fall back to /watch while keeping LAST_PLAYER_KEY intact.
+    for (const transientStatus of [429, 503]) {
+      writeLastPlayer(PLAYER_ID, 20788, true)
+      state.fetchCalls.length = 0
+      state.fetchResponder = () => new Response(okWatchHtml(VIDEO, true))
+      state.egressResponder = (url) => url === PLAYER_ENDPOINT ? new Response('busy', { status: transientStatus }) : new Response(null)
+      await getSabrSource(VIDEO)
+      expect(readLastPlayer()).toBeDefined()
+      expect(state.fetchCalls.filter((c) => c.url.includes(`/watch?v=${VIDEO}`))).toHaveLength(1)
+    }
+
+    // 400, 403, and 404 clear both disk and in-memory hints (page without PLAYER_JS_URL won't immediately re-seed it).
+    for (const staleStatus of [400, 403, 404]) {
+      writeLastPlayer(PLAYER_ID, 20788, true)
+      state.fetchCalls.length = 0
+      state.fetchResponder = () => new Response(okWatchHtml(SECOND_VIDEO, false))
+      state.egressResponder = (url) => url === PLAYER_ENDPOINT ? new Response('stale', { status: staleStatus }) : new Response(null)
+      await getSabrSource(SECOND_VIDEO)
+      expect(readLastPlayer()).toBeUndefined()
+      expect(state.fetchCalls.filter((c) => c.url.includes(`/watch?v=${SECOND_VIDEO}`))).toHaveLength(1)
+    }
+
+    // Even when localStorage throws, clearLastPlayer invalidates the in-memory lastResolvedPlayer hint.
+    vi.stubGlobal('localStorage', {
+      getItem: () => { throw new Error('storage blocked') },
+      setItem: () => { throw new Error('storage blocked') },
+      removeItem: () => { throw new Error('storage blocked') },
+    })
+    state.fetchCalls.length = 0
+    state.egressCalls.length = 0
+    state.fetchResponder = () => new Response(okWatchHtml(VIDEO, true))
+    state.egressResponder = (url) => url === PLAYER_ENDPOINT ? new Response(JSON.stringify(okPlayerPayload(VIDEO)), { status: 200 }) : new Response(null)
+
+    await getSabrSource(VIDEO)
+    expect(state.egressCalls.filter((c) => c.url === PLAYER_ENDPOINT)).toHaveLength(0)
+    await getSabrSource(SECOND_VIDEO)
+    expect(state.egressCalls.filter((c) => c.url === PLAYER_ENDPOINT)).toHaveLength(1)
+
+    const { clearLastPlayer: clearActiveHint } = await import('../../../src/engine/last-player')
+    clearActiveHint()
+    state.egressCalls.length = 0
+    state.fetchCalls.length = 0
+    await getSabrSource(VIDEO)
+    expect(state.egressCalls.filter((c) => c.url === PLAYER_ENDPOINT)).toHaveLength(0)
+    expect(state.fetchCalls.filter((c) => c.url.includes(`/watch?v=${VIDEO}`))).toHaveLength(1)
+  })
 })

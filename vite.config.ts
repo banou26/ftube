@@ -1,4 +1,6 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { defineConfig, lazyPlugins } from 'vite-plus'
@@ -10,8 +12,7 @@ import { rehashMutatedChunks, type MutableBundle } from './src/rehash-mutated-ch
 
 const fromRoot = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 
-// one value for the app and the engine frame it serves, new on every build (src/engine/engine-build.ts). It goes in
-// the HTML because a value compiled into the code would rename every file that imports it, changed or not.
+// Unique per build in the HTML so JS chunk bytes and hashes stay unchanged unless code changes.
 const buildTag = { tag: 'meta', attrs: { name: 'yt-build', content: randomUUID() } }
 
 export default defineConfig({
@@ -57,6 +58,9 @@ export default defineConfig({
   },
   plugins: lazyPlugins(() => {
     const preChunkCode = new Map<string, string>()
+    let outDir = ''
+    let shouldWrite = true
+    let swBuildId = ''
     return [
       { name: 'yt-build', transformIndexHtml: () => [buildTag] },
       // Capture chunk code before Vite's normal generateBundle hooks rewrite preload markers so we can re-hash any
@@ -152,6 +156,33 @@ export default defineConfig({
             preChunkCode.clear()
             delete bundle['importmap.json']
           },
+        },
+      },
+      {
+        name: 'yt-stamp-sw',
+        apply: 'build',
+        configResolved: (config) => {
+          outDir = resolve(config.root, config.build.outDir)
+          shouldWrite = config.build.write !== false
+        },
+        generateBundle: {
+          order: 'post',
+          handler: (_options, bundle) => {
+            const indexEntry = bundle['index.html']
+            if (indexEntry?.type !== 'asset') return
+            const html = typeof indexEntry.source === 'string'
+              ? indexEntry.source
+              : Buffer.from(indexEntry.source).toString('utf8')
+            const normalized = html.replace(/<meta\s+name=["']yt-build["'][^>]*>/i, '')
+            swBuildId = createHash('sha256').update(normalized).digest('hex').slice(0, 12)
+          },
+        },
+        closeBundle: () => {
+          if (!shouldWrite || !swBuildId) return
+          const swPath = resolve(outDir, 'sw.js')
+          if (!existsSync(swPath)) return
+          const current = readFileSync(swPath, 'utf8')
+          writeFileSync(swPath, current.replaceAll('__FTUBE_BUILD_ID__', swBuildId), 'utf8')
         },
       },
     ]

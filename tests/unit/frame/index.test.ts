@@ -3,7 +3,7 @@ import type { MockInstance } from 'vite-plus/test'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import type { SabrSource } from '../../../src/frame/innertube'
-import type { FrameRequest, FrameResponse, PlaybackSession, SegmentRequest } from '../../../src/frame/protocol'
+import type { FrameApi, FrameMethod, PlaybackSession, SegmentRequest } from '../../../src/frame/protocol'
 import { parseEndScreen } from '../../../src/frame/end-screen'
 
 const urlOf = (input: RequestInfo | URL): string =>
@@ -66,31 +66,26 @@ const segment = (requestId: string, sessionId: string): SegmentRequest => ({
   snapshot: { currentTimeMs: 0, playbackRate: 1, bandwidthEstimate: 10_000_000, viewportWidth: 1_280, viewportHeight: 720 },
 })
 
-let call: <Method extends FrameRequest['method']>(method: Method, ...args: Extract<FrameRequest, { method: Method }>['args']) => Promise<FrameResponse>
-let disconnect: () => void
-const portClosed = vi.fn()
+type CallResult = { result?: unknown, error?: string }
 
-// the frame as the app realm reaches it: its `connect`, handed a port
+let call: <Method extends FrameMethod>(method: Method, ...args: Parameters<FrameApi[Method]>) => Promise<CallResult>
+let closeSessions: () => void
+
+// the frame as the app realm reaches it directly in-process via createDirectFrameApi
 beforeAll(async () => {
   vi.stubGlobal('window', {})
   vi.stubGlobal('document', { documentElement: { dataset: {} } })
-  const { connect } = await import('../../../src/frame/index')
-  let deliver: (event: { data: FrameRequest }) => void = () => {}
-  const answers = new Map<number, (response: FrameResponse) => void>()
-  const port = {
-    addEventListener: (_type: string, listener: typeof deliver) => { deliver = listener },
-    start: () => {},
-    close: portClosed,
-    postMessage: (message: FrameResponse | { progress: string }) => {
-      if ('id' in message && !('progress' in message)) answers.get(message.id)?.(message)
-    },
+  const { closeEngineSessions, createDirectFrameApi } = await import('../../../src/frame/index')
+  const api = createDirectFrameApi()
+  closeSessions = closeEngineSessions
+  call = async (method, ...args) => {
+    try {
+      const result = await (api[method] as (...params: unknown[]) => Promise<unknown>)(...args)
+      return { result }
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) }
+    }
   }
-  disconnect = connect(port as unknown as MessagePort)
-  let id = 0
-  call = (method, ...args) => new Promise((resolve) => {
-    answers.set(++id, resolve)
-    deliver({ data: { id, method, args } as FrameRequest })
-  })
 })
 
 const open = async (fetch: Fetch) => {
@@ -213,14 +208,13 @@ it('reads a card\'s playback again with the params its open read played with, an
   errors.mockRestore()
 })
 
-it('ends a connection with its port and every playback open in the engine', async () => {
+it('ends every playback open in the engine when closeEngineSessions runs', async () => {
   vi.mocked(getSabrSource).mockReset().mockResolvedValue({ isLive: false, captions: [], storyboards: [] } as unknown as SabrSource)
   const closed = vi.fn()
   vi.mocked(createSabrSession).mockImplementation(() => ({ ...sessionOf(untilCancelled), close: closed }))
   const session = (await call('openPlayback', 'video-1')).result as PlaybackSession
   const request = call('requestSegment', segment('a', session.id))
-  disconnect()
-  expect(portClosed).toHaveBeenCalledTimes(1)
+  closeSessions()
   expect(closed).toHaveBeenCalledTimes(1)
   expect(await request).toMatchObject({ error: 'youtube: segment request cancelled' })
   expect(await call('requestSegment', segment('b', session.id))).toHaveProperty('error')

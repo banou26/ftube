@@ -65,8 +65,8 @@ describe('rehashMutatedChunks', () => {
       'index.html',
       `<!doctype html><html><head><script type="importmap">${rawMap}</script><script type="module" crossorigin src="/assets/app-IJKL9012.js"></script><script type="application/json" id="lazy-code">["/assets/engine-ABCD1234.js","/assets/frame-EFGH5678.js"]</script></head></html>`,
     )
-    const engineHtml = makeAsset(
-      '__yt_engine__/engine.html',
+    const otherHtml = makeAsset(
+      'other.html',
       `<!doctype html><html><head><script type="importmap">${rawMap}</script><script type="module" crossorigin src="/assets/engine-ABCD1234.js"></script><link rel="modulepreload" crossorigin href="/assets/engine-ABCD1234.js"></head></html>`,
     )
     const importMapAsset = makeAsset('importmap.json', rawMap)
@@ -78,7 +78,7 @@ describe('rehashMutatedChunks', () => {
       'assets/app-IJKL9012.js': appChunk,
       'importmap.json': importMapAsset,
       'index.html': indexHtml,
-      '__yt_engine__/engine.html': engineHtml,
+      'other.html': otherHtml,
     }
     const pre = new Map([
       ['assets/engine-ABCD1234.js', initialEngine],
@@ -112,13 +112,13 @@ describe('rehashMutatedChunks', () => {
     expect(parsedMap.imports['/assets/app-PRELIM02.js']).toBe('/assets/app-IJKL9012.js')
     expect(Object.keys(parsedMap.imports)).not.toContain(`/${newEngine}`)
 
-    const engineHtmlText = String(engineHtml.source)
-    expect(engineHtmlText).toContain(`src="/${newEngine}"`)
-    expect(engineHtmlText).toContain(`href="/${newEngine}"`)
-    const engineHtmlMap = JSON.parse(/<script type="importmap">([^<]*)<\/script>/.exec(engineHtmlText)![1]!) as {
+    const otherHtmlText = String(otherHtml.source)
+    expect(otherHtmlText).toContain(`src="/${newEngine}"`)
+    expect(otherHtmlText).toContain(`href="/${newEngine}"`)
+    const otherHtmlMap = JSON.parse(/<script type="importmap">([^<]*)<\/script>/.exec(otherHtmlText)![1]!) as {
       imports: Record<string, string>
     }
-    expect(engineHtmlMap.imports['/assets/engine-PRELIM00.js']).toBe(`/${newEngine}`)
+    expect(otherHtmlMap.imports['/assets/engine-PRELIM00.js']).toBe(`/${newEngine}`)
 
     const indexHtmlText = String(indexHtml.source)
     expect(indexHtmlText).toContain('src="/assets/app-IJKL9012.js"')

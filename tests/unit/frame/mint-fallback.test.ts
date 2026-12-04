@@ -692,4 +692,31 @@ describe('the interpreter cache', () => {
     expect(await mintPoToken('video-1', { allowColdStart: true, onMintKind: (kind) => kinds.push(kind) })).toBe('token-of-1')
     expect(kinds).toEqual(['cold', 'session', 'stored'])
   })
+
+  it('starts a fresh session cleanly when resetWatchPageState and resetPoTokenSession(dropPending) run before the first watch read', async () => {
+    installRealm()
+    const { resetWatchPageState } = await import('../../../src/frame/watch-page')
+    const { mintPoToken, resetPoTokenSession, warmPoTokenSession } = await import('../../../src/frame/botguard')
+    let created = 0
+    const shutdowns: unknown[] = []
+    const connected = await connectAgent(({ method, args }) => {
+      if (method === 'create') return { result: ++created }
+      if (method === 'snapshot') return { result: 'agent snapshot' }
+      if (method === 'mint') return { result: `token-${String(args[0])}-${String(args[1])}` }
+      if (method === 'shutdown') shutdowns.push(args[0])
+      return { result: undefined }
+    })
+    agent = { ...connected, shutdowns }
+
+    warmPoTokenSession('pre-reset')
+    await immediate()
+    expect(egress.egressFetch).not.toHaveBeenCalled()
+
+    resetWatchPageState()
+    await resetPoTokenSession({ dropPending: true })
+    await readWatchPage('video-after-reset')
+
+    expect(await mintPoToken('video-after-reset')).toBe('token-2-video-after-reset')
+    await vi.waitFor(() => expect(shutdowns).toEqual([1]))
+  })
 })

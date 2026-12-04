@@ -1,10 +1,11 @@
 import type { DIRECT_STATES, PageRequest, PageResponse } from '../engine/agent-protocol'
 import type { TransportRequest, TransportResponse } from '../engine/protocol'
 
-import type { ExtEgressFetch } from './egress-ports'
-
 import { withInterfaceLanguage, withLanguage } from '../engine/accept-language'
 import { forgetAuthUser, forgetChannel, normalizeAuthUser, readAuthUser, readChannel } from '../engine/signed-in'
+
+/** The extension's fetch from the app realm: null when the extension is not exposed or cannot make the request. */
+export type ExtEgressFetch = (url: string, options: TransportRequest, signal?: AbortSignal) => Promise<TransportResponse | null>
 
 export type DirectReport = (typeof DIRECT_STATES)[number]
 

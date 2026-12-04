@@ -277,9 +277,10 @@ const bootVideoId = bootPath === '/watch' && !cardParamsIn(history.state)
     : bootEmbed && bootEmbedConfig?.videoId && (bootEmbedConfig.autoplay || bootEmbedConfig.chromeless)
       ? bootEmbedConfig.videoId
       : undefined
+const directOriginAllowed = location.hostname !== 'localhost' && location.hostname !== '127.0.0.1'
 if (bootVideoId && !readSignedIn()) {
   const lastPlayer = readLastPlayer()
-  if (lastPlayer?.directSafe && stepEnabled('direct')) {
+  if (lastPlayer?.directSafe && stepEnabled('direct') && directOriginAllowed) {
     armEarlyPlayerPrefetch(bootVideoId, lastPlayer.signatureTimestamp)
   } else {
     armEarlyWatchPrefetch(bootVideoId)

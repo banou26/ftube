@@ -1,10 +1,34 @@
 import { expose } from 'osra'
-import { describe, expect, it } from 'vite-plus/test'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import type { ExtFetchRequest, ExtFetchResponse, TransportResponse } from '../../../src/engine/protocol'
-import { releaseWhenOver, serveExtFetch } from '../../../src/engine/platform'
+import type { TransportResponse } from '../../../src/engine/protocol'
+import { releaseWhenOver } from '../../../src/engine/platform'
 
 type Extension = { fetch(url: string, init: { signal: AbortSignal }): Promise<ReadableStream<Uint8Array> | null> }
+
+const extFetchState = vi.hoisted(() => ({
+  extension: undefined as Extension | undefined,
+  signals: [] as AbortSignal[],
+}))
+
+vi.mock('@fkn/lib', () => ({
+  FORGEABLE_HEADERS: ['origin', 'referer', 'cookie'],
+  extension: {
+    fetch: async (url: string, init: { signal: AbortSignal }) => {
+      extFetchState.signals.push(init.signal)
+      if (!extFetchState.extension) return null
+      const body = await extFetchState.extension.fetch(url, { signal: init.signal })
+      return new Response(body, { status: 200 })
+    },
+    cookies: { get: async () => null },
+    permissions: { request: async () => [] },
+  },
+  isBackgroundStopped: () => false,
+  isExtensionExposed: () => true,
+  promptInstall: async () => false,
+  relayWorker: async () => {},
+  setMissingExtensionHandler: () => {},
+}))
 
 // a body that gives one chunk and then errors, as an upstream connection that drops mid-answer
 const broken = () => {
@@ -74,31 +98,57 @@ describe('an extension fetch\'s signal', () => {
   })
 })
 
-describe('the extension fetch port', () => {
-  it('lets each request\'s signal go once its answer is read, and at once when the extension refuses it', async () => {
-    const extension = await connect()
-    const signals: AbortSignal[] = []
-    const { port1, port2 } = new MessageChannel()
-    serveExtFetch(port1, async (request, signal) => {
-      signals.push(signal)
-      return answer(await extension.fetch(request.url, { signal }))
+describe('platform.extFetch signal release', () => {
+  afterEach(() => {
+    extFetchState.extension = undefined
+    extFetchState.signals = []
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('lets each request\'s signal go once its answer is read, cancelled, empty, broken, or refused', async () => {
+    vi.resetModules()
+    vi.stubGlobal('Worker', class {
+      postMessage() {}
+      terminate() {}
     })
-    const answers = new Map<number, (response: ExtFetchResponse) => void>()
-    port2.addEventListener('message', (event: MessageEvent<ExtFetchResponse>) => answers.get(event.data.id)?.(event.data))
-    port2.start()
-    const ask = (id: number, url: string) => new Promise<ExtFetchResponse>((resolve) => {
-      answers.set(id, resolve)
-      port2.postMessage({ type: 'fetch', id, url, options: {} } satisfies ExtFetchRequest)
+    vi.stubGlobal('window', { addEventListener: () => {}, removeEventListener: () => {} })
+    vi.stubGlobal('document', {
+      createElement: () => {
+        const listeners = new Map<string, () => void>()
+        return { addEventListener: (type: string, listener: () => void) => listeners.set(type, listener), listeners }
+      },
+      body: { appendChild: (element: { listeners: Map<string, () => void> }) => element.listeners.get('load')?.() },
     })
-    const texts = await Promise.all(Array.from({ length: 20 }, async (_, id) => {
-      const reply = await ask(id, id % 4 === 3 ? 'refused' : `r${id}`)
-      return reply.error ?? await new Response(reply.response?.body).text()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    extFetchState.extension = await connect()
+    const { startPlatform } = await import('../../../src/engine/platform')
+    const { extFetch } = await startPlatform()
+
+    const outcomes = ['read', 'cancelled', 'empty', 'broken', 'refused'] as const
+    const results = await Promise.all(Array.from({ length: 20 }, async (_, id) => {
+      const outcome = outcomes[id % outcomes.length]!
+      const url = outcome === 'read' ? `r${id}` : outcome === 'cancelled' ? `c${id}` : outcome
+      const reply = await extFetch(url, { method: 'GET' })
+      if (outcome === 'refused') return reply
+      if (outcome === 'cancelled') {
+        await reply?.body?.cancel()
+        return 'cancelled'
+      }
+      if (outcome === 'broken') {
+        await expect(new Response(reply?.body).text()).rejects.toThrow('upstream dropped')
+        return 'broken'
+      }
+      return await new Response(reply?.body).text()
     }))
-    expect(texts.filter((text) => text.startsWith('answer to'))).toHaveLength(15)
-    expect(texts.filter((text) => text.includes('extension refused the request'))).toHaveLength(5)
-    expect(signals).toHaveLength(20)
-    expect(listenersOf(signals)).toBe(0)
-    port1.close()
-    port2.close()
+
+    expect(results.filter((entry) => typeof entry === 'string' && entry.startsWith('answer to'))).toHaveLength(4)
+    expect(results.filter((entry) => entry === '')).toHaveLength(4)
+    expect(results.filter((entry) => entry === 'cancelled')).toHaveLength(4)
+    expect(results.filter((entry) => entry === 'broken')).toHaveLength(4)
+    expect(results.filter((entry) => entry === null)).toHaveLength(4)
+    expect(extFetchState.signals).toHaveLength(20)
+    expect(listenersOf(extFetchState.signals)).toBe(0)
+    warn.mockRestore()
   })
 })

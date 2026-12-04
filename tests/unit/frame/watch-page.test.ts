@@ -359,4 +359,13 @@ describe('reading a watch page', () => {
     await player
     expect(seen).toEqual(['05692067'])
   })
+
+  it('unblocks a pre-reset takePageChallenge waiter when resetWatchPageState runs before the first watch read', async () => {
+    const { fetchPlayerResponse, resetWatchPageState, takePageChallenge } = await import('../../../src/frame/watch-page')
+    const pendingChallenge = takePageChallenge()
+    resetWatchPageState()
+    await fetchPlayerResponse('video-after-reset')
+    expect((await pendingChallenge).config.EVENT_ID).toBe('event-1')
+    expect(fetched).toEqual(['https://www.youtube.com/watch?v=video-after-reset&app=desktop'])
+  })
 })

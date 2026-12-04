@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'ftube-shell-v1'
+const SHELL_CACHE = 'ftube-shell-__FTUBE_BUILD_ID__'
 const SHELL_KEY = new Request('/', { method: 'GET' })
 const SKIP_PREFIXES = ['/__yt_scramjet__/', '/__yt_engine__/', '/__oembed', '/oembed', '/api/']
 
@@ -10,12 +10,16 @@ const shouldSkip = (pathname) =>
 const isHtmlResponse = (response) =>
   response.status === 200
   && response.type === 'basic'
+  && !response.redirected
   && (response.headers.get('content-type') ?? '').includes('text/html')
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(SHELL_CACHE)
-      .then((cache) => cache.add(SHELL_KEY))
+      .then(async (cache) => {
+        const response = await fetch(SHELL_KEY, { cache: 'no-cache' })
+        if (isHtmlResponse(response)) await cache.put(SHELL_KEY, response)
+      })
       .catch(() => {})
       .then(() => self.skipWaiting()),
   )
@@ -46,7 +50,7 @@ self.addEventListener('fetch', (event) => {
         const cached = await cache.match(request)
         if (cached) return cached
         const response = await fetch(request)
-        if (response.status === 200 && response.type === 'basic') {
+        if (response.status === 200 && response.type === 'basic' && !response.redirected) {
           void cache.put(request, response.clone()).catch(() => {})
         }
         return response
@@ -58,20 +62,19 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     event.respondWith(
       caches.open(SHELL_CACHE).then(async (cache) => {
-        const refresh = fetch(SHELL_KEY, { cache: 'no-cache' })
-          .then((response) => {
-            if (isHtmlResponse(response)) {
-              void cache.put(SHELL_KEY, response.clone()).catch(() => {})
-            }
+        try {
+          const response = await fetch(SHELL_KEY, { cache: 'no-cache' })
+          if (isHtmlResponse(response)) {
+            void cache.put(SHELL_KEY, response.clone()).catch(() => {})
             return response
-          })
-          .catch(() => undefined)
-        const cached = await cache.match(SHELL_KEY)
-        if (cached) {
-          event.waitUntil(refresh)
-          return cached
+          }
+          if (response.redirected) return fetch(request)
+          return response
+        } catch {
+          const cached = await cache.match(SHELL_KEY)
+          if (cached) return cached
+          throw new Error('ftube-sw: navigation failed offline')
         }
-        return (await refresh) ?? fetch(request)
       }),
     )
   }

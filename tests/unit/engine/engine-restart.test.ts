@@ -11,7 +11,6 @@ vi.mock('../../../src/engine/platform', () => ({
   startPlatform: async () => ({
     extFetch: async () => null,
     openEgressPort: () => new MessageChannel().port2,
-    openExtFetchPort: () => new MessageChannel().port2,
   }),
   abortPlatformEgress: localState.abortPlatformEgress,
 }))
@@ -110,6 +109,31 @@ describe('in-process engine restarts, retries, and resets', () => {
     await expect((api.home as unknown as () => Promise<string>)()).resolves.toBe('from-second')
     resetEngine()
     expect(secondClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('invalidates an in-flight startLocalEngine generation immediately when resetEngine runs without a new startEngine', async () => {
+    installEnv()
+    let observedIsCurrent: (() => boolean) | undefined
+    let resolveFirst!: (value: { api: FrameApi, signedIn: boolean, close: () => void }) => void
+    const firstClose = vi.fn()
+    localState.startLocalEngine.mockImplementationOnce(({ isCurrent }: { isCurrent?: () => boolean }) => {
+      observedIsCurrent = isCurrent
+      return new Promise((resolve) => { resolveFirst = resolve })
+    })
+
+    const { startEngine, resetEngine } = await import('../../../src/engine/client')
+    const first = startEngine()
+    await vi.waitFor(() => expect(observedIsCurrent).toBeTypeOf('function'))
+    expect(observedIsCurrent!()).toBe(true)
+
+    resetEngine()
+    expect(observedIsCurrent!()).toBe(false)
+    await expect(first).rejects.toThrow('yt-client: engine reset')
+
+    resolveFirst({ api: makeApi(), signedIn: false, close: firstClose })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(firstClose).toHaveBeenCalledTimes(1)
   })
 
   it('invalidates the engine and records playbackRecovery when requestSegment misses its 20s inactivity deadline', async () => {

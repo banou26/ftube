@@ -204,10 +204,17 @@ const reportSessionFailure = (error: unknown) => {
   )
 }
 
+let sessionGeneration = 0
+
 const startSession = () => {
+  const generation = sessionGeneration
   const attempt: Promise<MinterSession> = newSession().then(
     (next) => {
       if (pending === attempt) pending = undefined
+      if (generation !== sessionGeneration) {
+        void next.client.shutdown().catch(() => {})
+        throw new Error('botguard: session reset')
+      }
       // a session waited out can settle after the one started in its place: the first to settle is kept
       if (session && performance.now() < session.expiresAt) {
         void next.client.shutdown().catch(() => {})
@@ -219,7 +226,7 @@ const startSession = () => {
     },
     (error: unknown) => {
       if (pending === attempt) pending = undefined
-      reportSessionFailure(error)
+      if (generation === sessionGeneration) reportSessionFailure(error)
       throw error
     },
   )
@@ -354,7 +361,12 @@ export const recoverPoTokenSession = async () => {
   await waitForSession(sessionWait())
 }
 
-export const resetPoTokenSession = async () => {
+export const resetPoTokenSession = async (options?: { dropPending?: boolean }) => {
+  if (options?.dropPending) {
+    sessionGeneration += 1
+    pending = undefined
+    waitedOut = undefined
+  }
   if (!session) return
   const current = session
   session = undefined

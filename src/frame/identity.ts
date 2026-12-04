@@ -52,6 +52,6 @@ export const resetIdentity = async () => {
   } catch {}
   clearLastPlayer()
   clearStoredTokens()
-  await resetPoTokenSession()
+  await resetPoTokenSession({ dropPending: true })
   await deleteInnertubeSessionData()
 }

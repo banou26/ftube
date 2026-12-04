@@ -8,7 +8,7 @@ import { Constants, Innertube, Platform, Player, Types, UniversalCache, Utils, Y
 import type { PlaybackFormat } from './protocol'
 
 import { INTERFACE_ACCEPT_LANGUAGE, INTERFACE_LANGUAGE } from '../engine/accept-language'
-import { clearLastPlayer, fastPlayerRequestBody, PLAYER_ENDPOINT, readLastPlayer, writeLastPlayer } from '../engine/last-player'
+import { clearLastPlayer, fastPlayerRequestBody, lastPlayerClearRevision, PLAYER_ENDPOINT, readLastPlayer, writeLastPlayer } from '../engine/last-player'
 import { loadedLib, takeEarlyPlayerPrefetch } from '../engine/platform'
 import { readAuthUser, readAuthUserIndex, readChannel } from '../engine/signed-in'
 import { WEB_CLIENT_VERSION } from '../sources/youtube/client-version'
@@ -271,6 +271,7 @@ export const resetInnertubeState = () => {
   pagePlayers.clear()
   lastPlayerId = undefined
   lastResolvedPlayer = undefined
+  lastResolvedRevision = -1
   persistedPlayerHint = false
 }
 
@@ -279,11 +280,13 @@ initInnertube()
 const pagePlayers = new Map<string, () => Promise<Player>>()
 let lastPlayerId: string | undefined
 let lastResolvedPlayer: { playerId: string, signatureTimestamp: number } | undefined
+let lastResolvedRevision = -1
 let persistedPlayerHint = false
 
 const persistResolvedPlayer = (playerId: string, player: Player) => {
   if (player.signature_timestamp > 0) {
     lastResolvedPlayer = { playerId, signatureTimestamp: player.signature_timestamp }
+    lastResolvedRevision = lastPlayerClearRevision()
     if (writeLastPlayer(playerId, player.signature_timestamp, Boolean(loadedLib()?.isExtensionExposed()))) {
       persistedPlayerHint = true
     }
@@ -291,6 +294,10 @@ const persistResolvedPlayer = (playerId: string, player: Player) => {
 }
 
 const currentPlayerHint = () => {
+  if (lastResolvedPlayer && lastResolvedRevision !== lastPlayerClearRevision()) {
+    lastResolvedPlayer = undefined
+    persistedPlayerHint = false
+  }
   const stored = readLastPlayer()
   if (stored) {
     persistedPlayerHint = true
@@ -423,8 +430,13 @@ const fetchFastPlayerResponse = async (videoId: string): Promise<{ raw: Record<s
   if (!response) return undefined
   if (!response.ok) {
     void response.body?.cancel().catch(() => {})
-    clearLastPlayer()
-    if (lastResolvedPlayer?.playerId === hint.playerId) lastResolvedPlayer = undefined
+    if (response.status === 400 || response.status === 403 || response.status === 404) {
+      clearLastPlayer()
+      if (lastResolvedPlayer?.playerId === hint.playerId) {
+        lastResolvedPlayer = undefined
+        persistedPlayerHint = false
+      }
+    }
     return undefined
   }
   let raw: Record<string, unknown>

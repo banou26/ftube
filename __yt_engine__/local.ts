@@ -16,13 +16,11 @@ import { readSession, realm } from '../src/frame/realm'
 import { resetWatchPageState } from '../src/frame/watch-page'
 
 const SESSION_READ_MS = 30_000
-
-const stage = (value: string) => {
-  if (typeof document !== 'undefined') document.documentElement.dataset.stage = value
-}
+const ENGINE_STALE_ERROR = 'yt-client: engine start superseded'
 
 let frameLoaded = false
 let lastSignedIn: boolean | undefined
+let activeOwner: symbol | undefined
 
 export type LocalEngineHandle = {
   api: FrameApi
@@ -38,15 +36,34 @@ export const startLocalEngine = async ({
   platform,
   agentHost,
   direct,
+  isCurrent = () => true,
 }: {
   platform: Platform
   agentHost: ReturnType<typeof startAgentHost>
   direct: boolean
+  isCurrent?: () => boolean
 }): Promise<LocalEngineHandle> => {
-  stage('bootstrap')
+  if (!isCurrent()) throw new Error(ENGINE_STALE_ERROR)
+  const owner = Symbol('local-engine')
+  activeOwner = owner
+  const isActive = () => isCurrent() && activeOwner === owner
+  const stage = (value: string) => {
+    if (isActive() && typeof document !== 'undefined') document.documentElement.dataset.stage = value
+  }
   let egressPort: MessagePort | undefined
   let remotePromise: Promise<EgressApi> | undefined
+  const abortIfStale = () => {
+    if (isActive()) return
+    egressPort?.close()
+    egressPort = undefined
+    remotePromise = undefined
+    if (activeOwner === owner) activeOwner = undefined
+    throw new Error(ENGINE_STALE_ERROR)
+  }
+
+  stage('bootstrap')
   const getRemote = () => {
+    if (!isActive()) return Promise.reject(new Error(ENGINE_STALE_ERROR))
     if (!remotePromise) {
       egressPort = platform.openEgressPort()
       egressPort.start()
@@ -58,8 +75,10 @@ export const startLocalEngine = async ({
   const egressPrefix = `frame:${crypto.randomUUID().slice(0, 8)}`
   let egressSeq = 0
   connectDirectEgress(async (url, options, signal) => {
+    if (!isActive()) throw new Error(ENGINE_STALE_ERROR)
     const viaExtension = await platform.extFetch(url, options, signal)
     if (viaExtension) return viaExtension
+    if (!isActive()) throw new Error(ENGINE_STALE_ERROR)
     if (signal?.aborted) throw signal.reason
     const egressRequestId = `${egressPrefix}:${++egressSeq}`
     signal?.addEventListener('abort', () => {
@@ -71,19 +90,24 @@ export const startLocalEngine = async ({
 
   stage('session')
   const session = agentHost.signedIn ? await readSession(() => pageCookie(SESSION_READ_MS)) : { signedOut: false }
+  abortIfStale()
   if (session.signedOut) clearSignedIn()
   realm.cookie = session.cookie
   realm.signedOut = false
   const nextSignedIn = realm.cookie !== undefined
   if (lastSignedIn !== undefined && lastSignedIn !== nextSignedIn) {
-    await resetPoTokenSession()
+    await resetPoTokenSession({ dropPending: true })
+    abortIfStale()
   }
   lastSignedIn = nextSignedIn
 
   const directFetch = direct ? (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init) : undefined
   const catalogLane = createCatalogLane({
     extFetch: platform.extFetch,
-    relayFetch: async (url, options) => (await getRemote()).fknFetch(url, options),
+    relayFetch: async (url, options) => {
+      if (!isActive()) throw new Error(ENGINE_STALE_ERROR)
+      return (await getRemote()).fknFetch(url, options)
+    },
   })
   const mediaLane: Lane = (url, { method, headers, body }, signal) =>
     egressFetch(url, { method, headers, body: body ?? null, redirect: 'follow' }, signal)
@@ -119,6 +143,7 @@ export const startLocalEngine = async ({
     import('../src/frame/index'),
     import('../src/frame/innertube'),
   ])
+  abortIfStale()
   frameLoaded = true
   if (wasLoaded) {
     initInnertube()
@@ -132,6 +157,8 @@ export const startLocalEngine = async ({
       egressPort?.close()
       egressPort = undefined
       remotePromise = undefined
+      if (activeOwner !== owner) return
+      activeOwner = undefined
       closeEngineSessions()
       resetInnertubeState()
       resetWatchPageState()
