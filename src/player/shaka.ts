@@ -9,7 +9,7 @@ import { codecsOf, SEGMENT_CANCELLED } from '../frame/protocol'
 import { markStartup } from '../perf'
 import { buildQualityOptions, resolveQualityHeight } from './quality'
 import { createPinnedQualityGuard, pickFallbackFormat } from './pinned-quality'
-import { createStallWatch, isStreamRefusal } from './restart'
+import { createStallWatch, isStreamRefusal, isTerminalSessionError, VOD_STALLED } from './restart'
 import { bufferedAhead } from './use-player-state'
 
 type Bridge = {
@@ -64,10 +64,18 @@ let diagnosticBridgeId: string | undefined
 
 const POOLED_PLAYER_TTL_MS = 30_000
 
+/** Maximum wait for a previously pooled player's `detach()` before creating a fresh instance. */
+export const POOLED_PLAYER_TAKE_TIMEOUT_MS = 1_500
+
+/** Maximum wait on VOD `video.play()` before returning player controls while playback finishes starting. */
+export const PLAY_START_TIMEOUT_MS = 3_000
+
 type PooledPlayer = {
   player: shaka.Player
   ready: Promise<boolean>
   timer: ReturnType<typeof setTimeout>
+  taken: boolean
+  destroy: () => void
 }
 
 let pooledPlayer: PooledPlayer | undefined
@@ -78,7 +86,10 @@ const clearPooledPlayer = (destroy = true) => {
   if (!parked) return
   pooledPlayer = undefined
   clearTimeout(parked.timer)
-  if (destroy) void parked.ready.finally(() => parked.player.destroy().catch(() => {}))
+  if (destroy) {
+    parked.taken = true
+    void parked.ready.finally(() => parked.destroy())
+  }
 }
 
 const bindPageHidePoolCleanup = () => {
@@ -94,8 +105,21 @@ const takePooledPlayer = async (): Promise<shaka.Player> => {
   if (!parked) return new shaka.Player()
   pooledPlayer = undefined
   clearTimeout(parked.timer)
-  const ok = await parked.ready.catch(() => false)
-  return ok ? parked.player : new shaka.Player()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const settled = await Promise.race([
+    parked.ready.catch(() => false),
+    new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), POOLED_PLAYER_TAKE_TIMEOUT_MS)
+      ;(timer as { unref?: () => void }).unref?.()
+    }),
+  ])
+  clearTimeout(timer)
+  if (settled === 'timeout') {
+    parked.taken = true
+    parked.destroy()
+    return new shaka.Player()
+  }
+  return settled ? parked.player : new shaka.Player()
 }
 
 const parkPooledPlayer = async (candidate: shaka.Player) => {
@@ -108,8 +132,19 @@ const parkPooledPlayer = async (candidate: shaka.Player) => {
     if (pooledPlayer === entry) clearPooledPlayer(true)
   }, POOLED_PLAYER_TTL_MS)
   ;(timer as { unref?: () => void }).unref?.()
+  let retired = false
+  const destroyOnce = () => {
+    if (retired) return
+    retired = true
+    void candidate.destroy().catch(() => {})
+  }
+  const entry: PooledPlayer = { player: candidate, ready: Promise.resolve(false), timer, taken: false, destroy: destroyOnce }
   const ready = candidate.detach()
     .then(() => {
+      if (entry.taken) {
+        destroyOnce()
+        return false
+      }
       candidate.resetConfiguration()
       return true
     })
@@ -118,10 +153,10 @@ const parkPooledPlayer = async (candidate: shaka.Player) => {
         pooledPlayer = undefined
         clearTimeout(timer)
       }
-      void candidate.destroy().catch(() => {})
+      destroyOnce()
       return false
     })
-  const entry: PooledPlayer = { player: candidate, ready, timer }
+  entry.ready = ready
   pooledPlayer = entry
   await ready
 }
@@ -174,7 +209,7 @@ const abortError = (uri: string) => new shaka.util.Error(
 const networkError = (uri: string, error: unknown) => error instanceof shaka.util.Error
   ? error
   : new shaka.util.Error(
-      shaka.util.Error.Severity.RECOVERABLE,
+      isTerminalSessionError(error) ? shaka.util.Error.Severity.CRITICAL : shaka.util.Error.Severity.RECOVERABLE,
       shaka.util.Error.Category.NETWORK,
       shaka.util.Error.Code.HTTP_ERROR,
       uri,
@@ -553,6 +588,7 @@ export const startShakaPlayback = async ({
       && !preview
       && !refused
       && !failed
+      && !video.error
       && attached
       && typeof player.detach === 'function'
       && typeof player.resetConfiguration === 'function'
@@ -576,15 +612,24 @@ export const startShakaPlayback = async ({
       const detail = (event as Event & { detail?: shaka.util.Error }).detail
       if (destroyed || !detail || quietErrors.has(detail)) return
       const error = describeShakaError(detail)
-      // a refused session answers every later request at once, so Shaka, which takes it for a variant's failure, would
-      // spin through its variants (measured 2026-11-10: about 1600 requests a second): this player ends here
+      // a refused or terminal session error answers every later request at once, so Shaka would spin through
+      // variants (~1600 requests/s): stop this player immediately and report the error once
       if (isStreamRefusal(error)) {
         refused = true
         void destroy()
-      } else if (detail.severity === shaka.util.Error.Severity.CRITICAL) {
-        failed = true
+        onError(error)
+        return
       }
-      if (detail.severity === shaka.util.Error.Severity.CRITICAL || isStreamRefusal(error)) onError(error)
+      if (isTerminalSessionError(error)) {
+        failed = true
+        void destroy()
+        onError(error)
+        return
+      }
+      if (detail.severity === shaka.util.Error.Severity.CRITICAL) {
+        failed = true
+        onError(error)
+      }
     }
     buffering = (event: Event) => {
       if (destroyed) return
@@ -607,6 +652,8 @@ export const startShakaPlayback = async ({
         segmentPrefetchLimit: 0,
         inaccurateManifestTolerance: 0,
         ignoreTextStreamFailures: true,
+        // Prevent Shaka from detaching and resetting MediaSource without resetting our SABR adapter generation.
+        allowMediaSourceRecoveries: false,
         retryParameters: {
           maxAttempts: 3,
           baseDelay: 500,
@@ -773,6 +820,17 @@ export const startShakaPlayback = async ({
       if (!destroyed) stallTimer = setInterval(() => {
         const playing = !video.paused && !video.ended && document.visibilityState === 'visible'
         if (!destroyed && stalled(video.currentTime, playing, Date.now())) onError(new Error(LIVE_STALLED))
+      }, 1_000)
+    } else if (!preview && !destroyed) {
+      const stalled = createStallWatch()
+      stallTimer = setInterval(() => {
+        const atEnd = Number.isFinite(video.duration) && video.duration > 0 && video.currentTime >= video.duration - 0.5
+        const playing = !video.paused && !video.ended && !atEnd && document.visibilityState === 'visible'
+        if (!destroyed && stalled(video.currentTime, playing, Date.now())) {
+          failed = true
+          void destroy()
+          onError(new Error(VOD_STALLED))
+        }
       }, 1_000)
     }
     diagnosticBridgeId = bridgeId
@@ -987,11 +1045,32 @@ export const startShakaPlayback = async ({
         }
       }
     }
+    const waitForVodPlayStart = async (playAttempt: Promise<void>) => {
+      if (signal.aborted) throw signal.reason
+      let timer: ReturnType<typeof setTimeout> | undefined
+      let onAbort: (() => void) | undefined
+      try {
+        await Promise.race([
+          playAttempt,
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, PLAY_START_TIMEOUT_MS)
+            ;(timer as { unref?: () => void }).unref?.()
+          }),
+          new Promise<never>((_resolve, reject) => {
+            onAbort = () => reject(signal.reason)
+            signal.addEventListener('abort', onAbort, { once: true })
+          }),
+        ])
+      } finally {
+        clearTimeout(timer)
+        if (onAbort) signal.removeEventListener('abort', onAbort)
+      }
+    }
     if (autoPlay) {
       // live does not await play(): a live element that is gap-jumping can leave that promise pending indefinitely;
-      // previews also return controls/storyboards immediately while video.play() settles
+      // previews also return controls/storyboards immediately, and VOD bounds play() so stalled MSE exposes controls
       if (session.isLive || preview) void play()
-      else await play()
+      else await waitForVodPlayStart(play())
     }
 
     const supportedAudio = session.isLive

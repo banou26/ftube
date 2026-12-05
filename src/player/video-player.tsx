@@ -304,6 +304,7 @@ const CAPTION_SAMPLE_MS = 1_000
 const SPONSOR_NOTICE = 5
 const SEEK_STEP = 5
 const JUMP_STEP = 10
+const STARTUP_TIMEOUT_MS = 45_000
 
 const requestPlayerFullscreen = (video: HTMLVideoElement | null) => {
   void togglePlayerFullscreen(video?.closest('[data-player-root]') ?? null, video).catch(() => {})
@@ -498,10 +499,15 @@ const VideoPlayer = (
   const restarts = useMemo(() => createRestartBudget(), [videoId])
   const [loading, setLoading] = useState(true)
   const [hasFrame, setHasFrame] = useState(false)
+  // Reset synchronously on videoId change so the previous video's frame does not flash before the playback effect runs.
+  const frameVideoIdRef = useRef(videoId)
+  if (frameVideoIdRef.current !== videoId) {
+    frameVideoIdRef.current = videoId
+    if (hasFrame) setHasFrame(false)
+  }
   const [posterTier, setPosterTier] = useState<'maxres' | 'hq' | 'none'>('maxres')
   const [status, setStatus] = useState('')
   const [refusal, setRefusal] = useState<PlaybackRefusal | undefined>(undefined)
-  const [streamRefused, setStreamRefused] = useState(false)
   const [autoMuted, setAutoMuted] = useState(false)
   const dismissAutoMuted = useCallback(() => setAutoMuted(false), [])
   const [player, setPlayer] = useState<shaka.Player | undefined>(undefined)
@@ -905,8 +911,41 @@ const VideoPlayer = (
     let controller: Awaited<ReturnType<typeof startShakaPlayback>> | undefined
     let ownedSession: { api: Awaited<ReturnType<typeof startEngine>>, promise: ReturnType<Awaited<ReturnType<typeof startEngine>>['openPlayback']> } | undefined
     let retryTimer: ReturnType<typeof setTimeout> | undefined
+    let settled = false
+    let restarting = false
+    let startupTimer: ReturnType<typeof setTimeout> | undefined
+    const clearStartupTimer = () => {
+      clearTimeout(startupTimer)
+      startupTimer = undefined
+    }
+    const onVisibility = () => {
+      if (settled || restarting || abort.signal.aborted) {
+        clearStartupTimer()
+        return
+      }
+      if (document.visibilityState === 'visible') {
+        if (startupTimer === undefined) {
+          startupTimer = setTimeout(() => {
+            startupTimer = undefined
+            if (!settled && !restarting && !abort.signal.aborted && document.visibilityState === 'visible') {
+              restart(new Error('youtube: playback startup timed out'))
+            }
+          }, STARTUP_TIMEOUT_MS)
+        }
+      } else {
+        clearStartupTimer()
+      }
+    }
+    const closeOwnedSession = () => {
+      const pending = ownedSession
+      ownedSession = undefined
+      if (pending) void pending.promise.then((session) => pending.api.closePlayback(session.id)).catch(() => {})
+    }
     const restart = (error: unknown) => {
-      if (abort.signal.aborted || retryTimer !== undefined) return
+      if (abort.signal.aborted || restarting || retryTimer !== undefined) return
+      restarting = true
+      clearStartupTimer()
+      document.removeEventListener('visibilitychange', onVisibility)
       // the position a live stream had at its edge is behind the edge once it reopens
       resumeAt.current = controller?.player.isLive()
         ? liveResumeTime(controller.player.seekRange(), video.currentTime)
@@ -918,7 +957,6 @@ const VideoPlayer = (
         if (wait === undefined) {
           setLoading(false)
           setStatus('This video can\'t be played right now')
-          setStreamRefused(true)
           embedRef.current?.onFatalError?.(EMBED_ERROR_CODE.NOT_EMBEDDABLE, 'This video can\'t be played right now')
           console.error(error)
           return
@@ -931,6 +969,8 @@ const VideoPlayer = (
       const refused = playbackRefusal(error)
       const terminal = (error instanceof Error && error.message === LIVE_UNSUPPORTED) || refused?.final === true
       if (terminal || !restarts.spend()) {
+        abort.abort()
+        closeOwnedSession()
         void controller?.destroy()
         setLoading(false)
         if (refused?.final !== true) console.error(error)
@@ -954,15 +994,17 @@ const VideoPlayer = (
     }
     const played = () => restarts.progress(video.currentTime)
     video.addEventListener('timeupdate', played)
+    document.addEventListener('visibilitychange', onVisibility)
+    onVisibility()
     setLoading(true)
+    setHasFrame(false)
     setStatus('')
-    setStreamRefused(false)
     setAutoMuted(false)
     const shakaModule = warmShaka()
     void shakaModule.catch(() => {})
     void (async () => {
       const api = await startEngine({ warmAgent: true })
-      if (abort.signal.aborted) return
+      if (abort.signal.aborted || restarting) return
       const currentEmbed = embedRef.current
       const live = currentEmbed?.liveControlRef?.current
       const settings = currentEmbed?.isolateSettings ? undefined : getSettings()
@@ -999,7 +1041,10 @@ const VideoPlayer = (
       void sessionPromise.catch(() => {})
       ownedSession = { api, promise: sessionPromise }
       const { startShakaPlayback } = await shakaModule
-      if (abort.signal.aborted) return
+      if (abort.signal.aborted || restarting) {
+        closeOwnedSession()
+        return
+      }
       ownedSession = undefined
       const prePlayEmbed = embedRef.current
       const prePlayLive = prePlayEmbed?.liveControlRef?.current
@@ -1030,7 +1075,13 @@ const VideoPlayer = (
           setQuality('auto')
         },
       })
-      if (abort.signal.aborted) return
+      if (abort.signal.aborted || restarting) {
+        void controller.destroy()
+        return
+      }
+      settled = true
+      clearStartupTimer()
+      document.removeEventListener('visibilitychange', onVisibility)
       const latestEmbed = embedRef.current
       const latestLive = latestEmbed?.liveControlRef?.current
       if (latestLive) {
@@ -1130,10 +1181,12 @@ const VideoPlayer = (
         selectCaption: (choice) => applyCaptionCbRef.current(choice),
       })
     })().catch((error) => {
-      if (!abort.signal.aborted) restart(error)
+      if (!abort.signal.aborted && !restarting) restart(error)
     })
     return () => {
       abort.abort()
+      clearStartupTimer()
+      document.removeEventListener('visibilitychange', onVisibility)
       video.removeEventListener('timeupdate', played)
       clearTimeout(retryTimer)
       if (!isEmbed) clearSeek(videoId)
@@ -1158,10 +1211,7 @@ const VideoPlayer = (
       manualCaptionRef.current = false
       captionRef.current = undefined
       setAutoMuted(false)
-      if (ownedSession) {
-        const { api, promise } = ownedSession
-        void promise.then((session) => api.closePlayback(session.id)).catch(() => {})
-      }
+      closeOwnedSession()
       void controller?.destroy()
     }
   }, [attempt, videoId, playerParams, isEmbed])
@@ -1971,21 +2021,17 @@ const VideoPlayer = (
         ? (
           <div className='playback-status'>
             {status}
-            {streamRefused
-              ? (
-                <button
-                  type='button'
-                  className='playback-retry'
-                  title='Retry'
-                  onClick={() => {
-                    restarts.reset()
-                    setAttempt((value) => value + 1)
-                  }}
-                >
-                  Retry
-                </button>
-              )
-              : undefined}
+            <button
+              type='button'
+              className='playback-retry'
+              title='Retry'
+              onClick={() => {
+                restarts.reset()
+                setAttempt((value) => value + 1)
+              }}
+            >
+              Retry
+            </button>
           </div>
         )
         : undefined}

@@ -1,5 +1,8 @@
 import { STREAM_REFUSED } from '../frame/protocol'
 
+/** Error message raised when visible, unpaused VOD playback freezes with no clock movement. */
+export const VOD_STALLED = 'youtube: playback stalled'
+
 /**
  * Whether a playback failure also replaces the engine. A live session's own errors do not: the frame's live session
  * recovers them, and an engine reset also drops the live chat polling beside the player.
@@ -9,6 +12,13 @@ export const resetsEngine = (error: unknown) =>
 
 /** Whether the frame refused the playback: it already replaced the session once, so only a later try can help. */
 export const isStreamRefusal = (error: unknown) => error instanceof Error && error.message.startsWith(STREAM_REFUSED)
+
+const TERMINAL_SESSION_ERROR =
+  /^(?:yt-client: (?:frame API is closed|engine reset|.* timed out)|youtube: unknown playback session |shaka: playback session is closed)/
+
+/** Whether a failure means this session or engine is closed, so Shaka must stop rather than cycle variants. */
+export const isTerminalSessionError = (error: unknown): boolean =>
+  isStreamRefusal(error) || (error instanceof Error && TERMINAL_SESSION_ERROR.test(error.message))
 
 const REFUSAL_WAITS_MS = [5_000, 15_000, 45_000]
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import { STREAM_REFUSED } from '../../../src/frame/protocol'
-import { createRestartBudget, createStallWatch, isStreamRefusal, resetsEngine } from '../../../src/player/restart'
+import { createRestartBudget, createStallWatch, isStreamRefusal, isTerminalSessionError, resetsEngine, VOD_STALLED } from '../../../src/player/restart'
 
 describe('resetsEngine', () => {
   it('keeps the engine, and the live chat in it, for a live session\'s own errors', () => {
@@ -93,5 +93,25 @@ describe('createStallWatch', () => {
     const watch = createStallWatch()
     expect(run(watch, 100, () => ({ time: 5, playing: false }))).toEqual([])
     expect(run(watch, 40, () => ({ time: 5 }), 100)).toEqual([129])
+  })
+})
+
+describe('isTerminalSessionError', () => {
+  it('matches refused streams, closed frame/session errors, and resets', () => {
+    expect(isTerminalSessionError(new Error(`${STREAM_REFUSED} (SABR stream status 2 after 3 attempts)`))).toBe(true)
+    expect(isTerminalSessionError(new Error('yt-client: frame API is closed'))).toBe(true)
+    expect(isTerminalSessionError(new Error('yt-client: requestSegment timed out after 20s of inactivity'))).toBe(true)
+    expect(isTerminalSessionError(new Error('yt-client: engine reset'))).toBe(true)
+    expect(isTerminalSessionError(new Error('youtube: unknown playback session playback:1'))).toBe(true)
+    expect(isTerminalSessionError(new Error('shaka: playback session is closed'))).toBe(true)
+    expect(VOD_STALLED).toBe('youtube: playback stalled')
+    expect(resetsEngine(new Error(VOD_STALLED))).toBe(true)
+  })
+
+  it('does not treat recoverable segment or non-error values as terminal session errors', () => {
+    expect(isTerminalSessionError(new Error('youtube: SABR stream status 2 after 3 attempts'))).toBe(false)
+    expect(isTerminalSessionError(new Error('youtube: segment returned 500'))).toBe(false)
+    expect(isTerminalSessionError(new Error(VOD_STALLED))).toBe(false)
+    expect(isTerminalSessionError('yt-client: frame API is closed')).toBe(false)
   })
 })

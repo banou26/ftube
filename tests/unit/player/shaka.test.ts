@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import type { FrameApi } from '../../../src/frame/protocol'
 import { STREAM_REFUSED } from '../../../src/frame/protocol'
-import { startShakaPlayback } from '../../../src/player/shaka'
+import { PLAY_START_TIMEOUT_MS, POOLED_PLAYER_TAKE_TIMEOUT_MS, startShakaPlayback } from '../../../src/player/shaka'
 
 // Shaka as startShakaPlayback reaches it: a player that loads anything and reports errors as events
 const fake = vi.hoisted(() => {
@@ -127,8 +127,12 @@ const start = async (
     bufferingGoal?: number
     startTime?: number
     play?: () => Promise<void>
+    paused?: boolean
+    ended?: boolean
+    error?: unknown
     muted?: boolean
     readyState?: number
+    preview?: boolean
     pinVideoFormat?: boolean
     abrMaxHeight?: number
     onQualityFallback?: (height: number) => void
@@ -150,7 +154,9 @@ const start = async (
     getBoundingClientRect: () => ({ height: 720 }),
     play: vi.fn(options?.play ?? (async () => {})),
     currentTime: 0,
-    paused: false,
+    paused: options?.paused ?? false,
+    ...(options?.ended !== undefined ? { ended: options.ended } : {}),
+    ...(options?.error !== undefined ? { error: options.error } : {}),
     muted: options?.muted ?? false,
     ...(options?.readyState !== undefined ? { readyState: options.readyState } : {}),
     videoHeight: 720,
@@ -168,6 +174,7 @@ const start = async (
     startTime: options?.startTime ?? 0,
     autoPlay: options?.autoPlay,
     bufferingGoal: options?.bufferingGoal,
+    preview: options?.preview,
     pinVideoFormat: options?.pinVideoFormat,
     abrMaxHeight: options?.abrMaxHeight,
     onQualityFallback: options?.onQualityFallback,
@@ -211,6 +218,109 @@ describe('a Shaka player whose stream the frame refused', () => {
     expect(onError).toHaveBeenCalledExactlyOnceWith(critical)
     expect(player.destroyed).toBe(false)
     expect(api.closePlayback).not.toHaveBeenCalled()
+  })
+
+  it('ends on recoverable terminal session errors and emits CRITICAL from sabr scheme failures', async () => {
+    const { api, onError, player } = await start()
+    const closed = new Error('yt-client: frame API is closed')
+    ;(api as unknown as { requestSegment: ReturnType<typeof vi.fn> }).requestSegment = vi.fn().mockRejectedValueOnce(closed)
+    const scheme = fake.getScheme()!
+    const req = { uris: ['sabr://video?key=398%3A'], headers: {} }
+    player.requestFilter!(fake.shaka.net.NetworkingEngine.RequestType.SEGMENT, req, { segment: { getStartTime: () => 0 } })
+    const op = scheme(req.uris[0], req, fake.shaka.net.NetworkingEngine.RequestType.SEGMENT, () => {}, () => {}) as { promise: Promise<unknown> }
+    await expect(op.promise).rejects.toMatchObject({ severity: CRITICAL })
+
+    player.dispatchEvent(failure(RECOVERABLE, closed))
+    expect(onError).toHaveBeenCalledExactlyOnceWith(closed)
+    await vi.waitFor(() => expect(api.closePlayback).toHaveBeenCalledWith('playback:1'))
+    expect(player.destroyed).toBe(true)
+    player.dispatchEvent(failure(RECOVERABLE, closed))
+    expect(onError).toHaveBeenCalledOnce()
+  })
+
+  it('disables Shaka silent MediaSource recoveries so MSE failures surface to restart recovery', async () => {
+    const { controller, player } = await start()
+    expect(player.configs[0]).toMatchObject({
+      streaming: expect.objectContaining({
+        allowMediaSourceRecoveries: false,
+      }),
+    })
+    await controller.destroy()
+  })
+})
+
+describe('VOD startup play timeout and stall watch in Shaka', () => {
+  beforeEach(() => {
+    vi.stubGlobal('devicePixelRatio', 1)
+    vi.stubGlobal('document', { documentElement: { dataset: {} }, visibilityState: 'visible' })
+    vi.stubGlobal('MediaSource', { isTypeSupported: () => true })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('does not hang startShakaPlayback forever when VOD video.play() stays pending', async () => {
+    vi.useFakeTimers()
+    let settled = false
+    const pending = start({}, undefined, undefined, { play: () => new Promise<void>(() => {}) }).then((res) => {
+      settled = true
+      return res
+    })
+    await vi.advanceTimersByTimeAsync(PLAY_START_TIMEOUT_MS - 10)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(20)
+    const result = await pending
+    expect(settled).toBe(true)
+    await result.controller.destroy()
+  })
+
+  it('detects VOD stalls after 30s of frozen playback while visible and playing, and ignores paused/ended/hidden/preview', async () => {
+    vi.useFakeTimers()
+    const doc = { documentElement: { dataset: {} }, visibilityState: 'visible' }
+    vi.stubGlobal('document', doc)
+
+    const vod = await start({})
+    await vi.advanceTimersByTimeAsync(29_000)
+    expect(vod.onError).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(vod.onError).toHaveBeenCalledTimes(1)
+    expect(vod.onError.mock.calls[0]![0]).toMatchObject({ message: 'youtube: playback stalled' })
+    expect(vod.player.destroyed).toBe(true)
+
+    const pausedVod = await start({}, undefined, undefined, { paused: true })
+    await vi.advanceTimersByTimeAsync(40_000)
+    expect(pausedVod.onError).not.toHaveBeenCalled()
+    await pausedVod.controller.destroy()
+
+    const endedVod = await start({}, undefined, undefined, { ended: true })
+    await vi.advanceTimersByTimeAsync(40_000)
+    expect(endedVod.onError).not.toHaveBeenCalled()
+    await endedVod.controller.destroy()
+
+    doc.visibilityState = 'hidden'
+    const hiddenVod = await start({})
+    await vi.advanceTimersByTimeAsync(40_000)
+    expect(hiddenVod.onError).not.toHaveBeenCalled()
+    await hiddenVod.controller.destroy()
+    doc.visibilityState = 'visible'
+
+    const previewVod = await start({}, undefined, undefined, { preview: true })
+    await vi.advanceTimersByTimeAsync(40_000)
+    expect(previewVod.onError).not.toHaveBeenCalled()
+    await previewVod.controller.destroy()
+  })
+
+  it('does not treat a VOD stopped within 0.5s of its duration without video.ended as stalled', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('document', { documentElement: { dataset: {} }, visibilityState: 'visible' })
+
+    const nearEnd = await start({})
+    Object.assign(nearEnd.video, { duration: 120, currentTime: 119.8, ended: false })
+    await vi.advanceTimersByTimeAsync(35_000)
+    expect(nearEnd.onError).not.toHaveBeenCalled()
+    await nearEnd.controller.destroy()
   })
 })
 
@@ -1359,6 +1469,35 @@ describe('pooled Shaka players', () => {
 
     const second = await start({})
     expect(second.player).not.toBe(first.player)
+    await second.controller.destroy()
+  })
+
+  it('destroys instead of pooling when the video element carries a MediaError', async () => {
+    const errored = await start({}, undefined, undefined, { error: { code: 4 } })
+    await errored.controller.destroy()
+    expect(errored.player.destroyed).toBe(true)
+    expect(detachSpy).not.toHaveBeenCalled()
+  })
+
+  it('does not hang the next playback if a parked player detach() stalls past POOLED_PLAYER_TAKE_TIMEOUT_MS', async () => {
+    vi.useFakeTimers()
+    detachSpy.mockImplementationOnce(() => new Promise(() => {}))
+    const first = await start({})
+    void first.controller.destroy()
+    expect(detachSpy).toHaveBeenCalledTimes(1)
+
+    let secondResolved = false
+    const secondPromise = start({}).then((res) => {
+      secondResolved = true
+      return res
+    })
+    await vi.advanceTimersByTimeAsync(POOLED_PLAYER_TAKE_TIMEOUT_MS - 10)
+    expect(secondResolved).toBe(false)
+    await vi.advanceTimersByTimeAsync(20)
+    const second = await secondPromise
+    expect(secondResolved).toBe(true)
+    expect(second.player).not.toBe(first.player)
+    expect(first.player.destroyed).toBe(true)
     await second.controller.destroy()
   })
 })
