@@ -13,7 +13,7 @@ export type AgentFrame = {
 
 export type AgentHostOptions = {
   /** Mounts a fresh frame and attaches the engine page in it; `detach` removes it. */
-  attach: () => Promise<{ frame: AgentFrame, detach: () => void }>
+  attach: (onClose: () => void) => Promise<{ frame: AgentFrame, detach: () => void }>
   /** The agent bundle with its install call, as one classic script. */
   source: () => Promise<string>
   publish: (name: 'ytMint' | 'ytEngine' | 'ytDirect', value: string) => void
@@ -27,6 +27,7 @@ export const AGENT_UNAVAILABLE = 'yt-client agent: the engine page is unavailabl
 /** The answer to a call in flight when its page was replaced (a new document, a missed heartbeat). */
 export const AGENT_REPLACED = 'yt-client agent: the engine page was replaced during the call'
 
+const BROKER_REPLACED_PREFIX = 'FKN: the broker was replaced'
 const HEARTBEAT_MS = 5_000
 const SILENCE_MS = 15_000
 const INSTALL_TIMEOUT_MS = 5_000
@@ -55,18 +56,21 @@ const isCancel = (message: unknown): message is AgentCancel =>
  * The app realm's side of the FKN page. One attachment per app realm, kept across engine resets;
  * each engine generation gets a bridge, whose frame end goes in `HOST_BOOTSTRAP` (or in
  * `HOST_RESTART` for an engine started again in a kept frame), and the host relays it to whichever
- * agent port is current. A `document` event installs the agent again on the same attachment, and a
- * ping (sent every 5000 ms) that 15000 ms bring nothing back for attaches again. While the page is
- * attaching a call waits, unless the frame cancels it, and a cancel of a call in flight reaches the
- * page. After a failed attach or install, calls are answered `AGENT_UNAVAILABLE` at once until the
- * backoff (`RETRY_MS`, doubling) has passed; then the next call or bridge attaches again and the call
- * waits for it. `stop` detaches for good.
+ * agent port is current. A `document` event installs the agent again on the same attachment, an
+ * `onClose` broker-replacement callback attaches a fresh frame immediately (and a mid-handshake
+ * broker replacement retries once immediately before backoff), and a ping (sent every 5000 ms)
+ * that 15000 ms bring nothing back for attaches again. While the page is attaching a call waits,
+ * unless the frame cancels it, and a cancel of a call in flight reaches the page. After a failed
+ * attach or install, calls are answered `AGENT_UNAVAILABLE` at once until the backoff (`RETRY_MS`,
+ * doubling) has passed; then the next call or bridge attaches again and the call waits for it.
+ * `stop` detaches for good.
  */
 export const createAgentHost = ({ attach, source, publish, now = Date.now, lazy = false }: AgentHostOptions) => {
   let state: 'idle' | 'attaching' | 'ready' | 'failed' | 'stopped' = lazy ? 'idle' : 'attaching'
   let failures = 0
   let retryAt = 0
   let generation = 0
+  let attachmentId = 0
   let attachment: Awaited<ReturnType<AgentHostOptions['attach']>> | undefined
   let agent: MessagePort | undefined
   let bridge: MessagePort | undefined
@@ -155,14 +159,17 @@ export const createAgentHost = ({ attach, source, publish, now = Date.now, lazy 
     }
   }
 
-  const attachAgain = async () => {
+  const attachAgain = async (retriedReplacement = false) => {
     const current = ++generation
+    const id = ++attachmentId
     dropAgent()
     attachment?.detach()
     attachment = undefined
     state = 'attaching'
     try {
-      const next = await attach()
+      const next = await attach(() => {
+        if (id === attachmentId) void attachAgain()
+      })
       if (current !== generation) {
         next.detach()
         return
@@ -171,7 +178,12 @@ export const createAgentHost = ({ attach, source, publish, now = Date.now, lazy 
       next.frame.on('document', () => { if (attachment === next) void install(next.frame) })
       await install(next.frame)
     } catch (error) {
-      if (current === generation) fail(error)
+      if (current !== generation) return
+      if (!retriedReplacement && error instanceof Error && error.message.startsWith(BROKER_REPLACED_PREFIX)) {
+        void attachAgain(true)
+        return
+      }
+      fail(error)
     }
   }
 
@@ -211,6 +223,7 @@ export const createAgentHost = ({ attach, source, publish, now = Date.now, lazy 
   /** Detaches the page and attaches no other: every call from then on is answered `AGENT_UNAVAILABLE`. */
   const stop = () => {
     generation++
+    attachmentId++
     dropAgent()
     state = 'stopped'
     for (const request of queued.splice(0)) answerBridge(request.id, AGENT_UNAVAILABLE)
@@ -241,13 +254,18 @@ export const mountHiddenFrame = () => {
   return iframe
 }
 
-const attachEnginePage = async (signedIn: boolean) => {
+const attachEnginePage = async (signedIn: boolean, onClose: () => void) => {
   await startPlatform()
   // the platform mounted the broker before its own import of the lib, so this import adds no second one
   const { attachFrame } = await import('@fkn/lib')
   const iframe = mountHiddenFrame()
   try {
-    const frame = await attachFrame({ iframe, blank: { url: AGENT_PAGE_URL }, cookies: signedIn ? 'persistent' : 'ephemeral' })
+    const frame = await attachFrame({
+      iframe,
+      blank: { url: AGENT_PAGE_URL },
+      cookies: signedIn ? 'persistent' : 'ephemeral',
+      onClose,
+    })
     return { frame, detach: () => iframe.remove() }
   } catch (error) {
     iframe.remove()
@@ -269,7 +287,7 @@ export const startAgentHost = (options?: { lazy?: boolean }) => {
   const signedIn = readSignedIn()
   host = {
     ...createAgentHost({
-      attach: () => attachEnginePage(signedIn),
+      attach: (onClose) => attachEnginePage(signedIn, onClose),
       source: () => import('./agent-source').then(({ agentSource }) => agentSource(location.origin)),
       publish: (name, value) => { document.documentElement.dataset[name] = value },
       // Signed-in sessions need the attachment immediately for pageCookie() and the session lane.

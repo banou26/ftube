@@ -401,4 +401,175 @@ describe('the engine page heartbeat', () => {
     expect((await mintThrough(callBridge, 'video-call')).token).toBe(mintedBy('page-1', 'video-call'))
     expect(onCall.pages).toHaveLength(1)
   })
+
+  it('reattaches immediately via onClose on broker replacement, fails in-flight calls with AGENT_REPLACED, and serves queued calls on the new page', async () => {
+    const pages: EnginePage[] = []
+    const onCloses: (() => void)[] = []
+    let releaseSecondAttach: (() => void) | undefined
+    const secondAttachGate = new Promise<void>((resolve) => { releaseSecondAttach = resolve })
+    let attaches = 0
+
+    const host = createAgentHost({
+      attach: async (onClose) => {
+        attaches += 1
+        onCloses.push(onClose)
+        if (attaches === 2) await secondAttachGate
+        const page = enginePage(`page-${attaches}`)
+        pages.push(page)
+        return { frame: page.frame, detach: () => { page.detached = true } }
+      },
+      source: async () => AGENT_SOURCE,
+      publish: () => {},
+    })
+    const port = host.openBridge()
+    opened.push(port)
+    const bridge = agentClient(port)
+
+    const first = await mintThrough(bridge, 'video-1')
+    expect(first.token).toBe(mintedBy('page-1', 'video-1'))
+
+    pages[0]!.freeze()
+    const inFlight = expect(bridge.call('mint', first.session, 'video-inflight')).rejects.toThrow(AGENT_REPLACED)
+    await turn()
+
+    onCloses[0]!()
+    await inFlight
+    expect(pages[0]!.detached).toBe(true)
+
+    const queuedMint = mintThrough(bridge, 'video-2')
+    await turn()
+    expect(pages).toHaveLength(1)
+
+    releaseSecondAttach!()
+    const second = await queuedMint
+    expect(second.token).toBe(mintedBy('page-2', 'video-2'))
+    expect(pages).toHaveLength(2)
+
+    // Subsequent mints run cleanly on page-2.
+    expect((await mintThrough(bridge, 'video-3')).token).toBe(mintedBy('page-2', 'video-3'))
+  })
+
+  it('handles onClose during install without entering backoff when the superseded install rejects', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const pages: EnginePage[] = []
+    const onCloses: (() => void)[] = []
+    let rejectFirstInstall: ((error: Error) => void) | undefined
+    let firstInstallStarted = false
+
+    const host = createAgentHost({
+      attach: async (onClose) => {
+        const index = onCloses.length + 1
+        onCloses.push(onClose)
+        const base = enginePage(`page-${index}`)
+        const page: EnginePage = index === 1
+          ? {
+            ...base,
+            frame: {
+              ...base.frame,
+              addScriptTag: () => new Promise<void>((_resolve, reject) => {
+                firstInstallStarted = true
+                rejectFirstInstall = reject
+              }),
+            },
+          }
+          : base
+        pages.push(page)
+        return { frame: page.frame, detach: () => { page.detached = true } }
+      },
+      source: async () => AGENT_SOURCE,
+      publish: () => {},
+    })
+    const port = host.openBridge()
+    opened.push(port)
+    const bridge = agentClient(port)
+
+    await turn()
+    expect(firstInstallStarted).toBe(true)
+
+    onCloses[0]!()
+    rejectFirstInstall!(new Error('FKN: the broker was replaced, which ended this attachment; open it again'))
+    await turn()
+
+    expect(pages[0]!.detached).toBe(true)
+    expect(pages).toHaveLength(2)
+    expect((await mintThrough(bridge, 'video-recovered')).token).toBe(mintedBy('page-2', 'video-recovered'))
+  })
+
+  it('ignores stale onClose callbacks from superseded attachments or after stop()', async () => {
+    const pages: EnginePage[] = []
+    const onCloses: (() => void)[] = []
+    const host = createAgentHost({
+      attach: async (onClose) => {
+        const page = enginePage(`page-${pages.length + 1}`)
+        pages.push(page)
+        onCloses.push(onClose)
+        return { frame: page.frame, detach: () => { page.detached = true } }
+      },
+      source: async () => AGENT_SOURCE,
+      publish: () => {},
+    })
+    const port = host.openBridge()
+    opened.push(port)
+    const bridge = agentClient(port)
+
+    expect((await mintThrough(bridge, 'video-1')).token).toBe(mintedBy('page-1', 'video-1'))
+    onCloses[0]!()
+    await turn()
+    expect(pages).toHaveLength(2)
+
+    // Firing page-1's stale onClose again does nothing while page-2 is active.
+    onCloses[0]!()
+    await turn()
+    expect(pages).toHaveLength(2)
+
+    host.stop()
+    onCloses[1]!()
+    await turn()
+    expect(pages).toHaveLength(2)
+  })
+
+  it('retries once immediately when attach() fails mid-handshake due to broker replacement, then backs off on a second failure', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const replacedError = () => new Error('FKN: the broker was replaced, which ended this attachment; open it again')
+
+    let attachesOnce = 0
+    const hostRecovering = createAgentHost({
+      attach: async () => {
+        attachesOnce += 1
+        if (attachesOnce === 1) throw replacedError()
+        const page = enginePage('page-recovered')
+        return { frame: page.frame, detach: () => { page.detached = true } }
+      },
+      source: async () => AGENT_SOURCE,
+      publish: () => {},
+    })
+    const port1 = hostRecovering.openBridge()
+    opened.push(port1)
+    const bridge1 = agentClient(port1)
+    expect((await mintThrough(bridge1, 'video-ok')).token).toBe(mintedBy('page-recovered', 'video-ok'))
+    expect(attachesOnce).toBe(2)
+
+    let attachesTwice = 0
+    const hostFailingTwice = createAgentHost({
+      attach: async () => {
+        attachesTwice += 1
+        throw replacedError()
+      },
+      source: async () => AGENT_SOURCE,
+      publish: () => {},
+    })
+    const port2 = hostFailingTwice.openBridge()
+    opened.push(port2)
+    const bridge2 = agentClient(port2)
+    await expect(bridge2.call('create', CHALLENGE)).rejects.toThrow(AGENT_UNAVAILABLE)
+    expect(attachesTwice).toBe(2)
+
+    // Immediate call still hits backoff rather than looping attaches forever.
+    await expect(bridge2.call('create', CHALLENGE)).rejects.toThrow(AGENT_UNAVAILABLE)
+    expect(attachesTwice).toBe(2)
+
+    vi.setSystemTime(Date.now() + RETRY_MS)
+    await expect(bridge2.call('create', CHALLENGE)).rejects.toThrow(AGENT_UNAVAILABLE)
+    expect(attachesTwice).toBe(4)
+  })
 })

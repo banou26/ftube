@@ -72,4 +72,30 @@ describe("the FKN page's jar", () => {
     expect(startAgentHost()).not.toBe(first)
     await vi.waitFor(() => expect(attachFrame).toHaveBeenCalledTimes(2))
   })
+
+  it('passes onClose to attachFrame, reattaches in a fresh iframe on broker reload, and ignores onClose after stop', async () => {
+    const { removed } = install({ [SIGNED_IN_KEY]: '1' })
+    const { startAgentHost, stopAgentHost } = await import('../../../src/engine/agent-host')
+    startAgentHost()
+    await attached()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+
+    const firstOptions = attachFrame.mock.calls[0]![0]
+    expect(typeof firstOptions.onClose).toBe('function')
+    ;(firstOptions.onClose as () => void)()
+
+    await vi.waitFor(() => expect(attachFrame).toHaveBeenCalledTimes(2))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(removed).toHaveLength(1)
+
+    const secondOptions = attachFrame.mock.calls[1]![0]
+    expect(secondOptions.iframe).not.toBe(firstOptions.iframe)
+    expect(typeof secondOptions.onClose).toBe('function')
+
+    stopAgentHost()
+    ;(secondOptions.onClose as () => void)()
+    ;(firstOptions.onClose as () => void)()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(attachFrame).toHaveBeenCalledTimes(2)
+  })
 })
