@@ -1,6 +1,7 @@
 import type { ComponentChildren, RefObject, TargetedEvent, TargetedKeyboardEvent, TargetedMouseEvent, TargetedPointerEvent } from 'preact'
 
 import type { TranscriptPanel as TranscriptArgs } from '../generated/graphql'
+import type { PlayerChapter } from '../player/chapters'
 
 import { css } from '@emotion/react'
 import { X } from 'lucide-react'
@@ -9,21 +10,14 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { useQuery } from 'urql'
 
 import { gql } from '../generated'
+import { applyChaptersToTranscriptSections } from '../player/auto-chapters'
 import { playheadOf, seekTo } from '../player/seek'
+import { TRANSCRIPT_QUERY } from '../player/transcript-query'
 import type { PointerPress } from './transcript-selection'
 
 import { DataFailure } from './data-failure'
 import { SidePanel } from './side-panel'
 import { hasSelectionIn, onActivateKey, selectionSnapshotIn, shouldIgnoreRowClick } from './transcript-selection'
-
-const TRANSCRIPT_QUERY = gql(`
-  query Transcript($panelId: String!, $params: String!) {
-    transcript(panelId: $panelId, params: $params) {
-      searchToken
-      sections { title startSeconds lines { startSeconds timestamp text } }
-    }
-  }
-`)
 
 const TRANSCRIPT_SEARCH_QUERY = gql(`
   query TranscriptSearch($token: String!, $query: String!) {
@@ -193,9 +187,10 @@ const style = css`
  * the video until "Sync to video time", a line or a heading is pressed.
  */
 export const TranscriptPanel = (
-  { videoId, panel, heading = 'Transcript', chips, onClose, overlay = false, fit }: {
+  { videoId, panel, chapters = [], heading = 'Transcript', chips, onClose, overlay = false, fit }: {
     videoId: string
     panel: TranscriptArgs
+    chapters?: readonly PlayerChapter[]
     heading?: string
     chips?: ComponentChildren
     onClose: () => void
@@ -214,9 +209,17 @@ export const TranscriptPanel = (
     pause: !searching,
   })
   // urql holds the previous search's answer while the next one is in flight
-  const transcript = searching
+  const rawTranscript = searching
     ? search.operation?.variables.query === query ? search.data?.transcriptSearch : undefined
     : read.data?.transcript
+  const sections = useMemo(
+    () => (rawTranscript
+      ? (searching ? rawTranscript.sections : applyChaptersToTranscriptSections(rawTranscript.sections, chapters))
+      : undefined),
+    [rawTranscript, searching, chapters],
+  )
+  // Keep `{ sections }` memoized so `starts` stays referentially stable across typing and parent updates.
+  const transcript = useMemo(() => (sections ? { sections } : undefined), [sections])
   const [failed, retry] = searching ? [search, reexecuteSearch] : [read, reexecute]
   /* The starts of the chapter headings and the lines in list order, as youtube.com's timed list syncs them: the item
      playing is the last one started, so no line is highlighted from a chapter's start to its first line. */

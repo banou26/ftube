@@ -48,6 +48,7 @@ import { PlayerFrame } from './player-frame'
 import { SHORTS_FEED_QUERY } from './shorts-feed-query'
 import { useEasterEggOverlay } from '../easter-egg/header-bridge'
 import { useDeArrow } from './dearrow'
+import { useEffectiveChapters } from './use-effective-chapters'
 import { useSponsorSegments } from './sponsorblock'
 import { hasNextInQueue, markPlayed, nextQueueIndex, pickAutoplay, previousQueueIndex } from './up-next'
 import { nextInQueueIndex, previousInQueueIndex, syncQueueVideo, useQueue } from './queue'
@@ -956,6 +957,12 @@ const PersistentPlayer = () => {
   const rawTitle = watch?.title ?? session.title
   const deArrow = useDeArrow(videoId, { title: rawTitle ?? '', eager: true, allowThumbnail: false })
   const activeTitle = rawTitle ? deArrow.title : undefined
+  const effectiveChapters = useEffectiveChapters({
+    channelChapters: watch?.chapters,
+    transcriptPanel: watch?.transcriptPanel,
+    disabled: isShort || watch?.isLive === true,
+    requestPolicy: watchRouteOwnsQuery ? 'cache-only' : 'cache-first',
+  })
   const segments = useSponsorSegments(watch && !watch.isLive ? watch.id : undefined)
 
   useEffect(() => {
@@ -1611,7 +1618,7 @@ const PersistentPlayer = () => {
                   commentCountText: watch?.commentCountText,
                   videos: suggestions,
                   onOpen: open,
-                  chapters: watch?.chapters ?? [],
+                  chapters: effectiveChapters,
                   chapter: session.chapter,
                   panel: session.panel,
                   transcript: watch?.transcriptPanel ?? undefined,
@@ -1652,7 +1659,7 @@ const PersistentPlayer = () => {
                   togglePlayRef={togglePlayRef}
                   toggleCaptionRef={toggleCaptionRef}
                   seekByRef={seekByRef}
-                  chapters={watch?.chapters}
+                  chapters={effectiveChapters}
                   heatmap={watch?.heatmap}
                   segments={segments}
                   teasers={watch?.cardTeasers}

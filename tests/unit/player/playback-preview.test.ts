@@ -79,7 +79,7 @@ describe('resolvePreviewCaptions', () => {
 describe('playback disclosure summaries', () => {
   it('formats current selections concisely without em/en dashes', () => {
     expect(summarizePlaybackOptions(DEFAULT_SETTINGS)).toBe('Autoplay, Hover preview, Dislikes, SponsorBlock')
-    expect(summarizePlaybackOptions({ ...DEFAULT_SETTINGS, annotations: true, deArrow: true })).toBe('Autoplay, Hover preview, Annotations, Dislikes, SponsorBlock, DeArrow')
+    expect(summarizePlaybackOptions({ ...DEFAULT_SETTINGS, annotations: true, autoChapters: true, deArrow: true })).toBe('Autoplay, Hover preview, Annotations, Automatic chapters, Dislikes, SponsorBlock, DeArrow')
     expect(summarizePlaybackOptions({ ...DEFAULT_SETTINGS, hoverPreview: false })).toBe('Autoplay, Dislikes, SponsorBlock')
     expect(summarizePlaybackOptions({
       stableVolume: false,
@@ -87,6 +87,7 @@ describe('playback disclosure summaries', () => {
       hoverPreview: false,
       logoClosesMiniplayer: true,
       annotations: false,
+      autoChapters: false,
       showDislikes: false,
       skipSponsors: false,
       deArrow: false,
@@ -97,6 +98,7 @@ describe('playback disclosure summaries', () => {
       hoverPreview: false,
       logoClosesMiniplayer: false,
       annotations: false,
+      autoChapters: false,
       showDislikes: false,
       skipSponsors: false,
       deArrow: false,

@@ -39,6 +39,7 @@ export const watchPanel = (
         key={`transcript:${videoId}`}
         videoId={videoId}
         panel={transcript}
+        chapters={chapters}
         heading={heading}
         chips={chips}
         onClose={close}

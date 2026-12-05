@@ -86,6 +86,7 @@ export type Settings = {
   ambientSpread: number
   ambientFillMode: AmbientFillMode
   annotations: boolean
+  autoChapters: boolean
   sleepTimerEnabled: boolean
   miniplayerWidth?: number
   miniplayerPosition?: MiniplayerPosition
@@ -151,6 +152,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ambientSpread: AMBIENT_SPREAD_DEFAULT,
   ambientFillMode: AMBIENT_FILL_MODE_DEFAULT,
   annotations: false,
+  autoChapters: false,
   sleepTimerEnabled: true,
   miniplayerWidth: undefined,
   miniplayerPosition: undefined,
@@ -245,6 +247,7 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
     ambientSpread: coerceAmbientSpread(stored.ambientSpread),
     ambientFillMode: coerceAmbientFillMode(stored.ambientFillMode),
     annotations: typeof stored.annotations === 'boolean' ? stored.annotations : DEFAULT_SETTINGS.annotations,
+    autoChapters: typeof stored.autoChapters === 'boolean' ? stored.autoChapters : DEFAULT_SETTINGS.autoChapters,
     sleepTimerEnabled: typeof stored.sleepTimerEnabled === 'boolean' ? stored.sleepTimerEnabled : DEFAULT_SETTINGS.sleepTimerEnabled,
     miniplayerWidth: coerceMiniplayerWidth(stored.miniplayerWidth),
     miniplayerPosition: coerceMiniplayerPosition(stored.miniplayerPosition),

@@ -498,6 +498,14 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     targetSelector: '[data-setting-target="annotations"]',
   },
   {
+    id: 'auto-chapters',
+    label: 'Automatic chapters',
+    section: 'playback',
+    breadcrumb: 'Playback and performance > Playback',
+    keywords: ['chapters', 'automatic chapters', 'auto chapters', 'transcript', 'segments', 'timeline', 'sections'],
+    targetSelector: '[data-setting-target="auto-chapters"]',
+  },
+  {
     id: 'show-dislikes',
     label: 'Show dislike counts',
     section: 'playback',

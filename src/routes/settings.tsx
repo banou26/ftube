@@ -1919,6 +1919,12 @@ export const SettingsPage = () => {
                                   onChange={() => set({ annotations: !settings.annotations })}
                                 />
                                 <CheckboxRow
+                                  label='Automatic chapters'
+                                  targetId='auto-chapters'
+                                  checked={settings.autoChapters}
+                                  onChange={() => set({ autoChapters: !settings.autoChapters })}
+                                />
+                                <CheckboxRow
                                   label='Show dislike counts'
                                   targetId='show-dislikes'
                                   checked={settings.showDislikes}

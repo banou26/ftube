@@ -54,6 +54,7 @@ import {
 } from '../player/session'
 import { isTheaterActive } from '../player/theater'
 import { onStartupMilestone, startupTiming } from '../perf'
+import { useEffectiveChapters } from '../player/use-effective-chapters'
 import { descriptionOf, WATCH_META_QUERY } from '../player/watch-query'
 import { Menu, MenuItem } from '../components/ui/menu'
 import { useSetting } from '../settings'
@@ -1247,11 +1248,15 @@ const WatchPage = () => {
       : <LiveChatTeaser onShow={() => setChatHiddenFor(undefined)} />
     : undefined
 
-  const chapters = watch?.chapters ?? []
+  const transcript = watch?.transcriptPanel ?? undefined
+  const chapters = useEffectiveChapters({
+    channelChapters: watch?.chapters,
+    transcriptPanel: transcript,
+    disabled: watch?.isLive === true,
+  })
   const playingHere = playerSession.videoId === videoId
   const chapter = playingHere ? playerSession.chapter : -1
   const stageRef = useRef<HTMLDivElement>(null)
-  const transcript = watch?.transcriptPanel ?? undefined
   const videoPanel = playingHere
     ? watchPanel({
       videoId,

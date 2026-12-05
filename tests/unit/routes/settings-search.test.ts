@@ -87,6 +87,12 @@ describe('settings search', () => {
     expect(settingsSearchHref(searchSettings('hover preview')[0]!)).toBe('/settings?section=playback')
   })
 
+  it('finds the automatic chapters setting under playback', () => {
+    expect(searchSettings('automatic chapters')[0]?.id).toBe('auto-chapters')
+    expect(searchSettings('chapters').map(item => item.id)).toContain('auto-chapters')
+    expect(settingsSearchHref(searchSettings('automatic chapters')[0]!)).toBe('/settings?section=playback')
+  })
+
   it('uses unique item ids and valid existing settings URLs for every catalog entry', () => {
     const ids = new Set(SETTINGS_SEARCH_ITEMS.map(item => item.id))
     expect(ids.size).toBe(SETTINGS_SEARCH_ITEMS.length)

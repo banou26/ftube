@@ -845,3 +845,29 @@ describe('the hover preview setting', () => {
     expect(reloaded.getSettings().hoverPreview).toBe(true)
   })
 })
+
+describe('the auto chapters setting', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('defaults to false, ignores non-boolean values, and persists updates', async () => {
+    expect((await load()).getSettings().autoChapters).toBe(false)
+    expect((await load({ autoChapters: 'yes' })).getSettings().autoChapters).toBe(false)
+    expect((await load({ autoChapters: 1 })).getSettings().autoChapters).toBe(false)
+    expect((await load({ autoChapters: true })).getSettings().autoChapters).toBe(true)
+
+    const written: string[] = []
+    vi.resetModules()
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    const { updateSettings } = await import('../../src/settings')
+    updateSettings({ autoChapters: true })
+    const enabled = JSON.parse(written.at(-1)!)
+    expect(enabled.autoChapters).toBe(true)
+    expect((await load(enabled)).getSettings().autoChapters).toBe(true)
+
+    const reloaded = await load(enabled)
+    expect(reloaded.updateSettings({ autoChapters: false }).autoChapters).toBe(false)
+    expect(reloaded.getSettings().autoChapters).toBe(false)
+  })
+})
