@@ -9,10 +9,15 @@ import type { AmbientDrawContext } from '../../../src/player/ambient-glow'
 import {
   AMBIENT_BAKED_BLUR_PX,
   AMBIENT_BARS_FILTER_DEFAULT,
+  AMBIENT_CROP_CONFIRM_READBACKS,
+  AMBIENT_CROP_RELAX_READBACKS,
+  AMBIENT_FULL_PAGE_BLEND_TAU_MS,
+  AMBIENT_FULL_PAGE_MIN_BLEND_ALPHA,
   AMBIENT_GLOW_GRID_HEIGHT,
   AMBIENT_GLOW_GRID_WIDTH,
   AMBIENT_INTERVAL_MS,
   AMBIENT_PAINT_INTERVAL_MS,
+  AMBIENT_SNAP_DT_MS,
   ambientBarOpacity,
   ambientOpacity,
   computeAmbientBakedCanvas,
@@ -23,7 +28,9 @@ import {
   downsampleForGlow,
   drawAmbientFrame,
   drawEdgeMatchedFrame,
+  hasAmbientFrameSignal,
   isWatchAmbientScrolledPastHalf,
+  nextStabilizedAmbientCrop,
   resolveWatchAmbientSurface,
 } from '../../../src/player/ambient-glow'
 import {
@@ -139,6 +146,45 @@ describe('detectSymmetricBarCrop', () => {
 
     const allBlack = makePixels(32, 18, () => [0, 0, 0])
     expect(detectSymmetricBarCrop(allBlack, 32, 18)).toEqual({ x: 0, y: 0, w: 32, h: 18 })
+    expect(hasAmbientFrameSignal(allBlack, 32, 18)).toBe(false)
+    expect(hasAmbientFrameSignal(leftOnly, 32, 18)).toBe(true)
+  })
+
+  it('stabilizes bar crop transitions across noisy dark borders and all-black fade frames (APP-1306)', () => {
+    const fullCrop = { x: 0, y: 0, w: 32, h: 18 }
+    const tightCrop = { x: 0, y: 2, w: 32, h: 14 }
+
+    // Initial frame or seek locks immediately.
+    const seeded = nextStabilizedAmbientCrop({ crop: fullCrop, streak: 0 }, tightCrop, { instant: true, hasSignal: true })
+    expect(seeded.crop).toEqual(tightCrop)
+
+    // Alternating border crossings never flip the stabilized crop.
+    let alternating = { crop: fullCrop, streak: 0 }
+    for (let i = 0; i < 10; i += 1) {
+      alternating = nextStabilizedAmbientCrop(alternating, i % 2 === 0 ? tightCrop : fullCrop, { hasSignal: true })
+      expect(alternating.crop).toEqual(fullCrop)
+    }
+
+    // Tightening requires AMBIENT_CROP_CONFIRM_READBACKS consecutive matching readbacks.
+    let state = { crop: fullCrop, streak: 0 }
+    for (let i = 1; i < AMBIENT_CROP_CONFIRM_READBACKS; i += 1) {
+      state = nextStabilizedAmbientCrop(state, tightCrop, { hasSignal: true })
+      expect(state.crop).toEqual(fullCrop)
+    }
+    state = nextStabilizedAmbientCrop(state, tightCrop, { hasSignal: true })
+    expect(state.crop).toEqual(tightCrop)
+
+    // All-black fade frames preserve the active bar crop instead of snapping edge strips outward.
+    state = nextStabilizedAmbientCrop(state, fullCrop, { hasSignal: false })
+    expect(state.crop).toEqual(tightCrop)
+
+    // Relaxing back out requires AMBIENT_CROP_RELAX_READBACKS matching signal readbacks.
+    for (let i = 1; i < AMBIENT_CROP_RELAX_READBACKS; i += 1) {
+      state = nextStabilizedAmbientCrop(state, fullCrop, { hasSignal: true })
+      expect(state.crop).toEqual(tightCrop)
+    }
+    state = nextStabilizedAmbientCrop(state, fullCrop, { hasSignal: true })
+    expect(state.crop).toEqual(fullCrop)
   })
 })
 
@@ -362,6 +408,32 @@ describe('ambient customization options', () => {
     expect(atSample).toBeGreaterThanOrEqual(0.8)
     expect(atSample).toBeLessThan(1)
     expect(1 - (1 - atSample) ** 2).toBeGreaterThanOrEqual(0.98)
+
+    // Full-page ambient uses slower liquid easing and never snaps on non-instant dtMs spikes.
+    expect(
+      computeAmbientBlendAlpha(AMBIENT_SNAP_DT_MS, false, AMBIENT_FULL_PAGE_BLEND_TAU_MS, AMBIENT_FULL_PAGE_MIN_BLEND_ALPHA),
+    ).toBeLessThan(1)
+    expect(
+      computeAmbientBlendAlpha(1000, false, AMBIENT_FULL_PAGE_BLEND_TAU_MS, AMBIENT_FULL_PAGE_MIN_BLEND_ALPHA),
+    ).toBeLessThan(1)
+
+    let fullPageShown = 0
+    let fullPageLargestStep = 0
+    let elapsedMs = 0
+    while (elapsedMs < 350) {
+      const alpha = computeAmbientBlendAlpha(
+        AMBIENT_PAINT_INTERVAL_MS,
+        false,
+        AMBIENT_FULL_PAGE_BLEND_TAU_MS,
+        AMBIENT_FULL_PAGE_MIN_BLEND_ALPHA,
+      )
+      const next = fullPageShown + (1 - fullPageShown) * alpha
+      fullPageLargestStep = Math.max(fullPageLargestStep, next - fullPageShown)
+      fullPageShown = next
+      elapsedMs += AMBIENT_PAINT_INTERVAL_MS
+    }
+    expect(fullPageLargestStep).toBeLessThanOrEqual(0.25)
+    expect(fullPageShown).toBeGreaterThan(0.85)
   })
 
   it('bakes the glow filter into a canvas a few blur radii across that matches the CSS filter it replaces (APP-1212)', () => {

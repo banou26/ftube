@@ -5,6 +5,7 @@ import { holdEnginePlayback } from './mock-engine'
 import { expect, hideFknNotice, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/ambient-full-page-harness.tsx'
+const DYNAMICS_HARNESS = '/tests/browser/fixtures/ambient-edges-harness.tsx'
 const SETTINGS_MOD = '/src/settings.ts'
 
 type RgbPixel = { r: number, g: number, b: number, a: number }
@@ -694,3 +695,35 @@ for (const cfg of [
     await expect(playerSurface).toHaveCSS('background-color', 'rgb(0, 0, 0)')
   })
 }
+
+test('keeps full-page ambient brightness steady without random flickering while video plays (APP-1306)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/privacy')
+
+  const host = page.locator('[data-ambient-dynamics-harness="true"]')
+  await expect(async () => {
+    if (await host.count() === 0) {
+      await page.evaluate(async ([path]) => {
+        const mod = await import(path) as typeof import('./fixtures/ambient-edges-harness')
+        mod.mountAmbientDynamicsHarness({ area: 'full-page', spread: 100, fillMode: 'edge', pattern: 'steady-edge-motion' })
+      }, [DYNAMICS_HARNESS] as const)
+    }
+    await expect(host).toBeAttached({ timeout: 5_000 })
+  }).toPass({ timeout: 120_000 })
+
+  await expect(host.locator('[data-ambient-glow]')).toHaveAttribute('data-active', 'true')
+  await expect.poll(async () => {
+    const metrics = await page.evaluate(() => window.__ambientDynamics?.readGlowMetrics())
+    return metrics ? Math.max(...metrics.leftRgb) : 0
+  }, { timeout: 10_000 }).toBeGreaterThan(40)
+  await page.waitForTimeout(600)
+
+  const stability = await page.evaluate(() => window.__ambientDynamics!.sampleGlowStability(1400))
+  expect(stability.frames).toBeGreaterThanOrEqual(25)
+  expect(stability.leftMaxJump, `left brightness jumped: ${JSON.stringify(stability)}`).toBeLessThanOrEqual(6)
+  expect(stability.leftRange, `left brightness oscillated: ${JSON.stringify(stability)}`).toBeLessThanOrEqual(12)
+  expect(stability.rightMaxJump, `right brightness jumped: ${JSON.stringify(stability)}`).toBeLessThanOrEqual(6)
+  expect(stability.rightRange, `right brightness oscillated: ${JSON.stringify(stability)}`).toBeLessThanOrEqual(12)
+  expect(stability.topMaxJump, `top brightness jumped: ${JSON.stringify(stability)}`).toBeLessThanOrEqual(6)
+  expect(stability.topRange, `top brightness oscillated: ${JSON.stringify(stability)}`).toBeLessThanOrEqual(12)
+})

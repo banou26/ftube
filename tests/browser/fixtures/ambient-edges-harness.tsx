@@ -269,7 +269,7 @@ export const mountAmbientOptionsHarness = (placement: AmbientPlacement) => {
 }
 
 // 'split' is red beside blue, 'stacked' red above blue.
-export type AmbientDynamicsPattern = 'solid-blue' | 'solid-red' | 'stripes' | 'split' | 'stacked'
+export type AmbientDynamicsPattern = 'solid-blue' | 'solid-red' | 'stripes' | 'split' | 'stacked' | 'steady-edge-motion'
 
 declare global {
   interface Window {
@@ -283,6 +283,18 @@ declare global {
         rightRgb: [number, number, number]
         midRowMaxMinRedDelta: number
       }
+      sampleGlowStability: (durationMs?: number) => Promise<{
+        frames: number
+        leftRange: number
+        leftMaxJump: number
+        rightRange: number
+        rightMaxJump: number
+        topRange: number
+        topMaxJump: number
+        leftLums: number[]
+        rightLums: number[]
+        topLums: number[]
+      }>
       resetRectCalls: () => void
       getRectCalls: () => number
       measureColorSwitchLatency: () => Promise<{
@@ -320,6 +332,26 @@ const paintDynamicsPattern = (canvas: HTMLCanvasElement, pattern: AmbientDynamic
     ctx.fillRect(0, 0, w, Math.floor(h / 2))
     ctx.fillStyle = '#0040ff'
     ctx.fillRect(0, Math.floor(h / 2), w, Math.ceil(h / 2))
+    return
+  }
+  if (pattern === 'steady-edge-motion') {
+    ctx.fillStyle = '#101418'
+    ctx.fillRect(0, 0, w, h)
+    // Stationary bright warm left edge against dark interior plus moving interior object and near-threshold edges.
+    const sideW = Math.round(w * 0.12)
+    const barH = Math.round(h * 0.1)
+    const borderLevel = 24 + (Math.floor(tick / 4) % 2) * 8
+    ctx.fillStyle = '#fff4d8'
+    ctx.fillRect(0, 0, sideW, h)
+    ctx.fillStyle = `rgb(${borderLevel}, ${borderLevel}, ${borderLevel})`
+    ctx.fillRect(0, 0, w, barH)
+    ctx.fillRect(0, h - barH, w, barH)
+    ctx.fillRect(w - sideW, 0, sideW, h)
+    ctx.fillStyle = '#e06020'
+    ctx.fillRect(sideW, barH, w - sideW * 2, Math.round(h * 0.14))
+    const blockX = Math.round(w * (0.28 + 0.36 * ((tick % 24) / 24)))
+    ctx.fillStyle = '#40c0ff'
+    ctx.fillRect(blockX, Math.round(h * 0.36), Math.round(w * 0.14), Math.round(h * 0.32))
     return
   }
   const stripes = 8
@@ -426,6 +458,58 @@ const AmbientDynamicsHarness = (
         rectCalls = 0
       },
       getRectCalls: () => rectCalls,
+      sampleGlowStability: (durationMs = 1400) => new Promise((resolve) => {
+        const leftLums: number[] = []
+        const rightLums: number[] = []
+        const topLums: number[] = []
+        const start = performance.now()
+        const lumAt = (data: Uint8ClampedArray, w: number, x: number, y: number) => {
+          const i = (y * w + x) * 4
+          return Math.round(0.2126 * (data[i] ?? 0) + 0.7152 * (data[i + 1] ?? 0) + 0.0722 * (data[i + 2] ?? 0))
+        }
+        const stats = (values: number[]) => {
+          let maxJump = 0
+          for (let i = 1; i < values.length; i += 1) {
+            maxJump = Math.max(maxJump, Math.abs(values[i]! - values[i - 1]!))
+          }
+          return {
+            range: values.length > 0 ? Math.max(...values) - Math.min(...values) : 0,
+            maxJump,
+          }
+        }
+        const sampleFrame = () => {
+          const canvas = glowWrapRef.current?.querySelector('canvas')
+          const ctx = canvas?.getContext('2d')
+          if (canvas && ctx && canvas.width > 0 && canvas.height > 0) {
+            const w = canvas.width
+            const h = canvas.height
+            const data = ctx.getImageData(0, 0, w, h).data
+            leftLums.push(lumAt(data, w, Math.floor(w * 0.08), Math.floor(h * 0.5)))
+            rightLums.push(lumAt(data, w, Math.min(w - 1, Math.floor(w * 0.92)), Math.floor(h * 0.5)))
+            topLums.push(lumAt(data, w, Math.floor(w * 0.5), Math.floor(h * 0.08)))
+          }
+          if (performance.now() - start >= durationMs) {
+            const left = stats(leftLums)
+            const right = stats(rightLums)
+            const top = stats(topLums)
+            resolve({
+              frames: leftLums.length,
+              leftRange: left.range,
+              leftMaxJump: left.maxJump,
+              rightRange: right.range,
+              rightMaxJump: right.maxJump,
+              topRange: top.range,
+              topMaxJump: top.maxJump,
+              leftLums,
+              rightLums,
+              topLums,
+            })
+            return
+          }
+          requestAnimationFrame(sampleFrame)
+        }
+        requestAnimationFrame(sampleFrame)
+      }),
       measureColorSwitchLatency: () => new Promise((resolve) => {
         patternRef.current = 'solid-red'
         paintDynamicsPattern(source, 'solid-red', ++tick)

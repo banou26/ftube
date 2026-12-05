@@ -334,7 +334,7 @@ test('softens ambient glow into a low-detail blurry gradient rather than a crisp
   await expect.poll(async () => (await shownFilter(glow.locator('canvas'))).blurPx).toBeGreaterThanOrEqual(95)
 })
 
-test('tracks scene color switches within 200ms without per-frame layout reflows (APP-1137, APP-1212)', async ({ page }) => {
+test('tracks scene color switches within 300ms without per-frame layout reflows (APP-1137, APP-1212)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/privacy')
 
@@ -370,8 +370,8 @@ test('tracks scene color switches within 200ms without per-frame layout reflows 
   const timing = await page.evaluate(() => window.__ambientDynamics!.measureColorSwitchLatency())
   expect(timing.videoSawRedMs).toBeGreaterThanOrEqual(0)
   expect(timing.glowSwitchedMs).toBeGreaterThanOrEqual(0)
-  // Sampling about 10 times a second (APP-1212) leaves up to one interval before the cut is seen, then a short ease.
-  expect(timing.lagMs).toBeLessThan(200)
+  // Settled playback polls CPU pixels every 200 ms (5 Hz), leaving up to one readback interval before the cut is seen, then a short ease.
+  expect(timing.lagMs).toBeLessThan(300)
 })
 
 test('aligns Settings live preview canvas, bar fill, theme opacity, and full-page chrome with real AmbientGlow (APP-1094)', async ({ page }) => {

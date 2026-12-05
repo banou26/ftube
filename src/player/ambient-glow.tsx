@@ -48,9 +48,14 @@ export const AMBIENT_INTERVAL_MS = 100
 export const AMBIENT_PAINT_INTERVAL_MS = 30
 export const AMBIENT_BLEND_TAU_MS = 45
 export const AMBIENT_MIN_BLEND_ALPHA = 0.2
+export const AMBIENT_FULL_PAGE_BLEND_TAU_MS = 150
+export const AMBIENT_FULL_PAGE_MIN_BLEND_ALPHA = 0.08
 export const AMBIENT_SNAP_DT_MS = 250
 /** Below this many 8-bit levels between the painted glow and the newest sample, the glow stops repainting. */
 export const AMBIENT_SETTLED_LEVELS = 2
+/** Consecutive readbacks required before tightening or relaxing symmetric bar crop so dark-edge jitter cannot chatter. */
+export const AMBIENT_CROP_CONFIRM_READBACKS = 4
+export const AMBIENT_CROP_RELAX_READBACKS = 2
 /** The blur, in canvas pixels, a baked canvas is sized for: a few pixels keeps the stretched result free of banding. */
 export const AMBIENT_BAKED_BLUR_PX = 4
 export const AMBIENT_BARS_FILTER_DEFAULT: AmbientFilter = { blurRem: 3.8, saturate: 1.55, brightness: 0.92 }
@@ -71,6 +76,51 @@ export type AmbientCrop = {
   y: number
   w: number
   h: number
+}
+
+export type AmbientCropState = {
+  crop: AmbientCrop
+  candidate?: AmbientCrop
+  streak: number
+}
+
+/** Returns true when two symmetric bar crops have identical bounds. */
+export const sameAmbientCrop = (a: AmbientCrop, b: AmbientCrop): boolean =>
+  a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
+
+/** Returns true when the sampled frame contains any pixel brighter than the black-bar signal floor. */
+export const hasAmbientFrameSignal = (
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+): boolean => {
+  const safeWidth = Math.max(0, width)
+  const safeHeight = Math.max(0, height)
+  if (safeWidth === 0 || safeHeight === 0 || pixels.length < safeWidth * safeHeight * 4) return false
+  const total = safeWidth * safeHeight * 4
+  for (let i = 0; i < total; i += 4) {
+    if (Math.max(pixels[i] ?? 0, pixels[i + 1] ?? 0, pixels[i + 2] ?? 0) > SIGNAL_THRESHOLD) return true
+  }
+  return false
+}
+
+/**
+ * Stabilizes detected bar crops across readbacks so dark shadows hovering near `BLACK_THRESHOLD`
+ * cannot flip mirrored edge strips up and down between samples.
+ */
+export const nextStabilizedAmbientCrop = (
+  state: AmbientCropState,
+  detected: AmbientCrop,
+  options?: { instant?: boolean, hasSignal?: boolean },
+): AmbientCropState => {
+  if (options?.instant) return { crop: detected, candidate: undefined, streak: 0 }
+  if (options?.hasSignal === false) return { crop: state.crop, candidate: undefined, streak: 0 }
+  if (sameAmbientCrop(detected, state.crop)) return { crop: state.crop, candidate: undefined, streak: 0 }
+  const streak = state.candidate && sameAmbientCrop(detected, state.candidate) ? state.streak + 1 : 1
+  const relaxing = detected.w >= state.crop.w && detected.h >= state.crop.h && (detected.w > state.crop.w || detected.h > state.crop.h)
+  const required = relaxing ? AMBIENT_CROP_RELAX_READBACKS : AMBIENT_CROP_CONFIRM_READBACKS
+  if (streak >= required) return { crop: detected, candidate: undefined, streak: 0 }
+  return { crop: state.crop, candidate: detected, streak }
 }
 
 export type AmbientVideoRect = {
@@ -447,10 +497,16 @@ export const computeAverageFrameColor = (
  * (a baked glow) eases a scene cut over about 100 ms; painting only at each sample (a CSS blurred glow) covers most
  * of it in the first step.
  */
-export const computeAmbientBlendAlpha = (dtMs: number, instant = false): number => {
-  if (instant || !Number.isFinite(dtMs) || dtMs >= AMBIENT_SNAP_DT_MS) return 1
-  if (dtMs <= 0) return AMBIENT_MIN_BLEND_ALPHA
-  return Math.min(1, Math.max(AMBIENT_MIN_BLEND_ALPHA, 1 - Math.exp(-dtMs / AMBIENT_BLEND_TAU_MS)))
+export const computeAmbientBlendAlpha = (
+  dtMs: number,
+  instant = false,
+  tauMs = AMBIENT_BLEND_TAU_MS,
+  minAlpha = AMBIENT_MIN_BLEND_ALPHA,
+): number => {
+  if (instant || !Number.isFinite(dtMs)) return 1
+  if (tauMs === AMBIENT_BLEND_TAU_MS && dtMs >= AMBIENT_SNAP_DT_MS) return 1
+  if (dtMs <= 0) return minAlpha
+  return Math.min(1, Math.max(minAlpha, 1 - Math.exp(-dtMs / tauMs)))
 }
 
 /**
@@ -683,6 +739,7 @@ type CanvasTarget = {
   // canvas would build up alpha along its faded edges.
   source: HTMLCanvasElement
   kind: 'glow' | 'bars'
+  fullPage: boolean
   fillMode: AmbientFillMode
   filter: AmbientFilter
   bakedFilter: string
@@ -755,6 +812,8 @@ const presentTarget = (target: CanvasTarget) => {
   if (source === canvas) return
   const ctx = canvas.getContext('2d')
   if (!ctx) return
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'medium'
   ctx.clearRect(0, 0, canvas.width, canvas.height)
   ctx.filter = target.bakedFilter
   ctx.drawImage(source, 0, 0, canvas.width, canvas.height)
@@ -779,16 +838,45 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
   // with no hint, Chromium copies the whole decoded frame back first: 3.1 ms per sample at 1080p and 7 ms at 2160p,
   // against 0.15 ms plus 1.1 ms for getImageData (Chrome 159, Metal, 2026-12-01).
   const scratchCtx = scratch.getContext('2d', { willReadFrequently: false })
+  if (scratchCtx) {
+    scratchCtx.imageSmoothingEnabled = true
+    scratchCtx.imageSmoothingQuality = 'medium'
+  }
+
+  // Two-step 2x GPU pyramid keeps glow softening identical across readback and non-readback samples
+  // instead of alternating smoothed CPU putImageData with unsmoothed drawImage(scratch).
+  const pyramid16 = document.createElement('canvas')
+  pyramid16.width = 16
+  pyramid16.height = 9
+  const pyramid16Ctx = pyramid16.getContext('2d')
+  if (pyramid16Ctx) {
+    pyramid16Ctx.imageSmoothingEnabled = true
+    pyramid16Ctx.imageSmoothingQuality = 'medium'
+  }
 
   const glowCanvas = document.createElement('canvas')
   glowCanvas.width = AMBIENT_GLOW_GRID_WIDTH
   glowCanvas.height = AMBIENT_GLOW_GRID_HEIGHT
   const glowCtx = glowCanvas.getContext('2d')
-  const glowImageData = glowCtx ? new ImageData(AMBIENT_GLOW_GRID_WIDTH, AMBIENT_GLOW_GRID_HEIGHT) : null
+  if (glowCtx) {
+    glowCtx.imageSmoothingEnabled = true
+    glowCtx.imageSmoothingQuality = 'medium'
+  }
+
+  const pyramid4 = document.createElement('canvas')
+  pyramid4.width = 4
+  pyramid4.height = 3
+  const pyramid4Ctx = pyramid4.getContext('2d')
+  if (pyramid4Ctx) {
+    pyramid4Ctx.imageSmoothingEnabled = true
+    pyramid4Ctx.imageSmoothingQuality = 'medium'
+  }
+
   const previousPixels = new Uint8ClampedArray(AMBIENT_SAMPLE_WIDTH * AMBIENT_SAMPLE_HEIGHT * 4)
 
   const targets = new Set<CanvasTarget>()
   let lastCrop: AmbientCrop = { x: 0, y: 0, w: AMBIENT_SAMPLE_WIDTH, h: AMBIENT_SAMPLE_HEIGHT }
+  let cropState: AmbientCropState = { crop: lastCrop, streak: 0 }
   let lastAverageColor: string | undefined
   let glowUsesCroppedGrid = false
   let hasSample = false
@@ -815,6 +903,19 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
     return false
   }
 
+  const updateGlowCanvas = (crop: AmbientCrop): boolean => {
+    if (!glowCtx || !pyramid16Ctx || !pyramid4Ctx) return false
+    pyramid16Ctx.clearRect(0, 0, pyramid16.width, pyramid16.height)
+    pyramid16Ctx.drawImage(scratch, crop.x, crop.y, crop.w, crop.h, 0, 0, pyramid16.width, pyramid16.height)
+    glowCtx.clearRect(0, 0, AMBIENT_GLOW_GRID_WIDTH, AMBIENT_GLOW_GRID_HEIGHT)
+    glowCtx.drawImage(pyramid16, 0, 0, pyramid16.width, pyramid16.height, 0, 0, AMBIENT_GLOW_GRID_WIDTH, AMBIENT_GLOW_GRID_HEIGHT)
+    pyramid4Ctx.clearRect(0, 0, pyramid4.width, pyramid4.height)
+    pyramid4Ctx.drawImage(glowCanvas, 0, 0, AMBIENT_GLOW_GRID_WIDTH, AMBIENT_GLOW_GRID_HEIGHT, 0, 0, pyramid4.width, pyramid4.height)
+    glowCtx.clearRect(0, 0, AMBIENT_GLOW_GRID_WIDTH, AMBIENT_GLOW_GRID_HEIGHT)
+    glowCtx.drawImage(pyramid4, 0, 0, pyramid4.width, pyramid4.height, 0, 0, AMBIENT_GLOW_GRID_WIDTH, AMBIENT_GLOW_GRID_HEIGHT)
+    return true
+  }
+
   const drawTarget = (target: CanvasTarget, instant: boolean, alpha: number) => {
     if (!hasSample) return
     if (target.rectDirty || !target.cachedRect) measureTarget(video, target)
@@ -828,7 +929,11 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
     const key = target.measuredKey
     const snap = instant || !target.seeded || target.lastRectKey !== key || target.lastFillMode !== target.fillMode || alpha >= 1
     const previousAlpha = ctx.globalAlpha
+    const previousSmoothing = ctx.imageSmoothingEnabled
+    const previousQuality = ctx.imageSmoothingQuality
     ctx.globalAlpha = snap ? 1 : alpha
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'medium'
     const { width, height } = target.source
     const seamlessPasses = target.source !== target.canvas ? 1 : undefined
     if (target.kind === 'glow') {
@@ -838,6 +943,8 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
       drawAmbientFrame(ctx, scratch, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT, width, height, rect, lastCrop, target.fillMode, lastAverageColor, snap, seamlessPasses)
     }
     ctx.globalAlpha = previousAlpha
+    ctx.imageSmoothingEnabled = previousSmoothing
+    ctx.imageSmoothingQuality = previousQuality
     target.seeded = true
     target.lastRectKey = key
     target.lastFillMode = target.fillMode
@@ -845,47 +952,55 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
   }
 
   const paintTargets = (instant: boolean, now: number) => {
-    const alpha = computeAmbientBlendAlpha(lastPainted > 0 ? now - lastPainted : Number.POSITIVE_INFINITY, instant)
-    for (const target of targets) drawTarget(target, instant, alpha)
+    const rawDt = lastPainted > 0 ? now - lastPainted : Number.POSITIVE_INFINITY
+    const dtMs = instant
+      ? rawDt
+      : Number.isFinite(rawDt)
+        ? Math.min(rawDt, AMBIENT_INTERVAL_MS)
+        : paintInterval()
+    let minAlpha = 1
+    let paintedLive = false
+    for (const target of targets) {
+      const alpha = target.fullPage
+        ? computeAmbientBlendAlpha(dtMs, instant, AMBIENT_FULL_PAGE_BLEND_TAU_MS, AMBIENT_FULL_PAGE_MIN_BLEND_ALPHA)
+        : computeAmbientBlendAlpha(dtMs, instant)
+      drawTarget(target, instant, alpha)
+      if (isLive(target)) {
+        paintedLive = true
+        minAlpha = Math.min(minAlpha, alpha)
+      }
+    }
     lastPainted = now
-    pendingLevels = alpha >= 1 ? 0 : pendingLevels * (1 - alpha)
+    pendingLevels = instant || !paintedLive || minAlpha >= 1 ? 0 : pendingLevels * (1 - minAlpha)
   }
 
   const processScratchFrame = (instant: boolean, now: number) => {
     let crop = lastCrop
     let averageColor = lastAverageColor
-    let downsampled = false
     let delta = 0
     const needsAverage = [...targets].some(target => target.fillMode === 'average')
     const readbackInterval = pendingLevels < AMBIENT_SETTLED_LEVELS ? AMBIENT_READBACK_SETTLED_MS : AMBIENT_READBACK_ACTIVE_MS
-    const shouldReadback = !hasSample || instant || (needsAverage && lastAverageColor === undefined) || (now - lastReadbackAt >= readbackInterval)
+    const shouldReadback = !hasSample || instant || (needsAverage && lastAverageColor === undefined) || (now - lastReadbackAt >= readbackInterval - 15)
     if (shouldReadback) {
       lastReadbackAt = now
       delta = 255
       try {
         const data = scratchCtx!.getImageData(0, 0, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT).data
-        crop = detectSymmetricBarCrop(data, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT)
+        const detectedCrop = detectSymmetricBarCrop(data, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT)
+        const hasSignal = hasAmbientFrameSignal(data, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT)
+        cropState = nextStabilizedAmbientCrop(cropState, detectedCrop, { instant: instant || !hasSample, hasSignal })
+        crop = cropState.crop
         if (needsAverage) {
           averageColor = computeAverageFrameColor(data, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT, crop)
         }
-        if (glowCtx && glowImageData) {
-          downsampleForGlow(data, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT, crop, AMBIENT_GLOW_GRID_WIDTH, AMBIENT_GLOW_GRID_HEIGHT, glowImageData.data)
-          glowCtx.putImageData(glowImageData, 0, 0)
-          downsampled = true
-        }
-        const sameCrop = crop.x === lastCrop.x && crop.y === lastCrop.y && crop.w === lastCrop.w && crop.h === lastCrop.h
+        const sameCrop = sameAmbientCrop(crop, lastCrop)
         if (hasSample && glowUsesCroppedGrid && sameCrop) delta = maxChannelDelta(data, previousPixels)
         previousPixels.set(data)
       } catch {
         // Cross-origin readback blocked; fall back to low-res canvas draw below.
       }
     }
-    if (!downsampled && glowCtx) {
-      glowCtx.clearRect(0, 0, AMBIENT_GLOW_GRID_WIDTH, AMBIENT_GLOW_GRID_HEIGHT)
-      glowCtx.drawImage(scratch, crop.x, crop.y, crop.w, crop.h, 0, 0, AMBIENT_GLOW_GRID_WIDTH, AMBIENT_GLOW_GRID_HEIGHT)
-      downsampled = true
-    }
-    glowUsesCroppedGrid = downsampled
+    glowUsesCroppedGrid = updateGlowCanvas(crop)
     lastCrop = crop
     lastAverageColor = averageColor
     hasSample = true
@@ -927,7 +1042,7 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
     void createImageBitmap(video, {
       resizeWidth: AMBIENT_SAMPLE_WIDTH,
       resizeHeight: AMBIENT_SAMPLE_HEIGHT,
-      resizeQuality: 'low',
+      resizeQuality: 'medium',
     })
       .then(
         (bitmap) => {
@@ -1022,13 +1137,24 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
 
   const onResize = () => {
     for (const target of targets) target.rectDirty = true
-    sample(true)
+    sample(!hasSample || video.paused)
   }
 
   const syncPlayback = () => {
     sample(true)
     cancelLoop()
     scheduleNext()
+  }
+
+  const resumePlayback = () => {
+    if (!hasSample) sample(true)
+    cancelLoop()
+    scheduleNext()
+  }
+
+  const onPause = () => {
+    cancelLoop()
+    if (!hasSample) sample(true)
   }
 
   const onSeeked = () => sample(true)
@@ -1061,10 +1187,10 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
   video.addEventListener('loadedmetadata', syncPlayback)
   video.addEventListener('loadeddata', syncPlayback)
   video.addEventListener('resize', onResize)
-  video.addEventListener('playing', syncPlayback)
+  video.addEventListener('playing', resumePlayback)
   video.addEventListener('seeked', onSeeked)
-  video.addEventListener('play', syncPlayback)
-  video.addEventListener('pause', syncPlayback)
+  video.addEventListener('play', resumePlayback)
+  video.addEventListener('pause', onPause)
   document.addEventListener('visibilitychange', syncPlayback)
   syncPlayback()
 
@@ -1082,10 +1208,10 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
       video.removeEventListener('loadedmetadata', syncPlayback)
       video.removeEventListener('loadeddata', syncPlayback)
       video.removeEventListener('resize', onResize)
-      video.removeEventListener('playing', syncPlayback)
+      video.removeEventListener('playing', resumePlayback)
       video.removeEventListener('seeked', onSeeked)
-      video.removeEventListener('play', syncPlayback)
-      video.removeEventListener('pause', syncPlayback)
+      video.removeEventListener('play', resumePlayback)
+      video.removeEventListener('pause', onPause)
       document.removeEventListener('visibilitychange', syncPlayback)
     },
   }
@@ -1097,7 +1223,7 @@ const subscribeAmbientVideo = (
   kind: 'glow' | 'bars',
   fillMode: AmbientFillMode,
   filter: AmbientFilter,
-  trackViewportScroll = false,
+  fullPage = false,
 ) => {
   let sampler = samplers.get(video)
   if (!sampler) {
@@ -1113,6 +1239,7 @@ const subscribeAmbientVideo = (
     canvas,
     source,
     kind,
+    fullPage,
     fillMode,
     filter,
     bakedFilter: 'none',
@@ -1170,14 +1297,14 @@ const subscribeAmbientVideo = (
       sampler?.redrawOnScroll(target)
     })
   }
-  if (trackViewportScroll) window.addEventListener('scroll', onScroll, { passive: true })
+  if (fullPage) window.addEventListener('scroll', onScroll, { passive: true })
   return () => {
     observer?.disconnect()
     visibility?.disconnect()
     window.removeEventListener('resize', markDirtyAndRedraw)
     document.removeEventListener('fullscreenchange', markDirtyAndRedraw)
     document.removeEventListener('webkitfullscreenchange', markDirtyAndRedraw)
-    if (trackViewportScroll) window.removeEventListener('scroll', onScroll)
+    if (fullPage) window.removeEventListener('scroll', onScroll)
     if (scrollFrame !== 0) cancelAnimationFrame(scrollFrame)
     sampler.targets.delete(target)
     if (sampler.targets.size === 0) {
