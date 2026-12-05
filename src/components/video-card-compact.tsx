@@ -8,6 +8,7 @@ import { Link } from 'wouter'
 
 import { useDeArrow } from '../player/dearrow'
 import { usePrefetchOnIntent } from '../player/prefetch'
+import { useSetting } from '../settings'
 import { BylineNames } from './byline'
 import { cardHoverStyle, useCardHoverTint } from './card-hover-tint'
 import { formatDuration, rowByline } from './format'
@@ -209,13 +210,14 @@ export const VideoCardCompact = ({ video, context, recommendable }: { video: Vid
   })
   const duration = formatDuration(video.durationSeconds)
   const progress = resumePercent(video.progressPercent)
+  const hoverPreview = useSetting('hoverPreview')
   const prefetch = usePrefetchOnIntent(video.id)
   const [hovered, setHovered] = useState(false)
   const [tintRequested, setTintRequested] = useState(false)
   useEffect(() => setTintRequested(false), [video.thumbnail])
   const hoverTint = useCardHoverTint(video.thumbnail, hovered || tintRequested)
   // youtube.com plays these few seconds over the still in the watch page's column, where it mounts no player
-  const moving = hovered && video.animatedThumbnail ? video.animatedThumbnail : undefined
+  const moving = hovered && hoverPreview && video.animatedThumbnail ? video.animatedThumbnail : undefined
   return (
     <article
       ref={articleRef}

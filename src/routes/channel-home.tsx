@@ -21,6 +21,7 @@ import { VideoCard, watchHrefFor } from '../components/video-card'
 import { cardState } from '../player/card-params'
 import { HoverPreview } from '../player/hover-preview'
 import { usePrefetchOnIntent } from '../player/prefetch'
+import { useSetting } from '../settings'
 import { isRichRow } from './channel-rows'
 
 type Home = NonNullable<ChannelViewQuery['channel']['home']>
@@ -397,10 +398,12 @@ const FeaturedVideo = ({ featured }: { featured: Featured }) => {
   const watchHref = watchHrefFor(featured.id)
   const meta = formatMeta(featured.viewCount, featured.publishedText)
   const duration = formatDuration(featured.durationSeconds)
+  const hoverPreview = useSetting('hoverPreview')
   const prefetch = usePrefetchOnIntent(featured.id)
   const [hovered, setHovered] = useState(false)
   const playerParams = featured.isUpcoming !== true ? featured.inlinePlayerParams ?? undefined : undefined
-  const preview = usePreviewActivation({ canPreview: Boolean(playerParams), hovered })
+  const willHoverPreview = Boolean(playerParams) && hoverPreview
+  const preview = usePreviewActivation({ canPreview: Boolean(playerParams), hovered, hoverEnabled: hoverPreview })
   const state = cardState(playerParams)
   const descriptionRuns = featured.description ? linkifyRuns(featured.description, featured.descriptionRuns) : []
   return (
@@ -409,14 +412,14 @@ const FeaturedVideo = ({ featured }: { featured: Featured }) => {
         className='featured-thumb-wrap'
         {...preview.containerProps}
         onPointerEnter={(event: TargetedPointerEvent<HTMLDivElement>) => {
-          if (!playerParams) prefetch.onPointerEnter()
+          if (!willHoverPreview) prefetch.onPointerEnter()
           if (event.pointerType === 'mouse') setHovered(true)
         }}
         onPointerLeave={() => {
-          if (!playerParams) prefetch.onPointerLeave()
+          if (!willHoverPreview) prefetch.onPointerLeave()
           setHovered(false)
         }}
-        onPointerDown={playerParams ? undefined : prefetch.onPointerDown}
+        onPointerDown={willHoverPreview ? undefined : prefetch.onPointerDown}
       >
         <Link href={watchHref} state={state} className='featured-thumb' tabIndex={-1} aria-hidden='true'>
           {featured.thumbnail
@@ -447,9 +450,9 @@ const FeaturedVideo = ({ featured }: { featured: Featured }) => {
           <Link
             href={watchHref}
             state={state}
-            onPointerEnter={playerParams ? undefined : prefetch.onPointerEnter}
-            onPointerLeave={playerParams ? undefined : prefetch.onPointerLeave}
-            onPointerDown={playerParams ? undefined : prefetch.onPointerDown}
+            onPointerEnter={willHoverPreview ? undefined : prefetch.onPointerEnter}
+            onPointerLeave={willHoverPreview ? undefined : prefetch.onPointerLeave}
+            onPointerDown={willHoverPreview ? undefined : prefetch.onPointerDown}
           >
             {featured.title}
           </Link>
@@ -465,9 +468,9 @@ const FeaturedVideo = ({ featured }: { featured: Featured }) => {
                 href={watchHref}
                 state={state}
                 className='featured-more'
-                onPointerEnter={playerParams ? undefined : prefetch.onPointerEnter}
-                onPointerLeave={playerParams ? undefined : prefetch.onPointerLeave}
-                onPointerDown={playerParams ? undefined : prefetch.onPointerDown}
+                onPointerEnter={willHoverPreview ? undefined : prefetch.onPointerEnter}
+                onPointerLeave={willHoverPreview ? undefined : prefetch.onPointerLeave}
+                onPointerDown={willHoverPreview ? undefined : prefetch.onPointerDown}
               >
                 READ MORE
               </Link>

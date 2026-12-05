@@ -180,11 +180,12 @@ export const resolvePreviewCaptions = ({
 export const summarizePlaybackOptions = (
   settings: Pick<
     Settings,
-    'stableVolume' | 'autoplay' | 'logoClosesMiniplayer' | 'annotations' | 'showDislikes' | 'skipSponsors' | 'deArrow'
+    'stableVolume' | 'autoplay' | 'hoverPreview' | 'logoClosesMiniplayer' | 'annotations' | 'showDislikes' | 'skipSponsors' | 'deArrow'
   >,
 ): string => {
   const active: string[] = []
   if (settings.autoplay) active.push('Autoplay')
+  if (settings.hoverPreview) active.push('Hover preview')
   if (settings.stableVolume) active.push('Stable Volume')
   if (settings.annotations) active.push('Annotations')
   if (settings.showDislikes) active.push('Dislikes')

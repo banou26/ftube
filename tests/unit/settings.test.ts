@@ -819,3 +819,29 @@ describe('the comment translation settings', () => {
     })
   })
 })
+
+describe('the hover preview setting', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('defaults to true, ignores non-boolean values, and persists updates', async () => {
+    expect((await load()).getSettings().hoverPreview).toBe(true)
+    expect((await load({ hoverPreview: 'no' })).getSettings().hoverPreview).toBe(true)
+    expect((await load({ hoverPreview: 0 })).getSettings().hoverPreview).toBe(true)
+    expect((await load({ hoverPreview: false })).getSettings().hoverPreview).toBe(false)
+
+    const written: string[] = []
+    vi.resetModules()
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    const { updateSettings } = await import('../../src/settings')
+    updateSettings({ hoverPreview: false })
+    const disabled = JSON.parse(written.at(-1)!)
+    expect(disabled.hoverPreview).toBe(false)
+    expect((await load(disabled)).getSettings().hoverPreview).toBe(false)
+
+    const reloaded = await load(disabled)
+    expect(reloaded.updateSettings({ hoverPreview: true }).hoverPreview).toBe(true)
+    expect(reloaded.getSettings().hoverPreview).toBe(true)
+  })
+})

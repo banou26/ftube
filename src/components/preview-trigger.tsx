@@ -5,6 +5,8 @@ import { css } from '@emotion/react'
 import { Play, Square } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 
+import { useSetting } from '../settings'
+
 // Keeps at most one keyboard-activated preview running across the page at once.
 let stopActiveKeyboardPreview: (() => void) | undefined
 
@@ -52,10 +54,13 @@ const previewToggleStyle = css`
  * Coordinates hover vs keyboard activation of a card's HoverPreview so assistive
  * technology users can open, operate, and Escape out of a preview without relying on pointer hover.
  */
-export const usePreviewActivation = ({ canPreview, hovered }: {
+export const usePreviewActivation = ({ canPreview, hovered, hoverEnabled }: {
   canPreview: boolean
   hovered: boolean
+  hoverEnabled?: boolean
 }) => {
+  const settingHoverPreview = useSetting('hoverPreview')
+  const effectiveHovered = hovered && (hoverEnabled ?? settingHoverPreview)
   const [keyboardActive, setKeyboardActive] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -75,10 +80,10 @@ export const usePreviewActivation = ({ canPreview, hovered }: {
   }, [canPreview, keyboardActive, stopKeyboard])
 
   useEffect(() => {
-    if (canPreview && hovered && !keyboardActive && stopActiveKeyboardPreview) {
+    if (canPreview && effectiveHovered && !keyboardActive && stopActiveKeyboardPreview) {
       stopActiveKeyboardPreview()
     }
-  }, [canPreview, hovered, keyboardActive])
+  }, [canPreview, effectiveHovered, keyboardActive])
 
   useEffect(() => {
     if (!keyboardActive) return
@@ -136,7 +141,7 @@ export const usePreviewActivation = ({ canPreview, hovered }: {
   }
 
   return {
-    active: canPreview && (hovered || keyboardActive),
+    active: canPreview && (effectiveHovered || keyboardActive),
     keyboardActive,
     triggerRef,
     toggleKeyboard,

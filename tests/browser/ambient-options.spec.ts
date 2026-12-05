@@ -131,6 +131,7 @@ test('reflects real quality, theater, playback, speed, captions, fullscreen, sho
   await expect(preview.locator('[data-preview-annotations-badge]')).toBeVisible()
   await main.getByRole('checkbox', { name: 'Stable Volume', exact: true }).check()
   await main.getByRole('checkbox', { name: 'Autoplay', exact: true }).uncheck()
+  await main.getByRole('checkbox', { name: 'Video preview on hover', exact: true }).uncheck()
   await main.getByRole('checkbox', { name: 'Annotations', exact: true }).uncheck()
   await main.getByRole('checkbox', { name: 'Show dislike counts', exact: true }).uncheck()
   await main.getByRole('checkbox', { name: 'Skip sponsors', exact: true }).uncheck()

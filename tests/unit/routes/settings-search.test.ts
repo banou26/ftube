@@ -81,6 +81,12 @@ describe('settings search', () => {
     expect(settingsSearchHref(searchSettings('miniplayer')[0]!)).toBe('/settings?section=playback')
   })
 
+  it('finds the video preview on hover setting under playback', () => {
+    expect(searchSettings('hover preview')[0]?.id).toBe('hover-preview')
+    expect(searchSettings('video preview').map(item => item.id)).toContain('hover-preview')
+    expect(settingsSearchHref(searchSettings('hover preview')[0]!)).toBe('/settings?section=playback')
+  })
+
   it('uses unique item ids and valid existing settings URLs for every catalog entry', () => {
     const ids = new Set(SETTINGS_SEARCH_ITEMS.map(item => item.id))
     expect(ids.size).toBe(SETTINGS_SEARCH_ITEMS.length)

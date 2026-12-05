@@ -938,10 +938,12 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
   const articleRef = useRef<HTMLElement>(null)
   const titleId = useId()
   // youtube.com mounts a player only on a row that carries its inline playback params
+  const hoverPreview = useSetting('hoverPreview')
   const playerParams = row.isUpcoming !== true ? row.inlinePlayerParams ?? undefined : undefined
+  const willHoverPreview = Boolean(playerParams) && hoverPreview
   const prefetch = usePrefetchOnIntent(row.id, playerParams)
   const [hovered, setHovered] = useState(false)
-  const preview = usePreviewActivation({ canPreview: Boolean(playerParams), hovered })
+  const preview = usePreviewActivation({ canPreview: Boolean(playerParams), hovered, hoverEnabled: hoverPreview })
   const deArrow = useDeArrow(row.id, {
     title: row.title,
     thumbnail: row.thumbnail,
@@ -963,11 +965,11 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
       data-kb-card-key={`video:${row.id}`}
       aria-labelledby={titleId}
       onPointerEnter={(event: TargetedPointerEvent<HTMLElement>) => {
-        if (!playerParams) prefetch.onPointerEnter()
+        if (!willHoverPreview) prefetch.onPointerEnter()
         if (event.pointerType === 'mouse') setHovered(true)
       }}
       onPointerLeave={() => {
-        if (!playerParams) prefetch.onPointerLeave()
+        if (!willHoverPreview) prefetch.onPointerLeave()
         setHovered(false)
       }}
       onPointerDown={prefetch.onPointerDown}

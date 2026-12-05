@@ -78,11 +78,13 @@ describe('resolvePreviewCaptions', () => {
 
 describe('playback disclosure summaries', () => {
   it('formats current selections concisely without em/en dashes', () => {
-    expect(summarizePlaybackOptions(DEFAULT_SETTINGS)).toBe('Autoplay, Dislikes, SponsorBlock')
-    expect(summarizePlaybackOptions({ ...DEFAULT_SETTINGS, annotations: true, deArrow: true })).toBe('Autoplay, Annotations, Dislikes, SponsorBlock, DeArrow')
+    expect(summarizePlaybackOptions(DEFAULT_SETTINGS)).toBe('Autoplay, Hover preview, Dislikes, SponsorBlock')
+    expect(summarizePlaybackOptions({ ...DEFAULT_SETTINGS, annotations: true, deArrow: true })).toBe('Autoplay, Hover preview, Annotations, Dislikes, SponsorBlock, DeArrow')
+    expect(summarizePlaybackOptions({ ...DEFAULT_SETTINGS, hoverPreview: false })).toBe('Autoplay, Dislikes, SponsorBlock')
     expect(summarizePlaybackOptions({
       stableVolume: false,
       autoplay: false,
+      hoverPreview: false,
       logoClosesMiniplayer: true,
       annotations: false,
       showDislikes: false,
@@ -92,6 +94,7 @@ describe('playback disclosure summaries', () => {
     expect(summarizePlaybackOptions({
       stableVolume: false,
       autoplay: false,
+      hoverPreview: false,
       logoClosesMiniplayer: false,
       annotations: false,
       showDislikes: false,

@@ -13,6 +13,7 @@ import { ShortsGrid } from '../../../src/components/shorts-grid'
 import { ShortsShelf } from '../../../src/components/shorts-shelf'
 import { ShortsTile } from '../../../src/components/shorts-tile'
 import { VideoCard } from '../../../src/components/video-card'
+import { VideoCardCompact } from '../../../src/components/video-card-compact'
 import { createCache } from '../../../src/graphql'
 import { HoverPreviewScrubber, hoverPreviewStyle } from '../../../src/player/hover-preview'
 import { ChannelPage } from '../../../src/routes/channel'
@@ -488,6 +489,97 @@ export const mountHoverSeekHandle = () => {
   render(
     <Provider value={client}>
       <HoverSeekHarnessView />
+    </Provider>,
+    host,
+  )
+}
+
+/**
+ * Mounts VideoCard, ShortsTile, VideoCardCompact, and ChannelHome FeaturedVideo
+ * together so mouse-hover preview suppression can be verified across card surfaces.
+ */
+export const mountHoverSettingSurfaces = () => {
+  document.getElementById('app')!.hidden = true
+  document.querySelector('[data-preview-harness]')?.remove()
+  const host = document.createElement('div')
+  host.setAttribute('data-preview-harness', '')
+  host.style.width = '1200px'
+  host.style.padding = '24px'
+  document.body.append(host)
+  const featured = {
+    id: 'featured-0',
+    title: 'Featured channel video',
+    durationSeconds: 420,
+    inlinePlayerParams: CARD_PARAMS,
+    descriptionSnippet: 'Featured channel description',
+    badges: [],
+    channel,
+  }
+  const pageData: SourceChannelPage = {
+    channel: { id: CHANNEL_ID, name: 'Channel 0' },
+    videos: { items: [], playlists: [] },
+    availableTabs: ['HOME'],
+    tab: 'HOME',
+    sortOptions: [],
+    sortMenu: false,
+    filterOptions: [],
+    home: { featured, shelves: [] },
+  }
+  const source = {
+    ...createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => ({}) as never }),
+    channel: async () => pageData,
+  } as SourceApi
+  const yoga = createYoga<{ source: SourceApi }>({
+    graphqlEndpoint: '/graphql',
+    maskedErrors: false,
+    schema: createSchema({ typeDefs, resolvers }),
+  })
+  const client = new Client({
+    url: 'http://preview-harness.local/graphql',
+    exchanges: [createCache(), fetchExchange],
+    fetch: async (input, init) => yoga.handleRequest(new Request(input, init), { source }),
+  })
+  const gridShorts = [
+    {
+      id: 'short-params-0',
+      title: 'A Short with params',
+      viewCount: '120K views',
+      isShort: true,
+      shortsSequence: 'shorts-seq-1',
+      inlinePlayerParams: CARD_PARAMS,
+      badges: [],
+    },
+    {
+      id: 'short-moving-0',
+      title: 'A Short with moving fallback',
+      viewCount: '84K views',
+      isShort: true,
+      animatedThumbnail: MOVING,
+      badges: [],
+    },
+  ]
+  const compactVideo = {
+    id: 'compact-moving-0',
+    title: 'Compact moving video',
+    durationSeconds: 210,
+    animatedThumbnail: MOVING,
+    channel,
+  }
+  render(
+    <Provider value={client}>
+      <section data-hover-surface='video-cards' style={{ display: 'grid', gridTemplateColumns: '360px 360px', gap: '16px', marginBottom: '24px' }}>
+        <VideoCard video={homeCard} />
+        <VideoCard video={movingCard} variant='channel' />
+      </section>
+      <section data-hover-surface='shorts-grid' style={{ marginBottom: '24px' }}>
+        <ShortsGrid shorts={gridShorts} />
+      </section>
+      <section data-hover-surface='compact-card' style={{ width: '402px', marginBottom: '24px' }}>
+        <VideoCardCompact video={compactVideo} />
+      </section>
+      <section data-hover-surface='channel-featured'>
+        <ChannelPage id={CHANNEL_ID} base={`/channel/${CHANNEL_ID}`} tab='HOME' />
+      </section>
     </Provider>,
     host,
   )

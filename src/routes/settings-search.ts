@@ -474,6 +474,14 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     targetSelector: '[data-setting-target="autoplay"]',
   },
   {
+    id: 'hover-preview',
+    label: 'Video preview on hover',
+    section: 'playback',
+    breadcrumb: 'Playback and performance > Playback',
+    keywords: ['hover', 'preview', 'video preview', 'thumbnail', 'autoplay', 'mouse'],
+    targetSelector: '[data-setting-target="hover-preview"]',
+  },
+  {
     id: 'logo-closes-miniplayer',
     label: 'Close the miniplayer when navigating',
     section: 'playback',

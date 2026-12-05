@@ -1901,6 +1901,12 @@ export const SettingsPage = () => {
                                   onChange={() => set({ autoplay: !settings.autoplay })}
                                 />
                                 <CheckboxRow
+                                  label='Video preview on hover'
+                                  targetId='hover-preview'
+                                  checked={settings.hoverPreview}
+                                  onChange={() => set({ hoverPreview: !settings.hoverPreview })}
+                                />
+                                <CheckboxRow
                                   label='Close the miniplayer when navigating'
                                   targetId='logo-closes-miniplayer'
                                   checked={settings.logoClosesMiniplayer}

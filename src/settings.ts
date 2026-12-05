@@ -56,6 +56,7 @@ export type Settings = {
   theme: ThemePreference
   autoplay: boolean
   shortsAutoplay: boolean
+  hoverPreview: boolean
   volume: number
   muted: boolean
   playbackRate: number
@@ -128,6 +129,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'device',
   autoplay: true,
   shortsAutoplay: true,
+  hoverPreview: true,
   volume: 1,
   muted: false,
   playbackRate: 1,
@@ -218,6 +220,7 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
     theme: theme === 'light' || (theme === 'dark' && stored.themeChosen === true) ? theme : DEFAULT_SETTINGS.theme,
     autoplay: typeof stored.autoplay === 'boolean' ? stored.autoplay : DEFAULT_SETTINGS.autoplay,
     shortsAutoplay: typeof stored.shortsAutoplay === 'boolean' ? stored.shortsAutoplay : DEFAULT_SETTINGS.shortsAutoplay,
+    hoverPreview: typeof stored.hoverPreview === 'boolean' ? stored.hoverPreview : DEFAULT_SETTINGS.hoverPreview,
     volume: typeof volume === 'number' && Number.isFinite(volume) ? clamp(volume, 0, 1) : DEFAULT_SETTINGS.volume,
     muted: typeof stored.muted === 'boolean' ? stored.muted : DEFAULT_SETTINGS.muted,
     playbackRate: typeof playbackRate === 'number' && Number.isFinite(playbackRate) ? toRate(playbackRate, maxPlaybackRate) : DEFAULT_SETTINGS.playbackRate,

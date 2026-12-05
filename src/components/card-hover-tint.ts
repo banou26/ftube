@@ -5,6 +5,7 @@ import type { Rgb } from '../theme/palette'
 import { useCallback, useEffect, useState } from 'preact/hooks'
 
 import { usePrefetchOnIntent } from '../player/prefetch'
+import { useSetting } from '../settings'
 import { hslToRgb, rgbToHsl } from '../theme/palette'
 
 export const CARD_HOVER_ALPHA_DARK = 0.22
@@ -222,6 +223,8 @@ export const useCardHover = ({ id, thumbnail, playerParams, canPreview, animated
   canPreview: boolean
   animatedThumbnail?: string | null
 }) => {
+  const hoverPreview = useSetting('hoverPreview')
+  const willHoverPreview = canPreview && hoverPreview
   const prefetch = usePrefetchOnIntent(id, playerParams)
   const [hovered, setHovered] = useState(false)
   const [tintRequested, setTintRequested] = useState(false)
@@ -230,7 +233,7 @@ export const useCardHover = ({ id, thumbnail, playerParams, canPreview, animated
   useEffect(() => setPreviewFailed(false), [id, playerParams, canPreview])
   useEffect(() => setTintRequested(false), [thumbnail])
   const tintRgb = useCardHoverTint(thumbnail, hovered || tintRequested)
-  const moving = hovered && (!canPreview || previewFailed) ? animatedThumbnail ?? undefined : undefined
+  const moving = hovered && hoverPreview && (!canPreview || previewFailed) ? animatedThumbnail ?? undefined : undefined
   return {
     hovered,
     moving,
@@ -238,12 +241,12 @@ export const useCardHover = ({ id, thumbnail, playerParams, canPreview, animated
     handlePreviewFail,
     handlers: {
       onPointerEnter: (event: TargetedPointerEvent<HTMLElement>) => {
-        if (!canPreview) prefetch.onPointerEnter()
+        if (!willHoverPreview) prefetch.onPointerEnter()
         if (event.pointerType === 'mouse' || event.pointerType === 'pen') setTintRequested(true)
         if (event.pointerType === 'mouse') setHovered(true)
       },
       onPointerLeave: () => {
-        if (!canPreview) prefetch.onPointerLeave()
+        if (!willHoverPreview) prefetch.onPointerLeave()
         setHovered(false)
         setPreviewFailed(false)
       },
