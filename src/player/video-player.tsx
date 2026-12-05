@@ -429,7 +429,7 @@ const classifyEmbedError = (error: unknown, refused: PlaybackRefusal | undefined
 const VideoPlayer = (
   {
     videoId, playerParams, list, title, poster, channelName, startAt, clip, clipSuspended = false, onExitClip,
-    defaultLoop = false, docked = false, compact = false,
+    defaultLoop = false, docked = false, claimed = true, compact = false,
     isShort = false, onStepShort, canDocumentPip = false, inDocumentPip = false, onToggleDocumentPip,
     theater = 'default', onTheater, onMiniplayer, upNext, embed,
     chapters, heatmap, segments = [], teasers = [], cardsAvatar, ambientMode, onAmbientMode, annotations = false, onAnnotations, timedComments = false, onTimedComments, commentsHidden = false, onVideoElement, togglePlayRef, toggleCaptionRef, seekByRef,
@@ -446,6 +446,7 @@ const VideoPlayer = (
     onExitClip?: () => void
     defaultLoop?: boolean
     docked?: boolean
+    claimed?: boolean
     compact?: boolean
     isShort?: boolean
     onStepShort?: (delta: ShortsWheelStep) => void
@@ -480,6 +481,10 @@ const VideoPlayer = (
   const isolateSettings = Boolean(embed?.isolateSettings)
   const embedRef = useRef(embed)
   embedRef.current = embed
+  const dockedRef = useRef(docked)
+  dockedRef.current = docked
+  const claimedRef = useRef(claimed)
+  claimedRef.current = claimed
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null)
   const bindVideo = useCallback((node: HTMLVideoElement | null) => {
@@ -1020,7 +1025,10 @@ const VideoPlayer = (
       const activeQuality = fallbackCap !== undefined ? 'auto' : storedQuality
       qualityRef.current = activeQuality
       setQuality(activeQuality)
-      const cssHeight = Math.ceil(video.getBoundingClientRect().height)
+      const measuredHeight = Math.ceil(video.getBoundingClientRect().height)
+      const cssHeight = !dockedRef.current && !claimedRef.current && measuredHeight < 360
+        ? Math.max(360, Math.round(Math.min(window.innerWidth * 9 / 16, window.innerHeight - 120)))
+        : measuredHeight
       const elementHeight = Math.max(360, Math.ceil(cssHeight * devicePixelRatio))
       // In auto mode at t = 0, snap mid-tier desktop viewports to 720p so segment 0 matches the 720p prewarm format
       // and steps up to 1080p/1440p cleanly after loadeddata.

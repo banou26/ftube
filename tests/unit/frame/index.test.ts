@@ -348,3 +348,75 @@ it('forwards selectAudioFormat and stableVolume to the SABR session', async () =
   await call('selectAudioFormat', session.id, '251:es')
   expect(selectAudioFormat).toHaveBeenCalledExactlyOnceWith('251:es')
 })
+
+describe('speculative pointerdown prewarm', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    closeSessions()
+    vi.mocked(getSabrSource).mockReset()
+    vi.mocked(createSabrSession).mockReset()
+    vi.mocked(prefetchInitialPlayerResponse).mockClear()
+  })
+
+  afterEach(() => {
+    closeSessions()
+    vi.useRealTimers()
+  })
+
+  it('claims a matching speculative session on openPlayback, registers once, and closes expired/mismatched/live slots', async () => {
+    const registerPlayback = vi.fn()
+    const closeSpy = vi.fn()
+    vi.mocked(getSabrSource).mockResolvedValue({
+      isLive: false,
+      captions: [],
+      storyboards: [],
+      translations: [],
+      endScreen: [],
+      registerPlayback,
+    } as unknown as SabrSource)
+    vi.mocked(createSabrSession).mockImplementation(() => ({
+      ...sessionOf(untilCancelled),
+      close: closeSpy,
+      prewarmStart: vi.fn(),
+    }))
+
+    await call('prefetchPlayback', 'video-spec', 'params-1', { prewarmSession: { maxHeight: 720, stableVolume: false } })
+    await Promise.resolve()
+    expect(vi.mocked(getSabrSource)).toHaveBeenCalledWith('video-spec', 'params-1', false, undefined, false, true)
+    expect(registerPlayback).not.toHaveBeenCalled()
+
+    // Non-prewarm prefetch while speculative prewarm is active is skipped without duplicate Innertube fetches.
+    await call('prefetchPlayback', 'video-spec', 'params-1')
+    expect(vi.mocked(prefetchInitialPlayerResponse)).not.toHaveBeenCalled()
+
+    const opened = await call('openPlayback', 'video-spec', 720, 'params-1', false)
+    expect(opened.error).toBeUndefined()
+    expect(vi.mocked(getSabrSource)).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(createSabrSession)).toHaveBeenCalledTimes(1)
+    expect(registerPlayback).toHaveBeenCalledTimes(1)
+
+    // Expiry closes unclaimed speculative prewarm after 4s TTL.
+    await call('prefetchPlayback', 'video-ttl', undefined, { prewarmSession: { maxHeight: 720, stableVolume: false } })
+    await Promise.resolve()
+    const closesBeforeTtl = closeSpy.mock.calls.length
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(closeSpy).toHaveBeenCalledTimes(closesBeforeTtl + 1)
+
+    // Mismatched openPlayback and closeEngineSessions discard unclaimed speculative slots.
+    await call('prefetchPlayback', 'video-mismatch', undefined, { prewarmSession: { maxHeight: 720, stableVolume: false } })
+    await Promise.resolve()
+    await call('openPlayback', 'video-other', 720)
+    expect(closeSpy).toHaveBeenCalledTimes(closesBeforeTtl + 2)
+
+    // Live sources are closed immediately rather than kept speculatively.
+    vi.mocked(getSabrSource).mockResolvedValueOnce({
+      isLive: true,
+      captions: [],
+      storyboards: [],
+      translations: [],
+      endScreen: [],
+    } as unknown as SabrSource)
+    await call('prefetchPlayback', 'live-spec', undefined, { prewarmSession: { maxHeight: 720, stableVolume: false } })
+    await vi.waitFor(() => expect(closeSpy).toHaveBeenCalledTimes(closesBeforeTtl + 3))
+  })
+})

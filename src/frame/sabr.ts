@@ -508,9 +508,10 @@ export const createSabrSession = (
   adapter.setServerAbrFormats(source.formats)
   const coldTokenKeys = new Set<string>()
   const coldTokenStrings = new Set<string>()
+  let activeRequestStartTimeMs = 0
   adapter.onMintPoToken(async () => {
     if (source.mintWithKind) {
-      const { token, kind } = await source.mintWithKind()
+      const { token, kind } = await source.mintWithKind({ startTimeMs: activeRequestStartTimeMs })
       if (kind === 'cold') {
         coldTokenStrings.add(token)
         const key = base64ToKey(token)
@@ -526,11 +527,15 @@ export const createSabrSession = (
      enforced video and keeps it through every retry, and a new one cleared it on the same stream 5 of 5 times. So a
      status 2 on a segment it could not use replaces the session too, once per stream so it cannot loop. */
   let replacedOnStatus2 = false
-  const recoverFor = (streamStatus: number | undefined) => {
-    if (streamStatus === 3) return source.recoverMint()
-    if (streamStatus !== 2 || replacedOnStatus2) return
+  const recoverFor = async (streamStatus: number | undefined): Promise<boolean> => {
+    if (streamStatus === 3) {
+      await source.recoverMint()
+      return true
+    }
+    if (streamStatus !== 2 || replacedOnStatus2) return false
     replacedOnStatus2 = true
-    return source.recoverMint()
+    await source.recoverMint()
+    return true
   }
 
   type CachedMedia = CollectedUmpSegment & {
@@ -783,6 +788,24 @@ export const createSabrSession = (
     }
     for (const key of formatKeys) internals.initializedFormats?.delete?.(key)
   }
+  const waitRetryBackoff = async (
+    streamStatus: number | undefined,
+    serverBackoff: number,
+    attempt: number,
+    progress: (phase: string) => void,
+    signal: AbortSignal | undefined,
+  ) => {
+    const retryStarted = performance.now()
+    const recovered = await recoverFor(streamStatus)
+    if (recovered) sabrInternals().activeDelayPromise = null
+    const remainingDelay = Math.max(
+      0,
+      Math.min(2_000, Math.max(serverBackoff, 200 * 2 ** attempt)) - (performance.now() - retryStarted),
+    )
+    progress('retry')
+    if (signal?.aborted) throw signal.reason
+    if (remainingDelay > 0) await wait(remainingDelay, signal)
+  }
   const applyHarvestControlPart = (
     partType: number,
     streamInfo: SabrRequestMetadata['streamInfo'],
@@ -853,6 +876,7 @@ export const createSabrSession = (
       },
     }
     progress('request-filter')
+    activeRequestStartTimeMs = startTimeMs
     const filtered = (state.requestFilter ? await raceAbort(state.requestFilter(request), signal) : undefined) ?? request
     if (signal?.aborted) throw signal.reason
     let mintedCold = false
@@ -914,6 +938,7 @@ export const createSabrSession = (
       if (response.status === 403 && !coldUpgraded && mintedCold && source.upgradeColdMint) {
         progress('token-upgrade')
         if (await raceAbort(source.upgradeColdMint(), signal)) {
+          sabrInternals().activeDelayPromise = null
           return execute(
             url,
             requestHeaders,
@@ -1044,6 +1069,7 @@ export const createSabrSession = (
       if (reader && !readerDone) void reader.cancel().catch(() => {})
       progress('token-upgrade')
       if (await raceAbort(source.upgradeColdMint(), signal)) {
+        sabrInternals().activeDelayPromise = null
         return execute(
           url,
           requestHeaders,
@@ -1245,10 +1271,8 @@ export const createSabrSession = (
     if (response.metadata.streamInfo?.reloadPlaybackContext) throw refreshError(`youtube: ${describeNoMedia(response)}`)
     if (attempt + 1 < MAX_SEGMENT_ATTEMPTS) {
       const streamStatus = response.metadata.streamInfo?.streamProtectionStatus?.status
-      await recoverFor(streamStatus)
       const serverBackoff = response.metadata.streamInfo?.nextRequestPolicy?.backoffTimeMs ?? 0
-      progress('retry')
-      await wait(Math.min(2_000, Math.max(serverBackoff, 200 * 2 ** attempt)), closeController.signal)
+      await waitRetryBackoff(streamStatus, serverBackoff, attempt, progress, closeController.signal)
       return fetchInitBlob(track, format, startTimeMs, generation, progress, dualTrack, attempt + 1)
     }
     throw refreshError(`youtube: ${describeNoMedia(response)} after ${MAX_SEGMENT_ATTEMPTS} attempts`)
@@ -1447,10 +1471,8 @@ export const createSabrSession = (
           : describeNoMedia(response)
         if (response.metadata.streamInfo?.reloadPlaybackContext) throw refreshError(`youtube: ${reason}`)
         if (attempt + 1 < MAX_SEGMENT_ATTEMPTS) {
-          await recoverFor(streamStatus)
           const serverBackoff = response.metadata.streamInfo?.nextRequestPolicy?.backoffTimeMs ?? 0
-          progress('retry')
-          await wait(Math.min(2_000, Math.max(serverBackoff, 200 * 2 ** attempt)), signal)
+          await waitRetryBackoff(streamStatus, serverBackoff, attempt, progress, signal)
           return fetchSegment(attempt + 1)
         }
         throw refreshError(`youtube: ${reason} after ${MAX_SEGMENT_ATTEMPTS} attempts`)

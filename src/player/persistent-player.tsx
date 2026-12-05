@@ -500,8 +500,16 @@ const PersistentPlayer = () => {
   const session = usePlayerSession()
   const [location, navigate] = useLocation()
   const easterEggOverlay = useEasterEggOverlay()
-  const docked = Boolean(session.videoId) && !session.claimed && location !== '/easter-egg' && !easterEggOverlay.open
   const search = useSearch()
+  const watchRoutePending = location === '/watch'
+    && Boolean(session.videoId)
+    && new URLSearchParams(search).get('v') === session.videoId
+    && session.kind !== 'short'
+  const docked = Boolean(session.videoId)
+    && !session.claimed
+    && !watchRoutePending
+    && location !== '/easter-egg'
+    && !easterEggOverlay.open
   const [autoplay, setAutoplay] = useState(() => getSettings().autoplay)
   useEffect(() => subscribeSettings(settings => setAutoplay(settings.autoplay)), [])
   const shortsAutoplay = useSetting('shortsAutoplay')
@@ -940,7 +948,7 @@ const PersistentPlayer = () => {
   const routePlaylistIndex = Number.isInteger(rawRouteIndex) && rawRouteIndex > 0 ? rawRouteIndex - 1 : undefined
   const watchRouteOwnsQuery = Boolean(
     videoId
-    && session.claimed
+    && (session.claimed || watchRoutePending)
     && session.kind !== 'short'
     && routeParams?.get('v') === videoId
     && (routeParams.get('list') ?? undefined) === session.list
@@ -1639,6 +1647,7 @@ const PersistentPlayer = () => {
                   onExitClip={exitClipMode}
                   defaultLoop={isShort ? (!shortsAutoplay || !hasNextShort) : false}
                   docked={docked}
+                  claimed={Boolean(session.claimed)}
                   compact={compact}
                   isShort={isShort}
                   onStepShort={isShort && (docked || inDocumentPip) ? (delta: ShortsWheelStep) => stepShortRef.current(delta) : undefined}

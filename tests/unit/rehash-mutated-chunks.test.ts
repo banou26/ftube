@@ -63,7 +63,7 @@ describe('rehashMutatedChunks', () => {
     })
     const indexHtml = makeAsset(
       'index.html',
-      `<!doctype html><html><head><script type="importmap">${rawMap}</script><script type="module" crossorigin src="/assets/app-IJKL9012.js"></script><script type="application/json" id="lazy-code">["/assets/engine-ABCD1234.js","/assets/frame-EFGH5678.js"]</script></head></html>`,
+      `<!doctype html><html><head><script type="importmap">${rawMap}</script><script type="module" crossorigin src="/assets/app-IJKL9012.js"></script><script type="application/json" id="lazy-code">["/assets/engine-ABCD1234.js","/assets/frame-EFGH5678.js"]</script><script type="application/json" id="route-preload">{"watch":["/assets/engine-ABCD1234.js","/assets/frame-EFGH5678.js"]}</script></head></html>`,
     )
     const otherHtml = makeAsset(
       'other.html',
@@ -124,6 +124,8 @@ describe('rehashMutatedChunks', () => {
     expect(indexHtmlText).toContain('src="/assets/app-IJKL9012.js"')
     const lazyList = JSON.parse(/id="lazy-code">([^<]*)<\/script>/.exec(indexHtmlText)![1]!) as string[]
     expect(lazyList).toEqual([`/${newEngine}`, '/assets/frame-EFGH5678.js'])
+    const routePreload = JSON.parse(/id="route-preload">([^<]*)<\/script>/.exec(indexHtmlText)![1]!) as Record<string, string[]>
+    expect(routePreload).toEqual({ watch: [`/${newEngine}`, '/assets/frame-EFGH5678.js'] })
 
     // A different post-generateBundle mutation hashes to a distinct filename.
     const bundleB: MutableBundle = {

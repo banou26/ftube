@@ -10,7 +10,10 @@ const attachFrame = vi.fn(async (_options: Record<string, unknown>) => ({
 }))
 
 vi.mock('@fkn/lib', () => ({ attachFrame }))
-vi.mock('../../../src/engine/platform', () => ({ startPlatform: async () => ({}) }))
+vi.mock('../../../src/engine/platform', () => ({
+  startPlatform: async () => ({}),
+  waitForBroker: async () => ({ attachFrame }),
+}))
 vi.mock('../../../src/engine/agent-source', () => ({ agentSource: () => 'the agent bundle' }))
 
 const install = (stored: Record<string, string>) => {

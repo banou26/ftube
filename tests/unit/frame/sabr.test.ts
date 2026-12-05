@@ -1866,4 +1866,87 @@ describe('cold-start 403 in-place upgrade', () => {
     expect(requests[1]?.clientAbrState?.playerTimeMs).toBe('3599000')
     clamped.close()
   })
+
+  it('clears activeDelayPromise on upgradeColdMint/recoverFor, subtracts recovery duration from retry backoff, and forwards startTimeMs into mintWithKind', async () => {
+    vi.useFakeTimers()
+    try {
+      const seenStartTimes: Array<number | undefined> = []
+      let warm = false
+      const upgradeColdMint = vi.fn(async () => {
+        warm = true
+        return true
+      })
+      const recoverMint = vi.fn(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1_500))
+      })
+      const source: SabrSource = {
+        ...baseSource(),
+        durationMs: 3_600_000,
+        mint: async () => (warm ? 'WARM' : 'COLD'),
+        mintWithKind: async (options) => {
+          seenStartTimes.push(options?.startTimeMs)
+          return warm ? { token: 'WARM', kind: 'session' } : { token: 'COLD', kind: 'cold' }
+        },
+        upgradeColdMint,
+        recoverMint,
+      }
+
+      const initPayload = Uint8Array.from({ length: 64 }, (_, i) => i + 1)
+      vi.mocked(egressFetch)
+        // 1. Cold token + status 2 + 2000ms server backoff -> upgraded retry runs immediately without 2s delay.
+        .mockResolvedValueOnce(new Response(join([
+          part(UMPPartId.STREAM_PROTECTION_STATUS, StreamProtectionStatus.encode({ status: 2 }).finish()),
+          part(UMPPartId.NEXT_REQUEST_POLICY, NextRequestPolicy.encode({ backoffTimeMs: 2_000 }).finish()),
+        ]), { status: 200 }))
+        .mockResolvedValueOnce(new Response(initPart(1, 398, initPayload), { status: 200 }))
+        // 2. Attested segment retry with status 3 + 2000ms backoff: recoverMint spends 1500ms -> only 500ms remaining sleep.
+        .mockResolvedValueOnce(new Response(join([
+          part(UMPPartId.STREAM_PROTECTION_STATUS, StreamProtectionStatus.encode({ status: 3 }).finish()),
+          part(UMPPartId.NEXT_REQUEST_POLICY, NextRequestPolicy.encode({ backoffTimeMs: 2_000 }).finish()),
+        ]), { status: 200 }))
+        .mockResolvedValueOnce(new Response(mediaPart(2, 398, 60_000, [9, 8]), { status: 200 }))
+
+      const session = createSabrSession(source, 720)
+      const initResult = await session.requestSegment({
+        requestId: 'v-init-nodelay',
+        sessionId: 's',
+        generation: 0,
+        track: 'video',
+        kind: 'init',
+        formatKey: '398:',
+        range: { start: 0, end: 31 },
+        startTimeMs: 0,
+        snapshot,
+      })
+      expect(initResult.end ? 0 : initResult.data.byteLength).toBe(32)
+      expect(upgradeColdMint).toHaveBeenCalledTimes(1)
+
+      let mediaDone = false
+      const mediaPromise = session.requestSegment({
+        requestId: 'v-mid-recover',
+        sessionId: 's',
+        generation: 1,
+        track: 'video',
+        kind: 'media',
+        formatKey: '398:',
+        startTimeMs: 60_000,
+        snapshot,
+      }).then((res) => {
+        mediaDone = true
+        return res
+      })
+
+      await vi.advanceTimersByTimeAsync(1_600)
+      expect(recoverMint).toHaveBeenCalledTimes(1)
+      expect(mediaDone).toBe(false)
+      await vi.advanceTimersByTimeAsync(450)
+      const mediaRes = await mediaPromise
+      expect(mediaDone).toBe(true)
+      expect(mediaRes.end ? [] : [...new Uint8Array(mediaRes.data)]).toEqual([9, 8])
+      expect(seenStartTimes).toEqual([0, 0, 60_000, 60_000])
+      session.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

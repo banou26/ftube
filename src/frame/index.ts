@@ -1,4 +1,4 @@
-import type { FrameApi } from './protocol'
+import type { FrameApi, OpenPlaybackOptions } from './protocol'
 
 import type { YoutubeClient } from '../sources/youtube'
 
@@ -20,6 +20,52 @@ const sessions = new Map<string, PlaybackEntry>()
 let sessionId = 0
 
 const LIVE_REFRESH_WAIT_MS = 2_000
+const SPECULATIVE_PREWARM_TTL_MS = 4_000
+
+type OpenedPlayback = Awaited<ReturnType<typeof openPlaybackEntry>>
+
+type SpeculativePrewarm = {
+  videoId: string
+  playerParams?: string
+  maxHeight?: number
+  stableVolume: boolean
+  pinnedHeight?: number
+  claimed: boolean
+  timer: ReturnType<typeof setTimeout>
+  promise: Promise<OpenedPlayback | undefined>
+}
+
+let speculativePrewarm: SpeculativePrewarm | undefined
+let engineEpoch = 0
+
+const normalizePlaybackOptions = (options?: boolean | OpenPlaybackOptions): OpenPlaybackOptions =>
+  typeof options === 'boolean' ? { preview: options } : (options ?? {})
+
+const clearSpeculativePrewarm = (closeEntry = true) => {
+  const slot = speculativePrewarm
+  if (!slot) return
+  speculativePrewarm = undefined
+  clearTimeout(slot.timer)
+  if (closeEntry && !slot.claimed) {
+    void slot.promise.then((opened) => {
+      if (opened && !slot.claimed) closePlaybackEntry(opened.entry)
+    }).catch(() => {})
+  }
+}
+
+const speculativeHeightMatches = (
+  slot: SpeculativePrewarm,
+  maxHeight: number | undefined,
+  pinnedHeight: number | undefined,
+) => (
+  pinnedHeight !== undefined
+    ? slot.pinnedHeight === pinnedHeight && slot.maxHeight === maxHeight
+    : slot.pinnedHeight === undefined
+      && (slot.maxHeight === undefined
+        || maxHeight === undefined
+        || slot.maxHeight === maxHeight
+        || (maxHeight >= 720 && slot.maxHeight === 720))
+)
 
 // watch-page caption addresses are marked `exp=xpe` and answer 200 with an empty body; ANDROID_VR's serve real json3
 const cueSourcesFor = async (entry: PlaybackEntry) => {
@@ -73,7 +119,75 @@ const buildApi = (): FrameApi => {
   return {
     ...sourceApi,
     resetIdentity,
-    prefetchPlayback: async (videoId, playerParams) => {
+    prefetchPlayback: async (videoId, playerParams, options) => {
+      if (options?.prewarmSession) {
+        const maxHeight = options.prewarmSession.maxHeight
+        const stableVolume = Boolean(options.prewarmSession.stableVolume)
+        const pinnedHeight = options.prewarmSession.pinnedHeight
+        if (
+          speculativePrewarm
+          && !speculativePrewarm.claimed
+          && speculativePrewarm.videoId === videoId
+          && speculativePrewarm.playerParams === playerParams
+          && speculativePrewarm.maxHeight === maxHeight
+          && speculativePrewarm.stableVolume === stableVolume
+          && speculativePrewarm.pinnedHeight === pinnedHeight
+        ) {
+          return
+        }
+        clearSpeculativePrewarm(true)
+        const slot: SpeculativePrewarm = {
+          videoId,
+          playerParams,
+          maxHeight,
+          stableVolume,
+          pinnedHeight,
+          claimed: false,
+          timer: undefined as unknown as ReturnType<typeof setTimeout>,
+          promise: Promise.resolve(undefined),
+        }
+        slot.timer = setTimeout(() => {
+          if (speculativePrewarm === slot && !slot.claimed) clearSpeculativePrewarm(true)
+        }, SPECULATIVE_PREWARM_TTL_MS)
+        ;(slot.timer as { unref?: () => void }).unref?.()
+        speculativePrewarm = slot
+        slot.promise = openPlaybackEntry(videoId, maxHeight, playerParams, stableVolume, {
+          prewarm: true,
+          speculative: true,
+          ...(pinnedHeight !== undefined ? { pinnedHeight } : {}),
+        }).then(
+          (opened) => {
+            if (speculativePrewarm !== slot) {
+              if (!slot.claimed) closePlaybackEntry(opened.entry)
+              return slot.claimed ? opened : undefined
+            }
+            if (opened.source.isLive && !slot.claimed) {
+              closePlaybackEntry(opened.entry)
+              clearSpeculativePrewarm(false)
+              return undefined
+            }
+            return opened
+          },
+          () => {
+            if (speculativePrewarm === slot && !slot.claimed) clearSpeculativePrewarm(false)
+            return undefined
+          },
+        )
+        void slot.promise.catch(() => {})
+        return
+      }
+      if (
+        speculativePrewarm
+        && !speculativePrewarm.claimed
+        && speculativePrewarm.videoId === videoId
+        && speculativePrewarm.playerParams === playerParams
+      ) {
+        return
+      }
+      if (options?.fastOnly) {
+        void prefetchInitialPlayerResponse(videoId, playerParams, false, { fastOnly: true }).catch(() => {})
+        return
+      }
       void prefetchInitialPlayerResponse(videoId, playerParams).catch(() => {})
     },
     warmPlayback: async () => {
@@ -81,14 +195,48 @@ const buildApi = (): FrameApi => {
     },
     openPlayback: async (videoId, maxHeight, playerParams, stableVolume, options) => {
       const id = `playback:${++sessionId}`
-      const { source, entry } = options !== undefined
+      const openEpoch = engineEpoch
+      const normalized = normalizePlaybackOptions(options)
+      const stable = Boolean(stableVolume)
+      let opened: OpenedPlayback | undefined
+      const canClaimSpeculative = !normalized.preview
+        && !normalized.cover
+        && normalized.prewarm !== false
+        && !(normalized.startTimeMs && normalized.startTimeMs > 0)
+        && speculativePrewarm
+        && !speculativePrewarm.claimed
+        && speculativePrewarm.videoId === videoId
+        && speculativePrewarm.playerParams === playerParams
+        && speculativePrewarm.stableVolume === stable
+        && speculativeHeightMatches(speculativePrewarm, maxHeight, normalized.pinnedHeight)
+      if (canClaimSpeculative && speculativePrewarm) {
+        const slot = speculativePrewarm
+        slot.claimed = true
+        speculativePrewarm = undefined
+        clearTimeout(slot.timer)
+        const claimed = await slot.promise
+        if (claimed && !claimed.entry.closed) {
+          if (!claimed.source.isLive || maxHeight === undefined || claimed.entry.maxHeight === maxHeight) {
+            opened = claimed
+            opened.entry.registerPlayback?.()
+            opened.entry.registerPlayback = undefined
+          } else {
+            closePlaybackEntry(claimed.entry)
+          }
+        }
+      } else if (!normalized.preview) {
+        clearSpeculativePrewarm(true)
+      }
+      const { source, entry } = opened ?? (options !== undefined
         ? await openPlaybackEntry(videoId, maxHeight, playerParams, stableVolume, options)
-        : await openPlaybackEntry(videoId, maxHeight, playerParams, stableVolume)
+        : await openPlaybackEntry(videoId, maxHeight, playerParams, stableVolume))
       let manifest: string
       try {
+        if (engineEpoch !== openEpoch) throw new Error('youtube: engine sessions closed')
         manifest = source.isLive
           ? await openLiveManifest(entry.player, { sessionId: id, videoId, manifestFor: () => liveManifestFor(entry) })
           : entry.player.manifest
+        if (engineEpoch !== openEpoch) throw new Error('youtube: engine sessions closed')
       } catch (error) {
         closePlaybackEntry(entry)
         throw error
@@ -218,6 +366,8 @@ const logFailure = (method: string, error: unknown) => {
 
 /** Cancels active playback and download sessions when resetting the in-process engine. */
 export const closeEngineSessions = () => {
+  engineEpoch += 1
+  clearSpeculativePrewarm(true)
   for (const entry of sessions.values()) closePlaybackEntry(entry)
   sessions.clear()
   cancelAllDownloadSessions()

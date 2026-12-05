@@ -18,10 +18,12 @@ import { armEarlyPlayerPrefetch, armEarlyWatchPrefetch } from './engine/platform
 import { cleanUpScramjet } from './engine/scramjet-cleanup'
 import { readSignedIn } from './engine/signed-in'
 import { stepEnabled } from './engine/step-flag'
-import { safeDecode } from './components/format'
+import { parseStartSeconds, safeDecode } from './components/format'
 import { cardParamsIn } from './player/card-params'
+import { parseClipParams } from './player/clips'
 import { isEmbedPath, parseEmbedRoute } from './player/embed-params'
 import { prefetchPlayback, warmShaka } from './player/prefetch'
+import { openPlayer } from './player/session'
 import { applyTheme, getSettings, watchDeviceTheme } from './settings'
 import { setSource } from './sources/runtime'
 import { bindUndoShortcut } from './undo'
@@ -381,6 +383,22 @@ const registerAppShellWorker = () => {
 
 if (!bootEmbed && !isPlayerBootRoute) {
   runGroupSync()
+}
+
+if (bootPath === '/watch') {
+  const params = new URLSearchParams(location.search)
+  const v = params.get('v') ?? ''
+  if (v !== '') {
+    const indexParam = Number(params.get('index'))
+    openPlayer({
+      videoId: v,
+      startAt: parseStartSeconds(params.get('t')),
+      clip: parseClipParams(location.search),
+      list: params.get('list') ?? undefined,
+      index: Number.isInteger(indexParam) && indexParam > 0 ? indexParam - 1 : undefined,
+      playerParams: cardParamsIn(history.state),
+    })
+  }
 }
 
 render(

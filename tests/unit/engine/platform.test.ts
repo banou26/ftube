@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 
 import { carriesIdentity, isOpaqueRedirect, mayHonourManualRedirect, mayRetryOnBackgroundStop } from '../../../src/engine/platform'
 
@@ -82,5 +82,57 @@ describe('retrying extension fetch after an idle service-worker stop', () => {
     expect(mayRetryOnBackgroundStop('http://rr1---sn-test.googlevideo.com/videoplayback?rn=1', 'POST')).toBe(false)
     expect(mayRetryOnBackgroundStop('https://www.youtube.com/youtubei/v1/like/like', 'POST')).toBe(false)
     expect(mayRetryOnBackgroundStop('not a url', 'POST')).toBe(false)
+  })
+})
+
+describe('waitForBroker', () => {
+  it('resolves @fkn/lib once the broker iframe loads without waiting on extension exposure or relayWorker', async () => {
+    vi.resetModules()
+    const loadHandlers = new Set<() => void>()
+    const appended: unknown[] = []
+    const iframe = {
+      src: '',
+      addEventListener: (type: string, cb: () => void) => {
+        if (type === 'load') loadHandlers.add(cb)
+      },
+    }
+    const relayWorker = vi.fn(async () => {})
+    const setMissingExtensionHandler = vi.fn()
+    const attachFrame = vi.fn()
+
+    vi.stubGlobal('window', { parent: undefined, addEventListener: () => {} })
+    vi.stubGlobal('document', {
+      querySelector: () => null,
+      createElement: () => iframe,
+      body: { appendChild: (el: unknown) => appended.push(el) },
+    })
+    vi.doMock('@fkn/lib', () => ({
+      attachFrame,
+      isExtensionExposed: () => false,
+      relayWorker,
+      setMissingExtensionHandler,
+    }))
+
+    try {
+      const { waitForBroker } = await import('../../../src/engine/platform')
+      let resolved = false
+      const pending = waitForBroker().then((lib) => {
+        resolved = true
+        return lib
+      })
+      await Promise.resolve()
+      expect(appended).toEqual([iframe])
+      expect(resolved).toBe(false)
+
+      for (const cb of loadHandlers) cb()
+      const lib = await pending
+      expect(resolved).toBe(true)
+      expect(lib.attachFrame).toBe(attachFrame)
+      expect(setMissingExtensionHandler).toHaveBeenCalledWith(null)
+      expect(relayWorker).not.toHaveBeenCalled()
+    } finally {
+      vi.doUnmock('@fkn/lib')
+      vi.unstubAllGlobals()
+    }
   })
 })

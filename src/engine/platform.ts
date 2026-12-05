@@ -23,13 +23,17 @@ const mountBroker = () => {
   const element = document.createElement('iframe')
   element.src = BROKER_URL
   const loaded = new Promise<void>((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error('yt-client: FKN broker load timed out')), BROKER_TIMEOUT_MS)
+    const timeout = setTimeout(() => {
+      element.remove?.()
+      reject(new Error('yt-client: FKN broker load timed out'))
+    }, BROKER_TIMEOUT_MS)
     element.addEventListener('load', () => {
       clearTimeout(timeout)
       resolve()
     }, { once: true })
     element.addEventListener('error', () => {
       clearTimeout(timeout)
+      element.remove?.()
       reject(new Error('yt-client: FKN broker failed to load'))
     }, { once: true })
   })
@@ -101,6 +105,23 @@ export const releaseWhenOver = (response: TransportResponse | null, release: () 
 }
 
 let fknLib: typeof import('@fkn/lib') | undefined
+let brokerMountedPromise: Promise<void> | undefined
+let fknLibPromise: Promise<typeof import('@fkn/lib')> | undefined
+
+const ensureBrokerMounted = () => (brokerMountedPromise ??= mountBroker().catch((error: unknown) => {
+  brokerMountedPromise = undefined
+  throw error
+}))
+
+const ensureFknLib = () => (fknLibPromise ??= import('@fkn/lib').then((module) => {
+  fknLib = module
+  // the automatic install prompt is the one way the extension surface can pull the broker in, and a missing extension is the ORDINARY case here
+  module.setMissingExtensionHandler(null)
+  return module
+}).catch((error: unknown) => {
+  fknLibPromise = undefined
+  throw error
+}))
 
 const EXPOSURE_EVENT = 'FKN_WEB_EXTENSION_MAIN_WORLD_CONTENT_SCRIPT_ENABLED_EVENT_KEY'
 const EARLY_WATCH_TTL_MS = 15_000
@@ -276,12 +297,10 @@ const create = async () => {
   }
   window.addEventListener('pagehide', onPageHide)
 
-  const brokerLoaded = mountBroker()
+  const brokerLoaded = ensureBrokerMounted()
   // Attach early rejection handler while @fkn/lib is still importing so an eager broker failure never goes unhandled.
   void brokerLoaded.catch(() => {})
-  const lib = await import('@fkn/lib').then((module) => (fknLib = module))
-  // the automatic install prompt is the one way the extension surface can pull the broker in, and a missing extension is the ORDINARY case here
-  lib.setMissingExtensionHandler(null)
+  const lib = await ensureFknLib()
 
   const ensureWorker = () => {
     if (worker) return worker
@@ -551,6 +570,14 @@ export const startPlatform = () => (platform ??= create().catch((error: unknown)
   platform = undefined
   throw error
 }))
+
+/** Resolves `@fkn/lib` once the FKN broker frame is loaded, without waiting on extension exposure or relay worker setup. */
+export const waitForBroker = async () => {
+  const brokerLoaded = ensureBrokerMounted()
+  void brokerLoaded.catch(() => {})
+  const [lib] = await Promise.all([ensureFknLib(), brokerLoaded])
+  return lib
+}
 
 /**
  * Asks the platform to show its extension install prompt, and answers whether

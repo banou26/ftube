@@ -1,6 +1,6 @@
 import type { AgentCancel, AgentControl, AgentRequest, AgentResponse, EngineReport } from './agent-protocol'
 
-import { startPlatform } from './platform'
+import { startPlatform, waitForBroker } from './platform'
 import { readSignedIn } from './signed-in'
 import { AGENT_INSTALL, AGENT_PAGE_ORIGIN, AGENT_PAGE_URL, DIRECT_STATES, ENGINES, MINT_KINDS } from './agent-protocol'
 
@@ -268,9 +268,8 @@ export const mountHiddenFrame = () => {
 }
 
 const attachEnginePage = async (signedIn: boolean, onClose: () => void) => {
-  await startPlatform()
-  // the platform mounted the broker before its own import of the lib, so this import adds no second one
-  const { attachFrame } = await import('@fkn/lib')
+  void startPlatform().catch(() => {})
+  const { attachFrame } = await waitForBroker()
   const iframe = mountHiddenFrame()
   try {
     const frame = await attachFrame({

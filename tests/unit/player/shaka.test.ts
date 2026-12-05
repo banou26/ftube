@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import type { FrameApi } from '../../../src/frame/protocol'
 import { STREAM_REFUSED } from '../../../src/frame/protocol'
-import { PLAY_START_TIMEOUT_MS, POOLED_PLAYER_TAKE_TIMEOUT_MS, startShakaPlayback } from '../../../src/player/shaka'
+import { PLAY_START_TIMEOUT_MS, POOLED_PLAYER_TAKE_TIMEOUT_MS, startShakaPlayback, warmShakaRuntime } from '../../../src/player/shaka'
 
 // Shaka as startShakaPlayback reaches it: a player that loads anything and reports errors as events
 const fake = vi.hoisted(() => {
@@ -1475,6 +1475,18 @@ describe('pooled Shaka players', () => {
     expect(second.player).toBe(first.player)
     expect(second.player.destroyed).toBe(false)
     await second.controller.destroy()
+  })
+
+  it('pre-constructs one pooled player in warmShakaRuntime() and reuses it on the first load', async () => {
+    const countBefore = fake.players.length
+    warmShakaRuntime()
+    expect(fake.players).toHaveLength(countBefore + 1)
+    const prewarmed = fake.players.at(-1)!
+    expect(detachSpy).not.toHaveBeenCalled()
+
+    const first = await start({})
+    expect(first.player).toBe(prewarmed)
+    await first.controller.destroy()
   })
 
   it('destroys instead of pooling when the stream is refused, load fails, or playback is a preview', async () => {

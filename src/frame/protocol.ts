@@ -22,6 +22,9 @@ export const STREAM_REFUSED = 'youtube: stream refused'
 /** The message a segment request fails with when the app aborted it, or a later seek outdated it before it ran. */
 export const SEGMENT_CANCELLED = 'youtube: segment request cancelled'
 
+/** Cold unattested PoTokens are refused past YouTube's 60 s preview boundary, so starts or seeks past 50 s wait for BotGuard. */
+export const COLD_START_MAX_MS = 50_000
+
 /**
  * What youtube.com shows in place of the player when upstream refuses a video, in its own words: the title and the
  * line under it, the channel's avatar over the video's thumbnail for a members-only video, and whether it offers
@@ -149,6 +152,20 @@ export type OpenPlaybackOptions = {
   cover?: { width: number, height: number }
   /** Exact height pinned by user settings so playback opens directly on it without a post-load switch. */
   pinnedHeight?: number
+  /** Delays YouTube history playback registration until a speculative prewarm is actually claimed by `openPlayback`. */
+  speculative?: boolean
+}
+
+/** Optional intent controls for `prefetchPlayback`. */
+export type PrefetchPlaybackOptions = {
+  /** Only use cached fast `/player`; skip if no cached player hint is present instead of fetching 2 MB `/watch`. */
+  fastOnly?: boolean
+  /** Speculatively open and prewarm a VOD SABR session ahead of click without registering watch history yet. */
+  prewarmSession?: {
+    maxHeight?: number
+    stableVolume?: boolean
+    pinnedHeight?: number
+  }
 }
 
 /** Selectable MP4 video or M4A/WebM audio stream entry returned by `downloadFormats`. */
@@ -207,7 +224,7 @@ export type DownloadPollResult = {
 }
 
 export type FrameApi = SourceApi & {
-  prefetchPlayback(videoId: string, playerParams?: string): Promise<void>
+  prefetchPlayback(videoId: string, playerParams?: string, options?: PrefetchPlaybackOptions): Promise<void>
   warmPlayback(): Promise<void>
   /**
    * Opens a playback of the video; a card's hover preview, or a click on the card, passes its inline playback params

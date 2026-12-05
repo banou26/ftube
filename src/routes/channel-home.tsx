@@ -399,9 +399,9 @@ const FeaturedVideo = ({ featured }: { featured: Featured }) => {
   const meta = formatMeta(featured.viewCount, featured.publishedText)
   const duration = formatDuration(featured.durationSeconds)
   const hoverPreview = useSetting('hoverPreview')
-  const prefetch = usePrefetchOnIntent(featured.id)
   const [hovered, setHovered] = useState(false)
   const playerParams = featured.isUpcoming !== true ? featured.inlinePlayerParams ?? undefined : undefined
+  const prefetch = usePrefetchOnIntent(featured.id, playerParams)
   const willHoverPreview = Boolean(playerParams) && hoverPreview
   const preview = usePreviewActivation({ canPreview: Boolean(playerParams), hovered, hoverEnabled: hoverPreview })
   const state = cardState(playerParams)
@@ -419,7 +419,7 @@ const FeaturedVideo = ({ featured }: { featured: Featured }) => {
           if (!willHoverPreview) prefetch.onPointerLeave()
           setHovered(false)
         }}
-        onPointerDown={willHoverPreview ? undefined : prefetch.onPointerDown}
+        onPointerDown={prefetch.onPointerDown}
       >
         <Link href={watchHref} state={state} className='featured-thumb' tabIndex={-1} aria-hidden='true'>
           {featured.thumbnail
@@ -452,7 +452,7 @@ const FeaturedVideo = ({ featured }: { featured: Featured }) => {
             state={state}
             onPointerEnter={willHoverPreview ? undefined : prefetch.onPointerEnter}
             onPointerLeave={willHoverPreview ? undefined : prefetch.onPointerLeave}
-            onPointerDown={willHoverPreview ? undefined : prefetch.onPointerDown}
+            onPointerDown={prefetch.onPointerDown}
           >
             {featured.title}
           </Link>
@@ -470,7 +470,7 @@ const FeaturedVideo = ({ featured }: { featured: Featured }) => {
                 className='featured-more'
                 onPointerEnter={willHoverPreview ? undefined : prefetch.onPointerEnter}
                 onPointerLeave={willHoverPreview ? undefined : prefetch.onPointerLeave}
-                onPointerDown={willHoverPreview ? undefined : prefetch.onPointerDown}
+                onPointerDown={prefetch.onPointerDown}
               >
                 READ MORE
               </Link>

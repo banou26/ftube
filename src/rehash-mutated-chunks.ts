@@ -131,6 +131,18 @@ const rewriteHtmlAsset = (html: string, renames: ReadonlyMap<string, string>): s
         return `<script${attrs}>${JSON.stringify(updated)}</script>`
       }
     }
+    if (/(?:^|\s)id\s*=\s*(?:"route-preload"|'route-preload'|route-preload(?=\s|$))/i.test(attrs)) {
+      const mapping = JSON.parse(body) as unknown
+      if (mapping && typeof mapping === 'object' && !Array.isArray(mapping)) {
+        const updated: Record<string, unknown> = {}
+        for (const [route, value] of Object.entries(mapping as Record<string, unknown>)) {
+          updated[route] = Array.isArray(value)
+            ? value.map(item => (typeof item === 'string' ? rewritePublicPath(item, renames) : item))
+            : value
+        }
+        return `<script${attrs}>${JSON.stringify(updated)}</script>`
+      }
+    }
     return full
   })
 

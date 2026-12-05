@@ -7,6 +7,8 @@ const state = vi.hoisted(() => ({
   extExposed: true,
   hasLiveSession: false,
   playerCreates: [] as string[],
+  baseJsBody: undefined as string | undefined,
+  baseJsFetchBarrier: undefined as (() => Promise<void>) | undefined,
   fromCacheCalls: [] as string[],
   cachedPlayer: undefined as { player_id: string, signature_timestamp: number, decipher: (url: string) => Promise<string> } | null | undefined,
   egressCalls: [] as { url: string, init: RequestInit }[],
@@ -69,8 +71,12 @@ vi.mock('youtubei.js/web', async (importOriginal) => {
       }),
     },
     Player: {
-      create: async (_cache: unknown, _fetch: unknown, _token: unknown, id: string) => {
+      create: async (_cache: unknown, fetchFn: ((input: string) => Promise<Response>) | undefined, _token: unknown, id: string) => {
         state.playerCreates.push(id)
+        if (state.baseJsBody !== undefined && typeof fetchFn === 'function') {
+          await fetchFn(`https://www.youtube.com/s/player/${id}/player_es6_tcl.vflset/en_US/base.js`)
+        }
+        if (state.baseJsFetchBarrier) await state.baseJsFetchBarrier()
         return makePlayer(id)
       },
       fromCache: async (_cache: unknown, id: string) => {
@@ -184,6 +190,8 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     state.extExposed = true
     state.hasLiveSession = false
     state.playerCreates = []
+    state.baseJsBody = undefined
+    state.baseJsFetchBarrier = undefined
     state.fromCacheCalls = []
     state.cachedPlayer = undefined
     state.egressCalls = []
@@ -320,10 +328,10 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
   it('falls back to /watch when Player.fromCache misses, /player errors or refuses, clearLastPlayer runs, or forceWatchPage is set', async () => {
     state.extExposed = false
     writeLastPlayer(PLAYER_ID, 20788, true)
-    const { getSabrSource } = await import('../../../src/frame/innertube')
 
     // 1. IndexedDB cache miss clears LAST_PLAYER_KEY and falls back to /watch.
     state.cachedPlayer = null
+    const { getSabrSource } = await import('../../../src/frame/innertube')
     state.fetchResponder = () => new Response(okWatchHtml(VIDEO, false))
     await getSabrSource(VIDEO)
     expect(state.fetchCalls.filter((c) => c.url.includes('/watch'))).toHaveLength(1)
@@ -642,5 +650,125 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     await getSabrSource(VIDEO)
     expect(state.egressCalls.filter((c) => c.url === PLAYER_ENDPOINT)).toHaveLength(0)
     expect(state.fetchCalls.filter((c) => c.url.includes(`/watch?v=${VIDEO}`))).toHaveLength(1)
+  })
+
+  it('starts STS-matched /player from base.js regex before Player.create finishes, reuses fastOnly hover cache, defers registration when requested, and blocks cold mint past 50s', async () => {
+    const { mintPoToken } = await import('../../../src/frame/botguard')
+    vi.mocked(mintPoToken).mockClear()
+
+    // 1. Parallel STS /player dispatch from base.js before Player.create resolves.
+    let finishPlayerCreate!: () => void
+    const events: string[] = []
+    state.extExposed = false
+    state.baseJsBody = 'var cfg={signatureTimestamp:20788};'
+    state.baseJsFetchBarrier = () => new Promise<void>((resolve) => {
+      finishPlayerCreate = () => {
+        events.push('player-resolved')
+        resolve()
+      }
+    })
+    state.egressResponder = (url, init) => {
+      if (url === PLAYER_ENDPOINT) {
+        const rawBody = typeof init?.body === 'string'
+          ? init.body
+          : new TextDecoder().decode(init?.body as ArrayBuffer)
+        const body = JSON.parse(rawBody || '{}') as { playbackContext?: { contentPlaybackContext?: { signatureTimestamp?: number } } }
+        events.push(`player:${body.playbackContext?.contentPlaybackContext?.signatureTimestamp}`)
+        setTimeout(() => finishPlayerCreate(), 0)
+        return new Response(JSON.stringify(okPlayerPayload(VIDEO)), { status: 200 })
+      }
+      return new Response(null)
+    }
+    state.fetchResponder = (url) => {
+      if (url.includes('/watch')) {
+        return new Response(okWatchHtml(VIDEO, {
+          playerJsUrl: `\\/s\\/player\\/${PLAYER_ID}\\/player_es6_tcl.vflset\\/en_US\\/base.js`,
+          sts: 20788,
+        }))
+      }
+      if (url.includes('/base.js')) {
+        return new Response(state.baseJsBody, { status: 200 })
+      }
+      return new Response(null)
+    }
+
+    const { getSabrSource, prefetchInitialPlayerResponse, resetInnertubeState } = await import('../../../src/frame/innertube')
+    resetInnertubeState()
+    await getSabrSource(VIDEO, undefined, false, undefined, true)
+    expect(events).toEqual(['player:20788', 'player-resolved'])
+
+    // Wrong tentative regex STS does not win early before Player.create confirms signature_timestamp.
+    resetInnertubeState()
+    state.baseJsBody = 'var cfg={signatureTimestamp:20799};'
+    let finishMismatchCreate!: () => void
+    state.baseJsFetchBarrier = () => new Promise<void>((resolve) => {
+      finishMismatchCreate = resolve
+    })
+    state.egressResponder = (url, init) => {
+      if (url === PLAYER_ENDPOINT) {
+        const rawBody = typeof init?.body === 'string'
+          ? init.body
+          : new TextDecoder().decode(init?.body as ArrayBuffer)
+        const body = JSON.parse(rawBody || '{}') as { playbackContext?: { contentPlaybackContext?: { signatureTimestamp?: number } } }
+        const sts = body.playbackContext?.contentPlaybackContext?.signatureTimestamp
+        if (sts === 20799) setTimeout(() => finishMismatchCreate(), 0)
+        return new Response(JSON.stringify({
+          ...okPlayerPayload(VIDEO),
+          streamingData: {
+            serverAbrStreamingUrl: `https://rr1.googlevideo.com/videoplayback?v=${VIDEO}&sts=${sts}`,
+            adaptiveFormats: okPlayerPayload(VIDEO).streamingData.adaptiveFormats,
+          },
+        }), { status: 200 })
+      }
+      return new Response(null)
+    }
+    const verifiedSource = await getSabrSource(VIDEO, undefined, false, undefined, true)
+    expect(verifiedSource.streamingUrl).toContain('sts=20788')
+
+    // 2. fastOnly returns undefined with no hint, and reuses fastResponseCache when hint exists.
+    clearLastPlayer()
+    resetInnertubeState()
+    state.baseJsBody = undefined
+    state.baseJsFetchBarrier = undefined
+    state.fetchResponder = () => new Response(null)
+    state.egressResponder = undefined
+    state.egressCalls.length = 0
+    state.fetchCalls.length = 0
+    expect(await prefetchInitialPlayerResponse(SECOND_VIDEO, 'params-hover', false, { fastOnly: true })).toBeUndefined()
+    expect(state.egressCalls).toHaveLength(0)
+
+    state.extExposed = true
+    writeLastPlayer(PLAYER_ID, 20788, true)
+    state.fetchResponder = (url) => url === PLAYER_ENDPOINT
+      ? new Response(JSON.stringify({
+          ...okPlayerPayload(SECOND_VIDEO),
+          playbackTracking: {
+            videostatsPlaybackUrl: { baseUrl: 'https://s.youtube.com/api/stats/playback' },
+            videostatsWatchtimeUrl: { baseUrl: 'https://s.youtube.com/api/stats/watchtime' },
+          },
+        }), { status: 200 })
+      : new Response(null)
+    await wireDirectRealmFetch()
+    const fastHit = await prefetchInitialPlayerResponse(SECOND_VIDEO, 'params-hover', false, { fastOnly: true })
+    expect(fastHit).toBeDefined()
+    expect(state.fetchCalls.filter((c) => c.url === PLAYER_ENDPOINT)).toHaveLength(1)
+
+    const deferredSource = await getSabrSource(SECOND_VIDEO, 'params-hover', false, undefined, false, true)
+    expect(state.fetchCalls.filter((c) => c.url === PLAYER_ENDPOINT)).toHaveLength(1)
+    expect(state.fetchCalls.filter((c) => c.url.includes('/api/stats/playback'))).toHaveLength(0)
+
+    // 3. deferred registration fires exactly once when triggered explicitly.
+    deferredSource.registerPlayback?.()
+    deferredSource.registerPlayback?.()
+    await vi.waitFor(() => {
+      expect(state.fetchCalls.filter((c) => c.url.includes('/api/stats/playback'))).toHaveLength(1)
+    })
+
+    // 4. mintWithKind disables allowColdStart when startTimeMs exceeds COLD_START_MAX_MS.
+    deferredSource.enableColdStart?.()
+    await deferredSource.mintWithKind?.({ startTimeMs: 60_000 })
+    expect(vi.mocked(mintPoToken).mock.calls.at(-1)?.[1]?.allowColdStart).toBe(false)
+    await deferredSource.mintWithKind?.({ startTimeMs: 0 })
+    expect(vi.mocked(mintPoToken).mock.calls.at(-1)?.[1]?.allowColdStart).toBe(true)
   })
 })

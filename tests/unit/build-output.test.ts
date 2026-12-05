@@ -147,6 +147,17 @@ describe('the app page lists the code it can import later, for src/warm-code.ts'
     for (const deferred of ['comments', 'download-dialog', 'party-chat']) {
       expect(atStart.filter(href => new RegExp(`^/assets/${deferred}-[\\w-]{8}\\.js$`).test(href!))).toEqual([])
     }
+    const routePreload = JSON.parse(/<script type="application\/json" id="route-preload">([^<]*)<\/script>/.exec(page)?.[1] ?? '{}') as Record<string, string[]>
+    for (const route of ['watch', 'shorts', 'embed']) {
+      expect(Array.isArray(routePreload[route])).toBe(true)
+      expect(routePreload[route]!.length).toBeGreaterThan(0)
+      expect(routePreload[route]!.filter(href => !files.has(href.slice(1)))).toEqual([])
+    }
+    expect(routePreload.watch).toContainEqual(expect.stringMatching(/^\/assets\/watch-[\w-]{8}\.js$/))
+    expect(routePreload.watch).toContainEqual(expect.stringMatching(/^\/assets\/shaka-[\w-]{8}\.js$/))
+    const libAsset = [...files.keys()].find(name => /^assets\/lib-[\w-]{8}\.js$/.test(name))
+    if (libAsset) expect(atStart).toContain(`/${libAsset}`)
+    expect(page).toContain('<link rel="preconnect" href="https://www.youtube.com" crossorigin')
   })
 })
 

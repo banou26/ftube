@@ -122,27 +122,37 @@ const takePooledPlayer = async (): Promise<shaka.Player> => {
   return settled ? parked.player : new shaka.Player()
 }
 
-const parkPooledPlayer = async (candidate: shaka.Player) => {
+const createPooledEntry = (candidate: shaka.Player, ready: Promise<boolean>): PooledPlayer => {
   bindPageHidePoolCleanup()
-  if (pooledPlayer) {
-    await candidate.destroy().catch(() => {})
-    return
-  }
-  const timer = setTimeout(() => {
-    if (pooledPlayer === entry) clearPooledPlayer(true)
-  }, POOLED_PLAYER_TTL_MS)
-  ;(timer as { unref?: () => void }).unref?.()
   let retired = false
-  const destroyOnce = () => {
+  const destroy = () => {
     if (retired) return
     retired = true
     void candidate.destroy().catch(() => {})
   }
-  const entry: PooledPlayer = { player: candidate, ready: Promise.resolve(false), timer, taken: false, destroy: destroyOnce }
+  const entry: PooledPlayer = {
+    player: candidate,
+    ready,
+    timer: setTimeout(() => {
+      if (pooledPlayer === entry) clearPooledPlayer(true)
+    }, POOLED_PLAYER_TTL_MS),
+    taken: false,
+    destroy,
+  }
+  ;(entry.timer as { unref?: () => void }).unref?.()
+  return entry
+}
+
+const parkPooledPlayer = async (candidate: shaka.Player) => {
+  if (pooledPlayer) {
+    await candidate.destroy().catch(() => {})
+    return
+  }
+  const entry = createPooledEntry(candidate, Promise.resolve(false))
   const ready = candidate.detach()
     .then(() => {
       if (entry.taken) {
-        destroyOnce()
+        entry.destroy()
         return false
       }
       candidate.resetConfiguration()
@@ -151,9 +161,9 @@ const parkPooledPlayer = async (candidate: shaka.Player) => {
     .catch(() => {
       if (pooledPlayer === entry) {
         pooledPlayer = undefined
-        clearTimeout(timer)
+        clearTimeout(entry.timer)
       }
-      destroyOnce()
+      entry.destroy()
       return false
     })
   entry.ready = ready
@@ -406,6 +416,17 @@ const installScheme = () => {
       }
     })
   }, shaka.net.NetworkingEngine.PluginPriority.PREFERRED, false)
+}
+
+/** Installs the custom `sabr:` scheme and pre-constructs one pooled `shaka.Player` on chunk warm. */
+export const warmShakaRuntime = () => {
+  installScheme()
+  if (pooledPlayer || typeof window === 'undefined') return
+  if (typeof shaka.Player.isBrowserSupported === 'function' && !shaka.Player.isBrowserSupported()) return
+  try {
+    const candidate = new shaka.Player()
+    pooledPlayer = createPooledEntry(candidate, Promise.resolve(true))
+  } catch {}
 }
 
 // Shaka's StreamUtils.meetsRestrictions swaps width and height whenever height > width (comparing minHeight/maxHeight

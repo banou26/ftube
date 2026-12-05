@@ -12,6 +12,44 @@ import { rehashMutatedChunks, type MutableBundle } from './src/rehash-mutated-ch
 
 const fromRoot = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 
+type InspectableChunk = {
+  type: 'chunk'
+  fileName: string
+  facadeModuleId: string | null
+  imports: readonly string[]
+  dynamicImports: readonly string[]
+  modules?: Readonly<Record<string, unknown>>
+}
+
+type InspectableBundle = Readonly<Record<string, { type: string } | InspectableChunk>>
+
+const chunkEntries = (bundle: InspectableBundle): InspectableChunk[] =>
+  Object.values(bundle).filter((entry): entry is InspectableChunk => entry.type === 'chunk')
+
+const findEngineRoots = (bundle: InspectableBundle): string[] => {
+  const chunks = chunkEntries(bundle)
+  const localChunk = chunks.find((entry) => entry.facadeModuleId?.endsWith('/__yt_engine__/local.ts'))
+  if (!localChunk) return []
+  const libChunks = chunks.filter(
+    (entry) => entry.facadeModuleId?.endsWith('/@fkn/lib/index.js')
+      || (entry.modules && Object.keys(entry.modules).some((id) => id.endsWith('/@fkn/lib/index.js'))),
+  )
+  return [...new Set([localChunk.fileName, ...localChunk.dynamicImports, ...libChunks.map((entry) => entry.fileName)])]
+}
+
+const collectStaticImports = (bundle: InspectableBundle, roots: readonly string[]): Set<string> => {
+  const out = new Set<string>()
+  const visit = (file: string) => {
+    if (out.has(file)) return
+    const entry = bundle[file]
+    if (!entry || entry.type !== 'chunk' || !('imports' in entry)) return
+    out.add(file)
+    for (const dep of entry.imports) visit(dep)
+  }
+  for (const root of roots) visit(root)
+  return out
+}
+
 // Unique per build in the HTML so JS chunk bytes and hashes stay unchanged unless code changes.
 const buildTag = { tag: 'meta', attrs: { name: 'yt-build', content: randomUUID() } }
 
@@ -87,12 +125,7 @@ export default defineConfig({
           order: 'post',
           handler: (_html, { path, bundle, chunk }) => {
             if (path !== '/index.html' || !bundle || !chunk) return undefined
-            const localChunk = Object.values(bundle).find(
-              (entry) => entry.type === 'chunk' && entry.facadeModuleId?.endsWith('/__yt_engine__/local.ts'),
-            )
-            const engineRoots = localChunk?.type === 'chunk'
-              ? [localChunk.fileName, ...localChunk.dynamicImports]
-              : []
+            const engineRoots = findEngineRoots(bundle as unknown as InspectableBundle)
             return [{
               tag: 'script',
               attrs: { type: 'application/json', id: 'lazy-code' },
@@ -102,9 +135,9 @@ export default defineConfig({
           },
         },
       },
-      // Preload the in-process local engine chunk, its dynamic engine modules (frame/index + innertube), and their
-      // static dependency trees from index.html so they download at T=0 in parallel with index.tsx without bloating
-      // #lazy-code.
+      // Preload the in-process local engine chunk, @fkn/lib, its dynamic engine modules (frame/index + innertube), and
+      // their static dependency trees from index.html so they download at T=0 in parallel with index.tsx without
+      // bloating #lazy-code.
       {
         name: 'yt-engine-preload',
         apply: 'build',
@@ -112,22 +145,11 @@ export default defineConfig({
           order: 'post',
           handler: (_html, { path, bundle, chunk }) => {
             if (path !== '/index.html' || !bundle || !chunk) return undefined
-            const localChunk = Object.values(bundle).find(
-              (entry) => entry.type === 'chunk' && entry.facadeModuleId?.endsWith('/__yt_engine__/local.ts'),
-            )
-            if (!localChunk || localChunk.type !== 'chunk') return undefined
-            const engineRoots = [localChunk.fileName, ...localChunk.dynamicImports]
-            const appStatic = new Set<string>()
-            const engineStatic = new Set<string>()
-            const collect = (file: string, out: Set<string>) => {
-              if (out.has(file)) return
-              const entry = bundle[file]
-              if (entry?.type !== 'chunk') return
-              out.add(file)
-              for (const dep of entry.imports) collect(dep, out)
-            }
-            collect(chunk.fileName, appStatic)
-            for (const root of engineRoots) collect(root, engineStatic)
+            const inspectable = bundle as unknown as InspectableBundle
+            const engineRoots = findEngineRoots(inspectable)
+            if (engineRoots.length === 0) return undefined
+            const appStatic = collectStaticImports(inspectable, [chunk.fileName])
+            const engineStatic = collectStaticImports(inspectable, engineRoots)
             const files = [...engineStatic].filter((file) => !appStatic.has(file))
             return files.length > 0
               ? files.map((file) => ({
@@ -136,6 +158,57 @@ export default defineConfig({
                   injectTo: 'head' as const,
                 }))
               : undefined
+          },
+        },
+      },
+      // Synchronously inject route-specific modulepreload links (watch/shorts/embed + shaka) during <head> parse
+      // without adding static <link rel="modulepreload"> tags to `/` or removing those chunks from #lazy-code.
+      {
+        name: 'yt-route-preload',
+        apply: 'build',
+        transformIndexHtml: {
+          order: 'post',
+          handler: (_html, { path, bundle, chunk }) => {
+            if (path !== '/index.html' || !bundle || !chunk) return undefined
+            const inspectable = bundle as unknown as InspectableBundle
+            const chunks = chunkEntries(inspectable)
+            const findChunk = (suffix: string) => chunks.find((entry) => entry.facadeModuleId?.endsWith(suffix))?.fileName
+            const appStatic = collectStaticImports(inspectable, [chunk.fileName])
+            const engineStatic = collectStaticImports(inspectable, findEngineRoots(inspectable))
+            const shakaChunk = findChunk('/src/player/shaka.ts')
+            const routeSpecs: Record<string, string | undefined> = {
+              watch: findChunk('/src/routes/watch.tsx'),
+              shorts: findChunk('/src/routes/shorts.tsx'),
+              embed: findChunk('/src/routes/embed.tsx'),
+            }
+            const routePreloads: Record<string, string[]> = {}
+            for (const [name, routeChunk] of Object.entries(routeSpecs)) {
+              const roots = [routeChunk, shakaChunk].filter((file): file is string => Boolean(file))
+              if (roots.length === 0) continue
+              const files = [...collectStaticImports(inspectable, roots)]
+                .filter((file) => !appStatic.has(file) && !engineStatic.has(file))
+                .map((file) => `/${file}`)
+              if (files.length > 0) routePreloads[name] = files
+            }
+            if (Object.keys(routePreloads).length === 0) return undefined
+            const inlineScript = [
+              "(()=>{const p=location.pathname,k=p==='/watch'||p.startsWith('/watch/')?'watch':p==='/shorts'||p.startsWith('/shorts/')?'shorts':p==='/embed'||p.startsWith('/embed/')?'embed':'';",
+              "if(!k)return;const e=document.getElementById('route-preload'),m=e&&JSON.parse(e.textContent||'{}'),l=m&&m[k];",
+              "if(!l)return;for(const h of l){const n=document.createElement('link');n.rel='modulepreload';n.crossOrigin='';n.href=h;document.head.appendChild(n)}})()",
+            ].join('')
+            return [
+              {
+                tag: 'script' as const,
+                attrs: { type: 'application/json', id: 'route-preload' },
+                children: JSON.stringify(routePreloads),
+                injectTo: 'head' as const,
+              },
+              {
+                tag: 'script' as const,
+                children: inlineScript,
+                injectTo: 'head' as const,
+              },
+            ]
           },
         },
       },
