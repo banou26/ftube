@@ -6,6 +6,7 @@ export interface PackageTree {
 }
 
 export declare const readTree: (root: string) => PackageTree
+export declare const estimateFknJsonBytes: (allFiles: string[]) => number
 export declare const packageProblems: (
   pkg: Record<string, unknown>,
   repo: Record<string, unknown>,

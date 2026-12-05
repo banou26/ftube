@@ -17,7 +17,7 @@ export default defineConfig({
     emptyOutDir: true,
     target: 'esnext',
     chunkImportMap: false,
-    rollupOptions: {
+    rolldownOptions: {
       input: {
         index: fromRoot('./index.html'),
       },
@@ -25,9 +25,75 @@ export default defineConfig({
         entryFileNames: (chunk) => (chunk.name === 'index' ? 'index-[hash].js' : 'assets/[name]-[hash].js'),
         chunkFileNames: 'assets/[name]-[hash].js',
         assetFileNames: 'assets/[name]-[hash][extname]',
-        manualChunks: (id) => {
-          if (id.includes('/node_modules/lucide-react/')) return 'icons'
-          return undefined
+        codeSplitting: {
+          groups: [
+            // Claim every static dependency of `index` first so no lower-priority lazy group can
+            // pull initial modules out of the boot graph or force `index` to import a lazy chunk.
+            {
+              name: 'core',
+              tags: ['$initial'],
+              priority: 100,
+            },
+            {
+              name: 'shims',
+              test: /node_modules[\\/]vite-plugin-node-polyfills[\\/]shims[\\/]/,
+              priority: 80,
+            },
+            {
+              name: 'formats',
+              test: /src[\\/]frame[\\/]formats\./,
+              priority: 70,
+            },
+            {
+              name: 'icons',
+              test: /node_modules[\\/]lucide-react[\\/]/,
+              priority: 65,
+            },
+            {
+              name: 'fkn-lib',
+              test: /node_modules[\\/]@fkn[\\/]lib[\\/]/,
+              priority: 60,
+            },
+            {
+              name: 'engine',
+              test: /__yt_engine__[\\/]local\.|src[\\/]frame[\\/](?:index|innertube)\.|src[\\/]sources[\\/]youtube[\\/]|node_modules[\\/](?:youtubei\.js|googlevideo|bgutils-js)[\\/]/,
+              priority: 55,
+            },
+            {
+              name: 'shaka',
+              test: /node_modules[\\/]shaka-player[\\/]|src[\\/]player[\\/]shaka\./,
+              priority: 50,
+            },
+            {
+              name: 'mux',
+              test: /src[\\/]downloads[\\/](?:mp4-muxer|webm-trimmer)\./,
+              priority: 50,
+            },
+            {
+              name: 'agent-source',
+              test: /src[\\/]engine[\\/]agent-source\./,
+              priority: 50,
+            },
+            {
+              name: 'comments',
+              test: /src[\\/]components[\\/](?:comments|emoji-picker|youtube-emojis)\./,
+              priority: 40,
+            },
+            {
+              name: 'watch',
+              test: /src[\\/]routes[\\/](?:watch|shorts|embed)\./,
+              priority: 30,
+            },
+            {
+              name: 'settings',
+              test: /src[\\/]routes[\\/](?:settings|easter-egg)\.|src[\\/]easter-egg[\\/]overlay\./,
+              priority: 20,
+            },
+            {
+              name: 'routes',
+              priority: 10,
+            },
+          ],
         },
       },
     },
@@ -79,6 +145,11 @@ export default defineConfig({
   },
   worker: {
     format: 'es',
+    rolldownOptions: {
+      output: {
+        codeSplitting: false,
+      },
+    },
     plugins: () => [
       nodePolyfills({
         globals: { Buffer: true, global: true, process: true },

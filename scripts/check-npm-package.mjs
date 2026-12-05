@@ -8,7 +8,46 @@ const ASSET_REF = /["'`(](\/[A-Za-z0-9_\-./@]*\.(?:js|mjs|css|wasm|woff2|png|svg
 const MAX_STORE_IMAGE_BYTES = 1_048_576
 const RELEASE_FETCH_MAX_BYTES = 16_384
 const MAX_ESTIMATED_FKN_JSON_BYTES = 14_000
+const FKN_JSON_ENVELOPE_BYTES = 1_200
 const DISALLOWED_FILES = ['_headers', '_routes.json', 'assets/404.html', 'importmap.json']
+
+const CONTENT_TYPES = {
+  js: 'text/javascript',
+  mjs: 'text/javascript',
+  css: 'text/css',
+  html: 'text/html',
+  json: 'application/json',
+  map: 'application/json',
+  webmanifest: 'application/manifest+json',
+  woff2: 'font/woff2',
+  svg: 'image/svg+xml',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  webp: 'image/webp',
+  md: 'text/markdown',
+  wasm: 'application/wasm',
+  txt: 'text/plain',
+}
+
+const contentTypeOf = (path) => {
+  const dot = path.lastIndexOf('.')
+  const slash = path.lastIndexOf('/')
+  const ext = dot > slash ? path.slice(dot + 1).toLowerCase() : ''
+  return CONTENT_TYPES[ext] ?? 'application/octet-stream'
+}
+
+/**
+ * Estimates signed `fkn.json` byte size across all shipped files (every file except `fkn.json`,
+ * listed in both `contents.files` and `contents.types`, plus the signed envelope and key list).
+ */
+export const estimateFknJsonBytes = (allFiles) => {
+  const listed = allFiles.filter((file) => file !== 'fkn.json')
+  return FKN_JSON_ENVELOPE_BYTES + listed.reduce(
+    (sum, path) =>
+      sum + 2 * Buffer.byteLength(JSON.stringify(path)) + 50 + Buffer.byteLength(JSON.stringify(contentTypeOf(path))),
+    0,
+  )
+}
 
 const referencesIn = (text) => new Set([...text.matchAll(ASSET_REF)].map((m) => m[1]))
 
@@ -146,11 +185,10 @@ export const packageProblems = (pkg, repo, tree) => {
     if (tree.sizeOf(file) === 0) problems.push(`${file} is 0 bytes (unpkg answers 500 for empty files)`)
   }
 
-  // Approximate the signed fkn.json byte size (envelope ~500 B + "<path>":"<44-char b64 sha256>" per file).
-  const hashedPaths = allFiles.filter((file) => file !== 'package.json' && file !== 'fkn.json')
-  const estimatedBytes = 500 + hashedPaths.reduce((sum, path) => sum + JSON.stringify(path).length + 48, 0)
+  const listedCount = allFiles.filter((file) => file !== 'fkn.json').length
+  const estimatedBytes = estimateFknJsonBytes(allFiles)
   if (estimatedBytes > MAX_ESTIMATED_FKN_JSON_BYTES || estimatedBytes > RELEASE_FETCH_MAX_BYTES) {
-    problems.push(`estimated fkn.json size (${estimatedBytes} bytes across ${hashedPaths.length} files) exceeds budget (${MAX_ESTIMATED_FKN_JSON_BYTES})`)
+    problems.push(`estimated fkn.json size (${estimatedBytes} bytes across ${listedCount} files) exceeds budget (${MAX_ESTIMATED_FKN_JSON_BYTES})`)
   }
 
   return problems
@@ -172,5 +210,6 @@ if (isMain) {
     console.error(`${resolve(dir)} cannot be published as an FKN app:\n${problems.map((p) => `  - ${p}`).join('\n')}`)
     process.exit(1)
   }
-  console.log(`${dir}/${shipped.main} is ready (${tree.files().length} files, zero issues)`)
+  const files = tree.files()
+  console.log(`${dir}/${shipped.main} is ready (${files.length} files, ~${estimateFknJsonBytes(files)} B fkn.json, zero issues)`)
 }

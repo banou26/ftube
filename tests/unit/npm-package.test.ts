@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import { entryIn, npmManifest } from '../../scripts/write-npm-manifest.mjs'
-import { packageProblems } from '../../scripts/check-npm-package.mjs'
+import { estimateFknJsonBytes, packageProblems } from '../../scripts/check-npm-package.mjs'
 import { decide } from '../../scripts/npm-version-gate.mjs'
 
 const repoPkg = {
@@ -71,6 +71,33 @@ describe('check-npm-package', () => {
     expect(problems.some((p) => p.includes('package root'))).toBe(true)
     expect(problems.some((p) => p.includes('/assets/missing-12345678.js'))).toBe(true)
     expect(problems.some((p) => p.includes('0 bytes'))).toBe(true)
+  })
+
+  it('accounts for contents.files, contents.types, and package.json when gating fkn.json size', () => {
+    const pkgOnly = estimateFknJsonBytes(['package.json'])
+    const withFknJson = estimateFknJsonBytes(['package.json', 'fkn.json'])
+    const withChunk = estimateFknJsonBytes(['package.json', 'assets/chunk-12345678.js'])
+    expect(withFknJson).toBe(pkgOnly)
+    // "assets/chunk-12345678.js" contributes both a hash entry and a "text/javascript" type entry.
+    expect(withChunk - pkgOnly).toBe(2 * JSON.stringify('assets/chunk-12345678.js').length + 50 + JSON.stringify('text/javascript').length)
+
+    // Modeled after the failed 137-file 0.0.70 build: 111 JS chunks + 26 static assets overflows the 16 KiB cap.
+    const pkg = { ...repoPkg, main: 'index-AbCd1234.js' }
+    const entries: Record<string, string> = {
+      'package.json': JSON.stringify(pkg),
+      'index-AbCd1234.js': 'export {}',
+      'favicon.ico': 'ico',
+      'app.webmanifest': JSON.stringify({ icons: [{ src: './icons/icon-192.png', purpose: 'any' }] }),
+      'icons/icon-192.png': 'png',
+      'store/background.webp': 'webp',
+      'store/cover.webp': 'webp',
+      'store/watch.webp': 'webp',
+    }
+    for (let i = 0; i < 129; i += 1) {
+      entries[`assets/lazy-feature-chunk-${String(i).padStart(3, '0')}-AbCd1234.js`] = `export const n = ${i}`
+    }
+    const problems = packageProblems(pkg, repoPkg, makeTree(entries))
+    expect(problems.some((p) => p.includes('fkn.json size') && p.includes('137 files'))).toBe(true)
   })
 })
 
