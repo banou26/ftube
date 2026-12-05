@@ -144,7 +144,11 @@ export const installAgent = ({ scope, appOrigin, runScript, fetch, readCookie }:
     }
     try {
       const result = await run(request)
-      target.postMessage({ id: request.id, result } satisfies AgentResponse)
+      const body = result && typeof result === 'object' && 'body' in result
+        ? (result as { body?: unknown }).body
+        : undefined
+      if (body instanceof ArrayBuffer) target.postMessage({ id: request.id, result } satisfies AgentResponse, [body])
+      else target.postMessage({ id: request.id, result } satisfies AgentResponse)
     } catch (error) {
       target.postMessage({ id: request.id, error: error instanceof Error ? error.message : String(error) } satisfies AgentResponse)
     }

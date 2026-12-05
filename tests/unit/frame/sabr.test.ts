@@ -1812,4 +1812,58 @@ describe('cold-start 403 in-place upgrade', () => {
     expect(result.end ? [] : Array.from(new Uint8Array(result.data))).toEqual(Array.from(initPayload.slice(0, 32)))
     session.close()
   })
+
+  it('prewarmStart(startTimeMs) targets the requested time, clamps near duration, and serves companion media from harvest', async () => {
+    const requests: ReturnType<typeof VideoPlaybackAbrRequest.decode>[] = []
+    const videoInit = new Uint8Array(64).fill(1)
+    const audioInit = new Uint8Array(48).fill(2)
+    vi.mocked(egressFetch)
+      .mockImplementationOnce(async (_url, init) => {
+        requests.push(VideoPlaybackAbrRequest.decode(new Uint8Array(init?.body as ArrayBuffer)))
+        return new Response(join([
+          initPart(1, 398, videoInit),
+          initPart(2, 251, audioInit),
+          mediaPart(3, 251, 1_790_000, [10, 11]),
+          mediaPart(4, 398, 1_797_000, [20, 21, 22]),
+        ]))
+      })
+      .mockImplementationOnce(async (_url, init) => {
+        requests.push(VideoPlaybackAbrRequest.decode(new Uint8Array(init?.body as ArrayBuffer)))
+        return new Response(join([initPart(1, 398, videoInit), initPart(2, 251, audioInit)]))
+      })
+
+    const longSource: SabrSource = {
+      ...baseSource(),
+      durationMs: 3_600_000,
+      playbackFormats: [
+        { key: '398:', itag: 398, mimeType: video.mimeType, bitrate: 800_000, width: 1_280, height: 720, initRange: { start: 0, end: 31 }, indexRange: { start: 32, end: 63 } },
+        { key: '251:', itag: 251, mimeType: audio.mimeType, bitrate: 130_000, initRange: { start: 0, end: 23 }, indexRange: { start: 24, end: 47 } },
+      ],
+      mint: async () => 'WARM',
+      recoverMint: vi.fn(async () => {}),
+    }
+    const session = createSabrSession(longSource, 720)
+    session.prewarmStart(1_800_000)
+    const [vInit, aInit] = await Promise.all([
+      session.requestSegment({ requestId: 'v-init-mid', sessionId: 's', generation: 0, track: 'video', kind: 'init', formatKey: '398:', range: { start: 0, end: 31 }, startTimeMs: 1_800_000, snapshot }),
+      session.requestSegment({ requestId: 'a-init-mid', sessionId: 's', generation: 0, track: 'audio', kind: 'init', formatKey: '251:', range: { start: 0, end: 23 }, startTimeMs: 1_800_000, snapshot }),
+    ])
+    const [audioSeg, videoSeg] = await Promise.all([
+      session.requestSegment({ requestId: 'a-mid', sessionId: 's', generation: 0, track: 'audio', kind: 'media', formatKey: '251:', startTimeMs: 1_790_000, snapshot }),
+      session.requestSegment({ requestId: 'v-mid', sessionId: 's', generation: 0, track: 'video', kind: 'media', formatKey: '398:', startTimeMs: 1_797_000, snapshot }),
+    ])
+    expect(vi.mocked(egressFetch)).toHaveBeenCalledTimes(1)
+    expect(requests[0]?.clientAbrState?.playerTimeMs).toBe('1800000')
+    expect(vInit.end ? 0 : vInit.data.byteLength).toBe(32)
+    expect(aInit.end ? 0 : aInit.data.byteLength).toBe(24)
+    expect(audioSeg.end ? [] : [...new Uint8Array(audioSeg.data)]).toEqual([10, 11])
+    expect(videoSeg.end ? [] : [...new Uint8Array(videoSeg.data)]).toEqual([20, 21, 22])
+    session.close()
+
+    const clamped = createSabrSession(longSource, 720)
+    clamped.prewarmStart(9_999_999)
+    await vi.waitFor(() => expect(requests).toHaveLength(2))
+    expect(requests[1]?.clientAbrState?.playerTimeMs).toBe('3599000')
+    clamped.close()
+  })
 })

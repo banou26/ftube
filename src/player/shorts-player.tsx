@@ -627,9 +627,10 @@ const ShortsPlayer = (
         : undefined
       const maxHeight = cover ? Math.max(360, cover.height) : 1_080
       const startTime = preserveInitialTimeRef.current && initialTimeRef.current ? initialTimeRef.current : 0
+      const startTimeMs = Number.isFinite(startTime) && startTime > 0 ? Math.round(startTime * 1_000) : undefined
       const openOptions = cover
-        ? (startTime > 0 ? { cover, prewarm: false } : { cover })
-        : (startTime > 0 ? { prewarm: false } : undefined)
+        ? (startTimeMs !== undefined ? { cover, startTimeMs } : { cover })
+        : (startTimeMs !== undefined ? { startTimeMs } : undefined)
       const sessionPromise = openOptions
         ? api.openPlayback(videoId, maxHeight, undefined, settings.stableVolume, openOptions)
         : api.openPlayback(videoId, maxHeight, undefined, settings.stableVolume)

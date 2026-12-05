@@ -1336,10 +1336,84 @@ describe('startup ABR alignment and cache reporting in Shaka', () => {
       undefined,
       { startTime: 10, pinVideoFormat: false, abrMaxHeight: 1_080 },
     )
+    expect(mid.api.openPlayback).toHaveBeenCalledWith('video-1', 720, 'params-1', undefined, { startTimeMs: 10_000 })
+    expect(mid.player.configs).toContainEqual(expect.objectContaining({
+      preferredVideoCodecs: ['av01'],
+      abr: expect.objectContaining({
+        restrictToElementSize: false,
+        restrictions: { minHeight: 1_080, maxHeight: 1_080 },
+      }),
+    }))
+    mid.video.dispatchEvent(new Event('loadeddata'))
     expect(mid.player.configs.at(-1)).toEqual({
       abr: { enabled: true, restrictToElementSize: false, restrictions: { minHeight: 0, maxHeight: 1_080 } },
     })
     await mid.controller.destroy()
+  })
+
+  it('passes startTimeMs instead of prewarm:false and stamps startTimeMs on generation-0 init requests when video.currentTime is 0', async () => {
+    const requestSegment = vi.fn(async () => ({
+      generation: 0,
+      track: 'video',
+      kind: 'init',
+      formatKey: '399:',
+      mimeType: 'video/mp4; codecs="av01.0.08M.08"',
+      elapsedMs: 1,
+      data: new ArrayBuffer(8),
+    }))
+    const api = {
+      openPlayback: vi.fn(async () => ({
+        id: 'playback:mid',
+        isLive: false,
+        manifest: '<MPD/>',
+        videoFormats: [
+          { key: '399:', itag: 399, mimeType: 'video/mp4; codecs="av01.0.08M.08"', bitrate: 2_000_000, width: 1_920, height: 1_080 },
+        ],
+        audioFormats,
+        selectedVideoKey: '399:',
+        selectedAudioKey: '251:',
+        storyboards: [],
+        captionTracks: [],
+        translationLanguages: [],
+        endScreen: [],
+      })),
+      closePlayback: vi.fn(async () => {}),
+      selectVideoFormat: vi.fn(async () => {}),
+      selectAudioFormat: vi.fn(async () => {}),
+      endScreen: vi.fn(async () => []),
+      requestSegment,
+    }
+    const video = Object.assign(new EventTarget(), {
+      getBoundingClientRect: () => ({ height: 1_080 }),
+      play: vi.fn(async () => {}),
+      currentTime: 0,
+      paused: false,
+      muted: false,
+      videoHeight: 1_080,
+      buffered: { length: 0, start: () => 0, end: () => 0 },
+    })
+    const controller = await startShakaPlayback({
+      api: api as unknown as FrameApi,
+      video: video as unknown as HTMLVideoElement,
+      videoId: 'video-mid',
+      startTime: 1_800,
+      autoPlay: false,
+      signal: new AbortController().signal,
+      onError: vi.fn(),
+    })
+    expect(api.openPlayback).toHaveBeenCalledWith('video-mid', 1_080, undefined, undefined, { startTimeMs: 1_800_000 })
+    const player = fake.players.at(-1)!
+    const scheme = fake.getScheme()!
+    const initReq = { uris: ['sabr://video?key=399%3A'], headers: {} }
+    player.requestFilter!(fake.shaka.net.NetworkingEngine.RequestType.SEGMENT, initReq, {})
+    const op = scheme(initReq.uris[0], initReq, fake.shaka.net.NetworkingEngine.RequestType.SEGMENT, () => {}, () => {}) as { promise: Promise<unknown> }
+    await op.promise
+    expect(requestSegment).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'init',
+      generation: 0,
+      startTimeMs: 1_800_000,
+    }))
+    await controller.destroy()
   })
 
   it('uses zero manifest tolerance for VOD seeks and preserves 2s tolerance on live streams', async () => {

@@ -48,6 +48,8 @@ export type PlaybackEntry = {
 }
 
 const LIVE_HANDOFF_WAIT_MS = 8_000
+// Cold unattested PoTokens are refused past YouTube's 60 s preview boundary, so mid-video opens past 50 s wait for BotGuard directly.
+const COLD_START_MAX_MS = 50_000
 
 const closeWaiters = new WeakMap<PlaybackEntry, Set<() => void>>()
 
@@ -100,11 +102,14 @@ export const openPlaybackEntry = async (
   stableVolume?: boolean,
   options?: boolean | OpenPlaybackOptions,
 ) => {
-  const { preview = false, prewarm = true, cover, pinnedHeight } = normalizeOpenOptions(options)
+  const { preview = false, prewarm = true, startTimeMs: rawStartTimeMs, cover, pinnedHeight } = normalizeOpenOptions(options)
+  const startTimeMs = typeof rawStartTimeMs === 'number' && Number.isFinite(rawStartTimeMs) && rawStartTimeMs > 0
+    ? Math.round(rawStartTimeMs)
+    : 0
   const source = preview
     ? await getSabrSource(videoId, playerParams, true, maxHeight)
     : await getSabrSource(videoId, playerParams)
-  if (!source.isLive) source.enableColdStart?.()
+  if (!source.isLive && startTimeMs <= COLD_START_MAX_MS) source.enableColdStart?.()
   const videoSelection = cover || pinnedHeight !== undefined ? { cover, pinnedHeight } : undefined
   const ref: { entry?: PlaybackEntry, session?: SabrSession } = {}
   const player = source.isLive
@@ -142,7 +147,7 @@ export const openPlaybackEntry = async (
   }
   ref.entry = entry
   ref.session = player
-  if (!source.isLive && prewarm) player.prewarmStart?.()
+  if (!source.isLive && prewarm) player.prewarmStart?.(startTimeMs)
   return { source, entry }
 }
 

@@ -1029,10 +1029,11 @@ const VideoPlayer = (
         : storedQuality !== 'auto'
         ? storedQuality
         : openingAutoMaxHeight(elementHeight, cssHeight, startTime)
+      const startTimeMs = Number.isFinite(startTime) && startTime > 0 ? Math.round(startTime * 1_000) : undefined
       const openOptions = pinned
-        ? { pinnedHeight: storedQuality, ...(startTime > 0 ? { prewarm: false } : {}) }
-        : startTime > 0
-        ? { prewarm: false }
+        ? { pinnedHeight: storedQuality, ...(startTimeMs !== undefined ? { startTimeMs } : {}) }
+        : startTimeMs !== undefined
+        ? { startTimeMs }
         : undefined
       const stableVol = settings ? settings.stableVolume : false
       const sessionPromise = openOptions

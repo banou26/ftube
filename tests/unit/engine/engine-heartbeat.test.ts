@@ -572,4 +572,41 @@ describe('the engine page heartbeat', () => {
     await expect(bridge2.call('create', CHALLENGE)).rejects.toThrow(AGENT_UNAVAILABLE)
     expect(attachesTwice).toBe(4)
   })
+
+  it('starts loading source() in parallel with attach() instead of waiting until attach finishes', async () => {
+    const events: string[] = []
+    let releaseAttach!: () => void
+    let releaseSource!: () => void
+    const attachReady = new Promise<void>((resolve) => { releaseAttach = resolve })
+    const sourceReady = new Promise<void>((resolve) => { releaseSource = resolve })
+    const page = enginePage('page-parallel')
+    const host = createAgentHost({
+      attach: async () => {
+        events.push('attach:start')
+        await attachReady
+        events.push('attach:done')
+        return { frame: page.frame, detach: () => {} }
+      },
+      source: async () => {
+        events.push('source:start')
+        await sourceReady
+        events.push('source:done')
+        return AGENT_SOURCE
+      },
+      publish: () => {},
+    })
+    const port = host.openBridge()
+    opened.push(port)
+    const bridge = agentClient(port)
+    await turn()
+    expect(events).toEqual(['source:start', 'attach:start'])
+
+    releaseSource()
+    releaseAttach()
+    expect((await mintThrough(bridge, 'video-parallel')).token).toBe(mintedBy('page-parallel', 'video-parallel'))
+
+    page.realm().page.answerFetch = async () => new Response(new Uint8Array([9, 8, 7]))
+    const fetched = await bridge.call('fetch', 'https://www.youtube.com/watch?v=x', { method: 'GET' }) as { body: ArrayBuffer }
+    expect([...new Uint8Array(fetched.body)]).toEqual([9, 8, 7])
+  })
 })

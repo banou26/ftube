@@ -368,4 +368,19 @@ describe('reading a watch page', () => {
     expect((await pendingChallenge).config.EVENT_ID).toBe('event-1')
     expect(fetched).toEqual(['https://www.youtube.com/watch?v=video-after-reset&app=desktop'])
   })
+
+  it('captures pageJsUrlOf, pageStsOf, and passes jsUrl to onPlayerId even when "STS" spans 7-byte chunks or follows invalid STS values', async () => {
+    const padding = 'x'.repeat(96)
+    const base = watchPage({ playerJsUrl: '\\/s\\/player\\/05692067\\/player_es6_tcl.vflset\\/en_US\\/base.js' })
+      .replace('"INNERTUBE_CONTEXT_CLIENT_VERSION":"2.20261008.00.00"', `"INNERTUBE_CONTEXT_CLIENT_VERSION":"2.20261008.00.00","STS":0,"PAD":"${padding}","STS":20788001`)
+    const chunks = base.match(/.{1,7}/gs) ?? [base]
+    vi.stubGlobal('fetch', async () => streamed(chunks))
+    const { fetchPlayerResponse, pageJsUrlOf, pagePlayerOf, pageStsOf } = await import('../../../src/frame/watch-page')
+    const callbacks: Array<[string, string]> = []
+    const raw = await fetchPlayerResponse('video-1', undefined, undefined, (id, jsUrl) => callbacks.push([id, jsUrl]))
+    expect(callbacks).toEqual([['05692067', '/s/player/05692067/player_es6_tcl.vflset/en_US/base.js']])
+    expect(pagePlayerOf(raw)).toBe('05692067')
+    expect(pageJsUrlOf(raw)).toBe('/s/player/05692067/player_es6_tcl.vflset/en_US/base.js')
+    expect(pageStsOf(raw)).toBe(20788001)
+  })
 })

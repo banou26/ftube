@@ -114,32 +114,65 @@ export const readPageChallenge = (html: string, fromIndex = 0): PageChallenge | 
 }
 
 const pagePlayers = new WeakMap<object, string>()
+const pageJsUrls = new WeakMap<object, string>()
+const pageStsValues = new WeakMap<object, number>()
 
 // Live watch HTML emits `"jsUrl":"/s/player/<id>/..."` around 65 KB, well ahead of `"PLAYER_JS_URL"` around 818 KB.
 const PLAYER_ID_KEY = /(?:"jsUrl"|"PLAYER_JS_URL")\s*:\s*"([^"]*)"/g
+const PAGE_STS_KEY = /"STS"\s*:\s*(\d+)(?=\D)/g
 
-const readPagePlayerId = (html: string, fromIndex = 0) => {
+const readPagePlayer = (html: string, fromIndex = 0) => {
   PLAYER_ID_KEY.lastIndex = Math.max(0, fromIndex)
   let match: RegExpExecArray | null
   while ((match = PLAYER_ID_KEY.exec(html)) !== null) {
-    const id = match[1]?.replace(/\\\//g, '/').match(/\/s\/player\/([\w-]+)\//)?.[1]
-    if (id) return id
+    const jsUrl = match[1]?.replace(/\\\//g, '/')
+    const playerId = jsUrl?.match(/\/s\/player\/([\w-]+)\//)?.[1]
+    if (playerId && jsUrl) return { playerId, jsUrl }
   }
   return undefined
 }
 
-const findPagePlayerId = (html: string, fromIndex: number) => {
+const findPagePlayer = (html: string, fromIndex: number) => {
   const start = Math.max(0, fromIndex)
   const jsUrlAt = html.indexOf('"jsUrl"', start)
   const legacyAt = html.indexOf('"PLAYER_JS_URL"', start)
   const marker = jsUrlAt < 0 ? legacyAt : legacyAt < 0 ? jsUrlAt : Math.min(jsUrlAt, legacyAt)
   if (marker < 0) return { nextFrom: Math.max(fromIndex, html.length - OVERLAP) }
-  const playerId = readPagePlayerId(html, marker)
-  if (playerId) return { playerId, nextFrom: marker }
+  const player = readPagePlayer(html, marker)
+  if (player) return { player, nextFrom: marker }
   const colonAt = html.indexOf(':', marker)
   const openQuoteAt = colonAt >= 0 ? html.indexOf('"', colonAt + 1) : -1
   const closeQuoteAt = openQuoteAt >= 0 ? html.indexOf('"', openQuoteAt + 1) : -1
   return { nextFrom: closeQuoteAt >= 0 ? Math.max(marker + 1, html.length - OVERLAP) : marker }
+}
+
+const findPageSts = (html: string, fromIndex: number) => {
+  const start = Math.max(0, fromIndex)
+  const marker = html.indexOf('"STS"', start)
+  if (marker < 0) return { nextFrom: Math.max(fromIndex, html.length - OVERLAP) }
+  PAGE_STS_KEY.lastIndex = marker
+  let matched: RegExpExecArray | null
+  let lastInvalidEnd: number | undefined
+  while ((matched = PAGE_STS_KEY.exec(html)) !== null) {
+    const sts = Number(matched[1])
+    if (Number.isSafeInteger(sts) && sts > 0) return { sts, nextFrom: marker }
+    lastInvalidEnd = matched.index + matched[0].length
+  }
+  const tailMarker = lastInvalidEnd !== undefined ? html.indexOf('"STS"', lastInvalidEnd) : marker
+  if (tailMarker < 0) return { nextFrom: Math.max(lastInvalidEnd ?? marker + 5, html.length - OVERLAP) }
+  const colonAt = html.indexOf(':', tailMarker + 5)
+  if (colonAt >= 0 && html.slice(tailMarker + 5, colonAt).trim() === '') {
+    const rest = html.slice(colonAt + 1).trimStart()
+    if (rest.length > 0 && !/^\d+$/.test(rest)) {
+      return { nextFrom: Math.max(tailMarker + 5, html.length - OVERLAP) }
+    }
+    return { nextFrom: tailMarker }
+  }
+  const tail = html.slice(tailMarker + 5).trimStart()
+  if (tail.length > 0 && tail[0] !== ':') {
+    return { nextFrom: Math.max(tailMarker + 5, html.length - OVERLAP) }
+  }
+  return { nextFrom: tailMarker }
 }
 
 const scanChallenge = (html: string, fromIndex: number) => {
@@ -150,6 +183,12 @@ const scanChallenge = (html: string, fromIndex: number) => {
 
 /** The id of the player the watch page answering `raw` was rendered with, from its PLAYER_JS_URL; undefined when it names none. */
 export const pagePlayerOf = (raw: object) => pagePlayers.get(raw)
+
+/** The unescaped player script URL (`jsUrl` / `PLAYER_JS_URL`) the watch page answering `raw` named; undefined when absent. */
+export const pageJsUrlOf = (raw: object) => pageJsUrls.get(raw)
+
+/** The `STS` signature timestamp the watch page answering `raw` carried in `ytcfg`; undefined when absent. */
+export const pageStsOf = (raw: object) => pageStsValues.get(raw)
 
 const fetchYoutubePage = async (url: string, visitorData: string | undefined) => {
   const response = await readAgain(
@@ -169,12 +208,12 @@ const watchUrl = (videoId: string, playerParams: string | undefined) => {
   return `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}${params}&app=desktop`
 }
 
-// Each part (PLAYER_JS_URL, ytInitialPlayerResponse, window.ytAtN) resolves as soon as its chunk arrives so player deciphering and BotGuard start without waiting for the rest of the document.
+// Each part (PLAYER_JS_URL, STS, ytInitialPlayerResponse, window.ytAtN) resolves as soon as its chunk arrives so player deciphering and BotGuard start without waiting for the rest of the document.
 const readWatchPage = (
   videoId: string,
   visitorData: Promise<string> | undefined,
   playerParams: string | undefined,
-  onPlayerId?: (playerId: string) => void,
+  onPlayerId?: (playerId: string, jsUrl: string) => void,
 ) => {
   const playerResponse = Promise.withResolvers<Record<string, unknown>>()
   const challenge = Promise.withResolvers<PageChallenge>()
@@ -184,31 +223,46 @@ const readWatchPage = (
     const decoder = new TextDecoder()
     let html = reader ? '' : await response.text()
     let player: Record<string, unknown> | undefined
-    let playerId: string | undefined
+    let pagePlayer: { playerId: string, jsUrl: string } | undefined
+    let pageSts: number | undefined
     let foundChallenge: PageChallenge | undefined
     let playerIdFrom = 0
+    let stsFrom = 0
     let playerFrom = 0
     let challengeFrom = 0
     for (;;) {
       const chunk = reader ? await reader.read() : { done: true as const }
       html += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true })
-      if (!playerId) {
-        const scannedId = findPagePlayerId(html, playerIdFrom)
-        playerIdFrom = scannedId.nextFrom
-        playerId = scannedId.playerId
-        if (playerId) onPlayerId?.(playerId)
+      if (!pagePlayer) {
+        const scannedPlayer = findPagePlayer(html, playerIdFrom)
+        playerIdFrom = scannedPlayer.nextFrom
+        pagePlayer = scannedPlayer.player
+        if (pagePlayer) {
+          if (player) {
+            pagePlayers.set(player, pagePlayer.playerId)
+            pageJsUrls.set(player, pagePlayer.jsUrl)
+          }
+          onPlayerId?.(pagePlayer.playerId, pagePlayer.jsUrl)
+        }
+      }
+      if (pageSts === undefined) {
+        const scannedSts = findPageSts(html, stsFrom)
+        stsFrom = scannedSts.nextFrom
+        if (scannedSts.sts !== undefined) {
+          pageSts = scannedSts.sts
+          if (player) pageStsValues.set(player, pageSts)
+        }
       }
       if (!player) {
-        const scannedPlayer = readPlayerResponse(html, playerFrom)
-        playerFrom = scannedPlayer.nextFrom
-        player = scannedPlayer.parsed
+        const scannedResponse = readPlayerResponse(html, playerFrom)
+        playerFrom = scannedResponse.nextFrom
+        player = scannedResponse.parsed
         if (player) {
-          if (!playerId) {
-            const scannedId = findPagePlayerId(html, playerIdFrom)
-            playerIdFrom = scannedId.nextFrom
-            playerId = scannedId.playerId
+          if (pagePlayer) {
+            pagePlayers.set(player, pagePlayer.playerId)
+            pageJsUrls.set(player, pagePlayer.jsUrl)
           }
-          if (playerId) pagePlayers.set(player, playerId)
+          if (pageSts !== undefined) pageStsValues.set(player, pageSts)
           playerResponse.resolve(player)
         }
       }
@@ -236,7 +290,7 @@ const readWatchPage = (
 const readChallengeOnlyPage = (
   url: string,
   visitorData: Promise<string> | undefined,
-  onPlayerId?: (playerId: string) => void,
+  onPlayerId?: (playerId: string, jsUrl: string) => void,
 ) => {
   const challenge = Promise.withResolvers<PageChallenge>()
   void (async () => {
@@ -244,17 +298,17 @@ const readChallengeOnlyPage = (
     const reader = response.body?.getReader()
     const decoder = new TextDecoder()
     let html = reader ? '' : await response.text()
-    let playerId: string | undefined
+    let pagePlayer: { playerId: string, jsUrl: string } | undefined
     let playerIdFrom = 0
     let challengeFrom = 0
     for (;;) {
       const chunk = reader ? await reader.read() : { done: true as const }
       html += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true })
-      if (!playerId) {
-        const scannedId = findPagePlayerId(html, playerIdFrom)
-        playerIdFrom = scannedId.nextFrom
-        playerId = scannedId.playerId
-        if (playerId) onPlayerId?.(playerId)
+      if (!pagePlayer) {
+        const scannedPlayer = findPagePlayer(html, playerIdFrom)
+        playerIdFrom = scannedPlayer.nextFrom
+        pagePlayer = scannedPlayer.player
+        if (pagePlayer) onPlayerId?.(pagePlayer.playerId, pagePlayer.jsUrl)
       }
       const scannedChallenge = scanChallenge(html, challengeFrom)
       challengeFrom = scannedChallenge.nextFrom
@@ -294,13 +348,13 @@ export const resetWatchPageState = () => {
  * A watch page's player response, read as the visitor `visitorData` names when given (omitting `X-Goog-Visitor-Id`
  * when absent), and with a card's inline playback params as its `pp` when `playerParams` is given. The page's
  * challenge is kept for the next BotGuard session (`takePageChallenge`), and `onPlayerId` fires as soon as
- * `PLAYER_JS_URL` arrives in the stream.
+ * `jsUrl` or `PLAYER_JS_URL` arrives in the stream.
  */
 export const fetchPlayerResponse = (
   videoId: string,
   visitorData?: Promise<string>,
   playerParams?: string,
-  onPlayerId?: (playerId: string) => void,
+  onPlayerId?: (playerId: string, jsUrl: string) => void,
 ) => {
   const page = readWatchPage(videoId, visitorData, playerParams, onPlayerId)
   hasStartedRead = true
@@ -317,7 +371,7 @@ export const fetchPlayerResponse = (
  */
 export const warmChallengePage = (
   visitorData?: Promise<string>,
-  onPlayerId?: (playerId: string) => void,
+  onPlayerId?: (playerId: string, jsUrl: string) => void,
 ) => {
   if (hasStartedRead) return false
   hasStartedRead = true

@@ -141,8 +141,10 @@ export type SegmentEnvelope = SegmentMetadata & ({
 export type OpenPlaybackOptions = {
   /** Uses the faster `/player` path when a warmed player is ready and trims the VOD manifest to the selected pair. */
   preview?: boolean
-  /** Prewarms the opening dual-track SABR request at t = 0 before returning. Defaults to true for VOD. */
+  /** Prewarms the opening dual-track SABR request at `startTimeMs` (default 0) before returning. Defaults to true for VOD. */
   prewarm?: boolean
+  /** Initial playback start position in milliseconds so mid-video opens prewarm the target time instead of t = 0. */
+  startTimeMs?: number
   /** Physical box size for `object-fit: contain` (Shorts): picks the smallest tier covering either dimension. */
   cover?: { width: number, height: number }
   /** Exact height pinned by user settings so playback opens directly on it without a post-load switch. */

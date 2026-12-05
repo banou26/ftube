@@ -891,4 +891,26 @@ describe('queued progress fan-out and video format switch cancellation', () => {
     expect(refreshEnableColdStart).not.toHaveBeenCalled()
     closePlaybackEntry(entry)
   })
+
+  it('disables cold-start tokens when startTimeMs exceeds 50s while prewarming the clamped startTimeMs', async () => {
+    const checkStart = async (input: number | undefined, expectCold: boolean, expectedPrewarm: number) => {
+      const prewarmStart = vi.fn()
+      const enableColdStart = vi.fn()
+      vi.mocked(createSabrSession).mockImplementationOnce((...args) => {
+        const session = realSession(...args)
+        return Object.create(session, { prewarmStart: { value: prewarmStart } }) as typeof session
+      })
+      vi.mocked(getSabrSource).mockResolvedValueOnce({ ...source, enableColdStart })
+      const { entry } = await openPlaybackEntry('video-1', 1080, undefined, false, { startTimeMs: input })
+      if (expectCold) expect(enableColdStart).toHaveBeenCalledTimes(1)
+      else expect(enableColdStart).not.toHaveBeenCalled()
+      expect(prewarmStart).toHaveBeenLastCalledWith(expectedPrewarm)
+      closePlaybackEntry(entry)
+    }
+
+    await checkStart(50_000, true, 50_000)
+    await checkStart(50_001, false, 50_001)
+    await checkStart(Number.NaN, true, 0)
+    await checkStart(-500, true, 0)
+  })
 })

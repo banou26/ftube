@@ -198,4 +198,23 @@ describe('the BotGuard agent', () => {
     expect(isolated.removed()).toBe(2)
     expect(Object.keys(globalThis).filter((key) => key.startsWith('__ftubeDecipher_'))).toEqual([])
   })
+
+  it('transfers fetch response ArrayBuffer ownership across MessagePort without retaining the sender buffer', async () => {
+    const page = installed()
+    const payload = new Uint8Array([1, 2, 3, 4]).buffer
+    let sent: ArrayBuffer | undefined
+    page.page.answerFetch = async () => ({
+      status: 200,
+      statusText: 'OK',
+      headers: [],
+      arrayBuffer: async () => {
+        sent = payload
+        return payload
+      },
+    }) as unknown as Response
+    const agent = connect(page)
+    const answer = await agent.call('fetch', 'https://www.youtube.com/watch?v=test', { method: 'GET' }) as { body: ArrayBuffer }
+    expect([...new Uint8Array(answer.body)]).toEqual([1, 2, 3, 4])
+    expect(sent?.byteLength).toBe(0)
+  })
 })

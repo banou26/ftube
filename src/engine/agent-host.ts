@@ -123,7 +123,13 @@ export const createAgentHost = ({ attach, source, publish, now = Date.now, lazy 
     port.addEventListener('message', (event) => {
       unanswered = undefined
       const message = event.data as AgentResponse | AgentControl
-      if ('id' in message && inFlight.delete(message.id)) bridge?.postMessage(message)
+      if ('id' in message && inFlight.delete(message.id)) {
+        const body = 'result' in message && message.result && typeof message.result === 'object' && 'body' in message.result
+          ? (message.result as { body?: unknown }).body
+          : undefined
+        if (body instanceof ArrayBuffer) bridge?.postMessage(message, [body])
+        else bridge?.postMessage(message)
+      }
     })
     // silence counts from a ping, not from the last answer: a hidden tab runs this about once a minute while the page is fine
     heartbeat = setInterval(() => {
@@ -136,13 +142,18 @@ export const createAgentHost = ({ attach, source, publish, now = Date.now, lazy 
     for (const request of queued.splice(0)) send(request)
   }
 
-  const install = async (frame: AgentFrame) => {
+  const install = async (frame: AgentFrame, prefetchedSource?: Promise<string>) => {
     const current = ++generation
     dropAgent()
     state = 'attaching'
     const channel = new MessageChannel()
     try {
-      await frame.addScriptTag({ content: await source(), sourceUrl: AGENT_SOURCE_URL })
+      const content = await (prefetchedSource ?? source())
+      if (current !== generation) {
+        channel.port1.close()
+        return
+      }
+      await frame.addScriptTag({ content, sourceUrl: AGENT_SOURCE_URL })
       const ready = waitForReady(channel.port1)
       // a failed postMessage leaves this wait to time out on its own, after the catch below has run
       ready.catch(() => {})
@@ -166,6 +177,8 @@ export const createAgentHost = ({ attach, source, publish, now = Date.now, lazy 
     attachment?.detach()
     attachment = undefined
     state = 'attaching'
+    const prefetchedSource = source()
+    void prefetchedSource.catch(() => {})
     try {
       const next = await attach(() => {
         if (id === attachmentId) void attachAgain()
@@ -176,7 +189,7 @@ export const createAgentHost = ({ attach, source, publish, now = Date.now, lazy 
       }
       attachment = next
       next.frame.on('document', () => { if (attachment === next) void install(next.frame) })
-      await install(next.frame)
+      await install(next.frame, prefetchedSource)
     } catch (error) {
       if (current !== generation) return
       if (!retriedReplacement && error instanceof Error && error.message.startsWith(BROKER_REPLACED_PREFIX)) {

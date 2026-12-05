@@ -27,7 +27,7 @@ import { readRefusal } from './refusal'
 import { parseStoryboards } from './storyboard'
 import { CATALOG_CONTEXT_KEY, GVS_ORIGIN_KEY, VISITOR_DATA_KEY } from './identity'
 import { realm } from './realm'
-import { fetchPlayerResponse, pagePlayerOf, warmChallengePage } from './watch-page'
+import { fetchPlayerResponse, pageJsUrlOf, pagePlayerOf, pageStsOf, warmChallengePage } from './watch-page'
 
 export { CATALOG_CONTEXT_KEY, GVS_ORIGIN_KEY }
 
@@ -541,11 +541,21 @@ export const warmPlaybackResources = () => {
 
 const playbackResponseCache = new Map<string, Promise<Record<string, unknown>>>()
 const prefetchedPlayerFor = new WeakMap<Promise<Record<string, unknown>>, () => Promise<Player> | undefined>()
-type FastPathMeta = { used: boolean, playerId?: string }
+type FastPathMeta = { used: boolean, signedIn: boolean, stsAttempted?: boolean, playerId?: string }
 const fastPathMeta = new WeakMap<Promise<Record<string, unknown>>, FastPathMeta>()
 
 const playbackCacheKey = (videoId: string, playerParams?: string) =>
   playerParams ? `${videoId}\0${playerParams}` : videoId
+
+const isMismatchedPlayerVariant = (jsUrl: string | undefined) =>
+  Boolean(jsUrl && /\/player_es6_[^/]+\.vflset\//.test(jsUrl))
+
+const needsStsMatchedPlayer = (raw: Record<string, unknown>, player: Player, jsUrl?: string) => {
+  if (!player.signature_timestamp || player.signature_timestamp <= 0) return false
+  const sts = pageStsOf(raw)
+  if (sts !== undefined && sts !== player.signature_timestamp) return true
+  return isMismatchedPlayerVariant(jsUrl ?? pageJsUrlOf(raw))
+}
 
 const resolveCachedPlayer = async (hint: { playerId: string, signatureTimestamp: number }) => {
   const inMemory = pagePlayers.get(hint.playerId)
@@ -569,20 +579,17 @@ const resolveCachedPlayer = async (hint: { playerId: string, signatureTimestamp:
   }
 }
 
-const fetchFastPlayerResponse = async (videoId: string): Promise<{ raw: Record<string, unknown>, player: Player, playerId: string } | undefined> => {
-  if (hasSessionCookie()) return undefined
-  const hint = currentPlayerHint()
-  if (!hint) return undefined
-
+const fetchSignedOutPlayerJson = async (
+  videoId: string,
+  signatureTimestamp: number,
+  early?: Promise<Response | undefined>,
+): Promise<{ raw?: Record<string, unknown>, staleStatus?: boolean }> => {
   const extExposed = Boolean(loadedLib()?.isExtensionExposed())
-  const early = takeEarlyPlayerPrefetch(videoId)
   if (early && !extExposed) {
     void early.then((response) => response?.body?.cancel().catch(() => {})).catch(() => {})
   }
-
-  const cachedPromise = resolveCachedPlayer(hint)
-  const body = fastPlayerRequestBody(videoId, hint.signatureTimestamp)
-  const responsePromise: Promise<Response | undefined> = early && extExposed
+  const body = fastPlayerRequestBody(videoId, signatureTimestamp)
+  const response = await (early && extExposed
     ? early
     : extExposed
       ? Promise.resolve(youtubeFetch(PLAYER_ENDPOINT, {
@@ -600,75 +607,206 @@ const fetchFastPlayerResponse = async (videoId: string): Promise<{ raw: Record<s
           },
           body: new TextEncoder().encode(body).buffer as ArrayBuffer,
           redirect: 'follow',
-        })).catch(() => undefined)
-
-  const [cached, response] = await Promise.all([cachedPromise, responsePromise])
-  if (!cached) {
-    void response?.body?.cancel().catch(() => {})
-    return undefined
-  }
-  if (!response) return undefined
+        })).catch(() => undefined))
+  if (!response) return {}
   if (!response.ok) {
     void response.body?.cancel().catch(() => {})
-    if (response.status === 400 || response.status === 403 || response.status === 404) {
-      clearLastPlayer()
-      if (lastResolvedPlayer?.playerId === hint.playerId) {
-        lastResolvedPlayer = undefined
-        persistedPlayerHint = false
-      }
-    }
-    return undefined
+    return { staleStatus: response.status === 400 || response.status === 403 || response.status === 404 }
   }
   let raw: Record<string, unknown>
   try {
     raw = await response.json() as Record<string, unknown>
   } catch {
-    return undefined
+    return {}
   }
-  if (!playsWithParams(raw)) return undefined
-  writeLastPlayer(cached.playerId, cached.player.signature_timestamp || hint.signatureTimestamp, extExposed)
-  return { raw, player: cached.player, playerId: cached.playerId }
+  return playsWithParams(raw) ? { raw } : {}
 }
 
-const readWatchFallback = (
+const fetchSignedInPlayerJson = async (videoId: string, signatureTimestamp: number) => {
+  try {
+    const client = resolvedCatalog ?? await catalogInnertube()
+    const { data } = await client.actions.execute('/player', {
+      videoId,
+      racyCheckOk: true,
+      contentCheckOk: true,
+      playbackContext: { contentPlaybackContext: { signatureTimestamp } },
+    })
+    const raw = data as Record<string, unknown>
+    return playsWithParams(raw) ? raw : undefined
+  } catch {
+    return undefined
+  }
+}
+
+const fetchStsMatchedPlayerResponse = async (videoId: string, player: Player) => {
+  if (!player.signature_timestamp || player.signature_timestamp <= 0) return undefined
+  if (hasSessionCookie()) {
+    const raw = await fetchSignedInPlayerJson(videoId, player.signature_timestamp)
+    return raw ? { raw, signedIn: true } : undefined
+  }
+  const { raw } = await fetchSignedOutPlayerJson(videoId, player.signature_timestamp)
+  return raw ? { raw, signedIn: false } : undefined
+}
+
+const fetchFastPlayerResponse = async (
+  videoId: string,
+): Promise<{ raw: Record<string, unknown>, player: Player, playerId: string, signedIn: boolean } | undefined> => {
+  const hint = currentPlayerHint()
+  if (!hint) return undefined
+
+  const signedIn = hasSessionCookie()
+  const extExposed = Boolean(loadedLib()?.isExtensionExposed())
+  const early = takeEarlyPlayerPrefetch(videoId)
+  if (early && signedIn) {
+    void early.then((response) => response?.body?.cancel().catch(() => {})).catch(() => {})
+  }
+
+  const cachedPromise = resolveCachedPlayer(hint)
+  if (signedIn) {
+    const [cached, signedInRaw] = await Promise.all([
+      cachedPromise,
+      fetchSignedInPlayerJson(videoId, hint.signatureTimestamp),
+    ])
+    if (!cached) return undefined
+    const sts = cached.player.signature_timestamp
+    const finalRaw = sts > 0 && sts !== hint.signatureTimestamp
+      ? await fetchSignedInPlayerJson(videoId, sts)
+      : signedInRaw
+    if (!finalRaw) return undefined
+    writeLastPlayer(cached.playerId, sts || hint.signatureTimestamp, extExposed)
+    return { raw: finalRaw, player: cached.player, playerId: cached.playerId, signedIn: true }
+  }
+
+  const [cached, result] = await Promise.all([
+    cachedPromise,
+    fetchSignedOutPlayerJson(videoId, hint.signatureTimestamp, early),
+  ])
+  if (!cached) return undefined
+  const clearStaleHint = () => {
+    clearLastPlayer()
+    if (lastResolvedPlayer?.playerId === hint.playerId) {
+      lastResolvedPlayer = undefined
+      persistedPlayerHint = false
+    }
+  }
+  if (result.staleStatus) {
+    clearStaleHint()
+    return undefined
+  }
+  const sts = cached.player.signature_timestamp
+  let finalRaw = result.raw
+  if (sts > 0 && sts !== hint.signatureTimestamp) {
+    const retry = await fetchSignedOutPlayerJson(videoId, sts)
+    if (retry.staleStatus) {
+      clearStaleHint()
+      return undefined
+    }
+    finalRaw = retry.raw
+  }
+  if (!finalRaw) return undefined
+  writeLastPlayer(cached.playerId, sts || hint.signatureTimestamp, extExposed)
+  return { raw: finalRaw, player: cached.player, playerId: cached.playerId, signedIn: false }
+}
+
+// When /watch streams a variant player bundle (e.g. player_es6_tcl.vflset with STS 20788001) while youtubei.js
+// deciphers with player_es6.vflset (STS 20788), switch immediately to an explicit STS-matched /player response so
+// googlevideo.com does not reject deciphered URLs with 403, while letting /watch finish streaming window.ytAtN.
+const readWatchWithStsRecovery = async (
   videoId: string,
   playerParams: string | undefined,
-  onPlayer: (started: Promise<Player>) => void,
-) => fetchPlayerResponse(
-  videoId,
-  playerParams ? catalogVisitor() : undefined,
-  playerParams,
-  (pageId) => {
-    const started = loadPagePlayer(pageId)
-    void started.catch(() => {})
-    onPlayer(started)
-  },
-)
+  onPlayer: (started: Promise<Player>, pageId: string) => void,
+  onStsMatched: (signedIn: boolean, pageId: string) => void,
+  onStsAttempt: () => void,
+): Promise<Record<string, unknown>> => {
+  const earlyMatch = Promise.withResolvers<{ raw: Record<string, unknown>, signedIn: boolean, pageId: string } | undefined>()
+  void earlyMatch.promise.catch(() => {})
+  let matchedPromise: Promise<{ raw: Record<string, unknown>, signedIn: boolean, pageId: string } | undefined> | undefined
 
-/* Plain /watch reads omit X-Goog-Visitor-Id: sending it on plain signed-out reads scheduled pre-roll ads on 16 of 18
-   opens (5.9 to 15.2 s start), whereas omitting it dropped pre-roll scheduling to 0 of 4 (1.78 to 2.91 s start,
-   measured 2026-11-21). Card reads carry playerParams (pp), which skip pre-roll holds, so they send the catalog's visitor.
-   When signed out with a cached player, plain reads without playerParams use fast `/youtubei/v1/player` with no visitorData
-   or params (0 ms ad backoff), while card clicks with playerParams keep `readWatchFallback` (`GET /watch?v=...&pp=...`). */
+  const watchRaw = fetchPlayerResponse(
+    videoId,
+    playerParams ? catalogVisitor() : undefined,
+    playerParams,
+    (pageId, jsUrl) => {
+      const started = loadPagePlayer(pageId)
+      void started.catch(() => {})
+      onPlayer(started, pageId)
+      if (isMismatchedPlayerVariant(jsUrl) && !matchedPromise) {
+        onStsAttempt()
+        matchedPromise = started
+          .then((player) => fetchStsMatchedPlayerResponse(videoId, player))
+          .then((matched) => (matched ? { ...matched, pageId } : undefined))
+          .catch(() => undefined)
+        void matchedPromise.then((matched) => {
+          if (matched) earlyMatch.resolve(matched)
+        })
+      }
+    },
+  )
+  void watchRaw.catch(() => {})
+
+  try {
+    const winner = await Promise.race([
+      watchRaw.then((raw) => ({ kind: 'watch' as const, raw })),
+      earlyMatch.promise.then((matched) => ({ kind: 'matched' as const, matched })),
+    ])
+    if (winner.kind === 'matched' && winner.matched) {
+      onStsMatched(winner.matched.signedIn, winner.matched.pageId)
+      return winner.matched.raw
+    }
+    if (matchedPromise) {
+      const matched = await matchedPromise
+      if (matched) {
+        onStsMatched(matched.signedIn, matched.pageId)
+        return matched.raw
+      }
+    }
+    return winner.kind === 'watch' ? winner.raw : await watchRaw
+  } finally {
+    earlyMatch.resolve(undefined)
+  }
+}
+
+/* Cold /watch reads omit X-Goog-Visitor-Id on plain opens (sending it scheduled pre-roll ads on 16 of 18 opens)
+   and send the catalog visitor with pp when card params are present. Warm opens with a cached player use fast
+   /youtubei/v1/player with explicit signatureTimestamp (signed out without visitorData or params -> 0 ms ad backoff;
+   signed in via session lane) to avoid both 2 MB /watch reads and player_es6_tcl STS mismatches. */
 export const prefetchInitialPlayerResponse = (videoId: string, playerParams?: string, skipFastPath = false) => {
   const key = playbackCacheKey(videoId, playerParams)
   const cached = playbackResponseCache.get(key)
   if (cached) return cached
   let startedPlayer: Promise<Player> | undefined
-  const fastMeta: FastPathMeta = { used: false }
+  const fastMeta: FastPathMeta = { used: false, signedIn: false }
   const promise = (async () => {
-    if (!skipFastPath && !playerParams && !hasSessionCookie() && currentPlayerHint()) {
+    if (!skipFastPath && currentPlayerHint()) {
       const fast = await fetchFastPlayerResponse(videoId)
       if (fast) {
         fastMeta.used = true
+        fastMeta.signedIn = fast.signedIn
         fastMeta.playerId = fast.playerId
         startedPlayer = Promise.resolve(fast.player)
+        if (!(typeof hasLivePoTokenSession === 'function' && hasLivePoTokenSession())) {
+          warmChallengePage(undefined, warmPagePlayer)
+          warmPoTokenSession(videoId)
+        }
         return fast.raw
       }
     }
-    return readWatchFallback(videoId, playerParams, (started) => {
-      startedPlayer = started
-    })
+    return readWatchWithStsRecovery(
+      videoId,
+      playerParams,
+      (started, pageId) => {
+        startedPlayer = started
+        fastMeta.playerId ??= pageId
+      },
+      (signedIn, pageId) => {
+        fastMeta.used = true
+        fastMeta.signedIn = signedIn
+        fastMeta.playerId = pageId
+      },
+      () => {
+        fastMeta.stsAttempted = true
+      },
+    )
   })()
   fastPathMeta.set(promise, fastMeta)
   prefetchedPlayerFor.set(promise, () => startedPlayer)
@@ -874,6 +1012,8 @@ export const getSabrSource = async (
   let raw: Record<string, unknown>
   let rawPromise: Promise<Record<string, unknown>> | undefined
   let usedFastPath = false
+  let signedInFastPlayer = false
+  let stsAttempted = false
   let fastPlayerId: string | undefined
   // The WEB GVS/streaming poToken is bound to the VIDEO ID, not the visitor or datasync id; the botguard session itself stays visitor/attestation-bound.
   const mintIdentifier = videoId
@@ -894,10 +1034,24 @@ export const getSabrSource = async (
     /* YouTube counts a playback toward the Home of the visitor its watch page was read as, and only when the
        registration names that visitor too (3 of 3 with both, 0 of 4 with either alone, measured 2026-11-10). Card reads
        carry playerParams (pp), which skip pre-roll holds, so they send the catalog's visitor while plain reads omit it. */
+    const forceFastMeta: FastPathMeta = { used: false, signedIn: false }
     if (forceWatchPage) {
-      rawPromise = readWatchFallback(videoId, playerParams, (started) => {
-        startedPlayer = started
-      })
+      rawPromise = readWatchWithStsRecovery(
+        videoId,
+        playerParams,
+        (started, pageId) => {
+          startedPlayer = started
+          forceFastMeta.playerId ??= pageId
+        },
+        (signedIn, pageId) => {
+          forceFastMeta.used = true
+          forceFastMeta.signedIn = signedIn
+          forceFastMeta.playerId = pageId
+        },
+        () => {
+          forceFastMeta.stsAttempted = true
+        },
+      )
     } else {
       const cacheKey = playbackCacheKey(videoId, playerParams)
       rawPromise = prefetchInitialPlayerResponse(videoId, playerParams, preview)
@@ -916,13 +1070,33 @@ export const getSabrSource = async (
     // Do not stall cold direct /watch or /shorts opens on catalogInnertube() (/sw.js_data + /config): playback
     // builds its DASH manifest and SABR URL off the watch page alone while catalog warms in the background.
     raw = await rawPromise
-    const meta = fastPathMeta.get(rawPromise)
+    const meta = forceWatchPage ? forceFastMeta : fastPathMeta.get(rawPromise)
     usedFastPath = Boolean(meta?.used)
+    signedInFastPlayer = Boolean(meta?.signedIn)
+    stsAttempted = Boolean(meta?.stsAttempted)
     fastPlayerId = meta?.playerId
     catalogClient = resolvedCatalog
   }
   if (usedFastPath && !(typeof hasLivePoTokenSession === 'function' && hasLivePoTokenSession())) {
     warmChallengePage(undefined, warmPagePlayer)
+  }
+  let playerPromise = decipherPlayer(
+    pagePlayerOf(raw) ?? previewAnswer?.playerId ?? fastPlayerId,
+    startedPlayer ?? (rawPromise ? prefetchedPlayerFor.get(rawPromise)?.() : undefined),
+  )
+  if (!usedFastPath && !previewAnswer && !stsAttempted && (pageStsOf(raw) !== undefined || isMismatchedPlayerVariant(pageJsUrlOf(raw)))) {
+    const resolvedPlayer = await playerPromise
+    playerPromise = Promise.resolve(resolvedPlayer)
+    if (needsStsMatchedPlayer(raw, resolvedPlayer)) {
+      const matched = await fetchStsMatchedPlayerResponse(videoId, resolvedPlayer)
+      if (matched) {
+        raw = matched.raw
+        usedFastPath = true
+        signedInFastPlayer = matched.signedIn
+        fastPlayerId = resolvedPlayer.player_id
+        catalogClient = resolvedCatalog ?? catalogClient
+      }
+    }
   }
   const catalogReady = catalogClient ? Promise.resolve(catalogClient) : catalogInnertube()
   if (catalogClient) {
@@ -967,15 +1141,13 @@ export const getSabrSource = async (
       allowedKeys = new Set([selectedVideo.key, selectedAudio.key])
     }
   }
-  const playerPromise = decipherPlayer(
-    pagePlayerOf(raw) ?? previewAnswer?.playerId ?? fastPlayerId,
-    startedPlayer ?? (rawPromise ? prefetchedPlayerFor.get(rawPromise)?.() : undefined),
-  )
   if (!preview || playerParams) {
     void Promise.resolve().then(async () => {
       const client = catalogClient ?? await catalogReady
       const clientContext = client.session.context as unknown as InnertubeContext
-      const answer = await trackingAnswer(videoId, raw, client, () => playerPromise.then((player) => player.signature_timestamp))
+      const answer = signedInFastPlayer
+        ? raw
+        : await trackingAnswer(videoId, raw, client, () => playerPromise.then((player) => player.signature_timestamp))
       return registerPlayback(answer, nonce, beaconFormats(raw), clientContext.client.visitorData)
     }).catch(() => {})
   }

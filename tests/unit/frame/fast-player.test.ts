@@ -13,6 +13,8 @@ const state = vi.hoisted(() => ({
   egressResponder: undefined as ((url: string, init: RequestInit) => Response | Promise<Response>) | undefined,
   fetchCalls: [] as { url: string, init?: RequestInit }[],
   fetchResponder: undefined as ((url: string, init?: RequestInit) => Response | Promise<Response>) | undefined,
+  actionsCalls: [] as Array<[string, Record<string, unknown>]>,
+  actionsResponder: undefined as ((endpoint: string, payload: Record<string, unknown>) => Promise<{ data: unknown }>) | undefined,
 }))
 
 vi.mock('../../../src/engine/platform', async (importOriginal) => {
@@ -56,7 +58,14 @@ vi.mock('youtubei.js/web', async (importOriginal) => {
     Innertube: {
       create: async () => ({
         session: { context, player: makePlayer('fallback_iframe') },
-        actions: { session: {}, execute: async () => ({ data: {} }) },
+        actions: {
+          session: {},
+          execute: async (endpoint: string, payload: Record<string, unknown>) => {
+            state.actionsCalls.push([endpoint, payload])
+            if (state.actionsResponder) return state.actionsResponder(endpoint, payload)
+            return { data: {} }
+          },
+        },
       }),
     },
     Player: {
@@ -108,15 +117,25 @@ const okPlayerPayload = (videoId = VIDEO) => ({
   },
 })
 
-const okWatchHtml = (videoId = VIDEO, withPlayerJs = true) =>
-  watchPage(
-    withPlayerJs
-      ? { playerJsUrl: `\\/s\\/player\\/${PLAYER_ID}\\/player_ias.vflset\\/en_US\\/base.js` }
-      : {},
-  ).replace(
+const okWatchHtml = (
+  videoId = VIDEO,
+  withPlayerJs: boolean | { playerJsUrl?: string, sts?: number, payload?: Record<string, unknown> } = true,
+) => {
+  const options = typeof withPlayerJs === 'boolean'
+    ? (withPlayerJs ? { playerJsUrl: `\\/s\\/player\\/${PLAYER_ID}\\/player_ias.vflset\\/en_US\\/base.js` } : {})
+    : withPlayerJs
+  let html = watchPage(options.playerJsUrl ? { playerJsUrl: options.playerJsUrl } : {})
+  if (options.sts !== undefined) {
+    html = html.replace(
+      '"INNERTUBE_CONTEXT_CLIENT_VERSION":"2.20261008.00.00"',
+      `"INNERTUBE_CONTEXT_CLIENT_VERSION":"2.20261008.00.00","STS":${options.sts}`,
+    )
+  }
+  return html.replace(
     /var ytInitialPlayerResponse = \{[^;]*\};/,
-    `var ytInitialPlayerResponse = ${JSON.stringify(okPlayerPayload(videoId))};`,
+    `var ytInitialPlayerResponse = ${JSON.stringify(options.payload ?? okPlayerPayload(videoId))};`,
   )
+}
 
 const createStorage = () => {
   const store = new Map<string, string>()
@@ -171,6 +190,8 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     state.egressResponder = undefined
     state.fetchCalls = []
     state.fetchResponder = undefined
+    state.actionsCalls = []
+    state.actionsResponder = undefined
     storage = createStorage()
     vi.stubGlobal('localStorage', storage)
     vi.stubGlobal('MediaSource', { isTypeSupported: () => true })
@@ -296,7 +317,7 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     await vi.waitFor(() => expect(earlyCancelled).toBe(true))
   })
 
-  it('falls back to /watch when Player.fromCache misses, /player errors or refuses, clearLastPlayer runs, forceWatchPage is set, or signed in', async () => {
+  it('falls back to /watch when Player.fromCache misses, /player errors or refuses, clearLastPlayer runs, or forceWatchPage is set', async () => {
     state.extExposed = false
     writeLastPlayer(PLAYER_ID, 20788, true)
     const { getSabrSource } = await import('../../../src/frame/innertube')
@@ -345,33 +366,18 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     await getSabrSource(SECOND_VIDEO)
     expect(state.egressCalls.filter((c) => c.url === PLAYER_ENDPOINT)).toHaveLength(0)
     expect(state.fetchCalls.filter((c) => c.url.includes(`v=${SECOND_VIDEO}`))).toHaveLength(1)
-
-    // 6. Signed-in mode bypasses fast /player completely.
-    const { realm } = await import('../../../src/frame/realm')
-    realm.cookie = 'SAPISID=signed-in'
-    state.egressCalls.length = 0
-    state.fetchCalls.length = 0
-    await getSabrSource(VIDEO)
-    expect(state.egressCalls.filter((c) => c.url === PLAYER_ENDPOINT)).toHaveLength(0)
-    expect(state.fetchCalls.filter((c) => c.url.includes(`v=${VIDEO}`))).toHaveLength(1)
   })
 
-  it('skips fast /player when card playerParams are present so GET /watch carries pp and X-Goog-Visitor-Id', async () => {
-    state.extExposed = false
-    writeLastPlayer(PLAYER_ID, 20788, true)
-    state.egressCalls.length = 0
-    state.fetchCalls.length = 0
-    state.egressResponder = (url) => url === PLAYER_ENDPOINT
-      ? new Response(JSON.stringify(okPlayerPayload(VIDEO)), { status: 200 })
-      : new Response(null)
-    state.fetchResponder = () => new Response(okWatchHtml(VIDEO, true))
-
+  it('uses fast /player without visitorData or params on warm card clicks, while cold card clicks keep GET /watch with pp and X-Goog-Visitor-Id', async () => {
+    await wireDirectRealmFetch()
     const { prefetchInitialPlayerResponse, getSabrSource } = await import('../../../src/frame/innertube')
-    await prefetchInitialPlayerResponse(VIDEO, 'card-pp-token')
-    const source = await getSabrSource(VIDEO, 'card-pp-token')
 
-    expect(source.playerParams).toBe('card-pp-token')
-    expect(state.egressCalls.filter((c) => c.url === PLAYER_ENDPOINT)).toHaveLength(0)
+    // Cold card click without a cached player hint reads GET /watch?v=...&pp=... with X-Goog-Visitor-Id.
+    state.fetchResponder = () => new Response(okWatchHtml(VIDEO, false))
+    await prefetchInitialPlayerResponse(VIDEO, 'card-pp-token')
+    const coldCard = await getSabrSource(VIDEO, 'card-pp-token')
+    expect(coldCard.playerParams).toBe('card-pp-token')
+    expect(state.fetchCalls.filter((c) => c.url === PLAYER_ENDPOINT)).toHaveLength(0)
     const cardWatch = state.fetchCalls.filter((c) => c.url.includes(`v=${VIDEO}&pp=card-pp-token`))
     expect(cardWatch).toHaveLength(1)
     const headers = cardWatch[0]!.init?.headers as Record<string, string> | Headers | undefined
@@ -379,6 +385,211 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
       ? headers.get('X-Goog-Visitor-Id')
       : headers?.['X-Goog-Visitor-Id'] ?? headers?.['x-goog-visitor-id']
     expect(visitor).toBe('visitor-catalog')
+
+    // Warm card click with a cached player hint uses fast ad-free /player instead of /watch?v=...&pp=...
+    writeLastPlayer(PLAYER_ID, 20788, true)
+    state.fetchCalls.length = 0
+    state.hasLiveSession = true
+    state.fetchResponder = (url) => {
+      if (url === PLAYER_ENDPOINT) {
+        return new Response(JSON.stringify(okPlayerPayload(SECOND_VIDEO)), { status: 200 })
+      }
+      throw new Error(`unexpected watch read: ${url}`)
+    }
+    await prefetchInitialPlayerResponse(SECOND_VIDEO, 'card-pp-token')
+    const warmCard = await getSabrSource(SECOND_VIDEO, 'card-pp-token')
+    expect(warmCard.playerParams).toBeUndefined()
+    expect(warmCard.endScreen).toEqual([expect.objectContaining({ kind: 'video', videoId: 'end-1', title: 'Next Video' })])
+    expect(state.fetchCalls.some((c) => c.url.includes('/watch'))).toBe(false)
+    const playerReq = state.fetchCalls.find((c) => c.url === PLAYER_ENDPOINT)
+    expect(playerReq).toBeDefined()
+    expect(new Headers(playerReq!.init?.headers).get('x-goog-visitor-id')).toBeNull()
+    const sent = JSON.parse(playerReq!.init?.body as string) as Record<string, unknown> & {
+      context: { client: { visitorData?: string } }
+    }
+    expect(sent.context.client.visitorData).toBeUndefined()
+    expect(sent.params).toBeUndefined()
+  })
+
+  it('uses session-lane /player on signed-in warm opens, skips duplicate trackingAnswer on brand channels, and falls back to /watch on refusal', async () => {
+    const { realm } = await import('../../../src/frame/realm')
+    realm.cookie = 'SAPISID=signed-in'
+    storage.setItem('yt-client:channel', '104999')
+    writeLastPlayer(PLAYER_ID, 20788, true)
+    state.hasLiveSession = true
+    state.actionsResponder = async () => ({
+      data: {
+        ...okPlayerPayload(VIDEO),
+        playbackTracking: {
+          videostatsPlaybackUrl: { baseUrl: 'https://s.youtube.com/api/stats/playback?docid=fast' },
+          videostatsWatchtimeUrl: { baseUrl: 'https://s.youtube.com/api/stats/watchtime?docid=fast' },
+        },
+      },
+    })
+    state.fetchResponder = () => new Response(okWatchHtml(VIDEO, true))
+
+    const { getSabrSource } = await import('../../../src/frame/innertube')
+    const fast = await getSabrSource(VIDEO, 'card-pp-token')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(fast.streamingUrl).toContain(`player=${PLAYER_ID}`)
+    expect(fast.playerParams).toBeUndefined()
+    expect(state.fetchCalls.some((c) => c.url.includes('/watch'))).toBe(false)
+    expect(state.egressCalls.filter((c) => c.url === PLAYER_ENDPOINT)).toHaveLength(0)
+    expect(state.actionsCalls).toEqual([[
+      '/player',
+      {
+        videoId: VIDEO,
+        racyCheckOk: true,
+        contentCheckOk: true,
+        playbackContext: { contentPlaybackContext: { signatureTimestamp: 20788 } },
+      },
+    ]])
+    expect(state.fetchCalls.some((c) => c.url.includes('/api/stats/playback'))).toBe(true)
+
+    // Non-playable /player response falls back cleanly to /watch.
+    state.actionsCalls.length = 0
+    state.fetchCalls.length = 0
+    state.actionsResponder = async () => ({ data: { playabilityStatus: { status: 'UNPLAYABLE' } } })
+    const fallback = await getSabrSource(SECOND_VIDEO)
+    expect(fallback.streamingUrl).toContain(`player=${PLAYER_ID}`)
+    expect(state.fetchCalls.filter((c) => c.url.includes(`/watch?v=${SECOND_VIDEO}`))).toHaveLength(1)
+  })
+
+  it('recovers immediately to STS-matched /player when cold /watch streams player_es6_tcl before ytInitialPlayerResponse finishes', async () => {
+    await wireDirectRealmFetch()
+    const html = okWatchHtml(VIDEO, {
+      playerJsUrl: `\\/s\\/player\\/${PLAYER_ID}\\/player_es6_tcl.vflset\\/en_US\\/base.js`,
+      sts: 20788001,
+      payload: {
+        ...okPlayerPayload(VIDEO),
+        streamingData: {
+          serverAbrStreamingUrl: `https://rr1.googlevideo.com/videoplayback?v=${VIDEO}&from=tcl`,
+          adaptiveFormats: okPlayerPayload(VIDEO).streamingData.adaptiveFormats,
+        },
+      },
+    })
+    const marker = 'var ytInitialPlayerResponse'
+    const splitAt = html.indexOf(marker)
+    let sendSecondChunk!: () => void
+    state.fetchResponder = (url) => {
+      if (url.includes('/watch')) {
+        return new Response(new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(html.slice(0, splitAt)))
+            sendSecondChunk = () => {
+              controller.enqueue(new TextEncoder().encode(html.slice(splitAt)))
+              controller.close()
+            }
+          },
+        }))
+      }
+      if (url === PLAYER_ENDPOINT) {
+        return new Response(JSON.stringify({
+          ...okPlayerPayload(VIDEO),
+          streamingData: {
+            serverAbrStreamingUrl: `https://rr1.googlevideo.com/videoplayback?v=${VIDEO}&from=sts20788`,
+            adaptiveFormats: okPlayerPayload(VIDEO).streamingData.adaptiveFormats,
+          },
+        }), { status: 200 })
+      }
+      return new Response(null)
+    }
+
+    const { getSabrSource } = await import('../../../src/frame/innertube')
+    const { takePageChallenge } = await import('../../../src/frame/watch-page')
+    const challengePromise = takePageChallenge()
+    // Resolves even before ytInitialPlayerResponse arrives in the second chunk!
+    const source = await getSabrSource(VIDEO, 'card-pp-token')
+    expect(source.streamingUrl).toContain('from=sts20788')
+    expect(source.streamingUrl).not.toContain('from=tcl')
+    expect(source.streamingUrl).toContain(`player=${PLAYER_ID}`)
+    expect(source.playerParams).toBeUndefined()
+    const playerReq = state.fetchCalls.find((c) => c.url === PLAYER_ENDPOINT)!
+    expect(new Headers(playerReq.init?.headers).get('x-goog-visitor-id')).toBeNull()
+    const sent = JSON.parse(playerReq.init?.body as string) as { playbackContext: { contentPlaybackContext: { signatureTimestamp: number } }, context: { client: { visitorData?: string } } }
+    expect(sent.playbackContext.contentPlaybackContext.signatureTimestamp).toBe(20788)
+    expect(sent.context.client.visitorData).toBeUndefined()
+
+    sendSecondChunk()
+    const challenge = await challengePromise
+    expect(challenge.program).toBeDefined()
+  })
+
+  it('recovers non-tcl /watch STS mismatches, preserves /watch refusals when /player refuses, and recovers signed-in cold /watch tcl', async () => {
+    await wireDirectRealmFetch()
+    const { getSabrSource } = await import('../../../src/frame/innertube')
+
+    // 1. Standard player_es6.vflset carrying mismatched STS 20788001 swaps via Place B.
+    state.fetchResponder = (url) => {
+      if (url.includes('/watch')) {
+        return new Response(okWatchHtml(VIDEO, {
+          playerJsUrl: `\\/s\\/player\\/${PLAYER_ID}\\/player_es6.vflset\\/en_US\\/base.js`,
+          sts: 20788001,
+          payload: {
+            ...okPlayerPayload(VIDEO),
+            streamingData: {
+              serverAbrStreamingUrl: `https://rr1.googlevideo.com/videoplayback?v=${VIDEO}&from=watch`,
+              adaptiveFormats: okPlayerPayload(VIDEO).streamingData.adaptiveFormats,
+            },
+          },
+        }))
+      }
+      if (url === PLAYER_ENDPOINT) {
+        return new Response(JSON.stringify({
+          ...okPlayerPayload(VIDEO),
+          streamingData: {
+            serverAbrStreamingUrl: `https://rr1.googlevideo.com/videoplayback?v=${VIDEO}&from=sts_place_b`,
+            adaptiveFormats: okPlayerPayload(VIDEO).streamingData.adaptiveFormats,
+          },
+        }), { status: 200 })
+      }
+      return new Response(null)
+    }
+    const mismatched = await getSabrSource(VIDEO, undefined, false, undefined, true)
+    expect(mismatched.streamingUrl).toContain('from=sts_place_b')
+
+    // 2. When /player returns UNPLAYABLE on a _tcl page, preserve the watch refusal card without duplicate Place B calls.
+    state.fetchCalls.length = 0
+    state.fetchResponder = (url) => {
+      if (url.includes('/watch')) {
+        return new Response(okWatchHtml(SECOND_VIDEO, {
+          playerJsUrl: `\\/s\\/player\\/${PLAYER_ID}\\/player_es6_tcl.vflset\\/en_US\\/base.js`,
+          sts: 20788001,
+          payload: { playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm your age' } },
+        }))
+      }
+      if (url === PLAYER_ENDPOINT) {
+        return new Response(JSON.stringify({ playabilityStatus: { status: 'UNPLAYABLE' } }), { status: 200 })
+      }
+      return new Response(null)
+    }
+    await expect(getSabrSource(SECOND_VIDEO, undefined, false, undefined, true)).rejects.toThrow('Sign in to confirm your age')
+    expect(state.fetchCalls.filter((c) => c.url === PLAYER_ENDPOINT)).toHaveLength(1)
+
+    // 3. Signed-in cold /watch _tcl recovers via session actions.execute rather than signed-out PLAYER_ENDPOINT.
+    const { realm } = await import('../../../src/frame/realm')
+    realm.cookie = 'SAPISID=signed-in'
+    clearLastPlayer()
+    state.actionsCalls.length = 0
+    state.fetchCalls.length = 0
+    state.egressCalls.length = 0
+    state.actionsResponder = async () => ({
+      data: {
+        ...okPlayerPayload(VIDEO),
+        streamingData: {
+          serverAbrStreamingUrl: `https://rr1.googlevideo.com/videoplayback?v=${VIDEO}&from=signed_in_tcl`,
+          adaptiveFormats: okPlayerPayload(VIDEO).streamingData.adaptiveFormats,
+        },
+      },
+    })
+    state.fetchResponder = () => new Response(okWatchHtml(VIDEO, {
+      playerJsUrl: `\\/s\\/player\\/${PLAYER_ID}\\/player_es6_tcl.vflset\\/en_US\\/base.js`,
+      sts: 20788001,
+    }))
+    const signedInRecovered = await getSabrSource(VIDEO)
+    expect(signedInRecovered.streamingUrl).toContain('from=signed_in_tcl')
+    expect(state.egressCalls.filter((c) => c.url === PLAYER_ENDPOINT)).toHaveLength(0)
+    expect(state.actionsCalls.some(([ep]) => ep === '/player')).toBe(true)
   })
 
   it('preserves LAST_PLAYER_KEY on transient /player statuses (429, 503) and clears on 400/403/404 or clearLastPlayer even when storage throws', async () => {

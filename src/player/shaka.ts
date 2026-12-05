@@ -526,9 +526,10 @@ export const startShakaPlayback = async ({
   installScheme()
   if (!shaka.Player.isBrowserSupported()) throw new Error('shaka: browser is not supported')
 
+  const safeStartTime = Number.isFinite(startTime) && startTime > 0 ? startTime : 0
   const maxHeight = requestedMaxHeight ?? Math.max(360, Math.ceil(video.getBoundingClientRect().height * devicePixelRatio))
   const resolvedOptions: OpenPlaybackOptions | undefined = openOptions
-    ?? (preview ? { preview: true } : startTime > 0 ? { prewarm: false } : undefined)
+    ?? (preview ? { preview: true } : safeStartTime > 0 ? { startTimeMs: Math.round(safeStartTime * 1_000) } : undefined)
   const sessionPromise = existingSessionPromise
     ?? (resolvedOptions
       ? api.openPlayback(videoId, maxHeight, playerParams, stableVolume, resolvedOptions)
@@ -702,7 +703,8 @@ export const startShakaPlayback = async ({
         url.searchParams.set('kind', context?.segment ? 'media' : 'init')
         // createSegmentIndex loads the index (and for WebM the init) with no stream; StreamingEngine's fetches name one
         url.searchParams.set('index', context?.segment || context?.stream ? '0' : '1')
-        url.searchParams.set('start', String((context?.segment?.getStartTime() ?? video.currentTime) * 1_000))
+        const fallbackTime = bridge.generation === 0 && video.currentTime === 0 ? safeStartTime : video.currentTime
+        url.searchParams.set('start', String((context?.segment?.getStartTime() ?? fallbackTime) * 1_000))
         return url.toString()
       })
     }
@@ -752,7 +754,7 @@ export const startShakaPlayback = async ({
       activePlayer.configure(liveOpening(session))
     } else if (pinnedOpening) {
       activePlayer.configure(vodOpening(session, { pinned: true }))
-    } else if (startTime === 0 && resolvedOptions?.prewarm !== false) {
+    } else if (resolvedOptions?.prewarm !== false) {
       openingRestricted = true
       activePlayer.configure(vodOpening(session, { pinned: false }))
     } else {
@@ -763,7 +765,7 @@ export const startShakaPlayback = async ({
           : {}),
       })
     }
-    await activePlayer.load(loadUrl, startTime || undefined, 'application/dash+xml')
+    await activePlayer.load(loadUrl, safeStartTime || undefined, 'application/dash+xml')
     if (signal.aborted) throw signal.reason
     const showEndScreen = (elements: EndScreenElement[]) => {
       if (!destroyed) onEndScreen?.(elements)

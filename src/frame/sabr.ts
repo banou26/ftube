@@ -1287,9 +1287,11 @@ export const createSabrSession = (
     return blobPromise
   }
 
-  const prewarmStart = () => {
+  const prewarmStart = (startTimeMs = 0) => {
     if (source.isLive || !videoFormat.initRange || initFetches.has(videoFormat.key) || dualInit) return
-    void startInitFetch('video', videoFormat, 0, seekGeneration, () => {}, true).catch(() => {})
+    const targetMs = Math.max(0, Number.isFinite(startTimeMs) ? startTimeMs : 0)
+    const clampedMs = source.durationMs > 0 ? Math.min(targetMs, Math.max(0, source.durationMs - 1_000)) : targetMs
+    void startInitFetch('video', videoFormat, clampedMs, seekGeneration, () => {}, true).catch(() => {})
   }
 
   const requestSegment = (
