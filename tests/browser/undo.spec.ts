@@ -9,6 +9,7 @@ test.beforeEach(async ({ page }) => {
 test('undoes adding a channel to a group via toast Undo button and Ctrl+Z, while ignoring inputs', async ({ page }) => {
   test.setTimeout(120_000)
   await page.addInitScript(() => {
+    if (window !== window.top) return
     localStorage.setItem('yt-client:groups', JSON.stringify([{
       id: 'g-tech',
       name: 'Tech',
@@ -68,6 +69,7 @@ test('undoes adding a channel to a group via toast Undo button and Ctrl+Z, while
 
 test('undoes deleting a group with subfolders from /feed/groups via toast Undo', async ({ page }) => {
   await page.addInitScript(() => {
+    if (window !== window.top) return
     const now = Date.now()
     localStorage.setItem('yt-client:groups', JSON.stringify([
       { id: 'g-parent', name: 'Gaming', emoji: '🎮', channels: [], updatedAt: now },
@@ -91,6 +93,7 @@ test('undoes deleting a group with subfolders from /feed/groups via toast Undo',
 
 test('expires undo after the toast disappears and stops Ctrl+Z from restoring expired deletions', async ({ page }) => {
   await page.addInitScript(() => {
+    if (window !== window.top) return
     const now = Date.now()
     localStorage.setItem('yt-client:groups', JSON.stringify([
       { id: 'g-expire', name: 'ExpireGroup', emoji: '⌛', channels: [], updatedAt: now },
