@@ -43,9 +43,11 @@ import { getEffectivePlaybackRate, getEffectiveQuality, subscribeTabPlayback, up
 import { Dialog } from '../components/ui/dialog'
 import { showToast } from '../components/ui/toast'
 import { PartyPlayback } from '../components/party-playback'
+import { useParty } from '../party/use-party'
 import { AudioPermissionPrompt } from './audio-prompt'
 import { AmbientBars, useWatchAmbientSurface } from './ambient-glow'
 import { Bezel } from './bezel'
+import { SpeedBoostPill, useLongPressSpeed } from './speed-boost'
 import { CaptionOverlay } from './caption-overlay'
 import { captionDeclarations, stepCaptionSize } from './caption-style'
 import { chapterIndexAt, chapterStep } from './chapters'
@@ -114,6 +116,9 @@ export const playerStyle = css`
     width: 100%;
     height: 100%;
     object-fit: contain;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
 
   .poster {
@@ -1418,6 +1423,10 @@ const VideoPlayer = (
   }, [inDocumentPip, closeMenu])
 
   const onContextMenu = (event: MouseEvent) => {
+    if (longPress.suppressesContextMenu()) {
+      event.preventDefault()
+      return
+    }
     const targetElement = event.target instanceof Element
       ? event.target
       : event.target instanceof Node
@@ -1452,7 +1461,30 @@ const VideoPlayer = (
     sampleTimer.current = setTimeout(() => setSample(undefined), CAPTION_SAMPLE_MS)
   }
 
+  const partyState = useParty()
+  const inParty = !isEmbed && partyState.status === 'active'
+
   // read at key time, so the listener is bound once rather than on every rendered frame
+  const longPress = useLongPressSpeed({
+    videoRef,
+    videoElement,
+    resetKey: videoId,
+    enabled: !isChromeless && !docked && !inDocumentPip && !inParty && !status && !refusal && !menu && !settingsOpen && !grid,
+    isLive,
+    getBehindLiveEdgeSec: () => {
+      const currentVideo = videoRef.current
+      if (!currentVideo || !latest.current.isLive) return undefined
+      const effectiveClip = latest.current.clipSuspended ? undefined : latest.current.activeClip
+      const range = seekWindow(currentVideo, latest.current.player, effectiveClip)
+      return Number.isFinite(range.end) && Number.isFinite(currentVideo.currentTime)
+        ? range.end - currentVideo.currentTime
+        : undefined
+    },
+    isEligibleTarget: (target) => target === videoRef.current,
+  })
+  const longPressRef = useRef(longPress)
+  longPressRef.current = longPress
+
   const latest = useRef({
     docked, inDocumentPip, grid, isLive, loop, loopStart, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
     toggleCaption, resizeCaptions, player, shortcuts, timesUp, chapterList, isEmbed,
@@ -1670,6 +1702,7 @@ const VideoPlayer = (
         case '<':
         case '>': {
           handled()
+          longPressRef.current.cancel({ restore: true })
           const maxRate = embedRef.current?.isolateSettings ? MAX_RATE : getSettings().maxPlaybackRate
           const rate = stepRate(video.playbackRate, key === '>' ? 1 : -1, maxRate)
           video.defaultPlaybackRate = rate
@@ -1819,6 +1852,7 @@ const VideoPlayer = (
     })
     touchGestureRef.current = false
     lastPointerTypeRef.current = ''
+    if (longPress.consumeSuppressedClick()) return
     if (docked && !compact && isTouchPointer(pointerType)) {
       if (menuAtPress.current) return
       if (!touchMiniAtPressRef.current) revealTouchMiniControls()
@@ -1917,6 +1951,7 @@ const VideoPlayer = (
       onPointerDown={isChromeless
         ? undefined
         : (event: PointerEvent) => {
+          longPress.onPointerDown(event)
           const now = Date.now()
           const touchPointer = isTouchPointer(event.pointerType)
             || (!isExplicitNonTouchPointer(event.pointerType) && isRecentTouch(latestTouchAt(), now))
@@ -2025,6 +2060,7 @@ const VideoPlayer = (
           />
         )
         : undefined}
+      {!isChromeless && longPress.boosted ? <SpeedBoostPill /> : undefined}
       {!isChromeless && bezel && !compact ? <Bezel key={bezel.id} cue={bezel} /> : undefined}
       {!isChromeless && status
         ? (

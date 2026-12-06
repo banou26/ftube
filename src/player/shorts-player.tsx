@@ -28,6 +28,7 @@ import { toRate } from './rates'
 import { SeekKnob } from './seek-knob'
 import { planPlayerSettingsSync } from './settings-sync'
 import { ShortsOptionsMenu } from './shorts-menu'
+import { SpeedBoostPill, useLongPressSpeed } from './speed-boost'
 import { bindSmoothPlaybackLoop } from './smooth-progress'
 import { bindWheelVolume } from './volume'
 
@@ -38,6 +39,9 @@ const playerStyle = css`
   border-radius: 12px;
   overflow: hidden;
   background: #000;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 
   &:fullscreen {
     border-radius: 0;
@@ -62,6 +66,9 @@ const playerStyle = css`
        1:1 or 16:9, and covering would crop their edges away rather than
        letting them letterbox. */
     object-fit: contain;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
 
   /* Lifts native WebVTT cues above the bottom metadata overlay and scrubber. */
@@ -504,6 +511,7 @@ const ShortsPlayer = (
   const [fullscreen, setFullscreen] = useState(false)
   const [progress, setProgress] = useState(0)
   const [scrubbing, setScrubbing] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [captionTracks, setCaptionTracks] = useState<CaptionTrack[]>([])
   const captionTracksRef = useRef<CaptionTrack[]>([])
@@ -1126,6 +1134,7 @@ const ShortsPlayer = (
   }, [])
 
   const applyPlaybackRate = useCallback((rate: number) => {
+    longPressRef.current.cancel({ restore: false })
     const maxRate = getSettings().maxPlaybackRate
     const clamped = toRate(rate, maxRate)
     const video = videoRef.current
@@ -1138,9 +1147,24 @@ const ShortsPlayer = (
     updateSettings({ ambientMode: !getSettings().ambientMode })
   }, [])
 
+  const handleMenuOpenChange = useCallback((open: boolean) => {
+    setMenuOpen(open)
+    onMenuOpenChange?.(open)
+  }, [onMenuOpenChange])
+
   const effectiveVolume = muted ? 0 : volume
   const visibleStatus = active ? status : ''
   const captionCopy = captionControlCopy(Boolean(caption))
+
+  const longPress = useLongPressSpeed({
+    videoRef,
+    videoElement: videoEl,
+    resetKey: videoId,
+    enabled: active && ready && !visibleStatus && !scrubbing && !menuOpen && !shortcutsDisabled && !inDocumentPip,
+    isEligibleTarget: (target) => target === videoRef.current || target === rootRef.current,
+  })
+  const longPressRef = useRef(longPress)
+  longPressRef.current = longPress
 
   useEffect(() => {
     const pill = volumePillRef.current
@@ -1192,7 +1216,19 @@ const ShortsPlayer = (
   }, [mediaState])
 
   return (
-    <div ref={rootRef} css={cueStyle ? [playerStyle, captionStyle(cueStyle)] : playerStyle} data-shorts-player-root='' onClick={togglePlay}>
+    <div
+      ref={rootRef}
+      css={cueStyle ? [playerStyle, captionStyle(cueStyle)] : playerStyle}
+      data-shorts-player-root=''
+      onPointerDown={longPress.onPointerDown}
+      onContextMenu={(event: TargetedMouseEvent<HTMLDivElement>) => {
+        if (longPress.suppressesContextMenu()) event.preventDefault()
+      }}
+      onClick={() => {
+        if (longPress.consumeSuppressedClick()) return
+        togglePlay()
+      }}
+    >
       <AmbientBars
         video={videoEl}
         enabled={ambientMode && active}
@@ -1205,6 +1241,7 @@ const ShortsPlayer = (
       {poster && !hasFrame ? <img className='poster' src={poster} alt='' /> : undefined}
       <video key={attempt} ref={bindVideo} playsInline preload='auto' />
       {active && !hasFrame && !visibleStatus ? <div className='spinner' /> : undefined}
+      {active && longPress.boosted ? <SpeedBoostPill placement='shorts' /> : undefined}
       {visibleStatus ? <p className='status'>{visibleStatus}</p> : undefined}
       {active && ready && paused
         ? (
@@ -1277,7 +1314,7 @@ const ShortsPlayer = (
                 side='below'
                 media={mediaState}
                 actions={menuActions}
-                onOpenChange={onMenuOpenChange}
+                onOpenChange={handleMenuOpenChange}
                 trigger={(
                   <button
                     type='button'
