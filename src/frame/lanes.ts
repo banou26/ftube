@@ -31,10 +31,10 @@ const YOUTUBE_HOST = /(^|\.)youtube\.com$/
 /**
  * The lane a request takes. Signed out: InnerTube POSTs on www.youtube.com go direct, which InnerTube answers for
  * youtube.fkn.app's origin, and every other youtube.com url takes the catalog lane. Signed in: static player asset
- * GETs (`/s/player/*` and `/iframe_api`) still take the catalog lane, and every other youtube.com url takes the
- * session lane, since InnerTube's answers carry no Access-Control-Allow-Credentials. Caption GETs go direct either
- * way, their urls being signed and needing no cookie. Anything else (googlevideo, the BotGuard interpreter,
- * GenerateIT) is media.
+ * GETs (`/s/player/*` and `/iframe_api`) and public search suggestions (`/complete/search`) still take the catalog
+ * lane, and every other youtube.com url takes the session lane, since InnerTube's answers carry no
+ * Access-Control-Allow-Credentials. Caption GETs go direct either way, their urls being signed and needing no cookie.
+ * Anything else (googlevideo, the BotGuard interpreter, GenerateIT) is media.
  */
 export const laneOf = (url: string, method: string, signedIn: boolean): LaneName => {
   let parsed: URL
@@ -44,6 +44,9 @@ export const laneOf = (url: string, method: string, signedIn: boolean): LaneName
     return 'media'
   }
   if (parsed.protocol !== 'https:' || !YOUTUBE_HOST.test(parsed.hostname)) return 'media'
+  if (parsed.hostname === 'suggestqueries-clients6.youtube.com' && method === 'GET' && parsed.pathname === '/complete/search') {
+    return 'catalog'
+  }
   if (parsed.hostname === 'www.youtube.com') {
     if (method === 'GET' && parsed.pathname === '/api/timedtext') return 'direct'
     if (method === 'GET' && (parsed.pathname.startsWith('/s/player/') || parsed.pathname === '/iframe_api')) return 'catalog'

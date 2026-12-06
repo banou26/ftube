@@ -4,7 +4,7 @@ import type { Platform } from '../../../src/engine/platform'
 import type { FrameApi } from '../../../src/frame/protocol'
 
 import { AGENT_UNAVAILABLE } from '../../../src/engine/agent-host'
-import { SIGNED_IN_KEY } from '../../../src/engine/signed-in'
+import { AUTH_SOURCE_KEY, SIGNED_IN_KEY } from '../../../src/engine/signed-in'
 
 const frameModule = vi.hoisted(() => ({ created: 0, closed: 0 }))
 vi.mock('../../../src/frame/index', () => ({
@@ -218,5 +218,146 @@ describe('starting the in-process local engine', () => {
     expect(frameModule.closed).toBe(1)
     expect(innertubeState.resets).toBe(1)
     expect(watchPageState.resets).toBe(1)
+  })
+
+  it('browser-session mode boots from extension cookies, waits for late exposure, retries BackgroundStoppedError, and routes session calls through pageFetch', async () => {
+    const stored = installHost({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser' })
+    const { host, answerCookie } = fakeAgentHost(false)
+    const agentCookieAsked = vi.fn()
+    answerCookie(() => {
+      agentCookieAsked()
+      return { result: 'SAPISID=wrong' }
+    })
+
+    const pageFetch = vi.fn(async (_url: string, _req: unknown) => ({
+      status: 200,
+      statusText: 'OK',
+      headers: [['content-type', 'application/json']] as [string, string][],
+      body: new TextEncoder().encode('{"ok":true}').buffer as ArrayBuffer,
+    }))
+    let exposed = false
+    const cookie = vi.fn(async ({ name }: { url: string, name: string }) => {
+      if (name === 'LOGIN_INFO') return { name, value: 'login-val' }
+      if (name === '__Secure-3PAPISID') return { name, value: 'sec3p/val' }
+      return null
+    })
+    cookie
+      .mockRejectedValueOnce(Object.assign(new Error('worker stopped'), { name: 'BackgroundStoppedError' }))
+      .mockResolvedValueOnce({ name: 'LOGIN_INFO', value: 'login-val' })
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ name: '__Secure-3PAPISID', value: 'sec3p/val' })
+
+    const platform: Platform = {
+      ...fakePlatform(),
+      browserSession: {
+        requestNetwork: async () => [{ allow: true }],
+        cookie,
+        fetch: async () => new Response(null),
+        isExposed: () => exposed,
+        waitForExposure: async () => {
+          exposed = true
+          return true
+        },
+        isPermissionDenied: (error) => error instanceof Error && error.name === 'PermissionDeniedError',
+        isBackgroundStopped: (error) => error instanceof Error && error.name === 'BackgroundStoppedError',
+        pageFetch,
+      },
+    }
+
+    const { startLocalEngine } = await import('../../../__yt_engine__/local')
+    const handle = await startLocalEngine({ platform, agentHost: host, direct: true })
+    expect(handle.signedIn).toBe(true)
+    expect(agentCookieAsked).not.toHaveBeenCalled()
+    expect(stored[SIGNED_IN_KEY]).toBe('1')
+    expect(stored[AUTH_SOURCE_KEY]).toBe('browser')
+    const { realm } = await import('../../../src/frame/realm')
+    expect(realm.cookie).toBe('SAPISID=sec3p/val')
+
+    const response = await realm.fetch('https://www.youtube.com/youtubei/v1/browse', {
+      method: 'POST',
+      headers: { authorization: 'SAPISIDHASH 1_x' },
+      body: '{}',
+    })
+    expect(await response.json()).toEqual({ ok: true })
+    expect(pageFetch).toHaveBeenCalledOnce()
+    handle.close()
+  })
+
+  it('browser-session mode clears flags on missing LOGIN_INFO or PermissionDeniedError, and keeps flags on missing exposure or transient error', async () => {
+    const missingLoginStore = installHost({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser' })
+    const { host } = fakeAgentHost(false)
+    const { startLocalEngine } = await import('../../../__yt_engine__/local')
+
+    const missingHandle = await startLocalEngine({
+      platform: {
+        ...fakePlatform(),
+        browserSession: {
+          requestNetwork: async () => [{ allow: true }],
+          cookie: async ({ name }) => (name === 'SAPISID' ? { name, value: 'only-sapisid' } : null),
+          fetch: async () => new Response(null),
+          isExposed: () => true,
+          waitForExposure: async () => true,
+          isPermissionDenied: (error) => error instanceof Error && error.name === 'PermissionDeniedError',
+          isBackgroundStopped: () => false,
+          pageFetch: async () => ({ status: 200, statusText: 'OK', headers: [], body: new ArrayBuffer(0) }),
+        },
+      },
+      agentHost: host,
+      direct: true,
+    })
+    expect(missingHandle.signedIn).toBe(false)
+    expect(missingLoginStore[SIGNED_IN_KEY]).toBeUndefined()
+    expect(missingLoginStore[AUTH_SOURCE_KEY]).toBeUndefined()
+    missingHandle.close()
+
+    vi.resetModules()
+    const deniedStore = installHost({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser' })
+    const { startLocalEngine: startAfterDeny } = await import('../../../__yt_engine__/local')
+    const deniedHandle = await startAfterDeny({
+      platform: {
+        ...fakePlatform(),
+        browserSession: {
+          requestNetwork: async () => [{ allow: true }],
+          cookie: async () => { throw Object.assign(new Error('denied'), { name: 'PermissionDeniedError' }) },
+          fetch: async () => new Response(null),
+          isExposed: () => true,
+          waitForExposure: async () => true,
+          isPermissionDenied: (error) => error instanceof Error && error.name === 'PermissionDeniedError',
+          isBackgroundStopped: () => false,
+          pageFetch: async () => ({ status: 200, statusText: 'OK', headers: [], body: new ArrayBuffer(0) }),
+        },
+      },
+      agentHost: fakeAgentHost(false).host,
+      direct: true,
+    })
+    expect(deniedHandle.signedIn).toBe(false)
+    expect(deniedStore[SIGNED_IN_KEY]).toBeUndefined()
+    expect(deniedStore[AUTH_SOURCE_KEY]).toBeUndefined()
+    deniedHandle.close()
+
+    vi.resetModules()
+    const unexposedStore = installHost({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser' })
+    const { startLocalEngine: startUnexposed } = await import('../../../__yt_engine__/local')
+    const unexposedHandle = await startUnexposed({
+      platform: {
+        ...fakePlatform(),
+        browserSession: {
+          requestNetwork: async () => [{ allow: true }],
+          cookie: async () => null,
+          fetch: async () => new Response(null),
+          isExposed: () => false,
+          waitForExposure: async () => false,
+          isPermissionDenied: () => false,
+          isBackgroundStopped: () => false,
+          pageFetch: async () => ({ status: 200, statusText: 'OK', headers: [], body: new ArrayBuffer(0) }),
+        },
+      },
+      agentHost: fakeAgentHost(false).host,
+      direct: true,
+    })
+    expect(unexposedHandle.signedIn).toBe(false)
+    expect(unexposedStore[SIGNED_IN_KEY]).toBe('1')
+    expect(unexposedStore[AUTH_SOURCE_KEY]).toBe('browser')
+    unexposedHandle.close()
   })
 })

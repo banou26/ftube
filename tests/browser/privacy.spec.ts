@@ -36,6 +36,7 @@ test('Settings links the privacy page, which lists every server the browser reac
   await expect(summary.getByText('What stays on this device?')).toBeVisible()
   await expect(summary.getByText('What does a video play or preview send?')).toBeVisible()
   await expect(summary.getByText('Which apps does signing out affect?')).toBeVisible()
+  await expect(summary).toContainText('signing out in FTube only disconnects FTube and leaves this browser signed in to YouTube')
   await expect(summary).toContainText('signing out of YouTube in FTube signs all of those fkn.app apps out of YouTube and Google on this device')
   await expect(summary.locator('a[href="#local-storage"]')).toHaveCount(1)
   await expect(summary.locator('a[href="#fkn-account"]')).toHaveCount(2)

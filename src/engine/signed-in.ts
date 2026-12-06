@@ -1,10 +1,18 @@
 /**
- * `localStorage['yt-client:signed-in']`, set once a sign-in through FKN's window ended signed in. It decides the jar
- * of the FKN page (`'persistent'` with it, `'ephemeral'` without), so a browser without it never attaches a page on
- * FKN's shared jar. A boolean, never an identity. Cleared on sign-out, and by the engine only on an answer that says
- * the jar holds no session (realm.ts), never on a timeout. Storage that cannot be read reads signed out.
+ * `localStorage['yt-client:signed-in']`, set once a sign-in ended signed in. Combined with `yt-client:auth-source`,
+ * it decides the jar of the FKN page (`'persistent'` for cloud sign-in, `'ephemeral'` when signed out or using
+ * the browser's own session via the FKN extension). Cleared on sign-out, and by the engine only on an answer that
+ * says the session ended or its permission was declined, never on a transient failure.
  */
 export const SIGNED_IN_KEY = 'yt-client:signed-in'
+
+/**
+ * `localStorage['yt-client:auth-source']`, distinguishing a browser-session sign-in (`'browser'`, read through the FKN
+ * extension) from FKN's cloud cookie jar (`'cloud'`, default when absent).
+ */
+export const AUTH_SOURCE_KEY = 'yt-client:auth-source'
+
+export type AuthSource = 'cloud' | 'browser'
 
 /**
  * `localStorage['yt-client:channel']`, the page ID of the brand channel the signed-in Google account acts as, which the
@@ -37,15 +45,27 @@ export const readSignedIn = () => {
   }
 }
 
-export const ensureSignedIn = () => {
+export const readAuthSource = (): AuthSource => {
+  try {
+    return localStorage.getItem(AUTH_SOURCE_KEY) === 'browser' ? 'browser' : 'cloud'
+  } catch {
+    return 'cloud'
+  }
+}
+
+export const ensureSignedIn = (source?: AuthSource) => {
   try {
     localStorage.setItem(SIGNED_IN_KEY, '1')
+    if (source === 'browser') localStorage.setItem(AUTH_SOURCE_KEY, 'browser')
+    else if (source === 'cloud') localStorage.removeItem(AUTH_SOURCE_KEY)
   } catch {}
 }
 
-export const markSignedIn = () => {
+export const markSignedIn = (source: AuthSource = 'cloud') => {
   try {
     localStorage.setItem(SIGNED_IN_KEY, '1')
+    if (source === 'browser') localStorage.setItem(AUTH_SOURCE_KEY, 'browser')
+    else localStorage.removeItem(AUTH_SOURCE_KEY)
     localStorage.removeItem(CHANNEL_KEY)
     localStorage.removeItem(AUTH_USER_KEY)
   } catch {}
@@ -54,6 +74,7 @@ export const markSignedIn = () => {
 export const clearSignedIn = () => {
   try {
     localStorage.removeItem(SIGNED_IN_KEY)
+    localStorage.removeItem(AUTH_SOURCE_KEY)
     localStorage.removeItem(CHANNEL_KEY)
     localStorage.removeItem(AUTH_USER_KEY)
   } catch {}

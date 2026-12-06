@@ -7,7 +7,7 @@ import type { FrameApi } from '../src/frame/protocol'
 import { expose } from 'osra'
 
 import { EGRESS_KEY } from '../src/engine/protocol'
-import { clearSignedIn, readAuthUser, readChannel } from '../src/engine/signed-in'
+import { clearSignedIn, readAuthSource, readAuthUser, readChannel, readSignedIn } from '../src/engine/signed-in'
 import { connectAgent, pageCookie, pageFetch, reportEngine } from '../src/frame/agent'
 import { resetPoTokenSession } from '../src/frame/botguard'
 import { connectDirectEgress, egressFetch } from '../src/frame/egress'
@@ -16,7 +16,38 @@ import { readSession, realm } from '../src/frame/realm'
 import { resetWatchPageState } from '../src/frame/watch-page'
 
 const SESSION_READ_MS = 30_000
+const BROWSER_EXPOSURE_WAIT_MS = 1_500
+const YOUTUBE_ORIGIN = 'https://www.youtube.com'
 const ENGINE_STALE_ERROR = 'yt-client: engine start superseded'
+
+const readBrowserSession = async (
+  browserSession: Platform['browserSession'],
+): Promise<{ cookie?: string, signedOut: boolean }> => {
+  if (typeof browserSession?.isExposed !== 'function' || typeof browserSession?.cookie !== 'function') {
+    return { signedOut: false }
+  }
+  if (!browserSession.isExposed()) {
+    const exposed = typeof browserSession.waitForExposure === 'function'
+      ? await browserSession.waitForExposure(BROWSER_EXPOSURE_WAIT_MS)
+      : false
+    if (!exposed) return { signedOut: false }
+  }
+  const readCookies = () => Promise.all(
+    ['LOGIN_INFO', 'SAPISID', '__Secure-3PAPISID'].map((name) => browserSession.cookie({ url: YOUTUBE_ORIGIN, name })),
+  )
+  try {
+    const [login, sapisid, secure] = await readCookies().catch((error: unknown) => {
+      if (browserSession.isBackgroundStopped?.(error)) return readCookies()
+      throw error
+    })
+    const value = sapisid?.value || secure?.value
+    return login?.value && value ? { cookie: `SAPISID=${value}`, signedOut: false } : { signedOut: true }
+  } catch (error) {
+    if (browserSession.isPermissionDenied?.(error)) return { signedOut: true }
+    console.warn('[yt-client] could not read browser YouTube session:', error instanceof Error ? error.message : String(error))
+    return { signedOut: false }
+  }
+}
 
 let frameLoaded = false
 let lastSignedIn: boolean | undefined
@@ -89,7 +120,12 @@ export const startLocalEngine = async ({
   connectAgent(agentHost.openBridge())
 
   stage('session')
-  const session = agentHost.signedIn ? await readSession(() => pageCookie(SESSION_READ_MS)) : { signedOut: false }
+  const useBrowserSession = !agentHost.signedIn && readSignedIn() && readAuthSource() === 'browser'
+  const session = useBrowserSession
+    ? await readBrowserSession(platform.browserSession)
+    : agentHost.signedIn
+      ? await readSession(() => pageCookie(SESSION_READ_MS))
+      : { signedOut: false }
   abortIfStale()
   if (session.signedOut) clearSignedIn()
   realm.cookie = session.cookie
@@ -116,7 +152,7 @@ export const startLocalEngine = async ({
     direct: directFetch,
     catalog: catalogLane,
     session: createSessionLane(
-      pageFetch,
+      useBrowserSession ? platform.browserSession.pageFetch : pageFetch,
       () => {
         realm.signedOut = true
         clearSignedIn()

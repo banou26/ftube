@@ -1,4 +1,5 @@
 import type { BrowserSession } from '../history/browser-history'
+import type { PageRequest, PageResponse } from './agent-protocol'
 import type { TransportRequest, TransportResponse } from './protocol'
 
 import { withLanguage } from './accept-language'
@@ -72,6 +73,66 @@ const isSabrVideoplaybackPost = (url: string, method: string | undefined) => {
 /** Whether an `extension.fetch` call stopped by an idle MV3 worker restart is safe to retry once. */
 export const mayRetryOnBackgroundStop = (url: string, method: string | undefined) =>
   mayHonourManualRedirect(method) || isSabrVideoplaybackPost(url, method)
+
+const YOUTUBE_WEB_HOST = 'www.youtube.com'
+const YOUTUBE_WEB_ORIGIN = 'https://www.youtube.com'
+const READ_INNERTUBE_POST_PATHS = new Set([
+  '/youtubei/v1/account/accounts_list',
+  '/youtubei/v1/browse',
+  '/youtubei/v1/next',
+  '/youtubei/v1/search',
+  '/youtubei/v1/player',
+  '/youtubei/v1/guide',
+  '/youtubei/v1/config',
+  '/youtubei/v1/navigation/resolve_url',
+])
+
+const isYoutubeWebUrl = (url: string): boolean => {
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'https:' && parsed.hostname === YOUTUBE_WEB_HOST
+  } catch {
+    return false
+  }
+}
+
+const mayRetryBrowserSessionFetch = (url: string, method: string): boolean => {
+  if (mayHonourManualRedirect(method)) return true
+  if (method.toUpperCase() !== 'POST') return false
+  try {
+    return READ_INNERTUBE_POST_PATHS.has(new URL(url).pathname)
+  } catch {
+    return false
+  }
+}
+
+const buildBrowserSessionHeaders = (
+  headers: Record<string, string> | undefined,
+  youtubeWeb: boolean,
+  includeOrigin: boolean,
+): Record<string, string> => {
+  const next: Record<string, string> = {}
+  for (const [key, value] of Object.entries(headers ?? {})) {
+    const lower = key.trim().toLowerCase()
+    if (lower === 'cookie') continue
+    if (youtubeWeb && (lower === 'referer' || lower === 'origin')) continue
+    next[key] = value
+  }
+  if (youtubeWeb) {
+    next.referer = `${YOUTUBE_WEB_ORIGIN}/`
+    if (includeOrigin) next.origin = YOUTUBE_WEB_ORIGIN
+  }
+  return next
+}
+
+/** Browser-session extension operations exposed to FTube's auth boot and session lane. */
+export type PlatformBrowserSession = BrowserSession & {
+  isExposed: () => boolean
+  waitForExposure: (timeoutMs: number) => Promise<boolean>
+  isPermissionDenied: (error: unknown) => boolean
+  isBackgroundStopped: (error: unknown) => boolean
+  pageFetch: (url: string, request: PageRequest, signal?: AbortSignal) => Promise<PageResponse>
+}
 
 /**
  * `response` with a body that calls `release` once it is read to its end, fails or is cancelled; with no body,
@@ -533,11 +594,82 @@ const create = async () => {
     }, releaseSignal)
   }
 
-  // the history import's only way to the browser's own YouTube session: each call goes to the extension alone, never to the broker or a relay
-  const browserSession: BrowserSession = {
+  const isPermissionDenied = (error: unknown) =>
+    Boolean((lib as Partial<typeof import('@fkn/lib')>).isPermissionDenied?.(error))
+    || (error instanceof Error && error.name === 'PermissionDeniedError')
+
+  const isBackgroundStopped = (error: unknown) =>
+    Boolean((lib as Partial<typeof import('@fkn/lib')>).isBackgroundStopped?.(error))
+    || (error instanceof Error && error.name === 'BackgroundStoppedError')
+
+  const waitForExposure = (timeoutMs: number): Promise<boolean> => {
+    if (lib.isExtensionExposed()) return Promise.resolve(true)
+    const controller = new AbortController()
+    let settled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    return new Promise<boolean>((resolve) => {
+      const done = (exposed: boolean) => {
+        if (settled) return
+        settled = true
+        if (timer !== undefined) clearTimeout(timer)
+        controller.abort()
+        resolve(exposed)
+      }
+      timer = setTimeout(() => done(lib.isExtensionExposed()), timeoutMs)
+      ;(timer as { unref?: () => void }).unref?.()
+      void waitForExtensionExposure(() => lib.isExtensionExposed(), controller.signal).then(() => done(true))
+    })
+  }
+
+  const pageFetch = async (url: string, request: PageRequest, signal?: AbortSignal): Promise<PageResponse> => {
+    if (signal?.aborted) throw signal.reason
+    const method = (request.method ?? 'GET').toUpperCase()
+    const youtubeWeb = isYoutubeWebUrl(url)
+    const includeOrigin = method !== 'GET' && method !== 'HEAD'
+    const headers = buildBrowserSessionHeaders(request.headers, youtubeWeb, includeOrigin)
+    const requestAbort = new AbortController()
+    const onCallerAbort = () => requestAbort.abort(signal?.reason)
+    signal?.addEventListener('abort', onCallerAbort, { once: true })
+    const runOnce = async (): Promise<PageResponse> => {
+      const response = await lib.extension.fetch(url, {
+        method,
+        headers,
+        body: includeOrigin ? (request.body ?? undefined) : undefined,
+        credentials: youtubeWeb ? 'include' : 'omit',
+        redirect: 'follow',
+        signal: requestAbort.signal,
+      })
+      const body = await response.arrayBuffer()
+      return {
+        status: response.status,
+        statusText: response.statusText,
+        headers: [...response.headers] as [string, string][],
+        body,
+      }
+    }
+    try {
+      return await runOnce().catch((error: unknown) => {
+        if (!signal?.aborted && isBackgroundStopped(error) && mayRetryBrowserSessionFetch(url, method)) {
+          return runOnce()
+        }
+        throw error
+      })
+    } finally {
+      signal?.removeEventListener('abort', onCallerAbort)
+      requestAbort.abort()
+    }
+  }
+
+  // the browser session's only way to the user's own YouTube session: every call goes to the extension alone, never to the broker or a relay
+  const browserSession: PlatformBrowserSession = {
     requestNetwork: (hosts, reason) => lib.extension.permissions.request([{ category: 'network', hosts, reason }]),
     cookie: (details) => lib.extension.cookies.get(details),
     fetch: (url, init) => lib.extension.fetch(url, init),
+    isExposed: () => lib.isExtensionExposed(),
+    waitForExposure,
+    isPermissionDenied,
+    isBackgroundStopped,
+    pageFetch,
   }
 
   return {

@@ -88,12 +88,13 @@ describe('the lane a request takes', () => {
     expect(laneOf('not a url', 'GET', false)).toBe('media')
   })
 
-  it('signed in: every YouTube url takes the session lane except static player assets (catalog) and captions (direct)', () => {
+  it('signed in: every YouTube url takes the session lane except static player assets and search suggestions (catalog) and captions (direct)', () => {
     expect(laneOf(SEARCH, 'POST', true)).toBe('session')
     expect(laneOf('https://www.youtube.com/youtubei/v1/account/accounts_list', 'POST', true)).toBe('session')
     expect(laneOf('https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'GET', true)).toBe('session')
     expect(laneOf('https://www.youtube.com/s/player/05692067/player_ias.vflset/en_US/base.js', 'GET', true)).toBe('catalog')
     expect(laneOf('https://www.youtube.com/iframe_api', 'GET', true)).toBe('catalog')
+    expect(laneOf('https://suggestqueries-clients6.youtube.com/complete/search?q=a', 'GET', true)).toBe('catalog')
     expect(laneOf('https://www.youtube.com/s/player/05692067/base.js', 'POST', true)).toBe('session')
     expect(laneOf('https://s.youtube.com/api/stats/playback?cpn=x', 'POST', true)).toBe('session')
     expect(laneOf(TIMEDTEXT, 'GET', true)).toBe('direct')

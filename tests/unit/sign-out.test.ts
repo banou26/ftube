@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { AUTH_USER_KEY, CHANNEL_KEY, SIGNED_IN_KEY } from '../../src/engine/signed-in'
+import { AUTH_SOURCE_KEY, AUTH_USER_KEY, CHANNEL_KEY, SIGNED_IN_KEY } from '../../src/engine/signed-in'
 import { BRAND_PAGE_ID } from './fixtures/accounts-list'
 
 const calls: string[] = []
@@ -132,5 +132,22 @@ describe('signing out', () => {
     await expect(signOut()).rejects.toThrow(/did not answer/)
     expect(calls.slice(calls.indexOf('attach persistent') + 1)).toEqual(['remove the frame', 'reset engine', 'detach the page'])
     expect(flagAtReset).toEqual([null, '1'])
+  })
+
+  it('disconnects locally under browser-session sign-in without clearing FKN cloud cookies', async () => {
+    const { stored, reload } = install()
+    stored[AUTH_SOURCE_KEY] = 'browser'
+    const tab = await import('../../src/sign-in')
+    vi.resetModules()
+    await import('../../src/sign-in')
+    await tab.signOut()
+    expect(calls).toEqual(['reset identity', 'reset engine', 'detach the page', 'go to /'])
+    expect(attachFrame).not.toHaveBeenCalled()
+    expect(clearCookies).not.toHaveBeenCalled()
+    expect(stored[SIGNED_IN_KEY]).toBeUndefined()
+    expect(stored[AUTH_SOURCE_KEY]).toBeUndefined()
+    expect(stored[AUTH_USER_KEY]).toBeUndefined()
+    expect(stored[CHANNEL_KEY]).toBeUndefined()
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
   })
 })

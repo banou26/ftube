@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { AUTH_USER_KEY, CHANNEL_KEY, SIGNED_IN_KEY } from '../../src/engine/signed-in'
+import { AUTH_SOURCE_KEY, AUTH_USER_KEY, CHANNEL_KEY, SIGNED_IN_KEY } from '../../src/engine/signed-in'
 import scramjetSignInStub from '../../public/__yt_scramjet__/signin.html?raw'
 import { BRAND_PAGE_ID } from './fixtures/accounts-list'
 
@@ -111,12 +111,17 @@ const blocked = () => Object.assign(new Error('window.open returned null'), { na
 const refused = () => Object.assign(new Error('the window refused to attach'), { name: 'FrameWindowRefusedError' })
 const terminal = new Error('cloud.attachFrame: the attached window closed; attach a fresh window')
 
+const requestPermissions = vi.fn<(items: unknown[]) => Promise<{ allow: boolean }[]>>(async () => [{ allow: true }])
+const getCookie = vi.fn<(details: { url: string, name: string }) => Promise<{ name: string, value: string } | null>>(async () => null)
+
 const lib = vi.hoisted(() => ({
   attachFrame: vi.fn<(options: Record<string, unknown>) => Promise<unknown>>(),
   isLocatorInvalid: () => false,
   isLocatorUnsupported: vi.fn<(error: unknown) => boolean>(() => false),
   isPermissionDenied: vi.fn<(error: unknown) => boolean>(() => false),
   isLocatorDenied: vi.fn<(error: unknown) => boolean>(() => false),
+  isBackgroundStopped: vi.fn<(error: unknown) => boolean>((error) => error instanceof Error && error.name === 'BackgroundStoppedError'),
+  isExtensionExposed: vi.fn(() => false),
   isTerminalError: (error: unknown) => (error as Error).message.includes('attach a fresh window'),
   loaded: true,
 }))
@@ -125,7 +130,10 @@ vi.mock('../../src/components/ui/toast', () => ({ showToast, dismissToast: vi.fn
 vi.mock('../../src/engine/client', () => ({ startEngine: async () => ({ resetIdentity }), resetEngine: () => {} }))
 vi.mock('../../src/engine/agent-host', () => ({ mountHiddenFrame: () => ({ remove: () => {} }), stopAgentHost: () => {} }))
 const startPlatform = vi.fn(async () => ({}))
-vi.mock('../../src/engine/platform', () => ({ startPlatform, loadedLib: () => (lib.loaded ? lib : undefined) }))
+vi.mock('../../src/engine/platform', () => ({
+  startPlatform,
+  loadedLib: () => (lib.loaded ? { ...lib, extension: { permissions: { request: requestPermissions }, cookies: { get: getCookie } } } : undefined),
+}))
 
 type Listener = (event: { data: unknown }) => void
 
@@ -194,6 +202,9 @@ describe('the sign-in window', () => {
     lib.isLocatorUnsupported.mockReset().mockReturnValue(false)
     lib.isPermissionDenied.mockReset().mockReturnValue(false)
     lib.isLocatorDenied.mockReset().mockReturnValue(false)
+    lib.isExtensionExposed.mockReset().mockReturnValue(false)
+    requestPermissions.mockReset().mockResolvedValue([{ allow: true }])
+    getCookie.mockReset().mockResolvedValue(null)
     lib.loaded = true
   })
 
@@ -653,6 +664,9 @@ describe('inline standalone PWA and jar-unreachable sign-in', () => {
     lib.isLocatorUnsupported.mockReset().mockReturnValue(false)
     lib.isPermissionDenied.mockReset().mockReturnValue(false)
     lib.isLocatorDenied.mockReset().mockReturnValue(false)
+    lib.isExtensionExposed.mockReset().mockReturnValue(false)
+    requestPermissions.mockReset().mockResolvedValue([{ allow: true }])
+    getCookie.mockReset().mockResolvedValue(null)
     lib.loaded = true
   })
 
@@ -845,6 +859,9 @@ describe('adding another Google account', () => {
     lib.isLocatorUnsupported.mockReset().mockReturnValue(false)
     lib.isPermissionDenied.mockReset().mockReturnValue(false)
     lib.isLocatorDenied.mockReset().mockReturnValue(false)
+    lib.isExtensionExposed.mockReset().mockReturnValue(false)
+    requestPermissions.mockReset().mockResolvedValue([{ allow: true }])
+    getCookie.mockReset().mockResolvedValue(null)
     lib.loaded = true
   })
 
@@ -911,6 +928,152 @@ describe('adding another Google account', () => {
     await poll(1)
     await vi.advanceTimersByTimeAsync(300)
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+  })
+
+  it('opens AddSession in a new tab under browser-session sign-in and saves known accounts on Reload click', async () => {
+    const sessionStored: Record<string, string> = {}
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key: string) => sessionStored[key] ?? null,
+      setItem: (key: string, value: string) => { sessionStored[key] = value },
+      removeItem: (key: string) => { delete sessionStored[key] },
+    })
+    const { reload, stored } = install(fakeLogin())
+    stored[SIGNED_IN_KEY] = '1'
+    stored[AUTH_SOURCE_KEY] = 'browser'
+    const open = vi.fn<(url: string, target: string, features: string) => unknown>(() => ({}))
+    vi.stubGlobal('window', { open })
+    const { addAccount } = await import('../../src/sign-in')
+
+    addAccount(['0'])
+    expect(open).toHaveBeenCalledOnce()
+    expect(open.mock.calls[0]![0]).toMatch(/^https:\/\/accounts\.google\.com\/AddSession/)
+    expect(open.mock.calls[0]![1]).toBe('_blank')
+    expect(open.mock.calls[0]![2]).toBe('noopener,noreferrer')
+    expect(lib.attachFrame).not.toHaveBeenCalled()
+    expect(showToast).toHaveBeenCalledOnce()
+    expect(sessionStored['yt-client:select-added-account']).toBe('["0"]')
+    const [, action, options] = showToast.mock.calls[0]! as [string, { label: string, onAction: () => void }, { durationMs?: number }]
+    expect(options?.durationMs).toBe(5 * 60_000)
+    expect(action.label).toBe('Reload')
+    action.onAction()
+    expect(reload).toHaveBeenCalledOnce()
+
+    open.mockReturnValueOnce(null)
+    showToast.mockClear()
+    addAccount(['0'])
+    expect(showToast).toHaveBeenCalledWith(
+      'The browser blocked the sign-in tab. Allow pop-ups for this site.',
+      expect.objectContaining({ label: 'Try again' }),
+    )
+  })
+})
+
+describe('extension browser-session sign-in', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    calls.length = 0
+    clickReasons.length = 0
+    styleTags.length = 0
+    channels.clear()
+    showToast.mockClear()
+    resetIdentity.mockClear()
+    startPlatform.mockClear()
+    lib.attachFrame.mockReset()
+    lib.isLocatorUnsupported.mockReset().mockReturnValue(false)
+    lib.isPermissionDenied.mockReset().mockReturnValue(false)
+    lib.isLocatorDenied.mockReset().mockReturnValue(false)
+    lib.isExtensionExposed.mockReset().mockReturnValue(true)
+    requestPermissions.mockReset().mockResolvedValue([{ allow: true }])
+    getCookie.mockReset().mockResolvedValue(null)
+    lib.loaded = true
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('requests YouTube network access once, retries BackgroundStoppedError, and signs in with browser cookies', async () => {
+    const { reload, stored } = install(fakeLogin())
+    const bgError = Object.assign(new Error('stopped'), { name: 'BackgroundStoppedError' })
+    requestPermissions
+      .mockRejectedValueOnce(bgError)
+      .mockResolvedValueOnce([{ allow: true }])
+    getCookie.mockImplementation(async ({ name }) => {
+      if (name === 'LOGIN_INFO') return { name, value: 'login-token' }
+      if (name === '__Secure-3PAPISID') return { name, value: 'sec3p/token' }
+      return null
+    })
+    const { signIn } = await import('../../src/sign-in')
+
+    signIn()
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    expect(requestPermissions).toHaveBeenCalledTimes(2)
+    expect(requestPermissions).toHaveBeenLastCalledWith([{
+      category: 'network',
+      hosts: ['www.youtube.com'],
+      reason: 'Use your YouTube session on this browser in FTube',
+    }])
+    expect(lib.attachFrame).not.toHaveBeenCalled()
+    expect(stored[SIGNED_IN_KEY]).toBe('1')
+    expect(stored[AUTH_SOURCE_KEY]).toBe('browser')
+    expect(resetIdentity).toHaveBeenCalledOnce()
+  })
+
+  it('falls back to cloud sign-in when the browser has no YouTube session, and offers direct cloud retry if blocked', async () => {
+    const login = fakeLogin()
+    const { reload, stored } = install(blocked(), login)
+    const { signIn } = await import('../../src/sign-in')
+
+    signIn()
+    await vi.waitFor(() => expect(showToast).toHaveBeenCalledOnce())
+    expect(lib.attachFrame).toHaveBeenCalledTimes(1)
+    const [message, action] = showToast.mock.calls[0]! as [string, { label: string, onAction: () => void }]
+    expect(message).toContain('This browser is not signed in to YouTube.')
+    expect(action.label).toBe('Sign in')
+
+    // Clicking the toast opens cloud sign-in directly without re-probing the extension.
+    action.onAction()
+    expect(lib.attachFrame).toHaveBeenCalledTimes(2)
+    expect(requestPermissions).toHaveBeenCalledTimes(1)
+    login.page.avatar = true
+    await poll(1)
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    expect(stored[SIGNED_IN_KEY]).toBe('1')
+    expect(stored[AUTH_SOURCE_KEY]).toBeUndefined()
+  })
+
+  it('does not auto-open a popup when browser YouTube access is declined, and offers manual cloud sign-in', async () => {
+    const login = fakeLogin()
+    install(login)
+    requestPermissions.mockResolvedValueOnce([{ allow: false }])
+    const { signIn } = await import('../../src/sign-in')
+
+    signIn()
+    await vi.waitFor(() => expect(showToast).toHaveBeenCalledOnce())
+    expect(lib.attachFrame).not.toHaveBeenCalled()
+    const [message, action] = showToast.mock.calls[0]! as [string, { label: string, onAction: () => void }]
+    expect(message).toBe('Browser YouTube access was declined.')
+    expect(action.label).toBe('Sign in with FKN')
+
+    action.onAction()
+    expect(lib.attachFrame).toHaveBeenCalledOnce()
+  })
+
+  it('falls back to cloud sign-in when browser sign-in fails with ExtensionOutdatedError', async () => {
+    const login = fakeLogin()
+    const { reload, stored } = install(login)
+    requestPermissions.mockRejectedValueOnce(Object.assign(new Error('update extension'), { name: 'ExtensionOutdatedError' }))
+    const { signIn } = await import('../../src/sign-in')
+
+    signIn()
+    await vi.waitFor(() => expect(lib.attachFrame).toHaveBeenCalledOnce())
+    login.page.avatar = true
+    await poll(1)
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    expect(stored[SIGNED_IN_KEY]).toBe('1')
+    expect(stored[AUTH_SOURCE_KEY]).toBeUndefined()
   })
 })
 

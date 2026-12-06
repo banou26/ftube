@@ -35,7 +35,7 @@ const KEPT: { title: string, what: string }[] = [
   },
   {
     title: 'Whether you are signed in',
-    what: 'A yes or no, so the next visit opens your YouTube session. Removed when you sign out, or when YouTube says the session has ended.',
+    what: 'A yes or no, and whether your sign-in comes from this browser through the FKN extension or from FKN\'s shared jar, so the next visit opens your YouTube session. Removed when you sign out, or when YouTube says the session has ended.',
   },
   {
     title: 'Seen subscription indicators',
@@ -180,7 +180,7 @@ export const PrivacyPage = () => {
           <div>
             <dt>Which apps does signing out affect?</dt>
             <dd>
-              Your YouTube and Google sign-in lives in FKN's shared cookie jar for fkn.app on this device, so signing out of YouTube in FTube signs all of those fkn.app apps out of YouTube and Google on this device (Google is not told, so the session stays valid at Google until it lapses). Signing out of FKN removes synced channel groups from this browser while leaving them on your FKN account.{' '}
+              When the FKN extension is installed and this browser is signed in to youtube.com, signing in uses your browser's own youtube.com session directly rather than FKN's jar, so signing out in FTube only disconnects FTube and leaves this browser signed in to YouTube. Without it, your YouTube and Google sign-in lives in FKN's shared cookie jar for fkn.app on this device, so signing out of YouTube in FTube signs all of those fkn.app apps out of YouTube and Google on this device (Google is not told, so the session stays valid at Google until it lapses). Signing out of FKN removes synced channel groups from this browser while leaving them on your FKN account.{' '}
               <a className='link' href='#shared-sign-in'>Shared sign-in details</a>{' · '}
               <a className='link' href='#fkn-account'>FKN sign-out details</a>
             </dd>
@@ -237,7 +237,8 @@ export const PrivacyPage = () => {
           </li>
           <li>
             Signed in, every request to youtube.com except caption files goes from a page FKN runs for FTube, which
-            holds your YouTube session, through WebVPN or the extension. These requests and their answers do not go through
+            holds your YouTube session, through WebVPN or the extension (or directly through the extension with your
+            browser's own YouTube session when you signed in that way). These requests and their answers do not go through
             the relay's cache.
           </li>
           <li>
@@ -246,11 +247,13 @@ export const PrivacyPage = () => {
             port it reaches and how much data passes.
           </li>
           <li id='shared-sign-in'>
-            Signing in happens in a window FKN opens on youtube.com and Google's sign-in page. Your YouTube and Google
-            sign-in is then kept in FKN's cookie jar for fkn.app on this device, sealed, and not in FTube. Every fkn.app
-            app you allow to run code on youtube.com uses that same sign-in, and signing out in FTube signs all of them
-            out of YouTube and Google on this device. Google is not told, so the session stays valid at Google until it
-            lapses.
+            When the FKN extension is installed and your browser is already signed in to youtube.com, signing in asks once
+            for network access to youtube.com and uses this browser's own session, with no cookies stored in FKN's jar;
+            signing out only disconnects FTube. Otherwise, signing in happens in a window FKN opens on youtube.com and
+            Google's sign-in page, and your YouTube and Google sign-in is then kept in FKN's cookie jar for fkn.app on
+            this device, sealed, and not in FTube. Every fkn.app app you allow to run code on youtube.com uses that same
+            sign-in, and signing out in FTube signs all of them out of YouTube and Google on this device. Google is not
+            told, so the session stays valid at Google until it lapses.
           </li>
         </ul>
         <p>

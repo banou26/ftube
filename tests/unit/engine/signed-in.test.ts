@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import {
+  AUTH_SOURCE_KEY,
   AUTH_USER_KEY,
   CHANNEL_KEY,
   clearSignedIn,
@@ -8,6 +9,7 @@ import {
   forgetAuthUser,
   forgetChannel,
   markSignedIn,
+  readAuthSource,
   readAuthUser,
   readAuthUserIndex,
   readChannel,
@@ -146,5 +148,44 @@ describe('the stored Google authuser index', () => {
     clearSignedIn()
     expect(store.has(SIGNED_IN_KEY)).toBe(false)
     expect(store.has(AUTH_USER_KEY)).toBe(false)
+  })
+})
+
+describe('the stored auth source', () => {
+  let store: Map<string, string>
+
+  beforeEach(() => {
+    store = stubStorage()
+  })
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('defaults to cloud, stores browser only when marked or ensured, and clears with clearSignedIn', () => {
+    expect(readAuthSource()).toBe('cloud')
+
+    markSignedIn('browser')
+    expect(store.get(SIGNED_IN_KEY)).toBe('1')
+    expect(store.get(AUTH_SOURCE_KEY)).toBe('browser')
+    expect(readAuthSource()).toBe('browser')
+
+    ensureSignedIn()
+    expect(readAuthSource()).toBe('browser')
+
+    ensureSignedIn('cloud')
+    expect(store.has(AUTH_SOURCE_KEY)).toBe(false)
+    expect(readAuthSource()).toBe('cloud')
+
+    ensureSignedIn('browser')
+    expect(readAuthSource()).toBe('browser')
+
+    markSignedIn()
+    expect(store.has(AUTH_SOURCE_KEY)).toBe(false)
+    expect(readAuthSource()).toBe('cloud')
+
+    markSignedIn('browser')
+    clearSignedIn()
+    expect(store.has(SIGNED_IN_KEY)).toBe(false)
+    expect(store.has(AUTH_SOURCE_KEY)).toBe(false)
+    expect(readAuthSource()).toBe('cloud')
   })
 })

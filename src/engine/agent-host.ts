@@ -1,7 +1,7 @@
 import type { AgentCancel, AgentControl, AgentRequest, AgentResponse, EngineReport } from './agent-protocol'
 
 import { startPlatform, waitForBroker } from './platform'
-import { readSignedIn } from './signed-in'
+import { readAuthSource, readSignedIn } from './signed-in'
 import { AGENT_INSTALL, AGENT_PAGE_ORIGIN, AGENT_PAGE_URL, DIRECT_STATES, ENGINES, MINT_KINDS } from './agent-protocol'
 
 /** What the host needs of an attached engine page: the part of `@fkn/lib`'s `Frame` it calls. */
@@ -296,13 +296,14 @@ export const startAgentHost = (options?: { lazy?: boolean }) => {
     if (!options?.lazy) host.warm()
     return host
   }
-  const signedIn = readSignedIn()
+  const signedIn = readSignedIn() && readAuthSource() === 'cloud'
   host = {
     ...createAgentHost({
       attach: (onClose) => attachEnginePage(signedIn, onClose),
       source: () => import('./agent-source').then(({ agentSource }) => agentSource(location.origin)),
       publish: (name, value) => { document.documentElement.dataset[name] = value },
-      // Signed-in sessions need the attachment immediately for pageCookie() and the session lane.
+      // Cloud signed-in sessions need the persistent frame immediately for pageCookie() and the session lane;
+      // browser-session auth uses the extension directly and attaches ephemerally only for BotGuard minting.
       lazy: Boolean(options?.lazy && !signedIn),
     }),
     signedIn,

@@ -6,6 +6,7 @@ import { Link } from 'wouter'
 import type { SessionAccount } from '../session'
 
 import { useDocumentTitle } from '../app'
+import { readAuthSource } from '../engine/signed-in'
 import { accountGroupLabel, atHandle, channelKey, groupAccounts, useSession } from '../session'
 import { addAccount, signIn, signOut, switchAccount } from '../sign-in'
 
@@ -307,9 +308,11 @@ export const AccountPage = () => {
           <LogOut size={20} strokeWidth={1.5} />
           <span className='label'>{signingOut ? 'Signing out…' : 'Sign out'}</span>
         </button>
-        {multiGoogleAccount
-          ? <p className='sign-out-note'>Signs out of all Google accounts in this browser session.</p>
-          : undefined}
+        {readAuthSource() === 'browser'
+          ? <p className='sign-out-note'>Disconnects FTube from your browser's YouTube session. Your browser stays signed in to YouTube.</p>
+          : multiGoogleAccount
+            ? <p className='sign-out-note'>Signs out of all Google accounts in this browser session.</p>
+            : undefined}
         {failed ? <p className='error'>{failed}</p> : undefined}
       </div>
     </main>

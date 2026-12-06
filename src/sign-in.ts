@@ -1,5 +1,6 @@
 import type { AttachFrameOptions, Frame, WindowFrame } from '@fkn/lib'
 import type { AuthAdapter, AuthOutcome, AuthStepContext, ClientSource, FknClient } from '@banou/fkn-3p-auth'
+import type { AuthSource } from './engine/signed-in'
 
 import { createSessionSync, openAuthWindow, signOutFromCloud } from '@banou/fkn-3p-auth'
 import { youtubeAuthAdapter } from '@banou/fkn-3p-auth/google'
@@ -8,7 +9,7 @@ import { showToast } from './components/ui/toast'
 import { mountHiddenFrame, stopAgentHost } from './engine/agent-host'
 import { resetEngine, startEngine } from './engine/client'
 import { loadedLib, startPlatform } from './engine/platform'
-import { clearSignedIn, ensureSignedIn, markSignedIn, readAuthUser, readChannel, readSignedIn, storeAuthUser, storeChannel } from './engine/signed-in'
+import { clearSignedIn, ensureSignedIn, markSignedIn, readAuthSource, readAuthUser, readChannel, readSignedIn, storeAuthUser, storeChannel } from './engine/signed-in'
 import { clearDismissedNotifications } from './notifications/dismissed'
 import { mountSignInModal } from './sign-in-modal'
 import { clearSeenSubscriptions } from './subscriptions/seen'
@@ -41,6 +42,9 @@ const MOBILE_YOU_TAB = '[role="tab"].pivot-you'
 const AVATAR = '#avatar-btn, button.topbar-menu-button-avatar-button'
 const SIGN_IN_INTERACTION_REASON = 'Use your YouTube account in FTube'
 const ADD_ACCOUNT_INTERACTION_REASON = 'Add another YouTube account in FTube'
+const BROWSER_SIGN_IN_HOST = 'www.youtube.com'
+const BROWSER_SIGN_IN_ORIGIN = 'https://www.youtube.com'
+const BROWSER_SIGN_IN_REASON = 'Use your YouTube session on this browser in FTube'
 const PENDING_ADDED_ACCOUNT_KEY = 'yt-client:select-added-account'
 const IS_VISIBLE_TIMEOUT_MS = 250
 // Inline attachFrame shares the persistent jar without WindowFrame's close flush, so pause briefly after authed
@@ -113,11 +117,11 @@ const writePendingAddedAccounts = (knownAuthUsers: string[]) => {
   } catch {}
 }
 
-const finishSignIn = async () => {
+const finishSignIn = async (source: AuthSource = 'cloud') => {
   if (finishing) return
   finishing = true
   clearPendingAddedAccounts()
-  markSignedIn()
+  markSignedIn(source)
   clearUndo()
   await startEngine().then((engine) => engine.resetIdentity()).catch(() => {})
   sessionSync.post(SIGNED_IN)
@@ -423,8 +427,47 @@ export const openSignInWindow = (clientSource: ClientSource = () => loadedLib())
 export const openAddAccountWindow = (clientSource: ClientSource = () => loadedLib()): Promise<SignInOutcome> =>
   openManagedAuthWindow(clientSource, createYouTubeAddAccountAdapter, 'Add Google account')
 
-/** What every Sign in control calls on its click. While a window is open, a click does nothing more. */
-export const signIn = () => {
+export type BrowserSignInOutcome = 'authed' | 'signed-out' | 'denied' | 'unsupported'
+
+const signInWithBrowserSession = async (
+  lib: Partial<typeof import('@fkn/lib')>,
+): Promise<BrowserSignInOutcome> => {
+  const ext = lib.extension
+  if (!ext?.permissions?.request || !ext?.cookies?.get) return 'unsupported'
+  const isBgStopped = (error: unknown) =>
+    Boolean(lib.isBackgroundStopped?.(error)) || (error instanceof Error && error.name === 'BackgroundStoppedError')
+  const isPermDenied = (error: unknown) =>
+    Boolean(lib.isPermissionDenied?.(error)) || (error instanceof Error && error.name === 'PermissionDeniedError')
+  const retryOnBgStop = async <T>(run: () => Promise<T>): Promise<T> => {
+    try {
+      return await run()
+    } catch (error) {
+      if (isBgStopped(error)) return await run()
+      throw error
+    }
+  }
+  try {
+    const [grant] = await retryOnBgStop(() => ext.permissions.request([{
+      category: 'network',
+      hosts: [BROWSER_SIGN_IN_HOST],
+      reason: BROWSER_SIGN_IN_REASON,
+    }]))
+    if (!grant?.allow) return 'denied'
+    const [login, sapisid, secure] = await retryOnBgStop(() => Promise.all(
+      ['LOGIN_INFO', 'SAPISID', '__Secure-3PAPISID'].map((name) => ext.cookies.get({
+        url: BROWSER_SIGN_IN_ORIGIN,
+        name,
+      })),
+    ))
+    return login?.value && (sapisid?.value || secure?.value) ? 'authed' : 'signed-out'
+  } catch (error) {
+    if (isPermDenied(error)) return 'denied'
+    console.warn('[yt-client] browser sign-in failed:', error instanceof Error ? error.message : String(error))
+    return 'unsupported'
+  }
+}
+
+const startCloudSignIn = (options?: { fallbackMessage?: string }) => {
   if (finishing || opening) return
   if (!loadedLib()) {
     void startPlatform().then(
@@ -434,17 +477,68 @@ export const signIn = () => {
     return
   }
   opening = true
+  const retryCloud = () => startCloudSignIn()
   void openSignInWindow(() => loadedLib()).then(
     (outcome) => {
       opening = false
-      if (outcome === 'blocked') showToast('The browser blocked the sign-in window. Allow pop-ups for this site.', { label: 'Try again', onAction: signIn })
-      else if (outcome === 'unsupported') showToast('Sign-in could not open.', { label: 'Try again', onAction: signIn })
-      else if (outcome === 'authed') void finishSignIn()
+      if (outcome === 'blocked') {
+        if (options?.fallbackMessage) {
+          showToast(`${options.fallbackMessage} Open the sign-in window to continue.`, { label: 'Sign in', onAction: retryCloud })
+        } else {
+          showToast('The browser blocked the sign-in window. Allow pop-ups for this site.', { label: 'Try again', onAction: retryCloud })
+        }
+      } else if (outcome === 'unsupported') {
+        showToast('Sign-in could not open.', { label: 'Try again', onAction: retryCloud })
+      } else if (outcome === 'authed') {
+        void finishSignIn('cloud')
+      }
     },
     (error: unknown) => {
       opening = false
       console.warn('[yt-client] sign-in failed:', error instanceof Error ? error.message : String(error))
-      showToast('Sign-in could not open.', { label: 'Try again', onAction: signIn })
+      showToast('Sign-in could not open.', { label: 'Try again', onAction: retryCloud })
+    },
+  )
+}
+
+/** What every Sign in control calls on its click. While a window or probe is active, a click does nothing more. */
+export const signIn = () => {
+  if (finishing || opening) return
+  const lib = loadedLib()
+  if (!lib) {
+    void startPlatform().then(
+      () => showToast('Sign-in is ready.', { label: 'Sign in', onAction: signIn }),
+      () => showToast('Sign-in could not start.', { label: 'Try again', onAction: signIn }),
+    )
+    return
+  }
+  const exposed = Boolean((lib as Partial<typeof import('@fkn/lib')>).isExtensionExposed?.())
+  if (!exposed) {
+    // synchronous from click so popup activation stays intact when opening the FKN cloud window
+    startCloudSignIn()
+    return
+  }
+  opening = true
+  const fallbackToCloud = () => startCloudSignIn()
+  void signInWithBrowserSession(lib as Partial<typeof import('@fkn/lib')>).then(
+    (outcome) => {
+      opening = false
+      if (finishing) return
+      if (outcome === 'authed') {
+        void finishSignIn('browser')
+      } else if (outcome === 'denied') {
+        showToast('Browser YouTube access was declined.', { label: 'Sign in with FKN', onAction: fallbackToCloud })
+      } else if (outcome === 'signed-out') {
+        startCloudSignIn({ fallbackMessage: 'This browser is not signed in to YouTube.' })
+      } else {
+        startCloudSignIn({ fallbackMessage: "Could not use this browser's YouTube session." })
+      }
+    },
+    (error: unknown) => {
+      opening = false
+      if (finishing) return
+      console.warn('[yt-client] browser sign-in failed:', error instanceof Error ? error.message : String(error))
+      startCloudSignIn({ fallbackMessage: "Could not use this browser's YouTube session." })
     },
   )
 }
@@ -456,6 +550,21 @@ export const signIn = () => {
 export const addAccount = (knownAuthUsers: string[] = []) => {
   if (finishing || opening) return
   const retry = () => addAccount(knownAuthUsers)
+  if (readSignedIn() && readAuthSource() === 'browser') {
+    const opened = typeof window !== 'undefined' ? window.open(ADD_ACCOUNT_URL, '_blank', 'noopener,noreferrer') : null
+    if (!opened) {
+      showToast('The browser blocked the sign-in tab. Allow pop-ups for this site.', { label: 'Try again', onAction: retry })
+    } else {
+      // Persist immediately so a manual reload after adding the account still selects it even if the user closes or misses the toast.
+      writePendingAddedAccounts(knownAuthUsers)
+      showToast(
+        'Sign in to your other Google account in the new tab, then reload FTube.',
+        { label: 'Reload', onAction: () => { location.reload() } },
+        { durationMs: 5 * 60_000 },
+      )
+    }
+    return
+  }
   if (!loadedLib()) {
     void startPlatform().then(
       () => showToast('Sign-in is ready.', { label: 'Add account', onAction: retry }),
@@ -547,6 +656,20 @@ export const SIGN_OUT_DOMAINS = ['www.youtube.com', 'accounts.google.com']
  * page still signed in: its next engine attaches the FKN page on the session's jar again.
  */
 export const signOut = async () => {
+  const authSource = readAuthSource()
+  if (authSource === 'browser') {
+    await startEngine().then((engine) => engine.resetIdentity()).catch(() => {})
+    clearPendingAddedAccounts()
+    clearSignedIn()
+    clearSeenSubscriptions()
+    clearDismissedNotifications()
+    clearUndo()
+    resetEngine()
+    stopAgentHost()
+    sessionSync.post(SIGNED_OUT)
+    location.assign('/')
+    return
+  }
   await startPlatform()
   const lib = loadedLib()!
   await startEngine().then((engine) => engine.resetIdentity()).catch(() => {})
@@ -572,7 +695,7 @@ export const signOut = async () => {
       throwOnError: true,
     })
   } catch (error) {
-    markSignedIn()
+    markSignedIn('cloud')
     storeAuthUser(authUser)
     storeChannel(channel)
     // an engine or page started while the attach was awaited read the cleared flag and runs signed out

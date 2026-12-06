@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { AGENT_PAGE_URL } from '../../../src/engine/agent-protocol'
-import { SIGNED_IN_KEY } from '../../../src/engine/signed-in'
+import { AUTH_SOURCE_KEY, SIGNED_IN_KEY } from '../../../src/engine/signed-in'
 
 const attachFrame = vi.fn(async (_options: Record<string, unknown>) => ({
   addScriptTag: async () => {},
@@ -62,6 +62,17 @@ describe("the FKN page's jar", () => {
     expect(startAgentHost().signedIn).toBe(true)
     await attached()
     expect(attachFrame.mock.calls.map(([options]) => options.cookies)).toEqual(['persistent'])
+  })
+
+  it('stays ephemeral and lazy under browser-session sign-in', async () => {
+    install({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser' })
+    const { startAgentHost, warmAgentHost } = await import('../../../src/engine/agent-host')
+    expect(startAgentHost({ lazy: true }).signedIn).toBe(false)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(attachFrame).not.toHaveBeenCalled()
+    warmAgentHost()
+    await attached()
+    expect(attachFrame.mock.calls.map(([options]) => options.cookies)).toEqual(['ephemeral'])
   })
 
   it('a stopped host detaches its page, and the next start attaches a new one', async () => {
