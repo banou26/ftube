@@ -33,6 +33,27 @@ index 59b66ab..3643f4c 100644
          const sequence_response = actions.execute('/reel/reel_watch_sequence', { sequenceParams: params });
          const response = await Promise.all([reel_watch_response, sequence_response]);
          const cpn = generateRandomString(16);
+diff --git a/node_modules/youtubei.js/dist/src/parser/classes/AvatarStackView.js b/node_modules/youtubei.js/dist/src/parser/classes/AvatarStackView.js
+index 1b33bc6..73a1cfc 100644
+--- a/node_modules/youtubei.js/dist/src/parser/classes/AvatarStackView.js
++++ b/node_modules/youtubei.js/dist/src/parser/classes/AvatarStackView.js
+@@ -2,6 +2,7 @@ import { YTNode } from '../helpers.js';
+ import { Parser } from '../index.js';
+ import Text from './misc/Text.js';
+ import AvatarView from './AvatarView.js';
++import DecoratedAvatarView from './DecoratedAvatarView.js';
+ import RendererContext from './misc/RendererContext.js';
+ export default class AvatarStackView extends YTNode {
+     static type = 'AvatarStackView';
+@@ -12,7 +13,7 @@ export default class AvatarStackView extends YTNode {
+     renderer_context;
+     constructor(data) {
+         super();
+-        this.avatars = Parser.parseArray(data.avatars, AvatarView);
++        this.avatars = Parser.parseArray(data.avatars, [AvatarView, DecoratedAvatarView]);
+         if ('text' in data) {
+             this.text = Text.fromAttributed(data.text);
+         }
 diff --git a/node_modules/youtubei.js/dist/src/parser/classes/ChannelVideoPlayer.js b/node_modules/youtubei.js/dist/src/parser/classes/ChannelVideoPlayer.js
 index f6c85ea..94fca65 100644
 --- a/node_modules/youtubei.js/dist/src/parser/classes/ChannelVideoPlayer.js
@@ -55,10 +76,10 @@ index f6c85ea..94fca65 100644
  //# sourceMappingURL=ChannelVideoPlayer.js.map
 \ No newline at end of file
 diff --git a/node_modules/youtubei.js/dist/src/parser/classes/ContentMetadataView.js b/node_modules/youtubei.js/dist/src/parser/classes/ContentMetadataView.js
-index 6e9c132..5ac1c67 100644
+index 6e9c132..228f504 100644
 --- a/node_modules/youtubei.js/dist/src/parser/classes/ContentMetadataView.js
 +++ b/node_modules/youtubei.js/dist/src/parser/classes/ContentMetadataView.js
-@@ -13,6 +13,8 @@ export default class ContentMetadataView extends YTNode {
+@@ -13,8 +13,12 @@ export default class ContentMetadataView extends YTNode {
              metadata_parts: row.metadataParts?.map((part) => ({
                  text: part.text ? Text.fromAttributed(part.text) : null,
                  avatar_stack: Parser.parseItem(part.avatarStack, AvatarStackView),
@@ -66,7 +87,11 @@ index 6e9c132..5ac1c67 100644
 +                leading_icon_name: part.leadingIcon?.name,
                  enable_truncation: data.enableTruncation
              })),
++            content_type: row.lockupContentMetadataRowExtension?.contentType?.replace('METADATA_ROW_CONTENT_TYPE_', ''),
++            is_spacer: row.isSpacerRow === true,
              badges: Parser.parseArray(row.badges, BadgeView)
+         })) || [];
+         this.delimiter = data.delimiter;
 diff --git a/node_modules/youtubei.js/dist/src/parser/classes/GridVideo.js b/node_modules/youtubei.js/dist/src/parser/classes/GridVideo.js
 index a46eb2f..72e93f5 100644
 --- a/node_modules/youtubei.js/dist/src/parser/classes/GridVideo.js
@@ -139,18 +164,43 @@ index 0000000..9d30210
 +    }
 +}
 diff --git a/node_modules/youtubei.js/dist/src/parser/classes/LockupView.js b/node_modules/youtubei.js/dist/src/parser/classes/LockupView.js
-index a0cc03a..be54a18 100644
+index a0cc03a..502652b 100644
 --- a/node_modules/youtubei.js/dist/src/parser/classes/LockupView.js
 +++ b/node_modules/youtubei.js/dist/src/parser/classes/LockupView.js
-@@ -15,6 +15,7 @@ export default class LockupView extends YTNode {
+@@ -3,7 +3,9 @@ import { YTNode } from '../helpers.js';
+ import { Parser } from '../index.js';
+ import ThumbnailView from './ThumbnailView.js';
+ import CollectionThumbnailView from './CollectionThumbnailView.js';
++import DecoratedAvatarView from './DecoratedAvatarView.js';
+ import LockupMetadataView from './LockupMetadataView.js';
++import SubscribeButtonView from './SubscribeButtonView.js';
+ import ThumbnailBottomOverlayView from './ThumbnailBottomOverlayView.js';
+ import ThumbnailOverlayBadgeView from './ThumbnailOverlayBadgeView.js';
+ import RendererContext from './misc/RendererContext.js';
+@@ -11,14 +13,21 @@ export default class LockupView extends YTNode {
+     static type = 'LockupView';
+     content_image;
+     metadata;
++    subscribe_button;
+     content_id;
      content_type;
      styling;
      renderer_context;
 +    inline_player_params;
      constructor(data) {
          super();
-         this.content_image = Parser.parseItem(data.contentImage, [CollectionThumbnailView, ThumbnailView]);
-@@ -28,6 +29,10 @@ export default class LockupView extends YTNode {
+-        this.content_image = Parser.parseItem(data.contentImage, [CollectionThumbnailView, ThumbnailView]);
++        this.content_image = Parser.parseItem(data.contentImage, [CollectionThumbnailView, ThumbnailView, DecoratedAvatarView]);
+         this.metadata = Parser.parseItem(data.metadata, LockupMetadataView);
++        const actions = (data.attachmentSlot?.lockupAttachmentsViewModel?.attachments ?? [])
++            .flatMap((attachment) => attachment?.flexibleActionsViewModel?.actionsRows ?? [])
++            .flatMap((row) => row?.actions ?? []);
++        const subscribeAction = actions.find((action) => action && 'subscribeButtonViewModel' in action);
++        this.subscribe_button = subscribeAction ? Parser.parseItem(subscribeAction, SubscribeButtonView) : null;
+         this.content_id = data.contentId;
+         this.content_type = data.contentType?.replace('LOCKUP_CONTENT_TYPE_', '') ?? 'UNSPECIFIED';
+         if (Reflect.has(data, 'styling')) {
+@@ -28,6 +37,10 @@ export default class LockupView extends YTNode {
              };
          }
          this.renderer_context = new RendererContext(data.rendererContext);
@@ -209,7 +259,7 @@ index 3346601..87c442b 100644
  //# sourceMappingURL=Tab.js.map
 \ No newline at end of file
 diff --git a/node_modules/youtubei.js/dist/src/parser/classes/Video.js b/node_modules/youtubei.js/dist/src/parser/classes/Video.js
-index 1de24ef..7ce6f3e 100644
+index 1de24ef..87525c3 100644
 --- a/node_modules/youtubei.js/dist/src/parser/classes/Video.js
 +++ b/node_modules/youtubei.js/dist/src/parser/classes/Video.js
 @@ -37,6 +37,7 @@ export default class Video extends YTNode {
@@ -220,7 +270,21 @@ index 1de24ef..7ce6f3e 100644
      constructor(data) {
          super();
          this.title = new Text(data.title);
-@@ -85,6 +86,9 @@ export default class Video extends YTNode {
+@@ -58,7 +59,12 @@ export default class Video extends YTNode {
+         this.thumbnail_overlays = Parser.parseArray(data.thumbnailOverlays);
+         if ('richThumbnail' in data)
+             this.rich_thumbnail = Parser.parseItem(data.richThumbnail);
+-        this.author = new Author(data.ownerText, data.ownerBadges, data.channelThumbnailSupportedRenderers?.channelThumbnailWithLinkRenderer?.thumbnail);
++        this.author = new Author(
++            data.ownerText,
++            data.ownerBadges,
++            data.channelThumbnailSupportedRenderers?.channelThumbnailWithLinkRenderer?.thumbnail
++                ?? data.avatar?.decoratedAvatarViewModel?.avatar?.avatarViewModel?.image,
++        );
+         this.badges = Parser.parseArray(data.badges, MetadataBadge);
+         if ('navigationEndpoint' in data)
+             this.endpoint = new NavigationEndpoint(data.navigationEndpoint);
+@@ -85,6 +91,9 @@ export default class Video extends YTNode {
              this.service_endpoint = new NavigationEndpoint(data.serviceEndpoint);
          if ('style' in data)
              this.style = data.style;

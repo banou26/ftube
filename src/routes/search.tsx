@@ -79,7 +79,7 @@ const SEARCH_RESULTS_QUERY = gql(`
           title
           thumbnail
           videoCountText
-          channel { id name }
+          channel { id name avatar isVerified isVerifiedArtist }
         }
         ... on SearchCard {
           # aliased: the same selection holds a Video's nullable channel, and one field name cannot be both
@@ -1374,7 +1374,14 @@ const SearchPage = () => {
                     {row.channel
                       ? (
                         <Link href={`/channel/${row.channel.id}`} className='channel'>
-                          <span>{row.channel.name}</span>
+                          {row.channel.avatar
+                            ? (
+                              <span className='avatar'>
+                                <Thumbnail src={row.channel.avatar} />
+                              </span>
+                            )
+                            : undefined}
+                          <span>{row.channel.name}<VerifiedBadge channel={row.channel} size={12} /></span>
                         </Link>
                       )
                       : undefined}

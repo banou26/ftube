@@ -1,0 +1,39 @@
+import { expect, test } from './test'
+
+test.beforeEach(async ({ page }) => {
+  await page.route('https://fkn.app/**', route => route.abort())
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.route('https://www.youtube.com/**', route => route.abort())
+  await page.route('**/__yt_engine__/**', route => route.abort())
+})
+
+test('search renders channel cards, video channel icons, and playlist channel icons + badges', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('/privacy?search_query=thefantasio974')
+  await page.evaluate(async () => {
+    const harness = '/tests/browser/fixtures/search-channels-harness.tsx'
+    const { mountSearchChannels } = await import(harness) as { mountSearchChannels: () => void }
+    mountSearchChannels()
+  })
+
+  const root = page.locator('[data-search-channels-harness]')
+  const channelRow = root.locator('article.result.channel-row')
+  await expect(channelRow).toBeVisible({ timeout: 60_000 })
+  await expect(channelRow.locator('.channel-avatar img')).toHaveAttribute('src', /^data:image\/svg\+xml,/)
+  await expect(channelRow.locator('.channel-name')).toContainText('TheFantasio974')
+  await expect(channelRow.locator('.channel-name svg[aria-label="Verified"]')).toBeVisible()
+  await expect(channelRow.locator('.meta')).toContainText('@TheFantasio974 • 1.55M subscribers')
+
+  const videoRow = root.locator('article.result[data-kb-card-key="video:Hb0lOOOmEjo"]')
+  await expect(videoRow).toBeVisible()
+  await expect(videoRow.locator('.meta')).toHaveText('213K • 4y ago')
+  await expect(videoRow.locator('.channel .avatar img')).toHaveAttribute('src', /^data:image\/svg\+xml,/)
+  await expect(videoRow.locator('.channel')).toContainText('Mamie twitch')
+  await expect(videoRow.locator('.description')).toHaveText('jdg #twitch #drama #clips #fanta')
+
+  const playlistRow = root.locator('article.result[data-kb-card-key="playlist:PL123FantaQuest"]')
+  await expect(playlistRow).toBeVisible()
+  await expect(playlistRow.locator('.channel .avatar img')).toHaveAttribute('src', /^data:image\/svg\+xml,/)
+  await expect(playlistRow.locator('.channel')).toContainText('TheFantasio974')
+  await expect(playlistRow.locator('.channel svg[aria-label="Verified"]')).toBeVisible()
+})

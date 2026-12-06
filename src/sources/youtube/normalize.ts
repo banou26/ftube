@@ -120,10 +120,39 @@ type VideoDetails = {
   is_live?: boolean
 }
 
+type LockupAvatarNode = {
+  avatar?: { image?: Thumbnail[] }
+  image?: Thumbnail[]
+  renderer_context?: { command_context?: { on_tap?: CollaboratorsEndpoint & { payload?: { browseId?: string } } } }
+}
+
+type LockupAvatarStack = {
+  avatars?: LockupAvatarNode[]
+  text?: Text
+}
+
+type LockupSubscribeButton = {
+  is_signed_out?: boolean
+  state_entity_store_key?: string
+  subscribe_button_content?: {
+    subscribe_state_subscribed?: boolean
+    endpoint?: { name?: string }
+  }
+}
+
+type MetadataPartNode = {
+  text?: Text
+  avatar_stack?: LockupAvatarStack | null
+  icon_name?: string
+  leading_icon_name?: string
+}
+
 type MetadataParts = {
   metadata_rows?: {
     // icon_name and leading_icon_name are this repo's patch of youtubei.js (patches/), which otherwise drops a part's icons
-    metadata_parts?: { text?: Text, icon_name?: string, leading_icon_name?: string }[]
+    metadata_parts?: MetadataPartNode[]
+    content_type?: string
+    is_spacer?: boolean
     badges?: { style?: string }[]
   }[]
   delimiter?: string
@@ -221,7 +250,9 @@ type LockupVideo = {
   content_type?: string
   content_image?: {
     image?: Thumbnail[]
+    avatar?: { image?: Thumbnail[] }
     overlays?: LockupOverlay[]
+    renderer_context?: { command_context?: { on_tap?: { payload?: { browseId?: string } } } }
     primary_thumbnail?: {
       image?: Thumbnail[]
       overlays?: LockupOverlay[]
@@ -231,6 +262,7 @@ type LockupVideo = {
     title?: Text
     image?: {
       avatar?: { image?: Thumbnail[] }
+      avatars?: LockupAvatarNode[]
       renderer_context?: { command_context?: { on_tap?: CollaboratorsEndpoint & { payload?: { browseId?: string } } } }
     }
     metadata?: MetadataParts
@@ -246,6 +278,7 @@ type LockupVideo = {
       }
     }
   }
+  subscribe_button?: LockupSubscribeButton | null
   renderer_context?: { command_context?: { on_tap?: { name?: string, metadata?: { url?: string }, payload?: { videoId?: string } } } }
   inline_player_params?: string
 }
@@ -371,7 +404,7 @@ export const thumbnail = (items: Thumbnail[] | undefined, minWidth?: number) => 
   const covering = minWidth === undefined
     ? undefined
     : sorted.find((item) => (item.width ?? 0) >= minWidth)
-  return (covering ?? sorted[sorted.length - 1])?.url
+  return httpsUrl((covering ?? sorted[sorted.length - 1])?.url)
 }
 
 // only widths upstream actually published are listed: a fabricated entry is a broken image
@@ -382,7 +415,7 @@ const srcset = (items: Thumbnail[] | undefined) => {
   )
   if (!described || described.length < 2) return undefined
   // deduped by width: upstream publishes the same size more than once, and a repeated descriptor is invalid
-  const byWidth = new Map(described.map((item) => [item.width, item.url]))
+  const byWidth = new Map(described.map((item) => [item.width, httpsUrl(item.url)!]))
   return [...byWidth]
     .sort((a, b) => a[0] - b[0])
     .map(([width, url]) => `${url} ${width}w`)
@@ -549,53 +582,146 @@ const bylineChannel = (author: Author | Text | undefined): SourceChannel | undef
   return id && name ? { id, name } : undefined
 }
 
-// a row with no parts carries only badges (CC, 4K)
-const lockupRows = (lockup: LockupVideo) =>
+const lockupPartText = (part: MetadataPartNode | undefined): Text | undefined =>
+  part?.text ?? part?.avatar_stack?.text ?? undefined
+
+const lockupPartAvatar = (lockup: LockupVideo, part: MetadataPartNode | undefined): string | undefined => {
+  const fromHeader = thumbnail(lockup.metadata?.image?.avatar?.image, AVATAR_WIDTH)
+  if (fromHeader) return fromHeader
+  for (const entry of lockup.metadata?.image?.avatars ?? []) {
+    const url = thumbnail(entry.avatar?.image ?? entry.image, AVATAR_WIDTH)
+    if (url) return url
+  }
+  for (const entry of part?.avatar_stack?.avatars ?? []) {
+    const url = thumbnail(entry.avatar?.image ?? entry.image, AVATAR_WIDTH)
+    if (url) return url
+  }
+  return undefined
+}
+
+const lockupRowText = (parts: readonly MetadataPartNode[]): string | undefined => {
+  const joined = parts
+    .map((part) => presentText(lockupPartText(part)))
+    .filter((value): value is string => Boolean(value))
+    .join(' ')
+  return joined || undefined
+}
+
+type LockupRowEntry = {
+  parts: MetadataPartNode[]
+  contentType?: string
+}
+
+// a row with no parts carries only badges (CC, 4K) or is a layout spacer
+const lockupRowEntries = (lockup: LockupVideo): LockupRowEntry[] =>
   (lockup.metadata?.metadata?.metadata_rows ?? [])
-    .map((row) => row.metadata_parts ?? [])
-    .filter((parts) => parts.length > 0)
+    .filter((row) => row.is_spacer !== true && (row.metadata_parts?.length ?? 0) > 0)
+    .map((row) => ({ parts: row.metadata_parts!, contentType: row.content_type }))
 
-type LockupPart = ReturnType<typeof lockupRows>[number][number]
+const lockupRows = (lockup: LockupVideo) => lockupRowEntries(lockup).map((row) => row.parts)
 
-// The byline leads the first row: alone above the views and date (watch next, shelves) or ahead of them on the one row
-// (search, history). A channel's own videos, on its Home shelves and its tabs, have no byline but a collaboration's
-// names: their one row ends in the views and date, and their avatar still taps through to the channel, so read as a
-// byline that row named the channel '784K'.
-const lockupLines = (lockup: LockupVideo, own: boolean): { byline: LockupPart[], stats: LockupPart[] } => {
-  const rows = lockupRows(lockup)
-  if (rows.length > 1) return { byline: rows[0] ?? [], stats: rows[1] ?? [] }
-  const parts = rows[0] ?? []
-  if (own) return { byline: parts.slice(0, -2), stats: parts.slice(-2) }
+type LockupPart = MetadataPartNode
+
+// Search lockups put byline + views + date on row 0, a spacer row, and the description on a DESCRIPTION row;
+// watch-next / channel shelves put the byline on row 0 and views/date on row 1.
+const lockupLines = (lockup: LockupVideo, own: boolean): { byline: LockupPart[], stats: LockupPart[], description?: string } => {
+  const entries = lockupRowEntries(lockup)
+  const descriptionLines = entries
+    .filter((row) => row.contentType === 'DESCRIPTION')
+    .map((row) => lockupRowText(row.parts))
+    .filter((value): value is string => Boolean(value))
+  const explicitDescription = descriptionLines.length > 0 ? descriptionLines.join('\n') : undefined
+  const rows = entries.filter((row) => row.contentType !== 'DESCRIPTION').map((row) => row.parts)
+  const first = rows[0] ?? []
   // a collaboration's later names are parts of their own ('and Invicta')
-  const names = parts.findIndex((part, index) => index > 0 && !presentText(part.text)?.startsWith('and '))
-  const end = names === -1 ? parts.length : names
-  return { byline: parts.slice(0, end), stats: parts.slice(end) }
+  const splitIndex = own ? -1 : first.findIndex((part, index) => index > 0 && !presentText(lockupPartText(part))?.startsWith('and '))
+  if (rows.length > 1) {
+    if (!own && splitIndex !== -1 && (Boolean(explicitDescription) || (first.length - splitIndex >= 2 && (Boolean(first[0]?.avatar_stack) || (rows[1]?.length ?? 0) === 1)))) {
+      const trailingDescription = explicitDescription ?? rows.slice(1).map(lockupRowText).filter(Boolean).join('\n')
+      return {
+        byline: first.slice(0, splitIndex),
+        stats: first.slice(splitIndex),
+        description: trailingDescription || undefined,
+      }
+    }
+    return { byline: first, stats: rows[1] ?? [], description: explicitDescription }
+  }
+  if (own) return { byline: first.slice(0, -2), stats: first.slice(-2), description: explicitDescription }
+  const end = splitIndex === -1 ? first.length : splitIndex
+  return { byline: first.slice(0, end), stats: first.slice(end), description: explicitDescription }
 }
 
 const lockupChannel = (lockup: LockupVideo, byline: LockupPart | undefined): SourceChannel | undefined => {
-  const name = text(byline?.text)
-  const id = byline?.text?.endpoint?.payload?.browseId
+  const label = lockupPartText(byline)
+  const name = text(label)
+  const id = label?.endpoint?.payload?.browseId
+    ?? byline?.avatar_stack?.avatars?.[0]?.renderer_context?.command_context?.on_tap?.payload?.browseId
     ?? lockup.metadata?.image?.renderer_context?.command_context?.on_tap?.payload?.browseId
   if (!id || !name) return undefined
   return {
     id,
     name,
-    avatar: thumbnail(lockup.metadata?.image?.avatar?.image, AVATAR_WIDTH),
-    ...iconBadges([byline?.icon_name]),
+    avatar: lockupPartAvatar(lockup, byline),
+    ...iconBadges([byline?.icon_name, ...runIcons(label)]),
+  }
+}
+
+const lockupCollaborators = (lockup: LockupVideo, part: MetadataPartNode | undefined): SourceChannel[] => {
+  const candidates = [
+    lockup.metadata?.image?.renderer_context?.command_context?.on_tap,
+    part?.avatar_stack?.avatars?.[0]?.renderer_context?.command_context?.on_tap,
+    part?.avatar_stack?.text?.endpoint as CollaboratorsEndpoint | undefined,
+    part?.text?.endpoint as CollaboratorsEndpoint | undefined,
+  ]
+  for (const endpoint of candidates) {
+    const list = collaboratorChannels(endpoint)
+    if (list.length > 0) return list
+  }
+  return []
+}
+
+const mergeChannelBadges = (channel: SourceChannel, badges: ReturnType<typeof iconBadges>): SourceChannel => {
+  const isVerified = channel.isVerified === true || badges.isVerified === true ? true : channel.isVerified
+  const isVerifiedArtist = channel.isVerifiedArtist === true || badges.isVerifiedArtist === true ? true : channel.isVerifiedArtist
+  if (isVerified === channel.isVerified && isVerifiedArtist === channel.isVerifiedArtist) return channel
+  return {
+    ...channel,
+    ...(isVerified ? { isVerified } : {}),
+    ...(isVerifiedArtist ? { isVerifiedArtist } : {}),
   }
 }
 
 // a collaboration's names are one part each ('Marques Brownlee', 'and Auto Focus'), and none of them links
 const lockupByline = (lockup: LockupVideo, parts: LockupPart[]): Byline => {
-  if (parts.length < 2) return { channel: lockupChannel(lockup, parts[0]) }
-  const collaborators = collaboratorChannels(lockup.metadata?.image?.renderer_context?.command_context?.on_tap)
+  if (parts.length < 2) {
+    const label = lockupPartText(parts[0])
+    const collaborators = lockupCollaborators(lockup, parts[0])
+    const name = presentText(label)
+    const [first] = collaborators
+    const last = collaborators.at(-1)
+    if (first && last && collaborators.length >= 2 && name) {
+      const rest = name.startsWith(`${first.name} `) ? name.slice(first.name.length + 1) : undefined
+      return {
+        channel: first,
+        byline: rest ? [bylinePart(first.name, first), bylinePart(rest, rest.endsWith(last.name) ? last : undefined)] : [bylinePart(name)],
+        collaborators,
+      }
+    }
+    return { channel: lockupChannel(lockup, parts[0]) }
+  }
+  const collaborators = lockupCollaborators(lockup, parts[0])
+  const primaryBadges = iconBadges([parts[0]?.icon_name, ...runIcons(lockupPartText(parts[0]))])
+  const enrichedCollaborators = collaborators.length > 0
+    ? [mergeChannelBadges(collaborators[0]!, primaryBadges), ...collaborators.slice(1)]
+    : undefined
   return {
-    channel: collaborators[0],
+    channel: enrichedCollaborators?.[0] ?? lockupChannel(lockup, parts[0]),
     byline: parts.flatMap((part) => {
-      const value = presentText(part.text)
-      return value ? [bylinePart(value, iconBadges([part.icon_name]))] : []
+      const label = lockupPartText(part)
+      const value = presentText(label)
+      return value ? [bylinePart(value, iconBadges([part.icon_name, ...runIcons(label)]))] : []
     }),
-    collaborators: collaborators.length > 0 ? collaborators : undefined,
+    collaborators: enrichedCollaborators,
   }
 }
 
@@ -860,6 +986,49 @@ export const normalizeSearchChannel = (input: unknown): SourceChannel | undefine
     description: presentText(node.description_snippet),
     isSubscribed: node.subscribe_button?.subscribed,
     ...authorBadges(node.author),
+  }
+}
+
+/** Normalizes a search `LOCKUP_CONTENT_TYPE_CHANNEL` result into a `SourceChannel`. */
+export const normalizeChannelLockup = (input: unknown, mutations?: EntityMutation[]): SourceChannel | undefined => {
+  const lockup = input as LockupVideo | undefined
+  if (!lockup || lockup.content_type !== 'CHANNEL') return undefined
+  const id = lockup.content_id ?? lockup.content_image?.renderer_context?.command_context?.on_tap?.payload?.browseId
+  const name = presentText(lockup.metadata?.title)
+  if (!id || !name) return undefined
+  const rows = lockupRowEntries(lockup)
+  const descriptionRows = rows
+    .filter((row) => row.contentType === 'DESCRIPTION')
+    .map((row) => lockupRowText(row.parts))
+    .filter((value): value is string => Boolean(value))
+  const detailRows = rows.filter((row) => row.contentType !== 'DESCRIPTION')
+  const details = (descriptionRows.length > 0 ? detailRows : detailRows.slice(0, 1))
+    .flatMap((row) => row.parts.map((part) => presentText(lockupPartText(part))).filter((value): value is string => Boolean(value)))
+  const fallbackDescription = descriptionRows.length === 0 && detailRows.length > 1
+    ? detailRows.slice(1).map((row) => lockupRowText(row.parts)).filter(Boolean).join('\n')
+    : undefined
+  const description = (descriptionRows.join('\n') || fallbackDescription) || undefined
+  const handle = details.find((detail) => detail.startsWith('@'))
+  const counts = details.filter((detail) => detail !== handle)
+  const videoCountText = counts.find((detail) => /\bvideos?\b/i.test(detail)) ?? (counts.length > 1 ? counts[1] : undefined)
+  const subscriberCountText = counts.find((detail) => detail !== videoCountText)
+  const subscribe = lockup.subscribe_button
+  const isSubscribed = subscribe
+    && subscribe.is_signed_out !== true
+    && subscribe.subscribe_button_content?.endpoint?.name !== 'signInEndpoint'
+    ? (storedSubscribed(mutations, subscribe.state_entity_store_key)
+      ?? subscribe.subscribe_button_content?.subscribe_state_subscribed)
+    : undefined
+  return {
+    id,
+    name,
+    avatar: thumbnail(lockup.content_image?.avatar?.image ?? lockup.content_image?.image, AVATAR_WIDTH),
+    handle,
+    subscriberCountText,
+    videoCountText,
+    ...(description ? { description } : {}),
+    isSubscribed,
+    ...iconBadges(runIcons(lockup.metadata?.title)),
   }
 }
 
@@ -1313,7 +1482,7 @@ export const normalizeLockupVideo = (input: unknown, { own = false }: { own?: bo
   const image = lockup.content_image?.primary_thumbnail ?? lockup.content_image
   const badges = image?.overlays?.flatMap((overlay) => overlay.badges ?? []) ?? []
   const length = badges.find((badge) => durationSeconds(badge.text) !== undefined)
-  const { byline, stats } = lockupLines(lockup, own)
+  const { byline, stats, description } = lockupLines(lockup, own)
   const metadata = lockup.metadata?.metadata
   const rowBadges = metadata?.metadata_rows?.flatMap((row) => row.badges ?? []) ?? []
   const onTap = lockup.renderer_context?.command_context?.on_tap
@@ -1354,6 +1523,7 @@ export const normalizeLockupVideo = (input: unknown, { own = false }: { own?: bo
     viewCount: text(stats[0]?.text),
     viewCountIcon: VIEW_COUNT_ICONS.has(stats[0]?.leading_icon_name ?? '') ? true : undefined,
     publishedText: text(stats[1]?.text),
+    ...(description ? { descriptionSnippet: description } : {}),
     // a collaboration's row sends none, and youtube.com draws only the gap there
     metaDelimiter: metadata?.delimiter ?? ' ',
     isLive: badges.some((badge) => badge.badge_style?.includes('LIVE')) ? true : undefined,
@@ -1383,9 +1553,10 @@ const playlistLockupChannel = (lockup: LockupVideo, own: boolean): SourceChannel
   if (own) return undefined
   const byline = lockupRows(lockup)[0]?.[0]
   if (!byline) return undefined
-  const label = presentText(byline.text)
+  const textNode = lockupPartText(byline)
+  const label = presentText(textNode)
   if (!label || PLAYLIST_NON_BYLINE.test(label)) return undefined
-  const payload = byline.text?.endpoint?.payload
+  const payload = textNode?.endpoint?.payload
   if (payload?.videoId || payload?.playlistId) return undefined
   if (payload?.browseId && !payload.browseId.startsWith('UC')) return undefined
   // A SHOW lockup puts the first episode title in row 0 without a channel link.

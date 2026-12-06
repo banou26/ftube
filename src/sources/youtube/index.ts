@@ -12,7 +12,7 @@ import { classifyCustomEmoji, collectEmojiCategoryMeta } from './emoji'
 import { extractWatchHype, parseHypeAwardResponse, parseHypeInfoPanel, parseHypeLeaderboard } from './hype'
 import { liveChatToken, parseLiveChatLeaderboard } from './live-chat'
 import { createLiveChatManager } from './live-chat-session'
-import { approximateCount, chatReplayToken, EMOJI_WIDTH, extractRelatedChips, httpsUrl, normalizeAccountSettings, normalizeChannel, normalizeChannelShelf, normalizeChannelTags, normalizeCommentThread, normalizeCommentView, normalizeFeedChannel, normalizeFeedVideo, normalizeGridPlaylist, normalizeGridShow, normalizeLiveChatMessage, normalizeLockupVideo, normalizeNotification, normalizePlaylistDetails, normalizePlaylistItem, normalizePlaylistLockup, normalizePlaylistLockupItem, normalizeChannelAbout, normalizeCommunityPost, normalizeFeaturedVideo, normalizeSearchCard, normalizeSearchChannel, normalizeSearchCorrection, normalizeSearchEmptyNotice, normalizeSearchShelf, normalizeSearchTopic, normalizeSession, normalizeShortsLockup, normalizeStoreShelf, normalizeTranscript, normalizeVideoDetails, normalizeWatchDescription, normalizeWatchMeta, parseGuideSubscriptions, sortGuideSubscriptions, thumbnail } from './normalize'
+import { approximateCount, chatReplayToken, EMOJI_WIDTH, extractRelatedChips, httpsUrl, normalizeAccountSettings, normalizeChannel, normalizeChannelLockup, normalizeChannelShelf, normalizeChannelTags, normalizeCommentThread, normalizeCommentView, normalizeFeedChannel, normalizeFeedVideo, normalizeGridPlaylist, normalizeGridShow, normalizeLiveChatMessage, normalizeLockupVideo, normalizeNotification, normalizePlaylistDetails, normalizePlaylistItem, normalizePlaylistLockup, normalizePlaylistLockupItem, normalizeChannelAbout, normalizeCommunityPost, normalizeFeaturedVideo, normalizeSearchCard, normalizeSearchChannel, normalizeSearchCorrection, normalizeSearchEmptyNotice, normalizeSearchShelf, normalizeSearchTopic, normalizeSession, normalizeShortsLockup, normalizeStoreShelf, normalizeTranscript, normalizeVideoDetails, normalizeWatchDescription, normalizeWatchMeta, parseGuideSubscriptions, sortGuideSubscriptions, thumbnail } from './normalize'
 import { base64Bytes, encodeCommentTranslateAction, encodeExactSearchParams, encodeHashtagParams, protoField } from './protobuf'
 import { INTERFACE_LANGUAGE } from '../../engine/accept-language'
 import { readSearchSuggestions, searchSuggestionsUrl } from './suggestions'
@@ -1390,7 +1390,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
         results.push({ ...playlist, kind: 'playlist' })
         continue
       }
-      const channel = normalizeSearchChannel(node)
+      const channel = normalizeSearchChannel(node) ?? normalizeChannelLockup(node, feed.page?.entity_mutations)
       if (channel) {
         if (seen.has(`channel:${channel.id}`)) continue
         seen.add(`channel:${channel.id}`)
@@ -1404,6 +1404,101 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
       }
       const shelf = normalizeSearchShelf(node)
       if (shelf) results.push({ ...shelf, kind: 'shelf' })
+    }
+    const knownChannels = new Map<string, Pick<SourceChannel, 'avatar' | 'isVerified' | 'isVerifiedArtist'>>()
+    const rememberChannelMeta = (entry: SourceChannel | undefined) => {
+      if (!entry?.id) return
+      const existing = knownChannels.get(entry.id)
+      const avatar = existing?.avatar ?? entry.avatar
+      const isVerified = existing?.isVerified || entry.isVerified || undefined
+      const isVerifiedArtist = existing?.isVerifiedArtist || entry.isVerifiedArtist || undefined
+      if (avatar || isVerified || isVerifiedArtist) {
+        knownChannels.set(entry.id, { avatar, isVerified, isVerifiedArtist })
+      }
+    }
+    for (const cached of channels.values()) rememberChannelMeta(cached)
+    for (const row of results) {
+      if (row.kind === 'channel') rememberChannelMeta(row)
+      else if (row.kind === 'video') {
+        rememberChannelMeta(row.channel)
+        for (const collaborator of row.collaborators ?? []) rememberChannelMeta(collaborator)
+      } else if (row.kind === 'playlist') rememberChannelMeta(row.channel)
+      else if (row.kind === 'card') {
+        rememberChannelMeta(row.channel)
+        for (const video of row.videos) {
+          rememberChannelMeta(video.channel)
+          for (const collaborator of video.collaborators ?? []) rememberChannelMeta(collaborator)
+        }
+      } else if (row.kind === 'shelf') {
+        for (const video of row.videos) {
+          rememberChannelMeta(video.channel)
+          for (const collaborator of video.collaborators ?? []) rememberChannelMeta(collaborator)
+        }
+      }
+    }
+    const hydrateChannel = (entry: SourceChannel | undefined): SourceChannel | undefined => {
+      if (!entry) return undefined
+      const known = knownChannels.get(entry.id)
+      if (!known) return entry
+      const avatar = entry.avatar ?? known.avatar
+      const isVerified = entry.isVerified === true || known.isVerified === true ? true : entry.isVerified
+      const isVerifiedArtist = entry.isVerifiedArtist === true || known.isVerifiedArtist === true ? true : entry.isVerifiedArtist
+      if (avatar === entry.avatar && isVerified === entry.isVerified && isVerifiedArtist === entry.isVerifiedArtist) {
+        return entry
+      }
+      return {
+        ...entry,
+        ...(avatar ? { avatar } : {}),
+        ...(isVerified ? { isVerified } : {}),
+        ...(isVerifiedArtist ? { isVerifiedArtist } : {}),
+      }
+    }
+    const hydrateVideo = <T extends SourceVideo>(video: T): T => {
+      const nextChannel = hydrateChannel(video.channel)
+      let collaboratorsChanged = false
+      const nextCollaborators = video.collaborators?.map((collaborator) => {
+        const next = hydrateChannel(collaborator)!
+        if (next !== collaborator) collaboratorsChanged = true
+        return next
+      })
+      if (nextChannel === video.channel && !collaboratorsChanged) return video
+      return {
+        ...video,
+        channel: nextChannel,
+        ...(nextCollaborators ? { collaborators: nextCollaborators } : {}),
+      }
+    }
+    const hydrateVideoList = <T extends SourceVideo>(videos: T[]): T[] => {
+      let changed = false
+      const mapped = videos.map((video) => {
+        const next = hydrateVideo(video)
+        if (next !== video) changed = true
+        return next
+      })
+      return changed ? mapped : videos
+    }
+    for (let i = 0; i < results.length; i++) {
+      const row = results[i]!
+      if (row.kind === 'video') {
+        const next = hydrateVideo(row)
+        if (next !== row) results[i] = next
+      } else if (row.kind === 'playlist' && row.channel) {
+        const nextChannel = hydrateChannel(row.channel)
+        if (nextChannel && nextChannel !== row.channel) {
+          results[i] = { ...row, channel: nextChannel }
+        }
+      } else if (row.kind === 'card') {
+        const nextChannel = hydrateChannel(row.channel) ?? row.channel
+        const nextVideos = hydrateVideoList(row.videos)
+        if (nextChannel !== row.channel || nextVideos !== row.videos) {
+          results[i] = { ...row, channel: nextChannel, videos: nextVideos }
+        }
+      } else if (row.kind === 'shelf') {
+        const nextVideos = hydrateVideoList(row.videos)
+        if (nextVideos !== row.videos) {
+          results[i] = { ...row, videos: nextVideos }
+        }
+      }
     }
     const correction = normalizeSearchCorrection(rawResults)
     const emptyNotice = results.length === 0 ? normalizeSearchEmptyNotice(rawResults, feed.page?.contents_memo) : undefined
