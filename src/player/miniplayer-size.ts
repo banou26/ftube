@@ -44,7 +44,17 @@ export const fknInsetTop = (): number => {
   return Number.isFinite(value) && value > 0 ? value : 0
 }
 
-/** Subscribes to inline root `style` mutations (where `@fkn/lib` toggles `--fkn-inset-top`). */
+/** Returns FKN's Auto-hide folded bar cover height from `document.documentElement` in CSS pixels (`0` when absent). */
+export const fknCoverHeight = (): number => {
+  if (typeof document === 'undefined') return 0
+  const value = Number.parseFloat(document.documentElement.style.getPropertyValue('--fkn-cover-height'))
+  return Number.isFinite(value) && value > 0 ? value : 0
+}
+
+/** Total top clearance above the `56px` header baseline (`--fkn-inset-top` plus header growth for `--fkn-cover-height`). */
+export const fknTopReserve = (): number => fknInsetTop() + Math.max(0, fknCoverHeight() - 4)
+
+/** Subscribes to inline root `style` mutations (where `@fkn/lib` toggles `--fkn-inset-top` and `--fkn-cover-height`). */
 export const subscribeFknInsetTop = (onChange: () => void): (() => void) => {
   if (typeof document === 'undefined' || typeof MutationObserver !== 'function') return () => {}
   const observer = new MutationObserver(onChange)
@@ -102,7 +112,7 @@ export const miniplayerWidthBounds = (
   const maxByWidth = Math.max(160, Math.floor(width - MINIPLAYER_MARGIN_X))
   const maxByHeight = Math.max(
     160,
-    Math.floor((height - MINIPLAYER_META_HEIGHT - MINIPLAYER_VERTICAL_RESERVE - fknInsetTop()) * config.ratioW / config.ratioH),
+    Math.floor((height - MINIPLAYER_META_HEIGHT - MINIPLAYER_VERTICAL_RESERVE - fknTopReserve()) * config.ratioW / config.ratioH),
   )
   const max = Math.min(config.maxWidth, maxByWidth, maxByHeight)
   const min = Math.min(config.minWidth, max)
@@ -137,7 +147,7 @@ export const miniplayerPositionBounds = (
   const maxLeft = Math.max(0, Math.floor(safe.width - width - MINIPLAYER_MARGIN))
   const minLeft = Math.min(MINIPLAYER_MARGIN, maxLeft)
   const maxTop = Math.max(0, Math.floor(safe.height - height - MINIPLAYER_MARGIN))
-  const minTop = Math.min(MINIPLAYER_TOP_CLEARANCE + fknInsetTop(), maxTop)
+  const minTop = Math.min(MINIPLAYER_TOP_CLEARANCE + fknTopReserve(), maxTop)
   return { minLeft, maxLeft, minTop, maxTop }
 }
 
@@ -263,7 +273,7 @@ export const resizedMiniplayerRect = (
     : Math.max(min, Math.floor(safeVW - MINIPLAYER_MARGIN - startRect.left))
 
   const verticalCap = edge === 'top' || edge === 'top-left'
-    ? Math.max(min, Math.floor((startBottom - MINIPLAYER_TOP_CLEARANCE - fknInsetTop() - metaHeight) * ratioW / ratioH))
+    ? Math.max(min, Math.floor((startBottom - MINIPLAYER_TOP_CLEARANCE - fknTopReserve() - metaHeight) * ratioW / ratioH))
     : max
 
   const effectiveMax = Math.min(max, edgeMaxWidth, verticalCap)

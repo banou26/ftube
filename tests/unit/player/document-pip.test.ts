@@ -263,10 +263,10 @@ describe('document picture-in-picture helpers', () => {
     shortHandle!.close()
   })
 
-  it('strips FKN Docked bar top inset styles from the PiP root on open, syncStyles, and root style mutations', async () => {
+  it('strips FKN top bar styles from the PiP root on open, syncStyles, and root style mutations', async () => {
     const srcDoc = createMockDocument()
     srcDoc.documentElement.dataset.theme = 'dark'
-    srcDoc.documentElement.style.cssText = '--accent: #fff; margin-top: 40px !important; --fkn-inset-top: 40px;'
+    srcDoc.documentElement.style.cssText = '--accent: #fff; margin-top: 40px !important; --fkn-inset-top: 40px; --fkn-cover-height: 16px;'
 
     const observerCallbacks: (() => void)[] = []
     class MockMutationObserver {
@@ -298,19 +298,22 @@ describe('document picture-in-picture helpers', () => {
     expect(pipDoc.documentElement.style.cssText).toContain('--accent: #fff')
     expect(pipDoc.documentElement.style.cssText).not.toContain('margin-top')
     expect(pipDoc.documentElement.style.cssText).not.toContain('--fkn-inset-top')
+    expect(pipDoc.documentElement.style.cssText).not.toContain('--fkn-cover-height')
 
-    srcDoc.documentElement.style.cssText = '--accent: #0f0; margin-top: 48px !important; --fkn-inset-top: 48px;'
+    srcDoc.documentElement.style.cssText = '--accent: #0f0; margin-top: 48px !important; --fkn-inset-top: 48px; --fkn-cover-height: 24px;'
     handle!.syncStyles()
     expect(pipDoc.documentElement.style.cssText).toContain('--accent: #0f0')
     expect(pipDoc.documentElement.style.cssText).not.toContain('margin-top')
     expect(pipDoc.documentElement.style.cssText).not.toContain('--fkn-inset-top')
+    expect(pipDoc.documentElement.style.cssText).not.toContain('--fkn-cover-height')
 
     // Trigger root observer callback (second registered observer in openDocumentPipWindow).
-    srcDoc.documentElement.style.cssText = '--accent: #00f; margin-top: 40px !important; --fkn-inset-top: 40px;'
+    srcDoc.documentElement.style.cssText = '--accent: #00f; margin-top: 40px !important; --fkn-inset-top: 40px; --fkn-cover-height: 16px;'
     observerCallbacks[1]?.()
     expect(pipDoc.documentElement.style.cssText).toContain('--accent: #00f')
     expect(pipDoc.documentElement.style.cssText).not.toContain('margin-top')
     expect(pipDoc.documentElement.style.cssText).not.toContain('--fkn-inset-top')
+    expect(pipDoc.documentElement.style.cssText).not.toContain('--fkn-cover-height')
 
     handle!.close()
   })

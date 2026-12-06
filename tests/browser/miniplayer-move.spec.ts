@@ -3,6 +3,7 @@ import { expect, test } from './test'
 test.use({ viewport: { width: 1280, height: 800 } })
 
 test.beforeEach(async ({ page }) => {
+  await page.route('https://fkn.app/**', route => route.abort())
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await page.route('**/__yt_engine__/**', route => route.abort())
@@ -46,10 +47,21 @@ test('moves miniplayer via drag and keyboard, clamps under header, stays above p
   await expect.poll(async () => Math.round((await boxOf()).top)).toBe(72)
   expect(new URL(page.url()).pathname).toBe('/settings')
 
-  // Live toggling of FKN's Docked bar inset updates docked bounds without a window resize.
+  // Live toggling of FKN's Docked inset and Auto-hide cover updates docked bounds without a window resize.
+  await page.evaluate(async (path) => {
+    const { startPlatform } = await import(path) as typeof import('../../src/engine/platform')
+    await startPlatform().catch(() => {})
+  }, '/src/engine/platform.ts')
   await page.evaluate(() => document.documentElement.style.setProperty('--fkn-inset-top', '40px'))
   await expect.poll(async () => Math.round((await boxOf()).top)).toBe(112)
   await page.evaluate(() => document.documentElement.style.removeProperty('--fkn-inset-top'))
+  await expect.poll(async () => Math.round((await boxOf()).top)).toBe(72)
+
+  await page.evaluate(() => document.documentElement.style.setProperty('--fkn-cover-height', '16px'))
+  await expect.poll(async () => Math.round((await boxOf()).top)).toBe(84)
+  await page.evaluate(() => document.documentElement.style.setProperty('--fkn-cover-height', '24px'))
+  await expect.poll(async () => Math.round((await boxOf()).top)).toBe(92)
+  await page.evaluate(() => document.documentElement.style.removeProperty('--fkn-cover-height'))
   await expect.poll(async () => Math.round((await boxOf()).top)).toBe(72)
 
   const storedMoved = await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') || '{}').miniplayerPosition)
@@ -132,7 +144,7 @@ test('moves miniplayer via drag and keyboard, clamps under header, stays above p
     const rail = document.createElement('div')
     rail.id = 'mock-sticky-rail'
     rail.style.cssText = 'position: fixed; inset: 56px 0 auto 0; height: 220px; z-index: 100; background: #111;'
-    document.body.append(rail)
+    ;(document.querySelector('.page') ?? document.body).append(rail)
     return true
   })
   expect(railOverlap).toBe(true)

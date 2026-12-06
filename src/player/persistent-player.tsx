@@ -19,7 +19,7 @@ import { isDocumentPipSupported, openDocumentPipWindow } from './document-pip'
 import {
   clampMiniplayerWidth,
   draggedMiniplayerWidth,
-  fknInsetTop,
+  fknTopReserve,
   MINIPLAYER_META_HEIGHT,
   MINIPLAYER_MOVE_LARGE_STEP,
   MINIPLAYER_MOVE_STEP,
@@ -482,7 +482,7 @@ const readViewport = () => (typeof document === 'undefined'
   : {
       width: document.documentElement.clientWidth || window.innerWidth || 1280,
       height: document.documentElement.clientHeight || window.innerHeight || 800,
-      inset: fknInsetTop(),
+      inset: fknTopReserve(),
     })
 
 /**

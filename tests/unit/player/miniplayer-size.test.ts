@@ -168,17 +168,16 @@ describe('miniplayer sizing helpers', () => {
     expect(resolveMiniplayerRect(nudged, 400, height, 1280, 800)).toMatchObject({ left: 80, top: 96 })
   })
 
-  describe('under FKN\'s Docked bar', () => {
-    // what @fkn/lib puts on the root in Docked mode: the header then starts 40 px down
-    const docked = (inset: string) => vi.stubGlobal('document', {
-      documentElement: { style: { getPropertyValue: (name: string) => (name === '--fkn-inset-top' ? inset : '') } },
+  describe('under FKN\'s Docked and Auto-hide bars', () => {
+    const withRootProps = (props: Record<string, string>) => vi.stubGlobal('document', {
+      documentElement: { style: { getPropertyValue: (name: string) => props[name] ?? '' } },
     })
     afterEach(() => {
       vi.unstubAllGlobals()
     })
 
     it('keeps the box below the header that the bar pushed down', () => {
-      docked('40px')
+      withRootProps({ '--fkn-inset-top': '40px' })
       const height = miniplayerBoxHeight(400)
       expect(miniplayerPositionBounds(1280, 800, 400, height)).toEqual({ minLeft: 16, maxLeft: 864, minTop: 112, maxTop: 483 })
       expect(resolveMiniplayerRect({ x: 0, y: 0 }, 400, height, 1280, 800)).toMatchObject({ top: 112 })
@@ -194,8 +193,18 @@ describe('miniplayer sizing helpers', () => {
       })).toMatchObject({ top: 112 })
     })
 
+    it('keeps the box below headers enlarged by --fkn-cover-height in Auto-hide', () => {
+      const height = miniplayerBoxHeight(400)
+      withRootProps({ '--fkn-cover-height': '16px' })
+      expect(miniplayerPositionBounds(1280, 800, 400, height).minTop).toBe(84)
+      withRootProps({ '--fkn-cover-height': '24px' })
+      expect(miniplayerPositionBounds(1280, 800, 400, height).minTop).toBe(92)
+      withRootProps({})
+      expect(miniplayerPositionBounds(1280, 800, 400, height).minTop).toBe(72)
+    })
+
     it('changes nothing when the bar is in another mode', () => {
-      docked('')
+      withRootProps({})
       expect(miniplayerPositionBounds(1280, 800, 400, miniplayerBoxHeight(400)).minTop).toBe(72)
     })
   })

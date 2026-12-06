@@ -122,7 +122,7 @@ const style = css`
     gap: 1.2rem;
     width: 100%;
     aspect-ratio: 16 / 9;
-    max-height: calc(100vh - 10rem - var(--fkn-inset-top, 0px));
+    max-height: calc(100vh - 4.4rem - var(--header-bottom));
     padding: 2.4rem;
     border-radius: 1.2rem;
     background: #0f0f0f;
@@ -315,7 +315,7 @@ const style = css`
      Matched on the player's own attribute rather than on a direct child: the
      player is moved in through a slot and a host node, two levels down. */
   &.theater .stage [data-player-root]:not(:fullscreen) {
-    max-height: calc(100vh - 169px - var(--fkn-inset-top, 0px));
+    max-height: calc(100vh - 113px - var(--header-bottom));
     min-height: 480px;
     border-radius: 0;
   }
@@ -789,7 +789,7 @@ const style = css`
 
     .stage [data-player-root]:not(:fullscreen),
     &.theater .stage [data-player-root]:not(:fullscreen) {
-      max-height: calc(100vh - 169px - var(--fkn-inset-top, 0px));
+      max-height: calc(100vh - 113px - var(--header-bottom));
       min-height: 240px;
       border-radius: 0;
     }

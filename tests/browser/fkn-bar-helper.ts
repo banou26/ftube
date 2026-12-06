@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 
-export type BarState = 'folded' | 'out' | 'docked'
+export type BarState = 'folded' | 'out' | 'docked' | 'floating'
 
 declare global {
   interface Window {
@@ -10,11 +10,11 @@ declare global {
 
 export const PHONE = 620
 
-// FKN's bar as fkn.app drew it on 2026-12-01 (APP-1239): an iframe over the whole viewport whose clip-path is the part
-// that takes clicks. Folded: an 8 px band and the reach of its handle at the middle of the top edge. Out: a 40 px band
-// (48 px at 620 px wide or less) with the reach hanging below it. Docked: the band alone, with the page pushed below it.
+// FKN's bar geometry from fkn-client (`web/src/api/bar/bar.tsx` & `lib/src/overlay.ts`): in Auto-hide, an 8 px top reveal
+// strip plus the folded centre handle (`44x16` on desktop, `56x24` at `<= 620px`) take clicks and expose `--fkn-cover-height`
+// constantly across slides; Docked reserves `40px`/`48px` via `--fkn-inset-top`; Floating leaves both unset.
 export const bandOf = (width: number) => (width <= PHONE ? 48 : 40)
-export const reachOf = (width: number) => (width <= PHONE ? { width: 70, height: 39 } : { width: 62, height: 29 })
+export const handleOf = (width: number) => (width <= PHONE ? { width: 56, height: 24 } : { width: 44, height: 16 })
 
 const fakeBar = ({ phone, initialState }: { phone: number, initialState: BarState }) => {
   if (window !== window.top) return
@@ -28,23 +28,31 @@ const fakeBar = ({ phone, initialState }: { phone: number, initialState: BarStat
   const apply = () => {
     const width = document.documentElement.clientWidth
     const band = width <= phone ? 48 : 40
-    const reach = width <= phone ? { width: 70, height: 39 } : { width: 62, height: 29 }
-    const left = width / 2 - reach.width / 2
-    const right = left + reach.width
+    const handle = width <= phone ? { width: 56, height: 24 } : { width: 44, height: 16 }
+    const left = width / 2 - handle.width / 2
+    const right = left + handle.width
     const clip = state === 'docked'
       ? `polygon(${box(0, 0, width, band)})`
       : state === 'out'
-        ? `polygon(${box(0, 0, width, band)}, ${box(left, band, right, band + reach.height)})`
-        : `polygon(${box(0, 0, width, 8)}, ${box(left, 0, right, reach.height)})`
+        ? `polygon(${box(0, 0, width, band)}, ${box(left, band, right, band + handle.height)})`
+        : state === 'folded'
+          ? `polygon(${box(0, 0, width, 8)}, ${box(left, 0, right, handle.height)})`
+          : 'inset(100%)'
     frame.style.setProperty('clip-path', clip, 'important')
-    // what @fkn/lib does to the page in Docked mode, and only then
+    // Mirror `@fkn/lib` (`applyInset` + `applyCover`): Docked sets `--fkn-inset-top` + root `margin-top`, Auto-hide sets `--fkn-cover-height`.
     const root = document.documentElement.style
     if (state === 'docked') {
       root.setProperty('margin-top', `${band}px`, 'important')
       root.setProperty('--fkn-inset-top', `${band}px`)
+      root.removeProperty('--fkn-cover-height')
+    } else if (state === 'folded' || state === 'out') {
+      root.removeProperty('margin-top')
+      root.removeProperty('--fkn-inset-top')
+      root.setProperty('--fkn-cover-height', `${handle.height}px`)
     } else {
       root.removeProperty('margin-top')
       root.removeProperty('--fkn-inset-top')
+      root.removeProperty('--fkn-cover-height')
     }
   }
   window.fknBar = (next) => {
@@ -57,6 +65,13 @@ const fakeBar = ({ phone, initialState }: { phone: number, initialState: BarStat
   const mount = () => {
     document.body.append(frame, held)
     apply()
+    // If `@fkn/lib` mounts its real (hidden/aborted) broker iframe after `fakeBar` initialized, `mountOverlay()` pushes a
+    // zero cover state (`--fkn-cover-height: ''`). Restore our simulated Auto-hide cover height if that happens mid-boot.
+    new MutationObserver(() => {
+      if ((state === 'folded' || state === 'out') && !document.documentElement.style.getPropertyValue('--fkn-cover-height')) {
+        apply()
+      }
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
   }
   if (document.body) mount()
   else document.addEventListener('DOMContentLoaded', mount, { once: true })

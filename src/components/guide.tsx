@@ -827,7 +827,8 @@ const drawerStyle = css`
     align-items: center;
     gap: 1.6rem;
     height: var(--header-height);
-    padding: 0 1.6rem;
+    padding-block: var(--header-top-pad, 0.8rem) 0.8rem;
+    padding-inline: 1.6rem;
     background: var(--bg-base);
     z-index: 1;
   }
@@ -855,16 +856,16 @@ const drawerStyle = css`
     padding: 1.2rem;
   }
 
-  /* Match header.tsx narrow breakpoints so the drawer's Close button and Logo clear FKN's folded handle on phones. */
+  /* Match header.tsx narrow breakpoints. */
   @media (max-width: 656px) {
     .panel-header {
-      padding: 0 0.8rem;
+      padding-inline: 0.8rem;
     }
   }
 
   @media (max-width: 399px) {
     .panel-header {
-      padding: 0 0.4rem;
+      padding-inline: 0.4rem;
       gap: 0.4rem;
     }
 
@@ -876,7 +877,7 @@ const drawerStyle = css`
 
   @media (max-width: 340px) {
     .panel-header {
-      padding: 0 0.2rem;
+      padding-inline: 0.2rem;
       gap: 0.2rem;
     }
 

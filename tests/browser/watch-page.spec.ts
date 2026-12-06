@@ -89,6 +89,69 @@ const YOUTUBE_THEATER = [
   { width: 800, height: 600, player: { x: 0, y: 56, width: 800, height: 431 }, title: { x: 16, width: 768 } },
 ] as const
 
+const defaultLayoutFor = (size: typeof YOUTUBE_SIZES[number], headerBottom: number) => {
+  const extra = Math.max(0, headerBottom - 56)
+  if (extra === 0) return size
+  if (size.width === 1920 && size.height === 800) {
+    const height = size.height - headerBottom - 60
+    const width = height * 16 / 9
+    const asideWidth = Math.min(672, Math.max(528, 1872 - width))
+    const padLeft = 16 + Math.max(0, (1872 - width - asideWidth) / 2)
+    return {
+      width: size.width,
+      height: size.height,
+      player: { x: padLeft, y: headerBottom + 12, width, height, radius: 12 },
+      aside: { x: padLeft + width + 16, width: asideWidth },
+      thumb: { width: asideWidth * 0.625, height: asideWidth * 0.625 * 9 / 16 },
+    }
+  }
+  if (size.width === 1920 && size.height === 600) {
+    const height = size.height - headerBottom - 60
+    const width = height * 16 / 9
+    const asideWidth = 672
+    const padLeft = 16 + Math.max(0, (1872 - width - asideWidth) / 2)
+    return {
+      width: size.width,
+      height: size.height,
+      player: { x: padLeft, y: headerBottom + 12, width, height, radius: 12 },
+      aside: { x: padLeft + width + 16, width: asideWidth },
+      thumb: { width: 420, height: 236.25 },
+    }
+  }
+  return { ...size, player: { ...size.player, y: headerBottom + 12 } }
+}
+
+const oneColumnLayoutFor = (size: typeof YOUTUBE_ONE_COLUMN[number], headerBottom: number) => {
+  const extra = Math.max(0, headerBottom - 56)
+  if (extra === 0) return size
+  const height = size.width === 800 && size.height === 600
+    ? Math.min(size.width * 9 / 16, Math.max(240, size.height - 113 - headerBottom))
+    : size.player.height
+  return { ...size, player: { ...size.player, y: headerBottom, height } }
+}
+
+const theaterLayoutFor = (size: typeof YOUTUBE_THEATER[number], headerBottom: number) => {
+  const extra = Math.max(0, headerBottom - 56)
+  if (extra === 0) return size
+  const minHeight = size.width <= 999 ? 240 : 480
+  const maxHeight = Math.max(minHeight, size.height - 113 - headerBottom)
+  const height = Math.min(size.player.height, maxHeight)
+  const base = { ...size, player: { ...size.player, y: headerBottom, height } }
+  if (!('aside' in size)) return base
+  const playerMax = Math.max(640, (size.height - headerBottom - 60) * 16 / 9)
+  const contentWidth = size.width - 32
+  const sidebar = Math.min(size.width * 0.35, 700, Math.max(320, size.width * 0.275, contentWidth - 16 - playerMax))
+  const col1 = Math.max(640, Math.min(playerMax, contentWidth - 16 - sidebar))
+  const left = (size.width - (col1 + 16 + sidebar)) / 2
+  const thumbWidth = sidebar * 0.625
+  return {
+    ...base,
+    title: { x: left, width: col1 },
+    aside: { x: left + col1 + 16, width: sidebar },
+    thumb: { width: thumbWidth, height: thumbWidth * 9 / 16, below: size.thumb.below },
+  }
+}
+
 const expectClose = (actual: Record<string, number>, expected: Record<string, number>, what: string) => {
   for (const [key, value] of Object.entries(expected)) expect(actual[key], `${what}: ${key}`).toBeCloseTo(value, 0)
 }
@@ -101,6 +164,7 @@ test('sizes the player, the sidebar and its thumbnails like youtube.com', async 
   await expect(page.locator('main h1.title')).toBeVisible({ timeout: 90_000 })
   const measure = () => page.evaluate(() => {
     const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect()
+    const header = box('header[data-site-header]')
     const player = box('main .stage [data-player-root]')
     const aside = box('main aside')
     const thumb = box('main aside article .thumb')
@@ -110,6 +174,7 @@ test('sizes the player, the sidebar and its thumbnails like youtube.com', async 
     const list = document.querySelector('main aside')!
     const above = list.firstElementChild!.getBoundingClientRect().top - list.previousElementSibling!.getBoundingClientRect().bottom
     return {
+      headerBottom: header.bottom,
       player: { x: player.x, y: player.y, width: player.width, height: player.height, radius },
       aside: { x: aside.x, width: aside.width, below: aside.y - player.bottom, above },
       thumb: { width: thumb.width, height: thumb.height, below: thumb.y - player.bottom },
@@ -119,12 +184,16 @@ test('sizes the player, the sidebar and its thumbnails like youtube.com', async 
 
   for (const size of YOUTUBE_SIZES) {
     await page.setViewportSize({ width: size.width, height: size.height })
-    await expect.poll(async () => (await measure()).player.width, { message: `the player's width at ${size.width}x${size.height}` }).toBeCloseTo(size.player.width, 0)
+    await expect.poll(async () => {
+      const m = await measure()
+      return Math.abs(m.player.width - defaultLayoutFor(size, m.headerBottom).player.width)
+    }, { message: `the player's width at ${size.width}x${size.height}` }).toBeLessThanOrEqual(1)
     const layout = await measure()
+    const expected = defaultLayoutFor(size, layout.headerBottom)
     const at = `${size.width}x${size.height}`
-    expectClose(layout.player, size.player, `the player at ${at}`)
-    expectClose(layout.aside, size.aside, `the sidebar at ${at}`)
-    expectClose(layout.thumb, size.thumb, `a related thumbnail at ${at}`)
+    expectClose(layout.player, expected.player, `the player at ${at}`)
+    expectClose(layout.aside, expected.aside, `the sidebar at ${at}`)
+    expectClose(layout.thumb, expected.thumb, `a related thumbnail at ${at}`)
     expectClose(layout.title, { x: layout.player.x, below: 12 }, `the title at ${at}`)
   }
 
@@ -136,9 +205,10 @@ test('sizes the player, the sidebar and its thumbnails like youtube.com', async 
     await expect.poll(async () => (await measure()).aside.below, { message: `the sidebar under the player at ${at}` }).toBeGreaterThan(0)
     await expect(page.locator('main aside .related-grid')).toBeVisible()
     const layout = await measure()
-    expectClose(layout.player, size.player, `the player in one column at ${at}`)
+    const expected = oneColumnLayoutFor(size, layout.headerBottom)
+    expectClose(layout.player, expected.player, `the player in one column at ${at}`)
     expect(layout.title.below, `the title's gap under the player in one column at ${at}`).toBeCloseTo(12, 0)
-    if ('title' in size) expectClose(layout.title, size.title, `the title in one column at ${at}`)
+    if ('title' in expected) expectClose(layout.title, expected.title, `the title in one column at ${at}`)
     const oneColCards = await page.evaluate(() => {
       const about = document.querySelector('main .about')!.getBoundingClientRect()
       const aside = document.querySelector('main aside')!.getBoundingClientRect()
@@ -172,22 +242,26 @@ test('sizes the player, the sidebar and its thumbnails like youtube.com', async 
     await page.setViewportSize({ width: size.width, height: size.height })
     await expect.poll(async () => (await measure()).player.width, { message: `the theater player's width at ${size.width}x${size.height}` }).toBeCloseTo(size.width, 0)
     const layout = await measure()
+    const expected = theaterLayoutFor(size, layout.headerBottom)
     const at = `theater at ${size.width}x${size.height}`
-    expectClose(layout.player, size.player, `the player in ${at}`)
+    expectClose(layout.player, expected.player, `the player in ${at}`)
     expect(layout.title.below, `the title's gap under the player in ${at}`).toBeCloseTo(12, 0)
-    expectClose(layout.title, size.title, `the title in ${at}`)
+    expectClose(layout.title, expected.title, `the title in ${at}`)
     const above = oneColumnAbove.get(`${size.width}x${size.height}`)
     if (above !== undefined) expect(layout.aside.above, `the space above the related list in ${at}, as in the default view`).toBeCloseTo(above, 0)
-    if ('aside' in size) {
-      expectClose(layout.aside, size.aside, `the sidebar in ${at}`)
-      expectClose(layout.thumb, size.thumb, `a related thumbnail in ${at}`)
+    if ('aside' in expected) {
+      expectClose(layout.aside, expected.aside, `the sidebar in ${at}`)
+      expectClose(layout.thumb, expected.thumb, `a related thumbnail in ${at}`)
     }
   }
 
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.keyboard.press('t')
   await expect(page.locator('main.theater.theater-fullscreen')).toBeAttached()
-  await expect.poll(async () => (await measure()).player.height).toBeCloseTo(744, 0)
+  await expect.poll(async () => {
+    const m = await measure()
+    return Math.abs(m.player.height - (800 - m.headerBottom))
+  }).toBeLessThanOrEqual(1)
 })
 
 test('heads the comments with the full count and Sort by, and threads them like youtube.com', async ({ page }) => {

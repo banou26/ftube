@@ -59,12 +59,23 @@ test('signed out, the header shows no bell while the session is unknown, and its
   await expect(header.getByRole('button', { name: 'Notifications' })).toHaveCount(0)
   // as the guide, it asks no one to sign in before it knows who is there
   await expect(header.getByRole('button', { name: 'Sign in' })).toHaveCount(0)
-  const before = await box.boundingBox()
+  const readSearchGeometry = () =>
+    box.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      const hr = el.closest('header')!.getBoundingClientRect()
+      return {
+        x: Number(r.x.toFixed(2)),
+        width: Number(r.width.toFixed(2)),
+        height: Number(r.height.toFixed(2)),
+        fromHeaderBottom: Number((hr.bottom - r.bottom).toFixed(2)),
+      }
+    })
+  const before = await readSearchGeometry()
 
   release()
   await expect(header.getByRole('button', { name: 'Sign in' })).toBeVisible({ timeout: 90_000 })
   await expect(header.getByRole('button', { name: 'Notifications' })).toHaveCount(0)
-  expect(await box.boundingBox()).toEqual(before)
+  expect(await readSearchGeometry()).toEqual(before)
 })
 
 test('signed in, the bell and the avatar take the places the header held for them', async ({ page }) => {

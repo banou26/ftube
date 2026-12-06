@@ -74,9 +74,10 @@ const syncRootAttributes = (sourceDoc: Document, pipDoc: Document) => {
   else delete dstRoot.dataset.theme
   dstRoot.className = srcRoot.className
   dstRoot.style.cssText = srcRoot.style.cssText
-  // FKN's Docked bar pushes the main document down; the PiP window has no bar.
+  // FKN's bar variables and Docked root margin do not apply inside the standalone PiP window.
   dstRoot.style.removeProperty('margin-top')
   dstRoot.style.removeProperty('--fkn-inset-top')
+  dstRoot.style.removeProperty('--fkn-cover-height')
 }
 
 /** Reports whether the Document Picture-in-Picture API is available on `win`. */

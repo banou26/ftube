@@ -5,6 +5,7 @@ import { expect, test } from './test'
    first control, past the header and the guide */
 
 test('Skip navigation shows on keyboard focus and moves the focus to the page\'s first control', async ({ page }) => {
+  await page.route('https://fkn.app/**', route => route.abort())
   await page.goto('/settings')
   const main = page.getByRole('main')
   const nav = main.getByRole('navigation', { name: 'Settings' })
@@ -26,14 +27,28 @@ test('Skip navigation shows on keyboard focus and moves the focus to the page\'s
   expect([skipBox.y, skipBox.height]).toEqual([12, 40])
   expect(skipBox.x - (logoBox.x + logoBox.width)).toBeCloseTo(6, 0)
 
+  await page.evaluate(async (path) => {
+    const { startPlatform } = await import(path) as typeof import('../../src/engine/platform')
+    await startPlatform().catch(() => {})
+  }, '/src/engine/platform.ts')
+  await page.evaluate(() => document.documentElement.style.setProperty('--fkn-cover-height', '16px'))
+  await expect.poll(async () => Math.round((await skip.boundingBox())?.y ?? 0)).toBe(24)
+  await page.evaluate(() => document.documentElement.style.setProperty('--fkn-cover-height', '24px'))
+  await expect.poll(async () => Math.round((await skip.boundingBox())?.y ?? 0)).toBe(32)
+  await page.evaluate(() => document.documentElement.style.removeProperty('--fkn-cover-height'))
+  await expect.poll(async () => Math.round((await skip.boundingBox())?.y ?? 0)).toBe(12)
+
   await page.keyboard.press('Enter')
-  await expect(generalNav).toBeFocused()
+  await expect(main.getByRole('combobox', { name: 'Search settings', exact: true })).toBeFocused()
   await expect(skip).not.toBeInViewport()
+  await page.keyboard.press('Tab')
+  await expect(generalNav).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(nav.getByRole('link', { name: 'Notifications', exact: true })).toBeFocused()
 })
 
 test('Skip navigation puts the focus on the page when the page has no control', async ({ page }) => {
+  await page.route('https://fkn.app/**', route => route.abort())
   await page.goto('/nope-page-xyz')
   const main = page.getByRole('main')
   await expect(main.getByRole('textbox', { name: 'Search', exact: true })).toBeVisible({ timeout: 30_000 })
@@ -51,6 +66,7 @@ test('Skip navigation puts the focus on the page when the page has no control', 
 
 // a page that took focus on any click would send the next Tab back to its first control, and scroll there
 test('Tab after a click in the page goes on from where the click landed', async ({ page }) => {
+  await page.route('https://fkn.app/**', route => route.abort())
   await page.goto('/settings')
   const main = page.getByRole('main')
   await expect(main.getByRole('navigation', { name: 'Settings' })).toBeVisible({ timeout: 30_000 })

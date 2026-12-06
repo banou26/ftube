@@ -158,7 +158,8 @@ const style = css`
   display: grid;
   grid-template-columns: 1fr minmax(0, 73.2rem) 1fr;
   align-items: center;
-  padding: 0 1.6rem;
+  padding-block: var(--header-top-pad, 0.8rem) 0.8rem;
+  padding-inline: 1.6rem;
   background: var(--bg-base);
   transition: background 0.2s ease;
 
@@ -530,7 +531,7 @@ const style = css`
      behind a back button. */
   @media (max-width: 656px) {
     display: flex;
-    padding: 0 0.8rem;
+    padding-inline: 0.8rem;
 
     .search {
       display: none;
@@ -562,11 +563,7 @@ const style = css`
     }
   }
 
-  /* At 620 px wide or less FKN's bar folds to a handle at the middle of the top edge, and a press within 35 px of the
-     middle and 39 px of the top opens FKN's bar (measured 2026-12-01), so the row keeps its middle free, signed in or
-     out, down to 320 px: the end's buttons close up, Sign in drops its icon (youtube.com keeps the word whole at
-     360 px), the extension offer makes way (extension-notice.tsx) and the steps below shrink the rest. */
-  @media (max-width: 620px) {
+  @media (max-width: 560px) {
     .end {
       gap: 0;
     }
@@ -581,7 +578,7 @@ const style = css`
   }
 
   @media (max-width: 399px) {
-    padding: 0 0.4rem;
+    padding-inline: 0.4rem;
 
     .start {
       gap: 0.4rem;
@@ -604,7 +601,7 @@ const style = css`
 
   /* also keeps every control inside a 320 px window less a classic scrollbar */
   @media (max-width: 340px) {
-    padding: 0 0.2rem;
+    padding-inline: 0.2rem;
 
     .icon-button,
     .end .bell,

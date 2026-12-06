@@ -84,7 +84,7 @@ export const mountHeader = (
   const partyStore = options?.activeParty ? createActivePartyStore() : undefined
   const host = document.createElement('div')
   host.setAttribute('data-header-harness', session)
-  host.style.cssText = `position: fixed; left: 0; right: 0; top: ${top}px; height: 5.6rem; z-index: 10000; transform: translateZ(0)`
+  host.style.cssText = `position: fixed; left: 0; right: 0; top: ${top}px; height: var(--header-height); z-index: 10000; transform: translateZ(0)`
   document.body.append(host)
   const fetchAnswer = async (_url: RequestInfo | URL, init?: RequestInit) => {
     const { operationName } = JSON.parse(init?.body as string) as { operationName: string }

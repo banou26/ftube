@@ -27,6 +27,7 @@ const mountTheaterHarness = async (
   preserveSetting = false,
 ) => {
   await page.setViewportSize(viewport)
+  await page.route('https://fkn.app/**', route => route.abort())
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await page.route('**/__yt_engine__/**', route => route.abort())

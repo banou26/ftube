@@ -12,15 +12,17 @@ const style = css`
   z-index: var(--z-dialog);
   display: grid;
   place-items: center;
-  padding: 2.4rem;
+  padding: max(2.4rem, calc(var(--fkn-cover-height, 0px) + 0.4rem)) 2.4rem 2.4rem;
 
   /* Lead with * so Emotion's compat pass keeps :fullscreen on the ancestor rather than prefixing it with &. */
   *:fullscreen & {
     --fkn-inset-top: 0px;
+    --fkn-cover-height: 0px;
   }
 
   *:-webkit-full-screen & {
     --fkn-inset-top: 0px;
+    --fkn-cover-height: 0px;
   }
 
   .scrim {
@@ -33,7 +35,7 @@ const style = css`
     position: relative;
     width: 100%;
     max-width: 48rem;
-    max-height: calc(100vh - 4.8rem - var(--fkn-inset-top, 0px));
+    max-height: calc(100vh - 2.4rem - max(2.4rem, calc(var(--fkn-cover-height, 0px) + 0.4rem)) - var(--fkn-inset-top, 0px));
     display: flex;
     flex-direction: column;
     border-radius: 1.2rem;
