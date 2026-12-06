@@ -98,12 +98,7 @@ const globalStyles = css`
     --bg-badge: rgba(0, 0, 0, 0.8);
     --text-on-media: #ffffff;
 
-    /* FKN's Auto-hide bar keeps a folded handle at the top edge without pushing the page down: @fkn/lib writes its
-       height to --fkn-cover-height on <html> (16 px on desktop, 24 px on phones, unset in Docked, Floating, or
-       without the bar). Adding 0.4rem of air keeps even 4rem header controls clear of the handle, while collapsing
-       to the standard 0.8rem top padding (5.6rem total header height) whenever --fkn-cover-height is absent. */
-    --header-top-pad: max(0.8rem, calc(var(--fkn-cover-height, 0px) + 0.4rem));
-    --header-height: calc(4.8rem + var(--header-top-pad));
+    --header-height: 5.6rem;
     /* FKN's bar in its Docked mode pushes the page down: @fkn/lib then sets html's margin-top and --fkn-inset-top on
        the root (40 px, 48 px at 620 px wide or less), and in no other mode. The fixed header starts below it, so
        anything placed under the header uses this rather than --header-height. */

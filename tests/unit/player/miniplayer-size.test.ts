@@ -193,12 +193,12 @@ describe('miniplayer sizing helpers', () => {
       })).toMatchObject({ top: 112 })
     })
 
-    it('keeps the box below headers enlarged by --fkn-cover-height in Auto-hide', () => {
+    it('keeps the box below the 56px header even when --fkn-cover-height is set in Auto-hide', () => {
       const height = miniplayerBoxHeight(400)
       withRootProps({ '--fkn-cover-height': '16px' })
-      expect(miniplayerPositionBounds(1280, 800, 400, height).minTop).toBe(84)
+      expect(miniplayerPositionBounds(1280, 800, 400, height).minTop).toBe(72)
       withRootProps({ '--fkn-cover-height': '24px' })
-      expect(miniplayerPositionBounds(1280, 800, 400, height).minTop).toBe(92)
+      expect(miniplayerPositionBounds(1280, 800, 400, height).minTop).toBe(72)
       withRootProps({})
       expect(miniplayerPositionBounds(1280, 800, 400, height).minTop).toBe(72)
     })

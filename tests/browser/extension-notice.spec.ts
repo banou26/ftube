@@ -67,7 +67,7 @@ test('paints the offer on the first render once it has been seen before', async 
   await expect(pillOf(page)).toBeVisible({ timeout: 500 })
 })
 
-// Wide enough for the extension pill above the 560 px narrow-phone cutoff, yet under the 656 px narrow header layout.
+// Wide enough for the extension pill above the 620 px narrow-phone cutoff, yet under the 656 px narrow header layout.
 test('keeps the panel on screen in a narrow window', async ({ page }) => {
   await installFakeBar(page)
   await page.setViewportSize({ width: 640, height: 800 })

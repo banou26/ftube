@@ -185,8 +185,8 @@ const style = css`
     }
   }
 
-  /* Narrow phones drop the offer so the compact mobile masthead fits without overflow alongside active controls. */
-  @media (max-width: 560px) {
+  /* The narrow header keeps its middle free for FKN's folded bar at 620 px and less (header.tsx). */
+  @media (max-width: 620px) {
     display: none;
   }
 

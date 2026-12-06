@@ -32,9 +32,9 @@ test('Skip navigation shows on keyboard focus and moves the focus to the page\'s
     await startPlatform().catch(() => {})
   }, '/src/engine/platform.ts')
   await page.evaluate(() => document.documentElement.style.setProperty('--fkn-cover-height', '16px'))
-  await expect.poll(async () => Math.round((await skip.boundingBox())?.y ?? 0)).toBe(24)
+  await expect.poll(async () => Math.round((await skip.boundingBox())?.y ?? 0)).toBe(12)
   await page.evaluate(() => document.documentElement.style.setProperty('--fkn-cover-height', '24px'))
-  await expect.poll(async () => Math.round((await skip.boundingBox())?.y ?? 0)).toBe(32)
+  await expect.poll(async () => Math.round((await skip.boundingBox())?.y ?? 0)).toBe(12)
   await page.evaluate(() => document.documentElement.style.removeProperty('--fkn-cover-height'))
   await expect.poll(async () => Math.round((await skip.boundingBox())?.y ?? 0)).toBe(12)
 

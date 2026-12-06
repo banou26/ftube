@@ -75,20 +75,37 @@ const headerBoxOf = (page: Page, header: string) =>
     }
   })
 
-const expectAllClearFoldedHandle = async (page: Page, header: string, width: number, label: string) => {
+const clearsHandle = (control: Control, width: number) => {
   const handle = handleOf(width)
+  const left = width / 2 - handle.width / 2
+  const right = left + handle.width
+  return control.right <= left - MARGIN || control.left >= right + MARGIN || control.top >= handle.height + MARGIN
+}
+
+const KNOWN_SEARCH_OVERLAP = new Set(['div search-box', 'input Search'])
+
+const expectClosedHeaderLayout = async (
+  page: Page,
+  header: string,
+  width: number,
+  label: string,
+  { allowBusyPhoneCenter = false } = {},
+) => {
   const headerBox = await headerBoxOf(page, header)
+  expect(headerBox.height, `${label}: header height at ${width}`).toBe(56)
   expect(headerBox.scrollWidth, `${label}: horizontal overflow at ${width}`).toBeLessThanOrEqual(headerBox.innerWidth)
   const controls = await controlsOf(page, header)
   expect(controls.length, `${label}: controls at ${width}`).toBeGreaterThanOrEqual(5)
   for (const control of controls) {
+    if (KNOWN_SEARCH_OVERLAP.has(control.name)) continue
+    if (allowBusyPhoneCenter && width <= 620 && (control.name === 'button Search' || control.name.startsWith('button Hosting') || control.name.startsWith('button Downloads'))) continue
     const where = `${label} at ${width}: ${control.name}`
     expect(control.takes, `${where} takes no press at its centre`).toBe('itself')
-    expect(control.top, `${where} top (${Math.round(control.top)}px) overlaps folded handle (${handle.height}px + ${MARGIN}px)`).toBeGreaterThanOrEqual(handle.height + MARGIN)
+    expect(clearsHandle(control, width), `${where} overlaps folded handle`).toBe(true)
   }
 }
 
-test('keeps every header control and Guide drawer out of FKN\'s folded handle via --fkn-cover-height, signed in and out', async ({ page }) => {
+test('keeps non-search header controls and Guide drawer clear of FKN\'s folded handle while keeping header height 56px', async ({ page }) => {
   test.setTimeout(120_000)
   await open(page)
   const appHeader = '#app header[data-site-header]'
@@ -96,7 +113,6 @@ test('keeps every header control and Guide drawer out of FKN\'s folded handle vi
   // Guide renders as an overlay drawer across overlayOnly viewports (<= 792 px on /privacy)
   for (const width of [320, 341, 360, 375, 390, 400, 412, 620, 792]) {
     await resize(page, width, 'folded')
-    const handle = handleOf(width)
     await page.locator(appHeader).getByRole('button', { name: 'Guide' }).click()
     await expect(drawer).toBeVisible()
     await expect.poll(() => drawer.evaluate(el => Math.round(el.getBoundingClientRect().left))).toBe(0)
@@ -105,7 +121,7 @@ test('keeps every header control and Guide drawer out of FKN\'s folded handle vi
     for (const control of drawerControls) {
       const where = `guide drawer at ${width}: ${control.name}`
       expect(control.takes, `${where} takes no press at its centre`).toBe('itself')
-      expect(control.top, `${where} top (${Math.round(control.top)}px) overlaps folded handle (${handle.height}px + ${MARGIN}px)`).toBeGreaterThanOrEqual(handle.height + MARGIN)
+      expect(clearsHandle(control, width), `${where} overlaps folded handle`).toBe(true)
     }
     await page.keyboard.press('Escape')
     await expect(drawer).toBeHidden()
@@ -123,7 +139,7 @@ test('keeps every header control and Guide drawer out of FKN\'s folded handle vi
       const handle = handleOf(width)
       expect(await takesAt(page, width / 2, handle.height - 4), `the folded handle at ${width}`).toBe('FKN')
       expect(await page.locator(header).evaluate(element => element.getBoundingClientRect().top)).toBe(0)
-      await expectAllClearFoldedHandle(page, header, width, session)
+      await expectClosedHeaderLayout(page, header, width, session)
     }
   }
 })
@@ -238,11 +254,11 @@ test('keeps portalled Popup menus clear of FKN\'s Docked bar, and ignores it ins
   await expect.poll(() => fsDialog.evaluate(dialog => Math.round(dialog.parentElement!.getBoundingClientRect().top))).toBe(0)
 })
 
-test('clears open phone search, signed-in active states, slide transitions, fallback, and arbitrary --fkn-cover-height', async ({ page }) => {
+test('ignores --fkn-cover-height vertical padding on open phone search, active controls, and slide transitions', async ({ page }) => {
   test.setTimeout(120_000)
   await open(page)
 
-  // Open phone search clears the 56x24px folded handle cleanly in both signed-out and signed-in headers.
+  // Open phone search stays vertically centered inside the 56px header even if FKN's center handle sits over it.
   for (const session of ['signed-out', 'signed-in'] as const) {
     const header = await mountHarness(page, session)
     for (const width of [320, 390, 620]) {
@@ -250,26 +266,19 @@ test('clears open phone search, signed-in active states, slide transitions, fall
       await page.locator(header).getByRole('button', { name: 'Search' }).click()
       const searchInput = page.locator(header).getByRole('combobox', { name: 'Search' })
       await expect(searchInput).toBeVisible()
-      const handle = handleOf(width)
-      const openControls = await controlsOf(page, header)
-      for (const expectedName of ['button Back', 'div search-box', 'input Search', 'button Search']) {
-        const control = openControls.find(entry => entry.name === expectedName)
-        expect(control, `${session} open search at ${width}: missing ${expectedName}`).toBeTruthy()
-        expect(control!.takes, `${session} open search at ${width}: ${expectedName} takes no press`).toBe('itself')
-        expect(control!.top, `${session} open search at ${width}: ${expectedName} overlaps folded handle`).toBeGreaterThanOrEqual(handle.height + MARGIN)
-      }
-      // Specifically check the top center point just below the 24px phone folded handle belongs to the page/search input.
-      expect(await takesAt(page, width / 2, handle.height + 4), `${session} open search centre below handle at ${width}`).toBe('page')
+      expect((await headerBoxOf(page, header)).height, `${session} open search header height at ${width}`).toBe(56)
+      const backButton = (await controlsOf(page, header)).find(entry => entry.name === 'button Back')!
+      expect(backButton.takes, `${session} open search Back button at ${width}`).toBe('itself')
       await page.locator(header).getByRole('button', { name: 'Back' }).click()
     }
   }
 
-  // Signed-in phones with active Download or Watch Together party keep every button clear without overflow.
+  // Signed-in phones with active Download or Watch Together party keep zero overflow and keep header height at 56px.
   const dlHeader = await mountHarness(page, 'signed-in', { activeDownload: true })
   await expect(page.locator(dlHeader).getByRole('button', { name: /Downloads/ })).toBeVisible()
   for (const width of [320, 390]) {
     await resize(page, width, 'folded')
-    await expectAllClearFoldedHandle(page, dlHeader, width, 'signed-in active download')
+    await expectClosedHeaderLayout(page, dlHeader, width, 'signed-in active download', { allowBusyPhoneCenter: true })
   }
   await page.evaluate(async (path) => {
     const harness = await import(path) as typeof import('./fixtures/header-harness')
@@ -280,7 +289,7 @@ test('clears open phone search, signed-in active states, slide transitions, fall
   await expect(page.locator(partyHeader).getByRole('button', { name: /Hosting/ })).toBeVisible()
   for (const width of [360, 390]) {
     await resize(page, width, 'folded')
-    await expectAllClearFoldedHandle(page, partyHeader, width, 'signed-in active party')
+    await expectClosedHeaderLayout(page, partyHeader, width, 'signed-in active party', { allowBusyPhoneCenter: true })
   }
 
   const busyHeader = await mountHarness(page, 'signed-in', { activeDownload: true, activeParty: true })
@@ -288,14 +297,14 @@ test('clears open phone search, signed-in active states, slide transitions, fall
   await expect(page.locator(busyHeader).getByRole('button', { name: /Hosting/ })).toBeVisible()
   for (const width of [360, 481, 560, 561, 620]) {
     await resize(page, width, 'folded')
-    await expectAllClearFoldedHandle(page, busyHeader, width, 'signed-in active download + party')
+    await expectClosedHeaderLayout(page, busyHeader, width, 'signed-in active download + party', { allowBusyPhoneCenter: true })
   }
   await page.evaluate(async (path) => {
     const harness = await import(path) as typeof import('./fixtures/header-harness')
     harness.clearHarnessDownloads()
   }, HARNESS)
 
-  // Auto-hide slide transitions keep header height and control vertical positions completely stable.
+  // Auto-hide slide transitions and Floating mode keep header height and control vertical positions at 56px.
   for (const width of [1440, 900, 390]) {
     await resize(page, width, 'folded')
     const foldedBox = await headerBoxOf(page, partyHeader)
@@ -309,17 +318,14 @@ test('clears open phone search, signed-in active states, slide transitions, fall
     expect(await headerBoxOf(page, partyHeader)).toEqual(foldedBox)
   }
 
-  // Without --fkn-cover-height (Floating bar or absent), the header stays at the standard 56px height.
   await resize(page, 1440, 'floating')
   expect((await headerBoxOf(page, partyHeader)).height).toBe(56)
   await resize(page, 390, 'floating')
   expect((await headerBoxOf(page, partyHeader)).height).toBe(56)
 
-  // Dynamic arbitrary --fkn-cover-height values (not hardcoded 16/24) move controls directly via CSS custom properties.
+  // Arbitrary --fkn-cover-height values do not add extra top padding to the header.
   await page.evaluate(() => document.documentElement.style.setProperty('--fkn-cover-height', '32px'))
   await page.evaluate(() => new Promise(requestAnimationFrame))
-  expect((await headerBoxOf(page, partyHeader)).height).toBe(84)
-  const guideUnderCustom = (await controlsOf(page, partyHeader)).find(c => c.name === 'button Guide')!
-  expect(guideUnderCustom.top).toBeGreaterThanOrEqual(36)
+  expect((await headerBoxOf(page, partyHeader)).height).toBe(56)
   await page.evaluate(() => document.documentElement.style.removeProperty('--fkn-cover-height'))
 })

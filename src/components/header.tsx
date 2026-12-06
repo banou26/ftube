@@ -158,8 +158,7 @@ const style = css`
   display: grid;
   grid-template-columns: 1fr minmax(0, 73.2rem) 1fr;
   align-items: center;
-  padding-block: var(--header-top-pad, 0.8rem) 0.8rem;
-  padding-inline: 1.6rem;
+  padding: 0 1.6rem;
   background: var(--bg-base);
   transition: background 0.2s ease;
 
@@ -531,7 +530,7 @@ const style = css`
      behind a back button. */
   @media (max-width: 656px) {
     display: flex;
-    padding-inline: 0.8rem;
+    padding: 0 0.8rem;
 
     .search {
       display: none;
@@ -563,7 +562,10 @@ const style = css`
     }
   }
 
-  @media (max-width: 560px) {
+  /* At 620 px wide or less FKN's bar folds to a handle at the middle of the top edge, so closed phone headers
+     keep their center clear horizontally: the end's buttons close up, Sign in drops its icon, the extension offer
+     hides (extension-notice.tsx), and the steps below shrink the remaining icons. */
+  @media (max-width: 620px) {
     .end {
       gap: 0;
     }
@@ -578,7 +580,7 @@ const style = css`
   }
 
   @media (max-width: 399px) {
-    padding-inline: 0.4rem;
+    padding: 0 0.4rem;
 
     .start {
       gap: 0.4rem;
@@ -601,7 +603,7 @@ const style = css`
 
   /* also keeps every control inside a 320 px window less a classic scrollbar */
   @media (max-width: 340px) {
-    padding-inline: 0.2rem;
+    padding: 0 0.2rem;
 
     .icon-button,
     .end .bell,

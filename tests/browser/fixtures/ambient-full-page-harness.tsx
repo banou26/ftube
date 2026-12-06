@@ -48,8 +48,7 @@ const harnessThemeStyles = css`
     --accent: #3ea6ff;
     --accent-focus: #1c62b9;
     --bg-scrim: rgba(0, 0, 0, 0.5);
-    --header-top-pad: max(0.8rem, calc(var(--fkn-cover-height, 0px) + 0.4rem));
-    --header-height: calc(4.8rem + var(--header-top-pad));
+    --header-height: 5.6rem;
     --header-bottom: calc(var(--fkn-inset-top, 0px) + var(--header-height));
     --guide-width: 24rem;
     --guide-mini-width: 7.2rem;

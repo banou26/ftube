@@ -58,9 +58,9 @@ test('moves miniplayer via drag and keyboard, clamps under header, stays above p
   await expect.poll(async () => Math.round((await boxOf()).top)).toBe(72)
 
   await page.evaluate(() => document.documentElement.style.setProperty('--fkn-cover-height', '16px'))
-  await expect.poll(async () => Math.round((await boxOf()).top)).toBe(84)
+  await expect.poll(async () => Math.round((await boxOf()).top)).toBe(72)
   await page.evaluate(() => document.documentElement.style.setProperty('--fkn-cover-height', '24px'))
-  await expect.poll(async () => Math.round((await boxOf()).top)).toBe(92)
+  await expect.poll(async () => Math.round((await boxOf()).top)).toBe(72)
   await page.evaluate(() => document.documentElement.style.removeProperty('--fkn-cover-height'))
   await expect.poll(async () => Math.round((await boxOf()).top)).toBe(72)
 

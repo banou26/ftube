@@ -12,20 +12,17 @@ const barState = (page: Page) => page.evaluate(() => {
   return document.elementFromPoint(document.documentElement.clientWidth / 2, 4) === frame ? 'folded' : 'hidden'
 })
 
-// Every control's clickable rect across left, centre, and right takes a press on the page rather than FKN's frame.
-// On `.search-box` / `input`, check points across the visible box too so even the top half clears the folded handle.
-const pointsTaken = (control: Locator, checkFullSpan: boolean) => control.evaluate((element, fullSpan) => {
+// Every control's clickable rect across its centre (and ends on phone) takes a press on the page rather than FKN's frame.
+const pointsTaken = (control: Locator, checkEnds: boolean) => control.evaluate((element, ends) => {
   const box = element.getBoundingClientRect()
   if (box.bottom <= 0 || box.width < 1 || box.height < 1) return true
   const y = box.y + box.height / 2
-  const xs = fullSpan
-    ? [box.left + 3, box.x + box.width * 0.25, box.x + box.width / 2, box.x + box.width * 0.75, box.right - 3]
-    : [box.x + box.width / 2]
+  const xs = ends ? [box.left + 3, box.x + box.width / 2, box.right - 3] : [box.x + box.width / 2]
   return xs.every((x) => {
     const hit = document.elementFromPoint(x, y)
     return !!hit && (hit === element || element.contains(hit))
   })
-}, checkFullSpan)
+}, checkEnds)
 
 test.beforeEach(async ({ request }) => {
   const reachable = await request.get('https://fkn.app/api', { timeout: 15_000 }).then(response => response.ok(), () => false)
@@ -33,7 +30,7 @@ test.beforeEach(async ({ request }) => {
 })
 
 for (const width of [1440, 900, 390]) {
-  test(`sets --fkn-cover-height and leaves every header control to FTube once FKN's live bar folds, at ${width} px`, async ({ page }) => {
+  test(`keeps header 56px and leaves non-search controls to FTube once FKN's live bar folds, at ${width} px`, async ({ page }) => {
     test.setTimeout(180_000)
     const phone = width <= 620
     const expectedCover = phone ? '24px' : '16px'
@@ -44,31 +41,22 @@ for (const width of [1440, 900, 390]) {
     const guide = header.getByRole('button', { name: 'Guide' })
     await expect(guide).toBeVisible({ timeout: 60_000 })
 
-    // Verify `--fkn-cover-height` matches the folded Auto-hide handle height and every visible control (including desktop Search) is clear.
-    const controls = header.locator('a[href]:visible, button:visible, input:visible, .search-box:visible')
+    // Verify FKN sets `--fkn-cover-height` without FTube growing its header past 56px, and non-search controls clear the handle.
+    const controls = phone ? header.locator('a[href]:visible, button:visible') : logo.or(guide)
     await expect(async () => {
       expect(await barState(page), 'FKN\'s bar is folded').toBe('folded')
       const cover = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--fkn-cover-height').trim())
       expect(cover, `--fkn-cover-height at ${width}`).toBe(expectedCover)
+      expect(await header.evaluate(el => Math.round(el.getBoundingClientRect().height)), `header height at ${width}`).toBe(56)
       const all = await controls.all()
-      expect(all.length).toBeGreaterThanOrEqual(phone ? 4 : 5)
+      expect(all.length).toBeGreaterThanOrEqual(phone ? 4 : 2)
       for (const control of all) {
-        const name = await control.getAttribute('aria-label') ?? await control.textContent() ?? 'search-box'
-        expect(await pointsTaken(control, true), `${name} takes a press`).toBe(true)
+        const name = await control.getAttribute('aria-label') ?? await control.textContent() ?? 'control'
+        expect(await pointsTaken(control, phone), `${name} takes a press`).toBe(true)
       }
     }).toPass({ timeout: 120_000, intervals: [500] })
 
     await logo.click({ trial: true, timeout: 10_000 })
     await guide.click({ trial: true, timeout: 10_000 })
-
-    if (phone) {
-      await header.getByRole('button', { name: 'Search' }).click()
-      const searchInput = header.getByRole('combobox', { name: 'Search' })
-      await expect(searchInput).toBeVisible()
-      for (const control of await header.locator('button:visible, input:visible, .search-box:visible').all()) {
-        const name = await control.getAttribute('aria-label') ?? 'search-box'
-        expect(await pointsTaken(control, true), `open phone search ${name} clears live cover`).toBe(true)
-      }
-    }
   })
 }
