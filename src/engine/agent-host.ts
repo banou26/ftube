@@ -1,6 +1,6 @@
 import type { AgentCancel, AgentControl, AgentRequest, AgentResponse, EngineReport } from './agent-protocol'
 
-import { startPlatform, waitForBroker } from './platform'
+import { hasActiveVideoPlayback, startPlatform, waitForBroker } from './platform'
 import { readAuthSource, readSignedIn } from './signed-in'
 import { AGENT_INSTALL, AGENT_PAGE_ORIGIN, AGENT_PAGE_URL, DIRECT_STATES, ENGINES, MINT_KINDS } from './agent-protocol'
 
@@ -20,6 +20,10 @@ export type AgentHostOptions = {
   now?: () => number
   /** Defer attaching the hidden FKN frame until `warm()` or the first bridged agent call. */
   lazy?: boolean
+  /** Reports whether the page is hidden or unfocused so suspended timers never tear down a healthy frame. */
+  isBackground?: () => boolean
+  /** Subscribes to foreground/focus transitions to probe the frame or clear failed backoff immediately. */
+  onForeground?: (listener: () => void) => () => void
 }
 
 /** The answer to every bridged call while the engine page cannot be had, so the frame falls back at once. */
@@ -30,7 +34,10 @@ export const AGENT_REPLACED = 'yt-client agent: the engine page was replaced dur
 const BROKER_REPLACED_PREFIX = 'FKN: the broker was replaced'
 const HEARTBEAT_MS = 5_000
 const SILENCE_MS = 15_000
-const INSTALL_TIMEOUT_MS = 5_000
+// Clock jumps longer than Chrome's ~60 s hidden timer throttling indicate OS sleep or macOS App Nap suspension.
+const WAKE_GAP_MS = 90_000
+const INSTALL_TIMEOUT_MS = 15_000
+const FOREGROUND_RETRY_MIN_MS = 2_000
 // after a failed attach or install, the next attach waits this long, doubled per failure in a row up to the cap
 export const RETRY_MS = 1_000
 export const RETRY_MAX_MS = 30_000
@@ -65,7 +72,15 @@ const isCancel = (message: unknown): message is AgentCancel =>
  * doubling) has passed; then the next call or bridge attaches again and the call waits for it.
  * `stop` detaches for good.
  */
-export const createAgentHost = ({ attach, source, publish, now = Date.now, lazy = false }: AgentHostOptions) => {
+export const createAgentHost = ({
+  attach,
+  source,
+  publish,
+  now = Date.now,
+  lazy = false,
+  isBackground = () => false,
+  onForeground,
+}: AgentHostOptions) => {
   let state: 'idle' | 'attaching' | 'ready' | 'failed' | 'stopped' = lazy ? 'idle' : 'attaching'
   let failures = 0
   let retryAt = 0
@@ -77,6 +92,9 @@ export const createAgentHost = ({ attach, source, publish, now = Date.now, lazy 
   let heartbeat: ReturnType<typeof setInterval> | undefined
   // when the oldest ping nothing has answered yet went out
   let unanswered: number | undefined
+  let lastTick = now()
+  let graceProbed = false
+  let lastForegroundRetry = Number.NEGATIVE_INFINITY
   const queued: AgentRequest[] = []
   const inFlight = new Set<number>()
 
@@ -85,6 +103,8 @@ export const createAgentHost = ({ attach, source, publish, now = Date.now, lazy 
   const dropAgent = () => {
     clearInterval(heartbeat)
     heartbeat = undefined
+    unanswered = undefined
+    graceProbed = false
     agent?.close()
     agent = undefined
     for (const id of inFlight) answerBridge(id, AGENT_REPLACED)
@@ -120,8 +140,12 @@ export const createAgentHost = ({ attach, source, publish, now = Date.now, lazy 
     state = 'ready'
     failures = 0
     unanswered = undefined
+    graceProbed = false
+    lastForegroundRetry = Number.NEGATIVE_INFINITY
+    lastTick = now()
     port.addEventListener('message', (event) => {
       unanswered = undefined
+      graceProbed = false
       const message = event.data as AgentResponse | AgentControl
       if ('id' in message && inFlight.delete(message.id)) {
         const body = 'result' in message && message.result && typeof message.result === 'object' && 'body' in message.result
@@ -131,11 +155,26 @@ export const createAgentHost = ({ attach, source, publish, now = Date.now, lazy 
         else bridge?.postMessage(message)
       }
     })
-    // silence counts from a ping, not from the last answer: a hidden tab runs this about once a minute while the page is fine
+    // Pause eviction while backgrounded and grant one post-wake probe across App Nap clock jumps.
     heartbeat = setInterval(() => {
-      if (unanswered !== undefined && Date.now() - unanswered >= SILENCE_MS) void attachAgain()
-      else {
-        unanswered ??= Date.now()
+      const currentTime = now()
+      const tickGap = currentTime - lastTick
+      lastTick = currentTime
+      if (isBackground()) {
+        unanswered = undefined
+        graceProbed = false
+        return
+      }
+      if (unanswered !== undefined && currentTime - unanswered >= SILENCE_MS) {
+        if (tickGap >= WAKE_GAP_MS && !graceProbed) {
+          graceProbed = true
+          unanswered = currentTime
+          port.postMessage({ type: 'ping' } satisfies AgentControl)
+        } else {
+          void attachAgain()
+        }
+      } else {
+        unanswered ??= currentTime
         port.postMessage({ type: 'ping' } satisfies AgentControl)
       }
     }, HEARTBEAT_MS)
@@ -233,8 +272,28 @@ export const createAgentHost = ({ attach, source, publish, now = Date.now, lazy 
     return channel.port2
   }
 
+  const stopForeground = onForeground?.(() => {
+    if (state === 'stopped') return
+    if (state === 'failed') {
+      const currentTime = now()
+      if (currentTime - lastForegroundRetry < FOREGROUND_RETRY_MIN_MS) return
+      lastForegroundRetry = currentTime
+      retryAt = 0
+      retry()
+      return
+    }
+    if (state === 'ready' && agent) {
+      const currentTime = now()
+      lastTick = currentTime
+      graceProbed = false
+      unanswered ??= currentTime
+      agent.postMessage({ type: 'ping' } satisfies AgentControl)
+    }
+  })
+
   /** Detaches the page and attaches no other: every call from then on is answered `AGENT_UNAVAILABLE`. */
   const stop = () => {
+    stopForeground?.()
     generation++
     attachmentId++
     dropAgent()
@@ -305,6 +364,29 @@ export const startAgentHost = (options?: { lazy?: boolean }) => {
       // Cloud signed-in sessions need the persistent frame immediately for pageCookie() and the session lane;
       // browser-session auth uses the extension directly and attaches ephemerally only for BotGuard minting.
       lazy: Boolean(options?.lazy && !signedIn),
+      isBackground: () => typeof document !== 'undefined' && (
+        document.visibilityState === 'hidden'
+        || (typeof document.hasFocus === 'function' && !document.hasFocus() && !hasActiveVideoPlayback())
+      ),
+      onForeground: (listener) => {
+        const onVisible = () => {
+          if (typeof document !== 'undefined' && document.visibilityState === 'visible') listener()
+        }
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+          document.addEventListener('visibilitychange', onVisible)
+        }
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+          window.addEventListener('focus', listener)
+        }
+        return () => {
+          if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+            document.removeEventListener('visibilitychange', onVisible)
+          }
+          if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+            window.removeEventListener('focus', listener)
+          }
+        }
+      },
     }),
     signedIn,
   }

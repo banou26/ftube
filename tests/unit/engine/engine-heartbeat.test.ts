@@ -63,7 +63,10 @@ const enginePage = (label: string): EnginePage => {
   return page
 }
 
-const startHost = (attachOutcome?: () => Promise<never>, options?: { lazy?: boolean }) => {
+const startHost = (
+  attachOutcome?: () => Promise<never>,
+  options?: { lazy?: boolean, isBackground?: () => boolean, onForeground?: (listener: () => void) => () => void },
+) => {
   const pages: EnginePage[] = []
   const published: [string, string][] = []
   const host = createAgentHost({
@@ -76,6 +79,8 @@ const startHost = (attachOutcome?: () => Promise<never>, options?: { lazy?: bool
     source: async () => AGENT_SOURCE,
     publish: (name, value) => { published.push([name, value]) },
     lazy: options?.lazy,
+    isBackground: options?.isBackground,
+    onForeground: options?.onForeground,
   })
   return { host, pages, published }
 }
@@ -274,7 +279,7 @@ describe('the engine page heartbeat', () => {
     for (let tries = 0; tries < 20; tries++) await immediate()
     await refused
     // past the install's own deadline, where a wait left unhandled would surface as an unhandled rejection
-    await vi.advanceTimersByTimeAsync(10_000)
+    await vi.advanceTimersByTimeAsync(20_000)
   })
 
   it("publishes the frame's mint, engine and direct lane reports on <html>, and nothing else", async () => {
@@ -608,5 +613,133 @@ describe('the engine page heartbeat', () => {
     page.realm().page.answerFetch = async () => new Response(new Uint8Array([9, 8, 7]))
     const fetched = await bridge.call('fetch', 'https://www.youtube.com/watch?v=x', { method: 'GET' }) as { body: ArrayBuffer }
     expect([...new Uint8Array(fetched.body)]).toEqual([9, 8, 7])
+  })
+
+  it('keeps a throttled attachment while isBackground() is true across 5 minutes, probes on foreground, and still replaces a frozen page afterwards', async () => {
+    let background = false
+    const foregroundListeners = new Set<() => void>()
+    const { host, pages } = startHost(undefined, {
+      isBackground: () => background,
+      onForeground: (listener) => {
+        foregroundListeners.add(listener)
+        return () => foregroundListeners.delete(listener)
+      },
+    })
+    const bridge = bridgeOf(host)
+    await mintThrough(bridge, 'video-1')
+
+    background = true
+    pages[0]!.freeze()
+    for (let minute = 0; minute < 5; minute++) {
+      vi.setSystemTime(Date.now() + 60_000)
+      await beat(1)
+    }
+    expect(pages).toHaveLength(1)
+    expect(pages[0]!.detached).toBe(false)
+
+    // Returning to foreground thaws the iframe and probes cleanly without tearing down the attachment.
+    background = false
+    pages[0]!.thaw()
+    for (const listener of foregroundListeners) listener()
+    await turn()
+    await beat(2)
+    expect(pages).toHaveLength(1)
+    expect((await bridge.call('mint', 1, 'video-after-nap'))).toBe(mintedBy('page-1', 'video-after-nap'))
+
+    // If the page stays genuinely frozen after foreground return, it is replaced once SILENCE_MS elapses.
+    pages[0]!.freeze()
+    for (const listener of foregroundListeners) listener()
+    await beat(3)
+    expect(pages).toHaveLength(2)
+    expect(pages[0]!.detached).toBe(true)
+  })
+
+  it('sends a fresh grace probe after a multi-minute App Nap clock jump instead of tearing down a healthy thawed page', async () => {
+    const { host, pages } = startHost()
+    const bridge = bridgeOf(host)
+    await mintThrough(bridge, 'video-1')
+
+    // Ping 1 goes out, then macOS App Nap suspends the process and thaws both realms 5 minutes later.
+    await beat(1)
+    vi.setSystemTime(Date.now() + 300_000)
+    await beat(1)
+    expect(pages).toHaveLength(1)
+    expect((await bridge.call('mint', 1, 'video-thawed'))).toBe(mintedBy('page-1', 'video-thawed'))
+
+    // If a clock-jumped page is actually dead on the wake probe too, the next SILENCE_MS window replaces it.
+    pages[0]!.freeze()
+    await beat(1)
+    vi.setSystemTime(Date.now() + 300_000)
+    await beat(1)
+    expect(pages).toHaveLength(1)
+    await beat(3)
+    expect(pages).toHaveLength(2)
+  })
+
+  it('clears failed attach backoff immediately when the tab returns to foreground', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    let refuse = true
+    let attaches = 0
+    const foregroundListeners = new Set<() => void>()
+    const host = createAgentHost({
+      attach: async () => {
+        attaches++
+        if (refuse) throw new Error('cloud.attachFrame: the handshake did not finish')
+        const page = enginePage(`page-${attaches}`)
+        return { frame: page.frame, detach: () => { page.detached = true } }
+      },
+      source: async () => AGENT_SOURCE,
+      publish: () => {},
+      onForeground: (listener) => {
+        foregroundListeners.add(listener)
+        return () => foregroundListeners.delete(listener)
+      },
+    })
+    const bridge = bridgeOf(host)
+    await expect(bridge.call('create', CHALLENGE)).rejects.toThrow(AGENT_UNAVAILABLE)
+    expect(attaches).toBe(1)
+
+    refuse = false
+    for (const listener of foregroundListeners) listener()
+    await turn()
+    expect(attaches).toBe(2)
+    expect((await mintThrough(bridge, 'video-recovered')).token).toBe(mintedBy('page-2', 'video-recovered'))
+  })
+
+  it('throttles rapid focus-toggle retries within 2s while failed, allowing immediate retry once 2s pass', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    let clock = 10_000
+    let attaches = 0
+    const foregroundListeners = new Set<() => void>()
+    const host = createAgentHost({
+      attach: async () => {
+        attaches++
+        throw new Error('cloud.attachFrame: offline')
+      },
+      source: async () => AGENT_SOURCE,
+      publish: () => {},
+      now: () => clock,
+      onForeground: (listener) => {
+        foregroundListeners.add(listener)
+        return () => foregroundListeners.delete(listener)
+      },
+    })
+    const bridge = bridgeOf(host)
+    await expect(bridge.call('create', CHALLENGE)).rejects.toThrow(AGENT_UNAVAILABLE)
+    expect(attaches).toBe(1)
+
+    for (const listener of foregroundListeners) listener()
+    await turn()
+    expect(attaches).toBe(2)
+
+    clock += 500
+    for (const listener of foregroundListeners) listener()
+    await turn()
+    expect(attaches).toBe(2)
+
+    clock += 1_500
+    for (const listener of foregroundListeners) listener()
+    await turn()
+    expect(attaches).toBe(3)
   })
 })

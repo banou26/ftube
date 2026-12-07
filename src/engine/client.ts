@@ -17,6 +17,8 @@ let engineReject: ((error: Error) => void) | undefined
 let engineGeneration = 0
 
 const RETRY_DELAYS_MS = [1_000, 2_000, 4_000]
+// Background badge polling should fail softly instead of tearing down playback or the entire engine generation.
+const NON_FATAL_TIMEOUT_METHODS = new Set<FrameMethod>(['unseenNotificationCount'])
 
 const isTransientLoadError = (message: string) =>
   /failed to fetch|dynamically imported module|importing a module script failed|networkerror|load failed/i.test(message)
@@ -28,7 +30,10 @@ type PendingCall = {
   reject(reason?: unknown): void
 }
 
-const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => void): EngineConnection => {
+/**
+ * Wraps the engine `FrameApi` with inactivity timeouts and soft-failure isolation for background badge polls.
+ */
+export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => void): EngineConnection => {
   let requestId = 0
   let closed = false
   const pending = new Map<number, PendingCall>()
@@ -45,11 +50,24 @@ const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => void): 
     close(error)
     onFatal(error)
   }
-  const armTimeout = (id: number, request: PendingCall) => {
+  const armTimeout = (id: number, request: PendingCall, graceUsed = false) => {
     clearTimeout(request.timeout)
     const timeoutMs = request.method === 'requestSegment' ? 20_000 : 90_000
+    const armedAt = Date.now()
     request.timeout = setTimeout(() => {
       if (!pending.has(id)) return
+      if (NON_FATAL_TIMEOUT_METHODS.has(request.method)) {
+        pending.delete(id)
+        document.documentElement.dataset.frameResponse = 'error'
+        request.reject(new Error(`${request.method} timed out after ${timeoutMs / 1_000}s of inactivity`))
+        return
+      }
+      const timerOvershot = Date.now() - armedAt > timeoutMs + 15_000
+      const hiddenNonSegment = request.method !== 'requestSegment' && typeof document !== 'undefined' && document.hidden
+      if (!graceUsed && (timerOvershot || hiddenNonSegment)) {
+        armTimeout(id, request, true)
+        return
+      }
       const error = new Error(`yt-client: ${request.method} timed out after ${timeoutMs / 1_000}s of inactivity`)
       document.documentElement.dataset.playbackRecovery = error.message
       fail(error)

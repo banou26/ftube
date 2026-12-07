@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from 'vite-plus/test'
 
-import { carriesIdentity, isOpaqueRedirect, mayHonourManualRedirect, mayRetryOnBackgroundStop } from '../../../src/engine/platform'
+import {
+  carriesIdentity,
+  hasActiveVideoPlayback,
+  isOpaqueRedirect,
+  mayHonourManualRedirect,
+  mayRetryOnBackgroundStop,
+  setShellUpdateTakenHandler,
+} from '../../../src/engine/platform'
 
 // the extension's native fetch cannot carry an identity: the `new Request(...)` constructor drops forbidden header names, and the lib smuggles only `origin` and `referer` back out
 describe('carriesIdentity', () => {
@@ -130,6 +137,54 @@ describe('waitForBroker', () => {
       expect(lib.attachFrame).toBe(attachFrame)
       expect(setMissingExtensionHandler).toHaveBeenCalledWith(null)
       expect(relayWorker).not.toHaveBeenCalled()
+    } finally {
+      vi.doUnmock('@fkn/lib')
+      vi.unstubAllGlobals()
+    }
+  })
+})
+
+describe('shell update handling during active playback', () => {
+  it('detects active video playback from playing video elements', () => {
+    expect(hasActiveVideoPlayback([])).toBe(false)
+    expect(hasActiveVideoPlayback([{ paused: true, ended: false }])).toBe(false)
+    expect(hasActiveVideoPlayback([{ paused: false, ended: true }])).toBe(false)
+    expect(hasActiveVideoPlayback([{ paused: false, ended: false }])).toBe(true)
+  })
+
+  it('wires setShellUpdateTakenHandler to @fkn/lib shell.onUpdateTaken when the lib loads', async () => {
+    vi.resetModules()
+    const updateHandlers: Array<() => void> = []
+    const unsub = vi.fn()
+    const onUpdateTaken = vi.fn((cb: () => void) => {
+      updateHandlers.push(cb)
+      return unsub
+    })
+    const iframe = { src: '', addEventListener: (_: string, cb: () => void) => { queueMicrotask(cb) } }
+    vi.stubGlobal('window', { parent: undefined, addEventListener: () => {} })
+    vi.stubGlobal('document', {
+      querySelector: () => null,
+      createElement: () => iframe,
+      body: { appendChild: () => {} },
+    })
+    vi.doMock('@fkn/lib', () => ({
+      attachFrame: vi.fn(),
+      isExtensionExposed: () => true,
+      relayWorker: vi.fn(),
+      setMissingExtensionHandler: vi.fn(),
+      shell: { onUpdateTaken },
+    }))
+    try {
+      const mod = await import('../../../src/engine/platform')
+      const handler = vi.fn()
+      mod.setShellUpdateTakenHandler(handler)
+      await mod.waitForBroker()
+      expect(onUpdateTaken).toHaveBeenCalledTimes(1)
+      updateHandlers[0]!()
+      expect(handler).toHaveBeenCalledTimes(1)
+
+      mod.setShellUpdateTakenHandler(undefined)
+      expect(unsub).toHaveBeenCalledTimes(1)
     } finally {
       vi.doUnmock('@fkn/lib')
       vi.unstubAllGlobals()

@@ -168,6 +168,17 @@ export const releaseWhenOver = (response: TransportResponse | null, release: () 
 let fknLib: typeof import('@fkn/lib') | undefined
 let brokerMountedPromise: Promise<void> | undefined
 let fknLibPromise: Promise<typeof import('@fkn/lib')> | undefined
+let shellUpdateTakenHandler: (() => void) | undefined
+let unsubscribeShellUpdateTaken: (() => void) | undefined
+
+const bindShellUpdateTaken = (module: typeof import('@fkn/lib') | undefined) => {
+  unsubscribeShellUpdateTaken?.()
+  unsubscribeShellUpdateTaken = undefined
+  if (!shellUpdateTakenHandler || typeof module?.shell?.onUpdateTaken !== 'function') return
+  unsubscribeShellUpdateTaken = module.shell.onUpdateTaken(() => {
+    shellUpdateTakenHandler?.()
+  })
+}
 
 const ensureBrokerMounted = () => (brokerMountedPromise ??= mountBroker().catch((error: unknown) => {
   brokerMountedPromise = undefined
@@ -178,6 +189,7 @@ const ensureFknLib = () => (fknLibPromise ??= import('@fkn/lib').then((module) =
   fknLib = module
   // the automatic install prompt is the one way the extension surface can pull the broker in, and a missing extension is the ORDINARY case here
   module.setMissingExtensionHandler(null)
+  bindShellUpdateTaken(module)
   return module
 }).catch((error: unknown) => {
   fknLibPromise = undefined
@@ -727,6 +739,22 @@ export const promptExtensionInstall = async (reason?: string) => {
 /** Drops the egress worker's in-flight requests. Safe before the first start. */
 export const abortPlatformEgress = () => {
   void platform?.then((api) => api.abortEgress()).catch(() => {})
+}
+
+/** Reports whether any `<video>` in the document is actively playing (including rebuffering or seeking). */
+export const hasActiveVideoPlayback = (
+  videos: Iterable<Pick<HTMLVideoElement, 'paused' | 'ended'>> = typeof document !== 'undefined' ? document.querySelectorAll('video') : [],
+): boolean => {
+  for (const video of videos) {
+    if (!video.paused && !video.ended) return true
+  }
+  return false
+}
+
+/** Intercepts FKN shell update reloads so active video playback is not forcibly interrupted. */
+export const setShellUpdateTakenHandler = (handler: (() => void) | undefined) => {
+  shellUpdateTakenHandler = handler
+  bindShellUpdateTaken(fknLib)
 }
 
 export type Platform = Awaited<ReturnType<typeof create>>

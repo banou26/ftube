@@ -124,7 +124,7 @@ export const startLocalEngine = async ({
   const session = useBrowserSession
     ? await readBrowserSession(platform.browserSession)
     : agentHost.signedIn
-      ? await readSession(() => pageCookie(SESSION_READ_MS))
+      ? await readSession(() => pageCookie(SESSION_READ_MS), { isActive, timeoutMs: SESSION_READ_MS })
       : { signedOut: false }
   abortIfStale()
   if (session.signedOut) clearSignedIn()

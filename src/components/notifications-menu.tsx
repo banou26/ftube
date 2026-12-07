@@ -58,6 +58,11 @@ const DISMISS_NOTIFICATIONS = gql(`
 
 // Every poll is a tunneled round trip on EVERY page, so this is deliberately slow
 const POLL_MS = 5 * 60_000
+const FOCUS_REPOLL_MIN_MS = 60_000
+
+/** Returns true only while the page is visible and focused so unfocused background tabs skip polling. */
+export const shouldPollNotifications = (doc: { hidden?: boolean, hasFocus?: () => boolean } | undefined): boolean =>
+  !doc?.hidden && (typeof doc?.hasFocus !== 'function' || doc.hasFocus())
 
 const style = css`
   .bell {
@@ -254,14 +259,22 @@ export const NotificationsMenu = () => {
 
   useEffect(() => {
     if (!ready || !signedIn) return
-    const tick = () => {
-      if (!document.hidden) refetchCount({ requestPolicy: 'network-only' })
+    let lastPolledAt = Date.now()
+    const poll = () => {
+      if (!shouldPollNotifications(document)) return
+      lastPolledAt = Date.now()
+      refetchCount({ requestPolicy: 'network-only' })
     }
-    const timer = setInterval(tick, POLL_MS)
-    document.addEventListener('visibilitychange', tick)
+    const onWake = () => {
+      if (Date.now() - lastPolledAt >= FOCUS_REPOLL_MIN_MS) poll()
+    }
+    const timer = setInterval(poll, POLL_MS)
+    document.addEventListener('visibilitychange', onWake)
+    window.addEventListener('focus', onWake)
     return () => {
       clearInterval(timer)
-      document.removeEventListener('visibilitychange', tick)
+      document.removeEventListener('visibilitychange', onWake)
+      window.removeEventListener('focus', onWake)
     }
   }, [ready, signedIn, refetchCount])
 
