@@ -48,15 +48,18 @@ export const showToast = (message: string, action?: Toast['action'], options?: S
   const id = ++nextId
   toasts = [...toasts, { id, message, action }]
   publish()
-  const timer = setTimeout(() => {
-    const current = pending.get(id)
-    if (!current) return
-    pending.delete(id)
-    toasts = toasts.filter(toast => toast.id !== id)
-    publish()
-    current.onExpire?.()
-  }, options?.durationMs ?? TOAST_DISMISS_MS)
-  pending.set(id, { timer, onExpire: options?.onExpire })
+  const durationMs = options?.durationMs ?? TOAST_DISMISS_MS
+  if (Number.isFinite(durationMs)) {
+    const timer = setTimeout(() => {
+      const current = pending.get(id)
+      if (!current) return
+      pending.delete(id)
+      toasts = toasts.filter(toast => toast.id !== id)
+      publish()
+      current.onExpire?.()
+    }, durationMs)
+    pending.set(id, { timer, onExpire: options?.onExpire })
+  }
   return id
 }
 

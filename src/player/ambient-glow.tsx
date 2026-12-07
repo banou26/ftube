@@ -699,6 +699,18 @@ export const supportsCanvasFilter = (): boolean => {
   return canvasFilterSupport
 }
 
+/**
+ * WebKit/Safari leaks roughly one IOSurface per `createImageBitmap(video)` call (APP-1334), whereas synchronous
+ * `drawImage(video)` into the 32x18 scratch canvas stays flat and faster on WebKit.
+ */
+export const shouldUseImageBitmapSampling = (
+  userAgent = typeof navigator === 'undefined' ? '' : navigator.userAgent,
+): boolean => {
+  if (typeof createImageBitmap !== 'function') return false
+  const isWebKit = /AppleWebKit\//i.test(userAgent) && !/Chrome\/|Chromium\//i.test(userAgent)
+  return !isWebKit
+}
+
 export type AmbientBakedCanvas = {
   width: number
   height: number
@@ -1027,7 +1039,7 @@ const createVideoSampler = (video: HTMLVideoElement): VideoSampler => {
       scratchCtx.drawImage(video, 0, 0, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT)
       processScratchFrame(instant, now)
     }
-    if (instant || typeof createImageBitmap !== 'function') {
+    if (instant || !shouldUseImageBitmapSampling()) {
       try {
         drawSync()
       } catch {

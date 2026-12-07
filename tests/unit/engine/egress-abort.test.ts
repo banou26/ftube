@@ -5,6 +5,7 @@ import type { EgressApi } from '../../../src/engine/protocol'
 import { EGRESS_ABORT_ALL, EGRESS_KEY } from '../../../src/engine/protocol'
 
 const expose = vi.fn()
+const transfer = vi.fn(<T>(value: T) => value)
 
 // a libcurl.js transfer as libcurl.js 0.7.4 and 0.7.5 run one: `answer` settles fetch the way the first body byte does,
 // an abort before that rejects it, and `abortedEarly` records that abort, the one a late first byte turns into a read of
@@ -31,7 +32,7 @@ const libcurlFetch = vi.fn((_url: string, options: { signal: AbortSignal }) => n
 
 vi.mock('@fkn/lib', () => ({ fetch: vi.fn() }))
 vi.mock('@fkn/lib/net', () => ({ connect: () => ({ on: () => {}, write: () => {}, destroy: () => {} }) }))
-vi.mock('osra', () => ({ expose }))
+vi.mock('osra', () => ({ expose, transfer }))
 vi.mock('libcurl.js/bundled', () => ({ libcurl: { load_wasm: async () => {}, set_websocket: () => {}, fetch: libcurlFetch } }))
 
 const loadWorker = async () => {
@@ -49,6 +50,7 @@ describe('the egress worker aborting a libcurl transfer', () => {
   beforeEach(() => {
     vi.resetModules()
     expose.mockClear()
+    transfer.mockClear()
     libcurlFetch.mockClear()
     transfers.length = 0
   })
@@ -85,6 +87,7 @@ describe('the egress worker aborting a libcurl transfer', () => {
     await vi.waitFor(() => expect(transfers).toHaveLength(1))
     transfers[0]!.answer()
     await expect(request).resolves.toMatchObject({ status: 200 })
+    expect(transfer).toHaveBeenCalledTimes(1)
     await egress.cancelLibcurlFetch('frame:1:3')
     expect(transfers[0]!.signal.aborted).toBe(true)
   })

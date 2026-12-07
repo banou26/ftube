@@ -32,6 +32,7 @@ import {
   isWatchAmbientScrolledPastHalf,
   nextStabilizedAmbientCrop,
   resolveWatchAmbientSurface,
+  shouldUseImageBitmapSampling,
 } from '../../../src/player/ambient-glow'
 import {
   AMBIENT_AREA_DEFAULT,
@@ -496,5 +497,19 @@ describe('ambient customization options', () => {
     drawAmbientFrame(cssInset.ctx, {} as CanvasImageSource, 64, 36, 64, 36, { x: 10, y: 6, width: 44, height: 24 }, undefined, 'edge', undefined, true)
     expect(bakedInset.draws()).toBe(9)
     expect(cssInset.draws()).toBe(36)
+  })
+
+  it('disables createImageBitmap sampling on WebKit/Safari while keeping it enabled on Chromium and Firefox', () => {
+    const prev = (globalThis as { createImageBitmap?: unknown }).createImageBitmap
+    ;(globalThis as { createImageBitmap?: unknown }).createImageBitmap = async () => ({ close() {} })
+    try {
+      expect(shouldUseImageBitmapSampling('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Safari/605.1.15')).toBe(false)
+      expect(shouldUseImageBitmapSampling('Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1')).toBe(false)
+      expect(shouldUseImageBitmapSampling('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)')).toBe(false)
+      expect(shouldUseImageBitmapSampling('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36')).toBe(true)
+      expect(shouldUseImageBitmapSampling('Mozilla/5.0 (X11; Linux x86_64; rv:136.0) Gecko/20100101 Firefox/136.0')).toBe(true)
+    } finally {
+      ;(globalThis as { createImageBitmap?: unknown }).createImageBitmap = prev
+    }
   })
 })

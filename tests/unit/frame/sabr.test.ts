@@ -1949,4 +1949,199 @@ describe('cold-start 403 in-place upgrade', () => {
       vi.useRealTimers()
     }
   })
+
+  it('cancels unconsumed response stream readers on delegated redirects or mid-stream failures', async () => {
+    const cancelled: string[] = []
+    const redirectPayload = join([
+      part(UMPPartId.SABR_REDIRECT, SabrRedirect.encode({ url: 'https://rr2---sn-test.googlevideo.com/videoplayback?id=2' }).finish()),
+      part(UMPPartId.STREAM_PROTECTION_STATUS, StreamProtectionStatus.encode({ status: 3 }).finish()),
+    ])
+    const redirectStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(redirectPayload)
+        // Leave stream open without closing to simulate trailing chunks after result?.done.
+      },
+      cancel() {
+        cancelled.push('redirect-stream')
+      },
+    })
+    const corruptOpenStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        // Wire type 7 inside MEDIA_HEADER throws during decode while the stream remains open.
+        controller.enqueue(part(UMPPartId.MEDIA_HEADER, [0x0f]))
+      },
+      cancel() {
+        cancelled.push('corrupt-open-stream')
+      },
+    })
+    vi.mocked(egressFetch)
+      .mockResolvedValueOnce(new Response(redirectStream, { status: 200 }))
+      .mockResolvedValueOnce(new Response(mediaPart(2, 398, 60_000, [4, 5]), { status: 200 }))
+      .mockResolvedValueOnce(new Response(corruptOpenStream, { status: 200 }))
+
+    const source: SabrSource = {
+      ...baseSource(),
+      durationMs: 600_000,
+      mint: async () => 'AAAA',
+      recoverMint: vi.fn(async () => {}),
+    }
+    const session = createSabrSession(source, 720)
+
+    const delegatedResult = await session.requestSegment({
+      requestId: 'v-redirect',
+      sessionId: 's',
+      generation: 1,
+      track: 'video',
+      kind: 'media',
+      formatKey: '398:',
+      startTimeMs: 60_000,
+      snapshot,
+    })
+    expect(delegatedResult.end ? [] : [...new Uint8Array(delegatedResult.data)]).toEqual([4, 5])
+    expect(cancelled).toContain('redirect-stream')
+
+    await expect(session.requestSegment({
+      requestId: 'v-err',
+      sessionId: 's',
+      generation: 1,
+      track: 'video',
+      kind: 'media',
+      formatKey: '398:',
+      startTimeMs: 65_000,
+      snapshot: { ...snapshot, currentTimeMs: 65_000 },
+    })).rejects.toThrow()
+    expect(cancelled).toContain('corrupt-open-stream')
+    session.close()
+  })
+
+  it('evicts played VOD segments behind currentTimeMs past 16 MiB and caps total cache at 32 MiB', async () => {
+    const encodeLargeVarInt = (value: number) => {
+      if (value < 128) return [value]
+      if (value < 16_384) return [(value & 0x3f) | 0x80, value >> 6]
+      const rest = value >>> 4
+      return [0xe0 | (value & 0x0f), rest & 0xff, (rest >>> 8) & 0xff, (rest >>> 16) & 0xff]
+    }
+    const largeMediaPart = (headerId: number, itag: number, startMs: number, sizeBytes: number, sequenceNumber: number) => {
+      const headerPayload = MediaHeader.encode({
+        headerId,
+        itag,
+        formatId: { itag, lastModified: '1' },
+        sequenceNumber,
+        startMs: String(startMs),
+        durationMs: '5000',
+        contentLength: String(sizeBytes),
+      }).finish()
+      const mediaType = encodeLargeVarInt(UMPPartId.MEDIA)
+      const mediaLen = encodeLargeVarInt(sizeBytes + 1)
+      const mediaFrame = new Uint8Array(mediaType.length + mediaLen.length + 1 + sizeBytes)
+      mediaFrame.set(mediaType, 0)
+      mediaFrame.set(mediaLen, mediaType.length)
+      mediaFrame[mediaType.length + mediaLen.length] = headerId
+      mediaFrame[mediaType.length + mediaLen.length + 1] = sequenceNumber
+      return join([
+        part(UMPPartId.MEDIA_HEADER, headerPayload),
+        mediaFrame,
+        part(UMPPartId.MEDIA_END, [headerId]),
+      ])
+    }
+
+    const size = 9 * 1024 * 1024
+    // Primary 9 MiB at 120s, followed by 9 MiB at 0s (played behind currentTimeMs=120s) and 9 MiB at 125s (ahead).
+    const dualStreamPayload = join([
+      largeMediaPart(1, 398, 120_000, size, 1),
+      largeMediaPart(2, 398, 0, size, 2),
+      largeMediaPart(3, 398, 125_000, size, 3),
+    ])
+    // Second response has 9 MiB at 105s (within 30s behind 120s) and 9 MiB at 130s (ahead), pushing total past 32 MiB.
+    const capPayload = join([
+      largeMediaPart(4, 398, 130_000, size, 4),
+      largeMediaPart(5, 398, 105_000, size, 5),
+    ])
+    vi.mocked(egressFetch)
+      .mockResolvedValueOnce(new Response(dualStreamPayload, { status: 200 }))
+      .mockResolvedValueOnce(new Response(capPayload, { status: 200 }))
+
+    const source: SabrSource = {
+      ...baseSource(),
+      durationMs: 600_000,
+      mint: async () => 'AAAA',
+      recoverMint: vi.fn(async () => {}),
+    }
+    const session = createSabrSession(source, 720)
+
+    const primary = await session.requestSegment({
+      requestId: 'v-120s',
+      sessionId: 's',
+      generation: 1,
+      track: 'video',
+      kind: 'media',
+      formatKey: '398:',
+      startTimeMs: 120_000,
+      snapshot: { ...snapshot, currentTimeMs: 120_000 },
+    })
+    expect(primary.end ? 0 : primary.data.byteLength).toBe(size)
+
+    // Future segment at 125s stays cached, while played segment at 0s (behind currentTimeMs - 30s) was evicted when cache crossed 16 MiB.
+    const cachedFuture = await session.requestSegment({
+      requestId: 'v-125s',
+      sessionId: 's',
+      generation: 1,
+      track: 'video',
+      kind: 'media',
+      formatKey: '398:',
+      startTimeMs: 125_000,
+      snapshot: { ...snapshot, currentTimeMs: 120_000 },
+    })
+    expect(cachedFuture.end ? 0 : cachedFuture.data.byteLength).toBe(size)
+    expect(vi.mocked(egressFetch)).toHaveBeenCalledTimes(1)
+
+    // Crossing the 32 MiB cap while caching 130s + 105s must evict behind-playhead 105s before keeping ahead-of-playhead 125s/130s.
+    await session.requestSegment({
+      requestId: 'v-130s',
+      sessionId: 's',
+      generation: 2,
+      track: 'video',
+      kind: 'media',
+      formatKey: '398:',
+      startTimeMs: 130_000,
+      snapshot: { ...snapshot, currentTimeMs: 120_000 },
+    })
+    expect(vi.mocked(egressFetch)).toHaveBeenCalledTimes(2)
+    await session.requestSegment({
+      requestId: 'v-120s-still-cached',
+      sessionId: 's',
+      generation: 2,
+      track: 'video',
+      kind: 'media',
+      formatKey: '398:',
+      startTimeMs: 120_000,
+      snapshot: { ...snapshot, currentTimeMs: 120_000 },
+    })
+    await session.requestSegment({
+      requestId: 'v-125s-still-cached',
+      sessionId: 's',
+      generation: 2,
+      track: 'video',
+      kind: 'media',
+      formatKey: '398:',
+      startTimeMs: 125_000,
+      snapshot: { ...snapshot, currentTimeMs: 120_000 },
+    })
+    expect(vi.mocked(egressFetch)).toHaveBeenCalledTimes(2)
+
+    // Requesting the evicted 0s segment forces a network refetch (fails here because no third mock exists -> not cached).
+    const evictedLookup = await session.requestSegment({
+      requestId: 'v-0s',
+      sessionId: 's',
+      generation: 3,
+      track: 'video',
+      kind: 'media',
+      formatKey: '398:',
+      startTimeMs: 0,
+      snapshot: { ...snapshot, currentTimeMs: 120_000 },
+    }).then(() => 'cached', () => 'refetch-miss')
+    expect(evictedLookup).toBe('refetch-miss')
+    expect(vi.mocked(egressFetch)).toHaveBeenCalledTimes(3)
+    session.close()
+  })
 })

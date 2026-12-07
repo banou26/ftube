@@ -65,7 +65,9 @@ export const applyClientAbrDefaults = (
 
 const MAX_SEGMENT_ATTEMPTS = 3
 const MAX_HARVESTED_SEGMENT_BYTES = 32 * 1024 * 1024
-const MAX_MEDIA_CACHE_BYTES = 64 * 1024 * 1024
+const MAX_MEDIA_CACHE_BYTES = 32 * 1024 * 1024
+const VOD_PRUNE_THRESHOLD_BYTES = 16 * 1024 * 1024
+const VOD_BEHIND_KEEP_MS = 30_000
 const START_TIME_TOLERANCE_MS = 2
 const REFRESH_ERROR = 'SabrSessionRefreshError'
 // under Shaka's own 30s segment timeout, so a wait turns into a retry we control
@@ -670,6 +672,26 @@ export const createSabrSession = (
       }
     }
     mediaCacheBytes += segment.data.byteLength
+    const keepAnchorMs = Math.min(state.snapshot?.currentTimeMs ?? askedMs, askedMs)
+    if (!source.isLive && mediaCacheBytes > VOD_PRUNE_THRESHOLD_BYTES) {
+      const keepFromMs = keepAnchorMs - VOD_BEHIND_KEEP_MS
+      for (const [key, entry] of mediaCache) {
+        if (mediaCacheBytes <= VOD_PRUNE_THRESHOLD_BYTES) break
+        if (entry.startMs + (entry.durationMs ?? 0) < keepFromMs) {
+          mediaCache.delete(key)
+          mediaCacheBytes -= entry.data.byteLength
+        }
+      }
+    }
+    if (!source.isLive && mediaCacheBytes > MAX_MEDIA_CACHE_BYTES) {
+      for (const [key, entry] of mediaCache) {
+        if (mediaCacheBytes <= MAX_MEDIA_CACHE_BYTES) break
+        if (entry.startMs + (entry.durationMs ?? 0) <= keepAnchorMs) {
+          mediaCache.delete(key)
+          mediaCacheBytes -= entry.data.byteLength
+        }
+      }
+    }
     while (mediaCacheBytes > MAX_MEDIA_CACHE_BYTES) {
       const oldest = mediaCache.entries().next().value as [string, CachedMedia] | undefined
       if (!oldest) break
@@ -962,7 +984,13 @@ export const createSabrSession = (
     type ProcessingResult = Awaited<ReturnType<typeof processor.processChunk>>
     let result: ProcessingResult
     let readerDone = false
+    let readerHandedOff = false
     let harvesting = false
+    const cancelUnconsumedReader = () => {
+      if (!reader || readerDone || readerHandedOff) return
+      readerDone = true
+      void reader.cancel().catch(() => {})
+    }
     const initHeaderIds = new Set<number>()
     const process = async (chunk: Uint8Array) => {
       for (const frame of framer.push(chunk)) {
@@ -1003,133 +1031,144 @@ export const createSabrSession = (
       }
     }
     const reportBody = createProgressThrottle(progress)
-    if (reader) {
-      while (!result) {
-        const chunk = await reader.read()
-        if (chunk.done) {
-          readerDone = true
-          break
-        }
-        reportBody('body')
-        await process(chunk.value)
-      }
-    } else {
-      const chunk = new Uint8Array(await response.arrayBuffer())
-      reportBody('body')
-      await process(chunk)
-      readerDone = true
-    }
-    const data = result?.data
-    const mediaHeader = metadata.streamInfo?.mediaHeader
-    const expectedLength = Number(mediaHeader?.contentLength ?? 0)
-    const actualLength = data?.byteLength ?? 0
-    const incomplete = !init && expectedLength > 0 && actualLength !== expectedLength
-      ? { actual: actualLength, expected: expectedLength }
-      : undefined
-    if (incomplete && metadata.streamInfo) delete metadata.streamInfo.mediaHeader
-    let delegated = false
-    const output: ExecutedResponse = {
-      url: filtered.url,
-      method: filtered.method,
-      headers: headers(response.headers),
-      data,
-      makeRequest: (nextUrl, nextHeaders) => {
-        delegated = true
-        return execute(
-          nextUrl,
-          nextHeaders,
-          startTimeMs,
-          init,
-          generation,
-          progress,
-          signal,
-          dualTrack,
-          coldUpgraded,
-        )
-      },
-      metadata,
-      elapsedMs: performance.now() - started,
-      incomplete,
-      endOfTrack: partTypes.includes(UMPPartId.END_OF_TRACK),
-      partial: framer.partial,
-      partTypes: [...partTypes],
-    }
-    progress('response-filter')
-    const modified = await state.responseFilter?.(output)
-    Object.assign(output, modified)
-    const streamStatus = output.metadata.streamInfo?.streamProtectionStatus?.status
-    if (
-      !output.data?.byteLength
-      && !delegated
-      && !coldUpgraded
-      && mintedCold
-      && (streamStatus === 2 || streamStatus === 3)
-      && source.upgradeColdMint
-    ) {
-      if (reader && !readerDone) void reader.cancel().catch(() => {})
-      progress('token-upgrade')
-      if (await raceAbort(source.upgradeColdMint(), signal)) {
-        sabrInternals().activeDelayPromise = null
-        return execute(
-          url,
-          requestHeaders,
-          startTimeMs,
-          init,
-          generation,
-          progress,
-          signal,
-          dualTrack,
-          true,
-        )
-      }
-    }
-    if (incomplete && mediaHeader) {
-      metadata.streamInfo ??= {}
-      metadata.streamInfo.mediaHeader = mediaHeader
-    }
-    if (reader && result?.done && !readerDone && !delegated && result.data?.byteLength) {
-      if (closeController.signal.aborted || generation < seekGeneration) {
-        collector.clear()
-        void reader.cancel().catch(() => {})
-      } else {
-        // Cancel any prior harvest before replacing activeHarvest so a prewarm/live stream cannot leak its reader.
-        void cancelActiveHarvest()
-        const harvestFormats = sentDualTrack || source.isLive ? [state.audio, state.video] : [metadata.format]
-        const harvest: ActiveHarvest = {
-          done: Promise.resolve(),
-          formatKeys: new Set(harvestFormats.flatMap((format) => {
-            const key = FormatKeyUtils.fromFormat(format)
-            return key ? [key] : []
-          })),
-          generation,
-          fromInit: init,
-          startTimeMs,
-          onProgress: new Set(),
-          reader,
-        }
-        const notifyHarvest = createProgressThrottle((phase) => {
-          for (const listener of harvest.onProgress) listener(phase)
-        })
-        activeHarvest = harvest
-        harvesting = true
-        harvest.done = (async () => {
-          for (;;) {
-            const chunk = await reader.read()
-            if (chunk.done) break
-            notifyHarvest('body')
-            await process(chunk.value)
+    try {
+      if (reader) {
+        while (!result) {
+          const chunk = await reader.read()
+          if (chunk.done) {
+            readerDone = true
+            break
           }
-        })().catch(() => {}).finally(() => {
-          collector.clear()
-          if (activeHarvest === harvest) activeHarvest = undefined
-          notifyCacheChange()
-        })
+          reportBody('body')
+          await process(chunk.value)
+        }
+      } else {
+        const chunk = new Uint8Array(await response.arrayBuffer())
+        reportBody('body')
+        await process(chunk)
+        readerDone = true
       }
-    } else {
-      collector.clear()
+      const data = result?.data
+      const mediaHeader = metadata.streamInfo?.mediaHeader
+      const expectedLength = Number(mediaHeader?.contentLength ?? 0)
+      const actualLength = data?.byteLength ?? 0
+      const incomplete = !init && expectedLength > 0 && actualLength !== expectedLength
+        ? { actual: actualLength, expected: expectedLength }
+        : undefined
+      if (incomplete && metadata.streamInfo) delete metadata.streamInfo.mediaHeader
+      let delegated = false
+      const output: ExecutedResponse = {
+        url: filtered.url,
+        method: filtered.method,
+        headers: headers(response.headers),
+        data,
+        makeRequest: (nextUrl, nextHeaders) => {
+          delegated = true
+          cancelUnconsumedReader()
+          return execute(
+            nextUrl,
+            nextHeaders,
+            startTimeMs,
+            init,
+            generation,
+            progress,
+            signal,
+            dualTrack,
+            coldUpgraded,
+          )
+        },
+        metadata,
+        elapsedMs: performance.now() - started,
+        incomplete,
+        endOfTrack: partTypes.includes(UMPPartId.END_OF_TRACK),
+        partial: framer.partial,
+        partTypes: [...partTypes],
+      }
+      progress('response-filter')
+      const modified = await state.responseFilter?.(output)
+      Object.assign(output, modified)
+      const streamStatus = output.metadata.streamInfo?.streamProtectionStatus?.status
+      if (
+        !output.data?.byteLength
+        && !delegated
+        && !coldUpgraded
+        && mintedCold
+        && (streamStatus === 2 || streamStatus === 3)
+        && source.upgradeColdMint
+      ) {
+        cancelUnconsumedReader()
+        progress('token-upgrade')
+        if (await raceAbort(source.upgradeColdMint(), signal)) {
+          sabrInternals().activeDelayPromise = null
+          return execute(
+            url,
+            requestHeaders,
+            startTimeMs,
+            init,
+            generation,
+            progress,
+            signal,
+            dualTrack,
+            true,
+          )
+        }
+      }
+      if (incomplete && mediaHeader) {
+        metadata.streamInfo ??= {}
+        metadata.streamInfo.mediaHeader = mediaHeader
+      }
+      if (reader && result?.done && !readerDone && !delegated && result.data?.byteLength) {
+        if (closeController.signal.aborted || generation < seekGeneration) {
+          collector.clear()
+          cancelUnconsumedReader()
+        } else {
+          // Cancel any prior harvest before replacing activeHarvest so a prewarm/live stream cannot leak its reader.
+          void cancelActiveHarvest()
+          const harvestFormats = sentDualTrack || source.isLive ? [state.audio, state.video] : [metadata.format]
+          const harvest: ActiveHarvest = {
+            done: Promise.resolve(),
+            formatKeys: new Set(harvestFormats.flatMap((format) => {
+              const key = FormatKeyUtils.fromFormat(format)
+              return key ? [key] : []
+            })),
+            generation,
+            fromInit: init,
+            startTimeMs,
+            onProgress: new Set(),
+            reader,
+          }
+          const notifyHarvest = createProgressThrottle((phase) => {
+            for (const listener of harvest.onProgress) listener(phase)
+          })
+          readerHandedOff = true
+          activeHarvest = harvest
+          harvesting = true
+          let harvestDone = false
+          harvest.done = (async () => {
+            for (;;) {
+              const chunk = await reader.read()
+              if (chunk.done) {
+                harvestDone = true
+                break
+              }
+              notifyHarvest('body')
+              await process(chunk.value)
+            }
+          })().catch(() => {}).finally(() => {
+            if (!harvestDone) void reader.cancel().catch(() => {})
+            collector.clear()
+            if (activeHarvest === harvest) activeHarvest = undefined
+            notifyCacheChange()
+          })
+        }
+      } else {
+        collector.clear()
+      }
+      output.elapsedMs = performance.now() - started
+      return output
+    } finally {
+      cancelUnconsumedReader()
     }
-    output.elapsedMs = performance.now() - started
-    return output
   }
 
   let livePump: Promise<void> | undefined

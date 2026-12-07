@@ -6,15 +6,15 @@ import { lazy, Suspense } from 'preact/compat'
 import { Provider } from 'urql'
 
 import App from './app'
-import Toasts from './components/ui/toast'
-import { useDownloadDialogTarget } from './downloads/store'
+import Toasts, { showToast } from './components/ui/toast'
+import { getDownloads, isDownloadActive, useDownloadDialogTarget } from './downloads/store'
 import { client } from './graphql'
 import { startGroupSync } from './groups/sync-live'
 import { markStartup, onStartupMilestone } from './perf'
 import { startEngine } from './engine/client'
 import { warmAgentHost } from './engine/agent-host'
 import { readLastPlayer } from './engine/last-player'
-import { armEarlyPlayerPrefetch, armEarlyWatchPrefetch } from './engine/platform'
+import { armEarlyPlayerPrefetch, armEarlyWatchPrefetch, hasActiveVideoPlayback, setShellUpdateTakenHandler } from './engine/platform'
 import { cleanUpScramjet } from './engine/scramjet-cleanup'
 import { readSignedIn } from './engine/signed-in'
 import { stepEnabled } from './engine/step-flag'
@@ -23,11 +23,11 @@ import { cardParamsIn } from './player/card-params'
 import { parseClipParams } from './player/clips'
 import { isEmbedPath, parseEmbedRoute } from './player/embed-params'
 import { prefetchPlayback, warmShaka } from './player/prefetch'
-import { openPlayer } from './player/session'
+import { getPlayerSession, openPlayer } from './player/session'
 import { applyTheme, getSettings, watchDeviceTheme } from './settings'
 import { setSource } from './sources/runtime'
 import { bindUndoShortcut } from './undo'
-import { lazyCodeList, warmLazyCode } from './warm-code'
+import { lazyCodeList, reloadPage, warmLazyCode } from './warm-code'
 
 const globalStyles = css`
   /* Dark is the base palette; the light block below overrides only what
@@ -259,7 +259,22 @@ const bootEmbed = isEmbedPath(bootPath)
 const bootEmbedConfig = bootEmbed ? parseEmbedRoute(bootPath, location.search) : undefined
 applyTheme()
 watchDeviceTheme()
-if (!bootEmbed) bindUndoShortcut()
+let shellUpdatePending = false
+setShellUpdateTakenHandler(() => {
+  const busy = hasActiveVideoPlayback()
+    || Boolean(getPlayerSession().videoId)
+    || getDownloads().some(isDownloadActive)
+  if (!busy) {
+    reloadPage()
+    return
+  }
+  if (shellUpdatePending) return
+  shellUpdatePending = true
+  showToast('FKN updated. Reload when ready.', { label: 'Reload', onAction: reloadPage }, { durationMs: Number.POSITIVE_INFINITY })
+})
+if (!bootEmbed) {
+  bindUndoShortcut()
+}
 
 const root = document.createElement('div')
 root.id = 'app'

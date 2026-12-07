@@ -3,7 +3,7 @@
 import { Buffer } from 'buffer'
 import process from 'process'
 
-import { expose } from 'osra'
+import { expose, transfer as transferStream } from 'osra'
 import { libcurl } from 'libcurl.js/bundled'
 import { fetch as fetchWithFkn } from '@fkn/lib'
 import * as net from '@fkn/lib/net'
@@ -197,7 +197,7 @@ const api = {
       status: response.status,
       statusText: response.statusText,
       headers,
-      body,
+      body: body ? transferStream(body) : null,
     }
   },
   cancelLibcurlFetch: async (requestId) => {
