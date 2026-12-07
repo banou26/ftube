@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 
+import repoManifest from '../../package.json'
+
 import { entryIn, npmManifest } from '../../scripts/write-npm-manifest.mjs'
 import { estimateFknJsonBytes, packageProblems } from '../../scripts/check-npm-package.mjs'
 import { decide } from '../../scripts/npm-version-gate.mjs'
@@ -98,6 +100,58 @@ describe('check-npm-package', () => {
     }
     const problems = packageProblems(pkg, repoPkg, makeTree(entries))
     expect(problems.some((p) => p.includes('fkn.json size') && p.includes('137 files'))).toBe(true)
+  })
+
+  it('rejects duplicate or wildcard-covered fkn.network entries and validates repo manifest', () => {
+    const baseEntries = {
+      'index-AbCd1234.js': 'export {}',
+      'favicon.ico': 'ico',
+      'app.webmanifest': JSON.stringify({ icons: [{ src: './icons/icon-192.png', purpose: 'any' }] }),
+      'icons/icon-192.png': 'png',
+      'store/background.webp': 'webp',
+      'store/cover.webp': 'webp',
+      'store/watch.webp': 'webp',
+    }
+
+    const coveredPkg = {
+      ...repoPkg,
+      main: 'index-AbCd1234.js',
+      fkn: { ...repoPkg.fkn, network: ['www.youtube.com', '*.youtube.com'] },
+    }
+    const coveredProblems = packageProblems(
+      coveredPkg,
+      coveredPkg,
+      makeTree({ ...baseEntries, 'package.json': JSON.stringify(coveredPkg) }),
+    )
+    expect(coveredProblems.some((p) => p.includes('www.youtube.com') && p.includes('*.youtube.com'))).toBe(true)
+
+    const dupPkg = {
+      ...repoPkg,
+      main: 'index-AbCd1234.js',
+      fkn: { ...repoPkg.fkn, network: ['www.google.com', 'WWW.GOOGLE.COM'] },
+    }
+    const dupProblems = packageProblems(
+      dupPkg,
+      dupPkg,
+      makeTree({ ...baseEntries, 'package.json': JSON.stringify(dupPkg) }),
+    )
+    expect(dupProblems.some((p) => p.includes('duplicate') && p.includes('WWW.GOOGLE.COM'))).toBe(true)
+
+    expect(repoManifest.fkn.network).toContain('*.youtube.com')
+    expect(repoManifest.fkn.network).not.toContain('www.youtube.com')
+
+    const storeEntries = Object.fromEntries(
+      [repoManifest.fkn.background, repoManifest.fkn.cover, ...(repoManifest.fkn.screenshots ?? [])]
+        .filter((p): p is string => Boolean(p))
+        .map((p) => [p.replace(/^\.?\//, ''), 'webp']),
+    )
+    const shippedRepoPkg = { ...repoManifest, main: 'index-AbCd1234.js' }
+    const minimalValidTree = makeTree({
+      ...baseEntries,
+      ...storeEntries,
+      'package.json': JSON.stringify(shippedRepoPkg),
+    })
+    expect(packageProblems(shippedRepoPkg, repoManifest, minimalValidTree)).toEqual([])
   })
 })
 

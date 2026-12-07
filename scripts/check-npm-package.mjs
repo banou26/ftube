@@ -166,6 +166,27 @@ export const packageProblems = (pkg, repo, tree) => {
   if (fkn.url !== 'https://youtube.fkn.app/') {
     problems.push(`fkn.url should be "https://youtube.fkn.app/", got ${JSON.stringify(fkn.url)}`)
   }
+  const network = Array.isArray(fkn.network) ? fkn.network : []
+  const wildcards = network
+    .filter((entry) => typeof entry === 'string' && entry.startsWith('*.') && entry.length > 2)
+    .map((entry) => entry.slice(1).toLowerCase())
+  const seenNetwork = new Set()
+  for (const entry of network) {
+    if (typeof entry !== 'string' || !entry.trim()) {
+      problems.push(`fkn.network contains invalid entry ${JSON.stringify(entry)}`)
+      continue
+    }
+    const lower = entry.toLowerCase()
+    if (seenNetwork.has(lower)) {
+      problems.push(`fkn.network lists duplicate entry ${JSON.stringify(entry)}`)
+    } else {
+      seenNetwork.add(lower)
+    }
+    const covering = wildcards.find((suffix) => lower !== `*${suffix}` && lower.endsWith(suffix))
+    if (covering) {
+      problems.push(`fkn.network entry ${JSON.stringify(entry)} is already covered by ${JSON.stringify(`*${covering}`)}`)
+    }
+  }
   for (const path of [fkn.background, fkn.cover, ...(fkn.screenshots ?? [])].filter(Boolean)) {
     const clean = String(path).replace(/^\.?\//, '')
     const size = tree.sizeOf(clean)

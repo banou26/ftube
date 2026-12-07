@@ -20,7 +20,6 @@
     "signed": true,
     "url": "https://youtube.fkn.app/",
     "network": [
-      "www.youtube.com",
       "*.youtube.com",
       "*.googlevideo.com",
       "*.ytimg.com",
