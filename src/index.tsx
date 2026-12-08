@@ -21,6 +21,13 @@ import { stepEnabled } from './engine/step-flag'
 import { parseStartSeconds, safeDecode } from './components/format'
 import { cardParamsIn } from './player/card-params'
 import { parseClipParams } from './player/clips'
+import {
+  activateMountedEmbedStandby,
+  getMountedEmbedState,
+  isMountedPackageBoot,
+  setMountedEmbedOpenHook,
+  startEmbedPackageHost,
+} from './player/embed-package'
 import { isEmbedPath, parseEmbedRoute } from './player/embed-params'
 import { prefetchPlayback, warmShaka } from './player/prefetch'
 import { getPlayerSession, openPlayer } from './player/session'
@@ -256,11 +263,19 @@ const globalStyles = css`
 if (!document.title || document.title === 'FKN Sandbox') document.title = 'FTube'
 const bootPath = location.pathname
 const bootEmbed = isEmbedPath(bootPath)
+const bootMountedPackage = isMountedPackageBoot()
+const bootEmbedSurface = bootEmbed || bootMountedPackage
 const bootEmbedConfig = bootEmbed ? parseEmbedRoute(bootPath, location.search) : undefined
 applyTheme()
 watchDeviceTheme()
+if (bootMountedPackage) {
+  document.documentElement.style.background = 'transparent'
+  document.body.style.background = 'transparent'
+  activateMountedEmbedStandby()
+}
 let shellUpdatePending = false
 setShellUpdateTakenHandler(() => {
+  if (bootMountedPackage) return
   const busy = hasActiveVideoPlayback()
     || Boolean(getPlayerSession().videoId)
     || getDownloads().some(isDownloadActive)
@@ -272,7 +287,7 @@ setShellUpdateTakenHandler(() => {
   shellUpdatePending = true
   showToast('FKN updated. Reload when ready.', { label: 'Reload', onAction: reloadPage }, { durationMs: Number.POSITIVE_INFINITY })
 })
-if (!bootEmbed) {
+if (!bootEmbedSurface) {
   bindUndoShortcut()
 }
 
@@ -282,14 +297,15 @@ document.body.appendChild(root)
 const isPlayerBootRoute = bootPath.startsWith('/watch')
   || bootPath.startsWith('/shorts/')
   || (bootPath === '/shorts' && !getSettings().hideShorts)
-const isHomeBootRoute = !bootEmbed && bootPath === '/'
-const isBrowseBootRoute = !bootEmbed
+const isHomeBootRoute = !bootEmbedSurface && bootPath === '/'
+const isBrowseBootRoute = !bootEmbedSurface
   && !isPlayerBootRoute
   && bootPath !== '/privacy'
   && bootPath !== '/settings'
   && bootPath !== '/shorts'
 if (
   isPlayerBootRoute
+  || bootMountedPackage
   || (bootEmbed && bootEmbedConfig?.videoId && (bootEmbedConfig.autoplay || bootEmbedConfig.chromeless))
 ) {
   void warmShaka().catch(() => {})
@@ -312,7 +328,19 @@ if (bootVideoId && !readSignedIn()) {
 }
 
 let readySource: Awaited<ReturnType<typeof startEngine>> | undefined
+let pendingMountedVideoId: string | undefined
 let postBrowseWarmTriggered = false
+
+if (bootMountedPackage) {
+  setMountedEmbedOpenHook((options) => {
+    if (options.videoId && (options.autoplay || options.chromeless)) {
+      void warmShaka().catch(() => {})
+      if (readySource) prefetchPlayback(options.videoId)
+      else pendingMountedVideoId = options.videoId
+    }
+  })
+  void startEmbedPackageHost()
+}
 
 const scheduleIdle = (run: () => void, timeoutMs = 1_500) => {
   if (typeof globalThis.requestIdleCallback === 'function') {
@@ -349,17 +377,20 @@ void startEngine({ deferAgent: isBrowseBootRoute }).then(
     } else if (path.startsWith('/shorts/')) {
       const shortId = safeDecode(path.slice('/shorts/'.length).split('/')[0] ?? '')
       if (shortId) prefetchPlayback(shortId)
-    } else if (isEmbedPath(path)) {
-      const embedCfg = parseEmbedRoute(path, location.search)
-      if (embedCfg.videoId && (embedCfg.autoplay || embedCfg.chromeless)) {
-        prefetchPlayback(embedCfg.videoId)
+    } else if (isEmbedPath(path) || getMountedEmbedState().route) {
+      const mountedRoute = getMountedEmbedState().route
+      const embedCfg = parseEmbedRoute(mountedRoute?.pathname ?? path, mountedRoute?.search ?? location.search)
+      const embedVideoId = embedCfg.videoId ?? pendingMountedVideoId
+      pendingMountedVideoId = undefined
+      if (embedVideoId && (embedCfg.autoplay || embedCfg.chromeless)) {
+        prefetchPlayback(embedVideoId)
       } else {
         void source.warmPlayback().catch(() => {})
       }
     } else if (path === '/shorts') {
       void source.warmPlayback().catch(() => {})
     }
-    const browsePage = !isEmbedPath(path) && !path.startsWith('/watch') && !path.startsWith('/shorts') && path !== '/privacy' && path !== '/settings'
+    const browsePage = !bootEmbedSurface && !isEmbedPath(path) && !path.startsWith('/watch') && !path.startsWith('/shorts') && path !== '/privacy' && path !== '/settings'
     if (browsePage) {
       if (postBrowseWarmTriggered) void source.warmPlayback().catch(() => {})
       return
@@ -396,7 +427,7 @@ const registerAppShellWorker = () => {
   void navigator.serviceWorker?.register('/sw.js', { scope: '/' }).catch(() => {})
 }
 
-if (!bootEmbed && !isPlayerBootRoute) {
+if (!bootEmbedSurface && !isPlayerBootRoute) {
   runGroupSync()
 }
 
@@ -420,8 +451,8 @@ render(
   <Provider value={client}>
     <Global styles={globalStyles} />
     <App />
-    {!bootEmbed ? <DownloadDialogGate /> : undefined}
-    {!bootEmbedConfig?.chromeless ? <Toasts /> : undefined}
+    {!bootEmbedSurface ? <DownloadDialogGate /> : undefined}
+    {!bootEmbedConfig?.chromeless && !bootMountedPackage ? <Toasts /> : undefined}
   </Provider>,
   root,
 )
@@ -429,7 +460,7 @@ render(
 // after the first render rather than on load, which waits for the FKN and engine frames and comes 0.3 to 0.6 s later
 // (measured 2026-11-10 in Chrome, Firefox and WebKit); on watch and shorts routes wait until first-frame so lazy
 // chunk downloads and background group sync never compete with player startup fetches
-if (!bootEmbed) {
+if (!bootEmbedSurface) {
   if (isPlayerBootRoute) {
     let started = false
     let unsubscribe = () => {}

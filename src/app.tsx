@@ -17,6 +17,7 @@ import { useTruncatedTooltips } from './components/truncated-title'
 import ErrorBoundary from './components/ui/error-boundary'
 import { KeyboardNavigationHost } from './navigation/keyboard-nav'
 import PersistentPlayer from './player/persistent-player'
+import { useMountedEmbedState } from './player/embed-package'
 import { isEmbedPath, parseEmbedRoute } from './player/embed-params'
 import { watchRedirectHref } from './player/links'
 import {
@@ -392,9 +393,55 @@ const MainApp = () => {
   )
 }
 
+const StandbyEmbed = () => {
+  useEffect(() => {
+    const docStyle = document.documentElement.style
+    const bodyStyle = document.body.style
+    const prevDocOverflow = docStyle.overflow
+    const prevBodyOverflow = bodyStyle.overflow
+    const prevBodyMargin = bodyStyle.margin
+    const prevDocBg = docStyle.background
+    const prevBodyBg = bodyStyle.background
+    const prevColorScheme = docStyle.colorScheme
+    docStyle.overflow = 'hidden'
+    bodyStyle.overflow = 'hidden'
+    bodyStyle.margin = '0'
+    docStyle.background = 'transparent'
+    bodyStyle.background = 'transparent'
+    docStyle.colorScheme = 'normal'
+    return () => {
+      docStyle.overflow = prevDocOverflow
+      bodyStyle.overflow = prevBodyOverflow
+      bodyStyle.margin = prevBodyMargin
+      docStyle.background = prevDocBg
+      bodyStyle.background = prevBodyBg
+      docStyle.colorScheme = prevColorScheme
+    }
+  }, [])
+  return <div data-embed-root='true' data-embed-standby='true' style={{ position: 'fixed', inset: 0, background: 'transparent' }} />
+}
+
 export const App = () => {
   const [location] = useLocation()
   const search = useSearch()
+  const mountedEmbed = useMountedEmbedState()
+  if (mountedEmbed.active) {
+    if (!mountedEmbed.route) return <StandbyEmbed />
+    const route = mountedEmbed.route
+    const bg = parseEmbedRoute(route.pathname, route.search).background === 'transparent' ? 'transparent' : '#000'
+    return (
+      <ErrorBoundary key={`${mountedEmbed.sessionId}:${route.openId}`}>
+        <Suspense fallback={<div data-embed-root='true' data-embed-loading='true' style={{ position: 'fixed', inset: 0, background: bg }} />}>
+          <EmbedPage
+            overridePathname={route.pathname}
+            overrideSearch={route.search}
+            openId={route.openId}
+            packageBridge={mountedEmbed.bridge}
+          />
+        </Suspense>
+      </ErrorBoundary>
+    )
+  }
   if (isEmbedPath(location)) {
     const bg = parseEmbedRoute(location, search).background === 'transparent' ? 'transparent' : '#000'
     return (

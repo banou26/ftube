@@ -1,6 +1,7 @@
 import type { TargetedEvent } from 'preact'
-import type { EmbedApiInfo, EmbedErrorCode, EmbedLiveControl, EmbedPlayerState } from '../player/embed-api'
+import type { EmbedApiCommands, EmbedApiInfo, EmbedErrorCode, EmbedLiveControl, EmbedLoadPlaylistArg, EmbedLoadVideoArg, EmbedPlayerState } from '../player/embed-api'
 import type { EmbedConfig } from '../player/embed-params'
+import type { EmbedPackageBridge } from '../player/embed-package'
 import type { UpNext } from '../player/up-next'
 import type { EmbedControllerHandle } from '../player/video-player'
 
@@ -235,10 +236,19 @@ const createInitialQueueState = (routeKey: string, config: EmbedConfig): QueueSt
   }
 }
 
-/** Standalone YouTube-compatible embed player rendered for `/embed` and `/embed/:id`. */
-const EmbedPage = () => {
-  const [pathname] = useLocation()
-  const search = useSearch()
+export type EmbedPageProps = {
+  overridePathname?: string
+  overrideSearch?: string
+  openId?: number
+  packageBridge?: EmbedPackageBridge
+}
+
+/** Standalone YouTube-compatible embed player rendered for `/embed`, `/embed/:id`, and mounted packages. */
+const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge }: EmbedPageProps = {}) => {
+  const [locPathname] = useLocation()
+  const locSearch = useSearch()
+  const pathname = overridePathname ?? locPathname
+  const search = overrideSearch ?? locSearch
   const routeKey = `${pathname}${search ? `?${search}` : ''}`
   const config = useMemo(() => parseEmbedRoute(pathname, search), [pathname, search])
   const hostOrigin = embedOrigin()
@@ -256,6 +266,8 @@ const EmbedPage = () => {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const controllerRef = useRef<EmbedControllerHandle | undefined>(undefined)
   const bridgeRef = useRef<ReturnType<typeof createEmbedApiBridge> | undefined>(undefined)
+  const packageBridgeRef = useRef<EmbedPackageBridge | undefined>(packageBridge)
+  packageBridgeRef.current = packageBridge
   const endedByEndAtRef = useRef(false)
   const errorEmittedKeyRef = useRef<string | undefined>(undefined)
 
@@ -272,7 +284,8 @@ const EmbedPage = () => {
     setPosterTier('maxres')
     setPlayerPaused(!config.autoplay)
     bridgeRef.current?.clearError()
-  }, [routeKey, config])
+    packageBridgeRef.current?.clearError()
+  }, [routeKey, openId, config])
 
   useEffect(() => {
     const docStyle = document.documentElement.style
@@ -406,6 +419,7 @@ const EmbedPage = () => {
     setFatalError(undefined)
     setStarted(true)
     bridgeRef.current?.clearError()
+    packageBridgeRef.current?.clearError()
   }, [])
 
   const onNextVideo = useMemo(() => {
@@ -545,7 +559,207 @@ const EmbedPage = () => {
     if (errorEmittedKeyRef.current === key) return
     errorEmittedKeyRef.current = key
     bridgeRef.current?.notifyError(code)
+    packageBridgeRef.current?.notifyError(code)
   }, [])
+
+  const embedCommands = useMemo<EmbedApiCommands>(() => ({
+    playVideo: () => startPlayback(),
+    pauseVideo: () => {
+      liveControlRef.current.desiredPlaying = false
+      videoRef.current?.pause()
+    },
+    stopVideo: () => {
+      endedByEndAtRef.current = false
+      liveControlRef.current.desiredPlaying = false
+      const video = videoRef.current
+      if (video) {
+        video.pause()
+        video.currentTime = latestRef.current.queueState.startAt ?? 0
+      }
+      setQueueState(prev => ({ ...prev, cued: true }))
+      bridgeRef.current?.notifyStateChange(EMBED_PLAYER_STATE.CUED)
+      packageBridgeRef.current?.notifyStateChange(EMBED_PLAYER_STATE.CUED)
+    },
+    seekTo: (seconds: number) => {
+      const clamped = Math.max(0, seconds)
+      if (clamped < (latestRef.current.queueState.endAt ?? Infinity) - 0.1) {
+        endedByEndAtRef.current = false
+      }
+      const video = videoRef.current
+      if (video && video.readyState >= 1) {
+        video.currentTime = clamped
+      } else {
+        liveControlRef.current.pendingSeek = clamped
+      }
+      bridgeRef.current?.notifyInfo({ currentTime: clamped })
+      packageBridgeRef.current?.notifyInfo({ currentTime: clamped })
+    },
+    mute: () => {
+      liveControlRef.current.muted = true
+      if (videoRef.current) videoRef.current.muted = true
+      bridgeRef.current?.notifyInfo({ muted: true })
+      packageBridgeRef.current?.notifyInfo({ muted: true })
+    },
+    unMute: () => {
+      liveControlRef.current.muted = false
+      if (videoRef.current) videoRef.current.muted = false
+      bridgeRef.current?.notifyInfo({ muted: false })
+      packageBridgeRef.current?.notifyInfo({ muted: false })
+    },
+    setVolume: (volume: number) => {
+      const normalized = Math.min(1, Math.max(0, volume / 100))
+      liveControlRef.current.volume = normalized
+      if (videoRef.current) videoRef.current.volume = normalized
+      const rounded = Math.round(normalized * 100)
+      bridgeRef.current?.notifyInfo({ volume: rounded })
+      packageBridgeRef.current?.notifyInfo({ volume: rounded })
+    },
+    setPlaybackRate: (rate: number) => {
+      const clamped = clampEmbedPlaybackRate(rate)
+      liveControlRef.current.playbackRate = clamped
+      const video = videoRef.current
+      if (video) {
+        video.defaultPlaybackRate = clamped
+        video.playbackRate = clamped
+      }
+      bridgeRef.current?.notifyRateChange(clamped)
+      packageBridgeRef.current?.notifyRateChange(clamped)
+    },
+    setPlaybackQuality: (quality: 'auto' | number) => {
+      liveControlRef.current.quality = quality
+      controllerRef.current?.selectQuality(quality)
+      bridgeRef.current?.notifyQualityChange(quality)
+      packageBridgeRef.current?.notifyQualityChange(quality)
+    },
+    setLoop: (nextLoop: boolean) => setLoop(nextLoop),
+    setShuffle: (nextShuffle: boolean) => setShuffle(nextShuffle),
+    nextVideo: () => latestRef.current.onNextVideo?.(),
+    previousVideo: () => latestRef.current.onPreviousVideo?.(),
+    playVideoAt: (index: number) => {
+      const items = latestRef.current.queueState.items
+      if (index >= 0 && index < items.length) latestRef.current.playAtQueueIndex(index)
+    },
+    loadVideoById: ({ videoId, startSeconds, endSeconds, suggestedQuality }: EmbedLoadVideoArg) => {
+      endedByEndAtRef.current = false
+      errorEmittedKeyRef.current = undefined
+      liveControlRef.current.desiredPlaying = true
+      liveControlRef.current.pendingSeek = startSeconds !== undefined ? Math.max(0, startSeconds) : undefined
+      if (suggestedQuality !== undefined) liveControlRef.current.quality = suggestedQuality
+      setFatalError(undefined)
+      setStarted(true)
+      bridgeRef.current?.clearError()
+      packageBridgeRef.current?.clearError()
+      setQueueState(prev => ({
+        ...prev,
+        items: [videoId],
+        index: 0,
+        pendingListIndex: undefined,
+        videoId,
+        listId: undefined,
+        startAt: startSeconds !== undefined ? Math.max(0, startSeconds) : undefined,
+        endAt: endSeconds,
+        cued: false,
+        loadNonce: prev.loadNonce + 1,
+      }))
+    },
+    cueVideoById: ({ videoId, startSeconds, endSeconds, suggestedQuality }: EmbedLoadVideoArg) => {
+      endedByEndAtRef.current = false
+      errorEmittedKeyRef.current = undefined
+      liveControlRef.current.desiredPlaying = false
+      liveControlRef.current.pendingSeek = startSeconds !== undefined ? Math.max(0, startSeconds) : undefined
+      if (suggestedQuality !== undefined) liveControlRef.current.quality = suggestedQuality
+      setFatalError(undefined)
+      setStarted(latestRef.current.config.chromeless)
+      bridgeRef.current?.clearError()
+      packageBridgeRef.current?.clearError()
+      setQueueState(prev => ({
+        ...prev,
+        items: [videoId],
+        index: 0,
+        pendingListIndex: undefined,
+        videoId,
+        listId: undefined,
+        startAt: startSeconds !== undefined ? Math.max(0, startSeconds) : undefined,
+        endAt: endSeconds,
+        cued: true,
+        loadNonce: prev.loadNonce + 1,
+      }))
+      bridgeRef.current?.notifyStateChange(EMBED_PLAYER_STATE.CUED)
+      packageBridgeRef.current?.notifyStateChange(EMBED_PLAYER_STATE.CUED)
+    },
+    loadPlaylist: ({ list, playlist, index, startSeconds }: EmbedLoadPlaylistArg) => {
+      endedByEndAtRef.current = false
+      errorEmittedKeyRef.current = undefined
+      const items = playlist ?? []
+      const requestedIndex = index !== undefined ? Math.max(0, Math.trunc(index)) : 0
+      const safeIndex = items.length > 0 ? Math.min(items.length - 1, requestedIndex) : 0
+      const pendingListIndex = items.length === 0 && list ? requestedIndex : undefined
+      liveControlRef.current.desiredPlaying = true
+      liveControlRef.current.pendingSeek = startSeconds !== undefined ? Math.max(0, startSeconds) : undefined
+      setFatalError(undefined)
+      setStarted(true)
+      bridgeRef.current?.clearError()
+      packageBridgeRef.current?.clearError()
+      setQueueState(prev => ({
+        ...prev,
+        items,
+        index: safeIndex,
+        ...(pendingListIndex !== undefined ? { pendingListIndex } : {}),
+        videoId: items[safeIndex],
+        listId: list,
+        startAt: startSeconds !== undefined ? Math.max(0, startSeconds) : undefined,
+        endAt: undefined,
+        cued: false,
+        loadNonce: prev.loadNonce + 1,
+      }))
+    },
+    cuePlaylist: ({ list, playlist, index, startSeconds }: EmbedLoadPlaylistArg) => {
+      endedByEndAtRef.current = false
+      errorEmittedKeyRef.current = undefined
+      const items = playlist ?? []
+      const requestedIndex = index !== undefined ? Math.max(0, Math.trunc(index)) : 0
+      const safeIndex = items.length > 0 ? Math.min(items.length - 1, requestedIndex) : 0
+      const pendingListIndex = items.length === 0 && list ? requestedIndex : undefined
+      liveControlRef.current.desiredPlaying = false
+      liveControlRef.current.pendingSeek = startSeconds !== undefined ? Math.max(0, startSeconds) : undefined
+      setFatalError(undefined)
+      setStarted(latestRef.current.config.chromeless)
+      bridgeRef.current?.clearError()
+      packageBridgeRef.current?.clearError()
+      setQueueState(prev => ({
+        ...prev,
+        items,
+        index: safeIndex,
+        ...(pendingListIndex !== undefined ? { pendingListIndex } : {}),
+        videoId: items[safeIndex],
+        listId: list,
+        startAt: startSeconds !== undefined ? Math.max(0, startSeconds) : undefined,
+        endAt: undefined,
+        cued: true,
+        loadNonce: prev.loadNonce + 1,
+      }))
+      bridgeRef.current?.notifyStateChange(EMBED_PLAYER_STATE.CUED)
+      packageBridgeRef.current?.notifyStateChange(EMBED_PLAYER_STATE.CUED)
+    },
+    setOption: (moduleName: string, option: string, value: unknown) => {
+      if ((moduleName !== 'captions' && moduleName !== 'cc') || option !== 'track') return
+      const ctrl = controllerRef.current
+      if (!ctrl) return
+      if (!value || (typeof value === 'object' && !Array.isArray(value) && Object.keys(value as object).length === 0)) {
+        ctrl.selectCaption(undefined)
+        return
+      }
+      if (typeof value === 'object' && !Array.isArray(value)) {
+        const lang = (value as { languageCode?: unknown }).languageCode
+        if (typeof lang === 'string' && lang.trim()) {
+          const target = lang.trim().toLowerCase()
+          const matched = ctrl.captionTracks.find(track => track.languageCode.toLowerCase() === target)
+            ?? ctrl.captionTracks.find(track => track.languageCode.toLowerCase().startsWith(`${target}-`))
+          if (matched) ctrl.selectCaption({ trackId: matched.id })
+        }
+      }
+    },
+  }), [startPlayback])
 
   useEffect(() => {
     if (!config.enableJsApi) {
@@ -556,197 +770,21 @@ const EmbedPage = () => {
       expectedOrigin: config.origin,
       initialWidgetId: config.widgetId ?? 1,
       getInfo: readApiInfo,
-      commands: {
-        playVideo: () => startPlayback(),
-        pauseVideo: () => {
-          liveControlRef.current.desiredPlaying = false
-          videoRef.current?.pause()
-        },
-        stopVideo: () => {
-          endedByEndAtRef.current = false
-          liveControlRef.current.desiredPlaying = false
-          const video = videoRef.current
-          if (video) {
-            video.pause()
-            video.currentTime = latestRef.current.queueState.startAt ?? 0
-          }
-          setQueueState(prev => ({ ...prev, cued: true }))
-          bridgeRef.current?.notifyStateChange(EMBED_PLAYER_STATE.CUED)
-        },
-        seekTo: (seconds) => {
-          const clamped = Math.max(0, seconds)
-          if (clamped < (latestRef.current.queueState.endAt ?? Infinity) - 0.1) {
-            endedByEndAtRef.current = false
-          }
-          const video = videoRef.current
-          if (video && video.readyState >= 1) {
-            video.currentTime = clamped
-          } else {
-            liveControlRef.current.pendingSeek = clamped
-          }
-          bridgeRef.current?.notifyInfo({ currentTime: clamped })
-        },
-        mute: () => {
-          liveControlRef.current.muted = true
-          if (videoRef.current) videoRef.current.muted = true
-          bridgeRef.current?.notifyInfo({ muted: true })
-        },
-        unMute: () => {
-          liveControlRef.current.muted = false
-          if (videoRef.current) videoRef.current.muted = false
-          bridgeRef.current?.notifyInfo({ muted: false })
-        },
-        setVolume: (volume) => {
-          const normalized = Math.min(1, Math.max(0, volume / 100))
-          liveControlRef.current.volume = normalized
-          if (videoRef.current) videoRef.current.volume = normalized
-          bridgeRef.current?.notifyInfo({ volume: Math.round(normalized * 100) })
-        },
-        setPlaybackRate: (rate) => {
-          const clamped = clampEmbedPlaybackRate(rate)
-          liveControlRef.current.playbackRate = clamped
-          const video = videoRef.current
-          if (video) {
-            video.defaultPlaybackRate = clamped
-            video.playbackRate = clamped
-          }
-          bridgeRef.current?.notifyRateChange(clamped)
-        },
-        setPlaybackQuality: (quality) => {
-          liveControlRef.current.quality = quality
-          controllerRef.current?.selectQuality(quality)
-          bridgeRef.current?.notifyQualityChange(quality)
-        },
-        setLoop: (nextLoop) => setLoop(nextLoop),
-        setShuffle: (nextShuffle) => setShuffle(nextShuffle),
-        nextVideo: () => latestRef.current.onNextVideo?.(),
-        previousVideo: () => latestRef.current.onPreviousVideo?.(),
-        playVideoAt: (index) => {
-          const items = latestRef.current.queueState.items
-          if (index >= 0 && index < items.length) latestRef.current.playAtQueueIndex(index)
-        },
-        loadVideoById: ({ videoId, startSeconds, endSeconds, suggestedQuality }) => {
-          endedByEndAtRef.current = false
-          errorEmittedKeyRef.current = undefined
-          liveControlRef.current.desiredPlaying = true
-          liveControlRef.current.pendingSeek = startSeconds !== undefined ? Math.max(0, startSeconds) : undefined
-          if (suggestedQuality !== undefined) liveControlRef.current.quality = suggestedQuality
-          setFatalError(undefined)
-          setStarted(true)
-          bridgeRef.current?.clearError()
-          setQueueState(prev => ({
-            ...prev,
-            items: [videoId],
-            index: 0,
-            pendingListIndex: undefined,
-            videoId,
-            listId: undefined,
-            startAt: startSeconds !== undefined ? Math.max(0, startSeconds) : undefined,
-            endAt: endSeconds,
-            cued: false,
-            loadNonce: prev.loadNonce + 1,
-          }))
-        },
-        cueVideoById: ({ videoId, startSeconds, endSeconds, suggestedQuality }) => {
-          endedByEndAtRef.current = false
-          errorEmittedKeyRef.current = undefined
-          liveControlRef.current.desiredPlaying = false
-          liveControlRef.current.pendingSeek = startSeconds !== undefined ? Math.max(0, startSeconds) : undefined
-          if (suggestedQuality !== undefined) liveControlRef.current.quality = suggestedQuality
-          setFatalError(undefined)
-          setStarted(latestRef.current.config.chromeless)
-          bridgeRef.current?.clearError()
-          setQueueState(prev => ({
-            ...prev,
-            items: [videoId],
-            index: 0,
-            pendingListIndex: undefined,
-            videoId,
-            listId: undefined,
-            startAt: startSeconds !== undefined ? Math.max(0, startSeconds) : undefined,
-            endAt: endSeconds,
-            cued: true,
-            loadNonce: prev.loadNonce + 1,
-          }))
-          bridgeRef.current?.notifyStateChange(EMBED_PLAYER_STATE.CUED)
-        },
-        loadPlaylist: ({ list, playlist, index, startSeconds }) => {
-          endedByEndAtRef.current = false
-          errorEmittedKeyRef.current = undefined
-          const items = playlist ?? []
-          const requestedIndex = index !== undefined ? Math.max(0, Math.trunc(index)) : 0
-          const safeIndex = items.length > 0 ? Math.min(items.length - 1, requestedIndex) : 0
-          const pendingListIndex = items.length === 0 && list ? requestedIndex : undefined
-          liveControlRef.current.desiredPlaying = true
-          liveControlRef.current.pendingSeek = startSeconds !== undefined ? Math.max(0, startSeconds) : undefined
-          setFatalError(undefined)
-          setStarted(true)
-          bridgeRef.current?.clearError()
-          setQueueState(prev => ({
-            ...prev,
-            items,
-            index: safeIndex,
-            ...(pendingListIndex !== undefined ? { pendingListIndex } : {}),
-            videoId: items[safeIndex],
-            listId: list,
-            startAt: startSeconds !== undefined ? Math.max(0, startSeconds) : undefined,
-            endAt: undefined,
-            cued: false,
-            loadNonce: prev.loadNonce + 1,
-          }))
-        },
-        cuePlaylist: ({ list, playlist, index, startSeconds }) => {
-          endedByEndAtRef.current = false
-          errorEmittedKeyRef.current = undefined
-          const items = playlist ?? []
-          const requestedIndex = index !== undefined ? Math.max(0, Math.trunc(index)) : 0
-          const safeIndex = items.length > 0 ? Math.min(items.length - 1, requestedIndex) : 0
-          const pendingListIndex = items.length === 0 && list ? requestedIndex : undefined
-          liveControlRef.current.desiredPlaying = false
-          liveControlRef.current.pendingSeek = startSeconds !== undefined ? Math.max(0, startSeconds) : undefined
-          setFatalError(undefined)
-          setStarted(latestRef.current.config.chromeless)
-          bridgeRef.current?.clearError()
-          setQueueState(prev => ({
-            ...prev,
-            items,
-            index: safeIndex,
-            ...(pendingListIndex !== undefined ? { pendingListIndex } : {}),
-            videoId: items[safeIndex],
-            listId: list,
-            startAt: startSeconds !== undefined ? Math.max(0, startSeconds) : undefined,
-            endAt: undefined,
-            cued: true,
-            loadNonce: prev.loadNonce + 1,
-          }))
-          bridgeRef.current?.notifyStateChange(EMBED_PLAYER_STATE.CUED)
-        },
-        setOption: (moduleName, option, value) => {
-          if ((moduleName !== 'captions' && moduleName !== 'cc') || option !== 'track') return
-          const ctrl = controllerRef.current
-          if (!ctrl) return
-          if (!value || (typeof value === 'object' && !Array.isArray(value) && Object.keys(value as object).length === 0)) {
-            ctrl.selectCaption(undefined)
-            return
-          }
-          if (typeof value === 'object' && !Array.isArray(value)) {
-            const lang = (value as { languageCode?: unknown }).languageCode
-            if (typeof lang === 'string' && lang.trim()) {
-              const target = lang.trim().toLowerCase()
-              const matched = ctrl.captionTracks.find(track => track.languageCode.toLowerCase() === target)
-                ?? ctrl.captionTracks.find(track => track.languageCode.toLowerCase().startsWith(`${target}-`))
-              if (matched) ctrl.selectCaption({ trackId: matched.id })
-            }
-          }
-        },
-      },
+      commands: embedCommands,
     })
     bridgeRef.current = bridge
     return () => {
       bridge.destroy()
       if (bridgeRef.current === bridge) bridgeRef.current = undefined
     }
-  }, [config.enableJsApi, config.origin, config.widgetId, readApiInfo, startPlayback])
+  }, [config.enableJsApi, config.origin, config.widgetId, readApiInfo, embedCommands])
+
+  useEffect(() => {
+    if (!packageBridge) return
+    const unbind = packageBridge.bindCommands(embedCommands, readApiInfo)
+    packageBridge.notifyReady()
+    return unbind
+  }, [packageBridge, embedCommands, readApiInfo, routeKey, openId])
 
   useEffect(() => {
     if (!watch?.unavailableText) return
@@ -785,18 +823,23 @@ const EmbedPage = () => {
       const nextState = readApiInfo().playerState
       setCurrentState(nextState)
       bridgeRef.current?.notifyStateChange(nextState)
+      packageBridgeRef.current?.notifyStateChange(nextState)
     }
     const onVolume = () => {
-      bridgeRef.current?.notifyInfo({
+      const info = {
         muted: videoEl.muted,
         volume: Math.round(videoEl.volume * 100),
-      })
+      }
+      bridgeRef.current?.notifyInfo(info)
+      packageBridgeRef.current?.notifyInfo(info)
     }
     const onRate = () => {
       bridgeRef.current?.notifyRateChange(videoEl.playbackRate)
+      packageBridgeRef.current?.notifyRateChange(videoEl.playbackRate)
     }
     const onProgress = () => {
       bridgeRef.current?.notifyInfo()
+      packageBridgeRef.current?.notifyInfo()
     }
     const stateEvents = ['play', 'playing', 'pause', 'waiting', 'seeking', 'seeked', 'ended', 'loadeddata', 'loadedmetadata'] as const
     for (const ev of stateEvents) videoEl.addEventListener(ev, syncState)
@@ -819,7 +862,10 @@ const EmbedPage = () => {
 
   const onControllerReady = useCallback((handle: EmbedControllerHandle | undefined) => {
     controllerRef.current = handle
-    if (handle) bridgeRef.current?.notifyInfo()
+    if (handle) {
+      bridgeRef.current?.notifyInfo()
+      packageBridgeRef.current?.notifyInfo()
+    }
   }, [])
 
   const onEndReached = useCallback(() => {
@@ -832,6 +878,7 @@ const EmbedPage = () => {
     setPlayerPaused(true)
     setCurrentState(EMBED_PLAYER_STATE.ENDED)
     bridgeRef.current?.notifyStateChange(EMBED_PLAYER_STATE.ENDED)
+    packageBridgeRef.current?.notifyStateChange(EMBED_PLAYER_STATE.ENDED)
   }, [])
 
   const singleVideoLoop = loop && queueState.items.length <= 1
