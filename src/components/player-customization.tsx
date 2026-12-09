@@ -33,6 +33,7 @@ import {
   Play,
   Plus,
   RectangleHorizontal,
+  Repeat,
   Settings as SettingsIcon,
   SkipForward,
   SlidersHorizontal,
@@ -51,6 +52,7 @@ import {
   toggleBarControlVisibility,
   toggleSettingsMenuItem,
 } from '../player/control-layout'
+import { REPEAT_BAR_ACTION_OPTIONS } from '../player/repeat'
 import { DEFAULT_SPONSOR_COLOR, resetPlayerCustomization } from '../settings'
 import { isHexEditableDraft, normalizeHexColor } from '../theme/palette'
 import { showUndoableToast } from '../undo'
@@ -65,6 +67,7 @@ const CONTROL_ICONS: Record<PlayerBarControlId, IconComp> = {
   time: Clock,
   chapter: Bookmark,
   autoplay: RectangleHorizontal,
+  repeat: Repeat,
   captions: Captions,
   settings: SettingsIcon,
   miniplayer: PictureInPicture,
@@ -79,6 +82,7 @@ const MENU_ICONS: Record<PlayerSettingsMenuItemId, IconComp> = {
   annotations: MessageSquareQuote,
   timedComments: MessageSquareText,
   pip: PictureInPicture2,
+  repeat: Repeat,
   subtitles: Captions,
   audioTrack: Languages,
   sleepTimer: Moon,
@@ -181,6 +185,19 @@ const style = css`
     bottom: 0;
     left: 34%;
     width: 14%;
+  }
+
+  .preview-rail-repeat {
+    position: absolute;
+    top: 50%;
+    left: 22%;
+    width: 0.25rem;
+    height: 0.9rem;
+    transform: translate(-50%, -50%);
+    border-radius: 999px;
+    background: #ffffff;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+    z-index: 2;
   }
 
   .preview-bar {
@@ -424,6 +441,55 @@ const style = css`
     margin: 0;
     font-size: 1.25rem;
     color: var(--danger);
+  }
+
+  .repeat-section {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .repeat-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+  }
+
+  .repeat-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.8rem;
+  }
+
+  .repeat-choice {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 3.4rem;
+    padding: 0 1.4rem;
+    border: none;
+    border-radius: 0.8rem;
+    background: var(--bg-chip);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 1.35rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+  }
+
+  .repeat-choice:hover {
+    background: var(--bg-chip-hover);
+  }
+
+  .repeat-choice.active {
+    background: var(--bg-inverse);
+    color: var(--text-inverse);
+  }
+
+  .repeat-choice:focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: 2px;
   }
 
   .checkbox {
@@ -794,6 +860,7 @@ const style = css`
     }
 
     .seek-option,
+    .repeat-choice,
     .gear-item,
     .add-controls > summary,
     .restore-pill,
@@ -1299,6 +1366,8 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
       showPlayerCustomizeShortcut: settings.showPlayerCustomizeShortcut,
       showMostReplayed: settings.showMostReplayed,
       showFullscreenActions: settings.showFullscreenActions,
+      repeatBarAction: settings.repeatBarAction,
+      showRepeatStartMarker: settings.showRepeatStartMarker,
       sponsorColor: settings.sponsorColor,
     }
     resetPlayerCustomization()
@@ -1357,6 +1426,9 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
                 data-preview-sponsor-marker='true'
                 style={{ backgroundColor: settings.sponsorColor }}
               />
+              {settings.showRepeatStartMarker
+                ? <div className='preview-rail-repeat' data-preview-repeat-marker='true' />
+                : undefined}
             </div>
           </div>
           <div className='preview-bar'>
@@ -1447,6 +1519,43 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
               </p>
             )
             : undefined}
+        </div>
+      </div>
+
+      <div>
+        <h2 className='section-heading'>Repeat</h2>
+        <div className='repeat-section'>
+          <div className='repeat-row' data-setting-target='repeat-bar-action'>
+            <div className='seek-color-info'>
+              <span className='seek-color-label'>Repeat button click behavior</span>
+              <p className='section-hint'>Choose what happens when clicking the Repeat button while inactive.</p>
+            </div>
+            <div className='repeat-choices' role='group' aria-label='Repeat button click behavior'>
+              {REPEAT_BAR_ACTION_OPTIONS.map(option => (
+                <button
+                  key={option.value}
+                  type='button'
+                  className={settings.repeatBarAction === option.value ? 'repeat-choice active' : 'repeat-choice'}
+                  aria-pressed={settings.repeatBarAction === option.value}
+                  onClick={() => onUpdate({ repeatBarAction: option.value })}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <label className='seek-option'>
+            <input
+              type='checkbox'
+              className='checkbox'
+              data-setting-target='show-repeat-start-marker'
+              aria-label='Show repeat start marker on seek bar'
+              checked={settings.showRepeatStartMarker}
+              onChange={(event: TargetedEvent<HTMLInputElement>) =>
+                onUpdate({ showRepeatStartMarker: event.currentTarget.checked })}
+            />
+            <span>Show repeat start marker on seek bar</span>
+          </label>
         </div>
       </div>
 

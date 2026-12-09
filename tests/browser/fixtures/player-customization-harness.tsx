@@ -2,6 +2,7 @@ import type { CaptionTrack, Storyboard } from '../../../src/frame/protocol'
 import type { PlayerChapter } from '../../../src/player/chapters'
 import type { HeatMarker } from '../../../src/player/heatmap'
 import type { QualityOption } from '../../../src/player/quality'
+import type { RepeatState } from '../../../src/player/repeat'
 import type { SkipSegment } from '../../../src/player/sponsorblock'
 import type { PlayerState } from '../../../src/player/use-player-state'
 
@@ -62,6 +63,7 @@ const Harness = ({
   const [video, setVideo] = useState<HTMLVideoElement | null>(null)
   const [audioTrackId, setAudioTrackId] = useState('en')
   const [quality, setQuality] = useState<'auto' | number>('auto')
+  const [repeat, setRepeat] = useState<RepeatState>({ mode: 'off' })
   const height = Math.round((width * 9) / 16)
 
   useEffect(() => {
@@ -145,6 +147,8 @@ const Harness = ({
             chapters={chapters}
             heatmap={heatmap}
             segments={segments}
+            repeat={isLive ? undefined : repeat}
+            onRepeat={isLive ? undefined : setRepeat}
             onChapters={() => {}}
             isLive={isLive}
             persist={persist}

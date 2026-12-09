@@ -557,21 +557,23 @@ describe('player bar layout and settings menu customization', () => {
     const initial = (await load()).getSettings()
     expect(initial.playerBarLayout).toEqual({
       left: ['play', 'next', 'volume', 'time', 'chapter'],
-      right: ['autoplay', 'captions', 'settings', 'miniplayer', 'pip', 'theater', 'fullscreen'],
+      right: ['autoplay', 'repeat', 'captions', 'settings', 'miniplayer', 'pip', 'theater', 'fullscreen'],
       hidden: [],
     })
-    expect(initial.playerMenuHidden).toEqual(['annotations', 'timedComments', 'pip'])
+    expect(initial.playerMenuHidden).toEqual(['annotations', 'timedComments', 'pip', 'repeat'])
     expect(initial.annotations).toBe(false)
     expect(initial.showPlayerCustomizeShortcut).toBe(true)
     expect(initial.showMostReplayed).toBe(true)
     expect(initial.showFullscreenActions).toBe(true)
+    expect(initial.repeatBarAction).toBe('toggle')
+    expect(initial.showRepeatStartMarker).toBe(true)
     expect(initial.timedComments).toBe(false)
 
     expect((await load({ playerMenuHidden: [] })).getSettings().playerMenuHidden).toEqual([])
-    expect((await load({ playerMenuHidden: 'bad' })).getSettings().playerMenuHidden).toEqual(['annotations', 'timedComments', 'pip'])
+    expect((await load({ playerMenuHidden: 'bad' })).getSettings().playerMenuHidden).toEqual(['annotations', 'timedComments', 'pip', 'repeat'])
     const upgraded = (await load({ autoplay: false })).getSettings()
     expect(upgraded.annotations).toBe(false)
-    expect(upgraded.playerMenuHidden).toEqual(['annotations', 'timedComments', 'pip'])
+    expect(upgraded.playerMenuHidden).toEqual(['annotations', 'timedComments', 'pip', 'repeat'])
     expect((await load({ showPlayerCustomizeShortcut: 'yes', showMostReplayed: 'yes', showFullscreenActions: 'no', timedComments: 'yes' })).getSettings().showPlayerCustomizeShortcut).toBe(true)
     expect((await load({ showMostReplayed: 'yes', timedComments: 'yes' })).getSettings().showMostReplayed).toBe(true)
     expect((await load({ showFullscreenActions: 'no' })).getSettings().showFullscreenActions).toBe(true)
@@ -592,10 +594,14 @@ describe('player bar layout and settings menu customization', () => {
     })).getSettings()
     expect(coerced.playerBarLayout).toEqual({
       left: ['settings', 'play', 'next', 'volume', 'time', 'chapter'],
-      right: ['fullscreen', 'autoplay', 'captions', 'miniplayer', 'pip', 'theater'],
+      right: ['fullscreen', 'autoplay', 'repeat', 'captions', 'miniplayer', 'pip', 'theater'],
       hidden: ['theater'],
     })
     expect(coerced.playerMenuHidden).toEqual(['ambientMode'])
+    expect((await load({ repeatBarAction: 'bogus', showRepeatStartMarker: 'nope' })).getSettings().repeatBarAction).toBe('toggle')
+    expect((await load({ repeatBarAction: 'bogus', showRepeatStartMarker: 'nope' })).getSettings().showRepeatStartMarker).toBe(true)
+    expect((await load({ repeatBarAction: 'custom-current', showRepeatStartMarker: false })).getSettings().repeatBarAction).toBe('custom-current')
+    expect((await load({ repeatBarAction: 'custom-current', showRepeatStartMarker: false })).getSettings().showRepeatStartMarker).toBe(false)
 
     const written: string[] = []
     vi.resetModules()
@@ -607,21 +613,27 @@ describe('player bar layout and settings menu customization', () => {
       showPlayerCustomizeShortcut: false,
       showMostReplayed: false,
       showFullscreenActions: false,
+      repeatBarAction: 'menu',
+      showRepeatStartMarker: false,
     })
     const saved = JSON.parse(written.at(-1)!)
     expect((await load(saved)).getSettings().playerMenuHidden).toEqual(['ambientMode', 'annotations'])
     expect((await load(saved)).getSettings().showPlayerCustomizeShortcut).toBe(false)
     expect((await load(saved)).getSettings().showMostReplayed).toBe(false)
     expect((await load(saved)).getSettings().showFullscreenActions).toBe(false)
+    expect((await load(saved)).getSettings().repeatBarAction).toBe('menu')
+    expect((await load(saved)).getSettings().showRepeatStartMarker).toBe(false)
 
     const afterReset = resetPlayerCustomization()
     expect(afterReset.playerBarLayout.hidden).toEqual([])
     expect(afterReset.playerBarLayout.right).toContain('settings')
     expect(afterReset.playerBarLayout.right).toContain('pip')
-    expect(afterReset.playerMenuHidden).toEqual(['annotations', 'timedComments', 'pip'])
+    expect(afterReset.playerMenuHidden).toEqual(['annotations', 'timedComments', 'pip', 'repeat'])
     expect(afterReset.showPlayerCustomizeShortcut).toBe(true)
     expect(afterReset.showMostReplayed).toBe(true)
     expect(afterReset.showFullscreenActions).toBe(true)
+    expect(afterReset.repeatBarAction).toBe('toggle')
+    expect(afterReset.showRepeatStartMarker).toBe(true)
   })
 })
 
@@ -636,6 +648,7 @@ describe('the gear menu order setting', () => {
     'annotations',
     'timedComments',
     'pip',
+    'repeat',
     'subtitles',
     'audioTrack',
     'sleepTimer',
@@ -658,7 +671,7 @@ describe('the gear menu order setting', () => {
     vi.resetModules()
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
     const { updateSettings, resetPlayerCustomization } = await import('../../src/settings')
-    const custom: PlayerSettingsMenuItemId[] = ['sleepTimer', 'quality', 'stableVolume', 'ambientMode', 'annotations', 'timedComments', 'pip', 'subtitles', 'audioTrack', 'playbackSpeed']
+    const custom: PlayerSettingsMenuItemId[] = ['sleepTimer', 'quality', 'stableVolume', 'ambientMode', 'annotations', 'timedComments', 'pip', 'repeat', 'subtitles', 'audioTrack', 'playbackSpeed']
     updateSettings({ playerMenuOrder: custom })
     expect((await load(JSON.parse(written.at(-1)!))).getSettings().playerMenuOrder).toEqual(custom)
 

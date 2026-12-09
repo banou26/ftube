@@ -3,6 +3,7 @@ import type { AmbientArea, AmbientFillMode } from './player/ambient-options'
 import type { CaptionLook } from './player/caption-style'
 import type { PlayerBarLayout, PlayerSettingsMenuItemId } from './player/control-layout'
 import type { MiniplayerPosition } from './player/miniplayer-size'
+import type { RepeatBarAction } from './player/repeat'
 import type { TheaterMode } from './player/theater'
 import type { LiveActivitySettings } from './social/live-activity-settings'
 import type { AppIconId } from './theme/app-icon'
@@ -37,6 +38,7 @@ import {
 } from './player/control-layout'
 import { coerceMiniplayerPosition, coerceMiniplayerWidth } from './player/miniplayer-size'
 import { coerceMaxRate, MAX_RATE, toRate } from './player/rates'
+import { coerceRepeatBarAction, DEFAULT_REPEAT_BAR_ACTION } from './player/repeat'
 import { clampTabPlaybackRate, clearTabPlaybackFields } from './player/tab-playback'
 import { coerceTheaterMode } from './player/theater'
 import {
@@ -124,6 +126,8 @@ export type Settings = {
   showPlayerCustomizeShortcut: boolean
   showMostReplayed: boolean
   showFullscreenActions: boolean
+  repeatBarAction: RepeatBarAction
+  showRepeatStartMarker: boolean
   sponsorColor: string
   timedComments: boolean
   autoTranslateComments: boolean
@@ -184,6 +188,8 @@ export const DEFAULT_SETTINGS: Settings = {
   showPlayerCustomizeShortcut: true,
   showMostReplayed: true,
   showFullscreenActions: true,
+  repeatBarAction: DEFAULT_REPEAT_BAR_ACTION,
+  showRepeatStartMarker: true,
   sponsorColor: DEFAULT_SPONSOR_COLOR,
   timedComments: false,
   autoTranslateComments: false,
@@ -284,6 +290,8 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
     showPlayerCustomizeShortcut: typeof stored.showPlayerCustomizeShortcut === 'boolean' ? stored.showPlayerCustomizeShortcut : DEFAULT_SETTINGS.showPlayerCustomizeShortcut,
     showMostReplayed: typeof stored.showMostReplayed === 'boolean' ? stored.showMostReplayed : DEFAULT_SETTINGS.showMostReplayed,
     showFullscreenActions: typeof stored.showFullscreenActions === 'boolean' ? stored.showFullscreenActions : DEFAULT_SETTINGS.showFullscreenActions,
+    repeatBarAction: coerceRepeatBarAction(stored.repeatBarAction),
+    showRepeatStartMarker: typeof stored.showRepeatStartMarker === 'boolean' ? stored.showRepeatStartMarker : DEFAULT_SETTINGS.showRepeatStartMarker,
     sponsorColor: normalizeHexColor(stored.sponsorColor) ?? DEFAULT_SPONSOR_COLOR,
     timedComments: typeof stored.timedComments === 'boolean' ? stored.timedComments : DEFAULT_SETTINGS.timedComments,
     autoTranslateComments: typeof stored.autoTranslateComments === 'boolean'
@@ -374,6 +382,7 @@ export const updateSettings = (patch: Partial<Settings>) => {
     ...('playerBarLayout' in patch ? { playerBarLayout: coercePlayerBarLayout(patch.playerBarLayout) } : {}),
     ...('playerMenuHidden' in patch ? { playerMenuHidden: coercePlayerMenuHidden(patch.playerMenuHidden) } : {}),
     ...('playerMenuOrder' in patch ? { playerMenuOrder: coercePlayerMenuOrder(patch.playerMenuOrder) } : {}),
+    ...('repeatBarAction' in patch ? { repeatBarAction: coerceRepeatBarAction(patch.repeatBarAction) } : {}),
     ...('emojiPicker' in patch ? { emojiPicker: coerceEmojiPickerSettings(patch.emojiPicker) } : {}),
     ...('pageBackground' in patch ? { pageBackground: coercePageBackground(patch.pageBackground) } : {}),
     ...('liveActivity' in patch ? { liveActivity: coerceLiveActivitySettings(patch.liveActivity) } : {}),
@@ -443,6 +452,8 @@ export const resetPlayerCustomization = () =>
     showPlayerCustomizeShortcut: DEFAULT_SETTINGS.showPlayerCustomizeShortcut,
     showMostReplayed: DEFAULT_SETTINGS.showMostReplayed,
     showFullscreenActions: DEFAULT_SETTINGS.showFullscreenActions,
+    repeatBarAction: DEFAULT_SETTINGS.repeatBarAction,
+    showRepeatStartMarker: DEFAULT_SETTINGS.showRepeatStartMarker,
     sponsorColor: DEFAULT_SPONSOR_COLOR,
   })
 

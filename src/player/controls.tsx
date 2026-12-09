@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import type shaka from 'shaka-player'
 
 import { css } from '@emotion/react'
-import { ArrowRight, AudioLines, Captions, CaptionsOff, Check, ChevronLeft, ChevronRight, Gauge, Languages, Maximize, MessageSquareQuote, MessageSquareText, Minimize, Moon, Pause, PictureInPicture, PictureInPicture2, Play, RotateCcw, Settings, SkipBack, SkipForward, SlidersHorizontal, Tv, X } from 'lucide-react'
+import { ArrowRight, AudioLines, Captions, CaptionsOff, Check, ChevronDown, ChevronLeft, ChevronRight, Gauge, Languages, Maximize, MessageSquareQuote, MessageSquareText, Minimize, Moon, Pause, PictureInPicture, PictureInPicture2, Play, Repeat, RotateCcw, Settings, SkipBack, SkipForward, SlidersHorizontal, Tv, X } from 'lucide-react'
 import { createPortal } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
@@ -14,6 +14,7 @@ import type { ClipRange } from './clips'
 import type { PlayerBarControlId, PlayerBarSide, PlayerSettingsMenuItemId } from './control-layout'
 import type { HeatMarker } from './heatmap'
 import type { QualityOption } from './quality'
+import type { RepeatState } from './repeat'
 import type { SleepTimer } from './sleep-timer'
 import type { SkipSegment } from './sponsorblock'
 import type { TheaterMode } from './theater'
@@ -28,7 +29,7 @@ import { DEFAULT_SETTINGS, getSettings, subscribeSettings, updateSettings } from
 import { getEffectivePlaybackRate, updateTabPlayback } from './tab-playback'
 import { CAPTION_FONT_STACKS, CAPTION_OPTIONS } from './caption-style'
 import { barFill, barOffset, barParts, barWidth, chapterIndexAt, timeAtOffset } from './chapters'
-import { clampClipRange, clipRailSpan } from './clips'
+import { clampClipRange, clipRailSpan, formatClipTime } from './clips'
 import { PLAYER_SETTINGS_MENU_ITEMS } from './control-layout'
 import { buildHeatmapGeometry, HEATMAP_VIEWBOX_HEIGHT, HEATMAP_VIEWBOX_WIDTH } from './heatmap'
 import { buildFilmstripWindow, FILMSTRIP_PULL_DOWN_PX, FILMSTRIP_PULL_UP_PX, FILMSTRIP_TILE_HEIGHT, filmstripTimeDelta } from './filmstrip'
@@ -37,6 +38,7 @@ import { MOBILE_SETTINGS_MAX_WIDTH, shouldUseMobileSettingsSheet } from './mobil
 import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from './pip'
 import { qualityBadgeLabel, resolveQualityBadgeHeight, resolveQualityDisplay, formatQualityLabel } from './quality'
 import { MAX_RATE, rateDetail, toRate } from './rates'
+import { nextRepeatOnPrimaryClick, parseRepeatStartInput, repeatButtonTitle, repeatStateForStart, repeatSummaryLabel } from './repeat'
 import { clampToWindow, liveBarClock, liveBarState } from './seek-window'
 import { SeekKnob } from './seek-knob'
 import { layoutSeekPreview } from './seek-preview'
@@ -46,6 +48,88 @@ import { isTouchPointer, shouldIgnoreHoverPointer } from './surface-interaction'
 import { VolumeControl } from './volume-control'
 
 export const clock = formatClockSeconds
+
+const DEFAULT_REPEAT_OFF: RepeatState = { mode: 'off' }
+
+const repeatPanelCss = css`
+  .repeat-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    margin-top: 0.4rem;
+    padding: 0.9rem 1.2rem 0.6rem;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .repeat-label {
+    font-size: 1.2rem;
+    font-weight: 500;
+    color: var(--text-secondary);
+  }
+
+  .repeat-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+  }
+
+  .repeat-input {
+    flex: 1;
+    min-width: 0;
+    height: 3.4rem;
+    padding: 0 1rem;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 0.8rem;
+    background: rgba(0, 0, 0, 0.35);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 1.3rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .repeat-input:focus-visible {
+    outline: 2px solid rgba(255, 255, 255, 0.72);
+    outline-offset: 1px;
+  }
+
+  .repeat-submit {
+    flex: none;
+    height: 3.4rem;
+    padding: 0 1.2rem;
+    border: none;
+    border-radius: 0.8rem;
+    background: rgba(255, 255, 255, 0.92);
+    color: #0f0f0f;
+    font-family: inherit;
+    font-size: 1.25rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .repeat-submit:hover {
+    background: #ffffff;
+  }
+
+  .repeat-submit:focus-visible {
+    outline: 2px solid rgba(255, 255, 255, 0.72);
+    outline-offset: 2px;
+  }
+
+  .repeat-error {
+    margin: 0;
+    font-size: 1.15rem;
+    line-height: 1.35;
+    color: #ff8a80;
+  }
+
+  @media (pointer: coarse) {
+    .repeat-input,
+    .repeat-submit {
+      height: 4.4rem;
+    }
+  }
+`
 
 const EMPTY_HEATMAP: readonly HeatMarker[] = []
 
@@ -302,6 +386,25 @@ const style = css`
   .scrubber:hover .clip-window,
   .scrubber.scrubbing .clip-window {
     height: 0.6rem;
+  }
+
+  .repeat-start-marker {
+    position: absolute;
+    top: 50%;
+    width: 0.25rem;
+    height: 0.9rem;
+    transform: translate(-50%, -50%);
+    border-radius: 999px;
+    background: #ffffff;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+    pointer-events: none;
+    z-index: 2;
+    transition: height 0.1s ease;
+  }
+
+  .scrubber:hover .repeat-start-marker,
+  .scrubber.scrubbing .repeat-start-marker {
+    height: 1.1rem;
   }
 
   .knob {
@@ -630,8 +733,7 @@ const style = css`
     position: relative;
     display: flex;
     align-items: center;
-    flex: 0 1 auto;
-    min-width: 0;
+    flex: none;
   }
 
   .autoplay-track {
@@ -691,6 +793,14 @@ const style = css`
     min-width: min(26rem, calc(100vw - 3.2rem));
     max-width: min(32rem, calc(100vw - 3.2rem));
     max-height: min(32rem, 50vh);
+  }
+
+  .settings-menu.repeat-menu {
+    min-width: 22rem;
+  }
+
+  &[data-miniplayer='true'] .settings-menu.repeat-menu {
+    min-width: min(22rem, calc(100vw - 3.2rem));
   }
 
   &[data-pip-controls='true'] .settings-menu {
@@ -766,8 +876,82 @@ const style = css`
     padding: 2.4rem 1.6rem 1.6rem;
   }
 
-  /* below these player widths the clock would clip, so the chapter goes first, then the volume slider and 8 px of each
-     right-hand button (FTube draws Next and PiP, which youtube.com's bar does not) */
+  .repeat-anchor {
+    gap: 0;
+  }
+
+  .left > .repeat-anchor.group {
+    display: flex;
+    align-items: center;
+    padding: 0 0.2rem;
+  }
+
+  .repeat-toggle {
+    position: relative;
+    gap: 0.45rem;
+  }
+
+  .repeat-toggle.active::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    bottom: 0.55rem;
+    width: 1.4rem;
+    height: 0.2rem;
+    transform: translateX(-50%);
+    border-radius: 999px;
+    background: #ffffff;
+    pointer-events: none;
+  }
+
+  .bar .control.repeat-toggle.has-chip {
+    width: auto;
+    padding: 0 0.9rem;
+  }
+
+  .repeat-chip {
+    font-size: 1.15rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .bar .control.repeat-customize {
+    width: 2rem;
+    min-width: 2rem;
+    padding: 0;
+    color: rgba(255, 255, 255, 0.78);
+  }
+
+  .bar .control.repeat-customize.open {
+    color: #ffffff;
+  }
+
+  ${repeatPanelCss}
+
+  /* below these player widths the clock would clip, so right controls compact first, then chapter,
+     then the volume slider (FTube draws Next, Repeat, and PiP, which youtube.com's bar does not) */
+  @container player (max-width: 820px) {
+    .right .control {
+      width: 3.6rem;
+    }
+
+    .bar .control.repeat-customize {
+      width: 1.8rem;
+      min-width: 1.8rem;
+    }
+
+    .repeat-chip {
+      display: none;
+    }
+
+    .bar .control.repeat-toggle.has-chip {
+      width: 3.6rem;
+      padding: 0;
+    }
+  }
+
   @container player (max-width: 760px) {
     .chapter {
       display: none;
@@ -777,10 +961,6 @@ const style = css`
   @container player (max-width: 700px) {
     .volume-slider {
       display: none;
-    }
-
-    .right .control {
-      width: 4rem;
     }
   }
 
@@ -861,7 +1041,8 @@ const style = css`
       padding: 0 0.2rem;
     }
 
-    .right .control {
+    .right .control,
+    .left > .repeat-anchor.group > .control {
       width: 3.2rem;
       height: 3.6rem;
     }
@@ -879,8 +1060,16 @@ const style = css`
     }
 
     .autoplay,
-    .theater-toggle {
+    .theater-toggle,
+    .repeat-anchor[data-repeat-mode='off'],
+    .repeat-customize,
+    .repeat-chip {
       display: none;
+    }
+
+    .bar .control.repeat-toggle.has-chip {
+      width: 3.2rem;
+      padding: 0;
     }
   }
 
@@ -907,10 +1096,19 @@ const style = css`
       height: 3.6rem;
     }
 
-    .right .control {
+    .right .control,
+    .left > .repeat-anchor.group > .control {
       flex: 0 1 3rem;
       width: 3rem;
       min-width: 2.4rem;
+      height: 3.6rem;
+    }
+
+    .bar .control.repeat-toggle.has-chip {
+      flex: 0 1 3rem;
+      width: 3rem;
+      min-width: 2.4rem;
+      padding: 0;
     }
 
     .time,
@@ -1069,6 +1267,8 @@ const mobileSheetOverlayStyle = css`
     justify-content: center;
     padding: 1.6rem;
   }
+
+  ${repeatPanelCss}
 `
 
 type ControlsProps = {
@@ -1116,6 +1316,8 @@ type ControlsProps = {
   sleepTimer?: SleepTimer
   // counts the requests to open the Sleep timer panel, so each one opens it again
   sleepMenu?: number
+  repeat?: RepeatState
+  onRepeat?: (next: RepeatState) => void
   /** Closes an open Watch settings menu at the transition into the miniplayer dock. */
   docked?: boolean
   /** Renders standard-video controls inside the in-page Miniplayer (hides Theater/Full screen). */
@@ -1150,7 +1352,7 @@ export const PlayerControls = (
     ambientMode = true, onAmbientMode, annotations = false, onAnnotations, timedComments = false, onTimedComments,
     captionTracks, translationLanguages = [], caption, onCaption, onToggleCaption,
     theater, onTheater, onMiniplayer, onPrevious, onNext, autoplay, onAutoplay, visible, isLive = false, chapters = [], heatmap = EMPTY_HEATMAP, onChapters, segments = [], onMenu,
-    sleepTimer, sleepMenu = 0, docked = false, miniplayer = false, inDocumentPip = false, canDocumentPip = false, onToggleDocumentPip,
+    sleepTimer, sleepMenu = 0, repeat = DEFAULT_REPEAT_OFF, onRepeat, docked = false, miniplayer = false, inDocumentPip = false, canDocumentPip = false, onToggleDocumentPip,
     allowFullscreen = true, allowPip = true, allowTheater = true, persist = true, watchHref,
     clip, onFilmstripChange, onUserPause, onWheelVolumeChange, onVolumeChange, onPlaybackRateChange,
   }: ControlsProps,
@@ -1164,7 +1366,10 @@ export const PlayerControls = (
   const [desktopHover, setDesktopHover] = useState(false)
   const [pip, setPip] = useState(false)
   const [pipSupported, setPipSupported] = useState(false)
-  const [menu, setMenu] = useState<'root' | 'audio' | 'quality' | 'speed' | 'captions' | 'caption-translate' | 'caption-options' | CaptionOption | 'sleep' | undefined>(undefined)
+  const [menu, setMenu] = useState<'root' | 'audio' | 'quality' | 'speed' | 'captions' | 'caption-translate' | 'caption-options' | CaptionOption | 'sleep' | 'repeat' | undefined>(undefined)
+  const [repeatMenuOpen, setRepeatMenuOpen] = useState(false)
+  const [repeatInput, setRepeatInput] = useState('0:00')
+  const [repeatError, setRepeatError] = useState<string | undefined>(undefined)
   const [settings, setSettings] = useState(getSettings)
   useEffect(() => subscribeSettings(setSettings), [])
   const controlsRef = useRef<HTMLDivElement>(null)
@@ -1189,6 +1394,10 @@ export const PlayerControls = (
   const menuPanelRef = useRef<HTMLDivElement>(null)
   const sheetPanelRef = useRef<HTMLDivElement>(null)
   const menuTriggerRef = useRef<HTMLButtonElement>(null)
+  const repeatAnchorRef = useRef<HTMLDivElement>(null)
+  const repeatPanelRef = useRef<HTMLDivElement>(null)
+  const repeatSheetPanelRef = useRef<HTMLDivElement>(null)
+  const repeatTriggerRef = useRef<HTMLButtonElement>(null)
   const [fullscreen, setFullscreen] = useState(false)
   const [viewportWidth, setViewportWidth] = useState(() => {
     const doc = video.ownerDocument
@@ -1213,6 +1422,7 @@ export const PlayerControls = (
 
   const mobileSheet = shouldUseMobileSettingsSheet({ viewportWidth, inDocumentPip, miniplayer })
   const closeMenu = useCallback(() => setMenu(undefined), [])
+  const closeRepeatMenu = useCallback(() => setRepeatMenuOpen(false), [])
   const menuOpen = menu !== undefined
   useDismiss({
     open: menuOpen,
@@ -1222,13 +1432,21 @@ export const PlayerControls = (
     triggerRef: menuTriggerRef,
     targetDocument: video.ownerDocument,
   })
+  useDismiss({
+    open: repeatMenuOpen,
+    onClose: closeRepeatMenu,
+    rootRef: repeatAnchorRef,
+    panelRef: repeatPanelRef,
+    triggerRef: repeatTriggerRef,
+    targetDocument: video.ownerDocument,
+  })
   useEffect(() => {
-    onMenu?.(menuOpen || filmstrip)
+    onMenu?.(menuOpen || repeatMenuOpen || filmstrip)
     return () => onMenu?.(false)
-  }, [menuOpen, filmstrip])
+  }, [menuOpen, repeatMenuOpen, filmstrip])
 
   useEffect(() => {
-    if (!mobileSheet || !menuOpen || fullscreen) return
+    if (!mobileSheet || !(menuOpen || repeatMenuOpen) || fullscreen) return
     const doc = video.ownerDocument
     const docEl = doc.documentElement
     const body = doc.body
@@ -1240,7 +1458,7 @@ export const PlayerControls = (
       docEl.style.overflow = previousDocOverflow
       if (body) body.style.overflow = previousBodyOverflow
     }
-  }, [mobileSheet, menuOpen, fullscreen, video])
+  }, [mobileSheet, menuOpen, repeatMenuOpen, fullscreen, video])
 
   useEffect(() => {
     if (!mobileSheet || !menuOpen) return
@@ -1255,6 +1473,47 @@ export const PlayerControls = (
     })
     return () => cancelAnimationFrame(frame)
   }, [mobileSheet, menuOpen, menu, video])
+
+  useEffect(() => {
+    if (!mobileSheet || !repeatMenuOpen) return
+    const doc = video.ownerDocument
+    const frame = requestAnimationFrame(() => {
+      const sheetPanel = repeatSheetPanelRef.current
+      if (!sheetPanel || sheetPanel.contains(doc.activeElement)) return
+      const firstFocusable = sheetPanel.querySelector<HTMLElement>(
+        '.sheet-back, [role^="menuitem"], button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
+      )
+      ;(firstFocusable ?? sheetPanel).focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [mobileSheet, repeatMenuOpen, video])
+
+  const syncRepeatDraft = useCallback(() => {
+    setRepeatError(undefined)
+    if (repeat.mode === 'custom') {
+      setRepeatInput(formatClipTime(repeat.startAt))
+      return
+    }
+    const floored = Number.isFinite(state.currentTime) ? Math.floor(Math.max(0, state.currentTime)) : 0
+    const validDuration = state.duration > 0 && Number.isFinite(state.duration)
+    const canUseCurrent = floored > 0 && (!validDuration || floored < state.duration)
+    setRepeatInput(canUseCurrent ? formatClipTime(floored) : '0:00')
+  }, [repeat, state.currentTime, state.duration])
+
+  const toggleRepeatMenu = () => {
+    setMenu(undefined)
+    if (repeatMenuOpen) {
+      setRepeatMenuOpen(false)
+      return
+    }
+    syncRepeatDraft()
+    setRepeatMenuOpen(true)
+  }
+
+  useEffect(() => {
+    if (!repeatMenuOpen) return
+    if (isLive || !onRepeat || settings.playerBarLayout.hidden.includes('repeat')) setRepeatMenuOpen(false)
+  }, [repeatMenuOpen, isLive, onRepeat, settings.playerBarLayout])
 
   useEffect(() => {
     onFilmstripChange?.(filmstrip)
@@ -1293,6 +1552,7 @@ export const PlayerControls = (
     wasDocked.current = docked
     if (enteredDock) {
       setMenu(undefined)
+      setRepeatMenuOpen(false)
       cancelFilmstrip()
     }
   }, [docked, cancelFilmstrip])
@@ -1657,7 +1917,7 @@ export const PlayerControls = (
   const hiddenMenuItems = new Set<PlayerSettingsMenuItemId>(settings.playerMenuHidden)
 
   const isMenuEntryVisible = (id: PlayerSettingsMenuItemId): boolean => {
-    if (hiddenMenuItems.has(id)) return false
+    if (hiddenMenuItems.has(id) && !(id === 'repeat' && mobileSheet && !hiddenControls.has('repeat'))) return false
     switch (id) {
       case 'stableVolume':
         return Boolean(hasDrc && onStableVolume)
@@ -1669,6 +1929,8 @@ export const PlayerControls = (
         return Boolean(!isLive && onTimedComments)
       case 'pip':
         return pipAvailable
+      case 'repeat':
+        return Boolean(!isLive && onRepeat)
       case 'audioTrack':
         return Boolean(audioTracks.length > 1 && onAudioTrack)
       case 'sleepTimer':
@@ -1692,10 +1954,11 @@ export const PlayerControls = (
     else if (menu === 'speed' && !isMenuEntryVisible('playbackSpeed')) setMenu(undefined)
     else if (menu === 'quality' && !isMenuEntryVisible('quality')) setMenu(undefined)
     else if (menu === 'sleep' && !isMenuEntryVisible('sleepTimer')) setMenu(undefined)
+    else if (menu === 'repeat' && !isMenuEntryVisible('repeat')) setMenu(undefined)
     else if ((menu === 'captions' || menu === 'caption-translate' || menu === 'caption-options' || typeof menu === 'object') && !isMenuEntryVisible('subtitles')) {
       setMenu(undefined)
     }
-  }, [menu, isLive, settings.playerBarLayout, settings.playerMenuHidden, hasDrc, onStableVolume, onAmbientMode, onAnnotations, onTimedComments, allowPip, pipSupported, audioTracks.length, onAudioTrack, persist, settings.sleepTimerEnabled])
+  }, [menu, isLive, settings.playerBarLayout, settings.playerMenuHidden, hasDrc, onStableVolume, onAmbientMode, onAnnotations, onTimedComments, allowPip, pipSupported, audioTracks.length, onAudioTrack, onRepeat, mobileSheet, persist, settings.sleepTimerEnabled])
 
   const renderRootItem = (id: PlayerSettingsMenuItemId) => {
     switch (id) {
@@ -1774,6 +2037,21 @@ export const PlayerControls = (
             Picture in picture
           </MenuItem>
         )
+      case 'repeat':
+        return (
+          <MenuItem
+            key={id}
+            icon={Repeat}
+            detail={repeatSummaryLabel(repeat)}
+            submenu
+            onSelect={() => {
+              syncRepeatDraft()
+              setMenu('repeat')
+            }}
+          >
+            Repeat
+          </MenuItem>
+        )
       case 'subtitles':
         return (
           <MenuItem
@@ -1819,6 +2097,101 @@ export const PlayerControls = (
           </MenuItem>
         )
     }
+  }
+
+  const renderRepeatPanelBody = (onDone: () => void) => {
+    if (!onRepeat) return undefined
+    const durationLimit = duration > 0 && Number.isFinite(duration) ? duration : undefined
+    const flooredCurrent = Number.isFinite(state.currentTime) ? Math.floor(Math.max(0, state.currentTime)) : 0
+    const currentState = repeatStateForStart(flooredCurrent, durationLimit)
+    const isCurrentChecked = repeat.mode === currentState.mode
+      && (repeat.mode !== 'custom' || (currentState.mode === 'custom' && Math.abs(repeat.startAt - currentState.startAt) < 1))
+    const submitRepeatStart = (event: Event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      const parsed = parseRepeatStartInput(repeatInput, durationLimit)
+      if (!parsed.ok) {
+        setRepeatError(parsed.error)
+        return
+      }
+      setRepeatError(undefined)
+      onRepeat(repeatStateForStart(parsed.seconds, durationLimit))
+      onDone()
+    }
+    return (
+      <>
+        <MenuItem
+          icon={repeat.mode === 'off' ? Check : undefined}
+          onSelect={() => {
+            setRepeatError(undefined)
+            onRepeat({ mode: 'off' })
+            onDone()
+          }}
+        >
+          Off
+        </MenuItem>
+        <MenuItem
+          icon={repeat.mode === 'simple' ? Check : undefined}
+          detail='0:00'
+          onSelect={() => {
+            setRepeatError(undefined)
+            onRepeat({ mode: 'simple' })
+            onDone()
+          }}
+        >
+          Repeat video
+        </MenuItem>
+        <MenuItem
+          icon={isCurrentChecked ? Check : undefined}
+          detail={formatClipTime(flooredCurrent)}
+          onSelect={() => {
+            setRepeatError(undefined)
+            onRepeat(currentState)
+            onDone()
+          }}
+        >
+          Repeat from current
+        </MenuItem>
+        <form
+          className='repeat-form'
+          onSubmit={submitRepeatStart}
+          onClick={(event: MouseEvent) => event.stopPropagation()}
+        >
+          <label className='repeat-label' htmlFor='player-repeat-start-input'>Start at</label>
+          <div className='repeat-row'>
+            <input
+              id='player-repeat-start-input'
+              type='text'
+              className='repeat-input'
+              aria-label='Repeat start timestamp'
+              placeholder='0:30'
+              value={repeatInput}
+              onInput={(event: Event) => {
+                setRepeatInput((event.currentTarget as HTMLInputElement).value)
+                if (repeatError) setRepeatError(undefined)
+              }}
+            />
+            <button
+              type='submit'
+              className='repeat-submit'
+              aria-label='Set custom repeat start'
+              onKeyDown={(event: KeyboardEvent) => {
+                if (event.key === ' ') event.stopPropagation()
+              }}
+            >
+              Set
+            </button>
+          </div>
+          {repeatError
+            ? (
+              <p className='repeat-error' role='alert'>
+                {repeatError}
+              </p>
+            )
+            : undefined}
+        </form>
+      </>
+    )
   }
 
   const describeSettingsPanel = (): {
@@ -1985,6 +2358,14 @@ export const PlayerControls = (
         ),
       }
     }
+    if (menu === 'repeat' && !isLive && onRepeat) {
+      return {
+        label: 'Repeat',
+        onBack: () => setMenu('root'),
+        desktopBackRow: true,
+        body: renderRepeatPanelBody(() => setMenu(undefined)),
+      }
+    }
     if (menu === 'caption-options') {
       return {
         label: 'Options',
@@ -2047,6 +2428,72 @@ export const PlayerControls = (
     return undefined
   }
 
+  const trapSheetTabKey = (event: KeyboardEvent, sheetPanel: HTMLDivElement | null, targetDoc: Document) => {
+    if (event.key !== 'Tab' || !sheetPanel) return false
+    const focusable = Array.from(sheetPanel.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
+    )).filter(el => el.offsetParent !== null)
+    if (focusable.length === 0) {
+      event.preventDefault()
+      sheetPanel.focus()
+      return true
+    }
+    const currentIndex = focusable.indexOf(targetDoc.activeElement as HTMLElement)
+    const nextIndex = event.shiftKey
+      ? (currentIndex <= 0 ? focusable.length - 1 : currentIndex - 1)
+      : (currentIndex === -1 || currentIndex >= focusable.length - 1 ? 0 : currentIndex + 1)
+    event.preventDefault()
+    focusable[nextIndex]?.focus()
+    return true
+  }
+
+  const renderRepeatPopup = (popupAlign: 'start' | 'end') => {
+    if (!onRepeat || isLive) return undefined
+    if (mobileSheet) {
+      const targetDoc = video.ownerDocument
+      const portalRoot = getFullscreenElement(targetDoc) ?? targetDoc.body
+      if (!portalRoot) return undefined
+      return createPortal(
+        <div ref={repeatPanelRef} css={mobileSheetOverlayStyle}>
+          <div
+            className='sheet-backdrop'
+            data-player-repeat-sheet-backdrop='true'
+            onPointerDown={(event: PointerEvent) => event.stopPropagation()}
+            onClick={(event: MouseEvent) => {
+              event.stopPropagation()
+              closeRepeatMenu()
+            }}
+          />
+          <div
+            ref={repeatSheetPanelRef}
+            className='sheet-panel'
+            role='menu'
+            aria-label='Repeat'
+            data-player-repeat-sheet='true'
+            tabIndex={-1}
+            onKeyDown={(event: KeyboardEvent) => {
+              trapSheetTabKey(event, repeatSheetPanelRef.current, targetDoc)
+            }}
+            onPointerDown={(event: PointerEvent) => event.stopPropagation()}
+            onClick={(event: MouseEvent) => event.stopPropagation()}
+          >
+            <div className='sheet-handle' aria-hidden='true' />
+            <div className='sheet-header'>
+              <span className='sheet-title'>Repeat</span>
+            </div>
+            {renderRepeatPanelBody(closeRepeatMenu)}
+          </div>
+        </div>,
+        portalRoot,
+      )
+    }
+    return (
+      <Popup label='Repeat' align={popupAlign} panelRef={repeatPanelRef} class='settings-menu repeat-menu'>
+        {renderRepeatPanelBody(closeRepeatMenu)}
+      </Popup>
+    )
+  }
+
   const renderSettingsPopup = (popupAlign: 'start' | 'end') => {
     const panel = describeSettingsPanel()
     if (!panel) return undefined
@@ -2074,25 +2521,7 @@ export const PlayerControls = (
       const portalRoot = getFullscreenElement(targetDoc) ?? targetDoc.body
       if (!portalRoot) return undefined
       const onSheetKeyDown = (event: KeyboardEvent) => {
-        if (event.key === 'Tab') {
-          const sheetPanel = sheetPanelRef.current
-          if (!sheetPanel) return
-          const focusable = Array.from(sheetPanel.querySelectorAll<HTMLElement>(
-            'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
-          )).filter(el => el.offsetParent !== null)
-          if (focusable.length === 0) {
-            event.preventDefault()
-            sheetPanel.focus()
-            return
-          }
-          const currentIndex = focusable.indexOf(targetDoc.activeElement as HTMLElement)
-          const nextIndex = event.shiftKey
-            ? (currentIndex <= 0 ? focusable.length - 1 : currentIndex - 1)
-            : (currentIndex === -1 || currentIndex >= focusable.length - 1 ? 0 : currentIndex + 1)
-          event.preventDefault()
-          focusable[nextIndex]?.focus()
-          return
-        }
+        if (trapSheetTabKey(event, sheetPanelRef.current, targetDoc)) return
         panel.onKeyDown?.(event)
       }
       return createPortal(
@@ -2277,6 +2706,75 @@ export const PlayerControls = (
             </button>
           )
           : undefined
+      case 'repeat': {
+        if (isLive || !onRepeat) return undefined
+        const action = settings.repeatBarAction
+        const menuOnly = action === 'menu'
+        const primaryTitle = repeatButtonTitle(repeat, action)
+        const hasChip = repeat.mode === 'custom'
+        const durationLimit = duration > 0 && Number.isFinite(duration) ? duration : undefined
+        return (
+          <div
+            key={id}
+            ref={repeatAnchorRef}
+            className={solo ? 'menu-anchor repeat-anchor group' : 'menu-anchor repeat-anchor'}
+            data-control-id={id}
+            data-repeat-mode={repeat.mode}
+          >
+            <button
+              ref={menuOnly ? repeatTriggerRef : undefined}
+              type='button'
+              className={[
+                'control',
+                'repeat-toggle',
+                repeat.mode !== 'off' ? 'active' : undefined,
+                hasChip ? 'has-chip' : undefined,
+              ].filter(Boolean).join(' ')}
+              aria-label={primaryTitle}
+              title={primaryTitle}
+              aria-pressed={menuOnly ? undefined : repeat.mode !== 'off'}
+              aria-haspopup={menuOnly ? 'menu' : undefined}
+              aria-expanded={menuOnly ? repeatMenuOpen : undefined}
+              onClick={() => {
+                if (menuOnly) {
+                  toggleRepeatMenu()
+                  return
+                }
+                const next = nextRepeatOnPrimaryClick(repeat, action, state.currentTime, durationLimit)
+                if (next === 'open-menu') {
+                  toggleRepeatMenu()
+                  return
+                }
+                setRepeatMenuOpen(false)
+                onRepeat(next)
+              }}
+            >
+              <Repeat size={20} strokeWidth={1.9} />
+              {hasChip
+                ? <span className='repeat-chip' data-repeat-chip='true'>{formatClipTime(repeat.startAt)}</span>
+                : undefined}
+            </button>
+            {!menuOnly
+              ? (
+                <button
+                  ref={repeatTriggerRef}
+                  type='button'
+                  className={repeatMenuOpen ? 'control repeat-customize open' : 'control repeat-customize'}
+                  data-repeat-customize='true'
+                  aria-label='Repeat options'
+                  title='Repeat options'
+                  aria-haspopup='menu'
+                  aria-expanded={repeatMenuOpen}
+                  onClick={toggleRepeatMenu}
+                >
+                  <ChevronDown size={14} strokeWidth={2.2} />
+                </button>
+              )
+              : undefined}
+            {repeatMenuOpen ? renderRepeatPopup(popupAlign) : undefined}
+          </div>
+        )
+      }
       case 'captions': {
         if (captionTracks.length === 0) return undefined
         const copy = captionControlCopy(caption !== undefined)
@@ -2308,7 +2806,10 @@ export const PlayerControls = (
               title='Settings'
               aria-haspopup='menu'
               aria-expanded={menu !== undefined}
-              onClick={() => setMenu(value => (value === undefined ? 'root' : undefined))}
+              onClick={() => {
+                setRepeatMenuOpen(false)
+                setMenu(value => (value === undefined ? 'root' : undefined))
+              }}
             >
               <Settings size={24} strokeWidth={1.8} />
               {qualityBadge
@@ -2464,7 +2965,7 @@ export const PlayerControls = (
       css={style}
       data-miniplayer={miniplayer ? 'true' : undefined}
       data-pip-controls={inDocumentPip ? 'true' : undefined}
-      className={[visible || scrubbing || menuOpen || filmstrip ? 'visible' : '', filmstrip ? 'filmstrip-active' : ''].filter(Boolean).join(' ') || undefined}
+      className={[visible || scrubbing || menuOpen || repeatMenuOpen || filmstrip ? 'visible' : '', filmstrip ? 'filmstrip-active' : ''].filter(Boolean).join(' ') || undefined}
       style={{
         '--player-height': `${video.clientHeight}px`,
         '--sponsor-segment-color': settings.sponsorColor,
@@ -2549,6 +3050,16 @@ export const PlayerControls = (
                 data-clip-window='true'
                 aria-hidden='true'
                 style={{ left: offset(effectiveClip.start), width: `calc(${offset(effectiveClip.end)} - ${offset(effectiveClip.start)})` }}
+              />
+            )
+            : undefined}
+          {!isLive && duration > 0 && settings.showRepeatStartMarker && repeat.mode === 'custom'
+            ? (
+              <div
+                className='repeat-start-marker'
+                data-repeat-start-marker='true'
+                aria-hidden='true'
+                style={{ left: offset(repeat.startAt) }}
               />
             )
             : undefined}

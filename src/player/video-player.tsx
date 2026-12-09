@@ -12,6 +12,7 @@ import type { EmbedBackground, EmbedColor, EmbedFit } from './embed-params'
 import type { EmbedErrorCode, EmbedLiveControl } from './embed-api'
 import type { HeatMarker } from './heatmap'
 import type { QualityOption } from './quality'
+import type { RepeatState } from './repeat'
 import type { SkipSegment } from './sponsorblock'
 import type { TheaterMode } from './theater'
 import type { UpNext } from './up-next'
@@ -33,6 +34,7 @@ import { registerPrimaryPlayer, notifyPrimaryAudible, setPrimaryDocked } from '.
 import { clampClipRange, clipPlayAction, clipTickAction, formatClipRangeLabel } from './clips'
 import { warmShaka } from './prefetch'
 import { openingAutoMaxHeight } from './quality'
+import { repeatRestartTarget, repeatStateForStart } from './repeat'
 import { createRestartBudget, isStreamRefusal, resetsEngine } from './restart'
 import { revealCards } from './cards'
 import { registerSeek, clearSeek } from './seek'
@@ -570,10 +572,13 @@ const VideoPlayer = (
   const [bezel, setBezel] = useState<BezelCue | undefined>(undefined)
   const [shortcuts, setShortcuts] = useState(false)
   const closeShortcuts = useCallback(() => setShortcuts(false), [])
-  const [loop, setLoop] = useState(Boolean(defaultLoop))
+  const [repeat, setRepeat] = useState<RepeatState>(() => (defaultLoop ? { mode: 'simple' } : { mode: 'off' }))
   useEffect(() => {
-    setLoop(Boolean(defaultLoop))
-  }, [defaultLoop])
+    setRepeat(defaultLoop ? { mode: 'simple' } : { mode: 'off' })
+  }, [defaultLoop, videoId])
+  useEffect(() => {
+    if (isLive) setRepeat({ mode: 'off' })
+  }, [isLive])
   const [cueStyle, setCueStyle] = useState('')
   const [captionBaseSize, setCaptionBaseSize] = useState(0)
   const [inPip, setInPip] = useState(false)
@@ -677,8 +682,41 @@ const VideoPlayer = (
   const settlingClipStartRef = useRef<number | undefined>(undefined)
   const clipFloorRef = useRef(0)
 
+  const embedEndAt = embed?.endAt
+  const loopStart = startAt ?? 0
+  const clipActive = Boolean(activeClip && !clipSuspended)
+  const sleepEndsAtVideoEnd = sleepTimerEnabled && sleepTimer === 'end'
+  const repeatActive = !isLive && !clipActive && repeat.mode !== 'off'
+  const repeatRestart = !repeatActive
+    ? undefined
+    : repeat.mode === 'custom'
+      ? repeatRestartTarget(repeat, state.duration)
+      : (isEmbed ? loopStart : 0)
+  const useNativeLoop = repeatActive
+    && repeat.mode === 'simple'
+    && !sleepEndsAtVideoEnd
+    && !(isEmbed && (embedEndAt !== undefined || loopStart > 0))
+  const applyRepeat = useCallback((next: RepeatState) => {
+    if (isLive) {
+      setRepeat({ mode: 'off' })
+      return
+    }
+    if (activeClip && !clipSuspended) return
+    const duration = videoRef.current?.duration
+    const normalized = next.mode === 'custom' ? repeatStateForStart(next.startAt, duration) : next
+    setRepeat(normalized)
+    const element = videoRef.current
+    if (!element || !element.ended || normalized.mode === 'off') return
+    setCancelled(false)
+    const target = normalized.mode === 'custom'
+      ? (repeatRestartTarget(normalized, Number.isFinite(duration) ? duration : undefined) ?? 0)
+      : (isEmbed ? loopStart : 0)
+    element.currentTime = target
+    void element.play().catch(() => {})
+  }, [isLive, activeClip, clipSuspended, isEmbed, loopStart])
+
   const held = sleepTimerEnabled && (timesUp || sleepTimer === 'end')
-  const ending = state.ended && !loop && !activeClip && upNext
+  const ending = state.ended && !repeatActive && !activeClip && upNext
     ? endAction({ queued: !held && upNext.queued(), autoplay: upNext.autoplay, pick: upNext.pick, cancelled: cancelled || held })
     : undefined
   const onNext = upNext?.onNext
@@ -759,8 +797,8 @@ const VideoPlayer = (
     if (!videoElement) return
     const onEnded = () => {
       if (latest.current.activeClip && !latest.current.clipSuspended) return
-      if (latest.current.loop) {
-        videoElement.currentTime = latest.current.isEmbed ? latest.current.loopStart : 0
+      if (!latest.current.sleepEndsAtVideoEnd && latest.current.repeatRestart !== undefined) {
+        videoElement.currentTime = latest.current.repeatRestart
         void videoElement.play().catch(() => {})
         return
       }
@@ -785,16 +823,15 @@ const VideoPlayer = (
     }
   }, [videoElement])
 
-  const embedEndAt = embed?.endAt
-  const loopStart = startAt ?? 0
   useEffect(() => {
     endReachedRef.current = false
     if (!videoElement || embedEndAt === undefined || !(embedEndAt > loopStart)) return
     const checkEnd = () => {
       if (videoElement.currentTime < embedEndAt - 0.1) endReachedRef.current = false
       if (videoElement.seeking || videoElement.currentTime < embedEndAt) return
-      if (latest.current.loop) {
-        videoElement.currentTime = loopStart
+      if (!latest.current.sleepEndsAtVideoEnd && latest.current.repeatRestart !== undefined) {
+        const target = latest.current.repeatRestart
+        videoElement.currentTime = target < embedEndAt ? target : loopStart
         if (videoElement.paused) void videoElement.play().catch(() => {})
         return
       }
@@ -1492,13 +1529,13 @@ const VideoPlayer = (
   longPressRef.current = longPress
 
   const latest = useRef({
-    docked, inDocumentPip, grid, isLive, loop, loopStart, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
+    docked, inDocumentPip, grid, isLive, repeatRestart, sleepEndsAtVideoEnd, loopStart, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
     toggleCaption, resizeCaptions, player, shortcuts, timesUp, chapterList, isEmbed,
     allowFullscreen: embed?.allowFullscreen ?? true,
     onEndReached: embed?.onEndReached,
   })
   latest.current = {
-    docked, inDocumentPip, grid, isLive, loop, loopStart, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
+    docked, inDocumentPip, grid, isLive, repeatRestart, sleepEndsAtVideoEnd, loopStart, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
     toggleCaption, resizeCaptions, player, shortcuts, timesUp, chapterList, isEmbed,
     allowFullscreen: embed?.allowFullscreen ?? true,
     onEndReached: embed?.onEndReached,
@@ -1658,8 +1695,8 @@ const VideoPlayer = (
       if (!video || event.defaultPrevented || isTypingTarget(event.target) || isEasterEggHeaderActive()) return
       // a modal sheet over the player, the docked Short's Share among them, keeps its keys
       if (
-        (event.target as Element | null)?.closest?.('[role="dialog"][aria-modal="true"], [data-player-settings-sheet="true"]')
-        || document.querySelector('[data-player-settings-sheet="true"]')
+        (event.target as Element | null)?.closest?.('[role="dialog"][aria-modal="true"], [data-player-settings-sheet="true"], [data-player-repeat-sheet="true"]')
+        || document.querySelector('[data-player-settings-sheet="true"], [data-player-repeat-sheet="true"]')
       ) return
       const actions = latest.current
       if (actions.shortcuts || actions.timesUp) return
@@ -2060,7 +2097,7 @@ const VideoPlayer = (
         ref={bindVideo}
         playsInline={embed?.playsInline ?? true}
         preload='auto'
-        loop={loop && !(isEmbed && (embedEndAt !== undefined || loopStart > 0))}
+        loop={useNativeLoop}
         disablePictureInPicture={isChromeless || embed?.allowPip === false}
         disableRemotePlayback={isChromeless || embed?.allowPip === false}
         onLoadedData={() => setHasFrame(true)}
@@ -2235,6 +2272,8 @@ const VideoPlayer = (
                   heatmap={heatmap}
                   onChapters={() => setPanel('chapters')}
                   segments={segments}
+                  repeat={isLive || clipActive ? undefined : repeat}
+                  onRepeat={isLive || clipActive ? undefined : applyRepeat}
                   sleepTimer={sleepTimerEnabled ? sleepTimer : undefined}
                   sleepMenu={sleepMenu}
                   docked={docked}
@@ -2328,8 +2367,8 @@ const VideoPlayer = (
             videoId={videoId}
             list={list}
             title={title}
-            loop={loop}
-            onLoop={() => setLoop(value => !value)}
+            loop={repeatActive}
+            onLoop={() => applyRepeat(repeatActive ? { mode: 'off' } : { mode: 'simple' })}
             onMiniplayer={isEmbed || docked || inDocumentPip || getFullscreenElement() ? undefined : onMiniplayer}
             onStats={() => setStatsOpen(open => !open)}
             onCopied={flash}

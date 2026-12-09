@@ -6,6 +6,7 @@ export type PlayerBarControlId =
   | 'time'
   | 'chapter'
   | 'autoplay'
+  | 'repeat'
   | 'captions'
   | 'settings'
   | 'miniplayer'
@@ -30,6 +31,7 @@ export type PlayerSettingsMenuItemId =
   | 'annotations'
   | 'timedComments'
   | 'pip'
+  | 'repeat'
   | 'subtitles'
   | 'audioTrack'
   | 'sleepTimer'
@@ -44,6 +46,7 @@ export const PLAYER_BAR_CONTROL_META: Record<PlayerBarControlId, { label: string
   time: { label: 'Time', defaultSide: 'left' },
   chapter: { label: 'Chapter', defaultSide: 'left' },
   autoplay: { label: 'Autoplay', defaultSide: 'right' },
+  repeat: { label: 'Repeat', defaultSide: 'right' },
   captions: { label: 'Subtitles / Captions', defaultSide: 'right' },
   settings: { label: 'Settings', defaultSide: 'right' },
   miniplayer: { label: 'Miniplayer', defaultSide: 'right' },
@@ -59,6 +62,7 @@ export const PLAYER_SETTINGS_MENU_ITEMS: readonly { id: PlayerSettingsMenuItemId
   { id: 'annotations', label: 'Annotations' },
   { id: 'timedComments', label: 'Timed comments' },
   { id: 'pip', label: 'Picture in picture' },
+  { id: 'repeat', label: 'Repeat' },
   { id: 'subtitles', label: 'Subtitles' },
   { id: 'audioTrack', label: 'Audio track' },
   { id: 'sleepTimer', label: 'Sleep timer' },
@@ -74,7 +78,7 @@ const MENU_ITEM_ID_SET = new Set<string>(MENU_ITEM_IDS)
 /** Default order and full visibility for all main player bar controls. */
 export const DEFAULT_PLAYER_BAR_LAYOUT: PlayerBarLayout = {
   left: ['play', 'next', 'volume', 'time', 'chapter'],
-  right: ['autoplay', 'captions', 'settings', 'miniplayer', 'pip', 'theater', 'fullscreen'],
+  right: ['autoplay', 'repeat', 'captions', 'settings', 'miniplayer', 'pip', 'theater', 'fullscreen'],
   hidden: [],
 }
 
@@ -138,7 +142,7 @@ export const coercePlayerBarLayout = (value: unknown): PlayerBarLayout => {
 }
 
 /** Default hidden entries inside the player settings popup menu. */
-export const DEFAULT_PLAYER_MENU_HIDDEN: readonly PlayerSettingsMenuItemId[] = ['annotations', 'timedComments', 'pip']
+export const DEFAULT_PLAYER_MENU_HIDDEN: readonly PlayerSettingsMenuItemId[] = ['annotations', 'timedComments', 'pip', 'repeat']
 
 /** Returns a fresh mutable clone of `DEFAULT_PLAYER_MENU_HIDDEN`. */
 export const cloneDefaultPlayerMenuHidden = (): PlayerSettingsMenuItemId[] => [...DEFAULT_PLAYER_MENU_HIDDEN]
