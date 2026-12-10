@@ -1,4 +1,5 @@
 import { parseStartSeconds, safeDecode } from '../components/format'
+import { FTUBE_PRIMARY_ORIGIN, isSandboxHostname } from '../origins'
 import { MAX_RATE, MIN_RATE } from './rates'
 
 export type EmbedFit = 'contain' | 'cover'
@@ -80,7 +81,7 @@ export type BuildEmbedUrlOptions = {
   showTitle?: boolean
 }
 
-const DEFAULT_EMBED_ORIGIN = 'https://youtube.fkn.app'
+const DEFAULT_EMBED_ORIGIN = FTUBE_PRIMARY_ORIGIN
 const EMBED_MAX_RATE = Math.max(MAX_RATE, 4)
 
 /** Clamps a playback rate into the range supported by FTube embeds. */
@@ -102,15 +103,14 @@ const YOUTUBE_QUALITY_LABELS: Record<string, number> = {
 /** Whether `pathname` targets the standalone embed player (`/embed` or `/embed/:id`). */
 export const isEmbedPath = (pathname: string): boolean => /^\/embed(?:\/[^/]+)?\/?$/.test(pathname)
 
-/** Canonical embed host origin, escaping ephemeral FKN sandbox hostnames (`*.sdbx.app`). */
+/** Canonical embed host origin, escaping ephemeral FKN sandbox hostnames (`*.sdbx.app` / `*.sdbx.localhost`). */
 export const embedOrigin = (origin?: string): string => {
   const raw = origin ?? (typeof location !== 'undefined' ? location.origin : DEFAULT_EMBED_ORIGIN)
   if (!raw || raw === 'null') return DEFAULT_EMBED_ORIGIN
   try {
     const parsed = new URL(raw)
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return DEFAULT_EMBED_ORIGIN
-    const host = parsed.hostname.toLowerCase()
-    if (host === 'sdbx.app' || host.endsWith('.sdbx.app')) return DEFAULT_EMBED_ORIGIN
+    if (isSandboxHostname(parsed.hostname)) return DEFAULT_EMBED_ORIGIN
     return parsed.origin
   } catch {
     return DEFAULT_EMBED_ORIGIN

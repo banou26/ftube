@@ -6,6 +6,7 @@ import { Check, Copy, LogOut, Play, Radio, Users } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
+import { shareOrigin } from '../origins'
 import { party, PARTY_PATH, partyLink } from '../party'
 import { useParty, usePartyPresence } from '../party/use-party'
 import { PartyAvatar } from './party-avatar'
@@ -249,7 +250,7 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
   }, [state.status])
 
   const invite = state.status === 'active' ? state.invite : undefined
-  const link = invite ? partyLink(window.location.origin, invite) : ''
+  const link = invite ? partyLink(shareOrigin(window.location.origin, { preserveLocal: true }), invite) : ''
 
   const copy = async () => {
     if (!link) return

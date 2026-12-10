@@ -472,6 +472,7 @@ const fetchYoutubeOembedMeta = async (
   }
 }
 
+const FTUBE_HOSTS = new Set(['ftube.fkn.app', 'youtube.fkn.app'])
 const OEMBED_HOSTS = new Set([
   'youtube.com',
   'www.youtube.com',
@@ -493,7 +494,7 @@ const extractOembedVideoId = (rawUrl: string, siteOrigin: string): { validSyntax
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return { validSyntax: false, validOrigin: false }
   const host = parsed.hostname.toLowerCase()
-  const isFkn = parsed.origin === siteOrigin || host === 'youtube.fkn.app'
+  const isFkn = parsed.origin === siteOrigin || FTUBE_HOSTS.has(host)
   const isYoutube = OEMBED_HOSTS.has(host)
   if (!isFkn && !isYoutube) return { validSyntax: true, validOrigin: false }
 

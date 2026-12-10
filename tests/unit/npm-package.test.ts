@@ -12,13 +12,13 @@ const repoPkg = {
   type: 'module',
   description: 'Fast, private YouTube client running in your browser over FKN.',
   license: 'MIT',
-  homepage: 'https://youtube.fkn.app',
+  homepage: 'https://ftube.fkn.app',
   repository: { type: 'git', url: 'git+https://github.com/banou26/ftube.git' },
   keywords: ['fkn', 'fkn-type:app'],
   fkn: {
     app: 'fkn:app:17w6qu6cmzioxe4rcja53gvopyfy4673ti3ljucedts57kumfzzoq',
     signed: true,
-    url: 'https://youtube.fkn.app/',
+    url: 'https://ftube.fkn.app/',
     background: 'store/background.webp',
     cover: 'store/cover.webp',
     screenshots: ['store/watch.webp'],
@@ -137,6 +137,20 @@ describe('check-npm-package', () => {
     )
     expect(dupProblems.some((p) => p.includes('duplicate') && p.includes('WWW.GOOGLE.COM'))).toBe(true)
 
+    const legacyUrlPkg = {
+      ...repoPkg,
+      main: 'index-AbCd1234.js',
+      fkn: { ...repoPkg.fkn, url: 'https://youtube.fkn.app/' },
+    }
+    const legacyProblems = packageProblems(
+      legacyUrlPkg,
+      legacyUrlPkg,
+      makeTree({ ...baseEntries, 'package.json': JSON.stringify(legacyUrlPkg) }),
+    )
+    expect(legacyProblems.some((p) => p.includes('https://ftube.fkn.app/'))).toBe(true)
+
+    expect(repoManifest.homepage).toBe('https://ftube.fkn.app')
+    expect(repoManifest.fkn.url).toBe('https://ftube.fkn.app/')
     expect(repoManifest.fkn.network).toContain('*.youtube.com')
     expect(repoManifest.fkn.network).not.toContain('www.youtube.com')
 

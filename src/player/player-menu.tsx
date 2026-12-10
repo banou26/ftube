@@ -4,6 +4,7 @@ import { Code, Info, Link, PictureInPicture, Repeat } from 'lucide-react'
 
 import { ContextMenu, MenuItem } from '../components/ui/menu'
 import { showToast } from '../components/ui/toast'
+import { FTUBE_SHARE_ORIGIN } from '../origins'
 import { embedCode, watchLink } from './links'
 
 /**
@@ -35,7 +36,7 @@ export const PlayerMenu = (
       showToast('Could not copy')
     }
   }
-  const link = (t?: number) => watchLink(location.origin, videoId, { list, t })
+  const link = (t?: number) => watchLink(FTUBE_SHARE_ORIGIN, videoId, { list, t })
   const copyEmbed = () => {
     const { width, height } = video.closest('[data-player-root]')!.getBoundingClientRect()
     void copy(embedCode({ origin: location.origin, videoId, title, width, height }), 'code')

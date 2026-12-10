@@ -73,18 +73,19 @@ test('puts Copy link and Copy at current time above share targets, plus Open on 
   await copyTimedBtn.click()
   await copyYoutubeBtn.click()
 
-  const origin = new URL(page.url()).origin
   const copied = await page.evaluate(() => (window as unknown as { __copiedShareUrls: string[] }).__copiedShareUrls)
   expect(copied).toEqual([
-    `${origin}/watch?v=dockvid0001&list=PLshare1`,
-    `${origin}/watch?v=dockvid0001&list=PLshare1&t=2`,
+    'https://youtube.fkn.app/watch?v=dockvid0001&list=PLshare1',
+    'https://youtube.fkn.app/watch?v=dockvid0001&list=PLshare1&t=2',
     'https://www.youtube.com/watch?v=dockvid0001&list=PLshare1',
   ])
 
-  // Opening the copied links resolves cleanly to Watch with or without t=
-  await page.goto(copied[1]!)
+  // Opening the copied link paths resolves cleanly to Watch with or without t=
+  const timedTarget = new URL(copied[1]!)
+  const baseTarget = new URL(copied[0]!)
+  await page.goto(`${timedTarget.pathname}${timedTarget.search}`)
   await expect(page).toHaveURL(/\/watch\?v=dockvid0001&list=PLshare1&t=2$/)
-  await page.goto(copied[0]!)
+  await page.goto(`${baseTarget.pathname}${baseTarget.search}`)
   await expect(page).toHaveURL(/\/watch\?v=dockvid0001&list=PLshare1$/)
 })
 
@@ -96,7 +97,6 @@ test('uses a consistent Copy link label even when playback starts at 0 seconds (
   await expect(dialog.getByRole('button', { name: 'Copy at current time', exact: true })).toHaveCount(0)
   await dialog.getByRole('button', { name: 'Copy link', exact: true }).click()
 
-  const origin = new URL(page.url()).origin
   const copied = await page.evaluate(() => (window as unknown as { __copiedShareUrls: string[] }).__copiedShareUrls)
-  expect(copied).toEqual([`${origin}/watch?v=dockvid0001&list=PLshare1`])
+  expect(copied).toEqual(['https://youtube.fkn.app/watch?v=dockvid0001&list=PLshare1'])
 })

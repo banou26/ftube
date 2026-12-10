@@ -14,6 +14,7 @@ import ShareDialog from '../components/share-dialog'
 import { Thumbnail } from '../components/thumbnail'
 import { useQuickShare } from '../components/use-quick-share'
 import { useSetting } from '../settings'
+import { FTUBE_SHARE_ORIGIN } from '../origins'
 import { isTypingTarget } from './controls'
 import { openOnClick, upNextHref } from './end-screen'
 import { getFullscreenElement } from './fullscreen'
@@ -240,8 +241,7 @@ const ActionPill = (
   const { rate, rating, presses, burst } = useRateVideo(details.videoId, details.likeStatus)
   const liked = details.likeStatus === 'LIKE'
   const disliked = details.likeStatus === 'DISLIKE'
-  const origin = typeof location !== 'undefined' ? location.origin : ''
-  const quickShare = useQuickShare(watchLink(origin, details.videoId, { list: details.list }))
+  const quickShare = useQuickShare(watchLink(FTUBE_SHARE_ORIGIN, details.videoId, { list: details.list }))
 
   return (
     <div className='fs-actions'>

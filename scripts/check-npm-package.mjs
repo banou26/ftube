@@ -163,8 +163,8 @@ export const packageProblems = (pkg, repo, tree) => {
   }
 
   const fkn = pkg.fkn ?? {}
-  if (fkn.url !== 'https://youtube.fkn.app/') {
-    problems.push(`fkn.url should be "https://youtube.fkn.app/", got ${JSON.stringify(fkn.url)}`)
+  if (fkn.url !== 'https://ftube.fkn.app/') {
+    problems.push(`fkn.url should be "https://ftube.fkn.app/", got ${JSON.stringify(fkn.url)}`)
   }
   const network = Array.isArray(fkn.network) ? fkn.network : []
   const wildcards = network

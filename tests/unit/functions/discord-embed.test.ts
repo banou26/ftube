@@ -477,4 +477,80 @@ describe('/oembed endpoint', () => {
     )
     expect(notFound.status).toBe(404)
   })
+
+  it('serves ftube.fkn.app equivalently for Discordbot, /__oembed, and cross-origin /oembed discovery', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const targetUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      if (targetUrl.startsWith('https://www.youtube.com/oembed')) {
+        return new Response(JSON.stringify({
+          title: 'Rick Astley & Friends',
+          author_name: 'Rick Astley',
+          author_url: 'https://www.youtube.com/@RickAstley',
+          thumbnail_url: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+          thumbnail_width: 480,
+          thumbnail_height: 360,
+        }), { status: 200 })
+      }
+      return new Response(WATCH_HTML, { status: 200 })
+    })
+
+    const next = vi.fn(async () => new Response('app'))
+    const botResp = await handleEmbedRequest(
+      new Request('https://ftube.fkn.app/watch?v=q4zQN5r-TZg', {
+        method: 'GET',
+        headers: { 'user-agent': 'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)' },
+      }),
+      next,
+      fetchMock,
+    )
+    expect(next).not.toHaveBeenCalled()
+    expect(botResp.status).toBe(200)
+    const botHtml = await botResp.text()
+    expect(botHtml).toContain('<meta property="og:url" content="https://ftube.fkn.app/watch?v=q4zQN5r-TZg">')
+    expect(botHtml).toContain('https://ftube.fkn.app/__oembed?')
+
+    const oembedSelf = await onRequest({
+      request: new Request('https://ftube.fkn.app/__oembed?title=Test&author_name=Muaxh03&author_url=https%3A%2F%2Fftube.fkn.app%2F%40muaxh03'),
+      next,
+    })
+    expect(await oembedSelf.json()).toEqual({
+      version: '1.0',
+      type: 'link',
+      provider_name: 'FTube',
+      provider_url: 'https://ftube.fkn.app/',
+      title: 'Test',
+      author_name: 'Muaxh03',
+      author_url: 'https://ftube.fkn.app/@muaxh03',
+    })
+
+    const fromPrimaryReadingPrimary = await handleEmbedRequest(
+      new Request('https://ftube.fkn.app/oembed?url=https%3A%2F%2Fftube.fkn.app%2Fwatch%3Fv%3DdQw4w9WgXcQ'),
+      next,
+      fetchMock,
+    )
+    expect(fromPrimaryReadingPrimary.status).toBe(200)
+    expect(await fromPrimaryReadingPrimary.json()).toMatchObject({
+      provider_name: 'FTube',
+      provider_url: 'https://ftube.fkn.app',
+      author_url: 'https://ftube.fkn.app/@RickAstley',
+    })
+
+    const fromPrimaryReadingShare = await handleEmbedRequest(
+      new Request('https://ftube.fkn.app/oembed?url=https%3A%2F%2Fyoutube.fkn.app%2Fwatch%3Fv%3DdQw4w9WgXcQ'),
+      next,
+      fetchMock,
+    )
+    expect(fromPrimaryReadingShare.status).toBe(200)
+
+    const fromShareReadingPrimary = await handleEmbedRequest(
+      new Request('https://youtube.fkn.app/oembed?url=https%3A%2F%2Fftube.fkn.app%2Fwatch%3Fv%3DdQw4w9WgXcQ'),
+      next,
+      fetchMock,
+    )
+    expect(fromShareReadingPrimary.status).toBe(200)
+    expect(await fromShareReadingPrimary.json()).toMatchObject({
+      provider_name: 'FTube',
+      provider_url: 'https://youtube.fkn.app',
+    })
+  })
 })

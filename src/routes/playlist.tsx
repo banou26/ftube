@@ -18,6 +18,7 @@ import { FeedSentinel, useInfiniteFeed } from '../components/use-infinite-feed'
 import { watchHrefFor } from '../components/video-card'
 import { VideoCardCompact, VideoCardCompactSkeleton } from '../components/video-card-compact'
 import { gql } from '../generated'
+import { FTUBE_SHARE_ORIGIN } from '../origins'
 import { signIn } from '../sign-in'
 import { PLAYLIST_UNAVAILABLE } from '../sources/types'
 import { showUndoableToast } from '../undo'
@@ -744,7 +745,7 @@ const PlaylistPage = () => {
       showToast('Could not copy the link')
       return
     }
-    void clipboard.writeText(`${location.origin}${playlistHrefFor(listId)}`).then(
+    void clipboard.writeText(`${FTUBE_SHARE_ORIGIN}${playlistHrefFor(listId)}`).then(
       () => showToast('Link copied to clipboard'),
       () => showToast('Could not copy the link'),
     )

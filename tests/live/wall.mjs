@@ -42,7 +42,7 @@ if (process.env.WAYLAND_DISPLAY || process.env.NIXOS_OZONE_WL || !process.env.DI
 }
 
 const VIDEO = flags.video ?? (CONTROL === 'detector' ? 'dQw4w9WgXcQ' : 'FAlMdord_Fg')
-const BASE = flags.base ?? 'https://youtube.fkn.app'
+const BASE = flags.base ?? 'https://ftube.fkn.app'
 const LABEL = flags.label ?? `${ARM}-${Date.now().toString(36)}`
 const PROFILE = flags.profile ? resolve(flags.profile) : null
 const STEP = flags.step === undefined ? null : parseStep(flags.step)

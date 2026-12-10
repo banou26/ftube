@@ -3,7 +3,7 @@
   "version": "0.0.80",
   "description": "Fast, private YouTube client running in your browser over FKN.",
   "license": "MIT",
-  "homepage": "https://youtube.fkn.app",
+  "homepage": "https://ftube.fkn.app",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/banou26/ftube.git"
@@ -18,7 +18,7 @@
   "fkn": {
     "app": "fkn:app:17w6qu6cmzioxe4rcja53gvopyfy4673ti3ljucedts57kumfzzoq",
     "signed": true,
-    "url": "https://youtube.fkn.app/",
+    "url": "https://ftube.fkn.app/",
     "network": [
       "*.youtube.com",
       "*.googlevideo.com",

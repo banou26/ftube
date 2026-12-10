@@ -50,7 +50,7 @@ describe("the player menu's embed code", () => {
       fit: 'cover',
     })
     expect(chromeless).not.toContain('title=')
-    expect(chromeless).toContain('src="https://youtube.fkn.app/embed/jNQXAC9IVRw?ui=0&amp;autoplay=1&amp;mute=1&amp;loop=1&amp;enablejsapi=1&amp;fit=cover"')
+    expect(chromeless).toContain('src="https://ftube.fkn.app/embed/jNQXAC9IVRw?ui=0&amp;autoplay=1&amp;mute=1&amp;loop=1&amp;enablejsapi=1&amp;fit=cover"')
   })
 })
 

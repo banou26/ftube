@@ -61,13 +61,13 @@ test('Share dialog supports clip range selection, live preview and state restore
   await expect.poll(() => page.evaluate(() => window.__shareClipHarness!.paused())).toBe(false)
 
   const linkInput = dialog.getByRole('textbox', { name: 'Share link' })
-  await expect(linkInput).toHaveValue(/\/watch\?v=share-clip-video&list=PLclip1$/)
+  await expect(linkInput).toHaveValue(/^https:\/\/youtube\.fkn\.app\/watch\?v=share-clip-video&list=PLclip1$/)
 
   // Default Share Link mode still exposes Start at checkbox and hides it when Clip mode is enabled.
   const startAt = dialog.getByRole('checkbox', { name: /^Start at / })
   await expect(startAt).toBeVisible()
   await startAt.check()
-  await expect(linkInput).toHaveValue(/\/watch\?v=share-clip-video&list=PLclip1&t=\d+$/)
+  await expect(linkInput).toHaveValue(/^https:\/\/youtube\.fkn\.app\/watch\?v=share-clip-video&list=PLclip1&t=\d+$/)
   await dialog.getByRole('button', { name: 'Clip', exact: true }).click()
   await expect(startAt).toHaveCount(0)
 
@@ -80,11 +80,11 @@ test('Share dialog supports clip range selection, live preview and state restore
   const endField = dialog.getByLabel('End timestamp')
   await endField.fill('0:04')
   await endField.press('Enter')
-  await expect(linkInput).toHaveValue(/\/watch\?v=share-clip-video&list=PLclip1&start=0&end=4$/)
+  await expect(linkInput).toHaveValue(/^https:\/\/youtube\.fkn\.app\/watch\?v=share-clip-video&list=PLclip1&start=0&end=4$/)
 
   await startField.fill('0:01')
   await startField.press('Enter')
-  await expect(linkInput).toHaveValue(/\/watch\?v=share-clip-video&list=PLclip1&start=1&end=4$/)
+  await expect(linkInput).toHaveValue(/^https:\/\/youtube\.fkn\.app\/watch\?v=share-clip-video&list=PLclip1&start=1&end=4$/)
   await expect(dialog.locator('.crop-summary')).toContainText('Clip: 0:01 - 0:04 (0:03)')
 
   // Pause watch playback cleanly at 2.0s before testing Preview -> Stop -> Preview -> Close restore cycles.
@@ -112,11 +112,11 @@ test('Share dialog supports clip range selection, live preview and state restore
 
   // Scrubbing then switching back to Link mode restores watch state and reverts URL to standard share link.
   await reopened.getByRole('button', { name: 'Increase start by 1 second' }).click()
-  await expect(reopened.getByRole('textbox', { name: 'Share link' })).toHaveValue(/&start=2&end=5$/)
+  await expect(reopened.getByRole('textbox', { name: 'Share link' })).toHaveValue(/^https:\/\/youtube\.fkn\.app\/watch\?.*&start=2&end=5$/)
   await reopened.getByRole('button', { name: 'Link', exact: true }).click()
   expect(await page.evaluate(() => window.__shareClipHarness!.paused())).toBe(true)
   expect(await page.evaluate(() => window.__shareClipHarness!.currentTime())).toBeCloseTo(2.0, 0)
-  await expect(reopened.getByRole('textbox', { name: 'Share link' })).toHaveValue(/\/watch\?v=share-clip-video&list=PLclip1$/)
+  await expect(reopened.getByRole('textbox', { name: 'Share link' })).toHaveValue(/^https:\/\/youtube\.fkn\.app\/watch\?v=share-clip-video&list=PLclip1$/)
 
   // Scrubbing then closing dialog restores playing state as well, and Embed from Clip mode includes start & end.
   await reopened.getByRole('button', { name: 'Clip', exact: true }).click()
@@ -153,7 +153,7 @@ test('does not expose clip range mode on live streams', async ({ page }) => {
     height: 360,
   })
   await expect(dialog.getByRole('button', { name: 'Clip', exact: true })).toHaveCount(0)
-  await expect(dialog.getByRole('textbox', { name: 'Share link' })).toHaveValue(/\/watch\?v=live-share-video$/)
+  await expect(dialog.getByRole('textbox', { name: 'Share link' })).toHaveValue(/^https:\/\/youtube\.fkn\.app\/watch\?v=live-share-video$/)
   await page.evaluate(() => window.__shareClipCleanup?.())
 })
 
@@ -204,7 +204,7 @@ test('Watch clip URL enters Clip playback mode, loops and constrains playback to
   await page.locator('.actions').getByRole('button', { name: 'Share', exact: true }).click()
   const shareDialog = page.getByRole('dialog', { name: 'Share' })
   await expect(shareDialog.getByRole('button', { name: 'Clip', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await expect(shareDialog.getByRole('textbox', { name: 'Share link' })).toHaveValue(/\/watch\?v=dockvid0001&start=12&end=15$/)
+  await expect(shareDialog.getByRole('textbox', { name: 'Share link' })).toHaveValue(/^https:\/\/youtube\.fkn\.app\/watch\?v=dockvid0001&start=12&end=15$/)
   await shareDialog.getByRole('button', { name: 'Close', exact: true }).click()
 
   // Snapshot exact <video> node before exiting Clip mode.

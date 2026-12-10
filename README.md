@@ -2,7 +2,7 @@
 
 Fast, private YouTube client running in your browser over FKN.
 
-Live app: [youtube.fkn.app](https://youtube.fkn.app)
+Live app: [ftube.fkn.app](https://ftube.fkn.app) (also available at [youtube.fkn.app](https://youtube.fkn.app))
 
 ## Features
 
@@ -42,4 +42,4 @@ Generates `public/icons/*`, `public/favicon.ico`, and the `store/*.webp` listing
 
 ## Privacy
 
-FTube runs entirely in your browser and stores settings, channel groups, history, and downloads locally (or encrypted in your FKN account when enabled). See the [privacy policy](https://youtube.fkn.app/privacy).
+FTube runs entirely in your browser and stores settings, channel groups, history, and downloads locally (or encrypted in your FKN account when enabled). See the [privacy policy](https://ftube.fkn.app/privacy).

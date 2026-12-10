@@ -224,7 +224,7 @@ test('supports Shift+click quick share by default and flips Share behavior when 
   await expect(shareBtn).toHaveAttribute('title', 'Link copied')
   await expect(page.getByText('Link copied to clipboard', { exact: true })).toBeVisible()
   await expect(page.getByRole('dialog', { name: 'Share' })).toHaveCount(0)
-  const expectedUrl = `${new URL(page.url()).origin}/watch?v=fs-harness-video`
+  const expectedUrl = 'https://youtube.fkn.app/watch?v=fs-harness-video'
   expect(await page.evaluate(() => (window as unknown as { __copiedTexts: string[] }).__copiedTexts)).toEqual([expectedUrl])
 
   // Default mode: normal click still opens the Share dialog

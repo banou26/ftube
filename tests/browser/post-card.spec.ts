@@ -1,10 +1,11 @@
 import type { Page } from '@playwright/test'
 
-import { expect, test } from './test'
+import { expect, hideFknNotice, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/post-card-harness.tsx'
 
 const mountVariant = async (page: Page, variant: 'single' | 'multi' | 'members' | 'text-only' | 'video' | 'shelf') => {
+  await hideFknNotice(page)
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await page.route('**/__yt_engine__/**', route => route.abort())
@@ -115,6 +116,18 @@ test('lays out text-only and video posts cleanly without duplicate video thumbna
 
 test('renders channel Home Posts shelf cards matching YouTube compact horizontal card layout (APP-1262)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
+  await page.addInitScript(() => {
+    const copied: string[] = []
+    Object.assign(window, { __copiedPostUrls: copied })
+    Object.defineProperty(Navigator.prototype, 'clipboard', {
+      configurable: true,
+      get: () => ({
+        writeText: async (text: string) => {
+          copied.push(text)
+        },
+      }),
+    })
+  })
   const host = await mountVariant(page, 'shelf')
 
   const cards = host.locator('article.post')
@@ -192,5 +205,10 @@ test('renders channel Home Posts shelf cards matching YouTube compact horizontal
   await card0.getByRole('button', { name: 'More actions', exact: true }).click()
   const menu = page.getByRole('menu', { name: 'Post actions' })
   await expect(menu.getByRole('menuitem', { name: 'View post' })).toHaveAttribute('href', '/post/post-shelf-text')
-  await expect(menu.getByRole('menuitem', { name: 'Copy link' })).toBeVisible()
+  const copyLinkItem = menu.getByRole('menuitem', { name: 'Copy link' })
+  await expect(copyLinkItem).toBeVisible()
+  await copyLinkItem.click()
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __copiedPostUrls: string[] }).__copiedPostUrls)).toEqual([
+    'https://youtube.fkn.app/post/post-shelf-text',
+  ])
 })

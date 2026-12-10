@@ -9,6 +9,7 @@ import { Link } from 'wouter'
 import { useDocumentTitle } from '../app'
 import { PartyAvatar } from '../components/party-avatar'
 import { endMessage, failMessage } from '../components/party-widget'
+import { shareOrigin } from '../origins'
 import { inviteFromHash, party, partyLink } from '../party'
 import { displayName, MAX_NAME_LENGTH } from '../party/protocol'
 import { useParty, usePartyPresence } from '../party/use-party'
@@ -241,7 +242,7 @@ const PartyPage = () => {
     }
   }, [state, presence])
 
-  const link = active ? partyLink(window.location.origin, state.invite) : ''
+  const link = active ? partyLink(shareOrigin(window.location.origin, { preserveLocal: true }), state.invite) : ''
 
   const copy = async () => {
     if (!link) return

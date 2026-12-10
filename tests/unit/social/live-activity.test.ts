@@ -11,6 +11,7 @@ import {
   FTUBE_DISCORD_APPLICATION_ID,
   LIVE_ACTIVITY_HEARTBEAT_MS,
   LIVE_ACTIVITY_TTL_MS,
+  liveActivityLinkOrigin,
   PAUSED_ACTIVITY_TTL_MS,
   safeHttpsUrl,
   sanitizeLiveLine,
@@ -98,8 +99,9 @@ describe('live activity sanitization and payload building', () => {
     expect(safeHttpsUrl(`https://youtube.fkn.app/${'a'.repeat(500)}`, 256)).toBeUndefined()
   })
 
-  it('enforces linkFits expectations for canonical, sandbox, localhost, and preview HTTPS origins', () => {
+  it('enforces linkFits expectations for ftube.fkn.app, youtube.fkn.app, sandbox, localhost, and preview HTTPS origins', () => {
     expect(canAttachCanonicalLink(undefined)).toBe(true)
+    expect(canAttachCanonicalLink('https://ftube.fkn.app')).toBe(true)
     expect(canAttachCanonicalLink('https://youtube.fkn.app')).toBe(true)
     expect(canAttachCanonicalLink('https://app.sdbx.app')).toBe(true)
     expect(canAttachCanonicalLink('https://staging.fkn.app')).toBe(false)
@@ -107,6 +109,36 @@ describe('live activity sanitization and payload building', () => {
     expect(canAttachCanonicalLink('http://localhost:4561')).toBe(true)
     expect(canAttachCanonicalLink('http://ftube.sdbx.localhost:4561')).toBe(true)
     expect(canAttachCanonicalLink('https://preview-123.pages.dev')).toBe(false)
+
+    expect(liveActivityLinkOrigin(undefined)).toBe('https://youtube.fkn.app')
+    expect(liveActivityLinkOrigin('https://ftube.fkn.app')).toBe('https://ftube.fkn.app')
+    expect(liveActivityLinkOrigin('https://youtube.fkn.app')).toBe('https://youtube.fkn.app')
+    expect(liveActivityLinkOrigin('https://app.sdbx.app')).toBe('https://youtube.fkn.app')
+    expect(liveActivityLinkOrigin('http://ftube.sdbx.localhost:4561')).toBe('https://youtube.fkn.app')
+    expect(liveActivityLinkOrigin('http://localhost:4561')).toBe('https://youtube.fkn.app')
+    expect(liveActivityLinkOrigin('https://preview-123.pages.dev')).toBeUndefined()
+  })
+
+  it('keeps Discord clickable URLs on youtube.fkn.app while aligning Social link on ftube.fkn.app', () => {
+    const now = 1_700_000_050_000
+    const payload = buildWatchLiveActivity({
+      videoId: 'dQw4w9WgXcQ',
+      title: 'Primary Origin Watch',
+      channelName: 'Rick Astley',
+      channelId: 'UCuAXFkgsw1L7xaCfnd5JJOw',
+      channelAvatar: 'https://yt3.ggpht.com/avatar=s88',
+      currentTime: 10,
+      duration: 212,
+    }, now, 'https://ftube.fkn.app')
+
+    expect(payload).toMatchObject({
+      detailsUrl: 'https://youtube.fkn.app/watch?v=dQw4w9WgXcQ',
+      stateUrl: 'https://youtube.fkn.app/channel/UCuAXFkgsw1L7xaCfnd5JJOw',
+      imageUrl: 'https://youtube.fkn.app/watch?v=dQw4w9WgXcQ',
+      smallImageUrl: 'https://youtube.fkn.app/channel/UCuAXFkgsw1L7xaCfnd5JJOw',
+      link: 'https://ftube.fkn.app/watch?v=dQw4w9WgXcQ',
+      buttons: [{ label: 'Watch on FTube', url: 'https://youtube.fkn.app/watch?v=dQw4w9WgXcQ' }],
+    })
   })
 
   it('builds a full Discord Rich Presence VOD payload with channel URL, avatar, thumbnail fallback, and progress timestamps', () => {

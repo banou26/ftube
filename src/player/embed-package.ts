@@ -4,6 +4,7 @@ import type { BuildEmbedUrlOptions } from './embed-params'
 
 import { useEffect, useState } from 'preact/hooks'
 
+import { FTUBE_PRIMARY_ORIGIN } from '../origins'
 import { buildEmbedUrl, formatYoutubeQualityLabel, isEmbedPath } from './embed-params'
 
 /** Protocol tag negotiated over `@fkn/lib/packages` when mounting FTube as an embedded player. */
@@ -124,7 +125,7 @@ export const isMountedPackageBoot = (
 
 /** Converts typed embed options into the internal `/embed/...` route pathname and query string. */
 export const embedRouteFromOptions = (options: FtubeEmbedOpenOptions): { pathname: string, search: string } => {
-  const built = buildEmbedUrl('https://youtube.fkn.app', {
+  const built = buildEmbedUrl(FTUBE_PRIMARY_ORIGIN, {
     ...options,
     enableJsApi: options.enableJsApi ?? false,
   })

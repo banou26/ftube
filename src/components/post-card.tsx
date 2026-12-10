@@ -9,6 +9,7 @@ import { useMutation } from 'urql'
 import { Link } from 'wouter'
 
 import { gql } from '../generated'
+import { FTUBE_SHARE_ORIGIN } from '../origins'
 import { copyShareLink } from '../player/quick-share'
 import { useSession } from '../session'
 import { signIn } from '../sign-in'
@@ -753,7 +754,7 @@ export const PostCard = (
 
   const sharePost = async () => {
     const seq = shareSeqRef.current
-    const url = new URL(`/post/${post.id}`, window.location.origin).href
+    const url = new URL(`/post/${post.id}`, FTUBE_SHARE_ORIGIN).href
     const ok = await copyShareLink(url, shareRef.current)
     if (!mountedRef.current || shareSeqRef.current !== seq) return
     if (ok) {

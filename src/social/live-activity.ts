@@ -2,6 +2,7 @@ import type { LiveActivity, LiveActivityAnswer, LiveActivityState, PublishingRef
 import type { LiveActivitySocialClient } from './live-activity-bridge'
 import type { LiveActivitySettings } from './live-activity-settings'
 
+import { FTUBE_PRIMARY_ORIGIN, FTUBE_SHARE_ORIGIN, isSandboxHostname } from '../origins'
 import { getSettings, subscribeSettings } from '../settings'
 import { loadLiveActivitySocial } from './live-activity-bridge'
 import { DEFAULT_LIVE_ACTIVITY_SETTINGS, sameLiveActivitySettings } from './live-activity-settings'
@@ -10,7 +11,7 @@ import { DEFAULT_LIVE_ACTIVITY_SETTINGS, sameLiveActivitySettings } from './live
 export const FTUBE_DISCORD_APPLICATION_ID = '1580328900880367688'
 
 /** Canonical FTube origin used in clickable Discord Rich Presence links and asset metadata. */
-export const FTUBE_CANONICAL_ORIGIN = 'https://youtube.fkn.app'
+export const FTUBE_CANONICAL_ORIGIN = FTUBE_SHARE_ORIGIN
 
 /** TTL passed to `@banou/social` so stale presences expire automatically if a tab crashes. */
 export const LIVE_ACTIVITY_TTL_MS = 90_000
@@ -101,19 +102,29 @@ export const safeHttpsUrl = (raw: string | null | undefined, maxLength = MAX_LIV
 }
 
 /**
- * Whether `https://youtube.fkn.app` canonical `link` values pass Social's origin check from `runtimeOrigin`.
- * Only canonical `youtube.fkn.app`, sandbox `*.sdbx.app` apps, and non-HTTPS local origins attach `link`.
+ * Resolves the origin used for Social `LiveActivity.link` so `https:` first-party origins (`ftube.fkn.app`
+ * and `youtube.fkn.app`) match their runtime origin per Social's `linkFits` check, while sandbox `*.sdbx.app`
+ * and non-HTTPS local origins attach `https://youtube.fkn.app`.
  */
-export const canAttachCanonicalLink = (runtimeOrigin: string | undefined): boolean => {
-  if (!runtimeOrigin || runtimeOrigin === FTUBE_CANONICAL_ORIGIN) return true
+export const liveActivityLinkOrigin = (runtimeOrigin: string | undefined): string | undefined => {
+  if (!runtimeOrigin) return FTUBE_SHARE_ORIGIN
   try {
     const parsed = new URL(runtimeOrigin)
-    if (parsed.protocol !== 'https:') return true
-    return parsed.hostname.toLowerCase().endsWith('.sdbx.app')
+    if (parsed.protocol !== 'https:' || isSandboxHostname(parsed.hostname)) return FTUBE_SHARE_ORIGIN
+    if (parsed.origin === FTUBE_SHARE_ORIGIN) return FTUBE_SHARE_ORIGIN
+    if (parsed.origin === FTUBE_PRIMARY_ORIGIN) return FTUBE_PRIMARY_ORIGIN
+    return undefined
   } catch {
-    return false
+    return undefined
   }
 }
+
+/**
+ * Whether `LiveActivity.link` passes Social's origin check from `runtimeOrigin`: first-party
+ * `ftube.fkn.app` and `youtube.fkn.app`, sandbox `*.sdbx.app` apps, and non-HTTPS local origins attach `link`.
+ */
+export const canAttachCanonicalLink = (runtimeOrigin: string | undefined): boolean =>
+  liveActivityLinkOrigin(runtimeOrigin) !== undefined
 
 /** Static metadata describing the currently playing video or Short. */
 export type WatchLiveActivityMetadata = {
@@ -206,9 +217,8 @@ export const buildWatchLiveActivity = (
     }
   }
 
-  const link = options.showButtons && canAttachCanonicalLink(runtimeOrigin) && watchUrl.length <= MAX_LIVE_LINK
-    ? watchUrl
-    : undefined
+  const linkOrigin = options.showButtons ? liveActivityLinkOrigin(runtimeOrigin) : undefined
+  const link = linkOrigin ? safeHttpsUrl(`${linkOrigin}${path}`, MAX_LIVE_LINK) : undefined
   const statusDisplay = options.statusDisplay === 'state' && !channelNameLine ? 'details' : options.statusDisplay
 
   return {

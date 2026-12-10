@@ -21,14 +21,16 @@ describe('isEmbedPath and embedOrigin', () => {
     expect(isEmbedPath('/embedded')).toBe(false)
   })
 
-  it('escapes .sdbx.app sandbox origins back to youtube.fkn.app and preserves normal origins', () => {
+  it('escapes .sdbx.app and .sdbx.localhost sandbox origins back to ftube.fkn.app and preserves normal origins', () => {
+    expect(embedOrigin('https://ftube.fkn.app')).toBe('https://ftube.fkn.app')
     expect(embedOrigin('https://youtube.fkn.app')).toBe('https://youtube.fkn.app')
     expect(embedOrigin('http://localhost:4173')).toBe('http://localhost:4173')
-    expect(embedOrigin('https://sdbx.app')).toBe('https://youtube.fkn.app')
-    expect(embedOrigin('https://0xabc123.sdbx.app')).toBe('https://youtube.fkn.app')
-    expect(embedOrigin('https://sub.domain.SDBX.APP')).toBe('https://youtube.fkn.app')
-    expect(embedOrigin('null')).toBe('https://youtube.fkn.app')
-    expect(embedOrigin('javascript:alert(1)')).toBe('https://youtube.fkn.app')
+    expect(embedOrigin('https://sdbx.app')).toBe('https://ftube.fkn.app')
+    expect(embedOrigin('https://0xabc123.sdbx.app')).toBe('https://ftube.fkn.app')
+    expect(embedOrigin('https://sub.domain.SDBX.APP')).toBe('https://ftube.fkn.app')
+    expect(embedOrigin('http://ftube.sdbx.localhost:4561')).toBe('https://ftube.fkn.app')
+    expect(embedOrigin('null')).toBe('https://ftube.fkn.app')
+    expect(embedOrigin('javascript:alert(1)')).toBe('https://ftube.fkn.app')
     expect(clampEmbedPlaybackRate(0.1)).toBe(0.25)
     expect(clampEmbedPlaybackRate(10)).toBe(4)
   })
@@ -127,6 +129,8 @@ describe('parseEmbedRoute', () => {
 
 describe('buildEmbedUrl and quality helpers', () => {
   it('builds minimal clean URLs and omits defaults', () => {
+    expect(buildEmbedUrl('https://ftube.fkn.app', { videoId: 'dQw4w9WgXcQ' }))
+      .toBe('https://ftube.fkn.app/embed/dQw4w9WgXcQ')
     expect(buildEmbedUrl('https://youtube.fkn.app', { videoId: 'dQw4w9WgXcQ' }))
       .toBe('https://youtube.fkn.app/embed/dQw4w9WgXcQ')
 
@@ -142,7 +146,7 @@ describe('buildEmbedUrl and quality helpers', () => {
       start: 0.5,
       end: 10,
     })).toBe(
-      'https://youtube.fkn.app/embed/dQw4w9WgXcQ?ui=0&autoplay=1&mute=1&loop=1&playlist=dQw4w9WgXcQ&start=0.5&end=10&enablejsapi=1&fit=cover',
+      'https://ftube.fkn.app/embed/dQw4w9WgXcQ?ui=0&autoplay=1&mute=1&loop=1&playlist=dQw4w9WgXcQ&start=0.5&end=10&enablejsapi=1&fit=cover',
     )
 
     expect(buildEmbedUrl('http://localhost:4173', { list: 'PL99', index: 2 }))

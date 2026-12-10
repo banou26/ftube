@@ -42,6 +42,7 @@ import { VideoCard, VideoCardSkeleton } from '../components/video-card'
 import { VideoCardCompact, VideoCardCompactSkeleton } from '../components/video-card-compact'
 import { watchPanel } from '../components/watch-panel'
 import { gql } from '../generated'
+import { FTUBE_SHARE_ORIGIN } from '../origins'
 import { registerWatchAmbientStage, useFullPageAmbientActive } from '../player/ambient-glow'
 import { cardParamsIn } from '../player/card-params'
 import { parseClipParams, sameClipRange, setClipParams } from '../player/clips'
@@ -1120,8 +1121,7 @@ const WatchPage = () => {
     listId === undefined || watch?.playlist?.id !== listId ? undefined : watch.playlist
 
   const [sharing, setSharing] = useState(false)
-  const origin = typeof location !== 'undefined' ? location.origin : ''
-  const quickShare = useQuickShare(watchLink(origin, videoId, { list: listId }))
+  const quickShare = useQuickShare(watchLink(FTUBE_SHARE_ORIGIN, videoId, { list: listId }))
   const [saving, setSaving] = useState(false)
   const [grouping, setGrouping] = useState(false)
   const [hyping, setHyping] = useState(false)

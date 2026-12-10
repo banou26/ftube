@@ -12,6 +12,7 @@ import { Link } from 'wouter'
 // reuses save-menu.tsx's documents rather than a second gql() copy: two operations cannot share a name
 import { gql } from '../generated'
 import { AddToPlaylistDocument, SavePlaylistsDocument } from '../generated/graphql'
+import { FTUBE_SHARE_ORIGIN } from '../origins'
 import { openDownloadDialog } from '../downloads/store'
 import { normalizeDescriptionText, useVideoDescription } from '../feeds/descriptions'
 import { cardState } from '../player/card-params'
@@ -196,7 +197,7 @@ const CardMenuPanel = (
 
   const onShare = () => {
     // deliberately without the playlist context: a shared link opens the video, not a queue
-    const url = short ? shortsLink(location.origin, videoId) : `${location.origin}${watchHrefFor(videoId)}`
+    const url = short ? shortsLink(FTUBE_SHARE_ORIGIN, videoId) : `${FTUBE_SHARE_ORIGIN}${watchHrefFor(videoId)}`
     const clipboard = navigator.clipboard
     if (!clipboard) {
       showToast('Could not copy the link')

@@ -19,6 +19,7 @@ test('Settings links the privacy page, which lists every server the browser reac
   await expect(main.locator('li', { hasText: 'The channel you picked.' })).toContainText('when you pick the account\'s own channel')
   await expect(main).not.toContainText('switch accounts')
   await expect(main).toContainText(`FKN's own servers (${FKN_DOMAINS.join(' and ')})`)
+  await expect(main).toContainText('loads FTube itself from ftube.fkn.app or youtube.fkn.app')
   await expect(main).toContainText('signing out in FTube signs all of them out of YouTube and Google on this device')
   // tests/unit/frame/lanes.test.ts: captions go direct whatever the session
   await expect(main).toContainText('Signed in, every request to youtube.com except caption files goes from a page FKN runs')

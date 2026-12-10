@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { RateGlyph, useRateVideo } from '../components/rate-video'
 import { useQuickShare } from '../components/use-quick-share'
 import { captionControlCopy } from '../frame/captions'
+import { FTUBE_SHARE_ORIGIN } from '../origins'
 import { useSetting } from '../settings'
 import { clock } from './controls'
 import { shortsLink } from './links'
@@ -458,8 +459,7 @@ let shareCode: Promise<ShareModule> | undefined
 const ShortActions = ({ inDocumentPip, revealed }: { inDocumentPip: boolean, revealed: boolean }) => {
   const details = useFrame()?.details
   const { rate, rating, presses, burst } = useRateVideo(details?.videoId ?? '', details?.likeStatus)
-  const origin = typeof location !== 'undefined' ? location.origin : ''
-  const quickShare = useQuickShare(details ? shortsLink(origin, details.videoId) : '')
+  const quickShare = useQuickShare(details ? shortsLink(FTUBE_SHARE_ORIGIN, details.videoId) : '')
   const [sheet, setSheet] = useState<{ Sheet: ShareModule['ShareDialog'], body: HTMLElement }>()
   // set at the button's own pointerdown, which runs before the dock's handler reveals the controls for that touch
   const touchPress = useRef({ hidden: false, at: 0 })

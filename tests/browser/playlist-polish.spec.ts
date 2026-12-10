@@ -89,7 +89,7 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(shareButton).toBeVisible()
     await shareButton.click()
     await expect.poll(() => page.evaluate(() => (window as unknown as { __copiedLinks: string[] }).__copiedLinks)).toEqual([
-      `${new URL(page.url()).origin}${PLAYLIST_PATH}`,
+      `https://youtube.fkn.app${PLAYLIST_PATH}`,
     ])
     await expect(page.getByText('Link copied to clipboard')).toBeVisible()
 
