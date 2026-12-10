@@ -54,14 +54,14 @@ test('simple repeat toggles seamlessly, restarts on end, and restarts an already
   const { player, video } = await setupWatch(page)
   await player.hover()
 
-  const repeatButton = player.getByRole('button', { name: 'Repeat video', exact: true })
+  const repeatButton = player.getByRole('button', { name: 'Repeat', exact: true })
   await expect(repeatButton).toBeVisible()
   await expect(repeatButton).toHaveAttribute('aria-pressed', 'false')
 
   // One click enables simple repeat with native loop enabled
   await repeatButton.click()
-  const activeButton = player.getByRole('button', { name: 'Repeat is on (click to turn off)', exact: true })
-  await expect(activeButton).toHaveAttribute('aria-pressed', 'true')
+  await expect(repeatButton).toHaveAttribute('aria-pressed', 'true')
+  await expect(repeatButton).toHaveAttribute('title', 'Repeat: On')
   await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).loop)).toBe(true)
 
   // Ending playback restarts from 0:00 and stays playing
@@ -73,8 +73,9 @@ test('simple repeat toggles seamlessly, restarts on end, and restarts an already
   await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
 
   // Clicking again turns repeat off and stops restarting when ended
-  await activeButton.click()
-  await expect(player.getByRole('button', { name: 'Repeat video', exact: true })).toHaveAttribute('aria-pressed', 'false')
+  await repeatButton.click()
+  await expect(repeatButton).toHaveAttribute('aria-pressed', 'false')
+  await expect(repeatButton).toHaveAttribute('title', 'Repeat')
   await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).loop)).toBe(false)
 
   await triggerVideoEnd(page)
@@ -82,7 +83,7 @@ test('simple repeat toggles seamlessly, restarts on end, and restarts an already
   await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeCloseTo(180, 1)
 
   // Turning repeat on while already ended restarts playback right away
-  await player.getByRole('button', { name: 'Repeat video', exact: true }).click()
+  await repeatButton.click()
   await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
   await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeLessThan(5)
 })
@@ -93,10 +94,10 @@ test('custom repeat validates timestamps, marks the seek bar, restarts from the 
 
   const optionsBtn = player.getByRole('button', { name: 'Repeat options', exact: true })
   await optionsBtn.click()
-  const menu = player.getByRole('menu', { name: 'Repeat', exact: true })
+  const menu = player.getByRole('dialog', { name: 'Repeat', exact: true })
   await expect(menu).toBeVisible()
 
-  const input = menu.getByRole('textbox', { name: 'Repeat start timestamp', exact: true })
+  const input = menu.getByRole('textbox', { name: 'Start at', exact: true })
   const submit = menu.getByRole('button', { name: 'Set custom repeat start', exact: true })
 
   // Invalid format and timestamps at/past duration show an alert error without closing
@@ -137,7 +138,7 @@ test('custom repeat validates timestamps, marks the seek bar, restarts from the 
     ;(el as HTMLVideoElement).currentTime = 62
   })
   await optionsBtn.click()
-  await player.getByRole('menu', { name: 'Repeat', exact: true }).getByRole('menuitem', { name: /^Repeat from current/ }).click()
+  await player.getByRole('dialog', { name: 'Repeat', exact: true }).getByRole('menuitem', { name: /^Repeat from current/ }).click()
   await expect(player.locator('[data-repeat-chip]')).toHaveText('1:02')
 
   await triggerVideoEnd(page)
@@ -179,7 +180,9 @@ test('customization settings govern primary Repeat click behavior, marker visibi
   })
 
   // One click immediately starts repeating from the current timestamp with marker suppressed per setting
-  await player.getByRole('button', { name: 'Repeat from current time', exact: true }).click()
+  const primaryBtn = player.getByRole('button', { name: 'Repeat', exact: true })
+  await expect(primaryBtn).toHaveAttribute('title', 'Repeat from current time')
+  await primaryBtn.click()
   await expect(player.locator('[data-repeat-chip]')).toHaveText('0:35')
   await expect(player.locator('[data-repeat-start-marker]')).toHaveCount(0)
 
@@ -187,7 +190,7 @@ test('customization settings govern primary Repeat click behavior, marker visibi
   await player.getByRole('button', { name: 'Settings', exact: true }).click()
   const settingsMenu = player.getByRole('menu', { name: 'Player settings', exact: true })
   await settingsMenu.getByRole('menuitem', { name: /^Repeat/ }).click()
-  const repeatSubmenu = player.getByRole('menu', { name: 'Repeat', exact: true })
+  const repeatSubmenu = player.getByRole('dialog', { name: 'Repeat', exact: true })
   await expect(repeatSubmenu).toBeVisible()
   await repeatSubmenu.getByRole('menuitem', { name: 'Off', exact: true }).click()
   await expect(player.locator('[data-repeat-chip]')).toHaveCount(0)
@@ -206,7 +209,7 @@ test('customization settings govern primary Repeat click behavior, marker visibi
   await player.hover()
   await expect(player.locator('[data-repeat-customize]')).toHaveCount(0)
   await player.getByRole('button', { name: 'Repeat options', exact: true }).click()
-  await expect(player.getByRole('menu', { name: 'Repeat', exact: true })).toBeVisible()
+  await expect(player.getByRole('dialog', { name: 'Repeat', exact: true })).toBeVisible()
 })
 
 test('mobile bar hides inactive Repeat to avoid overlap and exposes Repeat in Settings bottom sheet', async ({ page }) => {
@@ -238,9 +241,9 @@ test('mobile bar hides inactive Repeat to avoid overlap and exposes Repeat in Se
   await expect(settingsSheet).toBeVisible()
   await settingsSheet.getByRole('menuitem', { name: /^Repeat/ }).click()
 
-  const repeatSheet = page.getByRole('menu', { name: 'Repeat', exact: true })
+  const repeatSheet = page.getByRole('dialog', { name: 'Repeat', exact: true })
   await expect(repeatSheet).toBeVisible()
-  const input = repeatSheet.getByRole('textbox', { name: 'Repeat start timestamp', exact: true })
+  const input = repeatSheet.getByRole('textbox', { name: 'Start at', exact: true })
   await input.fill('0:20')
   await repeatSheet.getByRole('button', { name: 'Set custom repeat start', exact: true }).click()
 
@@ -341,8 +344,8 @@ test('player bar keeps non-empty labels and fits across 1280, 728, 640, 620, 412
   await expect.poll(() => player.evaluate(root => Math.round(root.getBoundingClientRect().width))).toBe(1280)
   await player.hover()
   await player.getByRole('button', { name: 'Repeat options', exact: true }).click()
-  const menu = player.getByRole('menu', { name: 'Repeat', exact: true })
-  await menu.getByRole('textbox', { name: 'Repeat start timestamp', exact: true }).fill('1:05')
+  const menu = player.getByRole('dialog', { name: 'Repeat', exact: true })
+  await menu.getByRole('textbox', { name: 'Start at', exact: true }).fill('1:05')
   await menu.getByRole('button', { name: 'Set custom repeat start', exact: true }).click()
   await expect(player.locator('[data-repeat-chip]')).toHaveText('1:05')
 
@@ -364,4 +367,85 @@ test('player bar keeps non-empty labels and fits across 1280, 728, 640, 620, 412
       emptyLabels: 0,
     })
   }
+})
+
+test('custom repeat loops seamlessly before ended without flicker or clearing Social Rich Presence', async ({ page }) => {
+  await page.route('**/src/social/live-activity-bridge.ts*', route => route.fulfill({
+    status: 200,
+    contentType: 'application/javascript',
+    body: `
+      const record = (method, payload) => {
+        window.__mockSocialCalls = window.__mockSocialCalls || []
+        window.__mockSocialCalls.push(payload === undefined ? { method } : { method, payload })
+      }
+      export const loadLiveActivitySocial = async () => ({
+        liveActivity: async () => ({ state: 'allowed' }),
+        allowLiveActivity: async () => ({ state: 'allowed' }),
+        setActivity: async (activity) => { record('setActivity', activity); return { ok: true } },
+        clearActivity: async () => { record('clearActivity'); return { ok: true } },
+        stopLiveActivity: async () => ({ state: 'off' }),
+      })
+    `,
+  }))
+
+  const { player, video } = await setupWatch(page, { shareLiveActivity: true })
+  await expect.poll(async () => page.evaluate(() =>
+    ((window as unknown as { __mockSocialCalls?: { method: string }[] }).__mockSocialCalls ?? [])
+      .filter(c => c.method === 'setActivity').length,
+  ), { timeout: 15_000 }).toBeGreaterThan(0)
+
+  await player.hover()
+  await player.getByRole('button', { name: 'Repeat options', exact: true }).click()
+  const dialog = player.getByRole('dialog', { name: 'Repeat', exact: true })
+  await dialog.getByRole('textbox', { name: 'Start at', exact: true }).fill('0:45')
+  await dialog.getByRole('button', { name: 'Set custom repeat start', exact: true }).click()
+
+  // Advance close to EOF so natural playback crosses the preempt threshold without firing ended.
+  const setsBeforeLoop = await page.evaluate(() =>
+    ((window as unknown as { __mockSocialCalls?: { method: string }[] }).__mockSocialCalls ?? [])
+      .filter(c => c.method === 'setActivity').length,
+  )
+  await video.evaluate((el) => {
+    ;(el as HTMLVideoElement).currentTime = 179.6
+  })
+
+  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime), { timeout: 15_000 }).toBeLessThan(50)
+  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime), { timeout: 15_000 }).toBeGreaterThanOrEqual(45)
+
+  const afterMetrics = await page.evaluate(() => {
+    const v = document.querySelector('video') as HTMLVideoElement | null
+    const calls = (window as unknown as { __mockSocialCalls?: { method: string }[] }).__mockSocialCalls ?? []
+    return {
+      paused: v?.paused ?? true,
+      ended: v?.ended ?? true,
+      sets: calls.filter(c => c.method === 'setActivity').length,
+      clears: calls.filter(c => c.method === 'clearActivity').length,
+    }
+  })
+  expect(afterMetrics.paused).toBe(false)
+  expect(afterMetrics.ended).toBe(false)
+  expect(afterMetrics.sets).toBeGreaterThan(setsBeforeLoop)
+  expect(afterMetrics.clears).toBe(0)
+})
+
+test('desktop miniplayer still exposes Repeat in the gear menu while the compact bar hides it', async ({ page }) => {
+  const { player } = await setupWatch(page, undefined, { width: 1280, height: 800 })
+  await player.hover()
+  await player.getByRole('button', { name: 'Miniplayer', exact: true }).click()
+
+  const mini = page.getByRole('complementary', { name: 'Miniplayer', exact: true })
+  await expect(mini).toBeVisible({ timeout: 30_000 })
+  await expect(mini.locator('[data-control-id="repeat"]')).toBeHidden()
+
+  await mini.hover()
+  await mini.getByRole('button', { name: 'Settings', exact: true }).click()
+  const settingsMenu = page.getByRole('menu', { name: 'Player settings', exact: true })
+  await settingsMenu.getByRole('menuitem', { name: /^Repeat/ }).click()
+
+  const repeatDialog = page.getByRole('dialog', { name: 'Repeat', exact: true })
+  await expect(repeatDialog).toBeVisible()
+  await repeatDialog.getByRole('textbox', { name: 'Start at', exact: true }).fill('0:25')
+  await repeatDialog.getByRole('button', { name: 'Set custom repeat start', exact: true }).click()
+
+  await expect(mini.locator('[data-control-id="repeat"]')).toBeVisible()
 })

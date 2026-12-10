@@ -10,6 +10,7 @@ import {
   repeatRestartTarget,
   repeatStateForStart,
   repeatSummaryLabel,
+  shouldPreemptCustomRepeatEnd,
 } from '../../../src/player/repeat'
 
 describe('player repeat helpers', () => {
@@ -67,18 +68,29 @@ describe('player repeat helpers', () => {
     expect(nextRepeatOnPrimaryClick({ mode: 'custom', startAt: 10 }, 'menu', 12, 120)).toBe('open-menu')
   })
 
-  it('formats menu summary labels and accurate primary button tooltips', () => {
+  it('preempts custom repeat near EOF without intercepting simple mode, mid-video, or invalid bounds', () => {
+    expect(shouldPreemptCustomRepeatEnd(179.5, 180, 45)).toBe(false)
+    expect(shouldPreemptCustomRepeatEnd(179.75, 180, 45)).toBe(true)
+    expect(shouldPreemptCustomRepeatEnd(179.9, 180, 179.5)).toBe(true)
+    expect(shouldPreemptCustomRepeatEnd(179.5, 180, 179.5)).toBe(false)
+    expect(shouldPreemptCustomRepeatEnd(0.76, 0.8, 0.6)).toBe(true)
+    expect(shouldPreemptCustomRepeatEnd(179.9, 180, 0)).toBe(false)
+    expect(shouldPreemptCustomRepeatEnd(Number.NaN, 180, 45)).toBe(false)
+    expect(shouldPreemptCustomRepeatEnd(179.9, 0, 45)).toBe(false)
+  })
+
+  it('formats menu summary labels and concise primary button tooltips', () => {
     expect(repeatSummaryLabel({ mode: 'off' })).toBe('Off')
     expect(repeatSummaryLabel({ mode: 'simple' })).toBe('On')
     expect(repeatSummaryLabel({ mode: 'custom', startAt: 75 })).toBe('1:15')
 
-    expect(repeatButtonTitle({ mode: 'off' }, 'toggle')).toBe('Repeat video')
+    expect(repeatButtonTitle({ mode: 'off' }, 'toggle')).toBe('Repeat')
     expect(repeatButtonTitle({ mode: 'off' }, 'custom-current')).toBe('Repeat from current time')
-    expect(repeatButtonTitle({ mode: 'simple' }, 'toggle')).toBe('Repeat is on (click to turn off)')
-    expect(repeatButtonTitle({ mode: 'custom', startAt: 75 }, 'toggle')).toBe('Repeating from 1:15 (click to turn off)')
+    expect(repeatButtonTitle({ mode: 'simple' }, 'toggle')).toBe('Repeat: On')
+    expect(repeatButtonTitle({ mode: 'custom', startAt: 75 }, 'toggle')).toBe('Repeat from 1:15')
 
     expect(repeatButtonTitle({ mode: 'off' }, 'menu')).toBe('Repeat options')
-    expect(repeatButtonTitle({ mode: 'simple' }, 'menu')).toBe('Repeat is on (click for repeat options)')
-    expect(repeatButtonTitle({ mode: 'custom', startAt: 75 }, 'menu')).toBe('Repeating from 1:15 (click for repeat options)')
+    expect(repeatButtonTitle({ mode: 'simple' }, 'menu')).toBe('Repeat: On')
+    expect(repeatButtonTitle({ mode: 'custom', startAt: 75 }, 'menu')).toBe('Repeat from 1:15')
   })
 })

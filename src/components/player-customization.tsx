@@ -888,6 +888,12 @@ const style = css`
       padding-left: 5rem;
     }
   }
+
+  @media (prefers-reduced-motion: reduce) {
+    .repeat-choice {
+      transition: none;
+    }
+  }
 `
 
 type DragList = 'bar' | 'menu'
@@ -1528,7 +1534,6 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
           <div className='repeat-row' data-setting-target='repeat-bar-action'>
             <div className='seek-color-info'>
               <span className='seek-color-label'>Repeat button click behavior</span>
-              <p className='section-hint'>Choose what happens when clicking the Repeat button while inactive.</p>
             </div>
             <div className='repeat-choices' role='group' aria-label='Repeat button click behavior'>
               {REPEAT_BAR_ACTION_OPTIONS.map(option => (

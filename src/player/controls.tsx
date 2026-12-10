@@ -129,6 +129,12 @@ const repeatPanelCss = css`
       height: 4.4rem;
     }
   }
+
+  @media (prefers-reduced-motion: reduce) {
+    .repeat-submit {
+      transition: none;
+    }
+  }
 `
 
 const EMPTY_HEATMAP: readonly HeatMarker[] = []
@@ -429,6 +435,7 @@ const style = css`
     .heatmap,
     .part,
     .played,
+    .repeat-start-marker,
     .knob {
       transition: none;
     }
@@ -1403,6 +1410,21 @@ export const PlayerControls = (
     const doc = video.ownerDocument
     return doc.defaultView?.innerWidth ?? doc.documentElement.clientWidth
   })
+  const [playerWidth, setPlayerWidth] = useState<number | undefined>(undefined)
+
+  useLayoutEffect(() => {
+    const target = controlsRef.current
+    if (!target) return
+    const syncPlayerWidth = () => {
+      const width = target.clientWidth
+      if (width > 0) setPlayerWidth(width)
+    }
+    syncPlayerWidth()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(syncPlayerWidth)
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [])
 
   useEffect(() => {
     const doc = video.ownerDocument
@@ -1421,6 +1443,7 @@ export const PlayerControls = (
   }, [video])
 
   const mobileSheet = shouldUseMobileSettingsSheet({ viewportWidth, inDocumentPip, miniplayer })
+  const compactRepeatBar = (playerWidth !== undefined ? playerWidth <= 600 : viewportWidth <= 600) || mobileSheet
   const closeMenu = useCallback(() => setMenu(undefined), [])
   const closeRepeatMenu = useCallback(() => setRepeatMenuOpen(false), [])
   const menuOpen = menu !== undefined
@@ -1917,7 +1940,7 @@ export const PlayerControls = (
   const hiddenMenuItems = new Set<PlayerSettingsMenuItemId>(settings.playerMenuHidden)
 
   const isMenuEntryVisible = (id: PlayerSettingsMenuItemId): boolean => {
-    if (hiddenMenuItems.has(id) && !(id === 'repeat' && mobileSheet && !hiddenControls.has('repeat'))) return false
+    if (hiddenMenuItems.has(id) && !(id === 'repeat' && compactRepeatBar && !hiddenControls.has('repeat'))) return false
     switch (id) {
       case 'stableVolume':
         return Boolean(hasDrc && onStableVolume)
@@ -1958,7 +1981,7 @@ export const PlayerControls = (
     else if ((menu === 'captions' || menu === 'caption-translate' || menu === 'caption-options' || typeof menu === 'object') && !isMenuEntryVisible('subtitles')) {
       setMenu(undefined)
     }
-  }, [menu, isLive, settings.playerBarLayout, settings.playerMenuHidden, hasDrc, onStableVolume, onAmbientMode, onAnnotations, onTimedComments, allowPip, pipSupported, audioTracks.length, onAudioTrack, onRepeat, mobileSheet, persist, settings.sleepTimerEnabled])
+  }, [menu, isLive, settings.playerBarLayout, settings.playerMenuHidden, hasDrc, onStableVolume, onAmbientMode, onAnnotations, onTimedComments, allowPip, pipSupported, audioTracks.length, onAudioTrack, onRepeat, compactRepeatBar, persist, settings.sleepTimerEnabled])
 
   const renderRootItem = (id: PlayerSettingsMenuItemId) => {
     switch (id) {
@@ -2163,7 +2186,6 @@ export const PlayerControls = (
               id='player-repeat-start-input'
               type='text'
               className='repeat-input'
-              aria-label='Repeat start timestamp'
               placeholder='0:30'
               value={repeatInput}
               onInput={(event: Event) => {
@@ -2467,7 +2489,7 @@ export const PlayerControls = (
           <div
             ref={repeatSheetPanelRef}
             className='sheet-panel'
-            role='menu'
+            role='dialog'
             aria-label='Repeat'
             data-player-repeat-sheet='true'
             tabIndex={-1}
@@ -2488,7 +2510,7 @@ export const PlayerControls = (
       )
     }
     return (
-      <Popup label='Repeat' align={popupAlign} panelRef={repeatPanelRef} class='settings-menu repeat-menu'>
+      <Popup label='Repeat' role='dialog' align={popupAlign} panelRef={repeatPanelRef} class='settings-menu repeat-menu'>
         {renderRepeatPanelBody(closeRepeatMenu)}
       </Popup>
     )
@@ -2538,7 +2560,7 @@ export const PlayerControls = (
           <div
             ref={sheetPanelRef}
             className='sheet-panel'
-            role='menu'
+            role={menu === 'repeat' ? 'dialog' : 'menu'}
             aria-label={panel.label}
             data-player-settings-sheet='true'
             tabIndex={-1}
@@ -2590,7 +2612,7 @@ export const PlayerControls = (
     }
 
     return (
-      <Popup label={panel.label} align={popupAlign} class='settings-menu' onKeyDown={panel.onKeyDown}>
+      <Popup label={panel.label} role={menu === 'repeat' ? 'dialog' : 'menu'} align={popupAlign} class='settings-menu' onKeyDown={panel.onKeyDown}>
         {customizeLink ? <div className='settings-menu-header'>{customizeLink}</div> : undefined}
         {panel.desktopBackRow && panel.onBack
           ? <MenuItem icon={ChevronLeft} onSelect={panel.onBack}>{panel.label}</MenuItem>
@@ -2730,10 +2752,10 @@ export const PlayerControls = (
                 repeat.mode !== 'off' ? 'active' : undefined,
                 hasChip ? 'has-chip' : undefined,
               ].filter(Boolean).join(' ')}
-              aria-label={primaryTitle}
+              aria-label={menuOnly ? 'Repeat options' : 'Repeat'}
               title={primaryTitle}
               aria-pressed={menuOnly ? undefined : repeat.mode !== 'off'}
-              aria-haspopup={menuOnly ? 'menu' : undefined}
+              aria-haspopup={menuOnly ? 'dialog' : undefined}
               aria-expanded={menuOnly ? repeatMenuOpen : undefined}
               onClick={() => {
                 if (menuOnly) {
@@ -2763,7 +2785,7 @@ export const PlayerControls = (
                   data-repeat-customize='true'
                   aria-label='Repeat options'
                   title='Repeat options'
-                  aria-haspopup='menu'
+                  aria-haspopup='dialog'
                   aria-expanded={repeatMenuOpen}
                   onClick={toggleRepeatMenu}
                 >

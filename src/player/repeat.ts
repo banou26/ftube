@@ -14,13 +14,17 @@ export type RepeatStartParseResult =
   | { ok: true, seconds: number }
   | { ok: false, error: string }
 
+/** Default action when clicking the primary Repeat bar button while repeat is off. */
 export const DEFAULT_REPEAT_BAR_ACTION: RepeatBarAction = 'toggle'
 
+/** Selectable click behaviors for the primary Repeat bar button in Player settings. */
 export const REPEAT_BAR_ACTION_OPTIONS: readonly { value: RepeatBarAction, label: string }[] = [
   { value: 'toggle', label: 'Simple repeat' },
   { value: 'custom-current', label: 'Repeat from current time' },
   { value: 'menu', label: 'Choose mode' },
 ]
+
+const CUSTOM_REPEAT_PREEMPT_SECONDS = 0.25
 
 /** Normalizes untrusted or stored bar-action settings into a valid `RepeatBarAction`. */
 export const coerceRepeatBarAction = (value: unknown): RepeatBarAction =>
@@ -78,6 +82,19 @@ export const repeatRestartTarget = (repeat: RepeatState, duration?: number): num
   return clampRepeatStart(repeat.startAt, duration)
 }
 
+/** Returns whether custom repeat playback should jump back to `target` just before `ended` fires. */
+export const shouldPreemptCustomRepeatEnd = (
+  currentTime: number,
+  duration: number,
+  target: number,
+): boolean => {
+  if (!Number.isFinite(currentTime) || !Number.isFinite(duration) || duration <= 0) return false
+  if (!Number.isFinite(target) || target <= 0 || target >= duration) return false
+  const lead = Math.min(CUSTOM_REPEAT_PREEMPT_SECONDS, duration * 0.25)
+  const threshold = Math.max(target + 0.05, duration - lead)
+  return currentTime >= threshold
+}
+
 /** Returns compact status copy for the Repeat row in Player settings (`Off`, `On`, or start timestamp). */
 export const repeatSummaryLabel = (repeat: RepeatState): string => {
   if (repeat.mode === 'off') return 'Off'
@@ -85,15 +102,11 @@ export const repeatSummaryLabel = (repeat: RepeatState): string => {
   return formatClipTime(repeat.startAt)
 }
 
-/** Returns accessible tooltip/title copy describing the primary Repeat bar button action. */
+/** Returns tooltip/title copy describing the primary Repeat bar button action. */
 export const repeatButtonTitle = (repeat: RepeatState, action: RepeatBarAction): string => {
-  if (action === 'menu') {
-    if (repeat.mode === 'simple') return 'Repeat is on (click for repeat options)'
-    if (repeat.mode === 'custom') return `Repeating from ${formatClipTime(repeat.startAt)} (click for repeat options)`
-    return 'Repeat options'
-  }
-  if (repeat.mode === 'simple') return 'Repeat is on (click to turn off)'
-  if (repeat.mode === 'custom') return `Repeating from ${formatClipTime(repeat.startAt)} (click to turn off)`
+  if (repeat.mode === 'simple') return 'Repeat: On'
+  if (repeat.mode === 'custom') return `Repeat from ${formatClipTime(repeat.startAt)}`
+  if (action === 'menu') return 'Repeat options'
   if (action === 'custom-current') return 'Repeat from current time'
-  return 'Repeat video'
+  return 'Repeat'
 }

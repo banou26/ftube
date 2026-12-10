@@ -34,7 +34,7 @@ import { registerPrimaryPlayer, notifyPrimaryAudible, setPrimaryDocked } from '.
 import { clampClipRange, clipPlayAction, clipTickAction, formatClipRangeLabel } from './clips'
 import { warmShaka } from './prefetch'
 import { openingAutoMaxHeight } from './quality'
-import { repeatRestartTarget, repeatStateForStart } from './repeat'
+import { repeatRestartTarget, repeatStateForStart, shouldPreemptCustomRepeatEnd } from './repeat'
 import { createRestartBudget, isStreamRefusal, resetsEngine } from './restart'
 import { revealCards } from './cards'
 import { registerSeek, clearSeek } from './seek'
@@ -795,6 +795,18 @@ const VideoPlayer = (
 
   useEffect(() => {
     if (!videoElement) return
+    const checkPreempt = () => {
+      if (videoElement.paused || videoElement.seeking || videoElement.ended) return
+      if (latest.current.activeClip && !latest.current.clipSuspended) return
+      if (latest.current.sleepEndsAtVideoEnd) return
+      const embedEnd = latest.current.embedEndAt
+      if (embedEnd !== undefined && embedEnd > latest.current.loopStart && embedEnd < videoElement.duration) return
+      const target = latest.current.repeatRestart
+      if (target !== undefined && target > 0 && shouldPreemptCustomRepeatEnd(videoElement.currentTime, videoElement.duration, target)) {
+        videoElement.currentTime = target
+        if (videoElement.paused) void videoElement.play().catch(() => {})
+      }
+    }
     const onEnded = () => {
       if (latest.current.activeClip && !latest.current.clipSuspended) return
       if (!latest.current.sleepEndsAtVideoEnd && latest.current.repeatRestart !== undefined) {
@@ -804,8 +816,14 @@ const VideoPlayer = (
       }
       latest.current.onEndReached?.()
     }
+    videoElement.addEventListener('timeupdate', checkPreempt)
+    videoElement.addEventListener('seeked', checkPreempt)
     videoElement.addEventListener('ended', onEnded)
-    return () => videoElement.removeEventListener('ended', onEnded)
+    return () => {
+      videoElement.removeEventListener('timeupdate', checkPreempt)
+      videoElement.removeEventListener('seeked', checkPreempt)
+      videoElement.removeEventListener('ended', onEnded)
+    }
   }, [videoElement])
 
   useEffect(() => {
@@ -1529,13 +1547,13 @@ const VideoPlayer = (
   longPressRef.current = longPress
 
   const latest = useRef({
-    docked, inDocumentPip, grid, isLive, repeatRestart, sleepEndsAtVideoEnd, loopStart, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
+    docked, inDocumentPip, grid, isLive, repeatRestart, sleepEndsAtVideoEnd, loopStart, embedEndAt, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
     toggleCaption, resizeCaptions, player, shortcuts, timesUp, chapterList, isEmbed,
     allowFullscreen: embed?.allowFullscreen ?? true,
     onEndReached: embed?.onEndReached,
   })
   latest.current = {
-    docked, inDocumentPip, grid, isLive, repeatRestart, sleepEndsAtVideoEnd, loopStart, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
+    docked, inDocumentPip, grid, isLive, repeatRestart, sleepEndsAtVideoEnd, loopStart, embedEndAt, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
     toggleCaption, resizeCaptions, player, shortcuts, timesUp, chapterList, isEmbed,
     allowFullscreen: embed?.allowFullscreen ?? true,
     onEndReached: embed?.onEndReached,
