@@ -896,4 +896,79 @@ describe('the live activity setting', () => {
     expect(reloaded.updateSettings({ shareLiveActivity: false }).shareLiveActivity).toBe(false)
     expect(reloaded.getSettings().shareLiveActivity).toBe(false)
   })
+
+  it('provides granular liveActivity defaults, coerces malformed fields, and preserves legacy storage', async () => {
+    const legacy = await load({ shareLiveActivity: true })
+    expect(legacy.getSettings().liveActivity).toEqual({
+      videos: true,
+      shorts: true,
+      livestreams: true,
+      showChannel: true,
+      showThumbnail: true,
+      showTimestamps: true,
+      showButtons: true,
+      showWhilePaused: false,
+      statusDisplay: 'details',
+    })
+
+    const freshA = (await load()).getSettings().liveActivity
+    const freshB = (await load()).getSettings().liveActivity
+    expect(freshA).not.toBe(freshB)
+
+    for (const root of [null, 'bad', []]) {
+      expect((await load({ liveActivity: root })).getSettings().liveActivity).toEqual(freshA)
+    }
+
+    const malformed = await load({
+      shareLiveActivity: true,
+      liveActivity: {
+        videos: 'nope',
+        shorts: false,
+        livestreams: 0,
+        showChannel: false,
+        showThumbnail: 'yes',
+        showTimestamps: false,
+        showButtons: null,
+        showWhilePaused: true,
+        statusDisplay: 'bogus',
+      },
+    })
+    expect(malformed.getSettings().liveActivity).toEqual({
+      videos: true,
+      shorts: false,
+      livestreams: true,
+      showChannel: false,
+      showThumbnail: true,
+      showTimestamps: false,
+      showButtons: true,
+      showWhilePaused: true,
+      statusDisplay: 'details',
+    })
+
+    const written: string[] = []
+    vi.resetModules()
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    const { updateSettings, getSettings } = await import('../../src/settings')
+    expect(updateSettings({
+      liveActivity: {
+        ...getSettings().liveActivity,
+        videos: 'nope' as unknown as boolean,
+      },
+    }).liveActivity.videos).toBe(true)
+    updateSettings({
+      liveActivity: {
+        ...getSettings().liveActivity,
+        shorts: false,
+        showWhilePaused: true,
+        statusDisplay: 'state',
+      },
+    })
+    const saved = JSON.parse(written.at(-1)!)
+    expect((await load(saved)).getSettings().liveActivity).toMatchObject({
+      videos: true,
+      shorts: false,
+      showWhilePaused: true,
+      statusDisplay: 'state',
+    })
+  })
 })

@@ -50,6 +50,7 @@ import { THEATER_MODES } from '../player/theater'
 import { atHandle, useSession } from '../session'
 import { getSettings, subscribeSettings, updateSettings } from '../settings'
 import { SOCIAL_INBOX_URL, SOCIAL_INTEGRATIONS_URL, SOCIAL_SITE_URL, watchLiveActivity, type LiveActivityStatusSnapshot } from '../social/live-activity'
+import { LIVE_ACTIVITY_STATUS_DISPLAY_OPTIONS, type LiveActivitySettings } from '../social/live-activity-settings'
 import { showUndoableToast } from '../undo'
 import { searchSettings, settingsSearchHref } from './settings-search'
 import { CUSTOMIZATION_TABS, readCustomizationTab, readSettingsSection, SETTINGS_SECTIONS } from './settings-sections'
@@ -998,9 +999,11 @@ const LIVE_ACTIVITY_STATUS_COPY: Record<string, string> = {
 }
 
 const LiveActivitySettingRow = (
-  { enabled, onToggle }: {
+  { enabled, options, onToggle, onChangeOptions }: {
     enabled: boolean
+    options: LiveActivitySettings
     onToggle: (next: boolean) => void
+    onChangeOptions: (patch: Partial<LiveActivitySettings>) => void
   },
 ) => {
   const [liveState, setLiveState] = useState<LiveActivityStatusSnapshot>(() => watchLiveActivity.getStatus())
@@ -1140,6 +1143,83 @@ const LiveActivitySettingRow = (
                               Try again
                             </button>
                           )}
+              </div>
+              <CheckboxRow
+                label='Share videos'
+                targetId='live-activity-videos'
+                className='sub-row'
+                checked={options.videos}
+                onChange={() => onChangeOptions({ videos: !options.videos })}
+              />
+              <CheckboxRow
+                label='Share Shorts'
+                targetId='live-activity-shorts'
+                className='sub-row'
+                checked={options.shorts}
+                onChange={() => onChangeOptions({ shorts: !options.shorts })}
+              />
+              <CheckboxRow
+                label='Share livestreams'
+                targetId='live-activity-livestreams'
+                className='sub-row'
+                checked={options.livestreams}
+                onChange={() => onChangeOptions({ livestreams: !options.livestreams })}
+              />
+              <CheckboxRow
+                label='Show channel name and avatar'
+                targetId='live-activity-channel'
+                className='sub-row'
+                checked={options.showChannel}
+                onChange={() => onChangeOptions({ showChannel: !options.showChannel })}
+              />
+              <CheckboxRow
+                label='Show video thumbnail'
+                targetId='live-activity-thumbnail'
+                className='sub-row'
+                checked={options.showThumbnail}
+                onChange={() => onChangeOptions({ showThumbnail: !options.showThumbnail })}
+              />
+              <CheckboxRow
+                label='Show playback progress'
+                targetId='live-activity-timestamps'
+                className='sub-row'
+                checked={options.showTimestamps}
+                onChange={() => onChangeOptions({ showTimestamps: !options.showTimestamps })}
+              />
+              <CheckboxRow
+                label='Show Watch on FTube button and links'
+                targetId='live-activity-buttons'
+                className='sub-row'
+                checked={options.showButtons}
+                onChange={() => onChangeOptions({ showButtons: !options.showButtons })}
+              />
+              <CheckboxRow
+                label='Keep showing while paused'
+                targetId='live-activity-paused'
+                className='sub-row'
+                checked={options.showWhilePaused}
+                onChange={() => onChangeOptions({ showWhilePaused: !options.showWhilePaused })}
+              />
+              <div className='row sub-row' data-setting-row='live-activity-status-display'>
+                <div className='row-label'>Status text</div>
+                <div
+                  className='choices'
+                  role='group'
+                  aria-label='Status text'
+                  data-setting-target='live-activity-status-display'
+                >
+                  {LIVE_ACTIVITY_STATUS_DISPLAY_OPTIONS.map(option => (
+                    <button
+                      type='button'
+                      key={option.value}
+                      className={options.statusDisplay === option.value ? 'choice active' : 'choice'}
+                      aria-pressed={options.statusDisplay === option.value}
+                      onClick={() => onChangeOptions({ statusDisplay: option.value })}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </>
           )
@@ -2430,7 +2510,10 @@ export const SettingsPage = () => {
 
                         <LiveActivitySettingRow
                           enabled={settings.shareLiveActivity}
+                          options={settings.liveActivity}
                           onToggle={(next: boolean) => set({ shareLiveActivity: next })}
+                          onChangeOptions={(patch: Partial<LiveActivitySettings>) =>
+                            set({ liveActivity: { ...getSettings().liveActivity, ...patch } })}
                         />
 
                         <div className='setting-row'>

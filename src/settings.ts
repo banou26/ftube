@@ -4,6 +4,7 @@ import type { CaptionLook } from './player/caption-style'
 import type { PlayerBarLayout, PlayerSettingsMenuItemId } from './player/control-layout'
 import type { MiniplayerPosition } from './player/miniplayer-size'
 import type { TheaterMode } from './player/theater'
+import type { LiveActivitySettings } from './social/live-activity-settings'
 import type { AppIconId } from './theme/app-icon'
 import type { PageBackgroundSettings } from './theme/background'
 import type { SeekHandle } from './theme/seek-handle'
@@ -38,6 +39,11 @@ import { coerceMiniplayerPosition, coerceMiniplayerWidth } from './player/minipl
 import { coerceMaxRate, MAX_RATE, toRate } from './player/rates'
 import { clampTabPlaybackRate, clearTabPlaybackFields } from './player/tab-playback'
 import { coerceTheaterMode } from './player/theater'
+import {
+  cloneDefaultLiveActivitySettings,
+  coerceLiveActivitySettings,
+  DEFAULT_LIVE_ACTIVITY_SETTINGS,
+} from './social/live-activity-settings'
 import { applyAppIcon, coerceAppIcon } from './theme/app-icon'
 import { cloneDefaultPageBackground, coercePageBackground, DEFAULT_PAGE_BACKGROUND } from './theme/background'
 import { deleteBackgroundImage } from './theme/background-storage'
@@ -125,6 +131,7 @@ export type Settings = {
   emojiPicker: EmojiPickerSettings
   pageBackground: PageBackgroundSettings
   shareLiveActivity: boolean
+  liveActivity: LiveActivitySettings
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -184,6 +191,7 @@ export const DEFAULT_SETTINGS: Settings = {
   emojiPicker: DEFAULT_EMOJI_PICKER_SETTINGS,
   pageBackground: DEFAULT_PAGE_BACKGROUND,
   shareLiveActivity: false,
+  liveActivity: DEFAULT_LIVE_ACTIVITY_SETTINGS,
 }
 
 const STORAGE_KEY = 'yt-client:settings'
@@ -289,6 +297,7 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
     shareLiveActivity: typeof stored.shareLiveActivity === 'boolean'
       ? stored.shareLiveActivity
       : DEFAULT_SETTINGS.shareLiveActivity,
+    liveActivity: coerceLiveActivitySettings(stored.liveActivity),
   }
 }
 
@@ -299,6 +308,7 @@ const fallbackDefaults = (): Settings => ({
   playerMenuOrder: coercePlayerMenuOrder(undefined),
   emojiPicker: cloneDefaultEmojiPickerSettings(),
   pageBackground: cloneDefaultPageBackground(),
+  liveActivity: cloneDefaultLiveActivitySettings(),
 })
 
 const read = (): Settings => {
@@ -366,6 +376,7 @@ export const updateSettings = (patch: Partial<Settings>) => {
     ...('playerMenuOrder' in patch ? { playerMenuOrder: coercePlayerMenuOrder(patch.playerMenuOrder) } : {}),
     ...('emojiPicker' in patch ? { emojiPicker: coerceEmojiPickerSettings(patch.emojiPicker) } : {}),
     ...('pageBackground' in patch ? { pageBackground: coercePageBackground(patch.pageBackground) } : {}),
+    ...('liveActivity' in patch ? { liveActivity: coerceLiveActivitySettings(patch.liveActivity) } : {}),
   }
   const hasCustomColor = 'customThemeColor' in patch
   const autoAppIcon = hasCustomColor && !('appIcon' in patch)

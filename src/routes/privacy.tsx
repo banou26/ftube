@@ -11,7 +11,7 @@ const EXTENSION_PRIVACY_URL = 'https://fkn.app/extension/privacy'
 const KEPT: { title: string, what: string }[] = [
   {
     title: 'Settings',
-    what: 'Your theme, custom theme color, page background preferences, seek bar handle, web app icon, autoplay, volume and mute, quality, speed, captions, their language, skipped video languages, look and position, theater mode, ambient mode and its area, spread and filling style, whether sleep timer is enabled, whether to show dislike counts, skip sponsors, and use DeArrow titles and thumbnails, whether to hide Shorts, whether the guide is collapsed, comment translation preferences, whether to offer the FKN extension, whether it was there on your last visit, and whether to share what you are watching through Social. Kept until you change them.',
+    what: 'Your theme, custom theme color, page background preferences, seek bar handle, web app icon, autoplay, volume and mute, quality, speed, captions, their language, skipped video languages, look and position, theater mode, ambient mode and its area, spread and filling style, whether sleep timer is enabled, whether to show dislike counts, skip sponsors, and use DeArrow titles and thumbnails, whether to hide Shorts, whether the guide is collapsed, comment translation preferences, whether to offer the FKN extension, whether it was there on your last visit, and whether and what to share about what you are watching through Social. Kept until you change them.',
   },
   {
     title: 'Uploaded background image',
@@ -274,9 +274,10 @@ export const PrivacyPage = () => {
         </p>
         <p>
           Live activity (off by default): When Share what I'm watching (Discord Rich Presence) is turned on in Settings
-          and approved in Social, FTube sends the actively playing video's title, link, channel name, thumbnail, and
-          timestamps to Social so Discord Rich Presence can display it, never from embeds, and clears it when playback
-          pauses or ends.
+          and approved in Social, FTube sends only the selected content types (videos, Shorts, livestreams) and enabled
+          fields (video title, optional channel name and avatar, thumbnail, playback progress, watch links/button, and
+          status text choice) to Social for Discord Rich Presence, never from embeds, and clears it when playback pauses
+          (or keeps a paused notice briefly if enabled) or ends.
         </p>
         <p>
           What FKN keeps, in this browser and on its servers, is in the{' '}

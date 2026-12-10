@@ -1,5 +1,6 @@
 import type { LiveActivity, LiveActivityAnswer, LiveActivityState } from '@banou/social'
 import type { LiveActivitySocialClient } from '../../../src/social/live-activity-bridge'
+import type { LiveActivitySettings } from '../../../src/social/live-activity-settings'
 
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
@@ -10,9 +11,12 @@ import {
   FTUBE_DISCORD_APPLICATION_ID,
   LIVE_ACTIVITY_HEARTBEAT_MS,
   LIVE_ACTIVITY_TTL_MS,
+  PAUSED_ACTIVITY_TTL_MS,
   safeHttpsUrl,
   sanitizeLiveLine,
+  shouldShareLiveActivity,
 } from '../../../src/social/live-activity'
+import { cloneDefaultLiveActivitySettings } from '../../../src/social/live-activity-settings'
 
 const flushMicrotasks = async (turns = 6) => {
   for (let i = 0; i < turns; i += 1) await Promise.resolve()
@@ -174,6 +178,90 @@ describe('live activity sanitization and payload building', () => {
 
     expect(buildWatchLiveActivity({ videoId: 'abc', title: '   ' }, now)).toBeUndefined()
   })
+
+  it('filters content types independently with shouldShareLiveActivity and buildWatchLiveActivity', () => {
+    const base = { videoId: 'v1', title: 'Video Title', duration: 60 }
+    const noVideos = { ...cloneDefaultLiveActivitySettings(), videos: false }
+    const noShorts = { ...cloneDefaultLiveActivitySettings(), shorts: false }
+    const noLive = { ...cloneDefaultLiveActivitySettings(), livestreams: false }
+
+    expect(shouldShareLiveActivity({ isShort: false, isLive: false }, noVideos)).toBe(false)
+    expect(shouldShareLiveActivity({ isShort: true, isLive: false }, noVideos)).toBe(true)
+    expect(shouldShareLiveActivity({ isShort: false, isLive: true }, noVideos)).toBe(true)
+    expect(buildWatchLiveActivity(base, 1_700_000_000_000, 'https://youtube.fkn.app', noVideos)).toBeUndefined()
+
+    expect(shouldShareLiveActivity({ isShort: true, isLive: false }, noShorts)).toBe(false)
+    expect(buildWatchLiveActivity({ ...base, isShort: true }, 1_700_000_000_000, 'https://youtube.fkn.app', noShorts)).toBeUndefined()
+    expect(buildWatchLiveActivity(base, 1_700_000_000_000, 'https://youtube.fkn.app', noShorts)).toBeDefined()
+
+    expect(shouldShareLiveActivity({ isShort: false, isLive: true }, noLive)).toBe(false)
+    expect(buildWatchLiveActivity({ ...base, isLive: true }, 1_700_000_000_000, 'https://youtube.fkn.app', noLive)).toBeUndefined()
+    expect(buildWatchLiveActivity(base, 1_700_000_000_000, 'https://youtube.fkn.app', noLive)).toBeDefined()
+  })
+
+  it('honors field visibility, paused display with Unicode clamping, and statusDisplay fallbacks', () => {
+    const now = 1_700_000_200_000
+    const base = {
+      videoId: 'v1',
+      title: 'Test Video',
+      channelName: 'Channel Name',
+      channelId: 'UC123',
+      channelAvatar: 'https://yt3.ggpht.com/avatar.jpg',
+      poster: 'https://i.ytimg.com/vi/v1/maxresdefault.jpg',
+      currentTime: 25,
+      duration: 180,
+    }
+
+    const stripped = buildWatchLiveActivity(base, now, 'https://youtube.fkn.app', {
+      ...cloneDefaultLiveActivitySettings(),
+      showChannel: false,
+      showThumbnail: false,
+      showTimestamps: false,
+      showButtons: false,
+      statusDisplay: 'state',
+    })
+    expect(stripped).toEqual({
+      kind: 'watching',
+      name: 'FTube',
+      statusDisplay: 'details',
+      title: 'Test Video',
+      ttlMs: LIVE_ACTIVITY_TTL_MS,
+      discord: { applicationId: FTUBE_DISCORD_APPLICATION_ID },
+    })
+
+    const noTimestampsLive = buildWatchLiveActivity({ ...base, isLive: true }, now, 'https://youtube.fkn.app', {
+      ...cloneDefaultLiveActivitySettings(),
+      showTimestamps: false,
+      statusDisplay: 'name',
+    })
+    expect(noTimestampsLive?.timestamps).toBeUndefined()
+    expect(noTimestampsLive?.statusDisplay).toBe('name')
+
+    expect(buildWatchLiveActivity({ ...base, paused: true }, now, 'https://youtube.fkn.app')).toBeUndefined()
+
+    const longChannel = '\u{1F3B5}'.repeat(130)
+    const pausedWithLongChannel = buildWatchLiveActivity({ ...base, channelName: longChannel, paused: true }, now, 'https://youtube.fkn.app', {
+      ...cloneDefaultLiveActivitySettings(),
+      showWhilePaused: true,
+      statusDisplay: 'state',
+    })
+    expect(pausedWithLongChannel?.timestamps).toBeUndefined()
+    expect(pausedWithLongChannel?.ttlMs).toBe(PAUSED_ACTIVITY_TTL_MS)
+    expect(pausedWithLongChannel?.statusDisplay).toBe('state')
+    expect(pausedWithLongChannel?.detail?.endsWith(' (Paused)')).toBe(true)
+    expect(Array.from(pausedWithLongChannel?.detail ?? '')).toHaveLength(128)
+    expect(pausedWithLongChannel?.detail?.isWellFormed()).toBe(true)
+
+    const pausedNoChannel = buildWatchLiveActivity({ ...base, paused: true }, now, 'https://youtube.fkn.app', {
+      ...cloneDefaultLiveActivitySettings(),
+      showChannel: false,
+      showWhilePaused: true,
+      statusDisplay: 'state',
+    })
+    expect(pausedNoChannel?.detail).toBe('Paused')
+    expect(pausedNoChannel?.stateUrl).toBeUndefined()
+    expect(pausedNoChannel?.statusDisplay).toBe('details')
+  })
 })
 
 describe('watch live activity controller', () => {
@@ -181,16 +269,21 @@ describe('watch live activity controller', () => {
     vi.useRealTimers()
   })
 
-  const createControllerHarness = (initialEnabled = false, initialGrant: LiveActivityState = { state: 'allowed' }) => {
+  const createControllerHarness = (
+    initialEnabled = false,
+    initialGrant: LiveActivityState = { state: 'allowed' },
+    initialOptions: Partial<LiveActivitySettings> = {},
+  ) => {
     let shareLiveActivity = initialEnabled
-    const settingsListeners = new Set<(settings: { shareLiveActivity: boolean }) => void>()
+    let liveActivity: LiveActivitySettings = { ...cloneDefaultLiveActivitySettings(), ...initialOptions }
+    const settingsListeners = new Set<(settings: { shareLiveActivity: boolean, liveActivity: LiveActivitySettings }) => void>()
     let resumeHandler: (() => void) | undefined
     const social = createMockSocial(initialGrant)
     let nowMs = 1_700_000_000_000
 
     const controller = createWatchLiveActivityController({
       loadSocial: social.loadSocial,
-      getSettings: () => ({ shareLiveActivity }),
+      getSettings: () => ({ shareLiveActivity, liveActivity }),
       subscribeSettings: (listener) => {
         settingsListeners.add(listener)
         return () => settingsListeners.delete(listener)
@@ -205,6 +298,10 @@ describe('watch live activity controller', () => {
       },
     })
 
+    const notify = () => {
+      for (const listener of settingsListeners) listener({ shareLiveActivity, liveActivity })
+    }
+
     return {
       controller,
       social,
@@ -213,7 +310,11 @@ describe('watch live activity controller', () => {
       },
       setEnabled: (next: boolean) => {
         shareLiveActivity = next
-        for (const listener of settingsListeners) listener({ shareLiveActivity: next })
+        notify()
+      },
+      setOptions: (patch: Partial<LiveActivitySettings>) => {
+        liveActivity = { ...liveActivity, ...patch }
+        notify()
       },
       triggerFocus: () => resumeHandler?.(),
     }
@@ -439,6 +540,151 @@ describe('watch live activity controller', () => {
     await flushMicrotasks()
     expect(social.calls).toHaveLength(1)
 
+    handle.unbind()
+    controller.destroy()
+  })
+
+  it('reacts immediately when content filters or display sub-settings change mid-playback', async () => {
+    const { controller, social, setOptions } = createControllerHarness(true)
+    const target = { paused: false, ended: false, currentTime: 12, duration: 120 }
+    const handle = controller.bind(target, {
+      videoId: 'v1',
+      title: 'Live Option Toggle',
+      channelName: 'Channel One',
+      channelId: 'UC1',
+    })
+    await flushMicrotasks()
+    expect(social.calls.at(-1)?.payload?.image).toBeDefined()
+
+    // Turning off showThumbnail and switching statusDisplay updates immediately.
+    setOptions({ showThumbnail: false, showButtons: false, statusDisplay: 'name' })
+    await flushMicrotasks()
+    expect(social.calls.at(-1)?.method).toBe('setActivity')
+    expect(social.calls.at(-1)?.payload?.image).toBeUndefined()
+    expect(social.calls.at(-1)?.payload?.buttons).toBeUndefined()
+    expect(social.calls.at(-1)?.payload?.statusDisplay).toBe('name')
+
+    // Turning off videos clears immediately; turning it back on republishes.
+    setOptions({ videos: false })
+    await flushMicrotasks()
+    expect(social.calls.at(-1)?.method).toBe('clearActivity')
+
+    setOptions({ videos: true })
+    await flushMicrotasks()
+    expect(social.calls.at(-1)?.method).toBe('setActivity')
+
+    handle.unbind()
+    controller.destroy()
+  })
+
+  it('publishes paused presence without heartbeat when showWhilePaused is enabled and clears on end or disable', async () => {
+    vi.useFakeTimers()
+    const { controller, social, advanceNow, setOptions } = createControllerHarness(
+      true,
+      { state: 'allowed' },
+      { showWhilePaused: true },
+    )
+    const target = { paused: false, ended: false, currentTime: 20, duration: 120 }
+    const handle = controller.bind(target, {
+      videoId: 'v2',
+      title: 'Pause Test',
+      channelName: 'Channel Two',
+    })
+    await flushMicrotasks()
+    expect(social.calls.map(c => c.method)).toEqual(['setActivity'])
+
+    // Pausing replaces active payload with paused payload + PAUSED_ACTIVITY_TTL_MS and stops heartbeat.
+    advanceNow(5_000)
+    target.paused = true
+    handle.sync()
+    await flushMicrotasks()
+    expect(social.calls.map(c => c.method)).toEqual(['setActivity', 'setActivity'])
+    expect(social.calls[1]?.payload?.detail).toBe('Channel Two (Paused)')
+    expect(social.calls[1]?.payload?.timestamps).toBeUndefined()
+    expect(social.calls[1]?.payload?.ttlMs).toBe(PAUSED_ACTIVITY_TTL_MS)
+
+    // Seeking while paused and advancing past 45s produces zero redundant calls.
+    target.currentTime = 50
+    handle.sync()
+    await flushMicrotasks()
+    expect(social.calls).toHaveLength(2)
+
+    advanceNow(LIVE_ACTIVITY_HEARTBEAT_MS)
+    vi.advanceTimersByTime(LIVE_ACTIVITY_HEARTBEAT_MS)
+    await flushMicrotasks()
+    expect(social.calls).toHaveLength(2)
+
+    // Turning showWhilePaused OFF while paused clears immediately.
+    setOptions({ showWhilePaused: false })
+    await flushMicrotasks()
+    expect(social.calls.at(-1)?.method).toBe('clearActivity')
+
+    // Re-enabling showWhilePaused republishes paused status, then ending clears it.
+    setOptions({ showWhilePaused: true })
+    await flushMicrotasks()
+    expect(social.calls.at(-1)?.method).toBe('setActivity')
+    expect(social.calls.at(-1)?.payload?.detail).toBe('Channel Two (Paused)')
+
+    target.ended = true
+    handle.sync()
+    await flushMicrotasks()
+    expect(social.calls.at(-1)?.method).toBe('clearActivity')
+
+    // Resuming restarts heartbeat cleanly.
+    target.ended = false
+    target.paused = false
+    handle.sync()
+    await flushMicrotasks()
+    const countAfterResume = social.calls.length
+    advanceNow(LIVE_ACTIVITY_HEARTBEAT_MS)
+    vi.advanceTimersByTime(LIVE_ACTIVITY_HEARTBEAT_MS)
+    await flushMicrotasks()
+    expect(social.calls).toHaveLength(countAfterResume + 1)
+
+    handle.unbind()
+    controller.destroy()
+  })
+
+  it('keeps quiet when sub-settings change while Social approval is blocked', async () => {
+    const { controller, social, setOptions } = createControllerHarness(true, { state: 'asked' })
+    social.setActivityAnswer({ ok: false, reason: 'not-allowed' })
+
+    const handle = controller.bind(
+      { paused: false, ended: false, currentTime: 0, duration: 100 },
+      { videoId: 'blocked1', title: 'Blocked Options' },
+    )
+    await flushMicrotasks()
+    expect(social.calls.map(c => c.method)).toEqual(['setActivity', 'liveActivity'])
+
+    setOptions({ showThumbnail: false, showChannel: false })
+    await flushMicrotasks()
+    expect(social.calls).toHaveLength(2)
+
+    handle.unbind()
+    controller.destroy()
+  })
+
+  it('defaults to full sharing when a settings store omits liveActivity', async () => {
+    const social = createMockSocial({ state: 'allowed' })
+    const controller = createWatchLiveActivityController({
+      loadSocial: social.loadSocial,
+      getSettings: () => ({ shareLiveActivity: true }),
+      subscribeSettings: () => () => {},
+      now: () => 1_700_000_000_000,
+      getRuntimeOrigin: () => 'https://youtube.fkn.app',
+      addFocusListeners: () => () => {},
+    })
+    const handle = controller.bind(
+      { paused: false, ended: false, currentTime: 5, duration: 90 },
+      { videoId: 'legacy1', title: 'Legacy Store', channelName: 'Legacy Channel' },
+    )
+    await flushMicrotasks()
+    expect(social.calls.map(c => c.method)).toEqual(['setActivity'])
+    expect(social.calls[0]?.payload).toMatchObject({
+      title: 'Legacy Store',
+      detail: 'Legacy Channel',
+      statusDisplay: 'details',
+    })
     handle.unbind()
     controller.destroy()
   })

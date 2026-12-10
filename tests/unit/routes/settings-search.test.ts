@@ -93,6 +93,21 @@ describe('settings search', () => {
     expect(settingsSearchHref(searchSettings('automatic chapters')[0]!)).toBe('/settings?section=playback')
   })
 
+  it('finds granular Discord Rich Presence settings under Privacy with master fallback', () => {
+    const shorts = searchSettings('rich presence shorts')
+    expect(shorts[0]?.id).toBe('live-activity-shorts')
+    expect(shorts[0]?.fallbackSelector).toBe('[data-setting-target="share-live-activity"]')
+    expect(settingsSearchHref(shorts[0]!)).toBe('/settings?section=privacy')
+
+    const paused = searchSettings('rich presence paused')
+    expect(paused[0]?.id).toBe('live-activity-paused')
+    expect(paused[0]?.fallbackSelector).toBe('[data-setting-target="share-live-activity"]')
+
+    const status = searchSettings('discord status text')
+    expect(status[0]?.id).toBe('live-activity-status-display')
+    expect(status[0]?.fallbackSelector).toBe('[data-setting-target="share-live-activity"]')
+  })
+
   it('uses unique item ids and valid existing settings URLs for every catalog entry', () => {
     const ids = new Set(SETTINGS_SEARCH_ITEMS.map(item => item.id))
     expect(ids.size).toBe(SETTINGS_SEARCH_ITEMS.length)

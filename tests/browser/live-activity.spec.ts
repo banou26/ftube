@@ -58,6 +58,11 @@ type MockSocialCall = {
     image?: string
     imageText?: string
     imageUrl?: string
+    smallImage?: string
+    smallImageText?: string
+    smallImageUrl?: string
+    link?: string
+    ttlMs?: number
     buttons?: { label: string, url: string }[]
     timestamps?: { start?: number, end?: number }
     discord?: { applicationId?: string }
@@ -127,6 +132,55 @@ test('Privacy setting searches cleanly, handles Social approval states, persists
   await page.getByRole('button', { name: 'Disconnect' }).click()
   await expect.poll(async () => (await readSocialCalls(page)).map(c => c.method)).toContain('stopLiveActivity')
   await expect(page.locator('[data-setting-target="share-live-activity"]')).not.toBeChecked()
+})
+
+test('granular Rich Presence sub-settings support search fallback and persist across reloads', async ({ page }) => {
+  await hideFknNotice(page)
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await installMockSocialBridge(page, { state: 'allowed' })
+
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/settings')
+
+  const main = page.getByRole('main')
+  const searchInput = main.getByRole('combobox', { name: 'Search settings', exact: true })
+  const results = main.getByRole('listbox', { name: 'Matching settings' })
+
+  // Sub-settings fall back to focusing the master toggle while shareLiveActivity is OFF.
+  await searchInput.fill('rich presence shorts')
+  const shortsOption = results.getByRole('option', { name: /Share Shorts/i })
+  await expect(shortsOption).toBeVisible()
+  await shortsOption.click()
+
+  const master = page.locator('[data-setting-target="share-live-activity"]')
+  await expect(master).toBeFocused()
+  await expect(master).not.toBeChecked()
+  await master.click()
+  await expect(master).toBeChecked()
+
+  // Searching again now focuses the nested Shorts toggle directly.
+  await searchInput.fill('rich presence shorts')
+  await expect(shortsOption).toBeVisible()
+  await shortsOption.click()
+
+  const shortsToggle = page.locator('[data-setting-target="live-activity-shorts"]')
+  await expect(shortsToggle).toBeFocused()
+  await expect(shortsToggle).toBeChecked()
+
+  // Toggle several sub-settings and confirm persistence across reload.
+  await shortsToggle.click()
+  await page.locator('[data-setting-target="live-activity-thumbnail"]').click()
+  await page.locator('[data-setting-target="live-activity-buttons"]').click()
+  await page.locator('[data-setting-target="live-activity-paused"]').click()
+  await page.locator('[data-setting-target="live-activity-status-display"]').getByRole('button', { name: 'FTube', exact: true }).click()
+
+  await page.reload()
+  await expect(page.locator('[data-setting-target="live-activity-shorts"]')).not.toBeChecked()
+  await expect(page.locator('[data-setting-target="live-activity-thumbnail"]')).not.toBeChecked()
+  await expect(page.locator('[data-setting-target="live-activity-buttons"]')).not.toBeChecked()
+  await expect(page.locator('[data-setting-target="live-activity-paused"]')).toBeChecked()
+  await expect(page.locator('[data-setting-target="live-activity-videos"]')).toBeChecked()
+  await expect(page.locator('[data-setting-target="live-activity-status-display"]').getByRole('button', { name: 'FTube', exact: true })).toHaveAttribute('aria-pressed', 'true')
 })
 
 test('default opt-out setting makes zero Social loads while watching a video', async ({ page }) => {
@@ -228,4 +282,89 @@ test('embed routes never publish live activity even when enabled in Settings', a
 
   expect(await readSocialLoadCount(page)).toBe(0)
   expect(await readSocialCalls(page)).toEqual([])
+})
+
+test('liveActivity.videos false suppresses watching presence for regular videos', async ({ page }) => {
+  await hideFknNotice(page)
+  await installMockPlayback(page)
+  await installMockSocialBridge(page, { state: 'allowed' })
+  await page.addInitScript(() => {
+    localStorage.setItem('yt-client:settings', JSON.stringify({
+      shareLiveActivity: true,
+      liveActivity: { videos: false },
+    }))
+  })
+
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/watch?v=dockvid0001')
+
+  const video = page.locator('[data-player-root] video')
+  await expect(video).toBeVisible({ timeout: 30_000 })
+  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime), { timeout: 30_000 }).toBeGreaterThan(0)
+
+  expect(await readSocialLoadCount(page)).toBe(0)
+  expect(await readSocialCalls(page)).toEqual([])
+})
+
+test('display visibility toggles and showWhilePaused control the published Discord Rich Presence payload', async ({ page }) => {
+  await hideFknNotice(page)
+  await installMockPlayback(page)
+  await installMockSocialBridge(page, { state: 'allowed' })
+  await page.addInitScript(() => {
+    localStorage.setItem('yt-client:settings', JSON.stringify({
+      shareLiveActivity: true,
+      liveActivity: {
+        showChannel: false,
+        showThumbnail: false,
+        showTimestamps: false,
+        showButtons: false,
+        showWhilePaused: true,
+        statusDisplay: 'name',
+      },
+    }))
+  })
+
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/watch?v=dockvid0001')
+
+  const video = page.locator('[data-player-root] video')
+  await expect(video).toBeVisible({ timeout: 30_000 })
+  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime), { timeout: 30_000 }).toBeGreaterThan(0)
+
+  await expect.poll(async () => {
+    const calls = await readSocialCalls(page)
+    return calls.find(c => c.method === 'setActivity' && c.payload?.title === 'First Search Video')
+  }, { timeout: 15_000 }).toBeDefined()
+
+  const activeCall = (await readSocialCalls(page)).find(c => c.method === 'setActivity' && c.payload?.title === 'First Search Video')!
+  expect(activeCall.payload).toEqual({
+    kind: 'watching',
+    name: 'FTube',
+    statusDisplay: 'name',
+    title: 'First Search Video',
+    ttlMs: 90_000,
+    discord: { applicationId: '1580328900880367688' },
+  })
+
+  // Pausing publishes paused state with 2-minute TTL rather than clearing.
+  const setsBeforePause = (await readSocialCalls(page)).filter(c => c.method === 'setActivity').length
+  await video.evaluate(el => (el as HTMLVideoElement).pause())
+  await expect.poll(async () => (await readSocialCalls(page)).filter(c => c.method === 'setActivity').length).toBeGreaterThan(setsBeforePause)
+  const pausedCall = (await readSocialCalls(page)).filter(c => c.method === 'setActivity').at(-1)!
+  expect(pausedCall.payload).toMatchObject({
+    title: 'First Search Video',
+    detail: 'Paused',
+    statusDisplay: 'name',
+    ttlMs: 120_000,
+  })
+  expect(pausedCall.payload?.timestamps).toBeUndefined()
+  expect((await readSocialCalls(page)).some(c => c.method === 'clearActivity')).toBe(false)
+
+  // Ending playback clears presence even with showWhilePaused enabled.
+  await page.evaluate(() => {
+    const el = document.querySelector('video') as HTMLVideoElement
+    Object.defineProperty(el, 'ended', { configurable: true, get: () => true })
+    el.dispatchEvent(new Event('ended'))
+  })
+  await expect.poll(async () => (await readSocialCalls(page)).some(c => c.method === 'clearActivity')).toBe(true)
 })

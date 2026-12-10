@@ -1,8 +1,10 @@
 import type { LiveActivity, LiveActivityAnswer, LiveActivityState, PublishingRefusal } from '@banou/social'
 import type { LiveActivitySocialClient } from './live-activity-bridge'
+import type { LiveActivitySettings } from './live-activity-settings'
 
 import { getSettings, subscribeSettings } from '../settings'
 import { loadLiveActivitySocial } from './live-activity-bridge'
+import { DEFAULT_LIVE_ACTIVITY_SETTINGS, sameLiveActivitySettings } from './live-activity-settings'
 
 /** FTube's Discord Developer Portal application ID used for Social Rich Presence cards. */
 export const FTUBE_DISCORD_APPLICATION_ID = '1580328900880367688'
@@ -12,6 +14,9 @@ export const FTUBE_CANONICAL_ORIGIN = 'https://youtube.fkn.app'
 
 /** TTL passed to `@banou/social` so stale presences expire automatically if a tab crashes. */
 export const LIVE_ACTIVITY_TTL_MS = 90_000
+
+/** Two-minute TTL sent while paused so an idle paused tab expires without a background heartbeat. */
+export const PAUSED_ACTIVITY_TTL_MS = 120_000
 
 /** Interval at which active playback refreshes its Social presence before `LIVE_ACTIVITY_TTL_MS` elapses. */
 export const LIVE_ACTIVITY_HEARTBEAT_MS = 45_000
@@ -31,6 +36,7 @@ const MAX_LIVE_TEXT = 128
 const MAX_LIVE_URL = 512
 const MAX_LIVE_FIELD_URL = 256
 const MAX_LIVE_LINK = 300
+const PAUSED_SUFFIX = ' (Paused)'
 
 const isLiveControlCode = (code: number) =>
   code <= 0x1f
@@ -121,19 +127,35 @@ export type WatchLiveActivityMetadata = {
   isLive?: boolean
 }
 
-/** Input needed to construct a Social `LiveActivity` payload for active playback. */
+/** Input needed to construct a Social `LiveActivity` payload for active or paused playback. */
 export type WatchLiveActivityInput = WatchLiveActivityMetadata & {
   currentTime?: number
   duration?: number
   liveStartedAt?: number
+  paused?: boolean
 }
 
-/** Builds a validated `@banou/social` `LiveActivity` payload for active playback, or undefined if incomplete. */
+/** Whether playback metadata passes the viewer's Rich Presence content-type toggles. */
+export const shouldShareLiveActivity = (
+  meta: Pick<WatchLiveActivityMetadata, 'isShort' | 'isLive'>,
+  options: Pick<LiveActivitySettings, 'videos' | 'shorts' | 'livestreams'> = DEFAULT_LIVE_ACTIVITY_SETTINGS,
+): boolean => {
+  if (meta.isLive) return options.livestreams
+  if (meta.isShort) return options.shorts
+  return options.videos
+}
+
+/** Builds a validated `@banou/social` `LiveActivity` payload honoring Rich Presence settings, or undefined if hidden/incomplete. */
 export const buildWatchLiveActivity = (
   input: WatchLiveActivityInput,
   now = Date.now(),
   runtimeOrigin?: string,
+  options: LiveActivitySettings = DEFAULT_LIVE_ACTIVITY_SETTINGS,
 ): LiveActivity | undefined => {
+  if (!shouldShareLiveActivity(input, options)) return undefined
+  const isPaused = Boolean(input.paused)
+  if (isPaused && !options.showWhilePaused) return undefined
+
   const videoId = typeof input.videoId === 'string' ? input.videoId.trim() : ''
   const title = sanitizeLiveLine(input.title, MAX_LIVE_TEXT)
   if (!videoId || !title) return undefined
@@ -144,50 +166,65 @@ export const buildWatchLiveActivity = (
   const watchUrl = safeHttpsUrl(`${FTUBE_CANONICAL_ORIGIN}${path}`, MAX_LIVE_FIELD_URL)
   if (!watchUrl) return undefined
 
-  const detail = sanitizeLiveLine(input.channelName, MAX_LIVE_TEXT)
+  const channelNameLine = options.showChannel ? sanitizeLiveLine(input.channelName, MAX_LIVE_TEXT) : undefined
+  const detail = isPaused
+    ? (channelNameLine
+        ? `${sanitizeLiveLine(input.channelName, MAX_LIVE_TEXT - PAUSED_SUFFIX.length) ?? ''}${PAUSED_SUFFIX}`.trim()
+        : 'Paused')
+    : channelNameLine
   const rawChannelId = typeof input.channelId === 'string' ? input.channelId.trim() : ''
-  const channelUrl = detail && rawChannelId
+  const channelUrl = channelNameLine && options.showButtons && rawChannelId
     ? safeHttpsUrl(`${FTUBE_CANONICAL_ORIGIN}/channel/${encodeURIComponent(rawChannelId)}`, MAX_LIVE_FIELD_URL)
     : undefined
 
-  const image = safeHttpsUrl(input.poster, MAX_LIVE_URL)
-    ?? safeHttpsUrl(`https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg`, MAX_LIVE_URL)
-  const imageText = input.isLive ? 'Live on FTube' : input.isShort ? 'FTube Short' : title
+  const image = options.showThumbnail
+    ? (
+        safeHttpsUrl(input.poster, MAX_LIVE_URL)
+        ?? safeHttpsUrl(`https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg`, MAX_LIVE_URL)
+      )
+    : undefined
+  const imageText = image ? (input.isLive ? 'Live on FTube' : input.isShort ? 'FTube Short' : title) : undefined
+  const imageUrl = image && options.showButtons ? watchUrl : undefined
 
-  const smallImage = detail ? safeHttpsUrl(input.channelAvatar, MAX_LIVE_URL) : undefined
-  const smallImageText = smallImage ? detail : undefined
+  const smallImage = channelNameLine ? safeHttpsUrl(input.channelAvatar, MAX_LIVE_URL) : undefined
+  const smallImageText = smallImage ? channelNameLine : undefined
   const smallImageUrl = smallImage ? channelUrl : undefined
 
   let timestamps: LiveActivity['timestamps']
-  if (input.isLive) {
-    const start = typeof input.liveStartedAt === 'number' && Number.isSafeInteger(input.liveStartedAt) && input.liveStartedAt >= 0
-      ? input.liveStartedAt
-      : Math.max(0, Math.round(now))
-    timestamps = { start }
-  } else if (typeof input.duration === 'number' && Number.isFinite(input.duration) && input.duration > 0) {
-    const rawTime = typeof input.currentTime === 'number' && Number.isFinite(input.currentTime) ? input.currentTime : 0
-    const clampedTime = Math.min(input.duration, Math.max(0, rawTime))
-    const start = Math.max(0, Math.round(now - clampedTime * 1000))
-    const end = Math.max(start, Math.round(start + input.duration * 1000))
-    timestamps = { start, end }
+  if (!isPaused && options.showTimestamps) {
+    if (input.isLive) {
+      const start = typeof input.liveStartedAt === 'number' && Number.isSafeInteger(input.liveStartedAt) && input.liveStartedAt >= 0
+        ? input.liveStartedAt
+        : Math.max(0, Math.round(now))
+      timestamps = { start }
+    } else if (typeof input.duration === 'number' && Number.isFinite(input.duration) && input.duration > 0) {
+      const rawTime = typeof input.currentTime === 'number' && Number.isFinite(input.currentTime) ? input.currentTime : 0
+      const clampedTime = Math.min(input.duration, Math.max(0, rawTime))
+      const start = Math.max(0, Math.round(now - clampedTime * 1000))
+      const end = Math.max(start, Math.round(start + input.duration * 1000))
+      timestamps = { start, end }
+    }
   }
 
-  const link = canAttachCanonicalLink(runtimeOrigin) && watchUrl.length <= MAX_LIVE_LINK ? watchUrl : undefined
+  const link = options.showButtons && canAttachCanonicalLink(runtimeOrigin) && watchUrl.length <= MAX_LIVE_LINK
+    ? watchUrl
+    : undefined
+  const statusDisplay = options.statusDisplay === 'state' && !channelNameLine ? 'details' : options.statusDisplay
 
   return {
     kind: 'watching',
     name: 'FTube',
-    statusDisplay: 'details',
+    statusDisplay,
     title,
     ...(detail ? { detail } : {}),
-    detailsUrl: watchUrl,
-    ...(channelUrl ? { stateUrl: channelUrl } : {}),
-    ...(image ? { image, imageText, imageUrl: watchUrl } : {}),
-    ...(smallImage ? { smallImage, smallImageText, smallImageUrl } : {}),
+    ...(options.showButtons ? { detailsUrl: watchUrl } : {}),
+    ...(detail && channelUrl ? { stateUrl: channelUrl } : {}),
+    ...(image ? { image, imageText, ...(imageUrl ? { imageUrl } : {}) } : {}),
+    ...(smallImage ? { smallImage, smallImageText, ...(smallImageUrl ? { smallImageUrl } : {}) } : {}),
     ...(timestamps ? { timestamps } : {}),
     ...(link ? { link } : {}),
-    buttons: [{ label: 'Watch on FTube', url: watchUrl }],
-    ttlMs: LIVE_ACTIVITY_TTL_MS,
+    ...(options.showButtons ? { buttons: [{ label: 'Watch on FTube', url: watchUrl }] } : {}),
+    ttlMs: isPaused ? PAUSED_ACTIVITY_TTL_MS : LIVE_ACTIVITY_TTL_MS,
     discord: { applicationId: FTUBE_DISCORD_APPLICATION_ID },
   }
 }
@@ -213,11 +250,17 @@ export type LiveActivityStatusSnapshot = {
   busy: boolean
 }
 
+/** Settings slice read by the live activity controller. */
+export type WatchLiveActivitySettings = {
+  shareLiveActivity: boolean
+  liveActivity?: LiveActivitySettings
+}
+
 /** Injectable dependencies for testing `createWatchLiveActivityController` without a browser shell. */
 export type WatchLiveActivityDeps = {
   loadSocial?: () => Promise<LiveActivitySocialClient>
-  getSettings?: () => { shareLiveActivity: boolean }
-  subscribeSettings?: (listener: (settings: { shareLiveActivity: boolean }) => void) => () => void
+  getSettings?: () => WatchLiveActivitySettings
+  subscribeSettings?: (listener: (settings: WatchLiveActivitySettings) => void) => () => void
   now?: () => number
   setInterval?: (fn: () => void, ms: number) => ReturnType<typeof setInterval>
   clearInterval?: (id: ReturnType<typeof setInterval>) => void
@@ -330,6 +373,7 @@ export const createWatchLiveActivityController = (deps: WatchLiveActivityDeps = 
   let heartbeatTimer: ReturnType<typeof setInterval> | undefined
   let rpcChain: Promise<void> = Promise.resolve()
   let lastEnabledSetting: boolean | undefined
+  let lastOptionsSetting: LiveActivitySettings = DEFAULT_LIVE_ACTIVITY_SETTINGS
   let unsubSettings: (() => void) | undefined
   let unsubFocus: (() => void) | undefined
   let destroyed = false
@@ -364,8 +408,13 @@ export const createWatchLiveActivityController = (deps: WatchLiveActivityDeps = 
   }
 
   const computeDesired = (atMs: number) => {
-    if (destroyed || !readSettings().shareLiveActivity || blockedUntilRetry || !activeSession) return null
-    if (activeSession.target.paused || activeSession.target.ended) return null
+    const settings = readSettings()
+    const options = settings.liveActivity ?? DEFAULT_LIVE_ACTIVITY_SETTINGS
+    if (destroyed || !settings.shareLiveActivity || blockedUntilRetry || !activeSession) return null
+    if (activeSession.target.ended) return null
+    const isPaused = activeSession.target.paused
+    if (isPaused && !options.showWhilePaused) return null
+    if (!shouldShareLiveActivity(activeSession.meta, options)) return null
     if (activeSession.meta.isLive) {
       if (activeSession.liveAnchor?.videoId !== activeSession.meta.videoId) {
         activeSession.liveAnchor = {
@@ -382,12 +431,14 @@ export const createWatchLiveActivityController = (deps: WatchLiveActivityDeps = 
         currentTime: activeSession.target.currentTime,
         duration: activeSession.target.duration,
         liveStartedAt: activeSession.meta.isLive ? activeSession.liveAnchor?.startedAt : undefined,
+        paused: isPaused,
       },
       atMs,
       runtimeOriginFn(),
+      options,
     )
     if (!activity) return null
-    return { owner: activeSession.owner, activity }
+    return { owner: activeSession.owner, activity, paused: isPaused }
   }
 
   const ensureHeartbeat = () => {
@@ -432,7 +483,9 @@ export const createWatchLiveActivityController = (deps: WatchLiveActivityDeps = 
       if (published) void enqueueRpc(() => clearPublishedActivity())
       return
     }
-    ensureHeartbeat()
+    // Paused presences rely on PAUSED_ACTIVITY_TTL_MS instead of an active heartbeat so idle tabs expire cleanly.
+    if (desiredNow.paused) stopHeartbeat()
+    else ensureHeartbeat()
     void enqueueRpc(async () => {
       const startEpoch = syncEpoch
       const desiredBeforeLoad = computeDesired(nowFn())
@@ -513,10 +566,16 @@ export const createWatchLiveActivityController = (deps: WatchLiveActivityDeps = 
   }
 
   const handleFocusResume = () => {
-    if (destroyed || !readSettings().shareLiveActivity) return
+    const settings = readSettings()
+    if (destroyed || !settings.shareLiveActivity) return
     const needsGrantCheck = blockedUntilRetry || (status !== null && status.state !== 'allowed')
     if (!needsGrantCheck) {
-      if (activeSession && !activeSession.target.paused && !activeSession.target.ended) {
+      const options = settings.liveActivity ?? DEFAULT_LIVE_ACTIVITY_SETTINGS
+      if (
+        activeSession
+        && !activeSession.target.ended
+        && (!activeSession.target.paused || options.showWhilePaused)
+      ) {
         scheduleSync(false)
       }
       return
@@ -539,18 +598,28 @@ export const createWatchLiveActivityController = (deps: WatchLiveActivityDeps = 
   const ensureSubscriptions = () => {
     if (destroyed) return
     if (!unsubSettings) {
-      lastEnabledSetting = Boolean(readSettings().shareLiveActivity)
+      const initial = readSettings()
+      lastEnabledSetting = Boolean(initial.shareLiveActivity)
+      lastOptionsSetting = initial.liveActivity ?? DEFAULT_LIVE_ACTIVITY_SETTINGS
       unsubSettings = onSettingsChange((next) => {
         const nextEnabled = Boolean(next.shareLiveActivity)
-        if (nextEnabled === lastEnabledSetting) return
+        const nextOptions = next.liveActivity ?? DEFAULT_LIVE_ACTIVITY_SETTINGS
+        const enabledChanged = nextEnabled !== lastEnabledSetting
+        const optionsChanged = !sameLiveActivitySettings(nextOptions, lastOptionsSetting)
+        if (!enabledChanged && !optionsChanged) return
         lastEnabledSetting = nextEnabled
-        blockedUntilRetry = false
-        if (!nextEnabled) {
-          stopHeartbeat()
-          if (published) void enqueueRpc(() => clearPublishedActivity())
+        lastOptionsSetting = nextOptions
+        if (enabledChanged) {
+          blockedUntilRetry = false
+          if (!nextEnabled) {
+            stopHeartbeat()
+            if (published) void enqueueRpc(() => clearPublishedActivity())
+            return
+          }
+          if (!busy) scheduleSync(true)
           return
         }
-        if (!busy) scheduleSync(true)
+        if (nextEnabled && !busy) scheduleSync(true)
       })
     }
     if (!unsubFocus) {
