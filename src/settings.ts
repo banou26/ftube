@@ -124,6 +124,7 @@ export type Settings = {
   commentTranslateLanguage?: string
   emojiPicker: EmojiPickerSettings
   pageBackground: PageBackgroundSettings
+  shareLiveActivity: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -182,6 +183,7 @@ export const DEFAULT_SETTINGS: Settings = {
   commentTranslateLanguage: undefined,
   emojiPicker: DEFAULT_EMOJI_PICKER_SETTINGS,
   pageBackground: DEFAULT_PAGE_BACKGROUND,
+  shareLiveActivity: false,
 }
 
 const STORAGE_KEY = 'yt-client:settings'
@@ -284,6 +286,9 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
       : undefined,
     emojiPicker: coerceEmojiPickerSettings(stored.emojiPicker),
     pageBackground: coercePageBackground(stored.pageBackground),
+    shareLiveActivity: typeof stored.shareLiveActivity === 'boolean'
+      ? stored.shareLiveActivity
+      : DEFAULT_SETTINGS.shareLiveActivity,
   }
 }
 

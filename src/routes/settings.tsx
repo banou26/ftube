@@ -49,6 +49,7 @@ import { ShortcutsDialog } from '../player/shortcuts'
 import { THEATER_MODES } from '../player/theater'
 import { atHandle, useSession } from '../session'
 import { getSettings, subscribeSettings, updateSettings } from '../settings'
+import { SOCIAL_INBOX_URL, SOCIAL_INTEGRATIONS_URL, SOCIAL_SITE_URL, watchLiveActivity, type LiveActivityStatusSnapshot } from '../social/live-activity'
 import { showUndoableToast } from '../undo'
 import { searchSettings, settingsSearchHref } from './settings-search'
 import { CUSTOMIZATION_TABS, readCustomizationTab, readSettingsSection, SETTINGS_SECTIONS } from './settings-sections'
@@ -982,6 +983,171 @@ const RecommendationsResetRow = (
     </button>
   </div>
 )
+
+const LIVE_ACTIVITY_STATUS_COPY: Record<string, string> = {
+  checking: 'Checking Social...',
+  allowed: 'Connected through Social.',
+  asked: 'Approve FTube in Social.',
+  off: 'Not approved in Social.',
+  'not-here': 'Not approved in Social.',
+  'no-name': 'Set a name in Social first.',
+  locked: 'Unlock Social to share.',
+  outdated: 'Update Social to share.',
+  unsupported: 'Requires FKN.',
+  unavailable: 'Social unavailable.',
+}
+
+const LiveActivitySettingRow = (
+  { enabled, onToggle }: {
+    enabled: boolean
+    onToggle: (next: boolean) => void
+  },
+) => {
+  const [liveState, setLiveState] = useState<LiveActivityStatusSnapshot>(() => watchLiveActivity.getStatus())
+
+  useEffect(() => {
+    const unsubscribe = watchLiveActivity.subscribeStatus(setLiveState)
+    if (!enabled) return unsubscribe
+    const current = watchLiveActivity.getStatus()
+    if (!current.busy && current.status === null) void watchLiveActivity.refreshStatus()
+    return unsubscribe
+  }, [enabled])
+
+  const stateKey = liveState.status?.state ?? (enabled ? 'checking' : 'off')
+  const statusCopy = LIVE_ACTIVITY_STATUS_COPY[stateKey] ?? LIVE_ACTIVITY_STATUS_COPY.unavailable
+
+  const handleDisconnect = () => {
+    void watchLiveActivity.disconnect().then((next) => {
+      if (next.state === 'off' || next.state === 'not-here') {
+        onToggle(false)
+        showToast('Disconnected from Social live activity')
+      }
+    })
+  }
+
+  return (
+    <div className='setting-row'>
+      <h3 className='group-label'>Live activity</h3>
+      <div className='group-controls'>
+        <CheckboxRow
+          label="Share what I'm watching (Discord Rich Presence)"
+          targetId='share-live-activity'
+          checked={enabled}
+          onChange={() => {
+            if (enabled) {
+              onToggle(false)
+              return
+            }
+            void watchLiveActivity.requestAccess()
+            onToggle(true)
+          }}
+        />
+        {enabled
+          ? (
+            <>
+              <p className='sub-note' data-live-activity-status={stateKey}>{statusCopy}</p>
+              <div className='inline-fields'>
+                {stateKey === 'asked'
+                  ? (
+                    <>
+                      <a className='action-pill' href={SOCIAL_INBOX_URL} target='_blank' rel='noreferrer'>
+                        Approve in Social
+                      </a>
+                      <button
+                        type='button'
+                        className='choice'
+                        disabled={liveState.busy}
+                        onClick={() => void watchLiveActivity.refreshStatus()}
+                      >
+                        Check status
+                      </button>
+                      <button
+                        type='button'
+                        className='choice'
+                        disabled={liveState.busy}
+                        onClick={handleDisconnect}
+                      >
+                        Disconnect
+                      </button>
+                    </>
+                  )
+                  : stateKey === 'allowed'
+                    ? (
+                      <>
+                        <a className='action-pill' href={SOCIAL_INTEGRATIONS_URL} target='_blank' rel='noreferrer'>
+                          Discord settings
+                        </a>
+                        <button
+                          type='button'
+                          className='choice'
+                          disabled={liveState.busy}
+                          onClick={handleDisconnect}
+                        >
+                          Disconnect
+                        </button>
+                      </>
+                    )
+                    : stateKey === 'off' || stateKey === 'not-here'
+                      ? (
+                        <button
+                          type='button'
+                          className='choice'
+                          disabled={liveState.busy}
+                          onClick={() => void watchLiveActivity.requestAccess()}
+                        >
+                          Request access
+                        </button>
+                      )
+                      : stateKey === 'no-name'
+                        ? (
+                          <>
+                            <a className='action-pill' href={SOCIAL_SITE_URL} target='_blank' rel='noreferrer'>
+                              Open Social
+                            </a>
+                            <button
+                              type='button'
+                              className='choice'
+                              disabled={liveState.busy}
+                              onClick={() => void watchLiveActivity.requestAccess()}
+                            >
+                              Try again
+                            </button>
+                          </>
+                        )
+                        : stateKey === 'locked' || stateKey === 'outdated' || stateKey === 'unsupported'
+                          ? (
+                            <>
+                              <a className='action-pill' href={SOCIAL_SITE_URL} target='_blank' rel='noreferrer'>
+                                Open Social
+                              </a>
+                              <button
+                                type='button'
+                                className='choice'
+                                disabled={liveState.busy}
+                                onClick={() => void watchLiveActivity.refreshStatus()}
+                              >
+                                Check status
+                              </button>
+                            </>
+                          )
+                          : (
+                            <button
+                              type='button'
+                              className='choice'
+                              disabled={liveState.busy}
+                              onClick={() => void watchLiveActivity.refreshStatus()}
+                            >
+                              Try again
+                            </button>
+                          )}
+              </div>
+            </>
+          )
+          : undefined}
+      </div>
+    </div>
+  )
+}
 
 export const SettingsPage = () => {
   useDocumentTitle('Settings')
@@ -2261,6 +2427,11 @@ export const SettingsPage = () => {
                             </p>
                           </div>
                         </div>
+
+                        <LiveActivitySettingRow
+                          enabled={settings.shareLiveActivity}
+                          onToggle={(next: boolean) => set({ shareLiveActivity: next })}
+                        />
 
                         <div className='setting-row'>
                           <h3 className='group-label'>Watch history</h3>

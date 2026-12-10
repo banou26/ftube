@@ -1,5 +1,6 @@
 import type { TargetedEvent, TargetedMouseEvent, TargetedPointerEvent } from 'preact'
 
+import type { LiveActivityBindingHandle } from '../social/live-activity'
 import type { AudioTrack, CaptionPick, CaptionTrack, TranslationLanguage } from '../frame/protocol'
 import type { ShortsMediaState, ShortsMenuActions } from './shorts-menu'
 // must stay type-only: a value import puts the on-demand shaka chunk back in the entry
@@ -31,6 +32,7 @@ import { ShortsOptionsMenu } from './shorts-menu'
 import { SpeedBoostPill, useLongPressSpeed } from './speed-boost'
 import { bindSmoothPlaybackLoop } from './smooth-progress'
 import { bindWheelVolume } from './volume'
+import { watchLiveActivity } from '../social/live-activity'
 
 const playerStyle = css`
   position: relative;
@@ -420,7 +422,7 @@ export type ShortsResumeSignal = {
 
 const ShortsPlayer = (
   {
-    videoId, poster, title, channelName, active, preload = false, initialTime, shortcutsDisabled, menuActions,
+    videoId, poster, title, channelName, channelId, channelAvatar, active, preload = false, initialTime, shortcutsDisabled, menuActions,
     canDocumentPip = false, inDocumentPip = false, onRequestDocumentPip, onExitDocumentPip, onNext, onPrevious, resumeSignal,
     onMediaState, onVideoElement, onPlaybackChange, onMenuOpenChange, onReady, onRefused,
   }: {
@@ -428,6 +430,8 @@ const ShortsPlayer = (
     poster?: string
     title?: string
     channelName?: string
+    channelId?: string
+    channelAvatar?: string
     active: boolean
     preload?: boolean
     initialTime?: number
@@ -453,6 +457,7 @@ const ShortsPlayer = (
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null)
   const controllerRef = useRef<Awaited<ReturnType<typeof startShakaPlayback>> | undefined>(undefined)
+  const liveActivityHandleRef = useRef<LiveActivityBindingHandle | null>(null)
   const activeRef = useRef(active)
   activeRef.current = active
   const inDocumentPipRef = useRef(inDocumentPip)
@@ -867,6 +872,39 @@ const ShortsPlayer = (
       onNext: hasNextTrack ? () => onNextRef.current?.() : undefined,
     })
   }, [active, videoEl, inDocumentPip, hasNextTrack, hasPreviousTrack])
+
+  useEffect(() => {
+    if (!active || !videoEl || inDocumentPip) return
+    const handle = watchLiveActivity.bindVideo(videoEl, {
+      videoId,
+      title,
+      channelName,
+      channelId,
+      channelAvatar,
+      poster,
+      isShort: true,
+      isLive: false,
+    })
+    liveActivityHandleRef.current = handle
+    return () => {
+      if (liveActivityHandleRef.current === handle) liveActivityHandleRef.current = null
+      handle.unbind()
+    }
+  }, [active, videoEl, inDocumentPip])
+
+  useEffect(() => {
+    if (!active || !videoEl || inDocumentPip) return
+    liveActivityHandleRef.current?.update({
+      videoId,
+      title,
+      channelName,
+      channelId,
+      channelAvatar,
+      poster,
+      isShort: true,
+      isLive: false,
+    })
+  }, [active, videoEl, inDocumentPip, videoId, title, channelName, channelId, channelAvatar, poster])
 
   useEffect(() => {
     if (ready && hasFrame) onReadyRef.current?.(true)

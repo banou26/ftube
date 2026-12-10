@@ -1,6 +1,7 @@
 import type { TargetedEvent } from 'preact'
 import type shaka from 'shaka-player'
 
+import type { LiveActivityBindingHandle } from '../social/live-activity'
 import type { AudioTrack, CaptionPick, CaptionTrack, EndScreenElement, PlaybackRefusal, Storyboard, TranslationLanguage } from '../frame/protocol'
 import type { Point } from '../components/ui/popup'
 import type { WatchMetaQuery } from '../generated/graphql'
@@ -86,6 +87,7 @@ import { TimedCommentsOverlay } from './timed-comments-overlay'
 import { endAction } from './up-next'
 import { usePlayerState } from './use-player-state'
 import { stepVideoVolume, toggleVideoMute } from './volume'
+import { watchLiveActivity } from '../social/live-activity'
 
 // the player's box is its frame's, which stays as the video changes; this fills it, less the panel beside it in full screen
 export const playerStyle = css`
@@ -433,7 +435,7 @@ const classifyEmbedError = (error: unknown, refused: PlaybackRefusal | undefined
 
 const VideoPlayer = (
   {
-    videoId, playerParams, list, title, poster, channelName, startAt, clip, clipSuspended = false, onExitClip,
+    videoId, playerParams, list, title, poster, channelName, channelId, channelAvatar, isLiveHint = false, startAt, clip, clipSuspended = false, onExitClip,
     defaultLoop = false, docked = false, claimed = true, compact = false,
     isShort = false, onStepShort, canDocumentPip = false, inDocumentPip = false, onToggleDocumentPip,
     theater = 'default', onTheater, onMiniplayer, upNext, embed,
@@ -445,6 +447,9 @@ const VideoPlayer = (
     title?: string
     poster?: string
     channelName?: string
+    channelId?: string
+    channelAvatar?: string
+    isLiveHint?: boolean
     startAt?: number
     clip?: ClipRange
     clipSuspended?: boolean
@@ -588,6 +593,7 @@ const VideoPlayer = (
     setSleepMenu(value => value + 1)
   }, [])
   const nativeTransitionRef = useRef<NativeTransitionController | null>(null)
+  const liveActivityHandleRef = useRef<LiveActivityBindingHandle | null>(null)
   const markExplicitPause = useCallback(() => {
     nativeTransitionRef.current?.markExplicitPause()
   }, [])
@@ -1610,6 +1616,39 @@ const VideoPlayer = (
       onNext: hasNext ? () => latest.current.onNext?.() : undefined,
     })
   }, [videoElement, inDocumentPip, hasNext, hasPrevious, isChromeless])
+
+  useEffect(() => {
+    if (!videoElement || isEmbed || isChromeless) return
+    const handle = watchLiveActivity.bindVideo(videoElement, {
+      videoId,
+      title,
+      channelName,
+      channelId,
+      channelAvatar,
+      poster,
+      isShort,
+      isLive: isLive || Boolean(isLiveHint),
+    })
+    liveActivityHandleRef.current = handle
+    return () => {
+      if (liveActivityHandleRef.current === handle) liveActivityHandleRef.current = null
+      handle.unbind()
+    }
+  }, [videoElement, isEmbed, isChromeless])
+
+  useEffect(() => {
+    if (!videoElement || isEmbed || isChromeless) return
+    liveActivityHandleRef.current?.update({
+      videoId,
+      title,
+      channelName,
+      channelId,
+      channelAvatar,
+      poster,
+      isShort,
+      isLive: isLive || Boolean(isLiveHint),
+    })
+  }, [videoElement, isEmbed, isChromeless, videoId, title, channelName, channelId, channelAvatar, poster, isShort, isLive, isLiveHint])
 
   const disableKeyboard = Boolean(embed?.disableKeyboard)
   useEffect(() => {

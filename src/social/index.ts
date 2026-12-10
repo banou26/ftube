@@ -2,6 +2,16 @@ import type { Participant } from '@banou/social'
 
 export type {
   Availability,
+  DiscordActivityPlatform,
+  DiscordActivitySecrets,
+  LiveActivity,
+  LiveActivityAnswer,
+  LiveActivityButton,
+  LiveActivityDiscord,
+  LiveActivityKind,
+  LiveActivityParty,
+  LiveActivityState,
+  LiveActivityStatusDisplay,
   Participant,
   Post,
   Presence,

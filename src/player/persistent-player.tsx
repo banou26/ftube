@@ -1641,6 +1641,9 @@ const PersistentPlayer = () => {
                   title={activeTitle}
                   poster={session.poster}
                   channelName={watch?.channel?.name ?? session.channelName ?? undefined}
+                  channelId={watch?.channel?.id ?? undefined}
+                  channelAvatar={watch?.channel?.avatar ?? undefined}
+                  isLiveHint={watch?.isLive === true}
                   startAt={session.startAt}
                   clip={isShort ? undefined : session.clip}
                   clipSuspended={Boolean(session.clipSuspended)}

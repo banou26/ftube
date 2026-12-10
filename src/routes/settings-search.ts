@@ -598,6 +598,14 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     targetSelector: '[data-setting-target="privacy-policy"]',
   },
   {
+    id: 'share-live-activity',
+    label: 'Share what I\'m watching (Discord Rich Presence)',
+    section: 'privacy',
+    breadcrumb: 'Privacy > Live activity',
+    keywords: ['discord', 'rich presence', 'rpc', 'social', 'live activity', 'watching', 'status', 'presence', 'share', 'privacy'],
+    targetSelector: '[data-setting-target="share-live-activity"]',
+  },
+  {
     id: 'watch-history',
     label: 'Watch history',
     section: 'privacy',

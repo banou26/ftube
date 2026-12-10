@@ -871,3 +871,29 @@ describe('the auto chapters setting', () => {
     expect(reloaded.getSettings().autoChapters).toBe(false)
   })
 })
+
+describe('the live activity setting', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('defaults to false, ignores non-boolean values, and persists updates', async () => {
+    expect((await load()).getSettings().shareLiveActivity).toBe(false)
+    expect((await load({ shareLiveActivity: 'yes' })).getSettings().shareLiveActivity).toBe(false)
+    expect((await load({ shareLiveActivity: 1 })).getSettings().shareLiveActivity).toBe(false)
+    expect((await load({ shareLiveActivity: true })).getSettings().shareLiveActivity).toBe(true)
+
+    const written: string[] = []
+    vi.resetModules()
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    const { updateSettings } = await import('../../src/settings')
+    updateSettings({ shareLiveActivity: true })
+    const enabled = JSON.parse(written.at(-1)!)
+    expect(enabled.shareLiveActivity).toBe(true)
+    expect((await load(enabled)).getSettings().shareLiveActivity).toBe(true)
+
+    const reloaded = await load(enabled)
+    expect(reloaded.updateSettings({ shareLiveActivity: false }).shareLiveActivity).toBe(false)
+    expect(reloaded.getSettings().shareLiveActivity).toBe(false)
+  })
+})
