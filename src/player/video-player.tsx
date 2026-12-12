@@ -58,6 +58,7 @@ import { isSpaceTarget, isTypingTarget, PlayerControls } from './controls'
 import { nextTap, tapSide, type TapRun } from './double-tap-seek'
 import { EndScreen, UpNextCountdown } from './end-screen'
 import { EndScreenElements } from './end-screen-elements'
+import { FrameGenOverlay } from './frame-gen-overlay'
 import { InfoCards } from './info-cards'
 import { pictureOf } from './end-screen-layout'
 import type { NativeTransitionController } from './ios-playback'
@@ -137,7 +138,38 @@ export const playerStyle = css`
     pointer-events: none;
   }
 
+  /* frame generation (APP-1443): the generated frames over the video, in its box, and only once there is one to show */
+  .frame-gen-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+    visibility: hidden;
+  }
+
+  .frame-gen-canvas[data-presenting='true'] {
+    visibility: visible;
+  }
+
+  .frame-gen-badge {
+    position: absolute;
+    top: 1.2rem;
+    left: 1.2rem;
+    padding: 0.4rem 0.8rem;
+    border-radius: 0.4rem;
+    background: rgba(0, 0, 0, 0.6);
+    color: #fff;
+    font-size: 1.2rem;
+    font-weight: 500;
+    line-height: 1.6rem;
+    pointer-events: none;
+    user-select: none;
+  }
+
   &[data-embed-fit='cover'] video,
+  &[data-embed-fit='cover'] .frame-gen-canvas,
   &[data-embed-fit='cover'] .poster {
     object-fit: cover;
   }
@@ -589,6 +621,7 @@ const VideoPlayer = (
   const sampleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [timesUp, setTimesUp] = useState(false)
   const sleepTimerEnabled = useSetting('sleepTimerEnabled') && !isEmbed
+  const frameGeneration = useSetting('frameGeneration')
   const [sleepMenu, setSleepMenu] = useState(0)
   const closeTimesUp = useCallback(() => setTimesUp(false), [])
   // as on youtube.com, Escape on Time's up over a finished video also cancels the countdown to the next one
@@ -2147,6 +2180,19 @@ const VideoPlayer = (
         onClick={isChromeless ? undefined : onSurfaceClick}
         onDblClick={onSurfaceDoubleClick}
       />
+      {/* native picture in picture shows the video alone, and a document one moves the player to another window */}
+      {!isChromeless && video
+        ? (
+          <FrameGenOverlay
+            video={video}
+            videoKey={`${videoId}:${attempt}`}
+            enabled={frameGeneration && !inPip && !inDocumentPip && !status && !refusal}
+            fps={state.videoFps}
+            playbackRate={state.playbackRate}
+            controlsVisible={(active || state.paused || settingsOpen) && !grid && !docked && !compact}
+          />
+        )
+        : undefined}
       {!isChromeless && showSpinner ? <div className='spinner' /> : undefined}
       {video && !inPip && !status && !refusal && (!isChromeless || caption !== undefined)
         ? (

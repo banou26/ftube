@@ -52,6 +52,7 @@ import {
   toggleBarControlVisibility,
   toggleSettingsMenuItem,
 } from '../player/control-layout'
+import { FRAME_GEN_TARGET_FPS, frameGenSupported } from '../player/frame-gen'
 import { REPEAT_BAR_ACTION_OPTIONS } from '../player/repeat'
 import { DEFAULT_SPONSOR_COLOR, resetPlayerCustomization } from '../settings'
 import { isHexEditableDraft, normalizeHexColor } from '../theme/palette'
@@ -1375,6 +1376,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
       repeatBarAction: settings.repeatBarAction,
       showRepeatStartMarker: settings.showRepeatStartMarker,
       sponsorColor: settings.sponsorColor,
+      frameGeneration: settings.frameGeneration,
     }
     resetPlayerCustomization()
     hexDirtyRef.current = false
@@ -1391,6 +1393,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
   }
 
   const isDefaultSponsorColor = settings.sponsorColor === DEFAULT_SPONSOR_COLOR
+  const frameGenAvailable = frameGenSupported()
 
   return (
     <section
@@ -1451,6 +1454,26 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
               : undefined}
           </div>
         </div>
+      </div>
+
+      <div className='seek-section'>
+        <h2 className='section-heading'>Smooth video</h2>
+        <label className='seek-option'>
+          <input
+            type='checkbox'
+            className='checkbox'
+            data-setting-target='frame-generation'
+            aria-label={`Interpolate videos to ${FRAME_GEN_TARGET_FPS} fps`}
+            aria-describedby='frame-generation-hint'
+            checked={settings.frameGeneration}
+            disabled={!frameGenAvailable && !settings.frameGeneration}
+            onChange={() => onUpdate({ frameGeneration: !settings.frameGeneration })}
+          />
+          <span>{`Interpolate videos to ${FRAME_GEN_TARGET_FPS} fps`}</span>
+        </label>
+        <p id='frame-generation-hint' className='section-hint'>
+          {frameGenAvailable ? 'Frames generated on your GPU by FlyHigh Engine.' : 'Needs WebGPU.'}
+        </p>
       </div>
 
       <div className='seek-section'>

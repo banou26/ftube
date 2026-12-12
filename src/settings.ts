@@ -129,6 +129,8 @@ export type Settings = {
   repeatBarAction: RepeatBarAction
   showRepeatStartMarker: boolean
   sponsorColor: string
+  // brings videos under 60 fps up to 60 with frames FlyHigh Engine generates on the GPU (APP-1443)
+  frameGeneration: boolean
   timedComments: boolean
   autoTranslateComments: boolean
   commentTranslateLanguage?: string
@@ -191,6 +193,7 @@ export const DEFAULT_SETTINGS: Settings = {
   repeatBarAction: DEFAULT_REPEAT_BAR_ACTION,
   showRepeatStartMarker: true,
   sponsorColor: DEFAULT_SPONSOR_COLOR,
+  frameGeneration: false,
   timedComments: false,
   autoTranslateComments: false,
   commentTranslateLanguage: undefined,
@@ -293,6 +296,7 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
     repeatBarAction: coerceRepeatBarAction(stored.repeatBarAction),
     showRepeatStartMarker: typeof stored.showRepeatStartMarker === 'boolean' ? stored.showRepeatStartMarker : DEFAULT_SETTINGS.showRepeatStartMarker,
     sponsorColor: normalizeHexColor(stored.sponsorColor) ?? DEFAULT_SPONSOR_COLOR,
+    frameGeneration: typeof stored.frameGeneration === 'boolean' ? stored.frameGeneration : DEFAULT_SETTINGS.frameGeneration,
     timedComments: typeof stored.timedComments === 'boolean' ? stored.timedComments : DEFAULT_SETTINGS.timedComments,
     autoTranslateComments: typeof stored.autoTranslateComments === 'boolean'
       ? stored.autoTranslateComments
@@ -443,7 +447,7 @@ export const resetPageBackground = () => {
   return next
 }
 
-/** Restores default player control bar layout, menu visibility and order, customize shortcut, heatmap, sponsor color, and fullscreen actions options. */
+/** Restores default player control bar layout, menu visibility and order, customize shortcut, heatmap, sponsor color, fullscreen actions, and frame generation options. */
 export const resetPlayerCustomization = () =>
   updateSettings({
     playerBarLayout: cloneDefaultPlayerBarLayout(),
@@ -455,6 +459,7 @@ export const resetPlayerCustomization = () =>
     repeatBarAction: DEFAULT_SETTINGS.repeatBarAction,
     showRepeatStartMarker: DEFAULT_SETTINGS.showRepeatStartMarker,
     sponsorColor: DEFAULT_SPONSOR_COLOR,
+    frameGeneration: DEFAULT_SETTINGS.frameGeneration,
   })
 
 /** Restores default emoji picker layout, skin tone default, and behavior options. */

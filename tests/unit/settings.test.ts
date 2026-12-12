@@ -885,6 +885,29 @@ describe('the auto chapters setting', () => {
   })
 })
 
+describe('the frame generation setting (APP-1443)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('is off by default, ignores non-boolean values, persists, and goes off again with the player settings reset', async () => {
+    expect((await load()).getSettings().frameGeneration).toBe(false)
+    expect((await load({ frameGeneration: 'yes' })).getSettings().frameGeneration).toBe(false)
+    expect((await load({ frameGeneration: 1 })).getSettings().frameGeneration).toBe(false)
+    expect((await load({ frameGeneration: true })).getSettings().frameGeneration).toBe(true)
+
+    const written: string[] = []
+    vi.resetModules()
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    const { updateSettings, resetPlayerCustomization } = await import('../../src/settings')
+    updateSettings({ frameGeneration: true })
+    const enabled = JSON.parse(written.at(-1)!)
+    expect(enabled.frameGeneration).toBe(true)
+    expect((await load(enabled)).getSettings().frameGeneration).toBe(true)
+    expect(resetPlayerCustomization().frameGeneration).toBe(false)
+  })
+})
+
 describe('the live activity setting', () => {
   afterEach(() => {
     vi.unstubAllGlobals()

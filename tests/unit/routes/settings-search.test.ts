@@ -38,6 +38,9 @@ describe('settings search', () => {
   it('matches common synonyms, multi-word queries, and case-insensitive input', () => {
     expect(searchSettings('  SUBTITLES  ').map(item => item.id)).toContain('captions-language')
     expect(searchSettings('heatmap').map(item => item.id)).toContain('show-most-replayed')
+    expect(searchSettings('60 fps')[0]?.id).toBe('frame-generation')
+    expect(searchSettings('interpolation').map(item => item.id)).toContain('frame-generation')
+    expect(searchSettings('frame rate').map(item => item.id)).toContain('frame-generation')
     expect(searchSettings('sponsorblock').map(item => item.id)).toContain('skip-sponsors')
     expect(searchSettings('bedtime').map(item => item.id)).toContain('sleep-timer-enabled')
     expect(searchSettings('thumbs down').map(item => item.id)).toContain('show-dislikes')

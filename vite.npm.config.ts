@@ -75,6 +75,12 @@ export default defineConfig({
               priority: 50,
             },
             {
+              // FlyHigh Engine loads only for a person who turned frame generation on (APP-1443)
+              name: 'frame-gen',
+              test: /src[\\/]player[\\/]frame-gen-host\.|vendor[\\/]flyhigh-engine[\\/]/,
+              priority: 45,
+            },
+            {
               name: 'comments',
               test: /src[\\/]components[\\/](?:comments|emoji-picker|youtube-emojis)\./,
               priority: 40,

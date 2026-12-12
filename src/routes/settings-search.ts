@@ -266,6 +266,15 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     targetSelector: '[data-setting-target="player-customize-shortcut"]',
   },
   {
+    id: 'frame-generation',
+    label: 'Interpolate videos to 60 fps',
+    section: 'customization',
+    tab: 'player',
+    breadcrumb: 'Customization > Player > Smooth video',
+    keywords: ['60 fps', 'fps', 'frame rate', 'framerate', 'interpolation', 'interpolate', 'smooth', 'frame generation', 'framegen', 'motion', 'flyhigh'],
+    targetSelector: '[data-setting-target="frame-generation"]',
+  },
+  {
     id: 'show-most-replayed',
     label: 'Show most replayed moments',
     section: 'customization',
