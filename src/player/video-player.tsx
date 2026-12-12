@@ -55,6 +55,7 @@ import { CaptionOverlay } from './caption-overlay'
 import { captionDeclarations, stepCaptionSize } from './caption-style'
 import { chapterIndexAt, chapterStep } from './chapters'
 import { isSpaceTarget, isTypingTarget, PlayerControls } from './controls'
+import { nextTap, tapSide, type TapRun } from './double-tap-seek'
 import { EndScreen, UpNextCountdown } from './end-screen'
 import { EndScreenElements } from './end-screen-elements'
 import { InfoCards } from './info-cards'
@@ -96,6 +97,8 @@ export const playerStyle = css`
   position: absolute;
   inset: 0;
   background: #000;
+  /* a double tap seeks (APP-1379), so the browser must not zoom on it or hold back the second tap */
+  touch-action: manipulation;
   transition: background-color 0.2s ease;
   /* the controls and the end screen lay out for the player's own width, which is the miniplayer's 400 px wherever the page is */
   container: player / inline-size;
@@ -625,6 +628,7 @@ const VideoPlayer = (
   const lastTouchAtRef = useRef(0)
   const lastTouchEndAtRef = useRef(0)
   const touchGestureRef = useRef(false)
+  const doubleTapRef = useRef<TapRun | undefined>(undefined)
   const surfaceRef = useRef<HTMLDivElement | null>(null)
   const [touchMiniControls, setTouchMiniControls] = useState(false)
   const touchMiniAtPressRef = useRef(false)
@@ -1918,14 +1922,14 @@ const VideoPlayer = (
       if (toggleCaptionRef.current === trigger) toggleCaptionRef.current = undefined
     }
   }, [toggleCaptionRef])
-  const seekWindowByRef = useRef<(delta: number) => void>(() => {})
-  seekWindowByRef.current = (delta: number) => {
+  const seekWindowByRef = useRef<(delta: number, shown?: number) => void>(() => {})
+  seekWindowByRef.current = (delta: number, shown = Math.abs(delta)) => {
     const current = videoRef.current
     if (!current) return
     const effectiveClip = latest.current.clipSuspended ? undefined : latest.current.activeClip
     const range = seekWindow(current, latest.current.player, effectiveClip)
     current.currentTime = clampToWindow(range, current.currentTime + delta)
-    flash(delta < 0 ? 'back' : 'forward', String(Math.abs(delta)))
+    flash(delta < 0 ? 'back' : 'forward', String(shown))
   }
   useEffect(() => {
     if (!seekByRef) return
@@ -1952,6 +1956,26 @@ const VideoPlayer = (
       if (!touchMiniAtPressRef.current) revealTouchMiniControls()
       else hideTouchMiniControls()
       return
+    }
+    if (isTouchPointer(pointerType) && !docked && !compact) {
+      // youtube.com's double tap: the first tap shows or hides the controls as any tap does, the second on the
+      // same half seeks 10 s that way, and every further tap adds 10 s, shown as the run's total
+      const box = surfaceRef.current?.getBoundingClientRect()
+      const { run, seek } = menuAtPress.current
+        ? { run: undefined, seek: undefined }
+        : nextTap(doubleTapRef.current, {
+          at: Date.now(),
+          side: tapSide(event.clientX - (box?.left ?? 0), box?.width ?? 0),
+          active: activeAtPressRef.current,
+        })
+      doubleTapRef.current = run
+      if (run && seek) {
+        seekWindowByRef.current(seek.delta, seek.total)
+        // the controls go back to how they were before the first tap, and stay while paused or in settings
+        if (run.activeBefore || videoRef.current?.paused || settingsOpen) wake()
+        else hideControls()
+        return
+      }
     }
     const action = decideSurfaceClick({
       pointerType,
