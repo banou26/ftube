@@ -1,6 +1,7 @@
 import type { ComponentChildren, TargetedKeyboardEvent } from 'preact'
 import type { SleepTimer } from '../player/sleep-timer'
 import type { QualityPreference, Settings } from '../settings'
+import type { Access } from '../social'
 import type { SettingsSearchItem } from './settings-search'
 import type { CustomizationTabId, SettingsSectionId } from './settings-sections'
 
@@ -49,7 +50,8 @@ import { ShortcutsDialog } from '../player/shortcuts'
 import { THEATER_MODES } from '../player/theater'
 import { atHandle, useSession } from '../session'
 import { getSettings, subscribeSettings, updateSettings } from '../settings'
-import { SOCIAL_INBOX_URL, SOCIAL_INTEGRATIONS_URL, SOCIAL_SITE_URL, watchLiveActivity, type LiveActivityStatusSnapshot } from '../social/live-activity'
+import { SOCIAL_SITE_URL } from '../social/live-activity'
+import { loadedLiveActivitySocial, loadLiveActivitySocial, type LiveActivitySocial } from '../social/live-activity-bridge'
 import { LIVE_ACTIVITY_STATUS_DISPLAY_OPTIONS, type LiveActivitySettings } from '../social/live-activity-settings'
 import { showUndoableToast } from '../undo'
 import { searchSettings, settingsSearchHref } from './settings-search'
@@ -414,7 +416,8 @@ const page = css`
     color: var(--text-inverse);
   }
 
-  .choice:disabled {
+  .choice:disabled,
+  .action-pill:disabled {
     cursor: default;
     opacity: 0.5;
   }
@@ -985,17 +988,49 @@ const RecommendationsResetRow = (
   </div>
 )
 
-const LIVE_ACTIVITY_STATUS_COPY: Record<string, string> = {
+const LIVE_ACTIVITY_STATUS_COPY = {
   checking: 'Checking Social...',
   allowed: 'Connected through Social.',
   asked: 'Approve FTube in Social.',
   off: 'Not approved in Social.',
-  'not-here': 'Not approved in Social.',
-  'no-name': 'Set a name in Social first.',
+  setup: 'Set up Social first.',
   locked: 'Unlock Social to share.',
-  outdated: 'Update Social to share.',
-  unsupported: 'Requires FKN.',
+  'signed-out': 'Sign in to FKN to share.',
   unavailable: 'Social unavailable.',
+} as const
+
+type LiveActivityStatusKey = keyof typeof LIVE_ACTIVITY_STATUS_COPY
+
+const liveActivityStatusOf = (access: Access | undefined): LiveActivityStatusKey => {
+  if (!access) return 'checking'
+  if (!access.ready) return access.reason
+  if (access.activity) return 'allowed'
+  return access.asked.includes('activity') ? 'asked' : 'off'
+}
+
+const UNAVAILABLE: Access = { ready: false, reason: 'unavailable' }
+
+/**
+ * `@banou/social`, loaded with the broker frame as the page opens, and Social's access as it answers now and after
+ * each change. Social's popup opens only from a call made inside the click, before any await, which a lazy import in
+ * the click would come after.
+ */
+const useLiveActivitySocial = () => {
+  const [social, setSocial] = useState<LiveActivitySocial | undefined>(loadedLiveActivitySocial)
+  const [access, setAccess] = useState<Access>()
+  useEffect(() => {
+    let live = true
+    void loadLiveActivitySocial().then((loaded) => {
+      if (live) setSocial(loaded)
+    }, () => {
+      if (live) setAccess(UNAVAILABLE)
+    })
+    return () => {
+      live = false
+    }
+  }, [])
+  useEffect(() => social?.onAccess(setAccess), [social])
+  return { social, access, setAccess }
 }
 
 const LiveActivitySettingRow = (
@@ -1006,27 +1041,45 @@ const LiveActivitySettingRow = (
     onChangeOptions: (patch: Partial<LiveActivitySettings>) => void
   },
 ) => {
-  const [liveState, setLiveState] = useState<LiveActivityStatusSnapshot>(() => watchLiveActivity.getStatus())
+  const { social, access, setAccess } = useLiveActivitySocial()
+  const [busy, setBusy] = useState(false)
 
-  useEffect(() => {
-    const unsubscribe = watchLiveActivity.subscribeStatus(setLiveState)
-    if (!enabled) return unsubscribe
-    const current = watchLiveActivity.getStatus()
-    if (!current.busy && current.status === null) void watchLiveActivity.refreshStatus()
-    return unsubscribe
-  }, [enabled])
+  const stateKey = liveActivityStatusOf(access)
+  const statusCopy = LIVE_ACTIVITY_STATUS_COPY[stateKey]
 
-  const stateKey = liveState.status?.state ?? (enabled ? 'checking' : 'off')
-  const statusCopy = LIVE_ACTIVITY_STATUS_COPY[stateKey] ?? LIVE_ACTIVITY_STATUS_COPY.unavailable
+  // each caller makes its call to Social first thing in the click, so a popup it opens is not blocked
+  const settle = (answer: Promise<Access>, then?: (next: Access) => void) => {
+    setBusy(true)
+    void answer.then((next) => {
+      setAccess(next)
+      setBusy(false)
+      then?.(next)
+    })
+  }
+
+  const ask = () => {
+    if (social) settle(social.ask({ activity: true }))
+  }
+
+  const check = () => {
+    if (social) settle(social.access())
+  }
 
   const handleDisconnect = () => {
-    void watchLiveActivity.disconnect().then((next) => {
-      if (next.state === 'off' || next.state === 'not-here') {
+    if (!social) return
+    settle(social.stop('activity'), (next) => {
+      if (next.ready && !next.activity) {
         onToggle(false)
         showToast('Disconnected from Social live activity')
       }
     })
   }
+
+  const actionButton = (label: string, onClick: () => void) => (
+    <button type='button' className='choice' disabled={busy || !social} onClick={onClick}>
+      {label}
+    </button>
+  )
 
   return (
     <div className='setting-row'>
@@ -1041,7 +1094,7 @@ const LiveActivitySettingRow = (
               onToggle(false)
               return
             }
-            void watchLiveActivity.requestAccess()
+            if (stateKey !== 'allowed') ask()
             onToggle(true)
           }}
         />
@@ -1053,96 +1106,56 @@ const LiveActivitySettingRow = (
                 {stateKey === 'asked'
                   ? (
                     <>
-                      <a className='action-pill' href={SOCIAL_INBOX_URL} target='_blank' rel='noreferrer'>
+                      <button
+                        type='button'
+                        className='action-pill'
+                        disabled={busy || !social}
+                        onClick={() => social && settle(social.setup('apps'))}
+                      >
                         Approve in Social
-                      </a>
-                      <button
-                        type='button'
-                        className='choice'
-                        disabled={liveState.busy}
-                        onClick={() => void watchLiveActivity.refreshStatus()}
-                      >
-                        Check status
                       </button>
-                      <button
-                        type='button'
-                        className='choice'
-                        disabled={liveState.busy}
-                        onClick={handleDisconnect}
-                      >
-                        Disconnect
-                      </button>
+                      {actionButton('Disconnect', handleDisconnect)}
                     </>
                   )
                   : stateKey === 'allowed'
                     ? (
                       <>
-                        <a className='action-pill' href={SOCIAL_INTEGRATIONS_URL} target='_blank' rel='noreferrer'>
-                          Discord settings
-                        </a>
                         <button
                           type='button'
-                          className='choice'
-                          disabled={liveState.busy}
-                          onClick={handleDisconnect}
+                          className='action-pill'
+                          disabled={busy || !social}
+                          onClick={() => social && settle(social.setup('integrations'))}
                         >
-                          Disconnect
+                          Discord settings
                         </button>
+                        {actionButton('Disconnect', handleDisconnect)}
                       </>
                     )
-                    : stateKey === 'off' || stateKey === 'not-here'
-                      ? (
-                        <button
-                          type='button'
-                          className='choice'
-                          disabled={liveState.busy}
-                          onClick={() => void watchLiveActivity.requestAccess()}
-                        >
-                          Request access
-                        </button>
-                      )
-                      : stateKey === 'no-name'
+                    : stateKey === 'off'
+                      ? actionButton('Request access', ask)
+                      : stateKey === 'setup'
                         ? (
-                          <>
-                            <a className='action-pill' href={SOCIAL_SITE_URL} target='_blank' rel='noreferrer'>
-                              Open Social
-                            </a>
-                            <button
-                              type='button'
-                              className='choice'
-                              disabled={liveState.busy}
-                              onClick={() => void watchLiveActivity.requestAccess()}
-                            >
-                              Try again
-                            </button>
-                          </>
+                          <button
+                            type='button'
+                            className='action-pill'
+                            disabled={busy || !social}
+                            onClick={() => social && settle(social.setup())}
+                          >
+                            Set up Social
+                          </button>
                         )
-                        : stateKey === 'locked' || stateKey === 'outdated' || stateKey === 'unsupported'
+                        : stateKey === 'locked'
                           ? (
                             <>
                               <a className='action-pill' href={SOCIAL_SITE_URL} target='_blank' rel='noreferrer'>
                                 Open Social
                               </a>
-                              <button
-                                type='button'
-                                className='choice'
-                                disabled={liveState.busy}
-                                onClick={() => void watchLiveActivity.refreshStatus()}
-                              >
-                                Check status
-                              </button>
+                              {actionButton('Check status', check)}
                             </>
                           )
-                          : (
-                            <button
-                              type='button'
-                              className='choice'
-                              disabled={liveState.busy}
-                              onClick={() => void watchLiveActivity.refreshStatus()}
-                            >
-                              Try again
-                            </button>
-                          )}
+                          : stateKey === 'checking'
+                            ? undefined
+                            : actionButton(stateKey === 'signed-out' ? 'Check status' : 'Try again', check)}
               </div>
               <CheckboxRow
                 label='Share videos'
@@ -1266,6 +1279,11 @@ export const SettingsPage = () => {
   const dismissedCount = dismissed.videos.size + dismissed.channels.size
 
   useEffect(() => subscribeSettings(setSettings), [])
+
+  // ready before any press on Live activity, whose presses open Social's popup
+  useEffect(() => {
+    void loadLiveActivitySocial().catch(() => {})
+  }, [])
 
   useEffect(() => subscribeSleepTimer(() => setSleepTimerState(getSleepTimer())), [])
 

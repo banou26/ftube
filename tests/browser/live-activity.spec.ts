@@ -1,94 +1,16 @@
-import type { Page } from '@playwright/test'
+import type { MockAccess } from './mock-social'
 
 import { installMockPlayback } from './mock-playback'
+import { ALLOWED, installMockSocial, NOTHING, readSets, readSocialCalls, readSocialLoadCount, setMockAccess, tellMockAccess } from './mock-social'
 import { expect, hideFknNotice, test } from './test'
 
-const MOCK_SOCIAL_BRIDGE_JS = `
-const record = (method, payload) => {
-  window.__mockSocialCalls = window.__mockSocialCalls || []
-  window.__mockSocialCalls.push(payload === undefined ? { method } : { method, payload })
-}
-const stateOf = () => {
-  try {
-    return JSON.parse(sessionStorage.getItem('__mockSocialState') || '{"state":"allowed"}')
-  } catch {
-    return { state: 'allowed' }
-  }
-}
+const callsOf = async (page: import('@playwright/test').Page, method: string) =>
+  (await readSocialCalls(page)).filter(call => call.method === method)
 
-export const loadLiveActivitySocial = async () => {
-  window.__mockSocialLoaded = (window.__mockSocialLoaded || 0) + 1
-  return {
-    liveActivity: async () => {
-      record('liveActivity')
-      return stateOf()
-    },
-    allowLiveActivity: async () => {
-      record('allowLiveActivity')
-      return stateOf()
-    },
-    setActivity: async (activity) => {
-      record('setActivity', activity)
-      if (stateOf().state !== 'allowed') return { ok: false, reason: 'not-allowed' }
-      return { ok: true }
-    },
-    clearActivity: async () => {
-      record('clearActivity')
-      return { ok: true }
-    },
-    stopLiveActivity: async () => {
-      record('stopLiveActivity')
-      sessionStorage.setItem('__mockSocialState', JSON.stringify({ state: 'off' }))
-      return { state: 'off' }
-    },
-  }
-}
-`
-
-type MockSocialCall = {
-  method: string
-  payload?: {
-    kind: string
-    name?: string
-    statusDisplay?: string
-    title: string
-    detail?: string
-    detailsUrl?: string
-    stateUrl?: string
-    image?: string
-    imageText?: string
-    imageUrl?: string
-    smallImage?: string
-    smallImageText?: string
-    smallImageUrl?: string
-    link?: string
-    ttlMs?: number
-    buttons?: { label: string, url: string }[]
-    timestamps?: { start?: number, end?: number }
-    discord?: { applicationId?: string }
-  }
-}
-
-const installMockSocialBridge = async (page: Page, initialState: { state: string } = { state: 'allowed' }) => {
-  await page.route('**/src/social/live-activity-bridge.ts*', route =>
-    route.fulfill({ status: 200, contentType: 'application/javascript', body: MOCK_SOCIAL_BRIDGE_JS }))
-  await page.addInitScript((state) => {
-    if (!sessionStorage.getItem('__mockSocialState')) {
-      sessionStorage.setItem('__mockSocialState', JSON.stringify(state))
-    }
-  }, initialState)
-}
-
-const readSocialCalls = (page: Page) =>
-  page.evaluate(() => ((window as unknown as { __mockSocialCalls?: MockSocialCall[] }).__mockSocialCalls ?? []))
-
-const readSocialLoadCount = (page: Page) =>
-  page.evaluate(() => ((window as unknown as { __mockSocialLoaded?: number }).__mockSocialLoaded ?? 0))
-
-test('Privacy setting searches cleanly, handles Social approval states, persists, and disconnects', async ({ page }) => {
+test('Privacy setting searches cleanly, asks Social from the press, follows its answers, persists, and disconnects', async ({ page }) => {
   await hideFknNotice(page)
   await page.route('https://*.sdbx.app/**', route => route.abort())
-  await installMockSocialBridge(page, { state: 'asked' })
+  await installMockSocial(page, NOTHING)
 
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/settings')
@@ -104,40 +26,82 @@ test('Privacy setting searches cleanly, handles Social approval states, persists
   const toggle = page.locator('[data-setting-target="share-live-activity"]')
   await expect(toggle).toBeFocused()
   await expect(toggle).not.toBeChecked()
-  await expect.poll(() => readSocialLoadCount(page)).toBe(0)
+  // the library is loaded with the page, ahead of the press that asks
+  await expect.poll(() => readSocialLoadCount(page)).toBeGreaterThan(0)
+  expect(await callsOf(page, 'ask')).toEqual([])
 
-  // Opt in: requests Social access and displays pending Inbox approval state.
+  // The press asks Social first thing, while the click still lets a popup open.
   await toggle.click()
   await expect(toggle).toBeChecked()
-  await expect.poll(async () => (await readSocialCalls(page)).map(c => c.method)).toContain('allowLiveActivity')
+  await expect.poll(() => callsOf(page, 'ask')).toEqual([{ method: 'ask', payload: { activity: true }, active: true }])
 
-  const askedNote = page.locator('[data-live-activity-status="asked"]')
-  await expect(askedNote).toHaveText('Approve FTube in Social.')
-  await expect(page.getByRole('link', { name: 'Approve in Social' })).toHaveAttribute('href', 'https://social.fkn.app/inbox')
+  await expect(page.locator('[data-live-activity-status="asked"]')).toHaveText('Approve FTube in Social.')
+  await expect(page.getByRole('link', { name: 'Approve in Social' })).toHaveCount(0)
+  const approve = page.getByRole('button', { name: 'Approve in Social', exact: true })
 
-  // Simulate approving in Social and checking status.
-  await page.evaluate(() => {
-    sessionStorage.setItem('__mockSocialState', JSON.stringify({ state: 'allowed' }))
-  })
-  await page.getByRole('button', { name: 'Check status' }).click()
+  // The person allows FTube in the popup Approve in Social opens, which answers once it closed.
+  await setMockAccess(page, ALLOWED)
+  await approve.click()
+  await expect.poll(() => callsOf(page, 'setup')).toEqual([{ method: 'setup', payload: 'apps', active: true }])
   await expect(page.locator('[data-live-activity-status="allowed"]')).toHaveText('Connected through Social.')
-  await expect(page.getByRole('link', { name: 'Discord settings' })).toHaveAttribute('href', 'https://social.fkn.app/account/integrations')
 
-  // Reloading keeps setting checked and allowed.
+  await page.getByRole('button', { name: 'Discord settings', exact: true }).click()
+  await expect.poll(async () => (await callsOf(page, 'setup')).at(-1)).toEqual({ method: 'setup', payload: 'integrations', active: true })
+
+  // Reloading keeps the setting on, and Social's answer allowed.
   await page.reload()
   await expect(page.locator('[data-setting-target="share-live-activity"]')).toBeChecked()
   await expect(page.locator('[data-live-activity-status="allowed"]')).toHaveText('Connected through Social.')
 
-  // Disconnecting revokes grant in Social and turns the setting off.
-  await page.getByRole('button', { name: 'Disconnect' }).click()
-  await expect.poll(async () => (await readSocialCalls(page)).map(c => c.method)).toContain('stopLiveActivity')
+  // Turning it off and on again while allowed asks nothing, so no popup comes back.
+  await page.locator('[data-setting-target="share-live-activity"]').click()
+  await page.locator('[data-setting-target="share-live-activity"]').click()
+  await expect(page.locator('[data-live-activity-status="allowed"]')).toBeVisible()
+  expect(await callsOf(page, 'ask')).toEqual([])
+
+  // Disconnecting stops live activity in Social and turns the setting off.
+  await page.getByRole('button', { name: 'Disconnect', exact: true }).click()
+  await expect.poll(() => callsOf(page, 'stop')).toEqual([{ method: 'stop', payload: ['activity'], active: true }])
   await expect(page.locator('[data-setting-target="share-live-activity"]')).not.toBeChecked()
+})
+
+test('each answer of Social reads as one line with the press that fixes it', async ({ page }) => {
+  await hideFknNotice(page)
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await installMockSocial(page, NOTHING)
+  await page.addInitScript(() => {
+    localStorage.setItem('yt-client:settings', JSON.stringify({ shareLiveActivity: true }))
+  })
+  await page.setViewportSize({ width: 1280, height: 800 })
+
+  const cases: [MockAccess, string, string, string, { method: string, payload?: unknown }][] = [
+    [NOTHING, 'off', 'Not approved in Social.', 'Request access', { method: 'ask', payload: { activity: true } }],
+    [{ ready: false, reason: 'setup' }, 'setup', 'Set up Social first.', 'Set up Social', { method: 'setup', payload: null }],
+    [{ ready: false, reason: 'locked' }, 'locked', 'Unlock Social to share.', 'Check status', { method: 'access' }],
+    [{ ready: false, reason: 'signed-out' }, 'signed-out', 'Sign in to FKN to share.', 'Check status', { method: 'access' }],
+    [{ ready: false, reason: 'unavailable' }, 'unavailable', 'Social unavailable.', 'Try again', { method: 'access' }],
+  ]
+  await page.goto('/settings?section=privacy')
+  for (const [access, key, line, press, call] of cases) {
+    await setMockAccess(page, access)
+    await page.reload()
+    await expect(page.locator(`[data-live-activity-status="${key}"]`), key).toHaveText(line)
+    await page.getByRole('button', { name: press, exact: true }).click()
+    // a press that opens Social's popup calls Social inside the click
+    await expect.poll(async () => (await readSocialCalls(page)).filter(made => made.method === call.method).at(-1), key)
+      .toEqual({ ...call, active: true })
+    if (key !== 'locked') await expect(page.getByRole('link', { name: 'Open Social' }), key).toHaveCount(0)
+  }
+
+  await setMockAccess(page, { ready: false, reason: 'locked' })
+  await page.reload()
+  await expect(page.getByRole('link', { name: 'Open Social', exact: true })).toHaveAttribute('href', 'https://social.fkn.app/')
 })
 
 test('granular Rich Presence sub-settings support search fallback and persist across reloads', async ({ page }) => {
   await hideFknNotice(page)
   await page.route('https://*.sdbx.app/**', route => route.abort())
-  await installMockSocialBridge(page, { state: 'allowed' })
+  await installMockSocial(page, ALLOWED)
 
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/settings')
@@ -183,92 +147,100 @@ test('granular Rich Presence sub-settings support search fallback and persist ac
   await expect(page.locator('[data-setting-target="live-activity-status-display"]').getByRole('button', { name: 'FTube', exact: true })).toHaveAttribute('aria-pressed', 'true')
 })
 
-test('default opt-out setting makes zero Social loads while watching a video', async ({ page }) => {
-  await hideFknNotice(page)
-  await installMockPlayback(page)
-  await installMockSocialBridge(page, { state: 'allowed' })
-
+const watch = async (page: import('@playwright/test').Page, path = '/watch?v=dockvid0001') => {
   await page.setViewportSize({ width: 1280, height: 800 })
-  await page.goto('/watch?v=dockvid0001')
-
+  await page.goto(path)
   const video = page.locator('[data-player-root] video')
   await expect(video).toBeVisible({ timeout: 30_000 })
   await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime), { timeout: 30_000 }).toBeGreaterThan(0)
+  return video
+}
 
+test('default opt-out setting makes zero Social loads while watching a video', async ({ page }) => {
+  await hideFknNotice(page)
+  await installMockPlayback(page)
+  await installMockSocial(page, ALLOWED)
+  await watch(page)
   expect(await readSocialLoadCount(page)).toBe(0)
   expect(await readSocialCalls(page)).toEqual([])
 })
 
-test('opt-in publishes Discord Rich Presence on play, updates on seek, and clears on pause and end', async ({ page }) => {
+test('opt-in sets Discord Rich Presence on play, again on seek, and nothing on pause and end, in one session', async ({ page }) => {
   await hideFknNotice(page)
   await installMockPlayback(page)
-  await installMockSocialBridge(page, { state: 'allowed' })
+  await installMockSocial(page, ALLOWED)
   await page.addInitScript(() => {
     localStorage.setItem('yt-client:settings', JSON.stringify({ shareLiveActivity: true }))
   })
+  const video = await watch(page)
 
-  await page.setViewportSize({ width: 1280, height: 800 })
-  await page.goto('/watch?v=dockvid0001')
-
-  const video = page.locator('[data-player-root] video')
-  await expect(video).toBeVisible({ timeout: 30_000 })
-  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime), { timeout: 30_000 }).toBeGreaterThan(0)
-
-  await expect.poll(async () => {
-    const calls = await readSocialCalls(page)
-    return calls.find(c => c.method === 'setActivity' && c.payload?.title === 'First Search Video')
-  }, { timeout: 15_000 }).toBeDefined()
-
-  const firstSet = (await readSocialCalls(page)).find(c => c.method === 'setActivity' && c.payload?.title === 'First Search Video')!
-  expect(firstSet.payload).toMatchObject({
+  await expect.poll(async () => (await readSets(page)).find(set => set?.title === 'First Search Video'), { timeout: 15_000 }).toBeDefined()
+  const first = (await readSets(page)).find(set => set?.title === 'First Search Video')!
+  expect(first).toMatchObject({
     kind: 'watching',
-    name: 'FTube',
-    statusDisplay: 'details',
     title: 'First Search Video',
+    titleLink: 'https://youtube.fkn.app/watch?v=dockvid0001',
     detail: 'Channel One',
-    detailsUrl: 'https://youtube.fkn.app/watch?v=dockvid0001',
-    stateUrl: 'https://youtube.fkn.app/channel/UCdockvid0001',
+    detailLink: 'https://youtube.fkn.app/channel/UCdockvid0001',
     image: 'https://i.ytimg.com/vi/dockvid0001/hqdefault.jpg',
-    imageUrl: 'https://youtube.fkn.app/watch?v=dockvid0001',
+    imageLink: 'https://youtube.fkn.app/watch?v=dockvid0001',
+    link: 'https://youtube.fkn.app/watch?v=dockvid0001',
     buttons: [{ label: 'Watch on FTube', url: 'https://youtube.fkn.app/watch?v=dockvid0001' }],
-    discord: { applicationId: '1580328900880367688' },
+    discord: { applicationId: '1580328900880367688', name: 'FTube', show: 'title' },
+    playback: { duration: 180, rate: 1 },
   })
-  const timestamps = firstSet.payload?.timestamps
-  expect(timestamps).toBeDefined()
-  expect((timestamps?.end ?? 0) - (timestamps?.start ?? 0)).toBe(180_000)
+  for (const gone of ['name', 'statusDisplay', 'detailsUrl', 'stateUrl', 'imageUrl', 'timestamps', 'ttlMs']) expect(first).not.toHaveProperty(gone)
 
-  // Seeking updates timestamps.
-  const beforeSeekSets = (await readSocialCalls(page)).filter(c => c.method === 'setActivity').length
+  // Seeking sets the activity again from the new position.
   await video.evaluate(el => {
     ;(el as HTMLVideoElement).currentTime = 95
   })
-  await expect.poll(async () => (await readSocialCalls(page)).filter(c => c.method === 'setActivity').length).toBeGreaterThan(beforeSeekSets)
+  await expect.poll(async () => (await readSets(page)).some(set => {
+    const position = (set?.playback as { position?: number } | undefined)?.position
+    return position !== undefined && position >= 95 && position < 100
+  })).toBe(true)
 
-  // Pausing clears presence.
-  const clearsBeforePause = (await readSocialCalls(page)).filter(c => c.method === 'clearActivity').length
+  // Pausing shows nothing.
   await video.evaluate(el => (el as HTMLVideoElement).pause())
-  await expect.poll(async () => (await readSocialCalls(page)).filter(c => c.method === 'clearActivity').length).toBeGreaterThan(clearsBeforePause)
+  await expect.poll(async () => (await readSets(page)).at(-1)).toBeNull()
 
-  // Playing again re-publishes, and ending clears again.
-  const setsBeforeResume = (await readSocialCalls(page)).filter(c => c.method === 'setActivity').length
+  // Playing again sets it, and the end shows nothing again.
   await video.evaluate(el => {
     void (el as HTMLVideoElement).play()
   })
-  await expect.poll(async () => (await readSocialCalls(page)).filter(c => c.method === 'setActivity').length).toBeGreaterThan(setsBeforeResume)
-
-  const clearsBeforeEnd = (await readSocialCalls(page)).filter(c => c.method === 'clearActivity').length
+  await expect.poll(async () => (await readSets(page)).at(-1)?.title).toBe('First Search Video')
   await page.evaluate(() => {
     const el = document.querySelector('video') as HTMLVideoElement
     Object.defineProperty(el, 'ended', { configurable: true, get: () => true })
     el.dispatchEvent(new Event('ended'))
   })
-  await expect.poll(async () => (await readSocialCalls(page)).filter(c => c.method === 'clearActivity').length).toBeGreaterThan(clearsBeforeEnd)
+  await expect.poll(async () => (await readSets(page)).at(-1)).toBeNull()
+  expect((await callsOf(page, 'activity')).length).toBe(1)
 })
 
-test('embed routes never publish live activity even when enabled in Settings', async ({ page }) => {
+// Mutation: set while Social has not answered that live activity is allowed, or listen to Social's access only from
+// Settings, and an allow made in Social reaches the watch page only at its next player event.
+test('a watch shows nothing while Social has not allowed live activity, and shows as soon as Social tells it allowed', async ({ page }) => {
   await hideFknNotice(page)
   await installMockPlayback(page)
-  await installMockSocialBridge(page, { state: 'allowed' })
+  await installMockSocial(page, { ready: true, posts: [], activity: false, asked: ['activity'] })
+  await page.addInitScript(() => {
+    localStorage.setItem('yt-client:settings', JSON.stringify({ shareLiveActivity: true }))
+  })
+  await watch(page)
+  await expect.poll(async () => (await callsOf(page, 'onAccess')).length, { timeout: 15_000 }).toBe(1)
+  await page.waitForTimeout(1_000)
+  expect(await readSets(page)).toEqual([])
+
+  await setMockAccess(page, ALLOWED)
+  await tellMockAccess(page)
+  await expect.poll(async () => (await readSets(page)).at(-1)?.title).toBe('First Search Video')
+})
+
+test('embed routes never set live activity even when enabled in Settings', async ({ page }) => {
+  await hideFknNotice(page)
+  await installMockPlayback(page)
+  await installMockSocial(page, ALLOWED)
   await page.addInitScript(() => {
     localStorage.setItem('yt-client:settings', JSON.stringify({ shareLiveActivity: true }))
   })
@@ -287,29 +259,22 @@ test('embed routes never publish live activity even when enabled in Settings', a
 test('liveActivity.videos false suppresses watching presence for regular videos', async ({ page }) => {
   await hideFknNotice(page)
   await installMockPlayback(page)
-  await installMockSocialBridge(page, { state: 'allowed' })
+  await installMockSocial(page, ALLOWED)
   await page.addInitScript(() => {
     localStorage.setItem('yt-client:settings', JSON.stringify({
       shareLiveActivity: true,
       liveActivity: { videos: false },
     }))
   })
-
-  await page.setViewportSize({ width: 1280, height: 800 })
-  await page.goto('/watch?v=dockvid0001')
-
-  const video = page.locator('[data-player-root] video')
-  await expect(video).toBeVisible({ timeout: 30_000 })
-  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime), { timeout: 30_000 }).toBeGreaterThan(0)
-
+  await watch(page)
   expect(await readSocialLoadCount(page)).toBe(0)
   expect(await readSocialCalls(page)).toEqual([])
 })
 
-test('display visibility toggles and showWhilePaused control the published Discord Rich Presence payload', async ({ page }) => {
+test('display visibility toggles and showWhilePaused control the Discord Rich Presence payload', async ({ page }) => {
   await hideFknNotice(page)
   await installMockPlayback(page)
-  await installMockSocialBridge(page, { state: 'allowed' })
+  await installMockSocial(page, ALLOWED)
   await page.addInitScript(() => {
     localStorage.setItem('yt-client:settings', JSON.stringify({
       shareLiveActivity: true,
@@ -323,48 +288,25 @@ test('display visibility toggles and showWhilePaused control the published Disco
       },
     }))
   })
+  const video = await watch(page)
 
-  await page.setViewportSize({ width: 1280, height: 800 })
-  await page.goto('/watch?v=dockvid0001')
-
-  const video = page.locator('[data-player-root] video')
-  await expect(video).toBeVisible({ timeout: 30_000 })
-  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime), { timeout: 30_000 }).toBeGreaterThan(0)
-
-  await expect.poll(async () => {
-    const calls = await readSocialCalls(page)
-    return calls.find(c => c.method === 'setActivity' && c.payload?.title === 'First Search Video')
-  }, { timeout: 15_000 }).toBeDefined()
-
-  const activeCall = (await readSocialCalls(page)).find(c => c.method === 'setActivity' && c.payload?.title === 'First Search Video')!
-  expect(activeCall.payload).toEqual({
+  await expect.poll(async () => (await readSets(page)).find(set => set?.title === 'First Search Video'), { timeout: 15_000 }).toBeDefined()
+  expect((await readSets(page)).find(set => set?.title === 'First Search Video')).toEqual({
     kind: 'watching',
-    name: 'FTube',
-    statusDisplay: 'name',
     title: 'First Search Video',
-    ttlMs: 90_000,
-    discord: { applicationId: '1580328900880367688' },
+    discord: { applicationId: '1580328900880367688', name: 'FTube', show: 'name' },
   })
 
-  // Pausing publishes paused state with 2-minute TTL rather than clearing.
-  const setsBeforePause = (await readSocialCalls(page)).filter(c => c.method === 'setActivity').length
+  // A pause shows as one, with no time, rather than nothing.
   await video.evaluate(el => (el as HTMLVideoElement).pause())
-  await expect.poll(async () => (await readSocialCalls(page)).filter(c => c.method === 'setActivity').length).toBeGreaterThan(setsBeforePause)
-  const pausedCall = (await readSocialCalls(page)).filter(c => c.method === 'setActivity').at(-1)!
-  expect(pausedCall.payload).toMatchObject({
-    title: 'First Search Video',
-    detail: 'Paused',
-    statusDisplay: 'name',
-    ttlMs: 120_000,
-  })
-  expect(pausedCall.payload?.timestamps).toBeUndefined()
-  expect((await readSocialCalls(page)).some(c => c.method === 'clearActivity')).toBe(false)
+  await expect.poll(async () => (await readSets(page)).at(-1)?.playback).toEqual({ position: 0, paused: 'Paused' })
+  expect((await readSets(page)).includes(null)).toBe(false)
 
-  // Ending playback clears presence even with showWhilePaused enabled.
+  // The end shows nothing even with showWhilePaused enabled.
   await page.evaluate(() => {
     const el = document.querySelector('video') as HTMLVideoElement
     Object.defineProperty(el, 'ended', { configurable: true, get: () => true })
     el.dispatchEvent(new Event('ended'))
   })
-  await expect.poll(async () => (await readSocialCalls(page)).some(c => c.method === 'clearActivity')).toBe(true)
+  await expect.poll(async () => (await readSets(page)).at(-1)).toBeNull()
 })
