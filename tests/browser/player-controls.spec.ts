@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 
+import { SEEK_RUN_MS } from '../../src/player/double-tap-seek'
 import { installMockPlayback } from './mock-playback'
 import { answerLookups, dismissFknNotice, expect, hideFknNotice, test } from './test'
 
@@ -445,15 +446,16 @@ test('touch taps show and hide controls without pausing while mouse clicks toggl
 
     // First off-center tap while playing and idle reveals controls without pausing.
     const box = (await video.boundingBox())!
+    // Taps closer together on one half are a double tap that seeks (APP-1379), so these single taps stay further apart.
     await page.touchscreen.tap(box.x + box.width * 0.25, box.y + box.height * 0.35)
     await expect(controls).toHaveClass(/visible/)
-    await page.waitForTimeout(250)
+    await page.waitForTimeout(SEEK_RUN_MS + 100)
     expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
 
     // Second tap while playing and controls visible hides controls without pausing.
     await page.touchscreen.tap(box.x + box.width * 0.25, box.y + box.height * 0.35)
     await expect(controls).not.toHaveClass(/visible/)
-    await page.waitForTimeout(250)
+    await page.waitForTimeout(SEEK_RUN_MS + 100)
     expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
 
     // Reveal controls again, then tap the Play/Pause button to pause explicitly.
