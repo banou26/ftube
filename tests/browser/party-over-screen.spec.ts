@@ -56,7 +56,7 @@ test('delivers viewport overlays per viewer in a 3-participant party without aff
     await panel.getByRole('button', { name: 'Close chat', exact: true }).click()
   }
 
-  // Send message from host: appears once on guest-a overlay, stays in panel only for sender (host) and opted-out guest-b.
+  // Send message from host: once on guest-a overlay, as "You" on the host's own, and in the panel only for opted-out guest-b.
   await hostPage.evaluate(() => window.__partyOverScreenHarness?.clearSentFrames())
   await hostPage.getByRole('button', { name: 'Party chat', exact: true }).click()
   await hostPage.getByRole('textbox', { name: 'Party message', exact: true }).fill('Hello everyone!')
@@ -66,21 +66,26 @@ test('delivers viewport overlays per viewer in a 3-participant party without aff
   await expect(partyOverlay(guestAPage).locator('[data-overlay-item]')).toHaveCount(1)
   await expect(partyOverlay(guestAPage).locator('[data-overlay-item]').first()).toContainText('Alice')
   await expect(partyOverlay(guestAPage).locator('[data-overlay-item]').first()).toContainText('Hello everyone!')
-  await expect(partyOverlay(hostPage).locator('[data-overlay-item]')).toHaveCount(0)
+  await expect(partyOverlay(hostPage).locator('[data-overlay-item]')).toHaveCount(1)
+  await expect(partyOverlay(hostPage).locator('[data-overlay-item]').first()).toContainText('You')
+  await expect(partyOverlay(hostPage).locator('[data-overlay-item]').first()).toContainText('Hello everyone!')
   await expect(partyOverlay(guestBPage).locator('[data-overlay-item]')).toHaveCount(0)
 
   await guestBPage.getByRole('button', { name: 'Party chat', exact: true }).click()
   await expect(guestBPage.getByRole('region', { name: 'Party chat' }).getByText('Hello everyone!')).toBeVisible()
   await guestBPage.getByRole('button', { name: 'Close chat', exact: true }).click()
 
-  // Message from guest-a appears once on opted-in host, not on sender guest-a, and not on opted-out guest-b.
+  // Message from guest-a appears once on opted-in host, on sender guest-a as "You", and not on opted-out guest-b.
   await guestAPage.getByRole('button', { name: 'Party chat', exact: true }).click()
   await guestAPage.getByRole('textbox', { name: 'Party message', exact: true }).fill('Loud and clear!')
   await guestAPage.getByRole('button', { name: 'Send message', exact: true }).click()
 
-  await expect(partyOverlay(hostPage).locator('[data-overlay-item]')).toHaveCount(1)
-  await expect(partyOverlay(hostPage).locator('[data-overlay-item]').first()).toContainText('Bob')
-  await expect(partyOverlay(hostPage).locator('[data-overlay-item]').first()).toContainText('Loud and clear!')
+  await expect(partyOverlay(hostPage).locator('[data-overlay-item]')).toHaveCount(2)
+  await expect(partyOverlay(hostPage).locator('[data-overlay-item]').last()).toContainText('Bob')
+  await expect(partyOverlay(hostPage).locator('[data-overlay-item]').last()).toContainText('Loud and clear!')
+  await expect(partyOverlay(guestAPage).locator('[data-overlay-item]')).toHaveCount(2)
+  await expect(partyOverlay(guestAPage).locator('[data-overlay-item]').last()).toContainText('You')
+  await expect(partyOverlay(guestAPage).locator('[data-overlay-item]').last()).toContainText('Loud and clear!')
   await expect(partyOverlay(guestBPage).locator('[data-overlay-item]')).toHaveCount(0)
 
   // Toggling guest-a off stops local overlays immediately and leaves host's toggle untouched.

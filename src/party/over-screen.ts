@@ -213,12 +213,12 @@ export const partySenderLabel = ({
   return resolvedName ?? name ?? defaultName(from)
 }
 
-/** Excludes self-sent messages, join/reconnect replays, and non-chat room frames from the overlay. */
+/** Projects live chat messages, the viewer's own included; join/reconnect replays and non-chat room frames stay out. */
 export const shouldProjectPartyMessage = (
   message: PartyMessage,
   meta: Pick<PartyMessageMeta, 'self' | 'replayed'>,
 ): message is Extract<PartyMessage, { t: 'chat' }> =>
-  message.t === 'chat' && !meta.self && !meta.replayed
+  message.t === 'chat' && !meta.replayed
 
 /** Truncates long chat messages at a nearby word boundary so overlay bubbles fit comfortably in view. */
 export const formatPartyOverlayText = (raw: string, maxChars = PARTY_OVERLAY_MAX_TEXT_CHARS): string => {
