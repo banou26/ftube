@@ -1,3 +1,4 @@
+import { defaultName } from '@banou/social/names'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import {
@@ -201,10 +202,12 @@ describe('party over-screen messages & chat settings helpers', () => {
     ])
   })
 
-  it('resolves participant sender labels in display priority order', () => {
-    expect(partySenderLabel({ from: 'self', self: true, resolvedName: 'Me', owner: 'host' })).toBe('You')
-    expect(partySenderLabel({ from: 'p1', self: false, resolvedName: 'Taylor', name: 'Old', owner: 'host' })).toBe('Taylor')
-    expect(partySenderLabel({ from: 'host', self: false, owner: 'host' })).toBe('Host')
-    expect(partySenderLabel({ from: 'abcdef1234', self: false, owner: 'host' })).toBe('abcdef')
+  it('resolves participant sender labels in display priority order, with the default name of one nobody named', () => {
+    expect(partySenderLabel({ from: 'self', self: true, resolvedName: 'Me' })).toBe('You')
+    expect(partySenderLabel({ from: 'p1', self: false, resolvedName: 'Taylor', name: 'Old' })).toBe('Taylor')
+    expect(partySenderLabel({ from: 'p1', self: false, name: 'Old' })).toBe('Old')
+    expect(partySenderLabel({ from: 'host', self: false })).toBe(defaultName('host'))
+    expect(partySenderLabel({ from: 'abcdef1234', self: false })).toBe(defaultName('abcdef1234'))
+    expect(defaultName('abcdef1234')).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+$/)
   })
 })

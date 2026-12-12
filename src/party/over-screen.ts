@@ -3,6 +3,7 @@ import type { PartyMessage } from './protocol'
 import type { ChatRow } from '../components/use-live-chat-session'
 import type { PartyMessageMeta, StorageLike } from './store'
 
+import { defaultName } from '@banou/social/names'
 import { useEffect, useState } from 'preact/hooks'
 
 import {
@@ -196,22 +197,20 @@ export const usePartyChatSettings = (store: PartyChatSettingsStore = partyChatSe
   return value
 }
 
-/** Formats a Watch Together participant label using verified social name, self-declared name, or short id. */
+/** Formats a Watch Together participant label: what Social calls them, the name they gave the party, or their default name. */
 export const partySenderLabel = ({
   from,
   self,
   resolvedName,
   name,
-  owner,
 }: {
   from: string
   self: boolean
   resolvedName?: string
   name?: string
-  owner: string
 }): string => {
   if (self) return 'You'
-  return resolvedName ?? name ?? (from === owner ? 'Host' : from.slice(0, 6))
+  return resolvedName ?? name ?? defaultName(from)
 }
 
 /** Excludes self-sent messages, join/reconnect replays, and non-chat room frames from the overlay. */

@@ -65,22 +65,17 @@ export const PartyChatOverlay = ({
     if (liveState.status !== 'active' || !liveSettings.overScreen.enabled) return
     if (!shouldProjectPartyMessage(message, meta)) return
 
-    const participant = store.identityOf(meta.from)
     const authorName = partySenderLabel({
       from: meta.from,
       self: meta.self,
       resolvedName: store.nameOf(meta.from),
-      owner: liveState.owner,
     })
-    const avatar = safeAvatarSrc(participant?.identity?.avatar)
-      ?? safeAvatarSrc(participant?.identity?.identicon)
-      ?? null
 
+    // the row keeps who sent it, and its picture is read from Social at each draw (`avatarOf`)
     pendingRowsRef.current.push(partyChatMessageToRow({
       id: `party:${meta.from}:${++msgSeqRef.current}`,
       from: meta.from,
       authorName,
-      avatar,
       text: message.text,
     }))
 
@@ -109,6 +104,7 @@ export const PartyChatOverlay = ({
       resetSeq={resetSeq}
       previewActive={previewActive}
       source='party'
+      avatarOf={(id: string) => safeAvatarSrc(store.personOf(id)?.picture) ?? undefined}
     />
   )
 }

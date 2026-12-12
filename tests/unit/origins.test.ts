@@ -7,7 +7,6 @@ import {
   FTUBE_SHARE_ORIGIN,
   isFtubeHostname,
   isSandboxHostname,
-  shareOrigin,
 } from '../../src/origins'
 
 describe('origins helpers', () => {
@@ -29,31 +28,5 @@ describe('origins helpers', () => {
     expect(isSandboxHostname('ftube.sdbx.localhost')).toBe(true)
     expect(isSandboxHostname('ftube.fkn.app')).toBe(false)
     expect(isSandboxHostname('localhost')).toBe(false)
-  })
-
-  it('always returns https://youtube.fkn.app for normal shareOrigin calls', () => {
-    expect(shareOrigin('https://ftube.fkn.app')).toBe('https://youtube.fkn.app')
-    expect(shareOrigin('https://youtube.fkn.app')).toBe('https://youtube.fkn.app')
-    expect(shareOrigin('https://0xabc.sdbx.app')).toBe('https://youtube.fkn.app')
-    expect(shareOrigin('http://ftube.sdbx.localhost:4561')).toBe('https://youtube.fkn.app')
-    expect(shareOrigin('http://localhost:4561')).toBe('https://youtube.fkn.app')
-    expect(shareOrigin('https://preview-123.youtube-3c4.pages.dev')).toBe('https://youtube.fkn.app')
-    expect(shareOrigin('null')).toBe('https://youtube.fkn.app')
-    expect(shareOrigin('not-a-url')).toBe('https://youtube.fkn.app')
-  })
-
-  it('preserves loopback origins only when preserveLocal is true', () => {
-    expect(shareOrigin('http://localhost:4561', { preserveLocal: true })).toBe('http://localhost:4561')
-    expect(shareOrigin('http://127.0.0.1:4173', { preserveLocal: true })).toBe('http://127.0.0.1:4173')
-    expect(shareOrigin('http://[::1]:4173', { preserveLocal: true })).toBe('http://[::1]:4173')
-
-    expect(shareOrigin('https://ftube.fkn.app', { preserveLocal: true })).toBe('https://youtube.fkn.app')
-    expect(shareOrigin('https://youtube.fkn.app', { preserveLocal: true })).toBe('https://youtube.fkn.app')
-    expect(shareOrigin('https://0xabc.sdbx.app', { preserveLocal: true })).toBe('https://youtube.fkn.app')
-    expect(shareOrigin('http://ftube.sdbx.localhost:4561', { preserveLocal: true })).toBe('https://youtube.fkn.app')
-    expect(shareOrigin('https://preview-123.youtube-3c4.pages.dev', { preserveLocal: true })).toBe('https://youtube.fkn.app')
-    expect(shareOrigin('null', { preserveLocal: true })).toBe('https://youtube.fkn.app')
-    expect(shareOrigin('javascript:alert(1)', { preserveLocal: true })).toBe('https://youtube.fkn.app')
-    expect(shareOrigin('not a url', { preserveLocal: true })).toBe('https://youtube.fkn.app')
   })
 })

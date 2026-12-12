@@ -1,21 +1,33 @@
-import type { SocialIdentity } from '../../../src/social'
+import type { Person } from '../../../src/social'
 
-import { describe, expect, it } from 'vite-plus/test'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { avatarInitialOf, safeAvatarSrc } from '../../../src/social/avatar'
 
-const identity = (overrides: Partial<SocialIdentity> = {}): SocialIdentity => ({
-  handle: 'fkn:name:alice',
+const person = (overrides: Partial<Person> = {}): Person => ({
   name: 'alice',
   displayName: 'Alice Example',
-  avatar: null,
+  friend: false,
+  picture: 'blob:https://youtube.fkn.app/0b6c7e1a-1f4e-4c55-9a1e-1d2f3a4b5c6d',
   ...overrides,
 })
 
 describe('safeAvatarSrc', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
   it('accepts https and inline image data URIs and trims whitespace', () => {
     expect(safeAvatarSrc(' https://social.fkn.app/avatar.png ')).toBe('https://social.fkn.app/avatar.png')
     expect(safeAvatarSrc('data:image/png;base64,iVBOR')).toBe('data:image/png;base64,iVBOR')
+  })
+
+  // Mutation: accept only https and data URIs, and every picture Social hands over, a blob of the page, draws nothing.
+  it("accepts a blob: URL of this page, the shape of every picture Social hands over, and no other page's", () => {
+    vi.stubGlobal('location', { origin: 'https://youtube.fkn.app' })
+    expect(safeAvatarSrc(person().picture)).toBe(person().picture)
+    expect(safeAvatarSrc('blob:https://evil.example/0b6c7e1a-1f4e-4c55-9a1e-1d2f3a4b5c6d')).toBeNull()
+    expect(safeAvatarSrc('blob:https://youtube.fkn.app.evil.example/0b6c7e1a')).toBeNull()
   })
 
   it('rejects unsafe schemes, relative paths, and empty values', () => {
@@ -32,14 +44,14 @@ describe('safeAvatarSrc', () => {
 })
 
 describe('avatarInitialOf', () => {
-  it('prefers friend nickname only when status is friend and falls back through displayName, name, and ?', () => {
-    expect(avatarInitialOf(identity({ nickname: 'buddy' }), 'friend')).toBe('B')
-    expect(avatarInitialOf(identity({ nickname: 'buddy' }), 'verified')).toBe('A')
-    expect(avatarInitialOf(identity({ displayName: '   ', name: 'carol' }), 'verified')).toBe('C')
-    expect(avatarInitialOf(identity({ displayName: '   ', name: '' }), 'verified')).toBe('?')
+  it("takes what Social calls the person, a friend's nickname included, then their name, then ?", () => {
+    expect(avatarInitialOf(person({ displayName: 'buddy', friend: true }))).toBe('B')
+    expect(avatarInitialOf(person())).toBe('A')
+    expect(avatarInitialOf(person({ displayName: '   ', name: 'carol' }))).toBe('C')
+    expect(avatarInitialOf(person({ displayName: '   ', name: '' }))).toBe('?')
   })
 
   it('keeps multi-codepoint graphemes intact', () => {
-    expect(avatarInitialOf(identity({ displayName: '👩‍🔬 Ada' }), 'verified')).toBe('👩‍🔬')
+    expect(avatarInitialOf(person({ displayName: '👩‍🔬 Ada' }))).toBe('👩‍🔬')
   })
 })

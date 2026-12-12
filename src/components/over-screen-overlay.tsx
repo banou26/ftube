@@ -417,6 +417,8 @@ type ActiveOverlayItem = {
   authorName: string | undefined
   authorHandle: string | undefined
   authorAvatar: string | undefined
+  /** the picture `avatarOf` gave that would not draw */
+  failedAvatar?: string
   isOwner: boolean
   isModerator: boolean
   text: string
@@ -614,6 +616,7 @@ export const OverScreenOverlay = (
     broadcaster,
     mentionNames,
     source,
+    avatarOf,
   }: {
     settings: OverScreenSettings
     event: OverlayChatEvent | undefined
@@ -626,6 +629,8 @@ export const OverScreenOverlay = (
     broadcaster?: OverScreenBroadcaster
     mentionNames?: readonly string[]
     source?: string
+    /** The picture of an author at each draw, for pictures a later change revokes, in place of each row's own. */
+    avatarOf?: (authorId: string) => string | undefined
   },
 ) => {
   const [liveItems, setLiveItems] = useState<ActiveOverlayItem[]>([])
@@ -1169,6 +1174,8 @@ export const OverScreenOverlay = (
         const positionStyle = layoutAnimation === 'scroll'
           ? { top: '12px', left: '0px' }
           : { top: '12px', left: '12px' }
+        const drawn = avatarOf && !item.isPreview && item.authorId ? avatarOf(item.authorId) : item.authorAvatar
+        const avatar = drawn !== item.failedAvatar ? drawn : undefined
 
         return (
           <div
@@ -1216,17 +1223,17 @@ export const OverScreenOverlay = (
               : (
                 <>
                   {settings.showAvatar
-                    ? item.authorAvatar
+                    ? avatar
                       ? (
                         <img
                           className='overlay-avatar'
-                          src={item.authorAvatar}
+                          src={avatar}
                           alt=''
                           referrerpolicy='no-referrer'
                           onError={() => {
                             if (item.isPreview && previewActive) return
                             setTrackedLiveItems((current) =>
-                              current.map((entry) => entry.key === item.key ? { ...entry, authorAvatar: undefined } : entry),
+                              current.map((entry) => entry.key === item.key ? { ...entry, failedAvatar: avatar } : entry),
                             )
                           }}
                         />

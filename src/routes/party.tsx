@@ -5,11 +5,11 @@ import { css } from '@emotion/react'
 import { Ban, Check, Copy, LogOut, Play, UserX, Users } from 'lucide-react'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
+import { defaultName } from '@banou/social/names'
 
 import { useDocumentTitle } from '../app'
 import { PartyAvatar } from '../components/party-avatar'
 import { endMessage, failMessage } from '../components/party-widget'
-import { shareOrigin } from '../origins'
 import { inviteFromHash, party, partyLink } from '../party'
 import { displayName, MAX_NAME_LENGTH } from '../party/protocol'
 import { useParty, usePartyPresence } from '../party/use-party'
@@ -141,13 +141,6 @@ const style = css`
     font-size: 1.2rem;
   }
 
-  .member-id {
-    color: var(--text-secondary);
-    font-size: 1.2rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
   .badge {
     padding: 0.2rem 0.8rem;
     border-radius: 1rem;
@@ -161,10 +154,6 @@ const style = css`
   .badge.you,
   .badge.friend {
     color: var(--membership);
-  }
-
-  .badge.warn {
-    color: var(--danger);
   }
 
   .member-actions {
@@ -242,7 +231,8 @@ const PartyPage = () => {
     }
   }, [state, presence])
 
-  const link = active ? partyLink(shareOrigin(window.location.origin, { preserveLocal: true }), state.invite) : ''
+  // on the origin that opened the room, the one whose rooms are FTube's own there: Social proves nobody in another's
+  const link = active ? partyLink(window.location.origin, state.invite) : ''
 
   const copy = async () => {
     if (!link) return
@@ -357,27 +347,14 @@ const PartyPage = () => {
               <div className='label'>In the party ({members.length})</div>
               <div className='roster'>
                 {members.map((member) => {
-                  const verified = member.identity?.identity
-                  const atName = verified ? `@${verified.name}` : undefined
-                  const showHandle = Boolean(atName && member.name && member.name !== verified?.name)
+                  const person = party.personOf(member.id)
+                  const name = party.nameOf(member.id) ?? defaultName(member.id)
                   return (
                     <div key={member.id} className='member' data-member={member.id}>
-                      <PartyAvatar participant={member.identity} size={28} />
-                      {atName
-                        ? (
-                          <>
-                            <span className='member-name' title={verified?.handle}>{showHandle ? member.name : atName}</span>
-                            {showHandle ? <span className='member-handle' title={verified?.handle}>{atName}</span> : undefined}
-                          </>
-                        )
-                        : (
-                          <>
-                            {member.name ? <span className='member-name'>{member.name}</span> : undefined}
-                            <span className='member-id' title={member.id}>{member.id.slice(0, 8)}</span>
-                          </>
-                        )}
-                      {member.identity?.status === 'friend' ? <span className='badge friend'>Friend</span> : undefined}
-                      {member.identity?.status === 'rekeyed' ? <span className='badge warn'>New key</span> : undefined}
+                      <PartyAvatar person={person} size={28} />
+                      <span className='member-name'>{name}</span>
+                      {person && person.name !== name ? <span className='member-handle'>@{person.name}</span> : undefined}
+                      {person?.friend ? <span className='badge friend'>Friend</span> : undefined}
                       {member.host ? <span className='badge'>Host</span> : undefined}
                       {member.self ? <span className='badge you'>You</span> : undefined}
                       {state.role === 'host' && !member.self

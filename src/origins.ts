@@ -19,28 +19,3 @@ export const isSandboxHostname = (hostname: string): boolean => {
   const host = hostname.trim().toLowerCase()
   return host === 'sdbx.app' || host.endsWith('.sdbx.app') || host.endsWith('.sdbx.localhost')
 }
-
-const isLoopbackHostname = (hostname: string): boolean => {
-  const host = hostname.trim().toLowerCase()
-  return host === 'localhost' || host === '127.0.0.1' || host === '[::1]'
-}
-
-/**
- * Resolves the origin used for shareable FTube links. Always returns `https://youtube.fkn.app` unless
- * `preserveLocal` is true and the caller is on a loopback development server (`localhost` / `127.0.0.1` / `[::1]`).
- */
-export const shareOrigin = (
-  origin?: string,
-  { preserveLocal = false }: { preserveLocal?: boolean } = {},
-): string => {
-  if (!preserveLocal) return FTUBE_SHARE_ORIGIN
-  const raw = origin ?? (typeof location !== 'undefined' ? location.origin : '')
-  if (!raw || raw === 'null') return FTUBE_SHARE_ORIGIN
-  try {
-    const parsed = new URL(raw)
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return FTUBE_SHARE_ORIGIN
-    return isLoopbackHostname(parsed.hostname) ? parsed.origin : FTUBE_SHARE_ORIGIN
-  } catch {
-    return FTUBE_SHARE_ORIGIN
-  }
-}

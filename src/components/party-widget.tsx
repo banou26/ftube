@@ -5,8 +5,8 @@ import { css } from '@emotion/react'
 import { Check, Copy, LogOut, Play, Radio, Users } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
+import { defaultName } from '@banou/social/names'
 
-import { shareOrigin } from '../origins'
 import { party, PARTY_PATH, partyLink } from '../party'
 import { useParty, usePartyPresence } from '../party/use-party'
 import { PartyAvatar } from './party-avatar'
@@ -250,7 +250,8 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
   }, [state.status])
 
   const invite = state.status === 'active' ? state.invite : undefined
-  const link = invite ? partyLink(shareOrigin(window.location.origin, { preserveLocal: true }), invite) : ''
+  // on the origin that opened the room, the one whose rooms are FTube's own there: Social proves nobody in another's
+  const link = invite ? partyLink(window.location.origin, invite) : ''
 
   const copy = async () => {
     if (!link) return
@@ -282,16 +283,19 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
     }
   }, [open, active, memberCount, presence, store])
 
-  const socialMembers = roster.filter((member) => member.identity?.identity)
   const renderAvatars = () => {
-    if (!socialMembers.length) return undefined
-    const shown = socialMembers.slice(0, 6)
-    const extra = socialMembers.length - shown.length
+    const people = roster.flatMap((member) => {
+      const person = store.personOf(member.id)
+      return person ? [{ id: member.id, person }] : []
+    })
+    if (!people.length) return undefined
+    const shown = people.slice(0, 6)
+    const extra = people.length - shown.length
     return (
       <div className='avatars'>
-        {shown.map((member) => (
-          <span key={member.id} className='avatars-member' title={member.name ?? member.id}>
-            <PartyAvatar participant={member.identity} size={24} />
+        {shown.map(({ id, person }) => (
+          <span key={id} className='avatars-member' title={store.nameOf(id) ?? defaultName(id)}>
+            <PartyAvatar person={person} size={24} />
           </span>
         ))}
         {extra > 0 ? <span className='avatars-more'>+{extra}</span> : undefined}

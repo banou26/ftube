@@ -1,14 +1,12 @@
 import type * as rooms from '@fkn/lib/rooms'
-import type { Hub } from '@banou/social'
 
-import { createSocial } from '@banou/social'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import type { Participant, RoomBinding, SocialIdentity } from '../../../src/social'
+import type { Person, PresenceWire } from '../../../src/social'
 import type { PartyMessage } from '../../../src/party/protocol'
 import type { PartyMessageMeta, RoomsApi, SocialPresenceApi, StorageLike } from '../../../src/party/store'
 
-import { encodePartyMessage } from '../../../src/party/protocol'
+import { decodePartyMessage, encodePartyMessage } from '../../../src/party/protocol'
 import {
   CHAT_KEEP,
   CLOCK_SPACING_MS,
@@ -75,11 +73,12 @@ const createFakeHub = () => {
       claimed: false,
       mailbox: null,
       members: async () => [...peers.values()].map((peer) => peer.member),
-      send: async (text: string) => {
+      send: async (text: string): Promise<rooms.RoomSent> => {
         const message: rooms.RoomMessage = { seq: ++seq, from: id, at: Date.now(), text, envelope: null }
         for (const peer of peers.values()) {
           peer.listener?.({ type: 'message', message, replayed: false })
         }
+        return { seq: message.seq, stored: false }
       },
       remove: async (targetId: string) => {
         removed(targetId)
@@ -276,69 +275,65 @@ describe('createPartyStore', () => {
     await store.leave()
   })
 
-  const socialIdentity = (over: Partial<SocialIdentity> = {}): SocialIdentity => ({
-    handle: 'fkn:name:alice',
+  const person = (over: Partial<Person> = {}): Person => ({
     name: 'alice',
     displayName: 'Alice',
-    avatar: null,
-    identicon: 'data:image/svg+xml;utf8,<svg/>',
+    friend: false,
+    picture: 'blob:https://youtube.fkn.app/0b6c7e1a-1f4e-4c55-9a1e-1d2f3a4b5c6d',
     ...over,
   })
 
-  const createFakeSocial = (holdAttach = false) => {
-    let binding: RoomBinding | undefined
-    const joined: string[] = []
-    const left: string[] = []
-    const ingested: { from: string, frame: string, at: number, seq: number }[] = []
-    let detached = 0
-    const byId = new Map<string, Participant>()
-    const listeners = new Set<(participants: Participant[]) => void>()
+  // `social.presence` as the party store reaches it: each presence opened, over which room and wire, the people Social
+  // proves in it (`prove`), told to its listeners, and how many times it was ended. `hold` keeps the library loading.
+  const createFakeSocial = (hold = false) => {
     const release = Promise.withResolvers<void>()
-    if (!holdAttach) release.resolve()
-
-    const presence = () => ({
-      participants: () => Array.from(byId.values()),
-      of: (memberId: string): Participant =>
-        byId.get(memberId) ?? { memberId, status: 'silent', identity: null, self: false },
-      on: (listener: (participants: Participant[]) => void) => {
-        listeners.add(listener)
-        return () => listeners.delete(listener)
-      },
-      ingest: (from: string, frame: string, at: number, seq: number) => {
-        ingested.push({ from, frame, at, seq })
-        return true
-      },
-      memberJoined: (memberId: string) => { joined.push(memberId) },
-      memberLeft: (memberId: string) => { left.push(memberId) },
-      announce: async () => {},
-      detach: async () => { detached += 1 },
-    })
-
-    const api: SocialPresenceApi = {
-      attach: async (next) => {
-        binding = next
-        await release.promise
-        return presence()
-      },
+    if (!hold) release.resolve()
+    let loads = 0
+    const opened: {
+      room: rooms.Room
+      wire: PresenceWire
+      people: Map<string, Person>
+      listeners: Set<() => void>
+      ended: number
+    }[] = []
+    const api: SocialPresenceApi = async () => {
+      loads += 1
+      await release.promise
+      return {
+        presence: (room, wire) => {
+          const entry = { room, wire, people: new Map<string, Person>(), listeners: new Set<() => void>(), ended: 0 }
+          opened.push(entry)
+          const of = (memberId: string) => ({ memberId, self: memberId === room.self.id, person: entry.people.get(memberId) ?? null })
+          return {
+            of,
+            list: () => [...entry.people.keys()].sort().map(of),
+            on: (listener) => {
+              entry.listeners.add(listener)
+              return () => {
+                entry.listeners.delete(listener)
+              }
+            },
+            end: () => {
+              entry.ended += 1
+            },
+          }
+        },
+      }
     }
-
-    const emitParticipant = (participant: Participant) => {
-      byId.set(participant.memberId, participant)
-      const all = Array.from(byId.values())
-      for (const listener of listeners) listener(all)
+    const prove = (memberId: string, proved: Person | null, index = opened.length - 1) => {
+      const entry = opened[index]!
+      if (proved) entry.people.set(memberId, proved)
+      else entry.people.delete(memberId)
+      for (const listener of entry.listeners) listener()
     }
-
-    return {
-      api,
-      calls: { binding: () => binding, joined, left, ingested, detached: () => detached },
-      finishAttach: () => release.resolve(),
-      emitParticipant,
-    }
+    return { api, opened, prove, loads: () => loads, finishLoad: () => release.resolve() }
   }
 
-  it('attaches social over the room, forwards outbound frames, and buffers early inbound social frames', async () => {
+  // Mutation: forward Social's frames to presence by hand, or keep a whois of the store's own, and frames reach presence
+  // twice or a frame the library never asked for goes on the room.
+  it('hands social.presence the room itself, its frames wrapped in the party messages, and sends no Social frame of its own', async () => {
     const hub = createFakeHub()
-    const social = createFakeSocial(true)
+    const social = createFakeSocial()
     const host = createPartyStore(async () => hub.apiFor('host-1'), memoryStorage())
     const guest = createPartyStore(async () => hub.apiFor('guest-1'), memoryStorage(), social.api)
     const onPresence = vi.fn()
@@ -347,423 +342,141 @@ describe('createPartyStore', () => {
     guest.onMessage((message) => guestMessages.push(message.t))
 
     await host.create()
+    // every Social frame that goes on the room, as a member reading it raw hears them
+    const onRoom: string[] = []
+    const watcher = await hub.apiFor('watcher').join(hub.invite)
+    await watcher.on((event) => {
+      if (event.type !== 'message') return
+      const message = decodePartyMessage(event.message.text)
+      if (message?.t === 'social') onRoom.push(message.p)
+    })
     await guest.join(hub.invite)
     await vi.advanceTimersByTimeAsync(20)
 
-    host.send({ t: 'chat', text: 'hi' })
-    host.send({ t: 'social', p: '{"t":"social.hello","v":1}' })
-    expect(guestMessages).toContain('chat')
-    expect(guestMessages).not.toContain('social')
-    expect(social.calls.ingested).toEqual([])
-
-    social.finishAttach()
-    await vi.advanceTimersByTimeAsync(20)
-
-    expect(social.calls.binding()?.roomId).toBe('https://youtube.fkn.app/room-1')
-    expect(social.calls.binding()?.selfMemberId).toBe('guest-1')
-    expect(social.calls.joined).toEqual(['host-1'])
-    expect(social.calls.ingested).toMatchObject([{ from: 'host-1', frame: '{"t":"social.hello","v":1}' }])
+    expect(social.opened).toHaveLength(1)
+    const [{ room, wire }] = social.opened as [typeof social.opened[number]]
+    expect([room.id, room.self.id]).toEqual(['https://youtube.fkn.app/room-1', 'guest-1'])
     expect(onPresence).toHaveBeenCalled()
 
-    await social.calls.binding()!.send('{"t":"social.hello","out":1}')
-    const guest2 = createPartyStore(async () => hub.apiFor('guest-2'), memoryStorage())
-    const seen: PartyMessage['t'][] = []
-    guest2.onMessage((message) => seen.push(message.t))
-    await guest2.join(hub.invite)
-    await vi.advanceTimersByTimeAsync(20)
-    expect(social.calls.joined).toContain('guest-2')
+    const frame = '{"t":"social.hello","v":2}'
+    expect(wire.wrap(frame)).toBe(encodePartyMessage({ t: 'social', p: frame }))
+    expect(wire.unwrap(wire.wrap(frame))).toBe(frame)
+    expect(wire.unwrap(encodePartyMessage({ t: 'chat', text: 'hi' }))).toBeNull()
+    expect(wire.unwrap('not json')).toBeNull()
 
-    await guest2.leave()
-    await vi.advanceTimersByTimeAsync(20)
-    expect(social.calls.left).toEqual(['guest-2'])
+    // what presence sends goes on the room as it is, the one Social frame there, and no store reads it as a party message
+    await room.send(wire.wrap(frame))
+    host.send({ t: 'chat', text: 'hi' })
+    expect(onRoom).toEqual([frame])
+    expect(guestMessages).toContain('chat')
+    expect(guestMessages).not.toContain('social')
+    expect(social.loads()).toBe(1)
 
+    await watcher.leave()
     await guest.leave()
     await host.leave()
   })
 
-  it('prefers friend nickname, displayName, verified name, then party name and updates chat retroactively', async () => {
+  it("prefers what Social calls a member, then the party name they gave, and updates chat as Social proves them", async () => {
     const hub = createFakeHub()
     const social = createFakeSocial()
     const host = createPartyStore(async () => hub.apiFor('host-1'), memoryStorage(), social.api)
     const ann = createPartyStore(async () => hub.apiFor('ann'), memoryStorage())
-    const bob = createPartyStore(async () => hub.apiFor('bob'), memoryStorage())
     const raw = createPartyStore(async () => hub.apiFor('raw'), memoryStorage())
 
     host.setName('FallbackHost')
     await host.create()
     await ann.join(hub.invite)
-    await bob.join(hub.invite)
     await raw.join(hub.invite)
+    ann.setName('AnnParty')
     await vi.advanceTimersByTimeAsync(20)
 
     ann.send({ t: 'chat', text: 'earlier' })
-    expect(host.chat()[0]?.name).toBeUndefined()
+    expect(host.chat()[0]?.name).toBe('AnnParty')
+    expect(host.nameOf('host-1')).toBe('FallbackHost')
 
-    social.emitParticipant({
-      memberId: 'host-1',
-      status: 'friend',
-      identity: socialIdentity({ name: 'hosthandle', displayName: 'Host Public', nickname: 'Bestie' }),
-      self: true,
-    })
-    social.emitParticipant({
-      memberId: 'ann',
-      status: 'verified',
-      identity: socialIdentity({ name: 'annhandle', displayName: 'AnnDisplay' }),
-      self: false,
-    })
-    social.emitParticipant({
-      memberId: 'bob',
-      status: 'verified',
-      identity: socialIdentity({ name: 'bobhandle', displayName: '   ' }),
-      self: false,
-    })
-    social.emitParticipant({ memberId: 'raw', status: 'unverified', identity: null, self: false })
+    const onPresence = vi.fn()
+    host.onPresence(onPresence)
+    social.prove('host-1', person({ name: 'hosthandle', displayName: 'Bestie', friend: true }))
+    social.prove('ann', person({ name: 'annhandle', displayName: 'AnnDisplay' }))
+    expect(onPresence).toHaveBeenCalledTimes(2)
 
     expect(host.nameOf('host-1')).toBe('Bestie')
     expect(host.nameOf('ann')).toBe('AnnDisplay')
-    expect(host.nameOf('bob')).toBe('bobhandle')
     expect(host.nameOf('raw')).toBeUndefined()
     expect(host.chat()[0]?.name).toBe('AnnDisplay')
-    expect(host.identityOf('ann')?.identity?.name).toBe('annhandle')
-    expect(host.identityOf('raw')).toBeUndefined()
+    expect(host.personOf('ann')).toMatchObject({ name: 'annhandle', friend: false })
+    expect(host.personOf('host-1')?.friend).toBe(true)
+    expect(host.personOf('raw')).toBeUndefined()
 
     const roster = await host.roster()
-    expect(roster.find((m) => m.id === 'host-1')?.identity?.status).toBe('friend')
-    expect(roster.find((m) => m.id === 'raw')?.identity).toBeUndefined()
+    expect(roster.find((m) => m.id === 'ann')).toStrictEqual({ id: 'ann', name: 'AnnDisplay', host: false, self: false })
+    expect(roster.find((m) => m.id === 'raw')).toStrictEqual({ id: 'raw', name: undefined, host: false, self: false })
+
+    // a person Social no longer proves goes back to the name given to the party
+    social.prove('ann', null)
+    expect(host.nameOf('ann')).toBe('AnnParty')
 
     await raw.leave()
-    await bob.leave()
     await ann.leave()
     await host.leave()
   })
 
-  it('detaches social cleanly on leave and detaches late attaches that resolve after leave', async () => {
+  it('ends presence when the party ends, and opens none for a room left before Social loaded', async () => {
     const hub = createFakeHub()
     const social = createFakeSocial()
     const host = createPartyStore(async () => hub.apiFor('host-1'), memoryStorage(), social.api)
     await host.create()
     await vi.advanceTimersByTimeAsync(20)
+    expect(social.opened.map((entry) => entry.ended)).toEqual([0])
     await host.leave()
-    expect(social.calls.detached()).toBe(1)
+    expect(social.opened.map((entry) => entry.ended)).toEqual([1])
+    expect(host.personOf('host-1')).toBeUndefined()
 
     const slow = createFakeSocial(true)
     const slowHost = createPartyStore(async () => hub.apiFor('host-1'), memoryStorage(), slow.api)
     await slowHost.create()
     await slowHost.leave()
-    expect(slow.calls.detached()).toBe(0)
-    slow.finishAttach()
+    slow.finishLoad()
     await vi.advanceTimersByTimeAsync(20)
-    expect(slow.calls.detached()).toBe(1)
+    expect(slow.loads()).toBe(1)
+    expect(slow.opened).toEqual([])
   })
 
-  it('integrates with @banou/social createSocial to forward social.hello and update signed-in and signed-out peers via onParticipants', async () => {
-    const hub = createFakeHub()
-    const makeSocialHub = (
-      availability: 'ready' | 'signed-out',
-      selfProfile?: { memberId: string, identity: SocialIdentity },
-    ) => {
-      let currentParticipants: Participant[] = []
-      let pushParticipants: ((participants: Participant[]) => void) | undefined
-      const announced = new Map<string, Participant>()
-      if (selfProfile) {
-        announced.set(selfProfile.memberId, {
-          memberId: selfProfile.memberId,
-          status: 'verified',
-          identity: selfProfile.identity,
-          self: true,
-        })
-      }
-
-      const rpc = {
-        hello: async () => ({ protocol: 2, min: 1 }),
-        openInvite: async () => ({ ok: true as const }),
-        openAdd: async () => ({ ok: true as const }),
-        openEdit: async () => ({ ok: true as const }),
-        ownKey: async () => null,
-        openFriends: async () => ({ ok: false as const, reason: 'none' as const }),
-        deleteEntries: async () => ({ ok: true as const }),
-        setFavourite: async () => ({ ok: true as const }),
-        deleteComments: async () => ({ ok: true as const }),
-        sendComment: async () => ({ ok: true as const }),
-        state: async () => availability,
-        attach: async (binding: unknown) => {
-          const opts = binding as {
-            selfMemberId: string
-            send?: (frame: string) => Promise<void>
-            onParticipants?: (participants: Participant[]) => void
-          }
-          pushParticipants = opts.onParticipants
-          currentParticipants = [...announced.values()]
-          const announceSelf = () => {
-            if (!selfProfile) return
-            void opts.send?.(JSON.stringify({ t: 'social.hello', memberId: selfProfile.memberId, identity: selfProfile.identity }))
-          }
-          announceSelf()
-          return {
-            participants: async () => currentParticipants,
-            ingest: async (from: string, frame: string) => {
-              const parsed = JSON.parse(frame) as { t?: string, identity?: SocialIdentity }
-              if (parsed.t === 'social.whois') {
-                announceSelf()
-                return true
-              }
-              if (parsed.t !== 'social.hello' || !parsed.identity) return false
-              announced.set(from, {
-                memberId: from,
-                status: 'verified',
-                identity: parsed.identity,
-                self: from === opts.selfMemberId,
-              })
-              currentParticipants = [...announced.values()]
-              pushParticipants?.(currentParticipants)
-              return true
-            },
-            memberJoined: async (memberId: string) => {
-              if (memberId !== opts.selfMemberId) announceSelf()
-            },
-            memberLeft: async () => {},
-            announce: async () => { announceSelf() },
-            detach: async () => {},
-          }
-        },
-      }
-      return rpc as unknown as Hub
-    }
-
-    const aliceId = socialIdentity({ handle: 'fkn:name:alice', name: 'alice', displayName: 'Alice' })
-    const bobId = socialIdentity({ handle: 'fkn:name:bob', name: 'bob', displayName: 'Bob' })
-
-    const host = createPartyStore(
-      async () => hub.apiFor('host-1'),
-      memoryStorage(),
-      createSocial(async () => makeSocialHub('ready', { memberId: 'host-1', identity: aliceId })),
-    )
-    const guest = createPartyStore(
-      async () => hub.apiFor('guest-1'),
-      memoryStorage(),
-      createSocial(async () => makeSocialHub('ready', { memberId: 'guest-1', identity: bobId })),
-    )
-    const anonGuest = createPartyStore(
-      async () => hub.apiFor('anon-1'),
-      memoryStorage(),
-      createSocial(async () => makeSocialHub('signed-out')),
-    )
-
-    await host.create()
-    await guest.join(hub.invite)
-    await anonGuest.join(hub.invite)
-    await vi.advanceTimersByTimeAsync(30)
-
-    expect(host.nameOf('guest-1')).toBe('Bob')
-    expect(guest.nameOf('host-1')).toBe('Alice')
-    expect(anonGuest.nameOf('host-1')).toBe('Alice')
-    expect(anonGuest.nameOf('guest-1')).toBe('Bob')
-
-    const anonRoster = await anonGuest.roster()
-    expect(anonRoster.find((m) => m.id === 'host-1')?.identity?.identity?.name).toBe('alice')
-    expect(anonRoster.find((m) => m.id === 'guest-1')?.identity?.identity?.name).toBe('bob')
-
-    await anonGuest.leave()
-    await guest.leave()
-    await host.leave()
-  })
-
-  it('keeps synchronous on() replay frames, buffers early join/leave, sends whois for existing peers, and detaches on leave', async () => {
-    const membersGate = Promise.withResolvers<rooms.RoomMember[]>()
-    const detachFirst = vi.fn(async () => {})
-    const ingestFirst = vi.fn((_from: string, _frame: string, _at: number, _seq: number) => true)
-    const joinedFirst = vi.fn((_memberId: string) => {})
-    const leftFirst = vi.fn((_memberId: string) => {})
-    const sentFrames: string[] = []
-    let emitEvent: Listener | undefined
-
-    const customRoom = (roomId: string, selfId: string, pendingMembers: boolean): rooms.Room => {
-      const closed = Promise.withResolvers<rooms.RoomEnd>()
-      return {
-        id: roomId,
-        name: 'custom',
-        key: 'A'.repeat(43),
-        invite: `${'A'.repeat(43)}.${roomId}`,
-        self: { id: selfId } as rooms.RoomMember,
-        owner: 'host-1',
-        claimed: false,
-        mailbox: null,
-        members: async () => (pendingMembers ? membersGate.promise : [{ id: selfId }, { id: 'host-1' }] as rooms.RoomMember[]),
-        send: async (text: string) => {
-          sentFrames.push(text)
-          const parsed = JSON.parse(text) as { t?: string, p?: string }
-          if (parsed.t === 'social' && parsed.p) {
-            emitEvent?.({
-              type: 'message',
-              replayed: false,
-              message: { seq: 99, from: selfId, at: 1_000, text, envelope: null },
-            })
-          }
-        },
-        remove: async () => {},
-        block: async () => {},
-        on: async (listener: Listener) => {
-          emitEvent = listener
-          if (pendingMembers) {
-            listener({
-              type: 'message',
-              replayed: true,
-              message: {
-                seq: 1,
-                from: 'host-1',
-                at: 500,
-                text: encodePartyMessage({ t: 'social', p: '{"t":"social.hello","v":1}' }),
-                envelope: null,
-              },
-            })
-          }
-          return () => {
-            if (emitEvent === listener) emitEvent = undefined
-          }
-        },
-        leave: async () => { closed.resolve({ reason: 'left' }) },
-        closed: closed.promise,
-      } as unknown as rooms.Room
-    }
-
-    const fakeSocial: SocialPresenceApi = {
-      attach: async () => ({
-        participants: () => [],
-        of: (memberId) => ({ memberId, status: 'silent', identity: null, self: false }),
-        on: () => () => {},
-        ingest: ingestFirst,
-        memberJoined: joinedFirst,
-        memberLeft: leftFirst,
-        announce: async () => {},
-        detach: detachFirst,
-      }),
-    }
-
-    const store = createPartyStore(async () => ({
-      create: async () => customRoom('https://youtube.fkn.app/room-a', 'self-a', false),
-      join: async () => customRoom('https://youtube.fkn.app/room-1', 'self-1', true),
-    }), memoryStorage(), fakeSocial)
-
-    await store.join('invite-a')
-    // Emit an early joined and left while members() is still pending.
-    emitEvent?.({ type: 'joined', member: { id: 'early-peer' } as rooms.RoomMember })
-    emitEvent?.({ type: 'left', id: 'vanished-peer', reason: 'left' })
-
-    membersGate.resolve([{ id: 'self-1' }, { id: 'host-1' }] as rooms.RoomMember[])
-    await vi.advanceTimersByTimeAsync(20)
-
-    expect(ingestFirst).toHaveBeenCalledWith('host-1', '{"t":"social.hello","v":1}', 500, 1)
-    expect(joinedFirst).toHaveBeenCalledWith('early-peer')
-    expect(leftFirst).toHaveBeenCalledWith('vanished-peer')
-    expect(sentFrames.some((raw) => (JSON.parse(raw) as { p?: string }).p?.includes('"social.whois"'))).toBe(true)
-    expect(ingestFirst.mock.calls.some((call) => String(call[1]).includes('social.whois'))).toBe(false)
-
-    await store.leave()
-    expect(detachFirst).toHaveBeenCalledTimes(1)
-  })
-
-  it('detaches a social presence that finishes loading members after switching rooms', async () => {
-    const membersCalled = Promise.withResolvers<void>()
-    const membersGate = Promise.withResolvers<rooms.RoomMember[]>()
-    const attachGate = Promise.withResolvers<void>()
-    const detachRace = vi.fn(async () => {})
-    let socialAttached = false
-
-    const makeRoom = (roomId: string, selfId: string, blockSecondMembers: boolean): rooms.Room => {
-      const closed = Promise.withResolvers<rooms.RoomEnd>()
-      return {
-        id: roomId,
-        name: 'custom',
-        key: 'A'.repeat(43),
-        invite: `${'A'.repeat(43)}.${roomId}`,
-        self: { id: selfId } as rooms.RoomMember,
-        owner: 'host-1',
-        claimed: false,
-        mailbox: null,
-        members: async () => {
-          if (!blockSecondMembers || !socialAttached) return [{ id: selfId }] as rooms.RoomMember[]
-          membersCalled.resolve()
-          return membersGate.promise
-        },
-        send: async () => {},
-        remove: async () => {},
-        block: async () => {},
-        on: async () => () => {},
-        leave: async () => { closed.resolve({ reason: 'left' }) },
-        closed: closed.promise,
-      } as unknown as rooms.Room
-    }
-
-    const raceStore = createPartyStore(async () => ({
-      create: async () => makeRoom('https://youtube.fkn.app/race-2', 'self-r2', false),
-      join: async () => makeRoom('https://youtube.fkn.app/race-1', 'self-r1', true),
-    }), memoryStorage(), {
-      attach: async () => {
-        await attachGate.promise
-        socialAttached = true
-        return {
-          participants: () => [],
-          of: (memberId) => ({ memberId, status: 'silent', identity: null, self: false }),
-          on: () => () => {},
-          ingest: () => true,
-          memberJoined: () => {},
-          memberLeft: () => {},
-          announce: async () => {},
-          detach: detachRace,
-        }
-      },
-    })
-
-    await raceStore.join('race-1')
-    attachGate.resolve()
-    await membersCalled.promise
-    await raceStore.create()
-    expect(detachRace).toHaveBeenCalledTimes(0)
-    membersGate.resolve([{ id: 'self-r1' }] as rooms.RoomMember[])
-    await vi.advanceTimersByTimeAsync(20)
-    expect(detachRace).toHaveBeenCalledTimes(1)
-
-    await raceStore.leave()
-  })
-
-  it('skips social attach and whois when social reports unavailable', async () => {
-    const attach = vi.fn(async () => {
-      throw new Error('attach should not run')
-    })
-    const sentFrames: string[] = []
-    const closed = Promise.withResolvers<rooms.RoomEnd>()
-    const roomStub = {
-      id: 'https://youtube.fkn.app/unavail-1',
+  it('ends the presence of a room it switches away from, and opens one over the next room', async () => {
+    const closed = [Promise.withResolvers<rooms.RoomEnd>(), Promise.withResolvers<rooms.RoomEnd>()]
+    const makeRoom = (index: number, roomId: string, selfId: string): rooms.Room => ({
+      id: roomId,
       name: 'custom',
       key: 'A'.repeat(43),
-      invite: `${'A'.repeat(43)}.unavail-1`,
-      self: { id: 'guest-1' } as rooms.RoomMember,
-      owner: 'host-1',
+      invite: `${'A'.repeat(43)}.${roomId}`,
+      self: { id: selfId } as rooms.RoomMember,
+      owner: selfId,
       claimed: false,
       mailbox: null,
-      members: async () => [{ id: 'guest-1' }, { id: 'host-1' }] as rooms.RoomMember[],
-      send: async (text: string) => { sentFrames.push(text) },
+      members: async () => [{ id: selfId }] as rooms.RoomMember[],
+      send: async () => ({ seq: 1, stored: false }),
       remove: async () => {},
       block: async () => {},
       on: async () => () => {},
-      leave: async () => { closed.resolve({ reason: 'left' }) },
-      closed: closed.promise,
-    } as unknown as rooms.Room
+      leave: async () => { closed[index]!.resolve({ reason: 'left' }) },
+      closed: closed[index]!.promise,
+    } as unknown as rooms.Room)
 
+    const social = createFakeSocial()
     const store = createPartyStore(async () => ({
-      create: async () => roomStub,
-      join: async () => roomStub,
-    }), memoryStorage(), {
-      available: async () => 'unavailable',
-      attach,
-    })
+      create: async () => makeRoom(1, 'https://youtube.fkn.app/second', 'self-2'),
+      join: async () => makeRoom(0, 'https://youtube.fkn.app/first', 'self-1'),
+    }), memoryStorage(), social.api)
 
-    await store.join('invite-u1')
+    await store.join('first')
     await vi.advanceTimersByTimeAsync(20)
-
-    expect(attach).not.toHaveBeenCalled()
-    expect(sentFrames.some((raw) => (JSON.parse(raw) as { t?: string }).t === 'social')).toBe(false)
-
+    await store.create()
+    await vi.advanceTimersByTimeAsync(20)
+    expect(social.opened.map((entry) => [entry.room.id, entry.ended])).toEqual([
+      ['https://youtube.fkn.app/first', 1],
+      ['https://youtube.fkn.app/second', 0],
+    ])
     await store.leave()
   })
 

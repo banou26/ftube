@@ -425,13 +425,12 @@ const style = css`
   }
 `
 
-const senderLabel = (line: { from: string, name?: string, self: boolean }, owner: string, store: PartyStore) =>
+const senderLabel = (line: { from: string, name?: string, self: boolean }, store: PartyStore) =>
   partySenderLabel({
     from: line.from,
     self: line.self,
     resolvedName: store.nameOf(line.from),
     name: line.name,
-    owner,
   })
 
 /** Floating Watch Together chat drawer pinned bottom-left to stay clear of the bottom-right miniplayer. */
@@ -597,8 +596,8 @@ export const PartyChat = ({
                 : lines.map((line) => (
                   <div key={line.id} className={line.self ? 'line self' : 'line'}>
                     <span className='who'>
-                      <PartyAvatar participant={store.identityOf(line.from)} size={avatarSize} />
-                      <span>{senderLabel(line, state.owner, store)}</span>
+                      <PartyAvatar person={store.personOf(line.from)} size={avatarSize} />
+                      <span>{senderLabel(line, store)}</span>
                     </span>
                     <span className='text'>
                       {tokenizeCustomEmojis(line.text).map((segment, index) =>

@@ -2,7 +2,7 @@
 
 import type * as rooms from '@fkn/lib/rooms'
 
-import type { Availability, Participant, Presence, RoomBinding } from '../social'
+import type { Person, Presence, PresenceWire } from '../social'
 import type { ClockSample } from './clock'
 import type { PartyMessage, PlaybackState } from './protocol'
 
@@ -11,11 +11,11 @@ import { advance } from './playback'
 import { decodePartyMessage, displayName, encodePartyMessage, isHostOnly, videoIdOfPath } from './protocol'
 
 export type RoomsApi = Pick<typeof rooms, 'create' | 'join'>
-/** The slice of `@banou/social` room presence the party store uses, injectable for tests. */
-export type SocialPresenceApi = {
-  attach: (binding: RoomBinding) => Promise<Presence>
-  available?: () => Promise<Availability>
-}
+/**
+ * Loads the slice of `@banou/social` the party store uses, injectable for tests: who Social proves in a room, from the
+ * room itself, its frames carried in the party's own messages by `wire`.
+ */
+export type SocialPresenceApi = () => Promise<{ presence: (room: rooms.Room, wire: PresenceWire) => Presence }>
 export type PartyRole = 'host' | 'guest'
 export type PartyEndReason = 'left' | 'host-left' | 'removed' | 'blocked' | 'closed'
 
@@ -41,11 +41,10 @@ export type PartyChatLine = {
   at: number
 }
 
+/** Who is in the party, with the name known; who Social proves they are is read at each draw (`personOf`). */
 export type PartyRosterMember = {
   id: string
   name?: string
-  /** Verified Social identity for this member, when available. */
-  identity?: Participant
   host: boolean
   self: boolean
 }
@@ -56,7 +55,7 @@ export type PartyStore = {
   getState: () => PartyState
   subscribe: (listener: (state: PartyState) => void) => () => void
   onMessage: (listener: (message: PartyMessage, meta: PartyMessageMeta) => void) => () => void
-  /** Subscribes to verified Social room presence changes (names, avatars, friend statuses). */
+  /** Subscribes to Social room presence changes (names, pictures, friend marks). */
   onPresence: (listener: () => void) => () => void
   create: () => Promise<void>
   join: (invite: string) => Promise<void>
@@ -77,9 +76,16 @@ export type PartyStore = {
   chat: () => readonly PartyChatLine[]
   name: () => string | undefined
   setName: (name: string | undefined) => void
+  /**
+   * What a member is called: what Social calls them once it proves who they are (a friend's nickname, else their
+   * display name, else their Social name), else the name they gave the party, else undefined.
+   */
   nameOf: (id: string) => string | undefined
-  /** Verified Social participant for a member, or undefined while silent or unverified. */
-  identityOf: (id: string) => Participant | undefined
+  /**
+   * Who Social proves a member is, or undefined until it does. Its `picture` is a `blob:` address a later change may
+   * revoke: read it at each draw and never keep it.
+   */
+  personOf: (id: string) => Person | undefined
   roster: () => Promise<PartyRosterMember[]>
   kick: (id: string) => Promise<void>
   ban: (id: string) => Promise<void>
@@ -93,17 +99,13 @@ export const NAME_HEARTBEAT_MS = 30_000
 export const CLOCK_SAMPLES = 5
 export const CLOCK_SPACING_MS = 400
 export const CLOCK_INTERVAL_MS = 60_000
-const MAX_PENDING_SOCIAL = 64
-// @banou/social answers incoming social.whois frames but never sends one on attach; asking once avoids waiting up to 60s for existing peers to re-announce.
-const SOCIAL_WHOIS_FRAME = '{"t":"social.whois","v":1}'
 
-const isSocialWhois = (frame: string): boolean => {
-  try {
-    const parsed = JSON.parse(frame) as { t?: unknown } | null
-    return parsed !== null && typeof parsed === 'object' && parsed.t === 'social.whois'
-  } catch {
-    return false
-  }
+const SOCIAL_WIRE: PresenceWire = {
+  wrap: (frame) => encodePartyMessage({ t: 'social', p: frame }),
+  unwrap: (text) => {
+    const message = decodePartyMessage(text)
+    return message?.t === 'social' ? message.p : null
+  },
 }
 
 const defaultStorage = (): StorageLike | undefined => {
@@ -126,9 +128,6 @@ export const createPartyStore = (
   let room: rooms.Room | undefined
   let unlisten: (() => void) | undefined
   let presence: Presence | undefined
-  let presenceUnlisten: (() => void) | undefined
-  let pendingSocial: { from: string, frame: string, at: number, seq: number }[] = []
-  let pendingMembership: { type: 'joined' | 'left', id: string }[] = []
   let openGeneration = 0
   let hostLocation = '/'
   let sharedVideo: string | undefined
@@ -171,22 +170,8 @@ export const createPartyStore = (
     for (const listener of Array.from(presenceListeners)) listener()
   }
 
-  const verifiedOf = (id: string): Participant | undefined => {
-    const participant = presence?.of(id)
-    return participant?.identity ? participant : undefined
-  }
-
-  // Friend nickname > verified displayName > verified @name > self-declared party name.
-  const resolvedNameOf = (id: string): string | undefined => {
-    const participant = verifiedOf(id)
-    const identity = participant?.identity
-    if (identity) {
-      if (participant.status === 'friend' && identity.nickname?.trim()) return identity.nickname.trim()
-      if (identity.displayName.trim()) return identity.displayName.trim()
-      if (identity.name) return identity.name
-    }
-    return names.get(id)
-  }
+  const personOf = (id: string): Person | undefined => presence?.of(id).person ?? undefined
+  const resolvedNameOf = (id: string): string | undefined => personOf(id)?.displayName || names.get(id)
 
   const remember = (invite: string) => {
     try {
@@ -273,14 +258,10 @@ export const createPartyStore = (
     unlisten = undefined
     room = undefined
     off?.()
-    presenceUnlisten?.()
-    presenceUnlisten = undefined
-    const detaching = presence
+    const ending = presence
     presence = undefined
-    pendingSocial = []
-    pendingMembership = []
-    if (detaching) {
-      void detaching.detach().catch(() => {})
+    if (ending) {
+      ending.end()
       notifyPresence()
     }
   }
@@ -299,8 +280,6 @@ export const createPartyStore = (
       return
     }
     room = joined
-    pendingSocial = []
-    pendingMembership = []
     const role: PartyRole = joined.owner === joined.self.id ? 'host' : 'guest'
     sharedVideo = role === 'host' ? videoIdOfPath(hostLocation) : undefined
     remember(joined.invite)
@@ -317,20 +296,12 @@ export const createPartyStore = (
     const off = await joined.on((event) => {
       if (room !== joined || state.status !== 'active') return
       if (event.type === 'joined') {
-        if (presence) presence.memberJoined(event.member.id)
-        else if (social && pendingMembership.length < MAX_PENDING_SOCIAL) {
-          pendingMembership.push({ type: 'joined', id: event.member.id })
-        }
         void refreshMembers(joined)
         if (role === 'host') send(whereWeAre())
         if (ownName) send({ t: 'name', name: ownName })
         return
       }
       if (event.type === 'left') {
-        if (presence) presence.memberLeft(event.id)
-        else if (social && pendingMembership.length < MAX_PENDING_SOCIAL) {
-          pendingMembership.push({ type: 'left', id: event.id })
-        }
         if (role === 'guest' && event.id === joined.owner) {
           void end('host-left')
           return
@@ -346,14 +317,8 @@ export const createPartyStore = (
       if (isHostOnly(message) && from !== joined.owner) return
 
       const self = from === joined.self.id
-      if (message.t === 'social') {
-        if (self && isSocialWhois(message.p)) return
-        if (presence) presence.ingest(from, message.p, event.message.at, event.message.seq)
-        else if (pendingSocial.length < MAX_PENDING_SOCIAL) {
-          pendingSocial.push({ from, frame: message.p, at: event.message.at, seq: event.message.seq })
-        }
-        return
-      }
+      // Social's presence hears its own frames from the room itself
+      if (message.t === 'social') return
       if (message.t === 'name') {
         names.set(from, message.name)
         bumpState()
@@ -438,53 +403,12 @@ export const createPartyStore = (
     }
 
     if (social) {
-      const currentRoom = joined
-      void (async () => {
-        if (social.available) {
-          const availability = await social.available().catch(() => 'unavailable' as const)
-          if (room !== currentRoom) return
-          if (availability === 'unavailable' || availability === 'outdated' || availability === 'app-not-connected') return
-        }
-        const attached = await social.attach({
-          roomId: joined.id,
-          selfMemberId: joined.self.id,
-          send: (frame) => { if (room === currentRoom) send({ t: 'social', p: frame }) },
-        })
-        if (room !== currentRoom) {
-          await attached.detach().catch(() => {})
-          return
-        }
-        const currentMembers = await joined.members().catch(() => [])
-        if (room !== currentRoom) {
-          await attached.detach().catch(() => {})
-          return
-        }
-        presence = attached
-        presenceUnlisten = attached.on(() => notifyPresence())
-        const seenMembers = new Set<string>()
-        for (const member of currentMembers) {
-          if (member.id !== joined.self.id) {
-            seenMembers.add(member.id)
-            attached.memberJoined(member.id)
-          }
-        }
-        for (const pending of pendingMembership.splice(0)) {
-          if (pending.type === 'joined') {
-            if (pending.id !== joined.self.id && !seenMembers.has(pending.id)) {
-              seenMembers.add(pending.id)
-              attached.memberJoined(pending.id)
-            }
-          } else {
-            seenMembers.delete(pending.id)
-            attached.memberLeft(pending.id)
-          }
-        }
-        for (const buffered of pendingSocial.splice(0)) {
-          attached.ingest(buffered.from, buffered.frame, buffered.at, buffered.seq)
-        }
+      void social().then((api) => {
+        if (room !== joined) return
+        presence = api.presence(joined, SOCIAL_WIRE)
+        presence.on(notifyPresence)
         notifyPresence()
-        if (seenMembers.size > 0) send({ t: 'social', p: SOCIAL_WHOIS_FRAME })
-      })().catch(() => {})
+      }, () => {})
     }
   }
 
@@ -630,7 +554,7 @@ export const createPartyStore = (
       }
     },
     nameOf: (id) => resolvedNameOf(id),
-    identityOf: (id) => verifiedOf(id),
+    personOf,
     roster: async () => {
       if (!room) return []
       const current = room
@@ -638,7 +562,6 @@ export const createPartyStore = (
       return members.map((member) => ({
         id: member.id,
         name: resolvedNameOf(member.id),
-        identity: verifiedOf(member.id),
         host: member.id === current.owner,
         self: member.id === current.self.id,
       }))

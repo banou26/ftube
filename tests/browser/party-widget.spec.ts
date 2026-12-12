@@ -1,6 +1,6 @@
 import type { PartyWidgetHarnessApi } from './fixtures/party-widget-harness'
 
-import { expect, test } from './test'
+import { expect, laneOrigin, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/party-widget-harness.tsx'
 const VALID_INVITE = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.example/room-1'
@@ -89,4 +89,42 @@ test('makes Watch Together room creation, connecting state, playback control cop
   await dialog.getByRole('button', { name: 'Leave room', exact: true }).click()
   expect(await page.evaluate(() => window.__partyWidgetHarness?.leaveCalls() ?? 0)).toBe(1)
   await expect(dialog).toHaveCount(0)
+})
+
+// Mutation: build the invite on the share origin youtube.fkn.app, and a guest opens it on another of FTube's websites,
+// where the room is not FTube's own and Social proves nobody in it.
+test('builds the invite link on the origin that opened the room, its scope then left out', async ({ page, baseURL }) => {
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.route('https://www.youtube.com/**', route => route.abort())
+  await page.route('**/__yt_engine__/**', route => route.abort())
+  // a host name that is not loopback, as ftube.fkn.app is not
+  const origin = laneOrigin(baseURL)
+  await page.goto(`${origin}/privacy`)
+
+  const host = page.locator('[data-party-widget-harness="true"]')
+  await expect(async () => {
+    if (await host.count() === 0) {
+      await page.evaluate(async ([path]) => {
+        const mod = await import(path!) as typeof import('./fixtures/party-widget-harness')
+        window.__partyWidgetHarness = mod.mountPartyWidgetHarness()
+      }, [HARNESS])
+    }
+    await expect(host).toBeVisible({ timeout: 5_000 })
+  }).toPass({ timeout: 30_000 })
+
+  const key = 'A'.repeat(43)
+  await page.evaluate((invite) => {
+    window.__partyWidgetHarness?.setState({
+      status: 'active',
+      role: 'host',
+      invite,
+      roomId: 'room-1',
+      self: 'peer-host',
+      owner: 'peer-host',
+      members: 1,
+    })
+  }, `${key}.${origin}/room-1`)
+  await host.getByRole('button', { name: /Hosting/ }).click()
+  await expect(page.getByRole('dialog', { name: 'Watch together', exact: true }).getByRole('textbox', { name: 'Invite link', exact: true }))
+    .toHaveValue(`${origin}/party#${key}.room-1`)
 })

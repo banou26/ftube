@@ -46,7 +46,7 @@ const createActivePartyStore = (): PartyStore => ({
   name: () => undefined,
   setName: () => {},
   nameOf: () => undefined,
-  identityOf: () => undefined,
+  personOf: () => undefined,
   roster: async () => [],
   kick: async () => {},
   ban: async () => {},

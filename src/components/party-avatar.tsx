@@ -1,7 +1,7 @@
-import type { Participant } from '../social'
+import type { Person } from '../social'
 
 import { css } from '@emotion/react'
-import { useEffect, useState } from 'preact/hooks'
+import { useState } from 'preact/hooks'
 
 import { avatarInitialOf, safeAvatarSrc } from '../social/avatar'
 
@@ -23,10 +23,6 @@ const avatarStyle = css`
     border-color: var(--membership);
   }
 
-  &[data-status='rekeyed'] {
-    border-color: var(--danger);
-  }
-
   img {
     width: 100%;
     height: 100%;
@@ -36,49 +32,30 @@ const avatarStyle = css`
 `
 
 /**
- * Verified Social avatar (uploaded image or deterministic identicon, with initial fallback).
- * Renders nothing when no verified social identity is held, keeping signed-out UI unchanged.
+ * The picture of who Social proves a member is (their own, else their identicon), with their initial when it cannot be
+ * drawn. Renders nothing for nobody proved, keeping signed-out UI unchanged. `person` is read at each draw, since its
+ * picture is an address a later change revokes.
  */
-export const PartyAvatar = ({ participant, size = 24 }: { participant?: Participant, size?: number }) => {
-  const identity = participant?.identity ?? null
-  const safeAvatar = safeAvatarSrc(identity?.avatar)
-  const safeIdenticon = safeAvatarSrc(identity?.identicon)
-  const primary = safeAvatar ?? safeIdenticon
-  const fallback = safeAvatar ? safeIdenticon : null
-  const [failedPrimary, setFailedPrimary] = useState(false)
-  const [failedFallback, setFailedFallback] = useState(false)
+export const PartyAvatar = ({ person, size = 24 }: { person?: Person, size?: number }) => {
+  const src = safeAvatarSrc(person?.picture)
+  // the picture that would not draw, as one revoked under it
+  const [failed, setFailed] = useState<string>()
 
-  useEffect(() => {
-    setFailedPrimary(false)
-    setFailedFallback(false)
-  }, [primary, fallback])
+  if (!person) return null
 
-  if (!participant || !identity) return null
-
-  const src = !failedPrimary ? primary : !failedFallback ? fallback : null
   const rem = `${size / 10}rem`
 
   return (
     <span
       css={avatarStyle}
       className='party-avatar'
-      data-status={participant.status}
+      data-status={person.friend ? 'friend' : undefined}
       style={{ width: rem, height: rem, fontSize: `${Math.max(0.9, size / 22)}rem` }}
       aria-hidden='true'
     >
-      {src
-        ? (
-          <img
-            src={src}
-            alt=''
-            referrerPolicy='no-referrer'
-            onError={() => {
-              if (!failedPrimary) setFailedPrimary(true)
-              else setFailedFallback(true)
-            }}
-          />
-        )
-        : <span>{avatarInitialOf(identity, participant.status)}</span>}
+      {src && src !== failed
+        ? <img src={src} alt='' referrerPolicy='no-referrer' onError={() => setFailed(src)} />
+        : <span>{avatarInitialOf(person)}</span>}
     </span>
   )
 }
