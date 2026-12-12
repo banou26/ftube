@@ -11,6 +11,7 @@ import { party, PARTY_PATH, partyLink } from '../party'
 import { useParty, usePartyPresence } from '../party/use-party'
 import { PartyAvatar } from './party-avatar'
 import { Popup, useDismiss } from './ui/popup'
+import { partyOrigin } from '../origins'
 
 const rootStyle = css`
   position: relative;
@@ -251,7 +252,7 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
 
   const invite = state.status === 'active' ? state.invite : undefined
   // on the origin that opened the room, the one whose rooms are FTube's own there: Social proves nobody in another's
-  const link = invite ? partyLink(window.location.origin, invite) : ''
+  const link = invite ? partyLink(partyOrigin(window.location), invite) : ''
 
   const copy = async () => {
     if (!link) return

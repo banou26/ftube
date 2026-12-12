@@ -19,3 +19,16 @@ export const isSandboxHostname = (hostname: string): boolean => {
   const host = hostname.trim().toLowerCase()
   return host === 'sdbx.app' || host.endsWith('.sdbx.app') || host.endsWith('.sdbx.localhost')
 }
+
+/** fkn.app's address for FTube's npm package: it runs the package in a sandbox origin no guest can open by itself. */
+export const FTUBE_PACKAGE_APP = 'https://fkn.app/app/npm:@banou/ftube'
+
+/**
+ * Where a party link opens. Social presence works only in a room of the app's own scope, so a guest has to open FTube
+ * where the host opened the room: its own origin, or inside fkn.app's sandbox the package's fkn.app address, which
+ * deep links to the route and passes the fragment through.
+ */
+export const partyOrigin = (location: Pick<Location, 'origin' | 'hostname'>): string => {
+  const host = location.hostname.trim().toLowerCase()
+  return host === 'sdbx.app' || host.endsWith('.sdbx.app') ? FTUBE_PACKAGE_APP : location.origin
+}

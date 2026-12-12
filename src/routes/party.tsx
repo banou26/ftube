@@ -13,6 +13,7 @@ import { endMessage, failMessage } from '../components/party-widget'
 import { inviteFromHash, party, partyLink } from '../party'
 import { displayName, MAX_NAME_LENGTH } from '../party/protocol'
 import { useParty, usePartyPresence } from '../party/use-party'
+import { partyOrigin } from '../origins'
 
 const style = css`
   max-width: 60rem;
@@ -232,7 +233,7 @@ const PartyPage = () => {
   }, [state, presence])
 
   // on the origin that opened the room, the one whose rooms are FTube's own there: Social proves nobody in another's
-  const link = active ? partyLink(window.location.origin, state.invite) : ''
+  const link = active ? partyLink(partyOrigin(window.location), state.invite) : ''
 
   const copy = async () => {
     if (!link) return

@@ -7,6 +7,7 @@ import {
   FTUBE_SHARE_ORIGIN,
   isFtubeHostname,
   isSandboxHostname,
+  partyOrigin,
 } from '../../src/origins'
 
 describe('origins helpers', () => {
@@ -28,5 +29,14 @@ describe('origins helpers', () => {
     expect(isSandboxHostname('ftube.sdbx.localhost')).toBe(true)
     expect(isSandboxHostname('ftube.fkn.app')).toBe(false)
     expect(isSandboxHostname('localhost')).toBe(false)
+  })
+
+  // Social presence works only in a room of the app's own scope, so a guest opens FTube where the host opened the room
+  it('opens a party where the host runs FTube, and inside fkn.app through the package address', () => {
+    expect(partyOrigin({ origin: 'https://ftube.fkn.app', hostname: 'ftube.fkn.app' })).toBe('https://ftube.fkn.app')
+    expect(partyOrigin({ origin: 'https://youtube.fkn.app', hostname: 'youtube.fkn.app' })).toBe('https://youtube.fkn.app')
+    expect(partyOrigin({ origin: 'http://localhost:4561', hostname: 'localhost' })).toBe('http://localhost:4561')
+    expect(partyOrigin({ origin: 'https://06jdlc3z1v7m2dldzfx50mth7p.sdbx.app', hostname: '06jdlc3z1v7m2dldzfx50mth7p.sdbx.app' }))
+      .toBe('https://fkn.app/app/npm:@banou/ftube')
   })
 })
