@@ -1,0 +1,128 @@
+import type { Page } from '@playwright/test'
+
+/** What Social answers an app, as `@banou/social`'s `Access`. */
+export type MockAccess =
+  | { ready: true, posts: string[], activity: boolean, asked: string[] }
+  | { ready: false, reason: 'signed-out' | 'locked' | 'setup' | 'unavailable' }
+
+/** Social with nothing allowed or asked, as it answers an app it was never installed for. */
+export const NOTHING: MockAccess = { ready: true, posts: [], activity: false, asked: [] }
+/** Social allowing live activity. */
+export const ALLOWED: MockAccess = { ready: true, posts: [], activity: true, asked: [] }
+
+/** One call to the fake `@banou/social`, with whether the page had a user activation then (a popup opens only with one). */
+export type MockSocialCall = {
+  method: string
+  payload?: unknown
+  active?: boolean
+}
+
+// `src/social/live-activity-bridge.ts` served in its place: `@banou/social` as FTube calls it, over the access kept in
+// sessionStorage, so a spec writes there what the person allowed in Social's popup. An ask records the ask, as Social
+// does until the person allows it there; a stop takes it away. A session's sets and ends are recorded, an activity or
+// nothing as null. `__mockSocialTell` tells every access listener the access as it stands, as Social does once the page
+// shows again.
+const MOCK_SOCIAL_BRIDGE_JS = `
+const KEY = '__mockSocialAccess'
+const NOTHING = { ready: true, posts: [], activity: false, asked: [] }
+const record = (method, payload) => {
+  const active = navigator.userActivation ? navigator.userActivation.isActive : undefined
+  window.__mockSocialCalls = window.__mockSocialCalls || []
+  window.__mockSocialCalls.push(payload === undefined ? { method, active } : { method, payload, active })
+}
+const read = () => {
+  try {
+    return JSON.parse(sessionStorage.getItem(KEY) || 'null') || NOTHING
+  } catch {
+    return NOTHING
+  }
+}
+const write = (access) => {
+  sessionStorage.setItem(KEY, JSON.stringify(access))
+  return access
+}
+const listeners = new Set()
+const tell = (access) => {
+  for (const listener of listeners) listener(access)
+  return access
+}
+window.__mockSocialTell = () => tell(read())
+const social = {
+  access: async () => {
+    record('access')
+    return read()
+  },
+  onAccess: (listener) => {
+    record('onAccess')
+    listeners.add(listener)
+    queueMicrotask(() => { if (listeners.has(listener)) listener(read()) })
+    return () => { listeners.delete(listener) }
+  },
+  ask: (want) => {
+    record('ask', want)
+    const now = read()
+    const next = now.ready && want.activity && !now.activity ? { ...now, asked: [...new Set([...now.asked, 'activity'])] } : now
+    return Promise.resolve(tell(write(next)))
+  },
+  setup: (view) => {
+    record('setup', view === undefined ? null : view)
+    return Promise.resolve(tell(read()))
+  },
+  stop: async (...what) => {
+    record('stop', what)
+    const now = read()
+    if (!now.ready) return tell(now)
+    return tell(write({
+      ...now,
+      activity: what.includes('activity') ? false : now.activity,
+      asked: now.asked.filter(one => !what.includes(one)),
+    }))
+  },
+  activity: () => {
+    record('activity')
+    let over = false
+    return {
+      set: (activity) => { if (!over) record('set', activity) },
+      end: () => {
+        if (over) return
+        over = true
+        record('end')
+      },
+    }
+  },
+}
+let loaded
+export const loadLiveActivitySocial = async () => {
+  window.__mockSocialLoaded = (window.__mockSocialLoaded || 0) + 1
+  loaded = social
+  return social
+}
+export const loadedLiveActivitySocial = () => loaded
+`
+
+/** Serves the fake `@banou/social` to the page, answering `initial` until a spec or a call changes it. */
+export const installMockSocial = async (page: Page, initial: MockAccess = ALLOWED) => {
+  await page.route('**/src/social/live-activity-bridge.ts*', route =>
+    route.fulfill({ status: 200, contentType: 'application/javascript', body: MOCK_SOCIAL_BRIDGE_JS }))
+  await page.addInitScript((access) => {
+    if (!sessionStorage.getItem('__mockSocialAccess')) sessionStorage.setItem('__mockSocialAccess', JSON.stringify(access))
+  }, initial)
+}
+
+/** Writes what Social answers from now on, as the person allowing or stopping it in Social's popup. */
+export const setMockAccess = (page: Page, access: MockAccess) =>
+  page.evaluate(next => sessionStorage.setItem('__mockSocialAccess', JSON.stringify(next)), access)
+
+/** Tells every access listener what Social answers now, as Social does when the page shows again. */
+export const tellMockAccess = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __mockSocialTell?: () => void }).__mockSocialTell?.())
+
+export const readSocialCalls = (page: Page) =>
+  page.evaluate(() => ((window as unknown as { __mockSocialCalls?: MockSocialCall[] }).__mockSocialCalls ?? []))
+
+/** The live activity each session set, in order, an activity or nothing as null. */
+export const readSets = async (page: Page) =>
+  (await readSocialCalls(page)).filter(call => call.method === 'set').map(call => call.payload as Record<string, unknown> | null)
+
+export const readSocialLoadCount = (page: Page) =>
+  page.evaluate(() => ((window as unknown as { __mockSocialLoaded?: number }).__mockSocialLoaded ?? 0))

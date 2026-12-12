@@ -1,10 +1,10 @@
-/** Field shown as the primary status text in Discord member lists while watching. */
-export type LiveActivityStatusDisplayOption = 'details' | 'state' | 'name'
+/** Line Discord's member list shows while watching: the video's title, the channel, or FTube's name. */
+export type LiveActivityStatusDisplayOption = 'title' | 'detail' | 'name'
 
 /** Selectable choices for which line appears as member-list status text. */
 export const LIVE_ACTIVITY_STATUS_DISPLAY_OPTIONS: readonly { value: LiveActivityStatusDisplayOption, label: string }[] = [
-  { value: 'details', label: 'Video title' },
-  { value: 'state', label: 'Channel' },
+  { value: 'title', label: 'Video title' },
+  { value: 'detail', label: 'Channel' },
   { value: 'name', label: 'FTube' },
 ]
 
@@ -31,7 +31,7 @@ export const DEFAULT_LIVE_ACTIVITY_SETTINGS: LiveActivitySettings = {
   showTimestamps: true,
   showButtons: true,
   showWhilePaused: false,
-  statusDisplay: 'details',
+  statusDisplay: 'title',
 }
 
 const STATUS_DISPLAY_SET = new Set<string>(LIVE_ACTIVITY_STATUS_DISPLAY_OPTIONS.map(option => option.value))

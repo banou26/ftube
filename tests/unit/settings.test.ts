@@ -921,7 +921,7 @@ describe('the live activity setting', () => {
       showTimestamps: true,
       showButtons: true,
       showWhilePaused: false,
-      statusDisplay: 'details',
+      statusDisplay: 'title',
     })
 
     const freshA = (await load()).getSettings().liveActivity
@@ -955,7 +955,7 @@ describe('the live activity setting', () => {
       showTimestamps: false,
       showButtons: true,
       showWhilePaused: true,
-      statusDisplay: 'details',
+      statusDisplay: 'title',
     })
 
     const written: string[] = []
@@ -973,7 +973,7 @@ describe('the live activity setting', () => {
         ...getSettings().liveActivity,
         shorts: false,
         showWhilePaused: true,
-        statusDisplay: 'state',
+        statusDisplay: 'detail',
       },
     })
     const saved = JSON.parse(written.at(-1)!)
@@ -981,7 +981,7 @@ describe('the live activity setting', () => {
       videos: true,
       shorts: false,
       showWhilePaused: true,
-      statusDisplay: 'state',
+      statusDisplay: 'detail',
     })
   })
 })

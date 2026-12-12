@@ -1,17 +1,31 @@
 import { waitForBroker } from '../engine/platform'
 
-/** Social Live Activity RPC subset required by FTube, loaded lazily after the FKN broker is ready. */
-export type LiveActivitySocialClient = Pick<
+/** The calls of `@banou/social` FTube's live activity and its Settings make. */
+export type LiveActivitySocial = Pick<
   typeof import('./index').social,
-  'liveActivity' | 'allowLiveActivity' | 'setActivity' | 'clearActivity' | 'stopLiveActivity'
+  'access' | 'onAccess' | 'ask' | 'setup' | 'stop' | 'activity'
 >
 
+let loaded: LiveActivitySocial | undefined
+let loading: Promise<LiveActivitySocial> | undefined
+
 /**
- * Lazily mounts the FKN broker frame and imports the Social Live Activity client so `@banou/social` and `@fkn/lib`
- * stay out of FTube's startup bundle.
+ * Mounts the FKN broker frame, then imports `@banou/social`, once a page: `@banou/social` pulls in `@fkn/lib`, which
+ * adopts the broker frame as it loads, and both stay out of FTube's startup bundle.
  */
-export const loadLiveActivitySocial = async (): Promise<LiveActivitySocialClient> => {
-  await waitForBroker()
-  const { social } = await import('./index')
-  return social
-}
+export const loadLiveActivitySocial = (): Promise<LiveActivitySocial> =>
+  loading ??= (async () => {
+    await waitForBroker()
+    const { social } = await import('./index')
+    loaded = social
+    return social
+  })().catch((error: unknown) => {
+    loading = undefined
+    throw error
+  })
+
+/**
+ * `@banou/social` once `loadLiveActivitySocial` loaded it, else undefined. Social's popup opens only from a call made
+ * inside the person's click, before any await, so a click reads the library from here.
+ */
+export const loadedLiveActivitySocial = (): LiveActivitySocial | undefined => loaded

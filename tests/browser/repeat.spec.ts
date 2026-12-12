@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 
 import { installMockPlayback } from './mock-playback'
+import { ALLOWED, installMockSocial, readSets } from './mock-social'
 import { expect, hideFknNotice, test } from './test'
 
 const setupWatch = async (page: Page, settingsPatch?: Record<string, unknown>, viewport = { width: 1280, height: 800 }) => {
@@ -370,29 +371,10 @@ test('player bar keeps non-empty labels and fits across 1280, 728, 640, 620, 412
 })
 
 test('custom repeat loops seamlessly before ended without flicker or clearing Social Rich Presence', async ({ page }) => {
-  await page.route('**/src/social/live-activity-bridge.ts*', route => route.fulfill({
-    status: 200,
-    contentType: 'application/javascript',
-    body: `
-      const record = (method, payload) => {
-        window.__mockSocialCalls = window.__mockSocialCalls || []
-        window.__mockSocialCalls.push(payload === undefined ? { method } : { method, payload })
-      }
-      export const loadLiveActivitySocial = async () => ({
-        liveActivity: async () => ({ state: 'allowed' }),
-        allowLiveActivity: async () => ({ state: 'allowed' }),
-        setActivity: async (activity) => { record('setActivity', activity); return { ok: true } },
-        clearActivity: async () => { record('clearActivity'); return { ok: true } },
-        stopLiveActivity: async () => ({ state: 'off' }),
-      })
-    `,
-  }))
+  await installMockSocial(page, ALLOWED)
 
   const { player, video } = await setupWatch(page, { shareLiveActivity: true })
-  await expect.poll(async () => page.evaluate(() =>
-    ((window as unknown as { __mockSocialCalls?: { method: string }[] }).__mockSocialCalls ?? [])
-      .filter(c => c.method === 'setActivity').length,
-  ), { timeout: 15_000 }).toBeGreaterThan(0)
+  await expect.poll(async () => (await readSets(page)).filter(Boolean).length, { timeout: 15_000 }).toBeGreaterThan(0)
 
   await player.hover()
   await player.getByRole('button', { name: 'Repeat options', exact: true }).click()
@@ -401,10 +383,7 @@ test('custom repeat loops seamlessly before ended without flicker or clearing So
   await dialog.getByRole('button', { name: 'Set custom repeat start', exact: true }).click()
 
   // Advance close to EOF so natural playback crosses the preempt threshold without firing ended.
-  const setsBeforeLoop = await page.evaluate(() =>
-    ((window as unknown as { __mockSocialCalls?: { method: string }[] }).__mockSocialCalls ?? [])
-      .filter(c => c.method === 'setActivity').length,
-  )
+  const setsBeforeLoop = (await readSets(page)).length
   await video.evaluate((el) => {
     ;(el as HTMLVideoElement).currentTime = 179.6
   })
@@ -414,18 +393,16 @@ test('custom repeat loops seamlessly before ended without flicker or clearing So
 
   const afterMetrics = await page.evaluate(() => {
     const v = document.querySelector('video') as HTMLVideoElement | null
-    const calls = (window as unknown as { __mockSocialCalls?: { method: string }[] }).__mockSocialCalls ?? []
-    return {
-      paused: v?.paused ?? true,
-      ended: v?.ended ?? true,
-      sets: calls.filter(c => c.method === 'setActivity').length,
-      clears: calls.filter(c => c.method === 'clearActivity').length,
-    }
+    return { paused: v?.paused ?? true, ended: v?.ended ?? true }
   })
+  const sets = await readSets(page)
   expect(afterMetrics.paused).toBe(false)
   expect(afterMetrics.ended).toBe(false)
-  expect(afterMetrics.sets).toBeGreaterThan(setsBeforeLoop)
-  expect(afterMetrics.clears).toBe(0)
+  expect(sets.length).toBeGreaterThan(setsBeforeLoop)
+  expect(sets.includes(null)).toBe(false)
+  const position = (sets.at(-1)?.playback as { position?: number } | undefined)?.position ?? -1
+  expect(position).toBeGreaterThanOrEqual(44)
+  expect(position).toBeLessThan(50)
 })
 
 test('desktop miniplayer still exposes Repeat in the gear menu while the compact bar hides it', async ({ page }) => {
