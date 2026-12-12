@@ -37,6 +37,7 @@ import {
   Settings as SettingsIcon,
   SkipForward,
   SlidersHorizontal,
+  Sparkles,
   Tv,
   Volume2,
 } from 'lucide-react'
@@ -80,6 +81,7 @@ const CONTROL_ICONS: Record<PlayerBarControlId, IconComp> = {
 const MENU_ICONS: Record<PlayerSettingsMenuItemId, IconComp> = {
   stableVolume: AudioLines,
   ambientMode: Tv,
+  frameGeneration: Sparkles,
   annotations: MessageSquareQuote,
   timedComments: MessageSquareText,
   pip: PictureInPicture2,

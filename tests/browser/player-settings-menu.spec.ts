@@ -35,14 +35,14 @@ test('renders icons, pill toggle switches, right chevrons, and dark glass surfac
 
   const rows = menu.locator('> button')
   const rowCount = await rows.count()
-  expect(rowCount).toBe(5)
+  expect(rowCount).toBe(6)
   for (let i = 0; i < rowCount; i++) {
     await expect(rows.nth(i).locator('svg').first()).toBeVisible()
   }
 
   const checkboxes = menu.getByRole('menuitemcheckbox')
   const checkCount = await checkboxes.count()
-  expect(checkCount).toBe(1)
+  expect(checkCount).toBe(2)
   for (let i = 0; i < checkCount; i++) {
     const row = checkboxes.nth(i)
     await expect(row.locator('.menu-switch')).toBeVisible()

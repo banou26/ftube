@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import type shaka from 'shaka-player'
 
 import { css } from '@emotion/react'
-import { ArrowRight, AudioLines, Captions, CaptionsOff, Check, ChevronDown, ChevronLeft, ChevronRight, Gauge, Languages, Maximize, MessageSquareQuote, MessageSquareText, Minimize, Moon, Pause, PictureInPicture, PictureInPicture2, Play, Repeat, RotateCcw, Settings, SkipBack, SkipForward, SlidersHorizontal, Tv, X } from 'lucide-react'
+import { ArrowRight, AudioLines, Captions, CaptionsOff, Check, ChevronDown, ChevronLeft, ChevronRight, Gauge, Languages, Maximize, MessageSquareQuote, MessageSquareText, Minimize, Moon, Pause, PictureInPicture, PictureInPicture2, Play, Repeat, RotateCcw, Settings, SkipBack, SkipForward, SlidersHorizontal, Sparkles, Tv, X } from 'lucide-react'
 import { createPortal } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
@@ -33,6 +33,7 @@ import { clampClipRange, clipRailSpan, formatClipTime } from './clips'
 import { PLAYER_SETTINGS_MENU_ITEMS } from './control-layout'
 import { buildHeatmapGeometry, HEATMAP_VIEWBOX_HEIGHT, HEATMAP_VIEWBOX_WIDTH } from './heatmap'
 import { buildFilmstripWindow, FILMSTRIP_PULL_DOWN_PX, FILMSTRIP_PULL_UP_PX, FILMSTRIP_TILE_HEIGHT, filmstripTimeDelta } from './filmstrip'
+import { FRAME_GEN_TARGET_FPS, frameGenSupported } from './frame-gen'
 import { getFullscreenElement, isPlayerFullscreen, subscribeFullscreen, togglePlayerFullscreen } from './fullscreen'
 import { MOBILE_SETTINGS_MAX_WIDTH, shouldUseMobileSettingsSheet } from './mobile-settings-sheet'
 import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from './pip'
@@ -1946,6 +1947,9 @@ export const PlayerControls = (
         return Boolean(hasDrc && onStableVolume)
       case 'ambientMode':
         return Boolean(onAmbientMode)
+      // a person's own setting, so not in an embed, and only where the engine can run
+      case 'frameGeneration':
+        return persist && frameGenSupported()
       case 'annotations':
         return Boolean(onAnnotations)
       case 'timedComments':
@@ -2013,6 +2017,20 @@ export const PlayerControls = (
             onSelect={onAmbientMode}
           >
             Ambient mode
+          </MenuItem>
+        )
+      case 'frameGeneration':
+        return (
+          <MenuItem
+            key={id}
+            icon={Sparkles}
+            role='menuitemcheckbox'
+            selected={settings.frameGeneration}
+            detail={settings.frameGeneration ? 'On' : 'Off'}
+            toggle
+            onSelect={() => updateSettings({ frameGeneration: !settings.frameGeneration })}
+          >
+            {`Interpolate to ${FRAME_GEN_TARGET_FPS} fps`}
           </MenuItem>
         )
       case 'annotations':

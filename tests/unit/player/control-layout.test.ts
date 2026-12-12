@@ -118,7 +118,7 @@ describe('player control layout', () => {
 
     expect(coercePlayerMenuHidden([])).toEqual([])
     expect(coercePlayerMenuHidden(['quality', 'quality', 'unknown', 42])).toEqual(['quality'])
-    expect(PLAYER_SETTINGS_MENU_ITEMS.length).toBe(11)
+    expect(PLAYER_SETTINGS_MENU_ITEMS.length).toBe(12)
 
     expect(isPlayerMenuHiddenDefault(DEFAULT_PLAYER_MENU_HIDDEN)).toBe(true)
     expect(isPlayerMenuHiddenDefault(['repeat', 'pip', 'annotations', 'timedComments'])).toBe(true)
@@ -152,6 +152,7 @@ describe('gear menu order', () => {
       'sleepTimer',
       'stableVolume',
       'ambientMode',
+      'frameGeneration',
       'annotations',
       'timedComments',
       'pip',
@@ -162,12 +163,21 @@ describe('gear menu order', () => {
     ])
   })
 
+  it('puts an entry added after an order was saved between its neighbours, unless they were moved apart (APP-1443)', () => {
+    const saved = ['stableVolume', 'ambientMode', 'annotations', 'timedComments', 'pip', 'repeat', 'subtitles', 'audioTrack', 'sleepTimer', 'playbackSpeed', 'quality']
+    expect(coercePlayerMenuOrder(saved)).toEqual(DEFAULT_PLAYER_MENU_ORDER)
+    const moved = ['quality', 'stableVolume', 'ambientMode', 'annotations', 'timedComments', 'pip', 'repeat', 'subtitles', 'audioTrack', 'sleepTimer', 'playbackSpeed']
+    expect(coercePlayerMenuOrder(moved).slice(0, 4)).toEqual(['quality', 'stableVolume', 'ambientMode', 'frameGeneration'])
+    const apart = ['ambientMode', 'quality', 'annotations', 'stableVolume', 'timedComments', 'pip', 'repeat', 'subtitles', 'audioTrack', 'sleepTimer', 'playbackSpeed']
+    expect(coercePlayerMenuOrder(apart)).toEqual([...apart, 'frameGeneration'])
+  })
+
   it('moves an entry to a final, clamped index without changing the input', () => {
     const base = coercePlayerMenuOrder(undefined)
     const toTop = movePlayerMenuItem(base, 'quality', 0)
     expect(toTop.slice(0, 3)).toEqual(['quality', 'stableVolume', 'ambientMode'])
     expect(base).toEqual(DEFAULT_PLAYER_MENU_ORDER)
-    expect(movePlayerMenuItem(base, 'stableVolume', 1).slice(0, 3)).toEqual(['ambientMode', 'stableVolume', 'annotations'])
+    expect(movePlayerMenuItem(base, 'stableVolume', 1).slice(0, 3)).toEqual(['ambientMode', 'stableVolume', 'frameGeneration'])
     expect(movePlayerMenuItem(base, 'ambientMode', 0).slice(0, 2)).toEqual(['ambientMode', 'stableVolume'])
     expect(movePlayerMenuItem(base, 'stableVolume', 99).at(-1)).toBe('stableVolume')
     expect(movePlayerMenuItem(base, 'quality', -5)[0]).toBe('quality')

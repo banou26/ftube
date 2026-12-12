@@ -645,6 +645,7 @@ describe('the gear menu order setting', () => {
   const DEFAULT_ORDER: PlayerSettingsMenuItemId[] = [
     'stableVolume',
     'ambientMode',
+    'frameGeneration',
     'annotations',
     'timedComments',
     'pip',
@@ -671,7 +672,7 @@ describe('the gear menu order setting', () => {
     vi.resetModules()
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
     const { updateSettings, resetPlayerCustomization } = await import('../../src/settings')
-    const custom: PlayerSettingsMenuItemId[] = ['sleepTimer', 'quality', 'stableVolume', 'ambientMode', 'annotations', 'timedComments', 'pip', 'repeat', 'subtitles', 'audioTrack', 'playbackSpeed']
+    const custom: PlayerSettingsMenuItemId[] = ['sleepTimer', 'quality', 'stableVolume', 'ambientMode', 'frameGeneration', 'annotations', 'timedComments', 'pip', 'repeat', 'subtitles', 'audioTrack', 'playbackSpeed']
     updateSettings({ playerMenuOrder: custom })
     expect((await load(JSON.parse(written.at(-1)!))).getSettings().playerMenuOrder).toEqual(custom)
 

@@ -142,3 +142,36 @@ test('turns frame generation on and off in Customization > Player, keeps it acro
   await section.locator('[data-setting-target="reset-player-customization"]').click()
   await expect(section.getByRole('checkbox', { name: 'Interpolate videos to 60 fps' })).not.toBeChecked()
 })
+
+test('shows an off switch for frame generation in the player settings by default, which turns the setting on and off (APP-1443)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.route('https://www.youtube.com/**', route => route.abort())
+  await page.route('**/__yt_engine__/**', route => route.abort())
+  await page.goto('/privacy')
+  const harness = page.locator('[data-annotations-harness]')
+  await expect(async () => {
+    if (await harness.count() === 0) {
+      await page.evaluate(async (path) => {
+        const mod = await import(path) as typeof import('./fixtures/annotations-harness')
+        mod.mountAnnotationsHarness()
+      }, '/tests/browser/fixtures/annotations-harness.tsx')
+    }
+    await expect(harness.getByRole('button', { name: 'Settings', exact: true })).toBeVisible({ timeout: 5_000 })
+  }).toPass({ timeout: 120_000 })
+
+  await harness.getByRole('button', { name: 'Settings', exact: true }).click()
+  const menu = page.getByRole('menu', { name: 'Player settings' })
+  const row = menu.getByRole('menuitemcheckbox', { name: /^Interpolate to 60 fps/ })
+  await expect(row).toHaveAttribute('aria-checked', 'false')
+  // right under Ambient mode, as in the default order
+  const labels = await menu.locator('[role^="menuitem"] .label').allTextContents()
+  expect(labels.indexOf('Interpolate to 60 fps')).toBe(labels.indexOf('Ambient mode') + 1)
+
+  await row.click()
+  await expect(row).toHaveAttribute('aria-checked', 'true')
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}').frameGeneration)).toBe(true)
+  await row.click()
+  await expect(row).toHaveAttribute('aria-checked', 'false')
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}').frameGeneration)).toBe(false)
+})

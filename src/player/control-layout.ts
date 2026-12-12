@@ -28,6 +28,7 @@ export type PlayerBarLayout = {
 export type PlayerSettingsMenuItemId =
   | 'stableVolume'
   | 'ambientMode'
+  | 'frameGeneration'
   | 'annotations'
   | 'timedComments'
   | 'pip'
@@ -59,6 +60,7 @@ export const PLAYER_BAR_CONTROL_META: Record<PlayerBarControlId, { label: string
 export const PLAYER_SETTINGS_MENU_ITEMS: readonly { id: PlayerSettingsMenuItemId, label: string }[] = [
   { id: 'stableVolume', label: 'Stable Volume' },
   { id: 'ambientMode', label: 'Ambient mode' },
+  { id: 'frameGeneration', label: 'Interpolate to 60 fps' },
   { id: 'annotations', label: 'Annotations' },
   { id: 'timedComments', label: 'Timed comments' },
   { id: 'pip', label: 'Picture in picture' },
@@ -168,13 +170,21 @@ export const DEFAULT_PLAYER_MENU_ORDER: readonly PlayerSettingsMenuItemId[] = ME
 
 /**
  * Normalizes a stored menu order into a fresh list holding every entry once: known ids keep their stored order, and
- * missing ones are appended in default order.
+ * missing ones are appended in default order. A missing entry whose two neighbours in the default order stand side
+ * by side in the stored order goes in between them instead: an entry added to the menu after a person's order was
+ * saved then lands where a new person sees it, unless they moved things around it.
  */
 export const coercePlayerMenuOrder = (value: unknown): PlayerSettingsMenuItemId[] => {
-  const order = dedupeMenuItemIds(value)
-  for (const id of MENU_ITEM_IDS) {
-    if (!order.includes(id)) order.push(id)
-  }
+  const stored = dedupeMenuItemIds(value)
+  const order = [...stored]
+  MENU_ITEM_IDS.forEach((id, index) => {
+    if (order.includes(id)) return
+    const before = MENU_ITEM_IDS[index - 1]
+    const after = MENU_ITEM_IDS[index + 1]
+    const at = before === undefined ? -1 : stored.indexOf(before)
+    if (at >= 0 && after !== undefined && stored[at + 1] === after) order.splice(order.indexOf(before!) + 1, 0, id)
+    else order.push(id)
+  })
   return order
 }
 
