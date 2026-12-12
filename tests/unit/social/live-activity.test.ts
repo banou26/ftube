@@ -1,11 +1,10 @@
-import type { Access, LiveActivity } from '@banou/social'
+import type { LiveActivity } from '@banou/social'
 import type { LiveActivityPlaybackTarget, WatchLiveActivitySettings } from '../../../src/social/live-activity'
 import type { LiveActivitySettings } from '../../../src/social/live-activity-settings'
 
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import {
-  ACCESS_AGAIN_MS,
   buildWatchLiveActivity,
   createWatchLiveActivityController,
   FTUBE_DISCORD_APPLICATION_ID,
@@ -14,11 +13,6 @@ import {
 } from '../../../src/social/live-activity'
 import { cloneDefaultLiveActivitySettings } from '../../../src/social/live-activity-settings'
 
-const ALLOWED: Access = { ready: true, posts: [], activity: true, asked: [] }
-const NOTHING: Access = { ready: true, posts: [], activity: false, asked: [] }
-const ASKED: Access = { ready: true, posts: [], activity: false, asked: ['activity'] }
-const UNREADY = ['signed-out', 'locked', 'setup', 'unavailable'] as const
-
 const flushMicrotasks = async (turns = 6) => {
   for (let i = 0; i < turns; i += 1) await Promise.resolve()
 }
@@ -26,13 +20,10 @@ const flushMicrotasks = async (turns = 6) => {
 /**
  * `@banou/social` as a bound player reaches it: each set that reaches Social in order, an activity or nothing as null,
  * where a session showing nothing sends no null, as the library's does; the sessions made and ended; the loads of the
- * library; and the access, told to each listener in a microtask as the library reads it, then at each `tell`, and read
- * with `access` (counted in `reads`) as it stands, which `answer` changes without telling anyone, as Social coming back
- * does.
+ * library; and the reads of its access and its access listeners, which a bound player makes none of.
  */
-const fakeSocial = (first: Access = ALLOWED) => {
-  const listeners = new Set<(access: Access) => void>()
-  const state = { access: first, sets: [] as (LiveActivity | null)[], sessions: 0, ended: 0, listens: 0, reads: 0, loads: 0 }
+const fakeSocial = () => {
+  const state = { sets: [] as (LiveActivity | null)[], sessions: 0, ended: 0, listens: 0, reads: 0, loads: 0 }
   const calls = {
     activity: () => {
       state.sessions++
@@ -53,33 +44,19 @@ const fakeSocial = (first: Access = ALLOWED) => {
         },
       }
     },
-    onAccess: (listener: (access: Access) => void) => {
+    onAccess: () => {
       state.listens++
-      listeners.add(listener)
-      queueMicrotask(() => {
-        if (listeners.has(listener)) listener(state.access)
-      })
-      return () => {
-        listeners.delete(listener)
-      }
+      return () => {}
     },
     access: async () => {
       state.reads++
-      return state.access
+      return { ready: false, reason: 'unavailable' } as const
     },
   }
   return Object.assign(state, {
     loadSocial: async () => {
       state.loads++
       return calls
-    },
-    listening: () => listeners.size,
-    answer: (access: Access) => {
-      state.access = access
-    },
-    tell: (access: Access) => {
-      state.access = access
-      for (const listener of listeners) listener(access)
     },
   })
 }
@@ -121,9 +98,9 @@ const playerOf = (over: Partial<LiveActivityPlaybackTarget> = {}) => ({
   ...over,
 })
 
-const setup = (first: Access = ALLOWED, initial?: WatchLiveActivitySettings) => {
+const setup = (initial?: WatchLiveActivitySettings) => {
   let now = 1_700_000_000_000
-  const social = fakeSocial(first)
+  const social = fakeSocial()
   const settings = settingsStore(initial)
   const controller = createWatchLiveActivityController({
     loadSocial: social.loadSocial,
@@ -277,7 +254,7 @@ describe('watch live activity controller', () => {
       [{ shareLiveActivity: true, liveActivity: options({ showWhilePaused: true }) }, playerOf({ paused: true })],
       [{ shareLiveActivity: true, liveActivity: options({ videos: false }) }, playerOf()],
     ] as const) {
-      const { social, controller } = setup(ALLOWED, initial)
+      const { social, controller } = setup(initial)
       const handle = controller.bind({ ...player }, META)
       handle.sync()
       await flushMicrotasks()
@@ -292,7 +269,7 @@ describe('watch live activity controller', () => {
     const player = playerOf()
     const handle = controller.bind(player, META)
     await flushMicrotasks()
-    expect([social.loads, social.sessions, social.listens]).toEqual([1, 1, 1])
+    expect([social.loads, social.sessions]).toEqual([1, 1])
     expect(social.sets).toHaveLength(1)
     expect(social.sets[0]).toMatchObject({ title: 'First Video', playback: { position: 10, duration: 180, rate: 1 } })
 
@@ -316,87 +293,53 @@ describe('watch live activity controller', () => {
     expect(social.sets.at(-1)).toBeNull()
 
     handle.unbind()
-    expect([social.sessions, social.ended, social.listening(), settings.subscribers()]).toEqual([1, 1, 0, 0])
+    expect([social.sessions, social.ended, settings.subscribers()]).toEqual([1, 1, 0])
     const count = social.sets.length
     handle.sync()
     expect(social.sets).toHaveLength(count)
   })
 
-  // Mutation: set while Social has not answered that it is allowed, and what plays reaches Social before it read the
-  // viewer's allow.
-  it('sets nothing until Social answers that live activity is allowed, and shows what plays from where it is once it does', async () => {
-    for (const first of [NOTHING, ASKED, ...UNREADY.map(reason => ({ ready: false, reason }) as Access)]) {
-      const { social, controller, advance } = setup(first)
-      const player = playerOf()
-      const handle = controller.bind(player, META)
-      await flushMicrotasks()
-      advance(5_000)
-      player.currentTime = 15
-      handle.sync()
-      expect(social.sets, JSON.stringify(first)).toEqual([])
-      player.currentTime = 18
-      social.tell(ALLOWED)
-      expect(positions(social.sets), JSON.stringify(first)).toEqual([18])
-      social.tell(NOTHING)
-      expect(positions(social.sets), JSON.stringify(first)).toEqual([18, null])
-      handle.unbind()
-    }
-  })
-
-  // Mutation: read the access only when Social tells it, and Social out of reach a minute as a watch starts shares none of
-  // it until the page is hidden and shown again.
-  it('while Social answers not ready, playing reads the access again every 45 seconds, and sets once it is ready', async () => {
-    for (const reason of UNREADY) {
-      const { social, controller, advance } = setup({ ready: false, reason })
-      const player = playerOf({ currentTime: 0 })
-      const handle = controller.bind(player, META)
-      await flushMicrotasks()
-      const playFor = async (ms: number, paused = false) => {
-        player.paused = paused
-        for (let at = 0; at < ms; at += 5_000) {
-          advance(5_000)
-          if (!paused) player.currentTime += 5
-          handle.tick()
-          await flushMicrotasks()
-        }
-      }
-
-      await playFor(ACCESS_AGAIN_MS - 5_000)
-      expect([social.reads, social.sets], `${reason}: the first answer stands 45 seconds`).toEqual([0, []])
-      await playFor(5_000)
-      expect([social.reads, social.sets], `${reason}: a read is not a set`).toEqual([1, []])
-      social.answer(ALLOWED)
-      await playFor(40_000)
-      await playFor(60_000, true)
-      expect([social.reads, social.sets], `${reason}: a pause reads nothing`).toEqual([1, []])
-      await playFor(5_000)
-      expect([social.listens, social.reads, positions(social.sets)], reason).toEqual([1, 2, [90]])
-      await playFor(90_000)
-      expect(social.reads, `${reason}: ready, it is not read again`).toBe(2)
-      handle.unbind()
-    }
-  })
-
-  // Mutation: take every answer of a read of the access, and one sent before Social told a newer one hides what shows.
-  it('drops a read of the access that Social answers after it told a newer one', async () => {
-    const { social, controller, advance } = setup({ ready: false, reason: 'unavailable' })
-    const player = playerOf({ currentTime: 0 })
+  // Mutation: set only once Social allows live activity, and with no access listener of its own, a watch allowed after
+  // it started shows nothing until its next player event.
+  it('sets at each event before Social allows live activity, and reads nothing of its access', async () => {
+    const { social, controller, advance } = setup()
+    const player = playerOf()
     const handle = controller.bind(player, META)
     await flushMicrotasks()
-    advance(ACCESS_AGAIN_MS)
-    player.currentTime = 45
-    handle.tick()
-    social.tell(ALLOWED)
-    await flushMicrotasks()
-    expect([social.reads, positions(social.sets)]).toEqual([1, [45]])
+    advance(5_000)
+    player.currentTime = 15
+    handle.sync()
+    expect(positions(social.sets)).toEqual([10, 15])
+    expect([social.listens, social.reads]).toEqual([0, 0])
     handle.unbind()
   })
 
+  // Mutation: leave the end to Social, and a live stream shown with no time stays on Discord after it ended, as a pause
+  // with Keep showing while paused on.
+  it('sets nothing at the end of an activity with no playback, Keep showing while paused on or not', async () => {
+    for (const showWhilePaused of [false, true]) {
+      for (const [player, meta] of [
+        [playerOf({ duration: Infinity }), { ...META, isLive: true }],
+        [playerOf(), META],
+      ] as const) {
+        const label = JSON.stringify({ showWhilePaused, meta })
+        const { social, controller } = setup({ shareLiveActivity: true, liveActivity: options({ showTimestamps: false, showWhilePaused }) })
+        const handle = controller.bind(player, meta)
+        await flushMicrotasks()
+        expect(social.sets[0]?.playback, label).toBeUndefined()
+        Object.assign(player, { ended: true, paused: true })
+        handle.sync()
+        expect(social.sets, label).toEqual([social.sets[0], null])
+        handle.unbind()
+      }
+    }
+  })
+
   // Mutation: set again at each event while paused, or leave the pause to Social, and the library sets the last pause
-  // again each time the page shows, for two more minutes each time.
+  // again each time Social tells that live activity is allowed, for two more minutes each time.
   it('shows a pause once, with Keep showing while paused on, ends it after two minutes, and shows again at the next play', async () => {
     vi.useFakeTimers()
-    const { social, controller } = setup(ALLOWED, { shareLiveActivity: true, liveActivity: options({ showWhilePaused: true }) })
+    const { social, controller } = setup({ shareLiveActivity: true, liveActivity: options({ showWhilePaused: true }) })
     const player = playerOf()
     const handle = controller.bind(player, META)
     await flushMicrotasks()
@@ -404,7 +347,6 @@ describe('watch live activity controller', () => {
     handle.sync()
     player.currentTime = 50
     handle.sync()
-    social.tell(ALLOWED)
     expect(social.sets.map(activity => activity?.playback)).toEqual([
       { position: 10, duration: 180, rate: 1 },
       { position: 10, duration: 180, rate: 1, paused: 'Paused' },
@@ -413,7 +355,6 @@ describe('watch live activity controller', () => {
     expect(social.sets).toHaveLength(2)
     await vi.advanceTimersByTimeAsync(1)
     expect(social.sets.at(-1)).toBeNull()
-    social.tell(ALLOWED)
     handle.sync()
     expect(social.sets).toHaveLength(3)
 
@@ -499,7 +440,7 @@ describe('watch live activity controller', () => {
     const handle = controller.bind(playerOf(), META)
     handle.unbind()
     await flushMicrotasks()
-    expect([social.loads, social.sessions, social.listens]).toEqual([1, 0, 0])
+    expect([social.loads, social.sessions]).toEqual([1, 0])
   })
 
   it('gives two bound players a session each, and one unbinding leaves the other showing', async () => {
@@ -509,18 +450,17 @@ describe('watch live activity controller', () => {
     await flushMicrotasks()
     expect([social.sessions, social.sets.length]).toEqual([2, 2])
     first.unbind()
-    expect([social.ended, social.listening()]).toEqual([1, 1])
+    expect(social.ended).toBe(1)
     second.sync()
     expect(social.sets.at(-1)?.titleLink).toBe('https://youtube.fkn.app/shorts/short000001')
     second.unbind()
   })
 
-  it('binds a video element: its events set, a loop back to the start sets, and timeupdate otherwise only reads the access when due', async () => {
-    const { social, controller, advance } = setup({ ready: false, reason: 'unavailable' })
+  it('binds a video element: its events set, a loop back to the start sets, and timeupdate otherwise sets nothing', async () => {
+    const { social, controller } = setup()
     const video = Object.assign(new EventTarget(), playerOf({ currentTime: 100 }))
     const handle = controller.bindVideo(video as unknown as HTMLVideoElement, META)
     await flushMicrotasks()
-    social.tell(ALLOWED)
     expect(positions(social.sets)).toEqual([100])
 
     video.currentTime = 101
@@ -535,14 +475,9 @@ describe('watch live activity controller', () => {
     video.dispatchEvent(new Event('pause'))
     expect(positions(social.sets)).toEqual([100, 0.2, 60, null])
 
-    social.tell({ ready: false, reason: 'unavailable' })
-    video.paused = false
-    advance(ACCESS_AGAIN_MS)
-    video.dispatchEvent(new Event('timeupdate'))
-    expect(social.reads).toBe(1)
-
     handle.unbind()
+    video.paused = false
     video.dispatchEvent(new Event('playing'))
-    expect(social.ended).toBe(1)
+    expect([social.ended, social.sets.length]).toEqual([1, 4])
   })
 })

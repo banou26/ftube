@@ -1,7 +1,7 @@
 import type { MockAccess } from './mock-social'
 
 import { installMockPlayback } from './mock-playback'
-import { ALLOWED, installMockSocial, NOTHING, readSets, readSocialCalls, readSocialLoadCount, setMockAccess, tellMockAccess } from './mock-social'
+import { ALLOWED, installMockSocial, NOTHING, readSets, readSocialCalls, readSocialLoadCount, setMockAccess } from './mock-social'
 import { expect, hideFknNotice, test } from './test'
 
 const callsOf = async (page: import('@playwright/test').Page, method: string) =>
@@ -218,9 +218,9 @@ test('opt-in sets Discord Rich Presence on play, again on seek, and nothing on p
   expect((await callsOf(page, 'activity')).length).toBe(1)
 })
 
-// Mutation: set while Social has not answered that live activity is allowed, or listen to Social's access only from
-// Settings, and an allow made in Social reaches the watch page only at its next player event.
-test('a watch shows nothing while Social has not allowed live activity, and shows as soon as Social tells it allowed', async ({ page }) => {
+// Mutation: set only once Social allows live activity, and with no access listener of its own, a watch allowed after
+// it started shows nothing until its next player event.
+test('a watch sets its activity while Social has not allowed live activity, and reads nothing of its access', async ({ page }) => {
   await hideFknNotice(page)
   await installMockPlayback(page)
   await installMockSocial(page, { ready: true, posts: [], activity: false, asked: ['activity'] })
@@ -228,13 +228,8 @@ test('a watch shows nothing while Social has not allowed live activity, and show
     localStorage.setItem('yt-client:settings', JSON.stringify({ shareLiveActivity: true }))
   })
   await watch(page)
-  await expect.poll(async () => (await callsOf(page, 'onAccess')).length, { timeout: 15_000 }).toBe(1)
-  await page.waitForTimeout(1_000)
-  expect(await readSets(page)).toEqual([])
-
-  await setMockAccess(page, ALLOWED)
-  await tellMockAccess(page)
-  await expect.poll(async () => (await readSets(page)).at(-1)?.title).toBe('First Search Video')
+  await expect.poll(async () => (await readSets(page)).at(-1)?.title, { timeout: 15_000 }).toBe('First Search Video')
+  expect((await readSocialCalls(page)).filter(call => call.method === 'onAccess' || call.method === 'access')).toEqual([])
 })
 
 test('embed routes never set live activity even when enabled in Settings', async ({ page }) => {

@@ -1,4 +1,4 @@
-import type { Access, LiveActivity } from '@banou/social'
+import type { LiveActivity } from '@banou/social'
 import type { LiveActivitySocial } from './live-activity-bridge'
 import type { LiveActivitySettings } from './live-activity-settings'
 
@@ -18,17 +18,10 @@ export const SOCIAL_SITE_URL = 'https://social.fkn.app/'
 
 /**
  * How long a pause shows, as Social shows one. A session sets nothing once it is over: the library sets a session's
- * last activity again when the page comes back into view or reconnects, which would show a pause that ended for as long
- * again.
+ * last activity again each time Social tells that live activity is allowed, which would show a pause that ended for as
+ * long again.
  */
 export const PAUSED_FOR_MS = 120_000
-
-/**
- * How often a bound player reads Social's access again while Social answers not ready: the library tells a listener
- * again only when the page shows, or after an ask, a setup or a stop, so Social out of reach a minute would otherwise
- * share nothing of a watch until the page is hidden and shown.
- */
-export const ACCESS_AGAIN_MS = 45_000
 
 // how far back, in seconds, `timeupdate` may find playback before it reads as a loop rather than a frame's jitter
 const WRAP_SECONDS = 2
@@ -170,7 +163,7 @@ export type WatchLiveActivitySettings = {
 
 /** Injectable dependencies for testing `createWatchLiveActivityController` without a browser shell. */
 export type WatchLiveActivityDeps = {
-  loadSocial?: () => Promise<Pick<LiveActivitySocial, 'activity' | 'onAccess' | 'access'>>
+  loadSocial?: () => Promise<Pick<LiveActivitySocial, 'activity'>>
   getSettings?: () => WatchLiveActivitySettings
   subscribeSettings?: (listener: (settings: WatchLiveActivitySettings) => void) => () => void
   now?: () => number
@@ -180,12 +173,10 @@ export type WatchLiveActivityDeps = {
  * Creates the controller binding FTube's players to Social's live activity. Each bound player is one session of its
  * own (`social.activity()`), made the first time it has something to show, never installing Social, and ended at
  * `unbind`. It shows nothing before the player first plays, nor while Share what I'm watching is off, its kind of
- * video is kept out, or the video ended. Otherwise it sets the activity at each player event, Social showing nothing
- * new for one equal to what shows; a pause, with Keep showing while paused on, once, which shows until the next play or
- * for PAUSED_FOR_MS. From its session's start until `unbind` it listens to Social's access, which the library reads
- * again each time the page shows, and reads it again itself while playing and Social answers not ready, at most every
- * ACCESS_AGAIN_MS: it sets nothing until Social answers that live activity is allowed, and shows what plays as soon as
- * it does.
+ * video is kept out, or the video ended, as Social does not end by itself an activity with no playback. Otherwise it
+ * sets the activity at each player event, whether Social allows live activity or not, as the session shows it once
+ * Social does; a pause, with Keep showing while paused on, is set once, and shows until the next play or for
+ * PAUSED_FOR_MS.
  */
 export const createWatchLiveActivityController = (deps: WatchLiveActivityDeps = {}) => {
   const loadSocial = deps.loadSocial ?? loadLiveActivitySocial
@@ -196,41 +187,20 @@ export const createWatchLiveActivityController = (deps: WatchLiveActivityDeps = 
   const bind = (
     target: LiveActivityPlaybackTarget,
     initialMeta: WatchLiveActivityMetadata,
-  ): LiveActivityBindingHandle & { tick: () => void } => {
+  ): LiveActivityBindingHandle => {
     let meta = initialMeta
     let disposed = false
     let played = false
-    let social: Pick<LiveActivitySocial, 'activity' | 'onAccess' | 'access'> | undefined
     let loading = false
     let live: ReturnType<LiveActivitySocial['activity']> | undefined
-    let unlisten: (() => void) | undefined
-    let access: Access | undefined
-    let shows: 'nothing' | 'playing' | 'paused' = 'nothing'
     // the pause the player is in has been shown, which it is only once
     let pauseShown = false
     let pause: ReturnType<typeof setTimeout> | undefined
     let liveAnchor: { videoId: string, startedAt: number } | undefined
-    // when the access was last read, and the answers heard so far, so that a read answered after a newer answer is dropped
-    let readAt = 0
-    let heard = 0
 
     const hide = () => {
       clearTimeout(pause)
-      if (shows !== 'nothing') live?.set(null)
-      shows = 'nothing'
-    }
-
-    const hear = (next: Access) => {
-      heard++
-      access = next
-      show()
-    }
-
-    const readAgain = () => {
-      if (!social || !access || access.ready || now() - readAt < ACCESS_AGAIN_MS) return
-      readAt = now()
-      const before = heard
-      void social.access().then((next) => { if (heard === before) hear(next) })
+      live?.set(null)
     }
 
     const start = () => {
@@ -238,10 +208,8 @@ export const createWatchLiveActivityController = (deps: WatchLiveActivityDeps = 
       loading = true
       void loadSocial().then((loaded) => {
         if (disposed) return
-        social = loaded
         live = loaded.activity()
-        readAt = now()
-        unlisten = loaded.onAccess(hear)
+        show()
       }, () => {
         loading = false
       })
@@ -258,8 +226,6 @@ export const createWatchLiveActivityController = (deps: WatchLiveActivityDeps = 
       if (!settings.shareLiveActivity || !played || target.ended || !shouldShareLiveActivity(meta, options)) return hide()
       if (target.paused && !options.showWhilePaused) return hide()
       if (!live) return start()
-      if (!target.paused) readAgain()
-      if (!access?.ready || !access.activity) return hide()
       if (target.paused && pauseShown) return
       if (meta.isLive && liveAnchor?.videoId !== meta.videoId) liveAnchor = { videoId: meta.videoId, startedAt: now() }
       const activity = buildWatchLiveActivity({
@@ -273,7 +239,6 @@ export const createWatchLiveActivityController = (deps: WatchLiveActivityDeps = 
       if (!activity) return hide()
       clearTimeout(pause)
       live.set(activity)
-      shows = target.paused ? 'paused' : 'playing'
       pauseShown = target.paused
       if (target.paused) pause = setTimeout(hide, PAUSED_FOR_MS)
     }
@@ -300,16 +265,11 @@ export const createWatchLiveActivityController = (deps: WatchLiveActivityDeps = 
         show()
       },
       sync: show,
-      // the player still plays, which reads Social's access again once it is due
-      tick: () => {
-        if (!disposed && !target.paused) readAgain()
-      },
       unbind: () => {
         if (disposed) return
         disposed = true
         clearTimeout(pause)
         unsubscribeSettings()
-        unlisten?.()
         live?.end()
       },
     }
@@ -328,7 +288,6 @@ export const createWatchLiveActivityController = (deps: WatchLiveActivityDeps = 
       const wrapped = lastTime - current > WRAP_SECONDS
       lastTime = current
       if (wrapped) handle.sync()
-      else handle.tick()
     }
     const events = ['play', 'playing', 'pause', 'ended', 'seeked', 'ratechange', 'durationchange', 'loadedmetadata'] as const
     for (const event of events) video.addEventListener(event, onPlaybackEvent)

@@ -20,8 +20,7 @@ export type MockSocialCall = {
 // `src/social/live-activity-bridge.ts` served in its place: `@banou/social` as FTube calls it, over the access kept in
 // sessionStorage, so a spec writes there what the person allowed in Social's popup. An ask records the ask, as Social
 // does until the person allows it there; a stop takes it away. A session's sets and ends are recorded, an activity or
-// nothing as null. `__mockSocialTell` tells every access listener the access as it stands, as Social does once the page
-// shows again.
+// nothing as null, where a session showing nothing sends no null, as the library's does.
 const MOCK_SOCIAL_BRIDGE_JS = `
 const KEY = '__mockSocialAccess'
 const NOTHING = { ready: true, posts: [], activity: false, asked: [] }
@@ -46,7 +45,6 @@ const tell = (access) => {
   for (const listener of listeners) listener(access)
   return access
 }
-window.__mockSocialTell = () => tell(read())
 const social = {
   access: async () => {
     record('access')
@@ -81,8 +79,13 @@ const social = {
   activity: () => {
     record('activity')
     let over = false
+    let shows = false
     return {
-      set: (activity) => { if (!over) record('set', activity) },
+      set: (activity) => {
+        if (over || (activity === null && !shows)) return
+        shows = activity !== null
+        record('set', activity)
+      },
       end: () => {
         if (over) return
         over = true
@@ -112,10 +115,6 @@ export const installMockSocial = async (page: Page, initial: MockAccess = ALLOWE
 /** Writes what Social answers from now on, as the person allowing or stopping it in Social's popup. */
 export const setMockAccess = (page: Page, access: MockAccess) =>
   page.evaluate(next => sessionStorage.setItem('__mockSocialAccess', JSON.stringify(next)), access)
-
-/** Tells every access listener what Social answers now, as Social does when the page shows again. */
-export const tellMockAccess = (page: Page) =>
-  page.evaluate(() => (window as unknown as { __mockSocialTell?: () => void }).__mockSocialTell?.())
 
 export const readSocialCalls = (page: Page) =>
   page.evaluate(() => ((window as unknown as { __mockSocialCalls?: MockSocialCall[] }).__mockSocialCalls ?? []))
