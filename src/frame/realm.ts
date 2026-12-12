@@ -12,7 +12,8 @@ export const realm: { fetch: typeof fetch, anonymousFetch: typeof fetch, cookie?
   signedOut: false,
 }
 
-const SESSION_COOKIE = /(?:^|;\s*)SAPISID=/
+/** Matches a `document.cookie` that holds a YouTube session. */
+export const SESSION_COOKIE = /(?:^|;\s*)SAPISID=/
 const DEFAULT_SESSION_RETRIES = 2
 const DEFAULT_RETRY_DELAY_MS = 500
 

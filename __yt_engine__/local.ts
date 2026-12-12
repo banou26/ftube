@@ -12,7 +12,7 @@ import { connectAgent, pageCookie, pageFetch, reportEngine } from '../src/frame/
 import { resetPoTokenSession } from '../src/frame/botguard'
 import { connectDirectEgress, egressFetch } from '../src/frame/egress'
 import { createCatalogLane, createSessionLane, createYoutubeFetch } from '../src/frame/lanes'
-import { readSession, realm } from '../src/frame/realm'
+import { readSession, realm, SESSION_COOKIE } from '../src/frame/realm'
 import { resetWatchPageState } from '../src/frame/watch-page'
 
 const SESSION_READ_MS = 30_000
@@ -70,7 +70,7 @@ export const startLocalEngine = async ({
   isCurrent = () => true,
 }: {
   platform: Platform
-  agentHost: Pick<ReturnType<typeof startAgentHost>, 'openBridge' | 'signedIn'>
+  agentHost: Pick<ReturnType<typeof startAgentHost>, 'openBridge' | 'signedIn' | 'onInstalled'>
   direct: boolean
   isCurrent?: () => boolean
 }): Promise<LocalEngineHandle> => {
@@ -136,6 +136,13 @@ export const startLocalEngine = async ({
     abortIfStale()
   }
   lastSignedIn = nextSignedIn
+  // fkn.app's card can hold the FKN page past the read: once it is answered the page installs, and a reload reads the session
+  const stopLate = agentHost.signedIn && !nextSignedIn && readSignedIn()
+    ? agentHost.onInstalled(() => {
+      stopLate?.()
+      void pageCookie().then((cookie) => { if (isActive() && SESSION_COOKIE.test(cookie)) location.reload() }, () => {})
+    })
+    : undefined
 
   const directFetch = direct ? (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init) : undefined
   const catalogLane = createCatalogLane({
@@ -190,6 +197,7 @@ export const startLocalEngine = async ({
     api,
     signedIn: nextSignedIn,
     close: () => {
+      stopLate?.()
       egressPort?.close()
       egressPort = undefined
       remotePromise = undefined

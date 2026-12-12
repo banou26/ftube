@@ -57,7 +57,7 @@ describe('starting the in-process local engine', () => {
     const ch = new MessageChannel()
     open.push(ch.port1, ch.port2)
     return {
-      host: { openBridge: () => ch.port2, stop: () => {}, signedIn },
+      host: { openBridge: () => ch.port2, stop: () => {}, onInstalled: () => () => {}, signedIn },
       answerCookie: (answer: (id: number) => { result?: string, error?: string } | undefined) => {
         ch.port1.addEventListener('message', (event) => {
           const request = event.data as { id?: number, method?: string }
@@ -185,6 +185,7 @@ describe('starting the in-process local engine', () => {
         return ch.port2
       },
       stop: () => {},
+      onInstalled: () => () => {},
       signedIn: true,
     }
     const platform = fakePlatform()

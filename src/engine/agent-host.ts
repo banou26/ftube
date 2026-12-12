@@ -97,6 +97,7 @@ export const createAgentHost = ({
   let lastForegroundRetry = Number.NEGATIVE_INFINITY
   const queued: AgentRequest[] = []
   const inFlight = new Set<number>()
+  const installedListeners = new Set<() => void>()
 
   const answerBridge = (id: number, error: string) => bridge?.postMessage({ id, error } satisfies AgentResponse)
 
@@ -179,6 +180,7 @@ export const createAgentHost = ({
       }
     }, HEARTBEAT_MS)
     for (const request of queued.splice(0)) send(request)
+    for (const listener of installedListeners) listener()
   }
 
   const install = async (frame: AgentFrame, prefetchedSource?: Promise<string>) => {
@@ -309,8 +311,14 @@ export const createAgentHost = ({
     else retry()
   }
 
+  /** Calls `listener` each time the agent installs in the page; returns how to stop. */
+  const onInstalled = (listener: () => void) => {
+    installedListeners.add(listener)
+    return () => { installedListeners.delete(listener) }
+  }
+
   if (!lazy) void attachAgain()
-  return { openBridge, stop, warm }
+  return { openBridge, stop, warm, onInstalled }
 }
 
 // rendered rather than display: none, as the brief has it; whether an off screen cross-origin frame's timers slow is measured at Y1
