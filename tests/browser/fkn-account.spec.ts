@@ -9,7 +9,8 @@ test('the More menu offers Sign in to FKN once FKN answered, and groups work sig
   test.setTimeout(150_000)
   let releaseBroker!: () => void
   const brokerHeld = new Promise<void>(resolve => releaseBroker = resolve)
-  await page.route('https://fkn.app/api**', async (route) => {
+  // the broker frame alone, never another page fkn.app embeds as /api?page=<name>
+  await page.route(url => url.origin === 'https://fkn.app' && url.pathname === '/api' && !url.searchParams.has('page'), async (route) => {
     await brokerHeld
     await route.continue()
   })

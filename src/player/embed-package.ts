@@ -11,14 +11,6 @@ import { buildEmbedUrl, formatYoutubeQualityLabel, isEmbedPath } from './embed-p
 export const FTUBE_EMBED_PROTOCOL = 'ftube-embed@1'
 
 const MAX_PENDING_COMMANDS = 32
-const MAX_PENDING_SESSIONS = 64
-// Tag the IncomingConnectionInfo object passed to createPayload so the later handler correlates
-// out-of-order or dropped osra handshakes accurately (spread copies own Symbol keys).
-const SESSION_ID_TAG = Symbol('ftubeEmbedSessionId')
-
-type TaggedConnectionInfo = {
-  [SESSION_ID_TAG]?: number
-}
 
 /** Player configuration options accepted by `remote.open()` and `payload.initial`. */
 export type FtubeEmbedOpenOptions = BuildEmbedUrlOptions
@@ -63,9 +55,9 @@ export type MountedEmbedState = {
   bridge?: EmbedPackageBridge
 }
 
-type OnConnectFn = <T = unknown>(
-  createPayload: (info: IncomingConnectionInfo) => unknown,
-  handler?: (connection: IncomingConnection<T>) => void,
+type OnConnectFn = <T = unknown, P = unknown>(
+  createPayload: (info: IncomingConnectionInfo, connection: { closed: Promise<void> }) => P | Promise<P>,
+  handler?: (connection: IncomingConnection<T> & { payload: P }) => void,
 ) => { unsubscribe: () => void }
 
 type SessionLifecycle = {
@@ -80,7 +72,8 @@ let openHook: ((options: FtubeEmbedOpenOptions) => void) | undefined
 let state: MountedEmbedState = { active: false, sessionId: 0 }
 const listeners = new Set<(next: MountedEmbedState) => void>()
 const sessions = new Map<number, SessionLifecycle>()
-const pendingSessionIds: number[] = []
+// the session each remote handed to a connecting host belongs to, which its handler reads back from `payload`
+const sessionOfRemote = new WeakMap<FtubeEmbedRemote, number>()
 
 const publishState = (next: MountedEmbedState) => {
   state = next
@@ -171,7 +164,6 @@ export const setMountedEmbedOpenHook = (hook?: (options: FtubeEmbedOpenOptions) 
 export const resetMountedEmbedForTest = () => {
   for (const lifecycle of sessions.values()) lifecycle.close()
   sessions.clear()
-  pendingSessionIds.length = 0
   nextSessionId = 0
   nextOpenId = 0
   started = false
@@ -181,20 +173,13 @@ export const resetMountedEmbedForTest = () => {
 
 /** Registers `@fkn/lib/packages` connection handling for embedded hosts mounting `@banou/ftube`. */
 export const createEmbedPackageController = (onConnectImpl: OnConnectFn) => {
-  return onConnectImpl<FtubeEmbedHostPayload>(
+  return onConnectImpl<FtubeEmbedHostPayload, FtubeEmbedRemote>(
     (info) => {
       if (info.protocol !== FTUBE_EMBED_PROTOCOL) {
         throw new Error(`Unsupported protocol ${String(info.protocol)}; expected ${FTUBE_EMBED_PROTOCOL}`)
       }
       if (state.sessionId > 0) sessions.get(state.sessionId)?.close()
       const sessionId = ++nextSessionId
-      if (pendingSessionIds.length >= MAX_PENDING_SESSIONS) pendingSessionIds.shift()
-      pendingSessionIds.push(sessionId)
-      try {
-        ;(info as IncomingConnectionInfo & TaggedConnectionInfo)[SESSION_ID_TAG] = sessionId
-      } catch {
-        // Ignore frozen connection info objects and fall back to FIFO matching.
-      }
       let activeCommands: EmbedApiCommands | undefined
       let activeGetInfo: (() => EmbedApiInfo) | undefined
       const pendingCommands: Array<(commands: EmbedApiCommands) => void> = []
@@ -364,20 +349,12 @@ export const createEmbedPackageController = (onConnectImpl: OnConnectFn) => {
         getInfo: () => (isCurrentSession() && activeGetInfo ? activeGetInfo() : null),
       }
 
+      sessionOfRemote.set(remote, sessionId)
       return remote
     },
     (connection) => {
-      const tagged = (connection as IncomingConnection<FtubeEmbedHostPayload> & TaggedConnectionInfo)[SESSION_ID_TAG]
-      let targetSessionId: number | undefined
-      if (typeof tagged === 'number') {
-        targetSessionId = tagged
-        const idx = pendingSessionIds.indexOf(tagged)
-        if (idx >= 0) pendingSessionIds.splice(idx, 1)
-      } else {
-        targetSessionId = pendingSessionIds.shift()
-      }
-      if (targetSessionId === undefined) return
-      sessions.get(targetSessionId)?.attachHost(connection)
+      const sessionId = sessionOfRemote.get(connection.payload)
+      if (sessionId !== undefined) sessions.get(sessionId)?.attachHost(connection)
     },
   )
 }

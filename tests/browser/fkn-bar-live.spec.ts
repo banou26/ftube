@@ -6,7 +6,8 @@ import { expect, test } from './test'
 // out again when it has news, then folded to an 8 px band and a handle at the middle of the top edge. What takes a
 // press is what elementFromPoint names, the bar's frame or the page.
 const barState = (page: Page) => page.evaluate(() => {
-  const frame = document.querySelector('iframe[src^="https://fkn.app/api"]')
+  // the broker frame exactly: fkn.app serves its other embedded pages as /api?page=<name>
+  const frame = document.querySelector('iframe[src="https://fkn.app/api"], iframe[src="https://fkn.app/api?coi=1"]')
   if (!frame) return 'absent'
   if (document.elementFromPoint(1, 20) === frame) return 'out'
   return document.elementFromPoint(document.documentElement.clientWidth / 2, 4) === frame ? 'folded' : 'hidden'

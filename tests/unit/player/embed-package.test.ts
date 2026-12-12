@@ -19,6 +19,7 @@ import {
 const baseInfo = (overrides: Partial<IncomingConnectionInfo> = {}): IncomingConnectionInfo => ({
   from: 'https://stub.fkn.app',
   brokered: false,
+  package: null,
   protocol: FTUBE_EMBED_PROTOCOL,
   uri: 'npm:@banou/ftube',
   name: '@banou/ftube',
@@ -26,35 +27,44 @@ const baseInfo = (overrides: Partial<IncomingConnectionInfo> = {}): IncomingConn
   ...overrides,
 })
 
+type CreatePayload = (info: IncomingConnectionInfo, connection: { closed: Promise<void> }) => unknown
+type Handler = (connection: IncomingConnection<FtubeEmbedHostPayload> & { payload: FtubeEmbedRemote }) => void
+
+// `@fkn/lib/packages`' onConnect as 0.9.98 calls it: the payload function with the info and `{ closed }`, then the
+// handler with an info object of its own, the remote and `payload`, the value the payload function returned
 const createFakeOnConnect = () => {
-  let createPayload!: (info: IncomingConnectionInfo) => unknown
-  let onConnectHandler: ((connection: IncomingConnection<FtubeEmbedHostPayload>) => void) | undefined
+  let createPayload!: CreatePayload
+  let onConnectHandler: Handler | undefined
   const unsubscribe = vi.fn()
 
-  const onConnect = (<T = unknown>(
-    cp: (info: IncomingConnectionInfo) => unknown,
-    handler?: (connection: IncomingConnection<T>) => void,
+  const onConnect = (<T = unknown, P = unknown>(
+    cp: (info: IncomingConnectionInfo, connection: { closed: Promise<void> }) => P | Promise<P>,
+    handler?: (connection: IncomingConnection<T> & { payload: P }) => void,
   ) => {
-    createPayload = cp
-    onConnectHandler = handler as ((connection: IncomingConnection<FtubeEmbedHostPayload>) => void) | undefined
+    createPayload = cp as CreatePayload
+    onConnectHandler = handler as Handler | undefined
     return { unsubscribe }
   })
 
   const connect = (info: Partial<IncomingConnectionInfo>, hostPayload: FtubeEmbedHostPayload) => {
     let settleClosed!: () => void
     const closed = new Promise<void>((resolve) => { settleClosed = resolve })
-    const fullInfo = baseInfo(info)
-    const remote = createPayload(fullInfo) as FtubeEmbedRemote
+    const remote = createPayload(baseInfo(info), { closed }) as FtubeEmbedRemote
     onConnectHandler?.({
-      ...fullInfo,
+      ...baseInfo(info),
       remote: hostPayload as never,
       closed,
       port: {} as MessagePort,
+      payload: remote,
     })
     return { remote, close: () => settleClosed() }
   }
 
-  return { onConnect, connect, unsubscribe, getCreatePayload: () => createPayload, getHandler: () => onConnectHandler }
+  // the payload function alone, a handshake whose handler has not run yet
+  const open = (info: IncomingConnectionInfo, closed = new Promise<void>(() => {})) =>
+    createPayload(info, { closed }) as FtubeEmbedRemote
+
+  return { onConnect, connect, unsubscribe, open, getHandler: () => onConnectHandler }
 }
 
 const makeCommands = (): EmbedApiCommands => ({
@@ -337,22 +347,24 @@ describe('createEmbedPackageController', () => {
     const infoB = baseInfo({ from: 'https://new-host.example' })
 
     // Session A starts createPayload, then Session B starts createPayload before A finishes handshake.
-    harness.getCreatePayload()(infoA)
-    harness.getCreatePayload()(infoB)
+    const remoteA = harness.open(infoA, closedA)
+    const remoteB = harness.open(infoB, closedB)
 
     const readyA = vi.fn()
     const readyB = vi.fn()
     harness.getHandler()?.({
-      ...infoA,
+      ...baseInfo({ from: 'https://old-host.example' }),
       remote: { initial: { videoId: 'vid-from-A' }, onReady: readyA } as never,
       closed: closedA,
       port: {} as MessagePort,
+      payload: remoteA,
     })
     harness.getHandler()?.({
-      ...infoB,
+      ...baseInfo({ from: 'https://new-host.example' }),
       remote: { initial: { videoId: 'vid-from-B' }, onReady: readyB } as never,
       closed: closedB,
       port: {} as MessagePort,
+      payload: remoteB,
     })
 
     const current = getMountedEmbedState()
@@ -371,7 +383,9 @@ describe('createEmbedPackageController', () => {
     expect(getMountedEmbedState().route).toBeUndefined()
   })
 
-  it('correlates handshakes that resolve in reverse order without cross-wiring (H1)', async () => {
+  // Mutation: pair a handler with the oldest open handshake, and B's host, whose handler runs first, drives A's closed
+  // session while B's own never gets its host.
+  it('correlates handshakes that resolve in reverse order without cross-wiring, by the payload each handler carries (H1)', async () => {
     const harness = createFakeOnConnect()
     createEmbedPackageController(harness.onConnect)
 
@@ -383,24 +397,26 @@ describe('createEmbedPackageController', () => {
     const infoA = baseInfo({ from: 'https://old-host.example' })
     const infoB = baseInfo({ from: 'https://new-host.example' })
 
-    harness.getCreatePayload()(infoA)
-    harness.getCreatePayload()(infoB)
+    const remoteA = harness.open(infoA, closedA)
+    const remoteB = harness.open(infoB, closedB)
 
     const readyA = vi.fn()
     const readyB = vi.fn()
 
-    // B finishes its handshake first, then stale A finishes second.
+    // B finishes its handshake first, then stale A finishes second; each handler's info is an object of its own.
     harness.getHandler()?.({
-      ...infoB,
+      ...baseInfo({ from: 'https://new-host.example' }),
       remote: { initial: { videoId: 'vid-B' }, onReady: readyB } as never,
       closed: closedB,
       port: {} as MessagePort,
+      payload: remoteB,
     })
     harness.getHandler()?.({
-      ...infoA,
+      ...baseInfo({ from: 'https://old-host.example' }),
       remote: { initial: { videoId: 'vid-A' }, onReady: readyA } as never,
       closed: closedA,
       port: {} as MessagePort,
+      payload: remoteA,
     })
 
     const current = getMountedEmbedState()
@@ -428,16 +444,17 @@ describe('createEmbedPackageController', () => {
     const infoA = baseInfo({ from: 'https://dropped-host.example' })
     const infoB = baseInfo({ from: 'https://live-host.example' })
 
-    harness.getCreatePayload()(infoA)
-    harness.getCreatePayload()(infoB)
+    harness.open(infoA)
+    const remoteB = harness.open(infoB, closedB)
 
     // Handshake A never finishes; only B invokes handler.
     const readyB = vi.fn()
     harness.getHandler()?.({
-      ...infoB,
+      ...baseInfo({ from: 'https://live-host.example' }),
       remote: { initial: { videoId: 'vid-B' }, onReady: readyB } as never,
       closed: closedB,
       port: {} as MessagePort,
+      payload: remoteB,
     })
 
     const current = getMountedEmbedState()
@@ -475,7 +492,7 @@ describe('createEmbedPackageController', () => {
     let settleClosed!: () => void
     const closed = new Promise<void>((resolve) => { settleClosed = resolve })
     const fullInfo = baseInfo()
-    const remote = harness.getCreatePayload()(fullInfo) as FtubeEmbedRemote
+    const remote = harness.open(fullInfo, closed)
     remote.open({ videoId: 'early-vid', chromeless: true })
     const bridge = getMountedEmbedState().bridge!
     const commands = makeCommands()
@@ -490,6 +507,7 @@ describe('createEmbedPackageController', () => {
       remote: { onReady, onError },
       closed,
       port: {} as MessagePort,
+      payload: remote,
     })
     expect(onReady).toHaveBeenCalledTimes(1)
     expect(onError).toHaveBeenCalledWith(EMBED_ERROR_CODE.HTML5_ERROR)

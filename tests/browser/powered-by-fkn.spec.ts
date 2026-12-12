@@ -11,7 +11,8 @@ const resolvedTokenRgb = async (page: import('@playwright/test').Page, token: st
   }, token)
 
 const barState = (page: import('@playwright/test').Page) => page.evaluate(() => {
-  const frame = document.querySelector('iframe[src^="https://fkn.app/api"]')
+  // the broker frame exactly: fkn.app serves its other embedded pages as /api?page=<name>
+  const frame = document.querySelector('iframe[src="https://fkn.app/api"], iframe[src="https://fkn.app/api?coi=1"]')
   if (!frame) return 'absent'
   if (document.elementFromPoint(1, 20) === frame) return 'out'
   return document.elementFromPoint(document.documentElement.clientWidth / 2, 4) === frame ? 'folded' : 'hidden'

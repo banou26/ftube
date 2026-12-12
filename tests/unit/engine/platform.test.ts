@@ -142,6 +142,49 @@ describe('waitForBroker', () => {
       vi.unstubAllGlobals()
     }
   })
+
+  // Mutation: take any frame whose address starts with fkn.app/api for the broker frame, and a page fkn.app embeds as
+  // /api?page=<name> leaves this realm with no broker frame of its own.
+  it('mounts its broker frame beside a page fkn.app embeds as /api?page=<name>, and none beside a broker frame', async () => {
+    for (const [present, mounts] of [
+      ['https://fkn.app/api?page=account', true],
+      ['https://fkn.app/api', false],
+      ['https://fkn.app/api?coi=1', false],
+    ] as const) {
+      vi.resetModules()
+      const appended: unknown[] = []
+      const iframe = {
+        src: '',
+        addEventListener: (type: string, cb: () => void) => {
+          if (type === 'load') queueMicrotask(cb)
+        },
+      }
+      vi.stubGlobal('window', { parent: undefined, addEventListener: () => {} })
+      vi.stubGlobal('document', {
+        // the exact (`=`) and prefix (`^=`) src selectors, over the one frame already in the page
+        querySelector: (selectors: string) => selectors.split(',').some((selector) => {
+          const match = /^iframe\[src(\^?)="([^"]*)"\]$/.exec(selector.trim())
+          return Boolean(match && (match[1] ? present.startsWith(match[2]!) : present === match[2]))
+        }) ? { src: present } : null,
+        createElement: () => iframe,
+        body: { appendChild: (el: unknown) => appended.push(el) },
+      })
+      vi.doMock('@fkn/lib', () => ({
+        attachFrame: vi.fn(),
+        isExtensionExposed: () => false,
+        relayWorker: vi.fn(),
+        setMissingExtensionHandler: vi.fn(),
+      }))
+      try {
+        const { waitForBroker } = await import('../../../src/engine/platform')
+        await waitForBroker()
+        expect(appended.length, present).toBe(mounts ? 1 : 0)
+      } finally {
+        vi.doUnmock('@fkn/lib')
+        vi.unstubAllGlobals()
+      }
+    }
+  })
 })
 
 describe('shell update handling during active playback', () => {
