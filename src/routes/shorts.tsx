@@ -12,6 +12,7 @@ import { Comments } from '../components/comments'
 import { DataFailure } from '../components/data-failure'
 import { dismissChannel, dismissVideo, undismissChannel, undismissVideo, useDismissed } from '../components/dismissed-videos'
 import { formatCompact, safeDecode } from '../components/format'
+import { LinkImageCover } from '../components/link-image-cover'
 import { RateGlyph, useRateVideo } from '../components/rate-video'
 import { SaveDialog } from '../components/save-menu'
 import ShareDialog from '../components/share-dialog'
@@ -237,6 +238,7 @@ const style = css`
   }
 
   .byline .name {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
@@ -786,6 +788,7 @@ const Slide = (
                 <Link className='name' href={`/channel/${meta.channel.id}`} tabIndex={inactiveTabIndex}>
                   {meta.channel.name.trim() || handle}
                   <VerifiedBadge channel={meta.channel} size={14} />
+                  <LinkImageCover />
                 </Link>
               )
               : undefined}

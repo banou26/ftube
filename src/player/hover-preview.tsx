@@ -9,6 +9,7 @@ import type { AudioTrack, CaptionTrack, Storyboard } from '../frame/protocol'
 import type { StoryboardFrame } from '../frame/storyboard'
 import type { SeekHandle } from '../theme/seek-handle'
 
+import { TRANSPARENT_GIF } from '../components/link-image-cover'
 import { detectVideoLanguage, languageMatches, preferredTrack } from '../frame/captions'
 import { bestStoryboard, storyboardFrame } from '../frame/storyboard'
 
@@ -32,8 +33,8 @@ let activeToken = 0
 const PREVIEW_MAX_HEIGHT = 360
 const PREVIEW_BUFFER_GOAL = 10
 
-// tiny 1x1 transparent GIF fallback so Firefox media.contextmenu.video-overlay-detection treats the link surface as an image
-const FALLBACK_SURFACE_IMG = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+// a 1x1 transparent GIF fallback so Firefox media.contextmenu.video-overlay-detection treats the link surface as an image
+const FALLBACK_SURFACE_IMG = TRANSPARENT_GIF
 
 // carried between previews and deliberately NOT persisted: a feed may never start talking on its own
 let preferMuted = true

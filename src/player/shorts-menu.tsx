@@ -464,8 +464,9 @@ const descriptionOverlayStyle = css`
     max-width: 38rem;
     max-height: 100%;
     border-radius: 1.6rem;
-    background: rgba(33, 33, 33, 0.96);
-    backdrop-filter: blur(12px);
+    /* Opaque, so Firefox does not find the video beneath it and keeps the menu
+       of the links on the card (media.contextmenu.video-overlay-detection). */
+    background: rgb(33, 33, 33);
     color: #ffffff;
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.55);
     overflow: hidden;
