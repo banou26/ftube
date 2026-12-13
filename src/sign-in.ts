@@ -7,6 +7,7 @@ import { youtubeAuthAdapter } from '@banou/fkn-3p-auth/google'
 
 import { showToast } from './components/ui/toast'
 import { INTERFACE_LANGUAGE } from './engine/accept-language'
+import { accountsListReportsSignOut } from './engine/account-status'
 import { mountHiddenFrame, stopAgentHost } from './engine/agent-host'
 import { resetEngine, startEngine } from './engine/client'
 import { loadedLib, startPlatform } from './engine/platform'
@@ -49,7 +50,6 @@ const BROWSER_SIGN_IN_ORIGIN = 'https://www.youtube.com'
 const BROWSER_SESSION_VERIFY_TIMEOUT_MS = 8_000
 const BROWSER_GRANT_COMMIT_MS = 250
 const BROWSER_ACCOUNTS_LIST_URL = 'https://www.youtube.com/youtubei/v1/account/accounts_list?prettyPrint=false&alt=json'
-const LOGGED_OUT_RE = /"loggedOut"\s*:\s*true/
 const PENDING_ADDED_ACCOUNT_KEY = 'yt-client:select-added-account'
 const IS_VISIBLE_TIMEOUT_MS = 250
 // Inline attachFrame shares the persistent jar without WindowFrame's close flush, so pause briefly after authed
@@ -516,7 +516,7 @@ const signInWithBrowserSession = async (
         }
         if (response.ok) {
           const text = await response.text()
-          if (LOGGED_OUT_RE.test(text)) return 'signed-out'
+          if (accountsListReportsSignOut(text)) return 'signed-out'
         } else {
           void response.body?.cancel().catch(() => {})
         }

@@ -2,6 +2,7 @@ import type { DIRECT_STATES, PageRequest, PageResponse } from '../engine/agent-p
 import type { TransportRequest, TransportResponse } from '../engine/protocol'
 
 import { withInterfaceLanguage, withLanguage } from '../engine/accept-language'
+import { accountsListReportsSignOut } from '../engine/account-status'
 import { forgetAuthUser, forgetChannel, normalizeAuthUser, readAuthUser, readChannel } from '../engine/signed-in'
 
 /** The extension's fetch from the app realm: null when the extension is not exposed or cannot make the request. */
@@ -226,7 +227,6 @@ export const createCatalogLane = ({ extFetch, relayFetch }: {
 }
 
 const ACCOUNTS_LIST = 'https://www.youtube.com/youtubei/v1/account/accounts_list'
-const LOGGED_OUT = /"loggedOut"\s*:\s*true/
 const PLAYBACK_STATS_PATH = '/api/stats/playback'
 const STATS_HOSTS = new Set(['s.youtube.com', 'www.youtube.com'])
 
@@ -378,7 +378,7 @@ export const createSessionLane = (
   const formatOutbound = (request: LaneRequest, headers: Record<string, string>) =>
     headers === request.headers ? request : { ...request, headers }
 
-  const isLoggedOutAnswer = (answer: PageResponse, text: string) => answer.status === 401 || LOGGED_OUT.test(text)
+  const isLoggedOutAnswer = (answer: PageResponse, text: string) => answer.status === 401 || accountsListReportsSignOut(text)
 
   return async (url, request, signal) => {
     const target = sessionTarget(url)

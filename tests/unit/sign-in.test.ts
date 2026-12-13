@@ -1086,8 +1086,12 @@ describe('extension browser-session sign-in', () => {
     expect(stored[AUTH_SOURCE_KEY]).toBeUndefined()
   })
 
-  it('signs in with one click when the extension is exposed on the DOM before loadedLib resolves', async () => {
+  it.each([
+    ['ordinary', {}],
+    ['mixed', { responseContext: { mainAppWebResponseContext: { loggedOut: false } }, item: { loggedOut: true } }],
+  ] as const)('signs in with one click when the extension is exposed before loadedLib resolves (%s reply)', async (_, reply) => {
     const { reload, stored } = install(fakeLogin())
+    extFetch.mockResolvedValueOnce(Response.json(reply))
     lib.loaded = false
     vi.stubGlobal('document', { documentElement: { dataset: { fknExtension: 'true' } } })
     startPlatform.mockImplementationOnce(async () => {

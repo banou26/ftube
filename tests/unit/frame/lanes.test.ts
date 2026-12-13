@@ -427,6 +427,27 @@ describe('the session lane', () => {
     expect(signedOut).toHaveBeenCalledOnce()
   })
 
+  it('uses the account response context when a nested item has a different loggedOut value', async () => {
+    const signedOut = vi.fn()
+    const current = { ...accountsListAnswer(twoChannels('own')), item: { loggedOut: true } }
+    const ended = { ...LOGGED_OUT, item: { loggedOut: false } }
+    const { fetchThroughPage } = fknPage(current, ended)
+    const lane = createSessionLane(fetchThroughPage, signedOut)
+    await lane(ACCOUNTS_LIST, post())
+    expect(signedOut).not.toHaveBeenCalled()
+    await lane(ACCOUNTS_LIST, post())
+    expect(signedOut).toHaveBeenCalledOnce()
+  })
+
+  it('keeps a sign-out indication for older and truncated answers', async () => {
+    const signedOut = vi.fn()
+    const page = fknPage({ loggedOut: true }, '{"responseContext":{"mainAppWebResponseContext":{"loggedOut":true')
+    const lane = createSessionLane(page.fetchThroughPage, signedOut)
+    await lane(ACCOUNTS_LIST, post())
+    await lane(ACCOUNTS_LIST, post())
+    expect(signedOut).toHaveBeenCalledTimes(2)
+  })
+
   it('treats an HTTP 401 accounts_list response as logged out after clearing stale channel and authUser', async () => {
     const store = new Map([[AUTH_USER_KEY, '1'], [CHANNEL_KEY, BRAND_PAGE_ID]])
     vi.stubGlobal('localStorage', {
