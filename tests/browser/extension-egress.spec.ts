@@ -1,6 +1,7 @@
 import { chromium } from '@playwright/test'
 
 import { extensionBuild } from './extension-build'
+import { extensionChromiumOptions } from './extension-launch'
 import { dismissFknNotice, expect, test } from './test'
 
 test.describe('with the FKN extension installed', () => {
@@ -10,7 +11,7 @@ test.describe('with the FKN extension installed', () => {
     test.skip(build.skip !== undefined, `YT_EXTENSION_BUILD=skip: ${build.skip}`)
     const context = await chromium.launchPersistentContext('', {
       headless: true,
-      executablePath: '/etc/profiles/per-user/banou/bin/google-chrome',
+      ...extensionChromiumOptions(),
       // playwright's --disable-extensions default defeats the load, and --load-extension no longer works
       ignoreDefaultArgs: ['--disable-extensions'],
       args: ['--mute-audio', '--enable-unsafe-extension-debugging', '--autoplay-policy=no-user-gesture-required'],

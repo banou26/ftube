@@ -6,6 +6,7 @@ import { createServer } from 'node:https'
 import { chromium } from '@playwright/test'
 
 import { extensionBuild } from './extension-build'
+import { extensionChromiumOptions } from './extension-launch'
 import { selfSigned } from './self-signed'
 import { dismissFknNotice, expect, test } from './test'
 
@@ -77,7 +78,7 @@ test.describe('importing the history with the FKN extension installed', () => {
     const youtube = await standIn(seen)
     const context = await chromium.launchPersistentContext('', {
       headless: true,
-      executablePath: '/etc/profiles/per-user/banou/bin/google-chrome',
+      ...extensionChromiumOptions(),
       // playwright's --disable-extensions default defeats the load, and --load-extension no longer works
       ignoreDefaultArgs: ['--disable-extensions'],
       args: [
