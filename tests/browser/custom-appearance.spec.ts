@@ -599,6 +599,7 @@ test('unifies Theme controls, validates hex without breaking preview, keeps seco
 
   // Narrow 320px: preview stacks above controls with zero horizontal overflow
   await page.setViewportSize({ width: 320, height: 740 })
+  await expect(preview).toHaveCSS('position', 'static')
   const [narrowPreviewBox, narrowControlsBox] = [await preview.boundingBox(), await controls.boundingBox()]
   expect(narrowPreviewBox).toBeTruthy()
   expect(narrowControlsBox).toBeTruthy()
