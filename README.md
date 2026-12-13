@@ -32,7 +32,7 @@ npm run build:npm
 
 `npm run build` outputs the Cloudflare Pages site into `build/`. `npm run build:npm` outputs the FKN sandbox package into `dist/`.
 
-Ambient rendering comes from [@banou/ambient-mode](https://github.com/banou26/ambient-mode), shared with media-player. FTube controls Watch and Shorts placement, scroll behavior, settings and previews. Run `npm run test:browser -- ambient` for the browser checks.
+Ambient rendering comes from the [`@banou/media-player/ambient` entry](https://github.com/banou26/media-player#ambient-lighting-for-other-players). FTube controls Watch and Shorts placement, scroll behavior, settings and previews. Run `npm run test:browser -- ambient` for the browser checks.
 
 ## Store artwork
 

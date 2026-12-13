@@ -4,7 +4,7 @@ vi.mock('@emotion/react', () => ({ css: () => '' }))
 vi.mock('@emotion/react/jsx-runtime', () => ({ jsx: () => null, jsxs: () => null }))
 vi.mock('@emotion/react/jsx-dev-runtime', () => ({ jsxDEV: () => null }))
 
-import type { AmbientDrawContext } from '@banou/ambient-mode'
+import type { AmbientDrawContext } from '@banou/media-player/ambient'
 
 import {
   AMBIENT_BAKED_BLUR_PX,
@@ -31,7 +31,7 @@ import {
   hasAmbientFrameSignal,
   nextStabilizedAmbientCrop,
   shouldUseImageBitmapSampling,
-} from '@banou/ambient-mode'
+} from '@banou/media-player/ambient'
 import { isWatchAmbientScrolledPastHalf } from '../../../src/player/ambient-glow'
 import {
   AMBIENT_AREA_DEFAULT,

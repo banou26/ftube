@@ -1,4 +1,4 @@
-import type { AmbientArea, AmbientFillMode, AmbientFilter } from '@banou/ambient-mode'
+import type { AmbientArea, AmbientFillMode, AmbientFilter } from '@banou/media-player/ambient'
 import type { CaptionLook } from '../player/caption-style'
 import type { TheaterMode } from '../player/theater'
 import type { QualityPreference } from '../settings'
@@ -17,7 +17,7 @@ import {
   detectSymmetricBarCrop,
   downsampleForGlow,
   drawAmbientFrame,
-} from '@banou/ambient-mode'
+} from '@banou/media-player/ambient'
 import { css } from '@emotion/react'
 import { AudioLines, Captions, CaptionsOff, Maximize, Minimize, Pause, Play, ThumbsDown, ThumbsUp } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'

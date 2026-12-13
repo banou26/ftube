@@ -1,8 +1,8 @@
-import type { AmbientArea, AmbientFillMode } from '@banou/ambient-mode'
+import type { AmbientArea, AmbientFillMode } from '@banou/media-player/ambient'
 
-import { createAmbientRenderer } from '@banou/ambient-mode'
+import { createAmbientRenderer } from '@banou/media-player/ambient'
 
-export type { AmbientArea, AmbientFillMode } from '@banou/ambient-mode'
+export type { AmbientArea, AmbientFillMode } from '@banou/media-player/ambient'
 export {
   AMBIENT_AREA_DEFAULT,
   AMBIENT_FILL_MODE_DEFAULT,
@@ -14,7 +14,7 @@ export {
   coerceAmbientArea,
   coerceAmbientFillMode,
   coerceAmbientSpread,
-} from '@banou/ambient-mode'
+} from '@banou/media-player/ambient'
 
 export type AmbientPlacement = 'watch' | 'shorts'
 

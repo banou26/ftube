@@ -6,7 +6,7 @@ import {
   AMBIENT_SAMPLE_HEIGHT,
   AMBIENT_SAMPLE_WIDTH,
   supportsCanvasFilter,
-} from '@banou/ambient-mode'
+} from '@banou/media-player/ambient'
 import { css } from '@emotion/react'
 import { useEffect, useRef, useState } from 'preact/hooks'
 

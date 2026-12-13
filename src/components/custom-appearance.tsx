@@ -10,7 +10,7 @@ import {
   computeAverageFrameColor,
   downsampleForGlow,
   drawAmbientFrame,
-} from '@banou/ambient-mode'
+} from '@banou/media-player/ambient'
 import { css } from '@emotion/react'
 import { Bell, Check, ChevronDown, Ellipsis, Home, Play, Search, ThumbsUp, Upload } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'

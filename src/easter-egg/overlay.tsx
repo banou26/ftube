@@ -1,7 +1,7 @@
 import type { TargetedEvent } from 'preact'
 import type { ArenaRenderer, EasterEggTarget } from './arena'
 
-import { drawAmbientFrame } from '@banou/ambient-mode'
+import { drawAmbientFrame } from '@banou/media-player/ambient'
 import { css } from '@emotion/react'
 import { ChevronDown, ChevronUp, Music, Pause, Play, RotateCcw, Shuffle, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
