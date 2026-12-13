@@ -131,7 +131,9 @@ const buildBrowserSessionHeaders = (
 /** Browser-session extension operations exposed to FTube's auth boot and session lane. */
 export type PlatformBrowserSession = BrowserSession & {
   isExposed: () => boolean
-  waitForExposure: (timeoutMs: number) => Promise<boolean>
+  isUsable?: () => boolean
+  isOutdated?: () => boolean
+  waitForExposure: (timeoutMs: number, signal?: AbortSignal) => Promise<boolean>
   isPermissionDenied: (error: unknown) => boolean
   isBackgroundStopped: (error: unknown) => boolean
   pageFetch: (url: string, request: PageRequest, signal?: AbortSignal) => Promise<PageResponse>
@@ -343,7 +345,10 @@ const waitForExtensionExposure = (isExposed: () => boolean, signal: AbortSignal)
     document.addEventListener?.(EXPOSURE_EVENT, check)
     if (typeof MutationObserver === 'function' && document.documentElement) {
       observer = new MutationObserver(check)
-      observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-fkn-extension'] })
+      observer.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['data-fkn-extension', 'data-fkn-extension-abi', 'data-fkn-extension-ops'],
+      })
     }
     check()
   })
@@ -617,8 +622,13 @@ const create = async () => {
     Boolean((lib as Partial<typeof import('@fkn/lib')>).isBackgroundStopped?.(error))
     || (error instanceof Error && error.name === 'BackgroundStoppedError')
 
-  const waitForExposure = (timeoutMs: number): Promise<boolean> => {
-    if (lib.isExtensionExposed()) return Promise.resolve(true)
+  const handshakeStatus = () => (lib as Partial<typeof import('@fkn/lib')>).readExtensionHandshake?.().status
+  const isOutdated = () => handshakeStatus() === 'outdated'
+  const isUsable = () => lib.isExtensionExposed() && !isOutdated()
+
+  const waitForExposure = (timeoutMs: number, signal?: AbortSignal): Promise<boolean> => {
+    if (isUsable()) return Promise.resolve(true)
+    if (isOutdated() || signal?.aborted) return Promise.resolve(false)
     const controller = new AbortController()
     let settled = false
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -627,12 +637,16 @@ const create = async () => {
         if (settled) return
         settled = true
         if (timer !== undefined) clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
         controller.abort()
         resolve(exposed)
       }
-      timer = setTimeout(() => done(lib.isExtensionExposed()), timeoutMs)
+      const onAbort = () => done(false)
+      signal?.addEventListener('abort', onAbort, { once: true })
+      timer = setTimeout(() => done(isUsable()), timeoutMs)
       ;(timer as { unref?: () => void }).unref?.()
-      void waitForExtensionExposure(() => lib.isExtensionExposed(), controller.signal).then(() => done(true))
+      void waitForExtensionExposure(() => isUsable() || isOutdated(), controller.signal)
+        .then(() => done(isUsable()))
     })
   }
 
@@ -681,6 +695,8 @@ const create = async () => {
     cookie: (details) => lib.extension.cookies.get(details),
     fetch: (url, init) => lib.extension.fetch(url, init),
     isExposed: () => lib.isExtensionExposed(),
+    isUsable,
+    isOutdated,
     waitForExposure,
     isPermissionDenied,
     isBackgroundStopped,

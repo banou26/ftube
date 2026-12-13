@@ -378,6 +378,8 @@ export const createSessionLane = (
   const formatOutbound = (request: LaneRequest, headers: Record<string, string>) =>
     headers === request.headers ? request : { ...request, headers }
 
+  const isLoggedOutAnswer = (answer: PageResponse, text: string) => answer.status === 401 || LOGGED_OUT.test(text)
+
   return async (url, request, signal) => {
     const target = sessionTarget(url)
     const onChannel = asChannel(target)
@@ -390,19 +392,19 @@ export const createSessionLane = (
     if (text !== undefined) {
       let activeAuthUser = sentAuthUser
       let activePageId = sentPageId
-      if (LOGGED_OUT.test(text) && activePageId) {
+      if (isLoggedOutAnswer(answer, text) && activePageId) {
         dropChannel(activePageId)
         activePageId = undefined
         const retryHeaders = buildSessionHeaders(baseHeaders, onChannel, activeAuthUser, undefined, resetStaleAuthUser)
         ;({ answer, text } = await read(target, formatOutbound(request, retryHeaders), signal))
       }
-      if (text !== undefined && LOGGED_OUT.test(text) && activeAuthUser) {
+      if (text !== undefined && isLoggedOutAnswer(answer, text) && activeAuthUser) {
         dropAccount(activeAuthUser)
         activeAuthUser = undefined
         const retryHeaders = buildSessionHeaders(baseHeaders, onChannel, undefined, undefined, resetStaleAuthUser)
         ;({ answer, text } = await read(target, formatOutbound(request, retryHeaders), signal))
       }
-      if (text !== undefined && LOGGED_OUT.test(text)) {
+      if (text !== undefined && isLoggedOutAnswer(answer, text)) {
         onSignedOut()
       } else if (text !== undefined && (activePageId || activeAuthUser)) {
         const mismatch = selectionMismatch(text, activePageId, activeAuthUser)

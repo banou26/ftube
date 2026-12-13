@@ -6,12 +6,14 @@ import { createSessionSync, openAuthWindow, signOutFromCloud } from '@banou/fkn-
 import { youtubeAuthAdapter } from '@banou/fkn-3p-auth/google'
 
 import { showToast } from './components/ui/toast'
+import { INTERFACE_LANGUAGE } from './engine/accept-language'
 import { mountHiddenFrame, stopAgentHost } from './engine/agent-host'
 import { resetEngine, startEngine } from './engine/client'
 import { loadedLib, startPlatform } from './engine/platform'
-import { clearSignedIn, ensureSignedIn, markSignedIn, readAuthSource, readAuthUser, readChannel, readSignedIn, storeAuthUser, storeChannel } from './engine/signed-in'
+import { BROWSER_SIGN_IN_REASON, clearSignedIn, ensureSignedIn, markSignedIn, readAuthSource, readAuthUser, readChannel, readSignedIn, storeAuthUser, storeChannel } from './engine/signed-in'
 import { clearDismissedNotifications } from './notifications/dismissed'
 import { mountSignInModal } from './sign-in-modal'
+import { WEB_CLIENT_VERSION } from './sources/youtube/client-version'
 import { clearSeenSubscriptions } from './subscriptions/seen'
 import { clearUndo, setUndoAccountScope } from './undo'
 
@@ -44,7 +46,10 @@ const SIGN_IN_INTERACTION_REASON = 'Use your YouTube account in FTube'
 const ADD_ACCOUNT_INTERACTION_REASON = 'Add another YouTube account in FTube'
 const BROWSER_SIGN_IN_HOST = 'www.youtube.com'
 const BROWSER_SIGN_IN_ORIGIN = 'https://www.youtube.com'
-const BROWSER_SIGN_IN_REASON = 'Use your YouTube session on this browser in FTube'
+const BROWSER_SESSION_VERIFY_TIMEOUT_MS = 8_000
+const BROWSER_GRANT_COMMIT_MS = 250
+const BROWSER_ACCOUNTS_LIST_URL = 'https://www.youtube.com/youtubei/v1/account/accounts_list?prettyPrint=false&alt=json'
+const LOGGED_OUT_RE = /"loggedOut"\s*:\s*true/
 const PENDING_ADDED_ACCOUNT_KEY = 'yt-client:select-added-account'
 const IS_VISIBLE_TIMEOUT_MS = 250
 // Inline attachFrame shares the persistent jar without WindowFrame's close flush, so pause briefly after authed
@@ -429,9 +434,23 @@ export const openAddAccountWindow = (clientSource: ClientSource = () => loadedLi
 
 export type BrowserSignInOutcome = 'authed' | 'signed-out' | 'denied' | 'unsupported'
 
+const computeSapisidHash = async (sapisid: string, nowSeconds = Math.floor(Date.now() / 1000)): Promise<string> => {
+  const bytes = new TextEncoder().encode(`${nowSeconds} ${sapisid} ${BROWSER_SIGN_IN_ORIGIN}`)
+  const digest = await crypto.subtle.digest('SHA-1', bytes)
+  const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return `SAPISIDHASH ${nowSeconds}_${hex}`
+}
+
+const isExtensionDomExposed = () =>
+  typeof document !== 'undefined' && document.documentElement?.dataset?.fknExtension === 'true'
+
+const isExtensionOutdated = (lib: Partial<typeof import('@fkn/lib')>) =>
+  lib.readExtensionHandshake?.().status === 'outdated'
+
 const signInWithBrowserSession = async (
   lib: Partial<typeof import('@fkn/lib')>,
 ): Promise<BrowserSignInOutcome> => {
+  if (isExtensionOutdated(lib)) return 'unsupported'
   const ext = lib.extension
   if (!ext?.permissions?.request || !ext?.cookies?.get) return 'unsupported'
   const isBgStopped = (error: unknown) =>
@@ -447,19 +466,75 @@ const signInWithBrowserSession = async (
     }
   }
   try {
+    const requestedAt = Date.now()
     const [grant] = await retryOnBgStop(() => ext.permissions.request([{
       category: 'network',
       hosts: [BROWSER_SIGN_IN_HOST],
       reason: BROWSER_SIGN_IN_REASON,
     }]))
     if (!grant?.allow) return 'denied'
+    const grantedAt = Date.now()
     const [login, sapisid, secure] = await retryOnBgStop(() => Promise.all(
       ['LOGIN_INFO', 'SAPISID', '__Secure-3PAPISID'].map((name) => ext.cookies.get({
         url: BROWSER_SIGN_IN_ORIGIN,
         name,
       })),
     ))
-    return login?.value && (sapisid?.value || secure?.value) ? 'authed' : 'signed-out'
+    const sapisidValue = sapisid?.value || secure?.value
+    if (!login?.value || !sapisidValue) return 'signed-out'
+
+    if (typeof ext.fetch === 'function' && typeof crypto !== 'undefined' && typeof crypto.subtle?.digest === 'function') {
+      const verifyAbort = new AbortController()
+      const verifyTimer = setTimeout(() => verifyAbort.abort(), BROWSER_SESSION_VERIFY_TIMEOUT_MS)
+      try {
+        const authHeader = await computeSapisidHash(sapisidValue)
+        const response = await retryOnBgStop(() => ext.fetch(BROWSER_ACCOUNTS_LIST_URL, {
+          method: 'POST',
+          credentials: 'include',
+          redirect: 'follow',
+          signal: verifyAbort.signal,
+          headers: {
+            'content-type': 'application/json',
+            authorization: authHeader,
+            'x-goog-authuser': '0',
+            origin: BROWSER_SIGN_IN_ORIGIN,
+            referer: `${BROWSER_SIGN_IN_ORIGIN}/`,
+          },
+          body: JSON.stringify({
+            context: {
+              client: {
+                clientName: 'WEB',
+                clientVersion: WEB_CLIENT_VERSION,
+                hl: INTERFACE_LANGUAGE,
+              },
+            },
+          }),
+        }))
+        if (response.status === 401) {
+          void response.body?.cancel().catch(() => {})
+          return 'signed-out'
+        }
+        if (response.ok) {
+          const text = await response.text()
+          if (LOGGED_OUT_RE.test(text)) return 'signed-out'
+        } else {
+          void response.body?.cancel().catch(() => {})
+        }
+      } catch (error) {
+        if (isPermDenied(error)) return 'denied'
+        console.warn('[yt-client] browser session check failed:', error instanceof Error ? error.message : String(error))
+      } finally {
+        clearTimeout(verifyTimer)
+        verifyAbort.abort()
+      }
+    }
+
+    // Extension recordDecisions runs fire-and-forget when the sheet settles; hold reload briefly so the saved grant lands before boot.
+    if (grantedAt - requestedAt >= 50) {
+      const remaining = BROWSER_GRANT_COMMIT_MS - (Date.now() - grantedAt)
+      if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining))
+    }
+    return 'authed'
   } catch (error) {
     if (isPermDenied(error)) return 'denied'
     console.warn('[yt-client] browser sign-in failed:', error instanceof Error ? error.message : String(error))
@@ -501,26 +576,10 @@ const startCloudSignIn = (options?: { fallbackMessage?: string }) => {
   )
 }
 
-/** What every Sign in control calls on its click. While a window or probe is active, a click does nothing more. */
-export const signIn = () => {
-  if (finishing || opening) return
-  const lib = loadedLib()
-  if (!lib) {
-    void startPlatform().then(
-      () => showToast('Sign-in is ready.', { label: 'Sign in', onAction: signIn }),
-      () => showToast('Sign-in could not start.', { label: 'Try again', onAction: signIn }),
-    )
-    return
-  }
-  const exposed = Boolean((lib as Partial<typeof import('@fkn/lib')>).isExtensionExposed?.())
-  if (!exposed) {
-    // synchronous from click so popup activation stays intact when opening the FKN cloud window
-    startCloudSignIn()
-    return
-  }
+const runBrowserSignIn = (lib: Partial<typeof import('@fkn/lib')>) => {
   opening = true
   const fallbackToCloud = () => startCloudSignIn()
-  void signInWithBrowserSession(lib as Partial<typeof import('@fkn/lib')>).then(
+  void signInWithBrowserSession(lib).then(
     (outcome) => {
       opening = false
       if (finishing) return
@@ -541,6 +600,46 @@ export const signIn = () => {
       startCloudSignIn({ fallbackMessage: "Could not use this browser's YouTube session." })
     },
   )
+}
+
+/** What every Sign in control calls on its click. While a window or probe is active, a click does nothing more. */
+export const signIn = () => {
+  if (finishing || opening) return
+  const lib = loadedLib()
+  if (!lib) {
+    if (isExtensionDomExposed()) {
+      opening = true
+      void startPlatform().then(
+        () => {
+          opening = false
+          if (finishing) return
+          const ready = loadedLib()
+          if (ready && ready.isExtensionExposed?.() && !isExtensionOutdated(ready)) {
+            runBrowserSignIn(ready)
+            return
+          }
+          showToast('Sign-in is ready.', { label: 'Sign in', onAction: signIn })
+        },
+        () => {
+          opening = false
+          showToast('Sign-in could not start.', { label: 'Try again', onAction: signIn })
+        },
+      )
+      return
+    }
+    void startPlatform().then(
+      () => showToast('Sign-in is ready.', { label: 'Sign in', onAction: signIn }),
+      () => showToast('Sign-in could not start.', { label: 'Try again', onAction: signIn }),
+    )
+    return
+  }
+  const exposed = Boolean((lib as Partial<typeof import('@fkn/lib')>).isExtensionExposed?.()) && !isExtensionOutdated(lib)
+  if (!exposed) {
+    // synchronous from click so popup activation stays intact when opening the FKN cloud window
+    startCloudSignIn()
+    return
+  }
+  runBrowserSignIn(lib as Partial<typeof import('@fkn/lib')>)
 }
 
 /**

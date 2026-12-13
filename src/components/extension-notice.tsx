@@ -3,8 +3,11 @@ import { Zap } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 
 import { promptExtensionInstall } from '../engine/platform'
+import { readSignedIn } from '../engine/signed-in'
 import { getSettings, subscribeSettings, updateSettings } from '../settings'
+import { signIn } from '../sign-in'
 import { useDismiss } from './ui/popup'
+import { showToast } from './ui/toast'
 
 // the marketing page rather than a store listing: it picks the right store per browser, so this app never carries an extension id
 export const EXTENSION_URL = 'https://www.fkn.app/#why'
@@ -235,11 +238,19 @@ export const ExtensionNotice = () => {
     const settle = () => {
       delete document.documentElement.dataset.extensionPrompt
     }
-    void promptExtensionInstall().then(settle, (error: unknown) => {
-      settle()
-      console.warn('[yt-client] the FKN install prompt could not be shown', error)
-      window.open(EXTENSION_URL, '_blank', 'noreferrer')
-    })
+    void promptExtensionInstall().then(
+      (installed) => {
+        settle()
+        if (installed && !readSignedIn()) {
+          showToast('FKN extension is ready.', { label: 'Sign in', onAction: signIn })
+        }
+      },
+      (error: unknown) => {
+        settle()
+        console.warn('[yt-client] the FKN install prompt could not be shown', error)
+        window.open(EXTENSION_URL, '_blank', 'noreferrer')
+      },
+    )
   }, [])
 
   // `undefined` is "not answered yet", and it renders as nothing

@@ -5,6 +5,7 @@ const extensionFetch = vi.fn(async (_url: string, _init: RequestInit) => new Res
 const getCookie = vi.fn(async (_details: { url: string, name: string }) => null)
 const requestPermissions = vi.fn(async (_requests: unknown[]) => [{ allow: true }])
 const isExtensionExposed = vi.fn(() => false)
+const readExtensionHandshake = vi.fn<() => { status: 'absent' | 'outdated' | 'ok', abi?: number, required?: number }>(() => ({ status: 'absent' }))
 const isBackgroundStopped = vi.fn((error: unknown) =>
   error instanceof Error && error.name === 'BackgroundStoppedError')
 
@@ -13,6 +14,7 @@ vi.mock('@fkn/lib', () => ({
   extension: { fetch: extensionFetch, cookies: { get: getCookie }, permissions: { request: requestPermissions } },
   isBackgroundStopped,
   isExtensionExposed,
+  readExtensionHandshake,
   promptInstall: async () => false,
   relayWorker,
   setMissingExtensionHandler: () => {},
@@ -39,6 +41,7 @@ describe('starting the platform', () => {
     vi.resetModules()
     relayWorker.mockReset()
     isExtensionExposed.mockReset().mockReturnValue(false)
+    readExtensionHandshake.mockReset().mockReturnValue({ status: 'absent' })
     extensionFetch.mockReset().mockImplementation(async () => new Response(null))
     installWindow()
   })
@@ -696,6 +699,53 @@ describe('starting the platform', () => {
     const timeoutWait = latePlatform.browserSession.waitForExposure(500)
     await vi.advanceTimersByTimeAsync(500)
     await expect(timeoutWait).resolves.toBe(false)
+    vi.useRealTimers()
+  })
+
+  it('cancels waitForExposure immediately on signal abort and reports usability/outdated state from handshake', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    relayWorker.mockResolvedValue(undefined)
+    isExtensionExposed.mockReturnValue(true)
+    readExtensionHandshake.mockReturnValue({ status: 'outdated', abi: 5, required: 7 })
+    const { startPlatform } = await import('../../../src/engine/platform')
+    const { browserSession } = await startPlatform() as {
+      browserSession: {
+        waitForExposure: (timeoutMs: number, signal?: AbortSignal) => Promise<boolean>
+        isUsable?: () => boolean
+        isOutdated?: () => boolean
+      }
+    }
+    expect(browserSession.isOutdated?.()).toBe(true)
+    expect(browserSession.isUsable?.()).toBe(false)
+    await expect(browserSession.waitForExposure(1_000)).resolves.toBe(false)
+
+    vi.resetModules()
+    isExtensionExposed.mockReturnValue(false)
+    readExtensionHandshake.mockReturnValue({ status: 'absent' })
+    const docListeners = new Map<string, Set<() => void>>()
+    vi.stubGlobal('document', {
+      documentElement: {},
+      addEventListener: (type: string, listener: () => void) => {
+        const set = docListeners.get(type) ?? new Set()
+        set.add(listener)
+        docListeners.set(type, set)
+      },
+      removeEventListener: (type: string, listener: () => void) => {
+        docListeners.get(type)?.delete(listener)
+      },
+      createElement: () => {
+        const listeners = new Map<string, () => void>()
+        return { addEventListener: (type: string, listener: () => void) => listeners.set(type, listener), listeners }
+      },
+      body: { appendChild: (element: { listeners: Map<string, () => void> }) => element.listeners.get('load')?.() },
+    })
+    const modAbort = await import('../../../src/engine/platform')
+    const abortPlatform = await modAbort.startPlatform()
+    const abort = new AbortController()
+    const abortedWait = (abortPlatform.browserSession.waitForExposure as (timeoutMs: number, signal?: AbortSignal) => Promise<boolean>)(10_000, abort.signal)
+    abort.abort()
+    await expect(abortedWait).resolves.toBe(false)
+    expect(docListeners.get('FKN_WEB_EXTENSION_MAIN_WORLD_CONTENT_SCRIPT_ENABLED_EVENT_KEY')?.size ?? 0).toBe(0)
     vi.useRealTimers()
   })
 })

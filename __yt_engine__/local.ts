@@ -7,7 +7,7 @@ import type { FrameApi } from '../src/frame/protocol'
 import { expose } from 'osra'
 
 import { EGRESS_KEY } from '../src/engine/protocol'
-import { clearSignedIn, readAuthSource, readAuthUser, readChannel, readSignedIn } from '../src/engine/signed-in'
+import { BROWSER_SIGN_IN_REASON, clearSignedIn, readAuthSource, readAuthUser, readChannel, readSignedIn } from '../src/engine/signed-in'
 import { connectAgent, pageCookie, pageFetch, reportEngine } from '../src/frame/agent'
 import { resetPoTokenSession } from '../src/frame/botguard'
 import { connectDirectEgress, egressFetch } from '../src/frame/egress'
@@ -17,29 +17,43 @@ import { resetWatchPageState } from '../src/frame/watch-page'
 
 const SESSION_READ_MS = 30_000
 const BROWSER_EXPOSURE_WAIT_MS = 1_500
+const LATE_BROWSER_EXPOSURE_WAIT_MS = 60_000
+const YOUTUBE_HOST = 'www.youtube.com'
 const YOUTUBE_ORIGIN = 'https://www.youtube.com'
 const ENGINE_STALE_ERROR = 'yt-client: engine start superseded'
 
+type BrowserSessionRead = { cookie?: string, signedOut: boolean, exposureMissed?: boolean }
+
 const readBrowserSession = async (
   browserSession: Platform['browserSession'],
-): Promise<{ cookie?: string, signedOut: boolean }> => {
+): Promise<BrowserSessionRead> => {
   if (typeof browserSession?.isExposed !== 'function' || typeof browserSession?.cookie !== 'function') {
     return { signedOut: false }
   }
-  if (!browserSession.isExposed()) {
+  if (browserSession.isOutdated?.()) return { signedOut: false }
+  const usable = () => (browserSession.isUsable ? browserSession.isUsable() : browserSession.isExposed())
+  if (!usable()) {
     const exposed = typeof browserSession.waitForExposure === 'function'
       ? await browserSession.waitForExposure(BROWSER_EXPOSURE_WAIT_MS)
       : false
-    if (!exposed) return { signedOut: false }
+    if (!exposed) return { signedOut: false, exposureMissed: !browserSession.isOutdated?.() }
   }
-  const readCookies = () => Promise.all(
-    ['LOGIN_INFO', 'SAPISID', '__Secure-3PAPISID'].map((name) => browserSession.cookie({ url: YOUTUBE_ORIGIN, name })),
-  )
-  try {
-    const [login, sapisid, secure] = await readCookies().catch((error: unknown) => {
-      if (browserSession.isBackgroundStopped?.(error)) return readCookies()
+  const retryOnBgStop = async <T>(run: () => Promise<T>): Promise<T> => {
+    try {
+      return await run()
+    } catch (error) {
+      if (browserSession.isBackgroundStopped?.(error)) return await run()
       throw error
-    })
+    }
+  }
+  try {
+    if (typeof browserSession.requestNetwork === 'function') {
+      const [grant] = await retryOnBgStop(() => browserSession.requestNetwork([YOUTUBE_HOST], BROWSER_SIGN_IN_REASON))
+      if (!grant?.allow) return { signedOut: true }
+    }
+    const [login, sapisid, secure] = await retryOnBgStop(() => Promise.all(
+      ['LOGIN_INFO', 'SAPISID', '__Secure-3PAPISID'].map((name) => browserSession.cookie({ url: YOUTUBE_ORIGIN, name })),
+    ))
     const value = sapisid?.value || secure?.value
     return login?.value && value ? { cookie: `SAPISID=${value}`, signedOut: false } : { signedOut: true }
   } catch (error) {
@@ -121,11 +135,28 @@ export const startLocalEngine = async ({
 
   stage('session')
   const useBrowserSession = !agentHost.signedIn && readSignedIn() && readAuthSource() === 'browser'
-  const session = useBrowserSession
-    ? await readBrowserSession(platform.browserSession)
-    : agentHost.signedIn
+  let browserReadTimedOut = false
+  let lateBrowserRead: Promise<BrowserSessionRead> | undefined
+  let session: BrowserSessionRead
+  if (useBrowserSession) {
+    const browserRead = readBrowserSession(platform.browserSession)
+    lateBrowserRead = browserRead
+    let readTimer: ReturnType<typeof setTimeout> | undefined
+    const timeoutResult = new Promise<BrowserSessionRead & { timedOut: true }>((resolve) => {
+      readTimer = setTimeout(() => resolve({ signedOut: false, timedOut: true }), SESSION_READ_MS)
+    })
+    const outcome = await Promise.race([
+      browserRead.then((result) => ({ ...result, timedOut: false as const })),
+      timeoutResult,
+    ])
+    clearTimeout(readTimer)
+    browserReadTimedOut = outcome.timedOut
+    session = outcome
+  } else {
+    session = agentHost.signedIn
       ? await readSession(() => pageCookie(SESSION_READ_MS), { isActive, timeoutMs: SESSION_READ_MS })
       : { signedOut: false }
+  }
   abortIfStale()
   if (session.signedOut) clearSignedIn()
   realm.cookie = session.cookie
@@ -144,6 +175,47 @@ export const startLocalEngine = async ({
     })
     : undefined
 
+  if (browserReadTimedOut && lateBrowserRead) {
+    void lateBrowserRead.then((late) => {
+      if (!isActive() || !readSignedIn() || readAuthSource() !== 'browser') return
+      if (late.cookie) location.reload()
+      else if (late.signedOut) clearSignedIn()
+    }, () => {})
+  }
+
+  let lateExposureAbort: AbortController | undefined
+  if (
+    useBrowserSession
+    && !browserReadTimedOut
+    && !nextSignedIn
+    && readSignedIn()
+    && readAuthSource() === 'browser'
+    && session.exposureMissed
+    && typeof platform.browserSession.waitForExposure === 'function'
+  ) {
+    lateExposureAbort = new AbortController()
+    void platform.browserSession.waitForExposure(LATE_BROWSER_EXPOSURE_WAIT_MS, lateExposureAbort.signal).then(async (exposed) => {
+      if (!exposed || !isActive() || !readSignedIn() || readAuthSource() !== 'browser') return
+      const late = await readBrowserSession(platform.browserSession)
+      if (!isActive() || !readSignedIn() || readAuthSource() !== 'browser') return
+      if (late.cookie) location.reload()
+      else if (late.signedOut) clearSignedIn()
+    }, () => {})
+  }
+
+  const onSessionSignedOut = () => {
+    realm.signedOut = true
+    clearSignedIn()
+  }
+  const browserPageFetch: typeof pageFetch = async (url, request, signal) => {
+    try {
+      return await platform.browserSession.pageFetch(url, request, signal)
+    } catch (error) {
+      if (platform.browserSession.isPermissionDenied?.(error)) onSessionSignedOut()
+      throw error
+    }
+  }
+
   const directFetch = direct ? (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init) : undefined
   const catalogLane = createCatalogLane({
     extFetch: platform.extFetch,
@@ -159,11 +231,8 @@ export const startLocalEngine = async ({
     direct: directFetch,
     catalog: catalogLane,
     session: createSessionLane(
-      useBrowserSession ? platform.browserSession.pageFetch : pageFetch,
-      () => {
-        realm.signedOut = true
-        clearSignedIn()
-      },
+      useBrowserSession ? browserPageFetch : pageFetch,
+      onSessionSignedOut,
       session.cookie === undefined ? undefined : readChannel(),
       session.cookie === undefined ? undefined : readAuthUser(),
     ),
@@ -198,6 +267,7 @@ export const startLocalEngine = async ({
     signedIn: nextSignedIn,
     close: () => {
       stopLate?.()
+      lateExposureAbort?.abort()
       egressPort?.close()
       egressPort = undefined
       remotePromise = undefined

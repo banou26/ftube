@@ -14,6 +14,8 @@ export const AUTH_SOURCE_KEY = 'yt-client:auth-source'
 
 export type AuthSource = 'cloud' | 'browser'
 
+export const BROWSER_SIGN_IN_REASON = 'Use your YouTube session on this browser in FTube'
+
 /**
  * `localStorage['yt-client:channel']`, the page ID of the brand channel the signed-in Google account acts as, which the
  * session lane sends as X-Goog-PageId (lanes.ts). Absent for the account's own channel. It lives with the signed-in

@@ -361,4 +361,237 @@ describe('starting the in-process local engine', () => {
     expect(unexposedStore[AUTH_SOURCE_KEY]).toBe('browser')
     unexposedHandle.close()
   })
+
+  it('re-verifies the extension network grant before reading cookies, retries BackgroundStoppedError, and clears auth on deny', async () => {
+    const stored = installHost({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser' })
+    const { host } = fakeAgentHost(false)
+    const requestNetwork = vi.fn<Platform['browserSession']['requestNetwork']>()
+      .mockRejectedValueOnce(Object.assign(new Error('stopped'), { name: 'BackgroundStoppedError' }))
+      .mockResolvedValueOnce([{ allow: true }])
+    const cookie = vi.fn<Platform['browserSession']['cookie']>(async ({ name }) => {
+      if (name === 'LOGIN_INFO') return { name, value: 'login-val' }
+      if (name === 'SAPISID') return { name, value: 'sap-val' }
+      return null
+    })
+
+    const { startLocalEngine } = await import('../../../__yt_engine__/local')
+    const handle = await startLocalEngine({
+      platform: {
+        ...fakePlatform(),
+        browserSession: {
+          requestNetwork,
+          cookie,
+          fetch: async () => new Response(null),
+          isExposed: () => true,
+          waitForExposure: async () => true,
+          isPermissionDenied: (error) => error instanceof Error && error.name === 'PermissionDeniedError',
+          isBackgroundStopped: (error) => error instanceof Error && error.name === 'BackgroundStoppedError',
+          pageFetch: async () => ({ status: 200, statusText: 'OK', headers: [], body: new ArrayBuffer(0) }),
+        },
+      },
+      agentHost: host,
+      direct: true,
+    })
+    expect(requestNetwork).toHaveBeenCalledTimes(2)
+    expect(requestNetwork).toHaveBeenLastCalledWith(['www.youtube.com'], 'Use your YouTube session on this browser in FTube')
+    expect(handle.signedIn).toBe(true)
+    expect(stored[SIGNED_IN_KEY]).toBe('1')
+    handle.close()
+
+    vi.resetModules()
+    const deniedStore = installHost({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser' })
+    const deniedCookie = vi.fn<Platform['browserSession']['cookie']>()
+    const { startLocalEngine: startDenied } = await import('../../../__yt_engine__/local')
+    const deniedHandle = await startDenied({
+      platform: {
+        ...fakePlatform(),
+        browserSession: {
+          requestNetwork: async () => [{ allow: false }],
+          cookie: deniedCookie,
+          fetch: async () => new Response(null),
+          isExposed: () => true,
+          waitForExposure: async () => true,
+          isPermissionDenied: () => false,
+          isBackgroundStopped: () => false,
+          pageFetch: async () => ({ status: 200, statusText: 'OK', headers: [], body: new ArrayBuffer(0) }),
+        },
+      },
+      agentHost: fakeAgentHost(false).host,
+      direct: true,
+    })
+    expect(deniedHandle.signedIn).toBe(false)
+    expect(deniedCookie).not.toHaveBeenCalled()
+    expect(deniedStore[SIGNED_IN_KEY]).toBeUndefined()
+    expect(deniedStore[AUTH_SOURCE_KEY]).toBeUndefined()
+    deniedHandle.close()
+  })
+
+  it('bounds browser-session boot at 30 s, reloads on late allow, and clears auth on late deny', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const reload = vi.fn()
+    vi.stubGlobal('location', { reload })
+    const stored = installHost({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser' })
+    let resolveAsk!: (value: { allow: boolean }[]) => void
+    const { startLocalEngine } = await import('../../../__yt_engine__/local')
+
+    const pending = startLocalEngine({
+      platform: {
+        ...fakePlatform(),
+        browserSession: {
+          requestNetwork: () => new Promise((resolve) => { resolveAsk = resolve }),
+          cookie: async ({ name }) => (name === 'LOGIN_INFO' ? { name, value: 'l' } : name === 'SAPISID' ? { name, value: 's' } : null),
+          fetch: async () => new Response(null),
+          isExposed: () => true,
+          waitForExposure: async () => true,
+          isPermissionDenied: () => false,
+          isBackgroundStopped: () => false,
+          pageFetch: async () => ({ status: 200, statusText: 'OK', headers: [], body: new ArrayBuffer(0) }),
+        },
+      },
+      agentHost: fakeAgentHost(false).host,
+      direct: true,
+    })
+    await vi.advanceTimersByTimeAsync(30_000)
+    const handle = await pending
+    expect(handle.signedIn).toBe(false)
+    expect(stored[SIGNED_IN_KEY]).toBe('1')
+    expect(stored[AUTH_SOURCE_KEY]).toBe('browser')
+    expect(reload).not.toHaveBeenCalled()
+
+    resolveAsk([{ allow: true }])
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    handle.close()
+
+    vi.resetModules()
+    const reload2 = vi.fn()
+    vi.stubGlobal('location', { reload: reload2 })
+    const stored2 = installHost({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser' })
+    let resolveDeny!: (value: { allow: boolean }[]) => void
+    const { startLocalEngine: startSecond } = await import('../../../__yt_engine__/local')
+    const pending2 = startSecond({
+      platform: {
+        ...fakePlatform(),
+        browserSession: {
+          requestNetwork: () => new Promise((resolve) => { resolveDeny = resolve }),
+          cookie: async () => null,
+          fetch: async () => new Response(null),
+          isExposed: () => true,
+          waitForExposure: async () => true,
+          isPermissionDenied: () => false,
+          isBackgroundStopped: () => false,
+          pageFetch: async () => ({ status: 200, statusText: 'OK', headers: [], body: new ArrayBuffer(0) }),
+        },
+      },
+      agentHost: fakeAgentHost(false).host,
+      direct: true,
+    })
+    await vi.advanceTimersByTimeAsync(30_000)
+    const handle2 = await pending2
+    resolveDeny([{ allow: false }])
+    await vi.waitFor(() => expect(stored2[SIGNED_IN_KEY]).toBeUndefined())
+    expect(stored2[AUTH_SOURCE_KEY]).toBeUndefined()
+    expect(reload2).not.toHaveBeenCalled()
+    handle2.close()
+  })
+
+  it('recovers browser-session auth via reload when extension exposure arrives late after the 1.5 s boot window', async () => {
+    const reload = vi.fn()
+    vi.stubGlobal('location', { reload })
+    const stored = installHost({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser' })
+    let exposed = false
+    let resolveLateExposure!: (value: boolean) => void
+    let waitCalls = 0
+    const { startLocalEngine } = await import('../../../__yt_engine__/local')
+
+    const handle = await startLocalEngine({
+      platform: {
+        ...fakePlatform(),
+        browserSession: {
+          requestNetwork: async () => [{ allow: true }],
+          cookie: async ({ name }) => (name === 'LOGIN_INFO' ? { name, value: 'l' } : name === 'SAPISID' ? { name, value: 's' } : null),
+          fetch: async () => new Response(null),
+          isExposed: () => exposed,
+          waitForExposure: async () => {
+            waitCalls += 1
+            if (waitCalls === 1) return false
+            return await new Promise<boolean>((resolve) => { resolveLateExposure = resolve })
+          },
+          isPermissionDenied: () => false,
+          isBackgroundStopped: () => false,
+          pageFetch: async () => ({ status: 200, statusText: 'OK', headers: [], body: new ArrayBuffer(0) }),
+        },
+      },
+      agentHost: fakeAgentHost(false).host,
+      direct: true,
+    })
+    expect(handle.signedIn).toBe(false)
+    expect(stored[SIGNED_IN_KEY]).toBe('1')
+    expect(waitCalls).toBe(2)
+
+    exposed = true
+    resolveLateExposure(true)
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    handle.close()
+  })
+
+  it('clears browser-session auth when a mid-session pageFetch throws PermissionDeniedError', async () => {
+    const stored = installHost({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser' })
+    const { startLocalEngine } = await import('../../../__yt_engine__/local')
+    const handle = await startLocalEngine({
+      platform: {
+        ...fakePlatform(),
+        browserSession: {
+          requestNetwork: async () => [{ allow: true }],
+          cookie: async ({ name }) => (name === 'LOGIN_INFO' ? { name, value: 'l' } : name === 'SAPISID' ? { name, value: 's' } : null),
+          fetch: async () => new Response(null),
+          isExposed: () => true,
+          waitForExposure: async () => true,
+          isPermissionDenied: (error) => error instanceof Error && error.name === 'PermissionDeniedError',
+          isBackgroundStopped: () => false,
+          pageFetch: async () => { throw Object.assign(new Error('revoked'), { name: 'PermissionDeniedError' }) },
+        },
+      },
+      agentHost: fakeAgentHost(false).host,
+      direct: true,
+    })
+    expect(handle.signedIn).toBe(true)
+    const { realm } = await import('../../../src/frame/realm')
+    await expect(realm.fetch('https://www.youtube.com/youtubei/v1/browse', { method: 'POST', body: '{}' })).rejects.toThrow('revoked')
+    expect(realm.signedOut).toBe(true)
+    expect(stored[SIGNED_IN_KEY]).toBeUndefined()
+    expect(stored[AUTH_SOURCE_KEY]).toBeUndefined()
+    handle.close()
+  })
+
+  it('skips browser-session reads cleanly while keeping stored flags when the extension is outdated', async () => {
+    const stored = installHost({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser' })
+    const requestNetwork = vi.fn()
+    const cookie = vi.fn()
+    const { startLocalEngine } = await import('../../../__yt_engine__/local')
+    const handle = await startLocalEngine({
+      platform: {
+        ...fakePlatform(),
+        browserSession: {
+          requestNetwork,
+          cookie,
+          fetch: async () => new Response(null),
+          isExposed: () => true,
+          isOutdated: () => true,
+          isUsable: () => false,
+          waitForExposure: async () => false,
+          isPermissionDenied: () => false,
+          isBackgroundStopped: () => false,
+          pageFetch: async () => ({ status: 200, statusText: 'OK', headers: [], body: new ArrayBuffer(0) }),
+        } as Platform['browserSession'],
+      },
+      agentHost: fakeAgentHost(false).host,
+      direct: true,
+    })
+    expect(handle.signedIn).toBe(false)
+    expect(requestNetwork).not.toHaveBeenCalled()
+    expect(cookie).not.toHaveBeenCalled()
+    expect(stored[SIGNED_IN_KEY]).toBe('1')
+    expect(stored[AUTH_SOURCE_KEY]).toBe('browser')
+    handle.close()
+  })
 })

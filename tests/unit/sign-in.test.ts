@@ -113,6 +113,7 @@ const terminal = new Error('cloud.attachFrame: the attached window closed; attac
 
 const requestPermissions = vi.fn<(items: unknown[]) => Promise<{ allow: boolean }[]>>(async () => [{ allow: true }])
 const getCookie = vi.fn<(details: { url: string, name: string }) => Promise<{ name: string, value: string } | null>>(async () => null)
+const extFetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => new Response('{}', { status: 200 }))
 
 const lib = vi.hoisted(() => ({
   attachFrame: vi.fn<(options: Record<string, unknown>) => Promise<unknown>>(),
@@ -122,6 +123,7 @@ const lib = vi.hoisted(() => ({
   isLocatorDenied: vi.fn<(error: unknown) => boolean>(() => false),
   isBackgroundStopped: vi.fn<(error: unknown) => boolean>((error) => error instanceof Error && error.name === 'BackgroundStoppedError'),
   isExtensionExposed: vi.fn(() => false),
+  readExtensionHandshake: vi.fn<() => { status: 'absent' | 'outdated' | 'ok', abi?: number, required?: number }>(() => ({ status: 'absent' })),
   isTerminalError: (error: unknown) => (error as Error).message.includes('attach a fresh window'),
   loaded: true,
 }))
@@ -132,7 +134,7 @@ vi.mock('../../src/engine/agent-host', () => ({ mountHiddenFrame: () => ({ remov
 const startPlatform = vi.fn(async () => ({}))
 vi.mock('../../src/engine/platform', () => ({
   startPlatform,
-  loadedLib: () => (lib.loaded ? { ...lib, extension: { permissions: { request: requestPermissions }, cookies: { get: getCookie } } } : undefined),
+  loadedLib: () => (lib.loaded ? { ...lib, extension: { permissions: { request: requestPermissions }, cookies: { get: getCookie }, fetch: extFetch } } : undefined),
 }))
 
 type Listener = (event: { data: unknown }) => void
@@ -203,8 +205,10 @@ describe('the sign-in window', () => {
     lib.isPermissionDenied.mockReset().mockReturnValue(false)
     lib.isLocatorDenied.mockReset().mockReturnValue(false)
     lib.isExtensionExposed.mockReset().mockReturnValue(false)
+    lib.readExtensionHandshake.mockReset().mockReturnValue({ status: 'absent' })
     requestPermissions.mockReset().mockResolvedValue([{ allow: true }])
     getCookie.mockReset().mockResolvedValue(null)
+    extFetch.mockReset().mockImplementation(async () => new Response('{}', { status: 200 }))
     lib.loaded = true
   })
 
@@ -665,8 +669,10 @@ describe('inline standalone PWA and jar-unreachable sign-in', () => {
     lib.isPermissionDenied.mockReset().mockReturnValue(false)
     lib.isLocatorDenied.mockReset().mockReturnValue(false)
     lib.isExtensionExposed.mockReset().mockReturnValue(false)
+    lib.readExtensionHandshake.mockReset().mockReturnValue({ status: 'absent' })
     requestPermissions.mockReset().mockResolvedValue([{ allow: true }])
     getCookie.mockReset().mockResolvedValue(null)
+    extFetch.mockReset().mockImplementation(async () => new Response('{}', { status: 200 }))
     lib.loaded = true
   })
 
@@ -860,8 +866,10 @@ describe('adding another Google account', () => {
     lib.isPermissionDenied.mockReset().mockReturnValue(false)
     lib.isLocatorDenied.mockReset().mockReturnValue(false)
     lib.isExtensionExposed.mockReset().mockReturnValue(false)
+    lib.readExtensionHandshake.mockReset().mockReturnValue({ status: 'absent' })
     requestPermissions.mockReset().mockResolvedValue([{ allow: true }])
     getCookie.mockReset().mockResolvedValue(null)
+    extFetch.mockReset().mockImplementation(async () => new Response('{}', { status: 200 }))
     lib.loaded = true
   })
 
@@ -984,8 +992,10 @@ describe('extension browser-session sign-in', () => {
     lib.isPermissionDenied.mockReset().mockReturnValue(false)
     lib.isLocatorDenied.mockReset().mockReturnValue(false)
     lib.isExtensionExposed.mockReset().mockReturnValue(true)
+    lib.readExtensionHandshake.mockReset().mockReturnValue({ status: 'ok', abi: 7, required: 7 })
     requestPermissions.mockReset().mockResolvedValue([{ allow: true }])
     getCookie.mockReset().mockResolvedValue(null)
+    extFetch.mockReset().mockImplementation(async () => new Response('{}', { status: 200 }))
     lib.loaded = true
   })
 
@@ -1074,6 +1084,132 @@ describe('extension browser-session sign-in', () => {
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
     expect(stored[SIGNED_IN_KEY]).toBe('1')
     expect(stored[AUTH_SOURCE_KEY]).toBeUndefined()
+  })
+
+  it('signs in with one click when the extension is exposed on the DOM before loadedLib resolves', async () => {
+    const { reload, stored } = install(fakeLogin())
+    lib.loaded = false
+    vi.stubGlobal('document', { documentElement: { dataset: { fknExtension: 'true' } } })
+    startPlatform.mockImplementationOnce(async () => {
+      lib.loaded = true
+      return {}
+    })
+    getCookie.mockImplementation(async ({ name }) => {
+      if (name === 'LOGIN_INFO') return { name, value: 'login-token' }
+      if (name === 'SAPISID') return { name, value: 'sapisid-token' }
+      return null
+    })
+    const { signIn } = await import('../../src/sign-in')
+
+    signIn()
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    expect(showToast).not.toHaveBeenCalled()
+    expect(requestPermissions).toHaveBeenCalledOnce()
+    expect(stored[SIGNED_IN_KEY]).toBe('1')
+    expect(stored[AUTH_SOURCE_KEY]).toBe('browser')
+  })
+
+  it('falls back synchronously to cloud sign-in when readExtensionHandshake reports outdated', async () => {
+    const login = fakeLogin()
+    const { reload, stored } = install(login)
+    lib.readExtensionHandshake.mockReturnValue({ status: 'outdated', abi: 5, required: 7 })
+    const { signIn } = await import('../../src/sign-in')
+
+    signIn()
+    expect(requestPermissions).not.toHaveBeenCalled()
+    expect(lib.attachFrame).toHaveBeenCalledOnce()
+    login.page.avatar = true
+    await poll(1)
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    expect(stored[SIGNED_IN_KEY]).toBe('1')
+    expect(stored[AUTH_SOURCE_KEY]).toBeUndefined()
+  })
+
+  it.each([
+    ['loggedOut body', () => new Response('{"responseContext":{"mainAppWebResponseContext":{"loggedOut":true}}}', { status: 200 })],
+    ['HTTP 401', () => new Response('{}', { status: 401 })],
+  ])('treats stale browser cookies (%s) as signed out and falls back to cloud sign-in', async (_label, makeAnswer) => {
+    const login = fakeLogin()
+    const { reload, stored } = install(blocked(), login)
+    getCookie.mockImplementation(async ({ name }) => {
+      if (name === 'LOGIN_INFO') return { name, value: 'stale-login' }
+      if (name === 'SAPISID') return { name, value: 'stale-sapisid' }
+      return null
+    })
+    extFetch.mockResolvedValueOnce(makeAnswer())
+    const { signIn } = await import('../../src/sign-in')
+
+    signIn()
+    await vi.waitFor(() => expect(showToast).toHaveBeenCalledOnce())
+    expect(reload).not.toHaveBeenCalled()
+    expect(stored[SIGNED_IN_KEY]).toBeUndefined()
+    expect(stored[AUTH_SOURCE_KEY]).toBeUndefined()
+    expect(lib.attachFrame).toHaveBeenCalledTimes(1)
+    expect(extFetch).toHaveBeenCalledOnce()
+    const [, init] = extFetch.mock.calls[0]!
+    const headers = init?.headers as Record<string, string>
+    expect(headers.authorization).toMatch(/^SAPISIDHASH \d+_[0-9a-f]{40}$/)
+    expect(init?.credentials).toBe('include')
+    expect(showToast.mock.calls[0]![0]).toContain('This browser is not signed in to YouTube.')
+  })
+
+  it('still completes browser sign-in on transient accounts_list network errors, and surfaces PermissionDeniedError as declined', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const { reload, stored } = install(fakeLogin())
+      getCookie.mockImplementation(async ({ name }) => {
+        if (name === 'LOGIN_INFO') return { name, value: 'login-token' }
+        if (name === 'SAPISID') return { name, value: 'sapisid-token' }
+        return null
+      })
+      extFetch.mockRejectedValueOnce(new TypeError('network down'))
+      const mod1 = await import('../../src/sign-in')
+
+      mod1.signIn()
+      await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+      expect(stored[SIGNED_IN_KEY]).toBe('1')
+      expect(stored[AUTH_SOURCE_KEY]).toBe('browser')
+
+      vi.resetModules()
+      showToast.mockClear()
+      extFetch.mockReset().mockRejectedValueOnce(Object.assign(new Error('denied'), { name: 'PermissionDeniedError' }))
+      lib.isPermissionDenied.mockImplementation((err) => err instanceof Error && err.name === 'PermissionDeniedError')
+      const { reload: reload2, stored: stored2 } = install(fakeLogin())
+      const mod2 = await import('../../src/sign-in')
+
+      mod2.signIn()
+      await vi.waitFor(() => expect(showToast).toHaveBeenCalledOnce())
+      expect(reload2).not.toHaveBeenCalled()
+      expect(stored2[SIGNED_IN_KEY]).toBeUndefined()
+      expect(showToast.mock.calls[0]![0]).toBe('Browser YouTube access was declined.')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('waits for the extension grant commit window before reloading after a sheet prompt', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const { reload, stored } = install(fakeLogin())
+    requestPermissions.mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60))
+      return [{ allow: true }]
+    })
+    getCookie.mockImplementation(async ({ name }) => {
+      if (name === 'LOGIN_INFO') return { name, value: 'login-token' }
+      if (name === 'SAPISID') return { name, value: 'sapisid-token' }
+      return null
+    })
+    const { signIn } = await import('../../src/sign-in')
+
+    signIn()
+    await vi.advanceTimersByTimeAsync(60)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(reload).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(200)
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    expect(stored[SIGNED_IN_KEY]).toBe('1')
+    expect(stored[AUTH_SOURCE_KEY]).toBe('browser')
   })
 })
 

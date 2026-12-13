@@ -426,6 +426,38 @@ describe('the session lane', () => {
     await createSessionLane(fknPage(LOGGED_OUT).fetchThroughPage, signedOut)(ACCOUNTS_LIST, post())
     expect(signedOut).toHaveBeenCalledOnce()
   })
+
+  it('treats an HTTP 401 accounts_list response as logged out after clearing stale channel and authUser', async () => {
+    const store = new Map([[AUTH_USER_KEY, '1'], [CHANNEL_KEY, BRAND_PAGE_ID]])
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+      removeItem: (key: string) => void store.delete(key),
+    })
+    try {
+      const signedOut = vi.fn()
+      const sentHeaders: Record<string, string>[] = []
+      const fetch401 = vi.fn(async (_url: string, request: { headers?: Record<string, string> }) => {
+        sentHeaders.push(request.headers ?? {})
+        return {
+          status: 401,
+          statusText: 'Unauthorized',
+          headers: [['content-type', 'application/json']] as [string, string][],
+          body: new TextEncoder().encode('{}').buffer as ArrayBuffer,
+        }
+      })
+      const response = await createSessionLane(fetch401, signedOut, BRAND_PAGE_ID, '1')(ACCOUNTS_LIST, post())
+      expect(response.status).toBe(401)
+      expect(signedOut).toHaveBeenCalledOnce()
+      expect(sentHeaders.map((headers) => [headers['x-goog-authuser'], headers['x-goog-pageid']])).toEqual([
+        ['1', BRAND_PAGE_ID],
+        ['1', undefined],
+        ['0', undefined],
+      ])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })
 
 describe('the session lane, as a brand channel', () => {
