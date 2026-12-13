@@ -2,7 +2,6 @@ import type { PartyStore } from '../party'
 import type { TargetedEvent, TargetedKeyboardEvent, TargetedSubmitEvent } from 'preact'
 
 import { css } from '@emotion/react'
-import { PoweredByFkn } from '@fkn/lib/react'
 import { ArrowLeft, CircleUserRound, Menu, Search, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
@@ -210,31 +209,12 @@ const style = css`
     gap: 1.6rem;
   }
 
-  .brand {
-    align-self: stretch;
-    display: flex;
-    align-items: center;
-    gap: 0.8rem;
-  }
-
   /* Holds Logo + Skip navigation at the 4rem start row height so focused Skip aligns 12px from top and 6px after Logo. */
-  .brand-anchor {
+  .brand {
     position: relative;
     align-self: stretch;
     display: flex;
     align-items: center;
-  }
-
-  .powered {
-    display: inline-flex;
-    align-items: center;
-    flex: none;
-    font-size: 2rem;
-    line-height: 1;
-    --fkn-powered-by-card: var(--bg-menu);
-    --fkn-powered-by-border: var(--border);
-    --fkn-powered-by-ink: var(--text-primary);
-    --fkn-powered-by-link: var(--accent);
   }
 
   /* youtube.com's, measured on 2026-11-10: off the page until focused, then a 40 px pill 6 px after the logo and 12 px
@@ -536,10 +516,6 @@ const style = css`
       display: none;
     }
 
-    .powered {
-      display: none;
-    }
-
     .open-search {
       display: flex;
       margin-left: auto;
@@ -568,10 +544,6 @@ const style = css`
   @media (max-width: 620px) {
     .end {
       gap: 0;
-    }
-
-    .github-link {
-      display: none;
     }
 
     .sign-in {
@@ -673,14 +645,6 @@ const HeaderAccount = () => {
     </>
   )
 }
-
-export const FTUBE_REPO_URL = 'https://github.com/banou26/ftube'
-
-const GitHubIcon = () => (
-  <svg width='20' height='20' viewBox='0 0 24 24' fill='currentColor' aria-hidden='true'>
-    <path d='M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12' />
-  </svg>
-)
 
 export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, onSkip?: () => void, partyStore?: PartyStore }) => {
   const [location, navigate] = useLocation()
@@ -872,16 +836,8 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
           <Menu size={24} strokeWidth={1.5} />
         </button>
         <div className='brand'>
-          <span className='brand-anchor'>
-            <Logo danceable />
-            <button type='button' className='skip' onClick={onSkip}>Skip navigation</button>
-          </span>
-          <PoweredByFkn
-            className='powered'
-            label='Powered by FKN'
-            linkLabel='How it works'
-            href='https://docs.fkn.dev/user/'
-          />
+          <Logo danceable />
+          <button type='button' className='skip' onClick={onSkip}>Skip navigation</button>
         </div>
       </div>
       <button type='button' className='icon-button back' aria-label='Back' onClick={() => setMobileSearchOpen(false)}>
@@ -992,16 +948,6 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
         <ExtensionNotice />
         <DownloadsMenu />
         <PartyWidget store={partyStore} />
-        <a
-          className='icon-button github-link'
-          href={FTUBE_REPO_URL}
-          target='_blank'
-          rel='noopener noreferrer'
-          aria-label='GitHub repository'
-          title='GitHub'
-        >
-          <GitHubIcon />
-        </a>
         <HeaderMenu />
         <HeaderAccount />
       </div>

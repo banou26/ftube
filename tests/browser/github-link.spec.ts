@@ -2,31 +2,28 @@ import { expect, hideFknNotice, test } from './test'
 
 const REPO_URL = 'https://github.com/banou26/ftube'
 
-test('links to the FTube GitHub repository from the desktop header and mobile guide footer', async ({ page }) => {
-  await hideFknNotice(page)
-  await page.route('https://fkn.app/**', route => route.abort())
-  await page.route('https://*.sdbx.app/**', route => route.abort())
-  await page.route('https://www.youtube.com/**', route => route.abort())
-  await page.route('**/__yt_engine__/**', route => route.abort())
+for (const width of [1440, 390]) {
+  test(`keeps the GitHub mark and repository link in the guide footer at ${width}px`, async ({ page }) => {
+    await hideFknNotice(page)
+    await page.route('https://fkn.app/**', route => route.abort())
+    await page.route('https://*.sdbx.app/**', route => route.abort())
+    await page.route('https://www.youtube.com/**', route => route.abort())
+    await page.route('**/__yt_engine__/**', route => route.abort())
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/privacy', { waitUntil: 'domcontentloaded' })
+    const header = page.locator('header[data-site-header]')
+    await expect(header.getByRole('link', { name: 'FTube home' })).toBeVisible({ timeout: 30_000 })
+    await expect(header.locator('a[href*="github.com"], [aria-label="Powered by FKN"]')).toHaveCount(0)
 
-  await page.setViewportSize({ width: 1280, height: 800 })
-  await page.goto('/privacy', { waitUntil: 'domcontentloaded' })
-
-  const headerLink = page.locator('header[data-site-header] a[aria-label="GitHub repository"]')
-  await expect(headerLink).toBeVisible({ timeout: 30_000 })
-  await expect(headerLink).toHaveAttribute('href', REPO_URL)
-  await expect(headerLink).toHaveAttribute('target', '_blank')
-  const rel = await headerLink.getAttribute('rel')
-  expect(rel?.split(/\s+/)).toEqual(expect.arrayContaining(['noopener', 'noreferrer']))
-
-  await page.setViewportSize({ width: 390, height: 800 })
-  await expect(headerLink).toBeHidden()
-
-  await page.locator('header[data-site-header]').getByRole('button', { name: 'Guide' }).click()
-  const drawer = page.getByRole('dialog', { name: 'Guide' })
-  await expect(drawer).toBeVisible()
-  const footerLink = drawer.locator('.footer-links').getByRole('link', { name: 'GitHub', exact: true })
-  await expect(footerLink).toBeVisible()
-  await expect(footerLink).toHaveAttribute('href', REPO_URL)
-  await expect(footerLink).toHaveAttribute('target', '_blank')
-})
+    if (width === 390) await header.getByRole('button', { name: 'Guide' }).click()
+    const guide = page.getByRole(width === 390 ? 'dialog' : 'navigation', { name: 'Guide', exact: true })
+    const footer = guide.locator('.footer-links')
+    await expect(footer.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy')
+    const link = footer.getByRole('link', { name: 'GitHub', exact: true })
+    await expect(link).toHaveAttribute('href', REPO_URL)
+    await expect(link).toHaveAttribute('target', '_blank')
+    expect((await link.getAttribute('rel'))?.split(/\s+/)).toEqual(expect.arrayContaining(['noopener', 'noreferrer']))
+    await link.scrollIntoViewIfNeeded()
+    await expect(link.locator('svg[aria-hidden="true"]')).toBeInViewport()
+  })
+}
