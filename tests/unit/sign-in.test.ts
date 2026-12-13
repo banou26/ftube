@@ -468,8 +468,10 @@ describe('the sign-in window', () => {
     }
   })
 
-  it('offers a new sign-in only on request when the account check already cleared the return', async () => {
+  it.each([false, true])('reopens the cloud window on request after a cleared return (extension exposed: %s)', async (exposed) => {
     const { reload, stored } = install(fakeLogin())
+    lib.isExtensionExposed.mockReturnValue(exposed)
+    if (exposed) lib.readExtensionHandshake.mockReturnValue({ status: 'ok', abi: 7, required: 7 })
     const values = new Map([['ftube:check-sign-in', '1']])
     vi.stubGlobal('sessionStorage', {
       getItem: (key: string) => values.get(key) ?? null,
@@ -483,6 +485,7 @@ describe('the sign-in window', () => {
     expect(lib.attachFrame).not.toHaveBeenCalled()
     expect(showToast.mock.calls[0]![1].label).toBe('Sign in')
     showToast.mock.calls[0]![1].onAction()
+    expect(requestPermissions).not.toHaveBeenCalled()
     expect(lib.attachFrame).toHaveBeenCalledOnce()
     expect(reload).not.toHaveBeenCalled()
     expect(stored[SIGNED_IN_KEY]).toBeUndefined()

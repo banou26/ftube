@@ -135,11 +135,12 @@ export const checkSignInReturn = (signedIn: boolean) => {
   if (!returning) return
   returning = false
   if (signedIn) return
-  // Once the account response cleared the saved choice, a reload can only
-  // start signed out. Offer the usual sign-in action on an explicit click.
+  // Only a cloud sign-in sets this marker. If the account check cleared the
+  // saved choice, reopen that window directly on click. Going through signIn
+  // would ask for browser access again and could lose the popup gesture.
   const action = readSignedIn()
     ? { label: 'Check again', onAction: () => location.reload() }
-    : { label: 'Sign in', onAction: signIn }
+    : { label: 'Sign in', onAction: () => startCloudSignIn() }
   showToast('FTube could not confirm your sign-in.', action, { durationMs: 15_000 })
 }
 
