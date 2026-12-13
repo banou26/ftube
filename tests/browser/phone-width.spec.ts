@@ -4,14 +4,14 @@ import { expect, test } from './test'
 
 test('searches from the header\'s search icon at a phone\'s width', async ({ page }) => {
   test.setTimeout(180_000)
-  const input = page.getByRole('combobox', { name: 'Search' })
+  const input = page.getByRole('combobox', { name: 'Search', exact: true })
   const home = page.getByRole('link', { name: 'FTube home' })
   const searchButton = page.getByRole('button', { name: 'Search', exact: true })
 
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/')
   await expect(input).toBeVisible()
-  await expect(home).toHaveText('FTube')
+  await expect(home.locator('.wordmark')).toHaveText('FTube')
   await expect(page).toHaveTitle('FTube')
   await expect(page.locator('link[rel="icon"][type="image/svg+xml"]')).toHaveAttribute('href', '/favicon.svg')
   await expect(searchButton).toHaveCount(1)
@@ -39,7 +39,8 @@ test('searches from the header\'s search icon at a phone\'s width', async ({ pag
   expect((await page.getByRole('search').boundingBox())!.width).toBeGreaterThan(300)
   await input.fill('rick astley')
   await input.press('Enter')
-  await expect(page).toHaveURL(/\/results\?search_query=rick%20astley$/)
+  await expect(page).toHaveURL(url => url.pathname === '/results' && url.searchParams.size === 1
+    && url.searchParams.get('search_query') === 'rick astley')
   await expect(input).toHaveValue('rick astley')
 
   await page.getByRole('button', { name: 'Back' }).click()
