@@ -43,10 +43,8 @@ const NOT_FETCHED_FROM_THE_PAGE: Record<string, string[]> = {
   'www.linkedin.com': SHARE_TARGETS,
   // SVG XML namespace literal used in SVG markup, never fetched by the page
   'www.w3.org': ['src/theme/app-icon.ts', 'src/components/over-screen-overlay.tsx'],
-  // External user link opened from @fkn/lib's PoweredByFkn popover, never fetched by the page
-  'docs.fkn.dev': ['src/components/header.tsx'],
   // External GitHub repository link opened in a new tab by the user from the guide footer, never fetched by the page
-  'github.com': ['src/components/header.tsx'],
+  'github.com': ['src/components/guide.tsx'],
   // External Google My Activity links opened in a new tab by the user from Watch history controls, never fetched by the page
   'myactivity.google.com': ['src/routes/feed-history.tsx'],
   // Opened only inside FKN's attached popup/inline window, never fetched directly by the page
