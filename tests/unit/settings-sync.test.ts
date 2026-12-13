@@ -1,0 +1,183 @@
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+
+import { preferences } from '../../src/preferences'
+import { createSettingsSync, SETTINGS_PATH } from '../../src/settings-sync'
+
+const memory = (): Storage => {
+  const data = new Map<string, string>()
+  return {
+    getItem: key => data.get(key) ?? null,
+    setItem: (key, value) => void data.set(key, value),
+    removeItem: key => void data.delete(key),
+    clear: () => data.clear(),
+    key: index => [...data.keys()][index] ?? null,
+    get length() { return data.size },
+  }
+}
+
+const absent = new Error('missing')
+const conflict = new Error('conflict')
+const cloud = () => {
+  const state = {
+    availability: 'connected' as 'connected' | 'disconnected' | 'unknown',
+    unlocked: true,
+    text: '',
+    revision: 0,
+  }
+  const fs = {
+    availability: async () => state.availability,
+    encryption: async () => ({ unlocked: state.unlocked, enrolled: true, keyEpoch: 1 }),
+    isNotFound: (e: unknown) => e === absent,
+    isConflict: (e: unknown) => e === conflict,
+    readFileSealed: vi.fn(async (path: string) => {
+      expect(path).toBe(SETTINGS_PATH)
+      if (!state.text) throw absent
+      return { data: new TextEncoder().encode(state.text), updatedAt: String(state.revision), sealedAt: null }
+    }),
+    promises: {
+      writeFile: vi.fn(async (path: string, text: unknown, options?: { ifUpdatedAt?: string | null } | string | null) => {
+        expect(path).toBe(SETTINGS_PATH)
+        if (!options || typeof options === 'string' || options.ifUpdatedAt !== (state.text ? String(state.revision) : null)) throw conflict
+        state.text = String(text)
+        state.revision++
+      }),
+    },
+  }
+  return { fs, state }
+}
+
+const client = (server: ReturnType<typeof cloud>, storage = memory(), initial = structuredClone(preferences())) => {
+  const local = { values: initial }
+  const sync = createSettingsSync({
+    fs: server.fs, storage, read: () => local.values, apply: next => { local.values = next },
+    lock: work => work(),
+  })
+  return { ...sync, local, storage }
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+describe('FKN settings', () => {
+  it('boots from the account, keeps local changes through reload and merges independent edits and resets', async () => {
+    const server = cloud()
+    const one = client(server)
+    one.local.values.settings.captionsLanguage = 'fr'
+    await one.check()
+    const two = client(server)
+    await two.check()
+    expect(two.local.values.settings.captionsLanguage).toBe('fr')
+    expect(server.state.revision).toBe(1)
+    two.local.values.settings.volume = 0.4
+    two.local.values.feed.hide.live = true
+    await two.check()
+    delete one.local.values.settings.captionsLanguage
+    one.local.values.feed.hide.watched = true
+    const reload = client(server, one.storage, one.local.values)
+    await reload.check()
+    await two.check()
+    expect(two.local.values.settings.captionsLanguage).toBeUndefined()
+    expect(two.local.values.feed.hide).toMatchObject({ live: true, watched: true })
+    expect(reload.local.values.settings.volume).toBe(0.4)
+    expect(server.state.revision).toBe(3)
+  })
+
+  it('retries a conditional conflict and never overwrites another device’s edit', async () => {
+    const server = cloud()
+    const one = client(server)
+    const two = client(server)
+    await one.check()
+    await two.check()
+    one.local.values.settings.muted = true
+    two.local.values.settings.ambientMode = false
+    await Promise.all([one.check(), two.check()])
+    await one.check()
+    expect(one.local.values.settings).toMatchObject({ muted: true, ambientMode: false })
+    expect(server.fs.promises.writeFile).toHaveBeenCalledTimes(4)
+  })
+
+  it('never prompts on a locked account, retains offline edits, and restores the device on logout', async () => {
+    const server = cloud()
+    const laptop = client(server)
+    laptop.local.values.settings.quality = 1080
+    server.state.unlocked = false
+    await laptop.check()
+    expect(server.fs.readFileSealed).not.toHaveBeenCalled()
+    server.state.unlocked = true
+    await laptop.check()
+    laptop.local.values.settings.quality = 720
+    server.state.availability = 'unknown'
+    await laptop.check()
+    expect(server.state.revision).toBe(1)
+    server.state.availability = 'connected'
+    await laptop.check()
+    expect(server.state.revision).toBe(2)
+    server.state.availability = 'disconnected'
+    await laptop.check()
+    expect(laptop.local.values.settings.quality).toBe(1080)
+    expect(laptop.storage.length).toBe(0)
+    expect(server.state.text).toContain('"quality":720')
+  })
+
+  it('drops the old account on a switch even if its read finishes later', async () => {
+    const server = cloud()
+    const tab = client(server)
+    await tab.check()
+    tab.local.values.feed.blockedKeywords = ['private']
+    const held = Promise.withResolvers<void>()
+    const started = Promise.withResolvers<void>()
+    const old = await server.fs.readFileSealed(SETTINGS_PATH)
+    server.fs.readFileSealed.mockImplementationOnce(async () => {
+      started.resolve()
+      await held.promise
+      return old
+    })
+    const inFlight = tab.check()
+    await started.promise
+    server.state.text = ''
+    tab.accountChanged(true)
+    held.resolve()
+    await Promise.all([inFlight, tab.check()])
+    expect(server.state.text).not.toContain('private')
+    expect(tab.local.values.feed.blockedKeywords).toEqual([])
+    expect(server.state.revision).toBe(2)
+  })
+
+  it('retains a new edit during a slow save and coalesces repeated notifications', async () => {
+    vi.useFakeTimers()
+    const server = cloud()
+    const tab = client(server)
+    await tab.check()
+    const save = server.fs.promises.writeFile.getMockImplementation()!
+    server.fs.promises.writeFile.mockImplementationOnce(async (...args) => {
+      tab.local.values.settings.volume = 0.2
+      await save(...args)
+    })
+    tab.local.values.settings.volume = 0.5
+    tab.edited()
+    tab.edited()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(server.state.revision).toBe(2)
+    expect(tab.local.values.settings.volume).toBe(0.2)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(server.state.text).toContain('"volume":0.2')
+  })
+
+  it('leaves unreadable and unrecognized account files untouched', async () => {
+    const server = cloud()
+    const tab = client(server)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    server.state.text = 'private-invalid'
+    await tab.check()
+    server.state.text = '{"file":"future","values":{}}'
+    await tab.check()
+    server.fs.readFileSealed.mockRejectedValueOnce(new Error('unavailable'))
+    await tab.check()
+    expect(server.fs.promises.writeFile).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledTimes(3)
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('private-invalid')
+  })
+})

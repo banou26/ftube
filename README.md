@@ -44,4 +44,4 @@ Generates `public/icons/*`, `public/favicon.ico`, and the `store/*.webp` listing
 
 ## Privacy
 
-FTube runs entirely in your browser and stores settings, channel groups, history, and downloads locally (or encrypted in your FKN account when enabled). See the [privacy policy](https://ftube.fkn.app/privacy).
+FTube runs in your browser. Sign in to FKN and unlock storage to sync encrypted settings and channel groups across devices. Settings > Privacy shows sync status. Signing out restores this browser's previous preferences. Watch history, downloads and uploaded background images stay on this device. See the [privacy policy](https://ftube.fkn.app/privacy).

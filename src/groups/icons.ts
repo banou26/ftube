@@ -49,7 +49,8 @@ const parseRaw = (raw: string | null): readonly string[] => {
   }
 }
 
-const writeIcons = (icons: readonly string[]) => {
+/** Restore a complete group icon palette, normalizing duplicates and empty lists. */
+export const writeIcons = (icons: readonly string[]) => {
   const next = normalize(icons)
   const serialized = JSON.stringify(next)
   cachedRaw = serialized

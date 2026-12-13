@@ -625,6 +625,14 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     targetSelector: '[data-setting-target="privacy-policy"]',
   },
   {
+    id: 'settings-sync',
+    label: 'Settings sync',
+    section: 'privacy',
+    breadcrumb: 'Privacy > Settings sync',
+    keywords: ['fkn', 'account', 'devices', 'storage', 'cloud', 'backup'],
+    targetSelector: '[data-setting-target="settings-sync"]',
+  },
+  {
     id: 'share-live-activity',
     label: 'Share what I\'m watching (Discord Rich Presence)',
     section: 'privacy',

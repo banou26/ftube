@@ -412,12 +412,6 @@ export const updateSettings = (patch: Partial<Settings>) => {
     ...('captionsEnabled' in patch ? { captionsChosen: true } : {}),
     ...('appIcon' in patch ? { appIconChosen: 'appIconChosen' in patch ? patch.appIconChosen : true } : {}),
   }
-  current = next
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
-  } catch {
-    // storage unavailable (private mode, quota): the in-memory value still stands
-  }
   if ('quality' in patch || 'playbackRate' in patch) {
     clearTabPlaybackFields({
       quality: 'quality' in patch,
@@ -427,8 +421,31 @@ export const updateSettings = (patch: Partial<Settings>) => {
   if ('maxPlaybackRate' in patch) {
     clampTabPlaybackRate(nextMaxRate)
   }
+  return commit(next)
+}
+
+const commit = (next: Settings) => {
+  current = next
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+  } catch {
+    // storage unavailable (private mode, quota): the in-memory value still stands
+  }
   for (const listener of listeners) listener(next)
   return next
+}
+
+/**
+ * Restore persisted choices without the side effects of a user picking a new
+ * theme, caption track or app icon. Tab overrides and local files stay here.
+ */
+export const restoreSettings = (values: Partial<Settings>) => {
+  const next = coerce(values)
+  next.extensionSeen = current.extensionSeen
+  next.pageBackground.imageId = current.pageBackground.imageId
+  next.pageBackground.imageName = current.pageBackground.imageName
+  if (next.maxPlaybackRate !== current.maxPlaybackRate) clampTabPlaybackRate(next.maxPlaybackRate)
+  return commit(next)
 }
 
 export const resetCustomAppearance = () =>

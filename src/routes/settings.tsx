@@ -29,6 +29,7 @@ import {
   useFeedViewSettings,
 } from '../feeds/settings'
 import { COMMON_CAPTION_LANGUAGES, normalizeLanguageCode } from '../frame/captions'
+import { checkGroups, useGroupSyncStatus } from '../groups/sync-live'
 import { formatCommentLanguageName, resolveCommentTargetLanguage } from '../comments/translate'
 import {
   AMBIENT_AREA_OPTIONS,
@@ -962,6 +963,40 @@ const CheckboxRow = (
     />
   </div>
 )
+
+const SettingsSyncRow = () => {
+  const { settingsState, lib } = useGroupSyncStatus()
+  const action = settingsState === 'signed-out' ? 'Sign in to FKN' : settingsState === 'locked' ? 'Unlock' : 'Sync now'
+  const sync = async () => {
+    if (!lib) return
+    if (settingsState === 'signed-out' && !await lib.account.login()) return
+    if (settingsState === 'locked' && !await lib.fs.unlock()) return
+    await checkGroups()
+  }
+  return (
+    <div className='setting-row' data-setting-target='settings-sync' tabIndex={-1}>
+      <h3 className='group-label'>Settings sync</h3>
+      <div className='group-controls'>
+        <div className='row'>
+          <div className='row-label' role='status'>
+            {settingsState === 'synced' ? 'Synced with FKN'
+              : settingsState === 'signed-out' ? 'Sign in to sync settings across devices.'
+              : settingsState === 'locked' ? 'Unlock FKN storage to sync settings.'
+              : settingsState === 'error' ? 'Could not sync settings. Your changes are saved locally.'
+              : settingsState === 'unavailable' ? 'Settings sync is unavailable.'
+              : 'Checking FKN…'}
+          </div>
+          {lib && settingsState && (
+            <button type='button' className='choice' onClick={() => void sync().catch(() => showToast('Could not sync settings. Try again.'))}>
+              {action}
+            </button>
+          )}
+        </div>
+        <p className='sub-note'>FKN encrypts your FTube settings. Uploaded background images stay on this device.</p>
+      </div>
+    </div>
+  )
+}
 
 const RecommendationsResetRow = (
   { dismissedCount }: { dismissedCount: number },
@@ -2525,6 +2560,8 @@ export const SettingsPage = () => {
                             </p>
                           </div>
                         </div>
+
+                        <SettingsSyncRow />
 
                         <LiveActivitySettingRow
                           enabled={settings.shareLiveActivity}

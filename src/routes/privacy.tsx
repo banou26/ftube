@@ -162,7 +162,7 @@ export const PrivacyPage = () => {
           <div>
             <dt>What stays on this device?</dt>
             <dd>
-              Settings, remembered search filters, hidden videos/channels, download history, imported watch history, and playback tokens stay in this browser. Only encrypted channel groups are stored on your FKN account when signed in to FKN.{' '}
+              Uploaded background images, hidden recommendations, download history, imported watch history and playback tokens stay in this browser. Your FKN account syncs encrypted settings and channel groups.{' '}
               <a className='link' href='#local-storage'>Browser data</a>{' · '}
               <a className='link' href='#fkn-account'>FKN account data</a>{' · '}
               <a className='link' href='#not-done'>What FTube does not do</a>
@@ -180,7 +180,7 @@ export const PrivacyPage = () => {
           <div>
             <dt>Which apps does signing out affect?</dt>
             <dd>
-              When the FKN extension is installed and this browser is signed in to youtube.com, signing in uses your browser's own youtube.com session directly rather than FKN's jar, so signing out in FTube only disconnects FTube and leaves this browser signed in to YouTube. Without it, your YouTube and Google sign-in lives in FKN's shared cookie jar for fkn.app on this device, so signing out of YouTube in FTube signs all of those fkn.app apps out of YouTube and Google on this device (Google is not told, so the session stays valid at Google until it lapses). Signing out of FKN removes synced channel groups from this browser while leaving them on your FKN account.{' '}
+              When the FKN extension is installed and this browser is signed in to youtube.com, signing in uses your browser's own youtube.com session directly rather than FKN's jar, so signing out in FTube only disconnects FTube and leaves this browser signed in to YouTube. Without it, your YouTube and Google sign-in lives in FKN's shared cookie jar for fkn.app on this device, so signing out of YouTube in FTube signs all of those fkn.app apps out of YouTube and Google on this device (Google is not told, so the session stays valid at Google until it lapses). Signing out of FKN restores this browser’s previous settings and removes synced groups from this browser.{' '}
               <a className='link' href='#shared-sign-in'>Shared sign-in details</a>{' · '}
               <a className='link' href='#fkn-account'>FKN sign-out details</a>
             </dd>
@@ -197,7 +197,7 @@ export const PrivacyPage = () => {
         </ul>
         <p>
           Sign out of YouTube is in the account menu, and sign out of FKN in the More menu. Clearing this site's data in
-          your browser removes everything above from this browser; groups on your FKN account stay there.
+          your browser removes the local copies. Your FKN account keeps its settings and groups.
         </p>
       </section>
 
@@ -209,7 +209,15 @@ export const PrivacyPage = () => {
           or on fkn.app.
         </p>
         <p>
-          While it is, your channel groups are also kept on your FKN account, in one file, so every browser signed in to
+          FTube syncs your settings when you sign in to FKN and unlock storage. These include appearance, player
+          controls, captions, feed layouts and filters, chat, Watch Together chat, sharing preferences, group icons,
+          remembered search filters and preferred download formats. Your browser encrypts them before saving.
+          The first device starts the account copy. Other devices load that copy and send changes you make.
+          Signing out restores the settings you used on this browser before syncing. YouTube account settings
+          stay with YouTube. Uploaded background images and their filenames stay on the device where you chose them.
+        </p>
+        <p>
+          While signed in, your channel groups are also kept on your FKN account, in one file, so every browser signed in to
           that account shows the same groups. Your browser encrypts the file before FKN stores it: FKN sees that the file
           is FTube's, its name, its size and when it changes, but not what is in it. Groups you made before signing
           in are added to it, and the ID of each group you delete stays in it with the time, so your other browsers
@@ -311,10 +319,10 @@ export const PrivacyPage = () => {
           <li>It has no account and no server of its own, and runs no analytics.</li>
           <li>
             Nothing it keeps leaves this browser except in the requests to YouTube that need it, as above, and your
-            encrypted channel groups on your FKN account.
+            encrypted settings and channel groups on your FKN account.
           </li>
           <li>
-            Apart from the relay's sealed answers and your encrypted channel groups above, FKN keeps no copy of anything
+            Apart from the relay's sealed answers and your encrypted settings and channel groups above, FKN keeps no copy of anything
             FTube keeps in this browser.
           </li>
         </ul>

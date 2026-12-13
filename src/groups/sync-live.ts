@@ -3,6 +3,8 @@ import type { GroupSync, GroupSyncOutcome } from './sync'
 import { useEffect, useState } from 'preact/hooks'
 
 import { startPlatform } from '../engine/platform'
+import { applyPreferences, preferences, subscribePreferences } from '../preferences'
+import { createSettingsSync } from '../settings-sync'
 import { groupStore } from './store'
 import { FKN_BOUND_MS, groupSync, within } from './sync'
 
@@ -33,6 +35,7 @@ export type GroupSyncState = 'loading' | 'unavailable' | 'signed-out' | 'locked'
 
 export type GroupSyncStatus = {
   state: GroupSyncState
+  settingsState?: GroupSyncState
   syncing: boolean
   lib?: FknLib
 }
@@ -108,6 +111,21 @@ export const startGroupSync = (): Promise<GroupSync> => started ??= fknLib().the
     setStatus({ state: STATE_BY_OUTCOME[outcome] })
   }
 
+  // Reuse the account notification and refresh schedule, but let each file
+  // sync independently. A settings failure must never block channel groups.
+  let settings: ReturnType<typeof createSettingsSync> | undefined
+  try {
+    settings = createSettingsSync({
+      fs, storage: localStorage, read: preferences, apply: applyPreferences,
+      onStatus: outcome => setStatus({ settingsState: STATE_BY_OUTCOME[outcome] }),
+      lock: work => navigator.locks.request('yt-client:settings', work),
+    })
+    subscribePreferences(settings.edited)
+  } catch {
+    // Local storage may be unavailable in a restricted or private window.
+    setStatus({ settingsState: 'unavailable' })
+  }
+
   const sync = groupSync({
     store: groupStore,
     cloud: {
@@ -122,7 +140,10 @@ export const startGroupSync = (): Promise<GroupSync> => started ??= fknLib().the
       ),
       write: (path, text) => fs.promises.writeFile(path, text),
     },
-    onAccountChange: account.onChange,
+    onAccountChange: listener => account.onChange(change => {
+      listener(change)
+      settings?.accountChanged(change?.switched !== false)
+    }),
     lock: work => navigator.locks.request('yt-client:groups', work),
     onStatus,
   })
@@ -130,7 +151,7 @@ export const startGroupSync = (): Promise<GroupSync> => started ??= fknLib().the
   const check = () => {
     inFlight += 1
     setStatus({ syncing: true })
-    return sync.check().finally(() => {
+    return Promise.all([sync.check(), settings?.check()]).then(() => {}).finally(() => {
       inFlight -= 1
       if (inFlight === 0) setStatus({ syncing: false })
     })

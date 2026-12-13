@@ -1,5 +1,7 @@
 import type { DownloadFormatOption } from '../frame/protocol'
 
+import { preferenceEdited } from '../preference-edits'
+
 export const DOWNLOAD_PREFS_STORAGE_KEY = 'yt-client:download-prefs'
 
 export type DownloadFormatPreference = {
@@ -37,24 +39,31 @@ export const readDownloadFormatPreference = (): DownloadFormatPreference => {
   const raw = safeReadStorage()
   if (!raw) return {}
   try {
-    const parsed = JSON.parse(raw) as unknown
-    if (!parsed || typeof parsed !== 'object') return {}
-    const obj = parsed as Record<string, unknown>
-    const out: DownloadFormatPreference = {}
-    if (typeof obj.maxHeight === 'number' && Number.isFinite(obj.maxHeight) && obj.maxHeight > 0) {
-      out.maxHeight = Math.round(obj.maxHeight)
-    }
-    if (typeof obj.preferCompatibleVideo === 'boolean') {
-      out.preferCompatibleVideo = obj.preferCompatibleVideo
-    }
-    if (obj.audioContainer === 'm4a' || obj.audioContainer === 'webm') {
-      out.audioContainer = obj.audioContainer
-    }
-    return out
+    return coerceDownloadFormatPreference(JSON.parse(raw))
   } catch {
     return {}
   }
 }
+
+const coerceDownloadFormatPreference = (parsed: unknown): DownloadFormatPreference => {
+  if (!parsed || typeof parsed !== 'object') return {}
+  const obj = parsed as Record<string, unknown>
+  const out: DownloadFormatPreference = {}
+  if (typeof obj.maxHeight === 'number' && Number.isFinite(obj.maxHeight) && obj.maxHeight > 0) {
+    out.maxHeight = Math.round(obj.maxHeight)
+  }
+  if (typeof obj.preferCompatibleVideo === 'boolean') {
+    out.preferCompatibleVideo = obj.preferCompatibleVideo
+  }
+  if (obj.audioContainer === 'm4a' || obj.audioContainer === 'webm') {
+    out.audioContainer = obj.audioContainer
+  }
+  return out
+}
+
+/** Replace the saved defaults, including clearing fields absent from the account. */
+export const restoreDownloadFormatPreference = (value: unknown) =>
+  safeWriteStorage(JSON.stringify(coerceDownloadFormatPreference(value)))
 
 export const writeDownloadFormatPreference = (patch: DownloadFormatPreference): DownloadFormatPreference => {
   const current = readDownloadFormatPreference()
@@ -66,6 +75,7 @@ export const writeDownloadFormatPreference = (patch: DownloadFormatPreference): 
     delete next.maxHeight
   }
   safeWriteStorage(JSON.stringify(next))
+  preferenceEdited()
   return next
 }
 

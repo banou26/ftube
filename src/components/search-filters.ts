@@ -1,5 +1,6 @@
 import type { SearchDuration, SearchFeature, SearchFilters, SearchSort, SearchType, SearchUploadDate } from '../generated/graphql'
 
+import { preferenceEdited } from '../preference-edits'
 import { base64Bytes, protoField } from '../sources/youtube/protobuf'
 
 export type FilterOption<Value extends string = string> = {
@@ -216,6 +217,7 @@ export const writeSavedSearchFilters = (input: URLSearchParams | SavedSearchFilt
   } catch {
     // Ignore storage quota or sandbox restrictions.
   }
+  preferenceEdited()
   return next
 }
 
@@ -225,6 +227,7 @@ export const clearSavedSearchFilters = (): void => {
   } catch {
     // Ignore storage access errors.
   }
+  preferenceEdited()
 }
 
 export const applySavedSearchFilters = (
