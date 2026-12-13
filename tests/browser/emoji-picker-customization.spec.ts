@@ -132,6 +132,7 @@ test('propagates emoji picker customization settings into EmojiButton and suppor
   }).toPass({ timeout: 120_000 })
 
   const customAppearance = page.locator('#custom-appearance')
+  await customAppearance.locator('[data-setting-target="seek-bar-handle"] > summary').click()
   await customAppearance.getByRole('tab', { name: 'Emoji', exact: true }).click()
   const seekEmojiGroup = customAppearance.getByRole('group', { name: 'Seek handle emojis', exact: true })
   await expect(seekEmojiGroup.getByRole('searchbox', { name: 'Search emoji', exact: true })).toBeVisible()

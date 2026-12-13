@@ -20,7 +20,7 @@ test('the More menu offers Sign in to FKN once FKN answered, and groups work sig
   const main = page.locator('main')
   await expect(main.getByText('No groups yet')).toBeVisible({ timeout: 30_000 })
 
-  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
   await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: /FKN/ })).toHaveCount(0)
 
