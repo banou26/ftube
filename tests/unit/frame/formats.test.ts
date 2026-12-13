@@ -296,4 +296,16 @@ describe('pickInitialVideoFormat', () => {
     expect(pickInitialVideoFormat(withHighFps, { maxHeight: 720 })?.key).toBe('302:')
     expect(pickInitialVideoFormat(withHighFps, { maxHeight: 720, pinnedHeight: 720 })?.key).toBe('298:')
   })
+
+  it('matches pinnedHeight and maxHeight against canonical tiers for non-16:9 formats', () => {
+    const ultrawide = [
+      { key: '313:', mimeType: 'video/webm; codecs="vp9"', bitrate: 18_000_000, width: 3_840, height: 1_920, qualityLabel: '2160p' },
+      { key: '271:', mimeType: 'video/webm; codecs="vp9"', bitrate: 9_000_000, width: 2_560, height: 1_280, qualityLabel: '1440p' },
+      { key: '248:', mimeType: 'video/webm; codecs="vp9"', bitrate: 3_500_000, width: 1_920, height: 960, qualityLabel: '1080p' },
+      { key: '247:', mimeType: 'video/webm; codecs="vp9"', bitrate: 1_600_000, width: 1_280, height: 640, qualityLabel: '720p' },
+    ]
+    expect(pickInitialVideoFormat(ultrawide, { maxHeight: 1_080, pinnedHeight: 2_160 })?.key).toBe('313:')
+    expect(pickInitialVideoFormat(ultrawide, { maxHeight: 720 })?.key).toBe('247:')
+    expect(pickInitialVideoFormat(portrait, { maxHeight: 720, pinnedHeight: 1_080 })?.key).toBe('399:')
+  })
 })

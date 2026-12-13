@@ -1,11 +1,16 @@
 import type { PlaybackFormat } from '../frame/protocol'
 import type { QualityPreference } from '../settings'
 
+import { heightFromQualityLabel, normalizeQualityHeight, qualityTierHeight } from '../frame/quality-tier'
+
+export { heightFromQualityLabel, normalizeQualityHeight, qualityTierHeight }
+
 export type QualityBadge = '8K' | '4K' | '2K' | 'HD' | `${number}p`
 
 /** Video quality menu option derived from available formats for one resolution tier. */
 export type QualityOption = {
   height: number
+  rawHeight?: number
   fps?: number
   hdr?: boolean
 }
@@ -30,12 +35,12 @@ const fpsFromQualityLabel = (label?: string): number | undefined => {
  * stream at each tier (matching `selectQuality` stream selection).
  */
 export const buildQualityOptions = (
-  formats: readonly Pick<PlaybackFormat, 'height' | 'bitrate' | 'fps' | 'hdr' | 'qualityLabel'>[],
+  formats: readonly (Pick<PlaybackFormat, 'height' | 'bitrate' | 'fps' | 'hdr' | 'qualityLabel'> & { width?: number })[],
 ): QualityOption[] => {
-  const bestByHeight = new Map<number, Pick<PlaybackFormat, 'height' | 'bitrate' | 'fps' | 'hdr' | 'qualityLabel'>>()
+  const bestByHeight = new Map<number, Pick<PlaybackFormat, 'height' | 'bitrate' | 'fps' | 'hdr' | 'qualityLabel'> & { width?: number }>()
   for (const format of formats) {
-    const height = format.height
-    if (typeof height !== 'number' || !Number.isFinite(height) || height <= 0) continue
+    const height = qualityTierHeight(format)
+    if (height === undefined) continue
     const prev = bestByHeight.get(height)
     if (!prev || format.bitrate > prev.bitrate) bestByHeight.set(height, format)
   }
@@ -46,22 +51,16 @@ export const buildQualityOptions = (
         ? format.fps
         : fpsFromQualityLabel(format.qualityLabel)
       const hdr = Boolean(format.hdr || /\bHDR\b/i.test(format.qualityLabel ?? ''))
+      const rawHeight = typeof format.height === 'number' && Number.isFinite(format.height) && format.height > 0 && format.height !== height
+        ? Math.round(format.height)
+        : undefined
       return {
         height,
+        ...(rawHeight !== undefined ? { rawHeight } : {}),
         ...(fps ? { fps } : {}),
         ...(hdr ? { hdr } : {}),
       }
     })
-}
-
-/** Normalizes ultrawide/cinemascope (based on width*9/16) and portrait (based on width) frame dimensions to a standard 16:9 tier height. */
-export const normalizeQualityHeight = (height: number | undefined, width?: number): number | undefined => {
-  if (typeof height !== 'number' || !Number.isFinite(height) || height <= 0) return undefined
-  if (typeof width === 'number' && Number.isFinite(width) && width > 0) {
-    if (height > width) return Math.round(width)
-    return Math.round(Math.max(height, (width * 9) / 16))
-  }
-  return Math.round(height)
 }
 
 /** Returns the compact quality badge shown on the player Settings button for the active playing resolution. */
@@ -89,11 +88,25 @@ export const resolveQualityHeight = (heights: readonly number[], requested: numb
   return sorted.find((height) => height <= requested) ?? sorted[sorted.length - 1]
 }
 
+const resolvePlayingTier = (
+  playingHeight: number | undefined,
+  playingWidth: number | undefined,
+  qualityOptions?: readonly QualityOption[],
+): number | undefined => {
+  const normalized = normalizeQualityHeight(playingHeight, playingWidth)
+  if (normalized === undefined) return undefined
+  const matched = qualityOptions?.find(
+    (option) => option.rawHeight === playingHeight && (playingWidth === undefined || Math.abs(option.height - normalized) <= 2),
+  )
+  return matched?.height ?? normalized
+}
+
 /** Resolves the player settings Quality row label and submenu checkmark from preference, available heights, and playing tier metadata. */
 export const resolveQualityDisplay = ({
   preference,
   heights,
   playingHeight,
+  playingWidth,
   qualityOptions,
   playingFps,
   playingHdr,
@@ -101,12 +114,13 @@ export const resolveQualityDisplay = ({
   preference: QualityPreference
   heights: readonly number[]
   playingHeight?: number
+  playingWidth?: number
   qualityOptions?: readonly QualityOption[]
   playingFps?: number
   playingHdr?: boolean
 }): ResolvedQuality => {
   const optionByHeight = qualityOptions ? new Map(qualityOptions.map(option => [option.height, option])) : undefined
-  const actual = typeof playingHeight === 'number' && playingHeight > 0 ? playingHeight : undefined
+  const actual = resolvePlayingTier(playingHeight, playingWidth, qualityOptions)
   const activeOption = actual !== undefined ? optionByHeight?.get(actual) : undefined
   const activeFps = typeof playingFps === 'number' && playingFps > 0 ? playingFps : activeOption?.fps
   const activeHdr = playingHdr ?? activeOption?.hdr
@@ -151,19 +165,21 @@ export const resolveQualityBadgeHeight = ({
   heights,
   playingHeight,
   playingWidth,
+  qualityOptions,
 }: {
   preference: QualityPreference
   heights: readonly number[]
   playingHeight?: number
   playingWidth?: number
+  qualityOptions?: readonly QualityOption[]
 }): number | undefined => {
-  const actual = typeof playingHeight === 'number' && playingHeight > 0 ? playingHeight : undefined
-  if (preference === 'auto') return normalizeQualityHeight(actual, playingWidth)
-  const resolved = resolveQualityDisplay({ preference, heights, playingHeight })
+  const actual = resolvePlayingTier(playingHeight, playingWidth, qualityOptions)
+  if (preference === 'auto') return actual
+  const resolved = resolveQualityDisplay({ preference, heights, playingHeight, playingWidth, qualityOptions })
   if (typeof resolved.selected === 'number') {
-    return resolved.selected === actual ? normalizeQualityHeight(actual, playingWidth) : resolved.selected
+    return resolved.selected === actual ? actual : resolved.selected
   }
-  return normalizeQualityHeight(actual, playingWidth)
+  return actual
 }
 
 /**

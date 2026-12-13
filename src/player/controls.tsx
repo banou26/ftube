@@ -1920,11 +1920,12 @@ export const PlayerControls = (
     preference: quality,
     heights,
     playingHeight,
+    playingWidth,
     qualityOptions,
     playingFps: state.videoFps,
     playingHdr,
   })
-  const badgeHeight = resolveQualityBadgeHeight({ preference: quality, heights, playingHeight, playingWidth })
+  const badgeHeight = resolveQualityBadgeHeight({ preference: quality, heights, playingHeight, playingWidth, qualityOptions })
   const qualityBadge = qualityBadgeLabel(badgeHeight)
   const videoLeft = Math.max(0, state.duration - state.currentTime)
   // youtube.com names a point of a live bar by how far behind the edge it is

@@ -2,6 +2,7 @@ import { MediaSource } from '@banou/ponyfill'
 import { BinaryReader, WireType } from '@bufbuild/protobuf/wire'
 
 import { codecsOf } from './protocol'
+import { qualityTierHeight } from './quality-tier'
 
 export type AdaptiveFormat = {
   has_audio?: boolean
@@ -46,6 +47,7 @@ export type VideoFormatLike = {
   width?: number
   height?: number
   fps?: number
+  qualityLabel?: string
 }
 
 export type VideoSelection = {
@@ -60,7 +62,7 @@ export type VideoSelection = {
  * - `pinnedHeight`: exact manual height when available.
  * - `cover`: smallest format covering an `object-fit: contain` box (`width >= boxW || height >= boxH`) at >= 1:1
  *   physical pixels (used by Shorts so vertical, 4:5 and landscape Shorts never over-fetch 1440p/4K or upscale 360p).
- * - default: largest format whose short side is at most `maxHeight`, preferring the highest fps then lowest bitrate at that tier.
+ * - default: largest format whose canonical tier is at most `maxHeight`, preferring the highest fps then lowest bitrate at that tier.
  */
 export const pickInitialVideoFormat = <Format extends VideoFormatLike>(
   videoFormats: readonly Format[],
@@ -70,10 +72,11 @@ export const pickInitialVideoFormat = <Format extends VideoFormatLike>(
   const supported = videoFormats.filter((format) => format.width && format.height && isSupported(format.mimeType))
   if (supported.length === 0) return undefined
   const shortSide = (format: Format) => Math.min(format.width!, format.height!)
+  const tier = (format: Format) => qualityTierHeight(format) ?? shortSide(format)
   const byFpsDesc = (a: Format, b: Format) => (b.fps ?? 0) - (a.fps ?? 0)
   if (pinnedHeight !== undefined) {
     const exact = supported
-      .filter((format) => format.height === pinnedHeight)
+      .filter((format) => tier(format) === pinnedHeight)
       .sort((a, b) => byFpsDesc(a, b) || b.bitrate - a.bitrate)[0]
     if (exact) return exact
   }
@@ -84,8 +87,8 @@ export const pickInitialVideoFormat = <Format extends VideoFormatLike>(
     return covering ?? [...supported].sort((a, b) => shortSide(b) - shortSide(a) || byFpsDesc(a, b) || a.bitrate - b.bitrate)[0]
   }
   return supported
-    .filter((format) => shortSide(format) <= maxHeight)
-    .sort((a, b) => shortSide(b) - shortSide(a) || byFpsDesc(a, b) || a.bitrate - b.bitrate)[0]
+    .filter((format) => tier(format) <= maxHeight)
+    .sort((a, b) => tier(b) - tier(a) || byFpsDesc(a, b) || a.bitrate - b.bitrate)[0]
     ?? supported[0]
 }
 

@@ -1,3 +1,5 @@
+import { qualityTierHeight } from '../frame/quality-tier'
+
 /** Sustained playback stall duration before a pinned quality steps down. */
 export const PINNED_STALL_MS = 8_000
 /** Sustained seek stall duration before a pinned quality steps down. */
@@ -17,15 +19,15 @@ export const PINNED_FALLBACK_COOLDOWN_MS = 4_000
  * Picks the highest sustainable lower-resolution format below `currentHeight`, preferring the lowest bitrate codec at
  * each height for reliability on constrained links.
  */
-export const pickFallbackFormat = <Format extends { height?: number, bitrate: number }>(
+export const pickFallbackFormat = <Format extends { height?: number, width?: number, qualityLabel?: string, bitrate: number }>(
   videoPool: readonly Format[],
   currentHeight: number,
   measuredBps?: number,
 ): Format | undefined => {
   const bestByHeight = new Map<number, Format>()
   for (const format of videoPool) {
-    const height = format.height
-    if (typeof height !== 'number' || !Number.isFinite(height) || height <= 0 || height >= currentHeight) continue
+    const height = qualityTierHeight(format)
+    if (height === undefined || height >= currentHeight) continue
     const prev = bestByHeight.get(height)
     if (!prev || format.bitrate < prev.bitrate) bestByHeight.set(height, format)
   }
@@ -40,7 +42,7 @@ export const pickFallbackFormat = <Format extends { height?: number, bitrate: nu
 
   let currentBitrate = 0
   for (const format of videoPool) {
-    if (format.height === currentHeight && format.bitrate > currentBitrate) {
+    if (qualityTierHeight(format) === currentHeight && format.bitrate > currentBitrate) {
       currentBitrate = format.bitrate
     }
   }

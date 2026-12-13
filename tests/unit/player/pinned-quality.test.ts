@@ -34,6 +34,18 @@ describe('pickFallbackFormat', () => {
     expect(pickFallbackFormat([{ key: '313:', height: 2_160, bitrate: 0 }, { key: '271:', height: 1_440, bitrate: 0 }], 2_160)?.key).toBe('271:')
     expect(pickFallbackFormat(formats, 360, 200_000)).toBeUndefined()
   })
+
+  it('never picks another format from the same canonical non-16:9 tier as fallback', () => {
+    const ultrawide = [
+      { key: '313:', width: 3_840, height: 1_920, qualityLabel: '2160p', bitrate: 18_000_000 },
+      { key: '401:', width: 3_840, height: 1_920, qualityLabel: '2160p', bitrate: 14_000_000 },
+      { key: '271:', width: 2_560, height: 1_280, qualityLabel: '1440p', bitrate: 9_000_000 },
+      { key: '248:', width: 1_920, height: 960, qualityLabel: '1080p', bitrate: 4_000_000 },
+      { key: '247:', width: 1_280, height: 640, qualityLabel: '720p', bitrate: 1_800_000 },
+    ]
+    expect(pickFallbackFormat(ultrawide, 2_160, 5_000_000)?.key).toBe('247:')
+    expect(pickFallbackFormat(ultrawide, 2_160)?.key).toBe('248:')
+  })
 })
 
 describe('createPinnedQualityGuard', () => {

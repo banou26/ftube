@@ -6,6 +6,7 @@ import shaka from 'shaka-player'
 import { captionLabel } from '../frame/captions'
 import { audioManifestLabel, audioManifestRole, audioRepresentationId, audioTracksOf, pickAudioFormat, trackHasDrc } from '../frame/formats'
 import { codecsOf, SEGMENT_CANCELLED } from '../frame/protocol'
+import { normalizeQualityHeight, qualityTierHeight } from '../frame/quality-tier'
 import { markStartup } from '../perf'
 import { buildQualityOptions, resolveQualityHeight } from './quality'
 import { createPinnedQualityGuard, pickFallbackFormat } from './pinned-quality'
@@ -754,6 +755,16 @@ export const startShakaPlayback = async ({
       bridge.generation += 1
     }
     video.addEventListener('seeking', seeking)
+    const supportedVideo = session.videoFormats.filter((format) => MediaSource.isTypeSupported(format.mimeType))
+    const videoPool = supportedVideo.length > 0 ? supportedVideo : session.videoFormats
+    const abrRestrictionMaxHeight = (() => {
+      if (abrMaxHeight === undefined) return undefined
+      const allowed = videoPool
+        .map((format) => ({ tier: qualityTierHeight(format), height: restrictionHeight(format) }))
+        .filter((entry): entry is { tier: number, height: number } =>
+          entry.tier !== undefined && entry.height !== undefined && entry.tier <= abrMaxHeight)
+      return allowed.length > 0 ? Math.max(...allowed.map((entry) => entry.height)) : abrMaxHeight
+    })()
     // live gets its streaming budget BEFORE load, not after
     const pinnedOpening = preview || pinVideoFormat
     if (session.isLive) {
@@ -781,8 +792,8 @@ export const startShakaPlayback = async ({
     } else {
       activePlayer.configure({
         ...vodAudioOpening(session),
-        ...(abrMaxHeight !== undefined
-          ? { abr: { restrictToElementSize: false, restrictions: { minHeight: 0, maxHeight: abrMaxHeight } } }
+        ...(abrRestrictionMaxHeight !== undefined
+          ? { abr: { restrictToElementSize: false, restrictions: { minHeight: 0, maxHeight: abrRestrictionMaxHeight } } }
           : {}),
       })
     }
@@ -801,16 +812,16 @@ export const startShakaPlayback = async ({
         openingRestricted = false
         if (unlockAbr) video.removeEventListener('loadeddata', unlockAbr)
         activePlayer.configure({
-          abr: abrMaxHeight !== undefined
-            ? { enabled: true, restrictToElementSize: false, restrictions: { minHeight: 0, maxHeight: abrMaxHeight } }
+          abr: abrRestrictionMaxHeight !== undefined
+            ? { enabled: true, restrictToElementSize: false, restrictions: { minHeight: 0, maxHeight: abrRestrictionMaxHeight } }
             : { restrictToElementSize: true, restrictions: { minHeight: 0, maxHeight: Infinity } },
         })
       }
       if (video.readyState >= 2) unlockAbr()
       else video.addEventListener('loadeddata', unlockAbr, { once: true })
-    } else if (!session.isLive && abrMaxHeight !== undefined) {
+    } else if (!session.isLive && abrRestrictionMaxHeight !== undefined) {
       activePlayer.configure({
-        abr: { enabled: true, restrictToElementSize: false, restrictions: { minHeight: 0, maxHeight: abrMaxHeight } },
+        abr: { enabled: true, restrictToElementSize: false, restrictions: { minHeight: 0, maxHeight: abrRestrictionMaxHeight } },
       })
     }
     // no goToLive(): it seeks to the availability end, which is where the NEXT segment will begin, not where the newest one is
@@ -867,8 +878,6 @@ export const startShakaPlayback = async ({
     video.addEventListener('timeupdate', markFirstFrame)
     document.documentElement.dataset.playerEngine = 'shaka'
 
-    const supportedVideo = session.videoFormats.filter((format) => MediaSource.isTypeSupported(format.mimeType))
-    const videoPool = supportedVideo.length > 0 ? supportedVideo : session.videoFormats
     const qualityOptions = buildQualityOptions(videoPool)
     const heights = qualityOptions.map(option => option.height)
     const hdrTrackIds = new Set(
@@ -897,7 +906,7 @@ export const startShakaPlayback = async ({
       }
       if (pinVideoFormat) {
         const openingFormat = videoPool.find((format) => format.key === session.selectedVideoKey)
-        pinnedGuard.arm(openingFormat?.height, Date.now())
+        pinnedGuard.arm(openingFormat ? qualityTierHeight(openingFormat) : undefined, Date.now())
       }
     }
 
@@ -983,7 +992,7 @@ export const startShakaPlayback = async ({
       const format = targetHeight === undefined
         ? undefined
         : videoPool
-            .filter((candidate) => candidate.height === targetHeight)
+            .filter((candidate) => qualityTierHeight(candidate) === targetHeight)
             .sort((a, b) => b.bitrate - a.bitrate)[0]
       if (!format) return Promise.resolve()
       pinnedGuard.arm(targetHeight, Date.now())
@@ -1013,19 +1022,21 @@ export const startShakaPlayback = async ({
           stalled,
           currentTime: video.currentTime,
         })) return
-        const activeVariantHeight = activePlayer.getVariantTracks?.().find((candidate) => candidate.active)?.height ?? 0
+        const activeVariant = activePlayer.getVariantTracks?.().find((candidate) => candidate.active)
+        const activeVariantHeight = normalizeQualityHeight(activeVariant?.height ?? undefined, activeVariant?.width ?? undefined) ?? 0
         const currentHeight = activeVariantHeight > 0
           ? Math.min(pinnedGuard.activeHeight, activeVariantHeight)
           : pinnedGuard.activeHeight
         const fallback = pickFallbackFormat(videoPool, currentHeight, pinnedGuard.measuredBps)
-        if (!fallback?.height) {
+        const fallbackTier = fallback ? qualityTierHeight(fallback) : undefined
+        if (!fallback?.height || fallbackTier === undefined) {
           pinnedGuard.arm(undefined, Date.now())
           return
         }
         steppingDown = true
         const token = ++qualityRequestId
         const stopped = () => destroyed || token !== qualityRequestId
-        pinnedGuard.noteFallback(fallback.height, Date.now())
+        pinnedGuard.noteFallback(fallbackTier, Date.now())
         const targetCap = restrictionHeight(fallback) ?? fallback.height
         const measured = pinnedGuard.measuredBps
         const unlockAbrConfig = {
@@ -1046,7 +1057,7 @@ export const startShakaPlayback = async ({
             preferLowestBitrateVariant: true,
             stopped,
           })
-          if (switched && !stopped()) onQualityFallback?.(targetCap)
+          if (switched && !stopped()) onQualityFallback?.(fallbackTier)
         }).catch(() => {}).finally(() => {
           steppingDown = false
         })

@@ -207,6 +207,29 @@ describe('buildQualityOptions', () => {
       { height: 720, fps: 30 },
     ])
   })
+
+  it('groups non-16:9 ultrawide and portrait streams by canonical YouTube tier', () => {
+    const ultrawide = buildQualityOptions([
+      { width: 3840, height: 1920, bitrate: 18_000_000, qualityLabel: '2160p' },
+      { width: 2560, height: 1280, bitrate: 9_000_000, qualityLabel: '1440p' },
+      { width: 1920, height: 960, bitrate: 4_000_000, qualityLabel: '1080p' },
+      { width: 1280, height: 640, bitrate: 2_000_000, qualityLabel: '720p' },
+      { width: 854, height: 428, bitrate: 900_000, qualityLabel: '480p' },
+      { width: 640, height: 320, bitrate: 500_000, qualityLabel: '360p' },
+      { width: 426, height: 214, bitrate: 250_000, qualityLabel: '240p' },
+      { width: 256, height: 128, bitrate: 120_000, qualityLabel: '144p' },
+    ])
+    expect(ultrawide.map(option => option.height)).toEqual([2160, 1440, 1080, 720, 480, 360, 240, 144])
+    expect(ultrawide[0]).toEqual({ height: 2160, rawHeight: 1920 })
+
+    expect(buildQualityOptions([
+      { width: 3840, height: 1920, bitrate: 18_000_000 },
+      { width: 1080, height: 1920, bitrate: 3_000_000 },
+    ])).toEqual([
+      { height: 2160, rawHeight: 1920 },
+      { height: 1080, rawHeight: 1920 },
+    ])
+  })
 })
 
 describe('resolveQualityDisplay with FPS and HDR metadata', () => {
@@ -242,6 +265,55 @@ describe('resolveQualityDisplay with FPS and HDR metadata', () => {
       detail: '2160p60 HDR',
       activeLabel: '1080p60',
     })
+  })
+
+  it('normalizes non-16:9 playingHeight via playingWidth and qualityOptions', () => {
+    const ultrawideOptions = buildQualityOptions([
+      { width: 3840, height: 1920, bitrate: 18_000_000, qualityLabel: '2160p' },
+      { width: 1920, height: 960, bitrate: 4_000_000, qualityLabel: '1080p' },
+      { width: 426, height: 214, bitrate: 250_000, qualityLabel: '240p' },
+    ])
+    const heights = ultrawideOptions.map(option => option.height)
+
+    expect(resolveQualityDisplay({
+      preference: 'auto',
+      heights,
+      playingHeight: 1920,
+      playingWidth: 3840,
+      qualityOptions: ultrawideOptions,
+    })).toEqual({
+      selected: 'auto',
+      detail: 'Auto (2160p)',
+      activeLabel: '2160p',
+    })
+
+    expect(resolveQualityDisplay({
+      preference: 2160,
+      heights,
+      playingHeight: 1920,
+      playingWidth: 3840,
+      qualityOptions: ultrawideOptions,
+    })).toEqual({
+      selected: 2160,
+      detail: '2160p',
+      activeLabel: '2160p',
+    })
+
+    expect(resolveQualityBadgeHeight({
+      preference: 'auto',
+      heights,
+      playingHeight: 1920,
+      playingWidth: 3840,
+      qualityOptions: ultrawideOptions,
+    })).toBe(2160)
+
+    expect(resolveQualityBadgeHeight({
+      preference: 'auto',
+      heights,
+      playingHeight: 214,
+      playingWidth: 426,
+      qualityOptions: ultrawideOptions,
+    })).toBe(240)
   })
 })
 
