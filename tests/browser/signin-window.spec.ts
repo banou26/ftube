@@ -2,11 +2,10 @@ import type { Page } from '@playwright/test'
 
 import { expect, test } from './test'
 
-// Google's form is read from the window's frame content: FKN's window page holds the site in frames of its own
+// FKN holds the site in frames of its own in both the window and the inline dialog.
 const showsGoogleForm = async (page: Page) => {
   for (const frame of page.frames()) {
-    const text = await frame.evaluate(() => document.body?.innerText ?? '').catch(() => '')
-    if (/Email or phone/.test(text)) return true
+    if (await frame.getByText('Email or phone', { exact: true }).first().isVisible().catch(() => false)) return true
   }
   return false
 }
@@ -14,26 +13,48 @@ const showsGoogleForm = async (page: Page) => {
 const engineReady = (page: Page) => expect.poll(() => page.evaluate(() => document.documentElement.dataset.engine), { timeout: 90_000 }).toBe('ready')
 
 // Google throttles sign-ins, so this is the run's one visit to its form, and nothing is ever typed there
-test("Sign in opens FKN's window, which reaches Google's form from youtube.com's own link", async ({ page }) => {
+test("Sign in opens FKN's window and reaches Google's form from YouTube, including the inline fallback", async ({ page }) => {
   test.setTimeout(240_000)
   await page.goto('/')
   await engineReady(page)
   const opened = page.context().waitForEvent('page')
   await page.locator('header button.sign-in').click()
   const popup = await opened
-  // FKN's card, drawn in the window, asks for the Interaction grant the sign-in flow needs
-  await popup.getByRole('button', { name: /^Allow/ }).first().click({ timeout: 60_000 })
-  await expect.poll(() => showsGoogleForm(popup), { timeout: 120_000 }).toBe(true)
+  // Only this refusal moves the consent card to the broker in the original tab.
+  const refused = popup.locator('[data-refusal="jar-unreachable"]')
+  const allow = popup.getByRole('button', { name: /^Allow/ }).first()
+  await expect(refused.or(allow)).toBeVisible({ timeout: 60_000 })
+  const inline = await refused.isVisible()
+  const dialog = page.getByRole('dialog', { name: 'Sign in to YouTube' })
+  if (inline) {
+    await expect(dialog).toBeVisible()
+    await popup.close()
+    const card = page.frameLocator('iframe[title="FKN"]').getByRole('dialog')
+    await expect(card.getByText('Click and type on these sites')).toBeVisible({ timeout: 15_000 })
+    await card.getByRole('button', { name: /^Allow/ }).click()
+  } else {
+    await allow.click()
+  }
+  await expect.poll(() => showsGoogleForm(inline ? page : popup), { timeout: 120_000 }).toBe(true)
   expect(new URL(page.url()).pathname).toBe('/')
 
-  // the engine is untouched by the window: a search still answers
+  // Check dismissal before waiting on search results, which can outlast the toast.
+  const closed = page.getByText('Sign-in closed before confirmation.')
+  if (inline) {
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await expect(closed).toBeVisible({ timeout: 15_000 })
+  }
+
+  // The modal covers the search box. A separate window stays open during search.
   await page.locator('header input').fill('blender')
   await page.keyboard.press('Enter')
   await expect.poll(() => page.locator('a[href^="/watch"]').count(), { timeout: 30_000 }).toBeGreaterThanOrEqual(5)
 
   // a window closed before Google finished is no sign-in: the page stays as it was, signed out
-  await popup.close()
-  await page.waitForTimeout(3_000)
+  if (!inline) {
+    await popup.close()
+    await expect(closed).toBeVisible({ timeout: 15_000 })
+  }
   expect(new URL(page.url()).pathname).toBe('/results')
   expect(await page.evaluate(() => localStorage.getItem('yt-client:signed-in'))).toBeNull()
   await expect(page.locator('header button.sign-in')).toBeVisible()
