@@ -1,12 +1,15 @@
+import type { SearchVideoFragment } from '../../../src/generated/graphql'
+
 import { render } from 'preact'
 import { Client, fetchExchange, Provider } from 'urql'
 
 import { createCache } from '../../../src/graphql'
 import SearchPage from '../../../src/routes/search'
 
-const channel = (id: string, name: string) => ({ __typename: 'Channel', id, name, avatar: null, isVerified: true, isVerifiedArtist: null })
+const channel = (id: string, name: string) => ({ __typename: 'Channel' as const, id, name, avatar: null, isVerified: true, isVerifiedArtist: null })
 
-const video = (id: string, title: string) => ({
+// Graphcache distinguishes an absent field from a nullable field returned as null.
+const video = (id: string, title: string): Required<SearchVideoFragment> => ({
   __typename: 'Video',
   id,
   title,
