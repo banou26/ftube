@@ -164,6 +164,50 @@ describe('starting the in-process local engine', () => {
     handle.close()
   })
 
+  it.each(['current', 'replaced'] as const)('applies a delayed account result to its own engine only (%s)', async (owner) => {
+    const stored = installHost({ [SIGNED_IN_KEY]: '1' })
+    const agent = await import('../../../src/frame/agent')
+    const { accountsListAnswer } = await import('../fixtures/accounts-list')
+    let finish!: () => void
+    const pending = new Promise<void>(resolve => { finish = resolve })
+    const reply = vi.spyOn(agent, 'pageFetch').mockImplementation(async () => {
+      await pending
+      const body = JSON.stringify(accountsListAnswer([], { loggedOut: true }))
+      return { status: 200, statusText: 'OK', headers: [], body: new TextEncoder().encode(body).buffer }
+    })
+    const { startLocalEngine } = await import('../../../__yt_engine__/local')
+    const { realm } = await import('../../../src/frame/realm')
+    const boot = async () => {
+      const { host, answerCookie } = fakeAgentHost(stored[SIGNED_IN_KEY] === '1')
+      answerCookie(() => ({ result: 'PREF=f6=40000000; SAPISID=abc/def' }))
+      return startLocalEngine({ platform: fakePlatform(), agentHost: host, direct: false })
+    }
+    let current = await boot()
+    try {
+      expect(current.signedIn).toBe(true)
+      const lookup = realm.fetch('https://www.youtube.com/youtubei/v1/account/accounts_list', { method: 'POST', body: '{}' })
+      await vi.waitFor(() => expect(reply).toHaveBeenCalledOnce())
+      if (owner === 'replaced') {
+        current.close()
+        current = await boot()
+      }
+      finish()
+      await lookup
+      // The startup snapshot stays true. Only the active engine may clear the
+      // account indication for this page and determine how the next page starts.
+      expect(current.signedIn).toBe(true)
+      expect(realm.signedOut).toBe(owner === 'current')
+      expect(stored[SIGNED_IN_KEY]).toBe(owner === 'current' ? undefined : '1')
+      current.close()
+      current = await boot()
+      expect(current.signedIn).toBe(owner === 'replaced')
+    } finally {
+      finish()
+      current.close()
+      reply.mockRestore()
+    }
+  })
+
   it('prevents a superseded startLocalEngine generation from mutating globals or tearing down live state', async () => {
     const stored = installHost({ [SIGNED_IN_KEY]: '1' })
     const cookieQueue: string[] = []

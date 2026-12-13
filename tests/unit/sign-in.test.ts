@@ -468,6 +468,26 @@ describe('the sign-in window', () => {
     }
   })
 
+  it('offers a new sign-in only on request when the account check already cleared the return', async () => {
+    const { reload, stored } = install(fakeLogin())
+    const values = new Map([['ftube:check-sign-in', '1']])
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key: string) => values.get(key) ?? null,
+      removeItem: (key: string) => values.delete(key),
+    })
+    const { checkSignInReturn } = await import('../../src/sign-in')
+    checkSignInReturn(false)
+    checkSignInReturn(false)
+    expect(values.size).toBe(0)
+    expect(showToast).toHaveBeenCalledOnce()
+    expect(lib.attachFrame).not.toHaveBeenCalled()
+    expect(showToast.mock.calls[0]![1].label).toBe('Sign in')
+    showToast.mock.calls[0]![1].onAction()
+    expect(lib.attachFrame).toHaveBeenCalledOnce()
+    expect(reload).not.toHaveBeenCalled()
+    expect(stored[SIGNED_IN_KEY]).toBeUndefined()
+  })
+
   it('does nothing more when the person closes the window', async () => {
     const login = fakeLogin()
     const { reload, stored } = install(login)

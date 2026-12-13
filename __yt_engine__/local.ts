@@ -204,6 +204,8 @@ export const startLocalEngine = async ({
   }
 
   const onSessionSignedOut = () => {
+    // A lookup started before reset can finish after another engine took over.
+    if (!isActive()) return
     realm.signedOut = true
     clearSignedIn()
   }
