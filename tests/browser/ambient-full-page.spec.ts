@@ -1,7 +1,6 @@
 import type { Page } from '@playwright/test'
 import type { AmbientArea } from '../../src/player/ambient-options'
 
-import { holdEnginePlayback } from './mock-engine'
 import { expect, hideFknNotice, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/ambient-full-page-harness.tsx'
@@ -43,7 +42,11 @@ const mountShortsFullPage = async (
   await page.route('https://fkn.app/**', route => route.abort())
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
-  await holdEnginePlayback(page)
+  // Shaka attaches before openPlayback resolves and can replace the test stream.
+  await page.route('**/__yt_engine__/local.ts*', route => route.fulfill({
+    contentType: 'text/javascript',
+    body: 'export const startLocalEngine = () => new Promise(() => {})',
+  }))
   await page.emulateMedia({ colorScheme: options.theme ?? 'dark' })
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/privacy')
@@ -113,13 +116,23 @@ for (const scenario of [
     await expect(glow).toHaveAttribute('data-active', 'true')
     await expect(glow).toHaveAttribute('data-ambient-area', 'full-page')
 
-    // Paint uniform green onto the Shorts ambient glow canvas and wait for reveal.
-    await glow.locator('canvas').evaluate((el) => {
-      const canvas = el as HTMLCanvasElement
-      const ctx = canvas.getContext('2d')!
+    // Feed the sampler a frame. Painting its output directly races the effect that clears a new video.
+    const video = slide.locator('video')
+    await video.evaluate(async (el: HTMLVideoElement) => {
+      const source = document.createElement('canvas')
+      source.width = 90
+      source.height = 160
+      el.muted = true
+      el.srcObject = source.captureStream()
+      const ctx = source.getContext('2d')!
       ctx.fillStyle = '#00ff00'
-      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      ctx.fillRect(0, 0, source.width, source.height)
+      await el.play()
     })
+    await expect.poll(() => glow.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
+      const ctx = canvas.getContext('2d')!
+      return ctx.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data[1]
+    })).toBeGreaterThan(200)
     await expect.poll(
       () => glow.evaluate(el => Number(getComputedStyle(el).opacity)),
       { timeout: 5_000 },
@@ -176,6 +189,9 @@ for (const scenario of [
       settingsMod.updateSettings({ ambientArea: 'full-page', ambientMode: false })
     }, SETTINGS_MOD)
     await expect(guide).toHaveCSS('background-color', scenario.solidBg)
+    await video.evaluate((el: HTMLVideoElement) => {
+      if (el.srcObject instanceof MediaStream) el.srcObject.getTracks().forEach(track => track.stop())
+    })
   })
 }
 
