@@ -22,6 +22,7 @@ import { parseCaptionTracks, parseTranslationLanguages } from './captions'
 import { egressFetch } from './egress'
 import { parseEndScreen } from './end-screen'
 import { manifestFormats, pickAudioFormat, pickInitialVideoFormat, playableFormats } from './formats'
+import { buildPostLiveVodManifest } from './live-manifest'
 import { COLD_START_MAX_MS, PLAYBACK_REFUSED } from './protocol'
 import { readRefusal } from './refusal'
 import { parseStoryboards } from './storyboard'
@@ -34,6 +35,7 @@ export { CATALOG_CONTEXT_KEY, GVS_ORIGIN_KEY }
 type YoutubeFormat = {
   itag: number
   target_duration_sec?: number
+  approx_duration_ms?: number | string
   width?: number
   height?: number
   bitrate: number
@@ -1078,12 +1080,12 @@ const isHdrFormat = (format: YoutubeFormat) =>
   /\bHDR\b/i.test(format.quality_label ?? '')
   || /SMPTEST2084|ARIB_STD_B67/i.test(format.color_info?.transfer_characteristics ?? '')
 
-/* `init_range` is required for VOD and absent for live. It still gates VOD on purpose: letting range-less
-   formats through there admits ones the VOD manifest cannot describe and playback stops before the first
-   frame. Requiring it unconditionally is what dropped every live format before a session could be built. */
-const playbackFormat = (format: YoutubeFormat, isLive: boolean): PlaybackFormat | undefined => {
+/* `init_range` is required for VOD and absent for live or post-live DVR VOD. It still gates regular VOD
+   on purpose: letting range-less formats through alongside ranged ones admits entries the SegmentBase VOD
+   manifest cannot describe and playback stops before the first frame. */
+const playbackFormat = (format: YoutubeFormat, allowRangeless: boolean): PlaybackFormat | undefined => {
   if (!format.mime_type) return undefined
-  if (!isLive && !format.init_range) return undefined
+  if (!allowRangeless && !format.init_range) return undefined
   const sabr = buildSabrFormat(format as never)
   const key = FormatKeyUtils.fromFormat(sabr)
   if (!key) return undefined
@@ -1321,11 +1323,22 @@ export const getSabrSource = async (
   const streaming = info.streaming_data
   /* `is_live` rather than `is_live_content`, which stays true for the VOD a finished stream leaves behind. */
   const isLive = info.basic_info?.is_live === true
+  const isPostLiveDvr = (info.page[0] as { video_details?: { is_post_live_dvr?: boolean } })?.video_details?.is_post_live_dvr === true
+    || (raw as { videoDetails?: { isPostLiveDvr?: boolean } }).videoDetails?.isPostLiveDvr === true
   if (!streaming?.server_abr_streaming_url) throw new Error('youtube: SABR URL is missing')
   const rawFormats = playableFormats(streaming.adaptive_formats ?? [], { singleTrack: isLive }) as unknown as YoutubeFormat[]
+  const hasInitRange = rawFormats.some((format) => Boolean(format.init_range))
+  const isSequenceVod = !isLive && (isPostLiveDvr || !hasInitRange)
   const playbackFormats = rawFormats
-    .map((format) => playbackFormat(format, isLive))
+    .map((format) => playbackFormat(format, isLive || isSequenceVod))
     .filter((format) => format !== undefined)
+  if (playbackFormats.length === 0) throw new Error('youtube: no playable formats')
+  const approxDurationMs = rawFormats.reduce((max, format) => {
+    const value = Number(format.approx_duration_ms ?? 0)
+    return Number.isFinite(value) && value > max ? value : max
+  }, 0)
+  const rawDurationMs = Number(info.basic_info?.duration ?? 0) * 1_000
+  const durationMs = Number.isFinite(rawDurationMs) && rawDurationMs > 0 ? rawDurationMs : approxDurationMs
   // The manifest must advertise EXACTLY the formats the SABR session can serve, so it is filtered by format KEY rather than by itag: a DRC or dubbed audio track shares itag 251 with the plain one and differs only in xtags.
   // Only the best audio per track goes in the manifest (see manifestFormats); SABR and downloads keep every format.
   let allowedKeys = new Set(manifestFormats(playbackFormats).map((format) => format.key))
@@ -1359,14 +1372,27 @@ export const getSabrSource = async (
   if (!deferRegistration && (!preview || playerParams)) {
     triggerRegistration()
   }
+  const sequenceManifest = () => {
+    const allowed = playbackFormats.filter((format) => allowedKeys.has(format.key))
+    return buildPostLiveVodManifest({
+      videoFormats: allowed.filter((format) => Boolean(format.width && format.height)),
+      audioFormats: allowed.filter((format) => !format.width),
+      durationMs,
+      targetMs: allowed.find((format) => format.targetDurationMs)?.targetDurationMs,
+    })
+  }
   const [manifest, decipheredUrl] = await Promise.all([
-    isLive ? Promise.resolve('') : info.toDash({
-      format_filter: (format: YoutubeFormat) => {
-        const key = FormatKeyUtils.fromFormat(buildSabrFormat(format as never))
-        return !key || !allowedKeys.has(key)
-      },
-      manifest_options: { is_sabr: true, include_thumbnails: false },
-    } as never),
+    isLive
+      ? Promise.resolve('')
+      : isSequenceVod
+        ? Promise.resolve(sequenceManifest())
+        : info.toDash({
+            format_filter: (format: YoutubeFormat) => {
+              const key = FormatKeyUtils.fromFormat(buildSabrFormat(format as never))
+              return !key || !allowedKeys.has(key)
+            },
+            manifest_options: { is_sabr: true, include_thumbnails: false },
+          } as never),
     playerPromise.then((player) => player.decipher(streaming.server_abr_streaming_url)),
   ])
   const url = new URL(decipheredUrl)
@@ -1396,7 +1422,7 @@ export const getSabrSource = async (
   return {
     videoId,
     isLive,
-    durationMs: Number(info.basic_info?.duration ?? 0) * 1_000,
+    durationMs,
     manifest,
     streamingUrl: url.toString(),
     ustreamerConfig,

@@ -1,5 +1,6 @@
 import type { PlaybackFormat } from './protocol'
 
+import { audioManifestLabel, audioManifestRole, audioRepresentationId } from './formats'
 import { codecsOf } from './protocol'
 
 /* segments are addressed by SEQUENCE, not by byte range, and sequence maps onto time on a fixed grid (rFZHOHl-L8A,
@@ -39,28 +40,111 @@ const segmentTemplate = (format: PlaybackFormat, track: 'audio' | 'video', { sta
     + '</SegmentTemplate>'
 }
 
-const representation = (format: PlaybackFormat, track: 'audio' | 'video', timeline: Timeline) => {
+const groupAdaptationSets = (
+  formats: PlaybackFormat[],
+  track: 'audio' | 'video',
+  groupKeyOf: (format: PlaybackFormat) => string,
+  renderGroup: (group: PlaybackFormat[], container: string, index: number) => string,
+) => {
+  const groups = new Map<string, { container: string, formats: PlaybackFormat[] }>()
+  for (const format of formats) {
+    const container = containerOf(format.mimeType)
+    const key = groupKeyOf(format)
+    const existing = groups.get(key)
+    if (existing) existing.formats.push(format)
+    else groups.set(key, { container, formats: [format] })
+  }
+  return [...groups.values()]
+    .map(({ container, formats: group }, index) => renderGroup(group, container, index))
+    .join('')
+}
+
+const representationAttrs = (format: PlaybackFormat, track: 'audio' | 'video', id: string) => {
   const codecs = escapeAttribute(codecsOf(format.mimeType))
   const size = track === 'video' && format.width && format.height
     ? ` width="${format.width}" height="${format.height}"`
     : ''
-  const audio = track === 'audio' ? '<AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="2"/>' : ''
-  return `<Representation id="${escapeAttribute(format.key)}" codecs="${codecs}" bandwidth="${format.bitrate}"${size}>`
-    + `${audio}${segmentTemplate(format, track, timeline)}</Representation>`
+  const fps = track === 'video' && typeof format.fps === 'number' && Number.isFinite(format.fps) && format.fps > 0
+    ? ` frameRate="${format.fps}"`
+    : ''
+  return `id="${escapeAttribute(id)}" codecs="${codecs}" bandwidth="${format.bitrate}"${size}${fps}`
 }
 
+const audioChannelTag = (format: PlaybackFormat, track: 'audio' | 'video') =>
+  track === 'audio'
+    ? `<AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="${format.audioChannels ?? 2}"/>`
+    : ''
+
+const representation = (format: PlaybackFormat, track: 'audio' | 'video', timeline: Timeline) =>
+  `<Representation ${representationAttrs(format, track, format.key)}>`
+  + `${audioChannelTag(format, track)}${segmentTemplate(format, track, timeline)}</Representation>`
+
 // one AdaptationSet PER CONTAINER, not one per track: DASH does not allow mixing containers inside an AdaptationSet
-const adaptationSets = (formats: PlaybackFormat[], track: 'audio' | 'video', timeline: Timeline) => {
-  const groups = new Map<string, PlaybackFormat[]>()
-  for (const format of formats) {
-    const container = containerOf(format.mimeType)
-    groups.set(container, [...(groups.get(container) ?? []), format])
-  }
-  return [...groups].map(([container, group], index) =>
+const adaptationSets = (formats: PlaybackFormat[], track: 'audio' | 'video', timeline: Timeline) =>
+  groupAdaptationSets(formats, track, (format) => containerOf(format.mimeType), (group, container, index) =>
     `<AdaptationSet id="${track}-${index}" contentType="${track}" mimeType="${escapeAttribute(container)}" `
     + 'segmentAlignment="true" startWithSAP="1">'
     + group.map((format) => representation(format, track, timeline)).join('')
-    + '</AdaptationSet>').join('')
+    + '</AdaptationSet>')
+
+export type PostLiveVodManifestInput = {
+  videoFormats: PlaybackFormat[]
+  audioFormats: PlaybackFormat[]
+  durationMs: number
+  targetMs?: number
+}
+
+const vodSegmentTemplate = (format: PlaybackFormat, track: 'audio' | 'video', targetMs: number) => {
+  const uri = escapeAttribute(`sabr://${track}?key=${encodeURIComponent(format.key)}`)
+  return `<SegmentTemplate timescale="1000" duration="${targetMs}" startNumber="0" `
+    + `initialization="${uri}" media="${uri}&amp;seg=$Number$"/>`
+}
+
+/** Static sequence-addressed DASH MPD for post-live DVR VOD streams whose formats lack byte ranges. */
+export const buildPostLiveVodManifest = (
+  { videoFormats, audioFormats, durationMs, targetMs = 5_000 }: PostLiveVodManifestInput,
+) => {
+  const safeTargetMs = Number.isFinite(targetMs) && targetMs > 0 ? Math.round(targetMs) : 5_000
+  const safeDurationMs = Number.isFinite(durationMs) && durationMs > 0 ? durationMs : safeTargetMs
+  const hasAnyDrc = audioFormats.some((format) => Boolean(format.isDrc))
+  const videoSets = groupAdaptationSets(
+    videoFormats,
+    'video',
+    (format) => containerOf(format.mimeType),
+    (group, container, index) =>
+      `<AdaptationSet id="video-${index}" contentType="video" mimeType="${escapeAttribute(container)}" segmentAlignment="true" startWithSAP="1">`
+      + group.map((format) =>
+        `<Representation ${representationAttrs(format, 'video', format.key)}>`
+        + `${vodSegmentTemplate(format, 'video', format.targetDurationMs ?? safeTargetMs)}</Representation>`,
+      ).join('')
+      + '</AdaptationSet>',
+  )
+  const audioSets = groupAdaptationSets(
+    audioFormats,
+    'audio',
+    (format) => `${containerOf(format.mimeType)}|${format.audioTrackId ?? ''}|${Boolean(format.isDrc)}`,
+    (group, container, index) => {
+      const first = group[0]!
+      const lang = first.language ? ` lang="${escapeAttribute(first.language)}"` : ''
+      const role = audioManifestRole(first, hasAnyDrc)
+      const label = audioManifestLabel(first, hasAnyDrc)
+      const roleTag = role ? `<Role schemeIdUri="urn:mpeg:dash:role:2011" value="${escapeAttribute(role)}"/>` : ''
+      const labelTag = label ? `<Label id="${videoFormats.length + index}">${escapeAttribute(label)}</Label>` : ''
+      return `<AdaptationSet id="audio-${index}" contentType="audio" mimeType="${escapeAttribute(container)}"${lang} segmentAlignment="true" startWithSAP="1">`
+        + `${roleTag}${labelTag}`
+        + group.map((format) =>
+          `<Representation ${representationAttrs(format, 'audio', audioRepresentationId(format))}>`
+          + `${audioChannelTag(format, 'audio')}${vodSegmentTemplate(format, 'audio', format.targetDurationMs ?? safeTargetMs)}</Representation>`,
+        ).join('')
+        + '</AdaptationSet>'
+    },
+  )
+  return '<?xml version="1.0" encoding="utf-8"?>'
+    + '<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" '
+    + 'profiles="urn:mpeg:dash:profile:isoff-live:2011" type="static" '
+    + `mediaPresentationDuration="${seconds(safeDurationMs)}" `
+    + `minBufferTime="${seconds(safeTargetMs)}">`
+    + `<Period id="0" start="PT0S">${audioSets}${videoSets}</Period></MPD>`
 }
 
 export type LiveManifestInput = {

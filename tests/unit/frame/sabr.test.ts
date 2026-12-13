@@ -2144,4 +2144,91 @@ describe('cold-start 403 in-place upgrade', () => {
     expect(vi.mocked(egressFetch)).toHaveBeenCalledTimes(3)
     session.close()
   })
+
+  it('deduplicates rangeless post-live DVR init fetches, extracts moov init, and matches drifted segment starts (APP-1439)', async () => {
+    const mp4Box = (tag: string, payloadLen: number, fill = 0) => {
+      const size = 8 + payloadLen
+      const out = new Uint8Array(size).fill(fill)
+      new DataView(out.buffer).setUint32(0, size)
+      for (let i = 0; i < 4; i += 1) out[4 + i] = tag.charCodeAt(i)
+      return out
+    }
+    const videoInit = join([mp4Box('ftyp', 4, 1), mp4Box('moov', 8, 2)])
+    const audioInit = new Uint8Array(20).fill(3)
+    const driftedMedia = join([videoInit, mp4Box('moof', 12, 4)])
+    const mediaPart = (headerId: number, itag: number, startMs: number, bytes: Uint8Array) => join([
+      part(UMPPartId.MEDIA_HEADER, MediaHeader.encode({
+        headerId,
+        itag,
+        isInitSeg: false,
+        startMs: String(startMs),
+        durationMs: '5000',
+        contentLength: String(bytes.byteLength),
+      }).finish()),
+      part(UMPPartId.MEDIA, Uint8Array.of(headerId, ...bytes)),
+      part(UMPPartId.MEDIA_END, [headerId]),
+    ])
+    const initPart = (headerId: number, itag: number, bytes: Uint8Array) => join([
+      part(UMPPartId.MEDIA_HEADER, MediaHeader.encode({
+        headerId,
+        itag,
+        isInitSeg: true,
+        contentLength: String(bytes.byteLength),
+      }).finish()),
+      part(UMPPartId.MEDIA, Uint8Array.of(headerId, ...bytes)),
+      part(UMPPartId.MEDIA_END, [headerId]),
+    ])
+
+    vi.mocked(egressFetch).mockImplementation(async () => new Response(join([
+      initPart(1, 140, audioInit),
+      mediaPart(2, 299, 5_025, driftedMedia),
+    ])))
+
+    const source: SabrSource = {
+      videoId: 'post-live-vod',
+      isLive: false,
+      durationMs: 120_000,
+      manifest: '<MPD/>',
+      streamingUrl: 'https://rr7.googlevideo.com/videoplayback?id=1',
+      ustreamerConfig: 'AA==',
+      formats: [
+        { itag: 299, lastModified: '1', width: 1_920, height: 1_080, mimeType: 'video/mp4; codecs="avc1.64002a"', bitrate: 6_000_000, approxDurationMs: 120_000 },
+        { itag: 140, lastModified: '1', mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 144_000, approxDurationMs: 120_000 },
+      ],
+      playbackFormats: [
+        { key: '299:', itag: 299, mimeType: 'video/mp4; codecs="avc1.64002a"', bitrate: 6_000_000, width: 1_920, height: 1_080, targetDurationMs: 5_000 },
+        { key: '140:', itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 144_000, targetDurationMs: 5_000 },
+      ],
+      storyboards: [],
+      captions: [],
+      translations: [],
+      endScreen: [],
+      clientInfo: { clientName: 1, clientVersion: '2.20261008.00.00' },
+      mint: async () => 'AAAA',
+      recoverMint: vi.fn(async () => {}),
+    }
+
+    const session = createSabrSession(source, 1_080)
+    const [vInit, aInit] = await Promise.all([
+      session.requestSegment({ requestId: 'v-init', sessionId: 's', generation: 0, track: 'video', kind: 'init', formatKey: '299:', startTimeMs: 0, snapshot }),
+      session.requestSegment({ requestId: 'a-init', sessionId: 's', generation: 0, track: 'audio', kind: 'init', formatKey: '140:', startTimeMs: 0, snapshot }),
+    ])
+    expect(vi.mocked(egressFetch)).toHaveBeenCalledTimes(1)
+    expect(new Uint8Array(vInit.end ? new ArrayBuffer(0) : vInit.data)).toEqual(videoInit)
+    expect(new Uint8Array(aInit.end ? new ArrayBuffer(0) : aInit.data)).toEqual(audioInit)
+
+    const vSeg1 = await session.requestSegment({
+      requestId: 'v-seg-1',
+      sessionId: 's',
+      generation: 0,
+      track: 'video',
+      kind: 'media',
+      formatKey: '299:',
+      startTimeMs: 5_000,
+      snapshot,
+    })
+    expect(vi.mocked(egressFetch)).toHaveBeenCalledTimes(1)
+    expect(new Uint8Array(vSeg1.end ? new ArrayBuffer(0) : vSeg1.data)).toEqual(driftedMedia)
+    session.close()
+  })
 })

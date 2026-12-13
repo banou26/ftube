@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { buildLiveManifest, contiguousTail, earlierSegments, liveAnchor, timelineEndMs } from '../../../src/frame/live-manifest'
+import { buildLiveManifest, buildPostLiveVodManifest, contiguousTail, earlierSegments, liveAnchor, timelineEndMs } from '../../../src/frame/live-manifest'
 
 const video = (key: string, mimeType: string, height: number) => ({
   key,
@@ -136,5 +136,30 @@ describe('live manifest', () => {
     const manifest = build({ videoFormats: [video('251:a&b', 'video/mp4; codecs="avc1"', 720)] })
     expect(manifest).toContain('id="251:a&amp;b"')
     expect(manifest).not.toContain('id="251:a&b"')
+  })
+})
+
+describe('post-live DVR static manifest', () => {
+  it('builds a static SegmentTemplate MPD grouped by container and audio track without live sequence n= params', () => {
+    const manifest = buildPostLiveVodManifest({
+      videoFormats: [
+        { ...video('313:', 'video/webm; codecs="vp9"', 2160), fps: 30, targetDurationMs: 5_000 },
+        video('137:', 'video/mp4; codecs="avc1.640028"', 1080),
+      ],
+      audioFormats: [
+        { ...audio('140:en', 'audio/mp4; codecs="mp4a.40.2"'), itag: 140, audioTrackId: 'en', audioTrackName: 'English', isOriginal: true, language: 'en', audioChannels: 2, targetDurationMs: 5_000 },
+        { ...audio('140:en:drc', 'audio/mp4; codecs="mp4a.40.2"'), itag: 140, audioTrackId: 'en', audioTrackName: 'English', isOriginal: true, isDrc: true, language: 'en', audioChannels: 2, targetDurationMs: 5_000 },
+      ],
+      durationMs: 18_396_000,
+      targetMs: 5_000,
+    })
+    expect(manifest).toContain('type="static"')
+    expect(manifest).toContain('mediaPresentationDuration="PT18396.000S"')
+    expect(manifest).toContain('id="313:"')
+    expect(manifest).toContain('frameRate="30"')
+    expect(manifest).toContain('id="140-en"')
+    expect(manifest).toContain('id="140-en-drc"')
+    expect(manifest).toContain('media="sabr://video?key=313%3A&amp;seg=$Number$"')
+    expect(manifest).not.toContain('&amp;n=$Number$')
   })
 })

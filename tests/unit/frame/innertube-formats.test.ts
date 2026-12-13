@@ -169,3 +169,53 @@ it('preserves fps and HDR color metadata on parsed video formats', async () => {
     { itag: 248, fps: 30, hdr: undefined },
   ])
 })
+
+it('parses post-live DVR VOD streams with rangeless targetDurationSec formats without failing decipher (APP-1439)', async () => {
+  const postLiveDvrResponse = {
+    playabilityStatus: { status: 'OK' },
+    videoDetails: {
+      videoId: 'Q6xL2cBzi2M',
+      title: 'Post-live DVR stream',
+      lengthSeconds: '18396',
+      isLiveContent: true,
+      isPostLiveDvr: true,
+    },
+    streamingData: {
+      serverAbrStreamingUrl: 'https://rr7.googlevideo.com/videoplayback?id=postlive',
+      adaptiveFormats: [
+        {
+          itag: 313,
+          mimeType: 'video/webm; codecs="vp9"',
+          bitrate: 12_016_000,
+          width: 3840,
+          height: 2160,
+          fps: 30,
+          qualityLabel: '2160p',
+          targetDurationSec: 5,
+        },
+        {
+          itag: 140,
+          mimeType: 'audio/mp4; codecs="mp4a.40.2"',
+          bitrate: 144_000,
+          audioQuality: 'AUDIO_QUALITY_MEDIUM',
+          audioSampleRate: '44100',
+          audioChannels: 2,
+          targetDurationSec: 5,
+        },
+      ],
+    },
+    playerConfig: { mediaCommonConfig: { mediaUstreamerRequestConfig: { videoPlaybackUstreamerConfig: 'config' } } },
+  }
+  vi.stubGlobal('fetch', async () => new Response(`<script>var ytInitialPlayerResponse = ${JSON.stringify(postLiveDvrResponse)};</script>`))
+  const { getSabrSource } = await import('../../../src/frame/innertube')
+  const source = await getSabrSource('Q6xL2cBzi2M')
+  expect(source.isLive).toBe(false)
+  expect(source.durationMs).toBe(18_396_000)
+  expect(source.playbackFormats.map(format => format.itag)).toEqual([313, 140])
+  expect(source.manifest).toContain('type="static"')
+  expect(source.manifest).toContain('duration="5000"')
+  expect(source.manifest).toContain('seg=$Number$')
+  expect(source.manifest).not.toContain('&amp;n=$Number$')
+  expect(source.manifest).toContain('id="313:"')
+  expect(source.manifest).toContain('id="140"')
+})

@@ -665,6 +665,8 @@ export const createSabrSession = (
     mediaCache.set(cacheKey, cached)
     if (source.isLive) {
       recordLiveSegment(cached, targetDurationMs)
+    }
+    if (source.isLive || !format.initRange) {
       const initKey = initCacheKey(segment.formatKey)
       if (initKey && !bytes(state.cache?.getInitSegment(initKey))?.byteLength) {
         const moov = extractMoovInit(segment.data)
@@ -722,11 +724,19 @@ export const createSabrSession = (
     return { oldest, newest }
   }
 
+  const startToleranceFor = (formatKey: string) => {
+    const format = playbackByKey.get(formatKey)
+    return !source.isLive && format && !format.initRange
+      ? Math.max(START_TIME_TOLERANCE_MS, Math.floor(targetDurationMs / 4))
+      : START_TIME_TOLERANCE_MS
+  }
+
   const findCachedMedia = (track: 'audio' | 'video', formatKey: string, startTimeMs: number) => {
+    const toleranceMs = startToleranceFor(formatKey)
     let closest: CachedMedia | undefined
     for (const segment of mediaCache.values()) {
       if (segment.track !== track || segment.formatKey !== formatKey) continue
-      if (Math.abs(segment.startMs - startTimeMs) > START_TIME_TOLERANCE_MS) continue
+      if (Math.abs(segment.startMs - startTimeMs) > toleranceMs) continue
       if (!closest || Math.abs(segment.startMs - startTimeMs) < Math.abs(closest.startMs - startTimeMs)) {
         closest = segment
       }
@@ -735,14 +745,15 @@ export const createSabrSession = (
   }
 
   const hasCachedNear = (track: 'audio' | 'video', formatKey: string, targetMs: number) => {
+    const toleranceMs = startToleranceFor(formatKey)
     for (const segment of mediaCache.values()) {
       if (segment.track !== track || segment.formatKey !== formatKey) continue
       const durationMs = segment.durationMs ?? 0
       if (durationMs > 0) {
-        if (targetMs >= segment.startMs - START_TIME_TOLERANCE_MS && targetMs < segment.startMs + durationMs - START_TIME_TOLERANCE_MS) {
+        if (targetMs >= segment.startMs - toleranceMs && targetMs < segment.startMs + durationMs - toleranceMs) {
           return true
         }
-      } else if (Math.abs(targetMs - segment.startMs) <= START_TIME_TOLERANCE_MS) {
+      } else if (Math.abs(targetMs - segment.startMs) <= toleranceMs) {
         return true
       }
     }
@@ -1577,7 +1588,7 @@ export const createSabrSession = (
       if (request.kind === 'media' && request.sequenceNumber !== undefined) {
         return awaitLiveSequence(request.sequenceNumber)
       }
-      if (request.kind === 'init' && requestedRange) {
+      if (request.kind === 'init' && (requestedRange || (!source.isLive && format.targetDurationMs !== undefined))) {
         let cached = getCachedSegment()
         if (cached) return cached
         const hasMediaForFormat = () => {
@@ -1615,19 +1626,31 @@ export const createSabrSession = (
         } finally {
           attachedInitProgress?.delete(progress)
         }
-        if (requestedRange.end < blob.byteLength) {
-          return {
-            generation: request.generation,
-            track: request.track,
-            kind: request.kind,
-            formatKey: format.key,
-            mimeType: format.mimeType,
-            elapsedMs: 0,
-            end: false as const,
-            data: blob.slice(requestedRange.start, requestedRange.end + 1).buffer as ArrayBuffer,
-          } satisfies SegmentEnvelope
+        if (requestedRange) {
+          if (requestedRange.end < blob.byteLength) {
+            return {
+              generation: request.generation,
+              track: request.track,
+              kind: request.kind,
+              formatKey: format.key,
+              mimeType: format.mimeType,
+              elapsedMs: 0,
+              end: false as const,
+              data: blob.slice(requestedRange.start, requestedRange.end + 1).buffer as ArrayBuffer,
+            } satisfies SegmentEnvelope
+          }
+          return fetchSegment()
         }
-        return fetchSegment()
+        return {
+          generation: request.generation,
+          track: request.track,
+          kind: request.kind,
+          formatKey: format.key,
+          mimeType: format.mimeType,
+          elapsedMs: 0,
+          end: false as const,
+          data: Uint8Array.from(blob).buffer as ArrayBuffer,
+        } satisfies SegmentEnvelope
       }
       return fetchSegment()
     })
