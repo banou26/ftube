@@ -13,7 +13,7 @@ test('centres the search box, clears it, and opens the header menu', async ({ pa
 
   await expect(page.getByRole('button', { name: 'Search with your voice' })).toHaveCount(0)
 
-  const input = page.getByRole('combobox', { name: 'Search' })
+  const input = page.getByRole('combobox', { name: 'Search', exact: true })
   const clear = page.getByRole('button', { name: 'Clear search query' })
   await expect(clear).toBeHidden()
   await input.fill('lofi')
