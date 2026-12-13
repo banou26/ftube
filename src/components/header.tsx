@@ -31,7 +31,7 @@ import {
 } from '../easter-egg/header-bridge'
 import { useSession } from '../session'
 import { getSettings, useSetting } from '../settings'
-import { signIn } from '../sign-in'
+import { checkSignInReturn, signIn } from '../sign-in'
 
 const SEARCH_SUGGESTIONS_QUERY = gql(`
   query SearchSuggestions($query: String!) {
@@ -626,6 +626,9 @@ const style = css`
 // bell's and the avatar's places, so a signed-in header never rearranges and a signed-out one never shows a bell
 const HeaderAccount = () => {
   const session = useSession()
+  useEffect(() => {
+    if (session.ready) checkSignInReturn(session.signedIn)
+  }, [session.ready, session.signedIn])
   if (!session.ready) {
     return (
       <>

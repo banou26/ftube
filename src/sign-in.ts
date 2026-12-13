@@ -5,7 +5,7 @@ import type { AuthSource } from './engine/signed-in'
 import { createSessionSync, openAuthWindow, signOutFromCloud } from '@banou/fkn-3p-auth'
 import { youtubeAuthAdapter } from '@banou/fkn-3p-auth/google'
 
-import { showToast } from './components/ui/toast'
+import { dismissToast, showToast } from './components/ui/toast'
 import { INTERFACE_LANGUAGE } from './engine/accept-language'
 import { accountsListReportsSignOut } from './engine/account-status'
 import { mountHiddenFrame, stopAgentHost } from './engine/agent-host'
@@ -122,15 +122,52 @@ const writePendingAddedAccounts = (knownAuthUsers: string[]) => {
   } catch {}
 }
 
+const SIGN_IN_RETURN = 'ftube:check-sign-in'
+let returning = false
+try {
+  returning = sessionStorage.getItem(SIGN_IN_RETURN) === '1'
+  sessionStorage.removeItem(SIGN_IN_RETURN)
+} catch {}
+
+/** Called once the header has a session answer. Only the tab that completed sign-in
+ * can offer a recheck, and closing a window alone never establishes a session. */
+export const checkSignInReturn = (signedIn: boolean) => {
+  if (!returning) return
+  returning = false
+  if (!signedIn) {
+    showToast('FTube could not confirm your sign-in.', {
+      label: 'Check again', onAction: () => location.reload(),
+    }, { durationMs: 15_000 })
+  }
+}
+
 const finishSignIn = async (source: AuthSource = 'cloud') => {
   if (finishing) return
   finishing = true
   clearPendingAddedAccounts()
   markSignedIn(source)
   clearUndo()
+  // The old engine can still be awaiting a retry when the popup confirms.
+  // A slow completion and a press on Reload must cause just one navigation.
+  let landed = false
+  const finish = () => {
+    if (landed) return
+    landed = true
+    if (source === 'cloud') {
+      try { sessionStorage.setItem(SIGN_IN_RETURN, '1') } catch {}
+    }
+    landSignedIn()
+  }
+  let notice: number | undefined
+  const timer = source === 'cloud' ? setTimeout(() => {
+    notice = showToast('Sign-in is taking longer than expected.', { label: 'Reload', onAction: finish }, { durationMs: Infinity })
+  }, 5_000) : undefined
   await startEngine().then((engine) => engine.resetIdentity()).catch(() => {})
+  clearTimeout(timer)
+  if (notice !== undefined) dismissToast(notice)
+  if (landed) return
   sessionSync.post(SIGNED_IN)
-  landSignedIn()
+  finish()
 }
 
 const finishAddAccount = async (knownAuthUsers: string[]) => {
@@ -566,6 +603,8 @@ const startCloudSignIn = (options?: { fallbackMessage?: string }) => {
         showToast('Sign-in could not open.', { label: 'Try again', onAction: retryCloud })
       } else if (outcome === 'authed') {
         void finishSignIn('cloud')
+      } else if (outcome === 'closed' && !finishing) {
+        showToast('Sign-in closed before confirmation.', { label: 'Try again', onAction: retryCloud })
       }
     },
     (error: unknown) => {

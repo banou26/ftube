@@ -385,6 +385,89 @@ describe('the sign-in window', () => {
     expect(reload).not.toHaveBeenCalled()
   })
 
+  it('explains a close without confirmation and retries only on a new press', async () => {
+    const login = fakeLogin()
+    const { reload, stored } = install(login, fakeLogin())
+    const { signIn } = await import('../../src/sign-in')
+    signIn()
+    await poll(2)
+    login.end()
+    await poll()
+    expect(reload).not.toHaveBeenCalled()
+    expect(stored[SIGNED_IN_KEY]).toBeUndefined()
+    expect(lib.attachFrame).toHaveBeenCalledTimes(1)
+    expect(showToast).toHaveBeenCalledWith('Sign-in closed before confirmation.', {
+      label: 'Try again', onAction: expect.any(Function),
+    })
+    showToast.mock.calls[0]![1].onAction()
+    await poll()
+    expect(lib.attachFrame).toHaveBeenCalledTimes(2)
+  })
+
+  it('offers a reload when the old engine stalls after the popup confirms', async () => {
+    const login = fakeLogin()
+    const { reload } = install(login)
+    const otherTab = new FakeBroadcastChannel('yt-client-signed-in')
+    const notified = vi.fn()
+    otherTab.addEventListener('message', notified)
+    let done!: () => void
+    resetIdentity.mockImplementationOnce(() => new Promise<void>(resolve => { done = resolve }))
+    const { signIn } = await import('../../src/sign-in')
+    signIn()
+    await poll(2)
+    login.page.link = false
+    login.page.avatar = true
+    await poll(2)
+    expect(login.close).toHaveBeenCalledOnce()
+    expect(showToast).not.toHaveBeenCalled()
+    await poll(6)
+    expect(reload).not.toHaveBeenCalled()
+    expect(showToast).toHaveBeenCalledWith('Sign-in is taking longer than expected.', {
+      label: 'Reload', onAction: expect.any(Function),
+    }, { durationMs: Infinity })
+    showToast.mock.calls[0]![1].onAction()
+    expect(reload).toHaveBeenCalledOnce()
+    done()
+    await poll()
+    expect(notified).not.toHaveBeenCalled()
+    expect(reload).toHaveBeenCalledOnce()
+    expect(lib.attachFrame).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([false, true])('checks the first answer after a confirmed sign-in once (signed in: %s)', async (signedIn) => {
+    const login = fakeLogin()
+    const { reload } = install(login)
+    const values = new Map<string, string>()
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    })
+    const { signIn } = await import('../../src/sign-in')
+    signIn()
+    await poll(2)
+    login.page.link = false
+    login.page.avatar = true
+    await poll(2)
+    expect(reload).toHaveBeenCalledOnce()
+    vi.resetModules()
+    const { checkSignInReturn } = await import('../../src/sign-in')
+    checkSignInReturn(signedIn)
+    checkSignInReturn(false)
+    expect(values.size).toBe(0)
+    if (signedIn) {
+      expect(showToast).not.toHaveBeenCalled()
+    } else {
+      expect(showToast).toHaveBeenCalledOnce()
+      expect(showToast).toHaveBeenCalledWith('FTube could not confirm your sign-in.', {
+        label: 'Check again', onAction: expect.any(Function),
+      }, { durationMs: 15_000 })
+      showToast.mock.calls[0]![1].onAction()
+      expect(reload).toHaveBeenCalledTimes(2)
+      expect(lib.attachFrame).toHaveBeenCalledTimes(1)
+    }
+  })
+
   it('does nothing more when the person closes the window', async () => {
     const login = fakeLogin()
     const { reload, stored } = install(login)
