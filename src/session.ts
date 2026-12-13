@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'preact/hooks'
+import { useCallback, useEffect, useMemo, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 
 import { gql } from './generated'
@@ -70,6 +70,8 @@ export type SessionState = {
   handle?: string
   accounts: SessionAccount[]
   ready: boolean
+  retry?: () => void
+  networkError: boolean
 }
 
 const useEngineReady = () => {
@@ -91,21 +93,17 @@ const useEngineReady = () => {
   return ready
 }
 
-// `ready` must cover the whole probe, not just the engine gate, or a caller shows "sign in" to a signed-in user for one round trip
 /**
- * Shared identity for every view that branches on being signed in.
- *
- * `ready` covers the whole probe, not just the engine gate: a caller that
- * renders a signed-out state the moment the engine comes up would show "sign
- * in" to a signed-in user for one full round trip. Every caller selects the
- * same fields off `Query.session`, so the normalized cache answers all of them
- * from whichever fetch lands first.
+ * Every view shares one account query. Only an explicit account answer is ready.
+ * On a failed read the header can refresh the query for all consumers.
  */
 export const useSession = (): SessionState => {
   const engineReady = useEngineReady()
-  const [{ data, error }] = useQuery({ query: SESSION_QUERY, pause: !engineReady })
+  const [{ data, error, fetching }, reexecute] = useQuery({ query: SESSION_QUERY, pause: !engineReady })
+  const refresh = useCallback(() => reexecute({ requestPolicy: 'network-only' }), [reexecute])
   const session = data?.session
-  const ready = engineReady && (data !== undefined || error !== undefined)
+  const ready = engineReady && typeof session?.signedIn === 'boolean'
+  const failed = engineReady && !ready && !fetching && (error !== undefined || data !== undefined)
   const signedIn = session?.signedIn ?? false
   const accounts = useMemo<SessionAccount[]>(() => (session?.accounts ?? []).map((account) => ({
     authUser: account.authUser ?? undefined,
@@ -129,5 +127,7 @@ export const useSession = (): SessionState => {
     handle: session?.handle ?? undefined,
     accounts,
     ready,
+    retry: failed ? refresh : undefined,
+    networkError: failed && !!error?.networkError && !error.graphQLErrors.length,
   }
 }

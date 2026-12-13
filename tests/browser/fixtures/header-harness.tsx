@@ -5,6 +5,7 @@ import { Client, fetchExchange, Provider } from 'urql'
 import { Router } from 'wouter'
 import { memoryLocation } from 'wouter/memory-location'
 
+import { createCache } from '../../../src/graphql'
 import { Header } from '../../../src/components/header'
 import { Dialog } from '../../../src/components/ui/dialog'
 import { MenuItem, Popup } from '../../../src/components/ui/popup'
@@ -55,8 +56,8 @@ const createActivePartyStore = (): PartyStore => ({
 const answer = (operationName: string, session: HarnessSession) => {
   if (operationName === 'Session') {
     return session === 'signed-out'
-      ? { session: { signedIn: false, name: null, avatar: null, handle: null, accounts: [] } }
-      : { session: { signedIn: true, name: 'Viewer', avatar: null, handle: null, accounts: [] } }
+      ? { session: { __typename: 'Session', signedIn: false, name: null, avatar: null, handle: null, accounts: [] } }
+      : { session: { __typename: 'Session', signedIn: true, name: 'Viewer', avatar: null, handle: null, accounts: [] } }
   }
   if (operationName === 'UnseenNotificationCount') return { unseenNotificationCount: 0 }
   return null
@@ -72,7 +73,7 @@ export const mountHeader = (
   session: HarnessSession,
   top: number,
   path?: string,
-  options?: { activeParty?: boolean, activeDownload?: boolean },
+  options?: { activeParty?: boolean, activeDownload?: boolean, lookupFailures?: number | 'query' },
 ) => {
   clearHarnessDownloads()
   if (options?.activeDownload) {
@@ -88,10 +89,17 @@ export const mountHeader = (
   document.body.append(host)
   const fetchAnswer = async (_url: RequestInfo | URL, init?: RequestInit) => {
     const { operationName } = JSON.parse(init?.body as string) as { operationName: string }
+    if (operationName === 'Session' && options?.lookupFailures !== undefined) {
+      const reads = Number(host.dataset.reads ?? 0) + 1
+      host.dataset.reads = String(reads)
+      if (options.lookupFailures === 'query') {
+        if (reads === 1) return Response.json({ data: null, errors: [{ message: 'Account check failed' }] })
+      } else if (reads <= options.lookupFailures) throw new TypeError('Network unavailable')
+    }
     if (session === 'pending' && operationName === 'Session') return new Promise<Response>(() => {})
     return new Response(JSON.stringify({ data: answer(operationName, session) }), { headers: { 'content-type': 'application/json' } })
   }
-  const client = new Client({ url: '/header-harness', exchanges: [fetchExchange], fetch: fetchAnswer, preferGetMethod: false })
+  const client = new Client({ url: '/header-harness', exchanges: [createCache(), fetchExchange], fetch: fetchAnswer, preferGetMethod: false })
   if (path !== undefined) {
     const { hook, searchHook } = memoryLocation({ path })
     render(

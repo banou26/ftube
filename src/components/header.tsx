@@ -626,9 +626,30 @@ const style = css`
 // bell's and the avatar's places, so a signed-in header never rearranges and a signed-out one never shows a bell
 const HeaderAccount = () => {
   const session = useSession()
+  const [retried, setRetried] = useState(false)
+  const retry = session.retry
+  const automatic = session.networkError && !retried
+  // The header owns the single retry. The guide and every other session reader
+  // subscribe to the same query and must not each schedule their own.
+  useEffect(() => {
+    if (!automatic || !retry) return
+    const timer = setTimeout(() => {
+      setRetried(true)
+      retry()
+    }, 1_000)
+    return () => clearTimeout(timer)
+  }, [automatic, retry])
   useEffect(() => {
     if (session.ready) checkSignInReturn(session.signedIn)
   }, [session.ready, session.signedIn])
+  if (retry && !automatic) {
+    return (
+      <button type='button' className='sign-in' onClick={retry} aria-label='Retry account check' title='Retry account check'>
+        <CircleUserRound size={24} strokeWidth={1.5} />
+        Retry
+      </button>
+    )
+  }
   if (!session.ready) {
     return (
       <>

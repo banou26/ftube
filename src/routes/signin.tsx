@@ -25,11 +25,11 @@ const style = css`
 
 // the window opens on a click only, so a link straight to /signin lands on one button
 const SignInPage = () => {
-  const { ready, signedIn } = useSession()
+  const { ready, signedIn, retry } = useSession()
   if (ready && signedIn) return <Redirect to='/' replace />
   return (
     <main css={style}>
-      <button type='button' className='sign-in' onClick={signIn}>Sign in</button>
+      <button type='button' className='sign-in' onClick={retry ?? signIn}>{retry ? 'Retry account check' : 'Sign in'}</button>
     </main>
   )
 }

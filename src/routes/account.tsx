@@ -201,7 +201,7 @@ const Avatar = ({ name, avatar }: { name?: string, avatar?: string }) =>
 
 export const AccountPage = () => {
   useDocumentTitle('Account')
-  const { ready, signedIn, name, avatar, handle, accounts } = useSession()
+  const { ready, signedIn, name, avatar, handle, accounts, retry } = useSession()
   const [switching, setSwitching] = useState<string>()
   const [signingOut, setSigningOut] = useState(false)
   const [failed, setFailed] = useState<string>()
@@ -235,7 +235,15 @@ export const AccountPage = () => {
     }
   }
 
-  if (ready && !signedIn) {
+  if (!ready) {
+    return (
+      <main css={style} aria-busy={!retry}>
+        <h1 className='heading'>Account</h1>
+        {retry && <button type='button' className='sign-in' onClick={retry}>Retry account check</button>}
+      </main>
+    )
+  }
+  if (!signedIn) {
     return (
       <main css={style}>
         <h1 className='heading'>Account</h1>
