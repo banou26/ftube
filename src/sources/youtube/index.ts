@@ -5,7 +5,7 @@ import type { AccountSettingAction, EntityMutation } from './normalize'
 import { Innertube, Parser, Utils, YT, YTNodes } from 'youtubei.js/web'
 
 import { isMostRelevantShelfTitle } from '../../feeds/filter'
-import { CHANNEL_NOT_FOUND, CHANNEL_UNAVAILABLE, PLAYLIST_UNAVAILABLE } from '../types'
+import { CHANNEL_NOT_FOUND, CHANNEL_UNAVAILABLE, isEngineFailure, PLAYLIST_UNAVAILABLE } from '../types'
 import { channelFeedUrl, createPacer, isChannelId, parseChannelFeed, timeFromAgo } from './channel-feed'
 import { collectMembersOnlyPosts, extractParsedPostActions, extractRawPostMembersOnly, parseCommunityBrowseResponse, parseCommunityContinuationResponse } from './community'
 import { classifyCustomEmoji, collectEmojiCategoryMeta } from './emoji'
@@ -3198,8 +3198,6 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
       if (succeeded.size === 0 && firstError !== undefined) throw firstError
       return uniqueIds.filter((id) => succeeded.has(id))
     },
-    // Signed-in state comes from the session the engine booted with; the accounts_list call only decorates it, so its failure
-    // must not read back as signed out, but an answer that says the session ended (`signedIn` turns false) does.
     session: async () => {
       if (!signedIn?.()) return { signedIn: false, accounts: [] }
       try {
@@ -3207,8 +3205,12 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
         const list = await (await client).actions.execute('/account/accounts_list', { client: 'WEB', parse: true })
         const sections = list.actions_memo?.get('AccountItemSection')
         return signedIn() ? normalizeSession(sections?.length ? sections : list.actions_memo?.get('AccountItem')) : { signedIn: false, accounts: [] }
-      } catch {
-        return { signedIn: signedIn(), accounts: [] }
+      } catch (error) {
+        if (isEngineFailure(error) || (error instanceof Error && error.name === 'AbortError')) throw error
+        // The session lane can confirm sign-out before the client rejects a 401.
+        // Otherwise let the header retry without exposing the upstream response.
+        if (!signedIn()) return { signedIn: false, accounts: [] }
+        throw new Error('youtube: account check unavailable')
       }
     },
     accountSettings: async (page: SourceAccountSettingsPageKind) => {

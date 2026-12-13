@@ -8,12 +8,12 @@ import { setSource, sourceApi } from '../../../src/sources/runtime'
 const engine = vi.hoisted(() => ({ live: undefined as unknown }))
 vi.mock('../../../src/engine/client', () => ({ startEngine: async () => engine.live }))
 
-const restartDuring = (method: keyof SourceApi) => {
+const restartDuring = (method: keyof SourceApi, result: unknown = { items: [] }) => {
   const replayed: unknown[][] = []
   const next = {
     [method]: async (...args: unknown[]) => {
       replayed.push(args)
-      return { items: [] }
+      return result
     },
   }
   const dying = {
@@ -36,6 +36,13 @@ const COMMENT_READS = {
 } satisfies Partial<Record<keyof SourceApi, unknown[]>>
 
 describe('source calls across an engine restart', () => {
+  it('replays a superseded account check once and returns the new engine’s answer', async () => {
+    const replacement = { signedIn: true, name: 'Viewer', accounts: [] }
+    const replayed = restartDuring('session', replacement)
+    await expect(sourceApi.session()).resolves.toEqual(replacement)
+    expect(replayed).toEqual([[]])
+  })
+
   for (const [method, args] of Object.entries(COMMENT_READS)) {
     it(`replays ${method} with a cursor on the new engine, which reopens the cursor`, async () => {
       const replayed = restartDuring(method as keyof SourceApi)

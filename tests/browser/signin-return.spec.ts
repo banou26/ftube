@@ -1,4 +1,57 @@
-import { expect, test } from './test'
+import { expect, hideFknNotice, test } from './test'
+
+test.beforeEach(async ({ page, context }) => {
+  await hideFknNotice(page)
+  await context.route('https://**', route => route.abort())
+  // A failed frame navigation leaves an opaque error document in the broker slot.
+  await context.route('https://fkn.app/api*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
+})
+
+test('an unavailable account list reaches the header through the session query and can be retried', async ({ page, context }) => {
+  await page.addInitScript(() => {
+    if (window !== top) return
+    localStorage.setItem('yt-client:signed-in', '1')
+    sessionStorage.setItem('ftube:check-sign-in', '1')
+  })
+  // Exercise the production source, worker, cache and header with a failed
+  // lookup followed by a successful empty response.
+  await page.route('**/__yt_engine__/local.ts*', route => route.fulfill({
+    contentType: 'text/javascript',
+    body: `
+      import { createYoutubeSource } from '/src/sources/youtube/index.ts'
+      export const startLocalEngine = async () => {
+        let reads = 0
+        const source = createYoutubeSource({
+          signedIn: () => true,
+          fetch: async () => { throw Error('Unexpected fetch') },
+          createClient: async () => ({ actions: { execute: async () => {
+            document.documentElement.dataset.accountReads = String(++reads)
+            if (reads === 1) throw new TypeError('Account service unavailable')
+            return { actions_memo: new Map() }
+          } } }),
+        })
+        return { signedIn: true, close() {}, api: {
+          session: source.session,
+          unseenNotificationCount: async () => 0,
+          subscriptions: async () => ({ items: [] }),
+        } }
+      }
+    `,
+  }))
+  await page.goto('/privacy')
+  const header = page.locator('header[data-site-header]')
+  const retry = header.getByRole('button', { name: 'Retry account check' })
+  await expect(retry).toBeVisible({ timeout: 20_000 })
+  await expect(header.getByRole('button', { name: 'Account menu' })).toHaveCount(0)
+  await expect(header.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0)
+  await expect(page.locator('html')).toHaveAttribute('data-account-reads', '1')
+  await retry.click()
+  await expect(header.getByRole('button', { name: 'Account menu' })).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-account-reads', '2')
+  await expect(page.getByText('FTube could not confirm your sign-in.')).toHaveCount(0)
+  expect(await page.evaluate(() => localStorage.getItem('yt-client:signed-in'))).toBe('1')
+  expect(context.pages()).toHaveLength(1)
+})
 
 test('a return with no saved sign-in never offers a redundant reload or opens a popup', async ({ page, context }) => {
   test.setTimeout(120_000)

@@ -1,7 +1,7 @@
 import type { SourceApi, SourceMethod } from './types'
 
 import { startEngine } from '../engine/client'
-import { SOURCE_CURSOR_ARGUMENT, SOURCE_METHODS, SOURCE_REPLAY } from './types'
+import { isEngineFailure, SOURCE_CURSOR_ARGUMENT, SOURCE_METHODS, SOURCE_REPLAY } from './types'
 
 let resolveSource: (source: SourceApi) => void = () => {}
 let source = new Promise<SourceApi>((resolve) => {
@@ -24,7 +24,7 @@ const callSource = async <Result>(call: (api: SourceApi) => Promise<Result>, ret
     ])
     return await call(current)
   } catch (error) {
-    if (!(error instanceof Error && error.message.startsWith('yt-client:'))) throw error
+    if (!isEngineFailure(error)) throw error
     const next = await startEngine()
     setSource(next)
     if (!retry) {

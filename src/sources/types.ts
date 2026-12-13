@@ -1012,6 +1012,7 @@ export type Source = {
   playlist(id: string, cursor?: string): Promise<SourcePlaylistPage>
   notifications(cursor?: string): Promise<SourceNotificationPage>
   unseenNotificationCount(): Promise<number>
+  /** Reject an unavailable check. A signed-in result with no rows is a completed account list. */
   session(): Promise<SourceSession>
   accountSettings(page: SourceAccountSettingsPageKind): Promise<SourceAccountSettingsPage>
   // Writes resolve to the affected entity: only identity and the changed fields are meaningful, the rest is placeholders
@@ -1116,6 +1117,10 @@ export const SOURCE_METHODS = [
 ] as const satisfies readonly (keyof SourceApi)[]
 
 export type SourceMethod = (typeof SOURCE_METHODS)[number]
+
+/** These failures belong to the engine. The source runtime can replay reads on its replacement. */
+export const isEngineFailure = (error: unknown): error is Error =>
+  error instanceof Error && error.message.startsWith('yt-client:')
 
 export type Exhaustive<Unlisted extends never> = Unlisted
 

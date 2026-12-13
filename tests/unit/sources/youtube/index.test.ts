@@ -151,7 +151,7 @@ const notifications = (id: string, next?: () => Promise<FakeNotifications>): Fak
 
 type FakeCall = { endpoint: string, args?: Record<string, unknown> }
 
-const createFakeClient = () => {
+const createFakeClient = (accountAnswer = accountsListAnswer(twoChannels('own'))) => {
   const calls: string[] = []
   const nextChatTokens = new Map<string, string | null>([['nochat', null]])
   const chatQueues = new Map<string, (() => unknown)[]>()
@@ -377,7 +377,7 @@ const createFakeClient = () => {
             ? { replacementEndpoint: { reelWatchEndpoint: { videoId: 'seedless-short' } } }
             : { playlistId: 'PLnew' }) as { playlistId?: string, replacementEndpoint?: { reelWatchEndpoint?: { videoId?: string } } },
           contents_memo: new Map<string, unknown[]>(memo),
-          actions_memo: endpoint === '/account/accounts_list' ? Parser.parseResponse(accountsListAnswer(twoChannels('own'))).actions_memo : undefined,
+          actions_memo: endpoint === '/account/accounts_list' ? Parser.parseResponse(accountAnswer).actions_memo : undefined,
         }
       },
     },
@@ -2570,6 +2570,52 @@ describe('youtube source', () => {
     expect(client.calls).toEqual([])
   })
 
+  it('keeps an unavailable account check retryable without losing the saved sign-in', async () => {
+    const client = createFakeClient()
+    const execute = client.actions.execute
+    client.actions.execute = async () => { throw new TypeError('account fetch failed') }
+    const source = createYoutubeSource({
+      fetch: globalThis.fetch,
+      createClient: async () => client,
+      signedIn: () => true,
+    })
+    await expect(source.session()).rejects.toThrow('youtube: account check unavailable')
+    client.actions.execute = execute
+    await expect(source.session()).resolves.toMatchObject({ signedIn: true, name: 'Viewer' })
+  })
+
+  it('accepts a successful empty account list as a completed check', async () => {
+    const client = createFakeClient(accountsListAnswer([]))
+    const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client, signedIn: () => true })
+    await expect(source.session()).resolves.toMatchObject({ signedIn: true, accounts: [] })
+  })
+
+  it.each(['cancelled', 'superseded', 'signed out'] as const)('a pending account check is %s', async (outcome) => {
+    const client = createFakeClient()
+    const started = Promise.withResolvers<void>()
+    const answer = Promise.withResolvers<never>()
+    client.actions.execute = () => {
+      started.resolve()
+      return answer.promise
+    }
+    let active = true
+    const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client, signedIn: () => active })
+    const check = source.session()
+    await started.promise
+    // The old engine can disappear before its pending read rejects.
+    active = false
+    if (outcome === 'signed out') {
+      answer.reject(new Error('HTTP 401'))
+      await expect(check).resolves.toEqual({ signedIn: false, accounts: [] })
+    } else {
+      const error = outcome === 'cancelled'
+        ? new DOMException('Cancelled', 'AbortError')
+        : new Error('yt-client: engine start superseded')
+      answer.reject(error)
+      await expect(check).rejects.toBe(error)
+    }
+  })
+
   it("lists the signed-in Google account's channels from WEB's accounts_list, which carries their page IDs", async () => {
     const client = createFakeClient()
     const source = createYoutubeSource({
@@ -2590,22 +2636,10 @@ describe('youtube source', () => {
   })
 
   it('lists channels across multiple signed-in Google accounts with email and authUser', async () => {
-    const baseClient = createFakeClient()
-    const client = {
-      ...baseClient,
-      actions: {
-        ...baseClient.actions,
-        execute: async (endpoint: string, args: Record<string, unknown> | undefined) => ({
-          ...(await baseClient.actions.execute(endpoint, args)),
-          actions_memo: endpoint === '/account/accounts_list'
-            ? Parser.parseResponse(multiAccountsListAnswer(twoGoogleAccounts('second-own'))).actions_memo
-            : undefined,
-        }),
-      },
-    }
+    const client = createFakeClient(multiAccountsListAnswer(twoGoogleAccounts('second-own')))
     const source = createYoutubeSource({
       fetch: globalThis.fetch,
-      createClient: async () => client as unknown as ReturnType<typeof createFakeClient>,
+      createClient: async () => client,
       signedIn: () => true,
     })
     await expect(source.session()).resolves.toMatchObject({
@@ -3575,19 +3609,6 @@ describe('youtube source', () => {
         expect(SOURCE_CURSOR_ARGUMENT).not.toHaveProperty(method)
       }
     }
-  })
-
-  it('stays signed in when the account lookup fails', async () => {
-    const client = createFakeClient()
-    client.actions.execute = async () => {
-      throw new Error('account fetch failed')
-    }
-    const source = createYoutubeSource({
-      fetch: globalThis.fetch,
-      createClient: async () => client,
-      signedIn: () => true,
-    })
-    await expect(source.session()).resolves.toEqual({ signedIn: true, accounts: [] })
   })
 
   it('searches and clears watch history cleanly', async () => {
