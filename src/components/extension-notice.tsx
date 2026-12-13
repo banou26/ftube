@@ -163,9 +163,9 @@ const style = css`
     color: var(--text-primary);
   }
 
-  /* Icon only below this width: signed-out .end measures 551px with the labeled offer (2 * 551 + 764 = 1866px),
-     so keeping the text wider than this pushes the centered 73.2rem search box off the page center line. */
-  @media (max-width: 1870px) {
+  /* Icon only below this width: signed-out .end measures 599px with the labeled offer (2 * 599 + 716 = 1914px),
+     so keeping the text wider than this pushes the centered 68.4rem search track off the page center line. */
+  @media (max-width: 1915px) {
     .pill .label {
       display: none;
     }

@@ -140,7 +140,7 @@ test('matches native YouTube header button sizing, monochrome icon contrast, and
   await page.route('https://www.youtube.com/**', route => route.abort())
   const trigger = pillOf(page)
 
-  for (const width of [1920, 1871]) {
+  for (const width of [1920, 1916]) {
     await page.setViewportSize({ width, height: 900 })
     if (width === 1920) {
       await page.goto('/settings')

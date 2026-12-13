@@ -655,6 +655,7 @@ const GuideSections = ({ onActivateEasterEgg }: { onActivateEasterEgg?: () => vo
       <div className='footer'>
         <div className='footer-links'>
           <Link href='/privacy'>Privacy</Link>
+          <a href='https://github.com/banou26/ftube' target='_blank' rel='noopener noreferrer'>GitHub</a>
         </div>
         <div className='copyright'>
           <span>© 2026 FTube</span>
