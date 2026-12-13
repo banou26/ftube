@@ -3,10 +3,6 @@ import type { Settings, ThemePreference } from '../settings'
 import type { PageBackgroundKind, PageBackgroundSettings } from '../theme/background'
 import type { SeekHandle, SeekIconCategory, SeekIconName } from '../theme/seek-handle'
 
-import { css } from '@emotion/react'
-import { Bell, Check, ChevronDown, Ellipsis, Home, Play, Search, ThumbsUp, Upload } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-
 import {
   AMBIENT_OPACITY,
   AMBIENT_SAMPLE_HEIGHT,
@@ -14,8 +10,12 @@ import {
   computeAverageFrameColor,
   downsampleForGlow,
   drawAmbientFrame,
-  useReducedMotion,
-} from '../player/ambient-glow'
+} from '@banou/ambient-mode'
+import { css } from '@emotion/react'
+import { Bell, Check, ChevronDown, Ellipsis, Home, Play, Search, ThumbsUp, Upload } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+
+import { useReducedMotion } from '../player/ambient-glow'
 import { AMBIENT_AREA_OPTIONS, computeAmbientGlowVars, formatAmbientFilter } from '../player/ambient-options'
 import { SeekKnob } from '../player/seek-knob'
 import { resetCustomAppearance, resetPageBackground } from '../settings'
@@ -1848,7 +1848,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
     left: watchLayers.fullPageAmbient ? '0px' : `${Number.parseFloat(watchAmbientVars.left) * 0.25}rem`,
     filter: formatAmbientFilter({
       ...watchAmbientVars.filterSpec,
-      blurRem: Math.max(0.75, watchAmbientVars.filterSpec.blurRem * 0.25),
+      blurUnits: Math.max(0.75, watchAmbientVars.filterSpec.blurUnits * 0.25),
     }),
   }
 

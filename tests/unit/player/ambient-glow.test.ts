@@ -4,7 +4,7 @@ vi.mock('@emotion/react', () => ({ css: () => '' }))
 vi.mock('@emotion/react/jsx-runtime', () => ({ jsx: () => null, jsxs: () => null }))
 vi.mock('@emotion/react/jsx-dev-runtime', () => ({ jsxDEV: () => null }))
 
-import type { AmbientDrawContext } from '../../../src/player/ambient-glow'
+import type { AmbientDrawContext } from '@banou/ambient-mode'
 
 import {
   AMBIENT_BAKED_BLUR_PX,
@@ -29,11 +29,10 @@ import {
   drawAmbientFrame,
   drawEdgeMatchedFrame,
   hasAmbientFrameSignal,
-  isWatchAmbientScrolledPastHalf,
   nextStabilizedAmbientCrop,
-  resolveWatchAmbientSurface,
   shouldUseImageBitmapSampling,
-} from '../../../src/player/ambient-glow'
+} from '@banou/ambient-mode'
+import { isWatchAmbientScrolledPastHalf } from '../../../src/player/ambient-glow'
 import {
   AMBIENT_AREA_DEFAULT,
   AMBIENT_FILL_MODE_DEFAULT,
@@ -45,6 +44,7 @@ import {
   coerceAmbientSpread,
   computeAmbientGlowVars,
   formatAmbientFilter,
+  resolveWatchAmbientSurface,
 } from '../../../src/player/ambient-options'
 
 const makePixels = (width: number, height: number, colorAt: (x: number, y: number) => [number, number, number]) => {
@@ -456,7 +456,7 @@ describe('ambient customization options', () => {
 
     for (const [area, spread, fill] of [['full-page', 200, 'vivid'], ['sides', 25, 'average'], ['top-bottom', 150, 'stretch']] as const) {
       const vars = computeAmbientGlowVars(area, spread, fill, 'watch')
-      const css = vars.filterSpec.blurRem * 10
+      const css = vars.filterSpec.blurUnits * 10
       const box = computeAmbientBakedCanvas(2468, 1628, vars.filterSpec, 10)
       expect(Math.abs(blurPxOf(box.filter) * 2468 / box.width - css)).toBeLessThanOrEqual(css * 0.02)
       expect(box.filter).toContain(`saturate(${vars.filterSpec.saturate}) brightness(${vars.filterSpec.brightness})`)

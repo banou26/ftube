@@ -1,6 +1,7 @@
 import type { TargetedEvent } from 'preact'
 import type { ArenaRenderer, EasterEggTarget } from './arena'
 
+import { drawAmbientFrame } from '@banou/ambient-mode'
 import { css } from '@emotion/react'
 import { ChevronDown, ChevronUp, Music, Pause, Play, RotateCcw, Shuffle, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
@@ -22,7 +23,6 @@ import {
   pickRandomTrackIndex,
   TURRET_MODULES,
 } from './tracks'
-import { drawAmbientFrame } from '../player/ambient-glow'
 import { SeekKnob } from '../player/seek-knob'
 import { getPlayerSession, playerHost } from '../player/session'
 import VideoPlayer from '../player/video-player'

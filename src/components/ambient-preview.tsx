@@ -1,20 +1,14 @@
+import type { AmbientArea, AmbientFillMode, AmbientFilter } from '@banou/ambient-mode'
 import type { CaptionLook } from '../player/caption-style'
-import type { AmbientArea, AmbientFillMode, AmbientFilter } from '../player/ambient-options'
 import type { TheaterMode } from '../player/theater'
 import type { QualityPreference } from '../settings'
 import type { SeekHandle } from '../theme/seek-handle'
 
-import { css } from '@emotion/react'
-import { AudioLines, Captions, CaptionsOff, Maximize, Minimize, Pause, Play, ThumbsDown, ThumbsUp } from 'lucide-react'
-import { useLayoutEffect, useRef, useState } from 'preact/hooks'
-
 import {
-  AMBIENT_BAR_OPACITY,
   AMBIENT_BARS_FILTER_DEFAULT,
   AMBIENT_BARS_FILTER_VIVID,
   AMBIENT_GLOW_GRID_HEIGHT,
   AMBIENT_GLOW_GRID_WIDTH,
-  AMBIENT_OPACITY,
   AMBIENT_SAMPLE_HEIGHT,
   AMBIENT_SAMPLE_WIDTH,
   ambientBarOpacity,
@@ -23,9 +17,12 @@ import {
   detectSymmetricBarCrop,
   downsampleForGlow,
   drawAmbientFrame,
-  resolveWatchAmbientSurface,
-  useReducedMotion,
-} from '../player/ambient-glow'
+} from '@banou/ambient-mode'
+import { css } from '@emotion/react'
+import { AudioLines, Captions, CaptionsOff, Maximize, Minimize, Pause, Play, ThumbsDown, ThumbsUp } from 'lucide-react'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+
+import { useReducedMotion } from '../player/ambient-glow'
 import {
   AMBIENT_AREA_OPTIONS,
   AMBIENT_FILL_MODE_OPTIONS,
@@ -34,6 +31,7 @@ import {
   coerceAmbientSpread,
   computeAmbientGlowVars,
   formatAmbientFilter,
+  resolveWatchAmbientSurface,
 } from '../player/ambient-options'
 import { captionDeclarations } from '../player/caption-style'
 import { resolvePreviewCaptions, resolvePreviewQuality } from '../player/playback-preview'
@@ -715,7 +713,7 @@ const scaleCssRem = (value: string, factor: number): string => {
 
 // The preview paints once per setting change, so its CSS blur costs nothing and stays in every browser.
 const scaleBlurFilter = (filter: AmbientFilter, factor: number): string =>
-  formatAmbientFilter({ ...filter, blurRem: Math.max(0.75, filter.blurRem * factor) })
+  formatAmbientFilter({ ...filter, blurUnits: Math.max(0.75, filter.blurUnits * factor) })
 
 const paintSceneOnCanvas = (canvas: HTMLCanvasElement, rasterScale: number) => {
   const ctx = canvas.getContext('2d')
