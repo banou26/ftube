@@ -7,12 +7,17 @@ test.use({ colorScheme: 'light', timezoneId: 'Asia/Tokyo' })
 
 const mountSearch = async (page: Page, width: number) => {
   await page.setViewportSize({ width, height: 900 })
-  await page.goto('/privacy?search_query=minecraft')
-  await page.evaluate(async () => {
-    const harness = '/tests/browser/fixtures/search-harness.tsx'
-    const { mountSearch } = await import(harness) as { mountSearch: () => void }
-    mountSearch()
+  // On a cold start Vite can reload the page during the first fixture import.
+  // Mount once per document so the replacement page also has the search results.
+  await page.addInitScript(() => {
+    if (window !== top || location.pathname !== '/privacy') return
+    window.addEventListener('DOMContentLoaded', async () => {
+      const harness = '/tests/browser/fixtures/search-harness.tsx'
+      const { mountSearch } = await import(harness) as typeof import('./fixtures/search-harness')
+      mountSearch()
+    }, { once: true })
   })
+  await page.goto('/privacy?search_query=minecraft')
   return page.locator('[data-search-harness]')
 }
 

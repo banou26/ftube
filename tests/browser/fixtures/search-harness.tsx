@@ -23,6 +23,7 @@ const video = (id: string, title: string) => ({
   isLive: null,
   isUpcoming: null,
   isShort: null,
+  progressPercent: null,
   badges: [],
   channel: channel('UCkjxZqW8zRi4rexA3TMvmrA', 'ECKOSOLDIER'),
   chapters: null,
