@@ -25,7 +25,7 @@ import {
   useSeenSubscriptions,
 } from '../subscriptions/seen'
 import { APP_VERSION } from '../version'
-import { Logo } from './header'
+import { FTUBE_REPO_URL, Logo } from './header'
 import { PAGE_BACKDROP_GUIDE_BG } from './page-backdrop'
 import { LIKED_VIDEOS_ID, playlistHrefFor, WATCH_LATER_ID } from './playlist'
 
@@ -655,7 +655,7 @@ const GuideSections = ({ onActivateEasterEgg }: { onActivateEasterEgg?: () => vo
       <div className='footer'>
         <div className='footer-links'>
           <Link href='/privacy'>Privacy</Link>
-          <a href='https://github.com/banou26/ftube' target='_blank' rel='noopener noreferrer'>GitHub</a>
+          <a href={FTUBE_REPO_URL} target='_blank' rel='noopener noreferrer'>GitHub</a>
         </div>
         <div className='copyright'>
           <span>© 2026 FTube</span>

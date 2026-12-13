@@ -1323,16 +1323,16 @@ export const getSabrSource = async (
   const streaming = info.streaming_data
   /* `is_live` rather than `is_live_content`, which stays true for the VOD a finished stream leaves behind. */
   const isLive = info.basic_info?.is_live === true
-  const isPostLiveDvr = (info.page[0] as { video_details?: { is_post_live_dvr?: boolean } })?.video_details?.is_post_live_dvr === true
-    || (raw as { videoDetails?: { isPostLiveDvr?: boolean } }).videoDetails?.isPostLiveDvr === true
+  const isPostLiveDvr = (info.page?.[0] as { video_details?: { is_post_live_dvr?: boolean } } | undefined)?.video_details?.is_post_live_dvr === true
+    || (raw as { videoDetails?: { isPostLiveDvr?: boolean } } | undefined)?.videoDetails?.isPostLiveDvr === true
   if (!streaming?.server_abr_streaming_url) throw new Error('youtube: SABR URL is missing')
   const rawFormats = playableFormats(streaming.adaptive_formats ?? [], { singleTrack: isLive }) as unknown as YoutubeFormat[]
   const hasInitRange = rawFormats.some((format) => Boolean(format.init_range))
-  const isSequenceVod = !isLive && (isPostLiveDvr || !hasInitRange)
+  const isSequenceVod = !isLive && rawFormats.length > 0 && (isPostLiveDvr || !hasInitRange)
   const playbackFormats = rawFormats
     .map((format) => playbackFormat(format, isLive || isSequenceVod))
     .filter((format) => format !== undefined)
-  if (playbackFormats.length === 0) throw new Error('youtube: no playable formats')
+  if (rawFormats.length > 0 && playbackFormats.length === 0) throw new Error('youtube: no playable formats')
   const approxDurationMs = rawFormats.reduce((max, format) => {
     const value = Number(format.approx_duration_ms ?? 0)
     return Number.isFinite(value) && value > max ? value : max
