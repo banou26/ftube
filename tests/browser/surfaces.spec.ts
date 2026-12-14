@@ -31,7 +31,7 @@ test('renders every route without a page error', async ({ page }) => {
 
   for (const [name, path] of ROUTES) {
     await page.goto(path)
-    await expect(page.locator('header'), `${name} did not render`).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('header[data-site-header]'), `${name} did not render`).toBeVisible({ timeout: 30_000 })
     expect(errors, `${name} raised a page error`).toEqual([])
   }
 })
