@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import type { FrameApi } from '../../../src/frame/protocol'
 import { STREAM_REFUSED } from '../../../src/frame/protocol'
+import * as perf from '../../../src/perf'
 import { PLAY_START_TIMEOUT_MS, POOLED_PLAYER_TAKE_TIMEOUT_MS, startShakaPlayback, warmShakaRuntime } from '../../../src/player/shaka'
 
 // Shaka as startShakaPlayback reaches it: a player that loads anything and reports errors as events
@@ -1349,6 +1350,34 @@ describe('startup ABR alignment and cache reporting in Shaka', () => {
       abr: { enabled: true, restrictToElementSize: false, restrictions: { minHeight: 0, maxHeight: 1_080 } },
     })
     await mid.controller.destroy()
+  })
+
+  it('does not count the initial 30-minute seek or a stalled clock as playback', async () => {
+    const mark = vi.spyOn(perf, 'markStartup')
+    const { video, controller } = await start({}, undefined, undefined, { startTime: 1800, readyState: 2 })
+    try {
+      video.currentTime = 1800
+      video.dispatchEvent(new Event('timeupdate'))
+      video.dispatchEvent(new Event('timeupdate'))
+      expect(mark).not.toHaveBeenCalledWith('first-frame')
+
+      video.paused = true
+      video.currentTime = 1805
+      video.dispatchEvent(new Event('seeking'))
+      video.dispatchEvent(new Event('timeupdate'))
+      video.paused = false
+      video.dispatchEvent(new Event('timeupdate'))
+      expect(mark).not.toHaveBeenCalledWith('first-frame')
+
+      video.currentTime += 0.25
+      video.dispatchEvent(new Event('timeupdate'))
+      video.currentTime += 0.25
+      video.dispatchEvent(new Event('timeupdate'))
+      expect(mark.mock.calls.filter(([name]) => name === 'first-frame')).toHaveLength(1)
+    } finally {
+      mark.mockRestore()
+      await controller.destroy()
+    }
   })
 
   it('passes startTimeMs instead of prewarm:false and stamps startTimeMs on generation-0 init requests when video.currentTime is 0', async () => {

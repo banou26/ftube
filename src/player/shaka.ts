@@ -751,8 +751,10 @@ export const startShakaPlayback = async ({
         else Reflect.deleteProperty(networking, 'request')
       }
     }
+    let lastTime = safeStartTime
     seeking = () => {
       bridge.generation += 1
+      lastTime = video.currentTime
     }
     video.addEventListener('seeking', seeking)
     const supportedVideo = session.videoFormats.filter((format) => MediaSource.isTypeSupported(format.mimeType))
@@ -869,9 +871,13 @@ export const startShakaPlayback = async ({
     }
     diagnosticBridgeId = bridgeId
     markStartup('player-attached')
-    // `timeupdate` rather than `playing`: an element fires `playing` when it intends to play, and this has to mean the clock moved
+    // A seek can fire timeupdate at the requested position before a single frame plays.
+    lastTime = video.currentTime || safeStartTime
     markFirstFrame = () => {
-      if (video.currentTime <= 0) return
+      const now = video.currentTime
+      const advanced = now > lastTime
+      lastTime = now
+      if (!advanced || video.seeking || video.paused || video.readyState < 2) return
       markStartup('first-frame')
       if (markFirstFrame) video.removeEventListener('timeupdate', markFirstFrame)
     }
