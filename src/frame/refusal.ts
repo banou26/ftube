@@ -38,18 +38,18 @@ const widest = (thumbnails: { url?: string, width?: number }[] | undefined) =>
   [...thumbnails ?? []].sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0]?.url
 
 /**
- * The refusal in a watch page's player response whose playability is not OK, read from the screen youtube.com draws
- * over its player. The bot check also answers LOGIN_REQUIRED and a new identity can clear it, so of that status only
- * the age gate and a private video are final.
+ * Read an explicit upstream refusal. An incomplete response is a load error.
+ * Of the LOGIN_REQUIRED responses only age restrictions and private videos are final.
  */
 export const readRefusal = (raw: Record<string, unknown>): PlaybackRefusal => {
   const playability = (raw.playabilityStatus ?? {}) as PlayabilityStatus
+  const status = playability.status
+  if (typeof status !== 'string' || !status.trim()) throw new Error('The video response is missing its playback status.')
   const screen = playability.errorScreen
   const offer = screen?.playerLegacyDesktopYpcOfferRenderer
   const interstitial = screen?.playerInterstitialRenderer?.content?.interstitialViewModel
   const message = screen?.playerErrorMessageRenderer
   const reason = textOf(playability.reason)
-  const status = playability.status
   const final = status === 'ERROR' || status === 'UNPLAYABLE'
     || (status === 'LOGIN_REQUIRED' && (playability.desktopLegacyAgeGateReason !== undefined || /private/i.test(reason ?? '')))
   const button = interstitial?.primaryButton?.buttonViewModel
@@ -57,7 +57,9 @@ export const readRefusal = (raw: Record<string, unknown>): PlaybackRefusal => {
     || message?.proceedButton?.buttonRenderer?.navigationEndpoint?.signInEndpoint !== undefined
   const details = raw.videoDetails as { thumbnail?: { thumbnails?: { url?: string, width?: number }[] } } | undefined
   return {
-    title: textOf(offer?.itemTitle) ?? textOf(interstitial?.title) ?? textOf(message?.reason) ?? reason ?? 'Video unavailable',
+    status,
+    title: textOf(offer?.itemTitle) ?? textOf(interstitial?.title) ?? textOf(message?.reason) ?? reason
+      ?? (status === 'LOGIN_REQUIRED' ? 'Sign in to watch this video' : 'Video unavailable'),
     description: textOf(offer?.offerDescription) ?? textOf(interstitial?.description) ?? textOf(message?.subreason),
     thumbnail: offer ? widest(details?.thumbnail?.thumbnails) : undefined,
     avatar: textOf(offer?.itemThumbnail),

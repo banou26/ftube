@@ -1,7 +1,9 @@
 import type { Page } from '@playwright/test'
 
 import { PLAYBACK_REFUSED } from '../../src/frame/protocol'
+import { readRefusal } from '../../src/frame/refusal'
 import { installEngineHook } from './mock-engine'
+import { rejectFramePlayback } from './mock-playback'
 import { expect, test } from './test'
 
 /* What youtube.com shows for a video it refuses or no longer has, against the live source, as checked on youtube.com
@@ -47,6 +49,47 @@ const expectNoRawError = async (page: Page) => {
   await expect(page.locator('body')).not.toContainText('Comments are turned off')
   await expect(page.locator('main')).not.toContainText('N/A')
   for (const player of await page.locator('[data-player-root]').all()) await expect(player).not.toContainText('youtube:')
+}
+
+for (const required of [true, false]) {
+  test(`signed-out Watch distinguishes ${required ? 'a sign-in requirement' : 'a loading failure'} by the response, not its wording`, async ({ page, context }) => {
+    const title = 'Sign in to watch this video'
+    let mediaRequests = 0
+    page.on('request', request => {
+      if (new URL(request.url()).pathname === '/videoplayback') mediaRequests += 1
+    })
+    const prompt = readRefusal({
+      playabilityStatus: {
+        status: 'LOGIN_REQUIRED',
+        reason: title,
+        errorScreen: { playerErrorMessageRenderer: {
+          proceedButton: { buttonRenderer: { navigationEndpoint: { signInEndpoint: {} } } },
+        } },
+      },
+    })
+    await rejectFramePlayback(page, required ? PLAYBACK_REFUSED + JSON.stringify(prompt) : title)
+    await page.goto('/watch?v=aqz-KE-bpKQ')
+    const player = page.locator('[data-player-root]')
+    const retry = player.getByRole('button', { name: 'Retry', exact: true })
+    const signIn = player.getByRole('button', { name: 'Sign in', exact: true })
+    await expect(page.locator('html')).toHaveAttribute('data-playback-attempts', '4', { timeout: 30_000 })
+    if (required) {
+      await expect(signIn).toBeVisible()
+      await expect(refusal(page).locator('.refusal-title')).toHaveText(title)
+      await expect(refusal(page)).toHaveAttribute('data-playability-status', 'LOGIN_REQUIRED')
+      await expect(retry).toHaveCount(0)
+      await expect(player).not.toContainText('Playback failed')
+    } else {
+      await expect(retry).toBeVisible()
+      await expect(player).toContainText(`Playback failed: ${title}`)
+      await expect(signIn).toHaveCount(0)
+      await expect(refusal(page)).toHaveCount(0)
+    }
+    expect(context.pages()).toHaveLength(1)
+    expect(mediaRequests).toBe(0)
+    expect(await page.evaluate(() => localStorage.getItem('yt-client:signed-in'))).toBeNull()
+    await expect(player.locator('video')).toHaveJSProperty('currentTime', 0)
+  })
 }
 
 test('a members-only video shows youtube.com\'s panel and badge, without retrying', async ({ page }) => {

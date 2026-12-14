@@ -80,8 +80,25 @@ const DELETED = {
 }
 
 describe('a refused video', () => {
+  it('retains the upstream sign-in requirement even without a localized message or action', () => {
+    expect(readRefusal({ playabilityStatus: { status: 'LOGIN_REQUIRED' } })).toMatchObject({
+      status: 'LOGIN_REQUIRED',
+      title: 'Sign in to watch this video',
+      signIn: undefined,
+      final: false,
+    })
+  })
+
+  it('does not infer a refusal from text when the player response has no usable status', () => {
+    for (const status of [undefined, null, '  ', 500]) {
+      expect(() => readRefusal({ playabilityStatus: { status, reason: 'Sign in to watch this video' } }))
+        .toThrow('missing its playback status')
+    }
+  })
+
   it('reads a members-only video as youtube.com\'s panel over its widest thumbnail, final', () => {
     expect(readRefusal(MEMBERS_ONLY)).toEqual({
+      status: 'UNPLAYABLE',
       title: 'Members-only content',
       description: MEMBERS_ONLY.playabilityStatus.errorScreen.playerLegacyDesktopYpcOfferRenderer.offerDescription,
       thumbnail: 'https://i.ytimg.com/vi/CNbsMah32Ss/maxresdefault.jpg',
@@ -93,6 +110,7 @@ describe('a refused video', () => {
 
   it('reads the age gate and a private video as final notices with Sign in, large only on the age gate', () => {
     expect(readRefusal(AGE_GATE)).toEqual({
+      status: 'LOGIN_REQUIRED',
       title: 'Sign in to confirm your age',
       description: 'This video may be inappropriate for some users.',
       thumbnail: undefined,
@@ -141,7 +159,7 @@ describe('a refused video', () => {
 
   it('falls back to upstream\'s reason for a screen it does not read', () => {
     expect(readRefusal({ playabilityStatus: { status: 'UNPLAYABLE', reason: 'This video requires payment to watch', errorScreen: { playerLegacyDesktopYpcTrailerRenderer: {} } } }))
-      .toEqual({ title: 'This video requires payment to watch', description: undefined, thumbnail: undefined, avatar: undefined, signIn: undefined, final: true })
+      .toEqual({ status: 'UNPLAYABLE', title: 'This video requires payment to watch', description: undefined, thumbnail: undefined, avatar: undefined, signIn: undefined, final: true })
   })
 
   it('crosses the realms in the rejection\'s message and nowhere else', () => {

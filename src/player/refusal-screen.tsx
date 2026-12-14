@@ -143,7 +143,7 @@ export const RefusalScreen = ({ refusal }: { refusal: PlaybackRefusal }) => {
   const description = refusal.description ? <p className='refusal-text'>{refusal.description}</p> : undefined
   if (refusal.avatar !== undefined || refusal.thumbnail !== undefined) {
     return (
-      <div css={style} className='offer' data-refusal>
+      <div css={style} className='offer' data-refusal data-playability-status={refusal.status}>
         {refusal.thumbnail ? <img className='refusal-backdrop' src={refusal.thumbnail} alt='' /> : undefined}
         <div className='refusal-offer'>
           {refusal.avatar ? <img className='refusal-avatar' src={refusal.avatar} alt='' /> : undefined}
@@ -156,7 +156,7 @@ export const RefusalScreen = ({ refusal }: { refusal: PlaybackRefusal }) => {
     )
   }
   return (
-    <div css={style} className='notice' data-refusal>
+    <div css={style} className='notice' data-refusal data-playability-status={refusal.status}>
       <p className='refusal-title'>{refusal.title}</p>
       {description}
       {refusal.signIn

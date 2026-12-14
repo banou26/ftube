@@ -32,6 +32,8 @@ export const COLD_START_MAX_MS = 50_000
  * or private video, which the players show at once rather than retrying.
  */
 export type PlaybackRefusal = {
+  /** Upstream playability status, independent of localized text and the optional sign-in action. */
+  status?: string
   title: string
   description?: string
   thumbnail?: string

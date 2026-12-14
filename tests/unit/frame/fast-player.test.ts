@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { clearLastPlayer, PLAYER_ENDPOINT, readLastPlayer, writeLastPlayer } from '../../../src/engine/last-player'
+import { playbackRefusal } from '../../../src/frame/protocol'
 import { watchPage } from './watch-page-fakes'
 
 const state = vi.hoisted(() => ({
@@ -219,6 +220,21 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
 
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it.each(['LOGIN_REQUIRED', undefined])('distinguishes an explicit player status from a missing result (%s)', async (status) => {
+    await wireDirectRealmFetch()
+    const { getSabrSource } = await import('../../../src/frame/innertube')
+    const payload = { playabilityStatus: { status, reason: 'Sign in to watch this video' } }
+    state.fetchResponder = () => new Response(okWatchHtml(VIDEO, { payload }))
+    const failure = await getSabrSource(VIDEO).catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(Error)
+    if (status) {
+      expect(playbackRefusal(failure)).toMatchObject({ status, title: payload.playabilityStatus.reason, final: false })
+    } else {
+      expect(playbackRefusal(failure)).toBeUndefined()
+    }
+    expect(state.fetchCalls.some(call => call.url.includes('/videoplayback'))).toBe(false)
   })
 
   it('uses /watch on cold load, persists LAST_PLAYER_KEY, then uses ad-free direct /player on SPA navs', async () => {
