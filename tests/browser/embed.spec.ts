@@ -1,7 +1,9 @@
 import type { Page } from '@playwright/test'
 
 import { installEngineHook } from './mock-engine'
+import { rejectFramePlayback } from './mock-playback'
 import { expect, test } from './test'
+import { PLAYBACK_REFUSED } from '../../src/frame/protocol'
 
 const THUMB = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#1e293b"/></svg>',
@@ -442,6 +444,25 @@ test('chromeless Stub contract hides every UI element, honors early JS API comma
     playbackRate: 1.75,
     stableVolume: true,
   })
+})
+
+test('a refused trailer reports each failed open once and sends one terminal error to its host', async ({ page, baseURL }) => {
+  const origin = new URL(baseURL!).origin
+  const refusal = PLAYBACK_REFUSED + JSON.stringify({ title: 'Trailer requires sign-in', signIn: true, final: false })
+  const reports: string[] = []
+  page.on('console', message => {
+    if (message.type() === 'error' && message.text().includes(refusal)) reports.push(message.text())
+  })
+  await rejectFramePlayback(page, refusal)
+  await mountHostWithIframe(page, `/embed/embedvid1?ui=0&autoplay=1&mute=1&enablejsapi=1&origin=${encodeURIComponent(origin)}`)
+  await expect(page.frameLocator('#player').locator('html')).toHaveAttribute('data-playback-attempts', '4', { timeout: 30_000 })
+  await expect(page.frameLocator('#player').locator('video')).toHaveCount(0)
+  expect(reports).toHaveLength(4)
+  for (const line of reports) expect(line).toMatch(/^yt-client: openPlayback failed/)
+  await expect.poll(() => page.evaluate(() =>
+    (window as unknown as { __embedMessages: { event: string, info?: number }[] }).__embedMessages
+      .filter(m => m.event === 'onError').map(m => m.info),
+  ), { timeout: 30_000 }).toEqual([150])
 })
 
 test('chromeless missing/unavailable video emits onError once without showing error UI', async ({ page, baseURL }) => {

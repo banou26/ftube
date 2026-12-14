@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { SabrSource } from '../../../src/frame/innertube'
 import type { FrameApi, FrameMethod, PlaybackSession, SegmentRequest } from '../../../src/frame/protocol'
 import { parseEndScreen } from '../../../src/frame/end-screen'
+import { logPlayerFailure } from '../../../src/frame/failure-log'
 
 const urlOf = (input: RequestInfo | URL): string =>
   typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
@@ -141,6 +142,20 @@ describe("the frame's log of failed calls", () => {
     expect(failures.every((failure) => failure.error?.startsWith(STREAM_REFUSED))).toBe(true)
     expect(errors).toHaveBeenCalledTimes(1)
     expect(errors.mock.calls[0]?.[1]).toMatchObject({ message: expect.stringMatching(STREAM_REFUSED) })
+  })
+
+  it('keeps a distinct player failure with the same text after an intervening frame error', async () => {
+    const failure = new Error('Fixture playback failed')
+    vi.mocked(getSabrSource).mockRejectedValueOnce(failure)
+    expect(await call('openPlayback', 'trailer')).toEqual({ error: failure.message })
+    await call('captionCues', 'missing', 'en')
+    logPlayerFailure(failure)
+    const separate = new Error(failure.message)
+    logPlayerFailure(separate)
+    expect(errors.mock.calls).toHaveLength(3)
+    expect(errors.mock.calls[0]).toEqual(['yt-client: openPlayback failed', failure])
+    expect(errors.mock.calls[1]?.[0]).toBe('yt-client: captionCues failed')
+    expect(errors.mock.calls[2]?.[0]).toBe(separate)
   })
 })
 

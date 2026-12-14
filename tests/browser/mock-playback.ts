@@ -106,7 +106,7 @@ const THUMB = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#1e293b"/></svg>',
 )}`
 
-const createPlaybackHook = (thumbUrl: string): EngineHook => {
+const createPlaybackHook = ({ thumbUrl, useFrame }: { thumbUrl: string, useFrame?: boolean }): EngineHook => {
   const makeVideo = (id: string, title: string, channelName: string) => ({
     kind: 'video',
     id,
@@ -186,6 +186,7 @@ const createPlaybackHook = (thumbUrl: string): EngineHook => {
         case 'comments':
           return { items: [], hidden: true }
         case 'openPlayback':
+          if (useFrame) return next(...args)
           return { id: `session-${typeof args[0] === 'string' ? args[0] : 'v'}` }
         case 'endScreen':
           return []
@@ -211,5 +212,26 @@ export const installMockPlayback = async (page: Page) => {
     route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { likes: 0, dislikes: 0 } }))
   await page.route('https://sponsor.ajay.app/**', route =>
     route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, json: [] }))
-  await installEngineHook(page, createPlaybackHook, THUMB)
+  await installEngineHook(page, createPlaybackHook, { thumbUrl: THUMB })
+}
+
+/** Reject inside the frame so the real frame logger, player and retry budget all see the same error. */
+export const rejectFramePlayback = async (page: Page, message: string) => {
+  await page.context().route('https://**', route => route.abort())
+  await page.route('https://fkn.app/api*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
+  await page.route('**/src/frame/playback.ts*', route => {
+    if (new URL(route.request().url()).searchParams.has('original')) return route.continue()
+    return route.fulfill({
+      contentType: 'text/javascript',
+      body: `
+        export * from '/src/frame/playback.ts?original'
+        export const openPlaybackEntry = async () => {
+          const state = document.documentElement.dataset
+          state.playbackAttempts = String(Number(state.playbackAttempts || 0) + 1)
+          throw new Error(${JSON.stringify(message)})
+        }
+      `,
+    })
+  })
+  await installEngineHook(page, createPlaybackHook, { thumbUrl: THUMB, useFrame: true }, { allowSubframes: true })
 }

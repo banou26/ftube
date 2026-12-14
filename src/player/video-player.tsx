@@ -21,6 +21,7 @@ import type { UpNext } from './up-next'
 import type { startShakaPlayback } from './shaka'
 
 import { Scissors } from 'lucide-react'
+import { logPlayerFailure } from '../frame/failure-log'
 import { LIVE_UNSUPPORTED, playbackRefusal } from '../frame/protocol'
 import { defaultTrack, detectVideoLanguage, startingCaption } from '../frame/captions'
 import { EMBED_ERROR_CODE } from './embed-api'
@@ -1066,7 +1067,7 @@ const VideoPlayer = (
           setLoading(false)
           setStatus('This video can\'t be played right now')
           embedRef.current?.onFatalError?.(EMBED_ERROR_CODE.NOT_EMBEDDABLE, 'This video can\'t be played right now')
-          console.error(error)
+          logPlayerFailure(error)
           return
         }
         setLoading(true)
@@ -1081,7 +1082,7 @@ const VideoPlayer = (
         closeOwnedSession()
         void controller?.destroy()
         setLoading(false)
-        if (refused?.final !== true) console.error(error)
+        if (refused?.final !== true) logPlayerFailure(error)
         const message = refused ? refused.title : error instanceof Error ? error.message : String(error)
         embedRef.current?.onFatalError?.(classifyEmbedError(error, refused), message)
         if (refused) {

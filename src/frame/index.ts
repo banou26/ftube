@@ -9,6 +9,7 @@ import { createYoutubeSource } from '../sources/youtube'
 import { json3ToWebVtt, signedTextUrl, timedTextUrl } from './captions'
 import { cancelAllDownloadSessions, cancelDownloadSession, getDownloadFormats, pollDownloadSession, startDownloadSession } from './download'
 import { parseEndScreen } from './end-screen'
+import { logFrameFailure } from './failure-log'
 import { anonymousCueTracks, catalogInnertube, hasSessionCookie, prefetchInitialPlayerResponse, warmPlaybackResources, youtubeFetch } from './innertube'
 import { buildLiveManifest, liveAnchor, timelineEndMs } from './live-manifest'
 import { openLiveManifest } from './live-open'
@@ -355,15 +356,6 @@ const buildApi = (): FrameApi => {
   } satisfies FrameApi
 }
 
-// a refused stream fails every later segment request of its playback with the same error, which is logged once
-let lastLogged: unknown
-
-const logFailure = (method: string, error: unknown) => {
-  if (isCancellation(error) || error === lastLogged) return
-  lastLogged = error
-  console.error(`yt-client: ${method} failed`, error)
-}
-
 /** Cancels active playback and download sessions when resetting the in-process engine. */
 export const closeEngineSessions = () => {
   engineEpoch += 1
@@ -392,7 +384,7 @@ export const createDirectFrameApi = (): FrameApi => {
         },
         (error: unknown) => {
           document.documentElement.dataset.frameApi = `${method}:error`
-          logFailure(method, error)
+          if (!isCancellation(error)) logFrameFailure(method, error)
           throw error
         },
       )
