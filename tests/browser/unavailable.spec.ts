@@ -60,7 +60,6 @@ test('a watch 404 after foreground idle keeps the current engine and lets a fail
     call: ({ method, generation, args, next }) => {
       if (method === 'session') {
         if (sessionStorage.getItem('fixture:account-unavailable')) {
-          sessionStorage.removeItem('fixture:account-unavailable')
           throw new Error('Account check unavailable')
         }
         document.documentElement.dataset.accountGeneration = String(generation)
@@ -92,6 +91,8 @@ test('a watch 404 after foreground idle keeps the current engine and lets a fail
   const retry = page.getByRole('button', { name: 'Retry account check' })
   await expect(retry).toBeVisible({ timeout: 20_000 })
   await expect(page.locator('header').getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0)
+  // Reload can trigger several reads. Keep every one unavailable until the manual retry.
+  await page.evaluate(() => sessionStorage.removeItem('fixture:account-unavailable'))
   await retry.click()
   await expect(account).toBeVisible()
   expect(context.pages()).toHaveLength(1)
