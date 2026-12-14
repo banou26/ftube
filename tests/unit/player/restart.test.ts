@@ -4,6 +4,11 @@ import { STREAM_REFUSED } from '../../../src/frame/protocol'
 import { createRestartBudget, createStallWatch, isStreamRefusal, isTerminalSessionError, resetsEngine, VOD_STALLED } from '../../../src/player/restart'
 
 describe('resetsEngine', () => {
+  it('keeps the current account and engine when just the watch page is missing', () => {
+    expect(resetsEngine(new Error('youtube: the watch page returned 404'))).toBe(false)
+    expect(resetsEngine(new Error('youtube: the watch page returned 503'))).toBe(true)
+  })
+
   it('keeps the engine, and the live chat in it, for a live session\'s own errors', () => {
     expect(resetsEngine(new Error('youtube: live segment 1348870 was not delivered'))).toBe(false)
     expect(resetsEngine(new Error('youtube: live segment 1348872 is older than the session window'))).toBe(false)

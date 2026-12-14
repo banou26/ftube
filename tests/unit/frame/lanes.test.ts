@@ -411,6 +411,17 @@ const SIGNED_IN = { authorization: 'SAPISIDHASH 1762700000_0123456789abcdef', 'x
 const post = (): LaneRequest => ({ method: 'POST', headers: SIGNED_IN, body: new TextEncoder().encode('{"context":{}}').buffer as ArrayBuffer })
 
 describe('the session lane', () => {
+  it.each([404, 429, 503])('does not infer sign-out from an HTTP %i error page after a failed watch', async status => {
+    const signedOut = vi.fn()
+    const lane = createSessionLane(async () => ({
+      status, statusText: 'Error', headers: [],
+      body: new TextEncoder().encode(JSON.stringify(LOGGED_OUT)).buffer,
+    }), signedOut)
+    expect((await lane('https://www.youtube.com/watch?v=video', { method: 'GET', headers: {} })).status).toBe(status)
+    expect((await lane(ACCOUNTS_LIST, post())).status).toBe(status)
+    expect(signedOut).not.toHaveBeenCalled()
+  })
+
   it('answers what the FKN page fetched', async () => {
     const { fetchThroughPage } = fknPage('{"contents":[]}')
     const response = await createSessionLane(fetchThroughPage, () => {})(SEARCH, { method: 'POST', headers: {} })

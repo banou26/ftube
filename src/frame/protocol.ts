@@ -13,6 +13,11 @@ export type { Storyboard, StoryboardFrame } from './storyboard'
 
 // the terminal marker the players match on, declared here because the app realm has to recognize it too
 export const LIVE_UNSUPPORTED = 'youtube: live streams are not playable in this client yet'
+
+/** A missing watch page can be retried within the same engine. */
+export const isWatchPageNotFound = (error: unknown) =>
+  error instanceof Error && error.message === 'youtube: the watch page returned 404'
+
 /**
  * Leads the message every segment request of a playback fails with once its stream was refused twice in a row: the
  * session that replaced a refused one was refused too. Not a `PlaybackRefusal`: the watch page said the video plays.

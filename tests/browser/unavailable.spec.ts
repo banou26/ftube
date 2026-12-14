@@ -4,7 +4,7 @@ import { PLAYBACK_REFUSED } from '../../src/frame/protocol'
 import { readRefusal } from '../../src/frame/refusal'
 import { installEngineHook } from './mock-engine'
 import { rejectFramePlayback } from './mock-playback'
-import { expect, test } from './test'
+import { expect, hideFknNotice, test } from './test'
 
 /* What youtube.com shows for a video it refuses or no longer has, against the live source, as checked on youtube.com
    on 2026-11-10: CNbsMah32Ss is a members-only Linus Tech Tips video, aaaaaaaaaaa names no video, HtVdAasjOgU is an
@@ -50,6 +50,52 @@ const expectNoRawError = async (page: Page) => {
   await expect(page.locator('main')).not.toContainText('N/A')
   for (const player of await page.locator('[data-player-root]').all()) await expect(player).not.toContainText('youtube:')
 }
+
+test('a watch 404 after foreground idle keeps the current engine and lets a failed account check retry', async ({ page, context }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await hideFknNotice(page)
+  await page.clock.install()
+  await rejectFramePlayback(page, 'youtube: the watch page returned 404')
+  await installEngineHook(page, () => ({
+    call: ({ method, generation, args, next }) => {
+      if (method === 'session') {
+        if (sessionStorage.getItem('fixture:account-unavailable')) {
+          sessionStorage.removeItem('fixture:account-unavailable')
+          throw new Error('Account check unavailable')
+        }
+        document.documentElement.dataset.accountGeneration = String(generation)
+        return { signedIn: true, name: 'Viewer', accounts: [] }
+      }
+      if (method === 'unseenNotificationCount') return 0
+      if (method === 'subscriptions') return { items: [] }
+      if (method === 'openPlayback') document.documentElement.dataset.videoGeneration = String(generation)
+      return next(...args)
+    },
+  }))
+  await page.goto('/privacy')
+  const account = page.getByRole('button', { name: 'Account menu' })
+  await expect(account).toBeVisible({ timeout: 30_000 })
+  const root = page.locator('html')
+  await expect(root).toHaveAttribute('data-account-generation', '1')
+  await page.clock.fastForward(3 * 60_000)
+  await page.evaluate(() => history.pushState({}, '', '/watch?v=dockvid0001'))
+  await expect(page.locator('.playback-status')).toContainText('404', { timeout: 20_000 })
+  await expect(root).toHaveAttribute('data-playback-attempts', '4')
+  await expect(root).toHaveAttribute('data-video-generation', '1')
+  await expect(account).toBeVisible()
+  await page.locator('.playback-retry').click()
+  await expect(root).toHaveAttribute('data-playback-attempts', '8')
+  await expect(root).toHaveAttribute('data-video-generation', '1')
+
+  await page.evaluate(() => sessionStorage.setItem('fixture:account-unavailable', '1'))
+  await page.reload()
+  const retry = page.getByRole('button', { name: 'Retry account check' })
+  await expect(retry).toBeVisible({ timeout: 20_000 })
+  await expect(page.locator('header').getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0)
+  await retry.click()
+  await expect(account).toBeVisible()
+  expect(context.pages()).toHaveLength(1)
+})
 
 for (const required of [true, false]) {
   test(`signed-out Watch distinguishes ${required ? 'a sign-in requirement' : 'a loading failure'} by the response, not its wording`, async ({ page, context }) => {

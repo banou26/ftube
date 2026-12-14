@@ -373,7 +373,11 @@ export const createSessionLane = (
   }
   const read = async (url: string, request: PageRequest, signal?: AbortSignal) => {
     const answer = await fetchThroughPage(url, request, signal)
-    return { answer, text: url.startsWith(ACCOUNTS_LIST) ? new TextDecoder().decode(answer.body) : undefined }
+    // An error document can describe a signed-out page without answering the
+    // account query. Only a successful reply or an explicit 401 is authoritative.
+    const accountAnswer = url.startsWith(ACCOUNTS_LIST)
+      && (answer.status === 401 || (answer.status >= 200 && answer.status < 300))
+    return { answer, text: accountAnswer ? new TextDecoder().decode(answer.body) : undefined }
   }
   const formatOutbound = (request: LaneRequest, headers: Record<string, string>) =>
     headers === request.headers ? request : { ...request, headers }

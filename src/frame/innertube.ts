@@ -23,7 +23,7 @@ import { egressFetch } from './egress'
 import { parseEndScreen } from './end-screen'
 import { manifestFormats, pickAudioFormat, pickInitialVideoFormat, playableFormats } from './formats'
 import { buildPostLiveVodManifest } from './live-manifest'
-import { COLD_START_MAX_MS, PLAYBACK_REFUSED } from './protocol'
+import { COLD_START_MAX_MS, isWatchPageNotFound, PLAYBACK_REFUSED } from './protocol'
 import { readRefusal } from './refusal'
 import { parseStoryboards } from './storyboard'
 import { CATALOG_CONTEXT_KEY, GVS_ORIGIN_KEY, VISITOR_DATA_KEY } from './identity'
@@ -1273,7 +1273,16 @@ export const getSabrSource = async (
     }).catch(() => {})
     // Do not stall cold direct /watch or /shorts opens on catalogInnertube() (/sw.js_data + /config): playback
     // builds its DASH manifest and SABR URL off the watch page alone while catalog warms in the background.
-    raw = await rawPromise
+    try {
+      raw = await rawPromise
+    } catch (error) {
+      // Try the same video without card context once. A plain URL has no
+      // playerParams, so a second 404 reaches the normal retry UI.
+      if (playerParams && isWatchPageNotFound(error)) {
+        return getSabrSource(videoId, undefined, preview, previewMaxHeight, forceWatchPage, deferRegistration)
+      }
+      throw error
+    }
     const meta = forceWatchPage ? forceFastMeta : fastPathMeta.get(rawPromise)
     usedFastPath = Boolean(meta?.used)
     signedInFastPlayer = Boolean(meta?.signedIn)

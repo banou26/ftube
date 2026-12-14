@@ -122,6 +122,21 @@ it('a card\'s link opens its video with the card\'s params, and a shared link or
   ])
 })
 
+it('opens the plain watch page once when a card left open returns 404', async () => {
+  respond = url => url === card ? new Response(null, { status: 404 }) : page(playerResponse)
+  const { getSabrSource } = await import('../../../src/frame/innertube')
+  const source = await getSabrSource(VIDEO, PARAMS)
+  expect(source.playerParams).toBeUndefined()
+  expect(fetched.map(request => request.url)).toEqual([card, plain])
+})
+
+it.each([401, 403, 404])('keeps the final HTTP %i and never loops through the same missing card', async status => {
+  respond = () => new Response(null, { status })
+  const { getSabrSource } = await import('../../../src/frame/innertube')
+  await expect(getSabrSource(VIDEO, PARAMS)).rejects.toThrow(`the watch page returned ${status}`)
+  expect(fetched.map(request => request.url)).toEqual(status === 404 ? [card, plain] : [card])
+})
+
 it('reads the plain page without a visitor when the answer to a card\'s params does not play, and registers that playback only', async () => {
   const tracking = (docid: string) => ({
     videostatsPlaybackUrl: { baseUrl: `https://s.youtube.com/api/stats/playback?docid=${docid}` },
