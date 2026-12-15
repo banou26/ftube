@@ -304,7 +304,7 @@ const itemStyle = css`
   }
 
   .menu-switch.on {
-    background: #ffffff;
+    background: var(--action-fill);
   }
 
   .menu-switch-thumb {
@@ -321,7 +321,7 @@ const itemStyle = css`
 
   .menu-switch.on .menu-switch-thumb {
     transform: translateX(1.6rem);
-    background: #0f0f0f;
+    background: var(--action-ink);
   }
 
   .menu-chevron {

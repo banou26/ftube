@@ -1,10 +1,10 @@
 import type { NotificationsQuery } from '../generated/graphql'
 
 import { css } from '@emotion/react'
-import { Bell } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useMutation, useQuery } from 'urql'
 
+import { Bell } from './symbols'
 import { gql } from '../generated'
 import {
   clearDismissedNotifications,
@@ -358,7 +358,7 @@ export const NotificationsMenu = () => {
         onOpenChange={setOpen}
         trigger={
           <button type='button' className='bell' aria-label='Notifications'>
-            <Bell size={24} strokeWidth={1.5} />
+            <Bell size={24} filled={open} />
             {unseen > 0 ? <span className='badge'>{unseen > 99 ? '99+' : unseen}</span> : undefined}
           </button>
         }

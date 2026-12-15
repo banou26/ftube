@@ -12,9 +12,10 @@ import {
   drawAmbientFrame,
 } from '@banou/media-player/ambient'
 import { css } from '@emotion/react'
-import { Bell, Check, ChevronDown, Ellipsis, Home, Play, Search, ThumbsUp, Upload } from 'lucide-react'
+import { Check, ChevronDown, Play, Upload } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
+import { Bell, Home, Like, More, Search } from './symbols'
 import { useReducedMotion } from '../player/ambient-glow'
 import { AMBIENT_AREA_OPTIONS, computeAmbientGlowVars, formatAmbientFilter } from '../player/ambient-options'
 import { SeekKnob } from '../player/seek-knob'
@@ -1938,18 +1939,18 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
                     <span>FTube</span>
                   </div>
                   <div className='preview-search'>
-                    <Search size={13} strokeWidth={2} aria-hidden='true' />
+                    <Search size={13} aria-hidden='true' />
                     <span>Search</span>
                   </div>
                   <span className='preview-bell'>
-                    <Bell size={15} strokeWidth={1.75} aria-hidden='true' />
+                    <Bell size={15} aria-hidden='true' />
                     <span className='preview-badge'>3</span>
                   </span>
                 </div>
 
                 <div className='preview-surface-row'>
                   <div className='preview-nav-active'>
-                    <Home size={14} strokeWidth={2} aria-hidden='true' />
+                    <Home size={14} aria-hidden='true' />
                     <span>Home</span>
                   </div>
                   <div className='preview-nav-chip'>Subscriptions</div>
@@ -2054,11 +2055,11 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
                       <span>FTube</span>
                     </div>
                     <div className='preview-search'>
-                      <Search size={13} strokeWidth={2} aria-hidden='true' />
+                      <Search size={13} aria-hidden='true' />
                       <span>Search</span>
                     </div>
                     <span className='preview-bell'>
-                      <Bell size={15} strokeWidth={1.75} aria-hidden='true' />
+                      <Bell size={15} aria-hidden='true' />
                       <span className='preview-badge'>3</span>
                     </span>
                   </div>
@@ -2104,7 +2105,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
                             aria-pressed={watchLiked}
                             onClick={() => setWatchLiked(value => !value)}
                           >
-                            <ThumbsUp size={12} strokeWidth={2} aria-hidden='true' />
+                            <Like size={12} aria-hidden='true' />
                             <span>{watchLiked ? '4.3K' : '4.2K'}</span>
                           </button>
                           <button
@@ -2116,7 +2117,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
                             aria-expanded={watchMenuOpen}
                             onClick={() => setWatchMenuOpen(open => !open)}
                           >
-                            <Ellipsis size={13} strokeWidth={2} aria-hidden='true' />
+                            <More size={13} aria-hidden='true' />
                           </button>
                           {watchMenuOpen
                             ? (

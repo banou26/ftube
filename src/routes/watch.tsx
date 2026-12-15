@@ -6,12 +6,13 @@ import type { ClipRange } from '../player/clips'
 import type { VideoCardData } from '../components/video-card'
 
 import { css } from '@emotion/react'
-import { Bookmark, Check, Download, Ellipsis, Flag, FolderPlus, Share2, Sparkles } from 'lucide-react'
+import { Flag, FolderPlus, Sparkles } from 'lucide-react'
 import { lazy, Suspense } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useClient, useQuery } from 'urql'
 import { Link, useLocation, useSearch } from 'wouter'
 
+import { Check, Downloads, More, Save, Share as Share2 } from '../components/symbols'
 import { useDocumentTitle, useMediaQuery } from '../app'
 import { AvatarStack, BylineNames, CollaboratorsButton } from '../components/byline'
 import { ChatReplay, ChatReplayTeaser } from '../components/chat-replay'
@@ -1397,8 +1398,8 @@ const WatchPage = () => {
                             onClick={(event: MouseEvent) => quickShare.onShareClick(event, () => setSharing(true))}
                           >
                             {quickShare.copied
-                              ? <Check size={20} strokeWidth={1.5} aria-hidden='true' />
-                              : <Share2 size={20} strokeWidth={1.5} aria-hidden='true' />}
+                              ? <Check size={20} aria-hidden='true' />
+                              : <Share2 size={20} aria-hidden='true' />}
                           </button>
                           <span className='action-tooltip' role='tooltip'>{quickShare.title}</span>
                         </div>
@@ -1411,7 +1412,7 @@ const WatchPage = () => {
                             videoId={videoId}
                             trigger={(
                               <button type='button' className='round' aria-label='Save'>
-                                <Bookmark size={20} strokeWidth={1.5} aria-hidden='true' />
+                                <Save size={20} aria-hidden='true' />
                               </button>
                             )}
                           />
@@ -1447,7 +1448,7 @@ const WatchPage = () => {
                             channelName: channel?.name ?? watch.byline?.map(part => part.text).join(' '),
                           })}
                         >
-                          <Download size={20} strokeWidth={1.5} aria-hidden='true' />
+                          <Downloads size={20} aria-hidden='true' />
                         </button>
                         <span className='action-tooltip' role='tooltip'>Download</span>
                       </div>
@@ -1458,12 +1459,12 @@ const WatchPage = () => {
                       label='More actions'
                       trigger={
                         <button type='button' className='round' aria-label='More actions'>
-                          <Ellipsis size={20} strokeWidth={1.5} />
+                          <More size={20} />
                         </button>
                       }
                     >
                       {actionsLayout.overflow.includes('save')
-                        ? <MenuItem icon={Bookmark} label='Save' onSelect={() => setSaving(true)} />
+                        ? <MenuItem icon={Save} label='Save' onSelect={() => setSaving(true)} />
                         : undefined}
                       {actionsLayout.overflow.includes('hype')
                         ? <MenuItem icon={Sparkles} label='Hype' onSelect={() => setHyping(true)} />
@@ -1471,7 +1472,7 @@ const WatchPage = () => {
                       {actionsLayout.overflow.includes('download')
                         ? (
                           <MenuItem
-                            icon={Download}
+                            icon={Downloads}
                             label='Download'
                             onSelect={() => openDownloadDialog({
                               videoId,

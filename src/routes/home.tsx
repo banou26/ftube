@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Search } from 'lucide-react'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 
+import { chipStyle } from '../components/ui/choice-styles'
 import { useDocumentTitle } from '../app'
 import { cameBack } from '../back-navigation'
 import { DataFailure } from '../components/data-failure'
@@ -113,31 +114,7 @@ const style = css`
   }
 
   .chip {
-    flex: none;
-    height: 3.2rem;
-    padding: 0 1.2rem;
-    border: none;
-    border-radius: 0.8rem;
-    background: var(--bg-chip);
-    color: var(--text-primary);
-    font-size: 1.4rem;
-    font-weight: 500;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: background 0.15s ease;
-  }
-
-  .chip:hover {
-    background: var(--bg-chip-hover);
-  }
-
-  .chip.active {
-    background: var(--bg-inverse);
-    color: var(--text-inverse);
-  }
-
-  .chip.active:hover {
-    background: var(--bg-inverse-hover);
+    ${chipStyle}
   }
 
   .rail-arrow {

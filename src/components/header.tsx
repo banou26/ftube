@@ -2,11 +2,11 @@ import type { PartyStore } from '../party'
 import type { TargetedEvent, TargetedKeyboardEvent, TargetedSubmitEvent } from 'preact'
 
 import { css } from '@emotion/react'
-import { ArrowLeft, CircleUserRound, Menu, Search, Settings, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 import { Link, useLocation, useSearch } from 'wouter'
 
+import { Account, Back, Close, Menu, Search, Settings } from './symbols'
 import { gql } from '../generated'
 import { PAGE_BACKDROP_CHROME_BG } from './page-backdrop'
 import { BrandMark } from './brand-mark'
@@ -641,6 +641,7 @@ const style = css`
 // as the guide does, this keeps the signed-in shape until the session answers, with youtube.com's plain circles in the
 // bell's and the avatar's places, so a signed-in header never rearranges and a signed-out one never shows a bell
 const HeaderAccount = ({ compact }: { compact: boolean }) => {
+  const [path] = useLocation()
   const session = useSession()
   const settingsChord = useSetting('keyboardNavigation') ? chordForRoute('/settings') : undefined
   const [retried, setRetried] = useState(false)
@@ -673,7 +674,7 @@ const HeaderAccount = ({ compact }: { compact: boolean }) => {
           aria-description={settingsChord ? spokenShortcut(settingsChord.keys) : undefined}
           title='Settings'
         >
-          <Settings size={24} strokeWidth={1.5} aria-hidden='true' />
+          <Settings size={24} filled={path === '/settings'} />
           {settingsChord && <Keycaps keys={settingsChord.keys} dataHint={settingsChord.shortcut} />}
         </Link>
       )}
@@ -689,7 +690,7 @@ const HeaderAccount = ({ compact }: { compact: boolean }) => {
               aria-label={retryCheck ? 'Retry account check' : undefined}
               title={retryCheck ? 'Retry account check' : undefined}
             >
-              <CircleUserRound size={24} strokeWidth={1.5} />
+              <Account size={24} />
               {retryCheck ? 'Retry' : 'Sign in'}
             </button>
           )}
@@ -890,7 +891,7 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
     >
       <div className='start'>
         <button type='button' className='icon-button' aria-label='Guide' onClick={onMenu}>
-          <Menu size={24} strokeWidth={1.5} />
+          <Menu size={24} />
         </button>
         <div className='brand'>
           <Logo danceable />
@@ -898,11 +899,11 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
         </div>
       </div>
       <button type='button' className='icon-button back' aria-label='Back' onClick={() => setMobileSearchOpen(false)}>
-        <ArrowLeft size={24} strokeWidth={1.5} />
+        <Back size={24} />
       </button>
       <form className='search' role='search' onSubmit={onSubmit}>
         <div className='search-box' ref={registerEasterEggSearchBox}>
-          <Search className='search-icon' size={20} strokeWidth={1.5} aria-hidden='true' />
+          <Search className='search-icon' size={20} aria-hidden='true' />
           <input
             key={currentQuery ?? ''}
             ref={inputRef}
@@ -942,10 +943,10 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
             ? <Keycaps keys={GLOBAL_SHORTCUTS.search.keys} dataHint='search' class='search-shortcut' />
             : undefined}
           <button type='button' className='clear' aria-label='Clear search query' onClick={onClear}>
-            <X size={24} strokeWidth={1.5} />
+            <Close size={24} />
           </button>
           <button type='submit' className='search-button' aria-label='Search'>
-            <Search size={20} strokeWidth={1.75} />
+            <Search size={20} />
           </button>
           {suggestions.length > 0
             ? (
@@ -969,7 +970,7 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
                         tabIndex={-1}
                         onClick={closeSuggestions}
                       >
-                        <Search size={16} strokeWidth={1.5} />
+                        <Search size={16} />
                         {suggestion.name
                           ? (
                             <span className='entity'>
@@ -997,7 +998,7 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
         aria-keyshortcuts={kbNav ? GLOBAL_SHORTCUTS.search.ariaKeyShortcuts : undefined}
         onClick={() => setMobileSearchOpen(true)}
       >
-        <Search size={24} strokeWidth={1.5} />
+        <Search size={24} />
         {kbNav ? <kbd className='open-search-kbd' aria-hidden='true' data-kb-nav-hint='search'>/</kbd> : undefined}
       </button>
       <div className='end'>

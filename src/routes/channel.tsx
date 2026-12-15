@@ -8,6 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preac
 import { useQuery } from 'urql'
 import { Link, useLocation, useSearch } from 'wouter'
 
+import { tabStyle } from '../components/ui/choice-styles'
 import { useDocumentTitle } from '../app'
 import { DataFailure } from '../components/data-failure'
 import { FeedSettingsPanel } from '../components/feed-settings-panel'
@@ -549,28 +550,9 @@ const style = css`
   }
 
   .tab {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
+    ${tabStyle}
     height: 4.8rem;
-    padding: 0;
-    border: none;
-    border-bottom: 0.25rem solid transparent;
-    background: transparent;
-    color: var(--text-secondary);
     font-size: 1.5rem;
-    font-weight: 500;
-    cursor: pointer;
-    transition: color 0.15s ease;
-  }
-
-  .tab:hover {
-    color: var(--text-primary);
-  }
-
-  .tab.active {
-    color: var(--text-primary);
-    border-bottom-color: var(--text-primary);
   }
 
   .tab-icon {

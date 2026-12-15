@@ -5,7 +5,6 @@ import type { CommentCoreFragment, CommentRepliesQuery, CommentSort, CommentsQue
 import type { RydComment, RydCommentSort } from '../ryd-comments'
 
 import { css } from '@emotion/react'
-import { ChevronDown, ChevronUp, Heart, ListFilter, Pin, ThumbsDown, ThumbsUp, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useClient, useMutation, useQuery } from 'urql'
 import { Link } from 'wouter'
@@ -17,6 +16,7 @@ import {
   translateCommentCached,
 } from '../comments/translate'
 import { gql } from '../generated'
+import { Close, CreatorHeart as Heart, Dislike, ExpandLess, ExpandMore, Like, Pin, Reply, Sort } from './symbols'
 import { fetchRydComments, fetchRydReplies } from '../ryd-comments'
 import { useSession } from '../session'
 import { getSettings, subscribeSettings } from '../settings'
@@ -130,6 +130,7 @@ const style = css`
 
   .comment-lead {
     position: relative;
+    container: comment / inline-size;
   }
 
   .comment.has-replies > .body > .comment-lead::before,
@@ -321,11 +322,14 @@ const style = css`
   .actions {
     display: flex;
     align-items: center;
-    gap: 0.8rem;
+    flex-wrap: wrap;
+    gap: 0.4rem;
     margin-top: 0.4rem;
   }
 
   .action {
+    flex: none;
+    padding: 0;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -350,8 +354,11 @@ const style = css`
   }
 
   .reply {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
     height: 3.2rem;
-    padding: 0 1.2rem;
+    padding: 0 0.8rem;
     border: none;
     border-radius: 1.6rem;
     background: transparent;
@@ -364,6 +371,28 @@ const style = css`
 
   .reply:hover {
     background: var(--bg-hover);
+  }
+
+  @container comment (max-width: 22rem) {
+    .reply {
+      justify-content: center;
+      width: 3.2rem;
+      padding: 0;
+    }
+
+    .reply .label {
+      display: none;
+    }
+  }
+
+  @container comment (max-width: 17rem) {
+    .actions { gap: 0; }
+    .actions .action, .actions .reply { width: 2.4rem; }
+    .actions .creator-heart { width: 2rem; }
+    .actions .like-count {
+      margin: 0;
+      font-size: 1.05rem;
+    }
   }
 
   .show-more {
@@ -931,11 +960,11 @@ const CreatorHeart = ({ avatar, tooltip }: { avatar?: string | null, tooltip?: s
           <>
             <img className='heart-avatar' src={avatar} alt='' loading='lazy' />
             <span className='heart-mark' aria-hidden='true'>
-              <Heart size={10} strokeWidth={2} fill='#ff0000' color='#ff0000' />
+              <Heart size={10} filled color='#ff0033' />
             </span>
           </>
         )
-        : <Heart size={14} strokeWidth={1.5} fill='#ff0000' color='#ff0000' />}
+        : <Heart size={20} filled color='#ff0033' />}
     </span>
   )
 }
@@ -1369,7 +1398,7 @@ const CommentActions = ({ comment, customEmojis = [] }: { comment: CommentNode, 
           disabled={!token && signedIn}
           onClick={() => rate('LIKE')}
         >
-          <ThumbsUp size={16} strokeWidth={1.5} fill={comment.isLiked ? 'currentColor' : 'none'} />
+          <Like size={20} filled={comment.isLiked === true} />
         </button>
         {comment.likeCountText ? <span className='like-count'>{comment.likeCountText}</span> : undefined}
         <button
@@ -1380,11 +1409,12 @@ const CommentActions = ({ comment, customEmojis = [] }: { comment: CommentNode, 
           disabled={!token && signedIn}
           onClick={() => rate('DISLIKE')}
         >
-          <ThumbsDown size={16} strokeWidth={1.5} fill={comment.isDisliked ? 'currentColor' : 'none'} />
+          <Dislike size={20} filled={comment.isDisliked === true} />
         </button>
         {comment.isHearted ? <CreatorHeart avatar={comment.heartAvatar} tooltip={comment.heartTooltip} /> : undefined}
-        <button type='button' className='reply' disabled={!token && signedIn} onClick={reply}>
-          Reply
+        <button type='button' className='reply' aria-label='Reply' title='Reply' disabled={!token && signedIn} onClick={reply}>
+          <Reply size={20} />
+          <span className='label'>Reply</span>
         </button>
       </div>
       {replying
@@ -1599,7 +1629,7 @@ const ReplyThread = (
             onClick={() => setOpen(value => !value)}
           >
             {label}
-            {open ? <ChevronUp size={20} strokeWidth={1.5} /> : <ChevronDown size={20} strokeWidth={1.5} />}
+            {open ? <ExpandLess size={20} /> : <ExpandMore size={20} />}
           </button>
         )
         : undefined}
@@ -1638,7 +1668,7 @@ const ReplyThread = (
                       <div className='reply-more'>
                         <button type='button' className='replies' onClick={onShowMore}>
                           Show more replies
-                          <ChevronDown size={18} strokeWidth={1.5} />
+                          <ExpandMore size={18} />
                         </button>
                       </div>
                     )
@@ -1652,7 +1682,7 @@ const ReplyThread = (
               ? (
                 <button type='button' className='replies' onClick={onShowMore}>
                   Show more replies
-                  <ChevronDown size={18} strokeWidth={1.5} />
+                  <ExpandMore size={18} />
                 </button>
               )
               : undefined}
@@ -1717,7 +1747,7 @@ const RydReplies = ({ rootId, count }: { rootId: string, count: number }) => {
         ? (
           <button ref={toggleRef} type='button' className='replies' aria-expanded={open} onClick={toggle}>
             {label}
-            {open ? <ChevronUp size={20} strokeWidth={1.5} /> : <ChevronDown size={20} strokeWidth={1.5} />}
+            {open ? <ExpandLess size={20} /> : <ExpandMore size={20} />}
           </button>
         )
         : undefined}
@@ -1748,8 +1778,8 @@ const RydReplies = ({ rootId, count }: { rootId: string, count: number }) => {
                         {reply.likes > 0 || reply.dislikes > 0
                           ? (
                             <div className='actions'>
-                              {reply.likes > 0 ? <span className='age'><ThumbsUp size={14} strokeWidth={1.5} /> {formatCompact(reply.likes)}</span> : undefined}
-                              {reply.dislikes > 0 ? <span className='age'><ThumbsDown size={14} strokeWidth={1.5} /> {formatCompact(reply.dislikes)}</span> : undefined}
+                              {reply.likes > 0 ? <span className='age'><Like size={14} /> {formatCompact(reply.likes)}</span> : undefined}
+                              {reply.dislikes > 0 ? <span className='age'><Dislike size={14} /> {formatCompact(reply.dislikes)}</span> : undefined}
                             </div>
                           )
                           : undefined}
@@ -1761,7 +1791,7 @@ const RydReplies = ({ rootId, count }: { rootId: string, count: number }) => {
                       <div className='reply-more'>
                         <button type='button' className='replies' onClick={() => void load(cursor)}>
                           Show more replies
-                          <ChevronDown size={18} strokeWidth={1.5} />
+                          <ExpandMore size={18} />
                         </button>
                       </div>
                     )
@@ -1774,7 +1804,7 @@ const RydReplies = ({ rootId, count }: { rootId: string, count: number }) => {
               ? (
                 <button type='button' className='replies' onClick={() => void load(cursor)}>
                   Show more replies
-                  <ChevronDown size={18} strokeWidth={1.5} />
+                  <ExpandMore size={18} />
                 </button>
               )
               : undefined}
@@ -1842,7 +1872,7 @@ const RydComments = ({ videoId, compact = false }: { videoId: string, compact?: 
           align={compact ? 'end' : 'start'}
           trigger={
             <button type='button' className='sort'>
-              <ListFilter size={24} strokeWidth={1.5} />
+              <Sort size={24} />
               <span className='sort-label'>Sort by</span>
             </button>
           }
@@ -1871,8 +1901,8 @@ const RydComments = ({ videoId, compact = false }: { videoId: string, compact?: 
                   <ReadMore>{comment.text}</ReadMore>
                 </div>
                 <div className='actions'>
-                  <span className='age'><ThumbsUp size={16} strokeWidth={1.5} /> {formatCompact(comment.likes)}</span>
-                  <span className='age'><ThumbsDown size={16} strokeWidth={1.5} /> {formatCompact(comment.dislikes)}</span>
+                  <span className='age'><Like size={16} /> {formatCompact(comment.likes)}</span>
+                  <span className='age'><Dislike size={16} /> {formatCompact(comment.dislikes)}</span>
                 </div>
               </div>
               {comment.replyCount > 0 ? <RydReplies rootId={comment.id} count={comment.replyCount} /> : undefined}
@@ -1982,7 +2012,7 @@ export const Comments = ({ videoId, post, commentCountText, extraCustomEmojis, v
                 {comment.isPinned
                   ? (
                     <div className='pinned' data-pinned-comment='true'>
-                      <Pin size={13} strokeWidth={1.75} aria-hidden='true' />
+                      <Pin size={13} aria-hidden='true' />
                       <span>{comment.pinnedText || 'Pinned'}</span>
                     </div>
                   )
@@ -2034,12 +2064,12 @@ export const Comments = ({ videoId, post, commentCountText, extraCustomEmojis, v
         iconOnly
           ? (
             <button type='button' className='compact-icon-button' aria-label='Sort comments'>
-              <ListFilter size={20} strokeWidth={1.75} />
+              <Sort size={20} />
             </button>
           )
           : (
             <button type='button' className='sort'>
-              <ListFilter size={24} strokeWidth={1.5} />
+              <Sort size={24} />
               <span className='sort-label'>Sort by</span>
             </button>
           )
@@ -2069,7 +2099,7 @@ export const Comments = ({ videoId, post, commentCountText, extraCustomEmojis, v
             {onClose
               ? (
                 <button type='button' className='compact-icon-button' aria-label='Close comments' onClick={onClose}>
-                  <X size={20} strokeWidth={1.75} />
+                  <Close size={20} />
                 </button>
               )
               : undefined}

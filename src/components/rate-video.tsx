@@ -1,10 +1,10 @@
 import type { LikeStatus } from '../generated/graphql'
 
 import { css } from '@emotion/react'
-import { ThumbsDown, ThumbsUp } from 'lucide-react'
 import { useState } from 'preact/hooks'
 import { useMutation } from 'urql'
 
+import { Dislike, Like } from './symbols'
 import { gql } from '../generated'
 import { useSession } from '../session'
 import { signIn } from '../sign-in'
@@ -116,7 +116,7 @@ export const RateGlyph = ({ status, size, on, presses, burst }: {
   presses: number
   burst: boolean
 }) => {
-  const Icon = status === 'LIKE' ? ThumbsUp : ThumbsDown
+  const Icon = status === 'LIKE' ? Like : Dislike
   // the animation comes off once played: one left on starts again whenever the button comes back from display: none,
   // as the full screen view's settings menu does to it. The bounce outlasts the burst, so its end takes both off.
   const [played, setPlayed] = useState(0)
@@ -129,7 +129,7 @@ export const RateGlyph = ({ status, size, on, presses, burst }: {
       className={pop ? 'pop' : undefined}
       onAnimationEnd={(event: AnimationEvent) => { if (event.animationName === 'rate-bounce') setPlayed(presses) }}
     >
-      <Icon size={size} strokeWidth={1.5} fill={on ? 'currentColor' : 'none'} />
+      <Icon size={size} filled={on} />
       {pop && burst ? <span className='burst' /> : undefined}
     </span>
   )

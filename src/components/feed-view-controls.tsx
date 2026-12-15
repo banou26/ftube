@@ -1,8 +1,9 @@
 import type { FeedSurface } from '../feeds/settings'
 
 import { css } from '@emotion/react'
-import { LayoutGrid, List, Settings } from 'lucide-react'
 
+import { Grid, List, Settings } from './symbols'
+import { chipStyle } from './ui/choice-styles'
 import { setFeedLayout, toggleCustomFeedFilter, useFeedViewSettings } from '../feeds/settings'
 
 const buttonsStyle = css`
@@ -45,26 +46,7 @@ const filterChipsStyle = css`
   gap: 0.8rem;
 
   .custom-chip {
-    height: 3.2rem;
-    padding: 0 1.2rem;
-    border: none;
-    border-radius: 0.8rem;
-    background: var(--bg-chip);
-    color: var(--text-primary);
-    font-size: 1.4rem;
-    font-weight: 500;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: background 0.15s ease, color 0.15s ease;
-  }
-
-  .custom-chip:hover {
-    background: var(--bg-chip-hover);
-  }
-
-  .custom-chip[aria-pressed='true'] {
-    background: var(--bg-inverse);
-    color: var(--text-inverse);
+    ${chipStyle}
   }
 `
 
@@ -89,7 +71,7 @@ export const FeedViewButtons = (
         title='Grid view'
         onClick={() => setFeedLayout(surface, 'grid')}
       >
-        <LayoutGrid size={18} strokeWidth={1.75} aria-hidden='true' />
+        <Grid size={20} filled={layout === 'grid'} />
       </button>
       <button
         type='button'
@@ -99,7 +81,7 @@ export const FeedViewButtons = (
         title='List view'
         onClick={() => setFeedLayout(surface, 'list')}
       >
-        <List size={18} strokeWidth={1.75} aria-hidden='true' />
+        <List size={20} filled={layout === 'list'} />
       </button>
       <button
         type='button'
@@ -109,7 +91,7 @@ export const FeedViewButtons = (
         title='Feed display settings'
         onClick={onTogglePanel}
       >
-        <Settings size={18} strokeWidth={1.75} aria-hidden='true' />
+        <Settings size={20} filled={panelOpen} />
       </button>
     </div>
   )

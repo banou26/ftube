@@ -3,12 +3,12 @@ import type { RichTextRun } from './rich-text'
 import type { VideoCardData } from './video-card'
 
 import { css } from '@emotion/react'
-import { Check, ChevronLeft, ChevronRight, EllipsisVertical, Forward, MessageSquareText, ThumbsDown, ThumbsUp, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useMutation } from 'urql'
 import { Link } from 'wouter'
 
 import { gql } from '../generated'
+import { Check, ChevronLeft, ChevronRight, Close, Comments as MessageSquareText, Dislike, Like, More, Share as Forward } from './symbols'
 import { FTUBE_SHARE_ORIGIN } from '../origins'
 import { copyShareLink } from '../player/quick-share'
 import { useSession } from '../session'
@@ -517,7 +517,7 @@ const PostActions = ({ post }: { post: PostCardData }) => {
         disabled={!post.actionsToken && signedIn}
         onClick={() => rate('LIKE')}
       >
-        <ThumbsUp size={18} strokeWidth={1.5} fill={effectiveStatus === 'LIKE' ? 'currentColor' : 'none'} />
+        <Like size={20} filled={effectiveStatus === 'LIKE'} />
       </button>
       {post.voteCountText ? <span className='post-vote-count'>{post.voteCountText}</span> : undefined}
       <button
@@ -528,7 +528,7 @@ const PostActions = ({ post }: { post: PostCardData }) => {
         disabled={!post.actionsToken && signedIn}
         onClick={() => rate('DISLIKE')}
       >
-        <ThumbsDown size={18} strokeWidth={1.5} fill={effectiveStatus === 'DISLIKE' ? 'currentColor' : 'none'} />
+        <Dislike size={20} filled={effectiveStatus === 'DISLIKE'} />
       </button>
     </div>
   )
@@ -675,7 +675,7 @@ const PostImageLightbox = (
       }}
     >
       <button type='button' className='viewer-btn viewer-close' aria-label='Close image' onClick={onClose}>
-        <X size={22} strokeWidth={2} />
+        <Close size={22} />
       </button>
       {total > 1
         ? (
@@ -685,7 +685,7 @@ const PostImageLightbox = (
             aria-label='Previous image'
             onClick={() => onChange((index - 1 + total) % total)}
           >
-            <ChevronLeft size={24} strokeWidth={2} />
+            <ChevronLeft size={24} />
           </button>
         )
         : undefined}
@@ -699,7 +699,7 @@ const PostImageLightbox = (
               aria-label='Next image'
               onClick={() => onChange((index + 1) % total)}
             >
-              <ChevronRight size={24} strokeWidth={2} />
+              <ChevronRight size={24} />
             </button>
             <span className='viewer-count'>{index + 1} / {total}</span>
           </>
@@ -859,11 +859,11 @@ export const PostCard = (
                   : (
                     <div className='post-actions'>
                       <button type='button' className='post-action' aria-label='Like post' disabled>
-                        <ThumbsUp size={18} strokeWidth={1.5} />
+                        <Like size={20} />
                       </button>
                       {post.voteCountText ? <span className='post-vote-count'>{post.voteCountText}</span> : undefined}
                       <button type='button' className='post-action' aria-label='Dislike post' disabled>
-                        <ThumbsDown size={18} strokeWidth={1.5} />
+                        <Dislike size={20} />
                       </button>
                     </div>
                   )}
@@ -876,7 +876,7 @@ export const PostCard = (
                     title={copied ? 'Link copied' : 'Share post'}
                     onClick={() => void sharePost()}
                   >
-                    {copied ? <Check size={18} strokeWidth={1.5} /> : <Forward size={18} strokeWidth={1.5} />}
+                    {copied ? <Check size={20} /> : <Forward size={20} />}
                   </button>
                   {hasCommentLink
                     ? (
@@ -885,7 +885,7 @@ export const PostCard = (
                         className='post-comments'
                         aria-label={post.commentCountLabel ?? (post.commentCountText ? `${post.commentCountText} comments` : 'Comments')}
                       >
-                        <MessageSquareText size={18} strokeWidth={1.5} />
+                        <MessageSquareText size={20} />
                         {post.commentCountText ? <span>{post.commentCountText}</span> : undefined}
                       </Link>
                     )
@@ -895,7 +895,7 @@ export const PostCard = (
                     align='end'
                     trigger={
                       <button type='button' className='post-action post-more' aria-label='More actions'>
-                        <EllipsisVertical size={18} strokeWidth={1.5} />
+                        <More size={20} />
                       </button>
                     }
                   >
@@ -974,7 +974,7 @@ export const PostCard = (
                     {interactive
                       ? <PostActions post={post} />
                       : post.voteCountText
-                        ? <span className='post-votes'><ThumbsUp size={18} strokeWidth={1.5} />{post.voteCountText}</span>
+                        ? <span className='post-votes'><Like size={20} />{post.voteCountText}</span>
                         : undefined}
                     {post.commentCountText
                       ? (
@@ -983,14 +983,14 @@ export const PostCard = (
                           className='post-comments'
                           aria-label={post.commentCountLabel ?? `${post.commentCountText} comments`}
                         >
-                          <MessageSquareText size={18} strokeWidth={1.5} />
+                          <MessageSquareText size={20} />
                           {post.commentCountText}
                         </Link>
                       )
                       : showCommentLink
                         ? (
                           <Link href={`/post/${post.id}`} className='post-comments' aria-label='Comments'>
-                            <MessageSquareText size={18} strokeWidth={1.5} />
+                            <MessageSquareText size={20} />
                             Comments
                           </Link>
                         )

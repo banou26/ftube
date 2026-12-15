@@ -1,11 +1,11 @@
 import type { ComponentChildren, FunctionComponent } from 'preact'
 
 import { css } from '@emotion/react'
-import { CircleUserRound } from 'lucide-react'
 
+import { Account } from './symbols'
 import { signIn } from '../sign-in'
 
-type PromptIcon = FunctionComponent<{ size?: number, strokeWidth?: number }>
+type PromptIcon = FunctionComponent<{ size?: number, filled?: boolean }>
 
 const style = css`
   display: flex;
@@ -113,13 +113,13 @@ export const SignedOutPrompt = ({
 }) => (
   <div css={style} className='signed-out-prompt'>
     <span className='prompt-icon' aria-hidden='true'>
-      <Icon size={72} strokeWidth={1.25} />
+      <Icon size={72} filled />
     </span>
     <h2>{title}</h2>
     <p className='prompt-subtitle'>{subtitle}</p>
     <div className='prompt-actions'>
       <button type='button' className='sign-in' onClick={onSignIn}>
-        <CircleUserRound size={24} strokeWidth={1.5} aria-hidden='true' />
+        <Account size={24} aria-hidden='true' />
         Sign in
       </button>
       {actions}

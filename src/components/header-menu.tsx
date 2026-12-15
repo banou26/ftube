@@ -1,10 +1,11 @@
 import type { ThemePreference } from '../settings'
 
 import { css } from '@emotion/react'
-import { Check, ChevronLeft, ChevronRight, EllipsisVertical, Keyboard, LockKeyholeOpen, LogIn, LogOut, Moon, Settings, Users } from 'lucide-react'
+import { Keyboard, LogIn, LogOut, Moon } from 'lucide-react'
 import { createPortal } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
+import { Check, ChevronLeft, ChevronRight, Groups, More, Settings, Unlock } from './symbols'
 import { FKN_BOUND_MS, within } from '../groups/sync'
 import { checkGroups, fknLib, readFkn } from '../groups/sync-live'
 import { chordForRoute, GLOBAL_SHORTCUTS, hasOpenOverlay, isTypingElement } from '../navigation/spatial'
@@ -56,7 +57,7 @@ const FknRows = ({ fkn: { lib, signedIn, locked } }: { fkn: FknState }) => {
   }
   return (
     <>
-      {locked ? <MenuItem icon={LockKeyholeOpen} label='Unlock FKN storage' onSelect={() => void lib.fs.unlock().then(recheck, () => {})} /> : undefined}
+      {locked ? <MenuItem icon={Unlock} label='Unlock FKN storage' onSelect={() => void lib.fs.unlock().then(recheck, () => {})} /> : undefined}
       <MenuItem
         icon={LogOut}
         label='Sign out of FKN'
@@ -126,7 +127,7 @@ const HeaderMenuPanel = ({ compact, onShortcuts }: { compact: boolean, onShortcu
         ariaKeyShortcuts={kbNav ? GLOBAL_SHORTCUTS.shortcutsDialog.ariaKeyShortcuts : undefined}
         onSelect={onShortcuts}
       />
-      <MenuItem icon={Users} label='Watch together' href='/party' />
+      <MenuItem icon={Groups} label='Watch together' href='/party' />
       {compact && (
         <>
           <MenuSeparator />
@@ -173,7 +174,7 @@ export const HeaderMenu = ({ compact }: { compact: boolean }) => {
         label='More'
         trigger={
           <button type='button' className='icon-button' aria-label='More'>
-            <EllipsisVertical size={24} strokeWidth={1.5} />
+            <More size={24} />
           </button>
         }
       >

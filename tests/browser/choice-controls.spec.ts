@@ -1,0 +1,87 @@
+import type { Page } from '@playwright/test'
+
+import { expect, hideFknNotice, test } from './test'
+
+const library = async (page: Page) => {
+  await hideFknNotice(page)
+  await page.route('**/__yt_engine__/**', route => route.abort())
+  await page.goto('/privacy')
+  await page.evaluate(async path => {
+    const harness = await import(path) as typeof import('./fixtures/you-harness')
+    harness.mountYou({ playlists: true, routed: true })
+  }, '/tests/browser/fixtures/you-harness.tsx')
+  return page.locator('[data-you-harness] [data-kb-card-key="playlist:PL-demo-1"]')
+}
+
+test('a playlist cover provides two independent native links and reveals actions on keyboard focus', async ({ page }) => {
+  const card = await library(page)
+  const view = card.getByRole('link', { name: 'View playlist Saved Demo' })
+  const play = card.getByRole('link', { name: 'Play all in Saved Demo' })
+  await expect(view).toHaveAttribute('href', '/playlist?list=PL-demo-1')
+  await expect(play).toHaveAttribute('href', '/playlist?list=PL-demo-1&play=1')
+  await expect(card.locator('a a')).toHaveCount(0)
+  await view.focus()
+  await expect(card.locator('.cover-actions')).toHaveCSS('opacity', '1')
+  await page.keyboard.press('Tab')
+  await expect(play).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/playlist\?list=PL-demo-1$/)
+})
+
+test.describe('touch playlist actions', () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 720 } })
+
+  test('Play all stays visible without hover and opens the first playlist slot', async ({ page }) => {
+    const card = await library(page)
+    const play = card.getByRole('link', { name: 'Play all in Saved Demo' })
+    await expect(card.locator('.cover-actions')).toHaveCSS('opacity', '1')
+    const actions = card.locator('.cover-actions')
+    expect(await actions.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await play.tap()
+    await expect(page).toHaveURL(/\/playlist\?list=PL-demo-1&play=1$/)
+    await page.evaluate(async path => {
+      const harness = await import(path) as typeof import('./fixtures/playlist-undo-harness')
+      harness.mountPlaylistUndoHarness()
+    }, '/tests/browser/fixtures/playlist-undo-harness.tsx')
+    await expect.poll(() => {
+      const url = new URL(page.url())
+      return [url.pathname, url.searchParams.get('v'), url.searchParams.get('list'), url.searchParams.get('index')]
+    }).toEqual(['/watch', 'v1', 'PL-demo-1', '1'])
+    await page.goBack()
+    await expect(page).toHaveURL(/\/feed\/you$/)
+  })
+})
+
+test('comment actions align on one row with short and large counts and keep accessible names', async ({ page }) => {
+  await hideFknNotice(page)
+  await page.goto('/privacy')
+  await page.evaluate(async path => {
+    const harness = await import(path) as typeof import('./fixtures/comments-harness')
+    harness.mountCommentsHarness()
+  }, '/tests/browser/fixtures/comments-harness.tsx')
+  const row = page.locator('[data-comments-harness] .comment .actions').first()
+  await expect(row.getByRole('button', { name: 'Reply', exact: true })).toBeVisible()
+  for (const width of [320, 390, 1366]) {
+    await page.setViewportSize({ width, height: 720 })
+    for (const count of ['0', '999.9M']) {
+      const metrics = await row.evaluate((el, text) => {
+        el.querySelector('.like-count')!.textContent = text
+        const actions = [...el.querySelectorAll<HTMLElement>('button, .creator-heart')]
+        const boxes = actions.map(item => item.getBoundingClientRect())
+        const centers = boxes.map(box => box.y + box.height / 2)
+        return {
+          names: actions.map(button => (button.getAttribute('aria-label') ?? button.textContent)?.trim()),
+          sizes: actions.filter(item => item.tagName === 'BUTTON').map(button => button.querySelector('svg')?.getBoundingClientRect().width),
+          drift: Math.max(...centers) - Math.min(...centers),
+          overflow: el.scrollWidth - el.clientWidth,
+          dimensions: [el.clientWidth, ...Array.from(el.children, item => [item.className, item.clientWidth, item.getBoundingClientRect().top])],
+        }
+      }, count)
+      expect(metrics.names).toEqual(['Like', 'Dislike', 'Loved by Creator', 'Reply'])
+      expect(metrics.sizes).toEqual([20, 20, 20])
+      expect(metrics.drift, `${width}px, ${count} ${JSON.stringify(metrics.dimensions)}`).toBeLessThanOrEqual(1)
+      expect(metrics.overflow).toBeLessThanOrEqual(1)
+    }
+  }
+})

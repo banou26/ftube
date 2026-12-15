@@ -12,6 +12,7 @@ import { css } from '@emotion/react'
 import { RotateCcw, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
+import { chipStyle } from './ui/choice-styles'
 import {
   addBlockedChannel,
   addBlockedKeyword,
@@ -103,27 +104,12 @@ const panelStyle = css`
     border-bottom: 1px solid var(--border-subtle);
   }
 
-  .tab-btn {
+  .tab-btn,
+  .seg-btn {
+    ${chipStyle}
     flex: 1;
-    height: 3.2rem;
-    padding: 0 1rem;
-    border: none;
-    border-radius: 0.8rem;
-    background: var(--bg-chip);
-    color: var(--text-primary);
+    padding: 0 0.8rem;
     font-size: 1.3rem;
-    font-weight: 500;
-    cursor: pointer;
-    transition: background 0.15s ease;
-  }
-
-  .tab-btn:hover {
-    background: var(--bg-chip-hover);
-  }
-
-  .tab-btn[aria-selected='true'] {
-    background: var(--bg-inverse);
-    color: var(--text-inverse);
   }
 
   .panel-body {
@@ -156,29 +142,6 @@ const panelStyle = css`
     gap: 0.6rem;
   }
 
-  .seg-btn {
-    flex: 1;
-    height: 3.2rem;
-    padding: 0 1rem;
-    border: none;
-    border-radius: 0.8rem;
-    background: var(--bg-chip);
-    color: var(--text-primary);
-    font-size: 1.3rem;
-    font-weight: 500;
-    cursor: pointer;
-    transition: background 0.15s ease;
-  }
-
-  .seg-btn:hover {
-    background: var(--bg-chip-hover);
-  }
-
-  .seg-btn[aria-pressed='true'] {
-    background: var(--bg-inverse);
-    color: var(--text-inverse);
-  }
-
   .check-row {
     display: flex;
     align-items: center;
@@ -189,10 +152,42 @@ const panelStyle = css`
   }
 
   .check-row input[type='checkbox'] {
-    width: 1.7rem;
-    height: 1.7rem;
+    flex: none;
     margin: 0;
-    accent-color: var(--accent);
+    accent-color: var(--action-fill);
+  }
+
+  @media (forced-colors: none) {
+    .check-row input[type='checkbox'] {
+      appearance: none;
+      display: grid;
+      align-items: center;
+      width: 3.6rem;
+      height: 2rem;
+      padding: 0.2rem;
+      border-radius: 1rem;
+      background: var(--text-secondary);
+      cursor: pointer;
+    }
+
+    .check-row input::before {
+      content: '';
+      width: 1.6rem;
+      height: 1.6rem;
+      border-radius: 50%;
+      background: var(--bg-base);
+    }
+
+    .check-row input:checked { background: var(--action-fill); }
+    .check-row input:checked::before {
+      justify-self: end;
+      background: var(--action-ink);
+    }
+
+    .check-row input:disabled {
+      cursor: default;
+      opacity: 0.55;
+    }
   }
 
   .field {
@@ -304,17 +299,20 @@ const panelStyle = css`
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
-    height: 2.8rem;
-    padding: 0 0.6rem 0 1rem;
-    border-radius: 1.4rem;
+    min-height: 3.2rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    padding: 0 0.4rem 0 1rem;
+    border-radius: 0.8rem;
     background: var(--bg-chip);
     font-size: 1.25rem;
     color: var(--text-primary);
   }
 
   .tag button {
-    width: 2rem;
-    height: 2rem;
+    flex: none;
+    width: 2.6rem;
+    height: 2.6rem;
     padding: 0;
     display: inline-flex;
     align-items: center;

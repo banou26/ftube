@@ -1,11 +1,11 @@
 import type { SubscriptionsFeedQuery } from '../generated/graphql'
 
 import { css } from '@emotion/react'
-import { TvMinimalPlay } from 'lucide-react'
 import { useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 import { Link } from 'wouter'
 
+import { Subscriptions } from '../components/symbols'
 import { useDocumentTitle } from '../app'
 import { DataFailure } from '../components/data-failure'
 import { FeedSettingsPanel } from '../components/feed-settings-panel'
@@ -258,7 +258,7 @@ const SubscriptionsFeedPage = () => {
     return (
       <main css={style}>
         <SignedOutPrompt
-          icon={TvMinimalPlay}
+          icon={Subscriptions}
           title="Don't miss new videos"
           subtitle='Sign in to see updates from your favorite YouTube channels'
         />

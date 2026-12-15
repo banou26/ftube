@@ -47,6 +47,8 @@ export const THEME_TOKEN_KEYS = [
   '--transcript-tint',
   '--transcript-tint-text',
   '--brand-red',
+  '--action-fill',
+  '--action-ink',
   '--brand-mark',
   '--brand-mark-ink',
 ] as const
@@ -291,6 +293,8 @@ export const generateThemePalette = (inputHex: string, mode: ThemeMode): ThemePa
       '--transcript-tint': rgba(accent, 0.14),
       '--transcript-tint-text': accentHover,
       '--brand-red': brandRed,
+      '--action-fill': brandMark,
+      '--action-ink': brandMarkInk,
       '--brand-mark': brandMark,
       '--brand-mark-ink': brandMarkInk,
     }
@@ -361,6 +365,8 @@ export const generateThemePalette = (inputHex: string, mode: ThemeMode): ThemePa
     '--transcript-tint': rgba(accent, 0.1),
     '--transcript-tint-text': accentHover,
     '--brand-red': brandRed,
+    '--action-fill': brandMark,
+    '--action-ink': brandMarkInk,
     '--brand-mark': brandMark,
     '--brand-mark-ink': brandMarkInk,
   }

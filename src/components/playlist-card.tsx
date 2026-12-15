@@ -1,16 +1,83 @@
 import type { PlaylistIcon } from './playlist'
 
 import { css } from '@emotion/react'
-import { ListVideo } from 'lucide-react'
 import { Link } from 'wouter'
 
 import { playlistHrefFor, restrictedPrivacyIcon } from './playlist'
+import { Play, Playlists } from './symbols'
 import { Thumbnail } from './thumbnail'
 
 export const playlistCardStyle = css`
-  display: flex;
-  flex-direction: column;
+  position: relative;
   min-width: 0;
+  container: playlist-card / inline-size;
+
+  .playlist-link {
+    display: block;
+    border-radius: 1.2rem;
+  }
+
+  .cover-actions {
+    position: absolute;
+    inset: 0.6rem 0 auto;
+    aspect-ratio: 16 / 9;
+    border-radius: 1.2rem;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 0.6rem;
+    color: var(--text-on-media);
+    pointer-events: none;
+  }
+
+  .cover-actions > * {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0 1.2rem;
+    min-height: 3.6rem;
+    border-radius: 2rem;
+    background: var(--bg-badge);
+    color: inherit;
+    font-size: 1.3rem;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .play-all {
+    pointer-events: auto;
+  }
+
+  .play-all:hover,
+  .play-all:focus-visible,
+  .playlist-link:hover + .cover-actions > span,
+  .playlist-link:focus-visible + .cover-actions > span {
+    color: #111;
+    background: #fff;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:not(:hover, :focus-within) .cover-actions {
+      opacity: 0;
+    }
+
+    .cover-actions {
+      background: var(--bg-scrim);
+    }
+  }
+
+  @container playlist-card (max-width: 218px) {
+    .cover-actions > * {
+      font-size: 1.2rem;
+      padding-inline: 0.6rem;
+      min-height: 3.2rem;
+    }
+
+    .play-all svg {
+      display: none;
+    }
+  }
 
   .cover-stack {
     position: relative;
@@ -111,45 +178,53 @@ export const PlaylistCard = (
     fallbackIcon?: PlaylistIcon
   },
 ) => {
+  const href = playlistHrefFor(id)
   const Privacy = restrictedPrivacyIcon(privacy)
   const meta = [channelName, updatedText].filter(part => part !== undefined && part !== null && part !== '')
   return (
-    // One link over the whole card: an anchor inside an anchor gets flattened
-    <Link
-      href={playlistHrefFor(id)}
-      css={playlistCardStyle}
-      className='card'
-      data-kb-card='true'
-      data-kb-card-key={`playlist:${id}`}
-      data-kb-card-primary='true'
-    >
-      <div className='cover-stack'>
-        <div className='cover'>
-          {thumbnail
-            ? <Thumbnail src={thumbnail} />
-            : (
-              <span className='cover-fallback'>
-                {FallbackIcon
-                  ? <FallbackIcon size={40} strokeWidth={1.5} />
-                  : <ListVideo size={40} strokeWidth={1.5} />}
-              </span>
-            )}
-          {videoCountText
-            ? (
-              <span className='count'>
-                <ListVideo size={14} strokeWidth={1.5} />
-                {videoCountText}
-              </span>
-            )
-            : undefined}
+    <div css={playlistCardStyle} className='card' data-kb-card='true' data-kb-card-key={`playlist:${id}`}>
+      <Link
+        href={href}
+        className='playlist-link'
+        data-kb-card-primary='true'
+        aria-label={`View playlist ${title}`}
+        aria-description={[videoCountText, ...meta].filter(Boolean).join(' • ') || undefined}
+      >
+        <div className='cover-stack'>
+          <div className='cover'>
+            {thumbnail
+              ? <Thumbnail src={thumbnail} />
+              : (
+                <span className='cover-fallback'>
+                  {FallbackIcon
+                    ? <FallbackIcon size={40} strokeWidth={1.5} />
+                    : <Playlists size={40} />}
+                </span>
+              )}
+            {videoCountText
+              ? (
+                <span className='count'>
+                  <Playlists size={16} />
+                  {videoCountText}
+                </span>
+              )
+              : undefined}
+          </div>
         </div>
+        <h3 className='card-title'>{title}</h3>
+        <div className='card-meta'>
+          {Privacy ? <Privacy size={14} strokeWidth={1.5} /> : undefined}
+          <span>{meta.length > 0 ? meta.join(' • ') : 'View full playlist'}</span>
+        </div>
+      </Link>
+      <div className='cover-actions'>
+        <span aria-hidden='true'>View playlist</span>
+        <Link className='play-all' href={`${href}&play=1`} aria-label={`Play all in ${title}`}>
+          <Play size={18} filled />
+          Play all
+        </Link>
       </div>
-      <h3 className='card-title'>{title}</h3>
-      <div className='card-meta'>
-        {Privacy ? <Privacy size={14} strokeWidth={1.5} /> : undefined}
-        <span>{meta.length > 0 ? meta.join(' • ') : 'View full playlist'}</span>
-      </div>
-    </Link>
+    </div>
   )
 }
 

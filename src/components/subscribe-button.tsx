@@ -1,8 +1,9 @@
 import { css } from '@emotion/react'
-import { Bell, BellOff, BellRing, ChevronDown, UserMinus } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useMutation } from 'urql'
 
+import { pillStyle } from './ui/choice-styles'
+import { Bell, BellOff, BellRing, ExpandMore, Unsubscribe } from './symbols'
 import type { NotificationLevel } from '../generated/graphql'
 
 import { gql } from '../generated'
@@ -55,38 +56,23 @@ export const subscribeStyle = css`
     position: relative;
     z-index: 1;
     flex: none;
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    height: var(--action-height, 3.6rem);
-    padding: 0 1.6rem;
-    border: none;
-    border-radius: calc(var(--action-height, 3.6rem) / 2);
-    background: var(--bg-inverse);
-    color: var(--text-inverse);
-    font-size: 1.4rem;
-    font-weight: 500;
-    cursor: pointer;
+    ${pillStyle}
     transition: background 0.15s ease, color 0.15s ease;
   }
 
-  .subscribe:hover:not(:disabled, [aria-disabled='true']) {
-    background: var(--bg-inverse-hover);
+  .subscribe:not(.subscribed) {
+    background: var(--action-fill);
+    color: var(--action-ink);
+  }
+
+  .subscribe:not(.subscribed):hover:not(:disabled, [aria-disabled='true']) {
+    background: color-mix(in srgb, var(--action-fill) 90%, var(--bg-inverse));
   }
 
   .subscribe:disabled,
   .subscribe[aria-disabled='true'] {
     opacity: 0.6;
     cursor: default;
-  }
-
-  .subscribe.subscribed {
-    background: var(--bg-chip);
-    color: var(--text-primary);
-  }
-
-  .subscribe.subscribed:hover:not([aria-disabled='true']) {
-    background: var(--bg-chip-hover);
   }
 
   .subscribe.subscribed.bursting {
@@ -395,9 +381,9 @@ export const SubscribeButton = (
             aria-disabled={pending || undefined}
             onClick={() => { if (!pending) changeOpen(!open) }}
           >
-            <level.Icon size={18} strokeWidth={1.5} />
+            <level.Icon size={20} filled={level.level === 'ALL'} />
             {compact ? undefined : 'Subscribed'}
-            <ChevronDown size={14} strokeWidth={1.5} />
+            <ExpandMore size={14} />
           </button>
           {open
             ? (
@@ -413,7 +399,7 @@ export const SubscribeButton = (
                   </MenuItem>
                 ))}
                 <MenuDivider />
-                <MenuItem icon={UserMinus} onSelect={onUnsubscribe}>
+                <MenuItem icon={Unsubscribe} onSelect={onUnsubscribe}>
                   Unsubscribe
                 </MenuItem>
               </Popup>

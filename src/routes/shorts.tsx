@@ -2,11 +2,11 @@ import type { ShortsFeedQuery } from '../generated/graphql'
 
 import { exitFullscreen, requestFullscreen } from '@banou/ponyfill/fullscreen'
 import { css } from '@emotion/react'
-import { Check, ChevronDown, ChevronUp, MessageCircle, MoreVertical, Share2 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 import { Link, useRoute } from 'wouter'
 
+import { Check, Comments as MessageCircle, ExpandLess, ExpandMore, More, Share as Share2 } from '../components/symbols'
 import { useDocumentTitle, useMediaQuery } from '../app'
 import { Comments } from '../components/comments'
 import { DataFailure } from '../components/data-failure'
@@ -837,7 +837,7 @@ const Slide = (
           {dislikes !== undefined ? formatCompact(dislikes) : 'Dislike'}
         </button>
         <button type='button' className='rail-button' aria-label='Comments' tabIndex={inactiveTabIndex} onClick={onComments}>
-          <span className='glyph'><MessageCircle size={24} strokeWidth={1.5} /></span>
+          <span className='glyph'><MessageCircle size={24} /></span>
           {meta?.commentCountText ?? 'Comments'}
         </button>
         <button
@@ -850,7 +850,7 @@ const Slide = (
           onClick={(event: MouseEvent) => quickShare.onShareClick(event, onShare)}
         >
           <span className='glyph'>
-            {quickShare.copied ? <Check size={24} strokeWidth={1.5} /> : <Share2 size={24} strokeWidth={1.5} />}
+            {quickShare.copied ? <Check size={24} /> : <Share2 size={24} />}
           </span>
           {quickShare.copied ? 'Copied' : 'Share'}
         </button>
@@ -865,7 +865,7 @@ const Slide = (
           onOpenChange={onMenuOpenChange}
           trigger={
             <button type='button' className='rail-button' aria-label='More actions' tabIndex={inactiveTabIndex}>
-              <span className='glyph'><MoreVertical size={24} strokeWidth={1.5} /></span>
+              <span className='glyph'><More size={24} /></span>
             </button>
           }
         />
@@ -1531,10 +1531,10 @@ export const ShortsPage = () => {
       {active === undefined && fetching ? <p className='notice'>Loading more…</p> : undefined}
       <div className='pager'>
         <button ref={prevBtnRef} type='button' aria-label='Previous short' disabled={activeIndex <= 0} onClick={() => step(-1)}>
-          <ChevronUp size={24} strokeWidth={1.5} />
+          <ExpandLess size={24} />
         </button>
         <button ref={nextBtnRef} type='button' aria-label='Next short' disabled={activeIndex >= items.length - 1} onClick={() => step(1)}>
-          <ChevronDown size={24} strokeWidth={1.5} />
+          <ExpandMore size={24} />
         </button>
       </div>
     </main>

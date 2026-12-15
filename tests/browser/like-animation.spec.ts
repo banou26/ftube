@@ -71,10 +71,17 @@ test('a press on Like fills the thumb with a bounce and a burst at once, and the
   await settle(page)
   expect(await animations(page)).toEqual([])
 
+  const icon = like.locator('svg[data-symbol="thumb_up"]')
+  await expect(icon).toHaveAttribute('data-filled', 'false')
+  const outline = await icon.locator('path').getAttribute('d')
+  expect(outline).toBeTruthy()
+
   // the thumb fills and plays while YouTube has not answered yet
   ratings.hold()
   await like.click()
   await expect(like).toHaveAttribute('aria-pressed', 'true')
+  await expect(icon).toHaveAttribute('data-filled', 'true')
+  expect(await icon.locator('path').getAttribute('d')).not.toBe(outline)
   await expect.poll(() => animations(page)).toEqual(['Like:rate-bounce', 'Like:rate-burst'])
   await ratings.release()
   await expect(like).toBeEnabled()
@@ -82,6 +89,8 @@ test('a press on Like fills the thumb with a bounce and a burst at once, and the
   await clearAnimations(page)
   await like.click()
   await expect(like).toHaveAttribute('aria-pressed', 'false')
+  await expect(icon).toHaveAttribute('data-filled', 'false')
+  expect(await icon.locator('path').getAttribute('d')).toBe(outline)
   await expect.poll(() => animations(page)).toEqual(['Like:rate-bounce'])
   await expect(like).toBeEnabled()
 

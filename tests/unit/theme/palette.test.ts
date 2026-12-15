@@ -21,6 +21,8 @@ describe('theme palette generator', () => {
       for (const mode of ['dark', 'light'] as const) {
         const p = generateThemePalette(hex, mode)
 
+        expect(contrastRatio(p['--action-ink'], p['--action-fill']), `${hex} ${mode} action text`).toBeGreaterThanOrEqual(4.5)
+
         // Primary text meets AAA (>= 7.0) on base, subtle, elevated, menu, chip, input
         for (const bg of [p['--bg-base'], p['--bg-subtle'], p['--bg-elevated'], p['--bg-menu'], p['--bg-chip'], p['--bg-input']]) {
           expect(contrastRatio(p['--text-primary'], bg), `${hex} ${mode} text-primary vs ${bg}`).toBeGreaterThanOrEqual(7.0)

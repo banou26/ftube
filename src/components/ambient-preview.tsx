@@ -19,9 +19,10 @@ import {
   drawAmbientFrame,
 } from '@banou/media-player/ambient'
 import { css } from '@emotion/react'
-import { AudioLines, Captions, CaptionsOff, Maximize, Minimize, Pause, Play, ThumbsDown, ThumbsUp } from 'lucide-react'
+import { AudioLines, Captions, CaptionsOff, Maximize, Minimize, Pause, Play } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 
+import { Dislike, Like } from './symbols'
 import { useReducedMotion } from '../player/ambient-glow'
 import {
   AMBIENT_AREA_OPTIONS,
@@ -1131,10 +1132,10 @@ export const AmbientPreview = ({
                 <div className='mini-actions'>
                   <span className='mini-action primary'>Subscribe</span>
                   <span className='mini-action mini-like-pill' data-preview-like-pill='true'>
-                    <ThumbsUp size={10} strokeWidth={2} aria-hidden='true' />
+                    <Like size={10} aria-hidden='true' />
                     <span>12K</span>
                     <span className='mini-like-divider' aria-hidden='true' />
-                    <ThumbsDown size={10} strokeWidth={2} aria-hidden='true' />
+                    <Dislike size={10} aria-hidden='true' />
                     {showDislikes ? <span data-preview-dislike-count='true'>140</span> : undefined}
                   </span>
                 </div>

@@ -4,12 +4,13 @@ import type { ClipRange } from '../player/clips'
 import type { CollaborationData } from './byline'
 
 import { css } from '@emotion/react'
-import { ArrowLeftRight, Ban, Check, ChevronLeft, CircleMinus, Clock, Download, EllipsisVertical, ListPlus, ListVideo, Share2 } from 'lucide-react'
+import { ArrowLeftRight, Ban, ChevronLeft, CircleMinus, ListPlus } from 'lucide-react'
 import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useMutation, useQuery, useClient } from 'urql'
 import { Link } from 'wouter'
 
 // reuses save-menu.tsx's documents rather than a second gql() copy: two operations cannot share a name
+import { Check, Downloads, More, Playlists, Share as Share2, WatchLater } from './symbols'
 import { gql } from '../generated'
 import { AddToPlaylistDocument, SavePlaylistsDocument } from '../generated/graphql'
 import { FTUBE_SHARE_ORIGIN } from '../origins'
@@ -282,9 +283,9 @@ const CardMenuPanel = (
       {view === 'root'
         ? (
           <>
-            {!short ? <MenuItem icon={ListVideo} label='Add to queue' onSelect={onAddToQueue} /> : undefined}
+            {!short ? <MenuItem icon={Playlists} label='Add to queue' onSelect={onAddToQueue} /> : undefined}
             <MenuItem
-              icon={savedWatchLater ? Check : Clock}
+              icon={savedWatchLater ? Check : WatchLater}
               label={savedWatchLater ? 'Saved to Watch later' : 'Save to Watch later'}
               disabled={!ready || pending !== undefined || savedWatchLater}
               onSelect={() => {
@@ -313,7 +314,7 @@ const CardMenuPanel = (
             {!live
               ? (
                 <MenuItem
-                  icon={Download}
+                  icon={Downloads}
                   label='Download'
                   onSelect={() => openDownloadDialog({
                     videoId,
@@ -443,7 +444,7 @@ export const VideoCardMenu = (
       align='start'
       trigger={
         <button type='button' className='more' aria-label={`More actions for ${title}`}>
-          <EllipsisVertical size={iconSize} fill='currentColor' strokeWidth={2} />
+          <More size={iconSize} />
         </button>
       }
     >

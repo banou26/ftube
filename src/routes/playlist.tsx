@@ -653,7 +653,7 @@ const PlaylistPage = () => {
   const accountScoped = listId === WATCH_LATER_ID || listId === LIKED_VIDEOS_ID
   const { ready, signedIn } = useSession()
   const signedOutOfOwnList = accountScoped && ready && !signedIn
-  const [{ data, error, fetching }, reexecute] = useQuery({
+  const [{ data, error, fetching, operation }, reexecute] = useQuery({
     query: PLAYLIST_VIEW_QUERY,
     variables: { id: listId, cursor: pages[pages.length - 1]?.cursor },
     pause: listId.length === 0 || (accountScoped && (!ready || !signedIn))
@@ -668,7 +668,7 @@ const PlaylistPage = () => {
   const [removing, setRemoving] = useState<string[]>([])
 
   const unavailable = error?.graphQLErrors.find(entry => entry.message.startsWith(PLAYLIST_UNAVAILABLE))
-  const page = data?.playlist
+  const page = operation?.variables.id === listId ? data?.playlist : undefined
   // urql keeps the previous result while the next page is in flight, so the live page can repeat one already consumed
   const { items, cursor } = useInfiniteFeed({
     pages: page ? [...pages, page] : pages,
@@ -682,6 +682,13 @@ const PlaylistPage = () => {
 
   const rows = items.filter(item => !item.setVideoId || !removed.has(item.setVideoId))
   const first = rows[0]
+  const firstHref = first ? watchHrefFor(first.video.id, { list: listId, index: first.index ?? undefined }) : undefined
+  const playAll = params.get('play') === '1'
+  useEffect(() => {
+    if (!playAll || !firstHref || fetching || error || signedOutOfOwnList) return
+    setQueueShuffle(false)
+    navigate(firstHref, { replace: true })
+  }, [playAll, firstHref, fetching, error, signedOutOfOwnList, navigate])
 
   const onMore = () => {
     if (!page?.cursor || fetching || error) return
@@ -830,10 +837,11 @@ const PlaylistPage = () => {
                     ? <PlaylistDescription key={listId} description={playlist.description} />
                     : undefined}
                   <div className='actions'>
-                    {first
+                    {firstHref
                       ? (
                         <Link
-                          href={watchHrefFor(first.video.id, { list: listId, index: first.index ?? undefined })}
+                          href={firstHref}
+                          onClick={() => setQueueShuffle(false)}
                           className='pill'
                         >
                           <Play size={20} strokeWidth={1.5} fill='currentColor' />

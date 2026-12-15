@@ -1,10 +1,10 @@
 import type { LibraryPlaylistsQuery } from '../generated/graphql'
 
 import { css } from '@emotion/react'
-import { Clock, ListVideo, ThumbsUp } from 'lucide-react'
 import { useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 
+import { Like, Playlists, WatchLater } from '../components/symbols'
 import { useDocumentTitle } from '../app'
 import { DataFailure } from '../components/data-failure'
 import { LIKED_VIDEOS_ID, WATCH_LATER_ID } from '../components/playlist'
@@ -34,8 +34,8 @@ type LibraryPage = LibraryPlaylistsQuery['playlists']
 type LibraryPlaylist = LibraryPage['items'][number]
 
 const PINNED = [
-  { id: WATCH_LATER_ID, title: 'Watch later', Icon: Clock },
-  { id: LIKED_VIDEOS_ID, title: 'Liked videos', Icon: ThumbsUp }
+  { id: WATCH_LATER_ID, title: 'Watch later', Icon: WatchLater },
+  { id: LIKED_VIDEOS_ID, title: 'Liked videos', Icon: Like }
 ]
 
 const FIRST_PAGE_SKELETONS = 12
@@ -57,81 +57,6 @@ const style = css`
     grid-template-columns: repeat(auto-fill, minmax(25.6rem, 1fr));
     column-gap: 1.6rem;
     row-gap: 2.4rem;
-  }
-
-  .card {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-
-  .cover {
-    position: relative;
-    aspect-ratio: 16 / 9;
-    border-radius: 1.2rem;
-    overflow: hidden;
-    background: var(--bg-elevated);
-  }
-
-  .cover img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-
-  .cover-fallback {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    height: 100%;
-    color: var(--text-tertiary);
-  }
-
-  .count {
-    position: absolute;
-    right: 0.6rem;
-    bottom: 0.6rem;
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    padding: 0.1rem 0.4rem;
-    border-radius: 0.4rem;
-    background: var(--bg-badge);
-    color: var(--text-on-media);
-    font-size: 1.2rem;
-    font-weight: 500;
-    line-height: 1.8rem;
-  }
-
-  .card-title {
-    margin: 1.2rem 0 0;
-    font-size: 1.6rem;
-    font-weight: 500;
-    line-height: 2.2rem;
-    color: var(--text-primary);
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-
-  .card-meta {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    margin-top: 0.4rem;
-    font-size: 1.4rem;
-    color: var(--text-secondary);
-  }
-
-  .card-meta svg {
-    flex: none;
-  }
-
-  .card:hover .card-meta {
-    color: var(--text-primary);
   }
 
   .notice {
@@ -244,7 +169,7 @@ const PlaylistsFeedPage = () => {
     return (
       <main css={style}>
         <SignedOutPrompt
-          icon={ListVideo}
+          icon={Playlists}
           title='Enjoy your playlists'
           subtitle="Sign in to access playlists that you've created or saved"
         />

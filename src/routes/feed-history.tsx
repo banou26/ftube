@@ -3,11 +3,12 @@ import type { HistoryEntry, ImportedHistory } from '../history/browser-history'
 import type { HistoryTypeFilter } from './history-filter'
 
 import { css } from '@emotion/react'
-import { Download, History, Pause, Play, Search, Settings, Trash2, X } from 'lucide-react'
+import { Pause } from 'lucide-react'
 import { useEffect, useState } from 'preact/hooks'
 import { useMutation, useQuery } from 'urql'
 import { Link } from 'wouter'
 
+import { Close, Delete, Downloads, History, Play, Search, Settings } from '../components/symbols'
 import { useDocumentTitle } from '../app'
 import { DataFailure, lineFor } from '../components/data-failure'
 import { useExtensionExposed } from '../components/extension-notice'
@@ -575,7 +576,7 @@ const HistorySearchForm = (
   },
 ) => (
   <form className='search-form' role='search' onSubmit={onSubmit}>
-    <Search size={18} strokeWidth={1.5} aria-hidden='true' />
+    <Search size={18} aria-hidden='true' />
     <input
       type='search'
       className='search-input'
@@ -587,7 +588,7 @@ const HistorySearchForm = (
     {showClear
       ? (
         <button type='button' className='search-clear' aria-label='Clear search' onClick={onClearSearch}>
-          <X size={16} strokeWidth={1.5} />
+          <Close size={16} />
         </button>
       )
       : undefined}
@@ -860,7 +861,7 @@ const HistoryFeedPage = () => {
               disabled={clearing}
               onClick={() => setClearOpen(true)}
             >
-              <Trash2 size={18} strokeWidth={1.5} aria-hidden='true' />
+              <Delete size={18} aria-hidden='true' />
               Clear all watch history
             </button>
             <button
@@ -870,7 +871,7 @@ const HistoryFeedPage = () => {
               onClick={onTogglePause}
             >
               {isPaused
-                ? <Play size={18} strokeWidth={1.5} aria-hidden='true' />
+                ? <Play size={18} aria-hidden='true' />
                 : <Pause size={18} strokeWidth={1.5} aria-hidden='true' />}
               {isPaused ? 'Turn on watch history' : 'Pause watch history'}
             </button>
@@ -880,7 +881,7 @@ const HistoryFeedPage = () => {
               target='_blank'
               rel='noopener noreferrer'
             >
-              <Settings size={18} strokeWidth={1.5} aria-hidden='true' />
+              <Settings size={18} aria-hidden='true' />
               Manage all history
             </a>
             <nav className='activity-links' aria-label='Activity'>
@@ -930,7 +931,7 @@ const HistoryFeedPage = () => {
                       disabled={removing.includes(video.id)}
                       onClick={() => onRemove(video.id)}
                     >
-                      <X size={16} strokeWidth={1.5} />
+                      <Close size={16} />
                     </button>
                   </div>
                 ))}
@@ -1038,14 +1039,14 @@ const SignedOutHistory = ({ onSignIn }: { onSignIn: () => void }) => {
 
   const deleteButton = (
     <button type='button' className='sign-in' onClick={onDelete}>
-      <Trash2 size={20} strokeWidth={1.5} />
+      <Delete size={20} />
       Delete imported history
     </button>
   )
 
   const importButton = (label: string) => (
     <button type='button' className='sign-in' disabled={progress !== undefined} onClick={runImport}>
-      <Download size={20} strokeWidth={1.5} />
+      <Downloads size={20} />
       {progress === undefined ? label : `Importing… ${progress} videos`}
     </button>
   )
