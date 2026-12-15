@@ -18,7 +18,11 @@ Open **Edit layout** from the player's gear menu, or go to **Settings > Customiz
 
 **New profile** copies your current setup. Name it, arrange the controls and choose **Save**. **Cancel** discards the draft. Once you have more than one profile, switch between them in the gear menu or beside the player preview. If you hide the gear, the editor is still available in Settings.
 
-Each profile remembers the toolbar, gear menu, seek markers, sponsor color, repeat button behavior, fullscreen actions and frame generation. The original setup remains available as **Default**. **Reset bar** changes only the toolbar in the draft.
+Each profile remembers the toolbar, gear menu, seek markers, SponsorBlock colors and actions, repeat button behavior, fullscreen actions and frame generation. The original setup remains available as **Default**. **Reset bar** changes only the toolbar in the draft.
+
+## SponsorBlock
+
+Open **SponsorBlock segment types** in Playback and performance or under Player customization. Pick a color and choose **Auto skip**, **Prompt to skip**, **Show on timeline** or **Ignore** for each type. Only sponsors are skipped by default. Hover or scrub over a marker to see its type. Turn off **Skip sponsors** in Playback and performance to stop all segment lookups.
 
 ## DeArrow
 

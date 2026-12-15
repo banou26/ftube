@@ -90,7 +90,7 @@ const frameStyle = css`
   }
 
   /* above the view's like and share buttons, which take this corner in full screen and fullscreen theater */
-  &[data-fullscreen-actions='true'] .sponsor-skip {
+  &[data-fullscreen-actions='true'] .segment-actions {
     bottom: calc(var(--player-controls-clearance, 8rem) + 5.2rem);
   }
 

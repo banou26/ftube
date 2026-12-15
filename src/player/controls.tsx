@@ -48,6 +48,7 @@ import { SeekKnob } from './seek-knob'
 import { layoutSeekPreview } from './seek-preview'
 import { setSleepTimer, SLEEP_MINUTES, sleepDetail, sleepDuration } from './sleep-timer'
 import { SpeedPicker } from './speed-picker'
+import { SEGMENT_CATEGORIES, segmentColor } from './segment-options'
 import { isTouchPointer, shouldIgnoreHoverPointer } from './surface-interaction'
 import { VolumeControl } from './volume-control'
 
@@ -385,12 +386,10 @@ const style = css`
     transition: none;
   }
 
-  /* SponsorBlock's default or customized colour for sponsor segments */
   .sponsor {
     position: absolute;
     top: 0;
     bottom: 0;
-    background: var(--sponsor-segment-color, #00d400);
   }
 
   .clip-window {
@@ -497,6 +496,13 @@ const style = css`
   .preview-chapter {
     overflow: hidden;
     font-weight: 500;
+    text-overflow: ellipsis;
+  }
+
+  .preview-segment {
+    min-width: 0;
+    font-weight: 500;
+    overflow: hidden;
     text-overflow: ellipsis;
   }
 
@@ -1843,6 +1849,10 @@ export const PlayerControls = (
   const parts = barParts(activeChapters, duration)
   const offset = (time: number) => barOffset(parts, duration, time)
   const hoverChapter = hover ? activeChapters[chapterIndexAt(activeChapters, hover.time)] : undefined
+  const hoverSegments = hover && !isLive
+    ? [...new Set(segments.filter(part => part.start <= hover.time && hover.time < part.end)
+      .map(part => SEGMENT_CATEGORIES[part.category ?? 'sponsor'].name))].join(', ')
+    : ''
   const hoverPart = hover && parts.length > 1 ? parts.findLastIndex(part => part.start <= hover.time) : -1
 
   const timeAt = (clientX: number) => {
@@ -3369,7 +3379,7 @@ export const PlayerControls = (
         ? current
         : { railWidth: nextRail, playerHeight: nextPlayer, previewWidth: nextPreview }
     ))
-  }, [hover, filmstrip, frame?.width, frame?.height, hoverChapter?.title, showHeatmap, visible, video, previewLayout?.frameWidth, previewLayout?.frameHeight])
+  }, [hover, filmstrip, frame?.width, frame?.height, hoverChapter?.title, hoverSegments, showHeatmap, visible, video, previewLayout?.frameWidth, previewLayout?.frameHeight])
 
   return (
     <div
@@ -3380,7 +3390,6 @@ export const PlayerControls = (
       className={[visible || scrubbing || menuOpen || repeatMenuOpen || filmstrip ? 'visible' : '', filmstrip ? 'filmstrip-active' : ''].filter(Boolean).join(' ') || undefined}
       style={{
         '--player-height': `${video.clientHeight}px`,
-        '--sponsor-segment-color': settings.sponsorColor,
       }}
     >
       {layoutEditor && (
@@ -3460,11 +3469,16 @@ export const PlayerControls = (
             </div>
           ))}
           {!isLive && duration > 0
-            ? segments.map((part, index) => (
+            ? segments.filter(part => part.start < duration).map((part, index) => (
               <div
                 key={index}
                 className='sponsor'
-                style={{ left: offset(part.start), width: `calc(${offset(Math.min(part.end, duration))} - ${offset(part.start)})` }}
+                data-segment-category={part.category ?? 'sponsor'}
+                style={{
+                  left: offset(part.start),
+                  width: `calc(${offset(Math.min(part.end, duration))} - ${offset(part.start)})`,
+                  backgroundColor: segmentColor(settings, part.category ?? 'sponsor'),
+                }}
               />
             ))
             : undefined}
@@ -3515,6 +3529,7 @@ export const PlayerControls = (
                 : undefined}
               <div className='preview-time'>
                 <span>{barClock(hover.time)}</span>
+                {hoverSegments && <span className='preview-segment'>{hoverSegments}</span>}
                 {hoverChapter ? <span className='preview-chapter'>{hoverChapter.title}</span> : undefined}
               </div>
             </div>

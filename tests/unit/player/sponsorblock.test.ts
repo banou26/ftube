@@ -23,7 +23,7 @@ describe('hashPrefix', () => {
 
 describe('parseSegments', () => {
   it('keeps only the video asked for, out of every video sharing its prefix', () => {
-    expect(parseSegments(bucket, '2UG04RqWD8E')).toEqual([{ start: 26.743, end: 93.672 }])
+    expect(parseSegments(bucket, '2UG04RqWD8E')).toEqual([{ category: 'sponsor', start: 26.743, end: 93.672 }])
     expect(parseSegments(bucket, 'jNQXAC9IVRw')).toEqual([])
   })
 
@@ -38,7 +38,7 @@ describe('parseSegments', () => {
   it('sorts the parts by start and drops one that ends before it starts', () => {
     const sponsor = (segment: unknown) => ({ category: 'sponsor', actionType: 'skip', segment })
     const answer = [{ videoID: 'a', segments: [sponsor([40, 50]), sponsor([30, 20]), sponsor([5, 9]), sponsor(['5', 9])] }]
-    expect(parseSegments(answer, 'a')).toEqual([{ start: 5, end: 9 }, { start: 40, end: 50 }])
+    expect(parseSegments(answer, 'a')).toEqual([{ category: 'sponsor', start: 5, end: 9 }, { category: 'sponsor', start: 40, end: 50 }])
   })
 })
 

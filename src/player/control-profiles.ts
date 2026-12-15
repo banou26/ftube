@@ -4,6 +4,7 @@ import type { RepeatBarAction } from './repeat'
 import { normalizeHexColor } from '../theme/palette'
 import { coercePlayerBarLayout, coercePlayerMenuHidden, coercePlayerMenuOrder } from './control-layout'
 import { coerceRepeatBarAction } from './repeat'
+import { coerceSegmentRules, SEGMENT_CATEGORIES, type SegmentRules } from './segment-options'
 
 /** The choices reset together by Player customization. Playback and account preferences stay outside profiles. */
 export type PlayerCustomization = {
@@ -17,6 +18,7 @@ export type PlayerCustomization = {
   repeatBarAction: RepeatBarAction
   showRepeatStartMarker: boolean
   sponsorColor: string
+  sponsorRules: SegmentRules
   frameGeneration: boolean
 }
 
@@ -35,7 +37,7 @@ export const DEFAULT_PLAYER_PROFILE_ID = 'default'
 /** Maximum name length in the editor and persisted data. */
 export const MAX_PLAYER_PROFILE_NAME_LENGTH = 48
 /** Marker color for a fresh player setup. */
-export const DEFAULT_SPONSOR_COLOR = '#00d400'
+export const DEFAULT_SPONSOR_COLOR = SEGMENT_CATEGORIES.sponsor.color
 
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value)
@@ -53,6 +55,7 @@ export const playerCustomization = (value?: unknown): PlayerCustomization => {
     repeatBarAction: coerceRepeatBarAction(stored.repeatBarAction),
     showRepeatStartMarker: typeof stored.showRepeatStartMarker === 'boolean' ? stored.showRepeatStartMarker : true,
     sponsorColor: normalizeHexColor(stored.sponsorColor) ?? DEFAULT_SPONSOR_COLOR,
+    sponsorRules: coerceSegmentRules(stored.sponsorRules),
     frameGeneration: stored.frameGeneration === true,
   }
 }

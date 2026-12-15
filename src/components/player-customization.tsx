@@ -50,11 +50,13 @@ import {
 import { playerCustomization, playerProfileDraft, switchPlayerProfile } from '../player/control-profiles'
 import { FRAME_GEN_TARGET_FPS, frameGenSupported } from '../player/frame-gen'
 import { REPEAT_BAR_ACTION_OPTIONS } from '../player/repeat'
+import { CATEGORY_IDS, segmentAction, segmentColor } from '../player/segment-options'
 import { DEFAULT_SPONSOR_COLOR, getSettings, resetPlayerCustomization } from '../settings'
 import { isHexEditableDraft, normalizeHexColor } from '../theme/palette'
 import { dismissUndoableToast, showUndoableToast } from '../undo'
 import { CONTROL_ICONS } from './player-control-icons'
 import { PlayerLayoutEditor } from './player-layout-editor'
+import { SegmentSettings } from './segment-settings'
 import { Menu, MenuItem, MenuSeparator } from './ui/menu'
 
 type IconComp = FunctionComponent<{ size?: number, strokeWidth?: number, className?: string }>
@@ -1057,6 +1059,9 @@ const resolveDropTarget = (
  */
 export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
   const layout = settings.playerBarLayout
+  const markers = settings.skipSponsors
+    ? CATEGORY_IDS.filter(id => segmentAction(settings.sponsorRules, id) !== 'ignore')
+    : []
   const menuOrder = settings.playerMenuOrder
   const hiddenMenu = new Set<PlayerSettingsMenuItemId>(settings.playerMenuHidden)
 
@@ -1561,11 +1566,19 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
               : undefined}
             <div className='preview-rail'>
               <div className='preview-rail-fill' />
-              <div
-                className='preview-rail-sponsor'
-                data-preview-sponsor-marker='true'
-                style={{ backgroundColor: settings.sponsorColor }}
-              />
+              {markers.map((id, index) => (
+                <div
+                  key={id}
+                  className='preview-rail-sponsor'
+                  data-preview-segment={id}
+                  data-preview-sponsor-marker={id === 'sponsor' ? 'true' : undefined}
+                  style={{
+                    backgroundColor: segmentColor(settings, id),
+                    left: markers.length > 1 ? `${4 + index * 92 / markers.length}%` : undefined,
+                    width: markers.length > 1 ? `${Math.min(14, 60 / markers.length)}%` : undefined,
+                  }}
+                />
+              ))}
               {settings.showRepeatStartMarker
                 ? <div className='preview-rail-repeat' data-preview-repeat-marker='true' />
                 : undefined}
@@ -1684,6 +1697,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
             )
             : undefined}
         </div>
+        <SegmentSettings settings={settings} onUpdate={onUpdate} />
       </div>
 
       <div>

@@ -78,7 +78,8 @@ import { planPlayerSettingsSync } from './settings-sync'
 import { bindShortsMiniplayerWheel, type ShortsWheelStep } from './shorts-miniplayer-wheel'
 import { ShortcutsDialog } from './shortcuts'
 import { endSleepTimer, getSleepTimer, useSleepTimer } from './sleep-timer'
-import { CLOCK_SLACK, skipTarget } from './sponsorblock'
+import { SEGMENT_CATEGORIES, segmentAction } from './segment-options'
+import { CLOCK_SLACK, offeredSegment, skipTarget } from './sponsorblock'
 import {
   decideSurfaceClick,
   isExplicitNonTouchPointer,
@@ -229,11 +230,18 @@ export const playerStyle = css`
     }
   }
 
-  /* above the 72 px of seek rail and control groups, so it never covers a control */
-  .sponsor-skip {
+  .segment-actions {
     position: absolute;
     right: 1.2rem;
     bottom: var(--player-controls-clearance, 8rem);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.6rem;
+    max-width: calc(100% - 2.4rem);
+  }
+
+  .sponsor-skip {
     height: 3.6rem;
     padding: 0 1.6rem;
     border: none;
@@ -315,9 +323,13 @@ export const playerStyle = css`
   }
 
   @container player (max-width: 600px) {
-    .sponsor-skip {
+    .segment-actions {
       right: 0.8rem;
       bottom: var(--player-controls-clearance, 7.6rem);
+      max-width: calc(100% - 1.6rem);
+    }
+
+    .sponsor-skip {
       height: 3.2rem;
       padding: 0 1.2rem;
       font-size: 1.3rem;
@@ -941,6 +953,8 @@ const VideoPlayer = (
     return subscribeVideoPip(videoElement, sync)
   }, [videoElement])
 
+  const savedRules = useSetting('sponsorRules')
+  const sponsorRules = isEmbed ? {} : savedRules
   const sponsors = useRef(segments)
   sponsors.current = segments
   // the parts the viewer's last seek landed in, kept across restarts, which seek too
@@ -981,13 +995,15 @@ const VideoPlayer = (
       landing.current = Number.NaN
       if (!started) return
       // the skip's own seek keeps its Undo and excuses nothing, and any other seek leaves the Undo behind
-      excused.current = new Set([...(own ? [] : sponsors.current.filter(part => part.start <= time && time < part.end)), ...undone.current])
+      const sought = own ? [] : sponsors.current.filter(part =>
+        part.start <= time && time < part.end && segmentAction(latest.current.sponsorRules, part.category ?? 'sponsor') === 'auto')
+      excused.current = new Set([...sought, ...undone.current])
       undone.current = []
       if (!own) setSkipped(undefined)
     }
     const onTimeUpdate = () => {
       if (latest.current.activeClip && !latest.current.clipSuspended) return
-      const to = video.seeking ? undefined : skipTarget(sponsors.current, video.currentTime, excused.current)
+      const to = video.seeking ? undefined : skipTarget(sponsors.current, video.currentTime, excused.current, latest.current.sponsorRules)
       if (to !== undefined) skip(video, to)
     }
     video.addEventListener('playing', onPlaying)
@@ -1585,12 +1601,14 @@ const VideoPlayer = (
   longPressRef.current = longPress
 
   const latest = useRef({
+    sponsorRules,
     docked, inDocumentPip, grid, isLive, repeatRestart, sleepEndsAtVideoEnd, loopStart, embedEndAt, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
     toggleCaption, resizeCaptions, player, shortcuts, timesUp, chapterList, isEmbed,
     allowFullscreen: embed?.allowFullscreen ?? true,
     onEndReached: embed?.onEndReached,
   })
   latest.current = {
+    sponsorRules,
     docked, inDocumentPip, grid, isLive, repeatRestart, sleepEndsAtVideoEnd, loopStart, embedEndAt, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
     toggleCaption, resizeCaptions, player, shortcuts, timesUp, chapterList, isEmbed,
     allowFullscreen: embed?.allowFullscreen ?? true,
@@ -1912,10 +1930,11 @@ const VideoPlayer = (
     blocked: Boolean(status || refusal),
   })
   const time = state.currentTime
-  const undoable = skipped !== undefined && time > skipped.to - CLOCK_SLACK && time < skipped.to + SPONSOR_NOTICE
-  const upcoming = undoable
-    ? undefined
-    : segments.find(part => !excused.current.has(part) && part.start > time && part.start - time <= SPONSOR_NOTICE)
+  const undoable = skipped !== undefined && skipped.parts.some(part => segments.includes(part))
+    && time > skipped.to - CLOCK_SLACK && time < skipped.to + SPONSOR_NOTICE
+  // Undo can overlap a short prompt immediately following an automatic skip.
+  const upcoming = offeredSegment(segments, time, excused.current, sponsorRules, undoable ? 0 : SPONSOR_NOTICE)
+  const skipLabel = upcoming && `Skip ${SEGMENT_CATEGORIES[upcoming.category ?? 'sponsor'].name.toLowerCase()}`
 
   const playerClasses = [
     !active && !state.paused && !menu && !grid ? 'idle' : undefined,
@@ -2414,20 +2433,21 @@ const VideoPlayer = (
           </div>
         )
         : undefined}
-      {!isChromeless && video && player && !status && !refusal && !activeClip && undoable
-        ? <button type='button' className='sponsor-skip' title='Undo sponsor skip' onClick={undo}>Undo</button>
-        : !isChromeless && video && player && !status && !refusal && !activeClip && upcoming
-          ? (
+      {!isChromeless && video && player && !status && !refusal && !activeClip && (undoable || upcoming) && (
+        <div className='segment-actions'>
+          {undoable && <button type='button' className='sponsor-skip' title='Undo skip' onClick={undo}>Undo</button>}
+          {upcoming && (
             <button
               type='button'
               className='sponsor-skip'
-              title='Skip sponsor'
-              onClick={() => skip(video, skipTarget(segments, upcoming.start, excused.current) ?? upcoming.end)}
+              title={skipLabel}
+              onClick={() => skip(video, skipTarget(segments, upcoming.end, excused.current, sponsorRules) ?? upcoming.end)}
             >
-              Skip sponsor
+              {skipLabel}
             </button>
-          )
-          : undefined}
+          )}
+        </div>
+      )}
       {!isChromeless && frame?.fullscreen && frame.view
         ? <frame.view.FullscreenView shown={active || state.paused || settingsOpen} settings={settingsOpen} />
         : !isChromeless && !docked && !inDocumentPip && frame?.fullscreenTheater && frame.view

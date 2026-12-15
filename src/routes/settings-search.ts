@@ -566,6 +566,14 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     targetSelector: '[data-setting-target="skip-sponsors"]',
   },
   {
+    id: 'sponsor-segments',
+    label: 'SponsorBlock segment types',
+    section: 'playback',
+    breadcrumb: 'Playback and performance > Playback',
+    keywords: ['intro', 'outro', 'hook', 'preview', 'recap', 'interaction', 'self promotion', 'filler', 'music', 'timeline', 'segment colors', 'auto skip', 'prompt', 'ignore'],
+    targetSelector: '[data-setting-target="sponsor-segments"] summary',
+  },
+  {
     id: 'dearrow',
     label: 'Better titles and thumbnails',
     section: 'playback',

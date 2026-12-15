@@ -36,6 +36,7 @@ import {
 import { coerceMiniplayerPosition, coerceMiniplayerWidth } from './player/miniplayer-size'
 import { coerceMaxRate, MAX_RATE, toRate } from './player/rates'
 import { coerceRepeatBarAction } from './player/repeat'
+import { coerceSegmentRules } from './player/segment-options'
 import { clampTabPlaybackRate, clearTabPlaybackFields } from './player/tab-playback'
 import { coerceTheaterMode } from './player/theater'
 import {
@@ -375,6 +376,7 @@ export const updateSettings = (patch: Partial<Settings>) => {
     ...('playerMenuHidden' in patch ? { playerMenuHidden: coercePlayerMenuHidden(patch.playerMenuHidden) } : {}),
     ...('playerMenuOrder' in patch ? { playerMenuOrder: coercePlayerMenuOrder(patch.playerMenuOrder) } : {}),
     ...('playerProfiles' in patch ? { playerProfiles: coercePlayerProfiles(patch.playerProfiles) } : {}),
+    ...('sponsorRules' in patch ? { sponsorRules: coerceSegmentRules(patch.sponsorRules) } : {}),
     ...('repeatBarAction' in patch ? { repeatBarAction: coerceRepeatBarAction(patch.repeatBarAction) } : {}),
     ...('emojiPicker' in patch ? { emojiPicker: coerceEmojiPickerSettings(patch.emojiPicker) } : {}),
     ...('pageBackground' in patch ? { pageBackground: coercePageBackground(patch.pageBackground) } : {}),

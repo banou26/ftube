@@ -26,6 +26,7 @@ const custom = playerCustomization({
   repeatBarAction: 'menu',
   showRepeatStartMarker: false,
   sponsorColor: '#bada55',
+  sponsorRules: { intro: { action: 'prompt', color: '#f56' } },
   frameGeneration: true,
 })
 
@@ -38,7 +39,7 @@ describe('player profile drafts', () => {
     expect(deletePlayerProfile(DEFAULT_SETTINGS, 'missing')).toEqual(expected)
   })
 
-  it('keeps the original layout as Default and saves all ten player fields independently', () => {
+  it('keeps the original layout as Default and saves all player fields independently', () => {
     const settings = { ...DEFAULT_SETTINGS, ...custom, volume: 0.25, captionsLanguage: 'fr' }
     const cinema = createPlayerProfile(settings, '  Cinema  ')
     const id = cinema.playerProfiles.activeId
@@ -52,7 +53,8 @@ describe('player profile drafts', () => {
         ],
       },
     })
-    expect(Object.keys(custom)).toHaveLength(10)
+    expect(cinema.sponsorRules).toEqual({ intro: { action: 'prompt', color: '#ff5566' } })
+    expect(cinema.sponsorRules.intro).not.toBe(cinema.playerProfiles.items[0]?.snapshot?.sponsorRules.intro)
     expect(cinema.playerBarLayout.left).not.toBe(settings.playerBarLayout.left)
     expect(cinema.playerMenuOrder).not.toBe(cinema.playerProfiles.items[0]?.snapshot?.playerMenuOrder)
     const reset = resetPlayerProfile(cinema)

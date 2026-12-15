@@ -17,6 +17,7 @@ import { PAGE_BACKDROP_CHROME_BG } from '../components/page-backdrop'
 import { CustomAppearance } from '../components/custom-appearance'
 import { EmojiPickerCustomization } from '../components/emoji-picker-customization'
 import { PlayerCustomization } from '../components/player-customization'
+import { SegmentSettings } from '../components/segment-settings'
 import { YouTubeAccountSettings } from '../components/youtube-account-settings'
 import { clearDismissed, getDismissed, restoreDismissed, useDismissed } from '../components/dismissed-videos'
 import { EXTENSION_URL, useExtensionExposed } from '../components/extension-notice'
@@ -2263,6 +2264,7 @@ export const SettingsPage = () => {
                                     </>
                                   }
                                 />
+                                <SegmentSettings settings={settings} onUpdate={set} />
                                 <CheckboxRow
                                   label='Better titles and thumbnails'
                                   targetId='dearrow'
