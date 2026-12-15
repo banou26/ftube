@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import type { PlayerSettingsMenuItemId } from '../../src/player/control-layout'
 
+import { createPlayerProfile, playerProfileDraft, switchPlayerProfile } from '../../src/player/control-profiles'
+
 const load = async (stored?: unknown) => {
   vi.resetModules()
   vi.stubGlobal('localStorage', {
@@ -10,6 +12,114 @@ const load = async (stored?: unknown) => {
   })
   return import('../../src/settings')
 }
+
+describe('saved player profiles', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const withOtherTab = async () => {
+    vi.resetModules()
+    const events = new EventTarget()
+    let raw: string | null = JSON.stringify({ volume: 0.35, quality: 720, theme: 'light' })
+    const storage = {
+      getItem: () => raw,
+      setItem: vi.fn((_key: string, value: string) => { raw = value }),
+    }
+    vi.stubGlobal('window', events)
+    vi.stubGlobal('localStorage', storage)
+    const settings = await import('../../src/settings')
+    const listener = vi.fn()
+    settings.subscribeSettings(listener)
+    const change = (value: string | null, key: string | null = 'yt-client:settings', storageArea: unknown = storage) => {
+      if (storageArea === storage && (key === null || key === 'yt-client:settings')) raw = value
+      events.dispatchEvent(Object.assign(new Event('storage'), { key, newValue: value, storageArea }))
+    }
+    return { ...settings, change, listener, storage, events }
+  }
+
+  it('adopts another tab’s player setup once without replacing unrelated preferences or echoing the write', async () => {
+    const { change, storage, listener, getSettings, updateSettings } = await withOtherTab()
+    const cinema = createPlayerProfile(getSettings(), 'Cinema')
+    cinema.showMostReplayed = false
+    cinema.playerBarLayout.hidden.push('next')
+    change(JSON.stringify({ ...cinema, volume: 1, quality: 'auto', theme: 'dark', shareLiveActivity: true }))
+    expect(listener).toHaveBeenCalledExactlyOnceWith(getSettings())
+    expect(playerProfileDraft(getSettings())).toEqual(cinema)
+    expect(getSettings()).toMatchObject({ volume: 0.35, quality: 720, theme: 'light', shareLiveActivity: false })
+    change(JSON.stringify({ ...cinema, volume: 0.8 }))
+    expect(listener).toHaveBeenCalledTimes(1)
+    change(JSON.stringify({ ...cinema, sponsorColor: '#F60' }))
+    expect(getSettings().sponsorColor).toBe('#ff6600')
+    expect(listener).toHaveBeenCalledTimes(2)
+    expect(storage.setItem).not.toHaveBeenCalled()
+    updateSettings({ volume: 0.2 })
+    expect(JSON.parse(storage.setItem.mock.calls[0]![1]).playerProfiles).toEqual(cinema.playerProfiles)
+  })
+
+  it('ignores invalid or unrelated storage events and observes a profile reset in another tab', async () => {
+    const { change, storage, listener, getSettings, events } = await withOtherTab()
+    const cinema = createPlayerProfile(getSettings(), 'Cinema')
+    change(JSON.stringify(cinema), 'other')
+    change(JSON.stringify(cinema), 'yt-client:settings', {})
+    expect(listener).not.toHaveBeenCalled()
+    change(JSON.stringify(cinema))
+    events.dispatchEvent(Object.assign(new Event('storage'), {
+      key: 'yt-client:settings', newValue: JSON.stringify(playerProfileDraft()), storageArea: storage,
+    }))
+    change(JSON.stringify({ volume: 1 }))
+    change('{invalid')
+    change('[]')
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(playerProfileDraft(getSettings())).toEqual(cinema)
+    change(null, null)
+    expect(listener).toHaveBeenCalledTimes(2)
+    expect(playerProfileDraft(getSettings())).toEqual(playerProfileDraft())
+    expect(getSettings().volume).toBe(0.35)
+    expect(storage.setItem).not.toHaveBeenCalled()
+  })
+
+  it('commits one scoped change on save, keeps direct Settings edits and restores them after reload', async () => {
+    vi.resetModules()
+    const legacy = {
+      playerBarLayout: { left: ['time', 'play'], right: ['next'], hidden: ['volume'] },
+      sponsorColor: '#abc', volume: 0.4, quality: 1080, captionsLanguage: 'de',
+    }
+    const write = vi.fn()
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(legacy), setItem: write })
+    const { getSettings, subscribeSettings, updateSettings } = await import('../../src/settings')
+    const original = playerProfileDraft(getSettings())
+    const listener = vi.fn()
+    const stop = subscribeSettings(listener)
+    const draft = createPlayerProfile(original, 'Cinema')
+    const id = draft.playerProfiles.activeId
+    draft.playerBarLayout.hidden.push('next')
+    draft.playerMenuOrder.reverse()
+    expect(getSettings().playerBarLayout.hidden).toEqual(['volume'])
+    expect(write).not.toHaveBeenCalled()
+    expect(listener).not.toHaveBeenCalled()
+
+    updateSettings(draft)
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(listener).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(draft))
+    stop()
+    updateSettings({ sponsorColor: '#e44', frameGeneration: true, volume: 0.8 })
+    updateSettings(switchPlayerProfile(getSettings(), 'default'))
+    expect(playerProfileDraft(getSettings())).toMatchObject({
+      playerBarLayout: original.playerBarLayout, sponsorColor: '#aabbcc', frameGeneration: false,
+    })
+    expect(getSettings()).toMatchObject({ volume: 0.8, quality: 1080, captionsLanguage: 'de' })
+    const saved = JSON.parse(write.mock.calls.at(-1)![1])
+    const reloaded = await load(saved)
+    const restored = reloaded.updateSettings(switchPlayerProfile(reloaded.getSettings(), id))
+    expect(restored).toMatchObject({
+      playerBarLayout: draft.playerBarLayout, playerMenuOrder: draft.playerMenuOrder,
+      sponsorColor: '#ee4444', frameGeneration: true, volume: 0.8,
+    })
+    expect(reloaded.resetPlayerCustomization().playerProfiles.activeId).toBe(id)
+    expect(switchPlayerProfile(reloaded.getSettings(), 'default').playerBarLayout).toEqual(original.playerBarLayout)
+  })
+})
 
 describe('the theme setting', () => {
   afterEach(() => {

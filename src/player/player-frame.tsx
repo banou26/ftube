@@ -91,11 +91,11 @@ const frameStyle = css`
 
   /* above the view's like and share buttons, which take this corner in full screen and fullscreen theater */
   &[data-fullscreen-actions='true'] .sponsor-skip {
-    bottom: 13.2rem;
+    bottom: calc(var(--player-controls-clearance, 8rem) + 5.2rem);
   }
 
   /* the controls' left groups stop 8 px short of the grid's arrow in the middle, the chapter title giving way first */
-  &:fullscreen .bar > .left {
+  &:fullscreen .bar:not(.extended) > .left {
     max-width: calc(50% - 2.8rem);
   }
 

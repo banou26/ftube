@@ -3,6 +3,15 @@ import { describe, expect, it } from 'vite-plus/test'
 import { searchSettings, SETTINGS_SEARCH_ITEMS, settingsSearchHref } from '../../../src/routes/settings-search'
 
 describe('settings search', () => {
+  it('finds the visual editor and profiles under Player customization', () => {
+    for (const query of ['edit player layout', 'player profiles', 'toolbar editor', 'spacer']) {
+      const [editor] = searchSettings(query)
+      expect(editor?.id).toBe('edit-player-layout')
+      expect(settingsSearchHref(editor!)).toBe('/settings?section=customization&tab=player')
+      expect(editor?.targetSelector).toBe('[data-setting-target="edit-player-layout"]')
+    }
+  })
+
   it('returns relevant settings for captions, sleep, accent, and fullscreen queries', () => {
     const captions = searchSettings('captions')
     expect(captions.map(item => item.id)).toEqual(expect.arrayContaining([

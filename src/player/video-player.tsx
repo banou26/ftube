@@ -233,7 +233,7 @@ export const playerStyle = css`
   .sponsor-skip {
     position: absolute;
     right: 1.2rem;
-    bottom: 8rem;
+    bottom: var(--player-controls-clearance, 8rem);
     height: 3.6rem;
     padding: 0 1.6rem;
     border: none;
@@ -269,7 +269,7 @@ export const playerStyle = css`
   }
 
   .clip-bar.raised {
-    bottom: 8rem;
+    bottom: var(--player-controls-clearance, 8rem);
   }
 
   .clip-badge {
@@ -317,7 +317,7 @@ export const playerStyle = css`
   @container player (max-width: 600px) {
     .sponsor-skip {
       right: 0.8rem;
-      bottom: 7.6rem;
+      bottom: var(--player-controls-clearance, 7.6rem);
       height: 3.2rem;
       padding: 0 1.2rem;
       font-size: 1.3rem;
@@ -332,7 +332,7 @@ export const playerStyle = css`
     }
 
     .clip-bar.raised {
-      bottom: 7.6rem;
+      bottom: var(--player-controls-clearance, 7.6rem);
     }
 
     .clip-exit {

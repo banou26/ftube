@@ -95,7 +95,7 @@ const style = css`
   .fs-actions {
     position: absolute;
     right: 1.2rem;
-    bottom: 8rem;
+    bottom: var(--player-controls-clearance, 8rem);
     z-index: 1;
     display: flex;
     align-items: center;
@@ -132,7 +132,7 @@ const style = css`
   .fs-more {
     position: absolute;
     left: 50%;
-    bottom: 0.8rem;
+    bottom: var(--player-controls-clearance, 0.8rem);
     z-index: 2;
     margin-left: -2rem;
   }

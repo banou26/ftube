@@ -4,10 +4,12 @@ import type {
   PlayerBarSide,
   PlayerSettingsMenuItemId,
 } from '../player/control-layout'
+import type { PlayerProfileDraft } from '../player/control-profiles'
 import type { Settings } from '../settings'
 
 import { css } from '@emotion/react'
 import {
+  AlignCenter,
   ArrowDown,
   ArrowDownToLine,
   ArrowLeft,
@@ -15,31 +17,23 @@ import {
   ArrowUp,
   ArrowUpToLine,
   AudioLines,
-  Bookmark,
   Captions,
   ChevronDown,
-  Clock,
   EyeOff,
   Gauge,
   GripVertical,
   Languages,
-  Maximize,
+  LayoutPanelTop,
   MessageSquareQuote,
   MessageSquareText,
   Moon,
   MoreVertical,
-  PictureInPicture,
   PictureInPicture2,
-  Play,
   Plus,
-  RectangleHorizontal,
   Repeat,
-  Settings as SettingsIcon,
-  SkipForward,
   SlidersHorizontal,
   Sparkles,
   Tv,
-  Volume2,
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
@@ -53,30 +47,17 @@ import {
   toggleBarControlVisibility,
   toggleSettingsMenuItem,
 } from '../player/control-layout'
+import { playerCustomization, playerProfileDraft, switchPlayerProfile } from '../player/control-profiles'
 import { FRAME_GEN_TARGET_FPS, frameGenSupported } from '../player/frame-gen'
 import { REPEAT_BAR_ACTION_OPTIONS } from '../player/repeat'
-import { DEFAULT_SPONSOR_COLOR, resetPlayerCustomization } from '../settings'
+import { DEFAULT_SPONSOR_COLOR, getSettings, resetPlayerCustomization } from '../settings'
 import { isHexEditableDraft, normalizeHexColor } from '../theme/palette'
-import { showUndoableToast } from '../undo'
+import { dismissUndoableToast, showUndoableToast } from '../undo'
+import { CONTROL_ICONS } from './player-control-icons'
+import { PlayerLayoutEditor } from './player-layout-editor'
 import { Menu, MenuItem, MenuSeparator } from './ui/menu'
 
 type IconComp = FunctionComponent<{ size?: number, strokeWidth?: number, className?: string }>
-
-const CONTROL_ICONS: Record<PlayerBarControlId, IconComp> = {
-  play: Play,
-  next: SkipForward,
-  volume: Volume2,
-  time: Clock,
-  chapter: Bookmark,
-  autoplay: RectangleHorizontal,
-  repeat: Repeat,
-  captions: Captions,
-  settings: SettingsIcon,
-  miniplayer: PictureInPicture,
-  pip: PictureInPicture2,
-  theater: RectangleHorizontal,
-  fullscreen: Maximize,
-}
 
 const MENU_ICONS: Record<PlayerSettingsMenuItemId, IconComp> = {
   stableVolume: AudioLines,
@@ -95,7 +76,9 @@ const MENU_ICONS: Record<PlayerSettingsMenuItemId, IconComp> = {
 
 const MENU_LABELS = Object.fromEntries(PLAYER_SETTINGS_MENU_ITEMS.map(item => [item.id, item.label])) as Record<PlayerSettingsMenuItemId, string>
 
-const ALL_CONTROL_IDS = Object.keys(PLAYER_BAR_CONTROL_META) as PlayerBarControlId[]
+const SIDE_LABELS = { left: 'Left side', center: 'Center', right: 'Right side' }
+const SIDES: PlayerBarSide[] = ['left', 'center', 'right']
+const SIDE_ICONS = { left: ArrowLeft, center: AlignCenter, right: ArrowRight }
 
 const style = css`
   container-type: inline-size;
@@ -134,6 +117,51 @@ const style = css`
     display: flex;
     flex-direction: column;
     gap: 1rem;
+  }
+
+  .preview-header {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.8rem;
+  }
+
+  .preview-header h2 {
+    margin: 0 auto 0 0;
+  }
+
+  .preview-header select, .edit-layout {
+    min-height: 3.8rem;
+    min-width: 0;
+    padding: 0 1.4rem;
+    border: 1px solid var(--border);
+    border-radius: 2rem;
+    background: var(--bg-chip);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 1.4rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .preview-header select {
+    max-width: min(24rem, 100%);
+    text-overflow: ellipsis;
+  }
+
+  .edit-layout {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.8rem;
+    border-color: transparent;
+    background: var(--text-primary);
+    color: var(--text-inverse);
+  }
+
+  .edit-layout:hover { opacity: 0.86; }
+  .preview-header :focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: 2px;
   }
 
   .player-preview {
@@ -213,12 +241,37 @@ const style = css`
   }
 
   .preview-left,
+  .preview-center,
   .preview-right {
     display: inline-flex;
     align-items: center;
     gap: 0.6rem;
     flex-wrap: wrap;
     min-width: 0;
+  }
+
+  .preview-bar.has-center {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr);
+  }
+
+  .preview-center {
+    justify-content: center;
+    max-width: 22rem;
+  }
+
+  .preview-right { justify-content: flex-end; }
+
+  .preview-pill[data-preview-control='divider'] {
+    min-width: 1px;
+    padding: 0;
+    height: 1.8rem;
+    background: rgba(255,255,255,0.4);
+  }
+
+  .preview-pill[data-preview-control='spacer'] {
+    flex: 1 0 1.6rem;
+    background: none;
   }
 
   .preview-spacer {
@@ -280,6 +333,17 @@ const style = css`
 
   .preview-gear-popover[data-align='right'] {
     right: 0;
+  }
+
+  .preview-gear-popover[data-align='center'] {
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .preview-profile {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .preview-gear-popover[data-align='left'] {
@@ -508,6 +572,10 @@ const style = css`
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 2.2rem;
+  }
+
+  @container (min-width: 740px) {
+    .toolbar-columns.has-center { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
 
   .side-column {
@@ -848,6 +916,10 @@ const style = css`
   }
 
   @container (max-width: 520px) {
+    .preview-bar.has-center { display: flex; }
+    .preview-center { flex-basis: 100%; max-width: none; }
+    .preview-bar.has-center .preview-right { margin-left: auto; }
+    .preview-header select { max-width: 100%; }
     .toolbar-columns {
       grid-template-columns: minmax(0, 1fr);
       gap: 1.6rem;
@@ -1001,10 +1073,35 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
   const [dragging, setDragging] = useState<{ list: DragList, id: string } | null>(null)
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null)
   const [previewGearOpen, setPreviewGearOpen] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [announcement, setAnnouncement] = useState('')
   const [hexDraft, setHexDraft] = useState(() => settings.sponsorColor.toUpperCase())
   const [invalidHex, setInvalidHex] = useState(false)
   const hexDirtyRef = useRef(false)
+  const lastUndo = useRef<{ id: number, expected: string } | undefined>(undefined)
+
+  // Undo can replace a complete setup. Retire it as soon as a different
+  // profile is active or a later edit has superseded the saved snapshot.
+  const offerUndo = (message: string, label: string, previous: Partial<PlayerProfileDraft>) => {
+    if (lastUndo.current) dismissUndoableToast(lastUndo.current.id)
+    const expected = JSON.stringify(playerProfileDraft(getSettings()))
+    const id = showUndoableToast(message, {
+      label,
+      undo: () => {
+        if (JSON.stringify(playerProfileDraft(getSettings())) !== expected) throw new Error('Player setup changed')
+        onUpdate(previous)
+      },
+    })
+    lastUndo.current = { id, expected }
+  }
+
+  useLayoutEffect(() => {
+    const pending = lastUndo.current
+    if (pending && pending.expected !== JSON.stringify(playerProfileDraft(settings))) {
+      dismissUndoableToast(pending.id)
+      lastUndo.current = undefined
+    }
+  }, [settings])
 
   useLayoutEffect(() => {
     setHexDraft(settings.sponsorColor.toUpperCase())
@@ -1013,14 +1110,19 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
   }, [settings.sponsorColor])
 
   const leftVisible = layout.left.filter(id => isBarControlVisible(layout, id))
+  const centerVisible = (layout.center ?? []).filter(id => isBarControlVisible(layout, id))
   const rightVisible = layout.right.filter(id => isBarControlVisible(layout, id))
   const visibleBySide: Record<PlayerBarSide, PlayerBarControlId[]> = {
     left: leftVisible,
+    center: centerVisible,
     right: rightVisible,
   }
-  const hiddenControls = ALL_CONTROL_IDS.filter(id => !isBarControlVisible(layout, id))
+  const hiddenControls = layout.hidden
 
   const visibleMenuItems = menuOrder.filter(id => !hiddenMenu.has(id))
+  const activeProfile = settings.playerProfiles.items.length > 1
+    ? settings.playerProfiles.items.find(item => item.id === settings.playerProfiles.activeId)
+    : undefined
   const totalGearCount = PLAYER_SETTINGS_MENU_ITEMS.length + 1
   const gearShownCount = visibleMenuItems.length + (settings.showPlayerCustomizeShortcut ? 1 : 0)
 
@@ -1180,7 +1282,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
   const dropBarControl = (id: PlayerBarControlId, drop: DropTarget) => {
     const side = drop.group as PlayerBarSide
     onUpdate({ playerBarLayout: moveVisibleBarControlToSide(layoutRef.current, id, side, drop.index) })
-    setAnnouncement(`Moved ${PLAYER_BAR_CONTROL_META[id].label} to ${side === 'left' ? 'Left side' : 'Right side'}.`)
+    setAnnouncement(`Moved ${PLAYER_BAR_CONTROL_META[id].label} to ${SIDE_LABELS[side]}.`)
   }
 
   const moveByStep = (id: PlayerBarControlId, delta: -1 | 1, fromInlineArrow: boolean) => {
@@ -1192,7 +1294,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
   }
 
   const moveToOtherSide = (id: PlayerBarControlId, otherSide: PlayerBarSide) => {
-    const sideLabel = otherSide === 'left' ? 'Left side' : 'Right side'
+    const sideLabel = SIDE_LABELS[otherSide]
     keepFocus(barRow(id), 'trigger')
     onUpdate({ playerBarLayout: moveVisibleBarControlToSide(layout, id, otherSide) })
     setAnnouncement(`Moved ${PLAYER_BAR_CONTROL_META[id].label} to ${sideLabel}.`)
@@ -1233,6 +1335,12 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
 
   const renderPreviewControl = (id: PlayerBarControlId, side: PlayerBarSide): ComponentChildren => {
     const Icon = CONTROL_ICONS[id]
+    if (id === 'divider' || id === 'spacer') {
+      return <span key={id} className='preview-pill' data-preview-control={id} aria-hidden='true' />
+    }
+    if (id === 'title' || id === 'speed') {
+      return <span key={id} className='preview-pill' data-preview-control={id}>{id === 'title' ? 'Video title' : '1×'}</span>
+    }
     if (id === 'time') {
       return <span key={id} className='preview-pill' data-preview-control={id}>02:14 / 08:30</span>
     }
@@ -1277,6 +1385,12 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
                     </div>
                   )
                   : undefined}
+                {activeProfile && (
+                  <div className='preview-gear-item'>
+                    <LayoutPanelTop size={14} strokeWidth={1.7} aria-hidden='true' />
+                    <span className='preview-profile'>Profile {activeProfile.name}</span>
+                  </div>
+                )}
                 {visibleMenuItems.map((itemId) => {
                   const ItemIcon = MENU_ICONS[itemId]
                   return (
@@ -1286,7 +1400,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
                     </div>
                   )
                 })}
-                {gearShownCount === 0
+                {gearShownCount === 0 && !activeProfile
                   ? <div className='preview-gear-empty'>All menu items hidden</div>
                   : undefined}
               </div>
@@ -1358,40 +1472,19 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
     applySponsorColor(DEFAULT_SPONSOR_COLOR)
     setAnnouncement('Reset sponsor segment color to default.')
     if (previousColor !== DEFAULT_SPONSOR_COLOR) {
-      showUndoableToast('Sponsor segment color reset to default', {
-        label: 'Reset sponsor segment color',
-        undo: () => {
-          onUpdate({ sponsorColor: previousColor })
-        },
-      })
+      offerUndo('Sponsor segment color reset to default', 'Reset sponsor segment color', { sponsorColor: previousColor })
     }
   }
 
   const handleReset = () => {
-    const previous = {
-      playerBarLayout: settings.playerBarLayout,
-      playerMenuHidden: settings.playerMenuHidden,
-      playerMenuOrder: settings.playerMenuOrder,
-      showPlayerCustomizeShortcut: settings.showPlayerCustomizeShortcut,
-      showMostReplayed: settings.showMostReplayed,
-      showFullscreenActions: settings.showFullscreenActions,
-      repeatBarAction: settings.repeatBarAction,
-      showRepeatStartMarker: settings.showRepeatStartMarker,
-      sponsorColor: settings.sponsorColor,
-      frameGeneration: settings.frameGeneration,
-    }
+    const previous = playerCustomization(settings)
     resetPlayerCustomization()
     hexDirtyRef.current = false
     setInvalidHex(false)
     setHexDraft(DEFAULT_SPONSOR_COLOR.toUpperCase())
     setPreviewGearOpen(false)
     setAnnouncement('Reset player settings to defaults.')
-    showUndoableToast('Player settings reset to default', {
-      label: 'Reset player settings',
-      undo: () => {
-        onUpdate(previous)
-      },
-    })
+    offerUndo('Player settings reset to default', 'Reset player settings', previous)
   }
 
   const isDefaultSponsorColor = settings.sponsorColor === DEFAULT_SPONSOR_COLOR
@@ -1409,7 +1502,43 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
       </p>
 
       <div className='preview-section'>
-        <h2 className='section-heading'>Player preview</h2>
+        <div className='preview-header'>
+          <h2 className='section-heading'>Player preview</h2>
+          {activeProfile && (
+            <select
+              aria-label='Active player profile'
+              value={settings.playerProfiles.activeId}
+              onChange={(event: TargetedEvent<HTMLSelectElement>) => onUpdate(switchPlayerProfile(settings, event.currentTarget.value))}
+            >
+              {settings.playerProfiles.items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          )}
+          <button
+            type='button'
+            className='edit-layout'
+            data-setting-target='edit-player-layout'
+            aria-haspopup='dialog'
+            onClick={(event: TargetedEvent<HTMLButtonElement>) => {
+              event.currentTarget.focus({ preventScroll: true })
+              setPreviewGearOpen(false)
+              setEditing(true)
+            }}
+          >
+            <LayoutPanelTop size={17} aria-hidden='true' /> Edit player layout
+          </button>
+        </div>
+        {editing && (
+          <PlayerLayoutEditor
+            settings={settings}
+            onClose={() => setEditing(false)}
+            onSave={(draft: PlayerProfileDraft) => {
+              const previous = playerProfileDraft(settings)
+              onUpdate(draft)
+              setEditing(false)
+              offerUndo('Player layout saved', 'Save player layout', previous)
+            }}
+          />
+        )}
         <div className='player-preview' aria-label='Player bar preview'>
           <div className='preview-rail-wrap' aria-hidden='true'>
             {settings.showMostReplayed
@@ -1442,11 +1571,15 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
                 : undefined}
             </div>
           </div>
-          <div className='preview-bar'>
+          <div className={centerVisible.length ? 'preview-bar has-center' : 'preview-bar'}>
             <div className='preview-left' data-preview-side='left'>
               {leftVisible.map(id => renderPreviewControl(id, 'left'))}
             </div>
-            <span className='preview-spacer' />
+            {centerVisible.length > 0 ? (
+              <div className='preview-center' data-preview-side='center'>
+                {centerVisible.map(id => renderPreviewControl(id, 'center'))}
+              </div>
+            ) : <span className='preview-spacer' />}
             {rightVisible.length > 0
               ? (
                 <div className='preview-right' data-preview-side='right'>
@@ -1593,12 +1726,11 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
         <h2 className='section-heading'>Player bar</h2>
         <p className='section-hint'>Drag controls to reorder or move between sides, or use the menu on each row.</p>
 
-        <div className='toolbar-columns' data-setting-target='player-bar-controls'>
-          {(['left', 'right'] as const).map((side) => {
+        <div className={centerVisible.length ? 'toolbar-columns has-center' : 'toolbar-columns'} data-setting-target='player-bar-controls'>
+          {SIDES.map((side) => {
             const visibleList = visibleBySide[side]
-            const otherSide: PlayerBarSide = side === 'left' ? 'right' : 'left'
-            const sideLabel = side === 'left' ? 'Left side' : 'Right side'
-            const otherLabel = otherSide === 'left' ? 'Move to left' : 'Move to right'
+            if (side === 'center' && visibleList.length === 0) return null
+            const sideLabel = SIDE_LABELS[side]
             const sideActive = dropTarget?.list === 'bar' && dropTarget.group === side && !dropTarget.overId
 
             return (
@@ -1672,11 +1804,14 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
                               disabled={index === visibleList.length - 1}
                               onSelect={() => moveByStep(id, 1, false)}
                             />
-                            <MenuItem
-                              icon={side === 'left' ? ArrowRight : ArrowLeft}
-                              label={otherLabel}
-                              onSelect={() => moveToOtherSide(id, otherSide)}
-                            />
+                            {SIDES.filter(target => target !== side).map(target => (
+                              <MenuItem
+                                key={target}
+                                icon={SIDE_ICONS[target]}
+                                label={`Move to ${target}`}
+                                onSelect={() => moveToOtherSide(id, target)}
+                              />
+                            ))}
                             <MenuSeparator />
                             <MenuItem
                               icon={EyeOff}

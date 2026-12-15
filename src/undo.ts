@@ -118,6 +118,14 @@ export const expireUndo = (id: number) => {
   commitEntry(entry)
 }
 
+/** Retire an obsolete toast and its keyboard shortcut together. */
+export const dismissUndoableToast = (toastId: number) => {
+  const entry = stack.find(candidate => candidate.toastId === toastId)
+  if (!entry) return
+  dismissToast(toastId)
+  expireUndo(entry.id)
+}
+
 /**
  * Executes the matching (or latest) undoable entry once, dismissing any linked toast
  * and surfacing a confirmation or error toast. Returns true when an entry ran cleanly.

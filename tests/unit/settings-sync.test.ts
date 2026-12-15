@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
+import { createPlayerProfile, switchPlayerProfile } from '../../src/player/control-profiles'
 import { preferences } from '../../src/preferences'
 import { createSettingsSync, SETTINGS_PATH } from '../../src/settings-sync'
 
@@ -62,6 +63,56 @@ afterEach(() => {
 })
 
 describe('FKN settings', () => {
+  it('keeps edits with the profile they belonged to when another device switches', async () => {
+    const server = cloud()
+    const one = client(server)
+    const two = client(server)
+    await one.check()
+    await two.check()
+    const cinema = createPlayerProfile(one.local.values.settings, 'Cinema')
+    Object.assign(one.local.values.settings, cinema, { showMostReplayed: false })
+    await one.check()
+    two.local.values.settings.playerMenuHidden = ['quality']
+    two.local.values.settings.volume = 0.3
+    await two.check()
+    await one.check()
+    for (const { local } of [one, two]) {
+      const synced = local.values.settings
+      expect(synced.playerProfiles.activeId).toBe(cinema.playerProfiles.activeId)
+      expect(synced.showMostReplayed).toBe(false)
+      expect(synced.playerMenuHidden).toEqual(cinema.playerMenuHidden)
+      expect(synced.volume).toBe(0.3)
+      expect(switchPlayerProfile(synced, 'default')).toMatchObject({
+        playerMenuHidden: ['quality'], showMostReplayed: true,
+      })
+    }
+  })
+
+  it.each([
+    ['Music', 'Music'],
+    ['cinema', 'cinema (2)'],
+  ])('keeps both setups when two devices independently create Cinema and %s', async (name, expected) => {
+    const server = cloud()
+    const one = client(server)
+    const two = client(server)
+    await one.check()
+    await two.check()
+    const cinema = createPlayerProfile(one.local.values.settings, 'Cinema')
+    const second = createPlayerProfile(two.local.values.settings, name)
+    Object.assign(one.local.values.settings, cinema, { showFullscreenActions: false })
+    Object.assign(two.local.values.settings, second, { frameGeneration: true })
+    await one.check()
+    await two.check()
+    await one.check()
+    const synced = one.local.values.settings
+    expect(synced.playerProfiles.items.map(item => item.name)).toEqual(['Default', 'Cinema', expected])
+    expect(synced.playerProfiles.activeId).toBe(second.playerProfiles.activeId)
+    expect(synced).toMatchObject({ showFullscreenActions: true, frameGeneration: true })
+    expect(switchPlayerProfile(synced, cinema.playerProfiles.activeId)).toMatchObject({
+      showFullscreenActions: false, frameGeneration: false,
+    })
+  })
+
   it('boots from the account, keeps local changes through reload and merges independent edits and resets', async () => {
     const server = cloud()
     const one = client(server)

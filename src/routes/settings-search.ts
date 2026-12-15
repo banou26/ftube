@@ -239,6 +239,15 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     targetSelector: '[data-setting-target="show-fullscreen-actions"]',
   },
   {
+    id: 'edit-player-layout',
+    label: 'Edit player layout',
+    section: 'customization',
+    tab: 'player',
+    breadcrumb: 'Customization > Player > Player preview',
+    keywords: ['player profile', 'player profiles', 'toolbar editor', 'customize player', 'palette', 'center', 'spacer', 'divider', 'jump buttons'],
+    targetSelector: '[data-setting-target="edit-player-layout"]',
+  },
+  {
     id: 'player-bar-controls',
     label: 'Player bar',
     section: 'customization',

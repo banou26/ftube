@@ -8,8 +8,17 @@ Live app: [ftube.fkn.app](https://ftube.fkn.app) (also available at [youtube.fkn
 
 - Home, subscriptions, channels, playlists, hashtags, posts, shorts, and live streams
 - SABR playback via Shaka Player with multi-audio tracks, stable volume, ambient mode, chapters, transcripts, downloadable subtitles, SponsorBlock segments, and Return YouTube Dislike counts
+- A customizable player bar with saved profiles, adjustable control positions and optional jump buttons
 - Local Watch History, custom channel groups (with optional encrypted FKN account sync), offline VOD/audio MP4 downloads, and encrypted Watch Together rooms with Social names and avatars
 - Direct FKN relay / WebVPN / FKN extension egress with no analytics or tracking
+
+## Customize the player
+
+Open **Edit layout** from the player's gear menu, or go to **Settings > Customization > Player > Edit player layout**. Drag a control to the left, center or right of the bar. Drag it back into the palette to remove it. On a touchscreen or keyboard, select the control to choose its position, reorder it or remove it.
+
+**New profile** copies your current setup. Name it, arrange the controls and choose **Save**. **Cancel** discards the draft. Once you have more than one profile, switch between them in the gear menu or beside the player preview. If you hide the gear, the editor is still available in Settings.
+
+Each profile remembers the toolbar, gear menu, seek markers, sponsor color, repeat button behavior, fullscreen actions and frame generation. The original setup remains available as **Default**. **Reset bar** changes only the toolbar in the draft.
 
 ## Development
 

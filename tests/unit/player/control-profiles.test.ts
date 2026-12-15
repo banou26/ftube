@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vite-plus/test'
+
+import {
+  createPlayerProfile,
+  DEFAULT_PLAYER_PROFILE_ID,
+  deletePlayerProfile,
+  MAX_PLAYER_PROFILE_NAME_LENGTH,
+  playerCustomization,
+  playerProfileDraft,
+  playerProfileNameError,
+  renamePlayerProfile,
+  resetPlayerProfile,
+  switchPlayerProfile,
+} from '../../../src/player/control-profiles'
+import { DEFAULT_SETTINGS } from '../../../src/settings'
+
+const custom = playerCustomization({
+  playerBarLayout: {
+    left: ['volume', 'play'], center: ['back10', 'time', 'forward10'], right: ['fullscreen', 'settings'], hidden: ['next'],
+  },
+  playerMenuOrder: ['quality', 'ambientMode'],
+  playerMenuHidden: ['subtitles'],
+  showPlayerCustomizeShortcut: false,
+  showMostReplayed: false,
+  showFullscreenActions: false,
+  repeatBarAction: 'menu',
+  showRepeatStartMarker: false,
+  sponsorColor: '#bada55',
+  frameGeneration: true,
+})
+
+describe('player profile drafts', () => {
+  it('returns only player fields even on a no-op with the full settings store', () => {
+    const expected = playerProfileDraft()
+    expect(switchPlayerProfile(DEFAULT_SETTINGS, 'default')).toEqual(expected)
+    expect(createPlayerProfile(DEFAULT_SETTINGS, 'default')).toEqual(expected)
+    expect(renamePlayerProfile(DEFAULT_SETTINGS, 'default', 'Other')).toEqual(expected)
+    expect(deletePlayerProfile(DEFAULT_SETTINGS, 'missing')).toEqual(expected)
+  })
+
+  it('keeps the original layout as Default and saves all ten player fields independently', () => {
+    const settings = { ...DEFAULT_SETTINGS, ...custom, volume: 0.25, captionsLanguage: 'fr' }
+    const cinema = createPlayerProfile(settings, '  Cinema  ')
+    const id = cinema.playerProfiles.activeId
+    expect(cinema).toEqual({
+      ...custom,
+      playerProfiles: {
+        activeId: id,
+        items: [
+          { id: DEFAULT_PLAYER_PROFILE_ID, name: 'Default', snapshot: custom },
+          { id, name: 'Cinema' },
+        ],
+      },
+    })
+    expect(Object.keys(custom)).toHaveLength(10)
+    expect(cinema.playerBarLayout.left).not.toBe(settings.playerBarLayout.left)
+    expect(cinema.playerMenuOrder).not.toBe(cinema.playerProfiles.items[0]?.snapshot?.playerMenuOrder)
+    const reset = resetPlayerProfile(cinema)
+    expect(reset.playerProfiles.activeId).toBe(id)
+    expect(playerCustomization(reset)).toEqual(playerCustomization())
+    const original = switchPlayerProfile(reset, DEFAULT_PLAYER_PROFILE_ID)
+    expect(playerCustomization(original)).toEqual(custom)
+    expect(original.playerBarLayout.center).toEqual(['back10', 'time', 'forward10'])
+    expect(switchPlayerProfile(original, id)).toEqual(reset)
+    expect(playerCustomization(cinema)).toEqual(custom)
+  })
+
+  it('protects Default, checks normalized names and keeps IDs stable across renames', () => {
+    const draft = createPlayerProfile(playerProfileDraft(), 'Café  TV')
+    const id = draft.playerProfiles.activeId
+    expect(playerProfileNameError(draft, 'Café TV', id)).toBeUndefined()
+    for (const invalid of ['  ', '\u200B', 'Default', 'ＤＥＦＡＵＬＴ', ' cafe\u0301 tv ', 'a\u202Eb', 'x'.repeat(MAX_PLAYER_PROFILE_NAME_LENGTH + 1)]) {
+      expect(playerProfileNameError(draft, invalid)).toBeTruthy()
+      expect(createPlayerProfile(draft, invalid)).toBe(draft)
+    }
+    expect(renamePlayerProfile(draft, id, 'default')).toBe(draft)
+    expect(renamePlayerProfile(draft, 'default', 'Changed')).toBe(draft)
+    expect(deletePlayerProfile(draft, 'default')).toBe(draft)
+    expect(switchPlayerProfile(draft, 'missing')).toBe(draft)
+    const renamed = renamePlayerProfile(draft, id, ' New   name ')
+    expect(renamed.playerProfiles.items[1]).toEqual({ id, name: 'New name' })
+    expect(draft.playerProfiles.items[1]?.name).toBe('Café TV')
+  })
+
+  it('deletes only the selected profile and restores Default when the active profile is removed', () => {
+    const original = playerProfileDraft(custom)
+    const first = createPlayerProfile(original, 'Cinema')
+    const second = createPlayerProfile(resetPlayerProfile(first), 'Music')
+    const kept = deletePlayerProfile(second, first.playerProfiles.activeId)
+    expect(kept.playerProfiles.activeId).toBe(second.playerProfiles.activeId)
+    expect(kept.playerProfiles.items.map(item => item.name)).toEqual(['Default', 'Music'])
+    expect(deletePlayerProfile(kept, kept.playerProfiles.activeId)).toEqual(original)
+    expect(second.playerProfiles.items).toHaveLength(3)
+  })
+
+  it('repairs stored profiles and keeps unrelated settings out of imported snapshots', () => {
+    const draft = playerProfileDraft({
+      ...custom,
+      playerProfiles: {
+        activeId: 'missing',
+        items: [
+          null, 4, { id: 'bad', name: '' },
+          { id: 'default', name: 'renamed', snapshot: { sponsorColor: '#000' } },
+          { id: 'one', name: 'Travel', snapshot: {
+            playerBarLayout: { left: ['volume', 'volume', 'bad'] },
+            playerMenuHidden: ['quality', 'quality', 'bad'],
+            playerMenuOrder: ['subtitles', 'bad'],
+            showFullscreenActions: 0, sponsorColor: '#FAB', frameGeneration: 'yes',
+            playerProfiles: {}, volume: 0, extensionSeen: true, pageBackground: {}, shareLiveActivity: true,
+          } },
+          { id: 'one', name: 'Other' },
+        ],
+      },
+    })
+    expect(draft.playerProfiles.activeId).toBe('default')
+    expect(draft.playerProfiles.items.map(item => item.name)).toEqual(['Default', 'Travel'])
+    expect(playerCustomization(draft)).toEqual(custom)
+    expect(draft.playerProfiles.items[1]?.snapshot).toEqual(playerCustomization({
+      playerBarLayout: { left: ['volume'] },
+      playerMenuHidden: ['quality'],
+      playerMenuOrder: ['subtitles'],
+      sponsorColor: '#ffaabb',
+    }))
+    expect(playerProfileDraft(JSON.parse(JSON.stringify(draft)))).toEqual(draft)
+  })
+})

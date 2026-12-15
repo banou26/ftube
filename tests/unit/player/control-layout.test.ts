@@ -16,7 +16,9 @@ import {
   movePlayerMenuItem,
   moveVisibleBarControlByStep,
   moveVisibleBarControlToSide,
+  PLAYER_BAR_CONTROL_META,
   PLAYER_SETTINGS_MENU_ITEMS,
+  playerBarSideOf,
   toggleBarControlVisibility,
   toggleSettingsMenuItem,
 } from '../../../src/player/control-layout'
@@ -42,6 +44,61 @@ describe('player control layout', () => {
     expect(coerced.left).toEqual(['time', 'fullscreen', 'next', 'volume', 'chapter'])
     expect(coerced.right).toEqual(['play', 'autoplay', 'repeat', 'captions', 'settings', 'miniplayer', 'pip', 'theater'])
     expect(coerced.hidden).toEqual(['autoplay'])
+  })
+
+  it('keeps optional controls off legacy bars and omits an empty center', () => {
+    const legacy = { ...cloneDefaultPlayerBarLayout(), hidden: ['chapter'] }
+    const bar = coercePlayerBarLayout({ ...legacy, center: ['unknown', 'play'] })
+    expect(bar).toEqual(legacy)
+    expect(bar).not.toHaveProperty('center')
+    for (const id of ['back10', 'forward10', 'back15', 'forward15', 'speed', 'spacer', 'divider', 'title'] as const) {
+      expect(PLAYER_BAR_CONTROL_META[id].optional).toBe(true)
+      expect(isBarControlVisible(bar, id)).toBe(false)
+      expect(playerBarSideOf(bar, id)).toBeUndefined()
+      const added = toggleBarControlVisibility(bar, id)
+      expect(playerBarSideOf(added, id)).toBe(PLAYER_BAR_CONTROL_META[id].defaultSide)
+      expect(isBarControlVisible(added, id)).toBe(true)
+      expect(toggleBarControlVisibility(toggleBarControlVisibility(added, id), id)).toEqual(added)
+    }
+  })
+
+  it('round trips centered controls, deduplicates and restores their saved positions', () => {
+    const bar = coercePlayerBarLayout({
+      left: ['volume'],
+      center: ['back10', 'play', 'forward10', 'play', 'volume', 'bad'],
+      right: ['settings', 'forward10'],
+      hidden: ['play'],
+    })
+    expect(bar.center).toEqual(['back10', 'play', 'forward10'])
+    expect(bar.left).not.toContain('play')
+    expect(bar.right).not.toContain('forward10')
+    expect(coercePlayerBarLayout(JSON.parse(JSON.stringify(bar)))).toEqual(bar)
+    expect(moveBarControlByStep(bar, 'forward10', -1).center).toEqual(['back10', 'forward10', 'play'])
+    const stepped = moveVisibleBarControlByStep(bar, 'forward10', -1)
+    expect(stepped.center).toEqual(['forward10', 'back10', 'play'])
+    const restored = toggleBarControlVisibility(stepped, 'play')
+    expect(isBarControlVisible(restored, 'play')).toBe(true)
+    expect(playerBarSideOf(restored, 'play')).toBe('center')
+    expect(moveVisibleBarControlByStep(bar, 'back15', 1)).toEqual(bar)
+    expect(moveBarControlByStep(bar, 'speed', 1)).toEqual(bar)
+  })
+
+  it('places new and hidden controls at visible drop positions and removes empty center groups', () => {
+    const base = cloneDefaultPlayerBarLayout()
+    const centered = moveVisibleBarControlToSide(base, 'speed', 'center', 0)
+    expect(centered.center).toEqual(['speed'])
+    expect(isPlayerBarLayoutDefault(centered)).toBe(false)
+    const hidden = toggleBarControlVisibility(centered, 'speed')
+    const moved = moveVisibleBarControlToSide(hidden, 'speed', 'left', 1)
+    expect(moved.left.slice(0, 3)).toEqual(['play', 'speed', 'next'])
+    expect(moved).not.toHaveProperty('center')
+    expect(moved.hidden).toEqual([])
+    const dropped = moveVisibleBarControlToSide(toggleBarControlVisibility(moved, 'next'), 'next', 'center')
+    expect(dropped.center).toEqual(['next'])
+    expect(dropped.hidden).toEqual([])
+    const again = moveBarControlToSide(dropped, 'next', 'left', 2)
+    expect(again).toEqual(moved)
+    expect(base).toEqual(DEFAULT_PLAYER_BAR_LAYOUT)
   })
 
   it('toggles visibility and reorders controls within a side without mutating inputs', () => {

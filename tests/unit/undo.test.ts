@@ -16,7 +16,7 @@ vi.mock('../../src/components/ui/toast', () => ({
   }),
 }))
 
-import { bindUndoShortcut, canUndo, clearUndo, expireUndo, flushPendingUndoCommits, MAX_UNDO, pushUndo, runUndo, setUndoAccountScope, showUndoableToast } from '../../src/undo'
+import { bindUndoShortcut, canUndo, clearUndo, dismissUndoableToast, expireUndo, flushPendingUndoCommits, MAX_UNDO, pushUndo, runUndo, setUndoAccountScope, showUndoableToast } from '../../src/undo'
 
 const makeWindow = () => {
   const listeners = new Map<string, Set<(event: KeyboardEvent) => void>>()
@@ -69,6 +69,20 @@ describe('undo stack and shortcut', () => {
     clearUndo()
     vi.useRealTimers()
     vi.unstubAllGlobals()
+  })
+
+  it('retires only the obsolete toast and its matching keyboard action', async () => {
+    const undo = vi.fn()
+    const old = vi.fn()
+    pushUndo({ label: 'another change', undo })
+    const id = showUndoableToast('Saved', { label: 'save layout', undo: old })
+    dismissUndoableToast(id)
+    dismissUndoableToast(id)
+    expect(dismissedIds).toEqual([id])
+    expect(await runUndo()).toBe(true)
+    expect(undo).toHaveBeenCalledTimes(1)
+    expect(old).not.toHaveBeenCalled()
+    expect(canUndo()).toBe(false)
   })
 
   it('runs undone entries in LIFO order and refuses double execution', async () => {

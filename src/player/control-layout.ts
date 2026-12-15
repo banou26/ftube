@@ -13,13 +13,22 @@ export type PlayerBarControlId =
   | 'pip'
   | 'theater'
   | 'fullscreen'
+  | 'back10'
+  | 'forward10'
+  | 'back15'
+  | 'forward15'
+  | 'speed'
+  | 'spacer'
+  | 'divider'
+  | 'title'
 
 /** Side of the main player control bar where a control is placed. */
-export type PlayerBarSide = 'left' | 'right'
+export type PlayerBarSide = 'left' | 'center' | 'right'
 
 /** Persisted order and visibility of main player bar controls. */
 export type PlayerBarLayout = {
   left: PlayerBarControlId[]
+  center?: PlayerBarControlId[]
   right: PlayerBarControlId[]
   hidden: PlayerBarControlId[]
 }
@@ -39,8 +48,8 @@ export type PlayerSettingsMenuItemId =
   | 'playbackSpeed'
   | 'quality'
 
-/** Display labels and default bar sides for every customizable player bar control. */
-export const PLAYER_BAR_CONTROL_META: Record<PlayerBarControlId, { label: string, defaultSide: PlayerBarSide }> = {
+/** Optional controls start in the palette. Their default side is used when adding without a drop target. */
+export const PLAYER_BAR_CONTROL_META: Record<PlayerBarControlId, { label: string, defaultSide: PlayerBarSide, optional?: boolean }> = {
   play: { label: 'Play / Pause', defaultSide: 'left' },
   next: { label: 'Next', defaultSide: 'left' },
   volume: { label: 'Volume', defaultSide: 'left' },
@@ -54,6 +63,14 @@ export const PLAYER_BAR_CONTROL_META: Record<PlayerBarControlId, { label: string
   pip: { label: 'Picture in picture', defaultSide: 'right' },
   theater: { label: 'Theater mode', defaultSide: 'right' },
   fullscreen: { label: 'Full screen', defaultSide: 'right' },
+  back10: { label: 'Back 10 seconds', defaultSide: 'left', optional: true },
+  forward10: { label: 'Forward 10 seconds', defaultSide: 'left', optional: true },
+  back15: { label: 'Back 15 seconds', defaultSide: 'left', optional: true },
+  forward15: { label: 'Forward 15 seconds', defaultSide: 'left', optional: true },
+  speed: { label: 'Playback speed', defaultSide: 'right', optional: true },
+  spacer: { label: 'Spacer', defaultSide: 'left', optional: true },
+  divider: { label: 'Divider', defaultSide: 'right', optional: true },
+  title: { label: 'Video title', defaultSide: 'left', optional: true },
 }
 
 /** Ordered list of all customizable entries shown in the player settings popup menu. */
@@ -77,7 +94,7 @@ const CONTROL_ID_SET = new Set<string>(ALL_CONTROL_IDS)
 const MENU_ITEM_IDS = PLAYER_SETTINGS_MENU_ITEMS.map(item => item.id)
 const MENU_ITEM_ID_SET = new Set<string>(MENU_ITEM_IDS)
 
-/** Default order and full visibility for all main player bar controls. */
+/** Initial bar, also used when resetting a saved layout. */
 export const DEFAULT_PLAYER_BAR_LAYOUT: PlayerBarLayout = {
   left: ['play', 'next', 'volume', 'time', 'chapter'],
   right: ['autoplay', 'repeat', 'captions', 'settings', 'miniplayer', 'pip', 'theater', 'fullscreen'],
@@ -97,50 +114,29 @@ const isControlId = (value: unknown): value is PlayerBarControlId =>
 const isMenuItemId = (value: unknown): value is PlayerSettingsMenuItemId =>
   typeof value === 'string' && MENU_ITEM_ID_SET.has(value)
 
-/**
- * Normalizes untrusted or partial stored player bar layout data into a complete, deduplicated
- * `PlayerBarLayout`. Every known control ID appears once across `left` and `right`, and any
- * missing IDs are appended to their default side in default order.
- */
+/** Keeps the first placement of each control and fills in missing standard controls on their default side. */
 export const coercePlayerBarLayout = (value: unknown): PlayerBarLayout => {
   if (!value || typeof value !== 'object') return cloneDefaultPlayerBarLayout()
-  const raw = value as { left?: unknown, right?: unknown, hidden?: unknown }
+  const raw = value as Partial<Record<keyof PlayerBarLayout, unknown>>
   const seen = new Set<PlayerBarControlId>()
-  const left: PlayerBarControlId[] = []
-  const right: PlayerBarControlId[] = []
-  const hidden: PlayerBarControlId[] = []
-
-  if (Array.isArray(raw.left)) {
-    for (const entry of raw.left) {
+  const readGroup = (entries: unknown) => {
+    const group: PlayerBarControlId[] = []
+    if (!Array.isArray(entries)) return group
+    for (const entry of entries) {
       if (!isControlId(entry) || seen.has(entry)) continue
       seen.add(entry)
-      left.push(entry)
+      group.push(entry)
     }
+    return group
   }
-  if (Array.isArray(raw.right)) {
-    for (const entry of raw.right) {
-      if (!isControlId(entry) || seen.has(entry)) continue
-      seen.add(entry)
-      right.push(entry)
-    }
-  }
+  const groups = { left: readGroup(raw.left), center: readGroup(raw.center), right: readGroup(raw.right) }
   for (const id of ALL_CONTROL_IDS) {
-    if (seen.has(id)) continue
-    seen.add(id)
-    if (PLAYER_BAR_CONTROL_META[id].defaultSide === 'left') left.push(id)
-    else right.push(id)
+    const { optional, defaultSide } = PLAYER_BAR_CONTROL_META[id]
+    if (!optional && !seen.has(id)) groups[defaultSide].push(id)
   }
-
-  if (Array.isArray(raw.hidden)) {
-    const hiddenSeen = new Set<PlayerBarControlId>()
-    for (const entry of raw.hidden) {
-      if (!isControlId(entry) || hiddenSeen.has(entry)) continue
-      hiddenSeen.add(entry)
-      hidden.push(entry)
-    }
-  }
-
-  return { left, right, hidden }
+  const hidden = Array.isArray(raw.hidden) ? [...new Set(raw.hidden.filter(isControlId))] : []
+  const { left, center, right } = groups
+  return { left, ...(center.length ? { center } : {}), right, hidden }
 }
 
 /** Default hidden entries inside the player settings popup menu. */
@@ -199,13 +195,22 @@ export const movePlayerMenuItem = (
   return next
 }
 
-/** Returns whether a control is currently visible in the main player bar. */
+/** Returns the saved group, including hidden items. Palette items have no placement yet. */
+export const playerBarSideOf = (layout: PlayerBarLayout, id: PlayerBarControlId): PlayerBarSide | undefined => {
+  if (layout.left.includes(id)) return 'left'
+  if (layout.center?.includes(id)) return 'center'
+  if (layout.right.includes(id)) return 'right'
+  return undefined
+}
+
+/** A control needs a placement as well as visibility to appear on the bar. */
 export const isBarControlVisible = (layout: PlayerBarLayout, id: PlayerBarControlId) =>
-  !layout.hidden.includes(id)
+  !layout.hidden.includes(id) && playerBarSideOf(layout, id) !== undefined
 
 /** Returns a new layout with the given control's main-bar visibility toggled. */
 export const toggleBarControlVisibility = (layout: PlayerBarLayout, id: PlayerBarControlId): PlayerBarLayout => {
   const coerced = coercePlayerBarLayout(layout)
+  if (!playerBarSideOf(coerced, id)) return moveVisibleBarControlToSide(coerced, id, PLAYER_BAR_CONTROL_META[id].defaultSide)
   const hidden = coerced.hidden.includes(id)
     ? coerced.hidden.filter(entry => entry !== id)
     : [...coerced.hidden, id]
@@ -215,8 +220,9 @@ export const toggleBarControlVisibility = (layout: PlayerBarLayout, id: PlayerBa
 /** Moves a control one slot earlier (`-1`) or later (`1`) within its current bar side. */
 export const moveBarControlByStep = (layout: PlayerBarLayout, id: PlayerBarControlId, delta: -1 | 1): PlayerBarLayout => {
   const coerced = coercePlayerBarLayout(layout)
-  const side: PlayerBarSide = coerced.left.includes(id) ? 'left' : 'right'
-  const list = [...coerced[side]]
+  const side = playerBarSideOf(coerced, id)
+  if (!side) return coerced
+  const list = coerced[side]!
   const index = list.indexOf(id)
   if (index === -1) return coerced
   const nextIndex = index + delta
@@ -241,8 +247,9 @@ export const moveVisibleBarControlByStep = (
   const coerced = coercePlayerBarLayout(layout)
   const hiddenSet = new Set(coerced.hidden)
   if (hiddenSet.has(id)) return coerced
-  const side: PlayerBarSide = coerced.left.includes(id) ? 'left' : 'right'
-  const fullList = [...coerced[side]]
+  const side = playerBarSideOf(coerced, id)
+  if (!side) return coerced
+  const fullList = coerced[side]!
   const visible = fullList.filter(entry => !hiddenSet.has(entry))
   const visibleIndex = visible.indexOf(id)
   if (visibleIndex === -1) return coerced
@@ -258,82 +265,47 @@ export const moveVisibleBarControlByStep = (
   }
 }
 
-/**
- * Moves a control to `targetSide`, inserting it at `targetIndex` (clamped) or appending to the end
- * when `targetIndex` is omitted. Handles both within-side and cross-side reordering without duplicates.
- */
+// Drop positions refer to gaps in the original group, before lifting the dragged item out.
+const placeControl = (
+  layout: PlayerBarLayout,
+  id: PlayerBarControlId,
+  targetSide: PlayerBarSide,
+  targetIndex: number | undefined,
+  visibleOnly: boolean,
+): PlayerBarLayout => {
+  const coerced = coercePlayerBarLayout(layout)
+  const groups = { left: coerced.left, center: coerced.center ?? [], right: coerced.right }
+  const dest = groups[targetSide]
+  const slots = visibleOnly ? dest.filter(entry => !coerced.hidden.includes(entry)) : dest
+  const before = targetIndex === undefined ? undefined : slots[Math.max(0, targetIndex)]
+  let insertAt = before === undefined ? dest.length : dest.indexOf(before)
+  const source = playerBarSideOf(coerced, id)
+  if (source) {
+    const index = groups[source].indexOf(id)
+    groups[source].splice(index, 1)
+    if (source === targetSide && index < insertAt) insertAt -= 1
+  }
+  dest.splice(insertAt, 0, id)
+  const { left, center, right } = groups
+  const hidden = visibleOnly ? coerced.hidden.filter(entry => entry !== id) : coerced.hidden
+  return { left, ...(center.length ? { center } : {}), right, hidden }
+}
+
+/** Moves a control between groups at the supplied gap, or appends it. Preserves its hidden state. */
 export const moveBarControlToSide = (
   layout: PlayerBarLayout,
   id: PlayerBarControlId,
   targetSide: PlayerBarSide,
   targetIndex?: number,
-): PlayerBarLayout => {
-  const coerced = coercePlayerBarLayout(layout)
-  const sourceSide: PlayerBarSide = coerced.left.includes(id) ? 'left' : 'right'
-  const sourceIndex = coerced[sourceSide].indexOf(id)
-  const left = coerced.left.filter(entry => entry !== id)
-  const right = coerced.right.filter(entry => entry !== id)
-  const dest = targetSide === 'left' ? left : right
-  let insertAt = targetIndex ?? dest.length
-  if (sourceSide === targetSide && sourceIndex !== -1 && targetIndex !== undefined && sourceIndex < targetIndex) {
-    insertAt = targetIndex - 1
-  }
-  const clamped = Math.max(0, Math.min(dest.length, insertAt))
-  dest.splice(clamped, 0, id)
-  return {
-    left,
-    right,
-    hidden: coerced.hidden,
-  }
-}
+): PlayerBarLayout => placeControl(layout, id, targetSide, targetIndex, false)
 
-/**
- * Moves a visible control to `targetSide` at `targetVisibleIndex` (among visible controls on that
- * side), keeping hidden controls at their saved side and positions so restore preserves order.
- */
+/** Places and reveals a control at a gap among visible controls, preserving other hidden placements. */
 export const moveVisibleBarControlToSide = (
   layout: PlayerBarLayout,
   id: PlayerBarControlId,
   targetSide: PlayerBarSide,
   targetVisibleIndex?: number,
-): PlayerBarLayout => {
-  const coerced = coercePlayerBarLayout(layout)
-  const hiddenSet = new Set(coerced.hidden)
-  const sourceSide: PlayerBarSide = coerced.left.includes(id) ? 'left' : 'right'
-  const sourceVisible = coerced[sourceSide].filter(entry => !hiddenSet.has(entry))
-  const sourceVisibleIndex = sourceVisible.indexOf(id)
-  const left = coerced.left.filter(entry => entry !== id)
-  const right = coerced.right.filter(entry => entry !== id)
-  const dest = targetSide === 'left' ? left : right
-
-  let destVisibleIndex = targetVisibleIndex
-  if (
-    sourceSide === targetSide
-    && sourceVisibleIndex !== -1
-    && destVisibleIndex !== undefined
-    && sourceVisibleIndex < destVisibleIndex
-  ) {
-    destVisibleIndex -= 1
-  }
-
-  const visiblePositions: number[] = []
-  for (let i = 0; i < dest.length; i += 1) {
-    if (!hiddenSet.has(dest[i]!)) visiblePositions.push(i)
-  }
-
-  const insertAt = destVisibleIndex === undefined || destVisibleIndex >= visiblePositions.length
-    ? dest.length
-    : destVisibleIndex <= 0
-      ? (visiblePositions[0] ?? 0)
-      : visiblePositions[destVisibleIndex]!
-
-  dest.splice(insertAt, 0, id)
-  return {
-    left,
-    right,
-    hidden: coerced.hidden,
-  }
-}
+): PlayerBarLayout => placeControl(layout, id, targetSide, targetVisibleIndex, true)
 
 /** Toggles visibility of a player settings menu item inside `hidden`, returning a new list. */
 export const toggleSettingsMenuItem = (
@@ -352,6 +324,7 @@ const sameList = <T>(a: readonly T[], b: readonly T[]) =>
 /** Returns true when `layout` matches `DEFAULT_PLAYER_BAR_LAYOUT` in both order and visibility. */
 export const isPlayerBarLayoutDefault = (layout: PlayerBarLayout) =>
   sameList(layout.left, DEFAULT_PLAYER_BAR_LAYOUT.left)
+  && !layout.center?.length
   && sameList(layout.right, DEFAULT_PLAYER_BAR_LAYOUT.right)
   && layout.hidden.length === 0
 

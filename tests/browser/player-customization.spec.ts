@@ -74,6 +74,11 @@ const mountPlayerHarness = async (
 
 const DEFAULT_MENU_ORDER = ['stableVolume', 'ambientMode', 'frameGeneration', 'annotations', 'timedComments', 'pip', 'repeat', 'subtitles', 'audioTrack', 'sleepTimer', 'playbackSpeed', 'quality']
 
+// The gear omits interpolation in browsers without the required video and GPU APIs.
+const interpolationEntry = async (page: import('@playwright/test').Page) =>
+  await page.evaluate(() => !!navigator.gpu && 'requestVideoFrameCallback' in HTMLVideoElement.prototype)
+    ? ['Interpolate to 60 fps'] : []
+
 const readMenuOrder = (section: import('@playwright/test').Locator) =>
   section.locator('[data-menu-item-row]').evaluateAll(
     els => els.map(el => (el as HTMLElement).dataset.menuItemRow ?? ''),
@@ -563,7 +568,7 @@ test('reorders gear menu entries from row menus and drag, keeps hidden entries i
   await expect.poll(() => readMenuOrder(page.getByRole('region', { name: 'Player customization' }))).toEqual(custom)
 
   const player = await mountPlayerHarness(page)
-  expect(await readPlayerMenu(player)).toEqual(['Quality', 'Playback speed', 'Ambient mode', 'Interpolate to 60 fps', 'Subtitles', 'Audio track'])
+  expect(await readPlayerMenu(player)).toEqual(['Quality', 'Playback speed', 'Ambient mode', ...await interpolationEntry(page), 'Subtitles', 'Audio track'])
 
   // Reset restores the default order and default hidden set ("9 of 13 shown"); Undo brings the custom one back
   const resetSection = await openPlayerTab(page)
@@ -612,16 +617,18 @@ test('keeps the stored gear menu order in live and embedded players, skipping th
       playerMenuHidden: ['pip'],
     }))
   })
-  const rest = ['Stable Volume', 'Ambient mode', 'Interpolate to 60 fps', 'Annotations', 'Audio track', 'Playback speed']
+  const player = await mountPlayerHarness(page)
+  const interpolation = await interpolationEntry(page)
+  const rest = ['Stable Volume', 'Ambient mode', ...interpolation, 'Annotations', 'Audio track', 'Playback speed']
 
-  expect(await readPlayerMenu(await mountPlayerHarness(page))).toEqual([
+  expect(await readPlayerMenu(player)).toEqual([
     'Sleep timer',
     'Timed comments',
     'Quality',
     'Subtitles',
     'Stable Volume',
     'Ambient mode',
-    'Interpolate to 60 fps',
+    ...interpolation,
     'Annotations',
     'Repeat',
     'Audio track',

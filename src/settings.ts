@@ -1,9 +1,8 @@
 import type { EmojiPickerSettings } from './components/emoji-picker-settings'
 import type { AmbientArea, AmbientFillMode } from './player/ambient-options'
 import type { CaptionLook } from './player/caption-style'
-import type { PlayerBarLayout, PlayerSettingsMenuItemId } from './player/control-layout'
+import type { PlayerProfileDraft } from './player/control-profiles'
 import type { MiniplayerPosition } from './player/miniplayer-size'
-import type { RepeatBarAction } from './player/repeat'
 import type { TheaterMode } from './player/theater'
 import type { LiveActivitySettings } from './social/live-activity-settings'
 import type { AppIconId } from './theme/app-icon'
@@ -27,18 +26,16 @@ import {
   coerceAmbientSpread,
 } from './player/ambient-options'
 import { CAPTION_OPTIONS } from './player/caption-style'
+import { coercePlayerBarLayout, coercePlayerMenuHidden, coercePlayerMenuOrder } from './player/control-layout'
 import {
-  cloneDefaultPlayerBarLayout,
-  cloneDefaultPlayerMenuHidden,
-  coercePlayerBarLayout,
-  coercePlayerMenuHidden,
-  coercePlayerMenuOrder,
-  DEFAULT_PLAYER_BAR_LAYOUT,
-  DEFAULT_PLAYER_MENU_ORDER,
-} from './player/control-layout'
+  coercePlayerProfiles,
+  DEFAULT_SPONSOR_COLOR,
+  playerCustomization,
+  playerProfileDraft,
+} from './player/control-profiles'
 import { coerceMiniplayerPosition, coerceMiniplayerWidth } from './player/miniplayer-size'
 import { coerceMaxRate, MAX_RATE, toRate } from './player/rates'
-import { coerceRepeatBarAction, DEFAULT_REPEAT_BAR_ACTION } from './player/repeat'
+import { coerceRepeatBarAction } from './player/repeat'
 import { clampTabPlaybackRate, clearTabPlaybackFields } from './player/tab-playback'
 import { coerceTheaterMode } from './player/theater'
 import {
@@ -58,9 +55,9 @@ export type QualityPreference = 'auto' | number
 
 export type CaptionPosition = { x: number, y: number }
 
-export const DEFAULT_SPONSOR_COLOR = '#00d400'
+export { DEFAULT_SPONSOR_COLOR }
 
-export type Settings = {
+export type Settings = PlayerProfileDraft & {
   theme: ThemePreference
   autoplay: boolean
   shortsAutoplay: boolean
@@ -119,18 +116,6 @@ export type Settings = {
   seekHandle: SeekHandle
   appIcon: AppIconId
   appIconChosen?: boolean
-  playerBarLayout: PlayerBarLayout
-  playerMenuHidden: PlayerSettingsMenuItemId[]
-  // every entry, hidden ones included, so one shown again comes back in its old place
-  playerMenuOrder: PlayerSettingsMenuItemId[]
-  showPlayerCustomizeShortcut: boolean
-  showMostReplayed: boolean
-  showFullscreenActions: boolean
-  repeatBarAction: RepeatBarAction
-  showRepeatStartMarker: boolean
-  sponsorColor: string
-  // brings videos under 60 fps up to 60 with frames FlyHigh Engine generates on the GPU (APP-1443)
-  frameGeneration: boolean
   timedComments: boolean
   autoTranslateComments: boolean
   commentTranslateLanguage?: string
@@ -184,16 +169,7 @@ export const DEFAULT_SETTINGS: Settings = {
   customThemeColor: undefined,
   seekHandle: { kind: 'default' },
   appIcon: 'default',
-  playerBarLayout: DEFAULT_PLAYER_BAR_LAYOUT,
-  playerMenuHidden: cloneDefaultPlayerMenuHidden(),
-  playerMenuOrder: [...DEFAULT_PLAYER_MENU_ORDER],
-  showPlayerCustomizeShortcut: true,
-  showMostReplayed: true,
-  showFullscreenActions: true,
-  repeatBarAction: DEFAULT_REPEAT_BAR_ACTION,
-  showRepeatStartMarker: true,
-  sponsorColor: DEFAULT_SPONSOR_COLOR,
-  frameGeneration: false,
+  ...playerProfileDraft(),
   timedComments: false,
   autoTranslateComments: false,
   commentTranslateLanguage: undefined,
@@ -287,16 +263,7 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
     seekHandle: coerceSeekHandle(stored.seekHandle),
     appIcon: coerceAppIcon(stored.appIcon),
     appIconChosen: stored.appIconChosen === true ? true : undefined,
-    playerBarLayout: coercePlayerBarLayout(stored.playerBarLayout),
-    playerMenuHidden: coercePlayerMenuHidden(stored.playerMenuHidden),
-    playerMenuOrder: coercePlayerMenuOrder(stored.playerMenuOrder),
-    showPlayerCustomizeShortcut: typeof stored.showPlayerCustomizeShortcut === 'boolean' ? stored.showPlayerCustomizeShortcut : DEFAULT_SETTINGS.showPlayerCustomizeShortcut,
-    showMostReplayed: typeof stored.showMostReplayed === 'boolean' ? stored.showMostReplayed : DEFAULT_SETTINGS.showMostReplayed,
-    showFullscreenActions: typeof stored.showFullscreenActions === 'boolean' ? stored.showFullscreenActions : DEFAULT_SETTINGS.showFullscreenActions,
-    repeatBarAction: coerceRepeatBarAction(stored.repeatBarAction),
-    showRepeatStartMarker: typeof stored.showRepeatStartMarker === 'boolean' ? stored.showRepeatStartMarker : DEFAULT_SETTINGS.showRepeatStartMarker,
-    sponsorColor: normalizeHexColor(stored.sponsorColor) ?? DEFAULT_SPONSOR_COLOR,
-    frameGeneration: typeof stored.frameGeneration === 'boolean' ? stored.frameGeneration : DEFAULT_SETTINGS.frameGeneration,
+    ...playerProfileDraft(stored),
     timedComments: typeof stored.timedComments === 'boolean' ? stored.timedComments : DEFAULT_SETTINGS.timedComments,
     autoTranslateComments: typeof stored.autoTranslateComments === 'boolean'
       ? stored.autoTranslateComments
@@ -315,29 +282,50 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
 
 const fallbackDefaults = (): Settings => ({
   ...DEFAULT_SETTINGS,
-  playerBarLayout: cloneDefaultPlayerBarLayout(),
-  playerMenuHidden: cloneDefaultPlayerMenuHidden(),
-  playerMenuOrder: coercePlayerMenuOrder(undefined),
+  ...playerProfileDraft(),
   emojiPicker: cloneDefaultEmojiPickerSettings(),
   pageBackground: cloneDefaultPageBackground(),
   liveActivity: cloneDefaultLiveActivitySettings(),
 })
 
-const read = (): Settings => {
+const readStored = (area?: Storage | null): Partial<Record<keyof Settings, unknown>> | null | undefined => {
   try {
+    if (area && area !== localStorage) return
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return fallbackDefaults()
+    if (raw === null) return null
     const parsed: unknown = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object') return fallbackDefaults()
-    return coerce(parsed as Partial<Record<keyof Settings, unknown>>)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Partial<Record<keyof Settings, unknown>>
+    }
   } catch {
-    return fallbackDefaults()
+    // An unreadable entry differs from another tab explicitly removing the settings.
   }
 }
 
-let current = read()
+const read = (): Settings => {
+  const stored = readStored()
+  return stored ? coerce(stored) : fallbackDefaults()
+}
 
+let current = read()
 const listeners = new Set<(settings: Settings) => void>()
+
+const publish = (next: Settings) => {
+  current = next
+  for (const listener of listeners) listener(next)
+  return next
+}
+
+// Read the latest value, since another write may have overtaken the queued event.
+// A profile change should update open editors without replaying playback or account settings.
+if (typeof window !== 'undefined') window.addEventListener?.('storage', (event: StorageEvent) => {
+  if (event.key !== STORAGE_KEY && event.key !== null) return
+  const stored = readStored(event.storageArea)
+  if (stored === undefined) return
+  const profile = playerProfileDraft(stored ?? undefined)
+  if (stored && !Object.keys(profile).some(key => Object.hasOwn(stored, key))) return
+  if (JSON.stringify(profile) !== JSON.stringify(playerProfileDraft(current))) publish({ ...current, ...profile })
+})
 
 export const getSettings = () => current
 
@@ -386,6 +374,7 @@ export const updateSettings = (patch: Partial<Settings>) => {
     ...('playerBarLayout' in patch ? { playerBarLayout: coercePlayerBarLayout(patch.playerBarLayout) } : {}),
     ...('playerMenuHidden' in patch ? { playerMenuHidden: coercePlayerMenuHidden(patch.playerMenuHidden) } : {}),
     ...('playerMenuOrder' in patch ? { playerMenuOrder: coercePlayerMenuOrder(patch.playerMenuOrder) } : {}),
+    ...('playerProfiles' in patch ? { playerProfiles: coercePlayerProfiles(patch.playerProfiles) } : {}),
     ...('repeatBarAction' in patch ? { repeatBarAction: coerceRepeatBarAction(patch.repeatBarAction) } : {}),
     ...('emojiPicker' in patch ? { emojiPicker: coerceEmojiPickerSettings(patch.emojiPicker) } : {}),
     ...('pageBackground' in patch ? { pageBackground: coercePageBackground(patch.pageBackground) } : {}),
@@ -425,14 +414,12 @@ export const updateSettings = (patch: Partial<Settings>) => {
 }
 
 const commit = (next: Settings) => {
-  current = next
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
   } catch {
     // storage unavailable (private mode, quota): the in-memory value still stands
   }
-  for (const listener of listeners) listener(next)
-  return next
+  return publish(next)
 }
 
 /**
@@ -464,20 +451,8 @@ export const resetPageBackground = () => {
   return next
 }
 
-/** Restores default player control bar layout, menu visibility and order, customize shortcut, heatmap, sponsor color, fullscreen actions, and frame generation options. */
-export const resetPlayerCustomization = () =>
-  updateSettings({
-    playerBarLayout: cloneDefaultPlayerBarLayout(),
-    playerMenuHidden: cloneDefaultPlayerMenuHidden(),
-    playerMenuOrder: [...DEFAULT_PLAYER_MENU_ORDER],
-    showPlayerCustomizeShortcut: DEFAULT_SETTINGS.showPlayerCustomizeShortcut,
-    showMostReplayed: DEFAULT_SETTINGS.showMostReplayed,
-    showFullscreenActions: DEFAULT_SETTINGS.showFullscreenActions,
-    repeatBarAction: DEFAULT_SETTINGS.repeatBarAction,
-    showRepeatStartMarker: DEFAULT_SETTINGS.showRepeatStartMarker,
-    sponsorColor: DEFAULT_SPONSOR_COLOR,
-    frameGeneration: DEFAULT_SETTINGS.frameGeneration,
-  })
+/** Restore the active player setup independently of other profiles and playback preferences. */
+export const resetPlayerCustomization = () => updateSettings(playerCustomization())
 
 /** Restores default emoji picker layout, skin tone default, and behavior options. */
 export const resetEmojiPickerCustomization = () =>

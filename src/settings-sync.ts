@@ -2,6 +2,7 @@ import type { FknLib } from './groups/sync-live'
 import type { preferences } from './preferences'
 
 import { FKN_BOUND_MS, within, type GroupSyncOutcome } from './groups/sync'
+import { playerProfileDraft } from './player/control-profiles'
 
 type Preferences = ReturnType<typeof preferences>
 type SettingsFile = { file: string, values: Preferences }
@@ -41,6 +42,29 @@ const merge = (remote: unknown, base: unknown, current: unknown): unknown => {
     else next[key] = merge(remote[key], base[key], current[key])
   }
   return next
+}
+
+// A switch changes which profile owns the flat player fields. Merge concurrent edits
+// by profile ID first so a change to the old setup cannot leak into the new one.
+const byProfile = (settings: Preferences['settings']) => {
+  const { playerProfiles: { activeId, items }, ...active } = playerProfileDraft(settings)
+  return {
+    activeId,
+    items: Object.fromEntries(items.map(({ id, name, snapshot }) =>
+      [`profile:${id}`, { id, name, snapshot: snapshot ?? active }] as const)),
+  }
+}
+
+const mergePreferences = (remote: Preferences, base: Preferences, current: Preferences): Preferences => {
+  const values = merge(remote, base, current) as Preferences
+  if (same(base.settings, current.settings) || same(base.settings, remote.settings)) return values
+  const profiles = base.settings.playerProfiles
+  if (same(profiles, current.settings.playerProfiles) && same(profiles, remote.settings.playerProfiles)) return values
+  const merged = merge(byProfile(remote.settings), byProfile(base.settings), byProfile(current.settings)) as ReturnType<typeof byProfile>
+  const items = Object.values(merged.items)
+  const active = items.find(item => item.id === merged.activeId) ?? items[0]!
+  const draft = playerProfileDraft({ ...active.snapshot, playerProfiles: { activeId: active.id, items } })
+  return { ...values, settings: { ...values.settings, ...draft } }
 }
 
 /**
@@ -114,7 +138,7 @@ export const createSettingsSync = ({ fs, storage, read, apply, lock, onStatus }:
       const local = snapshot()
       const device = linked?.device ?? local
       const file = remote?.file ?? crypto.randomUUID()
-      const values = remote ? merge(remote.values, linked?.values ?? before, local) as Preferences : local
+      const values = remote ? mergePreferences(remote.values, linked?.values ?? before, local) : local
       if (!same(values, remote?.values)) {
         // The stamp comes from the same sealed read. A competing write makes us
         // reread and merge again, including edits made while the write waited.
@@ -133,7 +157,7 @@ export const createSettingsSync = ({ fs, storage, read, apply, lock, onStatus }:
       const next = { file, device, values }
       if (!same(next, linked)) storage.setItem(LINK, JSON.stringify(next))
       linked = next
-      restore(merge(values, local, latest) as Preferences)
+      restore(mergePreferences(values, local, latest))
       if (!same(local, latest)) edited()
       return 'synced'
     }

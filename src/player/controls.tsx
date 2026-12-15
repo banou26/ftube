@@ -2,8 +2,8 @@ import type { ComponentChildren } from 'preact'
 import type shaka from 'shaka-player'
 
 import { css } from '@emotion/react'
-import { ArrowRight, AudioLines, Captions, CaptionsOff, Check, ChevronDown, ChevronLeft, ChevronRight, Gauge, Languages, Maximize, MessageSquareQuote, MessageSquareText, Minimize, Moon, Pause, PictureInPicture, PictureInPicture2, Play, Repeat, RotateCcw, Settings, SkipBack, SkipForward, SlidersHorizontal, Sparkles, Tv, X } from 'lucide-react'
-import { createPortal } from 'preact/compat'
+import { ArrowRight, AudioLines, Captions, CaptionsOff, Check, ChevronDown, ChevronLeft, ChevronRight, Gauge, Languages, LayoutPanelTop, Maximize, MessageSquareQuote, MessageSquareText, Minimize, Moon, Pause, PictureInPicture, PictureInPicture2, Play, Plus, Repeat, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, SlidersHorizontal, Sparkles, Tv, X } from 'lucide-react'
+import { createPortal, lazy, Suspense } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
@@ -12,6 +12,7 @@ import type { CaptionOption } from './caption-style'
 import type { PlayerChapter } from './chapters'
 import type { ClipRange } from './clips'
 import type { PlayerBarControlId, PlayerBarSide, PlayerSettingsMenuItemId } from './control-layout'
+import type { PlayerProfileDraft } from './control-profiles'
 import type { HeatMarker } from './heatmap'
 import type { QualityOption } from './quality'
 import type { RepeatState } from './repeat'
@@ -30,13 +31,15 @@ import { getEffectivePlaybackRate, updateTabPlayback } from './tab-playback'
 import { CAPTION_FONT_STACKS, CAPTION_OPTIONS } from './caption-style'
 import { barFill, barOffset, barParts, barWidth, chapterIndexAt, timeAtOffset } from './chapters'
 import { clampClipRange, clipRailSpan, formatClipTime } from './clips'
-import { PLAYER_SETTINGS_MENU_ITEMS } from './control-layout'
+import { isBarControlVisible, PLAYER_BAR_CONTROL_META, PLAYER_SETTINGS_MENU_ITEMS } from './control-layout'
+import { switchPlayerProfile } from './control-profiles'
 import { buildHeatmapGeometry, HEATMAP_VIEWBOX_HEIGHT, HEATMAP_VIEWBOX_WIDTH } from './heatmap'
 import { buildFilmstripWindow, FILMSTRIP_PULL_DOWN_PX, FILMSTRIP_PULL_UP_PX, FILMSTRIP_TILE_HEIGHT, filmstripTimeDelta } from './filmstrip'
 import { FRAME_GEN_TARGET_FPS, frameGenSupported } from './frame-gen'
 import { getFullscreenElement, isPlayerFullscreen, subscribeFullscreen, togglePlayerFullscreen } from './fullscreen'
 import { MOBILE_SETTINGS_MAX_WIDTH, shouldUseMobileSettingsSheet } from './mobile-settings-sheet'
 import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from './pip'
+import { useFrame } from './player-frame'
 import { qualityBadgeLabel, resolveQualityBadgeHeight, resolveQualityDisplay, formatQualityLabel } from './quality'
 import { MAX_RATE, rateDetail, toRate } from './rates'
 import { nextRepeatOnPrimaryClick, parseRepeatStartInput, repeatButtonTitle, repeatStateForStart, repeatSummaryLabel } from './repeat'
@@ -47,6 +50,18 @@ import { setSleepTimer, SLEEP_MINUTES, sleepDetail, sleepDuration } from './slee
 import { SpeedPicker } from './speed-picker'
 import { isTouchPointer, shouldIgnoreHoverPointer } from './surface-interaction'
 import { VolumeControl } from './volume-control'
+
+// Keep the editor off the normal playback path.
+const LayoutEditor = lazy(() => import('../components/player-layout-editor').then(module => ({ default: module.PlayerLayoutEditor })))
+
+const profileName = css`
+  display: inline-block;
+  max-width: min(18rem, 40vw);
+  overflow: hidden;
+  vertical-align: bottom;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+`
 
 export const clock = formatClockSeconds
 
@@ -785,7 +800,8 @@ const style = css`
     min-width: 26rem;
     width: max-content;
     max-width: calc(100cqi - 2.4rem);
-    max-height: min(41.3rem, (var(--player-height, 100vh) - 7rem) * 0.82);
+    --menu-height: min(41.3rem, (var(--player-height, 100vh) - 7rem) * 0.82);
+    max-height: var(--menu-height);
     border: 1px solid rgba(255, 255, 255, 0.1);
     --bg-menu: rgba(28, 28, 28, 0.92);
     --text-primary: #ffffff;
@@ -825,6 +841,25 @@ const style = css`
     margin-bottom: 0.3rem;
     border-bottom: 1px solid var(--border-subtle);
   }
+
+  .layout-shortcut {
+    color: var(--text-primary);
+    border: 0;
+    cursor: pointer;
+    background: transparent;
+    margin-right: auto;
+    font-family: inherit;
+    font-size: 1.2rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.6rem;
+    border-radius: 0.6rem;
+    white-space: nowrap;
+  }
+
+  .layout-shortcut:hover, .layout-shortcut:focus-visible { background: var(--bg-hover); }
+  .layout-shortcut:focus-visible { outline: 2px solid var(--accent-focus); }
 
   .settings-customize-link {
     display: inline-flex;
@@ -1140,6 +1175,153 @@ const style = css`
     }
   }
 
+  .bar.extended {
+    position: relative;
+    height: auto;
+    min-height: 5.6rem;
+    padding-block: 0.6rem;
+    flex-wrap: wrap;
+    row-gap: 0.4rem;
+  }
+
+  .bar.extended > :is(.left, .center, .right) {
+    position: static;
+    max-width: 100%;
+    height: auto;
+    flex-wrap: wrap;
+    row-gap: 0.4rem;
+  }
+
+  .bar.extended > .right {
+    margin-left: auto;
+    justify-self: end;
+    justify-content: flex-end;
+  }
+
+  /* Equal outer tracks keep the middle on the video axis even with unequal groups. */
+  .bar.extended:has(> .center) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    column-gap: 0.6rem;
+  }
+
+  .bar.extended > .center {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    justify-self: center;
+    min-width: 0;
+    max-width: 45cqi;
+    padding: 0 0.4rem;
+  }
+
+  .center > .group {
+    background: transparent;
+  }
+
+  /* Anchor open menus to the bar so dragging a trigger into the middle cannot clip its panel. */
+  .bar.extended .menu-anchor {
+    position: static;
+  }
+
+  /* A narrow player on a wide page still has anchored menus. A wrapped bar
+     can leave less than a menu's height between the rail and the top edge. */
+  .bar.extended .settings-menu {
+    bottom: min(100% + 0.8rem, var(--player-height, 100vh) - var(--menu-height) - 0.8rem);
+  }
+
+  .bar.extended .center .settings-menu {
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .bar.extended .jump:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  .bar.extended .bar-speed {
+    width: auto;
+    min-width: 4.2rem;
+    padding-inline: 0.6rem;
+    font: 600 1.25rem/1 Roboto, Arial, sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .bar-title {
+    display: block;
+    align-content: center;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 22cqi;
+    padding-inline: 1.2rem;
+    font-size: 1.3rem;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .bar.extended > :is(.left, .right):has(> .bar-spacer) {
+    flex-grow: 1;
+    margin-left: 0;
+    justify-self: stretch;
+  }
+
+  .bar.extended:has(.bar-spacer) > .spacer {
+    display: none;
+  }
+
+  .bar-spacer {
+    flex: 1 0 2.4rem;
+    height: 1px;
+  }
+
+  .bar-divider {
+    flex: none;
+    width: 1px;
+    height: 2rem;
+    margin-inline: 0.4rem;
+    background: rgba(255, 255, 255, 0.45);
+  }
+
+  @container player (max-width: 820px) {
+    .bar.extended .control:not(.repeat-customize, .bar-speed, .embed-brand) {
+      width: 3.6rem;
+    }
+
+    .bar.extended > .left {
+      column-gap: 0.25rem;
+    }
+  }
+
+  @container player (max-width: 700px) {
+    .bar.extended:has(> .center) {
+      grid-template-columns: repeat(2, minmax(0, auto));
+    }
+
+    .bar.extended > .center {
+      grid-column: 1 / -1;
+      grid-row: 1;
+      max-width: 100%;
+    }
+
+    .bar.extended .control:not(.repeat-customize, .bar-speed, .embed-brand) {
+      flex-basis: auto;
+      width: 3.1rem;
+    }
+
+    .bar.extended .jump > svg {
+      width: 2.3rem;
+      height: 2.3rem;
+    }
+
+    .bar-spacer {
+      flex-basis: 1rem;
+    }
+  }
+
   &[data-miniplayer='true'] .control.group.prev,
   &[data-miniplayer='true'] .control.group.next,
   &[data-pip-controls='true'] .control.group.prev,
@@ -1258,6 +1440,23 @@ const mobileSheetOverlayStyle = css`
     transition: color 0.15s ease, background 0.15s ease;
   }
 
+  .layout-shortcut {
+    display: grid;
+    flex: none;
+    width: 4.4rem;
+    height: 4.4rem;
+    place-items: center;
+    color: var(--text-primary);
+    background: transparent;
+    border: none;
+    border-radius: 50%;
+    cursor: pointer;
+  }
+
+  .layout-shortcut:hover, .layout-shortcut:focus-visible {
+    background: var(--bg-hover);
+  }
+
   .sheet-customize:hover,
   .sheet-customize:focus-visible {
     color: var(--text-primary);
@@ -1365,6 +1564,7 @@ export const PlayerControls = (
     clip, onFilmstripChange, onUserPause, onWheelVolumeChange, onVolumeChange, onPlaybackRateChange,
   }: ControlsProps,
 ) => {
+  const videoTitle = useFrame()?.details.title
   const [scrubbing, setScrubbing] = useState(false)
   const [filmstrip, setFilmstrip] = useState(false)
   const [stripDragging, setStripDragging] = useState(false)
@@ -1374,8 +1574,9 @@ export const PlayerControls = (
   const [desktopHover, setDesktopHover] = useState(false)
   const [pip, setPip] = useState(false)
   const [pipSupported, setPipSupported] = useState(false)
-  const [menu, setMenu] = useState<'root' | 'audio' | 'quality' | 'speed' | 'captions' | 'caption-translate' | 'caption-options' | CaptionOption | 'sleep' | 'repeat' | undefined>(undefined)
+  const [menu, setMenu] = useState<'root' | 'profile' | 'audio' | 'quality' | 'speed' | 'bar-speed' | 'captions' | 'caption-translate' | 'caption-options' | CaptionOption | 'sleep' | 'repeat' | undefined>(undefined)
   const [repeatMenuOpen, setRepeatMenuOpen] = useState(false)
+  const [layoutEditor, setLayoutEditor] = useState<'edit' | 'new'>()
   const [repeatInput, setRepeatInput] = useState('0:00')
   const [repeatError, setRepeatError] = useState<string | undefined>(undefined)
   const [settings, setSettings] = useState(getSettings)
@@ -1402,6 +1603,8 @@ export const PlayerControls = (
   const menuPanelRef = useRef<HTMLDivElement>(null)
   const sheetPanelRef = useRef<HTMLDivElement>(null)
   const menuTriggerRef = useRef<HTMLButtonElement>(null)
+  const speedAnchorRef = useRef<HTMLDivElement>(null)
+  const speedTriggerRef = useRef<HTMLButtonElement>(null)
   const repeatAnchorRef = useRef<HTMLDivElement>(null)
   const repeatPanelRef = useRef<HTMLDivElement>(null)
   const repeatSheetPanelRef = useRef<HTMLDivElement>(null)
@@ -1448,12 +1651,13 @@ export const PlayerControls = (
   const closeMenu = useCallback(() => setMenu(undefined), [])
   const closeRepeatMenu = useCallback(() => setRepeatMenuOpen(false), [])
   const menuOpen = menu !== undefined
+  const directSpeed = menu === 'bar-speed'
   useDismiss({
     open: menuOpen,
     onClose: closeMenu,
-    rootRef: menuRef,
+    rootRef: directSpeed ? speedAnchorRef : menuRef,
     panelRef: menuPanelRef,
-    triggerRef: menuTriggerRef,
+    triggerRef: directSpeed ? speedTriggerRef : menuTriggerRef,
     targetDocument: video.ownerDocument,
   })
   useDismiss({
@@ -1465,9 +1669,9 @@ export const PlayerControls = (
     targetDocument: video.ownerDocument,
   })
   useEffect(() => {
-    onMenu?.(menuOpen || repeatMenuOpen || filmstrip)
+    onMenu?.(menuOpen || repeatMenuOpen || filmstrip || !!layoutEditor)
     return () => onMenu?.(false)
-  }, [menuOpen, repeatMenuOpen, filmstrip])
+  }, [menuOpen, repeatMenuOpen, filmstrip, layoutEditor])
 
   useEffect(() => {
     if (!mobileSheet || !(menuOpen || repeatMenuOpen) || fullscreen) return
@@ -1880,6 +2084,11 @@ export const PlayerControls = (
   const rawRate = persist ? (video.playbackRate || getEffectivePlaybackRate()) : (video.playbackRate || 1)
   const rate = persist ? toRate(rawRate, maxRate) : rawRate
   const onRate = (value: number) => {
+    // A pointer activation can blur the picker without focusing the clicked
+    // preset. Keep Escape anchored to the shortcut in that case.
+    if (directSpeed && !mobileSheet && video.ownerDocument.activeElement === video.ownerDocument.body) {
+      speedTriggerRef.current?.focus({ preventScroll: true })
+    }
     const nextRate = persist ? toRate(value, maxRate) : value
     video.playbackRate = nextRate
     if (persist) updateTabPlayback({ playbackRate: nextRate }, maxRate)
@@ -1890,6 +2099,10 @@ export const PlayerControls = (
   // as on youtube.com, the left arrow goes back to the settings rather than seeking, and the right one does nothing
   const onSpeedKey = (event: KeyboardEvent) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    if (directSpeed) {
+      event.stopPropagation()
+      return
+    }
     event.preventDefault()
     if (event.key === 'ArrowLeft') setMenu('root')
   }
@@ -1970,11 +2183,24 @@ export const PlayerControls = (
     }
   }
 
-  const hasAnyRootMenuItem = PLAYER_SETTINGS_MENU_ITEMS.some(item => isMenuEntryVisible(item.id))
+  const profiles = settings.playerProfiles
+  const canEditLayout = persist && settings.showPlayerCustomizeShortcut && !inDocumentPip && !miniplayer && !docked
+  const openEditor = (mode: 'edit' | 'new') => {
+    setMenu(undefined)
+    setLayoutEditor(mode)
+  }
+  const profile = persist && profiles.items.length > 1
+    ? profiles.items.find(item => item.id === profiles.activeId)
+    : undefined
+  const hasAnyRootMenuItem = Boolean(profile) || PLAYER_SETTINGS_MENU_ITEMS.some(item => isMenuEntryVisible(item.id))
 
   useEffect(() => {
     if (!menu) return
-    if (hiddenControls.has('settings') || !hasAnyRootMenuItem) {
+    if (menu === 'bar-speed') {
+      if (!isBarControlVisible(settings.playerBarLayout, 'speed')) setMenu(undefined)
+      return
+    }
+    if (hiddenControls.has('settings') || !hasAnyRootMenuItem || (menu === 'profile' && !profile)) {
       setMenu(undefined)
       return
     }
@@ -1986,7 +2212,7 @@ export const PlayerControls = (
     else if ((menu === 'captions' || menu === 'caption-translate' || menu === 'caption-options' || typeof menu === 'object') && !isMenuEntryVisible('subtitles')) {
       setMenu(undefined)
     }
-  }, [menu, isLive, settings.playerBarLayout, settings.playerMenuHidden, hasDrc, onStableVolume, onAmbientMode, onAnnotations, onTimedComments, allowPip, pipSupported, audioTracks.length, onAudioTrack, onRepeat, compactRepeatBar, persist, settings.sleepTimerEnabled])
+  }, [menu, isLive, profile, settings.playerBarLayout, settings.playerMenuHidden, hasDrc, onStableVolume, onAmbientMode, onAnnotations, onTimedComments, allowPip, pipSupported, audioTracks.length, onAudioTrack, onRepeat, compactRepeatBar, persist, settings.sleepTimerEnabled])
 
   const renderRootItem = (id: PlayerSettingsMenuItemId) => {
     switch (id) {
@@ -2247,7 +2473,43 @@ export const PlayerControls = (
     if (menu === 'root') {
       return {
         label: 'Player settings',
-        body: settings.playerMenuOrder.map(id => (isMenuEntryVisible(id) ? renderRootItem(id) : undefined)),
+        body: (
+          <>
+            {profile && (
+              <MenuItem icon={LayoutPanelTop} submenu onSelect={() => setMenu('profile')}>
+                Profile <span css={profileName} title={profile.name}>{profile.name}</span>
+              </MenuItem>
+            )}
+            {settings.playerMenuOrder.map(id => (isMenuEntryVisible(id) ? renderRootItem(id) : undefined))}
+          </>
+        ),
+      }
+    }
+    if (menu === 'profile' && profile) {
+      return {
+        label: 'Player profile',
+        onBack: () => setMenu('root'),
+        desktopBackRow: true,
+        body: (
+          <>
+            {profiles.items.map(item => (
+              <MenuItem
+                key={item.id}
+                icon={item.id === profile.id ? Check : undefined}
+                role='menuitemcheckbox'
+                selected={item.id === profile.id}
+                onSelect={() => {
+                  if (item.id !== profile.id) updateSettings(switchPlayerProfile(settings, item.id))
+                  setMenu(undefined)
+                  restoreGearFocus()
+                }}
+              >
+                <span css={profileName} title={item.name}>{item.name}</span>
+              </MenuItem>
+            ))}
+            {canEditLayout && <MenuItem icon={Plus} onSelect={() => openEditor('new')}>New profile</MenuItem>}
+          </>
+        ),
       }
     }
     if (menu === 'audio' && audioTracks.length > 1 && onAudioTrack) {
@@ -2270,10 +2532,14 @@ export const PlayerControls = (
         )),
       }
     }
-    if (menu === 'speed') {
+    if (menu === 'speed' || directSpeed) {
       return {
         label: 'Playback speed',
-        onBack: () => setMenu('root'),
+        onBack: () => {
+          if (!directSpeed) return setMenu('root')
+          closeMenu()
+          speedTriggerRef.current?.focus({ preventScroll: true })
+        },
         extraClass: 'speed-menu',
         onKeyDown: onSpeedKey,
         isSpeedPanel: true,
@@ -2538,8 +2804,26 @@ export const PlayerControls = (
   const renderSettingsPopup = (popupAlign: 'start' | 'end') => {
     const panel = describeSettingsPanel()
     if (!panel) return undefined
+    const backLabel = directSpeed ? 'Close playback speed' : 'Back to previous menu'
+    const BackIcon = directSpeed ? X : ChevronLeft
 
-    const customizeLink = menu === 'root' && persist && settings.showPlayerCustomizeShortcut
+    const canCustomize = menu === 'root' && persist && settings.showPlayerCustomizeShortcut
+    const editLayout = menu === 'root' && canEditLayout
+      ? (
+        <button
+          type='button'
+          className='layout-shortcut'
+          aria-label='Edit player layout'
+          title='Edit player layout'
+          aria-haspopup='dialog'
+          onClick={() => openEditor('edit')}
+        >
+          <LayoutPanelTop size={15} aria-hidden='true' />
+          {!mobileSheet && 'Edit layout'}
+        </button>
+      )
+      : undefined
+    const customizeLink = canCustomize
       ? (
         <Link
           href='/settings?section=customization&tab=player'
@@ -2596,15 +2880,16 @@ export const PlayerControls = (
                       <button
                         type='button'
                         className='sheet-back'
-                        aria-label='Back to previous menu'
-                        title='Back to previous menu'
+                        aria-label={backLabel}
+                        title={backLabel}
                         onClick={panel.onBack}
                       >
-                        <ChevronLeft size={22} strokeWidth={2} />
+                        <BackIcon size={22} strokeWidth={2} />
                       </button>
                     )
                     : undefined}
                   <span className='sheet-title'>{panel.onBack ? panel.label : 'Settings'}</span>
+                  {editLayout}
                   {customizeLink}
                 </div>
               )
@@ -2620,8 +2905,8 @@ export const PlayerControls = (
       return (
         <Popup label={panel.label} align={popupAlign} class='settings-menu speed-menu' onKeyDown={panel.onKeyDown}>
           <div className='panel-header'>
-            <button type='button' className='panel-back' aria-label='Back to previous menu' title='Back to previous menu' onClick={panel.onBack}>
-              <ChevronLeft size={24} strokeWidth={2} />
+            <button type='button' className='panel-back' aria-label={backLabel} title={backLabel} onClick={panel.onBack}>
+              <BackIcon size={24} strokeWidth={2} />
             </button>
             <span role='heading' aria-level={2}>{panel.label}</span>
           </div>
@@ -2632,7 +2917,7 @@ export const PlayerControls = (
 
     return (
       <Popup label={panel.label} role={menu === 'repeat' ? 'dialog' : 'menu'} align={popupAlign} class='settings-menu' onKeyDown={panel.onKeyDown}>
-        {customizeLink ? <div className='settings-menu-header'>{customizeLink}</div> : undefined}
+        {customizeLink ? <div className='settings-menu-header'>{editLayout}{customizeLink}</div> : undefined}
         {panel.desktopBackRow && panel.onBack
           ? <MenuItem icon={ChevronLeft} onSelect={panel.onBack}>{panel.label}</MenuItem>
           : undefined}
@@ -2647,6 +2932,61 @@ export const PlayerControls = (
     const popupAlign = side === 'left' ? 'start' : 'end'
 
     switch (id) {
+      case 'back10':
+      case 'forward10':
+      case 'back15':
+      case 'forward15': {
+        const seconds = id.endsWith('10') ? 10 : 15
+        const forward = id.startsWith('forward')
+        const Icon = forward ? RotateCw : RotateCcw
+        const { label } = PLAYER_BAR_CONTROL_META[id]
+        return (
+          <button
+            key={id}
+            type='button'
+            className={solo ? 'control group jump' : 'control jump'}
+            data-control-id={id}
+            aria-label={label}
+            title={label}
+            disabled={duration <= 0}
+            onClick={() => {
+              video.currentTime = base + clampPlayTime(video.currentTime - base + (forward ? seconds : -seconds))
+            }}
+          >
+            <Icon size={26} strokeWidth={1.65} aria-hidden='true'>
+              <text x={12} y={15} textAnchor='middle' fontSize={8} fontWeight={700} fill='currentColor' stroke='none'>{seconds}</text>
+            </Icon>
+          </button>
+        )
+      }
+      case 'speed':
+        return (
+          <div key={id} className='menu-anchor' data-control-id={id} ref={speedAnchorRef}>
+            <button
+              ref={speedTriggerRef}
+              type='button'
+              className={solo ? 'control group bar-speed' : 'control bar-speed'}
+              aria-label='Playback speed'
+              title={`Playback speed (${rate}x)`}
+              aria-haspopup='menu'
+              aria-expanded={directSpeed}
+              onClick={() => {
+                setRepeatMenuOpen(false)
+                setMenu(directSpeed ? undefined : 'bar-speed')
+              }}
+            >
+              {rate}x
+            </button>
+            {directSpeed ? renderSettingsPopup(popupAlign) : undefined}
+          </div>
+        )
+      case 'spacer':
+      case 'divider':
+        return <span key={id} className={`bar-${id}`} data-control-id={id} aria-hidden='true' />
+      case 'title':
+        return videoTitle
+          ? <span key={id} className='group bar-title' data-control-id={id} title={videoTitle}>{videoTitle}</span>
+          : undefined
       case 'play':
         return (
           <button
@@ -2846,10 +3186,10 @@ export const PlayerControls = (
               aria-label='Settings'
               title='Settings'
               aria-haspopup='menu'
-              aria-expanded={menu !== undefined}
+              aria-expanded={menuOpen && !directSpeed}
               onClick={() => {
                 setRepeatMenuOpen(false)
-                setMenu(value => (value === undefined ? 'root' : undefined))
+                setMenu(value => (value === undefined || value === 'bar-speed' ? 'root' : undefined))
               }}
             >
               <Settings size={24} strokeWidth={1.8} />
@@ -2857,7 +3197,7 @@ export const PlayerControls = (
                 ? <span className='quality-badge' data-quality-badge={qualityBadge} aria-hidden='true'>{qualityBadge}</span>
                 : undefined}
             </button>
-            {renderSettingsPopup(popupAlign)}
+            {directSpeed ? undefined : renderSettingsPopup(popupAlign)}
           </div>
         )
       case 'miniplayer':
@@ -2945,7 +3285,38 @@ export const PlayerControls = (
     }
   }
 
+  const restoreGearFocus = () => {
+    // The modal still owns focus until the close has committed. Its launch
+    // button lived inside the dismissed menu, so return to the new gear.
+    requestAnimationFrame(() => {
+      const target = menuTriggerRef.current ?? video
+      if (target.isConnected) target.focus({ preventScroll: true })
+    })
+  }
+
+  const closeEditor = () => {
+    setLayoutEditor(undefined)
+    restoreGearFocus()
+  }
+
   const leftItems = barLayout.left.map(id => renderBarControl(id, 'left')).filter((node): node is ComponentChildren => node !== undefined)
+  const centerItems = (barLayout.center ?? []).map(id => renderBarControl(id, 'center')).filter((node): node is ComponentChildren => node !== undefined)
+  const extendedBar = centerItems.length > 0 || [...barLayout.left, ...barLayout.right].some(id => PLAYER_BAR_CONTROL_META[id].optional && !hiddenControls.has(id))
+  // Custom controls can wrap or add a center row. Keep floating actions
+  // above the actual seek rail, including after the player is resized.
+  useLayoutEffect(() => {
+    const controls = controlsRef.current
+    const surface = controls?.closest<HTMLElement>('[data-player-surface]')
+    if (!extendedBar || filmstrip || !controls || !surface) return
+    const sync = () => surface.style.setProperty('--player-controls-clearance', `${controls.offsetHeight + 8}px`)
+    sync()
+    const observer = new ResizeObserver(sync)
+    observer.observe(controls)
+    return () => {
+      observer.disconnect()
+      surface.style.removeProperty('--player-controls-clearance')
+    }
+  }, [extendedBar, filmstrip])
   const rawRightItems = barLayout.right.map(id => renderBarControl(id, 'right')).filter((node): node is ComponentChildren => node !== undefined)
   const rightItems = watchHref
     ? (() => {
@@ -3012,6 +3383,19 @@ export const PlayerControls = (
         '--sponsor-segment-color': settings.sponsorColor,
       }}
     >
+      {layoutEditor && (
+        <Suspense fallback={null}>
+          <LayoutEditor
+            settings={settings}
+            newProfile={layoutEditor === 'new'}
+            onClose={closeEditor}
+            onSave={(draft: PlayerProfileDraft) => {
+              updateSettings(draft)
+              closeEditor()
+            }}
+          />
+        </Suspense>
+      )}
       {filmstrip && filmWindow
         ? (
           <div className='filmstrip-header'>
@@ -3179,14 +3563,14 @@ export const PlayerControls = (
         )
         : (
           <div
-            className='bar'
+            className={extendedBar ? 'bar extended' : 'bar'}
             onClick={(event: MouseEvent) => event.stopPropagation()}
             onDblClick={(event: MouseEvent) => event.stopPropagation()}
           >
             <div className='left'>
               {leftItems}
             </div>
-            <span className='spacer' />
+            {centerItems.length > 0 ? <div className='group center'>{centerItems}</div> : <span className='spacer' />}
             {rightItems.length > 0
               ? (
                 <div className='group right'>
