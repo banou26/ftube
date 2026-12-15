@@ -188,12 +188,10 @@ test('pushes history entries for deliberate Settings section changes and focuses
   await page.setViewportSize({ width: 1280, height: 900 })
   await hideFknNotice(page)
 
-  // Start from Watch, open Settings via More menu -> Settings.
   await page.goto('/watch?v=dQw4w9WgXcQ')
-  const moreBtn = page.getByRole('button', { name: 'More', exact: true })
-  await expect(moreBtn).toBeVisible({ timeout: 30_000 })
-  await moreBtn.click()
-  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click()
+  const settings = page.getByRole('banner').getByRole('link', { name: 'Settings', exact: true })
+  await expect(settings).toBeVisible({ timeout: 30_000 })
+  await settings.press('Enter')
   await expect(page).toHaveURL(/\/settings$/)
 
   const nav = page.getByRole('main').getByRole('navigation', { name: 'Settings' })

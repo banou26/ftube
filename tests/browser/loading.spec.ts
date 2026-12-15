@@ -56,6 +56,9 @@ test('signed out, the header shows no bell while the session is unknown, and its
   const header = page.locator('header')
   const box = page.getByRole('combobox', { name: 'Search' })
   await expect(box).toBeVisible({ timeout: 30_000 })
+  const settings = header.getByRole('link', { name: 'Settings', exact: true })
+  await expect(settings).toHaveAttribute('href', '/settings')
+  await expect(settings).toBeVisible()
   await expect(header.getByRole('button', { name: 'Notifications' })).toHaveCount(0)
   // as the guide, it asks no one to sign in before it knows who is there
   await expect(header.getByRole('button', { name: 'Sign in' })).toHaveCount(0)
@@ -74,6 +77,7 @@ test('signed out, the header shows no bell while the session is unknown, and its
 
   release()
   await expect(header.getByRole('button', { name: 'Sign in' })).toBeVisible({ timeout: 90_000 })
+  await expect(settings).toBeVisible()
   await expect(header.getByRole('button', { name: 'Notifications' })).toHaveCount(0)
   expect(await readSearchGeometry()).toEqual(before)
 })
@@ -99,6 +103,11 @@ test('signed in, the bell and the avatar take the places the header held for the
   const heldAvatar = (await pending.locator('.pending-avatar').boundingBox())!
   const shownBell = (await bell.boundingBox())!
   const shownAvatar = (await avatar.boundingBox())!
+  const heldSettings = (await pending.getByRole('link', { name: 'Settings', exact: true }).boundingBox())!
+  const shownSettings = (await signedIn.getByRole('link', { name: 'Settings', exact: true }).boundingBox())!
+  expect(heldSettings.x).toBeCloseTo(shownSettings.x, 0)
+  expect(shownSettings.x).toBeGreaterThanOrEqual(shownBell.x + shownBell.width)
+  expect(shownSettings.x + shownSettings.width).toBeLessThanOrEqual(shownAvatar.x)
   expect(heldBell.x + heldBell.width / 2).toBeCloseTo(shownBell.x + shownBell.width / 2, 0)
   expect(heldAvatar.x).toBeCloseTo(shownAvatar.x, 0)
   expect(heldAvatar.width).toBeCloseTo(shownAvatar.width, 0)

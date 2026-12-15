@@ -105,6 +105,80 @@ const expectClosedHeaderLayout = async (
   }
 }
 
+for (const session of ['signed-in', 'signed-out'] as const) {
+  test(`keeps one keyboard-accessible Settings destination beside the account or in compact More (${session})`, async ({ page }) => {
+    await open(page)
+    await resize(page, 1280, 'folded')
+    const selector = await mountHarness(page, session)
+    const header = page.locator(selector)
+    const gear = header.getByRole('link', { name: 'Settings', exact: true })
+    const more = header.getByRole('button', { name: 'More', exact: true })
+    const menu = page.getByRole('menu', { name: 'More', exact: true })
+    const item = menu.getByRole('menuitem', { name: 'Settings', exact: true })
+    const last = session === 'signed-in' ? 'Account menu' : 'Sign in'
+    await expect(gear).toHaveAttribute('href', '/settings')
+    await expect(gear.locator('svg')).toBeVisible()
+    const names = (await controlsOf(page, selector)).map(control => control.name)
+    const expected = session === 'signed-in'
+      ? ['button Notifications', 'a Settings', 'button Account menu']
+      : ['button More', 'a Settings', 'button Sign in']
+    expect(names.slice(-3)).toEqual(expected)
+    await expectClosedHeaderLayout(page, selector, 1280, session)
+    await gear.focus()
+    await page.keyboard.press('Tab')
+    await expect(header.getByRole('button', { name: last, exact: true })).toBeFocused()
+    await more.click()
+    await expect(menu.getByRole('menuitem', { name: 'Keyboard shortcuts' })).toBeVisible()
+    await expect(item).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(more).toBeFocused()
+
+    await gear.focus()
+    await resize(page, 656, 'folded')
+    await expect(gear).toHaveCount(0)
+    await expect(more).toBeFocused()
+    await more.press('Enter')
+    await expect(item).toHaveAttribute('href', '/settings')
+    await item.focus()
+    await resize(page, 657, 'docked')
+    await expect(gear).toBeVisible()
+    await expect(item).toHaveCount(0)
+    await expect(menu.getByRole('menuitem', { name: /^Appearance/ })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(more).toBeFocused()
+    await gear.press('Enter')
+    await expect(page).toHaveURL(/\/settings$/)
+
+    await page.goBack()
+    await expect(page).toHaveURL(/\/privacy$/)
+    await resize(page, 320, 'folded')
+    await expect(gear).toHaveCount(0)
+    await more.click()
+    await item.click()
+    await expect(page).toHaveURL(/\/settings$/)
+  })
+}
+
+test('keeps desktop search usable beside the gear, active downloads and a hosted party', async ({ page }) => {
+  await open(page)
+  await resize(page, 657, 'docked')
+  const selector = await mountHarness(page, 'signed-out', { activeDownload: true, activeParty: true })
+  const header = page.locator(selector)
+  await expect(header.getByRole('button', { name: /Downloads/ })).toBeVisible()
+  await expect(header.getByRole('button', { name: /Hosting/ })).toBeVisible()
+  await expect(header.getByRole('link', { name: 'Settings', exact: true })).toBeVisible()
+  const input = header.getByRole('combobox', { name: 'Search', exact: true })
+  await input.fill('music')
+  await expect(input).toBeFocused()
+  expect((await input.boundingBox())!.width).toBeGreaterThan(64)
+  for (const control of await controlsOf(page, selector)) {
+    expect(control.takes, control.name).toBe('itself')
+  }
+  await header.getByRole('button', { name: 'Clear search query' }).click()
+  await expect(input).toHaveValue('')
+  await expect(input).toBeFocused()
+})
+
 test('keeps non-search header controls and Guide drawer clear of FKN\'s folded handle while keeping header height 56px', async ({ page }) => {
   test.setTimeout(120_000)
   await open(page)

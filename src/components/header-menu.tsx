@@ -66,7 +66,7 @@ const FknRows = ({ fkn: { lib, signedIn, locked } }: { fkn: FknState }) => {
   )
 }
 
-const HeaderMenuPanel = ({ onShortcuts }: { onShortcuts: () => void }) => {
+const HeaderMenuPanel = ({ compact, onShortcuts }: { compact: boolean, onShortcuts: () => void }) => {
   const [view, setView] = useState<'root' | 'appearance'>('root')
   const [theme, setTheme] = useState(() => getSettings().theme)
   const kbNav = useSetting('keyboardNavigation')
@@ -77,10 +77,10 @@ const HeaderMenuPanel = ({ onShortcuts }: { onShortcuts: () => void }) => {
 
   // Menu focuses a row only when it opens, so swapping views has to move focus itself
   useLayoutEffect(() => {
-    if (shown.current === view) return
+    if (shown.current === view && document.activeElement !== document.body) return
     shown.current = view
     panelRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
-  }, [view])
+  }, [view, compact])
 
   if (view === 'appearance') {
     return (
@@ -127,14 +127,18 @@ const HeaderMenuPanel = ({ onShortcuts }: { onShortcuts: () => void }) => {
         onSelect={onShortcuts}
       />
       <MenuItem icon={Users} label='Watch together' href='/party' />
-      <MenuSeparator />
-      <MenuItem
-        icon={Settings}
-        label='Settings'
-        href='/settings'
-        shortcutKeys={kbNav ? settingsChord?.keys : undefined}
-        shortcutHint={kbNav ? settingsChord?.shortcut : undefined}
-      />
+      {compact && (
+        <>
+          <MenuSeparator />
+          <MenuItem
+            icon={Settings}
+            label='Settings'
+            href='/settings'
+            shortcutKeys={kbNav ? settingsChord?.keys : undefined}
+            shortcutHint={kbNav ? settingsChord?.shortcut : undefined}
+          />
+        </>
+      )}
       {fkn
         ? (
           <>
@@ -147,8 +151,8 @@ const HeaderMenuPanel = ({ onShortcuts }: { onShortcuts: () => void }) => {
   )
 }
 
-/** The header's ⋮ button and its menu: the theme choice, the keyboard shortcuts, a way to Settings, and signing in to or out of FKN. */
-export const HeaderMenu = () => {
+/** The compact header keeps Settings in More when the search box collapses. */
+export const HeaderMenu = ({ compact }: { compact: boolean }) => {
   const [shortcuts, setShortcuts] = useState(false)
   const closeShortcuts = useCallback(() => setShortcuts(false), [])
 
@@ -173,7 +177,7 @@ export const HeaderMenu = () => {
           </button>
         }
       >
-        <HeaderMenuPanel onShortcuts={() => setShortcuts(true)} />
+        <HeaderMenuPanel compact={compact} onShortcuts={() => setShortcuts(true)} />
       </Menu>
       {shortcuts ? createPortal(<ShortcutsDialog onClose={closeShortcuts} />, getFullscreenElement() ?? document.body) : undefined}
     </>

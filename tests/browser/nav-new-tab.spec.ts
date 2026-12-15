@@ -12,17 +12,12 @@ test('uses real links across header menu, settings navigation, guide, search fil
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/privacy')
 
-  // 1. Header More menu items expose real <a href> links and open in a new tab with Cmd/Ctrl-click
+  // 1. The Settings gear and More menu destinations are native links.
   const moreBtn = page.getByRole('button', { name: 'More', exact: true })
   await expect(moreBtn).toBeVisible({ timeout: 30_000 })
-  await moreBtn.click()
-
-  const settingsItem = page.getByRole('menuitem', { name: 'Settings', exact: true })
-  const partyItem = page.getByRole('menuitem', { name: 'Watch together', exact: true })
+  const settingsItem = page.getByRole('banner').getByRole('link', { name: 'Settings', exact: true })
   await expect(settingsItem).toHaveAttribute('href', '/settings')
-  await expect(partyItem).toHaveAttribute('href', '/party')
   expect(await settingsItem.evaluate(el => el.tagName)).toBe('A')
-  expect(await partyItem.evaluate(el => el.tagName)).toBe('A')
 
   const [settingsTab] = await Promise.all([
     context.waitForEvent('page'),
@@ -32,14 +27,19 @@ test('uses real links across header menu, settings navigation, guide, search fil
   await settingsTab.close()
   expect(new URL(page.url()).pathname).toBe('/privacy')
 
+  await moreBtn.click()
+  await expect(page.getByRole('menuitem', { name: 'Settings', exact: true })).toHaveCount(0)
+  const partyItem = page.getByRole('menuitem', { name: 'Watch together', exact: true })
+  await expect(partyItem).toHaveAttribute('href', '/party')
+  expect(await partyItem.evaluate(el => el.tagName)).toBe('A')
   await page.getByRole('menuitem', { name: /Appearance:/ }).click()
   const customItem = page.getByRole('menuitem', { name: 'Custom appearance', exact: true })
   await expect(customItem).toHaveAttribute('href', '/settings?section=customization#custom-appearance')
   expect(await customItem.evaluate(el => el.tagName)).toBe('A')
 
   await page.keyboard.press('Escape')
-  await moreBtn.click()
-  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click()
+  await expect(moreBtn).toBeFocused()
+  await settingsItem.click()
   await expect(page).toHaveURL(/\/settings$/)
 
   // 2. Settings sidebar sections and Customization subtabs are real links supporting Cmd/Ctrl-click and arrow keys

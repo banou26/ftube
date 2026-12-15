@@ -2,7 +2,7 @@ import type { PartyStore } from '../party'
 import type { TargetedEvent, TargetedKeyboardEvent, TargetedSubmitEvent } from 'preact'
 
 import { css } from '@emotion/react'
-import { ArrowLeft, CircleUserRound, Menu, Search, X } from 'lucide-react'
+import { ArrowLeft, CircleUserRound, Menu, Search, Settings, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 import { Link, useLocation, useSearch } from 'wouter'
@@ -20,7 +20,7 @@ import { PartyWidget } from './party-widget'
 import { readSavedSearchFilters, searchQueryHref } from './search-filters'
 import { splitSuggestion } from './suggestion'
 import Keycaps from '../navigation/keycaps'
-import { GLOBAL_SHORTCUTS } from '../navigation/spatial'
+import { chordForRoute, GLOBAL_SHORTCUTS, spokenShortcut } from '../navigation/spatial'
 import { closeInPageMiniplayer } from '../player/session'
 import {
   isEasterEggHeaderActive,
@@ -39,6 +39,7 @@ const SEARCH_SUGGESTIONS_QUERY = gql(`
 `)
 
 const SUGGEST_DEBOUNCE_MS = 60
+const COMPACT_HEADER = `(max-width: ${MOBILE_SEARCH_MAX_WIDTH}px)`
 
 const logoStyle = css`
   display: flex;
@@ -264,6 +265,22 @@ const style = css`
   .icon-button:focus-visible {
     outline: 2px solid var(--accent-focus);
     outline-offset: -2px;
+  }
+
+  .settings-link {
+    position: relative;
+  }
+
+  .settings-link .kb-nav-hints {
+    position: absolute;
+    top: 3.2rem;
+    gap: 0.1rem;
+  }
+
+  .settings-link kbd {
+    min-width: 1.4rem;
+    height: 1.4rem;
+    padding: 0 0.2rem;
   }
 
   .back,
@@ -505,10 +522,37 @@ const style = css`
     margin: 0 0.4rem;
   }
 
+  @media (min-width: 657px) and (max-width: 1359px) {
+    .end {
+      gap: 0.4rem;
+    }
+
+    .sign-in {
+      padding: 0 1.2rem;
+    }
+  }
+
+  @media (min-width: 657px) and (max-width: 900px) {
+    padding: 0 0.8rem;
+
+    .start {
+      gap: 0.8rem;
+    }
+
+    .search {
+      margin: 0 0.8rem;
+    }
+
+    .sign-in svg,
+    .search-box:focus-within .search-icon {
+      display: none;
+    }
+  }
+
   /* youtube.com's narrow masthead, from the same width (measured 2026-11-09):
      the box gives way to a search icon that opens it across the whole row,
      behind a back button. */
-  @media (max-width: 656px) {
+  @media ${COMPACT_HEADER} {
     display: flex;
     padding: 0 0.8rem;
 
@@ -596,8 +640,9 @@ const style = css`
 
 // as the guide does, this keeps the signed-in shape until the session answers, with youtube.com's plain circles in the
 // bell's and the avatar's places, so a signed-in header never rearranges and a signed-out one never shows a bell
-const HeaderAccount = () => {
+const HeaderAccount = ({ compact }: { compact: boolean }) => {
   const session = useSession()
+  const settingsChord = useSetting('keyboardNavigation') ? chordForRoute('/settings') : undefined
   const [retried, setRetried] = useState(false)
   const retry = session.retry
   const automatic = session.networkError && !retried
@@ -614,34 +659,40 @@ const HeaderAccount = () => {
   useEffect(() => {
     if (session.ready) checkSignInReturn(session.signedIn)
   }, [session.ready, session.signedIn])
-  if (retry && !automatic) {
-    return (
-      <button type='button' className='sign-in' onClick={retry} aria-label='Retry account check' title='Retry account check'>
-        <CircleUserRound size={24} strokeWidth={1.5} />
-        Retry
-      </button>
-    )
-  }
-  if (!session.ready) {
-    return (
-      <>
-        <span className='pending-bell' aria-hidden='true' />
-        <span className='pending-avatar' aria-hidden='true' />
-      </>
-    )
-  }
-  if (!session.signedIn) {
-    return (
-      <button type='button' className='sign-in' onClick={signIn}>
-        <CircleUserRound size={24} strokeWidth={1.5} />
-        Sign in
-      </button>
-    )
-  }
+  const retryCheck = !automatic ? retry : undefined
+  const pending = !session.ready && !retryCheck
+  const signedIn = session.ready && session.signedIn && !retryCheck
   return (
     <>
-      <NotificationsMenu />
-      <AccountMenu name={session.name} avatar={session.avatar} handle={session.handle} accounts={session.accounts} />
+      {pending ? <span className='pending-bell' aria-hidden='true' /> : signedIn ? <NotificationsMenu /> : undefined}
+      {!compact && (
+        <Link
+          href='/settings'
+          className='icon-button settings-link'
+          aria-label='Settings'
+          aria-description={settingsChord ? spokenShortcut(settingsChord.keys) : undefined}
+          title='Settings'
+        >
+          <Settings size={24} strokeWidth={1.5} aria-hidden='true' />
+          {settingsChord && <Keycaps keys={settingsChord.keys} dataHint={settingsChord.shortcut} />}
+        </Link>
+      )}
+      {pending
+        ? <span className='pending-avatar' aria-hidden='true' />
+        : signedIn
+          ? <AccountMenu name={session.name} avatar={session.avatar} handle={session.handle} accounts={session.accounts} />
+          : (
+            <button
+              type='button'
+              className='sign-in'
+              onClick={retryCheck ?? signIn}
+              aria-label={retryCheck ? 'Retry account check' : undefined}
+              title={retryCheck ? 'Retry account check' : undefined}
+            >
+              <CircleUserRound size={24} strokeWidth={1.5} />
+              {retryCheck ? 'Retry' : 'Sign in'}
+            </button>
+          )}
     </>
   )
 }
@@ -661,6 +712,7 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
   const [searchFocused, setSearchFocused] = useState(false)
   const [activeSuggestion, setActiveSuggestion] = useState(-1)
   const searchOpen = useMobileSearchOpen()
+  const [compact, setCompact] = useState(() => window.matchMedia(COMPACT_HEADER).matches)
   const [engineReady, setEngineReady] = useState(() => document.documentElement.dataset.engine === 'ready')
   const easterEggActive = useEasterEggHeaderActive()
   const savedSearchRef = useRef('')
@@ -713,7 +765,7 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
   }, [engineReady])
 
   const focusSearch = useCallback(() => {
-    if (window.matchMedia(`(max-width: ${MOBILE_SEARCH_MAX_WIDTH}px)`).matches) {
+    if (window.matchMedia(COMPACT_HEADER).matches) {
       // Reveal the mobile search box synchronously before focus() so touch activation preserves the user gesture.
       headerRef.current?.classList.add('search-open')
       setMobileSearchOpen(true)
@@ -745,11 +797,16 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
 
   // youtube.com closes the open bar once the window is wide enough for the box
   useEffect(() => {
-    const narrow = window.matchMedia('(max-width: 656px)')
+    const narrow = window.matchMedia(COMPACT_HEADER)
     const onChange = () => {
+      if (narrow.matches && headerRef.current?.querySelector('.settings-link:focus')) {
+        headerRef.current.querySelector<HTMLButtonElement>('button[aria-label="More"]')?.focus()
+      }
+      setCompact(narrow.matches)
       if (!narrow.matches) setMobileSearchOpen(false)
     }
     narrow.addEventListener('change', onChange)
+    onChange()
     return () => narrow.removeEventListener('change', onChange)
   }, [])
 
@@ -948,8 +1005,8 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
         <ExtensionNotice />
         <DownloadsMenu />
         <PartyWidget store={partyStore} />
-        <HeaderMenu />
-        <HeaderAccount />
+        <HeaderMenu compact={compact} />
+        <HeaderAccount compact={compact} />
       </div>
     </header>
   )

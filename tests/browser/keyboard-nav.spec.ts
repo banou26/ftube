@@ -404,13 +404,15 @@ test('APP-1151: surfaces live shortcut hints, global ? dialog, compact entry poi
   await expect(searchInput).toHaveAttribute('aria-keyshortcuts', '/')
   await expect(page.locator('header .search-box [data-kb-nav-hint="search"]')).toContainText('/')
 
-  // HeaderMenu surfaces '?' on Keyboard shortcuts and 'G ,' on Settings with exact names intact.
+  const settingsLink = page.getByRole('banner').getByRole('link', { name: 'Settings', exact: true })
+  await expect(settingsLink).toHaveAccessibleDescription('G then ,')
+  await expect(settingsLink.locator('[data-kb-nav-hint] kbd')).toHaveText(['G', ','])
   await page.getByRole('button', { name: 'More', exact: true }).click()
   const menu = page.getByRole('menu', { name: 'More' })
   const shortcutsItem = menu.getByRole('menuitem', { name: 'Keyboard shortcuts', exact: true })
   const settingsItem = menu.getByRole('menuitem', { name: 'Settings', exact: true })
   await expect(shortcutsItem.locator('[data-kb-nav-hint]')).toContainText('?')
-  await expect(settingsItem.locator('[data-kb-nav-hint]')).toContainText(',')
+  await expect(settingsItem).toHaveCount(0)
   await page.keyboard.press('Escape')
 
   // Settings -> Navigation provides an explicit Keyboard shortcuts entry point; '?' opens dialog globally.
@@ -445,7 +447,10 @@ test('APP-1151: surfaces live shortcut hints, global ? dialog, compact entry poi
   await expect(openSearchBtn).toHaveAttribute('aria-keyshortcuts', '/')
   await expect(openSearchBtn.locator('[data-kb-nav-hint="search"]')).toContainText('/')
   const moreBtn = page.getByRole('button', { name: 'More', exact: true })
-  await moreBtn.focus()
+  await expect(settingsLink).toHaveCount(0)
+  await moreBtn.click()
+  await expect(settingsItem.locator('[data-kb-nav-hint] kbd')).toHaveText(['G', ','])
+  await page.keyboard.press('Escape')
   await expect(moreBtn).toBeFocused()
   await page.keyboard.press('Shift+?')
   await expect(dialog).toBeVisible()

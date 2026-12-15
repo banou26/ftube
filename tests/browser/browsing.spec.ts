@@ -32,8 +32,7 @@ test('centres the search box, clears it, and opens the header menu', async ({ pa
   await page.keyboard.press('Escape')
 
   await page.goto('/')
-  await page.getByRole('button', { name: 'More' }).click()
-  await page.getByRole('menuitem', { name: 'Settings' }).click()
+  await page.getByRole('banner').getByRole('link', { name: 'Settings', exact: true }).click()
   await expect(page).toHaveURL(/\/settings$/)
 })
 
