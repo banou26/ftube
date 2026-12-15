@@ -1011,6 +1011,7 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
             <Link id={titleId} href={watchHref} state={state} data-kb-card-primary='true'>{deArrow.title}</Link>
           </h2>
           <VideoCardMenu
+            deArrow={deArrow}
             videoId={row.id}
             title={row.title}
             thumbnail={row.thumbnail}

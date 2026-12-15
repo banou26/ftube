@@ -4,7 +4,7 @@ import type { ClipRange } from '../player/clips'
 import type { CollaborationData } from './byline'
 
 import { css } from '@emotion/react'
-import { Ban, Check, ChevronLeft, CircleMinus, Clock, Download, EllipsisVertical, ListPlus, ListVideo, Share2 } from 'lucide-react'
+import { ArrowLeftRight, Ban, Check, ChevronLeft, CircleMinus, Clock, Download, EllipsisVertical, ListPlus, ListVideo, Share2 } from 'lucide-react'
 import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useMutation, useQuery, useClient } from 'urql'
 import { Link } from 'wouter'
@@ -21,7 +21,7 @@ import { HoverPreview } from '../player/hover-preview'
 import { shortsHrefFor, shortsLink } from '../player/links'
 import { appendQueueEntry, removeFromQueueById } from '../player/queue'
 import { getPlayerSession, openPlayer } from '../player/session'
-import { useDeArrow } from '../player/dearrow'
+import { useDeArrow, type UseDeArrowResult } from '../player/dearrow'
 import { useSession } from '../session'
 import { showUndoableToast } from '../undo'
 import { AvatarStack, BylineNames, CollaboratorsButton } from './byline'
@@ -374,8 +374,35 @@ const CardMenuPanel = (
   )
 }
 
+const cardActions = css`
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+
+  [data-dearrow-card-toggle] {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    min-width: 2.8rem;
+    min-height: 2.8rem;
+    aspect-ratio: 1;
+    background: var(--bg-chip);
+    color: var(--accent);
+    border: none;
+    border-radius: 50%;
+    padding: 0;
+    cursor: pointer;
+  }
+
+  [data-dearrow-card-toggle][aria-pressed='true'] { color: var(--text-secondary); }
+  [data-dearrow-card-toggle]:hover { background: var(--bg-chip-hover); }
+  [data-dearrow-card-toggle]:focus-visible { outline: 2px solid var(--accent-focus); }
+`
+
 /**
- * The overflow menu both card layouts hang off their `.more` button.
+ * The card's overflow menu and, when a replacement exists, its original/DeArrow switch.
  *
  * `iconSize` is the only thing that differs between them: the compact card's
  * button is 2.4rem where the grid card's is 3.6rem, and an icon sized for one
@@ -385,7 +412,7 @@ export const VideoCardMenu = (
   {
     videoId, title, thumbnail, durationSeconds, channel,
     notInterestedToken, dontRecommendToken, recommendable = false,
-    iconSize = 20, short = false, live = false, class: className,
+    iconSize = 20, short = false, live = false, class: className, deArrow,
   }: {
     videoId: string
     title: string
@@ -399,11 +426,12 @@ export const VideoCardMenu = (
     short?: boolean
     live?: boolean
     class?: string
+    deArrow?: UseDeArrowResult
   },
 ) => {
   const [saved, setSaved] = useState<string[]>([])
 
-  return (
+  const menu = (
     <Menu
       class={className}
       label={`More actions for ${title}`}
@@ -430,6 +458,27 @@ export const VideoCardMenu = (
         onSaved={(playlistId: string) => setSaved(ids => ids.includes(playlistId) ? ids : [...ids, playlistId])}
       />
     </Menu>
+  )
+  if (!deArrow?.hasDeArrow) return menu
+  const label = deArrow.showingOriginal ? 'Show DeArrow' : 'Show original'
+  return (
+    <div css={cardActions}>
+      {menu}
+      <button
+        type='button'
+        data-dearrow-card-toggle='true'
+        aria-label={label}
+        title={label}
+        aria-pressed={deArrow.showingOriginal}
+        onPointerDown={(event: PointerEvent) => event.stopPropagation()}
+        onClick={(event: MouseEvent) => {
+          event.stopPropagation()
+          deArrow.toggleOriginal()
+        }}
+      >
+        <ArrowLeftRight size={Math.min(iconSize, 18)} strokeWidth={1.8} aria-hidden='true' />
+      </button>
+    </div>
   )
 }
 
@@ -997,6 +1046,7 @@ export const VideoCard = (
             : undefined}
         </div>
         <VideoCardMenu
+          deArrow={deArrow}
           videoId={video.id}
           title={video.title}
           thumbnail={video.thumbnail}

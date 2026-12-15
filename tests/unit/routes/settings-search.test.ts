@@ -51,6 +51,7 @@ describe('settings search', () => {
     expect(searchSettings('interpolation').map(item => item.id)).toContain('frame-generation')
     expect(searchSettings('frame rate').map(item => item.id)).toContain('frame-generation')
     expect(searchSettings('sponsorblock').map(item => item.id)).toContain('skip-sponsors')
+    expect(searchSettings('dearrow feed')[0]?.id).toBe('feed-dearrow')
     expect(searchSettings('bedtime').map(item => item.id)).toContain('sleep-timer-enabled')
     expect(searchSettings('thumbs down').map(item => item.id)).toContain('show-dislikes')
     expect(searchSettings('playback speed').map(item => item.id)).toContain('playback-speed')

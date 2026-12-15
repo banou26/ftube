@@ -1754,6 +1754,12 @@ export const SettingsPage = () => {
                     onChange={() => updateFeedViewSettings({ showDuration: !feedSettings.showDuration })}
                   />
                   <CheckboxRow
+                    label='Use DeArrow'
+                    targetId='feed-dearrow'
+                    checked={settings.deArrow}
+                    onChange={() => set({ deArrow: !settings.deArrow })}
+                  />
+                  <CheckboxRow
                     label='Show descriptions on channel Videos'
                     targetId='feed-show-channel-descriptions'
                     checked={feedSettings.showChannelDescriptions}

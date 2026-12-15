@@ -20,6 +20,10 @@ Open **Edit layout** from the player's gear menu, or go to **Settings > Customiz
 
 Each profile remembers the toolbar, gear menu, seek markers, sponsor color, repeat button behavior, fullscreen actions and frame generation. The original setup remains available as **Default**. **Reset bar** changes only the toolbar in the draft.
 
+## DeArrow
+
+Enable **Use DeArrow** in Feed settings or General > Feeds. When a community alternative is available, the arrows beside a card’s menu switch that video between its original and replacement title and thumbnail. That choice follows the video across cards and Watch for the current session. Playback and performance lets you choose whether to replace titles, thumbnails or both.
+
 ## Development
 
 Requires Node.js 24 and npm.

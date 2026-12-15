@@ -53,6 +53,14 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     targetSelector: '[data-setting-target="channel-videos-layout"] button',
   },
   {
+    id: 'feed-dearrow',
+    label: 'Use DeArrow',
+    section: 'general',
+    breadcrumb: 'General > Feeds',
+    keywords: ['de-arrow', 'feed', 'card', 'original', 'clickbait', 'thumbnails', 'titles'],
+    targetSelector: '[data-setting-target="feed-dearrow"]',
+  },
+  {
     id: 'feed-show-duration',
     label: 'Show video durations',
     section: 'general',

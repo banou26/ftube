@@ -85,6 +85,35 @@ test('places Grid/List/Settings buttons on the right opposite filters and persis
   expect(mobileOverflow.diff, `Offenders: ${mobileOverflow.offenders.join(', ')}`).toBeLessThanOrEqual(0)
 })
 
+test('the feed switch shares DeArrow with Settings and card overrides survive a layout change', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.route('https://sponsor.ajay.app/api/branding/**', route => route.fulfill({
+    headers: { 'access-control-allow-origin': '*' },
+    json: { 'sub-regular': { titles: [{ title: 'A clearer title', votes: 1, original: false }] } },
+  }))
+  const root = await openFeedPage(page, '/feed/subscriptions')
+  const card = root.locator('[data-kb-card-key="video:sub-regular"]')
+  const title = card.locator('[data-kb-card-primary]')
+  await expect(title).toHaveText('Regular Tutorial Today')
+  await root.getByRole('button', { name: 'Feed display settings', exact: true }).click()
+  const master = root.getByRole('checkbox', { name: 'Use DeArrow' })
+  await expect(master).not.toBeChecked()
+  await master.check()
+  await expect(title).toHaveText('A clearer title')
+  await card.getByRole('button', { name: 'Show original' }).click()
+  await expect(title).toHaveText('Regular Tutorial Today')
+  await root.getByRole('button', { name: 'List view', exact: true }).click()
+  await expect(title).toHaveText('Regular Tutorial Today')
+  await card.getByRole('button', { name: 'Show DeArrow' }).click()
+  await expect(title).toHaveText('A clearer title')
+  await page.goto('/settings?section=general')
+  const setting = page.locator('[data-setting-target="feed-dearrow"]')
+  await expect(setting).toBeChecked()
+  await setting.uncheck()
+  await page.goto('/settings?section=playback')
+  await expect(page.locator('[data-setting-target="dearrow"]')).not.toBeChecked()
+})
+
 test('opens the live side panel to customize Grid and List cards, toggle duration, and show channel descriptions', async ({ page }) => {
   test.setTimeout(120_000)
   await page.setViewportSize({ width: 1440, height: 900 })

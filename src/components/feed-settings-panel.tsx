@@ -380,6 +380,7 @@ export const FeedSettingsPanel = (
   },
 ) => {
   const settings = useFeedViewSettings()
+  const deArrow = useSetting('deArrow')
   const hideShorts = useSetting('hideShorts')
   const surfaceLayout = settings.layouts[surface]
   const [tab, setTab] = useState<PanelTab>('card')
@@ -565,6 +566,14 @@ export const FeedSettingsPanel = (
                       updateFeedViewSettings({ showDuration: event.currentTarget.checked })}
                   />
                   Show video durations
+                </label>
+                <label className='check-row'>
+                  <input
+                    type='checkbox'
+                    checked={deArrow}
+                    onChange={() => updateSettings({ deArrow: !deArrow })}
+                  />
+                  Use DeArrow
                 </label>
                 <label className='check-row'>
                   <input

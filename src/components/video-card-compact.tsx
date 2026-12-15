@@ -286,6 +286,7 @@ export const VideoCardCompact = ({ video, context, recommendable }: { video: Vid
         {video.isMembersOnly ? <MembersOnly /> : undefined}
       </div>
       <VideoCardMenu
+        deArrow={deArrow}
         videoId={video.id}
         title={video.title}
         thumbnail={video.thumbnail}

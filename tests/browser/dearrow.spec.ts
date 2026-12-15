@@ -19,6 +19,7 @@ test('DeArrow stays off by default with zero branding requests', async ({ page }
 
   await page.goto('/results?search_query=test')
   await expect(page.locator('[data-kb-card-key="video:dockvid0001"] [data-kb-card-primary]')).toHaveText('First Search Video')
+  await expect(page.locator('[data-dearrow-card-toggle]')).toHaveCount(0)
   await page.goto('/watch?v=dockvid0001')
   await expect(page.locator('h1.title')).toHaveText('First Search Video')
   expect(brandingUrls).toEqual([])
@@ -104,6 +105,17 @@ test('DeArrow persists settings, fetches by 4-char hash prefix, handles 204 thum
   await expect(card2.locator('.thumb img').first()).toHaveAttribute('src', /^data:image\/svg\+xml/)
   await expect(card2.locator('.thumb img').first()).toBeVisible()
 
+  const original = card1.getByRole('button', { name: 'Show original', exact: true })
+  await original.click()
+  await expect(card1.locator('[data-kb-card-primary]')).toHaveText('First Search Video')
+  await expect(card1.locator('.thumb img').first()).toHaveAttribute('src', /^data:image\/svg\+xml/)
+  await expect(card2.locator('[data-kb-card-primary]')).toHaveText('Clean Second Title')
+  await expect(page).toHaveURL(/\/results\?search_query=test/)
+  await card1.getByRole('button', { name: 'Show DeArrow' }).press('Enter')
+  await expect(card1.locator('[data-kb-card-primary]')).toHaveText('Clean First Title')
+  await expect(card1.locator('.thumb img').first()).toHaveAttribute('src', /^https:\/\/dearrow-thumb\./)
+  await expect(page.locator('[data-kb-card-key="video:prevvid0003"] [data-dearrow-card-toggle]')).toHaveCount(0)
+
   expect(requestedUrls.length).toBeGreaterThanOrEqual(2)
   for (const url of requestedUrls) {
     expect(url).toMatch(/\/api\/branding\/[0-9a-f]{4}$/)
@@ -114,6 +126,11 @@ test('DeArrow persists settings, fetches by 4-char hash prefix, handles 204 thum
   await page.goto('/watch?v=dockvid0001')
   await expect(page.locator('h1.title')).toHaveText('Clean First Title')
   await expect(page).toHaveTitle(/^Clean First Title - /)
+  await card2.scrollIntoViewIfNeeded()
+  await card2.getByRole('button', { name: 'Show original' }).click()
+  await expect(card2.locator('[data-kb-card-primary]')).toHaveText('Second Preview Video')
+  await expect(page.locator('h1.title')).toHaveText('Clean First Title')
+  await expect(page).toHaveURL(/\/watch\?v=dockvid0001/)
   const toggle = page.locator('[data-dearrow-toggle="true"]')
   await expect(toggle).toHaveText('Show original')
   await toggle.click()
