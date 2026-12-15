@@ -13,6 +13,7 @@ import { FTUBE_SHARE_ORIGIN } from '../origins'
 import { copyShareLink } from '../player/quick-share'
 import { useSession } from '../session'
 import { signIn } from '../sign-in'
+import { CreatorLink } from './creator-link'
 import { lineFor } from './data-failure'
 import { ReadMore } from './read-more'
 import { RichText } from './rich-text'
@@ -790,10 +791,10 @@ export const PostCard = (
       {isShelf ? avatarLink : undefined}
       {post.author
         ? (
-          <Link href={`/channel/${post.author.id}`} className='post-author'>
+          <CreatorLink channel={post.author} className='post-author'>
             <span>{post.author.name}</span>
             <VerifiedBadge channel={post.author} size={13} />
-          </Link>
+          </CreatorLink>
         )
         : undefined}
       {post.isCreator ? <span className='creator-badge'>Creator</span> : undefined}

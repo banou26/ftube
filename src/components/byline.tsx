@@ -7,8 +7,8 @@ import { ChevronRight } from 'lucide-react'
 import { Fragment } from 'preact'
 import { createPortal } from 'preact/compat'
 import { useCallback, useState } from 'preact/hooks'
-import { Link } from 'wouter'
 
+import { CreatorLink } from './creator-link'
 import SubscribeButton from './subscribe-button'
 import { Dialog } from './ui/dialog'
 import { VerifiedBadge } from './verified-badge'
@@ -146,14 +146,14 @@ const CollaboratorsDialog = (
     <ul css={dialogStyle}>
       {channels.map(channel => (
         <li key={channel.id}>
-          <Link href={`/channel/${channel.id}`} onClick={onClose}>
+          <CreatorLink channel={channel} onClick={onClose}>
             <Avatar channel={channel} />
             <span className='text'>
               <span className='name'>{channel.name}<VerifiedBadge channel={channel} /></span>
               <span className='detail'>{[channel.handle, channel.subscriberCountText].filter(Boolean).join(' • ')}</span>
             </span>
             {subscribe ? undefined : <ChevronRight size={24} strokeWidth={1.5} aria-hidden='true' />}
-          </Link>
+          </CreatorLink>
           {subscribe
             ? <SubscribeButton channelId={channel.id} subscribed={channel.isSubscribed} notificationLevel={channel.notificationLevel} compact />
             : undefined}

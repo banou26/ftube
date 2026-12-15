@@ -3,6 +3,7 @@ import type { NotificationLevel, SearchResultsQuery } from '../generated/graphql
 import { css } from '@emotion/react'
 import { Link } from 'wouter'
 
+import { CreatorLink } from './creator-link'
 import { formatDuration } from './format'
 import { GroupsButton } from './groups-button'
 import SubscribeButton from './subscribe-button'
@@ -219,7 +220,7 @@ const TopicRow = ({ video }: { video: TopicVideo }) => {
         <h3 className='topic-row-title'>
           <Link href={href}>{video.title}</Link>
         </h3>
-        {video.channel ? <Link href={`/channel/${video.channel.id}`} className='topic-row-line'>{video.channel.name}</Link> : undefined}
+        {video.channel ? <CreatorLink channel={video.channel} className='topic-row-line'>{video.channel.name}</CreatorLink> : undefined}
         {line ? <span className='topic-row-line'>{line}</span> : undefined}
       </div>
     </article>

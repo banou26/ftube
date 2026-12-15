@@ -16,6 +16,7 @@ import { Check, Downloads, More, Save, Share as Share2 } from '../components/sym
 import { useDocumentTitle, useMediaQuery } from '../app'
 import { AvatarStack, BylineNames, CollaboratorsButton } from '../components/byline'
 import { ChatReplay, ChatReplayTeaser } from '../components/chat-replay'
+import { CreatorLink } from '../components/creator-link'
 import { DataFailure } from '../components/data-failure'
 import DescriptionBox from '../components/description-box'
 import { isDismissedVideo, useDismissed } from '../components/dismissed-videos'
@@ -1365,10 +1366,10 @@ const WatchPage = () => {
                           : channel.name.slice(0, 1).toUpperCase()}
                       </Link>
                       <div className='owner-text'>
-                        <Link href={`/channel/${channel.id}`} className='channel-name'>
+                        <CreatorLink channel={channel} className='channel-name'>
                           <span className='name'>{channel.name}</span>
                           <VerifiedBadge channel={channel} />
-                        </Link>
+                        </CreatorLink>
                         {channel.subscriberCountText
                           ? <div className='sub-count'>{channel.subscriberCountText}</div>
                           : undefined}

@@ -11,6 +11,7 @@ import { usePrefetchOnIntent } from '../player/prefetch'
 import { useSetting } from '../settings'
 import { BylineNames } from './byline'
 import { cardHoverStyle, useCardHoverTint } from './card-hover-tint'
+import { CreatorLink } from './creator-link'
 import { formatDuration, rowByline } from './format'
 import { CornerBadge, MembersOnly, MusicNote, RowMeta } from './row-marks'
 import { Thumbnail } from './thumbnail'
@@ -276,10 +277,10 @@ export const VideoCardCompact = ({ video, context, recommendable }: { video: Vid
           )
           : video.channel
           ? (
-            <Link href={`/channel/${video.channel.id}`} className='channel-name'>
+            <CreatorLink channel={video.channel} className='channel-name'>
               <span className='name'>{video.channel.name}</span>
               <VerifiedBadge channel={video.channel} size={12} />
-            </Link>
+            </CreatorLink>
           )
           : undefined}
         <RowMeta video={video} />

@@ -27,6 +27,7 @@ import { useSession } from '../session'
 import { showUndoableToast } from '../undo'
 import { AvatarStack, BylineNames, CollaboratorsButton } from './byline'
 import { useCardHover } from './card-hover-tint'
+import { CreatorLink } from './creator-link'
 import { lineFor, MenuDataFailure } from './data-failure'
 import { dismissChannel, dismissVideo, undismissChannel, undismissVideo } from './dismissed-videos'
 import { formatDuration, rowByline } from './format'
@@ -1037,7 +1038,7 @@ export const VideoCard = (
                 {hasNames
                   ? <Link href={watchHref} state={state} className='channel-name names' tabIndex={-1}><BylineNames parts={video.byline} /></Link>
                   : hasChannel && video.channel && channelHref
-                  ? <Link href={channelHref} className='channel-name'><span className='name'>{video.channel.name}</span><VerifiedBadge channel={video.channel} /></Link>
+                  ? <CreatorLink channel={video.channel} className='channel-name'><span className='name'>{video.channel.name}</span><VerifiedBadge channel={video.channel} /></CreatorLink>
                   : undefined}
                 <RowMeta video={video} />
               </div>

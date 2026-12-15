@@ -22,6 +22,7 @@ import {
   useSeenSubscriptions,
 } from '../subscriptions/seen'
 import { APP_VERSION } from '../version'
+import { CreatorLink } from './creator-link'
 import { Logo } from './header'
 import {
   Account, Channel, ChevronRight, Clips, Downloads, ExpandLess, ExpandMore, Explore, Groups,
@@ -158,8 +159,9 @@ const SubscriptionRail = () => {
             : channelHref
         const active = isActive(channelHref, path, '')
         return (
-          <Link
+          <CreatorLink
             key={channel.id}
+            channel={{ ...channel, isSubscribed: true }}
             href={href}
             className={active ? 'item active' : 'item'}
             aria-current={active ? 'page' : undefined}
@@ -178,7 +180,7 @@ const SubscriptionRail = () => {
               : channel.hasNewContent && !seen.has(channel.id)
                 ? <span className='sub-new-dot' role='img' aria-label='New content' title='New content' />
                 : undefined}
-          </Link>
+          </CreatorLink>
         )
       })}
       {sorted.length > SUBSCRIPTIONS_COLLAPSED_LIMIT

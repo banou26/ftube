@@ -1,19 +1,25 @@
 import { css } from '@emotion/react'
 import { createPortal } from 'preact/compat'
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 import { Link } from 'wouter'
 
 import { gql } from '../generated'
+import { FTUBE_SHARE_ORIGIN } from '../origins'
+import { getFullscreenElement } from '../player/fullscreen'
+import { watchLink } from '../player/links'
 import { subscribeFknInsetTop } from '../player/miniplayer-size'
+import { copyShareLink } from '../player/quick-share'
 import { signIn } from '../sign-in'
+import { creatorPlacement } from './creator-placement'
 import { lineFor } from './data-failure'
 import { formatDuration } from './format'
 import { useToggleSubscription } from './subscribe-button'
+import { More, Playlists, Share, Videos } from './symbols'
 import { Thumbnail } from './thumbnail'
 import { floatingTopInset } from './ui/popup'
+import { showToast } from './ui/toast'
 import { VerifiedBadge } from './verified-badge'
-import { watchHrefFor } from './video-card'
 
 const COMMENT_PROFILE_CARD_QUERY = gql(`
   query CommentProfileCard($id: ID!) {
@@ -47,17 +53,21 @@ const COMMENT_PROFILE_CARD_QUERY = gql(`
   }
 `)
 
+/** Known identity fields displayed immediately while the full channel is loading. */
 export type CommentProfileAuthor = {
   id: string
   name: string
   avatar?: string | null
+  handle?: string | null
+  subscriberCountText?: string | null
+  videoCountText?: string | null
+  isSubscribed?: boolean | null
   isVerified?: boolean | null
   isVerifiedArtist?: boolean | null
 }
 
-const GAP = 12
-const EDGE = 8
 const PREVIEW_VIDEOS = 3
+let dismissCurrent: (() => void) | undefined
 
 const style = css`
   position: fixed;
@@ -70,6 +80,7 @@ const style = css`
   border-radius: 1.2rem;
   overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--bg-menu);
   box-shadow: var(--shadow-menu);
   color: var(--text-primary);
@@ -147,6 +158,7 @@ const style = css`
 
   .actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.8rem;
     padding: 0 1.4rem 1.2rem;
@@ -200,6 +212,43 @@ const style = css`
 
   .view-channel:hover {
     background: var(--bg-chip-hover);
+  }
+
+  .more,
+  .more-items > * {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    border: none;
+    border-radius: 0.8rem;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    text-decoration: none;
+    min-height: 3.6rem;
+  }
+
+  .more {
+    justify-content: center;
+    width: 3.6rem;
+    border-radius: 50%;
+  }
+
+  .more-items {
+    display: grid;
+    margin: 0 1.4rem 1.2rem;
+    font-size: 1.3rem;
+  }
+
+  .more-items > * {
+    padding: 0 1rem;
+  }
+
+  .more:hover,
+  .more[aria-expanded='true'],
+  .more-items > :hover {
+    background: var(--bg-hover);
   }
 
   .description {
@@ -277,50 +326,48 @@ const style = css`
 `
 
 const placeBeside = (card: HTMLElement, anchor: HTMLElement) => {
-  const topMin = floatingTopInset(card) + EDGE
-  const box = anchor.getBoundingClientRect()
-  const { clientWidth: vw, clientHeight: vh } = document.documentElement
-  const width = card.offsetWidth
-  const height = card.offsetHeight
-  const rightSpace = vw - box.right - GAP - EDGE
-  const leftSpace = box.left - GAP - EDGE
-  const left = rightSpace >= width || rightSpace >= leftSpace
-    ? Math.min(box.right + GAP, vw - width - EDGE)
-    : Math.max(EDGE, box.left - width - GAP)
-  const top = Math.max(topMin, Math.min(box.top - 12, vh - height - EDGE))
-  card.style.left = `${Math.max(EDGE, left)}px`
+  const { clientWidth, clientHeight } = card.ownerDocument.documentElement
+  const { left, top } = creatorPlacement(
+    anchor.getBoundingClientRect(),
+    { width: card.offsetWidth, height: card.offsetHeight },
+    { width: clientWidth, height: clientHeight, inset: floatingTopInset(card) },
+  )
+  card.style.left = `${left}px`
   card.style.top = `${top}px`
 }
 
-/**
- * Floating mini profile card shown when clicking a commenter avatar, displaying channel
- * handle, join date, subscriber count, subscription action, and a channel navigation link.
- */
+/** One preview shared by commenter avatars, channel bylines and the subscriptions rail. */
 export const CommentProfileCard = (
-  { author, anchor, onClose }: {
+  { author, anchor, onClose, onEnter, onLeave, focusOnOpen }: {
     author: CommentProfileAuthor
     anchor: HTMLElement
     onClose: () => void
+    onEnter?: () => void
+    onLeave?: () => void
+    focusOnOpen?: boolean
   },
 ) => {
   const cardRef = useRef<HTMLDivElement>(null)
+  const moreRef = useRef<HTMLButtonElement>(null)
+  const [more, setMore] = useState(false)
+  const moreId = useId()
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
   const { fetching: subscribing, toggle } = useToggleSubscription()
   const [subscribedOverride, setSubscribedOverride] = useState<boolean | undefined>(undefined)
 
-  useEffect(() => {
-    setSubscribedOverride(undefined)
-  }, [author.id])
-
   const [{ data, error, fetching }] = useQuery({
     query: COMMENT_PROFILE_CARD_QUERY,
     variables: { id: author.id },
+    requestPolicy: 'cache-first',
   })
 
   useLayoutEffect(() => {
     const card = cardRef.current
     if (!card) return
+    const dismiss = () => onCloseRef.current()
+    dismissCurrent?.()
+    dismissCurrent = dismiss
     const update = () => {
       if (!anchor.isConnected) {
         onCloseRef.current()
@@ -340,6 +387,7 @@ export const CommentProfileCard = (
     if (document.body) mutationObserver.observe(document.body, { childList: true, subtree: true })
     const unsubscribeInset = subscribeFknInsetTop(update)
     return () => {
+      if (dismissCurrent === dismiss) dismissCurrent = undefined
       window.removeEventListener('scroll', update, { capture: true })
       window.removeEventListener('resize', update)
       resizeObserver.disconnect()
@@ -348,49 +396,86 @@ export const CommentProfileCard = (
     }
   }, [anchor])
 
-  useEffect(() => {
-    const onPointerDown = (event: PointerEvent) => {
+  useLayoutEffect(() => {
+    if (focusOnOpen) cardRef.current?.querySelector<HTMLElement>('.view-channel')?.focus({ preventScroll: true })
+  }, [focusOnOpen])
+
+  useLayoutEffect(() => {
+    const onOutside = (event: Event) => {
       const card = cardRef.current
       const target = event.target
       if (target instanceof Node && (card?.contains(target) || anchor.contains(target))) return
-      onClose()
+      onCloseRef.current()
     }
     const onKeyDown = (event: KeyboardEvent) => {
+      const card = cardRef.current
+      if (!card) return
+      const focused = document.activeElement
+      if (event.key === 'Tab' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        const controls = card.querySelectorAll<HTMLElement>('button:not(:disabled), a[href]')
+        if (focused === anchor && !event.shiftKey) {
+          event.preventDefault()
+          event.stopPropagation()
+          controls[0]?.focus()
+        } else if (card.contains(focused)) {
+          // The guide drawer traps Tab on the document. Keep Tab local while the portalled card owns focus.
+          event.stopPropagation()
+          if (focused === controls[event.shiftKey ? 0 : controls.length - 1]) {
+            event.preventDefault()
+            anchor.focus({ preventScroll: true })
+            onCloseRef.current()
+          }
+        }
+        return
+      }
       if (event.key !== 'Escape') return
       event.preventDefault()
-      onClose()
-      anchor.focus()
+      event.stopPropagation()
+      if (more) {
+        setMore(false)
+        moreRef.current?.focus({ preventScroll: true })
+        return
+      }
+      if (card.contains(focused)) anchor.focus({ preventScroll: true })
+      onCloseRef.current()
     }
     const onBlur = () => {
-      if (document.activeElement instanceof HTMLIFrameElement) onClose()
+      if (document.activeElement instanceof HTMLIFrameElement) onCloseRef.current()
     }
-    document.addEventListener('pointerdown', onPointerDown)
-    window.addEventListener('keydown', onKeyDown)
+    document.addEventListener('pointerdown', onOutside, true)
+    document.addEventListener('focusin', onOutside)
+    window.addEventListener('keydown', onKeyDown, true)
     window.addEventListener('blur', onBlur)
     return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      window.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('pointerdown', onOutside, true)
+      document.removeEventListener('focusin', onOutside)
+      window.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('blur', onBlur)
     }
-  }, [anchor, onClose])
+  }, [anchor, more])
 
-  const details = data?.channel.channel
+  const details = data?.channel?.channel
   const avatar = details?.avatar ?? author.avatar
   const name = details?.name ?? author.name
-  const handle = details?.handle
-    ? details.handle.startsWith('@') ? details.handle : `@${details.handle}`
-    : undefined
+  const handle = details?.handle ?? author.handle
   const joinedDateText = data?.channelAbout?.joinedDateText
-  const meta = [joinedDateText, details?.subscriberCountText]
+  const meta = [details?.subscriberCountText ?? author.subscriberCountText, details?.videoCountText ?? author.videoCountText]
     .filter((part): part is string => Boolean(part))
     .join(' • ')
-  const badgeChannel = details ?? {
-    isVerified: author.isVerified ?? false,
-    isVerifiedArtist: author.isVerifiedArtist ?? false,
+  const badgeChannel = {
+    isVerified: details?.isVerified ?? author.isVerified,
+    isVerifiedArtist: details?.isVerifiedArtist ?? author.isVerifiedArtist,
   }
-  const rawSubscribed = subscribedOverride ?? details?.isSubscribed
+  const rawSubscribed = subscribedOverride ?? details?.isSubscribed ?? author.isSubscribed
   const isSubscribed = rawSubscribed === true
-  const videos = (data?.channel.videos.items ?? []).slice(0, PREVIEW_VIDEOS)
+  const videos = (data?.channel?.videos?.items ?? []).slice(0, PREVIEW_VIDEOS)
+  const channelHref = `/channel/${author.id}`
+  const copyChannel = async () => {
+    const copied = await copyShareLink(`${FTUBE_SHARE_ORIGIN}${channelHref}`, anchor)
+    showToast(copied ? 'Link copied to clipboard' : 'Could not copy the link')
+    setMore(false)
+    moreRef.current?.focus({ preventScroll: true })
+  }
 
   const onSubscribe = () => {
     if (subscribing || (fetching && !data)) return
@@ -409,7 +494,11 @@ export const CommentProfileCard = (
       css={style}
       role='dialog'
       aria-label={`${name} profile`}
+      data-creator-card={author.id}
       data-comment-profile-card={author.id}
+      onPointerEnter={onEnter}
+      onPointerLeave={() => { if (!cardRef.current?.contains(document.activeElement)) onLeave?.() }}
+      onFocusIn={onEnter}
     >
       {details?.banner ? <img className='banner' src={details.banner} alt='' referrerpolicy='no-referrer' /> : undefined}
       <div className='head'>
@@ -421,8 +510,9 @@ export const CommentProfileCard = (
             <span className='name-text'>{name}</span>
             <VerifiedBadge channel={badgeChannel} size={14} />
           </div>
-          {handle ? <div className='handle'>{handle}</div> : undefined}
+          {handle ? <div className='handle'>{handle.startsWith('@') ? handle : `@${handle}`}</div> : undefined}
           {meta ? <div className='meta'>{meta}</div> : undefined}
+          {joinedDateText ? <div className='meta'>{joinedDateText}</div> : undefined}
         </div>
       </div>
       <div className='actions'>
@@ -435,10 +525,29 @@ export const CommentProfileCard = (
         >
           {isSubscribed ? 'Subscribed' : 'Subscribe'}
         </button>
-        <Link href={`/channel/${author.id}`} className='view-channel' onClick={onClose}>
+        <Link href={channelHref} className='view-channel' onClick={onClose}>
           View channel
         </Link>
+        <button
+          type='button'
+          className='more'
+          ref={moreRef}
+          aria-label='More'
+          title='More'
+          aria-expanded={more}
+          aria-controls={more ? moreId : undefined}
+          onClick={() => setMore(value => !value)}
+        >
+          <More size={20} />
+        </button>
       </div>
+      {more && (
+        <div id={moreId} className='more-items' role='group' aria-label='More channel actions'>
+          <Link href={`${channelHref}/videos`} onClick={onClose}><Videos size={18} />Videos</Link>
+          <Link href={`${channelHref}/playlists`} onClick={onClose}><Playlists size={18} />Playlists</Link>
+          <button type='button' onClick={() => void copyChannel()}><Share size={18} />Copy channel link</button>
+        </div>
+      )}
       {details?.description ? <p className='description'>{details.description}</p> : undefined}
       {error && !data
         ? <p className='note'>{lineFor(error)}</p>
@@ -448,7 +557,7 @@ export const CommentProfileCard = (
               {videos.map(video => {
                 const duration = formatDuration(video.durationSeconds)
                 return (
-                  <Link key={video.id} href={watchHrefFor(video.id)} className='video' onClick={onClose}>
+                  <Link key={video.id} href={watchLink('', video.id)} className='video' onClick={onClose}>
                     <div className='thumb'>
                       {video.thumbnail ? <Thumbnail src={video.thumbnail} /> : undefined}
                       {duration ? <span className='duration'>{duration}</span> : undefined}
@@ -461,6 +570,6 @@ export const CommentProfileCard = (
           )
           : undefined}
     </div>,
-    document.body,
+    getFullscreenElement(anchor.ownerDocument) ?? anchor.ownerDocument.body,
   )
 }

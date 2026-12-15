@@ -10,6 +10,7 @@ import { Link, useSearch } from 'wouter'
 import { useDocumentTitle } from '../app'
 import { AvatarStack, BylineNames, CollaboratorsButton } from '../components/byline'
 import { ChapterStrip } from '../components/chapters'
+import { CreatorLink } from '../components/creator-link'
 import { DataFailure } from '../components/data-failure'
 import { formatDuration, formatMeta, rowByline } from '../components/format'
 import { GroupsButton } from '../components/groups-button'
@@ -1040,14 +1041,14 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
           )
           : row.channel
           ? (
-            <Link href={`/channel/${row.channel.id}`} className='channel'>
+            <CreatorLink channel={row.channel} className='channel'>
               <span className={row.channel.avatar ? 'avatar' : 'avatar fallback'}>
                 {row.channel.avatar
                   ? <Thumbnail src={row.channel.avatar} />
                   : row.channel.name.slice(0, 1).toUpperCase()}
               </span>
               <span>{row.channel.name}<VerifiedBadge channel={row.channel} size={12} /></span>
-            </Link>
+            </CreatorLink>
           )
           : undefined}
         {snippet ? <p className='description'>{snippet}</p> : undefined}
@@ -1324,7 +1325,7 @@ const SearchPage = () => {
                   </Link>
                   <div>
                     <h2 className='channel-name'>
-                      <Link id={titleId} href={`/channel/${row.id}`} data-kb-card-primary='true'>{row.name}<VerifiedBadge channel={row} /></Link>
+                      <CreatorLink id={titleId} channel={row} data-kb-card-primary='true'>{row.name}<VerifiedBadge channel={row} /></CreatorLink>
                     </h2>
                     <div className='meta'>
                       {[row.handle, row.subscriberCountText, row.videoCountText].filter(Boolean).join(' • ')}
@@ -1376,7 +1377,7 @@ const SearchPage = () => {
                     </h2>
                     {row.channel
                       ? (
-                        <Link href={`/channel/${row.channel.id}`} className='channel'>
+                        <CreatorLink channel={row.channel} className='channel'>
                           {row.channel.avatar
                             ? (
                               <span className='avatar'>
@@ -1385,7 +1386,7 @@ const SearchPage = () => {
                             )
                             : undefined}
                           <span>{row.channel.name}<VerifiedBadge channel={row.channel} size={12} /></span>
-                        </Link>
+                        </CreatorLink>
                       )
                       : undefined}
                     <div>

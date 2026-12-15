@@ -7,6 +7,7 @@ import { useClient, useMutation, useQuery } from 'urql'
 import { Link, useLocation, useSearch } from 'wouter'
 
 import { useDocumentTitle } from '../app'
+import { CreatorLink } from '../components/creator-link'
 import { DataFailure, lineFor } from '../components/data-failure'
 import { linkifyRuns } from '../components/linkify'
 import { LIKED_VIDEOS_ID, playlistHrefFor, WATCH_LATER_ID } from '../components/playlist'
@@ -822,14 +823,14 @@ const PlaylistPage = () => {
                   <h1 className='heading'>{playlist?.title ?? 'Playlist'}</h1>
                   {playlist?.channel
                     ? (
-                      <Link href={`/channel/${playlist.channel.id}`} className='owner'>
+                      <CreatorLink channel={playlist.channel} className='owner'>
                         <span className={playlist.channel.avatar ? 'avatar' : 'avatar fallback'}>
                           {playlist.channel.avatar
                             ? <img src={playlist.channel.avatar} alt='' loading='lazy' />
                             : playlist.channel.name.slice(0, 1).toUpperCase()}
                         </span>
                         <span className='owner-name'>{playlist.channel.name}</span>
-                      </Link>
+                      </CreatorLink>
                     )
                     : undefined}
                   {stats ? <div className='stats'>{stats}</div> : undefined}

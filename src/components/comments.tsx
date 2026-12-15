@@ -7,7 +7,6 @@ import type { RydComment, RydCommentSort } from '../ryd-comments'
 import { css } from '@emotion/react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useClient, useMutation, useQuery } from 'urql'
-import { Link } from 'wouter'
 
 import {
   formatCommentLanguageName,
@@ -22,6 +21,7 @@ import { useSession } from '../session'
 import { getSettings, subscribeSettings } from '../settings'
 import type { CommentProfileAuthor } from './comment-profile-card'
 import { CommentProfileCard } from './comment-profile-card'
+import { CreatorLink } from './creator-link'
 import { DataFailure, lineFor } from './data-failure'
 import { type CustomEmoji, EmojiButton, insertAtCursor } from './emoji-picker'
 import { formatAgo, formatCompact } from './format'
@@ -1514,10 +1514,10 @@ const ReplyRow = (
           <div className='byline'>
             {replyAuthor
               ? (
-                <Link href={`/channel/${replyAuthor.id}`} className={reply.isCreator ? 'name creator' : 'name'}>
+                <CreatorLink channel={replyAuthor} className={reply.isCreator ? 'name creator' : 'name'}>
                   <span className='name-text'>{replyAuthor.name}</span>
                   <VerifiedBadge channel={replyAuthor} size={12} />
-                </Link>
+                </CreatorLink>
               )
               : undefined}
             {reply.publishedText ? <span className='age'>{reply.publishedText}</span> : undefined}
@@ -2020,10 +2020,10 @@ export const Comments = ({ videoId, post, commentCountText, extraCustomEmojis, v
                 <div className='byline'>
                   {author
                     ? (
-                      <Link href={`/channel/${author.id}`} className={comment.isCreator ? 'author creator' : 'author'}>
+                      <CreatorLink channel={author} className={comment.isCreator ? 'author creator' : 'author'}>
                         <span className='name-text'>{author.name}</span>
                         <VerifiedBadge channel={author} size={12} />
-                      </Link>
+                      </CreatorLink>
                     )
                     : undefined}
                   {comment.publishedText ? <span className='age'>{comment.publishedText}</span> : undefined}
@@ -2120,6 +2120,7 @@ export const Comments = ({ videoId, post, commentCountText, extraCustomEmojis, v
                       {activeProfile
                         ? (
                           <CommentProfileCard
+                            key={activeProfile.author.id}
                             author={activeProfile.author}
                             anchor={activeProfile.anchor}
                             onClose={() => setActiveProfile(null)}
@@ -2177,6 +2178,7 @@ export const Comments = ({ videoId, post, commentCountText, extraCustomEmojis, v
       {activeProfile
         ? (
           <CommentProfileCard
+            key={activeProfile.author.id}
             author={activeProfile.author}
             anchor={activeProfile.anchor}
             onClose={() => setActiveProfile(null)}

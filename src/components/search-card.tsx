@@ -4,6 +4,7 @@ import { css } from '@emotion/react'
 import { Radio } from 'lucide-react'
 import { Link } from 'wouter'
 
+import { CreatorLink } from './creator-link'
 import { GroupsButton } from './groups-button'
 import { Rail } from './rail'
 import SubscribeButton from './subscribe-button'
@@ -245,7 +246,7 @@ export const SearchCard = ({ card }: { card: SearchCardData }) => {
           </Link>
           <div>
             <h2 className='card-name'>
-              <Link href={channelHref}>{channel.name}</Link>
+              <CreatorLink channel={channel}>{channel.name}</CreatorLink>
               <VerifiedBadge channel={channel} size={24} />
             </h2>
             {meta ? <div className='card-meta'>{meta}</div> : undefined}
