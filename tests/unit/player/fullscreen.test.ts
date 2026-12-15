@@ -106,6 +106,44 @@ describe('player fullscreen helpers', () => {
     expect(isVideoFullscreen(video)).toBe(false)
   })
 
+  it('uses native video fullscreen in the same tap even when the presentation picker refuses that mode', async () => {
+    const doc = { fullscreenEnabled: false, webkitFullscreenEnabled: false } as unknown as Document
+    const enter = vi.fn()
+    const video = {
+      ownerDocument: doc,
+      readyState: 4,
+      webkitSupportsPresentationMode: (mode: string) => mode === 'picture-in-picture',
+      webkitSetPresentationMode: vi.fn(),
+      webkitSupportsFullscreen: true,
+      webkitEnterFullscreen: enter,
+    } as unknown as HTMLVideoElement
+    const pending = togglePlayerFullscreen({} as Element, video, doc)
+    expect(enter).toHaveBeenCalledOnce()
+    await pending
+  })
+
+  it('tries the video if the page advertises fullscreen but refuses the player container', async () => {
+    const doc = { fullscreenEnabled: true } as Document
+    const enter = vi.fn()
+    const video = { ownerDocument: doc, webkitEnterFullscreen: enter } as unknown as HTMLVideoElement
+    const container = {
+      ownerDocument: doc, requestFullscreen: vi.fn().mockRejectedValue(new TypeError('container unsupported')),
+    } as unknown as Element
+    await togglePlayerFullscreen(container, video, doc)
+    expect(enter).toHaveBeenCalledOnce()
+  })
+
+  it('does not expand a video that left the page while fullscreen was pending', async () => {
+    const doc = { fullscreenEnabled: true } as Document
+    const enter = vi.fn()
+    const video = { ownerDocument: doc, isConnected: false, webkitEnterFullscreen: enter } as unknown as HTMLVideoElement
+    const container = {
+      ownerDocument: doc, requestFullscreen: vi.fn().mockRejectedValue(new TypeError('container detached')),
+    } as unknown as Element
+    await expect(togglePlayerFullscreen(container, video, doc)).rejects.toThrow('container detached')
+    expect(enter).not.toHaveBeenCalled()
+  })
+
   it('supports legacy webkitEnterFullscreen when presentation mode is absent', async () => {
     let displaying = false
     const doc = {
