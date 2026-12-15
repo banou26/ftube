@@ -1,8 +1,63 @@
+import { installEngineHook } from './mock-engine'
+import { installMockPlayback } from './mock-playback'
 import { expect, test } from './test'
 
 const CLEO = '/channel/UC415bOPUcGSamy543abLmRA'
 const MKBHD = '/channel/UCBJycsmduvYEL83R_U4JriQ'
 const VIDEO = '/watch?v=e3fz3dqhN44'
+
+for (const width of [390, 1280]) {
+  test(`the collaborator bell opens a usable menu above the dialog at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 820 })
+    await installMockPlayback(page)
+    await installEngineHook(page, () => ({
+      call: async ({ method, args, next }) => {
+        if (method === 'setNotificationLevel') return { id: args[0], notificationLevel: args[1] }
+        if (method === 'setSubscribed') return { id: args[0], isSubscribed: args[1] }
+        if (method !== 'watch') return next(...args)
+        const watch = await next(...args) as object
+        return {
+          ...watch,
+          byline: [{ text: 'Blue' }, { text: 'and Green' }],
+          collaborators: [
+            { id: 'UCblue', name: 'Blue', isSubscribed: true, notificationLevel: 'PERSONALIZED' },
+            { id: 'UCgreen', name: 'Green', isSubscribed: true, notificationLevel: 'ALL' },
+          ],
+        }
+      },
+    }))
+    await page.goto('/watch?v=dockvid0001')
+    const launcher = page.getByRole('button', { name: 'Collaboration channels' }).first()
+    await launcher.click()
+    const dialog = page.getByRole('dialog', { name: 'Collaborators' })
+    const first = dialog.getByRole('listitem').first()
+    const bell = first.getByRole('button', { name: /^Subscribed/ })
+    await bell.click()
+    const menu = page.getByRole('menu', { name: 'Notifications' })
+    const none = menu.getByRole('menuitem', { name: 'None' })
+    await expect(none).toBeVisible()
+    expect(await none.evaluate(el => {
+      const r = el.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+    })).toBe(true)
+    await none.click()
+    await expect(bell).toHaveAccessibleName('Subscribed, notifications: None')
+    await expect(bell).toBeFocused()
+    await bell.press('Enter')
+    await expect(menu.getByRole('menuitem', { name: 'All' })).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(menu.getByRole('menuitem', { name: 'Unsubscribe' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await expect(bell).toBeFocused()
+    await bell.click()
+    await menu.getByRole('menuitem', { name: 'Unsubscribe' }).click()
+    await expect(first.getByRole('button', { name: 'Subscribe', exact: true })).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Subscribed, notifications: All' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+  })
+}
 
 // searched by its exact title, so Cleo Abram's video with Marques Brownlee is on the first page
 test('names both channels of a collaboration in search: its avatars open the choice of them, its names the video', async ({ page }) => {

@@ -117,6 +117,7 @@ export const Dialog = (
     const previousOverflow = doc.body.style.overflow
     doc.body.style.overflow = 'hidden'
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return
       if (event.key === 'Escape') {
         event.stopPropagation()
         onEscape()
@@ -147,7 +148,7 @@ export const Dialog = (
   return (
     <div css={style}>
       <div className='scrim' onClick={onClose} />
-      <div className={wide ? 'panel wide' : 'panel'} ref={panelRef} role='dialog' aria-modal='true' aria-label={title} tabIndex={-1}>
+      <div className={wide ? 'panel wide' : 'panel'} ref={panelRef} role='dialog' aria-modal='true' aria-label={title} tabIndex={-1} data-dialog-panel=''>
         <div className='head'>
           <h2 className='heading'>{title}</h2>
           {closeButton

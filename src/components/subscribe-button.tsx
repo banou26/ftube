@@ -70,11 +70,12 @@ export const subscribeStyle = css`
     transition: background 0.15s ease, color 0.15s ease;
   }
 
-  .subscribe:hover:not(:disabled) {
+  .subscribe:hover:not(:disabled, [aria-disabled='true']) {
     background: var(--bg-inverse-hover);
   }
 
-  .subscribe:disabled {
+  .subscribe:disabled,
+  .subscribe[aria-disabled='true'] {
     opacity: 0.6;
     cursor: default;
   }
@@ -84,7 +85,7 @@ export const subscribeStyle = css`
     color: var(--text-primary);
   }
 
-  .subscribe.subscribed:hover:not(:disabled) {
+  .subscribe.subscribed:hover:not([aria-disabled='true']) {
     background: var(--bg-chip-hover);
   }
 
@@ -391,8 +392,8 @@ export const SubscribeButton = (
             aria-haspopup='menu'
             aria-expanded={open}
             tabIndex={tabIndex}
-            disabled={pending}
-            onClick={() => changeOpen(!open)}
+            aria-disabled={pending || undefined}
+            onClick={() => { if (!pending) changeOpen(!open) }}
           >
             <level.Icon size={18} strokeWidth={1.5} />
             {compact ? undefined : 'Subscribed'}

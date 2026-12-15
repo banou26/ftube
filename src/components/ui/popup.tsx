@@ -11,6 +11,8 @@ import { consumeCardMenuReturnTarget, restoreFocusToCardStop } from '../../navig
 import { getFullscreenElement } from '../../player/fullscreen'
 import { fknInsetTop, subscribeFknInsetTop } from '../../player/miniplayer-size'
 
+const dialogPanel = (element: HTMLElement | null | undefined) => element?.closest<HTMLElement>('[data-dialog-panel]')
+
 /**
  * `panelRef` is for a panel drawn outside `rootRef`, as an anchored Popup is: a press inside either keeps it open. The
  * listeners are in place as the panel is drawn, so an Escape or a press that comes before the next paint closes it too.
@@ -34,8 +36,8 @@ export const useDismiss = (
       consumeCardMenuReturnTarget(triggerRef?.current)
       onClose()
     }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+    const onKeyDown = (event: Event) => {
+      if (!('key' in event) || event.key !== 'Escape') return
       const active = doc.activeElement
       const inside = Boolean(active && (rootRef.current?.contains(active) || panelRef?.current?.contains(active)))
       event.stopPropagation()
@@ -46,11 +48,13 @@ export const useDismiss = (
         else triggerRef?.current?.focus()
       }
     }
+    // Escape closes the inner menu before it can reach the dialog's document listener.
+    const keyTarget = dialogPanel(panelRef?.current) ?? doc
     doc.addEventListener('pointerdown', onPointerDown)
-    doc.addEventListener('keydown', onKeyDown)
+    keyTarget.addEventListener('keydown', onKeyDown)
     return () => {
       doc.removeEventListener('pointerdown', onPointerDown)
-      doc.removeEventListener('keydown', onKeyDown)
+      keyTarget.removeEventListener('keydown', onKeyDown)
     }
   }, [open, onClose, rootRef, panelRef, triggerRef, targetDocument])
 }
@@ -105,12 +109,12 @@ const popupStyle = css`
 const GAP = 8
 
 /**
- * Returns FKN's Docked bar top inset when `panel` is portalled directly onto the main `document.body` outside
- * fullscreen (`0` inside Document PiP or a fullscreen element, neither of which carries FKN's bar).
+ * Returns FKN's Docked bar top inset for a popup on the page or in a dialog.
+ * Neither Document PiP nor fullscreen contains the FKN bar.
  */
 export const floatingTopInset = (panel: HTMLElement): number => {
   if (typeof document === 'undefined') return 0
-  if (panel.ownerDocument !== document || panel.parentElement !== document.body) return 0
+  if (panel.ownerDocument !== document || (panel.parentElement !== document.body && !dialogPanel(panel))) return 0
   return getFullscreenElement() ? 0 : fknInsetTop()
 }
 
@@ -151,11 +155,11 @@ const placeAt = (panel: HTMLElement, { x, y }: Point) => {
 /**
  * A menu panel. Without `anchor` or `at` it sits in place under its positioned parent, lined up with its `align` edge.
  *
- * With `anchor` it is drawn on document.body at a fixed position, so no scrolling row can clip it or scroll to it: it
+ * With `anchor` it is drawn on the owning dialog panel or document.body at a fixed position, so no scrolling row can clip it or scroll to it: it
  * opens on `side` of the anchor unless only the other side has the room, lines its `align` edge up with the anchor's
  * unless that leaves the viewport, keeps 8px from the viewport's sides, and follows the anchor as anything scrolls or
- * resizes. Being on the body, it takes the page's palette rather than the one around the anchor, as youtube.com's menus
- * do. `onKeyDown` is there because a key pressed in it no longer reaches the anchor's ancestors.
+ * resizes. Keeping it in the dialog places it above the scrim and inside the focus trap.
+ * `onKeyDown` handles keys that no longer reach the anchor's ancestors.
  *
  * With `at` it is drawn the same way at that viewport point, as youtube.com's player menu opens at the pointer. `at`
  * is read again on every scroll and resize, so a point taken relative to an element follows it.
@@ -234,7 +238,7 @@ export const Popup = (
   const portalRoot = portalDocument === document
     ? (getFullscreenElement() ?? document.body)
     : (portalDocument.fullscreenElement ?? portalDocument.body)
-  return floating ? createPortal(panel, portalRoot) : panel
+  return floating ? createPortal(panel, dialogPanel(anchor?.current) ?? portalRoot) : panel
 }
 
 const itemStyle = css`
