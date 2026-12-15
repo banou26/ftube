@@ -11,6 +11,7 @@ import Guide from './components/guide'
 import Header from './components/header'
 import { lazyRoute } from './components/lazy-route'
 import { PageBackdrop } from './components/page-backdrop'
+import { PHONE_VIEWPORT, PhoneNavigation, useExploreSwipe } from './components/phone-navigation'
 import { PARTY_SESSION_KEY } from './party/store'
 import { useParty } from './party/use-party'
 import { useTruncatedTooltips } from './components/truncated-title'
@@ -77,6 +78,13 @@ const style = css`
 
   .content {
     padding-top: var(--header-height);
+    padding-bottom: var(--phone-bar-height, 0px);
+  }
+
+  @media ${PHONE_VIEWPORT} {
+    .page :where(a, button, input, textarea, select, [tabindex]):focus-visible {
+      scroll-margin-bottom: calc(var(--phone-bar-height, 0px) + 2.4rem);
+    }
   }
 
   .page {
@@ -219,9 +227,11 @@ const MainApp = () => {
   const mountPartyChat = partyState.status === 'active' || partyState.status === 'joining'
   const route = routeKeyOf(location, search)
   const [collapsed, setCollapsed] = useState(() => getSettings().guideCollapsed)
-  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [drawer, setDrawer] = useState<'menu' | 'explore'>()
   const narrow = useMediaQuery('(max-width: 1312px)')
-  const tiny = useMediaQuery('(max-width: 792px)')
+  const tiny = useMediaQuery(PHONE_VIEWPORT)
+  const shortViewport = useMediaQuery('(max-height: 440px)')
+  const theater = useSetting('theater')
   const currentRoute = useRef(route)
   const offsets = useRef(new Map<string, number>())
   const pageRef = useRef<HTMLDivElement>(null)
@@ -238,6 +248,8 @@ const MainApp = () => {
   const bgImage = useBackgroundImage(pageBackground.kind === 'image' ? pageBackground.imageId : undefined)
   const backdropActive = isPageBackgroundActive(pageBackground, bgScope, bgImage.status)
   const easterEggOverlay = useEasterEggOverlay()
+  const showPhoneBar = tiny && !easterEggOverlay.open && location !== '/easter-egg'
+    && !(isWatch && (shortViewport || theater === 'fullscreen'))
 
   useLayoutEffect(() => {
     const root = document.documentElement
@@ -269,7 +281,7 @@ const MainApp = () => {
   useLayoutEffect(() => {
     if (currentRoute.current === route) return
     currentRoute.current = route
-    setDrawerOpen(false)
+    setDrawer(undefined)
     if (
       getSettings().logoClosesMiniplayer
       && !isExplicitMiniplayerDock()
@@ -283,12 +295,14 @@ const MainApp = () => {
 
   const onMenu = useCallback(() => {
     if (overlayOnly || narrow) {
-      setDrawerOpen(open => !open)
+      setDrawer(open => open ? undefined : 'menu')
       return
     }
     setCollapsed(value => updateSettings({ guideCollapsed: !value }).guideCollapsed)
   }, [overlayOnly, narrow])
-  const closeDrawer = useCallback(() => setDrawerOpen(false), [])
+  const closeDrawer = useCallback(() => setDrawer(undefined), [])
+  const openExplore = useCallback(() => setDrawer('explore'), [])
+  useExploreSwipe(pageRef, showPhoneBar && !drawer && !isWatch && !isShorts, openExplore)
 
   // youtube.com's Skip navigation lands on the page's first control, or on the page itself when it has none
   const onSkip = useCallback(() => {
@@ -379,7 +393,8 @@ const MainApp = () => {
           </ErrorBoundary>
         </div>
       </div>
-      {(overlayOnly || narrow) && drawerOpen ? <Guide variant='drawer' onClose={closeDrawer} /> : undefined}
+      {showPhoneBar ? <PhoneNavigation path={location} hideShorts={hideShorts} /> : undefined}
+      {(overlayOnly || narrow) && drawer ? <Guide variant='drawer' onClose={closeDrawer} focusExplore={drawer === 'explore'} /> : undefined}
       {/* outside the <Switch> on purpose: the one thing that has to survive a route change */}
       <PersistentPlayer />
       {easterEggOverlay.open && location !== '/easter-egg' ? <Suspense fallback={null}><EasterEggOverlay /></Suspense> : undefined}

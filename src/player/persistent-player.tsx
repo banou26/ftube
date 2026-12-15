@@ -62,7 +62,7 @@ const style = css`
      playing and no route is showing it. */
   position: fixed;
   right: 1.6rem;
-  bottom: 1.6rem;
+  bottom: calc(1.6rem + var(--phone-bar-height, 0px));
   z-index: 1500;
   width: 40rem;
   max-width: calc(100vw - 3.2rem);
@@ -383,7 +383,7 @@ const style = css`
   &.compact {
     left: 0.8rem;
     right: 0.8rem;
-    bottom: 0.8rem;
+    bottom: calc(0.8rem + var(--phone-bar-height, 0px));
     top: auto;
     width: auto;
     max-width: none;
@@ -481,7 +481,8 @@ const readViewport = () => (typeof document === 'undefined'
   ? { width: 1280, height: 800, inset: 0 }
   : {
       width: document.documentElement.clientWidth || window.innerWidth || 1280,
-      height: document.documentElement.clientHeight || window.innerHeight || 800,
+      height: (document.documentElement.clientHeight || window.innerHeight || 800)
+        - (Number.parseFloat(document.documentElement.style.getPropertyValue('--phone-bar-height')) || 0),
       inset: fknInsetTop(),
     })
 

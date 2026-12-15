@@ -8,13 +8,14 @@ import YouPage from '../../../src/routes/feed-you'
 const video = { id: 'video-0', title: 'Video 0', channel: { id: 'channel-0', name: 'Channel 0' } }
 
 type MountYouOptions = {
+  signedIn?: boolean
   watchLater?: boolean
   playlists?: boolean
   routed?: boolean
 }
 
 const buildAnswer = (options: MountYouOptions) => (operationName: string, variables?: { id?: string }) => {
-  if (operationName === 'Session') return { session: { signedIn: true, name: 'Viewer', avatar: null, handle: null, accounts: [] } }
+  if (operationName === 'Session') return { session: { signedIn: options.signedIn ?? true, name: 'Viewer', avatar: null, handle: null, accounts: [] } }
   if (operationName === 'YouHistory') return { history: { sections: [{ items: [video] }] } }
   if (operationName === 'YouPlaylists') {
     return {

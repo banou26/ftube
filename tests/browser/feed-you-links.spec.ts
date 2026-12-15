@@ -9,7 +9,7 @@ const COLLECTIONS = [
   { region: 'Liked videos', linkName: 'View all liked videos', href: '/playlist?list=LL', urlPattern: /\/playlist\?list=LL$/ },
 ] as const
 
-const mountFullYou = async (page: import('@playwright/test').Page) => {
+const mountLibrary = async (page: import('@playwright/test').Page, watchLater = true, signedIn = true) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await page.route('**/__yt_engine__/**', route => route.abort())
@@ -17,21 +17,45 @@ const mountFullYou = async (page: import('@playwright/test').Page) => {
   const you = page.locator('[data-you-harness]')
   await expect(async () => {
     if (await you.count() === 0) {
-      await page.evaluate(async (path) => {
+      await page.evaluate(async ({ path, watchLater, signedIn }) => {
         const { mountYou } = await import(path) as typeof import('./fixtures/you-harness')
-        mountYou({ watchLater: true, playlists: true, routed: true })
-      }, HARNESS)
+        mountYou({ watchLater, signedIn, playlists: true, routed: true })
+      }, { path: HARNESS, watchLater, signedIn })
     }
     await expect(you).toBeAttached({ timeout: 5_000 })
   }).toPass({ timeout: 60_000 })
+  if (!signedIn) return you
   for (const { region } of COLLECTIONS) {
+    if (region === 'Watch later' && !watchLater) continue
     await expect(you.getByRole('region', { name: region, exact: true })).toBeVisible({ timeout: 15_000 })
   }
   return you
 }
 
+test('Library puts watch and like rows before ordinary playlists on phones, keeping keyboard and reading order together', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const library = await mountLibrary(page)
+  await expect(page).toHaveTitle('Library - FTube')
+  const shelves = library.getByRole('heading', { level: 2 })
+  const destinations = library.locator('a.view-all')
+  await expect(shelves).toHaveText(['History', 'Watch later', 'Liked videos', 'Playlists'])
+  expect(await destinations.evaluateAll(links => links.map(link => link.getAttribute('href'))))
+    .toEqual(['/feed/history', '/playlist?list=WL', '/playlist?list=LL', '/feed/playlists'])
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await expect(shelves).toHaveText(['History', 'Playlists', 'Watch later', 'Liked videos'])
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(shelves).toHaveText(['History', 'Watch later', 'Liked videos', 'Playlists'])
+  const empty = await mountLibrary(page, false)
+  await expect(empty.getByRole('heading', { level: 2 })).toHaveText(['History', 'Liked videos', 'Playlists'])
+  await empty.getByRole('link', { name: 'View all liked videos' }).press('Enter')
+  await expect(page).toHaveURL('/playlist?list=LL')
+  const guest = await mountLibrary(page, false, false)
+  await expect(guest.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+  await expect(guest.locator('a.view-all')).toHaveCount(0)
+})
+
 test('gives each View all link on You a destination-specific accessible name and opens its collection on keyboard activation', async ({ page }) => {
-  const you = await mountFullYou(page)
+  const you = await mountLibrary(page)
 
   // All four links keep concise visible text while exposing distinct accessible names in the tree.
   await expect(you.locator('main')).toMatchAriaSnapshot(`
@@ -57,7 +81,7 @@ test('gives each View all link on You a destination-specific accessible name and
   }
 
   for (const item of COLLECTIONS) {
-    const remounted = await mountFullYou(page)
+    const remounted = await mountLibrary(page)
     const link = remounted.getByRole('link', { name: item.linkName, exact: true })
     await link.focus()
     await expect(link).toBeFocused()

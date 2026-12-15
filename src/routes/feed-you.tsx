@@ -8,7 +8,8 @@ import { Library } from 'lucide-react'
 import { useQuery } from 'urql'
 import { Link } from 'wouter'
 
-import { useDocumentTitle } from '../app'
+import { useDocumentTitle, useMediaQuery } from '../app'
+import { PHONE_VIEWPORT } from '../components/phone-navigation'
 import { LIKED_VIDEOS_ID, playlistHrefFor, WATCH_LATER_ID } from '../components/playlist'
 import { PlaylistCard } from '../components/playlist-card'
 import { SignedOutPrompt } from '../components/signed-out-prompt'
@@ -74,6 +75,7 @@ const YOU_PLAYLIST_QUERY = gql(`
           viewCount
           publishedText
           isLive
+          isShort
           channel { id name isVerified isVerifiedArtist }
         }
       }
@@ -176,7 +178,7 @@ const PlaylistShelf = (
   return <VideoShelf title={title} href={playlistHrefFor(id)} videos={videos} fetching={fetching} />
 }
 
-const SignedInYou = () => {
+const SignedInYou = ({ phone }: { phone: boolean }) => {
   const hideShorts = useSetting('hideShorts')
   const feedSettings = useFeedViewSettings()
   const [{ data: history, fetching: historyFetching }] = useQuery({ query: YOU_HISTORY_QUERY })
@@ -188,29 +190,35 @@ const SignedInYou = () => {
     .filter(playlist => playlist.id !== WATCH_LATER_ID && playlist.id !== LIKED_VIDEOS_ID)
     .slice(0, SHELF_SIZE)
 
+  const directory = (
+    <Shelf key='playlists' title='Playlists' href='/feed/playlists' empty={!libraryFetching && playlists.length === 0} emptyText='No playlists'>
+      {playlists.map(playlist => (
+        <PlaylistCard
+          key={playlist.id}
+          id={playlist.id}
+          title={playlist.title}
+          thumbnail={playlist.thumbnail}
+          videoCountText={playlist.videoCountText}
+          channelName={playlist.channel?.name}
+        />
+      ))}
+    </Shelf>
+  )
+  const saved = [
+    <PlaylistShelf key={WATCH_LATER_ID} id={WATCH_LATER_ID} title='Watch later' feedSettings={feedSettings} hideShorts={hideShorts} />,
+    <PlaylistShelf key={LIKED_VIDEOS_ID} id={LIKED_VIDEOS_ID} title='Liked videos' feedSettings={feedSettings} hideShorts={hideShorts} />,
+  ]
   return (
     <>
       <VideoShelf title='History' href='/feed/history' videos={watched} fetching={historyFetching} />
-      <Shelf title='Playlists' href='/feed/playlists' empty={!libraryFetching && playlists.length === 0} emptyText='No playlists'>
-        {playlists.map(playlist => (
-          <PlaylistCard
-            key={playlist.id}
-            id={playlist.id}
-            title={playlist.title}
-            thumbnail={playlist.thumbnail}
-            videoCountText={playlist.videoCountText}
-            channelName={playlist.channel?.name}
-          />
-        ))}
-      </Shelf>
-      <PlaylistShelf id={WATCH_LATER_ID} title='Watch later' feedSettings={feedSettings} hideShorts={hideShorts} />
-      <PlaylistShelf id={LIKED_VIDEOS_ID} title='Liked videos' feedSettings={feedSettings} hideShorts={hideShorts} />
+      {phone ? [...saved, directory] : [directory, ...saved]}
     </>
   )
 }
 
 const YouPage = () => {
-  useDocumentTitle('You')
+  const phone = useMediaQuery(PHONE_VIEWPORT)
+  useDocumentTitle(phone ? 'Library' : 'You')
   const { ready, signedIn } = useSession()
 
   return (
@@ -224,7 +232,7 @@ const YouPage = () => {
           />
         )
         : undefined}
-      {ready && signedIn ? <SignedInYou /> : undefined}
+      {ready && signedIn ? <SignedInYou phone={phone} /> : undefined}
     </main>
   )
 }

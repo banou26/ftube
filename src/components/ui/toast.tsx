@@ -66,7 +66,7 @@ export const showToast = (message: string, action?: Toast['action'], options?: S
 const style = css`
   position: fixed;
   left: 2.4rem;
-  bottom: 2.4rem;
+  bottom: calc(2.4rem + var(--phone-bar-height, 0px));
   z-index: var(--z-toast);
   display: flex;
   flex-direction: column;
@@ -124,7 +124,7 @@ const style = css`
   @media (max-width: 792px) {
     left: 1.2rem;
     right: 1.2rem;
-    bottom: 1.2rem;
+    bottom: calc(1.2rem + var(--phone-bar-height, 0px));
 
     .toast {
       min-width: 0;

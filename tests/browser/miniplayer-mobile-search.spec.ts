@@ -178,6 +178,9 @@ test('collapses mobile Watch and Shorts miniplayers into a compact strip when Se
   await page.goto('/watch?v=dockvid0001')
   const watchVideo = page.locator('[data-player-root] video')
   await expect(watchVideo).toBeVisible({ timeout: 30_000 })
+  const phone = page.getByRole('navigation', { name: 'Phone navigation' })
+  await expect(phone).toBeVisible()
+  expect((await box(watchVideo)).bottom).toBeLessThanOrEqual((await box(phone)).top)
   await page.getByRole('link', { name: 'FTube home', exact: true }).click()
   await expect(page).toHaveURL(/\/$/)
 
@@ -186,15 +189,17 @@ test('collapses mobile Watch and Shorts miniplayers into a compact strip when Se
   await expect(mini).not.toHaveAttribute('data-collapsed', 'true')
   const expandedBox = await box(mini)
   expect(expandedBox.height).toBeGreaterThan(200)
+  expect(expandedBox.bottom).toBeLessThanOrEqual((await box(phone)).top)
 
   // Opening mobile Search collapses the miniplayer into a compact strip clear of the query input.
-  await page.locator('header button.open-search').click()
+  await phone.getByRole('button', { name: 'Search FTube' }).click()
   await expect(page.locator('header')).toHaveClass(/search-open/)
   await expect(mini).toHaveAttribute('data-collapsed', 'true')
 
   const compactBox = await box(mini)
   expect(compactBox.height).toBeLessThanOrEqual(64)
   expect(compactBox.bottom).toBeLessThanOrEqual(844)
+  expect(compactBox.bottom).toBeLessThanOrEqual((await box(phone)).top)
   expect(await horizontalOverflow(page)).toBe(0)
 
   const searchInput = page.locator('header input[name="search_query"]')
@@ -245,6 +250,8 @@ test('collapses mobile Watch and Shorts miniplayers into a compact strip when Se
   await page.goto('/shorts/shortvid001')
   const activeSlide = page.locator('[data-short-id="shortvid001"][data-active="true"]')
   await expect(activeSlide.locator('video')).toBeVisible({ timeout: 30_000 })
+  await expect(phone.locator('[aria-current]')).toHaveText('Shorts')
+  expect((await box(activeSlide)).bottom).toBeLessThanOrEqual((await box(phone)).top + 1)
   await expect.poll(
     () => activeSlide.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime),
     { timeout: 20_000 },
@@ -254,6 +261,7 @@ test('collapses mobile Watch and Shorts miniplayers into a compact strip when Se
   await expect(page).toHaveURL(/\/$/)
   await expect(mini).toBeVisible({ timeout: 20_000 })
   await expect(mini).toHaveAttribute('data-miniplayer-aspect', 'vertical')
+  expect((await box(mini)).bottom).toBeLessThanOrEqual((await box(phone)).top)
 
   await page.locator('header button.open-search').click()
   await expect(mini).toHaveAttribute('data-collapsed', 'true')
