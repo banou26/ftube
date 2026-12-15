@@ -13,7 +13,7 @@ const library = async (page: Page) => {
   return page.locator('[data-you-harness] [data-kb-card-key="playlist:PL-demo-1"]')
 }
 
-test('a playlist cover provides two independent native links and reveals actions on keyboard focus', async ({ page }) => {
+test('a playlist cover provides two independent native links and reveals actions on keyboard focus', async ({ page, browserName }) => {
   const card = await library(page)
   const view = card.getByRole('link', { name: 'View playlist Saved Demo' })
   const play = card.getByRole('link', { name: 'Play all in Saved Demo' })
@@ -22,9 +22,10 @@ test('a playlist cover provides two independent native links and reveals actions
   await expect(card.locator('a a')).toHaveCount(0)
   await view.focus()
   await expect(card.locator('.cover-actions')).toHaveCSS('opacity', '1')
-  await page.keyboard.press('Tab')
+  const tab = process.platform === 'darwin' && browserName === 'webkit' ? 'Alt+Tab' : 'Tab'
+  await page.keyboard.press(tab)
   await expect(play).toBeFocused()
-  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press(`Shift+${tab}`)
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/\/playlist\?list=PL-demo-1$/)
 })
