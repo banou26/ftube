@@ -1,7 +1,7 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 
 import { holdEnginePlayback } from './mock-engine'
-import { expect, test } from './test'
+import { expect, hideFknNotice, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/hide-shorts-harness.tsx'
 
@@ -18,7 +18,7 @@ const openReadySettings = async (page: Page) => {
 const mountSurface = async (
   page: Page,
   surface: 'home' | 'search' | 'channel' | 'watch' | 'subscriptions' | 'history',
-  mount: 'mountHome' | 'mountSearch' | 'mountChannel' | 'mountWatch' | 'mountSubscriptions' | 'mountHistory',
+  mount: 'mountHome' | 'mountShelfHome' | 'mountPagedHome' | 'mountSearch' | 'mountChannel' | 'mountWatch' | 'mountSubscriptions' | 'mountHistory',
   readySelector: string,
 ) => {
   const container = page.locator(`[data-hide-shorts-harness="${surface}"]`)
@@ -40,6 +40,93 @@ const setHarnessHideShorts = async (page: Page, value: boolean) => {
     harness.setHideShorts(value)
   }, { path: HARNESS, value })
 }
+
+const openHomeFilters = async (home: Locator) => {
+  await home.getByRole('button', { name: 'Feed display settings' }).click()
+  const panel = home.getByRole('complementary', { name: 'Feed display settings' })
+  await panel.getByRole('tab', { name: 'Filters' }).click()
+  return {
+    local: panel.getByRole('checkbox', { name: 'Hide Shorts on Home', exact: true }),
+    global: panel.getByRole('checkbox', { name: 'Shorts', exact: true }),
+  }
+}
+
+test('Home hiding survives a reload and a global toggle while other Shorts destinations stay available', async ({ page }) => {
+  await hideFknNotice(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/privacy')
+  const mount = () => mountSurface(page, 'home', 'mountHome', 'a[href="/watch?v=home-video"]')
+  const home = await mount()
+  const { local, global } = await openHomeFilters(home)
+  await expect(local).not.toBeChecked()
+  await expect(home.getByText('Home Feed Short')).toBeVisible()
+  await expect(home.getByText('Home Shelf Short')).toBeVisible()
+  await global.check()
+  await expect(local).toBeDisabled()
+  await expect(local).not.toBeChecked()
+  await expect(home.getByText('Home Feed Short')).toHaveCount(0)
+  await expect(home.getByText('Home Shelf Short')).toHaveCount(0)
+  await global.uncheck()
+  await local.check()
+  await expect(global).not.toBeChecked()
+  await expect(home.getByText('Home Regular Video')).toBeVisible()
+  await expect(home.getByText('Home Feed Short')).toHaveCount(0)
+  await expect(home.getByText('Home Shelf Short')).toHaveCount(0)
+  await global.check()
+  await expect(local).toBeDisabled()
+  await expect(local).toBeChecked()
+  await global.uncheck()
+  await expect(local).toBeEnabled()
+  await expect(local).toBeChecked()
+  await expect(home.getByText('Home Feed Short')).toHaveCount(0)
+
+  await page.reload()
+  await expect(page.getByRole('navigation', { name: 'Guide' }).getByRole('link', { name: 'Shorts', exact: true })).toBeVisible()
+  const reopened = await mount()
+  await expect(reopened.getByText('Home Feed Short')).toHaveCount(0)
+  await expect(reopened.getByText('Home Shelf Short')).toHaveCount(0)
+  await expect((await openHomeFilters(reopened)).local).toBeChecked()
+  const search = await mountSurface(page, 'search', 'mountSearch', 'a[href="/watch?v=search-video"]')
+  await expect(search.getByText('Search Feed Short')).toBeVisible()
+  await expect(search.getByText('Search Shelf Short')).toBeVisible()
+  const channel = await mountSurface(page, 'channel', 'mountChannel', 'section[aria-label="Shorts"]')
+  await expect(channel.getByRole('navigation', { name: 'Channel sections' }).getByRole('link', { name: 'Shorts' })).toBeVisible()
+  await holdEnginePlayback(page)
+  await page.goto('/shorts/y2Vqj-59Hqc')
+  await expect(page.locator('[data-short-id="y2Vqj-59Hqc"]')).toHaveAttribute('data-active', 'true')
+})
+
+test('a shelf-only Home keeps Filters available to restore the shelf without a reload', async ({ page }) => {
+  await hideFknNotice(page)
+  await page.goto('/privacy')
+  const home = await mountSurface(page, 'home', 'mountShelfHome', 'section[aria-label="Shorts"]')
+  const { local } = await openHomeFilters(home)
+  await local.check()
+  await expect(home.getByText('Filters hide everything on this page.')).toBeVisible()
+  await expect(home.getByText('Shelf Short 1')).toHaveCount(0)
+  await home.getByRole('button', { name: 'Close feed settings' }).click()
+  await (await openHomeFilters(home)).local.uncheck()
+  await expect(home.getByText('Shelf Short 1')).toBeVisible()
+  await expect(home.getByText('Filters hide everything on this page.')).toHaveCount(0)
+})
+
+test('Home-only filtering pauses after five hidden pages and keeps ordinary cards on the next one', async ({ page }) => {
+  await hideFknNotice(page)
+  await page.addInitScript(() => {
+    if (window === top) localStorage.setItem('yt-client:feed-view', JSON.stringify({ hide: { homeShorts: true } }))
+  })
+  await page.goto('/privacy')
+  const home = await mountSurface(page, 'home', 'mountPagedHome', '.load-more')
+  await expect(home.getByText('Regular after hidden pages')).toHaveCount(0)
+  await home.getByRole('button', { name: 'Load more' }).click()
+  await expect(home.getByText('Regular after hidden pages')).toBeVisible()
+  await expect(home.getByText(/^(Inline|Shelf) Short /)).toHaveCount(0)
+  const { local } = await openHomeFilters(home)
+  await local.uncheck()
+  await expect(home.getByText(/^Inline Short /)).toHaveCount(6)
+  await expect(home.getByText(/^Shelf Short /)).toHaveCount(6)
+  await expect(home.getByText('Regular after hidden pages')).toBeVisible()
+})
 
 test('Settings Hide Shorts toggle persists across reload and updates expanded and mini guides immediately', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })

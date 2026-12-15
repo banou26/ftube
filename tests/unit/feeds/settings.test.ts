@@ -17,6 +17,7 @@ import {
   setFeedLayout,
   toggleCustomFeedFilter,
   updateFeedCardStyle,
+  updateFeedHide,
 } from '../../../src/feeds/settings'
 
 describe('feed view settings store', () => {
@@ -33,6 +34,22 @@ describe('feed view settings store', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('stores the Home Shorts choice independently of custom filters and defaults older settings to visible', () => {
+    localStorage.setItem('yt-client:feed-view', JSON.stringify({ hide: { live: true } }))
+    expect(reloadFeedViewSettings().hide).toMatchObject({ homeShorts: false, live: true })
+    const noShorts = addCustomFeedFilter({
+      name: 'Long form', keyword: '', durationPreset: 'any', uploadDate: 'any', hideShorts: true,
+    }).customFilters[0]!
+    toggleCustomFeedFilter(noShorts.id)
+    expect(getFeedViewSettings().hide.homeShorts).toBe(false)
+    updateFeedHide({ homeShorts: true })
+    toggleCustomFeedFilter(noShorts.id)
+    expect(reloadFeedViewSettings().hide).toMatchObject({ homeShorts: true, live: true })
+    expect(resetFeedViewSettings().hide.homeShorts).toBe(false)
+    localStorage.setItem('yt-client:feed-view', JSON.stringify({ hide: { homeShorts: 'yes' } }))
+    expect(reloadFeedViewSettings().hide.homeShorts).toBe(false)
   })
 
   it('stores separate Grid and List layouts for Subscriptions, Channel Videos, and Home', () => {

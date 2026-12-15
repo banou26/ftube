@@ -882,6 +882,21 @@ export const FeedSettingsPanel = (
           : tab === 'filters'
           ? (
             <>
+              {surface === 'home' && (
+                <div className='section'>
+                  <h3 className='section-title'>Home feed</h3>
+                  <label className='check-row'>
+                    <input
+                      type='checkbox'
+                      checked={settings.hide.homeShorts}
+                      disabled={hideShorts}
+                      onChange={(event: TargetedEvent<HTMLInputElement>) =>
+                        updateFeedHide({ homeShorts: event.currentTarget.checked })}
+                    />
+                    Hide Shorts on Home
+                  </label>
+                </div>
+              )}
               <div className='section'>
                 <h3 className='section-title'>Hide across YouTube</h3>
                 <label className='check-row'>

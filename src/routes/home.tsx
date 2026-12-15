@@ -8,7 +8,7 @@ import { useQuery } from 'urql'
 import { useDocumentTitle } from '../app'
 import { cameBack } from '../back-navigation'
 import { DataFailure } from '../components/data-failure'
-import { isDismissedVideo, useDismissed } from '../components/dismissed-videos'
+import { useDismissed } from '../components/dismissed-videos'
 import { FeedSettingsPanel } from '../components/feed-settings-panel'
 import { FeedFilterChips, FeedViewButtons } from '../components/feed-view-controls'
 import { focusHeaderSearch } from '../components/mobile-search'
@@ -16,12 +16,12 @@ import { PAGE_BACKDROP_CHROME_BG, PAGE_BACKDROP_GUIDE_BG } from '../components/p
 import { FeedSentinel, useInfiniteFeed } from '../components/use-infinite-feed'
 import { ShortsShelf } from '../components/shorts-shelf'
 import { VideoGrid } from '../components/video-grid'
-import { EMPTY_PAGES_LIMIT, matchesBlockedKeywords, matchesFeedViewFilter, trailingEmptyPages } from '../feeds/filter'
+import { EMPTY_PAGES_LIMIT, trailingEmptyPages } from '../feeds/filter'
 import { useFeedViewSettings } from '../feeds/settings'
 import { gql } from '../generated'
 import { markStartup } from '../perf'
 import { useSetting } from '../settings'
-import { homeFeedPages } from './home-feed'
+import { homeFeedFilters, homeFeedPages } from './home-feed'
 
 const HOME_FEED_QUERY = gql(`
   query HomeFeed($chip: ID, $cursor: String) {
@@ -308,14 +308,10 @@ const HomePage = () => {
   const layout = feedSettings.layouts.home
   const cardStyle = feedSettings.cardStyles[layout]
   const dismissed = useDismissed()
-  const visibleShorts = shorts.filter(short =>
-    !isDismissedVideo(dismissed, short)
-    && !matchesBlockedKeywords(short, feedSettings.blockedKeywords))
-  const keeps = (video: HomeFeedPage['items'][number]) =>
-    matchesFeedViewFilter(video, feedSettings, hideShorts) && !isDismissedVideo(dismissed, video)
-  const visibleItems = items.filter(keeps)
-  const stalled = trailingEmptyPages(feed.videos, keeps) >= EMPTY_PAGES_LIMIT
-  const filteredOut = items.length > 0 && visibleItems.length === 0
+  const { keepsVideo, keepsShort } = homeFeedFilters(feedSettings, hideShorts, dismissed)
+  const visibleShorts = shorts.filter(keepsShort)
+  const visibleItems = items.filter(keepsVideo)
+  const stalled = trailingEmptyPages(feed.videos, keepsVideo) >= EMPTY_PAGES_LIMIT
 
   useEffect(() => {
     const chips = page?.chips
@@ -334,9 +330,10 @@ const HomePage = () => {
   }, [page, chip])
 
   const chips = rail.chips.filter(entry => entry.id !== rail.allId)
-  const hasFeedContent = items.length > 0 || visibleShorts.length > 0
+  const hasFeedContent = items.length > 0 || shorts.length > 0
+  const hasVisibleContent = visibleItems.length > 0 || visibleShorts.length > 0
   const showDisplayControls = hasFeedContent || chips.length > 0
-  const empty = !fetching && !error && visibleItems.length === 0 && (stalled || !cursor)
+  const empty = !fetching && !error && !hasVisibleContent && (stalled || !cursor)
 
   useEffect(() => {
     if (!fetching && (page !== undefined || Boolean(error))) markStartup('feed-ready')
@@ -444,7 +441,7 @@ const HomePage = () => {
         )
         : undefined}
       {empty
-        ? filteredOut
+        ? hasFeedContent
           ? <p className='notice'>Filters hide everything on this page.</p>
           : chip === undefined
           ? (
@@ -461,8 +458,8 @@ const HomePage = () => {
         : (
           <VideoGrid
             videos={visibleItems}
-            shelf={hideShorts ? undefined : <ShortsShelf shorts={visibleShorts} />}
-            fetching={fetching && visibleItems.length === 0}
+            shelf={<ShortsShelf shorts={visibleShorts} />}
+            fetching={fetching && !hasVisibleContent}
             recommendable
             inlinePreview
             layout={layout}
@@ -473,7 +470,7 @@ const HomePage = () => {
           />
         )}
       {error && !fetching ? <DataFailure error={error} reexecute={reexecute} /> : undefined}
-      {fetching && visibleItems.length > 0 ? <p className='notice'>Loading more…</p> : undefined}
+      {fetching && hasVisibleContent ? <p className='notice'>Loading more…</p> : undefined}
       {stalled && cursor && !fetching && !error
         ? <button type='button' className='load-more' onClick={onMore}>Load more</button>
         : undefined}

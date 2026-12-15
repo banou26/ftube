@@ -60,12 +60,14 @@ test('syncs preferences on unlock, follows edits and restores this device on FKN
   const file = JSON.parse((await saved())!)
   expect(file.values.search).toEqual({ type: 'VIDEO' })
   expect(file.values.downloads).toEqual({ maxHeight: 720 })
+  expect(file.values.feed.hide.homeShorts).toBe(false)
   expect(Object.keys(file.values).sort()).toEqual(['chat', 'downloads', 'feed', 'icons', 'party', 'search', 'settings'])
   expect(await saved()).not.toMatch(/extensionSeen|local-file|family.png|yt-client:/)
 
   file.values.settings.hideShorts = true
   file.values.settings.theme = 'light'
   file.values.feed.hide.live = true
+  file.values.feed.hide.homeShorts = true
   file.values.chat.enabled = true
   file.values.party.panelDensity = 'compact'
   file.values.icons = ['🐳']
@@ -73,10 +75,11 @@ test('syncs preferences on unlock, follows edits and restores this device on FKN
   file.values.search = {}
   await page.evaluate(text => Reflect.set(window, 'saved', text), JSON.stringify(file))
   await row.getByRole('button', { name: 'Sync now' }).click()
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   const stored = (key: string) => page.evaluate(k => JSON.parse(localStorage.getItem('yt-client:' + k) ?? 'null'), key)
+  // A device following a light OS theme can already be light before the remote edit arrives.
+  await expect.poll(() => stored('feed-view')).toMatchObject({ hide: { live: true, homeShorts: true } })
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   expect(await stored('settings')).toMatchObject({ pageBackground: { imageName: 'family.png' } })
-  expect(await stored('feed-view')).toMatchObject({ hide: { live: true } })
   expect(await stored('party-chat-settings')).toMatchObject({ panelDensity: 'compact' })
   expect(await stored('over-screen-messages')).toMatchObject({ enabled: true })
   expect(await stored('group-icons')).toEqual(['🐳'])
@@ -89,10 +92,12 @@ test('syncs preferences on unlock, follows edits and restores this device on FKN
   await expect(shorts).toBeChecked()
   await shorts.uncheck()
   await expect.poll(async () => JSON.parse((await saved())!).values.settings.hideShorts).toBe(false)
+  expect(JSON.parse((await saved())!).values.feed.hide.homeShorts).toBe(true)
   await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Sign out of FKN' }).click()
   await expect.poll(() => stored('settings-sync')).toBeNull()
   expect(await stored('settings')).toMatchObject({ theme: 'device' })
+  expect(await stored('feed-view')).toMatchObject({ hide: { homeShorts: false } })
   expect(await stored('search-filters')).toEqual({ type: 'VIDEO' })
   expect(await stored('download-prefs')).toEqual({ maxHeight: 720 })
 })

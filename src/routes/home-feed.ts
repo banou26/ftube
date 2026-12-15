@@ -1,4 +1,9 @@
+import type { DismissedState } from '../components/dismissed-videos'
+import type { FeedViewSettings } from '../feeds/settings'
 import type { HomeFeedQuery } from '../generated/graphql'
+
+import { isDismissedVideo } from '../components/dismissed-videos'
+import { matchesBlockedKeywords, matchesFeedViewFilter } from '../feeds/filter'
 
 export type HomeFeedPage = HomeFeedQuery['home']
 
@@ -6,4 +11,16 @@ export type HomeFeedPage = HomeFeedQuery['home']
 export const homeFeedPages = (pages: HomeFeedPage[], page: HomeFeedPage | undefined) => {
   const videos = page ? [...pages, page] : pages
   return { videos, shorts: videos.map(entry => ({ items: entry.shorts, cursor: entry.cursor })) }
+}
+
+/** Shelf Shorts lack the isShort flag that inline cards use. Apply the same exclusions to both. */
+export const homeFeedFilters = (settings: FeedViewSettings, hideShortsGlobally: boolean, dismissed: DismissedState) => {
+  const hideShorts = hideShortsGlobally || settings.hide.homeShorts
+    || settings.customFilters.some(filter => filter.hideShorts && settings.activeCustomFilterIds.includes(filter.id))
+  return {
+    keepsVideo: (video: HomeFeedPage['items'][number]) =>
+      matchesFeedViewFilter(video, settings, hideShorts) && !isDismissedVideo(dismissed, video),
+    keepsShort: (short: HomeFeedPage['shorts'][number]) =>
+      !hideShorts && !isDismissedVideo(dismissed, short) && !matchesBlockedKeywords(short, settings.blockedKeywords),
+  }
 }

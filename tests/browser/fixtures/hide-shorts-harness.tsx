@@ -276,12 +276,27 @@ const answers: Record<string, unknown> = {
   },
 }
 
-const createMockClient = () => new Client({
+const createMockClient = (home?: 'shelf' | 'paged') => new Client({
   url: '/hide-shorts-harness',
   exchanges: [createCache(), fetchExchange],
   fetch: async (_input, init) => {
-    const { operationName } = JSON.parse(init?.body as string) as { operationName: string }
-    return new Response(JSON.stringify({ data: answers[operationName] ?? null }), {
+    const { operationName, variables } = JSON.parse(init?.body as string) as { operationName: string, variables?: { cursor?: string } }
+    let data = answers[operationName] ?? null
+    if (operationName === 'HomeFeed' && home) {
+      const number = Number(variables?.cursor ?? 1)
+      const items = home === 'shelf' ? [] : [makeVideo(`inline-${number}`, `Inline Short ${number}`, true)]
+      if (number === 6) items.push(makeVideo('regular-6', 'Regular after hidden pages'))
+      data = {
+        home: {
+          __typename: 'HomeFeed',
+          items,
+          shorts: [makeShelfShort(`shelf-${number}`, `Shelf Short ${number}`)],
+          chips: [],
+          cursor: home === 'paged' && number < 6 ? String(number + 1) : null,
+        },
+      }
+    }
+    return new Response(JSON.stringify({ data }), {
       headers: { 'content-type': 'application/json' },
     })
   },
@@ -308,6 +323,18 @@ export const setHideShorts = (hideShorts: boolean) => {
 export const mountHome = () => {
   const host = prepareHost('home')
   render(<Provider value={createMockClient()}><HomePage /></Provider>, host)
+}
+
+/** A final page with a Shorts shelf and no ordinary cards or topic chips. */
+export const mountShelfHome = () => {
+  const host = prepareHost('home')
+  render(<Provider value={createMockClient('shelf')}><HomePage /></Provider>, host)
+}
+
+/** Five filtered pages before a mixed page, to exercise the automatic paging limit. */
+export const mountPagedHome = () => {
+  const host = prepareHost('home')
+  render(<Provider value={createMockClient('paged')}><HomePage /></Provider>, host)
 }
 
 export const mountSearch = (search = '?search_query=test') => {
