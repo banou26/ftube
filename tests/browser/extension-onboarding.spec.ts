@@ -6,6 +6,7 @@ import { chromium } from '@playwright/test'
 
 import { accountsListAnswer, BRAND_PAGE_ID, multiAccountsListAnswer, OTHER_PAGE_ID, twoGoogleAccounts } from '../unit/fixtures/accounts-list'
 import { extensionBuild } from './extension-build'
+import { answerExtensionPrompt, isExtensionPrompt } from './extension-consent'
 import { extensionChromiumOptions } from './extension-launch'
 import { selfSigned } from './self-signed'
 import { dismissFknNotice, expect, test } from './test'
@@ -157,13 +158,6 @@ const launchWithExtension = async (buildPath: string, port: number, spki: string
   return context
 }
 
-const promptFrames = (page: Page) => page.frames().filter((frame) => frame.url().includes('/permission/prompt/'))
-
-const waitForPromptSheet = async (page: Page) => {
-  await expect.poll(() => promptFrames(page).length, { timeout: 20_000 }).toBeGreaterThan(0)
-  return promptFrames(page)[0]!
-}
-
 const readAuthStorage = (page: Page) =>
   page.evaluate(([signedInKey, authSourceKey, authUserKey, channelKey]) => ({
     signedIn: localStorage.getItem(signedInKey),
@@ -176,10 +170,10 @@ const trackPageEvents = (page: Page) => {
   const tracker = { mainNavs: 0, promptSheets: 0, errors: [] as string[] }
   page.on('framenavigated', (frame) => {
     if (frame === page.mainFrame()) tracker.mainNavs++
-    else if (frame.url().includes('/permission/prompt/')) tracker.promptSheets++
+    else if (isExtensionPrompt(frame)) tracker.promptSheets++
   })
   page.on('frameattached', (frame) => {
-    if (frame.url().includes('/permission/prompt/')) tracker.promptSheets++
+    if (isExtensionPrompt(frame)) tracker.promptSheets++
   })
   page.on('pageerror', (error) => {
     // FKN-1932: @fkn/lib cloud.attachFrame teardown aborts unregisterSignal on a detached iframe, hitting an osra SecurityError.
@@ -247,17 +241,13 @@ test.describe('extension onboarding and browser-session sign-in', () => {
       await test.step('2. clicking Sign in grants permission once, verifies session, reloads, and stays silent', async () => {
         const navBefore = events.mainNavs
         await page.locator('header button.sign-in').click()
-        const prompt = await waitForPromptSheet(page)
-        await expect(prompt.getByText('Use your YouTube session on this browser in FTube')).toBeVisible({ timeout: 15_000 })
-        const apply = prompt.getByRole('button', { name: 'Apply' })
-        await expect(apply).toBeEnabled({ timeout: 15_000 })
-        await apply.click()
+        await answerExtensionPrompt(page, 'signIn', 'allow')
 
         await expect.poll(() => events.mainNavs, { timeout: 60_000 }).toBeGreaterThan(navBefore)
         await waitForEngine(page)
         await expect(page.locator('html')).toHaveAttribute('data-yt-signed-in', 'true', { timeout: 30_000 })
         await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible({ timeout: 30_000 })
-        expect(promptFrames(page)).toEqual([])
+        expect(page.frames().filter(isExtensionPrompt)).toEqual([])
         expect(await readAuthStorage(page)).toEqual({ signedIn: '1', authSource: 'browser', authUser: null, channel: null })
         expect(youtube.seen.some((call) => call.sapisid === 'sapisid-a' && call.hashed && call.hasLogin)).toBe(true)
       })
@@ -390,16 +380,14 @@ test.describe('extension onboarding and browser-session sign-in', () => {
         await expect(denyPage.locator('html')).toHaveAttribute('data-fkn-extension', 'true', { timeout: 30_000 })
         await waitForEngine(denyPage)
 
+        const seenBefore = youtube.seen.length
         await denyPage.locator('header button.sign-in').click({ timeout: 15_000 })
-        const prompt = await waitForPromptSheet(denyPage)
-        await prompt.getByRole('button', { name: 'Deny', exact: true }).click({ timeout: 15_000 })
-        const denyContinue = prompt.getByRole('button', { name: 'Deny all & continue' })
-        await expect(denyContinue).toBeEnabled({ timeout: 15_000 })
-        await denyContinue.click({ timeout: 15_000 })
+        await answerExtensionPrompt(denyPage, 'signIn', 'deny')
 
         const toast = denyPage.locator('.toast', { hasText: 'Browser YouTube access was declined.' })
         await expect(toast).toBeVisible({ timeout: 20_000 })
         await expect(toast.getByRole('button', { name: 'Sign in with FKN' })).toBeVisible()
+        expect(youtube.seen).toHaveLength(seenBefore)
         expect(await readAuthStorage(denyPage)).toEqual({ signedIn: null, authSource: null, authUser: null, channel: null })
         await expect(denyPage.locator('header button.sign-in')).toBeVisible()
         expect(denyEvents.errors).toEqual([])

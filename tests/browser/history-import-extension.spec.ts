@@ -6,6 +6,7 @@ import { createServer } from 'node:https'
 import { chromium } from '@playwright/test'
 
 import { extensionBuild } from './extension-build'
+import { answerExtensionPrompt } from './extension-consent'
 import { extensionChromiumOptions } from './extension-launch'
 import { selfSigned } from './self-signed'
 import { dismissFknNotice, expect, test } from './test'
@@ -57,13 +58,6 @@ const signInTo = async (context: BrowserContext, account: 'a' | 'b' | undefined)
   ])
 }
 
-const acceptSheet = async (page: Page) => {
-  await expect.poll(() => page.frames().some(frame => frame.url().includes('/permission/prompt/')), { timeout: 20_000 }).toBe(true)
-  const apply = page.frames().find(frame => frame.url().includes('/permission/prompt/'))!.getByRole('button', { name: 'Apply' })
-  await expect(apply).toBeEnabled({ timeout: 15_000 })
-  await apply.click()
-}
-
 const shownIds = (page: Page) => page.evaluate(() =>
   [...new Set([...document.querySelectorAll('main a[href^="/watch?v="]')].map(link => link.getAttribute('href')!.slice(9, 20)))].sort())
 
@@ -106,11 +100,21 @@ test.describe('importing the history with the FKN extension installed', () => {
       const importOffer = main.getByRole('button', { name: 'Import from YouTube on this browser' })
       const importAgain = main.getByRole('button', { name: 'Import again' })
 
-      await test.step('imports the history of account A and keeps it across a reload', async () => {
+      await test.step('dismissing the card leaves history untouched and allows another request', async () => {
         await signInTo(context, 'a')
         await page.goto(`${baseURL}/feed/history`, { waitUntil: 'domcontentloaded' })
         await importOffer.click({ timeout: 90_000 })
-        await acceptSheet(page)
+        await answerExtensionPrompt(page, 'history', 'dismiss')
+        await expect(main.getByText('Allow YouTube access to import your history')).toBeVisible()
+        await expect(importOffer).toBeEnabled()
+        expect(seen.filter(({ sapisid }) => sapisid)).toEqual([])
+        expect(await shownIds(page)).toEqual([])
+        expect(await databases(page)).not.toContain('yt-client-history')
+      })
+
+      await test.step('imports the history of account A and keeps it across a reload', async () => {
+        await importOffer.click()
+        await answerExtensionPrompt(page, 'history', 'allow')
         await expect.poll(() => shownIds(page), { timeout: 60_000 }).toEqual([...A_IDS].sort())
         expect(seen.filter(({ sapisid }) => sapisid)).toEqual([{ sapisid: 'sapisid-a', hashed: true }, { sapisid: 'sapisid-a', hashed: true }])
         await page.reload()
