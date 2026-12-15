@@ -1710,6 +1710,12 @@ export const SettingsPage = () => {
                   <p className='sub-note'>
                     Applies to Home, Subscriptions, Search results and filters, channel pages, Watch Up Next, and History. Direct Shorts links still open.
                   </p>
+                  <CheckboxRow
+                    label='Auto-advance Shorts'
+                    targetId='shorts-auto-advance'
+                    checked={settings.shortsAutoAdvance}
+                    onChange={() => set({ shortsAutoAdvance: !settings.shortsAutoAdvance })}
+                  />
                 </div>
               </div>
 

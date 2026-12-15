@@ -727,6 +727,7 @@ const Slide = (
           active={active}
           preload={preload}
           initialTime={initialTime}
+          commentsOpen={commentsOpen}
           shortcutsDisabled={shortcutsDisabled}
           menuActions={menuActions}
           canDocumentPip={canDocumentPip}

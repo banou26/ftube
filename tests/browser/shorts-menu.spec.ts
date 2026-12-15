@@ -50,6 +50,7 @@ test('Shorts More options menu supports description, save to playlist, ambient m
   expect(itemLabels).toEqual([
     'Description',
     'Save to playlist',
+    'Auto-advance Shorts',
     'Ambient mode',
     'Captions',
     'Full screen',

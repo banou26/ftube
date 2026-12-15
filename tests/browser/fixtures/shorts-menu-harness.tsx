@@ -46,6 +46,7 @@ const TrackControlsWidget = ({
   const [audioTrackId, setAudioTrackId] = useState('orig')
   const [rate, setRate] = useState(1)
   const [ambientMode, setAmbientMode] = useState(true)
+  const [autoAdvance, setAutoAdvance] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
   const [dubbedDescOpen, setDubbedDescOpen] = useState(false)
 
@@ -65,6 +66,8 @@ const TrackControlsWidget = ({
     },
     playbackRate: rate,
     onPlaybackRate: (nextRate: number) => setRate(nextRate),
+    autoAdvance,
+    onAutoAdvance: () => setAutoAdvance(value => !value),
     ambientMode,
     onAmbientMode: () => setAmbientMode(value => !value),
     fullscreen,

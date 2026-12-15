@@ -422,7 +422,7 @@ export type ShortsResumeSignal = {
 
 const ShortsPlayer = (
   {
-    videoId, poster, title, channelName, channelId, channelAvatar, active, preload = false, initialTime, shortcutsDisabled, menuActions,
+    videoId, poster, title, channelName, channelId, channelAvatar, active, preload = false, initialTime, commentsOpen, shortcutsDisabled, menuActions,
     canDocumentPip = false, inDocumentPip = false, onRequestDocumentPip, onExitDocumentPip, onNext, onPrevious, resumeSignal,
     onMediaState, onVideoElement, onPlaybackChange, onMenuOpenChange, onReady, onRefused,
   }: {
@@ -435,6 +435,7 @@ const ShortsPlayer = (
     active: boolean
     preload?: boolean
     initialTime?: number
+    commentsOpen?: boolean
     shortcutsDisabled?: boolean
     menuActions?: ShortsMenuActions
     canDocumentPip?: boolean
@@ -503,6 +504,8 @@ const ShortsPlayer = (
   const dismissAutoMuted = useCallback(() => setAutoMuted(false), [])
   const [paused, setPaused] = useState(false)
   const seekHandle = useSetting('seekHandle')
+  const autoAdvance = useSetting('shortsAutoAdvance')
+  const playingToEnd = useRef(false)
   const ambientMode = useSetting('ambientMode')
   const maxPlaybackRate = useSetting('maxPlaybackRate')
   const [playbackRate, setPlaybackRate] = useState(() => getEffectivePlaybackRate())
@@ -579,8 +582,6 @@ const ShortsPlayer = (
     setVolume(settings.volume)
     setMuted(settings.muted)
     setPlaybackRate(effectiveRate)
-    // the loop MUST be on the element: restarting through currentTime re-enters the SABR chain as a seek
-    video.loop = true
     const abort = new AbortController()
     tornDownRef.current = false
     let controller: Awaited<ReturnType<typeof startShakaPlayback>> | undefined
@@ -1185,6 +1186,10 @@ const ShortsPlayer = (
     updateSettings({ ambientMode: !getSettings().ambientMode })
   }, [])
 
+  const toggleAutoAdvance = useCallback(() => {
+    updateSettings({ shortsAutoAdvance: !getSettings().shortsAutoAdvance })
+  }, [])
+
   const handleMenuOpenChange = useCallback((open: boolean) => {
     setMenuOpen(open)
     onMenuOpenChange?.(open)
@@ -1228,6 +1233,8 @@ const ShortsPlayer = (
     playbackRate,
     maxPlaybackRate,
     onPlaybackRate: applyPlaybackRate,
+    autoAdvance,
+    onAutoAdvance: toggleAutoAdvance,
     ambientMode,
     onAmbientMode: toggleAmbientMode,
     fullscreen,
@@ -1243,6 +1250,8 @@ const ShortsPlayer = (
     playbackRate,
     maxPlaybackRate,
     applyPlaybackRate,
+    autoAdvance,
+    toggleAutoAdvance,
     ambientMode,
     toggleAmbientMode,
     fullscreen,
@@ -1252,6 +1261,10 @@ const ShortsPlayer = (
   useEffect(() => {
     onMediaStateRef.current?.(mediaState)
   }, [mediaState])
+
+  // Native looping avoids re-entering the SABR seek path on each replay.
+  const canAdvance = autoAdvance && active && ready && Boolean(onNext) && !visibleStatus
+    && !commentsOpen && !shortcutsDisabled && !menuOpen && !scrubbing && !inDocumentPip && !nativePip
 
   return (
     <div
@@ -1277,7 +1290,24 @@ const ShortsPlayer = (
         allowFullscreen
       />
       {poster && !hasFrame ? <img className='poster' src={poster} alt='' /> : undefined}
-      <video key={attempt} ref={bindVideo} playsInline preload='auto' />
+      <video
+        key={attempt}
+        ref={bindVideo}
+        playsInline
+        preload='auto'
+        loop={!canAdvance}
+        onPlay={() => { playingToEnd.current = true }}
+        onPause={(event: TargetedEvent<HTMLVideoElement>) => {
+          // Natural completion sends pause before ended. A deliberate pause cancels advancement.
+          if (!event.currentTarget.ended) playingToEnd.current = false
+        }}
+        onEnded={(event: TargetedEvent<HTMLVideoElement>) => {
+          const video = event.currentTarget
+          if (!playingToEnd.current || !video.ended || video !== videoRef.current) return
+          playingToEnd.current = false
+          if (canAdvance && !video.error) onNext?.()
+        }}
+      />
       {active && !hasFrame && !visibleStatus ? <div className='spinner' /> : undefined}
       {active && longPress.boosted ? <SpeedBoostPill placement='shorts' /> : undefined}
       {visibleStatus ? <p className='status'>{visibleStatus}</p> : undefined}

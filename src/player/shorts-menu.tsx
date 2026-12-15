@@ -17,6 +17,7 @@ import {
   Maximize,
   Minimize,
   MonitorPlay,
+  SkipForward,
   TextAlignStart,
   Tv,
   X,
@@ -43,6 +44,8 @@ export type ShortsMediaState = {
   playbackRate: number
   maxPlaybackRate?: number
   onPlaybackRate: (rate: number) => void
+  autoAdvance: boolean
+  onAutoAdvance: () => void
   ambientMode: boolean
   onAmbientMode: () => void
   fullscreen: boolean
@@ -265,6 +268,17 @@ export const ShortsOptionsMenu = ({
                     }}
                   >
                     Save to playlist
+                  </MenuItem>
+                  <MenuItem
+                    icon={SkipForward}
+                    role='menuitemcheckbox'
+                    selected={media?.autoAdvance ?? false}
+                    detail={media?.autoAdvance ? 'On' : 'Off'}
+                    toggle
+                    disabled={!media}
+                    onSelect={() => media?.onAutoAdvance()}
+                  >
+                    Auto-advance Shorts
                   </MenuItem>
                   <MenuItem
                     icon={Tv}

@@ -61,6 +61,8 @@ export { DEFAULT_SPONSOR_COLOR }
 export type Settings = PlayerProfileDraft & {
   theme: ThemePreference
   autoplay: boolean
+  /** Advance in the full Shorts feed. The miniplayer has its own autoplay switch. */
+  shortsAutoAdvance: boolean
   shortsAutoplay: boolean
   hoverPreview: boolean
   volume: number
@@ -129,6 +131,7 @@ export type Settings = PlayerProfileDraft & {
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'device',
   autoplay: true,
+  shortsAutoAdvance: false,
   shortsAutoplay: true,
   hoverPreview: true,
   volume: 1,
@@ -217,6 +220,7 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
   return {
     theme: theme === 'light' || (theme === 'dark' && stored.themeChosen === true) ? theme : DEFAULT_SETTINGS.theme,
     autoplay: typeof stored.autoplay === 'boolean' ? stored.autoplay : DEFAULT_SETTINGS.autoplay,
+    shortsAutoAdvance: stored.shortsAutoAdvance === true,
     shortsAutoplay: typeof stored.shortsAutoplay === 'boolean' ? stored.shortsAutoplay : DEFAULT_SETTINGS.shortsAutoplay,
     hoverPreview: typeof stored.hoverPreview === 'boolean' ? stored.hoverPreview : DEFAULT_SETTINGS.hoverPreview,
     volume: typeof volume === 'number' && Number.isFinite(volume) ? clamp(volume, 0, 1) : DEFAULT_SETTINGS.volume,

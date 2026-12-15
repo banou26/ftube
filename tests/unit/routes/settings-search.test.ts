@@ -53,6 +53,7 @@ describe('settings search', () => {
     expect(searchSettings('sponsorblock').map(item => item.id)).toContain('skip-sponsors')
     expect(searchSettings('segment colors')[0]?.id).toBe('sponsor-segments')
     expect(searchSettings('dearrow feed')[0]?.id).toBe('feed-dearrow')
+    expect(searchSettings('shorts auto advance')[0]?.id).toBe('shorts-auto-advance')
     expect(searchSettings('bedtime').map(item => item.id)).toContain('sleep-timer-enabled')
     expect(searchSettings('thumbs down').map(item => item.id)).toContain('show-dislikes')
     expect(searchSettings('playback speed').map(item => item.id)).toContain('playback-speed')

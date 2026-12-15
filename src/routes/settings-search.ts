@@ -37,6 +37,14 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     targetSelector: '[data-setting-target="hide-shorts"]',
   },
   {
+    id: 'shorts-auto-advance',
+    label: 'Auto-advance Shorts',
+    section: 'general',
+    breadcrumb: 'General > Shorts',
+    keywords: ['short videos', 'autoplay', 'auto advance', 'next', 'loop', 'replay'],
+    targetSelector: '[data-setting-target="shorts-auto-advance"]',
+  },
+  {
     id: 'subscriptions-layout',
     label: 'Subscriptions layout',
     section: 'general',

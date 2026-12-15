@@ -250,6 +250,92 @@ const setupShortsRoutes = async (page: Page) => {
   await installShortsAndHomeMock(page, THUMB)
 }
 
+test('main Shorts advance only when enabled, with a next clip and no open overlay', async ({ page }) => {
+  await setupShortsRoutes(page)
+  const active = page.locator('[data-short-id][data-active="true"]')
+  const video = active.locator('video')
+  const jumpToEnd = () => video.evaluate(el => {
+    const player = el as HTMLVideoElement
+    player.currentTime = player.duration - 0.1
+  })
+  const expectLoop = async () => {
+    await expect(video).toHaveJSProperty('loop', true)
+    await jumpToEnd()
+    await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeLessThan(5)
+  }
+  await page.goto('/shorts/shortvid001')
+  await expect(video).toHaveJSProperty('paused', false)
+  await expectLoop()
+  await expect(active).toHaveAttribute('data-short-id', 'shortvid001')
+
+  // The two menus control the same preference. Keep the current Short while a menu is open.
+  await active.getByRole('button', { name: 'More options', exact: true }).click()
+  const advance = page.getByRole('menuitemcheckbox', { name: /^Auto-advance Shorts/ })
+  await expect(advance).toHaveAttribute('aria-checked', 'false')
+  await advance.click()
+  await expect(advance).toHaveAttribute('aria-checked', 'true')
+  await expectLoop()
+  await page.keyboard.press('Escape')
+  await expect(video).toHaveJSProperty('loop', false)
+
+  await page.reload()
+  await expect(video).toHaveJSProperty('paused', false)
+  await expect(video).toHaveJSProperty('loop', false)
+  const preload = page.locator('[data-short-id="shortvid002"] video')
+  await expect(preload).toHaveJSProperty('loop', true)
+  await preload.dispatchEvent('ended')
+  await expect(active).toHaveAttribute('data-short-id', 'shortvid001')
+
+  await active.getByRole('button', { name: 'Comments', exact: true }).click()
+  await expectLoop()
+  await active.getByRole('button', { name: 'Close comments', exact: true }).click()
+  await expect(video).toHaveJSProperty('loop', false)
+
+  const advancedWhilePaused = await video.evaluate(el => {
+    const player = el as HTMLVideoElement
+    player.pause()
+    // An end event after a paused seek must not count as finishing playback.
+    const next = document.querySelector<HTMLElement>('[data-short-id="shortvid002"]')!
+    let moved = false
+    next.scrollIntoView = () => { moved = true }
+    const ended = Object.getOwnPropertyDescriptor(player, 'ended')!
+    Object.defineProperty(player, 'ended', { configurable: true, value: true })
+    player.dispatchEvent(new Event('ended'))
+    Object.defineProperty(player, 'ended', ended)
+    Reflect.deleteProperty(next, 'scrollIntoView')
+    player.currentTime = 10
+    return moved
+  })
+  expect(advancedWhilePaused).toBe(false)
+  await expect(video).toHaveJSProperty('paused', true)
+  await page.keyboard.press('ArrowRight')
+  await expect(video).toHaveJSProperty('currentTime', 15)
+  await page.keyboard.press('ArrowLeft')
+  await expect(video).toHaveJSProperty('currentTime', 10)
+  await expect(active).toHaveAttribute('data-short-id', 'shortvid001')
+  await video.evaluate(el => (el as HTMLVideoElement).play())
+  await jumpToEnd()
+  await expect(active).toHaveAttribute('data-short-id', 'shortvid002')
+  await expect(video).toHaveJSProperty('paused', false)
+  await expect(video).toHaveJSProperty('loop', false)
+  await jumpToEnd()
+  await expect(active).toHaveAttribute('data-short-id', 'shortvid003')
+  await expect(video).toHaveJSProperty('paused', false)
+  await expectLoop()
+  await expect(active).toHaveAttribute('data-short-id', 'shortvid003')
+
+  await active.getByRole('button', { name: 'More actions', exact: true }).click()
+  await expect(advance).toHaveAttribute('aria-checked', 'true')
+  await advance.click()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('ArrowUp')
+  await expect(active).toHaveAttribute('data-short-id', 'shortvid002')
+  await expect(video).toHaveJSProperty('paused', false)
+  await expectLoop()
+  await page.goto('/settings?section=general')
+  await expect(page.getByRole('checkbox', { name: 'Auto-advance Shorts' })).not.toBeChecked()
+})
+
 const dockActiveShort = async (page: Page, startId = 'shortvid001') => {
   await page.goto(`/shorts/${startId}`)
   const activeSlide = page.locator(`[data-short-id="${startId}"][data-active="true"]`)

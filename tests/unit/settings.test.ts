@@ -811,6 +811,19 @@ describe('the Shorts miniplayer autoplay setting', () => {
       autoplay: true,
     })
   })
+
+  it('keeps the main viewer looping by default, independent of docked and Watch autoplay', async () => {
+    expect((await load()).getSettings().shortsAutoAdvance).toBe(false)
+    expect((await load({ shortsAutoAdvance: 'true' })).getSettings().shortsAutoAdvance).toBe(false)
+    const { getSettings, updateSettings } = await load({ shortsAutoplay: false })
+    updateSettings({ shortsAutoAdvance: true })
+    expect(getSettings()).toMatchObject({ shortsAutoAdvance: true, shortsAutoplay: false, autoplay: true })
+    expect((await load({ shortsAutoAdvance: true, autoplay: false })).getSettings()).toMatchObject({
+      shortsAutoAdvance: true,
+      shortsAutoplay: true,
+      autoplay: false,
+    })
+  })
 })
 
 describe('the FTube logo closes the miniplayer setting', () => {
