@@ -22,7 +22,7 @@ test('signed out, the guide keeps You and History beside a Sign in button, and i
   await expect(page.locator('main').getByRole('heading', { name: 'Enjoy your favorite videos' })).toBeVisible({ timeout: 90_000 })
 
   const guide = page.getByRole('navigation', { name: 'Guide' })
-  for (const [label, href] of [['Home', '/'], ['Shorts', '/shorts'], ['Subscriptions', '/feed/subscriptions'], ['You', '/feed/you'], ['History', '/feed/history']]) {
+  for (const [label, href] of [['Home', '/'], ['Explore', '/feed/explore'], ['Shorts', '/shorts'], ['Subscriptions', '/feed/subscriptions'], ['You', '/feed/you'], ['History', '/feed/history']]) {
     await expect(guide.getByRole('link', { name: label, exact: true })).toHaveAttribute('href', href!)
   }
   await expect(guide.getByRole('button', { name: 'Sign in' })).toBeVisible()
@@ -42,12 +42,12 @@ test('signed in, the guide keeps its You section and asks no one to sign in, eve
   await engineReady(page)
   await mountHarness(page, '/tests/browser/fixtures/guide-harness.tsx', 'mountGuide', true)
   const signedIn = page.locator('[data-guide-harness="signed-in"]')
-  for (const label of ['You', 'Groups', 'History', 'Watch later', 'Downloads']) {
+  for (const label of ['Explore', 'You', 'Groups', 'History', 'Watch later', 'Liked videos', 'Playlists', 'Downloads']) {
     await expect(signedIn.getByRole('link', { name: label, exact: true })).toBeVisible()
   }
-  await expect(signedIn.getByRole('link', { name: 'Liked videos', exact: true })).toHaveCount(0)
+  await expect(signedIn.getByRole('link', { name: 'Your channel', exact: true })).toHaveCount(0)
   await signedIn.getByRole('button', { name: 'Show more', exact: true }).click()
-  await expect(signedIn.getByRole('link', { name: 'Liked videos', exact: true })).toBeVisible()
+  await expect(signedIn.getByRole('link', { name: 'Your channel', exact: true })).toBeVisible()
   await expect(signedIn.getByRole('link', { name: 'Playlists', exact: true })).toBeVisible()
   await expect(signedIn.getByRole('button', { name: 'Sign in' })).toHaveCount(0)
 

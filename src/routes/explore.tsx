@@ -1,0 +1,360 @@
+import type { ComponentChildren, TargetedKeyboardEvent } from 'preact'
+import type { ExploreCard, ExploreTab } from './explore-shelves'
+
+import { css } from '@emotion/react'
+import { useId, useState } from 'preact/hooks'
+import { useQuery } from 'urql'
+import { Link } from 'wouter'
+
+import { useDocumentTitle } from '../app'
+import { DataFailure } from '../components/data-failure'
+import { PlaylistCard } from '../components/playlist-card'
+import { PostCard } from '../components/post-card'
+import { Rail } from '../components/rail'
+import { Fashion, Gaming, Learning, Live, Music, News, Sports, Technology, Trending } from '../components/symbols'
+import { pillStyle, tabStyle } from '../components/ui/choice-styles'
+import { FeedSentinel } from '../components/use-infinite-feed'
+import { VideoCard, VideoCardSkeleton } from '../components/video-card'
+import { matchesBlockedChannels, matchesBlockedKeywords, matchesGlobalFeedRules } from '../feeds/filter'
+import { useFeedViewSettings } from '../feeds/settings'
+import { ChannelViewDocument, HashtagPageDocument } from '../generated/graphql'
+import { useSetting } from '../settings'
+import { visibleChannelShelves } from './channel-rows'
+import { categoryCards, EXPLORE_CHANNELS, musicTabs, trendingTabs } from './explore-shelves'
+
+const icons = { Trending, Music, Gaming, Live, Sports, News, Learning, 'Fashion & Beauty': Fashion, Technology }
+type TopicName = keyof typeof EXPLORE_CHANNELS
+type SectionName = keyof typeof icons
+
+const style = css`
+  width: 100%;
+  max-width: 160rem;
+  margin-inline: auto;
+  padding: 2rem 2.4rem 4rem;
+  container-type: inline-size;
+
+  h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .explore-section {
+    --columns: 4;
+    --rail-gap: 1.6rem;
+    --column-size: calc((100% + var(--rail-gap)) / var(--columns) - var(--rail-gap));
+    --rail-arrow-right: -1.2rem;
+    --card-hover-inset: 0;
+    min-width: 0;
+    padding: 1.8rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: 1.6rem;
+  }
+
+  .explore-section ~ .explore-section {
+    margin-top: 1.8rem;
+  }
+
+  .explore-heading {
+    display: flex;
+    align-items: center;
+    gap: 1.2rem;
+    margin-bottom: 1.6rem;
+  }
+
+  .explore-heading h2 {
+    font-size: 2rem;
+    line-height: 2.5rem;
+    font-weight: 600;
+  }
+
+  .topic-symbol {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 3.6rem;
+    height: 3.6rem;
+    border-radius: 50%;
+    background: var(--brand-red);
+    color: var(--text-on-media);
+  }
+
+  .topic-source {
+    color: var(--text-secondary);
+    font-size: 1.2rem;
+    line-height: 1.8rem;
+  }
+
+  .explore-all {
+    ${pillStyle}
+    flex: none;
+    margin-left: auto;
+  }
+
+  .explore-tabs {
+    display: flex;
+    gap: 2.4rem;
+    margin: -0.8rem 0 1.6rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+    box-shadow: inset 0 -1px var(--border-subtle);
+  }
+
+  .explore-tabs button {
+    ${tabStyle}
+  }
+
+  .explore-column {
+    min-width: 0;
+    width: var(--column-size);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2.4rem;
+  }
+
+  .two-rows {
+    --rail-arrow-top: calc(50% - 2rem);
+  }
+
+  .two-rows .explore-column:not(:only-child),
+  .two-rows .explore-loading { grid-template-rows: repeat(2, 1fr); }
+
+  .explore-grid {
+    display: grid;
+    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+    gap: 2.4rem var(--rail-gap);
+  }
+
+  .explore-empty {
+    padding: 1.2rem 0;
+    color: var(--text-secondary);
+    line-height: 2rem;
+  }
+
+  .explore-loading {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: var(--column-size);
+    gap: 2.4rem var(--rail-gap);
+    overflow: hidden;
+  }
+
+  @container (max-width: 104rem) {
+    .explore-section { --columns: 3; }
+  }
+
+  @container (max-width: 78rem) {
+    .explore-section { --columns: 2; }
+  }
+
+  @container (max-width: 52rem) {
+    .explore-section {
+      --columns: 1;
+      padding: 1.2rem;
+    }
+    .explore-heading { gap: 0.8rem; }
+    .explore-heading h2 { font-size: 1.7rem; }
+    .explore-tabs { gap: 1.8rem; }
+    .explore-all { padding: 0 1.2rem; }
+  }
+
+  @media (max-width: 792px) {
+    padding: 1.2rem 0.8rem 2.4rem;
+  }
+`
+
+const renderCard = (item: ExploreCard) => {
+  if ('playlist' in item) return <PlaylistCard key={item.playlist.id} {...item.playlist} />
+  if ('post' in item) return <PostCard key={item.post.id} post={item.post} variant='shelf' readMore={false} showCommentLink />
+  return <VideoCard key={item.video.id} video={item.video} variant='carousel' inlinePreview />
+}
+
+const Preview = ({ name, href, items = [], tabs = [], loading, failure, empty }: {
+  name: SectionName
+  href?: string
+  items?: ExploreCard[]
+  tabs?: ExploreTab[]
+  loading?: boolean
+  failure?: ComponentChildren
+  empty?: string | null
+}) => {
+  const [selected, setSelected] = useState<string>()
+  const [expanded, setExpanded] = useState(false)
+  const active = tabs.find(tab => tab.label === selected) ?? tabs[0]
+  const cards = active?.items ?? items
+  const tabId = useId()
+  const twoRows = name === 'Trending'
+  const rows = twoRows ? 2 : 1
+  const columns = Math.ceil(cards.length / rows)
+  const Icon = icons[name]
+  const onTabKey = (event: TargetedKeyboardEvent<HTMLButtonElement>, index: number) => {
+    const previous = (index + tabs.length - 1) % tabs.length
+    const next = (index + 1) % tabs.length
+    const target = { Home: 0, End: tabs.length - 1, ArrowLeft: previous, ArrowRight: next }[event.key]
+    if (target === undefined) return
+    event.preventDefault()
+    event.currentTarget.parentElement?.querySelectorAll('button')[target]?.focus()
+    setSelected(tabs[target]!.label)
+  }
+
+  return (
+    <section className='explore-section' aria-label={name}>
+      <div className='explore-heading'>
+        <span className='topic-symbol'><Icon size={22} filled /></span>
+        <div>
+          <h2>{name}</h2>
+          {twoRows && <p className='topic-source'>From YouTube topic channels</p>}
+          {name === 'Technology' && <p className='topic-source'>#technology</p>}
+        </div>
+        {href
+          ? <Link className='explore-all' href={href} aria-label={`View all ${name}`}>View all</Link>
+          : cards.length > 0 && (
+            <button
+              type='button'
+              className='explore-all'
+              aria-expanded={expanded}
+              aria-label={expanded ? 'Show fewer trending videos' : 'View all trending videos'}
+              onClick={() => setExpanded(!expanded)}
+            >
+              {expanded ? 'Show less' : 'View all'}
+            </button>
+          )}
+      </div>
+      {tabs.length > 1 && (
+        <div className='explore-tabs' role='tablist' aria-label={name}>
+          {tabs.map((tab, index) => (
+            <button
+              key={tab.label}
+              type='button'
+              role='tab'
+              id={`${tabId}-${index}`}
+              aria-selected={active === tab}
+              aria-controls={tabId}
+              tabIndex={active === tab ? 0 : -1}
+              onClick={() => setSelected(tab.label)}
+              onKeyDown={(event: TargetedKeyboardEvent<HTMLButtonElement>) => onTabKey(event, index)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      )}
+      <div
+        id={tabId}
+        role={tabs.length > 1 ? 'tabpanel' : undefined}
+        aria-labelledby={tabs.length > 1 && active ? `${tabId}-${tabs.indexOf(active)}` : undefined}
+        aria-busy={loading && !cards.length}
+        className={twoRows ? 'two-rows' : undefined}
+      >
+        {cards.length
+          ? expanded
+            ? <div className='explore-grid'>{cards.map(renderCard)}</div>
+            : (
+              <Rail label={name} count={columns} wholeCards resetKey={active?.label}>
+                {Array.from({ length: columns }, (_, column) => (
+                  <div className='explore-column' key={column}>
+                    {cards.slice(column * rows, (column + 1) * rows).map(renderCard)}
+                  </div>
+                ))}
+              </Rail>
+            )
+          : loading
+            ? (
+              <div className='explore-loading'>
+                {Array.from({ length: 4 * rows }, (_, i) => <VideoCardSkeleton key={i} />)}
+              </div>
+            )
+            : failure ?? <p className='explore-empty'>{empty || `${name} is unavailable right now.`}</p>}
+      </div>
+    </section>
+  )
+}
+
+const useTopic = (name: TopicName, pause = false) => {
+  const settings = useFeedViewSettings()
+  const hideShorts = useSetting('hideShorts')
+  const id = EXPLORE_CHANNELS[name]
+  const [{ data, fetching, error }, retry] = useQuery({ query: ChannelViewDocument, variables: { id }, pause })
+  const home = data?.channel?.home
+  const shelves = visibleChannelShelves(home?.shelves ?? [], hideShorts, settings).map(shelf => ({
+    ...shelf,
+    playlists: shelf.playlists.filter(playlist => !matchesBlockedKeywords(playlist, settings.blockedKeywords)),
+    posts: shelf.posts.filter(post => {
+      const item = { title: post.text, channel: post.author }
+      return !matchesBlockedChannels(item, settings.blockedChannels)
+        && !matchesBlockedKeywords(item, settings.blockedKeywords)
+        && (!post.attachedVideo || matchesGlobalFeedRules(post.attachedVideo, settings, hideShorts))
+    }),
+  }))
+  return {
+    shelves,
+    name,
+    href: `/channel/${id}`,
+    loading: pause || fetching,
+    failure: error ? <DataFailure error={error} reexecute={retry} /> : undefined,
+    empty: home?.message,
+  }
+}
+
+const Topic = ({ name }: { name: TopicName }) => {
+  const [ready, setReady] = useState(false)
+  const topic = useTopic(name, !ready)
+  return (
+    <>
+      {!ready && <FeedSentinel onVisible={() => setReady(true)} />}
+      <Preview {...topic} items={categoryCards(topic.shelves)} />
+    </>
+  )
+}
+
+const TechTopic = () => {
+  const [ready, setReady] = useState(false)
+  const settings = useFeedViewSettings()
+  const hideShorts = useSetting('hideShorts')
+  const [{ data, fetching, error }, retry] = useQuery({
+    query: HashtagPageDocument, variables: { tag: 'technology', tab: 'ALL' }, pause: !ready,
+  })
+  const items = (data?.hashtag?.items ?? [])
+    .filter(video => matchesGlobalFeedRules(video, settings, hideShorts))
+    .map(video => ({ video }))
+  return (
+    <>
+      {!ready && <FeedSentinel onVisible={() => setReady(true)} />}
+      <Preview
+        name='Technology'
+        href='/hashtag/technology'
+        items={items}
+        loading={!ready || fetching}
+        failure={error ? <DataFailure error={error} reexecute={retry} /> : undefined}
+      />
+    </>
+  )
+}
+
+/** Browse each topic independently so a region-limited channel cannot block the other rows. */
+export const ExplorePage = () => {
+  useDocumentTitle('Explore')
+  const music = useTopic('Music')
+  const gaming = useTopic('Gaming')
+  const sports = useTopic('Sports')
+  const tabs = trendingTabs({ Music: music.shelves, Gaming: gaming.shelves, Sports: sports.shelves })
+
+  return (
+    <main css={style} aria-label='Explore'>
+      <h1>Explore</h1>
+      <Preview name='Trending' tabs={tabs} loading={music.loading || gaming.loading || sports.loading} />
+      <Preview {...music} tabs={musicTabs(music.shelves)} items={categoryCards(music.shelves)} />
+      <Preview {...gaming} items={categoryCards(gaming.shelves)} />
+      <Topic name='Live' />
+      <Topic name='News' />
+      <Preview {...sports} items={categoryCards(sports.shelves)} />
+      <Topic name='Learning' />
+      <Topic name='Fashion & Beauty' />
+      <TechTopic />
+    </main>
+  )
+}
+
+export default ExplorePage

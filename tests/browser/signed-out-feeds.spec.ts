@@ -29,25 +29,12 @@ const FEED_PROMPTS = [
   },
 ] as const
 
-const svgShape = (svg: Locator) => svg.evaluate((el) => {
-  const GEOM_ATTRS = ['d', 'x', 'y', 'width', 'height', 'rx', 'ry', 'cx', 'cy', 'r', 'points', 'x1', 'y1', 'x2', 'y2']
-  const children = [...el.children].map((child) => {
-    const attrs = GEOM_ATTRS
-      .map(name => [name, child.getAttribute(name)] as const)
-      .filter(([, value]) => value !== null)
-      .map(([name, value]) => `${name}=${value}`)
-      .join(' ')
-    return `${child.tagName.toLowerCase()}:${attrs}`
-  })
-  return {
-    viewBox: el.getAttribute('viewBox') ?? '',
-    strokeWidth: el.getAttribute('stroke-width') ?? '',
-    strokeLinecap: el.getAttribute('stroke-linecap') ?? '',
-    strokeLinejoin: el.getAttribute('stroke-linejoin') ?? '',
-    fill: el.getAttribute('fill') ?? '',
-    shapes: children,
-  }
-})
+const svgShape = (svg: Locator) => svg.evaluate(el => ({
+  viewBox: el.getAttribute('viewBox'),
+  name: el.getAttribute('data-symbol'),
+  filled: el.getAttribute('data-filled'),
+  shape: el.querySelector('path')?.getAttribute('d'),
+}))
 
 const promptMetrics = (prompt: Locator) => prompt.evaluate((el) => {
   const icon = el.querySelector('.prompt-icon')!
@@ -249,15 +236,12 @@ test('uses distinct signed-out prompt icons for Subscriptions and Playlists matc
     const playlistsShape = await svgShape(playlistsSvg)
     const playlistsMetrics = await promptMetrics(playlistsPrompt)
 
-    expect(subsShape.shapes, `Subscriptions and Playlists must use distinct icons at ${viewport.width}px`).not.toEqual(playlistsShape.shapes)
-    expect(subsShape.shapes).toEqual(subsNavShape.shapes)
-
-    expect(subsShape.viewBox).toBe(playlistsShape.viewBox)
-    expect(subsShape.strokeWidth).toBe('1.25')
-    expect(playlistsShape.strokeWidth).toBe('1.25')
-    expect(subsShape.strokeLinecap).toBe(playlistsShape.strokeLinecap)
-    expect(subsShape.strokeLinejoin).toBe(playlistsShape.strokeLinejoin)
-    expect(subsShape.fill).toBe(playlistsShape.fill)
+    expect(subsShape).toMatchObject({ viewBox: '0 -960 960 960', name: 'subscriptions', filled: 'true' })
+    expect(playlistsShape).toMatchObject({ viewBox: '0 -960 960 960', name: 'playlist_play', filled: 'true' })
+    expect(subsShape.shape).toBeTruthy()
+    expect(playlistsShape.shape).toBeTruthy()
+    expect(subsShape.shape).not.toEqual(playlistsShape.shape)
+    expect(subsShape).toEqual(subsNavShape)
     expect(subsMetrics.iconWidth).toBe(72)
     expect(subsMetrics.iconHeight).toBe(72)
     expect(playlistsMetrics.iconWidth).toBe(72)
@@ -271,11 +255,10 @@ test('uses distinct signed-out prompt icons for Subscriptions and Playlists matc
       mod.mountGuide(true)
     }, guideHarness)
     const signedInGuide = page.locator('[data-guide-harness="signed-in"]')
-    await signedInGuide.getByRole('button', { name: 'Show more', exact: true }).click()
     const playlistsNavSvg = signedInGuide.getByRole('link', { name: 'Playlists', exact: true }).locator('svg')
     await expect(playlistsNavSvg).toBeVisible()
     const playlistsNavShape = await svgShape(playlistsNavSvg)
-    expect(playlistsShape.shapes).toEqual(playlistsNavShape.shapes)
+    expect(playlistsShape).toEqual(playlistsNavShape)
     await page.evaluate(() => {
       document.querySelectorAll('[data-guide-harness]').forEach(node => node.remove())
     })

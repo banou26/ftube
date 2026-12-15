@@ -1,7 +1,4 @@
-import type { FunctionComponent } from 'preact'
-
 import { css } from '@emotion/react'
-import { ChevronDown, ChevronRight, ChevronUp, CircleUserRound, Clapperboard, Clock, Download, Gamepad2, History, House, Layers, ListVideo, LockKeyholeOpen, Menu, Music2, Newspaper, Radio, Scissors, SquarePlay, SquareUser, ThumbsUp, Trophy, TvMinimalPlay } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 import { Link, useLocation, useSearch } from 'wouter'
@@ -26,6 +23,10 @@ import {
 } from '../subscriptions/seen'
 import { APP_VERSION } from '../version'
 import { Logo } from './header'
+import {
+  Account, Channel, ChevronRight, Clips, Downloads, ExpandLess, ExpandMore, Explore, Groups,
+  History, Home, Library, Like, Live, Menu, Playlists, Shorts, Subscriptions, Unlock, Videos, WatchLater,
+} from './symbols'
 import { PAGE_BACKDROP_GUIDE_BG } from './page-backdrop'
 import { LIKED_VIDEOS_ID, playlistHrefFor, WATCH_LATER_ID } from './playlist'
 
@@ -45,39 +46,26 @@ const GUIDE_SUBSCRIPTIONS_QUERY = gql(`
 type GuideEntry = {
   label: string
   href: string
-  Icon: FunctionComponent<{ size?: number, strokeWidth?: number }>
+  Icon: typeof Home
   match?: string
   exact?: boolean
 }
 
-const HOME_ENTRY: GuideEntry = { label: 'Home', href: '/', Icon: House, match: '/', exact: true }
-const SHORTS_ENTRY: GuideEntry = { label: 'Shorts', href: '/shorts', Icon: Clapperboard, match: '/shorts' }
-const SUBSCRIPTIONS_ENTRY: GuideEntry = { label: 'Subscriptions', href: '/feed/subscriptions', Icon: TvMinimalPlay, match: '/feed/subscriptions' }
+const HOME_ENTRY: GuideEntry = { label: 'Home', href: '/', Icon: Home, match: '/', exact: true }
+const EXPLORE_ENTRY: GuideEntry = { label: 'Explore', href: '/feed/explore', Icon: Explore, match: '/feed/explore' }
+const SHORTS_ENTRY: GuideEntry = { label: 'Shorts', href: '/shorts', Icon: Shorts, match: '/shorts' }
+const SUBSCRIPTIONS_ENTRY: GuideEntry = { label: 'Subscriptions', href: '/feed/subscriptions', Icon: Subscriptions, match: '/feed/subscriptions' }
 
-const MAIN_ENTRIES: GuideEntry[] = [HOME_ENTRY, SHORTS_ENTRY, SUBSCRIPTIONS_ENTRY]
+const MAIN_ENTRIES: GuideEntry[] = [HOME_ENTRY, EXPLORE_ENTRY, SHORTS_ENTRY]
 
-const YOU_ENTRY: GuideEntry = { label: 'You', href: '/feed/you', Icon: CircleUserRound, match: '/feed/you' }
+const YOU_ENTRY: GuideEntry = { label: 'You', href: '/feed/you', Icon: Library, match: '/feed/you' }
 
 const HISTORY_ENTRY: GuideEntry = { label: 'History', href: '/feed/history', Icon: History, match: '/feed/history' }
 
-const DOWNLOADS_ENTRY: GuideEntry = { label: 'Downloads', href: '/downloads', Icon: Download, match: '/downloads' }
+const DOWNLOADS_ENTRY: GuideEntry = { label: 'Downloads', href: '/downloads', Icon: Downloads, match: '/downloads' }
 
-// youtube.com signed out keeps these two in its first section and puts a Sign in button where the rest of You would be
-const SIGNED_OUT_ENTRIES: GuideEntry[] = [YOU_ENTRY, HISTORY_ENTRY, DOWNLOADS_ENTRY]
-
-const topicEntry = (label: string, channelId: string, Icon: GuideEntry['Icon']): GuideEntry =>
-  ({ label, href: `/channel/${channelId}`, Icon, match: `/channel/${channelId}` })
-
-// youtube.com's topic channels
-const EXPLORE_ENTRIES: GuideEntry[] = [
-  topicEntry('Music', 'UC-9-kyTW8ZkZNDHQJ6FgpwQ', Music2),
-  topicEntry('Live', 'UC4R8DWoMoI7CAwX8_LjQHig', Radio),
-  topicEntry('Gaming', 'UCOpNcN46UbXVtpKMrmU4Abg', Gamepad2),
-  topicEntry('News', 'UCYfdidRxbB8Qhf0Nx7ioOYw', Newspaper),
-  topicEntry('Sports', 'UCEgdi0XIXXZ-qJOFPf4JSKw', Trophy),
-]
-
-const MINI_ENTRIES: GuideEntry[] = [...MAIN_ENTRIES, YOU_ENTRY]
+const SIGNED_OUT_ENTRIES: GuideEntry[] = [YOU_ENTRY, HISTORY_ENTRY, DOWNLOADS_ENTRY, SUBSCRIPTIONS_ENTRY]
+const MINI_ENTRIES: GuideEntry[] = [...MAIN_ENTRIES, YOU_ENTRY, SUBSCRIPTIONS_ENTRY]
 
 // prefix rather than equality, so a nested route keeps its entry lit; Home's prefix is every path, so it only ever matches exactly
 const isActive = (match: string | undefined, path: string, search: string, exact = false) => {
@@ -104,7 +92,7 @@ const GuideLink = ({ entry, showKeycaps = false }: { entry: GuideEntry, showKeyc
         aria-describedby={chord ? descId : undefined}
         onPointerDown={entry.href === '/shorts' ? () => { void warmShaka().catch(() => {}) } : undefined}
       >
-        <entry.Icon size={24} strokeWidth={active ? 2.25 : 1.5} />
+        <entry.Icon size={24} filled={active} />
         <span className='label'>{entry.label}</span>
         {chord && showKeycaps ? <Keycaps keys={chord.keys} dataHint={chord.shortcut} class='guide-kbd' /> : undefined}
       </Link>
@@ -157,7 +145,7 @@ const SubscriptionRail = () => {
         aria-describedby={subChord ? subDescId : undefined}
       >
         Subscriptions
-        <ChevronRight size={20} strokeWidth={1.5} />
+        <ChevronRight size={20} />
         {subChord ? <Keycaps keys={subChord.keys} dataHint={subChord.shortcut} class='guide-kbd' /> : undefined}
       </Link>
       {subChord ? <span id={subDescId} className='sr-only'>Shortcut: {spokenShortcut(subChord.keys)}</span> : undefined}
@@ -184,7 +172,7 @@ const SubscriptionRail = () => {
             {channel.isLive
               ? (
                 <span className='sub-live-icon' role='img' aria-label='Live' title='Live'>
-                  <Radio size={16} strokeWidth={2} aria-hidden='true' />
+                  <Live size={16} />
                 </span>
               )
               : channel.hasNewContent && !seen.has(channel.id)
@@ -202,8 +190,8 @@ const SubscriptionRail = () => {
             onClick={() => setExpanded(value => !value)}
           >
             {expanded
-              ? <ChevronUp size={20} strokeWidth={1.5} aria-hidden='true' />
-              : <ChevronDown size={20} strokeWidth={1.5} aria-hidden='true' />}
+              ? <ExpandLess size={20} />
+              : <ExpandMore size={20} />}
             <span className='label'>{expanded ? 'Show fewer' : 'Show more'}</span>
           </button>
         )
@@ -247,7 +235,7 @@ const GroupsSection = () => {
         onClick={() => setExpanded(value => !value)}
       >
         Groups
-        {expanded ? <ChevronUp size={20} strokeWidth={1.5} /> : <ChevronDown size={20} strokeWidth={1.5} />}
+        {expanded ? <ExpandLess size={20} /> : <ExpandMore size={20} />}
       </button>
       {expanded
         ? (
@@ -280,7 +268,7 @@ const GroupsSection = () => {
                         aria-expanded={!isCollapsed}
                         onClick={() => toggleCollapse(group.id)}
                       >
-                        {isCollapsed ? <ChevronRight size={16} strokeWidth={1.5} /> : <ChevronDown size={16} strokeWidth={1.5} />}
+                        {isCollapsed ? <ChevronRight size={16} /> : <ExpandMore size={16} />}
                       </button>
                     )
                     : undefined}
@@ -294,7 +282,7 @@ const GroupsSection = () => {
                   className='item'
                   onClick={() => void sync.lib!.fs.unlock().then(() => void checkGroups().catch(() => {}), () => {})}
                 >
-                  <LockKeyholeOpen size={24} strokeWidth={1.5} />
+                  <Unlock size={24} />
                   <span className='label'>Unlock to sync groups</span>
                 </button>
               )
@@ -317,15 +305,15 @@ const YouSection = ({ handle }: { handle?: string }) => {
   const active = isActive(YOU_ENTRY.match, path, '')
   const channelBase = handle ? `/channel/${atHandle(handle)}` : '/account'
   const entries: YouGuideEntry[] = [
-    { label: 'Your channel', href: channelBase, Icon: SquareUser, match: channelBase, exact: true, collapsible: true },
-    { label: 'Groups', href: '/feed/groups', Icon: Layers, match: '/feed/groups', collapsible: false },
-    { label: 'History', href: '/feed/history', Icon: History, match: '/feed/history', collapsible: false },
-    { label: 'Playlists', href: '/feed/playlists', Icon: ListVideo, match: '/feed/playlists', collapsible: true },
-    { label: 'Watch later', href: playlistHrefFor(WATCH_LATER_ID), Icon: Clock, match: playlistHrefFor(WATCH_LATER_ID), collapsible: false },
-    { label: 'Liked videos', href: playlistHrefFor(LIKED_VIDEOS_ID), Icon: ThumbsUp, match: playlistHrefFor(LIKED_VIDEOS_ID), collapsible: true },
-    { label: 'Your videos', href: handle ? `${channelBase}/videos` : '/account', Icon: SquarePlay, match: handle ? `${channelBase}/videos` : '/account', collapsible: true },
-    { label: 'Downloads', href: '/downloads', Icon: Download, match: '/downloads', collapsible: false },
-    { label: 'Clips', href: '/feed/clips', Icon: Scissors, match: '/feed/clips', collapsible: true },
+    { ...HISTORY_ENTRY, collapsible: false },
+    { label: 'Watch later', href: playlistHrefFor(WATCH_LATER_ID), Icon: WatchLater, match: playlistHrefFor(WATCH_LATER_ID), collapsible: false },
+    { label: 'Liked videos', href: playlistHrefFor(LIKED_VIDEOS_ID), Icon: Like, match: playlistHrefFor(LIKED_VIDEOS_ID), collapsible: false },
+    { label: 'Playlists', href: '/feed/playlists', Icon: Playlists, match: '/feed/playlists', collapsible: false },
+    { label: 'Groups', href: '/feed/groups', Icon: Groups, match: '/feed/groups', collapsible: false },
+    { ...DOWNLOADS_ENTRY, collapsible: false },
+    { label: 'Your channel', href: channelBase, Icon: Channel, match: channelBase, exact: true, collapsible: true },
+    { label: 'Your videos', href: handle ? `${channelBase}/videos` : '/account', Icon: Videos, match: handle ? `${channelBase}/videos` : '/account', collapsible: true },
+    { label: 'Clips', href: '/feed/clips', Icon: Clips, match: '/feed/clips', collapsible: true },
   ]
   const visible = expanded ? entries : entries.filter(entry => !entry.collapsible)
 
@@ -343,7 +331,7 @@ const YouSection = ({ handle }: { handle?: string }) => {
         aria-describedby={youChord ? youDescId : undefined}
       >
         You
-        <ChevronRight size={20} strokeWidth={1.5} />
+        <ChevronRight size={20} />
         {youChord ? <Keycaps keys={youChord.keys} dataHint={youChord.shortcut} class='guide-kbd' /> : undefined}
       </Link>
       {youChord ? <span id={youDescId} className='sr-only'>Shortcut: {spokenShortcut(youChord.keys)}</span> : undefined}
@@ -355,8 +343,8 @@ const YouSection = ({ handle }: { handle?: string }) => {
         onClick={() => setExpanded(value => !value)}
       >
         {expanded
-          ? <ChevronUp size={20} strokeWidth={1.5} aria-hidden='true' />
-          : <ChevronDown size={20} strokeWidth={1.5} aria-hidden='true' />}
+          ? <ExpandLess size={20} />
+          : <ExpandMore size={20} />}
         <span className='label'>{expanded ? 'Show less' : 'Show more'}</span>
       </button>
     </div>
@@ -642,30 +630,25 @@ const GuideSections = ({ onActivateEasterEgg }: { onActivateEasterEgg?: () => vo
   const mainEntries = hideShorts ? MAIN_ENTRIES.filter(entry => entry.href !== '/shorts') : MAIN_ENTRIES
   // until the session answers, keep the signed-in layout, so a signed-in guide never rearranges itself on load
   const signedOut = ready && !signedIn
-  const topEntries = signedOut ? mainEntries : mainEntries.filter(entry => entry !== SUBSCRIPTIONS_ENTRY)
   return (
     <div css={sectionsStyle}>
       <div className='section'>
-        {topEntries.map(entry => <GuideLink key={entry.label} entry={entry} showKeycaps />)}
+        {mainEntries.map(entry => <GuideLink key={entry.label} entry={entry} showKeycaps />)}
         {signedOut ? SIGNED_OUT_ENTRIES.map(entry => <GuideLink key={entry.label} entry={entry} showKeycaps />) : undefined}
       </div>
+      {signedOut ? undefined : <YouSection handle={handle} />}
+      <GroupsSection />
       {signedOut
         ? (
           <div className='section'>
             <p className='sign-in-note'>Sign in to like videos, comment, and subscribe.</p>
             <button type='button' className='sign-in' onClick={signIn}>
-              <CircleUserRound size={24} strokeWidth={1.5} />
+              <Account size={24} />
               Sign in
             </button>
           </div>
         )
         : <SubscriptionRail />}
-      <GroupsSection />
-      {signedOut ? undefined : <YouSection handle={handle} />}
-      <div className='section'>
-        <div className='section-title'>Explore</div>
-        {EXPLORE_ENTRIES.map(entry => <GuideLink key={entry.label} entry={entry} />)}
-      </div>
       <div className='footer'>
         <div className='footer-links'>
           <Link href='/privacy'>Privacy</Link>
@@ -940,8 +923,8 @@ const markBackgroundInert = (drawerRoot: HTMLElement): (() => void) => {
 }
 
 export const Guide = (
-  { variant, onClose, transparent }:
-  { variant: 'expanded' | 'mini' | 'drawer', onClose?: () => void, transparent?: boolean }
+  { variant, onClose, transparent, focusExplore = false }:
+  { variant: 'expanded' | 'mini' | 'drawer', onClose?: () => void, transparent?: boolean, focusExplore?: boolean }
 ) => {
   const [location] = useLocation()
   const hideShorts = useSetting('hideShorts')
@@ -964,9 +947,9 @@ export const Guide = (
 
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const restoreBackground = markBackgroundInert(drawer)
-    const first = getVisibleFocusable(panel)[0]
-    if (first) first.focus()
-    else panel.focus()
+    const explore = focusExplore ? panel.querySelector<HTMLElement>(`a[href="${EXPLORE_ENTRY.href}"]`) : null
+    const initial = explore ?? getVisibleFocusable(panel)[0] ?? panel
+    initial.focus()
 
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
@@ -1000,7 +983,7 @@ export const Guide = (
       restoreBackground()
       if (previous?.isConnected) previous.focus()
     }
-  }, [variant])
+  }, [variant, focusExplore])
 
   return (
     variant === 'mini'
@@ -1016,7 +999,7 @@ export const Guide = (
             <nav ref={panelRef} className='panel' role='dialog' aria-modal='true' aria-label='Guide' tabIndex={-1}>
               <div className='panel-header'>
                 <button type='button' className='icon-button' aria-label='Close guide' onClick={onClose}>
-                  <Menu size={24} strokeWidth={1.5} />
+                  <Menu size={24} />
                 </button>
                 <Logo />
               </div>

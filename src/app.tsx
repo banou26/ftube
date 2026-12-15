@@ -45,6 +45,7 @@ const DownloadsPage = lazyRoute(() => import('./routes/downloads'))
 const EasterEggPage = lazyRoute(() => import('./routes/easter-egg'))
 const EasterEggOverlay = lazyRoute(() => import('./easter-egg/overlay'))
 const EmbedPage = lazyRoute(() => import('./routes/embed'))
+const ExplorePage = lazyRoute(() => import('./routes/explore'))
 const FeedChannelsPage = lazyRoute(() => import('./routes/feed-channels'))
 const FeedClipsPage = lazyRoute(() => import('./routes/feed-clips'))
 const FeedGroupsPage = lazyRoute(() => import('./routes/feed-groups'))
@@ -328,6 +329,7 @@ const MainApp = () => {
               <Route path='/shorts/:videoId'>{(params: { videoId: string }) => <ShortsRoute videoId={params.videoId} />}</Route>
               <Route path='/feed/subscriptions' component={FeedSubscriptionsPage} />
               <Route path='/feed/channels' component={FeedChannelsPage} />
+              <Route path='/feed/explore' component={ExplorePage} />
               <Route path='/feed/history' component={FeedHistoryPage} />
               <Route path='/feed/hype' component={FeedHypePage} />
               <Route path='/feed/playlists' component={FeedPlaylistsPage} />

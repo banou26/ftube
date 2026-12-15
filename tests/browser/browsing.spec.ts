@@ -287,21 +287,29 @@ test('opens Gaming and Music from Explore on their shelves, as youtube.com does'
   await page.setViewportSize({ width: 1600, height: 900 })
   await page.goto('/feed/you')
   const guide = page.getByRole('navigation', { name: 'Guide' })
+  const explore = guide.getByRole('link', { name: 'Explore', exact: true })
+  await expect(explore).toHaveAttribute('href', '/feed/explore')
+  await explore.click()
+  await expect(explore).toHaveAttribute('aria-current', 'page')
+  const main = page.locator('main')
   for (const [label, id] of [
     ['Music', 'UC-9-kyTW8ZkZNDHQJ6FgpwQ'],
     ['Live', 'UC4R8DWoMoI7CAwX8_LjQHig'],
     ['Gaming', 'UCOpNcN46UbXVtpKMrmU4Abg'],
     ['News', 'UCYfdidRxbB8Qhf0Nx7ioOYw'],
     ['Sports', 'UCEgdi0XIXXZ-qJOFPf4JSKw'],
-  ]) await expect(guide.getByRole('link', { name: label, exact: true })).toHaveAttribute('href', `/channel/${id}`)
+    ['Learning', 'UCtFRv9O2AHqOZjjynzrv-xg'],
+    ['Fashion & Beauty', 'UCrpQ4p1Ql_hG8rKXIKM1MOQ'],
+  ]) await expect(main.getByRole('link', { name: `View all ${label}`, exact: true })).toHaveAttribute('href', `/channel/${id}`)
+  await expect(main.getByRole('link', { name: 'View all Technology' })).toHaveAttribute('href', '/hashtag/technology')
 
-  const main = page.locator('main')
   const shelves = main.locator('section[aria-label]')
     .filter({ has: page.locator('h2') })
     .filter({ has: page.locator('a[href^="/watch?v="], a[href^="/playlist?list="], a[href^="/channel/"]') })
-  for (const [label, name] of [['Gaming', 'Gaming'], ['Music', 'Music']]) {
-    await guide.getByRole('link', { name: label, exact: true }).click()
-    await expect(main.getByRole('heading', { level: 1, name })).toBeVisible({ timeout: 120_000 })
+  for (const label of ['Gaming', 'Music']) {
+    if (label === 'Music') await explore.click()
+    await main.getByRole('link', { name: `View all ${label}`, exact: true }).click()
+    await expect(main.getByRole('heading', { level: 1, name: label })).toBeVisible({ timeout: 120_000 })
     await expect(shelves.nth(1), `${label} opens on fewer than two shelves`).toBeVisible({ timeout: 120_000 })
     await expect(main.locator('.status')).toHaveCount(0)
   }

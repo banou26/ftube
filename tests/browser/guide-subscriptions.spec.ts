@@ -82,7 +82,7 @@ test('caps subscriptions at 7, sorts live then new-content first, renders indica
   await expect(subsLinks).toHaveCount(7)
 })
 
-test('orders Home/Shorts, Subscriptions, collapsible Groups, and collapsible You items in signed-in guide', async ({ page }) => {
+test('keeps Explore beside Home and places You and Groups above Subscriptions in the signed-in guide', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
@@ -102,9 +102,10 @@ test('orders Home/Shorts, Subscriptions, collapsible Groups, and collapsible You
   }).toPass({ timeout: 120_000 })
 
   const sections = host.locator('.section')
-  await expect(sections.nth(0).locator('a.item')).toHaveCount(2)
-  await expect(sections.nth(0).locator('a.item .label')).toHaveText(['Home', 'Shorts'])
-  await expect(sections.nth(1).locator('a.section-link')).toHaveAttribute('href', '/feed/subscriptions')
+  await expect(sections.nth(0).locator('a.item')).toHaveCount(3)
+  await expect(sections.nth(0).locator('a.item .label')).toHaveText(['Home', 'Explore', 'Shorts'])
+  await expect(sections.nth(1).locator('a.section-link')).toHaveAttribute('href', '/feed/you')
+  await expect(sections.nth(2).locator('a.section-link')).toHaveAttribute('href', '/feed/subscriptions')
   await expect(host.getByRole('button', { name: 'Groups', exact: true })).toHaveCount(0)
 
   await page.evaluate(async ([path, list]) => {
@@ -126,10 +127,11 @@ test('orders Home/Shorts, Subscriptions, collapsible Groups, and collapsible You
   await expect(sections.nth(2).getByRole('link', { name: /Inner A1/ })).toBeVisible()
   await expect(sections.nth(2).getByRole('link', { name: /Group B/ })).toBeVisible()
 
-  const youSection = sections.nth(3)
+  await expect(sections.nth(3).locator('a.section-link')).toHaveAttribute('href', '/feed/subscriptions')
+  const youSection = sections.nth(1)
   await expect(youSection.locator('a.section-link')).toHaveAttribute('href', '/feed/you')
-  await expect(youSection.locator('a.item .label')).toHaveText(['Groups', 'History', 'Watch later', 'Downloads'])
-  for (const hidden of ['Your channel', 'Playlists', 'Liked videos', 'Your videos', 'Clips']) {
+  await expect(youSection.locator('a.item .label')).toHaveText(['History', 'Watch later', 'Liked videos', 'Playlists', 'Groups', 'Downloads'])
+  for (const hidden of ['Your channel', 'Your videos', 'Clips']) {
     await expect(youSection.getByRole('link', { name: hidden, exact: true })).toHaveCount(0)
   }
 
@@ -138,14 +140,14 @@ test('orders Home/Shorts, Subscriptions, collapsible Groups, and collapsible You
   await youMore.click()
 
   await expect(youSection.locator('a.item .label')).toHaveText([
-    'Your channel',
-    'Groups',
     'History',
-    'Playlists',
     'Watch later',
     'Liked videos',
-    'Your videos',
+    'Playlists',
+    'Groups',
     'Downloads',
+    'Your channel',
+    'Your videos',
     'Clips',
   ])
   await expect(youSection.getByRole('link', { name: 'Your channel', exact: true })).toHaveAttribute('href', '/channel/@viewer')
@@ -156,7 +158,7 @@ test('orders Home/Shorts, Subscriptions, collapsible Groups, and collapsible You
   const youLess = youSection.getByRole('button', { name: 'Show less', exact: true })
   await expect(youLess).toHaveAttribute('aria-expanded', 'true')
   await youLess.click()
-  await expect(youSection.locator('a.item .label')).toHaveText(['Groups', 'History', 'Watch later', 'Downloads'])
+  await expect(youSection.locator('a.item .label')).toHaveText(['History', 'Watch later', 'Liked videos', 'Playlists', 'Groups', 'Downloads'])
 })
 
 test('links live subscriptions to /live or /watch and redirects /channel/:id/live to stream or channel fallback', async ({ page }) => {

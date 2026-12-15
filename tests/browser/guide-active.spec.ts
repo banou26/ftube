@@ -28,7 +28,8 @@ const activeStateOf = async (link: ReturnType<Page['locator']>) => link.evaluate
     ariaCurrent: el.getAttribute('aria-current'),
     activeClass: el.classList.contains('active'),
     backgroundColor: cs.backgroundColor,
-    strokeWidth: svg?.getAttribute('stroke-width') ?? '',
+    filled: svg?.getAttribute('data-filled'),
+    path: svg?.querySelector('path')?.getAttribute('d'),
     fontWeight: Number(getComputedStyle(el.querySelector('.label') ?? el).fontWeight),
   }
 })
@@ -42,11 +43,21 @@ test('highlights active Home, Shorts, and Subscriptions icons visually in mini g
   expect(homeState.ariaCurrent).toBe('page')
   expect(homeState.activeClass).toBe(true)
   expect(homeState.backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
-  expect(homeState.strokeWidth).toBe('2.25')
+  expect(homeState.filled).toBe('true')
   expect(shortsOnHome.ariaCurrent).toBeNull()
   expect(shortsOnHome.activeClass).toBe(false)
   expect(shortsOnHome.backgroundColor).toBe('rgba(0, 0, 0, 0)')
-  expect(shortsOnHome.strokeWidth).toBe('1.5')
+  expect(shortsOnHome.filled).toBe('false')
+
+  await expect(homeHost.locator('a.item .label')).toHaveText(['Home', 'Explore', 'Shorts', 'You', 'Subscriptions'])
+  const exploreOnHome = await activeStateOf(homeHost.getByRole('link', { name: 'Explore', exact: true }))
+  expect(exploreOnHome.filled).toBe('false')
+  const exploreHost = await mountVariant(page, 'mini', '/feed/explore')
+  const exploreState = await activeStateOf(exploreHost.getByRole('link', { name: 'Explore', exact: true }))
+  expect(exploreState.ariaCurrent).toBe('page')
+  expect(exploreState.filled).toBe('true')
+  expect(exploreState.path).toBeTruthy()
+  expect(exploreState.path).not.toBe(exploreOnHome.path)
 
   const shortsHost = await mountVariant(page, 'mini', '/shorts/dQw4w9WgXcQ')
   const shortsState = await activeStateOf(shortsHost.getByRole('link', { name: 'Shorts', exact: true }))
@@ -54,20 +65,22 @@ test('highlights active Home, Shorts, and Subscriptions icons visually in mini g
   expect(shortsState.ariaCurrent).toBe('page')
   expect(shortsState.activeClass).toBe(true)
   expect(shortsState.backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
-  expect(shortsState.strokeWidth).toBe('2.25')
+  expect(shortsState.filled).toBe('true')
   expect(homeOnShorts.ariaCurrent).toBeNull()
   expect(homeOnShorts.activeClass).toBe(false)
-  expect(homeOnShorts.strokeWidth).toBe('1.5')
+  expect(homeOnShorts.filled).toBe('false')
+  expect(homeState.path).not.toBe(homeOnShorts.path)
+  expect(shortsState.path).not.toBe(shortsOnHome.path)
 
   const subsHost = await mountVariant(page, 'mini', '/feed/subscriptions')
   const subsState = await activeStateOf(subsHost.getByRole('link', { name: 'Subscriptions', exact: true }))
   expect(subsState.ariaCurrent).toBe('page')
   expect(subsState.activeClass).toBe(true)
   expect(subsState.backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
-  expect(subsState.strokeWidth).toBe('2.25')
+  expect(subsState.filled).toBe('true')
 })
 
-test('marks Shorts active with thicker icon stroke in expanded guide', async ({ page }) => {
+test('marks Shorts active with the filled icon in expanded guide', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 })
   const host = await mountVariant(page, 'expanded', '/shorts/abc12345678')
   const shortsState = await activeStateOf(host.getByRole('link', { name: 'Shorts', exact: true }))
@@ -75,7 +88,7 @@ test('marks Shorts active with thicker icon stroke in expanded guide', async ({ 
   expect(shortsState.ariaCurrent).toBe('page')
   expect(shortsState.activeClass).toBe(true)
   expect(shortsState.backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
-  expect(shortsState.strokeWidth).toBe('2.25')
+  expect(shortsState.filled).toBe('true')
   expect(homeState.ariaCurrent).toBeNull()
-  expect(homeState.strokeWidth).toBe('1.5')
+  expect(homeState.filled).toBe('false')
 })
