@@ -106,6 +106,12 @@ test('DeArrow persists settings, fetches by 4-char hash prefix, handles 204 thum
   await expect(card2.locator('.thumb img').first()).toBeVisible()
 
   const original = card1.getByRole('button', { name: 'Show original', exact: true })
+  const menu = card1.getByRole('button', { name: /More actions for/ })
+  const centerY = async (button: typeof original) => button.evaluate(node => {
+    const rect = node.getBoundingClientRect()
+    return rect.top + rect.height / 2
+  })
+  expect(await centerY(original)).toBeCloseTo(await centerY(menu), 0)
   await original.click()
   await expect(card1.locator('[data-kb-card-primary]')).toHaveText('First Search Video')
   await expect(card1.locator('.thumb img').first()).toHaveAttribute('src', /^data:image\/svg\+xml/)

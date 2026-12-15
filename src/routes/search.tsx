@@ -546,6 +546,8 @@ const style = css`
     overflow-wrap: anywhere;
   }
 
+  .result [data-inline-actions] { margin-top: -0.7rem; }
+
   .result .more {
     flex: none;
     display: flex;
@@ -553,7 +555,6 @@ const style = css`
     justify-content: center;
     width: 4rem;
     height: 4rem;
-    margin-top: -0.7rem;
     padding: 0;
     border: none;
     border-radius: 50%;
@@ -1012,6 +1013,7 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
           </h2>
           <VideoCardMenu
             deArrow={deArrow}
+            inlineActions
             videoId={row.id}
             title={row.title}
             thumbnail={row.thumbnail}

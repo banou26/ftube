@@ -381,6 +381,9 @@ const cardActions = css`
   align-items: center;
   gap: 0.2rem;
 
+  &[data-inline-actions] { flex-direction: row; }
+  &[data-inline-actions] [data-dearrow-card-toggle] { width: 3.6rem; }
+
   [data-dearrow-card-toggle] {
     display: grid;
     place-items: center;
@@ -412,7 +415,7 @@ export const VideoCardMenu = (
   {
     videoId, title, thumbnail, durationSeconds, channel,
     notInterestedToken, dontRecommendToken, recommendable = false,
-    iconSize = 20, short = false, live = false, class: className, deArrow,
+    iconSize = 20, short = false, live = false, class: className, deArrow, inlineActions = false,
   }: {
     videoId: string
     title: string
@@ -427,6 +430,7 @@ export const VideoCardMenu = (
     live?: boolean
     class?: string
     deArrow?: UseDeArrowResult
+    inlineActions?: boolean
   },
 ) => {
   const [saved, setSaved] = useState<string[]>([])
@@ -459,25 +463,30 @@ export const VideoCardMenu = (
       />
     </Menu>
   )
-  if (!deArrow?.hasDeArrow) return menu
+  if (!deArrow) return menu
   const label = deArrow.showingOriginal ? 'Show DeArrow' : 'Show original'
+  const toggle = deArrow.hasDeArrow && (
+    <button
+      type='button'
+      data-dearrow-card-toggle='true'
+      aria-label={label}
+      title={label}
+      aria-pressed={deArrow.showingOriginal}
+      onPointerDown={(event: PointerEvent) => event.stopPropagation()}
+      onClick={(event: MouseEvent) => {
+        event.stopPropagation()
+        deArrow.toggleOriginal()
+      }}
+    >
+      <ArrowLeftRight size={Math.min(iconSize, 18)} strokeWidth={1.8} aria-hidden='true' />
+    </button>
+  )
+  // Branding can arrive while the menu is open. Keep its parent and position stable.
   return (
-    <div css={cardActions}>
+    <div css={cardActions} data-inline-actions={inlineActions ? '' : undefined}>
+      {inlineActions && toggle}
       {menu}
-      <button
-        type='button'
-        data-dearrow-card-toggle='true'
-        aria-label={label}
-        title={label}
-        aria-pressed={deArrow.showingOriginal}
-        onPointerDown={(event: PointerEvent) => event.stopPropagation()}
-        onClick={(event: MouseEvent) => {
-          event.stopPropagation()
-          deArrow.toggleOriginal()
-        }}
-      >
-        <ArrowLeftRight size={Math.min(iconSize, 18)} strokeWidth={1.8} aria-hidden='true' />
-      </button>
+      {!inlineActions && toggle}
     </div>
   )
 }
