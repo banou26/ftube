@@ -34,7 +34,7 @@ import { resetEngine, startEngine } from '../engine/client'
 import { registerPrimaryPlayer, notifyPrimaryAudible, setPrimaryDocked } from './audio-coordinator'
 import { clampClipRange, clipPlayAction, clipTickAction, formatClipRangeLabel } from './clips'
 import { warmShaka } from './prefetch'
-import { openingAutoMaxHeight } from './quality'
+import { estimatedWatchHeight, openingAutoMaxHeight } from './quality'
 import { repeatRestartTarget, repeatStateForStart, shouldPreemptCustomRepeatEnd } from './repeat'
 import { createRestartBudget, isStreamRefusal, resetsEngine } from './restart'
 import { revealCards } from './cards'
@@ -1131,7 +1131,7 @@ const VideoPlayer = (
       setQuality(activeQuality)
       const measuredHeight = Math.ceil(video.getBoundingClientRect().height)
       const cssHeight = !dockedRef.current && !claimedRef.current && measuredHeight < 360
-        ? Math.max(360, Math.round(Math.min(window.innerWidth * 9 / 16, window.innerHeight - 120)))
+        ? estimatedWatchHeight(window.innerWidth, window.innerHeight, theater)
         : measuredHeight
       const elementHeight = Math.max(360, Math.ceil(cssHeight * devicePixelRatio))
       // In auto mode at t = 0, snap mid-tier desktop viewports to 720p so segment 0 matches the 720p prewarm format

@@ -5,7 +5,7 @@ import { useRef } from 'preact/hooks'
 import { startEngine } from '../engine/client'
 import { readLastPlayer } from '../engine/last-player'
 import { getSettings } from '../settings'
-import { openingAutoMaxHeight } from './quality'
+import { estimatedWatchHeight, openingAutoMaxHeight } from './quality'
 import { getEffectiveQuality } from './tab-playback'
 
 // Keyed by `full:` / `fast:` + `v` param (plus card `playerParams` when present), so hover/pointerDown prefetch and route prefetch share keys.
@@ -58,7 +58,7 @@ const computePrewarmSession = (): NonNullable<PrefetchPlaybackOptions['prewarmSe
   const quality = getEffectiveQuality(settings)
   const cssHeight = typeof window === 'undefined'
     ? 720
-    : Math.max(360, Math.round(Math.min(window.innerWidth * 9 / 16, window.innerHeight - 120)))
+    : estimatedWatchHeight(window.innerWidth, window.innerHeight, settings.theater)
   const dpr = typeof window === 'undefined' ? 1 : (window.devicePixelRatio || 1)
   const elementHeight = Math.max(360, Math.ceil(cssHeight * dpr))
   const maxHeight = quality !== 'auto' ? quality : openingAutoMaxHeight(elementHeight, cssHeight, 0)

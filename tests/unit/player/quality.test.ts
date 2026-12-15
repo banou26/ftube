@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import {
   buildQualityOptions,
+  estimatedWatchHeight,
   formatQualityLabel,
   normalizeQualityHeight,
   openingAutoMaxHeight,
@@ -314,6 +315,20 @@ describe('resolveQualityDisplay with FPS and HDR metadata', () => {
       playingWidth: 426,
       qualityOptions: ultrawideOptions,
     })).toBe(240)
+  })
+})
+
+describe('estimatedWatchHeight', () => {
+  it('uses the single-column Watch minimum and rounds fractional sizes up before scaling', () => {
+    expect(estimatedWatchHeight(390, 844, 'default')).toBe(240)
+    expect(estimatedWatchHeight(430, 932, 'theater')).toBe(242)
+    expect(estimatedWatchHeight(481, 1012, 'default')).toBe(271)
+  })
+
+  it('keeps the opening estimates for desktop, landscape and fullscreen theater', () => {
+    expect(estimatedWatchHeight(1440, 900, 'default')).toBe(780)
+    expect(estimatedWatchHeight(844, 390, 'default')).toBe(360)
+    expect(estimatedWatchHeight(390, 844, 'fullscreen')).toBe(360)
   })
 })
 

@@ -1,5 +1,6 @@
 import type { PlaybackFormat } from '../frame/protocol'
 import type { QualityPreference } from '../settings'
+import type { TheaterMode } from './theater'
 
 import { heightFromQualityLabel, normalizeQualityHeight, qualityTierHeight } from '../frame/quality-tier'
 
@@ -180,6 +181,18 @@ export const resolveQualityBadgeHeight = ({
     return resolved.selected === actual ? actual : resolved.selected
   }
   return actual
+}
+
+/**
+ * Estimate Watch height before its player mounts. On a portrait, single-column
+ * page Watch uses a full-width 16:9 frame with a 240 CSS pixel minimum. Keep
+ * the 360 device pixel floor for Auto separate so it is applied after scaling.
+ */
+export const estimatedWatchHeight = (width: number, height: number, theater: TheaterMode) => {
+  if (width < 1000 && height >= width && theater !== 'fullscreen') {
+    return Math.max(240, Math.ceil(width * 9 / 16))
+  }
+  return Math.max(360, Math.round(Math.min(width * 9 / 16, height - 120)))
 }
 
 /**
