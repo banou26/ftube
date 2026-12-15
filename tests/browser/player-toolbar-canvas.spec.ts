@@ -30,7 +30,9 @@ const dragOver = async (page: Page, from: Locator, to: Locator, x = 0.5) => {
 test('moves, inserts, reorders and removes controls by dragging, then saves the resulting bar', async ({ page }) => {
   const dialog = await openCanvas(page)
   const palette = dialog.getByRole('group', { name: 'Player control palette' })
-  await expect(palette.getByRole('button')).toHaveCount(21)
+  await expect(palette.getByRole('button')).toHaveCount(22)
+  await expect(tile(dialog, 'quality')).toHaveCount(1)
+  await expect(tile(dialog, 'quality')).toHaveAttribute('data-placed', 'right')
   await expect(tile(dialog, 'play')).toHaveAttribute('data-placed', 'left')
   await expect(placed(dialog, 'back10')).toHaveCount(0)
 
@@ -63,6 +65,34 @@ test('moves, inserts, reorders and removes controls by dragging, then saves the 
   expect(await order(saved, 'center')).toEqual(['play'])
   await expect(placed(saved, 'play')).toHaveCount(1)
   await expect(placed(saved, 'back10')).toHaveCount(0)
+})
+
+test('a saved custom layout gains Quality only when placed and saved', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window !== top || localStorage.getItem('yt-client:settings')) return
+    localStorage.setItem('yt-client:settings', JSON.stringify({
+      playerBarLayout: { left: ['next', 'play'], right: ['settings', 'captions'], hidden: ['theater'] },
+    }))
+  })
+  const dialog = await openCanvas(page)
+  const quality = tile(dialog, 'quality')
+  await expect(quality).toHaveAccessibleName('Quality, available')
+  await quality.click()
+  await action(dialog, 'Add to center').click()
+  await expect(placed(dialog, 'quality')).toHaveCount(1)
+  await action(dialog, 'Cancel').click()
+  await expect(dialog).toHaveCount(0)
+  await openCanvas(page)
+  await expect(placed(dialog, 'quality')).toHaveCount(0)
+  await dragOver(page, quality, zone(dialog, 'center'))
+  await page.mouse.up()
+  await expect(quality).toHaveAttribute('data-placed', 'center')
+  await action(dialog, 'Save').click()
+  await expect(dialog).toHaveCount(0)
+  await openCanvas(page)
+  expect(await order(dialog, 'center')).toEqual(['quality'])
+  expect((await order(dialog, 'right')).slice(0, 2)).toEqual(['settings', 'captions'])
+  await expect(placed(dialog, 'theater')).toHaveCount(0)
 })
 
 test('Escape or releasing outside the bar cancels a drag, and Cancel discards a completed move', async ({ page }) => {

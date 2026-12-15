@@ -667,7 +667,7 @@ describe('player bar layout and settings menu customization', () => {
     const initial = (await load()).getSettings()
     expect(initial.playerBarLayout).toEqual({
       left: ['play', 'next', 'volume', 'time', 'chapter'],
-      right: ['autoplay', 'repeat', 'captions', 'settings', 'miniplayer', 'pip', 'theater', 'fullscreen'],
+      right: ['autoplay', 'repeat', 'captions', 'quality', 'settings', 'miniplayer', 'pip', 'theater', 'fullscreen'],
       hidden: [],
     })
     expect(initial.playerMenuHidden).toEqual(['annotations', 'timedComments', 'pip', 'repeat'])

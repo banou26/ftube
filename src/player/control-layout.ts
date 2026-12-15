@@ -8,6 +8,7 @@ export type PlayerBarControlId =
   | 'autoplay'
   | 'repeat'
   | 'captions'
+  | 'quality'
   | 'settings'
   | 'miniplayer'
   | 'pip'
@@ -48,7 +49,7 @@ export type PlayerSettingsMenuItemId =
   | 'playbackSpeed'
   | 'quality'
 
-/** Optional controls start in the palette. Their default side is used when adding without a drop target. */
+/** Optional controls can be absent from saved layouts. Their default side is used when adding without a drop target. */
 export const PLAYER_BAR_CONTROL_META: Record<PlayerBarControlId, { label: string, defaultSide: PlayerBarSide, optional?: boolean }> = {
   play: { label: 'Play / Pause', defaultSide: 'left' },
   next: { label: 'Next', defaultSide: 'left' },
@@ -58,6 +59,7 @@ export const PLAYER_BAR_CONTROL_META: Record<PlayerBarControlId, { label: string
   autoplay: { label: 'Autoplay', defaultSide: 'right' },
   repeat: { label: 'Repeat', defaultSide: 'right' },
   captions: { label: 'Subtitles / Captions', defaultSide: 'right' },
+  quality: { label: 'Quality', defaultSide: 'right', optional: true },
   settings: { label: 'Settings', defaultSide: 'right' },
   miniplayer: { label: 'Miniplayer', defaultSide: 'right' },
   pip: { label: 'Picture in picture', defaultSide: 'right' },
@@ -97,7 +99,7 @@ const MENU_ITEM_ID_SET = new Set<string>(MENU_ITEM_IDS)
 /** Initial bar, also used when resetting a saved layout. */
 export const DEFAULT_PLAYER_BAR_LAYOUT: PlayerBarLayout = {
   left: ['play', 'next', 'volume', 'time', 'chapter'],
-  right: ['autoplay', 'repeat', 'captions', 'settings', 'miniplayer', 'pip', 'theater', 'fullscreen'],
+  right: ['autoplay', 'repeat', 'captions', 'quality', 'settings', 'miniplayer', 'pip', 'theater', 'fullscreen'],
   hidden: [],
 }
 
@@ -113,6 +115,11 @@ const isControlId = (value: unknown): value is PlayerBarControlId =>
 
 const isMenuItemId = (value: unknown): value is PlayerSettingsMenuItemId =>
   typeof value === 'string' && MENU_ITEM_ID_SET.has(value)
+
+const sameList = <T>(a: readonly T[], b: readonly T[]) =>
+  a.length === b.length && a.every((item, index) => item === b[index])
+
+const previousDefaultRight = DEFAULT_PLAYER_BAR_LAYOUT.right.filter(id => id !== 'quality')
 
 /** Keeps the first placement of each control and fills in missing standard controls on their default side. */
 export const coercePlayerBarLayout = (value: unknown): PlayerBarLayout => {
@@ -136,6 +143,11 @@ export const coercePlayerBarLayout = (value: unknown): PlayerBarLayout => {
   }
   const hidden = Array.isArray(raw.hidden) ? [...new Set(raw.hidden.filter(isControlId))] : []
   const { left, center, right } = groups
+  // Saving an unrelated preference also stored the default toolbar. Upgrade that
+  // exact layout without changing user placements or a deliberate hidden control.
+  if (!center.length && !hidden.length && sameList(left, DEFAULT_PLAYER_BAR_LAYOUT.left) && sameList(right, previousDefaultRight)) {
+    return cloneDefaultPlayerBarLayout()
+  }
   return { left, ...(center.length ? { center } : {}), right, hidden }
 }
 
@@ -317,9 +329,6 @@ export const toggleSettingsMenuItem = (
     ? coerced.filter(entry => entry !== id)
     : [...coerced, id]
 }
-
-const sameList = <T>(a: readonly T[], b: readonly T[]) =>
-  a.length === b.length && a.every((item, index) => item === b[index])
 
 /** Returns true when `layout` matches `DEFAULT_PLAYER_BAR_LAYOUT` in both order and visibility. */
 export const isPlayerBarLayoutDefault = (layout: PlayerBarLayout) =>

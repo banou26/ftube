@@ -573,6 +573,34 @@ const style = css`
     pointer-events: none;
   }
 
+  .bar-quality:disabled {
+    cursor: default;
+    opacity: 0.55;
+  }
+
+  .resolution {
+    display: grid;
+    place-content: center;
+    min-width: 2.2rem;
+    min-height: 2rem;
+    padding: 0.1rem 0.25rem;
+    border: 0.15rem solid currentColor;
+    border-radius: 0.35rem;
+    font: 700 1.05rem/1.05 Roboto, Arial, sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .resolution > span {
+    font-size: 0.85em;
+    font-weight: 500;
+  }
+
+  /* A user can move the shortcut away from the edge. Keep its menu inside the player. */
+  .bar .menu-anchor[data-control-id='quality'],
+  .bar > .right:has(.bar-quality) {
+    position: static;
+  }
+
   /* after .control, whose transparent background would otherwise win on a control that is its own group */
   .group {
     position: relative;
@@ -986,6 +1014,11 @@ const style = css`
       width: 3.6rem;
     }
 
+    .resolution {
+      font-size: 0.95rem;
+      padding-inline: 0.12rem;
+    }
+
     .bar .control.repeat-customize {
       width: 1.8rem;
       min-width: 1.8rem;
@@ -1011,9 +1044,18 @@ const style = css`
     .volume-slider {
       display: none;
     }
+
+    .bar:not(.extended):has(.bar-quality) .right .control:not(.repeat-customize, .embed-brand) {
+      width: 3.2rem;
+    }
+
+    .bar:not(.extended):has(.bar-quality) .time {
+      padding-inline: 0.6rem;
+      font-size: 1.2rem;
+    }
   }
 
-  /* compact bar for phone widths: uniform 36 px circular left controls and 32 px right icons */
+  /* Compact phone bar with circular transport buttons. */
   @container player (max-width: 600px) {
     padding: 0 0.8rem;
 
@@ -1132,6 +1174,30 @@ const style = css`
       margin-left: 0.25rem;
     }
 
+    .bar:not(.extended):has(.bar-quality) .right .control:not(.repeat-customize, .embed-brand) {
+      width: 2.8rem;
+      flex-basis: 2.8rem;
+    }
+
+    .resolution {
+      font-size: 0.86rem;
+      border-width: 1px;
+    }
+
+    /* Stack the two clocks instead of squeezing them between transport and quality. */
+    .bar:not(.extended):has(.bar-quality) .time {
+      display: grid;
+      place-content: center;
+      text-align: center;
+      line-height: 1.3rem;
+      font-size: 1.1rem;
+      padding-inline: 0.4rem;
+    }
+
+    .bar:not(.extended):has(.bar-quality) .time .separator {
+      display: none;
+    }
+
     .play,
     .prev,
     .next,
@@ -1164,6 +1230,13 @@ const style = css`
     .live-badge {
       padding: 0 0.6rem;
       font-size: 1.15rem;
+    }
+  }
+
+  @container player (min-width: 360px) and (max-width: 440px) {
+    .bar:not(.extended):has(.bar-quality) .left :is(.play, .prev, .next, .volume, .volume .control) {
+      flex: none;
+      width: 3.6rem;
     }
   }
 
@@ -1580,7 +1653,7 @@ export const PlayerControls = (
   const [desktopHover, setDesktopHover] = useState(false)
   const [pip, setPip] = useState(false)
   const [pipSupported, setPipSupported] = useState(false)
-  const [menu, setMenu] = useState<'root' | 'profile' | 'audio' | 'quality' | 'speed' | 'bar-speed' | 'captions' | 'caption-translate' | 'caption-options' | CaptionOption | 'sleep' | 'repeat' | undefined>(undefined)
+  const [menu, setMenu] = useState<'root' | 'profile' | 'audio' | 'quality' | 'bar-quality' | 'speed' | 'bar-speed' | 'captions' | 'caption-translate' | 'caption-options' | CaptionOption | 'sleep' | 'repeat' | undefined>(undefined)
   const [repeatMenuOpen, setRepeatMenuOpen] = useState(false)
   const [layoutEditor, setLayoutEditor] = useState<'edit' | 'new'>()
   const [repeatInput, setRepeatInput] = useState('0:00')
@@ -1611,6 +1684,8 @@ export const PlayerControls = (
   const menuTriggerRef = useRef<HTMLButtonElement>(null)
   const speedAnchorRef = useRef<HTMLDivElement>(null)
   const speedTriggerRef = useRef<HTMLButtonElement>(null)
+  const qualityAnchorRef = useRef<HTMLDivElement>(null)
+  const qualityTriggerRef = useRef<HTMLButtonElement>(null)
   const repeatAnchorRef = useRef<HTMLDivElement>(null)
   const repeatPanelRef = useRef<HTMLDivElement>(null)
   const repeatSheetPanelRef = useRef<HTMLDivElement>(null)
@@ -1658,12 +1733,23 @@ export const PlayerControls = (
   const closeRepeatMenu = useCallback(() => setRepeatMenuOpen(false), [])
   const menuOpen = menu !== undefined
   const directSpeed = menu === 'bar-speed'
+  const directQuality = menu === 'bar-quality'
+  const directMenu = directSpeed || directQuality
+  const activeMenuTrigger = directQuality ? qualityTriggerRef : directSpeed ? speedTriggerRef : menuTriggerRef
+  const closeDirectMenu = () => {
+    closeMenu()
+    activeMenuTrigger.current?.focus({ preventScroll: true })
+  }
+  useLayoutEffect(() => {
+    if (!directQuality || mobileSheet) return
+    qualityAnchorRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true })
+  }, [directQuality, mobileSheet])
   useDismiss({
     open: menuOpen,
     onClose: closeMenu,
-    rootRef: directSpeed ? speedAnchorRef : menuRef,
+    rootRef: directQuality ? qualityAnchorRef : directSpeed ? speedAnchorRef : menuRef,
     panelRef: menuPanelRef,
-    triggerRef: directSpeed ? speedTriggerRef : menuTriggerRef,
+    triggerRef: activeMenuTrigger,
     targetDocument: video.ownerDocument,
   })
   useDismiss({
@@ -2117,6 +2203,27 @@ export const PlayerControls = (
     if (event.key === 'ArrowLeft') setMenu('root')
   }
 
+  const onQualityKey = (event: KeyboardEvent) => {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault()
+      if (event.key === 'ArrowLeft') {
+        if (directQuality) closeDirectMenu()
+        else setMenu('root')
+      }
+      return
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+    const items = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    if (!items.length) return
+    event.preventDefault()
+    const index = items.indexOf(video.ownerDocument.activeElement as HTMLElement)
+    const next = event.key === 'Home' ? 0
+      : event.key === 'End' ? items.length - 1
+        : event.key === 'ArrowDown' ? (index + 1) % items.length
+          : index <= 0 ? items.length - 1 : index - 1
+    items[next]?.focus()
+  }
+
   const toggleFullscreen = () => {
     void togglePlayerFullscreen(video.closest('[data-player-root]') ?? null, video).catch(() => {})
   }
@@ -2161,6 +2268,7 @@ export const PlayerControls = (
   }
 
   const barLayout = settings.playerBarLayout
+  const showQualityButton = isBarControlVisible(barLayout, 'quality')
   const hiddenControls = new Set<PlayerBarControlId>(barLayout.hidden)
   const hiddenMenuItems = new Set<PlayerSettingsMenuItemId>(settings.playerMenuHidden)
 
@@ -2206,8 +2314,12 @@ export const PlayerControls = (
 
   useEffect(() => {
     if (!menu) return
-    if (menu === 'bar-speed') {
-      if (!isBarControlVisible(settings.playerBarLayout, 'speed')) setMenu(undefined)
+    if ((menu === 'quality' || menu === 'bar-quality') && !heights.length) {
+      setMenu(undefined)
+      return
+    }
+    if (menu === 'bar-speed' || menu === 'bar-quality') {
+      if (!isBarControlVisible(settings.playerBarLayout, menu === 'bar-speed' ? 'speed' : 'quality')) setMenu(undefined)
       return
     }
     if (hiddenControls.has('settings') || !hasAnyRootMenuItem || (menu === 'profile' && !profile)) {
@@ -2222,7 +2334,7 @@ export const PlayerControls = (
     else if ((menu === 'captions' || menu === 'caption-translate' || menu === 'caption-options' || typeof menu === 'object') && !isMenuEntryVisible('subtitles')) {
       setMenu(undefined)
     }
-  }, [menu, isLive, profile, settings.playerBarLayout, settings.playerMenuHidden, hasDrc, onStableVolume, onAmbientMode, onAnnotations, onTimedComments, allowPip, pipSupported, audioTracks.length, onAudioTrack, onRepeat, compactRepeatBar, persist, settings.sleepTimerEnabled])
+  }, [menu, isLive, profile, settings.playerBarLayout, settings.playerMenuHidden, hasDrc, onStableVolume, onAmbientMode, onAnnotations, onTimedComments, allowPip, pipSupported, audioTracks.length, heights.length, onAudioTrack, onRepeat, compactRepeatBar, persist, settings.sleepTimerEnabled])
 
   const renderRootItem = (id: PlayerSettingsMenuItemId) => {
     switch (id) {
@@ -2545,11 +2657,7 @@ export const PlayerControls = (
     if (menu === 'speed' || directSpeed) {
       return {
         label: 'Playback speed',
-        onBack: () => {
-          if (!directSpeed) return setMenu('root')
-          closeMenu()
-          speedTriggerRef.current?.focus({ preventScroll: true })
-        },
+        onBack: directSpeed ? closeDirectMenu : () => setMenu('root'),
         extraClass: 'speed-menu',
         onKeyDown: onSpeedKey,
         isSpeedPanel: true,
@@ -2614,19 +2722,22 @@ export const PlayerControls = (
         )),
       }
     }
-    if (menu === 'quality') {
+    if (menu === 'quality' || directQuality) {
+      const pickQuality = (choice: 'auto' | number) => {
+        onQuality(choice)
+        if (directQuality) closeDirectMenu()
+        else closeMenu()
+      }
       return {
         label: 'Quality',
-        onBack: () => setMenu('root'),
+        onBack: directQuality ? closeDirectMenu : () => setMenu('root'),
+        onKeyDown: onQualityKey,
         body: (
           <>
             <MenuItem
               icon={resolvedQuality.selected === 'auto' ? Check : undefined}
               detail={resolvedQuality.activeLabel}
-              onSelect={() => {
-                onQuality('auto')
-                setMenu(undefined)
-              }}
+              onSelect={() => pickQuality('auto')}
             >
               Auto
             </MenuItem>
@@ -2634,10 +2745,7 @@ export const PlayerControls = (
               <MenuItem
                 key={height}
                 icon={resolvedQuality.selected === height ? Check : undefined}
-                onSelect={() => {
-                  onQuality(height)
-                  setMenu(undefined)
-                }}
+                onSelect={() => pickQuality(height)}
               >
                 {formatQualityLabel(height, optionByHeight?.get(height))}
               </MenuItem>
@@ -2814,8 +2922,8 @@ export const PlayerControls = (
   const renderSettingsPopup = (popupAlign: 'start' | 'end') => {
     const panel = describeSettingsPanel()
     if (!panel) return undefined
-    const backLabel = directSpeed ? 'Close playback speed' : 'Back to previous menu'
-    const BackIcon = directSpeed ? X : ChevronLeft
+    const backLabel = directMenu ? `Close ${panel.label.toLowerCase()}` : 'Back to previous menu'
+    const BackIcon = directMenu ? X : ChevronLeft
 
     const canCustomize = menu === 'root' && persist && settings.showPlayerCustomizeShortcut
     const editLayout = menu === 'root' && canEditLayout
@@ -2911,16 +3019,16 @@ export const PlayerControls = (
       )
     }
 
-    if (panel.isSpeedPanel && panel.onBack) {
+    if ((panel.isSpeedPanel || directQuality) && panel.onBack) {
       return (
-        <Popup label={panel.label} align={popupAlign} class='settings-menu speed-menu' onKeyDown={panel.onKeyDown}>
+        <Popup label={panel.label} align={popupAlign} class={panel.isSpeedPanel ? 'settings-menu speed-menu' : 'settings-menu'} onKeyDown={panel.onKeyDown}>
           <div className='panel-header'>
             <button type='button' className='panel-back' aria-label={backLabel} title={backLabel} onClick={panel.onBack}>
               <BackIcon size={24} strokeWidth={2} />
             </button>
             <span role='heading' aria-level={2}>{panel.label}</span>
           </div>
-          <div className='speed-picker'>{panel.body}</div>
+          {panel.isSpeedPanel ? <div className='speed-picker'>{panel.body}</div> : panel.body}
         </Popup>
       )
     }
@@ -2969,27 +3077,50 @@ export const PlayerControls = (
           </button>
         )
       }
-      case 'speed':
+      case 'quality':
+      case 'speed': {
+        const resolution = id === 'quality'
+        const open = resolution ? directQuality : directSpeed
+        const label = PLAYER_BAR_CONTROL_META[id].label
+        const detail = resolution ? resolvedQuality.detail : `${rate}x`
         return (
-          <div key={id} className='menu-anchor' data-control-id={id} ref={speedAnchorRef}>
+          <div key={id} className='menu-anchor' data-control-id={id} ref={resolution ? qualityAnchorRef : speedAnchorRef}>
             <button
-              ref={speedTriggerRef}
+              ref={resolution ? qualityTriggerRef : speedTriggerRef}
               type='button'
-              className={solo ? 'control group bar-speed' : 'control bar-speed'}
-              aria-label='Playback speed'
-              title={`Playback speed (${rate}x)`}
+              className={`control${solo ? ' group' : ''} bar-${id}`}
+              aria-label={label}
+              aria-description={detail}
+              title={detail ? `${label} · ${detail}` : label}
               aria-haspopup='menu'
-              aria-expanded={directSpeed}
+              aria-expanded={open}
+              disabled={resolution && heights.length === 0}
+              onKeyDown={(event: KeyboardEvent) => {
+                if (event.key === ' ') event.stopPropagation()
+                if (resolution && event.key === 'ArrowDown') {
+                  event.preventDefault()
+                  setRepeatMenuOpen(false)
+                  setMenu('bar-quality')
+                }
+              }}
               onClick={() => {
                 setRepeatMenuOpen(false)
-                setMenu(directSpeed ? undefined : 'bar-speed')
+                setMenu(open ? undefined : resolution ? 'bar-quality' : 'bar-speed')
               }}
             >
-              {rate}x
+              {resolution
+                ? (
+                  <span className='resolution' data-quality-badge={qualityBadge} aria-hidden='true'>
+                    {quality === 'auto' && qualityBadge ? <span>Auto</span> : undefined}
+                    {qualityBadge === 'HD' ? `${badgeHeight}p` : qualityBadge ?? (quality === 'auto' ? 'Auto' : '...')}
+                  </span>
+                )
+                : detail}
             </button>
-            {directSpeed ? renderSettingsPopup(popupAlign) : undefined}
+            {open ? renderSettingsPopup(popupAlign) : undefined}
           </div>
         )
+      }
       case 'spacer':
       case 'divider':
         return <span key={id} className={`bar-${id}`} data-control-id={id} aria-hidden='true' />
@@ -3065,7 +3196,11 @@ export const PlayerControls = (
               Live
             </button>
           )
-          : <span key={id} className='group time' data-control-id={id}><span className='current'>{clock(position)}</span> / {clock(duration)}</span>
+          : (
+            <span key={id} className='group time' data-control-id={id}>
+              <span className='current'>{clock(position)}</span><span className='separator'> / </span>{clock(duration)}
+            </span>
+          )
       case 'chapter':
         return chapter && !isLive
           ? (
@@ -3196,18 +3331,18 @@ export const PlayerControls = (
               aria-label='Settings'
               title='Settings'
               aria-haspopup='menu'
-              aria-expanded={menuOpen && !directSpeed}
+              aria-expanded={menuOpen && !directMenu}
               onClick={() => {
                 setRepeatMenuOpen(false)
-                setMenu(value => (value === undefined || value === 'bar-speed' ? 'root' : undefined))
+                setMenu(directMenu || !menuOpen ? 'root' : undefined)
               }}
             >
               <Settings size={24} strokeWidth={1.8} />
-              {qualityBadge
+              {!showQualityButton && qualityBadge
                 ? <span className='quality-badge' data-quality-badge={qualityBadge} aria-hidden='true'>{qualityBadge}</span>
                 : undefined}
             </button>
-            {directSpeed ? undefined : renderSettingsPopup(popupAlign)}
+            {directMenu ? undefined : renderSettingsPopup(popupAlign)}
           </div>
         )
       case 'miniplayer':
@@ -3311,7 +3446,7 @@ export const PlayerControls = (
 
   const leftItems = barLayout.left.map(id => renderBarControl(id, 'left')).filter((node): node is ComponentChildren => node !== undefined)
   const centerItems = (barLayout.center ?? []).map(id => renderBarControl(id, 'center')).filter((node): node is ComponentChildren => node !== undefined)
-  const extendedBar = centerItems.length > 0 || [...barLayout.left, ...barLayout.right].some(id => PLAYER_BAR_CONTROL_META[id].optional && !hiddenControls.has(id))
+  const extendedBar = centerItems.length > 0 || [...barLayout.left, ...barLayout.right].some(id => id !== 'quality' && PLAYER_BAR_CONTROL_META[id].optional && !hiddenControls.has(id))
   // Custom controls can wrap or add a center row. Keep floating actions
   // above the actual seek rail, including after the player is resized.
   useLayoutEffect(() => {

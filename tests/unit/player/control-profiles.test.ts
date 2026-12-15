@@ -31,6 +31,22 @@ const custom = playerCustomization({
 })
 
 describe('player profile drafts', () => {
+  it('retains old profile placements until a bar reset explicitly adds Quality', () => {
+    const loaded = playerProfileDraft({
+      playerProfiles: {
+        activeId: DEFAULT_PLAYER_PROFILE_ID,
+        items: [{ id: 'old', name: 'Old layout', snapshot: custom }],
+      },
+    })
+    expect(loaded.playerBarLayout.right).toContain('quality')
+    const old = switchPlayerProfile(loaded, 'old')
+    expect(old.playerBarLayout).toEqual(custom.playerBarLayout)
+    expect(old.playerBarLayout.right).not.toContain('quality')
+    const reset = resetPlayerProfile(old)
+    expect(reset.playerBarLayout.right.slice(2, 5)).toEqual(['captions', 'quality', 'settings'])
+    expect(switchPlayerProfile(old, DEFAULT_PLAYER_PROFILE_ID)).toEqual(loaded)
+  })
+
   it('returns only player fields even on a no-op with the full settings store', () => {
     const expected = playerProfileDraft()
     expect(switchPlayerProfile(DEFAULT_SETTINGS, 'default')).toEqual(expected)

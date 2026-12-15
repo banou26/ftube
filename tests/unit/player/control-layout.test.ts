@@ -46,12 +46,46 @@ describe('player control layout', () => {
     expect(coerced.hidden).toEqual(['autoplay'])
   })
 
+  it('upgrades the old untouched default, while preserving custom placement and explicit removal', () => {
+    const original = {
+      left: ['play', 'next', 'volume', 'time', 'chapter'],
+      right: ['autoplay', 'repeat', 'captions', 'settings', 'miniplayer', 'pip', 'theater', 'fullscreen'],
+      hidden: [],
+    }
+    expect(coercePlayerBarLayout(original)).toEqual(DEFAULT_PLAYER_BAR_LAYOUT)
+    const moved = { ...original, left: ['time', 'play', 'next', 'volume', 'chapter'] }
+    expect(coercePlayerBarLayout(moved)).toEqual(moved)
+    const hidden = toggleBarControlVisibility(cloneDefaultPlayerBarLayout(), 'quality')
+    expect(isBarControlVisible(coercePlayerBarLayout(hidden), 'quality')).toBe(false)
+  })
+
+  it('places Quality between captions and Settings on new bars and leaves custom layouts intact', () => {
+    const fresh = coercePlayerBarLayout(undefined)
+    expect(fresh.right.slice(2, 5)).toEqual(['captions', 'quality', 'settings'])
+    const legacy = {
+      ...fresh,
+      right: fresh.right.filter(id => id !== 'quality'),
+      hidden: ['repeat'] as const,
+    }
+    const loaded = coercePlayerBarLayout(legacy)
+    expect(loaded).toEqual(legacy)
+    expect(isBarControlVisible(loaded, 'quality')).toBe(false)
+    const placed = moveVisibleBarControlToSide(loaded, 'quality', 'center')
+    expect(placed.center).toEqual(['quality'])
+    const hidden = toggleBarControlVisibility(placed, 'quality')
+    expect(isBarControlVisible(hidden, 'quality')).toBe(false)
+    const restored = toggleBarControlVisibility(coercePlayerBarLayout(hidden), 'quality')
+    expect(restored).toEqual(placed)
+    const duplicate = coercePlayerBarLayout({ ...restored, right: fresh.right })
+    expect(duplicate).toEqual(placed)
+  })
+
   it('keeps optional controls off legacy bars and omits an empty center', () => {
-    const legacy = { ...cloneDefaultPlayerBarLayout(), hidden: ['chapter'] }
+    const legacy = { ...cloneDefaultPlayerBarLayout(), hidden: ['chapter'], right: DEFAULT_PLAYER_BAR_LAYOUT.right.filter(id => id !== 'quality') }
     const bar = coercePlayerBarLayout({ ...legacy, center: ['unknown', 'play'] })
     expect(bar).toEqual(legacy)
     expect(bar).not.toHaveProperty('center')
-    for (const id of ['back10', 'forward10', 'back15', 'forward15', 'speed', 'spacer', 'divider', 'title'] as const) {
+    for (const id of ['quality', 'back10', 'forward10', 'back15', 'forward15', 'speed', 'spacer', 'divider', 'title'] as const) {
       expect(PLAYER_BAR_CONTROL_META[id].optional).toBe(true)
       expect(isBarControlVisible(bar, id)).toBe(false)
       expect(playerBarSideOf(bar, id)).toBeUndefined()
@@ -118,7 +152,7 @@ describe('player control layout', () => {
     const base = cloneDefaultPlayerBarLayout()
     const movedToLeft = moveBarControlToSide(base, 'settings', 'left', 1)
     expect(movedToLeft.left).toEqual(['play', 'settings', 'next', 'volume', 'time', 'chapter'])
-    expect(movedToLeft.right).toEqual(['autoplay', 'repeat', 'captions', 'miniplayer', 'pip', 'theater', 'fullscreen'])
+    expect(movedToLeft.right).toEqual(['autoplay', 'repeat', 'captions', 'quality', 'miniplayer', 'pip', 'theater', 'fullscreen'])
 
     // Same-side forward move shifts target index cleanly past removed item
     const movedLater = moveBarControlToSide(base, 'play', 'left', 3)
@@ -154,7 +188,7 @@ describe('player control layout', () => {
     // Moving Settings onto the left side at visible index 2 skips hidden Volume and restores cleanly
     const crossMoved = moveVisibleBarControlToSide(withHidden, 'settings', 'left', 2)
     expect(crossMoved.left.filter(id => id !== 'volume')).toEqual(['play', 'next', 'settings', 'time', 'chapter'])
-    expect(crossMoved.right).toEqual(['autoplay', 'repeat', 'captions', 'miniplayer', 'pip', 'theater', 'fullscreen'])
+    expect(crossMoved.right).toEqual(['autoplay', 'repeat', 'captions', 'quality', 'miniplayer', 'pip', 'theater', 'fullscreen'])
 
     // Same-side visible move earlier & later ignores hidden items
     const movedEarlier = moveVisibleBarControlToSide(withHidden, 'chapter', 'left', 1)
