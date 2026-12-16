@@ -35,6 +35,7 @@ import { bindWheelVolume } from './volume'
 import { watchLiveActivity } from '../social/live-activity'
 
 const playerStyle = css`
+  container: short-player / inline-size;
   position: relative;
   width: 100%;
   height: 100%;
@@ -132,15 +133,17 @@ const playerStyle = css`
     color: #fff;
   }
 
-  /* Top overlay bar matching youtube.com Shorts: Play/Pause and expanding volume
-     pill on the left, Full screen on the right. */
+  /* The portrait stage narrows with window height even on wide displays. */
   .top-bar {
+    --button: clamp(3.6rem, 10.3cqw, 4.8rem);
+    --gap: clamp(0.4rem, 1.5cqw, 0.8rem);
     position: absolute;
-    inset: 0 0 auto 0;
+    inset: 0 0 auto;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 1.2rem;
+    gap: var(--gap);
+    padding: clamp(0.6rem, 2.5cqw, 1.2rem);
     background: linear-gradient(rgba(0, 0, 0, 0.48), transparent);
     pointer-events: none;
     z-index: 2;
@@ -149,15 +152,19 @@ const playerStyle = css`
   .top-group {
     display: flex;
     align-items: center;
-    gap: 0.8rem;
+    gap: var(--gap);
     pointer-events: auto;
   }
+
+  .top-group:first-of-type, .volume-pill, .volume-slider { min-width: 0; }
+  .top-group:last-of-type { flex: none; }
 
   .control-btn {
     display: grid;
     place-items: center;
-    width: 4.8rem;
-    height: 4.8rem;
+    flex: none;
+    width: var(--button);
+    height: var(--button);
     padding: 0;
     border: none;
     border-radius: 50%;
@@ -181,9 +188,10 @@ const playerStyle = css`
   }
 
   .volume-pill {
+    position: relative;
     display: flex;
     align-items: center;
-    height: 4.8rem;
+    height: var(--button);
     border-radius: 2.4rem;
     background: rgba(0, 0, 0, 0.55);
     transition: background 0.15s ease;
@@ -204,7 +212,7 @@ const playerStyle = css`
 
   .volume-slider {
     width: 0;
-    height: 4.8rem;
+    height: var(--button);
     margin: 0;
     padding: 0;
     opacity: 0;
@@ -216,9 +224,38 @@ const playerStyle = css`
 
   .volume-pill:hover .volume-slider,
   .volume-pill:focus-within .volume-slider {
-    width: 7.2rem;
+    width: min(17cqw, 7.2rem);
     opacity: 1;
-    margin-right: 1.4rem;
+    margin-right: min(3cqw, 1.4rem);
+  }
+
+  @container short-player (max-width: 34rem) {
+    .top-bar { --button: clamp(3rem, 13cqw, 4rem); }
+    .control-btn svg { max-width: 56%; height: auto; }
+  }
+
+  /* If six buttons fit but the range would be too short, open it directly below its trigger. */
+  @container short-player (23rem < width <= 34rem) {
+    .volume-slider {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      border-radius: 2rem;
+      background: rgba(0, 0, 0, 0.78);
+      pointer-events: none;
+    }
+    .volume-pill:is(:hover, :focus-within) .volume-slider {
+      width: 10.8rem;
+      margin: 0;
+      padding-inline: 1.4rem;
+      pointer-events: auto;
+    }
+  }
+
+  @container short-player (max-width: 23rem) {
+    .top-bar { display: grid; grid-template-columns: minmax(0, 1fr); }
+    .top-group:last-of-type { justify-content: flex-end; flex-wrap: wrap; }
+    .volume-pill:is(:hover, :focus-within) .volume-slider { width: min(7.2rem, 34cqw); }
   }
 
   .volume-slider::-webkit-slider-runnable-track {
@@ -348,22 +385,13 @@ const playerStyle = css`
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .control-btn,
+    .volume-slider,
+    .volume-pill,
     .scrubber .track,
     .scrubber .fill,
     .scrubber .knob {
       transition: none;
-    }
-  }
-
-  @media (max-width: 600px) {
-    .control-btn {
-      width: 4rem;
-      height: 4rem;
-    }
-
-    .volume-pill {
-      height: 4rem;
-      border-radius: 2rem;
     }
   }
 `

@@ -240,26 +240,95 @@ const walkTabInsideMain = async (page: Page, browserName: string, expectedActive
   return visited
 }
 
-test('keeps inactive Shorts controls out of keyboard tab order and accessibility tree across paused advance and end of feed (APP-1077)', async ({ page, browserName }) => {
-  await page.route('https://*.sdbx.app/**', route => route.abort())
-  await page.route('https://www.youtube.com/**', route => route.abort())
+const openPlayableShorts = async (page: Page, shaka = SHAKA_SHORTS_MOCK_JS) => {
   await page.route('**/src/player/shaka.ts*', route =>
-    route.fulfill({ status: 200, contentType: 'application/javascript', body: SHAKA_SHORTS_MOCK_JS }),
+    route.fulfill({ status: 200, contentType: 'application/javascript', body: shaka }),
   )
-  await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto('/privacy')
+  const root = await openShortsControlsHarness(page, { width: 1280, height: 900 })
+  await expect(root.locator('[data-short-id="short-1"] .scrubber')).toBeVisible()
+  return root
+}
 
-  const root = page.locator('[data-shorts-menu-harness="true"]')
-  await expect(async () => {
-    if (await root.count() === 0) {
-      await page.evaluate(async ([path]) => {
-        const harness = await import(path!) as { mountShortsMenuHarness: (m: 'full' | 'tracks') => unknown }
-        harness.mountShortsMenuHarness('full')
-      }, [HARNESS])
+test('a six-button Shorts toolbar and open comments fit the actual stage as the laptop window shrinks', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(document, 'pictureInPictureEnabled', { configurable: true, value: true })
+    if (!HTMLVideoElement.prototype.requestPictureInPicture) {
+      Object.defineProperty(HTMLVideoElement.prototype, 'requestPictureInPicture', { configurable: true, value: async () => {} })
     }
-    await expect(root).toBeVisible({ timeout: 5_000 })
-  }).toPass({ timeout: 30_000 })
+  })
+  const root = await openPlayableShorts(page)
+  const slide = root.locator('[data-short-id="short-1"]')
+  const bar = slide.locator('.top-bar')
+  const mute = bar.getByRole('button', { name: /^(Mute|Unmute)$/ })
+  const slider = bar.getByRole('slider', { name: 'Volume' })
+  const full = bar.getByRole('button', { name: 'Full screen', exact: true })
+  await expect(bar.getByRole('button')).toHaveCount(6)
+  await slide.getByRole('button', { name: 'Comments', exact: true }).click()
+  const panel = slide.getByRole('complementary', { name: 'Comments' })
+  await expect(panel.getByRole('tablist')).toBeVisible()
 
+  for (const [width, height, guide] of [
+    [1512, 780, 240], [1440, 810, 240], [1366, 700, 240], [1280, 720, 72],
+    [1024, 650, 72], [960, 960, 72], [901, 1050, 72],
+    [1280, 560, 72], [915, 412, 72], [740, 360, 0], [390, 844, 0], [320, 640, 0],
+  ] as const) {
+    if (width <= 900 && await panel.count()) await panel.getByRole('button', { name: 'Close comments' }).click()
+    await page.setViewportSize({ width, height })
+    await root.evaluate((host, px) => { host.style.marginLeft = px + 'px' }, guide)
+    await mute.hover()
+    await expect(slider).toHaveCSS('opacity', '1')
+    await bar.evaluate(node => Promise.all(node.getAnimations({ subtree: true }).map(a => a.finished.catch(() => {}))))
+    const result = await slide.evaluate(node => {
+      const rect = (selector: string) => node.querySelector(selector)!.getBoundingClientRect()
+      const stage = rect('.stage')
+      const controls = [...node.querySelectorAll<HTMLElement>('.top-bar button, .top-bar input')]
+      const boxes = controls.map(button => button.getBoundingClientRect())
+      const failures = controls.flatMap((button, index) => {
+        const box = boxes[index]!
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+        const overlap = boxes.slice(0, index).some(r =>
+          r.right > box.left + 1 && box.right > r.left + 1 && r.bottom > box.top + 1 && box.bottom > r.top + 1)
+        return box.left < stage.left || box.right > stage.right || box.width < 26 || box.height < 26
+          || overlap || !button.contains(hit) ? [button.getAttribute('aria-label')] : []
+      })
+      const comments = node.querySelector('.comments-panel')
+      const tabs = comments?.querySelector('[role="tablist"]')
+      const panel = comments?.getBoundingClientRect()
+      const pager = node.closest('main')!.querySelector('.pager')!.getBoundingClientRect()
+      return {
+        failures,
+        stageWidth: stage.width,
+        meetsRail: !!panel && panel.left < rect('.rail').right,
+        meetsPager: !!panel && !!pager.width && panel.right > pager.left,
+        panelFits: !panel || (panel.right <= innerWidth && panel.width >= 340),
+        tabsFit: !tabs || tabs.scrollWidth === tabs.clientWidth,
+        volume: rect('.volume-slider').width,
+        overflow: document.documentElement.scrollWidth - innerWidth,
+      }
+    })
+    expect(result, `${width} x ${height}`).toMatchObject({
+      failures: [], meetsRail: false, meetsPager: false, panelFits: true, tabsFit: true, overflow: 0,
+    })
+    expect(result.volume).toBeGreaterThan(40)
+    await expect(full).toBeInViewport({ ratio: 1 })
+    await slider.focus()
+    await page.mouse.move(1, 1)
+    await expect(slider).toHaveCSS('opacity', '1')
+    if (width === 1512) {
+      const volume = await slider.inputValue()
+      await slider.press('ArrowLeft')
+      await expect(slider).not.toHaveValue(volume)
+      await bar.getByRole('button', { name: 'More options' }).click()
+      const menu = page.getByRole('menu', { name: 'More options' })
+      await expect(menu).toBeInViewport({ ratio: 1 })
+      await expect(menu.getByRole('menuitem', { name: /Open in the full player/ })).toBeInViewport()
+      await page.keyboard.press('Escape')
+    }
+  }
+})
+
+test('keeps inactive Shorts controls out of keyboard tab order and accessibility tree across paused advance and end of feed (APP-1077)', async ({ page, browserName }) => {
+  const root = await openPlayableShorts(page)
   const slide1 = root.locator('[data-short-id="short-1"]')
   const slide2 = root.locator('[data-short-id="short-2"]')
   const slide3 = root.locator('[data-short-id="short-3"]')
@@ -403,13 +472,9 @@ test('makes Shorts action button backgrounds transparent in ambient mode, keeps 
     await expect(rail).toHaveAttribute('data-ambient', 'true')
     await expect(slide.locator('[data-ambient-glow]')).toHaveAttribute('data-active', 'true')
 
-    // Wait for the 0.4s ambient opacity fade-in and paint pure green onto the glow canvas
-    await slide.locator('[data-ambient-glow] canvas').evaluate((el) => {
-      const canvas = el as HTMLCanvasElement
-      const ctx = canvas.getContext('2d')!
-      ctx.fillStyle = '#00ff00'
-      ctx.fillRect(0, 0, canvas.width, canvas.height)
-    })
+    // The held video has no frames. Its startup clears the bitmap, so use a stable color on
+    // the same canvas to test the mask, opacity, stacking order and rail transparency.
+    await slide.locator('[data-ambient-glow] canvas').evaluate(el => { el.style.backgroundColor = '#00ff00' })
     await expect.poll(
       () => slide.locator('[data-ambient-glow]').evaluate(el => Number(getComputedStyle(el).opacity)),
       { timeout: 5_000 },

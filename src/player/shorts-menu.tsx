@@ -70,13 +70,26 @@ const menuPanelStyle = css`
   --text-primary: #ffffff;
   --text-secondary: rgba(255, 255, 255, 0.72);
   --border-subtle: rgba(255, 255, 255, 0.14);
-  min-width: 26rem;
-  width: max-content;
+  min-width: min(26rem, calc(100vw - 1.6rem));
+  &.anchored { width: 30rem; }
   max-width: calc(100vw - 1.6rem);
   border: 1px solid rgba(255, 255, 255, 0.1);
   background: var(--bg-menu);
   backdrop-filter: blur(12px);
   color: var(--text-primary);
+
+  [role^='menuitem'] { gap: 1rem; padding-inline: 1.4rem; }
+  [role^='menuitem'] .label { overflow-wrap: anywhere; }
+  [role^='menuitem'] .detail:not(.sr-only) {
+    min-width: 0;
+    max-width: 47%;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    font-size: 1.3rem;
+  }
+  @media (max-height: 820px) and (pointer: fine) {
+    [role^='menuitem'] { min-height: 3.6rem; }
+  }
 
   &.speed-menu {
     padding: 0;

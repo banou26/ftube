@@ -120,6 +120,7 @@ const style = css`
      Explicit width is derived from the slide's inner height so WebKit does not
      fall back to max-width when computing the flex width of .reel. */
   .stage {
+    container: stage / inline-size;
     position: relative;
     height: 100%;
     width: min(calc(var(--stage-height) * 9 / 16), calc(100vw - 10rem));
@@ -218,7 +219,6 @@ const style = css`
   .byline {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
     gap: 0.8rem;
   }
 
@@ -240,6 +240,7 @@ const style = css`
 
   .byline .name {
     position: relative;
+    min-width: 0;
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
@@ -249,6 +250,9 @@ const style = css`
     text-decoration: none;
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
   }
+
+  .byline .name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .byline .name svg, .byline > :last-child:not(.name) { flex: none; }
 
   .short-title {
     margin: 0;
@@ -337,12 +341,30 @@ const style = css`
     visibility: hidden;
   }
 
-  /* With the comments open and a full-height stage, the slide reaches under the
-     pager below this width, which would cover the comments. */
-  @media (max-width: 1560px) {
-    &.comments-open .pager {
-      display: none;
+  @media (min-width: 901px) {
+    container: shorts / inline-size;
+
+    .slide {
+      container: slide / inline-size;
+      padding-inline: 1.6rem;
     }
+    /* Leave room for the rail, its gaps and a readable comments column. */
+    &.comments-open .stage { max-width: calc(100cqw - 46rem); }
+
+    @container shorts (min-width: 110rem) {
+      &.comments-open .slide { padding-inline: 7.6rem; }
+    }
+    @container shorts (max-width: 109.99rem) {
+      &.comments-open .pager { display: none; }
+    }
+  }
+
+  @media (min-width: 901px) and (max-height: 840px) {
+    .rail { gap: 1.1rem; }
+    .rail-button .glyph { width: 4.2rem; height: 4.2rem; }
+    .rail-channel { width: 3.6rem; height: 3.6rem; }
+    .pager { gap: 1.2rem; right: 1.6rem; }
+    .pager button { width: 4.6rem; height: 4.6rem; }
   }
 
   @media (max-width: 900px) {
@@ -541,6 +563,22 @@ const style = css`
     :root[data-theme='light'] & .rail[data-ambient='true'] .rail-button:not(.on) .glyph svg {
       filter: drop-shadow(0 1px 2px rgba(255, 255, 255, 0.65));
     }
+  }
+
+  @container stage (max-width: 33rem) {
+    .byline { gap: 0.5rem; }
+    .byline .avatar-link { width: 3rem; height: 3rem; }
+    .byline .subscribe { padding-inline: 1.1rem; font-size: 1.3rem; }
+    .meta { gap: 0.5rem; }
+  }
+
+  @container stage (max-width: 23rem) {
+    .byline .avatar-link { display: none; }
+    .byline .name { font-size: 1.2rem; }
+    .byline .subscribe { height: 3rem; padding-inline: 0.8rem; font-size: 1.2rem; }
+    .meta { padding: 2.4rem 0.8rem 1.8rem; }
+    .short-title { font-size: 1.25rem; line-height: 1.6rem; }
+    .views { font-size: 1.1rem; }
   }
 
   .stage .pip-placeholder {
@@ -784,7 +822,7 @@ const Slide = (
             {meta?.channel
               ? (
                 <Link className='name' href={`/channel/${meta.channel.id}`} tabIndex={inactiveTabIndex}>
-                  {meta.channel.name.trim() || handle}
+                  <span className='name-text'>{meta.channel.name.trim() || handle}</span>
                   <VerifiedBadge channel={meta.channel} size={14} />
                   <LinkImageCover />
                 </Link>
