@@ -111,8 +111,20 @@ test('fullscreen theater mode fills the full viewport below the header and hides
     await host.locator('main h1.title').scrollIntoViewIfNeeded()
     await expect(host.locator('main h1.title')).toBeInViewport()
     await expect(host.locator('main .about')).toBeInViewport()
-    await host.getByText('First harness comment below the fold.').scrollIntoViewIfNeeded()
-    await expect(host.getByText('First harness comment below the fold.')).toBeInViewport()
+    const text = 'First harness comment below the fold.'
+    if (viewport.width < 1000) {
+      // Single-column Watch keeps the discussion out of the page until the viewer opens it.
+      await expect(host.getByText(text)).toHaveCount(0)
+      const button = host.locator('main .comment-trigger')
+      await button.click()
+      const sheet = page.getByRole('dialog', { name: 'Comments' })
+      await expect(sheet.getByText(text)).toBeInViewport()
+      await sheet.getByRole('button', { name: 'Close comments' }).click()
+      await expect(button).toBeFocused()
+    } else {
+      await host.getByText(text).scrollIntoViewIfNeeded()
+      await expect(host.getByText(text)).toBeInViewport()
+    }
     await host.locator('main aside.secondary a[href^="/watch"]').first().scrollIntoViewIfNeeded()
     await expect(host.locator('main aside.secondary a[href^="/watch"]').first()).toBeInViewport()
   }
