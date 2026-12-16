@@ -31,7 +31,8 @@ export type EngineHookOptions = {
 const LOCAL_ENGINE_ROUTE = '**/__yt_engine__/local.ts*'
 const PROD_ENGINE_ROUTE = '**/assets/local-*.js'
 const DEV_EXPORT = 'export const startLocalEngine ='
-const PROD_EXPORT = /export\s*\{([^}]*)\b(\w+)\s+as\s+startLocalEngine\b([^}]*)\}/
+// A minified name may start with or contain $, which a word boundary splits.
+const PROD_EXPORT = /export\s*\{([^}]*?)([$\w]+)\s+as\s+startLocalEngine\b([^}]*)\}/
 
 const routedPages = new WeakSet<Page>()
 
