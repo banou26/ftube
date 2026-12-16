@@ -241,6 +241,7 @@ type PostSource = {
   key: string
   title: string
   trigger: HTMLElement
+  shelf?: { track: HTMLElement, left: number }
 }
 
 const MainApp = () => {
@@ -325,9 +326,11 @@ const MainApp = () => {
           ? pageRef.current?.querySelector<HTMLElement>('.post-more[aria-expanded="true"]') : anchor
         if (trigger?.closest('article.post')) {
           offsets.current.set(currentRoute.current, scrollY)
+          const track = trigger.closest<HTMLElement>('.track')
           postSource.current = {
             post: href, path: window.location.pathname, search: window.location.search,
             key: contentKey, title: document.title, trigger,
+            shelf: track ? { track, left: track.scrollLeft } : undefined,
           }
         }
       }
@@ -353,7 +356,10 @@ const MainApp = () => {
     if (!source && !returning) postSource.current = undefined
     const restored = cameBack() ? offsets.current.get(route) : undefined
     scrollTo(0, restored ?? 0)
-    if (returning && origin.trigger.isConnected) origin.trigger.focus({ preventScroll: true })
+    if (returning && origin.trigger.isConnected) {
+      origin.shelf?.track.scrollTo({ left: origin.shelf.left, behavior: 'instant' })
+      origin.trigger.focus({ preventScroll: true })
+    }
   }, [route, location])
 
   const onMenu = useCallback(() => {

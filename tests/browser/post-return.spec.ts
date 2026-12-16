@@ -67,8 +67,10 @@ const enterPost = async (page: Page) => {
   await expect(layout).toBeVisible()
   await layout.selectOption('timeline')
   await page.getByRole('group', { name: 'Content type' }).getByRole('button', { name: 'Posts', exact: true }).click()
-  await page.getByRole('searchbox', { name: 'Search subscriptions' }).fill('notes')
-  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+  const search = page.getByRole('searchbox', { name: 'Search subscriptions' })
+  await search.fill('notes')
+  await search.blur()
+  await page.locator('main > div[aria-hidden="true"]').last().scrollIntoViewIfNeeded()
   await expect.poll(() => trail(page)).toEqual(['first', 'next'])
   const card = page.locator('article.post').filter({ hasText: 'Field notes page2-18' })
   const link = card.locator('.post-date')
@@ -160,6 +162,14 @@ test('View post returns to the originating shelf and its action button', async (
   const menu = card.getByRole('button', { name: 'More actions' })
   await shelf.getByRole('button', { name: 'More Latest posts', exact: true }).click()
   await expect(menu).toBeInViewport({ ratio: 1 })
+  const track = shelf.locator('.track')
+  let last = 0
+  await expect.poll(async () => {
+    const next = await track.evaluate(el => el.scrollLeft)
+    const settled = next > 0 && last === next
+    last = next
+    return settled
+  }).toBe(true)
   await menu.click()
   const offset = await menu.evaluate(el => el.getBoundingClientRect().left)
   await page.getByRole('menuitem', { name: 'View post' }).click()
