@@ -249,14 +249,14 @@ test('plays Shorts signed out, with the comment count, the pager and the ⋮ men
   const panel = slide.getByRole('complementary', { name: 'Comments', exact: true })
   await slide.getByRole('button', { name: 'Comments' }).click()
   await expect(panel).toBeVisible()
-  // 1320 is the expanded guide's first width, where a tall viewport pushes the panel furthest right
-  for (const width of [1000, 1320]) {
+  // The Guide expands and the pager disappears during resize. Measure in one
+  // frame so a disappearing button cannot leave a second locator waiting.
+  for (const width of [1000, 1172, 1320, 1340]) {
     await page.setViewportSize({ width, height: 1000 })
-    await expect.poll(async () => {
-      if (!await next.isVisible()) return false
-      const [button, comments] = await Promise.all([next.boundingBox(), panel.boundingBox()])
-      return button!.x < comments!.x + comments!.width
-    }, { message: `the pager covers the comments at ${width}px` }).toBe(false)
+    await expect.poll(() => panel.evaluate(node => {
+      const pager = node.closest('main')!.querySelector('.pager')!.getBoundingClientRect()
+      return !pager.width || pager.left >= node.getBoundingClientRect().right + 12
+    }), { message: `the pager covers the comments at ${width}px` }).toBe(true)
   }
   await page.getByRole('button', { name: 'Close comments' }).click()
   await expect(next).toBeVisible()

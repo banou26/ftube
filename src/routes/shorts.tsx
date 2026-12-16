@@ -66,6 +66,8 @@ type ShortsPage = ShortsFeedQuery['shorts']
 
 const style = css`
   --slide-pad: 1.2rem;
+  --pager-offset: 2.4rem;
+  --pager-size: 5.6rem;
   --shorts-height: calc(100dvh - var(--header-bottom, 5.6rem) - var(--phone-bar-height, 0px));
   --stage-height: calc(var(--shorts-height) - var(--slide-pad) * 2);
   /* Owns the viewport below the header: the pager scrolls itself rather than
@@ -313,7 +315,7 @@ const style = css`
      than to a slide: the pager scrolls under them. */
   .pager {
     position: fixed;
-    right: 2.4rem;
+    right: var(--pager-offset);
     top: 50%;
     transform: translateY(-50%);
     display: flex;
@@ -325,8 +327,8 @@ const style = css`
   .pager button {
     display: grid;
     place-items: center;
-    width: 5.6rem;
-    height: 5.6rem;
+    width: var(--pager-size);
+    height: var(--pager-size);
     border: none;
     border-radius: 50%;
     background: var(--bg-subtle);
@@ -346,27 +348,29 @@ const style = css`
   @media (min-width: 901px) {
     container: shorts / inline-size;
 
+    /* Keep the reel centered and leave the same gap beside the fixed buttons
+       as between the reel and Comments, even when height drives the width. */
     .slide {
       container: slide / inline-size;
-      padding-inline: 1.6rem;
+      padding-inline: calc(var(--pager-offset) + var(--pager-size) + 1.6rem);
     }
     /* Leave room for the rail, its gaps and a readable comments column. */
+    .stage { max-width: calc(100cqw - 8rem); }
     &.comments-open .stage { max-width: calc(100cqw - 46rem); }
 
-    @container shorts (min-width: 110rem) {
-      &.comments-open .slide { padding-inline: 7.6rem; }
-    }
-    @container shorts (max-width: 109.99rem) {
+    @container shorts (width < 110rem) {
+      &.comments-open .slide { padding-inline: 1.6rem; }
       &.comments-open .pager { display: none; }
     }
   }
 
   @media (min-width: 901px) and (max-height: 840px) {
+    --pager-offset: 1.6rem;
+    --pager-size: 4.6rem;
     .rail { gap: 1.1rem; }
     .rail-button .glyph { width: 4.2rem; height: 4.2rem; }
     .rail-channel { width: 3.6rem; height: 3.6rem; }
-    .pager { gap: 1.2rem; right: 1.6rem; }
-    .pager button { width: 4.6rem; height: 4.6rem; }
+    .pager { gap: 1.2rem; }
   }
 
   @media (max-width: 900px) {

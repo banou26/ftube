@@ -250,6 +250,17 @@ const openPlayableShorts = async (page: Page, boards: typeof board[] = []) => {
   return root
 }
 
+test('the Shorts pager leaves the action rail clear in a tall window without comments', async ({ page }) => {
+  const root = await openPlayableShorts(page)
+  await page.setViewportSize({ width: 940, height: 1560 })
+  await root.evaluate(node => { node.style.marginLeft = '72px' })
+  const next = root.getByRole('button', { name: 'Next short' })
+  await expect(next).toBeVisible()
+  const rail = root.locator('[data-short-id="short-1"] .rail')
+  const box = (await rail.boundingBox())!
+  expect((await next.boundingBox())!.x - box.x - box.width).toBeGreaterThanOrEqual(12)
+})
+
 test('a six-button Shorts toolbar and open comments fit the actual stage as the laptop window shrinks', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(document, 'pictureInPictureEnabled', { configurable: true, value: true })
@@ -270,6 +281,9 @@ test('a six-button Shorts toolbar and open comments fit the actual stage as the 
 
   for (const [width, height, guide] of [
     [1512, 780, 240], [1440, 810, 240], [1366, 700, 240], [1280, 720, 72],
+    // Exercise both sides of the pager cutoff with each Guide width.
+    [1171, 1000, 72], [1172, 1000, 72], [1320, 1000, 240], [1339, 1000, 240],
+    [1340, 1000, 240], [1340, 800, 240], [1440, 1190, 240],
     [1024, 650, 72], [960, 960, 72], [901, 1050, 72],
     [1280, 560, 72], [915, 412, 72], [740, 360, 0], [390, 844, 0], [320, 640, 0],
   ] as const) {
@@ -300,7 +314,8 @@ test('a six-button Shorts toolbar and open comments fit the actual stage as the 
         failures,
         stageWidth: stage.width,
         meetsRail: !!panel && panel.left < rect('.rail').right,
-        meetsPager: !!panel && !!pager.width && panel.right > pager.left,
+        pagerWidth: pager.width,
+        meetsPager: !!panel && !!pager.width && panel.right + 12 > pager.left,
         panelFits: !panel || (panel.right <= innerWidth && panel.width >= 340),
         tabsFit: !tabs || tabs.scrollWidth === tabs.clientWidth,
         volume: rect('.volume-slider').width,
@@ -310,6 +325,7 @@ test('a six-button Shorts toolbar and open comments fit the actual stage as the 
     expect(result, `${width} x ${height}`).toMatchObject({
       failures: [], meetsRail: false, meetsPager: false, panelFits: true, tabsFit: true, overflow: 0,
     })
+    if (width > 900) expect(result.pagerWidth > 0, `pager at ${width}px`).toBe(width - guide >= 1100)
     expect(result.volume).toBeGreaterThan(40)
     await expect(full).toBeInViewport({ ratio: 1 })
     await slider.focus()
