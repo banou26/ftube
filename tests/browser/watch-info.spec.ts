@@ -35,6 +35,25 @@ test('a video has one creator row and exact date with keyboard-accessible detail
   await expect(about.getByRole('link', { name: 'Creator site' })).toHaveCount(0)
 })
 
+test('views and date use white text and icons on dark Watch and dark ink in light mode', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  const host = await watch(page, { publishedDateText: 'Sep 22, 2026' })
+  const facts = host.getByRole('group', { name: 'Video information' })
+  for (const [theme, color] of [['dark', 'rgb(255, 255, 255)'], ['light', 'rgb(15, 15, 15)']] as const) {
+    await page.emulateMedia({ colorScheme: theme })
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+    for (const width of [1512, 390]) {
+      await page.setViewportSize({ width, height: 800 })
+      for (const field of ['.views', '.published']) {
+        const text = facts.locator(field)
+        await expect(text).toBeVisible()
+        await expect(text).toHaveCSS('color', color)
+        await expect(text.locator('svg')).toHaveCSS('fill', color)
+      }
+    }
+  }
+})
+
 test('zero, omitted counts and disabled discussion stay distinct', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 })
   const host = await watch(page, {

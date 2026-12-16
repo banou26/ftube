@@ -13,11 +13,13 @@ const style = css`
   align-items: center;
   gap: 0.4rem 1.4rem;
   flex-wrap: wrap;
-  color: var(--text-secondary);
+  color: var(--text-on-media);
   font-size: 1.3rem;
   line-height: 2rem;
   font-variant-numeric: tabular-nums;
   min-width: 0;
+
+  html[data-theme='light'] & { color: var(--text-primary); }
 
   > span {
     display: inline-flex;
