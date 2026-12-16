@@ -78,12 +78,12 @@ const style = css`
 
   .content {
     padding-top: var(--header-height);
-    padding-bottom: var(--phone-bar-height, 0px);
+    padding-bottom: var(--phone-bottom-inset);
   }
 
   @media ${PHONE_VIEWPORT} {
     .page :where(a, button, input, textarea, select, [tabindex]):focus-visible {
-      scroll-margin-bottom: calc(var(--phone-bar-height, 0px) + 2.4rem);
+      scroll-margin-bottom: calc(var(--phone-bottom-inset) + 2.4rem);
     }
   }
 
@@ -396,7 +396,7 @@ const MainApp = () => {
       {showPhoneBar ? <PhoneNavigation path={location} hideShorts={hideShorts} /> : undefined}
       {(overlayOnly || narrow) && drawer ? <Guide variant='drawer' onClose={closeDrawer} focusExplore={drawer === 'explore'} /> : undefined}
       {/* outside the <Switch> on purpose: the one thing that has to survive a route change */}
-      <PersistentPlayer />
+      <PersistentPlayer phone={tiny} />
       {easterEggOverlay.open && location !== '/easter-egg' ? <Suspense fallback={null}><EasterEggOverlay /></Suspense> : undefined}
       <KeyboardNavigationHost location={location} navigate={navigate} pageRef={pageRef} onOpenGuide={onMenu} />
       {mountPartySync ? <Suspense fallback={null}><PartySync /></Suspense> : undefined}

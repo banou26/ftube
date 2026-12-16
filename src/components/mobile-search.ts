@@ -52,12 +52,17 @@ export const focusHeaderSearch = () => {
   return document.activeElement === input
 }
 
+/** Watch uses the phone strip throughout navigation. Shorts retain the vertical dock outside mobile Search. */
 export const shouldCollapseMiniplayer = ({
   docked,
+  phone,
+  isShort,
   viewportWidth,
   mobileSearchOpen: open,
 }: {
   docked: boolean
+  phone: boolean
+  isShort: boolean
   viewportWidth: number
   mobileSearchOpen: boolean
-}) => docked && open && viewportWidth <= MOBILE_SEARCH_MAX_WIDTH
+}) => docked && ((phone && !isShort) || (open && viewportWidth <= MOBILE_SEARCH_MAX_WIDTH))

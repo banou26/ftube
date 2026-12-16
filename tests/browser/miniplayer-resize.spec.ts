@@ -67,9 +67,13 @@ test('resizes the real docked miniplayer across handles, clamps to viewport, per
 
   await expect.poll(async () => Math.round((await boxOf()).width)).toBe(560)
 
-  // Narrow viewport clamps visual width without erasing stored preference; widening restores 560
+  // Desktop height limits and the phone strip both preserve the stored floating player width.
+  await page.setViewportSize({ width: 1000, height: 425 })
+  await expect.poll(async () => Math.round((await boxOf()).width)).toBe(464)
   await page.setViewportSize({ width: 500, height: 700 })
-  await expect.poll(async () => Math.round((await boxOf()).width)).toBe(468)
+  await expect(mini).toHaveAttribute('data-collapsed', 'true')
+  expect(await boxOf()).toMatchObject({ width: 500, height: 56 })
+  await expect(cornerHandle).toHaveCount(0)
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') || '{}').miniplayerWidth)).toBe(560)
   await page.setViewportSize({ width: 1280, height: 800 })
   await expect.poll(async () => Math.round((await boxOf()).width)).toBe(560)

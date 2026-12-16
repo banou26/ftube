@@ -629,7 +629,7 @@ describe('custom appearance settings', () => {
   })
 })
 
-describe('the Theater mode setting', () => {
+describe('Watch layout preferences', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
   })
@@ -649,6 +649,14 @@ describe('the Theater mode setting', () => {
     updateSettings({ theater: 'fullscreen' })
     expect(JSON.parse(written.at(-1)!).theater).toBe('fullscreen')
     expect((await load(JSON.parse(written.at(-1)!))).getSettings().theater).toBe('fullscreen')
+  })
+
+  it('only pins the player after opting in and keeps the choice across control profile changes', async () => {
+    expect((await load()).getSettings().stickyOnScroll).toBe(false)
+    expect((await load({ stickyOnScroll: 'true' })).getSettings().stickyOnScroll).toBe(false)
+    const settings = await load({ stickyOnScroll: true, theater: 'theater' })
+    expect(settings.resetPlayerCustomization()).toMatchObject({ stickyOnScroll: true, theater: 'theater' })
+    expect(settings.updateSettings({ stickyOnScroll: false }).stickyOnScroll).toBe(false)
   })
 })
 

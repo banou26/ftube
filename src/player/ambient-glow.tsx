@@ -53,7 +53,8 @@ const setWatchScrollSuppressed = (next: boolean) => {
 const measureWatchScrollSuppressed = (): boolean => {
   const stage = watchAmbientStage
   if (!stage || !stage.isConnected) return false
-  const target = stage.querySelector<HTMLElement>('[data-player-root]') ?? stage
+  // A sticky frame follows the header. Its original slot still tracks how far the page has scrolled.
+  const target = stage.hasAttribute('data-sticky-player') ? stage : stage.querySelector<HTMLElement>('[data-player-root]') ?? stage
   const rect = target.getBoundingClientRect()
   const header = document.querySelector<HTMLElement>('header')
   const headerBottom = header ? Math.max(0, header.getBoundingClientRect().bottom) : 0

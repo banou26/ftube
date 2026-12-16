@@ -14,6 +14,7 @@ import { useClient, useQuery } from 'urql'
 import { Link, useLocation, useSearch } from 'wouter'
 
 import { Check, Comments as CommentsIcon, Downloads, More, Save, Share as Share2 } from '../components/symbols'
+import { stickyPlayerStyle, useStickyPlayer } from '../player/sticky-player'
 import { WatchSideTabs, useFullscreenChat } from '../components/watch-side-tabs'
 import { WatchLaterButton } from '../components/watch-later'
 import { WatchFacts } from '../components/watch-facts'
@@ -878,6 +879,7 @@ const style = css`
   @media (max-width: 458px) {
     --margin: 1.2rem;
   }
+  ${stickyPlayerStyle}
 `
 
 const RELATED_MORE_QUERY = gql(`
@@ -1353,6 +1355,7 @@ const WatchPage = () => {
   const playingHere = playerSession.videoId === videoId
   const chapter = playingHere ? playerSession.chapter : -1
   const stageRef = useRef<HTMLDivElement>(null)
+  useStickyPlayer(stageRef, playingHere && !unavailable && !oneColumn && !playerSession.inDocumentPip && theater !== 'fullscreen')
   const openList = playingHere ? playerSession.panel : undefined
   const [lastList, setLastList] = useState<typeof openList>()
   useEffect(() => {

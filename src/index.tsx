@@ -112,6 +112,7 @@ const globalStyles = css`
        the root (40 px, 48 px at 620 px wide or less), and in no other mode. The fixed header starts below it, so
        anything placed under the header uses this rather than --header-height. */
     --header-bottom: calc(var(--fkn-inset-top, 0px) + var(--header-height));
+    --phone-bottom-inset: var(--phone-bar-height, 0px);
     --guide-width: 24rem;
     --guide-mini-width: 7.2rem;
 
@@ -129,6 +130,12 @@ const globalStyles = css`
     --ambient-glass-icon-shadow: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
     --ambient-guide-active-bg: rgba(255, 255, 255, 0.14);
     --ambient-guide-active-hover-bg: rgba(255, 255, 255, 0.2);
+  }
+
+  :root:has(aside[data-collapsed='true'][data-miniplayer-aspect]) {
+    --phone-player-height: 5.6rem;
+    --phone-player-bottom: var(--phone-bar-height, var(--phone-keyboard-height, env(safe-area-inset-bottom, 0px)));
+    --phone-bottom-inset: calc(var(--phone-player-bottom) + var(--phone-player-height));
   }
 
   /* The page is #f9f9f9 rather than white so that raised surfaces (menus,

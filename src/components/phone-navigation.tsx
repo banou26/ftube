@@ -130,19 +130,29 @@ export const PhoneNavigation = ({ path, hideShorts }: { path: string, hideShorts
 
   useLayoutEffect(() => {
     const viewport = window.visualViewport
+    const root = document.documentElement.style
     const update = () => {
       const keyboard = viewport && viewport.scale === 1 && window.innerHeight - viewport.height > 100
+        && isTypingElement(document.activeElement)
+      // A software keyboard can cover the fixed dock without resizing the layout viewport.
+      if (keyboard) {
+        const covered = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
+        root.setProperty('--phone-keyboard-height', `${covered}px`)
+      } else root.removeProperty('--phone-keyboard-height')
       setSearchFocused(Boolean(document.activeElement?.matches('header [name="search_query"]')))
-      setObscured(Boolean(getFullscreenElement() || (keyboard && isTypingElement(document.activeElement))))
+      setObscured(Boolean(getFullscreenElement() || keyboard))
     }
     update()
     const unsubscribe = subscribeFullscreen(update)
     viewport?.addEventListener('resize', update)
+    viewport?.addEventListener('scroll', update)
     document.addEventListener('focusin', update)
     document.addEventListener('focusout', update)
     return () => {
       unsubscribe()
       viewport?.removeEventListener('resize', update)
+      viewport?.removeEventListener('scroll', update)
+      root.removeProperty('--phone-keyboard-height')
       document.removeEventListener('focusin', update)
       document.removeEventListener('focusout', update)
     }

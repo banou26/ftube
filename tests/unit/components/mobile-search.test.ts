@@ -46,12 +46,22 @@ describe('mobile search state and miniplayer collapse helper', () => {
     setMobileSearchOpen(false)
   })
 
-  it('collapses an active docked miniplayer only at mobile width while Search is open', () => {
+  it('keeps Watch compact on phones through rotation and Search, without collapsing desktop or claimed playback', () => {
+    const watch = { docked: true, phone: true, isShort: false, viewportWidth: 390, mobileSearchOpen: false }
+    expect(shouldCollapseMiniplayer(watch)).toBe(true)
+    expect(shouldCollapseMiniplayer({ ...watch, mobileSearchOpen: true })).toBe(true)
+    expect(shouldCollapseMiniplayer({ ...watch, viewportWidth: 844 })).toBe(true)
+    expect(shouldCollapseMiniplayer({ ...watch, viewportWidth: 844, phone: false })).toBe(false)
+    expect(shouldCollapseMiniplayer({ ...watch, docked: false })).toBe(false)
+  })
+
+  it('collapses a vertical Shorts dock only at mobile width while Search is open', () => {
+    const short = { docked: true, phone: true, isShort: true, viewportWidth: 390, mobileSearchOpen: true }
     expect(MOBILE_SEARCH_MAX_WIDTH).toBe(656)
-    expect(shouldCollapseMiniplayer({ docked: true, viewportWidth: 390, mobileSearchOpen: true })).toBe(true)
-    expect(shouldCollapseMiniplayer({ docked: true, viewportWidth: 656, mobileSearchOpen: true })).toBe(true)
-    expect(shouldCollapseMiniplayer({ docked: true, viewportWidth: 657, mobileSearchOpen: true })).toBe(false)
-    expect(shouldCollapseMiniplayer({ docked: true, viewportWidth: 390, mobileSearchOpen: false })).toBe(false)
-    expect(shouldCollapseMiniplayer({ docked: false, viewportWidth: 390, mobileSearchOpen: true })).toBe(false)
+    expect(shouldCollapseMiniplayer(short)).toBe(true)
+    expect(shouldCollapseMiniplayer({ ...short, viewportWidth: 656 })).toBe(true)
+    expect(shouldCollapseMiniplayer({ ...short, viewportWidth: 657 })).toBe(false)
+    expect(shouldCollapseMiniplayer({ ...short, mobileSearchOpen: false })).toBe(false)
+    expect(shouldCollapseMiniplayer({ ...short, docked: false })).toBe(false)
   })
 })

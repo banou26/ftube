@@ -39,7 +39,7 @@ import { repeatRestartTarget, repeatStateForStart, shouldPreemptCustomRepeatEnd 
 import { createRestartBudget, isStreamRefusal, resetsEngine } from './restart'
 import { revealCards } from './cards'
 import { registerSeek, clearSeek } from './seek'
-import { clampToWindow, liveResumeTime, seekWindow, timeAtShare } from './seek-window'
+import { clampToWindow, liveBarState, liveResumeTime, seekWindow, timeAtShare } from './seek-window'
 import { closePlayer, setPanel, setPlayerPaused, setPlayerPlayingHeight, setPlayingChapter } from './session'
 import { observeWatchCompletion } from './watch-later'
 import { isEasterEggHeaderActive } from '../easter-egg/header-bridge'
@@ -487,7 +487,7 @@ const classifyEmbedError = (error: unknown, refused: PlaybackRefusal | undefined
 const VideoPlayer = (
   {
     videoId, playerParams, list, title, poster, channelName, channelId, channelAvatar, isLiveHint = false, startAt, clip, clipSuspended = false, onExitClip,
-    defaultLoop = false, docked = false, claimed = true, compact = false,
+    defaultLoop = false, docked = false, claimed = true, compactDock,
     isShort = false, onStepShort, canDocumentPip = false, inDocumentPip = false, onToggleDocumentPip,
     theater = 'default', onTheater, onMiniplayer, upNext, embed,
     chapters, heatmap, segments = [], teasers = [], cardsAvatar, ambientMode, onAmbientMode, annotations = false, onAnnotations, timedComments = false, onTimedComments, commentsHidden = false, onVideoElement, togglePlayRef, toggleCaptionRef, seekByRef,
@@ -508,7 +508,8 @@ const VideoPlayer = (
     defaultLoop?: boolean
     docked?: boolean
     claimed?: boolean
-    compact?: boolean
+    /** Full-width progress belongs to the compact dock, outside the clipped video thumbnail. */
+    compactDock?: HTMLElement | null
     isShort?: boolean
     onStepShort?: (delta: ShortsWheelStep) => void
     canDocumentPip?: boolean
@@ -537,6 +538,7 @@ const VideoPlayer = (
     seekByRef?: { current?: (delta: number) => void }
   },
 ) => {
+  const compact = Boolean(compactDock)
   const isEmbed = Boolean(embed)
   const isChromeless = Boolean(embed?.chromeless)
   const isolateSettings = Boolean(embed?.isolateSettings)
@@ -1948,6 +1950,9 @@ const VideoPlayer = (
     blocked: Boolean(status || refusal),
   })
   const time = state.currentTime
+  const compactBar = compactDock && liveBarState({ ...state, isLive })
+  const progress = compactBar?.pinnedFull ? 100
+    : compactBar && compactBar.duration > 0 ? 100 * compactBar.position / compactBar.duration : undefined
   const undoable = skipped !== undefined && skipped.parts.some(part => segments.includes(part))
     && time > skipped.to - CLOCK_SLACK && time < skipped.to + SPONSOR_NOTICE
   // Undo can overlap a short prompt immediately following an automatic skip.
@@ -2264,6 +2269,14 @@ const VideoPlayer = (
         : undefined}
       {!isChromeless && longPress.boosted ? <SpeedBoostPill /> : undefined}
       {!isChromeless && bezel && !compact ? <Bezel key={bezel.id} cue={bezel} /> : undefined}
+      {compactDock && progress !== undefined && !status && !refusal
+        ? createPortal(
+          <div className='compact-progress' role='progressbar' aria-label='Playback progress' aria-valuenow={Math.round(progress)}>
+            <span style={{ width: `${progress}%` }} />
+          </div>,
+          compactDock,
+        )
+        : undefined}
       {!isChromeless && status
         ? (
           <div className='playback-status'>

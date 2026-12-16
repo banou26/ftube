@@ -93,6 +93,8 @@ export type Settings = PlayerProfileDraft & {
   captionOpacity: number
   captionPosition?: CaptionPosition
   theater: TheaterMode
+  /** Keep the active Watch video above the discussion on two-column pages. */
+  stickyOnScroll: boolean
   ambientMode: boolean
   ambientArea: AmbientArea
   ambientSpread: number
@@ -156,6 +158,7 @@ export const DEFAULT_SETTINGS: Settings = {
   captionEdge: 'None',
   captionOpacity: 1,
   theater: 'default',
+  stickyOnScroll: false,
   ambientMode: true,
   ambientArea: AMBIENT_AREA_DEFAULT,
   ambientSpread: AMBIENT_SPREAD_DEFAULT,
@@ -250,6 +253,7 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
     ])) as CaptionLook,
     captionPosition,
     theater: coerceTheaterMode(stored.theater),
+    stickyOnScroll: stored.stickyOnScroll === true,
     ambientMode: typeof stored.ambientMode === 'boolean' ? stored.ambientMode : DEFAULT_SETTINGS.ambientMode,
     ambientArea: coerceAmbientArea(stored.ambientArea),
     ambientSpread: coerceAmbientSpread(stored.ambientSpread),

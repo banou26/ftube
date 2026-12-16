@@ -132,17 +132,20 @@ test('draws youtube.com\'s box, title and channel, and Expand, Close, Play and t
     muted: (element as HTMLVideoElement).muted,
   }))).toEqual({ volume: 0.5, muted: false })
 
-  await page.setViewportSize({ width: 360, height: 740 })
-  const picture360 = await box(video)
-  await page.mouse.move(picture360.left + 80, picture360.top + 40)
+  // A short desktop viewport still exercises a 328px floating player. Phone widths use the compact strip.
+  await page.setViewportSize({ width: 1000, height: 349 })
+  await expect.poll(async () => (await box(video)).width).toBe(328)
+  const narrowPicture = await box(video)
+  await page.mouse.move(narrowPicture.left + 80, narrowPicture.top + 40)
   await expect.poll(() => opacity(controls)).toBe('1')
-  const clockBox360 = await box(clock)
-  const muteBox360 = await box(mini.getByRole('button', { name: 'Mute', exact: true }))
-  expect(clockBox360.left).toBeGreaterThan(muteBox360.right)
-  expect(muteBox360.right).toBeLessThanOrEqual(picture360.right)
-  expect(muteBox360.bottom).toBeLessThanOrEqual(picture360.bottom)
+  const narrowClock = await box(clock)
+  const narrowMute = await box(mini.getByRole('button', { name: 'Mute', exact: true }))
+  expect(narrowClock.left).toBeGreaterThan(narrowMute.right)
+  expect(narrowMute.right).toBeLessThanOrEqual(narrowPicture.right)
+  expect(narrowMute.bottom).toBeLessThanOrEqual(narrowPicture.bottom)
 
   await page.setViewportSize({ width: 1280, height: 800 })
+  await expect.poll(async () => (await box(video)).width).toBe(400)
   const restoredPicture = await box(video)
   await page.evaluate(() => {
     document.body.style.minHeight = '2000px'

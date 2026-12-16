@@ -381,19 +381,36 @@ const style = css`
   }
 
   &.compact {
-    left: 0.8rem;
-    right: 0.8rem;
-    bottom: calc(0.8rem + var(--phone-bar-height, 0px));
+    left: 0;
+    right: 0;
+    bottom: var(--phone-player-bottom, var(--phone-bar-height, 0px));
     top: auto;
     width: auto;
     max-width: none;
-    height: 5.6rem;
+    height: var(--phone-player-height, 5.6rem);
     display: flex;
     align-items: center;
     gap: 0.8rem;
-    padding: 0.6rem 0.6rem 0.6rem 0.8rem;
-    border-radius: 1.2rem;
+    padding: 0 0.4rem 0 0.8rem;
+    padding-left: max(0.8rem, env(safe-area-inset-left, 0px));
+    padding-right: max(0.4rem, env(safe-area-inset-right, 0px));
+    border-radius: 0;
+    box-shadow: 0 -1px var(--border-subtle);
     overflow: hidden;
+  }
+
+  .compact-progress {
+    position: absolute;
+    inset: auto 0 0;
+    height: 0.3rem;
+    background: var(--border);
+    pointer-events: none;
+  }
+
+  .compact-progress > span {
+    display: block;
+    height: 100%;
+    background: var(--brand-red);
   }
 
   &.compact .dock-slot {
@@ -449,8 +466,8 @@ const style = css`
   &.compact .compact-button {
     display: grid;
     place-items: center;
-    width: 3.6rem;
-    height: 3.6rem;
+    width: 4.4rem;
+    height: 4.4rem;
     padding: 0;
     border: none;
     border-radius: 50%;
@@ -463,6 +480,11 @@ const style = css`
   &.compact .compact-button:hover,
   &.compact .compact-button:focus-visible {
     background: var(--bg-hover);
+  }
+
+  &.compact .compact-button:last-child {
+    width: 4.8rem;
+    height: 4.8rem;
   }
 
   &.compact .compact-button:focus-visible {
@@ -497,7 +519,7 @@ const readViewport = () => (typeof document === 'undefined'
  * Closing is an explicit action. Leaving the watch page is not one, which is
  * the difference between this and the old in-route player.
  */
-const PersistentPlayer = () => {
+const PersistentPlayer = ({ phone }: { phone: boolean }) => {
   const session = usePlayerSession()
   const [location, navigate] = useLocation()
   const easterEggOverlay = useEasterEggOverlay()
@@ -539,7 +561,7 @@ const PersistentPlayer = () => {
   const pipOpeningRef = useRef(false)
   const activePipKindRef = useRef<DocumentPipKind>(isShort ? 'short' : 'video')
   const mobileSearchOpen = useMobileSearchOpen()
-  const compact = !inDocumentPip && shouldCollapseMiniplayer({ docked, viewportWidth: viewport.width, mobileSearchOpen })
+  const compact = !inDocumentPip && shouldCollapseMiniplayer({ docked, phone, isShort, viewportWidth: viewport.width, mobileSearchOpen })
   const togglePlayRef = useRef<(() => void) | undefined>(undefined)
   const toggleCaptionRef = useRef<(() => void) | undefined>(undefined)
   const seekByRef = useRef<((delta: number) => void) | undefined>(undefined)
@@ -1508,7 +1530,13 @@ const PersistentPlayer = () => {
               </div>
               {compact
                 ? (
-                  <div className='compact-actions'>
+                  <div
+                    className='compact-actions'
+                    onPointerDown={(event: PointerEvent) => {
+                      // Blurring Search would dismiss the keyboard and move the button between press and release.
+                      if (document.activeElement?.matches('header input[name="search_query"]')) event.preventDefault()
+                    }}
+                  >
                     <button
                       type='button'
                       className='compact-button'
@@ -1534,7 +1562,7 @@ const PersistentPlayer = () => {
                       title='Close miniplayer'
                       onClick={() => closePlayer()}
                     >
-                      <X size={18} strokeWidth={1.75} />
+                      <X size={22} strokeWidth={1.75} />
                     </button>
                   </div>
                 )
@@ -1654,7 +1682,7 @@ const PersistentPlayer = () => {
                   defaultLoop={isShort ? (!shortsAutoplay || !hasNextShort) : false}
                   docked={docked}
                   claimed={Boolean(session.claimed)}
-                  compact={compact}
+                  compactDock={compact ? asideRef.current : undefined}
                   isShort={isShort}
                   onStepShort={isShort && (docked || inDocumentPip) ? (delta: ShortsWheelStep) => stepShortRef.current(delta) : undefined}
                   canDocumentPip={canDocumentPip}

@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test'
 
 import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
-import { expect, hideFknNotice, test } from './test'
+import { expect, hideFknNotice, startCaptionsOff, test } from './test'
 
 const SHAKA_FULL_MOCK_JS = `
 const installVideoController = (video, options) => {
@@ -159,12 +159,13 @@ const box = (locator: Locator) => locator.evaluate((element) => {
 
 const horizontalOverflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
 
-test('collapses mobile Watch and Shorts miniplayers into a compact strip when Search opens', async ({ page }) => {
+test('keeps Watch in the phone strip through Search and collapses a Short only while searching', async ({ page }) => {
   test.setTimeout(120_000)
   const pageErrors: string[] = []
   page.on('pageerror', error => pageErrors.push(error.message))
 
   await hideFknNotice(page)
+  await startCaptionsOff(page)
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await installMockPlayback(page)
@@ -178,6 +179,11 @@ test('collapses mobile Watch and Shorts miniplayers into a compact strip when Se
   await page.goto('/watch?v=dockvid0001')
   const watchVideo = page.locator('[data-player-root] video')
   await expect(watchVideo).toBeVisible({ timeout: 30_000 })
+  await expect(watchVideo).toHaveJSProperty('duration', 180)
+  const original = (await watchVideo.elementHandle())!
+  await watchVideo.evaluate(el => { (el as HTMLVideoElement).currentTime = 45 })
+  await page.keyboard.press('c')
+  await expect(watchVideo).toHaveAttribute('data-caption-track', 'en-cap')
   const phone = page.getByRole('navigation', { name: 'Phone navigation' })
   await expect(phone).toBeVisible()
   expect((await box(watchVideo)).bottom).toBeLessThanOrEqual((await box(phone)).top)
@@ -186,12 +192,28 @@ test('collapses mobile Watch and Shorts miniplayers into a compact strip when Se
 
   const mini = dock(page)
   await expect(mini).toBeVisible({ timeout: 30_000 })
-  await expect(mini).not.toHaveAttribute('data-collapsed', 'true')
-  const expandedBox = await box(mini)
-  expect(expandedBox.height).toBeGreaterThan(200)
-  expect(expandedBox.bottom).toBeLessThanOrEqual((await box(phone)).top)
+  await expect(mini).toHaveAttribute('data-collapsed', 'true')
+  const strip = await box(mini)
+  expect(strip).toMatchObject({ width: 390, left: 0, height: 56, bottom: (await box(phone)).top })
+  await expect(mini.locator('.dock-title')).toHaveText('First Search Video')
+  const miniVideo = mini.locator('video')
+  await expect(miniVideo).toBeVisible()
+  expect((await box(miniVideo)).width).toBeGreaterThanOrEqual(64)
+  const progress = mini.getByRole('progressbar', { name: 'Playback progress' })
+  await expect(progress).toBeVisible()
+  expect((await box(progress)).width).toBe(strip.width)
+  await expect.poll(async () => Number(await progress.getAttribute('aria-valuenow'))).toBeGreaterThanOrEqual(25)
+  const close = await box(mini.getByRole('button', { name: 'Close miniplayer', exact: true }))
+  expect(close.width).toBeGreaterThanOrEqual(44)
+  expect(close.height).toBeGreaterThanOrEqual(44)
+  expect(strip.right - close.right).toBeLessThanOrEqual(8)
+  expect(await original.evaluate(el => el === document.querySelector('aside[aria-label="Miniplayer"] video'))).toBe(true)
+  await phone.evaluate(nav => { nav.style.paddingBottom = '26px' })
+  await expect.poll(async () => (await box(mini)).bottom).toBe((await box(phone)).top)
+  await expect(page.locator('.content')).toHaveCSS('padding-bottom', `${56 + (await box(phone)).height}px`)
+  await phone.evaluate(nav => { nav.style.paddingBottom = '' })
 
-  // Opening mobile Search collapses the miniplayer into a compact strip clear of the query input.
+  // Search stays clear of the strip and keeps the focused query field.
   await phone.getByRole('button', { name: 'Search FTube' }).click()
   await expect(page.locator('header')).toHaveClass(/search-open/)
   await expect(mini).toHaveAttribute('data-collapsed', 'true')
@@ -206,21 +228,51 @@ test('collapses mobile Watch and Shorts miniplayers into a compact strip when Se
   await expect(searchInput).toBeFocused()
   const inputBox = await box(searchInput)
   expect(inputBox.bottom).toBeLessThan(compactBox.top)
+  await page.evaluate(() => {
+    Object.defineProperty(window.visualViewport!, 'height', { configurable: true, value: innerHeight - 280 })
+    window.visualViewport!.dispatchEvent(new Event('resize'))
+  })
+  await expect(phone).toHaveCount(0)
+  await expect.poll(async () => (await box(mini)).bottom).toBe(844 - 280)
+  await expect(searchInput).toBeFocused()
 
-  // Compact Play / Pause toggles playback state while keeping Search open.
-  const miniVideo = mini.locator('video')
+  // Play and pause keep the keyboard open throughout the tap.
   await expect.poll(() => miniVideo.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
   await mini.getByRole('button', { name: 'Pause', exact: true }).click()
   await expect.poll(() => miniVideo.evaluate(el => (el as HTMLVideoElement).paused)).toBe(true)
+  await expect(searchInput).toBeFocused()
+  await expect(phone).toHaveCount(0)
+  const pausedAt = await miniVideo.evaluate(el => (el as HTMLVideoElement).currentTime)
+  await miniVideo.evaluate(el => { (el as HTMLVideoElement).currentTime = 90 })
+  await expect(progress).toHaveAttribute('aria-valuenow', '50')
+  expect(pausedAt).toBeGreaterThanOrEqual(45)
   await mini.getByRole('button', { name: 'Play', exact: true }).click()
   await expect.poll(() => miniVideo.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
   await expect(page.locator('header')).toHaveClass(/search-open/)
+  await expect(searchInput).toBeFocused()
+  await page.evaluate(() => {
+    Reflect.deleteProperty(window.visualViewport!, 'height')
+    window.visualViewport!.dispatchEvent(new Event('resize'))
+  })
+  await expect(phone).toBeVisible()
+  await expect.poll(async () => (await box(mini)).bottom).toBe((await box(phone)).top)
 
-  // Closing mobile Search restores the full miniplayer.
+  // Closing Search, rotating the phone, and returning to a narrow screen retain the same media.
   await page.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(page.locator('header')).not.toHaveClass(/search-open/)
-  await expect(mini).not.toHaveAttribute('data-collapsed', 'true')
-  expect((await box(mini)).height).toBeGreaterThan(200)
+  await mini.getByRole('button', { name: 'Pause', exact: true }).click()
+  const rotatedAt = await miniVideo.evaluate(el => (el as HTMLVideoElement).currentTime)
+  for (const viewport of [{ width: 740, height: 390 }, { width: 320, height: 640 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport)
+    await expect(mini).toHaveAttribute('data-collapsed', 'true')
+    await expect.poll(async () => (await box(mini)).bottom).toBe((await box(phone)).top)
+    expect((await box(mini)).height).toBe(56)
+    expect((await box(mini.locator('.dock-title'))).width).toBeGreaterThan(40)
+    expect(await horizontalOverflow(page)).toBe(0)
+    await expect(miniVideo).toHaveJSProperty('paused', true)
+    await expect(miniVideo).toHaveJSProperty('currentTime', rotatedAt)
+    await expect(miniVideo).toHaveAttribute('data-caption-track', 'en-cap')
+  }
 
   // Opening Search again, typing a query, and submitting keeps the compact strip usable over /results.
   await page.locator('header button.open-search').click()
@@ -237,6 +289,12 @@ test('collapses mobile Watch and Shorts miniplayers into a compact strip when Se
   await expect(page).toHaveURL(/\/watch\?v=dockvid0001/)
   await expect(page.locator('header')).not.toHaveClass(/search-open/)
   await expect(mini).toHaveAttribute('aria-hidden', 'true')
+  await expect(watchVideo).toHaveCount(1)
+  await expect(watchVideo).toHaveJSProperty('paused', true)
+  await expect(watchVideo).toHaveJSProperty('currentTime', rotatedAt)
+  await expect(watchVideo).toHaveAttribute('data-caption-track', 'en-cap')
+  expect(await original.evaluate(el => el === document.querySelector('[data-watch-player-stage] video'))).toBe(true)
+  await original.dispose()
 
   // Re-dock on Home, open Search, and Close miniplayer stops playback.
   await page.getByRole('link', { name: 'FTube home', exact: true }).click()
@@ -245,6 +303,7 @@ test('collapses mobile Watch and Shorts miniplayers into a compact strip when Se
   await expect(mini).toHaveAttribute('data-collapsed', 'true')
   await mini.getByRole('button', { name: 'Close miniplayer', exact: true }).click()
   await expect(mini).toHaveAttribute('aria-hidden', 'true')
+  await expect(watchVideo).toHaveCount(0)
 
   // A vertical Short miniplayer also collapses on mobile Search and expands back to /shorts/<id>.
   await page.goto('/shorts/shortvid001')
