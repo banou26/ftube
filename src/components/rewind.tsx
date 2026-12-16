@@ -1,10 +1,8 @@
-import type { TargetedEvent } from 'preact'
-
 import type { LibraryKind } from '../feeds/library'
 import type { RewindPage, RewindSource } from '../history/rewind'
 
 import { css } from '@emotion/react'
-import { CalendarDays, Play, Users } from 'lucide-react'
+import { CalendarDays, ChevronDown, Play, Users } from 'lucide-react'
 import { useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 
@@ -15,6 +13,16 @@ import { useSetting } from '../settings'
 import { DataFailure } from './data-failure'
 import { LibraryTypeFilter } from './library-filters'
 import { pillStyle } from './ui/choice-styles'
+import { Menu, MenuItem } from './ui/menu'
+
+const years = css`
+  min-width: 11rem;
+  height: min(21.6rem, 36dvh);
+  overscroll-behavior: contain;
+  font-variant-numeric: tabular-nums;
+
+  [aria-checked=true] { font-weight: 700; }
+`
 
 const style = css`
   display: grid;
@@ -32,21 +40,26 @@ const style = css`
     font-size: 1.4rem;
   }
 
-  select {
-    padding-inline: 0.8rem;
+  .year { justify-content: center; }
+  .year button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.8rem;
+    min-height: 4rem;
+    padding: 0 1.4rem;
     border: 0;
-    border-radius: 0.8rem;
-    background: transparent;
+    border-radius: 2.4rem;
+    background: #20111b0d;
     color: inherit;
-    color-scheme: light;
     font: inherit;
-    font-size: 3.8rem;
+    font-size: 1.8rem;
+    font-variant-numeric: tabular-nums;
     font-weight: 700;
     cursor: pointer;
   }
 
-  select:focus-visible { outline: 2px solid #8a123e; }
-  select option { font-size: 1.6rem; }
+  .year button:hover, .year button[aria-expanded=true] { background: #20111b1a; }
+  .year button:focus-visible { outline: 2px solid #8a123e; }
   h3 { margin: 2.4rem 0 1.2rem; font-size: 2.2rem; }
   .empty { margin: 2.4rem 0 0; line-height: 1.5; }
 
@@ -138,14 +151,17 @@ const RewindCard = (
   return (
     <>
       <div className='report'>
-        <select
-          aria-label='Rewind year'
-          value={year}
-          onChange={(event: TargetedEvent<HTMLSelectElement>) => setYear(Number(event.currentTarget.value))}
-        >
-          {Array.from({ length: now.getFullYear() - 2004 }, (_, index) => now.getFullYear() - index)
-            .map(value => <option key={value} value={value}>{value}</option>)}
-        </select>
+        <Menu class='year' label='Rewind year' panelCss={years} trigger={
+          <button type='button' aria-label={`Rewind year, ${year}`}>{year}<ChevronDown size={18} aria-hidden='true' /></button>
+        }>
+          {Array.from({ length: now.getFullYear() - 2004 }, (_, index) => {
+            const value = now.getFullYear() - index
+            return (
+              <MenuItem key={value} role='menuitemradio' label={String(value)} checked={value === year}
+                initialFocus={value === year} onSelect={() => setYear(value)} />
+            )
+          })}
+        </Menu>
         <div aria-live='polite' aria-atomic='true'>
           {summary.top.length > 0 && (
             <>
