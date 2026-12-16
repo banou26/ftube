@@ -34,10 +34,13 @@ export const startLocalEngine = async () => {
       },
       shorts: async (seed?: string, _cursor?: string, sequence?: string) => {
         calls.push(`viewer:${seed ?? ''}:${sequence ?? ''}`)
+        // A sequence may omit the title even when /next carries it for the active slide.
+        if (seed === 'untitled001') return { items: [{ id: seed }] }
         return { items: [{ id: seed || 'random00001', title: 'Chosen clip' }] }
       },
       watch: async (id: string) => {
         calls.push('watch:' + id)
+        if (id === 'untitled001') await new Promise(resolve => document.addEventListener('show-title', resolve, { once: true }))
         return { id, title: 'Chosen clip', channel, descriptionRuns: [], chapters: [], heatmap: [], cardTeasers: [], hashtags: [] }
       },
       prefetchPlayback: async (id: string) => { calls.push('prefetch:' + id) },

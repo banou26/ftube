@@ -95,3 +95,20 @@ test('a direct clip bypasses the browser and makes no grid request', async ({ pa
   await expect.poll(() => calls(page)).toContain('viewer:direct00001:')
   expect((await calls(page)).some(call => call.includes(':SHORTS:') || call.startsWith('home:'))).toBe(false)
 })
+
+test('an open share dialog picks up the active Short’s title even when its sequence lacks one', async ({ page }) => {
+  await open(page, '/shorts/untitled001')
+  await expect.poll(() => calls(page)).toContain('watch:untitled001')
+  const current = page.locator('[data-short-id="untitled001"]')
+  await current.getByRole('button', { name: 'Share', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Share', exact: true })
+  const target = dialog.getByRole('link', { name: 'X', exact: true })
+  const link = 'https://youtube.fkn.app/shorts/untitled001'
+  await expect(dialog.getByRole('textbox', { name: 'Share link' })).toHaveValue(link)
+  await expect(target).toHaveAttribute('href', `https://twitter.com/intent/tweet?url=${encodeURIComponent(link)}`)
+  await page.evaluate(() => document.dispatchEvent(new Event('show-title')))
+  await expect(current.locator('.short-title')).toHaveText('Chosen clip')
+  await expect(target).toHaveAttribute('href', `https://twitter.com/intent/tweet?url=${encodeURIComponent(link)}&text=Chosen%20clip`)
+  await expect(dialog.getByRole('link', { name: 'Pinterest' }))
+    .toHaveAttribute('href', `https://pinterest.com/pin/create/button/?url=${encodeURIComponent(link)}&description=Chosen%20clip&is_video=true`)
+})

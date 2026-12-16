@@ -619,7 +619,6 @@ const Slide = (
     onNotInterested,
     onDontRecommend,
     onMenuOpenChange,
-    onTitle,
     onActiveMeta,
     onPlaybackChange,
     onRefused,
@@ -650,7 +649,6 @@ const Slide = (
     onNotInterested: () => void
     onDontRecommend: (channelId?: string, channelName?: string) => void
     onMenuOpenChange?: (open: boolean) => void
-    onTitle?: (title?: string) => void
     onActiveMeta?: (meta: ActiveShortMeta) => void
     onPlaybackChange?: (snapshot: ShortsPlaybackSnapshot) => void
     onRefused?: () => void
@@ -692,9 +690,8 @@ const Slide = (
 
   useEffect(() => {
     if (!active) return
-    onTitle?.(title)
     onActiveMeta?.({ id, title, channelName, poster: poster ?? undefined, video: ambientVideo })
-  }, [active, id, title, channelName, poster, ambientVideo, onTitle, onActiveMeta])
+  }, [active, id, title, channelName, poster, ambientVideo, onActiveMeta])
 
   const menuActions = useMemo<ShortsMenuActions>(() => ({
     onDescription,
@@ -947,7 +944,7 @@ export const ShortsPage = () => {
   const [showComments, setShowComments] = useState(false)
   const narrowViewport = useMediaQuery('(max-width: 900px)')
   const closeComments = useCallback(() => setShowComments(false), [])
-  const [activeTitle, setActiveTitle] = useState<string | undefined>(undefined)
+  const [activeTitle, setActiveTitle] = useState<Pick<ActiveShortMeta, 'id' | 'title'>>()
   const [sharing, setSharing] = useState<string | undefined>(undefined)
   const [saving, setSaving] = useState<string | undefined>(undefined)
   const [descriptionFor, setDescriptionFor] = useState<string | undefined>(undefined)
@@ -1046,7 +1043,11 @@ export const ShortsPage = () => {
     })
   }, [hideSlide, restoreSlide])
 
-  useDocumentTitle((active ? activeTitle : undefined) || 'Shorts')
+  // A direct link can open Share before the reel has a title. Use the same metadata as the visible slide,
+  // scoped by ID so a delayed response or a fast swipe cannot lend the next Short its previous title.
+  const titleFor = (id: string) =>
+    (activeTitle?.id === id && activeTitle.title) || items.find(item => item.id === id)?.title || undefined
+  useDocumentTitle((active && titleFor(active.id)) || 'Shorts')
 
   const activePlaybackRef = useRef<{
     id: string
@@ -1072,6 +1073,8 @@ export const ShortsPage = () => {
   }, [activeId, active?.title, active?.poster])
 
   const onActiveMeta = useCallback((meta: ActiveShortMeta) => {
+    setActiveTitle(before => before?.id === meta.id && before.title === meta.title
+      ? before : { id: meta.id, title: meta.title })
     const prev = activePlaybackRef.current
     activePlaybackRef.current = {
       id: meta.id,
@@ -1511,7 +1514,6 @@ export const ShortsPage = () => {
               onDontRecommend={(channelId?: string, channelName?: string) =>
                 handleDontRecommend(short.id, channelId, channelName)}
               onMenuOpenChange={onMenuOpenChange}
-              onTitle={setActiveTitle}
               onActiveMeta={onActiveMeta}
               onPlaybackChange={onPlaybackSnapshot}
               onRefused={short.id === seed ? undefined : () => setRefused(previous => new Set(previous).add(short.id))}
@@ -1526,7 +1528,7 @@ export const ShortsPage = () => {
           </section>
         )
       })}
-      {sharing ? <ShareDialog videoId={sharing} title={items.find(short => short.id === sharing)?.title ?? undefined} short onClose={() => setSharing(undefined)} /> : undefined}
+      {sharing ? <ShareDialog videoId={sharing} title={titleFor(sharing)} short onClose={() => setSharing(undefined)} /> : undefined}
       {saving ? <SaveDialog videoId={saving} onClose={() => setSaving(undefined)} /> : undefined}
       {active === undefined && fetching ? <p className='notice'>Loading more…</p> : undefined}
       <div className='pager'>
