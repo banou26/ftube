@@ -1004,28 +1004,26 @@ const getVisibleFocusable = (container: HTMLElement): HTMLElement[] =>
   )
 
 const markBackgroundInert = (drawerRoot: HTMLElement): (() => void) => {
-  const saved: { el: HTMLElement, inert: boolean, ariaHidden: string | null }[] = []
+  const saved: { el: HTMLElement, inert: boolean, addedHidden: boolean }[] = []
   let current: HTMLElement | null = drawerRoot
   while (current && current !== document.body) {
     const parent: HTMLElement | null = current.parentElement
     if (!parent) break
     for (const sibling of parent.children) {
       if (sibling === current || !(sibling instanceof HTMLElement)) continue
-      saved.push({
-        el: sibling,
-        inert: sibling.inert,
-        ariaHidden: sibling.getAttribute('aria-hidden'),
-      })
+      // The player can change its own aria-hidden while a drawer link navigates.
+      // Inert blocks interaction without overwriting that live state.
+      const addedHidden = !sibling.hasAttribute('aria-hidden')
+      saved.push({ el: sibling, inert: sibling.inert, addedHidden })
       sibling.inert = true
-      sibling.setAttribute('aria-hidden', 'true')
+      if (addedHidden) sibling.setAttribute('aria-hidden', 'true')
     }
     current = parent
   }
   return () => {
     for (const entry of saved) {
       entry.el.inert = entry.inert
-      if (entry.ariaHidden === null) entry.el.removeAttribute('aria-hidden')
-      else entry.el.setAttribute('aria-hidden', entry.ariaHidden)
+      if (entry.addedHidden) entry.el.removeAttribute('aria-hidden')
     }
   }
 }
