@@ -67,6 +67,29 @@ test('Watch recommendations play the Home preview, keep the main video playing a
   expect(await page.evaluate(() => history.state?.playerParams)).toBe('params-prevvid0002')
 })
 
+test('a stream failing after the first frame restores the recommendation and releases preview audio', async ({ page }) => {
+  const { primary, first } = await openWatch(page)
+  await first.locator('a.thumb').hover()
+  const preview = first.locator('[data-painted]')
+  await preview.getByRole('button', { name: 'Unmute preview' }).click()
+  await expect(primary).toHaveJSProperty('paused', true)
+  await preview.getByRole('slider', { name: 'Seek preview' }).click()
+  await preview.locator('video').evaluate(el => {
+    el.dispatchEvent(new Event('mock-preview-failure'))
+    el.dispatchEvent(new Event('playing'))
+  })
+  await expect(preview).toHaveCount(0)
+  await expect(first.locator('img.moving')).toBeVisible()
+  await expect(primary).toHaveJSProperty('paused', false)
+  await expect(first.locator('a.thumb')).toHaveAttribute('href', '/watch?v=prevvid0002')
+  await page.mouse.move(2, 2)
+  await expect(first.locator('img.moving, video')).toHaveCount(0)
+  await first.locator('a.thumb').hover()
+  await expect(preview).toBeVisible()
+  await expect(preview.locator('video')).toHaveJSProperty('muted', true)
+  await expect(primary).toHaveJSProperty('paused', false)
+})
+
 test('the hover setting, scheduled videos and explicit keyboard previews also apply to Watch', async ({ page }) => {
   const { primary, first, upcoming } = await openWatch(page, false)
   await first.locator('a.thumb').hover()

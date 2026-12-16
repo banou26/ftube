@@ -87,6 +87,9 @@ const installVideoController = (video, options) => {
   }
   video.__mockInstalled = true
   video.__mockController = controller
+  if (options.preview) {
+    video.addEventListener('mock-preview-failure', () => options.onError(new Error('Preview unavailable')), { signal: options.signal })
+  }
   queueMicrotask(() => {
     if (options.signal?.aborted) return
     video.dispatchEvent(new Event('loadedmetadata'))

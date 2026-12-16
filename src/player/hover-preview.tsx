@@ -569,7 +569,6 @@ export const HoverPreview = (
     tokenRef.current = token
     const abort = new AbortController()
     let isPainted = false
-    let failed = false
     const forceMute = () => {
       video.muted = true
       preferMuted = true
@@ -586,8 +585,13 @@ export const HoverPreview = (
       }
     }
     const notifyFailed = () => {
-      if (failed || isPainted || abort.signal.aborted || token !== activeToken) return
-      failed = true
+      if (abort.signal.aborted || token !== activeToken) return
+      // A later segment can fail after the first frame, especially on seek.
+      // Retire this player so it cannot paint over the fallback or take audio back.
+      abort.abort()
+      if (!video.muted) forceMute()
+      setPainted(false)
+      setReady(false)
       releasePreviewAudio(token)
       onFailRef.current?.()
     }
@@ -661,7 +665,7 @@ export const HoverPreview = (
     video.addEventListener('progress', onTime)
 
     const syncPainted = () => {
-      if (isPainted || video.readyState < 2) return
+      if (abort.signal.aborted || isPainted || video.readyState < 2) return
       isPainted = true
       setPainted(true)
     }
