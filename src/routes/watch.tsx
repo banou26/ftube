@@ -1,3 +1,4 @@
+import type { WatchTab } from '../components/watch-side-tabs'
 import type { WatchActionId } from '../components/watch-actions-layout'
 import type { PlaylistPanelData } from '../components/playlist-panel'
 import type { LiveChatEmoji, RelatedVideosQuery } from '../generated/graphql'
@@ -8,11 +9,12 @@ import type { VideoCardData } from '../components/video-card'
 import { css } from '@emotion/react'
 import { Flag, FolderPlus, Sparkles } from 'lucide-react'
 import { createPortal, lazy, Suspense } from 'preact/compat'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useClient, useQuery } from 'urql'
 import { Link, useLocation, useSearch } from 'wouter'
 
 import { Check, Comments as CommentsIcon, Downloads, More, Save, Share as Share2 } from '../components/symbols'
+import { WatchSideTabs, useFullscreenChat } from '../components/watch-side-tabs'
 import { WatchLaterButton } from '../components/watch-later'
 import { WatchFacts } from '../components/watch-facts'
 import { Dialog } from '../components/ui/dialog'
@@ -188,6 +190,12 @@ const style = css`
     min-width: 0;
     /* youtube.com's 62.5% of the row at every width: 200 of 320, 220 of 352, 330 of 528 */
     --compact-thumb-width: 62.5%;
+  }
+
+  .watch-side-content:not([hidden]) { display: contents; }
+  .watch-side-content[hidden] { display: none; }
+  .secondary .watch-side-content > .live-chat-slot > :is(.live-chat, .chat-replay) {
+    max-height: calc(100dvh - var(--header-bottom) - 7.6rem);
   }
 
   .related-chips {
@@ -1282,7 +1290,11 @@ const WatchPage = () => {
       )
     }
 
-    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : undefined
+    let pending = 0
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => {
+      cancelAnimationFrame(pending)
+      pending = requestAnimationFrame(measure)
+    }) : undefined
     observer?.observe(ownerRow)
     if (ownerInfoRef.current) observer?.observe(ownerInfoRef.current)
     if (likeWrapRef.current) observer?.observe(likeWrapRef.current)
@@ -1292,6 +1304,7 @@ const WatchPage = () => {
     measure()
     return () => {
       observer?.disconnect()
+      cancelAnimationFrame(pending)
       window.removeEventListener('resize', measure)
     }
   }, [watch?.id, enabledActions, channel?.isSubscribed, watch?.likeCountText, canDiscuss, oneColumn])
@@ -1307,6 +1320,9 @@ const WatchPage = () => {
   // held as the video it was opened on, so the next video starts with the panel closed
   const [replayFor, setReplayFor] = useState<string | undefined>(undefined)
   const replayOpen = watch?.hasChatReplay === true && replayFor === videoId
+  const fullChat = useFullscreenChat(videoId)
+  const [sideChoice, setSideChoice] = useState<WatchTab>()
+  const sideId = useId()
   const [replaySlot, setReplaySlot] = useState<HTMLDivElement | null>(null)
   const [chatSlot, setChatSlot] = useState<HTMLDivElement | null>(null)
   const keepConnectedSlot = (el: HTMLDivElement | null) => (current: HTMLDivElement | null) =>
@@ -1317,13 +1333,13 @@ const WatchPage = () => {
     : undefined
   const overScreen = useOverScreenSettings()
   const chatHidden = chatHiddenFor === videoId
-  const keepChatMounted = !chatHidden || overScreen.enabled
+  const keepChatMounted = !chatHidden || overScreen.enabled || !!fullChat
   const theaterChatDocked = inTheater && !oneColumn && ((watch?.isLive === true && !chatHidden) || replayOpen)
   const bindChatSlot = useCallback((el: HTMLDivElement | null) => setChatSlot(keepConnectedSlot(el)), [])
   const liveChatSlot = watch?.isLive
     ? keepChatMounted
       ? <div className='live-chat-slot' ref={bindChatSlot} />
-      : <LiveChatTeaser onShow={() => setChatHiddenFor(undefined)} />
+      : <LiveChatTeaser onShow={() => selectSide('chat')} />
     : undefined
 
   const transcript = watch?.transcriptPanel ?? undefined
@@ -1332,13 +1348,33 @@ const WatchPage = () => {
     transcriptPanel: transcript,
     disabled: watch?.isLive === true,
   })
+  const conversation = watch?.isLive ? 'live' : watch?.hasChatReplay ? 'replay' : undefined
+  const useTabs = !oneColumn && !inTheater && Boolean(conversation || transcript)
   const playingHere = playerSession.videoId === videoId
   const chapter = playingHere ? playerSession.chapter : -1
   const stageRef = useRef<HTMLDivElement>(null)
+  const openList = playingHere ? playerSession.panel : undefined
+  const [lastList, setLastList] = useState<typeof openList>()
+  useEffect(() => {
+    if (openList) setLastList(openList)
+  }, [openList])
+  const currentTab: WatchTab = openList ? 'transcript'
+    : (watch?.isLive && !chatHidden || replayOpen) && sideChoice !== 'suggestions' ? 'chat'
+      : 'suggestions'
+
+  const selectSide = (tab: WatchTab) => {
+    setPanel(tab === 'transcript' ? openList ?? 'transcript' : undefined)
+    if (tab === 'transcript') return
+    setSideChoice(tab)
+    if (tab === 'chat') {
+      if (watch?.isLive) setChatHiddenFor(undefined)
+      else setReplayFor(videoId)
+    }
+  }
   const videoPanel = playingHere
     ? watchPanel({
       videoId,
-      open: playerSession.panel,
+      open: openList ?? (useTabs ? lastList : undefined),
       chapters,
       chapter,
       transcript,
@@ -1619,97 +1655,116 @@ const WatchPage = () => {
                 />
               )
               : undefined}
-            {watch?.hasChatReplay ? <ChatReplayTeaser open={replayOpen} onOpen={() => setReplayFor(videoId)} /> : undefined}
+            {watch?.hasChatReplay ? <ChatReplayTeaser open={replayOpen} onOpen={() => selectSide('chat')} /> : undefined}
           </div>
         </div>
-        {watchFetching || playlist || queue.items.length > 0 || (watch?.isLive && !oneColumn && !theaterChatDocked) || (replayOpen && !theaterChatDocked) || (related && related.length > 0) || relatedChips.length > 0 || chipLoading || Boolean(chipError) || (!oneColumn && videoPanel)
+        {useTabs || watchFetching || playlist || queue.items.length > 0 || (watch?.isLive && !oneColumn && !theaterChatDocked) || (replayOpen && !theaterChatDocked) || (related && related.length > 0) || relatedChips.length > 0 || chipLoading || Boolean(chipError) || (!oneColumn && videoPanel)
           ? (
             <aside className='secondary'>
-              {oneColumn || theaterChatDocked ? undefined : replaySlotNode}
-              {oneColumn || theaterChatDocked ? undefined : liveChatSlot}
-              {oneColumn ? undefined : videoPanel}
-              {playlist ? <PlaylistPanel playlist={playlist} /> : queue.items.length > 0 ? <QueuePanel /> : undefined}
-              {relatedChips.length > 0
-                ? (
-                  <div className='related-chips' role='region' aria-label='Related video filters'>
-                    <Rail label='filters' count={relatedChips.length} variant='edge' resetKey={videoId}>
-                      {relatedChips.map(chip => {
-                        const active = chip.id === activeChipId
-                        return (
-                          <button
-                            key={`${chip.id}:${chip.label}`}
-                            type='button'
-                            className={active ? 'related-chip active' : 'related-chip'}
-                            aria-pressed={active}
-                            onClick={() => void selectChip(chip.id)}
-                          >
-                            {chip.label}
-                          </button>
-                        )
-                      })}
-                    </Rail>
-                  </div>
-                )
-                : undefined}
-              {chipError
-                ? (
-                  <p className='related-notice'>
-                    <span>{chipError}</span>
-                    <button type='button' className='related-retry' onClick={() => void selectChip(activeChipId)}>
-                      Retry
-                    </button>
-                  </p>
-                )
-                : !chipLoading && activeChipId !== '' && related?.length === 0
-                ? <p className='related-notice'>No videos under this filter.</p>
-                : oneColumn
-                ? (
-                  <div className='related-grid'>
-                    {related
-                      ? related.map(item => (
-                        <VideoCard
-                          key={item.id}
-                          video={item.isShort ? { ...item, isShort: undefined } : item}
-                          variant='shelf'
-                          recommendable
+              {useTabs && (
+                <WatchSideTabs
+                  panel={sideId}
+                  active={currentTab}
+                  transcript={Boolean(transcript)}
+                  chapters={openList === 'chapters'}
+                  conversation={conversation}
+                  onChange={selectSide}
+                />
+              )}
+              <div className='watch-side-content' id={useTabs ? sideId : undefined} role={useTabs ? 'tabpanel' : undefined}
+                aria-labelledby={useTabs ? `${sideId}-${currentTab}` : undefined}>
+                <div className='watch-side-content' hidden={useTabs && currentTab !== 'chat' && !chatHidden}>
+                  {oneColumn || theaterChatDocked ? undefined : replaySlotNode}
+                  {oneColumn || theaterChatDocked ? undefined : liveChatSlot}
+                </div>
+                <div className='watch-side-content' hidden={useTabs && currentTab !== 'transcript'}>
+                  {oneColumn ? undefined : videoPanel}
+                </div>
+                <div className='watch-side-content' hidden={useTabs && currentTab !== 'suggestions'}>
+                  {playlist ? <PlaylistPanel playlist={playlist} /> : queue.items.length > 0 ? <QueuePanel /> : undefined}
+                  {relatedChips.length > 0
+                    ? (
+                      <div className='related-chips' role='region' aria-label='Related video filters'>
+                        <Rail label='filters' count={relatedChips.length} variant='edge' resetKey={videoId}>
+                          {relatedChips.map(chip => {
+                            const active = chip.id === activeChipId
+                            return (
+                              <button
+                                key={`${chip.id}:${chip.label}`}
+                                type='button'
+                                className={active ? 'related-chip active' : 'related-chip'}
+                                aria-pressed={active}
+                                onClick={() => void selectChip(chip.id)}
+                              >
+                                {chip.label}
+                              </button>
+                            )
+                          })}
+                        </Rail>
+                      </div>
+                    )
+                    : undefined}
+                  {chipError
+                    ? (
+                      <p className='related-notice'>
+                        <span>{chipError}</span>
+                        <button type='button' className='related-retry' onClick={() => void selectChip(activeChipId)}>
+                          Retry
+                        </button>
+                      </p>
+                    )
+                    : !chipLoading && activeChipId !== '' && related?.length === 0
+                    ? <p className='related-notice'>No videos under this filter.</p>
+                    : oneColumn
+                    ? (
+                      <div className='related-grid'>
+                        {related
+                          ? related.map(item => (
+                            <VideoCard
+                              key={item.id}
+                              video={item.isShort ? { ...item, isShort: undefined } : item}
+                              variant='shelf'
+                              recommendable
+                            />
+                          ))
+                          : RELATED_SKELETON_KEYS.map(key => <VideoCardSkeleton key={key} />)}
+                      </div>
+                    )
+                    : related
+                    ? related.map(item => <VideoCardCompact key={item.id} video={item} recommendable />)
+                    : RELATED_SKELETON_KEYS.map(key => <VideoCardCompactSkeleton key={key} />)}
+                  {relatedCursor && !chipError
+                    ? oneColumn
+                      ? (
+                        <button
+                          type='button'
+                          className='show-more-related'
+                          disabled={moreLoading || chipLoading}
+                          onClick={() => void loadMoreRelated()}
+                        >
+                          {moreLoading ? 'Loading…' : moreFailedCursor === relatedCursor ? 'Retry' : 'Show more'}
+                        </button>
+                      )
+                      : moreFailedCursor === relatedCursor
+                      ? (
+                        <button
+                          type='button'
+                          className='show-more-related'
+                          disabled={moreLoading || chipLoading}
+                          onClick={() => void loadMoreRelated()}
+                        >
+                          Retry
+                        </button>
+                      )
+                      : (
+                        <FeedSentinel
+                          onVisible={() => void loadMoreRelated()}
+                          disabled={moreLoading || chipLoading}
                         />
-                      ))
-                      : RELATED_SKELETON_KEYS.map(key => <VideoCardSkeleton key={key} />)}
-                  </div>
-                )
-                : related
-                ? related.map(item => <VideoCardCompact key={item.id} video={item} recommendable />)
-                : RELATED_SKELETON_KEYS.map(key => <VideoCardCompactSkeleton key={key} />)}
-              {relatedCursor && !chipError
-                ? oneColumn
-                  ? (
-                    <button
-                      type='button'
-                      className='show-more-related'
-                      disabled={moreLoading || chipLoading}
-                      onClick={() => void loadMoreRelated()}
-                    >
-                      {moreLoading ? 'Loading…' : moreFailedCursor === relatedCursor ? 'Retry' : 'Show more'}
-                    </button>
-                  )
-                  : moreFailedCursor === relatedCursor
-                  ? (
-                    <button
-                      type='button'
-                      className='show-more-related'
-                      disabled={moreLoading || chipLoading}
-                      onClick={() => void loadMoreRelated()}
-                    >
-                      Retry
-                    </button>
-                  )
-                  : (
-                    <FeedSentinel
-                      onVisible={() => void loadMoreRelated()}
-                      disabled={moreLoading || chipLoading}
-                    />
-                  )
-                : undefined}
+                      )
+                    : undefined}
+                </div>
+              </div>
             </aside>
           )
           : undefined}
@@ -1731,13 +1786,13 @@ const WatchPage = () => {
       {theaterChatDocked
         ? <aside className='theater-chat-rail' aria-label='Live chat rail'>{replaySlotNode ?? liveChatSlot}</aside>
         : undefined}
-      {replayOpen
+      {replayOpen || (conversation === 'replay' && fullChat)
         ? (
           <ChatReplay
             key={`replay:${videoId}`}
             videoId={videoId}
-            onClose={() => setReplayFor(undefined)}
-            panelContainer={replaySlot}
+            onClose={fullChat?.close ?? (() => setReplayFor(undefined))}
+            panelContainer={fullChat?.node ?? replaySlot}
           />
         )
         : undefined}
@@ -1748,11 +1803,11 @@ const WatchPage = () => {
             videoId={videoId}
             subscribed={channel?.isSubscribed ?? undefined}
             broadcaster={broadcaster}
-            hidden={chatHidden}
+            hidden={chatHidden && !fullChat}
             paused={playingHere && playerSession.paused}
-            panelContainer={chatSlot}
-            onHide={() => setChatHiddenFor(videoId)}
-            onShow={() => setChatHiddenFor(undefined)}
+            panelContainer={fullChat?.node ?? chatSlot}
+            onHide={fullChat?.close ?? (() => setChatHiddenFor(videoId))}
+            onShow={() => selectSide('chat')}
             onCustomEmojis={handleChatEmojis}
           />
         )

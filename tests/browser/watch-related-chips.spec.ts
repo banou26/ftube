@@ -77,15 +77,15 @@ test('paginates filtered and restored related lists via Show more in single-colu
   await musicChip.click()
   await expect(musicChip).toHaveAttribute('aria-pressed', 'true')
   await expect(host.getByText('Music Filtered Video 1')).toBeVisible()
-  await expect(host.getByRole('button', { name: 'Show more' })).toBeVisible()
-  await host.getByRole('button', { name: 'Show more' }).click()
+  await expect(host.locator('aside.secondary').getByRole('button', { name: 'Show more', exact: true })).toBeVisible()
+  await host.locator('aside.secondary').getByRole('button', { name: 'Show more', exact: true }).click()
   await expect(host.getByText('Music Page 2 Video')).toBeVisible()
 
   await allChip.click()
   await expect(allChip).toHaveAttribute('aria-pressed', 'true')
   await expect(host.getByText('All Related Video 1')).toBeVisible()
   await expect(host.getByText('Music Filtered Video 1')).toHaveCount(0)
-  await host.getByRole('button', { name: 'Show more' }).click()
+  await host.locator('aside.secondary').getByRole('button', { name: 'Show more', exact: true }).click()
   await expect(host.getByText('All Related Page 2')).toBeVisible()
 })
 

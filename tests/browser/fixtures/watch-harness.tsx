@@ -16,6 +16,7 @@ import FeedHypePage from '../../../src/routes/feed-hype'
 import WatchPage from '../../../src/routes/watch'
 import { updateSettings } from '../../../src/settings'
 import { resolvers } from '../../../src/worker/resolvers'
+import { WatchPanelFrame } from './watch-panel-frame'
 import typeDefs from '../../../src/worker/schema.gql?raw'
 
 type WatchHarnessLiveChatPage = {
@@ -51,6 +52,8 @@ export type WatchHarnessOptions = {
   shortViewCountText?: string | null
   relativeDateText?: string | null
   channelLinks?: boolean
+  transcript?: boolean
+  frame?: boolean
   signedIn?: boolean
   subscribed?: boolean
   notificationLevel?: NotificationLevel
@@ -131,7 +134,7 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
   let level: NotificationLevel = options.notificationLevel ?? 'PERSONALIZED'
   setPlayerTheater(updateSettings({ theater: coerceTheaterMode(options.theater) }).theater)
   setPlayerPaused(false)
-  if (options.hasChatReplay) registerSeek(videoId, () => {}, () => 1)
+  if (options.hasChatReplay || options.transcript) registerSeek(videoId, seconds => { host.dataset.seek = String(seconds) }, () => 1)
 
   const app = document.getElementById('app')
   if (app) app.hidden = true
@@ -199,6 +202,7 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
       title: options.title ?? `Harness Video ${id}`,
       isLive: options.isLive ?? false,
       hasChatReplay: options.hasChatReplay ?? false,
+      transcriptPanel: options.transcript ? { panelId: 'transcript', params: 'text' } : undefined,
       commentsHidden: options.comments === undefined,
       commentCountText: options.comments,
       channelCard: options.channelLinks ? {
@@ -342,6 +346,13 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
       }
       return { items: [], playlists: [] }
     },
+    transcript: async () => {
+      host.dataset.reads = String(Number(host.dataset.reads ?? '0') + 1)
+      return { sections: [{ lines: [
+        { startSeconds: 0, timestamp: '0:00', text: 'Opening words' },
+        { startSeconds: 62, timestamp: '1:02', text: 'Start of the demonstration' },
+      ] }] }
+    },
     comments: async () => {
       host.dataset.discussion = 'requested'
       return {
@@ -389,6 +400,7 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
   render(
     <Router hook={hook} searchHook={searchHook}>
       <Provider value={client}>
+        {options.frame && <WatchPanelFrame videoId={videoId} conversation={options.isLive ? 'live' : options.hasChatReplay ? 'replay' : undefined} />}
         <Switch>
           <Route path='/feed/hype' component={FeedHypePage} />
           <Route>{() => <WatchPage />}</Route>

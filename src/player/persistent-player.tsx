@@ -1623,6 +1623,8 @@ const PersistentPlayer = () => {
                   title: activeTitle,
                   likeStatus: watch?.likeStatus,
                   likeCountText: watch?.likeCountText,
+                  channelId: watch?.channel?.id,
+                  conversation: watch?.isLive ? 'live' : watch?.hasChatReplay ? 'replay' : undefined,
                   commentsHidden: watch?.commentsHidden === true,
                   commentCountText: watch?.commentCountText,
                   videos: suggestions,

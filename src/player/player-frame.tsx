@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact'
 
 import type { LikeStatus, TranscriptPanel as TranscriptArgs, WatchMetaQuery } from '../generated/graphql'
 import type { PlayerChapter } from './chapters'
+import type { Conversation } from '../components/watch-side-tabs'
 import type { VideoPanel } from './session'
 import type { UpNext } from './up-next'
 import type { Description } from './watch-query'
@@ -25,6 +26,8 @@ export type FrameDetails = {
   likeStatus?: LikeStatus | null
   /** The like count as YouTube writes it, which the Shorts miniplayer's Like shows. */
   likeCountText?: string | null
+  channelId?: string
+  conversation?: Conversation
   commentsHidden: boolean
   commentCountText?: string | null
   /** The related list, the current video left out: the grid shows its first 12, as youtube.com's does. */
@@ -41,7 +44,7 @@ export type FrameDetails = {
 }
 
 /** What the slot beside the video holds in full screen when no list of the session's is open there. */
-export type FrameAside = 'comments' | 'description'
+export type FrameAside = 'comments' | 'description' | 'suggestions'
 
 type FullscreenModule = typeof import('./fullscreen-view')
 
@@ -105,6 +108,11 @@ const frameStyle = css`
     right: 35.2rem;
   }
 
+  @media (max-width: 680px) {
+    &.panel-open > [data-player-surface] { right: 0; }
+    &.panel-open > .side-panel { z-index: 4; }
+  }
+
   & > .side-panel {
     position: absolute;
     top: 1.6rem;
@@ -136,7 +144,9 @@ export const PlayerFrame = (
   const ref = useRef<HTMLDivElement>(null)
   const [fullscreen, setFullscreen] = useState(false)
   const [grid, setGrid] = useState(false)
-  const [aside, setAside] = useState<FrameAside | undefined>(undefined)
+  // Discard the prior title's panel before the new title can start another chat subscription.
+  const [choice, setAside] = useState<{ videoId: string, panel: FrameAside }>()
+  const aside = choice?.videoId === details.videoId ? choice.panel : undefined
   const [view, setView] = useState<FullscreenModule | undefined>(undefined)
   const showFullscreenActions = useSetting('showFullscreenActions')
   const wantsView = fullscreen || (fullscreenTheater && showFullscreenActions)
@@ -174,7 +184,7 @@ export const PlayerFrame = (
 
   const showAside = (open: FrameAside | undefined) => {
     if (open) setPanel(undefined)
-    setAside(open)
+    setAside(open ? { videoId: details.videoId, panel: open } : undefined)
   }
 
   // @fkn/lib passes a wheel inside its frame's bounds on to the scroller under the pointer, which in full screen is the
@@ -216,9 +226,14 @@ export const PlayerFrame = (
       overlay: true,
     })
     : undefined
-  const close = () => setAside(undefined)
+  const close = () => {
+    setAside(undefined)
+    if (aside === 'suggestions') ref.current?.querySelector<HTMLButtonElement>('.fs-panels')?.focus({ preventScroll: true })
+  }
   const panel = list ?? (!wantsView || !view
     ? undefined
+    : fullscreen && aside === 'suggestions'
+      ? <view.FullscreenSuggestions key={details.videoId} details={details} onClose={close} />
     : aside === 'comments' && !details.commentsHidden
       ? <view.CommentsPanel key={details.videoId} videoId={details.videoId} commentCountText={details.commentCountText} onClose={close} />
       : fullscreen && aside === 'description' && details.description

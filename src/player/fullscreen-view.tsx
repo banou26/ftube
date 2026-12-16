@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 
 import type { Frame, FrameDetails } from './player-frame'
 
+import { Comments as ChatIcon, Playlists } from '../components/symbols'
 import Comments from '../components/comments'
 import { DescriptionBox } from '../components/description-box'
 import { formatDuration, formatMeta } from '../components/format'
@@ -24,6 +25,8 @@ import { setPanel } from './session'
 
 // youtube.com's grid holds the first 12 related videos at every width (measured 2026-11-10 at 1024, 1280 and 1920 px)
 const GRID_SIZE = 12
+
+export { FullscreenSuggestions } from './fullscreen-suggestions'
 // the upward wheel travel that closes an open grid, so a trackpad's first few pixels do not
 const WHEEL_PULL = 100
 
@@ -239,6 +242,7 @@ const ActionPill = (
   },
 ) => {
   const { rate, rating, presses, burst } = useRateVideo(details.videoId, details.likeStatus)
+  const { fullscreen } = useFrame()!
   const liked = details.likeStatus === 'LIKE'
   const disliked = details.likeStatus === 'DISLIKE'
   const quickShare = useQuickShare(watchLink(FTUBE_SHARE_ORIGIN, details.videoId, { list: details.list }))
@@ -267,6 +271,18 @@ const ActionPill = (
       >
         <RateGlyph status='DISLIKE' size={20} on={disliked} presses={presses('DISLIKE')} burst={burst('DISLIKE')} />
       </button>
+      {fullscreen && (details.conversation || details.videos.length > 0) && (
+        <button
+          type='button'
+          className='fs-action fs-panels'
+          aria-label={details.conversation ? 'Chat and suggestions' : 'Suggestions'}
+          title={details.conversation ? 'Chat and suggestions' : 'Suggestions'}
+          aria-expanded={aside === 'suggestions'}
+          onClick={() => setAside(aside === 'suggestions' ? undefined : 'suggestions')}
+        >
+          {details.conversation ? <ChatIcon size={20} filled={aside === 'suggestions'} /> : <Playlists size={20} />}
+        </button>
+      )}
       {details.commentsHidden
         ? undefined
         : (
