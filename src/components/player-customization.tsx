@@ -1,4 +1,4 @@
-import type { ComponentChildren, FunctionComponent, TargetedEvent, TargetedKeyboardEvent } from 'preact'
+import type { ComponentChildren, TargetedEvent, TargetedKeyboardEvent } from 'preact'
 import type {
   PlayerBarControlId,
   PlayerBarSide,
@@ -16,27 +16,13 @@ import {
   ArrowRight,
   ArrowUp,
   ArrowUpToLine,
-  AudioLines,
-  Captions,
   ChevronDown,
   EyeOff,
-  Gauge,
   GripVertical,
-  Hd,
-  Headphones,
-  Languages,
   LayoutPanelTop,
-  MessageSquareQuote,
-  MessageSquareText,
-  Moon,
   MoreVertical,
-  PanelTop,
-  PictureInPicture2,
   Plus,
-  Repeat,
   SlidersHorizontal,
-  Sparkles,
-  Tv,
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
@@ -47,42 +33,22 @@ import {
   moveVisibleBarControlToSide,
   PLAYER_BAR_CONTROL_META,
   PLAYER_SETTINGS_MENU_ITEMS,
-  playerMenuSections,
   toggleBarControlVisibility,
   toggleSettingsMenuItem,
 } from '../player/control-layout'
 import { playerCustomization, playerProfileDraft, switchPlayerProfile } from '../player/control-profiles'
+import { menuItemOrder, menuPages, moveMenuSettingByIndex, playerMenuLayout, visiblePlayerMenu, type MenuPageId } from '../player/menu-layout'
 import { FRAME_GEN_TARGET_FPS, frameGenSupported } from '../player/frame-gen'
+import { rateDetail } from '../player/rates'
 import { REPEAT_BAR_ACTION_OPTIONS } from '../player/repeat'
 import { CATEGORY_IDS, segmentAction, segmentColor } from '../player/segment-options'
 import { DEFAULT_SPONSOR_COLOR, getSettings, resetPlayerCustomization } from '../settings'
 import { isHexEditableDraft, normalizeHexColor } from '../theme/palette'
 import { dismissUndoableToast, showUndoableToast } from '../undo'
-import { CONTROL_ICONS } from './player-control-icons'
+import { CONTROL_ICONS, MENU_ICONS, MENU_LABELS } from './player-control-icons'
 import { PlayerLayoutEditor } from './player-layout-editor'
 import { SegmentSettings } from './segment-settings'
 import { Menu, MenuItem, MenuSeparator } from './ui/menu'
-
-type IconComp = FunctionComponent<{ size?: number, strokeWidth?: number, className?: string }>
-
-const MENU_ICONS: Record<PlayerSettingsMenuItemId, IconComp> = {
-  stableVolume: AudioLines,
-  ambientMode: Tv,
-  frameGeneration: Sparkles,
-  annotations: MessageSquareQuote,
-  stickyOnScroll: PanelTop,
-  timedComments: MessageSquareText,
-  pip: PictureInPicture2,
-  repeat: Repeat,
-  subtitles: Captions,
-  audioTrack: Languages,
-  audioChannel: Headphones,
-  sleepTimer: Moon,
-  playbackSpeed: Gauge,
-  quality: Hd,
-}
-
-const MENU_LABELS = Object.fromEntries(PLAYER_SETTINGS_MENU_ITEMS.map(item => [item.id, item.label])) as Record<PlayerSettingsMenuItemId, string>
 
 const SIDE_LABELS = { left: 'Left side', center: 'Center', right: 'Right side' }
 const SIDES: PlayerBarSide[] = ['left', 'center', 'right']
@@ -328,6 +294,8 @@ const style = css`
     z-index: 6;
     min-width: 19rem;
     max-width: min(26rem, 78vw);
+    max-height: min(38rem, 45dvh);
+    overflow-y: auto;
     padding: 0.6rem;
     border-radius: 0.8rem;
     background: rgba(24, 24, 24, 0.96);
@@ -873,6 +841,15 @@ const style = css`
     cursor: pointer;
   }
 
+  .gear-item small {
+    margin-left: auto;
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 38%;
+  }
+
   .gear-item svg {
     flex: none;
     color: var(--text-secondary);
@@ -1095,7 +1072,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
   const [dragging, setDragging] = useState<{ list: DragList, id: string } | null>(null)
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null)
   const [previewGearOpen, setPreviewGearOpen] = useState(false)
-  const [previewMore, setPreviewMore] = useState(false)
+  const [previewPage, setPreviewPage] = useState<MenuPageId>()
   const [editing, setEditing] = useState(false)
   const [announcement, setAnnouncement] = useState('')
   const [hexDraft, setHexDraft] = useState(() => settings.sponsorColor.toUpperCase())
@@ -1142,19 +1119,22 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
   }
   const hiddenControls = layout.hidden
 
-  const sections = playerMenuSections(menuOrder, id => !hiddenMenu.has(id))
+  const gearLayout = playerMenuLayout(settings)
+  const gearPages = menuPages(gearLayout)
+  const gearRows = visiblePlayerMenu(gearLayout, id => !hiddenMenu.has(id))
+  const preview = menuPages(gearRows).find(page => page.id === previewPage)
   const activeProfile = settings.playerProfiles.items.length > 1
     ? settings.playerProfiles.items.find(item => item.id === settings.playerProfiles.activeId)
     : undefined
   const totalGearCount = PLAYER_SETTINGS_MENU_ITEMS.length + 1
-  const gearShownCount = sections.primary.length + sections.more.length + (settings.showPlayerCustomizeShortcut ? 1 : 0)
+  const gearShownCount = menuOrder.length - hiddenMenu.size + (settings.showPlayerCustomizeShortcut ? 1 : 0)
 
   const settingsVisible = isBarControlVisible(layout, 'settings')
 
   useEffect(() => {
     if (!settingsVisible && previewGearOpen) setPreviewGearOpen(false)
-    if (!previewGearOpen || !sections.more.length) setPreviewMore(false)
-  }, [settingsVisible, previewGearOpen, sections.more.length])
+    if (!previewGearOpen || !preview) setPreviewPage(undefined)
+  }, [settingsVisible, previewGearOpen, preview?.id])
 
   useLayoutEffect(() => {
     if (!previewGearOpen) return
@@ -1333,7 +1313,12 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
     const order = menuOrderRef.current
     if (order.indexOf(id) === index) return
     if (focus) keepFocus(menuRow(id), focus)
-    onUpdate({ playerMenuOrder: movePlayerMenuItem(order, id, index) })
+    if (settings.playerMenuLayout) {
+      const playerMenuLayout = moveMenuSettingByIndex(settings.playerMenuLayout, id, index)
+      onUpdate({ playerMenuLayout, playerMenuOrder: menuItemOrder(playerMenuLayout) })
+    } else {
+      onUpdate({ playerMenuOrder: movePlayerMenuItem(order, id, index) })
+    }
     // the position makes every move read differently, so a repeated move is announced again
     const position = `${index + 1} of ${order.length}`
     setAnnouncement(words ? `Moved ${MENU_LABELS[id]} ${words}, now ${position}.` : `Moved ${MENU_LABELS[id]} to position ${position}.`)
@@ -1401,7 +1386,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
                 role='region'
                 aria-label='Preview gear menu items'
               >
-                {!previewMore && settings.showPlayerCustomizeShortcut
+                {!preview && settings.showPlayerCustomizeShortcut
                   ? (
                     <div className='preview-gear-item'>
                       <ArrowRight size={14} strokeWidth={1.7} aria-hidden='true' />
@@ -1409,19 +1394,24 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
                     </div>
                   )
                   : undefined}
-                {!previewMore && activeProfile && (
+                {!preview && activeProfile && (
                   <div className='preview-gear-item'>
                     <LayoutPanelTop size={14} strokeWidth={1.7} aria-hidden='true' />
                     <span className='preview-profile'>Profile {activeProfile.name}</span>
                   </div>
                 )}
-                {sections.more.length > 0 && (
-                  <button type='button' className='preview-gear-item' onClick={() => setPreviewMore(value => !value)}>
-                    {previewMore ? <ArrowLeft size={14} aria-hidden='true' /> : <SlidersHorizontal size={14} aria-hidden='true' />}
-                    {previewMore ? 'Back' : 'More options'}
+                {preview && (
+                  <button type='button' className='preview-gear-item' onClick={() => setPreviewPage(undefined)}>
+                    <ArrowLeft size={14} aria-hidden='true' /> Back
                   </button>
                 )}
-                {(previewMore ? sections.more : sections.primary).map((itemId) => {
+                {(preview?.items ?? gearRows).map(itemId => {
+                  if (typeof itemId !== 'string') return (
+                    <button type='button' key={itemId.id} className='preview-gear-item' onClick={() => setPreviewPage(itemId.id)}>
+                      <SlidersHorizontal size={14} aria-hidden='true' />
+                      <span className='preview-profile'>{itemId.name}</span>
+                    </button>
+                  )
                   const ItemIcon = MENU_ICONS[itemId]
                   return (
                     <div key={itemId} className='preview-gear-item' data-preview-menu-item={itemId}>
@@ -1560,6 +1550,11 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
         {editing && (
           <PlayerLayoutEditor
             settings={settings}
+            menuDetails={{
+              quality: settings.quality === 'auto' ? 'Auto' : `${settings.quality}p`,
+              playbackSpeed: rateDetail(settings.playbackRate),
+              subtitles: settings.captionsEnabled ? settings.captionsLanguage ?? 'On' : 'Off',
+            }}
             onClose={() => setEditing(false)}
             onSave={(draft: PlayerProfileDraft) => {
               const previous = playerProfileDraft(settings)
@@ -1986,6 +1981,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
                   />
                   <Icon size={16} strokeWidth={1.7} aria-hidden='true' />
                   <span>{label}</span>
+                  {settings.playerMenuLayout && <small>{gearPages.find(page => page.items.includes(id))?.name ?? 'Main menu'}</small>}
                 </label>
 
                 <Menu

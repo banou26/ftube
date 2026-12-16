@@ -283,6 +283,11 @@ const style = css`
     clip-path: inset(50%);
   }
 
+  @container (min-width: 72rem) and (max-width: 86rem) {
+    .item { min-width: 3.4rem; padding-inline: 0.5rem; }
+    .zone { gap: 0.1rem; }
+  }
+
   @container (max-width: 72rem) {
     .palette { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   }
@@ -469,7 +474,10 @@ export const PlayerToolbarCanvas = ({ layout, onChange }: {
     if (!panel) return
     const bounds = panel.getBoundingClientRect()
     if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return
-    const step = y < bounds.top + 26 ? -8 : y > bounds.bottom - 26 ? 8 : 0
+    // The menu editor may continue below the toolbar on phones. Stop as soon
+    // as the placement area is visible so a held drag cannot scroll past it.
+    const step = y < bounds.top + 26 ? -8
+      : y > bounds.bottom - 26 ? Math.min(8, Math.max(0, rect.bottom - bounds.bottom)) : 0
     if (step) {
       scrollFrame.current = requestAnimationFrame(() => {
         const before = panel.scrollTop

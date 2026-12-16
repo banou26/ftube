@@ -38,6 +38,21 @@ describe('saved player profiles', () => {
     return { ...settings, change, listener, storage, events }
   }
 
+  it('adopts an edited gear menu across tabs, ignores unknown rows and clears custom pages on reset', async () => {
+    const { getSettings, updateSettings, change, storage, resetPlayerCustomization } = await withOtherTab()
+    const page = { name: 'Video', id: 'page:video', items: ['quality', 'subtitles'] }
+    change(JSON.stringify({ playerMenuLayout: [{ ...page, items: [...page.items, 'quality', 'fake'] }] }))
+    expect(getSettings().playerMenuLayout?.[0]).toEqual(page)
+    expect(getSettings().playerMenuOrder.slice(0, 2)).toEqual(page.items)
+    expect(storage.setItem).not.toHaveBeenCalled()
+    updateSettings({ theme: 'dark' })
+    expect(JSON.parse(storage.getItem()!).playerMenuLayout[0]).toEqual(page)
+    resetPlayerCustomization()
+    expect(getSettings().playerMenuLayout).toBeUndefined()
+    expect(JSON.parse(storage.getItem()!)).not.toHaveProperty('playerMenuLayout')
+    expect(getSettings()).toMatchObject({ theme: 'dark', quality: 720 })
+  })
+
   it('adopts another tab’s player setup once without replacing unrelated preferences or echoing the write', async () => {
     const { change, storage, listener, getSettings, updateSettings } = await withOtherTab()
     const cinema = createPlayerProfile(getSettings(), 'Cinema')

@@ -1,8 +1,10 @@
 import type { PlayerBarLayout, PlayerSettingsMenuItemId } from './control-layout'
+import type { MenuLayout } from './menu-layout'
 import type { RepeatBarAction } from './repeat'
 
 import { normalizeHexColor } from '../theme/palette'
 import { coercePlayerBarLayout, coercePlayerMenuHidden, coercePlayerMenuOrder } from './control-layout'
+import { coerceMenuLayout, menuItemOrder } from './menu-layout'
 import { coerceRepeatBarAction } from './repeat'
 import { coerceSegmentRules, SEGMENT_CATEGORIES, type SegmentRules } from './segment-options'
 
@@ -12,6 +14,7 @@ export type PlayerCustomization = {
   playerMenuHidden: PlayerSettingsMenuItemId[]
   // Retain hidden entries so they return to their old positions when shown again.
   playerMenuOrder: PlayerSettingsMenuItemId[]
+  playerMenuLayout?: MenuLayout
   showPlayerCustomizeShortcut: boolean
   showMostReplayed: boolean
   showFullscreenActions: boolean
@@ -45,10 +48,12 @@ const record = (value: unknown): value is Record<string, unknown> =>
 /** Copy only the allowed player fields, repairing legacy layouts and incomplete snapshots. */
 export const playerCustomization = (value?: unknown): PlayerCustomization => {
   const stored = record(value) ? value : {}
+  const playerMenuLayout = coerceMenuLayout(stored.playerMenuLayout)
   return {
     playerBarLayout: coercePlayerBarLayout(stored.playerBarLayout),
     playerMenuHidden: coercePlayerMenuHidden(stored.playerMenuHidden, stored.playerMenuOrder),
-    playerMenuOrder: coercePlayerMenuOrder(stored.playerMenuOrder),
+    playerMenuOrder: playerMenuLayout ? menuItemOrder(playerMenuLayout) : coercePlayerMenuOrder(stored.playerMenuOrder),
+    playerMenuLayout,
     showPlayerCustomizeShortcut: typeof stored.showPlayerCustomizeShortcut === 'boolean' ? stored.showPlayerCustomizeShortcut : true,
     showMostReplayed: typeof stored.showMostReplayed === 'boolean' ? stored.showMostReplayed : true,
     showFullscreenActions: typeof stored.showFullscreenActions === 'boolean' ? stored.showFullscreenActions : true,

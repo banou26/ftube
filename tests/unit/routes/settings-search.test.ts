@@ -18,7 +18,7 @@ describe('settings search', () => {
   })
 
   it('finds the visual editor and profiles under Player customization', () => {
-    for (const query of ['edit player layout', 'player profiles', 'toolbar editor', 'spacer']) {
+    for (const query of ['edit player layout', 'player profiles', 'toolbar editor', 'spacer', 'option pages', 'settings bar', 'more options']) {
       const [editor] = searchSettings(query)
       expect(editor?.id).toBe('edit-player-layout')
       expect(settingsSearchHref(editor!)).toBe('/settings?section=customization&tab=player')

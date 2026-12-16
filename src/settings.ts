@@ -35,6 +35,7 @@ import {
   playerCustomization,
   playerProfileDraft,
 } from './player/control-profiles'
+import { coerceMenuLayout } from './player/menu-layout'
 import { coerceMiniplayerPosition, coerceMiniplayerWidth } from './player/miniplayer-size'
 import { coerceMaxRate, MAX_RATE, toRate } from './player/rates'
 import { coerceRepeatBarAction } from './player/repeat'
@@ -393,6 +394,7 @@ export const updateSettings = (patch: Partial<Settings>) => {
     ...('playerBarLayout' in patch ? { playerBarLayout: coercePlayerBarLayout(patch.playerBarLayout) } : {}),
     ...('playerMenuHidden' in patch ? { playerMenuHidden: coercePlayerMenuHidden(patch.playerMenuHidden) } : {}),
     ...('playerMenuOrder' in patch ? { playerMenuOrder: coercePlayerMenuOrder(patch.playerMenuOrder) } : {}),
+    ...('playerMenuLayout' in patch ? { playerMenuLayout: coerceMenuLayout(patch.playerMenuLayout) } : {}),
     ...('playerProfiles' in patch ? { playerProfiles: coercePlayerProfiles(patch.playerProfiles) } : {}),
     ...('sponsorRules' in patch ? { sponsorRules: coerceSegmentRules(patch.sponsorRules) } : {}),
     ...('repeatBarAction' in patch ? { repeatBarAction: coerceRepeatBarAction(patch.repeatBarAction) } : {}),

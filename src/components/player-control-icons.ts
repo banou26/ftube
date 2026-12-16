@@ -1,7 +1,16 @@
 import type { FunctionComponent } from 'preact'
-import type { PlayerBarControlId } from '../player/control-layout'
+import { PLAYER_SETTINGS_MENU_ITEMS, type PlayerBarControlId, type PlayerSettingsMenuItemId } from '../player/control-layout'
 
 import {
+  AudioLines,
+  Tv,
+  Sparkles,
+  MessageSquareQuote,
+  PanelTop,
+  MessageSquareText,
+  Languages,
+  Headphones,
+  Moon,
   Bookmark,
   Captions,
   Clock,
@@ -63,3 +72,22 @@ export const CONTROL_ICONS: Record<PlayerBarControlId, ControlIcon> = {
   divider: SeparatorVertical,
   title: Type,
 }
+
+export const MENU_ICONS: Record<PlayerSettingsMenuItemId, ControlIcon> = {
+  stableVolume: AudioLines,
+  ambientMode: Tv,
+  frameGeneration: Sparkles,
+  annotations: MessageSquareQuote,
+  stickyOnScroll: PanelTop,
+  timedComments: MessageSquareText,
+  pip: PictureInPicture2,
+  repeat: Repeat,
+  subtitles: Captions,
+  audioTrack: Languages,
+  audioChannel: Headphones,
+  sleepTimer: Moon,
+  playbackSpeed: Gauge,
+  quality: Hd,
+}
+
+export const MENU_LABELS = Object.fromEntries(PLAYER_SETTINGS_MENU_ITEMS.map(item => [item.id, item.label])) as Record<PlayerSettingsMenuItemId, string>

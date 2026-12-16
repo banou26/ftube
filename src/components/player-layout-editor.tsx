@@ -19,6 +19,7 @@ import {
   switchPlayerProfile,
 } from '../player/control-profiles'
 import { PlayerToolbarCanvas } from './player-toolbar-canvas'
+import { PlayerMenuCanvas, type MenuDetails, type MenuPatch } from './player-menu-canvas'
 
 // The mobile gear sheet releases its inline lock after the editor mounts.
 // Use an independent rule so that close never restores a stale sheet lock.
@@ -30,7 +31,7 @@ const style = css`
   position: fixed;
   inset: var(--fkn-inset-top, 0px) 0 0;
   margin: auto;
-  width: min(94rem, 100vw - 3.2rem);
+  width: min(130rem, 100vw - 3.2rem);
   max-width: none;
   max-height: calc(100dvh - var(--fkn-inset-top, 0px) - 3.2rem);
   padding: 0;
@@ -74,6 +75,21 @@ const style = css`
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: 0 2.4rem;
+  }
+
+  .workbench {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(31rem, 27vw, 36rem);
+    gap: 1.8rem;
+    align-items: start;
+    margin-top: 1.2rem;
+  }
+
+  .editor-btn.jump { display: none; }
+
+  @media (max-width: 999px) {
+    .workbench { grid-template-columns: minmax(0, 1fr); }
+    .editor-btn.jump { display: inline-flex; }
   }
 
   .gesture-hint {
@@ -150,6 +166,13 @@ const style = css`
     outline-offset: 2px;
   }
 
+  @media (min-width: 1000px) and (max-height: 760px) {
+    .editor-header { padding-top: 0.8rem; }
+    .profile-row { padding-block: 0.8rem; }
+    .editor-actions { padding-block: 1rem; margin-top: 0.8rem; }
+    .gesture-hint { margin-bottom: 0.8rem; }
+  }
+
   @media (max-width: 600px) {
     width: calc(100vw - 1.6rem);
     max-height: calc(100dvh - var(--fkn-inset-top, 0px) - 1.6rem);
@@ -172,9 +195,10 @@ const style = css`
 
 type ProfileAction = 'new' | 'rename' | 'delete'
 
-/** Edit a private copy of the toolbar and its named profiles until the viewer saves. */
-export const PlayerLayoutEditor = ({ settings, newProfile, onSave, onClose }: {
+/** Edit a private copy of the toolbar, settings menu and profiles until the viewer saves. */
+export const PlayerLayoutEditor = ({ settings, menuDetails, newProfile, onSave, onClose }: {
   settings: PlayerProfileDraft
+  menuDetails: MenuDetails
   newProfile?: boolean
   onSave: (patch: PlayerProfileDraft) => void
   onClose: () => void
@@ -188,6 +212,7 @@ export const PlayerLayoutEditor = ({ settings, newProfile, onSave, onClose }: {
   const [action, setAction] = useState<ProfileAction | undefined>(newProfile ? 'new' : undefined)
   const [name, setName] = useState('')
   const [error, setError] = useState('')
+  const [namingPage, setNamingPage] = useState(false)
   const { activeId, items } = draft.playerProfiles
   const current = items.find(item => item.id === activeId)!
   // A playing video updates frequently, even while the user is arranging
@@ -258,7 +283,7 @@ export const PlayerLayoutEditor = ({ settings, newProfile, onSave, onClose }: {
         </button>
       </div>
       <div className='editor-body'>
-        <p className='gesture-hint' id='layout-editor-hint'>Drag controls onto the bar, move them along it or drag them back to remove them. You can also select a control for options.</p>
+        <p className='gesture-hint' id='layout-editor-hint'>Drag controls onto the bar or settings into a menu page. Select an item for more options.</p>
         {stale ? (
           <div className='profile-row' role='alert'>
             <p>Player preferences changed elsewhere. Reload to edit the latest version.</p>
@@ -320,13 +345,23 @@ export const PlayerLayoutEditor = ({ settings, newProfile, onSave, onClose }: {
                 </button>
               </>
             )}
+            <button type='button' className='editor-btn secondary jump' onClick={() => {
+              dialogRef.current?.querySelector<HTMLElement>('[data-menu-canvas]')?.scrollIntoView({ block: 'start' })
+            }}>Settings menu ↓</button>
           </div>
         )}
-        <PlayerToolbarCanvas
-          key={activeId}
-          layout={draft.playerBarLayout}
-          onChange={(playerBarLayout: PlayerBarLayout) => setDraft(previous => ({ ...previous, playerBarLayout }))}
-        />
+        <div key={activeId} className='workbench' inert={stale || !!action}>
+          <PlayerToolbarCanvas
+            layout={draft.playerBarLayout}
+            onChange={(playerBarLayout: PlayerBarLayout) => setDraft(previous => ({ ...previous, playerBarLayout }))}
+          />
+          <PlayerMenuCanvas
+            draft={draft}
+            details={menuDetails}
+            onNaming={setNamingPage}
+            onChange={(patch: MenuPatch) => setDraft(previous => ({ ...previous, ...patch }))}
+          />
+        </div>
       </div>
       <div className='editor-actions'>
         <button
@@ -338,7 +373,7 @@ export const PlayerLayoutEditor = ({ settings, newProfile, onSave, onClose }: {
           <RotateCcw size={15} aria-hidden='true' /> Reset bar
         </button>
         <button type='button' className='editor-btn' onClick={onClose}>Cancel</button>
-        <button type='button' className='editor-btn save' disabled={!changed || !!action || stale} onClick={() => onSave(draft)}>Save</button>
+        <button type='button' className='editor-btn save' disabled={!changed || !!action || namingPage || stale} onClick={() => onSave(draft)}>Save</button>
       </div>
     </dialog>,
     document.body,

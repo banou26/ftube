@@ -268,7 +268,8 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     section: 'customization',
     tab: 'player',
     breadcrumb: 'Customization > Player > Player preview',
-    keywords: ['player profile', 'player profiles', 'toolbar editor', 'customize player', 'palette', 'center', 'spacer', 'divider', 'jump buttons'],
+    keywords: ['player profile', 'player profiles', 'toolbar editor', 'customize player', 'palette', 'center', 'spacer', 'divider', 'jump buttons',
+      'settings bar', 'settings menu editor', 'more options', 'option pages', 'menu pages', 'new page', 'drag and drop'],
     targetSelector: '[data-setting-target="edit-player-layout"]',
   },
   {

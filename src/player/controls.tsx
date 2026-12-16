@@ -14,6 +14,7 @@ import type { ClipRange } from './clips'
 import type { PlayerBarControlId, PlayerBarSide, PlayerSettingsMenuItemId } from './control-layout'
 import type { PlayerProfileDraft } from './control-profiles'
 import type { HeatMarker } from './heatmap'
+import type { MenuPageId } from './menu-layout'
 import type { QualityOption } from './quality'
 import type { RepeatState } from './repeat'
 import type { SleepTimer } from './sleep-timer'
@@ -31,12 +32,13 @@ import { getEffectivePlaybackRate, updateTabPlayback } from './tab-playback'
 import { CAPTION_FONT_STACKS, CAPTION_OPTIONS } from './caption-style'
 import { barFill, barOffset, barParts, barWidth, chapterIndexAt, timeAtOffset } from './chapters'
 import { clampClipRange, clipRailSpan, formatClipTime } from './clips'
-import { isBarControlVisible, PLAYER_BAR_CONTROL_META, playerMenuSections } from './control-layout'
+import { isBarControlVisible, PLAYER_BAR_CONTROL_META } from './control-layout'
 import { switchPlayerProfile } from './control-profiles'
 import { buildHeatmapGeometry, HEATMAP_VIEWBOX_HEIGHT, HEATMAP_VIEWBOX_WIDTH } from './heatmap'
 import { buildFilmstripWindow, FILMSTRIP_PULL_DOWN_PX, FILMSTRIP_PULL_UP_PX, FILMSTRIP_TILE_HEIGHT, filmstripTimeDelta } from './filmstrip'
 import { FRAME_GEN_TARGET_FPS, frameGenSupported } from './frame-gen'
 import { getFullscreenElement, isPlayerFullscreen, subscribeFullscreen, togglePlayerFullscreen } from './fullscreen'
+import { isMenuPageId, menuPages, menuParent, playerMenuLayout, visiblePlayerMenu } from './menu-layout'
 import { MOBILE_SETTINGS_MAX_WIDTH, shouldUseMobileSettingsSheet } from './mobile-settings-sheet'
 import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from './pip'
 import { useFrame } from './player-frame'
@@ -56,8 +58,8 @@ import { VolumeControl } from './volume-control'
 const LayoutEditor = lazy(() => import('../components/player-layout-editor').then(module => ({ default: module.PlayerLayoutEditor })))
 
 const MENU_ROWS = '.sheet-back, .panel-back, [role^="menuitem"]:not(:disabled)'
-const MENU_ENTRIES: Partial<Record<string, PlayerSettingsMenuItemId | 'more' | 'profile'>> = {
-  more: 'more', profile: 'profile', audio: 'audioTrack', 'audio-channel': 'audioChannel',
+const MENU_ENTRIES: Partial<Record<string, PlayerSettingsMenuItemId | 'profile'>> = {
+  profile: 'profile', audio: 'audioTrack', 'audio-channel': 'audioChannel',
   repeat: 'repeat', sleep: 'sleepTimer', captions: 'subtitles', quality: 'quality', speed: 'playbackSpeed',
 }
 
@@ -1691,7 +1693,7 @@ export const PlayerControls = (
   const [desktopHover, setDesktopHover] = useState(false)
   const [pip, setPip] = useState(false)
   const [pipSupported, setPipSupported] = useState(false)
-  const [menu, setMenu] = useState<'root' | 'more' | 'profile' | 'audio' | 'audio-channel' | 'quality' | 'bar-quality' | 'speed' | 'bar-speed' | 'captions' | 'caption-translate' | 'caption-options' | CaptionOption | 'sleep' | 'repeat' | undefined>(undefined)
+  const [menu, setMenu] = useState<'root' | MenuPageId | 'profile' | 'audio' | 'audio-channel' | 'quality' | 'bar-quality' | 'speed' | 'bar-speed' | 'captions' | 'caption-translate' | 'caption-options' | CaptionOption | 'sleep' | 'repeat' | undefined>(undefined)
   const [repeatMenuOpen, setRepeatMenuOpen] = useState(false)
   const [layoutEditor, setLayoutEditor] = useState<'edit' | 'new'>()
   const [repeatInput, setRepeatInput] = useState('0:00')
@@ -1790,10 +1792,10 @@ export const PlayerControls = (
     const panel = mobileSheet ? sheetPanelRef.current : menuRef.current?.querySelector<HTMLElement>('.settings-menu')
     if (!panel) return
     panel.scrollTop = 0
-    const entry = typeof previous === 'string' ? MENU_ENTRIES[previous] : undefined
+    const entry = isMenuPageId(previous) ? previous : typeof previous === 'string' ? MENU_ENTRIES[previous] : undefined
     const returning = entry && panel.querySelector<HTMLElement>(`[data-menu-entry="${entry}"]`)?.closest('button')
     if (returning) returning.focus()
-    else if (menu === 'more' || menu === 'audio' || menu === 'audio-channel'
+    else if (isMenuPageId(menu) || menu === 'audio' || menu === 'audio-channel'
       || (menu === 'root' && (previous || menuTriggerRef.current?.matches(':focus-visible')))) {
       panel.querySelector<HTMLElement>(MENU_ROWS)?.focus({ preventScroll: true })
     }
@@ -2254,7 +2256,7 @@ export const PlayerControls = (
       return
     }
     event.preventDefault()
-    if (event.key === 'ArrowLeft') setMenu('root')
+    if (event.key === 'ArrowLeft') leaveSection('playbackSpeed')
   }
 
   const onQualityKey = (event: KeyboardEvent) => {
@@ -2262,7 +2264,7 @@ export const PlayerControls = (
       event.preventDefault()
       if (event.key === 'ArrowLeft') {
         if (directQuality) closeDirectMenu()
-        else setMenu('root')
+        else leaveSection('quality')
       }
       return
     }
@@ -2361,10 +2363,11 @@ export const PlayerControls = (
   const profile = persist && profiles.items.length > 1
     ? profiles.items.find(item => item.id === profiles.activeId)
     : undefined
-  const sections = playerMenuSections(settings.playerMenuOrder, isMenuEntryVisible)
-  const hasMore = sections.more.length > 0
-  const hasAnyRootMenuItem = Boolean(profile) || hasMore || sections.primary.length > 0
-  const leaveSection = (id: PlayerSettingsMenuItemId) => setMenu(sections.more.includes(id) ? 'more' : 'root')
+  const layout = playerMenuLayout(settings)
+  const menuRows = visiblePlayerMenu(layout, isMenuEntryVisible)
+  const activePage = isMenuPageId(menu) ? menuPages(menuRows).find(page => page.id === menu) : undefined
+  const hasAnyRootMenuItem = Boolean(profile) || menuRows.length > 0
+  const leaveSection = (id: PlayerSettingsMenuItemId) => setMenu(menuParent(menuRows, id))
 
   useEffect(() => {
     if (!menu) return
@@ -2380,8 +2383,8 @@ export const PlayerControls = (
       setMenu(undefined)
       return
     }
-    if (menu === 'more' && !hasMore) setMenu('root')
-    else if (menu === 'audio-channel' && !isMenuEntryVisible('audioChannel')) setMenu(hasMore ? 'more' : 'root')
+    if (isMenuPageId(menu) && !activePage) setMenu('root')
+    else if (menu === 'audio-channel' && !isMenuEntryVisible('audioChannel')) leaveSection('audioChannel')
     else if (menu === 'audio' && !isMenuEntryVisible('audioTrack')) setMenu(undefined)
     else if (menu === 'speed' && !isMenuEntryVisible('playbackSpeed')) setMenu(undefined)
     else if (menu === 'quality' && !isMenuEntryVisible('quality')) setMenu(undefined)
@@ -2390,7 +2393,7 @@ export const PlayerControls = (
     else if ((menu === 'captions' || menu === 'caption-translate' || menu === 'caption-options' || typeof menu === 'object') && !isMenuEntryVisible('subtitles')) {
       setMenu(undefined)
     }
-  }, [menu, isLive, profile, hasMore, hasAnyRootMenuItem, hasAudioLayouts, settings.playerBarLayout, settings.playerMenuHidden, hasDrc, onStableVolume, onAmbientMode, onAnnotations, onTimedComments, allowPip, pipSupported, audioTracks.length, heights.length, onAudioTrack, onRepeat, compactRepeatBar, persist, settings.sleepTimerEnabled])
+  }, [menu, isLive, profile, activePage?.id, hasAnyRootMenuItem, hasAudioLayouts, settings.playerBarLayout, settings.playerMenuHidden, hasDrc, onStableVolume, onAmbientMode, onAnnotations, onTimedComments, allowPip, pipSupported, audioTracks.length, heights.length, onAudioTrack, onRepeat, compactRepeatBar, persist, settings.sleepTimerEnabled])
 
   const renderMenuItem = (id: PlayerSettingsMenuItemId) => {
     switch (id) {
@@ -2678,21 +2681,20 @@ export const PlayerControls = (
                 Profile <span data-menu-entry='profile' css={profileName} title={profile.name}>{profile.name}</span>
               </MenuItem>
             )}
-            {hasMore && (
-              <MenuItem icon={SlidersHorizontal} submenu onSelect={() => setMenu('more')}>
-                <span data-menu-entry='more'>More options</span>
+            {menuRows.map(row => typeof row === 'string' ? renderMenuItem(row) : (
+              <MenuItem key={row.id} icon={SlidersHorizontal} submenu onSelect={() => setMenu(row.id)}>
+                <span data-menu-entry={row.id} css={profileName} title={row.name}>{row.name}</span>
               </MenuItem>
-            )}
-            {sections.primary.map(renderMenuItem)}
+            ))}
           </>
         ),
       }
     }
-    if (menu === 'more') {
+    if (activePage) {
       return {
-        label: 'More options',
+        label: activePage.name,
         onBack: () => setMenu('root'),
-        body: sections.more.map(renderMenuItem),
+        body: activePage.items.map(renderMenuItem),
       }
     }
     if (menu === 'profile' && profile) {
@@ -2764,7 +2766,7 @@ export const PlayerControls = (
     if (menu === 'speed' || directSpeed) {
       return {
         label: 'Playback speed',
-        onBack: directSpeed ? closeDirectMenu : () => setMenu('root'),
+        onBack: directSpeed ? closeDirectMenu : () => leaveSection('playbackSpeed'),
         extraClass: 'speed-menu',
         onKeyDown: onSpeedKey,
         isSpeedPanel: true,
@@ -2774,7 +2776,7 @@ export const PlayerControls = (
     if (menu === 'captions') {
       return {
         label: 'Subtitles',
-        onBack: () => setMenu('root'),
+        onBack: () => leaveSection('subtitles'),
         body: (
           <>
             <MenuItem
@@ -2837,7 +2839,7 @@ export const PlayerControls = (
       }
       return {
         label: 'Quality',
-        onBack: directQuality ? closeDirectMenu : () => setMenu('root'),
+        onBack: directQuality ? closeDirectMenu : () => leaveSection('quality'),
         onKeyDown: onQualityKey,
         body: (
           <>
@@ -2864,7 +2866,7 @@ export const PlayerControls = (
     if (settings.sleepTimerEnabled && menu === 'sleep') {
       return {
         label: 'Sleep timer',
-        onBack: () => setMenu('root'),
+        onBack: () => leaveSection('sleepTimer'),
         body: (
           <>
             <MenuItem icon={sleepTimer === undefined ? Check : undefined} onSelect={() => pickSleep(undefined)}>
@@ -3029,7 +3031,7 @@ export const PlayerControls = (
   const renderSettingsPopup = (popupAlign: 'start' | 'end') => {
     const panel = describeSettingsPanel()
     if (!panel) return undefined
-    const morePanel = menu === 'more' || menu === 'audio' || menu === 'audio-channel'
+    const morePanel = isMenuPageId(menu) || menu === 'audio' || menu === 'audio-channel'
     const backLabel = directMenu ? `Close ${panel.label.toLowerCase()}` : morePanel ? 'Back' : 'Back to previous menu'
     const BackIcon = directMenu ? X : ChevronLeft
     const onMenuKey = (event: KeyboardEvent) => {
@@ -3146,7 +3148,7 @@ export const PlayerControls = (
           <div className='panel-header'>
             <button type='button' className={morePanel ? 'panel-back full-row' : 'panel-back'} aria-label={backLabel} title={backLabel} onClick={panel.onBack}>
               <BackIcon size={24} strokeWidth={2} />
-              {morePanel && 'Back'}
+              {morePanel && (activePage && settings.playerMenuLayout ? <span css={profileName} title={activePage.name}>{activePage.name}</span> : 'Back')}
             </button>
             {!morePanel && <span role='heading' aria-level={2}>{panel.label}</span>}
           </div>
@@ -3653,6 +3655,11 @@ export const PlayerControls = (
         <Suspense fallback={null}>
           <LayoutEditor
             settings={settings}
+            menuDetails={{
+              quality: resolvedQuality.detail, playbackSpeed: rateDetail(rate), subtitles: activeCaptionLabel ?? 'Off',
+              audioTrack: activeAudioTrack?.label, audioChannel: activeLayout?.label, repeat: repeatSummaryLabel(repeat),
+              sleepTimer: sleepDetail(sleepTimer, videoLeft),
+            }}
             newProfile={layoutEditor === 'new'}
             onClose={closeEditor}
             onSave={(draft: PlayerProfileDraft) => {
