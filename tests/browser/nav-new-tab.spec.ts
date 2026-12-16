@@ -77,12 +77,12 @@ test('uses real links across header menu, settings navigation, guide, search fil
   await expect(page.locator('#settings-nav-time-management')).toBeFocused()
   await expect(page).toHaveURL(/\/settings\?section=time-management$/)
 
-  // 3. Search filter chips and dialog options are real links
+  // 3. Search filter chips and menu options are real links
   await page.goto('/results?search_query=mock')
   const videosChip = page.locator('.filter-chips a.filter-chip', { hasText: 'Videos' })
   await expect(videosChip).toHaveAttribute('href', /\/results\?/)
-  await page.getByRole('button', { name: 'Filters', exact: true }).click()
-  const firstFilterOption = page.getByRole('dialog', { name: 'Search filters', exact: true }).locator('a.option').first()
+  await page.getByRole('button', { name: /^Type/ }).click()
+  const firstFilterOption = page.getByRole('menu', { name: 'Type', exact: true }).getByRole('menuitemradio').first()
   await expect(firstFilterOption).toHaveAttribute('href', /\/results\?/)
   await page.keyboard.press('Escape')
 

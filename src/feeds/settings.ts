@@ -7,7 +7,7 @@ import { normalizeHexColor } from '../theme/palette'
 
 export type FeedLayoutMode = 'grid' | 'list'
 export type FeedSurface = 'subscriptions' | 'channel' | 'home' | 'other'
-export type FeedLayoutSurface = FeedSurface | 'posts'
+export type FeedLayoutSurface = FeedSurface | 'posts' | 'search'
 export type ThumbnailPosition = 'start' | 'end'
 export type FeedFontFamily = 'default' | 'sans' | 'serif' | 'mono'
 export type DurationPreset = 'any' | 'under4' | '4to20' | 'over20' | 'custom'
@@ -117,6 +117,7 @@ export const DEFAULT_FEED_VIEW_SETTINGS: FeedViewSettings = {
     subscriptions: 'grid',
     channel: 'grid',
     posts: 'list',
+    search: 'list',
     home: 'grid',
     other: 'grid',
   },
@@ -159,7 +160,7 @@ export const FEED_FONT_OPTIONS: readonly { value: FeedFontFamily, label: string,
   { value: 'mono', label: 'Monospace', fontFamily: FONT_STACKS.mono },
 ]
 
-const SURFACES: readonly FeedLayoutSurface[] = ['subscriptions', 'channel', 'posts', 'home', 'other']
+const SURFACES: readonly FeedLayoutSurface[] = ['subscriptions', 'channel', 'posts', 'search', 'home', 'other']
 const DURATION_PRESETS: readonly DurationPreset[] = ['any', 'under4', '4to20', 'over20', 'custom']
 const UPLOAD_DATE_PRESETS: readonly UploadDatePreset[] = ['any', 'today', 'week', 'month', 'year']
 const FONTS: readonly FeedFontFamily[] = ['default', 'sans', 'serif', 'mono']

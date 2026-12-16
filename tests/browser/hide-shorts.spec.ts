@@ -216,10 +216,10 @@ test('Hide Shorts removes Shorts from Home, Search, Channel, Watch, Subscription
   await expect(search.getByText('Card Short')).toHaveCount(0)
   await expect(search.locator('a[href^="/shorts/"]')).toHaveCount(0)
 
-  await search.getByRole('button', { name: 'Filters', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Search filters' })
-  await expect(dialog.locator('.filters > div').first().getByRole('link')).toHaveText(['Videos', 'Channels', 'Playlists', 'Movies'])
-  await expect(dialog).toContainText('Shorts filter and Shorts results are hidden by Hide Shorts in Settings.')
+  await search.getByRole('button', { name: /^Type/ }).click()
+  const type = page.getByRole('menu', { name: 'Type' })
+  await expect(type.getByRole('menuitemradio')).toHaveText(['Videos', 'Channels', 'Playlists', 'Movies'])
+  await expect(type.getByRole('menuitem', { name: 'Hide Shorts settings' })).toHaveAttribute('href', '/settings?section=general')
   await page.keyboard.press('Escape')
 
   await page.evaluate(async (path) => {

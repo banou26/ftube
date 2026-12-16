@@ -76,7 +76,7 @@ const FEATURES: FilterGroup<SearchFeature> = {
 
 const PRIORITIZE: FilterGroup<SearchSort> = {
   param: 'sort',
-  label: 'Prioritize',
+  label: 'Sort by',
   field: [1],
   options: [
     { value: 'RELEVANCE', label: 'Relevance', code: 0 },
@@ -84,8 +84,8 @@ const PRIORITIZE: FilterGroup<SearchSort> = {
   ],
 }
 
-/** youtube.com's Filters panel signed out, in its order, as measured on 2026-11-10. */
-export const FILTER_GROUPS: FilterGroup[] = [TYPE, DURATION, UPLOAD_DATE, FEATURES, PRIORITIZE]
+/** Search control order, with YouTube's native filter codes retained for pasted links. */
+export const FILTER_GROUPS: FilterGroup[] = [TYPE, UPLOAD_DATE, DURATION, FEATURES, PRIORITIZE]
 
 const kept = (group: FilterGroup, value: string | null) => {
   const values = group.param === 'features' ? [...new Set(value?.split(','))] : [value]
@@ -126,6 +126,8 @@ export const searchParams = (search: string) => {
     if (value === undefined) params.delete(group.param)
     else params.set(group.param, value)
   }
+  if (params.get('watched') !== '1') params.delete('watched')
+  if (params.get('unwatched') !== '1' || params.has('watched')) params.delete('unwatched')
   const exact = params.get('exact') === '1' || sp.get('exact') === '1'
   if (exact) params.set('exact', '1')
   else params.delete('exact')
@@ -153,7 +155,7 @@ export const filterSearch = (params: URLSearchParams, group: FilterGroup, value:
 
 export const SEARCH_FILTERS_STORAGE_KEY = 'yt-client:search-filters'
 
-export type SavedSearchFilters = Partial<Record<'upload_date' | 'type' | 'duration' | 'sort' | 'features' | 'unwatched', string>>
+export type SavedSearchFilters = Partial<Record<'upload_date' | 'type' | 'duration' | 'sort' | 'features' | 'unwatched' | 'watched', string>>
 
 const SAVED_FILTER_KEYS = new Set<keyof SavedSearchFilters>([
   'upload_date',
@@ -162,6 +164,7 @@ const SAVED_FILTER_KEYS = new Set<keyof SavedSearchFilters>([
   'sort',
   'features',
   'unwatched',
+  'watched',
 ])
 
 const sanitizeParamsRecord = (source: URLSearchParams): SavedSearchFilters => {
@@ -172,6 +175,7 @@ const sanitizeParamsRecord = (source: URLSearchParams): SavedSearchFilters => {
     if (val) out[group.param] = val
   }
   if (normalized.get('unwatched') === '1') out.unwatched = '1'
+  if (normalized.get('watched') === '1') out.watched = '1'
   return out
 }
 
@@ -239,6 +243,7 @@ export const applySavedSearchFilters = (
   for (const key of SAVED_FILTER_KEYS) {
     const value = saved[key]
     if (!value || next.has(key)) continue
+    if ((key === 'watched' || key === 'unwatched') && (next.has('watched') || next.has('unwatched'))) continue
     if (options.hideShorts && key === 'type' && value === 'SHORTS') continue
     next.set(key, value)
   }
@@ -259,6 +264,7 @@ export const clearFilterSearch = (params: URLSearchParams): string => {
   const query = params.get('search_query')
   const next = new URLSearchParams()
   if (query !== null) next.set('search_query', query)
+  if (params.get('exact') === '1') next.set('exact', '1')
   return next.toString()
 }
 

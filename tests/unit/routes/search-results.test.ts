@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { visibleSearchRows } from '../../../src/routes/search-results'
+import { isWatchedVideo } from '../../../src/feeds/filter'
+import { hasWatchedResult, visibleSearchRows } from '../../../src/routes/search-results'
 
 describe('visibleSearchRows', () => {
   const rows = [
@@ -58,5 +59,35 @@ describe('visibleSearchRows', () => {
         videos: [{ id: 'v3', isShort: null }],
       },
     ])
+  })
+})
+
+describe('search result order and watch state', () => {
+  const video = { __typename: 'Video' as const, title: 'People also watched', progressPercent: 90 }
+  const shelf = { __typename: 'SearchShelf' as const, title: 'Popular', videos: [video], shorts: [] }
+  const related = { ...shelf, title: 'Related query', subtitle: 'People also search for' }
+
+  it('keeps actual results in source order and defers related searches even after a continuation', () => {
+    const channel = { __typename: 'Channel' as const, id: 'UC-creator', name: 'Recommended for you' }
+    const playlist = { __typename: 'Playlist' as const, id: 'PL-user' }
+    const latest = { ...shelf, title: 'Latest from People also watched' }
+    const rows = [channel, related, { ...shelf, title: 'People also watched' }, video, latest,
+      { ...shelf, subtitle: 'Recommended for you' }, playlist]
+    expect(visibleSearchRows(rows, false)).toEqual([channel, video, latest, playlist, related])
+  })
+
+  it('preserves genuine videos in a mixed shelf when Shorts are hidden', () => {
+    const mixed = { ...shelf, shorts: [{ ...video, isShort: true }] }
+    expect(visibleSearchRows([mixed], true)).toEqual([shelf])
+  })
+
+  it('uses only confirmed progress and applies local video filters to nested videos', () => {
+    const partial = { ...video, progressPercent: 89 }
+    const unknown = { ...video, progressPercent: null }
+    const card = { __typename: 'SearchCard' as const, videos: [partial, video, unknown] }
+    expect(hasWatchedResult([partial, unknown])).toBe(false)
+    expect(hasWatchedResult([card])).toBe(true)
+    expect(visibleSearchRows([video, partial, unknown, shelf, card], false, undefined, isWatchedVideo))
+      .toEqual([video, shelf, { ...card, videos: [video] }])
   })
 })

@@ -57,6 +57,7 @@ describe('feed view settings store', () => {
       subscriptions: 'grid',
       channel: 'grid',
       posts: 'list',
+      search: 'list',
       home: 'grid',
       other: 'grid',
     })
@@ -84,6 +85,15 @@ describe('feed view settings store', () => {
     setFeedLayout('posts', 'list')
     setFeedLayout('channel', 'grid')
     expect(reloadFeedViewSettings().layouts).toMatchObject({ posts: 'list', channel: 'grid' })
+  })
+
+  it('keeps search layout independent of the other surfaces across reloads', () => {
+    localStorage.setItem('yt-client:feed-view', JSON.stringify({ layouts: { posts: 'grid', channel: 'list' } }))
+    expect(reloadFeedViewSettings().layouts.search).toBe('list')
+    setFeedLayout('search', 'grid')
+    expect(reloadFeedViewSettings().layouts).toMatchObject({ search: 'grid', posts: 'grid', channel: 'list' })
+    setFeedLayout('posts', 'list')
+    expect(reloadFeedViewSettings().layouts.search).toBe('grid')
   })
 
   it('edits and resets Grid and List card styles independently', () => {

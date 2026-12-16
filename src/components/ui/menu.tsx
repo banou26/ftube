@@ -367,7 +367,8 @@ export const MenuItem = (
       <Link
         href={href}
         css={itemStyle}
-        role='menuitem'
+        role={resolvedRole}
+        aria-checked={checked}
         tabIndex={-1}
         aria-label={accessibleLabel}
         aria-keyshortcuts={ariaKeyShortcuts}

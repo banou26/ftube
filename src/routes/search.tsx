@@ -2,9 +2,9 @@ import type { SearchResultsQuery, SearchVideoFragment } from '../generated/graph
 import type { TargetedPointerEvent } from 'preact'
 
 import { css } from '@emotion/react'
-import { ChevronDown, ListVideo, SlidersHorizontal, X } from 'lucide-react'
-import { useCallback, useId, useRef, useState } from 'preact/hooks'
-import { useQuery } from 'urql'
+import { ChevronDown, ListVideo } from 'lucide-react'
+import { useId, useRef, useState } from 'preact/hooks'
+import { createRequest, useQuery } from 'urql'
 import { Link, useSearch } from 'wouter'
 
 import { useDocumentTitle } from '../app'
@@ -19,30 +19,16 @@ import { PreviewTriggerButton, usePreviewActivation } from '../components/previe
 import { Rail } from '../components/rail'
 import { MusicNote } from '../components/row-marks'
 import { SearchCard } from '../components/search-card'
-import { activeChip, chipSearch, SEARCH_CHIPS } from '../components/search-chips'
-import {
-  chosen,
-  clearFilterSearch,
-  clearSavedSearchFilters,
-  FILTER_GROUPS,
-  filterSearch,
-  hasActiveSearchFilters,
-  readSavedSearchFilters,
-  removable,
-  searchCorrectionHref,
-  searchFilters,
-  searchParams,
-  searchQueryHref,
-  writeSavedSearchFilters,
-} from '../components/search-filters'
+import { readSavedSearchFilters, searchCorrectionHref, searchFilters, searchParams, searchQueryHref } from '../components/search-filters'
+import { SearchTools } from '../components/search-tools'
 import { ShortsShelf } from '../components/shorts-shelf'
 import SubscribeButton from '../components/subscribe-button'
 import { Thumbnail } from '../components/thumbnail'
 import { TopicCard } from '../components/topic-card'
-import Dialog from '../components/ui/dialog'
 import { VerifiedBadge } from '../components/verified-badge'
 import { FeedSentinel, useInfiniteFeed } from '../components/use-infinite-feed'
 import { VideoCard, VideoCardMenu, watchHrefFor } from '../components/video-card'
+import { EMPTY_PAGES_LIMIT, isWatchedVideo } from '../feeds/filter'
 import { useFeedViewSettings } from '../feeds/settings'
 import { gql } from '../generated'
 import { cardState } from '../player/card-params'
@@ -51,7 +37,7 @@ import { HoverPreview } from '../player/hover-preview'
 import { usePrefetchOnIntent } from '../player/prefetch'
 import { useSetting } from '../settings'
 import { withPage } from './feed-pages'
-import { visibleSearchRows } from './search-results'
+import { hasWatchedResult, visibleSearchRows } from './search-results'
 
 type ResultsPage = SearchResultsQuery['search']
 type SearchRow = ResultsPage['results'][number]
@@ -106,7 +92,7 @@ const SEARCH_RESULTS_QUERY = gql(`
           horizontal
           collapsedCount
           videos { ...SearchVideo }
-          shorts { id title inlinePlayerParams thumbnail animatedThumbnail viewCount shortsSequence }
+          shorts { id title inlinePlayerParams thumbnail animatedThumbnail viewCount shortsSequence durationSeconds isLive isUpcoming progressPercent }
         }
       }
       topic {
@@ -272,168 +258,6 @@ const style = css`
     font-size: 1.4rem;
     line-height: 2rem;
     color: var(--text-secondary);
-  }
-
-  .toolbar {
-    display: flex;
-    align-items: center;
-    gap: 1.6rem;
-    padding-bottom: 1.2rem;
-  }
-
-  .filter-chips {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    gap: 1.2rem;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .filter-chips::-webkit-scrollbar {
-    display: none;
-  }
-
-  .filter-chip {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    height: 3.2rem;
-    padding: 0 1.2rem;
-    border: none;
-    border-radius: 0.8rem;
-    background: var(--bg-chip);
-    color: var(--text-primary);
-    font-size: 1.4rem;
-    font-weight: 500;
-    white-space: nowrap;
-    text-decoration: none;
-    cursor: pointer;
-    transition: background 0.15s ease;
-  }
-
-  .filter-chip:hover {
-    background: var(--bg-chip-hover);
-  }
-
-  .filter-chip.active {
-    background: var(--bg-inverse);
-    color: var(--text-inverse);
-  }
-
-  .filter-chip.active:hover {
-    background: var(--bg-inverse-hover);
-  }
-
-  .filter-toggle {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.8rem;
-    height: 3.6rem;
-    padding: 0 1.6rem;
-    border: none;
-    border-radius: 1.8rem;
-    background: transparent;
-    color: var(--text-primary);
-    font-size: 1.4rem;
-    font-weight: 500;
-    cursor: pointer;
-    transition: background 0.15s ease;
-  }
-
-  .filter-toggle:hover {
-    background: var(--bg-hover);
-  }
-
-  .filter-clear,
-  .filters-clear-link {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    height: 3.4rem;
-    padding: 0 1.2rem;
-    border-radius: 1.7rem;
-    font-size: 1.3rem;
-    font-weight: 500;
-    color: var(--accent);
-    text-decoration: none;
-    white-space: nowrap;
-    transition: background 0.15s ease;
-  }
-
-  .filter-clear:hover,
-  .filters-clear-link:hover {
-    background: var(--accent-tint);
-  }
-
-  .filters-footer {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1.2rem;
-    margin-top: 1.6rem;
-    padding-top: 1.2rem;
-    border-top: 1px solid var(--border-subtle);
-  }
-
-  .filters-note {
-    margin: 0;
-    font-size: 1.3rem;
-    line-height: 1.9rem;
-    color: var(--text-secondary);
-  }
-
-  .filters-note a {
-    color: var(--accent);
-    text-decoration: underline;
-  }
-
-  .filters {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-    gap: 2.4rem;
-  }
-
-  .group-title {
-    margin: 0 0 0.8rem;
-    padding-bottom: 1.2rem;
-    border-bottom: 1px solid var(--border-subtle);
-    font-size: 1.2rem;
-    font-weight: 500;
-    color: var(--text-primary);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-  }
-
-  .option {
-    display: flex;
-    align-items: center;
-    gap: 1.2rem;
-    width: fit-content;
-    padding: 0.8rem 0;
-    border: none;
-    background: transparent;
-    color: var(--text-secondary);
-    font-size: 1.4rem;
-    text-align: left;
-    text-decoration: none;
-    cursor: pointer;
-  }
-
-  .option:hover {
-    color: var(--text-primary);
-  }
-
-  .option.active {
-    color: var(--text-primary);
-    font-weight: 500;
-  }
-
-  .option svg {
-    flex: none;
-    margin: -0.2rem 0;
   }
 
   .refinements {
@@ -898,14 +722,41 @@ const style = css`
     }
   }
 
-  @media (max-width: 420px) {
-    .toolbar {
-      gap: 0.8rem;
-    }
+  .search-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 29rem), 1fr));
+    gap: 3.2rem 1.6rem;
+  }
 
-    .filter-toggle {
-      padding: 0 1rem;
-    }
+  .search-grid > :not(.result) { grid-column: 1 / -1; }
+
+  .search-grid > .result {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+  }
+
+  .search-grid > .result .thumb-wrap,
+  .search-grid > .result-placeholder .thumb {
+    min-width: 0;
+    max-width: none;
+  }
+
+  .search-grid > .result .title {
+    font-size: 1.6rem;
+    font-weight: 500;
+    line-height: 2.2rem;
+  }
+
+  .more-results {
+    display: block;
+    margin: 2.4rem auto;
+    padding: 0.8rem 1.6rem;
+    border: 1px solid var(--border);
+    border-radius: 2rem;
+    background: transparent;
+    color: var(--accent);
+    font-size: 1.4rem;
+    cursor: pointer;
   }
 `
 
@@ -1117,32 +968,35 @@ const SearchPage = () => {
   useDocumentTitle(query.length > 0 ? query : 'Search')
 
   const filters = searchFilters(params)
-  const chip = activeChip(params)
-  const [filtersOpen, setFiltersOpen] = useState(false)
-  // stable, or the dialog re-runs its focus effect on every navigation a filter makes
-  const closeFilters = useCallback(() => setFiltersOpen(false), [])
-
   const feedKey = `${query}|${JSON.stringify(filters)}`
   const [loaded, setLoaded] = useState<{ key: string, pages: ResultsPage[] }>({ key: feedKey, pages: [] })
   const pages = loaded.key === feedKey ? loaded.pages : []
 
-  const [{ data, error, fetching }, reexecute] = useQuery({
+  const variables = { query, filters, cursor: pages.at(-1)?.cursor }
+  const [{ data, error: queryError, fetching, operation }, reexecute] = useQuery({
     query: SEARCH_RESULTS_QUERY,
-    variables: { query, filters, cursor: pages[pages.length - 1]?.cursor },
-    pause: query.length === 0
+    variables,
+    pause: query.length === 0,
   })
-  const page = data?.search
+  // urql retains the previous answer while a new query or continuation is pending.
+  const current = query.length > 0 && operation?.key === createRequest(SEARCH_RESULTS_QUERY, variables).key
+  const page = current ? data?.search : undefined
+  const error = current ? queryError : undefined
+  const loadedPages = withPage(pages, page)
   const { items, cursor } = useInfiniteFeed({
-    pages: withPage(pages, page).map(entry => ({ items: entry.results, cursor: entry.cursor })),
+    pages: loadedPages.map(entry => ({ items: entry.results, cursor: entry.cursor })),
     key: rowKey
   })
-  const visibleItems = visibleSearchRows(items, hideShorts, feedSettings)
-
-  // shown until the first page says upstream has none, so the row does not shift on most searches
-  const unwatchedChip = (pages[0] ?? page)?.unwatchedChip ?? true
-  const topic = (pages[0] ?? page)?.topic
-  const correction = (pages[0] ?? page)?.correction
-  const emptyNotice = (pages[0] ?? page)?.emptyNotice
+  const watched = params.has('watched')
+  const videoFilter = watched ? isWatchedVideo : undefined
+  const visible = (rows: SearchRow[]) => visibleSearchRows(rows, hideShorts, feedSettings, videoFilter)
+  const visibleItems = visible(items)
+  const stalled = Boolean(cursor && loadedPages.length >= EMPTY_PAGES_LIMIT
+    && loadedPages.slice(-EMPTY_PAGES_LIMIT).every(entry => visible(entry.results).length === 0))
+  const first = loadedPages[0]
+  const topic = videoFilter ? undefined : first?.topic
+  const correction = first?.correction
+  const emptyNotice = first?.emptyNotice
   const topicChannel = topic
     ? items.find((row): row is Extract<SearchRow, { __typename: 'Channel' }> =>
         row.__typename === 'Channel' && row.id === topic.channelId)
@@ -1160,110 +1014,16 @@ const SearchPage = () => {
           ? `Showing results for ${correction.correctedQuery} instead of ${query}`
           : `Results for ${query}`}
       </h1>
-      <div className='toolbar'>
-        <div className='filter-chips'>
-          {SEARCH_CHIPS.filter(entry => (entry.id !== 'unwatched' || unwatchedChip) && (!hideShorts || entry.id !== 'shorts')).map((entry) => {
-            const nextQuery = chipSearch(params, entry)
-            return (
-              <Link
-                key={entry.id}
-                href={`/results?${nextQuery}`}
-                className={entry.id === chip ? 'filter-chip active' : 'filter-chip'}
-                aria-current={entry.id === chip ? 'true' : undefined}
-                onClick={() => writeSavedSearchFilters(searchParams(nextQuery))}
-              >
-                {entry.label}
-              </Link>
-            )
-          })}
-        </div>
-        {hasActiveSearchFilters(params)
-          ? (
-            <Link
-              href={`/results?${clearFilterSearch(params)}`}
-              className='filter-clear'
-              onClick={clearSavedSearchFilters}
-            >
-              Clear filters
-            </Link>
-          )
-          : undefined}
-        <button type='button' className='filter-toggle' onClick={() => setFiltersOpen(true)}>
-          Filters
-          <SlidersHorizontal size={20} strokeWidth={1.5} />
-        </button>
-      </div>
-      {filtersOpen
-        ? (
-          <Dialog title='Search filters' wide onClose={closeFilters}>
-            <div className='filters'>
-              {FILTER_GROUPS.map(group => (
-                <div key={group.param}>
-                  <h3 className='group-title'>{group.label}</h3>
-                  {group.options
-                    .filter(option => !hideShorts || !(group.param === 'type' && option.value === 'SHORTS'))
-                    .map(option => {
-                    const active = chosen(params, group).includes(option.value)
-                    const nextQuery = active && !removable(group) ? params.toString() : filterSearch(params, group, option.value)
-                    return (
-                      <Link
-                        key={option.value}
-                        href={`/results?${nextQuery}`}
-                        className={active ? 'option active' : 'option'}
-                        aria-current={active ? 'true' : undefined}
-                        data-no-nav={active && !removable(group) ? 'true' : undefined}
-                        onClick={(event: MouseEvent) => {
-                          if (active && !removable(group)) {
-                            event.preventDefault()
-                            return
-                          }
-                          writeSavedSearchFilters(searchParams(nextQuery))
-                          setFiltersOpen(false)
-                        }}
-                      >
-                        {option.label}
-                        {active && removable(group) ? <X size={20} strokeWidth={1.5} /> : undefined}
-                      </Link>
-                    )
-                  })}
-                </div>
-              ))}
-            </div>
-            {hideShorts || hasActiveSearchFilters(params)
-              ? (
-                <div className='filters-footer'>
-                  {hideShorts
-                    ? (
-                      <p className='filters-note'>
-                        Shorts filter and Shorts results are hidden by{' '}
-                        <Link href='/settings?section=general' onClick={closeFilters}>Hide Shorts</Link> in Settings.
-                      </p>
-                    )
-                    : <span />}
-                  {hasActiveSearchFilters(params)
-                    ? (
-                      <Link
-                        href={`/results?${clearFilterSearch(params)}`}
-                        className='filters-clear-link'
-                        onClick={() => {
-                          clearSavedSearchFilters()
-                          closeFilters()
-                        }}
-                      >
-                        Clear all filters
-                      </Link>
-                    )
-                    : undefined}
-                </div>
-              )
-              : undefined}
-          </Dialog>
-        )
-        : undefined}
-      {page?.refinements && page.refinements.length > 0
+      <SearchTools
+        params={params}
+        hideShorts={hideShorts}
+        unwatched={Boolean(first?.unwatchedChip)}
+        watched={watched || hasWatchedResult(visibleItems)}
+      />
+      {first?.refinements && first.refinements.length > 0
         ? (
           <div className='refinements'>
-            {page.refinements.map(refinement => (
+            {first.refinements.map(refinement => (
               <Link
                 key={refinement}
                 href={searchQueryHref(refinement, readSavedSearchFilters(), { hideShorts })}
@@ -1304,7 +1064,7 @@ const SearchPage = () => {
         )
         : undefined}
       <div className='columns'>
-        <div className='results'>
+        <div className={feedSettings.layouts.search === 'grid' ? 'results search-grid' : 'results'}>
           {visibleItems.map(row => {
             if (row.__typename === 'SearchCard') return <SearchCard key={rowKey(row)} card={row} />
             if (row.__typename === 'SearchShelf') return <ResultShelf key={rowKey(row)} shelf={row} showDuration={feedSettings.showDuration} />
@@ -1415,7 +1175,7 @@ const SearchPage = () => {
           )
           : undefined}
       </div>
-      {query.length > 0 && !fetching && !error && visibleItems.length === 0
+      {query.length > 0 && !fetching && !error && !cursor && visibleItems.length === 0
         ? emptyNotice
           ? (
             <div className='status empty-notice' role='status'>
@@ -1427,7 +1187,8 @@ const SearchPage = () => {
         : undefined}
       {fetching && visibleItems.length > 0 ? <p className='status'>Loading more…</p> : undefined}
       {error && !fetching ? <DataFailure error={error} reexecute={reexecute} /> : undefined}
-      <FeedSentinel onVisible={onMore} disabled={fetching || !cursor} />
+      {stalled && !fetching && !error && <button className='more-results' type='button' onClick={onMore}>Load more results</button>}
+      <FeedSentinel key={cursor} onVisible={onMore} disabled={fetching || Boolean(error) || !cursor || stalled} />
     </main>
   )
 }

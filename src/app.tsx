@@ -226,6 +226,8 @@ const MainApp = () => {
   const mountPartySync = hasStoredParty || partyState.status !== 'idle' || location === '/party' || search.includes('party=')
   const mountPartyChat = partyState.status === 'active' || partyState.status === 'joining'
   const route = routeKeyOf(location, search)
+  // Keep the search controls mounted across filter changes. History still saves the scroll offset for each URL.
+  const contentKey = location === '/results' ? `/results?${new URLSearchParams(search).get('search_query') ?? ''}` : route
   const [collapsed, setCollapsed] = useState(() => getSettings().guideCollapsed)
   const [drawer, setDrawer] = useState<'menu' | 'explore'>()
   const narrow = useMediaQuery('(max-width: 1312px)')
@@ -332,7 +334,7 @@ const MainApp = () => {
       <div className='content'>
         {guideVariant ? <Guide variant={guideVariant} transparent={guideTransparent} /> : undefined}
         <div ref={pageRef} className={guideVariant ? `page guide-${guideVariant}` : 'page'}>
-          <ErrorBoundary key={route}>
+          <ErrorBoundary key={contentKey}>
             <Suspense fallback={<div className='route-loading' />}>
             <Switch>
               <Route path='/' component={HomePage} />

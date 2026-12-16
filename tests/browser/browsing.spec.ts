@@ -68,7 +68,7 @@ test('bolds the completion in suggestions and keeps the list up while the next o
   await expect(list).toBeHidden()
 })
 
-test('search has the chip row, a filters dialog, wide rows and a preview on hover', async ({ page }) => {
+test('search has the chip row, persistent filters, wide rows and a preview on hover', async ({ page }) => {
   test.setTimeout(240_000)
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/results?search_query=blender')
@@ -76,7 +76,7 @@ test('search has the chip row, a filters dialog, wide rows and a preview on hove
   await expect(rows.first()).toBeVisible({ timeout: 120_000 })
 
   const chips = page.locator('.filter-chip')
-  await expect(chips).toHaveText(['All', 'Shorts', 'Unwatched', 'Videos', 'Recently uploaded', 'Live'])
+  await expect(chips).toHaveText(['All', 'Videos', 'Shorts', 'Unwatched', 'Recently uploaded', 'Live'])
   await expect(page.getByRole('link', { name: 'All', exact: true })).toHaveAttribute('aria-current', 'true')
   await expect(page.getByText(/About [\d,]+ results/)).toHaveCount(0)
 
@@ -87,11 +87,13 @@ test('search has the chip row, a filters dialog, wide rows and a preview on hove
   await expect(rows.first().locator('video')).toHaveCount(1, { timeout: 30_000 })
   await page.mouse.move(0, 0)
 
-  await page.getByRole('button', { name: /^Filters/ }).click()
-  const dialog = page.getByRole('dialog', { name: 'Search filters' })
-  await expect(dialog).toBeVisible()
-  await dialog.getByRole('link', { name: 'Over 20 minutes' }).click()
-  await expect(dialog).toBeHidden()
+  const duration = page.getByRole('button', { name: /^Duration/ })
+  await duration.click()
+  const menu = page.getByRole('menu', { name: 'Duration' })
+  await expect(menu).toBeVisible()
+  await menu.getByRole('menuitemradio', { name: 'Over 20 minutes' }).click()
+  await expect(menu).toBeHidden()
+  await expect(duration).toContainText('Over 20 minutes')
   await expect(page).toHaveURL(/duration=OVER_TWENTY_MINS/)
 
   await page.getByRole('link', { name: 'Videos', exact: true }).click()

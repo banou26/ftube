@@ -24,14 +24,16 @@ test('remembers search filters across queries, supports Clear filters, respects 
   await expect(host.getByText('Result for initial')).toBeVisible()
   await expect(host.getByRole('link', { name: 'Clear filters', exact: true })).toHaveCount(0)
 
-  // 1. Apply Upload date + Duration via Filters dialog and verify both persist into subsequent header search.
-  await host.getByRole('button', { name: 'Filters', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Search filters', exact: true })
-  await dialog.getByRole('link', { name: 'This month', exact: true }).click()
+  // 1. Apply Upload date + Duration via persistent filters and verify both persist into subsequent header search.
+  const upload = host.getByRole('button', { name: /^Upload date/ })
+  const duration = host.getByRole('button', { name: /^Duration/ })
+  const type = host.getByRole('button', { name: /^Type/ })
+  await upload.click()
+  await page.getByRole('menuitemradio', { name: 'This month', exact: true }).click()
   await expect.poll(() => page.evaluate(() => location.search)).toContain('upload_date=MONTH')
 
-  await host.getByRole('button', { name: 'Filters', exact: true }).click()
-  await dialog.getByRole('link', { name: 'Under 3 minutes', exact: true }).click()
+  await duration.click()
+  await page.getByRole('menuitemradio', { name: 'Under 3 minutes', exact: true }).click()
   await expect.poll(() => page.evaluate(() => location.search)).toContain('duration=UNDER_THREE_MINS')
   await expect(host.getByRole('link', { name: 'Clear filters', exact: true })).toBeVisible()
 
@@ -59,11 +61,11 @@ test('remembers search filters across queries, supports Clear filters, respects 
   await expect(host.getByText('Result for music')).toBeVisible()
   await expect.poll(() => page.evaluate(() => location.search)).toBe('?search_query=music')
 
-  // 3. Remember Shorts filter + This week via Filters dialog, then enable Hide Shorts in Settings and verify scope text + Shorts strip.
-  await host.getByRole('button', { name: 'Filters', exact: true }).click()
-  await dialog.getByRole('link', { name: 'This week', exact: true }).click()
-  await host.getByRole('button', { name: 'Filters', exact: true }).click()
-  await dialog.getByRole('link', { name: 'Shorts', exact: true }).click()
+  // 3. Remember Shorts filter + This week via persistent filters, then enable Hide Shorts in Settings and verify scope text + Shorts strip.
+  await upload.click()
+  await page.getByRole('menuitemradio', { name: 'This week', exact: true }).click()
+  await type.click()
+  await page.getByRole('menuitemradio', { name: 'Shorts', exact: true }).click()
   await expect.poll(() => page.evaluate(() => location.search)).toContain('type=SHORTS')
 
   // Navigate to Settings via the Filters -> wait until Hide Shorts toggle is visible.
@@ -81,6 +83,7 @@ test('remembers search filters across queries, supports Clear filters, respects 
   await expect(host.getByText('Short for cars')).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => location.search)).toBe('?search_query=cars&upload_date=WEEK')
 
-  await host.getByRole('button', { name: 'Filters', exact: true }).click()
-  await expect(dialog).toContainText('Shorts filter and Shorts results are hidden by Hide Shorts in Settings.')
+  await type.click()
+  await expect(page.getByRole('menuitemradio', { name: 'Shorts', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('menuitem', { name: 'Hide Shorts settings' })).toHaveAttribute('href', '/settings?section=general')
 })

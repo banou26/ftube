@@ -3,30 +3,25 @@ import type { FeedViewSettings } from '../feeds/settings'
 
 import {
   isMostRelevantShelfTitle,
+  isWatchedVideo,
   matchesBlockedChannels,
-  matchesBlockedKeywords,
   matchesGlobalFeedRules,
 } from '../feeds/filter'
-import { filterOutShorts, isShortVideo } from '../shorts-filter'
+import { isAllowedWithHideShorts } from '../shorts-filter'
 
-type SearchVideoLike = FilterableVideo & {
-  __typename?: 'Video'
-  isShort?: boolean | null
-}
-
+type SearchVideoLike = FilterableVideo & { __typename?: 'Video' }
 type SearchShelfLike = {
   __typename?: 'SearchShelf'
   title?: string | null
-  videos: readonly (FilterableVideo & { isShort?: boolean | null })[]
+  subtitle?: string | null
+  videos: readonly FilterableVideo[]
   shorts: readonly FilterableVideo[]
 }
-
 type SearchCardLike = {
   __typename?: 'SearchCard'
   cardChannel?: { id?: string | null, name?: string | null, handle?: string | null } | null
-  videos: readonly (FilterableVideo & { isShort?: boolean | null })[]
+  videos: readonly FilterableVideo[]
 }
-
 type SearchChannelLike = {
   __typename?: 'Channel'
   id?: string | null
@@ -41,54 +36,50 @@ const isSearchShelf = (row: FilterableSearchRow): row is SearchShelfLike => row.
 const isSearchCard = (row: FilterableSearchRow): row is SearchCardLike => row.__typename === 'SearchCard'
 const isSearchChannel = (row: FilterableSearchRow): row is SearchChannelLike => row.__typename === 'Channel'
 
-/** Removes Shorts and hidden/blocked videos, channels, cards, and shelves from search results. */
+// Only upstream shelf labels identify recommendations. Never infer relevance from a title or a keyword match.
+const RECOMMENDATION = /^(?:people also watched|viewers also watched|recommended for you|you might also like)$/i
+const RELATED = /^people also search for$/i
+
+/** A Watched filter is meaningful only when actual search results include viewing progress. */
+export const hasWatchedResult = (rows: readonly FilterableSearchRow[]) => rows.some(row =>
+  isSearchVideo(row) ? isWatchedVideo(row)
+    : isSearchShelf(row) ? row.videos.some(isWatchedVideo) || row.shorts.some(isWatchedVideo)
+      : isSearchCard(row) && row.videos.some(isWatchedVideo))
+
+/** Preserve source order across pages and keep related query carousels after the matching results. */
 export const visibleSearchRows = <Row extends FilterableSearchRow>(
   rows: readonly Row[],
   hideShorts: boolean,
   feedSettings?: FeedViewSettings,
+  videoFilter?: (video: FilterableVideo) => boolean,
 ): Row[] => {
-  if (!hideShorts && !feedSettings) return [...rows]
   const kept: Row[] = []
+  const related: Row[] = []
+  const accepts = (video: FilterableVideo) =>
+    (!videoFilter || videoFilter(video)) && (feedSettings
+      ? matchesGlobalFeedRules(video, feedSettings, hideShorts)
+      : isAllowedWithHideShorts(video, hideShorts))
   for (const row of rows) {
     if (isSearchVideo(row)) {
-      const ok = feedSettings
-        ? matchesGlobalFeedRules(row, feedSettings, hideShorts)
-        : !isShortVideo(row)
-      if (ok) kept.push(row)
-      continue
-    }
-    if (isSearchChannel(row)) {
-      if (feedSettings && matchesBlockedChannels({ channel: row }, feedSettings.blockedChannels)) continue
-      kept.push(row)
-      continue
-    }
-    if (isSearchShelf(row)) {
+      if (accepts(row)) kept.push(row)
+    } else if (isSearchShelf(row)) {
+      const labels = [row.title?.trim() ?? '', row.subtitle?.trim() ?? '']
+      if (labels.some(label => RECOMMENDATION.test(label))) continue
       if (feedSettings?.hide.mostRelevant && isMostRelevantShelfTitle(row.title)) continue
-      if (hideShorts && row.shorts.length > 0) continue
-      const shorts = feedSettings
-        ? row.shorts.filter(short =>
-          !matchesBlockedKeywords(short, feedSettings.blockedKeywords)
-          && !matchesBlockedChannels(short, feedSettings.blockedChannels))
-        : row.shorts
-      const videos = feedSettings
-        ? row.videos.filter(video => matchesGlobalFeedRules(video, feedSettings, hideShorts))
-        : filterOutShorts(row.videos, hideShorts)
-      if (videos.length > 0 || shorts.length > 0) {
-        kept.push({ ...row, shorts, videos } as Row)
+      const shorts = hideShorts ? [] : row.shorts.filter(accepts)
+      const videos = row.videos.filter(accepts)
+      if (videos.length || shorts.length) {
+        const group = labels.some(label => RELATED.test(label)) ? related : kept
+        group.push({ ...row, shorts, videos } as Row)
       }
-      continue
+    } else if (isSearchCard(row)) {
+      if (feedSettings && row.cardChannel && matchesBlockedChannels({ channel: row.cardChannel }, feedSettings.blockedChannels)) continue
+      const videos = row.videos.filter(accepts)
+      if (!videoFilter || videos.length) kept.push({ ...row, videos } as Row)
+    } else if (!videoFilter) {
+      if (isSearchChannel(row) && feedSettings && matchesBlockedChannels({ channel: row }, feedSettings.blockedChannels)) continue
+      kept.push(row)
     }
-    if (isSearchCard(row)) {
-      if (feedSettings && row.cardChannel && matchesBlockedChannels({ channel: row.cardChannel }, feedSettings.blockedChannels)) {
-        continue
-      }
-      const videos = feedSettings
-        ? row.videos.filter(video => matchesGlobalFeedRules(video, feedSettings, hideShorts))
-        : filterOutShorts(row.videos, hideShorts)
-      kept.push({ ...row, videos } as Row)
-      continue
-    }
-    kept.push(row)
   }
-  return kept
+  return [...kept, ...related]
 }

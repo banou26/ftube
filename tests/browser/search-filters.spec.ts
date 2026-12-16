@@ -4,48 +4,46 @@ import { expect, test } from './test'
 
 test.use({ colorScheme: 'light' })
 
-const filtersDialog = async (page: Page) => {
-  await page.getByRole('button', { name: 'Filters', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Search filters' })
-  await expect(dialog).toBeVisible()
-  return dialog
+const menu = async (page: Page, label: string) => {
+  await page.getByRole('group', { name: 'Search filters' }).getByRole('button', { name: new RegExp(`^${label}`) }).click()
+  const panel = page.getByRole('menu', { name: label, exact: true })
+  await expect(panel).toBeVisible()
+  return panel
 }
 
-// measured on youtube.com signed out, 2026-11-10
-test('the Filters panel has youtube.com\'s groups and labels, Relevance held until Popularity is picked', async ({ page }) => {
+test('five search menus remain visible across choices with Relevance as the default', async ({ page }) => {
   test.setTimeout(240_000)
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/results?search_query=lofi')
-  const dialog = await filtersDialog(page)
-  await expect(dialog.locator('.group-title')).toHaveText(['Type', 'Duration', 'Upload date', 'Features', 'Prioritize'])
-  await expect(dialog.locator('.filters > div').first().getByRole('link')).toHaveText(['Videos', 'Shorts', 'Channels', 'Playlists', 'Movies'])
-  await expect(dialog.locator('.filters > div').nth(1).getByRole('link')).toHaveText(['Under 3 minutes', '3 - 20 minutes', 'Over 20 minutes'])
-  await expect(dialog.getByRole('link', { name: 'Subtitles/CC' })).toBeVisible()
-  await expect(dialog.getByRole('link', { name: '360°' })).toBeVisible()
-  const relevance = dialog.getByRole('link', { name: 'Relevance' })
-  await expect(relevance).toHaveAttribute('aria-current', 'true')
-  await relevance.click()
-  await expect(dialog).toBeVisible()
-  await dialog.getByRole('link', { name: 'Popularity' }).click()
+  const groups = page.getByRole('group', { name: 'Search filters' })
+  await expect(groups.locator('button small')).toHaveText(['Type', 'Upload date', 'Duration', 'Features', 'Sort by'])
+  await expect((await menu(page, 'Type')).getByRole('menuitemradio')).toHaveText(['Videos', 'Shorts', 'Channels', 'Playlists', 'Movies'])
+  await expect((await menu(page, 'Duration')).getByRole('menuitemradio')).toHaveText(['Under 3 minutes', '3 - 20 minutes', 'Over 20 minutes'])
+  const features = await menu(page, 'Features')
+  await expect(features.getByRole('menuitemcheckbox', { name: 'Subtitles/CC' })).toBeVisible()
+  await expect(features.getByRole('menuitemcheckbox', { name: '360°' })).toBeVisible()
+  const sort = await menu(page, 'Sort by')
+  const relevance = sort.getByRole('menuitemradio', { name: 'Relevance' })
+  await expect(relevance).toHaveAttribute('aria-checked', 'true')
+  await sort.getByRole('menuitemradio', { name: 'Popularity' }).click()
   await expect(page).toHaveURL(/[?&]sort=POPULARITY/)
-
-  await filtersDialog(page)
-  await expect(dialog.getByRole('link', { name: 'Popularity' })).toHaveAttribute('aria-current', 'true')
-  await expect(dialog.getByRole('link', { name: 'Relevance' })).not.toHaveAttribute('aria-current')
-  await dialog.getByRole('link', { name: 'Relevance' }).click()
+  await expect(groups).toBeVisible()
+  await menu(page, 'Sort by')
+  await expect(sort.getByRole('menuitemradio', { name: 'Popularity' })).toHaveAttribute('aria-checked', 'true')
+  await expect(relevance).toHaveAttribute('aria-checked', 'false')
+  await relevance.click()
   await expect(page).not.toHaveURL(/sort=/)
 })
 
 test('a youtube.com filter link keeps its filter, and the next pick writes it readable', async ({ page }) => {
   test.setTimeout(240_000)
   await page.setViewportSize({ width: 1280, height: 900 })
-  // youtube.com's own Playlists link, as its address bar spells it
   await page.goto('/results?search_query=lofi&sp=EgIQAw%253D%253D')
   await expect(page.locator('main .results a.playlist-thumb').first()).toBeVisible({ timeout: 120_000 })
   await expect(page.locator('main .results > :not(.result-placeholder)').filter({ hasNot: page.locator('a.playlist-thumb') })).toHaveCount(0)
-  const dialog = await filtersDialog(page)
-  await expect(dialog.getByRole('link', { name: 'Playlists' })).toHaveAttribute('aria-current', 'true')
-  await dialog.getByRole('link', { name: 'Popularity' }).click()
+  const type = await menu(page, 'Type')
+  await expect(type.getByRole('menuitemradio', { name: 'Playlists' })).toHaveAttribute('aria-checked', 'true')
+  await (await menu(page, 'Sort by')).getByRole('menuitemradio', { name: 'Popularity' }).click()
   await expect(page).toHaveURL(/[?&]type=PLAYLIST/)
   await expect(page).toHaveURL(/[?&]sort=POPULARITY/)
   await expect(page).not.toHaveURL(/[?&]sp=/)
@@ -57,6 +55,6 @@ test('an unknown or wrongly cased filter value is ignored rather than shown as a
   await page.goto('/results?search_query=lofi+playlist&type=playlist&features=hd')
   await expect(page.locator('main .results a[href]').first()).toBeVisible({ timeout: 120_000 })
   await expect(page.locator('main .status')).toHaveCount(0)
-  const dialog = await filtersDialog(page)
-  await expect(dialog.locator('.option[aria-current="true"]')).toHaveText(['Relevance'])
+  await expect(page.getByRole('group', { name: 'Search filters' }).locator('strong'))
+    .toHaveText(['All', 'All', 'All', 'All', 'Relevance'])
 })

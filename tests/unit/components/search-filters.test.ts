@@ -29,13 +29,13 @@ afterEach(() => {
 })
 
 describe('search filters', () => {
-  it('has the groups and labels of youtube.com\'s Filters panel signed out, in its order', () => {
+  it('has the groups and labels of the persistent search controls in display order', () => {
     expect(FILTER_GROUPS.map(entry => [entry.label, entry.options.map(option => option.label)])).toEqual([
       ['Type', ['Videos', 'Shorts', 'Channels', 'Playlists', 'Movies']],
-      ['Duration', ['Under 3 minutes', '3 - 20 minutes', 'Over 20 minutes']],
       ['Upload date', ['Today', 'This week', 'This month', 'This year']],
+      ['Duration', ['Under 3 minutes', '3 - 20 minutes', 'Over 20 minutes']],
       ['Features', ['Live', '4K', 'HD', 'Subtitles/CC', 'Creative Commons', '360°', 'VR180', '3D', 'HDR', 'Location', 'Purchased']],
-      ['Prioritize', ['Relevance', 'Popularity']],
+      ['Sort by', ['Relevance', 'Popularity']],
     ])
   })
 
@@ -134,22 +134,31 @@ describe('search filters', () => {
 
   it('holds Relevance until Popularity is picked, and only picking Relevance leaves Popularity', () => {
     const plain = searchParams('search_query=lofi')
-    expect(chosen(plain, group('Prioritize'))).toEqual(['RELEVANCE'])
-    expect(removable(group('Prioritize'))).toBe(false)
-    const popular = filterSearch(plain, group('Prioritize'), 'POPULARITY')
+    expect(chosen(plain, group('Sort by'))).toEqual(['RELEVANCE'])
+    expect(removable(group('Sort by'))).toBe(false)
+    const popular = filterSearch(plain, group('Sort by'), 'POPULARITY')
     expect(popular).toBe('search_query=lofi&sort=POPULARITY')
-    expect(chosen(searchParams(popular), group('Prioritize'))).toEqual(['POPULARITY'])
-    expect(filterSearch(searchParams(popular), group('Prioritize'), 'RELEVANCE')).toBe('search_query=lofi')
+    expect(chosen(searchParams(popular), group('Sort by'))).toEqual(['POPULARITY'])
+    expect(filterSearch(searchParams(popular), group('Sort by'), 'RELEVANCE')).toBe('search_query=lofi')
   })
 
   it('writes a filter picked on a youtube.com link as readable parameters and drops the sp=', () => {
     const pasted = searchParams('search_query=lofi&sp=EgIQAw%253D%253D')
     expect(chosen(pasted, group('Type'))).toEqual(['PLAYLIST'])
-    expect(filterSearch(pasted, group('Prioritize'), 'POPULARITY')).toBe('search_query=lofi&type=PLAYLIST&sort=POPULARITY')
+    expect(filterSearch(pasted, group('Sort by'), 'POPULARITY')).toBe('search_query=lofi&type=PLAYLIST&sort=POPULARITY')
   })
 })
 
 describe('search filter memory', () => {
+  it('stores watch state exclusively, leaves watched progress local and preserves verbatim searches on reset', () => {
+    const params = searchParams('search_query=winter&watched=1&unwatched=1&exact=1')
+    expect(extractSearchFilterParams(params)).toEqual({ watched: '1' })
+    expect(searchFilters(params).unwatched).toBeUndefined()
+    expect(clearFilterSearch(params)).toBe('search_query=winter&exact=1')
+    expect(applySavedSearchFilters(params, { unwatched: '1' }).has('unwatched')).toBe(false)
+    expect(searchParams('watched=invalid&unwatched=0').toString()).toBe('')
+  })
+
   it('extracts valid search filters, checks active state, and clears filter parameters cleanly', () => {
     const params = searchParams('?search_query=music&upload_date=MONTH&sort=POPULARITY&unwatched=1&bogus=nope')
     expect(hasActiveSearchFilters(params)).toBe(true)
