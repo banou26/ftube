@@ -514,8 +514,8 @@ const style = css`
 
   &.shelf::before,
   &.carousel::before {
-    inset: 0;
-    border-radius: 1.2rem;
+    inset: var(--card-hover-inset, 0);
+    border-radius: var(--card-hover-radius, 1.2rem);
   }
 
   @media (hover: hover) {

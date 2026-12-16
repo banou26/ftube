@@ -113,7 +113,7 @@ export const MissedShelf = (
         <Close size={22} />
       </button>
     </div>
-    <Rail label='missed items' count={items.length}>
+    <Rail cardGutter label='missed items' count={items.length}>
       {items.map(item => item.kind === 'video'
         ? (
           <div key={itemKey(item)} className='missed-video'>

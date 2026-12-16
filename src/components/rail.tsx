@@ -27,17 +27,21 @@ const style = css`
     display: none;
   }
 
-  & > .track:has(> .tile) {
-    --card-hover-inset: -1rem;
+  /* Extend the scrollport around the cards without moving the first thumbnail or its snap point. */
+  &[data-card-gutter] > .track, & > .track:has(> .tile) {
+    --gutter: 1rem;
+    --card-hover-inset: calc(-1 * var(--gutter));
     --card-hover-radius: 1.6rem;
     gap: var(--rail-gap, 2rem);
-    padding: 1rem;
-    margin: -1rem;
-    scroll-padding-inline: 1rem;
+    padding: var(--gutter);
+    margin: var(--card-hover-inset);
+    scroll-padding-inline: var(--gutter);
   }
 
+  &[data-card-gutter] > .track { --gutter: 0.8rem; }
+
   @media (max-width: 792px) {
-    overflow-x: clip;
+    &:not([data-card-gutter]) { overflow-x: clip; }
   }
 
   & > .track > * {
@@ -144,9 +148,11 @@ const EDGE_SNAP_PX = 24
  * and `resetKey` resets scroll position when switching entities with the same count.
  */
 export const Rail = (
-  { label, count, wholeCards = false, variant = 'floating', resetKey, children }: {
+  { label, count, cardGutter, wholeCards = false, variant = 'floating', resetKey, children }: {
     label: string
     count: number
+    /** The enclosing shelf has room for a regular card's hover and focus background. */
+    cardGutter?: boolean
     wholeCards?: boolean
     variant?: 'floating' | 'edge'
     resetKey?: string | number
@@ -208,7 +214,7 @@ export const Rail = (
   }
 
   return (
-    <div css={style} data-variant={variant}>
+    <div css={style} data-variant={variant} data-card-gutter={cardGutter || undefined}>
       {!atStart
         ? (
           <button type='button' className='arrow left' aria-label={`Previous ${label}`} onClick={() => scrollBy(-1)}>

@@ -66,7 +66,7 @@ export const HomeTopicRow = ({ label, videos, showDuration, onAccept, onDismiss 
       <button type='button' onClick={onDismiss}><Close size={16} /> Not interested</button>
       <button type='button' className='positive' onClick={onAccept}><Like size={16} /> Show me more</button>
     </div>
-    <Rail label={label} count={videos.length}>
+    <Rail cardGutter label={label} count={videos.length}>
       {videos.map(video => (
         <div key={video.id} className='topic-video'>
           <VideoCard video={video} variant='shelf' recommendable showDuration={showDuration} />

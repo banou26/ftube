@@ -16,6 +16,58 @@ const mount = async (page: Page, mode: Parameters<typeof import('./fixtures/miss
   return host
 }
 
+test('the hover and focus tint surrounds the whole missed card at both ends without moving it', async ({ page, browserName }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 1512, height: 780 })
+  const host = await mount(page, 'normal')
+  const regular = host.getByText('Ordinary recommendation', { exact: true }).locator('xpath=ancestor::article')
+  const tint = await regular.evaluate(node => {
+    const css = getComputedStyle(node, '::before')
+    return { inset: css.inset, radius: css.borderRadius }
+  })
+  expect(parseFloat(tint.inset)).toBeLessThan(0)
+  for (const surface of ['home', 'channel']) {
+    if (surface === 'channel') await host.dispatchEvent('channel')
+    const shelf = host.locator(`[data-missed-shelf="${surface}"]`)
+    const cards = shelf.locator('.missed-video article')
+    const track = shelf.locator('.track').first()
+    await expect(cards.first()).toBeVisible()
+    for (const width of [1512, 774, 390, 320]) {
+      await page.setViewportSize({ width, height: 800 })
+      for (const end of surface === 'home' ? [false, true] : [false]) {
+        await track.evaluate((el, last) => el.scrollTo({ left: last ? el.scrollWidth : 0, behavior: 'instant' }), end)
+        const card = end ? cards.last() : cards.first()
+        await card.scrollIntoViewIfNeeded()
+        const before = await card.boundingBox()
+        await card.hover()
+        const metrics = await card.evaluate(node => {
+          const css = getComputedStyle(node, '::before')
+          const clip = node.closest('.track')!.getBoundingClientRect()
+          const rect = node.getBoundingClientRect()
+          return {
+            paint: { inset: css.inset, radius: css.borderRadius },
+            room: Math.min(rect.left - clip.left, clip.right - rect.right, rect.top - clip.top, clip.bottom - rect.bottom),
+            overflow: document.documentElement.scrollWidth - innerWidth,
+          }
+        })
+        expect(metrics.paint).toEqual(tint)
+        expect(metrics.room).toBeGreaterThanOrEqual(-parseFloat(tint.inset) - 1)
+        expect(metrics.overflow).toBeLessThanOrEqual(0)
+        expect(await card.boundingBox()).toEqual(before)
+        await expect.poll(() => card.evaluate(node => getComputedStyle(node, '::before').backgroundColor))
+          .not.toBe('rgba(0, 0, 0, 0)')
+      }
+    }
+    await page.mouse.move(1, 1)
+    await page.keyboard.press(process.platform === 'darwin' && browserName === 'webkit' ? 'Alt+Tab' : 'Tab')
+    const title = cards.first().locator('[data-kb-card-primary]')
+    await title.focus()
+    await expect(title).toBeFocused()
+    await expect.poll(() => cards.first().evaluate(node => getComputedStyle(node, '::before').backgroundColor))
+      .not.toBe('rgba(0, 0, 0, 0)')
+  }
+})
+
 test('uses a single subscription page, pages horizontally, and dismisses Home and channel separately', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 760 })
   const host = await mount(page, 'normal')
