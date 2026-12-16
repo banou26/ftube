@@ -183,11 +183,13 @@ const style = css`
   }
 
   aside.secondary {
+    --watch-tab-height: 4rem;
+    --watch-side-gap: 0.8rem;
     grid-column: 2;
     grid-row: 1 / span 3;
     display: flex;
     flex-direction: column;
-    gap: 0.8rem;
+    gap: var(--watch-side-gap);
     min-width: 0;
     /* youtube.com's 62.5% of the row at every width: 200 of 320, 220 of 352, 330 of 528 */
     --compact-thumb-width: 62.5%;
@@ -195,10 +197,12 @@ const style = css`
 
   .watch-side-content:not([hidden]) { display: contents; }
   .watch-side-content[hidden] { display: none; }
-  /* The desktop tabs take 40px, with 12px above, an 8px gap and 16px below the conversation.
-     The theater rail and single-column view have their own dimensions. */
+  .secondary > [role='tabpanel'] {
+    --side-panel-inset: calc(var(--watch-tab-height) + var(--watch-side-gap));
+  }
+  /* The desktop column reserves space for its tabs, 12px above and 16px below the conversation. */
   .secondary [role='tabpanel'] > .watch-side-content > .live-chat-slot > :is(.live-chat, .chat-replay) {
-    height: max(22rem, calc(100dvh - var(--header-bottom, 5.6rem) - 7.6rem));
+    height: max(22rem, calc(100dvh - var(--header-bottom, 5.6rem) - var(--side-panel-inset) - 2.8rem));
   }
 
   .related-chips {
@@ -1359,15 +1363,18 @@ const WatchPage = () => {
   const stageRef = useRef<HTMLDivElement>(null)
   useStickyPlayer(stageRef, playingHere && !unavailable && !oneColumn && !playerSession.inDocumentPip && theater !== 'fullscreen')
   const openList = playingHere ? playerSession.panel : undefined
-  const [lastList, setLastList] = useState<typeof openList>()
-  useEffect(() => {
-    if (openList) setLastList(openList)
-  }, [openList])
+  // Preserve the transcript's search and scroll position only when switching tabs. Closing a
+  // list or leaving fullscreen should not keep a hidden panel listening to playback updates.
+  const [retainedTranscriptFor, retainTranscript] = useState<string>()
+  useLayoutEffect(() => {
+    if (openList) retainTranscript(undefined)
+  }, [openList, videoId])
   const currentTab: WatchTab = openList ? 'transcript'
     : (watch?.isLive && !chatHidden || replayOpen) && sideChoice !== 'suggestions' ? 'chat'
       : 'suggestions'
 
   const selectSide = (tab: WatchTab) => {
+    if (tab !== 'transcript' && openList === 'transcript') retainTranscript(videoId)
     setPanel(tab === 'transcript' ? openList ?? 'transcript' : undefined)
     if (tab === 'transcript') return
     setSideChoice(tab)
@@ -1379,7 +1386,7 @@ const WatchPage = () => {
   const videoPanel = playingHere
     ? watchPanel({
       videoId,
-      open: openList ?? (useTabs ? lastList : undefined),
+      open: openList ?? (useTabs && retainedTranscriptFor === videoId ? 'transcript' : undefined),
       chapters,
       chapter,
       transcript,

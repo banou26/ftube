@@ -90,10 +90,10 @@ plainTest('opens from the description beside the player, follows the line playin
   // as on youtube.com, a line leaves a paused video paused
   expect(await video(page).evaluate(element => (element as HTMLVideoElement).paused)).toBe(true)
 
-  // a chapter heading seeks to its chapter, paused as well; the fifth starts at 9:38, before its first line at 9:42,
-  // and youtube.com highlights no line until that line starts (measured 2026-11-10)
+  // The fifth chapter starts at 9:38.544, before its first line at 9:42. The displayed clock drops
+  // the fraction, but a paused seek should still land at the precise boundary used by the chapter list.
   await panel.getByRole('button', { name: /^Chapter 5: / }).click()
-  await expect.poll(() => currentTime(page)).toBeCloseTo(578, 0)
+  await expect.poll(() => currentTime(page)).toBeCloseTo(578.544, 1)
   expect(await video(page).evaluate(element => (element as HTMLVideoElement).paused)).toBe(true)
   await expect(panel.getByRole('button', { name: /^Chapter 5: / })).toHaveAttribute('aria-current', 'true')
   await expect(panel.locator('.transcript-line[aria-current="true"]')).toHaveCount(0)

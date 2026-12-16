@@ -138,7 +138,7 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
   if (options.hasChatReplay || options.transcript) registerSeek(videoId, seconds => { host.dataset.seek = String(seconds) }, () => 1)
 
   const app = document.getElementById('app')
-  if (app) app.hidden = true
+  if (app) app.style.display = 'none'
   document.querySelectorAll('[data-watch-harness]').forEach(node => node.remove())
   const { hook, searchHook } = memoryLocation({ path: `/watch?v=${videoId}` })
 
@@ -362,10 +362,15 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
     },
     transcript: async () => {
       host.dataset.reads = String(Number(host.dataset.reads ?? '0') + 1)
-      return { sections: [{ lines: [
-        { startSeconds: 0, timestamp: '0:00', text: 'Opening words' },
-        { startSeconds: 62, timestamp: '1:02', text: 'Start of the demonstration' },
-      ] }] }
+      return { sections: [
+        { lines: [
+          { startSeconds: 0, timestamp: '0:00', text: 'Opening words' },
+          { startSeconds: 62, timestamp: '1:02', text: 'Start of the demonstration' },
+        ] },
+        { title: 'Closing remarks', startSeconds: 74.625, lines: [
+          { startSeconds: 78, timestamp: '1:18', text: 'Final thoughts' },
+        ] },
+      ] }
     },
     comments: async () => {
       host.dataset.discussion = 'requested'

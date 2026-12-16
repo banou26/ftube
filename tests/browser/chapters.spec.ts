@@ -98,10 +98,12 @@ plainTest('opens the chapter list from the chapter title, on the chapter playing
   await expect(rows.nth(0)).toHaveText(`${CHAPTERS[0]!.title}${CHAPTERS[0]!.time}`)
   await expect(panel.locator('[aria-current="true"]')).toHaveText(`${CHAPTERS[2]!.title}${CHAPTERS[2]!.time}`)
 
-  // as tall as the player beside it, as on youtube.com, and scrolled to the chapter playing as far as the list goes
-  const [frame, list] = await Promise.all([player(page).boundingBox(), panel.boundingBox()])
-  expect(list!.y).toBeCloseTo(frame!.y, 0)
-  expect(list!.height).toBeCloseTo(frame!.height, 0)
+  // The tab strip and chapter list together fit the player and scroll to the chapter in progress.
+  const tabs = page.getByRole('tablist', { name: 'Watch panels' })
+  const [frame, strip, list] = await Promise.all([player(page).boundingBox(), tabs.boundingBox(), panel.boundingBox()])
+  expect(strip!.y).toBeCloseTo(frame!.y, 0)
+  expect(list!.y).toBeCloseTo(strip!.y + strip!.height + 8, 0)
+  expect(list!.y + list!.height).toBeCloseTo(frame!.y + frame!.height, 0)
   const scroll = await panel.locator('.chapter-rows').evaluate((items) => {
     const row = items.querySelector<HTMLElement>('[aria-current="true"]')!
     return { scrollTop: items.scrollTop, playing: row.offsetTop - Number.parseFloat(getComputedStyle(items).paddingTop), end: items.scrollHeight - items.clientHeight }

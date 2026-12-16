@@ -110,7 +110,7 @@ export const SidePanel = (
     const target = fit?.current
     if (!panel || !target) return
     const match = () => {
-      panel.style.height = `${target.offsetHeight}px`
+      panel.style.height = `calc(${target.offsetHeight}px - var(--side-panel-inset, 0px))`
       panel.style.maxHeight = 'none'
     }
     match()

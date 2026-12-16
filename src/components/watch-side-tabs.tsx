@@ -18,7 +18,7 @@ const style = css`
 
   button {
     ${tabStyle}
-    height: 4rem;
+    height: var(--watch-tab-height, 4rem);
     font-size: 1.3rem;
     white-space: nowrap;
   }

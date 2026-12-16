@@ -48,6 +48,8 @@ test('switches the desktop column between related filters, transcript and replay
   await expect(aside.locator('article').first()).toBeHidden()
   await aside.getByRole('button', { name: /Start of the demonstration/ }).click()
   await expect(host).toHaveAttribute('data-seek', '62')
+  await aside.getByRole('button', { name: 'Closing remarks' }).press('Enter')
+  await expect(host).toHaveAttribute('data-seek', '74.625')
   await tabs.getByRole('tab', { name: 'Chat replay' }).click()
   await expect(aside.locator('.chat-replay .log')).toContainText('Hello chat replay!')
   await expect(aside.getByRole('button', { name: /Opening words/, includeHidden: true })).toBeHidden()
@@ -62,6 +64,25 @@ test('switches the desktop column between related filters, transcript and replay
   await tabs.getByRole('tab', { name: 'Chat replay' }).click()
   await expect(aside.locator('.chat-replay')).toBeVisible()
   expect(await replayReads()).toBe(initial)
+})
+
+test('the tab row and transcript fit the player together and an explicit close releases the panel', async ({ page }) => {
+  const host = await mount(page, { transcript: true })
+  const aside = host.locator('aside.secondary')
+  const tabs = aside.getByRole('tablist', { name: 'Watch panels' })
+  await tabs.getByRole('tab', { name: 'Transcript' }).click()
+  const panel = aside.getByRole('region', { name: 'Transcript' })
+  const stage = host.locator('[data-watch-player-stage]')
+  for (const height of [480, 315]) {
+    await stage.evaluate((node, value) => { node.style.height = value + 'px' }, height)
+    const frame = (await stage.boundingBox())!
+    expect((await tabs.boundingBox())!.y).toBeCloseTo(frame.y, 0)
+    await expect.poll(() => panel.evaluate(node => node.getBoundingClientRect().bottom))
+      .toBeCloseTo(frame.y + frame.height, 0)
+  }
+  await panel.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(aside.locator('.transcript-panel')).toHaveCount(0)
+  await expect(tabs.getByRole('tab', { name: 'Suggestions' })).toHaveAttribute('aria-selected', 'true')
 })
 
 test('shares one live conversation with the fullscreen player and groups suggestions by creator ID', async ({ page }) => {
