@@ -38,8 +38,8 @@ test('opens a post from the Posts tab by its comment count, on the post and then
   await expect(comments.getByRole('button', { name: 'Sign in to comment' })).toBeVisible()
 
   const top = await comments.locator('.comment').first().textContent()
-  await comments.getByRole('button', { name: 'Sort by' }).click()
-  await page.getByRole('menuitemcheckbox', { name: 'Newest first' }).click()
+  await comments.getByRole('tab', { name: 'Newest', exact: true }).click()
+  await expect(comments.getByRole('tab', { name: 'Newest', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(comments.locator('.comment').first()).not.toHaveText(top!, { timeout: 120_000 })
 })
 
@@ -120,12 +120,15 @@ test('signed in on a post page, shows the comment box and submits the post comme
 
   const box = section.getByLabel('Add a comment')
   const submit = section.getByRole('button', { name: 'Comment', exact: true })
+  await expect(submit).toHaveCount(0)
+  await box.focus()
   await expect(submit).toBeDisabled()
   await box.fill('Great update!')
   await expect(submit).toBeEnabled()
   await submit.click()
 
   await expect(box).toHaveValue('')
+  await expect(submit).toHaveCount(0)
   await expect(page.getByText('Comment posted')).toBeVisible()
   const sent = await page.evaluate(() => (window as unknown as { __postCommentsSent: () => unknown[] }).__postCommentsSent())
   expect(sent).toEqual([{ postId: 'UgkxPost1', channelId: 'UCauthor1', text: 'Great update!' }])

@@ -922,6 +922,15 @@ describe('the comment translation settings', () => {
     vi.unstubAllGlobals()
   })
 
+  it('keeps the default comment tab independent of the timed playback overlay', async () => {
+    expect((await load()).getSettings().defaultCommentView).toBe('top')
+    expect((await load({ defaultCommentView: 'unknown' })).getSettings().defaultCommentView).toBe('top')
+    const { getSettings, updateSettings } = await load({ timedComments: true, defaultCommentView: 'newest' })
+    expect(getSettings().defaultCommentView).toBe('newest')
+    updateSettings({ defaultCommentView: 'topics' })
+    expect(getSettings()).toMatchObject({ defaultCommentView: 'topics', timedComments: true })
+  })
+
   it('defaults autoTranslateComments to false, normalizes target language codes, and persists updates', async () => {
     expect((await load()).getSettings()).toMatchObject({
       autoTranslateComments: false,

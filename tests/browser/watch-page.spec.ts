@@ -264,13 +264,14 @@ test('sizes the player, the sidebar and its thumbnails like youtube.com', async 
   }).toBeLessThanOrEqual(1)
 })
 
-test('heads the comments with the full count and Sort by, and threads them like youtube.com', async ({ page }) => {
+test('heads comments with the full count, view tabs and search while keeping threads interactive', async ({ page }) => {
   test.setTimeout(240_000)
   await page.goto(VIDEO)
   const comments = page.locator('main section').filter({ has: page.locator('.heading') })
   // the comments read's own header; the rounded '2.4M' alone was the heading before
   await expect(comments.locator('.heading')).toHaveText(/^\d{1,3}(,\d{3})+ Comments$/, { timeout: 120_000 })
-  await expect(comments.locator('.sort')).toHaveText('Sort by')
+  await expect(comments.getByRole('tablist', { name: 'Comment views' }).getByRole('tab')).toHaveText(['Top', 'Most Liked', 'Newest', 'Timed', 'Topics'])
+  await expect(comments.getByRole('searchbox', { name: 'Search comments' })).toBeVisible()
 
   const first = comments.locator('.comment').first()
   // signed out too, as on youtube.com, where it leads to sign-in

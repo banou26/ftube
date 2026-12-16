@@ -1,3 +1,4 @@
+import type { CommentView } from './comments/views'
 import type { EmojiPickerSettings } from './components/emoji-picker-settings'
 import type { AmbientArea, AmbientFillMode } from './player/ambient-options'
 import type { CaptionLook } from './player/caption-style'
@@ -11,6 +12,7 @@ import type { SeekHandle } from './theme/seek-handle'
 
 import { useEffect, useState } from 'preact/hooks'
 
+import { commentView } from './comments/views'
 import {
   cloneDefaultEmojiPickerSettings,
   coerceEmojiPickerSettings,
@@ -120,6 +122,7 @@ export type Settings = PlayerProfileDraft & {
   appIcon: AppIconId
   appIconChosen?: boolean
   timedComments: boolean
+  defaultCommentView: CommentView
   autoTranslateComments: boolean
   commentTranslateLanguage?: string
   emojiPicker: EmojiPickerSettings
@@ -175,6 +178,7 @@ export const DEFAULT_SETTINGS: Settings = {
   appIcon: 'default',
   ...playerProfileDraft(),
   timedComments: false,
+  defaultCommentView: 'top',
   autoTranslateComments: false,
   commentTranslateLanguage: undefined,
   emojiPicker: DEFAULT_EMOJI_PICKER_SETTINGS,
@@ -270,6 +274,7 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
     appIconChosen: stored.appIconChosen === true ? true : undefined,
     ...playerProfileDraft(stored),
     timedComments: typeof stored.timedComments === 'boolean' ? stored.timedComments : DEFAULT_SETTINGS.timedComments,
+    defaultCommentView: commentView(stored.defaultCommentView),
     autoTranslateComments: typeof stored.autoTranslateComments === 'boolean'
       ? stored.autoTranslateComments
       : DEFAULT_SETTINGS.autoTranslateComments,
@@ -357,6 +362,7 @@ export const updateSettings = (patch: Partial<Settings>) => {
     ...('maxPlaybackRate' in patch ? { maxPlaybackRate: coerceMaxRate(patch.maxPlaybackRate) } : {}),
     ...('captionsLanguage' in patch ? { captionsLanguage: normalizeLanguageCode(patch.captionsLanguage) } : {}),
     ...('commentTranslateLanguage' in patch ? { commentTranslateLanguage: normalizeLanguageCode(patch.commentTranslateLanguage) } : {}),
+    ...('defaultCommentView' in patch ? { defaultCommentView: commentView(patch.defaultCommentView) } : {}),
     ...('captionsSkipLanguages' in patch ? { captionsSkipLanguages: coerceSkipLanguages(patch.captionsSkipLanguages) } : {}),
     ...('ambientArea' in patch ? { ambientArea: coerceAmbientArea(patch.ambientArea) } : {}),
     ...('ambientSpread' in patch ? { ambientSpread: coerceAmbientSpread(patch.ambientSpread) } : {}),

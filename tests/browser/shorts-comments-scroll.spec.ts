@@ -124,7 +124,8 @@ test('uses a single compact header, pins the composer while scrolling, avoids 0 
   // Single header with sort and close controls, zero duplicate headings inside scroll container.
   await expect(panel.locator('.compact-header')).toHaveCount(1)
   await expect(panel.locator('h2')).toHaveCount(1)
-  await expect(panel.getByRole('button', { name: 'Sort comments', exact: true })).toBeVisible()
+  await expect(panel.getByRole('tablist', { name: 'Comment views' }).getByRole('tab')).toHaveText(['Top', 'Most Liked', 'Newest', 'Timed', 'Topics'])
+  await expect(panel.getByRole('searchbox', { name: 'Search comments' })).toBeVisible()
   await expect(panel.getByRole('button', { name: 'Close comments', exact: true })).toBeVisible()
 
   // Single-line byline age even with a long author handle.

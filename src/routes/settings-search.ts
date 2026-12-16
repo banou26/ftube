@@ -118,6 +118,14 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     targetSelector: '[data-setting-target="quick-share-button"]',
   },
   {
+    id: 'default-comment-view',
+    label: 'Default comment tab',
+    section: 'general',
+    breadcrumb: 'General > Comments',
+    keywords: ['comments', 'default', 'tab', 'sort', 'top', 'most liked', 'newest', 'timed', 'topics'],
+    targetSelector: '[data-setting-target="default-comment-view"]',
+  },
+  {
     id: 'auto-translate-comments',
     label: 'Auto-translate comments',
     section: 'general',

@@ -3,6 +3,14 @@ import { describe, expect, it } from 'vite-plus/test'
 import { searchSettings, SETTINGS_SEARCH_ITEMS, settingsSearchHref } from '../../../src/routes/settings-search'
 
 describe('settings search', () => {
+  it('finds the default comment tab by name and supported choices', () => {
+    for (const query of ['Default comment tab', 'most liked', 'newest comments', 'timed comments', 'topics']) {
+      const result = searchSettings(query).find(item => item.id === 'default-comment-view')
+      expect(result?.targetSelector).toBe('[data-setting-target="default-comment-view"]')
+      expect(settingsSearchHref(result!)).toBe('/settings')
+    }
+  })
+
   it('finds the visual editor and profiles under Player customization', () => {
     for (const query of ['edit player layout', 'player profiles', 'toolbar editor', 'spacer']) {
       const [editor] = searchSettings(query)

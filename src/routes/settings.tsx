@@ -32,6 +32,7 @@ import {
 import { COMMON_CAPTION_LANGUAGES, normalizeLanguageCode } from '../frame/captions'
 import { checkGroups, useGroupSyncStatus } from '../groups/sync-live'
 import { formatCommentLanguageName, resolveCommentTargetLanguage } from '../comments/translate'
+import { COMMENT_VIEWS, commentView } from '../comments/views'
 import {
   AMBIENT_AREA_OPTIONS,
   AMBIENT_FILL_MODE_OPTIONS,
@@ -1843,6 +1844,18 @@ export const SettingsPage = () => {
               <div className='setting-row'>
                 <h3 className='group-label'>Comments</h3>
                 <div className='group-controls'>
+                  <div className='row'>
+                    <label className='row-label' htmlFor='default-comment-view'>Default comment tab</label>
+                    <select
+                      id='default-comment-view'
+                      className='select'
+                      data-setting-target='default-comment-view'
+                      value={settings.defaultCommentView}
+                      onChange={(event: { currentTarget: HTMLSelectElement }) => set({ defaultCommentView: commentView(event.currentTarget.value) })}
+                    >
+                      {COMMENT_VIEWS.map(view => <option key={view.id} value={view.id}>{view.label}</option>)}
+                    </select>
+                  </div>
                   <div className='row'>
                     <div>
                       <div className='row-label'>Auto-translate comments</div>

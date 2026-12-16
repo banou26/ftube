@@ -16,6 +16,8 @@ import {
 } from '../comments/translate'
 import { reactionCount } from '../comments/reaction-count'
 import { firstCreatorReply, replyLabel } from '../comments/reply-branch'
+import { useCommentSearch } from '../comments/use-comment-search'
+import { discussionView } from '../comments/views'
 import { gql } from '../generated'
 import { Close, Comments as RepliesIcon, CreatorHeart as Heart, Dislike, ExpandLess, ExpandMore, Like, Pin, Reply, Sort } from './symbols'
 import { fetchRydComments, fetchRydReplies } from '../ryd-comments'
@@ -23,6 +25,7 @@ import { useSession } from '../session'
 import { getSettings, subscribeSettings, useSetting } from '../settings'
 import type { CommentProfileAuthor } from './comment-profile-card'
 import { CommentProfileCard } from './comment-profile-card'
+import { CommentTools } from './comment-tools'
 import { CreatorLink } from './creator-link'
 import { DataFailure, lineFor } from './data-failure'
 import { type CustomEmoji, EmojiButton, insertAtCursor } from './emoji-picker'
@@ -81,11 +84,6 @@ const TRANSLATE_COMMENT_QUERY = gql(`
     translateComment(text: $text, targetLanguage: $targetLanguage)
   }
 `)
-
-const SORTS: { value: CommentSort, label: string }[] = [
-  { value: 'TOP', label: 'Top comments' },
-  { value: 'NEWEST', label: 'Newest first' },
-]
 
 const style = css`
   margin-top: 2.4rem;
@@ -2024,15 +2022,26 @@ const RydComments = ({ videoId, compact = false }: { videoId: string, compact?: 
 }
 
 /** A video's comments, or with `post` instead, a channel post's. `variant='compact'` renders a unified Shorts drawer layout with pinned footer composer. */
-export const Comments = ({ videoId, post, commentCountText, extraCustomEmojis, variant = 'default', onClose }: {
+type CommentsProps = {
   videoId?: string
   post?: { id: string, channelId: string }
   commentCountText?: string | null
   extraCustomEmojis?: readonly CustomEmoji[]
   variant?: 'default' | 'compact'
   onClose?: () => void
-}) => {
+}
+
+/** Reset search pages, filter selection and open profiles when a reused panel moves to another discussion. */
+export const Comments = (props: CommentsProps) => (
+  <Discussion key={props.post ? `post:${props.post.channelId}:${props.post.id}` : props.videoId} {...props} />
+)
+
+const Discussion = ({ videoId, post, commentCountText, extraCustomEmojis, variant = 'default', onClose }: CommentsProps) => {
   const compact = variant === 'compact'
+  const panelId = useId()
+  const [view, setView] = useState(() => getSettings().defaultCommentView)
+  const [topic, chooseTopic] = useState<string>()
+  const sort: CommentSort = view === 'newest' ? 'NEWEST' : 'TOP'
   const [translatePrefs, setTranslatePrefs] = useState(() => {
     const { autoTranslateComments, commentTranslateLanguage } = getSettings()
     return { autoTranslateComments, commentTranslateLanguage }
@@ -2049,12 +2058,6 @@ export const Comments = ({ videoId, post, commentCountText, extraCustomEmojis, v
     )
   }), [])
   const targetLanguage = resolveCommentTargetLanguage(translatePrefs.commentTranslateLanguage)
-  const translation: CommentTranslationConfig = {
-    autoTranslate: translatePrefs.autoTranslateComments,
-    targetLanguage,
-    languageName: formatCommentLanguageName(targetLanguage),
-  }
-  const [sort, setSort] = useState<CommentSort>('TOP')
   // pages carry the sort they came from: without it the accumulator dedupes a reorder into a drop
   const [loaded, setLoaded] = useState<{ sort: CommentSort, pages: CommentPage[] }>({ sort, pages: [] })
   const [activeProfile, setActiveProfile] = useState<{ key: string, author: CommentProfileAuthor, anchor: HTMLElement } | null>(null)
@@ -2073,10 +2076,13 @@ export const Comments = ({ videoId, post, commentCountText, extraCustomEmojis, v
     variables: { postId: post?.id ?? '', channelId: post?.channelId ?? '', sort, cursor },
     pause: post === undefined,
   })
-  const { error, fetching } = post ? postComments : videoComments
+  const answer = post ? postComments : videoComments
+  const { error, fetching, operation } = answer
   const reexecute = post ? reexecutePostComments : reexecuteVideoComments
-  const page = post ? postComments.data?.postComments : videoComments.data?.comments
-  const { items } = useInfiniteFeed({
+  // The client keeps its previous result while retrieving another sort or continuation.
+  const current = operation?.variables.sort === sort && (operation.variables.cursor ?? null) === cursor
+  const page = current ? post ? postComments.data?.postComments : videoComments.data?.comments : undefined
+  const { items: roots } = useInfiniteFeed({
     pages: page ? [...loadedPages, page] : loadedPages,
     key: comment => comment.id
   })
@@ -2090,18 +2096,49 @@ export const Comments = ({ videoId, post, commentCountText, extraCustomEmojis, v
     if (!page?.cursor || fetching) return
     setLoaded({ sort, pages: loadedPages[loadedPages.length - 1] === page ? loadedPages : [...loadedPages, page] })
   }
-  const initialError = Boolean(error && items.length === 0 && !fetching)
-  const isDisabled = Boolean(page?.disabled && items.length === 0)
-  const isEmpty = !fetching && !error && items.length === 0 && !page?.disabled
+  const initialError = Boolean(error && roots.length === 0 && !fetching)
+  const isDisabled = Boolean(page?.disabled && roots.length === 0)
+  const isEmpty = !fetching && !error && roots.length === 0 && !page?.cursor && !page?.disabled
+  const search = useCommentSearch({ videoId, post, sort }, roots, page ? page.cursor : cursor, Boolean(firstPage && !isDisabled))
+  const rows = search.query ? search.results?.items ?? [] : roots
+  const { items, topics } = discussionView(rows, view, videoId, topic, Boolean(search.query))
+  const translation: CommentTranslationConfig = {
+    autoTranslate: translatePrefs.autoTranslateComments && !search.query,
+    targetLanguage,
+    languageName: formatCommentLanguageName(targetLanguage),
+  }
+  const tools = (
+    <CommentTools
+      panelId={panelId}
+      view={view}
+      select={setView}
+      search={search}
+      count={roots.length}
+      topics={topics}
+      topic={topic}
+      chooseTopic={chooseTopic}
+    />
+  )
 
   const commentList = (
-    <div className='list'>
+    <div id={panelId} role='tabpanel' aria-labelledby={`${panelId}-${view}`} className='list'>
+      {!items.length && !fetching && !error && !isEmpty && search.results?.phase !== 'running'
+        ? (
+          <p className='empty-notice'>
+            {view === 'timed'
+              ? 'No linked timestamps in the loaded comments.'
+              : view === 'topics'
+                ? 'No hashtags in the loaded comments.'
+                : 'No matches in the comments and replies checked.'}
+          </p>
+        )
+        : undefined}
       {items.map(comment => {
         const author = comment.author
         const inlineReplies = comment.replies ?? []
         const hasReplies = Boolean(comment.repliesCursor || inlineReplies.length > 0 || comment.replyCount)
         return (
-          <div className={hasReplies ? 'comment has-replies' : 'comment'} key={comment.id}>
+          <div className={hasReplies ? 'comment has-replies' : 'comment'} key={search.query ? `${comment.id}:search:${inlineReplies.length > 0}` : comment.id}>
             <AuthorAvatarButton
               profileKey={comment.id}
               author={author}
@@ -2111,7 +2148,7 @@ export const Comments = ({ videoId, post, commentCountText, extraCustomEmojis, v
             <div className='body'>
               <CommentBranch
                 comment={comment}
-                defaultOpen={false}
+                defaultOpen={Boolean(search.query && inlineReplies.length)}
                 videoId={videoId}
                 customEmojis={customEmojis}
                 activeProfileKey={activeProfile?.key ?? null}
@@ -2147,33 +2184,25 @@ export const Comments = ({ videoId, post, commentCountText, extraCustomEmojis, v
     </div>
   )
 
-  const sortMenu = (align: 'start' | 'end', iconOnly: boolean) => (
-    <Menu
-      align={align}
-      trigger={
-        iconOnly
-          ? (
-            <button type='button' className='compact-icon-button' aria-label='Sort comments'>
-              <Sort size={20} />
-            </button>
-          )
-          : (
-            <button type='button' className='sort'>
-              <Sort size={24} />
-              <span className='sort-label'>Sort by</span>
-            </button>
-          )
-      }
-    >
-      {SORTS.map(option => (
-        <MenuItem
-          key={option.value}
-          label={option.label}
-          checked={option.value === sort}
-          onSelect={() => setSort(option.value)}
+  const results = (
+    <>
+      {commentList}
+      {activeProfile && (
+        <CommentProfileCard
+          key={activeProfile.author.id}
+          author={activeProfile.author}
+          anchor={activeProfile.anchor}
+          onClose={() => setActiveProfile(null)}
         />
-      ))}
-    </Menu>
+      )}
+      {!search.query && (error && !fetching
+        ? <DataFailure error={error} reexecute={reexecute} />
+        : page?.cursor && (
+          <button type='button' className='show-more' disabled={fetching} onClick={onMore}>
+            Show more
+          </button>
+        ))}
+    </>
   )
 
   if (compact) {
@@ -2185,7 +2214,6 @@ export const Comments = ({ videoId, post, commentCountText, extraCustomEmojis, v
             {compactCount ? <span className='comments-count'>{compactCount}</span> : undefined}
           </h2>
           <div className='compact-header-actions'>
-            {!initialError && !isDisabled ? sortMenu('end', true) : undefined}
             {onClose
               ? (
                 <button type='button' className='compact-icon-button' aria-label='Close comments' onClick={onClose}>
@@ -2196,38 +2224,16 @@ export const Comments = ({ videoId, post, commentCountText, extraCustomEmojis, v
           </div>
         </div>
         <div className='compact-scroll'>
+          {!isDisabled && tools}
           {initialError
             ? <DataFailure error={error} reexecute={reexecute} />
             : isDisabled
               ? (videoId && !post ? <RydComments videoId={videoId} compact /> : <p className='disabled-notice'>Comments are turned off.</p>)
-              : fetching && items.length === 0
+              : fetching && roots.length === 0
                 ? <p className='empty-notice'>Loading comments…</p>
                 : isEmpty
                   ? <p className='empty-notice'>No comments yet.</p>
-                  : (
-                    <>
-                      {commentList}
-                      {activeProfile
-                        ? (
-                          <CommentProfileCard
-                            key={activeProfile.author.id}
-                            author={activeProfile.author}
-                            anchor={activeProfile.anchor}
-                            onClose={() => setActiveProfile(null)}
-                          />
-                        )
-                        : undefined}
-                      {error && !fetching
-                        ? <DataFailure error={error} reexecute={reexecute} />
-                        : page?.cursor
-                          ? (
-                            <button type='button' className='show-more' disabled={fetching} onClick={onMore}>
-                              Show more
-                            </button>
-                          )
-                          : undefined}
-                    </>
-                  )}
+                  : results}
         </div>
         {!initialError && !isDisabled
           ? (
@@ -2248,7 +2254,7 @@ export const Comments = ({ videoId, post, commentCountText, extraCustomEmojis, v
       </section>
     )
   }
-  if (isEmpty && !page?.countText) return null
+  if (isEmpty && !count && view === 'top' && !search.query) return null
   if (isDisabled) {
     if (videoId && !post) return <RydComments videoId={videoId} />
     return (
@@ -2261,29 +2267,10 @@ export const Comments = ({ videoId, post, commentCountText, extraCustomEmojis, v
     <section css={style}>
       <div className='heading-row'>
         <h2 className='heading'>{heading}</h2>
-        {sortMenu('start', false)}
       </div>
+      {tools}
       <Composer videoId={videoId} post={post} customEmojis={customEmojis} />
-      {commentList}
-      {activeProfile
-        ? (
-          <CommentProfileCard
-            key={activeProfile.author.id}
-            author={activeProfile.author}
-            anchor={activeProfile.anchor}
-            onClose={() => setActiveProfile(null)}
-          />
-        )
-        : undefined}
-      {error && !fetching
-        ? <DataFailure error={error} reexecute={reexecute} />
-        : page?.cursor
-          ? (
-            <button type='button' className='show-more' disabled={fetching} onClick={onMore}>
-              Show more
-            </button>
-          )
-          : undefined}
+      {results}
     </section>
   )
 }
