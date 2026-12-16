@@ -451,6 +451,8 @@ const HomeContent = ({ signedIn }: { signedIn: boolean }) => {
       const end = scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1
       setArrows(previous => previous.start === start && previous.end === end ? previous : { start, end })
     }
+    // The track resizes when topics arrive. Replacing its observer on every
+    // update would interrupt pointer capture and remeasure inside a resize.
     const observer = new ResizeObserver(measure)
     const unbind = bindTopicScroll(scroller)
     observer.observe(scroller)
@@ -462,7 +464,7 @@ const HomeContent = ({ signedIn }: { signedIn: boolean }) => {
       observer.disconnect()
       scroller.removeEventListener('scroll', measure)
     }
-  }, [showDisplayControls, topics.length, home.tags.length, showSubscriptions])
+  }, [showDisplayControls])
 
   const scrollRail = (direction: -1 | 1) => {
     const scroller = scrollerRef.current

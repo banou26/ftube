@@ -209,6 +209,39 @@ test('the Home topic bar drags from a button without selecting it, and still acc
   await expect(root.getByText('Space news', { exact: true })).toBeVisible()
 })
 
+test('a topic arriving during a drag keeps the same gesture and updates the scroll arrows', async ({ page }) => {
+  const resizeErrors: string[] = []
+  page.on('pageerror', error => {
+    if (error.message.includes('ResizeObserver')) resizeErrors.push(error.message)
+  })
+  await page.setViewportSize({ width: 570, height: 760 })
+  const root = await mount(page)
+  const chips = root.locator('.rail .chips')
+  const topic = root.getByRole('button', { name: 'Travel', exact: true })
+  await topic.hover()
+  const box = (await topic.boundingBox())!
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2
+  await page.mouse.down()
+  await page.mouse.move(x - 25, y, { steps: 5 })
+  await expect(chips).toHaveAttribute('data-dragging', 'true')
+  // The feed store can change under the pointer when synced settings arrive.
+  await page.evaluate(async path => {
+    const { getFeedViewSettings, updateFeedViewSettings } = await import(path) as typeof import('../../src/feeds/settings')
+    const { home } = getFeedViewSettings()
+    updateFeedViewSettings({ home: { ...home, tags: [{ kind: 'keyword', value: 'Birds' }] } })
+  }, '/src/feeds/settings.ts')
+  await expect(chips.getByRole('button', { name: 'Birds' })).toBeVisible()
+  await page.mouse.move(x - 135, y, { steps: 10 })
+  await page.mouse.up()
+  await expect.poll(() => chips.evaluate(el => el.scrollLeft)).toBeGreaterThan(110)
+  await expect(root.getByRole('button', { name: 'Scroll filters left' })).toBeVisible()
+  await expect(chips.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await page.setViewportSize({ width: 1920, height: 900 })
+  await expect(root.getByRole('button', { name: /Scroll filters/ })).toHaveCount(0)
+  expect(resizeErrors).toEqual([])
+})
+
 test('the Home topic bar accepts a mouse wheel and releases the page at either edge', async ({ page }) => {
   await page.setViewportSize({ width: 570, height: 760 })
   const chips = (await mount(page)).locator('.rail .chips')
