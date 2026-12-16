@@ -91,6 +91,7 @@ test('keeps the panel on screen in a narrow window', async ({ page }) => {
 test('closes the panel on escape and on a click outside it', async ({ page }) => {
   await page.goto('/settings')
   await openPanel(page)
+  await expect(pillOf(page)).toBeFocused()
   await closesWith(page, () => page.keyboard.press('Escape'))
   await expect(pillOf(page)).toBeFocused()
 

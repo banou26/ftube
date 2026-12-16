@@ -6,6 +6,7 @@ import { promptExtensionInstall } from '../engine/platform'
 import { readSignedIn } from '../engine/signed-in'
 import { getSettings, subscribeSettings, updateSettings } from '../settings'
 import { signIn } from '../sign-in'
+import { openDialogFromButton } from './ui/dialog'
 import { useDismiss } from './ui/popup'
 import { showToast } from './ui/toast'
 
@@ -265,7 +266,7 @@ export const ExtensionNotice = () => {
         aria-label='Faster with the FKN extension'
         aria-haspopup='dialog'
         aria-expanded={open}
-        onClick={() => setOpen(value => !value)}
+        onClick={openDialogFromButton(() => setOpen(value => !value))}
       >
         <Zap size={18} strokeWidth={1.75} />
         <span className='label'>Faster with the FKN extension</span>
