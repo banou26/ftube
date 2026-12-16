@@ -211,6 +211,8 @@ const style = css`
     color: #fff;
   }
 
+  .stage:has(.short-preview) .meta:not(:focus-within) { opacity: 0; }
+
   .meta a,
   .meta button {
     pointer-events: auto;

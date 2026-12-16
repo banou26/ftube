@@ -240,7 +240,8 @@ const walkTabInsideMain = async (page: Page, browserName: string, expectedActive
   return visited
 }
 
-const openPlayableShorts = async (page: Page, shaka = SHAKA_SHORTS_MOCK_JS) => {
+const openPlayableShorts = async (page: Page, boards: typeof board[] = []) => {
+  const shaka = SHAKA_SHORTS_MOCK_JS.replace('storyboards: []', 'storyboards: ' + JSON.stringify(boards))
   await page.route('**/src/player/shaka.ts*', route =>
     route.fulfill({ status: 200, contentType: 'application/javascript', body: shaka }),
   )
@@ -451,6 +452,137 @@ const samplePoints = async (page: Page, points: readonly { x: number, y: number 
     })
   }, { imageUrl: url, coords: points })
 }
+
+const board = {
+  templateUrl: 'https://i.ytimg.com/sb/fixture/M$M.jpg',
+  thumbnailWidth: 90, thumbnailHeight: 160, thumbnailCount: 8,
+  intervalMs: 15000, columns: 2, rows: 2, sheetCount: 2,
+}
+const sheet = '<svg xmlns="http://www.w3.org/2000/svg" width="180" height="320">'
+  + '<rect width="180" height="320" fill="red"/><rect x="90" width="90" height="160" fill="lime"/>'
+  + '<rect y="160" width="90" height="160" fill="blue"/><rect x="90" y="160" width="90" height="160" fill="white"/></svg>'
+
+test('hover previews the exact storyboard tile and time, clamped to the Short, without seeking or autoplay', async ({ page }) => {
+  const sheets: string[] = []
+  await page.route('https://i.ytimg.com/sb/fixture/*', route => {
+    sheets.push(new URL(route.request().url()).pathname.split('/').at(-1)!)
+    return route.fulfill({ contentType: 'image/svg+xml', body: sheet })
+  })
+  const root = await openPlayableShorts(page, [board])
+  const slide = root.locator('[data-short-id="short-1"]')
+  const video = slide.locator('video')
+  await video.evaluate(el => {
+    const v = el as HTMLVideoElement
+    v.pause()
+    v.currentTime = 7
+  })
+  const bar = slide.getByRole('slider', { name: 'Seek', exact: true })
+  const frame = bar.locator('.preview-frame')
+  const preview = bar.locator('.short-preview')
+  const bounds = (await bar.boundingBox())!
+  const hover = (ratio: number) => page.mouse.move(bounds.x + bounds.width * ratio, bounds.y + 8)
+  expect(sheets).toEqual([])
+  for (const [second, stamp, r, g, b] of [
+    [1, '0:01', 255, 0, 0], [19, '0:19', 0, 255, 0], [33, '0:33', 0, 0, 255], [118, '1:58', 255, 255, 255],
+  ] as const) {
+    // WebKit rounds the pointer to a whole pixel. Aim at the middle of each second.
+    await hover((second + 0.5) / 120)
+    await expect(preview).toHaveText(stamp)
+    await expect(frame).toBeVisible()
+    const box = (await frame.boundingBox())!
+    expect(box.x).toBeGreaterThan(bounds.x)
+    expect(box.x + box.width).toBeLessThan(bounds.x + bounds.width)
+    expect(box.height / box.width).toBeCloseTo(16 / 9, 1)
+    expect(box.y + box.height).toBeLessThan(bounds.y)
+    const sample = await samplePoints(page, [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }])
+    expect(sample[0]).toEqual({ r, g, b })
+    await expect(video).toHaveJSProperty('currentTime', 7)
+    await expect(video).toHaveJSProperty('paused', true)
+  }
+  expect(sheets).toEqual(['M0.jpg', 'M1.jpg'])
+  await page.mouse.move(2, 200)
+  await expect(preview).toHaveCount(0)
+  await hover(0.3)
+  await page.mouse.down()
+  await hover(0.7)
+  await page.mouse.up()
+  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeCloseTo(84, 0)
+  await expect(video).toHaveJSProperty('paused', true)
+  await page.mouse.move(2, 200)
+  await bar.press('Home')
+  await expect(bar).toHaveAttribute('aria-valuenow', '0')
+  await bar.press('ArrowRight')
+  await expect(preview).toHaveText('0:05')
+  await bar.blur()
+  await expect(preview).toHaveCount(0)
+  await hover(0.5)
+  await page.keyboard.press('ArrowDown')
+  await expect(root.locator('[data-short-id="short-2"]')).toHaveAttribute('data-active', 'true')
+  await expect(slide.locator('.short-preview')).toHaveCount(0)
+})
+
+test('a failed sheet leaves the time usable and a later sheet still loads', async ({ page }) => {
+  await page.route('https://i.ytimg.com/sb/fixture/*', route => route.request().url().endsWith('M0.jpg')
+    ? route.abort() : route.fulfill({ contentType: 'image/svg+xml', body: sheet }))
+  const root = await openPlayableShorts(page, [board])
+  const bar = root.locator('.scrubber')
+  const box = (await bar.boundingBox())!
+  await bar.hover({ position: { x: box.width / 4, y: 8 } })
+  const preview = bar.locator('.short-preview')
+  await expect(preview).toHaveText(/^0:(29|30)$/)
+  await expect(preview.locator('img')).toHaveJSProperty('complete', true)
+  await expect(preview.locator('.preview-frame')).toBeHidden()
+  await bar.hover({ position: { x: box.width * 0.75, y: 8 } })
+  await expect(preview.locator('.preview-frame')).toBeVisible()
+})
+
+test('without sheets, hovering still reads the time and a cancelled drag releases the video', async ({ page }) => {
+  const root = await openPlayableShorts(page)
+  const bar = root.locator('.scrubber')
+  const video = root.locator('[data-short-id="short-1"] video')
+  await video.evaluate(el => (el as HTMLVideoElement).pause())
+  const box = (await bar.boundingBox())!
+  await bar.hover()
+  await expect(bar.locator('.short-preview')).toHaveText(/^(0:59|1:00)$/)
+  await expect(bar.locator('img')).toHaveCount(0)
+  await bar.evaluate(node => node.addEventListener('pointerdown', event => {
+    node.setAttribute('data-active-pointer', String((event as PointerEvent).pointerId))
+  }, { once: true }))
+  await page.mouse.down()
+  await expect(bar).toHaveClass(/scrubbing/)
+  const id = Number(await bar.getAttribute('data-active-pointer'))
+  await bar.dispatchEvent('pointercancel', { pointerId: id, pointerType: 'mouse', isPrimary: true })
+  await expect(bar).not.toHaveClass(/scrubbing/)
+  await expect(bar.locator('.short-preview')).toHaveCount(0)
+  const current = await video.evaluate(el => (el as HTMLVideoElement).currentTime)
+  await page.mouse.move(box.x + 10, box.y + 5)
+  await page.mouse.up()
+  await expect(video).toHaveJSProperty('currentTime', current)
+})
+
+test.describe('touch timeline', () => {
+  test.use({ hasTouch: true })
+
+  test('tapping the track seeks once and releases the preview without changing playback state', async ({ page }) => {
+    const root = await openPlayableShorts(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    const slide = root.locator('[data-short-id="short-1"]')
+    const video = slide.locator('video')
+    await video.evaluate(el => {
+      const v = el as HTMLVideoElement
+      v.pause()
+      v.addEventListener('timeupdate', () => { v.dataset.updates = String(Number(v.dataset.updates ?? 0) + 1) })
+    })
+    const bar = slide.getByRole('slider', { name: 'Seek' })
+    const rect = (await bar.boundingBox())!
+    await page.touchscreen.tap(rect.x + 0.75 * rect.width, rect.y + 9)
+    await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeCloseTo(90, 0)
+    await expect(video).toHaveAttribute('data-updates', '1')
+    await expect(video).toHaveJSProperty('paused', true)
+    await expect(bar).not.toHaveClass(/scrubbing/)
+    await expect(bar.locator('.short-preview')).toHaveCount(0)
+  })
+})
 
 const SHORT_RAIL_ACTIONS = ['Like', 'Dislike', 'Comments', 'Share', 'More actions'] as const
 

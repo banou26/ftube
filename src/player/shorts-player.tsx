@@ -1,4 +1,4 @@
-import type { TargetedEvent, TargetedMouseEvent, TargetedPointerEvent } from 'preact'
+import type { TargetedEvent, TargetedMouseEvent } from 'preact'
 
 import type { LiveActivityBindingHandle } from '../social/live-activity'
 import type { AudioTrack, CaptionPick, CaptionTrack, TranslationLanguage } from '../frame/protocol'
@@ -26,7 +26,7 @@ import { bindMediaSession, setMediaSessionTrackHandlers, syncMediaSessionState, 
 import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from './pip'
 import { warmShaka } from './prefetch'
 import { toRate } from './rates'
-import { SeekKnob } from './seek-knob'
+import { ShortsScrubber } from './shorts-scrubber'
 import { planPlayerSettingsSync } from './settings-sync'
 import { ShortsOptionsMenu } from './shorts-menu'
 import { SpeedBoostPill, useLongPressSpeed } from './speed-boost'
@@ -35,7 +35,7 @@ import { bindWheelVolume } from './volume'
 import { watchLiveActivity } from '../social/live-activity'
 
 const playerStyle = css`
-  container: short-player / inline-size;
+  container: short-player / size;
   position: relative;
   width: 100%;
   height: 100%;
@@ -307,92 +307,8 @@ const playerStyle = css`
     box-shadow: 0 0 0 0.2rem rgba(255, 255, 255, 0.45);
   }
 
-  /* Full-bleed progress line pinned to the bottom edge, the way the Shorts
-     player shows position. It is a scrubber, so it takes pointer events while
-     the surrounding surface stays a play/pause target. */
-  .scrubber {
-    position: absolute;
-    inset: auto 0 0 0;
-    height: 1.6rem;
-    display: flex;
-    align-items: flex-end;
-    cursor: pointer;
-    touch-action: none;
-    z-index: 2;
-  }
-
-  .scrubber .track {
-    position: relative;
-    width: 100%;
-    height: 0.3rem;
-    background: rgba(255, 255, 255, 0.3);
-    transition: height 0.1s ease;
-  }
-
-  .scrubber:hover .track,
-  .scrubber.scrubbing .track {
-    height: 0.5rem;
-  }
-
-  .scrubber .fill {
-    position: relative;
-    height: 100%;
-    background: var(--brand-red);
-    transition: width 80ms linear;
-  }
-
-  .scrubber.scrubbing .fill {
-    transition: none;
-  }
-
-  .scrubber .knob {
-    position: absolute;
-    top: 50%;
-    transform: translate(-50%, -50%) scale(0);
-    pointer-events: none;
-    transition: left 80ms linear, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .scrubber:hover .knob,
-  .scrubber.scrubbing .knob {
-    transform: translate(-50%, -50%) scale(1);
-  }
-
-  .scrubber.scrubbing .knob {
-    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  /* Custom emoji/icon handles stay visible above the bottom-flush track (rather than hover-only) inside overflow: hidden. */
-  .scrubber .knob[data-seek-handle='emoji'],
-  .scrubber .knob[data-seek-handle='icon'] {
-    top: auto;
-    bottom: 0.35rem;
-    transform: translateX(-50%) scale(1);
-    transform-origin: center bottom;
-    transition: left 80ms linear, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .scrubber:hover .knob[data-seek-handle='emoji'],
-  .scrubber.scrubbing .knob[data-seek-handle='emoji'],
-  .scrubber:hover .knob[data-seek-handle='icon'],
-  .scrubber.scrubbing .knob[data-seek-handle='icon'] {
-    transform: translateX(-50%) scale(1.15);
-  }
-
-  .scrubber.scrubbing .knob[data-seek-handle='emoji'],
-  .scrubber.scrubbing .knob[data-seek-handle='icon'] {
-    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
   @media (prefers-reduced-motion: reduce) {
-    .control-btn,
-    .volume-slider,
-    .volume-pill,
-    .scrubber .track,
-    .scrubber .fill,
-    .scrubber .knob {
-      transition: none;
-    }
+    .control-btn, .volume-slider, .volume-pill { transition: none; }
   }
 `
 
@@ -531,7 +447,6 @@ const ShortsPlayer = (
   const [autoMuted, setAutoMuted] = useState(false)
   const dismissAutoMuted = useCallback(() => setAutoMuted(false), [])
   const [paused, setPaused] = useState(false)
-  const seekHandle = useSetting('seekHandle')
   const autoAdvance = useSetting('shortsAutoAdvance')
   const playingToEnd = useRef(false)
   const ambientMode = useSetting('ambientMode')
@@ -1041,16 +956,6 @@ const ShortsPlayer = (
     }
   }, [active, scrubbing, attempt, videoId])
 
-  const seekToPointer = (event: TargetedPointerEvent<HTMLDivElement>) => {
-    const video = videoRef.current
-    const track = event.currentTarget as HTMLElement | null
-    if (!video || !track || !Number.isFinite(video.duration)) return
-    const box = track.getBoundingClientRect()
-    const ratio = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width))
-    setProgress(ratio)
-    video.currentTime = ratio * video.duration
-  }
-
   const togglePlay = useCallback(() => {
     const video = videoRef.current
     if (!video || !activeRef.current) return
@@ -1466,39 +1371,10 @@ const ShortsPlayer = (
       {active && autoMuted && !visibleStatus && videoRef.current
         ? <AudioPermissionPrompt video={videoRef.current} placement='shorts' onDismiss={dismissAutoMuted} />
         : undefined}
-      {active && ready
-        ? (
-          <div
-            className={scrubbing ? 'scrubber scrubbing' : 'scrubber'}
-            onClick={(event: TargetedMouseEvent<HTMLDivElement>) => event.stopPropagation()}
-            onPointerDown={(event: TargetedPointerEvent<HTMLDivElement>) => {
-              event.stopPropagation()
-              ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
-              setScrubbing(true)
-              seekToPointer(event)
-            }}
-            onPointerMove={(event: TargetedPointerEvent<HTMLDivElement>) => {
-              if (scrubbing) seekToPointer(event)
-            }}
-            onPointerUp={(event: TargetedPointerEvent<HTMLDivElement>) => {
-              ;(event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId)
-              setScrubbing(false)
-            }}
-          >
-            <div className='track'>
-              <div className='fill' style={{ width: `${progress * 100}%` }} />
-              <SeekKnob
-                handle={seekHandle}
-                style={{
-                  left: seekHandle.kind === 'default'
-                    ? `${progress * 100}%`
-                    : `clamp(1.4rem, ${progress * 100}%, calc(100% - 1.4rem))`,
-                }}
-              />
-            </div>
-          </div>
-        )
-        : undefined}
+      {active && ready && videoEl && !visibleStatus && (
+        <ShortsScrubber key={videoId} video={videoEl} boards={controllerRef.current?.storyboards ?? []}
+          progress={progress} scrubbing={scrubbing} onProgress={setProgress} onScrub={setScrubbing} />
+      )}
     </div>
   )
 }
