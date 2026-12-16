@@ -10,9 +10,8 @@ import { expect, test } from './test'
 const expand = async (page: Page, id: string) => {
   await page.goto(`/watch?v=${id}`)
   const box = page.locator('main div:has(> .snippet)')
-  await expect(box.getByRole('button', { name: '...more' })).toBeVisible({ timeout: 90_000 })
-  // on the counts, clear of the links further down
-  await box.click({ position: { x: 20, y: 10 } })
+  await expect(box.getByRole('button', { name: 'Show more' })).toBeVisible({ timeout: 90_000 })
+  await box.getByRole('button', { name: 'Show more', exact: true }).click()
   await expect(box.getByRole('button', { name: 'Show less' })).toBeVisible()
   return box
 }
@@ -34,11 +33,12 @@ test('ends a music video\'s description with its song and its channel, the trans
   await expect(music.getByRole('link', { name: 'Music', exact: true })).toHaveAttribute('href', '/channel/UC-9-kyTW8ZkZNDHQJ6FgpwQ')
 
   const card = box.locator('section[aria-label="Channel"]')
-  const head = card.locator('.channel-head')
-  await expect(head).toHaveAttribute('href', '/channel/UCuAXFkgsw1L7xaCfnd5JJOw')
-  await expect(head.locator('.channel-name')).toHaveText('Rick Astley')
-  await expect(head.locator('.channel-subs')).toHaveText(/^[\d.]+[KMB]? subscribers$/)
-  await expect(head.locator('img')).toHaveAttribute('src', /^https:\/\/yt3\.ggpht\.com\//)
+  await expect(card.locator('.channel-head')).toHaveCount(0)
+  const head = page.locator('.owner-info')
+  await expect(head.locator('.channel-name')).toHaveAttribute('href', '/channel/UCuAXFkgsw1L7xaCfnd5JJOw')
+  await expect(head.locator('.channel-name')).toContainText('Rick Astley')
+  await expect(head.locator('.sub-count')).toHaveText(/^[\d.]+[KMB]? subscribers$/)
+  await expect(head.locator('.avatar img')).toHaveAttribute('src', /^https:\/\/yt3\.ggpht\.com\//)
   await expect(card.getByRole('link', { name: 'Videos' })).toHaveAttribute('href', '/channel/UCuAXFkgsw1L7xaCfnd5JJOw/videos')
   await expect(card.getByRole('link', { name: 'About' })).toHaveAttribute('href', '/channel/UCuAXFkgsw1L7xaCfnd5JJOw/about')
   // the channel's own links go straight to their sites, never through youtube.com's redirect page

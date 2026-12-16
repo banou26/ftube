@@ -7,12 +7,15 @@ import type { VideoCardData } from '../components/video-card'
 
 import { css } from '@emotion/react'
 import { Flag, FolderPlus, Sparkles } from 'lucide-react'
-import { lazy, Suspense } from 'preact/compat'
+import { createPortal, lazy, Suspense } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useClient, useQuery } from 'urql'
 import { Link, useLocation, useSearch } from 'wouter'
 
-import { Check, Downloads, More, Save, Share as Share2 } from '../components/symbols'
+import { Check, Comments as CommentsIcon, Downloads, More, Save, Share as Share2 } from '../components/symbols'
+import { WatchFacts } from '../components/watch-facts'
+import { Dialog } from '../components/ui/dialog'
+import { formatCompact } from '../components/format'
 import { useDocumentTitle, useMediaQuery } from '../app'
 import { AvatarStack, BylineNames, CollaboratorsButton } from '../components/byline'
 import { ChatReplay, ChatReplayTeaser } from '../components/chat-replay'
@@ -456,6 +459,17 @@ const style = css`
     text-shadow: var(--ambient-glass-text-shadow);
   }
 
+  .watch-facts {
+    margin-top: 0.6rem;
+  }
+
+  .owner-row .watch-facts {
+    flex: 0 1 auto;
+    max-width: 23rem;
+    margin: 0;
+    justify-content: end;
+  }
+
   .owner-row {
     --action-height: 4rem;
     display: flex;
@@ -542,6 +556,47 @@ const style = css`
     align-items: center;
     gap: 0.8rem;
     margin-left: auto;
+  }
+
+  .comment-trigger {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    min-width: var(--action-height);
+    height: var(--action-height);
+    border-radius: 999px;
+    border: none;
+    padding: 0 1.2rem;
+    color: var(--text-primary);
+    background: var(--bg-chip);
+    font-weight: 500;
+    gap: 0.6rem;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .comment-trigger:hover { background: var(--bg-chip-hover); }
+  .comment-trigger svg { flex: none; }
+  .comment-trigger span { overflow: hidden; text-overflow: ellipsis; max-width: 7rem; }
+
+  @media (max-width: 458px) {
+    .owner-row { --action-height: 3.6rem; }
+    .actions { gap: 0.4rem; }
+    .actions .like-pill :is(.like, .dislike), .actions .comment-trigger {
+      gap: 0.4rem;
+      padding-inline: 0.8rem;
+      font-size: 1.3rem;
+    }
+  }
+
+  @media (max-width: 374px) {
+    .actions .like-pill :is(.like, .dislike), .actions .comment-trigger {
+      padding-inline: 0.5rem;
+      gap: 0.3rem;
+      font-size: 1.2rem;
+    }
+    .actions .like-pill button > span:last-child:not(:only-child),
+    .actions .comment-trigger span { max-width: 3.7rem; text-overflow: ellipsis; overflow: hidden; }
   }
 
   .action-slot {
@@ -961,6 +1016,18 @@ const WatchPage = () => {
   }, [videoId])
 
   const watch = watchData?.watch
+  const oneColumn = useMediaQuery(ONE_COLUMN)
+  const [commentsFor, setCommentsFor] = useState<string>()
+  const closeComments = useCallback(() => setCommentsFor(undefined), [])
+  const canDiscuss = Boolean(watch && !watch.commentsHidden)
+  const sheetOpen = oneColumn && canDiscuss && commentsFor === videoId
+  useEffect(() => {
+    if (!oneColumn || !canDiscuss) closeComments()
+  }, [oneColumn, canDiscuss, closeComments])
+  const commentCount = watch?.commentCountText?.replace(/\s*comments?$/i, '').trim()
+  const compactCount = commentCount && /^\d{1,3}(,\d{3})+$/.test(commentCount)
+    ? formatCompact(Number(commentCount.replaceAll(',', '')))
+    : commentCount
   const hasVisibleComments = !watchFetching && Boolean(watch && !watch.commentsHidden)
   const [commentsReady, setCommentsReady] = useState(() => startupTiming('first-frame') !== undefined)
   useEffect(() => {
@@ -1162,6 +1229,8 @@ const WatchPage = () => {
   const ownerRowRef = useRef<HTMLDivElement>(null)
   const ownerInfoRef = useRef<HTMLDivElement>(null)
   const likeWrapRef = useRef<HTMLDivElement>(null)
+  const commentRef = useRef<HTMLButtonElement>(null)
+  const [inlineFacts, setInlineFacts] = useState(false)
   const moreWrapRef = useRef<HTMLDivElement>(null)
   const actionElsRef = useRef<Partial<Record<WatchActionId, HTMLElement | null>>>({})
   const cachedActionWidths = useRef<Partial<Record<WatchActionId, number>>>({})
@@ -1180,7 +1249,9 @@ const WatchPage = () => {
       }
       const rowWidth = ownerRow.clientWidth
       const stacked = typeof window !== 'undefined' && window.matchMedia('(max-width: 600px)').matches
-      let availableWidth = rowWidth
+      const wide = rowWidth >= 960 && !oneColumn
+      setInlineFacts(wide)
+      let availableWidth = rowWidth - (wide ? 242 : 0)
       if (!stacked) {
         const ownerInfo = ownerInfoRef.current
         const children = ownerInfo ? [...ownerInfo.children] as HTMLElement[] : []
@@ -1190,8 +1261,9 @@ const WatchPage = () => {
             : child.offsetWidth
           return sum + w + (index > 0 ? OWNER_ROW_GAP : 0)
         }, 0)
-        availableWidth = Math.max(0, rowWidth - ownerReserve - (ownerInfo ? OWNER_ROW_GAP : 0))
+        availableWidth = Math.max(0, availableWidth - ownerReserve - (ownerInfo ? OWNER_ROW_GAP : 0))
       }
+      if (commentRef.current) availableWidth -= commentRef.current.offsetWidth + ACTION_ROW_GAP
       const next = computeVisibleWatchActions({
         availableWidth,
         likeWidth: likeWrapRef.current?.offsetWidth || 150,
@@ -1211,13 +1283,14 @@ const WatchPage = () => {
     observer?.observe(ownerRow)
     if (ownerInfoRef.current) observer?.observe(ownerInfoRef.current)
     if (likeWrapRef.current) observer?.observe(likeWrapRef.current)
+    if (commentRef.current) observer?.observe(commentRef.current)
     window.addEventListener('resize', measure)
     measure()
     return () => {
       observer?.disconnect()
       window.removeEventListener('resize', measure)
     }
-  }, [watch?.id, enabledActions, channel?.isSubscribed, watch?.likeCountText])
+  }, [watch?.id, enabledActions, channel?.isSubscribed, watch?.likeCountText, canDiscuss, oneColumn])
   const [chatHiddenFor, setChatHiddenFor] = useState<string | undefined>(undefined)
   const [chatEmojis, setChatEmojis] = useState<{ videoId: string, items: readonly LiveChatEmoji[] }>({
     videoId: '',
@@ -1230,7 +1303,6 @@ const WatchPage = () => {
   // held as the video it was opened on, so the next video starts with the panel closed
   const [replayFor, setReplayFor] = useState<string | undefined>(undefined)
   const replayOpen = watch?.hasChatReplay === true && replayFor === videoId
-  const oneColumn = useMediaQuery(ONE_COLUMN)
   const [replaySlot, setReplaySlot] = useState<HTMLDivElement | null>(null)
   const [chatSlot, setChatSlot] = useState<HTMLDivElement | null>(null)
   const keepConnectedSlot = (el: HTMLDivElement | null) => (current: HTMLDivElement | null) =>
@@ -1331,6 +1403,7 @@ const WatchPage = () => {
               </div>
             )
             : undefined}
+          {watch && !inlineFacts && <WatchFacts watch={watch} />}
           {watch?.isMembersOnly ? <MembersOnly /> : undefined}
           {watchError && !watch && !watchFetching ? <DataFailure error={watchError} reexecute={reexecuteWatch} /> : undefined}
           {watch
@@ -1383,10 +1456,29 @@ const WatchPage = () => {
                     </div>
                   )
                   : undefined}
+                {inlineFacts && <WatchFacts watch={watch} />}
                 <div className='actions'>
                   <div className='action-slot' ref={likeWrapRef}>
                     <LikePill videoId={videoId} likeStatus={watch?.likeStatus} likeCount={watch?.likeCount} likeCountText={watch?.likeCountText} />
                   </div>
+                  {oneColumn && canDiscuss && (
+                    <button
+                      type='button'
+                      className='comment-trigger'
+                      ref={commentRef}
+                      aria-label='Comments'
+                      aria-description={commentCount ? `${commentCount} comments` : undefined}
+                      aria-expanded={sheetOpen}
+                      aria-haspopup='dialog'
+                      onClick={() => {
+                        commentRef.current?.focus({ preventScroll: true })
+                        setCommentsFor(videoId)
+                      }}
+                    >
+                      <CommentsIcon size={20} filled={sheetOpen} />
+                      {compactCount && <span>{compactCount}</span>}
+                    </button>
+                  )}
                   {actionsLayout.inline.map((id) => {
                     if (id === 'share') {
                       return (
@@ -1507,6 +1599,8 @@ const WatchPage = () => {
                 <DescriptionBox
                   key={`description:${videoId}`}
                   {...descriptionOf(watch)}
+                  onWatch
+                  ownerId={channel?.id}
                   hypePointsText={effectiveHype?.pointsText}
                   hypeExactPointsText={effectiveHype?.exactPointsText}
                   hypeRankText={effectiveHype?.rankText}
@@ -1616,7 +1710,7 @@ const WatchPage = () => {
           )
           : undefined}
         <div className='comments-slot'>
-          {commentsReady && !watchFetching && watch && !watch.commentsHidden
+          {!oneColumn && commentsReady && !watchFetching && watch && !watch.commentsHidden
             ? (
               <Suspense fallback={null}>
                 <Comments
@@ -1660,6 +1754,20 @@ const WatchPage = () => {
         )
         : undefined}
       {sharing ? <ShareDialog videoId={videoId} title={watch?.title ?? undefined} list={listId} isLive={watch?.isLive === true} onClose={() => setSharing(false)} /> : undefined}
+      {sheetOpen && watch && createPortal(
+        <Dialog title='Comments' onClose={closeComments} bottomSheet>
+          <Suspense fallback={<p role='status'>Loading comments…</p>}>
+            <Comments
+              variant='compact'
+              videoId={videoId}
+              commentCountText={watch.commentCountText}
+              extraCustomEmojis={chatEmojis.videoId === videoId ? chatEmojis.items : undefined}
+              onClose={closeComments}
+            />
+          </Suspense>
+        </Dialog>,
+        document.body,
+      )}
       {saving ? <SaveDialog videoId={videoId} onClose={() => setSaving(false)} /> : undefined}
       {hyping && effectiveHype
         ? (

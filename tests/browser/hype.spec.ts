@@ -78,7 +78,7 @@ test('displays Hype points, opens read-only Hype stats dialog, and awards Hype c
   await expect(actions.getByRole('button', { name: 'Hype', exact: true })).toBeVisible()
 
   // Expanding description shows structured Video details row including Hype points.
-  await about.getByRole('button', { name: '...more', exact: true }).click()
+  await about.getByRole('button', { name: 'Show more', exact: true }).click()
   const details = about.getByRole('region', { name: 'Video details' })
   await expect(details.locator('.detail-label')).toHaveText(['Date', 'Views', 'Likes', 'Hype points'])
   await expect(details.locator('.detail-value')).toHaveText(['Nov 1, 2026', '12,345', '3,746', '60'])
@@ -245,7 +245,7 @@ test('omits Hype button and metadata completely when video is ineligible for Hyp
 
   const about = host.locator('.about')
   await expect(about.locator('.hype-meta')).toHaveCount(0)
-  await about.getByRole('button', { name: '...more', exact: true }).click()
+  await about.getByRole('button', { name: 'Show more', exact: true }).click()
   const details = about.getByRole('region', { name: 'Video details' })
   await expect(details.locator('.detail-label')).toHaveText(['Date', 'Views', 'Likes'])
 })

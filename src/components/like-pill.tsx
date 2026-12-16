@@ -175,6 +175,7 @@ export const LikePill = ({ videoId, likeStatus, likeCount, likeCountText }: {
 }) => {
   const { rate, rating, presses, burst } = useRateVideo(videoId, likeStatus)
   const votes = useVotes(videoId)
+  const likes = likeCountText?.trim() || (likeCount != null ? formatCompact(likeCount) : undefined)
   const dislikes = votes?.dislikes
   const ratio = computeLikeDislikeRatio({ likeCount, rydLikes: votes?.likes, dislikes })
   const liked = likeStatus === 'LIKE'
@@ -192,7 +193,7 @@ export const LikePill = ({ videoId, likeStatus, likeCount, likeCountText }: {
           onClick={() => rate('LIKE')}
         >
           <RateGlyph status='LIKE' size={20} on={liked} presses={presses('LIKE')} burst={burst('LIKE')} />
-          {likeCountText ? <span>{likeCountText}</span> : undefined}
+          {likes ? <span>{likes}</span> : undefined}
         </button>
         <span className='action-tooltip' role='tooltip'>{liked ? 'Unlike' : 'I like this'}</span>
       </div>

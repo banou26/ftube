@@ -45,6 +45,27 @@ const style = css`
     max-width: 96rem;
   }
 
+  &.bottom-sheet {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: end;
+    padding: 0;
+  }
+
+  &.bottom-sheet > .panel {
+    min-width: 0;
+    max-width: 70rem;
+    height: min(72vh, calc(100vh - var(--header-bottom, 5.6rem)));
+    height: min(72dvh, calc(100dvh - var(--header-bottom, 5.6rem)));
+    max-height: none;
+    border-radius: 1.6rem 1.6rem 0 0;
+  }
+
+  &.bottom-sheet > .panel > .body {
+    padding: 0 0 env(safe-area-inset-bottom, 0px);
+    height: 100%;
+    overflow: hidden;
+  }
+
   .head {
     display: flex;
     align-items: center;
@@ -79,7 +100,7 @@ const style = css`
     background: var(--bg-hover);
   }
 
-  .body {
+  > .panel > .body {
     min-height: 0;
     overflow-y: auto;
     padding: 0 2.4rem 2.4rem;
@@ -90,7 +111,7 @@ const style = css`
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
 
 export const Dialog = (
-  { title, onClose, onEscape = onClose, children, wide = false, closeButton = true }: {
+  { title, onClose, onEscape = onClose, children, wide = false, closeButton = true, bottomSheet = false }: {
     title: string
     onClose: () => void
     /** Escape's own action, where it differs from the close button's and a click beside the dialog. */
@@ -98,6 +119,7 @@ export const Dialog = (
     children: ComponentChildren
     wide?: boolean
     closeButton?: boolean
+    bottomSheet?: boolean
   },
 ) => {
   const panelRef = useRef<HTMLDivElement>(null)
@@ -146,19 +168,21 @@ export const Dialog = (
   }, [onEscape])
 
   return (
-    <div css={style}>
+    <div css={style} className={bottomSheet ? 'bottom-sheet' : undefined}>
       <div className='scrim' onClick={onClose} />
       <div className={wide ? 'panel wide' : 'panel'} ref={panelRef} role='dialog' aria-modal='true' aria-label={title} tabIndex={-1} data-dialog-panel=''>
-        <div className='head'>
-          <h2 className='heading'>{title}</h2>
-          {closeButton
-            ? (
-              <button type='button' className='close' aria-label='Close' onClick={onClose}>
-                <X size={24} strokeWidth={1.5} />
-              </button>
-            )
-            : undefined}
-        </div>
+        {!bottomSheet && (
+          <div className='head'>
+            <h2 className='heading'>{title}</h2>
+            {closeButton
+              ? (
+                <button type='button' className='close' aria-label='Close' onClick={onClose}>
+                  <X size={24} strokeWidth={1.5} />
+                </button>
+              )
+              : undefined}
+          </div>
+        )}
         <div className='body'>{children}</div>
       </div>
     </div>

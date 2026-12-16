@@ -34,7 +34,7 @@ const style = css`
   margin-top: 1.2rem;
   padding: 1.2rem;
   border-radius: 1.2rem;
-  background: var(--bg-hover);
+  border: 1px solid var(--border-subtle);
   font-size: 1.4rem;
   line-height: 2rem;
   color: var(--text-primary);
@@ -533,7 +533,7 @@ export const DescriptionBox = (
   {
     viewCountText, publishedDateText, shortViewCountText, relativeDateText, likeCount, likeCountText, hashtags = [],
     hypePointsText, hypeExactPointsText, hypeRankText, hypeLeaderboardUrl, onOpenHype,
-    description, runs, videoId, thumbnail, chapters = [], currentChapter = -1, onViewChapters, onShowTranscript, summary, howThisWasMade, music, channelCard, open = false,
+    description, runs, videoId, thumbnail, chapters = [], currentChapter = -1, onViewChapters, onShowTranscript, summary, howThisWasMade, music, channelCard, open = false, onWatch = false, ownerId,
   }: {
     viewCountText?: string | null
     publishedDateText?: string | null
@@ -560,6 +560,8 @@ export const DescriptionBox = (
     howThisWasMade?: Watch['howThisWasMade']
     music?: Watch['music']
     channelCard?: Watch['channelCard']
+    onWatch?: boolean
+    ownerId?: string
     /* youtube.com's description panel in full screen: every section listed, and the text cut at 20 lines, with ...more
        only when it runs longer and Show less right under it */
     open?: boolean
@@ -603,8 +605,10 @@ export const DescriptionBox = (
   }, [expanded, description, runs, open])
   const expand = () => setExpanded(true)
   const less = <button type='button' className='less' onClick={() => setExpanded(false)}>Show less</button>
-  const counts = descriptionMeta({ expanded: full, viewCountText, shortViewCountText, publishedDateText, relativeDateText })
-  const hoverDetails = descriptionHoverDetails({ expanded: full, viewCountText, shortViewCountText, publishedDateText, relativeDateText })
+  const counts = !onWatch && descriptionMeta({ expanded: full, viewCountText, shortViewCountText, publishedDateText, relativeDateText })
+  const hoverDetails = !onWatch && descriptionHoverDetails({ expanded: full, viewCountText, shortViewCountText, publishedDateText, relativeDateText })
+  const repeatOwner = ownerId && channelCard?.id === ownerId
+  const showChannel = channelCard && (!repeatOwner || channelCard.videosUrl || channelCard.aboutUrl || channelCard.links.length || channelCard.cards.length)
   const hypeSummary = (hypePointsText ?? hypeRankText)?.trim()
   const details = videoDetailsOf({ publishedDateText, viewCountText, shortViewCountText, likeCount, likeCountText, hypePointsText, hypeExactPointsText })
   return (
@@ -686,7 +690,7 @@ export const DescriptionBox = (
             {runs && runs.length > 0
               ? <RichText className='text' runs={runs} videoId={videoId} />
               : <div className='text'>{description}</div>}
-            {clamped ? <button type='button' className='more'>...more</button> : undefined}
+            {clamped ? <button type='button' className='more'>{onWatch ? 'Show more' : '...more'}</button> : undefined}
           </div>
         )
         : undefined}
@@ -787,16 +791,18 @@ export const DescriptionBox = (
           </section>
         )
         : undefined}
-      {full && channelCard
+      {full && showChannel && channelCard
         ? (
           <section className='channel-card' aria-label='Channel' ref={cardRef}>
-            <Link className='channel-head' href={`/channel/${channelCard.id}`}>
-              <span className='channel-avatar'>{channelCard.avatar ? <Thumbnail src={channelCard.avatar} /> : undefined}</span>
-              <span>
-                <span className='channel-name'>{channelCard.name}</span>
-                {channelCard.subscriberCountText ? <span className='channel-subs'>{channelCard.subscriberCountText}</span> : undefined}
-              </span>
-            </Link>
+            {!repeatOwner && (
+              <Link className='channel-head' href={`/channel/${channelCard.id}`}>
+                <span className='channel-avatar'>{channelCard.avatar ? <Thumbnail src={channelCard.avatar} /> : undefined}</span>
+                <span>
+                  <span className='channel-name'>{channelCard.name}</span>
+                  {channelCard.subscriberCountText ? <span className='channel-subs'>{channelCard.subscriberCountText}</span> : undefined}
+                </span>
+              </Link>
+            )}
             <div className='channel-links'>
               <Rail label='links' count={channelCard.links.length}>
                 {channelCard.videosUrl

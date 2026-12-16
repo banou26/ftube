@@ -37,7 +37,7 @@ test('hides Video details when collapsed and renders formatted rows above Show l
   const details = about.getByRole('region', { name: 'Video details' })
   await expect(details).toHaveCount(0)
 
-  await about.getByRole('button', { name: '...more', exact: true }).click()
+  await about.getByRole('button', { name: 'Show more', exact: true }).click()
   await expect(details).toBeVisible()
 
   const summary = await details.evaluate((section) => {
@@ -87,7 +87,7 @@ test('omits missing Likes row and shows Video details immediately inside open pa
   })
 
   const about = host.locator('.about')
-  await about.getByRole('button', { name: '...more', exact: true }).click()
+  await about.getByRole('button', { name: 'Show more', exact: true }).click()
   const details = about.getByRole('region', { name: 'Video details' })
   await expect(details).toBeVisible()
   await expect(details.locator('.detail-row')).toHaveCount(2)
@@ -120,7 +120,7 @@ test('omits Likes row when creator hides like count', async ({ page }) => {
   })
 
   const about = host.locator('.about')
-  await about.getByRole('button', { name: '...more', exact: true }).click()
+  await about.getByRole('button', { name: 'Show more', exact: true }).click()
   const details = about.getByRole('region', { name: 'Video details' })
   await expect(details).toBeVisible()
   await expect(details.locator('.detail-row')).toHaveCount(2)

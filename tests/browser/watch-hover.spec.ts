@@ -33,7 +33,7 @@ const mountWatch = async (page: import('@playwright/test').Page, options: WatchH
   return host
 }
 
-test('tints collapsed description and compact related card on hover and shows exact description details tooltip', async ({ page }) => {
+test('tints collapsed description and compact related card on hover and shows the exact view total over the video information', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   const host = await mountWatch(page, {
     videoId: 'watch-hover-1',
@@ -43,17 +43,16 @@ test('tints collapsed description and compact related card on hover and shows ex
   })
 
   const desc = host.locator('.about > div.collapsed')
-  const meta = desc.locator('.meta')
-  const countsWrap = desc.locator('.counts-wrap')
-  const tooltip = desc.locator('.counts-tooltip')
-
+  const facts = host.getByRole('group', { name: 'Video information' })
+  const tooltip = facts.getByRole('tooltip', { includeHidden: true })
   await expect(desc).toBeVisible()
-  expect(Math.round((await meta.boundingBox())!.height)).toBe(20)
+  await expect(facts.locator('.published')).toHaveText('Nov 26, 2026')
   await expect(tooltip).toHaveText('42,258 views • Nov 26, 2026')
   expect(await tooltip.evaluate(el => getComputedStyle(el).visibility)).toBe('hidden')
 
-  await countsWrap.hover()
+  await facts.hover()
   await expect.poll(() => tooltip.evaluate(el => getComputedStyle(el).visibility)).toBe('visible')
+  await desc.hover()
   await expect.poll(() => desc.evaluate(el => el.style.getPropertyValue('--card-hover-bg'))).toMatch(/^rgba\(\d+, \d+, \d+,/)
 
   const relatedCard = host.locator('aside.secondary article').first()
@@ -64,8 +63,8 @@ test('tints collapsed description and compact related card on hover and shows ex
     relatedCard.evaluate(el => getComputedStyle(el, '::before').backgroundColor),
   ).toMatch(/^rgba\(\d+, \d+, \d+,/)
 
-  // Expanding removes collapsed hover tint and hover tooltip.
-  await desc.getByRole('button', { name: '...more', exact: true }).click()
-  await expect(host.locator('.about .counts-tooltip')).toHaveCount(0)
+  // Exact totals remain available when the description expands.
+  await desc.getByRole('button', { name: 'Show more', exact: true }).click()
+  await expect(facts.locator('.views')).toHaveAttribute('aria-label', '42,258 views')
   await expect(host.locator('.about > div.collapsed')).toHaveCount(0)
 })

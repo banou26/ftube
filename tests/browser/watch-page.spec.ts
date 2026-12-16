@@ -4,14 +4,16 @@ import { expect, test } from './test'
 
 const VIDEO = '/watch?v=dQw4w9WgXcQ'
 
-test('collapses the description to the rounded counts and three lines, with an inline ...more', async ({ page }) => {
+test('moves the count and date above the three-line description with Show more', async ({ page }) => {
   test.setTimeout(240_000)
   await page.goto(VIDEO)
   const box = page.locator('main div:has(> .snippet)')
-  const more = box.getByRole('button', { name: '...more' })
+  const more = box.getByRole('button', { name: 'Show more' })
   await expect(more).toBeVisible({ timeout: 90_000 })
 
-  await expect(box.locator('.counts')).toHaveText(/^[\d.]+[KMB]? views\s+\S+ ago$/)
+  const info = page.getByRole('group', { name: 'Video information' })
+  await expect(info.locator('.views')).toHaveText(/^[\d.]+[KMB]? views$/)
+  await expect(info.locator('.published')).toHaveText(/^[A-Z][a-z]{2} \d{1,2}, \d{4}$/)
   expect(await box.locator('.hashtag').count()).toBeGreaterThan(0)
   const layout = await box.evaluate((element) => {
     const text = element.querySelector('.text')!
@@ -36,13 +38,14 @@ test('collapses the description to the rounded counts and three lines, with an i
   expect(layout.clamp).toBe('none')
   expect(layout.height).toBeLessThanOrEqual(layout.lineHeight * 3 + 1)
   expect(layout.bottomGap).toBeLessThan(2)
-  // the third line is short, so ...more follows its text rather than the box's right edge
+  // the third line is short, so Show more follows its text rather than the box's right edge
   expect(layout.afterText).toBeGreaterThanOrEqual(0)
   expect(layout.afterText).toBeLessThan(12)
   expect(layout.roomRight).toBeGreaterThan(100)
 
   await box.click()
-  await expect(box.locator('.counts')).toHaveText(/^[\d,]+ views\s+[A-Z][a-z]{2} \d{1,2}, \d{4}$/)
+  await expect(info.locator('.views')).toHaveAttribute('aria-label', /^[\d,]+ views$/)
+  await expect(box.locator('.counts')).toHaveCount(0)
   await expect(box.getByRole('button', { name: 'Show less' })).toBeVisible()
   await expect(more).toHaveCount(0)
   expect(await box.locator('.text').evaluate(element => element.getBoundingClientRect().height)).toBeGreaterThan(layout.lineHeight * 3 + 1)
@@ -209,24 +212,23 @@ test('sizes the player, the sidebar and its thumbnails like youtube.com', async 
     expectClose(layout.player, expected.player, `the player in one column at ${at}`)
     expect(layout.title.below, `the title's gap under the player in one column at ${at}`).toBeCloseTo(12, 0)
     if ('title' in expected) expectClose(layout.title, expected.title, `the title in one column at ${at}`)
+    await expect(page.locator('main .comments-slot .heading')).toHaveCount(0)
+    await expect(page.locator('main .comment-trigger')).toBeVisible()
     const oneColCards = await page.evaluate(() => {
       const about = document.querySelector('main .about')!.getBoundingClientRect()
       const aside = document.querySelector('main aside')!.getBoundingClientRect()
-      const comments = document.querySelector('main .comments-slot')!.getBoundingClientRect()
       const cards = [...document.querySelectorAll('main aside article')].map(el => el.getBoundingClientRect())
       const firstRow = cards.filter(box => Math.abs(box.top - cards[0]!.top) < 2)
       const firstThumb = document.querySelector('main aside article .thumb')!.getBoundingClientRect()
       const firstTitle = document.querySelector('main aside article .title')!.getBoundingClientRect()
       return {
         afterAbout: aside.top >= about.bottom - 1,
-        beforeComments: aside.bottom <= comments.top + 1,
         cardsPerRow: firstRow.length,
         cardWidth: cards[0]!.width,
         thumbAboveTitle: firstThumb.bottom <= firstTitle.top + 1,
       }
     })
     expect(oneColCards.afterAbout, `related starts after description at ${at}`).toBe(true)
-    expect(oneColCards.beforeComments, `related sits before comments at ${at}`).toBe(true)
     expect(oneColCards.thumbAboveTitle, `related card thumbnail is on top at ${at}`).toBe(true)
     expect(oneColCards.cardsPerRow, `cards per row at ${at}`).toBe(size.cardsPerRow)
     expect(oneColCards.cardWidth, `card width at ${at}`).toBeCloseTo(size.cardWidth, 0)

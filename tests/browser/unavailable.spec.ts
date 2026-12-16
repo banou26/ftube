@@ -151,8 +151,8 @@ test('a members-only video shows youtube.com\'s panel and badge, without retryin
   await expect(panel.locator('img.refusal-backdrop')).toHaveAttribute('src', /CNbsMah32Ss/)
 
   await expect(page.locator('main .members-only')).toHaveText('Members only', { timeout: 60_000 })
-  const counts = page.locator('main div:has(> .snippet) .counts')
-  await expect(counts).toHaveText(/ago$/)
+  const counts = page.locator('main .watch-facts')
+  await expect(counts.locator('.published')).toHaveText(/ago$|\d{4}$/)
   await expect(counts).not.toContainText('N/A')
   await page.waitForTimeout(RETRY_WINDOW_MS)
   await expectNoRawError(page)

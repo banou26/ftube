@@ -89,7 +89,7 @@ test('links description hashtags to /hashtag/<tag> instead of /channel/FEhashtag
   await page.goto('/watch?v=dQw4w9WgXcQ')
   const description = page.locator('.about')
   await expect(description).toBeVisible({ timeout: 120_000 })
-  const expand = description.getByRole('button', { name: '...more' })
+  const expand = description.getByRole('button', { name: 'Show more' })
   if (await expand.isVisible().catch(() => false)) await expand.click()
   const hashtagLink = description.locator('a[href^="/hashtag/"]').first()
   await expect(hashtagLink).toBeVisible({ timeout: 30_000 })

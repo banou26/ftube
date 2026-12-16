@@ -46,6 +46,11 @@ declare global {
 
 export type WatchHarnessOptions = {
   videoId?: string
+  title?: string
+  comments?: string
+  shortViewCountText?: string | null
+  relativeDateText?: string | null
+  channelLinks?: boolean
   signedIn?: boolean
   subscribed?: boolean
   notificationLevel?: NotificationLevel
@@ -191,14 +196,20 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
       : { signedIn: false, accounts: [] }),
     watch: async (id: string) => ({
       id,
-      title: `Harness Video ${id}`,
+      title: options.title ?? `Harness Video ${id}`,
       isLive: options.isLive ?? false,
       hasChatReplay: options.hasChatReplay ?? false,
-      commentsHidden: true,
+      commentsHidden: options.comments === undefined,
+      commentCountText: options.comments,
+      channelCard: options.channelLinks ? {
+        id: 'UC-harness', name: 'Harness Creator Studio', subscriberCountText: '240K subscribers',
+        videosUrl: '/channel/UC-harness/videos', aboutUrl: '/channel/UC-harness/about',
+        links: [{ title: 'Creator site', url: 'https://example.org/' }], cards: [],
+      } : undefined,
       viewCountText: 'viewCountText' in options ? options.viewCountText : '12,345 views',
-      shortViewCountText: '12K views',
+      shortViewCountText: 'shortViewCountText' in options ? options.shortViewCountText : '12K views',
       publishedDateText: 'publishedDateText' in options ? options.publishedDateText : 'Nov 1, 2026',
-      relativeDateText: '3 weeks ago',
+      relativeDateText: 'relativeDateText' in options ? options.relativeDateText : '3 weeks ago',
       hashtags: [],
       likeCount: 'likeCount' in options ? options.likeCount : 3746,
       likeCountText: 'likeCountText' in options ? options.likeCountText : '1.2K',
@@ -331,7 +342,16 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
       }
       return { items: [], playlists: [] }
     },
-    comments: async () => ({ items: [] }),
+    comments: async () => {
+      host.dataset.discussion = 'requested'
+      return {
+        countText: options.comments,
+        items: options.comments === undefined ? [] : [{
+          id: 'watch-first', text: 'A spoiler below the video', runs: [{ text: 'A spoiler below the video' }],
+          author: { id: 'UCreply', name: 'Viewer reply' },
+        }],
+      }
+    },
     playlists: async () => ({
       items: [{ id: 'PL-harness-1', title: 'Harness Playlist', videoCountText: '3 videos' }],
     }),

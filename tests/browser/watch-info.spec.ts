@@ -1,0 +1,95 @@
+import type { Page } from '@playwright/test'
+import type { WatchHarnessOptions } from './fixtures/watch-harness'
+
+import { expect, test } from './test'
+
+const watch = async (page: Page, options: WatchHarnessOptions) => {
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.route('https://www.youtube.com/**', route => route.abort())
+  await page.route('**/__yt_engine__/**', route => route.abort())
+  await page.goto('/privacy')
+  await page.evaluate(async ({ path, options }) => {
+    const mod = await import(path) as typeof import('./fixtures/watch-harness')
+    mod.mountWatchHarness(options)
+  }, { path: '/tests/browser/fixtures/watch-harness.tsx', options })
+  const host = page.locator('[data-watch-harness]')
+  await expect(host.locator('.owner-info')).toBeVisible()
+  return host
+}
+
+test('a video has one creator row and exact date with keyboard-accessible details and preserved creator links', async ({ page }) => {
+  await page.setViewportSize({ width: 1800, height: 1100 })
+  const host = await watch(page, { channelLinks: true, longDescription: true, publishedDateText: '20 May 2025' })
+  const facts = host.getByRole('group', { name: 'Video information' })
+  await expect(facts.locator('.published')).toHaveText('20 May 2025')
+  await expect(facts.locator('.views')).toHaveText('12K views')
+  await facts.focus()
+  await expect(facts.getByRole('tooltip')).toHaveText('12,345 views • 20 May 2025')
+  const about = host.locator('.about')
+  await about.getByRole('button', { name: 'Show more' }).click()
+  await expect(about.getByRole('link', { name: 'Creator site' })).toHaveAttribute('href', 'https://example.org/')
+  await expect(about.getByRole('link', { name: 'Videos', exact: true })).toHaveAttribute('href', '/channel/UC-harness/videos')
+  await expect(about.locator('.channel-head, .counts')).toHaveCount(0)
+  await expect(host.locator('.owner-row .channel-name')).toHaveCount(1)
+  await about.getByRole('button', { name: 'Show less' }).click()
+  await expect(about.getByRole('link', { name: 'Creator site' })).toHaveCount(0)
+})
+
+test('zero, omitted counts and disabled discussion stay distinct', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 })
+  const host = await watch(page, {
+    viewCountText: '0 views', shortViewCountText: null, publishedDateText: null, relativeDateText: null,
+    likeCount: 0, likeCountText: null,
+  })
+  await expect(host.locator('.watch-facts .views')).toHaveText('0 views')
+  await expect(host.locator('.watch-facts .published, .comment-trigger')).toHaveCount(0)
+  await expect(host.locator('.like-pill .like')).toHaveText('0')
+  await expect(host).not.toHaveAttribute('data-discussion', 'requested')
+})
+
+test('phones open comments only on request, preserve Up next and restore focus on dismissal', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  const host = await watch(page, {
+    title: 'A long video title with chapters and a transcript '.repeat(6), comments: '12,345 Comments',
+    channelName: 'A channel name '.repeat(12),
+  })
+  const trigger = host.getByRole('button', { name: 'Comments', exact: true })
+  const sheet = page.getByRole('dialog', { name: 'Comments' })
+  await expect(trigger).toHaveAccessibleDescription('12,345 comments')
+  await expect(trigger).toHaveText('12K')
+  const related = host.locator('aside.secondary article').first()
+  await expect(related).toBeVisible()
+  await expect(host).not.toHaveAttribute('data-discussion', 'requested')
+  await expect(host.locator('.comments-slot section')).toHaveCount(0)
+  await expect(page.getByText('A spoiler below the video')).toHaveCount(0)
+  for (const width of [320, 390, 412, 540, 601, 790, 999]) {
+    await page.setViewportSize({ width, height: 740 })
+    await expect.poll(() => trigger.evaluate(button => {
+      const row = button.closest('.actions')!
+      const likes = row.querySelector('.like-pill')!.getBoundingClientRect()
+      const bubble = button.getBoundingClientRect()
+      const share = row.querySelector('[aria-label="Share"]')!.getBoundingClientRect()
+      return likes.right <= bubble.left && bubble.right <= share.left && bubble.height >= 36
+        && document.documentElement.scrollWidth <= window.innerWidth
+    }), { message: `Watch controls at ${width}px` }).toBe(true)
+  }
+  await page.setViewportSize({ width: 390, height: 780 })
+  await trigger.press('Enter')
+  await expect(sheet).toBeVisible()
+  await expect(host).toHaveAttribute('data-discussion', 'requested')
+  await expect(sheet.getByRole('button', { name: 'Close comments' })).toBeInViewport()
+  await expect(sheet.getByText('A spoiler below the video', { exact: true })).toBeVisible()
+  expect(await sheet.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await page.keyboard.press('Escape')
+  await expect(sheet).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+  await trigger.click()
+  await sheet.getByRole('button', { name: 'Close comments' }).click()
+  await expect(trigger).toBeFocused()
+  await trigger.click()
+  await page.setViewportSize({ width: 1250, height: 860 })
+  await expect(sheet).toHaveCount(0)
+  await expect(trigger).toHaveCount(0)
+  await expect(host.locator('.comments-slot').getByText('A spoiler below the video', { exact: true })).toBeVisible()
+  await expect(related).toBeVisible()
+})
