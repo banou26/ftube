@@ -625,7 +625,6 @@ const Slide = (
     onRefused,
     canDocumentPip = false,
     inDocumentPip = false,
-    showPipPlaceholder = false,
     onRequestDocumentPip,
     onExitDocumentPip,
     onNext,
@@ -657,7 +656,6 @@ const Slide = (
     onRefused?: () => void
     canDocumentPip?: boolean
     inDocumentPip?: boolean
-    showPipPlaceholder?: boolean
     onRequestDocumentPip?: (info: { videoId: string, currentTime: number }) => void
     onExitDocumentPip?: () => void
     onNext?: () => void
@@ -745,7 +743,7 @@ const Slide = (
           onReady={onReady}
           onRefused={onRefused}
         />
-        {active && showPipPlaceholder
+        {active && inDocumentPip
           ? (
             <div
               className='pip-placeholder'
@@ -1480,6 +1478,8 @@ export const ShortsPage = () => {
         const isAdjacent = activeIndex >= 0 && Math.abs(index - activeIndex) === 1
         // gate starting a preload on active readiness so the current Short never competes for bandwidth, while keeping an already-loaded next slide warm after scrolling up
         const shouldPreload = isNext && (activeReady || readyIds.has(short.id))
+        // An outgoing video's PiP can still be open on the first render. Only its own slide should pause.
+        const showingInPip = inShortsPip && playerSession.videoId === short.id
         const commentsOpen = showComments && (isActive || (!narrowViewport && isAdjacent))
         return (
           <section
@@ -1516,8 +1516,7 @@ export const ShortsPage = () => {
               onPlaybackChange={onPlaybackSnapshot}
               onRefused={short.id === seed ? undefined : () => setRefused(previous => new Set(previous).add(short.id))}
               canDocumentPip={canDocumentPip}
-              inDocumentPip={inDocumentPip}
-              showPipPlaceholder={inShortsPip && playerSession.videoId === short.id}
+              inDocumentPip={showingInPip}
               onRequestDocumentPip={requestShortPip}
               onExitDocumentPip={exitDocumentPip}
               onNext={activeIndex >= 0 && activeIndex < items.length - 1 ? () => step(1) : undefined}

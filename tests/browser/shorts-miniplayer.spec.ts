@@ -179,6 +179,10 @@ const installShortsAndHomeMock = (page: Page, thumbUrl: string) => installEngine
         return { items: ordered, cursor: null }
       }
       if (method === 'home') return { items: homeItems, shorts: [], chips: [], cursor: undefined }
+      if (method === 'hashtag') return {
+        tag: 'shorts', title: '#shorts', tab: 'SHORTS', availableTabs: ['ALL', 'SHORTS'],
+        items: [{ id: 'shortvid001', title: 'Vertical Short One', isShort: true, thumbnail: thumb, badges: [] }],
+      }
       if (method === 'watch') {
         const id = typeof args[0] === 'string' ? args[0] : 'shortvid001'
         w.__watchRpcIds!.push(id)
@@ -446,7 +450,10 @@ test('continues an active Short in a vertical 9:16 miniplayer on leave, supports
 
   // Play a Short again, dock on Home, and verify Close miniplayer shuts it down cleanly.
   await page.getByRole('link', { name: 'Shorts', exact: true }).click()
-  await expect(page).toHaveURL(/\/shorts(\/shortvid001)?$/)
+  await expect(page).toHaveURL(/\/shorts$/)
+  await expect(page.locator('[data-short-id]')).toHaveCount(0)
+  await page.getByRole('link', { name: 'Vertical Short One', exact: true }).click()
+  await expect(page).toHaveURL(/\/shorts\/shortvid001$/)
   const restartedVideo = page.locator('[data-short-id="shortvid001"][data-active="true"] video')
   await expect(restartedVideo).toBeVisible({ timeout: 30_000 })
   await expect.poll(

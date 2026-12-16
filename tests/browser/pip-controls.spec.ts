@@ -175,6 +175,10 @@ const installUnifiedEngineMock = (page: Page, thumbUrl: string) => installEngine
         return { id: args[0], likeStatus: args[1] }
       }
       if (method === 'home') return { items: homeItems, shorts: [], chips: [], cursor: undefined }
+      if (method === 'hashtag') return {
+        tag: 'shorts', title: '#shorts', tab: 'SHORTS', availableTabs: ['ALL', 'SHORTS'],
+        items: [{ id: 'shortvid001', title: 'Vertical Short One', isShort: true, thumbnail: thumb, badges: [] }],
+      }
       if (method === 'shorts') {
         const seed = typeof args[0] === 'string' ? args[0] : undefined
         const all = [
@@ -1043,7 +1047,7 @@ test('hides Picture in picture toggle on Watch, Miniplayer, and Shorts only when
   await expect(mini.getByRole('button', { name: 'Picture in picture', exact: true })).toHaveCount(0)
 })
 
-test('closes Document PiP when opening /shorts for a standard video or a different Short so playback and placeholder stay accurate', async ({ page }) => {
+test('browsing Shorts keeps Document PiP until choosing a clip, then playing another Short closes PiP too', async ({ page }) => {
   test.setTimeout(120_000)
   const pageErrors: string[] = []
   page.on('pageerror', error => pageErrors.push(error.message))
@@ -1052,7 +1056,7 @@ test('closes Document PiP when opening /shorts for a standard video or a differe
   await setupOfflineApp(page)
   await page.setViewportSize({ width: 1280, height: 800 })
 
-  // 1. Standard video in Document PiP -> SPA navigate to /shorts -> PiP closes and Short plays without overlap or placeholder.
+  // Browsing should not interrupt an existing PiP video. Opening a Short should replace it.
   await page.goto('/watch?v=dockvid0001')
   const watchVideo = page.locator('.player-slot video')
   await expect(watchVideo).toBeVisible({ timeout: 30_000 })
@@ -1065,7 +1069,13 @@ test('closes Document PiP when opening /shorts for a standard video or a differe
   await page.getByRole('link', { name: 'FTube home', exact: true }).click()
   await expect(page).toHaveURL(/\/$/)
   await page.getByRole('link', { name: 'Shorts', exact: true }).click()
-  await expect(page).toHaveURL(/\/shorts/)
+  await expect(page).toHaveURL(/\/shorts$/)
+  const tile = page.getByRole('link', { name: 'Vertical Short One', exact: true })
+  await expect(tile).toBeVisible()
+  await expect(pipFrame.locator('.pip-stage')).toHaveAttribute('data-pip-kind', 'video')
+  await expect(page.locator('[data-short-id]')).toHaveCount(0)
+  await tile.click()
+  await expect(page).toHaveURL(/\/shorts\/shortvid001$/)
 
   await expect(page.locator('iframe[data-mock-pip-window="true"]')).toHaveCount(0)
   const activeSlide = page.locator('[data-short-id="shortvid001"][data-active="true"]')
