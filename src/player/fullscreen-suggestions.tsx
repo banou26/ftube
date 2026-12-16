@@ -11,6 +11,7 @@ import { formatDuration } from '../components/format'
 import { Thumbnail } from '../components/thumbnail'
 import { useConversationSlot, WatchSideTabs } from '../components/watch-side-tabs'
 import { openOnClick, upNextHref } from './end-screen'
+import { ViewingTopics } from './viewing-topics'
 
 const style = css`
   height: 100%;
@@ -150,9 +151,15 @@ export const FullscreenSuggestions = ({ details, onClose }: { details: FrameDeta
           {standalone && conversation === 'replay' && <ChatReplay videoId={videoId} onClose={onClose} />}
         </div>
         <div className='fs-picks' hidden={chat}>
-          {group('More from this creator', videos.filter(same))}
-          {group('Related videos', videos.filter(video => !same(video)))}
-          {!videos.length && <p>No suggestions available.</p>}
+          <ViewingTopics details={details}>
+            {(shown: FrameDetails['videos']) => (
+              <>
+                {group('More from this creator', shown.filter(same))}
+                {group('Related videos', shown.filter(video => !same(video)))}
+                {!shown.length && <p>No suggestions available.</p>}
+              </>
+            )}
+          </ViewingTopics>
         </div>
       </div>
     </aside>

@@ -19,7 +19,11 @@ const Surface = () => {
 }
 
 /** Exercise the real element, slot and navigation callbacks while holding the underlying Watch route, as the persistent player does. */
-export const WatchPanelFrame = ({ videoId, conversation }: { videoId: string, conversation?: FrameDetails['conversation'] }) => {
+export const WatchPanelFrame = ({ videoId, conversation, topics }: {
+  videoId: string
+  conversation?: FrameDetails['conversation']
+  topics?: FrameDetails['topics']
+}) => {
   const [id, setId] = useState(videoId)
   return (
     <div data-frame-test={id}>
@@ -32,6 +36,7 @@ export const WatchPanelFrame = ({ videoId, conversation }: { videoId: string, co
         chapters: [],
         commentsHidden: false,
         conversation,
+        topics: id === videoId ? topics : undefined,
         videos: [
           { id: 'clip-one', title: 'Another episode', channel: { id: 'UC-harness', name: 'Same Name' }, durationSeconds: 313 },
           { id: 'clip-two', title: 'Different artist', channel: { id: 'UC-different', name: 'Same Name' }, durationSeconds: 108 },

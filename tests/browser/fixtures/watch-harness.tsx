@@ -69,6 +69,7 @@ export type WatchHarnessOptions = {
   theater?: TheaterMode | boolean
   longDescription?: boolean
   withChips?: boolean
+  longTopics?: boolean
   chipDelays?: Record<string, number>
   relatedThumbnail?: string
   hype?: {
@@ -141,6 +142,21 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
   document.querySelectorAll('[data-watch-harness]').forEach(node => node.remove())
   const { hook, searchHook } = memoryLocation({ path: `/watch?v=${videoId}` })
 
+  const topics = withChips
+    ? [
+        { id: '', label: 'All', selected: true },
+        { id: 'chip:music', label: 'Music', selected: false },
+        { id: 'chip:coding', label: 'Coding', selected: false },
+        { id: 'chip:recent', label: 'Recently uploaded', selected: false },
+        { id: 'chip:watched', label: 'Watched', selected: false },
+        { id: 'chip:channel', label: 'From Harness Creator Studio', selected: false },
+        { id: 'chip:live', label: 'Live', selected: false },
+        { id: 'chip:podcasts', label: 'Podcasts', selected: false },
+        ...(options.longTopics ? Array.from({ length: 30 }, (_, i) => ({
+          id: 'chip:more:' + i, label: 'More recommendations ' + i, selected: false,
+        })) : []),
+      ]
+    : []
   const baseRelated = [
     makeRelatedVideo('rel-all-1', 'All Related Video 1', 'Alpha Channel', options.relatedThumbnail),
     makeRelatedVideo('rel-all-2', 'All Related Video 2', 'Beta Channel', options.relatedThumbnail),
@@ -229,18 +245,7 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
       },
       related: baseRelated,
       relatedCursor: withChips ? 'cursor:all:2' : undefined,
-      relatedChips: withChips
-        ? [
-            { id: '', label: 'All', selected: true },
-            { id: 'chip:music', label: 'Music', selected: false },
-            { id: 'chip:coding', label: 'Coding', selected: false },
-            { id: 'chip:recent', label: 'Recently uploaded', selected: false },
-            { id: 'chip:watched', label: 'Watched', selected: false },
-            { id: 'chip:channel', label: 'From Harness Creator Studio', selected: false },
-            { id: 'chip:live', label: 'Live', selected: false },
-            { id: 'chip:podcasts', label: 'Podcasts', selected: false },
-          ]
-        : [],
+      relatedChips: topics,
       chapters: [],
       heatmap: [],
       cardTeasers: [],
@@ -335,6 +340,7 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
       }
     },
     relatedVideos: async (cursor: string) => {
+      if (cursor.startsWith('chip:')) host.dataset.lastTopic = cursor
       const delay = options.chipDelays?.[cursor] ?? 0
       if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay))
       if (cursor === 'chip:music') return { items: musicRelated, playlists: [], cursor: 'cursor:music:2' }
@@ -400,7 +406,7 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
   render(
     <Router hook={hook} searchHook={searchHook}>
       <Provider value={client}>
-        {options.frame && <WatchPanelFrame videoId={videoId} conversation={options.isLive ? 'live' : options.hasChatReplay ? 'replay' : undefined} />}
+        {options.frame && <WatchPanelFrame videoId={videoId} topics={topics} conversation={options.isLive ? 'live' : options.hasChatReplay ? 'replay' : undefined} />}
         <Switch>
           <Route path='/feed/hype' component={FeedHypePage} />
           <Route>{() => <WatchPage />}</Route>

@@ -1656,6 +1656,7 @@ const PersistentPlayer = ({ phone }: { phone: boolean }) => {
                   commentsHidden: watch?.commentsHidden === true,
                   commentCountText: watch?.commentCountText,
                   videos: suggestions,
+                  topics: watch?.id === session.videoId ? watch.relatedChips : undefined,
                   onOpen: open,
                   chapters: effectiveChapters,
                   chapter: session.chapter,

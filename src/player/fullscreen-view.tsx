@@ -18,6 +18,7 @@ import { useSetting } from '../settings'
 import { FTUBE_SHARE_ORIGIN } from '../origins'
 import { isTypingTarget } from './controls'
 import { openOnClick, upNextHref } from './end-screen'
+import { ViewingTopics } from './viewing-topics'
 import { getFullscreenElement } from './fullscreen'
 import { watchLink } from './links'
 import { useFrame } from './player-frame'
@@ -271,7 +272,7 @@ const ActionPill = (
       >
         <RateGlyph status='DISLIKE' size={20} on={disliked} presses={presses('DISLIKE')} burst={burst('DISLIKE')} />
       </button>
-      {fullscreen && (details.conversation || details.videos.length > 0) && (
+      {fullscreen && (details.conversation || details.videos.length > 0 || !!details.topics?.length) && (
         <button
           type='button'
           className='fs-action fs-panels'
@@ -415,25 +416,29 @@ export const FullscreenView = ({ shown, settings }: { shown: boolean, settings: 
               <ChevronDown size={24} strokeWidth={2} />
             </button>
             <div className='fs-scroll' ref={scrollRef}>
-              <ul className='fs-list' aria-label='More videos'>
-                {details.videos.slice(0, GRID_SIZE).map((video) => {
-                  const duration = video.isLive ? 'LIVE' : formatDuration(video.durationSeconds)
-                  const meta = formatMeta(video.viewCount, video.publishedText)
-                  return (
-                    <li key={video.id}>
-                      <a className='fs-card' href={upNextHref(video)} onClick={openOnClick(video, details.onOpen)}>
-                        <span className='fs-thumb'>
-                          {video.thumbnail ? <Thumbnail src={video.thumbnail} srcSet={video.thumbnailSrcset} sizes='33vw' /> : undefined}
-                          {duration ? <span className='fs-duration'>{duration}</span> : undefined}
-                        </span>
-                        <span className='fs-title'>{video.title}</span>
-                        {video.channel ? <span className='fs-byline'>{video.channel.name}</span> : undefined}
-                        {meta ? <span className='fs-byline'>{meta}</span> : undefined}
-                      </a>
-                    </li>
-                  )
-                })}
-              </ul>
+              <ViewingTopics details={details} key={details.videoId} overlay>
+                {(videos: FrameDetails['videos']) => (
+                  <ul className='fs-list' aria-label='More videos'>
+                    {videos.slice(0, GRID_SIZE).map((video) => {
+                      const duration = video.isLive ? 'LIVE' : formatDuration(video.durationSeconds)
+                      const meta = formatMeta(video.viewCount, video.publishedText)
+                      return (
+                        <li key={video.id}>
+                          <a className='fs-card' href={upNextHref(video)} onClick={openOnClick(video, details.onOpen)}>
+                            <span className='fs-thumb'>
+                              {video.thumbnail ? <Thumbnail src={video.thumbnail} srcSet={video.thumbnailSrcset} sizes='33vw' /> : undefined}
+                              {duration ? <span className='fs-duration'>{duration}</span> : undefined}
+                            </span>
+                            <span className='fs-title'>{video.title}</span>
+                            {video.channel ? <span className='fs-byline'>{video.channel.name}</span> : undefined}
+                            {meta ? <span className='fs-byline'>{meta}</span> : undefined}
+                          </a>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </ViewingTopics>
             </div>
           </div>
         )

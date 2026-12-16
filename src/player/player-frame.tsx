@@ -32,6 +32,8 @@ export type FrameDetails = {
   commentCountText?: string | null
   /** The related list, the current video left out: the grid shows its first 12, as youtube.com's does. */
   videos: readonly RelatedVideo[]
+  /** Continuations belonging to the currently playing video. An empty ID returns to its original suggestions. */
+  topics?: NonNullable<WatchMetaQuery['watch']>['relatedChips']
   onOpen: (target: UpNext) => void
   chapters: readonly PlayerChapter[]
   /** The index of the chapter playing, as the player publishes it to the session. */
