@@ -2226,6 +2226,12 @@ export const SettingsPage = () => {
                                   onChange={() => set({ autoplay: !settings.autoplay })}
                                 />
                                 <CheckboxRow
+                                  label='Remove fully watched videos from Watch later'
+                                  targetId='remove-watched-later'
+                                  checked={settings.removeWatchedLater}
+                                  onChange={() => set({ removeWatchedLater: !settings.removeWatchedLater })}
+                                />
+                                <CheckboxRow
                                   label='Video preview on hover'
                                   targetId='hover-preview'
                                   checked={settings.hoverPreview}

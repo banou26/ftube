@@ -3,7 +3,7 @@ import type { FunctionComponent } from 'preact'
 import { EyeOff, Globe, Lock } from 'lucide-react'
 
 // upstream's fixed ids, which the library aggregation does not list reliably
-export const WATCH_LATER_ID = 'WL'
+export { WATCH_LATER_ID } from '../player/watch-later'
 export const LIKED_VIDEOS_ID = 'LL'
 
 export const playlistHrefFor = (playlistId: string) => `/playlist?list=${encodeURIComponent(playlistId)}`

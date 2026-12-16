@@ -399,10 +399,11 @@ const NewPlaylistDialog = (
 
 /** Controlled dialog for saving a video to playlists when Save overflows out of the action bar. */
 export const SaveDialog = (
-  { open = true, onClose, videoId }: {
+  { open = true, onClose, videoId, includeWatchLater = true }: {
     open?: boolean
     onClose: () => void
     videoId: string
+    includeWatchLater?: boolean
   },
 ) => {
   const state = useSavePlaylists(videoId, open)
@@ -434,19 +435,21 @@ export const SaveDialog = (
     <Dialog title='Save to playlist' onClose={onClose}>
       <div css={dialogStyle}>
         <div className='list'>
-          <button
-            type='button'
-            className='item'
-            role='checkbox'
-            aria-checked={state.saved.includes(WATCH_LATER_ID)}
-            disabled={state.pending !== undefined || state.saved.includes(WATCH_LATER_ID)}
-            onClick={() => state.onSave(WATCH_LATER_ID, 'Watch later')}
-          >
-            {state.saved.includes(WATCH_LATER_ID)
-              ? <SquareCheck size={20} strokeWidth={1.5} />
-              : <Square size={20} strokeWidth={1.5} />}
-            <span className='title'>Watch later</span>
-          </button>
+          {includeWatchLater && (
+            <button
+              type='button'
+              className='item'
+              role='checkbox'
+              aria-checked={state.saved.includes(WATCH_LATER_ID)}
+              disabled={state.pending !== undefined || state.saved.includes(WATCH_LATER_ID)}
+              onClick={() => state.onSave(WATCH_LATER_ID, 'Watch later')}
+            >
+              {state.saved.includes(WATCH_LATER_ID)
+                ? <SquareCheck size={20} strokeWidth={1.5} />
+                : <Square size={20} strokeWidth={1.5} />}
+              <span className='title'>Watch later</span>
+            </button>
+          )}
           {state.rows.map((playlist) => {
             const checked = state.saved.includes(playlist.id)
             const Privacy = privacyIcon(playlist.privacy)
@@ -497,20 +500,13 @@ export const SaveDialog = (
   )
 }
 
-// membership is write-only: nothing upstream reports whether a video is already in a playlist, so a saved row goes inert rather than pretending it can undo
-/**
- * Save to playlist.
- *
- * Membership is write-only here: nothing upstream reports whether a video is
- * already in a given playlist, so a row starts unchecked and only ticks once
- * this panel has put the video there. Unticking is out of reach for a different
- * reason: removeFromPlaylist addresses entries by setVideoId, the slot id, and
- * the only place that is readable is a loaded playlist page. So a saved row
- * goes inert rather than pretending it can undo.
+/** The library directory has no slot IDs. Ticks reflect this menu's writes only.
+ * Watch supplies its own slot-aware Watch later control and omits that row here.
  */
 export const SaveMenu = (
-  { videoId, align = 'end', class: className, trigger }: {
+  { videoId, align = 'end', class: className, trigger, includeWatchLater = true }: {
     videoId: string
+    includeWatchLater?: boolean
     align?: 'start' | 'end'
     class?: string
     /** The button that opens it, in place of the watch page's Save pill. Signed out, it opens the sign-in window. */
@@ -553,12 +549,14 @@ export const SaveMenu = (
         <div css={panelStyle} role='presentation'>
           <MenuSection title='Save video to…'>
             {/* the library aggregation does not reliably list Watch later, and it is filtered back out of the fetched rows below */}
-            <MenuItem
-              label='Watch later'
-              checked={state.saved.includes(WATCH_LATER_ID)}
-              disabled={state.pending !== undefined || state.saved.includes(WATCH_LATER_ID)}
-              onSelect={() => state.onSave(WATCH_LATER_ID, 'Watch later')}
-            />
+            {includeWatchLater && (
+              <MenuItem
+                label='Watch later'
+                checked={state.saved.includes(WATCH_LATER_ID)}
+                disabled={state.pending !== undefined || state.saved.includes(WATCH_LATER_ID)}
+                onSelect={() => state.onSave(WATCH_LATER_ID, 'Watch later')}
+              />
+            )}
             {state.rows.map(playlist => (
               <MenuItem
                 key={playlist.id}

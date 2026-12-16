@@ -3,6 +3,12 @@ import { describe, expect, it } from 'vite-plus/test'
 import { searchSettings, SETTINGS_SEARCH_ITEMS, settingsSearchHref } from '../../../src/routes/settings-search'
 
 describe('settings search', () => {
+  it('finds automatic reminder cleanup under Playback', () => {
+    const result = searchSettings('watch later').find(item => item.id === 'remove-watched-later')
+    expect(result?.section).toBe('playback')
+    expect(result?.targetSelector).toBe('[data-setting-target="remove-watched-later"]')
+  })
+
   it('finds the default comment tab by name and supported choices', () => {
     for (const query of ['Default comment tab', 'most liked', 'newest comments', 'timed comments', 'topics']) {
       const result = searchSettings(query).find(item => item.id === 'default-comment-view')

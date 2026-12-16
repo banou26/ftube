@@ -28,7 +28,7 @@ import { EMBED_ERROR_CODE } from './embed-api'
 
 import { css } from '@emotion/react'
 import { createPortal } from 'preact/compat'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { resetEngine, startEngine } from '../engine/client'
 import { registerPrimaryPlayer, notifyPrimaryAudible, setPrimaryDocked } from './audio-coordinator'
@@ -41,6 +41,7 @@ import { revealCards } from './cards'
 import { registerSeek, clearSeek } from './seek'
 import { clampToWindow, liveResumeTime, seekWindow, timeAtShare } from './seek-window'
 import { closePlayer, setPanel, setPlayerPaused, setPlayerPlayingHeight, setPlayingChapter } from './session'
+import { observeWatchCompletion } from './watch-later'
 import { isEasterEggHeaderActive } from '../easter-egg/header-bridge'
 import { getSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
 import { getEffectivePlaybackRate, getEffectiveQuality, subscribeTabPlayback, updateTabPlayback } from './tab-playback'
@@ -737,6 +738,23 @@ const VideoPlayer = (
   const clipActive = Boolean(activeClip && !clipSuspended)
   const sleepEndsAtVideoEnd = sleepTimerEnabled && sleepTimer === 'end'
   const repeatActive = !isLive && !clipActive && repeat.mode !== 'off'
+  const removeWatchedLater = useSetting('removeWatchedLater')
+  const completion = useRef<ReturnType<typeof observeWatchCompletion> | undefined>(undefined)
+  useLayoutEffect(() => {
+    if (!videoElement || isEmbed || isShort) return
+    const observer = observeWatchCompletion(videoElement, videoId)
+    completion.current = observer
+    return () => {
+      completion.current = undefined
+      observer.dispose()
+    }
+  }, [videoElement, videoId, isEmbed, isShort])
+  // An ineligible part of this pass stays ineligible, even after returning from a clip, dock or repeat.
+  const skipCleanup = !removeWatchedLater || !!startAt || !!clip || clipSuspended || repeatActive
+    || isLive || isLiveHint || docked || inDocumentPip || !!status || !!refusal || attempt > 0
+  useLayoutEffect(() => {
+    if (skipCleanup) completion.current?.cancel()
+  }, [skipCleanup, videoElement, videoId, isEmbed, isShort])
   const repeatRestart = !repeatActive
     ? undefined
     : repeat.mode === 'custom'

@@ -534,6 +534,14 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     targetSelector: '[data-setting-target="autoplay"]',
   },
   {
+    id: 'remove-watched-later',
+    label: 'Remove fully watched videos from Watch later',
+    section: 'playback',
+    breadcrumb: 'Playback and performance > Playback',
+    keywords: ['watch later', 'automatically', 'remove', 'finished', 'completed', 'reminders'],
+    targetSelector: '[data-setting-target="remove-watched-later"]',
+  },
+  {
     id: 'hover-preview',
     label: 'Video preview on hover',
     section: 'playback',

@@ -121,6 +121,20 @@ describe('saved player profiles', () => {
   })
 })
 
+describe('automatic Watch later removal', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('requires an explicit boolean opt-in, independent of autoplay and player customization', async () => {
+    expect((await load()).getSettings().removeWatchedLater).toBe(false)
+    expect((await load({ removeWatchedLater: 'true' })).getSettings().removeWatchedLater).toBe(false)
+    const settings = await load({ autoplay: false, removeWatchedLater: true })
+    expect(settings.resetPlayerCustomization()).toMatchObject({ autoplay: false, removeWatchedLater: true })
+    expect(settings.updateSettings({ removeWatchedLater: false }).removeWatchedLater).toBe(false)
+  })
+})
+
 describe('the theme setting', () => {
   afterEach(() => {
     vi.unstubAllGlobals()

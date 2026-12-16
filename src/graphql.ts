@@ -3,6 +3,7 @@ import type { Cache } from '@urql/exchange-graphcache'
 import { cacheExchange } from '@urql/exchange-graphcache'
 import { Client, fetchExchange } from 'urql'
 
+import { noteWatchLaterEdit } from './player/watch-later'
 import { handleRequest } from './worker'
 
 // a root field is cached once per argument set, so `inspectFields` is the only way to reach every cursor page
@@ -14,8 +15,10 @@ const invalidateQueryField = (cache: Cache, fieldName: string, matches: (args: R
   }
 }
 
-const invalidatePlaylistPages = (cache: Cache, playlistId: string) =>
+const invalidatePlaylistPages = (cache: Cache, playlistId: string) => {
+  noteWatchLaterEdit(playlistId)
   invalidateQueryField(cache, 'playlist', (args) => args.id === playlistId)
+}
 
 const invalidatePlaylistList = (cache: Cache) =>
   invalidateQueryField(cache, 'playlists', () => true)

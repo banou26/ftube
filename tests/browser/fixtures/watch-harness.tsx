@@ -352,6 +352,9 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
         }],
       }
     },
+    playlist: async (id: string) => ({
+      playlist: { id, title: 'Watch later', videoCountText: '0 videos', isEditable: true, canReorder: true }, items: [],
+    }),
     playlists: async () => ({
       items: [{ id: 'PL-harness-1', title: 'Harness Playlist', videoCountText: '3 videos' }],
     }),

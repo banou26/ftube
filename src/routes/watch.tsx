@@ -13,6 +13,7 @@ import { useClient, useQuery } from 'urql'
 import { Link, useLocation, useSearch } from 'wouter'
 
 import { Check, Comments as CommentsIcon, Downloads, More, Save, Share as Share2 } from '../components/symbols'
+import { WatchLaterButton } from '../components/watch-later'
 import { WatchFacts } from '../components/watch-facts'
 import { Dialog } from '../components/ui/dialog'
 import { formatCompact } from '../components/format'
@@ -590,12 +591,12 @@ const style = css`
   }
 
   @media (max-width: 374px) {
-    .actions .like-pill :is(.like, .dislike), .actions .comment-trigger {
+    .actions:has(.comment-trigger) .like-pill :is(.like, .dislike), .actions .comment-trigger {
       padding-inline: 0.5rem;
       gap: 0.3rem;
       font-size: 1.2rem;
     }
-    .actions .like-pill button > span:last-child:not(:only-child),
+    .actions:has(.comment-trigger) .like-pill button > span:last-child:not(:only-child),
     .actions .comment-trigger span { max-width: 3.7rem; text-overflow: ellipsis; overflow: hidden; }
   }
 
@@ -939,7 +940,7 @@ const unavailableStyle = css`
 `
 
 const RELATED_SKELETON_KEYS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
-const MAX_OWNER_TEXT_RESERVE = 160
+const MAX_OWNER_TEXT_RESERVE = 112
 const OWNER_ROW_GAP = 12
 const ACTION_ROW_GAP = 8
 
@@ -1229,6 +1230,7 @@ const WatchPage = () => {
   const ownerRowRef = useRef<HTMLDivElement>(null)
   const ownerInfoRef = useRef<HTMLDivElement>(null)
   const likeWrapRef = useRef<HTMLDivElement>(null)
+  const watchLaterRef = useRef<HTMLDivElement>(null)
   const commentRef = useRef<HTMLButtonElement>(null)
   const [inlineFacts, setInlineFacts] = useState(false)
   const moreWrapRef = useRef<HTMLDivElement>(null)
@@ -1263,6 +1265,7 @@ const WatchPage = () => {
         }, 0)
         availableWidth = Math.max(0, availableWidth - ownerReserve - (ownerInfo ? OWNER_ROW_GAP : 0))
       }
+      if (watchLaterRef.current) availableWidth -= watchLaterRef.current.offsetWidth + ACTION_ROW_GAP
       if (commentRef.current) availableWidth -= commentRef.current.offsetWidth + ACTION_ROW_GAP
       const next = computeVisibleWatchActions({
         availableWidth,
@@ -1283,6 +1286,7 @@ const WatchPage = () => {
     observer?.observe(ownerRow)
     if (ownerInfoRef.current) observer?.observe(ownerInfoRef.current)
     if (likeWrapRef.current) observer?.observe(likeWrapRef.current)
+    if (watchLaterRef.current) observer?.observe(watchLaterRef.current)
     if (commentRef.current) observer?.observe(commentRef.current)
     window.addEventListener('resize', measure)
     measure()
@@ -1479,29 +1483,29 @@ const WatchPage = () => {
                       {compactCount && <span>{compactCount}</span>}
                     </button>
                   )}
-                  {actionsLayout.inline.map((id) => {
-                    if (id === 'share') {
-                      return (
-                        <div key='share' className='action-slot' ref={setActionRef('share')}>
-                          <button
-                            type='button'
-                            className='round'
-                            data-quick-share={quickShare.quickShareButton ? 'true' : undefined}
-                            aria-label='Share'
-                            onClick={(event: MouseEvent) => quickShare.onShareClick(event, () => setSharing(true))}
-                          >
-                            {quickShare.copied
-                              ? <Check size={20} aria-hidden='true' />
-                              : <Share2 size={20} aria-hidden='true' />}
-                          </button>
-                          <span className='action-tooltip' role='tooltip'>{quickShare.title}</span>
-                        </div>
-                      )
-                    }
+                  <div key='share' className='action-slot' ref={setActionRef('share')}>
+                    <button
+                      type='button'
+                      className='round'
+                      data-quick-share={quickShare.quickShareButton ? 'true' : undefined}
+                      aria-label='Share'
+                      onClick={(event: MouseEvent) => quickShare.onShareClick(event, () => setSharing(true))}
+                    >
+                      {quickShare.copied
+                        ? <Check size={20} aria-hidden='true' />
+                        : <Share2 size={20} aria-hidden='true' />}
+                    </button>
+                    <span className='action-tooltip' role='tooltip'>{quickShare.title}</span>
+                  </div>
+                  <div ref={watchLaterRef} className='action-slot'>
+                    <WatchLaterButton videoId={videoId} compact={!inlineFacts} />
+                  </div>
+                  {actionsLayout.inline.filter(id => id !== 'share').map((id) => {
                     if (id === 'save') {
                       return (
                         <div key='save' className='action-slot' ref={setActionRef('save')}>
                           <SaveMenu
+                            includeWatchLater={false}
                             videoId={videoId}
                             trigger={(
                               <button type='button' className='round' aria-label='Save'>
@@ -1768,7 +1772,7 @@ const WatchPage = () => {
         </Dialog>,
         document.body,
       )}
-      {saving ? <SaveDialog videoId={videoId} onClose={() => setSaving(false)} /> : undefined}
+      {saving ? <SaveDialog includeWatchLater={false} videoId={videoId} onClose={() => setSaving(false)} /> : undefined}
       {hyping && effectiveHype
         ? (
           <HypeDialog
