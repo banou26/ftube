@@ -848,6 +848,8 @@ export type SourceComment = {
   runs: SourceTextRun[]
   publishedText?: string
   likeCountText?: string
+  /** Aggregate supplied for this comment ID. youtubei.js CommentView exposes only the viewer's isDisliked flag. */
+  dislikeCount?: number
   replyCount?: number
   isPinned?: boolean
   pinnedText?: string

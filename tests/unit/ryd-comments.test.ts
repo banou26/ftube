@@ -66,13 +66,22 @@ describe('Return YouTube Dislike discussion comments', () => {
           createdAt: undefined,
           edited: false,
           deleted: true,
-          likes: 0,
+          likes: undefined,
           dislikes: 0,
           replyCount: 0,
         },
       ],
       nextCursor: 'page-2',
     })
+  })
+
+  it('keeps a real zero on its own discussion item and omits missing or invalid totals', () => {
+    const items = [0, 18, undefined, null, -1, 0.4, NaN, Infinity, '5', true].map((dislikes, index) => ({
+      id: `reply-${index}`, text: 'Synthetic reply', dislikes,
+    }))
+    const parsed = parseRydCommentPage({ items, dislikes: 200 })
+    expect(parsed.items.map(comment => comment.dislikes)).toEqual([0, 18, ...Array(8).fill(undefined)])
+    expect(parsed.items.every(comment => comment.likes === undefined)).toBe(true)
   })
 
   it('returns an empty page on non-discussion responses such as { likes, dislikes }', () => {

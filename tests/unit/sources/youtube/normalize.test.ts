@@ -1201,6 +1201,17 @@ describe('youtube normalization', () => {
     })
   })
 
+  it('keeps a viewer dislike distinct from a public count on a YouTube comment or reply', () => {
+    const view = new YTNodes.CommentView({ commentId: 'UgxViewer' } as never)
+    view.content = { text: 'Synthetic reply' } as never
+    view.is_disliked = true
+    view.like_count = '24'
+    for (const item of [normalizeCommentThread({ comment: view }), normalizeCommentView(view)]) {
+      expect(item).toMatchObject({ id: 'UgxViewer', isDisliked: true, likeCountText: '24' })
+      expect(item?.dislikeCount).toBeUndefined()
+    }
+  })
+
   it('normalizes comment threads', () => {
     expect(normalizeCommentThread({
       comment: {

@@ -1,3 +1,5 @@
+import { reactionCount } from './comments/reaction-count'
+
 export type RydCommentSort = 'top' | 'new'
 
 export type RydComment = {
@@ -7,8 +9,8 @@ export type RydComment = {
   createdAt?: string
   edited: boolean
   deleted: boolean
-  likes: number
-  dislikes: number
+  likes?: number
+  dislikes?: number
   replyCount: number
 }
 
@@ -18,9 +20,6 @@ export type RydCommentPage = {
 }
 
 const API_BASE = 'https://returnyoutubedislikeapi.com/api/discussion'
-
-const safeCount = (value: unknown) =>
-  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0
 
 const parseComment = (value: unknown): RydComment | undefined => {
   if (!value || typeof value !== 'object') return undefined
@@ -50,9 +49,9 @@ const parseComment = (value: unknown): RydComment | undefined => {
     createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : undefined,
     edited: typeof raw.editedAt === 'string' && raw.editedAt.length > 0,
     deleted,
-    likes: safeCount(raw.likes),
-    dislikes: safeCount(raw.dislikes),
-    replyCount: safeCount(raw.replyCount),
+    likes: reactionCount(raw.likes),
+    dislikes: reactionCount(raw.dislikes),
+    replyCount: reactionCount(raw.replyCount) ?? 0,
   }
 }
 

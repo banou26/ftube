@@ -185,11 +185,13 @@ test('shows Return YouTube Dislike comments, replies and sorting when YouTube co
   await expect(section).toBeVisible({ timeout: 120_000 })
   await expect(section).toContainText('TopUser')
   await expect(section).toContainText('Top RYD comment')
+  await expect(section.locator('[data-ryd-dislikes]')).toHaveText('4')
 
   // Expand replies from RYD
   await section.getByRole('button', { name: '1 reply' }).click()
   await expect(section).toContainText('Replier')
   await expect(section).toContainText('Reply on disabled video')
+  await expect(section.locator('.reply-row [data-ryd-dislikes]')).toHaveText('0')
 
   // Switch sort to Newest first
   await section.getByRole('button', { name: 'Sort by' }).click()

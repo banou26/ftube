@@ -14,11 +14,12 @@ import {
   shouldOfferCommentTranslation,
   translateCommentCached,
 } from '../comments/translate'
+import { reactionCount } from '../comments/reaction-count'
 import { gql } from '../generated'
 import { Close, CreatorHeart as Heart, Dislike, ExpandLess, ExpandMore, Like, Pin, Reply, Sort } from './symbols'
 import { fetchRydComments, fetchRydReplies } from '../ryd-comments'
 import { useSession } from '../session'
-import { getSettings, subscribeSettings } from '../settings'
+import { getSettings, subscribeSettings, useSetting } from '../settings'
 import type { CommentProfileAuthor } from './comment-profile-card'
 import { CommentProfileCard } from './comment-profile-card'
 import { CreatorLink } from './creator-link'
@@ -347,7 +348,8 @@ const style = css`
     background: var(--bg-hover);
   }
 
-  .like-count {
+  .like-count,
+  .dislike-count {
     margin-left: -0.4rem;
     font-size: 1.2rem;
     color: var(--text-secondary);
@@ -389,7 +391,8 @@ const style = css`
     .actions { gap: 0; }
     .actions .action, .actions .reply { width: 2.4rem; }
     .actions .creator-heart { width: 2rem; }
-    .actions .like-count {
+    .actions .like-count,
+    .actions .dislike-count {
       margin: 0;
       font-size: 1.05rem;
     }
@@ -908,7 +911,8 @@ const style = css`
     height: 2.8rem;
   }
 
-  &.compact .like-count {
+  &.compact .like-count,
+  &.compact .dislike-count {
     margin-left: 0;
     margin-right: 0.4rem;
   }
@@ -1342,6 +1346,7 @@ const TranslatableCommentBody = ({
  */
 const CommentActions = ({ comment, customEmojis = [] }: { comment: CommentNode, customEmojis?: readonly CustomEmoji[] }) => {
   const { ready, signedIn, avatar, name, handle } = useSession()
+  const dislikeCount = useSetting('showDislikes') ? reactionCount(comment.dislikeCount) : undefined
   const [, rateComment] = useMutation(RATE_COMMENT)
   const [, replyToComment] = useMutation(REPLY_TO_COMMENT)
   const [replying, setReplying] = useState(false)
@@ -1405,12 +1410,14 @@ const CommentActions = ({ comment, customEmojis = [] }: { comment: CommentNode, 
           type='button'
           className='action'
           aria-label='Dislike'
+          aria-description={dislikeCount === undefined ? undefined : dislikeCount === 1 ? '1 dislike' : `${dislikeCount} dislikes`}
           aria-pressed={comment.isDisliked === true}
           disabled={!token && signedIn}
           onClick={() => rate('DISLIKE')}
         >
           <Dislike size={20} filled={comment.isDisliked === true} />
         </button>
+        {dislikeCount !== undefined ? <span className='dislike-count'>{formatCompact(dislikeCount)}</span> : undefined}
         {comment.isHearted ? <CreatorHeart avatar={comment.heartAvatar} tooltip={comment.heartTooltip} /> : undefined}
         <button type='button' className='reply' aria-label='Reply' title='Reply' disabled={!token && signedIn} onClick={reply}>
           <Reply size={20} />
@@ -1698,6 +1705,16 @@ const RYD_SORTS: { value: RydCommentSort, label: string }[] = [
   { value: 'new', label: 'Newest first' },
 ]
 
+const RydTotals = ({ comment, size }: { comment: RydComment, size: number }) =>
+  comment.likes !== undefined || comment.dislikes !== undefined
+    ? (
+      <div className='actions'>
+        {comment.likes !== undefined ? <span className='age' data-ryd-likes=''><Like size={size} /> {formatCompact(comment.likes)}</span> : undefined}
+        {comment.dislikes !== undefined ? <span className='age' data-ryd-dislikes=''><Dislike size={size} /> {formatCompact(comment.dislikes)}</span> : undefined}
+      </div>
+    )
+    : null
+
 const RydReplies = ({ rootId, count }: { rootId: string, count: number }) => {
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState<RydComment[]>([])
@@ -1775,14 +1792,7 @@ const RydReplies = ({ rootId, count }: { rootId: string, count: number }) => {
                         <div className='comment-text'>
                           <ReadMore>{reply.text}</ReadMore>
                         </div>
-                        {reply.likes > 0 || reply.dislikes > 0
-                          ? (
-                            <div className='actions'>
-                              {reply.likes > 0 ? <span className='age'><Like size={14} /> {formatCompact(reply.likes)}</span> : undefined}
-                              {reply.dislikes > 0 ? <span className='age'><Dislike size={14} /> {formatCompact(reply.dislikes)}</span> : undefined}
-                            </div>
-                          )
-                          : undefined}
+                        <RydTotals comment={reply} size={14} />
                       </div>
                     </div>
                   ))}
@@ -1900,10 +1910,7 @@ const RydComments = ({ videoId, compact = false }: { videoId: string, compact?: 
                 <div className='comment-text'>
                   <ReadMore>{comment.text}</ReadMore>
                 </div>
-                <div className='actions'>
-                  <span className='age'><Like size={16} /> {formatCompact(comment.likes)}</span>
-                  <span className='age'><Dislike size={16} /> {formatCompact(comment.dislikes)}</span>
-                </div>
+                <RydTotals comment={comment} size={16} />
               </div>
               {comment.replyCount > 0 ? <RydReplies rootId={comment.id} count={comment.replyCount} /> : undefined}
             </div>

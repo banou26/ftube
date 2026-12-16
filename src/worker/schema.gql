@@ -908,6 +908,8 @@ type Comment {
   isMember: Boolean
   publishedText: String
   likeCountText: String
+  # Null when the source supplies no aggregate for this particular comment or reply.
+  dislikeCount: Int
   replyCount: Int
   isPinned: Boolean
   pinnedText: String

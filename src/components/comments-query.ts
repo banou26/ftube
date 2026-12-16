@@ -7,6 +7,7 @@ gql(`
     runs { text url videoId startSeconds browseId emojiUrl emojiLabel }
     publishedText
     likeCountText
+    dislikeCount
     replyCount
     repliesCursor
     actionsToken
