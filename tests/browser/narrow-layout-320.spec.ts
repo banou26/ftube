@@ -47,7 +47,9 @@ const keepHeaderOverHarness = async (page: Page) => {
   await page.evaluate(() => {
     const app = document.getElementById('app')
     if (!app) return
+    // Search hides the shell with the hidden attribute. Watch overrides the shell's display rule.
     app.hidden = false
+    app.style.removeProperty('display')
     const routePage = app.querySelector<HTMLElement>('.page')
     if (routePage) routePage.hidden = true
   })
