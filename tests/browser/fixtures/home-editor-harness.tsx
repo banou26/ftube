@@ -3,14 +3,13 @@ import { Client, fetchExchange, Provider } from 'urql'
 
 import { groupStore } from '../../../src/groups/store'
 import HomePage from '../../../src/routes/home'
-import { Toasts } from '../../../src/components/ui/toast'
 
 const author = { name: 'Starlight', id: 'UCXuqSBlHAE6Xw-yeJA0Tunw' }
 const other = { name: 'Studio', id: 'UC-9-kyTW8ZkZNDHQJ6FgpwQ' }
 const video = (id: string, title: string, channel = author) => ({ id, title, channel, badges: [], durationSeconds: 240 })
 const topics = ['Tous', 'Linux', 'Travel', 'Space', 'Books', 'Skating', 'Piano', 'Drawing', 'History']
 
-export const mountHomeEditor = (signedIn = false) => {
+export const mountHomeEditor = (signedIn = false, suggestions = false) => {
   document.documentElement.dataset.engine = 'ready'
   const host = document.createElement('div')
   host.setAttribute('data-home-editor', '')
@@ -31,7 +30,10 @@ export const mountHomeEditor = (signedIn = false) => {
     })
     if (operationName !== 'HomeFeed') return result({})
     if (variables.cursor) return result({
-      home: { items: [video('later', 'Solar eclipse'), video('last', 'Travel plans', other)], playlists: [], shorts: [], chips: [], cursor: null },
+      home: { items: [
+        video('later', 'Solar eclipse'), video('last', 'Travel plans', other),
+        ...(suggestions ? [video('linux1', 'Linux kernel'), video('linux2', 'Desktop Linux'), video('linux3', 'Linux updates')] : []),
+      ], playlists: [], shorts: [], chips: [], cursor: null },
     })
     if (!variables.chip) generation++
     const current = variables.chip?.split('-')[0] ?? 'Tous'
@@ -49,5 +51,5 @@ export const mountHomeEditor = (signedIn = false) => {
     })
   }
   const client = new Client({ url: '/test-home', exchanges: [fetchExchange], fetch: fetchAnswer, preferGetMethod: false })
-  render(<Provider value={client}><HomePage /><Toasts /></Provider>, host)
+  render(<Provider value={client}><HomePage /></Provider>, host)
 }

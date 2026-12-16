@@ -3,7 +3,7 @@ import type { HomeTag } from '../../../src/feeds/home-tags'
 
 import { describe, expect, it } from 'vite-plus/test'
 
-import { addTags, homeMatcher, homePreferences, labelForTag, parseHomeTags } from '../../../src/feeds/home-tags'
+import { addTags, homeMatcher, homePreferences, labelForTag, parseHomeTags, suggestedHomeRow } from '../../../src/feeds/home-tags'
 
 const folders: Group[] = [
   { name: 'Studio', id: 'top', emoji: '🎞', updatedAt: 1, channels: [] },
@@ -56,5 +56,30 @@ describe('Home interests', () => {
     expect(pick(item, false, true)).toBe(false)
     expect(homeMatcher([{ kind: 'format', value: 'Playlists' }], [], [])(item, false, true)).toBe(true)
     expect(homeMatcher([], [{ kind: 'format', value: 'Shorts' }], [])({ isShort: true })).toBe(false)
+  })
+})
+
+describe('Home suggestions', () => {
+  const labels = [{ label: 'Birds', id: 'birds1' }, { label: 'Sky', id: 'sky1' }]
+  const videos = Array.from({ length: 24 }, (_, i) => ({ id: String(i), title: i % 2 ? 'Birds in flight' : 'Sky at night' }))
+  it('leaves initial cards in place, requires three titles and caps the row', () => {
+    const empty = homePreferences()
+    expect(suggestedHomeRow(videos.slice(0, 8), labels, empty, [])).toBeUndefined()
+    const row = suggestedHomeRow(videos, labels, empty, [])
+    expect(row?.topic).toEqual(labels[0])
+    expect(row?.items).toHaveLength(8)
+    expect(row?.items[0]?.id).toBe('5')
+    expect(suggestedHomeRow(videos, [], empty, [])).toBeUndefined()
+    expect(suggestedHomeRow(videos.map(v => ({ ...v, isShort: true })), labels, empty, [])).toBeUndefined()
+  })
+
+  it('never offers an excluded, accepted or dismissed topic even if its filter token changes', () => {
+    for (const input of [{ tags: [{ kind: 'keyword', value: 'birds' }] },
+      { excluded: [{ kind: 'keyword', value: 'Birds' }] }, { hiddenTopics: ['Birds'] }]) {
+      const home = homePreferences(input)
+      const current = [{ label: 'Birds', id: 'birds2' }, labels[1]!]
+      expect(suggestedHomeRow(videos, current, home, [])?.topic.id).toBe('sky1')
+      expect(suggestedHomeRow(videos, current, home, ['sky'])).toBeUndefined()
+    }
   })
 })

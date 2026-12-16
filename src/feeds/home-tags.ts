@@ -105,3 +105,27 @@ export const homeMatcher = (active: readonly HomeTag[], excluded: readonly HomeT
       && (!include.keywords.length || matchesBlockedKeywords(item, include.keywords))
   }
 }
+
+/** Form one small shelf from a supplied topic and visible matching titles, without consulting watch history. */
+export const suggestedHomeRow = <T extends { id: string, title: string, isShort?: boolean | null }>(
+  items: readonly T[],
+  topics: readonly { id: string, label: string }[],
+  home: HomePreferences,
+  blocked: readonly string[],
+) => {
+  const unavailable = new Set([
+    ...home.hiddenTopics,
+    ...[...home.tags, ...home.excluded].filter(tag => tag.kind === 'keyword').map(tag => tag.value.toLowerCase()),
+  ])
+  // Prefer the source order and leave the first row intact as continuations arrive.
+  const sample = items.slice(4, 64).filter(item => !item.isShort)
+  if (sample.length < 3) return undefined
+  for (const topic of topics) {
+    const label = topic.label.trim().toLowerCase()
+    if (unavailable.has(label) || label.length < 2 || label.length > 120
+      || matchesBlockedKeywords({ title: label }, blocked)) continue
+    const matching = sample.filter(item => item.title.toLowerCase().includes(label)).slice(0, 8)
+    if (matching.length >= 3) return { topic, items: matching }
+  }
+  return undefined
+}

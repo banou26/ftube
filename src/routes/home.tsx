@@ -1,3 +1,4 @@
+import type { TargetedMouseEvent } from 'preact'
 import type { HomePreferences, HomeTag } from '../feeds/home-tags'
 import type { HomeFeedPage } from './home-feed'
 
@@ -9,6 +10,7 @@ import { useQuery } from 'urql'
 import { chipStyle } from '../components/ui/choice-styles'
 import { ChevronLeft, ChevronRight, Filter, Search } from '../components/symbols'
 import { PlaylistCard } from '../components/playlist-card'
+import { HomeTopicRow } from '../components/home-topic-row'
 import { HomeMissedShelf } from '../components/missed-shelf'
 import { useDocumentTitle } from '../app'
 import { cameBack } from '../back-navigation'
@@ -22,13 +24,14 @@ import { FeedSentinel, useInfiniteFeed } from '../components/use-infinite-feed'
 import { ShortsShelf } from '../components/shorts-shelf'
 import { FeedGrid, VideoGrid } from '../components/video-grid'
 import { EMPTY_PAGES_LIMIT, matchesBlockedChannels, matchesBlockedKeywords } from '../feeds/filter'
-import { homeMatcher, labelForTag, tagKey } from '../feeds/home-tags'
+import { addTags, homeMatcher, labelForTag, suggestedHomeRow, tagKey } from '../feeds/home-tags'
 import { useGroups } from '../groups/store'
 import { channelKey, useSession } from '../session'
-import { updateFeedViewSettings, useFeedViewSettings } from '../feeds/settings'
+import { getFeedViewSettings, updateFeedViewSettings, useFeedViewSettings } from '../feeds/settings'
 import { gql } from '../generated'
 import { markStartup } from '../perf'
 import { useSetting } from '../settings'
+import { showUndoableToast } from '../undo'
 import { homeFeedFilters, homeFeedPages } from './home-feed'
 
 const HomeEditor = lazy(() => import('../components/home-editor'))
@@ -371,7 +374,10 @@ const HomeContent = ({ signedIn }: { signedIn: boolean }) => {
     || home.excluded.length > 0 || !all || editing || panelOpen
   const empty = !fetching && !error && !hasVisibleContent && (stalled || !cursor)
   const labels = new Set(home.tags.filter(tag => tag.kind === 'keyword').map(tag => tag.value.toLowerCase()))
-  const topics = chips.filter(entry => !labels.has(entry.label.toLowerCase()))
+  const topics = chips.filter(entry => !labels.has(entry.label.toLowerCase()) && !home.excluded.some(tag =>
+    tag.kind === 'keyword' && tag.value.toLowerCase() === entry.label.toLowerCase()))
+  const suggestion = all ? suggestedHomeRow(visibleItems, chips, home, feedSettings.blockedKeywords) : undefined
+  const gridItems = suggestion ? visibleItems.filter(item => !suggestion.items.includes(item)) : visibleItems
   const selectTopic = (id?: string) => {
     setChip(id)
     setSubscriptions(false)
@@ -392,8 +398,26 @@ const HomeContent = ({ signedIn }: { signedIn: boolean }) => {
   }
   const save = (draft: HomePreferences) => {
     updateFeedViewSettings({ home: draft })
+    const previous = chips.find(entry => entry.id === chip)
+    if (previous && draft.excluded.some(tag => tag.kind === 'keyword' && tag.value.toLowerCase() === previous.label.toLowerCase())) selectTopic()
     setSelected(keys => keys.filter(key => draft.tags.some(tag => tagKey(tag) === key)))
     closeEditor()
+  }
+  const decideTopic = (topic: Pick<RailChip, 'id' | 'label'>, accept: boolean) => {
+    const tag: HomeTag = { kind: 'keyword', value: topic.label }
+    updateFeedViewSettings({ home: addTags(home, accept ? 'tags' : 'excluded', [tag]) })
+    if (accept) {
+      selectTopic(topic.id)
+      scrollerRef.current?.scrollTo({ left: 0 })
+      return
+    }
+    showUndoableToast(`Hidden on Home · ${topic.label}`, {
+      label: 'Hide topic on Home',
+      undo: () => {
+        const { home } = getFeedViewSettings()
+        updateFeedViewSettings({ home: { ...home, excluded: home.excluded.filter(item => tagKey(item) !== tagKey(tag)) } })
+      },
+    })
   }
   const toggleSubscriptions = () => {
     setSubscriptions(!showSubscriptions)
@@ -445,8 +469,18 @@ const HomeContent = ({ signedIn }: { signedIn: boolean }) => {
       {showDisplayControls
         ? (
           <div className='rail'>
-            <button type='button' className='edit-home' aria-label='Personalized feed' title='Personalized feed'
-              aria-haspopup='dialog' aria-expanded={editing} onClick={() => setEditing(true)}>
+            <button
+              type='button'
+              className='edit-home'
+              aria-label='Personalized feed'
+              title='Personalized feed'
+              aria-haspopup='dialog'
+              aria-expanded={editing}
+              onClick={(event: TargetedMouseEvent<HTMLButtonElement>) => {
+                event.currentTarget.focus({ preventScroll: true })
+                setEditing(true)
+              }}
+            >
               <Filter size={22} />
             </button>
             <div className='rail-chips'>
@@ -574,8 +608,21 @@ const HomeContent = ({ signedIn }: { signedIn: boolean }) => {
                 )
               : (
                 <VideoGrid
-                  videos={visibleItems}
-                  shelf={<ShortsShelf shorts={visibleShorts} />}
+                  videos={gridItems}
+                  shelf={(
+                    <>
+                      <ShortsShelf shorts={visibleShorts} />
+                      {suggestion && (
+                        <HomeTopicRow
+                          label={suggestion.topic.label}
+                          videos={suggestion.items}
+                          showDuration={feedSettings.showDuration}
+                          onAccept={() => decideTopic(suggestion.topic, true)}
+                          onDismiss={() => decideTopic(suggestion.topic, false)}
+                        />
+                      )}
+                    </>
+                  )}
                   fetching={fetching && !hasVisibleContent}
                   recommendable
                   inlinePreview
