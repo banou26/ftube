@@ -40,11 +40,13 @@ export type PlayerSettingsMenuItemId =
   | 'ambientMode'
   | 'frameGeneration'
   | 'annotations'
+  | 'stickyOnScroll'
   | 'timedComments'
   | 'pip'
   | 'repeat'
   | 'subtitles'
   | 'audioTrack'
+  | 'audioChannel'
   | 'sleepTimer'
   | 'playbackSpeed'
   | 'quality'
@@ -81,11 +83,13 @@ export const PLAYER_SETTINGS_MENU_ITEMS: readonly { id: PlayerSettingsMenuItemId
   { id: 'ambientMode', label: 'Ambient mode' },
   { id: 'frameGeneration', label: 'Interpolate to 60 fps' },
   { id: 'annotations', label: 'Annotations' },
+  { id: 'stickyOnScroll', label: 'Sticky on scroll' },
   { id: 'timedComments', label: 'Timed comments' },
   { id: 'pip', label: 'Picture in picture' },
   { id: 'repeat', label: 'Repeat' },
   { id: 'subtitles', label: 'Subtitles' },
   { id: 'audioTrack', label: 'Audio track' },
+  { id: 'audioChannel', label: 'Audio Channel' },
   { id: 'sleepTimer', label: 'Sleep timer' },
   { id: 'playbackSpeed', label: 'Playback speed' },
   { id: 'quality', label: 'Quality' },
@@ -169,12 +173,44 @@ const dedupeMenuItemIds = (value: unknown): PlayerSettingsMenuItemId[] => {
   return next
 }
 
-/** Normalizes stored hidden menu item IDs, discarding unknown or duplicate entries and defaulting non-arrays. */
-export const coercePlayerMenuHidden = (value: unknown): PlayerSettingsMenuItemId[] =>
-  Array.isArray(value) ? dedupeMenuItemIds(value) : cloneDefaultPlayerMenuHidden()
+const NEW_MENU_ITEMS: readonly PlayerSettingsMenuItemId[] = ['stickyOnScroll', 'audioChannel']
+const PREVIOUS_MENU_ORDER = MENU_ITEM_IDS.filter(id => !NEW_MENU_ITEMS.includes(id))
+
+/** A complete older, reordered preset keeps its chosen rows until the owner enables the new ones. */
+export const coercePlayerMenuHidden = (value: unknown, storedOrder?: unknown): PlayerSettingsMenuItemId[] => {
+  const hidden = Array.isArray(value) ? dedupeMenuItemIds(value) : cloneDefaultPlayerMenuHidden()
+  if (!Array.isArray(storedOrder)) return hidden
+  const previous = dedupeMenuItemIds(storedOrder)
+  const legacy = previous.length === PREVIOUS_MENU_ORDER.length && PREVIOUS_MENU_ORDER.every(id => previous.includes(id))
+  if (legacy && (!sameList(previous, PREVIOUS_MENU_ORDER) || previous.every(id => hidden.includes(id)))) {
+    for (const id of NEW_MENU_ITEMS) if (!hidden.includes(id)) hidden.push(id)
+  }
+  return hidden
+}
 
 /** Default order of the player settings popup menu entries, the order of `PLAYER_SETTINGS_MENU_ITEMS`. */
 export const DEFAULT_PLAYER_MENU_ORDER: readonly PlayerSettingsMenuItemId[] = MENU_ITEM_IDS
+
+const PRIMARY: readonly PlayerSettingsMenuItemId[] = ['sleepTimer', 'subtitles', 'playbackSpeed', 'quality']
+const MORE_FIRST: readonly PlayerSettingsMenuItemId[] = ['audioChannel', 'stickyOnScroll', 'annotations']
+
+/**
+ * Split the stock menu only. Compare the whole saved order before filtering for device or
+ * video support, so a custom layout stays flat even when some of its rows are unavailable.
+ */
+export const playerMenuSections = (
+  order: readonly PlayerSettingsMenuItemId[],
+  visible: (id: PlayerSettingsMenuItemId) => boolean,
+) => {
+  const shown = order.filter(visible)
+  if (!sameList(order, DEFAULT_PLAYER_MENU_ORDER)) return { primary: shown, more: [] }
+  const primary = PRIMARY.filter(id => shown.includes(id))
+  const more = [
+    ...MORE_FIRST.filter(id => shown.includes(id)),
+    ...shown.filter(id => !PRIMARY.includes(id) && !MORE_FIRST.includes(id)),
+  ]
+  return { primary, more }
+}
 
 /**
  * Normalizes a stored menu order into a fresh list holding every entry once: known ids keep their stored order, and

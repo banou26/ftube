@@ -22,12 +22,15 @@ import {
   EyeOff,
   Gauge,
   GripVertical,
+  Hd,
+  Headphones,
   Languages,
   LayoutPanelTop,
   MessageSquareQuote,
   MessageSquareText,
   Moon,
   MoreVertical,
+  PanelTop,
   PictureInPicture2,
   Plus,
   Repeat,
@@ -44,6 +47,7 @@ import {
   moveVisibleBarControlToSide,
   PLAYER_BAR_CONTROL_META,
   PLAYER_SETTINGS_MENU_ITEMS,
+  playerMenuSections,
   toggleBarControlVisibility,
   toggleSettingsMenuItem,
 } from '../player/control-layout'
@@ -66,14 +70,16 @@ const MENU_ICONS: Record<PlayerSettingsMenuItemId, IconComp> = {
   ambientMode: Tv,
   frameGeneration: Sparkles,
   annotations: MessageSquareQuote,
+  stickyOnScroll: PanelTop,
   timedComments: MessageSquareText,
   pip: PictureInPicture2,
   repeat: Repeat,
   subtitles: Captions,
   audioTrack: Languages,
+  audioChannel: Headphones,
   sleepTimer: Moon,
   playbackSpeed: Gauge,
-  quality: SlidersHorizontal,
+  quality: Hd,
 }
 
 const MENU_LABELS = Object.fromEntries(PLAYER_SETTINGS_MENU_ITEMS.map(item => [item.id, item.label])) as Record<PlayerSettingsMenuItemId, string>
@@ -366,6 +372,17 @@ const style = css`
   .preview-gear-item svg {
     flex: none;
     color: rgba(255, 255, 255, 0.78);
+  }
+
+  button.preview-gear-item {
+    border: none;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  button.preview-gear-item:is(:hover, :focus-visible) {
+    background: rgba(255, 255, 255, 0.12);
   }
 
   .preview-gear-empty {
@@ -1078,6 +1095,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
   const [dragging, setDragging] = useState<{ list: DragList, id: string } | null>(null)
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null)
   const [previewGearOpen, setPreviewGearOpen] = useState(false)
+  const [previewMore, setPreviewMore] = useState(false)
   const [editing, setEditing] = useState(false)
   const [announcement, setAnnouncement] = useState('')
   const [hexDraft, setHexDraft] = useState(() => settings.sponsorColor.toUpperCase())
@@ -1124,18 +1142,19 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
   }
   const hiddenControls = layout.hidden
 
-  const visibleMenuItems = menuOrder.filter(id => !hiddenMenu.has(id))
+  const sections = playerMenuSections(menuOrder, id => !hiddenMenu.has(id))
   const activeProfile = settings.playerProfiles.items.length > 1
     ? settings.playerProfiles.items.find(item => item.id === settings.playerProfiles.activeId)
     : undefined
   const totalGearCount = PLAYER_SETTINGS_MENU_ITEMS.length + 1
-  const gearShownCount = visibleMenuItems.length + (settings.showPlayerCustomizeShortcut ? 1 : 0)
+  const gearShownCount = sections.primary.length + sections.more.length + (settings.showPlayerCustomizeShortcut ? 1 : 0)
 
   const settingsVisible = isBarControlVisible(layout, 'settings')
 
   useEffect(() => {
     if (!settingsVisible && previewGearOpen) setPreviewGearOpen(false)
-  }, [settingsVisible, previewGearOpen])
+    if (!previewGearOpen || !sections.more.length) setPreviewMore(false)
+  }, [settingsVisible, previewGearOpen, sections.more.length])
 
   useLayoutEffect(() => {
     if (!previewGearOpen) return
@@ -1382,7 +1401,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
                 role='region'
                 aria-label='Preview gear menu items'
               >
-                {settings.showPlayerCustomizeShortcut
+                {!previewMore && settings.showPlayerCustomizeShortcut
                   ? (
                     <div className='preview-gear-item'>
                       <ArrowRight size={14} strokeWidth={1.7} aria-hidden='true' />
@@ -1390,13 +1409,19 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
                     </div>
                   )
                   : undefined}
-                {activeProfile && (
+                {!previewMore && activeProfile && (
                   <div className='preview-gear-item'>
                     <LayoutPanelTop size={14} strokeWidth={1.7} aria-hidden='true' />
                     <span className='preview-profile'>Profile {activeProfile.name}</span>
                   </div>
                 )}
-                {visibleMenuItems.map((itemId) => {
+                {sections.more.length > 0 && (
+                  <button type='button' className='preview-gear-item' onClick={() => setPreviewMore(value => !value)}>
+                    {previewMore ? <ArrowLeft size={14} aria-hidden='true' /> : <SlidersHorizontal size={14} aria-hidden='true' />}
+                    {previewMore ? 'Back' : 'More options'}
+                  </button>
+                )}
+                {(previewMore ? sections.more : sections.primary).map((itemId) => {
                   const ItemIcon = MENU_ICONS[itemId]
                   return (
                     <div key={itemId} className='preview-gear-item' data-preview-menu-item={itemId}>

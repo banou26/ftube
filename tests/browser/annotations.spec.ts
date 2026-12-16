@@ -26,7 +26,8 @@ test('toggles Annotations in Player settings and /settings to show or hide cards
   await expect(endScreenTile).toHaveCount(0)
   await expect(hideEndScreen).toHaveCount(0)
   await harness.getByRole('button', { name: 'Settings', exact: true }).click()
-  const menu = page.getByRole('menu', { name: 'Player settings' })
+  await page.getByRole('menuitem', { name: 'More options', exact: true }).click()
+  const menu = page.getByRole('menu', { name: 'More options' })
   const annotationsRow = menu.getByRole('menuitemcheckbox', { name: /^Annotations/ })
   await expect(annotationsRow).toHaveCount(0)
 
@@ -55,6 +56,7 @@ test('toggles Annotations in Player settings and /settings to show or hide cards
   await expect(hideEndScreen).toBeVisible()
 
   await harness.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'More options', exact: true }).click()
   await expect(annotationsRow).toHaveAttribute('aria-checked', 'true')
   await expect(annotationsRow).toHaveText('AnnotationsOn')
 

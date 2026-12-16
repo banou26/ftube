@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import type shaka from 'shaka-player'
 
 import { css } from '@emotion/react'
-import { ArrowRight, AudioLines, Captions, CaptionsOff, Check, ChevronDown, ChevronLeft, ChevronRight, Gauge, Languages, LayoutPanelTop, Maximize, MessageSquareQuote, MessageSquareText, Minimize, Moon, Pause, PictureInPicture, PictureInPicture2, Play, Plus, Repeat, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, SlidersHorizontal, Sparkles, Tv, X } from 'lucide-react'
+import { ArrowRight, AudioLines, Captions, CaptionsOff, Check, ChevronDown, ChevronLeft, ChevronRight, Gauge, Hd, Headphones, Languages, LayoutPanelTop, Maximize, MessageSquareQuote, MessageSquareText, Minimize, Moon, PanelTop, Pause, PictureInPicture, PictureInPicture2, Play, Plus, Repeat, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, SlidersHorizontal, Sparkles, Tv, X } from 'lucide-react'
 import { createPortal, lazy, Suspense } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
@@ -31,7 +31,7 @@ import { getEffectivePlaybackRate, updateTabPlayback } from './tab-playback'
 import { CAPTION_FONT_STACKS, CAPTION_OPTIONS } from './caption-style'
 import { barFill, barOffset, barParts, barWidth, chapterIndexAt, timeAtOffset } from './chapters'
 import { clampClipRange, clipRailSpan, formatClipTime } from './clips'
-import { isBarControlVisible, PLAYER_BAR_CONTROL_META, PLAYER_SETTINGS_MENU_ITEMS } from './control-layout'
+import { isBarControlVisible, PLAYER_BAR_CONTROL_META, playerMenuSections } from './control-layout'
 import { switchPlayerProfile } from './control-profiles'
 import { buildHeatmapGeometry, HEATMAP_VIEWBOX_HEIGHT, HEATMAP_VIEWBOX_WIDTH } from './heatmap'
 import { buildFilmstripWindow, FILMSTRIP_PULL_DOWN_PX, FILMSTRIP_PULL_UP_PX, FILMSTRIP_TILE_HEIGHT, filmstripTimeDelta } from './filmstrip'
@@ -54,6 +54,25 @@ import { VolumeControl } from './volume-control'
 
 // Keep the editor off the normal playback path.
 const LayoutEditor = lazy(() => import('../components/player-layout-editor').then(module => ({ default: module.PlayerLayoutEditor })))
+
+const MENU_ROWS = '.sheet-back, .panel-back, [role^="menuitem"]:not(:disabled)'
+const MENU_ENTRIES: Partial<Record<string, PlayerSettingsMenuItemId | 'more' | 'profile'>> = {
+  more: 'more', profile: 'profile', audio: 'audioTrack', 'audio-channel': 'audioChannel',
+  repeat: 'repeat', sleep: 'sleepTimer', captions: 'subtitles', quality: 'quality', speed: 'playbackSpeed',
+}
+
+const moveMenuFocus = (event: KeyboardEvent, selector: string) => {
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+  const items = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(selector)]
+  if (!items.length) return
+  event.preventDefault()
+  const index = items.indexOf(event.target as HTMLElement)
+  const next = event.key === 'Home' ? 0
+    : event.key === 'End' ? items.length - 1
+      : event.key === 'ArrowDown' ? (index + 1) % items.length
+        : index <= 0 ? items.length - 1 : index - 1
+  items[next]?.focus()
+}
 
 const profileName = css`
   display: inline-block;
@@ -949,6 +968,21 @@ const style = css`
     cursor: pointer;
   }
 
+  .panel-back.full-row {
+    display: flex;
+    justify-content: flex-start;
+    gap: 1.2rem;
+    width: 100%;
+    height: 4rem;
+    padding-inline: 1.4rem;
+    font-size: 1.4rem;
+    font-weight: 500;
+  }
+
+  .panel-back:is(:hover, :focus-visible) {
+    background: var(--bg-hover);
+  }
+
   .speed-picker {
     padding: 2.4rem 1.6rem 1.6rem;
   }
@@ -1570,6 +1604,9 @@ type ControlsProps = {
   audioTracks?: AudioTrack[]
   audioTrackId?: string
   onAudioTrack?: (trackId: string) => void
+  audioLayouts?: readonly { channels: number, label: string }[]
+  audioChannelCount?: number
+  onAudioChannelCount?: (channels: number) => void
   hasDrc?: boolean
   stableVolume?: boolean
   onStableVolume?: (value: boolean) => void
@@ -1635,6 +1672,7 @@ type ControlsProps = {
 export const PlayerControls = (
   {
     video, state, heights, qualityOptions, playingHdr, storyboards, quality, onQuality, audioTracks = [], audioTrackId, onAudioTrack, hasDrc = false, stableVolume = false, onStableVolume,
+    audioLayouts = [], audioChannelCount, onAudioChannelCount,
     ambientMode = true, onAmbientMode, annotations = false, onAnnotations, timedComments = false, onTimedComments,
     captionTracks, translationLanguages = [], caption, onCaption, onToggleCaption,
     theater, onTheater, onMiniplayer, onPrevious, onNext, autoplay, onAutoplay, visible, isLive = false, chapters = [], heatmap = EMPTY_HEATMAP, onChapters, segments = [], onMenu,
@@ -1653,7 +1691,7 @@ export const PlayerControls = (
   const [desktopHover, setDesktopHover] = useState(false)
   const [pip, setPip] = useState(false)
   const [pipSupported, setPipSupported] = useState(false)
-  const [menu, setMenu] = useState<'root' | 'profile' | 'audio' | 'quality' | 'bar-quality' | 'speed' | 'bar-speed' | 'captions' | 'caption-translate' | 'caption-options' | CaptionOption | 'sleep' | 'repeat' | undefined>(undefined)
+  const [menu, setMenu] = useState<'root' | 'more' | 'profile' | 'audio' | 'audio-channel' | 'quality' | 'bar-quality' | 'speed' | 'bar-speed' | 'captions' | 'caption-translate' | 'caption-options' | CaptionOption | 'sleep' | 'repeat' | undefined>(undefined)
   const [repeatMenuOpen, setRepeatMenuOpen] = useState(false)
   const [layoutEditor, setLayoutEditor] = useState<'edit' | 'new'>()
   const [repeatInput, setRepeatInput] = useState('0:00')
@@ -1736,6 +1774,7 @@ export const PlayerControls = (
   const directQuality = menu === 'bar-quality'
   const directMenu = directSpeed || directQuality
   const activeMenuTrigger = directQuality ? qualityTriggerRef : directSpeed ? speedTriggerRef : menuTriggerRef
+  const previousMenu = useRef<typeof menu>(undefined)
   const closeDirectMenu = () => {
     closeMenu()
     activeMenuTrigger.current?.focus({ preventScroll: true })
@@ -1744,6 +1783,21 @@ export const PlayerControls = (
     if (!directQuality || mobileSheet) return
     qualityAnchorRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true })
   }, [directQuality, mobileSheet])
+  useLayoutEffect(() => {
+    const previous = previousMenu.current
+    previousMenu.current = menu
+    if (!menu || directMenu) return
+    const panel = mobileSheet ? sheetPanelRef.current : menuRef.current?.querySelector<HTMLElement>('.settings-menu')
+    if (!panel) return
+    panel.scrollTop = 0
+    const entry = typeof previous === 'string' ? MENU_ENTRIES[previous] : undefined
+    const returning = entry && panel.querySelector<HTMLElement>(`[data-menu-entry="${entry}"]`)?.closest('button')
+    if (returning) returning.focus()
+    else if (menu === 'more' || menu === 'audio' || menu === 'audio-channel'
+      || (menu === 'root' && (previous || menuTriggerRef.current?.matches(':focus-visible')))) {
+      panel.querySelector<HTMLElement>(MENU_ROWS)?.focus({ preventScroll: true })
+    }
+  }, [menu, mobileSheet, directMenu])
   useDismiss({
     open: menuOpen,
     onClose: closeMenu,
@@ -2212,16 +2266,7 @@ export const PlayerControls = (
       }
       return
     }
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
-    const items = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="menuitem"]')]
-    if (!items.length) return
-    event.preventDefault()
-    const index = items.indexOf(video.ownerDocument.activeElement as HTMLElement)
-    const next = event.key === 'Home' ? 0
-      : event.key === 'End' ? items.length - 1
-        : event.key === 'ArrowDown' ? (index + 1) % items.length
-          : index <= 0 ? items.length - 1 : index - 1
-    items[next]?.focus()
+    moveMenuFocus(event, '[role="menuitem"]')
   }
 
   const toggleFullscreen = () => {
@@ -2240,6 +2285,8 @@ export const PlayerControls = (
   }
 
   const activeAudioTrack = audioTracks.find((track) => track.id === audioTrackId)
+  const activeLayout = audioLayouts.find(layout => layout.channels === audioChannelCount)
+  const hasAudioLayouts = Boolean(activeLayout && onAudioChannelCount && audioLayouts.some(layout => layout.channels !== audioChannelCount))
   const activeTrack = caption && captionTracks.find((track) => track.id === caption.trackId)
   const activeCaptionLabel = captionLabel(captionTracks, translationLanguages, caption)
   const canTranslate = Boolean(activeTrack?.translatable && translationLanguages.length > 0)
@@ -2279,6 +2326,8 @@ export const PlayerControls = (
         return Boolean(hasDrc && onStableVolume)
       case 'ambientMode':
         return Boolean(onAmbientMode)
+      case 'stickyOnScroll':
+        return persist && allowTheater && !docked && !miniplayer && !inDocumentPip
       // a person's own setting, so not in an embed, and only where the engine can run
       case 'frameGeneration':
         return persist && frameGenSupported()
@@ -2292,6 +2341,8 @@ export const PlayerControls = (
         return Boolean(!isLive && onRepeat)
       case 'audioTrack':
         return Boolean(audioTracks.length > 1 && onAudioTrack)
+      case 'audioChannel':
+        return hasAudioLayouts
       case 'sleepTimer':
         return persist && settings.sleepTimerEnabled
       case 'subtitles':
@@ -2310,7 +2361,10 @@ export const PlayerControls = (
   const profile = persist && profiles.items.length > 1
     ? profiles.items.find(item => item.id === profiles.activeId)
     : undefined
-  const hasAnyRootMenuItem = Boolean(profile) || PLAYER_SETTINGS_MENU_ITEMS.some(item => isMenuEntryVisible(item.id))
+  const sections = playerMenuSections(settings.playerMenuOrder, isMenuEntryVisible)
+  const hasMore = sections.more.length > 0
+  const hasAnyRootMenuItem = Boolean(profile) || hasMore || sections.primary.length > 0
+  const leaveSection = (id: PlayerSettingsMenuItemId) => setMenu(sections.more.includes(id) ? 'more' : 'root')
 
   useEffect(() => {
     if (!menu) return
@@ -2326,7 +2380,9 @@ export const PlayerControls = (
       setMenu(undefined)
       return
     }
-    if (menu === 'audio' && !isMenuEntryVisible('audioTrack')) setMenu(undefined)
+    if (menu === 'more' && !hasMore) setMenu('root')
+    else if (menu === 'audio-channel' && !isMenuEntryVisible('audioChannel')) setMenu(hasMore ? 'more' : 'root')
+    else if (menu === 'audio' && !isMenuEntryVisible('audioTrack')) setMenu(undefined)
     else if (menu === 'speed' && !isMenuEntryVisible('playbackSpeed')) setMenu(undefined)
     else if (menu === 'quality' && !isMenuEntryVisible('quality')) setMenu(undefined)
     else if (menu === 'sleep' && !isMenuEntryVisible('sleepTimer')) setMenu(undefined)
@@ -2334,9 +2390,9 @@ export const PlayerControls = (
     else if ((menu === 'captions' || menu === 'caption-translate' || menu === 'caption-options' || typeof menu === 'object') && !isMenuEntryVisible('subtitles')) {
       setMenu(undefined)
     }
-  }, [menu, isLive, profile, settings.playerBarLayout, settings.playerMenuHidden, hasDrc, onStableVolume, onAmbientMode, onAnnotations, onTimedComments, allowPip, pipSupported, audioTracks.length, heights.length, onAudioTrack, onRepeat, compactRepeatBar, persist, settings.sleepTimerEnabled])
+  }, [menu, isLive, profile, hasMore, hasAnyRootMenuItem, hasAudioLayouts, settings.playerBarLayout, settings.playerMenuHidden, hasDrc, onStableVolume, onAmbientMode, onAnnotations, onTimedComments, allowPip, pipSupported, audioTracks.length, heights.length, onAudioTrack, onRepeat, compactRepeatBar, persist, settings.sleepTimerEnabled])
 
-  const renderRootItem = (id: PlayerSettingsMenuItemId) => {
+  const renderMenuItem = (id: PlayerSettingsMenuItemId) => {
     switch (id) {
       case 'stableVolume':
         return onStableVolume
@@ -2354,6 +2410,20 @@ export const PlayerControls = (
             </MenuItem>
           )
           : undefined
+      case 'stickyOnScroll':
+        return (
+          <MenuItem
+            key={id}
+            icon={PanelTop}
+            role='menuitemcheckbox'
+            selected={settings.stickyOnScroll}
+            detail={settings.stickyOnScroll ? 'On' : 'Off'}
+            toggle
+            onSelect={() => updateSettings({ stickyOnScroll: !settings.stickyOnScroll })}
+          >
+            Sticky on scroll
+          </MenuItem>
+        )
       case 'ambientMode':
         return (
           <MenuItem
@@ -2439,7 +2509,7 @@ export const PlayerControls = (
               setMenu('repeat')
             }}
           >
-            Repeat
+            <span data-menu-entry={id}>Repeat</span>
           </MenuItem>
         )
       case 'subtitles':
@@ -2452,38 +2522,44 @@ export const PlayerControls = (
             submenu
             onSelect={() => setMenu('captions')}
           >
-            Subtitles
+            <span data-menu-entry={id}>Subtitles</span>
           </MenuItem>
         )
       case 'audioTrack':
         return (
           <MenuItem key={id} icon={Languages} detail={activeAudioTrack?.label} submenu onSelect={() => setMenu('audio')}>
-            Audio track
+            <span data-menu-entry={id}>Audio track</span>
+          </MenuItem>
+        )
+      case 'audioChannel':
+        return (
+          <MenuItem key={id} icon={Headphones} detail={activeLayout?.label} submenu onSelect={() => setMenu('audio-channel')}>
+            <span data-menu-entry={id}>Audio Channel</span>
           </MenuItem>
         )
       case 'sleepTimer':
         return (
           <MenuItem key={id} icon={Moon} detail={sleepDetail(sleepTimer, videoLeft)} submenu onSelect={() => setMenu('sleep')}>
-            Sleep timer
+            <span data-menu-entry={id}>Sleep timer</span>
           </MenuItem>
         )
       case 'playbackSpeed':
         return (
           <MenuItem key={id} icon={Gauge} detail={rateDetail(rate)} submenu onSelect={() => setMenu('speed')}>
-            Playback speed
+            <span data-menu-entry={id}>Playback speed</span>
           </MenuItem>
         )
       case 'quality':
         return (
           <MenuItem
             key={id}
-            icon={SlidersHorizontal}
+            icon={Hd}
             detail={resolvedQuality.detail}
             disabled={heights.length === 0}
             submenu
             onSelect={() => setMenu('quality')}
           >
-            Quality
+            <span data-menu-entry={id}>Quality</span>
           </MenuItem>
         )
     }
@@ -2599,12 +2675,24 @@ export const PlayerControls = (
           <>
             {profile && (
               <MenuItem icon={LayoutPanelTop} submenu onSelect={() => setMenu('profile')}>
-                Profile <span css={profileName} title={profile.name}>{profile.name}</span>
+                Profile <span data-menu-entry='profile' css={profileName} title={profile.name}>{profile.name}</span>
               </MenuItem>
             )}
-            {settings.playerMenuOrder.map(id => (isMenuEntryVisible(id) ? renderRootItem(id) : undefined))}
+            {hasMore && (
+              <MenuItem icon={SlidersHorizontal} submenu onSelect={() => setMenu('more')}>
+                <span data-menu-entry='more'>More options</span>
+              </MenuItem>
+            )}
+            {sections.primary.map(renderMenuItem)}
           </>
         ),
+      }
+    }
+    if (menu === 'more') {
+      return {
+        label: 'More options',
+        onBack: () => setMenu('root'),
+        body: sections.more.map(renderMenuItem),
       }
     }
     if (menu === 'profile' && profile) {
@@ -2634,11 +2722,29 @@ export const PlayerControls = (
         ),
       }
     }
+    if (menu === 'audio-channel' && hasAudioLayouts && onAudioChannelCount) {
+      return {
+        label: 'Audio Channel',
+        onBack: () => leaveSection('audioChannel'),
+        body: audioLayouts.map(layout => (
+          <MenuItem
+            key={layout.channels}
+            icon={layout.channels === audioChannelCount ? Check : undefined}
+            onSelect={() => {
+              onAudioChannelCount(layout.channels)
+              closeMenu()
+              restoreGearFocus()
+            }}
+          >
+            {layout.label}
+          </MenuItem>
+        )),
+      }
+    }
     if (menu === 'audio' && audioTracks.length > 1 && onAudioTrack) {
       return {
         label: 'Audio track',
-        onBack: () => setMenu('root'),
-        desktopBackRow: true,
+        onBack: () => leaveSection('audioTrack'),
         body: audioTracks.map(track => (
           <MenuItem
             key={track.id}
@@ -2647,6 +2753,7 @@ export const PlayerControls = (
             onSelect={() => {
               onAudioTrack(track.id)
               setMenu(undefined)
+              restoreGearFocus()
             }}
           >
             {track.label}
@@ -2786,7 +2893,7 @@ export const PlayerControls = (
     if (menu === 'repeat' && !isLive && onRepeat) {
       return {
         label: 'Repeat',
-        onBack: () => setMenu('root'),
+        onBack: () => leaveSection('repeat'),
         desktopBackRow: true,
         body: renderRepeatPanelBody(() => setMenu(undefined)),
       }
@@ -2922,8 +3029,22 @@ export const PlayerControls = (
   const renderSettingsPopup = (popupAlign: 'start' | 'end') => {
     const panel = describeSettingsPanel()
     if (!panel) return undefined
-    const backLabel = directMenu ? `Close ${panel.label.toLowerCase()}` : 'Back to previous menu'
+    const morePanel = menu === 'more' || menu === 'audio' || menu === 'audio-channel'
+    const backLabel = directMenu ? `Close ${panel.label.toLowerCase()}` : morePanel ? 'Back' : 'Back to previous menu'
     const BackIcon = directMenu ? X : ChevronLeft
+    const onMenuKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement
+      if (event.key === ' ' && target.closest('button')) event.stopPropagation()
+      panel.onKeyDown?.(event)
+      if (event.defaultPrevented || (menu !== 'root' && !morePanel)) return
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault()
+        if (event.key === 'ArrowLeft') panel.onBack?.()
+        else if (target.querySelector('.menu-chevron')) target.click()
+        return
+      }
+      moveMenuFocus(event, MENU_ROWS)
+    }
 
     const canCustomize = menu === 'root' && persist && settings.showPlayerCustomizeShortcut
     const editLayout = menu === 'root' && canEditLayout
@@ -2965,7 +3086,7 @@ export const PlayerControls = (
       if (!portalRoot) return undefined
       const onSheetKeyDown = (event: KeyboardEvent) => {
         if (trapSheetTabKey(event, sheetPanelRef.current, targetDoc)) return
-        panel.onKeyDown?.(event)
+        onMenuKey(event)
       }
       return createPortal(
         <div ref={menuPanelRef} css={mobileSheetOverlayStyle}>
@@ -3019,14 +3140,15 @@ export const PlayerControls = (
       )
     }
 
-    if ((panel.isSpeedPanel || directQuality) && panel.onBack) {
+    if ((panel.isSpeedPanel || directQuality || morePanel) && panel.onBack) {
       return (
-        <Popup label={panel.label} align={popupAlign} class={panel.isSpeedPanel ? 'settings-menu speed-menu' : 'settings-menu'} onKeyDown={panel.onKeyDown}>
+        <Popup label={panel.label} align={popupAlign} class={panel.isSpeedPanel ? 'settings-menu speed-menu' : 'settings-menu'} onKeyDown={onMenuKey}>
           <div className='panel-header'>
-            <button type='button' className='panel-back' aria-label={backLabel} title={backLabel} onClick={panel.onBack}>
+            <button type='button' className={morePanel ? 'panel-back full-row' : 'panel-back'} aria-label={backLabel} title={backLabel} onClick={panel.onBack}>
               <BackIcon size={24} strokeWidth={2} />
+              {morePanel && 'Back'}
             </button>
-            <span role='heading' aria-level={2}>{panel.label}</span>
+            {!morePanel && <span role='heading' aria-level={2}>{panel.label}</span>}
           </div>
           {panel.isSpeedPanel ? <div className='speed-picker'>{panel.body}</div> : panel.body}
         </Popup>
@@ -3034,7 +3156,7 @@ export const PlayerControls = (
     }
 
     return (
-      <Popup label={panel.label} role={menu === 'repeat' ? 'dialog' : 'menu'} align={popupAlign} class='settings-menu' onKeyDown={panel.onKeyDown}>
+      <Popup label={panel.label} role={menu === 'repeat' ? 'dialog' : 'menu'} align={popupAlign} class='settings-menu' onKeyDown={onMenuKey}>
         {customizeLink ? <div className='settings-menu-header'>{editLayout}{customizeLink}</div> : undefined}
         {panel.desktopBackRow && panel.onBack
           ? <MenuItem icon={ChevronLeft} onSelect={panel.onBack}>{panel.label}</MenuItem>

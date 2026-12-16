@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 
+import { DEFAULT_PLAYER_MENU_ORDER, playerMenuSections } from '../../../src/player/control-layout'
+
 import {
   createPlayerProfile,
   DEFAULT_PLAYER_PROFILE_ID,
@@ -31,6 +33,26 @@ const custom = playerCustomization({
 })
 
 describe('player profile drafts', () => {
+  it('keeps a previous custom menu and a fully hidden setup intact while upgrading stock menus', () => {
+    const old = DEFAULT_PLAYER_MENU_ORDER.filter(id => id !== 'audioChannel' && id !== 'stickyOnScroll')
+    const stock = playerCustomization({ playerMenuOrder: old })
+    expect(stock.playerMenuOrder).toEqual(DEFAULT_PLAYER_MENU_ORDER)
+    expect(stock.playerMenuHidden).not.toContain('stickyOnScroll')
+    expect(stock.playerMenuHidden).not.toContain('audioChannel')
+    const previous = [...old].reverse()
+    const draft = playerProfileDraft({
+      playerProfiles: { activeId: 'default', items: [{ id: 'lectures', name: 'Lectures',
+        snapshot: { playerMenuOrder: previous, playerMenuHidden: ['ambientMode'] } }] },
+    })
+    const loaded = switchPlayerProfile(draft, 'lectures')
+    const visible = playerMenuSections(loaded.playerMenuOrder, id => !loaded.playerMenuHidden.includes(id))
+    expect(visible).toEqual({ primary: previous.filter(id => id !== 'ambientMode'), more: [] })
+    expect(playerCustomization({ playerMenuOrder: old, playerMenuHidden: old }).playerMenuHidden)
+      .toEqual(expect.arrayContaining([...DEFAULT_PLAYER_MENU_ORDER]))
+    loaded.playerMenuHidden = loaded.playerMenuHidden.filter(id => id !== 'audioChannel')
+    expect(playerProfileDraft(loaded).playerMenuHidden).toEqual(['ambientMode', 'stickyOnScroll'])
+  })
+
   it('retains old profile placements until a bar reset explicitly adds Quality', () => {
     const loaded = playerProfileDraft({
       playerProfiles: {

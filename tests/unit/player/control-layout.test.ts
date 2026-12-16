@@ -18,6 +18,7 @@ import {
   moveVisibleBarControlToSide,
   PLAYER_BAR_CONTROL_META,
   PLAYER_SETTINGS_MENU_ITEMS,
+  playerMenuSections,
   playerBarSideOf,
   toggleBarControlVisibility,
   toggleSettingsMenuItem,
@@ -209,7 +210,7 @@ describe('player control layout', () => {
 
     expect(coercePlayerMenuHidden([])).toEqual([])
     expect(coercePlayerMenuHidden(['quality', 'quality', 'unknown', 42])).toEqual(['quality'])
-    expect(PLAYER_SETTINGS_MENU_ITEMS.length).toBe(12)
+    expect(PLAYER_SETTINGS_MENU_ITEMS.length).toBe(14)
 
     expect(isPlayerMenuHiddenDefault(DEFAULT_PLAYER_MENU_HIDDEN)).toBe(true)
     expect(isPlayerMenuHiddenDefault(['repeat', 'pip', 'annotations', 'timedComments'])).toBe(true)
@@ -226,6 +227,22 @@ describe('player control layout', () => {
 })
 
 describe('gear menu order', () => {
+  it('splits stock settings after applying visibility and keeps every available action exactly once', () => {
+    const shown = playerMenuSections(DEFAULT_PLAYER_MENU_ORDER, id => id !== 'timedComments')
+    expect(shown.primary).toEqual(['sleepTimer', 'subtitles', 'playbackSpeed', 'quality'])
+    expect(shown.more.slice(0, 3)).toEqual(['audioChannel', 'stickyOnScroll', 'annotations'])
+    expect([...shown.primary, ...shown.more].sort()).toEqual(DEFAULT_PLAYER_MENU_ORDER.filter(id => id !== 'timedComments').sort())
+    expect(playerMenuSections(DEFAULT_PLAYER_MENU_ORDER, id => id === 'quality')).toEqual({ primary: ['quality'], more: [] })
+    expect(playerMenuSections(DEFAULT_PLAYER_MENU_ORDER, () => false)).toEqual({ primary: [], more: [] })
+  })
+
+  it('keeps custom order flat even if a moved item is hidden by the device or the profile', () => {
+    const order = movePlayerMenuItem(DEFAULT_PLAYER_MENU_ORDER, 'audioTrack', 0)
+    const sections = playerMenuSections(order, id => id !== 'audioTrack' && id !== 'stickyOnScroll')
+    expect(sections.primary).toEqual(order.filter(id => id !== 'audioTrack' && id !== 'stickyOnScroll'))
+    expect(sections.more).toEqual([])
+  })
+
   it('defaults to the menu item order and hands out a fresh copy for missing or malformed input', () => {
     expect(DEFAULT_PLAYER_MENU_ORDER).toEqual(PLAYER_SETTINGS_MENU_ITEMS.map(item => item.id))
     const copy = coercePlayerMenuOrder(undefined)
@@ -245,11 +262,13 @@ describe('gear menu order', () => {
       'ambientMode',
       'frameGeneration',
       'annotations',
+      'stickyOnScroll',
       'timedComments',
       'pip',
       'repeat',
       'subtitles',
       'audioTrack',
+      'audioChannel',
       'playbackSpeed',
     ])
   })
@@ -260,7 +279,10 @@ describe('gear menu order', () => {
     const moved = ['quality', 'stableVolume', 'ambientMode', 'annotations', 'timedComments', 'pip', 'repeat', 'subtitles', 'audioTrack', 'sleepTimer', 'playbackSpeed']
     expect(coercePlayerMenuOrder(moved).slice(0, 4)).toEqual(['quality', 'stableVolume', 'ambientMode', 'frameGeneration'])
     const apart = ['ambientMode', 'quality', 'annotations', 'stableVolume', 'timedComments', 'pip', 'repeat', 'subtitles', 'audioTrack', 'sleepTimer', 'playbackSpeed']
-    expect(coercePlayerMenuOrder(apart)).toEqual([...apart, 'frameGeneration'])
+    expect(coercePlayerMenuOrder(apart)).toEqual([
+      'ambientMode', 'quality', 'annotations', 'stableVolume', 'timedComments', 'pip', 'repeat',
+      'subtitles', 'audioTrack', 'audioChannel', 'sleepTimer', 'playbackSpeed', 'frameGeneration', 'stickyOnScroll',
+    ])
   })
 
   it('moves an entry to a final, clamped index without changing the input', () => {

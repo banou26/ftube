@@ -72,7 +72,7 @@ const mountPlayerHarness = async (
   return player
 }
 
-const DEFAULT_MENU_ORDER = ['stableVolume', 'ambientMode', 'frameGeneration', 'annotations', 'timedComments', 'pip', 'repeat', 'subtitles', 'audioTrack', 'sleepTimer', 'playbackSpeed', 'quality']
+const DEFAULT_MENU_ORDER = ['stableVolume', 'ambientMode', 'frameGeneration', 'annotations', 'stickyOnScroll', 'timedComments', 'pip', 'repeat', 'subtitles', 'audioTrack', 'audioChannel', 'sleepTimer', 'playbackSpeed', 'quality']
 
 // The gear omits interpolation in browsers without the required video and GPU APIs.
 const interpolationEntry = async (page: import('@playwright/test').Page) =>
@@ -118,10 +118,10 @@ test('keeps general appearance in the first tab and renders flat visible lists, 
   await expect(rightGroup.locator('input[type="checkbox"]')).toHaveCount(0)
   await expect(section.locator('[data-add-controls]')).toHaveCount(0)
 
-  // Show in gear menu starts expanded with accurate "9 of 13 shown" count (Annotations, Timed comments, PiP, Repeat hidden by default) and can still collapse; Fullscreen actions & player-bar PiP stay enabled
+  // Show in gear menu starts expanded with accurate "11 of 15 shown" count (Annotations, Timed comments, PiP, Repeat hidden by default) and can still collapse; Fullscreen actions & player-bar PiP stay enabled
   const gearDetails = section.locator('[data-setting-target="player-menu-items"]')
   await expect(gearDetails).toHaveAttribute('open', '')
-  await expect(gearDetails.locator('[data-gear-count]')).toHaveText('9 of 13 shown')
+  await expect(gearDetails.locator('[data-gear-count]')).toHaveText('11 of 15 shown')
   await expect(gearDetails.getByRole('checkbox', { name: 'Show Customize shortcut in settings menu' })).toBeVisible()
   await expect(gearDetails.getByRole('checkbox', { name: 'Show Annotations in settings menu' })).not.toBeChecked()
   await expect(gearDetails.getByRole('checkbox', { name: 'Show Timed comments in settings menu' })).not.toBeChecked()
@@ -208,30 +208,35 @@ test('customizes controls via row menus, mouse drag, Add a control restore, coll
   expect(await readPreviewIds(section, 'left')).toEqual(['play', 'chapter', 'time', 'settings'])
   expect(await readPreviewIds(section, 'right')).toEqual(['repeat', 'captions', 'quality', 'miniplayer', 'pip', 'fullscreen', 'volume'])
 
-  // Open Show in gear menu, hide 3 more entries (on top of the 4 default-hidden ones) -> count becomes "6 of 13 shown" and preview gear popover reflects changes
+  // Open Show in gear menu, hide 3 more entries (on top of the 4 default-hidden ones) -> count becomes "8 of 15 shown" and preview gear popover reflects changes
   const gearDetails = await openGearMenu(section)
-  await expect(gearDetails.locator('[data-gear-count]')).toHaveText('9 of 13 shown')
+  await expect(gearDetails.locator('[data-gear-count]')).toHaveText('11 of 15 shown')
   await gearDetails.getByRole('checkbox', { name: 'Show Ambient mode in settings menu' }).uncheck()
   await gearDetails.getByRole('checkbox', { name: 'Show Playback speed in settings menu' }).uncheck()
   await gearDetails.getByRole('checkbox', { name: 'Show Customize shortcut in settings menu' }).uncheck()
-  await expect(gearDetails.locator('[data-gear-count]')).toHaveText('6 of 13 shown')
+  await expect(gearDetails.locator('[data-gear-count]')).toHaveText('8 of 15 shown')
 
   await section.getByRole('button', { name: 'Preview gear menu', exact: true }).click()
   const previewPopover = section.locator('[data-preview-gear-menu]')
   await expect(previewPopover).toBeVisible()
-  await expect(previewPopover).toContainText('Stable Volume')
   await expect(previewPopover).toContainText('Quality')
-  await expect(previewPopover).not.toContainText('Ambient mode')
-  await expect(previewPopover).not.toContainText('Annotations')
   await expect(previewPopover).not.toContainText('Playback speed')
   await expect(previewPopover).not.toContainText('Customize')
+  await previewPopover.getByRole('button', { name: 'More options' }).click()
+  await expect(previewPopover).toContainText('Stable Volume')
+  await expect(previewPopover).toContainText('Audio Channel')
+  await expect(previewPopover).toContainText('Sticky on scroll')
+  await expect(previewPopover).not.toContainText('Ambient mode')
+  await expect(previewPopover).not.toContainText('Annotations')
+  await previewPopover.getByRole('button', { name: 'Back' }).click()
+  await expect(previewPopover).toContainText('Quality')
   await page.keyboard.press('Escape')
   await expect(previewPopover).toHaveCount(0)
 
-  // Reload preserves custom lists, collapsed Show in gear menu with "6 of 13 shown", and collapsed Add a control
+  // Reload preserves custom lists, collapsed Show in gear menu with "8 of 15 shown", and collapsed Add a control
   await page.reload()
   const reloadedSection = page.getByRole('region', { name: 'Player customization' })
-  await expect(reloadedSection.locator('[data-gear-count]')).toHaveText('6 of 13 shown')
+  await expect(reloadedSection.locator('[data-gear-count]')).toHaveText('8 of 15 shown')
   await expect(reloadedSection.locator('[data-add-controls]')).not.toHaveAttribute('open', '')
   expect(await readListIds(reloadedSection, 'left')).toEqual(['play', 'chapter', 'time', 'settings'])
   expect(await readListIds(reloadedSection, 'right')).toEqual(['repeat', 'captions', 'quality', 'miniplayer', 'pip', 'fullscreen', 'volume'])
@@ -266,13 +271,15 @@ test('customizes controls via row menus, mouse drag, Add a control restore, coll
   const menu = player.getByRole('menu', { name: 'Player settings' })
   await expect(menu).toBeVisible()
   await expect(menu).toHaveClass(/align-start/)
-  await expect(menu.getByRole('menuitemcheckbox', { name: 'Ambient mode' })).toHaveCount(0)
-  await expect(menu.getByRole('menuitemcheckbox', { name: 'Annotations' })).toHaveCount(0)
   await expect(menu.getByRole('menuitem', { name: 'Playback speed' })).toHaveCount(0)
   await expect(menu.getByRole('link', { name: 'Customize', exact: true })).toHaveCount(0)
-  await expect(menu.getByRole('menuitemcheckbox', { name: 'Stable Volume' })).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: 'Subtitles' })).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: 'Quality' })).toBeVisible()
+  await menu.getByRole('menuitem', { name: 'More options' }).click()
+  const more = player.getByRole('menu', { name: 'More options' })
+  await expect(more.getByRole('menuitemcheckbox', { name: 'Ambient mode' })).toHaveCount(0)
+  await expect(more.getByRole('menuitemcheckbox', { name: 'Annotations' })).toHaveCount(0)
+  await expect(more.getByRole('menuitemcheckbox', { name: 'Stable Volume' })).toBeVisible()
 
   // Hiding every settings menu item hides the settings button on the player bar
   const customAfterMenu = await openPlayerTab(page)
@@ -282,12 +289,14 @@ test('customizes controls via row menus, mouse drag, Add a control restore, coll
     'Show Interpolate to 60 fps in settings menu',
     'Show Subtitles in settings menu',
     'Show Audio track in settings menu',
+    'Show Audio Channel in settings menu',
+    'Show Sticky on scroll in settings menu',
     'Show Sleep timer in settings menu',
     'Show Quality in settings menu',
   ]) {
     await customGear.getByRole('checkbox', { name: label }).uncheck()
   }
-  await expect(customGear.locator('[data-gear-count]')).toHaveText('0 of 13 shown')
+  await expect(customGear.locator('[data-gear-count]')).toHaveText('0 of 15 shown')
   const hiddenMenuPlayer = await mountPlayerHarness(page)
   await expect(hiddenMenuPlayer.locator('[data-control-id="settings"]')).toHaveCount(0)
   const directQuality = hiddenMenuPlayer.getByRole('button', { name: 'Quality', exact: true })
@@ -295,16 +304,16 @@ test('customizes controls via row menus, mouse drag, Add a control restore, coll
   await hiddenMenuPlayer.getByRole('menu', { name: 'Quality' }).getByRole('menuitem', { name: '720p' }).click()
   await expect(directQuality).toHaveText('720p')
 
-  // Reset player settings restores default bar and menu ("9 of 13 shown"); Undo restores prior custom layout
+  // Reset player settings restores default bar and menu ("11 of 15 shown"); Undo restores prior custom layout
   const resetPageSection = await openPlayerTab(page)
   await resetPageSection.getByRole('button', { name: 'Reset player settings', exact: true }).click()
-  await expect(resetPageSection.locator('[data-gear-count]')).toHaveText('9 of 13 shown')
+  await expect(resetPageSection.locator('[data-gear-count]')).toHaveText('11 of 15 shown')
   await expect(resetPageSection.locator('[data-add-controls]')).toHaveCount(0)
   expect(await readListIds(resetPageSection, 'left')).toEqual(['play', 'next', 'volume', 'time', 'chapter'])
   expect(await readListIds(resetPageSection, 'right')).toEqual(['autoplay', 'repeat', 'captions', 'quality', 'settings', 'miniplayer', 'pip', 'theater', 'fullscreen'])
 
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
-  await expect(resetPageSection.locator('[data-gear-count]')).toHaveText('0 of 13 shown')
+  await expect(resetPageSection.locator('[data-gear-count]')).toHaveText('0 of 15 shown')
   await resetPageSection.getByRole('button', { name: 'Reset player settings', exact: true }).click()
 
   const resetPlayer = await mountPlayerHarness(page)
@@ -429,7 +438,7 @@ test('hydrates saved player preferences on load and restores hidden control at e
   await expect(section.locator('[data-replay-profile]')).toHaveCount(0)
   await expect(section.getByRole('checkbox', { name: 'Show most replayed moments', exact: true })).not.toBeChecked()
   await expect(section.getByRole('checkbox', { name: 'Show fullscreen action buttons', exact: true })).not.toBeChecked()
-  await expect(section.locator('[data-gear-count]')).toHaveText('10 of 13 shown')
+  await expect(section.locator('[data-gear-count]')).toHaveText('12 of 15 shown')
 
   expect(await readListIds(section, 'left')).toEqual(['play', 'time', 'chapter'])
   expect(await readListIds(section, 'right')).toEqual(['autoplay', 'next', 'captions', 'settings', 'theater', 'fullscreen', 'repeat', 'miniplayer'])
@@ -538,18 +547,18 @@ test('reorders gear menu entries from row menus and drag, keeps hidden entries i
   await page.mouse.move(stableBox.x + stableBox.width / 2, stableBox.y + stableBox.height * 0.25, { steps: 10 })
   await expect(stableRow).toHaveAttribute('data-drop-edge', 'before')
   await page.mouse.up()
-  const custom = ['quality', 'playbackSpeed', 'stableVolume', 'ambientMode', 'frameGeneration', 'annotations', 'timedComments', 'pip', 'repeat', 'subtitles', 'audioTrack', 'sleepTimer']
+  const custom = ['quality', 'playbackSpeed', 'stableVolume', 'ambientMode', 'frameGeneration', 'annotations', 'stickyOnScroll', 'timedComments', 'pip', 'repeat', 'subtitles', 'audioTrack', 'audioChannel', 'sleepTimer']
   expect(await readMenuOrder(section)).toEqual(custom)
-  await expect(section.getByRole('status')).toHaveText('Moved Playback speed to position 2 of 12.')
+  await expect(section.getByRole('status')).toHaveText('Moved Playback speed to position 2 of 14.')
   expect(await readListIds(section, 'right')).toEqual(['autoplay', 'repeat', 'captions', 'quality', 'settings', 'miniplayer', 'pip', 'theater', 'fullscreen'])
 
   // Hiding additional entries keeps their place in the list alongside the default-hidden items
   await gear.getByRole('checkbox', { name: 'Show Stable Volume in settings menu' }).uncheck()
   await gear.getByRole('checkbox', { name: 'Show Sleep timer in settings menu' }).uncheck()
   expect(await readMenuOrder(section)).toEqual(custom)
-  await expect(gear.locator('[data-gear-count]')).toHaveText('7 of 13 shown')
+  await expect(gear.locator('[data-gear-count]')).toHaveText('9 of 15 shown')
 
-  const shown = ['quality', 'playbackSpeed', 'ambientMode', 'frameGeneration', 'subtitles', 'audioTrack']
+  const shown = ['quality', 'playbackSpeed', 'ambientMode', 'frameGeneration', 'stickyOnScroll', 'subtitles', 'audioTrack', 'audioChannel']
   await section.getByRole('button', { name: 'Preview gear menu', exact: true }).click()
   const previewPopover = section.locator('[data-preview-gear-menu]')
   await expect(previewPopover.locator('.preview-gear-item').first()).toHaveText('Customize')
@@ -572,15 +581,15 @@ test('reorders gear menu entries from row menus and drag, keeps hidden entries i
   await expect.poll(() => readMenuOrder(page.getByRole('region', { name: 'Player customization' }))).toEqual(custom)
 
   const player = await mountPlayerHarness(page)
-  expect(await readPlayerMenu(player)).toEqual(['Quality', 'Playback speed', 'Ambient mode', ...await interpolationEntry(page), 'Subtitles', 'Audio track'])
+  expect(await readPlayerMenu(player)).toEqual(['Quality', 'Playback speed', 'Ambient mode', ...await interpolationEntry(page), 'Sticky on scroll', 'Subtitles', 'Audio track'])
 
-  // Reset restores the default order and default hidden set ("9 of 13 shown"); Undo brings the custom one back
+  // Reset restores the default order and default hidden set ("11 of 15 shown"); Undo brings the custom one back
   const resetSection = await openPlayerTab(page)
   await resetSection.getByRole('button', { name: 'Reset player settings', exact: true }).click()
   await expect.poll(() => readMenuOrder(resetSection)).toEqual(DEFAULT_MENU_ORDER)
-  await expect(resetSection.locator('[data-gear-count]')).toHaveText('9 of 13 shown')
+  await expect(resetSection.locator('[data-gear-count]')).toHaveText('11 of 15 shown')
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
-  await expect(resetSection.locator('[data-gear-count]')).toHaveText('7 of 13 shown')
+  await expect(resetSection.locator('[data-gear-count]')).toHaveText('9 of 15 shown')
   expect(await readMenuOrder(resetSection)).toEqual(custom)
 })
 
@@ -603,13 +612,13 @@ test('moves gear menu entries with the inline arrows under Full keyboard navigat
   expect((await readMenuOrder(section)).slice(0, 2)).toEqual(['ambientMode', 'stableVolume'])
   await expect(up).toBeDisabled()
   await expect(down).toBeFocused()
-  await expect(section.getByRole('status')).toHaveText('Moved Ambient mode up, now 1 of 12.')
+  await expect(section.getByRole('status')).toHaveText('Moved Ambient mode up, now 1 of 14.')
 
   // a screen reader hears a repeated move only when the status text changes
   await down.press('Enter')
-  await expect(section.getByRole('status')).toHaveText('Moved Ambient mode down, now 2 of 12.')
+  await expect(section.getByRole('status')).toHaveText('Moved Ambient mode down, now 2 of 14.')
   await down.press('Enter')
-  await expect(section.getByRole('status')).toHaveText('Moved Ambient mode down, now 3 of 12.')
+  await expect(section.getByRole('status')).toHaveText('Moved Ambient mode down, now 3 of 14.')
   await expect(down).toBeFocused()
 })
 
@@ -623,7 +632,7 @@ test('keeps the stored gear menu order in live and embedded players, skipping th
   })
   const player = await mountPlayerHarness(page)
   const interpolation = await interpolationEntry(page)
-  const rest = ['Stable Volume', 'Ambient mode', ...interpolation, 'Annotations', 'Audio track', 'Playback speed']
+  const rest = ['Stable Volume', 'Ambient mode', ...interpolation, 'Annotations', 'Sticky on scroll', 'Audio track', 'Playback speed']
 
   expect(await readPlayerMenu(player)).toEqual([
     'Sleep timer',
@@ -634,6 +643,7 @@ test('keeps the stored gear menu order in live and embedded players, skipping th
     'Ambient mode',
     ...interpolation,
     'Annotations',
+    'Sticky on scroll',
     'Repeat',
     'Audio track',
     'Playback speed',

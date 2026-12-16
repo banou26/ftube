@@ -108,7 +108,8 @@ test('ambient glow fills video bars in theater mode, glows outside the frame, av
 
   await page.locator('[data-player-root]').hover()
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  const settingsMenu = page.getByRole('menu', { name: 'Player settings' })
+  await page.getByRole('menuitem', { name: 'More options', exact: true }).click()
+  const settingsMenu = page.getByRole('menu', { name: 'More options' })
   const ambientRow = settingsMenu.getByRole('menuitemcheckbox', { name: /^Ambient mode/ })
   await expect(ambientRow).toHaveAttribute('aria-checked', 'true')
   await expect(ambientRow).toHaveText('Ambient modeOn')

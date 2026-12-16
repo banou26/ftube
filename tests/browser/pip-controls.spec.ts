@@ -753,7 +753,8 @@ test('Standard video in Document PiP and Miniplayer aligns with PlayerControls, 
   // Settings menu hides Picture in picture by default, and unhiding it shows synced On state inside 560x315 Document PiP; Escape closes menu without exiting PiP.
   await pipFrame.locator('[data-player-root]').hover()
   await pipFrame.getByRole('button', { name: 'Settings', exact: true }).click()
-  const pipMenu = pipFrame.getByRole('menu', { name: 'Player settings', exact: true })
+  await pipFrame.getByRole('menuitem', { name: 'More options', exact: true }).click()
+  const pipMenu = pipFrame.getByRole('menu', { name: 'More options', exact: true })
   await expect(pipMenu).toBeVisible()
   await expect(pipMenu.getByRole('menuitemcheckbox', { name: /Picture in picture/ })).toHaveCount(0)
   await page.evaluate(async (path) => {
@@ -1015,7 +1016,8 @@ test('hides Picture in picture toggle on Watch, Miniplayer, and Shorts only when
   await page.locator('[data-player-root]').hover()
   await expect(page.getByRole('button', { name: 'Picture in picture', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await expect(page.getByRole('menu', { name: 'Player settings', exact: true }).getByRole('menuitemcheckbox', { name: /Picture in picture/ })).toHaveCount(0)
+  await page.getByRole('menuitem', { name: 'More options', exact: true }).click()
+  await expect(page.getByRole('menu', { name: 'More options', exact: true }).getByRole('menuitemcheckbox', { name: /Picture in picture/ })).toHaveCount(0)
   await page.keyboard.press('Escape')
 
   await page.getByRole('link', { name: 'FTube home', exact: true }).click()

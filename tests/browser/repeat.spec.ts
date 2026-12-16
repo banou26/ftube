@@ -190,7 +190,8 @@ test('customization settings govern primary Repeat click behavior, marker visibi
   // Gear menu exposes Repeat submenu when enabled in settings
   await player.getByRole('button', { name: 'Settings', exact: true }).click()
   const settingsMenu = player.getByRole('menu', { name: 'Player settings', exact: true })
-  await settingsMenu.getByRole('menuitem', { name: /^Repeat/ }).click()
+  await settingsMenu.getByRole('menuitem', { name: 'More options' }).click()
+  await page.getByRole('menu', { name: 'More options' }).getByRole('menuitem', { name: /^Repeat/ }).click()
   const repeatSubmenu = player.getByRole('dialog', { name: 'Repeat', exact: true })
   await expect(repeatSubmenu).toBeVisible()
   await repeatSubmenu.getByRole('menuitem', { name: 'Off', exact: true }).click()
@@ -240,7 +241,8 @@ test('mobile bar hides inactive Repeat to avoid overlap and exposes Repeat in Se
   await player.getByRole('button', { name: 'Settings', exact: true }).click()
   const settingsSheet = page.getByRole('menu', { name: 'Player settings', exact: true })
   await expect(settingsSheet).toBeVisible()
-  await settingsSheet.getByRole('menuitem', { name: /^Repeat/ }).click()
+  await settingsSheet.getByRole('menuitem', { name: 'More options' }).click()
+  await page.getByRole('menu', { name: 'More options' }).getByRole('menuitem', { name: /^Repeat/ }).click()
 
   const repeatSheet = page.getByRole('dialog', { name: 'Repeat', exact: true })
   await expect(repeatSheet).toBeVisible()
@@ -417,7 +419,8 @@ test('desktop miniplayer still exposes Repeat in the gear menu while the compact
   await mini.hover()
   await mini.getByRole('button', { name: 'Settings', exact: true }).click()
   const settingsMenu = page.getByRole('menu', { name: 'Player settings', exact: true })
-  await settingsMenu.getByRole('menuitem', { name: /^Repeat/ }).click()
+  await settingsMenu.getByRole('menuitem', { name: 'More options' }).click()
+  await page.getByRole('menu', { name: 'More options' }).getByRole('menuitem', { name: /^Repeat/ }).click()
 
   const repeatDialog = page.getByRole('dialog', { name: 'Repeat', exact: true })
   await expect(repeatDialog).toBeVisible()

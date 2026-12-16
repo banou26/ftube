@@ -29,29 +29,33 @@ test('renders icons, pill toggle switches, right chevrons, and dark glass surfac
   const panelBg = await menu.evaluate(el => getComputedStyle(el).backgroundColor)
   expect(panelBg).toMatch(/^rgba\(28,\s*28,\s*28,/)
 
-  await expect(menu.getByRole('menuitemcheckbox', { name: /^Annotations/ })).toHaveCount(0)
-  await expect(menu.getByRole('menuitemcheckbox', { name: /^Timed comments/ })).toHaveCount(0)
-  await expect(menu.getByRole('menuitemcheckbox', { name: /^Picture in picture/ })).toHaveCount(0)
-
   const rows = menu.locator('> button')
   const rowCount = await rows.count()
-  expect(rowCount).toBe(6)
+  expect(rowCount).toBe(5)
+  await expect(rows.locator('.label')).toHaveText(['More options', 'Sleep timer', 'Subtitles', 'Playback speed', 'Quality'])
   for (let i = 0; i < rowCount; i++) {
     await expect(rows.nth(i).locator('svg').first()).toBeVisible()
   }
 
-  const checkboxes = menu.getByRole('menuitemcheckbox')
+  await menu.getByRole('menuitem', { name: 'More options' }).click()
+  const more = page.getByRole('menu', { name: 'More options' })
+  await expect(more.getByRole('menuitemcheckbox', { name: /^Annotations/ })).toHaveCount(0)
+  await expect(more.getByRole('menuitemcheckbox', { name: /^Timed comments/ })).toHaveCount(0)
+  await expect(more.getByRole('menuitemcheckbox', { name: /^Picture in picture/ })).toHaveCount(0)
+  const checkboxes = more.getByRole('menuitemcheckbox')
   const checkCount = await checkboxes.count()
-  expect(checkCount).toBe(2)
+  const hasInterpolation = await page.evaluate(async path => (await import(path) as typeof import('../../src/player/frame-gen')).frameGenSupported(), '/src/player/frame-gen.ts')
+  expect(checkCount).toBe(hasInterpolation ? 3 : 2)
   for (let i = 0; i < checkCount; i++) {
     const row = checkboxes.nth(i)
+    await expect(row.locator('svg').first()).toBeVisible()
     await expect(row.locator('.menu-switch')).toBeVisible()
     await expect(row.locator('.menu-switch-thumb')).toBeVisible()
     const detailWidth = await row.locator('.detail').evaluate(el => el.getBoundingClientRect().width)
     expect(detailWidth).toBeLessThanOrEqual(2)
   }
 
-  const ambientRow = menu.getByRole('menuitemcheckbox', { name: /^Ambient mode/ })
+  const ambientRow = more.getByRole('menuitemcheckbox', { name: /^Ambient mode/ })
   const onX = await ambientRow.locator('.menu-switch-thumb').evaluate(el => el.getBoundingClientRect().x)
   await ambientRow.click()
   await expect(ambientRow).toHaveAttribute('aria-checked', 'false')
@@ -59,9 +63,10 @@ test('renders icons, pill toggle switches, right chevrons, and dark glass surfac
     ambientRow.locator('.menu-switch-thumb').evaluate(el => el.getBoundingClientRect().x),
   ).toBeLessThan(onX)
 
+  await more.getByRole('button', { name: 'Back', exact: true }).click()
   const submenuRows = menu.getByRole('menuitem')
   const submenuCount = await submenuRows.count()
-  expect(submenuCount).toBe(4)
+  expect(submenuCount).toBe(5)
   for (let i = 0; i < submenuCount; i++) {
     await expect(submenuRows.nth(i).locator('svg.menu-chevron')).toBeVisible()
   }
@@ -73,7 +78,7 @@ test('renders icons, pill toggle switches, right chevrons, and dark glass surfac
     updateSettings({ sleepTimerEnabled: false })
   }, '/src/settings.ts')
   await expect(menu.getByRole('menuitem', { name: /^Sleep timer/ })).toHaveCount(0)
-  await expect(submenuRows).toHaveCount(3)
+  await expect(submenuRows).toHaveCount(4)
 
   // Customize shortcut sits at the top-right, hides via settings, and supports both new-tab and same-tab navigation.
   const customizeLink = menu.getByRole('link', { name: 'Customize', exact: true })

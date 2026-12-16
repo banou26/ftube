@@ -161,7 +161,8 @@ test('shows an off switch for frame generation in the player settings by default
   }).toPass({ timeout: 120_000 })
 
   await harness.getByRole('button', { name: 'Settings', exact: true }).click()
-  const menu = page.getByRole('menu', { name: 'Player settings' })
+  await page.getByRole('menuitem', { name: 'More options', exact: true }).click()
+  const menu = page.getByRole('menu', { name: 'More options' })
   const row = menu.getByRole('menuitemcheckbox', { name: /^Interpolate to 60 fps/ })
   await expect(row).toHaveAttribute('aria-checked', 'false')
   // right under Ambient mode, as in the default order

@@ -47,7 +47,7 @@ export const playerCustomization = (value?: unknown): PlayerCustomization => {
   const stored = record(value) ? value : {}
   return {
     playerBarLayout: coercePlayerBarLayout(stored.playerBarLayout),
-    playerMenuHidden: coercePlayerMenuHidden(stored.playerMenuHidden),
+    playerMenuHidden: coercePlayerMenuHidden(stored.playerMenuHidden, stored.playerMenuOrder),
     playerMenuOrder: coercePlayerMenuOrder(stored.playerMenuOrder),
     showPlayerCustomizeShortcut: typeof stored.showPlayerCustomizeShortcut === 'boolean' ? stored.showPlayerCustomizeShortcut : true,
     showMostReplayed: typeof stored.showMostReplayed === 'boolean' ? stored.showMostReplayed : true,

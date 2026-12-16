@@ -39,7 +39,8 @@ test('toggles Annotations off and on in Player settings, persisting across reloa
   await video(page).evaluate(element => (element as HTMLVideoElement).pause())
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  const annotations = page.getByRole('menu', { name: 'Player settings' }).getByRole('menuitemcheckbox', { name: /^Annotations/ })
+  await page.getByRole('menuitem', { name: 'More options', exact: true }).click()
+  const annotations = page.getByRole('menu', { name: 'More options' }).getByRole('menuitemcheckbox', { name: /^Annotations/ })
   await expect(annotations).toHaveAttribute('aria-checked', 'true')
   await expect(annotations).toHaveText('AnnotationsOn')
 
@@ -58,7 +59,8 @@ test('toggles Annotations off and on in Player settings, persisting across reloa
   await expect(hide).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  const reloadedToggle = page.getByRole('menu', { name: 'Player settings' }).getByRole('menuitemcheckbox', { name: /^Annotations/ })
+  await page.getByRole('menuitem', { name: 'More options', exact: true }).click()
+  const reloadedToggle = page.getByRole('menu', { name: 'More options' }).getByRole('menuitemcheckbox', { name: /^Annotations/ })
   await expect(reloadedToggle).toHaveAttribute('aria-checked', 'false')
   await expect(reloadedToggle).toHaveText('AnnotationsOff')
 

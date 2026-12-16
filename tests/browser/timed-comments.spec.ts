@@ -31,7 +31,8 @@ test('defaults off, toggles from regular settings menu (hidden on live), and wor
   await expect(player.locator('[data-overlay-source="timed-comments"]')).toHaveCount(0)
 
   await player.getByRole('button', { name: 'Settings', exact: true }).click()
-  const menu = player.getByRole('menu', { name: 'Player settings' })
+  await page.getByRole('menuitem', { name: 'More options', exact: true }).click()
+  const menu = player.getByRole('menu', { name: 'More options' })
   const toggle = menu.getByRole('menuitemcheckbox', { name: /Timed comments/ })
   await expect(toggle).toHaveCount(0)
 
@@ -75,7 +76,8 @@ test('defaults off, toggles from regular settings menu (hidden on live), and wor
   await page.evaluate(() => window.__timedCommentsHarness?.setScenario({ videoId: 'live-1', isLive: true }))
   await expect(player.locator('[data-overlay-source="timed-comments"]')).toHaveCount(0)
   await player.getByRole('button', { name: 'Settings', exact: true }).click()
-  await expect(player.getByRole('menu', { name: 'Player settings' }).getByRole('menuitemcheckbox', { name: /Timed comments/ })).toHaveCount(0)
+  await page.getByRole('menuitem', { name: 'More options', exact: true }).click()
+  await expect(player.getByRole('menu', { name: 'More options' }).getByRole('menuitemcheckbox', { name: /Timed comments/ })).toHaveCount(0)
 })
 
 test('clears and skips on seek, replays after rewind, clears on video switch and toggle off, and stays clickable in windowed and fullscreen playback', async ({ page }) => {
@@ -138,7 +140,8 @@ test('clears and skips on seek, replays after rewind, clears on video switch and
 
   // Toggling Timed comments off clears active items immediately
   await player.getByRole('button', { name: 'Settings', exact: true }).click()
-  await player.getByRole('menu', { name: 'Player settings' }).getByRole('menuitemcheckbox', { name: /Timed comments/ }).click()
+  await page.getByRole('menuitem', { name: 'More options', exact: true }).click()
+  await player.getByRole('menu', { name: 'More options' }).getByRole('menuitemcheckbox', { name: /Timed comments/ }).click()
   await expect(player.locator('[data-overlay-source="timed-comments"]')).toHaveCount(0)
   await expect(overlay.locator('[data-overlay-item]')).toHaveCount(0)
 })
@@ -183,7 +186,8 @@ test('exposes timed comment cues once to screen readers without moving focus and
 
   // Enable Timed comments from Settings, seek to 55s, and keep focus on Seek
   await player.getByRole('button', { name: 'Settings', exact: true }).click()
-  await player.getByRole('menu', { name: 'Player settings' }).getByRole('menuitemcheckbox', { name: /Timed comments/ }).click()
+  await page.getByRole('menuitem', { name: 'More options', exact: true }).click()
+  await player.getByRole('menu', { name: 'More options' }).getByRole('menuitemcheckbox', { name: /Timed comments/ }).click()
   await page.keyboard.press('Escape')
   await page.evaluate(() => window.__timedCommentsHarness?.seekTo(55))
 
@@ -225,7 +229,8 @@ test('exposes timed comment cues once to screen readers without moving focus and
 
   // Turning Timed comments off removes the announcer and stays silent past 2:00
   await player.getByRole('button', { name: 'Settings', exact: true }).click()
-  await player.getByRole('menu', { name: 'Player settings' }).getByRole('menuitemcheckbox', { name: /Timed comments/ }).click()
+  await page.getByRole('menuitem', { name: 'More options', exact: true }).click()
+  await player.getByRole('menu', { name: 'More options' }).getByRole('menuitemcheckbox', { name: /Timed comments/ }).click()
   await expect(announcer).toHaveCount(0)
   await page.evaluate(() => window.__timedCommentsHarness?.advanceTime(120.2))
   await expect(announcer).toHaveCount(0)
@@ -363,12 +368,22 @@ test('Space toggles Timed comments inside real /watch Player settings on desktop
       w.__pauseCalls = 0
     })
 
-    const settingsBtn = page.getByRole('button', { name: 'Settings', exact: true })
+    const settingsBtn = page.locator('[data-player-root]').getByRole('button', { name: 'Settings', exact: true })
     await expect(settingsBtn).toBeVisible({ timeout: 30_000 })
     await settingsBtn.click()
 
-    const menu = page.getByRole('menu', { name: 'Player settings' })
+    await page.getByRole('menuitem', { name: 'More options', exact: true }).click()
+    const menu = page.getByRole('menu', { name: 'More options' })
     await expect(menu).toBeVisible()
+    await menu.getByRole('button', { name: 'Back', exact: true }).press('Space')
+    const more = page.getByRole('menuitem', { name: 'More options', exact: true })
+    await expect(more).toBeFocused()
+    await more.press('Enter')
+    await expect(menu).toBeVisible()
+    expect(await page.evaluate(() => {
+      const state = window as unknown as { __playCalls: number, __pauseCalls: number }
+      return [state.__playCalls, state.__pauseCalls]
+    })).toEqual([0, 0])
     const toggle = menu.getByRole('menuitemcheckbox', { name: /Timed comments/ })
     await toggle.focus()
     await expect(toggle).toBeFocused()
@@ -435,7 +450,8 @@ test('hides triggering timestamp in Timed comments overlay bubble while keeping 
   const player = await mountHarness(page, { videoId: 'video-metrik', duration: 700, showCommentsPanel: true })
 
   await player.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('menu', { name: 'Player settings' }).getByRole('menuitemcheckbox', { name: /Timed comments/ }).click()
+  await page.getByRole('menuitem', { name: 'More options', exact: true }).click()
+  await page.getByRole('menu', { name: 'More options' }).getByRole('menuitemcheckbox', { name: /Timed comments/ }).click()
   await page.keyboard.press('Escape')
 
   const panel = page.locator('[data-timed-comments-panel]')
