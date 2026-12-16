@@ -11,6 +11,7 @@ import { Link } from 'wouter'
 
 // reuses save-menu.tsx's documents rather than a second gql() copy: two operations cannot share a name
 import { Check, Downloads, More, Playlists, Share as Share2, WatchLater } from './symbols'
+import { highlight as emphasize } from './highlight'
 import { gql } from '../generated'
 import { AddToPlaylistDocument, SavePlaylistsDocument } from '../generated/graphql'
 import { FTUBE_SHARE_ORIGIN } from '../origins'
@@ -872,6 +873,7 @@ const style = css`
 export const VideoCard = (
   {
     video,
+    highlight,
     variant,
     context,
     recommendable,
@@ -883,6 +885,7 @@ export const VideoCard = (
     descriptionLines = 2,
   }: {
     video: VideoCardData
+    highlight?: string
     variant?: 'channel' | 'shelf' | 'carousel'
     context?: WatchContext
     recommendable?: boolean
@@ -1029,7 +1032,7 @@ export const VideoCard = (
           : undefined}
         <div className='text'>
           <h3 className='title'>
-            <Link id={titleId} href={watchHref} state={state} data-kb-card-primary='true'>{deArrow.title}</Link>
+            <Link id={titleId} href={watchHref} state={state} data-kb-card-primary='true'>{emphasize(deArrow.title, highlight)}</Link>
           </h3>
           {/* youtube.com opens the video from a collaboration's names, and the choice of its channels from the avatars */}
           {hasSubline

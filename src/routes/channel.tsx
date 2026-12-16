@@ -1,9 +1,9 @@
-import type { TargetedFocusEvent, TargetedSubmitEvent } from 'preact'
+import type { TargetedKeyboardEvent, TargetedSubmitEvent } from 'preact'
 
 import type { ChannelTab, ChannelViewQuery, CommunityPostsQuery } from '../generated/graphql'
 
 import { css } from '@emotion/react'
-import { ChevronDown, Search, Users } from 'lucide-react'
+import { ChevronDown, Users } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 import { Link, useLocation, useSearch } from 'wouter'
@@ -32,6 +32,8 @@ import { CHANNEL_ABOUT_QUERY, ChannelAbout } from './channel-about'
 import { FeaturedChannels } from './channel-featured'
 import { ChannelHeader, ChannelHeaderSkeleton } from './channel-header'
 import { ChannelHome } from './channel-home'
+import { ChannelSearchResults } from './channel-search'
+import { Close, Search } from '../components/symbols'
 import { orderChannelPosts, POST_ORDERS, type PostOrder } from './channel-posts'
 import { visibleChannelShelves } from './channel-rows'
 import { ChannelStore } from './channel-store'
@@ -346,13 +348,24 @@ const style = css`
   .tabs {
     display: flex;
     align-items: center;
-    gap: 2.4rem;
+    gap: 1.2rem;
+    min-width: 0;
     min-height: 4.8rem;
     margin-top: 1.2rem;
-    overflow-x: auto;
-    scrollbar-width: none;
     box-shadow: inset 0 -1px var(--border-subtle);
   }
+
+  .section-links {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    min-width: 0;
+    overflow-x: auto;
+    gap: 2.4rem;
+    scrollbar-width: none;
+  }
+
+  .section-links a:focus-visible { outline-offset: -2px; }
 
   .tab-skeleton {
     flex: none;
@@ -363,7 +376,7 @@ const style = css`
     animation: channel-skeleton-pulse 1.6s ease-in-out infinite;
   }
 
-  .tabs::-webkit-scrollbar {
+  .section-links::-webkit-scrollbar {
     display: none;
   }
 
@@ -373,29 +386,44 @@ const style = css`
     font-size: 1.5rem;
   }
 
-  .tab-icon {
-    display: flex;
-    padding: 1rem 0;
+  .tab-icon, .tab-search button {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 4rem;
+    height: 4rem;
+    background: transparent;
+    border: none;
+    border-radius: 50%;
+    color: var(--text-primary);
+    cursor: pointer;
   }
 
+  .tab-icon:hover, .tab-search button:hover { background: var(--bg-hover); }
   .tab-search {
     flex: none;
     display: flex;
     align-items: center;
-    gap: 0.8rem;
+    width: min(30rem, 48%);
+    border-bottom: 2px solid var(--brand-red);
+    gap: 0.4rem;
     color: var(--text-secondary);
   }
 
   .tab-search input {
-    width: 22rem;
+    flex: 1;
+    min-width: 0;
     padding: 0.4rem 0;
     border: none;
-    border-bottom: 1px solid var(--text-primary);
     background: transparent;
     color: var(--text-primary);
-    font: inherit;
-    font-size: 1.4rem;
-    outline: none;
+    font-size: 1.6rem;
+  }
+
+  @media (max-width: 720px) {
+    .tabs:has(.tab-search) { flex-wrap: wrap; gap: 0; }
+    .tabs:has(.tab-search) .section-links { flex: 1 0 100%; }
+    .tab-search { width: 100%; padding-block: 0.4rem; }
   }
 
   /* Only rendered when the tab offers more than one ordering, so it never shows
@@ -642,7 +670,8 @@ export const ChannelPage = ({ id, base, tab }: { id: string, base: string, tab?:
   const [location, navigate] = useLocation()
   const sort = urlParams.get('sort') ?? undefined
   const filter = urlParams.get('filter') ?? undefined
-  const channelQuery = urlParams.get('query') ?? undefined
+  const isSearch = tab === 'SEARCH'
+  const channelQuery = isSearch ? urlParams.get('query')?.trim() || undefined : undefined
   // tab, sort, filter and in-channel query are part of the feed identity: switching any of them MUST restart paging
   const feedKey = `${id}|${tab ?? ''}|${sort ?? ''}|${filter ?? ''}|${channelQuery ?? ''}`
   const [loaded, setLoaded] = useState<{ id: string, pages: VideosPage[] }>({ id: feedKey, pages: [] })
@@ -707,13 +736,22 @@ export const ChannelPage = ({ id, base, tab }: { id: string, base: string, tab?:
   })
   const about = hasAbout && aboutOperation?.variables.id === id ? aboutData?.channelAbout ?? undefined : undefined
   const aboutPending = hasAbout && aboutData === undefined && !aboutError
-  const hasSearch = data?.channel.availableTabs.includes('SEARCH') === true
+  const available = data?.channel.availableTabs ?? []
+  const hasSearch = isSearch || available.some(name => ['VIDEOS', 'SEARCH', 'COMMUNITY', 'PLAYLISTS'].includes(name))
+  const currentSearch = isSearch && operation?.variables.id === id && operation.variables.tab === tab
+    && operation.variables.query === channelQuery
+  const searchButton = useRef<HTMLButtonElement>(null)
   const [searching, setSearching] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
   // focused before the first paint, so the keystroke after the click lands in the box
   useLayoutEffect(() => {
     if (searching) searchRef.current?.focus()
   }, [searching])
+  const closeSearch = () => {
+    setSearching(false)
+    if (isSearch) navigate(channelPath)
+    else requestAnimationFrame(() => searchButton.current?.focus())
+  }
   const onSearch = (event: TargetedSubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
     const value = searchRef.current?.value.trim()
@@ -797,7 +835,7 @@ export const ChannelPage = ({ id, base, tab }: { id: string, base: string, tab?:
   const localPostOrder = showPostControls && !hasSortControls
   const [chosenOrder, setChosenOrder] = useState<{ key: string, order: PostOrder }>()
   const postOrder = localPostOrder && chosenOrder?.key === feedKey ? chosenOrder.order : 'Latest'
-  const showToolbar = hasSortControls || (!data && fetching && !error && expectsSorts) || isVideoGridTab || showPostControls
+  const showToolbar = !isSearch && (hasSortControls || (!data && fetching && !error && expectsSorts) || isVideoGridTab || showPostControls)
   const visibleHome = data?.channel.home
     ? { ...data.channel.home, shelves: visibleChannelShelves(data.channel.home.shelves, hideShorts, feedSettings, { ignoreBlockedChannels: true }) }
     : undefined
@@ -873,45 +911,51 @@ export const ChannelPage = ({ id, base, tab }: { id: string, base: string, tab?:
       {!missing && !unavailable && (!error || Boolean(data))
         ? (
           <nav className='tabs' aria-label='Channel sections'>
-            {!data && fetching && !error
-              ? Array.from({ length: 6 }, (_, index) => <span key={index} className='tab-skeleton' aria-hidden='true' />)
-              : undefined}
-            {(data?.channel.availableTabs ?? []).filter(available => available !== 'SEARCH' && (!hideShorts || available !== 'SHORTS')).map(available => {
-              const active = available === data?.channel.tab
-              return (
-                <Link
-                  key={available}
-                  ref={active ? revealChannelTab : undefined}
-                  onKeyDown={focusChannelTab}
-                  href={`${channelPath}/${CHANNEL_TAB_PATHS[available]}`}
-                  className={active ? 'tab active' : 'tab'}
-                  aria-current={active ? 'page' : undefined}
-                >
-                  {TAB_LABELS[available]}
-                </Link>
-              )
-            })}
-            {hasSearch && (searching || channelQuery !== undefined)
+            <div className='section-links'>
+              {!data && fetching && !error
+                ? Array.from({ length: 6 }, (_, index) => <span key={index} className='tab-skeleton' aria-hidden='true' />)
+                : undefined}
+              {(data?.channel.availableTabs ?? []).filter(available => available !== 'SEARCH' && (!hideShorts || available !== 'SHORTS')).map(available => {
+                const active = !isSearch && available === data?.channel.tab
+                return (
+                  <Link
+                    key={available}
+                    ref={active ? revealChannelTab : undefined}
+                    onKeyDown={focusChannelTab}
+                    href={`${channelPath}/${CHANNEL_TAB_PATHS[available]}`}
+                    className={active ? 'tab active' : 'tab'}
+                    aria-current={active ? 'page' : undefined}
+                  >
+                    {TAB_LABELS[available]}
+                  </Link>
+                )
+              })}
+            </div>
+            {hasSearch && (searching || isSearch)
               ? (
                 <form className='tab-search' onSubmit={onSearch}>
-                  <Search size={20} strokeWidth={1.5} aria-hidden='true' />
+                  <button type='submit' aria-label='Search channel'><Search size={21} /></button>
                   <input
                     key={channelQuery}
                     ref={searchRef}
                     type='search'
-                    placeholder='Search'
+                    placeholder='Search this channel'
                     aria-label='Search this channel'
                     defaultValue={channelQuery}
-                    onBlur={(event: TargetedFocusEvent<HTMLInputElement>) => {
-                      if (!event.currentTarget.value) setSearching(false)
+                    onKeyDown={(event: TargetedKeyboardEvent<HTMLInputElement>) => {
+                      if (event.key !== 'Escape') return
+                      event.preventDefault()
+                      event.stopPropagation()
+                      closeSearch()
                     }}
                   />
+                  <button type='button' aria-label='Close channel search' onClick={closeSearch}><Close size={20} /></button>
                 </form>
               )
               : hasSearch
                 ? (
-                  <button type='button' className='tab tab-icon' aria-label='Search' onClick={() => setSearching(true)}>
-                    <Search size={20} strokeWidth={1.5} />
+                  <button ref={searchButton} type='button' className='tab-icon' aria-label='Search' title='Search this channel' onClick={() => setSearching(true)}>
+                    <Search size={22} />
                   </button>
                 )
                 : undefined}
@@ -1018,7 +1062,26 @@ export const ChannelPage = ({ id, base, tab }: { id: string, base: string, tab?:
           </div>
         )
         : undefined}
-      {displayTab === 'COMMUNITY'
+      {isSearch
+        ? !channelQuery
+          ? <p className='status'>Enter a search term.</p>
+          : currentSearch && channel
+            ? <ChannelSearchResults
+                key={feedKey}
+                channel={channel}
+                query={channelQuery}
+                available={available}
+                native={activeTab === 'SEARCH' ? items : []}
+                playlists={activeTab === 'SEARCH' ? playlists : []}
+                main={{
+                  label: 'results',
+                  fetching,
+                  more: cursor && !error && !fetching ? onMore : undefined,
+                  retry: error && pages.length ? () => reexecute({ requestPolicy: 'network-only' }) : undefined,
+                }}
+              />
+            : fetching ? <p className='status'>Searching this channel…</p> : undefined
+        : displayTab === 'COMMUNITY'
         ? (
           <div className='videos'>
             <div className={`posts ${feedSettings.layouts.posts}`}>

@@ -4,6 +4,7 @@ import type preact from 'preact'
 import { css } from '@emotion/react'
 import { Link } from 'wouter'
 
+import { highlight as emphasize } from './highlight'
 import { seekTo } from '../player/seek'
 import { watchHrefFor } from './video-card'
 
@@ -74,8 +75,9 @@ export const browseHrefFor = (browseId: string, text: string): string | undefine
  * link and timestamp handling below. Returning undefined defers to the default.
  */
 export const RichText = <Run extends RichTextRun>(
-  { runs, videoId, className, renderRun }: {
+  { runs, videoId, className, renderRun, highlight }: {
     runs: readonly Run[]
+    highlight?: string
     videoId?: string
     className?: string
     renderRun?: (run: Run, key: string) => preact.ComponentChildren | undefined
@@ -103,6 +105,7 @@ export const RichText = <Run extends RichTextRun>(
         )
       }
 
+      const text = emphasize(run.text, highlight)
       if (run.videoId) {
         const seconds = run.startSeconds ?? undefined
         const sameVideo = videoId !== undefined && run.videoId === videoId
@@ -116,27 +119,27 @@ export const RichText = <Run extends RichTextRun>(
                 seekTo(run.videoId!, seconds)
               }}
             >
-              {run.text}
+              {text}
             </button>
           )
         }
         return (
-          <Link key={key} href={watchHrefFor(run.videoId)}>{run.text}</Link>
+          <Link key={key} href={watchHrefFor(run.videoId)}>{text}</Link>
         )
       }
 
       if (run.browseId) {
         const href = browseHrefFor(run.browseId, run.text)
-        return href ? <Link key={key} href={href}>{run.text}</Link> : <span key={key}>{run.text}</span>
+        return href ? <Link key={key} href={href}>{text}</Link> : <span key={key}>{text}</span>
       }
 
       if (run.url) {
         return (
-          <a key={key} href={run.url} target='_blank' rel='noreferrer noopener'>{run.text}</a>
+          <a key={key} href={run.url} target='_blank' rel='noreferrer noopener'>{text}</a>
         )
       }
 
-      return <span key={key}>{run.text}</span>
+      return <span key={key}>{text}</span>
     })}
   </span>
 )

@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useMutation } from 'urql'
 import { Link } from 'wouter'
 
+import { highlight as emphasize } from './highlight'
 import { gql } from '../generated'
 import { Check, ChevronLeft, ChevronRight, Close, Comments as MessageSquareText, Dislike, Like, More, Share as Forward } from './symbols'
 import { FTUBE_SHARE_ORIGIN } from '../origins'
@@ -716,8 +717,9 @@ const PostImageLightbox = (
  * tests without an urql Provider keep rendering cleanly.
  */
 export const PostCard = (
-  { post, variant = 'default', readMore = true, showCommentLink = readMore, showShare = false, interactive = readMore }: {
+  { post, highlight, variant = 'default', readMore = true, showCommentLink = readMore, showShare = false, interactive = readMore }: {
     post: PostCardData
+    highlight?: string
     variant?: 'default' | 'shelf'
     readMore?: boolean
     showCommentLink?: boolean
@@ -772,8 +774,8 @@ export const PostCard = (
   }
 
   const body = post.runs && post.runs.length > 0
-    ? <RichText runs={post.runs} />
-    : post.text
+    ? <RichText runs={post.runs} highlight={highlight} />
+    : emphasize(post.text, highlight)
   const hasCommentLink = Boolean(post.commentCountText) || showCommentLink
   const isShelf = variant === 'shelf'
   const shareButton = isShelf || showShare
@@ -965,7 +967,7 @@ export const PostCard = (
                           {pct !== undefined ? <span className='poll-bar' style={{ width: `${pct}%` }} aria-hidden='true' /> : undefined}
                           <span className='poll-label'>
                             {choice.image ? <img className='poll-choice-img' src={choice.image} alt='' loading='lazy' /> : undefined}
-                            <span>{choice.text}</span>
+                            <span>{emphasize(choice.text, highlight)}</span>
                           </span>
                           {choice.votePercentage ? <span className='poll-pct'>{choice.votePercentage}</span> : undefined}
                         </div>

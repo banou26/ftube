@@ -53,8 +53,21 @@ export const resolvers = {
       context.source.searchSuggestions(query, previousQuery ?? undefined),
     video: (_, { id }, context) => context.source.video(id).then((video) => video ?? null),
     videoDescription: (_, { id }, context) => context.source.videoDescription(id).then((text) => text ?? null),
-    channel: (_, { id, tab, sort, query, cursor, filter }, context) =>
-      context.source.channel(id, tab ?? undefined, sort ?? undefined, query ?? undefined, cursor ?? undefined, filter ?? undefined),
+    channel: async (_, { id, tab, sort, query, cursor, filter }, context) => {
+      const page = await context.source.channel(id, tab ?? undefined, sort ?? undefined, query ?? undefined, cursor ?? undefined, filter ?? undefined)
+      if (tab !== 'SEARCH' && !query) return page
+      // Channel grids omit owner fields in GraphQL, so enforce the scope before those fields disappear.
+      const owner = page.channel.id
+      return {
+        ...page,
+        videos: {
+          ...page.videos,
+          items: page.videos.items.filter(video => !video.channel?.id || video.channel.id === owner
+            || video.collaborators?.some(creator => creator.id === owner)),
+          playlists: page.videos.playlists.filter(list => !list.channel?.id || list.channel.id === owner),
+        },
+      }
+    },
     channelLiveVideo: (_, { channelId }, context) =>
       context.source.channelLiveVideo(channelId).then((id) => id ?? null),
     channelAbout: (_, { id }, context) => context.source.channelAbout(id).then((about) => about ?? null),

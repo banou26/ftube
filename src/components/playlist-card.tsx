@@ -3,6 +3,7 @@ import type { PlaylistIcon } from './playlist'
 import { css } from '@emotion/react'
 import { Link } from 'wouter'
 
+import { highlight as emphasize } from './highlight'
 import { playlistHrefFor, restrictedPrivacyIcon } from './playlist'
 import { Play, Playlists } from './symbols'
 import { Thumbnail } from './thumbnail'
@@ -167,8 +168,9 @@ export const playlistCardStyle = css`
 `
 
 export const PlaylistCard = (
-  { id, title, thumbnail, videoCountText, updatedText, privacy, channelName, fallbackIcon: FallbackIcon }: {
+  { id, title, highlight, thumbnail, videoCountText, updatedText, privacy, channelName, fallbackIcon: FallbackIcon }: {
     id: string
+    highlight?: string
     title: string
     thumbnail?: string | null
     videoCountText?: string | null
@@ -211,7 +213,7 @@ export const PlaylistCard = (
               : undefined}
           </div>
         </div>
-        <h3 className='card-title'>{title}</h3>
+        <h3 className='card-title'>{emphasize(title, highlight)}</h3>
         <div className='card-meta'>
           {Privacy ? <Privacy size={14} strokeWidth={1.5} /> : undefined}
           <span>{meta.length > 0 ? meta.join(' • ') : 'View full playlist'}</span>
