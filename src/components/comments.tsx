@@ -1,11 +1,11 @@
-import type { TargetedEvent } from 'preact'
+import type { ComponentChildren, TargetedEvent } from 'preact'
 
 import type { CommentCoreFragment, CommentRepliesQuery, CommentSort, CommentsQuery } from '../generated/graphql'
 
 import type { RydComment, RydCommentSort } from '../ryd-comments'
 
 import { css } from '@emotion/react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useClient, useMutation, useQuery } from 'urql'
 
 import {
@@ -15,8 +15,9 @@ import {
   translateCommentCached,
 } from '../comments/translate'
 import { reactionCount } from '../comments/reaction-count'
+import { firstCreatorReply, replyLabel } from '../comments/reply-branch'
 import { gql } from '../generated'
-import { Close, CreatorHeart as Heart, Dislike, ExpandLess, ExpandMore, Like, Pin, Reply, Sort } from './symbols'
+import { Close, Comments as RepliesIcon, CreatorHeart as Heart, Dislike, ExpandLess, ExpandMore, Like, Pin, Reply, Sort } from './symbols'
 import { fetchRydComments, fetchRydReplies } from '../ryd-comments'
 import { useSession } from '../session'
 import { getSettings, subscribeSettings, useSetting } from '../settings'
@@ -375,7 +376,38 @@ const style = css`
     background: var(--bg-hover);
   }
 
-  @container comment (max-width: 22rem) {
+  .reply-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    min-width: 0;
+  }
+
+  .actions .branch-count {
+    gap: 0.3rem;
+    height: 3.2rem;
+    margin: 0;
+    padding: 0 0.6rem;
+    border-radius: 1.6rem;
+    background: var(--bg-chip);
+    color: var(--text-primary);
+    font-size: 1.2rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .actions .branch-count > svg:first-of-type {
+    color: var(--brand-red);
+  }
+
+  .actions .branch-count:is(:hover, :focus-visible) {
+    background: var(--bg-chip-hover);
+  }
+
+  .has-replies:not(:has(> .body > .replies-block.expanded)) > .body > .comment-lead:has(.branch-count)::before {
+    bottom: 1.6rem;
+  }
+
+  @container comment (max-width: 30rem) {
     .reply {
       justify-content: center;
       width: 3.2rem;
@@ -384,6 +416,14 @@ const style = css`
 
     .reply .label {
       display: none;
+    }
+  }
+
+  @container comment (max-width: 24rem) {
+    .actions .reply-controls { display: contents; }
+    .actions .branch-count {
+      margin-top: 0.2rem;
+      max-width: 100%;
     }
   }
 
@@ -687,6 +727,27 @@ const style = css`
     outline-offset: -2px;
   }
 
+  .collapse-mark {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    display: grid;
+    justify-content: center;
+    width: 2.2rem;
+    border-radius: 50%;
+    background: var(--bg-chip);
+    color: var(--text-secondary);
+  }
+
+  .collapse-mark svg + svg {
+    margin-top: -1rem;
+  }
+
+  .thread-line:is(:hover, :focus-visible) .collapse-mark {
+    color: var(--text-primary);
+    background: var(--bg-chip-hover);
+  }
+
   .reply-row {
     position: relative;
     display: flex;
@@ -922,7 +983,7 @@ const style = css`
     padding: 0 1rem;
   }
 
-  &.compact .replies {
+  &.compact .replies:not(.branch-count) {
     height: 3.2rem;
     margin-left: -1rem;
     padding: 0 1rem;
@@ -934,13 +995,13 @@ const style = css`
     gap: 1rem;
   }
 
-  &.compact .reply-list.flat {
+  &.compact :is(.reply-list, .creator-preview).flat {
     margin-left: -3.4rem;
     padding-left: 0;
   }
 
-  &.compact .reply-list.flat > .reply-rows > .reply-row::before,
-  &.compact .reply-list.flat > .reply-rows > .reply-row::after,
+  &.compact :is(.reply-list, .creator-preview).flat > .reply-rows > .reply-row::before,
+  &.compact :is(.reply-list, .creator-preview).flat > .reply-rows > .reply-row::after,
   &.compact .reply-list.flat > .reply-rows > .reply-more::before {
     display: none;
   }
@@ -1344,7 +1405,9 @@ const TranslatableCommentBody = ({
  * comment's `actionsToken`, the per-comment endpoints its read carried, and are
  * disabled on a comment whose read carried none.
  */
-const CommentActions = ({ comment, customEmojis = [] }: { comment: CommentNode, customEmojis?: readonly CustomEmoji[] }) => {
+const CommentActions = ({ comment, customEmojis = [], children }: {
+  comment: CommentNode, customEmojis?: readonly CustomEmoji[], children?: ComponentChildren
+}) => {
   const { ready, signedIn, avatar, name, handle } = useSession()
   const dislikeCount = useSetting('showDislikes') ? reactionCount(comment.dislikeCount) : undefined
   const [, rateComment] = useMutation(RATE_COMMENT)
@@ -1419,10 +1482,13 @@ const CommentActions = ({ comment, customEmojis = [] }: { comment: CommentNode, 
         </button>
         {dislikeCount !== undefined ? <span className='dislike-count'>{formatCompact(dislikeCount)}</span> : undefined}
         {comment.isHearted ? <CreatorHeart avatar={comment.heartAvatar} tooltip={comment.heartTooltip} /> : undefined}
-        <button type='button' className='reply' aria-label='Reply' title='Reply' disabled={!token && signedIn} onClick={reply}>
-          <Reply size={20} />
-          <span className='label'>Reply</span>
-        </button>
+        <span className='reply-controls'>
+          <button type='button' className='reply' aria-label='Reply' title='Reply' disabled={!token && signedIn} onClick={reply}>
+            <Reply size={20} />
+            <span className='label'>Reply</span>
+          </button>
+          {children}
+        </span>
       </div>
       {replying
         ? (
@@ -1494,7 +1560,7 @@ const AuthorAvatarButton = (
   : <span className='avatar fallback'>?</span>
 
 const ReplyRow = (
-  { reply, videoId, customEmojis, activeProfileKey, onOpenProfile, depth, compact, translation }: {
+  { reply, videoId, customEmojis, activeProfileKey, onOpenProfile, depth, compact, translation, preview = false }: {
     reply: CommentNode
     videoId?: string
     customEmojis?: readonly CustomEmoji[]
@@ -1503,13 +1569,14 @@ const ReplyRow = (
     depth: number
     compact: boolean
     translation: CommentTranslationConfig
+    preview?: boolean
   },
 ) => {
   const replyAuthor = reply.author
   const inlineReplies = reply.replies ?? []
   const hasNestedReplies = inlineReplies.length > 0 || Boolean(reply.repliesCursor)
   return (
-    <div className={hasNestedReplies ? 'reply-row has-replies' : 'reply-row'}>
+    <div className={hasNestedReplies ? 'reply-row has-replies' : 'reply-row'} data-creator-reply-preview={preview ? reply.id : undefined}>
       <AuthorAvatarButton
         profileKey={reply.id}
         author={replyAuthor}
@@ -1517,7 +1584,18 @@ const ReplyRow = (
         onOpenProfile={onOpenProfile}
       />
       <div className='body'>
-        <div className='comment-lead'>
+        <CommentBranch
+          comment={reply}
+          defaultOpen={!preview && inlineReplies.length > 0}
+          allowPreview={!preview}
+          videoId={videoId}
+          customEmojis={customEmojis}
+          activeProfileKey={activeProfileKey}
+          onOpenProfile={onOpenProfile}
+          depth={depth + 1}
+          compact={compact}
+          translation={translation}
+        >
           <div className='byline'>
             {replyAuthor
               ? (
@@ -1529,62 +1607,64 @@ const ReplyRow = (
               : undefined}
             {reply.publishedText ? <span className='age'>{reply.publishedText}</span> : undefined}
           </div>
-          <TranslatableCommentBody runs={reply.runs} text={reply.text} videoId={videoId} translation={translation} />
-          <CommentActions comment={reply} customEmojis={customEmojis} />
-        </div>
-        {hasNestedReplies
-          ? (
-            <ReplyThread
-              initialReplies={inlineReplies}
-              cursor={reply.repliesCursor}
-              count={reply.replyCount}
-              defaultOpen={inlineReplies.length > 0}
-              videoId={videoId}
-              customEmojis={customEmojis}
-              activeProfileKey={activeProfileKey}
-              onOpenProfile={onOpenProfile}
-              depth={depth + 1}
-              compact={compact}
-              translation={translation}
-            />
-          )
-          : undefined}
+          <TranslatableCommentBody
+            runs={reply.runs}
+            text={reply.text}
+            videoId={videoId}
+            translation={preview ? { ...translation, autoTranslate: false } : translation}
+          />
+        </CommentBranch>
       </div>
     </div>
   )
 }
 
-/**
- * One reply branch (lazy cursor-backed, inline pre-populated, or both),
- * collapsible along its vertical thread rail.
- */
+type CommentBranchProps = {
+  comment: CommentNode
+  children: ComponentChildren
+  defaultOpen: boolean
+  allowPreview?: boolean
+  videoId?: string
+  customEmojis?: readonly CustomEmoji[]
+  activeProfileKey: string | null
+  onOpenProfile: (key: string, author: CommentProfileAuthor, anchor: HTMLElement) => void
+  depth?: number
+  compact: boolean
+  translation: CommentTranslationConfig
+}
+
+const CommentBranch = (props: CommentBranchProps) => {
+  const { comment, children, customEmojis, videoId, defaultOpen } = props
+  if (comment.replies?.length || comment.repliesCursor) {
+    return <ReplyThread key={JSON.stringify([videoId, comment.id, comment.repliesCursor, defaultOpen])} {...props} />
+  }
+  return (
+    <div className='comment-lead'>
+      {children}
+      <CommentActions comment={comment} customEmojis={customEmojis}>
+        {comment.replyCount && comment.replyCount > 0 ? <span className='age'>{replyLabel(comment.replyCount)}</span> : undefined}
+      </CommentActions>
+    </div>
+  )
+}
+
 const ReplyThread = (
-  { initialReplies, cursor, count, defaultOpen = false, videoId, customEmojis, activeProfileKey, onOpenProfile, depth = 1, compact = false, translation }: {
-    initialReplies?: readonly CommentNode[]
-    cursor?: string | null
-    count?: number | null
-    defaultOpen?: boolean
-    videoId?: string
-    customEmojis?: readonly CustomEmoji[]
-    activeProfileKey: string | null
-    onOpenProfile: (key: string, author: CommentProfileAuthor, anchor: HTMLElement) => void
-    depth?: number
-    compact?: boolean
-    translation: CommentTranslationConfig
-  },
+  { comment, children, defaultOpen, allowPreview = true, videoId, customEmojis, activeProfileKey, onOpenProfile, depth = 1, compact, translation }: CommentBranchProps,
 ) => {
+  const { replies: initialReplies, repliesCursor: cursor, replyCount: count } = comment
+  const branchId = useId()
   const hasInitial = Boolean(initialReplies && initialReplies.length > 0)
   const [open, setOpen] = useState(defaultOpen)
   const [fetchingMore, setFetchingMore] = useState(!hasInitial)
   const [loaded, setLoaded] = useState<RepliesPage[]>([])
   const toggleRef = useRef<HTMLButtonElement>(null)
   const activeCursor = loaded[loaded.length - 1]?.cursor ?? cursor
-  const [{ data, error, fetching }, reexecute] = useQuery({
+  const [{ data, error, fetching, operation }, reexecute] = useQuery({
     query: REPLIES_QUERY,
     variables: { cursor: activeCursor ?? '' },
     pause: !open || !fetchingMore || !activeCursor,
   })
-  const page = data?.commentReplies
+  const page = operation?.variables.cursor === activeCursor ? data?.commentReplies : undefined
   const seeded: RepliesPage[] = hasInitial
     ? [{ items: initialReplies as RepliesPage['items'], cursor: null }]
     : []
@@ -1592,17 +1672,15 @@ const ReplyThread = (
     pages: [...seeded, ...loaded, ...(page ? [page] : [])],
     key: reply => reply.id,
   })
-  const positiveCount = typeof count === 'number' && count > 0 ? count : undefined
-  const resolvedCount = positiveCount ?? (items.length > 0 ? items.length : undefined)
-  const label = resolvedCount === undefined
-    ? 'Replies'
-    : resolvedCount === 1
-      ? '1 reply'
-      : `${resolvedCount} replies`
+  const total = Math.max(count ?? 0, items.length)
+  const label = replyLabel(total)
+  const preview = !open && allowPreview ? firstCreatorReply(items) : undefined
+  const visibleItems = open ? items : preview ? [preview] : []
   // Cap visual indentation at depth 2 in narrow Shorts panels so deeper nested replies keep full width.
   const flat = Boolean(compact && depth >= 3)
-  const hideToggle = open && items.length > 0 && !flat
-  const showMore = !fetching && !error && (hasInitial && !fetchingMore ? Boolean(cursor) : Boolean(next))
+  const showMore = open && !fetching && !error && (hasInitial && !fetchingMore
+    ? Boolean(cursor)
+    : Boolean(next && next !== cursor && !loaded.some(entry => entry.cursor === next)))
   const focusToggleRef = useRef(false)
   useLayoutEffect(() => {
     if (!open && focusToggleRef.current) {
@@ -1625,78 +1703,94 @@ const ReplyThread = (
   }
 
   return (
-    <div className={hideToggle ? 'replies-block expanded' : 'replies-block'}>
-      {!hideToggle
-        ? (
+    <>
+      <div className='comment-lead'>
+        {children}
+        <CommentActions comment={comment} customEmojis={customEmojis}>
           <button
             ref={toggleRef}
             type='button'
-            className='replies'
+            className='replies branch-count'
+            title={label}
+            aria-label={label}
+            aria-controls={branchId}
             aria-expanded={open}
             onClick={() => setOpen(value => !value)}
+            onKeyDown={(event: KeyboardEvent) => { if (event.key === ' ') event.stopPropagation() }}
           >
-            {label}
-            {open ? <ExpandLess size={20} /> : <ExpandMore size={20} />}
+            <RepliesIcon size={16} />
+            {total ? formatCompact(total) : label}
+            {open ? <ExpandLess size={16} /> : <ExpandMore size={16} />}
           </button>
-        )
-        : undefined}
-      {open
-        ? (
-          <div className={flat ? 'reply-list flat' : 'reply-list'} data-depth={depth}>
-            {items.length > 0
-              ? (
-                <div className='reply-rows'>
-                  {!flat
-                    ? (
-                      <button
-                        type='button'
-                        className='thread-line'
-                        aria-label='Collapse replies'
-                        title='Collapse replies'
-                        onClick={collapse}
-                      />
-                    )
-                    : undefined}
-                  {items.map(reply => (
-                    <ReplyRow
-                      key={reply.id}
-                      reply={reply}
-                      videoId={videoId}
-                      customEmojis={customEmojis}
-                      activeProfileKey={activeProfileKey}
-                      onOpenProfile={onOpenProfile}
-                      depth={depth}
-                      compact={compact}
-                      translation={translation}
-                    />
-                  ))}
-                  {showMore
-                    ? (
-                      <div className='reply-more'>
-                        <button type='button' className='replies' onClick={onShowMore}>
-                          Show more replies
-                          <ExpandMore size={18} />
+        </CommentActions>
+      </div>
+      <div id={branchId} className={visibleItems.length > 0 && !flat ? 'replies-block expanded' : 'replies-block'} hidden={!open && !preview}>
+        {open || preview
+          ? (
+            <div className={`${preview ? 'creator-preview' : 'reply-list'}${flat ? ' flat' : ''}`} data-depth={depth}>
+              {visibleItems.length > 0
+                ? (
+                  <div className='reply-rows'>
+                    {open && !flat
+                      ? (
+                        <button
+                          type='button'
+                          className='thread-line'
+                          aria-label='Collapse replies'
+                          aria-controls={branchId}
+                          title='Collapse replies'
+                          onClick={collapse}
+                          onKeyDown={(event: KeyboardEvent) => { if (event.key === ' ') event.stopPropagation() }}
+                        >
+                          <span className='collapse-mark'><ExpandLess size={16} /><ExpandLess size={16} /></span>
                         </button>
-                      </div>
-                    )
-                    : undefined}
-                </div>
-              )
-              : undefined}
-            {fetching ? <div className='age'>Loading replies…</div> : undefined}
-            {error && !fetching ? <DataFailure error={error} reexecute={reexecute} /> : undefined}
-            {items.length === 0 && showMore
-              ? (
-                <button type='button' className='replies' onClick={onShowMore}>
-                  Show more replies
-                  <ExpandMore size={18} />
-                </button>
-              )
-              : undefined}
-          </div>
-        )
-        : undefined}
-    </div>
+                      )
+                      : undefined}
+                    {visibleItems.map(reply => (
+                      <ReplyRow
+                        key={reply.id}
+                        reply={reply}
+                        preview={Boolean(preview)}
+                        videoId={videoId}
+                        customEmojis={customEmojis}
+                        activeProfileKey={activeProfileKey}
+                        onOpenProfile={onOpenProfile}
+                        depth={depth}
+                        compact={compact}
+                        translation={translation}
+                      />
+                    ))}
+                    {showMore
+                      ? (
+                        <div className='reply-more'>
+                          <button type='button' className='replies' onClick={onShowMore}>
+                            Show more replies
+                            <ExpandMore size={18} />
+                          </button>
+                        </div>
+                      )
+                      : undefined}
+                  </div>
+                )
+                : undefined}
+              {open && fetching ? <div className='age'>Loading replies…</div> : undefined}
+              {open && error && !fetching ? <DataFailure error={error} reexecute={reexecute} /> : undefined}
+              {open && page && !fetching && !error && !showMore && !items.length
+                ? <span className='age' role='status'>No replies available</span>
+                : undefined}
+              {items.length === 0 && showMore
+                ? (
+                  <button type='button' className='replies' onClick={onShowMore}>
+                    Show more replies
+                    <ExpandMore size={18} />
+                  </button>
+                )
+                : undefined}
+            </div>
+          )
+          : undefined}
+      </div>
+    </>
   )
 }
 
@@ -2015,7 +2109,16 @@ export const Comments = ({ videoId, post, commentCountText, extraCustomEmojis, v
               onOpenProfile={toggleProfile}
             />
             <div className='body'>
-              <div className='comment-lead'>
+              <CommentBranch
+                comment={comment}
+                defaultOpen={false}
+                videoId={videoId}
+                customEmojis={customEmojis}
+                activeProfileKey={activeProfile?.key ?? null}
+                onOpenProfile={toggleProfile}
+                compact={compact}
+                translation={translation}
+              >
                 {comment.isPinned
                   ? (
                     <div className='pinned' data-pinned-comment='true'>
@@ -2036,27 +2139,7 @@ export const Comments = ({ videoId, post, commentCountText, extraCustomEmojis, v
                   {comment.publishedText ? <span className='age'>{comment.publishedText}</span> : undefined}
                 </div>
                 <TranslatableCommentBody runs={comment.runs} text={comment.text} videoId={videoId} translation={translation} />
-                <CommentActions comment={comment} customEmojis={customEmojis} />
-              </div>
-              {inlineReplies.length > 0 || comment.repliesCursor
-                ? (
-                  <ReplyThread
-                    initialReplies={inlineReplies}
-                    cursor={comment.repliesCursor}
-                    count={comment.replyCount}
-                    defaultOpen={false}
-                    videoId={videoId}
-                    customEmojis={customEmojis}
-                    activeProfileKey={activeProfile?.key ?? null}
-                    onOpenProfile={toggleProfile}
-                    depth={1}
-                    compact={compact}
-                    translation={translation}
-                  />
-                )
-                : comment.replyCount
-                  ? <div className='replies-block'><div className='replies'>{comment.replyCount === 1 ? '1 reply' : `${comment.replyCount} replies`}</div></div>
-                  : undefined}
+              </CommentBranch>
             </div>
           </div>
         )

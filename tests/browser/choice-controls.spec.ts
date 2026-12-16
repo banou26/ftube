@@ -65,10 +65,13 @@ test('comment actions align on one row with short and large counts and keep acce
   await expect(row.getByRole('button', { name: 'Reply', exact: true })).toBeVisible()
   for (const width of [320, 390, 1366]) {
     await page.setViewportSize({ width, height: 720 })
+    const replies = row.getByRole('button', { name: '2 replies' })
+    await expect(replies).toBeVisible()
+    await expect(replies).toHaveAttribute('aria-expanded', 'false')
     for (const count of ['0', '999.9M']) {
       const metrics = await row.evaluate((el, text) => {
         el.querySelector('.like-count')!.textContent = text
-        const actions = [...el.querySelectorAll<HTMLElement>('button, .creator-heart')]
+        const actions = [...el.querySelectorAll<HTMLElement>('button:not(.branch-count), .creator-heart')]
         const boxes = actions.map(item => item.getBoundingClientRect())
         const centers = boxes.map(box => box.y + box.height / 2)
         return {
@@ -76,6 +79,7 @@ test('comment actions align on one row with short and large counts and keep acce
           sizes: actions.filter(item => item.tagName === 'BUTTON').map(button => button.querySelector('svg')?.getBoundingClientRect().width),
           drift: Math.max(...centers) - Math.min(...centers),
           overflow: el.scrollWidth - el.clientWidth,
+          branchGap: el.querySelector('.branch-count')!.getBoundingClientRect().top - boxes.at(-1)!.top,
           dimensions: [el.clientWidth, ...Array.from(el.children, item => [item.className, item.clientWidth, item.getBoundingClientRect().top])],
         }
       }, count)
@@ -83,6 +87,7 @@ test('comment actions align on one row with short and large counts and keep acce
       expect(metrics.sizes).toEqual([20, 20, 20])
       expect(metrics.drift, `${width}px, ${count} ${JSON.stringify(metrics.dimensions)}`).toBeLessThanOrEqual(1)
       expect(metrics.overflow).toBeLessThanOrEqual(1)
+      if (width >= 390) expect(Math.abs(metrics.branchGap)).toBeLessThanOrEqual(1)
     }
   }
 })

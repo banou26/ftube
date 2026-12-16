@@ -309,8 +309,9 @@ test('renders nested comment replies with curved connectors, per-reply actions, 
   await lvl2ThreadLine.click()
   await expect(lvl2Row).toHaveCount(0)
   await expect(lvl1Row).toBeVisible()
-  const lvl2Reopen = lvl1Row.locator(':scope > .body > .replies-block > button.replies')
+  const lvl2Reopen = lvl1Row.locator(':scope > .body > .comment-lead .actions button.branch-count')
   await expect(lvl2Reopen).toHaveAttribute('aria-expanded', 'false')
+  await expect(lvl2Reopen).toBeFocused()
   await lvl2Reopen.click()
   await expect(lvl2Row).toBeVisible()
 })
@@ -449,6 +450,8 @@ test('aligns multi-level thread trunks with parent avatars, hides open toggle, a
 
   await expect(firstComment.locator(':scope > .body > .replies-block > button.replies')).toHaveCount(0)
   await expect(lvl2Row.locator(':scope > .body > .replies-block > button.replies')).toHaveCount(0)
+  await expect(firstComment.locator(':scope > .body > .comment-lead .branch-count')).toHaveAttribute('aria-expanded', 'true')
+  await expect(lvl2Row.locator(':scope > .body > .comment-lead .branch-count')).toHaveAttribute('aria-expanded', 'true')
 
   const geometry = await firstComment.evaluate((topEl) => {
     const strokeX = (el: Element, pseudo: '::before' | '::after') => {
