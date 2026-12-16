@@ -34,7 +34,7 @@ test('offers youtube.com\'s share targets, each opening its share address with t
   await expect(dialog.getByRole('button', { name: 'Embed', exact: true })).toBeInViewport({ ratio: 1 })
 
   const link = dialog.getByRole('textbox', { name: 'Share link' })
-  await expect(link).toHaveValue(new RegExp(`/watch\\?v=${VIDEO_ID}$`))
+  await expect(link).toHaveValue(`https://youtube.fkn.app/watch?v=${VIDEO_ID}`)
   const opened = page.waitForEvent('popup')
   await dialog.getByRole('link', { name: 'WhatsApp', exact: true }).click()
   const whatsApp = await opened
@@ -54,9 +54,15 @@ test('offers youtube.com\'s share targets, each opening its share address with t
   await expect(x).toHaveURL(`https://twitter.com/intent/tweet?url=${encodeURIComponent(await link.inputValue())}&text=${encodeURIComponent(title)}`)
   await x.close()
 
+  const sharedAt = await link.inputValue()
   await dialog.getByRole('button', { name: 'Embed', exact: true }).click()
   const embed = page.getByRole('dialog', { name: 'Embed Video' })
-  await expect(embed.getByRole('textbox', { name: 'Embed code' })).toHaveValue(new RegExp(`src="https://www\\.youtube\\.com/embed/${VIDEO_ID}\\?start=\\d+"`))
+  // Public shares use youtube.fkn.app. The iframe belongs to the app serving this page.
+  const markup = await embed.getByRole('textbox', { name: 'Embed code' }).inputValue()
+  const src = markup.match(/src="([^"]+)"/)?.[1]
+  const start = new URL(sharedAt).searchParams.get('t')
+  expect(start).toMatch(/^\d+$/)
+  expect(src).toBe(`${new URL(page.url()).origin}/embed/${VIDEO_ID}?start=${start}`)
   await expect(dialog).toHaveCount(0)
 })
 
@@ -67,10 +73,14 @@ test('a Short\'s targets carry its /shorts/ link and title, as youtube.com\'s Sh
   const slide = page.locator(`[data-short-id="${SHORT_ID}"]`)
   await slide.getByRole('button', { name: 'Share', exact: true }).click({ timeout: 120_000 })
   const dialog = page.getByRole('dialog', { name: 'Share' })
-  const link = `${new URL(page.url()).origin}/shorts/${SHORT_ID}`
+  const link = `https://youtube.fkn.app/shorts/${SHORT_ID}`
   await expect(dialog.getByRole('textbox', { name: 'Share link' })).toHaveValue(link)
-  const title = (await slide.locator('.short-title').textContent())!.trim()
-  expect(title).not.toBe('')
+  // Share can open before the title arrives from the selected slide.
+  const label = slide.locator('.short-title')
+  await expect(label).toHaveText(/\S+/, { timeout: 30_000 })
+  const title = (await label.textContent())!.trim()
+  await expect(dialog.getByRole('link', { name: 'X', exact: true }))
+    .toHaveAttribute('href', `https://twitter.com/intent/tweet?url=${encodeURIComponent(link)}&text=${encodeURIComponent(title)}`)
 
   const opened = page.waitForEvent('popup')
   await dialog.getByRole('link', { name: 'X', exact: true }).click()
@@ -105,7 +115,7 @@ test.describe('on a touch phone', () => {
     const share = page.locator('.actions').getByRole('button', { name: 'Share', exact: true })
     const dialog = page.getByRole('dialog', { name: 'Share' })
     await share.tap({ timeout: 120_000 })
-    await expect.poll(shared).toEqual([{ url: `${new URL(page.url()).origin}/watch?v=${VIDEO_ID}` }])
+    await expect.poll(shared).toEqual([{ url: `https://youtube.fkn.app/watch?v=${VIDEO_ID}` }])
     await expect(dialog).toHaveCount(0)
 
     // a sheet the person cancels leaves nothing open
@@ -123,7 +133,7 @@ test.describe('on a touch phone', () => {
     // a Short hands over its /shorts/ link, as m.youtube.com's Shorts player does
     await page.goto(`/shorts/${SHORT_ID}`)
     await page.locator(`[data-short-id="${SHORT_ID}"]`).getByRole('button', { name: 'Share', exact: true }).tap({ timeout: 120_000 })
-    await expect.poll(shared).toEqual([{ url: `${new URL(page.url()).origin}/shorts/${SHORT_ID}` }])
+    await expect.poll(shared).toEqual([{ url: `https://youtube.fkn.app/shorts/${SHORT_ID}` }])
     await expect(dialog).toHaveCount(0)
   })
 })

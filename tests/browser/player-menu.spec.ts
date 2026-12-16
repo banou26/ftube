@@ -152,7 +152,7 @@ test('Loop repeats the video rather than moving its queue on, and the queue move
   await expect.poll(() => new URL(page.url()).searchParams.get('v'), { timeout: 30_000 }).not.toBe(QUEUED_ID)
 })
 
-test("the copy rows write this app's link, the link at the current second and youtube.com's embed code", async ({ page, context, baseURL }) => {
+test("the copy rows write public share links and embed this application, with the chosen start time", async ({ page, context, baseURL }) => {
   test.setTimeout(240_000)
   const origin = new URL(baseURL!).origin
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
@@ -168,11 +168,11 @@ test("the copy rows write this app's link, the link at the current second and yo
   const clipboard = () => page.evaluate(() => navigator.clipboard.readText())
 
   await select(page, 'Copy video URL')
-  await expect.poll(clipboard).toBe(`${origin}/watch?v=${VIDEO_ID}`)
+  await expect.poll(clipboard).toBe(`https://youtube.fkn.app/watch?v=${VIDEO_ID}`)
   await expect(page.locator('[data-bezel="link"]')).toBeAttached()
 
   await select(page, 'Copy video URL at current time')
-  await expect.poll(clipboard).toBe(`${origin}/watch?v=${VIDEO_ID}&t=7`)
+  await expect.poll(clipboard).toBe(`https://youtube.fkn.app/watch?v=${VIDEO_ID}&t=7`)
 
   await select(page, 'Copy embed code')
   const { width, height } = (await player(page).boundingBox())!
