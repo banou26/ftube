@@ -66,6 +66,7 @@ type ShortsPage = ShortsFeedQuery['shorts']
 
 const style = css`
   --slide-pad: 1.2rem;
+  --slide-gap: 1.6rem;
   --pager-offset: 2.4rem;
   --pager-size: 5.6rem;
   --shorts-height: calc(100dvh - var(--header-bottom, 5.6rem) - var(--phone-bar-height, 0px));
@@ -94,7 +95,7 @@ const style = css`
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 1.6rem;
+    gap: var(--slide-gap);
     padding: var(--slide-pad) 0;
   }
 
@@ -109,7 +110,7 @@ const style = css`
     position: relative;
     display: flex;
     align-items: stretch;
-    gap: 1.6rem;
+    gap: var(--slide-gap);
     height: 100%;
     max-width: 100%;
     flex: none;
@@ -350,16 +351,15 @@ const style = css`
 
     /* Keep the reel centered and leave the same gap beside the fixed buttons
        as between the reel and Comments, even when height drives the width. */
-    .slide {
-      container: slide / inline-size;
-      padding-inline: calc(var(--pager-offset) + var(--pager-size) + 1.6rem);
-    }
-    /* Leave room for the rail, its gaps and a readable comments column. */
-    .stage { max-width: calc(100cqw - 8rem); }
-    &.comments-open .stage { max-width: calc(100cqw - 46rem); }
+    .slide { padding-inline: calc(var(--pager-offset) + var(--pager-size) + var(--slide-gap)); }
+    /* Reserve the comments column against the slide's content box. Flex lets
+       the video take the remaining width as the pager appears or disappears. */
+    &.comments-open .reel { max-width: calc(100% - 38rem - var(--slide-gap)); }
+    .stage { min-width: 0; flex-shrink: 1; }
+    .rail { flex: none; }
 
     @container shorts (width < 110rem) {
-      &.comments-open .slide { padding-inline: 1.6rem; }
+      &.comments-open .slide { padding-inline: var(--slide-gap); }
       &.comments-open .pager { display: none; }
     }
   }

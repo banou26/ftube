@@ -316,7 +316,7 @@ test('a six-button Shorts toolbar and open comments fit the actual stage as the 
         meetsRail: !!panel && panel.left < rect('.rail').right,
         pagerWidth: pager.width,
         meetsPager: !!panel && !!pager.width && panel.right + 12 > pager.left,
-        panelFits: !panel || (panel.right <= innerWidth && panel.width >= 340),
+        panelFits: !panel || (panel.right <= innerWidth && panel.width >= 380),
         tabsFit: !tabs || tabs.scrollWidth === tabs.clientWidth,
         volume: rect('.volume-slider').width,
         overflow: document.documentElement.scrollWidth - innerWidth,
