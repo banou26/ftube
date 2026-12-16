@@ -13,9 +13,12 @@ const fknDismiss = (page: Page) =>
 export const dismissFknNotice = (page: Page) =>
   page.addLocatorHandler(fknDismiss(page), dismiss => dismiss.dispatchEvent('click'))
 
+/** Stop Playwright looking inside a broker frame whose navigation the test is deliberately holding. */
+export const pauseFknNoticeDismissal = (page: Page) => page.removeLocatorHandler(fknDismiss(page))
+
 // for a spec that holds the pointer on one card: the notice is hidden rather than dismissed, so nothing covers the card
 export const hideFknNotice = async (page: Page) => {
-  await page.removeLocatorHandler(fknDismiss(page))
+  await pauseFknNoticeDismissal(page)
   await page.addInitScript(() => {
     const style = document.createElement('style')
     style.textContent = 'iframe[title="FKN"] { visibility: hidden !important; pointer-events: none !important; }'

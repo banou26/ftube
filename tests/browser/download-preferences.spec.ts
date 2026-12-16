@@ -1,4 +1,4 @@
-import { expect, test } from './test'
+import { expect, hideFknNotice, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/download-preferences-harness.tsx'
 
@@ -6,6 +6,7 @@ const openHarness = async (
   page: import('@playwright/test').Page,
   opts: { playingHeight?: number, seedPersistedExpired?: boolean, resetStorage?: boolean } = {},
 ) => {
+  await hideFknNotice(page)
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await page.route('**/__yt_engine__/**', route => route.abort())
@@ -29,6 +30,8 @@ const openHarness = async (
     })
   }
   await page.goto('/privacy')
+  // The harness replaces the app. A late first render would put its header over the dialog button.
+  await expect(page.locator('#app header[data-site-header]')).toBeAttached({ timeout: 20_000 })
   const host = page.locator('[data-download-preferences-harness="true"]')
   await expect(async () => {
     if (await host.count() === 0) {

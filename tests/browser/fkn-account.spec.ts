@@ -1,4 +1,4 @@
-import { expect, test } from './test'
+import { dismissFknNotice, expect, pauseFknNoticeDismissal, test } from './test'
 
 /* A fresh profile is signed out of FKN. The guide only lists groups when it is expanded, which needs a viewport wider
    than 1312px. */
@@ -7,6 +7,8 @@ test.use({ viewport: { width: 1440, height: 900 } })
 
 test('the More menu offers Sign in to FKN once FKN answered, and groups work signed out of FKN', async ({ page }) => {
   test.setTimeout(150_000)
+  // A lookup inside the paused frame would block the very assertions that release it.
+  await pauseFknNoticeDismissal(page)
   let releaseBroker!: () => void
   const brokerHeld = new Promise<void>(resolve => releaseBroker = resolve)
   // the broker frame alone, never another page fkn.app embeds as /api?page=<name>
@@ -27,6 +29,7 @@ test('the More menu offers Sign in to FKN once FKN answered, and groups work sig
   await expect(page.getByRole('menuitem', { name: /FKN/ })).toHaveCount(0)
 
   releaseBroker()
+  await dismissFknNotice(page)
   await expect(page.getByRole('menuitem', { name: 'Sign in to FKN' })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByRole('menuitem', { name: /FKN/ })).toHaveCount(1)
   await page.keyboard.press('Escape')
@@ -49,7 +52,11 @@ test('the More menu offers Sign in to FKN once FKN answered, and groups work sig
   await page.reload()
   await expect(main.getByRole('link', { name: /Songs/ })).toBeVisible({ timeout: 30_000 })
   const guide = page.getByRole('navigation', { name: 'Guide' })
-  await guide.getByRole('button', { name: 'Groups', exact: true }).click()
+  // The pending guide moves Groups when the signed-out layout replaces it.
+  await expect(guide.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible({ timeout: 30_000 })
+  const groups = guide.getByRole('button', { name: 'Groups', exact: true })
+  await groups.click()
+  await expect(groups).toHaveAttribute('aria-expanded', 'true')
   await expect(guide.getByRole('link', { name: 'Songs' })).toBeVisible()
   await expect(main.getByRole('link', { name: /Old/ })).toHaveCount(0)
   expect(await syncState()).toBe('{"deleted":{}}')
