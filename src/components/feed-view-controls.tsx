@@ -1,4 +1,4 @@
-import type { FeedSurface } from '../feeds/settings'
+import type { FeedLayoutSurface } from '../feeds/settings'
 
 import { css } from '@emotion/react'
 
@@ -50,12 +50,12 @@ const filterChipsStyle = css`
   }
 `
 
-/** Top toolbar icon group matching the [Grid | List | Settings] action controls. */
+/** Posts use the layout switch without the video display settings. */
 export const FeedViewButtons = (
   { surface, panelOpen, onTogglePanel }: {
-    surface: FeedSurface
-    panelOpen: boolean
-    onTogglePanel: () => void
+    surface: FeedLayoutSurface
+    panelOpen?: boolean
+    onTogglePanel?: () => void
   },
 ) => {
   const settings = useFeedViewSettings()
@@ -83,16 +83,18 @@ export const FeedViewButtons = (
       >
         <List size={20} filled={layout === 'list'} />
       </button>
-      <button
-        type='button'
-        className={panelOpen ? 'view-btn active' : 'view-btn'}
-        aria-label='Feed display settings'
-        aria-expanded={panelOpen}
-        title='Feed display settings'
-        onClick={onTogglePanel}
-      >
-        <Settings size={20} filled={panelOpen} />
-      </button>
+      {onTogglePanel && (
+        <button
+          type='button'
+          className={panelOpen ? 'view-btn active' : 'view-btn'}
+          aria-label='Feed display settings'
+          aria-expanded={panelOpen}
+          title='Feed display settings'
+          onClick={onTogglePanel}
+        >
+          <Settings size={20} filled={panelOpen} />
+        </button>
+      )}
     </div>
   )
 }

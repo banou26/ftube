@@ -31,6 +31,7 @@ import { CHANNEL_NOT_FOUND, CHANNEL_UNAVAILABLE } from '../sources/types'
 import { getPreviousSubscriptionSeenAt, markSubscriptionSeen } from '../subscriptions/seen'
 import { CHANNEL_ABOUT_QUERY, ChannelAboutDialog } from './channel-about'
 import { ChannelHome } from './channel-home'
+import { orderChannelPosts, POST_ORDERS, type PostOrder } from './channel-posts'
 import { visibleChannelShelves } from './channel-rows'
 import { ChannelStore } from './channel-store'
 import { CHANNEL_TAB_PATHS } from './channel-tabs'
@@ -648,13 +649,31 @@ const style = css`
     row-gap: 2.4rem;
   }
 
-  /* A single readable column rather than a grid: a post is a body of text, and
-     the video grid's card width would set the measure far too wide. */
   .posts {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
     gap: 1.6rem;
     max-width: 68rem;
+  }
+
+  .posts.grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(38rem, 100%), 1fr));
+    max-width: none;
+  }
+
+  .posts .post {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .posts .post-footer { flex-wrap: wrap; }
+  .posts .post-video { --compact-thumb-width: min(44%, 21rem); }
+  .posts .post-images { grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); }
+
+  .post-order-scope {
+    color: var(--text-secondary);
+    font-size: 1.3rem;
   }
 
   .skeleton-pulse {
@@ -1040,18 +1059,24 @@ export const ChannelPage = ({ id, base, tab: requestedTab }: { id: string, base:
     if (aboutRequested) navigate(base, { replace: true })
   }, [aboutRequested, base, navigate])
 
-  const initialPosts = data?.channel.posts ?? undefined
+  const initialPosts = operation?.variables.id === id && operation.variables.tab === tab
+    && operation.variables.sort === sort && operation.variables.filter === filter && operation.variables.query === channelQuery
+    ? data?.channel.posts
+    : undefined
   const [morePosts, setMorePosts] = useState<{ id: string, pages: PostsPage[], cursor?: string }>({ id: feedKey, pages: [] })
   const loadedPostPages = morePosts.id === feedKey ? morePosts.pages : []
   const requestedPostsCursor = morePosts.id === feedKey ? morePosts.cursor : undefined
-  const [{ data: postsData, error: postsError, fetching: postsFetching }, reexecutePosts] = useQuery({
+  const [continuation, reexecutePosts] = useQuery({
     query: COMMUNITY_POSTS_QUERY,
     variables: { channelId: id, cursor: requestedPostsCursor },
-    pause: activeTab !== 'COMMUNITY' || !requestedPostsCursor,
+    pause: !initialPosts || !requestedPostsCursor,
   })
-  const nextPostPage = requestedPostsCursor && postsData?.communityPosts && postsData.communityPosts !== loadedPostPages[loadedPostPages.length - 1]
-    ? postsData.communityPosts
-    : undefined
+  // urql retains the previous answer while a different channel or cursor loads.
+  const currentContinuation = requestedPostsCursor && continuation.operation?.variables.channelId === id
+    && continuation.operation.variables.cursor === requestedPostsCursor
+  const nextPostPage = currentContinuation ? continuation.data?.communityPosts : undefined
+  const postsError = currentContinuation ? continuation.error : undefined
+  const postsFetching = continuation.fetching
   const { items: posts, cursor: postsCursor } = useInfiniteFeed({
     pages: [
       ...(initialPosts ? [initialPosts] : []),
@@ -1103,7 +1128,11 @@ export const ChannelPage = ({ id, base, tab: requestedTab }: { id: string, base:
       : 0
   const showDescriptionsOnTab = isVideoGridTab && effectiveDescriptionLines > 0
   const hasSortControls = (data?.channel.sortOptions.length ?? 0) > 1 || (data?.channel.filterOptions.length ?? 0) > 0
-  const showToolbar = hasSortControls || (!data && fetching && !error && expectsSorts) || isVideoGridTab
+  const showPostControls = displayTab === 'COMMUNITY' && posts.length > 0
+  const localPostOrder = showPostControls && !hasSortControls
+  const [chosenOrder, setChosenOrder] = useState<{ key: string, order: PostOrder }>()
+  const postOrder = localPostOrder && chosenOrder?.key === feedKey ? chosenOrder.order : 'Latest'
+  const showToolbar = hasSortControls || (!data && fetching && !error && expectsSorts) || isVideoGridTab || showPostControls
   const visibleHome = data?.channel.home
     ? { ...data.channel.home, shelves: visibleChannelShelves(data.channel.home.shelves, hideShorts, feedSettings, { ignoreBlockedChannels: true }) }
     : undefined
@@ -1279,6 +1308,24 @@ export const ChannelPage = ({ id, base, tab: requestedTab }: { id: string, base:
       {showToolbar
         ? (
           <div className='feed-toolbar'>
+            {localPostOrder && (
+              <div className='sorts' role='group' aria-label='Post order'>
+                {POST_ORDERS.map(order => (
+                  <button
+                    type='button'
+                    key={order}
+                    className={order === postOrder ? 'sort active' : 'sort'}
+                    aria-pressed={order === postOrder}
+                    onClick={() => setChosenOrder({ key: feedKey, order })}
+                  >
+                    {order}
+                  </button>
+                ))}
+              </div>
+            )}
+            {localPostOrder && postOrder !== 'Latest' && postsCursor
+              ? <span className='post-order-scope' role='status'>Loaded posts only</span>
+              : undefined}
             {hasSortControls
               ? (
                 <div className='sorts'>
@@ -1344,6 +1391,7 @@ export const ChannelPage = ({ id, base, tab: requestedTab }: { id: string, base:
                   </div>
                 )
                 : undefined}
+            {showPostControls && <FeedViewButtons surface='posts' />}
             {isVideoGridTab ? <FeedFilterChips /> : undefined}
             {isVideoGridTab
               ? (
@@ -1360,8 +1408,8 @@ export const ChannelPage = ({ id, base, tab: requestedTab }: { id: string, base:
       {displayTab === 'COMMUNITY'
         ? (
           <div className='videos'>
-            <div className='posts'>
-              {posts.map(post => <PostCard key={post.id} post={post} />)}
+            <div className={`posts ${feedSettings.layouts.posts}`}>
+              {orderChannelPosts(posts, postOrder).map(post => <PostCard key={post.id} post={post} />)}
               {(fetching && posts.length === 0 && !error) || postsFetching
                 ? Array.from({ length: posts.length === 0 ? 3 : 1 }, (_, index) => (
                   <PostCardSkeleton key={`post-skeleton-${index}`} />

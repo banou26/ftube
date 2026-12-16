@@ -56,6 +56,7 @@ describe('feed view settings store', () => {
     expect(getFeedViewSettings().layouts).toEqual({
       subscriptions: 'grid',
       channel: 'grid',
+      posts: 'list',
       home: 'grid',
       other: 'grid',
     })
@@ -73,6 +74,16 @@ describe('feed view settings store', () => {
 
     reloadFeedViewSettings()
     expect(getFeedViewSettings().layouts).toMatchObject({ subscriptions: 'grid', channel: 'list' })
+  })
+
+  it('opens posts in a list for older settings and remembers a separate post layout', () => {
+    localStorage.setItem('yt-client:feed-view', JSON.stringify({ layouts: { channel: 'list' } }))
+    expect(reloadFeedViewSettings().layouts.posts).toBe('list')
+    setFeedLayout('posts', 'grid')
+    expect(reloadFeedViewSettings().layouts).toMatchObject({ posts: 'grid', channel: 'list' })
+    setFeedLayout('posts', 'list')
+    setFeedLayout('channel', 'grid')
+    expect(reloadFeedViewSettings().layouts).toMatchObject({ posts: 'list', channel: 'grid' })
   })
 
   it('edits and resets Grid and List card styles independently', () => {

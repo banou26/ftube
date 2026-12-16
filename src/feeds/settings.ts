@@ -7,6 +7,7 @@ import { normalizeHexColor } from '../theme/palette'
 
 export type FeedLayoutMode = 'grid' | 'list'
 export type FeedSurface = 'subscriptions' | 'channel' | 'home' | 'other'
+export type FeedLayoutSurface = FeedSurface | 'posts'
 export type ThumbnailPosition = 'start' | 'end'
 export type FeedFontFamily = 'default' | 'sans' | 'serif' | 'mono'
 export type DurationPreset = 'any' | 'under4' | '4to20' | 'over20' | 'custom'
@@ -67,7 +68,7 @@ export type CustomFeedFilter = {
 
 export type FeedViewSettings = {
   home: HomePreferences
-  layouts: Record<FeedSurface, FeedLayoutMode>
+  layouts: Record<FeedLayoutSurface, FeedLayoutMode>
   showDuration: boolean
   showChannelDescriptions: boolean
   hide: FeedHideOptions
@@ -115,6 +116,7 @@ export const DEFAULT_FEED_VIEW_SETTINGS: FeedViewSettings = {
   layouts: {
     subscriptions: 'grid',
     channel: 'grid',
+    posts: 'list',
     home: 'grid',
     other: 'grid',
   },
@@ -157,7 +159,7 @@ export const FEED_FONT_OPTIONS: readonly { value: FeedFontFamily, label: string,
   { value: 'mono', label: 'Monospace', fontFamily: FONT_STACKS.mono },
 ]
 
-const SURFACES: readonly FeedSurface[] = ['subscriptions', 'channel', 'home', 'other']
+const SURFACES: readonly FeedLayoutSurface[] = ['subscriptions', 'channel', 'posts', 'home', 'other']
 const DURATION_PRESETS: readonly DurationPreset[] = ['any', 'under4', '4to20', 'over20', 'custom']
 const UPLOAD_DATE_PRESETS: readonly UploadDatePreset[] = ['any', 'today', 'week', 'month', 'year']
 const FONTS: readonly FeedFontFamily[] = ['default', 'sans', 'serif', 'mono']
@@ -259,7 +261,7 @@ const coerceCustomFilters = (raw: unknown): CustomFeedFilter[] => {
 }
 
 const coerce = (raw: Partial<Record<keyof FeedViewSettings, unknown>>): FeedViewSettings => {
-  const rawLayouts = (raw.layouts && typeof raw.layouts === 'object' ? raw.layouts : {}) as Partial<Record<FeedSurface, unknown>>
+  const rawLayouts = (raw.layouts && typeof raw.layouts === 'object' ? raw.layouts : {}) as Partial<Record<FeedLayoutSurface, unknown>>
   const rawHide = (raw.hide && typeof raw.hide === 'object' ? raw.hide : {}) as Partial<Record<keyof FeedHideOptions, unknown>>
   const rawDuration = (raw.durationFilter && typeof raw.durationFilter === 'object' ? raw.durationFilter : {}) as Partial<DurationFilter>
   const rawCardStyles = (raw.cardStyles && typeof raw.cardStyles === 'object' ? raw.cardStyles : {}) as Partial<Record<FeedLayoutMode, unknown>>
@@ -272,7 +274,7 @@ const coerce = (raw: Partial<Record<keyof FeedViewSettings, unknown>>): FeedView
   return {
     layouts: Object.fromEntries(
       SURFACES.map(surface => [surface, coerceLayout(rawLayouts[surface], DEFAULT_FEED_VIEW_SETTINGS.layouts[surface])]),
-    ) as Record<FeedSurface, FeedLayoutMode>,
+    ) as Record<FeedLayoutSurface, FeedLayoutMode>,
     showDuration: typeof raw.showDuration === 'boolean' ? raw.showDuration : DEFAULT_FEED_VIEW_SETTINGS.showDuration,
     showChannelDescriptions: typeof raw.showChannelDescriptions === 'boolean'
       ? raw.showChannelDescriptions
@@ -356,7 +358,7 @@ export const useFeedViewSettings = (): FeedViewSettings => {
 export const updateFeedViewSettings = (patch: Partial<FeedViewSettings>): FeedViewSettings =>
   commit(coerce({ ...current, ...patch }))
 
-export const setFeedLayout = (surface: FeedSurface, layout: FeedLayoutMode): FeedViewSettings =>
+export const setFeedLayout = (surface: FeedLayoutSurface, layout: FeedLayoutMode): FeedViewSettings =>
   commit(coerce({
     ...current,
     layouts: { ...current.layouts, [surface]: layout },
