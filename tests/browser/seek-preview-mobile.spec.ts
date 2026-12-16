@@ -34,7 +34,7 @@ const LONG_CHAPTERS: PlayerChapter[] = [
 const mountMobilePlayer = async (
   page: import('@playwright/test').Page,
   width: number,
-  options: { heatmap?: HeatMarker[], chapters?: PlayerChapter[] } = {},
+  options: { heatmap?: HeatMarker[], chapters?: PlayerChapter[], miniplayer?: boolean } = {},
 ) => {
   await hideFknNotice(page)
   await page.route('https://i.ytimg.com/**', route =>
@@ -76,6 +76,18 @@ const assertPreviewInsidePlayer = async (page: import('@playwright/test').Page, 
     expect(fBox!.width, `thumbnail aspect width at ratio ${ratio}`).toBeLessThanOrEqual(railBox.width * 0.45)
   }
 }
+
+test('a docked miniplayer keeps chapter divisions and the preview time without a chapter title', async ({ page }) => {
+  for (const miniplayer of [false, true]) {
+    const root = await mountMobilePlayer(page, 390, { chapters: LONG_CHAPTERS, miniplayer })
+    await expect(root.locator('.rail .part')).toHaveCount(2)
+    const rail = (await root.locator('.rail').boundingBox())!
+    await page.mouse.move(rail.x + rail.width * 0.2, rail.y + rail.height / 2)
+    await expect(root.locator('.preview-time > span').first()).toHaveText(/^\d+:\d\d$/)
+    if (miniplayer) await expect(root.locator('.preview-chapter')).toHaveCount(0)
+    else await expect(root.locator('.preview-chapter')).toHaveText(LONG_CHAPTERS[0]!.title)
+  }
+})
 
 test('keeps seekbar preview thumbnails and chapter pill within mobile player bounds across edges and heatmap', async ({ page }) => {
   const ratios = [0, 0.03, 0.5, 0.97, 1] as const

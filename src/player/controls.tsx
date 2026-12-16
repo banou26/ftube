@@ -1988,7 +1988,7 @@ export const PlayerControls = (
   const chapter = activeChapters[chapterIndexAt(activeChapters, position)]
   const parts = barParts(activeChapters, duration)
   const offset = (time: number) => barOffset(parts, duration, time)
-  const hoverChapter = hover ? activeChapters[chapterIndexAt(activeChapters, hover.time)] : undefined
+  const hoverChapter = hover && !miniplayer ? activeChapters[chapterIndexAt(activeChapters, hover.time)] : undefined
   const hoverSegments = hover && !isLive
     ? [...new Set(segments.filter(part => part.start <= hover.time && hover.time < part.end)
       .map(part => SEGMENT_CATEGORIES[part.category ?? 'sponsor'].name))].join(', ')

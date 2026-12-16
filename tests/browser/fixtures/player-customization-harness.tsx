@@ -31,6 +31,7 @@ const AUDIO_TRACKS = [
 type HarnessOptions = {
   audioLayout?: AudioLayoutState
   width?: number
+  miniplayer?: boolean
   isLive?: boolean
   persist?: boolean
   storyboards?: Storyboard[]
@@ -46,6 +47,7 @@ type HarnessOptions = {
 const Harness = ({
   audioLayout,
   width = 900,
+  miniplayer,
   isLive,
   persist,
   storyboards = [],
@@ -118,6 +120,8 @@ const Harness = ({
         ? (
           <PlayerControls
             video={video}
+            miniplayer={miniplayer}
+            docked={miniplayer}
             player={undefined}
             state={state}
             heights={heights}
