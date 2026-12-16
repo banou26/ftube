@@ -1149,8 +1149,8 @@ const style = css`
 
     .autoplay,
     .theater-toggle,
-    .repeat-anchor[data-repeat-mode='off'],
-    .repeat-customize,
+    .bar:not(.extended) .repeat-anchor[data-repeat-mode='off'],
+    .bar:not(.extended) .repeat-customize,
     .repeat-chip {
       display: none;
     }
@@ -1241,7 +1241,7 @@ const style = css`
   }
 
   @container player (max-width: 374px) {
-    &:not([data-miniplayer='true']):not([data-pip-controls='true']) .pip {
+    &:not([data-miniplayer='true']):not([data-pip-controls='true']) .bar:not(.extended) .pip {
       display: none;
     }
   }
@@ -1391,6 +1391,14 @@ const style = css`
     .bar-spacer {
       flex-basis: 1rem;
     }
+  }
+
+  @container player (max-width: 360px) {
+    /* Four rows plus the 16px seek target must fit a 320 x 180 player. */
+    .bar.extended { padding-block: 0.4rem; }
+    .bar.extended, .bar.extended > :is(.left, .center, .right) { row-gap: 0.2rem; }
+    .bar.extended :is(.control, .left > .group, .center > .group, .right > .group) { height: 3.2rem; }
+    .bar.extended :is(.time, .live-badge, .chapter) { line-height: 3.2rem; }
   }
 
   &[data-miniplayer='true'] .control.group.prev,
@@ -1639,6 +1647,7 @@ export const PlayerControls = (
   }, [])
   const [repeatMenuOpen, setRepeatMenuOpen] = useState(false)
   const [layoutEditor, setLayoutEditor] = useState<'edit' | 'new'>()
+  const editorTrigger = useRef<HTMLButtonElement | null>(null)
   const [repeatInput, setRepeatInput] = useState('0:00')
   const [repeatError, setRepeatError] = useState<string | undefined>(undefined)
   const [settings, setSettings] = useState(getSettings)
@@ -2267,6 +2276,9 @@ export const PlayerControls = (
   const showQualityButton = isBarControlVisible(barLayout, 'quality')
   const hiddenControls = new Set<PlayerBarControlId>(barLayout.hidden)
   const hiddenMenuItems = new Set<PlayerSettingsMenuItemId>(settings.playerMenuHidden)
+  // The stock phone bar sends Repeat to the gear. A pinned row can wrap, and the gear may be gone.
+  const extendedBar = hiddenControls.has('settings') || barLayout.center?.some(id => !hiddenControls.has(id))
+    || [...barLayout.left, ...barLayout.right].some(id => id !== 'quality' && PLAYER_BAR_CONTROL_META[id].optional && !hiddenControls.has(id))
 
   // Both surfaces read and change the same values. A missing action means the
   // current video or device cannot offer it, independent of layout preferences.
@@ -2311,21 +2323,24 @@ export const PlayerControls = (
   }
 
   const isMenuEntryVisible = (id: PlayerSettingsMenuItemId) =>
-    supported(id) && (!hiddenMenuItems.has(id) || (id === 'repeat' && compactRepeatBar && !hiddenControls.has('repeat')))
+    supported(id) && (!hiddenMenuItems.has(id) || (id === 'repeat' && compactRepeatBar && !extendedBar && !hiddenControls.has('repeat')))
 
   const profiles = settings.playerProfiles
   const canEditLayout = persist && settings.showPlayerCustomizeShortcut
-  const openEditor = (mode: 'edit' | 'new') => {
+  const openEditor = (mode: 'edit' | 'new', trigger = activeMenuTrigger.current) => {
+    editorTrigger.current = trigger
+    setRepeatMenuOpen(false)
     setMenu(undefined)
     setLayoutEditor(mode)
   }
-  const profile = persist && profiles.items.length > 1
+  const profile = persist && (profiles.items.length > 1 || isBarControlVisible(barLayout, 'profile'))
     ? profiles.items.find(item => item.id === profiles.activeId)
     : undefined
   const layout = playerMenuLayout(settings)
   const menuRows = visiblePlayerMenu(layout, isMenuEntryVisible)
   const activePage = isMenuPageId(menu) ? menuPages(menuRows).find(page => page.id === menu) : undefined
-  const hasAnyRootMenuItem = canEditLayout || !!profile || menuRows.length > 0
+  const gearProfile = profile && profiles.items.length > 1
+  const hasAnyRootMenuItem = canEditLayout || !!gearProfile || menuRows.length > 0
   const leaveSection = (id: PlayerSettingsMenuItemId) => {
     if (directMenu) closeDirectMenu()
     else setMenu(menuParent(menuRows, id))
@@ -2563,7 +2578,7 @@ export const PlayerControls = (
         label: 'Player settings',
         body: (
           <>
-            {profile && (
+            {gearProfile && (
               <MenuItem icon={LayoutPanelTop} submenu onSelect={() => setMenu('profile')}>
                 Profile <span data-menu-entry='profile' css={profileName} title={profile.name}>{profile.name}</span>
               </MenuItem>
@@ -2600,13 +2615,13 @@ export const PlayerControls = (
                 onSelect={() => {
                   if (item.id !== profile.id) updateSettings(switchPlayerProfile(settings, item.id))
                   setMenu(undefined)
-                  restoreGearFocus()
+                  restoreControlFocus()
                 }}
               >
                 <span css={profileName} title={item.name}>{item.name}</span>
               </MenuItem>
             ))}
-            {canEditLayout && <MenuItem icon={Plus} onSelect={() => openEditor('new')}>New profile</MenuItem>}
+            {(canEditLayout || directControl === 'profile') && <MenuItem icon={Plus} onSelect={() => openEditor('new')}>New profile</MenuItem>}
           </>
         ),
       }
@@ -2622,7 +2637,7 @@ export const PlayerControls = (
             onSelect={() => {
               onAudioChannelCount(layout.channels)
               closeMenu()
-              restoreGearFocus()
+              restoreControlFocus()
             }}
           >
             {layout.label}
@@ -2642,7 +2657,7 @@ export const PlayerControls = (
             onSelect={() => {
               onAudioTrack(track.id)
               setMenu(undefined)
-              restoreGearFocus()
+              restoreControlFocus()
             }}
           >
             {track.label}
@@ -3055,6 +3070,17 @@ export const PlayerControls = (
     }
 
     switch (id) {
+      case 'editLayout': {
+        if (!persist) return undefined
+        const Icon = CONTROL_ICONS.editLayout
+        return (
+          <button key={id} type='button' className={solo ? 'control group' : 'control'} data-control-id={id}
+            aria-label='Edit player layout' title='Edit player layout' aria-haspopup='dialog'
+            onClick={(event: MouseEvent) => openEditor('edit', event.currentTarget as HTMLButtonElement)}>
+            <Icon size={21} strokeWidth={2} aria-hidden='true' />
+          </button>
+        )
+      }
       case 'back10':
       case 'forward10':
       case 'back15':
@@ -3439,10 +3465,8 @@ export const PlayerControls = (
     }
   }
 
-  const restoreGearFocus = () => {
-    // The modal still owns focus until the close has committed. Its launch
-    // button lived inside the dismissed menu, so return to the new gear.
-    const trigger = activeMenuTrigger.current
+  // Saving a profile can move or remove the original trigger. Wait for the new controls to mount.
+  const restoreControlFocus = (trigger = activeMenuTrigger.current) => {
     requestAnimationFrame(() => {
       const target = trigger?.isConnected ? trigger : menuTriggerRef.current ?? video
       if (target.isConnected) target.focus({ preventScroll: true })
@@ -3451,12 +3475,12 @@ export const PlayerControls = (
 
   const closeEditor = () => {
     setLayoutEditor(undefined)
-    restoreGearFocus()
+    restoreControlFocus(editorTrigger.current)
+    editorTrigger.current = null
   }
 
   const leftItems = barLayout.left.map(id => renderBarControl(id, 'left')).filter((node): node is ComponentChildren => node !== undefined)
   const centerItems = (barLayout.center ?? []).map(id => renderBarControl(id, 'center')).filter((node): node is ComponentChildren => node !== undefined)
-  const extendedBar = centerItems.length > 0 || [...barLayout.left, ...barLayout.right].some(id => id !== 'quality' && PLAYER_BAR_CONTROL_META[id].optional && !hiddenControls.has(id))
   // Custom controls can wrap or add a center row. Keep floating actions
   // above the actual seek rail, including after the player is resized.
   useLayoutEffect(() => {

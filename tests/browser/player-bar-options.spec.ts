@@ -164,3 +164,81 @@ test('the profile button switches layouts directly even with the gear hidden', a
   await expect(button(player, 'Interpolate to 60 fps')).toBeVisible()
   await expect(button(player, 'Settings')).toHaveCount(0)
 })
+
+test('every supported gear setting fits on a custom 320px bar even without the gear', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  const player = await mount(page, 320)
+  await page.evaluate(async ids => {
+    const path = '/src/settings.ts'
+    const { getSettings, updateSettings } = await import(path) as typeof import('../../src/settings')
+    const layout = getSettings().playerBarLayout
+    updateSettings({ playerBarLayout: { ...layout, left: ['play', 'volume', 'time'], right: [...ids, 'fullscreen'],
+      hidden: ['settings', 'next', 'miniplayer', 'chapter', 'captions', 'autoplay', 'theater'] } })
+  }, PLAYER_SETTINGS_MENU_ITEMS.map(({ id }) => id === 'playbackSpeed' ? 'speed' as const : id))
+  const positions = await player.locator('.bar').evaluate(bar => {
+    const bounds = bar.getBoundingClientRect()
+    const shown = [...bar.querySelectorAll<HTMLElement>('[data-control-id]')].map(node => ({
+      id: node.dataset.controlId, rect: node.getBoundingClientRect(),
+    })).filter(item => item.rect.width > 0)
+    const collisions = shown.filter(({ rect }, index) => rect.left < bounds.left - 0.5 || rect.right > bounds.right + 0.5
+      || shown.slice(index + 1).some(({ rect: other }) => Math.min(other.bottom, rect.bottom) - Math.max(other.top, rect.top) > 1
+        && Math.min(other.right, rect.right) - Math.max(other.left, rect.left) > 1))
+    return { ids: shown.map(item => item.id), collisions: collisions.map(item => item.id) }
+  })
+  expect(positions.ids).toEqual(['play', 'volume', 'time', ...PLAYER_SETTINGS_MENU_ITEMS.map(({ id }) => id === 'playbackSpeed' ? 'speed' : id), 'fullscreen'])
+  expect(positions.collisions).toEqual([])
+  await player.locator('.repeat-toggle').click()
+  await expect(player.locator('.repeat-toggle')).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('a pinned editor and profile picker work without the gear from the first profile', async ({ page }) => {
+  const player = await mount(page)
+  await page.evaluate(async () => {
+    const path = '/src/settings.ts'
+    const { getSettings, updateSettings } = await import(path) as typeof import('../../src/settings')
+    const layout = getSettings().playerBarLayout
+    updateSettings({ playerBarLayout: { ...layout, center: ['profile', 'editLayout'] }, showPlayerCustomizeShortcut: false })
+  })
+  const edit = button(player, 'Edit player layout')
+  const profile = button(player, 'Player profile')
+  await expect(button(player, 'Settings')).toHaveCount(0)
+  await expect(profile).toHaveAccessibleDescription('Default')
+  await edit.click()
+  const dialog = page.getByRole('dialog', { name: 'Customize player' })
+  await button(dialog, 'Cancel').click()
+  await expect(edit).toBeFocused()
+  await profile.click()
+  await page.getByRole('menuitem', { name: 'New profile' }).click()
+  await dialog.getByRole('textbox', { name: 'New profile' }).fill('Night')
+  await button(dialog, 'Create').click()
+  await button(dialog, 'Save').click()
+  await expect(profile).toBeFocused()
+  await expect(profile).toHaveAccessibleDescription('Night')
+})
+
+test('crowded phone layouts leave the full seek target above the bar', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  const player = await mount(page, 320)
+  const options = PLAYER_SETTINGS_MENU_ITEMS.map(({ id }) => id === 'playbackSpeed' ? 'speed' as const : id)
+  for (const split of [0, 6, 14]) {
+    await page.evaluate(async ({ ids, split }) => {
+      const path = '/src/settings.ts'
+      const { updateSettings } = await import(path) as typeof import('../../src/settings')
+      updateSettings({ playerBarLayout: {
+        left: ['play', 'volume', 'time'],
+        center: ids.slice(0, split),
+        right: [...ids.slice(split), 'fullscreen'],
+        hidden: ['settings', 'next', 'miniplayer', 'chapter', 'captions', 'autoplay', 'theater'],
+      } })
+    }, { ids: options, split })
+    await expect(player.locator('.center [data-control-id]')).toHaveCount(split)
+    const places = await player.evaluate(node => {
+      const seek = node.querySelector('.scrubber')!.getBoundingClientRect()
+      const frame = node.getBoundingClientRect()
+      const bar = node.querySelector('.bar')!.getBoundingClientRect()
+      return { start: seek.top - frame.top, overlap: seek.bottom - bar.top }
+    })
+    expect(places.start, 'seek target should fit inside the picture').toBeGreaterThanOrEqual(0)
+    expect(places.overlap).toBeLessThanOrEqual(0.5)
+  }
+})

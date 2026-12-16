@@ -24,6 +24,7 @@ export type PlayerSettingsMenuItemId = typeof PLAYER_SETTINGS_MENU_ITEMS[number]
 export type PlayerBarControlId =
   | Exclude<PlayerSettingsMenuItemId, 'playbackSpeed'>
   | 'profile'
+  | 'editLayout'
   | 'play'
   | 'next'
   | 'volume'
@@ -97,6 +98,7 @@ export const PLAYER_BAR_CONTROL_META: Record<PlayerBarControlId, { label: string
   audioChannel: optionalSetting('audioChannel'),
   subtitles: optionalSetting('subtitles'),
   profile: { label: 'Player profile', defaultSide: 'right', optional: true },
+  editLayout: { label: 'Edit layout', defaultSide: 'right', optional: true },
   spacer: { label: 'Spacer', defaultSide: 'left', optional: true },
   divider: { label: 'Divider', defaultSide: 'right', optional: true },
   title: { label: 'Video title', defaultSide: 'left', optional: true },

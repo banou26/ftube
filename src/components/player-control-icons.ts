@@ -19,6 +19,7 @@ import {
   Gauge,
   Maximize,
   MoveHorizontal,
+  Pencil,
   PictureInPicture,
   PictureInPicture2,
   Play,
@@ -90,6 +91,7 @@ const { playbackSpeed, ...sharedIcons } = MENU_ICONS
 export const CONTROL_ICONS: Record<PlayerBarControlId, ControlIcon> = {
   ...sharedIcons,
   profile: LayoutPanelTop,
+  editLayout: Pencil,
   play: Play,
   next: SkipForward,
   volume: Volume2,
