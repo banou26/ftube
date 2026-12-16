@@ -161,7 +161,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     }],
   ]),
   ...group('player', 'Layout', [
-    ['edit-player-layout', 'Edit player layout', 'player|player profile|player profiles|toolbar editor|customize player|palette|center|spacer|divider|jump buttons|settings bar|settings menu editor|more options|option pages|menu pages|new page|drag and drop|add a control|toolbar|order|settings menu|gear menu|gear menu order|gear|reorder|drag|left|right|player bar|player controls|hide|restore|cog|position|show in gear menu'],
+    ['edit-player-layout', 'Edit player layout', 'player|player profile|player profiles|toolbar editor|customize player|customize fullscreen actions|reorder video actions|interpolate on the bar|palette|center|spacer|divider|jump buttons|settings bar|settings menu editor|more options|option pages|menu pages|new page|drag and drop|add a control|toolbar|order|settings menu|gear menu|gear menu order|gear|reorder|drag|left|right|player bar|player controls|hide|restore|cog|position|show in gear menu'],
     ['player-customize-shortcut', 'Show “Edit player layout” in the gear menu', 'customize shortcut|show the customize shortcut in the gear menu|player menu|shortcut|edit shortcut|customize shortcut in player menu'],
     ['show-fullscreen-actions', 'Show fullscreen action buttons', 'fullscreen|full screen|action buttons|actions|pill|like|dislike|comments|share|save|video actions'],
     ['reset-player-customization', 'Reset player controls', 'reset|player customization|default|restore|reset player settings'],

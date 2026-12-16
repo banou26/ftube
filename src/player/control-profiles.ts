@@ -3,6 +3,7 @@ import type { MenuLayout } from './menu-layout'
 import type { RepeatBarAction } from './repeat'
 
 import { normalizeHexColor } from '../theme/palette'
+import { coerceActionLayout, type ActionLayout } from './action-layout'
 import { coercePlayerBarLayout, coercePlayerMenuHidden, coercePlayerMenuOrder } from './control-layout'
 import { coerceMenuLayout, menuItemOrder } from './menu-layout'
 import { coerceRepeatBarAction } from './repeat'
@@ -18,6 +19,7 @@ export type PlayerCustomization = {
   showPlayerCustomizeShortcut: boolean
   showMostReplayed: boolean
   showFullscreenActions: boolean
+  fullscreenActionLayout: ActionLayout
   repeatBarAction: RepeatBarAction
   showRepeatStartMarker: boolean
   sponsorColor: string
@@ -56,6 +58,7 @@ export const playerCustomization = (value?: unknown): PlayerCustomization => {
     playerMenuLayout,
     showPlayerCustomizeShortcut: typeof stored.showPlayerCustomizeShortcut === 'boolean' ? stored.showPlayerCustomizeShortcut : true,
     showMostReplayed: typeof stored.showMostReplayed === 'boolean' ? stored.showMostReplayed : true,
+    fullscreenActionLayout: coerceActionLayout(stored.fullscreenActionLayout),
     showFullscreenActions: typeof stored.showFullscreenActions === 'boolean' ? stored.showFullscreenActions : true,
     repeatBarAction: coerceRepeatBarAction(stored.repeatBarAction),
     showRepeatStartMarker: typeof stored.showRepeatStartMarker === 'boolean' ? stored.showRepeatStartMarker : true,

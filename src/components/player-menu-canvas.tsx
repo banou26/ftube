@@ -22,8 +22,6 @@ import { useMenuDrag, type MenuDrop } from './player-menu-drag'
 const style = css`
   position: relative;
   min-width: 0;
-  padding-left: 1.8rem;
-  border-inline-start: 1px solid var(--border-subtle);
   font-size: 1.35rem;
   user-select: none;
   -webkit-user-select: none;
@@ -144,9 +142,6 @@ const style = css`
     overflow: hidden;
   }
   @media (max-width: 999px) {
-    padding: 1.4rem 0 0;
-    border-inline-start: none;
-    border-top: 1px solid var(--border-subtle);
     .menu-list { max-height: clamp(18rem, 42dvh, 36rem); }
     input { font-size: 1.6rem; }
     button { min-height: 3.8rem; }
@@ -158,7 +153,7 @@ export type MenuDetails = Partial<Record<Item, string>>
 const pickers = new Set<Item>(['quality', 'playbackSpeed', 'subtitles', 'sleepTimer', 'audioTrack', 'audioChannel', 'repeat'])
 
 /** Save the ordered membership and the equivalent flat order for older app versions. */
-export type MenuPatch = Pick<PlayerCustomization, 'playerMenuLayout' | 'playerMenuHidden' | 'playerMenuOrder'>
+type MenuPatch = Pick<PlayerCustomization, 'playerMenuLayout' | 'playerMenuHidden' | 'playerMenuOrder'>
   | Pick<PlayerCustomization, 'playerBarLayout'>
 
 /** The open gear in Customize player edits the same draft as the control bar. */

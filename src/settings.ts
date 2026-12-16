@@ -28,6 +28,7 @@ import {
   coerceAmbientSpread,
 } from './player/ambient-options'
 import { CAPTION_OPTIONS } from './player/caption-style'
+import { coerceActionLayout } from './player/action-layout'
 import { coercePlayerBarLayout, coercePlayerMenuHidden, coercePlayerMenuOrder } from './player/control-layout'
 import {
   coercePlayerProfiles,
@@ -391,6 +392,7 @@ export const updateSettings = (patch: Partial<Settings>) => {
     ...('miniplayerPosition' in patch ? { miniplayerPosition: coerceMiniplayerPosition(patch.miniplayerPosition) } : {}),
     ...('seekHandle' in patch ? { seekHandle: coerceSeekHandle(patch.seekHandle) } : {}),
     ...('appIcon' in patch ? { appIcon: coerceAppIcon(patch.appIcon) } : {}),
+    ...('fullscreenActionLayout' in patch ? { fullscreenActionLayout: coerceActionLayout(patch.fullscreenActionLayout) } : {}),
     ...('playerBarLayout' in patch ? { playerBarLayout: coercePlayerBarLayout(patch.playerBarLayout) } : {}),
     ...('playerMenuHidden' in patch ? { playerMenuHidden: coercePlayerMenuHidden(patch.playerMenuHidden) } : {}),
     ...('playerMenuOrder' in patch ? { playerMenuOrder: coercePlayerMenuOrder(patch.playerMenuOrder) } : {}),

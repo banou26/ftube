@@ -10,7 +10,7 @@ import { Client, fetchExchange, Provider } from 'urql'
 import { createCache } from '../../../src/graphql'
 import { PlayerControls } from '../../../src/player/controls'
 import { FullscreenView } from '../../../src/player/fullscreen-view'
-import { FrameContext, PlayerFrame, useFrame } from '../../../src/player/player-frame'
+import { FrameContext, PlayerFrame, useFrame, useFullscreenActions } from '../../../src/player/player-frame'
 import { updateSettings } from '../../../src/settings'
 import { resolvers } from '../../../src/worker/resolvers'
 import typeDefs from '../../../src/worker/schema.gql?raw'
@@ -36,38 +36,40 @@ const Harness = ({ client }: { client: Client }) => {
   const [grid, setGrid] = useState(false)
   const [aside, setAside] = useState<FrameAside | undefined>(undefined)
 
-  const frame: Frame = {
-    details: {
-      videoId: 'fs-harness-video',
-      title: 'Fullscreen Harness Video Title',
-      likeStatus: null,
-      commentsHidden: false,
-      commentCountText: '12',
-      videos: [
-        {
-          __typename: 'Video',
-          id: 'related-fs-1',
-          title: 'Next video in grid',
-          thumbnail: null,
-          thumbnailSrcset: null,
-          durationSeconds: 185,
-          viewCount: '1.2K views',
-          publishedText: '1 day ago',
-          isLive: false,
-          isShort: false,
-          channel: {
-            __typename: 'Channel',
-            id: 'UC-rel-1',
-            name: 'Related Channel',
-            isVerified: false,
-            isVerifiedArtist: false,
-          },
+  const details: Frame['details'] = {
+    videoId: 'fs-harness-video',
+    title: 'Fullscreen Harness Video Title',
+    likeStatus: null,
+    commentsHidden: false,
+    commentCountText: '12',
+    videos: [
+      {
+        __typename: 'Video',
+        id: 'related-fs-1',
+        title: 'Next video in grid',
+        thumbnail: null,
+        thumbnailSrcset: null,
+        durationSeconds: 185,
+        viewCount: '1.2K views',
+        publishedText: '1 day ago',
+        isLive: false,
+        isShort: false,
+        channel: {
+          __typename: 'Channel',
+          id: 'UC-rel-1',
+          name: 'Related Channel',
+          isVerified: false,
+          isVerifiedArtist: false,
         },
-      ],
-      onOpen: () => {},
-      chapters: [],
-      chapter: 0,
-    },
+      },
+    ],
+    onOpen: () => {},
+    chapters: [],
+    chapter: 0,
+  }
+  const frame: Frame = {
+    details,
+    actions: useFullscreenActions(details, true),
     fullscreen: true,
     grid,
     setGrid,

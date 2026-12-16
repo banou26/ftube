@@ -8,6 +8,7 @@ const settingsPath = '/settings?section=customization&tab=player'
 const openEditor = async (page: Page) => {
   await button(page, 'Edit player layout').click()
   const dialog = editor(page)
+  if (page.viewportSize()!.width < 1000) await button(dialog, 'Settings menu').click()
   await expect(dialog.getByRole('region', { name: 'Settings menu editor' })).toBeVisible()
   return dialog
 }

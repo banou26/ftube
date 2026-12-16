@@ -7,6 +7,7 @@ import { Pencil } from 'lucide-react'
 import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useLocation, useSearch } from 'wouter'
 
+import { toggleActionRow } from '../player/action-layout'
 import { isBarControlVisible } from '../player/control-layout'
 import { playerCustomization, playerProfileDraft, switchPlayerProfile } from '../player/control-profiles'
 import { rateDetail } from '../player/rates'
@@ -14,6 +15,7 @@ import { REPEAT_BAR_ACTION_OPTIONS } from '../player/repeat'
 import { CATEGORY_IDS, segmentAction, segmentColor } from '../player/segment-options'
 import { getSettings } from '../settings'
 import { dismissUndoableToast, showUndoableToast } from '../undo'
+import { ActionPreview } from './player-action-canvas'
 import { CONTROL_ICONS } from './player-control-icons'
 import { PlayerLayoutEditor } from './player-layout-editor'
 import { CheckboxRow, SelectRow, SettingsGroup } from './settings-fields'
@@ -38,6 +40,8 @@ const launcher = css`
   .top { justify-content: space-between; font-weight: 500; }
   .edit { background: #fff; color: #141414; padding: 0.8rem 1.5rem; border-radius: 2.5rem; font-size: 1.4rem; }
   &:hover .edit { background: #ddd; }
+  .action-preview { display: flex; justify-content: flex-end; margin-top: 1.6rem; }
+  .action-preview:empty { display: none; }
   .timeline { position: relative; display: block; padding-top: 4.6rem; }
   .timeline svg { position: absolute; bottom: 0; left: 0; width: 100%; height: 3.6rem; }
   .rail, .played, .mark { display: block; height: 0.4rem; }
@@ -136,9 +140,10 @@ export const PlayerCustomization = ({ settings, onUpdate }: PreferenceProps) => 
       <button ref={opener} type='button' css={launcher} className='player-preview' aria-label='Edit player layout'
         aria-haspopup='dialog' data-setting-target='edit-player-layout' onClick={openEditor}>
         <span className='top'>
-          <span>Toolbar &amp; settings menu</span>
+          <span>Player layout</span>
           <span className='edit'><Pencil size={15} aria-hidden='true' /> Edit layout</span>
         </span>
+        <span className='action-preview'><ActionPreview settings={settings} /></span>
         <span className='timeline' aria-hidden='true'>
           {settings.showMostReplayed && (
             <svg data-replay-profile viewBox='0 0 100 20' preserveAspectRatio='none'>
@@ -181,7 +186,8 @@ export const PlayerCustomization = ({ settings, onUpdate }: PreferenceProps) => 
           checked={settings.showPlayerCustomizeShortcut}
           onChange={() => onUpdate({ showPlayerCustomizeShortcut: !settings.showPlayerCustomizeShortcut })} />
         <CheckboxRow label='Show fullscreen action buttons' targetId='show-fullscreen-actions'
-          checked={settings.showFullscreenActions} onChange={() => onUpdate({ showFullscreenActions: !settings.showFullscreenActions })} />
+          checked={settings.showFullscreenActions}
+          onChange={() => onUpdate(toggleActionRow(settings.fullscreenActionLayout, settings.showFullscreenActions))} />
       </SettingsGroup>
 
       <SettingsGroup title='Seek bar & repeat'>

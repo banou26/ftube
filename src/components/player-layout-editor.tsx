@@ -1,13 +1,14 @@
 import type { TargetedEvent } from 'preact'
 import type { ToolbarDrop } from './player-toolbar-drop'
 import type { PlayerBarLayout } from '../player/control-layout'
-import type { PlayerProfileDraft } from '../player/control-profiles'
+import type { PlayerCustomization, PlayerProfileDraft } from '../player/control-profiles'
 
 import { css, Global } from '@emotion/react'
-import { Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react'
+import { Maximize, PanelBottom, Pencil, Plus, RotateCcw, Settings, Trash2, X } from 'lucide-react'
 import { createPortal } from 'preact/compat'
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 
+import { useMediaQuery } from '../app'
 import { cloneDefaultPlayerBarLayout, isPlayerBarLayoutDefault } from '../player/control-layout'
 import {
   createPlayerProfile,
@@ -19,8 +20,9 @@ import {
   renamePlayerProfile,
   switchPlayerProfile,
 } from '../player/control-profiles'
+import { PlayerActionCanvas } from './player-action-canvas'
 import { PlayerToolbarCanvas } from './player-toolbar-canvas'
-import { PlayerMenuCanvas, type MenuDetails, type MenuPatch } from './player-menu-canvas'
+import { PlayerMenuCanvas, type MenuDetails } from './player-menu-canvas'
 
 // The mobile gear sheet releases its inline lock after the editor mounts.
 // Use an independent rule so that close never restores a stale sheet lock.
@@ -86,11 +88,27 @@ const style = css`
     margin-top: 1.2rem;
   }
 
-  .editor-btn.jump { display: none; }
+  .workbench > section {
+    padding-left: 1.8rem;
+    border-inline-start: 1px solid var(--border-subtle);
+  }
+
+  .editor-views {
+    margin-left: auto;
+    display: flex;
+    padding: 0.3rem;
+    background: var(--bg-chip);
+    border-radius: 2.4rem;
+  }
 
   @media (max-width: 999px) {
+    height: min(96rem, 100dvh);
+    .editor-body { flex: 1; }
     .workbench { grid-template-columns: minmax(0, 1fr); }
-    .editor-btn.jump { display: inline-flex; }
+    .workbench > section { padding: 0; border: none; }
+    .editor-views { margin: 1rem 2.4rem; flex: none; }
+    .editor-views .editor-btn { flex: 1; }
+    .profile-row { padding-block: 0.8rem; }
   }
 
   .gesture-hint {
@@ -153,6 +171,9 @@ const style = css`
     background: transparent;
   }
 
+  .editor-views .editor-btn { font-size: 1.3rem; min-height: 3.4rem; padding-inline: 1.4rem; }
+  .editor-views .editor-btn[aria-pressed='true'] { background: var(--text-primary); color: var(--text-inverse); }
+  .editor-views .editor-btn:not([aria-pressed='true']):hover { background: var(--bg-chip-hover); }
   .editor-btn.icon { padding: 0; width: 3.8rem; }
   .editor-btn:hover { background: var(--bg-hover); }
   .editor-btn.secondary { background: var(--bg-chip); }
@@ -181,22 +202,27 @@ const style = css`
     .editor-header { padding-top: 0.8rem; }
     .editor-header h2 { font-size: 1.8rem; }
     .editor-actions { gap: 0.4rem; padding-block: 0.9rem; }
-    .profile-row { gap: 0.6rem; }
+    .profile-row { gap: 0.4rem; }
+    .editor-views { margin: 0.8rem 1.2rem; }
+    .editor-views .editor-btn { flex: 1 1 auto; padding-inline: 0.6rem; min-height: 3.8rem; }
     .profile-row label { flex-basis: 100%; }
-    .profile-row:has(.profile-select) label { flex-basis: auto; }
-    .profile-select { flex: 1 1 52%; width: 0; }
-    .profile-select + button { margin-right: auto; }
+    .profile-row label[for=layout-editor-profile] { position: absolute; clip-path: inset(50%); }
+    .profile-select { flex: 1 1 8rem; width: 0; font-size: 1.6rem; }
+    .profile-select + button { padding-inline: 0.6rem; }
     .profile-name { flex-basis: 100%; font-size: 1.6rem; }
     .editor-btn { padding-inline: 1rem; font-size: 1.3rem; min-height: 4rem; }
     .editor-btn.save { min-width: 5.6rem; }
     .editor-btn.reset { padding-inline: 0.6rem; }
-    .gesture-hint { font-size: 1.3rem; margin-bottom: 0.9rem; }
+  }
+
+  @media (max-width: 375px) {
+    .editor-views svg { display: none; }
   }
 `
 
 type ProfileAction = 'new' | 'rename' | 'delete'
 
-/** Edit a private copy of the toolbar, settings menu and profiles until the viewer saves. */
+/** Keep the toolbar, menu pages and fullscreen actions in the same private profile draft until Save. */
 export const PlayerLayoutEditor = ({ settings, menuDetails, newProfile, onSave, onClose }: {
   settings: PlayerProfileDraft
   menuDetails: MenuDetails
@@ -210,6 +236,10 @@ export const PlayerLayoutEditor = ({ settings, menuDetails, newProfile, onSave, 
   const backRef = useRef<HTMLButtonElement>(null)
   const [initial, setInitial] = useState(() => playerProfileDraft(settings))
   const [draft, setDraft] = useState(initial)
+  const compact = useMediaQuery('(max-width: 999px)')
+  const [view, setView] = useState<'bar' | 'menu' | 'actions'>('bar')
+  const showBar = !compact || view === 'bar'
+  const showMenu = view === 'menu' || (!compact && view === 'bar')
   const [menuDrop, setMenuDrop] = useState<ToolbarDrop>()
   const [action, setAction] = useState<ProfileAction | undefined>(newProfile ? 'new' : undefined)
   const [name, setName] = useState('')
@@ -241,6 +271,14 @@ export const PlayerLayoutEditor = ({ settings, menuDetails, newProfile, onSave, 
     setAction(mode)
   }
 
+  const applyLayout = (patch: Partial<PlayerCustomization>) => setDraft(previous => ({ ...previous, ...patch }))
+
+  const selectPanel = (next: typeof view) => {
+    setView(next)
+    const body = dialogRef.current?.querySelector('.editor-body')
+    if (body) body.scrollTop = 0
+  }
+
   const applyName = (event: Event) => {
     event.preventDefault()
     const reason = playerProfileNameError(draft, name, action === 'rename' ? activeId : undefined)
@@ -261,6 +299,23 @@ export const PlayerLayoutEditor = ({ settings, menuDetails, newProfile, onSave, 
     edit()
   }
 
+  const views = (
+    <div className='editor-views' role='group' aria-label='Player layout sections' inert={stale || !!action}>
+      {compact && (
+        <button type='button' className='editor-btn' aria-pressed={showBar} disabled={namingPage} onClick={() => selectPanel('bar')}>
+          <PanelBottom size={16} aria-hidden='true' /> Toolbar
+        </button>
+      )}
+      <button type='button' className='editor-btn' aria-pressed={showMenu} aria-label='Settings menu' onClick={() => selectPanel('menu')}>
+        <Settings size={16} aria-hidden='true' />{compact ? 'Menu' : 'Settings menu'}
+      </button>
+      <button type='button' className='editor-btn' aria-pressed={view === 'actions'} aria-label='Fullscreen actions'
+        disabled={namingPage} onClick={() => selectPanel('actions')}>
+        <Maximize size={16} aria-hidden='true' />{compact ? 'Actions' : 'Fullscreen actions'}
+      </button>
+    </div>
+  )
+
   return createPortal(
     <dialog
       ref={dialogRef}
@@ -270,7 +325,7 @@ export const PlayerLayoutEditor = ({ settings, menuDetails, newProfile, onSave, 
       onKeyDown={(event: KeyboardEvent) => event.stopPropagation()}
       onClick={(event: MouseEvent) => event.stopPropagation()}
       aria-labelledby='layout-editor-title'
-      aria-describedby='layout-editor-hint'
+      aria-describedby={compact ? undefined : 'layout-editor-hint'}
       onCancel={(event: Event) => {
         event.preventDefault()
         if (action) edit()
@@ -284,8 +339,14 @@ export const PlayerLayoutEditor = ({ settings, menuDetails, newProfile, onSave, 
           <X aria-hidden='true' size={21} />
         </button>
       </div>
+      {compact && views}
       <div className='editor-body'>
-        <p className='gesture-hint' id='layout-editor-hint'>Drag a control or menu item onto the bar, or select it to choose a position.</p>
+        {!compact && (
+          <p className='gesture-hint' id='layout-editor-hint'>
+            {view === 'actions' ? 'Drag actions to reorder them, or use the arrows.'
+              : 'Drag a control or menu item onto the bar, or select it to choose a position.'}
+          </p>
+        )}
         {stale ? (
           <div className='profile-row' role='alert'>
             <p>Player preferences changed elsewhere. Reload to edit the latest version.</p>
@@ -347,37 +408,42 @@ export const PlayerLayoutEditor = ({ settings, menuDetails, newProfile, onSave, 
                 </button>
               </>
             )}
-            <button type='button' className='editor-btn secondary jump' onClick={() => {
-              const menu = dialogRef.current?.querySelector<HTMLElement>('[data-menu-canvas]')
-              menu?.scrollIntoView({ block: 'start' })
-              menu?.querySelector<HTMLElement>('[data-menu-focus="new"]')?.focus({ preventScroll: true })
-            }}>Settings menu ↓</button>
+            {!compact && views}
           </div>
         )}
         <div key={activeId} className='workbench' inert={stale || !!action}>
-          <PlayerToolbarCanvas
-            layout={draft.playerBarLayout}
-            menuDrop={menuDrop}
-            onChange={(playerBarLayout: PlayerBarLayout) => setDraft(previous => ({ ...previous, playerBarLayout }))}
-          />
-          <PlayerMenuCanvas
-            draft={draft}
-            details={menuDetails}
-            onNaming={setNamingPage}
-            onBarDrag={setMenuDrop}
-            onChange={(patch: MenuPatch) => setDraft(previous => ({ ...previous, ...patch }))}
-          />
+          {showBar && (
+            <PlayerToolbarCanvas
+              layout={draft.playerBarLayout}
+              menuDrop={menuDrop}
+              onChange={(playerBarLayout: PlayerBarLayout) => applyLayout({ playerBarLayout })}
+            />
+          )}
+          {view === 'actions' && (
+            <PlayerActionCanvas draft={draft} onChange={applyLayout} />
+          )}
+          {showMenu && (
+            <PlayerMenuCanvas
+              draft={draft}
+              details={menuDetails}
+              onNaming={setNamingPage}
+              onBarDrag={setMenuDrop}
+              onChange={applyLayout}
+            />
+          )}
         </div>
       </div>
       <div className='editor-actions'>
-        <button
-          type='button'
-          className='editor-btn reset'
-          disabled={isPlayerBarLayoutDefault(draft.playerBarLayout) || !!action || stale}
-          onClick={() => setDraft({ ...draft, playerBarLayout: cloneDefaultPlayerBarLayout() })}
-        >
-          <RotateCcw size={15} aria-hidden='true' /> Reset bar
-        </button>
+        {showBar && (
+          <button
+            type='button'
+            className='editor-btn reset'
+            disabled={isPlayerBarLayoutDefault(draft.playerBarLayout) || !!action || stale}
+            onClick={() => setDraft({ ...draft, playerBarLayout: cloneDefaultPlayerBarLayout() })}
+          >
+            <RotateCcw size={15} aria-hidden='true' /> Reset bar
+          </button>
+        )}
         <button type='button' className='editor-btn' onClick={onClose}>Cancel</button>
         <button type='button' className='editor-btn save' disabled={!changed || !!action || namingPage || stale} onClick={() => onSave(draft)}>Save</button>
       </div>

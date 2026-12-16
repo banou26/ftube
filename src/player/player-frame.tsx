@@ -13,6 +13,7 @@ import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 
 import { watchPanel } from '../components/watch-panel'
 import { useSetting } from '../settings'
+import { visibleActions, type FullscreenAction } from './action-layout'
 import { getFullscreenElement, subscribeFullscreen } from './fullscreen'
 import { setPanel } from './session'
 
@@ -53,6 +54,7 @@ type FullscreenModule = typeof import('./fullscreen-view')
 export type Frame = {
   details: FrameDetails
   fullscreen: boolean
+  actions: FullscreenAction[]
   fullscreenTheater?: boolean
   grid: boolean
   setGrid: (open: boolean) => void
@@ -64,6 +66,18 @@ export type Frame = {
 export const FrameContext = createContext<Frame | undefined>(undefined)
 
 export const useFrame = () => useContext(FrameContext)
+
+/** Resolve the profile once for both the floating buttons and the panels they open. */
+export const useFullscreenActions = (details: FrameDetails, fullscreen: boolean) => {
+  const enabled = useSetting('showFullscreenActions')
+  const layout = useSetting('fullscreenActionLayout')
+  if (!enabled) return []
+  return visibleActions(layout).filter(id => {
+    if (id === 'comments') return !details.commentsHidden
+    if (id === 'suggestions') return fullscreen && (details.conversation || details.videos.length || details.topics?.length)
+    return true
+  })
+}
 
 // the view's code (comments, share and save) is fetched on the first full screen, so none of it weighs on the entry
 let loading: Promise<FullscreenModule> | undefined
@@ -150,7 +164,8 @@ export const PlayerFrame = (
   const [choice, setAside] = useState<{ videoId: string, panel: FrameAside }>()
   const aside = choice?.videoId === details.videoId ? choice.panel : undefined
   const [view, setView] = useState<FullscreenModule | undefined>(undefined)
-  const showFullscreenActions = useSetting('showFullscreenActions')
+  const actions = useFullscreenActions(details, fullscreen)
+  const showFullscreenActions = actions.length > 0
   const wantsView = fullscreen || (fullscreenTheater && showFullscreenActions)
 
   // youtube.com closes the open list on every switch in or out, including one open beside the player on the watch page
@@ -180,9 +195,10 @@ export const PlayerFrame = (
     if (details.panel) setAside(undefined)
   }, [details.panel])
 
+  const panelHidden = (aside === 'comments' || aside === 'suggestions') && !actions.includes(aside)
   useEffect(() => {
-    if (!wantsView) setAside(undefined)
-  }, [wantsView])
+    if (!wantsView || panelHidden) setAside(undefined)
+  }, [wantsView, panelHidden])
 
   const showAside = (open: FrameAside | undefined) => {
     if (open) setPanel(undefined)
@@ -232,7 +248,7 @@ export const PlayerFrame = (
     setAside(undefined)
     if (aside === 'suggestions') ref.current?.querySelector<HTMLButtonElement>('.fs-panels')?.focus({ preventScroll: true })
   }
-  const panel = list ?? (!wantsView || !view
+  const panel = list ?? (!wantsView || !view || panelHidden
     ? undefined
     : fullscreen && aside === 'suggestions'
       ? <view.FullscreenSuggestions key={details.videoId} details={details} onClose={close} />
@@ -252,7 +268,7 @@ export const PlayerFrame = (
       ref={ref}
       className={classes}
     >
-      <FrameContext.Provider value={{ details, fullscreen, fullscreenTheater, grid, setGrid, aside, setAside: showAside, view }}>
+      <FrameContext.Provider value={{ details, fullscreen, fullscreenTheater, actions, grid, setGrid, aside, setAside: showAside, view }}>
         {children}
         {panel ? <div className='side-panel'>{panel}</div> : undefined}
       </FrameContext.Provider>

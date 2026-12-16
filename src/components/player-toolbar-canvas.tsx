@@ -133,6 +133,16 @@ const style = css`
     color: #fff;
   }
 
+  .player::before {
+    content: '';
+    position: absolute;
+    bottom: 100%;
+    inset-inline: 0;
+    height: 1.3rem;
+    background: linear-gradient(transparent, var(--bg-menu));
+    pointer-events: none;
+  }
+
   .progress {
     height: 0.4rem;
     border-radius: 1rem;
@@ -324,10 +334,12 @@ const style = css`
   @container (max-width: 34rem) {
     .palette { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0.2rem; }
     .tile { font-size: 1.2rem; }
+    .item { min-width: 3.1rem; padding-inline: 0.3rem; }
+    .zone { gap: 0.1rem; padding-left: 4.6rem; }
     .placement button { padding: 0 0.6rem; }
   }
 
-  @media (max-height: 560px) {
+  @media (max-height: 590px) {
     .player { position: relative; }
     .tile { scroll-margin-bottom: 0; }
   }
@@ -485,8 +497,7 @@ export const PlayerToolbarCanvas = ({ layout, onChange, menuDrop }: {
     if (!panel) return
     const bounds = panel.getBoundingClientRect()
     if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return
-    // The menu editor may continue below the toolbar on phones. Stop as soon
-    // as the placement area is visible so a held drag cannot scroll past it.
+    // Stop once the placement area is visible so a held drag cannot scroll past it.
     const step = y < bounds.top + 26 ? -8
       : y > bounds.bottom - 26 ? Math.min(8, Math.max(0, rect.bottom - bounds.bottom)) : 0
     if (step) {

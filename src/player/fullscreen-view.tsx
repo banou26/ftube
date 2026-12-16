@@ -3,7 +3,7 @@ import { ChevronDown, ChevronUp, MessagesSquare, X } from 'lucide-react'
 import { createPortal } from 'preact/compat'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
-import type { Frame, FrameDetails } from './player-frame'
+import type { FrameDetails } from './player-frame'
 
 import { Check, Comments as CommentsIcon, Playlists, Save, Share } from '../components/symbols'
 import Comments from '../components/comments'
@@ -14,7 +14,6 @@ import SaveMenu from '../components/save-menu'
 import ShareDialog from '../components/share-dialog'
 import { Thumbnail } from '../components/thumbnail'
 import { useQuickShare } from '../components/use-quick-share'
-import { useSetting } from '../settings'
 import { FTUBE_SHARE_ORIGIN } from '../origins'
 import { isTypingTarget } from './controls'
 import { openOnClick, upNextHref } from './end-screen'
@@ -103,6 +102,7 @@ const style = css`
     z-index: 1;
     display: flex;
     align-items: center;
+    max-width: calc(100% - 2.4rem);
     padding: 0.4rem;
     border-radius: 2.8rem;
     background: rgba(0, 0, 0, 0.3);
@@ -111,7 +111,8 @@ const style = css`
   .fs-action {
     display: grid;
     place-items: center;
-    width: 4.8rem;
+    width: 4.4rem;
+    min-width: 0;
     height: 3.2rem;
     padding: 0;
     border: none;
@@ -119,10 +120,6 @@ const style = css`
     background: transparent;
     color: inherit;
     cursor: pointer;
-  }
-
-  .fs-action.fs-like {
-    width: 3.2rem;
   }
 
   .fs-action:hover {
@@ -139,6 +136,16 @@ const style = css`
     bottom: var(--player-controls-clearance, 0.8rem);
     z-index: 2;
     margin-left: -2rem;
+  }
+
+  /* Wrapped controls lift More videos onto the same line as the floating actions. */
+  @container player (max-width: 62rem) {
+    .fs-actions:has(+ .fs-more) { max-width: calc(100% - 7.2rem); }
+    .fs-actions + .fs-more {
+      left: 1.2rem;
+      margin-left: 0;
+      bottom: var(--player-controls-clearance, 8rem);
+    }
   }
 
   .fs-sheet {
@@ -234,106 +241,105 @@ const style = css`
   }
 `
 
-const ActionPill = (
-  { details, aside, setAside, onShare }: {
-    details: FrameDetails
-    aside: Frame['aside']
-    setAside: Frame['setAside']
-    onShare: () => void
-  },
-) => {
+const ActionPill = ({ onShare }: { onShare: () => void }) => {
+  const { details, actions, aside, setAside } = useFrame()!
   const { rate, rating, presses, burst } = useRateVideo(details.videoId, details.likeStatus)
-  const { fullscreen } = useFrame()!
-  const liked = details.likeStatus === 'LIKE'
-  const disliked = details.likeStatus === 'DISLIKE'
   const quickShare = useQuickShare(watchLink(FTUBE_SHARE_ORIGIN, details.videoId, { list: details.list }))
+  const suggestions = details.conversation ? 'Chat and suggestions' : 'Suggestions'
 
   return (
-    <div className='fs-actions'>
-      <button
-        type='button'
-        className='fs-action fs-like'
-        aria-label='Like'
-        title={liked ? 'Unlike' : 'I like this'}
-        aria-pressed={liked}
-        disabled={rating}
-        onClick={() => rate('LIKE')}
-      >
-        <RateGlyph status='LIKE' size={20} on={liked} presses={presses('LIKE')} burst={burst('LIKE')} />
-      </button>
-      <button
-        type='button'
-        className='fs-action'
-        aria-label='Dislike'
-        title={disliked ? 'Remove dislike' : 'I dislike this'}
-        aria-pressed={disliked}
-        disabled={rating}
-        onClick={() => rate('DISLIKE')}
-      >
-        <RateGlyph status='DISLIKE' size={20} on={disliked} presses={presses('DISLIKE')} burst={burst('DISLIKE')} />
-      </button>
-      {fullscreen && (details.conversation || details.videos.length > 0 || !!details.topics?.length) && (
-        <button
-          type='button'
-          className='fs-action fs-panels'
-          aria-label={details.conversation ? 'Chat and suggestions' : 'Suggestions'}
-          title={details.conversation ? 'Chat and suggestions' : 'Suggestions'}
-          aria-expanded={aside === 'suggestions'}
-          onClick={() => setAside(aside === 'suggestions' ? undefined : 'suggestions')}
-        >
-          {details.conversation ? <MessagesSquare size={20} aria-hidden='true' /> : <Playlists size={20} />}
-        </button>
-      )}
-      {details.commentsHidden
-        ? undefined
-        : (
-          <button
-            type='button'
-            className='fs-action'
-            aria-label='Comments'
-            title='Comments'
-            aria-pressed={aside === 'comments'}
-            onClick={() => setAside(aside === 'comments' ? undefined : 'comments')}
-          >
-            <CommentsIcon size={20} filled={aside === 'comments'} />
-          </button>
-        )}
-      <button
-        type='button'
-        className='fs-action'
-        data-quick-share={quickShare.quickShareButton ? 'true' : undefined}
-        aria-label='Share'
-        title={quickShare.title}
-        onClick={(event: MouseEvent) => quickShare.onShareClick(event, onShare)}
-      >
-        {quickShare.copied ? <Check size={20} /> : <Share size={20} />}
-      </button>
-      {/* youtube.com keeps Save in a More actions menu beside Report, which FTube does not have */}
-      <SaveMenu
-        videoId={details.videoId}
-        trigger={
-          <button type='button' className='fs-action' aria-label='Save' title='Save'>
-            <Save size={20} />
-          </button>
+    <div className='fs-actions' role='group' aria-label='Video actions'>
+      {actions.map(id => {
+        switch (id) {
+          case 'like':
+          case 'dislike': {
+            const like = id === 'like'
+            const status = like ? 'LIKE' : 'DISLIKE'
+            const on = details.likeStatus === status
+            return (
+              <button
+                key={id}
+                type='button'
+                className='fs-action'
+                aria-label={like ? 'Like' : 'Dislike'}
+                title={like ? on ? 'Unlike' : 'I like this' : on ? 'Remove dislike' : 'I dislike this'}
+                aria-pressed={on}
+                disabled={rating}
+                onClick={() => rate(status)}
+              >
+                <RateGlyph status={status} size={20} on={on} presses={presses(status)} burst={burst(status)} />
+              </button>
+            )
+          }
+          case 'suggestions':
+            return (
+              <button
+                key={id}
+                type='button'
+                className='fs-action fs-panels'
+                aria-label={suggestions}
+                title={suggestions}
+                aria-expanded={aside === id}
+                onClick={() => setAside(aside === id ? undefined : id)}
+              >
+                {details.conversation ? <MessagesSquare size={20} aria-hidden='true' /> : <Playlists size={20} />}
+              </button>
+            )
+          case 'comments':
+            return (
+              <button
+                key={id}
+                type='button'
+                className='fs-action'
+                aria-label='Comments'
+                title='Comments'
+                aria-pressed={aside === id}
+                onClick={() => setAside(aside === id ? undefined : id)}
+              >
+                <CommentsIcon size={20} filled={aside === id} />
+              </button>
+            )
+          case 'share':
+            return (
+              <button
+                key={id}
+                type='button'
+                className='fs-action'
+                data-quick-share={quickShare.quickShareButton ? 'true' : undefined}
+                aria-label='Share'
+                title={quickShare.title}
+                onClick={(event: MouseEvent) => quickShare.onShareClick(event, onShare)}
+              >
+                {quickShare.copied ? <Check size={20} /> : <Share size={20} />}
+              </button>
+            )
+          case 'save':
+            return (
+              <SaveMenu
+                key={id}
+                videoId={details.videoId}
+                trigger={
+                  <button type='button' className='fs-action' aria-label='Save' title='Save'>
+                    <Save size={20} />
+                  </button>
+                }
+              />
+            )
         }
-      />
+      })}
     </div>
   )
 }
 
-/**
- * Floating Like, Dislike, Comments, Share, and Save action pill for fullscreen theater mode when
- * `showFullscreenActions` is enabled. Kept free of native-fullscreen title, More videos grid, and wheel/shortcut traps.
- */
+/** Theater uses the same action order without native fullscreen's grid and shortcut handlers. */
 export const FullscreenActions = ({ shown, settings }: { shown: boolean, settings: boolean }) => {
   const frame = useFrame()!
-  const { details, aside, setAside } = frame
+  const { details, actions } = frame
   const [sharing, setSharing] = useState(false)
-  const showFullscreenActions = useSetting('showFullscreenActions')
-  if (!showFullscreenActions) return null
+  if (!actions.length) return null
   return (
     <div css={style} className={[shown && 'fs-shown', settings && 'fs-settings'].filter(Boolean).join(' ') || undefined}>
-      <ActionPill details={details} aside={aside} setAside={setAside} onShare={() => setSharing(true)} />
+      <ActionPill onShare={() => setSharing(true)} />
       {sharing
         ? createPortal(
           <ShareDialog videoId={details.videoId} title={details.title} list={details.list} onClose={() => setSharing(false)} />,
@@ -351,13 +357,12 @@ export const FullscreenActions = ({ shown, settings }: { shown: boolean, setting
  */
 export const FullscreenView = ({ shown, settings }: { shown: boolean, settings: boolean }) => {
   const frame = useFrame()!
-  const { details, grid, setGrid, aside, setAside } = frame
+  const { details, grid, setGrid, actions } = frame
   const rootRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const [sharing, setSharing] = useState(false)
   const latest = useRef({ grid, setGrid, sharing })
   latest.current = { grid, setGrid, sharing }
-  const showFullscreenActions = useSetting('showFullscreenActions')
 
   // on the player rather than the sheet, so an upward wheel pull from the top closes an open grid
   useEffect(() => {
@@ -403,8 +408,8 @@ export const FullscreenView = ({ shown, settings }: { shown: boolean, settings: 
       <div className='fs-top'>
         {details.title ? <h2 className='fs-heading'>{details.title}</h2> : undefined}
       </div>
-      {showFullscreenActions
-        ? <ActionPill details={details} aside={aside} setAside={setAside} onShare={() => setSharing(true)} />
+      {actions.length > 0
+        ? <ActionPill onShare={() => setSharing(true)} />
         : undefined}
       <button type='button' css={round} className='fs-more' aria-label='More videos' title='More videos (v)' onClick={() => setGrid(true)}>
         <ChevronUp size={24} strokeWidth={2} />
