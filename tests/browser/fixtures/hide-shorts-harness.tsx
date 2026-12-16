@@ -99,6 +99,11 @@ const makeShelfShort = (id: string, title: string) => ({
   thumbnailSrcset: null,
   animatedThumbnail: null,
   viewCount: '12K views',
+  publishedText: null,
+  durationSeconds: null,
+  isLive: null,
+  isUpcoming: null,
+  progressPercent: null,
   channel: null,
   shortsSequence: null,
 })

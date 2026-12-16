@@ -45,7 +45,8 @@ test('removing and undoing two copies addresses their own slots, in source order
   await row(page, 4).check()
   await row(page, 1).check()
   const remove = selected(page).getByRole('button', { name: 'Remove from playlist' })
-  await remove.click()
+  // Use the keyboard so the trigger owns focus on browsers that do not focus a button on pointer down.
+  await remove.press('Enter')
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(remove).toBeFocused()
   expect((await calls(page)).removes).toEqual([])

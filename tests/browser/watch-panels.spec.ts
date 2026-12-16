@@ -5,10 +5,22 @@ import { expect, test } from './test'
 
 const mount = async (page: Page, options: WatchHarnessOptions) => {
   await page.setViewportSize({ width: 1280, height: 780 })
-  await page.route('https://fkn.app/**', route => route.abort())
+  await page.route('https://fkn.app/api*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
-  await page.route('**/__yt_engine__/**', route => route.abort())
+  // Keep the hidden application's real player from replacing the fixture's transcript seek handler.
+  await page.route('**/__yt_engine__/local.ts*', route => route.fulfill({
+    contentType: 'text/javascript',
+    body: `export const startLocalEngine = async () => ({
+      signedIn: false, close() {}, api: {
+        session: async () => ({ signedIn: false, accounts: [] }),
+        warmPlayback: async () => null,
+        prefetchPlayback: async () => null,
+        openPlayback: async () => new Promise(() => {}),
+        closePlayback: async () => null,
+      },
+    })`,
+  }))
   await page.goto('/privacy')
   const host = page.locator('[data-watch-harness]')
   await expect(async () => {
