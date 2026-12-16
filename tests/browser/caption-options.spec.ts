@@ -183,7 +183,7 @@ test('the Options panel restyles the captions, the look stays for the next visit
   const styled = {
     color: 'rgb(255, 255, 0)',
     background: 'rgba(8, 8, 8, 0.25)',
-    family: '"Comic Sans MS", Impact, Handlee, fantasy',
+    family: expect.stringMatching(/^(?:"Comic Sans MS"|Comic Sans MS), Impact, Handlee, fantasy$/),
     size: 125,
   }
   await expect.poll(async () => (await cue())?.color).toBe(styled.color)
