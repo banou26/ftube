@@ -99,6 +99,7 @@ const makeShelfShort = (id: string, title: string) => ({
   thumbnailSrcset: null,
   animatedThumbnail: null,
   viewCount: '12K views',
+  channel: null,
   shortsSequence: null,
 })
 
@@ -116,6 +117,7 @@ const answers: Record<string, unknown> = {
   HomeFeed: {
     home: {
       __typename: 'HomeFeed',
+      playlists: [],
       items: [
         makeVideo('home-video', 'Home Regular Video'),
         makeVideo('home-short', 'Home Feed Short', true),
@@ -290,6 +292,7 @@ const createMockClient = (home?: 'shelf' | 'paged') => new Client({
       data = {
         home: {
           __typename: 'HomeFeed',
+          playlists: [],
           items,
           shorts: [makeShelfShort(`shelf-${number}`, `Shelf Short ${number}`)],
           chips: [],

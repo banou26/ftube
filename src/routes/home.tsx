@@ -1,11 +1,14 @@
+import type { HomePreferences, HomeTag } from '../feeds/home-tags'
 import type { HomeFeedPage } from './home-feed'
 
 import { css } from '@emotion/react'
-import { ChevronLeft, ChevronRight, Search } from 'lucide-react'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { lazy, Suspense } from 'preact/compat'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 
 import { chipStyle } from '../components/ui/choice-styles'
+import { ChevronLeft, ChevronRight, Filter, Search } from '../components/symbols'
+import { PlaylistCard } from '../components/playlist-card'
 import { useDocumentTitle } from '../app'
 import { cameBack } from '../back-navigation'
 import { DataFailure } from '../components/data-failure'
@@ -16,13 +19,19 @@ import { focusHeaderSearch } from '../components/mobile-search'
 import { PAGE_BACKDROP_CHROME_BG, PAGE_BACKDROP_GUIDE_BG } from '../components/page-backdrop'
 import { FeedSentinel, useInfiniteFeed } from '../components/use-infinite-feed'
 import { ShortsShelf } from '../components/shorts-shelf'
-import { VideoGrid } from '../components/video-grid'
-import { EMPTY_PAGES_LIMIT, trailingEmptyPages } from '../feeds/filter'
-import { useFeedViewSettings } from '../feeds/settings'
+import { FeedGrid, VideoGrid } from '../components/video-grid'
+import { EMPTY_PAGES_LIMIT, matchesBlockedChannels, matchesBlockedKeywords } from '../feeds/filter'
+import { homeMatcher, labelForTag, tagKey } from '../feeds/home-tags'
+import { useGroups } from '../groups/store'
+import { channelKey, useSession } from '../session'
+import { updateFeedViewSettings, useFeedViewSettings } from '../feeds/settings'
 import { gql } from '../generated'
 import { markStartup } from '../perf'
 import { useSetting } from '../settings'
 import { homeFeedFilters, homeFeedPages } from './home-feed'
+
+const HomeEditor = lazy(() => import('../components/home-editor'))
+const Subscriptions = lazy(() => import('./feed-subscriptions').then(module => ({ default: module.HomeSubscriptionsFeed })))
 
 const HOME_FEED_QUERY = gql(`
   query HomeFeed($chip: ID, $cursor: String) {
@@ -51,8 +60,10 @@ const HOME_FEED_QUERY = gql(`
         notInterestedToken
         dontRecommendToken
       }
+      playlists { id title thumbnail videoCountText channel { id name } }
       shorts {
         id
+        channel { id name }
         title
         inlinePlayerParams
         thumbnail
@@ -85,6 +96,29 @@ const style = css`
     min-height: 4.8rem;
     margin-bottom: 1.2rem;
     background: var(--bg-base);
+  }
+
+  .edit-home {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 3.6rem;
+    height: 3.6rem;
+    padding: 0;
+    border: none;
+    border-radius: 0.8rem;
+    background: var(--bg-chip);
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+
+  .edit-home:hover { background: var(--bg-chip-hover); }
+  .edit-home[aria-expanded='true'] { background: var(--bg-inverse); color: var(--text-inverse); }
+
+  @media (max-width: 540px) {
+    .rail, .chips > .track { gap: 0.6rem; }
+    .rail .rail-arrow { width: 3.2rem; }
+    .rail .rail-arrow .circle { height: 3.2rem; width: 3.2rem; }
   }
 
   .rail-chips {
@@ -255,8 +289,20 @@ const style = css`
   }
 `
 
-const HomePage = () => {
-  useDocumentTitle()
+const HomeContent = ({ signedIn }: { signedIn: boolean }) => {
+  const groups = useGroups()
+  const feedSettings = useFeedViewSettings()
+  const { home } = feedSettings
+  const [subscriptions, setSubscriptions] = useState(false)
+  const [selected, setSelected] = useState<string[]>([])
+  const [editing, setEditing] = useState(false)
+  const closeEditor = useCallback(() => setEditing(false), [])
+  const active = useMemo(() => home.tags.filter(tag => selected.includes(tagKey(tag))), [selected, home.tags])
+  const matches = useMemo(() => homeMatcher(active, home.excluded, groups), [active, home.excluded, groups])
+  const format = active.find(tag => tag.kind === 'format')?.value
+  const playlistsOnly = format === 'Playlists'
+  const postsOnly = format === 'Posts' || selected.includes('format:posts')
+  const showSubscriptions = signedIn && (subscriptions || postsOnly) && !playlistsOnly
   const [chip, setChip] = useState<string>()
   const [loaded, setLoaded] = useState<{ chip?: string, pages: HomeFeedPage[] }>({ pages: [] })
   // continuations come back with an empty chips list, so the rail is kept in state rather than read off the current page
@@ -271,24 +317,34 @@ const HomePage = () => {
   const [{ data, error, fetching, operation }, reexecute] = useQuery({
     query: HOME_FEED_QUERY,
     variables: { chip, cursor: pages[pages.length - 1]?.cursor },
-    requestPolicy
+    requestPolicy,
+    pause: showSubscriptions,
   })
 
   // urql holds the previous result while the next request is in flight, so a page is only usable once it is known to come from the selected chip
-  const page = operation?.variables.chip === chip ? data?.home : undefined
+  const page = !showSubscriptions && operation?.variables.chip === chip ? data?.home : undefined
   const feed = homeFeedPages(pages, page)
   const shorts = useInfiniteFeed({ pages: feed.shorts, key: short => short.id }).items
   const { items, cursor } = useInfiniteFeed({ pages: feed.videos, key: video => video.id })
   const hideShorts = useSetting('hideShorts')
-  const feedSettings = useFeedViewSettings()
+  const playlists = useInfiniteFeed({
+    pages: feed.videos.map(part => ({ items: part.playlists ?? [], cursor: part.cursor })), key: list => list.id,
+  }).items
   const [panelOpen, setPanelOpen] = useState(false)
   const layout = feedSettings.layouts.home
   const cardStyle = feedSettings.cardStyles[layout]
   const dismissed = useDismissed()
   const { keepsVideo, keepsShort } = homeFeedFilters(feedSettings, hideShorts, dismissed)
-  const visibleShorts = shorts.filter(keepsShort)
-  const visibleItems = items.filter(keepsVideo)
-  const stalled = trailingEmptyPages(feed.videos, keepsVideo) >= EMPTY_PAGES_LIMIT
+  const keepShort = (short: HomeFeedPage['shorts'][number]) =>
+    keepsShort(short) && matches({ ...short, isShort: true }) && !matchesBlockedChannels(short, feedSettings.blockedChannels)
+  const keepCard = (video: HomeFeedPage['items'][number]) => keepsVideo(video) && matches(video)
+  const keepList = (list: typeof playlists[number]) => matches(list, false, true)
+    && !matchesBlockedChannels(list, feedSettings.blockedChannels) && !matchesBlockedKeywords(list, feedSettings.blockedKeywords)
+  const visibleShorts = shorts.filter(keepShort)
+  const visibleItems = items.filter(keepCard)
+  const visibleLists = playlistsOnly ? playlists.filter(keepList) : []
+  const stalled = feed.videos.length >= EMPTY_PAGES_LIMIT && feed.videos.slice(-EMPTY_PAGES_LIMIT).every(part =>
+    playlistsOnly ? !part.playlists?.some(keepList) : !part.items.some(keepCard) && !part.shorts.some(keepShort))
 
   useEffect(() => {
     const chips = page?.chips
@@ -307,18 +363,47 @@ const HomePage = () => {
   }, [page, chip])
 
   const chips = rail.chips.filter(entry => entry.id !== rail.allId)
-  const hasFeedContent = items.length > 0 || shorts.length > 0
-  const hasVisibleContent = visibleItems.length > 0 || visibleShorts.length > 0
-  const showDisplayControls = hasFeedContent || chips.length > 0
+  const hasFeedContent = items.length > 0 || shorts.length > 0 || playlists.length > 0
+  const hasVisibleContent = visibleItems.length > 0 || visibleShorts.length > 0 || visibleLists.length > 0
+  const all = chip === undefined && !showSubscriptions && !active.length
+  const showDisplayControls = hasFeedContent || chips.length > 0 || signedIn || home.tags.length > 0
+    || home.excluded.length > 0 || !all || editing || panelOpen
   const empty = !fetching && !error && !hasVisibleContent && (stalled || !cursor)
+  const labels = new Set(home.tags.filter(tag => tag.kind === 'keyword').map(tag => tag.value.toLowerCase()))
+  const topics = chips.filter(entry => !labels.has(entry.label.toLowerCase()))
+  const selectTopic = (id?: string) => {
+    setChip(id)
+    setSubscriptions(false)
+    setSelected([])
+    setLoaded({ chip: id, pages: [] })
+  }
+  const showTag = (tag: HomeTag) => {
+    const key = tagKey(tag)
+    const topic = tag.kind === 'keyword' && !showSubscriptions
+      ? chips.find(entry => entry.label.toLowerCase() === tag.value.toLowerCase())
+      : undefined
+    if (topic) return selectTopic(chip === topic.id ? undefined : topic.id)
+    if (tag.kind === 'format' && tag.value === 'Playlists') setSubscriptions(false)
+    if (tag.kind === 'format' && tag.value === 'Posts') setSubscriptions(true)
+    setChip(undefined)
+    setSelected(prev => prev.includes(key) ? prev.filter(id => id !== key)
+      : [...prev.filter(id => tag.kind !== 'format' || !id.startsWith('format:')), key])
+  }
+  const save = (draft: HomePreferences) => {
+    updateFeedViewSettings({ home: draft })
+    setSelected(keys => keys.filter(key => draft.tags.some(tag => tagKey(tag) === key)))
+    closeEditor()
+  }
+  const toggleSubscriptions = () => {
+    setSubscriptions(!showSubscriptions)
+    setChip(undefined)
+    setLoaded({ pages: [] })
+    setSelected(prev => prev.filter(key => key !== 'format:playlists' && key !== 'format:posts'))
+  }
 
   useEffect(() => {
     if (!fetching && (page !== undefined || Boolean(error))) markStartup('feed-ready')
   }, [fetching, page, error])
-
-  useEffect(() => {
-    if (!showDisplayControls && panelOpen) setPanelOpen(false)
-  }, [showDisplayControls, panelOpen])
 
   useEffect(() => {
     const scroller = scrollerRef.current
@@ -341,7 +426,7 @@ const HomePage = () => {
       observer.disconnect()
       scroller.removeEventListener('scroll', measure)
     }
-  }, [showDisplayControls, chips.length])
+  }, [showDisplayControls, topics.length, home.tags.length, showSubscriptions])
 
   const scrollRail = (direction: -1 | 1) => {
     const scroller = scrollerRef.current
@@ -359,12 +444,16 @@ const HomePage = () => {
       {showDisplayControls
         ? (
           <div className='rail'>
-            <div className='rail-chips' hidden={chips.length === 0}>
+            <button type='button' className='edit-home' aria-label='Personalized feed' title='Personalized feed'
+              aria-haspopup='dialog' aria-expanded={editing} onClick={() => setEditing(true)}>
+              <Filter size={22} />
+            </button>
+            <div className='rail-chips'>
               {arrows.start
                 ? (
                   <button type='button' className='rail-arrow start' aria-label='Scroll filters left' onClick={() => scrollRail(-1)}>
                     <span className='circle'>
-                      <ChevronLeft size={24} strokeWidth={1.5} />
+                      <ChevronLeft size={24} />
                     </span>
                   </button>
                 )
@@ -373,19 +462,42 @@ const HomePage = () => {
                 <div className='track' ref={trackRef}>
                   <button
                     type='button'
-                    className={chip === undefined ? 'chip active' : 'chip'}
-                    aria-pressed={chip === undefined}
-                    onClick={() => setChip(undefined)}
+                    className={all ? 'chip active' : 'chip'}
+                    aria-pressed={all}
+                    onClick={() => selectTopic()}
                   >
                     All
                   </button>
-                  {chips.map(entry => (
+                  {signedIn && (
+                    <button type='button' className='chip' aria-pressed={showSubscriptions} onClick={toggleSubscriptions}>
+                      Subscriptions
+                    </button>
+                  )}
+                  {showSubscriptions && !home.tags.some(tag => tagKey(tag) === 'format:posts') && (
+                    <button type='button' className='chip' aria-pressed={postsOnly} onClick={() => showTag({ kind: 'format', value: 'Posts' })}>
+                      Posts
+                    </button>
+                  )}
+                  {home.tags.map(tag => {
+                    const key = tagKey(tag)
+                    const isTopic = tag.kind === 'keyword' && chip !== undefined
+                      && chips.some(entry => entry.id === chip && entry.label.toLowerCase() === tag.value.toLowerCase())
+                    return (
+                      <button key={key} type='button' className='chip' title={tag.kind}
+                        aria-pressed={selected.includes(key) || isTopic}
+                        disabled={tag.kind === 'format' && tag.value === 'Posts' && !signedIn}
+                        onClick={() => showTag(tag)}>
+                        {labelForTag(tag, groups)}
+                      </button>
+                    )
+                  })}
+                  {topics.map(entry => (
                     <button
                       key={entry.id}
                       type='button'
                       className={entry.id === chip ? 'chip active' : 'chip'}
                       aria-pressed={entry.id === chip}
-                      onClick={() => setChip(entry.id)}
+                      onClick={() => selectTopic(entry.id)}
                     >
                       {entry.label}
                     </button>
@@ -396,7 +508,7 @@ const HomePage = () => {
                 ? (
                   <button type='button' className='rail-arrow end' aria-label='Scroll filters right' onClick={() => scrollRail(1)}>
                     <span className='circle'>
-                      <ChevronRight size={24} strokeWidth={1.5} />
+                      <ChevronRight size={24} />
                     </span>
                   </button>
                 )
@@ -417,46 +529,86 @@ const HomePage = () => {
           </div>
         )
         : undefined}
-      {empty
-        ? hasFeedContent
-          ? <p className='notice'>Filters hide everything on this page.</p>
-          : chip === undefined
-          ? (
-            <div className='empty'>
-              <h2>Try searching to get started</h2>
-              <p>Start watching videos to help us build a feed of videos you'll love.</p>
-              <button type='button' className='empty-action' onClick={focusHeaderSearch}>
-                <Search size={18} strokeWidth={1.75} aria-hidden='true' />
-                Search videos
-              </button>
-            </div>
-          )
-          : <p className='notice'>No videos under this filter.</p>
-        : (
-          <VideoGrid
-            videos={visibleItems}
-            shelf={<ShortsShelf shorts={visibleShorts} />}
-            fetching={fetching && !hasVisibleContent}
-            recommendable
-            inlinePreview
-            layout={layout}
-            cardStyle={cardStyle}
-            showDuration={feedSettings.showDuration}
-            showDescription={cardStyle.descriptionLines > 0}
-            descriptionLines={cardStyle.descriptionLines}
+      {editing && (
+        <Suspense fallback={null}>
+          <HomeEditor
+            settings={feedSettings}
+            groups={groups}
+            topics={[...new Set(chips.map(entry => entry.label))]}
+            channels={[...new Set(items.flatMap(item => item.channel?.name ? [item.channel.name] : []))]}
+            onClose={closeEditor}
+            onSave={save}
           />
+        </Suspense>
+      )}
+      {showSubscriptions
+        ? (
+          <Suspense fallback={<p className='notice'>Loading subscriptions…</p>}>
+            <Subscriptions postsOnly={postsOnly} matches={matches} />
+          </Suspense>
+          )
+        : (
+          <>
+            {empty
+              ? hasFeedContent && !playlistsOnly
+                ? <p className='notice'>Filters hide everything on this page.</p>
+                : all && !hasFeedContent
+                ? (
+                  <div className='empty'>
+                    <h2>Try searching to get started</h2>
+                    <p>Start watching videos to help us build a feed of videos you'll love.</p>
+                    <button type='button' className='empty-action' onClick={focusHeaderSearch}>
+                      <Search size={18} />
+                      Search videos
+                    </button>
+                  </div>
+                )
+                : <p className='notice'>{playlistsOnly ? 'No playlists under this filter.' : 'No videos under this filter.'}</p>
+              : playlistsOnly
+                ? (
+                  <FeedGrid layout={layout} cardStyle={cardStyle}>
+                    {visibleLists.map(list => <PlaylistCard key={list.id} {...list} channelName={list.channel?.name} />)}
+                  </FeedGrid>
+                )
+              : (
+                <VideoGrid
+                  videos={visibleItems}
+                  shelf={<ShortsShelf shorts={visibleShorts} />}
+                  fetching={fetching && !hasVisibleContent}
+                  recommendable
+                  inlinePreview
+                  layout={layout}
+                  cardStyle={cardStyle}
+                  showDuration={feedSettings.showDuration}
+                  showDescription={cardStyle.descriptionLines > 0}
+                  descriptionLines={cardStyle.descriptionLines}
+                />
+              )}
+            {error && !fetching ? <DataFailure error={error} reexecute={reexecute} /> : undefined}
+            {fetching && hasVisibleContent ? <p className='notice'>Loading more…</p> : undefined}
+            {stalled && cursor && !fetching && !error
+              ? <button type='button' className='load-more' onClick={onMore}>Load more</button>
+              : undefined}
+            <FeedSentinel onVisible={onMore} disabled={fetching || !cursor || Boolean(error) || stalled} />
+          </>
         )}
-      {error && !fetching ? <DataFailure error={error} reexecute={reexecute} /> : undefined}
-      {fetching && hasVisibleContent ? <p className='notice'>Loading more…</p> : undefined}
-      {stalled && cursor && !fetching && !error
-        ? <button type='button' className='load-more' onClick={onMore}>Load more</button>
-        : undefined}
-      <FeedSentinel onVisible={onMore} disabled={fetching || !cursor || Boolean(error) || stalled} />
       {showDisplayControls
         ? <FeedSettingsPanel surface='home' open={panelOpen} onClose={() => setPanelOpen(false)} />
         : undefined}
     </main>
   )
+}
+
+const HomePage = () => {
+  useDocumentTitle()
+  const session = useSession()
+  const account = session.accounts.find(item => item.selected)
+  const viewer = session.signedIn ? (account ? channelKey(account) : session.handle ?? 'viewer') : 'guest'
+  // The first account check races the first Home page. Only a later change invalidates that page.
+  const initialViewer = useRef<string>(undefined)
+  if (session.ready) initialViewer.current ??= viewer
+  const key = !session.ready || initialViewer.current === viewer ? 'initial' : viewer
+  return <HomeContent key={key} signedIn={session.signedIn && session.ready} />
 }
 
 export default HomePage

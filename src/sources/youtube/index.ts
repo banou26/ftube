@@ -1335,6 +1335,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
 
   const homePage = (kind: string, feed: Feed): SourceHomePage => {
     const result: SourceHomePage = {
+      playlists: pagePlaylists(feed),
       items: pageItems(feed, { includeShorts: false }),
       shorts: shortsItems(feed),
     }
@@ -2329,7 +2330,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
       const kind = chip ? `home:${chip}` : 'home'
       if (cursor) {
         const next = await homeContinuations.resolve(kind, cursor)
-        return { items: next.items, shorts: next.shorts, chips: [], cursor: next.cursor }
+        return { ...next, chips: [] }
       }
       const currentSignedIn = signedIn?.()
       if (currentSignedIn !== homeFiltersSignedIn) {
@@ -2347,10 +2348,8 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
             homeFilters.set(chip, remembered)
             const result = homePage(kind, filtered)
             return {
-              items: result.items,
-              shorts: result.shorts,
+              ...result,
               chips: remembered.chips.map((entry) => ({ ...entry, selected: entry.id === chip })),
-              cursor: result.cursor,
             }
           } catch {
             // Stale or expired filter continuation: fall through to a fresh Home fetch.
@@ -2364,11 +2363,9 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
       const filtered = filter && feed.applyFilter ? await feed.applyFilter(filter) : feed
       const result = homePage(kind, filtered)
       return {
-        items: result.items,
-        shorts: result.shorts,
+        ...result,
         // Chips come from the unfiltered response: the filtered one echoes back a reduced set that would make the rail collapse after one click.
         chips: chip ? chips.map((entry) => ({ ...entry, selected: entry.id === chip })) : chips,
-        cursor: result.cursor,
       }
     },
     // Playback is deliberately NOT taken from the sequence even though it prefetches a player response: that would trade a proven path for a preview-tier one.

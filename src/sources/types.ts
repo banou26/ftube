@@ -141,6 +141,7 @@ export type SourceFeedChip = {
 }
 
 export type SourceHomePage = {
+  playlists?: SourcePlaylist[]
   items: SourceVideo[]
   shorts: SourceVideo[]
   cursor?: string

@@ -234,7 +234,8 @@ const answers = (operationName: string, variables: Record<string, unknown> = {})
     homeRequests += 1
     return {
       home: {
-        __typename: 'HomePage',
+        __typename: 'HomeFeed',
+        playlists: [],
         items: [
           makeVideo({
             id: `home-filtered-${pageNum}`,
