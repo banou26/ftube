@@ -3,8 +3,8 @@ import type { TargetedFocusEvent, TargetedSubmitEvent } from 'preact'
 import type { ChannelTab, ChannelViewQuery, CommunityPostsQuery } from '../generated/graphql'
 
 import { css } from '@emotion/react'
-import { ChevronDown, Link2, Search, Users } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { ChevronDown, Search, Users } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 import { Link, useLocation, useSearch } from 'wouter'
 
@@ -20,7 +20,6 @@ import { ShortsGrid } from '../components/shorts-grid'
 import { SubscribeButton } from '../components/subscribe-button'
 import { Menu, MenuItem } from '../components/ui/menu'
 import { FeedSentinel, useInfiniteFeed } from '../components/use-infinite-feed'
-import { VerifiedBadge } from '../components/verified-badge'
 import { VideoGrid } from '../components/video-grid'
 import { EMPTY_PAGES_LIMIT, matchesBlockedKeywords, matchesFeedViewFilter, trailingEmptyPages } from '../feeds/filter'
 import { useFeedViewSettings } from '../feeds/settings'
@@ -29,12 +28,14 @@ import { channelKey, useSession } from '../session'
 import { useSetting } from '../settings'
 import { CHANNEL_NOT_FOUND, CHANNEL_UNAVAILABLE } from '../sources/types'
 import { getPreviousSubscriptionSeenAt, markSubscriptionSeen } from '../subscriptions/seen'
-import { CHANNEL_ABOUT_QUERY, ChannelAboutDialog } from './channel-about'
+import { CHANNEL_ABOUT_QUERY, ChannelAbout } from './channel-about'
+import { FeaturedChannels } from './channel-featured'
+import { ChannelHeader, ChannelHeaderSkeleton } from './channel-header'
 import { ChannelHome } from './channel-home'
 import { orderChannelPosts, POST_ORDERS, type PostOrder } from './channel-posts'
 import { visibleChannelShelves } from './channel-rows'
 import { ChannelStore } from './channel-store'
-import { CHANNEL_TAB_PATHS } from './channel-tabs'
+import { CHANNEL_TAB_PATHS, focusChannelTab, revealChannelTab } from './channel-tabs'
 
 type VideosPage = ChannelViewQuery['channel']['videos']
 type PostsPage = CommunityPostsQuery['communityPosts'] | NonNullable<ChannelViewQuery['channel']['posts']>
@@ -140,6 +141,15 @@ const CHANNEL_VIEW_QUERY = gql(`
       }
       availableTabs
       tab
+      featuredChannels {
+        id
+        name
+        avatar
+        subscriberCountText
+        handle
+        isVerified
+        isVerifiedArtist
+      }
       sortOptions
       appliedSort
       sortMenu
@@ -311,6 +321,7 @@ const TAB_LABELS: Record<ChannelTab, string> = {
   PLAYLISTS: 'Playlists',
   COMMUNITY: 'Posts',
   STORE: 'Store',
+  CHANNELS: 'Channels',
   ABOUT: 'About',
   SEARCH: 'Search',
 }
@@ -330,203 +341,6 @@ const style = css`
   margin: 0 auto;
   padding: 2.4rem 0;
 
-  .banner {
-    display: block;
-    width: 100%;
-    aspect-ratio: 6.2 / 1;
-    border-radius: 1.6rem;
-    object-fit: cover;
-    background: var(--bg-elevated);
-  }
-
-  .header {
-    display: flex;
-    align-items: center;
-    gap: 2.4rem;
-    margin-top: 2.4rem;
-  }
-
-  .avatar-wrap {
-    position: relative;
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 50%;
-    text-decoration: none;
-  }
-
-  .avatar-wrap.live {
-    padding: 0.4rem;
-    box-shadow: 0 0 0 0.25rem #e1002d;
-  }
-
-  .avatar-live-badge {
-    position: absolute;
-    bottom: -0.6rem;
-    left: 50%;
-    transform: translateX(-50%);
-    padding: 0.15rem 0.6rem;
-    border: 0.2rem solid var(--bg);
-    border-radius: 0.4rem;
-    background: #e1002d;
-    color: #fff;
-    font-size: 1.1rem;
-    font-weight: 700;
-    line-height: 1.4rem;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    pointer-events: none;
-  }
-
-  .avatar {
-    flex: none;
-    width: 16rem;
-    height: 16rem;
-    border-radius: 50%;
-    overflow: hidden;
-    background: var(--bg-chip);
-  }
-
-  .avatar img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-
-  .avatar.fallback {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 6.4rem;
-    font-weight: 500;
-    color: var(--text-primary);
-  }
-
-  .info {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .header .name {
-    font-size: 3.6rem;
-    font-weight: 700;
-    line-height: 5rem;
-    color: var(--text-primary);
-  }
-
-  .header .meta {
-    margin-top: 0.4rem;
-    font-size: 1.4rem;
-    line-height: 2rem;
-    color: var(--text-secondary);
-  }
-
-  .header .description {
-    display: flex;
-    max-width: min(60rem, 100%);
-    margin-top: 0.8rem;
-    padding: 0;
-    border: none;
-    background: none;
-    font: inherit;
-    font-size: 1.4rem;
-    line-height: 2rem;
-    color: var(--text-secondary);
-    text-align: left;
-  }
-
-  .header button.description {
-    cursor: pointer;
-  }
-
-  .header .description-text {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .header button.description .description-text {
-    text-overflow: clip;
-    mask-image: linear-gradient(to right, #000 calc(100% - 2.4rem), transparent);
-  }
-
-  .header .description .more,
-  .header .more-links {
-    flex: none;
-    margin-left: 0.4rem;
-    padding: 0;
-    border: none;
-    background: none;
-    font: inherit;
-    font-weight: 500;
-    color: var(--text-primary);
-    cursor: pointer;
-  }
-
-  .links {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    margin-top: 0.8rem;
-    min-height: 2rem;
-    font-size: 1.4rem;
-    line-height: 2rem;
-    color: var(--accent);
-  }
-
-  .links-skeleton span {
-    display: block;
-    width: 18rem;
-    max-width: 100%;
-    height: 1.4rem;
-    border-radius: 0.4rem;
-    background: var(--bg-elevated);
-    animation: channel-skeleton-pulse 1.6s ease-in-out infinite;
-  }
-
-  .links a {
-    min-width: 0;
-    overflow: hidden;
-    color: var(--accent);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .links .more-links {
-    margin-left: 0;
-  }
-
-  .subscribe-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.8rem;
-    margin-top: 1.2rem;
-  }
-
-  .owner-action {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.6rem;
-    height: 3.6rem;
-    padding: 0 1.6rem;
-    border-radius: 1.8rem;
-    background: var(--bg-chip);
-    color: var(--text-primary);
-    font-size: 1.4rem;
-    font-weight: 500;
-    text-decoration: none;
-    white-space: nowrap;
-    transition: background 0.15s ease;
-  }
-
-  .owner-action:hover {
-    background: var(--bg-chip-hover);
-  }
-
   /* The rule is an inset shadow rather than a border so the active tab's
      underline can cover it inside the strip, which scrolls on a phone. */
   .tabs {
@@ -534,7 +348,7 @@ const style = css`
     align-items: center;
     gap: 2.4rem;
     min-height: 4.8rem;
-    margin-top: 2.4rem;
+    margin-top: 1.2rem;
     overflow-x: auto;
     scrollbar-width: none;
     box-shadow: inset 0 -1px var(--border-subtle);
@@ -676,69 +490,6 @@ const style = css`
     font-size: 1.3rem;
   }
 
-  .skeleton-pulse {
-    animation: channel-skeleton-pulse 1.6s ease-in-out infinite;
-  }
-
-  .skeleton-slot {
-    display: flex;
-    align-items: center;
-    height: 2rem;
-  }
-
-  .skeleton-slot span {
-    display: block;
-    height: 1.4rem;
-    border-radius: 0.4rem;
-    background: var(--bg-elevated);
-  }
-
-  .skeleton-name {
-    height: 5rem;
-  }
-
-  .skeleton-name span {
-    width: 24rem;
-    max-width: 70%;
-    height: 3.4rem;
-    border-radius: 0.6rem;
-  }
-
-  .skeleton-meta {
-    margin-top: 0.4rem;
-  }
-
-  .skeleton-meta span {
-    width: 28rem;
-    max-width: 85%;
-  }
-
-  .skeleton-desc {
-    margin-top: 0.8rem;
-  }
-
-  .skeleton-desc span {
-    width: 42rem;
-    max-width: 100%;
-  }
-
-  .skeleton-links {
-    margin-top: 0.8rem;
-  }
-
-  .skeleton-links span {
-    width: 18rem;
-    max-width: 60%;
-  }
-
-  .skeleton-button {
-    display: block;
-    width: 10.6rem;
-    height: 3.6rem;
-    border-radius: 1.8rem;
-    background: var(--bg-elevated);
-  }
-
   .post-skeleton {
     padding: 1.6rem;
     border: 1px solid var(--border-subtle);
@@ -847,84 +598,7 @@ const style = css`
     line-height: 1.8rem;
     color: var(--text-primary);
   }
-
-  @media (max-width: 768px) {
-    .header {
-      flex-direction: column;
-      align-items: center;
-      text-align: center;
-    }
-
-    .avatar-wrap.live {
-      padding: 0.3rem;
-    }
-
-    .avatar-live-badge {
-      font-size: 1rem;
-    }
-
-    .avatar {
-      width: 9.6rem;
-      height: 9.6rem;
-    }
-
-    .avatar.fallback {
-      font-size: 4rem;
-    }
-
-    /* full width rather than shrink-wrapped, or the one-line description
-       would size it to the whole unwrapped text */
-    .info {
-      width: 100%;
-    }
-
-    .header .description,
-    .header .links,
-    .header .subscribe-row {
-      justify-content: center;
-    }
-
-    .header .description {
-      margin-inline: auto;
-    }
-
-    .header .name {
-      font-size: 2.4rem;
-      line-height: 3.2rem;
-    }
-
-    .skeleton-slot {
-      justify-content: center;
-    }
-
-    .skeleton-name {
-      height: 3.2rem;
-    }
-
-    .skeleton-name span {
-      width: 18rem;
-      height: 2.4rem;
-    }
-  }
 `
-
-const ChannelHeaderSkeleton = () => (
-  <>
-    <div className='banner skeleton-pulse' aria-hidden='true' />
-    <header className='header skeleton-pulse' aria-hidden='true'>
-      <div className='avatar' />
-      <div className='info'>
-        <div className='skeleton-slot skeleton-name'><span /></div>
-        <div className='skeleton-slot skeleton-meta'><span /></div>
-        <div className='skeleton-slot skeleton-desc'><span /></div>
-        <div className='skeleton-slot skeleton-links'><span /></div>
-        <div className='subscribe-row'>
-          <span className='skeleton-button' />
-        </div>
-      </div>
-    </header>
-  </>
-)
 
 const PostCardSkeleton = () => (
   <div className='post-skeleton' aria-hidden='true'>
@@ -959,16 +633,13 @@ const normalizeHandle = (value: string | null | undefined) =>
  * A channel at one of youtube.com's addresses for it. `id` is what the source resolves (a UC id, `@handle`, `c/<name>` or
  * `user/<name>`), `base` the address without a tab, and `tab` the one the address names.
  */
-export const ChannelPage = ({ id, base, tab: requestedTab }: { id: string, base: string, tab?: ChannelTab }) => {
+export const ChannelPage = ({ id, base, tab }: { id: string, base: string, tab?: ChannelTab }) => {
   const { signedIn, handle: sessionHandle, accounts } = useSession()
   const viewer = signedIn ? channelKey(accounts.find(account => account.selected) ?? {}) : undefined
   const enteredWith = useMemo(() => getPreviousSubscriptionSeenAt(id), [id, viewer])
   const search = useSearch()
   const urlParams = new URLSearchParams(search)
   const [location, navigate] = useLocation()
-  // youtube.com's /about opens the channel with its About dialog over it
-  const aboutRequested = requestedTab === 'ABOUT'
-  const tab = aboutRequested ? undefined : requestedTab
   const sort = urlParams.get('sort') ?? undefined
   const filter = urlParams.get('filter') ?? undefined
   const channelQuery = urlParams.get('query') ?? undefined
@@ -1026,15 +697,15 @@ export const ChannelPage = ({ id, base, tab: requestedTab }: { id: string, base:
 
   const activeTab = data?.channel.tab
   const displayTab = activeTab ?? tab
+  const aboutHref = `${channelPath}/about`
   const hasAbout = data?.channel.availableTabs.includes('ABOUT') === true
-  // asked with the page rather than on "...more": the header's links line is read off it
-  const [{ data: aboutData, error: aboutError }] = useQuery({
+  // Share one About read between the banner and the full list of links.
+  const [{ data: aboutData, error: aboutError, fetching: fetchingAbout, operation: aboutOperation }, reexecuteAbout] = useQuery({
     query: CHANNEL_ABOUT_QUERY,
     variables: { id },
     pause: !hasAbout,
   })
-  const about = aboutData?.channelAbout ?? undefined
-  const [firstLink, ...moreLinks] = about?.links ?? []
+  const about = hasAbout && aboutOperation?.variables.id === id ? aboutData?.channelAbout ?? undefined : undefined
   const aboutPending = hasAbout && aboutData === undefined && !aboutError
   const hasSearch = data?.channel.availableTabs.includes('SEARCH') === true
   const [searching, setSearching] = useState(false)
@@ -1050,14 +721,6 @@ export const ChannelPage = ({ id, base, tab: requestedTab }: { id: string, base:
     setSearching(false)
     navigate(`${channelPath}/${CHANNEL_TAB_PATHS.SEARCH}?${new URLSearchParams({ query: value })}`)
   }
-
-  const [aboutOpen, setAboutOpen] = useState(false)
-  const openAbout = () => setAboutOpen(true)
-  // stable, since the dialog re-runs its focus effect whenever onClose changes
-  const closeAbout = useCallback(() => {
-    setAboutOpen(false)
-    if (aboutRequested) navigate(base, { replace: true })
-  }, [aboutRequested, base, navigate])
 
   const initialPosts = operation?.variables.id === id && operation.variables.tab === tab
     && operation.variables.sort === sort && operation.variables.filter === filter && operation.variables.query === channelQuery
@@ -1111,6 +774,8 @@ export const ChannelPage = ({ id, base, tab: requestedTab }: { id: string, base:
     && displayTab !== 'COMMUNITY'
     && displayTab !== 'STORE'
     && displayTab !== 'HOME'
+    && displayTab !== 'CHANNELS'
+    && displayTab !== 'ABOUT'
   const videoPages = page && pages[pages.length - 1] !== page ? [...pages, page] : pages
   const keeps = (item: VideosPage['items'][number]) => {
     const scoped = channel ? { ...item, channel } : item
@@ -1136,119 +801,65 @@ export const ChannelPage = ({ id, base, tab: requestedTab }: { id: string, base:
   const visibleHome = data?.channel.home
     ? { ...data.channel.home, shelves: visibleChannelShelves(data.channel.home.shelves, hideShorts, feedSettings, { ignoreBlockedChannels: true }) }
     : undefined
-  const avatarInner = channel
-    ? (
-      <>
-        <div className={channel.avatar ? 'avatar' : 'avatar fallback'}>
-          {channel.avatar
-            ? <img src={channel.avatar} alt='' />
-            : channel.name.slice(0, 1).toUpperCase()}
-        </div>
-        {channel.isLive ? <span className='avatar-live-badge'>LIVE</span> : undefined}
-      </>
-    )
-    : undefined
 
   return (
     <main css={style}>
-      {channel?.banner ? <img className='banner' src={channel.banner} alt='' /> : undefined}
       {channel
         ? (
-          <header className='header'>
-            {channel.isLive && channel.liveVideoId
+          <ChannelHeader
+            channel={channel}
+            meta={meta}
+            aboutHref={hasAbout ? aboutHref : undefined}
+            links={about?.links}
+            pending={aboutPending}
+          >
+            {channel.hasCommunityPage
               ? (
-                <Link
-                  href={`/watch?v=${encodeURIComponent(channel.liveVideoId)}`}
-                  className='avatar-wrap live'
-                  aria-label={`Watch ${channel.name} live`}
-                >
-                  {avatarInner}
+                <Link href={`${channelPath}/community`} className='owner-action'>
+                  <Users size={16} strokeWidth={1.75} />
+                  Community
                 </Link>
               )
-              : <div className={channel.isLive ? 'avatar-wrap live' : 'avatar-wrap'}>{avatarInner}</div>}
-            <div className='info'>
-              <h1 className='name'>{channel.name}<VerifiedBadge channel={channel} size={20} /></h1>
-              {meta ? <p className='meta'>{meta}</p> : undefined}
-              {hasAbout
-                ? (
-                  <button type='button' className='description' onClick={openAbout}>
-                    <span className='description-text'>{channel.description ?? 'More about this channel'}</span>
-                    <span className='more'>...more</span>
-                  </button>
-                )
-                : channel.description
-                  ? <p className='description'><span className='description-text'>{channel.description}</span></p>
-                  : undefined}
-              {firstLink
-                ? (
-                  <p className='links'>
-                    <Link2 size={14} strokeWidth={2} aria-hidden='true' />
-                    <a href={firstLink.url} target='_blank' rel='noreferrer noopener'>{firstLink.displayUrl ?? firstLink.title}</a>
-                    {moreLinks.length > 0
-                      ? (
-                        <button type='button' className='more-links' onClick={openAbout}>
-                          and {moreLinks.length} more {moreLinks.length === 1 ? 'link' : 'links'}
-                        </button>
-                      )
-                      : undefined}
-                  </p>
-                )
-                : aboutPending
-                  ? <p className='links links-skeleton' aria-hidden='true'><span /></p>
-                  : undefined}
-              <div className='subscribe-row'>
-                {isOwnChannel
-                  ? (
-                    <>
-                      <a
-                        className='owner-action'
-                        href={`https://studio.youtube.com/channel/${encodeURIComponent(channel.id)}/editing`}
-                        target='_blank'
-                        rel='noreferrer noopener'
-                      >
-                        Customize channel
-                      </a>
-                      <a
-                        className='owner-action'
-                        href={`https://studio.youtube.com/channel/${encodeURIComponent(channel.id)}/videos`}
-                        target='_blank'
-                        rel='noreferrer noopener'
-                      >
-                        Manage videos
-                      </a>
-                    </>
-                  )
-                  : (
-                    <>
-                      <SubscribeButton
-                        channelId={channel.id}
-                        subscribed={channel.isSubscribed}
-                        notificationLevel={channel.notificationLevel}
-                      />
-                      <GroupsButton
-                        channel={{ id: channel.id, name: channel.name, avatar: channel.avatar ?? undefined }}
-                        hints={{ handle: channel.handle, description: channel.description, tags: channel.tags ?? undefined, isVerifiedArtist: channel.isVerifiedArtist }}
-                      />
-                    </>
-                  )}
-                {channel.hasCommunityPage
-                  ? (
-                    <Link href={`${channelPath}/community`} className='owner-action'>
-                      <Users size={16} strokeWidth={1.75} />
-                      Community
-                    </Link>
-                  )
-                  : undefined}
-              </div>
-            </div>
-          </header>
+              : undefined}
+            {isOwnChannel
+              ? (
+                <>
+                  <a
+                    className='owner-action'
+                    href={`https://studio.youtube.com/channel/${encodeURIComponent(channel.id)}/editing`}
+                    target='_blank'
+                    rel='noreferrer noopener'
+                  >
+                    Customize channel
+                  </a>
+                  <a
+                    className='owner-action'
+                    href={`https://studio.youtube.com/channel/${encodeURIComponent(channel.id)}/videos`}
+                    target='_blank'
+                    rel='noreferrer noopener'
+                  >
+                    Manage videos
+                  </a>
+                </>
+              )
+              : (
+                <>
+                  <GroupsButton
+                    channel={{ id: channel.id, name: channel.name, avatar: channel.avatar ?? undefined }}
+                    hints={{ handle: channel.handle, description: channel.description, tags: channel.tags ?? undefined, isVerifiedArtist: channel.isVerifiedArtist }}
+                  />
+                  <SubscribeButton
+                    channelId={channel.id}
+                    subscribed={channel.isSubscribed}
+                    notificationLevel={channel.notificationLevel}
+                  />
+                </>
+              )}
+          </ChannelHeader>
         )
         : showHeaderSkeleton
           ? <ChannelHeaderSkeleton />
           : undefined}
-      {channel && (aboutOpen || aboutRequested)
-        ? <ChannelAboutDialog name={channel.name} about={about} description={channel.description} onClose={closeAbout} />
-        : undefined}
       {missing
         ? (
           <div className='not-found'>
@@ -1265,11 +876,13 @@ export const ChannelPage = ({ id, base, tab: requestedTab }: { id: string, base:
             {!data && fetching && !error
               ? Array.from({ length: 6 }, (_, index) => <span key={index} className='tab-skeleton' aria-hidden='true' />)
               : undefined}
-            {(data?.channel.availableTabs ?? []).filter(available => available !== 'ABOUT' && available !== 'SEARCH' && (!hideShorts || available !== 'SHORTS')).map(available => {
+            {(data?.channel.availableTabs ?? []).filter(available => available !== 'SEARCH' && (!hideShorts || available !== 'SHORTS')).map(available => {
               const active = available === data?.channel.tab
               return (
                 <Link
                   key={available}
+                  ref={active ? revealChannelTab : undefined}
+                  onKeyDown={focusChannelTab}
                   href={`${channelPath}/${CHANNEL_TAB_PATHS[available]}`}
                   className={active ? 'tab active' : 'tab'}
                   aria-current={active ? 'page' : undefined}
@@ -1424,6 +1037,15 @@ export const ChannelPage = ({ id, base, tab: requestedTab }: { id: string, base:
             <FeedSentinel onVisible={onMorePosts} disabled={fetching || postsFetching || Boolean(postsError) || !postsCursor} />
           </div>
         )
+        : displayTab === 'ABOUT'
+          ? channel && (
+            <>
+              <ChannelAbout channel={channel} about={about} pending={fetchingAbout} />
+              {aboutError && !fetchingAbout ? <DataFailure error={aboutError} reexecute={reexecuteAbout} /> : undefined}
+            </>
+          )
+        : displayTab === 'CHANNELS'
+          ? <FeaturedChannels channels={data?.channel.featuredChannels ?? []} />
         : activeTab === 'STORE' && data?.channel.store
           ? (
             <div className='videos'>

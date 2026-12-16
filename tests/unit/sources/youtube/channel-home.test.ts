@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 
 // via the package surface: `exports` does not publish dist/, so a deep import does not resolve
 import { Parser, YT } from 'youtubei.js'
@@ -23,6 +23,75 @@ const sourceFor = () => createYoutubeSource({
 })
 
 describe('channel Home tab', () => {
+  it('opens Channels from the parsed Home shelf, without issuing a second browse', async () => {
+    const getChannel = vi.fn(async () => new YT.Channel(undefined as never, Parser.parseResponse(fixture as never), true))
+    const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => ({ getChannel }) as never })
+    const home = await source.channel(CHANNEL_ID)
+    const creators = await source.channel(CHANNEL_ID, 'CHANNELS')
+    expect(home.availableTabs).toContain('CHANNELS')
+    expect(home.featuredChannels).toBeUndefined()
+    expect(creators.tab).toBe('CHANNELS')
+    expect(creators.featuredChannels).toEqual(home.home?.shelves[1]?.channels)
+    expect(creators.home).toBeUndefined()
+    expect(creators.videos.items).toEqual([])
+    expect(getChannel).toHaveBeenCalledOnce()
+  })
+
+  it('uses only creator tiles and keeps their first occurrence across localized and mixed shelves', async () => {
+    const creator = (id: string, name: string) => ({ type: 'GridChannel', author: { id, name } })
+    const shelf = (title: string, items: unknown[]) => ({ type: 'Shelf', title, content: { items } })
+    const nodes = [
+      shelf('おすすめ', [
+        creator('UC-C', 'C'), creator('UC-A', 'A'), creator(CHANNEL_ID, 'Self'), creator('UC-Z', ''),
+        { type: 'Video', id: 'video', title: 'Video', author: { id: 'UC-B', name: 'Video author' } },
+      ]),
+      shelf('Autres chaînes', [
+        creator('UC-C', 'Repeated'), { type: 'Channel', author: { id: 'UC-D', name: 'D' } },
+        { type: 'LockupView', content_type: 'CHANNEL', content_id: 'UC-E', metadata: { title: 'E' } },
+      ]),
+    ]
+    const source = createYoutubeSource({
+      fetch: globalThis.fetch,
+      createClient: async () => ({
+        getChannel: async () => ({
+          has_home: true, has_playlists: true, has_about: true, has_search: true,
+          current_tab: { content: { contents: [{ contents: nodes }] } },
+        }),
+      }) as never,
+    })
+    const page = await source.channel(CHANNEL_ID, 'CHANNELS')
+    expect(page.availableTabs).toEqual(['HOME', 'PLAYLISTS', 'CHANNELS', 'ABOUT', 'SEARCH'])
+    expect(page.featuredChannels?.map(({ id, name }) => [id, name])).toEqual([
+      ['UC-C', 'C'], ['UC-A', 'A'], ['UC-D', 'D'], ['UC-E', 'E'],
+    ])
+  })
+
+  it('omits empty Channels and shares one resolved handle browse between About and other tabs', async () => {
+    const getAbout = vi.fn(async () => ({ metadata: {
+      canonical_channel_url: 'https://www.youtube.com/@demo',
+      view_count: '1.234.567 Aufrufe',
+      joined_date: { text: 'Seit 2011' },
+    } }))
+    const getChannel = vi.fn(async () => ({ has_home: true, has_about: true, getAbout }))
+    const resolveURL = vi.fn(async () => ({ payload: { browseId: CHANNEL_ID } }))
+    const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => ({ getChannel, resolveURL }) as never })
+    const page = await source.channel('@demo', 'CHANNELS')
+    expect(page.tab).toBe('HOME')
+    expect(page.availableTabs).toEqual(['HOME', 'ABOUT'])
+    expect(page.featuredChannels).toBeUndefined()
+    const about = await source.channel('@demo', 'ABOUT')
+    expect(about.tab).toBe('ABOUT')
+    expect(about.home).toBeUndefined()
+    expect(about.videos.items).toEqual([])
+    expect(getAbout).not.toHaveBeenCalled()
+    expect(await source.channelAbout('@demo')).toMatchObject({
+      canonicalUrl: 'https://www.youtube.com/@demo', viewCountText: '1.234.567 Aufrufe', joinedDateText: 'Seit 2011',
+    })
+    expect(getAbout).toHaveBeenCalledOnce()
+    expect(getChannel).toHaveBeenCalledOnce()
+    expect(resolveURL).toHaveBeenCalledOnce()
+  })
+
   it('opens on Home with the featured video and the rows in upstream order, off the one browse', async () => {
     const page = await sourceFor().channel(CHANNEL_ID)
     expect(page.tab).toBe('HOME')

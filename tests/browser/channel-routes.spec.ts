@@ -68,7 +68,7 @@ test('opens a channel\'s Shows tab, and keeps the shows on its Playlists tab', a
   expect(labels.indexOf('Shows')).toBe(labels.indexOf('Live') + 1)
   expect(labels.indexOf('Playlists')).toBe(labels.indexOf('Shows') + 1)
   // youtube.com's show cards: the episode count over the still, the channel's name under the title
-  const cards = page.locator('main .playlist-grid a.card')
+  const cards = page.locator('main .playlist-grid a.playlist-link')
   await expect(cards.first()).toHaveAttribute('href', /^\/playlist\?list=PL/, { timeout: 120_000 })
   await expect(cards.first()).toContainText(/\d+ episodes/)
   await expect(cards.first()).toContainText('Marques Brownlee')
@@ -167,7 +167,7 @@ test('keeps channel header name, document title and compact grid on direct /@MKB
   test.setTimeout(180_000)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/@MKBHD/playlists')
-  const cards = page.locator('main .playlist-grid a.card')
+  const cards = page.locator('main .playlist-grid a.playlist-link')
   await expect(cards.first()).toBeVisible({ timeout: 120_000 })
   await expect(page.locator('main h1')).toHaveText('Marques Brownlee')
   await expect(page).toHaveTitle('Marques Brownlee - FTube')

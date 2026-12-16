@@ -1709,6 +1709,11 @@ export const normalizeChannelShelf = (input: unknown): SourceChannelShelf | unde
     const item = (entry as { type?: string }).type === 'RichItem' ? (entry as { content?: unknown }).content : entry
     const type = (item as { type?: string } | undefined)?.type
     if (type === 'LockupView') {
+      const channel = normalizeChannelLockup(item)
+      if (channel) {
+        shelf.channels.push(channel)
+        continue
+      }
       const video = normalizeLockupVideo(item, { own: true })
       const playlist = video ? undefined : normalizePlaylistLockup(item, { own: true })
       if (video && lockupLines(item as LockupVideo, true).byline.length === 0) shelf.uploads = true
@@ -1723,7 +1728,7 @@ export const normalizeChannelShelf = (input: unknown): SourceChannelShelf | unde
     } else if (type === 'GridPlaylist' || type === 'Playlist') {
       const playlist = normalizeGridPlaylist(item)
       if (playlist) shelf.playlists.push(playlist)
-    } else if (type === 'GridChannel') {
+    } else if (type === 'GridChannel' || type === 'Channel') {
       const channel = normalizeFeedChannel(item)
       if (channel) shelf.channels.push(channel)
     } else if (type === 'GameCard') {

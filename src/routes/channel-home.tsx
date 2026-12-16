@@ -23,6 +23,7 @@ import { cardState } from '../player/card-params'
 import { HoverPreview } from '../player/hover-preview'
 import { usePrefetchOnIntent } from '../player/prefetch'
 import { useSetting } from '../settings'
+import { ChannelTile } from './channel-featured'
 import { isRichRow } from './channel-rows'
 
 type Home = NonNullable<ChannelViewQuery['channel']['home']>
@@ -180,43 +181,6 @@ const style = css`
     margin-top: 1.6rem;
   }
 
-  .channel-tile {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    width: 20.6rem;
-    text-align: center;
-    color: var(--text-primary);
-  }
-
-  .channel-tile img,
-  .channel-tile .initial {
-    width: 13.6rem;
-    height: 13.6rem;
-    border-radius: 50%;
-    object-fit: cover;
-    background: var(--bg-chip);
-  }
-
-  .channel-tile .initial {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 4.8rem;
-  }
-
-  .channel-tile .name {
-    margin-top: 1.2rem;
-    font-size: 1.4rem;
-    font-weight: 500;
-  }
-
-  .channel-tile .subscribers {
-    margin-top: 0.4rem;
-    font-size: 1.2rem;
-    color: var(--text-secondary);
-  }
-
   /* youtube.com's box art is 210 by 290px on a 214px step */
   .game-tile {
     display: flex;
@@ -369,15 +333,7 @@ const ShelfRow = ({ shelf, interactive = false }: { shelf: Shelf, interactive?: 
               />
             </div>
           ))}
-          {shelf.channels.map(channel => (
-            <Link className='channel-tile' href={`/channel/${channel.id}`} key={channel.id}>
-              {channel.avatar
-                ? <img src={channel.avatar} alt='' loading='lazy' />
-                : <span className='initial' aria-hidden='true'>{channel.name.slice(0, 1).toUpperCase()}</span>}
-              <span className='name'>{channel.name}</span>
-              {channel.subscriberCountText ? <span className='subscribers'>{channel.subscriberCountText}</span> : undefined}
-            </Link>
-          ))}
+          {shelf.channels.map(channel => <ChannelTile channel={channel} key={channel.id} />)}
           {shelf.games.map(game => (
             <Link className='game-tile' href={`/channel/${game.id}`} key={game.id}>
               {game.boxArt

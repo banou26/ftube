@@ -1000,8 +1000,15 @@ const enrichChannelLive = (
 const enrichHomeChannelLive = (channel: SourceChannel, feed: ChannelFeed) => {
   const { home, ownShelfVideos, otherShelfVideos } = channelHome(feed, channel.id)
   const ownCandidates = [...(home.featured ? [home.featured] : []), ...ownShelfVideos]
+  const featured = new Map<string, SourceChannel>()
+  for (const shelf of home.shelves) {
+    for (const creator of shelf.channels) {
+      if (creator.id !== channel.id && !featured.has(creator.id)) featured.set(creator.id, creator)
+    }
+  }
   return {
     home,
+    featuredChannels: [...featured.values()],
     channel: enrichChannelLive(
       enrichChannelLive(channel, ownCandidates, { allowMissingChannel: true }),
       otherShelfVideos,
@@ -1027,7 +1034,7 @@ const openChannelTab = async (
   tab: SourceChannelTab,
   query: string | undefined,
 ): Promise<ChannelFeed> => {
-  if (tab === 'ABOUT') return feed
+  if (tab === 'ABOUT' || tab === 'CHANNELS') return feed
   if (tab === 'STORE') return feed.getTabByURL?.('store') ?? feed
   if (tab === 'SEARCH') {
     if (!query || !feed.search) return feed
@@ -2254,6 +2261,8 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     }
   }
 
+  // Every tab shares the initial browse. Keep the parsed Home alongside it for the same lifetime.
+  const channelHomes = new WeakMap<ChannelFeed, ReturnType<typeof enrichHomeChannelLive>>()
   const openChannelState = async (
     id: string,
     tab?: SourceChannelTab,
@@ -2268,7 +2277,25 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     })
     const channel = normalizeChannel(result, id)
     const availableTabs = availableChannelTabs(result)
-    const selected = tab && availableTabs.includes(tab) ? tab : landedTab(result) ?? defaultChannelTab(availableTabs)
+    const landing = landedTab(result) ?? defaultChannelTab(availableTabs)
+    let home = channelHomes.get(result)
+    if (!home && landing === 'HOME') {
+      home = enrichHomeChannelLive(channel, result)
+      channelHomes.set(result, home)
+    }
+    if (home?.featuredChannels.length) {
+      const playlists = availableTabs.indexOf('PLAYLISTS')
+      const details = availableTabs.findIndex(entry => entry === 'ABOUT' || entry === 'SEARCH')
+      const index = playlists >= 0 ? playlists + 1 : details >= 0 ? details : availableTabs.length
+      availableTabs.splice(index, 0, 'CHANNELS')
+    }
+    const selected = tab && (availableTabs.includes(tab) || tab === 'ABOUT') ? tab : landing
+    if (selected === 'ABOUT' || selected === 'CHANNELS' || selected === 'HOME') {
+      const rest: Omit<SourceChannelPage, 'channel' | 'videos'> = {
+        availableTabs, tab: selected, sortOptions: [], sortMenu: false, filterOptions: [],
+      }
+      return { channel: home?.channel ?? channel, feed: result, selected, rest, home }
+    }
     let feed = await openChannelTab(result, selected, query)
     const chips = tabChips(feed)
     const sortOptions = feed.sort_filters?.length ? feed.sort_filters : chips.sorts.map((chip) => chip.text)
@@ -2578,12 +2605,15 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
           videos,
         }
       }
-      const { channel, feed, selected, rest } = await openChannelState(id, tab, sort, query, filter, true)
-      if (selected === 'HOME') {
-        const { home, channel: liveChannel } = enrichHomeChannelLive(channel, feed)
-        channels.set(id, liveChannel)
+      const { channel, feed, selected, rest, home } = await openChannelState(id, tab, sort, query, filter, true)
+      if (selected === 'HOME' || selected === 'CHANNELS' || selected === 'ABOUT') {
+        channels.set(id, channel)
         rememberChannelPage(kind, rest)
-        return { ...rest, channel: liveChannel, videos: { items: [], playlists: [] }, home }
+        return {
+          ...rest, channel, videos: { items: [], playlists: [] },
+          home: selected === 'HOME' ? home?.home : undefined,
+          featuredChannels: selected === 'CHANNELS' ? home?.featuredChannels : undefined,
+        }
       }
       if (selected === 'STORE') {
         channels.set(id, channel)

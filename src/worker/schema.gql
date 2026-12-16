@@ -406,6 +406,7 @@ enum ChannelTab {
   PLAYLISTS
   COMMUNITY
   STORE
+  CHANNELS
   ABOUT
   SEARCH
 }
@@ -546,7 +547,7 @@ type ChannelHome {
 
 type ChannelPage {
   channel: Channel!
-  # Empty on the Home, Store and Posts tabs, which use `home`, `store` and `posts` instead.
+  # Empty on the Home, Store, Posts, Channels and About tabs.
   videos: VideoPage!
   # Only the tabs this channel really has, in upstream's display order.
   availableTabs: [ChannelTab!]!
@@ -564,6 +565,8 @@ type ChannelPage {
   appliedFilter: String
   # Only on the Home tab.
   home: ChannelHome
+  # Creator tiles from Home, in first appearance order, only on the Channels tab.
+  featuredChannels: [Channel!]
   # Only on the Store tab, in upstream's order.
   store: [StoreShelf!]
   # Only on the Posts tab. Later pages continue through `communityPosts` with its cursor.

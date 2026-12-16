@@ -295,7 +295,7 @@ export type SourceSearchSuggestion = {
 
 export type SourceChannelTab =
   | 'HOME' | 'VIDEOS' | 'SHORTS' | 'LIVE' | 'RELEASES'
-  | 'PODCASTS' | 'COURSES' | 'SHOWS' | 'PLAYLISTS' | 'COMMUNITY' | 'STORE' | 'ABOUT' | 'SEARCH'
+  | 'PODCASTS' | 'COURSES' | 'SHOWS' | 'PLAYLISTS' | 'COMMUNITY' | 'STORE' | 'CHANNELS' | 'ABOUT' | 'SEARCH'
 
 export type SourceNotification = {
   id: string
@@ -423,6 +423,8 @@ export type SourceChannelPage = {
   appliedFilter?: string
   // only on the Home tab
   home?: SourceChannelHome
+  // Creator tiles from Home, in first appearance order, only on the Channels tab.
+  featuredChannels?: SourceChannel[]
   // only on the Store tab
   store?: SourceStoreShelf[]
   // only on the Posts tab; later pages continue through communityPosts with its cursor

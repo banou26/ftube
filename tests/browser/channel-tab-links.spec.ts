@@ -2,8 +2,8 @@ import { expect, test } from './test'
 
 /* youtube.com's channel addresses, measured signed out on 2026-11-10: a tab opens at /@handle/<word> (Home at
    /featured, Live at /streams, Posts at /posts, Store at /store, a search at /search?query=), under the channel's handle
-   even from its /channel/, /c/ or /user/ address, and every one of those addresses opens in place. @mkbhd's tabs end
-   with Store, which lists products from its store with links out to them, and its Home ends with a row of posts laid
+   even from its /channel/, /c/ or /user/ address, and every one of those addresses opens in place. @mkbhd's Store
+   lists products with links out to them, and its Home ends with a row of posts laid
    sideways, 436 by 210px each, before Collaborations. */
 
 const MKBHD_ID = 'UCBJycsmduvYEL83R_U4JriQ'
@@ -21,8 +21,10 @@ test('links each tab to youtube.com\'s address for it, so a middle-click opens t
     ['Live', '/@mkbhd/streams'],
     ['Shows', '/@mkbhd/shows'],
     ['Playlists', '/@mkbhd/playlists'],
+    ...(await page.locator('main .channel-tile').count() ? [['Channels', '/@mkbhd/channels']] : []),
     ['Posts', '/@mkbhd/posts'],
     ['Store', '/@mkbhd/store'],
+    ['About', '/@mkbhd/about'],
   ])
 
   const opened = context.waitForEvent('page')
@@ -40,7 +42,7 @@ test('links each tab to youtube.com\'s address for it, so a middle-click opens t
 
 test('opens youtube.com\'s tab addresses in place, and moves the old ?tab= addresses to them', async ({ page }) => {
   test.setTimeout(120_000)
-  for (const path of ['/@Blender/videos', '/@Blender/streams', '/@Blender/featured', '/@Blender/about', '/@Blender/store', `/channel/${MKBHD_ID}/videos`, '/c/mkbhd/shorts']) {
+  for (const path of ['/@Blender/videos', '/@Blender/streams', '/@Blender/featured', '/@Blender/channels', '/@Blender/about', '/@Blender/store', `/channel/${MKBHD_ID}/videos`, '/c/mkbhd/shorts']) {
     await page.goto(path)
     await expect(page, `${path} should stay`).toHaveURL(path)
   }
@@ -49,6 +51,7 @@ test('opens youtube.com\'s tab addresses in place, and moves the old ?tab= addre
     ['/@Blender?tab=LIVE', '/@Blender/streams'],
     ['/@Blender?tab=COMMUNITY', '/@Blender/posts'],
     ['/@Blender?tab=ABOUT', '/@Blender/about'],
+    ['/@Blender?tab=CHANNELS', '/@Blender/channels'],
     ['/@Blender?tab=HOME', '/@Blender/featured'],
     ['/@Blender?tab=VIDEOS&sort=Popular', '/@Blender/videos?sort=Popular'],
     ['/@Blender?tab=SEARCH&query=donut', '/@Blender/search?query=donut'],
