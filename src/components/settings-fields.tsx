@@ -1,4 +1,4 @@
-import type { ComponentChildren, TargetedEvent } from 'preact'
+import type { ComponentChildren, Ref, TargetedEvent } from 'preact'
 import type { Settings } from '../settings'
 
 import { ChevronDown } from 'lucide-react'
@@ -53,7 +53,7 @@ export const CheckboxRow = ({ label, checked, onChange, targetId, disabled, hint
 )
 
 /** Native menus keep long option lists compact and return the original numeric or string value. */
-export const SelectRow = <T extends string | number,>({ label, id, options, value, onChange, disabled, hint }: {
+export const SelectRow = <T extends string | number,>({ label, id, options, value, onChange, disabled, hint, selectRef }: {
   label: string
   id: string
   options: readonly { label: string, value: T }[]
@@ -61,10 +61,12 @@ export const SelectRow = <T extends string | number,>({ label, id, options, valu
   onChange: (value: T) => void
   disabled?: boolean
   hint?: string
+  selectRef?: Ref<HTMLSelectElement>
 }) => (
   <label className='row select-row' data-setting-row={id}>
     <span className='row-label'>{label}{hint && <span className='sub-note' id={id + '-hint'}>{hint}</span>}</span>
     <select
+      ref={selectRef}
       className='select'
       data-setting-target={id}
       aria-label={label}

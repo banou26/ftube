@@ -204,9 +204,14 @@ const Language = ({ skip, settings, onUpdate }: PreferenceProps & { skip?: boole
   const skipped = settings.captionsSkipLanguages
   const [draft, setDraft] = useState<string>()
   const input = useRef<HTMLInputElement>(null)
+  const select = useRef<HTMLSelectElement>(null)
   const options = skip ? languages.filter(item => !skipped.includes(item.value)) : [...languages]
   if (!skip && preferred && !options.some(item => item.value === preferred)) {
     options.push({ label: preferred, value: preferred })
+  }
+  const closeEditor = () => {
+    setDraft(undefined)
+    select.current?.focus()
   }
   const save = (value: string) => {
     if (value === custom.value) {
@@ -216,12 +221,12 @@ const Language = ({ skip, settings, onUpdate }: PreferenceProps & { skip?: boole
     if (skip) {
       if (value && !skipped.includes(value)) onUpdate({ captionsSkipLanguages: [...skipped, value] })
     } else onUpdate({ captionsLanguage: value || undefined })
-    setDraft(undefined)
+    if (draft !== undefined) closeEditor()
   }
   useEffect(() => { if (draft !== undefined) input.current?.focus() }, [draft !== undefined])
   return (
     <>
-      <SelectRow id={skip ? 'captions-skip-languages' : 'captions-language'}
+      <SelectRow selectRef={select} id={skip ? 'captions-skip-languages' : 'captions-language'}
         label={skip ? 'Skip automatic captions for' : 'Preferred subtitle language'}
         options={[{ value: '', label: skip ? 'Add language…' : 'Auto (browser language)' }, ...options, custom]}
         hint={skip ? 'You can still turn captions on manually.' : undefined}
@@ -235,9 +240,9 @@ const Language = ({ skip, settings, onUpdate }: PreferenceProps & { skip?: boole
         }}>
           <input ref={input} type='text' aria-describedby={skip ? 'captions-skip-languages-hint' : undefined} aria-label={skip ? 'Custom skipped language code' : 'Custom preferred subtitle language code'}
             value={draft} placeholder='pt-BR' onInput={(event: TargetedEvent<HTMLInputElement>) => setDraft(event.currentTarget.value)}
-            onKeyDown={(event: KeyboardEvent) => { if (event.key === 'Escape') setDraft(undefined) }} />
+            onKeyDown={(event: KeyboardEvent) => { if (event.key === 'Escape') closeEditor() }} />
           <button type='submit' className='choice'>{skip ? 'Add' : 'Apply'}</button>
-          <button type='button' className='choice' onClick={() => setDraft(undefined)}>Cancel</button>
+          <button type='button' className='choice' onClick={closeEditor}>Cancel</button>
         </form>
       )}
       {skip && skipped.length > 0 && (
@@ -246,7 +251,10 @@ const Language = ({ skip, settings, onUpdate }: PreferenceProps & { skip?: boole
             const label = languages.find(lang => lang.value === code)?.label ?? code
             return (
               <button type='button' className='choice' key={code} aria-label={`Remove ${label} from skipped subtitle languages`}
-                onClick={() => onUpdate({ captionsSkipLanguages: skipped.filter(entry => entry !== code) })}>
+                onClick={() => {
+                  select.current?.focus()
+                  onUpdate({ captionsSkipLanguages: skipped.filter(entry => entry !== code) })
+                }}>
                 {label} <X size={15} aria-hidden='true' />
               </button>
             )

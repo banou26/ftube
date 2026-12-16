@@ -119,15 +119,25 @@ test('configures preferred subtitle language and video-language skip list with a
 
   await preferredSelect.selectOption('__custom__')
   const customInput = main.getByLabel('Custom preferred subtitle language code', { exact: true })
+  await expect(customInput).toBeFocused()
+  await customInput.press('Escape')
+  await expect(preferredSelect).toBeFocused()
+  await expect(preferredSelect).toHaveValue('ja')
+  await preferredSelect.selectOption('__custom__')
   await customInput.fill('pt_br')
   await main.getByRole('button', { name: 'Apply', exact: true }).click()
+  await expect(preferredSelect).toBeFocused()
   await expect(preferredSelect).toHaveValue('pt-BR')
 
   await main.getByLabel('Skip automatic captions for', { exact: true }).selectOption('en')
   await expect(skipSelect).toHaveValue('')
   await skipSelect.selectOption('__custom__')
+  await main.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(skipSelect).toBeFocused()
+  await skipSelect.selectOption('__custom__')
   await main.getByLabel('Custom skipped language code', { exact: true }).fill('fr_fr')
   await main.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(skipSelect).toBeFocused()
 
   await expect(main.getByRole('button', { name: 'Remove English (en) from skipped subtitle languages' })).toBeVisible()
   await expect(main.getByRole('button', { name: 'Remove fr-FR from skipped subtitle languages' })).toBeVisible()
@@ -139,6 +149,7 @@ test('configures preferred subtitle language and video-language skip list with a
 
   await main.getByRole('button', { name: 'Remove English (en) from skipped subtitle languages' }).click()
   await expect(main.getByRole('button', { name: 'Remove English (en) from skipped subtitle languages' })).toHaveCount(0)
+  await expect(skipSelect).toBeFocused()
 
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}') as {
     captionsLanguage?: string
