@@ -27,6 +27,20 @@ const dragOver = async (page: Page, from: Locator, to: Locator, x = 0.5) => {
   await page.mouse.move(target.x + target.width * x, target.y + target.height / 2, { steps: 10 })
 }
 
+test('all palette controls clear the preview in a 720p desktop window', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  const dialog = await openCanvas(page)
+  const controls = dialog.locator('[data-palette-control]')
+  await expect(controls).toHaveCount(22)
+  await page.evaluate(() => document.fonts.ready)
+  const preview = await dialog.locator('.player').boundingBox()
+  const covered = await controls.evaluateAll((buttons, top) => buttons
+    .filter(button => button.getBoundingClientRect().bottom > top)
+    .map(button => button.getAttribute('data-palette-control')), preview!.y)
+  expect(covered).toEqual([])
+  await expect(tile(dialog, 'title')).toBeInViewport({ ratio: 1 })
+})
+
 test('moves, inserts, reorders and removes controls by dragging, then saves the resulting bar', async ({ page }) => {
   const dialog = await openCanvas(page)
   const palette = dialog.getByRole('group', { name: 'Player control palette' })

@@ -47,7 +47,7 @@ const style = css`
 
   .palette {
     display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-template-columns: repeat(8, minmax(0, 1fr));
     gap: 0.6rem;
     padding: 0.6rem;
     border: 1px dashed transparent;
