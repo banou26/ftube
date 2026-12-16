@@ -5,6 +5,7 @@ import type { LiveActivityBindingHandle } from '../social/live-activity'
 import type { AudioTrack, CaptionPick, CaptionTrack, EndScreenElement, PlaybackRefusal, Storyboard, TranslationLanguage } from '../frame/protocol'
 import type { Point } from '../components/ui/popup'
 import type { WatchMetaQuery } from '../generated/graphql'
+import type { AudioLayoutState } from './audio-layout'
 import type { BezelCue } from './bezel'
 import type { PlayerChapter } from './chapters'
 import type { ClipRange } from './clips'
@@ -599,11 +600,12 @@ const VideoPlayer = (
   audioTracksRef.current = audioTracks
   const [audioTrackId, setAudioTrackId] = useState<string | undefined>(undefined)
   const audioTrackIdRef = useRef<string | undefined>(undefined)
+  const [audioLayout, setAudioLayout] = useState<AudioLayoutState | undefined>(undefined)
   const [hasDrc, setHasDrc] = useState(false)
   const hasDrcRef = useRef<((trackId?: string) => boolean) | undefined>(undefined)
   const [stableVolume, setStableVolume] = useState(() => isolateSettings ? false : getSettings().stableVolume)
   const stableVolumeRef = useRef(stableVolume)
-  const selectAudioRef = useRef<((trackId: string | undefined, drc: boolean) => Promise<void>) | undefined>(undefined)
+  const selectAudioRef = useRef<((trackId: string | undefined, drc: boolean, channels?: number) => Promise<void>) | undefined>(undefined)
   const lastSettingsRef = useRef(getSettings())
   const selfCaptionWriteRef = useRef(false)
   const manualCaptionRef = useRef(false)
@@ -1214,6 +1216,7 @@ const VideoPlayer = (
         signal: abort.signal,
         onError: restart,
         onEndScreen: setEndScreen,
+        onAudioLayouts: setAudioLayout,
         onAutoplayMuted: () => {
           if (!abort.signal.aborted) setAutoMuted(true)
         },
@@ -1349,6 +1352,7 @@ const VideoPlayer = (
       setIsLive(false)
       setAudioTracks([])
       setAudioTrackId(undefined)
+      setAudioLayout(undefined)
       audioTrackIdRef.current = undefined
       hasDrcRef.current = undefined
       setHasDrc(false)
@@ -1459,6 +1463,10 @@ const VideoPlayer = (
     audioTrackIdRef.current = trackId
     setHasDrc(hasDrcRef.current?.(trackId) ?? false)
     void selectAudioRef.current?.(trackId, stableVolumeRef.current).catch(() => {})
+  }, [])
+
+  const applyAudioChannels = useCallback((channels: number) => {
+    void selectAudioRef.current?.(audioTrackIdRef.current, stableVolumeRef.current, channels).catch(() => {})
   }, [])
 
   const applyStableVolume = useCallback((value: boolean) => {
@@ -2386,6 +2394,9 @@ const VideoPlayer = (
                   audioTracks={audioTracks}
                   audioTrackId={audioTrackId}
                   onAudioTrack={applyAudioTrack}
+                  audioLayouts={audioLayout?.layouts}
+                  audioChannelCount={audioLayout?.channels}
+                  onAudioChannelCount={applyAudioChannels}
                   hasDrc={hasDrc}
                   stableVolume={stableVolume}
                   onStableVolume={applyStableVolume}

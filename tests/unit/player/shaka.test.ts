@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import type { FrameApi } from '../../../src/frame/protocol'
+import type { AudioLayoutState } from '../../../src/player/audio-layout'
 import { STREAM_REFUSED } from '../../../src/frame/protocol'
 import * as perf from '../../../src/perf'
 import { PLAY_START_TIMEOUT_MS, POOLED_PLAYER_TAKE_TIMEOUT_MS, startShakaPlayback, warmShakaRuntime } from '../../../src/player/shaka'
@@ -79,7 +80,16 @@ const fake = vi.hoisted(() => {
       const abr = config.abr as { enabled?: boolean } | undefined
       if (typeof abr?.enabled === 'boolean') this.abrEnabled = abr.enabled
     }
-    getConfiguration = () => ({ abr: { enabled: this.abrEnabled } })
+    configureCriteria = vi.fn()
+    getConfiguration = () => ({
+      abr: { enabled: this.abrEnabled },
+      preferredAudioCodecs: this.configs.findLast(config => config.preferredAudioCodecs)?.preferredAudioCodecs,
+      adaptationSetCriteriaFactory: () => ({
+        configure: this.configureCriteria,
+        getConfiguration: () => this.configureCriteria.mock.lastCall?.[0],
+        create: (variants: unknown[]) => variants,
+      }),
+    })
     getVariantTracks = () => this.variants
     getAudioTracks = () => this.audioTracks
     selectVariantTrack = (...args: unknown[]) => { this.selectedVariantCalls.push(args) }
@@ -137,6 +147,7 @@ const start = async (
     pinVideoFormat?: boolean
     abrMaxHeight?: number
     onQualityFallback?: (height: number) => void
+    onAudioLayouts?: (layout: AudioLayoutState | undefined) => void
     signal?: AbortSignal
     onAutoplayMuted?: () => void
   },
@@ -179,6 +190,7 @@ const start = async (
     pinVideoFormat: options?.pinVideoFormat,
     abrMaxHeight: options?.abrMaxHeight,
     onQualityFallback: options?.onQualityFallback,
+    onAudioLayouts: options?.onAudioLayouts,
     signal: options?.signal ?? new AbortController().signal,
     onError,
     onEndScreen,
@@ -381,6 +393,178 @@ describe('audio track and Stable Volume selection in Shaka', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  const startLayouts = async ({ paused = false, preview = false, isLive = false, ignoreSwitch = false, lostDubCodec = false } = {}) => {
+    const stereo = { key: '140:en', itag: 140, audioTrackId: 'en.4', language: 'en', isOriginal: true, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128_000, audioChannels: 2 }
+    const six = { ...stereo, key: '258:en', itag: 258, audioChannels: 6, bitrate: 384_000, mimeType: 'audio/mp4; codecs="mp4a.40.5"' }
+    const onAudioLayouts = vi.fn<(state: AudioLayoutState | undefined) => void>()
+    const result = await start({
+      videoFormats,
+      selectedVideoKey: '399:',
+      audioFormats: [
+        stereo, six,
+        { ...stereo, key: '140:en-drc', isDrc: true },
+        { ...six, key: '258:en-drc', isDrc: true },
+        { ...stereo, key: '140:es', language: 'es', audioTrackId: 'es.3', isOriginal: false },
+        ...(lostDubCodec ? [{ ...stereo, key: '251:es', itag: 251, language: 'es', audioTrackId: 'es.3', isOriginal: false, mimeType: 'audio/webm; codecs="opus"' }] : []),
+      ],
+      selectedAudioKey: stereo.key,
+      isLive,
+    }, undefined, false, { paused, preview, onAudioLayouts })
+    const { video, player } = result
+    video.currentTime = 47.5
+    const original = { originalVideoId: '399', height: 1080, language: 'en', audioCodec: 'mp4a.40.2', channelsCount: 2, active: false }
+    player.variants = [
+      { ...original, id: 1, audioId: 21, originalAudioId: '140-en.4', active: true },
+      { ...original, id: 2, audioId: 22, originalAudioId: '258-en.4', channelsCount: 6, audioCodec: 'mp4a.40.5' },
+      { ...original, id: 3, audioId: 23, originalAudioId: '140-en.4-drc' },
+      { ...original, id: 4, audioId: 24, originalAudioId: '258-en.4-drc', channelsCount: 6, audioCodec: 'mp4a.40.5' },
+      { ...original, id: 5, audioId: 25, originalAudioId: '140-es.3', language: 'es' },
+    ]
+    const recordSelection = player.selectVariantTrack
+    player.selectVariantTrack = (track, ...args) => {
+      recordSelection(track, ...args)
+      if (ignoreSwitch) return
+      for (const variant of player.variants) variant.active = variant === track
+      player.dispatchEvent(new Event('variantchanged'))
+    }
+    player.dispatchEvent(new Event('trackschanged'))
+    return { ...result, onAudioLayouts, layout: () => onAudioLayouts.mock.lastCall?.[0] }
+  }
+
+  it('keeps alternative codecs in the DASH manifest while preferring the opening SABR codec for adaptation', async () => {
+    const { player, controller } = await startLayouts()
+    const config = player.configs.findLast(config => config.preferredAudioCodecs)
+    expect(config?.preferredAudioCodecs).toEqual([])
+    const factory = config?.adaptationSetCriteriaFactory as () => { configure: (config: object) => void, create: (variants: object[]) => unknown }
+    const criteria = factory()
+    criteria.configure({ preferredAudioCodecs: [], channelCount: 2, language: 'en', audioLabel: 'English', role: 'main' })
+    expect(player.configureCriteria.mock.lastCall?.[0].preferredAudioCodecs[0]).toBe('mp4a.40.2')
+    const stereo = { audio: { channelsCount: 2, language: 'en', label: 'English', roles: ['main'] } }
+    const mono = { audio: { ...stereo.audio, channelsCount: 1 } }
+    const dubbed = { audio: { ...stereo.audio, language: 'es', label: 'Spanish', roles: ['alternate'] } }
+    expect(criteria.create([mono, stereo, dubbed])).toEqual([stereo])
+    expect(criteria.create([mono, dubbed])).toEqual([mono, dubbed])
+    await controller.destroy()
+  })
+
+  it('selects the exact active-video pair in Auto and manual quality and preserves position, language and DRC', async () => {
+    const { api, controller, player, video, layout } = await startLayouts()
+    expect(layout()).toEqual({ channels: 2, layouts: [{ channels: 2, label: 'Stereo' }, { channels: 6, label: '6 channels' }] })
+    await controller.selectAudio('en.4', false, 6)
+    expect(api.selectAudioFormat).toHaveBeenCalledExactlyOnceWith('playback:1', '258:en')
+    expect(player.selectedVariantCalls.at(-1)).toEqual([expect.objectContaining({ id: 2, active: true, originalVideoId: '399' }), true, 1])
+    expect(player.abrEnabled).toBe(true)
+    expect(layout()?.channels).toBe(6)
+    await controller.selectAudio('en.4', true)
+    expect(api.selectAudioFormat).toHaveBeenLastCalledWith('playback:1', '258:en-drc')
+    expect(player.selectedVariantCalls.at(-1)?.[0]).toMatchObject({ id: 4, active: true })
+    await controller.selectQuality(1080)
+    expect(player.selectedVariantCalls.at(-1)?.[0]).toMatchObject({ id: 4 })
+    await controller.selectAudio('en.4', true, 2)
+    expect(api.selectAudioFormat).toHaveBeenLastCalledWith('playback:1', '140:en-drc')
+    expect(player.selectedVariantCalls.at(-1)?.[0]).toMatchObject({ id: 3, active: true })
+    expect(player.abrEnabled).toBe(false)
+    expect(layout()?.channels).toBe(2)
+    expect(video.currentTime).toBe(47.5)
+    await controller.destroy()
+  })
+
+  it('falls back on a stereo-only dub and restores the chosen layout when the original returns', async () => {
+    const { api, controller, player, video, layout } = await startLayouts({ paused: true, lostDubCodec: true })
+    await controller.selectAudio('en.4', false, 6)
+    expect(player.selectedVariantCalls.at(-1)?.slice(1)).toEqual([true, 0])
+    await controller.selectAudio('es.3', false)
+    expect(api.selectAudioFormat).toHaveBeenLastCalledWith('playback:1', '140:es')
+    expect(player.selectedVariantCalls.at(-1)?.[0]).toMatchObject({ id: 5, active: true })
+    expect(layout()).toBeUndefined()
+    await controller.selectAudio('es.3', false, 6)
+    expect(api.selectAudioFormat).toHaveBeenCalledTimes(2)
+    await controller.selectAudio('en.4', false)
+    expect(api.selectAudioFormat).toHaveBeenLastCalledWith('playback:1', '258:en')
+    expect(layout()?.channels).toBe(6)
+    expect(video.paused).toBe(true)
+    expect(video.currentTime).toBe(47.5)
+    await controller.destroy()
+  })
+
+  it('does not switch a missing, unplayable, live, or preview layout', async () => {
+    for (const options of [{}, { preview: true }, { isLive: true }]) {
+      const { api, controller, player, layout } = await startLayouts(options)
+      if (!options.preview && !options.isLive) {
+        player.variants = player.variants.filter(variant => variant.id !== 2)
+        player.dispatchEvent(new Event('audiotrackschanged'))
+      }
+      expect(layout()).toBeUndefined()
+      await controller.selectAudio('en.4', false, 6)
+      expect(api.selectAudioFormat).not.toHaveBeenCalled()
+      expect(player.selectedVariantCalls).toHaveLength(0)
+      await controller.destroy()
+    }
+    vi.stubGlobal('MediaSource', { isTypeSupported: (mime: string) => !mime.includes('mp4a.40.5') })
+    const { api, controller, layout } = await startLayouts()
+    expect(layout()).toBeUndefined()
+    await controller.selectAudio('en.4', false, 6)
+    expect(api.selectAudioFormat).not.toHaveBeenCalled()
+    await controller.destroy()
+  })
+
+  it('rechecks playable pairs after the frame switch and rolls back if Shaka declines the target', async () => {
+    for (const ignoreSwitch of [false, true]) {
+      const { api, controller, player, layout, onAudioLayouts } = await startLayouts({ ignoreSwitch })
+      if (!ignoreSwitch) {
+        api.selectAudioFormat.mockImplementationOnce(async () => {
+          player.variants = player.variants.filter(variant => variant.id !== 2)
+        })
+      }
+      await controller.selectAudio('en.4', false, 6)
+      expect(api.selectAudioFormat.mock.calls).toEqual([['playback:1', '258:en'], ['playback:1', '140:en']])
+      expect(player.selectedVariantCalls).toHaveLength(ignoreSwitch ? 1 : 0)
+      expect(layout()?.channels).toBe(ignoreSwitch ? 2 : undefined)
+      await controller.destroy()
+      onAudioLayouts.mockClear()
+      player.dispatchEvent(new Event('adaptation'))
+      player.dispatchEvent(new Event('trackschanged'))
+      expect(onAudioLayouts).not.toHaveBeenCalled()
+    }
+  })
+
+  it('keeps the latest channel request when an earlier switch is already in flight', async () => {
+    const { api, controller, player, layout } = await startLayouts()
+    const frame = Promise.withResolvers<void>()
+    api.selectAudioFormat.mockImplementationOnce(() => frame.promise)
+    const first = controller.selectAudio('en.4', false, 6)
+    await vi.waitFor(() => expect(api.selectAudioFormat).toHaveBeenCalledOnce())
+    const second = controller.selectAudio('en.4', false, 2)
+    frame.resolve()
+    await Promise.all([first, second])
+    expect(api.selectAudioFormat).toHaveBeenLastCalledWith('playback:1', '140:en')
+    expect(player.selectedVariantCalls).toHaveLength(0)
+    expect(layout()?.channels).toBe(2)
+    await controller.destroy()
+  })
+
+  it('does not let a stale layout selection cancel a pending language change', async () => {
+    const { api, controller, player, layout } = await startLayouts()
+    await Promise.all([controller.selectAudio('es.3', false), controller.selectAudio('es.3', false, 6)])
+    expect(api.selectAudioFormat).toHaveBeenCalledExactlyOnceWith('playback:1', '140:es')
+    expect(player.selectedVariantCalls.at(-1)?.[0]).toMatchObject({ id: 5, active: true })
+    expect(layout()).toBeUndefined()
+    await controller.destroy()
+  })
+
+  it('reselects the matching video pair when adaptive quality changes during the frame round trip', async () => {
+    const { api, controller, player, layout } = await startLayouts()
+    api.selectAudioFormat.mockImplementationOnce(async () => {
+      player.variants = player.variants.map(variant => ({ ...variant, height: 720, originalVideoId: '398' }))
+      player.dispatchEvent(new Event('adaptation'))
+    })
+    await controller.selectAudio('en.4', false, 6)
+    expect(player.selectedVariantCalls.at(-1)?.[0]).toMatchObject({ originalAudioId: '258-en.4', originalVideoId: '398' })
+    expect(api.selectAudioFormat).toHaveBeenCalledExactlyOnceWith('playback:1', '258:en')
+    expect(layout()?.channels).toBe(6)
+    await controller.destroy()
   })
 
   it('pins initial Shaka audio preferences to the session audio format and switches audio tracks without losing quality', async () => {

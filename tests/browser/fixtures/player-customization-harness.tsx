@@ -1,4 +1,5 @@
 import type { CaptionTrack, Storyboard } from '../../../src/frame/protocol'
+import type { AudioLayoutState } from '../../../src/player/audio-layout'
 import type { PlayerChapter } from '../../../src/player/chapters'
 import type { HeatMarker } from '../../../src/player/heatmap'
 import type { QualityOption } from '../../../src/player/quality'
@@ -23,11 +24,12 @@ const CAPTIONS: CaptionTrack[] = [
 ]
 
 const AUDIO_TRACKS = [
-  { id: 'en', label: 'English (Original)', isDefault: true, autoDubbed: false },
-  { id: 'ja', label: 'Japanese', isDefault: false, autoDubbed: true },
+  { id: 'en', label: 'English (Original)', original: true, autoDubbed: false, hasDrc: true },
+  { id: 'ja', label: 'Japanese', original: false, autoDubbed: true, hasDrc: true },
 ]
 
 type HarnessOptions = {
+  audioLayout?: AudioLayoutState
   width?: number
   isLive?: boolean
   persist?: boolean
@@ -42,6 +44,7 @@ type HarnessOptions = {
 }
 
 const Harness = ({
+  audioLayout,
   width = 900,
   isLive,
   persist,
@@ -62,6 +65,7 @@ const Harness = ({
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const [video, setVideo] = useState<HTMLVideoElement | null>(null)
   const [audioTrackId, setAudioTrackId] = useState('en')
+  const [channels, setChannels] = useState(audioLayout?.channels)
   const [quality, setQuality] = useState<'auto' | number>('auto')
   const [repeat, setRepeat] = useState<RepeatState>({ mode: 'off' })
   const height = Math.round((width * 9) / 16)
@@ -125,6 +129,9 @@ const Harness = ({
             audioTracks={AUDIO_TRACKS}
             audioTrackId={audioTrackId}
             onAudioTrack={setAudioTrackId}
+            audioLayouts={audioTrackId === 'en' && !stableVolume ? audioLayout?.layouts : undefined}
+            audioChannelCount={channels}
+            onAudioChannelCount={setChannels}
             hasDrc
             stableVolume={stableVolume}
             onStableVolume={(value: boolean) => updateSettings({ stableVolume: value })}

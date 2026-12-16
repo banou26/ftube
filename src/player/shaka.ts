@@ -1,4 +1,5 @@
 import type { EndScreenElement, FrameApi, OpenPlaybackOptions, PlaybackSession } from '../frame/protocol'
+import type { AudioLayoutState } from './audio-layout'
 
 import { MediaSource } from '@banou/ponyfill'
 import shaka from 'shaka-player'
@@ -8,6 +9,7 @@ import { audioManifestLabel, audioManifestRole, audioRepresentationId, audioTrac
 import { codecsOf, SEGMENT_CANCELLED } from '../frame/protocol'
 import { normalizeQualityHeight, qualityTierHeight } from '../frame/quality-tier'
 import { markStartup } from '../perf'
+import { indexAudioLayouts, retainAudioCodecs } from './audio-layout'
 import { buildQualityOptions, resolveQualityHeight } from './quality'
 import { createPinnedQualityGuard, pickFallbackFormat } from './pinned-quality'
 import { createStallWatch, isStreamRefusal, isTerminalSessionError, VOD_STALLED } from './restart'
@@ -34,6 +36,7 @@ type Bridge = {
 }
 
 const SAFE_MARGIN_SECONDS = 1
+const AUDIO_LAYOUT_EVENTS = ['adaptation', 'variantchanged', 'trackschanged', 'audiotrackschanged']
 
 const trackPendingInit = (bridge: Bridge, settled: Promise<unknown>) => {
   const done = settled.then(() => {}, () => {})
@@ -517,6 +520,7 @@ export const startShakaPlayback = async ({
   onEndScreen,
   onAutoplayMuted,
   onQualityFallback,
+  onAudioLayouts,
 }: {
   api: FrameApi
   video: HTMLVideoElement
@@ -543,6 +547,8 @@ export const startShakaPlayback = async ({
   onAutoplayMuted?: () => void
   /** Called after sustained or repeated stalls force a pinned VOD quality down to a lower tier. */
   onQualityFallback?: (height: number) => void
+  /** Report the current channel count and playable alternatives for the active audio track. */
+  onAudioLayouts?: (state: AudioLayoutState | undefined) => void
 }) => {
   if (signal.aborted) throw signal.reason
   installScheme()
@@ -569,6 +575,7 @@ export const startShakaPlayback = async ({
   let restoreRequest: (() => void) | undefined
   let playerError: ((event: Event) => void) | undefined
   let buffering: ((event: Event) => void) | undefined
+  let refreshAudioLayouts: (() => void) | undefined
   let seeking: (() => void) | undefined
   let unlockAbr: (() => void) | undefined
   let markFirstFrame: (() => void) | undefined
@@ -597,6 +604,9 @@ export const startShakaPlayback = async ({
     if (networking && requestFilter) networking.unregisterRequestFilter(requestFilter)
     if (player && playerError) player.removeEventListener('error', playerError)
     if (player && buffering) player.removeEventListener('buffering', buffering)
+    if (player && refreshAudioLayouts) {
+      for (const event of AUDIO_LAYOUT_EVENTS) player.removeEventListener(event, refreshAudioLayouts)
+    }
     if (seeking) video.removeEventListener('seeking', seeking)
     if (unlockAbr) video.removeEventListener('loadeddata', unlockAbr)
     if (markFirstFrame) video.removeEventListener('timeupdate', markFirstFrame)
@@ -758,6 +768,10 @@ export const startShakaPlayback = async ({
     }
     video.addEventListener('seeking', seeking)
     const supportedVideo = session.videoFormats.filter((format) => MediaSource.isTypeSupported(format.mimeType))
+    const supportedAudio = session.isLive
+      ? []
+      : session.audioFormats.filter((format) => MediaSource.isTypeSupported(format.mimeType))
+    const layouts = indexAudioLayouts(supportedAudio)
     const videoPool = supportedVideo.length > 0 ? supportedVideo : session.videoFormats
     const abrRestrictionMaxHeight = (() => {
       if (abrMaxHeight === undefined) return undefined
@@ -799,6 +813,7 @@ export const startShakaPlayback = async ({
           : {}),
       })
     }
+    if (layouts.multiple && !preview) retainAudioCodecs(activePlayer)
     await activePlayer.load(loadUrl, safeStartTime || undefined, 'application/dash+xml')
     if (signal.aborted) throw signal.reason
     const showEndScreen = (elements: EndScreenElement[]) => {
@@ -1113,27 +1128,63 @@ export const startShakaPlayback = async ({
       else await waitForVodPlayStart(play())
     }
 
-    const supportedAudio = session.isLive
-      ? []
-      : session.audioFormats.filter((format) => MediaSource.isTypeSupported(format.mimeType))
     const audioTracks = audioTracksOf(supportedAudio)
     const initialAudio = session.audioFormats.find((format) => format.key === session.selectedAudioKey)
+    if (onAudioLayouts && layouts.multiple && !preview && !destroyed) {
+      refreshAudioLayouts = () => {
+        if (!destroyed) onAudioLayouts(layouts.read(activePlayer.getVariantTracks())?.state)
+      }
+      for (const event of AUDIO_LAYOUT_EVENTS) activePlayer.addEventListener(event, refreshAudioLayouts)
+      refreshAudioLayouts()
+    }
     let activeAudioKey = initialAudio?.key
+    let preferredChannels: number | undefined
     let audioChain: Promise<unknown> = Promise.resolve()
     let audioRequestId = 0
+    let trackRequestId = 0
 
-    const applyAudio = async (trackId: string | undefined, drc: boolean, token: number) => {
-      const stopped = () => destroyed || token !== audioRequestId
+    const applyAudio = async (trackId: string | undefined, drc: boolean, token: number, channels?: number) => {
+      const stopped = () => destroyed || token !== (channels === undefined ? trackRequestId : audioRequestId)
       if (stopped() || session.isLive) return
-      const format = pickAudioFormat(supportedAudio, { trackId, drc })
-      if (!format || format.key === activeAudioKey) return
+      const track = pickAudioFormat(supportedAudio, { trackId, drc })
+      if (!track) return
+      const count = channels ?? preferredChannels
+      const available = layouts.multiple && !preview ? layouts.read(activePlayer.getVariantTracks(), track) : undefined
+      const choice = count ? available?.choices.get(count) : undefined
+      if (channels !== undefined && (!available?.state || !choice)) return
+      const playable = available && !choice ? [...available.choices.values()].map(entry => entry.format) : []
+      const format = choice?.format ?? pickAudioFormat(playable, { trackId, drc }) ?? track
+      if (choice?.variant.active) preferredChannels = count
+      if (format.key === activeAudioKey && (!choice || choice.variant.active)) return
       // Shaka 4.16.37 deadlocks StreamingEngine.onUpdate_() if switchInternal_() starts clearBuffer_() while a
       // stream.createSegmentIndex() init request is in flight: case 6 schedules an update while clearingBuffer is true,
       // and case 1 returns before resetting updateTimer, leaving a dead non-null timer that blocks every later update
       // and seek. Wait for in-flight init fetches to settle and re-sync the frame format if an old init ran meanwhile.
-      const drained = await drainAndSelect(bridge, stopped, () => api.selectAudioFormat(session.id, format.key))
+      const selectFormat = async (key: string) => {
+        await api.selectAudioFormat(session.id, key)
+        activeAudioKey = key
+      }
+      const drained = await drainAndSelect(bridge, stopped, () => selectFormat(format.key))
+      const safeMargin = video.paused ? 0 : SAFE_MARGIN_SECONDS
+      if (choice && count) {
+        // ABR can change the active video during the frame round trip. Re-read its playable pair and
+        // check the actual switch because Shaka silently declines a newly restricted variant.
+        try {
+          if (!drained) return
+          const latest = layouts.read(activePlayer.getVariantTracks(), track)
+          const target = latest?.choices.get(count)
+          if (target?.format.key !== format.key || (channels !== undefined && !latest?.state)) return
+          if (!target.variant.active) activePlayer.selectVariantTrack(target.variant, true, safeMargin)
+        } finally {
+          if (!destroyed) {
+            const actual = layouts.read(activePlayer.getVariantTracks())?.current ?? available?.current
+            if (actual && actual.key !== activeAudioKey) await selectFormat(actual.key)
+            if (!stopped() && actual?.key === format.key) preferredChannels = count
+          }
+        }
+        return
+      }
       if (!drained) return
-      activeAudioKey = format.key
       const variants = activePlayer.getVariantTracks?.() ?? []
       const repId = audioRepresentationId(format)
       const exact = variants.filter((candidate) => candidate.originalAudioId === repId)
@@ -1149,7 +1200,6 @@ export const startShakaPlayback = async ({
           })()
       const sample = matching[0]
       if (!sample) return
-      const safeMargin = video.paused ? 0 : SAFE_MARGIN_SECONDS
       // With manual quality (ABR off), selectAudioTrack picks the first (lowest-bitrate) audio representation in the
       // AdaptationSet, so select the exact highest-bitrate variant directly when ABR is disabled.
       const abrEnabled = activePlayer.getConfiguration?.().abr?.enabled !== false
@@ -1171,10 +1221,11 @@ export const startShakaPlayback = async ({
       activePlayer.selectVariantTrack(target, true, safeMargin)
     }
 
-    // serialized so quick switches between tracks or Stable Volume cannot race out of order
-    const selectAudio = (trackId: string | undefined, drc: boolean) => {
+    // A channel pick waits for a pending language or DRC change. A newer track supersedes both.
+    const selectAudio = (trackId: string | undefined, drc: boolean, channels?: number) => {
       const token = ++audioRequestId
-      const run = audioChain.then(() => applyAudio(trackId, drc, token))
+      if (channels === undefined) trackRequestId = token
+      const run = audioChain.then(() => applyAudio(trackId, drc, token, channels)).finally(refreshAudioLayouts)
       audioChain = run.catch(() => {})
       return run
     }
