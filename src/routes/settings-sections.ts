@@ -72,3 +72,43 @@ export const readSettingsSection = (search: string, hash: string): SettingsSecti
   }
   return 'general'
 }
+
+/** Topics narrow one section without moving a setting or changing its stored value. */
+const TOPICS: Partial<Record<SettingsSectionId | CustomizationTabId, readonly (readonly [string, string])[]>> = {
+  general: [
+    ['feeds', 'Feeds'], ['shorts', 'Shorts'], ['comments', 'Comments'], ['navigation', 'Navigation'], ['sharing', 'Sharing'],
+  ],
+  playback: [
+    ['video', 'Quality & view'], ['options', 'Playback'], ['speed', 'Speed'], ['captions', 'Subtitles'],
+    ['ambient', 'Ambient mode'], ['addons', 'Add-ons'],
+  ],
+  appearance: [
+    ['theme', 'Theme'], ['background', 'Background'], ['handle', 'Seek handle'], ['icon', 'App icon'],
+  ],
+  player: [
+    ['bar', 'Player bar'], ['menu', 'Settings menu'], ['seek', 'Seek bar'], ['repeat', 'Repeat'], ['video', 'Video & fullscreen'],
+  ],
+  'emoji-picker': [
+    ['defaults', 'Defaults'], ['layout', 'Layout'], ['behavior', 'Behavior'],
+  ],
+  privacy: [
+    ['history', 'History'], ['sync', 'Settings sync'], ['activity', 'Live activity'], ['youtube', 'YouTube account'],
+  ],
+}
+
+/** Unknown topics fall back to All. Only catalog IDs can reach a panel selector. */
+export const settingsTopics = (search: string, section: SettingsSectionId, tab: CustomizationTabId) => {
+  const topics = TOPICS[section === 'customization' ? tab : section] ?? []
+  const requested = new URLSearchParams(search).get('group')
+  const active = topics.find(([id]) => id === requested)?.[0]
+  return { topics, active }
+}
+
+/** Build a shareable topic URL, dropping default parameters for the existing Settings routes. */
+export const settingsTopicHref = (section: SettingsSectionId, group?: string, tab?: CustomizationTabId) => {
+  const params = new URLSearchParams()
+  if (section !== 'general') params.set('section', section)
+  if (section === 'customization' && tab && tab !== 'appearance') params.set('tab', tab)
+  if (group) params.set('group', group)
+  return params.size ? `/settings?${params}` : '/settings'
+}

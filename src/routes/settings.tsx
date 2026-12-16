@@ -6,7 +6,7 @@ import type { SettingsSearchItem } from './settings-search'
 import type { CustomizationTabId, SettingsSectionId } from './settings-sections'
 
 import { css } from '@emotion/react'
-import { ChevronDown, Search, X } from 'lucide-react'
+import { ChevronDown, List, Search, X } from 'lucide-react'
 import { createPortal } from 'preact/compat'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Link, useLocation, useSearch } from 'wouter'
@@ -47,7 +47,7 @@ import { SPONSORBLOCK_URL } from '../player/sponsorblock'
 import Keycaps from '../navigation/keycaps'
 import { GLOBAL_SHORTCUTS } from '../navigation/spatial'
 import { getFullscreenElement } from '../player/fullscreen'
-import { summarizeCaptions, summarizePlaybackOptions, summarizePlaybackSpeed } from '../player/playback-preview'
+import { summarizeAddOns, summarizeCaptions, summarizePlaybackOptions, summarizePlaybackSpeed } from '../player/playback-preview'
 import { MAX_RATE_OPTIONS } from '../player/rates'
 import { ShortcutsDialog } from '../player/shortcuts'
 import { THEATER_MODES } from '../player/theater'
@@ -57,8 +57,9 @@ import { SOCIAL_SITE_URL } from '../social/live-activity'
 import { loadedLiveActivitySocial, loadLiveActivitySocial, type LiveActivitySocial } from '../social/live-activity-bridge'
 import { LIVE_ACTIVITY_STATUS_DISPLAY_OPTIONS, type LiveActivitySettings } from '../social/live-activity-settings'
 import { showUndoableToast } from '../undo'
+import { sectionIcons, SettingsShortcuts, SettingsTopics } from './settings-navigation'
 import { searchSettings, settingsSearchHref } from './settings-search'
-import { CUSTOMIZATION_TABS, readCustomizationTab, readSettingsSection, SETTINGS_SECTIONS } from './settings-sections'
+import { CUSTOMIZATION_TABS, readCustomizationTab, readSettingsSection, SETTINGS_SECTIONS, settingsTopics } from './settings-sections'
 
 export { CUSTOMIZATION_TABS, readCustomizationTab, readSettingsSection, SETTINGS_SECTIONS }
 export type { CustomizationTabId, SettingsSectionId }
@@ -81,23 +82,36 @@ const SLEEP_CHOICES: { label: string, value: number | 'end' | undefined }[] = [
 ]
 
 const page = css`
-  max-width: 112rem;
+  max-width: 118rem;
   margin: 0 auto;
   padding: 2.4rem 3.2rem 6.4rem;
   display: grid;
-  grid-template-columns: 23rem minmax(0, 1fr);
-  gap: 3.6rem;
+  grid-template-columns: 24.8rem minmax(0, 1fr);
+  gap: 4.4rem;
   align-items: start;
 
   .sidebar {
     position: sticky;
     top: calc(var(--header-bottom) + 2rem);
     min-width: 0;
+    max-height: calc(100dvh - var(--header-bottom) - 3.2rem);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    padding: 0.3rem;
   }
 
+  .sidebar-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 1.4rem;
+  }
+
+  .show-sections { display: none; }
+
   .sidebar-title {
-    margin: 0 0 1.4rem;
-    padding: 0 1.4rem;
+    margin: 0;
+    padding: 0;
     font-size: 2rem;
     font-weight: 700;
     line-height: 2.8rem;
@@ -173,10 +187,12 @@ const page = css`
     gap: 0.2rem;
   }
 
-  .nav-item {
-    display: block;
+  .nav-item, .quick-access a {
+    display: flex;
+    gap: 1.1rem;
+    align-items: center;
     width: 100%;
-    padding: 1rem 1.4rem;
+    padding: 1.1rem 1.2rem;
     border: none;
     border-radius: 0.8rem;
     background: transparent;
@@ -191,7 +207,26 @@ const page = css`
     transition: background 0.15s ease;
   }
 
-  .nav-item:hover {
+  .nav-item svg, .quick-access svg { flex: none; color: var(--text-secondary); }
+  .nav-item.active svg { color: var(--text-primary); }
+
+  .quick-access {
+    border-top: 1px solid var(--border-subtle);
+    margin-top: 1.6rem;
+    padding-top: 1.6rem;
+  }
+
+  .quick-access h2 {
+    padding: 0 1.2rem;
+    margin: 0 0 0.6rem;
+    color: var(--text-secondary);
+    font-size: 1.3rem;
+    font-weight: 500;
+  }
+
+  .quick-access a { padding-block: 0.9rem; font-size: 1.35rem; }
+
+  .nav-item:hover, .quick-access a:hover {
     background: var(--bg-hover);
   }
 
@@ -200,14 +235,14 @@ const page = css`
     font-weight: 500;
   }
 
-  .nav-item:focus-visible {
+  .nav-item:focus-visible, .quick-access a:focus-visible, .show-sections:focus-visible {
     outline: 2px solid var(--accent-focus);
     outline-offset: -2px;
   }
 
   .panel {
     min-width: 0;
-    max-width: 84rem;
+    max-width: 88rem;
   }
 
   html[data-page-backdrop='true'] & .panel {
@@ -227,8 +262,42 @@ const page = css`
   }
 
   .panel-header {
-    padding-bottom: 2.4rem;
+    padding-bottom: 1.6rem;
     border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .topic-picker { margin-top: 1.4rem; }
+  .topic-select { display: none; }
+
+  .topics {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.7rem;
+  }
+
+  .topics a {
+    padding: 0.8rem 1.3rem;
+    border-radius: 2rem;
+    background: var(--bg-chip);
+    color: var(--text-primary);
+    text-decoration: none;
+    font-size: 1.35rem;
+    line-height: 1.8rem;
+    font-weight: 500;
+  }
+
+  .topics a:hover { background: var(--bg-chip-hover); }
+  .topics a[aria-current] { background: var(--bg-inverse); color: var(--text-inverse); }
+  .topics a:focus-visible, .topic-select select:focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: 2px;
+  }
+
+  .panel[data-current-group='video'] .playback-preview-rail {
+    grid-column: 1 / -1;
+    position: static;
+    max-width: 50rem;
   }
 
   .sub-tabs {
@@ -313,11 +382,17 @@ const page = css`
 
   .setting-row {
     display: grid;
-    grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr);
-    gap: 1.2rem 2.4rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.8rem;
     align-items: start;
-    padding: 2.2rem 0;
+    padding: 1.8rem 0;
     border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .setting-row > .group-label {
+    font-size: 1.6rem;
+    font-weight: 600;
+    line-height: 2.2rem;
   }
 
   .setting-row.appearance-group {
@@ -339,7 +414,7 @@ const page = css`
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 1.2rem;
+    gap: 0.6rem;
   }
 
   .row {
@@ -347,8 +422,13 @@ const page = css`
     align-items: center;
     justify-content: space-between;
     gap: 1.6rem;
-    min-height: 3.2rem;
+    min-height: 3.8rem;
   }
+
+  .row > div, .row > label { min-width: 0; }
+  .row .row-label { overflow-wrap: anywhere; }
+  .row .sub-note { max-width: 62ch; }
+  .row .choices { flex: none; }
 
   .row.sub-row {
     padding-left: 1.8rem;
@@ -433,12 +513,46 @@ const page = css`
     outline-offset: 2px;
   }
 
-  .toggle {
+  input.toggle[type='checkbox'] {
+    appearance: none;
     flex: none;
-    width: 1.8rem;
-    height: 1.8rem;
-    accent-color: var(--accent);
+    width: 3.8rem;
+    height: 2.2rem;
+    margin: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: 2rem;
+    background: var(--bg-chip-hover);
+    color: var(--text-primary);
     cursor: pointer;
+    display: grid;
+    align-items: center;
+    padding: 0 0.2rem;
+  }
+
+  input.toggle[type='checkbox']::before {
+    content: '';
+    border-radius: 50%;
+    width: 1.6rem;
+    height: 1.6rem;
+    background: currentColor;
+  }
+
+  input.toggle[type='checkbox']:checked {
+    background: var(--accent);
+    border-color: transparent;
+    color: var(--text-inverse);
+  }
+
+  input.toggle[type='checkbox']:checked::before { transform: translateX(1.6rem); }
+  input.toggle[type='checkbox']:disabled { opacity: .45; cursor: default; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    input.toggle[type='checkbox']::before { transition: transform 0.14s ease; }
+  }
+
+  @media (forced-colors: active) {
+    input.toggle[type='checkbox'] { appearance: auto; }
+    input.toggle[type='checkbox']::before { content: none; }
   }
 
   .copy-field {
@@ -866,43 +980,74 @@ const page = css`
     border: 0;
   }
 
+  @media (max-width: 1000px) {
+    gap: 2.4rem;
+    padding-inline: 1.8rem;
+    grid-template-columns: 22rem minmax(0, 1fr);
+  }
+
   @media (max-width: 860px) {
     grid-template-columns: minmax(0, 1fr);
-    gap: 2rem;
-    padding: 2rem 1.6rem 4.8rem;
+    gap: 1.8rem;
+    padding: 1.6rem 1.6rem calc(4.8rem + var(--phone-bar-height, 0px));
 
-    .sidebar {
-      position: static;
-    }
-
-    .sidebar-title {
-      padding: 0;
-      margin-bottom: 1.2rem;
-    }
-
-    .search-box {
-      margin-bottom: 1.2rem;
-    }
-
-    .side-nav {
-      flex-direction: row;
+    .sidebar { position: static; max-height: none; padding: 0; overflow: visible; }
+    .sidebar-head { margin-bottom: 1rem; }
+    .search-box { margin-bottom: 0.8rem; }
+    .search-input { font-size: 1.6rem; height: 4rem; }
+    .show-sections {
+      display: inline-flex;
+      align-items: center;
       gap: 0.6rem;
-      overflow-x: auto;
-      scrollbar-width: none;
-      padding-bottom: 0.4rem;
+      font: inherit;
+      font-size: 1.3rem;
+      padding: 0.8rem;
+      color: var(--text-primary);
+      cursor: pointer;
+      border: none;
+      border-radius: 0.8rem;
+      background: none;
     }
+    .show-sections[aria-expanded='true'] { background: var(--bg-chip); }
+    .side-nav { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.4rem; }
+    .nav-item { justify-content: center; padding: 0.9rem 0; min-height: 4.2rem; }
+    .nav-item span, .quick-access { display: none; }
+    .sidebar.expanded .side-nav { grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); }
+    .sidebar.expanded .nav-item { padding-inline: 1rem; justify-content: start; }
+    .sidebar.expanded .nav-item span { display: inline; }
+    .sidebar.expanded .quick-access { display: block; }
+    .sidebar.expanded .quick-access a { min-height: 4.2rem; }
+    .panel-header { padding-bottom: 1.2rem; }
+  }
 
-    .side-nav::-webkit-scrollbar {
-      display: none;
-    }
-
-    .nav-item {
-      width: auto;
-      flex: none;
-      white-space: nowrap;
-      padding: 0.8rem 1.4rem;
+  @media (max-width: 600px) {
+    .panel[data-current-group] .playback-preview-rail { order: 1; }
+    .topics { display: none; }
+    .topic-picker { margin-block: 1rem 0; }
+    .topic-select {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
       font-size: 1.4rem;
+      color: var(--text-secondary);
     }
+    .topic-select select {
+      color: var(--text-primary);
+      background: var(--bg-input);
+      padding: 0 0.8rem;
+      border-radius: 0.8rem;
+      border: 1px solid var(--border-strong);
+      min-width: 0;
+      height: 3.8rem;
+      font: inherit;
+      font-size: 1.6rem;
+      max-width: 76%;
+    }
+    .row { gap: 1rem; }
+    .row:has(.choice, .action-pill, select:not(.select-small)) { flex-wrap: wrap; }
+    .row .choices { max-width: 100%; }
+    .row .action-pill, .row .choice { height: auto; min-height: 3.4rem; padding-block: 0.7rem; }
   }
 
   @media (max-width: 720px) {
@@ -976,7 +1121,7 @@ const SettingsSyncRow = () => {
     await checkGroups()
   }
   return (
-    <div className='setting-row' data-setting-target='settings-sync' tabIndex={-1}>
+    <div className='setting-row' data-settings-topic='sync' data-setting-target='settings-sync' tabIndex={-1}>
       <h3 className='group-label'>Settings sync</h3>
       <div className='group-controls'>
         <div className='row'>
@@ -1119,7 +1264,7 @@ const LiveActivitySettingRow = (
   )
 
   return (
-    <div className='setting-row'>
+    <div className='setting-row' data-settings-topic='activity'>
       <h3 className='group-label'>Live activity</h3>
       <div className='group-controls'>
         <CheckboxRow
@@ -1289,6 +1434,9 @@ export const SettingsPage = () => {
   const [customizationTab, setCustomizationTab] = useState<CustomizationTabId>(() =>
     readCustomizationTab(search, typeof window !== 'undefined' ? window.location.hash : ''),
   )
+  const [showNames, setShowNames] = useState(false)
+  const { topics, active: topic } = settingsTopics(search, activeSection, customizationTab)
+  const topicPicker = <SettingsTopics section={activeSection} tab={customizationTab} topics={topics} active={topic} />
   const navRefs = useRef<Partial<Record<SettingsSectionId, HTMLAnchorElement | null>>>({})
   const tabRefs = useRef<Partial<Record<CustomizationTabId, HTMLAnchorElement | null>>>({})
   const panelRef = useRef<HTMLElement>(null)
@@ -1374,13 +1522,14 @@ export const SettingsPage = () => {
     event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0
 
   const isSameSectionTarget = (next: SettingsSectionId) =>
-    next === activeSection && (next !== 'customization' || customizationTab === 'appearance')
+    !topic && next === activeSection && (next !== 'customization' || customizationTab === 'appearance')
 
   const applySection = (next: SettingsSectionId) => {
+    setShowNames(false)
     setSearchQuery('')
     setHighlightedIndex(0)
     setPendingFocus(undefined)
-    if (next !== activeSection && typeof window !== 'undefined') window.scrollTo(0, 0)
+    if ((next !== activeSection || topic) && typeof window !== 'undefined') window.scrollTo(0, 0)
     setActiveSection(next)
     if (next === 'customization') setCustomizationTab('appearance')
   }
@@ -1398,7 +1547,7 @@ export const SettingsPage = () => {
   }
 
   const selectCustomizationTab = (next: CustomizationTabId) => {
-    const replace = activeSection === 'customization' && next === customizationTab
+    const replace = !topic && activeSection === 'customization' && next === customizationTab
     applyCustomizationTab(next)
     navigate(
       next === 'appearance' ? '/settings?section=customization' : `/settings?section=customization&tab=${next}`,
@@ -1460,6 +1609,14 @@ export const SettingsPage = () => {
         hasChannelHandle: Boolean(session.signedIn && session.handle),
       })
     : []
+  useEffect(() => {
+    if (!topic || isSearching) return
+    // A link to a collapsed disclosure should expose the controls immediately.
+    panelRef.current?.querySelectorAll<HTMLDetailsElement>(`details[data-settings-topic~="${topic}"]`).forEach(details => {
+      details.open = true
+    })
+  }, [activeSection, customizationTab, topic, isSearching])
+
   const hasSearchResults = isSearching && searchResults.length > 0
   const activeIndex = hasSearchResults ? Math.min(highlightedIndex, searchResults.length - 1) : -1
   const activeOptionId = activeIndex >= 0
@@ -1480,7 +1637,7 @@ export const SettingsPage = () => {
     clearSearch()
     const targetHref = settingsSearchHref(item)
     const targetTab = item.section === 'customization' ? (item.tab ?? 'appearance') : undefined
-    const sameUrl = item.section === activeSection && (item.section !== 'customization' || targetTab === customizationTab)
+    const sameUrl = !topic && item.section === activeSection && (item.section !== 'customization' || targetTab === customizationTab)
     if (!sameUrl && typeof window !== 'undefined') window.scrollTo(0, 0)
     setActiveSection(item.section)
     if (targetTab) setCustomizationTab(targetTab)
@@ -1513,7 +1670,7 @@ export const SettingsPage = () => {
   }
 
   useEffect(() => {
-    if (!pendingFocus || isSearching) return
+    if (!pendingFocus || isSearching || topic) return
     const { item } = pendingFocus
     if (activeSection !== item.section) return
     if (item.section === 'customization' && (item.tab ?? 'appearance') !== customizationTab) return
@@ -1555,7 +1712,7 @@ export const SettingsPage = () => {
       cancelled = true
       cancelAnimationFrame(frame)
     }
-  }, [pendingFocus, isSearching, activeSection, customizationTab, asyncFocusTick])
+  }, [pendingFocus, isSearching, activeSection, customizationTab, asyncFocusTick, topic])
 
   const copyHandle = async (handle: string) => {
     const formatted = atHandle(handle)
@@ -1571,8 +1728,14 @@ export const SettingsPage = () => {
 
   return (
     <main css={page}>
-      <aside className='sidebar'>
-        <h1 className='sidebar-title'>Settings</h1>
+      <aside className={showNames ? 'sidebar expanded' : 'sidebar'}>
+        <div className='sidebar-head'>
+          <h1 className='sidebar-title'>Settings</h1>
+          <button type='button' className='show-sections' aria-expanded={showNames} aria-controls='settings-sections quick-settings'
+            onClick={() => setShowNames(value => !value)}>
+            <List size={17} aria-hidden='true' /> {showNames ? 'Hide section names' : 'Show section names'}
+          </button>
+        </div>
         <div className='search-box'>
           <Search size={16} strokeWidth={1.75} className='search-icon' aria-hidden='true' />
           <input
@@ -1589,6 +1752,7 @@ export const SettingsPage = () => {
             value={searchQuery}
             onInput={(event: { currentTarget: HTMLInputElement }) => {
               setSearchQuery(event.currentTarget.value)
+              setShowNames(false)
               setHighlightedIndex(0)
             }}
             onKeyDown={onSearchKeyDown}
@@ -1616,12 +1780,15 @@ export const SettingsPage = () => {
               : ''}
           </p>
         </div>
-        <nav className='side-nav' aria-label='Settings'>
+        <nav className='side-nav' id='settings-sections' aria-label='Settings'>
           {SETTINGS_SECTIONS.map((section, index) => {
             const active = activeSection === section.id
+            const Icon = sectionIcons[section.id]
             return (
               <Link
                 key={section.id}
+                title={section.label}
+                aria-label={section.label}
                 href={section.id === 'general' ? '/settings' : `/settings?section=${section.id}`}
                 replace={isSameSectionTarget(section.id)}
                 ref={(el: HTMLAnchorElement | null) => { navRefs.current[section.id] = el }}
@@ -1633,14 +1800,23 @@ export const SettingsPage = () => {
                 }}
                 onKeyDown={(event: TargetedKeyboardEvent<HTMLAnchorElement>) => onNavKeyDown(index, event)}
               >
-                {section.label}
+                <Icon size={19} strokeWidth={1.7} aria-hidden='true' />
+                <span>{section.label}</span>
               </Link>
             )
           })}
         </nav>
+        <SettingsShortcuts onChoose={(section: SettingsSectionId, tab?: CustomizationTabId) => {
+          applySection(section)
+          if (tab) applyCustomizationTab(tab)
+          window.scrollTo(0, 0)
+        }} />
       </aside>
 
-      <section className='panel' ref={panelRef} aria-labelledby='settings-section-heading'>
+      <section className='panel' ref={panelRef} aria-labelledby='settings-section-heading' data-current-group={topic}
+        css={topic ? css`
+          & [data-settings-topic]:not([data-settings-topic~="${topic}"]) { display: none !important; }
+        ` : undefined}>
         <header className='panel-header'>
           <h2 id='settings-section-heading' className='headline' tabIndex={-1} ref={headingRef}>
             {isSearching ? `Matches for "${trimmedQuery}"` : currentMeta.label}
@@ -1648,6 +1824,7 @@ export const SettingsPage = () => {
           <p className='panel-description'>
             {isSearching ? 'Select a matching setting below.' : currentMeta.title}
           </p>
+          {!isSearching && activeSection !== 'customization' && topicPicker}
         </header>
 
         {isSearching
@@ -1699,28 +1876,7 @@ export const SettingsPage = () => {
         {activeSection === 'general'
           ? (
             <>
-              <div className='setting-row'>
-                <h3 className='group-label'>Shorts</h3>
-                <div className='group-controls'>
-                  <CheckboxRow
-                    label='Hide Shorts'
-                    targetId='hide-shorts'
-                    checked={settings.hideShorts}
-                    onChange={() => set({ hideShorts: !settings.hideShorts })}
-                  />
-                  <p className='sub-note'>
-                    Applies to Home, Subscriptions, Search results and filters, channel pages, Watch Up Next, and History. Direct Shorts links still open.
-                  </p>
-                  <CheckboxRow
-                    label='Auto-advance Shorts'
-                    targetId='shorts-auto-advance'
-                    checked={settings.shortsAutoAdvance}
-                    onChange={() => set({ shortsAutoAdvance: !settings.shortsAutoAdvance })}
-                  />
-                </div>
-              </div>
-
-              <div className='setting-row'>
+              <div className='setting-row' data-settings-topic='feeds'>
                 <h3 className='group-label'>Feeds</h3>
                 <div className='group-controls'>
                   <div className='row'>
@@ -1776,72 +1932,35 @@ export const SettingsPage = () => {
                 </div>
               </div>
 
-              <div className='setting-row'>
+              <div className='setting-row' data-settings-topic='feeds'>
                 <h3 className='group-label'>Recommendations</h3>
                 <div className='group-controls'>
                   <RecommendationsResetRow dismissedCount={dismissedCount} />
                 </div>
               </div>
 
-              <div className='setting-row'>
-                <h3 className='group-label'>Navigation</h3>
+              <div className='setting-row' data-settings-topic='shorts'>
+                <h3 className='group-label'>Shorts</h3>
                 <div className='group-controls'>
-                  <div className='row'>
-                    <div>
-                      <div className='row-label'>Full keyboard navigation</div>
-                      <p className='sub-note'>Navigate cards and controls with arrow keys or h/j/k/l, and jump between sections with g chords.</p>
-                    </div>
-                    <input
-                      type='checkbox'
-                      className='toggle'
-                      data-setting-target='keyboard-navigation'
-                      aria-label='Full keyboard navigation'
-                      checked={settings.keyboardNavigation}
-                      onChange={() => set({ keyboardNavigation: !settings.keyboardNavigation })}
-                    />
-                  </div>
-                  <div className='row'>
-                    <div className='row-label'>View all navigation and player shortcuts</div>
-                    <button
-                      type='button'
-                      className='action-pill'
-                      data-setting-target='keyboard-shortcuts'
-                      aria-keyshortcuts={GLOBAL_SHORTCUTS.shortcutsDialog.ariaKeyShortcuts}
-                      onClick={() => setShortcutsOpen(true)}
-                    >
-                      Keyboard shortcuts
-                      {settings.keyboardNavigation
-                        ? <Keycaps keys={GLOBAL_SHORTCUTS.shortcutsDialog.keys} dataHint='shortcuts' />
-                        : undefined}
-                    </button>
-                  </div>
+                  <CheckboxRow
+                    label='Hide Shorts'
+                    targetId='hide-shorts'
+                    checked={settings.hideShorts}
+                    onChange={() => set({ hideShorts: !settings.hideShorts })}
+                  />
+                  <p className='sub-note'>
+                    Applies to Home, Subscriptions, Search results and filters, channel pages, Watch Up Next, and History. Direct Shorts links still open.
+                  </p>
+                  <CheckboxRow
+                    label='Auto-advance Shorts'
+                    targetId='shorts-auto-advance'
+                    checked={settings.shortsAutoAdvance}
+                    onChange={() => set({ shortsAutoAdvance: !settings.shortsAutoAdvance })}
+                  />
                 </div>
               </div>
 
-              <div className='setting-row'>
-                <h3 className='group-label'>Sharing</h3>
-                <div className='group-controls'>
-                  <div className='row'>
-                    <div>
-                      <div className='row-label'>Quick share button</div>
-                      <p className='sub-note' id='quick-share-button-note'>
-                        Copy the link directly when clicking Share. Hold Shift while clicking Share to toggle between copying and opening the Share dialog.
-                      </p>
-                    </div>
-                    <input
-                      type='checkbox'
-                      className='toggle'
-                      data-setting-target='quick-share-button'
-                      aria-label='Quick share button'
-                      aria-describedby='quick-share-button-note'
-                      checked={settings.quickShareButton}
-                      onChange={() => set({ quickShareButton: !settings.quickShareButton })}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className='setting-row'>
+              <div className='setting-row' data-settings-topic='comments'>
                 <h3 className='group-label'>Comments</h3>
                 <div className='group-controls'>
                   <div className='row'>
@@ -1907,6 +2026,64 @@ export const SettingsPage = () => {
                   </div>
                 </div>
               </div>
+
+              <div className='setting-row' data-settings-topic='navigation'>
+                <h3 className='group-label'>Navigation</h3>
+                <div className='group-controls'>
+                  <div className='row'>
+                    <div>
+                      <div className='row-label'>Full keyboard navigation</div>
+                      <p className='sub-note'>Navigate cards and controls with arrow keys or h/j/k/l, and jump between sections with g chords.</p>
+                    </div>
+                    <input
+                      type='checkbox'
+                      className='toggle'
+                      data-setting-target='keyboard-navigation'
+                      aria-label='Full keyboard navigation'
+                      checked={settings.keyboardNavigation}
+                      onChange={() => set({ keyboardNavigation: !settings.keyboardNavigation })}
+                    />
+                  </div>
+                  <div className='row'>
+                    <div className='row-label'>View all navigation and player shortcuts</div>
+                    <button
+                      type='button'
+                      className='action-pill'
+                      data-setting-target='keyboard-shortcuts'
+                      aria-keyshortcuts={GLOBAL_SHORTCUTS.shortcutsDialog.ariaKeyShortcuts}
+                      onClick={() => setShortcutsOpen(true)}
+                    >
+                      Keyboard shortcuts
+                      {settings.keyboardNavigation
+                        ? <Keycaps keys={GLOBAL_SHORTCUTS.shortcutsDialog.keys} dataHint='shortcuts' />
+                        : undefined}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className='setting-row' data-settings-topic='sharing'>
+                <h3 className='group-label'>Sharing</h3>
+                <div className='group-controls'>
+                  <div className='row'>
+                    <div>
+                      <div className='row-label'>Quick share button</div>
+                      <p className='sub-note' id='quick-share-button-note'>
+                        Copy the link directly when clicking Share. Hold Shift while clicking Share to toggle between copying and opening the Share dialog.
+                      </p>
+                    </div>
+                    <input
+                      type='checkbox'
+                      className='toggle'
+                      data-setting-target='quick-share-button'
+                      aria-label='Quick share button'
+                      aria-describedby='quick-share-button-note'
+                      checked={settings.quickShareButton}
+                      onChange={() => set({ quickShareButton: !settings.quickShareButton })}
+                    />
+                  </div>
+                </div>
+              </div>
             </>
           )
           : activeSection === 'notifications'
@@ -1955,7 +2132,7 @@ export const SettingsPage = () => {
                         <Link
                           key={tab.id}
                           href={tab.id === 'appearance' ? '/settings?section=customization' : `/settings?section=customization&tab=${tab.id}`}
-                          replace={activeSection === 'customization' && active}
+                          replace={!topic && activeSection === 'customization' && active}
                           ref={(el: HTMLAnchorElement | null) => { tabRefs.current[tab.id] = el }}
                           id={`customization-tab-${tab.id}`}
                           role='tab'
@@ -1974,6 +2151,7 @@ export const SettingsPage = () => {
                     })}
                   </div>
 
+                  {topicPicker}
                   <ErrorBoundary key={customizationTab}>
                   {customizationTab === 'appearance'
                     ? (
@@ -1995,7 +2173,7 @@ export const SettingsPage = () => {
                           aria-labelledby='customization-tab-player'
                         >
                           <div className='setting-row appearance-group'>
-                            <PlayerCustomization settings={settings} onUpdate={set} />
+                            <PlayerCustomization settings={settings} onUpdate={set} focusMenu={topic === 'menu'} />
                           </div>
                         </div>
                       )
@@ -2055,7 +2233,7 @@ export const SettingsPage = () => {
                   : activeSection === 'playback'
                     ? (
                       <div className='playback-page'>
-                        <div className='playback-quick-bar'>
+                        <div className='playback-quick-bar' data-settings-topic='video'>
                           <div className='playback-quick-group'>
                             <h3 className='group-label'>Default quality</h3>
                             <div className='choices' role='group' aria-label='Default quality' data-setting-target='quality-choices'>
@@ -2096,7 +2274,7 @@ export const SettingsPage = () => {
 
                         <div className='playback-workspace'>
                           <div className='playback-controls-col'>
-                            <section className='playback-ambient-section' aria-labelledby='playback-ambient-heading'>
+                            <section className='playback-ambient-section' data-settings-topic='ambient' aria-labelledby='playback-ambient-heading'>
                               <div className='playback-ambient-head'>
                                 <h3 id='playback-ambient-heading' className='group-label'>Ambient mode</h3>
                                 <label className='ambient-switch'>
@@ -2202,7 +2380,7 @@ export const SettingsPage = () => {
                               </fieldset>
                             </section>
 
-                            <details className='playback-disclosure' data-playback-section='options' open>
+                            <details className='playback-disclosure' data-playback-section='options' data-settings-topic='options' open>
                               <summary>
                                 <span>Playback options</span>
                                 <span className='playback-summary-end'>
@@ -2255,82 +2433,10 @@ export const SettingsPage = () => {
                                   checked={settings.autoChapters}
                                   onChange={() => set({ autoChapters: !settings.autoChapters })}
                                 />
-                                <CheckboxRow
-                                  label='Show dislike counts'
-                                  targetId='show-dislikes'
-                                  checked={settings.showDislikes}
-                                  onChange={() => set({ showDislikes: !settings.showDislikes })}
-                                  extra={
-                                    <>
-                                      {' '}
-                                      <span className='credit'>
-                                        Using{' '}
-                                        <a className='link' href='https://returnyoutubedislike.com' target='_blank' rel='noreferrer'>
-                                          Return YouTube Dislike
-                                        </a>
-                                      </span>
-                                    </>
-                                  }
-                                />
-                                <CheckboxRow
-                                  label='Skip sponsors'
-                                  targetId='skip-sponsors'
-                                  checked={settings.skipSponsors}
-                                  onChange={() => set({ skipSponsors: !settings.skipSponsors })}
-                                  extra={
-                                    <>
-                                      {' '}
-                                      <span className='credit'>
-                                        Using{' '}
-                                        <a className='link' href={SPONSORBLOCK_URL} target='_blank' rel='noreferrer'>
-                                          SponsorBlock
-                                        </a>
-                                      </span>
-                                    </>
-                                  }
-                                />
-                                <SegmentSettings settings={settings} onUpdate={set} />
-                                <CheckboxRow
-                                  label='Better titles and thumbnails'
-                                  targetId='dearrow'
-                                  checked={settings.deArrow}
-                                  onChange={() => set({ deArrow: !settings.deArrow })}
-                                  extra={
-                                    <>
-                                      {' '}
-                                      <span className='credit'>
-                                        Using{' '}
-                                        <a className='link' href={DEARROW_URL} target='_blank' rel='noreferrer'>
-                                          DeArrow
-                                        </a>
-                                      </span>
-                                    </>
-                                  }
-                                />
-                                {settings.deArrow
-                                  ? (
-                                    <>
-                                      <CheckboxRow
-                                        label='Replace titles'
-                                        targetId='dearrow-titles'
-                                        className='sub-row'
-                                        checked={settings.deArrowTitles}
-                                        onChange={() => set({ deArrowTitles: !settings.deArrowTitles })}
-                                      />
-                                      <CheckboxRow
-                                        label='Replace thumbnails'
-                                        targetId='dearrow-thumbnails'
-                                        className='sub-row'
-                                        checked={settings.deArrowThumbnails}
-                                        onChange={() => set({ deArrowThumbnails: !settings.deArrowThumbnails })}
-                                      />
-                                    </>
-                                  )
-                                  : undefined}
                               </div>
                             </details>
 
-                            <details className='playback-disclosure' data-playback-section='speed' open>
+                            <details className='playback-disclosure' data-playback-section='speed' data-settings-topic='speed' open>
                               <summary>
                                 <span>Playback speed</span>
                                 <span className='playback-summary-end'>
@@ -2371,7 +2477,7 @@ export const SettingsPage = () => {
                               </div>
                             </details>
 
-                            <details className='playback-disclosure' data-playback-section='captions' open>
+                            <details className='playback-disclosure' data-playback-section='captions' data-settings-topic='captions' open>
                               <summary>
                                 <span>Subtitles and closed captions</span>
                                 <span className='playback-summary-end'>
@@ -2545,6 +2651,90 @@ export const SettingsPage = () => {
                                   : undefined}
                               </div>
                             </details>
+
+                            <details className='playback-disclosure' data-playback-section='addons' data-settings-topic='addons' open>
+                              <summary>
+                                <span>Add-ons</span>
+                                <span className='playback-summary-end'>
+                                  <span className='playback-summary-text' data-playback-summary='addons'>{summarizeAddOns(settings)}</span>
+                                  <ChevronDown size={16} strokeWidth={1.8} className='playback-disclosure-chevron' aria-hidden='true' />
+                                </span>
+                              </summary>
+                              <div className='playback-disclosure-body'>
+                                <CheckboxRow
+                                  label='Show dislike counts'
+                                  targetId='show-dislikes'
+                                  checked={settings.showDislikes}
+                                  onChange={() => set({ showDislikes: !settings.showDislikes })}
+                                  extra={
+                                    <>
+                                      {' '}
+                                      <span className='credit'>
+                                        Using{' '}
+                                        <a className='link' href='https://returnyoutubedislike.com' target='_blank' rel='noreferrer'>
+                                          Return YouTube Dislike
+                                        </a>
+                                      </span>
+                                    </>
+                                  }
+                                />
+                                <CheckboxRow
+                                  label='Skip sponsors'
+                                  targetId='skip-sponsors'
+                                  checked={settings.skipSponsors}
+                                  onChange={() => set({ skipSponsors: !settings.skipSponsors })}
+                                  extra={
+                                    <>
+                                      {' '}
+                                      <span className='credit'>
+                                        Using{' '}
+                                        <a className='link' href={SPONSORBLOCK_URL} target='_blank' rel='noreferrer'>
+                                          SponsorBlock
+                                        </a>
+                                      </span>
+                                    </>
+                                  }
+                                />
+                                <SegmentSettings settings={settings} onUpdate={set} />
+                                <CheckboxRow
+                                  label='Better titles and thumbnails'
+                                  targetId='dearrow'
+                                  checked={settings.deArrow}
+                                  onChange={() => set({ deArrow: !settings.deArrow })}
+                                  extra={
+                                    <>
+                                      {' '}
+                                      <span className='credit'>
+                                        Using{' '}
+                                        <a className='link' href={DEARROW_URL} target='_blank' rel='noreferrer'>
+                                          DeArrow
+                                        </a>
+                                      </span>
+                                    </>
+                                  }
+                                />
+                                {settings.deArrow
+                                  ? (
+                                    <>
+                                      <CheckboxRow
+                                        label='Replace titles'
+                                        targetId='dearrow-titles'
+                                        className='sub-row'
+                                        checked={settings.deArrowTitles}
+                                        onChange={() => set({ deArrowTitles: !settings.deArrowTitles })}
+                                      />
+                                      <CheckboxRow
+                                        label='Replace thumbnails'
+                                        targetId='dearrow-thumbnails'
+                                        className='sub-row'
+                                        checked={settings.deArrowThumbnails}
+                                        onChange={() => set({ deArrowThumbnails: !settings.deArrowThumbnails })}
+                                      />
+                                    </>
+                                  )
+                                  : undefined}
+                              </div>
+                            </details>
                           </div>
 
                           <aside className='playback-preview-rail' aria-label='Playback live preview'>
@@ -2585,7 +2775,7 @@ export const SettingsPage = () => {
                     : activeSection === 'privacy'
                     ? (
                       <>
-                        <div className='setting-row'>
+                        <div className='setting-row' data-settings-topic='youtube'>
                           <h3 className='group-label'>Privacy</h3>
                           <div className='group-controls'>
                             <p className='sub-note'>
@@ -2604,7 +2794,7 @@ export const SettingsPage = () => {
                             set({ liveActivity: { ...getSettings().liveActivity, ...patch } })}
                         />
 
-                        <div className='setting-row'>
+                        <div className='setting-row' data-settings-topic='history'>
                           <h3 className='group-label'>Watch history</h3>
                           <div className='group-controls'>
                             <div className='row'>
@@ -2614,18 +2804,20 @@ export const SettingsPage = () => {
                           </div>
                         </div>
 
-                        <div className='setting-row'>
+                        <div className='setting-row' data-settings-topic='history'>
                           <h3 className='group-label'>Recommendations</h3>
                           <div className='group-controls'>
                             <RecommendationsResetRow dismissedCount={dismissedCount} />
                           </div>
                         </div>
 
-                        <YouTubeAccountSettings
-                          page='PRIVACY'
-                          signedIn={session.signedIn}
-                          onSettingsReady={() => setAsyncFocusTick((tick) => tick + 1)}
-                        />
+                        <div data-settings-topic='youtube'>
+                          <YouTubeAccountSettings
+                            page='PRIVACY'
+                            signedIn={session.signedIn}
+                            onSettingsReady={() => setAsyncFocusTick((tick) => tick + 1)}
+                          />
+                        </div>
                       </>
                     )
                     : (

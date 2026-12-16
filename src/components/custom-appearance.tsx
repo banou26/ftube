@@ -2167,7 +2167,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
         </aside>
 
         <div className='appearance-controls'>
-          <section className='theme-section' aria-labelledby='appearance-theme-heading'>
+          <section className='theme-section' data-settings-topic='theme' aria-labelledby='appearance-theme-heading'>
             <h2 id='appearance-theme-heading' className='section-heading'>Theme</h2>
 
             <fieldset className='field-group' data-setting-target='theme-mode'>
@@ -2273,7 +2273,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
             </div>
           </section>
 
-          <section className='background-section' aria-labelledby='appearance-background-heading' data-setting-target='page-background'>
+          <section className='background-section' data-settings-topic='background' aria-labelledby='appearance-background-heading' data-setting-target='page-background'>
             <div className='bg-section-head'>
               <h2 id='appearance-background-heading' className='section-heading'>Background</h2>
               <span className='bg-section-summary' data-background-summary='true'>{bgSummary}</span>
@@ -2546,7 +2546,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
             </div>
           </section>
 
-          <details className='secondary-setting' data-setting-target='seek-bar-handle'>
+          <details className='secondary-setting' data-settings-topic='handle' data-setting-target='seek-bar-handle'>
             <summary>
               <span>Seek bar handle</span>
               <span className='summary-end'>
@@ -2662,7 +2662,7 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
             </div>
           </details>
 
-          <details className='secondary-setting' data-setting-target='web-app-icon'>
+          <details className='secondary-setting' data-settings-topic='icon' data-setting-target='web-app-icon'>
             <summary>
               <span>Web app icon</span>
               <span className='summary-end'>

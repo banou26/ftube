@@ -180,7 +180,7 @@ export const resolvePreviewCaptions = ({
 export const summarizePlaybackOptions = (
   settings: Pick<
     Settings,
-    'stableVolume' | 'autoplay' | 'hoverPreview' | 'logoClosesMiniplayer' | 'annotations' | 'autoChapters' | 'showDislikes' | 'skipSponsors' | 'deArrow'
+    'stableVolume' | 'autoplay' | 'hoverPreview' | 'logoClosesMiniplayer' | 'annotations' | 'autoChapters'
   >,
 ): string => {
   const active: string[] = []
@@ -189,10 +189,16 @@ export const summarizePlaybackOptions = (
   if (settings.stableVolume) active.push('Stable Volume')
   if (settings.annotations) active.push('Annotations')
   if (settings.autoChapters) active.push('Automatic chapters')
+  if (settings.logoClosesMiniplayer) active.push('Navigation closes miniplayer')
+  return active.length > 0 ? active.join(', ') : 'All off'
+}
+
+/** Summarize only the integrations in the Add-ons section. */
+export const summarizeAddOns = (settings: Pick<Settings, 'showDislikes' | 'skipSponsors' | 'deArrow'>): string => {
+  const active: string[] = []
   if (settings.showDislikes) active.push('Dislikes')
   if (settings.skipSponsors) active.push('SponsorBlock')
   if (settings.deArrow) active.push('DeArrow')
-  if (settings.logoClosesMiniplayer) active.push('Navigation closes miniplayer')
   return active.length > 0 ? active.join(', ') : 'All off'
 }
 

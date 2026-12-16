@@ -148,14 +148,16 @@ test('renders custom emoji and icon seek handles at rest inside Shorts stage', a
   await custom.getByRole('button', { name: 'Rocket', exact: false }).click()
   await expect(custom.locator('[data-seek-handle="emoji"]')).toContainText('🚀')
 
+  // Chromium keeps the pointer at the last Settings click across navigation.
+  // At some window sizes those coordinates land on the Shorts scrubber.
+  await page.mouse.move(1, 1)
   await page.goto(shortUrl)
   const stage = page.locator('[data-short-id="y2Vqj-59Hqc"] .stage')
   const emojiKnob = stage.locator('.scrubber [data-seek-handle="emoji"]')
   await expect(emojiKnob).toBeAttached({ timeout: 90_000 })
   await expect(emojiKnob).toBeVisible()
   await expect(emojiKnob).toContainText('🚀')
-  // Wait long enough for any 0.12s transition to settle at rest without hovering
-  await page.waitForTimeout(200)
+  await expect(stage.locator('.scrubber:hover')).toHaveCount(0)
   const [stageBox, emojiBox] = [await stage.boundingBox(), await emojiKnob.boundingBox()]
   expect(stageBox).toBeTruthy()
   expect(emojiBox).toBeTruthy()
@@ -172,10 +174,11 @@ test('renders custom emoji and icon seek handles at rest inside Shorts stage', a
   await custom.getByRole('button', { name: 'Star', exact: true }).click()
   await expect(custom.locator('[data-seek-handle="icon"] svg')).toBeVisible()
 
+  await page.mouse.move(1, 1)
   await page.goto(shortUrl)
   const iconKnob = stage.locator('.scrubber [data-seek-handle="icon"]')
   await expect(iconKnob.locator('svg')).toBeVisible({ timeout: 90_000 })
-  await page.waitForTimeout(200)
+  await expect(stage.locator('.scrubber:hover')).toHaveCount(0)
   const [iconStageBox, iconBox] = [await stage.boundingBox(), await iconKnob.boundingBox()]
   expect(iconBox).toBeTruthy()
   expect(iconBox!.width).toBeGreaterThanOrEqual(12)
@@ -188,12 +191,16 @@ test('renders custom emoji and icon seek handles at rest inside Shorts stage', a
   // Default dot stays hidden at rest until hover
   await openAppearanceTab(page)
   await custom.getByRole('button', { name: 'Reset custom appearance' }).click()
+  await page.mouse.move(1, 1)
   await page.goto(shortUrl)
   const defaultKnob = stage.locator('.scrubber [data-seek-handle="default"]')
   await expect(defaultKnob).toBeAttached({ timeout: 90_000 })
-  await page.waitForTimeout(200)
-  const restBox = await defaultKnob.boundingBox()
-  expect(restBox?.width ?? 0).toBe(0)
+  const width = () => defaultKnob.evaluate(el => el.getBoundingClientRect().width)
+  await expect.poll(width).toBe(0)
+  await stage.locator('.scrubber').hover()
+  await expect.poll(width).toBeGreaterThan(0)
+  await page.mouse.move(1, 1)
+  await expect.poll(width).toBe(0)
 })
 
 test('tints video card and compact card resume progress bars with the custom accent color', async ({ page }) => {

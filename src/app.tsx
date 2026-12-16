@@ -102,6 +102,12 @@ const style = css`
     margin-left: var(--guide-mini-width);
   }
 
+  /* Drop the desktop gutter on the first narrow frame, before the media
+     query listener unmounts the desktop Guide. */
+  @media ${PHONE_VIEWPORT} {
+    .page.guide-expanded, .page.guide-mini { margin-left: 0; }
+  }
+
   /* Deliberately blank rather than a spinner. Chunks are local and resolve in
      a frame or two, and a spinner that flashes on every navigation reads as
      the app being slower than it is. */

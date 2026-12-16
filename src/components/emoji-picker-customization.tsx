@@ -231,7 +231,7 @@ export const EmojiPickerCustomization = ({ settings, onUpdate }: Props) => {
         </div>
       </div>
 
-      <div>
+      <div data-settings-topic='defaults'>
         <h3 className='subhead'>Default skin tone</h3>
         <div className='choices' role='group' aria-label='Default skin tone' data-setting-target='emoji-skin-tone'>
           {SKIN_TONES.map((tone) => {
@@ -253,7 +253,7 @@ export const EmojiPickerCustomization = ({ settings, onUpdate }: Props) => {
         </div>
       </div>
 
-      <div>
+      <div data-settings-topic='layout'>
         <h3 className='subhead'>Emoji size</h3>
         <div className='choices' role='group' aria-label='Emoji size' data-setting-target='emoji-size'>
           {EMOJI_PICKER_SIZES.map((option) => {
@@ -273,7 +273,7 @@ export const EmojiPickerCustomization = ({ settings, onUpdate }: Props) => {
         </div>
       </div>
 
-      <div>
+      <div data-settings-topic='layout'>
         <h3 className='subhead'>Emojis per row</h3>
         <div className='choices' role='group' aria-label='Emojis per row' data-setting-target='emoji-columns'>
           {EMOJI_PICKER_COLUMNS.map((count) => {
@@ -293,7 +293,7 @@ export const EmojiPickerCustomization = ({ settings, onUpdate }: Props) => {
         </div>
       </div>
 
-      <div>
+      <div data-settings-topic='layout'>
         <h3 className='subhead'>Picker height</h3>
         <div className='choices' role='group' aria-label='Picker height' data-setting-target='emoji-height'>
           {EMOJI_PICKER_HEIGHTS.map((option) => {
@@ -313,7 +313,7 @@ export const EmojiPickerCustomization = ({ settings, onUpdate }: Props) => {
         </div>
       </div>
 
-      <div>
+      <div data-settings-topic='defaults'>
         <h3 className='subhead'>Default category</h3>
         <div className='choices' role='group' aria-label='Default category' data-setting-target='emoji-default-category'>
           {EMOJI_CATEGORIES.map((category) => {
@@ -333,7 +333,7 @@ export const EmojiPickerCustomization = ({ settings, onUpdate }: Props) => {
         </div>
       </div>
 
-      <div>
+      <div data-settings-topic='behavior'>
         <h3 className='subhead'>Display and behavior</h3>
         <div className='menu-list' role='group' aria-label='Emoji picker display and behavior'>
           {BEHAVIOR_TOGGLES.map((item) => {

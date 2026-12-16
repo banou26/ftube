@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import {
   resolvePreviewCaptions,
   resolvePreviewQuality,
+  summarizeAddOns,
   summarizeCaptions,
   summarizePlaybackOptions,
   summarizePlaybackSpeed,
@@ -78,9 +79,12 @@ describe('resolvePreviewCaptions', () => {
 
 describe('playback disclosure summaries', () => {
   it('formats current selections concisely without em/en dashes', () => {
-    expect(summarizePlaybackOptions(DEFAULT_SETTINGS)).toBe('Autoplay, Hover preview, Dislikes, SponsorBlock')
-    expect(summarizePlaybackOptions({ ...DEFAULT_SETTINGS, annotations: true, autoChapters: true, deArrow: true })).toBe('Autoplay, Hover preview, Annotations, Automatic chapters, Dislikes, SponsorBlock, DeArrow')
-    expect(summarizePlaybackOptions({ ...DEFAULT_SETTINGS, hoverPreview: false })).toBe('Autoplay, Dislikes, SponsorBlock')
+    expect(summarizePlaybackOptions(DEFAULT_SETTINGS)).toBe('Autoplay, Hover preview')
+    expect(summarizePlaybackOptions({ ...DEFAULT_SETTINGS, annotations: true, autoChapters: true })).toBe('Autoplay, Hover preview, Annotations, Automatic chapters')
+    expect(summarizePlaybackOptions({ ...DEFAULT_SETTINGS, hoverPreview: false })).toBe('Autoplay')
+    expect(summarizeAddOns(DEFAULT_SETTINGS)).toBe('Dislikes, SponsorBlock')
+    expect(summarizeAddOns({ ...DEFAULT_SETTINGS, deArrow: true })).toBe('Dislikes, SponsorBlock, DeArrow')
+    expect(summarizeAddOns({ showDislikes: false, skipSponsors: false, deArrow: false })).toBe('All off')
     expect(summarizePlaybackOptions({
       stableVolume: false,
       autoplay: false,
@@ -88,9 +92,6 @@ describe('playback disclosure summaries', () => {
       logoClosesMiniplayer: true,
       annotations: false,
       autoChapters: false,
-      showDislikes: false,
-      skipSponsors: false,
-      deArrow: false,
     })).toBe('Navigation closes miniplayer')
     expect(summarizePlaybackOptions({
       stableVolume: false,
@@ -99,9 +100,6 @@ describe('playback disclosure summaries', () => {
       logoClosesMiniplayer: false,
       annotations: false,
       autoChapters: false,
-      showDislikes: false,
-      skipSponsors: false,
-      deArrow: false,
     })).toBe('All off')
     expect(summarizePlaybackSpeed(1, 3)).toBe('1.00x (Normal) · Max 3x')
     expect(summarizePlaybackSpeed(2.5, 2)).toBe('2.00x · Max 2x')

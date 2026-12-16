@@ -992,6 +992,7 @@ const menuRow = (id: PlayerSettingsMenuItemId) => `[data-menu-item-row="${id}"]`
 
 type Props = {
   settings: Settings
+  focusMenu?: boolean
   onUpdate: (patch: Partial<Settings>) => void
 }
 
@@ -1051,7 +1052,7 @@ const resolveDropTarget = (
  * Settings panel tab for previewing and arranging player bar controls, seek-bar markers,
  * fullscreen actions, and gear menu items.
  */
-export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
+export const PlayerCustomization = ({ settings, onUpdate, focusMenu }: Props) => {
   const layout = settings.playerBarLayout
   const markers = settings.skipSponsors
     ? CATEGORY_IDS.filter(id => segmentAction(settings.sponsorRules, id) !== 'ignore')
@@ -1544,12 +1545,13 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
               setEditing(true)
             }}
           >
-            <LayoutPanelTop size={17} aria-hidden='true' /> Edit player layout
+            <LayoutPanelTop size={17} aria-hidden='true' /> {focusMenu ? 'Edit menu pages' : 'Edit player layout'}
           </button>
         </div>
         {editing && (
           <PlayerLayoutEditor
             settings={settings}
+            focusMenu={focusMenu}
             menuDetails={{
               quality: settings.quality === 'auto' ? 'Auto' : `${settings.quality}p`,
               playbackSpeed: rateDetail(settings.playbackRate),
@@ -1624,139 +1626,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
         </div>
       </div>
 
-      <div className='seek-section'>
-        <h2 className='section-heading'>Smooth video</h2>
-        <label className='seek-option'>
-          <input
-            type='checkbox'
-            className='checkbox'
-            data-setting-target='frame-generation'
-            aria-label={`Interpolate videos to ${FRAME_GEN_TARGET_FPS} fps`}
-            aria-describedby='frame-generation-hint'
-            checked={settings.frameGeneration}
-            disabled={!frameGenAvailable && !settings.frameGeneration}
-            onChange={() => onUpdate({ frameGeneration: !settings.frameGeneration })}
-          />
-          <span>{`Interpolate videos to ${FRAME_GEN_TARGET_FPS} fps`}</span>
-        </label>
-        <p id='frame-generation-hint' className='section-hint'>
-          {frameGenAvailable ? 'Frames generated on your GPU by FlyHigh Engine.' : 'Needs WebGPU.'}
-        </p>
-      </div>
-
-      <div className='seek-section'>
-        <h2 className='section-heading'>Seek bar</h2>
-        <label className='seek-option'>
-          <input
-            type='checkbox'
-            className='checkbox'
-            data-setting-target='show-most-replayed'
-            aria-label='Show most replayed moments'
-            checked={settings.showMostReplayed}
-            onChange={() => onUpdate({ showMostReplayed: !settings.showMostReplayed })}
-          />
-          <span>Show most replayed moments</span>
-        </label>
-        <div className='seek-color-row' data-setting-target='sponsor-color'>
-          <div className='seek-color-header'>
-            <div className='seek-color-info'>
-              <label htmlFor='sponsor-color-hex' className='seek-color-label'>
-                Sponsor segment color
-              </label>
-              <p className='section-hint'>Shown on sponsor segments across desktop and mobile seek bars.</p>
-            </div>
-            <div className='seek-color-controls'>
-              <span
-                className='color-swatch'
-                data-sponsor-swatch='true'
-                style={{ backgroundColor: settings.sponsorColor }}
-                aria-hidden='true'
-              />
-              <input
-                type='color'
-                className='color-picker'
-                aria-label='Sponsor segment color picker'
-                value={settings.sponsorColor}
-                onInput={(event: TargetedEvent<HTMLInputElement>) => {
-                  const normalized = normalizeHexColor(event.currentTarget.value)
-                  if (normalized) applySponsorColor(normalized)
-                }}
-              />
-              <input
-                id='sponsor-color-hex'
-                type='text'
-                className='hex-input'
-                aria-label='Sponsor segment hex color'
-                aria-invalid={invalidHex}
-                aria-describedby={invalidHex ? 'sponsor-color-error' : undefined}
-                placeholder='#00D400'
-                maxLength={7}
-                autocomplete='off'
-                spellcheck={false}
-                value={hexDraft}
-                onInput={(event: TargetedEvent<HTMLInputElement>) => handleHexTyping(event.currentTarget.value)}
-                onBlur={(event: TargetedEvent<HTMLInputElement>) => commitHex(event.currentTarget.value)}
-                onKeyDown={onHexKeyDown}
-              />
-              <button
-                type='button'
-                className='reset-color-btn'
-                data-setting-target='reset-sponsor-color'
-                disabled={isDefaultSponsorColor && !invalidHex}
-                onClick={handleResetSponsorColor}
-              >
-                Reset color
-              </button>
-            </div>
-          </div>
-          {invalidHex
-            ? (
-              <p id='sponsor-color-error' className='error-text' role='alert'>
-                Enter a valid hex color such as #00D400.
-              </p>
-            )
-            : undefined}
-        </div>
-        <SegmentSettings settings={settings} onUpdate={onUpdate} />
-      </div>
-
-      <div>
-        <h2 className='section-heading'>Repeat</h2>
-        <div className='repeat-section'>
-          <div className='repeat-row' data-setting-target='repeat-bar-action'>
-            <div className='seek-color-info'>
-              <span className='seek-color-label'>Repeat button click behavior</span>
-            </div>
-            <div className='repeat-choices' role='group' aria-label='Repeat button click behavior'>
-              {REPEAT_BAR_ACTION_OPTIONS.map(option => (
-                <button
-                  key={option.value}
-                  type='button'
-                  className={settings.repeatBarAction === option.value ? 'repeat-choice active' : 'repeat-choice'}
-                  aria-pressed={settings.repeatBarAction === option.value}
-                  onClick={() => onUpdate({ repeatBarAction: option.value })}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <label className='seek-option'>
-            <input
-              type='checkbox'
-              className='checkbox'
-              data-setting-target='show-repeat-start-marker'
-              aria-label='Show repeat start marker on seek bar'
-              checked={settings.showRepeatStartMarker}
-              onChange={(event: TargetedEvent<HTMLInputElement>) =>
-                onUpdate({ showRepeatStartMarker: event.currentTarget.checked })}
-            />
-            <span>Show repeat start marker on seek bar</span>
-          </label>
-        </div>
-      </div>
-
-      <div>
+      <div data-settings-topic='bar'>
         <h2 className='section-heading'>Player bar</h2>
         <p className='section-hint'>Drag controls to reorder or move between sides, or use the menu on each row.</p>
 
@@ -1920,7 +1790,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
           : undefined}
       </div>
 
-      <details className='gear-section' data-setting-target='player-menu-items' open>
+      <details className='gear-section' data-setting-target='player-menu-items' open data-settings-topic='menu'>
         <summary>
           <span>Show in gear menu</span>
           <span className='gear-count' data-gear-count>
@@ -2057,7 +1927,139 @@ export const PlayerCustomization = ({ settings, onUpdate }: Props) => {
         </div>
       </details>
 
-      <div className='menu-list'>
+      <div className='seek-section' data-settings-topic='seek'>
+        <h2 className='section-heading'>Seek bar</h2>
+        <label className='seek-option'>
+          <input
+            type='checkbox'
+            className='checkbox'
+            data-setting-target='show-most-replayed'
+            aria-label='Show most replayed moments'
+            checked={settings.showMostReplayed}
+            onChange={() => onUpdate({ showMostReplayed: !settings.showMostReplayed })}
+          />
+          <span>Show most replayed moments</span>
+        </label>
+        <div className='seek-color-row' data-setting-target='sponsor-color'>
+          <div className='seek-color-header'>
+            <div className='seek-color-info'>
+              <label htmlFor='sponsor-color-hex' className='seek-color-label'>
+                Sponsor segment color
+              </label>
+              <p className='section-hint'>Shown on sponsor segments across desktop and mobile seek bars.</p>
+            </div>
+            <div className='seek-color-controls'>
+              <span
+                className='color-swatch'
+                data-sponsor-swatch='true'
+                style={{ backgroundColor: settings.sponsorColor }}
+                aria-hidden='true'
+              />
+              <input
+                type='color'
+                className='color-picker'
+                aria-label='Sponsor segment color picker'
+                value={settings.sponsorColor}
+                onInput={(event: TargetedEvent<HTMLInputElement>) => {
+                  const normalized = normalizeHexColor(event.currentTarget.value)
+                  if (normalized) applySponsorColor(normalized)
+                }}
+              />
+              <input
+                id='sponsor-color-hex'
+                type='text'
+                className='hex-input'
+                aria-label='Sponsor segment hex color'
+                aria-invalid={invalidHex}
+                aria-describedby={invalidHex ? 'sponsor-color-error' : undefined}
+                placeholder='#00D400'
+                maxLength={7}
+                autocomplete='off'
+                spellcheck={false}
+                value={hexDraft}
+                onInput={(event: TargetedEvent<HTMLInputElement>) => handleHexTyping(event.currentTarget.value)}
+                onBlur={(event: TargetedEvent<HTMLInputElement>) => commitHex(event.currentTarget.value)}
+                onKeyDown={onHexKeyDown}
+              />
+              <button
+                type='button'
+                className='reset-color-btn'
+                data-setting-target='reset-sponsor-color'
+                disabled={isDefaultSponsorColor && !invalidHex}
+                onClick={handleResetSponsorColor}
+              >
+                Reset color
+              </button>
+            </div>
+          </div>
+          {invalidHex
+            ? (
+              <p id='sponsor-color-error' className='error-text' role='alert'>
+                Enter a valid hex color such as #00D400.
+              </p>
+            )
+            : undefined}
+        </div>
+        <SegmentSettings settings={settings} onUpdate={onUpdate} />
+      </div>
+
+      <div data-settings-topic='repeat'>
+        <h2 className='section-heading'>Repeat</h2>
+        <div className='repeat-section'>
+          <div className='repeat-row' data-setting-target='repeat-bar-action'>
+            <div className='seek-color-info'>
+              <span className='seek-color-label'>Repeat button click behavior</span>
+            </div>
+            <div className='repeat-choices' role='group' aria-label='Repeat button click behavior'>
+              {REPEAT_BAR_ACTION_OPTIONS.map(option => (
+                <button
+                  key={option.value}
+                  type='button'
+                  className={settings.repeatBarAction === option.value ? 'repeat-choice active' : 'repeat-choice'}
+                  aria-pressed={settings.repeatBarAction === option.value}
+                  onClick={() => onUpdate({ repeatBarAction: option.value })}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <label className='seek-option'>
+            <input
+              type='checkbox'
+              className='checkbox'
+              data-setting-target='show-repeat-start-marker'
+              aria-label='Show repeat start marker on seek bar'
+              checked={settings.showRepeatStartMarker}
+              onChange={(event: TargetedEvent<HTMLInputElement>) =>
+                onUpdate({ showRepeatStartMarker: event.currentTarget.checked })}
+            />
+            <span>Show repeat start marker on seek bar</span>
+          </label>
+        </div>
+      </div>
+
+      <div className='seek-section' data-settings-topic='video'>
+        <h2 className='section-heading'>Smooth video</h2>
+        <label className='seek-option'>
+          <input
+            type='checkbox'
+            className='checkbox'
+            data-setting-target='frame-generation'
+            aria-label={`Interpolate videos to ${FRAME_GEN_TARGET_FPS} fps`}
+            aria-describedby='frame-generation-hint'
+            checked={settings.frameGeneration}
+            disabled={!frameGenAvailable && !settings.frameGeneration}
+            onChange={() => onUpdate({ frameGeneration: !settings.frameGeneration })}
+          />
+          <span>{`Interpolate videos to ${FRAME_GEN_TARGET_FPS} fps`}</span>
+        </label>
+        <p id='frame-generation-hint' className='section-hint'>
+          {frameGenAvailable ? 'Frames generated on your GPU by FlyHigh Engine.' : 'Needs WebGPU.'}
+        </p>
+      </div>
+
+      <div className='menu-list' data-settings-topic='video'>
         <div className='menu-row' data-setting-row='show-fullscreen-actions'>
           <div className='menu-row-main'>
             <span>Show fullscreen action buttons</span>
