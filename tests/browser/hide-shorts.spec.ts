@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 
+import { VISITOR_DATA } from './fixtures/youtube-session'
 import { holdEnginePlayback } from './mock-engine'
 import { expect, hideFknNotice, test } from './test'
 
@@ -180,6 +181,12 @@ test('Hide Shorts removes Shorts from Home, Search, Channel, Watch, Subscription
   test.setTimeout(180_000)
   const errors: Error[] = []
   page.on('pageerror', error => errors.push(error))
+  // The six feeds use fixtures. Keep the unrelated catalog warm-up offline
+  // too, so the page-error check measures these views even when CORS fails.
+  await page.route('https://www.youtube.com/youtubei/v1/config?*', route => route.fulfill({
+    headers: { 'access-control-allow-origin': '*' },
+    json: { responseContext: { visitorData: VISITOR_DATA }, globalConfig: {} },
+  }))
   await holdEnginePlayback(page)
   await page.setViewportSize({ width: 1280, height: 900 })
   await openReadySettings(page)
