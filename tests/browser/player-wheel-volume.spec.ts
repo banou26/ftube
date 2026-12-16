@@ -60,8 +60,11 @@ test('scrolls the page outside volume control and adjusts volume only when hover
     const scrollBefore = await page.evaluate(() => window.scrollY)
     expect(scrollBefore).toBe(120)
 
-    const volBox = (await volumeControl.boundingBox())!
-    await page.mouse.move(volBox.x + volBox.width / 2, volBox.y + volBox.height / 2)
+    // Finish the hover transition before starting a new wheel gesture. The
+    // volume group grows over the page that was scrolling in the previous step.
+    await volumeControl.hover()
+    await expect(volumeControl.locator('.volume-slider')).toHaveCSS('opacity', '1')
+    await volumeControl.locator('button').hover()
     await page.mouse.wheel(0, -120)
     await expect.poll(() => video.evaluate(el => ({
       volume: Number((el as HTMLVideoElement).volume.toFixed(2)),
@@ -75,6 +78,7 @@ test('scrolls the page outside volume control and adjusts volume only when hover
       return { volume: raw.volume, muted: raw.muted }
     })).toEqual({ volume: 0.55, muted: false })
 
+    await volumeControl.locator('button').hover()
     await page.mouse.wheel(0, 120)
     await page.mouse.wheel(0, 120)
     await expect.poll(() => video.evaluate(el => ({
