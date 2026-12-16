@@ -11,6 +11,7 @@ import { chipStyle } from '../components/ui/choice-styles'
 import { ChevronLeft, ChevronRight, Filter, Search } from '../components/symbols'
 import { PlaylistCard } from '../components/playlist-card'
 import { HomeTopicRow } from '../components/home-topic-row'
+import { bindTopicScroll } from '../components/topic-scroll'
 import { HomeMissedShelf } from '../components/missed-shelf'
 import { useDocumentTitle } from '../app'
 import { cameBack } from '../back-navigation'
@@ -141,8 +142,12 @@ const style = css`
     display: flex;
     padding: 1.2rem 0;
     overflow-x: auto;
+    user-select: none;
     scrollbar-width: none;
   }
+
+  .chips[data-overflow] { cursor: grab; }
+  .chips[data-dragging], .chips[data-dragging] .chip { cursor: grabbing; }
 
   .chips::-webkit-scrollbar {
     display: none;
@@ -445,11 +450,13 @@ const HomeContent = ({ signedIn }: { signedIn: boolean }) => {
       setArrows(previous => previous.start === start && previous.end === end ? previous : { start, end })
     }
     const observer = new ResizeObserver(measure)
+    const unbind = bindTopicScroll(scroller)
     observer.observe(scroller)
     observer.observe(track)
     scroller.addEventListener('scroll', measure, { passive: true })
     measure()
     return () => {
+      unbind()
       observer.disconnect()
       scroller.removeEventListener('scroll', measure)
     }
@@ -495,7 +502,7 @@ const HomeContent = ({ signedIn }: { signedIn: boolean }) => {
                   </button>
                 )
                 : undefined}
-              <div className='chips' ref={scrollerRef}>
+              <div className='chips' ref={scrollerRef} data-overflow={arrows.start || arrows.end ? '' : undefined}>
                 <div className='track' ref={trackRef}>
                   <button
                     type='button'

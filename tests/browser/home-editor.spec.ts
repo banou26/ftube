@@ -152,3 +152,45 @@ test('switching between Home topics and subscriptions drops stale results', asyn
   await expect(subs).toHaveAttribute('aria-pressed', 'false')
   await expect(root.getByText('Travel plans', { exact: true })).toHaveCount(0)
 })
+
+test('the Home topic bar drags from a button without selecting it, and still accepts clicks and keys', async ({ page }) => {
+  await page.setViewportSize({ width: 570, height: 760 })
+  const root = await mount(page)
+  const chips = root.locator('.rail .chips')
+  const topic = root.getByRole('button', { name: 'Travel', exact: true })
+  const all = root.getByRole('button', { name: 'All', exact: true })
+  const { x, y, width, height } = (await topic.boundingBox())!
+  const from = x + width / 2
+  await page.mouse.move(from, y + height / 2)
+  await page.mouse.down()
+  await page.mouse.move(from - 96, y + height / 2, { steps: 6 })
+  await page.mouse.up()
+  await expect.poll(() => chips.evaluate(node => node.scrollLeft)).toBeGreaterThan(75)
+  await expect(all).toHaveAttribute('aria-pressed', 'true')
+  await expect(root.getByText('Space news', { exact: true })).toBeVisible()
+  await root.getByRole('button', { name: 'Scroll filters left' }).click()
+  await expect.poll(() => chips.evaluate(node => node.scrollLeft)).toBe(0)
+  await topic.click()
+  await expect(root.getByText('Only Travel')).toBeVisible()
+  await all.press('Enter')
+  await expect(root.getByText('Space news', { exact: true })).toBeVisible()
+})
+
+test('the Home topic bar accepts a mouse wheel and releases the page at either edge', async ({ page }) => {
+  await page.setViewportSize({ width: 570, height: 760 })
+  const chips = (await mount(page)).locator('.rail .chips')
+  const wheel = (deltaY: number, ctrlKey = false) => chips.evaluate((node, input) => {
+    const box = node.getBoundingClientRect()
+    const event = new WheelEvent('wheel', {
+      ...input, cancelable: true, bubbles: true, clientX: box.x + box.width / 2, clientY: box.y + box.height / 2,
+    })
+    node.dispatchEvent(event)
+    return { left: node.scrollLeft, handled: event.defaultPrevented }
+  }, { deltaY, ctrlKey })
+  expect(await wheel(-80)).toEqual({ left: 0, handled: false })
+  expect(await wheel(80, true)).toEqual({ left: 0, handled: false })
+  expect(await wheel(80)).toEqual({ left: 80, handled: true })
+  await wheel(1_000)
+  expect((await wheel(80)).handled).toBe(false)
+  expect(await wheel(-1_000)).toEqual({ left: 0, handled: true })
+})
