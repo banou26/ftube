@@ -27,7 +27,7 @@ test('stock menu exposes current values and keyboard Back steps through audio, M
   await expect(root.locator('[role^="menuitem"] .label')).toHaveText([
     'More options', 'Sleep timer', 'Subtitles', 'Playback speed', 'Quality',
   ])
-  await expect(root.getByRole('link', { name: 'Customize' })).toBeVisible()
+  await expect(root.getByRole('link', { name: 'Customize' })).toHaveCount(0)
   await expect(root.getByRole('button', { name: 'Edit player layout' })).toBeVisible()
   await expect(root.getByRole('menuitem', { name: /^Sleep timer/ }).locator('.detail')).toHaveText('Off')
   await expect(root.getByRole('menuitem', { name: /^Subtitles/ }).locator('.detail')).toHaveText('Off')

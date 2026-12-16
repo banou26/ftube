@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import type shaka from 'shaka-player'
 
 import { css } from '@emotion/react'
-import { ArrowRight, AudioLines, Captions, CaptionsOff, Check, ChevronDown, ChevronLeft, ChevronRight, Gauge, Hd, Headphones, Languages, LayoutPanelTop, Maximize, MessageSquareQuote, MessageSquareText, Minimize, Moon, PanelTop, Pause, PictureInPicture, PictureInPicture2, Play, Plus, Repeat, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, SlidersHorizontal, Sparkles, Tv, X } from 'lucide-react'
+import { AudioLines, Captions, CaptionsOff, Check, ChevronDown, ChevronLeft, ChevronRight, Gauge, Hd, Headphones, Languages, LayoutPanelTop, Maximize, MessageSquareQuote, MessageSquareText, Minimize, Moon, PanelTop, Pause, PictureInPicture, PictureInPicture2, Play, Plus, Repeat, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, SlidersHorizontal, Sparkles, Tv, X } from 'lucide-react'
 import { createPortal, lazy, Suspense } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
@@ -889,57 +889,26 @@ const style = css`
   }
 
   .settings-menu-header {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    padding: 0 0.8rem 0.35rem;
+    padding: 0 0.8rem 0.4rem;
     margin-bottom: 0.3rem;
     border-bottom: 1px solid var(--border-subtle);
   }
 
   .layout-shortcut {
-    color: var(--text-primary);
-    border: 0;
-    cursor: pointer;
-    background: transparent;
-    margin-right: auto;
-    font-family: inherit;
-    font-size: 1.2rem;
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.6rem;
-    border-radius: 0.6rem;
-    white-space: nowrap;
+    gap: 1rem;
+    min-height: 3.6rem;
+    padding: 0.6rem 0.8rem;
+    border-radius: 0.8rem;
+    color: var(--text-primary);
+    font-size: 1.3rem;
+    font-weight: 500;
+    text-decoration: none;
   }
 
   .layout-shortcut:hover, .layout-shortcut:focus-visible { background: var(--bg-hover); }
   .layout-shortcut:focus-visible { outline: 2px solid var(--accent-focus); }
-
-  .settings-customize-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    padding: 0.2rem 0.45rem;
-    border-radius: 0.5rem;
-    color: var(--text-secondary);
-    font-size: 1.05rem;
-    font-weight: 500;
-    line-height: 1.1;
-    text-decoration: none;
-    transition: color 0.15s ease, background 0.15s ease;
-  }
-
-  .settings-customize-link:hover,
-  .settings-customize-link:focus-visible {
-    color: var(--text-primary);
-    background: var(--bg-hover);
-  }
-
-  .settings-customize-link:focus-visible {
-    outline: 2px solid rgba(255, 255, 255, 0.5);
-    outline-offset: 1px;
-  }
 
   /* youtube.com's Playback speed panel, measured 2026-11-10: a 57 px header of a 48 px back button and the title in
      12 px medium over a rule, then the picker 24 px below it and 16 px from the other sides, 269 px wide in all with
@@ -1542,41 +1511,22 @@ const mobileSheetOverlayStyle = css`
     color: var(--text-primary);
   }
 
-  .sheet-customize {
+  .layout-shortcut {
     display: inline-flex;
     align-items: center;
-    gap: 0.4rem;
-    padding: 0.45rem 0.8rem;
+    gap: 0.6rem;
+    min-height: 4.4rem;
+    padding-inline: 1rem;
     border-radius: 0.8rem;
-    color: var(--text-secondary);
-    font-size: 1.2rem;
+    background: var(--bg-chip);
+    color: var(--text-primary);
+    font-size: 1.3rem;
     font-weight: 500;
     text-decoration: none;
-    transition: color 0.15s ease, background 0.15s ease;
   }
 
-  .layout-shortcut {
-    display: grid;
-    flex: none;
-    width: 4.4rem;
-    height: 4.4rem;
-    place-items: center;
-    color: var(--text-primary);
-    background: transparent;
-    border: none;
-    border-radius: 50%;
-    cursor: pointer;
-  }
-
-  .layout-shortcut:hover, .layout-shortcut:focus-visible {
-    background: var(--bg-hover);
-  }
-
-  .sheet-customize:hover,
-  .sheet-customize:focus-visible {
-    color: var(--text-primary);
-    background: var(--bg-hover);
-  }
+  .layout-shortcut:hover, .layout-shortcut:focus-visible { background: var(--bg-chip-hover); }
+  .layout-shortcut:focus-visible { outline: 2px solid var(--accent-focus); }
 
   .sheet-panel [role^='menuitem'] {
     min-height: 4.8rem;
@@ -3048,36 +2998,32 @@ export const PlayerControls = (
       moveMenuFocus(event, MENU_ROWS)
     }
 
-    const canCustomize = menu === 'root' && persist && settings.showPlayerCustomizeShortcut
-    const editLayout = menu === 'root' && canEditLayout
-      ? (
-        <button
-          type='button'
-          className='layout-shortcut'
-          aria-label='Edit player layout'
-          title='Edit player layout'
-          aria-haspopup='dialog'
-          onClick={() => openEditor('edit')}
-        >
-          <LayoutPanelTop size={15} aria-hidden='true' />
-          {!mobileSheet && 'Edit layout'}
-        </button>
-      )
-      : undefined
-    const customizeLink = canCustomize
+    // A regular click edits this video in place. The real URL also works in
+    // a new tab and on small player surfaces that cannot host the dialog.
+    const editLayout = menu === 'root' && persist && settings.showPlayerCustomizeShortcut
       ? (
         <Link
-          href='/settings?section=player'
-          className={mobileSheet ? 'sheet-customize' : 'settings-customize-link'}
+          href='/settings?section=player&edit=layout'
+          className='layout-shortcut'
+          role={canEditLayout ? 'button' : undefined}
+          aria-haspopup={canEditLayout ? 'dialog' : undefined}
           onClick={(event: MouseEvent) => {
-            if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
+            if (!canEditLayout) {
               setMenu(undefined)
+              return
             }
+            event.preventDefault()
+            openEditor('edit')
+          }}
+          onKeyDown={(event: KeyboardEvent) => {
+            if (!canEditLayout || event.key !== ' ') return
+            event.preventDefault()
+            event.stopPropagation()
+            openEditor('edit')
           }}
         >
-          <Settings size={11} strokeWidth={2} aria-hidden='true' />
-          <span>Customize</span>
-          <ArrowRight size={10} strokeWidth={2} aria-hidden='true' />
+          <LayoutPanelTop size={18} aria-hidden='true' />
+          Edit player layout
         </Link>
       )
       : undefined
@@ -3113,7 +3059,7 @@ export const PlayerControls = (
             onClick={(event: MouseEvent) => event.stopPropagation()}
           >
             <div className='sheet-handle' aria-hidden='true' />
-            {(panel.onBack || customizeLink)
+            {(panel.onBack || editLayout)
               ? (
                 <div className='sheet-header'>
                   {panel.onBack
@@ -3131,7 +3077,6 @@ export const PlayerControls = (
                     : undefined}
                   <span className='sheet-title'>{panel.onBack ? panel.label : 'Settings'}</span>
                   {editLayout}
-                  {customizeLink}
                 </div>
               )
               : undefined}
@@ -3159,7 +3104,7 @@ export const PlayerControls = (
 
     return (
       <Popup label={panel.label} role={menu === 'repeat' ? 'dialog' : 'menu'} align={popupAlign} class='settings-menu' onKeyDown={onMenuKey}>
-        {customizeLink ? <div className='settings-menu-header'>{editLayout}{customizeLink}</div> : undefined}
+        {editLayout && <div className='settings-menu-header'>{editLayout}</div>}
         {panel.desktopBackRow && panel.onBack
           ? <MenuItem icon={ChevronLeft} onSelect={panel.onBack}>{panel.label}</MenuItem>
           : undefined}

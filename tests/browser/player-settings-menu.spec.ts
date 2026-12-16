@@ -80,43 +80,31 @@ test('renders icons, pill toggle switches, right chevrons, and dark glass surfac
   await expect(menu.getByRole('menuitem', { name: /^Sleep timer/ })).toHaveCount(0)
   await expect(submenuRows).toHaveCount(4)
 
-  // Customize shortcut sits at the top-right, hides via settings, and supports both new-tab and same-tab navigation.
-  const customizeLink = menu.getByRole('link', { name: 'Customize', exact: true })
-  await expect(customizeLink).toBeVisible()
-  await expect(customizeLink).toHaveAttribute('href', '/settings?section=player')
-  const layoutBoxes = await Promise.all([
-    menu.boundingBox(),
-    customizeLink.boundingBox(),
-    menu.locator('[role^="menuitem"]').first().boundingBox(),
-  ])
-  const [menuBox, linkBox, firstItemBox] = layoutBoxes
-  expect(menuBox).not.toBeNull()
-  expect(linkBox).not.toBeNull()
-  expect(firstItemBox).not.toBeNull()
-  expect(linkBox!.y + linkBox!.height).toBeLessThanOrEqual(firstItemBox!.y + 2)
-  expect(linkBox!.x + linkBox!.width).toBeGreaterThan(menuBox!.x + menuBox!.width * 0.5)
-  await expect(customizeLink.locator('svg')).toHaveCount(2)
-  await expect(customizeLink.locator('svg').nth(0)).toBeVisible()
-  await expect(customizeLink.locator('svg').nth(1)).toBeVisible()
-  expect(linkBox!.height).toBeLessThanOrEqual(24)
-  expect(linkBox!.height).toBeLessThan(firstItemBox!.height)
-  const linkFontSize = await customizeLink.evaluate(el => Number.parseFloat(getComputedStyle(el).fontSize))
-  expect(linkFontSize).toBeLessThanOrEqual(11)
+  // One clear action replaces the separate layout button and small Customize link.
+  const edit = menu.getByRole('button', { name: 'Edit player layout', exact: true })
+  await expect(menu.locator('.settings-menu-header :is(a,button)')).toHaveCount(1)
+  await expect(edit).toHaveAttribute('aria-haspopup', 'dialog')
+  await expect(edit).toHaveAttribute('href', '/settings?section=player&edit=layout')
+  await expect(edit.locator('svg')).toBeVisible()
+  const editBox = (await edit.boundingBox())!
+  const firstItem = (await menu.locator('[role^="menuitem"]').first().boundingBox())!
+  expect(editBox.y + editBox.height).toBeLessThanOrEqual(firstItem.y)
+  expect(editBox.height).toBeGreaterThanOrEqual(32)
 
   await page.evaluate(async (path) => {
     const { updateSettings } = await import(path!) as typeof import('../../src/settings')
     updateSettings({ showPlayerCustomizeShortcut: false })
   }, '/src/settings.ts')
-  await expect(customizeLink).toHaveCount(0)
+  await expect(menu.locator('.settings-menu-header')).toHaveCount(0)
 
   await page.evaluate(async (path) => {
     const { updateSettings } = await import(path!) as typeof import('../../src/settings')
     updateSettings({ showPlayerCustomizeShortcut: true })
   }, '/src/settings.ts')
-  await expect(customizeLink).toBeVisible()
+  await expect(edit).toBeVisible()
 })
 
-test('navigates from the Player settings Customize shortcut via click and new-tab modifier', async ({ page, context }) => {
+test('one shortcut opens the editor inline or directly in a new tab, with keyboard support', async ({ page, context }) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await page.route('**/__yt_engine__/**', route => route.abort())
@@ -135,22 +123,38 @@ test('navigates from the Player settings Customize shortcut via click and new-ta
 
   await harness.getByRole('button', { name: 'Settings', exact: true }).click()
   const menu = page.getByRole('menu', { name: 'Player settings' })
-  const customizeLink = menu.getByRole('link', { name: 'Customize', exact: true })
-  await expect(customizeLink).toBeVisible()
-
+  const edit = menu.getByRole('button', { name: 'Edit player layout', exact: true })
+  const gear = harness.getByRole('button', { name: 'Settings', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Customize player' })
   const [newTab] = await Promise.all([
     context.waitForEvent('page'),
-    customizeLink.click({ modifiers: [NEW_TAB_MODIFIER] }),
+    edit.click({ modifiers: [NEW_TAB_MODIFIER] }),
   ])
-  await newTab.waitForLoadState('domcontentloaded')
-  await expect(newTab).toHaveURL(/\/settings\?section=player$/)
-  await newTab.close()
-  await expect(page).toHaveURL(/\/privacy$/)
-
-  await customizeLink.click()
-  await expect(page).toHaveURL(/\/settings\?section=player$/)
-  await expect(page.getByRole('link', { name: 'Player controls', exact: true })).toHaveAttribute('aria-current', 'page')
-  await expect(page.getByRole('region', { name: 'Player customization' })).toBeVisible()
+  try {
+    await expect(newTab.getByRole('dialog', { name: 'Customize player' })).toBeVisible()
+    await newTab.keyboard.press('Escape')
+    await expect(newTab).toHaveURL(/\/settings\?section=player$/)
+    await expect(newTab.getByRole('button', { name: 'Edit player layout' })).toBeFocused()
+    await newTab.reload()
+    await expect(newTab.getByRole('region', { name: 'Player customization' })).toBeVisible()
+    await expect(newTab.getByRole('dialog', { name: 'Customize player' })).toHaveCount(0)
+  } finally {
+    await newTab.close()
+  }
+  await expect(menu).toBeVisible()
+  await expect(dialog).toHaveCount(0)
+  for (const action of ['click', 'Enter', 'Space']) {
+    if (action !== 'click') await gear.click()
+    if (action === 'click') await edit.click()
+    else await edit.press(action)
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'New page' })).toBeVisible()
+    await expect(menu).toHaveCount(0)
+    await expect(page).toHaveURL(/\/privacy$/)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(gear).toBeFocused()
+  }
 })
 
 test('shows FPS and HDR badges in the player quality menu and root detail row', async ({ page }) => {

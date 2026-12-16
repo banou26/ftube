@@ -4,7 +4,8 @@ import type { PreferenceProps } from './settings-fields'
 
 import { css } from '@emotion/react'
 import { Pencil } from 'lucide-react'
-import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useLocation, useSearch } from 'wouter'
 
 import { isBarControlVisible } from '../player/control-layout'
 import { playerCustomization, playerProfileDraft, switchPlayerProfile } from '../player/control-profiles'
@@ -79,6 +80,20 @@ const Control = ({ id, speed }: { id: PlayerBarControlId, speed: number }) => {
 export const PlayerCustomization = ({ settings, onUpdate }: PreferenceProps) => {
   const [editing, setEditing] = useState(false)
   const opener = useRef<HTMLButtonElement>(null)
+  const [, navigate] = useLocation()
+  const search = useSearch()
+  const openEditor = useCallback(() => {
+    opener.current?.focus({ preventScroll: true })
+    setEditing(true)
+  }, [])
+
+  // Consume the gear's deep link once. Reload and Back should not reopen a dismissed draft.
+  useLayoutEffect(() => {
+    if (new URLSearchParams(search).get('edit') !== 'layout') return
+    openEditor()
+    navigate('/settings?section=player', { replace: true })
+  }, [search, navigate, openEditor])
+
   const lastUndo = useRef<{ id: number, expected: string } | undefined>(undefined)
   const layout = settings.playerBarLayout
   const profiles = settings.playerProfiles
@@ -119,10 +134,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: PreferenceProps) => 
   return (
     <div aria-label='Player customization' role='region'>
       <button ref={opener} type='button' css={launcher} className='player-preview' aria-label='Edit player layout'
-        aria-haspopup='dialog' data-setting-target='edit-player-layout' onClick={() => {
-          opener.current?.focus({ preventScroll: true })
-          setEditing(true)
-        }}>
+        aria-haspopup='dialog' data-setting-target='edit-player-layout' onClick={openEditor}>
         <span className='top'>
           <span>Toolbar &amp; settings menu</span>
           <span className='edit'><Pencil size={15} aria-hidden='true' /> Edit layout</span>
