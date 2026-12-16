@@ -12,6 +12,20 @@ Live app: [ftube.fkn.app](https://ftube.fkn.app) (also available at [youtube.fkn
 - Local Watch History, custom channel groups (with optional encrypted FKN account sync), offline VOD/audio MP4 downloads, and encrypted Watch Together rooms with Social names and avatars
 - Direct FKN relay / WebVPN / FKN extension egress with no analytics or tracking
 
+## Find something to watch
+
+- On Home, open **Personalized feed** to add interests, filter by a channel group, or exclude a keyword or creator. Suggestions become interests when you accept them. **Hide Shorts on Home** leaves the Shorts page available.
+- Open **Shorts** to browse portrait tiles by topic. Pick a clip or choose **Play Shorts** to start the regular feed. Left and Right seek five seconds. Up and Down change clips. Shorts loop until you turn on **Auto-advance Shorts**.
+- Search supports inclusive upload dates and lengths under a minute. On a channel, search covers videos, posts and playlists. Results depend on the pages YouTube makes available.
+- In a playlist, search or sort before selecting videos. Select all applies to the entries shown. Undo tries to put removed entries back in their original positions. On History, **Rewind** counts distinct videos, watch days and known creators for a year using the history you load.
+
+## Watch and discuss
+
+- Pick **Quality** on the player bar. Fullscreen suggestions let you choose a numbered topic when the video has related filters. Changing the topic leaves the current video playing.
+- **Watch later** saves the current video. To clear reminders automatically, turn on **Remove fully watched videos from Watch later** in **Playback and performance**. Automatic removal starts off.
+- Choose **Default comment tab** in **General > Comments**. On phones, open the comments button to read the discussion.
+- Channel bells keep YouTube's notification level separate from local inbox filters for videos, livestreams and posts. Alerts that cannot be classified stay visible.
+
 ## Customize the player
 
 Open **Edit layout** from the player's gear menu, or go to **Settings > Customization > Player > Edit player layout**. Drag a control to the left, center or right of the bar. Drag it back into the palette to remove it. On a touchscreen or keyboard, select the control to choose its position, reorder it or remove it.
