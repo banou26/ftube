@@ -954,12 +954,21 @@ const VideoPlayer = (
       setCueStyle(captionDeclarations(getSettings(), base))
     }
     update()
-    const observer = new ResizeObserver(update)
+    // Returning from PiP can mount the ambient canvas during this resize.
+    // Defer the caption render so its observers start outside the delivery loop.
+    let view = video.ownerDocument.defaultView ?? window
+    let frame = 0
+    const observer = new ResizeObserver(() => {
+      view.cancelAnimationFrame(frame)
+      view = video.ownerDocument.defaultView ?? window
+      frame = view.requestAnimationFrame(update)
+    })
     observer.observe(video)
     video.addEventListener('resize', update)
     const unsubscribe = subscribeSettings(update)
     return () => {
       observer.disconnect()
+      view.cancelAnimationFrame(frame)
       video.removeEventListener('resize', update)
       unsubscribe()
     }

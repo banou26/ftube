@@ -1761,6 +1761,14 @@ test('Edit player layout opens over the current page from picture-in-picture and
     await expect(current).toHaveJSProperty('paused', true)
   }
 
+  // Chromium delivers a resize loop as a window event without a Playwright pageerror.
+  const resizeErrors = await page.evaluateHandle(() => {
+    const errors: string[] = []
+    window.addEventListener('error', event => {
+      if (event.message?.includes('ResizeObserver')) errors.push(event.message)
+    })
+    return errors
+  })
   await player.hover()
   await player.getByRole('button', { name: 'Picture in picture', exact: true }).click()
   await checkEditor(page.frameLocator('iframe[data-mock-pip-window]').locator('[data-player-root]'))
@@ -1768,4 +1776,5 @@ test('Edit player layout opens over the current page from picture-in-picture and
   await expect(page.locator('.player-slot video')).toHaveAttribute('data-original', 'true')
   await page.getByRole('link', { name: 'FTube home', exact: true }).click()
   await checkEditor(dock(page))
+  expect(await resizeErrors.jsonValue()).toEqual([])
 })
