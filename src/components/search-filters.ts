@@ -1,5 +1,7 @@
 import type { SearchDuration, SearchFeature, SearchFilters, SearchSort, SearchType, SearchUploadDate } from '../generated/graphql'
+import type { SearchLength } from './search-ranges'
 
+import { searchDates, sourceDuration } from './search-ranges'
 import { preferenceEdited } from '../preference-edits'
 import { base64Bytes, protoField } from '../sources/youtube/protobuf'
 
@@ -7,7 +9,7 @@ export type FilterOption<Value extends string = string> = {
   value: Value
   label: string
   /** The option in youtube.com's `sp=`: the value at its group's field, or for a feature the number of its own field under the group's, which holds 1. */
-  code: number
+  code?: number
 }
 
 /** A group of youtube.com's Filters panel, held in one readable query parameter (features as a comma list). */
@@ -32,13 +34,20 @@ const TYPE: FilterGroup<SearchType> = {
   ],
 }
 
-const DURATION: FilterGroup<SearchDuration> = {
+// Older readable URLs and native sp= links retain their precise, original three-minute choices.
+export const LEGACY_DURATIONS: FilterOption<SearchDuration>[] = [
+  { value: 'UNDER_THREE_MINS', label: 'Under 3 minutes', code: 4 },
+  { value: 'THREE_TO_TWENTY_MINS', label: '3 to 20 minutes', code: 5 },
+]
+
+const DURATION: FilterGroup<SearchLength> = {
   param: 'duration',
   label: 'Duration',
   field: [2, 3],
   options: [
-    { value: 'UNDER_THREE_MINS', label: 'Under 3 minutes', code: 4 },
-    { value: 'THREE_TO_TWENTY_MINS', label: '3 - 20 minutes', code: 5 },
+    { value: 'UNDER_ONE_MINUTE', label: 'Under 1 minute' },
+    { value: 'ONE_TO_FOUR_MINS', label: '1 to 4 minutes' },
+    { value: 'FOUR_TO_TWENTY_MINS', label: '4 to 20 minutes' },
     { value: 'OVER_TWENTY_MINS', label: 'Over 20 minutes', code: 2 },
   ],
 }
@@ -87,9 +96,12 @@ const PRIORITIZE: FilterGroup<SearchSort> = {
 /** Search control order, with YouTube's native filter codes retained for pasted links. */
 export const FILTER_GROUPS: FilterGroup[] = [TYPE, UPLOAD_DATE, DURATION, FEATURES, PRIORITIZE]
 
+const allOptions = (group: FilterGroup) =>
+  group === DURATION ? [...group.options, ...LEGACY_DURATIONS] : group.options
+
 const kept = (group: FilterGroup, value: string | null) => {
   const values = group.param === 'features' ? [...new Set(value?.split(','))] : [value]
-  const known = values.filter(entry => group.options.some(option => option.value === entry))
+  const known = values.filter(entry => allOptions(group).some(option => option.value === entry))
   return known.length > 0 ? known.join(',') : undefined
 }
 
@@ -103,9 +115,9 @@ const fromSp = (sp: string) => {
     return params
   }
   for (const group of FILTER_GROUPS) {
-    const options = group.param === 'features'
-      ? group.options.filter(option => protoField(bytes, [...group.field, option.code]) === 1)
-      : group.options.filter(option => protoField(bytes, group.field) === option.code)
+    const options = allOptions(group).filter(option => option.code !== undefined && (group.param === 'features'
+      ? protoField(bytes, [...group.field, option.code]) === 1
+      : protoField(bytes, group.field) === option.code))
     if (options.length > 0) params.set(group.param, options.map(option => option.value).join(','))
   }
   if (protoField(bytes, [8, 1]) === 1) params.set('exact', '1')
@@ -126,6 +138,11 @@ export const searchParams = (search: string) => {
     if (value === undefined) params.delete(group.param)
     else params.set(group.param, value)
   }
+  if (searchDates(params)) params.delete('upload_date')
+  else {
+    params.delete('upload_from')
+    params.delete('upload_to')
+  }
   if (params.get('watched') !== '1') params.delete('watched')
   if (params.get('unwatched') !== '1' || params.has('watched')) params.delete('unwatched')
   const exact = params.get('exact') === '1' || sp.get('exact') === '1'
@@ -144,6 +161,10 @@ export const removable = (group: FilterGroup) => group !== PRIORITIZE
 /** The query string picking an option leads to: it replaces its group's value, or a feature joins the others; a chosen one goes. */
 export const filterSearch = (params: URLSearchParams, group: FilterGroup, value: string) => {
   const next = new URLSearchParams(params)
+  if (group.param === 'upload_date') {
+    next.delete('upload_from')
+    next.delete('upload_to')
+  }
   const values = chosen(params, group)
   const picked = values.includes(value)
     ? values.filter(entry => entry !== value)
@@ -155,10 +176,12 @@ export const filterSearch = (params: URLSearchParams, group: FilterGroup, value:
 
 export const SEARCH_FILTERS_STORAGE_KEY = 'yt-client:search-filters'
 
-export type SavedSearchFilters = Partial<Record<'upload_date' | 'type' | 'duration' | 'sort' | 'features' | 'unwatched' | 'watched', string>>
+export type SavedSearchFilters = Partial<Record<'upload_date' | 'upload_from' | 'upload_to' | 'type' | 'duration' | 'sort' | 'features' | 'unwatched' | 'watched', string>>
 
 const SAVED_FILTER_KEYS = new Set<keyof SavedSearchFilters>([
   'upload_date',
+  'upload_from',
+  'upload_to',
   'type',
   'duration',
   'sort',
@@ -173,6 +196,11 @@ const sanitizeParamsRecord = (source: URLSearchParams): SavedSearchFilters => {
   for (const group of FILTER_GROUPS) {
     const val = normalized.get(group.param)
     if (val) out[group.param] = val
+  }
+  const dates = searchDates(normalized)
+  if (dates) {
+    out.upload_from = dates.from
+    out.upload_to = dates.to
   }
   if (normalized.get('unwatched') === '1') out.unwatched = '1'
   if (normalized.get('watched') === '1') out.watched = '1'
@@ -240,7 +268,11 @@ export const applySavedSearchFilters = (
   options: { hideShorts?: boolean } = {},
 ): URLSearchParams => {
   const next = new URLSearchParams(params)
+  // A typed date operator or an explicitly shared date always wins over saved date filters.
+  const dateSpecified = params.has('upload_date') || params.has('upload_from') || params.has('upload_to')
+    || /(?:^|\s)(?:before|after):\S+/i.test(params.get('search_query') ?? '')
   for (const key of SAVED_FILTER_KEYS) {
+    if (dateSpecified && key.startsWith('upload_')) continue
     const value = saved[key]
     if (!value || next.has(key)) continue
     if ((key === 'watched' || key === 'unwatched') && (next.has('watched') || next.has('unwatched'))) continue
@@ -287,7 +319,7 @@ export const searchFilters = (params: URLSearchParams): SearchFilters => {
   return {
     uploadDate: (params.get('upload_date') ?? undefined) as SearchUploadDate | undefined,
     type: (params.get('type') ?? undefined) as SearchType | undefined,
-    duration: (params.get('duration') ?? undefined) as SearchDuration | undefined,
+    duration: sourceDuration(params.get('duration')),
     sortBy: (params.get('sort') ?? undefined) as SearchSort | undefined,
     features,
     unwatched: params.get('unwatched') ? true : undefined,

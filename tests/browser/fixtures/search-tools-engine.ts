@@ -17,6 +17,30 @@ export const startLocalEngine = async () => {
     const unrelated = { kind: 'shelf', title: 'People also watched', shorts: [], videos: [video('other', 'Unrelated recommendation')] }
     const related = { kind: 'shelf', title: 'Next topic', subtitle: 'People also search for', shorts: [], videos: [video('related', 'Related video')] }
     if (query === 'empty') return { results: [unrelated], refinements: [], unwatchedChip: false }
+    if (query === 'length') return {
+      results: [
+        ...(cursor ? [1_200, 1_201] : [59, 60, 239, 240]).map(seconds => ({
+          ...video(`v-${seconds}`, `Length ${seconds}`, undefined, seconds), kind: 'video',
+        })),
+        { ...video('live', 'Live length', undefined, 59), kind: 'video', isLive: true },
+        { ...video('unknown', 'Unknown length'), kind: 'video', durationSeconds: undefined },
+      ],
+      refinements: [], unwatchedChip: true, cursor: cursor ? undefined : 'second',
+    }
+    if (query === 'sparse') {
+      const n = Number(cursor ?? 1)
+      return {
+        results: [{ ...video(`v-${n}`, `Page ${n}`, undefined, n === 6 ? 59 : 90), kind: 'video' }],
+        refinements: [], unwatchedChip: false, cursor: n === 6 ? undefined : String(n + 1),
+      }
+    }
+    if (query.startsWith('mall')) return {
+      results: [{ ...video('mall', 'Historic footage'), kind: 'video', publishedText: '20 years ago' }],
+      refinements: [], unwatchedChip: false,
+      correction: {
+        kind: 'DID_YOU_MEAN', label: 'Did you mean?', correctedQuery: query.replace('mall', 'malls'),
+      },
+    }
     const tag = filters?.type ?? 'ALL'
     return {
       results: cursor

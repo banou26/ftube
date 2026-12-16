@@ -33,7 +33,7 @@ describe('search filters', () => {
     expect(FILTER_GROUPS.map(entry => [entry.label, entry.options.map(option => option.label)])).toEqual([
       ['Type', ['Videos', 'Shorts', 'Channels', 'Playlists', 'Movies']],
       ['Upload date', ['Today', 'This week', 'This month', 'This year']],
-      ['Duration', ['Under 3 minutes', '3 - 20 minutes', 'Over 20 minutes']],
+      ['Duration', ['Under 1 minute', '1 to 4 minutes', '4 to 20 minutes', 'Over 20 minutes']],
       ['Features', ['Live', '4K', 'HD', 'Subtitles/CC', 'Creative Commons', '360°', 'VR180', '3D', 'HDR', 'Location', 'Purchased']],
       ['Sort by', ['Relevance', 'Popularity']],
     ])

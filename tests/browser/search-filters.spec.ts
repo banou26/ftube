@@ -18,7 +18,7 @@ test('five search menus remain visible across choices with Relevance as the defa
   const groups = page.getByRole('group', { name: 'Search filters' })
   await expect(groups.locator('button small')).toHaveText(['Type', 'Upload date', 'Duration', 'Features', 'Sort by'])
   await expect((await menu(page, 'Type')).getByRole('menuitemradio')).toHaveText(['Videos', 'Shorts', 'Channels', 'Playlists', 'Movies'])
-  await expect((await menu(page, 'Duration')).getByRole('menuitemradio')).toHaveText(['Under 3 minutes', '3 - 20 minutes', 'Over 20 minutes'])
+  await expect((await menu(page, 'Duration')).getByRole('menuitemradio')).toHaveText(['Under 1 minute', '1 to 4 minutes', '4 to 20 minutes', 'Over 20 minutes'])
   const features = await menu(page, 'Features')
   await expect(features.getByRole('menuitemcheckbox', { name: 'Subtitles/CC' })).toBeVisible()
   await expect(features.getByRole('menuitemcheckbox', { name: '360°' })).toBeVisible()

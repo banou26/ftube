@@ -33,8 +33,8 @@ test('remembers search filters across queries, supports Clear filters, respects 
   await expect.poll(() => page.evaluate(() => location.search)).toContain('upload_date=MONTH')
 
   await duration.click()
-  await page.getByRole('menuitemradio', { name: 'Under 3 minutes', exact: true }).click()
-  await expect.poll(() => page.evaluate(() => location.search)).toContain('duration=UNDER_THREE_MINS')
+  await page.getByRole('menuitemradio', { name: '4 to 20 minutes', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => location.search)).toContain('duration=FOUR_TO_TWENTY_MINS')
   await expect(host.getByRole('link', { name: 'Clear filters', exact: true })).toBeVisible()
 
   // Submit a new query in the Header search box -> remembered filters carry over automatically.
@@ -42,14 +42,14 @@ test('remembers search filters across queries, supports Clear filters, respects 
   await searchBox.fill('cooking')
   await searchBox.press('Enter')
   await expect(host.getByText('Result for cooking')).toBeVisible()
-  await expect.poll(() => page.evaluate(() => location.search)).toBe('?search_query=cooking&upload_date=MONTH&duration=UNDER_THREE_MINS')
+  await expect.poll(() => page.evaluate(() => location.search)).toBe('?search_query=cooking&upload_date=MONTH&duration=FOUR_TO_TWENTY_MINS')
 
   // Refinement chips on the Search page also preserve remembered filters.
   const refinement = host.getByRole('link', { name: 'cooking live', exact: true })
   await expect(refinement).toHaveAttribute('href', /upload_date=MONTH/)
   await refinement.click()
   await expect(host.getByText('Result for cooking live')).toBeVisible()
-  await expect.poll(() => page.evaluate(() => location.search)).toBe('?search_query=cooking+live&upload_date=MONTH&duration=UNDER_THREE_MINS')
+  await expect.poll(() => page.evaluate(() => location.search)).toBe('?search_query=cooking+live&upload_date=MONTH&duration=FOUR_TO_TWENTY_MINS')
 
   // 2. Clicking Clear filters clears URL parameters and clears stored filter memory.
   await host.getByRole('link', { name: 'Clear filters', exact: true }).click()

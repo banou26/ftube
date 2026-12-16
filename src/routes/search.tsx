@@ -1,3 +1,4 @@
+import type { FilterableVideo } from '../feeds/filter'
 import type { SearchResultsQuery, SearchVideoFragment } from '../generated/graphql'
 import type { TargetedPointerEvent } from 'preact'
 
@@ -20,6 +21,7 @@ import { Rail } from '../components/rail'
 import { MusicNote } from '../components/row-marks'
 import { SearchCard } from '../components/search-card'
 import { readSavedSearchFilters, searchCorrectionHref, searchFilters, searchParams, searchQueryHref } from '../components/search-filters'
+import { dateOperators, durationCheck } from '../components/search-ranges'
 import { SearchTools } from '../components/search-tools'
 import { ShortsShelf } from '../components/shorts-shelf'
 import SubscribeButton from '../components/subscribe-button'
@@ -968,11 +970,13 @@ const SearchPage = () => {
   useDocumentTitle(query.length > 0 ? query : 'Search')
 
   const filters = searchFilters(params)
-  const feedKey = `${query}|${JSON.stringify(filters)}`
+  const operators = dateOperators(params)
+  const requestQuery = query + operators
+  const feedKey = `${requestQuery}|${JSON.stringify(filters)}`
   const [loaded, setLoaded] = useState<{ key: string, pages: ResultsPage[] }>({ key: feedKey, pages: [] })
   const pages = loaded.key === feedKey ? loaded.pages : []
 
-  const variables = { query, filters, cursor: pages.at(-1)?.cursor }
+  const variables = { query: requestQuery, filters, cursor: pages.at(-1)?.cursor }
   const [{ data, error: queryError, fetching, operation }, reexecute] = useQuery({
     query: SEARCH_RESULTS_QUERY,
     variables,
@@ -988,14 +992,24 @@ const SearchPage = () => {
     key: rowKey
   })
   const watched = params.has('watched')
-  const videoFilter = watched ? isWatchedVideo : undefined
+  const duration = durationCheck(params.get('duration'))
+  const videoFilter = watched
+    ? (video: FilterableVideo) => isWatchedVideo(video) && (!duration || duration(video))
+    : duration
   const visible = (rows: SearchRow[]) => visibleSearchRows(rows, hideShorts, feedSettings, videoFilter)
   const visibleItems = visible(items)
   const stalled = Boolean(cursor && loadedPages.length >= EMPTY_PAGES_LIMIT
     && loadedPages.slice(-EMPTY_PAGES_LIMIT).every(entry => visible(entry.results).length === 0))
   const first = loadedPages[0]
   const topic = videoFilter ? undefined : first?.topic
-  const correction = first?.correction
+  // Correction text can echo the operators we appended. Keep viewer-entered operators intact.
+  const withoutDates = (text: string) => operators && text.endsWith(operators) ? text.slice(0, -operators.length) : text
+  const corrected = first?.correction
+  const correction = corrected && {
+    ...corrected,
+    correctedQuery: withoutDates(corrected.correctedQuery),
+    originalQuery: corrected.originalQuery && withoutDates(corrected.originalQuery),
+  }
   const emptyNotice = first?.emptyNotice
   const topicChannel = topic
     ? items.find((row): row is Extract<SearchRow, { __typename: 'Channel' }> =>

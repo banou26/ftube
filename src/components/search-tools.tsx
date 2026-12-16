@@ -7,9 +7,11 @@ import { Link } from 'wouter'
 import { useMediaQuery } from '../app'
 import { FeedViewButtons } from './feed-view-controls'
 import { chipSearch, chipSelected, SEARCH_CHIPS } from './search-chips'
+import { SearchDatesDialog } from './search-dates'
+import { searchDates } from './search-ranges'
 import {
   chosen, clearFilterSearch, clearSavedSearchFilters, FILTER_GROUPS, filterSearch,
-  hasActiveSearchFilters, removable, writeSavedSearchFilters,
+  hasActiveSearchFilters, LEGACY_DURATIONS, removable, writeSavedSearchFilters,
 } from './search-filters'
 import { Check, Close, ExpandMore, Filter } from './symbols'
 import { chipStyle, pillStyle } from './ui/choice-styles'
@@ -27,6 +29,8 @@ const style = css`
     grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 0.8rem;
   }
+
+  .filter-groups > div { min-width: 0; align-items: stretch; }
 
   .filter-group {
     display: flex;
@@ -87,6 +91,11 @@ const style = css`
     text-decoration: none;
   }
 
+  .filter-group strong.date-range {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .filter-chip:focus-visible { outline-offset: -2px; }
   .filter-chip.active { color: var(--text-inverse); background: var(--bg-inverse); }
   .filter-chip.active:hover { background: var(--bg-inverse-hover); }
@@ -133,6 +142,14 @@ const sheet = css`
     text-decoration: none;
   }
 
+  button.option {
+    width: 100%;
+    padding: 0;
+    border: none;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+  }
   .option.active, .option:hover { color: var(--text-primary); font-weight: 500; }
   .option svg { flex: none; }
 
@@ -156,7 +173,8 @@ const sheet = css`
 
 const filterOptions = (params: URLSearchParams, group: FilterGroup, hideShorts: boolean) => {
   const values = chosen(params, group)
-  return group.options
+  const legacy = group.param === 'duration' ? LEGACY_DURATIONS.filter(option => values.includes(option.value)) : []
+  return [...legacy, ...group.options]
     .filter(option => !(hideShorts && group.param === 'type' && option.value === 'SHORTS'))
     .map(option => {
       const active = values.includes(option.value)
@@ -182,6 +200,10 @@ export const SearchTools = ({ params, hideShorts, unwatched, watched }: {
   const mobile = useMediaQuery('(max-width: 760px)')
   const [open, setOpen] = useState(false)
   const close = useCallback(() => setOpen(false), [])
+  const [editingDates, setEditingDates] = useState(false)
+  const closeDates = useCallback(() => setEditingDates(false), [])
+  const dates = searchDates(params)
+  const dateLabel = dates && (dates.from === dates.to ? dates.from : `${dates.from} to ${dates.to}`)
   useEffect(() => {
     if (!mobile) setOpen(false)
   }, [mobile])
@@ -193,7 +215,8 @@ export const SearchTools = ({ params, hideShorts, unwatched, watched }: {
       {!mobile && (
         <div className='filter-groups' role='group' aria-label='Search filters'>
           {groups.map(({ group, options }) => {
-            const detail = options.filter(option => option.active).map(option => option.label).join(', ') || 'All'
+            const custom = group.param === 'upload_date' && dateLabel
+            const detail = custom || options.filter(option => option.active).map(option => option.label).join(', ') || 'All'
             const multiple = group.param === 'features'
             return (
               <Menu
@@ -203,10 +226,10 @@ export const SearchTools = ({ params, hideShorts, unwatched, watched }: {
                 trigger={
                   <button
                     type='button'
-                    className={params.has(group.param) ? 'filter-group active' : 'filter-group'}
+                    className={custom || params.has(group.param) ? 'filter-group active' : 'filter-group'}
                     title={`${group.label} · ${detail}`}
                   >
-                    <span><small>{group.label}</small><strong>{detail}</strong></span>
+                    <span><small>{group.label}</small><strong className={custom ? 'date-range' : undefined}>{detail}</strong></span>
                     <ExpandMore size={20} />
                   </button>
                 }
@@ -223,6 +246,9 @@ export const SearchTools = ({ params, hideShorts, unwatched, watched }: {
                     onSelect={option.fixed ? undefined : option.save}
                   />
                 ))}
+                {group.param === 'upload_date' && (
+                  <MenuItem label='Custom range' icon={dates ? Check : undefined} onSelect={() => setEditingDates(true)} />
+                )}
                 {group.param === 'type' && hideShorts && <MenuItem href='/settings?section=general' label='Hide Shorts settings' />}
               </Menu>
             )
@@ -268,7 +294,8 @@ export const SearchTools = ({ params, hideShorts, unwatched, watched }: {
         )}
         <FeedViewButtons surface='search' />
       </div>
-      {mobile && open && (
+      {editingDates && <SearchDatesDialog params={params} close={closeDates} />}
+      {mobile && open && !editingDates && (
         <Dialog title='Search filters' onClose={close}>
           <div css={sheet}>
             <div className='filters'>
@@ -290,6 +317,16 @@ export const SearchTools = ({ params, hideShorts, unwatched, watched }: {
                       {option.active && <Check size={20} />}
                     </Link>
                   ))}
+                  {group.param === 'upload_date' && (
+                    <button
+                      type='button'
+                      className={dates ? 'option active' : 'option'}
+                      onClick={() => setEditingDates(true)}
+                    >
+                      {dateLabel ?? 'Custom range'}
+                      {dates && <Check size={20} />}
+                    </button>
+                  )}
                 </div>
               ))}
             </div>

@@ -29,6 +29,10 @@ export const chipSearch = (params: URLSearchParams, chip: SearchChip) => {
     next.delete('watched')
     next.delete('unwatched')
   }
+  if (chip.id === 'recent') {
+    next.delete('upload_from')
+    next.delete('upload_to')
+  }
   if (chip.id === 'all') {
     next.delete('type')
     if (next.get('upload_date') === 'WEEK') next.delete('upload_date')
