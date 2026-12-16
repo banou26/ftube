@@ -15,6 +15,16 @@ const style = css`
   column-gap: 1.6rem;
   row-gap: var(--feed-row-gap, 4rem);
 
+  /* An inline Short must not set the height of a landscape row. A separate
+     Shorts shelf and a grid made entirely of Shorts keep their portrait frames. */
+  &:not(.list):has(> article.short):has(> article[data-kb-card]:not(.short)) {
+    align-items: start;
+
+    > article.short .thumb-wrap { aspect-ratio: 16 / 9; }
+    > article.short .thumb img,
+    > article.short .thumb-wrap video { object-fit: contain; }
+  }
+
   /* The channel column is 642, 856, 1070 or 1284px wide, and youtube.com puts
      two, two, three and three cards across them: 31rem is a minimum that does. */
   &.channel {

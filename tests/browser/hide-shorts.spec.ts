@@ -279,3 +279,30 @@ test('Hide Shorts removes Shorts from Home, Search, Channel, Watch, Subscription
 
   expect(errors).toEqual([])
 })
+
+test('a portrait Short in a mixed Home grid keeps the video row compact and the Shorts shelf vertical', async ({ page }) => {
+  await hideFknNotice(page)
+  await page.setViewportSize({ width: 3440, height: 1440 })
+  await page.goto('/privacy')
+  const home = await mountSurface(page, 'home', 'mountHome', '[data-kb-card-key="video:home-short"]')
+  const regular = home.locator('[data-kb-card-key="video:home-video"]')
+  const short = home.locator('[data-kb-card-key="video:home-short"]')
+  const shelf = home.locator('[data-kb-card-key="short:home-shelf-short"]')
+  for (const width of [3440, 1440, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    const normal = (await regular.locator('.thumb-wrap').boundingBox())!
+    const inline = (await short.locator('.thumb-wrap').boundingBox())!
+    const vertical = (await shelf.locator('.thumb-wrap').boundingBox())!
+    expect(inline.width / inline.height).toBeCloseTo(16 / 9, 2)
+    expect(Math.abs(inline.height - normal.height)).toBeLessThan(1)
+    expect(vertical.height).toBeGreaterThan(vertical.width)
+    if (width > 500) {
+      expect(inline.y).toBeCloseTo(normal.y, 0)
+      const details = (await regular.locator('.details').boundingBox())!
+      const card = (await regular.boundingBox())!
+      expect(card.height - (details.y + details.height - card.y)).toBeLessThan(2)
+    }
+  }
+  await expect(short.getByText('Home Feed Short')).toBeVisible()
+  await expect(shelf.locator('[data-kb-card-primary]')).toHaveAttribute('href', '/shorts/home-shelf-short')
+})

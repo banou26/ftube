@@ -563,9 +563,7 @@ const style = css`
 
   /* Stationary on hover: no scale lift under the pointer. */
 
-  /* Shorts are vertical, and a 16/9 box would letterbox one into a slot mostly
-     made of background. The card keeps its grid column and only the thumbnail
-     changes shape, so the surrounding layout is untouched. */
+  /* Mixed video grids override the portrait frame to match the rest of the row. */
   &.short .thumb-wrap,
   &.short > .thumb {
     aspect-ratio: 9 / 16;
