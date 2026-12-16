@@ -43,6 +43,11 @@ type Channel {
   isVerifiedArtist: Boolean
 }
 
+type SubscriptionDirectory {
+  items: [Channel!]!
+  cursor: String
+}
+
 type Video {
   id: ID!
   title: String!
@@ -1237,9 +1242,10 @@ type Query {
   subscriptions(cursor: String): VideoPage!
   history(query: String, cursor: String): SectionedVideoPage!
   clips(cursor: String): VideoPage!
-  # Only the first page of the list unless `all` is set, which follows it to
-  # the end at one request per page (capped at 20 pages).
+  # Guide shortcuts, or the full channel list for the Groups picker.
   subscribedChannels(all: Boolean): [Channel!]!
+  # One signed-in directory page at a time. Keep earlier pages if a later one fails.
+  subscriptionDirectory(cursor: String): SubscriptionDirectory!
   # A channel's 15 newest long uploads (no Shorts, no live streams), from its
   # public feed. `channelId` must be of the UC form. A feed that cannot be read,
   # a 404 included, is an error rather than an empty list. With `includeDurations: false`,

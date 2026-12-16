@@ -1,4 +1,4 @@
-import type { Source, SourceAccountSettingsPageKind, SourceChannel, SourceChannelHome, SourceChannelPage, SourceChannelTab, SourceComment, SourceCommentPage, SourceCommentSort, SourceCommunityPage, SourceFeedChip, SourceHashtagPage, SourceHashtagTab, SourceHistoryActivityLink, SourceLikeStatus, SourceLiveChatEmoji, SourceLiveChatPage, SourceNotificationLevel, SourcePlaylist, SourcePlaylistItem, SourcePlaylistListPage, SourcePlaylistPage, SourcePlaylistPrivacy, SourcePost, SourceSearchFeature, SourceSearchFilters, SourceSearchPage, SourceSearchResult, SourceHomePage, SourceNotificationPage, SourcePostPage, SourceSectionedVideoPage, SourceShort, SourceShortsPage, SourceVideo, SourceVideoPage } from '../types'
+import type { Source, SourceAccountSettingsPageKind, SourceChannel, SourceChannelHome, SourceChannelPage, SourceChannelTab, SourceComment, SourceCommentPage, SourceCommentSort, SourceCommunityPage, SourceFeedChip, SourceHashtagPage, SourceHashtagTab, SourceHistoryActivityLink, SourceLikeStatus, SourceLiveChatEmoji, SourceLiveChatPage, SourceNotificationLevel, SourcePlaylist, SourcePlaylistItem, SourcePlaylistListPage, SourcePlaylistPage, SourcePlaylistPrivacy, SourcePost, SourceSearchFeature, SourceSearchFilters, SourceSearchPage, SourceSearchResult, SourceHomePage, SourceNotificationPage, SourcePostPage, SourceSectionedVideoPage, SourceShort, SourceShortsPage, SourceSubscriptionDirectory, SourceVideo, SourceVideoPage } from '../types'
 import type { ParsedCommunityPost, PostActionTokens } from './community'
 import type { AccountSettingAction, EntityMutation } from './normalize'
 
@@ -1050,7 +1050,7 @@ const LIKE_ENDPOINT = {
 // 20 requests a second from one address
 const FEED_INTERVAL_MS = 100
 
-const SUBSCRIPTION_PAGES = 20
+const MAX_PICKER_PAGES = 200
 
 const upstreamCommentSort = (sort: SourceCommentSort | undefined) => sort === 'NEWEST' ? 'NEWEST_FIRST' : 'TOP_COMMENTS'
 
@@ -1122,6 +1122,28 @@ installPostMembersOnlyParsers()
 export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSeed }: YoutubeSourceOptions): Source => {
   installPostMembersOnlyParsers()
   const client = createClient?.() ?? Innertube.create({ fetch, lang: INTERFACE_LANGUAGE, retrieve_player: false }) as unknown as Promise<YoutubeClient>
+  const directoryContinuations = createContinuations<SourceSubscriptionDirectory>()
+  const directoryPage = (feed: ChannelsFeed): SourceSubscriptionDirectory => {
+    const channels = new Map<string, SourceChannel>()
+    for (const node of feed.channels ?? []) {
+      const channel = normalizeFeedChannel(node)
+      if (channel && !channels.has(channel.id)) channels.set(channel.id, channel)
+    }
+    const items = [...channels.values()]
+    if (!feed.has_continuation) return { items }
+    if (!feed.getContinuation) throw new Error('youtube: missing subscription directory continuation')
+    const cursor = directoryContinuations.register('directory', async () => directoryPage(await feed.getContinuation!()))
+    return { items, cursor }
+  }
+
+  const subscriptionDirectory = async (cursor?: string) => {
+    const active = await client
+    requireSignIn(active, 'see your subscriptions')
+    return cursor
+      ? directoryContinuations.resolve('directory', cursor)
+      : directoryPage(await active.getChannelsFeed())
+  }
+
   const videoContinuations = createContinuations<SourceVideoPage>()
   const relatedContinuations = createContinuations<SourceVideoPage>()
   const sectionContinuations = createContinuations<SourceSectionedVideoPage>()
@@ -2403,19 +2425,21 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
           // fall back to channels feed below
         }
       }
-      let feed = await active.getChannelsFeed()
-      const nodes = [...(feed.channels ?? [])]
-      for (let pages = 1; all && pages < SUBSCRIPTION_PAGES && feed.has_continuation && feed.getContinuation; pages++) {
-        feed = await feed.getContinuation()
-        nodes.push(...(feed.channels ?? []))
-      }
+      let page = directoryPage(await active.getChannelsFeed())
+      if (!all) return page.items
       const channels = new Map<string, SourceChannel>()
-      for (const node of nodes) {
-        const channel = normalizeFeedChannel(node)
-        if (channel && !channels.has(channel.id)) channels.set(channel.id, channel)
+      for (let pages = 1; pages <= MAX_PICKER_PAGES; pages++) {
+        const before = channels.size
+        for (const channel of page.items) {
+          if (!channels.has(channel.id)) channels.set(channel.id, channel)
+        }
+        if (!page.cursor) return [...channels.values()]
+        if (pages === MAX_PICKER_PAGES || (pages > 1 && channels.size === before)) break
+        page = await subscriptionDirectory(page.cursor)
       }
-      return [...channels.values()]
+      throw new Error('youtube: incomplete subscription list')
     },
+    subscriptionDirectory,
     channelUploads: async (channelId, includeDurations = true) => {
       if (!isChannelId(channelId)) throw new Error(`youtube: ${channelId} is not a channel id`)
       const response = await paceFeed(() => fetch(channelFeedUrl(channelId, Date.now())))

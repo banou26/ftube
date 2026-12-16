@@ -7,11 +7,11 @@ import type { ActivityWindow, ChannelSort, InactiveRange, InactiveUnit, UploadDa
 import { css } from '@emotion/react'
 import { CircleUserRound } from 'lucide-react'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { useClient, useMutation, useQuery } from 'urql'
+import { useClient, useMutation } from 'urql'
 import { Link } from 'wouter'
 
 import { useDocumentTitle } from '../app'
-import { DataFailure, lineFor } from '../components/data-failure'
+import { lineFor } from '../components/data-failure'
 import { formatAgo, formatCount } from '../components/format'
 import { GroupsButton } from '../components/groups-button'
 import { SET_NOTIFICATION_LEVEL, SET_SUBSCRIBED, SubscribeButton } from '../components/subscribe-button'
@@ -22,6 +22,8 @@ import { gql } from '../generated'
 import { groupTreeOrder, useGroups } from '../groups/store'
 import { useSession } from '../session'
 import { signIn } from '../sign-in'
+import { useChannelPages } from '../subscriptions/channel-pages'
+import { useSubscriptionDirectory } from '../subscriptions/directory'
 import { showUndoableToast } from '../undo'
 import {
   calendarYearRange,
@@ -32,24 +34,6 @@ import {
   parseDateRange,
   relativeDateRange,
 } from './feed-channels-filter'
-
-const ALL_SUBSCRIBED_CHANNELS_QUERY = gql(`
-  query AllSubscribedChannels {
-    subscribedChannels(all: true) {
-      id
-      name
-      avatar
-      handle
-      subscriberCountText
-      videoCountText
-      description
-      isSubscribed
-      notificationLevel
-      isVerified
-      isVerifiedArtist
-    }
-  }
-`)
 
 const CHANNEL_LAST_UPLOAD_QUERY = gql(`
   query ChannelLastUpload($channelId: ID!, $includeDurations: Boolean) {
@@ -560,11 +544,8 @@ const FeedChannelsPage = () => {
   const parsedInactiveAmount = inactiveAmountRaw.trim() === '' ? Number.NaN : Number(inactiveAmountRaw)
   const inactiveRange: InactiveRange = { amount: parsedInactiveAmount, unit: inactiveUnit }
 
-  const [{ data, error, fetching }, reexecute] = useQuery({
-    query: ALL_SUBSCRIBED_CHANNELS_QUERY,
-    pause: !ready || !signedIn,
-  })
-  const channels = data?.subscribedChannels ?? []
+  const { channels, status, retry, more } = useSubscriptionDirectory(ready && signedIn)
+  const complete = status === 'complete'
   const baseChannels = filterAndSortChannels(channels, {
     query,
     groupId,
@@ -577,7 +558,7 @@ const FeedChannelsPage = () => {
   const needsDates = loadDates || activity !== 'all' || sort === 'latest-upload' || sort === 'oldest-upload'
 
   useEffect(() => {
-    if (!needsDates || baseChannels.length === 0) return
+    if (!complete || !needsDates || baseChannels.length === 0) return
     const ids = baseChannels
       .map(channel => channel.id)
       .filter(id => !(id in lastUploadAtRef.current) && !failedDateIdsRef.current.has(id))
@@ -617,7 +598,41 @@ const FeedChannelsPage = () => {
     return () => {
       cancelled = true
     }
-  }, [client, needsDates, baseChannelKey, dateRetryTick])
+  }, [client, complete, needsDates, baseChannelKey, dateRetryTick])
+
+  const failedCount = baseChannels.filter(channel => failedDateIds.has(channel.id)).length
+  const settledCount = baseChannels.filter(channel => channel.id in lastUploadAt || failedDateIds.has(channel.id)).length
+  const datesLoading = complete && needsDates && baseChannels.length > 0 && settledCount < baseChannels.length
+  const parsedRange = activity === 'custom' ? parseDateRange(dateRange) : undefined
+  const inactiveMs = activity === 'inactive-custom' ? inactiveThresholdMs(inactiveRange) : undefined
+  const hasDateFilter = activity === 'custom'
+    ? Boolean(parsedRange && !parsedRange.inverted && (parsedRange.fromMs !== undefined || parsedRange.toMs !== undefined))
+    : activity === 'inactive-custom'
+      ? inactiveMs !== undefined
+      : activity !== 'all'
+  const todayYmd = formatLocalDateInput(Date.now())
+  const datePresets: { label: string, range: UploadDateRange }[] = activity === 'custom'
+    ? [
+      { label: '14d', range: relativeDateRange(14) },
+      { label: '60d', range: relativeDateRange(60) },
+      { label: '6m', range: relativeDateRange(180) },
+      { label: 'This year', range: calendarYearRange(0) },
+      { label: 'Last year', range: calendarYearRange(-1) },
+    ]
+    : []
+  const shown = filterAndSortChannels(channels, {
+    query,
+    groupId,
+    groups,
+    activity,
+    inactiveRange,
+    dateRange,
+    sort,
+    lastUploadAt,
+    includePending: datesLoading,
+  })
+  const filterKey = JSON.stringify([query, groupId, activity, inactiveAmountRaw, inactiveUnit, dateRange, sort])
+  const { rows, controls } = useChannelPages(shown, 48, 'directory', filterKey)
 
   if (!ready) {
     return (
@@ -647,40 +662,9 @@ const FeedChannelsPage = () => {
     )
   }
 
-  const failedCount = baseChannels.filter(channel => failedDateIds.has(channel.id)).length
-  const settledCount = baseChannels.filter(channel => channel.id in lastUploadAt || failedDateIds.has(channel.id)).length
-  const datesLoading = needsDates && baseChannels.length > 0 && settledCount < baseChannels.length
-  const parsedRange = activity === 'custom' ? parseDateRange(dateRange) : undefined
-  const inactiveMs = activity === 'inactive-custom' ? inactiveThresholdMs(inactiveRange) : undefined
-  const hasDateFilter = activity === 'custom'
-    ? Boolean(parsedRange && !parsedRange.inverted && (parsedRange.fromMs !== undefined || parsedRange.toMs !== undefined))
-    : activity === 'inactive-custom'
-      ? inactiveMs !== undefined
-      : activity !== 'all'
-  const todayYmd = formatLocalDateInput(Date.now())
-  const datePresets: { label: string, range: UploadDateRange }[] = activity === 'custom'
-    ? [
-      { label: '14d', range: relativeDateRange(14) },
-      { label: '60d', range: relativeDateRange(60) },
-      { label: '6m', range: relativeDateRange(180) },
-      { label: 'This year', range: calendarYearRange(0) },
-      { label: 'Last year', range: calendarYearRange(-1) },
-    ]
-    : []
-  const shown = filterAndSortChannels(channels, {
-    query,
-    groupId,
-    groups,
-    activity,
-    inactiveRange,
-    dateRange,
-    sort,
-    lastUploadAt,
-    includePending: datesLoading,
-  })
   const confirmedCount = shown.filter(channel => channel.id in lastUploadAt).length
   const isInactiveFilter = activity === 'inactive-365d' || activity === 'inactive-custom'
-  const bulkTargets = isInactiveFilter
+  const bulkTargets = complete && isInactiveFilter
     ? shown.filter(channel =>
         channel.id in lastUploadAt
         && channel.isSubscribed !== false
@@ -771,13 +755,15 @@ const FeedChannelsPage = () => {
         {channels.length > 0
           ? (
             <span className='count'>
-              {datesLoading
-                ? hasDateFilter
-                  ? `${confirmedCount} matched • checking ${settledCount} of ${baseChannels.length}`
-                  : `${shown.length} of ${formatCount(channels.length, 'channel')} • checked ${settledCount} of ${baseChannels.length}`
-                : shown.length === channels.length
-                  ? formatCount(channels.length, 'channel')
-                  : `${shown.length} of ${formatCount(channels.length, 'channel')}`}
+              {!complete
+                ? `${formatCount(channels.length, 'channel')} loaded`
+                : datesLoading
+                  ? hasDateFilter
+                    ? `${confirmedCount} matched • checking ${settledCount} of ${baseChannels.length}`
+                    : `${shown.length} of ${formatCount(channels.length, 'channel')} • checked ${settledCount} of ${baseChannels.length}`
+                  : shown.length === channels.length
+                    ? formatCount(channels.length, 'channel')
+                    : `${shown.length} of ${formatCount(channels.length, 'channel')}`}
             </span>
           )
           : undefined}
@@ -992,9 +978,17 @@ const FeedChannelsPage = () => {
           </div>
         )
         : undefined}
-      {fetching && channels.length === 0 ? <p className='notice'>Loading…</p> : undefined}
-      {error && !fetching ? <DataFailure error={error} reexecute={reexecute} /> : undefined}
-      {!fetching && !error && channels.length > 0 && shown.length === 0
+      {status === 'loading' && <p role='status' className='notice'>Loading subscriptions…</p>}
+      {status === 'failed' && (
+        <div role='alert' className='controls'>
+          <span>Could not load all subscriptions.</span>
+          <button type='button' className='check-dates' onClick={retry}>Try again</button>
+        </div>
+      )}
+      {status === 'more' && (
+        <button type='button' className='check-dates' onClick={more}>Load more subscriptions</button>
+      )}
+      {complete && channels.length > 0 && shown.length === 0
         ? (
           <p className='notice'>
             {datesLoading && !parsedRange?.inverted && !(activity === 'inactive-custom' && inactiveMs === undefined)
@@ -1003,11 +997,12 @@ const FeedChannelsPage = () => {
           </p>
         )
         : undefined}
-      {!fetching && !error && data && channels.length === 0
+      {complete && channels.length === 0
         ? <p className='notice'>No subscriptions yet</p>
         : undefined}
+      {controls}
       <div className='list'>
-        {shown.map(channel => {
+        {rows.map(channel => {
           const href = `/channel/${channel.id}`
           const handle = channel.handle
             ? channel.handle.startsWith('@') ? channel.handle : `@${channel.handle}`

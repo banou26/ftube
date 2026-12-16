@@ -82,6 +82,54 @@ describe('sortGuideSubscriptions', () => {
 })
 
 describe('subscribedChannels guide vs channels feed', () => {
+  it('does not follow a directory cursor until requested and retries a failed continuation', async () => {
+    let reads = 0
+    const first = {
+      channels: [{ author: { id: 'UCone', name: 'First' } }],
+      has_continuation: true,
+      getContinuation: async () => {
+        reads++
+        if (reads === 1) throw new Error('Temporary directory failure')
+        return { channels: [{ author: { id: 'UCtwo', name: 'Last' } }], has_continuation: false }
+      },
+    }
+    const source = createYoutubeSource({
+      fetch: globalThis.fetch,
+      createClient: async () => ({ session: { logged_in: true }, getChannelsFeed: async () => first }) as never,
+    })
+    const page = await source.subscriptionDirectory()
+    expect(reads).toBe(0)
+    expect(page.items.map(channel => channel.id)).toEqual(['UCone'])
+    expect(page.cursor).toBeTruthy()
+    await expect(source.subscriptionDirectory(page.cursor)).rejects.toThrow('Temporary directory failure')
+    const last = await source.subscriptionDirectory(page.cursor)
+    expect(last.items.map(channel => channel.id)).toEqual(['UCtwo'])
+    expect(last.cursor).toBeUndefined()
+    expect(reads).toBe(2)
+  })
+
+  it('refuses to return a partial picker as complete if the continuation repeats or is missing', async () => {
+    let reads = 0
+    const incomplete = { channels: [{ author: { id: 'UCone', name: 'First' } }], has_continuation: true }
+    const repeated = {
+      ...incomplete,
+      getContinuation: async (): Promise<unknown> => {
+        if (++reads > 2) throw new Error('Exceeded expected reads')
+        return repeated
+      },
+    }
+    const source = createYoutubeSource({
+      fetch: globalThis.fetch,
+      createClient: async () => ({
+        session: { logged_in: true },
+        getChannelsFeed: async () => reads === 0 ? repeated : incomplete,
+      }) as never,
+    })
+    await expect(source.subscribedChannels(true)).rejects.toThrow('incomplete subscription list')
+    expect(reads).toBe(1)
+    await expect(source.subscriptionDirectory()).rejects.toThrow('missing subscription directory continuation')
+  })
+
   it('uses /guide when available for sidebar subscriptions and falls back to getChannelsFeed on empty or error', async () => {
     const client = {
       session: { logged_in: true, context: { client: { hl: 'en', gl: 'US' } } },

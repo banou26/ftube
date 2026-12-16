@@ -2664,6 +2664,7 @@ describe('youtube source', () => {
     home: [undefined as unknown as string],
     shorts: [undefined as unknown as string],
     subscriptions: [],
+    subscriptionDirectory: [],
     history: [],
     clips: [],
     search: ['query', undefined as unknown as string],
@@ -2946,6 +2947,7 @@ describe('youtube source', () => {
     await expect(source.subscriptions()).rejects.toThrow('sign in to see your subscriptions')
     await expect(source.history()).rejects.toThrow('sign in to see your history')
     await expect(source.subscribedChannels()).rejects.toThrow('sign in to see your subscriptions')
+    await expect(source.subscriptionDirectory()).rejects.toThrow('sign in to see your subscriptions')
     expect(client.calls).toEqual([])
   })
 
@@ -3003,17 +3005,17 @@ describe('youtube source', () => {
     }])
   })
 
-  it('pages the subscribed channels only when asked for all of them, and stops at 20 pages', async () => {
+  it('paginates and deduplicates more than 1,000 subscribed channels only when asked for all', async () => {
     let browses = 0
     const channelsPage = (index: number): { channels: unknown[], has_continuation: boolean, getContinuation(): Promise<unknown> } => {
       browses++
       return {
         channels: [
-          { author: { id: `UC${index}`, name: `Chan ${index}` } },
+          ...Array.from({ length: 50 }, (_, i) => ({ author: { id: `UC${50 * index + i}`, name: `Chan ${50 * index + i}` } })),
           // continuations overlap, so the previous page's last channel comes back
-          ...(index > 0 ? [{ author: { id: `UC${index - 1}`, name: `Chan ${index - 1}` } }] : []),
+          ...(index > 0 ? [{ author: { id: `UC${50 * index - 1}`, name: `Chan ${50 * index - 1}` } }] : []),
         ],
-        has_continuation: true,
+        has_continuation: index < 21,
         getContinuation: async () => channelsPage(index + 1),
       }
     }
@@ -3023,13 +3025,13 @@ describe('youtube source', () => {
       createClient: async () => ({ ...client, getChannelsFeed: async () => channelsPage(0) }) as never,
     })
 
-    expect((await source.subscribedChannels()).map(channel => channel.id)).toEqual(['UC0'])
+    expect(await source.subscribedChannels()).toHaveLength(50)
     expect(browses).toBe(1)
 
     browses = 0
     const all = await source.subscribedChannels(true)
-    expect(browses).toBe(20)
-    expect(all.map(channel => channel.id)).toEqual(Array.from({ length: 20 }, (_, index) => `UC${index}`))
+    expect(browses).toBe(22)
+    expect(all.map(channel => channel.id)).toEqual(Array.from({ length: 1_100 }, (_, index) => `UC${index}`))
   })
 
   it('removes from history without needing the page to be open first', async () => {

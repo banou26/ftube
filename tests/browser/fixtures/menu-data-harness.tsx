@@ -177,6 +177,8 @@ export const mountChannelsSurface = (options?: {
   withLinux?: boolean
   delayedUploads?: boolean
   failUploadOnceChannelId?: string
+  largeDirectory?: boolean
+  failDirectoryOnce?: boolean
 }) => {
   const host = document.createElement('div')
   host.setAttribute('data-channels-harness', 'true')
@@ -241,9 +243,29 @@ export const mountChannelsSurface = (options?: {
       }
     }
   }
+  const directory = options?.largeDirectory
+    ? Array.from({ length: 1_100 }, (_, i) => ({
+        id: `UC${String(i).padStart(22, '0')}`,
+        name: `Creator ${i + 1}`,
+        isSubscribed: true,
+      }))
+    : channels
+  let failDirectory = options?.failDirectoryOnce
   const channelsSource = {
     session: async () => ({ signedIn: true, name: 'Viewer', handle: '@viewer', accounts: [] }),
-    subscribedChannels: async () => channels,
+    subscribedChannels: async () => directory,
+    subscriptionDirectory: async (cursor?: string) => {
+      const offset = Number(cursor ?? 0)
+      if (failDirectory && offset === 100) {
+        failDirectory = false
+        throw new Error('Directory temporarily unavailable')
+      }
+      const end = offset + 50
+      return {
+        items: directory.slice(Math.max(0, offset - 1), end),
+        cursor: end < directory.length ? String(end) : undefined,
+      }
+    },
     channelTags: async (id: string) => id === 'UCbbbbbbbbbbbbbbbbbbbbbb'
       ? ['Music']
       : id === 'UC55tEex69nxJF2uB40wLnxE'
@@ -251,6 +273,7 @@ export const mountChannelsSurface = (options?: {
         : [],
     subscriptions: async () => ({ items: [], playlists: [] }),
     channelUploads: async (channelId: string, _includeDurations?: boolean) => {
+      host.dataset.uploadLookups = String(Number(host.dataset.uploadLookups ?? 0) + 1)
       if (failedOnceRemaining.delete(channelId)) {
         throw new Error(`Request to channel ${channelId} failed with status code 500`)
       }

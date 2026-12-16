@@ -5,6 +5,7 @@ import { memoryLocation } from 'wouter/memory-location'
 
 import { Guide } from '../../../src/components/guide'
 import { ChannelLiveRedirect } from '../../../src/routes/channel-live'
+import { useLoadedSubscriptionUploads } from '../../../src/subscriptions/loaded-uploads'
 
 type HarnessSession = 'signed-in' | 'signed-out' | 'pending'
 
@@ -40,6 +41,15 @@ export type GuideSubscriptionFixture = {
   isLive?: boolean
   liveVideoId?: string | null
   hasNewContent?: boolean
+}
+
+/** Feed the same recent-upload snapshot that a visit to Subscriptions publishes. */
+export const showLoadedUploads = (ids: string[], viewer = '@viewer') => {
+  const LoadedUploads = () => {
+    useLoadedSubscriptionUploads(ids.map((id, index) => ({ id: String(index), channel: { id } })), viewer)
+    return null
+  }
+  render(<LoadedUploads />, document.body.appendChild(document.createElement('div')))
 }
 
 export const mountGuideWithSubscriptions = (channels: GuideSubscriptionFixture[]) => {

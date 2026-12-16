@@ -44,6 +44,7 @@ export const createCache = () => cacheExchange({
     HistoryActivityLink: () => null,
     VideoSection: () => null,
     ChannelPage: () => null,
+    SubscriptionDirectory: () => null,
     ChannelHome: () => null,
     ChannelShelf: () => null,
     StoreShelf: () => null,

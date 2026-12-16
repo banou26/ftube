@@ -42,6 +42,7 @@ export const resolvers = {
     history: (_, { query, cursor }, context) => context.source.history(cursor ?? undefined, query ?? undefined),
     clips: (_, { cursor }, context) => context.source.clips(cursor ?? undefined),
     subscribedChannels: (_, { all }, context) => context.source.subscribedChannels(all ?? undefined),
+    subscriptionDirectory: (_, { cursor }, context) => context.source.subscriptionDirectory(cursor ?? undefined),
     channelUploads: (_, { channelId, includeDurations }, context) =>
       context.source.channelUploads(channelId, includeDurations ?? true),
     search: (_, { query, filters, cursor }, context) =>

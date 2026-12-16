@@ -36,7 +36,7 @@ const mountSubscriptions = async (page: Page) => {
   return host
 }
 
-test('caps subscriptions at 7, sorts live then new-content first, renders indicators, and toggles Show more', async ({ page }) => {
+test('keeps a bounded, sorted list of shortcuts behind a separate disclosure with All subscriptions first', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
   const host = await mountSubscriptions(page)
 
@@ -72,14 +72,69 @@ test('caps subscriptions at 7, sorts live then new-content first, renders indica
   await expect(plainRow.locator('.sub-live-icon')).toHaveCount(0)
   await expect(plainRow.locator('.sub-new-dot')).toHaveCount(0)
 
-  const toggle = subsSection.getByRole('button', { name: 'Show more' })
-  await expect(toggle).toBeVisible()
-  await toggle.click()
-
-  await expect(subsLinks).toHaveCount(10)
-  await expect(subsSection.getByRole('button', { name: 'Show fewer' })).toBeVisible()
-  await subsSection.getByRole('button', { name: 'Show fewer' }).click()
+  const toggle = subsSection.getByRole('button', { name: 'Subscription shortcuts' })
+  const directory = subsSection.getByRole('link', { name: 'All subscriptions', exact: true })
+  await expect(directory).toHaveAttribute('href', '/feed/channels')
+  await expect(subsSection.locator('a').nth(1)).toHaveAttribute('href', '/feed/channels')
+  const next = subsSection.getByRole('button', { name: 'Next guide subscriptions page' })
+  await next.press('Enter')
+  await expect(next).toBeFocused()
+  await expect(next).toHaveAttribute('aria-disabled', 'true')
+  await expect(subsLinks.locator('.channel-name')).toHaveText(['Plain Theta', 'Plain Iota', 'Plain Kappa'])
+  await subsSection.getByRole('button', { name: 'Previous guide subscriptions page' }).click()
   await expect(subsLinks).toHaveCount(7)
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await toggle.press('Space')
+  await expect(toggle).toBeFocused()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(liveRow).toBeHidden()
+  await expect(directory).toBeVisible()
+  await expect(page).toHaveURL('/privacy')
+  await toggle.press('Enter')
+  await expect(liveRow).toBeVisible()
+  await subsSection.getByRole('link', { name: 'Subscriptions', exact: true }).click()
+  await expect(page).toHaveURL('/feed/subscriptions')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+})
+
+test('counts only loaded uploads on flagged channels, keeps live and unknown signals, and clears on visit', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  const host = await mountSubscriptions(page)
+  const beta = host.locator('a[href="/channel/UC02"]')
+  const epsilon = host.locator('a[href="/channel/UC05"]')
+  await page.evaluate(async path => {
+    const mod = await import(path) as typeof import('./fixtures/guide-harness')
+    mod.showLoadedUploads(['UC01', 'UC03', 'UC02', 'UC02'])
+  }, HARNESS)
+  await expect(beta.getByRole('img', { name: 'New content, 2 loaded uploads in Subscriptions' })).toHaveText('2')
+  await expect(epsilon.getByRole('img', { name: 'New content' })).toBeVisible()
+  await expect(host.locator('a[href="/channel/UC03/live"]').getByRole('img', { name: 'Live' })).toBeVisible()
+  await expect(host.locator('a[href="/channel/UC01"] .sub-new-count')).toHaveCount(0)
+  await page.evaluate(async path => {
+    const mod = await import(path) as typeof import('./fixtures/guide-harness')
+    mod.showLoadedUploads(Array.from({ length: 110 }, () => 'UC02'))
+  }, HARNESS)
+  await expect(beta.getByRole('img', { name: /110 loaded uploads/ })).toHaveText('99+')
+  await beta.click()
+  await expect(beta.getByRole('img', { name: /New content/ })).toHaveCount(0)
+  await expect(epsilon.getByRole('img', { name: 'New content' })).toBeVisible()
+})
+
+test('discards counts on an empty feed and never attributes another account’s uploads to the viewer', async ({ page }) => {
+  const host = await mountSubscriptions(page)
+  const row = host.locator('a[href="/channel/UC02"]')
+  const publish = (ids: string[], viewer?: string) => page.evaluate(async ([path, ids, viewer]) => {
+    const mod = await import(path) as typeof import('./fixtures/guide-harness')
+    mod.showLoadedUploads(ids, viewer)
+  }, [HARNESS, ids, viewer] as const)
+  await publish(['UC02'])
+  await expect(row.locator('.sub-new-count')).toHaveText('1')
+  await publish([])
+  await expect(row.locator('.sub-new-dot')).toBeVisible()
+  await publish(['UC02', 'UC02'])
+  await expect(row.locator('.sub-new-count')).toHaveText('2')
+  await publish(['UC02'], '@another')
+  await expect(row.locator('.sub-new-dot')).toBeVisible()
 })
 
 test('keeps Explore beside Home and places You and Groups above Subscriptions in the signed-in guide', async ({ page }) => {

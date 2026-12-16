@@ -1,3 +1,5 @@
+import type { TargetedEvent } from 'preact'
+
 import { css } from '@emotion/react'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
@@ -9,11 +11,13 @@ import { checkGroups, useGroupSyncStatus } from '../groups/sync-live'
 import Keycaps from '../navigation/keycaps'
 import { chordForRoute, spokenShortcut } from '../navigation/spatial'
 import { warmShaka } from '../player/prefetch'
-import { atHandle, useSession } from '../session'
+import { atHandle, channelKey, useSession } from '../session'
 import { useSetting } from '../settings'
 import { openEasterEggOverlay, recordVersionClick } from '../easter-egg/header-bridge'
 import { signIn } from '../sign-in'
 import { sortGuideSubscriptions } from '../sources/youtube/normalize'
+import { useChannelPages } from '../subscriptions/channel-pages'
+import { useLoadedUploadCounts } from '../subscriptions/loaded-uploads'
 import {
   channelIdFromPath,
   clearSeenSubscriptions,
@@ -26,7 +30,7 @@ import { CreatorLink } from './creator-link'
 import { Logo } from './header'
 import {
   Account, Channel, ChevronRight, Clips, Downloads, ExpandLess, ExpandMore, Explore, Groups,
-  History, Home, Library, Like, Live, Menu, Playlists, Shorts, Subscriptions, Unlock, Videos, WatchLater,
+  History, Home, Library, Like, List, Live, Menu, Playlists, Shorts, Subscriptions, Unlock, Videos, WatchLater,
 } from './symbols'
 import { PAGE_BACKDROP_GUIDE_BG } from './page-backdrop'
 import { LIKED_VIDEOS_ID, playlistHrefFor, WATCH_LATER_ID } from './playlist'
@@ -102,12 +106,23 @@ const GuideLink = ({ entry, showKeycaps = false }: { entry: GuideEntry, showKeyc
   )
 }
 
-const SUBSCRIPTIONS_COLLAPSED_LIMIT = 7
+const GUIDE_PAGE_SIZE = 7
+const DIRECTORY_ENTRY: GuideEntry = { label: 'All subscriptions', href: '/feed/channels', Icon: List, match: '/feed/channels' }
+
+const UpdateBadge = ({ count }: { count?: number }) => {
+  if (!count) return <span className='sub-new-dot' role='img' aria-label='New content' title='New content' />
+  const label = `New content, ${count} loaded ${count === 1 ? 'upload' : 'uploads'} in Subscriptions`
+  return <span className='sub-new-count' role='img' aria-label={label} title={label}>{count > 99 ? '99+' : count}</span>
+}
 
 const SubscriptionRail = () => {
-  const { ready, signedIn } = useSession()
+  const { ready, signedIn, accounts, handle } = useSession()
   const [path] = useLocation()
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(true)
+  const [filter, setFilter] = useState('')
+  const listId = useId()
+  const account = accounts.find(entry => entry.selected)
+  const counts = useLoadedUploadCounts(signedIn ? account ? channelKey(account) : handle : undefined)
   const seen = useSeenSubscriptions()
   const [{ data }] = useQuery({ query: GUIDE_SUBSCRIPTIONS_QUERY, pause: !signedIn })
   const channels = data?.subscribedChannels ?? []
@@ -128,76 +143,88 @@ const SubscriptionRail = () => {
   const kbNav = useSetting('keyboardNavigation')
   const subDescId = useId()
   const subChord = kbNav ? chordForRoute('/feed/subscriptions') : undefined
-  const sorted = sortGuideSubscriptions(channels)
-  const visible = expanded ? sorted : sorted.slice(0, SUBSCRIPTIONS_COLLAPSED_LIMIT)
+  const needle = filter.trim().toLowerCase()
+  const matching = needle ? channels.filter(channel => channel.name.toLowerCase().includes(needle)) : channels
+  const { rows, controls } = useChannelPages(sortGuideSubscriptions(matching), GUIDE_PAGE_SIZE, 'guide subscriptions', needle)
   const subscriptionsActive = isActive('/feed/subscriptions', path, '')
 
   return (
     <div className='section'>
-      <Link
-        href='/feed/subscriptions'
-        className={[
-          'section-title',
-          'section-link',
-          subChord ? 'with-kb-hints' : undefined,
-          subscriptionsActive ? 'active' : undefined,
-        ].filter(Boolean).join(' ')}
-        aria-current={subscriptionsActive ? 'page' : undefined}
-        aria-describedby={subChord ? subDescId : undefined}
-      >
-        Subscriptions
-        <ChevronRight size={20} />
-        {subChord ? <Keycaps keys={subChord.keys} dataHint={subChord.shortcut} class='guide-kbd' /> : undefined}
-      </Link>
-      {subChord ? <span id={subDescId} className='sr-only'>Shortcut: {spokenShortcut(subChord.keys)}</span> : undefined}
-      {visible.map(channel => {
-        const channelHref = `/channel/${channel.id}`
-        const href = channel.isLive && channel.liveVideoId
-          ? `/watch?v=${encodeURIComponent(channel.liveVideoId)}`
-          : channel.isLive
-            ? `${channelHref}/live`
-            : channelHref
-        const active = isActive(channelHref, path, '')
-        return (
-          <CreatorLink
-            key={channel.id}
-            channel={{ ...channel, isSubscribed: true }}
-            href={href}
-            className={active ? 'item active' : 'item'}
-            aria-current={active ? 'page' : undefined}
-            onClick={() => markSubscriptionSeen(channel.id)}
-          >
-            {channel.avatar
-              ? <img className='avatar' src={channel.avatar} alt='' loading='lazy' referrerpolicy='no-referrer' />
-              : <span className='avatar fallback' aria-hidden='true'>{channel.name.slice(0, 1).toUpperCase()}</span>}
-            <span className='label channel-name'>{channel.name}</span>
-            {channel.isLive
-              ? (
-                <span className='sub-live-icon' role='img' aria-label='Live' title='Live'>
-                  <Live size={16} />
-                </span>
-              )
-              : channel.hasNewContent && !seen.has(channel.id)
-                ? <span className='sub-new-dot' role='img' aria-label='New content' title='New content' />
-                : undefined}
-          </CreatorLink>
-        )
-      })}
-      {sorted.length > SUBSCRIPTIONS_COLLAPSED_LIMIT
-        ? (
-          <button
-            type='button'
-            className='item show-toggle'
-            aria-expanded={expanded}
-            onClick={() => setExpanded(value => !value)}
-          >
-            {expanded
-              ? <ExpandLess size={20} />
-              : <ExpandMore size={20} />}
-            <span className='label'>{expanded ? 'Show fewer' : 'Show more'}</span>
-          </button>
-        )
-        : undefined}
+      <div className='subscriptions-heading'>
+        <Link
+          href='/feed/subscriptions'
+          className={[
+            'section-title',
+            'section-link',
+            subChord ? 'with-kb-hints' : undefined,
+            subscriptionsActive ? 'active' : undefined,
+          ].filter(Boolean).join(' ')}
+          aria-current={subscriptionsActive ? 'page' : undefined}
+          aria-describedby={subChord ? subDescId : undefined}
+        >
+          Subscriptions
+          {subChord ? <Keycaps keys={subChord.keys} dataHint={subChord.shortcut} class='guide-kbd' /> : undefined}
+        </Link>
+        {subChord ? <span id={subDescId} className='sr-only'>Shortcut: {spokenShortcut(subChord.keys)}</span> : undefined}
+        <button
+          type='button'
+          className='folder-toggle'
+          aria-label='Subscription shortcuts'
+          aria-expanded={expanded}
+          aria-controls={listId}
+          onClick={() => setExpanded(value => !value)}
+        >
+          {expanded ? <ExpandLess size={20} /> : <ExpandMore size={20} />}
+        </button>
+      </div>
+      <GuideLink entry={DIRECTORY_ENTRY} showKeycaps />
+      <div id={listId} hidden={!expanded}>
+        {(channels.length > GUIDE_PAGE_SIZE || filter) && (
+          <input
+            type='search'
+            value={filter}
+            className='filter-subscriptions'
+            aria-label='Filter guide subscriptions'
+            placeholder='Filter channels'
+            onInput={(event: TargetedEvent<HTMLInputElement>) => setFilter(event.currentTarget.value)}
+          />
+        )}
+        {controls}
+        {needle && !rows.length && <p className='no-shortcuts' role='status'>No matching channels</p>}
+        {rows.map(channel => {
+          const channelHref = `/channel/${channel.id}`
+          const href = channel.isLive && channel.liveVideoId
+            ? `/watch?v=${encodeURIComponent(channel.liveVideoId)}`
+            : channel.isLive
+              ? `${channelHref}/live`
+              : channelHref
+          const active = isActive(channelHref, path, '')
+          return (
+            <CreatorLink
+              key={channel.id}
+              channel={{ ...channel, isSubscribed: true }}
+              href={href}
+              className={active ? 'item active' : 'item'}
+              aria-current={active ? 'page' : undefined}
+              onClick={() => markSubscriptionSeen(channel.id)}
+            >
+              {channel.avatar
+                ? <img className='avatar' src={channel.avatar} alt='' loading='lazy' referrerpolicy='no-referrer' />
+                : <span className='avatar fallback' aria-hidden='true'>{channel.name.slice(0, 1).toUpperCase()}</span>}
+              <span className='label channel-name'>{channel.name}</span>
+              {channel.isLive
+                ? (
+                  <span className='sub-live-icon' role='img' aria-label='Live' title='Live'>
+                    <Live size={16} />
+                  </span>
+                )
+                : channel.hasNewContent && !seen.has(channel.id)
+                  ? <UpdateBadge count={counts.get(channel.id)} />
+                  : undefined}
+            </CreatorLink>
+          )
+        })}
+      </div>
     </div>
   )
 }
@@ -519,13 +546,60 @@ const sectionsStyle = css`
     color: #ff4e45;
   }
 
+  .subscriptions-heading {
+    display: flex;
+    align-items: center;
+  }
+
+  .subscriptions-heading .section-link {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .subscriptions-heading .folder-toggle {
+    width: 3.6rem;
+    height: 3.6rem;
+  }
+
+  .filter-subscriptions {
+    width: 100%;
+    min-width: 0;
+    height: 3.6rem;
+    margin: 0.4rem 0;
+    padding: 0 1.2rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 1.8rem;
+    background: var(--bg-input);
+    color: var(--text-primary);
+  }
+
+  .no-shortcuts {
+    color: var(--text-secondary);
+    padding: 1.2rem;
+  }
+
+  .sub-new-count {
+    flex: none;
+    margin-left: auto;
+    padding: 0 0.5rem;
+    min-width: 2rem;
+    border-radius: 1rem;
+    color: var(--text-inverse);
+    background: var(--accent);
+    text-align: center;
+    font-size: 1.2rem;
+    line-height: 2rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
   .sub-new-dot {
     flex: none;
     margin-left: auto;
-    width: 0.45rem;
-    height: 0.45rem;
+    width: 0.7rem;
+    height: 0.7rem;
     border-radius: 50%;
-    background: #3ea6ff;
+    background: var(--accent);
   }
 
   .show-toggle {

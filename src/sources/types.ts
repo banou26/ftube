@@ -27,6 +27,12 @@ export type SourceChannel = {
   isVerifiedArtist?: boolean
 }
 
+/** A single account directory browse. A cursor means the total is still unknown. */
+export type SourceSubscriptionDirectory = {
+  items: SourceChannel[]
+  cursor?: string
+}
+
 export type SourceVideo = {
   id: string
   title: string
@@ -969,6 +975,7 @@ export type Source = {
   clips(cursor?: string): Promise<SourceVideoPage>
   // `all` follows the list past its first page, at a cost of one request per page
   subscribedChannels(all?: boolean): Promise<SourceChannel[]>
+  subscriptionDirectory(cursor?: string): Promise<SourceSubscriptionDirectory>
   // A channel's newest long uploads, read off its public feed, or its Videos tab when the feed fails; a channel id that is not of the `UC` form is refused
   channelUploads(channelId: string, includeDurations?: boolean): Promise<SourceVideo[]>
   search(query: string, filters?: SourceSearchFilters, cursor?: string): Promise<SourceSearchPage>
@@ -1055,6 +1062,7 @@ export const SOURCE_METHODS = [
   'history',
   'clips',
   'subscribedChannels',
+  'subscriptionDirectory',
   'channelUploads',
   'search',
   'hashtag',
@@ -1133,6 +1141,7 @@ export const SOURCE_CURSOR_ARGUMENT = {
   home: 1,
   shorts: 1,
   subscriptions: 0,
+  subscriptionDirectory: 0,
   history: 0,
   clips: 0,
   search: 2,
@@ -1154,6 +1163,7 @@ export const SOURCE_REPLAY = {
   history: 'unless-cursor',
   clips: 'unless-cursor',
   subscribedChannels: 'always',
+  subscriptionDirectory: 'unless-cursor',
   channelUploads: 'always',
   search: 'unless-cursor',
   hashtag: 'unless-cursor',
