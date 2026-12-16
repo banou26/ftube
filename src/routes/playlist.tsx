@@ -23,7 +23,7 @@ import { RichText } from '../components/rich-text'
 import { Downloads, Play, Search, Share } from '../components/symbols'
 import { showToast } from '../components/ui/toast'
 import { FeedSentinel } from '../components/use-infinite-feed'
-import { VideoCard, watchHrefFor } from '../components/video-card'
+import { VideoCard, VideoCardSkeleton, watchHrefFor } from '../components/video-card'
 import { VideoCardCompact, VideoCardCompactSkeleton } from '../components/video-card-compact'
 import { matchesLibraryKind } from '../feeds/library'
 import { useFeedViewSettings } from '../feeds/settings'
@@ -469,6 +469,11 @@ const style = css`
     margin: 2rem 0 1.6rem;
   }
 
+  /* Reserve the responsive filter rows while the account is loading, without accepting temporary guest input. */
+  .playlist-toolbar[aria-hidden='true'] { visibility: hidden; }
+  .selection-skeleton { height: 5.6rem; }
+  .row-skeleton::before { content: ''; flex: none; width: 3.6rem; }
+
   .playlist-search {
     display: flex;
     align-items: center;
@@ -543,7 +548,7 @@ const style = css`
     align-items: start;
   }
 
-  .grid .row { flex-wrap: wrap; align-items: flex-start; }
+  .grid :is(.row, .row-skeleton) { flex-wrap: wrap; align-items: flex-start; }
   .grid .card { flex-basis: 100%; order: 1; }
   .grid .remove { margin-left: auto; opacity: 1; }
 
@@ -677,7 +682,7 @@ const style = css`
     .playlist-search { flex-basis: 100%; max-width: none; }
     .playlist-toolbar { gap: 0.8rem; }
     .rows { --compact-thumb-width: min(38%, 15rem); }
-    .row { gap: 0.4rem; padding-inline: 0; }
+    .row, .row-skeleton { gap: 0.4rem; padding-inline: 0; }
     .number { width: 2rem; }
     .card .title { overflow-wrap: anywhere; }
     .card .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -756,7 +761,13 @@ const PlaylistPage = () => {
   const params = new URLSearchParams(useSearch())
   const listId = params.get('list') ?? ''
   // A channel switch must not inherit private pages, selections or pending edits from the previous viewer.
-  return <PlaylistContents key={JSON.stringify([listId, viewer])} listId={listId} params={params} viewer={viewer} ready={session.ready} pending={!session.ready && !session.retry} />
+  return (
+    <PlaylistContents
+      key={JSON.stringify([listId, viewer])}
+      listId={listId} params={params} viewer={viewer}
+      ready={session.ready} pending={!session.ready && !session.retry}
+    />
+  )
 }
 
 const PlaylistContents = ({ listId, params, viewer, ready, pending }: {
@@ -853,7 +864,7 @@ const PlaylistContents = ({ listId, params, viewer, ready, pending }: {
   const selection = usePlaylistSelection({
     listId, title: playlist?.title, viewer, scope, editable, visible,
     filter: JSON.stringify([query, activeKind, hideShorts]),
-    disabled: removing.length > 0 || loadAll,
+    disabled: pending || removing.length > 0 || loadAll,
     refresh,
   })
 
@@ -1062,9 +1073,8 @@ const PlaylistContents = ({ listId, params, viewer, ready, pending }: {
       {dialog === 'add' && editable && <AddVideoDialog onAdd={onAdd} onClose={closeDialog} />}
       {dialog === 'download' && <DownloadVideoDialog rows={downloads} onClose={closeDialog} />}
       {unavailable && <p className='notice'>{unavailable.message.slice(PLAYLIST_UNAVAILABLE.length)}</p>}
-      {/* A signed-in session replaces the guest view. Only take filter input once the viewer has settled. */}
-      {!pending && !loadingInitial && (rows.length > 0 || hasMore) && (
-        <div className='playlist-toolbar'>
+      {(loadingInitial || rows.length > 0 || hasMore) && (
+        <div className='playlist-toolbar' aria-hidden={pending || loadingInitial || undefined} inert={pending || loadingInitial}>
           <label className='playlist-search'>
             <Search size={20} />
             <input
@@ -1117,7 +1127,7 @@ const PlaylistContents = ({ listId, params, viewer, ready, pending }: {
           )}
         </div>
       )}
-      {selection.bar}
+      {loadingInitial ? <div className='selection-skeleton' aria-hidden='true' /> : selection.bar}
       <div className={layout === 'grid' ? 'rows grid' : 'rows'}>
         {visible.map(item => {
           const context = { list: listId, index: item.index }
@@ -1152,7 +1162,7 @@ const PlaylistContents = ({ listId, params, viewer, ready, pending }: {
         {loadingInitial && Array.from({ length: SKELETON_ROWS }, (_, index) => (
           <div className='row-skeleton' key={index} aria-hidden='true'>
             <span className='number' />
-            <div className='card'><VideoCardCompactSkeleton /></div>
+            <div className='card'>{layout === 'grid' ? <VideoCardSkeleton /> : <VideoCardCompactSkeleton />}</div>
           </div>
         ))}
       </div>

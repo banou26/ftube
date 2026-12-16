@@ -82,9 +82,13 @@ for (const theme of ['dark', 'light'] as const) {
     expect(cover.x + cover.width).toBeLessThan(title.x)
     expect(row.y).toBeGreaterThan(summary.y + summary.height)
     expect(row.width).toBeCloseTo(summary.width, 0)
-    await page.evaluate(() => window.scrollTo({ top: 900, behavior: 'instant' }))
+    // The public playlist can fit almost entirely at 900px. Force a short viewport for the scrolling check.
+    await page.setViewportSize({ width: 1440, height: 420 })
+    await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }))
     await expect(side).not.toBeInViewport()
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+
+    await page.setViewportSize({ width: 1440, height: 900 })
 
     // Direct circular Share button without redundant overflow menu
     const actions = side.locator('.actions')
@@ -153,6 +157,10 @@ test('keeps CLS below 0.10 and avoids horizontal overflow on phone 390x844', asy
   await expect(skeleton.locator('.skel-stats')).toBeVisible()
   await expect(skeleton.locator('.skel-desc')).toBeVisible()
   await expect(skeleton.locator('.skel-actions')).toBeVisible()
+  const pending = page.locator('.playlist-toolbar')
+  await expect(pending).toBeHidden()
+  const reserved = await pending.evaluate(node => node.getBoundingClientRect().height)
+  expect(reserved).toBeGreaterThan(0)
   // Let the browser paint at least one full skeleton frame before releasing
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
 
@@ -183,6 +191,8 @@ test('keeps CLS below 0.10 and avoids horizontal overflow on phone 390x844', asy
 
   expect(metrics.cls, `CLS ${metrics.cls} (shifts: ${JSON.stringify(metrics.shifts)})`).toBeLessThan(0.10)
   expect(metrics.overflowX).toBe(0)
+  await expect(pending).toBeVisible()
+  expect((await pending.boundingBox())!.height).toBeCloseTo(reserved, 0)
   expect(metrics.sidePosition).not.toBe('sticky')
   expect(metrics.backdropMatchesSide).toBe(true)
   expect(errors).toEqual([])
