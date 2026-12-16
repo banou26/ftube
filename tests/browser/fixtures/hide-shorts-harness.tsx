@@ -186,6 +186,7 @@ const answers: Record<string, unknown> = {
   SubscriptionsFeed: {
     subscriptions: {
       __typename: 'VideoPage',
+      posts: [],
       items: [
         makeVideo('sub-video', 'Subscription Regular Video'),
         makeVideo('sub-short', 'Subscription Short', true),

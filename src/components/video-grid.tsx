@@ -58,6 +58,21 @@ const style = css`
 const FIRST_PAGE_SKELETONS = 12
 const NEXT_PAGE_SKELETONS = 4
 
+/** Shared grid and list geometry for videos, posts and other cards in the same feed. */
+export const FeedGrid = ({ children, layout = 'grid', cardStyle, variant }: {
+  children: ComponentChildren
+  layout?: FeedLayoutMode
+  cardStyle?: FeedCardStyle
+  variant?: 'channel'
+}) => {
+  const listMulti = layout === 'list' && (cardStyle?.listColumns ?? 1) > 1
+  const classes = [variant, layout === 'list' ? 'list' : undefined, listMulti ? 'list-multi' : undefined]
+    .filter(Boolean)
+    .join(' ')
+  const vars = cardStyle ? feedCardCssVars(layout, cardStyle) : undefined
+  return <div css={style} className={classes || undefined} style={vars}>{children}</div>
+}
+
 // No paging props here: every route already renders its own FeedSentinel as a sibling, so a grid that owned one would fire the same page twice
 export const VideoGrid = (
   {
@@ -88,13 +103,8 @@ export const VideoGrid = (
     descriptionLines?: number
   },
 ) => {
-  const listMulti = layout === 'list' && (cardStyle?.listColumns ?? 1) > 1
-  const classes = [variant, layout === 'list' ? 'list' : undefined, listMulti ? 'list-multi' : undefined]
-    .filter(Boolean)
-    .join(' ')
-  const vars = cardStyle ? feedCardCssVars(layout, cardStyle) : undefined
   return (
-    <div css={style} className={classes || undefined} style={vars}>
+    <FeedGrid variant={variant} layout={layout} cardStyle={cardStyle}>
       {/* placed by its own CSS after the first row, whatever its place here */}
       {shelf}
       {videos.map(video => (
@@ -118,7 +128,7 @@ export const VideoGrid = (
           (_, index) => <VideoCardSkeleton key={`skeleton-${index}`} layout={layout} />,
         )
         : undefined}
-    </div>
+    </FeedGrid>
   )
 }
 

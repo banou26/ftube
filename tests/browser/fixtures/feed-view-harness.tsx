@@ -335,6 +335,7 @@ const answers = (operationName: string, variables: Record<string, unknown> = {})
     SubscriptionsFeed: {
       subscriptions: {
         __typename: 'VideoPage',
+        posts: [],
         items: SUBSCRIPTIONS_ITEMS,
         cursor: null,
       },
@@ -359,6 +360,7 @@ const createMockClient = (customSubscriptions?: SubscriptionsFeedVideoInput[]) =
         data: {
           subscriptions: {
             __typename: 'VideoPage',
+            posts: [],
             items: customSubscriptions.map((entry) => makeVideo({
               id: entry.id,
               title: entry.title,

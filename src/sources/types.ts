@@ -97,6 +97,8 @@ export type SourceBylinePart = {
 
 export type SourceVideoPage = {
   items: SourceVideo[]
+  /** Community posts delivered alongside the videos on a subscriptions page. */
+  posts?: SourcePost[]
   // Required rather than optional so the compiler names every page builder
   playlists: SourcePlaylist[]
   cursor?: string

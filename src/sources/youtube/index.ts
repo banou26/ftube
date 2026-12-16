@@ -1346,6 +1346,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
 
   const page = (kind: string, feed: Feed, { own = false } = {}): SourceVideoPage => {
     const result: SourceVideoPage = { items: pageItems(feed, { own }), playlists: pagePlaylists(feed, { own }) }
+    if (kind === 'subscriptions') result.posts = feedPosts(feed)
     if (feed.has_continuation) {
       result.cursor = videoContinuations.register(
         kind,
@@ -1952,13 +1953,13 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     }
   }
 
+  const feedPosts = (feed: PostsFeed) => [...(feed.posts ?? [])].flatMap((node) => {
+    const post = normalizeCommunityPost(node)
+    return post ? [withPostActionToken(post, extractParsedPostActions(node))] : []
+  })
+
   const postPage = (kind: string, feed: PostsFeed): SourcePostPage => {
-    const result: SourcePostPage = {
-      items: [...(feed.posts ?? [])].flatMap((node) => {
-        const post = normalizeCommunityPost(node)
-        return post ? [withPostActionToken(post, extractParsedPostActions(node))] : []
-      }),
-    }
+    const result: SourcePostPage = { items: feedPosts(feed) }
     if (feed.has_continuation) {
       result.cursor = postContinuations.register(
         kind,
