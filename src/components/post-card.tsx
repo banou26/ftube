@@ -716,11 +716,12 @@ const PostImageLightbox = (
  * tests without an urql Provider keep rendering cleanly.
  */
 export const PostCard = (
-  { post, variant = 'default', readMore = true, showCommentLink = readMore, interactive = readMore }: {
+  { post, variant = 'default', readMore = true, showCommentLink = readMore, showShare = false, interactive = readMore }: {
     post: PostCardData
     variant?: 'default' | 'shelf'
     readMore?: boolean
     showCommentLink?: boolean
+    showShare?: boolean
     interactive?: boolean
   },
 ) => {
@@ -775,6 +776,20 @@ export const PostCard = (
     : post.text
   const hasCommentLink = Boolean(post.commentCountText) || showCommentLink
   const isShelf = variant === 'shelf'
+  const shareButton = isShelf || showShare
+    ? (
+      <button
+        ref={shareRef}
+        type='button'
+        className='post-action post-share'
+        aria-label='Share post'
+        title={copied ? 'Link copied' : 'Share post'}
+        onClick={() => void sharePost()}
+      >
+        {copied ? <Check size={20} /> : <Forward size={20} />}
+      </button>
+    )
+    : undefined
 
   const avatarLink = post.author
     ? (
@@ -869,16 +884,7 @@ export const PostCard = (
                     </div>
                   )}
                 <div className='post-footer-end'>
-                  <button
-                    ref={shareRef}
-                    type='button'
-                    className='post-action post-share'
-                    aria-label='Share post'
-                    title={copied ? 'Link copied' : 'Share post'}
-                    onClick={() => void sharePost()}
-                  >
-                    {copied ? <Check size={20} /> : <Forward size={20} />}
-                  </button>
+                  {shareButton}
                   {hasCommentLink
                     ? (
                       <Link
@@ -969,7 +975,7 @@ export const PostCard = (
                   </div>
                 )
                 : undefined}
-              {(interactive || post.voteCountText || hasCommentLink)
+              {(interactive || post.voteCountText || hasCommentLink || showShare)
                 ? (
                   <div className='post-footer'>
                     {interactive
@@ -977,6 +983,7 @@ export const PostCard = (
                       : post.voteCountText
                         ? <span className='post-votes'><Like size={20} />{post.voteCountText}</span>
                         : undefined}
+                    {shareButton}
                     {post.commentCountText
                       ? (
                         <Link

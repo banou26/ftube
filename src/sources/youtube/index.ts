@@ -945,6 +945,7 @@ const shelfOwnerBrowseId = (node: unknown) => {
 const channelHome = (
   feed: ChannelFeed,
   channelId?: string,
+  readPost?: typeof normalizeCommunityPost,
 ): { home: SourceChannelHome, ownShelfVideos: SourceVideo[], otherShelfVideos: SourceVideo[] } => {
   const home: SourceChannelHome = { shelves: [] }
   const ownShelfVideos: SourceVideo[] = []
@@ -954,7 +955,7 @@ const channelHome = (
       const type = (node as { type?: string } | undefined)?.type
       if (type === 'ChannelVideoPlayer') home.featured ??= normalizeFeaturedVideo(node)
       if (type === 'BackgroundPromo') home.message ??= (node as { body_text?: { text?: string } }).body_text?.text
-      const shelf = type && HOME_SHELVES.has(type) ? normalizeChannelShelf(node) : undefined
+      const shelf = type && HOME_SHELVES.has(type) ? normalizeChannelShelf(node, readPost) : undefined
       if (shelf) {
         home.shelves.push(shelf)
         const target = channelId && shelfOwnerBrowseId(node) === channelId ? ownShelfVideos : otherShelfVideos
@@ -997,8 +998,8 @@ const enrichChannelLive = (
   }
 }
 
-const enrichHomeChannelLive = (channel: SourceChannel, feed: ChannelFeed) => {
-  const { home, ownShelfVideos, otherShelfVideos } = channelHome(feed, channel.id)
+const enrichHomeChannelLive = (channel: SourceChannel, feed: ChannelFeed, readPost?: typeof normalizeCommunityPost) => {
+  const { home, ownShelfVideos, otherShelfVideos } = channelHome(feed, channel.id, readPost)
   const ownCandidates = [...(home.featured ? [home.featured] : []), ...ownShelfVideos]
   const featured = new Map<string, SourceChannel>()
   for (const shelf of home.shelves) {
@@ -1961,10 +1962,12 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     }
   }
 
-  const feedPosts = (feed: PostsFeed) => [...(feed.posts ?? [])].flatMap((node) => {
+  const readFeedPost = (node: unknown) => {
     const post = normalizeCommunityPost(node)
-    return post ? [withPostActionToken(post, extractParsedPostActions(node))] : []
-  })
+    return post ? withPostActionToken(post, extractParsedPostActions(node)) : undefined
+  }
+
+  const feedPosts = (feed: PostsFeed) => [...(feed.posts ?? [])].flatMap(node => readFeedPost(node) ?? [])
 
   const postPage = (kind: string, feed: PostsFeed): SourcePostPage => {
     const result: SourcePostPage = { items: feedPosts(feed) }
@@ -2280,7 +2283,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     const landing = landedTab(result) ?? defaultChannelTab(availableTabs)
     let home = channelHomes.get(result)
     if (!home && landing === 'HOME') {
-      home = enrichHomeChannelLive(channel, result)
+      home = enrichHomeChannelLive(channel, result, readFeedPost)
       channelHomes.set(result, home)
     }
     if (home?.featuredChannels.length) {

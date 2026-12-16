@@ -226,6 +226,8 @@ const style = css`
     overflow: hidden;
   }
 
+  .rich-grid .post-footer { flex-wrap: wrap; }
+
   .show-more {
     display: flex;
     align-items: center;
@@ -286,7 +288,9 @@ const RichShelfRow = ({ shelf, interactive = false }: { shelf: Shelf, interactiv
         videoCountText={playlist.videoCountText}
       />
     )),
-    ...shelf.posts.map(post => <PostCard key={post.id} post={post} readMore={false} interactive={interactive} />),
+    ...shelf.posts.map(post => (
+      <PostCard key={post.id} post={post} readMore={false} showCommentLink showShare interactive={interactive} />
+    )),
   ]
   const more = columns !== undefined && cards.length > columns
   return (

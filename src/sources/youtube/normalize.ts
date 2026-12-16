@@ -1677,7 +1677,10 @@ const normalizeGame = (input: unknown): SourceGame | undefined => {
 const UNROUTED_ROW = /\/(livetab|sportstab)\b/
 
 // Dispatched on the node type: a GridVideo also passes normalizeGridPlaylist's id-and-title check, and normalizeFeedChannel's author check.
-export const normalizeChannelShelf = (input: unknown): SourceChannelShelf | undefined => {
+export const normalizeChannelShelf = (
+  input: unknown,
+  readPost: typeof normalizeCommunityPost = normalizeCommunityPost,
+): SourceChannelShelf | undefined => {
   const node = input as {
     type?: string
     title?: Text
@@ -1735,8 +1738,8 @@ export const normalizeChannelShelf = (input: unknown): SourceChannelShelf | unde
       const game = normalizeGame(item)
       if (game) shelf.games.push(game)
     } else if (type === 'Post' || type === 'BackstagePost' || type === 'SharedPost') {
-      const post = normalizeCommunityPost(item)
-      if (post) shelf.posts.push(post)
+      const post = readPost(item)
+      if (post && !shelf.posts.some(existing => existing.id === post.id)) shelf.posts.push(post)
     }
   }
   const { videos, shorts, playlists, channels, games, posts } = shelf
