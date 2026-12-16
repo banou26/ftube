@@ -5,12 +5,16 @@ import { expect, hideFknNotice, test } from './test'
 const HARNESS = '/tests/browser/fixtures/subscription-timeline-harness.tsx'
 type Harness = typeof import('./fixtures/subscription-timeline-harness')
 
-const mount = async (page: Page, scenario: Parameters<Harness['mountTimeline']>[0]) => {
+test.beforeEach(async ({ page, context }) => {
   await hideFknNotice(page)
-  await page.route('https://*.sdbx.app/**', route => route.abort())
-  await page.route('https://www.youtube.com/**', route => route.abort())
-  await page.route('**/__yt_engine__/**', route => route.abort())
+  await context.route('https://*.sdbx.app/**', route => route.abort())
+  await context.route('https://www.youtube.com/**', route => route.abort())
+  await context.route('**/__yt_engine__/**', route => route.abort())
+})
+
+const mount = async (page: Page, scenario: Parameters<Harness['mountTimeline']>[0]) => {
   await page.goto('/privacy')
+  await expect(page.locator('#app main')).toBeVisible({ timeout: 15_000 })
   await page.evaluate(async ({ path, scenario }) => {
     const { mountTimeline } = await import(path) as Harness
     mountTimeline(scenario)
@@ -32,6 +36,7 @@ test('keeps loaded pages, scoped filters and mixed post forms across view and so
   await formats.getByRole('button', { name: 'Posts' }).click()
   await expect(root.getByText('Video A', { exact: true })).toHaveCount(0)
   await page.evaluate(async path => (await import(path) as Harness).releasePage(), HARNESS)
+  await root.getByText('Journal D', { exact: true }).scrollIntoViewIfNeeded()
   await expect(root.getByRole('button', { name: 'View image full size' })).toBeVisible()
   await expect(root.locator('article.post')).toHaveCount(3)
   await expect(root.locator('.day h2')).toHaveText(['Today', 'Yesterday', 'Date unavailable'])
@@ -109,9 +114,7 @@ test('Home reuses only matching subscription posts and signed-out views make no 
   expect(await requests(page)).toEqual({ pages: [], channels: [] })
 })
 
-test('a default Timeline survives temporary view changes, reload, reset and undo without changing Home', async ({ page }) => {
-  await hideFknNotice(page)
-  await page.route('https://*.sdbx.app/**', route => route.abort())
+test('a default Timeline survives temporary view changes, reload, reset and undo without changing Home', async ({ page, context }) => {
   await page.goto('/settings?section=player')
   await page.getByRole('combobox', { name: 'Search settings' }).fill('timeline')
   await page.getByRole('option', { name: /Default Subscriptions view/ }).click()
@@ -127,7 +130,10 @@ test('a default Timeline survives temporary view changes, reload, reset and undo
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(preference).toHaveValue('timeline')
 
-  const feed = await mount(page, 'feed')
+  // A new tab must read the saved preference without inheriting the Settings page's in-memory store.
+  const visit = await context.newPage()
+  await hideFknNotice(visit)
+  const feed = await mount(visit, 'feed')
   const view = feed.getByLabel('View subscriptions as')
   await expect(view).toHaveValue('timeline')
   await expect(feed.getByLabel('Sort subscriptions')).toHaveValue('Newest')
@@ -135,10 +141,11 @@ test('a default Timeline survives temporary view changes, reload, reset and undo
   await view.selectOption('mixed')
   await expect(feed.locator('.day')).toHaveCount(0)
   await expect(view).toHaveValue('mixed')
-  const home = await mount(page, 'home')
+  const home = await mount(visit, 'home')
   await expect(home.getByText('Guitar')).toBeVisible()
   await expect(home.locator('.day')).toHaveCount(0)
-  await mount(page, 'feed')
+  await mount(visit, 'feed')
   await expect(view).toHaveValue('timeline')
   await expect(feed.locator('.day h2')).toHaveText(['Today', 'Yesterday'])
+  await visit.close()
 })
