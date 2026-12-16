@@ -70,7 +70,12 @@ test('isolates missing charts and failed topics and keeps the real category link
   await live.scrollIntoViewIfNeeded()
   await live.getByRole('button', { name: 'Try again' }).click()
   await expect(live.getByText('Live video', { exact: true })).toBeVisible()
-  await expect(topic('News').getByText('Local news post', { exact: true })).toBeVisible()
+  const news = topic('News')
+  await expect(news.getByText('Local news post', { exact: true })).toBeVisible()
+  const column = (await news.locator('.explore-column').boundingBox())!
+  const post = (await news.locator('.post-shelf-card').boundingBox())!
+  expect(post.width).toBeCloseTo(column.width, 0)
+  expect(post.x).toBeCloseTo(column.x, 0)
   await topic('Learning').scrollIntoViewIfNeeded()
   await expect(topic('Learning').getByText('This page is not available.')).toBeVisible()
   await expect(topic('Fashion & Beauty').getByText('Fashion Week video', { exact: true })).toBeVisible()

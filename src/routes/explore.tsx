@@ -114,6 +114,14 @@ const style = css`
     gap: 2.4rem;
   }
 
+  .explore-column .post-shelf-card {
+    width: 100%;
+    min-width: 0;
+    padding-inline: 1rem;
+  }
+
+  .explore-column .post-shelf-thumb { max-width: 40%; }
+
   .two-rows {
     --rail-arrow-top: calc(50% - 2rem);
   }
