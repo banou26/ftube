@@ -32,7 +32,11 @@ for (const [width, shown] of [[1280, 2], [632, 2], [412, 1]] as const) {
     const carousel = search.getByRole('region', { name: 'Minecraft Addon', exact: true })
     await expect(carousel.getByRole('heading', { name: 'Minecraft Addon', exact: true })).toBeVisible({ timeout: 60_000 })
     await expect(carousel.getByText('People also search for', { exact: true })).toBeVisible()
-    await expect(search.locator('.columns > .results > *').nth(1)).toHaveAttribute('aria-label', 'Minecraft Addon')
+    // The second direct match precedes related searches, even though the source interleaves them.
+    const rows = search.locator('.columns > .results > *')
+    await expect(rows.nth(0)).toContainText('I Can Shapeshift')
+    await expect(rows.nth(1)).toContainText('MINECRAFT JUST OVERHAULED')
+    await expect(rows.nth(2)).toHaveAttribute('aria-label', 'Minecraft Addon')
 
     const cards = carousel.locator('article')
     await expect(cards).toHaveCount(6)
