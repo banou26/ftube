@@ -45,8 +45,9 @@ test('a past premiere replays its chat in step with the video, through seeks bac
   await expect.poll(async () => (await lineTimes(page)).length, { timeout: 60_000 }).toBeGreaterThan(0)
   const early = await lineTimes(page)
   expect(Math.max(...early)).toBeLessThanOrEqual(await playhead(page) + 1)
-  // youtube.com's panel is 596 px tall at any window height, and a one-line message takes 32 px of it
-  expect((await panel.boundingBox())?.height).toBeCloseTo(596, 0)
+  // Replay now fills the active column below the tabs. One-line messages retain their original height.
+  const header = (await page.locator('header[data-site-header]').boundingBox())!
+  expect((await panel.boundingBox())?.height).toBeCloseTo(page.viewportSize()!.height - header.y - header.height - 76, 0)
   const rows = await panel.locator('.row').evaluateAll((lines) => lines.map((line) => line.getBoundingClientRect().height))
   expect(Math.min(...rows)).toBeCloseTo(32, 0)
 
@@ -77,14 +78,20 @@ test('a past premiere replays its chat in step with the video, through seeks bac
   await expect(open).toBeEnabled()
 })
 
-test('the panel opens at the top of the column, above the playlist', async ({ page }) => {
+test('replay and the playlist share the column without losing the queue when switching tabs', async ({ page }) => {
   await page.goto(`/watch?v=${PREMIERE}&list=${PLAYLIST}`)
   const queue = page.getByRole('region', { name: 'Playlist queue' })
   await expect(queue).toBeVisible({ timeout: 120_000 })
   await page.getByRole('button', { name: 'Open panel' }).click({ timeout: 120_000 })
   const panel = page.getByRole('region', { name: 'Chat replay', exact: true })
   await expect(panel).toBeVisible()
-  const chat = await panel.boundingBox()
-  const list = await queue.boundingBox()
-  expect(chat!.y + chat!.height).toBeLessThanOrEqual(list!.y)
+  const tabs = page.getByRole('tablist', { name: 'Watch panels' })
+  await expect(tabs.getByRole('tab', { name: 'Chat replay' })).toHaveAttribute('aria-selected', 'true')
+  await expect(queue).toBeHidden()
+  await tabs.getByRole('tab', { name: 'Suggestions', exact: true }).click()
+  await expect(queue).toBeVisible()
+  await expect(panel).toBeHidden()
+  await tabs.getByRole('tab', { name: 'Chat replay' }).click()
+  await expect(panel).toBeVisible()
+  await expect(queue).toBeHidden()
 })

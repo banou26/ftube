@@ -69,6 +69,12 @@ test('shares one live conversation with the fullscreen player and groups suggest
   const aside = host.locator('aside.secondary')
   const tabs = aside.getByRole('tablist', { name: 'Watch panels' })
   await expect(aside.locator('.live-chat .log')).toContainText('Hello theater chat!')
+  // The default column leaves space for the 56px header, a tab row, and 36px of margins and gaps.
+  for (const height of [1040, 660, 780]) {
+    await page.setViewportSize({ width: 1280, height })
+    await expect.poll(async () => Math.round((await aside.locator('.live-chat').boundingBox())!.height))
+      .toBe(height - 56 - 40 - 36)
+  }
   await tabs.getByRole('tab', { name: 'Suggestions' }).click()
   await expect(aside.locator('.live-chat')).toBeHidden()
   await expect(aside.locator('article').first()).toBeVisible()

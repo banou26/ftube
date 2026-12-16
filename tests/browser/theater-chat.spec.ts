@@ -505,7 +505,8 @@ test('aligns chat replay bounds with live chat across theater, default, and narr
   const defaultReplay = host.locator('aside.secondary .chat-replay')
   await expect(defaultReplay).toBeVisible()
   await expect(defaultReplay.getByRole('button', { name: /Live chat replay/ })).toBeVisible()
-  expect(await defaultReplay.evaluate(el => Math.round(el.getBoundingClientRect().height))).toBe(596)
+  // Default mode reserves the header, tabs, gap and margins. The rest of the column is available for replay.
+  await expect.poll(() => defaultReplay.evaluate(el => Math.round(el.getBoundingClientRect().height))).toBe(900 - 56 - 76)
   expect(await page.evaluate(() => window.__watchHarness?.chatReplayCalls ?? 0)).toBe(callsAfterViewSwitch)
   await expect.poll(anchorVisible).toBe(true)
 

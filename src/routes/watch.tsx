@@ -195,8 +195,10 @@ const style = css`
 
   .watch-side-content:not([hidden]) { display: contents; }
   .watch-side-content[hidden] { display: none; }
-  .secondary .watch-side-content > .live-chat-slot > :is(.live-chat, .chat-replay) {
-    max-height: calc(100dvh - var(--header-bottom) - 7.6rem);
+  /* The desktop tabs take 40px, with 12px above, an 8px gap and 16px below the conversation.
+     The theater rail and single-column view have their own dimensions. */
+  .secondary [role='tabpanel'] > .watch-side-content > .live-chat-slot > :is(.live-chat, .chat-replay) {
+    height: max(22rem, calc(100dvh - var(--header-bottom, 5.6rem) - 7.6rem));
   }
 
   .related-chips {
