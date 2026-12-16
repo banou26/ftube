@@ -70,12 +70,17 @@ for (const vp of NARROW_VIEWPORTS) {
     await expectNoDocumentOverflow(page, `Settings Appearance at ${vp.label}`)
     await expectHeaderInsideClientWidth(page)
 
-    // Settings side-nav still scrolls locally inside its own container.
-    const sideNavMetrics = await settingsMain.locator('.side-nav').evaluate(el => ({
-      scrollWidth: el.scrollWidth,
-      clientWidth: el.clientWidth,
-    }))
-    expect(sideNavMetrics.scrollWidth).toBeGreaterThan(sideNavMetrics.clientWidth)
+    // All seven sections fit in one row. Expanding their labels must fit too.
+    const sideNav = settingsMain.getByRole('navigation', { name: 'Settings', exact: true })
+    const links = sideNav.getByRole('link')
+    await expect(links).toHaveCount(7)
+    for (const link of await links.all()) await expect(link).toBeInViewport({ ratio: 1 })
+    await expect.poll(() => sideNav.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+    await settingsMain.getByRole('button', { name: 'Show section names' }).click()
+    await expect(links.last().getByText('Advanced settings')).toBeVisible()
+    await expectNoDocumentOverflow(page, `Expanded Settings navigation at ${vp.label}`)
+    await expect.poll(() => sideNav.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+    await settingsMain.getByRole('button', { name: 'Hide section names' }).click()
 
     // Controls remain reachable across Appearance, Player, and Emoji picker sub-tabs.
     await expect(settingsMain.getByRole('button', { name: 'Dark', exact: true })).toBeVisible()

@@ -242,18 +242,15 @@ test('stays inactive by default and supports spatial grid/control navigation plu
   await page.reload()
   await expect(page.getByRole('main').getByRole('checkbox', { name: 'Full keyboard navigation', exact: true })).toBeChecked()
 
-  // Spatial navigation vertically and horizontally across Settings controls + pointer cleanup.
-  const hideShorts = page.getByRole('main').getByRole('checkbox', { name: 'Hide Shorts', exact: true })
-  await hideShorts.focus()
-  await page.keyboard.press('j')
-  const advanceShorts = page.getByRole('main').getByRole('checkbox', { name: 'Auto-advance Shorts', exact: true })
-  await expect(advanceShorts).toHaveAttribute('data-kb-nav-focus', 'true')
-  await page.keyboard.press('j')
-  const gridChoice = page.getByRole('main').getByRole('group', { name: 'Subscriptions layout' }).getByRole('button', { name: 'Grid', exact: true })
-  const listChoice = page.getByRole('main').getByRole('group', { name: 'Subscriptions layout' }).getByRole('button', { name: 'List', exact: true })
-  const channelListChoice = page.getByRole('main').getByRole('group', { name: 'Channel Videos layout' }).getByRole('button', { name: 'List', exact: true })
+  // Walk the two layout rows from the duration switch directly below them.
+  const gridChoice = main.getByRole('group', { name: 'Subscriptions layout' }).getByRole('button', { name: 'Grid', exact: true })
+  const listChoice = main.getByRole('group', { name: 'Subscriptions layout' }).getByRole('button', { name: 'List', exact: true })
+  const channelListChoice = main.getByRole('group', { name: 'Channel Videos layout' }).getByRole('button', { name: 'List', exact: true })
+  await main.getByRole('checkbox', { name: 'Show video durations', exact: true }).focus()
+  await page.keyboard.press('k')
+  await expect(channelListChoice).toHaveAttribute('data-kb-nav-focus', 'true')
+  await page.keyboard.press('k')
   await expect(listChoice).toHaveAttribute('data-kb-nav-focus', 'true')
-
   await page.keyboard.press('j')
   await expect(channelListChoice).toHaveAttribute('data-kb-nav-focus', 'true')
   await page.keyboard.press('k')
@@ -265,6 +262,15 @@ test('stays inactive by default and supports spatial grid/control navigation plu
 
   await page.keyboard.press('l')
   await expect(listChoice).toHaveAttribute('data-kb-nav-focus', 'true')
+
+  // Cross from Recommendations into Shorts, skipping the disabled reset.
+  const hideShorts = main.getByRole('checkbox', { name: 'Hide Shorts', exact: true })
+  const advanceShorts = main.getByRole('checkbox', { name: 'Auto-advance Shorts', exact: true })
+  await main.getByRole('checkbox', { name: 'Group videos by topic on Home' }).focus()
+  await page.keyboard.press('j')
+  await expect(hideShorts).toHaveAttribute('data-kb-nav-focus', 'true')
+  await page.keyboard.press('j')
+  await expect(advanceShorts).toHaveAttribute('data-kb-nav-focus', 'true')
 
   // Moving focus elsewhere (focusin / Tab / programmatic focus) clears the spatial marker.
   await hideShorts.focus()
