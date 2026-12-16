@@ -2234,7 +2234,9 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
   const editPlaylist = async (id: string, reason: string, actions: PlaylistEditAction[]) => {
     const active = await client
     requireSignIn(active, reason)
-    return active.actions.execute('browse/edit_playlist', { playlistId: id, actions })
+    const result = await active.actions.execute('browse/edit_playlist', { playlistId: id, actions })
+    if (result?.success === false) throw new Error('youtube: editing the playlist failed')
+    return result
   }
 
   const playlistListPage = (feed: PlaylistsFeed): SourcePlaylistListPage => {

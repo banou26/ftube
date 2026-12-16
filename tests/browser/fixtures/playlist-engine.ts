@@ -3,6 +3,9 @@ import type { SourcePlaylistItem, SourceVideo } from '../../../src/sources/types
 export type PlaylistScenario = {
   signedOut?: boolean
   emptyLibrary?: boolean
+  holdSession?: boolean
+  failRemove?: string
+  missingAddedSlot?: boolean
 }
 
 export type PlaylistCalls = {
@@ -16,6 +19,12 @@ export type PlaylistCalls = {
 const video = (id: string, title: string, durationSeconds?: number): SourceVideo => ({
   id, title, durationSeconds, badges: [], channel: { id: 'UCsample', name: 'Sample studio' },
 })
+
+export type PlaylistFixture = {
+  calls: PlaylistCalls
+  entries: Record<string, SourcePlaylistItem[]>
+  viewer: { handle: string }
+}
 
 const fixture = () => {
   const river = video('river000001', 'The river', 60)
@@ -49,6 +58,10 @@ export const startLocalEngine = async () => {
   }
   const viewer = { signedIn, name: 'Viewer', handle: '@viewer', accounts: [] }
   Object.assign(window, { playlistFixture: { calls, entries, viewer } })
+  const ready = scenario.holdSession
+    ? new Promise<void>(resolve => document.addEventListener('viewer-ready', () => resolve(), { once: true }))
+    : Promise.resolve()
+  const catalog = new Map(Object.values(entries).flat().map(entry => [entry.video.id, entry.video]))
   let next = 0
   const list = (id: string) => entries[id] ??= []
   const playlist = async (id: string, cursor?: string) => {
@@ -79,22 +92,41 @@ export const startLocalEngine = async () => {
     signedIn,
     close() {},
     api: {
-      session: async () => ({ ...viewer }),
+      session: async () => { await ready; return { ...viewer } },
       subscribedChannels: async () => [],
       unseenNotificationCount: async () => 0,
       warmPlayback: async () => null,
       prefetchPlayback: async () => null,
+      openPlayback: async () => new Promise(() => {}),
+      closePlayback: async () => null,
+      watch: async (id: string) => ({
+        id, title: 'Queued video', related: [], relatedChips: [], chapters: [], cardTeasers: [], hashtags: [], commentsHidden: true,
+      }),
       playlist,
       playlists,
       addToPlaylist: async (id: string, ids: string[]) => {
         calls.adds.push({ list: id, ids })
-        const slot = `added-${++next}`
-        for (const videoId of ids) list(id).push({ setVideoId: slot, video: video(videoId, 'Added video', 110) })
-        return { id, title: 'Field notes', addedSetVideoId: slot }
+        let first: string | undefined
+        for (const videoId of ids) {
+          const slot = `added-${++next}`
+          first ??= slot
+          list(id).push({ setVideoId: slot, video: catalog.get(videoId) ?? video(videoId, 'Added video', 110) })
+        }
+        return { id, title: 'Field notes', addedSetVideoId: scenario.missingAddedSlot ? undefined : first }
       },
       removeFromPlaylist: async (id: string, slots: string[]) => {
         calls.removes.push({ list: id, slots })
-        entries[id] = list(id).filter(entry => !entry.setVideoId || !slots.includes(entry.setVideoId))
+        entries[id] = list(id).filter(entry => !entry.setVideoId || entry.setVideoId === scenario.failRemove || !slots.includes(entry.setVideoId))
+        return { id, title: 'Field notes' }
+      },
+      movePlaylistItem: async (id: string, slot: string, after?: string) => {
+        calls.moves.push({ list: id, slot, after })
+        const rows = list(id)
+        const index = rows.findIndex(row => row.setVideoId === slot)
+        if (index < 0) throw new Error('Missing slot')
+        const [item] = rows.splice(index, 1)
+        const destination = after ? rows.findIndex(row => row.setVideoId === after) + 1 : 0
+        rows.splice(destination, 0, item!)
         return { id, title: 'Field notes' }
       },
     },

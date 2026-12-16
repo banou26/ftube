@@ -5,7 +5,8 @@ export const MAX_UNDO = 30
 export type UndoEntryInput = {
   label: string
   undo: () => void | Promise<void>
-  undoneMessage?: string
+  /** A batch can only count successful restores after its Undo has settled. */
+  undoneMessage?: string | (() => string)
   toastId?: number
   /** Lifetime in ms before the undo entry expires; defaults to unbounded unless set. */
   ttlMs?: number
@@ -143,7 +144,8 @@ export const runUndo = async (id?: number): Promise<boolean> => {
   running = true
   try {
     await entry.undo()
-    showToast(entry.undoneMessage ?? `Undid: ${entry.label}`)
+    const message = typeof entry.undoneMessage === 'function' ? entry.undoneMessage() : entry.undoneMessage
+    showToast(message ?? `Undid: ${entry.label}`)
     return true
   } catch {
     showToast('Could not undo')

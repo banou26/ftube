@@ -37,6 +37,7 @@ import { PLAYLIST_UNAVAILABLE } from '../sources/types'
 import { showUndoableToast } from '../undo'
 import { AddVideoDialog, DownloadVideoDialog } from './playlist-dialogs'
 import { verifyPlaylistViewer } from './playlist-edits'
+import { usePlaylistSelection } from './playlist-selection'
 import { playlistRows, playlistRuntime, searchPlaylist } from './playlist-view'
 
 const PLAYLIST_VIEW_QUERY = gql(`
@@ -755,14 +756,15 @@ const PlaylistPage = () => {
   const params = new URLSearchParams(useSearch())
   const listId = params.get('list') ?? ''
   // A channel switch must not inherit private pages, selections or pending edits from the previous viewer.
-  return <PlaylistContents key={JSON.stringify([listId, viewer])} listId={listId} params={params} viewer={viewer} ready={session.ready} />
+  return <PlaylistContents key={JSON.stringify([listId, viewer])} listId={listId} params={params} viewer={viewer} ready={session.ready} pending={!session.ready && !session.retry} />
 }
 
-const PlaylistContents = ({ listId, params, viewer, ready }: {
+const PlaylistContents = ({ listId, params, viewer, ready, pending }: {
   listId: string
   params: URLSearchParams
   viewer?: string
   ready: boolean
+  pending: boolean
 }) => {
   const indexParam = params.get('index')
   const activeIndex = indexParam !== null && /^\d+$/.test(indexParam) ? Number(indexParam) : undefined
@@ -847,6 +849,13 @@ const PlaylistContents = ({ listId, params, viewer, ready }: {
     if (pages.length) setPages([])
     else reexecute({ requestPolicy: 'network-only' })
   }
+
+  const selection = usePlaylistSelection({
+    listId, title: playlist?.title, viewer, scope, editable, visible,
+    filter: JSON.stringify([query, activeKind, hideShorts]),
+    disabled: removing.length > 0 || loadAll,
+    refresh,
+  })
 
   const onAdd = async (videoId: string) => {
     if (!editable || !viewer) throw new Error('Playlist is read-only')
@@ -1030,7 +1039,7 @@ const PlaylistContents = ({ listId, params, viewer, ready }: {
                     <Share size={20} />
                   </button>
                   {editable && (
-                    <button type='button' className='round' aria-label='Add video' title='Add video' onClick={() => setDialog('add')}>
+                    <button type='button' className='round' aria-label='Add video' title='Add video' disabled={selection.pending} onClick={() => setDialog('add')}>
                       <ListPlus size={20} />
                     </button>
                   )}
@@ -1053,7 +1062,8 @@ const PlaylistContents = ({ listId, params, viewer, ready }: {
       {dialog === 'add' && editable && <AddVideoDialog onAdd={onAdd} onClose={closeDialog} />}
       {dialog === 'download' && <DownloadVideoDialog rows={downloads} onClose={closeDialog} />}
       {unavailable && <p className='notice'>{unavailable.message.slice(PLAYLIST_UNAVAILABLE.length)}</p>}
-      {(loadingInitial || rows.length > 0 || hasMore) && (
+      {/* A signed-in session replaces the guest view. Only take filter input once the viewer has settled. */}
+      {!pending && !loadingInitial && (rows.length > 0 || hasMore) && (
         <div className='playlist-toolbar'>
           <label className='playlist-search'>
             <Search size={20} />
@@ -1107,6 +1117,7 @@ const PlaylistContents = ({ listId, params, viewer, ready }: {
           )}
         </div>
       )}
+      {selection.bar}
       <div className={layout === 'grid' ? 'rows grid' : 'rows'}>
         {visible.map(item => {
           const context = { list: listId, index: item.index }
@@ -1117,6 +1128,7 @@ const PlaylistContents = ({ listId, params, viewer, ready }: {
               key={item.key}
               aria-current={item.index === activeIndex ? 'true' : undefined}
             >
+              {selection.checkboxFor(item)}
               <span className='number' aria-hidden='true'>{item.index}</span>
               <div className='card'>
                 {layout === 'grid'
@@ -1128,7 +1140,7 @@ const PlaylistContents = ({ listId, params, viewer, ready }: {
                   type='button'
                   className='remove'
                   aria-label={`Remove ${item.video.title} from this playlist`}
-                  disabled={removing.includes(slot)}
+                  disabled={selection.pending || removing.includes(slot)}
                   onClick={() => onRemove(slot)}
                 >
                   <X size={16} strokeWidth={1.5} />

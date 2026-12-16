@@ -1,23 +1,7 @@
-import type { Locator, Page } from '@playwright/test'
-import type { PlaylistCalls, PlaylistScenario } from './fixtures/playlist-engine'
+import type { Locator } from '@playwright/test'
 
-import { expect, hideFknNotice, test } from './test'
-
-export const openFixture = async (page: Page, target = '/playlist?list=PL-demo', options: PlaylistScenario = {}) => {
-  await hideFknNotice(page)
-  await page.route('https://**', route => route.abort())
-  await page.route('https://fkn.app/api*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
-  await page.route('**/__yt_engine__/local.ts*', route => route.fulfill({
-    contentType: 'text/javascript',
-    body: "export { startLocalEngine } from '/tests/browser/fixtures/playlist-engine.ts'",
-  }))
-  await page.addInitScript(scenario => Object.assign(window, { playlistScenario: scenario }), options)
-  await page.goto(target)
-  return page.locator('main')
-}
-
-const calls = (page: Page) => page.evaluate(() =>
-  (window as unknown as { playlistFixture: { calls: PlaylistCalls } }).playlistFixture.calls)
+import { calls, openFixture } from './fixtures/playlist-page'
+import { expect, test } from './test'
 
 const positions = (main: Locator) => main.locator('.rows .row [data-kb-card-primary]').evaluateAll(anchors =>
   anchors.map(anchor => Number(new URL((anchor as HTMLAnchorElement).href).searchParams.get('index'))))

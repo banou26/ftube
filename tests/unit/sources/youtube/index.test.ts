@@ -2834,6 +2834,19 @@ describe('youtube source', () => {
     expect(moved.addedSetVideoId).toBeUndefined()
   })
 
+  it('rejects explicit playlist edit failures without reporting success or retrying writes', async () => {
+    const client = createFakeClient()
+    let attempts = 0
+    client.actions.execute = async () => {
+      attempts++
+      return { success: false, data: {}, contents_memo: new Map<string, unknown[]>(), actions_memo: undefined }
+    }
+    const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client })
+    await expect(source.removeFromPlaylist('PL1', ['slot-1', 'slot-2'])).rejects.toThrow('editing the playlist failed')
+    await expect(source.addToPlaylist('PL1', ['a', 'b'])).rejects.toThrow('editing the playlist failed')
+    expect(attempts).toBe(2)
+  })
+
   it('does not POST an edit for an empty selection', async () => {
     const client = createFakeClient()
     const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client })
