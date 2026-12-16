@@ -5,7 +5,6 @@ import { css } from '@emotion/react'
 import { AudioLines, Captions, CaptionsOff, Check, ChevronDown, ChevronLeft, ChevronRight, Gauge, Hd, Headphones, Languages, LayoutPanelTop, Maximize, MessageSquareQuote, MessageSquareText, Minimize, Moon, PanelTop, Pause, PictureInPicture, PictureInPicture2, Play, Plus, Repeat, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, SlidersHorizontal, Sparkles, Tv, X } from 'lucide-react'
 import { createPortal, lazy, Suspense } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { Link } from 'wouter'
 
 import type { AudioTrack, CaptionPick, CaptionTrack, Storyboard, TranslationLanguage } from '../frame/protocol'
 import type { CaptionOption } from './caption-style'
@@ -898,13 +897,16 @@ const style = css`
     display: flex;
     align-items: center;
     gap: 1rem;
+    width: 100%;
     min-height: 3.6rem;
     padding: 0.6rem 0.8rem;
+    border: 0;
     border-radius: 0.8rem;
+    background: transparent;
     color: var(--text-primary);
     font-size: 1.3rem;
     font-weight: 500;
-    text-decoration: none;
+    cursor: pointer;
   }
 
   .layout-shortcut:hover, .layout-shortcut:focus-visible { background: var(--bg-hover); }
@@ -1517,12 +1519,13 @@ const mobileSheetOverlayStyle = css`
     gap: 0.6rem;
     min-height: 4.4rem;
     padding-inline: 1rem;
+    border: 0;
     border-radius: 0.8rem;
     background: var(--bg-chip);
     color: var(--text-primary);
     font-size: 1.3rem;
     font-weight: 500;
-    text-decoration: none;
+    cursor: pointer;
   }
 
   .layout-shortcut:hover, .layout-shortcut:focus-visible { background: var(--bg-chip-hover); }
@@ -2305,7 +2308,7 @@ export const PlayerControls = (
   }
 
   const profiles = settings.playerProfiles
-  const canEditLayout = persist && settings.showPlayerCustomizeShortcut && !inDocumentPip && !miniplayer && !docked
+  const canEditLayout = persist && settings.showPlayerCustomizeShortcut
   const openEditor = (mode: 'edit' | 'new') => {
     setMenu(undefined)
     setLayoutEditor(mode)
@@ -2998,33 +3001,18 @@ export const PlayerControls = (
       moveMenuFocus(event, MENU_ROWS)
     }
 
-    // A regular click edits this video in place. The real URL also works in
-    // a new tab and on small player surfaces that cannot host the dialog.
-    const editLayout = menu === 'root' && persist && settings.showPlayerCustomizeShortcut
+    // The dialog mounts in the page, even when the controls are in the dock or a PiP window.
+    const editLayout = menu === 'root' && canEditLayout
       ? (
-        <Link
-          href='/settings?section=player&edit=layout'
+        <button
+          type='button'
           className='layout-shortcut'
-          role={canEditLayout ? 'button' : undefined}
-          aria-haspopup={canEditLayout ? 'dialog' : undefined}
-          onClick={(event: MouseEvent) => {
-            if (!canEditLayout) {
-              setMenu(undefined)
-              return
-            }
-            event.preventDefault()
-            openEditor('edit')
-          }}
-          onKeyDown={(event: KeyboardEvent) => {
-            if (!canEditLayout || event.key !== ' ') return
-            event.preventDefault()
-            event.stopPropagation()
-            openEditor('edit')
-          }}
+          aria-haspopup='dialog'
+          onClick={() => openEditor('edit')}
         >
           <LayoutPanelTop size={18} aria-hidden='true' />
           Edit player layout
-        </Link>
+        </button>
       )
       : undefined
 

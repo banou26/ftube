@@ -1723,3 +1723,49 @@ test('any navigation docks the video until Close the miniplayer when navigating 
   await expect(dock(page)).toHaveCount(0)
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}').logoClosesMiniplayer)).toBe(true)
 })
+
+test('Edit player layout opens over the current page from picture-in-picture and the dock', async ({ page, context }) => {
+  await page.addInitScript(installDocumentPipMock)
+  await setupOfflineApp(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/watch?v=dockvid0001')
+  const player = page.locator('[data-player-root]')
+  const video = player.locator('video')
+  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0)
+  const at = await video.evaluate(el => {
+    const media = el as HTMLVideoElement
+    media.pause()
+    media.dataset.original = 'true'
+    return media.currentTime
+  })
+
+  const checkEditor = async (root: Locator) => {
+    const url = page.url()
+    const before = await page.evaluate(() => history.length)
+    await root.hover()
+    const gear = root.getByRole('button', { name: 'Settings', exact: true })
+    await gear.click()
+    const menu = root.getByRole('menu', { name: 'Player settings', exact: true })
+    await menu.getByText('Edit player layout', { exact: true }).click()
+    const editor = page.getByRole('dialog', { name: 'Customize player' })
+    await expect(editor).toBeVisible()
+    await expect(page).toHaveURL(url)
+    expect(await page.evaluate(() => history.length)).toBe(before)
+    expect(context.pages()).toHaveLength(1)
+    await editor.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(editor).toHaveCount(0)
+    await expect(gear).toBeFocused()
+    const current = root.locator('video')
+    await expect(current).toHaveAttribute('data-original', 'true')
+    await expect(current).toHaveJSProperty('currentTime', at)
+    await expect(current).toHaveJSProperty('paused', true)
+  }
+
+  await player.hover()
+  await player.getByRole('button', { name: 'Picture in picture', exact: true }).click()
+  await checkEditor(page.frameLocator('iframe[data-mock-pip-window]').locator('[data-player-root]'))
+  await page.getByRole('button', { name: 'Return to video', exact: true }).click()
+  await expect(page.locator('.player-slot video')).toHaveAttribute('data-original', 'true')
+  await page.getByRole('link', { name: 'FTube home', exact: true }).click()
+  await checkEditor(dock(page))
+})

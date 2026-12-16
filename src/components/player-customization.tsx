@@ -87,7 +87,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: PreferenceProps) => 
     setEditing(true)
   }, [])
 
-  // Consume the gear's deep link once. Reload and Back should not reopen a dismissed draft.
+  // Honor saved Settings links once. Reload and Back should not reopen a dismissed draft.
   useLayoutEffect(() => {
     if (new URLSearchParams(search).get('edit') !== 'layout') return
     openEditor()

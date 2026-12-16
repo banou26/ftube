@@ -1,3 +1,4 @@
+import { installMockPlayback } from './mock-playback'
 import { expect, test } from './test'
 
 test.use({ viewport: { width: 1280, height: 800 } })
@@ -84,7 +85,8 @@ test('renders icons, pill toggle switches, right chevrons, and dark glass surfac
   const edit = menu.getByRole('button', { name: 'Edit player layout', exact: true })
   await expect(menu.locator('.settings-menu-header :is(a,button)')).toHaveCount(1)
   await expect(edit).toHaveAttribute('aria-haspopup', 'dialog')
-  await expect(edit).toHaveAttribute('href', '/settings?section=player&edit=layout')
+  await expect(edit).toHaveJSProperty('tagName', 'BUTTON')
+  await expect(edit).not.toHaveAttribute('href')
   await expect(edit.locator('svg')).toBeVisible()
   const editBox = (await edit.boundingBox())!
   const firstItem = (await menu.locator('[role^="menuitem"]').first().boundingBox())!
@@ -104,57 +106,52 @@ test('renders icons, pill toggle switches, right chevrons, and dark glass surfac
   await expect(edit).toBeVisible()
 })
 
-test('one shortcut opens the editor inline or directly in a new tab, with keyboard support', async ({ page, context }) => {
-  await page.route('https://*.sdbx.app/**', route => route.abort())
-  await page.route('https://www.youtube.com/**', route => route.abort())
-  await page.route('**/__yt_engine__/**', route => route.abort())
-  await page.goto('/privacy')
-
-  const harness = page.locator('[data-annotations-harness]')
-  await expect(async () => {
-    if (await harness.count() === 0) {
-      await page.evaluate(async (path) => {
-        const mod = await import(path) as typeof import('./fixtures/annotations-harness')
-        mod.mountAnnotationsHarness()
-      }, HARNESS)
-    }
-    await expect(harness.getByRole('button', { name: 'Settings', exact: true })).toBeVisible({ timeout: 5_000 })
-  }).toPass({ timeout: 120_000 })
-
-  await harness.getByRole('button', { name: 'Settings', exact: true }).click()
+test('Edit player layout stays on Watch for clicks and keyboard activation', async ({ page, context }) => {
+  await installMockPlayback(page)
+  await page.goto('/watch?v=dockvid0001&t=35')
+  const player = page.locator('[data-player-root]')
+  const video = player.locator('video')
+  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0)
+  const pausedAt = await video.evaluate(el => {
+    const media = el as HTMLVideoElement
+    media.pause()
+    return media.currentTime
+  })
+  const url = page.url()
+  const historySize = await page.evaluate(() => history.length)
+  const gear = player.getByRole('button', { name: 'Settings', exact: true })
   const menu = page.getByRole('menu', { name: 'Player settings' })
   const edit = menu.getByRole('button', { name: 'Edit player layout', exact: true })
-  const gear = harness.getByRole('button', { name: 'Settings', exact: true })
   const dialog = page.getByRole('dialog', { name: 'Customize player' })
-  const [newTab] = await Promise.all([
-    context.waitForEvent('page'),
-    edit.click({ modifiers: [NEW_TAB_MODIFIER] }),
-  ])
-  try {
-    await expect(newTab.getByRole('dialog', { name: 'Customize player' })).toBeVisible()
-    await newTab.keyboard.press('Escape')
-    await expect(newTab).toHaveURL(/\/settings\?section=player$/)
-    await expect(newTab.getByRole('button', { name: 'Edit player layout' })).toBeFocused()
-    await newTab.reload()
-    await expect(newTab.getByRole('region', { name: 'Player customization' })).toBeVisible()
-    await expect(newTab.getByRole('dialog', { name: 'Customize player' })).toHaveCount(0)
-  } finally {
-    await newTab.close()
-  }
-  await expect(menu).toBeVisible()
-  await expect(dialog).toHaveCount(0)
-  for (const action of ['click', 'Enter', 'Space']) {
-    if (action !== 'click') await gear.click()
+  for (const action of ['click', 'Enter', 'Space', 'modified click']) {
+    await gear.click()
     if (action === 'click') await edit.click()
+    else if (action === 'modified click') await edit.click({ modifiers: [NEW_TAB_MODIFIER] })
     else await edit.press(action)
     await expect(dialog).toBeVisible()
     await expect(dialog.getByRole('button', { name: 'New page' })).toBeVisible()
     await expect(menu).toHaveCount(0)
-    await expect(page).toHaveURL(/\/privacy$/)
+    await expect(page).toHaveURL(url)
+    expect(context.pages()).toHaveLength(1)
+    expect(await page.evaluate(() => history.length)).toBe(historySize)
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
     await expect(gear).toBeFocused()
+    await expect(video).toHaveJSProperty('currentTime', pausedAt)
+    await expect(video).toHaveJSProperty('paused', true)
   }
+})
+
+test('a saved editor link still opens once on Player controls', async ({ page }) => {
+  await page.goto('/settings?section=player&edit=layout')
+  const editor = page.getByRole('dialog', { name: 'Customize player' })
+  await expect(editor).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(/\/settings\?section=player$/)
+  await expect(page.getByRole('button', { name: 'Edit player layout' })).toBeFocused()
+  await page.reload()
+  await expect(page.getByRole('region', { name: 'Player customization' })).toBeVisible()
+  await expect(editor).toHaveCount(0)
 })
 
 test('shows FPS and HDR badges in the player quality menu and root detail row', async ({ page }) => {
