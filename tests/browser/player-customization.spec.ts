@@ -48,7 +48,7 @@ test('the preview and player use the same saved bar and menu without a second ed
   await expect(section.locator('[data-menu-item-row], [data-bar-control-row], [data-add-controls]')).toHaveCount(0)
   const left = ['play', 'next', 'volume', 'time', 'chapter']
   expect(await readPreviewIds(section, 'left')).toEqual(left)
-  const shortcut = section.getByRole('checkbox', { name: 'Show the customize shortcut in the gear menu' })
+  const shortcut = section.getByRole('checkbox', { name: 'Show “Edit player layout” in the gear menu' })
   await shortcut.uncheck()
   const edit = section.getByRole('button', { name: 'Edit player layout' })
   await edit.click()
@@ -78,7 +78,7 @@ test('the preview and player use the same saved bar and menu without a second ed
 
 test('hiding every menu item keeps direct controls available and Reset restores both lists', async ({ page }) => {
   const section = await openPlayerPage(page)
-  await section.getByRole('checkbox', { name: /customize shortcut/ }).uncheck()
+  await section.getByRole('checkbox', { name: /Show “Edit player layout”/ }).uncheck()
   await section.getByRole('button', { name: 'Edit player layout' }).click()
   const dialog = page.getByRole('dialog', { name: 'Customize player' })
   const hideAll = async () => {
@@ -101,12 +101,12 @@ test('hiding every menu item keeps direct controls available and Reset restores 
   await expect(quality).toHaveText('720p')
   await openPlayerPage(page)
   await section.getByRole('button', { name: 'Reset player controls' }).click()
-  await expect(section.getByRole('checkbox', { name: /customize shortcut/ })).toBeChecked()
+  await expect(section.getByRole('checkbox', { name: /Show “Edit player layout”/ })).toBeChecked()
   const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings')!))
   expect((await stored()).playerMenuLayout).toBeUndefined()
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
   expect((await stored()).playerMenuHidden).toHaveLength(14)
-  await expect(section.getByRole('checkbox', { name: /customize shortcut/ })).not.toBeChecked()
+  await expect(section.getByRole('checkbox', { name: /Show “Edit player layout”/ })).not.toBeChecked()
 })
 
 test('hydrates saved player preferences on load and restores hidden control at exact side/position', async ({ page }) => {
@@ -129,7 +129,7 @@ test('hydrates saved player preferences on load and restores hidden control at e
   await expect(section.locator('[data-replay-profile]')).toHaveCount(0)
   await expect(section.getByRole('checkbox', { name: 'Show most replayed moments', exact: true })).not.toBeChecked()
   await expect(section.getByRole('checkbox', { name: 'Show fullscreen action buttons', exact: true })).not.toBeChecked()
-  await expect(section.getByRole('checkbox', { name: /customize shortcut/ })).not.toBeChecked()
+  await expect(section.getByRole('checkbox', { name: /Show “Edit player layout”/ })).not.toBeChecked()
   expect(await readPreviewIds(section, 'left')).toEqual(['play', 'time', 'chapter'])
   expect(await readPreviewIds(section, 'right')).toEqual(['autoplay', 'next', 'captions', 'settings', 'theater', 'fullscreen', 'repeat', 'miniplayer'])
   await section.getByRole('button', { name: 'Edit player layout' }).click()

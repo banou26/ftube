@@ -177,7 +177,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: PreferenceProps) => 
             options={profiles.items.map(item => ({ label: item.name, value: item.id }))}
             onChange={(id: string) => onUpdate(switchPlayerProfile(settings, id))} />
         )}
-        <CheckboxRow label='Show the customize shortcut in the gear menu' targetId='player-customize-shortcut'
+        <CheckboxRow label='Show “Edit player layout” in the gear menu' targetId='player-customize-shortcut'
           checked={settings.showPlayerCustomizeShortcut}
           onChange={() => onUpdate({ showPlayerCustomizeShortcut: !settings.showPlayerCustomizeShortcut })} />
         <CheckboxRow label='Show fullscreen action buttons' targetId='show-fullscreen-actions'
