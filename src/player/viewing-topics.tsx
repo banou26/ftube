@@ -11,7 +11,7 @@ import { ChevronLeft, ChevronRight, Grid } from '../components/symbols'
 import { Menu, MenuItem } from '../components/ui/menu'
 import { matchesGlobalFeedRules } from '../feeds/filter'
 import { useFeedViewSettings } from '../feeds/settings'
-import { RelatedVideosDocument } from '../generated/graphql'
+import { HashtagPageDocument, RelatedVideosDocument } from '../generated/graphql'
 import { useSetting } from '../settings'
 
 const style = css`
@@ -70,19 +70,39 @@ const message = css`
 `
 
 type RenderVideos = (videos: FrameDetails['videos']) => VNode
+type Topic = { id: string, label: string, publicTag?: boolean }
+
+// A signed-out video can have recommendations but no filter continuations. Public feeds are
+// independent of the video, so keep Suggestions as the initial choice and load a tag only on request.
+const publicTopics: Topic[] = [
+  { id: '', label: 'Suggestions' },
+  ...[
+    'Entertainment', 'Science', 'Technology', 'Sports', 'Fitness', 'Vlogs', 'Travel', 'Food',
+    'Health', 'Fashion', 'Art', 'Design', 'Music', 'History', 'Gaming', 'Programming', 'DIY',
+    'Gardening', 'Photography', 'Beauty', 'Finance', 'Home Decor',
+  ].map(label => ({ id: label.toLowerCase().replaceAll(' ', ''), label, publicTag: true })),
+]
 
 /** Mounted for one explicit choice. Changing topics drops the previous subscription, even on a slow response. */
-const Matches = ({ id, videoId, children }: { id: string, videoId: string, children: RenderVideos }) => {
-  const [{ data, error, fetching, operation }, retry] = useQuery({
-    query: RelatedVideosDocument, variables: { cursor: id },
+const Matches = ({ topic, videoId, children }: { topic: Topic, videoId: string, children: RenderVideos }) => {
+  const { id, publicTag } = topic
+  const [related, retryRelated] = useQuery({
+    query: RelatedVideosDocument, variables: { cursor: id }, pause: !!publicTag,
   })
+  const [tag, retryTag] = useQuery({
+    query: HashtagPageDocument, variables: { tag: id, tab: 'ALL' }, pause: !publicTag,
+  })
+  const { error, fetching } = publicTag ? tag : related
+  const page = publicTag
+    ? tag.data?.hashtag.tag === id ? tag.data.hashtag : undefined
+    : related.operation?.variables.cursor === id ? related.data?.relatedVideos : undefined
   const settings = useFeedViewSettings()
   const hideShorts = useSetting('hideShorts')
   const dismissed = useDismissed()
-  if (error && !fetching) return <DataFailure error={error} reexecute={retry} />
-  if (operation?.variables.cursor !== id || !data) return <p role='status' css={message}>Loading videos…</p>
+  if (error && !fetching) return <DataFailure error={error} reexecute={publicTag ? retryTag : retryRelated} />
+  if (!page) return <p role='status' css={message}>Loading videos…</p>
   const seen = new Set([videoId])
-  const videos = data.relatedVideos.items.filter(video => {
+  const videos = page.items.filter(video => {
     if (seen.has(video.id) || isDismissedVideo(dismissed, video)) return false
     seen.add(video.id)
     return matchesGlobalFeedRules(video, settings, hideShorts, { ignoreWatched: true })
@@ -100,13 +120,14 @@ export const ViewingTopics = ({ details, overlay, children }: {
 }) => {
   const [selected, select] = useState('')
   const seen = new Set<string>()
-  const topics = (details.topics ?? []).filter(({ id, label }) => {
+  if (!details.topics) return children(details.videos)
+  const filters = details.topics.filter(({ id, label }) => {
     if (!label.trim() || seen.has(id)) return false
     seen.add(id)
     return true
   })
-  if (!seen.has('')) topics.unshift({ id: '', label: 'All', selected: true })
-  if (topics.length < 2) return children(details.videos)
+  if (!seen.has('')) filters.unshift({ id: '', label: 'All', selected: true })
+  const topics: Topic[] = filters.length < 2 ? publicTopics : filters
   const match = topics.findIndex(topic => topic.id === selected)
   const index = match < 0 ? topics.findIndex(topic => topic.id === '') : match
   const current = topics[index]!
@@ -134,7 +155,7 @@ export const ViewingTopics = ({ details, overlay, children }: {
         <button type='button' aria-label='Next topic' title='Next topic' onClick={() => step(1)}><ChevronRight size={22} /></button>
       </div>
       {current.id
-        ? <Matches key={current.id} id={current.id} videoId={details.videoId}>{children}</Matches>
+        ? <Matches key={current.id} topic={current} videoId={details.videoId}>{children}</Matches>
         : children(details.videos)}
     </>
   )

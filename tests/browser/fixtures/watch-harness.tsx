@@ -339,6 +339,14 @@ export const mountWatchHarness = (options: WatchHarnessOptions = {}) => {
         view: view ?? 'TOP',
       }
     },
+    hashtag: async (tag: string, tab: string) => {
+      host.dataset.publicTopic = tag + ':' + tab
+      const clip = makeRelatedVideo('public-' + tag, 'Explore ' + tag)
+      return {
+        tag, title: '#' + tag, tab, availableTabs: ['ALL'],
+        items: [makeRelatedVideo(videoId, 'Already playing'), clip, clip, makeRelatedVideo('dismissed', 'Dismissed clip')],
+      }
+    },
     relatedVideos: async (cursor: string) => {
       if (cursor.startsWith('chip:')) host.dataset.lastTopic = cursor
       const delay = options.chipDelays?.[cursor] ?? 0

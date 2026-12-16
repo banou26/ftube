@@ -21,7 +21,7 @@ Live app: [ftube.fkn.app](https://ftube.fkn.app) (also available at [youtube.fkn
 
 ## Watch and discuss
 
-- Pick **Quality** on the player bar. Fullscreen suggestions let you choose a numbered topic when the video has related filters. Changing the topic leaves the current video playing.
+- Pick **Quality** on the player bar. Fullscreen suggestions offer numbered topics from the video's related filters. When those are missing, choose a public topic such as Technology or Music. Changing the topic leaves the current video playing.
 - **Watch later** saves the current video. To clear reminders automatically, turn on **Remove fully watched videos from Watch later** in **Playback and performance**. Automatic removal starts off.
 - Choose **Default comment tab** in **General > Comments**. On phones, open the comments button to read the discussion.
 - Channel bells keep YouTube's notification level separate from local inbox filters for videos, livestreams and posts. Alerts that cannot be classified stay visible.

@@ -169,6 +169,33 @@ test('fullscreen topics switch suggestions on request, ignore a slow result and 
   await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true)
 })
 
+test('fullscreen offers public topics on demand when the video has no related filters', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('yt-client:dismissed', JSON.stringify({ videos: ['dismissed'] })))
+  const host = await mount(page, { frame: true })
+  const frame = host.locator('[data-frame-test]')
+  await frame.getByRole('button', { name: 'Toggle test fullscreen' }).click()
+  await frame.getByRole('button', { name: 'More videos' }).click()
+  const topics = frame.getByRole('group', { name: 'Video topics' })
+  const cards = frame.getByRole('list', { name: 'More videos' })
+  const trigger = topics.getByRole('button', { name: /^Choose a topic/ })
+  await expect(trigger).toHaveText('Topic 01 · Suggestions')
+  await trigger.click()
+  await expect(cards.getByText('Another episode')).toBeVisible()
+  await expect(host).not.toHaveAttribute('data-public-topic')
+  await page.getByRole('menuitemradio', { name: / · Technology$/ }).click()
+  await expect(host).toHaveAttribute('data-public-topic', 'technology:ALL')
+  await expect(cards.getByRole('link')).toHaveCount(1)
+  await expect(cards.getByText('Explore technology')).toBeVisible()
+  await expect(frame).toHaveAttribute('data-frame-test', 'watch-harness-1')
+  await trigger.click()
+  await page.getByRole('menuitemradio', { name: / · Suggestions$/ }).click()
+  await expect(cards.getByText('Another episode')).toBeVisible()
+  await topics.getByRole('button', { name: 'Next topic' }).click()
+  await cards.getByText('Explore entertainment').click()
+  await expect(frame).toHaveAttribute('data-frame-test', 'public-entertainment')
+  await expect(topics).toHaveCount(0)
+})
+
 test.describe('touch topic navigation', () => {
   test.use({ hasTouch: true })
 
