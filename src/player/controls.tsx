@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import type shaka from 'shaka-player'
 
 import { css } from '@emotion/react'
-import { Captions, CaptionsOff, Check, ChevronDown, ChevronLeft, ChevronRight, Gauge, Hd, Headphones, Languages, LayoutPanelTop, Maximize, Minimize, Moon, Pause, PictureInPicture, PictureInPicture2, Play, Plus, Repeat, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, SlidersHorizontal, X } from 'lucide-react'
+import { Captions, CaptionsOff, Check, ChevronDown, ChevronLeft, ChevronRight, Gauge, Headphones, Languages, LayoutPanelTop, Maximize, Minimize, Moon, Pause, PictureInPicture, PictureInPicture2, Play, Plus, Repeat, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, SlidersHorizontal, X } from 'lucide-react'
 import { createPortal, lazy, Suspense } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 
@@ -25,7 +25,7 @@ import { formatClockSeconds } from '../downloads/trim'
 import { captionControlCopy, captionLabel } from '../frame/captions'
 import { bestStoryboard, storyboardFrame } from '../frame/storyboard'
 
-import { CONTROL_ICONS, MENU_ICONS, MENU_LABELS } from '../components/player-control-icons'
+import { CONTROL_ICONS, MENU_ICONS, MENU_LABELS, QUALITY_ICONS } from '../components/player-control-icons'
 import { MenuItem, Popup, useDismiss } from '../components/ui/popup'
 import { DEFAULT_SETTINGS, getSettings, subscribeSettings, updateSettings } from '../settings'
 import { getEffectivePlaybackRate, updateTabPlayback } from './tab-playback'
@@ -609,23 +609,6 @@ const style = css`
     opacity: 0.55;
   }
 
-  .resolution {
-    display: grid;
-    place-content: center;
-    min-width: 2.2rem;
-    min-height: 2rem;
-    padding: 0.1rem 0.25rem;
-    border: 0.15rem solid currentColor;
-    border-radius: 0.35rem;
-    font: 700 1.05rem/1.05 Roboto, Arial, sans-serif;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .resolution > span {
-    font-size: 0.85em;
-    font-weight: 500;
-  }
-
   /* A user can move the shortcut away from the edge. Keep its menu inside the player. */
   .bar .menu-anchor[data-control-id='quality'],
   .bar > .right:has(.bar-quality) {
@@ -1033,11 +1016,6 @@ const style = css`
       width: 3.6rem;
     }
 
-    .resolution {
-      font-size: 0.95rem;
-      padding-inline: 0.12rem;
-    }
-
     .bar .control.repeat-customize {
       width: 1.8rem;
       min-width: 1.8rem;
@@ -1196,11 +1174,6 @@ const style = css`
     .bar:not(.extended):has(.bar-quality) .right .control:not(.repeat-customize, .embed-brand) {
       width: 2.8rem;
       flex-basis: 2.8rem;
-    }
-
-    .resolution {
-      font-size: 0.86rem;
-      border-width: 1px;
     }
 
     /* Stack the two clocks instead of squeezing them between transport and quality. */
@@ -2278,6 +2251,7 @@ export const PlayerControls = (
   })
   const badgeHeight = resolveQualityBadgeHeight({ preference: quality, heights, playingHeight, playingWidth, qualityOptions })
   const qualityBadge = qualityBadgeLabel(badgeHeight)
+  const QualityIcon = QUALITY_ICONS[qualityBadge ?? 'pending']
   const videoLeft = Math.max(0, state.duration - state.currentTime)
   // youtube.com names a point of a live bar by how far behind the edge it is
   const barClock = (time: number) => liveBarClock(time, duration, isLive, clock)
@@ -2469,7 +2443,7 @@ export const PlayerControls = (
         return (
           <MenuItem
             key={id}
-            icon={Hd}
+            icon={QualityIcon}
             detail={resolvedQuality.detail}
             disabled={heights.length === 0}
             submenu
@@ -3149,12 +3123,7 @@ export const PlayerControls = (
               onClick={open ? closeMenu : show}
             >
               {id === 'quality'
-                ? (
-                  <span className='resolution' data-quality-badge={qualityBadge} aria-hidden='true'>
-                    {quality === 'auto' && qualityBadge ? <span>Auto</span> : undefined}
-                    {qualityBadge === 'HD' ? `${badgeHeight}p` : qualityBadge ?? (quality === 'auto' ? 'Auto' : '...')}
-                  </span>
-                )
+                ? <QualityIcon data-quality-badge={qualityBadge} />
                 : id === 'speed' ? detail : <Icon size={22} strokeWidth={2} aria-hidden='true' />}
             </button>
             {open ? renderSettingsPopup(popupAlign) : undefined}

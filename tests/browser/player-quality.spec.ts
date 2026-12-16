@@ -12,8 +12,13 @@ test('direct Quality and Settings share Auto and manual resolution without steal
   const gear = player.getByRole('button', { name: 'Settings', exact: true })
   const menu = player.getByRole('menu', { name: 'Quality', exact: true })
   await expect(quality).toHaveAccessibleDescription('Auto (2160p)')
-  await expect(quality).toContainText('4K')
-  await expect(quality).toContainText('Auto')
+  const icon = quality.locator('svg')
+  await expect(icon).toHaveAttribute('data-quality-badge', '4K')
+  await expect(icon.locator('rect')).toHaveAttribute('rx', '2')
+  await expect(quality).toHaveText('')
+  const shape = icon.locator('path')
+  const fourK = await shape.getAttribute('d')
+  const size = await icon.boundingBox()
   await expect(gear.locator('.quality-badge')).toHaveCount(0)
   await quality.press('Enter')
   await expect(menu.getByRole('menuitem', { name: /^Auto/ })).toBeFocused()
@@ -23,7 +28,10 @@ test('direct Quality and Settings share Auto and manual resolution without steal
   await page.keyboard.press('Enter')
   await expect(menu).toHaveCount(0)
   await expect(quality).toBeFocused()
-  await expect(quality).toHaveText('720p')
+  await expect(quality.locator('svg')).toHaveAttribute('data-quality-badge', 'HD')
+  await expect(quality).toHaveAccessibleDescription('720p')
+  expect(await shape.getAttribute('d')).not.toEqual(fourK)
+  expect(await icon.boundingBox()).toEqual(size)
   await gear.click()
   const row = player.getByRole('menuitem', { name: /^Quality/ })
   await expect(row).toContainText('720p')
@@ -71,7 +79,7 @@ test.describe('direct quality on touch screens', () => {
     const sheet = page.getByRole('menu', { name: 'Quality', exact: true })
     await expect(sheet).toHaveAttribute('data-player-settings-sheet', 'true')
     await sheet.getByRole('menuitem', { name: '720p' }).tap()
-    await expect(quality).toHaveText('720p')
+    await expect(quality.locator('svg')).toHaveAttribute('data-quality-badge', 'HD')
     await quality.tap()
     await page.setViewportSize({ width: 1100, height: 800 })
     await expect(player.getByRole('menu', { name: 'Quality' })).toBeVisible()
@@ -105,7 +113,7 @@ test('shows actual playing quality and checks the matching option when saved pre
   const harness = page.locator('[data-quality-harness]')
   const settingsBtn = harness.getByRole('button', { name: 'Settings', exact: true })
   await expect(settingsBtn).toBeVisible({ timeout: 60_000 })
-  await expect(harness.getByRole('button', { name: 'Quality', exact: true })).toHaveText('1080p')
+  await expect(harness.getByRole('button', { name: 'Quality', exact: true })).toHaveAccessibleDescription('1080p')
 
   // Root Settings menu shows the actual active tier (1080p) rather than unavailable 2160p preference.
   await settingsBtn.click()
@@ -204,28 +212,28 @@ test('keeps the Settings badge for a saved layout without the direct Quality but
     (window as unknown as { __qualityHarness: { setQualitySetting: (val: 'auto' | number) => void } }).__qualityHarness.setQualitySetting(next)
   }, q)
 
-  // Dynamic ABR playingHeight updates (8K -> 2K -> HD -> 720p -> 480p) belong to Auto mode.
+  // In Auto the badge follows the active stream, even when several resolutions share a tier.
   await setQualitySetting('auto')
 
   await setHeight(4320)
-  await expect(badge).toHaveAttribute('data-quality-badge', '8K')
-  await expect(badge).toHaveText('8K')
+  await expect(badge).toHaveAttribute('data-quality-badge', '4K')
+  await expect(badge).toHaveText('4K')
 
   await setHeight(1440)
-  await expect(badge).toHaveAttribute('data-quality-badge', '2K')
-  await expect(badge).toHaveText('2K')
+  await expect(badge).toHaveAttribute('data-quality-badge', 'HD')
+  await expect(badge).toHaveText('HD')
 
   await setHeight(1080)
   await expect(badge).toHaveAttribute('data-quality-badge', 'HD')
   await expect(badge).toHaveText('HD')
 
   await setHeight(720)
-  await expect(badge).toHaveAttribute('data-quality-badge', '720p')
-  await expect(badge).toHaveText('720p')
+  await expect(badge).toHaveAttribute('data-quality-badge', 'HD')
+  await expect(badge).toHaveText('HD')
 
   await setHeight(480)
-  await expect(badge).toHaveAttribute('data-quality-badge', '480p')
-  await expect(badge).toHaveText('480p')
+  await expect(badge).toHaveAttribute('data-quality-badge', 'SD')
+  await expect(badge).toHaveText('SD')
   const [btnBox480, badgeBox480] = await Promise.all([settingsBtn.boundingBox(), badge.boundingBox()])
   expect(badgeBox480!.x + badgeBox480!.width).toBeLessThanOrEqual(btnBox480!.x + btnBox480!.width + 1)
 
@@ -288,8 +296,8 @@ test('immediately refreshes the direct quality badge on a manual gear selection 
   }
 
   await pickQuality('720p')
-  await expect(badge).toHaveAttribute('data-quality-badge', '720p')
-  await expect(badge).toHaveText('720p')
+  await expect(badge).toHaveAttribute('data-quality-badge', 'HD')
+  const hd = await badge.locator('path').getAttribute('d')
 
   // Shaka variantchanged also refreshes Auto's active resolution label immediately while decoded videoHeight lags.
   await page.evaluate(() => {
@@ -301,14 +309,15 @@ test('immediately refreshes the direct quality badge on a manual gear selection 
   await settingsBtn.click()
 
   await pickQuality('480p')
-  await expect(badge).toHaveAttribute('data-quality-badge', '480p')
-  await expect(badge).toHaveText('480p')
+  await expect(badge).toHaveAttribute('data-quality-badge', 'SD')
+  expect(await badge.locator('path').getAttribute('d')).not.toBe(hd)
+  await expect(badge).toHaveAttribute('aria-hidden', 'true')
 
   await pickQuality('2160p')
   await expect(badge).toHaveAttribute('data-quality-badge', '4K')
 
   await pickQuality('Auto')
-  await expect(badge).toHaveAttribute('data-quality-badge', '720p')
+  await expect(badge).toHaveAttribute('data-quality-badge', 'HD')
 })
 
 test('the Quality shortcut leaves a readable clock and usable controls at toolbar breakpoints', async ({ page }) => {

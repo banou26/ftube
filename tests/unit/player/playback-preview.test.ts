@@ -29,7 +29,7 @@ describe('resolvePreviewQuality', () => {
     expect(resolvePreviewQuality(360)).toEqual({
       valueLabel: '360p',
       detailLabel: '360p',
-      badge: '360p',
+      badge: 'SD',
       resolvedHeight: 360,
       rasterScale: 0.48,
     })

@@ -1,4 +1,5 @@
 import type { FunctionComponent } from 'preact'
+import type { QualityBadge } from '../player/quality'
 import { PLAYER_SETTINGS_MENU_ITEMS, type PlayerBarControlId, type PlayerSettingsMenuItemId } from '../player/control-layout'
 
 import {
@@ -16,7 +17,6 @@ import {
   Captions,
   Clock,
   Gauge,
-  Hd,
   Maximize,
   MoveHorizontal,
   PictureInPicture,
@@ -48,6 +48,25 @@ const seek = (Arrow: ControlIcon, seconds: number): ControlIcon => props =>
     stroke: 'none',
   }, seconds))
 
+const qualityIcon = (glyph: string): ControlIcon => ({ size = 24, ...props }) =>
+  h('svg', {
+    ...props, width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+    'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': true,
+  },
+  h('rect', { x: 2, y: 5, width: 20, height: 14, rx: 2 }),
+  h('path', { d: glyph, 'stroke-width': 1.8 }))
+
+const letterD = 'M14 9h1.4Q18 9 18 12t-2.6 3H14z'
+
+/** The frame and letter strokes stay fixed across tier changes, including before the first frame. */
+export const QUALITY_ICONS: Record<QualityBadge | 'pending', ControlIcon> = {
+  SD: qualityIcon('M10 9H7.5a1.5 1.5 0 0 0 0 3h1a1.5 1.5 0 0 1 0 3H6' + letterD),
+  HD: qualityIcon('M6 9v6m4-6v6m-4-3h4' + letterD),
+  '4K': qualityIcon('M8 9l-2.5 4h5M10 10v5M14 9v6m4-6-4 3.5m1.5-1.3L18.5 15'),
+  pending: qualityIcon('M8 12h.01M12 12h.01M16 12h.01'),
+}
+
+/** Shared symbols for the menu, toolbar and layout editor. */
 export const MENU_ICONS: Record<PlayerSettingsMenuItemId, ControlIcon> = {
   stableVolume: AudioLines,
   ambientMode: Tv,
@@ -62,7 +81,7 @@ export const MENU_ICONS: Record<PlayerSettingsMenuItemId, ControlIcon> = {
   audioChannel: Headphones,
   sleepTimer: Moon,
   playbackSpeed: Gauge,
-  quality: Hd,
+  quality: QUALITY_ICONS.HD,
 }
 
 const { playbackSpeed, ...sharedIcons } = MENU_ICONS

@@ -138,16 +138,10 @@ describe('resolveQualityDisplay', () => {
 })
 
 describe('qualityBadgeLabel', () => {
-  it('returns 8K for 4320p+, 4K for 2160p+, 2K for 1440p+, HD for 1080p+, exact resolution below 1080p, and undefined for invalid heights', () => {
-    expect(qualityBadgeLabel(4320)).toBe('8K')
-    expect(qualityBadgeLabel(2160)).toBe('4K')
-    expect(qualityBadgeLabel(1440)).toBe('2K')
-    expect(qualityBadgeLabel(1080)).toBe('HD')
-    expect(qualityBadgeLabel(720)).toBe('720p')
-    expect(qualityBadgeLabel(480)).toBe('480p')
-    expect(qualityBadgeLabel(360)).toBe('360p')
-    expect(qualityBadgeLabel(240)).toBe('240p')
-    expect(qualityBadgeLabel(144)).toBe('144p')
+  it('uses three tiers, including at the SD, HD and 4K boundaries', () => {
+    for (const height of [144, 240, 360, 480, 719]) expect(qualityBadgeLabel(height)).toBe('SD')
+    for (const height of [720, 1080, 1440, 2159]) expect(qualityBadgeLabel(height)).toBe('HD')
+    for (const height of [2160, 4320]) expect(qualityBadgeLabel(height)).toBe('4K')
     expect(qualityBadgeLabel(0)).toBeUndefined()
     expect(qualityBadgeLabel(undefined)).toBeUndefined()
     expect(qualityBadgeLabel(Number.NaN)).toBeUndefined()
@@ -157,11 +151,11 @@ describe('qualityBadgeLabel', () => {
     expect(normalizeQualityHeight(800, 1920)).toBe(1080)
     expect(qualityBadgeLabel(800, 1920)).toBe('HD')
     expect(qualityBadgeLabel(1600, 3840)).toBe('4K')
-    expect(qualityBadgeLabel(1080, 2560)).toBe('2K')
-    expect(qualityBadgeLabel(534, 1280)).toBe('720p')
-    expect(qualityBadgeLabel(1280, 720)).toBe('720p')
+    expect(qualityBadgeLabel(1080, 2560)).toBe('HD')
+    expect(qualityBadgeLabel(534, 1280)).toBe('HD')
+    expect(qualityBadgeLabel(1280, 720)).toBe('HD')
     expect(qualityBadgeLabel(1920, 1080)).toBe('HD')
-    expect(qualityBadgeLabel(720, 960)).toBe('720p')
+    expect(qualityBadgeLabel(720, 960)).toBe('HD')
   })
 })
 

@@ -6,7 +6,8 @@ import { heightFromQualityLabel, normalizeQualityHeight, qualityTierHeight } fro
 
 export { heightFromQualityLabel, normalizeQualityHeight, qualityTierHeight }
 
-export type QualityBadge = '8K' | '4K' | '2K' | 'HD' | `${number}p`
+/** The player icon groups resolutions. Menus retain the exact tier, frame rate and HDR. */
+export type QualityBadge = 'SD' | 'HD' | '4K'
 
 /** Video quality menu option derived from available formats for one resolution tier. */
 export type QualityOption = {
@@ -64,15 +65,11 @@ export const buildQualityOptions = (
     })
 }
 
-/** Returns the compact quality badge shown on the player Settings button for the active playing resolution. */
+/** Use the canonical video tier so portrait and ultrawide formats get the same icon. */
 export const qualityBadgeLabel = (height: number | undefined, width?: number): QualityBadge | undefined => {
   const normalized = normalizeQualityHeight(height, width)
   if (normalized === undefined) return undefined
-  if (normalized >= 4320) return '8K'
-  if (normalized >= 2160) return '4K'
-  if (normalized >= 1440) return '2K'
-  if (normalized >= 1080) return 'HD'
-  return `${normalized}p`
+  return normalized >= 2160 ? '4K' : normalized >= 720 ? 'HD' : 'SD'
 }
 
 export type ResolvedQuality = {
@@ -160,7 +157,7 @@ export const resolveQualityDisplay = ({
   }
 }
 
-/** Picks the normalized height that drives the Settings button quality badge: manual selection immediately, playing resolution in Auto. */
+/** Picks the normalized height for both quality indicators, manual selection immediately, playing resolution in Auto. */
 export const resolveQualityBadgeHeight = ({
   preference,
   heights,
