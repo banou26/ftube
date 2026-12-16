@@ -4,7 +4,7 @@ import type { Platform } from '../../../src/engine/platform'
 import type { FrameApi } from '../../../src/frame/protocol'
 
 import { AGENT_UNAVAILABLE } from '../../../src/engine/agent-host'
-import { AUTH_SOURCE_KEY, SIGNED_IN_KEY } from '../../../src/engine/signed-in'
+import { AUTH_SOURCE_KEY, AUTH_USER_KEY, CHANNEL_KEY, SIGNED_IN_KEY } from '../../../src/engine/signed-in'
 
 const frameModule = vi.hoisted(() => ({ created: 0, closed: 0 }))
 vi.mock('../../../src/frame/index', () => ({
@@ -57,7 +57,7 @@ describe('starting the in-process local engine', () => {
     const ch = new MessageChannel()
     open.push(ch.port1, ch.port2)
     return {
-      host: { openBridge: () => ch.port2, stop: () => {}, onInstalled: () => () => {}, signedIn },
+      host: { openBridge: () => ch.port2, stop: () => {}, onInstalled: () => () => {}, isInstalled: () => true, signedIn },
       answerCookie: (answer: (id: number) => { result?: string, error?: string } | undefined) => {
         ch.port1.addEventListener('message', (event) => {
           const request = event.data as { id?: number, method?: string }
@@ -89,6 +89,7 @@ describe('starting the in-process local engine', () => {
   })
 
   afterEach(() => {
+    vi.restoreAllMocks()
     vi.useRealTimers()
     vi.unstubAllGlobals()
     for (const port of open.splice(0)) port.close()
@@ -118,15 +119,46 @@ describe('starting the in-process local engine', () => {
     handle.close()
   })
 
-  it('signed in, a jar with no session clears yt-client:signed-in', async () => {
+  it('a preference alone does not prove sign-out or grant access', async () => {
     const stored = installHost({ [SIGNED_IN_KEY]: '1' })
     const { host, answerCookie } = fakeAgentHost(true)
     answerCookie(() => ({ result: 'PREF=f6=40000000' }))
     const { startLocalEngine } = await import('../../../__yt_engine__/local')
     const handle = await startLocalEngine({ platform: fakePlatform(), agentHost: host, direct: true })
     expect(handle.signedIn).toBe(false)
-    expect(stored[SIGNED_IN_KEY]).toBeUndefined()
+    expect(stored[SIGNED_IN_KEY]).toBe('1')
     handle.close()
+  })
+
+  it.each(['', 'PREF=synthetic', 'SAPISID=; PREF=synthetic'])('recovers an already installed cloud page after a late restore from "%s"', async initial => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const stored = installHost({ [SIGNED_IN_KEY]: '1', [CHANNEL_KEY]: '7878', [AUTH_USER_KEY]: '2' })
+    const reload = vi.fn()
+    vi.stubGlobal('location', { reload })
+    let snapshot = initial
+    const agent = await import('../../../src/frame/agent')
+    const read = vi.spyOn(agent, 'pageCookie').mockImplementation(async () => snapshot)
+    const { startLocalEngine } = await import('../../../__yt_engine__/local')
+    const { realm } = await import('../../../src/frame/realm')
+    const pending = startLocalEngine({ platform: fakePlatform(), agentHost: fakeAgentHost(true).host, direct: false })
+    await vi.advanceTimersByTimeAsync(1_500)
+    const handle = await pending
+    try {
+      expect(handle.signedIn).toBe(false)
+      expect(realm.cookie).toBeUndefined()
+      expect(stored).toEqual({ [SIGNED_IN_KEY]: '1', [CHANNEL_KEY]: '7878', [AUTH_USER_KEY]: '2' })
+      // The persistent store's final recovery can update the same document around 12 seconds after attachment.
+      await vi.advanceTimersByTimeAsync(10_600)
+      expect(reload).not.toHaveBeenCalled()
+      snapshot = 'SAPISID=synthetic'
+      await vi.advanceTimersByTimeAsync(1_500)
+      expect(reload).toHaveBeenCalledTimes(1)
+      expect(read.mock.calls.length).toBeLessThanOrEqual(6)
+      expect(realm.cookie).toBeUndefined()
+      expect(stored[SIGNED_IN_KEY]).toBe('1')
+    } finally {
+      handle.close()
+    }
   })
 
   it('signed in, a page that is unavailable boots signed out and keeps yt-client:signed-in', async () => {
@@ -230,6 +262,7 @@ describe('starting the in-process local engine', () => {
       },
       stop: () => {},
       onInstalled: () => () => {},
+      isInstalled: () => true,
       signedIn: true,
     }
     const platform = fakePlatform()
@@ -328,7 +361,7 @@ describe('starting the in-process local engine', () => {
     handle.close()
   })
 
-  it('browser-session mode clears flags on missing LOGIN_INFO or PermissionDeniedError, and keeps flags on missing exposure or transient error', async () => {
+  it('browser-session mode keeps the saved choice on incomplete reads, and clears it on PermissionDeniedError', async () => {
     const missingLoginStore = installHost({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser' })
     const { host } = fakeAgentHost(false)
     const { startLocalEngine } = await import('../../../__yt_engine__/local')
@@ -351,8 +384,8 @@ describe('starting the in-process local engine', () => {
       direct: true,
     })
     expect(missingHandle.signedIn).toBe(false)
-    expect(missingLoginStore[SIGNED_IN_KEY]).toBeUndefined()
-    expect(missingLoginStore[AUTH_SOURCE_KEY]).toBeUndefined()
+    expect(missingLoginStore[SIGNED_IN_KEY]).toBe('1')
+    expect(missingLoginStore[AUTH_SOURCE_KEY]).toBe('browser')
     missingHandle.close()
 
     vi.resetModules()
@@ -404,6 +437,195 @@ describe('starting the in-process local engine', () => {
     expect(unexposedStore[SIGNED_IN_KEY]).toBe('1')
     expect(unexposedStore[AUTH_SOURCE_KEY]).toBe('browser')
     unexposedHandle.close()
+  })
+
+  it.each(['empty', 'partial', 'unavailable'] as const)('rechecks a browser snapshot (%s) after restart without asking for permission twice', async initial => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const stored = installHost({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser', [CHANNEL_KEY]: '42' })
+    const reload = vi.fn()
+    vi.stubGlobal('location', { reload })
+    let ready = false
+    const grant = vi.fn(async () => [{ allow: true }])
+    const cookie = vi.fn<Platform['browserSession']['cookie']>(async ({ name }) => {
+      if (!ready && initial === 'unavailable') throw new TypeError('unavailable')
+      if (name === 'LOGIN_INFO' && (ready || initial === 'partial')) return { name, value: 'synthetic' }
+      if (name === 'SAPISID' && ready) return { name, value: 'synthetic' }
+      return null
+    })
+    const platform = fakePlatform()
+    platform.browserSession = { ...platform.browserSession, isExposed: () => true, requestNetwork: grant, cookie }
+    const { startLocalEngine } = await import('../../../__yt_engine__/local')
+    const handle = await startLocalEngine({ platform, agentHost: fakeAgentHost(false).host, direct: false })
+    try {
+      expect(handle.signedIn).toBe(false)
+      expect(stored[AUTH_SOURCE_KEY]).toBe('browser')
+      expect(stored[CHANNEL_KEY]).toBe('42')
+      expect(reload).not.toHaveBeenCalled()
+      ready = true
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(reload).toHaveBeenCalledTimes(1)
+      expect(grant).toHaveBeenCalledTimes(1)
+      expect(cookie).toHaveBeenCalledTimes(6)
+      expect(stored[SIGNED_IN_KEY]).toBe('1')
+    } finally {
+      handle.close()
+    }
+  })
+
+  it.each(['empty', 'partial', 'failed', 'revoked'] as const)('distinguishes a cleared browser jar from an incomplete read (%s)', async outcome => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const saved = { [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser', [AUTH_USER_KEY]: '1', [CHANNEL_KEY]: '42' }
+    const stored = installHost({ ...saved })
+    const reload = vi.fn()
+    vi.stubGlobal('location', { reload })
+    const grant = vi.fn(async () => [{ allow: true }])
+    const denied = new Error('permission revoked')
+    let initial = true
+    const platform = fakePlatform()
+    platform.browserSession = {
+      ...platform.browserSession, isExposed: () => true, requestNetwork: grant,
+      isPermissionDenied: error => error === denied,
+      cookie: async ({ name }) => {
+        if (initial) return null
+        if (outcome === 'revoked') throw denied
+        if (outcome === 'failed') throw new TypeError('unavailable')
+        return outcome === 'partial' && name === 'LOGIN_INFO' ? { name, value: 'synthetic' } : null
+      },
+    }
+    const { startLocalEngine } = await import('../../../__yt_engine__/local')
+    const handle = await startLocalEngine({ platform, agentHost: fakeAgentHost(false).host, direct: false })
+    try {
+      initial = false
+      expect(handle.signedIn).toBe(false)
+      expect(stored).toEqual(saved)
+      await vi.advanceTimersByTimeAsync(12_500)
+      expect(stored).toEqual(outcome === 'revoked' ? {} : saved)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(stored).toEqual(outcome === 'revoked' || outcome === 'empty' ? {} : saved)
+      expect(grant).toHaveBeenCalledOnce()
+      expect(reload).not.toHaveBeenCalled()
+    } finally {
+      handle.close()
+    }
+  })
+
+  it('does not let the last empty read from before suspension sign out the returning tab', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const stored = installHost({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser' })
+    const page = new EventTarget()
+    vi.stubGlobal('window', page)
+    const reload = vi.fn()
+    vi.stubGlobal('location', { reload })
+    const late = Promise.withResolvers<void>()
+    let state: 'empty' | 'pending' | 'ready' = 'empty'
+    const platform = fakePlatform()
+    platform.browserSession = {
+      ...platform.browserSession, isExposed: () => true, requestNetwork: async () => [{ allow: true }],
+      cookie: async ({ name }) => {
+        if (state === 'ready') return { name, value: 'synthetic' }
+        if (state === 'pending') await late.promise
+        return null
+      },
+    }
+    const { startLocalEngine } = await import('../../../__yt_engine__/local')
+    const handle = await startLocalEngine({ platform, agentHost: fakeAgentHost(false).host, direct: false })
+    try {
+      await vi.advanceTimersByTimeAsync(12_900)
+      state = 'pending'
+      await vi.advanceTimersByTimeAsync(100)
+      page.dispatchEvent(new Event('pageshow'))
+      state = 'ready'
+      late.resolve()
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(stored[SIGNED_IN_KEY]).toBe('1')
+      expect(reload).toHaveBeenCalledOnce()
+    } finally {
+      handle.close()
+    }
+  })
+
+  it.each(['source', 'channel', 'account', 'close', 'replacement', 'sign-out'] as const)('discards an outstanding browser recovery after %s', async change => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const stored = installHost({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser', [AUTH_USER_KEY]: '1', [CHANNEL_KEY]: '42' })
+    const reload = vi.fn()
+    vi.stubGlobal('location', { reload })
+    const platform = fakePlatform()
+    const wait = Promise.withResolvers<void>()
+    const denied = new Error('late denial')
+    let initial = true
+    const cookie = vi.fn<Platform['browserSession']['cookie']>(async ({ name }) => {
+      if (initial) return null
+      await wait.promise
+      if (change === 'source' || change === 'channel') throw denied
+      return { name, value: 'synthetic' }
+    })
+    platform.browserSession = {
+      ...platform.browserSession, isExposed: () => true, requestNetwork: async () => [{ allow: true }],
+      cookie, isPermissionDenied: error => error === denied,
+    }
+    const { startLocalEngine } = await import('../../../__yt_engine__/local')
+    const start = () => startLocalEngine({ platform, agentHost: fakeAgentHost(false).host, direct: false })
+    const handle = await start()
+    let next: typeof handle | undefined
+    try {
+      initial = false
+      await vi.advanceTimersByTimeAsync(501)
+      expect(cookie).toHaveBeenCalledTimes(6)
+      if (change === 'source') delete stored[AUTH_SOURCE_KEY]
+      if (change === 'channel') stored[CHANNEL_KEY] = '43'
+      if (change === 'account') stored[AUTH_USER_KEY] = '2'
+      if (change === 'close') handle.close()
+      if (change === 'replacement') {
+        initial = true
+        next = await start()
+      }
+      if (change === 'sign-out') delete stored[SIGNED_IN_KEY]
+      const expected = { ...stored }
+      wait.resolve()
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(stored).toEqual(expected)
+      expect(reload).not.toHaveBeenCalled()
+    } finally {
+      wait.resolve()
+      handle.close()
+      next?.close()
+    }
+  })
+
+  it('rechecks a late, initially empty extension on wake with its existing grant', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    installHost({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser' })
+    const page = new EventTarget()
+    vi.stubGlobal('window', page)
+    const reload = vi.fn()
+    vi.stubGlobal('location', { reload })
+    let exposed = false
+    let ready = false
+    const grant = vi.fn(async () => [{ allow: true }])
+    const late = Promise.withResolvers<boolean>()
+    const platform = fakePlatform()
+    platform.browserSession = {
+      ...platform.browserSession, isExposed: () => exposed, requestNetwork: grant,
+      waitForExposure: async ms => ms === 1_500 ? false : late.promise,
+      cookie: async ({ name }) => ready ? { name, value: 'synthetic' } : null,
+    }
+    const { startLocalEngine } = await import('../../../__yt_engine__/local')
+    const handle = await startLocalEngine({ platform, agentHost: fakeAgentHost(false).host, direct: false })
+    try {
+      expect(grant).not.toHaveBeenCalled()
+      exposed = true
+      late.resolve(true)
+      await vi.advanceTimersByTimeAsync(600)
+      expect(grant).toHaveBeenCalledOnce()
+      expect(reload).not.toHaveBeenCalled()
+      ready = true
+      page.dispatchEvent(new Event('pageshow'))
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(grant).toHaveBeenCalledOnce()
+      expect(reload).toHaveBeenCalledOnce()
+    } finally {
+      handle.close()
+    }
   })
 
   it('re-verifies the extension network grant before reading cookies, retries BackgroundStoppedError, and clears auth on deny', async () => {

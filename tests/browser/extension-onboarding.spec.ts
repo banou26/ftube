@@ -8,6 +8,7 @@ import { accountsListAnswer, BRAND_PAGE_ID, multiAccountsListAnswer, OTHER_PAGE_
 import { extensionBuild } from './extension-build'
 import { answerExtensionPrompt, isExtensionPrompt } from './extension-consent'
 import { extensionChromiumOptions } from './extension-launch'
+import { swJsDataPayload, VISITOR_DATA } from './fixtures/youtube-session'
 import { selfSigned } from './self-signed'
 import { dismissFknNotice, expect, test } from './test'
 
@@ -15,7 +16,6 @@ const AUTH_SOURCE_KEY = 'yt-client:auth-source'
 const AUTH_USER_KEY = 'yt-client:authuser'
 const CHANNEL_KEY = 'yt-client:channel'
 const SIGNED_IN_KEY = 'yt-client:signed-in'
-const VISITOR_DATA = 'Cgt0ZXN0LXZpc2l0b3I%3D'
 
 type SeenRequest = {
   path: string
@@ -28,25 +28,6 @@ type SeenRequest = {
 
 const headerValue = (raw: string | string[] | undefined): string | undefined =>
   Array.isArray(raw) ? raw[0] : raw
-
-const swJsDataPayload = () => {
-  const deviceInfo = Array<unknown>(108).fill(null)
-  deviceInfo[0] = 'en'
-  deviceInfo[1] = 'US'
-  deviceInfo[3] = '127.0.0.1'
-  deviceInfo[11] = 'Google'
-  deviceInfo[12] = ''
-  deviceInfo[13] = VISITOR_DATA
-  deviceInfo[16] = '2.20260401.00.00'
-  deviceInfo[17] = 'Macintosh'
-  deviceInfo[18] = '10_15_7'
-  deviceInfo[79] = 'UTC'
-  deviceInfo[86] = 'Chrome'
-  deviceInfo[87] = '136.0.0.0'
-  deviceInfo[103] = 'exp'
-  deviceInfo[107] = 'rollout'
-  return `)]}'\n${JSON.stringify([[null, null, [[deviceInfo], 'AIzaSyTestApiKey']]])}`
-}
 
 const createYoutubeStandIn = async () => {
   const tls = selfSigned('www.youtube.com')
@@ -307,6 +288,29 @@ test.describe('extension onboarding and browser-session sign-in', () => {
         ).toBe(true)
       })
 
+      await test.step('a slow browser restore keeps the account and brand with no second permission sheet', async () => {
+        const sheetsBefore = events.promptSheets
+        const selected = { signedIn: '1', authSource: 'browser', authUser: '1', channel: OTHER_PAGE_ID }
+        await setYoutubeCookies(context!, undefined)
+        await page.goto(`${baseURL}/privacy`, { waitUntil: 'domcontentloaded' })
+        await waitForEngine(page)
+        await expect(page.locator('html')).toHaveAttribute('data-yt-signed-in', 'false')
+        await expect(page.locator('header button.sign-in')).toBeVisible()
+        expect(await readAuthStorage(page)).toEqual(selected)
+        const navs = events.mainNavs
+        const seenBefore = youtube.seen.length
+        await setYoutubeCookies(context!, 'a')
+        await expect.poll(() => events.mainNavs, { timeout: 20_000 }).toBe(navs + 1)
+        await waitForEngine(page)
+        await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible({ timeout: 30_000 })
+        expect(await readAuthStorage(page)).toEqual(selected)
+        expect(youtube.seen.slice(seenBefore).some(call =>
+          call.hashed && call.hasLogin && call.authUser === '1' && call.pageId === OTHER_PAGE_ID,
+        )).toBe(true)
+        expect(events.promptSheets).toBe(sheetsBefore)
+        expect(events.mainNavs).toBe(navs + 1)
+      })
+
       await test.step('5. clearing browser YouTube cookies cleanly signs out on reload with zero sheets', async () => {
         const sheetsBefore = events.promptSheets
         await setYoutubeCookies(context!, undefined)
@@ -314,7 +318,9 @@ test.describe('extension onboarding and browser-session sign-in', () => {
         await waitForEngine(page)
         await expect(page.locator('html')).toHaveAttribute('data-yt-signed-in', 'false')
         await expect(page.locator('header button.sign-in')).toBeVisible()
-        expect(await readAuthStorage(page)).toEqual({ signedIn: null, authSource: null, authUser: null, channel: null })
+        await expect.poll(() => readAuthStorage(page), { timeout: 20_000 }).toEqual({
+          signedIn: null, authSource: null, authUser: null, channel: null,
+        })
         expect(events.promptSheets).toBe(sheetsBefore)
       })
 

@@ -1,0 +1,73 @@
+import type { AgentRequest } from '../../../src/engine/agent-protocol'
+
+import { multiAccountsListAnswer, twoGoogleAccounts } from '../../unit/fixtures/accounts-list'
+
+export const VISITOR_DATA = 'Cgt0ZXN0LXZpc2l0b3I%3D'
+
+export const swJsDataPayload = () => {
+  const deviceInfo = Array<unknown>(108).fill(null)
+  deviceInfo[0] = 'en'
+  deviceInfo[1] = 'US'
+  deviceInfo[3] = '127.0.0.1'
+  deviceInfo[11] = 'Google'
+  deviceInfo[12] = ''
+  deviceInfo[13] = VISITOR_DATA
+  deviceInfo[16] = '2.20260401.00.00'
+  deviceInfo[17] = 'Macintosh'
+  deviceInfo[18] = '10_15_7'
+  deviceInfo[79] = 'UTC'
+  deviceInfo[86] = 'Chrome'
+  deviceInfo[87] = '136.0.0.0'
+  deviceInfo[103] = 'exp'
+  deviceInfo[107] = 'rollout'
+  return `)]}'\n${JSON.stringify([[null, null, [[deviceInfo], 'AIzaSyTestApiKey']]])}`
+}
+
+const reply = (url: string, state: string | null) => {
+  const { pathname } = new URL(url)
+  const accounts = pathname === '/youtubei/v1/account/accounts_list'
+  const status = accounts && state === '401' ? 401 : 200
+  const text = pathname === '/sw.js_data'
+    ? swJsDataPayload()
+    : accounts
+      ? JSON.stringify(multiAccountsListAnswer(twoGoogleAccounts('second-brand'), { loggedOut: state === 'logged-out' }))
+      : JSON.stringify({ responseContext: { visitorData: VISITOR_DATA }, globalConfig: {} })
+  return { status, statusText: 'OK', headers: [['content-type', 'application/json']], body: new TextEncoder().encode(text).buffer }
+}
+
+/** Stand in for the attached page only. The app still boots its real agent host, engine, account query and UI. */
+export const waitForBroker = async () => ({
+  attachFrame: async ({ cookies }: { cookies: string }) => {
+    const data = document.documentElement.dataset
+    data.jar = cookies
+    data.attachments = String(Number(data.attachments ?? 0) + 1)
+    return {
+      addScriptTag: async () => {},
+      on: () => {},
+      postMessage: async (_message: unknown, { transfer: [port] }: { transfer: [MessagePort] }) => {
+        port.onmessage = ({ data: request }: MessageEvent<AgentRequest | { type: 'ping' }>) => {
+          if ('type' in request) {
+            if (request.type === 'ping') port.postMessage({ type: 'pong' })
+            return
+          }
+          const state = sessionStorage.getItem('test-jar')
+          const { id, method } = request
+          if (method === 'cookie') {
+            data.jarReads = String(Number(data.jarReads ?? 0) + 1)
+            const result = cookies !== 'persistent' || state === 'empty'
+              ? ''
+              : state === 'partial' ? 'PREF=test' : 'SAPISID=fixture-session-only'
+            port.postMessage({ id, result })
+          } else if (request.method === 'fetch') {
+            const [url, { headers }] = request.args
+            if (url.includes('/account/accounts_list')) {
+              data.accountSelection = [headers?.['x-goog-authuser'], headers?.['x-goog-pageid']].join('/')
+            }
+            port.postMessage({ id, result: reply(url, state) })
+          } else port.postMessage({ id, error: 'Unsupported fixture operation' })
+        }
+        port.postMessage({ type: 'ready' })
+      },
+    }
+  },
+})

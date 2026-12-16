@@ -1,5 +1,6 @@
 import type { startAgentHost } from '../src/engine/agent-host'
 import type { Platform } from '../src/engine/platform'
+import type { SessionRead } from '../src/engine/session-recovery'
 import type { EgressApi } from '../src/engine/protocol'
 import type { Lane } from '../src/frame/lanes'
 import type { FrameApi } from '../src/frame/protocol'
@@ -7,6 +8,7 @@ import type { FrameApi } from '../src/frame/protocol'
 import { expose } from 'osra'
 
 import { EGRESS_KEY } from '../src/engine/protocol'
+import { applyLateSession, watchSessionRecovery } from '../src/engine/session-recovery'
 import { BROWSER_SIGN_IN_REASON, clearSignedIn, readAuthSource, readAuthUser, readChannel, readSignedIn } from '../src/engine/signed-in'
 import { connectAgent, pageCookie, pageFetch, reportEngine } from '../src/frame/agent'
 import { resetPoTokenSession } from '../src/frame/botguard'
@@ -22,21 +24,22 @@ const YOUTUBE_HOST = 'www.youtube.com'
 const YOUTUBE_ORIGIN = 'https://www.youtube.com'
 const ENGINE_STALE_ERROR = 'yt-client: engine start superseded'
 
-type BrowserSessionRead = { cookie?: string, signedOut: boolean, exposureMissed?: boolean }
+type BrowserSessionRead = SessionRead & { exposureMissed?: boolean, recheck?: () => Promise<SessionRead> }
 
 const readBrowserSession = async (
   browserSession: Platform['browserSession'],
+  current: () => boolean,
 ): Promise<BrowserSessionRead> => {
   if (typeof browserSession?.isExposed !== 'function' || typeof browserSession?.cookie !== 'function') {
-    return { signedOut: false }
+    return {}
   }
-  if (browserSession.isOutdated?.()) return { signedOut: false }
+  if (browserSession.isOutdated?.()) return {}
   const usable = () => (browserSession.isUsable ? browserSession.isUsable() : browserSession.isExposed())
   if (!usable()) {
     const exposed = typeof browserSession.waitForExposure === 'function'
       ? await browserSession.waitForExposure(BROWSER_EXPOSURE_WAIT_MS)
       : false
-    if (!exposed) return { signedOut: false, exposureMissed: !browserSession.isOutdated?.() }
+    if (!exposed) return { exposureMissed: !browserSession.isOutdated?.() }
   }
   const retryOnBgStop = async <T>(run: () => Promise<T>): Promise<T> => {
     try {
@@ -46,21 +49,30 @@ const readBrowserSession = async (
       throw error
     }
   }
+  if (!current()) return {}
   try {
-    if (typeof browserSession.requestNetwork === 'function') {
-      const [grant] = await retryOnBgStop(() => browserSession.requestNetwork([YOUTUBE_HOST], BROWSER_SIGN_IN_REASON))
-      if (!grant?.allow) return { signedOut: true }
-    }
-    const [login, sapisid, secure] = await retryOnBgStop(() => Promise.all(
-      ['LOGIN_INFO', 'SAPISID', '__Secure-3PAPISID'].map((name) => browserSession.cookie({ url: YOUTUBE_ORIGIN, name })),
-    ))
-    const value = sapisid?.value || secure?.value
-    return login?.value && value ? { cookie: `SAPISID=${value}`, signedOut: false } : { signedOut: true }
+    const [grant] = await retryOnBgStop(() => browserSession.requestNetwork([YOUTUBE_HOST], BROWSER_SIGN_IN_REASON))
+    if (!grant?.allow) return { denied: grant?.allow === false }
   } catch (error) {
-    if (browserSession.isPermissionDenied?.(error)) return { signedOut: true }
-    console.warn('[yt-client] could not read browser YouTube session:', error instanceof Error ? error.message : String(error))
-    return { signedOut: false }
+    return { denied: browserSession.isPermissionDenied?.(error) }
   }
+
+  // Retries only read the browser cookies under the original grant.
+  const recheck = async (): Promise<SessionRead> => {
+    if (!current() || !usable() || browserSession.isOutdated?.()) return {}
+    try {
+      const [login, sapisid, secure] = await retryOnBgStop(() => Promise.all(
+        ['LOGIN_INFO', 'SAPISID', '__Secure-3PAPISID'].map(name => browserSession.cookie({ url: YOUTUBE_ORIGIN, name })),
+      ))
+      const value = sapisid?.value || secure?.value
+      if (login?.value && value) return { cookie: `SAPISID=${value}` }
+      return { emptyBrowserJar: login === null && sapisid === null && secure === null }
+    } catch (error) {
+      return { denied: browserSession.isPermissionDenied?.(error) }
+    }
+  }
+  const result = await recheck()
+  return result.cookie || result.denied ? result : { recheck }
 }
 
 let frameLoaded = false
@@ -84,7 +96,7 @@ export const startLocalEngine = async ({
   isCurrent = () => true,
 }: {
   platform: Platform
-  agentHost: Pick<ReturnType<typeof startAgentHost>, 'openBridge' | 'signedIn' | 'onInstalled'>
+  agentHost: Pick<ReturnType<typeof startAgentHost>, 'openBridge' | 'signedIn' | 'onInstalled' | 'isInstalled'>
   direct: boolean
   isCurrent?: () => boolean
 }): Promise<LocalEngineHandle> => {
@@ -135,15 +147,20 @@ export const startLocalEngine = async ({
 
   stage('session')
   const useBrowserSession = !agentHost.signedIn && readSignedIn() && readAuthSource() === 'browser'
+  const source = useBrowserSession ? 'browser' : 'cloud'
+  const authUser = readAuthUser()
+  const channel = readChannel()
+  const current = () => isActive() && readSignedIn() && readAuthSource() === source
+    && readAuthUser() === authUser && readChannel() === channel
   let browserReadTimedOut = false
   let lateBrowserRead: Promise<BrowserSessionRead> | undefined
   let session: BrowserSessionRead
   if (useBrowserSession) {
-    const browserRead = readBrowserSession(platform.browserSession)
+    const browserRead = readBrowserSession(platform.browserSession, current)
     lateBrowserRead = browserRead
     let readTimer: ReturnType<typeof setTimeout> | undefined
     const timeoutResult = new Promise<BrowserSessionRead & { timedOut: true }>((resolve) => {
-      readTimer = setTimeout(() => resolve({ signedOut: false, timedOut: true }), SESSION_READ_MS)
+      readTimer = setTimeout(() => resolve({ timedOut: true }), SESSION_READ_MS)
     })
     const outcome = await Promise.race([
       browserRead.then((result) => ({ ...result, timedOut: false as const })),
@@ -154,11 +171,12 @@ export const startLocalEngine = async ({
     session = outcome
   } else {
     session = agentHost.signedIn
-      ? await readSession(() => pageCookie(SESSION_READ_MS), { isActive, timeoutMs: SESSION_READ_MS })
-      : { signedOut: false }
+      ? { cookie: await readSession(() => pageCookie(SESSION_READ_MS), { isActive: current, timeoutMs: SESSION_READ_MS }) }
+      : {}
   }
   abortIfStale()
-  if (session.signedOut) clearSignedIn()
+  if (!current()) session = {}
+  if (session.denied) clearSignedIn()
   realm.cookie = session.cookie
   realm.signedOut = false
   const nextSignedIn = realm.cookie !== undefined
@@ -167,40 +185,35 @@ export const startLocalEngine = async ({
     abortIfStale()
   }
   lastSignedIn = nextSignedIn
-  // fkn.app's card can hold the FKN page past the read: once it is answered the page installs, and a reload reads the session
-  const stopLate = agentHost.signedIn && !nextSignedIn && readSignedIn()
-    ? agentHost.onInstalled(() => {
-      stopLate?.()
-      void pageCookie().then((cookie) => { if (isActive() && SESSION_COOKIE.test(cookie)) location.reload() }, () => {})
-    })
-    : undefined
-
-  if (browserReadTimedOut && lateBrowserRead) {
-    void lateBrowserRead.then((late) => {
-      if (!isActive() || !readSignedIn() || readAuthSource() !== 'browser') return
-      if (late.cookie) location.reload()
-      else if (late.signedOut) clearSignedIn()
-    }, () => {})
-  }
-
+  let stopLate: (() => void) | undefined
   let lateExposureAbort: AbortController | undefined
-  if (
-    useBrowserSession
-    && !browserReadTimedOut
-    && !nextSignedIn
-    && readSignedIn()
-    && readAuthSource() === 'browser'
-    && session.exposureMissed
-    && typeof platform.browserSession.waitForExposure === 'function'
-  ) {
-    lateExposureAbort = new AbortController()
-    void platform.browserSession.waitForExposure(LATE_BROWSER_EXPOSURE_WAIT_MS, lateExposureAbort.signal).then(async (exposed) => {
-      if (!exposed || !isActive() || !readSignedIn() || readAuthSource() !== 'browser') return
-      const late = await readBrowserSession(platform.browserSession)
-      if (!isActive() || !readSignedIn() || readAuthSource() !== 'browser') return
-      if (late.cookie) location.reload()
-      else if (late.signedOut) clearSignedIn()
-    }, () => {})
+  const resumeBrowser = (result: BrowserSessionRead) => {
+    if (!current()) return
+    if (result.recheck) stopLate = watchSessionRecovery({ current, read: result.recheck })
+    else applyLateSession(result)
+  }
+  if (!nextSignedIn && current()) {
+    if (agentHost.signedIn) {
+      stopLate = watchSessionRecovery({
+        current,
+        onInstalled: agentHost.onInstalled,
+        read: async () => {
+          if (!agentHost.isInstalled()) return {}
+          const cookie = await pageCookie()
+          return SESSION_COOKIE.test(cookie) ? { cookie } : {}
+        },
+      })
+    } else if (browserReadTimedOut && lateBrowserRead) {
+      void lateBrowserRead.then(resumeBrowser, () => {})
+    } else if (useBrowserSession && session.exposureMissed && typeof platform.browserSession.waitForExposure === 'function') {
+      lateExposureAbort = new AbortController()
+      void platform.browserSession.waitForExposure(LATE_BROWSER_EXPOSURE_WAIT_MS, lateExposureAbort.signal).then(async exposed => {
+        if (!exposed || !current()) return
+        resumeBrowser(await readBrowserSession(platform.browserSession, current))
+      }, () => {})
+    } else if (session.recheck) {
+      resumeBrowser(session)
+    }
   }
 
   const onSessionSignedOut = () => {

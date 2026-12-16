@@ -14,10 +14,7 @@ describe('readSession', () => {
 
     const result = await readSession(cookie, { retries: 2, wait: noWait })
     expect(cookie).toHaveBeenCalledTimes(3)
-    expect(result).toEqual({
-      cookie: 'PREF=tz=UTC; SAPISID=abc123; SID=sid123',
-      signedOut: false,
-    })
+    expect(result).toBe('PREF=tz=UTC; SAPISID=abc123; SID=sid123')
   })
 
   it('retries an initial empty cookie read and recovers when cookies finish restoring', async () => {
@@ -27,24 +24,21 @@ describe('readSession', () => {
 
     const result = await readSession(cookie, { retries: 2, wait: noWait })
     expect(cookie).toHaveBeenCalledTimes(2)
-    expect(result).toEqual({
-      cookie: 'SAPISID=restored',
-      signedOut: false,
-    })
+    expect(result).toBe('SAPISID=restored')
   })
 
-  it('marks signedOut true when a non-empty YouTube cookie jar explicitly lacks SAPISID', async () => {
-    const cookie = vi.fn(async () => 'VISITOR_INFO1_LIVE=xyz; PREF=tz=UTC')
+  it.each(['VISITOR_INFO1_LIVE=xyz; PREF=tz=UTC', 'SAPISID=', 'SAPISID=; PREF=xyz', 'SAPISID=   '])('withholds access for an incomplete read of %s', async value => {
+    const cookie = vi.fn(async () => value)
     const result = await readSession(cookie, { retries: 1, wait: noWait })
     expect(cookie).toHaveBeenCalledTimes(2)
-    expect(result).toEqual({ signedOut: true })
+    expect(result).toBeUndefined()
   })
 
-  it('keeps signedOut false when all retries still return a completely empty string so persisted auth is not wiped', async () => {
+  it('withholds access when all attempts return an empty string', async () => {
     const cookie = vi.fn(async () => '')
     const result = await readSession(cookie, { retries: 2, wait: noWait })
     expect(cookie).toHaveBeenCalledTimes(3)
-    expect(result).toEqual({ signedOut: false })
+    expect(result).toBeUndefined()
   })
 
   it('stops retrying when isActive returns false mid-attempt', async () => {
@@ -55,7 +49,7 @@ describe('readSession', () => {
     })
     const result = await readSession(cookie, { retries: 2, wait: noWait, isActive: () => active })
     expect(cookie).toHaveBeenCalledTimes(1)
-    expect(result).toEqual({ signedOut: false })
+    expect(result).toBeUndefined()
   })
 
   it('stops retrying once timeoutMs elapses while waiting on a hung cookie read', async () => {
@@ -68,7 +62,25 @@ describe('readSession', () => {
       await vi.advanceTimersByTimeAsync(30_000)
       const result = await pending
       expect(cookie).toHaveBeenCalledTimes(1)
-      expect(result).toEqual({ signedOut: false })
+      expect(result).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('bounds the whole startup read when a retry outlives the remaining budget', async () => {
+    vi.useFakeTimers()
+    try {
+      const late = Promise.withResolvers<string>()
+      const cookie = vi.fn(async () => '').mockImplementationOnce(async () => '').mockImplementationOnce(() => late.promise)
+      const settled = vi.fn()
+      const pending = readSession(cookie, { timeoutMs: 1_000 }).then(settled)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(cookie).toHaveBeenCalledTimes(2)
+      expect(settled).toHaveBeenCalledExactlyOnceWith(undefined)
+      late.resolve('SAPISID=late')
+      await pending
+      expect(settled).toHaveBeenCalledOnce()
     } finally {
       vi.useRealTimers()
     }

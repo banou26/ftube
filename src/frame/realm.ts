@@ -12,8 +12,8 @@ export const realm: { fetch: typeof fetch, anonymousFetch: typeof fetch, cookie?
   signedOut: false,
 }
 
-/** Matches a `document.cookie` that holds a YouTube session. */
-export const SESSION_COOKIE = /(?:^|;\s*)SAPISID=/
+/** A blank or deleted cookie cannot authenticate a request. */
+export const SESSION_COOKIE = /(?:^|;\s*)SAPISID=[^;\s]+/
 const DEFAULT_SESSION_RETRIES = 2
 const DEFAULT_RETRY_DELAY_MS = 500
 
@@ -27,14 +27,13 @@ export type SessionReadOptions = {
 }
 
 /**
- * Reads the FKN page's `document.cookie` with short retries across transient bridge/restore races: signed in with
- * `SAPISID`, signed out only when a non-empty YouTube cookie string explicitly lacks `SAPISID`. A failed read or a
- * completely empty string leaves `signedOut` false so persistent auth survives transient IndexedDB or attach failures.
+ * Read the current session if available. A jar can already have preferences while its
+ * persistent contents are still being restored. Only the account check can confirm sign-out.
  */
 export const readSession = async (
   cookie: () => Promise<string>,
   options?: SessionReadOptions,
-): Promise<{ cookie?: string, signedOut: boolean }> => {
+): Promise<string | undefined> => {
   const retries = options?.retries ?? DEFAULT_SESSION_RETRIES
   const retryDelayMs = options?.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS
   const timeoutMs = options?.timeoutMs
@@ -42,30 +41,31 @@ export const readSession = async (
   const isActive = options?.isActive ?? (() => true)
 
   let expired = false
-  const deadline = timeoutMs === undefined ? undefined : setTimeout(() => { expired = true }, timeoutMs)
-  let lastValue: string | undefined
-  let lastThrew = false
-  try {
+  const read = async () => {
     for (let attempt = 0; attempt <= retries; attempt++) {
-      if (expired || !isActive()) return { signedOut: false }
+      if (expired || !isActive()) return
       try {
-        lastValue = await cookie()
-        lastThrew = false
+        const value = await cookie()
+        if (!expired && isActive() && SESSION_COOKIE.test(value)) return value
       } catch {
-        lastThrew = true
-        lastValue = undefined
+        // An interrupted bridge read is inconclusive.
       }
-      if (lastValue !== undefined && SESSION_COOKIE.test(lastValue)) {
-        return { cookie: lastValue, signedOut: false }
-      }
-      if (expired || !isActive()) return { signedOut: false }
+      if (expired || !isActive()) return
       if (attempt < retries) await wait(retryDelayMs * (attempt + 1))
     }
+  }
+  if (timeoutMs === undefined) return read()
+  // Each bridge call has its own timeout. A retry must not extend the whole startup budget.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<undefined>(resolve => {
+    timer = setTimeout(() => {
+      expired = true
+      resolve(undefined)
+    }, timeoutMs)
+  })
+  try {
+    return await Promise.race([read(), deadline])
   } finally {
-    clearTimeout(deadline)
+    clearTimeout(timer)
   }
-  if (expired || !isActive() || lastThrew || lastValue === undefined || lastValue.trim() === '') {
-    return { signedOut: false }
-  }
-  return { signedOut: true }
 }

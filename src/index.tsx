@@ -16,6 +16,7 @@ import { warmAgentHost } from './engine/agent-host'
 import { readLastPlayer } from './engine/last-player'
 import { armEarlyPlayerPrefetch, armEarlyWatchPrefetch, hasActiveVideoPlayback, setShellUpdateTakenHandler } from './engine/platform'
 import { cleanUpScramjet } from './engine/scramjet-cleanup'
+import { canReloadForSession, setSessionRecoveryHandler } from './engine/session-recovery'
 import { readSignedIn } from './engine/signed-in'
 import { stepEnabled } from './engine/step-flag'
 import { parseStartSeconds, safeDecode } from './components/format'
@@ -282,14 +283,26 @@ if (bootMountedPackage) {
   document.body.style.background = 'transparent'
   activateMountedEmbedStandby()
 }
+const busyForReload = () => hasActiveVideoPlayback()
+  || Boolean(getPlayerSession().videoId)
+  || getDownloads().some(isDownloadActive)
+
+setSessionRecoveryHandler(() => {
+  if (bootEmbedSurface) return
+  const editing = document.activeElement?.matches('input, textarea, [contenteditable="true"]')
+    || document.querySelector('dialog[open], [role="dialog"]')
+  if (!editing && !busyForReload() && canReloadForSession()) {
+    void reloadPage()
+    return
+  }
+  showToast('YouTube session available.', { label: 'Reload', onAction: reloadPage }, { durationMs: Number.POSITIVE_INFINITY })
+})
+
 let shellUpdatePending = false
 setShellUpdateTakenHandler(() => {
   if (bootMountedPackage) return
-  const busy = hasActiveVideoPlayback()
-    || Boolean(getPlayerSession().videoId)
-    || getDownloads().some(isDownloadActive)
-  if (!busy) {
-    reloadPage()
+  if (!busyForReload()) {
+    void reloadPage()
     return
   }
   if (shellUpdatePending) return

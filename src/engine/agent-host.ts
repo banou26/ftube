@@ -318,7 +318,7 @@ export const createAgentHost = ({
   }
 
   if (!lazy) void attachAgain()
-  return { openBridge, stop, warm, onInstalled }
+  return { openBridge, stop, warm, onInstalled, isInstalled: () => state === 'ready' }
 }
 
 // rendered rather than display: none, as the brief has it; whether an off screen cross-origin frame's timers slow is measured at Y1
