@@ -64,6 +64,8 @@ test('starts repeated playback sessions in one frame', async ({ page }) => {
   })
   await page.goto('/watch/dQw4w9WgXcQ')
   await expect(page.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 30_000 })
+  // The pointer can land over a recommendation when Watch replaces the dock.
+  const video = page.locator('[data-player-root] video')
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     if (attempt > 1) {
       await page.evaluate(() => {
@@ -72,13 +74,12 @@ test('starts repeated playback sessions in one frame', async ({ page }) => {
       })
       /* leaving the watch page KEEPS the video playing in the miniplayer, so close the dock first or the next attempt re-measures the running session */
       await page.getByRole('button', { name: 'Close miniplayer' }).click()
-      await expect(page.locator('video')).toHaveCount(0)
+      await expect(video).toHaveCount(0)
       await page.evaluate(() => {
         history.pushState(null, '', '/watch/dQw4w9WgXcQ')
         dispatchEvent(new PopStateEvent('popstate'))
       })
     }
-    const video = page.locator('video')
     await expect(video).toBeVisible()
     await expect.poll(
       () => video.evaluate((element) => (element as HTMLVideoElement).currentTime),
