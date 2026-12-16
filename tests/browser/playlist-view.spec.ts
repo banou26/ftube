@@ -1,0 +1,136 @@
+import type { Locator, Page } from '@playwright/test'
+import type { PlaylistCalls, PlaylistScenario } from './fixtures/playlist-engine'
+
+import { expect, hideFknNotice, test } from './test'
+
+export const openFixture = async (page: Page, target = '/playlist?list=PL-demo', options: PlaylistScenario = {}) => {
+  await hideFknNotice(page)
+  await page.route('https://**', route => route.abort())
+  await page.route('https://fkn.app/api*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
+  await page.route('**/__yt_engine__/local.ts*', route => route.fulfill({
+    contentType: 'text/javascript',
+    body: "export { startLocalEngine } from '/tests/browser/fixtures/playlist-engine.ts'",
+  }))
+  await page.addInitScript(scenario => Object.assign(window, { playlistScenario: scenario }), options)
+  await page.goto(target)
+  return page.locator('main')
+}
+
+const calls = (page: Page) => page.evaluate(() =>
+  (window as unknown as { playlistFixture: { calls: PlaylistCalls } }).playlistFixture.calls)
+
+const positions = (main: Locator) => main.locator('.rows .row [data-kb-card-primary]').evaluateAll(anchors =>
+  anchors.map(anchor => Number(new URL((anchor as HTMLAnchorElement).href).searchParams.get('index'))))
+
+test('the directory link and lazy saved-list disclosure work independently and omit the pinned playlists', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 })
+  await openFixture(page, '/privacy')
+  const guide = page.getByRole('navigation', { name: 'Guide' })
+  const expand = guide.getByRole('button', { name: 'Playlist shortcuts' })
+  await expect(expand).toBeEnabled()
+  await expect(guide.getByRole('link', { name: 'Playlists', exact: true })).toHaveAttribute('href', '/feed/playlists')
+  expect((await calls(page)).library).toEqual([])
+  await expand.press('Enter')
+  await expect(expand).toHaveAttribute('aria-expanded', 'true')
+  await expect(guide.getByRole('link', { name: /^Saved list/ })).toHaveCount(7)
+  await expect(guide.getByRole('link', { name: 'Watch later', exact: true })).toHaveCount(1)
+  await expect(guide.getByRole('link', { name: 'Liked videos', exact: true })).toHaveCount(1)
+  const more = guide.getByRole('button', { name: 'Show more playlists' })
+  await more.press('Enter')
+  await expect(guide.getByRole('link', { name: /^Saved list/ })).toHaveCount(8)
+  await more.press('Enter')
+  await expect(guide.getByRole('link', { name: 'Last saved list' })).toHaveAttribute('href', '/playlist?list=PL-final')
+  expect((await calls(page)).library).toEqual(['first', 'more'])
+  await expand.press('Space')
+  await expect(expand).toHaveAttribute('aria-expanded', 'false')
+  await expect(guide.getByRole('link', { name: 'Last saved list' })).toHaveCount(0)
+})
+
+test('keeps private lists out of signed-out reads and distinguishes an empty signed-in library', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 })
+  const main = await openFixture(page, '/playlist?list=WL', { signedOut: true })
+  await expect(main.getByRole('heading', { name: 'Sign in to see Watch later' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Playlist shortcuts' })).toHaveCount(0)
+  expect((await calls(page)).reads).toEqual([])
+  expect((await calls(page)).library).toEqual([])
+})
+
+test('a library with only pinned lists has an empty shortcuts state', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 })
+  await openFixture(page, '/privacy', { emptyLibrary: true })
+  await page.getByRole('button', { name: 'Playlist shortcuts' }).click()
+  await expect(page.getByText('No saved playlists', { exact: true })).toBeVisible()
+})
+
+test('keeps the original queue and both copies when ranking, reversing, filtering, changing layout and clearing', async ({ page }) => {
+  const main = await openFixture(page, '/playlist?list=PL-demo&index=4')
+  const summary = main.getByRole('region', { name: 'Playlist summary' })
+  await expect(summary.locator('.stats')).toContainText('5 videos • 6:00 total • 2,031 views')
+  const play = summary.getByRole('link', { name: 'Play all' })
+  await expect(play).toHaveAttribute('href', '/watch?v=river000001&list=PL-demo&index=1')
+  await expect(summary.getByRole('button', { name: 'Shuffle' })).toBeVisible()
+  const search = main.getByRole('searchbox', { name: 'Search this playlist' })
+  await search.fill('river')
+  await expect.poll(() => positions(main)).toEqual([5, 3, 1, 4])
+  await main.getByRole('combobox', { name: 'Playlist order' }).selectOption('reverse')
+  await expect.poll(() => positions(main)).toEqual([5, 4, 3, 1])
+  await main.getByRole('button', { name: 'Videos', exact: true }).click()
+  await expect.poll(() => positions(main)).toEqual([5, 4, 1])
+  await main.getByRole('button', { name: 'Grid view' }).click()
+  await expect(main.locator('.rows.grid .row')).toHaveCount(3)
+  await expect.poll(() => positions(main)).toEqual([5, 4, 1])
+  await expect(main.locator('.row.playing .number')).toHaveText('4')
+  await expect(play).toHaveAttribute('href', '/watch?v=river000001&list=PL-demo&index=1')
+  await main.getByRole('button', { name: 'Clear filters' }).click()
+  await expect.poll(() => positions(main)).toEqual([1, 2, 3, 4, 5])
+  await main.getByRole('button', { name: 'Live', exact: true }).click()
+  await expect.poll(() => positions(main)).toEqual([2])
+  await main.getByRole('button', { name: 'Shorts', exact: true }).click()
+  await expect.poll(() => positions(main)).toEqual([3])
+  await page.reload()
+  await expect(main.getByRole('button', { name: 'Grid view' })).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('marks loaded runtimes, searches continuations explicitly and omits unavailable downloads', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 700 })
+  const main = await openFixture(page, '/playlist?list=PL-paged')
+  await expect(main.locator('.rows .row')).toHaveCount(24)
+  await expect(main.locator('.stats')).toContainText('25:00 from 24 loaded videos')
+  await main.getByRole('searchbox', { name: 'Search this playlist' }).fill('Last result')
+  await expect(main.locator('.rows .row')).toHaveCount(0)
+  await main.getByRole('button', { name: 'Load remaining videos' }).click()
+  await expect.poll(() => positions(main)).toEqual([26])
+  await expect(main.locator('.stats')).toContainText('26:00 from 25 loaded videos')
+  await expect(main.getByRole('button', { name: 'Download a video' })).toHaveCount(0)
+  await main.getByRole('button', { name: 'Clear filters' }).click()
+  await expect(main.locator('.rows .row')).toHaveCount(26)
+  await main.getByRole('button', { name: 'Download a video' }).click()
+  await expect(page.getByRole('dialog', { name: 'Download a video' }).locator('option')).toHaveCount(25)
+  await page.keyboard.press('Escape')
+  await expect(main.getByRole('button', { name: 'Download a video' })).toBeFocused()
+})
+
+test('adds one validated video to an editable playlist and undoes precisely the returned slot', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 760 })
+  const main = await openFixture(page)
+  await main.getByRole('button', { name: 'Add video' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add video' })
+  const input = dialog.getByRole('textbox', { name: 'Video link or ID' })
+  await input.fill('https://unrelated.example/watch?v=abc12345678')
+  await input.press('Enter')
+  await expect(dialog.getByRole('alert')).toBeVisible()
+  expect((await calls(page)).adds).toEqual([])
+  await input.fill('https://youtu.be/abc12345678')
+  await input.press('Enter')
+  await expect(dialog).toHaveCount(0)
+  await expect(main.locator('.rows .row')).toHaveCount(6)
+  expect((await calls(page)).adds).toEqual([{ list: 'PL-demo', ids: ['abc12345678'] }])
+  await page.getByRole('button', { name: 'Undo', exact: true }).last().click()
+  await expect(main.locator('.rows .row')).toHaveCount(5)
+  expect((await calls(page)).removes).toEqual([{ list: 'PL-demo', slots: ['added-1'] }])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
+  await page.goto('/playlist?list=PL-readonly')
+  await expect(main.locator('.rows .row')).toHaveCount(5)
+  await expect(main.getByRole('button', { name: 'Add video' })).toHaveCount(0)
+  await expect(main.locator('.remove')).toHaveCount(0)
+})

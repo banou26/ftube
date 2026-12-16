@@ -1,10 +1,9 @@
-import { readAuthSource, readAuthUser, readChannel, readSignedIn } from '../engine/signed-in'
+import { playlistAuthScope as watchLaterAuthScope, playlistCount } from './playlist-data'
 
 /** YouTube's account-scoped playlist for Watch later reminders. */
 export const WATCH_LATER_ID = 'WL'
 
-/** In-memory comparison only, including account changes while the Watch header is still loading. */
-export const watchLaterAuthScope = () => JSON.stringify([readSignedIn(), readAuthSource(), readAuthUser(), readChannel()])
+export { watchLaterAuthScope }
 
 /** Invalidates account snapshots when a card or library view edits the same playlist. */
 export let watchLaterRevision = 0
@@ -43,9 +42,7 @@ export const readWatchLater = async (read: (cursor?: string) => Promise<Page>): 
     if (page.playlist.id !== WATCH_LATER_ID) throw new Error('Unexpected playlist')
     if (!cursor) {
       // A reader that did not understand the rows can also return an empty array.
-      // Only use unambiguous unabridged counts to check completeness.
-      const count = page.playlist.videoCountText?.match(/^\D*?(\d{1,3}(?:[,.\s]\d{3})+|\d+)(?:\s+\D*)?$/u)
-      if (count) expected = Number(count[1]!.replace(/\D/g, ''))
+      expected = playlistCount(page.playlist.videoCountText)
       recognized = expected === 0 || page.playlist.isEditable === true
     }
     editable &&= page.playlist.isEditable !== false

@@ -10,6 +10,7 @@ import { groupHrefFor, groupTreeOrder, useGroups } from '../groups/store'
 import { checkGroups, useGroupSyncStatus } from '../groups/sync-live'
 import Keycaps from '../navigation/keycaps'
 import { chordForRoute, spokenShortcut } from '../navigation/spatial'
+import { playlistViewer } from '../player/playlist-data'
 import { warmShaka } from '../player/prefetch'
 import { atHandle, channelKey, useSession } from '../session'
 import { useSetting } from '../settings'
@@ -34,6 +35,7 @@ import {
 } from './symbols'
 import { PAGE_BACKDROP_GUIDE_BG } from './page-backdrop'
 import { LIKED_VIDEOS_ID, playlistHrefFor, WATCH_LATER_ID } from './playlist'
+import { PlaylistShortcuts } from './playlist-shortcuts'
 
 const GUIDE_SUBSCRIPTIONS_QUERY = gql(`
   query GuideSubscriptions {
@@ -325,7 +327,33 @@ const GroupsSection = () => {
 
 type YouGuideEntry = GuideEntry & { collapsible: boolean }
 
-const YouSection = ({ handle }: { handle?: string }) => {
+const PlaylistSection = ({ entry, viewer }: { entry: GuideEntry, viewer?: string }) => {
+  const [expanded, setExpanded] = useState(false)
+  const shortcutsId = useId()
+  return (
+    <>
+      <div className='group-row playlists-heading'>
+        <GuideLink entry={entry} showKeycaps />
+        <button
+          type='button'
+          className='folder-toggle'
+          aria-label='Playlist shortcuts'
+          aria-expanded={expanded}
+          aria-controls={shortcutsId}
+          disabled={!viewer}
+          onClick={() => setExpanded(value => !value)}
+        >
+          {expanded ? <ExpandLess size={20} /> : <ExpandMore size={20} />}
+        </button>
+      </div>
+      <div className='playlist-shortcuts' id={shortcutsId} hidden={!expanded}>
+        {expanded && viewer && <PlaylistShortcuts />}
+      </div>
+    </>
+  )
+}
+
+const YouSection = ({ handle, viewer }: { handle?: string, viewer?: string }) => {
   const [path] = useLocation()
   const [expanded, setExpanded] = useState(false)
   const kbNav = useSetting('keyboardNavigation')
@@ -364,7 +392,9 @@ const YouSection = ({ handle }: { handle?: string }) => {
         {youChord ? <Keycaps keys={youChord.keys} dataHint={youChord.shortcut} class='guide-kbd' /> : undefined}
       </Link>
       {youChord ? <span id={youDescId} className='sr-only'>Shortcut: {spokenShortcut(youChord.keys)}</span> : undefined}
-      {visible.map(entry => <GuideLink key={entry.label} entry={entry} showKeycaps />)}
+      {visible.map(entry => entry.Icon === Playlists
+        ? <PlaylistSection key={viewer ?? 'pending'} entry={entry} viewer={viewer} />
+        : <GuideLink key={entry.label} entry={entry} showKeycaps />)}
       <button
         type='button'
         className='item show-toggle'
@@ -556,10 +586,13 @@ const sectionsStyle = css`
     min-width: 0;
   }
 
-  .subscriptions-heading .folder-toggle {
+  .subscriptions-heading .folder-toggle, .playlists-heading .folder-toggle {
     width: 3.6rem;
     height: 3.6rem;
   }
+
+  .playlist-shortcuts { padding-left: 2.4rem; }
+  .playlist-shortcuts .item { height: 3.6rem; }
 
   .filter-subscriptions {
     width: 100%;
@@ -701,7 +734,8 @@ const GitHubIcon = () => (
 )
 
 const GuideSections = ({ onActivateEasterEgg }: { onActivateEasterEgg?: () => void } = {}) => {
-  const { handle, ready, signedIn } = useSession()
+  const session = useSession()
+  const { handle, ready, signedIn } = session
   const hideShorts = useSetting('hideShorts')
   const mainEntries = hideShorts ? MAIN_ENTRIES.filter(entry => entry.href !== '/shorts') : MAIN_ENTRIES
   // until the session answers, keep the signed-in layout, so a signed-in guide never rearranges itself on load
@@ -712,7 +746,7 @@ const GuideSections = ({ onActivateEasterEgg }: { onActivateEasterEgg?: () => vo
         {mainEntries.map(entry => <GuideLink key={entry.label} entry={entry} showKeycaps />)}
         {signedOut ? SIGNED_OUT_ENTRIES.map(entry => <GuideLink key={entry.label} entry={entry} showKeycaps />) : undefined}
       </div>
-      {signedOut ? undefined : <YouSection handle={handle} />}
+      {signedOut ? undefined : <YouSection handle={handle} viewer={ready ? playlistViewer(session) : undefined} />}
       <GroupsSection />
       {signedOut
         ? (

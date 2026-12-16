@@ -8,6 +8,7 @@ import {
   RestoreToPlaylistDocument,
   SessionDocument,
 } from '../generated/graphql'
+import { playlistViewer as watchLaterViewer } from '../player/playlist-data'
 import { readWatchLater, WATCH_LATER_ID, watchLaterAuthScope, watchLaterMembership, watchLaterRevision } from '../player/watch-later'
 import { getSettings } from '../settings'
 import { showUndoableToast } from '../undo'
@@ -23,18 +24,7 @@ const WATCH_LATER_ENTRIES = gql(`
   }
 `)
 
-type Viewer = {
-  signedIn: boolean
-  handle?: string | null
-  accounts: readonly { selected?: boolean | null, authUser?: string | null, brandPageId?: string | null }[]
-}
-
-/** Ephemeral account and channel identity for the current client. Discard it when the session changes. */
-export const watchLaterViewer = (session: Viewer) => {
-  if (!session.signedIn) return undefined
-  const selected = session.accounts.find(account => account.selected)
-  return JSON.stringify([session.handle, selected?.authUser, selected?.brandPageId])
-}
+export { watchLaterViewer }
 
 type Snapshot = { list?: WatchLaterList, busy?: boolean, failed?: boolean }
 type Store = ReturnType<typeof createStore>

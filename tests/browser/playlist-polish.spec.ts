@@ -48,7 +48,7 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
     await expect(page.locator('.rows .row').first()).toBeVisible({ timeout: 120_000 })
 
-    const side = page.locator('aside.side.ambient')
+    const side = page.locator('section.playlist-summary.ambient')
     await expect(side).toBeVisible()
 
     const backdrop = side.locator('.ambient-backdrop')
@@ -68,18 +68,22 @@ for (const theme of ['dark', 'light'] as const) {
         headingColor: getComputedStyle(element.querySelector('.heading')!).color,
       }
     })
-    expect(sideStyle.position).toBe('sticky')
+    expect(sideStyle.position).toBe('relative')
     expect(sideStyle.overflow).toBe('hidden')
     expect(sideStyle.backdropPointerEvents).toBe('none')
     expect(sideStyle.imgFilter).toContain('blur')
     expect(sideStyle.headingColor).toBe('rgb(255, 255, 255)')
 
-    // Verify sticky pinning on desktop scroll
+    // The horizontal summary makes the entire content column available to the rows.
+    const cover = (await side.locator('.cover').boundingBox())!
+    const title = (await side.locator('.heading').boundingBox())!
+    const summary = (await side.boundingBox())!
+    const row = (await page.locator('.rows .row').first().boundingBox())!
+    expect(cover.x + cover.width).toBeLessThan(title.x)
+    expect(row.y).toBeGreaterThan(summary.y + summary.height)
+    expect(row.width).toBeCloseTo(summary.width, 0)
     await page.evaluate(() => window.scrollTo({ top: 900, behavior: 'instant' }))
-    await page.evaluate(() => new Promise(requestAnimationFrame))
-    const stickyTop = await side.evaluate(element => Math.round(element.getBoundingClientRect().top))
-    expect(stickyTop).toBeGreaterThanOrEqual(72)
-    expect(stickyTop).toBeLessThanOrEqual(88)
+    await expect(side).not.toBeInViewport()
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
 
     // Direct circular Share button without redundant overflow menu
@@ -141,8 +145,8 @@ test('keeps CLS below 0.10 and avoids horizontal overflow on phone 390x844', asy
   const release = await holdEngine(page)
   await page.goto(PLAYLIST_PATH, { waitUntil: 'domcontentloaded' })
 
-  // Side skeleton reserves the hero height before playlist metadata arrives
-  const skeleton = page.locator('aside.side .side-skeleton')
+  // The skeleton reserves the summary height before playlist metadata arrives
+  const skeleton = page.locator('section.playlist-summary .summary-skeleton')
   await expect(skeleton).toBeVisible({ timeout: 30_000 })
   await expect(skeleton.locator('.skel-title')).toBeVisible()
   await expect(skeleton.locator('.skel-owner')).toBeVisible()
@@ -153,14 +157,14 @@ test('keeps CLS below 0.10 and avoids horizontal overflow on phone 390x844', asy
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
 
   release()
-  const side = page.locator('aside.side.ambient')
+  const side = page.locator('section.playlist-summary.ambient')
   await expect(side).toBeVisible({ timeout: 120_000 })
   await expect(page.locator('.rows .row').first()).toBeVisible({ timeout: 120_000 })
   await expect.poll(() => side.locator('.cover img').evaluate(img => (img as HTMLImageElement).naturalWidth), { timeout: 30_000 }).toBeGreaterThan(0)
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
 
   const metrics = await page.evaluate(() => {
-    const sideEl = document.querySelector('aside.side')!
+    const sideEl = document.querySelector('section.playlist-summary')!
     const backdropEl = sideEl.querySelector('.ambient-backdrop')!
     const sideRect = sideEl.getBoundingClientRect()
     const backdropRect = backdropEl.getBoundingClientRect()
@@ -206,7 +210,7 @@ test('linkifies URLs in playlist descriptions with high contrast in light mode a
   await page.goto(`${laneOrigin(baseURL)}${PLAYLIST_PATH}`)
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
 
-  const side = page.locator('aside.side.ambient')
+  const side = page.locator('section.playlist-summary.ambient')
   const description = side.locator('.description')
   await expect(description).toBeVisible({ timeout: 120_000 })
 
