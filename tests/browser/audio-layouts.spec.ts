@@ -28,6 +28,11 @@ const openMoreOptions = async (page: Page) => {
 }
 
 test('Audio Channel checks the active layout, returns to More options and follows audio availability', async ({ page }) => {
+  // On a cold Vite cache, discovering the worker dependencies late used to replace this page mid-selection.
+  const documents: string[] = []
+  page.on('request', request => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documents.push(request.url())
+  })
   await mount(page, { channels: 2, layouts })
   const more = await openMoreOptions(page)
   const row = more.getByRole('menuitem', { name: /^Audio Channel/ })
@@ -62,6 +67,7 @@ test('Audio Channel checks the active layout, returns to More options and follow
   await openMoreOptions(page)
   await expect(track).toContainText('Japanese')
   await expect(row).toHaveCount(0)
+  expect(documents.map(url => new URL(url).pathname)).toEqual(['/privacy'])
 })
 
 for (const [name, state] of [
