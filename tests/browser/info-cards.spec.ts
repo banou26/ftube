@@ -1,5 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
+import type { SourceWatchMeta } from '../../src/sources/types'
 
+import { installEngineHook } from './mock-engine'
 import { expect, plainTest as test } from './test'
 
 /* `kJQP7kiw5Fk` carries three info cards, whose teasers slide in at 15, 30 and 45 s and stay 6 s, or while the
@@ -12,7 +14,33 @@ import { expect, plainTest as test } from './test'
 
 const VIDEO_ID = 'kJQP7kiw5Fk'
 const FIRST = 'Listen to Luis\' new single'
-const SECOND = 'Becky G - Glitch | Official Live Performance'
+
+// The promoted video changes. Read this session's card before comparing the teaser, title and target.
+const observeCards = (page: Page) => installEngineHook(page, id => ({
+  call: async ({ method, args, next }) => {
+    const result = await next(...args)
+    if (method === 'watch' && args[0] === id && result) {
+      const watch = result as SourceWatchMeta
+      const card = watch.channelCard?.cards.find(item => item.videoId)
+      const teaser = watch.cardTeasers.find(item => item.startMs === 30_000)
+      if (card && teaser) Object.assign(window, { observedPromotion: {
+        teaser: teaser.text, title: [card.duration, card.title, card.subtitle].filter(Boolean).join(' '), id: card.videoId,
+      } })
+    }
+    return result
+  },
+}), VIDEO_ID)
+
+const promotion = async (page: Page) => {
+  const result = await page.waitForFunction(() => {
+    return (window as Window & { observedPromotion?: { teaser: string, title: string, id: string } }).observedPromotion
+  }, undefined, { timeout: 15_000 })
+  const found = await result.jsonValue()
+  if (!found) throw new Error('The video did not supply a timed promotion')
+  expect(found.id).toMatch(/^[\w-]{11}$/)
+  expect(found.title).toMatch(/^\d+:\d\d .+ by .+$/)
+  return found
+}
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -52,6 +80,7 @@ const showCards = (page: Page) => page.getByRole('button', { name: 'Show cards',
 
 test('slides a teaser in at its time and collapses it into the corner, where the "i" opens the cards, and shows none after a seek past one', async ({ page }) => {
   test.setTimeout(300_000)
+  await observeCards(page)
   await playFrom(page, 12)
 
   const teaser = page.getByRole('button', { name: FIRST, exact: true })
@@ -73,13 +102,14 @@ test('slides a teaser in at its time and collapses it into the corner, where the
 
   await showCards(page).click()
   const channel = page.getByRole('region', { name: 'Channel', exact: true })
-  const card = channel.getByRole('link', { name: `2:02 ${SECOND} by BeckyGVEVO`, exact: true })
+  const second = await promotion(page)
+  const card = channel.getByRole('link', { name: second.title, exact: true })
   await expect(card).toBeInViewport()
   await expect.poll(async () => {
     const box = (await channel.boundingBox())!
     return Math.round(page.viewportSize()!.height - box.y - box.height)
   }).toBe(24)
-  await expect(card).toHaveAttribute('href', '/watch?v=Clor87IPcBg')
+  await expect(card).toHaveAttribute('href', '/watch?v=' + second.id)
   const link = channel.getByRole('link', { name: 'Luis Fonsi - Por Isso Que Eu Bebo Listen Here', exact: true })
   await expect(link).toHaveAttribute('href', 'https://luisfonsi.lnk.to/PorIssoQueEuBeboYC')
   await expect(link).toHaveAttribute('target', '_blank')
@@ -90,14 +120,16 @@ test('slides a teaser in at its time and collapses it into the corner, where the
   await seek(page, 32)
   await expect.poll(() => currentTime(page), { timeout: 30_000 }).toBeGreaterThan(33)
   // a count, not toHaveCount(0), which would wait out a teaser shown by mistake
-  expect(await page.getByRole('button', { name: SECOND, exact: true }).count()).toBe(0)
+  expect(await page.getByRole('button', { name: second.teaser, exact: true }).count()).toBe(0)
 })
 
 test('holds a teaser under the pointer and closes it, opens the description beside the video in full screen, and shows no cards in the miniplayer', async ({ page }) => {
   test.setTimeout(300_000)
+  await observeCards(page)
   await playFrom(page, 28)
 
-  const teaser = page.getByRole('button', { name: SECOND, exact: true })
+  const second = await promotion(page)
+  const teaser = page.getByRole('button', { name: second.teaser, exact: true })
   await expect(teaser).toBeVisible({ timeout: 30_000 })
   await teaser.hover()
   await page.waitForTimeout(7_000)
@@ -113,7 +145,7 @@ test('holds a teaser under the pointer and closes it, opens the description besi
     await showCards(page).click({ timeout: 2_000 })
   }).toPass({ timeout: 30_000 })
   const panel = page.getByRole('complementary', { name: 'Description', exact: true })
-  await expect(panel.getByRole('link', { name: `2:02 ${SECOND} by BeckyGVEVO`, exact: true })).toBeAttached()
+  await expect(panel.getByRole('link', { name: second.title, exact: true })).toHaveAttribute('href', '/watch?v=' + second.id)
   expect(Math.round((await panel.boundingBox())!.width)).toBe(320)
   const more = panel.getByRole('button', { name: '...more', exact: true })
   const less = panel.getByRole('button', { name: 'Show less', exact: true })
@@ -134,7 +166,7 @@ test('holds a teaser under the pointer and closes it, opens the description besi
   await page.keyboard.press('i')
   await expect(page.getByRole('complementary', { name: 'Miniplayer', exact: true })).toBeVisible()
   await expect.poll(() => currentTime(page), { timeout: 30_000 }).toBeGreaterThan(46)
-  await expect(page.getByRole('button', { name: 'WATCH: New video by Luis Fonsi', exact: true })).toHaveCount(0)
+  await expect(page.locator('.teaser-open')).toHaveCount(0)
   await expect(showCards(page)).toHaveCount(0)
 })
 

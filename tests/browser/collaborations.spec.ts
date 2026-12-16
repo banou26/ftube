@@ -116,7 +116,10 @@ test('a collaboration\'s choice keeps its channels\' names once a comment by one
   await page.goto(VIDEO)
   const comments = page.locator('main section').filter({ has: page.locator('.heading') })
   await expect(comments.locator(`a.author[href="${MKBHD}"]`).first()).toHaveText('@mkbhd', { timeout: 120_000 })
-  await expect(comments.locator(`a.avatar[href="${MKBHD}"] img`).first()).toHaveAttribute('src', /^https?:\/\//)
+  const thread = comments.locator('.comment').filter({ has: page.locator(`a.author[href="${MKBHD}"]`) }).first()
+  const profile = thread.getByRole('button', { name: 'View @mkbhd profile', exact: true }).first()
+  await expect(profile).toHaveAttribute('aria-haspopup', 'dialog')
+  await expect(profile.locator('img')).toHaveAttribute('src', /^https?:\/\//)
 
   await page.locator('.owner-row').getByRole('button', { name: 'Subscribe', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Collaborators' })

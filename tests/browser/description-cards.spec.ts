@@ -57,7 +57,15 @@ test('ends a video without music with its chapters, the transcript and its chann
   test.setTimeout(240_000)
   const box = await expand(page, 'g6Die8gVFn0')
   const card = box.locator('section[aria-label="Channel"]')
-  await expect(card.locator('.channel-name')).toHaveText('Marques Brownlee')
+  await expect(card.locator('.channel-head')).toHaveCount(0)
+  const creator = page.locator('.owner-info .channel-name')
+  await expect(creator).toHaveText('Marques Brownlee')
+  await expect(creator).toHaveAttribute('href', '/channel/UCBJycsmduvYEL83R_U4JriQ')
   await expect(card.getByRole('link', { name: 'Videos' })).toHaveAttribute('href', '/channel/UCBJycsmduvYEL83R_U4JriQ/videos')
-  expect(await sections(box)).toEqual(['Chapters', 'Transcript', 'Channel', 'Video details'])
+  const summary = box.getByRole('region', { name: 'AI-generated video summary' })
+  const hasSummary = await summary.count() > 0
+  if (hasSummary) await expect(summary.locator('.summary-paragraph').first()).not.toBeEmpty()
+  expect(await sections(box)).toEqual([
+    'Chapters', ...(hasSummary ? ['AI-generated video summary'] : []), 'Transcript', 'Channel', 'Video details',
+  ])
 })
