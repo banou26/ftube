@@ -1,6 +1,7 @@
 import type { Source, SourceAccountSettingsPageKind, SourceChannel, SourceChannelHome, SourceChannelPage, SourceChannelTab, SourceComment, SourceCommentPage, SourceCommentSort, SourceCommunityPage, SourceFeedChip, SourceHashtagPage, SourceHashtagTab, SourceHistoryActivityLink, SourceLikeStatus, SourceLiveChatEmoji, SourceLiveChatPage, SourceNotificationLevel, SourcePlaylist, SourcePlaylistItem, SourcePlaylistListPage, SourcePlaylistPage, SourcePlaylistPrivacy, SourcePost, SourceSearchFeature, SourceSearchFilters, SourceSearchPage, SourceSearchResult, SourceHomePage, SourceNotificationPage, SourcePostPage, SourceSectionedVideoPage, SourceShort, SourceShortsPage, SourceSubscriptionDirectory, SourceVideo, SourceVideoPage } from '../types'
 import type { ParsedCommunityPost, PostActionTokens } from './community'
 import type { AccountSettingAction, EntityMutation } from './normalize'
+import type { NotificationIdentity } from './notification-target'
 
 import { Innertube, Parser, Utils, YT, YTNodes } from 'youtubei.js/web'
 
@@ -13,6 +14,7 @@ import { historyVideos } from './history'
 import { extractWatchHype, parseHypeAwardResponse, parseHypeInfoPanel, parseHypeLeaderboard } from './hype'
 import { liveChatToken, parseLiveChatLeaderboard } from './live-chat'
 import { createLiveChatManager } from './live-chat-session'
+import { rememberNotificationTargets } from './notification-target'
 import { approximateCount, chatReplayToken, EMOJI_WIDTH, extractRelatedChips, httpsUrl, normalizeAccountSettings, normalizeChannel, normalizeChannelLockup, normalizeChannelShelf, normalizeChannelTags, normalizeCommentThread, normalizeCommentView, normalizeFeedChannel, normalizeFeedVideo, normalizeGridPlaylist, normalizeGridShow, normalizeLiveChatMessage, normalizeLockupVideo, normalizeNotification, normalizePlaylistDetails, normalizePlaylistItem, normalizePlaylistLockup, normalizePlaylistLockupItem, normalizeChannelAbout, normalizeCommunityPost, normalizeFeaturedVideo, normalizeSearchCard, normalizeSearchChannel, normalizeSearchCorrection, normalizeSearchEmptyNotice, normalizeSearchShelf, normalizeSearchTopic, normalizeSession, normalizeShortsLockup, normalizeStoreShelf, normalizeTranscript, normalizeVideoDetails, normalizeWatchDescription, normalizeWatchMeta, parseGuideSubscriptions, sortGuideSubscriptions, thumbnail } from './normalize'
 import { base64Bytes, encodeCommentTranslateAction, encodeExactSearchParams, encodeHashtagParams, protoField } from './protobuf'
 import { INTERFACE_LANGUAGE } from '../../engine/accept-language'
@@ -1192,6 +1194,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     rebuiltPostActions,
   )
   const notificationContinuations = createContinuations<SourceNotificationPage>()
+  const notificationTargets = new Map<string, NotificationIdentity>()
   const liveChatContinuations = createContinuations<SourceLiveChatPage>()
   const accountSettingActions = createActionRegistry<AccountSettingAction>(
     'youtube:account-setting',
@@ -1356,7 +1359,10 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
 
   const page = (kind: string, feed: Feed, { own = false } = {}): SourceVideoPage => {
     const result: SourceVideoPage = { items: pageItems(feed, { own }), playlists: pagePlaylists(feed, { own }) }
-    if (kind === 'subscriptions') result.posts = feedPosts(feed)
+    if (kind === 'subscriptions') {
+      result.posts = feedPosts(feed)
+      rememberNotificationTargets(notificationTargets, result)
+    }
     if (feed.has_continuation) {
       result.cursor = videoContinuations.register(
         kind,
@@ -1822,7 +1828,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
 
   const notificationPage = (feed: NotificationsFeed): SourceNotificationPage => {
     const items = [...(feed.contents ?? [])].flatMap((node) => {
-      const notification = normalizeNotification(node)
+      const notification = normalizeNotification(node, notificationTargets)
       if (!notification) return []
       const click = (node as { record_click_endpoint?: EndpointNode }).record_click_endpoint
       if (click) notificationClicks.set(notification.id, click)
@@ -3133,7 +3139,8 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     setNotificationLevel: async (channelId, level) => {
       const active = await client
       requireSignIn(active, 'change notifications')
-      await active.interact.setNotificationPreferences(channelId, level)
+      const result = await active.interact.setNotificationPreferences(channelId, level) as { success?: boolean } | undefined
+      if (result?.success === false) throw new Error('youtube: notification preference was refused')
       channelFetches.clear()
       const known = channels.get(channelId)
       const next: SourceChannel = { ...known, id: channelId, name: known?.name ?? '', notificationLevel: level }

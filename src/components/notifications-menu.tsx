@@ -1,7 +1,8 @@
 import type { NotificationsQuery } from '../generated/graphql'
 
 import { css } from '@emotion/react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { createPortal } from 'preact/compat'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useMutation, useQuery } from 'urql'
 
 import { Bell } from './symbols'
@@ -11,7 +12,11 @@ import {
   dismissNotificationIds,
   useDismissedNotifications,
 } from '../notifications/dismissed'
+import { includesNotification } from '../notifications/filters'
+import { useInboxPreferences } from '../notifications/preferences'
+import { playlistViewer } from '../player/playlist-data'
 import { useSession } from '../session'
+import { NotificationActions } from './notification-actions'
 import { lineFor, MenuDataFailure } from './data-failure'
 import { FAILED_LINE } from './ui/error-boundary'
 import { Menu, MenuItem } from './ui/menu'
@@ -31,6 +36,8 @@ const NOTIFICATIONS_QUERY = gql(`
         avatar
         thumbnail
         videoId
+        channelId
+        contentType
         read
       }
       cursor
@@ -162,6 +169,31 @@ const panelStyle = css`
     line-height: 1.4;
   }
 
+  .notification-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    padding: 0 1.6rem 0.8rem clamp(2.8rem, 14vw, 6.8rem);
+  }
+
+  .notification-actions button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 3.2rem;
+    border: none;
+    border-radius: 1.8rem;
+    background: var(--bg-chip);
+    color: var(--text-primary);
+    font-size: 1.3rem;
+    font-weight: 500;
+    padding: 0.6rem 1.2rem;
+    cursor: pointer;
+  }
+
+  .notification-actions button:hover { background: var(--bg-chip-hover); }
+  .notification-actions button[aria-disabled='true'] { cursor: default; color: var(--text-secondary); }
+
   .row {
     display: flex;
     align-items: flex-start;
@@ -236,9 +268,19 @@ const panelStyle = css`
   }
 `
 
-export const NotificationsMenu = () => {
-  const { ready, signedIn } = useSession()
+type Sharing = { Dialog: typeof import('./share-dialog').ShareDialog, videoId: string, live: boolean }
+
+const Inbox = ({ ready, viewer }: { ready: boolean, viewer?: string }) => {
+  const signedIn = Boolean(viewer)
+  const inbox = useInboxPreferences()
   const [open, setOpen] = useState(false)
+  const [sharing, setSharing] = useState<Sharing>()
+  const closeShare = useCallback(() => setSharing(undefined), [])
+  const mounted = useRef(true)
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
   const headerRef = useRef<HTMLDivElement>(null)
   const dismissAllRef = useRef<HTMLButtonElement>(null)
   const focusFirstOnChangeRef = useRef(false)
@@ -248,12 +290,9 @@ export const NotificationsMenu = () => {
   const [, markRead] = useMutation(MARK_READ)
   const [, dismissNotifications] = useMutation(DISMISS_NOTIFICATIONS)
 
-  useEffect(() => {
-    if (ready && !signedIn) clearDismissedNotifications()
-  }, [ready, signedIn])
-
   const [{ data: countData }, refetchCount] = useQuery({
     query: UNSEEN_COUNT_QUERY,
+    requestPolicy: 'network-only',
     pause: !ready || !signedIn,
   })
 
@@ -280,6 +319,7 @@ export const NotificationsMenu = () => {
 
   const [{ data, error, fetching }, reexecute] = useQuery({
     query: NOTIFICATIONS_QUERY,
+    requestPolicy: 'network-only',
     variables: { cursor: loaded[loaded.length - 1]?.cursor },
     pause: !open || !ready || !signedIn || dismissing,
   })
@@ -288,11 +328,13 @@ export const NotificationsMenu = () => {
     pages: page ? [...loaded, page] : loaded,
     key: notification => notification.id,
   })
-  const visibleItems = items.filter(notification => !dismissedIds.has(notification.id))
+  const remaining = items.filter(notification => !dismissedIds.has(notification.id))
+  const visibleItems = remaining.filter(notification => includesNotification(inbox?.filters, notification))
+  const filtered = visibleItems.length < remaining.length
   const hasVisibleItems = visibleItems.length > 0
   const firstVisibleId = visibleItems[0]?.id
   const hasError = Boolean(error)
-  const dismissLabel = cursor ? 'Dismiss shown' : 'Dismiss all'
+  const dismissLabel = cursor || filtered ? 'Dismiss shown' : 'Dismiss all'
 
   // Restore focus to the first notification after Loading... swaps for async items, after a successful bulk dismiss
   // replaces visible rows, or onto any fallback menuitem when empty/error unmounts the active row so Escape returns
@@ -302,6 +344,7 @@ export const NotificationsMenu = () => {
       focusFirstOnChangeRef.current = false
       return
     }
+    if (sharing) return
     const menuPanel = headerRef.current?.closest<HTMLElement>('[role="menu"]')
     if (!menuPanel) return
     const active = document.activeElement
@@ -317,11 +360,22 @@ export const NotificationsMenu = () => {
         ?? menuPanel.querySelector<HTMLElement>('[role="menuitem"]')
       target?.focus()
     }
-  }, [open, fetching, hasVisibleItems, firstVisibleId, hasError])
+  }, [open, fetching, hasVisibleItems, firstVisibleId, hasError, sharing])
 
   if (ready && !signedIn) return null
 
   const unseen = countData?.unseenNotificationCount ?? 0
+
+  const share = async (button: HTMLButtonElement, videoId: string, live: boolean) => {
+    try {
+      const { ShareDialog } = await import('./share-dialog')
+      if (!button.isConnected || !mounted.current) return
+      button.focus({ preventScroll: true })
+      setSharing({ Dialog: ShareDialog, videoId, live })
+    } catch {
+      if (mounted.current) showToast(FAILED_LINE)
+    }
+  }
 
   const onSelect = (id: string) => {
     void markRead({ id }).then((result) => {
@@ -334,6 +388,7 @@ export const NotificationsMenu = () => {
     const ids = visibleItems.map(notification => notification.id)
     setDismissing(true)
     void dismissNotifications({ ids }).then((result) => {
+      if (!mounted.current) return
       setDismissing(false)
       if (result.error) {
         focusFirstOnChangeRef.current = false
@@ -356,10 +411,11 @@ export const NotificationsMenu = () => {
         align='end'
         panelCss={panelStyle}
         onOpenChange={setOpen}
+        suspendDismiss={Boolean(sharing)}
         trigger={
           <button type='button' className='bell' aria-label='Notifications'>
             <Bell size={24} filled={open} />
-            {unseen > 0 ? <span className='badge'>{unseen > 99 ? '99+' : unseen}</span> : undefined}
+            {unseen > 0 ? <span className='badge' title='Unread on YouTube'>{unseen > 99 ? '99+' : unseen}</span> : undefined}
           </button>
         }
       >
@@ -385,33 +441,42 @@ export const NotificationsMenu = () => {
         {!fetching && !error && visibleItems.length === 0
           ? (
             <>
-              <MenuItem label='No notifications' disabled />
+              <MenuItem label={filtered ? 'No matching notifications' : 'No notifications'} disabled />
               <MenuItem label='Manage channel notifications' href='/feed/channels' />
             </>
           )
           : undefined}
         {visibleItems.map((notification, index) => (
-          <MenuItem
-            key={notification.id}
-            href={notification.videoId ? watchHrefFor(notification.videoId) : undefined}
-            onSelect={() => onSelect(notification.id)}
-            ariaLabel={notification.message}
-            initialFocus={index === 0}
-            label={
-              <span className={notification.read ? 'row' : 'row unread'}>
-                {notification.avatar
-                  ? <img className='row-avatar' src={notification.avatar} alt='' loading='lazy' />
-                  : <span className='row-avatar' aria-hidden='true' />}
-                <span className='row-body'>
-                  <span className='row-message'>{notification.message}</span>
-                  {notification.sentText ? <span className='row-time'>{notification.sentText}</span> : undefined}
+          <div key={notification.id} className='notification-entry'>
+            <MenuItem
+              href={notification.videoId ? watchHrefFor(notification.videoId) : undefined}
+              onSelect={() => onSelect(notification.id)}
+              ariaLabel={notification.message}
+              initialFocus={index === 0}
+              label={
+                <span className={notification.read ? 'row' : 'row unread'}>
+                  {notification.avatar
+                    ? <img className='row-avatar' src={notification.avatar} alt='' loading='lazy' />
+                    : <span className='row-avatar' aria-hidden='true' />}
+                  <span className='row-body'>
+                    <span className='row-message'>{notification.message}</span>
+                    {notification.sentText ? <span className='row-time'>{notification.sentText}</span> : undefined}
+                  </span>
+                  {notification.thumbnail
+                    ? <img className='row-thumb' src={notification.thumbnail} alt='' loading='lazy' />
+                    : undefined}
                 </span>
-                {notification.thumbnail
-                  ? <img className='row-thumb' src={notification.thumbnail} alt='' loading='lazy' />
-                  : undefined}
-              </span>
-            }
-          />
+              }
+            />
+            {viewer && notification.videoId && /^[\w-]{11}$/.test(notification.videoId)
+              && notification.contentType !== 'POST' && notification.contentType !== 'OTHER' && (
+                <NotificationActions
+                  viewer={viewer}
+                  videoId={notification.videoId}
+                  share={(button: HTMLButtonElement) => void share(button, notification.videoId!, notification.contentType === 'LIVESTREAM')}
+                />
+              )}
+          </div>
         ))}
         {error && !fetching ? <MenuDataFailure error={error} reexecute={reexecute} /> : undefined}
         {cursor && !fetching && !error
@@ -425,8 +490,25 @@ export const NotificationsMenu = () => {
           )
           : undefined}
       </Menu>
+      {sharing && createPortal(
+        <sharing.Dialog videoId={sharing.videoId} isLive={sharing.live} onClose={closeShare} />,
+        document.body,
+      )}
     </div>
   )
+}
+
+/** Account changes discard the open panel, cursors and pending dialog immediately. */
+export const NotificationsMenu = () => {
+  const session = useSession()
+  const viewer = session.ready ? playlistViewer(session) : undefined
+  const previous = useRef(viewer)
+  useLayoutEffect(() => {
+    if (!session.ready) return
+    if (!viewer || (previous.current && previous.current !== viewer)) clearDismissedNotifications()
+    previous.current = viewer
+  }, [viewer, session.ready])
+  return <Inbox key={viewer} viewer={viewer} ready={session.ready} />
 }
 
 export default NotificationsMenu

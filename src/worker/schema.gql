@@ -411,6 +411,13 @@ enum ChannelTab {
   SEARCH
 }
 
+enum NotificationContent {
+  VIDEO
+  LIVESTREAM
+  POST
+  OTHER
+}
+
 type Notification {
   id: ID!
   # The whole line as upstream writes it ("Blender uploaded ..."), already
@@ -423,6 +430,9 @@ type Notification {
   # Where tapping it goes. Absent when the endpoint is a kind this client does
   # not route, in which case the row is shown but not linked.
   videoId: String
+  # Absent when the notification has no reliable creator or content metadata.
+  channelId: ID
+  contentType: NotificationContent
   read: Boolean
 }
 

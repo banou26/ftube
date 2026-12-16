@@ -1,8 +1,10 @@
 import type { SourceBylinePart, SourceCardTeaser, SourceChannel, SourceChannelAbout, SourceChannelCard, SourceChannelShelf, SourceChapter, SourceFeedChip, SourceGame, SourceHeatMarker, SourceHowThisWasMade, SourceInfoCard, SourceNotification, SourceTextRun, SourceComment, SourceLikeStatus, SourceLiveChatEmoji, SourceLiveChatMessage, SourceLiveChatPinnedMessage, SourceLiveChatRun, SourceMix, SourceMusicSection, SourcePost, SourceNotificationLevel, SourcePlaylist, SourcePlaylistItem, SourceSearchCard, SourceSearchCorrection, SourceSearchNotice, SourceSearchShelf, SourceSearchTopic, SourceSession, SourceStoreShelf, SourceTopicVideo, SourceTranscript, SourceTranscriptLine, SourceTranscriptPanel, SourceVideo, SourceVideoSummary, SourceWatchMeta, SourceWatchPlaylist } from '../types'
+import type { NotificationIdentity } from './notification-target'
 
 import { sanitizeHeatMarkers } from '../../player/heatmap'
 import { classifyCustomEmoji } from './emoji'
 import { extractWatchHype, isHypeSuperTitleRun } from './hype'
+import { notificationTarget } from './notification-target'
 
 type Thumbnail = {
   url?: string
@@ -1247,14 +1249,13 @@ export const normalizeRuns = (value: string | Text | undefined): SourceTextRun[]
   })
 }
 
-export const normalizeNotification = (input: unknown): SourceNotification | undefined => {
+export const normalizeNotification = (input: unknown, known?: ReadonlyMap<string, NotificationIdentity>): SourceNotification | undefined => {
   const node = input as {
     notification_id?: string
     short_message?: Text
     sent_time?: Text
     thumbnails?: Thumbnail[]
     video_thumbnails?: Thumbnail[]
-    endpoint?: { payload?: { videoId?: string } }
     read?: boolean
   } | undefined
   const id = node?.notification_id
@@ -1267,7 +1268,7 @@ export const normalizeNotification = (input: unknown): SourceNotification | unde
     // `thumbnails` is the channel avatar and `video_thumbnails` the still, never one list
     avatar: thumbnail(node?.thumbnails, AVATAR_WIDTH),
     thumbnail: thumbnail(node?.video_thumbnails, STILL_WIDTH),
-    videoId: node?.endpoint?.payload?.videoId,
+    ...notificationTarget(node, known),
     read: node?.read === true ? true : undefined,
   }
 }

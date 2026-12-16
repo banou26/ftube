@@ -304,6 +304,8 @@ export type SourceNotification = {
   avatar?: string
   thumbnail?: string
   videoId?: string
+  channelId?: string
+  contentType?: 'VIDEO' | 'LIVESTREAM' | 'POST' | 'OTHER'
   read?: boolean
 }
 

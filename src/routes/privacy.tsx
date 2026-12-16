@@ -46,6 +46,10 @@ const KEPT: { title: string, what: string }[] = [
     what: 'Up to 500 notification IDs you cleared with Dismiss all, stored locally in this browser so dismissed items stay hidden across reloads until you sign out or switch channels.',
   },
   {
+    title: 'Channel notification filters',
+    what: 'FTube stores muted content types and their channel IDs in this browser under a hash of your selected account. Enabling every type for a channel removes its saved filter. These choices affect only the FTube inbox.',
+  },
+  {
     title: 'Your YouTube visitor ID',
     what: 'The ID YouTube gives this browser, and the YouTube video server it last used. Replaced when you sign in or sign out.',
   },

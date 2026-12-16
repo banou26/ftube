@@ -144,7 +144,7 @@ const rootStyle = css`
 `
 
 export const Menu = (
-  { trigger, children, label, align = 'end', side, class: className, panelClass, panelCss, onOpenChange }: {
+  { trigger, children, label, align = 'end', side, class: className, panelClass, panelCss, onOpenChange, suspendDismiss }: {
     trigger: MenuTrigger
     children: ComponentChildren
     label: string
@@ -154,6 +154,8 @@ export const Menu = (
     panelClass?: string
     panelCss?: SerializedStyles
     onOpenChange?: (open: boolean) => void
+    /** Keep the panel behind an action dialog until that dialog returns focus. */
+    suspendDismiss?: boolean
   },
 ) => {
   const [open, setOpen] = useState(false)
@@ -171,7 +173,7 @@ export const Menu = (
   }, [])
 
   const onClose = useCallback(() => change(false), [change])
-  useDismiss({ open, onClose, rootRef, panelRef, triggerRef })
+  useDismiss({ open: open && !suspendDismiss, onClose, rootRef, panelRef, triggerRef })
 
   const close = useCallback(() => {
     change(false)

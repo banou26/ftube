@@ -7,6 +7,8 @@ import { Bell, BellOff, BellRing, ExpandMore, Unsubscribe } from './symbols'
 import type { NotificationLevel } from '../generated/graphql'
 
 import { gql } from '../generated'
+import { bellState, INBOX_TYPES } from '../notifications/filters'
+import { useInboxPreferences } from '../notifications/preferences'
 import { lineFor } from './data-failure'
 import { MenuDivider, MenuItem, Popup, useDismiss } from './ui/popup'
 import { showToast } from './ui/toast'
@@ -194,7 +196,18 @@ const LEVELS: { level: NotificationLevel, label: string, Icon: typeof Bell }[] =
 ]
 
 const menuItemsOf = (panel: HTMLElement | null) =>
-  [...(panel?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
+  [...(panel?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])]
+
+const inboxHeading = css`
+  display: flex;
+  gap: 1.2rem;
+  justify-content: space-between;
+  padding: 0.6rem 1.6rem;
+  font-size: 1.3rem;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--text-secondary);
+`
 
 export const SubscribeButton = (
   { channelId, subscribed, notificationLevel, compact = false, tabIndex, active = true, onOpenChange }: {
@@ -231,7 +244,14 @@ export const SubscribeButton = (
 
   const pending = subscribing || levelState.fetching
   const isSubscribed = subscribed === true
-  const level = LEVELS.find(entry => entry.level === notificationLevel) ?? LEVELS[1]!
+  const level = LEVELS.find(entry => entry.level === notificationLevel)
+  const inbox = useInboxPreferences()
+  const muted = (channelId ? inbox?.filters.get(channelId) : undefined) ?? []
+  const summary = !muted.length ? 'All' : muted.length === INBOX_TYPES.length ? 'None' : 'Some'
+  const status = bellState(notificationLevel, muted.length)
+  const BellIcon = status === 'none' ? BellOff : status === 'all' ? BellRing : Bell
+  const detail = [level?.label, muted.length ? `FTube inbox: ${summary}` : undefined].filter(Boolean).join(' · ')
+  const suffix = detail ? `: ${detail}` : ''
   const [burstKey, setBurstKey] = useState(0)
   const [bursting, setBursting] = useState(false)
   const burstTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -299,18 +319,18 @@ export const SubscribeButton = (
       event.stopPropagation()
       const delta = event.key === 'ArrowDown' ? 1 : -1
       const next = from === -1 ? (delta > 0 ? 0 : items.length - 1) : (from + delta + items.length) % items.length
-      items[next]?.focus({ preventScroll: true })
+      items[next]?.focus()
     } else if (event.key === 'Home') {
       event.preventDefault()
-      items[0]?.focus({ preventScroll: true })
+      items[0]?.focus()
     } else if (event.key === 'End') {
       event.preventDefault()
-      items[items.length - 1]?.focus({ preventScroll: true })
+      items[items.length - 1]?.focus()
     } else if (event.key === 'Tab') {
       event.preventDefault()
       const delta = event.shiftKey ? -1 : 1
       const next = from === -1 ? (delta > 0 ? 0 : items.length - 1) : (from + delta + items.length) % items.length
-      items[next]?.focus({ preventScroll: true })
+      items[next]?.focus()
     }
   }
 
@@ -373,31 +393,50 @@ export const SubscribeButton = (
             ref={triggerRef}
             type='button'
             className={bursting ? 'subscribe subscribed bursting' : 'subscribe subscribed'}
-            aria-label={compact ? `Subscribed, notifications: ${level.label}` : undefined}
-            title={compact ? undefined : `Notifications: ${level.label}`}
+            aria-label={compact ? `Subscribed, notifications${suffix}` : undefined}
+            title={compact ? undefined : `Notifications${suffix}`}
+            data-bell-state={status}
             aria-haspopup='menu'
             aria-expanded={open}
             tabIndex={tabIndex}
             aria-disabled={pending || undefined}
             onClick={() => { if (!pending) changeOpen(!open) }}
           >
-            <level.Icon size={20} filled={level.level === 'ALL'} />
+            <BellIcon size={20} filled={status === 'all'} />
             {compact ? undefined : 'Subscribed'}
             <ExpandMore size={14} />
           </button>
           {open
             ? (
               <Popup label='Notifications' align='start' anchor={triggerRef} panelRef={panelRef} onKeyDown={onMenuKeyDown}>
+                {inbox && <div css={inboxHeading}>YouTube notifications</div>}
                 {LEVELS.map(entry => (
                   <MenuItem
                     key={entry.level}
                     icon={entry.Icon}
-                    selected={entry.level === level.level}
+                    selected={entry.level === notificationLevel}
                     onSelect={() => onLevel(entry.level)}
                   >
                     {entry.label}
                   </MenuItem>
                 ))}
+                {inbox && channelId && (
+                  <div role='group' aria-label='FTube inbox filters'>
+                    <MenuDivider />
+                    <div css={inboxHeading}>FTube inbox <span>{summary}</span></div>
+                    {INBOX_TYPES.map(({ type, label }) => (
+                      <MenuItem
+                        key={type}
+                        role='menuitemcheckbox'
+                        selected={!muted.includes(type)}
+                        toggle
+                        onSelect={() => inbox.toggle(channelId, type)}
+                      >
+                        {label}
+                      </MenuItem>
+                    ))}
+                  </div>
+                )}
                 <MenuDivider />
                 <MenuItem icon={Unsubscribe} onSelect={onUnsubscribe}>
                   Unsubscribe

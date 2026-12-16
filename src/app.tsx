@@ -17,6 +17,7 @@ import { useParty } from './party/use-party'
 import { useTruncatedTooltips } from './components/truncated-title'
 import ErrorBoundary from './components/ui/error-boundary'
 import { KeyboardNavigationHost } from './navigation/keyboard-nav'
+import { InboxPreferences } from './notifications/preferences'
 import PersistentPlayer from './player/persistent-player'
 import { useMountedEmbedState } from './player/embed-package'
 import { isEmbedPath, parseEmbedRoute } from './player/embed-params'
@@ -471,7 +472,7 @@ export const App = () => {
       </ErrorBoundary>
     )
   }
-  return <MainApp />
+  return <InboxPreferences><MainApp /></InboxPreferences>
 }
 
 export default App
