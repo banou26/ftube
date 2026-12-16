@@ -17,6 +17,7 @@ import { HeaderMenu } from './header-menu'
 import { MOBILE_SEARCH_MAX_WIDTH, registerHeaderSearchFocus, setMobileSearchOpen, useMobileSearchOpen } from './mobile-search'
 import { NotificationsMenu } from './notifications-menu'
 import { PartyWidget } from './party-widget'
+import { RewindButton } from './rewind-button'
 import { readSavedSearchFilters, searchQueryHref } from './search-filters'
 import { splitSuggestion } from './suggestion'
 import Keycaps from '../navigation/keycaps'
@@ -28,7 +29,7 @@ import {
   registerEasterEggSearchBox,
   useEasterEggHeaderActive,
 } from '../easter-egg/header-bridge'
-import { useSession } from '../session'
+import { channelKey, useSession } from '../session'
 import { getSettings, useSetting } from '../settings'
 import { checkSignInReturn, signIn } from '../sign-in'
 
@@ -522,6 +523,10 @@ const style = css`
     margin: 0 0.4rem;
   }
 
+  @media (max-width: 1119px) {
+    .icon-button.rewind-entry { display: none; }
+  }
+
   @media (min-width: 657px) and (max-width: 1359px) {
     .end {
       gap: 0.4rem;
@@ -665,6 +670,9 @@ const HeaderAccount = ({ compact }: { compact: boolean }) => {
   const signedIn = session.ready && session.signedIn && !retryCheck
   return (
     <>
+      {!compact && path !== '/feed/history' && signedIn && (
+        <RewindButton key={channelKey(session.accounts.find(account => account.selected) ?? {})} source={{ kind: 'account' }} iconOnly />
+      )}
       {pending ? <span className='pending-bell' aria-hidden='true' /> : signedIn ? <NotificationsMenu /> : undefined}
       {!compact && (
         <Link

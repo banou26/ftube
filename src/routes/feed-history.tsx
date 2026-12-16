@@ -18,6 +18,7 @@ import { DataFailure, lineFor } from '../components/data-failure'
 import { useExtensionExposed } from '../components/extension-notice'
 import { FeedViewButtons } from '../components/feed-view-controls'
 import { LibraryTypeFilter } from '../components/library-filters'
+import { RewindButton } from '../components/rewind-button'
 import { SignedOutPrompt } from '../components/signed-out-prompt'
 import { Dialog } from '../components/ui/dialog'
 import { showToast } from '../components/ui/toast'
@@ -32,7 +33,7 @@ import { deleteImportedHistory, readImportedHistory } from '../history/store'
 import { startPlatform } from '../engine/platform'
 import { matchesGlobalFeedRules } from '../feeds/filter'
 import { useFeedViewSettings } from '../feeds/settings'
-import { useSession } from '../session'
+import { channelKey, useSession } from '../session'
 import { useSetting } from '../settings'
 import { signIn } from '../sign-in'
 import { dismissUndoableToast, showUndoableToast } from '../undo'
@@ -140,14 +141,15 @@ const style = css`
     margin-bottom: 0.4rem;
   }
 
-  .head {
+  .head, .history-header {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 1.2rem 1.6rem;
-    margin-bottom: 2rem;
   }
+
+  .head { margin-bottom: 2rem; }
 
   .heading {
     margin: 0;
@@ -818,7 +820,13 @@ const HistorySkeleton = () => (
 
 const HistoryFeedPage = () => {
   useDocumentTitle('History')
-  const { ready, signedIn } = useSession()
+  const { ready, signedIn, accounts } = useSession()
+  if (!ready) return <HistorySkeleton />
+  if (!signedIn) return <SignedOutHistory onSignIn={signIn} />
+  return <AccountHistory key={channelKey(accounts.find(account => account.selected) ?? {})} />
+}
+
+const AccountHistory = () => {
   const [draftQuery, setDraftQuery] = useState('')
   const [submittedQuery, setSubmittedQuery] = useState('')
   const [clearOpen, setClearOpen] = useState(false)
@@ -835,8 +843,6 @@ const HistoryFeedPage = () => {
   const [{ data, error, fetching, operation }, reexecute] = useQuery({
     query: WATCH_HISTORY_QUERY,
     variables: { query: expectedQuery, cursor: requested },
-    // the source refuses this feed when signed out and errors are unmasked, so the refusal would land in the UI verbatim
-    pause: !ready || !signedIn,
   })
   const [, clearHistory] = useMutation(CLEAR_HISTORY)
   const [, setHistoryPaused] = useMutation(SET_HISTORY_PAUSED)
@@ -958,15 +964,15 @@ const HistoryFeedPage = () => {
     })
   }
 
-  if (!ready) return <HistorySkeleton />
-
-  if (!signedIn) return <SignedOutHistory onSignIn={signIn} />
-
   return (
     <main css={style}>
       <div className='history-layout'>
         <div className='history-header'>
           <h1 className='heading'>Watch history</h1>
+          <RewindButton source={{
+            kind: 'account', removed, paused: pausedOverride,
+            ...(!submittedQuery && pages.length ? { pages, asOf: now } : {}),
+          }} />
         </div>
         <aside className='history-rail' aria-label='Watch history controls'>
           <HistorySearchForm
@@ -1152,7 +1158,7 @@ const SignedOutHistory = ({ onSignIn }: { onSignIn: () => void }) => {
   }
 
   return (
-    <ImportedHistoryView entries={imported.entries} partial={imported.partial} failure={failure}>
+    <ImportedHistoryView key={imported.importedAt} entries={imported.entries} partial={imported.partial} failure={failure}>
       {offered ? importButton('Import again') : undefined}
       {deleteButton}
     </ImportedHistoryView>
@@ -1175,6 +1181,7 @@ export const ImportedHistoryView = (
     <main css={style} className='imported'>
       <div className='head'>
         <h1 className='heading'>Watch history</h1>
+        <RewindButton source={{ kind: 'import', entries, partial }} />
       </div>
       <div className='actions'>{children}</div>
       <HistorySearchForm
