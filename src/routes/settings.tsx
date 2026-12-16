@@ -137,8 +137,15 @@ export const SettingsPage = () => {
     const keep = preserveFocus.current
     preserveFocus.current = false
     if (directory) {
-      if (returnTo.current) document.getElementById('settings-nav-' + returnTo.current)?.focus()
-      return
+      const link = returnTo.current && document.getElementById('settings-nav-' + returnTo.current)
+      if (!link) return
+      link.focus({ preventScroll: true })
+      // History can restore its scroll position after focus. Once it does,
+      // reveal the whole row between the fixed header and phone navigation.
+      const frame = requestAnimationFrame(() => {
+        if (document.activeElement === link) link.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+      })
+      return () => cancelAnimationFrame(frame)
     }
     if (navigation) {
       window.scrollTo({ top: 0, behavior: 'instant' })

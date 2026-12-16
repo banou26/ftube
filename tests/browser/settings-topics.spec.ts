@@ -42,6 +42,16 @@ test('the phone directory restores the selected category on Back and direct link
   await expect(nav.locator('small').first()).toHaveCSS('display', 'block')
   await expect(main.locator('.settings-panel')).toHaveCount(0)
   const back = main.getByRole('link', { name: 'Back to Settings' })
+  const visibleChoice = async (label: string) => {
+    const link = nav.getByRole('link', { name: label, exact: true })
+    await expect(link).toBeFocused()
+    await expect.poll(() => link.evaluate(node => {
+      const rect = node.getBoundingClientRect()
+      const top = document.querySelector('header')!.getBoundingClientRect().bottom
+      const bottom = document.querySelector('nav[aria-label="Phone navigation"]')!.getBoundingClientRect().top
+      return Math.round(Math.min(rect.top - top, bottom - rect.bottom))
+    }), { message: `${label} must stay between the two fixed bars` }).toBeGreaterThanOrEqual(0)
+  }
   for (const { id, label } of SETTINGS_SECTIONS) {
     const link = nav.getByRole('link', { name: label, exact: true })
     await link.click()
@@ -51,13 +61,16 @@ test('the phone directory restores the selected category on Back and direct link
     await expect(nav).toHaveCount(0)
     expect(await main.evaluate(node => document.documentElement.scrollWidth <= innerWidth && node.scrollWidth <= node.clientWidth), label).toBe(true)
     await back.click()
-    await expect(link).toBeFocused()
-    await expect(link).toBeInViewport()
+    await visibleChoice(label)
   }
+  await nav.getByRole('link', { name: 'Privacy & sharing' }).click()
+  await expect(main).toHaveAttribute('data-settings-page', 'privacy')
+  await page.goBack()
+  await visibleChoice('Privacy & sharing')
   await page.goto('/settings?section=addons')
   await back.click()
   await expect(main).toHaveAttribute('data-settings-page', 'directory')
-  await expect(nav.getByRole('link', { name: 'Add-ons' })).toBeFocused()
+  await visibleChoice('Add-ons')
 })
 
 test('every search destination has a control or a reachable parent in exactly one section', async ({ page }) => {
