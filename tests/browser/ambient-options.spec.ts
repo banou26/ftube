@@ -24,7 +24,7 @@ test('configures ambient area, spread, filling mode, and live preview in Playbac
   const main = page.getByRole('main')
   await expect(main.getByRole('checkbox', { name: 'Ambient mode', exact: true })).toHaveCount(0)
 
-  await main.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Playback and performance', exact: true }).click()
+  await main.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Playback', exact: true }).click()
   await expect(page).toHaveURL(/\/settings\?section=playback$/)
 
   // Single Ambient mode heading paired with one clearly named Enable ambient glow switch.
@@ -46,34 +46,30 @@ test('configures ambient area, spread, filling mode, and live preview in Playbac
   expect(previewBox!.x).toBeGreaterThan(controlsBox!.x)
   await expect(previewRail).toHaveCSS('position', 'sticky')
 
-  const areaGroup = main.getByRole('group', { name: 'Ambient area', exact: true })
-  const fillGroup = main.getByRole('group', { name: 'Filling mode', exact: true })
+  const areaGroup = main.getByRole('combobox', { name: 'Ambient area', exact: true })
+  const fillGroup = main.getByRole('combobox', { name: 'Filling mode', exact: true })
   const spreadSlider = main.getByRole('slider', { name: 'Ambient spread', exact: true })
   await expect(areaGroup).toBeVisible()
   await expect(spreadSlider).toHaveValue('100')
   await expect(fillGroup).toBeVisible()
-  await expect(main.getByText('Soft halo glowing evenly around all sides of the player.')).toBeVisible()
-  await expect(main.getByText('Samples the outer edges of the video so nearby glow matches each border.')).toBeVisible()
 
-  await areaGroup.getByRole('button', { name: 'Full page', exact: true }).click()
+  await areaGroup.selectOption('full-page')
   await main.getByRole('group', { name: 'Ambient spread presets', exact: true }).getByRole('button', { name: '150%', exact: true }).click()
-  await fillGroup.getByRole('button', { name: 'Vivid', exact: true }).click()
+  await fillGroup.selectOption('vivid')
 
-  await expect(areaGroup.getByRole('button', { name: 'Full page', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(areaGroup).toHaveValue('full-page')
   await expect(spreadSlider).toHaveValue('150')
   await expect(main.locator('[data-ambient-spread-value]')).toHaveText('150%')
-  await expect(fillGroup.getByRole('button', { name: 'Vivid', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(fillGroup).toHaveValue('vivid')
   await expect(preview).toHaveAttribute('data-ambient-area', 'full-page')
   await expect(preview).toHaveAttribute('data-ambient-spread', '150')
   await expect(preview).toHaveAttribute('data-ambient-fill-mode', 'vivid')
-  await expect(main.getByText('Fills the entire page backdrop behind the header and sidebar.')).toBeVisible()
-  await expect(main.getByText('Boosts color saturation and brightness for a stronger glow.')).toBeVisible()
 
-  // Toggling Enable ambient glow off disables customization sub-options without erasing them and updates the shared preview to glow off.
+  // Turning off ambient glow hides customization sub-options without erasing them and updates the shared preview to glow off.
   await ambientCheckbox.uncheck()
-  await expect(areaGroup.getByRole('button', { name: 'Full page', exact: true })).toBeDisabled()
-  await expect(spreadSlider).toBeDisabled()
-  await expect(fillGroup.getByRole('button', { name: 'Vivid', exact: true })).toBeDisabled()
+  await expect(areaGroup).toHaveCount(0)
+  await expect(spreadSlider).toHaveCount(0)
+  await expect(fillGroup).toHaveCount(0)
   await expect(preview).toHaveAttribute('data-ambient-mode', 'false')
   await expect(preview.locator('[data-ambient-preview-glow]')).toHaveAttribute('data-active', 'false')
   await expect(preview.locator('[data-ambient-preview-bars]')).toHaveAttribute('data-active', 'false')
@@ -83,12 +79,12 @@ test('configures ambient area, spread, filling mode, and live preview in Playbac
   await expect(ambientCheckbox).not.toBeChecked()
   await expect(preview).toHaveAttribute('data-ambient-mode', 'false')
   await ambientCheckbox.check()
-  await expect(areaGroup.getByRole('button', { name: 'Full page', exact: true })).toBeEnabled()
+  await expect(areaGroup).toBeEnabled()
   await expect(spreadSlider).toBeEnabled()
-  await expect(fillGroup.getByRole('button', { name: 'Vivid', exact: true })).toBeEnabled()
-  await expect(areaGroup.getByRole('button', { name: 'Full page', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(fillGroup).toBeEnabled()
+  await expect(areaGroup).toHaveValue('full-page')
   await expect(spreadSlider).toHaveValue('150')
-  await expect(fillGroup.getByRole('button', { name: 'Vivid', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(fillGroup).toHaveValue('vivid')
   await expect(preview).toHaveAttribute('data-ambient-area', 'full-page')
 })
 
@@ -103,18 +99,18 @@ test('reflects real quality, theater, playback, speed, captions, fullscreen, sho
   await expect(preview).toBeVisible({ timeout: 30_000 })
 
   // 1. Quality and Theater choices stay compact at the top and update real preview state.
-  await main.getByRole('group', { name: 'Default quality', exact: true }).getByRole('button', { name: '2160p', exact: true }).click()
+  await main.getByRole('combobox', { name: 'Default quality', exact: true }).selectOption({ label: '2160p' })
   await expect(preview).toHaveAttribute('data-preview-quality', '2160p')
   await expect(preview.locator('[data-preview-quality-label]')).toHaveText('2160p')
   await expect(preview.locator('[data-preview-quality-badge]')).toHaveText('4K')
 
-  await main.getByRole('group', { name: 'Theater mode', exact: true }).getByRole('button', { name: 'Theater', exact: true }).click()
+  await main.getByRole('combobox', { name: 'Theater mode', exact: true }).selectOption({ label: 'Theater' })
   await expect(preview).toHaveAttribute('data-theater-mode', 'theater')
   await expect(preview.locator('.mini-upnext')).toBeHidden()
-  await main.getByRole('group', { name: 'Theater mode', exact: true }).getByRole('button', { name: 'Fullscreen theater', exact: true }).click()
+  await main.getByRole('combobox', { name: 'Theater mode', exact: true }).selectOption({ label: 'Fullscreen theater' })
   await expect(preview).toHaveAttribute('data-theater-mode', 'fullscreen')
   await expect(preview.locator('.mini-meta')).toBeHidden()
-  await main.getByRole('group', { name: 'Theater mode', exact: true }).getByRole('button', { name: 'Default', exact: true }).click()
+  await main.getByRole('combobox', { name: 'Theater mode', exact: true }).selectOption({ label: 'Default' })
   await expect(preview.locator('.mini-upnext')).toBeVisible()
   await expect(preview.locator('.mini-meta')).toBeVisible()
 
@@ -131,41 +127,39 @@ test('reflects real quality, theater, playback, speed, captions, fullscreen, sho
   await expect(preview.locator('[data-preview-annotations-badge]')).toBeVisible()
   await main.getByRole('checkbox', { name: 'Stable Volume', exact: true }).check()
   await main.getByRole('checkbox', { name: 'Autoplay', exact: true }).uncheck()
-  await main.getByRole('checkbox', { name: 'Video preview on hover', exact: true }).uncheck()
   await main.getByRole('checkbox', { name: 'Annotations', exact: true }).uncheck()
+  const go = (name: string) => main.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name, exact: true }).click()
+  await go('Add-ons')
   await main.getByRole('checkbox', { name: 'Show dislike counts', exact: true }).uncheck()
   await main.getByRole('checkbox', { name: 'Skip sponsors', exact: true }).uncheck()
+  await go('Playback')
   await expect(preview.locator('[data-preview-stable-volume-badge]')).toBeVisible()
   await expect(preview.locator('[data-preview-autoplay]')).toHaveAttribute('data-preview-autoplay', 'off')
   await expect(preview.locator('[data-preview-annotations-badge]')).toHaveCount(0)
   await expect(preview.locator('[data-preview-dislike-count]')).toHaveCount(0)
   await expect(preview.locator('[data-preview-sponsor-segment]')).toHaveCount(0)
 
+  await main.locator('[data-setting-group="speed"] summary').click()
   await main.getByRole('button', { name: '2.0', exact: true }).click()
   await expect(preview).toHaveAttribute('data-preview-speed', '2x')
-  await main.getByRole('group', { name: 'Maximum playback speed', exact: true }).getByRole('button', { name: '1.5x', exact: true }).click()
+  await main.getByRole('combobox', { name: 'Maximum playback speed', exact: true }).selectOption({ label: '1.5x' })
   await expect(preview).toHaveAttribute('data-preview-speed', '1.5x')
 
+  await main.locator('[data-setting-group="speed"] summary').click()
+  await expect(main.locator('[data-setting-group="speed"] summary')).toContainText('1.5x')
+  await go('Subtitles')
   await main.getByRole('checkbox', { name: 'Always show captions', exact: true }).check()
   await main.getByLabel('Preferred subtitle language', { exact: true }).selectOption('ja')
+  await go('Playback')
   await expect(preview).toHaveAttribute('data-preview-captions-state', 'on')
   await expect(preview.locator('[data-preview-caption-cue]')).toHaveAttribute('data-preview-caption-lang', 'ja')
-  await main.getByLabel('Add skipped video language', { exact: true }).selectOption('en')
+  await go('Subtitles')
+  await main.getByLabel('Skip automatic captions for', { exact: true }).selectOption('en')
+  await go('Playback')
   await expect(preview).toHaveAttribute('data-preview-captions-state', 'skipped')
   await expect(preview.locator('[data-preview-caption-cue]')).toHaveCount(0)
 
-  // 4. Lower disclosure sections collapse cleanly while showing accurate current selection summaries.
-  for (const key of ['options', 'speed', 'captions'] as const) {
-    const details = main.locator(`[data-playback-section="${key}"]`)
-    await details.locator('> summary').click()
-    await expect(details).not.toHaveAttribute('open', '')
-    await expect(details.locator(`[data-playback-summary="${key}"]`)).toBeVisible()
-  }
-  await expect(main.locator('[data-playback-summary="options"]')).toHaveText('Stable Volume')
-  await expect(main.locator('[data-playback-summary="speed"]')).toHaveText('1.50x · Max 1.5x')
-  await expect(main.locator('[data-playback-summary="captions"]')).toHaveText('Always on · Japanese (ja) · Skip 1')
-
-  // 5. Preview fullscreen suppresses ambient glow/bars and fills the preview viewport.
+  // 4. Preview fullscreen suppresses ambient glow/bars and fills the preview viewport.
   const fsToggle = preview.locator('[data-preview-fullscreen-toggle]')
   await fsToggle.click()
   await expect(preview).toHaveAttribute('data-preview-fullscreen', 'true')
@@ -176,7 +170,7 @@ test('reflects real quality, theater, playback, speed, captions, fullscreen, sho
   await expect(preview).toHaveAttribute('data-preview-fullscreen', 'false')
   await expect(preview.locator('[data-ambient-preview-glow]')).toHaveAttribute('data-active', 'true')
 
-  // 6. Short, intermediate, and narrow viewports keep preview controls and Watch meta unclipped with zero horizontal overflow.
+  // 5. Short, intermediate, and narrow viewports keep preview controls and Watch meta unclipped with zero horizontal overflow.
   await page.setViewportSize({ width: 1280, height: 520 })
   await main.locator('[data-setting-target="ambient-fill-mode"]').scrollIntoViewIfNeeded()
   const shortBox = (await preview.boundingBox())!
@@ -390,8 +384,8 @@ test('aligns Settings live preview canvas, bar fill, theme opacity, and full-pag
   await expect(preview.locator('.mini-frame [data-ambient-preview-bars="true"]')).toHaveCount(1)
 
   // Average mode derives the exact mean color of the rendered preview frame canvas rather than static mismatched colors.
-  const fillGroup = main.getByRole('group', { name: 'Filling mode', exact: true })
-  await fillGroup.getByRole('button', { name: 'Average color', exact: true }).click()
+  const fillGroup = main.getByRole('combobox', { name: 'Filling mode', exact: true })
+  await fillGroup.selectOption('average')
   const avgMatch = await preview.evaluate((el) => {
     const gCanvas = el.querySelector<HTMLCanvasElement>('[data-ambient-preview-glow] canvas')!
     const fCanvas = el.querySelector<HTMLCanvasElement>('.mini-frame canvas[data-ambient-preview-frame]')!
@@ -418,11 +412,11 @@ test('aligns Settings live preview canvas, bar fill, theme opacity, and full-pag
   }
 
   // Around keeps header/sidebar tinted solid; Full page lets full-page glow show behind transparent mini header/sidebar/chips.
-  const areaGroup = main.getByRole('group', { name: 'Ambient area', exact: true })
+  const areaGroup = main.getByRole('combobox', { name: 'Ambient area', exact: true })
   const headerAlphaAround = await preview.locator('.mini-header').evaluate(el => getComputedStyle(el).backgroundColor)
   expect(headerAlphaAround).not.toBe('rgba(0, 0, 0, 0)')
 
-  await areaGroup.getByRole('button', { name: 'Full page', exact: true }).click()
+  await areaGroup.selectOption('full-page')
   await expect(preview.locator('.mini-header')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await expect(preview.locator('.mini-sidebar')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
 

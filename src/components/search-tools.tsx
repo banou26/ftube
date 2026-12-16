@@ -249,7 +249,7 @@ export const SearchTools = ({ params, hideShorts, unwatched, watched }: {
                 {group.param === 'upload_date' && (
                   <MenuItem label='Custom range' icon={dates ? Check : undefined} onSelect={() => setEditingDates(true)} />
                 )}
-                {group.param === 'type' && hideShorts && <MenuItem href='/settings?section=general' label='Hide Shorts settings' />}
+                {group.param === 'type' && hideShorts && <MenuItem href='/settings?section=home&setting=hide-shorts' label='Hide Shorts settings' />}
               </Menu>
             )
           })}
@@ -331,7 +331,7 @@ export const SearchTools = ({ params, hideShorts, unwatched, watched }: {
               ))}
             </div>
             <footer>
-              {hideShorts && <Link href='/settings?section=general' onClick={close}>Hide Shorts settings</Link>}
+              {hideShorts && <Link href='/settings?section=home&setting=hide-shorts' onClick={close}>Hide Shorts settings</Link>}
               {active && <Link href={reset} onClick={clearSavedSearchFilters}>Clear filters</Link>}
               <button type='button' onClick={close}>Done</button>
             </footer>

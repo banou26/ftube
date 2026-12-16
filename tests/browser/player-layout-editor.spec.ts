@@ -51,7 +51,9 @@ test('creating and switching a named profile preserves the old toolbar and each 
   await active.selectOption({ label: 'Movies' })
   await expect(heat).not.toBeChecked()
   await expect(preview).toBeVisible()
-  await expect(page.locator('[data-bar-side="center"] [data-bar-control-row="play"]')).toBeVisible()
+  await open(page)
+  await expect(dialog.locator('[data-toolbar-zone="center"] [data-placed-control="play"]')).toBeVisible()
+  await button(dialog, 'Cancel').click()
 })
 
 test('profile edits, deletion and bar reset stay in a draft until Save and support undo', async ({ page }) => {
@@ -260,7 +262,7 @@ test('switching profiles retires Undo for a different setup', async ({ page }) =
   await expect(button(page, 'Undo')).toHaveCount(0, { timeout: 1500 })
   const heat = page.getByRole('checkbox', { name: 'Show most replayed moments' })
   await heat.uncheck()
-  await button(page, 'Reset player settings').click()
+  await button(page, 'Reset player controls').click()
   await expect(button(page, 'Undo')).toBeVisible()
   await profile.selectOption({ label: 'Film' })
   await expect(button(page, 'Undo')).toHaveCount(0, { timeout: 1500 })

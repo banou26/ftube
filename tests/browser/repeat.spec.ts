@@ -169,10 +169,13 @@ test('customization settings govern primary Repeat click behavior, marker visibi
   await page.getByRole('option', { name: /Show repeat start marker on seek bar/ }).click()
   await expect(section.locator('[data-setting-target="show-repeat-start-marker"]')).toBeFocused()
 
-  await section.getByRole('button', { name: 'Repeat from current time', exact: true }).click()
+  await section.getByRole('combobox', { name: 'Repeat button action' }).selectOption('custom-current')
   await section.getByRole('checkbox', { name: 'Show repeat start marker on seek bar', exact: true }).uncheck()
-  const gearDetails = section.locator('[data-setting-target="player-menu-items"]')
-  await gearDetails.getByRole('checkbox', { name: 'Show Repeat in settings menu' }).check()
+  await section.getByRole('button', { name: 'Edit player layout' }).click()
+  const editor = page.getByRole('dialog', { name: 'Customize player' })
+  await editor.getByRole('button', { name: 'Open More options' }).click()
+  await editor.getByRole('button', { name: 'Add Repeat to More options' }).click()
+  await editor.getByRole('button', { name: 'Save', exact: true }).click()
 
   const { player, video } = await setupWatch(page)
   await player.hover()

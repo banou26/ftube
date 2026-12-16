@@ -21,7 +21,7 @@ const contrastFromRgb = (fg: string, bg: string) => {
 
 const openAppearanceTab = async (page: import('@playwright/test').Page) => {
   await page.goto('/settings')
-  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Customization', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Appearance', exact: true }).click()
   const custom = page.locator('#custom-appearance')
   await expect(custom).toBeVisible()
   return custom
@@ -454,35 +454,35 @@ test('refreshes the browser favicon immediately when picking a custom theme acce
   expect(reset.preview).toEqual(reset.favicon)
 })
 
-test('organizes Settings into side-menu sections and previews all accent-affected UI elements in Customization', async ({ page }) => {
+test('organizes Settings into side-menu sections and previews all accent-affected UI elements in Appearance', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.goto('/settings')
 
   const main = page.getByRole('main')
   const nav = main.getByRole('navigation', { name: 'Settings' })
-  const generalNav = nav.getByRole('link', { name: 'General', exact: true })
-  const customizationNav = nav.getByRole('link', { name: 'Customization', exact: true })
+  const generalNav = nav.getByRole('link', { name: 'Home & feeds', exact: true })
+  const customizationNav = nav.getByRole('link', { name: 'Appearance', exact: true })
   await expect(generalNav).toHaveAttribute('aria-current', 'page')
   await expect(customizationNav).not.toHaveAttribute('aria-current', 'page')
 
-  await expect(main.getByRole('checkbox', { name: 'Hide Shorts', exact: true })).toBeVisible()
+  await expect(main.getByRole('combobox', { name: 'Show Shorts', exact: true })).toBeVisible()
   await expect(main.locator('#custom-appearance')).toBeHidden()
   await expect(main.getByRole('button', { name: 'Device theme', exact: true })).toBeHidden()
   await expect(main.getByRole('checkbox', { name: 'Ambient mode', exact: true })).toBeHidden()
 
   await customizationNav.click()
   await expect(customizationNav).toHaveAttribute('aria-current', 'page')
-  await expect(page).toHaveURL(/\/settings\?section=customization$/)
+  await expect(page).toHaveURL(/\/settings\?section=appearance$/)
   await expect(main.getByRole('button', { name: 'Device theme', exact: true })).toBeVisible()
   await expect(main.getByRole('checkbox', { name: 'Ambient mode', exact: true })).toHaveCount(0)
-  await expect(main.getByRole('checkbox', { name: 'Hide Shorts', exact: true })).toBeHidden()
+  await expect(main.getByRole('combobox', { name: 'Show Shorts', exact: true })).toBeHidden()
 
   const custom = main.locator('#custom-appearance')
   await expect(custom).toBeVisible()
 
-  // Persistence across reload while on Customization section
+  // Persistence across reload while on Appearance
   await page.reload()
-  await expect(nav.getByRole('link', { name: 'Customization', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(nav.getByRole('link', { name: 'Appearance', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect(main.locator('#custom-appearance')).toBeVisible()
 
   const brandMark = custom.locator('.preview-brand-mark path').first()
@@ -550,17 +550,17 @@ test('organizes Settings into side-menu sections and previews all accent-affecte
     ).toBe(true)
   }
 
-  // Deep link from /settings#custom-appearance and header menu opens Customization section directly
+  // Deep link from /settings#custom-appearance and header menu opens Appearance directly
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/settings#custom-appearance')
-  await expect(nav.getByRole('link', { name: 'Customization', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(nav.getByRole('link', { name: 'Appearance', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect(custom).toBeVisible()
 
   await page.goto('/privacy')
   await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('menuitem', { name: /^Appearance/ }).click()
   await page.getByRole('menuitem', { name: 'Custom appearance' }).click()
-  await expect(nav.getByRole('link', { name: 'Customization', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(nav.getByRole('link', { name: 'Appearance', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect(custom).toBeVisible()
 
   await custom.getByRole('button', { name: 'Reset custom appearance', exact: true }).click()
@@ -571,7 +571,7 @@ test('unifies Theme controls, validates hex without breaking preview, keeps seco
   const main = page.getByRole('main')
   const custom = await openAppearanceTab(page)
 
-  // Only one Theme section exists in Customization > Appearance (no separate row above tabs)
+  // Only one Theme section exists in Appearance (no separate row above tabs)
   await expect(main.locator('[data-setting-target="theme"]')).toHaveCount(0)
   await expect(custom.getByRole('heading', { name: 'Theme', exact: true })).toBeVisible()
 

@@ -6,38 +6,26 @@ const EMOJI_HARNESS = '/tests/browser/fixtures/emoji-picker-harness.tsx'
 
 const openEmojiPickerTab = async (page: import('@playwright/test').Page) => {
   await page.goto('/settings')
-  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Customization', exact: true }).click()
-  const appearanceTab = page.getByRole('tab', { name: 'Appearance', exact: true })
-  const emojiTab = page.getByRole('tab', { name: 'Emoji picker', exact: true })
-  await expect(appearanceTab).toHaveAttribute('aria-selected', 'true')
-  await expect(emojiTab).toBeVisible()
-  await emojiTab.click()
-  await expect(emojiTab).toHaveAttribute('aria-selected', 'true')
-  await expect(page).toHaveURL(/\/settings\?section=customization&tab=emoji-picker$/)
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Comments & emoji' }).click()
+  await expect(page).toHaveURL(/settings\?section=comments$/)
   return page.getByRole('region', { name: 'Emoji picker customization' })
 }
 
-test('navigates between Customization tabs including Emoji picker with URL persistence and fits phone viewport without overflow', async ({ page }) => {
+test('the emoji picker and preview share one keyboard-accessible page that fits on phones', async ({ page }) => {
   const section = await openEmojiPickerTab(page)
-  const preview = section.getByRole('region', { name: 'Emoji picker preview' }).or(section.locator('[aria-label="Emoji picker preview"]'))
+  const preview = section.locator('[aria-label="Emoji picker preview"]')
   await expect(preview).toBeVisible()
-
-  // Reloading keeps the Emoji picker sub-tab active.
   await page.reload()
-  const emojiTab = page.getByRole('tab', { name: 'Emoji picker', exact: true })
-  await expect(emojiTab).toHaveAttribute('aria-selected', 'true')
-  await expect(page.getByRole('region', { name: 'Emoji picker customization' })).toBeVisible()
-
-  // Keyboard arrow navigation steps across Appearance, Player, and Emoji picker tabs.
-  await emojiTab.focus()
-  await page.keyboard.press('ArrowLeft')
-  await expect(page.getByRole('tab', { name: 'Player', exact: true })).toHaveAttribute('aria-selected', 'true')
-  await page.keyboard.press('ArrowRight')
-  await expect(emojiTab).toHaveAttribute('aria-selected', 'true')
+  const current = page.getByRole('link', { name: 'Comments & emoji' })
+  await expect(current).toHaveAttribute('aria-current', 'page')
+  await current.press('ArrowUp')
+  await expect(page.getByRole('link', { name: 'Appearance' })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(current).toHaveAttribute('aria-current', 'page')
 
   // Wide columns and large emojis remain free of horizontal overflow even at 390px phone width.
-  await section.getByRole('group', { name: 'Emoji size', exact: true }).getByRole('button', { name: 'Large', exact: true }).click()
-  await section.getByRole('group', { name: 'Emojis per row', exact: true }).getByRole('button', { name: '10', exact: true }).click()
+  await section.getByRole('combobox', { name: 'Emoji size', exact: true }).selectOption({ label: 'Large' })
+  await section.getByRole('combobox', { name: 'Emojis per row', exact: true }).selectOption({ label: '10' })
 
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 844 })
@@ -65,23 +53,23 @@ test('updates the live Emoji picker preview immediately for skin tone, size, col
   await thumbsUp.click()
   await expect(preview.locator('[data-preview-picked="true"]')).toHaveText('👍🏽')
   await preview.getByRole('button', { name: 'Clear', exact: true }).click()
-  await expect(preview.locator('[data-preview-picked="true"]')).toHaveText('None')
+  await expect(preview.locator('[data-preview-picked="true"]')).toHaveCount(0)
 
   // Size, columns, height, and default category update live attributes and tab selection.
-  await section.getByRole('group', { name: 'Emoji size', exact: true }).getByRole('button', { name: 'Large', exact: true }).click()
+  await section.getByRole('combobox', { name: 'Emoji size', exact: true }).selectOption({ label: 'Large' })
   await expect(panel).toHaveAttribute('data-emoji-size', 'large')
 
-  await section.getByRole('group', { name: 'Emojis per row', exact: true }).getByRole('button', { name: '6', exact: true }).click()
+  await section.getByRole('combobox', { name: 'Emojis per row', exact: true }).selectOption({ label: '6' })
   await expect(panel).toHaveAttribute('data-emoji-columns', '6')
 
-  await section.getByRole('group', { name: 'Picker height', exact: true }).getByRole('button', { name: 'Tall', exact: true }).click()
+  await section.getByRole('combobox', { name: 'Picker height', exact: true }).selectOption({ label: 'Tall' })
   await expect(panel).toHaveAttribute('data-picker-height', 'tall')
 
-  await section.getByRole('group', { name: 'Default category', exact: true }).getByRole('button', { name: 'Hearts', exact: true }).click()
+  await section.getByRole('combobox', { name: 'Default category', exact: true }).selectOption({ label: 'Hearts' })
   await expect(panel.getByRole('tab', { name: 'Hearts', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect.poll(() => panel.locator('.emoji-grid').evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
 
-  // Visibility toggles show and hide parts of the preview picker live.
+  await section.locator('[data-setting-group="emoji-controls"] summary').click()
   await expect(panel.getByRole('searchbox', { name: 'Search emoji', exact: true })).toBeVisible()
   await section.getByRole('checkbox', { name: 'Show search bar', exact: true }).uncheck()
   await expect(panel.getByRole('searchbox', { name: 'Search emoji', exact: true })).toHaveCount(0)
@@ -112,8 +100,9 @@ test('propagates emoji picker customization settings into EmojiButton and suppor
 
   const section = await openEmojiPickerTab(page)
   await section.getByRole('group', { name: 'Default skin tone', exact: true }).getByRole('button', { name: 'Dark skin tone', exact: true }).click()
-  await section.getByRole('group', { name: 'Emojis per row', exact: true }).getByRole('button', { name: '6', exact: true }).click()
-  await section.getByRole('group', { name: 'Default category', exact: true }).getByRole('button', { name: 'Hearts', exact: true }).click()
+  await section.getByRole('combobox', { name: 'Emojis per row', exact: true }).selectOption({ label: '6' })
+  await section.getByRole('combobox', { name: 'Default category', exact: true }).selectOption({ label: 'Hearts' })
+  await section.locator('[data-setting-group="emoji-controls"] summary').click()
   await section.getByRole('checkbox', { name: 'Show search bar', exact: true }).uncheck()
   await section.getByRole('checkbox', { name: 'Show section headings', exact: true }).uncheck()
   await section.getByRole('checkbox', { name: 'Close after picking an emoji', exact: true }).check()
@@ -156,9 +145,10 @@ test('propagates emoji picker customization settings into EmojiButton and suppor
   // Reset to default restores defaults and Toast Undo restores customizations.
   await page.goto('/settings?section=customization&tab=emoji-picker')
   const reloadedSection = page.getByRole('region', { name: 'Emoji picker customization' })
+  await reloadedSection.locator('[data-setting-group="emoji-controls"] summary').click()
   await expect(reloadedSection.getByRole('checkbox', { name: 'Close after picking an emoji', exact: true })).toBeChecked()
 
-  await reloadedSection.getByRole('button', { name: 'Reset to default', exact: true }).click()
+  await page.getByRole('button', { name: 'Reset emoji picker settings', exact: true }).click()
   await expect(reloadedSection.getByRole('checkbox', { name: 'Show search bar', exact: true })).toBeChecked()
   await expect(reloadedSection.getByRole('checkbox', { name: 'Show section headings', exact: true })).toBeChecked()
   await expect(reloadedSection.getByRole('checkbox', { name: 'Close after picking an emoji', exact: true })).not.toBeChecked()

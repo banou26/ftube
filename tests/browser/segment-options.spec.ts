@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import { installMockPlayback } from './mock-playback'
 import { expect, test } from './test'
 
-const settings = '/settings?section=customization&tab=player'
+const settings = '/settings?section=addons'
 const watch = '/watch?v=dockvid0001'
 const ranges = [
   { category: 'intro', actionType: 'skip', segment: [10, 25] },
@@ -41,12 +41,15 @@ test('category settings persist and the player previews each enabled color witho
   await markerColor.fill('#234567')
   await select('Intro action').selectOption('prompt')
   await select('Interaction reminder action').selectOption('timeline')
+  await page.goto('/settings?section=player')
   const preview = page.locator('[data-preview-segment="intro"]')
   await expect(preview).toHaveCSS('background-color', 'rgb(35, 69, 103)')
   await expect(page.locator('[data-preview-sponsor-marker]')).toHaveCSS('background-color', 'rgb(0, 212, 0)')
+  await page.goto(settings)
+  await group.locator('summary').click()
   await group.getByLabel('Sponsor marker color').fill('#ca6517')
-  await expect(page.getByLabel('Sponsor segment hex color')).toHaveValue('#CA6517')
-  await page.goto('/settings?section=playback')
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings')!).sponsorColor)).toBe('#ca6517')
+  await page.reload()
   await group.locator('summary').click()
   await expect(select('Intro action')).toHaveValue('prompt')
   await expect(markerColor).toHaveValue('#234567')

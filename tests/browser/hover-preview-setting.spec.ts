@@ -3,10 +3,10 @@ import { expect, hideFknNotice, test } from './test'
 
 const PREVIEW_HARNESS = '/tests/browser/fixtures/preview-harness.tsx'
 
-test('Video preview on hover defaults on, shows labels only without notice text, persists across reload, updates summary, and is searchable', async ({ page }) => {
+test('Video preview on hover defaults on, shows labels only without notice text, persists across reload, and is searchable', async ({ page }) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await hideFknNotice(page)
-  await page.goto('/settings?section=playback')
+  await page.goto('/settings?section=home')
 
   const main = page.getByRole('main')
   const row = main.locator('[data-setting-row="hover-preview"]')
@@ -18,24 +18,14 @@ test('Video preview on hover defaults on, shows labels only without notice text,
   await expect(row).toHaveText('Video preview on hover')
   await expect(row.locator('.sub-note')).toHaveCount(0)
 
-  const details = main.locator('[data-playback-section="options"]')
-  const summaryToggle = details.locator('> summary')
-  await summaryToggle.click()
-  await expect(details.locator('[data-playback-summary="options"]')).toContainText('Hover preview')
-
-  await summaryToggle.click()
   await checkbox.uncheck()
   await expect(checkbox).not.toBeChecked()
-
-  await summaryToggle.click()
-  await expect(details.locator('[data-playback-summary="options"]')).not.toContainText('Hover preview')
 
   await page.reload()
   await expect(main.getByRole('checkbox', { name: 'Video preview on hover', exact: true })).not.toBeChecked()
 
-  // Settings search resolves to Playback options and focuses the checkbox.
-  await main.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'General', exact: true }).click()
-  await expect(page).toHaveURL(/\/settings(?:\?section=general)?$/)
+  await main.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Playback', exact: true }).click()
+  await expect(page).toHaveURL(/\/settings\?section=playback$/)
 
   const search = main.getByRole('combobox', { name: 'Search settings', exact: true })
   await search.fill('hover preview')
@@ -44,7 +34,7 @@ test('Video preview on hover defaults on, shows labels only without notice text,
   await expect(option).toBeVisible()
   await option.click()
 
-  await expect(page).toHaveURL(/\/settings\?section=playback$/)
+  await expect(page).toHaveURL(/\/settings\?section=home&setting=hover-preview$/)
   await expect(main.getByRole('checkbox', { name: 'Video preview on hover', exact: true })).toBeFocused()
 })
 
@@ -54,7 +44,7 @@ test('disabling Video preview on hover stops mouse previews across all 5 card su
   await installMockPlayback(page)
 
   // Turn hover preview off through Settings UI.
-  await page.goto('/settings?section=playback')
+  await page.goto('/settings?section=home')
   const checkbox = page.getByRole('main').getByRole('checkbox', { name: 'Video preview on hover', exact: true })
   await expect(checkbox).toBeVisible({ timeout: 30_000 })
   await checkbox.uncheck()

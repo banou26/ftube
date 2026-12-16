@@ -117,7 +117,7 @@ test('stops offering once declined, and settings brings it back', async ({ page 
 test('says nothing at all when the extension is installed', async ({ page }) => {
   await exposeExtension(page)
   await page.goto('/settings?section=advanced')
-  await expect(page.getByText('Through the FKN extension')).toBeVisible()
+  await expect(page.getByText('FKN extension connected')).toBeVisible()
   await expect(pillOf(page)).toHaveCount(0)
   await expect(toggleOf(page)).toHaveCount(0)
   await expect(settingsLinkOf(page)).toHaveCount(0)
@@ -133,7 +133,7 @@ test('withdraws the offer when the extension appears mid-session', async ({ page
   }, EXPOSURE_EVENT)
 
   await expect(pillOf(page)).toHaveCount(0)
-  await expect(page.getByText('Through the FKN extension')).toBeVisible()
+  await expect(page.getByText('FKN extension connected')).toBeVisible()
 })
 
 test('matches native YouTube header button sizing, monochrome icon contrast, and responsive collapse (APP-1123)', async ({ page }) => {

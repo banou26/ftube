@@ -141,7 +141,7 @@ const collapsePath = (pathname: string, search: string) =>
 
 const routeKeyOf = (pathname: string, search: string) => {
   const path = collapsePath(pathname, search)
-  // `/settings` manages section and tab query params internally so keyboard tab focus survives URL updates
+  // Settings keeps the sidebar and search field mounted across section changes.
   if (path === '/settings') return path
   const params = new URLSearchParams(search)
   for (const param of POSITION_PARAMS) params.delete(param)
@@ -260,7 +260,7 @@ const MainApp = () => {
   const pageRef = useRef<HTMLDivElement>(null)
 
   const isWatch = location.startsWith('/watch')
-  const overlayOnly = isWatch || tiny
+  const overlayOnly = isWatch || tiny || location === '/settings'
   const guideVariant = overlayOnly ? undefined : collapsed || narrow ? 'mini' as const : 'expanded' as const
   const hideShorts = useSetting('hideShorts')
   const fullPageAmbient = useFullPageAmbientActive()

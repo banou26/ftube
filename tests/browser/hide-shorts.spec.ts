@@ -129,36 +129,35 @@ test('Home-only filtering pauses after five hidden pages and keeps ordinary card
   await expect(home.getByText('Regular after hidden pages')).toBeVisible()
 })
 
-test('Settings Hide Shorts toggle persists across reload and updates expanded and mini guides immediately', async ({ page }) => {
+test('one Shorts visibility setting persists all three scopes and updates the Guide', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/settings')
-
-  const checkbox = page.getByRole('checkbox', { name: 'Hide Shorts', exact: true })
-  const guide = page.getByRole('navigation', { name: 'Guide' })
-
-  await expect(checkbox).not.toBeChecked()
-  await expect(guide.getByRole('link', { name: 'Shorts', exact: true })).toBeVisible()
-
-  await checkbox.check()
-  await expect(checkbox).toBeChecked()
-  await expect(guide.getByRole('link', { name: 'Shorts', exact: true })).toHaveCount(0)
-
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}') as { hideShorts?: boolean })
-  expect(saved.hideShorts).toBe(true)
-
+  const scope = page.getByRole('combobox', { name: 'Show Shorts' })
+  const guide = page.getByRole('dialog', { name: 'Guide' })
+  const checkGuide = async (visible: boolean) => {
+    await page.getByRole('button', { name: 'Guide', exact: true }).click()
+    await expect(guide.getByRole('link', { name: 'Home', exact: true })).toBeVisible()
+    await expect(guide.getByRole('link', { name: 'Subscriptions', exact: true })).toBeVisible()
+    await expect(guide.getByRole('link', { name: 'Shorts', exact: true })).toHaveCount(visible ? 1 : 0)
+    await guide.getByRole('button', { name: 'Close guide' }).click()
+  }
+  await expect(scope).toHaveValue('all')
+  await checkGuide(true)
+  await scope.selectOption('except-home')
   await page.reload()
-  await expect(checkbox).toBeChecked()
-  await expect(guide.getByRole('link', { name: 'Shorts', exact: true })).toHaveCount(0)
-
+  await expect(scope).toHaveValue('except-home')
+  await checkGuide(true)
+  await scope.selectOption('none')
+  await expect(page.getByRole('checkbox', { name: 'Auto-advance Shorts' })).toHaveCount(0)
+  await checkGuide(false)
+  await page.reload()
+  await expect(scope).toHaveValue('none')
   await page.setViewportSize({ width: 1100, height: 900 })
-  await expect(guide.getByRole('link', { name: 'Home', exact: true })).toBeVisible()
-  await expect(guide.getByRole('link', { name: 'Subscriptions', exact: true })).toBeVisible()
-  await expect(guide.getByRole('link', { name: 'Shorts', exact: true })).toHaveCount(0)
-
-  await checkbox.uncheck()
-  await expect(guide.getByRole('link', { name: 'Shorts', exact: true })).toBeVisible()
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await expect(guide.getByRole('link', { name: 'Shorts', exact: true })).toBeVisible()
+  await checkGuide(false)
+  await scope.selectOption('all')
+  await checkGuide(true)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings')!).hideShorts)).toBe(false)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:feed-view')!).hide.homeShorts)).toBe(false)
 })
 
 test('Hide Shorts redirects /shorts and channel Shorts tab routes cleanly', async ({ page }) => {
@@ -226,7 +225,7 @@ test('Hide Shorts removes Shorts from Home, Search, Channel, Watch, Subscription
   await search.getByRole('button', { name: /^Type/ }).click()
   const type = page.getByRole('menu', { name: 'Type' })
   await expect(type.getByRole('menuitemradio')).toHaveText(['Videos', 'Channels', 'Playlists', 'Movies'])
-  await expect(type.getByRole('menuitem', { name: 'Hide Shorts settings' })).toHaveAttribute('href', '/settings?section=general')
+  await expect(type.getByRole('menuitem', { name: 'Hide Shorts settings' })).toHaveAttribute('href', '/settings?section=home&setting=hide-shorts')
   await page.keyboard.press('Escape')
 
   await page.evaluate(async (path) => {

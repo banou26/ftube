@@ -1,29 +1,24 @@
 import { expect, it } from 'vite-plus/test'
 
-import { CUSTOMIZATION_TABS, readCustomizationTab, readSettingsSection, SETTINGS_SECTIONS, settingsTopicHref, settingsTopics } from '../../../src/routes/settings-sections'
+import { SETTINGS_SEARCH_ITEMS, searchSettings, settingsSearchHref } from '../../../src/routes/settings-search'
+import { readSettingsSection, readSettingsTarget } from '../../../src/routes/settings-sections'
 
-it('makes every settings topic addressable and leaves the existing unfiltered links intact', () => {
-  const links = new Set<string>()
-  for (const { id: section } of SETTINGS_SECTIONS) {
-    for (const { id: tab } of section === 'customization' ? CUSTOMIZATION_TABS : CUSTOMIZATION_TABS.slice(0, 1)) {
-      const all = settingsTopicHref(section, undefined, tab)
-      expect(all).not.toContain('group=')
-      for (const [id, label] of settingsTopics('', section, tab).topics) {
-        expect(label).toBeTruthy()
-        const href = settingsTopicHref(section, id, tab)
-        expect(links.has(href)).toBe(false)
-        links.add(href)
-        const search = new URL(href, 'https://ftube.fkn.app').search
-        expect(readSettingsSection(search, '')).toBe(section)
-        expect(readCustomizationTab(search, '')).toBe(tab)
-        expect(settingsTopics(search, section, tab).active).toBe(id)
-      }
-    }
+it('keeps one result for each setting, including the editor, DeArrow and recommendations reset', () => {
+  const targets = SETTINGS_SEARCH_ITEMS.map(item => item.targetSelector)
+  expect(new Set(targets).size).toBe(targets.length)
+  expect(SETTINGS_SEARCH_ITEMS.some(item => ['feed-dearrow', 'privacy-reset-recommendations', 'player-menu-items', 'player-bar-controls'].includes(item.id))).toBe(false)
+  for (const term of ['player layout', 'player bar', 'reorder gear', 'add a control', 'option pages', 'settings bar']) {
+    expect(searchSettings(term)[0]?.id, term).toBe('edit-player-layout')
   }
-  expect(settingsTopicHref('general')).toBe('/settings')
-  expect(settingsTopicHref('customization', 'menu', 'player')).toBe('/settings?section=customization&tab=player&group=menu')
-  expect(settingsTopicHref('customization', undefined, 'appearance')).toBe('/settings?section=customization')
-  expect(settingsTopics('?group=menu', 'customization', 'appearance').active).toBeUndefined()
-  expect(settingsTopics('?group=%22%5D', 'general', 'player').active).toBeUndefined()
-  expect(settingsTopics('?group=captions', 'advanced', 'player').topics).toEqual([])
+})
+
+it('links every search result to its own control on a single page', () => {
+  for (const item of SETTINGS_SEARCH_ITEMS) {
+    const query = new URL(settingsSearchHref(item), 'https://ftube.fkn.app').search
+    expect(readSettingsSection(query, '')).toBe(item.section)
+    expect(readSettingsTarget(query, '')).toBe(item.id)
+  }
+  expect(readSettingsTarget('?section=playback&group=ambient', '')).toBe('ambient-mode')
+  expect(readSettingsTarget('?section=customization&tab=player&group=bar', '')).toBe('edit-player-layout')
+  expect(readSettingsTarget('?section=advanced&setting=%22%5D', '')).toBeUndefined()
 })

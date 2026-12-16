@@ -83,7 +83,7 @@ test('renders icons, pill toggle switches, right chevrons, and dark glass surfac
   // Customize shortcut sits at the top-right, hides via settings, and supports both new-tab and same-tab navigation.
   const customizeLink = menu.getByRole('link', { name: 'Customize', exact: true })
   await expect(customizeLink).toBeVisible()
-  await expect(customizeLink).toHaveAttribute('href', '/settings?section=customization&tab=player')
+  await expect(customizeLink).toHaveAttribute('href', '/settings?section=player')
   const layoutBoxes = await Promise.all([
     menu.boundingBox(),
     customizeLink.boundingBox(),
@@ -143,13 +143,13 @@ test('navigates from the Player settings Customize shortcut via click and new-ta
     customizeLink.click({ modifiers: [NEW_TAB_MODIFIER] }),
   ])
   await newTab.waitForLoadState('domcontentloaded')
-  await expect(newTab).toHaveURL(/\/settings\?section=customization&tab=player$/)
+  await expect(newTab).toHaveURL(/\/settings\?section=player$/)
   await newTab.close()
   await expect(page).toHaveURL(/\/privacy$/)
 
   await customizeLink.click()
-  await expect(page).toHaveURL(/\/settings\?section=customization&tab=player$/)
-  await expect(page.getByRole('tab', { name: 'Player', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(page).toHaveURL(/\/settings\?section=player$/)
+  await expect(page.getByRole('link', { name: 'Player controls', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('region', { name: 'Player customization' })).toBeVisible()
 })
 

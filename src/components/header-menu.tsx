@@ -104,7 +104,7 @@ const HeaderMenuPanel = ({ compact, onShortcuts }: { compact: boolean, onShortcu
         <MenuItem
           icon={Settings}
           label='Custom appearance'
-          href='/settings?section=customization#custom-appearance'
+          href='/settings?section=appearance'
         />
       </div>
     )

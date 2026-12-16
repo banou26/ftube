@@ -23,7 +23,7 @@ test('toggles fullscreen action buttons setting in Player customization with per
   const storedOff = await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}').showFullscreenActions)
   expect(storedOff).toBe(false)
 
-  await page.getByRole('region', { name: 'Player customization' }).getByRole('button', { name: 'Reset player settings' }).click()
+  await page.getByRole('region', { name: 'Player customization' }).getByRole('button', { name: 'Reset player controls' }).click()
   await expect(reloadedToggle).toBeChecked()
 
   await page.getByRole('button', { name: 'Undo' }).click()
@@ -235,8 +235,7 @@ test('supports Shift+click quick share by default and flips Share behavior when 
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
 
-  // Enable Quick share button in General settings
-  await page.goto('/settings')
+  await page.goto('/settings?section=privacy')
   const quickShareToggle = page.getByRole('checkbox', { name: 'Quick share button', exact: true })
   await expect(quickShareToggle).not.toBeChecked()
   await quickShareToggle.check()

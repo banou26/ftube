@@ -264,26 +264,26 @@ test('stays inactive by default and supports spatial grid/control navigation plu
   await expect(listChoice).toHaveAttribute('data-kb-nav-focus', 'true')
 
   // Cross from Recommendations into Shorts, skipping the disabled reset.
-  const hideShorts = main.getByRole('checkbox', { name: 'Hide Shorts', exact: true })
+  const visibility = main.getByRole('combobox', { name: 'Show Shorts', exact: true })
   const advanceShorts = main.getByRole('checkbox', { name: 'Auto-advance Shorts', exact: true })
   await main.getByRole('checkbox', { name: 'Group videos by topic on Home' }).focus()
   await page.keyboard.press('j')
-  await expect(hideShorts).toHaveAttribute('data-kb-nav-focus', 'true')
-  await page.keyboard.press('j')
-  await expect(advanceShorts).toHaveAttribute('data-kb-nav-focus', 'true')
+  await expect(visibility).toHaveAttribute('data-kb-nav-focus', 'true')
+  await page.keyboard.press('Tab')
+  await expect(advanceShorts).toBeFocused()
 
   // Moving focus elsewhere (focusin / Tab / programmatic focus) clears the spatial marker.
-  await hideShorts.focus()
+  await visibility.focus()
   await expect(page.locator('[data-kb-nav-focus="true"]')).toHaveCount(0)
 
   // Settings sidebar navigation keeps native arrow switching while keyboard navigation is enabled.
   const nav = page.getByRole('main').getByRole('navigation', { name: 'Settings' })
-  await nav.getByRole('link', { name: 'General', exact: true }).focus()
+  await nav.getByRole('link', { name: 'Home & feeds', exact: true }).focus()
   await page.keyboard.press('ArrowDown')
-  await expect(page).toHaveURL(/\/settings\?section=notifications$/)
-  await nav.getByRole('link', { name: 'Notifications', exact: true }).focus()
+  await expect(page).toHaveURL(/\/settings\?section=appearance$/)
+  await nav.getByRole('link', { name: 'Appearance', exact: true }).focus()
   await page.keyboard.press('ArrowUp')
-  await expect(page).toHaveURL(/\/settings$/)
+  await expect(page).toHaveURL(/\/settings\?section=home$/)
 
   await page.locator('#settings-section-heading').click()
   await expect(page.locator('[data-kb-nav-focus="true"]')).toHaveCount(0)
@@ -293,7 +293,7 @@ test('stays inactive by default and supports spatial grid/control navigation plu
   await expect(page.locator('[data-kb-nav-chord="g"]')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.locator('[data-kb-nav-chord]')).toHaveCount(0)
-  await expect(page).toHaveURL(/\/settings$/)
+  await expect(page).toHaveURL(/\/settings\?section=home$/)
 
   await page.keyboard.press('g')
   await page.keyboard.press('s')
@@ -379,7 +379,8 @@ test('APP-1151: surfaces live shortcut hints, global ? dialog, compact entry poi
 
   // Live toggle ON without reload surfaces Guide, Search, and HeaderMenu hints while keeping exact accessible names.
   await toggle.check()
-  const guide = page.getByRole('navigation', { name: 'Guide' })
+  await page.getByRole('button', { name: 'Guide', exact: true }).click()
+  const guide = page.getByRole('dialog', { name: 'Guide' })
   const homeLink = guide.getByRole('link', { name: 'Home', exact: true })
   await expect(homeLink).toBeVisible()
   await expect(homeLink.locator('[data-kb-nav-hint]')).toContainText('G')
@@ -407,6 +408,8 @@ test('APP-1151: surfaces live shortcut hints, global ? dialog, compact entry poi
   await expect(subsLink.locator('[data-kb-nav-hint]')).toContainText('S')
   const shortsLink = guide.getByRole('link', { name: 'Shorts', exact: true })
   await expect(shortsLink.locator('[data-kb-nav-hint]')).toContainText('R')
+
+  await guide.getByRole('button', { name: 'Close guide' }).click()
 
   // Header search entry point surfaces '/' hint when enabled & preserves aria-keyshortcuts.
   const searchInput = page.locator('header form[role="search"] input[name="search_query"]')
@@ -475,7 +478,9 @@ test('APP-1151: surfaces live shortcut hints, global ? dialog, compact entry poi
 
   // Enable again and navigate to Watch without reload: contextual Esc cue shows ONLY while player owns focus.
   await toggle.check()
+  await page.getByRole('button', { name: 'Guide', exact: true }).click()
   await expect(homeLink.locator('[data-kb-nav-hint]')).toBeVisible()
+  await guide.getByRole('button', { name: 'Close guide' }).click()
   await page.keyboard.press('g')
   await page.keyboard.press('h')
   await expect(page).toHaveURL(/\/$/)
@@ -542,7 +547,8 @@ test('APP-1089: displays available G chord destinations and labels from shared d
   await expect(page).toHaveURL(/\/settings$/)
 
   // Timeout dismisses cleanly, and hideShorts omits Shorts from destination list.
-  await page.getByRole('main').getByRole('checkbox', { name: 'Hide Shorts', exact: true }).check()
+  await page.getByRole('main').getByRole('combobox', { name: 'Show Shorts', exact: true }).selectOption('none')
+  await page.locator('#settings-section-heading').click()
   await page.keyboard.press('g')
   await expect(overlay).toBeVisible()
   await expect(overlay).not.toContainText('Shorts')

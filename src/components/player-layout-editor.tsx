@@ -196,11 +196,10 @@ const style = css`
 type ProfileAction = 'new' | 'rename' | 'delete'
 
 /** Edit a private copy of the toolbar, settings menu and profiles until the viewer saves. */
-export const PlayerLayoutEditor = ({ settings, menuDetails, newProfile, focusMenu, onSave, onClose }: {
+export const PlayerLayoutEditor = ({ settings, menuDetails, newProfile, onSave, onClose }: {
   settings: PlayerProfileDraft
   menuDetails: MenuDetails
   newProfile?: boolean
-  focusMenu?: boolean
   onSave: (patch: PlayerProfileDraft) => void
   onClose: () => void
 }) => {
@@ -231,13 +230,8 @@ export const PlayerLayoutEditor = ({ settings, menuDetails, newProfile, focusMen
   useLayoutEffect(() => {
     if (action === 'delete') backRef.current?.focus()
     else if (action) nameRef.current?.select()
-    else if (focusMenu) {
-      const menu = dialogRef.current?.querySelector<HTMLElement>('[data-menu-canvas]')
-      menu?.scrollIntoView({ block: 'nearest' })
-      menu?.querySelector<HTMLElement>('[data-menu-focus="new"]')?.focus({ preventScroll: true })
-    }
     else profileRef.current?.focus({ preventScroll: true })
-  }, [action, focusMenu])
+  }, [action])
 
   const edit = (mode?: ProfileAction) => {
     setError('')
@@ -352,7 +346,9 @@ export const PlayerLayoutEditor = ({ settings, menuDetails, newProfile, focusMen
               </>
             )}
             <button type='button' className='editor-btn secondary jump' onClick={() => {
-              dialogRef.current?.querySelector<HTMLElement>('[data-menu-canvas]')?.scrollIntoView({ block: 'start' })
+              const menu = dialogRef.current?.querySelector<HTMLElement>('[data-menu-canvas]')
+              menu?.scrollIntoView({ block: 'start' })
+              menu?.querySelector<HTMLElement>('[data-menu-focus="new"]')?.focus({ preventScroll: true })
             }}>Settings menu ↓</button>
           </div>
         )}

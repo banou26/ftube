@@ -226,7 +226,7 @@ test('a spec that routes nothing gets the empty answers', async ({ page }) => {
 
 test('Settings turns Skip sponsors off and on, and credits SponsorBlock', async ({ page }) => {
   await page.goto('/settings')
-  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Playback and performance', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Add-ons', exact: true }).click()
   const toggle = page.getByRole('checkbox', { name: 'Skip sponsors' })
   await expect(toggle).toBeChecked()
   await toggle.click()
@@ -236,6 +236,6 @@ test('Settings turns Skip sponsors off and on, and credits SponsorBlock', async 
   await expect(toggle).toBeChecked()
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}').skipSponsors)).toBe(true)
   const row = page.locator('main .row').filter({ has: toggle })
-  await expect(row).toHaveText('Skip sponsors Using SponsorBlock')
-  await expect(row.getByRole('link', { name: 'SponsorBlock' })).toHaveAttribute('href', 'https://sponsor.ajay.app')
+  await expect(row).toHaveText('Skip sponsors')
+  await expect(page.getByRole('link', { name: 'Visit SponsorBlock' })).toHaveAttribute('href', 'https://sponsor.ajay.app')
 })

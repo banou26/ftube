@@ -54,20 +54,20 @@ test('translates foreign comments and replies manually, toggles See original, an
   expect(calls.filter(call => call.text.includes('Ayase氏'))).toHaveLength(1)
 })
 
-test('persists General > Comments settings, supports search, and auto-translates without overriding See original (APP-1168)', async ({ page }) => {
+test('persists Comments & emoji settings, supports search, and auto-translates without overriding See original (APP-1168)', async ({ page }) => {
   test.setTimeout(120_000)
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await page.route('**/__yt_engine__/**', route => route.abort())
   await page.goto('/settings')
 
-  // Settings search discovers both General > Comments controls.
+  // Settings search discovers both Comments & emoji controls.
   const searchInput = page.getByRole('combobox', { name: 'Search settings', exact: true })
   await searchInput.fill('auto-translate comments')
   await expect(page.getByRole('option', { name: /Auto-translate comments/ })).toBeVisible()
   await searchInput.fill('comment translation language')
   await expect(page.getByRole('option', { name: /Comment translation language/ })).toBeVisible()
-  await searchInput.fill('')
+  await page.getByRole('option', { name: /Comment translation language/ }).click()
 
   const autoToggle = page.locator('[data-setting-target="auto-translate-comments"]')
   const langSelect = page.locator('[data-setting-target="comment-translate-language"]')

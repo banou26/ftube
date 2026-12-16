@@ -58,7 +58,8 @@ test('keeps player quality and speed changes scoped to the current tab while Set
 
     // 4. Changing Quality / Speed on /settings?section=playback persists to localStorage and overrides current tab
     await page.goto('/settings?section=playback')
-    await page.getByRole('button', { name: '480p', exact: true }).click()
+    await page.getByRole('combobox', { name: 'Default quality' }).selectOption('480')
+    await page.locator('[data-setting-group="speed"] summary').click()
     await page.getByRole('button', { name: '1.25', exact: true }).click()
 
     const persistentAfterSettings = await page.evaluate(() => ({

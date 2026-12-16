@@ -2,7 +2,7 @@ import { expect, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/search-filter-memory-harness.tsx'
 
-test('remembers search filters across queries, supports Clear filters, respects Hide Shorts, and documents scope in Settings (APP-1051)', async ({ page }) => {
+test('remembers search filters across queries, supports Clear filters, respects Hide Shorts, and links to its visibility setting (APP-1051)', async ({ page }) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await page.route('**/__yt_engine__/**', route => route.abort())
@@ -61,20 +61,19 @@ test('remembers search filters across queries, supports Clear filters, respects 
   await expect(host.getByText('Result for music')).toBeVisible()
   await expect.poll(() => page.evaluate(() => location.search)).toBe('?search_query=music')
 
-  // 3. Remember Shorts filter + This week via persistent filters, then enable Hide Shorts in Settings and verify scope text + Shorts strip.
+  // 3. Remember Shorts filter + This week via persistent filters, then enable Hide Shorts in Settings and verify the Shorts filter is removed.
   await upload.click()
   await page.getByRole('menuitemradio', { name: 'This week', exact: true }).click()
   await type.click()
   await page.getByRole('menuitemradio', { name: 'Shorts', exact: true }).click()
   await expect.poll(() => page.evaluate(() => location.search)).toContain('type=SHORTS')
 
-  // Navigate to Settings via the Filters -> wait until Hide Shorts toggle is visible.
+  // Navigate to Settings via the Filters -> wait until Shorts visibility setting is visible.
   await page.evaluate(() => {
     history.pushState(null, '', '/settings?section=general')
     window.dispatchEvent(new PopStateEvent('popstate'))
   })
-  await expect(host.getByText('Applies to Home, Subscriptions, Search results and filters, channel pages, Watch Up Next, and History. Direct Shorts links still open.')).toBeVisible()
-  await host.getByRole('checkbox', { name: 'Hide Shorts', exact: true }).check()
+  await host.getByRole('combobox', { name: 'Show Shorts', exact: true }).selectOption('none')
 
   // New search from Header while Hide Shorts is active omits Shorts filter while keeping This week.
   await searchBox.fill('cars')
@@ -85,5 +84,5 @@ test('remembers search filters across queries, supports Clear filters, respects 
 
   await type.click()
   await expect(page.getByRole('menuitemradio', { name: 'Shorts', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('menuitem', { name: 'Hide Shorts settings' })).toHaveAttribute('href', '/settings?section=general')
+  await expect(page.getByRole('menuitem', { name: 'Hide Shorts settings' })).toHaveAttribute('href', '/settings?section=home&setting=hide-shorts')
 })

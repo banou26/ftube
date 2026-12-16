@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vite-plus/test'
 import { searchSettings, SETTINGS_SEARCH_ITEMS, settingsSearchHref } from '../../../src/routes/settings-search'
 
 describe('settings search', () => {
-  it('finds automatic reminder cleanup under Playback', () => {
+  it('finds Watch later cleanup under Home & feeds', () => {
     const result = searchSettings('watch later').find(item => item.id === 'remove-watched-later')
-    expect(result?.section).toBe('playback')
+    expect(result?.section).toBe('home')
     expect(result?.targetSelector).toBe('[data-setting-target="remove-watched-later"]')
   })
 
@@ -13,15 +13,15 @@ describe('settings search', () => {
     for (const query of ['Default comment tab', 'most liked', 'newest comments', 'timed comments', 'topics']) {
       const result = searchSettings(query).find(item => item.id === 'default-comment-view')
       expect(result?.targetSelector).toBe('[data-setting-target="default-comment-view"]')
-      expect(settingsSearchHref(result!)).toBe('/settings')
+      expect(settingsSearchHref(result!)).toBe('/settings?section=comments&setting=default-comment-view')
     }
   })
 
-  it('finds the visual editor and profiles under Player customization', () => {
+  it('finds the visual editor and profiles under Player controls', () => {
     for (const query of ['edit player layout', 'player profiles', 'toolbar editor', 'spacer', 'option pages', 'settings bar', 'more options']) {
       const [editor] = searchSettings(query)
       expect(editor?.id).toBe('edit-player-layout')
-      expect(settingsSearchHref(editor!)).toBe('/settings?section=customization&tab=player')
+      expect(settingsSearchHref(editor!)).toBe('/settings?section=player&setting=edit-player-layout')
       expect(editor?.targetSelector).toBe('[data-setting-target="edit-player-layout"]')
     }
   })
@@ -34,7 +34,7 @@ describe('settings search', () => {
       'captions-skip-languages',
     ]))
     expect(searchSettings('skip automatic captions')[0]?.id).toBe('captions-skip-languages')
-    expect(settingsSearchHref(captions[0]!)).toBe('/settings?section=playback')
+    expect(settingsSearchHref(captions[0]!)).toBe('/settings?section=subtitles&setting=captions-enabled')
 
     const sleep = searchSettings('sleep')
     expect(sleep.map(item => item.id)).toEqual(expect.arrayContaining([
@@ -42,7 +42,7 @@ describe('settings search', () => {
       'sleep-timer-presets',
     ]))
     expect(sleep[0]!.id).toBe('sleep-timer-enabled')
-    expect(settingsSearchHref(sleep[0]!)).toBe('/settings?section=time-management')
+    expect(settingsSearchHref(sleep[0]!)).toBe('/settings?section=playback&setting=sleep-timer-enabled')
 
     const accent = searchSettings('accent')
     expect(accent.map(item => item.id)).toEqual(expect.arrayContaining([
@@ -50,12 +50,12 @@ describe('settings search', () => {
       'theme-palette',
     ]))
     expect(accent[0]!.id).toBe('custom-theme-color')
-    expect(settingsSearchHref(accent[0]!)).toBe('/settings?section=customization')
+    expect(settingsSearchHref(accent[0]!)).toBe('/settings?section=appearance&setting=custom-theme-color')
 
     const fullscreen = searchSettings('fullscreen')
     expect(fullscreen.map(item => item.id)).toContain('show-fullscreen-actions')
     const actionItem = fullscreen.find(item => item.id === 'show-fullscreen-actions')!
-    expect(settingsSearchHref(actionItem)).toBe('/settings?section=customization&tab=player')
+    expect(settingsSearchHref(actionItem)).toBe('/settings?section=player&setting=show-fullscreen-actions')
   })
 
   it('matches common synonyms, multi-word queries, and case-insensitive input', () => {
@@ -66,7 +66,7 @@ describe('settings search', () => {
     expect(searchSettings('frame rate').map(item => item.id)).toContain('frame-generation')
     expect(searchSettings('sponsorblock').map(item => item.id)).toContain('skip-sponsors')
     expect(searchSettings('segment colors')[0]?.id).toBe('sponsor-segments')
-    expect(searchSettings('dearrow feed')[0]?.id).toBe('feed-dearrow')
+    expect(searchSettings('dearrow feed')[0]?.id).toBe('dearrow')
     expect(searchSettings('shorts auto advance')[0]?.id).toBe('shorts-auto-advance')
     expect(searchSettings('bedtime').map(item => item.id)).toContain('sleep-timer-enabled')
     expect(searchSettings('thumbs down').map(item => item.id)).toContain('show-dislikes')
@@ -80,9 +80,9 @@ describe('settings search', () => {
     expect(searchSettings('reset background').map(item => item.id)).toContain('reset-page-background')
   })
 
-  it('finds the gear menu list when asked to reorder it', () => {
-    expect(searchSettings('reorder gear')[0]?.id).toBe('player-menu-items')
-    expect(searchSettings('gear menu order').map(item => item.id)).toContain('player-menu-items')
+  it('finds the layout editor when asked to reorder it', () => {
+    expect(searchSettings('reorder gear')[0]?.id).toBe('edit-player-layout')
+    expect(searchSettings('gear menu order').map(item => item.id)).toContain('edit-player-layout')
   })
 
   it('returns empty results for blank or non-matching queries', () => {
@@ -107,26 +107,26 @@ describe('settings search', () => {
     const logo = searchSettings('logo')
     expect(logo.map(item => item.id)).toContain('logo-closes-miniplayer')
     expect(logo.map(item => item.id)).toContain('web-app-icon')
-    expect(settingsSearchHref(searchSettings('miniplayer')[0]!)).toBe('/settings?section=playback')
+    expect(settingsSearchHref(searchSettings('miniplayer')[0]!)).toBe('/settings?section=playback&setting=logo-closes-miniplayer')
   })
 
-  it('finds the video preview on hover setting under playback', () => {
+  it('finds the video preview on hover setting under Home & feeds', () => {
     expect(searchSettings('hover preview')[0]?.id).toBe('hover-preview')
     expect(searchSettings('video preview').map(item => item.id)).toContain('hover-preview')
-    expect(settingsSearchHref(searchSettings('hover preview')[0]!)).toBe('/settings?section=playback')
+    expect(settingsSearchHref(searchSettings('hover preview')[0]!)).toBe('/settings?section=home&setting=hover-preview')
   })
 
   it('finds the automatic chapters setting under playback', () => {
     expect(searchSettings('automatic chapters')[0]?.id).toBe('auto-chapters')
     expect(searchSettings('chapters').map(item => item.id)).toContain('auto-chapters')
-    expect(settingsSearchHref(searchSettings('automatic chapters')[0]!)).toBe('/settings?section=playback')
+    expect(settingsSearchHref(searchSettings('automatic chapters')[0]!)).toBe('/settings?section=playback&setting=auto-chapters')
   })
 
   it('finds granular Discord Rich Presence settings under Privacy with master fallback', () => {
     const shorts = searchSettings('rich presence shorts')
     expect(shorts[0]?.id).toBe('live-activity-shorts')
     expect(shorts[0]?.fallbackSelector).toBe('[data-setting-target="share-live-activity"]')
-    expect(settingsSearchHref(shorts[0]!)).toBe('/settings?section=privacy')
+    expect(settingsSearchHref(shorts[0]!)).toBe('/settings?section=privacy&setting=live-activity-shorts')
 
     const paused = searchSettings('rich presence paused')
     expect(paused[0]?.id).toBe('live-activity-paused')
@@ -141,7 +141,7 @@ describe('settings search', () => {
     const ids = new Set(SETTINGS_SEARCH_ITEMS.map(item => item.id))
     expect(ids.size).toBe(SETTINGS_SEARCH_ITEMS.length)
     for (const item of SETTINGS_SEARCH_ITEMS) {
-      expect(settingsSearchHref(item)).toMatch(/^\/settings(\?section=[a-z-]+(&tab=[a-z-]+)?)?$/)
+      expect(settingsSearchHref(item)).toMatch(/^\/settings\?section=[a-z-]+&setting=[a-z0-9-]+$/)
     }
   })
 })

@@ -62,32 +62,24 @@ for (const vp of NARROW_VIEWPORTS) {
     await hideFknNotice(page)
     await page.setViewportSize({ width: vp.width, height: vp.height })
 
-    // 1. Settings -> Customization (Appearance, Player, Emoji picker) with visible fixed header.
     await page.goto('/settings?section=customization')
     const settingsMain = page.getByRole('main')
-    await expect(settingsMain.getByRole('navigation', { name: 'Settings' })).toBeVisible({ timeout: 30_000 })
     await expect(settingsMain.locator('#custom-appearance')).toBeVisible()
     await expectNoDocumentOverflow(page, `Settings Appearance at ${vp.label}`)
     await expectHeaderInsideClientWidth(page)
-
-    // All seven sections fit in one row. Expanding their labels must fit too.
-    const sideNav = settingsMain.getByRole('navigation', { name: 'Settings', exact: true })
-    const links = sideNav.getByRole('link')
-    await expect(links).toHaveCount(7)
-    for (const link of await links.all()) await expect(link).toBeInViewport({ ratio: 1 })
-    await expect.poll(() => sideNav.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
-    await settingsMain.getByRole('button', { name: 'Show section names' }).click()
-    await expect(links.last().getByText('Advanced settings')).toBeVisible()
-    await expectNoDocumentOverflow(page, `Expanded Settings navigation at ${vp.label}`)
-    await expect.poll(() => sideNav.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
-    await settingsMain.getByRole('button', { name: 'Hide section names' }).click()
-
-    // Controls remain reachable across Appearance, Player, and Emoji picker sub-tabs.
     await expect(settingsMain.getByRole('button', { name: 'Dark', exact: true })).toBeVisible()
-    await settingsMain.getByRole('tab', { name: 'Player', exact: true }).click()
-    await expect(settingsMain.getByRole('region', { name: 'Left controls', exact: true }).or(settingsMain.locator('.side-title').first())).toBeVisible()
+    const back = settingsMain.getByRole('link', { name: 'Back to Settings' })
+    await back.click()
+    const directory = settingsMain.getByRole('navigation', { name: 'Settings', exact: true })
+    const links = directory.getByRole('link')
+    await expect(links).toHaveCount(10)
+    await expect(links.last().getByText('Privacy & sharing')).toBeVisible()
+    await expectNoDocumentOverflow(page, `Settings directory at ${vp.label}`)
+    await directory.getByRole('link', { name: 'Player controls' }).click()
+    await expect(settingsMain.getByRole('button', { name: 'Edit player layout' })).toBeVisible()
     await expectNoDocumentOverflow(page, `Settings Player at ${vp.label}`)
-    await settingsMain.getByRole('tab', { name: 'Emoji picker', exact: true }).click()
+    await back.click()
+    await directory.getByRole('link', { name: 'Comments & emoji' }).click()
     await expect(settingsMain.getByRole('group', { name: 'Default skin tone', exact: true })).toBeVisible()
     await expectNoDocumentOverflow(page, `Settings Emoji picker at ${vp.label}`)
 

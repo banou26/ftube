@@ -33,17 +33,19 @@ test('toggles Annotations in Player settings and /settings to show or hide cards
 
   // Enable Annotations in /settings and unhide it in Player settings gear menu
   await page.goto('/settings')
-  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Playback and performance', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Playback', exact: true }).click()
   const settingsToggle = page.getByRole('checkbox', { name: 'Annotations', exact: true })
   await expect(settingsToggle).not.toBeChecked()
   await settingsToggle.check()
   await expect(settingsToggle).toBeChecked()
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') || '{}').annotations)).toBe(true)
 
-  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Customization', exact: true }).click()
-  await page.getByRole('tab', { name: 'Player', exact: true }).click()
-  const playerCustomization = page.getByRole('region', { name: 'Player customization' })
-  await playerCustomization.getByRole('checkbox', { name: 'Show Annotations in settings menu' }).check()
+  await page.getByRole('link', { name: 'Player controls', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit player layout' }).click()
+  const editor = page.getByRole('dialog', { name: 'Customize player' })
+  await editor.getByRole('button', { name: 'Open More options' }).click()
+  await editor.getByRole('button', { name: 'Add Annotations to More options' }).click()
+  await editor.getByRole('button', { name: 'Save', exact: true }).click()
 
   await page.goto('/privacy')
   await page.evaluate(async (path) => {
@@ -80,7 +82,7 @@ test('toggles Annotations in Player settings and /settings to show or hide cards
   await expect(showCards).toHaveCount(0)
 
   await page.goto('/settings')
-  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Playback and performance', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Playback', exact: true }).click()
   await expect(settingsToggle).not.toBeChecked()
   await settingsToggle.check()
   await expect(settingsToggle).toBeChecked()

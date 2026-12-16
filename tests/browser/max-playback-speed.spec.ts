@@ -15,7 +15,7 @@ test('configures maximum playback speed in Settings, persists across reload, and
 
   const group = page.locator('[data-setting-target="max-playback-speed"]')
   await expect(group).toBeVisible()
-  await expect(group.getByRole('button', { name: '3x', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(group).toHaveValue('3')
 
   const settingsSlider = page.getByRole('slider', { name: 'Playback speed', exact: true })
   await expect(settingsSlider).toHaveAttribute('max', '3')
@@ -25,8 +25,8 @@ test('configures maximum playback speed in Settings, persists across reload, and
   await page.getByRole('button', { name: '3.0', exact: true }).click()
   await expect(page.getByText('3.00x', { exact: true })).toBeVisible()
 
-  await group.getByRole('button', { name: '2x', exact: true }).click()
-  await expect(group.getByRole('button', { name: '2x', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await group.selectOption('2')
+  await expect(group).toHaveValue('2')
   await expect(settingsSlider).toHaveAttribute('max', '2')
   await expect(page.getByRole('button', { name: '3.0', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '2.0', exact: true })).toBeVisible()
@@ -34,7 +34,7 @@ test('configures maximum playback speed in Settings, persists across reload, and
 
   // Persistence across reload and phone-width check without horizontal overflow
   await page.reload()
-  await expect(group.getByRole('button', { name: '2x', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(group).toHaveValue('2')
   await expect(settingsSlider).toHaveAttribute('max', '2')
   await expect(page.getByText('2.00x', { exact: true })).toBeVisible()
 
@@ -44,13 +44,13 @@ test('configures maximum playback speed in Settings, persists across reload, and
   await page.setViewportSize({ width: 1280, height: 900 })
 
   // Lower max speed to 1.5x -> active 2.00x drops to 1.50x and 2.0 chip hides
-  await group.getByRole('button', { name: '1.5x', exact: true }).click()
+  await group.selectOption('1.5')
   await expect(page.getByText('1.50x', { exact: true })).toBeVisible()
   await expect(settingsSlider).toHaveAttribute('max', '1.5')
   await expect(page.getByRole('button', { name: '2.0', exact: true })).toHaveCount(0)
 
   // Reset Settings default speed to 1.0x while keeping max at 2x
-  await group.getByRole('button', { name: '2x', exact: true }).click()
+  await group.selectOption('2')
   await page.getByRole('button', { name: '1.0', exact: true }).click()
   await expect(page.getByText('1.00x', { exact: true })).toBeVisible()
 
@@ -77,7 +77,8 @@ test('configures maximum playback speed in Settings, persists across reload, and
 
   // Lowering maxPlaybackRate to 1.5x later clamps existing tab override (2x -> 1.5x) on Watch
   await page.goto('/settings?section=playback')
-  await page.locator('[data-setting-target="max-playback-speed"]').getByRole('button', { name: '1.5x', exact: true }).click()
+  await page.locator('[data-setting-group="speed"] summary').click()
+  await group.selectOption('1.5')
   await page.goto('/watch?v=prevvid0002')
   await expect(video).toBeVisible({ timeout: 30_000 })
   await expect.poll(() => video.evaluate(v => (v as HTMLVideoElement).playbackRate)).toBe(1.5)

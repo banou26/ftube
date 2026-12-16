@@ -3067,7 +3067,7 @@ export const PlayerControls = (
     const customizeLink = canCustomize
       ? (
         <Link
-          href='/settings?section=customization&tab=player'
+          href='/settings?section=player'
           className={mobileSheet ? 'sheet-customize' : 'settings-customize-link'}
           onClick={(event: MouseEvent) => {
             if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {

@@ -7,8 +7,8 @@ test.use({ viewport: { width: 1440, height: 900 } })
 
 test('Settings links the privacy page, which lists every server the browser reaches itself', async ({ page }) => {
   await page.goto('/settings')
-  await page.locator('main').getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Privacy', exact: true }).click()
-  await page.locator('main').getByRole('link', { name: 'What FTube keeps and where requests go' }).click()
+  await page.locator('main').getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Privacy & sharing', exact: true }).click()
+  await page.locator('main').getByRole('link', { name: 'Privacy policy' }).click()
   await expect(page).toHaveURL(/\/privacy$/)
   await expect(page.locator('main h1')).toHaveText('Privacy')
   await expect(page).toHaveTitle(/^Privacy - /)
@@ -60,7 +60,8 @@ test('Settings links the privacy page, which lists every server the browser reac
 
 test("the guide's footer links the privacy page", async ({ page }) => {
   await page.goto('/settings')
-  await page.getByRole('navigation', { name: 'Guide' }).getByRole('link', { name: 'Privacy', exact: true }).click()
+  await page.getByRole('button', { name: 'Guide', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Guide' }).getByRole('link', { name: 'Privacy', exact: true }).click()
   await expect(page).toHaveURL(/\/privacy$/)
   await expect(page.locator('main h1')).toHaveText('Privacy')
 })

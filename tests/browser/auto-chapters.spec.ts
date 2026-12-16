@@ -92,7 +92,7 @@ const createChaptersHook = (lines: typeof AUTO_CHAPTER_TRANSCRIPT): EngineHook =
   }
 }
 
-test('Automatic chapters defaults off, shows labels only without notice text, updates summary, persists, and is searchable', async ({ page }) => {
+test('Automatic chapters defaults off, shows labels only without notice text, persists, and is searchable', async ({ page }) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await hideFknNotice(page)
   await page.goto('/settings?section=playback')
@@ -106,23 +106,14 @@ test('Automatic chapters defaults off, shows labels only without notice text, up
   await expect(row).toHaveText('Automatic chapters')
   await expect(row.locator('.sub-note')).toHaveCount(0)
 
-  const details = main.locator('[data-playback-section="options"]')
-  const summaryToggle = details.locator('> summary')
-  await summaryToggle.click()
-  await expect(details.locator('[data-playback-summary="options"]')).not.toContainText('Automatic chapters')
-
-  await summaryToggle.click()
   await checkbox.check()
   await expect(checkbox).toBeChecked()
-
-  await summaryToggle.click()
-  await expect(details.locator('[data-playback-summary="options"]')).toContainText('Automatic chapters')
 
   await page.reload()
   await expect(main.getByRole('checkbox', { name: 'Automatic chapters', exact: true })).toBeChecked()
 
-  await main.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'General', exact: true }).click()
-  await expect(page).toHaveURL(/\/settings(?:\?section=general)?$/)
+  await main.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Home & feeds', exact: true }).click()
+  await expect(page).toHaveURL(/\/settings\?section=home$/)
 
   const search = main.getByRole('combobox', { name: 'Search settings', exact: true })
   await search.fill('automatic chapters')
@@ -131,7 +122,7 @@ test('Automatic chapters defaults off, shows labels only without notice text, up
   await expect(option).toBeVisible()
   await option.click()
 
-  await expect(page).toHaveURL(/\/settings\?section=playback$/)
+  await expect(page).toHaveURL(/\/settings\?section=playback&setting=auto-chapters$/)
   await expect(main.getByRole('checkbox', { name: 'Automatic chapters', exact: true })).toBeFocused()
 })
 

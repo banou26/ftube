@@ -41,8 +41,8 @@ test('loads YouTube notification and privacy settings when signed in, saves togg
   ).toEqual(['tok-subs-off', 'tok-email-all'])
 
   // Switching to Privacy loads SPaccount_privacy settings while keeping existing privacy links intact
-  await host.getByRole('link', { name: 'Privacy', exact: true }).click()
-  await expect(host.getByRole('link', { name: 'What FTube keeps and where requests go' })).toBeVisible()
+  await host.getByRole('link', { name: 'Privacy & sharing', exact: true }).click()
+  await expect(host.getByRole('link', { name: 'Privacy policy' })).toBeVisible()
   const privSubsToggle = host.getByRole('checkbox', { name: 'Keep all my subscriptions private', exact: true })
   await expect(privSubsToggle).toBeChecked()
 
@@ -101,7 +101,7 @@ test('prompts sign-in without fetching YouTube account settings when signed out 
   }).toPass({ timeout: 30_000 })
 
   await expect(host.getByText('Sign in to manage your YouTube notification preferences')).toBeVisible()
-  await host.getByRole('link', { name: 'Privacy', exact: true }).click()
+  await host.getByRole('link', { name: 'Privacy & sharing', exact: true }).click()
   await expect(host.getByText('Sign in to manage your YouTube privacy preferences')).toBeVisible()
 
   const fetched = await page.evaluate(() =>

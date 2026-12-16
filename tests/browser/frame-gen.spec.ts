@@ -126,21 +126,29 @@ test('plays the video on by itself when the browser has no GPU for the engine (A
   expect(errors).toEqual([])
 })
 
-test('turns frame generation on and off in Customization > Player, keeps it across a reload, and resets it with the player settings (APP-1443)', async ({ page }) => {
+test('keeps frame generation in Playback across a reload and a player controls reset (APP-1443)', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/settings?section=customization&tab=player')
-  const section = page.getByRole('region', { name: 'Player customization' })
+  await page.goto('/settings?section=playback')
+  const section = page.getByRole('main')
   const toggle = section.getByRole('checkbox', { name: 'Interpolate videos to 60 fps' })
   await expect(toggle).not.toBeChecked()
-  await expect(section.locator('#frame-generation-hint')).toHaveText('Frames generated on your GPU by FlyHigh Engine.')
+  if (await toggle.isDisabled()) {
+    await expect(toggle).toHaveAccessibleDescription('Needs WebGPU')
+    return
+  }
+  await expect(toggle).toHaveAccessibleDescription('FlyHigh Engine')
 
   await toggle.check()
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}').frameGeneration)).toBe(true)
   await page.reload()
   await expect(section.getByRole('checkbox', { name: 'Interpolate videos to 60 fps' })).toBeChecked()
 
+  await section.getByRole('link', { name: 'Player controls' }).click()
   await section.locator('[data-setting-target="reset-player-customization"]').click()
-  await expect(section.getByRole('checkbox', { name: 'Interpolate videos to 60 fps' })).not.toBeChecked()
+  await section.getByRole('link', { name: 'Playback' }).click()
+  await expect(toggle).toBeChecked()
+  await toggle.uncheck()
+  await expect(toggle).not.toBeChecked()
 })
 
 test('shows an off switch for frame generation in the player settings by default, which turns the setting on and off (APP-1443)', async ({ page }) => {

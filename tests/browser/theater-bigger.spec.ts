@@ -238,46 +238,28 @@ test('Settings Theater mode selector updates aria-pressed, persists, and initial
   await hideFknNotice(page)
   await page.setViewportSize({ width: 1440, height: 900 })
 
-  const openTheaterGroup = async () => {
-    await page.goto('/settings?section=playback')
-    const group = page.getByRole('main').getByRole('group', { name: 'Theater mode', exact: true })
-    await expect(group).toBeVisible({ timeout: 30_000 })
-    return {
-      defaultBtn: group.getByRole('button', { name: 'Default', exact: true }),
-      theaterBtn: group.getByRole('button', { name: 'Theater', exact: true }),
-      fullscreenBtn: group.getByRole('button', { name: 'Fullscreen theater', exact: true }),
-    }
-  }
-
-  let controls = await openTheaterGroup()
-  await expect(controls.defaultBtn).toHaveAttribute('aria-pressed', 'true')
-  await expect(controls.theaterBtn).toHaveAttribute('aria-pressed', 'false')
-  await expect(controls.fullscreenBtn).toHaveAttribute('aria-pressed', 'false')
-
-  await controls.fullscreenBtn.click()
-  await expect(controls.defaultBtn).toHaveAttribute('aria-pressed', 'false')
-  await expect(controls.theaterBtn).toHaveAttribute('aria-pressed', 'false')
-  await expect(controls.fullscreenBtn).toHaveAttribute('aria-pressed', 'true')
+  const controls = page.getByRole('main').getByRole('combobox', { name: 'Theater mode', exact: true })
+  await page.goto('/settings?section=playback')
+  await expect(controls).toHaveValue('default')
+  await expect(controls.getByRole('option')).toHaveText(['Default', 'Theater', 'Fullscreen theater'])
+  await controls.selectOption('fullscreen')
+  await expect(controls).toHaveValue('fullscreen')
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}').theater)).toBe('fullscreen')
 
   await page.reload()
-  controls = await openTheaterGroup()
-  await expect(controls.fullscreenBtn).toHaveAttribute('aria-pressed', 'true')
+  await expect(controls).toHaveValue('fullscreen')
 
   let host = await mountTheaterHarness(page, 'theater-settings-fs', { width: 1440, height: 900 }, 'default', true)
   await expect(host.locator('main')).toHaveClass(/\btheater-fullscreen\b/)
   await expect(host.locator('.theater-toggle')).toHaveAttribute('data-theater-mode', 'fullscreen')
 
-  controls = await openTheaterGroup()
-  await controls.theaterBtn.click()
-  await expect(controls.defaultBtn).toHaveAttribute('aria-pressed', 'false')
-  await expect(controls.theaterBtn).toHaveAttribute('aria-pressed', 'true')
-  await expect(controls.fullscreenBtn).toHaveAttribute('aria-pressed', 'false')
+  await page.goto('/settings?section=playback')
+  await controls.selectOption('theater')
+  await expect(controls).toHaveValue('theater')
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}').theater)).toBe('theater')
 
   await page.reload()
-  controls = await openTheaterGroup()
-  await expect(controls.theaterBtn).toHaveAttribute('aria-pressed', 'true')
+  await expect(controls).toHaveValue('theater')
 
   host = await mountTheaterHarness(page, 'theater-settings-normal', { width: 1440, height: 900 }, 'default', true)
   await expect(host.locator('main')).toHaveClass(/\btheater\b/)
@@ -304,6 +286,5 @@ test('changing theater mode from the player persists to Settings automatically a
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}').theater)).toBe('fullscreen')
 
   await page.goto('/settings?section=playback')
-  const group = page.getByRole('main').getByRole('group', { name: 'Theater mode', exact: true })
-  await expect(group.getByRole('button', { name: 'Fullscreen theater', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('main').getByRole('combobox', { name: 'Theater mode' })).toHaveValue('fullscreen')
 })

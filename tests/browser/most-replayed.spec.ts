@@ -7,9 +7,8 @@ const HARNESS = '/tests/browser/fixtures/most-replayed-harness.tsx'
 
 const openPlayerTab = async (page: Page) => {
   await page.goto('/settings')
-  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Customization', exact: true }).click()
-  await page.getByRole('tab', { name: 'Player', exact: true }).click()
-  await expect(page).toHaveURL(/\/settings\?section=customization&tab=player$/)
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Player controls', exact: true }).click()
+  await expect(page).toHaveURL(/\/settings\?section=player$/)
   return page.getByRole('region', { name: 'Player customization' })
 }
 
@@ -28,12 +27,12 @@ const mountHarness = async (page: Page, options: MostReplayedHarnessOptions = {}
 const readCurrentTime = (page: Page) =>
   page.evaluate(() => (window as unknown as { __mostReplayedHarness: { currentTime: () => number } }).__mostReplayedHarness.currentTime())
 
-test('defaults on in Settings -> Customization second tab, persists explicit false override, and resets to on', async ({ page }) => {
+test('defaults on in Player controls, persists explicit false override, and resets to on', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
   const section = await openPlayerTab(page)
   const toggle = section.getByRole('checkbox', { name: 'Show most replayed moments', exact: true })
   await expect(toggle).toBeChecked()
-  const preview = section.getByLabel('Player bar preview', { exact: true })
+  const preview = section.getByRole('button', { name: 'Edit player layout' })
   const [previewBox, toggleBox] = [await preview.boundingBox(), await toggle.boundingBox()]
   expect(previewBox).toBeTruthy()
   expect(toggleBox).toBeTruthy()
@@ -67,9 +66,9 @@ test('defaults on in Settings -> Customization second tab, persists explicit fal
   await page.mouse.move(offBox.x + offBox.width * 0.5, offBox.y + offBox.height / 2)
   await expect(playerOff.locator('[data-most-replayed]')).toHaveCount(0)
 
-  // Reset player settings restores Show most replayed moments to enabled and persists across videos A and B.
+  // Reset player controls restores Show most replayed moments to enabled and persists across videos A and B.
   const resetSection = await openPlayerTab(page)
-  await resetSection.getByRole('button', { name: 'Reset player settings', exact: true }).click()
+  await resetSection.getByRole('button', { name: 'Reset player controls', exact: true }).click()
   await expect(resetSection.getByRole('checkbox', { name: 'Show most replayed moments', exact: true })).toBeChecked()
   await page.reload()
   await expect(page.getByRole('checkbox', { name: 'Show most replayed moments', exact: true })).toBeChecked()

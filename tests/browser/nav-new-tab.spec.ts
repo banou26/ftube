@@ -34,7 +34,7 @@ test('uses real links across header menu, settings navigation, guide, search fil
   expect(await partyItem.evaluate(el => el.tagName)).toBe('A')
   await page.getByRole('menuitem', { name: /Appearance:/ }).click()
   const customItem = page.getByRole('menuitem', { name: 'Custom appearance', exact: true })
-  await expect(customItem).toHaveAttribute('href', '/settings?section=customization#custom-appearance')
+  await expect(customItem).toHaveAttribute('href', '/settings?section=appearance')
   expect(await customItem.evaluate(el => el.tagName)).toBe('A')
 
   await page.keyboard.press('Escape')
@@ -42,11 +42,11 @@ test('uses real links across header menu, settings navigation, guide, search fil
   await settingsItem.click()
   await expect(page).toHaveURL(/\/settings$/)
 
-  // 2. Settings sidebar sections and Customization subtabs are real links supporting Cmd/Ctrl-click and arrow keys
-  const playbackNav = page.getByRole('navigation', { name: 'Settings' }).locator('a.nav-item', { hasText: 'Playback' })
-  const customizationNav = page.getByRole('navigation', { name: 'Settings' }).locator('a.nav-item', { hasText: 'Customization' })
+  // 2. Settings sidebar sections are real links supporting Cmd/Ctrl-click and arrow keys
+  const playbackNav = page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Playback', exact: true })
+  const appearanceNav = page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Appearance', exact: true })
   await expect(playbackNav).toHaveAttribute('href', '/settings?section=playback')
-  await expect(customizationNav).toHaveAttribute('href', '/settings?section=customization')
+  await expect(appearanceNav).toHaveAttribute('href', '/settings?section=appearance')
 
   const [playbackTab] = await Promise.all([
     context.waitForEvent('page'),
@@ -56,26 +56,26 @@ test('uses real links across header menu, settings navigation, guide, search fil
   await playbackTab.close()
   expect(new URL(page.url()).search).toBe('')
 
-  await customizationNav.click()
-  await expect(page).toHaveURL(/\/settings\?section=customization$/)
+  await appearanceNav.click()
+  await expect(page).toHaveURL(/\/settings\?section=appearance$/)
 
-  const playerSubTab = page.getByRole('tab', { name: 'Player', exact: true })
-  await expect(playerSubTab).toHaveAttribute('href', '/settings?section=customization&tab=player')
-  expect(await playerSubTab.evaluate(el => el.tagName)).toBe('A')
+  const playerNav = page.getByRole('link', { name: 'Player controls', exact: true })
+  await expect(playerNav).toHaveAttribute('href', '/settings?section=player')
+  expect(await playerNav.evaluate(el => el.tagName)).toBe('A')
 
-  const [playerSubPage] = await Promise.all([
+  const [playerPage] = await Promise.all([
     context.waitForEvent('page'),
-    playerSubTab.click({ modifiers: [NEW_TAB_MODIFIER] }),
+    playerNav.click({ modifiers: [NEW_TAB_MODIFIER] }),
   ])
-  await expect(playerSubPage).toHaveURL(/\/settings\?section=customization&tab=player$/)
-  await playerSubPage.close()
-  await expect(page.getByRole('tab', { name: 'Appearance', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(playerPage).toHaveURL(/\/settings\?section=player$/)
+  await playerPage.close()
+  await expect(appearanceNav).toHaveAttribute('aria-current', 'page')
 
   // Keyboard navigation between Settings nav items remains intact
-  await customizationNav.focus()
+  await appearanceNav.focus()
   await page.keyboard.press('ArrowDown')
-  await expect(page.locator('#settings-nav-time-management')).toBeFocused()
-  await expect(page).toHaveURL(/\/settings\?section=time-management$/)
+  await expect(page.locator('#settings-nav-comments')).toBeFocused()
+  await expect(page).toHaveURL(/\/settings\?section=comments$/)
 
   // 3. Search filter chips and menu options are real links
   await page.goto('/results?search_query=mock')

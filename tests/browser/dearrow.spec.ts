@@ -81,7 +81,7 @@ test('DeArrow persists settings, fetches by 4-char hash prefix, handles 204 thum
     })
   })
 
-  await page.goto('/settings?section=playback')
+  await page.goto('/settings?section=addons')
   const master = page.locator('[data-setting-target="dearrow"]')
   await expect(master).not.toBeChecked()
   await master.check()
@@ -146,7 +146,7 @@ test('DeArrow persists settings, fetches by 4-char hash prefix, handles 204 thum
   await toggle.click()
   await expect(page.locator('h1.title')).toHaveText('Clean First Title')
 
-  await page.goto('/settings?section=playback')
+  await page.goto('/settings?section=addons')
   await page.locator('[data-setting-target="dearrow-thumbnails"]').uncheck()
   await page.goto('/results?search_query=test')
   await expect(page.locator('[data-kb-card-key="video:dockvid0001"] [data-kb-card-primary]')).toHaveText('Clean First Title')

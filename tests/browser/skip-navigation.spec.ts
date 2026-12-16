@@ -9,7 +9,7 @@ test('Skip navigation shows on keyboard focus and moves the focus to the page\'s
   await page.goto('/settings')
   const main = page.getByRole('main')
   const nav = main.getByRole('navigation', { name: 'Settings' })
-  const generalNav = nav.getByRole('link', { name: 'General', exact: true })
+  const generalNav = nav.getByRole('link', { name: 'Home & feeds', exact: true })
   await expect(generalNav).toBeVisible({ timeout: 30_000 })
   const skip = page.getByRole('button', { name: 'Skip navigation', exact: true })
   await expect(skip).not.toBeInViewport()
@@ -44,7 +44,7 @@ test('Skip navigation shows on keyboard focus and moves the focus to the page\'s
   await page.keyboard.press('Tab')
   await expect(generalNav).toBeFocused()
   await page.keyboard.press('Tab')
-  await expect(nav.getByRole('link', { name: 'Notifications', exact: true })).toBeFocused()
+  await expect(nav.getByRole('link', { name: 'Appearance', exact: true })).toBeFocused()
 })
 
 test('Skip navigation puts the focus on the page when the page has no control', async ({ page }) => {
@@ -70,7 +70,7 @@ test('Tab after a click in the page goes on from where the click landed', async 
   await page.goto('/settings')
   const main = page.getByRole('main')
   await expect(main.getByRole('navigation', { name: 'Settings' })).toBeVisible({ timeout: 30_000 })
-  await main.getByText('Hide Shorts', { exact: true }).click()
+  await main.getByRole('checkbox', { name: 'Auto-advance Shorts' }).click()
   await page.keyboard.press('Tab')
-  await expect(main.getByRole('checkbox', { name: 'Hide Shorts', exact: true })).toBeFocused()
+  await expect(main.getByRole('checkbox', { name: 'Remove fully watched videos from Watch later' })).toBeFocused()
 })

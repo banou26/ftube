@@ -18,7 +18,7 @@ test('Privacy setting searches cleanly, asks Social from the press, follows its 
   const main = page.getByRole('main')
   const searchInput = main.getByRole('combobox', { name: 'Search settings', exact: true })
   await searchInput.fill('discord rich presence')
-  const match = main.getByRole('listbox', { name: 'Matching settings' }).getByRole('option', { name: /Share what I'm watching/i })
+  const match = main.getByRole('listbox', { name: 'Matching settings' }).getByRole('option', { name: /Share what I watch/i })
   await expect(match).toBeVisible()
   await match.click()
 
@@ -136,7 +136,7 @@ test('granular Rich Presence sub-settings support search fallback and persist ac
   await page.locator('[data-setting-target="live-activity-thumbnail"]').click()
   await page.locator('[data-setting-target="live-activity-buttons"]').click()
   await page.locator('[data-setting-target="live-activity-paused"]').click()
-  await page.locator('[data-setting-target="live-activity-status-display"]').getByRole('button', { name: 'FTube', exact: true }).click()
+  await page.locator('[data-setting-target="live-activity-status-display"]').selectOption({ label: 'FTube' })
 
   await page.reload()
   await expect(page.locator('[data-setting-target="live-activity-shorts"]')).not.toBeChecked()
@@ -144,7 +144,7 @@ test('granular Rich Presence sub-settings support search fallback and persist ac
   await expect(page.locator('[data-setting-target="live-activity-buttons"]')).not.toBeChecked()
   await expect(page.locator('[data-setting-target="live-activity-paused"]')).toBeChecked()
   await expect(page.locator('[data-setting-target="live-activity-videos"]')).toBeChecked()
-  await expect(page.locator('[data-setting-target="live-activity-status-display"]').getByRole('button', { name: 'FTube', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('[data-setting-target="live-activity-status-display"]').locator('option:checked')).toHaveText('FTube')
 })
 
 const watch = async (page: import('@playwright/test').Page, path = '/watch?v=dockvid0001') => {

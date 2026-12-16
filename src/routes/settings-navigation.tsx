@@ -1,81 +1,96 @@
-import type { TargetedEvent } from 'preact'
-import type { CustomizationTabId, SettingsSectionId } from './settings-sections'
+import type { TargetedKeyboardEvent } from 'preact'
+import type { SettingsSectionId } from './settings-sections'
+import type { SettingsSearchItem } from './settings-search'
 
-import {
-  Bell, Captions, Cloud, LayoutPanelTop, MonitorPlay, Palette, Settings2, ShieldCheck, SkipForward, SlidersHorizontal, Timer,
-} from 'lucide-react'
-import { Link, useLocation } from 'wouter'
+import { ArrowUpRight, ShieldCheck } from 'lucide-react'
+import { Link } from 'wouter'
 
-import { settingsTopicHref } from './settings-sections'
+import { Account, AddOns, Bell, Captions, ChevronRight, Comments, Filter, Home, Palette, Videos } from '../components/symbols'
+import { SETTINGS_SECTIONS, settingsHref } from './settings-sections'
+import { settingsSearchHref } from './settings-search'
 
-/** The narrow navigation uses the same links, icons and accessible names as the sidebar. */
-export const sectionIcons = {
-  general: SlidersHorizontal,
+const icons = {
+  home: Home,
+  appearance: Palette,
+  comments: Comments,
+  playback: Videos,
+  player: Filter,
+  subtitles: Captions,
+  addons: AddOns,
+  account: Account,
   notifications: Bell,
-  customization: Palette,
-  'time-management': Timer,
-  playback: MonitorPlay,
   privacy: ShieldCheck,
-  advanced: Settings2,
 }
 
-const shortcuts = [
-  { label: 'Player layout', section: 'customization', tab: 'player', group: 'bar', Icon: LayoutPanelTop },
-  { label: 'Subtitles', section: 'playback', group: 'captions', Icon: Captions },
-  { label: 'SponsorBlock & DeArrow', section: 'playback', group: 'addons', Icon: SkipForward },
-  { label: 'Settings sync', section: 'privacy', group: 'sync', Icon: Cloud },
-] as const
+const groups = [...new Set(SETTINGS_SECTIONS.map(section => section.group))]
+type Select = (section: SettingsSectionId, target?: string, keepFocus?: boolean) => void
+const follow = (event: MouseEvent, action: () => void) => {
+  if (event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+  event.preventDefault()
+  action()
+}
 
-/** Direct links into the longer sections, with ordinary browser navigation and open-in-new-tab behavior. */
-export const SettingsShortcuts = ({ onChoose }: {
-  onChoose: (section: SettingsSectionId, tab?: CustomizationTabId) => void
-}) => (
-  <nav className='quick-access' id='quick-settings' aria-label='Quick access'>
-    <h2>Quick access</h2>
-    {shortcuts.map(item => {
-      const { label, section, group, Icon } = item
-      const tab = 'tab' in item ? item.tab : undefined
-      return (
-        <Link key={group} href={settingsTopicHref(section, group, tab)}
-          onClick={(event: MouseEvent) => {
-            if (event.button === 0 && !event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey) onChoose(section, tab)
-          }}>
-          <Icon size={16} strokeWidth={1.7} aria-hidden='true' />
-          {label}
-        </Link>
-      )
-    })}
-  </nav>
-)
-
-/** Show one topic or return to the whole section. The URL is the only state, including Back and Forward. */
-export const SettingsTopics = ({ section, tab, topics, active }: {
-  section: SettingsSectionId
-  tab: CustomizationTabId
-  topics: readonly (readonly [string, string])[]
-  active?: string
+/** The directory is a permanent sidebar on desktop and a single list of named destinations on phones. */
+export const SettingsNavigation = ({ active, select, compact }: {
+  active?: SettingsSectionId
+  select: Select
+  compact: boolean
 }) => {
-  const [, navigate] = useLocation()
-  if (!topics.length) return null
-  const choices = [['', 'All'] as const, ...topics]
-  const href = (id: string) => settingsTopicHref(section, id, tab)
+  const step = (id: SettingsSectionId, event: TargetedKeyboardEvent<HTMLAnchorElement>) => {
+    const index = SETTINGS_SECTIONS.findIndex(item => item.id === id)
+    const length = SETTINGS_SECTIONS.length
+    const to = event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? (index - 1 + length) % length
+      : event.key === 'ArrowDown' || event.key === 'ArrowRight' ? (index + 1) % length
+      : event.key === 'Home' ? 0 : event.key === 'End' ? length - 1 : undefined
+    if (to === undefined || event.metaKey || event.altKey || event.ctrlKey) return
+    event.preventDefault()
+    const next = SETTINGS_SECTIONS[to]!.id
+    if (!compact) select(next, undefined, true)
+    document.getElementById('settings-nav-' + next)?.focus()
+  }
   return (
-    <div className='topic-picker'>
-      <nav className='topics' aria-label='Filter by topic'>
-        {choices.map(([id, label]) => (
-          <Link key={id} href={href(id)} replace={id === (active ?? '')}
-            aria-current={id === (active ?? '') ? 'location' : undefined}>
-            {label}
-          </Link>
-        ))}
-      </nav>
-      <label className='topic-select'>
-        <span>Topic</span>
-        <select aria-label='Filter by topic' value={active ?? ''} onChange={(event: TargetedEvent<HTMLSelectElement>) =>
-          navigate(href(event.currentTarget.value))}>
-          {choices.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-        </select>
-      </label>
-    </div>
+    <nav className='settings-nav' aria-label='Settings'>
+      {groups.map(group => (
+        <div key={group} className='nav-group'>
+          <h2>{group}</h2>
+          {SETTINGS_SECTIONS.filter(section => section.group === group).map(({ id, label, hint }) => {
+            const Icon = icons[id]
+            return (
+              <Link key={id} id={'settings-nav-' + id} href={settingsHref(id)} aria-label={label}
+                aria-current={id === active ? 'page' : undefined}
+                onClick={(event: MouseEvent) => follow(event, () => select(id, undefined, !compact))}
+                onKeyDown={(event: TargetedKeyboardEvent<HTMLAnchorElement>) => step(id, event)}>
+                <Icon size={22} aria-hidden='true' />
+                <span>{label}{compact && <small>{hint}</small>}</span>
+                {compact && <ChevronRight size={18} aria-hidden='true' />}
+              </Link>
+            )
+          })}
+        </div>
+      ))}
+    </nav>
   )
 }
+
+/** Result links can be copied or opened independently, including a control inside a closed disclosure. */
+export const SettingsResults = ({ items, index, select }: {
+  items: SettingsSearchItem[]
+  index: number
+  select: Select
+}) => (
+  <ul className='settings-results' id='settings-search-results' role='listbox' aria-label='Matching settings'>
+    {items.map((item, i) => {
+      const Icon = icons[item.section]
+      return (
+        <li role='none' key={item.id}>
+          <Link role='option' id={'settings-option-' + item.id} aria-selected={index === i} href={settingsSearchHref(item)}
+            onClick={(event: MouseEvent) => follow(event, () => select(item.section, item.id))}>
+            <Icon size={22} aria-hidden='true' />
+            <span>{item.label}<small>{item.breadcrumb}</small></span>
+            <ArrowUpRight size={17} aria-hidden='true' />
+          </Link>
+        </li>
+      )
+    })}
+  </ul>
+)

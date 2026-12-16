@@ -1,115 +1,85 @@
-/** Identifier for a section in the `/settings` side navigation. */
-export type SettingsSectionId =
-  | 'general'
-  | 'notifications'
-  | 'customization'
-  | 'time-management'
-  | 'playback'
-  | 'privacy'
-  | 'advanced'
+/** Each page owns its controls. The same order drives desktop, phone and keyboard navigation. */
+export const SETTINGS_SECTIONS = [
+  { id: 'home', label: 'Home & feeds', group: 'Browsing', hint: 'Cards, recommendations, Shorts and navigation' },
+  { id: 'appearance', label: 'Appearance', group: 'Browsing', hint: 'Theme, background, seek handle and app icon' },
+  { id: 'comments', label: 'Comments & emoji', group: 'Browsing', hint: 'Comment order, translation and emoji picker' },
+  { id: 'playback', label: 'Playback', group: 'Watching', hint: 'Quality, speed, ambient mode and sleep timer' },
+  { id: 'player', label: 'Player controls', group: 'Watching', hint: 'Toolbar, settings menu, profiles and repeat' },
+  { id: 'subtitles', label: 'Subtitles', group: 'Watching', hint: 'Languages, automatic captions and style' },
+  { id: 'addons', label: 'Add-ons', group: 'Watching', hint: 'SponsorBlock, DeArrow and dislike counts' },
+  { id: 'account', label: 'Account & sync', group: 'Account', hint: 'YouTube account, FKN settings and extension' },
+  { id: 'notifications', label: 'Notifications', group: 'Account', hint: 'Channel alerts and YouTube preferences' },
+  { id: 'privacy', label: 'Privacy & sharing', group: 'Account', hint: 'Watch history, sharing and live activity' },
+] as const
 
-export const SETTINGS_SECTIONS: readonly { id: SettingsSectionId, label: string, title: string }[] = [
-  { id: 'general', label: 'General', title: 'Choose your preferences' },
-  { id: 'notifications', label: 'Notifications', title: 'Choose when and how to be notified' },
-  { id: 'customization', label: 'Customization', title: 'Customize FTube' },
-  { id: 'time-management', label: 'Time management', title: 'Manage your viewing time' },
-  { id: 'playback', label: 'Playback and performance', title: 'Control your video viewing experience' },
-  { id: 'privacy', label: 'Privacy', title: 'Manage what FTube stores and shares' },
-  { id: 'advanced', label: 'Advanced settings', title: 'Connection and advanced options' },
-]
+/** Public section IDs for Settings links and search. */
+export type SettingsSectionId = typeof SETTINGS_SECTIONS[number]['id']
 
-const SECTION_ALIASES: Record<string, SettingsSectionId> = {
-  general: 'general',
-  notifications: 'notifications',
-  customization: 'customization',
-  appearance: 'customization',
-  'emoji-picker': 'customization',
-  'time-management': 'time-management',
-  time: 'time-management',
-  playback: 'playback',
-  'playback-and-performance': 'playback',
-  privacy: 'privacy',
-  advanced: 'advanced',
-  'advanced-settings': 'advanced',
+const aliases = new Map<string, SettingsSectionId>([
+  ['general', 'home'], ['customization', 'appearance'], ['custom-appearance', 'appearance'], ['emoji-picker', 'comments'],
+  ['time', 'playback'], ['time-management', 'playback'], ['playback-and-performance', 'playback'],
+  ['advanced', 'account'], ['advanced-settings', 'account'],
+])
+
+const sectionOf = (value: string | null) => SETTINGS_SECTIONS.find(s => s.id === value)?.id ?? aliases.get(value ?? '')
+
+// Saved topic links predate the individual pages. Scope each legacy group to
+// its original section, since "video", for example, had two meanings.
+const legacy: Partial<Record<SettingsSectionId, Record<string, [SettingsSectionId, string]>>> = {
+  home: {
+    feeds: ['home', 'subscriptions-layout'], shorts: ['home', 'hide-shorts'], comments: ['comments', 'default-comment-view'],
+    navigation: ['home', 'keyboard-navigation'], sharing: ['privacy', 'quick-share-button'],
+    recommendations: ['home', 'home-missed'],
+  },
+  playback: {
+    video: ['playback', 'playback-quality'], options: ['playback', 'autoplay'], speed: ['playback', 'playback-speed'],
+    captions: ['subtitles', 'captions-enabled'], ambient: ['playback', 'ambient-mode'], addons: ['addons', 'skip-sponsors'],
+  },
+  appearance: {
+    theme: ['appearance', 'theme-mode'], background: ['appearance', 'page-background'],
+    handle: ['appearance', 'seek-bar-handle'], icon: ['appearance', 'web-app-icon'],
+  },
+  player: {
+    bar: ['player', 'edit-player-layout'], menu: ['player', 'edit-player-layout'], seek: ['player', 'show-most-replayed'],
+    repeat: ['player', 'repeat-bar-action'], video: ['playback', 'frame-generation'],
+  },
+  comments: {
+    defaults: ['comments', 'emoji-skin-tone'], layout: ['comments', 'emoji-size'], behavior: ['comments', 'emoji-show-search'],
+  },
+  privacy: {
+    history: ['privacy', 'watch-history'], sync: ['account', 'settings-sync'], activity: ['privacy', 'share-live-activity'],
+    youtube: ['privacy', 'youtube-account-privacy'],
+  },
 }
 
-/** Identifier for a sub-tab within the `/settings` Customization section. */
-export type CustomizationTabId = 'appearance' | 'player' | 'emoji-picker'
-
-/** Ordered tabs displayed under `/settings?section=customization`. */
-export const CUSTOMIZATION_TABS: readonly { id: CustomizationTabId, label: string }[] = [
-  { id: 'appearance', label: 'Appearance' },
-  { id: 'player', label: 'Player' },
-  { id: 'emoji-picker', label: 'Emoji picker' },
-]
-
-/**
- * Resolves the active sub-tab within `/settings?section=customization`, keeping
- * `#custom-appearance` and default `/settings?section=customization` on the first tab.
- */
-export const readCustomizationTab = (search: string, hash: string): CustomizationTabId => {
-  if (hash.replace(/^#/, '') === 'custom-appearance') return 'appearance'
-  const tab = new URLSearchParams(search).get('tab')
-  if (tab === 'player') return 'player'
-  if (tab === 'emoji-picker') return 'emoji-picker'
-  return 'appearance'
-}
-
-/**
- * Resolves the active `/settings` section from query and hash parameters,
- * keeping legacy `?tab=appearance` and `#custom-appearance` deep links working.
- */
-export const readSettingsSection = (search: string, hash: string): SettingsSectionId => {
-  const query = new URLSearchParams(search)
-  const rawSection = query.get('section') ?? query.get('tab')
-  if (rawSection && Object.hasOwn(SECTION_ALIASES, rawSection)) {
-    return SECTION_ALIASES[rawSection]!
+const destination = (search: string, hash: string) => {
+  const params = new URLSearchParams(search)
+  const tab = params.get('tab')
+  const section = params.get('section')
+  const anchor = hash.replace(/^#/, '')
+  const name = section === 'customization' && tab ? tab : section ?? tab
+  const base = anchor === 'custom-appearance' ? 'appearance' : sectionOf(name) ?? sectionOf(anchor) ?? 'home'
+  const group = params.get('group') ?? ''
+  const old = legacy[base]
+  const match = old && Object.hasOwn(old, group) ? old[group] : undefined
+  const requested = params.get('setting') ?? ''
+  const fallback = name === 'time-management' || name === 'time' || anchor === 'time' || anchor === 'time-management'
+    ? 'sleep-timer-enabled' : name === 'emoji-picker' || anchor === 'emoji-picker' ? 'emoji-skin-tone' : undefined
+  return {
+    section: match?.[0] ?? base,
+    target: /^[a-z][a-z0-9-]*$/.test(requested) ? requested : match?.[1] ?? fallback,
   }
-  const cleanHash = hash.replace(/^#/, '')
-  if (cleanHash === 'custom-appearance') return 'customization'
-  if (cleanHash && Object.hasOwn(SECTION_ALIASES, cleanHash)) {
-    return SECTION_ALIASES[cleanHash]!
-  }
-  return 'general'
 }
 
-/** Topics narrow one section without moving a setting or changing its stored value. */
-const TOPICS: Partial<Record<SettingsSectionId | CustomizationTabId, readonly (readonly [string, string])[]>> = {
-  general: [
-    ['feeds', 'Feeds'], ['recommendations', 'Recommendations'], ['shorts', 'Shorts'], ['comments', 'Comments'],
-    ['navigation', 'Navigation'], ['sharing', 'Sharing'],
-  ],
-  playback: [
-    ['video', 'Quality & view'], ['options', 'Playback'], ['speed', 'Speed'], ['captions', 'Subtitles'],
-    ['ambient', 'Ambient mode'], ['addons', 'Add-ons'],
-  ],
-  appearance: [
-    ['theme', 'Theme'], ['background', 'Background'], ['handle', 'Seek handle'], ['icon', 'App icon'],
-  ],
-  player: [
-    ['bar', 'Player bar'], ['menu', 'Settings menu'], ['seek', 'Seek bar'], ['repeat', 'Repeat'], ['video', 'Video & fullscreen'],
-  ],
-  'emoji-picker': [
-    ['defaults', 'Defaults'], ['layout', 'Layout'], ['behavior', 'Behavior'],
-  ],
-  privacy: [
-    ['history', 'History'], ['sync', 'Settings sync'], ['activity', 'Live activity'], ['youtube', 'YouTube account'],
-  ],
-}
+/** Resolve current URLs, old tabs, topics and hash links to a single page. */
+export const readSettingsSection = (search: string, hash: string) => destination(search, hash).section
 
-/** Unknown topics fall back to All. Only catalog IDs can reach a panel selector. */
-export const settingsTopics = (search: string, section: SettingsSectionId, tab: CustomizationTabId) => {
-  const topics = TOPICS[section === 'customization' ? tab : section] ?? []
-  const requested = new URLSearchParams(search).get('group')
-  const active = topics.find(([id]) => id === requested)?.[0]
-  return { topics, active }
-}
+/** Only a target in the active section's search catalog may be focused. */
+export const readSettingsTarget = (search: string, hash: string) => destination(search, hash).target
 
-/** Build a shareable topic URL, dropping default parameters for the existing Settings routes. */
-export const settingsTopicHref = (section: SettingsSectionId, group?: string, tab?: CustomizationTabId) => {
-  const params = new URLSearchParams()
-  if (section !== 'general') params.set('section', section)
-  if (section === 'customization' && tab && tab !== 'appearance') params.set('tab', tab)
-  if (group) params.set('group', group)
-  return params.size ? `/settings?${params}` : '/settings'
+/** A section link opens its detail page even on a phone, where /settings opens the directory. */
+export const settingsHref = (section: SettingsSectionId, setting?: string) => {
+  const params = new URLSearchParams({ section })
+  if (setting) params.set('setting', setting)
+  return '/settings?' + params
 }

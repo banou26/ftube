@@ -401,7 +401,7 @@ test('Home and Watch previews match Watch ambient modes and real /watch parity (
 
   // Switching to Full-page ambient mode updates Watch preview to full-page stage parity
   await page.goto('/settings?section=playback')
-  await page.getByRole('button', { name: 'Full page', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Ambient area' }).selectOption('full-page')
   await page.goto('/settings?section=customization')
   await previewTablist.getByRole('tab', { name: 'Watch', exact: true }).click()
   await expect(watchPreview).toHaveAttribute('data-ambient-full-page', 'true')

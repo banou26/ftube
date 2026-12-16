@@ -12,141 +12,106 @@ const openSettings = async (page: Page, path = '/settings') => {
   return main
 }
 
-test('renders all 7 side-menu sections in order and switches sections with URL persistence', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 })
+test('one sidebar groups the current pages and preserves the feed selection without resetting filters', async ({ page }) => {
+  await page.setViewportSize({ width: 1512, height: 780 })
+  await page.addInitScript(() => {
+    if (window === top && !localStorage.getItem('yt-client:feed-view')) {
+      localStorage.setItem('yt-client:feed-view', JSON.stringify({
+        hide: { homeMissed: true }, blockedKeywords: ['spoilers'], blockedChannels: ['blocked'],
+      }))
+    }
+  })
   const main = await openSettings(page)
-
-  // Old horizontal tab bar is gone; side-menu navigation holds all 7 requested items.
-  await expect(main.getByRole('tablist')).toHaveCount(0)
-
   const nav = main.getByRole('navigation', { name: 'Settings' })
-  const links = nav.getByRole('link')
-  await expect(links).toHaveText([
-    'General',
-    'Notifications',
-    'Customization',
-    'Time management',
-    'Playback and performance',
-    'Privacy',
-    'Advanced settings',
+  await expect(main.getByRole('tablist')).toHaveCount(0)
+  await expect(nav.getByRole('heading')).toHaveText(['Browsing', 'Watching', 'Account'])
+  await expect(nav.getByRole('link')).toHaveText([
+    'Home & feeds', 'Appearance', 'Comments & emoji',
+    'Playback', 'Player controls', 'Subtitles', 'Add-ons',
+    'Account & sync', 'Notifications', 'Privacy & sharing',
   ])
-
-  const generalBtn = nav.getByRole('link', { name: 'General', exact: true })
-  await expect(generalBtn).toHaveAttribute('aria-current', 'page')
-  await expect(main.getByRole('checkbox', { name: 'Hide Shorts', exact: true })).toBeVisible()
-
-  // Desktop 2-column layout puts side menu to the left of content panel.
-  const [navBox, panelBox] = await Promise.all([
-    nav.boundingBox(),
-    main.locator('.panel').boundingBox(),
-  ])
-  expect(navBox).not.toBeNull()
-  expect(panelBox).not.toBeNull()
-  expect(panelBox!.x).toBeGreaterThan(navBox!.x + navBox!.width)
-
-  // General feed settings mutate live feed store.
-  await main.getByRole('group', { name: 'Subscriptions layout' }).getByRole('button', { name: 'List', exact: true }).click()
-  await expect(main.getByRole('group', { name: 'Subscriptions layout' }).getByRole('button', { name: 'List', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  const feedStored = await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:feed-view') ?? '{}') as { layouts?: { subscriptions?: string } })
-  expect(feedStored.layouts?.subscriptions).toBe('list')
-
-  // Notifications section links to per-channel notifications without fake toggles.
-  await nav.getByRole('link', { name: 'Notifications', exact: true }).click()
-  await expect(page).toHaveURL(/\/settings\?section=notifications$/)
-  await expect(main.getByRole('link', { name: 'Manage channel notifications' })).toHaveAttribute('href', '/feed/channels')
-
-  // Customization keeps Theme and expanded CustomAppearance preview (Ambient mode lives under Playback and performance).
-  await nav.getByRole('link', { name: 'Customization', exact: true }).click()
-  await expect(page).toHaveURL(/\/settings\?section=customization$/)
-  await expect(main.getByRole('button', { name: 'Dark', exact: true })).toBeVisible()
-  await expect(main.getByRole('checkbox', { name: 'Ambient mode', exact: true })).toHaveCount(0)
-  await expect(main.locator('#custom-appearance')).toBeVisible()
-
-  // Time management controls live sleep timer state.
-  await nav.getByRole('link', { name: 'Time management', exact: true }).click()
-  await expect(page).toHaveURL(/\/settings\?section=time-management$/)
-  const enableSleepTimer = main.getByRole('checkbox', { name: 'Enable sleep timer', exact: true })
-  await expect(enableSleepTimer).toBeChecked()
-  await main.getByRole('button', { name: '30 min', exact: true }).click()
-  await expect(main.locator('[data-sleep-status]')).toContainText('Pauses in')
-  await main.getByRole('button', { name: 'End of video', exact: true }).click()
-  await expect(main.locator('[data-sleep-status]')).toHaveText('Pauses at the end of the current video')
-  await main.getByRole('button', { name: 'Off', exact: true }).click()
-  await expect(main.locator('[data-sleep-status]')).toHaveText('Timer off')
-
-  // Disabling the sleep timer hides preset choices and persists across reloads.
-  await enableSleepTimer.uncheck()
-  await expect(enableSleepTimer).not.toBeChecked()
-  await expect(main.getByRole('group', { name: 'Sleep timer', exact: true })).toHaveCount(0)
-  await expect(main.locator('[data-sleep-status]')).toHaveText('Sleep timer is disabled and hidden from the player.')
+  await expect(nav.getByRole('link', { name: 'Home & feeds' })).toHaveAttribute('aria-current', 'page')
+  const sidebar = (await nav.boundingBox())!
+  expect((await main.locator('.settings-panel').boundingBox())!.x).toBeGreaterThan(sidebar.x + sidebar.width)
+  await expect(nav.getByRole('link').last()).toBeInViewport({ ratio: 1 })
+  const list = main.getByRole('group', { name: 'Subscriptions layout' }).getByRole('button', { name: 'List' })
+  await list.click()
+  await expect(list).toHaveAttribute('aria-pressed', 'true')
   await page.reload()
-  await expect(main.getByRole('checkbox', { name: 'Enable sleep timer', exact: true })).not.toBeChecked()
-  await expect(main.getByRole('group', { name: 'Sleep timer', exact: true })).toHaveCount(0)
-  await main.getByRole('checkbox', { name: 'Enable sleep timer', exact: true }).check()
-  await expect(main.getByRole('group', { name: 'Sleep timer', exact: true })).toBeVisible()
-
-  // Playback and performance holds quality, playback checkboxes, speed slider, and captions.
-  await nav.getByRole('link', { name: 'Playback and performance', exact: true }).click()
-  await expect(page).toHaveURL(/\/settings\?section=playback$/)
-  await expect(main.getByRole('button', { name: '1080p', exact: true })).toBeVisible()
-  await expect(main.getByRole('checkbox', { name: 'Autoplay', exact: true })).toBeVisible()
-  await expect(main.getByRole('checkbox', { name: 'Skip sponsors' })).toBeVisible()
-  await expect(main.getByRole('slider', { name: 'Playback speed' })).toBeVisible()
-  await expect(main.getByRole('checkbox', { name: 'Always show captions', exact: true })).toBeVisible()
-
-  // Reloading keeps active section from URL query parameter.
-  await page.reload()
-  await expect(nav.getByRole('link', { name: 'Playback and performance', exact: true })).toHaveAttribute('aria-current', 'page')
-  await expect(main.getByRole('checkbox', { name: 'Autoplay', exact: true })).toBeVisible()
-
-  // Privacy section holds privacy policy and history links.
-  await nav.getByRole('link', { name: 'Privacy', exact: true }).click()
-  await expect(page).toHaveURL(/\/settings\?section=privacy$/)
-  await expect(main.getByRole('link', { name: 'What FTube keeps and where requests go' })).toHaveAttribute('href', '/privacy')
-
-  // Advanced settings holds connection status and feed display reset.
-  await nav.getByRole('link', { name: 'Advanced settings', exact: true }).click()
-  await expect(page).toHaveURL(/\/settings\?section=advanced$/)
-  await main.getByRole('button', { name: 'Reset feed display settings', exact: true }).click()
-  const feedReset = await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:feed-view') ?? '{}') as { layouts?: { subscriptions?: string } })
-  expect(feedReset.layouts?.subscriptions).toBe('grid')
+  await expect(list).toHaveAttribute('aria-pressed', 'true')
+  await main.getByRole('button', { name: 'Reset feed display' }).click()
+  await expect(list).toHaveAttribute('aria-pressed', 'false')
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:feed-view')!))
+  expect(await stored()).toMatchObject({
+    layouts: { subscriptions: 'grid' }, hide: { homeMissed: true },
+    blockedKeywords: ['spoilers'], blockedChannels: ['blocked'],
+  })
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(list).toHaveAttribute('aria-pressed', 'true')
+  await nav.getByRole('link', { name: 'Notifications' }).click()
+  await expect(main.getByRole('link', { name: 'Sign in' })).toHaveCount(1)
+  await nav.getByRole('link', { name: 'Account & sync' }).click()
+  await expect(main.getByRole('link', { name: 'Sign in', exact: true })).toHaveAttribute('href', '/signin')
+  await expect(main.locator('[data-setting-target="settings-sync"]')).toBeVisible()
+  await nav.getByRole('link', { name: 'Privacy & sharing' }).click()
+  await expect(main.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '/privacy')
+  await expect(main.getByRole('link', { name: 'Watch history' })).toHaveAttribute('href', '/feed/history')
 })
 
-test('supports legacy ?tab=appearance / #custom-appearance deep links and zero horizontal overflow on phone width', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 })
-  const main = await openSettings(page, '/settings?tab=appearance')
-  const nav = main.getByRole('navigation', { name: 'Settings' })
-  await expect(nav.getByRole('link', { name: 'Customization', exact: true })).toHaveAttribute('aria-current', 'page')
-  await expect(main.locator('#custom-appearance')).toBeVisible()
-
-  await expect.poll(() =>
-    page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-  ).toBe(true)
-
-  await main.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Playback and performance', exact: true }).click()
+test('playback combines the sleep timer and speed with video defaults and persists changes', async ({ page }) => {
+  const main = await openSettings(page, '/settings?section=playback')
+  const toggle = main.getByRole('checkbox', { name: 'Enable sleep timer' })
+  const timer = main.getByRole('combobox', { name: 'Pause after' })
+  await expect(toggle).toBeChecked()
+  await timer.selectOption('30')
+  await expect(main.getByText('30 min remaining')).toBeVisible()
+  await timer.selectOption('end')
+  await expect(timer.locator('option:checked')).toHaveText('End of video')
+  await timer.selectOption('off')
+  await expect(timer).toHaveValue('off')
+  await timer.selectOption('15')
+  await toggle.uncheck()
+  await expect(timer).toHaveCount(0)
+  await toggle.check()
+  await expect(timer).toHaveValue('off')
+  await toggle.uncheck()
+  const quality = main.getByRole('combobox', { name: 'Default quality' })
+  await quality.selectOption('1080')
+  await main.locator('[data-setting-group="speed"] summary').click()
   await expect(main.getByRole('slider', { name: 'Playback speed' })).toBeVisible()
-  await expect.poll(() =>
-    page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-  ).toBe(true)
+  await expect(main.getByRole('checkbox', { name: 'Autoplay' })).toBeVisible()
+  await expect(main.getByRole('checkbox', { name: 'Skip sponsors' })).toHaveCount(0)
+  await page.reload()
+  await expect(quality).toHaveValue('1080')
+  await expect(toggle).not.toBeChecked()
+  await expect(timer).toHaveCount(0)
+})
+
+test('legacy appearance links open directly on phones and Back returns to the named directory', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  for (const path of ['?tab=appearance', '#custom-appearance']) {
+    await page.goto('/settings' + path)
+    await expect(page.locator('#custom-appearance')).toBeVisible()
+    await page.getByRole('link', { name: 'Back to Settings' }).click()
+    await expect(page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Appearance' })).toBeFocused()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
 })
 
 test('configures preferred subtitle language and video-language skip list with aligned controls and persistence', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
-  const main = await openSettings(page, '/settings?section=playback')
+  const main = await openSettings(page, '/settings?section=subtitles')
 
   const preferredSelect = main.getByLabel('Preferred subtitle language', { exact: true })
   const alwaysCaptions = main.getByRole('checkbox', { name: 'Always show captions', exact: true })
-  const skipSelect = main.getByLabel('Add skipped video language', { exact: true })
-  const skipAdd = main.getByRole('button', { name: 'Add', exact: true })
-  const [captionRight, prefRight, skipSelectRight, skipAddRight] = await Promise.all([
+  const skipSelect = main.getByLabel('Skip automatic captions for', { exact: true })
+  const [captionRight, prefRight, skipSelectRight] = await Promise.all([
     alwaysCaptions.boundingBox().then(b => b!.x + b!.width),
     preferredSelect.boundingBox().then(b => b!.x + b!.width),
     skipSelect.boundingBox().then(b => b!.x + b!.width),
-    skipAdd.boundingBox().then(b => b!.x + b!.width),
   ])
   expect(Math.abs(prefRight - captionRight)).toBeLessThanOrEqual(2)
   expect(Math.abs(skipSelectRight - prefRight)).toBeLessThanOrEqual(2)
-  expect(Math.abs(skipAddRight - prefRight)).toBeLessThanOrEqual(2)
 
   await expect(preferredSelect).toHaveValue('')
   await preferredSelect.selectOption('ja')
@@ -158,8 +123,10 @@ test('configures preferred subtitle language and video-language skip list with a
   await main.getByRole('button', { name: 'Apply', exact: true }).click()
   await expect(preferredSelect).toHaveValue('pt-BR')
 
-  await main.getByLabel('Add skipped video language', { exact: true }).selectOption('en')
-  await main.getByLabel('Custom skipped video language code', { exact: true }).fill('fr_fr')
+  await main.getByLabel('Skip automatic captions for', { exact: true }).selectOption('en')
+  await expect(skipSelect).toHaveValue('')
+  await skipSelect.selectOption('__custom__')
+  await main.getByLabel('Custom skipped language code', { exact: true }).fill('fr_fr')
   await main.getByRole('button', { name: 'Add', exact: true }).click()
 
   await expect(main.getByRole('button', { name: 'Remove English (en) from skipped subtitle languages' })).toBeVisible()
@@ -196,142 +163,53 @@ test('pushes history entries for deliberate Settings section changes and focuses
 
   const nav = page.getByRole('main').getByRole('navigation', { name: 'Settings' })
   const heading = page.locator('#settings-section-heading')
-  const description = page.locator('.panel-description')
-  await expect(nav).toBeVisible()
-  await expect(heading).toHaveText('General')
-  await expect(description).toHaveText('Choose your preferences')
-
-  // Clicking the already-active section does not push a duplicate history entry.
-  const depthBeforeSameClick = await page.evaluate(() => history.length)
-  await nav.getByRole('link', { name: 'General', exact: true }).click()
-  expect(await page.evaluate(() => history.length)).toBe(depthBeforeSameClick)
-
-  // Select Privacy, then Time management.
-  await nav.getByRole('link', { name: 'Privacy', exact: true }).click()
-  await expect(page).toHaveURL(/\/settings\?section=privacy$/)
-  await expect(heading).toHaveText('Privacy')
-  await expect(description).toHaveText('Manage what FTube stores and shares')
-
-  await nav.getByRole('link', { name: 'Time management', exact: true }).click()
-  await expect(page).toHaveURL(/\/settings\?section=time-management$/)
-  await expect(heading).toHaveText('Time management')
-  await expect(description).toHaveText('Manage your viewing time')
-
-  // Back restores Privacy and focuses its heading.
+  const home = nav.getByRole('link', { name: 'Home & feeds' })
+  await expect(home).toHaveAttribute('aria-current', 'page')
+  const depth = await page.evaluate(() => history.length)
+  await home.click()
+  expect(await page.evaluate(() => history.length)).toBe(depth)
+  await nav.getByRole('link', { name: 'Privacy & sharing' }).click()
+  await nav.getByRole('link', { name: 'Playback' }).click()
+  await expect(page).toHaveURL(/settings\?section=playback$/)
   await page.goBack()
-  await expect(page).toHaveURL(/\/settings\?section=privacy$/)
-  await expect(nav.getByRole('link', { name: 'Privacy', exact: true })).toHaveAttribute('aria-current', 'page')
-  await expect(heading).toHaveText('Privacy')
-  await expect(description).toHaveText('Manage what FTube stores and shares')
+  await expect(heading).toHaveText('Privacy & sharing')
   await expect(heading).toBeFocused()
-
-  // Forward restores Time management and focuses its heading.
   await page.goForward()
-  await expect(page).toHaveURL(/\/settings\?section=time-management$/)
-  await expect(nav.getByRole('link', { name: 'Time management', exact: true })).toHaveAttribute('aria-current', 'page')
-  await expect(heading).toHaveText('Time management')
-  await expect(description).toHaveText('Manage your viewing time')
+  await expect(heading).toHaveText('Playback')
   await expect(heading).toBeFocused()
-
-  // Repeated Back steps through Privacy -> General -> original Watch video.
   await page.goBack()
-  await expect(page).toHaveURL(/\/settings\?section=privacy$/)
-  await expect(heading).toHaveText('Privacy')
-  await expect(heading).toBeFocused()
-
   await page.goBack()
   await expect(page).toHaveURL(/\/settings$/)
-  await expect(nav.getByRole('link', { name: 'General', exact: true })).toHaveAttribute('aria-current', 'page')
-  await expect(heading).toHaveText('General')
-  await expect(description).toHaveText('Choose your preferences')
+  await expect(home).toHaveAttribute('aria-current', 'page')
   await expect(heading).toBeFocused()
-
   await page.goBack()
   await expect(page).toHaveURL(/\/watch\?v=dQw4w9WgXcQ$/)
-
-  // Customization sub-tabs push history too and Back restores Appearance + heading focus.
   await page.goForward()
-  await expect(page).toHaveURL(/\/settings$/)
-  await nav.getByRole('link', { name: 'Customization', exact: true }).click()
-  await expect(page).toHaveURL(/\/settings\?section=customization$/)
-  await page.getByRole('tab', { name: 'Player', exact: true }).click()
-  await expect(page).toHaveURL(/\/settings\?section=customization&tab=player$/)
-  await expect(page.getByRole('tab', { name: 'Player', exact: true })).toHaveAttribute('aria-selected', 'true')
-
+  await nav.getByRole('link', { name: 'Appearance' }).click()
+  await nav.getByRole('link', { name: 'Player controls' }).click()
+  await expect(page).toHaveURL(/settings\?section=player$/)
   await page.goBack()
-  await expect(page).toHaveURL(/\/settings\?section=customization$/)
-  await expect(page.getByRole('tab', { name: 'Appearance', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(page).toHaveURL(/settings\?section=appearance$/)
   await expect(heading).toBeFocused()
 })
 
-test('settings aligns page and category heading styles and caption exclusion helper copy', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto('/downloads')
-  const downloadsH1 = page.getByRole('heading', { level: 1, name: 'Downloads', exact: true })
-  await expect(downloadsH1).toBeVisible()
-  const downloadsH1Style = await downloadsH1.evaluate((el) => {
-    const cs = getComputedStyle(el)
-    return { fontSize: cs.fontSize, fontWeight: cs.fontWeight, color: cs.color }
-  })
-
-  await page.goto('/settings')
-  const pageTitle = page.getByRole('heading', { level: 1, name: 'Settings', exact: true })
-  await expect(pageTitle).toBeVisible()
-  const settingsH1Style = await pageTitle.evaluate((el) => {
-    const cs = getComputedStyle(el)
-    return { fontSize: cs.fontSize, fontWeight: cs.fontWeight, color: cs.color }
-  })
-  expect(settingsH1Style).toEqual(downloadsH1Style)
-
-  const sectionHeading = page.locator('#settings-section-heading')
-  const sectionDesc = page.locator('.panel-description')
-  await expect(sectionHeading).toHaveText('General')
-  await expect(sectionDesc).toHaveText('Choose your preferences')
-
-  const hierarchy = await Promise.all([
-    sectionHeading.evaluate((el) => {
-      const cs = getComputedStyle(el)
-      return {
-        fontSize: parseFloat(cs.fontSize),
-        fontWeight: parseInt(cs.fontWeight, 10),
-        color: cs.color,
-      }
-    }),
-    sectionDesc.evaluate((el) => {
-      const cs = getComputedStyle(el)
-      return {
-        fontSize: parseFloat(cs.fontSize),
-        fontWeight: parseInt(cs.fontWeight, 10),
-        color: cs.color,
-      }
-    }),
-  ])
-  expect(hierarchy[0].fontSize).toBeCloseTo(18, 0)
-  expect(hierarchy[0].fontWeight).toBeGreaterThanOrEqual(600)
-  expect(hierarchy[0].fontSize).toBeGreaterThan(hierarchy[1].fontSize)
-  expect(hierarchy[0].fontWeight).toBeGreaterThan(hierarchy[1].fontWeight)
-  expect(hierarchy[1].fontSize).toBeCloseTo(14, 0)
-
-  await page.getByRole('main').getByRole('navigation', { name: 'Settings', exact: true }).getByRole('link', { name: 'Playback and performance', exact: true }).click()
-  await expect(sectionHeading).toHaveText('Playback and performance')
-  await expect(sectionDesc).toHaveText('Control your video viewing experience')
-
-  await expect(page.getByText('Skip automatic captions for these languages', { exact: true })).toBeVisible()
-  const skipNote = page.locator('#captions-skip-languages-note')
-  await expect(skipNote).toContainText('automatic captions')
-  await expect(skipNote).toContainText('You can still turn captions on manually')
-  await expect(page.getByRole('combobox', { name: 'Add skipped video language', exact: true })).toHaveAttribute(
-    'aria-describedby',
-    'captions-skip-languages-note',
-  )
-  await expect(page.getByRole('textbox', { name: 'Custom skipped video language code', exact: true })).toHaveAttribute(
-    'aria-describedby',
-    'captions-skip-languages-note',
-  )
-
-  await page.setViewportSize({ width: 390, height: 844 })
-  const mobileH1FontSize = await pageTitle.evaluate((el) => getComputedStyle(el).fontSize)
-  expect(mobileH1FontSize).toBe(downloadsH1Style.fontSize)
-  const noOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
-  expect(noOverflow).toBe(true)
+test('subtitle preview uses the saved style and resetting it keeps the languages', async ({ page }) => {
+  const main = await openSettings(page, '/settings?section=subtitles')
+  const preview = main.locator('.sample span')
+  const font = main.getByRole('combobox', { name: 'Font family' })
+  const size = main.getByRole('combobox', { name: 'Font size' })
+  const language = main.getByLabel('Preferred subtitle language', { exact: true })
+  await language.selectOption('ja')
+  const initial = await preview.evaluate(el => getComputedStyle(el).fontSize)
+  await size.selectOption({ label: '200%' })
+  await font.selectOption('Cursive')
+  await expect(preview).not.toHaveCSS('font-size', initial)
+  await expect(preview).toHaveCSS('font-family', /cursive/i)
+  await page.reload()
+  await expect(font).toHaveValue('Cursive')
+  await main.getByRole('button', { name: 'Reset style' }).click()
+  await expect(preview).toHaveCSS('font-size', initial)
+  await expect(font).not.toHaveValue('Cursive')
+  await expect(language).toHaveValue('ja')
+  await expect(main.getByLabel('Skip automatic captions for', { exact: true })).toHaveAccessibleDescription(/manually/)
 })
