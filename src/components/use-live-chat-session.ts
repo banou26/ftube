@@ -438,7 +438,7 @@ export const useLiveChatSession = ({
   const overlaySeededRef = useRef(false)
   const seenOverlayIdsRef = useRef<Set<string>>(new Set())
   const timers = useRef<Set<ReturnType<typeof setTimeout>>>(new Set())
-  const caretFrame = useRef<number | undefined>(undefined)
+  const pendingCaret = useRef<number | undefined>(undefined)
   const pinnedIdRef = useRef<string | undefined>(undefined)
   const pendingEchoes = useRef<{ id: string, text: string, at: number }[]>([])
   const prevSubscribed = useRef(subscribed)
@@ -531,7 +531,6 @@ export const useLiveChatSession = ({
   useEffect(() => () => {
     for (const timer of timers.current) clearTimeout(timer)
     timers.current.clear()
-    if (caretFrame.current !== undefined) cancelAnimationFrame(caretFrame.current)
   }, [])
 
   useEffect(() => {
@@ -756,19 +755,23 @@ export const useLiveChatSession = ({
     if (alreadyOpen) reexecuteLeaderboard({ requestPolicy: 'network-only' })
   }
 
+  // Place the caret as the edited value is committed. Waiting for the next frame can overwrite
+  // a selection the viewer already made in the new text or move focus back from another control.
+  useLayoutEffect(() => {
+    const position = pendingCaret.current
+    pendingCaret.current = undefined
+    const input = inputRef.current
+    if (position === undefined || !input) return
+    input.focus()
+    input.setSelectionRange(position, position)
+  })
+
   const updateDraftWithCaret = (nextValue: string, nextCaret: number) => {
+    pendingCaret.current = nextCaret
     setDraft(nextValue)
     setCaret(nextCaret)
     setDismissedMentionAt(undefined)
     setMentionIndex(0)
-    if (caretFrame.current !== undefined) cancelAnimationFrame(caretFrame.current)
-    caretFrame.current = requestAnimationFrame(() => {
-      caretFrame.current = undefined
-      const input = inputRef.current
-      if (!input) return
-      input.focus()
-      input.setSelectionRange(nextCaret, nextCaret)
-    })
   }
 
   const pickEmoji = (emoji: string) => {

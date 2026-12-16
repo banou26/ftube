@@ -86,8 +86,19 @@ test('supports hide/show toggle, Top/Live view switching, pinned banner, emojis,
   await expect(input).toHaveValue(':party: 😀')
 
   await input.fill('')
-  await chat.getByRole('button', { name: 'Mention Alice' }).click()
+  // Select the new draft as soon as the edit appears, before the next animation frame.
+  // A late caret update must not collapse a viewer's selection or make typing append to the mention.
+  const selection = await chat.getByRole('button', { name: 'Mention Alice' }).evaluate(async button => {
+    const field = button.closest('[data-live-chat-harness]')!.querySelector<HTMLInputElement>('input[placeholder="Chat…"]')!
+    if (!(button instanceof HTMLButtonElement)) throw new Error('Missing mention button')
+    button.click()
+    await Promise.resolve()
+    field.select()
+    await new Promise(resolve => requestAnimationFrame(resolve))
+    return [field.selectionStart, field.selectionEnd]
+  })
   await expect(input).toHaveValue('@alice ')
+  expect(selection).toEqual([0, '@alice '.length])
 
   await input.fill('hi @bo')
   await input.click()
