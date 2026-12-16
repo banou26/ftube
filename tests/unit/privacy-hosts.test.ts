@@ -30,7 +30,7 @@ const sources = import.meta.glob(
 // viewer opens in a new tab)
 const SHARE_TARGETS = ['src/components/share-dialog.tsx']
 const NOT_FETCHED_FROM_THE_PAGE: Record<string, string[]> = {
-  'returnyoutubedislike.com': ['src/routes/settings.tsx'],
+  'returnyoutubedislike.com': ['src/routes/settings/watching.tsx'],
   'studio.youtube.com': ['src/routes/channel.tsx'],
   'www.google.com': ['src/frame/innertube.ts'],
   'yt-client.local': ['src/graphql.ts'],
