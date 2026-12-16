@@ -38,7 +38,10 @@ export const ReadMore = (
   useLayoutEffect(() => {
     const element = ref.current
     if (expanded || !element) return
-    const check = () => setOverflowing(element.scrollHeight > element.clientHeight + 1)
+    const check = () => {
+      // A feed behind a post has no layout. Keep its measured buttons in place for Back.
+      if (element.clientWidth) setOverflowing(element.scrollHeight > element.clientHeight + 1)
+    }
     check()
     // a clamped box keeps its height when the web font swaps in and the lines rewrap
     void document.fonts.ready.then(check)

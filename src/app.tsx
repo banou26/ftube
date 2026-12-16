@@ -3,7 +3,8 @@ import type { ChannelTab } from './generated/graphql'
 import { css } from '@emotion/react'
 import { Suspense } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { Redirect, Route, Switch, useLocation, useSearch } from 'wouter'
+import { Redirect, Route, Router, Switch, useLocation, useSearch } from 'wouter'
+import { useBrowserLocation, useSearch as useBrowserSearch } from 'wouter/use-browser-location'
 
 import { cameBack } from './back-navigation'
 import { safeDecode } from './components/format'
@@ -120,14 +121,14 @@ const BASE_TITLE = 'FTube'
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
-export const useDocumentTitle = (title?: string) => {
+export const useDocumentTitle = (title?: string, restoreTitle = BASE_TITLE) => {
   useEffect(() => {
     if (title === undefined) return
     document.title = `${title} - ${BASE_TITLE}`
   }, [title])
   // restores on UNMOUNT only: a cleanup keyed on the title would race a route whose title arrives late
   useEffect(() => () => {
-    document.title = BASE_TITLE
+    document.title = restoreTitle
   }, [])
 }
 
@@ -231,6 +232,17 @@ export const useMediaQuery = (query: string) => {
   return matches
 }
 
+// Only the feed that opened a post stays mounted. A URL alone cannot recreate
+// its continuation pages, open text, horizontal rails or temporary filters.
+type PostSource = {
+  post: string
+  path: string
+  search: string
+  key: string
+  title: string
+  trigger: HTMLElement
+}
+
 const MainApp = () => {
   useTruncatedTooltips()
   const [location, navigate] = useLocation()
@@ -258,6 +270,17 @@ const MainApp = () => {
   const currentRoute = useRef(route)
   const offsets = useRef(new Map<string, number>())
   const pageRef = useRef<HTMLDivElement>(null)
+  const postSource = useRef<PostSource | undefined>(undefined)
+  const source = postSource.current?.post === location ? postSource.current : undefined
+  // A channel feed reads its own tab and filters from the router while hidden.
+  const usePageLocation = useCallback((): ReturnType<typeof useBrowserLocation> => {
+    const [path, go] = useBrowserLocation()
+    return [source?.path ?? path, go]
+  }, [source])
+  const usePageSearch = useCallback(() => {
+    const value = useBrowserSearch()
+    return source?.search ?? value
+  }, [source])
 
   const isWatch = location.startsWith('/watch')
   const overlayOnly = isWatch || tiny || location === '/settings'
@@ -292,14 +315,27 @@ const MainApp = () => {
 
   useEffect(() => {
     const onDocumentClickCapture = (event: MouseEvent) => {
-      if (!getSettings().logoClosesMiniplayer) return
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
       const anchor = (event.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null
-      if (anchor && shouldCloseMiniplayerForAnchor(anchor, window.location)) closeInPageMiniplayer()
+      if (!anchor) return
+      const href = anchor.getAttribute('href')
+      if (href && /^\/post\/[\w-]+$/.test(href) && !location.startsWith('/post/') && !anchor.target) {
+        // The shelf menu is portaled and disappears when its link is activated.
+        const trigger = anchor.matches('[role="menuitem"]')
+          ? pageRef.current?.querySelector<HTMLElement>('.post-more[aria-expanded="true"]') : anchor
+        if (trigger?.closest('article.post')) {
+          offsets.current.set(currentRoute.current, scrollY)
+          postSource.current = {
+            post: href, path: window.location.pathname, search: window.location.search,
+            key: contentKey, title: document.title, trigger,
+          }
+        }
+      }
+      if (getSettings().logoClosesMiniplayer && shouldCloseMiniplayerForAnchor(anchor, window.location)) closeInPageMiniplayer()
     }
     document.addEventListener('click', onDocumentClickCapture, { capture: true })
     return () => document.removeEventListener('click', onDocumentClickCapture, { capture: true })
-  }, [])
+  }, [location, contentKey])
 
   useLayoutEffect(() => {
     if (currentRoute.current === route) return
@@ -312,8 +348,12 @@ const MainApp = () => {
     ) {
       closeInPageMiniplayer()
     }
+    const origin = postSource.current
+    const returning = origin && !source && cameBack() && origin.path === window.location.pathname && origin.search === window.location.search
+    if (!source && !returning) postSource.current = undefined
     const restored = cameBack() ? offsets.current.get(route) : undefined
     scrollTo(0, restored ?? 0)
+    if (returning && origin.trigger.isConnected) origin.trigger.focus({ preventScroll: true })
   }, [route, location])
 
   const onMenu = useCallback(() => {
@@ -343,6 +383,7 @@ const MainApp = () => {
     page.focus()
   }, [])
 
+  const pageClass = guideVariant ? `page guide-${guideVariant}` : 'page'
   return (
     <div css={style} data-page-backdrop={backdropActive ? 'true' : undefined}>
       <PageBackdrop
@@ -354,9 +395,10 @@ const MainApp = () => {
       <Header onMenu={onMenu} onSkip={onSkip} />
       <div className='content'>
         {guideVariant ? <Guide variant={guideVariant} transparent={guideTransparent} /> : undefined}
-        <div ref={pageRef} className={guideVariant ? `page guide-${guideVariant}` : 'page'}>
-          <ErrorBoundary key={contentKey}>
+        <div ref={source ? undefined : pageRef} className={pageClass} hidden={!!source} inert={!!source}>
+          <ErrorBoundary key={source?.key ?? contentKey}>
             <Suspense fallback={<div className='route-loading' />}>
+            <Router hook={usePageLocation} searchHook={usePageSearch}>
             <Switch>
               <Route path='/' component={HomePage} />
               <Route path='/results' component={SearchPage} />
@@ -411,9 +453,19 @@ const MainApp = () => {
               </Route>
               <Route component={NotFound} />
             </Switch>
+            </Router>
             </Suspense>
           </ErrorBoundary>
         </div>
+        {source && (
+          <div ref={pageRef} className={pageClass}>
+            <ErrorBoundary key={contentKey}>
+              <Suspense fallback={<div className='route-loading' />}>
+                <PostPage params={{ postId: location.slice('/post/'.length) }} sourceTitle={source.title} />
+              </Suspense>
+            </ErrorBoundary>
+          </div>
+        )}
       </div>
       {showPhoneBar ? <PhoneNavigation path={location} hideShorts={hideShorts} /> : undefined}
       {(overlayOnly || narrow) && drawer ? <Guide variant='drawer' onClose={closeDrawer} focusExplore={drawer === 'explore'} /> : undefined}

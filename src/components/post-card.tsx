@@ -6,6 +6,7 @@ import { css } from '@emotion/react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useMutation } from 'urql'
 import { Link } from 'wouter'
+import { useLocationProperty } from 'wouter/use-browser-location'
 
 import { highlight as emphasize } from './highlight'
 import { gql } from '../generated'
@@ -604,6 +605,17 @@ const lightboxStyle = css`
   }
 `
 
+type GalleryVisit = { key: string, index: number }
+
+// One same-URL history entry per visit. Slides stay local to the mounted
+// card, so Back dismisses the entire gallery and Forward restores its place.
+const PostGallery = ({ visit, images }: { visit: GalleryVisit, images: readonly string[] }) => {
+  const [index, setIndex] = useState(visit.index)
+  const open = useLocationProperty(() => history.state?.postGallery === visit.key)
+  if (!open || !images[index]) return null
+  return <PostImageLightbox images={images} index={index} onChange={setIndex} onClose={() => history.back()} />
+}
+
 const PostImageLightbox = (
   { images, index, onChange, onClose }: {
     images: readonly string[]
@@ -656,7 +668,7 @@ const PostImageLightbox = (
     return () => {
       document.removeEventListener('keydown', onKeyDown, true)
       document.documentElement.style.overflow = previousOverflow
-      if (previous?.isConnected) previous.focus()
+      if (previous?.isConnected) previous.focus({ preventScroll: true })
     }
   }, [])
 
@@ -734,7 +746,12 @@ export const PostCard = (
     ? post.attachedImage
     : undefined
   const allImages = images ?? (standaloneImage ? [standaloneImage] : [])
-  const [viewerIndex, setViewerIndex] = useState<number>()
+  const [gallery, setGallery] = useState<GalleryVisit>()
+  const openImage = (index: number) => {
+    const key = crypto.randomUUID()
+    history.pushState({ ...history.state, postGallery: key }, '')
+    setGallery({ key, index })
+  }
   const [copied, setCopied] = useState(false)
   const shareRef = useRef<HTMLButtonElement>(null)
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -752,7 +769,7 @@ export const PostCard = (
   useEffect(() => {
     shareSeqRef.current += 1
     clearTimeout(copiedTimerRef.current)
-    setViewerIndex(undefined)
+    setGallery(undefined)
     setCopied(false)
   }, [post.id])
 
@@ -816,7 +833,9 @@ export const PostCard = (
         : undefined}
       {post.isCreator ? <span className='creator-badge'>Creator</span> : undefined}
       {isShelf && post.author && post.publishedText ? <span className='post-dot' aria-hidden='true'>•</span> : undefined}
-      {post.publishedText ? <Link href={`/post/${post.id}`} className='post-date'>{post.publishedText}</Link> : undefined}
+      {post.publishedText && (showCommentLink
+        ? <Link href={`/post/${post.id}`} className='post-date'>{post.publishedText}</Link>
+        : <span className='post-date'>{post.publishedText}</span>)}
       {post.isMembersOnly
         ? (
           <span className='members-only-pill'>
@@ -854,7 +873,7 @@ export const PostCard = (
                       type='button'
                       className='post-image-btn post-shelf-thumb'
                       aria-label={images ? `View image 1 of ${images.length} full size` : 'View image full size'}
-                      onClick={() => setViewerIndex(0)}
+                      onClick={() => openImage(0)}
                     >
                       <img className='post-image' src={shelfThumbImage} alt='' loading='lazy' />
                     </button>
@@ -931,7 +950,7 @@ export const PostCard = (
                         type='button'
                         className='post-image-btn'
                         aria-label={`View image ${index + 1} of ${images.length} full size`}
-                        onClick={() => setViewerIndex(index)}
+                        onClick={() => openImage(index)}
                       >
                         <img className='post-image' src={src} alt='' loading='lazy' />
                       </button>
@@ -944,7 +963,7 @@ export const PostCard = (
                       type='button'
                       className='post-image-btn'
                       aria-label='View image full size'
-                      onClick={() => setViewerIndex(0)}
+                      onClick={() => openImage(0)}
                     >
                       <img className='post-image' src={standaloneImage} alt='' loading='lazy' />
                     </button>
@@ -1011,16 +1030,7 @@ export const PostCard = (
             </>
           )}
       </div>
-      {viewerIndex !== undefined
-        ? (
-          <PostImageLightbox
-            images={allImages}
-            index={viewerIndex}
-            onChange={setViewerIndex}
-            onClose={() => setViewerIndex(undefined)}
-          />
-        )
-        : undefined}
+      {gallery && <PostGallery key={gallery.key} visit={gallery} images={allImages} />}
     </article>
   )
 }
