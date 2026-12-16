@@ -42,6 +42,17 @@ test('delivers viewport overlays per viewer in a 3-participant party without aff
   const guestAPage = await context.newPage()
   const guestBPage = await context.newPage()
 
+  // The two messages must overlap through three tabs' UI interactions. Choose a fixed lifetime for
+  // this delivery test so the first short message cannot expire while the other guest opens chat.
+  await hostPage.addInitScript(key => {
+    if (window !== top) return
+    for (const viewer of ['host-1', 'guest-a']) {
+      localStorage.setItem(`party-harness:${viewer}:${key}`, JSON.stringify({
+        overScreen: { displayTimeMode: 'manual', displayTimeSec: 15 },
+      }))
+    }
+  }, PARTY_SETTINGS_KEY)
+
   await mount(hostPage, { viewerId: 'host-1', viewerName: 'Alice', role: 'host', channelName })
   await mount(guestAPage, { viewerId: 'guest-a', viewerName: 'Bob', role: 'guest', channelName })
   await mount(guestBPage, { viewerId: 'guest-b', viewerName: 'Carol', role: 'guest', channelName })

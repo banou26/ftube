@@ -22,6 +22,7 @@ const seed = async (groups: string) => {
   })
   await Promise.all(['__scramjet_controller', 'https://www.youtube.com@youtubei.js', 'yt-client-history'].map(create))
   await caches.open('https://www.youtube.com@yt-cache')
+  await caches.open('yt-client-kept')
   localStorage.setItem('yt-client:groups', groups)
   localStorage.setItem('www.youtube.com@yt-client:visitor-data', 'visitor')
   localStorage.setItem('www.youtube.com@yt-player-bandwidth', '{}')
@@ -46,17 +47,19 @@ test("one load removes Scramjet's worker, jar, prefixed databases, caches and ke
   // the control: the seed is there for the cleanup to find
   expect(before.registered).toBe(true)
   expect(before.databases).toEqual(expect.arrayContaining(['__scramjet_controller', 'https://www.youtube.com@youtubei.js']))
-  expect(before.caches).toContain('https://www.youtube.com@yt-cache')
+  expect(before.caches).toEqual(expect.arrayContaining(['https://www.youtube.com@yt-cache', 'yt-client-kept']))
   expect(before.keys).toContain('www.youtube.com@yt-player-bandwidth')
 
   await page.goto('/')
   await expect(page.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 90_000 })
   await expect.poll(() => page.evaluate(read), { timeout: 30_000 }).toMatchObject({
     registered: false,
-    caches: [],
+    // Starting the engine can populate its own cache while the old site's cache is removed.
+    caches: expect.not.arrayContaining(['https://www.youtube.com@yt-cache']),
     groups: GROUPS,
   })
   const after = await page.evaluate(read)
+  expect(after.caches).toContain('yt-client-kept')
   expect(after.databases).not.toContain('__scramjet_controller')
   expect(after.databases).not.toContain('https://www.youtube.com@youtubei.js')
   expect(after.databases).toContain('yt-client-history')
