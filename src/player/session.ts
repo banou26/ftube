@@ -265,11 +265,10 @@ export const setDocumentPipActive = (inDocumentPip: boolean) => {
   if (inDocumentPip !== session.inDocumentPip) update({ inDocumentPip })
 }
 
-/** True when `pathname` is a dedicated player route (/watch, /shorts, or /live/*). */
+/** True when `pathname` is a dedicated player route (/watch, /shorts/*, or /live/*). */
 export const isPlayerDestination = (pathname: string): boolean =>
   pathname === '/watch'
   || pathname.startsWith('/watch/')
-  || pathname === '/shorts'
   || pathname.startsWith('/shorts/')
   || pathname.startsWith('/live/')
 
@@ -358,7 +357,7 @@ export const isExplicitMiniplayerDock = () => explicitDockAllowed
 
 /**
  * Returns true when clicking `anchor` navigates away from player routes and should close any in-page miniplayer
- * when close-on-navigation is enabled. Leaves /watch, /shorts, /live/, external/new-tab/download/no-op links,
+ * when close-on-navigation is enabled. Leaves /watch, /shorts/*, /live/, external/new-tab/download/no-op links,
  * hash-only jumps, and links inside the miniplayer dock itself open.
  */
 export const shouldCloseMiniplayerForAnchor = (

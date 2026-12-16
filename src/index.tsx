@@ -305,13 +305,12 @@ root.id = 'app'
 document.body.appendChild(root)
 const isPlayerBootRoute = bootPath.startsWith('/watch')
   || bootPath.startsWith('/shorts/')
-  || (bootPath === '/shorts' && !getSettings().hideShorts)
+  || (bootPath === '/shorts' && new URLSearchParams(location.search).get('play') === '1' && !getSettings().hideShorts)
 const isHomeBootRoute = !bootEmbedSurface && bootPath === '/'
 const isBrowseBootRoute = !bootEmbedSurface
   && !isPlayerBootRoute
   && bootPath !== '/privacy'
   && bootPath !== '/settings'
-  && bootPath !== '/shorts'
 if (
   isPlayerBootRoute
   || bootMountedPackage
@@ -396,10 +395,10 @@ void startEngine({ deferAgent: isBrowseBootRoute }).then(
       } else {
         void source.warmPlayback().catch(() => {})
       }
-    } else if (path === '/shorts') {
+    } else if (path === '/shorts' && isPlayerBootRoute) {
       void source.warmPlayback().catch(() => {})
     }
-    const browsePage = !bootEmbedSurface && !isEmbedPath(path) && !path.startsWith('/watch') && !path.startsWith('/shorts') && path !== '/privacy' && path !== '/settings'
+    const browsePage = !bootEmbedSurface && !isEmbedPath(path) && !path.startsWith('/watch') && !path.startsWith('/shorts/') && path !== '/privacy' && path !== '/settings'
     if (browsePage) {
       if (postBrowseWarmTriggered) void source.warmPlayback().catch(() => {})
       return

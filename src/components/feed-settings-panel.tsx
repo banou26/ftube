@@ -371,8 +371,9 @@ const cssColorToHex = (varName: string, fallback: string): string => {
 }
 
 export const FeedSettingsPanel = (
-  { surface, open, onClose }: {
+  { surface, open, onClose, filtersOnly = false }: {
     surface: FeedSurface
+    filtersOnly?: boolean
     open: boolean
     onClose: () => void
   },
@@ -381,7 +382,8 @@ export const FeedSettingsPanel = (
   const deArrow = useSetting('deArrow')
   const hideShorts = useSetting('hideShorts')
   const surfaceLayout = settings.layouts[surface]
-  const [tab, setTab] = useState<PanelTab>('card')
+  const tabs = filtersOnly ? TABS.slice(1) : TABS
+  const [tab, setTab] = useState<PanelTab>(filtersOnly ? 'filters' : 'card')
   const [editMode, setEditMode] = useState<FeedLayoutMode>(surfaceLayout)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
@@ -430,13 +432,13 @@ export const FeedSettingsPanel = (
 
   const onTabKeyDown = (event: KeyboardEvent, index: number) => {
     let targetIndex = -1
-    if (event.key === 'ArrowRight') targetIndex = (index + 1) % TABS.length
-    else if (event.key === 'ArrowLeft') targetIndex = (index - 1 + TABS.length) % TABS.length
+    if (event.key === 'ArrowRight') targetIndex = (index + 1) % tabs.length
+    else if (event.key === 'ArrowLeft') targetIndex = (index - 1 + tabs.length) % tabs.length
     else if (event.key === 'Home') targetIndex = 0
-    else if (event.key === 'End') targetIndex = TABS.length - 1
+    else if (event.key === 'End') targetIndex = tabs.length - 1
     if (targetIndex === -1) return
     event.preventDefault()
-    selectTab(TABS[targetIndex]!.id, true)
+    selectTab(tabs[targetIndex]!.id, true)
   }
 
   const normalizeDurationOrder = () => {
@@ -508,7 +510,7 @@ export const FeedSettingsPanel = (
       </div>
 
       <div className='panel-tabs' role='tablist' aria-label='Feed settings sections'>
-        {TABS.map((entry, index) => (
+        {tabs.map((entry, index) => (
           <button
             key={entry.id}
             ref={(el: HTMLButtonElement | null) => { tabRefs.current[entry.id] = el }}

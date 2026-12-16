@@ -21,12 +21,53 @@ const style = css`
   }
 `
 
+// The destination has its own responsive column count. Preserve the measured channel grid.
+const browseStyle = css`
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2.4rem 1.2rem;
+  --card-hover-inset: -0.5rem;
+
+  @container (min-width: 50rem) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @container (min-width: 69rem) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  @container (min-width: 87rem) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  @container (min-width: 102rem) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+
+  .tile .thumb-wrap, .tile > .thumb { aspect-ratio: 9 / 16; }
+  .tile .title { font-size: 1.5rem; line-height: 2rem; }
+  .creator, .tile .views {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 1.3rem;
+    line-height: 1.9rem;
+    color: var(--text-secondary);
+  }
+  .creator:hover { color: var(--text-primary); }
+
+  @container (max-width: 50rem) {
+    .tile .details { padding-right: 0; }
+    .tile .more-menu {
+      top: auto;
+      bottom: calc(100% + 0.4rem);
+      right: 0.4rem;
+    }
+    .tile .more {
+      color: var(--text-on-media);
+      background: rgb(0 0 0 / 58%);
+    }
+  }
+`
+
 const SKELETONS = 12
 
-/** A channel's Shorts tab: vertical tiles that open the Shorts player, laid out like youtube.com's. */
-export const ShortsGrid = ({ shorts, fetching = false }: { shorts: readonly VideoCardData[], fetching?: boolean }) => (
-  <div css={style}>
-    {shorts.map(short => <ShortsTile key={short.id} short={short} />)}
+/** Reuse portrait tiles on channel and hashtag pages and the main Shorts destination. */
+export const ShortsGrid = (
+  { shorts, fetching = false, browse = false }: { shorts: readonly VideoCardData[], fetching?: boolean, browse?: boolean },
+) => (
+  <div css={browse ? browseStyle : style}>
+    {shorts.map(short => <ShortsTile key={short.id} short={short} browse={browse} />)}
     {fetching && shorts.length === 0
       ? Array.from({ length: SKELETONS }, (_, index) => (
         <div css={shortsTileStyle} className='tile' key={`skeleton-${index}`} aria-hidden='true'>

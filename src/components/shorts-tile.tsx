@@ -7,7 +7,8 @@ import { Link } from 'wouter'
 import { HoverPreview } from '../player/hover-preview'
 import { shortsHrefFor } from '../player/links'
 import { useCardHover } from './card-hover-tint'
-import { formatViews } from './format'
+import { CreatorLink } from './creator-link'
+import { formatMeta } from './format'
 import { PreviewTriggerButton, usePreviewActivation } from './preview-trigger'
 import { Thumbnail } from './thumbnail'
 import { VideoCardMenu } from './video-card'
@@ -147,13 +148,13 @@ export const shortsTileStyle = css`
 `
 
 /** One vertical tile that opens the Shorts player, as youtube.com draws a Short in a grid or a shelf. */
-export const ShortsTile = ({ short }: { short: VideoCardData }) => {
+export const ShortsTile = ({ short, browse = false }: { short: VideoCardData, browse?: boolean }) => {
   const titleId = useId()
   const href = shortsHrefFor(short.id)
   const state: ShortsLinkState | undefined = short.shortsSequence ? { sequence: short.shortsSequence } : undefined
-  const views = formatViews(short.viewCount)
+  const views = formatMeta(short.viewCount, browse ? short.publishedText : undefined)
   const playerParams = short.isUpcoming !== true ? short.inlinePlayerParams ?? undefined : undefined
-  const canPreview = short.isUpcoming !== true
+  const canPreview = !browse && short.isUpcoming !== true
   const hover = useCardHover({
     id: short.id,
     thumbnail: short.thumbnail,
@@ -170,7 +171,7 @@ export const ShortsTile = ({ short }: { short: VideoCardData }) => {
       data-kb-card='true'
       data-kb-card-key={`short:${short.id}`}
       aria-labelledby={titleId}
-      {...hover.handlers}
+      {...(!browse && hover.handlers)}
     >
       <div className='thumb-wrap' {...preview.containerProps}>
         <Link href={href} state={state} className='thumb' tabIndex={-1} aria-hidden='true'>
@@ -206,6 +207,9 @@ export const ShortsTile = ({ short }: { short: VideoCardData }) => {
         <h3 className='title'>
           <Link id={titleId} href={href} state={state} data-kb-card-primary='true'>{short.title}</Link>
         </h3>
+        {browse && short.channel?.id && short.channel.name && (
+          <CreatorLink channel={short.channel} className='creator'>{short.channel.name}</CreatorLink>
+        )}
         {views ? <div className='views'>{views}</div> : undefined}
         <VideoCardMenu videoId={short.id} title={short.title} iconSize={24} short class='more-menu' />
       </div>

@@ -232,6 +232,10 @@ test('plays Shorts signed out, with the comment count, the pager and the ⋮ men
   test.setTimeout(240_000)
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/shorts')
+  const grid = page.getByRole('main', { name: 'Shorts' })
+  await expect(grid.locator('article.tile').nth(5)).toBeVisible({ timeout: 60_000 })
+  await expect(page.locator('[data-short-id], video')).toHaveCount(0)
+  await grid.getByRole('link', { name: 'Play Shorts', exact: true }).click()
   const slide = page.locator('[data-short-id]').first()
   await expect(slide).toBeVisible({ timeout: 120_000 })
   await expect(page.getByText('Sign in to see Shorts')).toHaveCount(0)
@@ -242,7 +246,7 @@ test('plays Shorts signed out, with the comment count, the pager and the ⋮ men
   await expect(page.getByRole('button', { name: 'Previous short' })).toBeHidden()
 
   const next = page.getByRole('button', { name: 'Next short' })
-  const panel = page.locator('.comments-panel')
+  const panel = slide.getByRole('complementary', { name: 'Comments', exact: true })
   await slide.getByRole('button', { name: 'Comments' }).click()
   await expect(panel).toBeVisible()
   // 1320 is the expanded guide's first width, where a tall viewport pushes the panel furthest right

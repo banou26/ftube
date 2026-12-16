@@ -67,6 +67,8 @@ const HOME_FEED_QUERY = gql(`
       playlists { id title thumbnail videoCountText channel { id name } }
       shorts {
         id
+        publishedText
+        shortsSequence
         channel { id name }
         title
         inlinePlayerParams

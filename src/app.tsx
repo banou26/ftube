@@ -68,6 +68,7 @@ const PrivacyPage = lazyRoute(() => import('./routes/privacy'))
 const SearchPage = lazyRoute(() => import('./routes/search'))
 const SettingsPage = lazyRoute(() => import('./routes/settings'))
 const AccountPage = lazyRoute(() => import('./routes/account'))
+const ShortsBrowse = lazyRoute(() => import('./routes/shorts-browse'))
 const ShortsPage = lazyRoute(() => import('./routes/shorts'))
 const SignInPage = lazyRoute(() => import('./routes/signin'))
 const WatchPage = lazyRoute(() => import('./routes/watch'))
@@ -127,16 +128,18 @@ export const useDocumentTitle = (title?: string) => {
 // kept out of the route identity: a position or clip exit is not a navigation, and remounting would kill playback
 const POSITION_PARAMS = ['t', 'start', 'end']
 
-// same for the path the Shorts pager rewrites as slides scroll
-const collapsePath = (pathname: string) =>
-  pathname.startsWith('/shorts/') ? '/shorts' : pathname
+// The player rewrites its path as slides scroll. Only the grid needs a separate saved scroll position.
+const collapsePath = (pathname: string, search: string) =>
+  pathname.startsWith('/shorts/') || (pathname === '/shorts' && new URLSearchParams(search).get('play') === '1')
+    ? '/shorts/viewer' : pathname
 
 const routeKeyOf = (pathname: string, search: string) => {
-  const path = collapsePath(pathname)
+  const path = collapsePath(pathname, search)
   // `/settings` manages section and tab query params internally so keyboard tab focus survives URL updates
   if (path === '/settings') return path
   const params = new URLSearchParams(search)
   for (const param of POSITION_PARAMS) params.delete(param)
+  if (path === '/shorts/viewer') params.delete('play')
   const rest = params.toString()
   return rest ? `${path}?${rest}` : path
 }
@@ -152,8 +155,18 @@ const WatchRedirect = ({ videoId }: { videoId: string }) => (
 
 const ShortsRoute = ({ videoId }: { videoId?: string }) => {
   const hideShorts = useSetting('hideShorts')
-  if (!hideShorts) return <ShortsPage />
-  return videoId ? <WatchRedirect videoId={videoId} /> : <Redirect to='/' replace />
+  const search = useSearch()
+  const playing = Boolean(videoId) || new URLSearchParams(search).get('play') === '1'
+  // Keep the loaded grid only for a viewer who came through it. A direct clip must never start a browse request.
+  const browsed = useRef(false)
+  if (hideShorts) return videoId ? <WatchRedirect videoId={videoId} /> : <Redirect to='/' replace />
+  if (!playing) browsed.current = true
+  return (
+    <>
+      {browsed.current && <ShortsBrowse active={!playing} />}
+      {playing && <Suspense fallback={<div className='route-loading' />}><ShortsPage /></Suspense>}
+    </>
+  )
 }
 
 const HashtagRoute = ({ tag, tab }: { tag: string, tab?: string }) => {
@@ -228,7 +241,8 @@ const MainApp = () => {
   const mountPartyChat = partyState.status === 'active' || partyState.status === 'joining'
   const route = routeKeyOf(location, search)
   // Keep the search controls mounted across filter changes. History still saves the scroll offset for each URL.
-  const contentKey = location === '/results' ? `/results?${new URLSearchParams(search).get('search_query') ?? ''}` : route
+  const contentKey = location === '/results' ? `/results?${new URLSearchParams(search).get('search_query') ?? ''}`
+    : location === '/shorts' || location.startsWith('/shorts/') ? '/shorts' : route
   const [collapsed, setCollapsed] = useState(() => getSettings().guideCollapsed)
   const [drawer, setDrawer] = useState<'menu' | 'explore'>()
   const narrow = useMediaQuery('(max-width: 1312px)')
@@ -244,7 +258,7 @@ const MainApp = () => {
   const guideVariant = overlayOnly ? undefined : collapsed || narrow ? 'mini' as const : 'expanded' as const
   const hideShorts = useSetting('hideShorts')
   const fullPageAmbient = useFullPageAmbientActive()
-  const isShorts = !hideShorts && (location === '/shorts' || location.startsWith('/shorts/'))
+  const isShorts = !hideShorts && collapsePath(location, search) === '/shorts/viewer'
   const guideTransparent = Boolean(guideVariant && isShorts && fullPageAmbient)
   const pageBackground = useSetting('pageBackground')
   const bgScope = pageBackgroundScopeForPath(location)
@@ -342,8 +356,7 @@ const MainApp = () => {
               <Route path='/results' component={SearchPage} />
               <Route path='/watch' component={WatchPage} />
               <Route path='/playlist' component={PlaylistPage} />
-              <Route path='/shorts'>{() => <ShortsRoute />}</Route>
-              <Route path='/shorts/:videoId'>{(params: { videoId: string }) => <ShortsRoute videoId={params.videoId} />}</Route>
+              <Route path='/shorts/:videoId?'>{(params: { videoId?: string }) => <ShortsRoute videoId={params.videoId} />}</Route>
               <Route path='/feed/subscriptions' component={FeedSubscriptionsPage} />
               <Route path='/feed/channels' component={FeedChannelsPage} />
               <Route path='/feed/explore' component={ExplorePage} />

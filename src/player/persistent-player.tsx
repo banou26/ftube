@@ -1062,7 +1062,7 @@ const PersistentPlayer = ({ phone }: { phone: boolean }) => {
   // where i leaves the watch page for, as youtube.com returns to the page the video was opened from
   const lastPage = useRef('/')
   useEffect(() => {
-    if (!location.startsWith('/watch') && !location.startsWith('/shorts') && location !== '/easter-egg') {
+    if (!location.startsWith('/watch') && !location.startsWith('/shorts/') && location !== '/easter-egg') {
       lastPage.current = search ? `${location}?${search}` : location
     }
   }, [location, search])
@@ -1184,7 +1184,7 @@ const PersistentPlayer = ({ phone }: { phone: boolean }) => {
 
   const completePipReturn = useCallback(() => {
     const current = getPlayerSession()
-    const onShortsRoute = typeof window !== 'undefined' && window.location.pathname.startsWith('/shorts')
+    const onShortsRoute = typeof window !== 'undefined' && window.location.pathname.startsWith('/shorts/')
     if (current.kind === 'short' && onShortsRoute && hasShortsPipReturnHandler()) {
       const currentVideo = ambientVideoRef.current
       const payload = {
@@ -1217,7 +1217,7 @@ const PersistentPlayer = ({ phone }: { phone: boolean }) => {
     const current = getPlayerSession()
     if (!current.videoId) return
     if (pipHandleRef.current) {
-      const onShortsRoute = typeof window !== 'undefined' && window.location.pathname.startsWith('/shorts')
+      const onShortsRoute = typeof window !== 'undefined' && window.location.pathname.startsWith('/shorts/')
       const targetHref = expandHrefFor(current)
       closeDocumentPip()
       window.focus()

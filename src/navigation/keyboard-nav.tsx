@@ -76,7 +76,7 @@ const isFullscreenActive = (): boolean => {
 }
 
 const isWatchRoute = (path: string): boolean => path.startsWith('/watch')
-const isShortsRoute = (path: string): boolean => path === '/shorts' || path.startsWith('/shorts/')
+const isShortsRoute = (path: string): boolean => path.startsWith('/shorts/')
 
 const currentRouteUrl = (): string => `${window.location.pathname}${window.location.search}`
 

@@ -56,7 +56,7 @@ test('at phone width each Short\'s buttons sit on it, and Comments opens a sheet
   await hideFknNotice(page)
   await holdEnginePlayback(page)
   await page.setViewportSize({ width: 412, height: 860 })
-  await page.goto('/shorts')
+  await page.goto('/shorts?play=1')
   const slides = page.locator('[data-short-id]')
   await expect(slides.nth(1)).toBeAttached({ timeout: 120_000 })
 
@@ -103,7 +103,7 @@ plainTest('a Short YouTube refuses is passed over for the next one', async ({ pa
   test.setTimeout(240_000)
   await refuseFirstShort(page, REFUSAL)
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto('/shorts')
+  await page.goto('/shorts?play=1')
   await expect.poll(() => page.evaluate(() => (window as unknown as Refused).refusedShort), { timeout: 120_000 }).toBeTruthy()
   const refused = (await page.evaluate(() => (window as unknown as Refused).refusedShort))!
 
@@ -130,7 +130,7 @@ test('a refused Short the address names says so in the middle, off its title', a
 plainTest('the arrow keys move between Shorts as soon as one plays, without a click', async ({ page }) => {
   test.setTimeout(240_000)
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto('/shorts')
+  await page.goto('/shorts?play=1')
   await expect(page).toHaveURL(/\/shorts\/[\w-]{11}$/, { timeout: 120_000 })
   // whichever Short is up once one plays, since a refused one is passed over
   await expect.poll(() => page.locator(`[data-short-id="${shownShort(page)}"] video`).evaluate(video => {
@@ -154,7 +154,7 @@ plainTest('the next Short preloads while paused and plays immediately on ArrowDo
   test.setTimeout(240_000)
   await trackOpenPlayback(page)
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto('/shorts')
+  await page.goto('/shorts?play=1')
   await expect(page).toHaveURL(/\/shorts\/[\w-]{11}$/, { timeout: 120_000 })
   await expect.poll(() => page.locator(`[data-short-id="${shownShort(page)}"] video`).evaluate(video => {
     const element = video as HTMLVideoElement

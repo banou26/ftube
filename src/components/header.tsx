@@ -711,7 +711,7 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
   const search = useSearch()
   const ambientMode = useSetting('ambientMode')
   const kbNav = useSetting('keyboardNavigation')
-  const isAmbientRoute = location === '/watch' || location === '/shorts' || location.startsWith('/shorts/')
+  const isAmbientRoute = location === '/watch' || location.startsWith('/shorts/')
   const [atTop, setAtTop] = useState(() => typeof window === 'undefined' || window.scrollY <= 4)
   const headerRef = useRef<HTMLElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)

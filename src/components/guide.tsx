@@ -11,7 +11,6 @@ import { checkGroups, useGroupSyncStatus } from '../groups/sync-live'
 import Keycaps from '../navigation/keycaps'
 import { chordForRoute, spokenShortcut } from '../navigation/spatial'
 import { playlistViewer } from '../player/playlist-data'
-import { warmShaka } from '../player/prefetch'
 import { atHandle, channelKey, useSession } from '../session'
 import { useSetting } from '../settings'
 import { openEasterEggOverlay, recordVersionClick } from '../easter-egg/header-bridge'
@@ -97,7 +96,6 @@ const GuideLink = ({ entry, showKeycaps = false }: { entry: GuideEntry, showKeyc
         className={active ? 'item active' : 'item'}
         aria-current={active ? 'page' : undefined}
         aria-describedby={chord ? descId : undefined}
-        onPointerDown={entry.href === '/shorts' ? () => { void warmShaka().catch(() => {}) } : undefined}
       >
         <entry.Icon size={24} filled={active} />
         <span className='label'>{entry.label}</span>
@@ -1040,7 +1038,7 @@ export const Guide = (
   const hideShorts = useSetting('hideShorts')
   const ambientMode = useSetting('ambientMode')
   const ambientArea = useSetting('ambientArea')
-  const isShortsRoute = location === '/shorts' || location.startsWith('/shorts/')
+  const isShortsRoute = location.startsWith('/shorts/')
   const isTransparent = variant !== 'drawer' && (transparent ?? (!hideShorts && isShortsRoute && ambientMode && ambientArea === 'full-page'))
   const miniEntries = hideShorts ? MINI_ENTRIES.filter(entry => entry.href !== '/shorts') : MINI_ENTRIES
   const drawerRef = useRef<HTMLDivElement>(null)
