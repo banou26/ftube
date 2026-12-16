@@ -201,6 +201,12 @@ test('fullscreen offers public topics on demand when the video has no related fi
   const trigger = topics.getByRole('button', { name: /^Choose a topic/ })
   await expect(trigger).toHaveText('Topic 01 · Suggestions')
   await trigger.click()
+  const checked = page.getByRole('menuitemradio', { checked: true }).locator('.label')
+  expect(await checked.evaluate(label => {
+    const range = document.createRange()
+    range.selectNodeContents(label)
+    return range.getClientRects().length
+  })).toBe(1)
   await expect(cards.getByText('Another episode')).toBeVisible()
   await expect(host).not.toHaveAttribute('data-public-topic')
   await page.getByRole('menuitemradio', { name: / · Technology$/ }).click()

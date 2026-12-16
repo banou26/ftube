@@ -58,6 +58,8 @@ const style = css`
 `
 
 const panel = css`
+  &.anchored { width: max-content; }
+  min-width: min(26rem, calc(100vw - 2.4rem));
   max-width: min(35rem, calc(100vw - 2.4rem));
   overscroll-behavior: contain;
   .label { white-space: normal; overflow-wrap: anywhere; }
