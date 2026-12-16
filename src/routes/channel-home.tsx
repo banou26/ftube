@@ -456,7 +456,7 @@ const ChannelRows = ({ home, interactive, visit }: { home: Home, interactive: bo
     previousVisit: visit.previousVisit,
     featuredId: home.featured?.id,
     shelves: home.shelves,
-  }, visit.viewer)
+  })
   const videos = new Set<string>()
   const posts = new Set<string>()
   for (const item of row.items) {

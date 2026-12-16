@@ -1,17 +1,17 @@
 import type { MissedItem, MissedSource } from '../feeds/missed'
 
 import { css } from '@emotion/react'
-import { useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 
 import { missedItems } from '../feeds/missed'
-import { useFeedViewSettings } from '../feeds/settings'
+import { updateFeedHide, useFeedViewSettings } from '../feeds/settings'
 import { SubscriptionsFeedDocument } from '../generated/graphql'
 import { useGroups } from '../groups/store'
 import { useHistoryPaused } from '../history/paused'
 import { channelKey, useSession } from '../session'
 import { useSetting } from '../settings'
 import { subscriptionVisits } from '../subscriptions/seen'
+import { showUndoableToast } from '../undo'
 import { useDismissed } from './dismissed-videos'
 import { PostCard } from './post-card'
 import { Rail } from './rail'
@@ -75,26 +75,25 @@ const style = css`
 
 const title = 'In case you missed it'
 
-// Scope dismissals to the current tab and viewer. A fresh set of uploads can be suggested again.
-const dismissedRows = new Map<string, Set<string>>()
 const itemKey = (item: MissedItem) => item.kind === 'video' ? `video:${item.video.id}` : `post:${item.post.id}`
 
-/** Share eligibility and independent dismissal across Home and each channel. Keep the source rows until the pause check answers. */
-export const useMissedShelf = (source: MissedSource, viewer: string) => {
+/** Keep Home and channel pages independent. Hidden shelves leave the original cards in their usual rows. */
+export const useMissedShelf = (source: MissedSource) => {
   const settings = useFeedViewSettings()
   const hideShorts = useSetting('hideShorts')
   const dismissed = useDismissed()
-  const scope = `${viewer}/${source.kind === 'home' ? 'home' : source.channel.id}`
-  const [hidden, setHidden] = useState(() => dismissedRows.get(scope))
-  const candidates = missedItems(source, settings, hideShorts, dismissed)
-  const available = candidates.some(item => !hidden?.has(itemKey(item)))
-  const paused = useHistoryPaused(available)
-  const items = available && paused === false ? candidates : []
+  const key = source.kind === 'home' ? 'homeMissed' : 'channelMissed'
+  const candidates = settings.hide[key] ? [] : missedItems(source, settings, hideShorts, dismissed)
+  const paused = useHistoryPaused(candidates.length > 0)
+  const items = paused === false ? candidates : []
   const dismiss = () => {
-    const keys = new Set(items.map(itemKey))
-    dismissedRows.set(scope, keys)
-    if (dismissedRows.size > 64) dismissedRows.delete(dismissedRows.keys().next().value!)
-    setHidden(keys)
+    updateFeedHide({ [key]: true })
+    const where = source.kind === 'home' ? 'Home' : 'channel pages'
+    showUndoableToast(`Hidden on ${where} · ${title}`, {
+      label: `Hide ${title} on ${where}`,
+      undo: () => { updateFeedHide({ [key]: false }) },
+      undoneMessage: `Restored on ${where}`,
+    })
   }
   return { items, dismiss, showDuration: settings.showDuration }
 }
@@ -109,7 +108,10 @@ export const MissedShelf = (
   <section css={style} aria-label={title} data-missed-shelf={surface}>
     <div className='missed-head'>
       <h2>{title}</h2>
-      <button type='button' aria-label={`Dismiss ${title}`} title='Dismiss' onClick={dismiss}><Close size={22} /></button>
+      <button type='button' aria-label={`Dismiss ${title} on ${surface === 'home' ? 'Home' : 'channel pages'}`}
+        title={surface === 'home' ? 'Dismiss on Home' : 'Dismiss on channel pages'} onClick={dismiss}>
+        <Close size={22} />
+      </button>
     </div>
     <Rail label='missed items' count={items.length}>
       {items.map(item => item.kind === 'video'
@@ -130,7 +132,7 @@ export const MissedShelf = (
 
 type HomeProps = { videos: readonly { id: string }[] }
 
-const SubscriptionMisses = ({ videos, viewer }: HomeProps & { viewer: string }) => {
+const SubscriptionMisses = ({ videos }: HomeProps) => {
   const groups = useGroups()
   const [{ data, error, stale, fetching }] = useQuery({
     query: SubscriptionsFeedDocument,
@@ -143,7 +145,7 @@ const SubscriptionMisses = ({ videos, viewer }: HomeProps & { viewer: string }) 
     videos: error || stale || fetching ? [] : data?.subscriptions?.items ?? [],
     groups,
     visits: subscriptionVisits(),
-  }, viewer)
+  })
   return <MissedShelf surface='home' {...row} />
 }
 
@@ -152,5 +154,5 @@ export const HomeMissedShelf = ({ videos }: HomeProps) => {
   const session = useSession()
   if (!session.ready || !session.signedIn) return null
   const viewer = channelKey(session.accounts.find(account => account.selected) ?? {})
-  return <SubscriptionMisses key={viewer} viewer={viewer} videos={videos} />
+  return <SubscriptionMisses key={viewer} videos={videos} />
 }

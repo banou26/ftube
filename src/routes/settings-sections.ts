@@ -76,7 +76,8 @@ export const readSettingsSection = (search: string, hash: string): SettingsSecti
 /** Topics narrow one section without moving a setting or changing its stored value. */
 const TOPICS: Partial<Record<SettingsSectionId | CustomizationTabId, readonly (readonly [string, string])[]>> = {
   general: [
-    ['feeds', 'Feeds'], ['shorts', 'Shorts'], ['comments', 'Comments'], ['navigation', 'Navigation'], ['sharing', 'Sharing'],
+    ['feeds', 'Feeds'], ['recommendations', 'Recommendations'], ['shorts', 'Shorts'], ['comments', 'Comments'],
+    ['navigation', 'Navigation'], ['sharing', 'Sharing'],
   ],
   playback: [
     ['video', 'Quality & view'], ['options', 'Playback'], ['speed', 'Speed'], ['captions', 'Subtitles'],

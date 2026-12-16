@@ -1,4 +1,5 @@
 import type { ComponentChildren, TargetedKeyboardEvent } from 'preact'
+import type { HomePreferences } from '../feeds/home-tags'
 import type { SleepTimer } from '../player/sleep-timer'
 import type { QualityPreference, Settings } from '../settings'
 import type { Access } from '../social'
@@ -26,6 +27,7 @@ import { showToast } from '../components/ui/toast'
 import {
   resetFeedViewSettings,
   setFeedLayout,
+  updateFeedHide,
   updateFeedViewSettings,
   useFeedViewSettings,
 } from '../feeds/settings'
@@ -429,6 +431,17 @@ const page = css`
   .row .row-label { overflow-wrap: anywhere; }
   .row .sub-note { max-width: 62ch; }
   .row .choices { flex: none; }
+
+  .hidden-topics summary {
+    font-size: 1.4rem;
+    font-weight: 500;
+    line-height: 2rem;
+    padding: 0.9rem 0;
+    cursor: pointer;
+  }
+
+  .hidden-topics .row { padding: 0.6rem 0 0.6rem 1.6rem; }
+  .hidden-topics .sub-note { display: block; }
 
   .row.sub-row {
     padding-left: 1.8rem;
@@ -1142,6 +1155,43 @@ const SettingsSyncRow = () => {
         <p className='sub-note'>FKN encrypts your FTube settings. Uploaded background images stay on this device.</p>
       </div>
     </div>
+  )
+}
+
+/** A declined interest and an excluded keyword have different effects on ordinary Home cards. */
+const HiddenTopics = ({ home }: { home: HomePreferences }) => {
+  const heading = useRef<HTMLElement>(null)
+  const keywords = home.excluded.filter(tag => tag.kind === 'keyword')
+  const count = keywords.length + home.hiddenTopics.length
+  if (!count) return null
+  const restore = (next: HomePreferences) => {
+    // Restoring removes the focused button and, on the last item, the entire disclosure.
+    const target = count > 1 ? heading.current : document.querySelector<HTMLElement>('[data-setting-target="home-topics"]')
+    target?.focus({ preventScroll: true })
+    updateFeedViewSettings({ home: next })
+  }
+  return (
+    <details className='hidden-topics'>
+      <summary ref={heading}>Hidden topics ({count})</summary>
+      {keywords.map(tag => (
+        <div className='row' key={`excluded:${tag.value}`}>
+          <div className='row-label'>{tag.value} <span className='sub-note'>Excluded on Home</span></div>
+          <button type='button' className='choice' aria-label={`Restore ${tag.value} on Home`}
+            onClick={() => restore({ ...home, excluded: home.excluded.filter(item => item !== tag) })}>
+            Restore
+          </button>
+        </div>
+      ))}
+      {home.hiddenTopics.map(label => (
+        <div className='row' key={`suggestion:${label}`}>
+          <div className='row-label'>{label} <span className='sub-note'>Dismissed suggestion</span></div>
+          <button type='button' className='choice' aria-label={`Restore ${label} suggestion`}
+            onClick={() => restore({ ...home, hiddenTopics: home.hiddenTopics.filter(item => item !== label) })}>
+            Restore
+          </button>
+        </div>
+      ))}
+    </details>
   )
 }
 
@@ -1932,9 +1982,28 @@ export const SettingsPage = () => {
                 </div>
               </div>
 
-              <div className='setting-row' data-settings-topic='feeds'>
+              <div className='setting-row' data-settings-topic='recommendations'>
                 <h3 className='group-label'>Recommendations</h3>
                 <div className='group-controls'>
+                  <CheckboxRow
+                    label='In case you missed it on Home'
+                    targetId='home-missed'
+                    checked={!feedSettings.hide.homeMissed}
+                    onChange={() => updateFeedHide({ homeMissed: !feedSettings.hide.homeMissed })}
+                  />
+                  <CheckboxRow
+                    label='In case you missed it on channel pages'
+                    targetId='channel-missed'
+                    checked={!feedSettings.hide.channelMissed}
+                    onChange={() => updateFeedHide({ channelMissed: !feedSettings.hide.channelMissed })}
+                  />
+                  <CheckboxRow
+                    label='Group videos by topic on Home'
+                    targetId='home-topics'
+                    checked={!feedSettings.hide.homeTopics}
+                    onChange={() => updateFeedHide({ homeTopics: !feedSettings.hide.homeTopics })}
+                  />
+                  <HiddenTopics home={feedSettings.home} />
                   <RecommendationsResetRow dismissedCount={dismissedCount} />
                 </div>
               </div>

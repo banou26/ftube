@@ -61,6 +61,7 @@ test('syncs preferences on unlock, follows edits and restores this device on FKN
   expect(file.values.search).toEqual({ type: 'VIDEO' })
   expect(file.values.downloads).toEqual({ maxHeight: 720 })
   expect(file.values.feed.hide.homeShorts).toBe(false)
+  expect(file.values.feed.hide).toMatchObject({ homeMissed: false, channelMissed: false, homeTopics: false })
   expect(Object.keys(file.values).sort()).toEqual(['chat', 'downloads', 'feed', 'icons', 'party', 'search', 'settings'])
   expect(await saved()).not.toMatch(/extensionSeen|local-file|family.png|yt-client:/)
 
@@ -68,6 +69,7 @@ test('syncs preferences on unlock, follows edits and restores this device on FKN
   file.values.settings.theme = 'light'
   file.values.feed.hide.live = true
   file.values.feed.hide.homeShorts = true
+  file.values.feed.hide.homeMissed = true
   file.values.chat.enabled = true
   file.values.party.panelDensity = 'compact'
   file.values.icons = ['🐳']
@@ -88,6 +90,10 @@ test('syncs preferences on unlock, follows edits and restores this device on FKN
 
   const nav = page.getByRole('navigation', { name: 'Settings' })
   await nav.getByRole('link', { name: 'General', exact: true }).click()
+  await expect(page.getByRole('checkbox', { name: 'In case you missed it on Home' })).not.toBeChecked()
+  await page.getByRole('checkbox', { name: 'In case you missed it on channel pages' }).uncheck()
+  await expect.poll(async () => JSON.parse((await saved())!).values.feed.hide)
+    .toMatchObject({ homeMissed: true, channelMissed: true, homeTopics: false })
   const shorts = page.getByRole('checkbox', { name: 'Hide Shorts', exact: true })
   await expect(shorts).toBeChecked()
   await shorts.uncheck()
@@ -97,7 +103,7 @@ test('syncs preferences on unlock, follows edits and restores this device on FKN
   await page.getByRole('menuitem', { name: 'Sign out of FKN' }).click()
   await expect.poll(() => stored('settings-sync')).toBeNull()
   expect(await stored('settings')).toMatchObject({ theme: 'device' })
-  expect(await stored('feed-view')).toMatchObject({ hide: { homeShorts: false } })
+  expect(await stored('feed-view')).toMatchObject({ hide: { homeShorts: false, homeMissed: false, channelMissed: false } })
   expect(await stored('search-filters')).toEqual({ type: 'VIDEO' })
   expect(await stored('download-prefs')).toEqual({ maxHeight: 720 })
 })

@@ -26,6 +26,10 @@ const KEPT: { title: string, what: string }[] = [
     what: 'Up to 500 videos you marked "Not interested" and up to 500 channels you marked "Don\'t recommend channel", stored locally in this browser so they stay hidden across visits. Kept until you undo them or reset them in Settings.',
   },
   {
+    title: 'Recommendation categories',
+    what: 'Your choices for the “In case you missed it” rows, Home topic groups and dismissed topics stay in feed settings until you restore them. Dismissing a whole row saves a display preference without storing the videos in it.',
+  },
+  {
     title: 'Download history',
     what: 'Up to 100 download records (video ID, title, channel name, thumbnail address, mode, container format, quality label, filename, file size, creation and completion times, status, and any error message) stored locally in this browser for the Downloads page. Kept until you remove them or choose Clear history on the Downloads page.',
   },
@@ -214,7 +218,7 @@ export const PrivacyPage = () => {
         </p>
         <p>
           FTube syncs your settings when you sign in to FKN and unlock storage. These include appearance, player
-          controls, captions, feed layouts and filters, chat, Watch Together chat, sharing preferences, group icons,
+          controls and menu pages, captions, feed layouts and filters, recommendation categories, chat, Watch Together chat, sharing preferences, group icons,
           remembered search filters and preferred download formats. Your browser encrypts them before saving.
           The first device starts the account copy. Other devices load that copy and send changes you make.
           Signing out restores the settings you used on this browser before syncing. YouTube account settings

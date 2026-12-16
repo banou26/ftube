@@ -383,7 +383,9 @@ const HomeContent = ({ signedIn }: { signedIn: boolean }) => {
   const labels = new Set(home.tags.filter(tag => tag.kind === 'keyword').map(tag => tag.value.toLowerCase()))
   const topics = chips.filter(entry => !labels.has(entry.label.toLowerCase()) && !home.excluded.some(tag =>
     tag.kind === 'keyword' && tag.value.toLowerCase() === entry.label.toLowerCase()))
-  const suggestion = all ? suggestedHomeRow(visibleItems, chips, home, feedSettings.blockedKeywords) : undefined
+  const suggestion = all && !feedSettings.hide.homeTopics
+    ? suggestedHomeRow(visibleItems, chips, home, feedSettings.blockedKeywords)
+    : undefined
   const gridItems = suggestion ? visibleItems.filter(item => !suggestion.items.includes(item)) : visibleItems
   const selectTopic = (id?: string) => {
     setChip(id)
@@ -585,7 +587,7 @@ const HomeContent = ({ signedIn }: { signedIn: boolean }) => {
           />
         </Suspense>
       )}
-      {all && hasFeedContent && <HomeMissedShelf videos={[...visibleItems, ...visibleShorts]} />}
+      {all && hasFeedContent && !feedSettings.hide.homeMissed && <HomeMissedShelf videos={[...visibleItems, ...visibleShorts]} />}
       {showSubscriptions
         ? (
           <Suspense fallback={<p className='notice'>Loading subscriptions…</p>}>

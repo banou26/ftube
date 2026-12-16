@@ -36,6 +36,10 @@ export type FeedCardStyle = {
 export type FeedHideOptions = {
   /** Applies only to the Home shelf and inline Short cards. */
   homeShorts: boolean
+  /** Category preferences survive a changing set of uploads, without saving video or viewer identifiers. */
+  homeMissed: boolean
+  channelMissed: boolean
+  homeTopics: boolean
   live: boolean
   premieres: boolean
   upcoming: boolean
@@ -127,6 +131,9 @@ export const DEFAULT_FEED_VIEW_SETTINGS: FeedViewSettings = {
   showChannelDescriptions: false,
   hide: {
     homeShorts: false,
+    homeMissed: false,
+    channelMissed: false,
+    homeTopics: false,
     live: false,
     premieres: false,
     upcoming: false,
@@ -284,6 +291,9 @@ const coerce = (raw: Partial<Record<keyof FeedViewSettings, unknown>>): FeedView
       : DEFAULT_FEED_VIEW_SETTINGS.showChannelDescriptions,
     hide: {
       homeShorts: rawHide.homeShorts === true,
+      homeMissed: rawHide.homeMissed === true,
+      channelMissed: rawHide.channelMissed === true,
+      homeTopics: rawHide.homeTopics === true,
       live: typeof rawHide.live === 'boolean' ? rawHide.live : false,
       premieres: typeof rawHide.premieres === 'boolean' ? rawHide.premieres : false,
       upcoming: typeof rawHide.upcoming === 'boolean' ? rawHide.upcoming : false,

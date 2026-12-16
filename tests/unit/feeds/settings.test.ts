@@ -52,6 +52,17 @@ describe('feed view settings store', () => {
     expect(reloadFeedViewSettings().hide.homeShorts).toBe(false)
   })
 
+  it('persists category visibility independently, even with old or malformed settings', () => {
+    localStorage.setItem('yt-client:feed-view', JSON.stringify({ hide: { homeMissed: 'yes', live: true } }))
+    expect(reloadFeedViewSettings().hide).toMatchObject({ homeMissed: false, channelMissed: false, live: true })
+    updateFeedHide({ homeMissed: true })
+    expect(reloadFeedViewSettings().hide).toMatchObject({ homeMissed: true, channelMissed: false, live: true })
+    updateFeedHide({ channelMissed: true })
+    updateFeedHide({ homeMissed: false })
+    expect(reloadFeedViewSettings().hide).toMatchObject({ homeMissed: false, channelMissed: true, live: true })
+    expect(resetFeedViewSettings().hide).toMatchObject({ homeMissed: false, channelMissed: false })
+  })
+
   it('stores separate Grid and List layouts for Subscriptions, Channel Videos, and Home', () => {
     expect(getFeedViewSettings().layouts).toEqual({
       subscriptions: 'grid',

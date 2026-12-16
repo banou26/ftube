@@ -1,6 +1,7 @@
 import { render } from 'preact'
 import { cacheExchange, Client, fetchExchange, Provider } from 'urql'
 
+import { Toasts } from '../../../src/components/ui/toast'
 import { ChannelPage } from '../../../src/routes/channel'
 import HomePage from '../../../src/routes/home'
 import { markSubscriptionSeen } from '../../../src/subscriptions/seen'
@@ -68,6 +69,7 @@ export const mountMissedShelf = (mode: 'normal' | 'guest' | 'paused' | 'empty' |
     render(
       <Provider key={viewer} value={client}>
         {channelPage ? <ChannelPage id={channel.id} base={`/channel/${channel.id}`} /> : <HomePage />}
+        <Toasts />
       </Provider>,
       host,
     )
