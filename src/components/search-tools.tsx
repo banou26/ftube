@@ -15,7 +15,7 @@ import {
 } from './search-filters'
 import { Check, Close, ExpandMore, Filter } from './symbols'
 import { chipStyle, pillStyle } from './ui/choice-styles'
-import { Dialog } from './ui/dialog'
+import { Dialog, openDialogFromButton } from './ui/dialog'
 import { Menu, MenuItem } from './ui/menu'
 
 const style = css`
@@ -263,7 +263,7 @@ export const SearchTools = ({ params, hideShorts, unwatched, watched }: {
             aria-haspopup='dialog'
             aria-expanded={open}
             className={active ? 'filter-toggle active' : 'filter-toggle'}
-            onClick={() => setOpen(true)}
+            onClick={openDialogFromButton(() => setOpen(true))}
           >
             <Filter size={21} />
           </button>

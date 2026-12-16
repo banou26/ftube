@@ -1,4 +1,4 @@
-import type { ComponentChildren } from 'preact'
+import type { ComponentChildren, TargetedEvent } from 'preact'
 
 import { css } from '@emotion/react'
 import { X } from 'lucide-react'
@@ -109,6 +109,12 @@ const style = css`
 `
 
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+
+/** Give the dialog a return target even when a pointer click leaves focus on the page. */
+export const openDialogFromButton = (open: () => void) => (event: TargetedEvent<HTMLButtonElement>) => {
+  event.currentTarget.focus({ preventScroll: true })
+  open()
+}
 
 export const Dialog = (
   { title, onClose, onEscape = onClose, children, wide = false, closeButton = true, bottomSheet = false }: {

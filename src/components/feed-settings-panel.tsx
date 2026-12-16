@@ -10,7 +10,7 @@ import type {
 
 import { css } from '@emotion/react'
 import { RotateCcw, Trash2, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { chipStyle } from './ui/choice-styles'
 import {
@@ -408,7 +408,7 @@ export const FeedSettingsPanel = (
     setEditMode(surfaceLayout)
   }, [surfaceLayout, surface])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return

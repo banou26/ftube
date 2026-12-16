@@ -21,6 +21,7 @@ import { LIKED_VIDEOS_ID, playlistHrefFor, WATCH_LATER_ID } from '../components/
 import { setQueueShuffle } from '../components/playlist-panel'
 import { RichText } from '../components/rich-text'
 import { Downloads, Play, Search, Share } from '../components/symbols'
+import { openDialogFromButton } from '../components/ui/dialog'
 import { showToast } from '../components/ui/toast'
 import { FeedSentinel } from '../components/use-infinite-feed'
 import { VideoCard, VideoCardSkeleton, watchHrefFor } from '../components/video-card'
@@ -1050,7 +1051,7 @@ const PlaylistContents = ({ listId, params, viewer, ready, pending }: {
                     <Share size={20} />
                   </button>
                   {editable && (
-                    <button type='button' className='round' aria-label='Add video' title='Add video' disabled={selection.pending} onClick={() => setDialog('add')}>
+                    <button type='button' className='round' aria-label='Add video' title='Add video' disabled={selection.pending} onClick={openDialogFromButton(() => setDialog('add'))}>
                       <ListPlus size={20} />
                     </button>
                   )}
@@ -1060,7 +1061,7 @@ const PlaylistContents = ({ listId, params, viewer, ready, pending }: {
                       className='round'
                       aria-label='Download a video'
                       title='Download a video'
-                      onClick={() => setDialog('download')}
+                      onClick={openDialogFromButton(() => setDialog('download'))}
                     >
                       <Downloads size={20} />
                     </button>

@@ -1,5 +1,5 @@
 import type { SerializedStyles } from '@emotion/react'
-import type { ComponentChildren, FunctionComponent, RefObject } from 'preact'
+import type { ComponentChildren, FunctionComponent, RefObject, TargetedEvent } from 'preact'
 
 import { css } from '@emotion/react'
 import { ChevronRight } from 'lucide-react'
@@ -388,7 +388,11 @@ export const MenuItem = (
       role={role}
       aria-checked={selected}
       disabled={disabled}
-      onClick={onSelect}
+      onClick={toggle ? (event: TargetedEvent<HTMLButtonElement>) => {
+        // Keep arrow keys and Escape in the open menu after a pointer activation.
+        event.currentTarget.focus({ preventScroll: true })
+        onSelect?.()
+      } : onSelect}
     >
       {content}
     </button>

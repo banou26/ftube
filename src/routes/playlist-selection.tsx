@@ -11,7 +11,7 @@ import { WATCH_LATER_ID } from '../components/playlist'
 import { useNamedPlaylists } from '../components/playlist-shortcuts'
 import { Close, Delete, Playlists, WatchLater } from '../components/symbols'
 import { pillStyle } from '../components/ui/choice-styles'
-import { Dialog } from '../components/ui/dialog'
+import { Dialog, openDialogFromButton } from '../components/ui/dialog'
 import { showToast } from '../components/ui/toast'
 import { appendQueueEntry, getQueue, removeFromQueueById } from '../player/queue'
 import { getPlayerSession, openPlayer } from '../player/session'
@@ -269,7 +269,7 @@ export const usePlaylistSelection = ({ listId, title, viewer, scope, editable, v
             <Close size={20} />
           </button>
           {editable && (
-            <button type='button' disabled={locked || selected.some(row => !row.setVideoId)} onClick={() => setDialog('remove')}>
+            <button type='button' disabled={locked || selected.some(row => !row.setVideoId)} onClick={openDialogFromButton(() => setDialog('remove'))}>
               <Delete size={18} />Remove from playlist
             </button>
           )}
@@ -279,7 +279,7 @@ export const usePlaylistSelection = ({ listId, title, viewer, scope, editable, v
           }}>
             <ListPlus size={18} />Add to queue
           </button>
-          <button type='button' disabled={locked} onClick={() => viewer ? setDialog('target') : signIn()}>
+          <button type='button' disabled={locked} onClick={viewer ? openDialogFromButton(() => setDialog('target')) : signIn}>
             <Playlists size={18} />Add to playlist
           </button>
           {listId !== WATCH_LATER_ID && (
