@@ -2445,7 +2445,14 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
       if (!isChannelId(channelId)) throw new Error(`youtube: ${channelId} is not a channel id`)
       const response = await paceFeed(() => fetch(channelFeedUrl(channelId, Date.now())))
       if (response.ok) {
-        const feedVideos = parseChannelFeed(await response.text())
+        const xml = await response.text()
+        const feedVideos = parseChannelFeed(xml)
+        // Directory checks can lead to bulk unsubscribe. A truncated feed or a skipped entry is not evidence of inactivity.
+        if (!includeDurations && (
+          !/^\s*(?:<\?xml[^>]*>\s*)?<feed(?:\s[^>]*)?>/.test(xml)
+          || !/<\/feed>\s*$/.test(xml)
+          || (xml.match(/<entry\b/g)?.length ?? 0) !== feedVideos.length
+        )) throw new Error('youtube: incomplete upload history')
         if (feedVideos.length === 0 || !includeDurations) return feedVideos
         // The XML feed carries exact timestamps and view counts, never durations. One direct Videos-tab browse fills
         // in each video's duration without losing that exact ordering; if it fails, the feed still stands on its own.

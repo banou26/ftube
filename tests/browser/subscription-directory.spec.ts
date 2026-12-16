@@ -2,27 +2,27 @@ import type { Page } from '@playwright/test'
 
 import { expect, hideFknNotice, test } from './test'
 
-const mount = async (page: Page, largeDirectory = false, failDirectoryOnce = false) => {
-  await page.setViewportSize({ width: 1440, height: 900 })
+const mount = async (page: Page, options: { largeDirectory?: boolean, failDirectoryOnce?: boolean, failPostsOnce?: boolean } = {}, width = 1440) => {
+  await page.setViewportSize({ width, height: 900 })
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await page.route('**/__yt_engine__/**', route => route.abort())
   await hideFknNotice(page)
   await page.goto('/privacy')
-  await page.evaluate(async ([largeDirectory, failDirectoryOnce]) => {
+  await page.evaluate(async options => {
     const path = '/tests/browser/fixtures/menu-data-harness.tsx'
     const { mountChannelsSurface } = await import(path) as typeof import('./fixtures/menu-data-harness')
     document.getElementById('app')!.hidden = true
     history.replaceState(null, '', '/feed/channels')
-    mountChannelsSurface({ largeDirectory, failDirectoryOnce })
-  }, [largeDirectory, failDirectoryOnce] as const)
+    mountChannelsSurface(options)
+  }, options)
   const host = page.locator('[data-channels-harness]')
   await expect(host.getByRole('heading', { name: 'All subscriptions' })).toBeVisible()
   return host
 }
 
 test('matches the final creator past 20 pages while keeping directory and guide rows bounded', async ({ page }) => {
-  const host = await mount(page, true)
+  const host = await mount(page, { largeDirectory: true })
   const main = host.getByRole('main')
   const guide = host.getByRole('navigation', { name: 'Guide' })
   await expect(main.locator('.count')).toHaveText('1100 channels')
@@ -43,11 +43,49 @@ test('matches the final creator past 20 pages while keeping directory and guide 
   await shortcuts.fill('Creator 1100')
   await expect(shortcuts).toBeFocused()
   await expect(guide.locator('.channel-name')).toHaveText(['Creator 1100'])
+  await main.getByRole('button', { name: 'Grid view' }).click()
+  await expect(main.getByRole('listitem')).toHaveCount(1)
+  await expect(main.getByRole('listitem')).toContainText('Creator 1100')
+  await search.clear()
+  await expect(main.getByRole('listitem')).toHaveCount(48)
   await expect(host).not.toHaveAttribute('data-upload-lookups')
+  await expect(host).not.toHaveAttribute('data-post-lookups')
+})
+
+test('opening a row preserves the visible position and does not request every creator', async ({ page }) => {
+  const host = await mount(page, { largeDirectory: true })
+  const main = host.getByRole('main')
+  await expect(main.locator('.count')).toHaveText('1100 channels')
+  const trigger = main.getByRole('button', { name: 'Recent activity from Creator 20', exact: true })
+  await trigger.evaluate(node => node.scrollIntoView({ block: 'center' }))
+  const before = (await trigger.boundingBox())!
+  await trigger.press('Enter')
+  await expect(main.getByRole('region', { name: 'Latest from Creator 20' })).toContainText('No recent uploads or posts to show.')
+  await expect(trigger).toBeFocused()
+  expect((await trigger.boundingBox())!.y).toBeCloseTo(before.y, 0)
+  await expect(host).toHaveAttribute('data-post-lookups', '1')
+  await expect(host).toHaveAttribute('data-upload-lookups', '1')
+  await expect(main.getByRole('listitem')).toHaveCount(48)
+  await trigger.press('Space')
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+})
+
+test('keeps the directory and expanded activity inside 320px', async ({ page }) => {
+  const host = await mount(page, {}, 320)
+  const main = host.getByRole('main')
+  const fits = () => host.evaluate(element => element.scrollWidth <= element.clientWidth)
+  await main.getByRole('button', { name: 'Recent activity from Alpha Tech' }).click()
+  await expect(main.getByText('New build', { exact: true })).toBeVisible()
+  await expect(main.getByText('New post by Alpha Tech', { exact: true })).toBeVisible()
+  expect(await fits()).toBe(true)
+  await main.getByRole('button', { name: 'Grid view' }).click()
+  await expect(main.getByRole('listitem')).toHaveCount(3)
+  await expect(main.getByRole('button', { name: /^Subscribed, notifications:/ })).toHaveCount(3)
+  expect(await fits()).toBe(true)
 })
 
 test('retains matches and a partial count on directory failure and retries without discarding the filter', async ({ page }) => {
-  const host = await mount(page, true, true)
+  const host = await mount(page, { largeDirectory: true, failDirectoryOnce: true })
   const main = host.getByRole('main')
   await expect(main.getByRole('alert')).toContainText('Could not load all subscriptions.')
   await expect(main.locator('.count')).toHaveText('100 channels loaded')
@@ -60,4 +98,72 @@ test('retains matches and a partial count on directory failure and retries witho
   await expect(main.locator('.count')).toHaveText('1 of 1100 channels')
   await expect(main.locator('.list .row .name')).toHaveText('Creator 1100')
   await expect(main.getByRole('alert')).toHaveCount(0)
+})
+
+test('expands just the requested creator, retains filters and keeps videos visible when posts fail', async ({ page }) => {
+  const host = await mount(page, { failPostsOnce: true })
+  const main = host.getByRole('main')
+  const order = main.getByLabel('Sort channels')
+  await order.selectOption('subscribers')
+  const search = main.getByRole('searchbox', { name: 'Filter channels' })
+  await search.fill('a')
+  await expect(main.getByRole('listitem')).toHaveCount(3)
+  await expect(host).not.toHaveAttribute('data-upload-lookups')
+  await expect(host).not.toHaveAttribute('data-post-lookups')
+  const beta = main.getByRole('button', { name: 'Recent activity from Beta Music' })
+  await beta.press('Enter')
+  await expect(beta).toHaveAttribute('aria-expanded', 'true')
+  await expect(beta).toBeFocused()
+  const activity = main.getByRole('region', { name: 'Latest from Beta Music' })
+  await expect(activity.getByText('Monthly jam', { exact: true })).toBeVisible()
+  await activity.getByRole('button', { name: 'Retry posts' }).click()
+  await expect(activity.getByText('New post by Beta Music', { exact: true })).toBeVisible()
+  const [video, post] = await Promise.all([activity.locator('article').first().boundingBox(), activity.locator('.post').boundingBox()])
+  expect(post!.width).toBeCloseTo(video!.width, 0)
+  expect(post!.x).toBeGreaterThan(video!.x + video!.width)
+  await expect(host).toHaveAttribute('data-upload-lookups', '1')
+  await expect(host).toHaveAttribute('data-post-lookups', '2')
+  await main.getByRole('button', { name: 'Recent activity from Alpha Tech' }).click()
+  await expect(activity).toHaveCount(0)
+  await expect(beta).toHaveAttribute('aria-expanded', 'false')
+  const alpha = main.getByRole('region', { name: 'Latest from Alpha Tech' })
+  await expect(alpha.getByText('New build', { exact: true })).toBeVisible()
+  await expect(alpha.getByText('New post by Alpha Tech', { exact: true })).toBeVisible()
+  await expect(main.getByRole('listitem')).toHaveCount(3)
+  await expect(order).toHaveValue('subscribers')
+  await expect(search).toHaveValue('a')
+  await expect(page).toHaveURL('/feed/channels')
+})
+
+test('switches views without losing nested group filters, notification actions or inactivity controls', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('yt-client:groups', JSON.stringify([
+    { id: 'parent', name: 'All music', emoji: '🎵', channels: [{ id: 'UCbbbbbbbbbbbbbbbbbbbbbb', name: 'Beta Music' }], updatedAt: 1 },
+    { id: 'child', parentId: 'parent', name: 'Live', emoji: '🎸', channels: [
+      { id: 'UCbbbbbbbbbbbbbbbbbbbbbb', name: 'Beta Music' },
+      { id: 'UCcccccccccccccccccccccc', name: 'Old Archive' },
+    ], updatedAt: 2 },
+  ])))
+  const host = await mount(page)
+  const main = host.getByRole('main')
+  const group = main.getByLabel('Filter by group')
+  await group.selectOption('parent')
+  await main.getByRole('button', { name: 'Grid view' }).click()
+  await expect(main.getByRole('button', { name: 'Grid view' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(main.getByRole('listitem')).toHaveCount(2)
+  await expect(main.getByRole('link', { name: 'Open group feed' })).toHaveAttribute('href', '/feed/groups/parent')
+  await expect(main.getByRole('link', { name: 'Manage groups' })).toHaveAttribute('href', '/feed/groups')
+  const beta = main.getByRole('listitem').filter({ hasText: 'Beta Music' })
+  await expect(beta.getByRole('button', { name: 'Edit groups' })).toBeVisible()
+  await beta.getByRole('button', { name: /^Subscribed, notifications:/ }).click()
+  const menu = page.getByRole('menu', { name: 'Notifications' })
+  await expect(menu.getByRole('menuitem', { name: 'Unsubscribe' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await main.getByLabel('Filter by last video posted').selectOption('inactive-custom')
+  await expect(main.getByRole('listitem')).toHaveCount(1)
+  await expect(main.getByRole('listitem')).toContainText('Old Archive')
+  await expect(main.getByRole('button', { name: 'Unsubscribe all (1)' })).toBeVisible()
+  await main.getByRole('button', { name: 'List view' }).click()
+  await expect(group).toHaveValue('parent')
+  await expect(main.getByLabel('Inactive duration', { exact: true })).toHaveValue('6')
+  await expect(main.getByRole('button', { name: 'Recent activity from Old Archive' })).toBeVisible()
 })

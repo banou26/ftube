@@ -7,6 +7,7 @@ import {
   filterAndSortChannels,
   formatLocalDateInput,
   inactiveThresholdMs,
+  newestUpload,
   parseDateRange,
   parseSubscribers,
   relativeDateRange,
@@ -53,6 +54,15 @@ describe('parseSubscribers', () => {
 
 describe('filterAndSortChannels', () => {
   const base = { query: '', groupId: 'all', groups, activity: 'all' as const, sort: 'default' as const, lastUploadAt, now: NOW }
+
+  it('distinguishes empty upload history from unparseable timestamps before bulk inactivity actions', () => {
+    expect(newestUpload([])).toBeNull()
+    expect(newestUpload([{ publishedAt: daysAgo(20) }, { publishedAt: daysAgo(2) }])).toBe(daysAgo(2))
+    expect(newestUpload([{ publishedAt: 'unknown' }])).toBeUndefined()
+    expect(newestUpload([{ publishedAt: daysAgo(500) }, {}])).toBeUndefined()
+    const checked = { UC1: 'invalid', UC2: undefined, UC3: null, UC4: daysAgo(500) }
+    expect(filterAndSortChannels(channels, { ...base, activity: 'inactive-365d', lastUploadAt: checked }).map(c => c.id)).toEqual(['UC3', 'UC4'])
+  })
 
   it('matches query against name, handle, and description', () => {
     expect(filterAndSortChannels(channels, { ...base, query: 'alpha' }).map(c => c.id)).toEqual(['UC2'])

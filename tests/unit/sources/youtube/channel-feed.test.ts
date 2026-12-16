@@ -184,6 +184,19 @@ describe('channelUploads', () => {
     expect(videos[0]?.durationSeconds).toBeUndefined()
   })
 
+  it('never treats an unreadable or incomplete response as an empty inactive channel', async () => {
+    for (const response of [
+      '<html>Temporarily unavailable</html>',
+      '<feed><title>Uploads</title>',
+      '<feed><entry><title>Missing ID</title></entry></feed>',
+    ]) {
+      const source = sourceWith(async () => new Response(response))
+      await expect(source.channelUploads(CHANNEL, false)).rejects.toThrow('incomplete upload history')
+    }
+    const empty = sourceWith(async () => new Response('<?xml version="1.0"?><feed><title>Uploads</title></feed>'))
+    await expect(empty.channelUploads(CHANNEL, false)).resolves.toEqual([])
+  })
+
   it('skips the Videos tab duration browse when includeDurations is false', async () => {
     let browsed = 0
     const source = sourceWith(

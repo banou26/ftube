@@ -5,25 +5,28 @@ import type { NotificationLevel } from '../generated/graphql'
 import type { ActivityWindow, ChannelSort, InactiveRange, InactiveUnit, UploadDateRange } from './feed-channels-filter'
 
 import { css } from '@emotion/react'
-import { CircleUserRound } from 'lucide-react'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useClient, useMutation } from 'urql'
 import { Link } from 'wouter'
 
-import { useDocumentTitle } from '../app'
+import { useDocumentTitle, useMediaQuery } from '../app'
+import { CreatorLink } from '../components/creator-link'
 import { lineFor } from '../components/data-failure'
 import { formatAgo, formatCount } from '../components/format'
 import { GroupsButton } from '../components/groups-button'
 import { SET_NOTIFICATION_LEVEL, SET_SUBSCRIBED, SubscribeButton } from '../components/subscribe-button'
+import { Account, ExpandLess, ExpandMore, Grid, List } from '../components/symbols'
+import { chipStyle, pillStyle } from '../components/ui/choice-styles'
 import { Dialog } from '../components/ui/dialog'
 import { showToast } from '../components/ui/toast'
 import { VerifiedBadge } from '../components/verified-badge'
 import { gql } from '../generated'
-import { groupTreeOrder, useGroups } from '../groups/store'
+import { groupHrefFor, groupTreeOrder, useGroups } from '../groups/store'
 import { useSession } from '../session'
 import { signIn } from '../sign-in'
 import { useChannelPages } from '../subscriptions/channel-pages'
 import { useSubscriptionDirectory } from '../subscriptions/directory'
+import { RecentActivity } from '../subscriptions/recent-activity'
 import { showUndoableToast } from '../undo'
 import {
   calendarYearRange,
@@ -31,6 +34,7 @@ import {
   filterAndSortChannels,
   formatLocalDateInput,
   inactiveThresholdMs,
+  newestUpload,
   parseDateRange,
   relativeDateRange,
 } from './feed-channels-filter'
@@ -45,8 +49,51 @@ const CHANNEL_LAST_UPLOAD_QUERY = gql(`
 `)
 
 const style = css`
-  max-width: 108rem;
+  max-width: 148rem;
   padding: 2.4rem 1.6rem;
+  margin: 0 auto;
+  container-type: inline-size;
+
+  .directory-links {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.8rem;
+    margin-left: auto;
+  }
+
+  .directory-links a {
+    ${pillStyle}
+  }
+
+  .layout-choices {
+    display: flex;
+    gap: 0.4rem;
+  }
+
+  .layout-choices button {
+    ${chipStyle}
+    display: grid;
+    place-items: center;
+    width: 3.6rem;
+    height: 3.6rem;
+    padding: 0;
+  }
+
+  .disclosure {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 3.6rem;
+    height: 3.6rem;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+
+  .disclosure:hover, .disclosure[aria-expanded='true'] { background: var(--bg-hover); }
 
   .head {
     display: flex;
@@ -79,6 +126,7 @@ const style = css`
   }
 
   .search {
+    min-width: 0;
     flex: 1 1 22rem;
     height: 3.6rem;
     padding: 0 1.2rem;
@@ -95,6 +143,7 @@ const style = css`
   }
 
   .select {
+    max-width: 100%;
     height: 3.6rem;
     padding: 0 1.2rem;
     border: 1px solid var(--border-strong);
@@ -265,17 +314,30 @@ const style = css`
     color: var(--danger);
   }
 
-  .list {
-    display: flex;
-    flex-direction: column;
+  .list > .entry { border-bottom: 1px solid var(--border-subtle); }
+
+  .directory-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 23rem), 1fr));
+    gap: 1.6rem;
   }
+
+  .directory-grid .row {
+    flex-direction: column;
+    gap: 1rem;
+    height: 100%;
+    text-align: center;
+  }
+
+  .directory-grid .info { width: 100%; }
+  .directory-grid .actions { justify-content: center; }
+  .directory-grid .avatar-link { width: 6.4rem; height: 6.4rem; }
 
   .row {
     display: flex;
     align-items: center;
     gap: 1.6rem;
     padding: 1.4rem 0;
-    border-bottom: 1px solid var(--border-subtle);
   }
 
   .avatar-link {
@@ -308,7 +370,7 @@ const style = css`
     min-width: 0;
   }
 
-  .name {
+  .info > .name {
     display: inline-flex;
     align-items: center;
     max-width: 100%;
@@ -325,13 +387,15 @@ const style = css`
     white-space: nowrap;
   }
 
-  .meta {
+  .info > .meta {
+    overflow-wrap: anywhere;
     margin-top: 0.2rem;
     font-size: 1.2rem;
     color: var(--text-secondary);
   }
 
-  .description {
+  .info > .description {
+    overflow-wrap: anywhere;
     margin: 0.4rem 0 0;
     font-size: 1.2rem;
     line-height: 1.8rem;
@@ -342,8 +406,9 @@ const style = css`
     overflow: hidden;
   }
 
-  .actions {
+  .row > .actions {
     flex: none;
+    flex-wrap: wrap;
     display: flex;
     align-items: center;
     gap: 0.8rem;
@@ -393,8 +458,8 @@ const style = css`
     border-color: transparent;
   }
 
-  @media (max-width: 680px) {
-    .row {
+  @container (max-width: 68rem) {
+    .list .row {
       flex-wrap: wrap;
     }
 
@@ -404,9 +469,19 @@ const style = css`
       font-size: 2rem;
     }
 
-    .actions {
+    .row > .actions {
       width: 100%;
     }
+
+    .disclosure { margin-left: auto; }
+  }
+
+  @container (max-width: 39rem) {
+    .directory-links { margin-left: 0; }
+    .row > .actions { gap: 0.4rem; }
+    .row > .actions button[aria-haspopup='menu'] { padding: 0 0.8rem; }
+    .duration-input, .duration-unit, .date-input { max-width: 100%; }
+    .date-field { flex-wrap: wrap; }
   }
 `
 
@@ -499,25 +574,14 @@ const bulkDialogStyle = css`
   }
 `
 
-const newestUpload = (uploads: { publishedAt?: string | null }[]) => {
-  let latest: string | null = null
-  let latestMs = -Infinity
-  for (const upload of uploads) {
-    if (!upload.publishedAt) continue
-    const ms = Date.parse(upload.publishedAt)
-    if (!Number.isNaN(ms) && ms > latestMs) {
-      latestMs = ms
-      latest = upload.publishedAt
-    }
-  }
-  return latest
-}
-
 const FeedChannelsPage = () => {
   useDocumentTitle('All subscriptions')
   const { ready, signedIn } = useSession()
   const groups = useGroups()
   const client = useClient()
+  const [grid, setGrid] = useState(false)
+  const [expanded, setExpanded] = useState<string>()
+  const compact = useMediaQuery('(max-width: 440px)')
   const [query, setQuery] = useState('')
   const [groupId, setGroupId] = useState('all')
   const [activity, setActivity] = useState<ActivityWindow>('all')
@@ -574,7 +638,8 @@ const FeedChannelsPage = () => {
           { requestPolicy: dateRetryTick > 0 ? 'network-only' : 'cache-first' },
         ).toPromise()
         if (cancelled) return
-        if (result.error || !result.data) {
+        const value = result.error || !result.data ? undefined : newestUpload(result.data.channelUploads)
+        if (value === undefined) {
           setFailedDateIds(current => {
             if (current.has(channelId)) return current
             const next = new Set(current)
@@ -584,7 +649,6 @@ const FeedChannelsPage = () => {
           })
           continue
         }
-        const value = newestUpload(result.data.channelUploads)
         setLastUploadAt(current => {
           if (current[channelId] === value) return current
           const next = { ...current, [channelId]: value }
@@ -654,7 +718,7 @@ const FeedChannelsPage = () => {
         <div className='card'>
           <h2>Sign in to see your subscriptions</h2>
           <button type='button' className='sign-in' onClick={signIn}>
-            <CircleUserRound size={24} strokeWidth={1.5} />
+            <Account size={24} />
             Sign in
           </button>
         </div>
@@ -664,9 +728,10 @@ const FeedChannelsPage = () => {
 
   const confirmedCount = shown.filter(channel => channel.id in lastUploadAt).length
   const isInactiveFilter = activity === 'inactive-365d' || activity === 'inactive-custom'
-  const bulkTargets = complete && isInactiveFilter
+  const bulkTargets = complete && !datesLoading && isInactiveFilter
     ? shown.filter(channel =>
         channel.id in lastUploadAt
+        && !failedDateIds.has(channel.id)
         && channel.isSubscribed !== false
         && !unsubscribedIds.has(channel.id))
     : []
@@ -767,8 +832,20 @@ const FeedChannelsPage = () => {
             </span>
           )
           : undefined}
+        <div className='directory-links'>
+          {groups.some(group => group.id === groupId) && <Link href={groupHrefFor(groupId)}>Open group feed</Link>}
+          <Link href='/feed/groups'>Manage groups</Link>
+        </div>
       </div>
       <div className='controls'>
+        <div className='layout-choices' role='group' aria-label='Directory layout'>
+          <button type='button' aria-label='Grid view' title='Grid view' aria-pressed={grid} onClick={() => setGrid(true)}>
+            <Grid size={20} filled={grid} />
+          </button>
+          <button type='button' aria-label='List view' title='List view' aria-pressed={!grid} onClick={() => setGrid(false)}>
+            <List size={20} filled={!grid} />
+          </button>
+        </div>
         <input
           className='search'
           type='search'
@@ -1001,8 +1078,11 @@ const FeedChannelsPage = () => {
         ? <p className='notice'>No subscriptions yet</p>
         : undefined}
       {controls}
-      <div className='list'>
+      <div className={grid ? 'directory-grid' : 'list'} role='list' aria-label='Subscribed channels'>
         {rows.map(channel => {
+          const open = !grid && expanded === channel.id
+          const activityId = `channel-activity-${channel.id}`
+          const subscribed = !unsubscribedIds.has(channel.id) && (channel.isSubscribed ?? true)
           const href = `/channel/${channel.id}`
           const handle = channel.handle
             ? channel.handle.startsWith('@') ? channel.handle : `@${channel.handle}`
@@ -1023,35 +1103,51 @@ const FeedChannelsPage = () => {
             .filter((part): part is string => Boolean(part))
             .join(' • ')
           return (
-            <div key={channel.id} className='row'>
-              <Link
-                href={href}
-                className={channel.avatar ? 'avatar-link' : 'avatar-link fallback'}
-                aria-label={channel.name}
-              >
-                {channel.avatar
-                  ? <img src={channel.avatar} alt='' loading='lazy' referrerpolicy='no-referrer' />
-                  : channel.name.slice(0, 1).toUpperCase()}
-              </Link>
-              <div className='info'>
-                <Link href={href} className='name'>
-                  <span className='name-text'>{channel.name}</span>
-                  <VerifiedBadge channel={channel} />
+            <div key={channel.id} className='entry' role='listitem'>
+              <div className='row'>
+                <Link
+                  href={href}
+                  className={channel.avatar ? 'avatar-link' : 'avatar-link fallback'}
+                  aria-label={channel.name}
+                >
+                  {channel.avatar
+                    ? <img src={channel.avatar} alt='' loading='lazy' referrerpolicy='no-referrer' />
+                    : channel.name.slice(0, 1).toUpperCase()}
                 </Link>
-                {meta ? <div className='meta'>{meta}</div> : undefined}
-                {channel.description ? <p className='description'>{channel.description}</p> : undefined}
+                <div className='info'>
+                  <CreatorLink channel={{ ...channel, isSubscribed: subscribed }} href={href} className='name'>
+                    <span className='name-text'>{channel.name}</span>
+                    <VerifiedBadge channel={channel} />
+                  </CreatorLink>
+                  {meta ? <div className='meta'>{meta}</div> : undefined}
+                  {!grid && channel.description ? <p className='description'>{channel.description}</p> : undefined}
+                </div>
+                <div className='actions'>
+                  <GroupsButton
+                    channel={{ id: channel.id, name: channel.name, avatar: channel.avatar ?? undefined }}
+                    hints={{ handle: channel.handle, description: channel.description, isVerifiedArtist: channel.isVerifiedArtist }}
+                  />
+                  <SubscribeButton
+                    channelId={channel.id}
+                    subscribed={subscribed}
+                    compact={grid || compact}
+                    notificationLevel={channel.notificationLevel}
+                  />
+                  {!grid && (
+                    <button
+                      type='button'
+                      className='disclosure'
+                      aria-label={`Recent activity from ${channel.name}`}
+                      aria-expanded={open}
+                      aria-controls={activityId}
+                      onClick={() => setExpanded(open ? undefined : channel.id)}
+                    >
+                      {open ? <ExpandLess size={22} /> : <ExpandMore size={22} />}
+                    </button>
+                  )}
+                </div>
               </div>
-              <div className='actions'>
-                <GroupsButton
-                  channel={{ id: channel.id, name: channel.name, avatar: channel.avatar ?? undefined }}
-                  hints={{ handle: channel.handle, description: channel.description, isVerifiedArtist: channel.isVerifiedArtist }}
-                />
-                <SubscribeButton
-                  channelId={channel.id}
-                  subscribed={unsubscribedIds.has(channel.id) ? false : (channel.isSubscribed ?? true)}
-                  notificationLevel={channel.notificationLevel}
-                />
-              </div>
+              {!grid && <div id={activityId} hidden={!open}>{open && <RecentActivity channel={channel} />}</div>}
             </div>
           )
         })}

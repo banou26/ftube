@@ -41,6 +41,22 @@ export type SubscribedChannelItem = {
 
 const DAY_MS = 86_400_000
 
+/** An empty successful feed has no uploads. Missing or malformed dates cannot establish inactivity. */
+export const newestUpload = (uploads: readonly { publishedAt?: string | null }[]) => {
+  let latest: string | null = null
+  let latestMs = -Infinity
+  for (const { publishedAt } of uploads) {
+    if (!publishedAt) return undefined
+    const ms = Date.parse(publishedAt)
+    if (!Number.isFinite(ms)) return undefined
+    if (ms > latestMs) {
+      latestMs = ms
+      latest = publishedAt
+    }
+  }
+  return latest
+}
+
 const WINDOW_DAYS: Record<Exclude<ActivityWindow, 'all' | 'inactive-365d' | 'inactive-custom' | 'custom'>, number> = {
   '7d': 7,
   '30d': 30,
@@ -196,6 +212,7 @@ export const filterAndSortChannels = <Channel extends SubscribedChannelItem>(
       const entry = lastUploadAt[channel.id]
       if (entry === undefined) return includePending
       const at = uploadMs(entry)
+      if (entry !== null && at === undefined) return false
       if (at !== undefined && now - at < inactiveMs) return false
     } else if (activity !== 'all') {
       const entry = lastUploadAt[channel.id]

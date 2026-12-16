@@ -179,10 +179,13 @@ export const mountChannelsSurface = (options?: {
   failUploadOnceChannelId?: string
   largeDirectory?: boolean
   failDirectoryOnce?: boolean
+  failPostsOnce?: boolean
 }) => {
   const host = document.createElement('div')
   host.setAttribute('data-channels-harness', 'true')
-  host.style.cssText = 'position: fixed; inset: 0; z-index: 2150; background: var(--bg-base); overflow: auto; padding-left: 24rem'
+  const narrow = window.matchMedia('(max-width: 792px)').matches
+  host.style.cssText = 'position: fixed; inset: 0; z-index: 2150; background: var(--bg-base); overflow: auto'
+  if (!narrow) host.style.paddingLeft = '24rem'
   document.body.append(host)
   const now = Date.now()
   const daysAgo = (days: number) => new Date(now - days * 86_400_000).toISOString()
@@ -251,6 +254,7 @@ export const mountChannelsSurface = (options?: {
       }))
     : channels
   let failDirectory = options?.failDirectoryOnce
+  let failPosts = options?.failPostsOnce
   const channelsSource = {
     session: async () => ({ signedIn: true, name: 'Viewer', handle: '@viewer', accounts: [] }),
     subscribedChannels: async () => directory,
@@ -272,6 +276,17 @@ export const mountChannelsSurface = (options?: {
         ? ['linux', 'linux desktop', 'linux news', 'linux hardware', 'linux 2025', 'best linux', 'linux videos', 'switching to linux']
         : [],
     subscriptions: async () => ({ items: [], playlists: [] }),
+    communityPosts: async (channelId: string) => {
+      host.dataset.postLookups = String(Number(host.dataset.postLookups ?? 0) + 1)
+      if (failPosts) {
+        failPosts = false
+        throw new Error('Post lookup temporarily unavailable')
+      }
+      const author = channels.find(channel => channel.id === channelId)
+      return {
+        items: author ? [{ id: `post-${channelId}`, author, text: `New post by ${author.name}`, runs: [] }] : [],
+      }
+    },
     channelUploads: async (channelId: string, _includeDurations?: boolean) => {
       host.dataset.uploadLookups = String(Number(host.dataset.uploadLookups ?? 0) + 1)
       if (failedOnceRemaining.delete(channelId)) {
@@ -316,7 +331,7 @@ export const mountChannelsSurface = (options?: {
   document.documentElement.dataset.engine = 'ready'
   render(
     <Provider value={client}>
-      <Guide variant='expanded' />
+      {!narrow && <Guide variant='expanded' />}
       <Switch>
         <Route path='/feed/subscriptions' component={SubscriptionsFeedPage} />
         <Route path='/feed/channels' component={FeedChannelsPage} />
