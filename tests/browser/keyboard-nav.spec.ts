@@ -211,7 +211,7 @@ const installBrowseFeedMock = async (page: import('@playwright/test').Page, { si
   }, { thumbUrl: thumb, isSignedIn: signedIn })
 }
 
-test('stays inactive by default and supports spatial grid/control navigation plus g chords when enabled', async ({ page }) => {
+test('stays inactive by default and supports spatial grid/control navigation plus g chords when enabled', async ({ page, browserName }) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await page.setViewportSize({ width: 1280, height: 900 })
@@ -269,7 +269,7 @@ test('stays inactive by default and supports spatial grid/control navigation plu
   await main.getByRole('checkbox', { name: 'Group videos by topic on Home' }).focus()
   await page.keyboard.press('j')
   await expect(visibility).toHaveAttribute('data-kb-nav-focus', 'true')
-  await page.keyboard.press('Tab')
+  await pressTab(page, browserName)
   await expect(advanceShorts).toBeFocused()
 
   // Moving focus elsewhere (focusin / Tab / programmatic focus) clears the spatial marker.
