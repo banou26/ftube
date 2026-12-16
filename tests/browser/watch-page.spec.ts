@@ -305,7 +305,7 @@ test('heads comments with the full count, view tabs and search while keeping thr
 
   // each reply row holds its own lines, rather than spilling them over the next row
   await toggle.click()
-  const rows = first.locator('.reply-list > div:has(.comment-text)')
+  const rows = first.locator('.reply-list > .reply-rows > .reply-row:has(.comment-text)')
   await expect(rows.first()).toBeVisible({ timeout: 60_000 })
   const spills = await rows.evaluateAll(elements => elements.filter(element => element.scrollHeight > element.clientHeight + 1).length)
   expect(spills).toBe(0)

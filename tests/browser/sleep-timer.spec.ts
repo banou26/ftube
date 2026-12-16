@@ -23,13 +23,13 @@ const openSettings = async (page: Page) => {
 
 const sleepPanel = (page: Page) => page.getByRole('menu', { name: 'Sleep timer' })
 
-test('the Sleep timer counts down under Subtitles and pauses the video when its minutes are up', async ({ page }) => {
+test('the Sleep timer counts down in the main menu and pauses the video when its minutes are up', async ({ page }) => {
   test.setTimeout(300_000)
   await startPlayback(page)
   await page.clock.install()
 
   const settings = await openSettings(page)
-  await expect(settings.getByRole('menuitem')).toHaveText([/^Subtitles/, 'Sleep timerOff', /^Playback speed/, /^Quality/])
+  await expect(settings.getByRole('menuitem')).toHaveText(['More options', 'Sleep timerOff', /^Subtitles/, /^Playback speed/, /^Quality/])
   await settings.getByRole('menuitem', { name: /^Sleep timer/ }).click()
   await expect(sleepPanel(page).getByRole('menuitem')).toHaveText([
     'Off',
