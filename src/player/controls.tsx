@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import type shaka from 'shaka-player'
 
 import { css } from '@emotion/react'
-import { AudioLines, Captions, CaptionsOff, Check, ChevronDown, ChevronLeft, ChevronRight, Gauge, Hd, Headphones, Languages, LayoutPanelTop, Maximize, MessageSquareQuote, MessageSquareText, Minimize, Moon, PanelTop, Pause, PictureInPicture, PictureInPicture2, Play, Plus, Repeat, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, SlidersHorizontal, Sparkles, Tv, X } from 'lucide-react'
+import { Captions, CaptionsOff, Check, ChevronDown, ChevronLeft, ChevronRight, Gauge, Hd, Headphones, Languages, LayoutPanelTop, Maximize, Minimize, Moon, Pause, PictureInPicture, PictureInPicture2, Play, Plus, Repeat, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, SlidersHorizontal, X } from 'lucide-react'
 import { createPortal, lazy, Suspense } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 
@@ -25,6 +25,7 @@ import { formatClockSeconds } from '../downloads/trim'
 import { captionControlCopy, captionLabel } from '../frame/captions'
 import { bestStoryboard, storyboardFrame } from '../frame/storyboard'
 
+import { CONTROL_ICONS, MENU_ICONS, MENU_LABELS } from '../components/player-control-icons'
 import { MenuItem, Popup, useDismiss } from '../components/ui/popup'
 import { DEFAULT_SETTINGS, getSettings, subscribeSettings, updateSettings } from '../settings'
 import { getEffectivePlaybackRate, updateTabPlayback } from './tab-playback'
@@ -35,7 +36,7 @@ import { isBarControlVisible, PLAYER_BAR_CONTROL_META } from './control-layout'
 import { switchPlayerProfile } from './control-profiles'
 import { buildHeatmapGeometry, HEATMAP_VIEWBOX_HEIGHT, HEATMAP_VIEWBOX_WIDTH } from './heatmap'
 import { buildFilmstripWindow, FILMSTRIP_PULL_DOWN_PX, FILMSTRIP_PULL_UP_PX, FILMSTRIP_TILE_HEIGHT, filmstripTimeDelta } from './filmstrip'
-import { FRAME_GEN_TARGET_FPS, frameGenSupported } from './frame-gen'
+import { frameGenSupported } from './frame-gen'
 import { getFullscreenElement, isPlayerFullscreen, subscribeFullscreen, togglePlayerFullscreen } from './fullscreen'
 import { isMenuPageId, menuPages, menuParent, playerMenuLayout, visiblePlayerMenu } from './menu-layout'
 import { MOBILE_SETTINGS_MAX_WIDTH, shouldUseMobileSettingsSheet } from './mobile-settings-sheet'
@@ -55,6 +56,16 @@ import { VolumeControl } from './volume-control'
 
 // Keep the editor off the normal playback path.
 const LayoutEditor = lazy(() => import('../components/player-layout-editor').then(module => ({ default: module.PlayerLayoutEditor })))
+
+// A picker can be reached from a menu page or from its own bar button.
+// Keep that origin through nested pages such as Subtitles > Options.
+const BAR_PANELS = {
+  speed: 'speed', quality: 'quality', audioTrack: 'audio', audioChannel: 'audio-channel',
+  sleepTimer: 'sleep', subtitles: 'captions', profile: 'profile',
+} as const
+type BarPicker = keyof typeof BAR_PANELS
+type Panel = typeof BAR_PANELS[BarPicker] | 'root' | MenuPageId | 'caption-translate' | 'caption-options' | CaptionOption | 'repeat'
+type SettingsPopup = { panel: Panel, from?: BarPicker }
 
 const MENU_ROWS = '.sheet-back, .panel-back, [role^="menuitem"]:not(:disabled)'
 const MENU_ENTRIES: Partial<Record<string, PlayerSettingsMenuItemId | 'profile'>> = {
@@ -975,6 +986,7 @@ const style = css`
     gap: 0.45rem;
   }
 
+  .bar-switch[aria-pressed='true']::before,
   .repeat-toggle.active::before {
     content: '';
     position: absolute;
@@ -1646,7 +1658,12 @@ export const PlayerControls = (
   const [desktopHover, setDesktopHover] = useState(false)
   const [pip, setPip] = useState(false)
   const [pipSupported, setPipSupported] = useState(false)
-  const [menu, setMenu] = useState<'root' | MenuPageId | 'profile' | 'audio' | 'audio-channel' | 'quality' | 'bar-quality' | 'speed' | 'bar-speed' | 'captions' | 'caption-translate' | 'caption-options' | CaptionOption | 'sleep' | 'repeat' | undefined>(undefined)
+  const [popup, setPopup] = useState<SettingsPopup>()
+  const menu = popup?.panel
+  const directControl = popup?.from
+  const setMenu = useCallback((panel?: Panel) => {
+    setPopup(current => panel === undefined ? undefined : { panel, from: current?.from })
+  }, [])
   const [repeatMenuOpen, setRepeatMenuOpen] = useState(false)
   const [layoutEditor, setLayoutEditor] = useState<'edit' | 'new'>()
   const [repeatInput, setRepeatInput] = useState('0:00')
@@ -1675,10 +1692,8 @@ export const PlayerControls = (
   const menuPanelRef = useRef<HTMLDivElement>(null)
   const sheetPanelRef = useRef<HTMLDivElement>(null)
   const menuTriggerRef = useRef<HTMLButtonElement>(null)
-  const speedAnchorRef = useRef<HTMLDivElement>(null)
-  const speedTriggerRef = useRef<HTMLButtonElement>(null)
-  const qualityAnchorRef = useRef<HTMLDivElement>(null)
-  const qualityTriggerRef = useRef<HTMLButtonElement>(null)
+  const directAnchorRef = useRef<HTMLDivElement>(null)
+  const directTriggerRef = useRef<HTMLButtonElement>(null)
   const repeatAnchorRef = useRef<HTMLDivElement>(null)
   const repeatPanelRef = useRef<HTMLDivElement>(null)
   const repeatSheetPanelRef = useRef<HTMLDivElement>(null)
@@ -1722,22 +1737,25 @@ export const PlayerControls = (
 
   const mobileSheet = shouldUseMobileSettingsSheet({ viewportWidth, inDocumentPip, miniplayer })
   const compactRepeatBar = (playerWidth !== undefined ? playerWidth <= 600 : viewportWidth <= 600) || mobileSheet
-  const closeMenu = useCallback(() => setMenu(undefined), [])
+  const closeMenu = useCallback(() => setPopup(undefined), [])
   const closeRepeatMenu = useCallback(() => setRepeatMenuOpen(false), [])
   const menuOpen = menu !== undefined
-  const directSpeed = menu === 'bar-speed'
-  const directQuality = menu === 'bar-quality'
-  const directMenu = directSpeed || directQuality
-  const activeMenuTrigger = directQuality ? qualityTriggerRef : directSpeed ? speedTriggerRef : menuTriggerRef
+  const directSpeed = directControl === 'speed'
+  const directQuality = directControl === 'quality'
+  const directMenu = directControl !== undefined
+  const directRoot = directMenu && menu === BAR_PANELS[directControl]
+  const activeMenuTrigger = directMenu ? directTriggerRef : menuTriggerRef
   const previousMenu = useRef<typeof menu>(undefined)
   const closeDirectMenu = () => {
     closeMenu()
     activeMenuTrigger.current?.focus({ preventScroll: true })
   }
+  const finishSelection = directMenu ? closeDirectMenu : closeMenu
   useLayoutEffect(() => {
-    if (!directQuality || mobileSheet) return
-    qualityAnchorRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true })
-  }, [directQuality, mobileSheet])
+    if (!directMenu || directSpeed || mobileSheet) return
+    const panel = directAnchorRef.current?.querySelector<HTMLElement>('.settings-menu')
+    panel?.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus({ preventScroll: true })
+  }, [menu, directControl, directMenu, directSpeed, mobileSheet])
   useLayoutEffect(() => {
     const previous = previousMenu.current
     previousMenu.current = menu
@@ -1750,13 +1768,14 @@ export const PlayerControls = (
     if (returning) returning.focus()
     else if (isMenuPageId(menu) || menu === 'audio' || menu === 'audio-channel'
       || (menu === 'root' && (previous || menuTriggerRef.current?.matches(':focus-visible')))) {
-      panel.querySelector<HTMLElement>(MENU_ROWS)?.focus({ preventScroll: true })
+      const first = panel.querySelector<HTMLElement>(MENU_ROWS) ?? panel.querySelector<HTMLElement>('.layout-shortcut')
+      first?.focus({ preventScroll: true })
     }
   }, [menu, mobileSheet, directMenu])
   useDismiss({
     open: menuOpen,
     onClose: closeMenu,
-    rootRef: directQuality ? qualityAnchorRef : directSpeed ? speedAnchorRef : menuRef,
+    rootRef: directMenu ? directAnchorRef : menuRef,
     panelRef: menuPanelRef,
     triggerRef: activeMenuTrigger,
     targetDocument: video.ownerDocument,
@@ -1868,7 +1887,7 @@ export const PlayerControls = (
   useEffect(() => {
     if (sleepMenu === sleepMenuSeen.current) return
     sleepMenuSeen.current = sleepMenu
-    if (getSettings().sleepTimerEnabled) setMenu('sleep')
+    if (getSettings().sleepTimerEnabled) setPopup({ panel: 'sleep' })
   }, [sleepMenu])
 
   useEffect(() => {
@@ -2192,7 +2211,7 @@ export const PlayerControls = (
     // A pointer activation can blur the picker without focusing the clicked
     // preset. Keep Escape anchored to the shortcut in that case.
     if (directSpeed && !mobileSheet && video.ownerDocument.activeElement === video.ownerDocument.body) {
-      speedTriggerRef.current?.focus({ preventScroll: true })
+      directTriggerRef.current?.focus({ preventScroll: true })
     }
     const nextRate = persist ? toRate(value, maxRate) : value
     video.playbackRate = nextRate
@@ -2263,10 +2282,11 @@ export const PlayerControls = (
   // youtube.com names a point of a live bar by how far behind the edge it is
   const barClock = (time: number) => liveBarClock(time, duration, isLive, clock)
 
-  // youtube.com goes back to the settings rather than closing them
+  // A choice returns to the gear if it was opened there.
   const pickSleep = (choice: number | 'end' | undefined) => {
     setSleepTimer(choice)
-    setMenu('root')
+    if (directMenu) closeDirectMenu()
+    else setMenu('root')
   }
 
   const barLayout = settings.playerBarLayout
@@ -2274,22 +2294,31 @@ export const PlayerControls = (
   const hiddenControls = new Set<PlayerBarControlId>(barLayout.hidden)
   const hiddenMenuItems = new Set<PlayerSettingsMenuItemId>(settings.playerMenuHidden)
 
-  const isMenuEntryVisible = (id: PlayerSettingsMenuItemId): boolean => {
-    if (hiddenMenuItems.has(id) && !(id === 'repeat' && compactRepeatBar && !hiddenControls.has('repeat'))) return false
+  // Both surfaces read and change the same values. A missing action means the
+  // current video or device cannot offer it, independent of layout preferences.
+  const switches = {
+    stableVolume: {
+      selected: stableVolume,
+      change: hasDrc && onStableVolume ? () => onStableVolume(!stableVolume) : undefined,
+    },
+    ambientMode: { selected: ambientMode, change: onAmbientMode },
+    annotations: { selected: annotations, change: onAnnotations },
+    timedComments: { selected: timedComments, change: !isLive ? onTimedComments : undefined },
+    stickyOnScroll: {
+      selected: settings.stickyOnScroll,
+      change: persist && allowTheater && !docked && !miniplayer && !inDocumentPip
+        ? () => updateSettings({ stickyOnScroll: !settings.stickyOnScroll }) : undefined,
+    },
+    frameGeneration: {
+      selected: settings.frameGeneration,
+      change: persist && frameGenSupported()
+        ? () => updateSettings({ frameGeneration: !settings.frameGeneration }) : undefined,
+    },
+  }
+  const isSwitch = (id: string): id is keyof typeof switches => Object.hasOwn(switches, id)
+  const supported = (id: PlayerSettingsMenuItemId): boolean => {
+    if (isSwitch(id)) return !!switches[id].change
     switch (id) {
-      case 'stableVolume':
-        return Boolean(hasDrc && onStableVolume)
-      case 'ambientMode':
-        return Boolean(onAmbientMode)
-      case 'stickyOnScroll':
-        return persist && allowTheater && !docked && !miniplayer && !inDocumentPip
-      // a person's own setting, so not in an embed, and only where the engine can run
-      case 'frameGeneration':
-        return persist && frameGenSupported()
-      case 'annotations':
-        return Boolean(onAnnotations)
-      case 'timedComments':
-        return Boolean(!isLive && onTimedComments)
       case 'pip':
         return pipAvailable
       case 'repeat':
@@ -2307,6 +2336,9 @@ export const PlayerControls = (
     }
   }
 
+  const isMenuEntryVisible = (id: PlayerSettingsMenuItemId) =>
+    supported(id) && (!hiddenMenuItems.has(id) || (id === 'repeat' && compactRepeatBar && !hiddenControls.has('repeat')))
+
   const profiles = settings.playerProfiles
   const canEditLayout = persist && settings.showPlayerCustomizeShortcut
   const openEditor = (mode: 'edit' | 'new') => {
@@ -2319,17 +2351,22 @@ export const PlayerControls = (
   const layout = playerMenuLayout(settings)
   const menuRows = visiblePlayerMenu(layout, isMenuEntryVisible)
   const activePage = isMenuPageId(menu) ? menuPages(menuRows).find(page => page.id === menu) : undefined
-  const hasAnyRootMenuItem = Boolean(profile) || menuRows.length > 0
-  const leaveSection = (id: PlayerSettingsMenuItemId) => setMenu(menuParent(menuRows, id))
+  const hasAnyRootMenuItem = canEditLayout || !!profile || menuRows.length > 0
+  const leaveSection = (id: PlayerSettingsMenuItemId) => {
+    if (directMenu) closeDirectMenu()
+    else setMenu(menuParent(menuRows, id))
+  }
+  const pickerAvailable = (id: BarPicker) => id === 'profile' ? !!profile
+    : id === 'speed' || (id === 'subtitles' ? captionTracks.length > 0 : supported(id))
 
   useEffect(() => {
     if (!menu) return
-    if ((menu === 'quality' || menu === 'bar-quality') && !heights.length) {
+    if (menu === 'quality' && !heights.length) {
       setMenu(undefined)
       return
     }
-    if (menu === 'bar-speed' || menu === 'bar-quality') {
-      if (!isBarControlVisible(settings.playerBarLayout, menu === 'bar-speed' ? 'speed' : 'quality')) setMenu(undefined)
+    if (directControl) {
+      if (!isBarControlVisible(barLayout, directControl) || !pickerAvailable(directControl)) closeMenu()
       return
     }
     if (hiddenControls.has('settings') || !hasAnyRootMenuItem || (menu === 'profile' && !profile)) {
@@ -2346,96 +2383,19 @@ export const PlayerControls = (
     else if ((menu === 'captions' || menu === 'caption-translate' || menu === 'caption-options' || typeof menu === 'object') && !isMenuEntryVisible('subtitles')) {
       setMenu(undefined)
     }
-  }, [menu, isLive, profile, activePage?.id, hasAnyRootMenuItem, hasAudioLayouts, settings.playerBarLayout, settings.playerMenuHidden, hasDrc, onStableVolume, onAmbientMode, onAnnotations, onTimedComments, allowPip, pipSupported, audioTracks.length, heights.length, onAudioTrack, onRepeat, compactRepeatBar, persist, settings.sleepTimerEnabled])
+  }, [menu, directControl, captionTracks.length, isLive, profile, activePage?.id, hasAnyRootMenuItem, hasAudioLayouts, settings.playerBarLayout, settings.playerMenuHidden, hasDrc, onStableVolume, onAmbientMode, onAnnotations, onTimedComments, allowPip, pipSupported, audioTracks.length, heights.length, onAudioTrack, onRepeat, compactRepeatBar, persist, settings.sleepTimerEnabled])
 
   const renderMenuItem = (id: PlayerSettingsMenuItemId) => {
+    if (isSwitch(id)) {
+      const { selected, change } = switches[id]
+      return (
+        <MenuItem key={id} icon={MENU_ICONS[id]} role='menuitemcheckbox' selected={selected}
+          detail={selected ? 'On' : 'Off'} toggle onSelect={change}>
+          {MENU_LABELS[id]}
+        </MenuItem>
+      )
+    }
     switch (id) {
-      case 'stableVolume':
-        return onStableVolume
-          ? (
-            <MenuItem
-              key={id}
-              icon={AudioLines}
-              role='menuitemcheckbox'
-              selected={stableVolume}
-              detail={stableVolume ? 'On' : 'Off'}
-              toggle
-              onSelect={() => onStableVolume(!stableVolume)}
-            >
-              Stable Volume
-            </MenuItem>
-          )
-          : undefined
-      case 'stickyOnScroll':
-        return (
-          <MenuItem
-            key={id}
-            icon={PanelTop}
-            role='menuitemcheckbox'
-            selected={settings.stickyOnScroll}
-            detail={settings.stickyOnScroll ? 'On' : 'Off'}
-            toggle
-            onSelect={() => updateSettings({ stickyOnScroll: !settings.stickyOnScroll })}
-          >
-            Sticky on scroll
-          </MenuItem>
-        )
-      case 'ambientMode':
-        return (
-          <MenuItem
-            key={id}
-            icon={Tv}
-            role='menuitemcheckbox'
-            selected={ambientMode}
-            detail={ambientMode ? 'On' : 'Off'}
-            toggle
-            onSelect={onAmbientMode}
-          >
-            Ambient mode
-          </MenuItem>
-        )
-      case 'frameGeneration':
-        return (
-          <MenuItem
-            key={id}
-            icon={Sparkles}
-            role='menuitemcheckbox'
-            selected={settings.frameGeneration}
-            detail={settings.frameGeneration ? 'On' : 'Off'}
-            toggle
-            onSelect={() => updateSettings({ frameGeneration: !settings.frameGeneration })}
-          >
-            {`Interpolate to ${FRAME_GEN_TARGET_FPS} fps`}
-          </MenuItem>
-        )
-      case 'annotations':
-        return (
-          <MenuItem
-            key={id}
-            icon={MessageSquareQuote}
-            role='menuitemcheckbox'
-            selected={annotations}
-            detail={annotations ? 'On' : 'Off'}
-            toggle
-            onSelect={onAnnotations}
-          >
-            Annotations
-          </MenuItem>
-        )
-      case 'timedComments':
-        return (
-          <MenuItem
-            key={id}
-            icon={MessageSquareText}
-            role='menuitemcheckbox'
-            selected={timedComments}
-            detail={timedComments ? 'On' : 'Off'}
-            toggle
-            onSelect={onTimedComments}
-          >
-            Timed comments
-          </MenuItem>
-        )
       case 'pip':
         return (
           <MenuItem
@@ -2653,7 +2613,7 @@ export const PlayerControls = (
     if (menu === 'profile' && profile) {
       return {
         label: 'Player profile',
-        onBack: () => setMenu('root'),
+        onBack: directMenu ? closeDirectMenu : () => setMenu('root'),
         desktopBackRow: true,
         body: (
           <>
@@ -2716,10 +2676,10 @@ export const PlayerControls = (
         )),
       }
     }
-    if (menu === 'speed' || directSpeed) {
+    if (menu === 'speed') {
       return {
         label: 'Playback speed',
-        onBack: directSpeed ? closeDirectMenu : () => leaveSection('playbackSpeed'),
+        onBack: () => leaveSection('playbackSpeed'),
         extraClass: 'speed-menu',
         onKeyDown: onSpeedKey,
         isSpeedPanel: true,
@@ -2736,7 +2696,7 @@ export const PlayerControls = (
               icon={caption === undefined ? Check : undefined}
               onSelect={() => {
                 onCaption(undefined)
-                setMenu(undefined)
+                finishSelection()
               }}
             >
               Off
@@ -2748,7 +2708,7 @@ export const PlayerControls = (
                 detail={track.auto ? 'auto' : undefined}
                 onSelect={() => {
                   onCaption({ trackId: track.id })
-                  setMenu(undefined)
+                  finishSelection()
                 }}
               >
                 {track.label}
@@ -2758,7 +2718,7 @@ export const PlayerControls = (
               ? <MenuItem onSelect={() => setMenu('caption-translate')}>Auto-translate</MenuItem>
               : undefined}
             {caption?.translateTo && activeCaptionLabel
-              ? <MenuItem icon={Check} onSelect={() => setMenu(undefined)}>{activeCaptionLabel}</MenuItem>
+              ? <MenuItem icon={Check} onSelect={finishSelection}>{activeCaptionLabel}</MenuItem>
               : undefined}
             {persist ? <MenuItem onSelect={() => setMenu('caption-options')}>Options</MenuItem> : undefined}
           </>
@@ -2776,7 +2736,7 @@ export const PlayerControls = (
             icon={caption.translateTo === language.languageCode ? Check : undefined}
             onSelect={() => {
               onCaption({ trackId: caption.trackId, translateTo: language.languageCode })
-              setMenu(undefined)
+              finishSelection()
             }}
           >
             {language.label}
@@ -2784,15 +2744,14 @@ export const PlayerControls = (
         )),
       }
     }
-    if (menu === 'quality' || directQuality) {
+    if (menu === 'quality') {
       const pickQuality = (choice: 'auto' | number) => {
         onQuality(choice)
-        if (directQuality) closeDirectMenu()
-        else closeMenu()
+        finishSelection()
       }
       return {
         label: 'Quality',
-        onBack: directQuality ? closeDirectMenu : () => leaveSection('quality'),
+        onBack: () => leaveSection('quality'),
         onKeyDown: onQualityKey,
         body: (
           <>
@@ -2984,14 +2943,14 @@ export const PlayerControls = (
   const renderSettingsPopup = (popupAlign: 'start' | 'end') => {
     const panel = describeSettingsPanel()
     if (!panel) return undefined
-    const morePanel = isMenuPageId(menu) || menu === 'audio' || menu === 'audio-channel'
-    const backLabel = directMenu ? `Close ${panel.label.toLowerCase()}` : morePanel ? 'Back' : 'Back to previous menu'
-    const BackIcon = directMenu ? X : ChevronLeft
+    const morePanel = !directMenu && (isMenuPageId(menu) || menu === 'audio' || menu === 'audio-channel')
+    const backLabel = directRoot ? `Close ${panel.label.toLowerCase()}` : morePanel ? 'Back' : 'Back to previous menu'
+    const BackIcon = directRoot ? X : ChevronLeft
     const onMenuKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement
       if (event.key === ' ' && target.closest('button')) event.stopPropagation()
       panel.onKeyDown?.(event)
-      if (event.defaultPrevented || (menu !== 'root' && !morePanel)) return
+      if (event.defaultPrevented || panel.isSpeedPanel || (menu !== 'root' && !morePanel && !directMenu)) return
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         event.preventDefault()
         if (event.key === 'ArrowLeft') panel.onBack?.()
@@ -3075,7 +3034,7 @@ export const PlayerControls = (
       )
     }
 
-    if ((panel.isSpeedPanel || directQuality || morePanel) && panel.onBack) {
+    if ((panel.isSpeedPanel || directMenu || morePanel) && panel.onBack) {
       return (
         <Popup label={panel.label} align={popupAlign} class={panel.isSpeedPanel ? 'settings-menu speed-menu' : 'settings-menu'} onKeyDown={onMenuKey}>
           <div className='panel-header'>
@@ -3106,6 +3065,21 @@ export const PlayerControls = (
     const solo = side === 'left'
     const popupAlign = side === 'left' ? 'start' : 'end'
 
+    if (isSwitch(id)) {
+      const { selected, change } = switches[id]
+      if (!change) return undefined
+      const Icon = CONTROL_ICONS[id]
+      const label = MENU_LABELS[id]
+      return (
+        <button key={id} type='button' data-control-id={id}
+          className={solo ? 'control group bar-switch' : 'control bar-switch'}
+          aria-label={label} aria-pressed={selected} title={`${label} · ${selected ? 'On' : 'Off'}`}
+          onClick={change}>
+          <Icon size={22} strokeWidth={2} aria-hidden='true' />
+        </button>
+      )
+    }
+
     switch (id) {
       case 'back10':
       case 'forward10':
@@ -3134,16 +3108,29 @@ export const PlayerControls = (
           </button>
         )
       }
+      case 'audioTrack':
+      case 'audioChannel':
+      case 'sleepTimer':
+      case 'subtitles':
+      case 'profile':
       case 'quality':
       case 'speed': {
-        const resolution = id === 'quality'
-        const open = resolution ? directQuality : directSpeed
+        if (!pickerAvailable(id)) return undefined
+        const open = directControl === id
         const label = PLAYER_BAR_CONTROL_META[id].label
-        const detail = resolution ? resolvedQuality.detail : `${rate}x`
+        const detail = id === 'quality' ? resolvedQuality.detail : id === 'speed' ? `${rate}x`
+          : id === 'audioTrack' ? activeAudioTrack?.label : id === 'audioChannel' ? activeLayout?.label
+          : id === 'sleepTimer' ? sleepDetail(sleepTimer, videoLeft) : id === 'profile' ? profile?.name
+          : activeCaptionLabel ?? 'Off'
+        const Icon = CONTROL_ICONS[id]
+        const show = () => {
+          setRepeatMenuOpen(false)
+          setPopup({ panel: BAR_PANELS[id], from: id })
+        }
         return (
-          <div key={id} className='menu-anchor' data-control-id={id} ref={resolution ? qualityAnchorRef : speedAnchorRef}>
+          <div key={id} className='menu-anchor' data-control-id={id} ref={open ? directAnchorRef : undefined}>
             <button
-              ref={resolution ? qualityTriggerRef : speedTriggerRef}
+              ref={open ? directTriggerRef : undefined}
               type='button'
               className={`control${solo ? ' group' : ''} bar-${id}`}
               aria-label={label}
@@ -3151,28 +3138,24 @@ export const PlayerControls = (
               title={detail ? `${label} · ${detail}` : label}
               aria-haspopup='menu'
               aria-expanded={open}
-              disabled={resolution && heights.length === 0}
+              disabled={id === 'quality' && heights.length === 0}
               onKeyDown={(event: KeyboardEvent) => {
                 if (event.key === ' ') event.stopPropagation()
-                if (resolution && event.key === 'ArrowDown') {
+                if (event.key === 'ArrowDown') {
                   event.preventDefault()
-                  setRepeatMenuOpen(false)
-                  setMenu('bar-quality')
+                  show()
                 }
               }}
-              onClick={() => {
-                setRepeatMenuOpen(false)
-                setMenu(open ? undefined : resolution ? 'bar-quality' : 'bar-speed')
-              }}
+              onClick={open ? closeMenu : show}
             >
-              {resolution
+              {id === 'quality'
                 ? (
                   <span className='resolution' data-quality-badge={qualityBadge} aria-hidden='true'>
                     {quality === 'auto' && qualityBadge ? <span>Auto</span> : undefined}
                     {qualityBadge === 'HD' ? `${badgeHeight}p` : qualityBadge ?? (quality === 'auto' ? 'Auto' : '...')}
                   </span>
                 )
-                : detail}
+                : id === 'speed' ? detail : <Icon size={22} strokeWidth={2} aria-hidden='true' />}
             </button>
             {open ? renderSettingsPopup(popupAlign) : undefined}
           </div>
@@ -3391,7 +3374,7 @@ export const PlayerControls = (
               aria-expanded={menuOpen && !directMenu}
               onClick={() => {
                 setRepeatMenuOpen(false)
-                setMenu(directMenu || !menuOpen ? 'root' : undefined)
+                setPopup(directMenu || !menuOpen ? { panel: 'root' } : undefined)
               }}
             >
               <Settings size={24} strokeWidth={1.8} />
@@ -3490,8 +3473,9 @@ export const PlayerControls = (
   const restoreGearFocus = () => {
     // The modal still owns focus until the close has committed. Its launch
     // button lived inside the dismissed menu, so return to the new gear.
+    const trigger = activeMenuTrigger.current
     requestAnimationFrame(() => {
-      const target = menuTriggerRef.current ?? video
+      const target = trigger?.isConnected ? trigger : menuTriggerRef.current ?? video
       if (target.isConnected) target.focus({ preventScroll: true })
     })
   }

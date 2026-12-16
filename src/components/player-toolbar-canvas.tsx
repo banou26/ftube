@@ -14,7 +14,7 @@ import {
   toggleBarControlVisibility,
 } from '../player/control-layout'
 import { CONTROL_ICONS } from './player-control-icons'
-import { toolbarGap } from './player-toolbar-drop'
+import { toolbarDropAt, type ToolbarDrop } from './player-toolbar-drop'
 
 const ids = Object.keys(PLAYER_BAR_CONTROL_META) as PlayerBarControlId[]
 const sides = ['left', 'center', 'right'] as const
@@ -52,6 +52,10 @@ const style = css`
     padding: 0.6rem;
     border: 1px dashed transparent;
     border-radius: 1.2rem;
+  }
+
+  @container (min-width: 78rem) {
+    .palette { grid-template-columns: repeat(9, minmax(0, 1fr)); }
   }
 
   .palette[data-remove] {
@@ -283,6 +287,16 @@ const style = css`
     clip-path: inset(50%);
   }
 
+  @media (min-width: 1000px) {
+    .palette { padding: 0.4rem; row-gap: 0.4rem; }
+    .tile { gap: 0.5rem; padding-block: 0.6rem 0.3rem; }
+  }
+
+  @media (min-width: 1000px) and (max-height: 800px) {
+    .tile { gap: 0.4rem; padding-block: 0.5rem 0.2rem; font-size: 1.25rem; line-height: 1.5rem; }
+    .symbol { width: 3.8rem; height: 3.8rem; }
+  }
+
   @container (min-width: 72rem) and (max-width: 86rem) {
     .item { min-width: 3.4rem; padding-inline: 0.5rem; }
     .zone { gap: 0.1rem; }
@@ -320,7 +334,7 @@ const style = css`
 `
 
 type Control = { id: PlayerBarControlId, bar: boolean }
-type Drop = { side: PlayerBarSide, index: number, edge: 'before' | 'after' } | 'remove' | undefined
+type Drop = ToolbarDrop | 'remove' | undefined
 type Drag = Control & { x: number, y: number, drop: Drop }
 type Press = Control & { pointer: number, x: number, y: number, moved: boolean, scroller?: HTMLElement }
 
@@ -337,11 +351,7 @@ const dropAt = (root: HTMLElement, x: number, y: number, bar: boolean): Drop => 
   const hit = document.elementFromPoint(x, y)
   if (!hit || !root.contains(hit)) return
   if (bar && hit.closest('[data-control-palette]')) return 'remove'
-  const zone = hit.closest<HTMLElement>('[data-toolbar-zone]')
-  if (!zone) return
-  const side = zone.dataset.toolbarZone as PlayerBarSide
-  const boxes = Array.from(zone.querySelectorAll('[data-placed-control]'), item => item.getBoundingClientRect())
-  return { side, ...toolbarGap(boxes, x, y) }
+  return toolbarDropAt(hit, x, y)
 }
 
 const BarSymbol = ({ id }: { id: PlayerBarControlId }) => {
@@ -354,7 +364,8 @@ const BarSymbol = ({ id }: { id: PlayerBarControlId }) => {
 }
 
 /** Edits the supplied draft only. A cancelled drag never calls onChange. */
-export const PlayerToolbarCanvas = ({ layout, onChange }: {
+export const PlayerToolbarCanvas = ({ layout, onChange, menuDrop }: {
+  menuDrop?: ToolbarDrop
   layout: PlayerBarLayout
   onChange: (next: PlayerBarLayout) => void
 }) => {
@@ -612,7 +623,7 @@ export const PlayerToolbarCanvas = ({ layout, onChange }: {
         <div className='zones' style={{ '--center-width': `${centerWidth}rem` }}>
           {sides.map(side => {
             const controls = visible(layout, side)
-            const drop = drag?.drop
+            const drop = drag?.drop ?? menuDrop
             const marker = drop && drop !== 'remove' && drop.side === side ? drop : undefined
             return (
               <div

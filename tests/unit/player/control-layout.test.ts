@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import {
+  barControlForSetting,
   cloneDefaultPlayerBarLayout,
   coercePlayerBarLayout,
   coercePlayerMenuHidden,
@@ -95,6 +96,24 @@ describe('player control layout', () => {
       expect(isBarControlVisible(added, id)).toBe(true)
       expect(toggleBarControlVisibility(toggleBarControlVisibility(added, id), id)).toEqual(added)
     }
+  })
+
+  it('every gear setting has a unique toolbar control that round trips in any group', () => {
+    const controls = PLAYER_SETTINGS_MENU_ITEMS.map(({ id }) => barControlForSetting(id))
+    expect(new Set(controls).size).toBe(controls.length)
+    for (const side of ['left', 'center', 'right'] as const) {
+      let layout = cloneDefaultPlayerBarLayout()
+      for (const id of controls) {
+        expect(PLAYER_BAR_CONTROL_META[id]).toBeDefined()
+        layout = moveVisibleBarControlToSide(layout, id, side)
+      }
+      const saved = coercePlayerBarLayout(JSON.parse(JSON.stringify(layout)))
+      for (const id of controls) {
+        expect(playerBarSideOf(saved, id)).toBe(side)
+        expect(isBarControlVisible(saved, id)).toBe(true)
+      }
+    }
+    expect(controls.filter(id => isBarControlVisible(DEFAULT_PLAYER_BAR_LAYOUT, id))).toEqual(['pip', 'repeat', 'quality'])
   })
 
   it('round trips centered controls, deduplicates and restores their saved positions', () => {

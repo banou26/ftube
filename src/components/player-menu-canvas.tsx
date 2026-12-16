@@ -1,19 +1,23 @@
 import type { TargetedEvent } from 'preact'
 import type { PlayerSettingsMenuItemId as Item } from '../player/control-layout'
 import type { PlayerCustomization } from '../player/control-profiles'
+import type { ToolbarDrop } from './player-toolbar-drop'
 import type { MenuDestination, MenuLayout, MenuPageId, MenuRow, MenuRowId } from '../player/menu-layout'
 
 import { css } from '@emotion/react'
 import { ArrowDown, ArrowLeft, ArrowUp, ChevronRight, EyeOff, GripVertical, Pencil, Plus, RotateCcw, Settings, SlidersHorizontal, Trash2, X } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 
-import { cloneDefaultPlayerMenuHidden, DEFAULT_PLAYER_MENU_ORDER, isPlayerMenuHiddenDefault } from '../player/control-layout'
+import {
+  barControlForSetting, cloneDefaultPlayerMenuHidden, DEFAULT_PLAYER_MENU_ORDER, isBarControlVisible, isPlayerMenuHiddenDefault,
+  moveVisibleBarControlToSide, toggleBarControlVisibility,
+} from '../player/control-layout'
 import {
   cleanPageName, isMenuPageId, MENU_PAGE_NAME_LIMIT, menuItemOrder, menuPages, menuRowId,
   moveMenuRow, pageNameError, playerMenuLayout, removeMenuPage, visiblePlayerMenu,
 } from '../player/menu-layout'
 import { MENU_ICONS, MENU_LABELS } from './player-control-icons'
-import { useMenuDrag } from './player-menu-drag'
+import { useMenuDrag, type MenuDrop } from './player-menu-drag'
 
 const style = css`
   position: relative;
@@ -96,6 +100,7 @@ const style = css`
   .row[data-edge='inside'], [data-drop] { background: #1b3e60; outline: 2px solid #70bbff; outline-offset: -2px; }
   .empty { font-size: 1.25rem; color: #ccc; padding: 1.2rem; text-align: center; }
   .arrange { padding: 0.5rem 0.3rem; flex-wrap: wrap; border-top: 1px solid #404040; }
+  .arrange .pin { color: #9ed1ff; flex-basis: 100%; }
   .arrange select { flex: 1 1 9rem; border: 1px solid #555; background: #282828; border-radius: 0.6rem; height: 3.4rem; padding: 0 0.6rem; }
   .arrange .danger, .page-title .danger { color: #ffa69e; }
   .hidden-items {
@@ -154,9 +159,11 @@ const pickers = new Set<Item>(['quality', 'playbackSpeed', 'subtitles', 'sleepTi
 
 /** Save the ordered membership and the equivalent flat order for older app versions. */
 export type MenuPatch = Pick<PlayerCustomization, 'playerMenuLayout' | 'playerMenuHidden' | 'playerMenuOrder'>
+  | Pick<PlayerCustomization, 'playerBarLayout'>
 
 /** The open gear in Customize player edits the same draft as the control bar. */
-export const PlayerMenuCanvas = ({ draft, details, onChange, onNaming }: {
+export const PlayerMenuCanvas = ({ draft, details, onChange, onNaming, onBarDrag }: {
+  onBarDrag: (drop?: ToolbarDrop) => void
   draft: PlayerCustomization
   details: MenuDetails
   onChange: (patch: MenuPatch) => void
@@ -209,7 +216,21 @@ export const PlayerMenuCanvas = ({ draft, details, onChange, onNaming }: {
     setSelected(undefined)
     onChange({ playerMenuLayout: next, playerMenuOrder: menuItemOrder(next), playerMenuHidden })
   }
-  const place = (id: MenuRowId, { destination: to, before }: { destination: MenuDestination | 'hidden', before?: MenuRowId }) => {
+  const pinned = (id: Item) => isBarControlVisible(draft.playerBarLayout, barControlForSetting(id))
+  const changeBar = (id: Item, drop?: ToolbarDrop) => {
+    const control = barControlForSetting(id)
+    const playerBarLayout = drop
+      ? moveVisibleBarControlToSide(draft.playerBarLayout, control, drop.side, drop.index)
+      : toggleBarControlVisibility(draft.playerBarLayout, control)
+    onChange({ playerBarLayout })
+    announce(`${label(id)} ${isBarControlVisible(playerBarLayout, control) ? 'on the bar' : 'removed from the bar'}.`)
+  }
+  const place = (id: MenuRowId, drop: MenuDrop) => {
+    if (drop.destination === 'bar') {
+      if (!isMenuPageId(id)) changeBar(id, drop.bar)
+      return
+    }
+    const { destination: to, before } = drop
     if (to === 'hidden') {
       if (isMenuPageId(id) || hidden.includes(id)) return
       pendingFocus.current = id
@@ -226,7 +247,7 @@ export const PlayerMenuCanvas = ({ draft, details, onChange, onNaming }: {
     announce(`${label(id)} moved to ${to === 'root' ? 'Main menu' : label(to)}, position ${index + 1}.`)
   }
 
-  const { drag, button, handlers } = useMenuDrag(ref, place)
+  const { drag, button, handlers } = useMenuDrag(ref, place, onBarDrag)
   const beginName = (id: MenuPageId | 'create') => {
     setName(id === 'create' ? '' : label(id))
     setSelected(undefined)
@@ -377,6 +398,11 @@ export const PlayerMenuCanvas = ({ draft, details, onChange, onNaming }: {
                 </>
               )}
               <button type='button' aria-label='Close menu actions' onClick={() => setSelected(undefined)}><X size={17} aria-hidden='true' /></button>
+              {!isMenuPageId(active) && (
+                <button className='pin' type='button' onClick={() => changeBar(active)}>
+                  {pinned(active) ? 'Remove from player bar' : 'Add to player bar'}
+                </button>
+              )}
             </div>
           )}
         </div>

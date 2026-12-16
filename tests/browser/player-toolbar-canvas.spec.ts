@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 
+import { PLAYER_BAR_CONTROL_META } from '../../src/player/control-layout'
 import { expect, test } from './test'
 
 test.use({ viewport: { width: 1280, height: 900 } })
@@ -31,7 +32,7 @@ test('all palette controls clear the preview in a 720p desktop window', async ({
   await page.setViewportSize({ width: 1280, height: 720 })
   const dialog = await openCanvas(page)
   const controls = dialog.locator('[data-palette-control]')
-  await expect(controls).toHaveCount(22)
+  await expect(controls).toHaveCount(Object.keys(PLAYER_BAR_CONTROL_META).length)
   await page.evaluate(() => document.fonts.ready)
   const preview = await dialog.locator('.player').boundingBox()
   const covered = await controls.evaluateAll((buttons, top) => buttons
@@ -44,7 +45,7 @@ test('all palette controls clear the preview in a 720p desktop window', async ({
 test('moves, inserts, reorders and removes controls by dragging, then saves the resulting bar', async ({ page }) => {
   const dialog = await openCanvas(page)
   const palette = dialog.getByRole('group', { name: 'Player control palette' })
-  await expect(palette.getByRole('button')).toHaveCount(22)
+  await expect(palette.getByRole('button')).toHaveCount(Object.keys(PLAYER_BAR_CONTROL_META).length)
   await expect(tile(dialog, 'quality')).toHaveCount(1)
   await expect(tile(dialog, 'quality')).toHaveAttribute('data-placed', 'right')
   await expect(tile(dialog, 'play')).toHaveAttribute('data-placed', 'left')
@@ -205,4 +206,35 @@ test.describe('phone toolbar', () => {
       return rect.left >= 0 && rect.right <= window.innerWidth && rect.width >= 30
     }))).toBe(true)
   })
+})
+
+test('dragging a gear item copies it to the bar and preserves its menu position and visibility', async ({ page }) => {
+  const dialog = await openCanvas(page)
+  const menu = dialog.getByRole('region', { name: 'Settings menu editor' })
+  await action(menu, 'Open More options').click()
+  const interpolate = action(menu, 'Arrange Interpolate to 60 fps')
+  const before = await menu.locator('[data-menu-row]').allTextContents()
+  await dragOver(page, interpolate, zone(dialog, 'center'))
+  await expect(zone(dialog, 'center')).toHaveAttribute('data-drop', '0')
+  await page.mouse.up()
+  await expect(placed(dialog, 'frameGeneration')).toBeVisible()
+  expect(await order(dialog, 'center')).toEqual(['frameGeneration'])
+  await dragOver(page, interpolate, placed(dialog, 'play'), .2)
+  await page.mouse.up()
+  expect((await order(dialog, 'left'))[0]).toBe('frameGeneration')
+  await expect(placed(dialog, 'frameGeneration')).toHaveCount(1)
+  await interpolate.click()
+  await action(menu, 'Remove from player bar').click()
+  await expect(placed(dialog, 'frameGeneration')).toHaveCount(0)
+  await action(menu, 'Add to player bar').click()
+  expect(await menu.locator('[data-menu-row]').allTextContents()).toEqual(before)
+  const hidden = menu.locator('[data-menu-hidden-item="annotations"]')
+  await dragOver(page, hidden, zone(dialog, 'center'))
+  await page.mouse.up()
+  expect(await order(dialog, 'center')).toEqual(['annotations'])
+  await expect(hidden).toBeVisible()
+  await action(dialog, 'Save').click()
+  await page.reload()
+  await expect(page.locator('[data-preview-control="frameGeneration"]')).toHaveCount(1)
+  await expect(page.locator('[data-preview-control="annotations"]')).toHaveCount(1)
 })

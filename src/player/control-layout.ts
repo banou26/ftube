@@ -1,17 +1,38 @@
+import { FRAME_GEN_TARGET_FPS } from './frame-gen'
+
+/** Ordered list of all customizable entries shown in the player settings popup menu. */
+export const PLAYER_SETTINGS_MENU_ITEMS = [
+  { id: 'stableVolume', label: 'Stable Volume' },
+  { id: 'ambientMode', label: 'Ambient mode' },
+  { id: 'frameGeneration', label: `Interpolate to ${FRAME_GEN_TARGET_FPS} fps` },
+  { id: 'annotations', label: 'Annotations' },
+  { id: 'stickyOnScroll', label: 'Sticky on scroll' },
+  { id: 'timedComments', label: 'Timed comments' },
+  { id: 'pip', label: 'Picture in picture' },
+  { id: 'repeat', label: 'Repeat' },
+  { id: 'subtitles', label: 'Subtitles' },
+  { id: 'audioTrack', label: 'Audio track' },
+  { id: 'audioChannel', label: 'Audio Channel' },
+  { id: 'sleepTimer', label: 'Sleep timer' },
+  { id: 'playbackSpeed', label: 'Playback speed' },
+  { id: 'quality', label: 'Quality' },
+] as const
+
+export type PlayerSettingsMenuItemId = typeof PLAYER_SETTINGS_MENU_ITEMS[number]['id']
+
 /** Identifier of a customizable control item in the main player bar. */
 export type PlayerBarControlId =
+  | Exclude<PlayerSettingsMenuItemId, 'playbackSpeed'>
+  | 'profile'
   | 'play'
   | 'next'
   | 'volume'
   | 'time'
   | 'chapter'
   | 'autoplay'
-  | 'repeat'
   | 'captions'
-  | 'quality'
   | 'settings'
   | 'miniplayer'
-  | 'pip'
   | 'theater'
   | 'fullscreen'
   | 'back10'
@@ -34,22 +55,15 @@ export type PlayerBarLayout = {
   hidden: PlayerBarControlId[]
 }
 
-/** Identifier of a toggleable entry inside the player's settings popup menu. */
-export type PlayerSettingsMenuItemId =
-  | 'stableVolume'
-  | 'ambientMode'
-  | 'frameGeneration'
-  | 'annotations'
-  | 'stickyOnScroll'
-  | 'timedComments'
-  | 'pip'
-  | 'repeat'
-  | 'subtitles'
-  | 'audioTrack'
-  | 'audioChannel'
-  | 'sleepTimer'
-  | 'playbackSpeed'
-  | 'quality'
+/** Retain the original speed identifier in saved layouts. All other menu entries use their own keys. */
+export const barControlForSetting = (id: PlayerSettingsMenuItemId): PlayerBarControlId =>
+  id === 'playbackSpeed' ? 'speed' : id
+
+const optionalSetting = (id: PlayerSettingsMenuItemId) => ({
+  label: PLAYER_SETTINGS_MENU_ITEMS.find(item => item.id === id)!.label,
+  defaultSide: 'right' as const,
+  optional: true,
+})
 
 /** Optional controls can be absent from saved layouts. Their default side is used when adding without a drop target. */
 export const PLAYER_BAR_CONTROL_META: Record<PlayerBarControlId, { label: string, defaultSide: PlayerBarSide, optional?: boolean }> = {
@@ -60,8 +74,8 @@ export const PLAYER_BAR_CONTROL_META: Record<PlayerBarControlId, { label: string
   chapter: { label: 'Chapter', defaultSide: 'left' },
   autoplay: { label: 'Autoplay', defaultSide: 'right' },
   repeat: { label: 'Repeat', defaultSide: 'right' },
-  captions: { label: 'Subtitles / Captions', defaultSide: 'right' },
-  quality: { label: 'Quality', defaultSide: 'right', optional: true },
+  captions: { label: 'Toggle captions', defaultSide: 'right' },
+  quality: optionalSetting('quality'),
   settings: { label: 'Settings', defaultSide: 'right' },
   miniplayer: { label: 'Miniplayer', defaultSide: 'right' },
   pip: { label: 'Picture in picture', defaultSide: 'right' },
@@ -71,29 +85,22 @@ export const PLAYER_BAR_CONTROL_META: Record<PlayerBarControlId, { label: string
   forward10: { label: 'Forward 10 seconds', defaultSide: 'left', optional: true },
   back15: { label: 'Back 15 seconds', defaultSide: 'left', optional: true },
   forward15: { label: 'Forward 15 seconds', defaultSide: 'left', optional: true },
-  speed: { label: 'Playback speed', defaultSide: 'right', optional: true },
+  speed: optionalSetting('playbackSpeed'),
+  frameGeneration: optionalSetting('frameGeneration'),
+  ambientMode: optionalSetting('ambientMode'),
+  stableVolume: optionalSetting('stableVolume'),
+  stickyOnScroll: optionalSetting('stickyOnScroll'),
+  annotations: optionalSetting('annotations'),
+  timedComments: optionalSetting('timedComments'),
+  sleepTimer: optionalSetting('sleepTimer'),
+  audioTrack: optionalSetting('audioTrack'),
+  audioChannel: optionalSetting('audioChannel'),
+  subtitles: optionalSetting('subtitles'),
+  profile: { label: 'Player profile', defaultSide: 'right', optional: true },
   spacer: { label: 'Spacer', defaultSide: 'left', optional: true },
   divider: { label: 'Divider', defaultSide: 'right', optional: true },
   title: { label: 'Video title', defaultSide: 'left', optional: true },
 }
-
-/** Ordered list of all customizable entries shown in the player settings popup menu. */
-export const PLAYER_SETTINGS_MENU_ITEMS: readonly { id: PlayerSettingsMenuItemId, label: string }[] = [
-  { id: 'stableVolume', label: 'Stable Volume' },
-  { id: 'ambientMode', label: 'Ambient mode' },
-  { id: 'frameGeneration', label: 'Interpolate to 60 fps' },
-  { id: 'annotations', label: 'Annotations' },
-  { id: 'stickyOnScroll', label: 'Sticky on scroll' },
-  { id: 'timedComments', label: 'Timed comments' },
-  { id: 'pip', label: 'Picture in picture' },
-  { id: 'repeat', label: 'Repeat' },
-  { id: 'subtitles', label: 'Subtitles' },
-  { id: 'audioTrack', label: 'Audio track' },
-  { id: 'audioChannel', label: 'Audio Channel' },
-  { id: 'sleepTimer', label: 'Sleep timer' },
-  { id: 'playbackSpeed', label: 'Playback speed' },
-  { id: 'quality', label: 'Quality' },
-]
 
 const ALL_CONTROL_IDS = Object.keys(PLAYER_BAR_CONTROL_META) as PlayerBarControlId[]
 const CONTROL_ID_SET = new Set<string>(ALL_CONTROL_IDS)

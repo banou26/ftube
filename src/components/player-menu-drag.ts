@@ -4,10 +4,17 @@ import type { MenuDestination, MenuRowId } from '../player/menu-layout'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { isMenuPageId } from '../player/menu-layout'
+import { toolbarDropAt, type ToolbarDrop } from './player-toolbar-drop'
 
-type Drop = {
+export type MenuDrop = {
   destination: MenuDestination | 'hidden'
   before?: MenuRowId
+} | {
+  destination: 'bar'
+  bar: ToolbarDrop
+}
+
+type Drop = MenuDrop & {
   target?: MenuRowId
   edge?: 'before' | 'after' | 'inside'
 }
@@ -16,7 +23,12 @@ type Press = Position & { pointer: number, moved: boolean }
 
 const dropAt = (root: HTMLElement, { id, x, y }: Position): Drop | undefined => {
   const hit = root.ownerDocument.elementFromPoint(x, y)
-  if (!hit || !root.contains(hit)) return
+  if (!hit) return
+  if (!root.contains(hit)) {
+    if (isMenuPageId(id) || !root.parentElement?.contains(hit)) return
+    const bar = toolbarDropAt(hit, x, y)
+    return bar ? { destination: 'bar', bar } : undefined
+  }
   if (!isMenuPageId(id)) {
     if (hit.closest('[data-menu-hidden]')) return { destination: 'hidden' }
     if (hit.closest('[data-menu-back]')) return { destination: 'root' }
@@ -44,7 +56,11 @@ const dropAt = (root: HTMLElement, { id, x, y }: Position): Drop | undefined => 
 }
 
 /** Pointer capture keeps drags within the open editor. Leaving it or pressing Escape cancels the placement. */
-export const useMenuDrag = (root: RefObject<HTMLElement | null>, place: (id: MenuRowId, drop: Drop) => void) => {
+export const useMenuDrag = (
+  root: RefObject<HTMLElement | null>,
+  place: (id: MenuRowId, drop: MenuDrop) => void,
+  onBarDrag: (drop?: ToolbarDrop) => void,
+) => {
   const press = useRef<Press | null>(null)
   const suppress = useRef(false)
   const frame = useRef(0)
@@ -52,6 +68,7 @@ export const useMenuDrag = (root: RefObject<HTMLElement | null>, place: (id: Men
   const cancel = () => {
     cancelAnimationFrame(frame.current)
     press.current = null
+    onBarDrag(undefined)
     setDrag(undefined)
   }
   useLayoutEffect(() => {
@@ -96,8 +113,9 @@ export const useMenuDrag = (root: RefObject<HTMLElement | null>, place: (id: Men
     const tick = () => {
       if (press.current !== start) return
       const drop = dropAt(panel, point)
+      onBarDrag(drop?.destination === 'bar' ? drop.bar : undefined)
       const rect = panel.getBoundingClientRect()
-      setDrag({ id: start.id, x: Math.max(20, Math.min(rect.width - 20, x - rect.left)), y: y - rect.top, drop })
+      setDrag({ id: start.id, x: x - rect.left, y: y - rect.top, drop })
       if (!list || !drop || drop.destination !== list.dataset.menuList) return
       const bounds = list.getBoundingClientRect()
       const delta = y - bounds.top < 26 ? -6 : bounds.bottom - y < 26 ? 6 : 0

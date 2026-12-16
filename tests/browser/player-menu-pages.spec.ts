@@ -136,11 +136,12 @@ test('page names, cancelled edits, resets and deletion are isolated to the edite
   await expect(page.getByRole('combobox', { name: 'Active player profile' })).toHaveCount(0)
 })
 
-test('cancelling a settings drag outside the menu or with Escape never drops the item', async ({ page }) => {
+test('dropping outside both destinations or pressing Escape keeps the gear and bar unchanged', async ({ page }) => {
   await page.goto(settingsPath)
   const dialog = await openEditor(page)
   const initial = await order(dialog)
-  await drag(page, button(dialog, 'Arrange Quality'), dialog.locator('[data-toolbar-zone="center"]'))
+  await drag(page, button(dialog, 'Arrange Quality'), dialog.locator('[data-control-palette]'))
+  await expect(button(dialog, 'Save')).toBeDisabled()
   expect(await order(dialog)).toEqual(initial)
   await button(dialog, 'Arrange Quality').hover()
   await page.mouse.down()

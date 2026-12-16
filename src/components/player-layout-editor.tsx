@@ -1,4 +1,5 @@
 import type { TargetedEvent } from 'preact'
+import type { ToolbarDrop } from './player-toolbar-drop'
 import type { PlayerBarLayout } from '../player/control-layout'
 import type { PlayerProfileDraft } from '../player/control-profiles'
 
@@ -209,6 +210,7 @@ export const PlayerLayoutEditor = ({ settings, menuDetails, newProfile, onSave, 
   const backRef = useRef<HTMLButtonElement>(null)
   const [initial, setInitial] = useState(() => playerProfileDraft(settings))
   const [draft, setDraft] = useState(initial)
+  const [menuDrop, setMenuDrop] = useState<ToolbarDrop>()
   const [action, setAction] = useState<ProfileAction | undefined>(newProfile ? 'new' : undefined)
   const [name, setName] = useState('')
   const [error, setError] = useState('')
@@ -283,7 +285,7 @@ export const PlayerLayoutEditor = ({ settings, menuDetails, newProfile, onSave, 
         </button>
       </div>
       <div className='editor-body'>
-        <p className='gesture-hint' id='layout-editor-hint'>Drag controls onto the bar or settings into a menu page. Select an item for more options.</p>
+        <p className='gesture-hint' id='layout-editor-hint'>Drag a control or menu item onto the bar, or select it to choose a position.</p>
         {stale ? (
           <div className='profile-row' role='alert'>
             <p>Player preferences changed elsewhere. Reload to edit the latest version.</p>
@@ -355,12 +357,14 @@ export const PlayerLayoutEditor = ({ settings, menuDetails, newProfile, onSave, 
         <div key={activeId} className='workbench' inert={stale || !!action}>
           <PlayerToolbarCanvas
             layout={draft.playerBarLayout}
+            menuDrop={menuDrop}
             onChange={(playerBarLayout: PlayerBarLayout) => setDraft(previous => ({ ...previous, playerBarLayout }))}
           />
           <PlayerMenuCanvas
             draft={draft}
             details={menuDetails}
             onNaming={setNamingPage}
+            onBarDrag={setMenuDrop}
             onChange={(patch: MenuPatch) => setDraft(previous => ({ ...previous, ...patch }))}
           />
         </div>
