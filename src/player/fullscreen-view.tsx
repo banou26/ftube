@@ -1,11 +1,11 @@
 import { css } from '@emotion/react'
-import { Check, ChevronDown, ChevronUp, Forward, ListPlus, MessageSquareText, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, MessagesSquare, X } from 'lucide-react'
 import { createPortal } from 'preact/compat'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
 import type { Frame, FrameDetails } from './player-frame'
 
-import { Comments as ChatIcon, Playlists } from '../components/symbols'
+import { Check, Comments as CommentsIcon, Playlists, Save, Share } from '../components/symbols'
 import Comments from '../components/comments'
 import { DescriptionBox } from '../components/description-box'
 import { formatDuration, formatMeta } from '../components/format'
@@ -281,7 +281,7 @@ const ActionPill = (
           aria-expanded={aside === 'suggestions'}
           onClick={() => setAside(aside === 'suggestions' ? undefined : 'suggestions')}
         >
-          {details.conversation ? <ChatIcon size={20} filled={aside === 'suggestions'} /> : <Playlists size={20} />}
+          {details.conversation ? <MessagesSquare size={20} aria-hidden='true' /> : <Playlists size={20} />}
         </button>
       )}
       {details.commentsHidden
@@ -295,7 +295,7 @@ const ActionPill = (
             aria-pressed={aside === 'comments'}
             onClick={() => setAside(aside === 'comments' ? undefined : 'comments')}
           >
-            <MessageSquareText size={20} strokeWidth={1.5} />
+            <CommentsIcon size={20} filled={aside === 'comments'} />
           </button>
         )}
       <button
@@ -306,14 +306,14 @@ const ActionPill = (
         title={quickShare.title}
         onClick={(event: MouseEvent) => quickShare.onShareClick(event, onShare)}
       >
-        {quickShare.copied ? <Check size={20} strokeWidth={1.5} /> : <Forward size={20} strokeWidth={1.5} />}
+        {quickShare.copied ? <Check size={20} /> : <Share size={20} />}
       </button>
       {/* youtube.com keeps Save in a More actions menu beside Report, which FTube does not have */}
       <SaveMenu
         videoId={details.videoId}
         trigger={
           <button type='button' className='fs-action' aria-label='Save' title='Save'>
-            <ListPlus size={20} strokeWidth={1.5} />
+            <Save size={20} />
           </button>
         }
       />

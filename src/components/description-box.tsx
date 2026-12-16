@@ -5,7 +5,7 @@ import type { PlayerChapter } from '../player/chapters'
 import type { RichTextRun } from './rich-text'
 
 import { css } from '@emotion/react'
-import { ArrowUpRight, Calendar, Music2, Sparkles, SquarePlay, SquareUser, ThumbsUp } from 'lucide-react'
+import { ArrowUpRight, Music2, Sparkles, SquarePlay, SquareUser } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
@@ -17,6 +17,7 @@ import { descriptionHoverDetails, descriptionMeta, videoDetailsOf } from './form
 import { PAGE_BACKDROP_CARD_BG } from './page-backdrop'
 import { Rail } from './rail'
 import { hashtagHrefFor, RichText } from './rich-text'
+import { Calendar, Like } from './symbols'
 import { Thumbnail } from './thumbnail'
 import { watchHrefFor } from './video-card'
 
@@ -525,7 +526,7 @@ const placeMore = (snippet: HTMLElement, limit: number) => {
 const DETAIL_ICON = {
   date: Calendar,
   views: SquarePlay,
-  likes: ThumbsUp,
+  likes: Like,
   hype: Sparkles,
 } as const
 
@@ -832,7 +833,7 @@ export const DescriptionBox = (
                 return (
                   <div key={detail.key} className='detail-row'>
                     <dt className='detail-label'>
-                      <Icon size={20} strokeWidth={1.5} aria-hidden='true' />
+                      <Icon size={20} aria-hidden='true' />
                       <span>{detail.label}</span>
                     </dt>
                     <dd className='detail-value'>{detail.value}</dd>

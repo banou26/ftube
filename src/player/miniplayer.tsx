@@ -2,11 +2,12 @@ import type { TargetedKeyboardEvent, TargetedMouseEvent, TargetedPointerEvent } 
 import type { PlayerState } from './use-player-state'
 
 import { css } from '@emotion/react'
-import { Captions, CaptionsOff, Check, ChevronDown, ChevronUp, Pause, PictureInPicture2, Play, Share2, X } from 'lucide-react'
+import { Captions, CaptionsOff, ChevronDown, ChevronUp, Pause, PictureInPicture2, Play, X } from 'lucide-react'
 import { createPortal } from 'preact/compat'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 
 import { RateGlyph, useRateVideo } from '../components/rate-video'
+import { Check, Share } from '../components/symbols'
 import { useQuickShare } from '../components/use-quick-share'
 import { captionControlCopy } from '../frame/captions'
 import { FTUBE_SHARE_ORIGIN } from '../origins'
@@ -531,7 +532,7 @@ const ShortActions = ({ inDocumentPip, revealed }: { inDocumentPip: boolean, rev
           if (!unseen(event)) quickShare.onShareClick(event, () => share(event))
         }}
       >
-        {quickShare.copied ? <Check size={20} strokeWidth={2} /> : <Share2 size={20} strokeWidth={2} />}
+        {quickShare.copied ? <Check size={20} /> : <Share size={20} />}
       </button>
       {sheet
         ? createPortal(

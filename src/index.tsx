@@ -224,6 +224,9 @@ const globalStyles = css`
     color: var(--text-primary);
   }
 
+  /* Match the weight of the rounded glyphs without changing filled or emphasis marks. */
+  :where(svg.lucide[stroke-width^='1.']) { stroke-width: 2; }
+
   button,
   input {
     font: inherit;
