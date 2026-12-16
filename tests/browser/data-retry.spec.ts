@@ -178,15 +178,15 @@ test('a channel\'s later page that failed says so at the bottom of the list, und
 
 test('a channel\'s Posts that failed say so in one line rather than that there are none, and load on Try again', async ({ page, baseURL }) => {
   test.setTimeout(240_000)
-  // the channel's own read of the tab comes first and is kept, so the Posts list's read is the one that fails
-  let postsReads = 0
-  await failWhen(page, 'browse', body => isPostsTab(body) && ++postsReads > 1, serverError)
+  // The initial channel response now supplies the first page of posts. There is no second read to fail.
+  await failWhen(page, 'browse', isPostsTab, serverError)
   await page.goto(`${laneOrigin(baseURL)}/@mkbhd/posts`)
-  const alert = await failureShown(page, page.locator('main .videos'))
+  const alert = await failureShown(page)
   await expect(page.locator('main')).not.toContainText('This channel has no posts.')
 
   await restore(page, 'browse')
   await alert.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByRole('link', { name: 'Posts', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect(page.locator('main article.post').first()).toBeVisible({ timeout: 60_000 })
   await noFailure(page)
 })
