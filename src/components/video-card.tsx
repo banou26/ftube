@@ -868,6 +868,99 @@ const style = css`
   }
 `
 
+/** Grid and compact cards share the same playback, keyboard preview, links and thumbnail fallback. */
+export const useVideoCardThumbnail = (video: VideoCardData, {
+  context, inlinePreview, compact, carouselShort, showDuration = true,
+}: {
+  context?: WatchContext
+  inlinePreview?: boolean
+  compact?: boolean
+  carouselShort?: boolean
+  showDuration?: boolean
+}) => {
+  const watchHref = carouselShort ? shortsHrefFor(video.id) : watchHrefFor(video.id, context)
+  const articleRef = useRef<HTMLElement>(null)
+  const deArrow = useDeArrow(video.id, {
+    title: video.title,
+    thumbnail: video.thumbnail,
+    containerRef: articleRef,
+    allowThumbnail: video.isLive !== true && video.isUpcoming !== true,
+  })
+  const duration = showDuration ? formatDuration(video.durationSeconds) : undefined
+  const progress = resumePercent(video.progressPercent)
+  // Only Watch opts compact cards into playback. History, playlists and post attachments keep their animated thumbnails.
+  const playerParams = (!compact || inlinePreview) && !video.isUpcoming ? video.inlinePlayerParams ?? undefined : undefined
+  const canPreview = video.isUpcoming !== true && (Boolean(playerParams) || Boolean(inlinePreview) || Boolean(carouselShort))
+  const hover = useCardHover({
+    id: video.id,
+    thumbnail: video.thumbnail,
+    playerParams,
+    canPreview,
+    animatedThumbnail: video.animatedThumbnail,
+  })
+  const preview = usePreviewActivation({ canPreview, hovered: hover.hovered })
+  const state = carouselShort ? undefined : cardState(playerParams)
+  const thumbnail = (
+    <div className='thumb-wrap' {...preview.containerProps}>
+      <Link href={watchHref} state={state} className='thumb' tabIndex={-1} aria-hidden='true'>
+        {deArrow.thumbnail
+          ? (
+            <Thumbnail
+              src={deArrow.thumbnail}
+              srcSet={deArrow.isDeArrowThumbnail ? undefined : video.thumbnailSrcset}
+              fallbackSrc={deArrow.isDeArrowThumbnail ? video.thumbnail : undefined}
+              fallbackSrcSet={deArrow.isDeArrowThumbnail ? video.thumbnailSrcset : undefined}
+              sizes={compact ? '16.8rem' : '(max-width: 500px) 100vw, 38rem'}
+            />
+          )
+          : undefined}
+        {hover.moving ? <img className='moving' src={hover.moving} alt='' /> : undefined}
+        {video.thumbnailBadge ? <CornerBadge label={video.thumbnailBadge} /> : undefined}
+        {video.isLive
+          ? <span className='badge live'>LIVE</span>
+          : hover.moving
+          ? undefined
+          : duration
+          ? <span className='badge'>{video.isMusic ? <MusicNote /> : undefined}{duration}</span>
+          : carouselShort
+          ? <span className='badge'><ShortsMark /></span>
+          : undefined}
+        {progress !== undefined
+          ? (
+            <span className='progress'>
+              <span style={{ width: `${progress}%` }} />
+            </span>
+          )
+          : undefined}
+      </Link>
+      {canPreview
+        ? (
+          <PreviewTriggerButton
+            title={deArrow.title}
+            active={preview.keyboardActive}
+            onToggle={preview.toggleKeyboard}
+            buttonRef={preview.triggerRef}
+          />
+        )
+        : undefined}
+      {preview.active
+        ? (
+          <HoverPreview
+            videoId={video.id}
+            href={watchHref}
+            thumbnail={video.thumbnail}
+            playerParams={playerParams}
+            carryTime={!carouselShort}
+            immediate={preview.keyboardActive}
+            onFail={video.animatedThumbnail ? hover.handlePreviewFail : undefined}
+          />
+        )
+        : undefined}
+    </div>
+  )
+  return { articleRef, watchHref, state, deArrow, hover, thumbnail }
+}
+
 export const VideoCard = (
   {
     video,
@@ -897,22 +990,16 @@ export const VideoCard = (
 ) => {
   // youtube.com's search carousel keeps a Short's 16:9 card, marks it and opens it in the Shorts player
   const carouselShort = variant === 'carousel' && video.isShort === true
-  const watchHref = carouselShort ? shortsHrefFor(video.id) : watchHrefFor(video.id, context)
+  const { articleRef, watchHref, state, deArrow, hover, thumbnail } = useVideoCardThumbnail(video, {
+    context, inlinePreview, carouselShort, showDuration,
+  })
+  const titleId = useId()
   const channelHref = video.channel ? `/channel/${video.channel.id}` : undefined
   const byline = rowByline(video, variant === 'channel')
   const hasNames = byline === 'names'
   const hasChannel = byline === 'channel' && Boolean(video.channel && channelHref)
   const hasMeta = Boolean(video.viewCount || video.publishedText)
   const hasSubline = hasNames || hasChannel || hasMeta
-  const articleRef = useRef<HTMLElement>(null)
-  const titleId = useId()
-  const deArrow = useDeArrow(video.id, {
-    title: video.title,
-    thumbnail: video.thumbnail,
-    containerRef: articleRef,
-    allowThumbnail: video.isLive !== true && video.isUpcoming !== true,
-  })
-  const duration = showDuration ? formatDuration(video.durationSeconds) : undefined
   const inlineDescription = normalizeDescriptionText(video.descriptionSnippet) || normalizeDescriptionText(video.description)
   const lazyDescription = useVideoDescription(
     video.id,
@@ -920,17 +1007,6 @@ export const VideoCard = (
     Boolean(showDescription && descriptionLines > 0 && !inlineDescription),
   )
   const descriptionText = inlineDescription || lazyDescription
-  const progress = resumePercent(video.progressPercent)
-  const playerParams = video.isUpcoming !== true ? video.inlinePlayerParams ?? undefined : undefined
-  const canPreview = video.isUpcoming !== true && (Boolean(playerParams) || Boolean(inlinePreview) || carouselShort)
-  const hover = useCardHover({
-    id: video.id,
-    thumbnail: video.thumbnail,
-    playerParams,
-    canPreview,
-    animatedThumbnail: video.animatedThumbnail,
-  })
-  const preview = usePreviewActivation({ canPreview, hovered: hover.hovered })
   const classes = [
     variant,
     layout === 'list' ? 'list' : undefined,
@@ -939,7 +1015,6 @@ export const VideoCard = (
   ]
     .filter(Boolean)
     .join(' ')
-  const state = carouselShort ? undefined : cardState(playerParams)
   const avatar = variant === undefined || variant === 'carousel'
   return (
     <article
@@ -952,62 +1027,7 @@ export const VideoCard = (
       aria-labelledby={titleId}
       {...hover.handlers}
     >
-      <div className='thumb-wrap' {...preview.containerProps}>
-        <Link href={watchHref} state={state} className='thumb' tabIndex={-1} aria-hidden='true'>
-          {deArrow.thumbnail
-            ? (
-              <Thumbnail
-                src={deArrow.thumbnail}
-                srcSet={deArrow.isDeArrowThumbnail ? undefined : video.thumbnailSrcset}
-                fallbackSrc={deArrow.isDeArrowThumbnail ? video.thumbnail : undefined}
-                fallbackSrcSet={deArrow.isDeArrowThumbnail ? video.thumbnailSrcset : undefined}
-                sizes='(max-width: 500px) 100vw, 38rem'
-              />
-            )
-            : undefined}
-          {hover.moving ? <img className='moving' src={hover.moving} alt='' /> : undefined}
-          {video.thumbnailBadge ? <CornerBadge label={video.thumbnailBadge} /> : undefined}
-          {video.isLive
-            ? <span className='badge live'>LIVE</span>
-            : hover.moving
-            ? undefined
-            : duration
-            ? <span className='badge'>{video.isMusic ? <MusicNote /> : undefined}{duration}</span>
-            : carouselShort
-            ? <span className='badge'><ShortsMark /></span>
-            : undefined}
-          {progress !== undefined
-            ? (
-              <span className='progress'>
-                <span style={{ width: `${progress}%` }} />
-              </span>
-            )
-            : undefined}
-        </Link>
-        {canPreview
-          ? (
-            <PreviewTriggerButton
-              title={deArrow.title}
-              active={preview.keyboardActive}
-              onToggle={preview.toggleKeyboard}
-              buttonRef={preview.triggerRef}
-            />
-          )
-          : undefined}
-        {preview.active
-          ? (
-            <HoverPreview
-              videoId={video.id}
-              href={watchHref}
-              thumbnail={video.thumbnail}
-              playerParams={playerParams}
-              carryTime={!carouselShort}
-              immediate={preview.keyboardActive}
-              onFail={video.animatedThumbnail ? hover.handlePreviewFail : undefined}
-            />
-          )
-          : undefined}
-      </div>
+      {thumbnail}
       <div className='details'>
         {byline === 'names' && video.collaborators?.length && avatar
           ? (

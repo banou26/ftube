@@ -70,6 +70,7 @@ export const WATCH_META_QUERY = gql(`
         thumbnail
         thumbnailSrcset
         animatedThumbnail
+        inlinePlayerParams
         thumbnailBadge
         durationSeconds
         isMusic
@@ -78,6 +79,7 @@ export const WATCH_META_QUERY = gql(`
         publishedText
         metaDelimiter
         isLive
+        isUpcoming
         isMembersOnly
         isShort
         channel { id name isVerified isVerifiedArtist }

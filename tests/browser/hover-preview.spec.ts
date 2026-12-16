@@ -262,7 +262,7 @@ plain('a live row previews muted under a LIVE badge, and a click opens the strea
   await expect(page).toHaveURL(new RegExp(`${href!.replace('?', '\\?')}$`))
 })
 
-test('a related video plays its moving thumbnail on hover, in place of the duration', async ({ browser, baseURL }) => {
+test('a Watch recommendation falls back to its moving thumbnail only if preview playback fails', async ({ browser, baseURL }) => {
   test.setTimeout(480_000)
   /* Upstream sends these stills per visitor: on 2026-11-10 seven of nine fresh visitors got one on nearly every related
      row and two got none, the same as youtube.com itself would draw. So a fresh visitor is a fresh draw, up to three. */
@@ -272,13 +272,23 @@ test('a related video plays its moving thumbnail on hover, in place of the durat
     await answerLookups(context)
     const page = await context.newPage()
     await dismissFknNotice(page)
+    await installEngineHook(page, () => ({
+      call: ({ method, args, next }) => {
+        if (method !== 'openPlayback' || args[4] !== true) return next(...args)
+        document.documentElement.dataset.previewRefused = String(args[0])
+        throw new Error('Preview unavailable')
+      },
+    }))
     const dislikes = page.waitForResponse(response => response.url().startsWith('https://returnyoutubedislikeapi.com/'))
     await page.goto(`/watch?v=${COURSE}`)
     expect(await (await dislikes).json(), 'the dislike lookup reached the live service').toEqual({ likes: 0, dislikes: 0 })
-    const row = page.locator('aside.secondary article').nth(1)
+    const row = page.locator('aside.secondary article').filter({ has: page.locator('.preview-toggle') }).nth(1)
     await expect(row.locator('a.thumb img')).toBeVisible({ timeout: 120_000 })
     await expect(row.locator('img.moving')).toHaveCount(0)
     await row.locator('a.thumb').hover()
+    const id = new URL(await row.locator('a.thumb').getAttribute('href') ?? '', page.url()).searchParams.get('v')!
+    await expect(page.locator('html')).toHaveAttribute('data-preview-refused', id)
+    await expect(row.locator('[data-painted]')).toHaveCount(0)
     const moving = row.locator('img.moving')
     played = await moving.waitFor({ timeout: 3_000 }).then(() => true, () => false)
     if (played) {

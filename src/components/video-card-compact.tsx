@@ -1,22 +1,15 @@
-import type { TargetedPointerEvent } from 'preact'
-
 import type { VideoCardData, WatchContext } from './video-card'
 
 import { css } from '@emotion/react'
-import { useEffect, useId, useRef, useState } from 'preact/hooks'
+import { useId } from 'preact/hooks'
 import { Link } from 'wouter'
 
-import { useDeArrow } from '../player/dearrow'
-import { usePrefetchOnIntent } from '../player/prefetch'
-import { useSetting } from '../settings'
 import { BylineNames } from './byline'
-import { cardHoverStyle, useCardHoverTint } from './card-hover-tint'
 import { CreatorLink } from './creator-link'
-import { formatDuration, rowByline } from './format'
-import { CornerBadge, MembersOnly, MusicNote, RowMeta } from './row-marks'
-import { Thumbnail } from './thumbnail'
+import { rowByline } from './format'
+import { MembersOnly, RowMeta } from './row-marks'
 import { VerifiedBadge } from './verified-badge'
-import { resumePercent, VideoCardMenu, watchHrefFor } from './video-card'
+import { useVideoCardThumbnail, VideoCardMenu } from './video-card'
 
 const style = css`
   position: relative;
@@ -55,7 +48,7 @@ const style = css`
 
   /* --compact-thumb-width lets a wider column, the watch sidebar on a wide
      screen, grow the thumbnail */
-  .thumb {
+  .thumb-wrap {
     position: relative;
     flex: none;
     display: block;
@@ -64,6 +57,13 @@ const style = css`
     border-radius: 0.8rem;
     overflow: hidden;
     background: var(--bg-elevated);
+  }
+
+  .thumb {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 100%;
   }
 
   .thumb img {
@@ -199,79 +199,34 @@ const style = css`
   }
 `
 
-export const VideoCardCompact = ({ video, context, recommendable }: { video: VideoCardData, context?: WatchContext, recommendable?: boolean }) => {
-  const articleRef = useRef<HTMLElement>(null)
+export const VideoCardCompact = ({ video, context, recommendable, inlinePreview }: {
+  video: VideoCardData
+  context?: WatchContext
+  recommendable?: boolean
+  inlinePreview?: boolean
+}) => {
   const titleId = useId()
-  const watchHref = watchHrefFor(video.id, context)
-  const deArrow = useDeArrow(video.id, {
-    title: video.title,
-    thumbnail: video.thumbnail,
-    containerRef: articleRef,
-    allowThumbnail: video.isLive !== true && video.isUpcoming !== true,
+  const { articleRef, watchHref, state, deArrow, hover, thumbnail } = useVideoCardThumbnail(video, {
+    context, inlinePreview, compact: true,
   })
-  const duration = formatDuration(video.durationSeconds)
-  const progress = resumePercent(video.progressPercent)
-  const hoverPreview = useSetting('hoverPreview')
-  const prefetch = usePrefetchOnIntent(video.id)
-  const [hovered, setHovered] = useState(false)
-  const [tintRequested, setTintRequested] = useState(false)
-  useEffect(() => setTintRequested(false), [video.thumbnail])
-  const hoverTint = useCardHoverTint(video.thumbnail, hovered || tintRequested)
-  // youtube.com plays these few seconds over the still in the watch page's column, where it mounts no player
-  const moving = hovered && hoverPreview && video.animatedThumbnail ? video.animatedThumbnail : undefined
   return (
     <article
       ref={articleRef}
       css={style}
-      style={cardHoverStyle(hoverTint)}
+      style={hover.tintStyle}
       data-kb-card='true'
       data-kb-card-key={`video:${video.id}`}
       aria-labelledby={titleId}
-      onPointerEnter={(event: TargetedPointerEvent<HTMLElement>) => {
-        prefetch.onPointerEnter()
-        if (event.pointerType === 'mouse' || event.pointerType === 'pen') setTintRequested(true)
-        if (event.pointerType === 'mouse') setHovered(true)
-      }}
-      onPointerLeave={() => {
-        prefetch.onPointerLeave()
-        setHovered(false)
-      }}
-      onPointerDown={prefetch.onPointerDown}
-      onFocusCapture={() => setTintRequested(true)}
+      {...hover.handlers}
     >
-      <Link href={watchHref} className='thumb' tabIndex={-1} aria-hidden='true'>
-        {deArrow.thumbnail
-          ? (
-            <Thumbnail
-              src={deArrow.thumbnail}
-              srcSet={deArrow.isDeArrowThumbnail ? undefined : video.thumbnailSrcset}
-              fallbackSrc={deArrow.isDeArrowThumbnail ? video.thumbnail : undefined}
-              fallbackSrcSet={deArrow.isDeArrowThumbnail ? video.thumbnailSrcset : undefined}
-              sizes='16.8rem'
-            />
-          )
-          : undefined}
-        {moving ? <img className='moving' src={moving} alt='' /> : undefined}
-        {video.thumbnailBadge ? <CornerBadge label={video.thumbnailBadge} /> : undefined}
-        {video.isLive
-          ? <span className='badge live'>LIVE</span>
-          : duration && !moving ? <span className='badge'>{video.isMusic ? <MusicNote /> : undefined}{duration}</span> : undefined}
-        {/* After the badge so the resume bar wins wherever the two overlap. */}
-        {progress !== undefined
-          ? (
-            <span className='progress'>
-              <span style={{ width: `${progress}%` }} />
-            </span>
-          )
-          : undefined}
-      </Link>
+      {thumbnail}
       <div className='text'>
         <h3 className='title'>
-          <Link id={titleId} href={watchHref} data-kb-card-primary='true'>{deArrow.title}</Link>
+          <Link id={titleId} href={watchHref} state={state} data-kb-card-primary='true'>{deArrow.title}</Link>
         </h3>
         {rowByline(video) === 'names'
           ? (
-            <Link href={watchHref} className='channel-name' tabIndex={-1}>
+            <Link href={watchHref} state={state} className='channel-name' tabIndex={-1}>
               <span className='name'><BylineNames parts={video.byline} badgeSize={12} /></span>
             </Link>
           )

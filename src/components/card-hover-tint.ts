@@ -214,7 +214,7 @@ export const useCardHoverTint = (src: string | null | undefined, active: boolean
 
 /**
  * Coordinates card hover preview state, playback intent prefetching, animated thumbnail
- * fallback, and lazy thumbnail-adaptive hover backdrop tinting for VideoCard and ShortsTile.
+ * fallback, and lazy hover tinting for video cards and Shorts tiles.
  */
 export const useCardHover = ({ id, thumbnail, playerParams, canPreview, animatedThumbnail }: {
   id: string
