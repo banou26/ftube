@@ -15,7 +15,7 @@ const openSettings = async (page: Page) => {
 }
 
 const search = async (page: Page) => {
-  const input = page.getByRole('combobox', { name: 'Search' })
+  const input = page.getByRole('combobox', { name: 'Search', exact: true })
   await input.fill('rick astley')
   await input.press('Enter')
   await expect(page).toHaveURL(/\/results\?search_query=rick(%20|\+)astley$/)

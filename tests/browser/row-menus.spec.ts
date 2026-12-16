@@ -170,7 +170,8 @@ test('subscriptions card overflow buttons have no outline, zero padding offset, 
       color: style.color,
       expectedColor,
       svgFill: svg?.getAttribute('fill') ?? null,
-      strokeWidth: Number(svg?.getAttribute('stroke-width') ?? '0'),
+      symbol: svg?.dataset.symbol,
+      dots: svg?.querySelector('path')?.getAttribute('d')?.match(/[Mm]/g)?.length,
     }
   })
 
@@ -181,5 +182,7 @@ test('subscriptions card overflow buttons have no outline, zero padding offset, 
   expect(metrics.marginTop).toBe('0px')
   expect(metrics.color).toBe(metrics.expectedColor)
   expect(metrics.svgFill).toBe('currentColor')
-  expect(metrics.strokeWidth).toBeGreaterThanOrEqual(2)
+  // Material's more_vert draws three filled paths. It has no outline stroke.
+  expect(metrics.symbol).toBe('more_vert')
+  expect(metrics.dots).toBe(3)
 })

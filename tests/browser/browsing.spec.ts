@@ -322,7 +322,7 @@ test('opens Gaming and Music from Explore on their shelves, as youtube.com does'
 
   // Music's rows are youtube.com's rich rows: one row of cards until Show more
   const first = shelves.first()
-  const cards = first.locator('a.card, article')
+  const cards = first.locator('.card[data-kb-card], article')
   const collapsed = await cards.count()
   await first.getByRole('button', { name: 'Show more' }).click()
   await expect.poll(() => cards.count()).toBeGreaterThan(collapsed)

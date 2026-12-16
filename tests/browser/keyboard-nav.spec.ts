@@ -715,7 +715,7 @@ test('APP-1147: treats each card as one H/J/K/L stop across grids and shelves, s
   await page.keyboard.press('s')
   await expect(page).toHaveURL(/\/feed\/subscriptions$/)
   await expect(page.getByRole('link', { name: 'Sub Video 1', exact: true })).toBeVisible({ timeout: 30_000 })
-  await page.getByRole('main').getByRole('button', { name: 'All', exact: true }).focus()
+  await page.getByRole('group', { name: 'Content type' }).getByRole('button', { name: 'All', exact: true }).focus()
   await page.keyboard.press('j')
   await expect.poll(() =>
     page.evaluate(() => document.activeElement?.getAttribute('data-kb-card-key')),
