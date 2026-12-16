@@ -58,6 +58,8 @@ describe('feed view settings store', () => {
       channel: 'grid',
       posts: 'list',
       search: 'list',
+      history: 'list',
+      playlist: 'list',
       home: 'grid',
       other: 'grid',
     })
@@ -94,6 +96,14 @@ describe('feed view settings store', () => {
     expect(reloadFeedViewSettings().layouts).toMatchObject({ search: 'grid', posts: 'grid', channel: 'list' })
     setFeedLayout('posts', 'list')
     expect(reloadFeedViewSettings().layouts.search).toBe('grid')
+  })
+
+  it('keeps independent layout choices for History and playlists', () => {
+    setFeedLayout('history', 'grid')
+    expect(reloadFeedViewSettings().layouts).toMatchObject({ history: 'grid', playlist: 'list' })
+    setFeedLayout('playlist', 'grid')
+    setFeedLayout('history', 'list')
+    expect(reloadFeedViewSettings().layouts).toMatchObject({ history: 'list', playlist: 'grid' })
   })
 
   it('edits and resets Grid and List card styles independently', () => {

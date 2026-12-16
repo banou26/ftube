@@ -9,6 +9,7 @@ import { CHANNEL_NOT_FOUND, CHANNEL_UNAVAILABLE, isEngineFailure, PLAYLIST_UNAVA
 import { channelFeedUrl, createPacer, isChannelId, parseChannelFeed, timeFromAgo } from './channel-feed'
 import { collectMembersOnlyPosts, extractParsedPostActions, extractRawPostMembersOnly, parseCommunityBrowseResponse, parseCommunityContinuationResponse } from './community'
 import { classifyCustomEmoji, collectEmojiCategoryMeta } from './emoji'
+import { historyVideos } from './history'
 import { extractWatchHype, parseHypeAwardResponse, parseHypeInfoPanel, parseHypeLeaderboard } from './hype'
 import { liveChatToken, parseLiveChatLeaderboard } from './live-chat'
 import { createLiveChatManager } from './live-chat-session'
@@ -1990,9 +1991,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
 
   const sectionedPage = (kind: string, feed: SectionedFeed, includeActions = false): SourceSectionedVideoPage => {
     const sections = (feed.sections ?? []).flatMap((section) => {
-      const items = [...(section.contents ?? [])]
-        .map((node) => normalizeFeedVideo(node) ?? normalizeLockupVideo(node))
-        .filter((video) => video !== undefined)
+      const items = historyVideos(section.contents)
       if (items.length === 0) return []
       return [{ title: text(section.header?.title), items }]
     })

@@ -1,25 +1,33 @@
+import type { ComponentChildren, TargetedEvent } from 'preact'
+
 import type { WatchHistoryQuery } from '../generated/graphql'
-import type { HistoryEntry, ImportedHistory } from '../history/browser-history'
-import type { HistoryTypeFilter } from './history-filter'
+import type { ImportedHistory } from '../history/browser-history'
+import type { VideoCardData } from '../components/video-card'
+import type { FeedLayoutMode } from '../feeds/settings'
+import type { HistoryOrder, HistorySection, HistoryTypeFilter } from './history-filter'
 
 import { css } from '@emotion/react'
-import { Pause } from 'lucide-react'
-import { useEffect, useState } from 'preact/hooks'
-import { useMutation, useQuery } from 'urql'
+import { CalendarDays, Pause } from 'lucide-react'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { useClient, useMutation, useQuery } from 'urql'
 import { Link } from 'wouter'
 
 import { Close, Delete, Downloads, History, Play, Search, Settings } from '../components/symbols'
 import { useDocumentTitle } from '../app'
 import { DataFailure, lineFor } from '../components/data-failure'
 import { useExtensionExposed } from '../components/extension-notice'
+import { FeedViewButtons } from '../components/feed-view-controls'
+import { LibraryTypeFilter } from '../components/library-filters'
 import { SignedOutPrompt } from '../components/signed-out-prompt'
 import { Dialog } from '../components/ui/dialog'
 import { showToast } from '../components/ui/toast'
-import { FeedSentinel, useInfiniteFeed } from '../components/use-infinite-feed'
+import { FeedSentinel } from '../components/use-infinite-feed'
+import { VideoCard, VideoCardSkeleton } from '../components/video-card'
 import { VideoCardCompact, VideoCardCompactSkeleton } from '../components/video-card-compact'
 import { gql } from '../generated'
 import { groupChannelsWithDescendants, groupTreeOrder, useGroups } from '../groups/store'
-import { canImportBrowserHistory, dayHeading, importBrowserHistory, importFailure, keptBrowserHistory, SignedOutError } from '../history/browser-history'
+import { canImportBrowserHistory, importBrowserHistory, importFailure, keptBrowserHistory, SignedOutError } from '../history/browser-history'
+import { isoDay } from '../history/days'
 import { deleteImportedHistory, readImportedHistory } from '../history/store'
 import { startPlatform } from '../engine/platform'
 import { matchesGlobalFeedRules } from '../feeds/filter'
@@ -27,7 +35,8 @@ import { useFeedViewSettings } from '../feeds/settings'
 import { useSession } from '../session'
 import { useSetting } from '../settings'
 import { signIn } from '../sign-in'
-import { EMPTY_HISTORY_PAGES_LIMIT, emptyHistoryPagesInARow, matchesHistoryFilter } from './history-filter'
+import { dismissUndoableToast, showUndoableToast } from '../undo'
+import { EMPTY_HISTORY_PAGES_LIMIT, historyTimeline } from './history-filter'
 
 const WATCH_HISTORY_QUERY = gql(`
   query WatchHistory($query: String, $cursor: String) {
@@ -87,8 +96,6 @@ const DEFAULT_ACTIVITY_LINKS = [
 ] as const
 
 type HistoryPage = WatchHistoryQuery['history']
-type HistoryVideo = HistoryPage['sections'][number]['items'][number] & { sectionTitle: string }
-type HistorySection = { title: string, items: HistoryVideo[] }
 
 const SKELETON_ROWS = 8
 
@@ -96,11 +103,6 @@ const style = css`
   max-width: 120rem;
   padding: 2.4rem 1.6rem;
   overflow-x: clip;
-
-  &.signed-out,
-  &.imported {
-    max-width: 88rem;
-  }
 
   &.signed-out {
     max-width: none;
@@ -376,8 +378,62 @@ const style = css`
     color: var(--accent);
   }
 
-  .section + .section {
-    margin-top: 3.2rem;
+  .date-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+  }
+
+  .date-inputs, .date-inputs label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.8rem;
+    font-size: 1.4rem;
+    color: var(--text-secondary);
+  }
+
+  .date-inputs input {
+    min-width: 0;
+    max-width: 100%;
+    height: 3.6rem;
+    padding: 0 0.8rem;
+    color: var(--text-primary);
+    font: inherit;
+    border: 1px solid var(--border);
+    border-radius: 0.8rem;
+    background: transparent;
+  }
+
+  .scope {
+    font-size: 1.3rem;
+    color: var(--text-secondary);
+  }
+
+  .section {
+    position: relative;
+    margin-left: 0.6rem;
+    padding: 0 0 3.2rem 2rem;
+  }
+
+  .section:not(:last-child)::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 1.1rem;
+    bottom: -1.1rem;
+    border-left: 1px solid var(--border);
+  }
+
+  .section-title::before {
+    content: '';
+    position: absolute;
+    top: 0.6rem;
+    left: -0.45rem;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 50%;
+    background: var(--text-secondary);
   }
 
   .section-title {
@@ -394,11 +450,23 @@ const style = css`
     gap: 1.6rem;
   }
 
+  .entries.grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(24rem, 100%), 1fr));
+    gap: 2.4rem 1.6rem;
+  }
+
+  .entries.list { max-width: 88rem; }
+
   .entry {
+    position: relative;
     display: flex;
+    min-width: 0;
     align-items: flex-start;
     gap: 0.8rem;
   }
+
+  .entries.list .card { --compact-thumb-width: min(42%, 16.8rem); }
 
   .card {
     flex: 1;
@@ -430,8 +498,20 @@ const style = css`
     background: var(--bg-hover);
   }
 
-  .remove:disabled {
-    cursor: default;
+  .grid .remove {
+    position: absolute;
+    z-index: 1;
+    top: 0.6rem;
+    left: 0.6rem;
+    width: 3.2rem;
+    height: 3.2rem;
+    background: var(--bg-badge);
+    color: var(--text-on-media);
+  }
+
+  @media (hover: none) {
+    .entry { --card-hover-inset: 0; }
+    .remove { opacity: 1; }
   }
 
   .load-more {
@@ -595,101 +675,135 @@ const HistorySearchForm = (
   </form>
 )
 
-const HistoryFilterChips = (
-  { type, onType, hideShorts, group, orderedGroups, onGroup }: {
-    type: HistoryTypeFilter
-    onType: (next: HistoryTypeFilter) => void
-    hideShorts: boolean
-    group: ReturnType<typeof useGroups>[number] | undefined
-    orderedGroups: ReturnType<typeof groupTreeOrder>
-    onGroup: (groupId: string | undefined) => void
-  },
-) => (
-  <div className='controls'>
-    <div className='filters'>
-      <div className='chips' role='group' aria-label='Filter by type'>
-        <button type='button' className='chip' aria-pressed={type === 'all'} onClick={() => onType('all')}>All</button>
-        <button type='button' className='chip' aria-pressed={type === 'videos'} onClick={() => onType('videos')}>Videos</button>
-        {hideShorts
-          ? undefined
-          : <button type='button' className='chip' aria-pressed={type === 'shorts'} onClick={() => onType('shorts')}>Shorts</button>}
-      </div>
-      {orderedGroups.length > 0
-        ? (
-          <div className='chips' role='group' aria-label='Groups'>
-            <button type='button' className='chip' aria-pressed={!group} onClick={() => onGroup(undefined)}>All channels</button>
-            {orderedGroups.map(({ group: candidate }) => (
-              <button
-                key={candidate.id}
-                type='button'
-                className='chip'
-                aria-pressed={candidate.id === group?.id}
-                onClick={() => onGroup(candidate.id)}
-              >
-                <span className='emoji' aria-hidden='true'>{candidate.emoji}</span>
-                {candidate.name}
-              </button>
-            ))}
-            <Link href='/feed/groups' className='manage'>Manage</Link>
-          </div>
-        )
-        : undefined}
-    </div>
-  </div>
-)
-
-const HistoryControls = (
-  {
-    draftQuery, onQueryInput, onSubmit, onClearSearch, showClear,
-    type, onType, hideShorts, group, orderedGroups, onGroup,
-  }: {
-    draftQuery: string
-    onQueryInput: (value: string) => void
-    onSubmit: (event: Event) => void
-    onClearSearch: () => void
-    showClear: boolean
-    type: HistoryTypeFilter
-    onType: (next: HistoryTypeFilter) => void
-    hideShorts: boolean
-    group: ReturnType<typeof useGroups>[number] | undefined
-    orderedGroups: ReturnType<typeof groupTreeOrder>
-    onGroup: (groupId: string | undefined) => void
-  },
-) => (
-  <div className='controls'>
-    <HistorySearchForm
-      draftQuery={draftQuery}
-      onQueryInput={onQueryInput}
-      onSubmit={onSubmit}
-      onClearSearch={onClearSearch}
-      showClear={showClear}
-    />
-    <HistoryFilterChips
-      type={type}
-      onType={onType}
-      hideShorts={hideShorts}
-      group={group}
-      orderedGroups={orderedGroups}
-      onGroup={onGroup}
-    />
-  </div>
-)
-
 const useHistoryFilter = (query?: string) => {
   const hideShorts = useSetting('hideShorts')
   const groups = useGroups()
   const orderedGroups = groupTreeOrder(groups)
   const [type, setType] = useState<HistoryTypeFilter>('all')
-  const [groupId, setGroupId] = useState<string | undefined>(undefined)
-
-  const effectiveType: HistoryTypeFilter = hideShorts && type === 'shorts' ? 'all' : type
+  const [groupId, setGroupId] = useState<string>()
+  const [order, setOrder] = useState<HistoryOrder>('Newest')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [now] = useState(() => new Date())
+  const settings = useFeedViewSettings()
+  const effectiveType = hideShorts && type === 'shorts' ? 'all' : type
   const group = groups.find(candidate => candidate.id === groupId)
   const channelIds = group ? new Set(groupChannelsWithDescendants(groups, group.id).map(channel => channel.id)) : undefined
-  const filter = { type: effectiveType, channelIds, query, hideShorts }
-  const hasFilter = effectiveType !== 'all' || group !== undefined || (query?.trim() ?? '') !== ''
-
-  return { hideShorts, orderedGroups, group, setGroupId, type: effectiveType, setType, filter, hasFilter }
+  const filter = { type: effectiveType, channelIds, query, hideShorts, from, to }
+  const hasFilter = effectiveType !== 'all' || group !== undefined || Boolean(query?.trim() || from || to)
+  const invalidRange = Boolean(from && to && from > to)
+  const clearDates = () => {
+    setFrom('')
+    setTo('')
+  }
+  return {
+    filter, hasFilter, settings, now, order, setOrder, invalidRange, setFrom, setTo, clearDates,
+    orderedGroups, group, setGroupId, setType,
+  }
 }
+
+const HistoryFilters = (
+  { controls, partial }: { controls: ReturnType<typeof useHistoryFilter>, partial?: string },
+) => {
+  const { filter, now, order, setOrder, invalidRange, setFrom, setTo, clearDates, group, orderedGroups, setGroupId, setType } = controls
+  const [datesOpen, setDatesOpen] = useState(false)
+  const { from, to } = filter
+  return (
+    <div className='controls'>
+      <div className='filters'>
+        <LibraryTypeFilter value={filter.type} onChange={setType} hideShorts={filter.hideShorts} />
+        <div className='chips' role='group' aria-label='Order by watch day'>
+          {(['Newest', 'Oldest'] as const).map(option => (
+            <button key={option} type='button' className='chip' aria-pressed={order === option} onClick={() => setOrder(option)}>
+              {option}
+            </button>
+          ))}
+          <button
+            type='button'
+            className='chip date-toggle'
+            aria-expanded={datesOpen}
+            aria-pressed={Boolean(from || to)}
+            onClick={() => setDatesOpen(value => !value)}
+          >
+            <CalendarDays size={16} aria-hidden='true' />
+            {from || to ? `${from || 'Any start'} to ${to || 'Any end'}` : 'Date range'}
+          </button>
+        </div>
+        <FeedViewButtons surface='history' />
+      </div>
+      {datesOpen && (
+        <div className='date-inputs' role='group' aria-label='Watch date range'>
+          <label>
+            From
+            <input type='date' max={isoDay(now)} value={from} onInput={(event: TargetedEvent<HTMLInputElement>) => setFrom(event.currentTarget.value)} />
+          </label>
+          <label>
+            To
+            <input type='date' max={isoDay(now)} value={to} onInput={(event: TargetedEvent<HTMLInputElement>) => setTo(event.currentTarget.value)} />
+          </label>
+          <button type='button' className='chip' onClick={clearDates}>Clear dates</button>
+        </div>
+      )}
+      {invalidRange && <span role='alert'>Choose an end date on or after the start date.</span>}
+      {orderedGroups.length > 0 && (
+        <div className='chips' role='group' aria-label='Groups'>
+          <button type='button' className='chip' aria-pressed={!group} onClick={() => setGroupId(undefined)}>All channels</button>
+          {orderedGroups.map(({ group: candidate }) => (
+            <button
+              key={candidate.id}
+              type='button'
+              className='chip'
+              aria-pressed={candidate.id === group?.id}
+              onClick={() => setGroupId(candidate.id)}
+            >
+              <span className='emoji' aria-hidden='true'>{candidate.emoji}</span>
+              {candidate.name}
+            </button>
+          ))}
+          <Link href='/feed/groups' className='manage'>Manage</Link>
+        </div>
+      )}
+      {partial && !invalidRange ? <span role='status' className='scope'>{partial}</span> : undefined}
+    </div>
+  )
+}
+
+const HistoryRows = (
+  { sections, layout, onRemove }: {
+    sections: HistorySection<VideoCardData>[]
+    layout: FeedLayoutMode
+    onRemove?: (id: string) => void
+  },
+) => (
+  <div className='timeline'>
+    {sections.map(section => (
+      <section className='section' key={section.key}>
+        <h2 className='section-title'>
+          {section.watchedOn ? <time dateTime={section.watchedOn}>{section.title}</time> : section.title}
+        </h2>
+        <div className={`entries ${layout}`}>
+          {section.items.map(video => (
+            <div className='entry' key={video.id}>
+              <div className='card'>
+                {layout === 'grid' ? <VideoCard video={video} /> : <VideoCardCompact video={video} />}
+              </div>
+              {onRemove && (
+                <button
+                  type='button'
+                  className='remove'
+                  aria-label={`Remove ${video.title} from watch history`}
+                  onClick={() => onRemove(video.id)}
+                >
+                  <Close size={16} />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+    ))}
+  </div>
+)
 
 const HistorySkeleton = () => (
   <main css={style}>
@@ -712,78 +826,79 @@ const HistoryFeedPage = () => {
   const [togglingPause, setTogglingPause] = useState(false)
   const [pausedOverride, setPausedOverride] = useState<boolean | undefined>()
   const [loaded, setLoaded] = useState<HistoryPage[]>([])
-  const { hideShorts, orderedGroups, group, setGroupId, type, setType, filter, hasFilter } = useHistoryFilter(submittedQuery)
-
+  const controls = useHistoryFilter(submittedQuery)
+  const { filter, hasFilter, settings, now, order, invalidRange } = controls
+  const [knownDays, setKnownDays] = useState<ReadonlyMap<string, string>>()
+  const client = useClient()
   const expectedQuery = submittedQuery || undefined
+  const requested = loaded.at(-1)?.cursor ?? undefined
   const [{ data, error, fetching, operation }, reexecute] = useQuery({
     query: WATCH_HISTORY_QUERY,
-    variables: { query: expectedQuery, cursor: loaded[loaded.length - 1]?.cursor },
+    variables: { query: expectedQuery, cursor: requested },
     // the source refuses this feed when signed out and errors are unmasked, so the refusal would land in the UI verbatim
     pause: !ready || !signedIn,
   })
-  const [, removeFromHistory] = useMutation(REMOVE_FROM_HISTORY)
   const [, clearHistory] = useMutation(CLEAR_HISTORY)
   const [, setHistoryPaused] = useMutation(SET_HISTORY_PAUSED)
   const [removed, setRemoved] = useState<Set<string>>(() => new Set())
-  const [removing, setRemoving] = useState<string[]>([])
+  const pending = useRef(new Map<string, number>())
 
-  const matchedOperation = operation?.variables.query === expectedQuery
-  const page = matchedOperation ? data?.history : undefined
-  // urql keeps the previous result while the next page is in flight, so the live page can repeat one already consumed
-  const pages = page && loaded[loaded.length - 1] !== page ? [...loaded, page] : loaded
-  const { items, cursor } = useInfiniteFeed({
-    pages: pages.map(entry => ({
-      items: entry.sections.flatMap(section =>
-        section.items.map(video => ({ ...video, sectionTitle: section.title ?? '' }))),
-      cursor: entry.cursor,
-    })),
-    key: video => video.id,
+  // A search or continuation can retain the last answer until the requested page arrives.
+  const page = operation?.variables.query === expectedQuery && (operation?.variables.cursor ?? undefined) === requested
+    ? data?.history
+    : undefined
+  const pages = page ? [...loaded, page] : loaded
+  const cursor = pages.at(-1)?.cursor
+  const more = Boolean(page?.cursor && !loaded.some(entry => entry.cursor === page.cursor))
+  const { sections, emptyPages, days } = historyTimeline(pages, {
+    now, order, knownDays,
+    // The signed-in search also matches fields beyond the card's title and byline.
+    filter: { ...filter, query: undefined },
+    keep: video => !removed.has(video.id)
+      && matchesGlobalFeedRules(video, settings, filter.hideShorts, { ignoreWatched: true }),
   })
-
-  const stalled = emptyHistoryPagesInARow(pages, filter) >= EMPTY_HISTORY_PAGES_LIMIT
-  const feedSettings = useFeedViewSettings()
-
-  const sections: HistorySection[] = []
-  const byTitle = new Map<string, HistorySection>()
-  const clientFilter = { type: filter.type, channelIds: filter.channelIds, hideShorts }
-  for (const video of items) {
-    if (
-      removed.has(video.id)
-      || !matchesHistoryFilter(video, clientFilter)
-      || !matchesGlobalFeedRules(video, feedSettings, hideShorts, { ignoreWatched: true })
-    ) continue
-    let section = byTitle.get(video.sectionTitle)
-    if (!section) {
-      section = { title: video.sectionTitle, items: [] }
-      byTitle.set(video.sectionTitle, section)
-      sections.push(section)
-    }
-    section.items.push(video)
-  }
+  const stalled = emptyPages >= EMPTY_HISTORY_PAGES_LIMIT
+  const manual = stalled || order === 'Oldest'
+  const partial = cursor && (order === 'Oldest' || hasFilter) ? 'Loaded history only' : undefined
 
   const onMore = () => {
-    if (!page?.cursor || fetching || error) return
-    setLoaded(previous => previous[previous.length - 1] === page ? previous : [...previous, page])
+    if (!page || !more || fetching || error || invalidRange) return
+    setLoaded(previous => previous.length === loaded.length ? [...previous, page] : previous)
   }
 
   const onRemove = (videoId: string) => {
-    if (removing.includes(videoId)) return
-    setRemoving(previous => [...previous, videoId])
-    void removeFromHistory({ videoId }).then((result) => {
-      setRemoving(previous => previous.filter(id => id !== videoId))
-      if (result.error) {
-        showToast(lineFor(result.error))
-        return
-      }
-      setRemoved(previous => new Set(previous).add(videoId))
-      showToast('Removed from watch history')
+    if (pending.current.has(videoId) || removed.has(videoId)) return
+    const restore = () => setRemoved(previous => {
+      const next = new Set(previous)
+      next.delete(videoId)
+      return next
     })
+    setRemoved(previous => new Set(previous).add(videoId))
+    // YouTube cannot restore the watch day. Send the removal only when Undo expires.
+    const toast = showUndoableToast('Removed from watch history', {
+      label: 'Remove from watch history',
+      undoneMessage: 'Restored to watch history',
+      undo: () => {
+        pending.current.delete(videoId)
+        restore()
+      },
+      onCommit: async () => {
+        if (!pending.current.delete(videoId)) return
+        const result = await client.mutation(REMOVE_FROM_HISTORY, { videoId }).toPromise()
+        if (result.error || result.data?.removeFromHistory !== videoId) {
+          restore()
+          showToast(result.error ? lineFor(result.error) : 'Could not remove from watch history')
+        }
+      },
+    })
+    pending.current.set(videoId, toast)
   }
 
   const onSearchSubmit = (event: Event) => {
     event.preventDefault()
     const nextQuery = draftQuery.trim()
     if (nextQuery === submittedQuery) return
+    if (!submittedQuery) setKnownDays(days)
     setLoaded([])
     setSubmittedQuery(nextQuery)
   }
@@ -800,16 +915,23 @@ const HistoryFeedPage = () => {
     setClearing(true)
     void clearHistory({}).then((result) => {
       setClearing(false)
-      if (result.error) {
-        showToast(lineFor(result.error))
+      if (result.error || !result.data?.clearHistory) {
+        showToast(result.error ? lineFor(result.error) : 'Could not clear watch history')
         return
       }
       setClearOpen(false)
+      const toasts = [...pending.current.values()]
+      pending.current.clear()
+      for (const toast of toasts) dismissUndoableToast(toast)
       setLoaded([])
+      setKnownDays(undefined)
       setRemoved(new Set())
+      controls.clearDates()
+      controls.setType('all')
+      controls.setGroupId(undefined)
       setDraftQuery('')
       setSubmittedQuery('')
-      reexecute({ requestPolicy: 'network-only' })
+      if (!requested && !submittedQuery) reexecute({ requestPolicy: 'network-only' })
       showToast('Watch history cleared')
     })
   }
@@ -900,57 +1022,26 @@ const HistoryFeedPage = () => {
           </div>
         </aside>
         <div className='history-main'>
-          <HistoryFilterChips
-            type={type}
-            onType={setType}
-            hideShorts={hideShorts}
-            group={group}
-            orderedGroups={orderedGroups}
-            onGroup={setGroupId}
-          />
-          {fetching && items.length === 0
-            ? (
-              <div className='entries'>
-                {Array.from({ length: SKELETON_ROWS }, (_, index) => <VideoCardCompactSkeleton key={index} />)}
-              </div>
-            )
-            : undefined}
-          {sections.map(section => (
-            <section className='section' key={section.title}>
-              {section.title ? <h2 className='section-title'>{section.title}</h2> : undefined}
-              <div className='entries'>
-                {section.items.map(video => (
-                  <div className='entry' key={video.id}>
-                    <div className='card'>
-                      <VideoCardCompact video={video} />
-                    </div>
-                    <button
-                      type='button'
-                      className='remove'
-                      aria-label={`Remove ${video.title} from watch history`}
-                      disabled={removing.includes(video.id)}
-                      onClick={() => onRemove(video.id)}
-                    >
-                      <Close size={16} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </section>
-          ))}
-          {page && !fetching && !error && sections.length === 0 && (!hasFilter || stalled || !cursor)
-            ? (
-              <div className='prompt'>
-                <h2>{hasFilter ? 'No matching videos' : 'Nothing watched yet'}</h2>
-              </div>
-            )
-            : undefined}
-          {fetching && items.length > 0 ? <p className='notice'>Loading more…</p> : undefined}
+          <HistoryFilters controls={controls} partial={partial} />
+          {fetching && !sections.length && !invalidRange && (
+            <div className={`entries ${settings.layouts.history}`}>
+              {Array.from({ length: SKELETON_ROWS }, (_, index) => settings.layouts.history === 'grid'
+                ? <VideoCardSkeleton key={index} />
+                : <VideoCardCompactSkeleton key={index} />)}
+            </div>
+          )}
+          <HistoryRows sections={sections} layout={settings.layouts.history} onRemove={onRemove} />
+          {page && !fetching && !error && !invalidRange && !sections.length && (!more || manual) && (
+            <div className='prompt'>
+              <h2>{hasFilter ? 'No matching videos' : 'Nothing watched yet'}</h2>
+            </div>
+          )}
+          {fetching && sections.length > 0 ? <p className='notice'>Loading more…</p> : undefined}
           {error && !fetching ? <DataFailure error={error} reexecute={reexecute} /> : undefined}
-          {stalled && cursor && !fetching && !error
+          {manual && more && !fetching && !error && !invalidRange
             ? <button type='button' className='load-more' onClick={onMore}>Load more</button>
             : undefined}
-          <FeedSentinel onVisible={onMore} disabled={fetching || Boolean(error) || !cursor || stalled} />
+          <FeedSentinel onVisible={onMore} disabled={fetching || Boolean(error) || !more || manual || invalidRange} />
         </div>
       </div>
       {clearOpen
@@ -972,23 +1063,8 @@ const HistoryFeedPage = () => {
   )
 }
 
-type ImportedSection = { key: string, title?: string, entries: HistoryEntry[] }
-
-const importedSections = (entries: HistoryEntry[], now: Date) => {
-  const sections: ImportedSection[] = []
-  for (const entry of entries) {
-    const key = entry.watchedOn ?? entry.heading ?? ''
-    const last = sections[sections.length - 1]
-    if (last?.key === key) last.entries.push(entry)
-    else sections.push({ key, title: entry.watchedOn ? dayHeading(entry.watchedOn, now) : entry.heading, entries: [entry] })
-  }
-  return sections
-}
-
 const SignedOutHistory = ({ onSignIn }: { onSignIn: () => void }) => {
   const exposed = useExtensionExposed()
-  const [draftQuery, setDraftQuery] = useState('')
-  const { hideShorts, orderedGroups, group, setGroupId, type, setType, filter, hasFilter } = useHistoryFilter(draftQuery)
   const offered = exposed === true && canImportBrowserHistory()
   const [imported, setImported] = useState<ImportedHistory | undefined>()
   // a kept copy this page cannot match to the browser's YouTube session: never listed, still deletable
@@ -1075,40 +1151,43 @@ const SignedOutHistory = ({ onSignIn }: { onSignIn: () => void }) => {
     )
   }
 
-  const visibleEntries = imported.entries.filter(entry => matchesHistoryFilter(entry, filter))
+  return (
+    <ImportedHistoryView entries={imported.entries} partial={imported.partial} failure={failure}>
+      {offered ? importButton('Import again') : undefined}
+      {deleteButton}
+    </ImportedHistoryView>
+  )
+}
+
+/** Browser imports are read-only. Only the parent checks the session and manages the saved copy. */
+export const ImportedHistoryView = (
+  { entries, partial, failure, children }: Pick<ImportedHistory, 'entries' | 'partial'> & {
+    failure?: string
+    children?: ComponentChildren
+  },
+) => {
+  const [draftQuery, setDraftQuery] = useState('')
+  const controls = useHistoryFilter(draftQuery)
+  const { filter, order, now, settings, invalidRange, hasFilter } = controls
+  const { sections } = historyTimeline([{ sections: [{ items: entries }] }], { filter, now, order })
 
   return (
     <main css={style} className='imported'>
       <div className='head'>
         <h1 className='heading'>Watch history</h1>
       </div>
-      <div className='actions'>
-        {offered ? importButton('Import again') : undefined}
-        {deleteButton}
-      </div>
-      <HistoryControls
+      <div className='actions'>{children}</div>
+      <HistorySearchForm
         draftQuery={draftQuery}
         onQueryInput={setDraftQuery}
         onSubmit={(event: Event) => event.preventDefault()}
         onClearSearch={() => setDraftQuery('')}
         showClear={Boolean(draftQuery)}
-        type={type}
-        onType={setType}
-        hideShorts={hideShorts}
-        group={group}
-        orderedGroups={orderedGroups}
-        onGroup={setGroupId}
       />
+      <HistoryFilters controls={controls} partial={partial ? 'Partial import' : undefined} />
       {failure ? <p className='notice'>{failure}</p> : undefined}
-      {importedSections(visibleEntries, new Date()).map(section => (
-        <section className='section' key={section.key}>
-          {section.title ? <h2 className='section-title'>{section.title}</h2> : undefined}
-          <div className='entries'>
-            {section.entries.map(entry => <VideoCardCompact key={entry.id} video={entry} />)}
-          </div>
-        </section>
-      ))}
-      {visibleEntries.length === 0
+      <HistoryRows sections={sections} layout={settings.layouts.history} />
+      {!invalidRange && !sections.length
         ? (
           <div className='prompt'>
             <h2>{hasFilter ? 'No matching videos' : 'Nothing watched yet'}</h2>

@@ -134,6 +134,7 @@ export const createCache = () => cacheExchange({
         cache.invalidate({ __typename: 'Playlist', id: args.id as string })
         invalidatePlaylistList(cache)
       },
+      removeFromHistory: (_result, _args, cache) => invalidateQueryField(cache, 'history', () => true),
       clearHistory: (_result, _args, cache) => invalidateQueryField(cache, 'history', () => true),
       setHistoryPaused: (_result, _args, cache) => invalidateQueryField(cache, 'history', (args) => args.cursor == null),
       hypeVideo: (_result, args, cache) => {

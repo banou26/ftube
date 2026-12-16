@@ -165,13 +165,42 @@ describe('reading the history of the YouTube account signed in on this browser',
     expect(empty.entries[0]).not.toHaveProperty('watchedOn')
   })
 
+  it('keeps stream and nested Short classifications under the import day without storing the upload date', async () => {
+    const first = {
+      contents: { twoColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: {
+        selected: true,
+        content: { sectionListRenderer: { contents: [{ itemSectionRenderer: {
+          header: { itemSectionHeaderRenderer: { title: { simpleText: 'Yesterday' } } },
+          contents: [
+            { videoRenderer: {
+              videoId: 'stream', title: { simpleText: 'Replay' },
+              publishedTimeText: { simpleText: 'Streamed 3 years ago' },
+              thumbnailOverlays: [{ thumbnailOverlayTimeStatusRenderer: { style: 'DEFAULT', text: { simpleText: '2:30' } } }],
+            } },
+            { reelShelfRenderer: { items: [
+              { reelItemRenderer: { videoId: 'short', headline: { simpleText: 'Quick lesson' } } },
+            ] } },
+          ],
+        } }] } },
+      } }] } },
+    }
+    const copy = await readBrowserHistory(fakeSession({ first }).session, { now: NOW })
+    expect(copy.partial).toBeUndefined()
+    expect(copy.entries).toMatchObject([
+      { id: 'stream', watchedOn: '2026-10-12', wasLive: true },
+      { id: 'short', watchedOn: '2026-10-12', isShort: true },
+    ])
+    expect(copy.entries[0]).not.toHaveProperty('publishedText')
+  })
+
   it('stops after 500 pages of a history that never ends', async () => {
     const endless = structuredClone(fixture.next)
     endless.onResponseReceivedActions[0]!.appendContinuationItemsAction.continuationItems.push(
       fixture.first.contents.twoColumnBrowseResultsRenderer.tabs[0]!.tabRenderer.content.sectionListRenderer.contents[1] as never,
     )
     const { session, calls } = fakeSession({ next: endless })
-    const { entries } = await readBrowserHistory(session, { now: NOW })
+    const { entries, partial } = await readBrowserHistory(session, { now: NOW })
+    expect(partial).toBe(true)
     expect(calls).toHaveLength(500)
     expect(entries).toHaveLength(3)
   })
@@ -248,6 +277,16 @@ describe('the day YouTube lists a video under', () => {
     expect(dayOf('Feb 30', NOW)).toBeUndefined()
     expect(dayOf('Last week', NOW)).toBeUndefined()
     expect(dayOf(undefined, NOW)).toBeUndefined()
+  })
+
+  it('keeps calendar days intact at midnight, through DST, and across calendar years', () => {
+    expect(dayOf('Today', new Date(2026, 0, 1, 0, 1))).toBe('2026-01-01')
+    expect(dayOf('Yesterday', new Date(2026, 0, 1, 0, 1))).toBe('2025-12-31')
+    expect(dayOf('Today', new Date(2026, 2, 8, 23, 59))).toBe('2026-03-08')
+    expect(dayOf('2024-02-29', NOW)).toBe('2024-02-29')
+    expect(dayOf('2025-02-29', NOW)).toBeUndefined()
+    expect(dayHeading('2026-03-08', new Date(2026, 2, 9, 0, 30))).toBe('Yesterday')
+    expect(dayHeading('2026-11-01', new Date(2026, 10, 2, 0, 30))).toBe('Yesterday')
   })
 
   it('names a kept day the way the History page does', () => {
