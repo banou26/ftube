@@ -11,7 +11,7 @@ import { clearDismissed, getDismissed, restoreDismissed, useDismissed } from '..
 import { EmojiPickerCustomization } from '../../components/emoji-picker-customization'
 import { CheckboxRow, SelectRow, SettingsGroup } from '../../components/settings-fields'
 import { Grid, List } from '../../components/symbols'
-import { DEFAULT_FEED_VIEW_SETTINGS, setFeedLayout, updateFeedHide, updateFeedViewSettings, useFeedViewSettings } from '../../feeds/settings'
+import { DEFAULT_FEED_VIEW_SETTINGS, setFeedLayout, SUBSCRIPTION_VIEWS, updateFeedHide, updateFeedViewSettings, useFeedViewSettings } from '../../feeds/settings'
 import { COMMON_CAPTION_LANGUAGES } from '../../frame/captions'
 import Keycaps from '../../navigation/keycaps'
 import { GLOBAL_SHORTCUTS } from '../../navigation/spatial'
@@ -63,23 +63,26 @@ export const HomeSettings = ({ settings, onUpdate }: PreferenceProps) => {
   const dismissedCount = dismissed.videos.size + dismissed.channels.size
   const [shortcuts, setShortcuts] = useState(false)
   const resetDisplay = () => {
-    const { layouts, cardStyles, showDuration, showChannelDescriptions } = feed
+    const { layouts, cardStyles, subscriptionsView, showDuration, showChannelDescriptions } = feed
     const defaults = DEFAULT_FEED_VIEW_SETTINGS
     updateFeedViewSettings({
-      layouts: defaults.layouts, cardStyles: defaults.cardStyles,
+      layouts: defaults.layouts, cardStyles: defaults.cardStyles, subscriptionsView: defaults.subscriptionsView,
       showDuration: defaults.showDuration, showChannelDescriptions: defaults.showChannelDescriptions,
     })
     showUndoableToast('Feed display reset', {
       label: 'Reset feed display',
-      undo: () => { updateFeedViewSettings({ layouts, cardStyles, showDuration, showChannelDescriptions }) },
+      undo: () => { updateFeedViewSettings({ layouts, cardStyles, subscriptionsView, showDuration, showChannelDescriptions }) },
     })
   }
   return (
     <>
-      <SettingsGroup title='Video cards' action={
+      <SettingsGroup title='Feed display' action={
         <button type='button' className='text-action' aria-label='Reset feed display' data-setting-target='reset-feed-display'
           onClick={resetDisplay}>Reset display</button>
       }>
+        <SelectRow id='subscriptions-view' label='Default Subscriptions view' value={feed.subscriptionsView}
+          options={SUBSCRIPTION_VIEWS}
+          onChange={(subscriptionsView: typeof feed.subscriptionsView) => updateFeedViewSettings({ subscriptionsView })} />
         {(['subscriptions', 'channel'] as const).map(surface => {
           const label = surface === 'subscriptions' ? 'Subscriptions layout' : 'Channel Videos layout'
           return (

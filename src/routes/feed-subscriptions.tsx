@@ -22,7 +22,7 @@ import { FeedSentinel, useInfiniteFeed } from '../components/use-infinite-feed'
 import { VideoCard } from '../components/video-card'
 import { FeedGrid, VideoGrid } from '../components/video-grid'
 import { EMPTY_PAGES_LIMIT } from '../feeds/filter'
-import { useFeedViewSettings } from '../feeds/settings'
+import { type FeedViewSettings, SUBSCRIPTION_VIEWS, useFeedViewSettings } from '../feeds/settings'
 import { gql } from '../generated'
 import { groupChannelsWithDescendants, useGroups } from '../groups/store'
 import { channelKey, useSession } from '../session'
@@ -352,7 +352,7 @@ const SubscriptionsView = ({ home, viewer }: { home?: HomeOptions, viewer?: stri
   const [hideLive, setHideLive] = useState(false)
   const [hideWatched, setHideWatched] = useState(false)
   const [panelOpen, setPanelOpen] = useState(false)
-  const [timeline, setTimeline] = useState(false)
+  const [view, setView] = useState<FeedViewSettings['subscriptionsView']>()
   const [format, setFormat] = useState<SubscriptionType>('All')
   const [sort, setSort] = useState<SubscriptionOrder>('Mixed')
   const [showDates, setShowDates] = useState(false)
@@ -362,6 +362,7 @@ const SubscriptionsView = ({ home, viewer }: { home?: HomeOptions, viewer?: stri
   const [now] = useState(Date.now)
   const [seed] = useState(() => Math.floor(Math.random() * 0x100000000))
   const settings = useFeedViewSettings()
+  const timeline = !home && (view ?? settings.subscriptionsView) === 'timeline'
   const layout = home ? settings.layouts.home : settings.layouts.subscriptions
   const cardStyle = settings.cardStyles[layout]
   const globalHideShorts = useSetting('hideShorts')
@@ -433,10 +434,9 @@ const SubscriptionsView = ({ home, viewer }: { home?: HomeOptions, viewer?: stri
             <select
               aria-label='View subscriptions as'
               value={timeline ? 'timeline' : 'mixed'}
-              onChange={(event: TargetedEvent<HTMLSelectElement>) => setTimeline(event.currentTarget.value === 'timeline')}
+              onChange={(event: TargetedEvent<HTMLSelectElement>) => setView(SUBSCRIPTION_VIEWS[event.currentTarget.selectedIndex]?.value)}
             >
-              <option value='mixed'>Mixed feed</option>
-              <option value='timeline'>Timeline</option>
+              {SUBSCRIPTION_VIEWS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
             <div className='formats' role='group' aria-label='Content type'>
               {FORMATS.filter(label => !hideShorts || label !== 'Shorts').map(label => (

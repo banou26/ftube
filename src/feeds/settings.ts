@@ -5,6 +5,12 @@ import { useEffect, useState } from 'preact/hooks'
 import { homePreferences } from './home-tags'
 import { normalizeHexColor } from '../theme/palette'
 
+/** Subscriptions can group uploads by day independently of the card layout. */
+export const SUBSCRIPTION_VIEWS = [
+  { value: 'mixed', label: 'Mixed feed' },
+  { value: 'timeline', label: 'Timeline' },
+] as const
+
 export type FeedLayoutMode = 'grid' | 'list'
 export type FeedSurface = 'subscriptions' | 'channel' | 'home' | 'other'
 export type FeedLayoutSurface = FeedSurface | 'posts' | 'search' | 'history' | 'playlist'
@@ -72,6 +78,7 @@ export type CustomFeedFilter = {
 
 export type FeedViewSettings = {
   home: HomePreferences
+  subscriptionsView: typeof SUBSCRIPTION_VIEWS[number]['value']
   layouts: Record<FeedLayoutSurface, FeedLayoutMode>
   showDuration: boolean
   showChannelDescriptions: boolean
@@ -117,6 +124,7 @@ export const DEFAULT_LIST_CARD_STYLE: FeedCardStyle = {
 
 export const DEFAULT_FEED_VIEW_SETTINGS: FeedViewSettings = {
   home: homePreferences(),
+  subscriptionsView: 'mixed',
   layouts: {
     subscriptions: 'grid',
     channel: 'grid',
@@ -282,6 +290,7 @@ const coerce = (raw: Partial<Record<keyof FeedViewSettings, unknown>>): FeedView
     : []
 
   return {
+    subscriptionsView: raw.subscriptionsView === 'timeline' ? 'timeline' : 'mixed',
     layouts: Object.fromEntries(
       SURFACES.map(surface => [surface, coerceLayout(rawLayouts[surface], DEFAULT_FEED_VIEW_SETTINGS.layouts[surface])]),
     ) as Record<FeedLayoutSurface, FeedLayoutMode>,

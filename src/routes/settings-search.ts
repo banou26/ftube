@@ -38,7 +38,8 @@ const group = (section: SettingsSectionId, heading: string, entries: Entry[]): S
 
 /** One result per setting, including the fallback when a parent switch is off. */
 export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
-  ...group('home', 'Video cards', [
+  ...group('home', 'Feed display', [
+    ['subscriptions-view', 'Default Subscriptions view', 'subscriptions|timeline|mixed feed|chronological|by day|newest|default view'],
     ['subscriptions-layout', 'Subscriptions layout', 'subscriptions|layout|grid|list|view|feed', {
       targetSelector: '[data-setting-target="subscriptions-layout"] button',
     }],

@@ -18,6 +18,7 @@ import {
   toggleCustomFeedFilter,
   updateFeedCardStyle,
   updateFeedHide,
+  updateFeedViewSettings,
 } from '../../../src/feeds/settings'
 
 describe('feed view settings store', () => {
@@ -34,6 +35,17 @@ describe('feed view settings store', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('keeps the default Subscriptions view separate from layout and accepts only known values', () => {
+    for (const value of [undefined, 'oldest', true, 1, null]) {
+      localStorage.setItem('yt-client:feed-view', JSON.stringify({ subscriptionsView: value }))
+      expect(reloadFeedViewSettings().subscriptionsView).toBe('mixed')
+    }
+    setFeedLayout('subscriptions', 'list')
+    updateFeedViewSettings({ subscriptionsView: 'timeline' })
+    expect(reloadFeedViewSettings()).toMatchObject({ subscriptionsView: 'timeline', layouts: { subscriptions: 'list' } })
+    expect(resetFeedViewSettings().subscriptionsView).toBe('mixed')
   })
 
   it('stores the Home Shorts choice independently of custom filters and defaults older settings to visible', () => {
