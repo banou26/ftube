@@ -152,3 +152,45 @@ test('DeArrow persists settings, fetches by 4-char hash prefix, handles 204 thum
   await expect(page.locator('[data-kb-card-key="video:dockvid0001"] [data-kb-card-primary]')).toHaveText('Clean First Title')
   await expect(page.locator('[data-kb-card-key="video:dockvid0001"] .thumb img').first()).toHaveAttribute('src', /^data:image\/svg\+xml/)
 })
+
+test('the original title switch follows the last word on large and wrapped Watch titles', async ({ page }) => {
+  await hideFknNotice(page)
+  await installMockPlayback(page)
+  await page.addInitScript(() => {
+    if (window === top) localStorage.setItem('yt-client:settings', JSON.stringify({ deArrow: true, deArrowThumbnails: false }))
+  })
+  const replacement = 'How a small team built the interface for a social network'
+  await page.route('https://sponsor.ajay.app/api/branding/**', route => route.fulfill({
+    headers: { 'access-control-allow-origin': '*' },
+    json: { dockvid0001: { titles: [{ title: replacement, original: false, votes: 3 }] } },
+  }))
+  await page.setViewportSize({ width: 2560, height: 1140 })
+  await page.goto('/watch?v=dockvid0001')
+  const title = page.locator('h1.title')
+  const toggle = page.locator('[data-dearrow-toggle]')
+  await expect(title).toHaveText(replacement)
+  await expect(toggle).toHaveText('Show original')
+  const check = async () => {
+    const metrics = await title.evaluate(node => {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      const last = [...range.getClientRects()].at(-1)!
+      const row = node.parentElement!.getBoundingClientRect()
+      const button = document.querySelector('[data-dearrow-toggle]')!.getBoundingClientRect()
+      return { gap: button.left - last.right, cy: button.top + button.height / 2, top: last.top, bottom: last.bottom, end: row.right - button.right }
+    })
+    expect(metrics.gap).toBeGreaterThanOrEqual(4)
+    expect(metrics.gap).toBeLessThanOrEqual(14)
+    expect(metrics.cy).toBeGreaterThanOrEqual(metrics.top)
+    expect(metrics.cy).toBeLessThanOrEqual(metrics.bottom)
+    expect(metrics.end).toBeGreaterThanOrEqual(-1)
+  }
+  await check()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(() => title.evaluate(node => node.getBoundingClientRect().height)).toBeGreaterThan(30)
+  await check()
+  await toggle.click()
+  await expect(title).toHaveText('First Search Video')
+  await expect(toggle).toHaveText('Show DeArrow')
+  await check()
+})

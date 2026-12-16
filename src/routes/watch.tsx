@@ -429,29 +429,25 @@ const style = css`
   }
 
   .title-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.6rem 1.2rem;
     margin: 1.2rem 0 0;
+    overflow-wrap: anywhere;
   }
 
   .title {
-    margin: 1.2rem 0 0;
+    margin: 0;
     font-size: 2rem;
     font-weight: 700;
     line-height: 2.8rem;
     color: var(--text-primary);
   }
 
-  .title-row .title {
-    margin: 0;
-    flex: 1 1 auto;
-    min-width: 0;
-  }
+  .title-row:has(.dearrow-toggle) .title { display: inline; }
 
   .dearrow-toggle {
-    flex: none;
+    display: inline-block;
+    margin-inline-start: 0.8rem;
+    vertical-align: 0.15em;
+    white-space: nowrap;
     height: 2.6rem;
     padding: 0 1rem;
     border: 1px solid var(--border-subtle);
