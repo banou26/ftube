@@ -1,5 +1,8 @@
+import type { HomePreferences } from './home-tags'
+
 import { useEffect, useState } from 'preact/hooks'
 
+import { homePreferences } from './home-tags'
 import { normalizeHexColor } from '../theme/palette'
 
 export type FeedLayoutMode = 'grid' | 'list'
@@ -63,6 +66,7 @@ export type CustomFeedFilter = {
 }
 
 export type FeedViewSettings = {
+  home: HomePreferences
   layouts: Record<FeedSurface, FeedLayoutMode>
   showDuration: boolean
   showChannelDescriptions: boolean
@@ -107,6 +111,7 @@ export const DEFAULT_LIST_CARD_STYLE: FeedCardStyle = {
 }
 
 export const DEFAULT_FEED_VIEW_SETTINGS: FeedViewSettings = {
+  home: homePreferences(),
   layouts: {
     subscriptions: 'grid',
     channel: 'grid',
@@ -287,6 +292,7 @@ const coerce = (raw: Partial<Record<keyof FeedViewSettings, unknown>>): FeedView
       maxMinutes: coerceOptionalMinutes(rawDuration.maxMinutes),
     },
     uploadDate: coerceUploadDate(raw.uploadDate),
+    home: homePreferences(raw.home),
     blockedKeywords: coerceStringList(raw.blockedKeywords),
     blockedChannels: coerceStringList(raw.blockedChannels),
     customFilters,
