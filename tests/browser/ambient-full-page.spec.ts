@@ -370,10 +370,11 @@ const colorSignal = (pixel: RgbPixel) =>
   Math.max(pixel.r, pixel.g, pixel.b) - Math.min(pixel.r, pixel.g, pixel.b)
 
 for (const mode of [
-  // Leave space to sample between the video edge and the signed-out header actions.
+  // Sample clear space between the video and the header actions. Signed-in layouts also reserve
+  // the Rewind and Settings buttons. Keep the minimum sampling distances unchanged.
   { name: 'theater-dark', theme: 'dark' as const, theater: 'theater' as const, signedIn: false, viewport: { width: 1760, height: 660 } },
-  { name: 'theater-light', theme: 'light' as const, theater: 'theater' as const, signedIn: true, viewport: { width: 1680, height: 660 } },
-  { name: 'theater-fullscreen', theme: 'dark' as const, theater: 'fullscreen' as const, signedIn: true, viewport: { width: 1800, height: 600 } },
+  { name: 'theater-light', theme: 'light' as const, theater: 'theater' as const, signedIn: true, viewport: { width: 1840, height: 660 } },
+  { name: 'theater-fullscreen', theme: 'dark' as const, theater: 'fullscreen' as const, signedIn: true, viewport: { width: 1920, height: 600 } },
   { name: 'default-dark', theme: 'dark' as const, theater: 'default' as const, signedIn: true, viewport: { width: 1440, height: 700 } },
   { name: 'default-light', theme: 'light' as const, theater: 'default' as const, signedIn: false, viewport: { width: 1440, height: 700 } },
   { name: 'one-column-mobile', theme: 'dark' as const, theater: 'default' as const, signedIn: false, viewport: { width: 390, height: 844 } },

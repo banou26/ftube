@@ -41,12 +41,13 @@ test('hides .fs-actions pill in FullscreenView when disabled while keeping title
   await expect(player.locator('.fs-top')).toContainText('Fullscreen Harness Video Title')
   await expect(player.getByRole('button', { name: 'More videos' })).toBeVisible()
 
-  // Enabled by default: Like, Dislike, Comments, Share, and Save buttons are rendered in .fs-actions
+  // This video has recommendations and no chat, so the side panel opens on Suggestions.
   await expect(player.locator('.fs-actions')).toBeVisible()
-  for (const label of ['Like', 'Dislike', 'Comments', 'Share', 'Save']) {
+  const actions = ['Like', 'Dislike', 'Suggestions', 'Comments', 'Share', 'Save']
+  for (const label of actions) {
     await expect(player.locator('.fs-actions').getByRole('button', { name: label, exact: true })).toBeVisible()
   }
-  await expect(player.locator('.fs-actions button')).toHaveCount(5)
+  await expect(player.locator('.fs-actions button')).toHaveCount(actions.length)
 
   // Turning showFullscreenActions off hides .fs-actions immediately while keeping title and More videos
   await page.evaluate(async (path) => {

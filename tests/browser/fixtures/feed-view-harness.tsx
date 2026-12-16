@@ -277,6 +277,7 @@ const answers = (operationName: string, variables: Record<string, unknown> = {})
           cursor: null,
         },
         availableTabs: ['HOME', 'VIDEOS', 'SHORTS', 'LIVE'],
+        featuredChannels: [],
         tab: 'VIDEOS',
         sortOptions: ['Latest', 'Popular', 'Oldest'],
         appliedSort: 'Latest',
