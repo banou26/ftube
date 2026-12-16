@@ -604,13 +604,19 @@ test('unifies Theme controls, validates hex without breaking preview, keeps seco
   expect(desktopPreviewBox!.x).toBeGreaterThan(desktopControlsBox!.x)
   await expect(preview).toHaveCSS('position', 'sticky')
 
-  // Narrow 320px: preview stacks above controls with zero horizontal overflow
+  // Wait for the phone navigation to replace the sidebar, then measure both
+  // blocks in the same layout. The resize can otherwise split the two reads.
   await page.setViewportSize({ width: 320, height: 740 })
+  await expect(main.getByRole('link', { name: 'Back to Settings' })).toBeVisible()
   await expect(preview).toHaveCSS('position', 'static')
-  const [narrowPreviewBox, narrowControlsBox] = [await preview.boundingBox(), await controls.boundingBox()]
-  expect(narrowPreviewBox).toBeTruthy()
-  expect(narrowControlsBox).toBeTruthy()
-  expect(narrowPreviewBox!.y + narrowPreviewBox!.height).toBeLessThanOrEqual(narrowControlsBox!.y + 2)
+  await expect(preview).toBeVisible()
+  await expect(controls).toBeVisible()
+  const gap = await custom.evaluate(node => {
+    const sample = node.querySelector('.appearance-preview')!.getBoundingClientRect()
+    const fields = node.querySelector('.appearance-controls')!.getBoundingClientRect()
+    return fields.top - sample.bottom
+  })
+  expect(gap).toBeGreaterThanOrEqual(0)
   await expect.poll(() =>
     page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
   ).toBe(true)
