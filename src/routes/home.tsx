@@ -9,6 +9,7 @@ import { useQuery } from 'urql'
 import { chipStyle } from '../components/ui/choice-styles'
 import { ChevronLeft, ChevronRight, Filter, Search } from '../components/symbols'
 import { PlaylistCard } from '../components/playlist-card'
+import { HomeMissedShelf } from '../components/missed-shelf'
 import { useDocumentTitle } from '../app'
 import { cameBack } from '../back-navigation'
 import { DataFailure } from '../components/data-failure'
@@ -541,6 +542,7 @@ const HomeContent = ({ signedIn }: { signedIn: boolean }) => {
           />
         </Suspense>
       )}
+      {all && hasFeedContent && <HomeMissedShelf videos={[...visibleItems, ...visibleShorts]} />}
       {showSubscriptions
         ? (
           <Suspense fallback={<p className='notice'>Loading subscriptions…</p>}>

@@ -7,6 +7,8 @@ export const SEEN_TTL_MS = 24 * 60 * 60 * 1000
 const listeners = new Set<() => void>()
 let cachedRaw: string | null | undefined
 let cachedEntries: Record<string, number> = {}
+const SAME_VISIT_MS = 1_000
+let latestVisit: { id: string, at: number, previous?: number } | undefined
 
 const emit = () => {
   for (const listener of Array.from(listeners)) listener()
@@ -87,10 +89,27 @@ export const markSubscriptionSeen = (channelId: string, now = Date.now()) => {
   if (!id) return
   const entries = readEntries(now)
   const existing = entries[id]
-  if (existing !== undefined && now - existing < 1_000 && Object.keys(entries).length === Object.keys(cachedEntries).length) {
+  if (existing !== undefined && now - existing < SAME_VISIT_MS && Object.keys(entries).length === Object.keys(cachedEntries).length) {
     return
   }
+  latestVisit = { id, at: now, previous: existing }
   writeEntries({ ...entries, [id]: now })
+}
+
+/** Snapshot the unexpired markers once when filtering a whole subscription feed. */
+export const subscriptionVisits = (): Readonly<Record<string, number>> => readEntries()
+
+/** The current unexpired marker, or undefined when this channel has no recorded visit. */
+export const getSubscriptionSeenAt = (channelId: string, now = Date.now()): number | undefined => {
+  const at = readEntries(now)[channelId]
+  return typeof at === 'number' ? at : undefined
+}
+
+/** A guide click sets the marker before routing. Capture the old value on route entry, before the channel request. */
+export const getPreviousSubscriptionSeenAt = (channelId: string, now = Date.now()): number | undefined => {
+  const at = getSubscriptionSeenAt(channelId, now)
+  if (latestVisit?.id === channelId && latestVisit.at === at && now - at < SAME_VISIT_MS) return latestVisit.previous
+  return at
 }
 
 /** Removes seen entries once YouTube reports `hasNewContent === false`, so future uploads show a fresh dot. */
@@ -116,6 +135,7 @@ export const reconcileSeenSubscriptions = (
 
 /** Clears all stored subscription seen markers, used when signing out. */
 export const clearSeenSubscriptions = () => {
+  latestVisit = undefined
   cachedRaw = null
   cachedEntries = {}
   try {

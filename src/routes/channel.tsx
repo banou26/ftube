@@ -4,7 +4,7 @@ import type { ChannelTab, ChannelViewQuery, CommunityPostsQuery } from '../gener
 
 import { css } from '@emotion/react'
 import { ChevronDown, Link2, Search, Users } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 import { Link, useLocation, useSearch } from 'wouter'
 
@@ -25,10 +25,10 @@ import { VideoGrid } from '../components/video-grid'
 import { EMPTY_PAGES_LIMIT, matchesBlockedKeywords, matchesFeedViewFilter, trailingEmptyPages } from '../feeds/filter'
 import { useFeedViewSettings } from '../feeds/settings'
 import { gql } from '../generated'
-import { useSession } from '../session'
+import { channelKey, useSession } from '../session'
 import { useSetting } from '../settings'
 import { CHANNEL_NOT_FOUND, CHANNEL_UNAVAILABLE } from '../sources/types'
-import { markSubscriptionSeen } from '../subscriptions/seen'
+import { getPreviousSubscriptionSeenAt, markSubscriptionSeen } from '../subscriptions/seen'
 import { CHANNEL_ABOUT_QUERY, ChannelAboutDialog } from './channel-about'
 import { ChannelHome } from './channel-home'
 import { visibleChannelShelves } from './channel-rows'
@@ -60,6 +60,7 @@ const COMMUNITY_POSTS_QUERY = gql(`
         attachedVideo {
           id
           title
+          isShort
           descriptionSnippet
           thumbnail
           thumbnailSrcset
@@ -235,6 +236,7 @@ const CHANNEL_VIEW_QUERY = gql(`
             attachedVideo {
               id
               title
+              isShort
               descriptionSnippet
               thumbnail
               thumbnailSrcset
@@ -276,6 +278,7 @@ const CHANNEL_VIEW_QUERY = gql(`
           attachedVideo {
             id
             title
+            isShort
             descriptionSnippet
             thumbnail
             thumbnailSrcset
@@ -938,7 +941,9 @@ const normalizeHandle = (value: string | null | undefined) =>
  * `user/<name>`), `base` the address without a tab, and `tab` the one the address names.
  */
 export const ChannelPage = ({ id, base, tab: requestedTab }: { id: string, base: string, tab?: ChannelTab }) => {
-  const { signedIn, handle: sessionHandle } = useSession()
+  const { signedIn, handle: sessionHandle, accounts } = useSession()
+  const viewer = signedIn ? channelKey(accounts.find(account => account.selected) ?? {}) : undefined
+  const enteredWith = useMemo(() => getPreviousSubscriptionSeenAt(id), [id, viewer])
   const search = useSearch()
   const urlParams = new URLSearchParams(search)
   const [location, navigate] = useLocation()
@@ -952,7 +957,7 @@ export const ChannelPage = ({ id, base, tab: requestedTab }: { id: string, base:
   const feedKey = `${id}|${tab ?? ''}|${sort ?? ''}|${filter ?? ''}|${channelQuery ?? ''}`
   const [loaded, setLoaded] = useState<{ id: string, pages: VideosPage[] }>({ id: feedKey, pages: [] })
   const pages = loaded.id === feedKey ? loaded.pages : []
-  const [{ data: answer, error, fetching }, reexecute] = useQuery({
+  const [{ data: answer, error, fetching, operation }, reexecute] = useQuery({
     query: CHANNEL_VIEW_QUERY,
     variables: { id, tab, sort, filter, query: channelQuery, cursor: pages[pages.length - 1]?.cursor }
   })
@@ -961,9 +966,13 @@ export const ChannelPage = ({ id, base, tab: requestedTab }: { id: string, base:
   if (answer) lastAnswer.current = { key: feedKey, data: answer }
   const data = answer ?? (pages.length > 0 && lastAnswer.current?.key === feedKey ? lastAnswer.current.data : undefined)
   const channel = data?.channel.channel
+  const currentId = operation?.variables.id === id ? channel?.id : undefined
+  const previousVisit = useMemo(() => currentId && currentId !== id
+    ? getPreviousSubscriptionSeenAt(currentId)
+    : enteredWith, [currentId, id, enteredWith, viewer])
   useEffect(() => {
-    if (signedIn && channel?.id) markSubscriptionSeen(channel.id)
-  }, [signedIn, channel?.id])
+    if (signedIn && currentId) markSubscriptionSeen(currentId)
+  }, [signedIn, currentId])
   const unavailable = error?.graphQLErrors.find(entry => entry.message.startsWith(CHANNEL_UNAVAILABLE))
   const missing = error?.graphQLErrors.some(entry => entry.message === CHANNEL_NOT_FOUND) === true
   const page = data?.channel.videos
@@ -1377,7 +1386,13 @@ export const ChannelPage = ({ id, base, tab: requestedTab }: { id: string, base:
           : activeTab === 'HOME' && visibleHome
           ? (
             <div className='videos'>
-              <ChannelHome home={visibleHome} interactive />
+              <ChannelHome
+                home={visibleHome}
+                interactive
+                visit={viewer && currentId && channel && !isOwnChannel && (channel.isSubscribed || previousVisit !== undefined)
+                  ? { channel, viewer, previousVisit }
+                  : undefined}
+              />
               {!visibleHome.featured && visibleHome.shelves.length === 0
                 ? <p className='status'>{visibleHome.message ?? emptyMessageFor('HOME')}</p>
                 : undefined}

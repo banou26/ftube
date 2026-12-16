@@ -24,6 +24,22 @@ describe('seen subscriptions store', () => {
     vi.unstubAllGlobals()
   })
 
+  it('preserves the prior visit during a guide click and route mount, then clears it on account change', async () => {
+    const { markSubscriptionSeen, getPreviousSubscriptionSeenAt, getSubscriptionSeenAt, clearSeenSubscriptions } = await load()
+    const first = 1_700_000_000_000
+    const next = first + 5_000
+    markSubscriptionSeen('UC1', first)
+    expect(getPreviousSubscriptionSeenAt('UC1', first + 1)).toBeUndefined()
+    expect(getPreviousSubscriptionSeenAt('UC1', next)).toBe(first)
+    markSubscriptionSeen('UC1', next)
+    markSubscriptionSeen('UC1', next + 50)
+    expect(getPreviousSubscriptionSeenAt('UC1', next + 100)).toBe(first)
+    expect(getSubscriptionSeenAt('UC1', next + 100)).toBe(next)
+    expect(getPreviousSubscriptionSeenAt('UC2', next + 100)).toBeUndefined()
+    clearSeenSubscriptions()
+    expect(getPreviousSubscriptionSeenAt('UC1', next + 101)).toBeUndefined()
+  })
+
   it('marks, persists, expires after TTL, and clears seen channel markers', async () => {
     const t0 = 1_700_000_000_000
     const {

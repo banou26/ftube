@@ -9,6 +9,7 @@ import { Link } from 'wouter'
 
 import { formatDuration, formatMeta } from '../components/format'
 import { linkifyRuns } from '../components/linkify'
+import { MissedShelf, useMissedShelf } from '../components/missed-shelf'
 import { PlaylistCard } from '../components/playlist-card'
 import { PostCard } from '../components/post-card'
 import { PreviewTriggerButton, usePreviewActivation } from '../components/preview-trigger'
@@ -482,10 +483,49 @@ const FeaturedVideo = ({ featured }: { featured: Featured }) => {
   )
 }
 
-export const ChannelHome = ({ home, interactive = false }: { home: Home, interactive?: boolean }) => (
+type ChannelVisit = {
+  channel: ChannelViewQuery['channel']['channel']
+  viewer: string
+  previousVisit?: number
+}
+
+const ChannelRows = ({ home, interactive, visit }: { home: Home, interactive: boolean, visit: ChannelVisit }) => {
+  const row = useMissedShelf({
+    kind: 'channel',
+    channel: visit.channel,
+    previousVisit: visit.previousVisit,
+    featuredId: home.featured?.id,
+    shelves: home.shelves,
+  }, visit.viewer)
+  const videos = new Set<string>()
+  const posts = new Set<string>()
+  for (const item of row.items) {
+    if (item.kind === 'video') videos.add(item.video.id)
+    else posts.add(item.post.id)
+  }
+  return (
+    <>
+      <MissedShelf surface='channel' interactive={interactive} {...row} />
+      {home.shelves.map((shelf, index) => {
+        const remaining = {
+          ...shelf,
+          videos: shelf.videos.filter(video => !videos.has(video.id)),
+          posts: shelf.posts.filter(post => !posts.has(post.id)),
+        }
+        if (!remaining.videos.length && !remaining.posts.length && !shelf.shorts.length && !shelf.channels.length
+          && !shelf.games.length && !shelf.playlists.length) return null
+        return <ShelfRow key={`${index}:${shelf.title}`} shelf={remaining} interactive={interactive} />
+      })}
+    </>
+  )
+}
+
+export const ChannelHome = ({ home, interactive = false, visit }: { home: Home, interactive?: boolean, visit?: ChannelVisit }) => (
   <div css={style}>
     {home.featured ? <FeaturedVideo featured={home.featured} /> : undefined}
-    {home.shelves.map((shelf, index) => <ShelfRow key={`${index}:${shelf.title}`} shelf={shelf} interactive={interactive} />)}
+    {visit
+      ? <ChannelRows key={`${visit.viewer}/${visit.channel.id}`} home={home} interactive={interactive} visit={visit} />
+      : home.shelves.map((shelf, index) => <ShelfRow key={`${index}:${shelf.title}`} shelf={shelf} interactive={interactive} />)}
   </div>
 )
 
