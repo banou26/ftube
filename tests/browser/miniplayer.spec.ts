@@ -46,6 +46,10 @@ const videoIdOf = (url: string) => new URL(url, 'http://localhost').searchParams
 
 test('draws youtube.com\'s box, title and channel, and Expand, Close, Play and the clock on hover', async ({ page }) => {
   test.setTimeout(300_000)
+  // Leave room for the wheel to adjust volume in both directions, independent of the player's default.
+  await page.addInitScript(() => {
+    if (window === top) localStorage.setItem('yt-client:settings', JSON.stringify({ volume: 0.5, muted: false }))
+  })
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto(`/watch?v=${VIDEO_ID}`)
   const video = await startPlayback(page)
@@ -107,6 +111,8 @@ test('draws youtube.com\'s box, title and channel, and Expand, Close, Play and t
   // the clicked button keeps the focus, and the controls still go with the pointer; moving the focus by key shows them
   await page.mouse.move(10, 400)
   await expect.poll(() => opacity(controls)).toBe('0')
+  await page.keyboard.press('Shift+Tab')
+  await expect(mini.getByRole('slider', { name: 'Seek' })).toBeFocused()
   await page.keyboard.press('Shift+Tab')
   await expect(mini.getByRole('button', { name: 'Close miniplayer' })).toBeFocused()
   await expect.poll(() => opacity(corners)).toBe('1')

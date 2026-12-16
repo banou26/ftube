@@ -89,7 +89,7 @@ test('lists a channel\'s products on its Store tab, each linking to its page on 
     await expect(product.locator('.product-merchant')).toHaveText(/^From \S/)
   }
   await expect(products.filter({ hasText: 'From MKBHD' }).first()).toHaveAttribute('href', /^https:\/\/mkbhd\.com\//)
-  await expect(products.locator('.product-price').first()).toHaveText(/\d|Unavailable/)
+  await expect(products.locator('.product-price').first()).toHaveText(/\d|^(?:Unavailable|Out of stock)$/)
   await expect.poll(() => products.locator('img').first().evaluate((img: HTMLImageElement) => img.naturalWidth), {
     message: 'the first product\'s picture loads',
     timeout: 30_000,
