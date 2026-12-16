@@ -19,7 +19,7 @@ import { firstCreatorReply, replyLabel } from '../comments/reply-branch'
 import { useCommentSearch } from '../comments/use-comment-search'
 import { discussionView } from '../comments/views'
 import { gql } from '../generated'
-import { Close, Comments as RepliesIcon, CreatorHeart as Heart, Dislike, ExpandLess, ExpandMore, Like, Pin, Reply, Sort } from './symbols'
+import { Close, Comments as RepliesIcon, CreatorHeart as Heart, Dislike, ExpandLess, ExpandMore, Like, Pin, Sort } from './symbols'
 import { fetchRydComments, fetchRydReplies } from '../ryd-comments'
 import { useSession } from '../session'
 import { getSettings, subscribeSettings, useSetting } from '../settings'
@@ -355,9 +355,7 @@ const style = css`
   }
 
   .reply {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.6rem;
+    flex: none;
     height: 3.2rem;
     padding: 0 0.8rem;
     border: none;
@@ -374,18 +372,13 @@ const style = css`
     background: var(--bg-hover);
   }
 
-  .reply-controls {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.2rem;
-    min-width: 0;
-  }
-
-  .actions .branch-count {
-    gap: 0.3rem;
+  .replies.branch-count {
+    gap: 0.45rem;
     height: 3.2rem;
     margin: 0;
-    padding: 0 0.6rem;
+    padding: 0 0.7rem 0 1rem;
+    max-width: 100%;
+    white-space: nowrap;
     border-radius: 1.6rem;
     background: var(--bg-chip);
     color: var(--text-primary);
@@ -393,41 +386,29 @@ const style = css`
     font-variant-numeric: tabular-nums;
   }
 
-  .actions .branch-count > svg:first-of-type {
-    color: var(--brand-red);
-  }
-
-  .actions .branch-count:is(:hover, :focus-visible) {
-    background: var(--bg-chip-hover);
-  }
+  .replies.branch-count:is(:hover, :focus-visible) { background: var(--bg-chip-hover); }
+  html[data-theme='dark'] & .branch-count > svg:first-of-type { color: #fff; }
 
   .has-replies:not(:has(> .body > .replies-block.expanded)) > .body > .comment-lead:has(.branch-count)::before {
     bottom: 1.6rem;
   }
 
-  @container comment (max-width: 30rem) {
-    .reply {
-      justify-content: center;
-      width: 3.2rem;
-      padding: 0;
-    }
-
-    .reply .label {
-      display: none;
-    }
+  @container comment (max-width: 34rem) {
+    .actions { gap: 0.2rem; }
+    .actions .action { width: 2.8rem; }
+    .actions .reply { padding-inline: 0.6rem; }
+    .actions .branch-count { gap: 0.3rem; padding-inline: 0.6rem; }
   }
 
-  @container comment (max-width: 24rem) {
-    .actions .reply-controls { display: contents; }
-    .actions .branch-count {
-      margin-top: 0.2rem;
-      max-width: 100%;
-    }
+  @container comment (max-width: 29rem) {
+    .actions .branch-count svg:last-of-type { display: none; }
+    .actions .reply { padding-inline: 0.4rem; }
+    .actions .branch-count { padding-inline: 0.65rem; }
   }
 
   @container comment (max-width: 17rem) {
     .actions { gap: 0; }
-    .actions .action, .actions .reply { width: 2.4rem; }
+    .actions .action { width: 2.4rem; }
     .actions .creator-heart { width: 2rem; }
     .actions .like-count,
     .actions .dislike-count {
@@ -978,7 +959,6 @@ const style = css`
 
   &.compact .reply {
     height: 2.8rem;
-    padding: 0 1rem;
   }
 
   &.compact .replies:not(.branch-count) {
@@ -1480,13 +1460,8 @@ const CommentActions = ({ comment, customEmojis = [], children }: {
         </button>
         {dislikeCount !== undefined ? <span className='dislike-count'>{formatCompact(dislikeCount)}</span> : undefined}
         {comment.isHearted ? <CreatorHeart avatar={comment.heartAvatar} tooltip={comment.heartTooltip} /> : undefined}
-        <span className='reply-controls'>
-          <button type='button' className='reply' aria-label='Reply' title='Reply' disabled={!token && signedIn} onClick={reply}>
-            <Reply size={20} />
-            <span className='label'>Reply</span>
-          </button>
-          {children}
-        </span>
+        <button type='button' className='reply' disabled={!token && signedIn} onClick={reply}>Reply</button>
+        {children}
       </div>
       {replying
         ? (
@@ -1631,6 +1606,16 @@ type CommentBranchProps = {
   translation: CommentTranslationConfig
 }
 
+const threadLabel = (total: number) => total ? `Comments, ${replyLabel(total)}` : 'Comments'
+
+const ThreadLabel = ({ total, open }: { total: number, open: boolean }) => (
+  <>
+    <RepliesIcon size={16} filled={open} />
+    Comments{total ? ' ' + formatCompact(total) : ''}
+    {open ? <ExpandLess size={16} /> : <ExpandMore size={16} />}
+  </>
+)
+
 const CommentBranch = (props: CommentBranchProps) => {
   const { comment, children, customEmojis, videoId, defaultOpen } = props
   if (comment.replies?.length || comment.repliesCursor) {
@@ -1671,7 +1656,6 @@ const ReplyThread = (
     key: reply => reply.id,
   })
   const total = Math.max(count ?? 0, items.length)
-  const label = replyLabel(total)
   const preview = !open && allowPreview ? firstCreatorReply(items) : undefined
   const visibleItems = open ? items : preview ? [preview] : []
   // Cap visual indentation at depth 2 in narrow Shorts panels so deeper nested replies keep full width.
@@ -1709,16 +1693,13 @@ const ReplyThread = (
             ref={toggleRef}
             type='button'
             className='replies branch-count'
-            title={label}
-            aria-label={label}
+            aria-label={threadLabel(total)}
             aria-controls={branchId}
             aria-expanded={open}
             onClick={() => setOpen(value => !value)}
             onKeyDown={(event: KeyboardEvent) => { if (event.key === ' ') event.stopPropagation() }}
           >
-            <RepliesIcon size={16} />
-            {total ? formatCompact(total) : label}
-            {open ? <ExpandLess size={16} /> : <ExpandMore size={16} />}
+            <ThreadLabel total={total} open={open} />
           </button>
         </CommentActions>
       </div>
@@ -1847,16 +1828,15 @@ const RydReplies = ({ rootId, count }: { rootId: string, count: number }) => {
     setOpen(false)
   }
 
-  const label = count === 1 ? '1 reply' : `${count} replies`
   const hideToggle = open && items.length > 0
 
   return (
     <div className={hideToggle ? 'replies-block expanded' : 'replies-block'}>
       {!hideToggle
         ? (
-          <button ref={toggleRef} type='button' className='replies' aria-expanded={open} onClick={toggle}>
-            {label}
-            {open ? <ExpandLess size={20} /> : <ExpandMore size={20} />}
+          <button ref={toggleRef} type='button' className='replies branch-count' aria-label={threadLabel(count)}
+            aria-expanded={open} onClick={toggle}>
+            <ThreadLabel total={count} open={open} />
           </button>
         )
         : undefined}

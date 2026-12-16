@@ -65,8 +65,10 @@ test('comment actions align on one row with short and large counts and keep acce
   await expect(row.getByRole('button', { name: 'Reply', exact: true })).toBeVisible()
   for (const width of [320, 390, 1366]) {
     await page.setViewportSize({ width, height: 720 })
-    const replies = row.getByRole('button', { name: '2 replies' })
-    await expect(replies).toBeVisible()
+    const replies = row.getByRole('button', { name: 'Comments, 2 replies' })
+    await expect(replies).toHaveText('Comments 2')
+    await expect(row.locator('.reply')).toHaveText('Reply')
+    await expect(row.locator('.reply svg')).toHaveCount(0)
     await expect(replies).toHaveAttribute('aria-expanded', 'false')
     for (const count of ['0', '999.9M']) {
       const metrics = await row.evaluate((el, text) => {
@@ -84,7 +86,7 @@ test('comment actions align on one row with short and large counts and keep acce
         }
       }, count)
       expect(metrics.names).toEqual(['Like', 'Dislike', 'Loved by Creator', 'Reply'])
-      expect(metrics.sizes).toEqual([20, 20, 20])
+      expect(metrics.sizes).toEqual([20, 20, undefined])
       expect(metrics.drift, `${width}px, ${count} ${JSON.stringify(metrics.dimensions)}`).toBeLessThanOrEqual(1)
       expect(metrics.overflow).toBeLessThanOrEqual(1)
       if (width >= 390) expect(Math.abs(metrics.branchGap)).toBeLessThanOrEqual(1)

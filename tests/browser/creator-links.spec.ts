@@ -94,7 +94,7 @@ test('comment and reply bylines use the same profile as their avatar without cha
   await expect(card).toContainText('Joined Mar 15, 2016')
   await expect(card.getByRole('button', { name: 'Subscribe' })).toBeVisible()
   await page.keyboard.press('Escape')
-  await thread.getByRole('button', { name: '2 replies', exact: true }).click()
+  await thread.getByRole('button', { name: 'Comments, 2 replies', exact: true }).click()
   const reply = thread.locator('.reply-row a.name').first()
   await reply.press('ArrowDown')
   await expect(card).toContainText('Reply Author')

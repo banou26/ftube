@@ -39,7 +39,7 @@ test('translates foreign comments and replies manually, toggles See original, an
   await expect(jaComment.locator('[data-comment-translate="idle"]').first()).toHaveText('Translate to English')
 
   // Expanding replies lets users translate foreign replies inside the thread too.
-  await jaComment.getByRole('button', { name: '1 reply', exact: true }).click()
+  await jaComment.getByRole('button', { name: 'Comments, 1 reply', exact: true }).click()
   const reply = jaComment.locator('.reply-row').first()
   await expect(reply.locator('[data-comment-translate="idle"]')).toHaveText('Translate to English')
   await reply.locator('[data-comment-translate="idle"]').click()
@@ -102,7 +102,7 @@ test('persists Comments & emoji settings, supports search, and auto-translates w
   await expect(jaComment.locator('[data-comment-translate="idle"]').first()).toHaveText('Translate to French')
 
   // Expanding replies auto-translates the newly rendered Spanish reply into French while keeping parent original.
-  await jaComment.getByRole('button', { name: '1 reply', exact: true }).click()
+  await jaComment.getByRole('button', { name: 'Comments, 1 reply', exact: true }).click()
   const reply = jaComment.locator('.reply-row').first()
   await expect(reply.locator('[data-comment-translated="true"]')).toHaveText('[fr] What a great video, I love it so much!')
   await expect(jaComment.locator('> .body > .comment-lead [data-comment-translated="true"]')).toHaveCount(0)

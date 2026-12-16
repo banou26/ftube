@@ -159,7 +159,7 @@ test('uses a single compact header, pins the composer while scrolling, avoids 0 
   expect(compactCollapsedStem.borderLeftWidth).toBeGreaterThan(0)
   expect(compactCollapsedStem.borderBottomWidth).toBeGreaterThan(0)
 
-  await firstComment.getByRole('button', { name: '1 reply', exact: true }).first().click()
+  await firstComment.getByRole('button', { name: 'Comments, 1 reply', exact: true }).first().click()
   const depth3Reply = firstComment.locator('.reply-list[data-depth="3"]')
   await expect(depth3Reply).toBeVisible()
   const compactExpandedStem = await readCompactStem()
@@ -167,7 +167,7 @@ test('uses a single compact header, pins the composer while scrolling, avoids 0 
   expect(compactExpandedStem.borderLeftWidth).toBeGreaterThan(0)
   expect(compactExpandedStem.borderBottomWidth).toBe(0)
   expect(await panel.locator('button.replies').allTextContents()).not.toContain('0 replies')
-  await depth3Reply.getByRole('button', { name: '1 reply', exact: true }).click()
+  await depth3Reply.getByRole('button', { name: 'Comments, 1 reply', exact: true }).click()
   await expect(firstComment).toContainText('Depth 4 deepest reply shares depth 2 rail.')
 
   const depthMetrics = await firstComment.evaluate((el) => {

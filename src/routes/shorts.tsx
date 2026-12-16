@@ -273,7 +273,8 @@ const style = css`
     position: relative;
     display: flex;
     flex-direction: column;
-    width: 42rem;
+    width: clamp(44rem, 31vw, 49rem);
+    min-width: 0;
     max-width: 100%;
     height: 100%;
     border-radius: 1.2rem;

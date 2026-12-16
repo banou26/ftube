@@ -132,3 +132,27 @@ test('keeps the disabled post state free of search and composer controls', async
   await expect(host.getByRole('tablist')).toHaveCount(0)
   await expect(host.getByRole('textbox')).toHaveCount(0)
 })
+
+test('all five comment views fit without a scroll strip and stay reachable with the keyboard', async ({ page }) => {
+  const host = await open(page, 'regular', true)
+  const tabs = host.getByRole('tablist', { name: 'Comment views' })
+  for (const width of [480, 420, 390, 360, 320, 290]) {
+    await page.setViewportSize({ width, height: 780 })
+    await tabs.getByRole('tab', { name: 'Top', exact: true }).focus()
+    for (let step = 0; step < 5; step++) {
+      const layout = await tabs.evaluate(node => {
+        const frame = node.getBoundingClientRect()
+        const rects = Array.from(node.querySelectorAll('[role="tab"]'), tab => tab.getBoundingClientRect())
+        return {
+          overflow: node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight,
+          clipped: rects.some(rect => rect.left < frame.left - 1 || rect.right > frame.right + 1),
+          rows: new Set(rects.map(rect => Math.round(rect.top))).size,
+        }
+      })
+      expect(layout.overflow || layout.clipped, `${width}px at step ${step}`).toBe(false)
+      if (width >= 360) expect(layout.rows).toBe(1)
+      await page.keyboard.press('ArrowRight')
+      await expect(tabs.getByRole('tab', { selected: true })).toBeFocused()
+    }
+  }
+})

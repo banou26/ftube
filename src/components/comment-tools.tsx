@@ -3,7 +3,7 @@ import type { useCommentSearch } from '../comments/use-comment-search'
 import type { CommentView } from '../comments/views'
 
 import { css } from '@emotion/react'
-import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useRef, useState } from 'preact/hooks'
 
 import { COMMENT_VIEWS } from '../comments/views'
 import { Check, Close, Search } from './symbols'
@@ -27,11 +27,11 @@ const style = css`
     min-width: 0;
     max-width: 100%;
     gap: 0.8rem;
-    overflow-x: auto;
-    scrollbar-width: thin;
+    flex-wrap: wrap;
   }
 
   .hashtag-options { margin-top: 1.2rem; }
+  .hashtag-options button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 
   .view-choice {
     ${chipStyle}
@@ -115,6 +115,23 @@ const style = css`
     .comment-find { max-width: none; }
   }
 
+  @container (max-width: 60rem) {
+    .comment-tabs { width: 100%; gap: clamp(0.35rem, 1.5cqw, 0.8rem); }
+    .comment-tabs .view-choice {
+      flex: 1 0 auto;
+      padding-inline: clamp(0.4rem, 1.8cqw, 1rem);
+    }
+  }
+
+  @container (max-width: 37rem) {
+    .comment-tabs .view-choice { font-size: 1.3rem; padding-inline: 0.4rem; }
+    .comment-tabs .view-choice svg { display: none; }
+  }
+
+  @container (max-width: 28rem) {
+    .comment-tabs .view-choice { flex-basis: 30%; }
+  }
+
   @media (max-width: 656px) {
     .comment-find input { font-size: 1.6rem; }
   }
@@ -132,24 +149,8 @@ export const CommentTools = ({ view, select, search, topics, topic, chooseTopic,
   panelId: string
 }) => {
   const input = useRef<HTMLInputElement>(null)
-  const tabs = useRef<HTMLDivElement>(null)
   const [draft, setDraft] = useState(search.query)
   const { query, results, setQuery, stop, resume } = search
-  useLayoutEffect(() => {
-    const rail = tabs.current
-    const selected = rail?.querySelector<HTMLElement>('[aria-selected="true"]')
-    if (!rail || !selected) return
-    const reveal = () => {
-      const frame = rail.getBoundingClientRect()
-      const tab = selected.getBoundingClientRect()
-      if (tab.left < frame.left) rail.scrollLeft += tab.left - frame.left
-      else if (tab.right > frame.right) rail.scrollLeft += tab.right - frame.right
-    }
-    reveal()
-    const observer = new ResizeObserver(reveal)
-    observer.observe(rail)
-    return () => observer.disconnect()
-  }, [view])
   const clear = () => {
     setDraft('')
     setQuery('')
@@ -174,7 +175,7 @@ export const CommentTools = ({ view, select, search, topics, topic, chooseTopic,
   return (
     <div css={style}>
       <div className='comment-tools'>
-        <div className='comment-tabs' ref={tabs} role='tablist' aria-label='Comment views'>
+        <div className='comment-tabs' role='tablist' aria-label='Comment views'>
           {COMMENT_VIEWS.map(({ id, label }, index) => (
             <button
               key={id}

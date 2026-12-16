@@ -188,7 +188,7 @@ test('shows Return YouTube Dislike comments, replies and sorting when YouTube co
   await expect(section.locator('[data-ryd-dislikes]')).toHaveText('4')
 
   // Expand replies from RYD
-  await section.getByRole('button', { name: '1 reply' }).click()
+  await section.getByRole('button', { name: 'Comments, 1 reply' }).click()
   await expect(section).toContainText('Replier')
   await expect(section).toContainText('Reply on disabled video')
   await expect(section.locator('.reply-row [data-ryd-dislikes]')).toHaveText('0')

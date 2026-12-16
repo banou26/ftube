@@ -44,7 +44,7 @@ test('renders creator hearts, vertical reply thread connectors, creator pills, a
   await expect(fallbackHeart.locator('img')).toHaveCount(0)
   await expect(fallbackHeart.locator('svg')).toBeVisible()
 
-  const repliesToggle = firstComment.getByRole('button', { name: '2 replies', exact: true })
+  const repliesToggle = firstComment.getByRole('button', { name: 'Comments, 2 replies', exact: true })
   await repliesToggle.click()
   const replyRows = firstComment.locator('.reply-list .reply-row')
   await expect(replyRows).toHaveCount(2)
@@ -183,7 +183,7 @@ test('opens mini profile card when clicking top-level or reply commenter avatar'
   await page.keyboard.press('Escape')
   await expect(card).toHaveCount(0)
 
-  const repliesToggle = firstComment.getByRole('button', { name: '2 replies', exact: true })
+  const repliesToggle = firstComment.getByRole('button', { name: 'Comments, 2 replies', exact: true })
   await repliesToggle.click()
   await firstComment.getByRole('button', { name: 'View @reply1 profile', exact: true }).click()
   const replyCard = page.locator('[data-comment-profile-card="UC2"]')
@@ -241,7 +241,7 @@ test('renders nested comment replies with curved connectors, per-reply actions, 
   expect(collapsedStem.borderBottomWidth).toBeGreaterThan(0)
   expect(collapsedStem.borderBottomLeftRadius).toBeGreaterThan(0)
 
-  await firstComment.getByRole('button', { name: '3 replies', exact: true }).click()
+  await firstComment.getByRole('button', { name: 'Comments, 3 replies', exact: true }).click()
 
   const lvl1Row = firstComment.locator(':scope > .body > .replies-block > .reply-list > .reply-rows > .reply-row').nth(0)
   await expect(lvl1Row).toBeVisible()
@@ -285,7 +285,7 @@ test('renders nested comment replies with curved connectors, per-reply actions, 
   expect(lvl2Curve.borderBottomWidth).toBeGreaterThan(0)
   expect(lvl2Curve.borderBottomLeftRadius).toBeGreaterThan(0)
 
-  await lvl2Row.getByRole('button', { name: '1 reply', exact: true }).click()
+  await lvl2Row.getByRole('button', { name: 'Comments, 1 reply', exact: true }).click()
   const lvl3Row = lvl2Row.locator(':scope > .body > .replies-block > .reply-list > .reply-rows > .reply-row').nth(0)
   await expect(lvl3Row).toContainText('Level 3 nested reply')
 
@@ -439,12 +439,12 @@ test('aligns multi-level thread trunks with parent avatars, hides open toggle, a
   }).toPass({ timeout: 120_000 })
 
   const firstComment = root.locator('.comment').nth(0)
-  await firstComment.getByRole('button', { name: '3 replies', exact: true }).click()
+  await firstComment.getByRole('button', { name: 'Comments, 3 replies', exact: true }).click()
 
   const lvl1Row = firstComment.locator(':scope > .body > .replies-block > .reply-list > .reply-rows > .reply-row').nth(0)
   await expect(lvl1Row).toBeVisible()
   const lvl2Row = lvl1Row.locator(':scope > .body > .replies-block > .reply-list > .reply-rows > .reply-row').nth(0)
-  await lvl2Row.getByRole('button', { name: '1 reply', exact: true }).click()
+  await lvl2Row.getByRole('button', { name: 'Comments, 1 reply', exact: true }).click()
   const lvl3Row = lvl2Row.locator(':scope > .body > .replies-block > .reply-list > .reply-rows > .reply-row').nth(0)
   await expect(lvl3Row).toBeVisible()
 
