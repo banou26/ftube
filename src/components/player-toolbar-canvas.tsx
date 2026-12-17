@@ -369,7 +369,6 @@ const dropAt = (root: HTMLElement, x: number, y: number, bar: boolean): Drop => 
 const BarSymbol = ({ id }: { id: PlayerBarControlId }) => {
   if (id === 'time') return <span>1:23 / 3:38</span>
   if (id === 'title') return <span>Video title</span>
-  if (id === 'speed') return <span>1×</span>
   if (id === 'divider') return <span className='divider' />
   const Icon = CONTROL_ICONS[id]
   return <Icon size={20} strokeWidth={1.8} aria-hidden='true' />

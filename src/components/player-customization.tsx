@@ -73,9 +73,9 @@ const launcher = css`
   }
 `
 
-const Control = ({ id, speed }: { id: PlayerBarControlId, speed: number }) => {
+const Control = ({ id }: { id: PlayerBarControlId }) => {
   const Icon = CONTROL_ICONS[id]
-  const text = id === 'time' ? '1:23 / 4:05' : id === 'chapter' ? 'Intro' : id === 'speed' ? rateDetail(speed)
+  const text = id === 'time' ? '1:23 / 4:05' : id === 'chapter' ? 'Intro'
     : id === 'title' ? 'Video title' : id === 'spacer' || id === 'divider' ? '' : undefined
   return <span data-preview-control={id}>{text ?? <Icon size={19} />}</span>
 }
@@ -107,7 +107,7 @@ export const PlayerCustomization = ({ settings, onUpdate }: PreferenceProps) => 
     if (!visible?.length) return null
     return (
       <span className={`controls ${side}`} data-preview-side={side}>
-        {visible.map(id => <Control key={id} id={id} speed={settings.playbackRate} />)}
+        {visible.map(id => <Control key={id} id={id} />)}
       </span>
     )
   }

@@ -1,12 +1,14 @@
 import { css } from '@emotion/react'
-import { ChevronLeft, ChevronRight, Code, Gauge, Link, Pause, Play, Volume2, VolumeX } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Code, Link, Pause, Play, Volume2, VolumeX } from 'lucide-react'
+
+import { PlaybackSpeedIcon } from '../components/player-control-icons'
 
 const ICONS = {
   play: Play,
   pause: Pause,
   volume: Volume2,
   mute: VolumeX,
-  speed: Gauge,
+  speed: PlaybackSpeedIcon,
   link: Link,
   code: Code,
 }

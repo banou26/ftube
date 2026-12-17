@@ -16,7 +16,6 @@ import {
   Bookmark,
   Captions,
   Clock,
-  Gauge,
   Maximize,
   MoveHorizontal,
   Pencil,
@@ -67,6 +66,28 @@ export const QUALITY_ICONS: Record<QualityBadge | 'pending', ControlIcon> = {
   pending: qualityIcon('M8 12h.01M12 12h.01M16 12h.01'),
 }
 
+/** YouTube playback speed icon: open circular dial with center needle pointing to 2 o'clock. */
+export const PlaybackSpeedIcon: ControlIcon = ({ size = 24, strokeWidth = 2, ...props }) =>
+  h('svg', {
+    ...props,
+    width: size,
+    height: size,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': strokeWidth,
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+    'aria-hidden': true,
+    'data-speed-icon': 'true',
+  },
+  h('path', { d: 'M20.91 10.75A9 9 0 1 1 17.54 4.91' }),
+  h('path', {
+    d: 'M11.55 10.36L17.89 8.6L13.19 13.21A1.7 1.7 0 1 1 11.55 10.36Z',
+    fill: 'currentColor',
+    'stroke-width': 0.5,
+  }))
+
 /** Shared symbols for the menu, toolbar and layout editor. */
 export const MENU_ICONS: Record<PlayerSettingsMenuItemId, ControlIcon> = {
   stableVolume: AudioLines,
@@ -81,7 +102,7 @@ export const MENU_ICONS: Record<PlayerSettingsMenuItemId, ControlIcon> = {
   audioTrack: Languages,
   audioChannel: Headphones,
   sleepTimer: Moon,
-  playbackSpeed: Gauge,
+  playbackSpeed: PlaybackSpeedIcon,
   quality: QUALITY_ICONS.HD,
 }
 

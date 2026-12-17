@@ -12,7 +12,6 @@ import {
   Check,
   ChevronLeft,
   CircleX,
-  Gauge,
   Languages,
   Maximize,
   Minimize,
@@ -26,6 +25,7 @@ import { cloneElement } from 'preact'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
+import { PlaybackSpeedIcon } from '../components/player-control-icons'
 import { hashtagHrefFor, RichText } from '../components/rich-text'
 import { MenuDivider, MenuItem, Popup, useDismiss } from '../components/ui/popup'
 import { VerifiedBadge } from '../components/verified-badge'
@@ -333,7 +333,7 @@ export const ShortsOptionsMenu = ({
                     Audio Track
                   </MenuItem>
                   <MenuItem
-                    icon={Gauge}
+                    icon={PlaybackSpeedIcon}
                     detail={rateDetail(playbackRate)}
                     disabled={!media}
                     submenu

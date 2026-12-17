@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import type shaka from 'shaka-player'
 
 import { css } from '@emotion/react'
-import { Captions, CaptionsOff, Check, ChevronDown, ChevronLeft, ChevronRight, Gauge, Headphones, Languages, LayoutPanelTop, Maximize, Minimize, Moon, Pause, PictureInPicture, PictureInPicture2, Play, Plus, Repeat, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, SlidersHorizontal, X } from 'lucide-react'
+import { Captions, CaptionsOff, Check, ChevronDown, ChevronLeft, ChevronRight, Headphones, Languages, LayoutPanelTop, Maximize, Minimize, Moon, Pause, PictureInPicture, PictureInPicture2, Play, Plus, Repeat, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, SlidersHorizontal, X } from 'lucide-react'
 import { createPortal, lazy, Suspense } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 
@@ -1312,14 +1312,6 @@ const style = css`
     cursor: default;
   }
 
-  .bar.extended .bar-speed {
-    width: auto;
-    min-width: 4.2rem;
-    padding-inline: 0.6rem;
-    font: 600 1.25rem/1 Roboto, Arial, sans-serif;
-    font-variant-numeric: tabular-nums;
-  }
-
   .bar-title {
     display: block;
     align-content: center;
@@ -1358,7 +1350,7 @@ const style = css`
   }
 
   @container player (max-width: 820px) {
-    .bar.extended .control:not(.repeat-customize, .bar-speed, .embed-brand) {
+    .bar.extended .control:not(.repeat-customize, .embed-brand) {
       width: 3.6rem;
     }
 
@@ -1378,7 +1370,7 @@ const style = css`
       max-width: 100%;
     }
 
-    .bar.extended .control:not(.repeat-customize, .bar-speed, .embed-brand) {
+    .bar.extended .control:not(.repeat-customize, .embed-brand) {
       flex-basis: auto;
       width: 3.1rem;
     }
@@ -2450,7 +2442,7 @@ export const PlayerControls = (
         )
       case 'playbackSpeed':
         return (
-          <MenuItem key={id} icon={Gauge} detail={rateDetail(rate)} submenu onSelect={() => setMenu('speed')}>
+          <MenuItem key={id} icon={MENU_ICONS.playbackSpeed} detail={rateDetail(rate)} submenu onSelect={() => setMenu('speed')}>
             <span data-menu-entry={id}>Playback speed</span>
           </MenuItem>
         )
@@ -3150,7 +3142,7 @@ export const PlayerControls = (
             >
               {id === 'quality'
                 ? <QualityIcon data-quality-badge={qualityBadge} />
-                : id === 'speed' ? detail : <Icon size={22} strokeWidth={2} aria-hidden='true' />}
+                : <Icon size={22} strokeWidth={2} aria-hidden='true' />}
             </button>
             {open ? renderSettingsPopup(popupAlign) : undefined}
           </div>
