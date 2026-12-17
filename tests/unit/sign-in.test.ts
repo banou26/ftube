@@ -8,6 +8,25 @@ const calls: string[] = []
 const clickReasons: { selector: string, reason?: string }[] = []
 const styleTags: string[] = []
 const showToast = vi.fn()
+const dismissToast = vi.fn()
+const agentHostState = vi.hoisted(() => ({
+  awaitingConsent: false,
+  installed: false,
+  state: 'idle' as 'idle' | 'attaching' | 'ready' | 'failed' | 'stopped',
+  stateListeners: new Set<(state: 'idle' | 'attaching' | 'ready' | 'failed' | 'stopped') => void>(),
+  emitState(next: 'idle' | 'attaching' | 'ready' | 'failed' | 'stopped') {
+    agentHostState.state = next
+    if (next === 'ready') agentHostState.installed = true
+    if (next !== 'attaching') agentHostState.awaitingConsent = false
+    for (const listener of Array.from(agentHostState.stateListeners)) listener(next)
+  },
+  reset() {
+    agentHostState.awaitingConsent = false
+    agentHostState.installed = false
+    agentHostState.state = 'idle'
+    agentHostState.stateListeners.clear()
+  },
+}))
 // it records itself only after a real wait, or a reload announced before the reset would still read as after it
 const resetIdentity = vi.fn(async () => {
   await new Promise((resolve) => setTimeout(resolve, 5))
@@ -21,6 +40,8 @@ const createFakeFrame = () => {
   const page: {
     avatar: boolean
     mobileAvatar: boolean
+    guideSignedIn: boolean
+    scriptTexts: string[]
     link: boolean
     mobileYouTab: boolean
     rejectedMarker: boolean
@@ -30,6 +51,8 @@ const createFakeFrame = () => {
   } = {
     avatar: false,
     mobileAvatar: false,
+    guideSignedIn: false,
+    scriptTexts: [],
     link: true,
     mobileYouTab: false,
     rejectedMarker: false,
@@ -41,7 +64,9 @@ const createFakeFrame = () => {
 
   const countFor = (selector: string) => {
     if (selector.includes('#avatar-btn')) {
-      return page.avatar || (selector.includes('topbar-menu-button-avatar-button') && page.mobileAvatar) ? 1 : 0
+      if (page.avatar || (selector.includes('topbar-menu-button-avatar-button') && page.mobileAvatar)) return 1
+      if (page.guideSignedIn && selector.includes('ytd-guide-subscriptions-section-renderer')) return 1
+      return 0
     }
     if (selector.includes('pivot-you')) return page.mobileYouTab ? 1 : 0
     if (selector.includes('ServiceLogin')) return page.link ? 1 : 0
@@ -66,6 +91,9 @@ const createFakeFrame = () => {
       styleTags.push(content)
       calls.push('style')
     }),
+    evaluate: vi.fn(async () => {
+      throw new Error('evaluate must not be requested on sign-in frames')
+    }),
     locator: (selector: string) => {
       const count = async () => {
         if (page.locatorCountError) throw page.locatorCountError
@@ -81,6 +109,13 @@ const createFakeFrame = () => {
           clickReasons.push({ selector, reason: options?.reason })
           calls.push(`click ${selector}`)
           if (page.clickError) throw page.clickError
+        }),
+        getByText: (text: string) => ({
+          count: async () => {
+            if (page.locatorCountError) throw page.locatorCountError
+            if (selector !== 'script') return 0
+            return page.scriptTexts.filter((entry) => entry.includes(text)).length
+          },
         }),
         first: () => handle,
       }
@@ -128,9 +163,19 @@ const lib = vi.hoisted(() => ({
   loaded: true,
 }))
 
-vi.mock('../../src/components/ui/toast', () => ({ showToast, dismissToast: vi.fn(), TOAST_DISMISS_MS: 5_000 }))
+vi.mock('../../src/components/ui/toast', () => ({ showToast, dismissToast, TOAST_DISMISS_MS: 5_000 }))
 vi.mock('../../src/engine/client', () => ({ startEngine: async () => ({ resetIdentity }), resetEngine: () => {} }))
-vi.mock('../../src/engine/agent-host', () => ({ mountHiddenFrame: () => ({ remove: () => {} }), stopAgentHost: () => {} }))
+vi.mock('../../src/engine/agent-host', () => ({
+  mountHiddenFrame: () => ({ remove: () => {} }),
+  stopAgentHost: () => {},
+  isAgentAwaitingConsent: () => agentHostState.awaitingConsent,
+  isAgentInstalled: () => agentHostState.installed,
+  getAgentState: () => agentHostState.state,
+  onAgentState: (listener: (state: 'idle' | 'attaching' | 'ready' | 'failed' | 'stopped') => void) => {
+    agentHostState.stateListeners.add(listener)
+    return () => { agentHostState.stateListeners.delete(listener) }
+  },
+}))
 const startPlatform = vi.fn(async () => ({}))
 vi.mock('../../src/engine/platform', () => ({
   startPlatform,
@@ -198,6 +243,8 @@ describe('the sign-in window', () => {
     styleTags.length = 0
     channels.clear()
     showToast.mockClear()
+    dismissToast.mockClear()
+    agentHostState.reset()
     resetIdentity.mockClear()
     startPlatform.mockClear()
     lib.attachFrame.mockReset()
@@ -491,6 +538,100 @@ describe('the sign-in window', () => {
     expect(stored[SIGNED_IN_KEY]).toBeUndefined()
   })
 
+  it('waits on the FKN permission card before showing a sign-in return failure toast', async () => {
+    install(fakeLogin())
+    showToast.mockReturnValue(42)
+    agentHostState.awaitingConsent = true
+    agentHostState.state = 'attaching'
+    const values = new Map([['ftube:check-sign-in', '1']])
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key: string) => values.get(key) ?? null,
+      removeItem: (key: string) => values.delete(key),
+    })
+    const { checkSignInReturn } = await import('../../src/sign-in')
+    checkSignInReturn(false)
+    expect(showToast).toHaveBeenCalledOnce()
+    expect(showToast).toHaveBeenCalledWith(
+      'Allow YouTube access in FKN to finish signing in.',
+      undefined,
+      { durationMs: Number.POSITIVE_INFINITY },
+    )
+
+    // When the user allows the permission card, dismiss the prompt without reporting failure.
+    agentHostState.emitState('ready')
+    expect(dismissToast).toHaveBeenCalledWith(42)
+    expect(showToast).toHaveBeenCalledOnce()
+
+    // Reset and simulate denying the card: after dismissal, show the failure toast.
+    vi.resetModules()
+    showToast.mockClear().mockReturnValue(99)
+    dismissToast.mockClear()
+    agentHostState.reset()
+    agentHostState.awaitingConsent = true
+    agentHostState.state = 'attaching'
+    values.set('ftube:check-sign-in', '1')
+    const nextTab = await import('../../src/sign-in')
+    nextTab.checkSignInReturn(false)
+    expect(showToast).toHaveBeenCalledWith(
+      'Allow YouTube access in FKN to finish signing in.',
+      undefined,
+      { durationMs: Number.POSITIVE_INFINITY },
+    )
+    agentHostState.emitState('failed')
+    expect(dismissToast).toHaveBeenCalledWith(99)
+    expect(showToast).toHaveBeenCalledTimes(2)
+    expect(showToast).toHaveBeenLastCalledWith('FTube could not confirm your sign-in.', {
+      label: 'Sign in', onAction: expect.any(Function),
+    }, { durationMs: 15_000 })
+  })
+
+  it('completes cloud sign-in via signed-in guide landmarks when ytd-masthead stays a placeholder', async () => {
+    const login = fakeLogin()
+    const { reload, stored } = install(login)
+    const { openSignInWindow, signIn } = await import('../../src/sign-in')
+    expect(openSignInWindow).toBeDefined()
+    signIn()
+    await poll(2)
+    login.page.link = false
+    login.page.avatar = false
+    login.page.mobileAvatar = false
+    login.page.guideSignedIn = true
+    login.emitDocument('https://www.youtube.com')
+    await poll(1)
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    expect(stored[SIGNED_IN_KEY]).toBe('1')
+    expect(login.evaluate).not.toHaveBeenCalled()
+    expect(login.addStyleTag).not.toHaveBeenCalled()
+  })
+
+  it('completes cloud sign-in via YouTube LOGGED_IN script marker in narrow windows without masthead or guide, while refusing accounts.google.com and mixed flags', async () => {
+    const login = fakeLogin()
+    install(login)
+    const { openSignInWindow } = await import('../../src/sign-in')
+    const outcome = openSignInWindow(lib as unknown as Parameters<typeof openSignInWindow>[0])
+    await poll(2)
+
+    // Signed-out YouTube with both false and true markers must stay unsigned in.
+    login.page.link = true
+    login.page.scriptTexts = ['ytcfg.set({"LOGGED_IN":false})', '{"LOGGED_IN":true}']
+    login.emitDocument('https://www.youtube.com')
+    await poll(2)
+    expect(login.close).not.toHaveBeenCalled()
+
+    // Non-YouTube origins must never count as signed in even with script text.
+    login.page.link = false
+    login.page.scriptTexts = ['ytcfg.set({"LOGGED_IN":true})']
+    login.emitDocument('https://accounts.google.com')
+    await poll(2)
+    expect(login.close).not.toHaveBeenCalled()
+
+    // Returning to YouTube with only LOGGED_IN:true resolves authed cleanly.
+    login.emitDocument('https://www.youtube.com')
+    await poll(1)
+    await expect(outcome).resolves.toBe('authed')
+    expect(login.evaluate).not.toHaveBeenCalled()
+  })
+
   it('does nothing more when the person closes the window', async () => {
     const login = fakeLogin()
     const { reload, stored } = install(login)
@@ -768,6 +909,8 @@ describe('inline standalone PWA and jar-unreachable sign-in', () => {
     styleTags.length = 0
     channels.clear()
     showToast.mockClear()
+    dismissToast.mockClear()
+    agentHostState.reset()
     resetIdentity.mockClear()
     startPlatform.mockClear()
     lib.attachFrame.mockReset()
@@ -965,6 +1108,8 @@ describe('adding another Google account', () => {
     styleTags.length = 0
     channels.clear()
     showToast.mockClear()
+    dismissToast.mockClear()
+    agentHostState.reset()
     resetIdentity.mockClear()
     startPlatform.mockClear()
     lib.attachFrame.mockReset()
@@ -1025,6 +1170,27 @@ describe('adding another Google account', () => {
     expect(assign).toHaveBeenCalledWith('/')
     expect(sessionStored['yt-client:select-added-account']).toBeUndefined()
     expect(consumePendingAddedAccount([{ authUser: '1' }])).toBe(false)
+  })
+
+  it('completes AddSession when YouTube redirects back with masthead placeholder and LOGGED_IN:true', async () => {
+    const login = fakeLogin()
+    const { reload, stored } = install(login)
+    stored[SIGNED_IN_KEY] = '1'
+    stored[AUTH_USER_KEY] = '0'
+    const { addAccount } = await import('../../src/sign-in')
+
+    addAccount(['0'])
+    await vi.advanceTimersByTimeAsync(0)
+    login.page.scriptTexts = ['{"LOGGED_IN":true}']
+    login.emitDocument('https://accounts.google.com')
+    await poll(2)
+    expect(login.close).not.toHaveBeenCalled()
+    expect(reload).not.toHaveBeenCalled()
+
+    login.emitDocument('https://www.youtube.com')
+    await poll(1)
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    expect(login.evaluate).not.toHaveBeenCalled()
   })
 
   it('uses an inline modal titled Add Google account in standalone PWA mode', async () => {
@@ -1091,6 +1257,8 @@ describe('extension browser-session sign-in', () => {
     styleTags.length = 0
     channels.clear()
     showToast.mockClear()
+    dismissToast.mockClear()
+    agentHostState.reset()
     resetIdentity.mockClear()
     startPlatform.mockClear()
     lib.attachFrame.mockReset()

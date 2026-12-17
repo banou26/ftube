@@ -8,7 +8,8 @@ import { youtubeAuthAdapter } from '@banou/fkn-3p-auth/google'
 import { dismissToast, showToast } from './components/ui/toast'
 import { INTERFACE_LANGUAGE } from './engine/accept-language'
 import { accountsListReportsSignOut } from './engine/account-status'
-import { mountHiddenFrame, stopAgentHost } from './engine/agent-host'
+import type { AgentHostState } from './engine/agent-host'
+import { getAgentState, isAgentAwaitingConsent, mountHiddenFrame, onAgentState, stopAgentHost } from './engine/agent-host'
 import { resetEngine, startEngine } from './engine/client'
 import { loadedLib, startPlatform } from './engine/platform'
 import { BROWSER_SIGN_IN_REASON, clearSignedIn, ensureSignedIn, markSignedIn, readAuthSource, readAuthUser, readChannel, readSignedIn, storeAuthUser, storeChannel } from './engine/signed-in'
@@ -43,6 +44,15 @@ const SIGN_IN_LINK = 'a[href*="ServiceLogin"]'
 const MOBILE_YOU_TAB = '[role="tab"].pivot-you'
 // youtube.com's signed-in header; a SAPISID left in the jar by an ended session would read as signed in
 const AVATAR = '#avatar-btn, button.topbar-menu-button-avatar-button'
+const SIGNED_IN_GUIDE = [
+  'ytd-guide-subscriptions-section-renderer',
+  'ytd-guide-renderer a[href="/playlist?list=WL"]',
+  'ytd-guide-renderer a[href="/playlist?list=LL"]',
+  'ytd-guide-renderer a[href="/feed/channels"]',
+].join(', ')
+const SIGNED_IN_SELECTOR = `${AVATAR}, ${SIGNED_IN_GUIDE}`
+const YOUTUBE_LOGGED_IN_MARKER = '"LOGGED_IN":true'
+const YOUTUBE_LOGGED_OUT_MARKER = '"LOGGED_IN":false'
 const SIGN_IN_INTERACTION_REASON = 'Use your YouTube account in FTube'
 const ADD_ACCOUNT_INTERACTION_REASON = 'Add another YouTube account in FTube'
 const BROWSER_SIGN_IN_HOST = 'www.youtube.com'
@@ -129,12 +139,7 @@ try {
   sessionStorage.removeItem(SIGN_IN_RETURN)
 } catch {}
 
-/** Called once the header has a session answer. Only the tab that completed sign-in
- * can offer a recheck, and closing a window alone never establishes a session. */
-export const checkSignInReturn = (signedIn: boolean) => {
-  if (!returning) return
-  returning = false
-  if (signedIn) return
+const showSignInReturnFailure = () => {
   // Only a cloud sign-in sets this marker. If the account check cleared the
   // saved choice, reopen that window directly on click. Going through signIn
   // would ask for browser access again and could lose the popup gesture.
@@ -142,6 +147,31 @@ export const checkSignInReturn = (signedIn: boolean) => {
     ? { label: 'Check again', onAction: () => location.reload() }
     : { label: 'Sign in', onAction: () => startCloudSignIn() }
   showToast('FTube could not confirm your sign-in.', action, { durationMs: 15_000 })
+}
+
+/** Called once the header has a session answer. Only the tab that completed sign-in
+ * can offer a recheck, and closing a window alone never establishes a session. */
+export const checkSignInReturn = (signedIn: boolean) => {
+  if (!returning) return
+  returning = false
+  if (signedIn) return
+  if (isAgentAwaitingConsent()) {
+    const notice = showToast('Allow YouTube access in FKN to finish signing in.', undefined, { durationMs: Number.POSITIVE_INFINITY })
+    let settled = false
+    let cleanup: () => void = () => {}
+    const settle = (state: AgentHostState) => {
+      if (settled || state === 'attaching' || state === 'idle') return
+      settled = true
+      cleanup()
+      dismissToast(notice)
+      if (state !== 'ready' && !finishing) showSignInReturnFailure()
+    }
+    cleanup = onAgentState(settle)
+    if (settled) cleanup()
+    else if (!isAgentAwaitingConsent()) settle(getAgentState())
+    return
+  }
+  showSignInReturnFailure()
 }
 
 const finishSignIn = async (source: AuthSource = 'cloud') => {
@@ -227,11 +257,28 @@ const isLocatorUnsupported = (clientSource: ClientSource, error: unknown): boole
 // Cover 5 one-second polls (isSignedIn + onTick) for frame/document mount; fail after that if locator stays unsupported.
 const MAX_TRANSIENT_LOCATOR_UNSUPPORTED = 10
 
+type ScriptLocator = ReturnType<Frame['locator']> & {
+  getByText?: (text: string) => { count: () => Promise<number> }
+}
+
+const isYouTubeDocumentSignedIn = async (
+  frame: Frame,
+  ctx: AuthStepContext,
+  baseIsSignedIn: AuthAdapter<void>['isSignedIn'],
+): Promise<boolean> => {
+  if (!isYouTubeOrigin(ctx.origin)) return false
+  if (await baseIsSignedIn(frame, ctx)) return true
+  const scripts = frame.locator('script') as ScriptLocator
+  if (typeof scripts.getByText !== 'function') return false
+  if (await scripts.getByText(YOUTUBE_LOGGED_IN_MARKER).count() === 0) return false
+  return await scripts.getByText(YOUTUBE_LOGGED_OUT_MARKER).count() === 0
+}
+
 const createYouTubeSignInAdapter = (clientSource: ClientSource): AuthAdapter<void> => {
   const base = youtubeAuthAdapter({
     entryUrl: SIGN_IN_URL,
     domains: SIGN_IN_DOMAINS,
-    signedInSelector: AVATAR,
+    signedInSelector: SIGNED_IN_SELECTOR,
     cookies: 'persistent',
     interactionReason: SIGN_IN_INTERACTION_REASON,
   })
@@ -249,7 +296,7 @@ const createYouTubeSignInAdapter = (clientSource: ClientSource): AuthAdapter<voi
     ...base,
     isSignedIn: async (frame, ctx) => {
       try {
-        const signedIn = await base.isSignedIn(frame, ctx)
+        const signedIn = await isYouTubeDocumentSignedIn(frame, ctx, base.isSignedIn)
         consecutiveLocatorUnsupported = 0
         return signedIn
       } catch (error) {
@@ -298,7 +345,7 @@ const createYouTubeAddAccountAdapter = (clientSource: ClientSource): AuthAdapter
     entryUrl: ADD_ACCOUNT_URL,
     domains: SIGN_IN_DOMAINS,
     loginLinkSelector: '',
-    signedInSelector: AVATAR,
+    signedInSelector: SIGNED_IN_SELECTOR,
     cookies: 'persistent',
     interactionReason: ADD_ACCOUNT_INTERACTION_REASON,
   })
@@ -315,12 +362,12 @@ const createYouTubeAddAccountAdapter = (clientSource: ClientSource): AuthAdapter
   return {
     ...base,
     isSignedIn: async (frame, ctx) => {
-      if (ctx.origin !== '' && !YOUTUBE_HOSTS.has(originHost(ctx.origin) ?? '')) {
+      if (!isYouTubeOrigin(ctx.origin)) {
         consecutiveLocatorUnsupported = 0
         return false
       }
       try {
-        const signedIn = await base.isSignedIn(frame, ctx)
+        const signedIn = await isYouTubeDocumentSignedIn(frame, ctx, base.isSignedIn)
         consecutiveLocatorUnsupported = 0
         return signedIn
       } catch (error) {
@@ -370,7 +417,11 @@ const openInlineAuth = (lib: FknClient, baseAdapter: AuthAdapter<void>, modalTit
     if (settled) return
     settled = true
     if (shouldCommit && attached) {
-      await new Promise((resolve) => setTimeout(resolve, INLINE_COOKIE_COMMIT_MS))
+      if (typeof attached.flushCookies === 'function') {
+        await attached.flushCookies().catch(() => {})
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, INLINE_COOKIE_COMMIT_MS))
+      }
     }
     modal.close()
   }
