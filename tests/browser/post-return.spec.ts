@@ -108,6 +108,8 @@ test('browser Back restores the loaded subscription timeline, filters and positi
   const { returned, before } = await enterPost(page)
   await page.goBack()
   await returned()
+  const view = page.getByLabel('View subscriptions as')
+  await view.evaluate(el => el.setAttribute('data-original-view', ''))
   const later = await page.evaluate(async () => {
     window.scrollBy(0, 86)
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
@@ -116,6 +118,7 @@ test('browser Back restores the loaded subscription timeline, filters and positi
   expect(later).toBeGreaterThan(before.y)
   await page.goForward()
   await expect(backButton(page)).toBeFocused()
+  await expect(page.locator('[data-original-view]')).toHaveValue('timeline')
   await backButton(page).click()
   await returned(later)
   expect(await page.evaluate(() => history.length)).toBe(before.history + 1)

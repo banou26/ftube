@@ -4,7 +4,7 @@ import { css } from '@emotion/react'
 import { Suspense } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Redirect, Route, Router, Switch, useLocation, useSearch } from 'wouter'
-import { useBrowserLocation, useSearch as useBrowserSearch } from 'wouter/use-browser-location'
+import { navigate as browserNavigate, type BrowserLocationHook } from 'wouter/use-browser-location'
 
 import { cameBack } from './back-navigation'
 import { safeDecode } from './components/format'
@@ -273,15 +273,12 @@ const MainApp = () => {
   const pageRef = useRef<HTMLDivElement>(null)
   const postSource = useRef<PostSource | undefined>(undefined)
   const source = postSource.current?.post === location ? postSource.current : undefined
-  // A channel feed reads its own tab and filters from the router while hidden.
-  const usePageLocation = useCallback((): ReturnType<typeof useBrowserLocation> => {
-    const [path, go] = useBrowserLocation()
-    return [source?.path ?? path, go]
-  }, [source])
-  const usePageSearch = useCallback(() => {
-    const value = useBrowserSearch()
-    return source?.search ?? value
-  }, [source])
+  // Forward can notify a nested router before this component, briefly replacing
+  // the feed with the post. Give the subtree one snapshot, still encoded for wouter.
+  const pagePath = source?.path ?? window.location.pathname
+  const pageSearch = source?.search ?? window.location.search
+  const usePageLocation = useCallback<BrowserLocationHook>(() => [pagePath, browserNavigate], [pagePath])
+  const usePageSearch = useCallback(() => pageSearch, [pageSearch])
 
   const isWatch = location.startsWith('/watch')
   const overlayOnly = isWatch || tiny || location === '/settings'
