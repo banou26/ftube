@@ -191,8 +191,14 @@ type FeedChip {
   selected: Boolean!
 }
 
+type HomeNewsShelf {
+  title: String!
+  videos: [Video!]!
+}
+
 type HomeFeed {
   playlists: [Playlist!]
+  newsShelves: [HomeNewsShelf!]
   items: [Video!]!
   # The Shorts shelf, kept out of `items` because the grid renders it as its own
   # carousel row. Every page can carry one, not just the first.

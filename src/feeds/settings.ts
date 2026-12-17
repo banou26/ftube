@@ -46,6 +46,7 @@ export type FeedHideOptions = {
   homeMissed: boolean
   channelMissed: boolean
   homeTopics: boolean
+  homeNews: boolean
   live: boolean
   premieres: boolean
   upcoming: boolean
@@ -142,6 +143,7 @@ export const DEFAULT_FEED_VIEW_SETTINGS: FeedViewSettings = {
     homeMissed: false,
     channelMissed: false,
     homeTopics: false,
+    homeNews: false,
     live: false,
     premieres: false,
     upcoming: false,
@@ -303,6 +305,7 @@ const coerce = (raw: Partial<Record<keyof FeedViewSettings, unknown>>): FeedView
       homeMissed: rawHide.homeMissed === true,
       channelMissed: rawHide.channelMissed === true,
       homeTopics: rawHide.homeTopics === true,
+      homeNews: rawHide.homeNews === true,
       live: typeof rawHide.live === 'boolean' ? rawHide.live : false,
       premieres: typeof rawHide.premieres === 'boolean' ? rawHide.premieres : false,
       upcoming: typeof rawHide.upcoming === 'boolean' ? rawHide.upcoming : false,

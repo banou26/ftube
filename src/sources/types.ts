@@ -136,8 +136,14 @@ export type SourceFeedChip = {
   selected: boolean
 }
 
+export type SourceHomeNewsShelf = {
+  title: string
+  videos: SourceVideo[]
+}
+
 export type SourceHomePage = {
   playlists?: SourcePlaylist[]
+  newsShelves?: SourceHomeNewsShelf[]
   items: SourceVideo[]
   shorts: SourceVideo[]
   cursor?: string

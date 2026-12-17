@@ -120,6 +120,8 @@ export const HomeSettings = ({ settings, onUpdate }: PreferenceProps) => {
           onChange={() => updateFeedHide({ channelMissed: !feed.hide.channelMissed })} />
         <CheckboxRow label='Group videos by topic on Home' targetId='home-topics' checked={!feed.hide.homeTopics}
           onChange={() => updateFeedHide({ homeTopics: !feed.hide.homeTopics })} />
+        <CheckboxRow label='News shelves on Home' targetId='home-news' checked={!feed.hide.homeNews}
+          onChange={() => updateFeedHide({ homeNews: !feed.hide.homeNews })} />
         <HiddenTopics home={feed.home} />
         <div className='row' data-setting-row='reset-hidden-recommendations' tabIndex={-1}>
           <span className='row-label'>Hidden videos and channels ({dismissedCount})</span>

@@ -4435,4 +4435,101 @@ describe('youtube source', () => {
 
     await expect(source.setAccountSetting('youtube:account-setting:unknown')).rejects.toThrow('reload the settings page')
   })
+
+  it('extracts Home news shelves separately and keeps their videos out of items', async () => {
+    const videoRenderer = (id: string, title: string) => ({
+      richItemRenderer: { content: { videoRenderer: { videoId: id, title: { runs: [{ text: title }] } } } },
+    })
+    const lockupRenderer = (id: string, title: string) => ({
+      richItemRenderer: {
+        content: {
+          lockupViewModel: {
+            contentId: id,
+            contentType: 'LOCKUP_CONTENT_TYPE_VIDEO',
+            metadata: { lockupMetadataViewModel: { title: { content: title } } },
+          },
+        },
+      },
+    })
+    const richShelfSection = (title: string, contents: unknown[], iconType?: string) => ({
+      richSectionRenderer: {
+        content: {
+          richShelfRenderer: {
+            title: { runs: [{ text: title }] },
+            ...(iconType ? { icon: { iconType } } : {}),
+            contents,
+          },
+        },
+      },
+    })
+    const response = {
+      contents: {
+        twoColumnBrowseResultsRenderer: {
+          tabs: [{
+            tabRenderer: {
+              selected: true,
+              content: {
+                richGridRenderer: {
+                  contents: [
+                    videoRenderer('regular-1', 'Breaking down code'),
+                    richShelfSection('Breaking news', [
+                      videoRenderer('news-video-1', 'Headline one'),
+                      lockupRenderer('news-video-2', 'Headline two'),
+                    ], 'NEWS'),
+                    richShelfSection('ニュース速報', [
+                      videoRenderer('news-jp-1', '速報ニュース'),
+                    ], 'NEWS'),
+                    richShelfSection('Top news', [
+                      lockupRenderer('news-top-1', 'Top story'),
+                    ]),
+                    richShelfSection('Latest tech', [
+                      videoRenderer('tech-shelf-1', 'Chip review'),
+                    ]),
+                  ],
+                },
+              },
+            },
+          }],
+        },
+      },
+    }
+
+    const client = createFakeClient()
+    const actions = {
+      session: client.session,
+      execute: async () => Parser.parseResponse(response as never),
+    }
+    client.getHomeFeed = async () => new YT.HomeFeed(actions as never, { data: response } as never) as never
+
+    const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client })
+    const home = await source.home()
+    expect(home.newsShelves).toEqual([
+      {
+        title: 'Breaking news',
+        videos: [
+          expect.objectContaining({ id: 'news-video-1', title: 'Headline one' }),
+          expect.objectContaining({ id: 'news-video-2', title: 'Headline two' }),
+        ],
+      },
+      {
+        title: 'ニュース速報',
+        videos: [
+          expect.objectContaining({ id: 'news-jp-1', title: '速報ニュース' }),
+        ],
+      },
+      {
+        title: 'Top news',
+        videos: [
+          expect.objectContaining({ id: 'news-top-1', title: 'Top story' }),
+        ],
+      },
+    ])
+    const itemIds = home.items.map((item) => item.id)
+    expect(itemIds).toContain('regular-1')
+    expect(itemIds).toContain('tech-shelf-1')
+    expect(itemIds).not.toContain('news-video-1')
+    expect(itemIds).not.toContain('news-video-2')
+    expect(itemIds).not.toContain('news-jp-1')
+    expect(itemIds).not.toContain('news-top-1')
+  })
 })

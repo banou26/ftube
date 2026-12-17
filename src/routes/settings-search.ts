@@ -55,6 +55,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     ['home-missed', 'In case you missed it on Home', 'category|categories|dismiss|dismissed|hidden|restore|shelf|row|subscriptions|catch up'],
     ['channel-missed', 'In case you missed it on channel pages', 'category|categories|dismiss|dismissed|hidden|restore|shelf|row|creator|catch up'],
     ['home-topics', 'Group videos by topic on Home', 'category|categories|dismissed|hidden|restore|shelf|row|suggestions|topics|not interested|more about|hidden topics|dismissed suggestions|excluded words'],
+    ['home-news', 'News shelves on Home', 'news|breaking news|top news|category|categories|dismiss|dismissed|hidden|restore|shelf|row|home'],
     ['reset-hidden-recommendations', 'Reset hidden recommendations', 'recommendations|hidden|dismissed|not interested|reset|restore|channels|home|privacy', {
       fallbackSelector: '[data-setting-row="reset-hidden-recommendations"]',
     }],

@@ -75,6 +75,29 @@ describe('feed view settings store', () => {
     expect(resetFeedViewSettings().hide).toMatchObject({ homeMissed: false, channelMissed: false })
   })
 
+  it('stores the Home news shelf preference independently and coerces corrupted values', () => {
+    localStorage.setItem('yt-client:feed-view', JSON.stringify({ hide: { homeNews: 'yes', live: true } }))
+    expect(reloadFeedViewSettings().hide).toMatchObject({
+      homeNews: false,
+      homeMissed: false,
+      channelMissed: false,
+      homeTopics: false,
+      live: true,
+    })
+    updateFeedHide({ homeNews: true })
+    expect(reloadFeedViewSettings().hide).toMatchObject({
+      homeNews: true,
+      homeMissed: false,
+      channelMissed: false,
+      homeTopics: false,
+      live: true,
+    })
+    updateFeedHide({ homeNews: false })
+    expect(reloadFeedViewSettings().hide.homeNews).toBe(false)
+    updateFeedHide({ homeNews: true })
+    expect(resetFeedViewSettings().hide.homeNews).toBe(false)
+  })
+
   it('stores separate Grid and List layouts for Subscriptions, Channel Videos, and Home', () => {
     expect(getFeedViewSettings().layouts).toEqual({
       subscriptions: 'grid',

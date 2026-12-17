@@ -1,11 +1,11 @@
-import type { Source, SourceAccountSettingsPageKind, SourceChannel, SourceChannelHome, SourceChannelPage, SourceChannelTab, SourceComment, SourceCommentPage, SourceCommentSort, SourceCommunityPage, SourceFeedChip, SourceHashtagPage, SourceHashtagTab, SourceHistoryActivityLink, SourceLikeStatus, SourceLiveChatEmoji, SourceLiveChatPage, SourceNotificationLevel, SourcePlaylist, SourcePlaylistItem, SourcePlaylistListPage, SourcePlaylistPage, SourcePlaylistPrivacy, SourcePost, SourceSearchFeature, SourceSearchFilters, SourceSearchPage, SourceSearchResult, SourceHomePage, SourceNotificationPage, SourcePostPage, SourceSectionedVideoPage, SourceShort, SourceShortsPage, SourceSubscriptionDirectory, SourceVideo, SourceVideoPage } from '../types'
+import type { Source, SourceAccountSettingsPageKind, SourceChannel, SourceChannelHome, SourceChannelPage, SourceChannelTab, SourceComment, SourceCommentPage, SourceCommentSort, SourceCommunityPage, SourceFeedChip, SourceHashtagPage, SourceHashtagTab, SourceHistoryActivityLink, SourceHomeNewsShelf, SourceLikeStatus, SourceLiveChatEmoji, SourceLiveChatPage, SourceNotificationLevel, SourcePlaylist, SourcePlaylistItem, SourcePlaylistListPage, SourcePlaylistPage, SourcePlaylistPrivacy, SourcePost, SourceSearchFeature, SourceSearchFilters, SourceSearchPage, SourceSearchResult, SourceHomePage, SourceNotificationPage, SourcePostPage, SourceSectionedVideoPage, SourceShort, SourceShortsPage, SourceSubscriptionDirectory, SourceVideo, SourceVideoPage } from '../types'
 import type { ParsedCommunityPost, PostActionTokens } from './community'
 import type { AccountSettingAction, EntityMutation } from './normalize'
 import type { NotificationIdentity } from './notification-target'
 
 import { Innertube, Parser, Utils, YT, YTNodes } from 'youtubei.js/web'
 
-import { isMostRelevantShelfTitle } from '../../feeds/filter'
+import { isMostRelevantShelfTitle, isNewsShelfTitle } from '../../feeds/filter'
 import { CHANNEL_NOT_FOUND, CHANNEL_UNAVAILABLE, isEngineFailure, PLAYLIST_UNAVAILABLE } from '../types'
 import { channelFeedUrl, createPacer, isChannelId, parseChannelFeed, timeFromAgo } from './channel-feed'
 import { collectMembersOnlyPosts, extractParsedPostActions, extractRawPostMembersOnly, parseCommunityBrowseResponse, parseCommunityContinuationResponse } from './community'
@@ -653,13 +653,54 @@ const mostRelevantVideoIds = (feed: Pick<Feed, 'memo'>): Set<string> => {
   return ids
 }
 
-const pageItems = (feed: Pick<Feed, 'videos' | 'memo'>, { includeShorts = true, own = false }: { includeShorts?: boolean, own?: boolean } = {}) => {
+const NEWS_SHELF_ICONS = new Set(['NEWS', 'BREAKING_NEWS', 'NEWSPAPER'])
+
+const homeNewsShelves = (feed: Pick<Feed, 'memo'>): { shelves: SourceHomeNewsShelf[], excludedIds: Set<string> } => {
+  const shelves: SourceHomeNewsShelf[] = []
+  const excludedIds = new Set<string>()
+  for (const kind of ['RichShelf', 'Shelf']) {
+    for (const shelf of feed.memo?.get(kind) ?? []) {
+      const node = shelf as {
+        icon_type?: unknown
+        content?: { items?: unknown[], contents?: unknown[] }
+        items?: unknown[]
+        contents?: unknown[]
+        cards?: unknown[]
+      } | undefined
+      const title = shelfTitleText(shelf)
+      const icon = typeof node?.icon_type === 'string' ? node.icon_type.toUpperCase() : undefined
+      if (!(icon && NEWS_SHELF_ICONS.has(icon)) && !isNewsShelfTitle(title)) continue
+      collectShelfItemIds(shelf, excludedIds)
+      const seen = new Set<string>()
+      const videos: SourceVideo[] = []
+      for (const entry of node?.content?.items ?? node?.content?.contents ?? node?.items ?? node?.contents ?? node?.cards ?? []) {
+        const item = (entry as { type?: string } | undefined)?.type === 'RichItem'
+          ? (entry as { content?: unknown }).content
+          : entry
+        const type = (item as { type?: string } | undefined)?.type
+        const video = type === 'LockupView'
+          ? normalizeLockupVideo(item)
+          : (type === 'GridVideo' || type === 'Video' || type === 'VideoCard' ? normalizeFeedVideo(item) : undefined)
+        if (!video) continue
+        excludedIds.add(video.id)
+        if (!seen.has(video.id)) {
+          seen.add(video.id)
+          videos.push(video)
+        }
+      }
+      if (videos.length > 0) shelves.push({ title: title ?? 'News', videos })
+    }
+  }
+  return { shelves, excludedIds }
+}
+
+const pageItems = (feed: Pick<Feed, 'videos' | 'memo'>, { includeShorts = true, own = false, excludeIds }: { includeShorts?: boolean, own?: boolean, excludeIds?: ReadonlySet<string> } = {}) => {
   // normalizeFeedVideo reads the legacy Video/GridVideo nodes of the `videos` getter but not a LockupView, and a modern feed MIXES the two: merging rather than either/or is essential.
   const relevantIds = mostRelevantVideoIds(feed)
   const seen = new Set<string>()
   const items: SourceVideo[] = []
   const add = (video: SourceVideo | undefined) => {
-    if (video && !seen.has(video.id)) {
+    if (video && !excludeIds?.has(video.id) && !seen.has(video.id)) {
       seen.add(video.id)
       items.push(relevantIds.has(video.id) ? { ...video, isMostRelevant: true } : video)
     }
@@ -1346,9 +1387,11 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
   const knownPlaylists = new Map<string, SourcePlaylist>()
 
   const homePage = (kind: string, feed: Feed): SourceHomePage => {
+    const { shelves: newsShelves, excludedIds } = homeNewsShelves(feed)
     const result: SourceHomePage = {
       playlists: pagePlaylists(feed),
-      items: pageItems(feed, { includeShorts: false }),
+      newsShelves,
+      items: pageItems(feed, { includeShorts: false, excludeIds: excludedIds }),
       shorts: shortsItems(feed),
     }
     if (feed.has_continuation) {

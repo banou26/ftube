@@ -41,6 +41,7 @@ const PREMIERE_RE = /(?:^|[^\p{L}\p{N}])premi[eè]re(?=$|[^\p{L}\p{N}])/iu
 const UPCOMING_RE = /(?:^|[^\p{L}\p{N}])(?:upcoming|scheduled|a venir|à venir|premiere scheduled)(?=$|[^\p{L}\p{N}])/iu
 const PAST_STREAM_RE = /(?:^|[^\p{L}\p{N}])(?:streamed|diffus[eé]|transmitido|gestreamt|trasmesso)(?=$|[^\p{L}\p{N}])|配信済み/iu
 const MOST_RELEVANT_TITLE_RE = /^(most relevant|les plus pertinents?|m[aá]s relevantes?|am relevantesten)$/i
+const NEWS_SHELF_TITLE_RE = /^(?:(?:breaking|top|latest|world|local|national|health|live)\s+news|news|top\s+headlines|in\s+the\s+news|actualités|dernières\s+nouvelles|à\s+la\s+une|(?:últimas\s+)?noticias(?:\s+de\s+última\s+hora)?|(?:eil|aktuelle\s+)?(?:meldungen|nachrichten)|(?:últimas\s+)?not[íi]cias|(?:ultime\s+)?notizie|(?:最新|トップ\s*|注目)?ニュース(?:速報)?|속보|(?:주요\s*)?뉴스|突发新闻|头条新闻|新聞)$/iu
 const JUST_NOW_RE = /(?:^|[^\p{L}\p{N}])(?:just now|seconds? ago|à l'instant|il y a quelques secondes)(?=$|[^\p{L}\p{N}])/iu
 
 // Ordered multi-character units first so 'sem' matches before 's' and 'mois'/'monat' before 'm'.
@@ -73,6 +74,9 @@ export const isWatchedVideo = (video: Pick<FilterableVideo, 'progressPercent'>):
 
 export const isMostRelevantShelfTitle = (title?: string | null): boolean =>
   typeof title === 'string' && MOST_RELEVANT_TITLE_RE.test(title.trim())
+
+export const isNewsShelfTitle = (title?: string | null): boolean =>
+  typeof title === 'string' && NEWS_SHELF_TITLE_RE.test(title.trim())
 
 /**
  * Estimates age in milliseconds from ISO `publishedAt` or localized relative strings such as

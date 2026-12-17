@@ -11,6 +11,7 @@ import { chipStyle } from '../components/ui/choice-styles'
 import { ChevronLeft, ChevronRight, Filter, Search } from '../components/symbols'
 import { PlaylistCard } from '../components/playlist-card'
 import { HomeTopicRow } from '../components/home-topic-row'
+import { HomeNewsShelf } from '../components/news-shelf'
 import { bindTopicScroll } from '../components/topic-scroll'
 import { HomeMissedShelf } from '../components/missed-shelf'
 import { useDocumentTitle } from '../app'
@@ -28,12 +29,54 @@ import { EMPTY_PAGES_LIMIT, matchesBlockedChannels, matchesBlockedKeywords } fro
 import { addTags, homeMatcher, labelForTag, suggestedHomeRow, tagKey } from '../feeds/home-tags'
 import { useGroups } from '../groups/store'
 import { channelKey, useSession } from '../session'
-import { getFeedViewSettings, updateFeedViewSettings, useFeedViewSettings } from '../feeds/settings'
+import { getFeedViewSettings, updateFeedHide, updateFeedViewSettings, useFeedViewSettings } from '../feeds/settings'
 import { gql } from '../generated'
 import { markStartup } from '../perf'
 import { useSetting } from '../settings'
 import { showUndoableToast } from '../undo'
 import { homeFeedFilters, homeFeedPages } from './home-feed'
+
+const newsStackStyle = css`
+  grid-column: 1 / -1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2.8rem;
+`
+
+type NewsShelfEntry = {
+  title: string
+  videos: HomeFeedPage['items']
+  seen: Set<string>
+}
+
+const collectHomeNews = (pages: readonly HomeFeedPage[]) => {
+  const allIds = new Set<string>()
+  const byTitle = new Map<string, NewsShelfEntry>()
+  for (const part of pages) {
+    for (const shelf of part.newsShelves ?? []) {
+      const title = shelf.title.trim()
+      if (!title) continue
+      const key = title.toLowerCase()
+      let entry = byTitle.get(key)
+      if (!entry) {
+        entry = { title, videos: [], seen: new Set<string>() }
+        byTitle.set(key, entry)
+      }
+      for (const video of shelf.videos) {
+        allIds.add(video.id)
+        if (!entry.seen.has(video.id)) {
+          entry.seen.add(video.id)
+          entry.videos.push(video)
+        }
+      }
+    }
+  }
+  return {
+    allNewsIds: allIds,
+    newsShelves: [...byTitle.values()].map(({ title, videos }) => ({ title, videos })),
+  }
+}
 
 const HomeEditor = lazy(() => import('../components/home-editor'))
 const Subscriptions = lazy(() => import('./feed-subscriptions').then(module => ({ default: module.HomeSubscriptionsFeed })))
@@ -66,6 +109,33 @@ const HOME_FEED_QUERY = gql(`
         dontRecommendToken
       }
       playlists { id title thumbnail videoCountText channel { id name } }
+      newsShelves {
+        title
+        videos {
+          id
+          title
+          description
+          descriptionSnippet
+          inlinePlayerParams
+          thumbnail
+          thumbnailSrcset
+          animatedThumbnail
+          durationSeconds
+          viewCount
+          publishedText
+          isLive
+          isUpcoming
+          isShort
+          isMostRelevant
+          progressPercent
+          badges
+          channel { id name avatar isVerified isVerifiedArtist }
+          byline { text isVerified isVerifiedArtist }
+          collaborators { id name avatar handle subscriberCountText isVerified isVerifiedArtist }
+          notInterestedToken
+          dontRecommendToken
+        }
+      }
       shorts {
         id
         publishedText
@@ -352,10 +422,18 @@ const HomeContent = ({ signedIn }: { signedIn: boolean }) => {
   const keepList = (list: typeof playlists[number]) => matches(list, false, true)
     && !matchesBlockedChannels(list, feedSettings.blockedChannels) && !matchesBlockedKeywords(list, feedSettings.blockedKeywords)
   const visibleShorts = shorts.filter(keepShort)
-  const visibleItems = items.filter(keepCard)
+  const { allNewsIds, newsShelves } = useMemo(() => collectHomeNews(feed.videos), [feed.videos])
+  const visibleItems = items.filter(video => !allNewsIds.has(video.id) && keepCard(video))
+  const visibleNewsShelves = !feedSettings.hide.homeNews && !playlistsOnly
+    ? newsShelves.map(shelf => ({ ...shelf, videos: shelf.videos.filter(keepCard) })).filter(shelf => shelf.videos.length > 0)
+    : []
   const visibleLists = playlistsOnly ? playlists.filter(keepList) : []
   const stalled = feed.videos.length >= EMPTY_PAGES_LIMIT && feed.videos.slice(-EMPTY_PAGES_LIMIT).every(part =>
-    playlistsOnly ? !part.playlists?.some(keepList) : !part.items.some(keepCard) && !part.shorts.some(keepShort))
+    playlistsOnly
+      ? !part.playlists?.some(keepList)
+      : !part.items.some(video => !allNewsIds.has(video.id) && keepCard(video))
+        && !part.shorts.some(keepShort)
+        && (feedSettings.hide.homeNews || !(part.newsShelves?.some(shelf => shelf.videos.some(keepCard)) ?? false)))
 
   useEffect(() => {
     const chips = page?.chips
@@ -374,8 +452,10 @@ const HomeContent = ({ signedIn }: { signedIn: boolean }) => {
   }, [page, chip])
 
   const chips = rail.chips.filter(entry => entry.id !== rail.allId)
-  const hasFeedContent = items.length > 0 || shorts.length > 0 || playlists.length > 0
-  const hasVisibleContent = visibleItems.length > 0 || visibleShorts.length > 0 || visibleLists.length > 0
+  const hasFeedContent = items.some(video => !allNewsIds.has(video.id))
+    || newsShelves.some(shelf => shelf.videos.length > 0) || shorts.length > 0 || playlists.length > 0
+  const hasVisibleContent = visibleItems.length > 0 || visibleNewsShelves.length > 0
+    || visibleShorts.length > 0 || visibleLists.length > 0
   const all = chip === undefined && !showSubscriptions && !active.length
   const showDisplayControls = hasFeedContent || chips.length > 0 || signedIn || home.tags.length > 0
     || home.excluded.length > 0 || !all || editing || panelOpen
@@ -411,6 +491,14 @@ const HomeContent = ({ signedIn }: { signedIn: boolean }) => {
     if (previous && draft.excluded.some(tag => tag.kind === 'keyword' && tag.value.toLowerCase() === previous.label.toLowerCase())) selectTopic()
     setSelected(keys => keys.filter(key => draft.tags.some(tag => tagKey(tag) === key)))
     closeEditor()
+  }
+  const dismissNews = (title: string) => {
+    updateFeedHide({ homeNews: true })
+    showUndoableToast(`Hidden on Home · ${title}`, {
+      label: 'Hide news shelves on Home',
+      undo: () => { updateFeedHide({ homeNews: false }) },
+      undoneMessage: 'Restored on Home',
+    })
   }
   const decideTopic = (topic: Pick<RailChip, 'id' | 'label'>, accept: boolean) => {
     const tag: HomeTag = { kind: 'keyword', value: topic.label }
@@ -633,6 +721,22 @@ const HomeContent = ({ signedIn }: { signedIn: boolean }) => {
                           onAccept={() => decideTopic(suggestion.topic, true)}
                           onDismiss={() => decideTopic(suggestion.topic, false)}
                         />
+                      )}
+                      {visibleNewsShelves.length > 0 && (
+                        <div
+                          css={newsStackStyle}
+                          style={{ gridRow: suggestion ? 4 : (gridItems.length > 0 ? 2 : 1) + (visibleShorts.length > 0 ? 1 : 0) }}
+                        >
+                          {visibleNewsShelves.map(shelf => (
+                            <HomeNewsShelf
+                              key={shelf.title}
+                              title={shelf.title}
+                              videos={shelf.videos}
+                              showDuration={feedSettings.showDuration}
+                              onDismiss={dismissNews}
+                            />
+                          ))}
+                        </div>
                       )}
                     </>
                   )}
