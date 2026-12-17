@@ -7,6 +7,7 @@ const decipher = vi.fn(async (_script: string) => ({ n: 'from-agent', sig: 'agen
 vi.mock('../../../src/frame/agent', () => ({
   engineAgent: () => ({ decipher }),
   reportEngine: () => {},
+  isAgentAwaitingConsent: () => false,
 }))
 
 describe('Platform.shim.eval', () => {

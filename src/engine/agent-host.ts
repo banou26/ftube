@@ -11,6 +11,8 @@ export type AgentFrame = {
   on(type: 'document', listener: () => void): void
 }
 
+export type AgentHostState = 'idle' | 'attaching' | 'ready' | 'failed' | 'stopped'
+
 export type AgentHostOptions = {
   /** Mounts a fresh frame and attaches the engine page in it; `detach` removes it. */
   attach: (onClose: () => void) => Promise<{ frame: AgentFrame, detach: () => void }>
@@ -81,7 +83,8 @@ export const createAgentHost = ({
   isBackground = () => false,
   onForeground,
 }: AgentHostOptions) => {
-  let state: 'idle' | 'attaching' | 'ready' | 'failed' | 'stopped' = lazy ? 'idle' : 'attaching'
+  let state: AgentHostState = lazy ? 'idle' : 'attaching'
+  let awaitingConsent = false
   let failures = 0
   let retryAt = 0
   let generation = 0
@@ -98,6 +101,20 @@ export const createAgentHost = ({
   const queued: AgentRequest[] = []
   const inFlight = new Set<number>()
   const installedListeners = new Set<() => void>()
+  const consentWaitListeners = new Set<(waiting: boolean) => void>()
+  const stateListeners = new Set<(next: AgentHostState) => void>()
+
+  const setState = (next: AgentHostState) => {
+    if (state === next) return
+    state = next
+    for (const listener of Array.from(stateListeners)) listener(next)
+  }
+
+  const setAwaitingConsent = (next: boolean) => {
+    if (awaitingConsent === next) return
+    awaitingConsent = next
+    for (const listener of Array.from(consentWaitListeners)) listener(next)
+  }
 
   const answerBridge = (id: number, error: string) => bridge?.postMessage({ id, error } satisfies AgentResponse)
 
@@ -114,7 +131,7 @@ export const createAgentHost = ({
 
   const fail = (error: unknown) => {
     dropAgent()
-    state = 'failed'
+    setState('failed')
     failures++
     retryAt = now() + Math.min(RETRY_MS * 2 ** (failures - 1), RETRY_MAX_MS)
     for (const request of queued.splice(0)) answerBridge(request.id, AGENT_UNAVAILABLE)
@@ -138,7 +155,7 @@ export const createAgentHost = ({
 
   const take = (port: MessagePort) => {
     agent = port
-    state = 'ready'
+    setState('ready')
     failures = 0
     unanswered = undefined
     graceProbed = false
@@ -186,7 +203,8 @@ export const createAgentHost = ({
   const install = async (frame: AgentFrame, prefetchedSource?: Promise<string>) => {
     const current = ++generation
     dropAgent()
-    state = 'attaching'
+    setAwaitingConsent(false)
+    setState('attaching')
     const channel = new MessageChannel()
     try {
       const content = await (prefetchedSource ?? source())
@@ -194,7 +212,16 @@ export const createAgentHost = ({
         channel.port1.close()
         return
       }
-      await frame.addScriptTag({ content, sourceUrl: AGENT_SOURCE_URL })
+      setAwaitingConsent(true)
+      try {
+        await frame.addScriptTag({ content, sourceUrl: AGENT_SOURCE_URL })
+      } finally {
+        if (current === generation) setAwaitingConsent(false)
+      }
+      if (current !== generation) {
+        channel.port1.close()
+        return
+      }
       const ready = waitForReady(channel.port1)
       // a failed postMessage leaves this wait to time out on its own, after the catch below has run
       ready.catch(() => {})
@@ -217,7 +244,8 @@ export const createAgentHost = ({
     dropAgent()
     attachment?.detach()
     attachment = undefined
-    state = 'attaching'
+    setAwaitingConsent(false)
+    setState('attaching')
     const prefetchedSource = source()
     void prefetchedSource.catch(() => {})
     try {
@@ -299,7 +327,10 @@ export const createAgentHost = ({
     generation++
     attachmentId++
     dropAgent()
-    state = 'stopped'
+    setAwaitingConsent(false)
+    setState('stopped')
+    consentWaitListeners.clear()
+    stateListeners.clear()
     for (const request of queued.splice(0)) answerBridge(request.id, AGENT_UNAVAILABLE)
     attachment?.detach()
     attachment = undefined
@@ -317,8 +348,28 @@ export const createAgentHost = ({
     return () => { installedListeners.delete(listener) }
   }
 
+  const onConsentWait = (listener: (waiting: boolean) => void) => {
+    consentWaitListeners.add(listener)
+    return () => { consentWaitListeners.delete(listener) }
+  }
+
+  const onState = (listener: (next: AgentHostState) => void) => {
+    stateListeners.add(listener)
+    return () => { stateListeners.delete(listener) }
+  }
+
   if (!lazy) void attachAgain()
-  return { openBridge, stop, warm, onInstalled, isInstalled: () => state === 'ready' }
+  return {
+    openBridge,
+    stop,
+    warm,
+    onInstalled,
+    isInstalled: () => state === 'ready',
+    isAwaitingConsent: () => awaitingConsent,
+    onConsentWait,
+    getState: () => state,
+    onState,
+  }
 }
 
 // rendered rather than display: none, as the brief has it; whether an off screen cross-origin frame's timers slow is measured at Y1
@@ -405,6 +456,18 @@ export const startAgentHost = (options?: { lazy?: boolean }) => {
 export const warmAgentHost = () => {
   host?.warm()
 }
+
+/** Returns whether the active agent host is waiting on an evaluation permission prompt. */
+export const isAgentAwaitingConsent = () => Boolean(host?.isAwaitingConsent())
+
+/** Returns whether the active agent host has finished installing in the engine frame. */
+export const isAgentInstalled = () => Boolean(host?.isInstalled())
+
+/** Returns the current lifecycle state of the active agent host, or `'idle'` before startup. */
+export const getAgentState = (): AgentHostState => host?.getState() ?? 'idle'
+
+/** Subscribes to lifecycle state changes on the active agent host; returns an unsubscribe callback. */
+export const onAgentState = (listener: (state: AgentHostState) => void) => host?.onState(listener) ?? (() => {})
 
 /** Detaches the FKN page, so nothing in flight on its jar can set a cookie again; the next start attaches anew. */
 export const stopAgentHost = () => {

@@ -92,6 +92,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 const loadFrame = async () => {
   const module = await import('../../../src/frame/innertube')
+  module.initInnertube()
   await settle()
   return module
 }

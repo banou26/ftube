@@ -75,7 +75,6 @@ const readBrowserSession = async (
   return result.cookie || result.denied ? result : { recheck }
 }
 
-let frameLoaded = false
 let lastSignedIn: boolean | undefined
 let activeOwner: symbol | undefined
 
@@ -97,6 +96,7 @@ export const startLocalEngine = async ({
 }: {
   platform: Platform
   agentHost: Pick<ReturnType<typeof startAgentHost>, 'openBridge' | 'signedIn' | 'onInstalled' | 'isInstalled'>
+    & Partial<Pick<ReturnType<typeof startAgentHost>, 'isAwaitingConsent' | 'onConsentWait'>>
   direct: boolean
   isCurrent?: () => boolean
 }): Promise<LocalEngineHandle> => {
@@ -143,7 +143,10 @@ export const startLocalEngine = async ({
     }, { once: true })
     return (await getRemote()).libcurlFetch(egressRequestId, url, options)
   })
-  connectAgent(agentHost.openBridge())
+  connectAgent(agentHost.openBridge(), {
+    isAwaitingConsent: agentHost.isAwaitingConsent,
+    onConsentWait: agentHost.onConsentWait,
+  })
 
   stage('session')
   const useBrowserSession = !agentHost.signedIn && readSignedIn() && readAuthSource() === 'browser'
@@ -265,16 +268,12 @@ export const startLocalEngine = async ({
   })
 
   stage('engine')
-  const wasLoaded = frameLoaded
   const [{ closeEngineSessions, createDirectFrameApi }, { initInnertube, resetInnertubeState }] = await Promise.all([
     import('../src/frame/index'),
     import('../src/frame/innertube'),
   ])
   abortIfStale()
-  frameLoaded = true
-  if (wasLoaded) {
-    initInnertube()
-  }
+  initInnertube()
   const api = createDirectFrameApi()
   stage('ready')
   return {

@@ -714,8 +714,6 @@ const resolveCachedPlayer = async (hint: { playerId: string, signatureTimestamp:
   }
 }
 
-initInnertube()
-
 const fetchSignedOutPlayerJson = async (
   videoId: string,
   signatureTimestamp: number,

@@ -4,7 +4,7 @@ import type { AgentApi } from '../engine/agent-protocol'
 
 import { BG, buildURL, GOOG_API_KEY } from 'bgutils-js'
 
-import { engineAgent, reportEngine } from './agent'
+import { engineAgent, isAgentAwaitingConsent, reportEngine } from './agent'
 import { egressFetch } from './egress'
 import { takePageChallenge } from './watch-page'
 
@@ -298,7 +298,13 @@ const waitForSession = async (waitOver: Promise<undefined>) => {
   const next = getSession()
   if (next === waitedOut) return undefined
   const live = await Promise.race([next, waitOver])
-  if (!live && next === pending) pending = waitedOut = startSession()
+  if (!live && next === pending) {
+    if (isAgentAwaitingConsent()) {
+      waitedOut = next
+    } else {
+      pending = waitedOut = startSession()
+    }
+  }
   return live
 }
 

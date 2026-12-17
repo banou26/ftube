@@ -42,7 +42,18 @@ export const waitForBroker = async () => ({
     data.jar = cookies
     data.attachments = String(Number(data.attachments ?? 0) + 1)
     return {
-      addScriptTag: async () => {},
+      addScriptTag: async () => {
+        if (sessionStorage.getItem('test-consent-hold') === '1') {
+          data.consentPending = 'true'
+          await new Promise<void>((resolve) => {
+            ;(window as unknown as { __releaseConsent?: () => void }).__releaseConsent = () => {
+              sessionStorage.removeItem('test-consent-hold')
+              data.consentPending = 'false'
+              resolve()
+            }
+          })
+        }
+      },
       on: () => {},
       postMessage: async (_message: unknown, { transfer: [port] }: { transfer: [MessagePort] }) => {
         port.onmessage = ({ data: request }: MessageEvent<AgentRequest | { type: 'ping' }>) => {
@@ -58,6 +69,14 @@ export const waitForBroker = async () => ({
               ? ''
               : state === 'partial' ? 'PREF=test' : 'SAPISID=fixture-session-only'
             port.postMessage({ id, result })
+          } else if (method === 'create') {
+            port.postMessage({ id, result: 1 })
+          } else if (method === 'snapshot') {
+            port.postMessage({ id, result: 'fixture-snapshot' })
+          } else if (method === 'minter' || method === 'shutdown') {
+            port.postMessage({ id, result: undefined })
+          } else if (method === 'mint') {
+            port.postMessage({ id, result: 'fixture-session-token' })
           } else if (request.method === 'fetch') {
             const [url, { headers }] = request.args
             if (url.includes('/account/accounts_list')) {

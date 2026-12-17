@@ -112,3 +112,56 @@ for (const answer of ['401', 'logged-out'] as const) {
     await expect(page.locator('header button.sign-in')).toBeVisible()
   })
 }
+
+test('BotGuard calls wait past 5 s for an unanswered permission card, then settle once allowed', async ({ page }) => {
+  await hideFknNotice(page)
+  await page.context().route('https://**', route => route.abort())
+  await page.context().route('https://fkn.app/api*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
+  await page.route(/\/src\/engine\/platform\.ts(?:\?t=\d+)?$/, route => route.fulfill({
+    contentType: 'text/javascript',
+    body: `export * from '/src/engine/platform.ts?original'
+           export { waitForBroker } from '/tests/browser/fixtures/youtube-session.ts'`,
+  }))
+  const errors: string[] = []
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text())
+  })
+  page.on('pageerror', (error) => { errors.push(error.message) })
+
+  await page.addInitScript(() => {
+    if (window === top) sessionStorage.setItem('test-consent-hold', '1')
+  })
+  await page.goto('/privacy')
+  const html = page.locator('html')
+  await expect(html).toHaveAttribute('data-engine', 'ready', { timeout: 20_000 })
+
+  // Start the agent host attachment while the evaluation prompt stays unanswered for longer than 5 s.
+  await page.evaluate(async () => {
+    const clientPath = '/src/engine/client.ts'
+    const agentPath = '/src/frame/agent.ts'
+    const { startEngine } = await import(clientPath) as typeof import('../../src/engine/client')
+    const { engineAgent } = await import(agentPath) as typeof import('../../src/frame/agent')
+    await startEngine({ warmAgent: true })
+    const agent = engineAgent()
+    if (!agent) throw new Error('expected connected engine agent')
+    ;(window as unknown as { __consentCreateSettled: boolean, __consentCreatePromise: Promise<number> }).__consentCreateSettled = false
+    ;(window as unknown as { __consentCreatePromise: Promise<number> }).__consentCreatePromise = agent
+      .create({ interpreter: '', program: '', globalName: 'bg', config: {} })
+      .finally(() => {
+        ;(window as unknown as { __consentCreateSettled: boolean }).__consentCreateSettled = true
+      })
+  })
+
+  await expect(html).toHaveAttribute('data-consent-pending', 'true', { timeout: 15_000 })
+  await page.waitForTimeout(6_200)
+  expect(await page.evaluate(() => (window as unknown as { __consentCreateSettled: boolean }).__consentCreateSettled)).toBe(false)
+  expect(errors).toEqual([])
+
+  const sessionId = await page.evaluate(async () => {
+    ;(window as unknown as { __releaseConsent?: () => void }).__releaseConsent?.()
+    return (window as unknown as { __consentCreatePromise: Promise<number> }).__consentCreatePromise
+  })
+  expect(sessionId).toBe(1)
+  await expect(html).toHaveAttribute('data-consent-pending', 'false')
+  expect(errors).toEqual([])
+})

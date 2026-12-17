@@ -148,8 +148,20 @@ describe('catalog context localStorage cache', () => {
     expect(mod.readCachedCatalogContext({ hl: 'en', signedIn: true, authUser: '1', channel: '12345' }, now)).toBeUndefined()
   })
 
+  it('does not call Innertube.create or warmPoTokenSession on module import alone', async () => {
+    const botguard = await import('../../../src/frame/botguard')
+    const mod = await import('../../../src/frame/innertube')
+    await settle()
+    expect(youtube.createCalls).toHaveLength(0)
+    expect(botguard.warmPoTokenSession).not.toHaveBeenCalled()
+    mod.initInnertube()
+    await settle()
+    expect(youtube.createCalls).toHaveLength(1)
+  })
+
   it('sanitizes canary clientVersion values when applying cached context', async () => {
     const mod = await import('../../../src/frame/innertube')
+    mod.initInnertube()
     await settle()
     const client = youtube.clients[0]!
     mod.applyCachedCatalogContext(client as never, {
@@ -190,7 +202,8 @@ describe('catalog context localStorage cache', () => {
       savedAt: Date.now() - 1_000,
     }))
 
-    await import('../../../src/frame/innertube')
+    const mod = await import('../../../src/frame/innertube')
+    mod.initInnertube()
     await settle()
 
     expect(youtube.createCalls).toEqual([{
@@ -219,7 +232,8 @@ describe('catalog context localStorage cache', () => {
 
     youtube.visitorFromServer = 'refreshed-visitor-2'
     youtube.configVersion = '2.20261205.00.00'
-    await import('../../../src/frame/innertube')
+    const mod = await import('../../../src/frame/innertube')
+    mod.initInnertube()
     await settle()
 
     expect(youtube.createCalls).toHaveLength(1)
@@ -253,7 +267,8 @@ describe('catalog context localStorage cache', () => {
 
     youtube.visitorFromServer = 'stale-refresh-visitor'
     youtube.configVersion = '2.20261205.00.00'
-    await import('../../../src/frame/innertube')
+    const mod = await import('../../../src/frame/innertube')
+    mod.initInnertube()
     await settle()
 
     expect(queuedIdle).toHaveLength(1)
@@ -281,6 +296,7 @@ describe('catalog context localStorage cache', () => {
     }))
 
     const mod = await import('../../../src/frame/innertube')
+    mod.initInnertube()
     await settle()
 
     expect(youtube.createCalls[0]).toMatchObject({
