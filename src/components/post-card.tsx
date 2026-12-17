@@ -1,3 +1,4 @@
+import type { TargetedEvent } from 'preact'
 import type { LikeStatus } from '../generated/graphql'
 import type { RichTextRun } from './rich-text'
 import type { VideoCardData } from './video-card'
@@ -723,6 +724,12 @@ const PostImageLightbox = (
   )
 }
 
+// Opening a post can replace its thumbnail URL in the hidden feed. Keep the
+// old ratio for Back until the replacement has intrinsic dimensions of its own.
+const rememberImageRatio = ({ currentTarget: image }: TargetedEvent<HTMLImageElement>) => {
+  image.style.aspectRatio = `auto ${image.naturalWidth} / ${image.naturalHeight}`
+}
+
 /**
  * A channel post, on a channel's Posts tab, Community page, on its own page, or in a row of a channel's Home.
  * Interactive voting (`PostActions`) renders when `interactive` is true (defaults to `readMore`) so Home harness
@@ -965,7 +972,7 @@ export const PostCard = (
                       aria-label='View image full size'
                       onClick={() => openImage(0)}
                     >
-                      <img className='post-image' src={standaloneImage} alt='' loading='lazy' />
+                      <img className='post-image' src={standaloneImage} alt='' loading='lazy' onLoad={rememberImageRatio} />
                     </button>
                   )
                   : undefined}

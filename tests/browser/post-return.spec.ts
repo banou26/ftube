@@ -12,7 +12,8 @@ test.beforeEach(async ({ page }) => {
       id, text: 'Field notes ' + id + (id.endsWith('-1') ? ' A longer update from the author.'.repeat(38) : ''),
       publishedText: '2 hours ago', commentCountText: '3',
       author: { id: 'channel001', name: 'The Journal' },
-      attachedImage: id === 'page1-1' ? 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="512" height="180"/%3E' : undefined,
+      attachedImage: id === 'page1-1' || id === 'channel-8'
+        ? 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="512" height="180"/%3E' : undefined,
     })
     const calls: string[] = []
     Object.assign(window, { __subscriptionReads: calls })
@@ -42,13 +43,16 @@ test.beforeEach(async ({ page }) => {
           case 'channel':
             return {
               channel: { id: 'channel001', name: 'The Journal' }, videos: { items: [], playlists: [] },
-              tab: 'HOME', availableTabs: ['HOME', 'COMMUNITY'], sortOptions: [], filterOptions: [], sortMenu: false,
+              tab: args[1] ?? 'HOME', availableTabs: ['HOME', 'COMMUNITY'], sortOptions: [], filterOptions: [], sortMenu: false,
+              posts: args[1] === 'COMMUNITY' ? { items: Array.from({ length: 16 }, (_, i) => post('channel-' + i)) } : undefined,
               home: { shelves: [{
                 title: 'Latest posts', videos: [], shorts: [], playlists: [], channels: [], games: [],
                 posts: Array.from({ length: 10 }, (_, i) => post('shelf-' + i)),
               }] },
             }
-          case 'post': return args[0] === 'unavailable' ? null : post(String(args[0]))
+          case 'post':
+            if (args[0] === 'channel-8') return { ...post('channel-8'), attachedImage: '/replacement-post.svg' }
+            return args[0] === 'unavailable' ? null : post(String(args[0]))
           case 'postComments': return { items: [], countText: '0' }
           default: return next(...args)
         }
@@ -123,6 +127,34 @@ test('the post Back button returns to the same card on a phone', async ({ page }
   await expect(backButton(page)).toBeInViewport()
   await backButton(page).click()
   await returned()
+})
+
+test('Back keeps the comments link in place while the detail image replaces the feed thumbnail', async ({ page }) => {
+  const ready = Promise.withResolvers<void>()
+  await page.route('**/replacement-post.svg', async route => {
+    await ready.promise
+    await route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="360"/>' })
+  })
+  await page.goto('/@journal/posts')
+  const link = page.locator('a.post-comments[href="/post/channel-8"]')
+  const image = page.locator('article.post').filter({ has: link }).locator('img.post-image')
+  await link.evaluate(el => el.scrollIntoView({ block: 'center' }))
+  await image.evaluate(el => (el as HTMLImageElement).decode())
+  await link.evaluate(el => el.scrollIntoView({ block: 'center' }))
+  const position = () => link.evaluate(el => el.getBoundingClientRect().top)
+  const before = await position()
+  try {
+    await link.click()
+    await expect(image).toHaveAttribute('src', '/replacement-post.svg')
+    await backButton(page).click()
+    await expect(link).toBeFocused()
+    await expect(image).toHaveJSProperty('complete', false)
+    expect(await position()).toBeCloseTo(before, 0)
+  } finally {
+    ready.resolve()
+  }
+  await expect(image).toHaveJSProperty('naturalWidth', 1024)
+  expect(await position()).toBeCloseTo(before, 0)
 })
 
 test('a direct post link offers the author’s posts and an unavailable post still has a way home', async ({ page }) => {
