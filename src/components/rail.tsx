@@ -2,7 +2,9 @@ import type { ComponentChildren } from 'preact'
 
 import { css } from '@emotion/react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+
+import { bindRailDrag } from './rail-drag'
 
 const style = css`
   position: relative;
@@ -25,6 +27,25 @@ const style = css`
 
   & > .track::-webkit-scrollbar {
     display: none;
+  }
+
+  & > .track[data-overflow] {
+    cursor: grab;
+  }
+
+  & > .track[data-overflow] :is(a, img) {
+    -webkit-user-drag: none;
+  }
+
+  & > .track[data-dragging] {
+    scroll-behavior: auto;
+    scroll-snap-type: none;
+    user-select: none;
+    cursor: grabbing;
+  }
+
+  & > .track[data-dragging] * {
+    cursor: grabbing;
   }
 
   /* Extend the scrollport around the cards without moving the first thumbnail or its snap point. */
@@ -193,6 +214,11 @@ export const Rail = (
     }
   }, [count, resetKey, variant])
 
+  useEffect(() => {
+    const track = trackRef.current
+    return track ? bindRailDrag(track) : undefined
+  }, [])
+
   const scrollBy = (direction: 1 | -1) => {
     const track = trackRef.current
     if (!track) return
@@ -224,7 +250,7 @@ export const Rail = (
           </button>
         )
         : undefined}
-      <div className='track' ref={trackRef}>
+      <div className='track' ref={trackRef} data-overflow={!atStart || !atEnd ? '' : undefined}>
         {children}
       </div>
       {!atEnd
