@@ -38,6 +38,7 @@ vi.mock('../../../src/components/ui/popup', () => ({
   useDismiss: () => {},
 }))
 vi.mock('../../../src/components/verified-badge', () => ({ VerifiedBadge: () => null }))
+vi.mock('../../../src/components/player-control-icons', () => ({ PlaybackSpeedIcon: () => null }))
 vi.mock('../../../src/player/speed-picker', () => ({ SpeedPicker: () => null }))
 
 const { formatShortStatValue, splitShortPublishDate } = await import('../../../src/player/shorts-menu')
