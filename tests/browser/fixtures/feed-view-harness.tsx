@@ -236,6 +236,7 @@ const answers = (operationName: string, variables: Record<string, unknown> = {})
       home: {
         __typename: 'HomeFeed',
         playlists: [],
+        newsShelves: [],
         items: [
           makeVideo({
             id: `home-filtered-${pageNum}`,

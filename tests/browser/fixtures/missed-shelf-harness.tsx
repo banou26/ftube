@@ -37,7 +37,7 @@ export const mountMissedShelf = (mode: 'normal' | 'guest' | 'paused' | 'empty' |
       if (operationName === 'Session') return answer({
         session: { signedIn: mode !== 'guest', accounts: [{ authUser: account, selected: true }] },
       })
-      if (operationName === 'HomeFeed') return answer({ home: { items: [grid], shorts: [], chips: [], cursor: null } })
+      if (operationName === 'HomeFeed') return answer({ home: { newsShelves: [], items: [grid], shorts: [], chips: [], cursor: null } })
       if (operationName === 'HistoryPause') return answer({ history: { isPaused: mode === 'paused' } })
       if (operationName === 'SubscriptionsFeed') {
         if (mode === 'slow' && account === '0') {

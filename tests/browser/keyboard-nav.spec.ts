@@ -266,7 +266,7 @@ test('stays inactive by default and supports spatial grid/control navigation plu
   // Cross from Recommendations into Shorts, skipping the disabled reset.
   const visibility = main.getByRole('combobox', { name: 'Show Shorts', exact: true })
   const advanceShorts = main.getByRole('checkbox', { name: 'Auto-advance Shorts', exact: true })
-  await main.getByRole('checkbox', { name: 'Group videos by topic on Home' }).focus()
+  await main.getByRole('checkbox', { name: 'News shelves on Home' }).focus()
   await page.keyboard.press('j')
   await expect(visibility).toHaveAttribute('data-kb-nav-focus', 'true')
   await pressTab(page, browserName)

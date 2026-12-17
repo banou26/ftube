@@ -33,7 +33,7 @@ export const mountHomeEditor = (signedIn = false, suggestions = false) => {
       home: { items: [
         video('later', 'Solar eclipse'), video('last', 'Travel plans', other),
         ...(suggestions ? [video('linux1', 'Linux kernel'), video('linux2', 'Desktop Linux'), video('linux3', 'Linux updates')] : []),
-      ], playlists: [], shorts: [], chips: [], cursor: null },
+      ], playlists: [], newsShelves: [], shorts: [], chips: [], cursor: null },
     })
     if (!variables.chip) generation++
     const current = variables.chip?.split('-')[0] ?? 'Tous'
@@ -41,6 +41,7 @@ export const mountHomeEditor = (signedIn = false, suggestions = false) => {
     return result({
       home: {
         chips,
+        newsShelves: [],
         items: variables.chip
           ? [video('topic-' + current, 'Only ' + current)]
           : [video('base', 'Space news'), video('extra', 'More travel', other)],

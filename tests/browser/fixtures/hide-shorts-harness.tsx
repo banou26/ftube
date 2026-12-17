@@ -123,6 +123,7 @@ const answers: Record<string, unknown> = {
     home: {
       __typename: 'HomeFeed',
       playlists: [],
+      newsShelves: [],
       items: [
         makeVideo('home-video', 'Home Regular Video'),
         makeVideo('home-short', 'Home Feed Short', true),
@@ -298,6 +299,7 @@ const createMockClient = (home?: 'shelf' | 'paged') => new Client({
         home: {
           __typename: 'HomeFeed',
           playlists: [],
+          newsShelves: [],
           items,
           shorts: [makeShelfShort(`shelf-${number}`, `Shelf Short ${number}`)],
           chips: [],
