@@ -14,7 +14,7 @@ import { connectAgent, pageCookie, pageFetch, reportEngine } from '../src/frame/
 import { resetPoTokenSession } from '../src/frame/botguard'
 import { connectDirectEgress, egressFetch } from '../src/frame/egress'
 import { createCatalogLane, createSessionLane, createYoutubeFetch } from '../src/frame/lanes'
-import { readSession, realm, SESSION_COOKIE } from '../src/frame/realm'
+import { normalizeSessionCookie, readSession, realm } from '../src/frame/realm'
 import { resetWatchPageState } from '../src/frame/watch-page'
 
 const SESSION_READ_MS = 30_000
@@ -202,8 +202,8 @@ export const startLocalEngine = async ({
         onInstalled: agentHost.onInstalled,
         read: async () => {
           if (!agentHost.isInstalled()) return {}
-          const cookie = await pageCookie()
-          return SESSION_COOKIE.test(cookie) ? { cookie } : {}
+          const cookie = normalizeSessionCookie(await pageCookie())
+          return cookie ? { cookie } : {}
         },
       })
     } else if (browserReadTimedOut && lateBrowserRead) {

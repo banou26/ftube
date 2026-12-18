@@ -13,9 +13,21 @@ export const realm: { fetch: typeof fetch, anonymousFetch: typeof fetch, cookie?
 }
 
 /** A blank or deleted cookie cannot authenticate a request. */
-export const SESSION_COOKIE = /(?:^|;\s*)SAPISID=[^;\s]+/
+export const SESSION_COOKIE = /(?:^|;\s*)(?:SAPISID|__Secure-3PAPISID|__Secure-1PAPISID)=[^;\s]+/
+const EXPLICIT_SAPISID = /(?:^|;\s*)SAPISID=[^;\s]+/
+const SECURE_3PAPISID = /(?:^|;\s*)__Secure-3PAPISID=([^;\s]+)/
+const SECURE_1PAPISID = /(?:^|;\s*)__Secure-1PAPISID=([^;\s]+)/
 const DEFAULT_SESSION_RETRIES = 2
 const DEFAULT_RETRY_DELAY_MS = 500
+
+/** Derives a `SAPISID` entry from `__Secure-3PAPISID` or `__Secure-1PAPISID` when plain `SAPISID` is absent. */
+export const normalizeSessionCookie = (value: string): string | undefined => {
+  if (EXPLICIT_SAPISID.test(value)) return value
+  const fallback = SECURE_3PAPISID.exec(value)?.[1] ?? SECURE_1PAPISID.exec(value)?.[1]
+  if (!fallback) return undefined
+  const trimmed = value.replace(/[;\s]+$/, '')
+  return trimmed ? `${trimmed}; SAPISID=${fallback}` : `SAPISID=${fallback}`
+}
 
 /** Retry and lifecycle controls for reading the FKN session jar at engine boot. */
 export type SessionReadOptions = {
@@ -45,8 +57,8 @@ export const readSession = async (
     for (let attempt = 0; attempt <= retries; attempt++) {
       if (expired || !isActive()) return
       try {
-        const value = await cookie()
-        if (!expired && isActive() && SESSION_COOKIE.test(value)) return value
+        const normalized = normalizeSessionCookie(await cookie())
+        if (!expired && isActive() && normalized) return normalized
       } catch {
         // An interrupted bridge read is inconclusive.
       }
