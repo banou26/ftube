@@ -15,6 +15,7 @@ import {
   resetFeedCardStyle,
   resetFeedViewSettings,
   setFeedLayout,
+  subscribeFeedViewSettings,
   toggleCustomFeedFilter,
   updateFeedCardStyle,
   updateFeedHide,
@@ -228,11 +229,67 @@ describe('feed view settings store', () => {
   })
 
   it('coerces corrupted localStorage values without throwing', () => {
+    const listener = vi.fn()
+    const stop = subscribeFeedViewSettings(listener)
     localStorage.setItem('yt-client:feed-view', '{"layouts":{"subscriptions":"bogus"},"cardStyles":{"list":{"thumbSize":9999,"listColumns":99,"titleColor":"not-a-hex"}}}')
     const recovered = reloadFeedViewSettings()
     expect(recovered.layouts.subscriptions).toBe('grid')
     expect(recovered.cardStyles.list.thumbSize).toBe(420)
     expect(recovered.cardStyles.list.listColumns).toBe(4)
     expect(recovered.cardStyles.list.titleColor).toBe('')
+    stop()
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads newer storage written by another tab before mutating so dismissals are not clobbered', () => {
+    setFeedLayout('home', 'grid')
+    const raw = JSON.parse(localStorage.getItem('yt-client:feed-view')!)
+    raw.hide.homeMissed = true
+    localStorage.setItem('yt-client:feed-view', JSON.stringify(raw))
+
+    // A separate tab mutates an unrelated setting before handling a storage event.
+    setFeedLayout('home', 'list')
+    expect(getFeedViewSettings().hide.homeMissed).toBe(true)
+    expect(getFeedViewSettings().layouts.home).toBe('list')
+    expect(JSON.parse(localStorage.getItem('yt-client:feed-view')!).hide.homeMissed).toBe(true)
+  })
+
+  it('updates subscribers on cross-tab storage events without writing back to localStorage', async () => {
+    vi.resetModules()
+    const events = new EventTarget()
+    let raw: string | null = null
+    const storage = {
+      getItem: () => raw,
+      setItem: vi.fn((_key: string, value: string) => { raw = value }),
+      removeItem: vi.fn(() => { raw = null }),
+      clear: vi.fn(() => { raw = null }),
+    }
+    vi.stubGlobal('window', events)
+    vi.stubGlobal('localStorage', storage)
+    const feedSettings = await import('../../../src/feeds/settings')
+    const listener = vi.fn()
+    const stop = feedSettings.subscribeFeedViewSettings(listener)
+    const dispatch = (nextRaw: string | null, key: string | null = 'yt-client:feed-view', storageArea: unknown = storage) => {
+      if (storageArea === storage && (key === null || key === 'yt-client:feed-view')) raw = nextRaw
+      events.dispatchEvent(Object.assign(new Event('storage'), { key, newValue: nextRaw, storageArea }))
+    }
+
+    dispatch(JSON.stringify({ hide: { homeMissed: true } }))
+    expect(feedSettings.getFeedViewSettings().hide.homeMissed).toBe(true)
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(storage.setItem).not.toHaveBeenCalled()
+
+    // Duplicate event or unrelated key/area does not notify again or write back.
+    dispatch(JSON.stringify({ hide: { homeMissed: true } }))
+    dispatch(JSON.stringify({ hide: { homeMissed: false } }), 'other-key')
+    dispatch(JSON.stringify({ hide: { homeMissed: false } }), 'yt-client:feed-view', {})
+    expect(listener).toHaveBeenCalledTimes(1)
+
+    // Clearing all storage resets to defaults and notifies subscribers.
+    dispatch(null, null)
+    expect(feedSettings.getFeedViewSettings().hide.homeMissed).toBe(false)
+    expect(listener).toHaveBeenCalledTimes(2)
+    expect(storage.setItem).not.toHaveBeenCalled()
+    stop()
   })
 })

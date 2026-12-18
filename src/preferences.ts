@@ -1,15 +1,25 @@
-import { getOverScreenSettings, subscribeOverScreenSettings, updateOverScreenSettings } from './components/over-screen-messages'
+import {
+  DEFAULT_OVER_SCREEN_SETTINGS,
+  getOverScreenSettings,
+  subscribeOverScreenSettings,
+  updateOverScreenSettings,
+} from './components/over-screen-messages'
 import { readSavedSearchFilters, writeSavedSearchFilters } from './components/search-filters'
 import { readDownloadFormatPreference, restoreDownloadFormatPreference } from './downloads/format-selection'
-import { getFeedViewSettings, subscribeFeedViewSettings, updateFeedViewSettings } from './feeds/settings'
-import { getGroupIcons, subscribeGroupIcons, writeIcons } from './groups/icons'
-import { partyChatSettings } from './party/over-screen'
+import {
+  defaultFeedViewSettings,
+  getFeedViewSettings,
+  subscribeFeedViewSettings,
+  updateFeedViewSettings,
+} from './feeds/settings'
+import { DEFAULT_GROUP_ICONS, getGroupIcons, subscribeGroupIcons, writeIcons } from './groups/icons'
+import { DEFAULT_PARTY_CHAT_SETTINGS, partyChatSettings } from './party/over-screen'
 import { onPreferenceEdit } from './preference-edits'
-import { getSettings, restoreSettings, subscribeSettings } from './settings'
+import { defaultSettings, readLatestSettings, restoreSettings, subscribeSettings } from './settings'
 
 /** Only durable FTube choices cross devices. An uploaded file belongs to this browser's IndexedDB. */
 export const preferences = () => {
-  const { extensionSeen: _extension, pageBackground, ...settings } = getSettings()
+  const { extensionSeen: _extension, pageBackground, ...settings } = readLatestSettings()
   const { imageId: _id, imageName: _name, ...background } = pageBackground
   return {
     settings: { ...settings, pageBackground: background },
@@ -23,6 +33,24 @@ export const preferences = () => {
 }
 
 type Preferences = ReturnType<typeof preferences>
+
+/** Canonical default preference shape used to separate missing legacy keys from explicit removals. */
+export const defaultPreferences = (): Preferences => {
+  const { extensionSeen: _extension, pageBackground, ...settings } = defaultSettings()
+  const { imageId: _id, imageName: _name, ...background } = pageBackground
+  return {
+    settings: { ...settings, pageBackground: background },
+    feed: defaultFeedViewSettings(),
+    chat: { ...DEFAULT_OVER_SCREEN_SETTINGS },
+    party: {
+      ...DEFAULT_PARTY_CHAT_SETTINGS,
+      overScreen: { ...DEFAULT_OVER_SCREEN_SETTINGS },
+    },
+    icons: [...DEFAULT_GROUP_ICONS],
+    search: {},
+    downloads: {},
+  }
+}
 
 /** Restore through each store's validator so mounted views update without a reload. */
 export const applyPreferences = (next: Preferences) => {

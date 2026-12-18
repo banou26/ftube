@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createPlayerProfile, switchPlayerProfile } from '../../src/player/control-profiles'
 import { preferences } from '../../src/preferences'
 import { createSettingsSync, SETTINGS_PATH } from '../../src/settings-sync'
+import { resetFeedViewSettings, updateFeedViewSettings } from '../../src/feeds/settings'
 
 const memory = (): Storage => {
   const data = new Map<string, string>()
@@ -60,6 +61,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
   vi.restoreAllMocks()
+  resetFeedViewSettings()
 })
 
 describe('FKN settings', () => {
@@ -230,5 +232,172 @@ describe('FKN settings', () => {
     expect(server.fs.promises.writeFile).not.toHaveBeenCalled()
     expect(warn).toHaveBeenCalledTimes(3)
     expect(JSON.stringify(warn.mock.calls)).not.toContain('private-invalid')
+  })
+
+  it('preserves dismissed shelves when an older build strips newer keys from cloud storage', async () => {
+    const server = cloud()
+    const modern = client(server)
+    modern.local.values.feed.hide.homeMissed = true
+    modern.local.values.feed.hide.channelMissed = true
+    modern.local.values.feed.hide.homeNews = true
+    await modern.check()
+
+    // Simulate an older npm build (e.g. 0.0.86) syncing and rewriting the file without those keys.
+    const olderPayload = JSON.parse(server.state.text) as { file: string, values: ReturnType<typeof preferences> }
+    const hide = olderPayload.values.feed.hide as Record<string, unknown>
+    delete hide.homeMissed
+    delete hide.channelMissed
+    delete hide.homeNews
+    server.state.text = JSON.stringify(olderPayload)
+    server.state.revision++
+
+    await modern.check()
+    expect(modern.local.values.feed.hide).toMatchObject({ homeMissed: true, channelMissed: true, homeNews: true })
+    const repaired = JSON.parse(server.state.text) as { values: ReturnType<typeof preferences> }
+    expect(repaired.values.feed.hide).toMatchObject({ homeMissed: true, channelMissed: true, homeNews: true })
+
+    // An explicit un-hide (false) from another modern client still restores normally.
+    const secondModern = client(server)
+    await secondModern.check()
+    secondModern.local.values.feed.hide.homeMissed = false
+    await secondModern.check()
+    await modern.check()
+    expect(modern.local.values.feed.hide.homeMissed).toBe(false)
+  })
+
+  it('never strips unrecognized future cloud keys that local coercion drops', async () => {
+    const server = cloud()
+    const local = { values: structuredClone(preferences()) }
+    const sync = createSettingsSync({
+      fs: server.fs,
+      storage: memory(),
+      read: () => local.values,
+      apply: next => {
+        // Simulate real store coercion stripping keys unknown to this build.
+        const feed = updateFeedViewSettings(next.feed)
+        local.values = { ...next, feed }
+      },
+      lock: work => work(),
+    })
+
+    const initialPayload = {
+      file: 'future-file-id',
+      values: {
+        ...structuredClone(preferences()),
+        feed: {
+          ...structuredClone(preferences().feed),
+          hide: { ...structuredClone(preferences().feed.hide), futureShelf: true },
+        },
+      },
+    }
+    server.state.text = JSON.stringify(initialPayload)
+    server.state.revision = 1
+
+    await sync.check()
+    local.values.feed.hide.homeMissed = true
+    await sync.check()
+
+    const saved = JSON.parse(server.state.text) as { values: { feed: { hide: Record<string, unknown> } } }
+    expect(saved.values.feed.hide.futureShelf).toBe(true)
+    expect(saved.values.feed.hide.homeMissed).toBe(true)
+  })
+
+  it('refreshes the linked base from shared storage across tabs so one tab cannot revert another', async () => {
+    const server = cloud()
+    const sharedStorage = memory()
+    const sharedLocal = { values: structuredClone(preferences()) }
+    const tabA = createSettingsSync({
+      fs: server.fs, storage: sharedStorage, read: () => sharedLocal.values,
+      apply: next => { sharedLocal.values = next }, lock: work => work(),
+    })
+    const tabB = createSettingsSync({
+      fs: server.fs, storage: sharedStorage, read: () => sharedLocal.values,
+      apply: next => { sharedLocal.values = next }, lock: work => work(),
+    })
+
+    // Both tabs start linked with homeMissed: true.
+    sharedLocal.values.feed.hide.homeMissed = true
+    await tabA.check()
+    await tabB.check()
+
+    // Tab A un-hides homeMissed and syncs to cloud (updating sharedStorage[LINK] to false).
+    sharedLocal.values.feed.hide.homeMissed = false
+    await tabA.check()
+
+    // Another device dismisses "In case you missed it" again in cloud.
+    const phone = client(server)
+    await phone.check()
+    phone.local.values.feed.hide.homeMissed = true
+    await phone.check()
+
+    // Tab B wakes up on focus and must refresh LINK (false) from sharedStorage rather than
+    // mistaking `base(true) -> local(false)` as a new local edit and overwriting phone's dismissal.
+    await tabB.check()
+    expect(sharedLocal.values.feed.hide.homeMissed).toBe(true)
+    expect(JSON.parse(server.state.text).values.feed.hide.homeMissed).toBe(true)
+  })
+
+  it('retains local edits made during boot before first link and across reloads while locked', async () => {
+    const server = cloud()
+    const remote = client(server)
+    await remote.check()
+    expect(JSON.parse(server.state.text).values.feed.hide.homeMissed).toBe(false)
+
+    // Boot-race case: initial captured before first sync, user dismissed before first sync runs.
+    const bootBaseline = structuredClone(preferences())
+    const editedBeforeSync = structuredClone(preferences())
+    editedBeforeSync.feed.hide.homeMissed = true
+    const bootState = { values: editedBeforeSync }
+    const raceClient = createSettingsSync({
+      fs: server.fs,
+      storage: memory(),
+      initial: bootBaseline,
+      read: () => bootState.values,
+      apply: next => { bootState.values = next },
+      lock: work => work(),
+    })
+    await raceClient.check()
+    expect(bootState.values.feed.hide.homeMissed).toBe(true)
+    expect(JSON.parse(server.state.text).values.feed.hide.homeMissed).toBe(true)
+
+    // Locked-reload case: reset remote homeMissed to false, then dismiss locally while locked and reload before unlock.
+    remote.local.values.feed.hide.homeMissed = false
+    await remote.check()
+    server.state.unlocked = false
+    const device = client(server)
+    await device.check() // locked
+    device.local.values.feed.hide.homeMissed = true
+    device.edited()
+
+    const reloaded = client(server, device.storage, structuredClone(device.local.values))
+    server.state.unlocked = true
+    await reloaded.check()
+    expect(reloaded.local.values.feed.hide.homeMissed).toBe(true)
+    expect(JSON.parse(server.state.text).values.feed.hide.homeMissed).toBe(true)
+
+    // Signing out removes temporary pending base along with LINK.
+    server.state.availability = 'disconnected'
+    await reloaded.check()
+    expect(reloaded.storage.length).toBe(0)
+  })
+
+  it('flushes pending debounced edits immediately when requested and is a no-op otherwise', async () => {
+    vi.useFakeTimers()
+    const server = cloud()
+    const tab = client(server)
+    await tab.check()
+    const callsBefore = server.fs.readFileSealed.mock.calls.length
+
+    expect(tab.flush()).toBeUndefined()
+    expect(server.fs.readFileSealed).toHaveBeenCalledTimes(callsBefore)
+
+    tab.local.values.feed.hide.homeMissed = true
+    tab.edited()
+    // Should not sync before 500 ms unless flushed.
+    await vi.advanceTimersByTimeAsync(100)
+    expect(JSON.parse(server.state.text).values.feed.hide.homeMissed).toBe(false)
+
+    await tab.flush()
+    expect(JSON.parse(server.state.text).values.feed.hide.homeMissed).toBe(true)
   })
 })

@@ -333,10 +333,22 @@ const coerce = (raw: Partial<Record<keyof FeedViewSettings, unknown>>): FeedView
 
 const cloneDefaults = (): FeedViewSettings => coerce({})
 
-const read = (): FeedViewSettings => {
+export const defaultFeedViewSettings = (): FeedViewSettings => cloneDefaults()
+
+const serialize = (value: FeedViewSettings): string => JSON.stringify(value)
+
+const readRaw = (area?: Storage | null): string | null | undefined => {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return cloneDefaults()
+    if (area && area !== localStorage) return
+    return localStorage.getItem(STORAGE_KEY)
+  } catch {
+    return undefined
+  }
+}
+
+const parseRaw = (raw: string | null): FeedViewSettings => {
+  if (!raw) return cloneDefaults()
+  try {
     const parsed: unknown = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object') return cloneDefaults()
     return coerce(parsed as Partial<Record<keyof FeedViewSettings, unknown>>)
@@ -345,21 +357,54 @@ const read = (): FeedViewSettings => {
   }
 }
 
+const read = (): FeedViewSettings => parseRaw(readRaw() ?? null)
+
+let cachedRaw: string | null | undefined
+let persisted = true
 let current = read()
 const listeners = new Set<(settings: FeedViewSettings) => void>()
 
-const commit = (next: FeedViewSettings): FeedViewSettings => {
+const latest = (): FeedViewSettings => {
+  if (!persisted) return current
+  const raw = readRaw()
+  if (raw === undefined || raw === cachedRaw) return current
+  cachedRaw = raw
+  current = parseRaw(raw)
+  return current
+}
+
+const publish = (next: FeedViewSettings): FeedViewSettings => {
   current = next
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
-  } catch {
-    // storage unavailable (private mode or quota): in-memory state stays authoritative
-  }
   for (const listener of listeners) listener(next)
   return next
 }
 
-export const getFeedViewSettings = (): FeedViewSettings => current
+const commit = (next: FeedViewSettings): FeedViewSettings => {
+  const serialized = serialize(next)
+  try {
+    localStorage.setItem(STORAGE_KEY, serialized)
+    cachedRaw = serialized
+    persisted = true
+  } catch {
+    // storage unavailable (private mode or quota): in-memory state stays authoritative
+    cachedRaw = undefined
+    persisted = false
+  }
+  return publish(next)
+}
+
+if (typeof window !== 'undefined') window.addEventListener?.('storage', (event: StorageEvent) => {
+  if (event.key !== STORAGE_KEY && event.key !== null) return
+  const raw = readRaw(event.storageArea)
+  if (raw === undefined) return
+  const prev = serialize(current)
+  cachedRaw = raw
+  persisted = true
+  const next = parseRaw(raw)
+  if (serialize(next) !== prev) publish(next)
+})
+
+export const getFeedViewSettings = (): FeedViewSettings => latest()
 
 export const subscribeFeedViewSettings = (listener: (settings: FeedViewSettings) => void) => {
   listeners.add(listener)
@@ -369,113 +414,137 @@ export const subscribeFeedViewSettings = (listener: (settings: FeedViewSettings)
 }
 
 /** Reloads store state from storage; used by unit tests after seeding localStorage directly. */
-export const reloadFeedViewSettings = (): FeedViewSettings => commit(read())
+export const reloadFeedViewSettings = (): FeedViewSettings => {
+  cachedRaw = undefined
+  persisted = true
+  return commit(read())
+}
 
 export const useFeedViewSettings = (): FeedViewSettings => {
-  const [value, setValue] = useState<FeedViewSettings>(() => current)
+  const [value, setValue] = useState<FeedViewSettings>(() => latest())
   useEffect(() => {
-    setValue(current)
+    setValue(latest())
     return subscribeFeedViewSettings(setValue)
   }, [])
   return value
 }
 
 export const updateFeedViewSettings = (patch: Partial<FeedViewSettings>): FeedViewSettings =>
-  commit(coerce({ ...current, ...patch }))
+  commit(coerce({ ...latest(), ...patch }))
 
-export const setFeedLayout = (surface: FeedLayoutSurface, layout: FeedLayoutMode): FeedViewSettings =>
-  commit(coerce({
-    ...current,
-    layouts: { ...current.layouts, [surface]: layout },
+export const setFeedLayout = (surface: FeedLayoutSurface, layout: FeedLayoutMode): FeedViewSettings => {
+  const base = latest()
+  return commit(coerce({
+    ...base,
+    layouts: { ...base.layouts, [surface]: layout },
   }))
+}
 
-export const updateFeedHide = (patch: Partial<FeedHideOptions>): FeedViewSettings =>
-  commit(coerce({
-    ...current,
-    hide: { ...current.hide, ...patch },
+export const updateFeedHide = (patch: Partial<FeedHideOptions>): FeedViewSettings => {
+  const base = latest()
+  return commit(coerce({
+    ...base,
+    hide: { ...base.hide, ...patch },
   }))
+}
 
-export const updateFeedCardStyle = (mode: FeedLayoutMode, patch: Partial<FeedCardStyle>): FeedViewSettings =>
-  commit(coerce({
-    ...current,
+export const updateFeedCardStyle = (mode: FeedLayoutMode, patch: Partial<FeedCardStyle>): FeedViewSettings => {
+  const base = latest()
+  return commit(coerce({
+    ...base,
     cardStyles: {
-      ...current.cardStyles,
-      [mode]: { ...current.cardStyles[mode], ...patch },
+      ...base.cardStyles,
+      [mode]: { ...base.cardStyles[mode], ...patch },
     },
   }))
+}
 
-export const resetFeedCardStyle = (mode: FeedLayoutMode): FeedViewSettings =>
-  commit(coerce({
-    ...current,
+export const resetFeedCardStyle = (mode: FeedLayoutMode): FeedViewSettings => {
+  const base = latest()
+  return commit(coerce({
+    ...base,
     cardStyles: {
-      ...current.cardStyles,
+      ...base.cardStyles,
       [mode]: mode === 'list' ? { ...DEFAULT_LIST_CARD_STYLE } : { ...DEFAULT_GRID_CARD_STYLE },
     },
   }))
+}
 
 export const addBlockedKeyword = (keyword: string): FeedViewSettings => {
+  const base = latest()
   const trimmed = keyword.trim()
-  if (!trimmed) return current
+  if (!trimmed) return base
   return commit(coerce({
-    ...current,
-    blockedKeywords: [...current.blockedKeywords, trimmed],
+    ...base,
+    blockedKeywords: [...base.blockedKeywords, trimmed],
   }))
 }
 
 export const removeBlockedKeyword = (keyword: string): FeedViewSettings => {
+  const base = latest()
   const target = keyword.trim().toLowerCase()
   return commit(coerce({
-    ...current,
-    blockedKeywords: current.blockedKeywords.filter(entry => entry.toLowerCase() !== target),
+    ...base,
+    blockedKeywords: base.blockedKeywords.filter(entry => entry.toLowerCase() !== target),
   }))
 }
 
 export const addBlockedChannel = (channel: string): FeedViewSettings => {
+  const base = latest()
   const trimmed = channel.trim()
-  if (!trimmed) return current
+  if (!trimmed) return base
   return commit(coerce({
-    ...current,
-    blockedChannels: [...current.blockedChannels, trimmed],
+    ...base,
+    blockedChannels: [...base.blockedChannels, trimmed],
   }))
 }
 
 export const removeBlockedChannel = (channel: string): FeedViewSettings => {
+  const base = latest()
   const target = channel.trim().toLowerCase()
   return commit(coerce({
-    ...current,
-    blockedChannels: current.blockedChannels.filter(entry => entry.toLowerCase() !== target),
+    ...base,
+    blockedChannels: base.blockedChannels.filter(entry => entry.toLowerCase() !== target),
   }))
 }
 
 export const addCustomFeedFilter = (input: Omit<CustomFeedFilter, 'id'>): FeedViewSettings => {
+  const base = latest()
   const name = input.name.trim()
-  if (!name) return current
+  if (!name) return base
   const id = `cf-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
   const created: CustomFeedFilter = { ...input, id, name }
   return commit(coerce({
-    ...current,
-    customFilters: [...current.customFilters, created],
+    ...base,
+    customFilters: [...base.customFilters, created],
   }))
 }
 
-export const removeCustomFeedFilter = (id: string): FeedViewSettings =>
-  commit(coerce({
-    ...current,
-    customFilters: current.customFilters.filter(entry => entry.id !== id),
-    activeCustomFilterIds: current.activeCustomFilterIds.filter(activeId => activeId !== id),
+export const removeCustomFeedFilter = (id: string): FeedViewSettings => {
+  const base = latest()
+  return commit(coerce({
+    ...base,
+    customFilters: base.customFilters.filter(entry => entry.id !== id),
+    activeCustomFilterIds: base.activeCustomFilterIds.filter(activeId => activeId !== id),
   }))
+}
 
 export const toggleCustomFeedFilter = (id: string): FeedViewSettings => {
-  const active = current.activeCustomFilterIds.includes(id)
+  const base = latest()
+  const active = base.activeCustomFilterIds.includes(id)
   return commit(coerce({
-    ...current,
+    ...base,
     activeCustomFilterIds: active
-      ? current.activeCustomFilterIds.filter(activeId => activeId !== id)
-      : [...current.activeCustomFilterIds, id],
+      ? base.activeCustomFilterIds.filter(activeId => activeId !== id)
+      : [...base.activeCustomFilterIds, id],
   }))
 }
 
-export const resetFeedViewSettings = (): FeedViewSettings => commit(cloneDefaults())
+export const resetFeedViewSettings = (): FeedViewSettings => {
+  cachedRaw = undefined
+  persisted = true
+  return commit(cloneDefaults())
+}
 
 /** Maps feed card style choices into CSS custom properties without disturbing unmodified Grid geometry. */
 export const feedCardCssVars = (layout: FeedLayoutMode, style: FeedCardStyle): Record<string, string> => {

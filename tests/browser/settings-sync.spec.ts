@@ -107,3 +107,102 @@ test('syncs preferences on unlock, follows edits and restores this device on FKN
   expect(await stored('search-filters')).toEqual({ type: 'VIDEO' })
   expect(await stored('download-prefs')).toEqual({ maxHeight: 720 })
 })
+
+test('keeps dismissed homeMissed across locked reload, unlock, and older-build cloud stripping', async ({ page }) => {
+  await hideFknNotice(page)
+  await page.goto('/privacy')
+  const seedCloud = await page.evaluate(async (path) => {
+    const { defaultPreferences } = await import(path) as typeof import('../../src/preferences')
+    const values = defaultPreferences()
+    values.feed.hide.homeMissed = false
+    return JSON.stringify({ file: 'remote-file-id', values })
+  }, '/src/preferences.ts')
+
+  let cloudText: string | undefined = seedCloud
+  let unlocked = false
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.route('**/__test_cloud', async route => {
+    const req = route.request()
+    if (req.method() === 'PUT') {
+      const body = JSON.parse(req.postData() ?? '{}') as { unlocked?: boolean, text?: string }
+      if (typeof body.unlocked === 'boolean') unlocked = body.unlocked
+      if (typeof body.text === 'string') cloudText = body.text
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ unlocked, text: cloudText ?? null }) })
+      return
+    }
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ unlocked, text: cloudText ?? null }) })
+  })
+  await page.route(/\/@fkn_lib_account\.js/, route => route.fulfill({
+    contentType: 'text/javascript',
+    body: `
+      export const onChange = async () => () => {}
+      export const logout = async () => {}
+    `,
+  }))
+  await page.route(/\/@fkn_lib_cloud_fs\.js/, route => route.fulfill({
+    contentType: 'text/javascript',
+    body: `
+      const missing = new Error()
+      const state = () => fetch('/__test_cloud').then(r => r.json())
+      export const availability = async () => 'connected'
+      export const encryption = async () => ({ unlocked: (await state()).unlocked, enrolled: true })
+      export const unlock = async () => {
+        await fetch('/__test_cloud', { method: 'PUT', body: JSON.stringify({ unlocked: true }) })
+        return true
+      }
+      export const isNotFound = e => e === missing
+      export const isConflict = () => false
+      export const readFileSealed = async () => {
+        const { text } = await state()
+        if (!text) throw missing
+        return { data: new TextEncoder().encode(text), updatedAt: 'rev' }
+      }
+      export const promises = {
+        readFile: async () => { throw missing },
+        writeFile: async (path, text) => {
+          if (path === 'settings/v1/settings.json') {
+            await fetch('/__test_cloud', { method: 'PUT', body: JSON.stringify({ text }) })
+          }
+        },
+      }
+    `,
+  }))
+
+  await page.goto('/settings?group=recommendations')
+  const onHome = page.getByRole('checkbox', { name: 'In case you missed it on Home' })
+  await expect(onHome).toBeChecked()
+  await onHome.uncheck()
+  await expect(onHome).not.toBeChecked()
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('yt-client:settings-sync-base'))).not.toBeNull()
+
+  // Reload while locked, then unlock against a cloud file that still has homeMissed: false.
+  await page.reload()
+  await expect(onHome).not.toBeChecked()
+  const nav = page.getByRole('navigation', { name: 'Settings' })
+  await nav.getByRole('link', { name: 'Account & sync', exact: true }).click()
+  const row = page.locator('[data-setting-target="settings-sync"]')
+  await row.getByRole('button', { name: 'Unlock' }).click()
+  await expect(row).toContainText('Synced with FKN')
+  await expect.poll(() => JSON.parse(cloudText!).values.feed.hide.homeMissed).toBe(true)
+
+  // Simulate an older npm build (0.0.86) syncing and stripping homeMissed from cloud storage.
+  const stripped = JSON.parse(cloudText!) as { file: string, values: { feed: { hide: Record<string, unknown> } } }
+  delete stripped.values.feed.hide.homeMissed
+  delete stripped.values.feed.hide.channelMissed
+  delete stripped.values.feed.hide.homeNews
+  cloudText = JSON.stringify(stripped)
+
+  await row.getByRole('button', { name: 'Sync now' }).click()
+  await expect.poll(() => JSON.parse(cloudText!).values.feed.hide.homeMissed).toBe(true)
+  await nav.getByRole('link', { name: 'Home & feeds', exact: true }).click()
+  await expect(onHome).not.toBeChecked()
+
+  // An explicit remote restore of homeMissed: false from a modern build still restores it.
+  const restored = JSON.parse(cloudText!) as { file: string, values: { feed: { hide: Record<string, unknown> } } }
+  restored.values.feed.hide.homeMissed = false
+  cloudText = JSON.stringify(restored)
+  await nav.getByRole('link', { name: 'Account & sync', exact: true }).click()
+  await row.getByRole('button', { name: 'Sync now' }).click()
+  await nav.getByRole('link', { name: 'Home & feeds', exact: true }).click()
+  await expect(onHome).toBeChecked()
+})

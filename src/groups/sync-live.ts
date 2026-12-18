@@ -86,90 +86,101 @@ let started: Promise<GroupSync> | undefined
  * Keeps the groups in step with the FKN account signed in, from now on. A start that could not load the lib is tried
  * again on the next call; one without navigator.locks never starts.
  */
-export const startGroupSync = (): Promise<GroupSync> => started ??= fknLib().then(({ account, fs }) => {
-  // only a secure context has navigator.locks, and without it two tabs' steps could undo each other's writes
-  if (!('locks' in navigator)) throw new Error('groups: no navigator.locks, so no FKN account sync')
-  const lib: FknLib = { account, fs }
-  setStatus({ lib })
-
-  let inFlight = 0
-  let retryAttempt = 0
-  let retryTimer: ReturnType<typeof setTimeout> | undefined
-  let trigger = () => {}
-
-  const onStatus = (outcome: GroupSyncOutcome) => {
-    clearTimeout(retryTimer)
-    retryTimer = undefined
-    if (outcome === 'unknown') {
-      if (retryAttempt < STARTUP_RETRY_DELAYS_MS.length) {
-        const delay = STARTUP_RETRY_DELAYS_MS[retryAttempt++]!
-        retryTimer = setTimeout(trigger, delay)
-      }
-    } else {
-      retryAttempt = 0
-    }
-    setStatus({ state: STATE_BY_OUTCOME[outcome] })
-  }
-
-  // Reuse the account notification and refresh schedule, but let each file
-  // sync independently. A settings failure must never block channel groups.
-  let settings: ReturnType<typeof createSettingsSync> | undefined
+export const startGroupSync = (): Promise<GroupSync> => started ??= (() => {
+  let bootPreferences: ReturnType<typeof preferences> | undefined
   try {
-    settings = createSettingsSync({
-      fs, storage: localStorage, read: preferences, apply: applyPreferences,
-      onStatus: outcome => setStatus({ settingsState: STATE_BY_OUTCOME[outcome] }),
-      lock: work => navigator.locks.request('yt-client:settings', work),
-    })
-    subscribePreferences(settings.edited)
+    bootPreferences = structuredClone(preferences())
   } catch {
-    // Local storage may be unavailable in a restricted or private window.
-    setStatus({ settingsState: 'unavailable' })
+    // Storage may be restricted; createSettingsSync falls back to reading when ready.
   }
+  return fknLib().then(({ account, fs }) => {
+    // only a secure context has navigator.locks, and without it two tabs' steps could undo each other's writes
+    if (!('locks' in navigator)) throw new Error('groups: no navigator.locks, so no FKN account sync')
+    const lib: FknLib = { account, fs }
+    setStatus({ lib })
 
-  const sync = groupSync({
-    store: groupStore,
-    cloud: {
-      availability: () => fs.availability(),
-      unlocked: async () => (await fs.encryption()).unlocked,
-      read: path => fs.promises.readFile(path, { encoding: 'utf8' }).then(
-        text => typeof text === 'string' ? text : new TextDecoder().decode(text),
-        (error: unknown) => {
-          if (fs.isNotFound(error)) return null
-          throw error
-        },
-      ),
-      write: (path, text) => fs.promises.writeFile(path, text),
-    },
-    onAccountChange: listener => account.onChange(change => {
-      listener(change)
-      settings?.accountChanged(change?.switched !== false)
-    }),
-    lock: work => navigator.locks.request('yt-client:groups', work),
-    onStatus,
-  })
+    let inFlight = 0
+    let retryAttempt = 0
+    let retryTimer: ReturnType<typeof setTimeout> | undefined
+    let trigger = () => {}
 
-  const check = () => {
-    inFlight += 1
-    setStatus({ syncing: true })
-    return Promise.all([sync.check(), settings?.check()]).then(() => {}).finally(() => {
-      inFlight -= 1
-      if (inFlight === 0) setStatus({ syncing: false })
+    const onStatus = (outcome: GroupSyncOutcome) => {
+      clearTimeout(retryTimer)
+      retryTimer = undefined
+      if (outcome === 'unknown') {
+        if (retryAttempt < STARTUP_RETRY_DELAYS_MS.length) {
+          const delay = STARTUP_RETRY_DELAYS_MS[retryAttempt++]!
+          retryTimer = setTimeout(trigger, delay)
+        }
+      } else {
+        retryAttempt = 0
+      }
+      setStatus({ state: STATE_BY_OUTCOME[outcome] })
+    }
+
+    // Reuse the account notification and refresh schedule, but let each file
+    // sync independently. A settings failure must never block channel groups.
+    let settings: ReturnType<typeof createSettingsSync> | undefined
+    try {
+      settings = createSettingsSync({
+        fs, storage: localStorage, read: preferences, apply: applyPreferences,
+        initial: bootPreferences,
+        onStatus: outcome => setStatus({ settingsState: STATE_BY_OUTCOME[outcome] }),
+        lock: work => navigator.locks.request('yt-client:settings', work),
+      })
+      subscribePreferences(settings.edited)
+    } catch {
+      // Local storage may be unavailable in a restricted or private window.
+      setStatus({ settingsState: 'unavailable' })
+    }
+
+    const sync = groupSync({
+      store: groupStore,
+      cloud: {
+        availability: () => fs.availability(),
+        unlocked: async () => (await fs.encryption()).unlocked,
+        read: path => fs.promises.readFile(path, { encoding: 'utf8' }).then(
+          text => typeof text === 'string' ? text : new TextDecoder().decode(text),
+          (error: unknown) => {
+            if (fs.isNotFound(error)) return null
+            throw error
+          },
+        ),
+        write: (path, text) => fs.promises.writeFile(path, text),
+      },
+      onAccountChange: listener => account.onChange(change => {
+        listener(change)
+        settings?.accountChanged(change?.switched !== false)
+      }),
+      lock: work => navigator.locks.request('yt-client:groups', work),
+      onStatus,
     })
-  }
-  trigger = () => void check()
 
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') trigger()
+    const check = () => {
+      inFlight += 1
+      setStatus({ syncing: true })
+      return Promise.all([sync.check(), settings?.check()]).then(() => {}).finally(() => {
+        inFlight -= 1
+        if (inFlight === 0) setStatus({ syncing: false })
+      })
+    }
+    trigger = () => void check()
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') trigger()
+      else void settings?.flush()
+    })
+    window.addEventListener('pagehide', () => { void settings?.flush() })
+    window.addEventListener('focus', trigger)
+    window.addEventListener('online', trigger)
+    // two windows both in view see each other's edits without either being hidden
+    setInterval(() => {
+      if (document.visibilityState === 'visible') trigger()
+    }, REFRESH_MS)
+    trigger()
+    return { check }
   })
-  window.addEventListener('focus', trigger)
-  window.addEventListener('online', trigger)
-  // two windows both in view see each other's edits without either being hidden
-  setInterval(() => {
-    if (document.visibilityState === 'visible') trigger()
-  }, REFRESH_MS)
-  trigger()
-  return { check }
-}).catch((error: unknown) => {
+})().catch((error: unknown) => {
   started = undefined
   setStatus({ state: 'unavailable', syncing: false })
   throw error

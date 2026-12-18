@@ -308,6 +308,8 @@ const fallbackDefaults = (): Settings => ({
   liveActivity: cloneDefaultLiveActivitySettings(),
 })
 
+export const defaultSettings = (): Settings => fallbackDefaults()
+
 const readStored = (area?: Storage | null): Partial<Record<keyof Settings, unknown>> | null | undefined => {
   try {
     if (area && area !== localStorage) return
@@ -327,8 +329,16 @@ const read = (): Settings => {
   return stored ? coerce(stored) : fallbackDefaults()
 }
 
+let persisted = true
 let current = read()
 const listeners = new Set<(settings: Settings) => void>()
+
+export const readLatestSettings = (): Settings => {
+  if (!persisted) return current
+  const stored = readStored()
+  if (stored === undefined) return current
+  return stored ? coerce(stored) : fallbackDefaults()
+}
 
 const publish = (next: Settings) => {
   current = next
@@ -440,8 +450,10 @@ export const updateSettings = (patch: Partial<Settings>) => {
 const commit = (next: Settings) => {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+    persisted = true
   } catch {
     // storage unavailable (private mode, quota): the in-memory value still stands
+    persisted = false
   }
   return publish(next)
 }

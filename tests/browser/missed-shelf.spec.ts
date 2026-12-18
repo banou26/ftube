@@ -183,3 +183,31 @@ test.describe('phone catch-up row', () => {
     await expect(shelf).toHaveCount(0)
   })
 })
+
+test('syncs dismissing In case you missed it across open tabs without clobbering on other feed edits', async ({ page, context }) => {
+  await page.setViewportSize({ width: 1200, height: 780 })
+  const hostOne = await mount(page, 'normal')
+  const shelfOne = hostOne.locator('[data-missed-shelf="home"]')
+  await expect(shelfOne).toBeVisible()
+
+  const secondPage = await context.newPage()
+  await secondPage.setViewportSize({ width: 1200, height: 780 })
+  const hostTwo = await mount(secondPage, 'normal')
+  const shelfTwo = hostTwo.locator('[data-missed-shelf="home"]')
+  await expect(shelfTwo).toBeVisible()
+
+  await shelfOne.getByRole('button', { name: /Dismiss/ }).click()
+  await expect(shelfOne).toHaveCount(0)
+  await expect(shelfTwo).toHaveCount(0)
+
+  // Another open tab edits a separate feed preference after storage sync and must keep homeMissed hidden.
+  await hostTwo.getByRole('button', { name: 'List view' }).click()
+  await expect.poll(() => secondPage.evaluate(() => {
+    const raw = localStorage.getItem('yt-client:feed-view')
+    return raw ? JSON.parse(raw) : null
+  })).toMatchObject({ hide: { homeMissed: true }, layouts: { home: 'list' } })
+
+  await mount(secondPage, 'normal')
+  await expect(secondPage.locator('[data-missed-shelf="home"]')).toHaveCount(0)
+  await secondPage.close()
+})
