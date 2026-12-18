@@ -94,6 +94,35 @@ describe('reading the history of the YouTube account signed in on this browser',
     expect(calls).toEqual([])
   })
 
+  it('exits fullscreen before requesting YouTube network access', async () => {
+    const order: string[] = []
+    const doc = {
+      fullscreenElement: {} as Element | null,
+      exitFullscreen: vi.fn(async () => {
+        order.push('exit-start')
+        doc.fullscreenElement = null
+        order.push('exit-done')
+      }),
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }
+    vi.stubGlobal('document', doc)
+    try {
+      const { session } = fakeSession({ allow: false })
+      const baseRequest = session.requestNetwork
+      session.requestNetwork = async (hosts, reason) => {
+        order.push(`request:${doc.fullscreenElement === null ? 'cleared' : 'active'}`)
+        return baseRequest(hosts, reason)
+      }
+      await expect(readBrowserHistory(session, { now: NOW })).rejects.toThrow('Allow YouTube access to import your history')
+      expect(doc.exitFullscreen).toHaveBeenCalledOnce()
+      expect(order).toEqual(['exit-start', 'exit-done', 'request:cleared'])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('counts a browser as signed in only with LOGIN_INFO and a SAPISID cookie, before any request', async () => {
     for (const cookies of [{ SAPISID: 'sapisid-value' }, { LOGIN_INFO: 'login' }] as Record<string, string>[]) {
       const { session, calls } = fakeSession({ cookies })

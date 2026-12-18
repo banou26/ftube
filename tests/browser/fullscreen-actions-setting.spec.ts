@@ -261,3 +261,36 @@ test('supports Shift+click quick share by default and flips Share behavior when 
   await shareBtnQuick.click({ modifiers: ['Shift'] })
   await expect(page.getByRole('dialog', { name: 'Share' })).toBeVisible()
 })
+
+test('exits fullscreen when clicking Save signed out so sign-in UI is visible', async ({ page }) => {
+  await page.goto('/privacy')
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.engine), { timeout: 90_000 }).toBe('ready')
+  test.skip(!(await page.evaluate(() => document.fullscreenEnabled)), 'fullscreen disabled in this browser context')
+
+  await page.evaluate(async (path) => {
+    window.open = () => null
+    const mod = await import(path) as { mountFullscreenViewHarness: () => void }
+    mod.mountFullscreenViewHarness()
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = 'Enter fullscreen harness'
+    button.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:2147483647'
+    button.onclick = () => {
+      const target = document.querySelector('[data-fullscreen-view-harness]')
+      void target?.requestFullscreen()
+    }
+    document.body.appendChild(button)
+  }, HARNESS)
+
+  await page.getByRole('button', { name: 'Enter fullscreen harness' }).click()
+  await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement?.hasAttribute('data-fullscreen-view-harness')))).toBe(true)
+  await page.evaluate(() => {
+    for (const button of document.querySelectorAll('button')) {
+      if (button.textContent === 'Enter fullscreen harness') button.remove()
+    }
+  })
+
+  await page.locator('.fs-actions').getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement === null), { timeout: 10_000 }).toBe(true)
+  await expect(page.locator('.toast', { hasText: 'Allow pop-ups' })).toBeVisible({ timeout: 15_000 })
+})

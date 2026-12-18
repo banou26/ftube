@@ -2,6 +2,7 @@ import { requestFullscreen } from '@banou/ponyfill/fullscreen'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import {
+  exitFullscreenIfActive,
   getFullscreenElement,
   isPlayerFullscreen,
   isVideoFullscreen,
@@ -198,5 +199,105 @@ describe('player fullscreen helpers', () => {
     doc.emit('fullscreenchange')
     video.emit('webkitbeginfullscreen')
     expect(onChange).toHaveBeenCalledTimes(5)
+  })
+
+  it('does not call exitFullscreen when document is undefined or not in fullscreen', async () => {
+    const exit = vi.fn().mockResolvedValue(undefined)
+    const doc = {
+      fullscreenElement: null as Element | null,
+      webkitFullscreenElement: null as Element | null,
+      exitFullscreen: exit,
+      querySelectorAll: () => [],
+      ...makeTarget(),
+    }
+
+    await exitFullscreenIfActive(undefined)
+    await exitFullscreenIfActive(doc as unknown as Document)
+    expect(exit).not.toHaveBeenCalled()
+  })
+
+  it('awaits exitFullscreen when document fullscreen is active and resolves once cleared', async () => {
+    let resolveExit!: () => void
+    let finished = false
+    const doc = {
+      fullscreenElement: {} as Element | null,
+      exitFullscreen: vi.fn(() => new Promise<void>((resolve) => { resolveExit = resolve })),
+      querySelectorAll: () => [],
+      ...makeTarget(),
+    }
+
+    const pending = exitFullscreenIfActive(doc as unknown as Document).then(() => { finished = true })
+    await Promise.resolve()
+    expect(doc.exitFullscreen).toHaveBeenCalledOnce()
+    expect(finished).toBe(false)
+
+    doc.fullscreenElement = null
+    resolveExit()
+    await pending
+    expect(finished).toBe(true)
+  })
+
+  it('waits for webkitfullscreenchange or timeout when webkitExitFullscreen resolves before clearing', async () => {
+    vi.useFakeTimers()
+    try {
+      let cleared = false
+      const doc = {
+        fullscreenElement: null as Element | null,
+        webkitFullscreenElement: {} as Element | null,
+        webkitExitFullscreen: vi.fn(),
+        querySelectorAll: () => [],
+        ...makeTarget(),
+      }
+
+      const pendingEvent = exitFullscreenIfActive(doc as unknown as Document).then(() => { cleared = true })
+      await Promise.resolve()
+      expect(doc.webkitExitFullscreen).toHaveBeenCalledTimes(1)
+      expect(cleared).toBe(false)
+
+      doc.webkitFullscreenElement = null
+      doc.emit('webkitfullscreenchange')
+      await pendingEvent
+      expect(cleared).toBe(true)
+
+      let timedOut = false
+      doc.webkitFullscreenElement = {} as Element
+      const pendingTimeout = exitFullscreenIfActive(doc as unknown as Document).then(() => { timedOut = true })
+      await Promise.resolve()
+      expect(timedOut).toBe(false)
+      await vi.advanceTimersByTimeAsync(300)
+      await pendingTimeout
+      expect(timedOut).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('swallows exitFullscreen rejections so sign-in can still proceed', async () => {
+    const doc = {
+      fullscreenElement: {} as Element,
+      exitFullscreen: vi.fn().mockRejectedValue(new Error('denied')),
+      querySelectorAll: () => [],
+      ...makeTarget(),
+    }
+    await expect(exitFullscreenIfActive(doc as unknown as Document)).resolves.toBeUndefined()
+  })
+
+  it('exits WebKit native video fullscreen via webkitSetPresentationMode', async () => {
+    let mode: 'inline' | 'fullscreen' = 'fullscreen'
+    const setMode = vi.fn((next: 'inline' | 'fullscreen') => { mode = next })
+    const video = {
+      get webkitPresentationMode () { return mode },
+      webkitSetPresentationMode: setMode,
+    } as unknown as HTMLVideoElement
+    const doc = {
+      fullscreenElement: null as Element | null,
+      webkitFullscreenElement: null as Element | null,
+      querySelectorAll: () => [video],
+      ...makeTarget(),
+    }
+
+    await exitFullscreenIfActive(doc as unknown as Document)
+    expect(setMode).toHaveBeenCalledWith('inline')
+    expect(mode).toBe('inline')
   })
 })

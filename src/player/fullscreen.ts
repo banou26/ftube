@@ -1,4 +1,4 @@
-import { exitFullscreen, fullscreenEnabled, requestFullscreen } from '@banou/ponyfill/fullscreen'
+import { exitFullscreen, fullscreenElement, fullscreenEnabled, requestFullscreen } from '@banou/ponyfill/fullscreen'
 
 type WebKitDocument = Document & {
   webkitFullscreenElement?: Element | null
@@ -78,4 +78,42 @@ export const subscribeFullscreen = (
       video.removeEventListener('webkitpresentationmodechanged', onChange)
     }
   }
+}
+
+const FULLSCREEN_EXIT_SETTLE_MS = 300
+
+/**
+ * Leaves active document or WebKit video fullscreen so browser-level permission sheets,
+ * inline auth modals, and sign-in toasts are never hidden beneath a top-layer element.
+ * Resolves immediately when not in fullscreen and swallows exit failures so sign-in continues.
+ */
+export const exitFullscreenIfActive = async (
+  doc: Document | undefined = typeof document !== 'undefined' ? document : undefined,
+): Promise<void> => {
+  if (!doc || !fullscreenElement(doc)) return
+  try {
+    await exitFullscreen(doc)
+  } catch {
+    return
+  }
+  // Prefixed WebKit exit APIs can resolve synchronously before the fullscreen element clears.
+  if (!fullscreenElement(doc) || typeof doc.addEventListener !== 'function') return
+  await new Promise<void>((resolve) => {
+    let done = false
+    const finish = () => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      doc.removeEventListener('fullscreenchange', onChange)
+      doc.removeEventListener('webkitfullscreenchange', onChange)
+      resolve()
+    }
+    const onChange = () => {
+      if (!fullscreenElement(doc)) finish()
+    }
+    const timer = setTimeout(finish, FULLSCREEN_EXIT_SETTLE_MS)
+    doc.addEventListener('fullscreenchange', onChange)
+    doc.addEventListener('webkitfullscreenchange', onChange)
+    if (!fullscreenElement(doc)) finish()
+  })
 }

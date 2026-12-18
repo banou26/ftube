@@ -2,6 +2,7 @@ import type { SourceVideo } from '../sources/types'
 
 import { WEB_CLIENT_VERSION } from '../sources/youtube/client-version'
 import { isPastStreamVideo } from '../feeds/filter'
+import { exitFullscreenIfActive } from '../player/fullscreen'
 import { historyVideos } from '../sources/youtube/history'
 import { dayOf } from './days'
 import { deleteImportedHistory, saveImportedHistory } from './store'
@@ -66,6 +67,7 @@ export const canImportBrowserHistory = (agent: BrandedAgent = navigator as Navig
 
 // yt-dlp counts a jar as signed in only with LOGIN_INFO; youtube.com hashes SAPISID, or __Secure-3PAPISID without it
 const readSapisid = async (session: BrowserSession, reason: string) => {
+  await exitFullscreenIfActive()
   const [grant] = await session.requestNetwork([YOUTUBE_HOST], reason)
   if (!grant?.allow) throw new HistoryImportError('Allow YouTube access to import your history')
   const [login, sapisid, secure] = await Promise.all(

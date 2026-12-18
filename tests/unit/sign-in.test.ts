@@ -764,6 +764,37 @@ describe('the sign-in window', () => {
     // the reset runs once, in the tab that signed in, and before any tab loads again
     expect(calls.filter((call) => call === 'reset' || call === 'reload')).toEqual(['reset', 'reload', 'reload'])
   })
+
+  it('calls attachFrame synchronously before exitFullscreen resolves during non-extension cloud sign-in', async () => {
+    const login = fakeLogin()
+    install(login)
+    const order: string[] = []
+    let resolveExit!: () => void
+    const doc = {
+      fullscreenElement: {} as Element | null,
+      exitFullscreen: vi.fn(() => {
+        order.push('exit-start')
+        return new Promise<void>((resolve) => { resolveExit = resolve })
+      }),
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }
+    lib.attachFrame.mockImplementationOnce(async () => {
+      order.push('attachFrame')
+      return login
+    })
+    vi.stubGlobal('document', doc)
+    const { signIn } = await import('../../src/sign-in')
+
+    signIn()
+    expect(order).toEqual(['attachFrame', 'exit-start'])
+    expect(doc.exitFullscreen).toHaveBeenCalledOnce()
+
+    doc.fullscreenElement = null
+    resolveExit()
+    await vi.advanceTimersByTimeAsync(0)
+  })
 })
 
 const installDom = () => {
@@ -1033,6 +1064,28 @@ describe('inline standalone PWA and jar-unreachable sign-in', () => {
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
     expect(body.children).toHaveLength(0)
     expect(stored[SIGNED_IN_KEY]).toBe('1')
+  })
+
+  it('exits fullscreen when opening the inline auth modal in standalone PWA mode', async () => {
+    const inline = createFakeFrame()
+    inline.page.avatar = true
+    install(inline as unknown as Login)
+    const { doc, body } = installDom()
+    const exitFullscreen = vi.fn(async () => {
+      (doc as unknown as { fullscreenElement: unknown }).fullscreenElement = null
+    })
+    Object.assign(doc, {
+      fullscreenElement: {} as Element,
+      exitFullscreen,
+      querySelectorAll: () => [],
+    })
+    vi.stubGlobal('navigator', { standalone: true })
+    const { signIn } = await import('../../src/sign-in')
+
+    signIn()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(exitFullscreen).toHaveBeenCalledOnce()
+    expect(body.children).toHaveLength(1)
   })
 })
 
@@ -1488,6 +1541,139 @@ describe('extension browser-session sign-in', () => {
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
     expect(stored[SIGNED_IN_KEY]).toBe('1')
     expect(stored[AUTH_SOURCE_KEY]).toBe('browser')
+  })
+
+  it('exits fullscreen and clears fullscreenElement before requesting extension permission', async () => {
+    const { reload, stored } = install(fakeLogin())
+    const order: string[] = []
+    let resolveExit!: () => void
+    const doc = {
+      fullscreenElement: {} as Element | null,
+      documentElement: { dataset: { fknExtension: 'true' } },
+      exitFullscreen: vi.fn(() => {
+        order.push('exit-start')
+        return new Promise<void>((resolve) => {
+          resolveExit = () => {
+            doc.fullscreenElement = null
+            order.push('exit-done')
+            resolve()
+          }
+        })
+      }),
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }
+    vi.stubGlobal('document', doc)
+    requestPermissions.mockImplementationOnce(async () => {
+      order.push(`request:${doc.fullscreenElement === null ? 'cleared' : 'active'}`)
+      return [{ allow: true }]
+    })
+    getCookie.mockImplementation(async ({ name }) => {
+      if (name === 'LOGIN_INFO') return { name, value: 'login-token' }
+      if (name === 'SAPISID') return { name, value: 'sapisid-token' }
+      return null
+    })
+    const { signIn } = await import('../../src/sign-in')
+
+    signIn()
+    await Promise.resolve()
+    expect(doc.exitFullscreen).toHaveBeenCalledOnce()
+    expect(requestPermissions).not.toHaveBeenCalled()
+
+    resolveExit()
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    expect(order).toEqual(['exit-start', 'exit-done', 'request:cleared'])
+    expect(stored[SIGNED_IN_KEY]).toBe('1')
+    expect(stored[AUTH_SOURCE_KEY]).toBe('browser')
+  })
+
+  it('exits fullscreen before requesting permission on the delayed extension boot path', async () => {
+    const { reload, stored } = install(fakeLogin())
+    const order: string[] = []
+    lib.loaded = false
+    const doc = {
+      fullscreenElement: {} as Element | null,
+      documentElement: { dataset: { fknExtension: 'true' } },
+      exitFullscreen: vi.fn(async () => {
+        order.push('exit')
+        doc.fullscreenElement = null
+      }),
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }
+    vi.stubGlobal('document', doc)
+    startPlatform.mockImplementationOnce(async () => {
+      order.push('startPlatform')
+      lib.loaded = true
+      return {}
+    })
+    requestPermissions.mockImplementationOnce(async () => {
+      order.push(`request:${doc.fullscreenElement === null ? 'cleared' : 'active'}`)
+      return [{ allow: true }]
+    })
+    getCookie.mockImplementation(async ({ name }) => {
+      if (name === 'LOGIN_INFO') return { name, value: 'login-token' }
+      if (name === 'SAPISID') return { name, value: 'sapisid-token' }
+      return null
+    })
+    const { signIn } = await import('../../src/sign-in')
+
+    signIn()
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    expect(order).toEqual(['startPlatform', 'exit', 'request:cleared'])
+    expect(stored[SIGNED_IN_KEY]).toBe('1')
+    expect(stored[AUTH_SOURCE_KEY]).toBe('browser')
+  })
+
+  it('continues browser sign-in when exitFullscreen rejects', async () => {
+    const { reload, stored } = install(fakeLogin())
+    const doc = {
+      fullscreenElement: {} as Element | null,
+      documentElement: { dataset: { fknExtension: 'true' } },
+      exitFullscreen: vi.fn().mockRejectedValue(new Error('exit blocked')),
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }
+    vi.stubGlobal('document', doc)
+    getCookie.mockImplementation(async ({ name }) => {
+      if (name === 'LOGIN_INFO') return { name, value: 'login-token' }
+      if (name === 'SAPISID') return { name, value: 'sapisid-token' }
+      return null
+    })
+    const { signIn } = await import('../../src/sign-in')
+
+    signIn()
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    expect(doc.exitFullscreen).toHaveBeenCalledOnce()
+    expect(requestPermissions).toHaveBeenCalledOnce()
+    expect(stored[SIGNED_IN_KEY]).toBe('1')
+    expect(stored[AUTH_SOURCE_KEY]).toBe('browser')
+  })
+
+  it('does not call exitFullscreen when not in fullscreen', async () => {
+    const { reload } = install(fakeLogin())
+    const exitFullscreen = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('document', {
+      fullscreenElement: null,
+      documentElement: { dataset: { fknExtension: 'true' } },
+      exitFullscreen,
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })
+    getCookie.mockImplementation(async ({ name }) => {
+      if (name === 'LOGIN_INFO') return { name, value: 'login-token' }
+      if (name === 'SAPISID') return { name, value: 'sapisid-token' }
+      return null
+    })
+    const { signIn } = await import('../../src/sign-in')
+
+    signIn()
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    expect(exitFullscreen).not.toHaveBeenCalled()
   })
 })
 

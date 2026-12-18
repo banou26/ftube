@@ -407,4 +407,64 @@ test.describe('extension onboarding and browser-session sign-in', () => {
       youtube.server.close()
     }
   })
+
+  test('exits fullscreen before opening the extension permission sheet from fullscreen Save', async ({ baseURL }) => {
+    test.setTimeout(180_000)
+    const build = extensionBuild(process.env)
+    test.skip(build.skip !== undefined || !build.path, `YT_EXTENSION_BUILD=skip: ${build.skip ?? 'missing path'}`)
+    const buildPath = build.path!
+
+    const youtube = await createYoutubeStandIn()
+    let context: BrowserContext | undefined
+    try {
+      context = await launchWithExtension(buildPath, youtube.port, youtube.spki)
+      await setYoutubeCookies(context, 'a')
+      const page = await context.newPage()
+      await dismissFknNotice(page)
+      const events = trackPageEvents(page)
+
+      await page.goto(`${baseURL}/privacy`, { waitUntil: 'domcontentloaded' })
+      await expect(page.locator('html')).toHaveAttribute('data-fkn-extension', 'true', { timeout: 30_000 })
+      await waitForEngine(page)
+
+      await page.evaluate(async (path) => {
+        const mod = await import(path) as {
+          mountFullscreenViewHarness: () => void
+        }
+        mod.mountFullscreenViewHarness()
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.textContent = 'Enter fullscreen harness'
+        button.style.cssText = 'position:fixed;top:0;left:0;z-index:99999'
+        button.onclick = () => {
+          const target = document.querySelector('[data-fullscreen-view-harness]')
+          void target?.requestFullscreen()
+        }
+        document.body.appendChild(button)
+      }, '/tests/browser/fixtures/fullscreen-view-harness.tsx')
+
+      await page.getByRole('button', { name: 'Enter fullscreen harness' }).click()
+      await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement?.hasAttribute('data-fullscreen-view-harness')))).toBe(true)
+      await page.evaluate(() => {
+        for (const button of document.querySelectorAll('button')) {
+          if (button.textContent === 'Enter fullscreen harness') button.remove()
+        }
+      })
+
+      const navBefore = events.mainNavs
+      await page.locator('.fs-actions').getByRole('button', { name: 'Save', exact: true }).click()
+
+      await expect.poll(() => page.evaluate(() => document.fullscreenElement === null), { timeout: 10_000 }).toBe(true)
+      await answerExtensionPrompt(page, 'signIn', 'allow')
+
+      await expect.poll(() => events.mainNavs, { timeout: 60_000 }).toBeGreaterThan(navBefore)
+      await waitForEngine(page)
+      await expect(page.locator('html')).toHaveAttribute('data-yt-signed-in', 'true', { timeout: 30_000 })
+      expect(await readAuthStorage(page)).toEqual({ signedIn: '1', authSource: 'browser', authUser: null, channel: null })
+      expect(events.errors).toEqual([])
+    } finally {
+      await context?.close()
+      youtube.server.close()
+    }
+  })
 })

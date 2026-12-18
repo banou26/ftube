@@ -14,6 +14,7 @@ import { resetEngine, startEngine } from './engine/client'
 import { loadedLib, startPlatform } from './engine/platform'
 import { BROWSER_SIGN_IN_REASON, clearSignedIn, ensureSignedIn, markSignedIn, readAuthSource, readAuthUser, readChannel, readSignedIn, storeAuthUser, storeChannel } from './engine/signed-in'
 import { clearDismissedNotifications } from './notifications/dismissed'
+import { exitFullscreenIfActive } from './player/fullscreen'
 import { mountSignInModal } from './sign-in-modal'
 import { WEB_CLIENT_VERSION } from './sources/youtube/client-version'
 import { clearSeenSubscriptions } from './subscriptions/seen'
@@ -407,6 +408,7 @@ const mapOutcome = (outcome: AuthOutcome<void>): SignInOutcome => {
 }
 
 const openInlineAuth = (lib: FknClient, baseAdapter: AuthAdapter<void>, modalTitle: string): Promise<SignInOutcome> => {
+  void exitFullscreenIfActive()
   const modal = mountSignInModal(modalTitle)
   let settled = false
   let shouldCommit = false
@@ -557,6 +559,7 @@ const signInWithBrowserSession = async (
     }
   }
   try {
+    await exitFullscreenIfActive()
     const requestedAt = Date.now()
     const [grant] = await retryOnBgStop(() => ext.permissions.request([{
       category: 'network',
@@ -644,7 +647,9 @@ const startCloudSignIn = (options?: { fallbackMessage?: string }) => {
   }
   opening = true
   const retryCloud = () => startCloudSignIn()
-  void openSignInWindow(() => loadedLib()).then(
+  const auth = openSignInWindow(() => loadedLib())
+  void exitFullscreenIfActive()
+  void auth.then(
     (outcome) => {
       opening = false
       if (outcome === 'blocked') {
@@ -711,18 +716,26 @@ export const signIn = () => {
             runBrowserSignIn(ready)
             return
           }
+          void exitFullscreenIfActive()
           showToast('Sign-in is ready.', { label: 'Sign in', onAction: signIn })
         },
         () => {
           opening = false
+          void exitFullscreenIfActive()
           showToast('Sign-in could not start.', { label: 'Try again', onAction: signIn })
         },
       )
       return
     }
     void startPlatform().then(
-      () => showToast('Sign-in is ready.', { label: 'Sign in', onAction: signIn }),
-      () => showToast('Sign-in could not start.', { label: 'Try again', onAction: signIn }),
+      () => {
+        void exitFullscreenIfActive()
+        showToast('Sign-in is ready.', { label: 'Sign in', onAction: signIn })
+      },
+      () => {
+        void exitFullscreenIfActive()
+        showToast('Sign-in could not start.', { label: 'Try again', onAction: signIn })
+      },
     )
     return
   }
