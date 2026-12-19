@@ -25,6 +25,27 @@ export const rateChipsFor = (maxRate: number = MAX_RATE): readonly number[] => {
 export const toRate = (rate: number, maxRate: number = MAX_RATE) =>
   Math.min(coerceMaxRate(maxRate), Math.max(MIN_RATE, Math.round(rate * 20) / 20))
 
+/** Integer playback rates shown as marker ticks on the speed slider for `maxRate`. */
+export const integerRatesFor = (maxRate: number = MAX_RATE): readonly number[] => {
+  const first = Math.ceil(MIN_RATE)
+  const last = Math.floor(coerceMaxRate(maxRate))
+  const marks: number[] = []
+  for (let rate = first; rate <= last; rate++) marks.push(rate)
+  return marks
+}
+
+/** Snaps pointer slider input within one step (0.05) of an integer inside `[MIN_RATE, maxRate]`. */
+export const snapSliderRate = (rate: number, maxRate: number = MAX_RATE): number => {
+  const limit = coerceMaxRate(maxRate)
+  const clamped = toRate(rate, limit)
+  const steps = Math.round(clamped * 20)
+  const nearestInt = Math.round(steps / 20)
+  if (nearestInt >= Math.ceil(MIN_RATE) && nearestInt <= limit && Math.abs(steps - nearestInt * 20) <= 1) {
+    return nearestInt
+  }
+  return clamped
+}
+
 /** The < and > keys: 0.25 faster (`step` 1) or slower (-1) than `rate`, held at the ends, so 1.1 goes to 1.35. */
 export const stepRate = (rate: number, step: 1 | -1, maxRate: number = MAX_RATE) =>
   toRate(rate + step * 0.25, maxRate)

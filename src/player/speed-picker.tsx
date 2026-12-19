@@ -1,8 +1,9 @@
 import type { TargetedEvent } from 'preact'
 
 import { css } from '@emotion/react'
+import { useEffect, useRef } from 'preact/hooks'
 
-import { coerceMaxRate, MAX_RATE, MIN_RATE, RATE_STEP, rateChipsFor, toRate } from './rates'
+import { coerceMaxRate, integerRatesFor, MAX_RATE, MIN_RATE, RATE_STEP, rateChipsFor, snapSliderRate, toRate } from './rates'
 
 /* Playback speed panel: 24.4 rem wide (shrinking to fit narrow players) with 5 equal-flex chips in a 0.6 rem gap */
 const style = css`
@@ -50,8 +51,39 @@ const style = css`
 
   /* a 4 px track filled up to the speed and a 16 px knob, in Chrome through the --fill gradient and in Firefox through
      its progress part */
-  input {
+  .slider-wrap {
+    position: relative;
     flex: 1;
+    min-width: 0;
+    height: 2.4rem;
+    display: flex;
+    align-items: center;
+  }
+
+  .slider-marks {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .slider-mark {
+    position: absolute;
+    top: 50%;
+    width: 0.2rem;
+    height: 1rem;
+    border-radius: 0.1rem;
+    background: #909090;
+    transform: translate(-50%, -50%);
+  }
+
+  .slider-mark.filled {
+    background: var(--text-primary);
+  }
+
+  input {
+    position: relative;
+    z-index: 1;
+    width: 100%;
     min-width: 0;
     height: 2.4rem;
     margin: 0;
@@ -124,11 +156,37 @@ const style = css`
 // youtube.com's chips read 1.0 and 2.0 where its Settings row reads 1 and 2
 const chipLabel = (rate: number) => (Number.isInteger(rate) ? rate.toFixed(1) : String(rate))
 
-/** youtube.com's speed picker: the speed, a slider between - and + buttons that step by 0.05, and chips. */
+/** youtube.com's speed picker: the speed, a slider with integer markers between - and + buttons that step by 0.05, and chips. */
 export const SpeedPicker = ({ rate, maxRate = MAX_RATE, onRate }: { rate: number, maxRate?: number, onRate: (rate: number) => void }) => {
   const max = coerceMaxRate(maxRate)
   const clamped = toRate(rate, max)
   const chips = rateChipsFor(max)
+  const marks = integerRatesFor(max)
+  const pointerSnapRef = useRef(false)
+  const releaseTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const clearLater = () => {
+      if (releaseTimerRef.current !== undefined) clearTimeout(releaseTimerRef.current)
+      // Defer clearing by a task so quick touch taps that fire pointerup before input still snap.
+      releaseTimerRef.current = setTimeout(() => {
+        releaseTimerRef.current = undefined
+        pointerSnapRef.current = false
+      }, 0)
+    }
+    window.addEventListener('pointerup', clearLater)
+    window.addEventListener('pointercancel', clearLater)
+    return () => {
+      window.removeEventListener('pointerup', clearLater)
+      window.removeEventListener('pointercancel', clearLater)
+      if (releaseTimerRef.current !== undefined) {
+        clearTimeout(releaseTimerRef.current)
+        releaseTimerRef.current = undefined
+      }
+    }
+  }, [])
+
   return (
     <div css={style}>
       <div className='speed' aria-live='polite'>{`${clamped.toFixed(2)}x`}</div>
@@ -142,17 +200,48 @@ export const SpeedPicker = ({ rate, maxRate = MAX_RATE, onRate }: { rate: number
         >
           -
         </button>
-        <input
-          type='range'
-          min={MIN_RATE}
-          max={max}
-          step={RATE_STEP}
-          value={clamped}
-          aria-label='Playback speed'
-          aria-valuetext={`${clamped.toFixed(2)}x`}
-          style={{ '--fill': `${((clamped - MIN_RATE) / (max - MIN_RATE)) * 100}%` }}
-          onInput={(event: TargetedEvent<HTMLInputElement>) => onRate(toRate(Number(event.currentTarget.value), max))}
-        />
+        <div className='slider-wrap'>
+          <div className='slider-marks' aria-hidden='true'>
+            {marks.map(mark => (
+              <span
+                key={mark}
+                className={mark <= clamped ? 'slider-mark filled' : 'slider-mark'}
+                data-speed-mark={mark}
+                style={{ left: `calc(0.8rem + (100% - 1.6rem) * ${(mark - MIN_RATE) / (max - MIN_RATE)})` }}
+              />
+            ))}
+          </div>
+          <input
+            type='range'
+            min={MIN_RATE}
+            max={max}
+            step={RATE_STEP}
+            value={clamped}
+            aria-label='Playback speed'
+            aria-valuetext={`${clamped.toFixed(2)}x`}
+            style={{ '--fill': `${((clamped - MIN_RATE) / (max - MIN_RATE)) * 100}%` }}
+            onPointerDown={() => {
+              if (releaseTimerRef.current !== undefined) {
+                clearTimeout(releaseTimerRef.current)
+                releaseTimerRef.current = undefined
+              }
+              pointerSnapRef.current = true
+            }}
+            onKeyDown={() => {
+              if (releaseTimerRef.current !== undefined) {
+                clearTimeout(releaseTimerRef.current)
+                releaseTimerRef.current = undefined
+              }
+              pointerSnapRef.current = false
+            }}
+            onInput={(event: TargetedEvent<HTMLInputElement>) => {
+              const raw = Number(event.currentTarget.value)
+              const next = pointerSnapRef.current ? snapSliderRate(raw, max) : toRate(raw, max)
+              if (next !== raw) event.currentTarget.value = String(next)
+              onRate(next)
+            }}
+          />
+        </div>
         <button
           type='button'
           className='speed-button step'
