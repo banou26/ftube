@@ -2,6 +2,7 @@ import { render } from 'preact'
 import { cacheExchange, Client, fetchExchange, Provider } from 'urql'
 
 import { Header } from '../../../src/components/header'
+import { RewindButton } from '../../../src/components/rewind-button'
 import HistoryFeedPage, { ImportedHistoryView } from '../../../src/routes/feed-history'
 
 const studio = { id: 'UCyear', name: 'Yearly workshop' }
@@ -14,7 +15,7 @@ const second = video('rewind-b')
 const short = { ...video('rewind-c', studioTwo), isShort: true }
 const hidden = video('rewind-hidden', { id: 'UChidden', name: 'Hidden studio' })
 
-export const mountRewind = (mode: 'header' | 'history' | 'switch' | 'import' | 'guest' | 'retry') => {
+export const mountRewind = (mode: 'account' | 'header' | 'history' | 'switch' | 'import' | 'guest' | 'retry') => {
   document.documentElement.dataset.engine = 'ready'
   document.getElementById('app')!.hidden = true
   const host = document.createElement('div')
@@ -85,7 +86,9 @@ export const mountRewind = (mode: 'header' | 'history' | 'switch' | 'import' | '
                 { ...short, watchedOn: '2024-12-31' },
                 { ...hidden, watchedOn: '2024-02-14' },
               ]} />
-            : <Header />}
+            : mode === 'account' || mode === 'switch' || mode === 'retry'
+              ? <RewindButton key={account} source={{ kind: 'account' }} />
+              : <Header />}
       </Provider>,
       host,
     )

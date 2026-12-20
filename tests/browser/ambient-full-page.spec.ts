@@ -371,7 +371,7 @@ const colorSignal = (pixel: RgbPixel) =>
 
 for (const mode of [
   // Sample clear space between the video and the header actions. Signed-in layouts also reserve
-  // the Rewind and Settings buttons. Keep the minimum sampling distances unchanged.
+  // the Notifications, Settings, and Account buttons. Keep the minimum sampling distances unchanged.
   { name: 'theater-dark', theme: 'dark' as const, theater: 'theater' as const, signedIn: false, viewport: { width: 1760, height: 660 } },
   { name: 'theater-light', theme: 'light' as const, theater: 'theater' as const, signedIn: true, viewport: { width: 1840, height: 660 } },
   { name: 'theater-fullscreen', theme: 'dark' as const, theater: 'fullscreen' as const, signedIn: true, viewport: { width: 1920, height: 600 } },

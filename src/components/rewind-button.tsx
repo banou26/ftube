@@ -20,7 +20,7 @@ const buttonStyle = css`
 `
 
 /** The summary and its history read are mounted only after a deliberate open. */
-export const RewindButton = ({ source, iconOnly }: { source: RewindSource, iconOnly?: boolean }) => {
+export const RewindButton = ({ source }: { source: RewindSource }) => {
   const client = useClient()
   const [openedFor, setOpenedFor] = useState<typeof client>()
   const open = openedFor === client
@@ -33,12 +33,11 @@ export const RewindButton = ({ source, iconOnly }: { source: RewindSource, iconO
         title='Rewind'
         aria-haspopup='dialog'
         aria-expanded={open}
-        className={iconOnly ? 'icon-button rewind-entry' : undefined}
-        css={iconOnly ? undefined : buttonStyle}
+        css={buttonStyle}
         onClick={() => setOpenedFor(client)}
       >
-        <Rewind size={iconOnly ? 22 : 18} fill='var(--brand-red)' strokeWidth={1.5} color='var(--brand-red)' aria-hidden='true' />
-        {!iconOnly && 'Rewind'}
+        <Rewind size={18} fill='var(--brand-red)' strokeWidth={1.5} color='var(--brand-red)' aria-hidden='true' />
+        Rewind
       </button>
       {open && createPortal(
         <Dialog title='Rewind' onClose={close}>

@@ -29,14 +29,14 @@ const mount = async (page: Page, mode: Parameters<typeof import('./fixtures/rewi
         harness.mountRewind(mode)
       }, { path: '/tests/browser/fixtures/rewind-harness.tsx', mode })
     }
-    await expect(button(host, mode === 'guest' ? 'Sign in' : 'Rewind')).toBeVisible({ timeout: 3_000 })
+    await expect(button(host, mode === 'guest' ? 'Sign in' : mode === 'header' ? 'Account menu' : 'Rewind')).toBeVisible({ timeout: 3_000 })
   }).toPass({ timeout: 30_000 })
   return host
 }
 
 test('opens on demand, summarizes per year and restores keyboard focus without sharing activity', async ({ page }) => {
   await page.setViewportSize({ width: 1360, height: 900 })
-  const host = await mount(page, 'header')
+  const host = await mount(page, 'account')
   const trigger = button(host, 'Rewind')
   const dialog = summary(page)
   expect(await host.getAttribute('data-reads')).toBeNull()
@@ -79,7 +79,7 @@ test('opens on demand, summarizes per year and restores keyboard focus without s
 
 test('keeps the year menu compact and navigable on a short laptop display', async ({ page }) => {
   await page.setViewportSize({ width: 1512, height: 780 })
-  const host = await mount(page, 'header')
+  const host = await mount(page, 'account')
   await button(host, 'Rewind').click()
   const dialog = summary(page)
   const trigger = yearButton(dialog)
@@ -153,10 +153,15 @@ test('History reuses its existing page and a cleared history has no previous ran
   await expect(dialog.locator('li')).toHaveCount(0)
 })
 
-test('keeps the header free of history requests for guests', async ({ page }) => {
-  const host = await mount(page, 'guest')
-  await expect(button(host, 'Rewind')).toHaveCount(0)
-  expect(await host.getAttribute('data-reads')).toBeNull()
+test('keeps the header free of Rewind and history requests for guests and signed-in viewers', async ({ page }) => {
+  const guest = await mount(page, 'guest')
+  await expect(button(guest, 'Rewind')).toHaveCount(0)
+  expect(await guest.getAttribute('data-reads')).toBeNull()
+  await guest.evaluate(node => node.remove())
+
+  const signedIn = await mount(page, 'header')
+  await expect(button(signedIn, 'Rewind')).toHaveCount(0)
+  expect(await signedIn.getAttribute('data-reads')).toBeNull()
 })
 
 test('leaves search and Settings in reach with downloads, a hosted party and a docked FKN bar', async ({ page }) => {
@@ -184,8 +189,7 @@ test('leaves search and Settings in reach with downloads, a hosted party and a d
       await page.setViewportSize({ width, height: 820 })
       await setFknBar(page, 'docked')
       const trigger = button(header, 'Rewind')
-      if (width < 1120) await expect(trigger).toBeHidden()
-      else await expect(trigger).toBeVisible()
+      await expect(trigger).toHaveCount(0)
       const search = header.getByRole('combobox', { name: 'Search', exact: true })
       await search.focus()
       expect((await search.boundingBox())!.width).toBeGreaterThan(64)
