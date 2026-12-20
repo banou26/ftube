@@ -341,12 +341,12 @@ describe('FKN settings', () => {
     const server = cloud()
     const remote = client(server)
     await remote.check()
-    expect(JSON.parse(server.state.text).values.feed.hide.homeMissed).toBe(false)
+    expect(JSON.parse(server.state.text).values.feed.hide.homeMissed).toBe(true)
 
-    // Boot-race case: initial captured before first sync, user dismissed before first sync runs.
+    // Boot-race case: initial captured before first sync, user re-enabled before first sync runs.
     const bootBaseline = structuredClone(preferences())
     const editedBeforeSync = structuredClone(preferences())
-    editedBeforeSync.feed.hide.homeMissed = true
+    editedBeforeSync.feed.hide.homeMissed = false
     const bootState = { values: editedBeforeSync }
     const raceClient = createSettingsSync({
       fs: server.fs,
@@ -357,14 +357,16 @@ describe('FKN settings', () => {
       lock: work => work(),
     })
     await raceClient.check()
-    expect(bootState.values.feed.hide.homeMissed).toBe(true)
-    expect(JSON.parse(server.state.text).values.feed.hide.homeMissed).toBe(true)
+    expect(bootState.values.feed.hide.homeMissed).toBe(false)
+    expect(JSON.parse(server.state.text).values.feed.hide.homeMissed).toBe(false)
 
-    // Locked-reload case: reset remote homeMissed to false, then dismiss locally while locked and reload before unlock.
+    // Locked-reload case: remote has homeMissed false, then dismiss locally while locked and reload before unlock.
     remote.local.values.feed.hide.homeMissed = false
     await remote.check()
     server.state.unlocked = false
-    const device = client(server)
+    const deviceInitial = structuredClone(preferences())
+    deviceInitial.feed.hide.homeMissed = false
+    const device = client(server, memory(), deviceInitial)
     await device.check() // locked
     device.local.values.feed.hide.homeMissed = true
     device.edited()
@@ -391,13 +393,13 @@ describe('FKN settings', () => {
     expect(tab.flush()).toBeUndefined()
     expect(server.fs.readFileSealed).toHaveBeenCalledTimes(callsBefore)
 
-    tab.local.values.feed.hide.homeMissed = true
+    tab.local.values.feed.hide.homeMissed = false
     tab.edited()
     // Should not sync before 500 ms unless flushed.
     await vi.advanceTimersByTimeAsync(100)
-    expect(JSON.parse(server.state.text).values.feed.hide.homeMissed).toBe(false)
+    expect(JSON.parse(server.state.text).values.feed.hide.homeMissed).toBe(true)
 
     await tab.flush()
-    expect(JSON.parse(server.state.text).values.feed.hide.homeMissed).toBe(true)
+    expect(JSON.parse(server.state.text).values.feed.hide.homeMissed).toBe(false)
   })
 })

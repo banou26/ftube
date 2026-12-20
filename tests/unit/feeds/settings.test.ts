@@ -65,38 +65,38 @@ describe('feed view settings store', () => {
     expect(reloadFeedViewSettings().hide.homeShorts).toBe(false)
   })
 
-  it('persists category visibility independently, even with old or malformed settings', () => {
+  it('persists category visibility independently, defaulting older or malformed settings to hidden', () => {
     localStorage.setItem('yt-client:feed-view', JSON.stringify({ hide: { homeMissed: 'yes', live: true } }))
-    expect(reloadFeedViewSettings().hide).toMatchObject({ homeMissed: false, channelMissed: false, live: true })
-    updateFeedHide({ homeMissed: true })
-    expect(reloadFeedViewSettings().hide).toMatchObject({ homeMissed: true, channelMissed: false, live: true })
-    updateFeedHide({ channelMissed: true })
+    expect(reloadFeedViewSettings().hide).toMatchObject({ homeMissed: true, channelMissed: true, live: true })
     updateFeedHide({ homeMissed: false })
     expect(reloadFeedViewSettings().hide).toMatchObject({ homeMissed: false, channelMissed: true, live: true })
-    expect(resetFeedViewSettings().hide).toMatchObject({ homeMissed: false, channelMissed: false })
+    updateFeedHide({ channelMissed: false })
+    updateFeedHide({ homeMissed: true })
+    expect(reloadFeedViewSettings().hide).toMatchObject({ homeMissed: true, channelMissed: false, live: true })
+    expect(resetFeedViewSettings().hide).toMatchObject({ homeMissed: true, channelMissed: true })
   })
 
-  it('stores the Home news shelf preference independently and coerces corrupted values', () => {
+  it('stores the Home news shelf preference independently and defaults corrupted values to hidden', () => {
     localStorage.setItem('yt-client:feed-view', JSON.stringify({ hide: { homeNews: 'yes', live: true } }))
     expect(reloadFeedViewSettings().hide).toMatchObject({
-      homeNews: false,
-      homeMissed: false,
-      channelMissed: false,
-      homeTopics: false,
-      live: true,
-    })
-    updateFeedHide({ homeNews: true })
-    expect(reloadFeedViewSettings().hide).toMatchObject({
       homeNews: true,
-      homeMissed: false,
-      channelMissed: false,
-      homeTopics: false,
+      homeMissed: true,
+      channelMissed: true,
+      homeTopics: true,
       live: true,
     })
     updateFeedHide({ homeNews: false })
-    expect(reloadFeedViewSettings().hide.homeNews).toBe(false)
+    expect(reloadFeedViewSettings().hide).toMatchObject({
+      homeNews: false,
+      homeMissed: true,
+      channelMissed: true,
+      homeTopics: true,
+      live: true,
+    })
     updateFeedHide({ homeNews: true })
-    expect(resetFeedViewSettings().hide.homeNews).toBe(false)
+    expect(reloadFeedViewSettings().hide.homeNews).toBe(true)
+    updateFeedHide({ homeNews: false })
+    expect(resetFeedViewSettings().hide.homeNews).toBe(true)
   })
 
   it('stores separate Grid and List layouts for Subscriptions, Channel Videos, and Home', () => {
@@ -274,20 +274,20 @@ describe('feed view settings store', () => {
       events.dispatchEvent(Object.assign(new Event('storage'), { key, newValue: nextRaw, storageArea }))
     }
 
-    dispatch(JSON.stringify({ hide: { homeMissed: true } }))
-    expect(feedSettings.getFeedViewSettings().hide.homeMissed).toBe(true)
+    dispatch(JSON.stringify({ hide: { homeMissed: false } }))
+    expect(feedSettings.getFeedViewSettings().hide.homeMissed).toBe(false)
     expect(listener).toHaveBeenCalledTimes(1)
     expect(storage.setItem).not.toHaveBeenCalled()
 
     // Duplicate event or unrelated key/area does not notify again or write back.
-    dispatch(JSON.stringify({ hide: { homeMissed: true } }))
-    dispatch(JSON.stringify({ hide: { homeMissed: false } }), 'other-key')
-    dispatch(JSON.stringify({ hide: { homeMissed: false } }), 'yt-client:feed-view', {})
+    dispatch(JSON.stringify({ hide: { homeMissed: false } }))
+    dispatch(JSON.stringify({ hide: { homeMissed: true } }), 'other-key')
+    dispatch(JSON.stringify({ hide: { homeMissed: true } }), 'yt-client:feed-view', {})
     expect(listener).toHaveBeenCalledTimes(1)
 
     // Clearing all storage resets to defaults and notifies subscribers.
     dispatch(null, null)
-    expect(feedSettings.getFeedViewSettings().hide.homeMissed).toBe(false)
+    expect(feedSettings.getFeedViewSettings().hide.homeMissed).toBe(true)
     expect(listener).toHaveBeenCalledTimes(2)
     expect(storage.setItem).not.toHaveBeenCalled()
     stop()

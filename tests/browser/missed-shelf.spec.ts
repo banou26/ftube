@@ -1,12 +1,23 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './test'
 
-const mount = async (page: Page, mode: Parameters<typeof import('./fixtures/missed-shelf-harness').mountMissedShelf>[0]) => {
+const mount = async (
+  page: Page,
+  mode: Parameters<typeof import('./fixtures/missed-shelf-harness').mountMissedShelf>[0],
+  seedVisible = true,
+) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await page.route('**/__yt_engine__/**', route => route.abort())
   await page.addInitScript(() => localStorage.setItem('yt-client:settings', JSON.stringify({ deArrow: false, hoverPreview: false })))
   await page.goto('/privacy')
+  if (seedVisible) {
+    await page.evaluate(() => {
+      if (!localStorage.getItem('yt-client:feed-view')) {
+        localStorage.setItem('yt-client:feed-view', JSON.stringify({ hide: { homeMissed: false, channelMissed: false } }))
+      }
+    })
+  }
   await page.evaluate(async ({ path, mode }) => {
     const mod = await import(path) as typeof import('./fixtures/missed-shelf-harness')
     mod.mountMissedShelf(mode)
@@ -15,6 +26,22 @@ const mount = async (page: Page, mode: Parameters<typeof import('./fixtures/miss
   await expect(host.getByText('Ordinary recommendation', { exact: true })).toBeVisible()
   return host
 }
+
+test('disables all four recommendation settings and hides missed shelves by default', async ({ page }) => {
+  await page.goto('/settings?group=recommendations')
+  for (const label of [
+    'In case you missed it on Home',
+    'In case you missed it on channel pages',
+    'Group videos by topic on Home',
+    'News shelves on Home',
+  ]) {
+    await expect(page.getByRole('checkbox', { name: label, exact: true })).not.toBeChecked()
+  }
+  const host = await mount(page, 'normal', false)
+  await expect(host.locator('[data-missed-shelf="home"]')).toHaveCount(0)
+  await host.dispatchEvent('channel')
+  await expect(host.locator('[data-missed-shelf="channel"]')).toHaveCount(0)
+})
 
 test('the hover and focus tint surrounds the whole missed card at both ends without moving it', async ({ page, browserName }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })

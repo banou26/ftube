@@ -7,6 +7,13 @@ const mount = async (page: Page, signedIn = false, suggestions = false) => {
   await page.route('**/__yt_engine__/**', route => route.abort())
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.goto('/privacy')
+  if (suggestions) {
+    await page.evaluate(() => {
+      if (!localStorage.getItem('yt-client:feed-view')) {
+        localStorage.setItem('yt-client:feed-view', JSON.stringify({ hide: { homeTopics: false } }))
+      }
+    })
+  }
   await page.evaluate(async ({ path, signedIn, suggestions }) => {
     const mod = await import(path) as typeof import('./fixtures/home-editor-harness')
     mod.mountHomeEditor(signedIn, suggestions)

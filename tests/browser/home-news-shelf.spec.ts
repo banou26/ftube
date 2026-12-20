@@ -3,6 +3,11 @@ import { expect, hideFknNotice, test } from './test'
 
 test.beforeEach(async ({ page }) => {
   await hideFknNotice(page)
+  await page.addInitScript(() => {
+    if (window === top && !localStorage.getItem('yt-client:feed-view')) {
+      localStorage.setItem('yt-client:feed-view', JSON.stringify({ hide: { homeNews: false } }))
+    }
+  })
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await installEngineHook(page, () => {

@@ -61,7 +61,7 @@ test('syncs preferences on unlock, follows edits and restores this device on FKN
   expect(file.values.search).toEqual({ type: 'VIDEO' })
   expect(file.values.downloads).toEqual({ maxHeight: 720 })
   expect(file.values.feed.hide.homeShorts).toBe(false)
-  expect(file.values.feed.hide).toMatchObject({ homeMissed: false, channelMissed: false, homeTopics: false })
+  expect(file.values.feed.hide).toMatchObject({ homeMissed: true, channelMissed: true, homeTopics: true, homeNews: true })
   expect(Object.keys(file.values).sort()).toEqual(['chat', 'downloads', 'feed', 'icons', 'party', 'search', 'settings'])
   expect(await saved()).not.toMatch(/extensionSeen|local-file|family.png|yt-client:/)
 
@@ -70,6 +70,7 @@ test('syncs preferences on unlock, follows edits and restores this device on FKN
   file.values.feed.hide.live = true
   file.values.feed.hide.homeShorts = true
   file.values.feed.hide.homeMissed = true
+  file.values.feed.hide.channelMissed = false
   file.values.chat.enabled = true
   file.values.party.panelDensity = 'compact'
   file.values.icons = ['🐳']
@@ -93,7 +94,7 @@ test('syncs preferences on unlock, follows edits and restores this device on FKN
   await expect(page.getByRole('checkbox', { name: 'In case you missed it on Home' })).not.toBeChecked()
   await page.getByRole('checkbox', { name: 'In case you missed it on channel pages' }).uncheck()
   await expect.poll(async () => JSON.parse((await saved())!).values.feed.hide)
-    .toMatchObject({ homeMissed: true, channelMissed: true, homeTopics: false })
+    .toMatchObject({ homeMissed: true, channelMissed: true, homeTopics: true, homeNews: true })
   const shorts = page.getByRole('combobox', { name: 'Show Shorts', exact: true })
   await expect(shorts).toHaveValue('none')
   await shorts.selectOption('except-home')
@@ -103,7 +104,7 @@ test('syncs preferences on unlock, follows edits and restores this device on FKN
   await page.getByRole('menuitem', { name: 'Sign out of FKN' }).click()
   await expect.poll(() => stored('settings-sync')).toBeNull()
   expect(await stored('settings')).toMatchObject({ theme: 'device' })
-  expect(await stored('feed-view')).toMatchObject({ hide: { homeShorts: false, homeMissed: false, channelMissed: false } })
+  expect(await stored('feed-view')).toMatchObject({ hide: { homeShorts: false, homeMissed: true, channelMissed: true, homeTopics: true, homeNews: true } })
   expect(await stored('search-filters')).toEqual({ type: 'VIDEO' })
   expect(await stored('download-prefs')).toEqual({ maxHeight: 720 })
 })
@@ -168,6 +169,11 @@ test('keeps dismissed homeMissed across locked reload, unlock, and older-build c
     `,
   }))
 
+  await page.addInitScript(() => {
+    if (window === top && !localStorage.getItem('yt-client:feed-view')) {
+      localStorage.setItem('yt-client:feed-view', JSON.stringify({ hide: { homeMissed: false } }))
+    }
+  })
   await page.goto('/settings?group=recommendations')
   const onHome = page.getByRole('checkbox', { name: 'In case you missed it on Home' })
   await expect(onHome).toBeChecked()
