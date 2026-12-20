@@ -6,8 +6,6 @@ import { promptExtensionInstall } from '../engine/platform'
 import { readSignedIn } from '../engine/signed-in'
 import { getSettings, subscribeSettings, updateSettings } from '../settings'
 import { signIn } from '../sign-in'
-import { openDialogFromButton } from './ui/dialog'
-import { useDismiss } from './ui/popup'
 import { showToast } from './ui/toast'
 
 // the marketing page rather than a store listing: it picks the right store per browser, so this app never carries an extension id
@@ -84,8 +82,7 @@ const style = css`
     animation: notice-in 0.25s ease both;
   }
 
-  .pill:hover,
-  .pill[aria-expanded='true'] {
+  .pill:hover {
     background: var(--bg-chip-hover);
   }
 
@@ -98,73 +95,6 @@ const style = css`
     from {
       opacity: 0;
     }
-  }
-
-  .panel {
-    position: absolute;
-    top: calc(100% + 0.8rem);
-    right: 0;
-    z-index: var(--z-popup);
-    width: 34rem;
-    max-width: calc(100vw - 3.2rem);
-    padding: 1.6rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: 1.2rem;
-    background: var(--bg-menu);
-    box-shadow: var(--shadow-menu);
-    animation: notice-in 0.15s ease both;
-  }
-
-  .title {
-    margin: 0 0 1.6rem;
-    font-size: 1.5rem;
-    font-weight: 500;
-    color: var(--text-primary);
-  }
-
-  .actions {
-    display: flex;
-    align-items: center;
-    gap: 0.8rem;
-  }
-
-  .install {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    height: 3.6rem;
-    padding: 0 1.6rem;
-    border: none;
-    border-radius: 1.8rem;
-    background: var(--bg-inverse);
-    color: var(--text-inverse);
-    font-size: 1.4rem;
-    font-weight: 500;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: background 0.15s ease;
-  }
-
-  .install:hover {
-    background: var(--bg-inverse-hover);
-  }
-
-  .never {
-    height: 3.6rem;
-    padding: 0 1.2rem;
-    border: none;
-    border-radius: 1.8rem;
-    background: transparent;
-    color: var(--text-secondary);
-    font-size: 1.3rem;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: background 0.15s ease, color 0.15s ease;
-  }
-
-  .never:hover {
-    background: var(--bg-hover);
-    color: var(--text-primary);
   }
 
   /* Icon only below this width: signed-out .end measures 599px with the labeled offer (2 * 599 + 716 = 1914px),
@@ -183,8 +113,7 @@ const style = css`
       background: transparent;
     }
 
-    .pill:hover,
-    .pill[aria-expanded='true'] {
+    .pill:hover {
       background: var(--bg-hover);
     }
   }
@@ -193,28 +122,17 @@ const style = css`
   @media (max-width: 620px) {
     display: none;
   }
-
-  /* the pill sits mid-row in the narrow header, so a panel anchored to it would
-     run off the left edge */
-  @media (max-width: 656px) {
-    .panel {
-      position: fixed;
-      top: var(--header-bottom);
-      right: 1.6rem;
-    }
-  }
 `
 
 /**
  * A one-line offer in the header for readers running without the extension, and
  * nothing at all for everyone else.
  *
- * The installing itself is the platform's job, not this component's: the button
- * hands off to the prompt inside the trusted fkn.app overlay. What lives here is
- * the part the platform cannot know, which is why THIS app is asking. That is
- * also why `startPlatform()` leaves the automatic prompt switched off: an offer
- * with a reason attached, shown once and dismissible, is a different thing from
- * a prompt that fires on every extension-gated call.
+ * Clicking the button hands off directly to `@fkn/lib`'s `promptInstall()` inside
+ * the trusted fkn.app overlay instead of opening a local intermediate dialog.
+ * That keeps a single prompt on screen while `startPlatform()` leaves the
+ * automatic prompt switched off so extension-gated calls do not interrupt
+ * browsing unasked.
  *
  * The tone the copy has to carry is that a missing extension is the ORDINARY
  * case here and not a fault: the relay is a complete answer on its own, so this
@@ -223,20 +141,17 @@ const style = css`
 export const ExtensionNotice = () => {
   const extension = useExtensionExposed()
   const [suggest, setSuggest] = useState(() => getSettings().suggestExtension)
-  const [open, setOpen] = useState(false)
-  const rootRef = useRef<HTMLDivElement>(null)
-  const triggerRef = useRef<HTMLButtonElement>(null)
+  const pendingRef = useRef(false)
 
   useEffect(() => subscribeSettings(settings => setSuggest(settings.suggestExtension)), [])
 
-  const onClose = useCallback(() => setOpen(false), [])
-  useDismiss({ open, onClose, rootRef, triggerRef })
-
   // the dataset flag marks the request the way the rest of the app marks engine state, and is what the browser test asserts on
   const install = useCallback(() => {
-    setOpen(false)
+    if (pendingRef.current) return
+    pendingRef.current = true
     document.documentElement.dataset.extensionPrompt = 'open'
     const settle = () => {
+      pendingRef.current = false
       delete document.documentElement.dataset.extensionPrompt
     }
     void promptExtensionInstall().then(
@@ -258,42 +173,16 @@ export const ExtensionNotice = () => {
   if (extension !== false || !suggest) return null
 
   return (
-    <div css={style} ref={rootRef}>
+    <div css={style}>
       <button
         type='button'
         className='pill'
-        ref={triggerRef}
         aria-label='Faster with the FKN extension'
-        aria-haspopup='dialog'
-        aria-expanded={open}
-        onClick={openDialogFromButton(() => setOpen(value => !value))}
+        onClick={install}
       >
         <Zap size={18} strokeWidth={1.75} />
         <span className='label'>Faster with the FKN extension</span>
       </button>
-      {open
-        ? (
-          <div className='panel' role='dialog' aria-label='Faster with the FKN extension'>
-            <p className='title'>Faster with the FKN extension</p>
-            <div className='actions'>
-              <button type='button' className='install' onClick={install}>
-                <Zap size={16} strokeWidth={1.75} />
-                Get the extension
-              </button>
-              <button
-                type='button'
-                className='never'
-                onClick={() => {
-                  updateSettings({ suggestExtension: false })
-                  setOpen(false)
-                }}
-              >
-                Don't show this again
-              </button>
-            </div>
-          </div>
-        )
-        : undefined}
     </div>
   )
 }

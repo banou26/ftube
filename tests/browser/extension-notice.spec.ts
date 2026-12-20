@@ -1,6 +1,5 @@
 import type { Page } from '@playwright/test'
 
-import { installFakeBar, setFknBar } from './fkn-bar-helper'
 import { expect, test } from './test'
 
 /* exposure is simulated through the extension's own page-visible contract, `data-fkn-extension` on <html> plus the content script's event, which is what `@fkn/lib`'s `isExtensionExposed()` reads */
@@ -8,7 +7,6 @@ import { expect, test } from './test'
 const EXPOSURE_EVENT = 'FKN_WEB_EXTENSION_MAIN_WORLD_CONTENT_SCRIPT_ENABLED_EVENT_KEY'
 
 const pillOf = (page: Page) => page.getByRole('button', { name: 'Faster with the FKN extension' })
-const panelOf = (page: Page) => page.getByRole('dialog', { name: 'Faster with the FKN extension' })
 const toggleOf = (page: Page) => page.getByLabel('Offer the extension in the header')
 const settingsLinkOf = (page: Page) => page.getByRole('main').getByRole('link', { name: 'Get the extension' })
 
@@ -26,36 +24,33 @@ const exposeExtension = (page: Page) =>
     }).observe(document, { childList: true })
   })
 
-// the dismiss listeners are attached from an effect Preact flushes after paint, so a dismissal issued in the same tick as the open lands before anything is listening
-const closesWith = async (page: Page, dismiss: () => Promise<void>) => {
-  await expect(async () => {
-    await dismiss()
-    await expect(panelOf(page)).toHaveCount(0)
-  }).toPass({ timeout: 10_000 })
-}
-
-const openPanel = async (page: Page) => {
-  await pillOf(page).click()
-  await expect(panelOf(page)).toBeVisible()
-}
-
 test('offers the extension when it is absent', async ({ page }) => {
   await page.goto('/settings?section=advanced')
   await expect(pillOf(page)).toBeVisible()
+  await expect(pillOf(page)).not.toHaveAttribute('aria-haspopup')
   await expect(settingsLinkOf(page)).toHaveAttribute('href', 'https://www.fkn.app/#why')
-
-  await openPanel(page)
-  await expect(panelOf(page).getByRole('button', { name: 'Get the extension' })).toBeVisible()
 })
 
-test('hands installing over to the platform prompt', async ({ page }) => {
+test('hands installing over to the platform prompt directly', async ({ page }) => {
   await page.goto('/settings')
-  await openPanel(page)
-  await panelOf(page).getByRole('button', { name: 'Get the extension' }).click()
+  await pillOf(page).click()
 
   await expect(page.locator('html')).toHaveAttribute('data-extension-prompt', 'open')
-  await expect(panelOf(page)).toHaveCount(0)
+  await expect(page.getByRole('dialog', { name: 'Faster with the FKN extension' })).toHaveCount(0)
+  const notNow = page.frameLocator('iframe[title="FKN"]').getByRole('button', { name: 'Not now' })
+  await expect(notNow).toBeVisible({ timeout: 30_000 })
   expect(page.context().pages()).toHaveLength(1)
+
+  await expect.poll(
+    () => page.locator('iframe[title="FKN"]').evaluate(el => getComputedStyle(el).clipPath),
+    { timeout: 10_000 },
+  ).toBe('none')
+
+  await expect(async () => {
+    if (await notNow.isVisible()) await notNow.click()
+    await expect(page.locator('html')).not.toHaveAttribute('data-extension-prompt', 'open', { timeout: 2_000 })
+  }).toPass({ timeout: 15_000 })
+  await expect(notNow).toBeHidden()
 })
 
 test('paints the offer on the first render once it has been seen before', async ({ page }) => {
@@ -67,42 +62,10 @@ test('paints the offer on the first render once it has been seen before', async 
   await expect(pillOf(page)).toBeVisible({ timeout: 500 })
 })
 
-// Wide enough for the extension pill above the 620 px narrow-phone cutoff, yet under the 656 px narrow header layout.
-test('keeps the panel on screen in a narrow window', async ({ page }) => {
-  await installFakeBar(page)
-  await page.setViewportSize({ width: 640, height: 800 })
-  await page.goto('/settings', { waitUntil: 'domcontentloaded' })
-  await openPanel(page)
-  const header = page.locator('#app header[data-site-header]')
-  const panel = (await panelOf(page).boundingBox())!
-  const headerBox = (await header.boundingBox())!
-  expect(panel.x, 'the panel runs off the left edge').toBeGreaterThanOrEqual(0)
-  expect(panel.x + panel.width, 'the panel runs off the right edge').toBeLessThanOrEqual(640)
-  expect(Math.round(panel.x + panel.width), 'fixed panel aligns to right edge').toBe(640 - 16)
-  expect(Math.round(panel.y), 'folded panel top matches header bottom').toBe(Math.round(headerBox.y + headerBox.height))
-
-  await setFknBar(page, 'docked')
-  const dockedHeader = (await header.boundingBox())!
-  const dockedPanel = (await panelOf(page).boundingBox())!
-  expect(Math.round(dockedHeader.y)).toBe(40)
-  expect(Math.round(dockedPanel.y), 'docked panel top matches header bottom').toBe(Math.round(dockedHeader.y + dockedHeader.height))
-})
-
-test('closes the panel on escape and on a click outside it', async ({ page }) => {
-  await page.goto('/settings')
-  await openPanel(page)
-  await expect(pillOf(page)).toBeFocused()
-  await closesWith(page, () => page.keyboard.press('Escape'))
-  await expect(pillOf(page)).toBeFocused()
-
-  await openPanel(page)
-  await closesWith(page, () => page.getByRole('heading', { name: 'Settings' }).click())
-})
-
-test('stops offering once declined, and settings brings it back', async ({ page }) => {
+test('stops offering when disabled in settings, and settings brings it back', async ({ page }) => {
   await page.goto('/settings?section=advanced')
-  await openPanel(page)
-  await panelOf(page).getByRole('button', { name: 'Don\'t show this again' }).click()
+  await expect(pillOf(page)).toBeVisible()
+  await toggleOf(page).uncheck()
   await expect(pillOf(page)).toHaveCount(0)
   await expect(toggleOf(page)).not.toBeChecked()
 

@@ -47,8 +47,6 @@ test('Account page shows browser-session disconnect note when signed in via the 
 test('offers a Sign in toast when the extension is installed mid-session while signed out', async ({ page }) => {
   await page.goto('/settings')
   await page.getByRole('button', { name: 'Faster with the FKN extension' }).click()
-  const panel = page.getByRole('dialog', { name: 'Faster with the FKN extension' })
-  await panel.getByRole('button', { name: 'Get the extension' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-extension-prompt', 'open')
   // Wait for `@fkn/lib`'s `promptInstall()` to await `apiPromise` and register its `statuschange` listener.
   await expect(page.frameLocator('iframe[title="FKN"]').getByRole('button', { name: 'Not now' })).toBeVisible({ timeout: 30_000 })
@@ -72,8 +70,6 @@ test('does not offer a Sign in toast after mid-session extension install when al
     localStorage.setItem(key, '1')
   }, SIGNED_IN_KEY)
   await trigger.click()
-  const panel = page.getByRole('dialog', { name: 'Faster with the FKN extension' })
-  await panel.getByRole('button', { name: 'Get the extension' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-extension-prompt', 'open')
   await expect(page.frameLocator('iframe[title="FKN"]').getByRole('button', { name: 'Not now' })).toBeVisible({ timeout: 30_000 })
 
