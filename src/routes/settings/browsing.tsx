@@ -185,6 +185,7 @@ export const CommentSettings = ({ settings, onUpdate }: PreferenceProps) => {
           options={COMMENT_VIEWS.map(view => ({ label: view.label, value: view.id }))}
           value={settings.defaultCommentView} onChange={(defaultCommentView: typeof settings.defaultCommentView) => onUpdate({ defaultCommentView })} />
         <CheckboxRow label='Auto-translate comments' targetId='auto-translate-comments' checked={settings.autoTranslateComments}
+          hint='Translates comments outside your browser languages automatically when Browser default is selected.'
           onChange={() => onUpdate({ autoTranslateComments: !settings.autoTranslateComments })} />
         <SelectRow id='comment-translate-language' label='Comment translation language' value={language ?? ''}
           options={[{ value: '', label: `Browser default (${formatCommentLanguageName(resolveCommentTargetLanguage(undefined))})` }, ...options]}

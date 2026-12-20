@@ -187,7 +187,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ...playerProfileDraft(),
   timedComments: false,
   defaultCommentView: 'top',
-  autoTranslateComments: false,
+  autoTranslateComments: true,
   commentTranslateLanguage: undefined,
   emojiPicker: DEFAULT_EMOJI_PICKER_SETTINGS,
   pageBackground: DEFAULT_PAGE_BACKGROUND,

@@ -10,7 +10,7 @@ import { useClient, useMutation, useQuery } from 'urql'
 
 import {
   formatCommentLanguageName,
-  resolveCommentTargetLanguage,
+  resolvePreferredCommentLanguages,
   shouldOfferCommentTranslation,
   translateCommentCached,
 } from '../comments/translate'
@@ -311,6 +311,12 @@ const style = css`
   .translate-toggle:disabled {
     opacity: 0.7;
     cursor: default;
+  }
+
+  .translate-flag {
+    display: inline-flex;
+    align-items: center;
+    color: var(--text-secondary);
   }
 
   .translate-credit {
@@ -1220,8 +1226,16 @@ const Composer = ({
 type CommentTranslationConfig = {
   autoTranslate: boolean
   targetLanguage: string
+  preferredLanguages: readonly string[]
   languageName: string
 }
+
+const InternationalFlagIcon = () => (
+  <svg width='14' height='14' viewBox='0 0 24 24' fill='none' aria-hidden='true'>
+    <path d='M5 3v18' stroke='currentColor' strokeWidth='2' strokeLinecap='round' />
+    <path d='M5 4h11l-1.5 4L16 12H5V4Z' stroke='currentColor' strokeWidth='1.8' strokeLinejoin='round' fill='currentColor' fillOpacity='0.2' />
+  </svg>
+)
 
 const CommentText = (
   { runs, text, videoId }: { runs: CommentNode['runs'], text: string, videoId?: string },
@@ -1268,7 +1282,7 @@ const TranslatableCommentBody = ({
     setAutoAttempted(false)
   }, [text, translation.targetLanguage])
 
-  const eligible = shouldOfferCommentTranslation(text, translation.targetLanguage)
+  const eligible = shouldOfferCommentTranslation(text, translation.targetLanguage, translation.preferredLanguages)
 
   const runTranslate = async (isAuto: boolean) => {
     if (mode === 'loading') return
@@ -1359,7 +1373,14 @@ const TranslatableCommentBody = ({
                   setMode('idle')
                   return
                 }
-                if (mode === 'idle') void runTranslate(false)
+                if (mode === 'idle') {
+                  if (translatedText !== undefined) {
+                    setOptedOut(false)
+                    setMode('translated')
+                    return
+                  }
+                  void runTranslate(false)
+                }
               }}
             >
               {mode === 'translated'
@@ -1368,7 +1389,16 @@ const TranslatableCommentBody = ({
                   ? 'Translating…'
                   : `Translate to ${translation.languageName}`}
             </button>
-            {mode === 'translated' ? <span className='translate-credit'>(Translated by Google)</span> : undefined}
+            {mode === 'translated'
+              ? (
+                <>
+                  <span className='translate-flag' data-comment-translated-flag='true' title={`Translated to ${translation.languageName}`} aria-hidden='true'>
+                    <InternationalFlagIcon />
+                  </span>
+                  <span className='translate-credit'>(Translated by Google)</span>
+                </>
+              )
+              : undefined}
           </div>
         )
         : undefined}
@@ -2037,7 +2067,8 @@ const Discussion = ({ videoId, post, commentCountText, extraCustomEmojis, varian
           },
     )
   }), [])
-  const targetLanguage = resolveCommentTargetLanguage(translatePrefs.commentTranslateLanguage)
+  const preferredLanguages = resolvePreferredCommentLanguages(translatePrefs.commentTranslateLanguage)
+  const targetLanguage = preferredLanguages[0] ?? 'en'
   // pages carry the sort they came from: without it the accumulator dedupes a reorder into a drop
   const [loaded, setLoaded] = useState<{ sort: CommentSort, pages: CommentPage[] }>({ sort, pages: [] })
   const [activeProfile, setActiveProfile] = useState<{ key: string, author: CommentProfileAuthor, anchor: HTMLElement } | null>(null)
@@ -2085,6 +2116,7 @@ const Discussion = ({ videoId, post, commentCountText, extraCustomEmojis, varian
   const translation: CommentTranslationConfig = {
     autoTranslate: translatePrefs.autoTranslateComments && !search.query,
     targetLanguage,
+    preferredLanguages,
     languageName: formatCommentLanguageName(targetLanguage),
   }
   const tools = (

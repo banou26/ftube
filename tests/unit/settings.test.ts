@@ -970,23 +970,23 @@ describe('the comment translation settings', () => {
     expect(getSettings()).toMatchObject({ defaultCommentView: 'topics', timedComments: true })
   })
 
-  it('defaults autoTranslateComments to false, normalizes target language codes, and persists updates', async () => {
+  it('defaults autoTranslateComments to true, normalizes target language codes, and persists updates', async () => {
     expect((await load()).getSettings()).toMatchObject({
-      autoTranslateComments: false,
+      autoTranslateComments: true,
       commentTranslateLanguage: undefined,
     })
     expect((await load({
       autoTranslateComments: 'yes',
       commentTranslateLanguage: 'not valid',
     })).getSettings()).toMatchObject({
-      autoTranslateComments: false,
+      autoTranslateComments: true,
       commentTranslateLanguage: undefined,
     })
     expect((await load({
-      autoTranslateComments: true,
+      autoTranslateComments: false,
       commentTranslateLanguage: 'pt_br',
     })).getSettings()).toMatchObject({
-      autoTranslateComments: true,
+      autoTranslateComments: false,
       commentTranslateLanguage: 'pt-BR',
     })
 
@@ -994,12 +994,12 @@ describe('the comment translation settings', () => {
     vi.resetModules()
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
     const { updateSettings } = await import('../../src/settings')
-    updateSettings({ autoTranslateComments: true, commentTranslateLanguage: 'ja_JP' })
+    updateSettings({ autoTranslateComments: false, commentTranslateLanguage: 'ja_JP' })
     const saved = JSON.parse(written.at(-1)!)
-    expect(saved.autoTranslateComments).toBe(true)
+    expect(saved.autoTranslateComments).toBe(false)
     expect(saved.commentTranslateLanguage).toBe('ja-JP')
     expect((await load(saved)).getSettings()).toMatchObject({
-      autoTranslateComments: true,
+      autoTranslateComments: false,
       commentTranslateLanguage: 'ja-JP',
     })
   })

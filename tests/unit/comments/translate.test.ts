@@ -4,6 +4,7 @@ import {
   clearCommentTranslationCache,
   formatCommentLanguageName,
   resolveCommentTargetLanguage,
+  resolvePreferredCommentLanguages,
   shouldOfferCommentTranslation,
   translateCommentCached,
 } from '../../../src/comments/translate'
@@ -38,6 +39,20 @@ describe('resolveCommentTargetLanguage', () => {
   })
 })
 
+describe('resolvePreferredCommentLanguages', () => {
+  it('normalizes and deduplicates browser preferred languages while honoring explicit overrides', () => {
+    expect(resolvePreferredCommentLanguages('ja', ['en-US', 'de-DE'])).toEqual(['ja'])
+    expect(resolvePreferredCommentLanguages('pt_br', ['en-US'])).toEqual(['pt-BR'])
+    expect(resolvePreferredCommentLanguages(undefined, ['fr-FR', 'fr-CA', 'en-US', 'zh-TW', 'zh-CN'])).toEqual([
+      'fr',
+      'en',
+      'zh-TW',
+      'zh-CN',
+    ])
+    expect(resolvePreferredCommentLanguages('not a lang!', [])).toEqual(['en'])
+  })
+})
+
 describe('formatCommentLanguageName', () => {
   it('returns readable English names for common and regional BCP-47 tags', () => {
     expect(formatCommentLanguageName('en')).toBe('English')
@@ -69,6 +84,17 @@ describe('shouldOfferCommentTranslation', () => {
     expect(shouldOfferCommentTranslation('Totally agree', 'en')).toBe(false)
     expect(shouldOfferCommentTranslation('Glad you liked it', 'en')).toBe(false)
     expect(shouldOfferCommentTranslation('Ayase', 'en')).toBe(false)
+  })
+
+  it('skips translation when text matches any preferred language and offers it otherwise', () => {
+    expect(shouldOfferCommentTranslation('Das ist wirklich ein großartiges Video, vielen Dank!', 'en', ['en', 'de'])).toBe(false)
+    expect(shouldOfferCommentTranslation('Great track! Thanks for watching everyone', 'en', ['en', 'de'])).toBe(false)
+    expect(shouldOfferCommentTranslation('また良い曲作りましたなAyase氏', 'en', ['en', 'de'])).toBe(true)
+    expect(shouldOfferCommentTranslation('¡Qué buen video, me encanta mucho!', 'en', ['en', 'de'])).toBe(true)
+    expect(shouldOfferCommentTranslation('また良い曲作りましたなAyase氏', 'en', ['en', 'ja'])).toBe(false)
+    expect(shouldOfferCommentTranslation('你好世界，这个视频真棒！非常喜欢。', 'en', ['en', 'ja'])).toBe(true)
+    expect(shouldOfferCommentTranslation('Das ist wirklich ein großartiges Video, vielen Dank!', 'fr', ['fr'])).toBe(true)
+    expect(shouldOfferCommentTranslation("C'est vraiment incroyable cette vidéo, merci beaucoup !", 'fr', ['fr'])).toBe(false)
   })
 
   it('ignores non-linguistic noise such as timestamps, URLs, mentions, and emojis', () => {

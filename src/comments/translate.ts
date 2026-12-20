@@ -157,15 +157,15 @@ const targetBaseOf = (language: string) => {
 }
 
 /**
- * Resolves the target translation language from an explicit user setting or
+ * Resolves all preferred comment languages from an explicit user setting or
  * browser locales (`navigator.languages`), keeping Chinese region/script variants intact.
  */
-export const resolveCommentTargetLanguage = (
+export const resolvePreferredCommentLanguages = (
   override?: string,
   browserLanguages?: readonly string[],
-): string => {
+): string[] => {
   const explicit = normalizeLanguageCode(override)
-  if (explicit) return explicit
+  if (explicit) return [explicit]
 
   const candidates = browserLanguages
     ?? (typeof navigator !== 'undefined'
@@ -174,14 +174,29 @@ export const resolveCommentTargetLanguage = (
           : navigator.language ? [navigator.language] : [])
       : [])
 
+  const out: string[] = []
+  const seen = new Set<string>()
   for (const raw of candidates) {
     const normalized = normalizeLanguageCode(raw)
     if (!normalized) continue
     const base = normalized.split('-')[0]!.toLowerCase()
-    return base === 'zh' ? normalized : base
+    const tag = base === 'zh' ? normalized : base
+    const key = tag.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(tag)
   }
-  return 'en'
+  return out.length > 0 ? out : ['en']
 }
+
+/**
+ * Resolves the target translation language from an explicit user setting or
+ * browser locales (`navigator.languages`), keeping Chinese region/script variants intact.
+ */
+export const resolveCommentTargetLanguage = (
+  override?: string,
+  browserLanguages?: readonly string[],
+): string => resolvePreferredCommentLanguages(override, browserLanguages)[0] ?? 'en'
 
 /** Human-readable English label for a BCP-47 language tag (e.g. `en` -> `English`). */
 export const formatCommentLanguageName = (code: string): string => {
@@ -229,12 +244,7 @@ const detectLatinLanguageMismatch = (cleaned: string, targetBase: string): boole
   return bestScore >= 2 && bestScore > targetScore
 }
 
-/**
- * Returns true when `text` appears to contain linguistic content written in a language
- * different from `targetLanguage`, suppressing false positives on timestamps, mentions,
- * URLs, emojis, and same-language comments.
- */
-export const shouldOfferCommentTranslation = (text: string, targetLanguage: string): boolean => {
+const isDifferentFromLanguage = (text: string, targetLanguage: string): boolean => {
   const cleaned = stripNonLinguisticNoise(text)
   const totalLetters = countMatches(cleaned, /\p{L}/gu)
   if (totalLetters < 2) return false
@@ -278,6 +288,22 @@ export const shouldOfferCommentTranslation = (text: string, targetLanguage: stri
   const same = expected === 'cyrillic' ? cyrillic : countMatches(cleaned, SCRIPT_RE[expected])
   const other = totalLetters - same
   return other >= 3 && other / totalLetters >= 0.35
+}
+
+/**
+ * Returns true when `text` appears to contain linguistic content written in a language
+ * different from every language in `preferredLanguages` (or `targetLanguage` when omitted),
+ * suppressing false positives on timestamps, mentions, URLs, emojis, and known languages.
+ */
+export const shouldOfferCommentTranslation = (
+  text: string,
+  targetLanguage: string,
+  preferredLanguages?: readonly string[],
+): boolean => {
+  const languages = preferredLanguages && preferredLanguages.length > 0
+    ? preferredLanguages
+    : [targetLanguage]
+  return languages.every(lang => isDifferentFromLanguage(text, lang))
 }
 
 const translationCache = new Map<string, string>()
