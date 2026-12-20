@@ -200,6 +200,7 @@ export type DownloadFormatsResult = {
   isLive: boolean
   videoFormats: DownloadFormatOption[]
   audioFormats: DownloadFormatOption[]
+  storyboards?: Storyboard[]
 }
 
 /** Stream selection passed to `startDownload` in the engine frame. */

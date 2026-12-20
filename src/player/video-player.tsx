@@ -41,7 +41,7 @@ import { createRestartBudget, isStreamRefusal, resetsEngine } from './restart'
 import { revealCards } from './cards'
 import { registerSeek, clearSeek } from './seek'
 import { clampToWindow, liveBarState, liveResumeTime, seekWindow, timeAtShare } from './seek-window'
-import { closePlayer, setPanel, setPlayerPaused, setPlayerPlayingHeight, setPlayingChapter } from './session'
+import { closePlayer, getPlayerSession, setPanel, setPlayerPaused, setPlayerPlayingHeight, setPlayerStoryboards, setPlayingChapter } from './session'
 import { observeWatchCompletion } from './watch-later'
 import { isEasterEggHeaderActive } from '../easter-egg/header-bridge'
 import { getSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
@@ -1290,6 +1290,7 @@ const VideoPlayer = (
       setQualityOptions(controller.qualityOptions)
       setHdrTrackIds(controller.hdrTrackIds)
       setStoryboards(controller.storyboards)
+      if (!isEmbed && getPlayerSession().videoId === videoId) setPlayerStoryboards(controller.storyboards)
       setIsLive(controller.isLive)
       selectQualityRef.current = controller.selectQuality
       setAudioTracks(controller.audioTracks)
@@ -1357,6 +1358,7 @@ const VideoPlayer = (
       setQualityOptions([])
       setHdrTrackIds(new Set())
       setStoryboards([])
+      if (!isEmbed && getPlayerSession().videoId === videoId) setPlayerStoryboards(undefined)
       setEndScreen([])
       setIsLive(false)
       setAudioTracks([])

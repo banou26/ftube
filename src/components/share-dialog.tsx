@@ -453,7 +453,7 @@ export const ShareDialog = (
     restoreWatchStateRef,
     scrubPreview,
     togglePreview,
-  } = useWatchClipPreview({ videoId, hasWatchPlayer, endMs })
+  } = useWatchClipPreview({ videoId, hasWatchPlayer, startMs, endMs })
 
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
@@ -650,6 +650,7 @@ export const ShareDialog = (
               endMs={endMs}
               hasWatchPlayer={hasWatchPlayer}
               thumbnail={still}
+              storyboards={hasWatchPlayer ? player.storyboards : undefined}
               playerTimeMs={playerTimeMs}
               previewing={previewing}
               onChangeRange={(nextStart: number, nextEnd: number, scrubTargetMs?: number) => {

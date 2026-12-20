@@ -1,4 +1,4 @@
-import type { DownloadFormatsResult } from '../../../src/frame/protocol'
+import type { DownloadFormatsResult, Storyboard } from '../../../src/frame/protocol'
 
 import { render } from 'preact'
 
@@ -12,6 +12,8 @@ type HarnessOptions = {
   width: number
   height: number
   thumbnail?: string
+  durationMs?: number
+  storyboards?: Storyboard[]
 }
 
 type HarnessApi = {
@@ -91,8 +93,9 @@ export const mountDownloadCropHarness = async (options: HarnessOptions) => {
 
   const formats: DownloadFormatsResult = {
     videoId: options.videoId,
-    durationMs: 6_000,
+    durationMs: options.durationMs ?? 6_000,
     isLive: false,
+    storyboards: options.storyboards,
     videoFormats: [
       {
         key: 'video-mp4',
@@ -104,7 +107,7 @@ export const mountDownloadCropHarness = async (options: HarnessOptions) => {
         qualityLabel: `${Math.min(options.width, options.height)}p`,
         height: options.height,
         bitrate: 800_000,
-        estimatedBytes: 600_000,
+        estimatedBytes: options.durationMs ? Math.round((options.durationMs / 1000) * 100_000) : 600_000,
       },
     ],
     audioFormats: [
@@ -117,7 +120,7 @@ export const mountDownloadCropHarness = async (options: HarnessOptions) => {
         codec: 'mp4a.40.2',
         qualityLabel: '128 kbps',
         bitrate: 128_000,
-        estimatedBytes: 96_000,
+        estimatedBytes: options.durationMs ? Math.round((options.durationMs / 1000) * 16_000) : 96_000,
         audioTrackId: 'en',
         audioTrackName: 'English (Original)',
         isOriginal: true,

@@ -1,3 +1,4 @@
+import type { Storyboard } from '../frame/storyboard'
 import type { ClipRange } from './clips'
 import type { TheaterMode } from './theater'
 
@@ -47,6 +48,8 @@ export type PlayerSession = {
   chapter: number
   // decoded video height of the active stream (`videoElement.videoHeight`) for default download quality matching
   playingHeight?: number
+  // storyboard sprite sheets for the active Watch video, shared with clip/download timeline editors
+  storyboards?: Storyboard[]
   // the list open beside the player, or over it in full screen
   panel?: VideoPanel
   // true while the live/video element is paused or ended so overlays suppress stale live chat
@@ -145,6 +148,7 @@ export const openPlayer = (
     theater: getSettings().theater,
     chapter: -1,
     playingHeight: undefined,
+    storyboards: undefined,
     panel: undefined,
     paused: false,
   })
@@ -190,6 +194,7 @@ const CLOSED_PLAYER_SESSION = {
   theater: 'default' as const,
   chapter: -1,
   playingHeight: undefined,
+  storyboards: undefined,
   panel: undefined,
   paused: false,
   inDocumentPip: false,
@@ -230,6 +235,10 @@ export const setPlayerPaused = (paused: boolean) => {
 
 export const setPlayerPlayingHeight = (playingHeight: number | undefined) => {
   if (playingHeight !== session.playingHeight) update({ playingHeight })
+}
+
+export const setPlayerStoryboards = (storyboards: Storyboard[] | undefined) => {
+  if (storyboards !== session.storyboards) update({ storyboards })
 }
 
 export const usePlayerSession = () => {

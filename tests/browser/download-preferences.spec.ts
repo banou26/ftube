@@ -59,15 +59,15 @@ test('DownloadDialog defaults to compatible H.264 matching playback height, reme
   await host.getByRole('button', { name: 'Open download dialog', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: /Download/ })
   await expect(dialog).toBeVisible()
-  const r720 = dialog.getByRole('radio', { name: /720p/ })
-  await expect(r720).toBeChecked()
-  await expect(r720).toContainText('Most compatible')
-  await expect(dialog.getByRole('radio', { name: /2160p/ })).not.toBeChecked()
+  const videoSelect = dialog.getByLabel('Video quality')
+  await expect(videoSelect).toBeVisible()
+  await expect(videoSelect).toHaveValue('h264-720')
+  await expect(videoSelect.locator('option:checked')).toContainText('720p')
+  await expect(videoSelect.locator('option:checked')).toContainText('Most compatible')
 
   // Selecting 1440p VP9 and starting remembers it across reopen, while Video remains the default tab.
-  const r1440 = dialog.getByRole('radio', { name: /1440p/ })
-  await r1440.click()
-  await expect(r1440).toBeChecked()
+  await videoSelect.selectOption('vp9-1440')
+  await expect(videoSelect).toHaveValue('vp9-1440')
   await dialog.getByRole('button', { name: /^Download/ }).click()
   await expect(dialog).toHaveCount(0)
 
@@ -95,12 +95,14 @@ test('DownloadDialog defaults to compatible H.264 matching playback height, reme
   await host.getByRole('button', { name: 'Open download dialog', exact: true }).click()
   await expect(dialog).toBeVisible()
   await expect(dialog.getByRole('tab', { name: /Video/ })).toHaveAttribute('aria-selected', 'true')
-  await expect(dialog.getByRole('radio', { name: /1440p/ })).toBeChecked()
+  await expect(dialog.getByLabel('Video quality')).toHaveValue('vp9-1440')
 
   // 3. Audio tab defaults to M4A, and choosing WebM persists across reopen without replacing default Video tab.
   await dialog.getByRole('tab', { name: 'Audio', exact: true }).click()
-  await expect(dialog.getByRole('radio', { name: /M4A/ })).toBeChecked()
-  await dialog.getByRole('radio', { name: /WEBM/i }).click()
+  const audioSelect = dialog.getByLabel('Audio format')
+  await expect(audioSelect.locator('option:checked')).toContainText('M4A')
+  await audioSelect.selectOption('opus-251')
+  await expect(audioSelect).toHaveValue('opus-251')
   await dialog.getByRole('button', { name: /^Download/ }).click()
   await expect(dialog).toHaveCount(0)
 
@@ -108,5 +110,5 @@ test('DownloadDialog defaults to compatible H.264 matching playback height, reme
   await expect(dialog).toBeVisible()
   await expect(dialog.getByRole('tab', { name: /Video/ })).toHaveAttribute('aria-selected', 'true')
   await dialog.getByRole('tab', { name: 'Audio', exact: true }).click()
-  await expect(dialog.getByRole('radio', { name: /WEBM/i })).toBeChecked()
+  await expect(dialog.getByLabel('Audio format').locator('option:checked')).toContainText('WEBM')
 })

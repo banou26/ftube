@@ -185,6 +185,7 @@ export const getDownloadFormats = async (videoId: string): Promise<DownloadForma
     isLive: false,
     videoFormats,
     audioFormats,
+    storyboards: source.storyboards,
   }
 }
 

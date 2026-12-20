@@ -103,7 +103,7 @@ test('Share dialog supports clip range selection, live preview and state restore
   await reopened.getByLabel('End timestamp').press('Enter')
 
   // Stop preview restores watch position (2.0s) and paused state.
-  await reopened.getByRole('button', { name: 'Preview clip' }).click()
+  await reopened.getByRole('button', { name: 'Preview', exact: true }).click()
   await expect(reopened.getByRole('button', { name: 'Stop preview' })).toBeVisible()
   await expect.poll(() => page.evaluate(() => window.__shareClipHarness!.paused())).toBe(false)
   await reopened.getByRole('button', { name: 'Stop preview' }).click()
@@ -120,7 +120,7 @@ test('Share dialog supports clip range selection, live preview and state restore
 
   // Scrubbing then closing dialog restores playing state as well, and Embed from Clip mode includes start & end.
   await reopened.getByRole('button', { name: 'Clip', exact: true }).click()
-  await reopened.getByRole('button', { name: 'Preview clip' }).click()
+  await reopened.getByRole('button', { name: 'Preview', exact: true }).click()
   await reopened.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Share' })).toHaveCount(0)
   expect(await page.evaluate(() => window.__shareClipHarness!.paused())).toBe(true)
