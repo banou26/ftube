@@ -1,13 +1,18 @@
+import type { VideoCardData } from '../components/video-card'
+import type { Channel } from '../generated/graphql'
+
 /** A video the player can move on to, with the queue it belongs to when it is a playlist entry. */
 export type UpNext = {
   id: string
   title?: string | null
   thumbnail?: string | null
-  channel?: { name: string } | null
+  channel?: (Pick<Channel, 'name'> & Partial<Pick<Channel, 'id' | 'avatar' | 'isVerified' | 'isVerifiedArtist'>>) | null
   list?: string
   /** 0-based, like the schema's `playlistIndex`. */
   index?: number
-}
+  /** Start offset in seconds when opened from an inline hover preview. */
+  startAt?: number
+} & Partial<Omit<VideoCardData, 'id' | 'title' | 'thumbnail' | 'channel'>>
 
 /** youtube.com's countdown: the 3 of its player overlay, not the 5 the /next autoplay field carries. */
 export const COUNTDOWN_SECONDS = 3

@@ -12,6 +12,7 @@ import { useQuery } from 'urql'
 import { useLocation, useSearch } from 'wouter'
 
 import { PlaylistViewDocument } from '../generated/graphql'
+import { upNextHref } from '../player/end-screen'
 import { useSponsorSegments } from '../player/sponsorblock'
 import { nextQueueIndex, previousQueueIndex } from '../player/up-next'
 import { WATCH_META_QUERY } from '../player/watch-query'
@@ -446,10 +447,11 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
         return true
       })
       .map(item => ({
+        ...item,
         id: item.id,
         title: item.title,
         thumbnail: item.thumbnail,
-        channel: item.channel ? { name: item.channel.name } : undefined,
+        channel: item.channel ? { ...item.channel } : undefined,
       }))
   }, [activeVideoId, watch?.related, watch?.channel?.id, config.rel])
 
@@ -999,7 +1001,7 @@ const EmbedPage = ({ overridePathname, overrideSearch, openId = 0, packageBridge
                           return
                         }
                         if (target.id) {
-                          const targetUrl = `${hostOrigin}/watch?v=${encodeURIComponent(target.id)}`
+                          const targetUrl = `${hostOrigin}${upNextHref(target)}`
                           window.open(targetUrl, '_blank', 'noopener,noreferrer')
                         }
                       },

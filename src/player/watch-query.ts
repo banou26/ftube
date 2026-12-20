@@ -82,7 +82,7 @@ export const WATCH_META_QUERY = gql(`
         isUpcoming
         isMembersOnly
         isShort
-        channel { id name isVerified isVerifiedArtist }
+        channel { id name avatar isVerified isVerifiedArtist }
         byline { text isVerified isVerifiedArtist }
         collaborators { id name avatar handle subscriberCountText isVerified isVerifiedArtist }
         notInterestedToken

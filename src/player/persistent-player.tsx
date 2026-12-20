@@ -1037,7 +1037,7 @@ const PersistentPlayer = ({ phone }: { phone: boolean }) => {
       }
       behind.current ??= `${window.location.pathname}${window.location.search}`
     }
-    openPlayer({ videoId: target.id, title: target.title ?? undefined, list: target.list, index: target.index })
+    openPlayer({ videoId: target.id, startAt: target.startAt, title: target.title ?? undefined, list: target.list, index: target.index })
   }
 
   // once full screen ends, the watch page catches up with the video played in it, unless the page moved on meanwhile

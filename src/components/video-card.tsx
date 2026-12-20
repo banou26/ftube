@@ -868,15 +868,27 @@ const style = css`
   }
 `
 
+const interceptOpen = (
+  onOpen: ((video: VideoCardData, startAt?: number) => void) | undefined,
+  video: VideoCardData,
+) => onOpen
+  ? (event: MouseEvent) => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    onOpen(video)
+  }
+  : undefined
+
 /** Grid and compact cards share the same playback, keyboard preview, links and thumbnail fallback. */
 export const useVideoCardThumbnail = (video: VideoCardData, {
-  context, inlinePreview, compact, carouselShort, showDuration = true,
+  context, inlinePreview, compact, carouselShort, showDuration = true, onOpen,
 }: {
   context?: WatchContext
   inlinePreview?: boolean
   compact?: boolean
   carouselShort?: boolean
   showDuration?: boolean
+  onOpen?: (video: VideoCardData, startAt?: number) => void
 }) => {
   const watchHref = carouselShort ? shortsHrefFor(video.id) : watchHrefFor(video.id, context)
   const articleRef = useRef<HTMLElement>(null)
@@ -902,7 +914,7 @@ export const useVideoCardThumbnail = (video: VideoCardData, {
   const state = carouselShort ? undefined : cardState(playerParams)
   const thumbnail = (
     <div className='thumb-wrap' {...preview.containerProps}>
-      <Link href={watchHref} state={state} className='thumb' tabIndex={-1} aria-hidden='true'>
+      <Link href={watchHref} state={state} className='thumb' tabIndex={-1} aria-hidden='true' onClick={interceptOpen(onOpen, video)}>
         {deArrow.thumbnail
           ? (
             <Thumbnail
@@ -953,6 +965,7 @@ export const useVideoCardThumbnail = (video: VideoCardData, {
             carryTime={!carouselShort}
             immediate={preview.keyboardActive}
             onFail={video.animatedThumbnail ? hover.handlePreviewFail : undefined}
+            onOpen={onOpen ? (startAt?: number) => onOpen(video, startAt) : undefined}
           />
         )
         : undefined}
@@ -974,6 +987,7 @@ export const VideoCard = (
     showDuration = true,
     showDescription = false,
     descriptionLines = 2,
+    onOpen,
   }: {
     video: VideoCardData
     highlight?: string
@@ -986,12 +1000,13 @@ export const VideoCard = (
     showDuration?: boolean
     showDescription?: boolean
     descriptionLines?: number
+    onOpen?: (video: VideoCardData, startAt?: number) => void
   },
 ) => {
   // youtube.com's search carousel keeps a Short's 16:9 card, marks it and opens it in the Shorts player
   const carouselShort = variant === 'carousel' && video.isShort === true
   const { articleRef, watchHref, state, deArrow, hover, thumbnail } = useVideoCardThumbnail(video, {
-    context, inlinePreview, carouselShort, showDuration,
+    context, inlinePreview, carouselShort, showDuration, onOpen,
   })
   const titleId = useId()
   const channelHref = video.channel ? `/channel/${video.channel.id}` : undefined
@@ -1050,14 +1065,14 @@ export const VideoCard = (
           : undefined}
         <div className='text'>
           <h3 className='title'>
-            <Link id={titleId} href={watchHref} state={state} data-kb-card-primary='true'>{emphasize(deArrow.title, highlight)}</Link>
+            <Link id={titleId} href={watchHref} state={state} data-kb-card-primary='true' onClick={interceptOpen(onOpen, video)}>{emphasize(deArrow.title, highlight)}</Link>
           </h3>
           {/* youtube.com opens the video from a collaboration's names, and the choice of its channels from the avatars */}
           {hasSubline
             ? (
               <div className='subline'>
                 {hasNames
-                  ? <Link href={watchHref} state={state} className='channel-name names' tabIndex={-1}><BylineNames parts={video.byline} /></Link>
+                  ? <Link href={watchHref} state={state} className='channel-name names' tabIndex={-1} onClick={interceptOpen(onOpen, video)}><BylineNames parts={video.byline} /></Link>
                   : hasChannel && video.channel && channelHref
                   ? <CreatorLink channel={video.channel} className='channel-name'><span className='name'>{video.channel.name}</span><VerifiedBadge channel={video.channel} /></CreatorLink>
                   : undefined}

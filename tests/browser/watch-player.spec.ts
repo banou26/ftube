@@ -90,7 +90,7 @@ test('with Autoplay off, shows suggestions and the player bar switch turns it ba
   await expect(page.locator('[data-end-screen="suggestions"]')).toBeVisible()
   await expect(page.locator('[data-end-screen="countdown"]')).toHaveCount(0)
   // a title stops at the second line, where its clamp cuts it, rather than showing the top of a third
-  const lines = await page.locator('[data-end-screen="suggestions"] a').evaluateAll(tiles => tiles.map((tile) => {
+  const lines = await page.locator('[data-end-screen="suggestions"] [data-kb-card-primary]').evaluateAll(tiles => tiles.map((tile) => {
     const text = document.createTreeWalker(tile, NodeFilter.SHOW_TEXT).nextNode()!
     const range = document.createRange()
     range.selectNodeContents(text)

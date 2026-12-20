@@ -524,7 +524,7 @@ export const HoverPreviewScrubber = (
  * watch page is read with, as youtube.com reads its own.
  */
 export const HoverPreview = (
-  { videoId, href, thumbnail, playerParams, carryTime = true, linkState, immediate = false, onFail }: {
+  { videoId, href, thumbnail, playerParams, carryTime = true, linkState, immediate = false, onFail, onOpen }: {
     videoId: string
     href: string
     thumbnail?: string | null
@@ -533,6 +533,7 @@ export const HoverPreview = (
     linkState?: unknown
     immediate?: boolean
     onFail?: () => void
+    onOpen?: (startAt?: number) => void
   },
 ) => {
   const [, navigate] = useLocation()
@@ -713,12 +714,19 @@ export const HoverPreview = (
   }
 
   const openAtTime = (event: MouseEvent) => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
     const at = Math.floor(videoRef.current?.currentTime ?? 0)
     // youtube.com opens a live preview at the stream's edge, wherever the preview is (measured 2026-11-11)
-    if (!carryTime || live || at < CARRY_SECONDS || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+    const startAt = carryTime && !live && at >= CARRY_SECONDS ? at : undefined
+    if (onOpen) {
+      event.preventDefault()
+      onOpen(startAt)
+      return
+    }
+    if (startAt === undefined) return
     event.preventDefault()
     const url = new URL(href, location.origin)
-    url.searchParams.set('t', `${at}s`)
+    url.searchParams.set('t', `${startAt}s`)
     navigate(url.pathname + url.search, { state: linkState ?? cardState(playerParams) })
   }
 

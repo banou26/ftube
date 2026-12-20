@@ -1,10 +1,11 @@
+import type { VideoCardData } from '../components/video-card'
 import type { UpNext } from './up-next'
 
 import { css } from '@emotion/react'
 import { Play } from 'lucide-react'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
-import { watchHrefFor } from '../components/video-card'
+import { VideoCard, watchHrefFor } from '../components/video-card'
 import { prefetchPlayback } from './prefetch'
 import { COUNTDOWN_SECONDS } from './up-next'
 
@@ -35,8 +36,7 @@ const style = css`
     text-decoration: none;
   }
 
-  .card img,
-  .tile img {
+  .card img {
     display: block;
     width: 100%;
     aspect-ratio: 16 / 9;
@@ -130,44 +130,69 @@ const style = css`
     }
   }
 
+  &[data-end-screen='suggestions'] {
+    --text-primary: #ffffff;
+    --text-secondary: rgba(255, 255, 255, 0.72);
+    --bg-hover: rgba(255, 255, 255, 0.14);
+    --bg-elevated: #212121;
+    --bg-chip: rgba(255, 255, 255, 0.14);
+    --border: rgba(255, 255, 255, 0.18);
+    --feed-title-size: 1.4rem;
+    --feed-thumb-radius: 0.8rem;
+    justify-content: safe center;
+    overflow-y: auto;
+    padding: 1.6rem 2rem 6.4rem;
+  }
+
   .grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 0.8rem;
+    gap: 1.2rem;
     width: 100%;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  .tile {
-    position: relative;
-    display: block;
-    color: inherit;
-    text-decoration: none;
+  .grid > li {
+    min-width: 0;
   }
 
-  .tile-title {
-    position: absolute;
-    inset: 0 0 auto;
-    padding: 0.8rem;
-    border-radius: 0.8rem 0.8rem 0 0;
-    background: linear-gradient(rgba(0, 0, 0, 0.8), transparent);
-    font-size: 1.3rem;
-    font-weight: 500;
+  .grid article .details {
+    margin-top: 0.8rem;
+  }
+
+  .grid article .avatar {
+    width: 2.8rem;
+    height: 2.8rem;
+  }
+
+  .grid article .text {
+    margin-left: 0.8rem;
+  }
+
+  .grid article .title {
+    margin-bottom: 0.2rem;
     line-height: 1.8rem;
   }
 
-  /* clamped inside the padding, which would otherwise show the top of a third line */
-  .tile-title > span {
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
+  .grid article .channel-name,
+  .grid article .meta {
+    font-size: 1.2rem;
+    line-height: 1.6rem;
+  }
+
+  .grid article .more {
+    width: 2.8rem;
+    height: 2.8rem;
   }
 
   @container player (max-width: 560px) {
     padding: 1.2rem 1.2rem 5.6rem;
+
+    &[data-end-screen='suggestions'] {
+      padding: 1rem 1.2rem 5.2rem;
+    }
 
     .label {
       font-size: 1.3rem;
@@ -204,6 +229,28 @@ const style = css`
     .grid li:nth-of-type(n + 3) {
       display: none;
     }
+
+    .grid article .details {
+      margin-top: 0.4rem;
+    }
+
+    .grid article .avatar,
+    .grid article .avatars,
+    .grid article .subline,
+    .grid article .members-only,
+    .grid article .more-menu {
+      display: none;
+    }
+
+    .grid article .text {
+      margin-left: 0;
+    }
+
+    .grid article .title {
+      margin: 0;
+      font-size: 1.2rem;
+      line-height: 1.6rem;
+    }
   }
 `
 
@@ -215,13 +262,27 @@ export const openOnClick = (target: UpNext, onOpen: (target: UpNext) => void) =>
 }
 
 /** The /watch link for a target, carrying its queue with the 1-based `index` the URL uses. */
-export const upNextHref = (target: UpNext) =>
-  watchHrefFor(
+export const upNextHref = (target: UpNext) => {
+  const href = watchHrefFor(
     target.id,
     target.list !== undefined
       ? { list: target.list, index: target.index !== undefined ? target.index + 1 : undefined }
       : undefined,
   )
+  return target.startAt !== undefined && target.startAt > 0
+    ? `${href}&t=${Math.floor(target.startAt)}s`
+    : href
+}
+
+const toVideoCardData = (video: UpNext): VideoCardData => ({
+  ...video,
+  title: video.title ?? '',
+  channel: video.channel?.id ? { ...video.channel, id: video.channel.id } : undefined,
+})
+
+const stopOverlayClick = (event: MouseEvent) => {
+  event.stopPropagation()
+}
 
 /** youtube.com's autoplay countdown over the ended video: it plays `target` when it runs out, unless cancelled. */
 export const UpNextCountdown = (
@@ -268,18 +329,26 @@ export const UpNextCountdown = (
   )
 }
 
-/** The end screen with Autoplay off: a grid of suggestions from the related list. */
+/** The end screen with Autoplay off: a grid of suggestion cards from the related list. */
 export const EndScreen = (
   { videos, onOpen }: { videos: readonly UpNext[], onOpen: (target: UpNext) => void },
 ) => (
-  <div css={style} data-end-screen='suggestions'>
+  <div
+    css={style}
+    data-end-screen='suggestions'
+    onClick={stopOverlayClick}
+    onDblClick={stopOverlayClick}
+  >
     <ul className='grid'>
       {videos.slice(0, 8).map(video => (
         <li key={video.id}>
-          <a className='tile' href={upNextHref(video)} onClick={openOnClick(video, onOpen)}>
-            {video.thumbnail ? <img src={video.thumbnail} alt='' /> : undefined}
-            <span className='tile-title'><span>{video.title}</span></span>
-          </a>
+          <VideoCard
+            video={toVideoCardData(video)}
+            context={video.list !== undefined ? { list: video.list, index: video.index !== undefined ? video.index + 1 : undefined } : undefined}
+            inlinePreview
+            recommendable={false}
+            onOpen={(_card: VideoCardData, startAt?: number) => onOpen(startAt !== undefined ? { ...video, startAt } : video)}
+          />
         </li>
       ))}
     </ul>
