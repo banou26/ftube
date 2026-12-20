@@ -62,7 +62,7 @@
   },
   "dependencies": {
     "@banou/fkn-3p-auth": "^0.1.1",
-    "@banou/media-player": "^0.10.83",
+    "@banou/media-player": "^0.10.84",
     "@banou/ponyfill": "^0.0.19",
     "@banou/social": "^0.1.4",
     "@bufbuild/protobuf": "2.12.1",
