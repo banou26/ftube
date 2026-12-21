@@ -796,10 +796,15 @@ const style = css`
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    flex: none;
     width: 4rem;
-    margin-left: 0.8rem;
+    height: 4rem;
     color: #ffffff;
     cursor: default;
+  }
+
+  .live-activity-broadcasting:only-child {
+    width: 3.2rem;
   }
 
   .embed-brand {
@@ -1124,8 +1129,8 @@ const style = css`
     }
 
     .live-activity-broadcasting {
-      width: 3.6rem;
-      margin-left: 0.6rem;
+      width: 3.2rem;
+      height: 3.6rem;
     }
 
     .live-activity-broadcasting > svg {
@@ -1376,6 +1381,10 @@ const style = css`
       width: 3.6rem;
     }
 
+    .bar.extended .live-activity-broadcasting {
+      width: 3.6rem;
+    }
+
     .bar.extended > .left {
       column-gap: 0.25rem;
     }
@@ -1397,6 +1406,10 @@ const style = css`
       width: 3.1rem;
     }
 
+    .bar.extended .live-activity-broadcasting {
+      width: 3.1rem;
+    }
+
     .bar.extended .jump > svg {
       width: 2.3rem;
       height: 2.3rem;
@@ -1411,7 +1424,7 @@ const style = css`
     /* Four rows plus the 16px seek target must fit a 320 x 180 player. */
     .bar.extended { padding-block: 0.4rem; }
     .bar.extended, .bar.extended > :is(.left, .center, .right) { row-gap: 0.2rem; }
-    .bar.extended :is(.control, .left > .group, .center > .group, .right > .group) { height: 3.2rem; }
+    .bar.extended :is(.control, .live-activity-broadcasting, .left > .group, .center > .group, .right > .group) { height: 3.2rem; }
     .bar.extended :is(.time, .live-badge, .chapter) { line-height: 3.2rem; }
   }
 
@@ -3513,7 +3526,7 @@ export const PlayerControls = (
     }
   }, [extendedBar, filmstrip])
   const rawRightItems = barLayout.right.map(id => renderBarControl(id, 'right')).filter((node): node is ComponentChildren => node !== undefined)
-  const rightItems = watchHref
+  const rightWithBrand = watchHref
     ? (() => {
         const brandLink = (
           <a
@@ -3536,6 +3549,31 @@ export const PlayerControls = (
         return [...rawRightItems, brandLink]
       })()
     : rawRightItems
+  const broadcastingIndicator = liveActivity?.active
+    ? (
+      <span
+        key='live-activity-broadcasting'
+        className='live-activity-broadcasting'
+        role='status'
+        data-live-activity-broadcasting='true'
+        data-live-activity-party={liveActivity.watchTogether ? 'true' : 'false'}
+        data-live-activity-paused={liveActivity.paused ? 'true' : 'false'}
+        aria-label={liveActivityBroadcastLabel(liveActivity)}
+        title={liveActivityBroadcastLabel(liveActivity)}
+      >
+        <Radio size={19} strokeWidth={2} aria-hidden='true' />
+      </span>
+    )
+    : undefined
+  const rightItems = broadcastingIndicator
+    ? (() => {
+        const firstControlIdx = rightWithBrand.findIndex(item => !(typeof item === 'object' && item !== null && 'key' in item && item.key === 'spacer'))
+        if (firstControlIdx >= 0) {
+          return [...rightWithBrand.slice(0, firstControlIdx), broadcastingIndicator, ...rightWithBrand.slice(firstControlIdx)]
+        }
+        return [...rightWithBrand, broadcastingIndicator]
+      })()
+    : rightWithBrand
   const heatmapGeometry = useMemo(
     () => (!docked && !inDocumentPip && !isLive && settings.showMostReplayed && duration > 0 ? buildHeatmapGeometry(heatmap, duration) : undefined),
     [docked, inDocumentPip, isLive, settings.showMostReplayed, duration, heatmap],
@@ -3776,21 +3814,6 @@ export const PlayerControls = (
               {leftItems}
             </div>
             {centerItems.length > 0 ? <div className='group center'>{centerItems}</div> : <span className='spacer' />}
-            {liveActivity?.active
-              ? (
-                <span
-                  className='group live-activity-broadcasting'
-                  role='status'
-                  data-live-activity-broadcasting='true'
-                  data-live-activity-party={liveActivity.watchTogether ? 'true' : 'false'}
-                  data-live-activity-paused={liveActivity.paused ? 'true' : 'false'}
-                  aria-label={liveActivityBroadcastLabel(liveActivity)}
-                  title={liveActivityBroadcastLabel(liveActivity)}
-                >
-                  <Radio size={19} strokeWidth={2} aria-hidden='true' />
-                </span>
-              )
-              : undefined}
             {rightItems.length > 0
               ? (
                 <div className='group right'>

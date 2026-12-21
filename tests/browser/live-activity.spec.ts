@@ -384,3 +384,83 @@ test('display visibility toggles and showWhilePaused control the Discord Rich Pr
   })
   await expect.poll(async () => (await readSets(page)).at(-1)).toBeNull()
 })
+
+test('keeps right-side controls aligned inside custom centered bar layouts when the broadcasting icon is visible (APP-1925)', async ({ page }) => {
+  await hideFknNotice(page)
+  await installMockPlayback(page)
+  await installMockSocial(page, ALLOWED)
+  await page.addInitScript(() => {
+    localStorage.setItem('yt-client:settings', JSON.stringify({
+      shareLiveActivity: true,
+      playerBarLayout: {
+        left: ['volume', 'quality', 'captions'],
+        center: ['play', 'time', 'chapter'],
+        right: ['settings', 'repeat', 'fullscreen'],
+        hidden: ['next', 'autoplay', 'miniplayer', 'pip', 'theater'],
+      },
+    }))
+  })
+  await watch(page)
+
+  const player = page.locator('[data-player-root]')
+  const bar = player.locator('.bar')
+  const left = bar.locator(':scope > .left')
+  const center = bar.locator(':scope > .center')
+  const right = bar.locator(':scope > .right')
+  const indicator = right.locator('[data-live-activity-broadcasting="true"]')
+
+  await player.hover()
+  await expect(left).toBeVisible()
+  await expect(center).toBeVisible()
+  await expect(right).toBeVisible()
+  await expect(indicator).toBeVisible({ timeout: 15_000 })
+
+  const wide = await bar.evaluate(barEl => {
+    const rectOf = (selector: string) => {
+      const box = barEl.querySelector(selector)!.getBoundingClientRect()
+      return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height }
+    }
+    const barRect = barEl.getBoundingClientRect()
+    return {
+      bar: { left: barRect.left, right: barRect.right, top: barRect.top, bottom: barRect.bottom },
+      left: rectOf(':scope > .left'),
+      center: rectOf(':scope > .center'),
+      right: rectOf(':scope > .right'),
+      indicator: rectOf(':scope > .right [data-live-activity-broadcasting="true"]'),
+    }
+  })
+
+  expect(Math.abs(wide.right.top - wide.left.top)).toBeLessThanOrEqual(2)
+  expect(Math.abs(wide.right.bottom - wide.left.bottom)).toBeLessThanOrEqual(2)
+  expect(Math.abs(wide.right.top - wide.center.top)).toBeLessThanOrEqual(2)
+  expect(wide.right.left).toBeGreaterThanOrEqual(wide.center.right - 0.5)
+  expect(Math.abs(wide.right.right - (wide.bar.right - 12))).toBeLessThanOrEqual(6)
+  expect(Math.abs((wide.center.left + wide.center.right) / 2 - (wide.bar.left + wide.bar.right) / 2)).toBeLessThanOrEqual(3)
+  expect(wide.indicator.left).toBeGreaterThanOrEqual(wide.right.left - 0.5)
+  expect(wide.indicator.right).toBeLessThanOrEqual(wide.right.right + 0.5)
+
+  await page.setViewportSize({ width: 640, height: 360 })
+  await player.hover()
+  await expect(indicator).toBeVisible()
+  const narrow = await bar.evaluate(barEl => {
+    const rectOf = (selector: string) => {
+      const box = barEl.querySelector(selector)!.getBoundingClientRect()
+      return { left: box.left, right: box.right, top: box.top, bottom: box.bottom }
+    }
+    const barRect = barEl.getBoundingClientRect()
+    return {
+      bar: { left: barRect.left, right: barRect.right, top: barRect.top, bottom: barRect.bottom },
+      left: rectOf(':scope > .left'),
+      center: rectOf(':scope > .center'),
+      right: rectOf(':scope > .right'),
+      indicator: rectOf(':scope > .right [data-live-activity-broadcasting="true"]'),
+    }
+  })
+
+  expect(Math.abs(narrow.right.top - narrow.left.top)).toBeLessThanOrEqual(2)
+  expect(narrow.left.right).toBeLessThanOrEqual(narrow.right.left + 0.5)
+  for (const part of [narrow.left, narrow.center, narrow.right, narrow.indicator]) {
+    expect(part.left).toBeGreaterThanOrEqual(narrow.bar.left - 0.5)
+    expect(part.right).toBeLessThanOrEqual(narrow.bar.right + 0.5)
+  }
+})
