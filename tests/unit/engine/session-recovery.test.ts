@@ -2,7 +2,7 @@ import type { SessionRead } from '../../../src/engine/session-recovery'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { canReloadForSession, setSessionRecoveryHandler, watchSessionRecovery } from '../../../src/engine/session-recovery'
+import { afterCloudCheck, canReloadForSession, setSessionRecoveryHandler, watchSessionRecovery } from '../../../src/engine/session-recovery'
 
 describe('recovering a saved sign-in', () => {
   const page = new EventTarget()
@@ -24,6 +24,50 @@ describe('recovering a saved sign-in', () => {
     stop = undefined
     vi.useRealTimers()
     vi.unstubAllGlobals()
+  })
+
+  it('waits for a replacement frame when the last cloud read is overtaken', async () => {
+    const waiting = Promise.withResolvers<SessionRead>()
+    const read = vi.fn<() => Promise<SessionRead>>()
+      .mockResolvedValueOnce({})
+      .mockReturnValueOnce(waiting.promise)
+      .mockResolvedValue({ cookie: 'synthetic' })
+    const missing = vi.fn()
+    let attached!: () => void
+    stop = watchSessionRecovery({ read, current: () => true, onInstalled: listener => {
+      attached = listener
+      return () => {}
+    } })
+    afterCloudCheck(missing)
+    await vi.advanceTimersByTimeAsync(12_000)
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(missing).not.toHaveBeenCalled()
+    attached()
+    waiting.resolve({})
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(recovered).toHaveBeenCalledOnce()
+    expect(missing).not.toHaveBeenCalled()
+  })
+
+  it.each(['missing', 'error', 'sign-out', 'closed'] as const)('ends the initial cloud check once (%s)', async outcome => {
+    const read = vi.fn<() => Promise<SessionRead>>().mockResolvedValue({})
+    const missing = vi.fn()
+    let active = true
+    stop = watchSessionRecovery({ read, current: () => active, onInstalled: () => () => {} })
+    afterCloudCheck(missing)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(missing).not.toHaveBeenCalled()
+    if (outcome === 'error') read.mockRejectedValue(new Error('unavailable'))
+    if (outcome === 'sign-out') active = false
+    if (outcome === 'closed') stop()
+    await vi.advanceTimersByTimeAsync(2_000)
+    page.dispatchEvent(new Event('online'))
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(missing).toHaveBeenCalledTimes(outcome === 'missing' || outcome === 'error' ? 1 : 0)
+    expect(recovered).not.toHaveBeenCalled()
+    const next = vi.fn()
+    afterCloudCheck(next)
+    expect(next).toHaveBeenCalledOnce()
   })
 
   it('retries a same-document restore after a long background suspension, then removes every listener', async () => {

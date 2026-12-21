@@ -4,6 +4,15 @@ import { clearSignedIn } from './signed-in'
 // player or editor before restarting it, without importing UI code into the engine.
 let onRestored = () => location.reload()
 
+type CloudCheck = { onMissing?: () => void }
+let checking: CloudCheck | undefined
+
+/** The first signed-out header can precede the cloud frame's last restore attempt. */
+export const afterCloudCheck = (onMissing: () => void) => {
+  if (checking) checking.onMissing = onMissing
+  else onMissing()
+}
+
 /** Register the app action for a restored session that needs a fresh engine. */
 export const setSessionRecoveryHandler = (handler: () => void) => {
   onRestored = handler
@@ -44,6 +53,8 @@ export const watchSessionRecovery = ({
   current: () => boolean
   onInstalled?: (probe: () => void) => () => void
 }) => {
+  const cloud: CloudCheck | undefined = onInstalled ? {} : undefined
+  if (cloud) checking = cloud
   let stopped = false
   let reading = false
   let previouslyEmpty = false
@@ -55,6 +66,7 @@ export const watchSessionRecovery = ({
   const stop = () => {
     if (stopped) return
     stopped = true
+    if (checking === cloud) checking = undefined
     cancelTimers()
     unsubscribe?.()
     document.removeEventListener?.('visibilitychange', resume)
@@ -87,7 +99,11 @@ export const watchSessionRecovery = ({
       reading = false
       const next = pending
       pending = undefined
-      next?.()
+      if (next) next()
+      else if (final && cloud && checking === cloud && !document.hidden && current()) {
+        checking = undefined
+        cloud.onMissing?.()
+      }
     })
   }
   // The initial cloud read has already waited 1.5 s. Mirage's store can catch up

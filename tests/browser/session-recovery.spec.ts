@@ -8,7 +8,7 @@ const choice = { 'yt-client:signed-in': '1', 'yt-client:authuser': '1', 'yt-clie
 const savedChoice = (page: Page) => page.evaluate(keys =>
   Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)])), Object.keys(choice))
 
-const openWithJar = async (page: Page, state: 'partial' | 'empty' | '401' | 'logged-out') => {
+const openWithJar = async (page: Page, state: 'partial' | 'empty' | '401' | 'logged-out', returning = false) => {
   await hideFknNotice(page)
   await page.context().route('https://**', route => route.abort())
   await page.context().route('https://fkn.app/api*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
@@ -20,10 +20,11 @@ const openWithJar = async (page: Page, state: 'partial' | 'empty' | '401' | 'log
   // Seed the previous visit once. A reload must use exactly what FTube left behind.
   await page.route('**/previous-visit', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
   await page.goto('/previous-visit')
-  await page.evaluate(({ choice, state }) => {
+  await page.evaluate(({ choice, state, returning }) => {
     for (const [key, value] of Object.entries(choice)) localStorage.setItem(key, value)
+    if (returning) sessionStorage.setItem('ftube:check-sign-in', '1')
     sessionStorage.setItem('test-jar', state)
-  }, { choice, state })
+  }, { choice, state, returning })
   await page.goto('/privacy')
   const html = page.locator('html')
   await expect(html).toHaveAttribute('data-jar', 'persistent', { timeout: 20_000 })
@@ -41,6 +42,25 @@ const expectRestored = async (page: Page) => {
   expect(await page.evaluate(() => [localStorage, sessionStorage].some(storage =>
     JSON.stringify(storage).includes('fixture-session-only')))).toBe(false)
 }
+
+test('a cloud sign-in return waits for the saved session before reporting failure', async ({ page, context }) => {
+  await openWithJar(page, 'partial', true)
+  const failure = page.getByText('FTube could not confirm your sign-in.')
+  await expect(failure).toHaveCount(0)
+  await page.evaluate(() => sessionStorage.setItem('test-jar', 'ready'))
+  await expectRestored(page)
+  await expect(failure).toHaveCount(0)
+  expect(context.pages()).toHaveLength(1)
+})
+
+test('a cloud sign-in return offers one recheck after the last empty read', async ({ page, context }) => {
+  await openWithJar(page, 'empty', true)
+  const failure = page.locator('.toast', { hasText: 'FTube could not confirm your sign-in.' })
+  await expect(failure).toHaveCount(0)
+  await expect(failure.getByRole('button', { name: 'Check again' })).toBeVisible({ timeout: 25_000 })
+  await expect(failure).toHaveCount(1)
+  expect(context.pages()).toHaveLength(1)
+})
 
 test('an installed page restores its session in place after preferences arrive first', async ({ page, context }) => {
   const html = await openWithJar(page, 'partial')
@@ -101,7 +121,9 @@ for (const busy of ['editing', 'playing', 'download', 'dialog', 'recent reload']
 
 for (const answer of ['401', 'logged-out'] as const) {
   test(`an account response confirming sign-out (${answer}) prevents further restoration`, async ({ page }) => {
-    await openWithJar(page, answer)
+    await openWithJar(page, answer, true)
+    const failure = page.locator('.toast', { hasText: 'FTube could not confirm your sign-in.' })
+    await expect(failure.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
     await expect.poll(() => savedChoice(page)).toEqual({
       'yt-client:signed-in': null, 'yt-client:authuser': null, 'yt-client:channel': null,
     })

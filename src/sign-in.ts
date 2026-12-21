@@ -12,6 +12,7 @@ import type { AgentHostState } from './engine/agent-host'
 import { getAgentState, isAgentAwaitingConsent, mountHiddenFrame, onAgentState, stopAgentHost } from './engine/agent-host'
 import { resetEngine, startEngine } from './engine/client'
 import { loadedLib, startPlatform } from './engine/platform'
+import { afterCloudCheck } from './engine/session-recovery'
 import { BROWSER_SIGN_IN_REASON, clearSignedIn, ensureSignedIn, markSignedIn, readAuthSource, readAuthUser, readChannel, readSignedIn, storeAuthUser, storeChannel } from './engine/signed-in'
 import { clearDismissedNotifications } from './notifications/dismissed'
 import { exitFullscreenIfActive } from './player/fullscreen'
@@ -172,7 +173,9 @@ export const checkSignInReturn = (signedIn: boolean) => {
     else if (!isAgentAwaitingConsent()) settle(getAgentState())
     return
   }
-  showSignInReturnFailure()
+  afterCloudCheck(() => {
+    if (!opening && !finishing) showSignInReturnFailure()
+  })
 }
 
 const finishSignIn = async (source: AuthSource = 'cloud') => {
