@@ -19,7 +19,7 @@ import {
   DEFAULT_EMOJI_PICKER_SETTINGS,
 } from './components/emoji-picker-settings'
 import { normalizeLanguageCode } from './frame/captions'
-import { merge, record, same } from './merge'
+import { fill, merge, record, same, WHOLE } from './merge'
 import {
   AMBIENT_AREA_DEFAULT,
   AMBIENT_FILL_MODE_DEFAULT,
@@ -301,6 +301,9 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
   }
 }
 
+/** Stored or synced settings as this build reads them, without what only a newer build knows. */
+export const readSettings = (values: object): Settings => coerce(values)
+
 const fallbackDefaults = (): Settings => ({
   ...DEFAULT_SETTINGS,
   ...playerProfileDraft(),
@@ -367,6 +370,29 @@ const savedIn = (stored: ReturnType<typeof readStored>): Settings => {
 /** The settings as any tab last saved them. */
 export const readLatestSettings = (): Settings => ({ ...savedIn(readStored()), ...unsaved })
 
+/**
+ * `next` as it is stored. Only what it changed of `saved` is replayed on the stored values, so an option that a newer
+ * build saved stays, inside a group of options too. `chosen` were picked by the person, and replace a stored value even
+ * where this build reads both the same.
+ */
+const storable = (
+  stored: ReturnType<typeof readStored>, saved: Settings, next: Settings, chosen: readonly (keyof Settings)[] = [],
+): Settings => {
+  const values = {
+    ...fill(merge(stored ?? {}, saved, next), next) as Settings,
+    ...pick(next, chosen.filter(key => !record(next[key]))),
+  }
+  // An older value is read by what stands beside it. One that would now read as something else is stored as it is here.
+  return { ...values, ...pick(next, differing(coerce(values), next)) }
+}
+
+/** The settings as stored, word for word, for the account sync: what only a newer build can read passes through it. */
+export const readStoredSettings = (): Settings => {
+  const stored = readStored()
+  const saved = savedIn(stored)
+  return storable(stored, saved, { ...saved, ...unsaved })
+}
+
 // what a tab keeps from one video to the next: its sound, captions and view
 const TAB_KEYS = [
   'volume', 'muted', 'stableVolume', 'captionsEnabled', 'captionsLanguage', 'captionsChosen', 'theater',
@@ -375,6 +401,7 @@ const TAB_KEYS = [
 const VIDEO_KEYS = [...TAB_KEYS, 'quality', 'playbackRate', 'maxPlaybackRate'] as const satisfies readonly (keyof Settings)[]
 
 let openVideos = 0
+let closingVideos = 0
 
 const ownKeys = (): readonly (keyof Settings)[] => openVideos > 0 ? VIDEO_KEYS : []
 
@@ -405,9 +432,11 @@ if (typeof window !== 'undefined') window.addEventListener?.('storage', (event: 
 export const holdVideoSettings = () => {
   openVideos += 1
   return () => {
-    if (openVideos === 1) follow(TAB_KEYS)
+    closingVideos += 1
+    if (closingVideos === openVideos) follow(TAB_KEYS)
     // The next video of a playlist opens before this runs, and goes on with this tab's sound, captions and view.
     setTimeout(() => {
+      closingVideos -= 1
       openVideos -= 1
       if (openVideos === 0) follow([])
     })
@@ -494,24 +523,23 @@ const applyPatch = (base: Settings, patch: Partial<Settings>): Settings => {
   }
 }
 
-/**
- * Saves one change on top of what any tab saved last, and returns it. Only what `change` changed is replayed on what is
- * stored, so options that a tab running a newer build saved stay, inside a group of options too. `chosen` were picked by
- * the person, and replace a stored value even where this build reads both the same.
- */
+const write = (saved: Settings, next: Settings, values: Partial<Settings>): Settings => {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(values))
+    unsaved = {}
+  } catch {
+    // while nothing can be read either, `saved` is this tab's own copy, which holds the changes refused before
+    unsaved = { ...(readStored() === undefined ? unsaved : {}), ...pick(next, differing(next, saved)) }
+  }
+  return next
+}
+
+/** Saves one change on top of what any tab saved last, and returns it. `chosen` were picked by the person. */
 const save = (change: (latest: Settings) => Settings, chosen: readonly (keyof Settings)[] = []): Settings => {
   const stored = readStored()
   const saved = savedIn(stored)
   const next = change({ ...saved, ...unsaved })
-  const changed = merge(stored ?? {}, saved, next) as Partial<Settings>
-  const replaced = pick(next, chosen.filter(key => !record(next[key])))
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...next, ...changed, ...replaced }))
-    unsaved = {}
-  } catch {
-    unsaved = pick(next, differing(next, saved))
-  }
-  return next
+  return write(saved, next, storable(stored, saved, next, chosen))
 }
 
 export const updateSettings = (patch: Partial<Settings>) => {
@@ -524,8 +552,13 @@ export const updateSettings = (patch: Partial<Settings>) => {
   if ('maxPlaybackRate' in patch) clampTabPlaybackRate(coerceMaxRate(patch.maxPlaybackRate))
   const chosen = Object.keys(patch) as (keyof Settings)[]
   // A group of options was filled in from this tab's copy, and another tab may have changed one of them since.
-  const onto = (latest: Settings) => applyPatch(latest, Object.fromEntries(chosen.map(key =>
-    [key, record(patch[key]) ? merge(latest[key], current[key], patch[key]) : patch[key]])) as Partial<Settings>)
+  const onto = (latest: Settings) => {
+    // a switch of player profile brings a whole setup, not to be mixed with the one another tab switched to
+    const switched = patch.playerProfiles !== undefined && patch.playerProfiles.activeId !== latest.playerProfiles.activeId
+    const partial = (key: keyof Settings) => record(patch[key]) && !WHOLE.has(key) && !(switched && PLAYER_SETUP_KEYS.includes(key))
+    return applyPatch(latest, Object.fromEntries(chosen.map(key =>
+      [key, partial(key) ? merge(latest[key], current[key], patch[key]) : patch[key]])) as Partial<Settings>)
+  }
   const saved = save(onto, chosen)
   const own = ownKeys()
   return publish(own.length > 0 ? onto({ ...saved, ...pick(current, own) }) : saved, false)
@@ -537,8 +570,11 @@ export const updateSettings = (patch: Partial<Settings>) => {
  * video open in this tab stay as they are here.
  */
 export const restoreSettings = (values: Partial<Settings>) => {
-  const saved = save(({ extensionSeen }) => ({ ...coerce(values), extensionSeen }))
-  const here = { ...saved, ...pick(current, ownKeys()) }
+  const { extensionSeen } = readLatestSettings()
+  const next = { ...coerce(values), extensionSeen }
+  // word for word, with what a newer build saved in them
+  write(savedIn(readStored()), next, { ...next, ...values, extensionSeen })
+  const here = { ...next, ...pick(current, ownKeys()) }
   if (here.maxPlaybackRate !== current.maxPlaybackRate) clampTabPlaybackRate(here.maxPlaybackRate)
   return publish(here, false)
 }

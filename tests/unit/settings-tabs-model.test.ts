@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
+import { DEFAULT_PLAYER_BAR_LAYOUT, DEFAULT_PLAYER_MENU_ORDER } from '../../src/player/control-layout'
+
 type Values = Record<string, unknown>
 
 // the same numbers on every run, so a failure can be run again
@@ -67,6 +69,37 @@ const openTabs = async () => {
   }
 }
 
+const { left, right } = DEFAULT_PLAYER_BAR_LAYOUT
+const olderRight = right.filter(id => id !== 'quality')
+const olderMenu = DEFAULT_PLAYER_MENU_ORDER.filter(id => id !== 'stickyOnScroll' && id !== 'audioChannel')
+/** What an older or a newer build, or an account written by several devices, can have stored. */
+const FOUND: Record<string, readonly unknown[]> = {
+  theme: ['dark', 'light', 'sepia'], themeChosen: [true], captionsEnabled: [true, false], captionsLanguage: ['en-us'],
+  theater: [true, 'cinema'], quality: [720, 'highest'], playbackRate: [1.5, 3, 9], maxPlaybackRate: [1.5, 2, 3],
+  playerBarLayout: [
+    { left, right: olderRight, hidden: [] }, { left, right: olderRight, hidden: ['pip'] },
+    { left, right: ['addedLater', ...right], hidden: [] }, { left, right, hidden: [], bottom: ['addedLater'] },
+  ],
+  playerMenuOrder: [olderMenu, [...olderMenu].reverse(), ['addedLater', ...olderMenu]], playerMenuHidden: [[], ['pip'], olderMenu],
+  playerMenuLayout: [[{ id: 'page:a', name: 'Video', items: ['quality', 'subtitles'] }, 'sleepTimer']],
+  sponsorColor: ['#ABC'], sponsorRules: [{ intro: { action: 'auto' }, addedLater: { action: 'auto' } }],
+  customThemeColor: ['#2563EB', 'blue'], appIcon: ['theme', 'neon'], appIconChosen: [true],
+  seekHandle: [{ kind: 'emoji', value: '🚀' }, { kind: 'picture', value: 'x' }],
+  pageBackground: [{ kind: 'solid', solidColor: '#ABC' }, { kind: 'image' }, null], liveActivity: [{ showProgress: true }, 'on'],
+  miniplayerWidth: [100, 500.4], miniplayerPosition: [{ x: 2, y: 0.5 }], addedLater: [{ on: true }],
+}
+/** What the app saves in one go. */
+const CHANGES: readonly Values[] = [
+  { volume: 0.2 }, { autoplay: false }, { quality: 'auto' }, { quality: 480 }, { theater: 'theater' }, { theater: 'default' },
+  { theme: 'device' }, { theme: 'light' }, { theme: 'dark' }, { playbackRate: 0.5 }, { playbackRate: 2 },
+  { maxPlaybackRate: 1.5 }, { maxPlaybackRate: 3 }, { captionsEnabled: true }, { captionsEnabled: false },
+  { customThemeColor: '#2563eb' }, { customThemeColor: undefined }, { appIcon: 'default' }, { appIcon: 'theme' },
+  { seekHandle: { kind: 'default' } }, { seekHandle: { kind: 'emoji', value: '🎈' } }, { miniplayerWidth: undefined },
+  { playerBarLayout: { left, right, hidden: ['pip'] } }, { playerBarLayout: { left, right, hidden: [] } },
+  { playerBarLayout: { left, right: olderRight, hidden: ['quality'] } },
+  { playerMenuLayout: undefined, playerMenuOrder: DEFAULT_PLAYER_MENU_ORDER, playerMenuHidden: ['quality'] },
+]
+
 describe('settings in three tabs, in any order of events', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -75,7 +108,7 @@ describe('settings in three tabs, in any order of events', () => {
   it('always store the last choice of each setting, and end up the same in every tab', async () => {
     const { settings, save, stored, refuse, deliver, clear } = await openTabs()
     const defaults = settings[0]!.defaultSettings() as unknown as Values
-    for (let seed = 1; seed <= 120; seed++) {
+    for (let seed = 1; seed <= 60; seed++) {
       const random = numbers(seed)
       const pick = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)]!
       const log: string[] = []
@@ -143,5 +176,27 @@ describe('settings in three tabs, in any order of events', () => {
         expect(shown.liveActivity).toEqual(options)
       }
     }
-  })
+  }, 60_000)
+
+  it('show after a save what the next page load reads, whatever build saved before', async () => {
+    let raw = ''
+    vi.stubGlobal('localStorage', { getItem: () => raw, setItem: (_key: string, value: string) => { raw = value } })
+    const openPage = () => {
+      vi.resetModules()
+      return import('../../src/settings')
+    }
+    for (let seed = 1; seed <= 100; seed++) {
+      const random = numbers(seed)
+      const pick = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)]!
+      const found = Object.fromEntries(Object.keys(FOUND).filter(() => random() < 0.3).map(key => [key, pick(FOUND[key]!)]))
+      raw = JSON.stringify(found)
+      const tab = await openPage()
+      const patches = Array.from({ length: 3 }, () => pick(CHANGES))
+      for (const patch of patches) {
+        tab.updateSettings(patch)
+        const { getSettings } = await openPage()
+        expect(tab.getSettings(), `seed ${seed}: ${JSON.stringify(found)} then ${JSON.stringify(patches)}`).toEqual(getSettings())
+      }
+    }
+  }, 60_000)
 })

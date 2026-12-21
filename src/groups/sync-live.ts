@@ -4,7 +4,7 @@ import { useEffect, useState } from 'preact/hooks'
 
 import { startPlatform } from '../engine/platform'
 import { applyPreferences, preferences, subscribePreferences } from '../preferences'
-import { createSettingsSync } from '../settings-sync'
+import { createSettingsSync, hasSettingsLink, SETTINGS_LINK } from '../settings-sync'
 import {
   deleteBackgroundImage,
   readBackgroundImageBytes,
@@ -94,8 +94,10 @@ let started: Promise<GroupSync> | undefined
  */
 export const startGroupSync = (): Promise<GroupSync> => started ??= (() => {
   let bootPreferences: ReturnType<typeof preferences> | undefined
+  let bootLinked = false
   try {
     bootPreferences = structuredClone(preferences())
+    bootLinked = hasSettingsLink(localStorage)
   } catch {
     // Storage may be restricted; createSettingsSync falls back to reading when ready.
   }
@@ -130,7 +132,8 @@ export const startGroupSync = (): Promise<GroupSync> => started ??= (() => {
     try {
       settings = createSettingsSync({
         fs, storage: localStorage, read: preferences, apply: applyPreferences,
-        initial: bootPreferences,
+        // an account's settings, once it signed out before this started, are nothing to measure edits from
+        initial: bootLinked && !hasSettingsLink(localStorage) ? undefined : bootPreferences,
         backgroundImages: {
           read: readBackgroundImageBytes,
           save: saveSyncedBackgroundImage,
@@ -141,6 +144,8 @@ export const startGroupSync = (): Promise<GroupSync> => started ??= (() => {
         lock: work => navigator.locks.request('yt-client:settings', work),
       })
       subscribePreferences(settings.edited)
+      const { linkChanged } = settings
+      window.addEventListener('storage', ({ key }) => { if (key === null || key === SETTINGS_LINK) linkChanged() })
     } catch {
       // Local storage may be unavailable in a restricted or private window.
       setStatus({ settingsState: 'unavailable' })

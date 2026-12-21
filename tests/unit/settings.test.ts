@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import type { PlayerSettingsMenuItemId } from '../../src/player/control-layout'
 
+import { DEFAULT_PLAYER_BAR_LAYOUT, toggleBarControlVisibility } from '../../src/player/control-layout'
 import { createPlayerProfile, playerProfileDraft, switchPlayerProfile } from '../../src/player/control-profiles'
 
 /** Keeps what is written to it, as a browser's storage does, and lists every write in `written`. */
@@ -285,6 +286,19 @@ describe('settings in two open tabs', () => {
     expect(b.getSettings()).toMatchObject({ volume: 0.7, muted: true, captionsEnabled: true, theater: 'theater' })
   })
 
+  it('takes the quality and speed set meanwhile when a feed of several open videos closes for another one', async () => {
+    const { a, b } = await openTabs()
+    const feed = [b.holdVideoSettings(), b.holdVideoSettings(), b.holdVideoSettings()]
+    a.save({ quality: 480, playbackRate: 1.5, muted: true })
+    // one of them scrolls away
+    feed.pop()!()
+    await nextTask()
+    expect(b.getSettings()).toMatchObject({ quality: 'auto', playbackRate: 1, muted: false })
+    feed.forEach(close => close())
+    b.holdVideoSettings()
+    expect(b.getSettings()).toMatchObject({ quality: 480, playbackRate: 1.5, muted: false })
+  })
+
   it('keeps every value a save did not change as the same object, here and in the other tab, so nothing is drawn again', async () => {
     const { a, b } = await openTabs()
     a.save({ autoplay: false })
@@ -309,6 +323,17 @@ describe('settings in two open tabs', () => {
     expect(a.getSettings().liveActivity).toMatchObject({ showChannel: false, showThumbnail: false })
   })
 
+  it('keeps the last pick whole when two tabs change a setting whose parts belong together', async () => {
+    const { a, b, saved, hold, release } = await openTabs({ seekHandle: { kind: 'emoji', value: '🚀' }, miniplayerPosition: { x: 1, y: 1 } })
+    hold()
+    a.save({ seekHandle: { kind: 'icon', value: 'Star' }, miniplayerPosition: { x: 1, y: 0 } })
+    const last = { seekHandle: { kind: 'emoji', value: '🎈' }, miniplayerPosition: { x: 0, y: 1 } } as const
+    expect(b.save(last)).toMatchObject(last)
+    expect(saved()).toMatchObject(last)
+    release()
+    for (const tab of [a, b]) expect(tab.getSettings()).toMatchObject(last)
+  })
+
   it('keeps options and values that a newer build of FTube saved inside a setting', async () => {
     const { a, saved } = await openTabs({ quality: 'highest', liveActivity: { showProgress: true } })
     expect(a.getSettings().quality).toBe('auto')
@@ -320,12 +345,63 @@ describe('settings in two open tabs', () => {
     expect(saved().quality).toBe('auto')
   })
 
+  it('hands the account sync what a newer build saved word for word, and stores what the account gives back', async () => {
+    const { a, saved } = await openTabs({ addedLater: { on: true }, quality: 'highest', liveActivity: { showProgress: true }, volume: 0.4 })
+    const { preferences, applyPreferences } = await import('../../src/preferences')
+    const given = preferences()
+    expect(given.settings).toMatchObject({
+      addedLater: { on: true }, quality: 'highest', liveActivity: { showProgress: true, showButtons: true }, volume: 0.4, autoplay: true,
+    })
+    expect(a.getSettings().quality).toBe('auto')
+
+    applyPreferences({ ...given, settings: { ...given.settings, addedLater: { on: false }, volume: 0.6 } as typeof given.settings })
+    expect(saved()).toMatchObject({ addedLater: { on: false }, quality: 'highest', liveActivity: { showProgress: true }, volume: 0.6 })
+
+    const { addedLater: _removed, ...rest } = preferences().settings as unknown as Record<string, unknown>
+    applyPreferences({ ...given, settings: rest as unknown as typeof given.settings })
+    expect(saved()).not.toHaveProperty('addedLater')
+    expect(saved()).toMatchObject({ quality: 'highest', volume: 0.6 })
+  })
+
   it('saves a choice that already reads the same here over a stored value read differently', async () => {
     // the first builds stored Dark on every visit, so an unmarked one shows as Device
     const { a, saved } = await openTabs({ theme: 'dark' })
     expect(a.getSettings().theme).toBe('device')
     a.save({ theme: 'device' })
     expect(saved()).toMatchObject({ theme: 'device', themeChosen: true })
+  })
+
+  it('stores what would read back differently as this tab shows it', async () => {
+    const reopened = async (stored: unknown) => (await load(stored)).getSettings()
+
+    // the toolbar from before Quality joined it is upgraded only as a whole, so a changed one must hold Quality itself
+    const { left, right } = DEFAULT_PLAYER_BAR_LAYOUT
+    const older = { playerBarLayout: { left, right: right.filter(id => id !== 'quality'), hidden: [] } }
+    const { a, b, saved } = await openTabs(older)
+    a.save({ playerBarLayout: toggleBarControlVisibility(a.getSettings().playerBarLayout, 'pip') })
+    expect(b.save({ volume: 0.4 }).playerBarLayout).toMatchObject({ right, hidden: ['pip'] })
+    expect((await reopened(saved())).playerBarLayout).toMatchObject({ right, hidden: ['pip'] })
+
+    // two devices can leave a speed above the maximum in the account
+    const faster = await openTabs({ playbackRate: 3, maxPlaybackRate: 2 })
+    expect(faster.a.save({ maxPlaybackRate: 3 }).playbackRate).toBe(2)
+    expect((await reopened(faster.saved())).playbackRate).toBe(2)
+
+    // Device picked over a Dark that nobody chose, while the storage was full
+    const refused = await openTabs({ theme: 'dark' })
+    refused.refuse(true)
+    refused.a.save({ theme: 'device' })
+    refused.refuse(false)
+    refused.a.save({ autoplay: false })
+    expect(refused.saved()).toMatchObject({ theme: 'device', themeChosen: true, autoplay: false })
+  })
+
+  it('reads a group of options that is not one as its defaults, for the account sync too', async () => {
+    await openTabs({ pageBackground: null, liveActivity: 'on', volume: 0.4 })
+    const { preferences } = await import('../../src/preferences')
+    const { defaultSettings } = await import('../../src/settings')
+    const { pageBackground, liveActivity } = defaultSettings()
+    expect(preferences().settings).toMatchObject({ pageBackground, liveActivity, volume: 0.4 })
   })
 
   it('keeps a change the storage refused through the other tab’s save, and stores both with the next one', async () => {
@@ -340,6 +416,35 @@ describe('settings in two open tabs', () => {
     a.save({ hideShorts: true })
     expect(saved()).toMatchObject({ customThemeColor: '#2563eb', appIcon: 'theme', autoplay: false, hideShorts: true })
     expect(b.getSettings()).toMatchObject({ customThemeColor: '#2563eb', hideShorts: true })
+  })
+
+  it('keeps every change made while the storage could be neither read nor written', async () => {
+    const { a, saved } = await openTabs()
+    const { getItem, setItem } = localStorage
+    const broken = () => { throw new Error('SecurityError') }
+    Object.assign(localStorage, { getItem: broken, setItem: broken })
+    a.save({ hideShorts: true })
+    a.save({ volume: 0.4 })
+    Object.assign(localStorage, { getItem, setItem })
+    a.save({ autoplay: false })
+    expect(saved()).toMatchObject({ hideShorts: true, volume: 0.4, autoplay: false })
+  })
+
+  it('switches to one player profile whole when another tab just switched to a different one', async () => {
+    const first = playerProfileDraft()
+    const night = createPlayerProfile(first, 'Night')
+    const made = createPlayerProfile(night, 'Cinema')
+    const cinema = { ...made, playerBarLayout: toggleBarControlVisibility(made.playerBarLayout, 'pip') }
+    const setup = switchPlayerProfile(cinema, first.playerProfiles.activeId)
+    const { a, b, hold, release } = await openTabs(setup)
+    hold()
+    a.save(switchPlayerProfile(playerProfileDraft(a.getSettings()), cinema.playerProfiles.activeId))
+    b.save(switchPlayerProfile(playerProfileDraft(b.getSettings()), night.playerProfiles.activeId))
+    release()
+    for (const tab of [a, b]) {
+      expect(tab.getSettings().playerProfiles.activeId).toBe(night.playerProfiles.activeId)
+      expect(tab.getSettings().playerBarLayout.hidden).toEqual([])
+    }
   })
 
   it('restores an account without touching what another tab found out about the extension', async () => {

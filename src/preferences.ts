@@ -21,11 +21,11 @@ import { DEFAULT_GROUP_ICONS, getGroupIcons, subscribeGroupIcons, writeIcons } f
 import { readAllInboxFilterPreferences, restoreInboxFilterPreferences } from './notifications/filters'
 import { DEFAULT_PARTY_CHAT_SETTINGS, partyChatSettings } from './party/over-screen'
 import { onPreferenceEdit } from './preference-edits'
-import { defaultSettings, readLatestSettings, restoreSettings, subscribeSettings } from './settings'
+import { defaultSettings, readStoredSettings, restoreSettings, subscribeSettings } from './settings'
 
 /** All durable FTube user choices that sync across devices through encrypted FKN storage. */
 export const preferences = () => {
-  const { extensionSeen: _extension, ...settings } = readLatestSettings()
+  const { extensionSeen: _extension, ...settings } = readStoredSettings()
   return {
     settings,
     feed: getFeedViewSettings(),
