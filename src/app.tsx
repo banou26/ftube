@@ -157,7 +157,7 @@ const SearchRedirect = ({ query }: { query: string }) => (
 
 // an embed's `start` is the watch page's `t`, and `/embed/videoseries?list=<id>` is the embed of a whole playlist
 const WatchRedirect = ({ videoId }: { videoId: string }) => (
-  <Redirect to={watchRedirectHref(videoId, useSearch())} replace />
+  <Redirect to={`${watchRedirectHref(videoId, useSearch())}${window.location.hash}`} replace />
 )
 
 const ShortsRoute = ({ videoId }: { videoId?: string }) => {
@@ -178,18 +178,20 @@ const ShortsRoute = ({ videoId }: { videoId?: string }) => {
 
 const HashtagRoute = ({ tag, tab }: { tag: string, tab?: string }) => {
   const hideShorts = useSetting('hideShorts')
+  const search = useSearch()
+  const rest = `${search ? `?${search}` : ''}${window.location.hash}`
   const raw = safeDecode(tag)
   const decoded = raw.trim().replace(/^#/, '')
   if (!decoded) return <NotFound />
   const canonical = decoded.toLowerCase()
   const encoded = encodeURIComponent(canonical)
   if (tab === undefined) {
-    if (raw !== canonical) return <Redirect to={`/hashtag/${encoded}`} replace />
+    if (raw !== canonical) return <Redirect to={`/hashtag/${encoded}${rest}`} replace />
     return <HashtagPage tag={canonical} tab='ALL' />
   }
   if (safeDecode(tab).toLowerCase() === 'shorts') {
-    if (hideShorts) return <Redirect to={`/hashtag/${encoded}`} replace />
-    if (raw !== canonical || tab !== 'shorts') return <Redirect to={`/hashtag/${encoded}/shorts`} replace />
+    if (hideShorts) return <Redirect to={`/hashtag/${encoded}${rest}`} replace />
+    if (raw !== canonical || tab !== 'shorts') return <Redirect to={`/hashtag/${encoded}/shorts${rest}`} replace />
     return <HashtagPage tag={canonical} tab='SHORTS' />
   }
   return <NotFound />
@@ -202,7 +204,7 @@ const ChannelRoute = ({ id, base, word }: { id: string, base: string, word?: str
   const query = new URLSearchParams(useSearch())
   const legacy = query.get('tab')
   query.delete('tab')
-  const rest = query.size > 0 ? `?${query}` : ''
+  const rest = `${query.size > 0 ? `?${query}` : ''}${window.location.hash}`
   if (legacy !== null) {
     if (hideShorts && legacy === 'SHORTS') return <Redirect to={`${base}${rest}`} replace />
     const path = Object.hasOwn(CHANNEL_TAB_PATHS, legacy) ? `/${CHANNEL_TAB_PATHS[legacy as ChannelTab]}` : ''
@@ -214,7 +216,7 @@ const ChannelRoute = ({ id, base, word }: { id: string, base: string, word?: str
   if (decodedWord === 'live') return <ChannelLivePage id={id} base={base} />
   const tab = channelTabFor(safeDecode(word))
   if (!tab) return <NotFound />
-  if (hideShorts && tab === 'SHORTS') return <Redirect to={base} replace />
+  if (hideShorts && tab === 'SHORTS') return <Redirect to={`${base}${rest}`} replace />
   if (word !== CHANNEL_TAB_PATHS[tab]) return <Redirect to={`${base}/${CHANNEL_TAB_PATHS[tab]}${rest}`} replace />
   return <ChannelPage id={id} base={base} tab={tab} />
 }
@@ -416,6 +418,7 @@ const MainApp = () => {
               <Route path='/feed/playlists' component={FeedPlaylistsPage} />
               <Route path='/feed/clips' component={FeedClipsPage} />
               <Route path='/feed/you' component={FeedYouPage} />
+              <Route path='/feed/library'>{() => <Redirect to={`/feed/you${window.location.search}${window.location.hash}`} replace />}</Route>
               {/* before the generic two-segment route below, which would answer /feed/groups with Not found */}
               <Route path='/feed/groups' component={FeedGroupsPage} />
               <Route path='/feed/groups/:id' component={GroupPage} />
@@ -437,6 +440,8 @@ const MainApp = () => {
                 {(params: { tag: string, tab?: string }) => <HashtagRoute tag={params.tag} tab={params.tab} />}
               </Route>
               <Route path='/watch/:videoId'>{(params: { videoId: string }) => <WatchRedirect videoId={params.videoId} />}</Route>
+              {/* legacy YouTube video path */}
+              <Route path='/v/:videoId'>{(params: { videoId: string }) => <WatchRedirect videoId={params.videoId} />}</Route>
               {/* the link youtube.com's Share button gives for a live stream */}
               <Route path='/live/:videoId'>{(params: { videoId: string }) => <WatchRedirect videoId={params.videoId} />}</Route>
               <Route path='/c/:name/:tab?'>

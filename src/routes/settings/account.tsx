@@ -11,6 +11,7 @@ import { EXTENSION_URL } from '../../components/extension-notice'
 import { CheckboxRow, Disclosure, SelectRow, SettingsGroup } from '../../components/settings-fields'
 import { showToast } from '../../components/ui/toast'
 import { YouTubeAccountSettings } from '../../components/youtube-account-settings'
+import { YoutubeLinksSettings } from '../../components/youtube-links-settings'
 import { checkGroups, useGroupSyncStatus } from '../../groups/sync-live'
 import { atHandle } from '../../session'
 import { getSettings } from '../../settings'
@@ -108,6 +109,7 @@ export const AccountSettings = ({ settings, onUpdate, session, extension }: Pref
           <CheckboxRow label='Offer the extension in the header' targetId='offer-extension' checked={settings.suggestExtension}
             onChange={() => onUpdate({ suggestExtension: !settings.suggestExtension })} />
         )}
+        <YoutubeLinksSettings />
       </SettingsGroup>
     </>
   )

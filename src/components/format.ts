@@ -121,17 +121,21 @@ export const descriptionHoverDetails = (
 export const parseStartSeconds = (value: string | null | undefined) => {
   if (!value) return undefined
   const trimmed = value.trim()
-  if (/^\d+s?$/.test(trimmed)) {
+  if (/^\d+s?$/i.test(trimmed)) {
     const seconds = Number.parseInt(trimmed, 10)
     return Number.isFinite(seconds) ? seconds : undefined
   }
-  const compound = trimmed.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/)
+  const compound = trimmed.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i)
   if (!compound || compound[0] === '') return undefined
   const [, hours, minutes, seconds] = compound
   // all three groups are optional, so a string of pure letters matches with every group empty
   if (hours === undefined && minutes === undefined && seconds === undefined) return undefined
   return Number(hours ?? 0) * 3600 + Number(minutes ?? 0) * 60 + Number(seconds ?? 0)
 }
+
+/** Reads a single start timestamp from `t`, falling back to `start` when `t` is absent or invalid. */
+export const parseWatchStartSeconds = (params: URLSearchParams): number | undefined =>
+  parseStartSeconds(params.get('t')) ?? parseStartSeconds(params.get('start'))
 
 export type VideoDetailRow = { key: 'date' | 'views' | 'likes' | 'hype', label: string, value: string }
 

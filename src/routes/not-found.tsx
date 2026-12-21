@@ -7,6 +7,7 @@ import { useLocation } from 'wouter'
 
 import { useDocumentTitle } from '../app'
 import { Logo } from '../components/header'
+import { OpenOriginalOnceButton } from '../components/open-original-once'
 
 /* youtube.com's 404 page, measured at 1280 px on 2026-11-10: a 186 x 174 picture 10 px above two 500 px lines, then the
    logo and a square search box in a 440 px row 25 px below them, the whole block centred */
@@ -91,7 +92,7 @@ const style = css`
     color: var(--text-placeholder);
   }
 
-  button {
+  .row form button {
     flex: none;
     width: 6.7rem;
     height: 2.9rem;
@@ -104,12 +105,16 @@ const style = css`
     cursor: pointer;
   }
 
-  button:hover {
+  .row form button:hover {
     background: var(--bg-chip-hover);
   }
 
-  button svg {
+  .row form button svg {
     opacity: 0.6;
+  }
+
+  .original-recovery {
+    margin-top: 2rem;
   }
 `
 
@@ -146,6 +151,7 @@ export const NotFound = () => {
           </button>
         </form>
       </div>
+      <OpenOriginalOnceButton className='original-recovery' />
     </main>
   )
 }

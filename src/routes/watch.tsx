@@ -29,7 +29,8 @@ import DescriptionBox from '../components/description-box'
 import { isDismissedVideo, useDismissed } from '../components/dismissed-videos'
 import { matchesGlobalFeedRules } from '../feeds/filter'
 import { useFeedViewSettings } from '../feeds/settings'
-import { parseStartSeconds } from '../components/format'
+import { parseWatchStartSeconds } from '../components/format'
+import { OpenOriginalOnceButton } from '../components/open-original-once'
 import { GroupsDialog } from '../components/groups-button'
 import { HypeDialog, type HypeAwardResult } from '../components/hype-dialog'
 import { actionTooltipStyle, LikePill } from '../components/like-pill'
@@ -1163,11 +1164,19 @@ const unavailableStyle = css`
     color: var(--text-primary);
   }
 
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 1.2rem;
+    margin-top: 3.2rem;
+  }
+
   .home {
     display: flex;
     align-items: center;
-    height: 4rem;
-    margin-top: 3.2rem;
+    height: 3.6rem;
     padding: 0 1.5rem;
     border: 1px solid var(--border-strong);
     border-radius: 2rem;
@@ -1198,7 +1207,7 @@ const WatchPage = () => {
   // `index` is 1-BASED in the URL, matching youtube.com, while the schema takes a 0-based `playlistIndex`
   const listId = params.get('list') ?? undefined
   // app.tsx keeps `t`, `start`, and `end` out of the route identity, so changing them does NOT remount the player
-  const startAt = parseStartSeconds(params.get('t'))
+  const startAt = parseWatchStartSeconds(params)
   const clipParam = useMemo(() => parseClipParams(search), [search])
   const indexParam = Number(params.get('index'))
   const playlistIndex = Number.isInteger(indexParam) && indexParam > 0 ? indexParam - 1 : undefined
@@ -1670,7 +1679,10 @@ const WatchPage = () => {
     return (
       <main css={unavailableStyle}>
         <h1>{unavailable}</h1>
-        <Link href='/' className='home'>GO TO HOME</Link>
+        <div className='actions'>
+          <Link href='/' className='home'>GO TO HOME</Link>
+          <OpenOriginalOnceButton />
+        </div>
       </main>
     )
   }

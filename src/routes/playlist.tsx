@@ -13,6 +13,7 @@ import { Link, useLocation, useSearch } from 'wouter'
 import { useDocumentTitle } from '../app'
 import { CreatorLink } from '../components/creator-link'
 import { DataFailure, lineFor } from '../components/data-failure'
+import { OpenOriginalOnceButton } from '../components/open-original-once'
 import { FeedViewButtons } from '../components/feed-view-controls'
 import { formatCount, formatDuration } from '../components/format'
 import { LibraryTypeFilter } from '../components/library-filters'
@@ -1074,7 +1075,12 @@ const PlaylistContents = ({ listId, params, viewer, ready, pending }: {
       </section>
       {dialog === 'add' && editable && <AddVideoDialog onAdd={onAdd} onClose={closeDialog} />}
       {dialog === 'download' && <DownloadVideoDialog rows={downloads} onClose={closeDialog} />}
-      {unavailable && <p className='notice'>{unavailable.message.slice(PLAYLIST_UNAVAILABLE.length)}</p>}
+      {unavailable && (
+        <div className='prompt'>
+          <p className='notice'>{unavailable.message.slice(PLAYLIST_UNAVAILABLE.length)}</p>
+          <OpenOriginalOnceButton />
+        </div>
+      )}
       {(loadingInitial || rows.length > 0 || hasMore) && (
         <div className='playlist-toolbar' aria-hidden={pending || loadingInitial || undefined} inert={pending || loadingInitial}>
           <label className='playlist-search'>

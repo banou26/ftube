@@ -91,6 +91,11 @@ describe('watchRedirectHref', () => {
     expect(watchRedirectHref('dQw4w9WgXcQ', '?start=15&end=10&t=5'))
       .toBe('/watch?v=dQw4w9WgXcQ&t=5')
   })
+
+  it('preserves linked comment lc parameters on redirects alongside list, index, and timestamp', () => {
+    expect(watchRedirectHref('dQw4w9WgXcQ', '?list=PL1&index=2&t=90&lc=UgzComment123'))
+      .toBe('/watch?v=dQw4w9WgXcQ&list=PL1&index=2&t=90&lc=UgzComment123')
+  })
 })
 
 describe('youtubeWatchLink & youtubeShortsLink (APP-1055)', () => {

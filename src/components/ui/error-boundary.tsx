@@ -5,6 +5,7 @@ import { useEffect, useErrorBoundary, useLayoutEffect, useRef, useState } from '
 
 import { reloadPage } from '../../warm-code'
 import { RouteLoadError } from '../lazy-route'
+import { OpenOriginalOnceButton } from '../open-original-once'
 
 const style = css`
   max-width: 56rem;
@@ -20,7 +21,15 @@ const style = css`
     color: var(--text-primary);
   }
 
-  button {
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 1rem;
+  }
+
+  .actions > button {
     height: 3.6rem;
     padding: 0 1.6rem;
     border: none;
@@ -83,9 +92,12 @@ export const Failure = ({ line, retry, whenOnline = false, reload = false }: { l
   return (
     <div css={style} role='alert'>
       <p>{line}</p>
-      {reload
-        ? <button type='button' onClick={() => void reloadPage()}>Reload</button>
-        : <button type='button' onClick={retry}>Try again</button>}
+      <div className='actions'>
+        {reload
+          ? <button type='button' onClick={() => void reloadPage()}>Reload</button>
+          : <button type='button' onClick={retry}>Try again</button>}
+        <OpenOriginalOnceButton />
+      </div>
     </div>
   )
 }

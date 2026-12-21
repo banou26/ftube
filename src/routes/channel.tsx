@@ -11,6 +11,7 @@ import { Link, useLocation, useSearch } from 'wouter'
 import { tabStyle } from '../components/ui/choice-styles'
 import { useDocumentTitle } from '../app'
 import { DataFailure } from '../components/data-failure'
+import { OpenOriginalOnceButton } from '../components/open-original-once'
 import { FeedSettingsPanel } from '../components/feed-settings-panel'
 import { FeedFilterChips, FeedViewButtons } from '../components/feed-view-controls'
 import { GroupsButton } from '../components/groups-button'
@@ -903,10 +904,16 @@ export const ChannelPage = ({ id, base, tab }: { id: string, base: string, tab?:
           <div className='not-found'>
             <p>This page isn't available. Sorry about that.</p>
             <p>Try searching for something else.</p>
+            <OpenOriginalOnceButton />
           </div>
         )
         : undefined}
-      {unavailable ? <p className='status'>{unavailable.message.slice(CHANNEL_UNAVAILABLE.length)}</p> : undefined}
+      {unavailable ? (
+        <div className='not-found'>
+          <p className='status'>{unavailable.message.slice(CHANNEL_UNAVAILABLE.length)}</p>
+          <OpenOriginalOnceButton />
+        </div>
+      ) : undefined}
       {error && !missing && !unavailable && !fetching && pages.length === 0 ? <DataFailure error={error} reexecute={reexecute} /> : undefined}
       {!missing && !unavailable && (!error || Boolean(data))
         ? (

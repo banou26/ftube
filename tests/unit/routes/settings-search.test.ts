@@ -99,6 +99,16 @@ describe('settings search', () => {
     expect(searchSettings('channel handle', { hasChannelHandle: true }).map(item => item.id)).toContain('channel-handle')
   })
 
+  it('finds Open YouTube links in FTube under Account & sync regardless of extension exposure', () => {
+    for (const query of ['open youtube links', 'youtube redirect', 'youtube.com']) {
+      for (const extensionExposed of [false, true]) {
+        const hit = searchSettings(query, { extensionExposed }).find(item => item.id === 'open-youtube-links')
+        expect(hit?.section, `${query} (${extensionExposed})`).toBe('account')
+        expect(settingsSearchHref(hit!), query).toBe('/settings?section=account&setting=open-youtube-links')
+      }
+    }
+  })
+
   it('finds the close miniplayer on navigation setting by miniplayer, navigating, pip, and logo', () => {
     expect(searchSettings('miniplayer')[0]!.id).toBe('logo-closes-miniplayer')
     expect(searchSettings('navigating')[0]!.id).toBe('logo-closes-miniplayer')

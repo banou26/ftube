@@ -11,7 +11,7 @@ import { useDocumentTitle, useMediaQuery } from '../app'
 import { Comments } from '../components/comments'
 import { DataFailure } from '../components/data-failure'
 import { dismissChannel, dismissVideo, undismissChannel, undismissVideo, useDismissed } from '../components/dismissed-videos'
-import { formatCompact, safeDecode } from '../components/format'
+import { formatCompact, parseWatchStartSeconds, safeDecode } from '../components/format'
 import { LinkImageCover } from '../components/link-image-cover'
 import { RateGlyph, useRateVideo } from '../components/rate-video'
 import { SaveDialog } from '../components/save-menu'
@@ -968,7 +968,8 @@ export const ShortsPage = () => {
       : undefined
     return { resumeTime, feed }
   })
-  const resumeTime = restoredSession.resumeTime
+  const [initialStartAt] = useState(() => parseWatchStartSeconds(new URLSearchParams(window.location.search)))
+  const resumeTime = restoredSession.resumeTime ?? initialStartAt
   const [feedSeed] = useState(() => restoredSession.feed?.seed ?? seed)
   const [feedSequence] = useState(() => restoredSession.feed?.sequence ?? sequence)
   const [loaded, setLoaded] = useState<ShortsPage[]>(() => (
@@ -1336,7 +1337,7 @@ export const ShortsPage = () => {
   useEffect(() => {
     if (!activeId) return
     const next = shortsHrefFor(activeId)
-    if (location.pathname !== next) history.replaceState(null, '', next)
+    if (location.pathname.replace(/\/+$/, '') !== next) history.replaceState(null, '', next)
   }, [activeId])
 
   const activeIndex = items.findIndex(short => short.id === activeId)

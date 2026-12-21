@@ -143,5 +143,7 @@ export const watchRedirectHref = (videoId: string, search: string): string => {
     const at = query.get('t') ?? query.get('start')
     if (at) watch.set('t', at)
   }
+  const lc = query.get('lc')
+  if (lc) watch.set('lc', lc)
   return `/watch?${watch}`
 }

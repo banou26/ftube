@@ -6,6 +6,7 @@ import { Link } from 'wouter'
 import { useDocumentTitle } from '../app'
 import { Comments } from '../components/comments'
 import { DataFailure } from '../components/data-failure'
+import { OpenOriginalOnceButton } from '../components/open-original-once'
 import { safeDecode } from '../components/format'
 import { PostCard } from '../components/post-card'
 import { Back } from '../components/symbols'
@@ -109,7 +110,12 @@ export const PostPage = ({ params, sourceTitle }: { params: { postId: string }, 
           </div>
         )
         : undefined}
-      {data && !post ? <p className='status'>This post isn't available.</p> : undefined}
+      {data && !post ? (
+        <div>
+          <p className='status'>This post isn't available.</p>
+          <OpenOriginalOnceButton />
+        </div>
+      ) : undefined}
       {error && !fetching ? <DataFailure error={error} reexecute={reexecute} /> : undefined}
     </main>
   )

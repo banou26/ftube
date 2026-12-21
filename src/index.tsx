@@ -19,7 +19,7 @@ import { cleanUpScramjet } from './engine/scramjet-cleanup'
 import { canReloadForSession, setSessionRecoveryHandler } from './engine/session-recovery'
 import { readSignedIn } from './engine/signed-in'
 import { stepEnabled } from './engine/step-flag'
-import { parseStartSeconds, safeDecode } from './components/format'
+import { parseWatchStartSeconds, safeDecode } from './components/format'
 import { cardParamsIn } from './player/card-params'
 import { parseClipParams } from './player/clips'
 import {
@@ -462,7 +462,7 @@ if (bootPath === '/watch') {
     const indexParam = Number(params.get('index'))
     openPlayer({
       videoId: v,
-      startAt: parseStartSeconds(params.get('t')),
+      startAt: parseWatchStartSeconds(params),
       clip: parseClipParams(location.search),
       list: params.get('list') ?? undefined,
       index: Number.isInteger(indexParam) && indexParam > 0 ? indexParam - 1 : undefined,
