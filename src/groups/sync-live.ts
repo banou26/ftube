@@ -5,6 +5,12 @@ import { useEffect, useState } from 'preact/hooks'
 import { startPlatform } from '../engine/platform'
 import { applyPreferences, preferences, subscribePreferences } from '../preferences'
 import { createSettingsSync } from '../settings-sync'
+import {
+  deleteBackgroundImage,
+  readBackgroundImageBytes,
+  saveSyncedBackgroundImage,
+  setProtectedBackgroundImageId,
+} from '../theme/background-storage'
 import { groupStore } from './store'
 import { FKN_BOUND_MS, groupSync, within } from './sync'
 
@@ -125,6 +131,12 @@ export const startGroupSync = (): Promise<GroupSync> => started ??= (() => {
       settings = createSettingsSync({
         fs, storage: localStorage, read: preferences, apply: applyPreferences,
         initial: bootPreferences,
+        backgroundImages: {
+          read: readBackgroundImageBytes,
+          save: saveSyncedBackgroundImage,
+          remove: deleteBackgroundImage,
+          protect: setProtectedBackgroundImageId,
+        },
         onStatus: outcome => setStatus({ settingsState: STATE_BY_OUTCOME[outcome] }),
         lock: work => navigator.locks.request('yt-client:settings', work),
       })

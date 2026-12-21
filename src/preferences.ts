@@ -1,4 +1,9 @@
 import {
+  readDismissedPreferences,
+  restoreDismissedPreferences,
+  subscribeDismissed,
+} from './components/dismissed-videos'
+import {
   DEFAULT_OVER_SCREEN_SETTINGS,
   getOverScreenSettings,
   subscribeOverScreenSettings,
@@ -13,22 +18,24 @@ import {
   updateFeedViewSettings,
 } from './feeds/settings'
 import { DEFAULT_GROUP_ICONS, getGroupIcons, subscribeGroupIcons, writeIcons } from './groups/icons'
+import { readAllInboxFilterPreferences, restoreInboxFilterPreferences } from './notifications/filters'
 import { DEFAULT_PARTY_CHAT_SETTINGS, partyChatSettings } from './party/over-screen'
 import { onPreferenceEdit } from './preference-edits'
 import { defaultSettings, readLatestSettings, restoreSettings, subscribeSettings } from './settings'
 
-/** Only durable FTube choices cross devices. An uploaded file belongs to this browser's IndexedDB. */
+/** All durable FTube user choices that sync across devices through encrypted FKN storage. */
 export const preferences = () => {
-  const { extensionSeen: _extension, pageBackground, ...settings } = readLatestSettings()
-  const { imageId: _id, imageName: _name, ...background } = pageBackground
+  const { extensionSeen: _extension, ...settings } = readLatestSettings()
   return {
-    settings: { ...settings, pageBackground: background },
+    settings,
     feed: getFeedViewSettings(),
     chat: getOverScreenSettings(),
     party: partyChatSettings.get(),
     icons: getGroupIcons(),
     search: readSavedSearchFilters(),
     downloads: readDownloadFormatPreference(),
+    dismissed: readDismissedPreferences(),
+    inboxFilters: readAllInboxFilterPreferences(),
   }
 }
 
@@ -36,10 +43,9 @@ type Preferences = ReturnType<typeof preferences>
 
 /** Canonical default preference shape used to separate missing legacy keys from explicit removals. */
 export const defaultPreferences = (): Preferences => {
-  const { extensionSeen: _extension, pageBackground, ...settings } = defaultSettings()
-  const { imageId: _id, imageName: _name, ...background } = pageBackground
+  const { extensionSeen: _extension, ...settings } = defaultSettings()
   return {
-    settings: { ...settings, pageBackground: background },
+    settings,
     feed: defaultFeedViewSettings(),
     chat: { ...DEFAULT_OVER_SCREEN_SETTINGS },
     party: {
@@ -49,6 +55,8 @@ export const defaultPreferences = (): Preferences => {
     icons: [...DEFAULT_GROUP_ICONS],
     search: {},
     downloads: {},
+    dismissed: { videos: [], channels: [] },
+    inboxFilters: {},
   }
 }
 
@@ -63,13 +71,16 @@ export const applyPreferences = (next: Preferences) => {
   if (changed('icons')) writeIcons(next.icons)
   if (changed('search')) writeSavedSearchFilters(next.search)
   if (changed('downloads')) restoreDownloadFormatPreference(next.downloads)
+  if (changed('dismissed')) restoreDismissedPreferences(next.dismissed)
+  if (changed('inboxFilters')) restoreInboxFilterPreferences(next.inboxFilters)
 }
 
 /** Listen to the same stores read by preferences(), including edits outside Settings. */
 export const subscribePreferences = (listener: () => void) => {
   const stops = [
     subscribeSettings(listener), subscribeFeedViewSettings(listener), subscribeOverScreenSettings(listener),
-    partyChatSettings.subscribe(listener), subscribeGroupIcons(listener), onPreferenceEdit(listener),
+    partyChatSettings.subscribe(listener), subscribeGroupIcons(listener), subscribeDismissed(listener),
+    onPreferenceEdit(listener),
   ]
   return () => stops.forEach(stop => stop())
 }

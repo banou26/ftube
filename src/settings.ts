@@ -460,13 +460,11 @@ const commit = (next: Settings) => {
 
 /**
  * Restore persisted choices without the side effects of a user picking a new
- * theme, caption track or app icon. Tab overrides and local files stay here.
+ * theme, caption track or app icon. Tab overrides and extension detection stay here.
  */
 export const restoreSettings = (values: Partial<Settings>) => {
   const next = coerce(values)
   next.extensionSeen = current.extensionSeen
-  next.pageBackground.imageId = current.pageBackground.imageId
-  next.pageBackground.imageName = current.pageBackground.imageName
   if (next.maxPlaybackRate !== current.maxPlaybackRate) clampTabPlaybackRate(next.maxPlaybackRate)
   return commit(next)
 }

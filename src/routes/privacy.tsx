@@ -15,15 +15,15 @@ const KEPT: { title: string, what: string }[] = [
   },
   {
     title: 'Uploaded background image',
-    what: 'If you pick a custom background image in Appearance settings, that image file stays locally in this browser\'s IndexedDB storage so it never leaves your device. Kept until you replace it, reset your background, or clear site data.',
+    what: 'If you pick a custom background image in Appearance settings, that image file is cached locally in this browser\'s IndexedDB storage. When signed in to FKN with unlocked storage, FTube also encrypts and syncs it to your FKN account so other devices show the same background. Kept until you replace it, reset your background, or clear site data.',
   },
   {
     title: 'Remembered search filters',
-    what: 'Your active Search filter choices (type, upload date, duration, sort order, features, and unwatched status), stored locally in this browser so subsequent searches keep your filters until you clear them.',
+    what: 'Your active Search filter choices (type, upload date, duration, sort order, features, and unwatched status), stored in this browser and synced in encrypted form when signed in to FKN so subsequent searches keep your filters until you clear them.',
   },
   {
     title: 'Hidden recommendations',
-    what: 'Up to 500 videos you marked "Not interested" and up to 500 channels you marked "Don\'t recommend channel", stored locally in this browser so they stay hidden across visits. Kept until you undo them or reset them in Settings.',
+    what: 'Up to 500 videos you marked "Not interested" and up to 500 channels you marked "Don\'t recommend channel", stored in this browser and synced in encrypted form when signed in to FKN so they stay hidden across visits and devices. Kept until you undo them or reset them in Settings.',
   },
   {
     title: 'Recommendation categories',
@@ -51,7 +51,7 @@ const KEPT: { title: string, what: string }[] = [
   },
   {
     title: 'Channel notification filters',
-    what: 'FTube stores muted content types and their channel IDs in this browser under a hash of your selected account. Enabling every type for a channel removes its saved filter. These choices affect only the FTube inbox.',
+    what: 'FTube stores muted content types and their channel IDs under a SHA-256 hash of your selected account identity (no raw handle or email). Enabling every type for a channel removes its saved filter. When signed in to FKN with unlocked storage, these hashed filter maps sync in encrypted form across devices. These choices affect only the FTube inbox.',
   },
   {
     title: 'Your YouTube visitor ID',
@@ -170,7 +170,7 @@ export const PrivacyPage = () => {
           <div>
             <dt>What stays on this device?</dt>
             <dd>
-              Uploaded background images, hidden recommendations, download history, imported watch history and playback tokens stay in this browser. Your FKN account syncs encrypted settings and channel groups.{' '}
+              Download history, imported watch history, seen subscription indicators, dismissed notifications and playback tokens stay in this browser. Your FKN account syncs all encrypted FTube settings (including custom background images, hidden recommendations and hashed channel notification filters) and channel groups.{' '}
               <a className='link' href='#local-storage'>Browser data</a>{' · '}
               <a className='link' href='#fkn-account'>FKN account data</a>{' · '}
               <a className='link' href='#not-done'>What FTube does not do</a>
@@ -217,12 +217,12 @@ export const PrivacyPage = () => {
           or on fkn.app.
         </p>
         <p>
-          FTube syncs your settings when you sign in to FKN and unlock storage. These include appearance, player
-          controls and menu pages, captions, feed layouts and filters, recommendation categories, chat, Watch Together chat, sharing preferences, group icons,
+          FTube syncs all of your FTube settings when you sign in to FKN and unlock storage. These include appearance and uploaded background images, player
+          controls and menu pages, captions, feed layouts and filters, recommendation categories, hidden recommendations, hashed channel notification filters, chat, Watch Together chat, sharing preferences, group icons,
           remembered search filters and preferred download formats. Your browser encrypts them before saving.
           The first device starts the account copy. Other devices load that copy and send changes you make.
-          Signing out restores the settings you used on this browser before syncing. YouTube account settings
-          stay with YouTube. Uploaded background images and their filenames stay on the device where you chose them.
+          Signing out restores the settings and local background image you used on this browser before syncing. YouTube account settings
+          stay with YouTube.
         </p>
         <p>
           While signed in, your channel groups are also kept on your FKN account, in one file, so every browser signed in to

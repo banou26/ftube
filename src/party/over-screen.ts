@@ -93,20 +93,30 @@ const resolveGlobalStorage = (): StorageLike | undefined => {
   }
 }
 
-const readStoredPartyChatSettings = (storage: StorageLike | undefined): PartyChatSettings => {
-  if (!storage) {
-    return {
-      ...DEFAULT_PARTY_CHAT_SETTINGS,
-      overScreen: { ...DEFAULT_OVER_SCREEN_SETTINGS },
-    }
-  }
+const readRawPartyChatSettings = (
+  storage: StorageLike | undefined,
+  area?: Storage | null,
+): { raw: string | null, legacyToggle: string | null } | undefined => {
+  if (!storage) return undefined
+  if (area && area !== storage) return undefined
   try {
-    const raw = storage.getItem(PARTY_CHAT_SETTINGS_KEY)
-    if (raw) {
-      return coercePartyChatSettings(JSON.parse(raw) as Partial<Record<keyof PartyChatSettings, unknown>>)
+    return {
+      raw: storage.getItem(PARTY_CHAT_SETTINGS_KEY),
+      legacyToggle: storage.getItem(PARTY_OVER_SCREEN_KEY),
     }
-    const legacyToggle = storage.getItem(PARTY_OVER_SCREEN_KEY)
-    if (legacyToggle === 'true') {
+  } catch {
+    return undefined
+  }
+}
+
+const parseRawPartyChatSettings = (
+  entry: { raw: string | null, legacyToggle: string | null } | undefined,
+): PartyChatSettings => {
+  try {
+    if (entry?.raw) {
+      return coercePartyChatSettings(JSON.parse(entry.raw) as Partial<Record<keyof PartyChatSettings, unknown>>)
+    }
+    if (entry?.legacyToggle === 'true') {
       return {
         ...DEFAULT_PARTY_CHAT_SETTINGS,
         overScreen: { ...DEFAULT_OVER_SCREEN_SETTINGS, enabled: true },
@@ -124,10 +134,30 @@ const readStoredPartyChatSettings = (storage: StorageLike | undefined): PartyCha
 /** Creates an isolated persistent store for viewer-local Watch Together Party chat settings. */
 export const createPartyChatSettingsStore = (explicitStorage?: StorageLike): PartyChatSettingsStore => {
   const storageOf = () => explicitStorage ?? resolveGlobalStorage()
-  let current = readStoredPartyChatSettings(storageOf())
+  const initialEntry = readRawPartyChatSettings(storageOf())
+  let cachedKey = initialEntry ? `${initialEntry.raw ?? ''}\0${initialEntry.legacyToggle ?? ''}` : undefined
+  let persisted = true
+  let current = parseRawPartyChatSettings(initialEntry)
+  let lastEmitted = JSON.stringify(current)
   let previewActive = false
   const listeners = new Set<(next: PartyChatSettings) => void>()
   const previewActiveListeners = new Set<(active: boolean) => void>()
+
+  const emit = (next: PartyChatSettings) => {
+    lastEmitted = JSON.stringify(next)
+    for (const listener of Array.from(listeners)) listener(next)
+  }
+
+  const latest = (): PartyChatSettings => {
+    if (!persisted) return current
+    const entry = readRawPartyChatSettings(storageOf())
+    if (!entry) return current
+    const nextKey = `${entry.raw ?? ''}\0${entry.legacyToggle ?? ''}`
+    if (nextKey === cachedKey) return current
+    cachedKey = nextKey
+    current = parseRawPartyChatSettings(entry)
+    return current
+  }
 
   const notifyPreviewActive = (next: boolean) => {
     if (previewActive === next) return
@@ -138,31 +168,52 @@ export const createPartyChatSettingsStore = (explicitStorage?: StorageLike): Par
   const write = (next: PartyChatSettings) => {
     current = next
     const storage = storageOf()
+    const serialized = JSON.stringify(next)
     try {
-      storage?.setItem(PARTY_CHAT_SETTINGS_KEY, JSON.stringify(next))
+      storage?.setItem(PARTY_CHAT_SETTINGS_KEY, serialized)
+      const legacyToggle = storage?.getItem(PARTY_OVER_SCREEN_KEY) ?? null
+      cachedKey = `${serialized}\0${legacyToggle}`
+      persisted = true
     } catch {
       // storage unavailable (private mode or quota)
+      cachedKey = undefined
+      persisted = false
     }
-    for (const listener of Array.from(listeners)) listener(next)
+    emit(next)
     return next
   }
 
+  if (!explicitStorage && typeof window !== 'undefined') window.addEventListener?.('storage', (event: StorageEvent) => {
+    if (event.key !== PARTY_CHAT_SETTINGS_KEY && event.key !== PARTY_OVER_SCREEN_KEY && event.key !== null) return
+    const entry = readRawPartyChatSettings(storageOf(), event.storageArea)
+    if (!entry) return
+    cachedKey = `${entry.raw ?? ''}\0${entry.legacyToggle ?? ''}`
+    persisted = true
+    const next = parseRawPartyChatSettings(entry)
+    current = next
+    if (JSON.stringify(next) !== lastEmitted) emit(next)
+  })
+
   return {
-    get: () => current,
-    update: (patch) => write(coercePartyChatSettings({
-      ...current,
-      ...patch,
-      overScreen: patch.overScreen
-        ? { ...current.overScreen, ...patch.overScreen }
-        : current.overScreen,
-    })),
+    get: () => latest(),
+    update: (patch) => {
+      const base = latest()
+      return write(coercePartyChatSettings({
+        ...base,
+        ...patch,
+        overScreen: patch.overScreen
+          ? { ...base.overScreen, ...patch.overScreen }
+          : base.overScreen,
+      }))
+    },
     reset: () => {
+      const base = latest()
       notifyPreviewActive(false)
       return write({
         ...DEFAULT_PARTY_CHAT_SETTINGS,
         overScreen: {
           ...DEFAULT_OVER_SCREEN_SETTINGS,
-          enabled: current.overScreen.enabled,
+          enabled: base.overScreen.enabled,
         },
       })
     },

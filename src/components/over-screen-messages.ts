@@ -224,37 +224,79 @@ export const coerceOverScreenSettings = (
   }
 }
 
-const readStored = (): OverScreenSettings => {
+const readRaw = (area?: Storage | null): string | null | undefined => {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return { ...DEFAULT_OVER_SCREEN_SETTINGS }
+    if (area && area !== localStorage) return undefined
+    return localStorage.getItem(STORAGE_KEY)
+  } catch {
+    return undefined
+  }
+}
+
+const parseRaw = (raw: string | null): OverScreenSettings => {
+  if (!raw) return { ...DEFAULT_OVER_SCREEN_SETTINGS }
+  try {
     return coerceOverScreenSettings(JSON.parse(raw) as Partial<Record<keyof OverScreenSettings, unknown>>)
   } catch {
     return { ...DEFAULT_OVER_SCREEN_SETTINGS }
   }
 }
 
-let currentSettings = readStored()
+const initialRaw = readRaw()
+let cachedRaw: string | null | undefined = initialRaw
+let persisted = true
+let currentSettings = parseRaw(initialRaw ?? null)
+let lastEmitted = JSON.stringify(currentSettings)
 const listeners = new Set<(next: OverScreenSettings) => void>()
 
-export const getOverScreenSettings = (): OverScreenSettings => currentSettings
+const latest = (): OverScreenSettings => {
+  if (!persisted) return currentSettings
+  const raw = readRaw()
+  if (raw === undefined || raw === cachedRaw) return currentSettings
+  cachedRaw = raw
+  currentSettings = parseRaw(raw)
+  return currentSettings
+}
+
+const emit = (next: OverScreenSettings) => {
+  lastEmitted = JSON.stringify(next)
+  for (const listener of listeners) listener(next)
+}
+
+if (typeof window !== 'undefined') window.addEventListener?.('storage', (event: StorageEvent) => {
+  if (event.key !== STORAGE_KEY && event.key !== null) return
+  const raw = readRaw(event.storageArea)
+  if (raw === undefined) return
+  cachedRaw = raw
+  persisted = true
+  const next = parseRaw(raw)
+  currentSettings = next
+  if (JSON.stringify(next) !== lastEmitted) emit(next)
+})
+
+export const getOverScreenSettings = (): OverScreenSettings => latest()
 
 export const updateOverScreenSettings = (patch: Partial<OverScreenSettings>): OverScreenSettings => {
-  const next = coerceOverScreenSettings({ ...currentSettings, ...patch })
+  const next = coerceOverScreenSettings({ ...latest(), ...patch })
   currentSettings = next
+  const serialized = JSON.stringify(next)
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+    localStorage.setItem(STORAGE_KEY, serialized)
+    cachedRaw = serialized
+    persisted = true
   } catch {
     // storage unavailable (private mode or quota)
+    cachedRaw = undefined
+    persisted = false
   }
-  for (const listener of listeners) listener(next)
+  emit(next)
   return next
 }
 
 export const resetOverScreenSettings = (): OverScreenSettings =>
   updateOverScreenSettings({
     ...DEFAULT_OVER_SCREEN_SETTINGS,
-    enabled: currentSettings.enabled,
+    enabled: latest().enabled,
   })
 
 export const subscribeOverScreenSettings = (listener: (next: OverScreenSettings) => void): (() => void) => {
@@ -266,9 +308,9 @@ export const subscribeOverScreenSettings = (listener: (next: OverScreenSettings)
 
 /** Reactive subscription to persisted over-screen live chat settings. */
 export const useOverScreenSettings = (): OverScreenSettings => {
-  const [value, setValue] = useState<OverScreenSettings>(() => currentSettings)
+  const [value, setValue] = useState<OverScreenSettings>(latest)
   useEffect(() => {
-    setValue(currentSettings)
+    setValue(latest())
     return subscribeOverScreenSettings(setValue)
   }, [])
   return value

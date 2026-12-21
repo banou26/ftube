@@ -40,4 +40,32 @@ describe('dismissed videos store', () => {
     expect(reloaded.isDismissedVideo(reloaded.getDismissed(), { id: 'v1' })).toBe(false)
     expect(reloaded.isDismissedVideo(reloaded.getDismissed(), { id: 'v2', channel: { id: 'UC1' } })).toBe(false)
   })
+
+  it('refreshes across tabs and exposes preference read, restore, and subscribe helpers', async () => {
+    const winTarget = new EventTarget()
+    const store = new Map<string, string>()
+    vi.resetModules()
+    const localStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => { store.set(key, value) },
+      removeItem: (key: string) => { store.delete(key) },
+    }
+    vi.stubGlobal('localStorage', localStorage)
+    vi.stubGlobal('window', winTarget)
+
+    const mod = await import('../../../src/components/dismissed-videos')
+    const seen: { videos: string[], channels: string[] }[] = []
+    const off = mod.subscribeDismissed(next => seen.push({ videos: [...next.videos], channels: [...next.channels] }))
+
+    store.set('yt-client:dismissed', JSON.stringify({ videos: ['other-tab-v'], channels: ['UCtab'] }))
+    expect(mod.readDismissedPreferences()).toEqual({ videos: ['other-tab-v'], channels: ['UCtab'] })
+    const event = Object.assign(new Event('storage'), { key: 'yt-client:dismissed', storageArea: localStorage })
+    winTarget.dispatchEvent(event)
+    expect(seen.at(-1)).toEqual({ videos: ['other-tab-v'], channels: ['UCtab'] })
+
+    mod.restoreDismissedPreferences({ videos: ['restored-v', 'restored-v'], channels: ['UCrestored'] })
+    expect(mod.readDismissedPreferences()).toEqual({ videos: ['restored-v'], channels: ['UCrestored'] })
+    expect(JSON.parse(store.get('yt-client:dismissed')!)).toEqual({ videos: ['restored-v'], channels: ['UCrestored'] })
+    off()
+  })
 })

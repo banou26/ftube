@@ -824,4 +824,27 @@ describe('over-screen mention reading', () => {
       { broadcaster, mentionNames: ['Display Name'] },
     )).toEqual({ accepted: true })
   })
+
+  it('refreshes over-screen settings across tabs when localStorage changes', async () => {
+    const winTarget = new EventTarget()
+    const store = new Map<string, string>()
+    vi.resetModules()
+    const localStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => { store.set(key, value) },
+      removeItem: (key: string) => { store.delete(key) },
+      clear: () => { store.clear() },
+    }
+    vi.stubGlobal('localStorage', localStorage)
+    vi.stubGlobal('window', winTarget)
+
+    const mod = await import('../../../src/components/over-screen-messages')
+    let latestEnabled = mod.getOverScreenSettings().enabled
+    const off = mod.subscribeOverScreenSettings(next => { latestEnabled = next.enabled })
+    store.set('yt-client:over-screen-messages', JSON.stringify({ enabled: true, fontSizePx: 40 }))
+    expect(mod.getOverScreenSettings()).toMatchObject({ enabled: true, fontSizePx: 40 })
+    winTarget.dispatchEvent(Object.assign(new Event('storage'), { key: 'yt-client:over-screen-messages', storageArea: localStorage }))
+    expect(latestEnabled).toBe(true)
+    off()
+  })
 })

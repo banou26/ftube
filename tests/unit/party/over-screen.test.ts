@@ -210,4 +210,21 @@ describe('party over-screen messages & chat settings helpers', () => {
     expect(partySenderLabel({ from: 'abcdef1234', self: false })).toBe(defaultName('abcdef1234'))
     expect(defaultName('abcdef1234')).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+$/)
   })
+
+  it('refreshes party chat settings across tabs when localStorage changes', async () => {
+    const winTarget = new EventTarget()
+    const store = memoryStorage()
+    vi.resetModules()
+    vi.stubGlobal('localStorage', store)
+    vi.stubGlobal('window', winTarget)
+
+    const mod = await import('../../../src/party/over-screen')
+    let latestDensity = mod.partyChatSettings.get().panelDensity
+    const off = mod.partyChatSettings.subscribe(next => { latestDensity = next.panelDensity })
+    store.setItem(mod.PARTY_CHAT_SETTINGS_KEY, JSON.stringify({ panelDensity: 'compact', panelFontSizePx: 17 }))
+    expect(mod.partyChatSettings.get()).toMatchObject({ panelDensity: 'compact', panelFontSizePx: 17 })
+    winTarget.dispatchEvent(Object.assign(new Event('storage'), { key: mod.PARTY_CHAT_SETTINGS_KEY, storageArea: store }))
+    expect(latestDensity).toBe('compact')
+    off()
+  })
 })

@@ -4,8 +4,8 @@ import type { InboxFilters } from './filters'
 import { createContext } from 'preact'
 import { useContext, useEffect, useState } from 'preact/hooks'
 
-import { useSession } from '../session'
-import { inboxStorageKey, readInboxFilters, toggleInboxType, writeInboxFilters } from './filters'
+import { atHandle, useSession } from '../session'
+import { inboxStorageKey, readInboxFilters, subscribeInboxFilters, toggleInboxType, writeInboxFilters } from './filters'
 
 type Snapshot = { viewer: string, key?: string, filters: InboxFilters }
 type Preferences = {
@@ -20,12 +20,19 @@ export const useInboxPreferences = () => useContext(Context)
 export const InboxPreferences = ({ children }: { children: ComponentChildren }) => {
   const session = useSession()
   const selected = session.accounts.find(account => account.selected)
-  const identity = selected?.brandPageId || selected?.handle || session.handle
-  const viewer = session.ready && session.signedIn ? JSON.stringify([identity, selected?.authUser]) : undefined
+  const rawHandle = selected?.handle || session.handle
+  const rawIdentity = selected?.brandPageId || rawHandle
+  const canonicalIdentity = selected?.brandPageId
+    ? `brand:${selected.brandPageId}`
+    : rawHandle
+      ? `handle:${atHandle(rawHandle).toLowerCase()}`
+      : undefined
+  const legacyViewer = rawIdentity ? JSON.stringify([rawIdentity, selected?.authUser]) : undefined
+  const viewer = session.ready && session.signedIn ? (canonicalIdentity ?? legacyViewer ?? '') : undefined
   const [snapshot, setSnapshot] = useState<Snapshot>()
 
   useEffect(() => {
-    if (!viewer) {
+    if (viewer === undefined) {
       setSnapshot(undefined)
       return
     }
@@ -34,18 +41,36 @@ export const InboxPreferences = ({ children }: { children: ComponentChildren }) 
     const load = () => {
       if (current) setSnapshot({ viewer, key, filters: readInboxFilters(key) })
     }
-    // A sign-in slot alone is not a stable identity across sign-outs.
-    if (identity) void inboxStorageKey(viewer).then(value => { key = value }).catch(() => {}).then(load)
-    else load()
+    // A sign-in slot alone is not a stable identity across sign-outs or devices.
+    if (canonicalIdentity) {
+      void (async () => {
+        const canonicalKey = await inboxStorageKey(canonicalIdentity)
+        if (readInboxFilters(canonicalKey).size === 0 && legacyViewer && legacyViewer !== canonicalIdentity) {
+          const legacyKey = await inboxStorageKey(legacyViewer)
+          if (legacyKey !== canonicalKey) {
+            const legacy = readInboxFilters(legacyKey)
+            if (legacy.size > 0) {
+              writeInboxFilters(legacy, canonicalKey)
+              writeInboxFilters(new Map(), legacyKey, false)
+            }
+          }
+        }
+        key = canonicalKey
+      })().catch(() => {}).then(load)
+    } else {
+      load()
+    }
     const onStorage = (event: StorageEvent) => {
       if (key && (event.key === key || event.key === null)) load()
     }
+    const offInbox = subscribeInboxFilters(load)
     window.addEventListener('storage', onStorage)
     return () => {
       current = false
+      offInbox()
       window.removeEventListener('storage', onStorage)
     }
-  }, [viewer, identity])
+  }, [viewer, canonicalIdentity, legacyViewer])
 
   const preferences: Preferences | undefined = snapshot && snapshot.viewer === viewer
     ? {

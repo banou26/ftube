@@ -9,6 +9,12 @@ export type DismissedState = {
   channels: ReadonlySet<string>
 }
 
+/** Serializable snapshot of dismissed videos and channels synced across devices. */
+export type DismissedPreferences = {
+  videos: string[]
+  channels: string[]
+}
+
 const EMPTY: DismissedState = { videos: new Set(), channels: new Set() }
 
 const sanitizeList = (value: unknown): string[] => {
@@ -24,11 +30,19 @@ const sanitizeList = (value: unknown): string[] => {
   return out.slice(-MAX_ENTRIES)
 }
 
-const loadState = (): DismissedState => {
+const readRaw = (area?: Storage | null): string | null | undefined => {
   try {
-    if (typeof localStorage === 'undefined') return EMPTY
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return EMPTY
+    if (typeof localStorage === 'undefined') return undefined
+    if (area && area !== localStorage) return undefined
+    return localStorage.getItem(STORAGE_KEY)
+  } catch {
+    return undefined
+  }
+}
+
+const parseRaw = (raw: string | null): DismissedState => {
+  if (!raw) return EMPTY
+  try {
     const parsed = JSON.parse(raw) as { videos?: unknown, channels?: unknown } | null
     if (!parsed || typeof parsed !== 'object') return EMPTY
     return {
@@ -40,64 +54,130 @@ const loadState = (): DismissedState => {
   }
 }
 
-const saveState = (next: DismissedState) => {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        videos: [...next.videos],
-        channels: [...next.channels],
-      }))
-    }
-  } catch {
-    // storage unavailable (private mode or quota)
-  }
+const serialize = (next: DismissedState): string => JSON.stringify({
+  videos: [...next.videos],
+  channels: [...next.channels],
+})
+
+const initialRaw = readRaw()
+let cachedRaw: string | null | undefined = initialRaw
+let persisted = true
+let state: DismissedState = parseRaw(initialRaw ?? null)
+let lastEmitted = serialize(state)
+const listeners = new Set<(value: DismissedState) => void>()
+
+const latest = (): DismissedState => {
+  if (!persisted) return state
+  const raw = readRaw()
+  if (raw === undefined || raw === cachedRaw) return state
+  cachedRaw = raw
+  state = parseRaw(raw)
+  return state
 }
 
-let state: DismissedState = loadState()
-const listeners = new Set<(value: DismissedState) => void>()
+const emit = (next: DismissedState) => {
+  lastEmitted = serialize(next)
+  for (const listener of listeners) listener(next)
+}
 
 const publish = (next: DismissedState) => {
   state = next
-  saveState(next)
-  for (const listener of listeners) listener(state)
+  const serialized = serialize(next)
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(STORAGE_KEY, serialized)
+      cachedRaw = serialized
+      persisted = true
+    } else {
+      cachedRaw = undefined
+      persisted = false
+    }
+  } catch {
+    // storage unavailable (private mode or quota)
+    cachedRaw = undefined
+    persisted = false
+  }
+  emit(state)
 }
 
+if (typeof window !== 'undefined') window.addEventListener?.('storage', (event: StorageEvent) => {
+  if (event.key !== STORAGE_KEY && event.key !== null) return
+  const raw = readRaw(event.storageArea)
+  if (raw === undefined) return
+  cachedRaw = raw
+  persisted = true
+  const next = parseRaw(raw)
+  state = next
+  if (serialize(next) !== lastEmitted) emit(next)
+})
+
 /** Returns the current dismissed videos and channels snapshot. */
-export const getDismissed = () => state
+export const getDismissed = () => latest()
+
+/** Reads the latest dismissed videos and channels as serializable arrays for cloud sync. */
+export const readDismissedPreferences = (): DismissedPreferences => {
+  const current = latest()
+  return {
+    videos: [...current.videos],
+    channels: [...current.channels],
+  }
+}
+
+/** Replaces dismissed videos and channels from a synced or restored snapshot. */
+export const restoreDismissedPreferences = (value: unknown) => {
+  const raw = value && typeof value === 'object' ? value as { videos?: unknown, channels?: unknown } : {}
+  publish({
+    videos: new Set(sanitizeList(raw.videos)),
+    channels: new Set(sanitizeList(raw.channels)),
+  })
+}
+
+/** Subscribes to dismissed video and channel updates within this tab. */
+export const subscribeDismissed = (listener: (value: DismissedState) => void) => {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
 
 /** Marks a video ID as dismissed ("Not interested") and persists it locally. */
 export const dismissVideo = (videoId: string) => {
-  if (!videoId || state.videos.has(videoId)) return
-  const nextVideos = [...state.videos, videoId].slice(-MAX_ENTRIES)
-  publish({ ...state, videos: new Set(nextVideos) })
+  const current = latest()
+  if (!videoId || current.videos.has(videoId)) return
+  const nextVideos = [...current.videos, videoId].slice(-MAX_ENTRIES)
+  publish({ ...current, videos: new Set(nextVideos) })
 }
 
 /** Restores a previously dismissed video ID. */
 export const undismissVideo = (videoId: string) => {
-  if (!state.videos.has(videoId)) return
-  const next = new Set(state.videos)
+  const current = latest()
+  if (!current.videos.has(videoId)) return
+  const next = new Set(current.videos)
   next.delete(videoId)
-  publish({ ...state, videos: next })
+  publish({ ...current, videos: next })
 }
 
 /** Marks a channel ID as dismissed ("Don't recommend channel") and persists it locally. */
 export const dismissChannel = (channelId: string) => {
-  if (!channelId || state.channels.has(channelId)) return
-  const nextChannels = [...state.channels, channelId].slice(-MAX_ENTRIES)
-  publish({ ...state, channels: new Set(nextChannels) })
+  const current = latest()
+  if (!channelId || current.channels.has(channelId)) return
+  const nextChannels = [...current.channels, channelId].slice(-MAX_ENTRIES)
+  publish({ ...current, channels: new Set(nextChannels) })
 }
 
 /** Restores a previously dismissed channel ID. */
 export const undismissChannel = (channelId: string) => {
-  if (!state.channels.has(channelId)) return
-  const next = new Set(state.channels)
+  const current = latest()
+  if (!current.channels.has(channelId)) return
+  const next = new Set(current.channels)
   next.delete(channelId)
-  publish({ ...state, channels: next })
+  publish({ ...current, channels: next })
 }
 
 /** Clears all locally dismissed videos and channels. */
 export const clearDismissed = () => {
-  if (state.videos.size === 0 && state.channels.size === 0) return
+  const current = latest()
+  if (current.videos.size === 0 && current.channels.size === 0) return
   publish({ videos: new Set(), channels: new Set() })
 }
 
@@ -117,11 +197,11 @@ export const isDismissedVideo = (
 
 /** Subscribes a component to local recommendation dismissals. */
 export const useDismissed = () => {
-  const [value, setValue] = useState(state)
+  const [value, setValue] = useState(latest)
   useEffect(() => {
     const listener = (next: DismissedState) => setValue(next)
     listeners.add(listener)
-    listener(state)
+    listener(latest())
     return () => {
       listeners.delete(listener)
     }

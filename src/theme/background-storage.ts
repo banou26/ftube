@@ -29,6 +29,12 @@ export type CachedBackgroundImage = {
 const cache = new Map<string, CachedBackgroundImage>()
 const inflight = new Map<string, symbol>()
 const listeners = new Set<() => void>()
+let protectedImageId: string | undefined
+
+/** Protects the pre-login device background image from pruning or deletion while an FKN account image is active. */
+export const setProtectedBackgroundImageId = (id: string | undefined) => {
+  protectedImageId = id
+}
 
 const emit = () => {
   for (const listener of listeners) listener()
@@ -82,7 +88,7 @@ const idbPutAndPrune = async (record: StoredBackgroundRecord, pruneOthers: boole
         const keysReq = store.getAllKeys()
         keysReq.onsuccess = () => {
           for (const key of keysReq.result) {
-            if (key !== record.id) store.delete(key)
+            if (key !== record.id && key !== protectedImageId) store.delete(key)
           }
           store.put(record)
         }
@@ -287,7 +293,60 @@ export const restoreBackgroundImageBlob = async (
   return true
 }
 
-/** Removes a stored background image from local memory and IndexedDB. */
+/** Reads stored background image bytes and metadata from local IndexedDB for cloud upload. */
+export const readBackgroundImageBytes = async (
+  id: string,
+): Promise<{ bytes: Uint8Array, name: string, mimeType: string } | undefined> => {
+  try {
+    const record = await idbGet(id)
+    if (!record) return undefined
+    let bytes: Uint8Array | undefined
+    const storedBytes: unknown = record.bytes
+    if (storedBytes instanceof ArrayBuffer) {
+      bytes = new Uint8Array(storedBytes.slice(0))
+    } else if (ArrayBuffer.isView(storedBytes)) {
+      bytes = new Uint8Array(storedBytes.buffer.slice(storedBytes.byteOffset, storedBytes.byteOffset + storedBytes.byteLength))
+    } else if (record.blob instanceof Blob) {
+      bytes = new Uint8Array(await record.blob.arrayBuffer())
+    }
+    if (!bytes || bytes.byteLength === 0 || bytes.byteLength > MAX_BACKGROUND_IMAGE_BYTES) return undefined
+    const mimeType = detectAllowedImageMime(bytes) ?? record.mimeType
+    return { bytes, name: record.name || 'Background image', mimeType }
+  } catch {
+    return undefined
+  }
+}
+
+/** Validates and stores a background image downloaded from FKN cloud without pruning the device's pre-login image. */
+export const saveSyncedBackgroundImage = async (
+  id: string,
+  bytes: Uint8Array,
+  name: string,
+): Promise<boolean> => {
+  if (!id || bytes.byteLength === 0 || bytes.byteLength > MAX_BACKGROUND_IMAGE_BYTES) return false
+  const detectedMime = detectAllowedImageMime(bytes)
+  if (!detectedMime) return false
+  const owned = new Uint8Array(bytes)
+  const blob = new Blob([owned], { type: detectedMime })
+  const checked = await validateAndDecodeBackgroundImage(blob)
+  if (!checked.ok) return false
+  const cleanName = name.trim() || 'Background image'
+  try {
+    await idbPutAndPrune({
+      id,
+      bytes: owned.buffer,
+      name: cleanName,
+      mimeType: checked.mimeType,
+      savedAt: Date.now(),
+    }, false)
+  } catch {
+    return false
+  }
+  setCacheReady(id, blob, cleanName, false)
+  return true
+}
+
+/** Removes a stored background image from local memory and IndexedDB unless protected for sign-out restore. */
 export const deleteBackgroundImage = async (id: string | undefined): Promise<void> => {
   if (!id) return
   const existing = cache.get(id)
@@ -295,6 +354,7 @@ export const deleteBackgroundImage = async (id: string | undefined): Promise<voi
   cache.delete(id)
   inflight.delete(id)
   emit()
+  if (id === protectedImageId) return
   await idbDelete(id).catch(() => {})
 }
 

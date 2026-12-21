@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import {
-  bellState, includesNotification, inboxStorageKey, readInboxFilters, toggleInboxType, writeInboxFilters,
+  bellState, INBOX_KEY_PREFIX, includesNotification, inboxStorageKey,
+  readAllInboxFilterPreferences, readInboxFilters, restoreInboxFilterPreferences,
+  subscribeInboxFilters, toggleInboxType, writeInboxFilters,
 } from '../../../src/notifications/filters'
 
 describe('per-channel FTube inbox filters', () => {
@@ -49,5 +51,41 @@ describe('per-channel FTube inbox filters', () => {
     expect(readInboxFilters(first).size).toBe(0)
     writeInboxFilters(new Map(), first)
     expect(data.has(first)).toBe(false)
+  })
+
+  it('reads, restores, notifies subscribers, and rejects non-hash keys cleanly', async () => {
+    const data = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (name: string) => data.get(name) ?? null,
+      setItem: (name: string, value: string) => { data.set(name, value) },
+      removeItem: (name: string) => { data.delete(name) },
+      key: (index: number) => [...data.keys()][index] ?? null,
+      get length() { return data.size },
+    })
+    const keyA = await inboxStorageKey('brand:UCa')
+    const keyB = await inboxStorageKey('handle:@viewer')
+    const hashA = keyA.slice(INBOX_KEY_PREFIX.length)
+    const hashB = keyB.slice(INBOX_KEY_PREFIX.length)
+    let events = 0
+    const off = subscribeInboxFilters(() => { events++ })
+
+    writeInboxFilters(toggleInboxType(new Map(), 'UC1', 'POST'), keyA)
+    writeInboxFilters(toggleInboxType(toggleInboxType(new Map(), 'UC2', 'VIDEO'), 'UC2', 'POST'), keyA)
+    expect(events).toBeGreaterThanOrEqual(2)
+    data.set(`${INBOX_KEY_PREFIX}not-a-hash`, '{"UC3":["VIDEO"]}')
+    expect(readAllInboxFilterPreferences()).toEqual({
+      [hashA]: { UC2: ['VIDEO', 'POST'] },
+    })
+
+    restoreInboxFilterPreferences({
+      [hashB]: { UC9: ['POST', 'VIDEO'] },
+      'invalid-hash': { UC8: ['VIDEO'] },
+    })
+    expect(data.has(keyA)).toBe(false)
+    expect(JSON.parse(data.get(keyB)!)).toEqual({ UC9: ['VIDEO', 'POST'] })
+    expect(readAllInboxFilterPreferences()).toEqual({
+      [hashB]: { UC9: ['VIDEO', 'POST'] },
+    })
+    off()
   })
 })

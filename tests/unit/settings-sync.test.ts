@@ -1,8 +1,9 @@
+import { E2E_STALE_EPOCH_MESSAGE } from '@fkn/lib/messages'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { createPlayerProfile, switchPlayerProfile } from '../../src/player/control-profiles'
 import { preferences } from '../../src/preferences'
-import { createSettingsSync, SETTINGS_PATH } from '../../src/settings-sync'
+import { BACKGROUND_DIR, backgroundImagePath, createSettingsSync, SETTINGS_PATH, type BackgroundImageSyncStore } from '../../src/settings-sync'
 import { resetFeedViewSettings, updateFeedViewSettings } from '../../src/feeds/settings'
 
 const memory = (): Storage => {
@@ -25,6 +26,7 @@ const cloud = () => {
     unlocked: true,
     text: '',
     revision: 0,
+    files: new Map<string, Uint8Array>(),
   }
   const fs = {
     availability: async () => state.availability,
@@ -37,22 +39,63 @@ const cloud = () => {
       return { data: new TextEncoder().encode(state.text), updatedAt: String(state.revision), sealedAt: null }
     }),
     promises: {
-      writeFile: vi.fn(async (path: string, text: unknown, options?: { ifUpdatedAt?: string | null } | string | null) => {
-        expect(path).toBe(SETTINGS_PATH)
-        if (!options || typeof options === 'string' || options.ifUpdatedAt !== (state.text ? String(state.revision) : null)) throw conflict
-        state.text = String(text)
+      readFile: vi.fn(async (path: string) => {
+        const bytes = state.files.get(path)
+        if (!bytes) throw absent
+        return bytes
+      }),
+      writeFile: vi.fn(async (path: string, data: string | Uint8Array, options?: { ifUpdatedAt?: string | null } | string | null) => {
+        if (path !== SETTINGS_PATH) {
+          state.files.set(path, typeof data === 'string' ? new TextEncoder().encode(data) : new Uint8Array(data))
+          return
+        }
+        if (options !== undefined && (!options || typeof options === 'string' || options.ifUpdatedAt !== (state.text ? String(state.revision) : null))) {
+          throw conflict
+        }
+        state.text = typeof data === 'string' ? data : new TextDecoder().decode(data)
         state.revision++
+      }),
+      unlink: vi.fn(async (path: string) => {
+        state.files.delete(path)
       }),
     },
   }
   return { fs, state }
 }
 
-const client = (server: ReturnType<typeof cloud>, storage = memory(), initial = structuredClone(preferences())) => {
+const memoryImages = () => {
+  const entries = new Map<string, { bytes: Uint8Array, name: string, mimeType: string }>()
+  let protectedId: string | undefined
+  const store: BackgroundImageSyncStore = {
+    read: vi.fn(async (id: string) => {
+      const entry = entries.get(id)
+      return entry ? { bytes: new Uint8Array(entry.bytes), name: entry.name, mimeType: entry.mimeType } : undefined
+    }),
+    save: vi.fn(async (id: string, bytes: Uint8Array, name: string) => {
+      entries.set(id, { bytes: new Uint8Array(bytes), name, mimeType: 'image/png' })
+      return true
+    }),
+    remove: vi.fn(async (id: string) => {
+      if (id !== protectedId) entries.delete(id)
+    }),
+    protect: vi.fn((id: string | undefined) => {
+      protectedId = id
+    }),
+  }
+  return { store, entries, getProtected: () => protectedId }
+}
+
+const client = (
+  server: ReturnType<typeof cloud>,
+  storage = memory(),
+  initial = structuredClone(preferences()),
+  backgroundImages?: BackgroundImageSyncStore,
+) => {
   const local = { values: initial }
   const sync = createSettingsSync({
     fs: server.fs, storage, read: () => local.values, apply: next => { local.values = next },
     lock: work => work(),
+    backgroundImages,
   })
   return { ...sync, local, storage }
 }
@@ -401,5 +444,183 @@ describe('FKN settings', () => {
 
     await tab.flush()
     expect(JSON.parse(server.state.text).values.feed.hide.homeMissed).toBe(false)
+  })
+
+  it('syncs custom background image bytes, cleans up replaced cloud images, retries failed uploads, and restores device image on sign-out', async () => {
+    const server = cloud()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const pngA = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])
+    const pngB = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 5, 6, 7, 8])
+    const pngDevice = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9, 9, 9, 9])
+
+    expect(backgroundImagePath('bg-one')).toBe(`${BACKGROUND_DIR}/bg-one`)
+    expect(() => backgroundImagePath('../escape')).toThrow()
+
+    const imagesOne = memoryImages()
+    imagesOne.entries.set('bg-one', { bytes: pngA, name: 'aurora.png', mimeType: 'image/png' })
+    const one = client(server, memory(), structuredClone(preferences()), imagesOne.store)
+    one.local.values.settings.pageBackground.kind = 'image'
+    one.local.values.settings.pageBackground.imageId = 'bg-one'
+    one.local.values.settings.pageBackground.imageName = 'aurora.png'
+    await one.check()
+
+    expect(server.state.files.get(backgroundImagePath('bg-one'))).toEqual(pngA)
+    expect(imagesOne.getProtected()).toBe('bg-one')
+
+    const imagesTwo = memoryImages()
+    imagesTwo.entries.set('bg-device', { bytes: pngDevice, name: 'local.png', mimeType: 'image/png' })
+    const initialTwo = structuredClone(preferences())
+    initialTwo.settings.pageBackground.kind = 'image'
+    initialTwo.settings.pageBackground.imageId = 'bg-device'
+    initialTwo.settings.pageBackground.imageName = 'local.png'
+    const two = client(server, memory(), initialTwo, imagesTwo.store)
+    await two.check()
+
+    expect(two.local.values.settings.pageBackground).toMatchObject({
+      kind: 'image', imageId: 'bg-one', imageName: 'aurora.png',
+    })
+    expect(imagesTwo.entries.get('bg-one')?.bytes).toEqual(pngA)
+    expect(imagesTwo.getProtected()).toBe('bg-device')
+
+    // Upload failure for a new image keeps the rest of settings syncing and retries later.
+    imagesOne.entries.set('bg-two', { bytes: pngB, name: 'sunset.png', mimeType: 'image/png' })
+    one.local.values.settings.pageBackground.imageId = 'bg-two'
+    one.local.values.settings.pageBackground.imageName = 'sunset.png'
+    one.local.values.settings.volume = 0.25
+    const statuses: string[] = []
+    const retryOne = createSettingsSync({
+      fs: server.fs, storage: one.storage, read: () => one.local.values,
+      apply: next => { one.local.values = next }, lock: work => work(),
+      backgroundImages: imagesOne.store, onStatus: s => statuses.push(s),
+    })
+    const realWrite = server.fs.promises.writeFile.getMockImplementation()!
+    server.fs.promises.writeFile.mockImplementationOnce(async (path, data, options) => {
+      if (path === backgroundImagePath('bg-two')) throw new Error('upload failed')
+      return realWrite(path, data, options)
+    })
+    await retryOne.check()
+    expect(statuses.at(-1)).toBe('error')
+    expect(warn).toHaveBeenCalled()
+    expect(JSON.parse(server.state.text).values.settings.volume).toBe(0.25)
+    expect(JSON.parse(server.state.text).values.settings.pageBackground.imageId).toBe('bg-one')
+
+    await retryOne.check()
+    expect(statuses.at(-1)).toBe('synced')
+    expect(server.state.files.get(backgroundImagePath('bg-two'))).toEqual(pngB)
+    expect(server.state.files.has(backgroundImagePath('bg-one'))).toBe(false)
+
+    // Older build stripping imageId while keeping kind: 'image' preserves modern image metadata.
+    const stripped = JSON.parse(server.state.text) as { file: string, values: Record<string, unknown> }
+    const bg = (stripped.values.settings as { pageBackground: Record<string, unknown> }).pageBackground
+    delete bg.imageId
+    delete bg.imageName
+    server.state.text = JSON.stringify(stripped)
+    server.state.revision++
+    await retryOne.check()
+    expect(one.local.values.settings.pageBackground).toMatchObject({
+      kind: 'image', imageId: 'bg-two', imageName: 'sunset.png',
+    })
+
+    // Sign-out restores Device B's pre-login image metadata and removes the account image from cache.
+    server.state.availability = 'disconnected'
+    await two.check()
+    expect(two.local.values.settings.pageBackground).toMatchObject({
+      kind: 'image', imageId: 'bg-device', imageName: 'local.png',
+    })
+    expect(imagesTwo.entries.has('bg-device')).toBe(true)
+    expect(imagesTwo.entries.has('bg-one')).toBe(false)
+    expect(imagesTwo.getProtected()).toBeUndefined()
+  })
+
+  it('merges dismissed videos and channels concurrently and propagates undismiss and restore all', async () => {
+    const server = cloud()
+    const one = client(server)
+    const two = client(server)
+    await one.check()
+    await two.check()
+
+    one.local.values.dismissed = { videos: ['v1'], channels: ['UC1'] }
+    two.local.values.dismissed = { videos: ['v2'], channels: ['UC2'] }
+    await one.check()
+    await two.check()
+    await one.check()
+
+    expect(one.local.values.dismissed.videos).toEqual(['v1', 'v2'])
+    expect(one.local.values.dismissed.channels).toEqual(['UC1', 'UC2'])
+    expect(two.local.values.dismissed.videos).toEqual(['v1', 'v2'])
+    expect(two.local.values.dismissed.channels).toEqual(['UC1', 'UC2'])
+
+    one.local.values.dismissed = { videos: ['v2'], channels: ['UC1', 'UC2'] }
+    await one.check()
+    await two.check()
+    expect(two.local.values.dismissed).toEqual({ videos: ['v2'], channels: ['UC1', 'UC2'] })
+
+    two.local.values.dismissed = { videos: [], channels: [] }
+    await two.check()
+    await one.check()
+    expect(one.local.values.dismissed).toEqual({ videos: [], channels: [] })
+
+    server.state.availability = 'disconnected'
+    await one.check()
+    expect(one.local.values.dismissed).toEqual({ videos: [], channels: [] })
+  })
+
+  it('merges hashed inboxFilters concurrently without raw handles and prunes empty hashes', async () => {
+    const server = cloud()
+    const hashA = 'a'.repeat(64)
+    const hashB = 'b'.repeat(64)
+    const one = client(server)
+    const two = client(server)
+    await one.check()
+    await two.check()
+
+    one.local.values.inboxFilters = { [hashA]: { UC1: ['VIDEO'] } }
+    two.local.values.inboxFilters = { [hashA]: { UC2: ['POST'] }, [hashB]: { UC3: ['LIVESTREAM'] } }
+    await one.check()
+    await two.check()
+    await one.check()
+
+    expect(one.local.values.inboxFilters).toEqual({
+      [hashA]: { UC1: ['VIDEO'], UC2: ['POST'] },
+      [hashB]: { UC3: ['LIVESTREAM'] },
+    })
+
+    // Removing the last channel under hashB prunes the empty hash across devices.
+    two.local.values.inboxFilters = { [hashA]: { UC1: ['VIDEO'], UC2: ['POST'] } }
+    await two.check()
+    await one.check()
+    expect(one.local.values.inboxFilters).toEqual({
+      [hashA]: { UC1: ['VIDEO'], UC2: ['POST'] },
+    })
+  })
+
+  it('upgrades legacy 7-key cloud files cleanly, keeps unknown future keys, and recovers from stale epoch and corrupt local link', async () => {
+    const server = cloud()
+    const { dismissed: _d, inboxFilters: _i, ...legacySeven } = structuredClone(preferences())
+    server.state.text = JSON.stringify({
+      file: 'legacy-file',
+      values: { ...legacySeven, futureSection: { flag: true } },
+    })
+    server.state.revision = 1
+
+    const localStorage = memory()
+    localStorage.setItem('yt-client:settings-sync', '{not-json')
+    const tab = client(server, localStorage)
+    await tab.check()
+    expect(tab.local.values.dismissed).toEqual({ videos: [], channels: [] })
+    expect(tab.local.values.inboxFilters).toEqual({})
+
+    tab.local.values.dismissed = { videos: ['abc'], channels: [] }
+    await tab.check()
+    const saved = JSON.parse(server.state.text) as { values: Record<string, unknown> }
+    expect(saved.values.futureSection).toEqual({ flag: true })
+    expect(saved.values.dismissed).toEqual({ videos: ['abc'], channels: [] })
+
+    // Key reset (stale epoch) rewrites a fresh cloud file instead of failing permanently.
+    server.fs.readFileSealed.mockRejectedValueOnce(new Error(E2E_STALE_EPOCH_MESSAGE))
+    await tab.check()
+    const refreshed = JSON.parse(server.state.text) as { file: string, values: Record<string, unknown> }
+    expect(refreshed.file).not.toBe('legacy-file')
+    expect(refreshed.values.dismissed).toEqual({ videos: ['abc'], channels: [] })
   })
 })
