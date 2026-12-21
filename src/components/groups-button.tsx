@@ -347,7 +347,7 @@ export const GroupsDialog = (
         onClose={() => setDraft(undefined)}
         onSaved={(group: Group) => showUndoableToast(`Added to ${group.name}`, {
           label: `Create ${group.name}`,
-          undo: () => groupStore.deleteGroup(group.id),
+          undo: () => { groupStore.deleteGroup(group.id) },
           undoneMessage: `Deleted ${group.name}`,
         })}
       />
@@ -601,7 +601,7 @@ export const GroupsButton = (
             onClose={() => setDraft(undefined)}
             onSaved={(group: Group) => showUndoableToast(`Added to ${group.name}`, {
               label: `Create ${group.name}`,
-              undo: () => groupStore.deleteGroup(group.id),
+              undo: () => { groupStore.deleteGroup(group.id) },
               undoneMessage: `Deleted ${group.name}`,
             })}
           />

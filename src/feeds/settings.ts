@@ -2,6 +2,7 @@ import type { HomePreferences } from './home-tags'
 
 import { useEffect, useState } from 'preact/hooks'
 
+import { keepUnknown } from '../merge'
 import { homePreferences } from './home-tags'
 import { normalizeHexColor } from '../theme/palette'
 
@@ -362,7 +363,9 @@ const read = (): FeedViewSettings => parseRaw(readRaw() ?? null)
 let cachedRaw: string | null | undefined
 let persisted = true
 let current = read()
-const listeners = new Set<(settings: FeedViewSettings) => void>()
+// what listeners were last told, as reading the latest value moves `current` without telling them
+let told = current
+const listeners = new Set<(settings: FeedViewSettings, elsewhere: boolean) => void>()
 
 const latest = (): FeedViewSettings => {
   if (!persisted) return current
@@ -373,14 +376,15 @@ const latest = (): FeedViewSettings => {
   return current
 }
 
-const publish = (next: FeedViewSettings): FeedViewSettings => {
+const publish = (next: FeedViewSettings, elsewhere = false): FeedViewSettings => {
   current = next
-  for (const listener of listeners) listener(next)
+  told = next
+  for (const listener of listeners) listener(next, elsewhere)
   return next
 }
 
 const commit = (next: FeedViewSettings): FeedViewSettings => {
-  const serialized = serialize(next)
+  const serialized = keepUnknown(readRaw(), parseRaw, next)
   try {
     localStorage.setItem(STORAGE_KEY, serialized)
     cachedRaw = serialized
@@ -397,16 +401,17 @@ if (typeof window !== 'undefined') window.addEventListener?.('storage', (event: 
   if (event.key !== STORAGE_KEY && event.key !== null) return
   const raw = readRaw(event.storageArea)
   if (raw === undefined) return
-  const prev = serialize(current)
   cachedRaw = raw
   persisted = true
   const next = parseRaw(raw)
-  if (serialize(next) !== prev) publish(next)
+  current = next
+  if (serialize(next) !== serialize(told)) publish(next, true)
 })
 
 export const getFeedViewSettings = (): FeedViewSettings => latest()
 
-export const subscribeFeedViewSettings = (listener: (settings: FeedViewSettings) => void) => {
+/** `elsewhere` tells a change followed from another tab from one made here. */
+export const subscribeFeedViewSettings = (listener: (settings: FeedViewSettings, elsewhere: boolean) => void) => {
   listeners.add(listener)
   return () => {
     listeners.delete(listener)

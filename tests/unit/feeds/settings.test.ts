@@ -285,11 +285,25 @@ describe('feed view settings store', () => {
     dispatch(JSON.stringify({ hide: { homeMissed: true } }), 'yt-client:feed-view', {})
     expect(listener).toHaveBeenCalledTimes(1)
 
+    // A change this tab read before its event came is still told, and as one made elsewhere.
+    raw = JSON.stringify({ hide: { homeMissed: false, live: true } })
+    expect(feedSettings.getFeedViewSettings().hide.live).toBe(true)
+    expect(listener).toHaveBeenCalledTimes(1)
+    dispatch(raw)
+    expect(listener).toHaveBeenCalledTimes(2)
+    expect(listener.mock.calls.map(([, elsewhere]) => elsewhere)).toEqual([true, true])
+
     // Clearing all storage resets to defaults and notifies subscribers.
     dispatch(null, null)
     expect(feedSettings.getFeedViewSettings().hide.homeMissed).toBe(true)
-    expect(listener).toHaveBeenCalledTimes(2)
+    expect(listener).toHaveBeenCalledTimes(3)
     expect(storage.setItem).not.toHaveBeenCalled()
+
+    // A save made here says so, and keeps an option that a newer build added.
+    raw = JSON.stringify({ hide: { live: true, later: true }, addedLater: 1 })
+    feedSettings.updateFeedHide({ live: false })
+    expect(listener.mock.calls.at(-1)![1]).toBe(false)
+    expect(JSON.parse(raw)).toMatchObject({ hide: { live: false, later: true }, addedLater: 1 })
     stop()
   })
 })

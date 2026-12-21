@@ -2,6 +2,7 @@ import type { Group } from '../groups/store'
 import type { FilterableVideo } from './filter'
 
 import { groupChannelsWithDescendants } from '../groups/store'
+import { mergeList } from '../merge'
 import { matchesBlockedChannels, matchesBlockedKeywords } from './filter'
 
 export const HOME_FORMATS = ['Videos', 'Shorts', 'Live', 'Playlists', 'Posts'] as const
@@ -11,6 +12,24 @@ export type HomePreferences = { tags: HomeTag[], excluded: HomeTag[], hiddenTopi
 
 export const tagKey = ({ kind, value }: HomeTag) =>
   kind + ':' + (kind === 'group' ? value : value.toLowerCase())
+
+/** Replays what the editor changed since it `opened` on the preferences as they are `now`, which another tab may have changed. */
+export const homeEdit = (now: HomePreferences, opened: HomePreferences, draft: HomePreferences): HomePreferences => {
+  const added = (field: 'tags' | 'excluded') => {
+    const before = new Set(opened[field].map(tagKey))
+    return draft[field].filter(tag => !before.has(tagKey(tag)))
+  }
+  const merged = {
+    tags: mergeList(now.tags, opened.tags, draft.tags, tagKey),
+    excluded: mergeList(now.excluded, opened.excluded, draft.excluded, tagKey),
+    hiddenTopics: mergeList(now.hiddenTopics, opened.hiddenTopics, draft.hiddenTopics, topic => topic),
+  }
+  // what was picked here leaves the list another tab put it in
+  return (['tags', 'excluded'] as const).reduce((home, field) => {
+    const tags = added(field)
+    return tags.length > 0 ? addTags(home, field, tags) : home
+  }, merged)
+}
 
 /** Decode only deliberate choices. YouTube's changing topic tokens are never persisted. */
 export const homePreferences = (source?: unknown): HomePreferences => {

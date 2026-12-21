@@ -12,6 +12,7 @@ import {
   DEFAULT_OVER_SCREEN_SETTINGS,
 } from '../components/over-screen-messages'
 import { tokenizeCustomEmojis } from '../components/youtube-emojis'
+import { keepUnknown } from '../merge'
 
 export const PARTY_CHAT_SETTINGS_KEY = 'yt-client:party-chat-settings'
 export const PARTY_OVER_SCREEN_KEY = 'yt-client:party-over-screen'
@@ -79,7 +80,8 @@ export type PartyChatSettingsStore = {
   update: (patch: PartyChatSettingsPatch) => PartyChatSettings
   /** Restores overlay customization and panel settings while keeping the current over-screen toggle. */
   reset: () => PartyChatSettings
-  subscribe: (listener: (next: PartyChatSettings) => void) => () => void
+  /** `elsewhere` tells a change followed from another tab from one made here. */
+  subscribe: (listener: (next: PartyChatSettings, elsewhere: boolean) => void) => () => void
   getPreviewActive: () => boolean
   setPreviewActive: (active: boolean) => boolean
   subscribePreviewActive: (listener: (active: boolean) => void) => () => void
@@ -140,12 +142,12 @@ export const createPartyChatSettingsStore = (explicitStorage?: StorageLike): Par
   let current = parseRawPartyChatSettings(initialEntry)
   let lastEmitted = JSON.stringify(current)
   let previewActive = false
-  const listeners = new Set<(next: PartyChatSettings) => void>()
+  const listeners = new Set<(next: PartyChatSettings, elsewhere: boolean) => void>()
   const previewActiveListeners = new Set<(active: boolean) => void>()
 
-  const emit = (next: PartyChatSettings) => {
+  const emit = (next: PartyChatSettings, elsewhere = false) => {
     lastEmitted = JSON.stringify(next)
-    for (const listener of Array.from(listeners)) listener(next)
+    for (const listener of Array.from(listeners)) listener(next, elsewhere)
   }
 
   const latest = (): PartyChatSettings => {
@@ -168,7 +170,7 @@ export const createPartyChatSettingsStore = (explicitStorage?: StorageLike): Par
   const write = (next: PartyChatSettings) => {
     current = next
     const storage = storageOf()
-    const serialized = JSON.stringify(next)
+    const serialized = keepUnknown(readRawPartyChatSettings(storage)?.raw, raw => parseRawPartyChatSettings({ raw, legacyToggle: null }), next)
     try {
       storage?.setItem(PARTY_CHAT_SETTINGS_KEY, serialized)
       const legacyToggle = storage?.getItem(PARTY_OVER_SCREEN_KEY) ?? null
@@ -191,7 +193,7 @@ export const createPartyChatSettingsStore = (explicitStorage?: StorageLike): Par
     persisted = true
     const next = parseRawPartyChatSettings(entry)
     current = next
-    if (JSON.stringify(next) !== lastEmitted) emit(next)
+    if (JSON.stringify(next) !== lastEmitted) emit(next, true)
   })
 
   return {

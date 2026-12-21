@@ -6,7 +6,8 @@ import type { Group } from '../groups/store'
 import { css } from '@emotion/react'
 import { useRef, useState } from 'preact/hooks'
 
-import { addTags, HOME_FORMATS, labelForTag, parseHomeTags, tagKey } from '../feeds/home-tags'
+import { addTags, HOME_FORMATS, homeEdit, labelForTag, parseHomeTags, tagKey } from '../feeds/home-tags'
+import { getFeedViewSettings } from '../feeds/settings'
 import { groupTreeOrder } from '../groups/store'
 import { Check, Close } from './symbols'
 import { chipStyle, pillStyle } from './ui/choice-styles'
@@ -298,7 +299,8 @@ const TagSection = ({ field, draft, onChange, groups, topics, channels, settings
 
 /** Keep edits in the dialog until Save, including changes to suggestions and group membership filters. */
 export const HomeEditor = ({ settings, onSave, onClose, ...rest }: EditorProps) => {
-  const [draft, setDraft] = useState(settings.home)
+  const [opened] = useState(settings.home)
+  const [draft, setDraft] = useState(opened)
   return (
     <Dialog title='Personalized feed' onClose={onClose} wide>
       <div css={style}>
@@ -306,7 +308,7 @@ export const HomeEditor = ({ settings, onSave, onClose, ...rest }: EditorProps) 
           <TagSection key={field} field={field} draft={draft} onChange={setDraft} settings={settings} {...rest} />)}
         <footer>
           <button type='button' onClick={onClose}>Cancel</button>
-          <button type='button' className='save' onClick={() => onSave(draft)}>Save</button>
+          <button type='button' className='save' onClick={() => onSave(homeEdit(getFeedViewSettings().home, opened, draft))}>Save</button>
         </footer>
       </div>
     </Dialog>

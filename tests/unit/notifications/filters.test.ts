@@ -1,9 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import {
-  bellState, INBOX_KEY_PREFIX, includesNotification, inboxStorageKey,
-  readAllInboxFilterPreferences, readInboxFilters, restoreInboxFilterPreferences,
-  subscribeInboxFilters, toggleInboxType, writeInboxFilters,
+  bellState,
+  INBOX_KEY_PREFIX,
+  inboxStorageKey,
+  includesNotification,
+  readAllInboxFilterPreferences,
+  readInboxFilters,
+  restoreInboxFilterPreferences,
+  subscribeInboxFilters,
+  switchInboxType,
+  toggleInboxType,
+  writeInboxFilters,
 } from '../../../src/notifications/filters'
 
 describe('per-channel FTube inbox filters', () => {
@@ -30,6 +38,17 @@ describe('per-channel FTube inbox filters', () => {
     expect(bellState(undefined, 0)).toBe('unknown')
   })
 
+  it('switches a type from how it shows, on what is stored now or, while that cannot be read, on what shows', () => {
+    const [none, post] = [new Map(), toggleInboxType(new Map(), 'creator', 'POST')]
+    expect(switchInboxType(none, none, 'creator', 'POST')).toEqual(post)
+    // another tab turned it off already, and this one, which still shows it on, is asked to
+    expect(switchInboxType(post, none, 'creator', 'POST')).toEqual(post)
+    expect(switchInboxType(none, post, 'creator', 'POST')).toEqual(none)
+    vi.stubGlobal('localStorage', { getItem: () => { throw new Error('SecurityError') } })
+    expect(readInboxFilters('key', post)).toBe(post)
+    expect(readInboxFilters('key').size).toBe(0)
+  })
+
   it('partitions browser storage by viewer, stores only disabled choices and rejects malformed entries', async () => {
     const data = new Map<string, string>()
     vi.stubGlobal('localStorage', {
@@ -49,8 +68,10 @@ describe('per-channel FTube inbox filters', () => {
     expect([...readInboxFilters(first)]).toEqual([['creator', ['POST']]])
     data.set(first, '{')
     expect(readInboxFilters(first).size).toBe(0)
-    writeInboxFilters(new Map(), first)
+    expect(writeInboxFilters(new Map(), first)).toBe(true)
     expect(data.has(first)).toBe(false)
+    vi.stubGlobal('localStorage', { setItem: () => { throw new Error('QuotaExceededError') } })
+    expect(writeInboxFilters(toggleInboxType(new Map(), 'creator', 'VIDEO'), first)).toBe(false)
   })
 
   it('reads, restores, notifies subscribers, and rejects non-hash keys cleanly', async () => {

@@ -60,7 +60,7 @@ describe('parseGuideSubscriptions', () => {
     }
 
     expect(parseGuideSubscriptions(raw)).toEqual([
-      { id: 'UCnormal1', name: 'Normal One', avatar: 'https://yt3.ggpht.com/n1.jpg' },
+      { id: 'UCnormal1', name: 'Normal One', avatar: 'https://yt3.ggpht.com/n1.jpg', hasNewContent: false },
       { id: 'UClive1', name: 'Live Streamer', avatar: 'https://yt3.ggpht.com/l1.jpg', isLive: true },
       { id: 'UCfresh1', name: 'Fresh Creator', avatar: 'https://yt3.ggpht.com/f1.jpg', hasNewContent: true },
     ])
@@ -169,7 +169,7 @@ describe('subscribedChannels guide vs channels feed', () => {
     const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client as never })
     expect(await source.subscribedChannels()).toEqual([
       { id: 'UClive', name: 'Live Guide', avatar: undefined, isLive: true },
-      { id: 'UCplain', name: 'Plain Guide', avatar: undefined },
+      { id: 'UCplain', name: 'Plain Guide', avatar: undefined, hasNewContent: false },
     ])
     expect(await source.subscribedChannels(true)).toEqual([
       {

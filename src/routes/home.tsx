@@ -508,7 +508,7 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
   }
   const decideTopic = (topic: Pick<RailChip, 'id' | 'label'>, accept: boolean) => {
     const tag: HomeTag = { kind: 'keyword', value: topic.label }
-    updateFeedViewSettings({ home: addTags(home, accept ? 'tags' : 'excluded', [tag]) })
+    updateFeedViewSettings({ home: addTags(getFeedViewSettings().home, accept ? 'tags' : 'excluded', [tag]) })
     if (accept) {
       selectTopic(topic.id)
       scrollerRef.current?.scrollTo({ left: 0 })

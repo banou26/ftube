@@ -8,6 +8,7 @@ import {
   GROUPS_SYNC_KEY,
   groupAncestors,
   groupChannelsWithDescendants,
+  groupEdit,
   groupTreeOrder,
   isDescendant,
 } from '../../../src/groups/store'
@@ -240,5 +241,66 @@ describe('group store', () => {
     expect(restored?.updatedAt).toBeGreaterThan(deletedAtBefore)
     expect(store.getGroups().find(group => group.id === child.id)?.parentId).toBe(root.id)
     expect(store.snapshot().deleted[root.id]).toBeUndefined()
+  })
+})
+
+describe('groups in two open tabs', () => {
+  const GAMMA = { id: 'UCcccccccccccccccccccccc', name: 'Gamma' }
+
+  it('keep an edit made in the other tab, even before hearing of it', () => {
+    const { storage } = memoryStorage()
+    const a = createGroupStore(storage)
+    const tech = a.createGroup({ name: 'Tech', channels: [ALPHA] })
+    const b = createGroupStore(storage)
+    a.setChannel(tech.id, BETA, true)
+    a.createGroup({ name: 'Music' })
+    b.setChannel(tech.id, GAMMA, true)
+    b.updateGroup(tech.id, { name: 'Science' })
+    expect(createGroupStore(storage).getGroups().map(({ name, channels }) => [name, channels.map(channel => channel.name)]))
+      .toEqual([['Science', ['Alpha', 'Beta', 'Gamma']], ['Music', []]])
+    expect(b.getGroups()).toHaveLength(2)
+
+    a.deleteGroup(tech.id)
+    b.updateGroup(tech.id, { name: 'Back again' })
+    expect(createGroupStore(storage).getGroups().map(({ name }) => name)).toEqual(['Music'])
+  })
+
+  it('save from a dialog only what was changed in it, and undo only that', () => {
+    const { storage } = memoryStorage()
+    const a = createGroupStore(storage)
+    const opened = a.createGroup({ name: 'Tech', emoji: '💻', channels: [ALPHA] })
+    const b = createGroupStore(storage)
+    b.setChannel(opened.id, BETA, true)
+    b.updateGroup(opened.id, { name: 'Technology' })
+
+    // the dialog still shows Tech with Alpha alone, and the person adds Gamma and removes Alpha
+    const draft = { name: 'Tech', emoji: '💻', channels: [GAMMA] }
+    a.updateGroup(opened.id, groupEdit(opened, draft))
+    const names = () => createGroupStore(storage).getGroups().map(({ name, channels }) => [name, channels.map(channel => channel.name)])
+    expect(names()).toEqual([['Technology', ['Beta', 'Gamma']]])
+
+    a.updateGroup(opened.id, groupEdit(draft, opened))
+    expect(names()).toEqual([['Technology', ['Beta', 'Alpha']]])
+  })
+
+  it('stay when the browser fails a read in the middle of an edit', () => {
+    const { storage } = memoryStorage()
+    const store = createGroupStore(storage)
+    const tech = store.createGroup({ name: 'Tech', channels: [ALPHA] })
+    store.createGroup({ name: 'Music' })
+    const getItem = vi.spyOn(storage, 'getItem').mockImplementation(() => { throw new Error('SecurityError') })
+    store.setChannel(tech.id, BETA, true)
+    getItem.mockRestore()
+    store.createGroup({ name: 'News' })
+    expect(createGroupStore(storage).getGroups().map(({ name, channels }) => [name, channels.length])).toEqual([['Tech', 2], ['Music', 0], ['News', 0]])
+  })
+
+  it('come back from a deletion with what another tab added before it', () => {
+    const { storage } = memoryStorage()
+    const a = createGroupStore(storage)
+    const music = a.createGroup({ name: 'Music', channels: [ALPHA] })
+    createGroupStore(storage).setChannel(music.id, BETA, true)
+    a.restoreGroup(a.deleteGroup(music.id)!)
+    expect(a.getGroups().map(({ name, channels }) => [name, channels.map(channel => channel.name)])).toEqual([['Music', ['Alpha', 'Beta']]])
   })
 })

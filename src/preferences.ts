@@ -75,13 +75,15 @@ export const applyPreferences = (next: Preferences) => {
   if (changed('inboxFilters')) restoreInboxFilterPreferences(next.inboxFilters)
 }
 
-/** Listen to the same stores read by preferences(), including edits outside Settings. */
+/**
+ * Listen to the same stores read by preferences(), including edits outside Settings. The tab that made a change syncs
+ * it, so every other open tab, which only follows it, does not read the account's file as well.
+ */
 export const subscribePreferences = (listener: () => void) => {
+  const own = (_value: unknown, elsewhere: boolean) => { if (!elsewhere) listener() }
   const stops = [
-    // the tab that made a change syncs it, so every other open tab does not read the account's file as well
-    subscribeSettings((_settings, elsewhere) => { if (!elsewhere) listener() }),
-    subscribeFeedViewSettings(listener), subscribeOverScreenSettings(listener),
-    partyChatSettings.subscribe(listener), subscribeGroupIcons(listener), subscribeDismissed(listener),
+    subscribeSettings(own), subscribeFeedViewSettings(own), subscribeOverScreenSettings(own),
+    partyChatSettings.subscribe(own), subscribeGroupIcons((elsewhere) => own(undefined, elsewhere)), subscribeDismissed(own),
     onPreferenceEdit(listener),
   ]
   return () => stops.forEach(stop => stop())

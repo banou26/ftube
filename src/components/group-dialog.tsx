@@ -10,7 +10,7 @@ import { Link } from 'wouter'
 import { gql } from '../generated'
 import { addGroupIcon, removeGroupIcon, useGroupIcons } from '../groups/icons'
 import { groupDialogChannelPrompt } from '../groups/picker'
-import { DEFAULT_EMOJI, groupStore, groupTreeOrder, isDescendant, NAME_LIMIT, useGroups } from '../groups/store'
+import { DEFAULT_EMOJI, groupEdit, groupStore, groupTreeOrder, isDescendant, NAME_LIMIT, useGroups } from '../groups/store'
 import { useSession } from '../session'
 import { signIn } from '../sign-in'
 import { showUndoableToast } from '../undo'
@@ -503,6 +503,8 @@ export const GroupDialog = (
   )
   const [parentId, setParentId] = useState(group?.parentId ?? initialParentId ?? '')
   const [channels, setChannels] = useState(group?.channels ?? initialChannels)
+  // as the dialog showed it, to tell what was changed here from what another tab changes meanwhile
+  const [opened] = useState(group)
   const [hovered, setHovered] = useState<{ channel: GroupChannel, anchor: HTMLElement } | undefined>(undefined)
   const [hasSubscriptions, setHasSubscriptions] = useState(true)
   const emptyPrompt = groupDialogChannelPrompt({ signedIn, ready, selectedCount: channels.length, hasSubscriptions })
@@ -567,12 +569,9 @@ export const GroupDialog = (
     event.preventDefault()
     if (name.trim().length === 0) return
     const fields = { name, emoji, channels, parentId: parentId || undefined }
-    const previous = group
-      ? { name: group.name, emoji: group.emoji, channels: [...group.channels], parentId: group.parentId }
-      : undefined
     let saved: Group | undefined
-    if (group) {
-      groupStore.updateGroup(group.id, fields)
+    if (group && opened) {
+      groupStore.updateGroup(group.id, groupEdit(opened, fields))
       saved = groupStore.getGroups().find(kept => kept.id === group.id)
     } else {
       saved = groupStore.createGroup(fields)
@@ -580,20 +579,20 @@ export const GroupDialog = (
     close()
     if (saved && onSaved) {
       onSaved(saved)
-    } else if (saved && previous && group) {
+    } else if (saved && opened && group) {
       const groupId = group.id
       const savedName = saved.name
       showUndoableToast(`Updated ${savedName}`, {
         label: `Update ${savedName}`,
-        undo: () => groupStore.updateGroup(groupId, previous),
-        undoneMessage: `Restored ${previous.name}`,
+        undo: () => groupStore.updateGroup(groupId, groupEdit(fields, opened)),
+        undoneMessage: `Restored ${opened.name}`,
       })
     } else if (saved) {
       const groupId = saved.id
       const savedName = saved.name
       showUndoableToast(`Created ${savedName}`, {
         label: `Create ${savedName}`,
-        undo: () => groupStore.deleteGroup(groupId),
+        undo: () => { groupStore.deleteGroup(groupId) },
         undoneMessage: `Deleted ${savedName}`,
       })
     }

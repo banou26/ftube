@@ -3,7 +3,7 @@ import type { HomeTag } from '../../../src/feeds/home-tags'
 
 import { describe, expect, it } from 'vite-plus/test'
 
-import { addTags, homeMatcher, homePreferences, labelForTag, parseHomeTags, suggestedHomeRow } from '../../../src/feeds/home-tags'
+import { addTags, homeEdit, homeMatcher, homePreferences, labelForTag, parseHomeTags, suggestedHomeRow } from '../../../src/feeds/home-tags'
 
 const folders: Group[] = [
   { name: 'Studio', id: 'top', emoji: '🎞', updatedAt: 1, channels: [] },
@@ -81,5 +81,31 @@ describe('Home suggestions', () => {
       expect(suggestedHomeRow(videos, current, home, [])?.topic.id).toBe('sky1')
       expect(suggestedHomeRow(videos, current, home, ['sky'])).toBeUndefined()
     }
+  })
+})
+
+describe('the Personalized feed editor beside another tab', () => {
+  it('saves what was changed in it on top of what was changed elsewhere meanwhile', () => {
+    const tag = (value: string) => ({ kind: 'keyword' as const, value })
+    const opened = { tags: [tag('music'), tag('news')], excluded: [], hiddenTopics: ['Gaming'] }
+    const now = { tags: [tag('music'), tag('news'), tag('cats')], excluded: [tag('spoilers')], hiddenTopics: ['Gaming', 'Live'] }
+    const draft = { tags: [tag('Music'), tag('chess')], excluded: [], hiddenTopics: [] }
+    expect(homeEdit(now, opened, draft)).toEqual({
+      tags: [tag('Music'), tag('cats'), tag('chess')], excluded: [tag('spoilers')], hiddenTopics: ['live'],
+    })
+    expect(homeEdit(now, opened, opened)).toEqual(now)
+  })
+
+  it('saves tags in the order it shows them', () => {
+    const [news, chess, jazz] = ['news', 'chess', 'jazz'].map(value => ({ kind: 'keyword' as const, value }))
+    const opened = { tags: [news!, chess!, jazz!], excluded: [], hiddenTopics: [] }
+    expect(homeEdit(opened, opened, { ...opened, tags: [chess!, jazz!, news!] }).tags).toEqual([chess, jazz, news])
+  })
+
+  it('takes a topic picked in it out of the list where another tab put it meanwhile', () => {
+    const jazz = { kind: 'keyword' as const, value: 'Jazz' }
+    const empty = { tags: [], excluded: [], hiddenTopics: [] }
+    expect(homeEdit({ ...empty, excluded: [jazz], hiddenTopics: ['jazz'] }, empty, { ...empty, tags: [jazz] })).toEqual({ ...empty, tags: [jazz] })
+    expect(homeEdit({ ...empty, tags: [jazz] }, empty, { ...empty, excluded: [jazz] })).toEqual({ ...empty, excluded: [jazz] })
   })
 })

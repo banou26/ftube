@@ -1,16 +1,16 @@
 import type { ComponentChildren } from 'preact'
-import type { InboxFilters } from './filters'
+import type { InboxFilters, InboxType } from './filters'
 
 import { createContext } from 'preact'
 import { useContext, useEffect, useState } from 'preact/hooks'
 
 import { atHandle, useSession } from '../session'
-import { inboxStorageKey, readInboxFilters, subscribeInboxFilters, toggleInboxType, writeInboxFilters } from './filters'
+import { inboxStorageKey, readInboxFilters, subscribeInboxFilters, switchInboxType, writeInboxFilters } from './filters'
 
-type Snapshot = { viewer: string, key?: string, filters: InboxFilters }
+type Snapshot = { viewer: string, key?: string, filters: InboxFilters, refused?: boolean }
 type Preferences = {
   filters: InboxFilters
-  toggle: (channel: string, type: Parameters<typeof toggleInboxType>[2]) => void
+  toggle: (channel: string, type: InboxType) => void
 }
 const Context = createContext<Preferences | undefined>(undefined)
 
@@ -76,9 +76,11 @@ export const InboxPreferences = ({ children }: { children: ComponentChildren }) 
     ? {
       filters: snapshot.filters,
       toggle: (channel, type) => {
-        const filters = toggleInboxType(snapshot.filters, channel, type)
-        writeInboxFilters(filters, snapshot.key)
-        setSnapshot({ ...snapshot, filters })
+        // another tab may have set one that this one has not heard of, unless the browser refused to save the last one here
+        const now = snapshot.key && !snapshot.refused ? readInboxFilters(snapshot.key, snapshot.filters) : snapshot.filters
+        const filters = switchInboxType(now, snapshot.filters, channel, type)
+        const refused = !writeInboxFilters(filters, snapshot.key)
+        setSnapshot({ ...snapshot, filters, refused })
       },
     }
     : undefined

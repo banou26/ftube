@@ -705,3 +705,139 @@ describe('download store history and flow', () => {
     expect(reloaded.downloadItemStatusLabel(restored)).toBe('Saved earlier (re-download to save)')
   })
 })
+
+describe('the download list in two open tabs', () => {
+  const entry = (id: string, createdAt: number) => ({
+    id, videoId: id, title: id, mode: 'audio', container: 'm4a', qualityLabel: 'M4A', filename: `${id}.m4a`, status: 'completed', loadedBytes: 1, createdAt,
+  })
+  const openTabs = async (stored: unknown[]) => {
+    let raw = JSON.stringify(stored)
+    let full = false
+    let unreadable = false
+    let held = false
+    const targets: EventTarget[] = []
+    const tell = () => {
+      for (const target of targets) target.dispatchEvent(Object.assign(new Event('storage'), { key: 'yt-client:downloads', storageArea: localStorage }))
+    }
+    vi.stubGlobal('localStorage', {
+      getItem: () => {
+        if (unreadable) throw new Error('SecurityError')
+        return raw
+      },
+      setItem: (_key: string, value: string) => {
+        if (full) throw new Error('QuotaExceededError')
+        raw = value
+        if (!held) tell()
+      },
+    })
+    const open = async () => {
+      const target = new EventTarget()
+      targets.push(target)
+      vi.stubGlobal('window', target)
+      const store = await loadStore()
+      let failures = 0
+      return {
+        ...store,
+        ids: () => store.getDownloads().map(({ id, title }) => title === 'Failed' ? 'failed' : id),
+        /** A download that ends at once, as a failed one does. */
+        fail: () => store.startVideoDownload(
+          { target: { videoId: `v${failures++}`, title: 'Failed' }, mode: 'audio', audioKey: '140:', qualityLabel: 'M4A', container: 'm4a' },
+          { engine: async () => { throw new Error('no engine') }, notify: () => {} },
+        ),
+      }
+    }
+    return {
+      a: await open(), b: await open(),
+      saved: () => (JSON.parse(raw) as { id: string, title: string }[]).map(({ id, title }) => title === 'Failed' ? 'failed' : id),
+      hold: () => { held = true },
+      refuse: (refused: boolean) => { full = refused },
+      block: (blocked: boolean) => { unreadable = blocked },
+    }
+  }
+
+  it('gains what either tab finishes and never brings a removed entry back, heard of or not', async () => {
+    const { a, b, saved, hold } = await openTabs([entry('new', 2), entry('old', 1)])
+    a.removeDownload('old')
+    expect(b.ids()).toEqual(['new'])
+    await b.fail()
+    expect(saved()).toEqual(['failed', 'new'])
+    expect(a.ids()).toEqual(['failed', 'new'])
+
+    hold()
+    a.removeDownload('new')
+    await b.fail()
+    expect(saved()).toEqual(['failed', 'failed'])
+    expect(b.ids()).toEqual(['failed', 'failed'])
+  })
+
+  it('clears what the person sees, and not what another tab finished since', async () => {
+    const { a, b, saved, hold } = await openTabs([entry('old', 1)])
+    hold()
+    await a.fail()
+    b.clearCompletedDownloads()
+    expect(saved()).toEqual(['failed'])
+    expect(b.ids()).toEqual(['failed'])
+  })
+
+  it('keeps an entry the storage refused in its own tab, and stores it with the next one', async () => {
+    const { a, b, saved, refuse } = await openTabs([entry('old', 1)])
+    refuse(true)
+    await a.fail()
+    refuse(false)
+    b.removeDownload('old')
+    expect(a.ids()).toEqual(['failed'])
+    await a.fail()
+    expect(saved()).toEqual(['failed', 'failed'])
+  })
+
+  it('is stored newest first, as it shows, whatever ended last', async () => {
+    const { a, saved } = await openTabs([entry('started later', Date.now() + 60_000)])
+    await a.fail()
+    expect(a.ids()).toEqual(['started later', 'failed'])
+    expect(saved()).toEqual(['started later', 'failed'])
+  })
+
+  it('stays when the browser fails a read, and leaves out what was removed while it refused to be written', async () => {
+    const { a, saved, refuse, block } = await openTabs([entry('new', 2), entry('old', 1)])
+    block(true)
+    await a.fail()
+    block(false)
+    expect(a.ids()).toEqual(['failed', 'new', 'old'])
+    expect(saved()).toEqual(['failed', 'new', 'old'])
+
+    refuse(true)
+    a.removeDownload('old')
+    await a.fail()
+    expect(a.ids()).toEqual(['failed', 'failed', 'new'])
+    refuse(false)
+    await a.fail()
+    expect(saved()).toEqual(['failed', 'failed', 'failed', 'new'])
+  })
+
+  it('clears a full history at once while a download runs', async () => {
+    const { a, saved } = await openTabs(Array.from({ length: 100 }, (_, index) => entry(`old ${index}`, 100 - index)))
+    void a.startVideoDownload(
+      { target: { videoId: 'v', title: 'Running' }, mode: 'audio', audioKey: '140:', qualityLabel: 'M4A', container: 'm4a' },
+      { engine: () => new Promise(() => {}), notify: () => {} },
+    )
+    a.clearCompletedDownloads()
+    expect(saved()).toEqual([])
+    expect(a.getDownloads().map(({ title }) => title)).toEqual(['Running'])
+  })
+
+  it('does not bring back a cancelled download that another tab removed before the engine answered', async () => {
+    const { a, b, saved, hold } = await openTabs([])
+    let answer = () => {}
+    const ended = a.startVideoDownload(
+      { target: { videoId: 'v', title: 'Film' }, mode: 'audio', audioKey: '140:', qualityLabel: 'M4A', container: 'm4a' },
+      { engine: () => new Promise((_resolve, reject) => { answer = () => reject(new Error('late')) }), notify: () => {} },
+    )
+    await a.cancelDownload(a.getDownloads()[0]!.id)
+    expect(saved()).toHaveLength(1)
+    hold()
+    b.removeDownload(b.getDownloads()[0]!.id)
+    answer()
+    expect((await ended).status).toBe('cancelled')
+    expect(saved()).toEqual([])
+  })
+})

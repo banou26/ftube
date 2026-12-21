@@ -64,7 +64,7 @@ let cachedRaw: string | null | undefined = initialRaw
 let persisted = true
 let state: DismissedState = parseRaw(initialRaw ?? null)
 let lastEmitted = serialize(state)
-const listeners = new Set<(value: DismissedState) => void>()
+const listeners = new Set<(value: DismissedState, elsewhere: boolean) => void>()
 
 const latest = (): DismissedState => {
   if (!persisted) return state
@@ -75,9 +75,9 @@ const latest = (): DismissedState => {
   return state
 }
 
-const emit = (next: DismissedState) => {
+const emit = (next: DismissedState, elsewhere = false) => {
   lastEmitted = serialize(next)
-  for (const listener of listeners) listener(next)
+  for (const listener of listeners) listener(next, elsewhere)
 }
 
 const publish = (next: DismissedState) => {
@@ -108,7 +108,7 @@ if (typeof window !== 'undefined') window.addEventListener?.('storage', (event: 
   persisted = true
   const next = parseRaw(raw)
   state = next
-  if (serialize(next) !== lastEmitted) emit(next)
+  if (serialize(next) !== lastEmitted) emit(next, true)
 })
 
 /** Returns the current dismissed videos and channels snapshot. */
@@ -133,7 +133,8 @@ export const restoreDismissedPreferences = (value: unknown) => {
 }
 
 /** Subscribes to dismissed video and channel updates within this tab. */
-export const subscribeDismissed = (listener: (value: DismissedState) => void) => {
+/** `elsewhere` tells a change followed from another tab from one made here. */
+export const subscribeDismissed = (listener: (value: DismissedState, elsewhere: boolean) => void) => {
   listeners.add(listener)
   return () => {
     listeners.delete(listener)

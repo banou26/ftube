@@ -108,10 +108,15 @@ export const useDismissedNotifications = (): Set<string> => {
 
   useEffect(() => {
     const sync = () => setDismissed(new Set(readDismissedNotifications()))
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === DISMISSED_NOTIFICATIONS_KEY || event.key === null) sync()
+    }
     listeners.add(sync)
+    window.addEventListener('storage', onStorage)
     sync()
     return () => {
       listeners.delete(sync)
+      window.removeEventListener('storage', onStorage)
     }
   }, [])
 

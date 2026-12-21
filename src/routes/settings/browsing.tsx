@@ -11,7 +11,13 @@ import { clearDismissed, getDismissed, restoreDismissed, useDismissed } from '..
 import { EmojiPickerCustomization } from '../../components/emoji-picker-customization'
 import { CheckboxRow, SelectRow, SettingsGroup } from '../../components/settings-fields'
 import { Grid, List } from '../../components/symbols'
-import { DEFAULT_FEED_VIEW_SETTINGS, setFeedLayout, SUBSCRIPTION_VIEWS, updateFeedHide, updateFeedViewSettings, useFeedViewSettings } from '../../feeds/settings'
+import type { FeedViewSettings } from '../../feeds/settings'
+
+import { tagKey } from '../../feeds/home-tags'
+import {
+  DEFAULT_FEED_VIEW_SETTINGS, getFeedViewSettings, setFeedLayout, SUBSCRIPTION_VIEWS, updateFeedHide, updateFeedViewSettings, useFeedViewSettings,
+} from '../../feeds/settings'
+import { merge } from '../../merge'
 import { COMMON_CAPTION_LANGUAGES } from '../../frame/captions'
 import Keycaps from '../../navigation/keycaps'
 import { GLOBAL_SHORTCUTS } from '../../navigation/spatial'
@@ -25,11 +31,11 @@ const HiddenTopics = ({ home }: { home: HomePreferences }) => {
   const keywords = home.excluded.filter(tag => tag.kind === 'keyword')
   const count = keywords.length + home.hiddenTopics.length
   if (!count) return null
-  const restore = (next: HomePreferences) => {
+  const restore = (change: (home: HomePreferences) => HomePreferences) => {
     // Restoring removes the focused button and, on the last item, the entire disclosure.
     const target = count > 1 ? heading.current : document.querySelector<HTMLElement>('[data-setting-target="home-topics"]')
     target?.focus({ preventScroll: true })
-    updateFeedViewSettings({ home: next })
+    updateFeedViewSettings({ home: change(getFeedViewSettings().home) })
   }
   return (
     <details className='hidden-topics'>
@@ -38,7 +44,7 @@ const HiddenTopics = ({ home }: { home: HomePreferences }) => {
         <div className='row' key={`excluded:${tag.value}`}>
           <div className='row-label'>{tag.value} <span className='sub-note'>Excluded on Home</span></div>
           <button type='button' className='choice' aria-label={`Restore ${tag.value} on Home`}
-            onClick={() => restore({ ...home, excluded: home.excluded.filter(item => item !== tag) })}>
+            onClick={() => restore(now => ({ ...now, excluded: now.excluded.filter(item => tagKey(item) !== tagKey(tag)) }))}>
             Restore
           </button>
         </div>
@@ -47,7 +53,7 @@ const HiddenTopics = ({ home }: { home: HomePreferences }) => {
         <div className='row' key={`suggestion:${label}`}>
           <div className='row-label'>{label} <span className='sub-note'>Dismissed suggestion</span></div>
           <button type='button' className='choice' aria-label={`Restore ${label} suggestion`}
-            onClick={() => restore({ ...home, hiddenTopics: home.hiddenTopics.filter(item => item !== label) })}>
+            onClick={() => restore(now => ({ ...now, hiddenTopics: now.hiddenTopics.filter(item => item !== label) }))}>
             Restore
           </button>
         </div>
@@ -63,15 +69,14 @@ export const HomeSettings = ({ settings, onUpdate }: PreferenceProps) => {
   const dismissedCount = dismissed.videos.size + dismissed.channels.size
   const [shortcuts, setShortcuts] = useState(false)
   const resetDisplay = () => {
-    const { layouts, cardStyles, subscriptionsView, showDuration, showChannelDescriptions } = feed
-    const defaults = DEFAULT_FEED_VIEW_SETTINGS
-    updateFeedViewSettings({
-      layouts: defaults.layouts, cardStyles: defaults.cardStyles, subscriptionsView: defaults.subscriptionsView,
-      showDuration: defaults.showDuration, showChannelDescriptions: defaults.showChannelDescriptions,
-    })
+    const display = ({ layouts, cardStyles, subscriptionsView, showDuration, showChannelDescriptions }: FeedViewSettings) =>
+      ({ layouts, cardStyles, subscriptionsView, showDuration, showChannelDescriptions })
+    const defaults = display(DEFAULT_FEED_VIEW_SETTINGS)
+    updateFeedViewSettings(defaults)
     showUndoableToast('Feed display reset', {
       label: 'Reset feed display',
-      undo: () => { updateFeedViewSettings({ layouts, cardStyles, subscriptionsView, showDuration, showChannelDescriptions }) },
+      // only what the reset changed, over what another tab may have set since
+      undo: () => { updateFeedViewSettings(merge(display(getFeedViewSettings()), defaults, display(feed)) as typeof defaults) },
     })
   }
   return (
@@ -131,7 +136,11 @@ export const HomeSettings = ({ settings, onUpdate }: PreferenceProps) => {
               const snapshot = getDismissed()
               clearDismissed()
               showUndoableToast('Hidden recommendations reset', {
-                label: 'Reset hidden recommendations', undo: () => restoreDismissed(snapshot),
+                label: 'Reset hidden recommendations',
+                undo: () => {
+                  const { videos, channels } = getDismissed()
+                  restoreDismissed({ videos: new Set([...snapshot.videos, ...videos]), channels: new Set([...snapshot.channels, ...channels]) })
+                },
               })
             }}>Restore all</button>
         </div>

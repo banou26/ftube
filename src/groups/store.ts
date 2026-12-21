@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks'
 
+import { mergeList } from '../merge'
 import { isChannelId } from '../sources/youtube/channel-feed'
 
 /** A channel as a group keeps it: enough to draw it without asking YouTube. */
@@ -180,6 +181,17 @@ export const coerceSync = (value: unknown): GroupsSync => {
 // later than the copy it replaces whatever this clock says, or a slow clock's edit would lose to the one before it
 const stamp = (after = 0) => Math.max(Date.now(), after + 1)
 
+/**
+ * What was changed in a group from `opened` to `draft`, as a change to the group as it is now: another tab may have
+ * edited it while a dialog was open.
+ */
+export const groupEdit = (opened: GroupFields, draft: GroupFields) => (now: Group): Partial<GroupFields> => ({
+  ...(draft.name === opened.name ? {} : { name: draft.name }),
+  ...(draft.emoji === opened.emoji ? {} : { emoji: draft.emoji }),
+  ...(draft.parentId === opened.parentId ? {} : { parentId: draft.parentId }),
+  channels: mergeList(now.channels, opened.channels ?? [], draft.channels ?? [], channel => channel.id),
+})
+
 export type GroupStore = ReturnType<typeof createGroupStore>
 
 /**
@@ -219,6 +231,16 @@ export const createGroupStore = (storage?: Storage, events?: EventTarget) => {
     }
     publish()
   }
+  /** The groups as any tab last saved them, which every edit starts from: this tab may not have heard of the last one. */
+  const latest = () => {
+    const [groups, state] = persists ? [readJson(GROUPS_KEY, '[]'), readJson(GROUPS_SYNC_KEY, '{}')] : []
+    // a storage that cannot be read now is not one without groups
+    if (groups !== undefined && state !== undefined) {
+      current = coerceGroups(groups)
+      sync = coerceSync(state)
+    }
+    return current
+  }
   const edit = (groups: Group[], next = sync) => {
     save(groups, next)
     for (const listener of edits) listener()
@@ -234,7 +256,7 @@ export const createGroupStore = (storage?: Storage, events?: EventTarget) => {
   })
 
   const update = (id: string, change: (group: Group) => Group) =>
-    edit(current.map(group => group.id === id ? coerceGroup({ ...change(group), updatedAt: stamp(group.updatedAt) }) ?? group : group))
+    edit(latest().map(group => group.id === id ? coerceGroup({ ...change(group), updatedAt: stamp(group.updatedAt) }) ?? group : group))
 
   return {
     getGroups: () => current,
@@ -245,21 +267,24 @@ export const createGroupStore = (storage?: Storage, events?: EventTarget) => {
       }
     },
     createGroup: (fields: GroupFields) => {
-      const parent = fields.parentId && current.some(kept => kept.id === fields.parentId) ? fields.parentId : undefined
+      const parent = fields.parentId && latest().some(kept => kept.id === fields.parentId) ? fields.parentId : undefined
       const group = coerceGroup({ id: crypto.randomUUID(), ...fields, parentId: parent, updatedAt: stamp() })
       if (!group) throw new Error('A group needs a name')
-      edit([...current, group])
+      edit([...latest(), group])
       return group
     },
-    updateGroup: (id: string, fields: Partial<GroupFields>) => update(id, (group) => {
+    /** `change` may be made from the group as it is now, as `groupEdit` does. */
+    updateGroup: (id: string, change: Partial<GroupFields> | ((group: Group) => Partial<GroupFields>)) => update(id, (group) => {
+      const fields = typeof change === 'function' ? change(group) : change
       if (!('parentId' in fields)) return { ...group, ...fields }
       const nextParent = fields.parentId && current.some(kept => kept.id === fields.parentId) && !isDescendant(current, fields.parentId, id)
         ? fields.parentId
         : undefined
       return { ...group, ...fields, parentId: nextParent }
     }),
-    deleteGroup: (id: string) => {
-      const gone = current.find(group => group.id === id)
+    /** Deletes a group, and returns it as it was, for `restoreGroup`. */
+    deleteGroup: (id: string): Group | undefined => {
+      const gone = latest().find(group => group.id === id)
       if (!gone) return
       const promoted = current
         .filter(group => group.id !== id)
@@ -267,6 +292,7 @@ export const createGroupStore = (storage?: Storage, events?: EventTarget) => {
           ? coerceGroup({ ...group, parentId: gone.parentId, updatedAt: stamp(group.updatedAt) }) ?? group
           : group)
       edit(promoted, { ...sync, deleted: { ...sync.deleted, [id]: stamp(gone.updatedAt) } })
+      return gone
     },
     setChannel: (groupId: string, channel: GroupChannel, included: boolean) => update(groupId, group => ({
       ...group,
@@ -276,7 +302,7 @@ export const createGroupStore = (storage?: Storage, events?: EventTarget) => {
     })),
     /** Restores a previously deleted group, re-attaches promoted direct subfolders, and clears its tombstone. */
     restoreGroup: (group: Group, childIds: readonly string[] = []) => {
-      if (current.some(kept => kept.id === group.id)) return
+      if (latest().some(kept => kept.id === group.id)) return
       const tombstone = sync.deleted[group.id] ?? 0
       const restoredAt = stamp(Math.max(group.updatedAt, tombstone))
       const validParent = group.parentId && current.some(kept => kept.id === group.parentId) ? group.parentId : undefined

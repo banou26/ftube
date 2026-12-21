@@ -99,3 +99,25 @@ test('the Discord switch pressed before Social answered opens nothing, and Reque
   await page.getByRole('button', { name: 'Request access', exact: true }).click()
   await expect.poll(asks).toEqual([{ method: 'ask', payload: { activity: true }, active: true }])
 })
+
+test('Undo of Restore all keeps a video that another tab hid meanwhile', async ({ context }) => {
+  const hide = (page: Page, id: string) => page.evaluate(async ({ path, id }) => {
+    (await import(path) as typeof import('../../src/components/dismissed-videos')).dismissVideo(id)
+  }, { path: '/src/components/dismissed-videos.ts', id })
+  const hidden = (page: Page) => page.evaluate(async path =>
+    [...(await import(path) as typeof import('../../src/components/dismissed-videos')).getDismissed().videos].sort(), '/src/components/dismissed-videos.ts')
+  const settings = await context.newPage()
+  await prepare(settings)
+  await settings.goto('/settings?section=home')
+  const other = await context.newPage()
+  await prepare(other)
+  await other.goto('/privacy')
+  await hide(settings, 'first')
+
+  await settings.getByRole('button', { name: 'Reset hidden recommendations' }).click()
+  expect(await hidden(settings)).toEqual([])
+  await hide(other, 'second')
+  await expect.poll(() => hidden(settings)).toEqual(['second'])
+  await settings.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect.poll(() => hidden(other)).toEqual(['first', 'second'])
+})

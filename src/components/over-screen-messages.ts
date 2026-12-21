@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 
+import { keepUnknown } from '../merge'
+
 export type OverlayRunInput = {
   text?: string | null
   emojiUrl?: string | null
@@ -247,7 +249,7 @@ let cachedRaw: string | null | undefined = initialRaw
 let persisted = true
 let currentSettings = parseRaw(initialRaw ?? null)
 let lastEmitted = JSON.stringify(currentSettings)
-const listeners = new Set<(next: OverScreenSettings) => void>()
+const listeners = new Set<(next: OverScreenSettings, elsewhere: boolean) => void>()
 
 const latest = (): OverScreenSettings => {
   if (!persisted) return currentSettings
@@ -258,9 +260,9 @@ const latest = (): OverScreenSettings => {
   return currentSettings
 }
 
-const emit = (next: OverScreenSettings) => {
+const emit = (next: OverScreenSettings, elsewhere = false) => {
   lastEmitted = JSON.stringify(next)
-  for (const listener of listeners) listener(next)
+  for (const listener of listeners) listener(next, elsewhere)
 }
 
 if (typeof window !== 'undefined') window.addEventListener?.('storage', (event: StorageEvent) => {
@@ -271,7 +273,7 @@ if (typeof window !== 'undefined') window.addEventListener?.('storage', (event: 
   persisted = true
   const next = parseRaw(raw)
   currentSettings = next
-  if (JSON.stringify(next) !== lastEmitted) emit(next)
+  if (JSON.stringify(next) !== lastEmitted) emit(next, true)
 })
 
 export const getOverScreenSettings = (): OverScreenSettings => latest()
@@ -279,7 +281,7 @@ export const getOverScreenSettings = (): OverScreenSettings => latest()
 export const updateOverScreenSettings = (patch: Partial<OverScreenSettings>): OverScreenSettings => {
   const next = coerceOverScreenSettings({ ...latest(), ...patch })
   currentSettings = next
-  const serialized = JSON.stringify(next)
+  const serialized = keepUnknown(readRaw(), parseRaw, next)
   try {
     localStorage.setItem(STORAGE_KEY, serialized)
     cachedRaw = serialized
@@ -299,7 +301,8 @@ export const resetOverScreenSettings = (): OverScreenSettings =>
     enabled: latest().enabled,
   })
 
-export const subscribeOverScreenSettings = (listener: (next: OverScreenSettings) => void): (() => void) => {
+/** `elsewhere` tells a change followed from another tab from one made here. */
+export const subscribeOverScreenSettings = (listener: (next: OverScreenSettings, elsewhere: boolean) => void): (() => void) => {
   listeners.add(listener)
   return () => {
     listeners.delete(listener)

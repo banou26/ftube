@@ -55,6 +55,12 @@ export const toggleInboxType = (filters: InboxFilters, channelId: string, type: 
   return next
 }
 
+/** Switches a type the other way from how it is `shown`, on the filters as they are `now`, where another tab may have done so. */
+export const switchInboxType = (now: InboxFilters, shown: InboxFilters, channelId: string, type: InboxType): InboxFilters => {
+  const muted = (filters: InboxFilters) => filters.get(channelId)?.includes(type) === true
+  return muted(now) === muted(shown) ? toggleInboxType(now, channelId, type) : now
+}
+
 /** A local filter can narrow delivery. It never upgrades Personalized or None to All. */
 export const bellState = (level: NotificationLevel | null | undefined, muted: number) => {
   if (level === 'NONE' || muted === INBOX_TYPES.length) return 'none'
@@ -74,17 +80,20 @@ const coerceChannelMap = (value: unknown): Map<string, InboxType[]> => {
   return result
 }
 
-export const readInboxFilters = (key?: string): InboxFilters => {
+/** The stored filters, or `unreadable` while the browser does not let them be read. */
+export const readInboxFilters = (key?: string, unreadable: InboxFilters = new Map()): InboxFilters => {
   if (!key) return new Map()
   try {
     return coerceChannelMap(JSON.parse(localStorage.getItem(key) ?? 'null'))
   } catch {
-    return new Map()
+    return unreadable
   }
 }
 
+/** Saves the filters, and answers whether the browser took them. */
 export const writeInboxFilters = (filters: InboxFilters, key?: string, notifySync = true) => {
-  if (!key) return
+  if (!key) return false
+  let saved = true
   try {
     if (filters.size) {
       const normalized = Object.fromEntries(
@@ -99,9 +108,11 @@ export const writeInboxFilters = (filters: InboxFilters, key?: string, notifySyn
     }
   } catch {
     // A restricted browser still keeps the current tab's choices.
+    saved = false
   }
   emit()
   if (notifySync) preferenceEdited()
+  return saved
 }
 
 /** Reads every hashed account inbox filter map in localStorage without exposing raw viewer identities. */

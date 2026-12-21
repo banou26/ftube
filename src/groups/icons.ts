@@ -9,12 +9,12 @@ export const DEFAULT_GROUP_ICONS: readonly string[] = [
   '🔬', '🎨', '📰', '💼', '😂', '🐶', '🌱', '🏋️', '🎧', '🎤', '📷', '🛠️',
 ]
 
-const listeners = new Set<() => void>()
+const listeners = new Set<(elsewhere: boolean) => void>()
 let cachedRaw: string | null | undefined
 let cachedList: readonly string[] = DEFAULT_GROUP_ICONS
 
 const emit = () => {
-  for (const listener of Array.from(listeners)) listener()
+  for (const listener of Array.from(listeners)) listener(false)
 }
 
 const normalize = (value: unknown): readonly string[] => {
@@ -97,12 +97,13 @@ export const resetGroupIcons = (): readonly string[] => {
   return getGroupIcons()
 }
 
-export const subscribeGroupIcons = (listener: () => void): (() => void) => {
+/** `elsewhere` tells a change followed from another tab from one made here. */
+export const subscribeGroupIcons = (listener: (elsewhere: boolean) => void): (() => void) => {
   listeners.add(listener)
   const onStorage = (event: StorageEvent) => {
     if (event.key !== GROUP_ICONS_KEY && event.key !== null) return
     cachedRaw = undefined
-    listener()
+    listener(true)
   }
   const win = typeof window !== 'undefined' ? window : undefined
   win?.addEventListener('storage', onStorage)

@@ -890,7 +890,8 @@ export const parseGuideSubscriptions = (raw: unknown): SourceChannel[] => {
       name,
       avatar: httpsUrl(thumbnail(entry.thumbnail?.thumbnails, AVATAR_WIDTH)),
       ...(isLive ? { isLive: true } : {}),
-      ...(hasNewContent ? { hasNewContent: true } : {}),
+      // told either way, as only a "no" ends the mark that this channel was visited
+      ...(isLive ? {} : { hasNewContent }),
     })
   }
   for (const section of root?.items ?? []) {

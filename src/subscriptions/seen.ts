@@ -9,6 +9,13 @@ let cachedRaw: string | null | undefined
 let cachedEntries: Record<string, number> = {}
 const SAME_VISIT_MS = 1_000
 let latestVisit: { id: string, at: number, previous?: number } | undefined
+// when this page read its guide, whose answer it keeps showing from the cache
+let guideReadAt: number | undefined
+// visited in this page since, so its guide's answer is out of date for them however long the page stays open
+const visitedHere = new Set<string>()
+
+/** Beside a visit: when a guide read after it said the channel has nothing new, so YouTube knows of the visit. */
+const QUIET = 'quiet:'
 
 const emit = () => {
   for (const listener of Array.from(listeners)) listener()
@@ -93,11 +100,13 @@ export const markSubscriptionSeen = (channelId: string, now = Date.now()) => {
     return
   }
   latestVisit = { id, at: now, previous: existing }
+  if (guideReadAt !== undefined) visitedHere.add(id)
   writeEntries({ ...entries, [id]: now })
 }
 
 /** Snapshot the unexpired markers once when filtering a whole subscription feed. */
-export const subscriptionVisits = (): Readonly<Record<string, number>> => readEntries()
+export const subscriptionVisits = (now = Date.now()): Readonly<Record<string, number>> =>
+  Object.fromEntries(Object.entries(readEntries(now)).filter(([id]) => !id.startsWith(QUIET)))
 
 /** The current unexpired marker, or undefined when this channel has no recorded visit. */
 export const getSubscriptionSeenAt = (channelId: string, now = Date.now()): number | undefined => {
@@ -112,30 +121,27 @@ export const getPreviousSubscriptionSeenAt = (channelId: string, now = Date.now(
   return at
 }
 
-/** Removes seen entries once YouTube reports `hasNewContent === false`, so future uploads show a fresh dot. */
+/** Notes which visits this page's guide already knows of, so that a later upload shows a fresh dot. The visits stay. */
 export const reconcileSeenSubscriptions = (
   channels: readonly { id: string, hasNewContent?: boolean | null }[],
   now = Date.now(),
 ) => {
+  const first = guideReadAt === undefined
+  const readAt = guideReadAt ??= now
   const entries = readEntries(now)
-  const existingKeys = Object.keys(entries)
-  if (existingKeys.length === 0) return
-  const clearedIds = new Set(channels.filter(ch => ch.hasNewContent === false).map(ch => ch.id))
-  let changed = existingKeys.length !== Object.keys(cachedEntries).length
-  const next: Record<string, number> = {}
-  for (const [id, seenAt] of Object.entries(entries)) {
-    if (clearedIds.has(id)) {
-      changed = true
-      continue
-    }
-    next[id] = seenAt
-  }
-  if (changed) writeEntries(next)
+  const known = channels.filter(({ id, hasNewContent }) => {
+    const visitedAt = entries[id]
+    return hasNewContent === false && visitedAt !== undefined && visitedAt < readAt && !((entries[QUIET + id] ?? 0) > visitedAt)
+  })
+  if (known.length > 0) writeEntries({ ...entries, ...Object.fromEntries(known.map(({ id }) => [QUIET + id, readAt])) })
+  else if (first) emit()
 }
 
 /** Clears all stored subscription seen markers, used when signing out. */
 export const clearSeenSubscriptions = () => {
   latestVisit = undefined
+  guideReadAt = undefined
+  visitedHere.clear()
   cachedRaw = null
   cachedEntries = {}
   try {
@@ -144,10 +150,21 @@ export const clearSeenSubscriptions = () => {
   emit()
 }
 
-export const isSubscriptionSeen = (channelId: string, now = Date.now()): boolean =>
-  channelId in readEntries(now)
+// the dot comes back only in a page whose guide was read after YouTube took the visit in
+const hidesDot = (entries: Record<string, number>, id: string) => {
+  if (visitedHere.has(id)) return true
+  const visitedAt = entries[id]
+  const quietAt = entries[QUIET + id] ?? 0
+  return visitedAt !== undefined && !(quietAt > visitedAt && (guideReadAt ?? 0) > quietAt)
+}
 
-const readSeenSet = () => new Set(Object.keys(readEntries()))
+/** Whether a visit hides the channel's new-content dot in this page. */
+export const isSubscriptionSeen = (channelId: string, now = Date.now()): boolean => hidesDot(readEntries(now), channelId)
+
+const readSeenSet = () => {
+  const entries = readEntries()
+  return new Set([...visitedHere, ...Object.keys(entries)].filter(id => hidesDot(entries, id)))
+}
 
 export const useSeenSubscriptions = (): ReadonlySet<string> => {
   const [seen, setSeen] = useState<ReadonlySet<string>>(readSeenSet)

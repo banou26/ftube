@@ -19,7 +19,7 @@ import { Bell, Home, Like, More, Search } from './symbols'
 import { useReducedMotion } from '../player/ambient-glow'
 import { AMBIENT_AREA_OPTIONS, computeAmbientGlowVars, formatAmbientFilter } from '../player/ambient-options'
 import { SeekKnob } from '../player/seek-knob'
-import { resetCustomAppearance, resetPageBackground } from '../settings'
+import { getSettings, resetCustomAppearance, resetPageBackground } from '../settings'
 import { APP_ICONS, buildAppIconDataUri } from '../theme/app-icon'
 import {
   DEFAULT_BACKGROUND_DIMMER,
@@ -1817,11 +1817,8 @@ export const CustomAppearance = ({ settings, onUpdate }: Props) => {
     }
     setUploadError(undefined)
     setBgKindTab('image')
-    updateBg({
-      kind: 'image',
-      imageId: saved.id,
-      imageName: saved.name,
-    })
+    // the background as it is now: it may have been changed while the picture was being saved
+    onUpdate({ pageBackground: { ...getSettings().pageBackground, kind: 'image', imageId: saved.id, imageName: saved.name } })
   }
 
   const handleResetBackground = () => {

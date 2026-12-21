@@ -185,9 +185,9 @@ const FeedGroupsPage = () => {
 
   const onDelete = () => {
     if (!deleting) return
-    const gone = deleting
-    const childIds = directSubgroups(groups, gone.id).map(child => child.id)
-    groupStore.deleteGroup(gone.id)
+    const childIds = directSubgroups(groups, deleting.id).map(child => child.id)
+    // another tab may have changed it while the question was open
+    const gone = groupStore.deleteGroup(deleting.id) ?? deleting
     setDeleting(undefined)
     showUndoableToast(`Deleted ${gone.name}`, {
       label: `Delete ${gone.name}`,

@@ -103,7 +103,10 @@ export const formatBytes = (bytes: number): string => {
 }
 
 /** Reads persisted download history entries from browser storage, ignoring active or corrupt entries. */
-export const readDownloadHistory = (storage: StorageLike | undefined = defaultStorage()): DownloadItem[] => {
+export const readDownloadHistory = (storage?: StorageLike): DownloadItem[] => readHistory(storage) ?? []
+
+/** The stored history, or undefined while it cannot be read, which is not an empty one. */
+const readHistory = (storage: StorageLike | undefined = defaultStorage()): DownloadItem[] | undefined => {
   if (!storage) return []
   try {
     const raw = storage.getItem(DOWNLOADS_STORAGE_KEY)
@@ -125,23 +128,26 @@ export const readDownloadHistory = (storage: StorageLike | undefined = defaultSt
       .slice(0, MAX_HISTORY)
       .map((entry) => ({ ...entry, blobUrl: undefined, saveState: undefined }))
   } catch {
-    return []
+    return undefined
   }
 }
 
-/** Persists completed/failed/cancelled download metadata (excluding ephemeral Blob URLs). */
+/** Persists completed/failed/cancelled download metadata (excluding ephemeral Blob URLs), and tells whether it could. */
 export const writeDownloadHistory = (
   items: readonly DownloadItem[],
   storage: StorageLike | undefined = defaultStorage(),
-) => {
-  if (!storage) return
+): boolean => {
+  if (!storage) return false
   try {
     const serializable = items
       .filter((item) => FINAL_STATUSES.has(item.status))
       .slice(0, MAX_HISTORY)
       .map(({ blobUrl: _blobUrl, saveState: _saveState, ...rest }) => rest)
     storage.setItem(DOWNLOADS_STORAGE_KEY, JSON.stringify(serializable))
-  } catch {}
+    return true
+  } catch {
+    return false
+  }
 }
 
 /** Returns whether a download item is currently in flight (`starting`, `downloading`, or `muxing`). */
@@ -245,22 +251,68 @@ const evictOldBlobs = (keepId: string) => {
   }
 }
 
-const publishItems = (next: DownloadItem[], persist = false) => {
-  for (const dropped of next.slice(MAX_HISTORY)) {
-    trayIds.delete(dropped.id)
-    revokeBlob(dropped.id)
+const publishItems = (next: DownloadItem[]) => {
+  const kept = next.slice(0, MAX_HISTORY)
+  const ids = new Set(kept.map(({ id }) => id))
+  for (const { id } of [...items, ...next]) {
+    if (ids.has(id)) continue
+    trayIds.delete(id)
+    revokeBlob(id)
   }
-  items = next.slice(0, MAX_HISTORY)
-  if (persist) writeDownloadHistory(items)
+  items = kept
   for (const listener of itemListeners) listener(items)
   publishTray()
 }
 
+// finished downloads that are or were in storage: one of these that is gone from it was removed in another tab
+const storedIds = new Set(items.map(({ id }) => id))
+
+// removed here while storage refused to be written, which still lists them
+const refusedRemovals = new Set<string>()
+
+/** The finished downloads of every tab, and those of this one that storage refused. */
+const history = (): DownloadItem[] => {
+  const finished = items.filter(item => !isDownloadActive(item))
+  const stored = readHistory()
+  if (!stored) return finished
+  for (const { id } of stored) storedIds.add(id)
+  return [...finished.filter(({ id }) => !storedIds.has(id)), ...stored.filter(({ id }) => !refusedRemovals.has(id))]
+}
+
+/** Shows `finished` beside this tab's running downloads. A file still in memory stays with its entry. */
+const showHistory = (finished: readonly DownloadItem[]) => {
+  const here = new Map(items.map(item => [item.id, item]))
+  publishItems([
+    ...items.filter(isDownloadActive),
+    ...finished.map(entry => ({ ...entry, blobUrl: here.get(entry.id)?.blobUrl, saveState: here.get(entry.id)?.saveState })),
+  ].sort((a, b) => b.createdAt - a.createdAt))
+}
+
+/** Makes one change to the history as stored now, never this tab's copy of it, which another tab may have changed since. */
+const saveHistory = (change: (finished: DownloadItem[]) => DownloadItem[]) => {
+  const before = history()
+  const next = change(before).sort((a, b) => b.createdAt - a.createdAt)
+  if (writeDownloadHistory(next)) {
+    refusedRemovals.clear()
+    for (const { id } of next) storedIds.add(id)
+  } else {
+    const kept = new Set(next.map(({ id }) => id))
+    for (const { id } of before) if (!kept.has(id)) refusedRemovals.add(id)
+  }
+  showHistory(next)
+}
+
+if (typeof window !== 'undefined') window.addEventListener?.('storage', (event: StorageEvent) => {
+  if (event.key !== DOWNLOADS_STORAGE_KEY && event.key !== null) return
+  if (!event.storageArea || event.storageArea === defaultStorage()) showHistory(history())
+})
+
 const updateItem = (id: string, patch: Partial<DownloadItem>, persist = false) => {
-  publishItems(
-    items.map((item) => (item.id === id ? { ...item, ...patch } : item)),
-    persist,
-  )
+  const next = items.map((item) => (item.id === id ? { ...item, ...patch } : item))
+  const changed = next.find((item) => item.id === id)
+  if (!persist || !changed) return publishItems(next)
+  items = next
+  saveHistory(finished => [changed, ...finished.filter((entry) => entry.id !== id)])
 }
 
 const triggerBrowserSave = (blobUrl: string, filename: string) => {
@@ -349,7 +401,7 @@ export const saveCompletedAgain = (id: string): boolean => {
   const item = items.find((entry) => entry.id === id)
   if (!item?.blobUrl) return false
   triggerBrowserSave(item.blobUrl, item.filename)
-  updateItem(id, { saveState: 'saved' }, true)
+  updateItem(id, { saveState: 'saved' })
   return true
 }
 
@@ -375,21 +427,14 @@ export const removeDownload = (id: string) => {
   if (!FINAL_STATUSES.has(target.status)) {
     void cancelDownload(id)
   }
-  trayIds.delete(id)
-  revokeBlob(id)
-  publishItems(items.filter((entry) => entry.id !== id), true)
+  saveHistory(finished => finished.filter((entry) => entry.id !== id))
 }
 
 /** Clears finished (`completed`, `failed`, `cancelled`) entries from download history. */
 export const clearCompletedDownloads = () => {
-  const kept: DownloadItem[] = []
-  for (const item of items) {
-    if (FINAL_STATUSES.has(item.status)) {
-      trayIds.delete(item.id)
-      revokeBlob(item.id)
-    } else kept.push(item)
-  }
-  publishItems(kept, true)
+  // the list shows at most 100 with the running ones, so it may leave out some that are stored
+  const cleared = new Set([...storedIds, ...items.filter((item) => !isDownloadActive(item)).map(({ id }) => id)])
+  saveHistory(finished => finished.filter((entry) => !cleared.has(entry.id)))
 }
 
 /** Picks the default MP4 audio format (preferring AAC over multichannel codecs) for muxed video downloads. */
@@ -578,8 +623,8 @@ export const startVideoDownload = async (
   } catch (error) {
     remoteIds.delete(id)
     if (cancelledIds.has(id)) {
+      // stored as cancelled when it was, and another tab may have removed it since
       cancelledIds.delete(id)
-      updateItem(id, { status: 'cancelled' }, true)
       return items.find((entry) => entry.id === id) ?? { ...initial, status: 'cancelled' }
     }
     const message = error instanceof Error ? error.message.replace(/^youtube:\s*/i, '') : String(error)
