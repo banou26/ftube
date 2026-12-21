@@ -95,7 +95,10 @@ test('opens an inline FKN sign-in modal instead of a popup in standalone WebApp 
   await expect(dialog).toBeVisible({ timeout: 15_000 })
   const iframe = dialog.locator('iframe[title="Sign in to YouTube"]')
   await expect(iframe).toBeVisible()
-  await expect(iframe).toHaveAttribute('src', /^https:\/\/fkn\.app\/attach-frame\b/)
+  await expect.poll(async () => {
+    const url = new URL(await iframe.getAttribute('src') ?? '', page.url())
+    return [url.origin, url.pathname, url.searchParams.get('page')]
+  }).toEqual(['https://fkn.app', '/api', 'attach-frame'])
   expect(popupOpened).toBe(false)
 
   await dialog.getByRole('button', { name: 'Close' }).click()
