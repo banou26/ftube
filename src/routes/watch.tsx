@@ -710,7 +710,7 @@ const style = css`
   }
 
   &[data-ambient-full-page='true'] .owner-row .subscribe svg,
-  &[data-ambient-full-page='true'] .owner-row .like-pill svg,
+  &[data-ambient-full-page='true'] .owner-row .like-pill button svg,
   &[data-ambient-full-page='true'] .round svg {
     filter: var(--ambient-glass-icon-shadow, drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5)));
   }

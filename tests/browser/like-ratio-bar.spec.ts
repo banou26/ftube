@@ -21,7 +21,7 @@ const mountRatioHarness = async (page: Page, options: LikeHarnessOptions = {}) =
   return host
 }
 
-test('renders the like/dislike ratio bar directly below LikePill with exact tooltip on hover and focus', async ({ page }) => {
+test('renders the curved like/dislike ratio line inside LikePill with exact tooltip on hover and focus', async ({ page, browserName }) => {
   await page.route(RYD_VOTES_URL, route =>
     route.fulfill({
       status: 200,
@@ -29,44 +29,109 @@ test('renders the like/dislike ratio bar directly below LikePill with exact tool
       json: { id: 'video-0', likes: 64000, dislikes: 2095, viewCount: 1_000_000, rating: 4.87, deleted: false },
     }),
   )
+  await page.route('**/like-harness/**', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }),
+  )
 
   const host = await mountRatioHarness(page, { likeCount: 64571, likeCountText: '64K' })
   const pill = host.locator('.like-pill')
   const bar = pill.locator('[data-ratio-bar="true"]')
+  const likePath = bar.locator('[data-ratio-like="true"]')
+  const dislikePath = bar.locator('[data-ratio-dislike="true"]')
+
   await expect(bar).toBeVisible()
   await expect(bar).toHaveAttribute('role', 'meter')
   await expect(bar).toHaveAttribute('data-like-percent', '96.86')
+  await expect(likePath).toHaveAttribute('stroke-dasharray', '96.86 100')
+  await expect(dislikePath).toHaveAttribute('stroke-dasharray', '3.14 100')
 
-  // Bar sits directly underneath .like-pill with matching horizontal span and without inflating pill height.
-  const [pillBox, barBox, trackBox, fillBox] = await Promise.all([
+  // Integrated line fills the pill interior without inflating pill height.
+  const [pillBox, barBox, pathData, svgSize] = await Promise.all([
     pill.boundingBox(),
     bar.boundingBox(),
-    bar.locator('.ratio-track').boundingBox(),
-    bar.locator('.ratio-fill').boundingBox(),
+    likePath.getAttribute('d'),
+    bar.locator('svg.ratio-svg').evaluate((svg) => ({
+      width: Number(svg.getAttribute('width')),
+      height: Number(svg.getAttribute('height')),
+    })),
   ])
   expect(pillBox!.height).toBeCloseTo(36, 1)
   expect(Math.abs(barBox!.x - pillBox!.x)).toBeLessThanOrEqual(1)
+  expect(Math.abs(barBox!.y - pillBox!.y)).toBeLessThanOrEqual(1)
   expect(Math.abs(barBox!.width - pillBox!.width)).toBeLessThanOrEqual(1)
-  expect(barBox!.y).toBeGreaterThanOrEqual(pillBox!.y + pillBox!.height - 0.5)
-  expect(fillBox!.width / trackBox!.width).toBeCloseTo(64571 / (64571 + 2095), 2)
+  expect(Math.abs(barBox!.height - pillBox!.height)).toBeLessThanOrEqual(1)
 
-  // Hovering reveals "64,571 / 2,095" above the bar; moving away hides it again; focus reveals it cleanly.
+  const expectedRightX = Number((svgSize.width - 1.25).toFixed(2))
+  expect(pathData).toMatch(new RegExp(`^M 1\\.25 18 A 16\\.75 16\\.75 0 0 0 .+ ${expectedRightX} 18$`))
+
+  // Hovering .like-pill reveals "64,571 / 2,095" above the pill; clicking Like still works unobstructed.
   const tooltip = bar.locator('.ratio-tooltip')
   await expect(tooltip).toHaveText('64,571 / 2,095')
   await expect(tooltip).toHaveCSS('opacity', '0')
 
-  await page.mouse.move(trackBox!.x + trackBox!.width / 2, trackBox!.y + trackBox!.height / 2)
+  await page.mouse.move(pillBox!.x + pillBox!.width / 2, pillBox!.y + pillBox!.height / 2)
   await expect(tooltip).toHaveCSS('opacity', '1')
   const tipBox = (await tooltip.boundingBox())!
-  expect(tipBox.y + tipBox.height).toBeLessThanOrEqual(trackBox!.y)
+  expect(tipBox.y + tipBox.height).toBeLessThanOrEqual(pillBox!.y)
+
+  const likeBtn = pill.locator('.like')
+  const actionTooltip = pill.locator('.like-slot .action-tooltip')
+  await likeBtn.click()
+  await expect(likeBtn).toHaveAttribute('aria-pressed', 'true')
+  await expect(actionTooltip).toBeVisible()
+  const actionTipBox = (await actionTooltip.boundingBox())!
+  expect(actionTipBox.y).toBeGreaterThanOrEqual(pillBox!.y + pillBox!.height)
 
   await page.mouse.move(500, 300)
   await expect(tooltip).toHaveCSS('opacity', '0')
 
-  await pill.locator('.dislike').focus()
-  await page.keyboard.press('Tab')
-  await expect(bar).toBeFocused()
+  // Keyboard focus on Like/Dislike reveals the ratio tooltip without an extra tab stop on the overlay.
+  const tabKey = process.platform === 'darwin' && browserName === 'webkit' ? 'Alt+Tab' : 'Tab'
+  const shiftTabKey = process.platform === 'darwin' && browserName === 'webkit' ? 'Shift+Alt+Tab' : 'Shift+Tab'
+  await pill.locator('.like').focus()
+  await page.keyboard.press(tabKey)
+  await expect(pill.locator('.dislike')).toBeFocused()
   await expect(tooltip).toHaveCSS('opacity', '1')
+  await page.keyboard.press(shiftTabKey)
+  await expect(pill.locator('.like')).toBeFocused()
+  await expect(tooltip).toHaveCSS('opacity', '1')
+})
+
+test('renders edge ratios (100%, 0%, 50%) cleanly inside LikePill', async ({ page }) => {
+  await page.route(RYD_VOTES_URL, route =>
+    route.fulfill({
+      status: 200,
+      headers: { 'access-control-allow-origin': '*' },
+      json: { id: 'video-0', likes: 100, dislikes: 0, deleted: false },
+    }),
+  )
+  let host = await mountRatioHarness(page, { likeCount: 100, likeCountText: '100' })
+  await expect(host.locator('[data-ratio-like="true"]')).toHaveCount(1)
+  await expect(host.locator('[data-ratio-dislike="true"]')).toHaveCount(0)
+  await expect(host.locator('[data-ratio-like="true"]')).not.toHaveAttribute('stroke-dasharray')
+
+  await page.route(RYD_VOTES_URL, route =>
+    route.fulfill({
+      status: 200,
+      headers: { 'access-control-allow-origin': '*' },
+      json: { id: 'video-0', likes: 0, dislikes: 50, deleted: false },
+    }),
+  )
+  host = await mountRatioHarness(page, { likeCount: 0, likeCountText: '0' })
+  await expect(host.locator('[data-ratio-like="true"]')).toHaveCount(0)
+  await expect(host.locator('[data-ratio-dislike="true"]')).toHaveCount(1)
+  await expect(host.locator('[data-ratio-dislike="true"]')).not.toHaveAttribute('stroke-dasharray')
+
+  await page.route(RYD_VOTES_URL, route =>
+    route.fulfill({
+      status: 200,
+      headers: { 'access-control-allow-origin': '*' },
+      json: { id: 'video-0', likes: 50, dislikes: 50, deleted: false },
+    }),
+  )
+  host = await mountRatioHarness(page, { likeCount: 50, likeCountText: '50' })
+  await expect(host.locator('[data-ratio-like="true"]')).toHaveAttribute('stroke-dasharray', '50 100')
+  await expect(host.locator('[data-ratio-dislike="true"]')).toHaveAttribute('stroke-dasharray', '50 100')
 })
 
 test('hides the ratio bar when Show dislike counts is off, video is unseen, or RYD fails', async ({ page }) => {

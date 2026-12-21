@@ -1,10 +1,14 @@
 import type { LikeStatus } from '../generated/graphql'
 
 import { css } from '@emotion/react'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { computeLikeDislikeRatio, useVotes } from '../dislikes'
 import { formatCompact } from './format'
+import { buildLikeRatioPaths, likeRatioSegments } from './like-ratio-geometry'
 import { RateGlyph, useRateVideo } from './rate-video'
+
+const RATIO_STROKE_WIDTH = 2.5
 
 /** Shared YouTube-style hover label revealed below icon-only watch action controls. */
 export const actionTooltipStyle = css`
@@ -93,31 +97,33 @@ const style = css`
 
   .ratio-bar {
     position: absolute;
-    left: 0;
-    right: 0;
-    top: 100%;
-    padding: 0.5rem 0 0.3rem;
-    cursor: default;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
   }
 
-  .ratio-track {
+  .ratio-svg {
+    display: block;
+    position: absolute;
+    inset: 0;
     width: 100%;
-    height: 0.25rem;
-    border-radius: 999px;
-    overflow: hidden;
-    background: color-mix(in srgb, var(--text-primary) 28%, transparent);
+    height: 100%;
+    pointer-events: none;
   }
 
-  .ratio-fill {
-    height: 100%;
-    border-radius: 999px;
-    background: var(--text-primary);
-    transition: width 0.2s ease;
+  .ratio-like {
+    stroke: var(--text-primary);
+    transition: stroke-dasharray 0.2s ease;
+  }
+
+  .ratio-dislike {
+    stroke: color-mix(in srgb, var(--text-primary) 28%, transparent);
+    transition: stroke-dasharray 0.2s ease;
   }
 
   .ratio-tooltip {
     position: absolute;
-    bottom: calc(100% + 0.6rem);
+    bottom: calc(100% + 0.8rem);
     left: 50%;
     transform: translateX(-50%);
     z-index: var(--z-popup);
@@ -136,20 +142,15 @@ const style = css`
     transition: opacity 0.12s ease;
   }
 
-  .ratio-bar:hover .ratio-tooltip,
-  .ratio-bar:focus-visible .ratio-tooltip {
+  &:hover .ratio-tooltip,
+  &:has(:focus-visible) .ratio-tooltip {
     opacity: 1;
     visibility: visible;
   }
 
-  .ratio-bar:focus-visible {
-    outline: 2px solid var(--accent-focus);
-    outline-offset: 2px;
-    border-radius: 0.2rem;
-  }
-
   @media (prefers-reduced-motion: reduce) {
-    .ratio-fill,
+    .ratio-like,
+    .ratio-dislike,
     .ratio-tooltip {
       transition: none;
     }
@@ -166,13 +167,17 @@ const style = css`
   }
 `
 
-/** The watch page's Like and Dislike, with the video's like count, Return YouTube Dislike's dislike count, and ratio bar. */
+const roundHalf = (value: number): number => Math.round(value * 2) / 2
+
+/** The watch page's Like and Dislike, with the video's like count, Return YouTube Dislike's dislike count, and inner ratio line. */
 export const LikePill = ({ videoId, likeStatus, likeCount, likeCountText }: {
   videoId: string
   likeStatus?: LikeStatus | null
   likeCount?: number | null
   likeCountText?: string | null
 }) => {
+  const pillRef = useRef<HTMLDivElement>(null)
+  const [size, setSize] = useState<{ width: number, height: number } | undefined>(undefined)
   const { rate, rating, presses, burst } = useRateVideo(videoId, likeStatus)
   const votes = useVotes(videoId)
   const likes = likeCountText?.trim() || (likeCount != null ? formatCompact(likeCount) : undefined)
@@ -181,8 +186,30 @@ export const LikePill = ({ videoId, likeStatus, likeCount, likeCountText }: {
   const liked = likeStatus === 'LIKE'
   const disliked = likeStatus === 'DISLIKE'
 
+  useLayoutEffect(() => {
+    const el = pillRef.current
+    if (!el) return
+    const measure = () => {
+      const rect = el.getBoundingClientRect()
+      const computed = getComputedStyle(el)
+      const borderX = (Number.parseFloat(computed.borderLeftWidth) || 0) + (Number.parseFloat(computed.borderRightWidth) || 0)
+      const borderY = (Number.parseFloat(computed.borderTopWidth) || 0) + (Number.parseFloat(computed.borderBottomWidth) || 0)
+      const width = roundHalf(Math.max(0, rect.width - borderX))
+      const height = roundHalf(Math.max(0, rect.height - borderY))
+      setSize((prev) => (prev && prev.width === width && prev.height === height ? prev : { width, height }))
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  const paths = ratio && size ? buildLikeRatioPaths({ width: size.width, height: size.height, strokeWidth: RATIO_STROKE_WIDTH }) : undefined
+  const segments = ratio ? likeRatioSegments(ratio.likePercent) : undefined
+
   return (
-    <div css={style} className='like-pill'>
+    <div ref={pillRef} css={style} className='like-pill'>
       <div className='like-slot'>
         <button
           type='button'
@@ -211,12 +238,11 @@ export const LikePill = ({ videoId, likeStatus, likeCount, likeCountText }: {
         </button>
         <span className='action-tooltip' role='tooltip'>{disliked ? 'Remove dislike' : 'I dislike this'}</span>
       </div>
-      {ratio
+      {ratio && segments
         ? (
           <div
             className='ratio-bar'
             role='meter'
-            tabIndex={0}
             aria-label={`Like ratio: ${ratio.tooltip}`}
             aria-valuemin={0}
             aria-valuemax={100}
@@ -225,9 +251,45 @@ export const LikePill = ({ videoId, likeStatus, likeCount, likeCountText }: {
             data-ratio-bar='true'
             data-like-percent={ratio.likePercent.toFixed(2)}
           >
-            <div className='ratio-track' aria-hidden='true'>
-              <div className='ratio-fill' style={{ width: `${ratio.likePercent.toFixed(2)}%` }} />
-            </div>
+            {paths && size
+              ? (
+                <svg
+                  className='ratio-svg'
+                  viewBox={`0 0 ${size.width} ${size.height}`}
+                  width={size.width}
+                  height={size.height}
+                  aria-hidden='true'
+                  fill='none'
+                >
+                  {segments.dislikeVisible
+                    ? (
+                      <path
+                        className='ratio-dislike'
+                        data-ratio-dislike='true'
+                        d={paths.reverse}
+                        pathLength={100}
+                        strokeWidth={RATIO_STROKE_WIDTH}
+                        strokeLinecap='butt'
+                        strokeDasharray={segments.dislikeDash}
+                      />
+                    )
+                    : undefined}
+                  {segments.likeVisible
+                    ? (
+                      <path
+                        className='ratio-like'
+                        data-ratio-like='true'
+                        d={paths.forward}
+                        pathLength={100}
+                        strokeWidth={RATIO_STROKE_WIDTH}
+                        strokeLinecap='butt'
+                        strokeDasharray={segments.likeDash}
+                      />
+                    )
+                    : undefined}
+                </svg>
+              )
+              : undefined}
             <span className='ratio-tooltip' role='tooltip'>{ratio.tooltip}</span>
           </div>
         )
