@@ -21,6 +21,7 @@ import { readSavedSearchFilters, searchQueryHref } from './search-filters'
 import { splitSuggestion } from './suggestion'
 import Keycaps from '../navigation/keycaps'
 import { chordForRoute, GLOBAL_SHORTCUTS, spokenShortcut } from '../navigation/spatial'
+import { isPlainHomeClick, requestHomeRefresh } from '../home-refresh'
 import { closeInPageMiniplayer } from '../player/session'
 import {
   isEasterEggHeaderActive,
@@ -124,8 +125,12 @@ const logoStyle = css`
   }
 `
 
-const onLogoClick = () => {
+const onLogoClick = (event: MouseEvent) => {
   if (getSettings().logoClosesMiniplayer) closeInPageMiniplayer()
+  if (isPlainHomeClick(event, window.location.pathname) && !window.location.search) {
+    event.preventDefault()
+    requestHomeRefresh()
+  }
 }
 
 /** The FTube home link, which also closes the in-page miniplayer when the navigation-closes-miniplayer setting is on. */

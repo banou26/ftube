@@ -2,6 +2,7 @@ import type { DIRECT_STATES, PageRequest, PageResponse } from '../engine/agent-p
 import type { TransportRequest, TransportResponse } from '../engine/protocol'
 
 import { withInterfaceLanguage, withLanguage } from '../engine/accept-language'
+import { withRelayNonce } from '../engine/relay-nonce'
 import { accountsListReportsSignOut } from '../engine/account-status'
 import { forgetAuthUser, forgetChannel, normalizeAuthUser, readAuthUser, readChannel } from '../engine/signed-in'
 
@@ -359,7 +360,9 @@ export const createSessionLane = (
   onSignedOut: () => void,
   pageId?: string,
   authUser?: string,
+  options?: { relayNonce?: boolean },
 ): Lane => {
+  const relayNonce = Boolean(options?.relayNonce)
   const initialAuthUser = normalizeAuthUser(authUser)
   let channel = pageId
   let account = initialAuthUser
@@ -379,8 +382,12 @@ export const createSessionLane = (
       && (answer.status === 401 || (answer.status >= 200 && answer.status < 300))
     return { answer, text: accountAnswer ? new TextDecoder().decode(answer.body) : undefined }
   }
-  const formatOutbound = (request: LaneRequest, headers: Record<string, string>) =>
-    headers === request.headers ? request : { ...request, headers }
+  const formatOutbound = (target: string, request: LaneRequest, headers: Record<string, string>) => {
+    const finalHeaders = relayNonce
+      ? withRelayNonce(target, { method: request.method, headers, body: request.body ?? null })
+      : headers
+    return finalHeaders === request.headers ? request : { ...request, headers: finalHeaders }
+  }
 
   const isLoggedOutAnswer = (answer: PageResponse, text: string) => answer.status === 401 || accountsListReportsSignOut(text)
 
@@ -392,7 +399,7 @@ export const createSessionLane = (
     const baseHeaders = isMetadataUrl(target) ? withInterfaceLanguage(request.headers) : request.headers
     const resetStaleAuthUser = initialAuthUser !== undefined
     const outboundHeaders = buildSessionHeaders(baseHeaders, onChannel, sentAuthUser, sentPageId, resetStaleAuthUser)
-    let { answer, text } = await read(target, formatOutbound(request, outboundHeaders), signal)
+    let { answer, text } = await read(target, formatOutbound(target, request, outboundHeaders), signal)
     if (text !== undefined) {
       let activeAuthUser = sentAuthUser
       let activePageId = sentPageId
@@ -400,13 +407,13 @@ export const createSessionLane = (
         dropChannel(activePageId)
         activePageId = undefined
         const retryHeaders = buildSessionHeaders(baseHeaders, onChannel, activeAuthUser, undefined, resetStaleAuthUser)
-        ;({ answer, text } = await read(target, formatOutbound(request, retryHeaders), signal))
+        ;({ answer, text } = await read(target, formatOutbound(target, request, retryHeaders), signal))
       }
       if (text !== undefined && isLoggedOutAnswer(answer, text) && activeAuthUser) {
         dropAccount(activeAuthUser)
         activeAuthUser = undefined
         const retryHeaders = buildSessionHeaders(baseHeaders, onChannel, undefined, undefined, resetStaleAuthUser)
-        ;({ answer, text } = await read(target, formatOutbound(request, retryHeaders), signal))
+        ;({ answer, text } = await read(target, formatOutbound(target, request, retryHeaders), signal))
       }
       if (text !== undefined && isLoggedOutAnswer(answer, text)) {
         onSignedOut()

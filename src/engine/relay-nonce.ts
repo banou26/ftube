@@ -29,17 +29,26 @@ const YOUTUBE_HOST = /(^|\.)(youtube\.com|youtubei\.googleapis\.com)$/
 /* a signed-out Home read goes out byte for byte the same each time as one visitor, while its answer follows what that
    visitor watched since: without an answer of its own, Home opened after two watches through the relay was still the
    relay's first, empty answer (measured 2026-11-10, 2 of 2) */
-const isHomeRead = (pathname: string, body: TransportRequest['body']) => {
-  if (pathname !== '/youtubei/v1/browse' || !body) return false
+const decodeBodyText = (body: unknown): string | undefined => {
+  if (typeof body === 'string') return body
+  if (body instanceof ArrayBuffer) return new TextDecoder().decode(body)
+  if (ArrayBuffer.isView(body)) return new TextDecoder().decode(body)
+  return undefined
+}
+
+const isHomeRead = (pathname: string, body: unknown) => {
+  if (pathname !== '/youtubei/v1/browse' || body == null) return false
+  const text = decodeBodyText(body)
+  if (!text) return false
   try {
-    return (JSON.parse(new TextDecoder().decode(body)) as { browseId?: unknown }).browseId === 'FEwhat_to_watch'
+    return (JSON.parse(text) as { browseId?: unknown }).browseId === 'FEwhat_to_watch'
   } catch {
     return false
   }
 }
 
 /** Whether a call must get an answer of its own from the relay rather than one it already holds. Only signed-out calls reach the relay. */
-export const needsFreshAnswer = (url: string, options: TransportRequest) => {
+export const needsFreshAnswer = (url: string, options: { method?: string, headers?: Record<string, string>, body?: unknown }) => {
   let parsed: URL
   try {
     parsed = new URL(url)

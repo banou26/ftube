@@ -6,6 +6,8 @@ import type { CaptionSource } from './captions'
 import type { PlaybackEntry } from './playback'
 
 import { createYoutubeSource } from '../sources/youtube'
+import { createSessionHomeSeenStore } from '../sources/youtube/home-refresh'
+import { readAuthUser, readChannel } from '../engine/signed-in'
 import { json3ToWebVtt, signedTextUrl, timedTextUrl } from './captions'
 import { cancelAllDownloadSessions, cancelDownloadSession, getDownloadFormats, pollDownloadSession, startDownloadSession } from './download'
 import { parseEndScreen } from './end-screen'
@@ -113,6 +115,7 @@ const buildApi = (): FrameApi => {
     fetch: youtubeFetch,
     createClient: () => catalogInnertube() as unknown as Promise<YoutubeClient>,
     signedIn: hasSessionCookie,
+    homeSeen: createSessionHomeSeenStore(() => `${hasSessionCookie() ? 'in' : 'out'}:${readAuthUser() ?? ''}:${readChannel() ?? ''}`),
     onShortsSeed: (videoId) => {
       void prefetchInitialPlayerResponse(videoId).catch(() => {})
     },

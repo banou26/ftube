@@ -4,6 +4,7 @@ import { css } from '@emotion/react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
+import { isPlainHomeClick, requestHomeRefresh } from '../home-refresh'
 import { hasOpenOverlay, isTypingElement } from '../navigation/spatial'
 import { getFullscreenElement, subscribeFullscreen } from '../player/fullscreen'
 import { focusHeaderSearch, setMobileSearchOpen, useMobileSearchOpen } from './mobile-search'
@@ -180,6 +181,10 @@ export const PhoneNavigation = ({ path, hideShorts }: { path: string, hideShorts
       aria-current={active === label ? 'page' : undefined}
       onClick={(event: MouseEvent) => {
         if (!event.button && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) setMobileSearchOpen(false)
+        if (href === '/' && isPlainHomeClick(event, path) && !window.location.search) {
+          event.preventDefault()
+          requestHomeRefresh()
+        }
       }}
     >
       <span className='symbol' aria-hidden='true'><Icon size={24} filled={active === label} /></span>

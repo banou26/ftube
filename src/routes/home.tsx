@@ -16,6 +16,7 @@ import { bindTopicScroll } from '../components/topic-scroll'
 import { HomeMissedShelf } from '../components/missed-shelf'
 import { useDocumentTitle } from '../app'
 import { cameBack } from '../back-navigation'
+import { requestHomeRefresh, subscribeHomeRefresh } from '../home-refresh'
 import { DataFailure } from '../components/data-failure'
 import { useDismissed } from '../components/dismissed-videos'
 import { FeedSettingsPanel } from '../components/feed-settings-panel'
@@ -370,7 +371,7 @@ const style = css`
   }
 `
 
-const HomeContent = ({ signedIn }: { signedIn: boolean }) => {
+const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, forceNetwork?: boolean }) => {
   const groups = useGroups()
   const feedSettings = useFeedViewSettings()
   const { home } = feedSettings
@@ -394,7 +395,7 @@ const HomeContent = ({ signedIn }: { signedIn: boolean }) => {
   const pages = loaded.chip === chip ? loaded.pages : []
   // youtube.com reads Home anew when a logo or link click opens it, which is where a video watched since shows up, and
   // going back to it keeps the feed it showed
-  const [requestPolicy] = useState(() => cameBack() ? 'cache-first' as const : 'network-only' as const)
+  const [requestPolicy, setRequestPolicy] = useState<'cache-first' | 'network-only'>(() => forceNetwork || !cameBack() ? 'network-only' : 'cache-first')
   const [{ data, error, fetching, operation }, reexecute] = useQuery({
     query: HOME_FEED_QUERY,
     variables: { chip, cursor: pages[pages.length - 1]?.cursor },
@@ -468,6 +469,11 @@ const HomeContent = ({ signedIn }: { signedIn: boolean }) => {
     : undefined
   const gridItems = suggestion ? visibleItems.filter(item => !suggestion.items.includes(item)) : visibleItems
   const selectTopic = (id?: string) => {
+    if (id === undefined && all) {
+      requestHomeRefresh()
+      return
+    }
+    if (id === undefined) setRequestPolicy('network-only')
     setChip(id)
     setSubscriptions(false)
     setSelected([])
@@ -770,11 +776,16 @@ const HomePage = () => {
   const session = useSession()
   const account = session.accounts.find(item => item.selected)
   const viewer = session.signedIn ? (account ? channelKey(account) : session.handle ?? 'viewer') : 'guest'
+  const [refreshEpoch, setRefreshEpoch] = useState(0)
+  useEffect(() => subscribeHomeRefresh(() => {
+    scrollTo(0, 0)
+    setRefreshEpoch(n => n + 1)
+  }), [])
   // The first account check races the first Home page. Only a later change invalidates that page.
   const initialViewer = useRef<string>(undefined)
   if (session.ready) initialViewer.current ??= viewer
   const key = !session.ready || initialViewer.current === viewer ? 'initial' : viewer
-  return <HomeContent key={key} signedIn={session.signedIn && session.ready} />
+  return <HomeContent key={`${key}:${refreshEpoch}`} signedIn={session.signedIn && session.ready} forceNetwork={refreshEpoch > 0} />
 }
 
 export default HomePage

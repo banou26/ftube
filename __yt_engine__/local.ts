@@ -253,6 +253,7 @@ export const startLocalEngine = async ({
       onSessionSignedOut,
       session.cookie === undefined ? undefined : readChannel(),
       session.cookie === undefined ? undefined : readAuthUser(),
+      { relayNonce: !useBrowserSession },
     ),
     media: mediaLane,
     report: (value) => reportEngine({ direct: value }),

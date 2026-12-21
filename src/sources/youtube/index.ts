@@ -1,4 +1,4 @@
-import type { Source, SourceAccountSettingsPageKind, SourceChannel, SourceChannelHome, SourceChannelPage, SourceChannelTab, SourceComment, SourceCommentPage, SourceCommentSort, SourceCommunityPage, SourceFeedChip, SourceHashtagPage, SourceHashtagTab, SourceHistoryActivityLink, SourceHomeNewsShelf, SourceLikeStatus, SourceLiveChatEmoji, SourceLiveChatPage, SourceNotificationLevel, SourcePlaylist, SourcePlaylistItem, SourcePlaylistListPage, SourcePlaylistPage, SourcePlaylistPrivacy, SourcePost, SourceSearchFeature, SourceSearchFilters, SourceSearchPage, SourceSearchResult, SourceHomePage, SourceNotificationPage, SourcePostPage, SourceSectionedVideoPage, SourceShort, SourceShortsPage, SourceSubscriptionDirectory, SourceVideo, SourceVideoPage } from '../types'
+import type { Source, SourceAccountSettingsPageKind, SourceChannel, SourceChannelHome, SourceChannelPage, SourceChannelTab, SourceComment, SourceCommentPage, SourceCommentSort, SourceCommunityPage, SourceFeedChip, SourceHashtagPage, SourceHashtagTab, SourceHistoryActivityLink, SourceHomeFeed, SourceHomeNewsShelf, SourceLikeStatus, SourceLiveChatEmoji, SourceLiveChatPage, SourceNotificationLevel, SourcePlaylist, SourcePlaylistItem, SourcePlaylistListPage, SourcePlaylistPage, SourcePlaylistPrivacy, SourcePost, SourceSearchFeature, SourceSearchFilters, SourceSearchPage, SourceSearchResult, SourceHomePage, SourceNotificationPage, SourcePostPage, SourceSectionedVideoPage, SourceShort, SourceShortsPage, SourceSubscriptionDirectory, SourceVideo, SourceVideoPage } from '../types'
 import type { ParsedCommunityPost, PostActionTokens } from './community'
 import type { AccountSettingAction, EntityMutation } from './normalize'
 import type { NotificationIdentity } from './notification-target'
@@ -11,6 +11,7 @@ import { channelFeedUrl, createPacer, isChannelId, parseChannelFeed, timeFromAgo
 import { collectMembersOnlyPosts, extractParsedPostActions, extractRawPostMembersOnly, parseCommunityBrowseResponse, parseCommunityContinuationResponse } from './community'
 import { classifyCustomEmoji, collectEmojiCategoryMeta } from './emoji'
 import { historyVideos } from './history'
+import { type HomeSeenStore, selectFreshHomeFeed } from './home-refresh'
 import { extractWatchHype, parseHypeAwardResponse, parseHypeInfoPanel, parseHypeLeaderboard } from './hype'
 import { liveChatToken, parseLiveChatLeaderboard } from './live-chat'
 import { createLiveChatManager } from './live-chat-session'
@@ -594,6 +595,7 @@ export type YoutubeSourceOptions = {
   fetch: typeof globalThis.fetch
   createClient?: () => Promise<YoutubeClient>
   signedIn?: () => boolean
+  homeSeen?: HomeSeenStore
   onShortsSeed?: (videoId: string) => void
 }
 
@@ -1172,7 +1174,7 @@ export const installPostMembersOnlyParsers = () => {
 
 installPostMembersOnlyParsers()
 
-export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSeed }: YoutubeSourceOptions): Source => {
+export const createYoutubeSource = ({ fetch, createClient, signedIn, homeSeen, onShortsSeed }: YoutubeSourceOptions): Source => {
   installPostMembersOnlyParsers()
   const client = createClient?.() ?? Innertube.create({ fetch, lang: INTERFACE_LANGUAGE, retrieve_player: false }) as unknown as Promise<YoutubeClient>
   const directoryContinuations = createContinuations<SourceSubscriptionDirectory>()
@@ -1209,6 +1211,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
   // Home filter tokens rotate per getHomeFeed() response, so remember each chip's owning feed instead of re-fetching Home to match the id.
   const homeFilters = new Map<string, { feed: HomeFeedResponse, filter: FilterChip, chips: SourceFeedChip[] }>()
   let homeFiltersSignedIn = signedIn?.()
+  let lastHomeBatchIds: string[] = []
   const rememberHomeFilters = (feed: HomeFeedResponse, raw: FilterChip[], chips: SourceFeedChip[]) => {
     for (const candidate of raw) {
       const id = chipId(candidate)
@@ -1387,14 +1390,18 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
   }
   const knownPlaylists = new Map<string, SourcePlaylist>()
 
-  const homePage = (kind: string, feed: Feed): SourceHomePage => {
+  const extractHomePage = (feed: Feed): SourceHomePage => {
     const { shelves: newsShelves, excludedIds } = homeNewsShelves(feed)
-    const result: SourceHomePage = {
+    return {
       playlists: pagePlaylists(feed),
       newsShelves,
       items: pageItems(feed, { includeShorts: false, excludeIds: excludedIds }),
       shorts: shortsItems(feed),
     }
+  }
+
+  const homePage = (kind: string, feed: Feed): SourceHomePage => {
+    const result = extractHomePage(feed)
     if (feed.has_continuation) {
       result.cursor = homeContinuations.register(kind, async () => homePage(kind, await feed.getContinuation()))
     }
@@ -2429,6 +2436,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
       if (currentSignedIn !== homeFiltersSignedIn) {
         homeFilters.clear()
         homeFiltersSignedIn = currentSignedIn
+        lastHomeBatchIds = []
       }
       if (chip) {
         const remembered = homeFilters.get(chip)
@@ -2454,6 +2462,31 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
       rememberHomeFilters(feed, raw, chips)
       const filter = chip ? raw.find((candidate) => chipId(candidate) === chip) : undefined
       const filtered = filter && feed.applyFilter ? await feed.applyFilter(filter) : feed
+      if (!chip && homeSeen) {
+        const seenIds = homeSeen.read()
+        if (seenIds.length === 0) lastHomeBatchIds = []
+        const initialPage: SourceHomeFeed = { ...extractHomePage(filtered), chips }
+        const selected = await selectFreshHomeFeed({
+          initialFeed: filtered,
+          initialPage,
+          seenIds,
+          lastBatchIds: lastHomeBatchIds,
+          extractPage: extractHomePage,
+        })
+        lastHomeBatchIds = selected.lastBatchIds
+        const returnedIds = [...selected.page.items.map(item => item.id), ...selected.page.shorts.map(short => short.id)]
+        const returnedSet = new Set(returnedIds)
+        const combinedSeen = [...seenIds.filter(id => !returnedSet.has(id)), ...returnedIds]
+        homeSeen.write(combinedSeen)
+        const nextCursor = selected.finalFeed.has_continuation
+          ? homeContinuations.register(kind, async () => homePage(kind, await selected.finalFeed.getContinuation()))
+          : undefined
+        return {
+          ...selected.page,
+          ...(nextCursor ? { cursor: nextCursor } : { cursor: undefined }),
+          chips,
+        }
+      }
       const result = homePage(kind, filtered)
       return {
         ...result,

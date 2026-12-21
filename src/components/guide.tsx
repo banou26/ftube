@@ -7,6 +7,7 @@ import { Link, useLocation, useSearch } from 'wouter'
 
 import { gql } from '../generated'
 import { groupHrefFor, groupTreeOrder, useGroups } from '../groups/store'
+import { isPlainHomeClick, requestHomeRefresh } from '../home-refresh'
 import { checkGroups, useGroupSyncStatus } from '../groups/sync-live'
 import Keycaps from '../navigation/keycaps'
 import { chordForRoute, spokenShortcut } from '../navigation/spatial'
@@ -82,13 +83,21 @@ const isActive = (match: string | undefined, path: string, search: string, exact
   return exact ? current === match : current === match || current.startsWith(`${match}/`)
 }
 
-const GuideLink = ({ entry, showKeycaps = false }: { entry: GuideEntry, showKeycaps?: boolean }) => {
+const GuideLink = ({ entry, showKeycaps = false, onClose }: { entry: GuideEntry, showKeycaps?: boolean, onClose?: () => void }) => {
   const [path] = useLocation()
   const search = useSearch()
   const kbNav = useSetting('keyboardNavigation')
   const descId = useId()
   const active = isActive(entry.match, path, search, entry.exact)
   const chord = kbNav ? chordForRoute(entry.href) : undefined
+  const onClick = entry.href === '/'
+    ? (event: MouseEvent) => {
+        if (!isPlainHomeClick(event, path) || search) return
+        event.preventDefault()
+        onClose?.()
+        requestHomeRefresh()
+      }
+    : undefined
   return (
     <>
       <Link
@@ -96,6 +105,7 @@ const GuideLink = ({ entry, showKeycaps = false }: { entry: GuideEntry, showKeyc
         className={active ? 'item active' : 'item'}
         aria-current={active ? 'page' : undefined}
         aria-describedby={chord ? descId : undefined}
+        onClick={onClick}
       >
         <entry.Icon size={24} filled={active} />
         <span className='label'>{entry.label}</span>
@@ -731,7 +741,7 @@ const GitHubIcon = () => (
   </svg>
 )
 
-const GuideSections = ({ onActivateEasterEgg }: { onActivateEasterEgg?: () => void } = {}) => {
+const GuideSections = ({ onActivateEasterEgg, onClose }: { onActivateEasterEgg?: () => void, onClose?: () => void } = {}) => {
   const session = useSession()
   const { handle, ready, signedIn } = session
   const hideShorts = useSetting('hideShorts')
@@ -741,8 +751,8 @@ const GuideSections = ({ onActivateEasterEgg }: { onActivateEasterEgg?: () => vo
   return (
     <div css={sectionsStyle}>
       <div className='section'>
-        {mainEntries.map(entry => <GuideLink key={entry.label} entry={entry} showKeycaps />)}
-        {signedOut ? SIGNED_OUT_ENTRIES.map(entry => <GuideLink key={entry.label} entry={entry} showKeycaps />) : undefined}
+        {mainEntries.map(entry => <GuideLink key={entry.label} entry={entry} showKeycaps onClose={onClose} />)}
+        {signedOut ? SIGNED_OUT_ENTRIES.map(entry => <GuideLink key={entry.label} entry={entry} showKeycaps onClose={onClose} />) : undefined}
       </div>
       {signedOut ? undefined : <YouSection handle={handle} viewer={ready ? playlistViewer(session) : undefined} />}
       <GroupsSection />
@@ -1111,7 +1121,7 @@ export const Guide = (
                 <Logo />
               </div>
               <div className='panel-sections'>
-                <GuideSections onActivateEasterEgg={onClose} />
+                <GuideSections onActivateEasterEgg={onClose} onClose={onClose} />
               </div>
             </nav>
           </div>
