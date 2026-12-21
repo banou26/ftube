@@ -13,12 +13,22 @@ const build = extensionBuild(process.env)
 if (!build.path) throw new Error('The cold seek comparison needs the FKN extension')
 const base = new URL(process.env.ORIGIN ?? 'https://youtube.fkn.app')
 
+// YouTube refuses far jumps to a browser that says it is automated, so start one like a viewer's, as plainTest does
+const options = extensionChromiumOptions()
+const probe = await chromium.launch({ ...options, args: ['--mute-audio'] })
+const userAgent = `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${probe.version()} Safari/537.36`
+await probe.close()
+
 const visit = async (seconds) => {
   const context = await chromium.launchPersistentContext('', {
     headless: true,
-    ...extensionChromiumOptions(),
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: ['--mute-audio', '--enable-unsafe-extension-debugging', '--autoplay-policy=no-user-gesture-required'],
+    ...options,
+    ignoreDefaultArgs: ['--disable-extensions', '--enable-automation'],
+    args: [
+      '--mute-audio', '--enable-unsafe-extension-debugging', '--autoplay-policy=no-user-gesture-required',
+      '--disable-blink-features=AutomationControlled',
+    ],
+    userAgent,
     viewport: { width: 1440, height: 900 },
   })
   try {
