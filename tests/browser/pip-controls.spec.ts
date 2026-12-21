@@ -1371,8 +1371,6 @@ test.describe('on a touch screen', () => {
 
     await page.addInitScript(setSignedIn, true)
     await page.addInitScript(installDocumentPipMock)
-    // a coarse pointer with the device's own share sheet would take Share there, in WebKit
-    await page.addInitScript(() => Object.defineProperty(navigator, 'share', { configurable: true, value: undefined }))
     await setupOfflineApp(page)
     await page.setViewportSize({ width: 1280, height: 800 })
     // the bounce of a press then stays on, so a press that rated still shows once its rating came back

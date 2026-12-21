@@ -258,7 +258,7 @@ test('Share on a Shorts tile and in the Shorts player gives the Short\'s /shorts
   const dialog = page.getByRole('dialog', { name: 'Share' })
   await expect(dialog.getByRole('textbox', { name: 'Share link' })).toHaveValue(`https://youtube.fkn.app/shorts/${NAMED_SHORT}`)
   // youtube.com's Shorts player's sheet has no Embed and no Start at (measured signed out at 1280 px, 2026-11-10)
-  await expect(dialog.locator('.target')).toHaveText(['Messages', 'WhatsApp', 'Facebook', 'X', 'Email', 'Reddit', 'Pinterest', 'LinkedIn'])
+  await expect(dialog.locator('.target')).toHaveText(['Social', 'Messages', 'WhatsApp', 'Facebook', 'X', 'Email', 'Reddit', 'Pinterest', 'LinkedIn'])
   await expect(dialog.getByRole('checkbox')).toHaveCount(0)
 })
 

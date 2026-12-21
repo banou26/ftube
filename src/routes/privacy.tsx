@@ -289,6 +289,10 @@ export const PrivacyPage = () => {
           Better titles and thumbnails: Using <a className='link' href={DEARROW_URL} target='_blank' rel='noreferrer'>DeArrow</a>
         </p>
         <p>
+          Share on Social: When you pick Social in the Share window, FTube hands it the video's link and title, and Social
+          sends them end-to-end encrypted to the friend you choose.
+        </p>
+        <p>
           Live activity (off by default): When Share what I'm watching (Discord Rich Presence) is turned on in Settings
           and approved in Social, FTube sends only the selected content types (videos, Shorts, livestreams) and enabled
           fields (video title, optional channel name and avatar, thumbnail, playback progress, watch links/button, and

@@ -3,7 +3,7 @@ import type { ClipRange } from '../player/clips'
 
 import { css } from '@emotion/react'
 import { Scissors } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 
 import { clampTrimRange, MIN_CLIP_MS } from '../downloads/trim'
 import { FTUBE_SHARE_ORIGIN } from '../origins'
@@ -11,9 +11,11 @@ import { clampClipRange, trimRangeToClip } from '../player/clips'
 import { embedCode, shortsLink, watchLink, youtubeShortsLink, youtubeWatchLink } from '../player/links'
 import { playheadOf } from '../player/seek'
 import { playerHost, usePlayerSession } from '../player/session'
+import { loadedLiveActivitySocial, loadLiveActivitySocial, type LiveActivitySocial } from '../social/live-activity-bridge'
 import { ClipRangeEditor, clipEditorStyle, useWatchClipPreview } from './clip-range-editor'
 import { formatDuration } from './format'
 import { Rail } from './rail'
+import { useBackCloses } from './ui/back-closes'
 import { Dialog } from './ui/dialog'
 import { showToast } from './ui/toast'
 
@@ -320,6 +322,21 @@ const TARGETS: readonly Target[] = [
   },
 ]
 
+const SOCIAL_MARK = (
+  <>
+    <circle cx='30' cy='30' r='30' fill='#1b2432' />
+    <rect x='18' y='18' width='14' height='14' rx='3.2' fill='#fff' />
+    <rect x='27' y='27' width='14' height='14' rx='3.2' fill='none' stroke='#fff' strokeWidth='2.3' />
+  </>
+)
+
+const MORE_MARK = (
+  <>
+    <circle cx='30' cy='30' r='30' fill='#f4f4f4' />
+    <path d='M20 30h.01M30 30h.01M40 30h.01' fill='none' stroke='#606060' strokeWidth='4.4' strokeLinecap='round' />
+  </>
+)
+
 const EMBED_MARK = (
   <>
     <circle cx='30' cy='30' r='30' fill='#f4f4f4' />
@@ -327,9 +344,18 @@ const EMBED_MARK = (
   </>
 )
 
-// m.youtube.com hands a touch browser's Share to the device's own share sheet, with the link alone; youtube.com's
-// desktop site opens its dialog even where the browser has a sheet (both measured 2026-11-10)
-const deviceSheet = () => typeof navigator.share === 'function' && matchMedia('(pointer: coarse)').matches
+/** Opens Social's window to send the link to a friend. Browsers allow it only from the press itself. */
+const sendOnSocial = (url: string, title: string | undefined) => {
+  const share = (social: LiveActivitySocial) => social.share({ url, title })
+  const social = loadedLiveActivitySocial()
+  void (social ? share(social) : loadLiveActivitySocial().then(share)).then((answer) => {
+    if (!answer.ok) showToast(answer.reason === 'blocked' ? 'Allow pop-ups to share on Social' : 'Could not open Social')
+    else if (answer.sent) showToast('Sent on Social')
+  }, () => showToast('Could not open Social'))
+}
+
+// a phone's or tablet's own share sheet; youtube.com offers none on a desktop, even where the browser has one
+const hasDeviceSheet = () => typeof navigator.share === 'function' && matchMedia('(pointer: coarse)').matches
 
 const initialDurationMs = (videoId: string, hasWatchPlayer: boolean, durationSeconds?: number): number => {
   if (durationSeconds !== undefined && Number.isFinite(durationSeconds) && durationSeconds > 0) {
@@ -373,7 +399,8 @@ export const ShareDialog = (
   const [embedMute, setEmbedMute] = useState(false)
   const [embedLoop, setEmbedLoop] = useState(false)
   const [embedJsApi, setEmbedJsApi] = useState(false)
-  const [view, setView] = useState<'device' | 'share' | 'embed'>(() => deviceSheet() ? 'device' : 'share')
+  const [view, setView] = useState<'share' | 'embed'>('share')
+  const [deviceSheet] = useState(hasDeviceSheet)
   const [durationMs, setDurationMs] = useState(() => short || isLive ? 0 : initialDurationMs(videoId, hasWatchPlayer, durationSeconds))
   const [videoLive, setVideoLive] = useState(false)
   const initialClip = !short && !isLive && hasWatchPlayer ? player.clip : undefined
@@ -385,6 +412,10 @@ export const ShareDialog = (
   const { startMs, endMs } = rangeMs
   const rangeEditedRef = useRef(false)
   const durationRef = useRef(0)
+
+  useEffect(() => {
+    void loadLiveActivitySocial().catch(() => {})
+  }, [])
 
   useEffect(() => {
     rangeEditedRef.current = false
@@ -462,6 +493,9 @@ export const ShareDialog = (
     onCloseRef.current()
   }, [restoreWatchStateRef])
 
+  // where the device's own sheet, which Back closes, used to open
+  useBackCloses(deviceSheet, handleClose)
+
   const effectiveLive = isLive || videoLive
   const canClip = !short && !effectiveLive && durationMs >= 2_000
   const activeClip: ClipRange | undefined = canClip && clipEnabled && endMs > startMs
@@ -480,16 +514,11 @@ export const ShareDialog = (
     : youtubeWatchLink(videoId, { list, t: useStart && !activeClip ? startAt : undefined })
   const still = short ? undefined : `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/maxresdefault.jpg`
 
-  // a layout effect, so the sheet is asked for as soon as the dialog opens: a browser opens it only shortly after a press
-  useLayoutEffect(() => {
-    if (view !== 'device') return
+  const openDeviceSheet = () => {
     void navigator.share({ url }).then(handleClose, (error: unknown) => {
-      if (error instanceof DOMException && error.name === 'AbortError') handleClose()
-      else setView('share')
+      if (!(error instanceof DOMException && error.name === 'AbortError')) showToast('Could not open the share sheet')
     })
-  }, [])
-
-  if (view === 'device') return null
+  }
 
   if (view === 'embed') {
     const startParam = activeClip
@@ -663,7 +692,19 @@ export const ShareDialog = (
           )
           : undefined}
         <div className='targets'>
-          <Rail label='share targets' count={TARGETS.length + (short ? 0 : 1)}>
+          <Rail label='share targets' count={TARGETS.length + 1 + (deviceSheet ? 1 : 0) + (short ? 0 : 1)}>
+            <button type='button' className='target' onClick={() => sendOnSocial(url, title)}>
+              <Mark>{SOCIAL_MARK}</Mark>
+              Social
+            </button>
+            {deviceSheet
+              ? (
+                <button type='button' className='target' onClick={openDeviceSheet}>
+                  <Mark>{MORE_MARK}</Mark>
+                  More
+                </button>
+              )
+              : undefined}
             {short
               ? undefined
               : (

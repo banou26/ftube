@@ -1,3 +1,4 @@
+import type { ShareAnswer } from '@banou/social'
 import type { Page } from '@playwright/test'
 
 /** What Social answers an app, as `@banou/social`'s `Access`. */
@@ -76,6 +77,10 @@ const social = {
       asked: now.asked.filter(one => !what.includes(one)),
     }))
   },
+  share: (shared) => {
+    record('share', shared)
+    return Promise.resolve(JSON.parse(sessionStorage.getItem('__mockSocialShare') || '{"ok":true,"sent":true}'))
+  },
   activity: () => {
     record('activity')
     let over = false
@@ -125,6 +130,10 @@ export const holdSocialAnswer = async (page: Page) => {
 /** Writes what Social answers from now on, as the person allowing or stopping it in Social's popup. */
 export const setMockAccess = (page: Page, access: MockAccess) =>
   page.evaluate(next => sessionStorage.setItem('__mockSocialAccess', JSON.stringify(next)), access)
+
+/** What Social's share answers from now on: whether the person sent the link, or why no window opened. */
+export const setMockShare = (page: Page, answer: ShareAnswer) =>
+  page.evaluate(next => sessionStorage.setItem('__mockSocialShare', JSON.stringify(next)), answer)
 
 export const readSocialCalls = (page: Page) =>
   page.evaluate(() => ((window as unknown as { __mockSocialCalls?: MockSocialCall[] }).__mockSocialCalls ?? []))

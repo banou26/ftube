@@ -1,9 +1,9 @@
 import { waitForBroker } from '../engine/platform'
 
-/** The calls of `@banou/social` FTube's live activity and its Settings make. */
+/** The calls of `@banou/social` FTube's live activity, its Settings and the Share window make. */
 export type LiveActivitySocial = Pick<
   typeof import('./index').social,
-  'access' | 'onAccess' | 'ask' | 'setup' | 'stop' | 'activity'
+  'access' | 'onAccess' | 'ask' | 'setup' | 'stop' | 'activity' | 'share'
 >
 
 let loaded: LiveActivitySocial | undefined

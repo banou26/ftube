@@ -3,8 +3,8 @@ import { expect, test } from './test'
 const VIDEO_ID = 'dQw4w9WgXcQ'
 const SHORT_ID = 'y2Vqj-59Hqc'
 
-// youtube.com's targets in its order, measured signed out at 1280 and 412 px on 2026-11-10
-const TARGETS = ['Embed', 'Messages', 'WhatsApp', 'Facebook', 'X', 'Email', 'Reddit', 'Pinterest', 'LinkedIn']
+// Social, then youtube.com's targets in its order, measured signed out at 1280 and 412 px on 2026-11-10
+const TARGETS = ['Social', 'Embed', 'Messages', 'WhatsApp', 'Facebook', 'X', 'Email', 'Reddit', 'Pinterest', 'LinkedIn']
 
 test('offers youtube.com\'s share targets, each opening its share address with the link', async ({ page }) => {
   test.setTimeout(240_000)
@@ -31,7 +31,7 @@ test('offers youtube.com\'s share targets, each opening its share address with t
   await expect(linkedIn).toBeInViewport({ ratio: 1 })
   await expect(dialog.getByRole('button', { name: 'More share targets', exact: true })).toHaveCount(0)
   await dialog.getByRole('button', { name: 'Previous share targets', exact: true }).click()
-  await expect(dialog.getByRole('button', { name: 'Embed', exact: true })).toBeInViewport({ ratio: 1 })
+  await expect(dialog.getByRole('button', { name: 'Social', exact: true })).toBeInViewport({ ratio: 1 })
 
   const link = dialog.getByRole('textbox', { name: 'Share link' })
   await expect(link).toHaveValue(`https://youtube.fkn.app/watch?v=${VIDEO_ID}`)
@@ -95,7 +95,7 @@ test('a Short\'s targets carry its /shorts/ link and title, as youtube.com\'s Sh
 test.describe('on a touch phone', () => {
   test.use({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true })
 
-  test('hands Share to the device\'s share sheet with the link, as m.youtube.com does', async ({ page }) => {
+  test('hands the link to the device\'s share sheet from More, a Short\'s as its /shorts/ link', async ({ page }) => {
     test.setTimeout(240_000)
     await page.addInitScript(() => {
       const shared: ShareData[] = []
@@ -104,35 +104,23 @@ test.describe('on a touch phone', () => {
         configurable: true,
         value: (data: ShareData) => {
           shared.push(data)
-          const error = (window as unknown as { shareError?: string }).shareError
-          return error === undefined ? Promise.resolve() : Promise.reject(new DOMException(error, error))
+          return Promise.resolve()
         },
       })
     })
     const shared = () => page.evaluate(() => (window as unknown as { shared: ShareData[] }).shared)
-    const shareError = (name: string) => page.evaluate(error => Object.assign(window, { shareError: error }), name)
     await page.goto(`/watch?v=${VIDEO_ID}`)
-    const share = page.locator('.actions').getByRole('button', { name: 'Share', exact: true })
     const dialog = page.getByRole('dialog', { name: 'Share' })
-    await share.tap({ timeout: 120_000 })
+    const more = dialog.getByRole('button', { name: 'More', exact: true })
+    await page.locator('.actions').getByRole('button', { name: 'Share', exact: true }).tap({ timeout: 120_000 })
+    await expect(dialog).toBeInViewport({ ratio: 1 })
+    await more.tap()
     await expect.poll(shared).toEqual([{ url: `https://youtube.fkn.app/watch?v=${VIDEO_ID}` }])
     await expect(dialog).toHaveCount(0)
 
-    // a sheet the person cancels leaves nothing open
-    await shareError('AbortError')
-    await share.tap()
-    await expect.poll(async () => (await shared()).length).toBe(2)
-    await expect(dialog).toHaveCount(0)
-
-    // a sheet the browser refuses leaves the dialog, whole on the screen
-    await shareError('NotAllowedError')
-    await share.tap()
-    await expect(dialog.getByRole('link', { name: 'WhatsApp', exact: true })).toBeVisible()
-    await expect(dialog).toBeInViewport({ ratio: 1 })
-
-    // a Short hands over its /shorts/ link, as m.youtube.com's Shorts player does
     await page.goto(`/shorts/${SHORT_ID}`)
     await page.locator(`[data-short-id="${SHORT_ID}"]`).getByRole('button', { name: 'Share', exact: true }).tap({ timeout: 120_000 })
+    await more.tap()
     await expect.poll(shared).toEqual([{ url: `https://youtube.fkn.app/shorts/${SHORT_ID}` }])
     await expect(dialog).toHaveCount(0)
   })
