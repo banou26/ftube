@@ -199,7 +199,7 @@ test('a watch page\'s later comments that failed say so under the list and load 
   const before = await comments.locator('.comment').count()
 
   await fail(page, 'next', serverError)
-  await comments.getByRole('button', { name: 'Show more', exact: true }).click()
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
   const alert = await failureShown(page, comments)
 
   await restore(page, 'next')

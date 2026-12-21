@@ -28,7 +28,17 @@ const sentinelStyle = css`
 
 const ROOT_MARGIN = '1200px 0px'
 
-export const FeedSentinel = ({ onVisible, disabled }: { onVisible: () => void, disabled?: boolean }) => {
+export const FeedSentinel = ({
+  onVisible,
+  disabled,
+  root,
+  rootMargin,
+}: {
+  onVisible: () => void
+  disabled?: boolean
+  root?: Element | null
+  rootMargin?: string
+}) => {
   const ref = useRef<HTMLDivElement>(null)
   const onVisibleRef = useRef(onVisible)
   // held in a ref so a parent re-render does not re-arm the observer and fire onVisible again for a page already in flight
@@ -41,11 +51,11 @@ export const FeedSentinel = ({ onVisible, disabled }: { onVisible: () => void, d
       entries => {
         if (entries.some(entry => entry.isIntersecting)) onVisibleRef.current()
       },
-      { rootMargin: ROOT_MARGIN },
+      { root: root ?? null, rootMargin: rootMargin ?? ROOT_MARGIN },
     )
     observer.observe(node)
     return () => observer.disconnect()
-  }, [disabled])
+  }, [disabled, root, rootMargin])
 
   return <div css={sentinelStyle} ref={ref} aria-hidden='true' />
 }

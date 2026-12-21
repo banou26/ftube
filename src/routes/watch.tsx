@@ -45,6 +45,7 @@ import ShareDialog from '../components/share-dialog'
 import SubscribeButton, { subscribeStyle } from '../components/subscribe-button'
 import { computeVisibleWatchActions } from '../components/watch-actions-layout'
 import { FeedSentinel } from '../components/use-infinite-feed'
+import { COMPACT_CARD_PITCH_PX, computeEndOfCommentsSplit, DEFAULT_SIDEBAR_FIT_COUNT, MIN_SIDEBAR_FIT_COUNT } from '../components/watch-end-suggestions'
 import { useQuickShare } from '../components/use-quick-share'
 import { VerifiedBadge } from '../components/verified-badge'
 import { VideoCard, VideoCardSkeleton } from '../components/video-card'
@@ -102,7 +103,7 @@ const style = css`
      shared out across intrinsic rows, so a min-content plus auto pair still
      inflated row 1 (measured: a 2007px gap). A flexible track absorbs that
      excess instead. */
-  grid-template-rows: min-content min-content 1fr;
+  grid-template-rows: min-content min-content 1fr auto;
   align-items: start;
   gap: 0 1.6rem;
   padding: 1.2rem 1.6rem 2.4rem;
@@ -296,6 +297,30 @@ const style = css`
     cursor: default;
   }
 
+  .comments-end-suggestions {
+    grid-column: 1 / -1;
+    grid-row: 4;
+    margin-top: 2.8rem;
+    padding-top: 2rem;
+    border-top: 1px solid var(--border-subtle);
+    min-width: 0;
+  }
+
+  .comments-end-heading {
+    margin: 0 0 1.6rem;
+    font-size: 1.8rem;
+    font-weight: 700;
+    line-height: 2.4rem;
+    color: var(--text-primary);
+  }
+
+  .comments-end-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 28rem), 1fr));
+    column-gap: 1.6rem;
+    row-gap: 2.4rem;
+  }
+
   /* The columns join this grid in the default view. youtube.com's theater, measured 2026-11-10, runs the player edge
      to edge and keeps the default view's column widths and centering under it, so there they take a grid of their
      own. From 1000 to 1007 px wide the two overflow the margins evenly there. */
@@ -316,7 +341,7 @@ const style = css`
   &.theater .columns {
     display: grid;
     grid-template-columns: minmax(64rem, var(--player-max)) var(--sidebar);
-    grid-template-rows: min-content 1fr;
+    grid-template-rows: min-content 1fr auto;
     justify-content: center;
     align-items: start;
     gap: 0 1.6rem;
@@ -329,6 +354,10 @@ const style = css`
 
   &.theater .comments-slot {
     grid-row: 2;
+  }
+
+  &.theater .comments-end-suggestions {
+    grid-row: 3;
   }
 
   /* youtube.com's default theater caps height at window height minus 169px
@@ -950,6 +979,14 @@ const style = css`
     background: var(--bg-hover-strong);
   }
 
+  &[data-ambient-full-page='true'] .comments-end-suggestions {
+    border-top-color: var(--ambient-glass-border, rgba(255, 255, 255, 0.24));
+  }
+
+  &[data-ambient-full-page='true'] .comments-end-heading {
+    text-shadow: var(--ambient-glass-text-shadow, 0 1px 2px rgba(0, 0, 0, 0.55));
+  }
+
   &[data-ambient-full-page='true'] .related-retry,
   &[data-ambient-full-page='true'] .show-more-related {
     border-color: var(--ambient-glass-border, rgba(255, 255, 255, 0.24));
@@ -1199,6 +1236,11 @@ const WatchPage = () => {
   const [chipError, setChipError] = useState<string>()
   const [moreLoading, setMoreLoading] = useState(false)
   const [moreFailedCursor, setMoreFailedCursor] = useState<string>()
+  const [commentsEnded, setCommentsEnded] = useState(false)
+  const [frozenSidebarCount, setFrozenSidebarCount] = useState<number>()
+  const commentsSlotRef = useRef<HTMLDivElement>(null)
+  const secondaryRef = useRef<HTMLElement>(null)
+  const suggestionsListRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     relatedRequestRef.current.seq += 1
@@ -1210,6 +1252,8 @@ const WatchPage = () => {
     setChipError(undefined)
     setMoreLoading(false)
     setMoreFailedCursor(undefined)
+    setCommentsEnded(false)
+    setFrozenSidebarCount(undefined)
     return () => {
       relatedRequestRef.current.seq += 1
     }
@@ -1224,6 +1268,9 @@ const WatchPage = () => {
 
   const watch = watchData?.watch
   const oneColumn = useMediaQuery(ONE_COLUMN)
+  useEffect(() => {
+    setFrozenSidebarCount(undefined)
+  }, [activeChipId, oneColumn, commentsEnded])
   const [commentsFor, setCommentsFor] = useState<string>()
   const closeComments = useCallback(() => setCommentsFor(undefined), [])
   const canDiscuss = Boolean(watch && !watch.commentsHidden)
@@ -1341,6 +1388,7 @@ const WatchPage = () => {
     setChipError(undefined)
     setMoreLoading(false)
     setMoreFailedCursor(undefined)
+    setFrozenSidebarCount(undefined)
     if (chipId === '') {
       setFilteredPages(undefined)
       setChipLoading(false)
@@ -1588,6 +1636,35 @@ const WatchPage = () => {
     if (unavailable) return
     return registerWatchAmbientStage(stageRef.current)
   }, [unavailable, videoId])
+
+  useLayoutEffect(() => {
+    if (!commentsEnded || oneColumn || frozenSidebarCount !== undefined || !related) return
+    const commentsBottom = commentsSlotRef.current?.getBoundingClientRect().bottom ?? 0
+    const listEl = suggestionsListRef.current ?? secondaryRef.current
+    const suggestionsTop = listEl?.getBoundingClientRect().top ?? commentsBottom
+    const firstCard = suggestionsListRef.current?.querySelector('article')
+    const cardPitch = firstCard ? Math.max(48, Math.round(firstCard.getBoundingClientRect().height + 8)) : COMPACT_CARD_PITCH_PX
+    const fit = Math.max(MIN_SIDEBAR_FIT_COUNT, Math.ceil(Math.max(0, commentsBottom - suggestionsTop) / cardPitch))
+    setFrozenSidebarCount(Math.min(related.length, fit))
+  }, [commentsEnded, oneColumn, frozenSidebarCount, related])
+
+  const showingSuggestionsTab = !useTabs || currentTab === 'suggestions'
+  const endSplit = computeEndOfCommentsSplit({
+    totalRelated: related?.length ?? 0,
+    hasMoreRelated: Boolean(relatedCursor),
+    commentsEnded,
+    oneColumn,
+    showingSuggestionsTab,
+    sidebarFitCount: frozenSidebarCount ?? DEFAULT_SIDEBAR_FIT_COUNT,
+    frozenSidebarCount,
+  })
+  const sidebarRelated = related && !oneColumn ? related.slice(0, endSplit.sidebarCount) : related
+  const endGridVideos = related && endSplit.showEndGrid ? related.slice(endSplit.gridStartIndex) : []
+
+  useEffect(() => {
+    if (!endSplit.autoLoadForGrid || !relatedCursor || moreLoading || chipLoading || chipError || moreFailedCursor === relatedCursor) return
+    void loadMoreRelated()
+  }, [endSplit.autoLoadForGrid, relatedCursor, moreLoading, chipLoading, chipError, moreFailedCursor, loadMoreRelated])
 
   if (unavailable) {
     return (
@@ -1862,7 +1939,7 @@ const WatchPage = () => {
         </div>
         {useTabs || watchFetching || playlist || queue.items.length > 0 || (watch?.isLive && !oneColumn && !theaterChatDocked) || (replayOpen && !theaterChatDocked) || (related && related.length > 0) || relatedChips.length > 0 || chipLoading || Boolean(chipError) || (!oneColumn && videoPanel)
           ? (
-            <aside className='secondary'>
+            <aside className='secondary' ref={secondaryRef}>
               {useTabs && (
                 <WatchSideTabs
                   panel={sideId}
@@ -1933,9 +2010,13 @@ const WatchPage = () => {
                           : RELATED_SKELETON_KEYS.map(key => <VideoCardSkeleton key={key} />)}
                       </div>
                     )
-                    : related
-                    ? related.map(item => <VideoCardCompact key={item.id} video={item} inlinePreview recommendable />)
-                    : RELATED_SKELETON_KEYS.map(key => <VideoCardCompactSkeleton key={key} />)}
+                    : (
+                      <div className='watch-side-content' ref={suggestionsListRef}>
+                        {sidebarRelated
+                          ? sidebarRelated.map(item => <VideoCardCompact key={item.id} video={item} inlinePreview recommendable />)
+                          : RELATED_SKELETON_KEYS.map(key => <VideoCardCompactSkeleton key={key} />)}
+                      </div>
+                    )}
                   {relatedCursor && !chipError
                     ? oneColumn
                       ? (
@@ -1948,6 +2029,8 @@ const WatchPage = () => {
                           {moreLoading ? 'Loading…' : moreFailedCursor === relatedCursor ? 'Retry' : 'Show more'}
                         </button>
                       )
+                      : !endSplit.sidebarInfiniteScroll
+                      ? undefined
                       : moreFailedCursor === relatedCursor
                       ? (
                         <button
@@ -1971,7 +2054,7 @@ const WatchPage = () => {
             </aside>
           )
           : undefined}
-        <div className='comments-slot'>
+        <div className='comments-slot' ref={commentsSlotRef}>
           {!oneColumn && commentsReady && !watchFetching && watch && !watch.commentsHidden
             ? (
               <Suspense fallback={null}>
@@ -1980,11 +2063,52 @@ const WatchPage = () => {
                   videoId={videoId}
                   commentCountText={watch.commentCountText}
                   extraCustomEmojis={chatEmojis.videoId === videoId ? chatEmojis.items : undefined}
+                  onEndReached={setCommentsEnded}
                 />
               </Suspense>
             )
             : undefined}
         </div>
+        {endSplit.showEndGrid && !chipError
+          ? (
+            <section className='comments-end-suggestions' data-comments-end-grid='true' aria-label='Suggested videos'>
+              <h2 className='comments-end-heading'>Suggested videos</h2>
+              <div className='comments-end-grid'>
+                {endGridVideos.length > 0
+                  ? endGridVideos.map(item => (
+                    <VideoCard
+                      key={item.id}
+                      video={item.isShort ? { ...item, isShort: undefined } : item}
+                      variant='shelf'
+                      inlinePreview
+                      recommendable
+                    />
+                  ))
+                  : moreLoading
+                  ? RELATED_SKELETON_KEYS.slice(0, 4).map(key => <VideoCardSkeleton key={key} />)
+                  : undefined}
+              </div>
+              {moreFailedCursor === relatedCursor && relatedCursor
+                ? (
+                  <button
+                    type='button'
+                    className='show-more-related'
+                    disabled={moreLoading || chipLoading}
+                    onClick={() => void loadMoreRelated()}
+                  >
+                    Retry
+                  </button>
+                )
+                : moreLoading && endGridVideos.length > 0
+                ? <p className='related-notice' role='status'>Loading more videos…</p>
+                : undefined}
+              <FeedSentinel
+                onVisible={() => void loadMoreRelated()}
+                disabled={moreLoading || chipLoading || !relatedCursor || moreFailedCursor === relatedCursor}
+              />
+            </section>
+          )
+          : undefined}
       </div>
       {theaterChatDocked
         ? <aside className='theater-chat-rail' aria-label='Live chat rail'>{replaySlotNode ?? liveChatSlot}</aside>

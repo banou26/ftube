@@ -34,7 +34,8 @@ import { showToast } from './ui/toast'
 import { ReadMore } from './read-more'
 import { RichText } from './rich-text'
 import { Menu, MenuItem } from './ui/menu'
-import { useInfiniteFeed } from './use-infinite-feed'
+import { EMPTY_PAGES_LIMIT } from '../feeds/filter'
+import { FeedSentinel, useInfiniteFeed } from './use-infinite-feed'
 import { VerifiedBadge } from './verified-badge'
 import { signIn } from '../sign-in'
 
@@ -1927,12 +1928,48 @@ const RydReplies = ({ rootId, count }: { rootId: string, count: number }) => {
   )
 }
 
-const RydComments = ({ videoId, compact = false }: { videoId: string, compact?: boolean }) => {
+const useScrollActivated = (scrollRoot: Element | null, compact: boolean) => {
+  const [scrolled, setScrolled] = useState(() => !compact && typeof window !== 'undefined' && window.scrollY > 0)
+  useEffect(() => {
+    if (scrolled) return
+    const target: EventTarget | null = compact ? scrollRoot : typeof window !== 'undefined' ? window : null
+    if (!target) return
+    const activate = () => setScrolled(true)
+    const onScroll = () => {
+      const offset = compact ? (scrollRoot?.scrollTop ?? 0) : window.scrollY
+      if (offset > 0) activate()
+    }
+    const onWheel = (event: Event) => {
+      if ((event as WheelEvent).deltaY > 0) activate()
+    }
+    target.addEventListener('scroll', onScroll, { passive: true })
+    target.addEventListener('wheel', onWheel, { passive: true })
+    return () => {
+      target.removeEventListener('scroll', onScroll)
+      target.removeEventListener('wheel', onWheel)
+    }
+  }, [scrolled, compact, scrollRoot])
+  return scrolled
+}
+
+const RydComments = ({
+  videoId,
+  compact = false,
+  onEndReached,
+  scrollRoot,
+}: {
+  videoId: string
+  compact?: boolean
+  onEndReached?: (ended: boolean) => void
+  scrollRoot?: Element | null
+}) => {
+  const scrollActivated = useScrollActivated(scrollRoot ?? null, compact)
   const [enabled, setEnabled] = useState(() => getSettings().showDislikes)
   const [sort, setSort] = useState<RydCommentSort>('top')
   const [items, setItems] = useState<RydComment[]>([])
   const [cursor, setCursor] = useState<string | undefined>(undefined)
   const [loading, setLoading] = useState(false)
+  const [moreFailed, setMoreFailed] = useState(false)
 
   useEffect(() => subscribeSettings(settings => setEnabled(settings.showDislikes)), [])
 
@@ -1940,12 +1977,14 @@ const RydComments = ({ videoId, compact = false }: { videoId: string, compact?: 
     if (!enabled) {
       setItems([])
       setCursor(undefined)
+      setMoreFailed(false)
       return
     }
     const controller = new AbortController()
     setLoading(true)
     setItems([])
     setCursor(undefined)
+    setMoreFailed(false)
     void fetchRydComments(videoId, sort, undefined, controller.signal).then((page) => {
       if (controller.signal.aborted) return
       setLoading(false)
@@ -1956,12 +1995,24 @@ const RydComments = ({ videoId, compact = false }: { videoId: string, compact?: 
     return () => controller.abort()
   }, [videoId, sort, enabled])
 
+  useEffect(() => {
+    onEndReached?.(!enabled || (!loading && !cursor && !moreFailed))
+  }, [enabled, loading, cursor, moreFailed, onEndReached])
+
+  useEffect(() => () => {
+    onEndReached?.(false)
+  }, [onEndReached])
+
   const onMore = () => {
     if (!cursor || loading) return
     setLoading(true)
+    setMoreFailed(false)
     void fetchRydComments(videoId, sort, cursor).then((page) => {
       setLoading(false)
-      if (!page) return
+      if (!page) {
+        setMoreFailed(true)
+        return
+      }
       setItems(current => {
         const seen = new Set(current.map(item => item.id))
         return [...current, ...page.items.filter(item => !seen.has(item.id))]
@@ -2019,13 +2070,23 @@ const RydComments = ({ videoId, compact = false }: { videoId: string, compact?: 
           </div>
         ))}
       </div>
-      {cursor
+      {moreFailed
         ? (
           <button type='button' className='show-more' disabled={loading} onClick={onMore}>
-            Show more
+            Retry
           </button>
         )
-        : undefined}
+        : (
+          <>
+            {loading && items.length > 0 ? <p className='empty-notice' role='status'>Loading more comments…</p> : undefined}
+            <FeedSentinel
+              onVisible={onMore}
+              disabled={!scrollActivated || loading || !cursor || moreFailed}
+              root={scrollRoot}
+              rootMargin={compact ? '400px 0px' : '1200px 0px'}
+            />
+          </>
+        )}
     </>
   )
   return compact ? content : <section css={style} data-ryd-comments='true'>{content}</section>
@@ -2039,6 +2100,7 @@ type CommentsProps = {
   extraCustomEmojis?: readonly CustomEmoji[]
   variant?: 'default' | 'compact'
   onClose?: () => void
+  onEndReached?: (ended: boolean) => void
 }
 
 /** Reset search pages, filter selection and open profiles when a reused panel moves to another discussion. */
@@ -2046,8 +2108,10 @@ export const Comments = (props: CommentsProps) => (
   <Discussion key={props.post ? `post:${props.post.channelId}:${props.post.id}` : props.videoId} {...props} />
 )
 
-const Discussion = ({ videoId, post, commentCountText, extraCustomEmojis, variant = 'default', onClose }: CommentsProps) => {
+const Discussion = ({ videoId, post, commentCountText, extraCustomEmojis, variant = 'default', onClose, onEndReached }: CommentsProps) => {
   const compact = variant === 'compact'
+  const [compactScroll, setCompactScroll] = useState<HTMLDivElement | null>(null)
+  const scrollActivated = useScrollActivated(compactScroll, compact)
   const panelId = useId()
   const [view, setView] = useState(() => getSettings().defaultCommentView)
   const [topic, chooseTopic] = useState<string>()
@@ -2093,8 +2157,9 @@ const Discussion = ({ videoId, post, commentCountText, extraCustomEmojis, varian
   // The client keeps its previous result while retrieving another sort or continuation.
   const current = operation?.variables.sort === sort && (operation.variables.cursor ?? null) === cursor
   const page = current ? post ? postComments.data?.postComments : videoComments.data?.comments : undefined
+  const allPages = page ? [...loadedPages, page] : loadedPages
   const { items: roots } = useInfiniteFeed({
-    pages: page ? [...loadedPages, page] : loadedPages,
+    pages: allPages,
     key: comment => comment.id
   })
   // the first page carries the full count ('2,461,151 Comments'); later pages carry none, and the watch read only the rounded '2.4M'
@@ -2110,9 +2175,27 @@ const Discussion = ({ videoId, post, commentCountText, extraCustomEmojis, varian
   const initialError = Boolean(error && roots.length === 0 && !fetching)
   const isDisabled = Boolean(page?.disabled && roots.length === 0)
   const isEmpty = !fetching && !error && roots.length === 0 && !page?.cursor && !page?.disabled
+  const usesRyd = isDisabled && Boolean(videoId && !post)
   const search = useCommentSearch({ videoId, post, sort }, roots, page ? page.cursor : cursor, Boolean(firstPage && !isDisabled))
   const rows = search.query ? search.results?.items ?? [] : roots
   const { items, topics } = discussionView(rows, view, videoId, topic, Boolean(search.query))
+  const stalled = !search.query
+    && (view === 'timed' || view === 'topics')
+    && allPages.length >= EMPTY_PAGES_LIMIT
+    && allPages.slice(-EMPTY_PAGES_LIMIT).every(part => discussionView(part.items, view, videoId, topic, false).items.length === 0)
+  const commentsEnded = !search.query
+    && !fetching
+    && !error
+    && !initialError
+    && !stalled
+    && (isDisabled || isEmpty || Boolean(page && !page.cursor))
+  useEffect(() => {
+    if (usesRyd) return
+    onEndReached?.(commentsEnded)
+  }, [usesRyd, commentsEnded, onEndReached])
+  useEffect(() => () => {
+    onEndReached?.(false)
+  }, [onEndReached])
   const translation: CommentTranslationConfig = {
     autoTranslate: translatePrefs.autoTranslateComments && !search.query,
     targetLanguage,
@@ -2209,10 +2292,23 @@ const Discussion = ({ videoId, post, commentCountText, extraCustomEmojis, varian
       )}
       {!search.query && (error && !fetching
         ? <DataFailure error={error} reexecute={reexecute} />
-        : page?.cursor && (
-          <button type='button' className='show-more' disabled={fetching} onClick={onMore}>
-            Show more
-          </button>
+        : (
+          <>
+            {fetching && roots.length > 0 ? <p className='empty-notice' role='status'>Loading more comments…</p> : undefined}
+            {stalled && page?.cursor && !fetching
+              ? (
+                <button type='button' className='show-more' onClick={onMore}>
+                  Show more
+                </button>
+              )
+              : undefined}
+            <FeedSentinel
+              onVisible={onMore}
+              disabled={!scrollActivated || fetching || !page?.cursor || Boolean(error) || stalled}
+              root={compact ? compactScroll : null}
+              rootMargin={compact ? '400px 0px' : '1200px 0px'}
+            />
+          </>
         ))}
     </>
   )
@@ -2235,12 +2331,12 @@ const Discussion = ({ videoId, post, commentCountText, extraCustomEmojis, varian
               : undefined}
           </div>
         </div>
-        <div className='compact-scroll'>
+        <div className='compact-scroll' ref={setCompactScroll}>
           {!isDisabled && tools}
           {initialError
             ? <DataFailure error={error} reexecute={reexecute} />
             : isDisabled
-              ? (videoId && !post ? <RydComments videoId={videoId} compact /> : <p className='disabled-notice'>Comments are turned off.</p>)
+              ? (videoId && !post ? <RydComments videoId={videoId} compact onEndReached={onEndReached} scrollRoot={compactScroll} /> : <p className='disabled-notice'>Comments are turned off.</p>)
               : fetching && roots.length === 0
                 ? <p className='empty-notice'>Loading comments…</p>
                 : isEmpty
@@ -2268,7 +2364,7 @@ const Discussion = ({ videoId, post, commentCountText, extraCustomEmojis, varian
   }
   if (isEmpty && !count && view === 'top' && !search.query) return null
   if (isDisabled) {
-    if (videoId && !post) return <RydComments videoId={videoId} />
+    if (videoId && !post) return <RydComments videoId={videoId} onEndReached={onEndReached} />
     return (
       <section css={style}>
         <p className='disabled-notice'>Comments are turned off.</p>
