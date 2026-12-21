@@ -532,6 +532,46 @@ describe('FKN settings', () => {
     expect(imagesTwo.getProtected()).toBeUndefined()
   })
 
+  it('keeps a setting changed while the account’s background image downloads', async () => {
+    vi.useFakeTimers()
+    const server = cloud()
+    const firstImages = memoryImages()
+    await firstImages.store.save('bg-1', new Uint8Array([1, 2, 3]), 'one.png')
+    const first = client(server, memory(), structuredClone(preferences()), firstImages.store)
+    first.local.values.settings.pageBackground = { ...first.local.values.settings.pageBackground, kind: 'image', imageId: 'bg-1', imageName: 'one.png' }
+    await first.check()
+
+    const second = client(server, memory(), structuredClone(preferences()), memoryImages().store)
+    server.fs.promises.readFile.mockImplementationOnce(async () => {
+      second.local.values = structuredClone(second.local.values)
+      second.local.values.settings.shareLiveActivity = true
+      second.edited()
+      return new Uint8Array([1, 2, 3])
+    })
+    await second.check()
+    expect(second.local.values.settings).toMatchObject({ shareLiveActivity: true, pageBackground: { imageId: 'bg-1' } })
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(JSON.parse(server.state.text).values.settings.shareLiveActivity).toBe(true)
+  })
+
+  it('leaves the account as it is at sign-in when another tab changed this device while signed out', async () => {
+    const server = cloud()
+    const account = client(server)
+    await account.check()
+
+    server.state.availability = 'disconnected'
+    const tab = client(server)
+    await tab.check()
+    // a change followed from the other tab, which this tab does not count as its own edit
+    tab.local.values = structuredClone(tab.local.values)
+    tab.local.values.settings.showMostReplayed = false
+    server.state.availability = 'connected'
+    tab.accountChanged(true)
+    await tab.check()
+    expect(JSON.parse(server.state.text).values.settings.showMostReplayed).toBe(true)
+    expect(tab.local.values.settings.showMostReplayed).toBe(true)
+  })
+
   it('merges dismissed videos and channels concurrently and propagates undismiss and restore all', async () => {
     const server = cloud()
     const one = client(server)

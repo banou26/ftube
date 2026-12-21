@@ -19,6 +19,7 @@ import {
   DEFAULT_EMOJI_PICKER_SETTINGS,
 } from './components/emoji-picker-settings'
 import { normalizeLanguageCode } from './frame/captions'
+import { merge, record, same } from './merge'
 import {
   AMBIENT_AREA_DEFAULT,
   AMBIENT_FILL_MODE_DEFAULT,
@@ -310,14 +311,16 @@ const fallbackDefaults = (): Settings => ({
 
 export const defaultSettings = (): Settings => fallbackDefaults()
 
-const readStored = (area?: Storage | null): Partial<Record<keyof Settings, unknown>> | null | undefined => {
+type StoredSettings = Partial<Record<keyof Settings, unknown>>
+
+const readStored = (area?: Storage | null): StoredSettings | null | undefined => {
   try {
     if (area && area !== localStorage) return
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw === null) return null
     const parsed: unknown = JSON.parse(raw)
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Partial<Record<keyof Settings, unknown>>
+      return parsed as StoredSettings
     }
   } catch {
     // An unreadable entry differs from another tab explicitly removing the settings.
@@ -329,37 +332,91 @@ const read = (): Settings => {
   return stored ? coerce(stored) : fallbackDefaults()
 }
 
-let persisted = true
+/** `elsewhere` tells a change followed from another tab from one made in this tab. */
+type SettingsListener = (settings: Settings, elsewhere: boolean) => void
+
 let current = read()
-const listeners = new Set<(settings: Settings) => void>()
+// changes the storage refused (private mode, quota): they stand in this tab, and are stored with its next save
+let unsaved: Partial<Settings> = {}
+const listeners = new Set<SettingsListener>()
 
-export const readLatestSettings = (): Settings => {
-  if (!persisted) return current
-  const stored = readStored()
+const pick = <Key extends keyof Settings>(settings: Settings, keys: readonly Key[]) =>
+  Object.fromEntries(keys.map(key => [key, settings[key]])) as Pick<Settings, Key>
+
+const differing = (a: Settings, b: Settings) =>
+  (Object.keys({ ...a, ...b }) as (keyof Settings)[]).filter(key => !same(a[key], b[key]))
+
+const PLAYER_SETUP_KEYS = Object.keys(playerProfileDraft())
+// every save writes these; an optional setting is left out while it is unset
+const ALWAYS_STORED_KEYS = (Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[])
+  .filter(key => DEFAULT_SETTINGS[key] !== undefined && !PLAYER_SETUP_KEYS.includes(key))
+
+/** The stored settings, with this tab's own for any that a tab running an older build did not know and left out. */
+const adopt = (stored: StoredSettings): Settings => ({
+  ...coerce(stored),
+  ...pick(current, ALWAYS_STORED_KEYS.filter(key => !Object.hasOwn(stored, key))),
+  // the player setup is one choice, whose menu order also follows from its pages
+  ...(PLAYER_SETUP_KEYS.some(key => Object.hasOwn(stored, key)) ? {} : playerProfileDraft(current)),
+})
+
+const savedIn = (stored: ReturnType<typeof readStored>): Settings => {
   if (stored === undefined) return current
-  return stored ? coerce(stored) : fallbackDefaults()
+  return stored ? adopt(stored) : fallbackDefaults()
 }
 
-const publish = (next: Settings) => {
-  current = next
-  for (const listener of listeners) listener(next)
-  return next
+/** The settings as any tab last saved them. */
+export const readLatestSettings = (): Settings => ({ ...savedIn(readStored()), ...unsaved })
+
+// what a tab keeps from one video to the next: its sound, captions and view
+const TAB_KEYS = [
+  'volume', 'muted', 'stableVolume', 'captionsEnabled', 'captionsLanguage', 'captionsChosen', 'theater',
+] as const satisfies readonly (keyof Settings)[]
+// and what only the open video keeps, since a later one starts with the defaults set meanwhile
+const VIDEO_KEYS = [...TAB_KEYS, 'quality', 'playbackRate', 'maxPlaybackRate'] as const satisfies readonly (keyof Settings)[]
+
+let openVideos = 0
+
+const ownKeys = (): readonly (keyof Settings)[] => openVideos > 0 ? VIDEO_KEYS : []
+
+const publish = (next: Settings, elsewhere: boolean) => {
+  // a value that did not change stays the same object, so nothing that shows it is drawn again
+  const changed = new Set(differing(next, current))
+  current = { ...next, ...pick(current, (Object.keys(next) as (keyof Settings)[]).filter(key => !changed.has(key))) }
+  for (const listener of listeners) listener(current, elsewhere)
+  return current
 }
 
-// Read the latest value, since another write may have overtaken the queued event.
-// A profile change should update open editors without replaying playback or account settings.
+/** Takes over what is saved, except the settings `kept`, which stay as this tab has them. */
+const follow = (kept: readonly (keyof Settings)[]) => {
+  const next = { ...readLatestSettings(), ...pick(current, kept) }
+  if (differing(next, current).length > 0) publish(next, true)
+}
+
+// Follow what another tab saves. Read the latest value, since another write may have overtaken the queued event.
 if (typeof window !== 'undefined') window.addEventListener?.('storage', (event: StorageEvent) => {
   if (event.key !== STORAGE_KEY && event.key !== null) return
-  const stored = readStored(event.storageArea)
-  if (stored === undefined) return
-  const profile = playerProfileDraft(stored ?? undefined)
-  if (stored && !Object.keys(profile).some(key => Object.hasOwn(stored, key))) return
-  if (JSON.stringify(profile) !== JSON.stringify(playerProfileDraft(current))) publish({ ...current, ...profile })
+  if (readStored(event.storageArea) !== undefined) follow(ownKeys())
 })
+
+/**
+ * Keeps the sound, speed, quality, captions and view of the video open in this tab as they are here, whatever another
+ * tab sets for its own: muting one video must not silence another. Returns what ends it, for when the video closes.
+ */
+export const holdVideoSettings = () => {
+  openVideos += 1
+  return () => {
+    if (openVideos === 1) follow(TAB_KEYS)
+    // The next video of a playlist opens before this runs, and goes on with this tab's sound, captions and view.
+    setTimeout(() => {
+      openVideos -= 1
+      if (openVideos === 0) follow([])
+    })
+  }
+}
 
 export const getSettings = () => current
 
-export const subscribeSettings = (listener: (settings: Settings) => void) => {
+export const subscribeSettings = (listener: SettingsListener) => {
   listeners.add(listener)
   return () => {
     listeners.delete(listener)
@@ -376,7 +433,7 @@ export const useSetting = <Key extends keyof Settings>(key: Key): Settings[Key] 
   return value
 }
 
-export const updateSettings = (patch: Partial<Settings>) => {
+const applyPatch = (base: Settings, patch: Partial<Settings>): Settings => {
   const normalizedPatch: Partial<Settings> = {
     ...patch,
     ...('maxPlaybackRate' in patch ? { maxPlaybackRate: coerceMaxRate(patch.maxPlaybackRate) } : {}),
@@ -393,7 +450,7 @@ export const updateSettings = (patch: Partial<Settings>) => {
         ? {
             sponsorColor: patch.sponsorColor === undefined
               ? DEFAULT_SPONSOR_COLOR
-              : (normalizeHexColor(patch.sponsorColor) ?? current.sponsorColor),
+              : (normalizeHexColor(patch.sponsorColor) ?? base.sponsorColor),
           }
         : {}
     ),
@@ -416,18 +473,18 @@ export const updateSettings = (patch: Partial<Settings>) => {
   }
   const hasCustomColor = 'customThemeColor' in patch
   const autoAppIcon = hasCustomColor && !('appIcon' in patch)
-    ? normalizedPatch.customThemeColor && !current.customThemeColor && current.appIcon === 'default' && !current.appIconChosen
+    ? normalizedPatch.customThemeColor && !base.customThemeColor && base.appIcon === 'default' && !base.appIconChosen
       ? { appIcon: 'theme' as AppIconId }
-      : !normalizedPatch.customThemeColor && current.customThemeColor && current.appIcon === 'theme' && !current.appIconChosen
+      : !normalizedPatch.customThemeColor && base.customThemeColor && base.appIcon === 'theme' && !base.appIconChosen
         ? { appIcon: 'default' as AppIconId }
         : {}
     : {}
-  const nextMaxRate = normalizedPatch.maxPlaybackRate ?? current.maxPlaybackRate
+  const nextMaxRate = normalizedPatch.maxPlaybackRate ?? base.maxPlaybackRate
   const candidateRate = typeof normalizedPatch.playbackRate === 'number' && Number.isFinite(normalizedPatch.playbackRate)
     ? normalizedPatch.playbackRate
-    : current.playbackRate
-  const next: Settings = {
-    ...current,
+    : base.playbackRate
+  return {
+    ...base,
     ...normalizedPatch,
     ...autoAppIcon,
     playbackRate: toRate(candidateRate, nextMaxRate),
@@ -435,38 +492,55 @@ export const updateSettings = (patch: Partial<Settings>) => {
     ...('captionsEnabled' in patch ? { captionsChosen: true } : {}),
     ...('appIcon' in patch ? { appIconChosen: 'appIconChosen' in patch ? patch.appIconChosen : true } : {}),
   }
+}
+
+/**
+ * Saves one change on top of what any tab saved last, and returns it. Only what `change` changed is replayed on what is
+ * stored, so options that a tab running a newer build saved stay, inside a group of options too. `chosen` were picked by
+ * the person, and replace a stored value even where this build reads both the same.
+ */
+const save = (change: (latest: Settings) => Settings, chosen: readonly (keyof Settings)[] = []): Settings => {
+  const stored = readStored()
+  const saved = savedIn(stored)
+  const next = change({ ...saved, ...unsaved })
+  const changed = merge(stored ?? {}, saved, next) as Partial<Settings>
+  const replaced = pick(next, chosen.filter(key => !record(next[key])))
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...next, ...changed, ...replaced }))
+    unsaved = {}
+  } catch {
+    unsaved = pick(next, differing(next, saved))
+  }
+  return next
+}
+
+export const updateSettings = (patch: Partial<Settings>) => {
   if ('quality' in patch || 'playbackRate' in patch) {
     clearTabPlaybackFields({
       quality: 'quality' in patch,
       playbackRate: 'playbackRate' in patch,
     })
   }
-  if ('maxPlaybackRate' in patch) {
-    clampTabPlaybackRate(nextMaxRate)
-  }
-  return commit(next)
-}
-
-const commit = (next: Settings) => {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
-    persisted = true
-  } catch {
-    // storage unavailable (private mode, quota): the in-memory value still stands
-    persisted = false
-  }
-  return publish(next)
+  if ('maxPlaybackRate' in patch) clampTabPlaybackRate(coerceMaxRate(patch.maxPlaybackRate))
+  const chosen = Object.keys(patch) as (keyof Settings)[]
+  // A group of options was filled in from this tab's copy, and another tab may have changed one of them since.
+  const onto = (latest: Settings) => applyPatch(latest, Object.fromEntries(chosen.map(key =>
+    [key, record(patch[key]) ? merge(latest[key], current[key], patch[key]) : patch[key]])) as Partial<Settings>)
+  const saved = save(onto, chosen)
+  const own = ownKeys()
+  return publish(own.length > 0 ? onto({ ...saved, ...pick(current, own) }) : saved, false)
 }
 
 /**
  * Restore persisted choices without the side effects of a user picking a new
- * theme, caption track or app icon. Tab overrides and extension detection stay here.
+ * theme, caption track or app icon. Tab overrides, extension detection and the
+ * video open in this tab stay as they are here.
  */
 export const restoreSettings = (values: Partial<Settings>) => {
-  const next = coerce(values)
-  next.extensionSeen = current.extensionSeen
-  if (next.maxPlaybackRate !== current.maxPlaybackRate) clampTabPlaybackRate(next.maxPlaybackRate)
-  return commit(next)
+  const saved = save(({ extensionSeen }) => ({ ...coerce(values), extensionSeen }))
+  const here = { ...saved, ...pick(current, ownKeys()) }
+  if (here.maxPlaybackRate !== current.maxPlaybackRate) clampTabPlaybackRate(here.maxPlaybackRate)
+  return publish(here, false)
 }
 
 export const resetCustomAppearance = () =>
@@ -528,7 +602,13 @@ export const watchDeviceTheme = () => {
     if (current.theme === 'device') applyTheme('device')
   }
   media.addEventListener('change', onChange)
-  const unsubscribe = subscribeSettings((settings) => applyTheme(settings.theme))
+  const lookOf = ({ theme, customThemeColor, appIcon }: Settings) => [theme, customThemeColor, appIcon].join()
+  let look = lookOf(current)
+  const unsubscribe = subscribeSettings((settings) => {
+    if (lookOf(settings) === look) return
+    look = lookOf(settings)
+    applyTheme(settings.theme)
+  })
   return () => {
     media.removeEventListener('change', onChange)
     unsubscribe()

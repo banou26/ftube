@@ -4,13 +4,69 @@ import type { PlayerSettingsMenuItemId } from '../../src/player/control-layout'
 
 import { createPlayerProfile, playerProfileDraft, switchPlayerProfile } from '../../src/player/control-profiles'
 
+/** Keeps what is written to it, as a browser's storage does, and lists every write in `written`. */
+const recordingStorage = (written: string[] = [], stored?: unknown) => ({
+  getItem: () => written.at(-1) ?? (stored === undefined ? null : JSON.stringify(stored)),
+  setItem: (_key: string, value: string) => { written.push(value) },
+})
+
 const load = async (stored?: unknown) => {
   vi.resetModules()
-  vi.stubGlobal('localStorage', {
-    getItem: () => (stored === undefined ? null : JSON.stringify(stored)),
-    setItem: () => {},
-  })
+  vi.stubGlobal('localStorage', recordingStorage([], stored))
   return import('../../src/settings')
+}
+
+const nextTask = () => new Promise(resolve => setTimeout(resolve))
+
+/**
+ * Two FTube tabs over one store. A write reaches the other tab as a storage event, right away unless `hold` keeps the
+ * events back, as when that tab is busy.
+ */
+const openTabs = async (stored?: unknown) => {
+  let raw: string | null = stored === undefined ? null : JSON.stringify(stored)
+  let writer: EventTarget | undefined
+  let held: (() => void)[] | undefined
+  const windows: EventTarget[] = []
+  let full = false
+  const setItem = vi.fn((_key: string, value: string) => {
+    if (full) throw new Error('QuotaExceededError')
+    raw = value
+    for (const target of windows) {
+      if (target === writer) continue
+      const tell = () => target.dispatchEvent(Object.assign(new Event('storage'), { key: 'yt-client:settings', storageArea: storage }))
+      if (held) held.push(tell)
+      else tell()
+    }
+  })
+  const storage = { getItem: () => raw, setItem }
+  vi.stubGlobal('localStorage', storage)
+  const open = async () => {
+    vi.resetModules()
+    const target = new EventTarget()
+    windows.push(target)
+    vi.stubGlobal('window', target)
+    const settings = await import('../../src/settings')
+    const listener = vi.fn()
+    settings.subscribeSettings(listener)
+    const save = (patch: Parameters<typeof settings.updateSettings>[0]) => {
+      writer = target
+      return settings.updateSettings(patch)
+    }
+    return { ...settings, listener, save }
+  }
+  return {
+    a: await open(),
+    b: await open(),
+    setItem,
+    saved: () => JSON.parse(raw ?? 'null') as Record<string, unknown>,
+    refuse: (refused: boolean) => { full = refused },
+    hold: () => { held = [] },
+    release: () => {
+      const waiting = held ?? []
+      held = undefined
+      for (const tell of waiting) tell()
+    },
+  }
 }
 
 describe('saved player profiles', () => {
@@ -38,7 +94,7 @@ describe('saved player profiles', () => {
     return { ...settings, change, listener, storage, events }
   }
 
-  it('adopts an edited gear menu across tabs, ignores unknown rows and clears custom pages on reset', async () => {
+  it('adopts an edited gear menu across tabs, leaves out rows it does not know and clears custom pages on reset', async () => {
     const { getSettings, updateSettings, change, storage, resetPlayerCustomization } = await withOtherTab()
     const page = { name: 'Video', id: 'page:video', items: ['quality', 'subtitles'] }
     change(JSON.stringify({ playerMenuLayout: [{ ...page, items: [...page.items, 'quality', 'fake'] }] }))
@@ -46,25 +102,28 @@ describe('saved player profiles', () => {
     expect(getSettings().playerMenuOrder.slice(0, 2)).toEqual(page.items)
     expect(storage.setItem).not.toHaveBeenCalled()
     updateSettings({ theme: 'dark' })
-    expect(JSON.parse(storage.getItem()!).playerMenuLayout[0]).toEqual(page)
+    // the row may be a newer build's, open in the other tab, so a save of something else leaves it stored
+    expect(JSON.parse(storage.getItem()!).playerMenuLayout[0].items).toContain('fake')
     resetPlayerCustomization()
     expect(getSettings().playerMenuLayout).toBeUndefined()
     expect(JSON.parse(storage.getItem()!)).not.toHaveProperty('playerMenuLayout')
     expect(getSettings()).toMatchObject({ theme: 'dark', quality: 720 })
   })
 
-  it('adopts another tab’s player setup once without replacing unrelated preferences or echoing the write', async () => {
-    const { change, storage, listener, getSettings, updateSettings } = await withOtherTab()
+  it('adopts another tab’s player setup once without echoing the write, beside a video open here', async () => {
+    const { change, storage, listener, getSettings, updateSettings, holdVideoSettings } = await withOtherTab()
+    holdVideoSettings()
     const cinema = createPlayerProfile(getSettings(), 'Cinema')
     cinema.showMostReplayed = false
     cinema.playerBarLayout.hidden.push('next')
-    change(JSON.stringify({ ...cinema, volume: 1, quality: 'auto', theme: 'dark', shareLiveActivity: true }))
-    expect(listener).toHaveBeenCalledExactlyOnceWith(getSettings())
+    const theirs = { ...cinema, volume: 1, quality: 'auto', theme: 'dark', themeChosen: true, shareLiveActivity: true }
+    change(JSON.stringify(theirs))
+    expect(listener).toHaveBeenCalledExactlyOnceWith(getSettings(), true)
     expect(playerProfileDraft(getSettings())).toEqual(cinema)
-    expect(getSettings()).toMatchObject({ volume: 0.35, quality: 720, theme: 'light', shareLiveActivity: false })
-    change(JSON.stringify({ ...cinema, volume: 0.8 }))
+    expect(getSettings()).toMatchObject({ volume: 0.35, quality: 720, theme: 'dark', shareLiveActivity: true })
+    change(JSON.stringify({ ...theirs, volume: 0.8 }))
     expect(listener).toHaveBeenCalledTimes(1)
-    change(JSON.stringify({ ...cinema, sponsorColor: '#F60' }))
+    change(JSON.stringify({ ...theirs, sponsorColor: '#F60' }))
     expect(getSettings().sponsorColor).toBe('#ff6600')
     expect(listener).toHaveBeenCalledTimes(2)
     expect(storage.setItem).not.toHaveBeenCalled()
@@ -82,15 +141,15 @@ describe('saved player profiles', () => {
     events.dispatchEvent(Object.assign(new Event('storage'), {
       key: 'yt-client:settings', newValue: JSON.stringify(playerProfileDraft()), storageArea: storage,
     }))
-    change(JSON.stringify({ volume: 1 }))
     change('{invalid')
     change('[]')
     expect(listener).toHaveBeenCalledTimes(1)
+    change(JSON.stringify({ volume: 0.9 }))
+    expect(getSettings().volume).toBe(0.9)
     expect(playerProfileDraft(getSettings())).toEqual(cinema)
     change(null, null)
-    expect(listener).toHaveBeenCalledTimes(2)
-    expect(playerProfileDraft(getSettings())).toEqual(playerProfileDraft())
-    expect(getSettings().volume).toBe(0.35)
+    expect(listener).toHaveBeenCalledTimes(3)
+    expect(getSettings()).toMatchObject({ ...playerProfileDraft(), volume: 1, quality: 'auto', theme: 'device' })
     expect(storage.setItem).not.toHaveBeenCalled()
   })
 
@@ -100,8 +159,9 @@ describe('saved player profiles', () => {
       playerBarLayout: { left: ['time', 'play'], right: ['next'], hidden: ['volume'] },
       sponsorColor: '#abc', volume: 0.4, quality: 1080, captionsLanguage: 'de',
     }
-    const write = vi.fn()
-    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(legacy), setItem: write })
+    let raw = JSON.stringify(legacy)
+    const write = vi.fn((_key: string, value: string) => { raw = value })
+    vi.stubGlobal('localStorage', { getItem: () => raw, setItem: write })
     const { getSettings, subscribeSettings, updateSettings } = await import('../../src/settings')
     const original = playerProfileDraft(getSettings())
     const listener = vi.fn()
@@ -116,7 +176,7 @@ describe('saved player profiles', () => {
 
     updateSettings(draft)
     expect(write).toHaveBeenCalledTimes(1)
-    expect(listener).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(draft))
+    expect(listener).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(draft), false)
     stop()
     updateSettings({ sponsorColor: '#e44', frameGeneration: true, volume: 0.8 })
     updateSettings(switchPlayerProfile(getSettings(), 'default'))
@@ -133,6 +193,195 @@ describe('saved player profiles', () => {
     })
     expect(reloaded.resetPlayerCustomization().playerProfiles.activeId).toBe(id)
     expect(switchPlayerProfile(reloaded.getSettings(), 'default').playerBarLayout).toEqual(original.playerBarLayout)
+  })
+})
+
+describe('settings in two open tabs', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('saves only the change, on top of what the other tab saved, even before hearing of it', async () => {
+    const { a, b, saved, hold, release } = await openTabs()
+    a.save({ shareLiveActivity: true })
+    b.save({ autoplay: false })
+    expect(saved()).toMatchObject({ shareLiveActivity: true, autoplay: false })
+
+    hold()
+    a.save({ hideShorts: true })
+    b.save({ theme: 'light' })
+    expect(saved()).toMatchObject({ shareLiveActivity: true, autoplay: false, hideShorts: true, theme: 'light' })
+    release()
+    for (const tab of [a, b]) {
+      expect(tab.getSettings()).toMatchObject({ shareLiveActivity: true, autoplay: false, hideShorts: true, theme: 'light' })
+    }
+  })
+
+  it('follows a change made in the other tab, once, without saving it again', async () => {
+    const { a, b, setItem } = await openTabs()
+    a.save({ shareLiveActivity: true, customThemeColor: '#2563eb' })
+    expect(b.getSettings()).toMatchObject({ shareLiveActivity: true, customThemeColor: '#2563eb', appIcon: 'theme' })
+    a.save({ customThemeColor: undefined })
+    expect(b.getSettings()).toMatchObject({ shareLiveActivity: true, customThemeColor: undefined, appIcon: 'default' })
+    // the second argument tells a followed change from one made here, which alone goes to the FKN account
+    expect(b.listener.mock.calls.map(([, elsewhere]) => elsewhere)).toEqual([true, true])
+    expect(a.listener.mock.calls.map(([, elsewhere]) => elsewhere)).toEqual([false, false])
+    expect(setItem).toHaveBeenCalledTimes(2)
+  })
+
+  it('leaves the sound, speed, quality, captions and view of a video open here alone, and follows the rest', async () => {
+    const { a, b, saved } = await openTabs({ volume: 0.8 })
+    const close = b.holdVideoSettings()
+    a.save({
+      volume: 0.1, muted: true, stableVolume: true, playbackRate: 2, quality: 480, captionsEnabled: true, captionsLanguage: 'fr',
+      theater: 'theater', shortsAutoplay: false,
+    })
+    const own = {
+      volume: 0.8, muted: false, stableVolume: false, playbackRate: 1, quality: 'auto', captionsEnabled: false,
+      captionsLanguage: undefined, theater: 'default',
+    }
+    expect(b.getSettings()).toMatchObject({ ...own, shortsAutoplay: false })
+
+    // saving something else here neither changes what plays here nor undoes what the other tab saved
+    expect(b.save({ hideShorts: true })).toMatchObject({ ...own, hideShorts: true })
+    expect(saved()).toMatchObject({ volume: 0.1, muted: true, quality: 480, theater: 'theater', hideShorts: true })
+    b.save({ volume: 0.5 })
+    expect(saved()).toMatchObject({ volume: 0.5, muted: true })
+    expect(b.getSettings()).toMatchObject({ ...own, volume: 0.5 })
+
+    // nor does an account sync, which restores what is stored
+    b.restoreSettings({ ...b.readLatestSettings(), hoverPreview: false })
+    expect(b.getSettings()).toMatchObject({ ...own, volume: 0.5, hoverPreview: false })
+    expect(saved()).toMatchObject({ volume: 0.5, muted: true, hoverPreview: false })
+
+    // with the player closed, the tab takes what was saved meanwhile, and says it is not a change made here
+    b.listener.mockClear()
+    close()
+    await nextTask()
+    expect(b.getSettings()).toMatchObject({ volume: 0.5, muted: true, stableVolume: true, quality: 480, captionsEnabled: true, theater: 'theater' })
+    expect(b.listener.mock.calls.every(([, elsewhere]) => elsewhere)).toBe(true)
+  })
+
+  it('goes on to the next video with this tab’s sound, captions and view, and the quality and speed set meanwhile', async () => {
+    const { a, b } = await openTabs({ volume: 0.8 })
+    const first = b.holdVideoSettings()
+    a.save({ volume: 0.1, muted: true, captionsEnabled: true, theater: 'theater', quality: 480, playbackRate: 1.5 })
+    expect(b.getSettings()).toMatchObject({ quality: 'auto', playbackRate: 1 })
+    // the player for the next video opens in the same step as this one closes
+    first()
+    const second = b.holdVideoSettings()
+    const own = { volume: 0.8, muted: false, captionsEnabled: false, theater: 'default' }
+    expect(b.getSettings()).toMatchObject({ ...own, quality: 480, playbackRate: 1.5 })
+    await nextTask()
+    expect(b.getSettings()).toMatchObject({ ...own, quality: 480, playbackRate: 1.5 })
+    // a volume step that is saved only as the video closes
+    second()
+    expect(b.save({ volume: 0.7 })).toMatchObject({ ...own, volume: 0.7 })
+    const third = b.holdVideoSettings()
+    await nextTask()
+    expect(b.getSettings()).toMatchObject({ ...own, volume: 0.7 })
+    third()
+    await nextTask()
+    expect(b.getSettings()).toMatchObject({ volume: 0.7, muted: true, captionsEnabled: true, theater: 'theater' })
+  })
+
+  it('keeps every value a save did not change as the same object, here and in the other tab, so nothing is drawn again', async () => {
+    const { a, b } = await openTabs()
+    a.save({ autoplay: false })
+    const before = [a, b].map(tab => tab.getSettings())
+    a.save({ volume: 0.4, liveActivity: { ...before[0]!.liveActivity, showButtons: !before[0]!.liveActivity.showButtons } })
+    for (const [index, tab] of [a, b].entries()) {
+      const objects = Object.entries(tab.getSettings()).filter(([, value]) => value !== null && typeof value === 'object')
+      const redrawn = objects.filter(([key, value]) => before[index]![key as keyof typeof before[0]] !== value).map(([key]) => key)
+      expect(redrawn).toEqual(['liveActivity'])
+      expect(objects.length).toBeGreaterThan(8)
+    }
+  })
+
+  it('keeps both changes when two tabs change one group of options before hearing of each other', async () => {
+    const { a, b, saved, hold, release } = await openTabs()
+    hold()
+    a.save({ liveActivity: { ...a.getSettings().liveActivity, showChannel: false } })
+    expect(b.save({ liveActivity: { ...b.getSettings().liveActivity, showThumbnail: false } }).liveActivity)
+      .toMatchObject({ showChannel: false, showThumbnail: false })
+    expect(saved().liveActivity).toMatchObject({ showChannel: false, showThumbnail: false })
+    release()
+    expect(a.getSettings().liveActivity).toMatchObject({ showChannel: false, showThumbnail: false })
+  })
+
+  it('keeps options and values that a newer build of FTube saved inside a setting', async () => {
+    const { a, saved } = await openTabs({ quality: 'highest', liveActivity: { showProgress: true } })
+    expect(a.getSettings().quality).toBe('auto')
+    a.save({ guideCollapsed: true })
+    expect(saved()).toMatchObject({ quality: 'highest', liveActivity: { showProgress: true }, guideCollapsed: true })
+    a.save({ liveActivity: { ...a.getSettings().liveActivity, showButtons: false } })
+    expect(saved().liveActivity).toMatchObject({ showProgress: true, showButtons: false })
+    a.save({ quality: 'auto' })
+    expect(saved().quality).toBe('auto')
+  })
+
+  it('saves a choice that already reads the same here over a stored value read differently', async () => {
+    // the first builds stored Dark on every visit, so an unmarked one shows as Device
+    const { a, saved } = await openTabs({ theme: 'dark' })
+    expect(a.getSettings().theme).toBe('device')
+    a.save({ theme: 'device' })
+    expect(saved()).toMatchObject({ theme: 'device', themeChosen: true })
+  })
+
+  it('keeps a change the storage refused through the other tab’s save, and stores both with the next one', async () => {
+    const { a, b, saved, refuse } = await openTabs()
+    refuse(true)
+    a.save({ customThemeColor: '#2563eb' })
+    refuse(false)
+    b.save({ autoplay: false })
+    expect(a.getSettings()).toMatchObject({ customThemeColor: '#2563eb', autoplay: false })
+    expect(saved()).toMatchObject({ autoplay: false })
+    expect(saved().customThemeColor).toBeUndefined()
+    a.save({ hideShorts: true })
+    expect(saved()).toMatchObject({ customThemeColor: '#2563eb', appIcon: 'theme', autoplay: false, hideShorts: true })
+    expect(b.getSettings()).toMatchObject({ customThemeColor: '#2563eb', hideShorts: true })
+  })
+
+  it('restores an account without touching what another tab found out about the extension', async () => {
+    const { a, b, saved, hold } = await openTabs()
+    hold()
+    b.save({ extensionSeen: true })
+    a.restoreSettings({ ...a.getSettings(), hoverPreview: false })
+    expect(saved()).toMatchObject({ extensionSeen: true, hoverPreview: false })
+  })
+
+  it('draws the theme and the tab icon again only when they changed', async () => {
+    const applyAppIcon = vi.fn()
+    vi.doMock('../../src/theme/app-icon', async original => ({ ...await original<object>(), applyAppIcon }))
+    vi.doMock('../../src/theme/palette', async original => ({ ...await original<object>(), applyCustomPalette: () => undefined }))
+    try {
+      const { a, b } = await openTabs()
+      vi.stubGlobal('document', { documentElement: { dataset: {} }, querySelector: () => null })
+      Object.assign(window, { matchMedia: () => new EventTarget() })
+      const stop = b.watchDeviceTheme()
+      a.save({ volume: 0.4 })
+      b.save({ volume: 0.5 })
+      expect(applyAppIcon).not.toHaveBeenCalled()
+      a.save({ theme: 'light' })
+      b.save({ customThemeColor: '#2563eb' })
+      expect(applyAppIcon).toHaveBeenCalledTimes(2)
+      stop()
+    } finally {
+      vi.doUnmock('../../src/theme/app-icon')
+      vi.doUnmock('../../src/theme/palette')
+    }
+  })
+
+  it('keeps what a tab running another build of FTube saved or left out', async () => {
+    const { a, b, saved, setItem } = await openTabs({ autoplay: false, addedLater: { on: true } })
+    a.save({ keyboardNavigation: true })
+    expect(saved()).toMatchObject({ autoplay: false, keyboardNavigation: true, addedLater: { on: true } })
+
+    const { keyboardNavigation: _unknown, playerProfiles: _profiles, ...older } = saved()
+    setItem('yt-client:settings', JSON.stringify({ ...older, playerBarLayout: undefined, hideShorts: true }))
+    expect(b.getSettings()).toMatchObject({ keyboardNavigation: true, hideShorts: true })
+    b.save({ hoverPreview: false })
+    expect(saved()).toMatchObject({ keyboardNavigation: true, hideShorts: true, hoverPreview: false, addedLater: { on: true } })
   })
 })
 
@@ -172,7 +421,7 @@ describe('the theme setting', () => {
   it('marks a theme as chosen when one is picked, so Dark sticks', async () => {
     const written: string[] = []
     vi.resetModules()
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    vi.stubGlobal('localStorage', recordingStorage(written))
     const { updateSettings } = await import('../../src/settings')
     updateSettings({ theme: 'dark' })
     const saved = JSON.parse(written.at(-1)!)
@@ -183,7 +432,7 @@ describe('the theme setting', () => {
   it('leaves the mark alone when something other than the theme changes', async () => {
     const written: string[] = []
     vi.resetModules()
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    vi.stubGlobal('localStorage', recordingStorage(written))
     const { updateSettings } = await import('../../src/settings')
     updateSettings({ volume: 0.5 })
     expect(JSON.parse(written.at(-1)!).themeChosen).toBeUndefined()
@@ -248,7 +497,7 @@ describe('the Annotations setting', () => {
 
     const written: string[] = []
     vi.resetModules()
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    vi.stubGlobal('localStorage', recordingStorage(written))
     const { updateSettings } = await import('../../src/settings')
     updateSettings({ annotations: true })
     expect(JSON.parse(written.at(-1)!).annotations).toBe(true)
@@ -271,7 +520,7 @@ describe('the miniplayer width setting', () => {
 
     const written: string[] = []
     vi.resetModules()
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    vi.stubGlobal('localStorage', recordingStorage(written))
     const { updateSettings } = await import('../../src/settings')
     updateSettings({ miniplayerWidth: 640 })
     expect(JSON.parse(written.at(-1)!).miniplayerWidth).toBe(640)
@@ -295,7 +544,7 @@ describe('the miniplayer position setting', () => {
 
     const written: string[] = []
     vi.resetModules()
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    vi.stubGlobal('localStorage', recordingStorage(written))
     const { updateSettings } = await import('../../src/settings')
     updateSettings({ miniplayerPosition: { x: 0.1, y: 0.2 } })
     expect(JSON.parse(written.at(-1)!).miniplayerPosition).toEqual({ x: 0.1, y: 0.2 })
@@ -368,7 +617,7 @@ describe('the caption look settings', () => {
   it('keep what the Options panel picked for the next visit', async () => {
     const written: string[] = []
     vi.resetModules()
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    vi.stubGlobal('localStorage', recordingStorage(written))
     const { updateSettings } = await import('../../src/settings')
     updateSettings({ captionColor: 'Yellow', captionBackgroundOpacity: 0.25, captionEdge: 'Outline', captionFont: 'Casual', captionOpacity: 0.5 })
     expect((await load(JSON.parse(written.at(-1)!))).getSettings()).toMatchObject({
@@ -407,7 +656,7 @@ describe('the caption position setting', () => {
   it('persists updates and clears when reset to undefined', async () => {
     const written: string[] = []
     vi.resetModules()
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    vi.stubGlobal('localStorage', recordingStorage(written))
     const { updateSettings } = await import('../../src/settings')
     updateSettings({ captionPosition: { x: 0.15, y: 0.25 } })
     expect(JSON.parse(written.at(-1)!).captionPosition).toEqual({ x: 0.15, y: 0.25 })
@@ -424,7 +673,7 @@ describe('the captions on or off choice', () => {
   const saved = async (patch: Record<string, unknown>) => {
     const written: string[] = []
     vi.resetModules()
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    vi.stubGlobal('localStorage', recordingStorage(written))
     const { updateSettings } = await import('../../src/settings')
     updateSettings(patch)
     return JSON.parse(written.at(-1)!)
@@ -462,7 +711,7 @@ describe('the Stable Volume setting', () => {
 
     const written: string[] = []
     vi.resetModules()
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    vi.stubGlobal('localStorage', recordingStorage(written))
     const { updateSettings } = await import('../../src/settings')
     updateSettings({ stableVolume: true })
     expect(JSON.parse(written.at(-1)!).stableVolume).toBe(true)
@@ -483,7 +732,7 @@ describe('the Hide Shorts setting', () => {
 
     const written: string[] = []
     vi.resetModules()
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    vi.stubGlobal('localStorage', recordingStorage(written))
     const { updateSettings } = await import('../../src/settings')
     updateSettings({ hideShorts: true })
     expect(JSON.parse(written.at(-1)!).hideShorts).toBe(true)
@@ -528,7 +777,7 @@ describe('custom appearance settings', () => {
     const written: string[] = []
     vi.resetModules()
     vi.stubGlobal('localStorage', {
-      getItem: () => JSON.stringify({
+      getItem: () => written.at(-1) ?? JSON.stringify({
         theme: 'light',
         themeChosen: true,
         customThemeColor: '#10b981',
@@ -561,7 +810,7 @@ describe('custom appearance settings', () => {
 
   it('auto-selects theme appIcon when picking a custom theme accent and honors explicit Classic override', async () => {
     vi.resetModules()
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} })
+    vi.stubGlobal('localStorage', recordingStorage())
     const { updateSettings, resetCustomAppearance } = await import('../../src/settings')
     expect(updateSettings({ customThemeColor: '#10b981' }).appIcon).toBe('theme')
     expect(updateSettings({ customThemeColor: undefined }).appIcon).toBe('default')
@@ -582,7 +831,7 @@ describe('custom appearance settings', () => {
     const written: string[] = []
     vi.resetModules()
     vi.stubGlobal('localStorage', {
-      getItem: () => JSON.stringify({
+      getItem: () => written.at(-1) ?? JSON.stringify({
         theme: 'light',
         themeChosen: true,
         customThemeColor: '#2563eb',
@@ -659,7 +908,7 @@ describe('Watch layout preferences', () => {
 
     const written: string[] = []
     vi.resetModules()
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    vi.stubGlobal('localStorage', recordingStorage(written))
     const { updateSettings } = await import('../../src/settings')
     updateSettings({ theater: 'fullscreen' })
     expect(JSON.parse(written.at(-1)!).theater).toBe('fullscreen')
@@ -687,7 +936,7 @@ describe('the sleepTimerEnabled setting', () => {
 
     const written: string[] = []
     vi.resetModules()
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    vi.stubGlobal('localStorage', recordingStorage(written))
     const { updateSettings } = await import('../../src/settings')
     updateSettings({ sleepTimerEnabled: false })
     expect(JSON.parse(written.at(-1)!).sleepTimerEnabled).toBe(false)
@@ -752,7 +1001,7 @@ describe('player bar layout and settings menu customization', () => {
 
     const written: string[] = []
     vi.resetModules()
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    vi.stubGlobal('localStorage', recordingStorage(written))
     const { updateSettings, resetPlayerCustomization } = await import('../../src/settings')
     updateSettings({
       playerBarLayout: coerced.playerBarLayout,
@@ -819,7 +1068,7 @@ describe('the gear menu order setting', () => {
 
     const written: string[] = []
     vi.resetModules()
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    vi.stubGlobal('localStorage', recordingStorage(written))
     const { updateSettings, resetPlayerCustomization } = await import('../../src/settings')
     const custom: PlayerSettingsMenuItemId[] = ['sleepTimer', 'quality', 'stableVolume', 'ambientMode', 'frameGeneration', 'annotations', 'stickyOnScroll', 'timedComments', 'pip', 'repeat', 'subtitles', 'audioTrack', 'audioChannel', 'playbackSpeed']
     updateSettings({ playerMenuOrder: custom })
@@ -878,7 +1127,7 @@ describe('the FTube logo closes the miniplayer setting', () => {
 
     const written: string[] = []
     vi.resetModules()
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    vi.stubGlobal('localStorage', recordingStorage(written))
     const { updateSettings } = await import('../../src/settings')
     updateSettings({ logoClosesMiniplayer: true })
     expect(JSON.parse(written.at(-1)!).logoClosesMiniplayer).toBe(true)
@@ -947,7 +1196,7 @@ describe('the quick share button setting', () => {
 
     const written: string[] = []
     vi.resetModules()
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    vi.stubGlobal('localStorage', recordingStorage(written))
     const { updateSettings } = await import('../../src/settings')
     updateSettings({ quickShareButton: true })
     const saved = JSON.parse(written.at(-1)!)
@@ -992,7 +1241,7 @@ describe('the comment translation settings', () => {
 
     const written: string[] = []
     vi.resetModules()
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    vi.stubGlobal('localStorage', recordingStorage(written))
     const { updateSettings } = await import('../../src/settings')
     updateSettings({ autoTranslateComments: false, commentTranslateLanguage: 'ja_JP' })
     const saved = JSON.parse(written.at(-1)!)
@@ -1018,7 +1267,7 @@ describe('the hover preview setting', () => {
 
     const written: string[] = []
     vi.resetModules()
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    vi.stubGlobal('localStorage', recordingStorage(written))
     const { updateSettings } = await import('../../src/settings')
     updateSettings({ hoverPreview: false })
     const disabled = JSON.parse(written.at(-1)!)
@@ -1044,7 +1293,7 @@ describe('the auto chapters setting', () => {
 
     const written: string[] = []
     vi.resetModules()
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    vi.stubGlobal('localStorage', recordingStorage(written))
     const { updateSettings } = await import('../../src/settings')
     updateSettings({ autoChapters: true })
     const enabled = JSON.parse(written.at(-1)!)
@@ -1070,7 +1319,7 @@ describe('the frame generation setting (APP-1443)', () => {
 
     const written: string[] = []
     vi.resetModules()
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    vi.stubGlobal('localStorage', recordingStorage(written))
     const { updateSettings, resetPlayerCustomization } = await import('../../src/settings')
     updateSettings({ frameGeneration: true })
     const enabled = JSON.parse(written.at(-1)!)
@@ -1093,7 +1342,7 @@ describe('the live activity setting', () => {
 
     const written: string[] = []
     vi.resetModules()
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    vi.stubGlobal('localStorage', recordingStorage(written))
     const { updateSettings } = await import('../../src/settings')
     updateSettings({ shareLiveActivity: true })
     const enabled = JSON.parse(written.at(-1)!)
@@ -1158,7 +1407,7 @@ describe('the live activity setting', () => {
 
     const written: string[] = []
     vi.resetModules()
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: (_key: string, value: string) => written.push(value) })
+    vi.stubGlobal('localStorage', recordingStorage(written))
     const { updateSettings, getSettings } = await import('../../src/settings')
     expect(updateSettings({
       liveActivity: {

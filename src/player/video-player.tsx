@@ -44,7 +44,7 @@ import { clampToWindow, liveBarState, liveResumeTime, seekWindow, timeAtShare } 
 import { closePlayer, getPlayerSession, setPanel, setPlayerPaused, setPlayerPlayingHeight, setPlayerStoryboards, setPlayingChapter } from './session'
 import { observeWatchCompletion } from './watch-later'
 import { isEasterEggHeaderActive } from '../easter-egg/header-bridge'
-import { getSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
+import { getSettings, holdVideoSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
 import { getEffectivePlaybackRate, getEffectiveQuality, subscribeTabPlayback, updateTabPlayback } from './tab-playback'
 import { Dialog } from '../components/ui/dialog'
 import { showToast } from '../components/ui/toast'
@@ -1469,6 +1469,9 @@ const VideoPlayer = (
       unsubTab()
     }
   }, [isolateSettings])
+
+  // after the listeners above, so a closing video no longer hears what the tab takes over as it closes
+  useEffect(() => isolateSettings ? undefined : holdVideoSettings(), [isolateSettings])
 
   const applyAudioTrack = useCallback((trackId: string) => {
     setAudioTrackId(trackId)

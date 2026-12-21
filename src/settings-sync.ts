@@ -4,6 +4,7 @@ import type { InboxFilterPreferences, InboxType } from './notifications/filters'
 import { E2E_RETIRED_FORMAT_MESSAGE, E2E_STALE_EPOCH_MESSAGE } from '@fkn/lib/messages'
 
 import { FKN_BOUND_MS, within, type GroupSyncOutcome } from './groups/sync'
+import { merge, record, same } from './merge'
 import { INBOX_TYPES } from './notifications/filters'
 import { playerProfileDraft } from './player/control-profiles'
 import { defaultPreferences, type preferences } from './preferences'
@@ -53,10 +54,6 @@ export const backgroundImagePath = (id: string): string => {
   if (!BACKGROUND_ID_RE.test(id)) throw new Error('Invalid background image ID')
   return `${BACKGROUND_DIR}/${id}`
 }
-
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
-const record = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 
 const valid = (value: unknown): value is Preferences => record(value)
   && record(value.settings) && record(value.feed) && record(value.chat) && record(value.party)
@@ -120,20 +117,6 @@ const keepKnownKeys = (values: unknown, after: unknown, prev: unknown): unknown 
     const inPrev = prevRec ? Object.hasOwn(prevRec, key) : false
     if (!inAfter && !inPrev) continue
     next[key] = keepKnownKeys(value, afterRec?.[key], prevRec?.[key])
-  }
-  return next
-}
-
-// Replay just the changes since the last successful read. Lists (including
-// ordered player controls) are one choice. Resetting an optional field removes it.
-const merge = (remote: unknown, base: unknown, current: unknown): unknown => {
-  if (same(base, current)) return remote
-  if (!record(remote) || !record(base) || !record(current)) return current
-  const next = { ...remote }
-  for (const key of new Set([...Object.keys(base), ...Object.keys(current)])) {
-    if (same(base[key], current[key])) continue
-    if (!Object.hasOwn(current, key)) delete next[key]
-    else next[key] = merge(remote[key], base[key], current[key])
   }
   return next
 }
@@ -316,6 +299,7 @@ export const createSettingsSync = ({ fs, storage, read, apply, lock, onStatus, i
 
   let generation = 0
   let applying = false
+  let signedOut = false
   let timer: ReturnType<typeof setTimeout> | undefined
   const restore = (values: Preferences) => {
     applying = true
@@ -465,9 +449,7 @@ export const createSettingsSync = ({ fs, storage, read, apply, lock, onStatus, i
         }
       }
 
-      const latest = snapshot()
-      const mergedFinal = mergePreferences(values, local, latest)
-      const finalImageId = mergedFinal.settings.pageBackground.imageId
+      const { imageId: finalImageId, imageName } = mergePreferences(values, local, snapshot()).settings.pageBackground
       if (backgroundImages && finalImageId && fs.promises.readFile) {
         const cached = await backgroundImages.read(finalImageId)
         if (!current()) return
@@ -476,16 +458,17 @@ export const createSettingsSync = ({ fs, storage, read, apply, lock, onStatus, i
             const bgPath = backgroundImagePath(finalImageId)
             const rawBytes = await within(FKN_IMAGE_BOUND_MS, () => fs.promises.readFile!(bgPath))
             if (!current()) return
-            const bytes = toBytes(rawBytes)
-            await backgroundImages.save(finalImageId, bytes, mergedFinal.settings.pageBackground.imageName ?? 'Background image')
+            await backgroundImages.save(finalImageId, toBytes(rawBytes), imageName ?? 'Background image')
           } catch (error) {
-            if (!current()) return
-            if (!fs.isNotFound(error)) console.warn('FTube could not download background image from FKN')
+            if (current() && !fs.isNotFound(error)) console.warn('FTube could not download background image from FKN')
           }
+          if (!current()) return
         }
       }
 
-      restore(mergedFinal)
+      // Read after the last wait. The image can take a minute, and what is changed meanwhile must not be put back.
+      const latest = snapshot()
+      restore(mergePreferences(values, local, latest))
       const baseValues = keepKnownKeys(cloudValues, before, local) as Preferences
       const next = { file, device, values: baseValues }
       if (!same(next, linked)) storage.setItem(LINK, JSON.stringify(next))
@@ -504,7 +487,9 @@ export const createSettingsSync = ({ fs, storage, read, apply, lock, onStatus, i
     const request = Promise.resolve().then(() => lock(async () => {
       queued = undefined
       const outcome = await step()
-      if (outcome) onStatus?.(outcome)
+      if (!outcome) return
+      signedOut = outcome === 'signed-out'
+      onStatus?.(outcome)
     })).catch(() => {
       if (queued === request) queued = undefined
       onStatus?.('error')
@@ -532,6 +517,8 @@ export const createSettingsSync = ({ fs, storage, read, apply, lock, onStatus, i
       generation++
       detach()
     }
+    // Another tab may have changed this device since, which this tab was not told as an edit of its own.
+    if (signedOut && !linked) before = snapshot()
     void check()
   }
 

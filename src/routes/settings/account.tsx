@@ -215,7 +215,8 @@ const LiveActivity = ({ settings, onUpdate }: PreferenceProps) => {
     <SettingsGroup title='Live activity'>
       <CheckboxRow label='Share what I watch on Discord' targetId='share-live-activity' checked={enabled}
         onChange={() => {
-          if (!enabled && state !== 'allowed') ask()
+          // before Social's first answer it may well allow this already, so Request access asks once it said no
+          if (!enabled && access && state !== 'allowed') ask()
           onUpdate({ shareLiveActivity: !enabled })
         }} />
       {enabled && (

@@ -26,7 +26,7 @@ import {
 import { SeekKnob } from '../player/seek-knob'
 import { getPlayerSession, playerHost } from '../player/session'
 import VideoPlayer from '../player/video-player'
-import { getSettings, useSetting } from '../settings'
+import { getSettings, holdVideoSettings, useSetting } from '../settings'
 
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
 const AMBIENT_SAMPLE_W = 32
@@ -413,6 +413,8 @@ export const EasterEggStage = ({
 }) => {
   const [location] = useLocation()
   const seekHandle = useSetting('seekHandle')
+  // each clip starts with this tab's sound
+  useEffect(holdVideoSettings, [])
 
   const [trackIndex, setTrackIndex] = useState(() => resolvedTrackIndex(initialClipId))
   const [replayNonce, setReplayNonce] = useState(0)

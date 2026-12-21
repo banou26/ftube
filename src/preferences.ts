@@ -78,7 +78,9 @@ export const applyPreferences = (next: Preferences) => {
 /** Listen to the same stores read by preferences(), including edits outside Settings. */
 export const subscribePreferences = (listener: () => void) => {
   const stops = [
-    subscribeSettings(listener), subscribeFeedViewSettings(listener), subscribeOverScreenSettings(listener),
+    // the tab that made a change syncs it, so every other open tab does not read the account's file as well
+    subscribeSettings((_settings, elsewhere) => { if (!elsewhere) listener() }),
+    subscribeFeedViewSettings(listener), subscribeOverScreenSettings(listener),
     partyChatSettings.subscribe(listener), subscribeGroupIcons(listener), subscribeDismissed(listener),
     onPreferenceEdit(listener),
   ]

@@ -11,7 +11,7 @@ import { checkGroups, fknLib, readFkn } from '../groups/sync-live'
 import { chordForRoute, GLOBAL_SHORTCUTS, hasOpenOverlay, isTypingElement } from '../navigation/spatial'
 import { getFullscreenElement } from '../player/fullscreen'
 import { ShortcutsDialog } from '../player/shortcuts'
-import { getSettings, updateSettings, useSetting } from '../settings'
+import { updateSettings, useSetting } from '../settings'
 import { Menu, MenuItem, MenuSeparator } from './ui/menu'
 import { showToast } from './ui/toast'
 
@@ -69,7 +69,7 @@ const FknRows = ({ fkn: { lib, signedIn, locked } }: { fkn: FknState }) => {
 
 const HeaderMenuPanel = ({ compact, onShortcuts }: { compact: boolean, onShortcuts: () => void }) => {
   const [view, setView] = useState<'root' | 'appearance'>('root')
-  const [theme, setTheme] = useState(() => getSettings().theme)
+  const theme = useSetting('theme')
   const kbNav = useSetting('keyboardNavigation')
   const settingsChord = chordForRoute('/settings')
   const fkn = useFkn()
@@ -94,10 +94,7 @@ const HeaderMenuPanel = ({ compact, onShortcuts }: { compact: boolean, onShortcu
             icon={option === theme ? Check : Blank}
             label={THEME_LABELS[option]}
             closeOnSelect={false}
-            onSelect={() => {
-              setTheme(option)
-              updateSettings({ theme: option })
-            }}
+            onSelect={() => { updateSettings({ theme: option }) }}
           />
         ))}
         <MenuSeparator />

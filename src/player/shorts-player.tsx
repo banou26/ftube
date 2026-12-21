@@ -14,7 +14,7 @@ import { showToast } from '../components/ui/toast'
 import { startEngine } from '../engine/client'
 import { captionControlCopy, defaultTrack, detectVideoLanguage, startingCaption } from '../frame/captions'
 import { LIVE_UNSUPPORTED, playbackRefusal } from '../frame/protocol'
-import { getSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
+import { getSettings, holdVideoSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
 import { getEffectivePlaybackRate, subscribeTabPlayback, updateTabPlayback } from './tab-playback'
 import { AmbientBars } from './ambient-glow'
 import { AudioPermissionPrompt } from './audio-prompt'
@@ -968,6 +968,9 @@ const ShortsPlayer = (
       unsubscribeTab()
     }
   }, [active, scrubbing, attempt, videoId])
+
+  // after the listeners above, so a closing Short no longer hears what the tab takes over as it closes
+  useEffect(holdVideoSettings, [])
 
   const togglePlay = useCallback(() => {
     const video = videoRef.current

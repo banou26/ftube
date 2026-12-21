@@ -53,7 +53,7 @@ const social = {
   onAccess: (listener) => {
     record('onAccess')
     listeners.add(listener)
-    queueMicrotask(() => { if (listeners.has(listener)) listener(read()) })
+    queueMicrotask(() => { if (listeners.has(listener) && !sessionStorage.getItem('__mockSocialQuiet')) listener(read()) })
     return () => { listeners.delete(listener) }
   },
   ask: (want) => {
@@ -94,6 +94,10 @@ const social = {
     }
   },
 }
+window.__mockSocialAnswer = () => {
+  sessionStorage.removeItem('__mockSocialQuiet')
+  tell(read())
+}
 let loaded
 export const loadLiveActivitySocial = async () => {
   window.__mockSocialLoaded = (window.__mockSocialLoaded || 0) + 1
@@ -110,6 +114,12 @@ export const installMockSocial = async (page: Page, initial: MockAccess = ALLOWE
   await page.addInitScript((access) => {
     if (!sessionStorage.getItem('__mockSocialAccess')) sessionStorage.setItem('__mockSocialAccess', JSON.stringify(access))
   }, initial)
+}
+
+/** Keeps Social's first answer back, as it is for some seconds on a fresh page, until the returned call gives it. */
+export const holdSocialAnswer = async (page: Page) => {
+  await page.addInitScript(() => sessionStorage.setItem('__mockSocialQuiet', '1'))
+  return () => page.evaluate(() => (window as unknown as { __mockSocialAnswer: () => void }).__mockSocialAnswer())
 }
 
 /** Writes what Social answers from now on, as the person allowing or stopping it in Social's popup. */
