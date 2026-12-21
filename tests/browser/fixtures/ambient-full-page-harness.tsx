@@ -149,6 +149,7 @@ const buildSource = (options: {
   let subscribed = options.subscribed ?? false
   let level: NotificationLevel = options.notificationLevel ?? 'PERSONALIZED'
   let likeStatus: 'LIKE' | 'DISLIKE' | 'INDIFFERENT' = 'INDIFFERENT'
+  let watchLaterSaved = false
   const withChips = options.withChips ?? true
   const withComments = options.withComments ?? false
   const commentItems = withComments
@@ -159,7 +160,8 @@ const buildSource = (options: {
         runs: [{ text: `Ambient scroll legibility comment ${idx + 1} with crisp text below the player.` }],
         publishedText: `${idx + 1} hours ago`,
         likeCountText: String(idx + 5),
-        replyCount: 0,
+        replyCount: idx === 0 ? 2 : 0,
+        repliesCursor: idx === 0 ? 'replies-cursor-1' : undefined,
         isPinned: false,
         isCreator: false,
       }))
@@ -229,10 +231,33 @@ const buildSource = (options: {
       cardTeasers: [],
     }),
     relatedVideos: async () => ({ items: [], playlists: [] }),
-    comments: async () => ({ items: commentItems, countText: withComments ? `${commentItems.length}` : undefined }),
+    comments: async () => ({
+      items: commentItems,
+      countText: withComments ? `${commentItems.length}` : undefined,
+      cursor: withComments ? 'more-comments' : undefined,
+    }),
     playlists: async () => ({ items: [{ id: 'PL-1', title: 'Watch later', videoCountText: '1 video' }] }),
+    playlist: async (id: string) => ({
+      playlist: {
+        id,
+        isEditable: true,
+        canReorder: true,
+        videoCountText: watchLaterSaved ? '1 video' : '0 videos',
+      },
+      items: watchLaterSaved
+        ? [{ setVideoId: 'sv-1', index: 0, video: { id: 'watch-ambient-1', title: 'Ambient Watch watch-ambient-1' } }]
+        : [],
+      cursor: undefined,
+    }),
     channelTags: async () => [],
-    addToPlaylist: async (playlistId: string) => ({ id: playlistId, title: 'Watch later' }),
+    addToPlaylist: async (playlistId: string) => {
+      watchLaterSaved = true
+      return { id: playlistId, title: 'Watch later', addedSetVideoId: 'sv-1' }
+    },
+    removeFromPlaylist: async (playlistId: string) => {
+      watchLaterSaved = false
+      return { id: playlistId, title: 'Watch later' }
+    },
     setSubscribed: async (_channelId: string, next: boolean) => {
       subscribed = next
       return { id: 'UC-ambient', name: 'Ambient Studio', isSubscribed: next }
@@ -333,6 +358,7 @@ export const mountWatchFullPageHarness = (options: {
   ambientArea?: AmbientArea
   subscribed?: boolean
   withChips?: boolean
+  withComments?: boolean
   color?: string
 } = {}) => {
   localStorage.clear()
@@ -366,8 +392,9 @@ export const mountWatchFullPageHarness = (options: {
       subscribed: options.subscribed ?? false,
       notificationLevel: 'PERSONALIZED',
       withChips: options.withChips ?? true,
+      withComments: options.withComments ?? false,
     }),
-    `watch-${videoId}`,
+    `watch-${videoId}-${options.withComments ? 'comments' : 'plain'}`,
   )
   const { hook, searchHook } = memoryLocation({ path: `/watch?v=${videoId}` })
 

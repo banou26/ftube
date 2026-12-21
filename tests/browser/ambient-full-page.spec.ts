@@ -71,7 +71,7 @@ const mountShortsFullPage = async (
 const mountWatchFullPage = async (
   page: Page,
   viewport: { width: number, height: number },
-  options: { theme?: 'dark' | 'light', ambientMode?: boolean, ambientArea?: AmbientArea, subscribed?: boolean, withChips?: boolean } = {},
+  options: { theme?: 'dark' | 'light', ambientMode?: boolean, ambientArea?: AmbientArea, subscribed?: boolean, withChips?: boolean, withComments?: boolean } = {},
 ) => {
   await page.route('https://fkn.app/**', route => route.abort())
   await page.route('https://*.sdbx.app/**', route => route.abort())
@@ -316,6 +316,115 @@ for (const vp of [
     }, SETTINGS_MOD)
     await expect(likePill).toHaveCSS('background-color', vp.solidChip)
     await expect(allChip).toHaveCSS('background-color', vp.solidInverse)
+  })
+}
+
+for (const vp of [
+  { name: 'desktop-dark', width: 1280, height: 900, theme: 'dark' as const, minOpacity: 0.55, minGreenLead: 4, solidInverse: 'rgb(241, 241, 241)', solidChip: 'rgb(39, 39, 39)' },
+  { name: 'mobile-dark', width: 390, height: 844, theme: 'dark' as const, minOpacity: 0.55, minGreenLead: 4, solidInverse: 'rgb(241, 241, 241)', solidChip: 'rgb(39, 39, 39)' },
+  { name: 'desktop-light', width: 1280, height: 900, theme: 'light' as const, minOpacity: 0.18, minGreenLead: 1, solidInverse: 'rgb(15, 15, 15)', solidChip: 'rgb(242, 242, 242)' },
+  { name: 'mobile-light', width: 390, height: 844, theme: 'light' as const, minOpacity: 0.18, minGreenLead: 1, solidInverse: 'rgb(15, 15, 15)', solidChip: 'rgb(242, 242, 242)' },
+]) {
+  test(`Watch full-page glow shows through Watch Later, search comments, and comment controls at ${vp.name} (APP-1842)`, async ({ page }) => {
+    const isMobile = vp.width <= 999
+    const host = await mountWatchFullPage(page, { width: vp.width, height: vp.height }, {
+      theme: vp.theme,
+      ambientMode: true,
+      ambientArea: 'full-page',
+      subscribed: false,
+      withChips: true,
+      withComments: true,
+    })
+
+    const glow = host.locator('[data-ambient-glow]')
+    await glow.locator('canvas').evaluate((el) => {
+      const canvas = el as HTMLCanvasElement
+      const ctx = canvas.getContext('2d')!
+      ctx.fillStyle = '#00ff00'
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+    })
+    await expect.poll(
+      () => glow.evaluate(el => Number(getComputedStyle(el).opacity)),
+      { timeout: 5_000 },
+    ).toBeGreaterThanOrEqual(vp.minOpacity)
+
+    const watchLater = host.locator('.owner-row .watch-later')
+    await expect(watchLater).toBeVisible()
+    await expect(watchLater).toHaveAttribute('aria-busy', 'false', { timeout: 10_000 })
+    await expect(watchLater).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    expect(await watchLater.evaluate(el => parseFloat(getComputedStyle(el).borderTopWidth) || 0)).toBeGreaterThanOrEqual(1)
+
+    await watchLater.scrollIntoViewIfNeeded()
+    const watchLaterBox = (await watchLater.boundingBox())!
+    const sampleCoords: Array<{ name: string, x: number, y: number }> = [
+      { name: 'watch-later', x: Math.round(watchLaterBox.x + 8), y: Math.round(watchLaterBox.y + 8) },
+    ]
+
+    if (isMobile) {
+      const commentTrigger = host.locator('.owner-row .comment-trigger')
+      await expect(commentTrigger).toBeVisible()
+      await expect(commentTrigger).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      expect(await commentTrigger.evaluate(el => parseFloat(getComputedStyle(el).borderTopWidth) || 0)).toBeGreaterThanOrEqual(1)
+    } else {
+      const commentFind = host.locator('.comments-slot .comment-find')
+      const activeTab = host.locator('.comments-slot .view-choice[aria-selected="true"]')
+      const inactiveTab = host.locator('.comments-slot .view-choice[aria-selected="false"]').first()
+      const branchCount = host.locator('.comments-slot .replies.branch-count').first()
+      const showMore = host.locator('.comments-slot .show-more').first()
+
+      await expect(commentFind).toBeVisible({ timeout: 15_000 })
+      await expect(commentFind).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      const findBorder = await commentFind.evaluate((el) => {
+        const s = getComputedStyle(el)
+        return { width: parseFloat(s.borderTopWidth) || 0, color: s.borderTopColor }
+      })
+      expect(findBorder.width).toBeGreaterThanOrEqual(1)
+      expect(findBorder.color).not.toBe('rgba(0, 0, 0, 0)')
+
+      await expect(activeTab).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      await expect(inactiveTab).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      const activeBorderW = await activeTab.evaluate(el => parseFloat(getComputedStyle(el).borderTopWidth) || 0)
+      const inactiveBorderW = await inactiveTab.evaluate(el => parseFloat(getComputedStyle(el).borderTopWidth) || 0)
+      expect(activeBorderW).toBeGreaterThan(inactiveBorderW)
+
+      await expect(branchCount).toBeVisible()
+      await expect(branchCount).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      expect(await branchCount.evaluate(el => parseFloat(getComputedStyle(el).borderTopWidth) || 0)).toBeGreaterThanOrEqual(1)
+
+      await expect(showMore).toBeVisible()
+      await expect(showMore).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      expect(await showMore.evaluate(el => parseFloat(getComputedStyle(el).borderTopWidth) || 0)).toBeGreaterThanOrEqual(1)
+
+      const findBox = (await commentFind.boundingBox())!
+      sampleCoords.push({ name: 'comment-find', x: Math.round(findBox.x + findBox.width - 10), y: Math.round(findBox.y + 8) })
+    }
+
+    const bleedSamples = await sampleViewportPixels(page, sampleCoords)
+    for (const sample of bleedSamples) {
+      const lead = Math.min(sample.pixel.g - sample.pixel.r, sample.pixel.g - sample.pixel.b)
+      expect(lead, `${vp.name} ${sample.name} did not let full-page glow through: ${JSON.stringify(sample.pixel)}`).toBeGreaterThanOrEqual(vp.minGreenLead)
+    }
+
+    // Saving Watch later keeps it transparent with a stronger outline instead of an opaque inverse fill.
+    await watchLater.click()
+    await expect(watchLater).toHaveAttribute('aria-pressed', 'true', { timeout: 10_000 })
+    await host.locator('h1').hover()
+    await expect(watchLater).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    expect(await watchLater.evaluate(el => parseFloat(getComputedStyle(el).borderTopWidth) || 0)).toBeGreaterThanOrEqual(1.5)
+
+    // Leaving full-page restores solid button and search control fills.
+    await page.evaluate(async (path) => {
+      const settingsMod = await import(path) as typeof import('../../src/settings')
+      settingsMod.updateSettings({ ambientArea: 'around' })
+    }, SETTINGS_MOD)
+    await host.locator('h1').hover()
+    await expect(watchLater).toHaveCSS('background-color', vp.solidInverse)
+    if (isMobile) {
+      await expect(host.locator('.owner-row .comment-trigger')).toHaveCSS('background-color', vp.solidChip)
+    } else {
+      await expect(host.locator('.comments-slot .comment-find')).toHaveCSS('background-color', vp.solidChip)
+      await expect(host.locator('.comments-slot .view-choice[aria-selected="true"]')).toHaveCSS('background-color', vp.solidInverse)
+    }
   })
 }
 

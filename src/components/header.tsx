@@ -186,6 +186,20 @@ const style = css`
     border-color: var(--ambient-glass-border, rgba(255, 255, 255, 0.24));
   }
 
+  &.transparent .end .pill {
+    background: transparent;
+  }
+
+  &.transparent .end .pill:hover {
+    background: var(--bg-hover);
+  }
+
+  @media (min-width: 1916px) {
+    &.transparent .end .pill {
+      border: 1px solid var(--ambient-glass-border, rgba(255, 255, 255, 0.24));
+    }
+  }
+
   &.transparent .search-box input::placeholder {
     color: color-mix(in srgb, var(--text-primary) 72%, transparent);
   }
