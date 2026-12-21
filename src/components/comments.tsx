@@ -1008,7 +1008,7 @@ const CreatorHeart = ({ avatar, tooltip }: { avatar?: string | null, tooltip?: s
       {avatar
         ? (
           <>
-            <img className='heart-avatar' src={avatar} alt='' loading='lazy' />
+            <img className='heart-avatar' loading='lazy' src={avatar} alt='' />
             <span className='heart-mark' aria-hidden='true'>
               <Heart size={10} filled color='#ff0033' />
             </span>
@@ -1104,7 +1104,7 @@ const DraftBox = ({
   return (
     <div className={expanded ? `${className} active` : className}>
       <span className={avatar ? 'avatar composer-avatar' : 'avatar composer-avatar fallback'} aria-hidden='true'>
-        {avatar ? <img src={avatar} alt='' loading='lazy' /> : fallback}
+        {avatar ? <img loading='lazy' src={avatar} alt='' /> : fallback}
       </span>
       <div className='composer-main'>
         <div className='composer-field'>
@@ -1557,7 +1557,7 @@ const AuthorAvatarButton = (
       onClick={(event: TargetedEvent<HTMLButtonElement>) => onOpenProfile(profileKey, author, event.currentTarget)}
     >
       {author.avatar
-        ? <img src={author.avatar} alt='' loading='lazy' />
+        ? <img loading='lazy' src={author.avatar} alt='' />
         : author.name.slice(0, 1).toUpperCase()}
     </button>
   )

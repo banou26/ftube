@@ -456,14 +456,14 @@ const Inbox = ({ ready, viewer }: { ready: boolean, viewer?: string }) => {
               label={
                 <span className={notification.read ? 'row' : 'row unread'}>
                   {notification.avatar
-                    ? <img className='row-avatar' src={notification.avatar} alt='' loading='lazy' />
+                    ? <img className='row-avatar' loading='lazy' src={notification.avatar} alt='' />
                     : <span className='row-avatar' aria-hidden='true' />}
                   <span className='row-body'>
                     <span className='row-message'>{notification.message}</span>
                     {notification.sentText ? <span className='row-time'>{notification.sentText}</span> : undefined}
                   </span>
                   {notification.thumbnail
-                    ? <img className='row-thumb' src={notification.thumbnail} alt='' loading='lazy' />
+                    ? <img className='row-thumb' loading='lazy' src={notification.thumbnail} alt='' />
                     : undefined}
                 </span>
               }

@@ -1766,7 +1766,7 @@ const WatchPage = () => {
                         aria-label={channel.name}
                       >
                         {channel.avatar
-                          ? <img src={channel.avatar} alt='' loading='lazy' />
+                          ? <img loading='lazy' src={channel.avatar} alt='' />
                           : channel.name.slice(0, 1).toUpperCase()}
                       </Link>
                       <div className='owner-text'>

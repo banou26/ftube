@@ -606,10 +606,10 @@ export const PartyChat = ({
                             <img
                               key={index}
                               className='inline-emoji'
+                              loading='lazy'
                               src={segment.emojiUrl}
                               alt={segment.emojiLabel ?? segment.text}
                               title={segment.emojiLabel ?? segment.text}
-                              loading='lazy'
                               referrerPolicy='no-referrer'
                             />
                           )

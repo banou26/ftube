@@ -821,7 +821,7 @@ const Slide = (
             {meta?.channel?.avatar
               ? (
                 <Link className='avatar-link' href={`/channel/${meta.channel.id}`} aria-label={meta.channel.name} tabIndex={inactiveTabIndex}>
-                  <img src={meta.channel.avatar} alt='' loading='lazy' />
+                  <img loading='lazy' src={meta.channel.avatar} alt='' />
                 </Link>
               )
               : undefined}
@@ -913,7 +913,7 @@ const Slide = (
         {meta?.channel?.avatar
           ? (
             <Link className='rail-channel' href={`/channel/${meta.channel.id}`} aria-label={meta.channel.name} tabIndex={inactiveTabIndex}>
-              <img src={meta.channel.avatar} alt='' loading='lazy' />
+              <img loading='lazy' src={meta.channel.avatar} alt='' />
             </Link>
           )
           : undefined}

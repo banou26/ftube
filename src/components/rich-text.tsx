@@ -96,10 +96,10 @@ export const RichText = <Run extends RichTextRun>(
           <img
             key={key}
             className='inline-emoji'
+            loading='lazy'
             src={run.emojiUrl}
             alt={label}
             title={label}
-            loading='lazy'
             referrerPolicy='no-referrer'
           />
         )

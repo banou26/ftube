@@ -64,7 +64,7 @@ const grid = css`
 export const ChannelTile = ({ channel }: { channel: Channel }) => (
   <Link css={tile} className='channel-tile' href={`/channel/${encodeURIComponent(channel.id)}`}>
     {channel.avatar
-      ? <img src={channel.avatar} alt='' loading='lazy' />
+      ? <img loading='lazy' src={channel.avatar} alt='' />
       : <span className='initial' aria-hidden='true'>{channel.name.slice(0, 1).toUpperCase()}</span>}
     <span className='name'>{channel.name}<VerifiedBadge channel={channel} /></span>
     {channel.handle && <span className='subscribers'>{channel.handle}</span>}

@@ -175,7 +175,7 @@ export const ShortsTile = ({ short, browse = false }: { short: VideoCardData, br
     >
       <div className='thumb-wrap' {...preview.containerProps}>
         <Link href={href} state={state} className='thumb' tabIndex={-1} aria-hidden='true'>
-          {short.thumbnail ? <Thumbnail src={short.thumbnail} srcSet={short.thumbnailSrcset} sizes='21rem' /> : undefined}
+          {short.thumbnail ? <Thumbnail src={short.thumbnail} srcSet={short.thumbnailSrcset} sizes='46rem' tallFrame /> : undefined}
           {hover.moving ? <img className='moving' src={hover.moving} alt='' /> : undefined}
         </Link>
         {canPreview

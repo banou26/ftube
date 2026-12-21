@@ -353,7 +353,7 @@ type PreviewHover = {
 
 const Avatar = ({ channel }: { channel: GroupChannel }) => (
   channel.avatar
-    ? <img className='avatar' src={channel.avatar} alt='' loading='lazy' referrerpolicy='no-referrer' />
+    ? <img className='avatar' loading='lazy' src={channel.avatar} alt='' referrerpolicy='no-referrer' />
     : <span className='avatar fallback' aria-hidden='true'>{channel.name.slice(0, 1).toUpperCase()}</span>
 )
 

@@ -620,7 +620,7 @@ export const EmojiPickerPanel = ({
         title={tip}
         onClick={locked ? undefined : () => onPick(`${entry.shortcut} `)}
       >
-        <img src={entry.url} alt={entry.shortcut} loading='lazy' />
+        <img loading='lazy' src={entry.url} alt={entry.shortcut} />
         {locked ? <span className='emoji-lock' aria-hidden='true'><Lock size={9} strokeWidth={2.2} /></span> : undefined}
       </button>
     )

@@ -341,7 +341,7 @@ const ShelfRow = ({ shelf, interactive = false }: { shelf: Shelf, interactive?: 
           {shelf.games.map(game => (
             <Link className='game-tile' href={`/channel/${game.id}`} key={game.id}>
               {game.boxArt
-                ? <img className='box-art' src={game.boxArt} alt='' loading='lazy' />
+                ? <img className='box-art' loading='lazy' src={game.boxArt} alt='' />
                 : <span className='box-art' aria-hidden='true' />}
               <span className='name'>{game.title}</span>
             </Link>

@@ -821,7 +821,7 @@ export const PostCard = (
     ? (
       <Link href={`/channel/${post.author.id}`} className='post-avatar-link' aria-hidden='true' tabIndex={-1}>
         {post.author.avatar
-          ? <img className='post-avatar' src={post.author.avatar} alt='' loading='lazy' />
+          ? <img className='post-avatar' loading='lazy' src={post.author.avatar} alt='' />
           : <span className='post-avatar'>{post.author.name.slice(0, 1)}</span>}
       </Link>
     )
@@ -882,7 +882,7 @@ export const PostCard = (
                       aria-label={images ? `View image 1 of ${images.length} full size` : 'View image full size'}
                       onClick={() => openImage(0)}
                     >
-                      <img className='post-image' src={shelfThumbImage} alt='' loading='lazy' />
+                      <img className='post-image' loading='lazy' src={shelfThumbImage} alt='' />
                     </button>
                   )
                   : post.attachedVideo?.thumbnail
@@ -892,7 +892,7 @@ export const PostCard = (
                         className='post-shelf-thumb'
                         aria-label={post.attachedVideo.title}
                       >
-                        <img className='post-image' src={post.attachedVideo.thumbnail} alt='' loading='lazy' />
+                        <img className='post-image' loading='lazy' src={post.attachedVideo.thumbnail} alt='' />
                       </Link>
                     )
                     : undefined}
@@ -959,7 +959,7 @@ export const PostCard = (
                         aria-label={`View image ${index + 1} of ${images.length} full size`}
                         onClick={() => openImage(index)}
                       >
-                        <img className='post-image' src={src} alt='' loading='lazy' />
+                        <img className='post-image' loading='lazy' src={src} alt='' />
                       </button>
                     ))}
                   </div>
@@ -972,7 +972,7 @@ export const PostCard = (
                       aria-label='View image full size'
                       onClick={() => openImage(0)}
                     >
-                      <img className='post-image' src={standaloneImage} alt='' loading='lazy' onLoad={rememberImageRatio} />
+                      <img className='post-image' loading='lazy' src={standaloneImage} alt='' onLoad={rememberImageRatio} />
                     </button>
                   )
                   : undefined}
@@ -992,7 +992,7 @@ export const PostCard = (
                         <div key={`${choice.text}-${index}`} className='poll-choice'>
                           {pct !== undefined ? <span className='poll-bar' style={{ width: `${pct}%` }} aria-hidden='true' /> : undefined}
                           <span className='poll-label'>
-                            {choice.image ? <img className='poll-choice-img' src={choice.image} alt='' loading='lazy' /> : undefined}
+                            {choice.image ? <img className='poll-choice-img' loading='lazy' src={choice.image} alt='' /> : undefined}
                             <span>{emphasize(choice.text, highlight)}</span>
                           </span>
                           {choice.votePercentage ? <span className='poll-pct'>{choice.votePercentage}</span> : undefined}

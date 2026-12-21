@@ -1026,7 +1026,7 @@ const PlaylistContents = ({ listId, params, viewer, ready, pending }: {
                   <CreatorLink channel={playlist.channel} className='owner'>
                     <span className={playlist.channel.avatar ? 'avatar' : 'avatar fallback'}>
                       {playlist.channel.avatar
-                        ? <img src={playlist.channel.avatar} alt='' loading='lazy' />
+                        ? <img loading='lazy' src={playlist.channel.avatar} alt='' />
                         : playlist.channel.name.slice(0, 1).toUpperCase()}
                     </span>
                     <span className='owner-name'>{playlist.channel.name}</span>

@@ -114,7 +114,7 @@ export const ChaptersPanel = (
             aria-current={index === current ? 'true' : undefined}
             onClick={() => seekTo(videoId, chapter.startSeconds)}
           >
-            {chapter.thumbnail ? <img className='chapter-thumb' src={chapter.thumbnail} alt='' loading='lazy' /> : <span className='chapter-thumb' />}
+            {chapter.thumbnail ? <img className='chapter-thumb' loading='lazy' src={chapter.thumbnail} alt='' /> : <span className='chapter-thumb' />}
             <span className='chapter-details'>
               <span className='chapter-name'>{chapter.title}</span>
               <span className='chapter-time'>{clock(chapter.startSeconds)}</span>
@@ -222,7 +222,7 @@ export const ChapterCards = (
       {chapters.map((chapter, index) => {
         const body = (
           <>
-            <span className='card-thumb'>{chapter.thumbnail ? <img src={chapter.thumbnail} alt='' loading='lazy' /> : undefined}</span>
+            <span className='card-thumb'>{chapter.thumbnail ? <img loading='lazy' src={chapter.thumbnail} alt='' /> : undefined}</span>
             <span className='card-details'>
               <span className='card-time'>{clock(chapter.startSeconds)}</span>
               <span className='card-title'>{chapter.title}</span>
@@ -357,7 +357,7 @@ export const ChapterStrip = (
   return (
     <div css={stripStyle}>
       <button type='button' className='strip-head' aria-expanded='false' onClick={() => setOpen(true)}>
-        {still ? <img className='strip-thumb' src={still} alt='' loading='lazy' /> : undefined}
+        {still ? <img className='strip-thumb' loading='lazy' src={still} alt='' /> : undefined}
         <span className='strip-text'>
           <span className='strip-count'>{`${chapters.length} chapters`}</span>
           <span className='strip-names'>{chapters.map(chapter => chapter.title).join(' | ')}</span>

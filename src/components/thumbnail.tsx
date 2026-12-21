@@ -15,12 +15,16 @@ export const Thumbnail = ({
   sizes,
   fallbackSrc,
   fallbackSrcSet,
+  tallFrame = false,
 }: {
   src: string
   srcSet?: string | null
+  /** How wide the picture is drawn, for a browser that cannot measure it. */
   sizes?: string
   fallbackSrc?: string | null
   fallbackSrcSet?: string | null
+  /** A portrait frame crops a landscape still, which is then drawn wider than the frame a browser would measure. */
+  tallFrame?: boolean
 }) => {
   const [failedSrc, setFailedSrc] = useState<string>()
   const [fallbackActiveFor, setFallbackActiveFor] = useState<string>()
@@ -45,11 +49,13 @@ export const Thumbnail = ({
     <img
       // a new element, since Preact leaves an unchanged src alone and the failed one would never ask again
       key={`${retried ? 'retry' : 'first'}:${usingFallback ? 'fallback' : 'primary'}`}
-      src={displayedSrc}
-      srcSet={displayedSrcSet}
-      sizes={sizes}
-      alt=''
+      // before the address: attributes are set in this order, and a picture first given one loads at once in some browsers
       loading='lazy'
+      // from the slot itself where the browser can measure it, as one card fits slots of many widths; else the given width
+      sizes={displayedSrcSet && sizes && !tallFrame ? `auto, ${sizes}` : sizes}
+      srcSet={displayedSrcSet}
+      src={displayedSrc}
+      alt=''
       style={failed ? HIDDEN : undefined}
       onError={() => {
         if (!usingFallback && fallbackSrc && fallbackSrc !== src) {

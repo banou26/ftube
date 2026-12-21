@@ -1110,7 +1110,7 @@ const ChatLineBody = (
     runs={runs}
     renderRun={(run: ChatRun, key: string) => {
       if (run.emojiUrl) {
-        return <img key={key} className='emoji' src={run.emojiUrl} alt={run.emojiLabel ?? ''} loading='lazy' referrerpolicy='no-referrer' />
+        return <img key={key} className='emoji' loading='lazy' src={run.emojiUrl} alt={run.emojiLabel ?? ''} referrerpolicy='no-referrer' />
       }
       if (!run.url && !run.videoId && !run.browseId) {
         const parts = splitMentionRuns(run.text)
@@ -1180,10 +1180,10 @@ const ChatBadges = (
             <img
               key={`icon-${index}`}
               className='badge-icon'
+              loading='lazy'
               src={badge.iconUrl}
               alt={badge.label}
               title={badge.label}
-              loading='lazy'
               referrerpolicy='no-referrer'
             />
           )
@@ -1216,7 +1216,7 @@ const ChatAvatar = (
   },
 ) => {
   const image = author?.avatar
-    ? <img className='avatar' src={author.avatar} alt='' loading='lazy' referrerpolicy='no-referrer' />
+    ? <img className='avatar' loading='lazy' src={author.avatar} alt='' referrerpolicy='no-referrer' />
     : placeholder
       ? <span className='avatar' />
       : null
@@ -1290,7 +1290,7 @@ export const ChatLine = (
         </div>
         <div className='paid-body sticker-body' style={{ background: message.bodyBackgroundColor ?? '#1976d2', color: '#fff' }}>
           {message.stickerUrl
-            ? <img className='sticker-img' src={message.stickerUrl} alt={message.stickerLabel ?? message.text} loading='lazy' referrerpolicy='no-referrer' />
+            ? <img className='sticker-img' loading='lazy' src={message.stickerUrl} alt={message.stickerLabel ?? message.text} referrerpolicy='no-referrer' />
             : body}
         </div>
       </div>
@@ -1757,7 +1757,7 @@ export const LiveChat = ({
                       aria-expanded={selectedTickerId === item.id}
                       onClick={() => setSelectedTickerId((cur) => (cur === item.id ? undefined : item.id))}
                     >
-                      {item.avatar ? <img src={item.avatar} alt='' loading='lazy' referrerpolicy='no-referrer' /> : undefined}
+                      {item.avatar ? <img loading='lazy' src={item.avatar} alt='' referrerpolicy='no-referrer' /> : undefined}
                       <span>{item.label}</span>
                     </button>
                   ))}
@@ -2013,7 +2013,7 @@ export const LiveChat = ({
                           <div key={`${item.rank}-${item.displayName}`} className='leaderboard-row'>
                             <span className='leaderboard-rank'>{item.rank}</span>
                             {item.avatar
-                              ? <img className='leaderboard-avatar' src={item.avatar} alt='' loading='lazy' referrerpolicy='no-referrer' />
+                              ? <img className='leaderboard-avatar' loading='lazy' src={item.avatar} alt='' referrerpolicy='no-referrer' />
                               : <span className='leaderboard-avatar' />}
                             <div className='leaderboard-name'>
                               <span>{item.displayName}</span>

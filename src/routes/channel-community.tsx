@@ -285,7 +285,7 @@ export const ChannelCommunityPage = ({ id, base }: { id: string, base: string })
       {community
         ? (
           <header className='header'>
-            {community.avatar ? <img className='avatar' src={community.avatar} alt='' loading='lazy' /> : undefined}
+            {community.avatar ? <img className='avatar' loading='lazy' src={community.avatar} alt='' /> : undefined}
             <h1 className='title'>{community.title || 'Community'}</h1>
           </header>
         )

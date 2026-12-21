@@ -95,7 +95,7 @@ const style = css`
 
 const ProductCard = ({ product }: { product: Product }) => (
   <a className='product' href={product.url} target='_blank' rel='noreferrer noopener'>
-    {product.thumbnail ? <img className='product-image' src={product.thumbnail} alt='' loading='lazy' /> : <span className='product-image' />}
+    {product.thumbnail ? <img className='product-image' loading='lazy' src={product.thumbnail} alt='' /> : <span className='product-image' />}
     <span className='product-title'>{product.title}</span>
     {product.price
       ? <span className='product-price'>{product.price}{product.priceNote ? <span className='product-note'> {product.priceNote}</span> : undefined}</span>

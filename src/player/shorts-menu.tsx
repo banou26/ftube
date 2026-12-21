@@ -769,7 +769,7 @@ export const ShortsDescriptionPanel = ({
         {channel
           ? (
             <Link className='desc-channel' href={`/channel/${channel.id}`}>
-              {channel.avatar ? <img src={channel.avatar} alt='' loading='lazy' /> : undefined}
+              {channel.avatar ? <img loading='lazy' src={channel.avatar} alt='' /> : undefined}
               <span>{channel.name}</span>
               <VerifiedBadge channel={channel} size={14} />
             </Link>

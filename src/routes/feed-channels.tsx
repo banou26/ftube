@@ -1111,7 +1111,7 @@ const FeedChannelsPage = () => {
                   aria-label={channel.name}
                 >
                   {channel.avatar
-                    ? <img src={channel.avatar} alt='' loading='lazy' referrerpolicy='no-referrer' />
+                    ? <img loading='lazy' src={channel.avatar} alt='' referrerpolicy='no-referrer' />
                     : channel.name.slice(0, 1).toUpperCase()}
                 </Link>
                 <div className='info'>

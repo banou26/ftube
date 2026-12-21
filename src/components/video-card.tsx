@@ -923,6 +923,7 @@ export const useVideoCardThumbnail = (video: VideoCardData, {
               fallbackSrc={deArrow.isDeArrowThumbnail ? video.thumbnail : undefined}
               fallbackSrcSet={deArrow.isDeArrowThumbnail ? video.thumbnailSrcset : undefined}
               sizes={compact ? '16.8rem' : '(max-width: 500px) 100vw, 38rem'}
+              tallFrame={video.isShort === true && !compact && !carouselShort}
             />
           )
           : undefined}

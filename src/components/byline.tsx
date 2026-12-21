@@ -116,7 +116,7 @@ const dialogStyle = css`
 `
 
 const Avatar = ({ channel }: { channel: Collaborator }) => channel.avatar
-  ? <img src={channel.avatar} alt='' loading='lazy' />
+  ? <img loading='lazy' src={channel.avatar} alt='' />
   : <span className='initial' aria-hidden='true'>{channel.name.slice(0, 1).toUpperCase()}</span>
 
 /** A collaboration's names as youtube.com prints them ('Cleo Abram', 'and Marques Brownlee'), each with its badge. */
