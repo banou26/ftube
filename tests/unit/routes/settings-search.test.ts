@@ -135,6 +135,13 @@ describe('settings search', () => {
     const status = searchSettings('discord status text')
     expect(status[0]?.id).toBe('live-activity-status-display')
     expect(status[0]?.fallbackSelector).toBe('[data-setting-target="share-live-activity"]')
+
+    for (const query of ['watch together rich presence', 'auto-start watch together', 'discord watch together']) {
+      const watchTogether = searchSettings(query)
+      expect(watchTogether[0]?.id, query).toBe('live-activity-watch-together')
+      expect(watchTogether[0]?.fallbackSelector, query).toBe('[data-setting-target="share-live-activity"]')
+      expect(settingsSearchHref(watchTogether[0]!), query).toBe('/settings?section=privacy&setting=live-activity-watch-together')
+    }
   })
 
   it('uses unique item ids and valid existing settings URLs for every catalog entry', () => {

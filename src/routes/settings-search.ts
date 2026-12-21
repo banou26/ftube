@@ -259,6 +259,9 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     ['live-activity-paused', 'Keep showing while paused', 'discord|rich presence|rpc|live activity|paused|pause', {
       fallbackSelector: '[data-setting-target="share-live-activity"]',
     }],
+    ['live-activity-watch-together', 'Auto-start Watch together', 'discord|rich presence|rpc|live activity|watch together|party|join link|auto-start|auto start|room', {
+      fallbackSelector: '[data-setting-target="share-live-activity"]',
+    }],
     ['live-activity-status-display', 'Status text', 'discord|rich presence|rpc|live activity|status text|member list|video title|channel|ftube', {
       fallbackSelector: '[data-setting-target="share-live-activity"]',
     }],

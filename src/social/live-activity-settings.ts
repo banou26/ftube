@@ -18,6 +18,7 @@ export type LiveActivitySettings = {
   showTimestamps: boolean
   showButtons: boolean
   showWhilePaused: boolean
+  autoWatchTogether: boolean
   statusDisplay: LiveActivityStatusDisplayOption
 }
 
@@ -31,6 +32,7 @@ export const DEFAULT_LIVE_ACTIVITY_SETTINGS: LiveActivitySettings = {
   showTimestamps: true,
   showButtons: true,
   showWhilePaused: false,
+  autoWatchTogether: false,
   statusDisplay: 'title',
 }
 
@@ -54,6 +56,7 @@ export const coerceLiveActivitySettings = (raw: unknown): LiveActivitySettings =
     showTimestamps: typeof record.showTimestamps === 'boolean' ? record.showTimestamps : DEFAULT_LIVE_ACTIVITY_SETTINGS.showTimestamps,
     showButtons: typeof record.showButtons === 'boolean' ? record.showButtons : DEFAULT_LIVE_ACTIVITY_SETTINGS.showButtons,
     showWhilePaused: typeof record.showWhilePaused === 'boolean' ? record.showWhilePaused : DEFAULT_LIVE_ACTIVITY_SETTINGS.showWhilePaused,
+    autoWatchTogether: typeof record.autoWatchTogether === 'boolean' ? record.autoWatchTogether : DEFAULT_LIVE_ACTIVITY_SETTINGS.autoWatchTogether,
     statusDisplay: typeof record.statusDisplay === 'string' && STATUS_DISPLAY_SET.has(record.statusDisplay)
       ? record.statusDisplay as LiveActivityStatusDisplayOption
       : DEFAULT_LIVE_ACTIVITY_SETTINGS.statusDisplay,
@@ -70,4 +73,5 @@ export const sameLiveActivitySettings = (a: LiveActivitySettings, b: LiveActivit
   && a.showTimestamps === b.showTimestamps
   && a.showButtons === b.showButtons
   && a.showWhilePaused === b.showWhilePaused
+  && a.autoWatchTogether === b.autoWatchTogether
   && a.statusDisplay === b.statusDisplay

@@ -1,8 +1,10 @@
-import type { LiveActivity } from '@banou/social'
+import type { Access, LiveActivity } from '@banou/social'
+import type { PartyState, PartyStore } from '../party'
 import type { LiveActivitySocial } from './live-activity-bridge'
 import type { LiveActivitySettings } from './live-activity-settings'
 
-import { FTUBE_SHARE_ORIGIN } from '../origins'
+import { FTUBE_SHARE_ORIGIN, partyOrigin } from '../origins'
+import { party as defaultParty, partyLink } from '../party'
 import { getSettings, subscribeSettings } from '../settings'
 import { loadLiveActivitySocial } from './live-activity-bridge'
 import { DEFAULT_LIVE_ACTIVITY_SETTINGS, sameLiveActivitySettings } from './live-activity-settings'
@@ -26,6 +28,29 @@ export const PAUSED_FOR_MS = 120_000
 // how far back, in seconds, `timeupdate` may find playback before it reads as a loop rather than a frame's jitter
 const WRAP_SECONDS = 2
 
+/** Broadcast indicator state surfaced to the player UI while Social allows and shows live activity. */
+export type LiveActivityBroadcastState = {
+  active: boolean
+  paused: boolean
+  watchTogether: boolean
+}
+
+/** Shared inactive state used before playback starts, while Social disallows activity, and after teardown. */
+export const INACTIVE_LIVE_ACTIVITY_STATE: LiveActivityBroadcastState = {
+  active: false,
+  paused: false,
+  watchTogether: false,
+}
+
+/** Accessible label and tooltip describing the current Discord Rich Presence broadcast state. */
+export const liveActivityBroadcastLabel = (state: LiveActivityBroadcastState): string => {
+  if (!state.active) return ''
+  const base = state.watchTogether
+    ? 'Sharing activity and Watch together on Discord'
+    : 'Sharing activity on Discord'
+  return state.paused ? `${base} (Paused)` : base
+}
+
 /** Static metadata describing the currently playing video or Short. */
 export type WatchLiveActivityMetadata = {
   videoId: string
@@ -48,6 +73,8 @@ export type WatchLiveActivityInput = WatchLiveActivityMetadata & {
   /** when FTube started showing this live stream, in milliseconds since the epoch */
   liveStartedAt?: number
   paused?: boolean
+  /** Watch together invite link replacing the media link when valid https. */
+  partyUrl?: string
 }
 
 /** Whether playback metadata passes the viewer's Rich Presence content-type toggles. */
@@ -60,13 +87,24 @@ export const shouldShareLiveActivity = (
   return options.videos
 }
 
-// Social drops a picture that is not https, so a poster that is not gets the video's own thumbnail in its place
+// Social drops a picture or link that is not https, so non-https values fall back or are omitted.
 const httpsOf = (raw: string | undefined): string | undefined => {
   const url = raw?.trim()
   if (!url) return undefined
   const full = url.startsWith('//') ? `https:${url}` : url
   return full.startsWith('https://') ? full : undefined
 }
+
+const resolvePartyShareOrigin = (): string => {
+  if (typeof window === 'undefined') return FTUBE_CANONICAL_ORIGIN
+  const origin = partyOrigin(window.location)
+  return origin.startsWith('https://') ? origin : FTUBE_CANONICAL_ORIGIN
+}
+
+const mediaPathOf = (meta: Pick<WatchLiveActivityMetadata, 'videoId' | 'isShort'>): string =>
+  meta.isShort
+    ? `/shorts/${encodeURIComponent(meta.videoId.trim())}`
+    : `/watch?v=${encodeURIComponent(meta.videoId.trim())}`
 
 const finite = (value: number | undefined): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) ? value : undefined
@@ -104,15 +142,15 @@ export const buildWatchLiveActivity = (
   const title = input.title?.trim()
   if (!videoId || !title) return undefined
 
-  const path = input.isShort
-    ? `/shorts/${encodeURIComponent(videoId)}`
-    : `/watch?v=${encodeURIComponent(videoId)}`
-  const watchUrl = `${FTUBE_CANONICAL_ORIGIN}${path}`
-  const links = options.showButtons
+  const watchUrl = `${FTUBE_CANONICAL_ORIGIN}${mediaPathOf({ videoId, isShort: input.isShort })}`
+  const safePartyUrl = httpsOf(input.partyUrl)
+  const primaryUrl = safePartyUrl ?? watchUrl
+  const sharePrimaryLink = options.showButtons || Boolean(safePartyUrl)
+  const buttonLabel = safePartyUrl ? 'Join Watch together' : 'Watch on FTube'
 
   const detail = options.showChannel ? input.channelName?.trim() || undefined : undefined
   const channelId = input.channelId?.trim()
-  const channelUrl = detail && links && channelId
+  const channelUrl = detail && options.showButtons && channelId
     ? `${FTUBE_CANONICAL_ORIGIN}/channel/${encodeURIComponent(channelId)}`
     : undefined
 
@@ -128,11 +166,11 @@ export const buildWatchLiveActivity = (
   return {
     kind: 'watching',
     title,
-    ...(links ? { titleLink: watchUrl } : {}),
+    ...(sharePrimaryLink ? { titleLink: primaryUrl } : {}),
     ...(detail ? { detail, ...(channelUrl ? { detailLink: channelUrl } : {}) } : {}),
-    ...(image ? { image, imageText, ...(links ? { imageLink: watchUrl } : {}) } : {}),
+    ...(image ? { image, imageText, ...(sharePrimaryLink ? { imageLink: primaryUrl } : {}) } : {}),
     ...(icon ? { icon, iconText: detail, ...(channelUrl ? { iconLink: channelUrl } : {}) } : {}),
-    ...(links ? { link: watchUrl, buttons: [{ label: 'Watch on FTube', url: watchUrl }] } : {}),
+    ...(sharePrimaryLink ? { link: primaryUrl, buttons: [{ label: buttonLabel, url: primaryUrl }] } : {}),
     ...(playback ? { playback } : {}),
     discord: { applicationId: FTUBE_DISCORD_APPLICATION_ID, name: 'FTube', show },
   }
@@ -147,11 +185,17 @@ export type LiveActivityPlaybackTarget = {
   readonly playbackRate: number
 }
 
+/** Optional callbacks supplied when binding a player to live activity. */
+export type LiveActivityBindingOptions = {
+  onStateChange?: (state: LiveActivityBroadcastState) => void
+}
+
 /** Handle returned when a player binds its playback to live activity. */
 export type LiveActivityBindingHandle = {
   update: (metadata: WatchLiveActivityMetadata) => void
   /** Sets the activity from the player as it is now, as each of its events does. */
   sync: () => void
+  getState: () => LiveActivityBroadcastState
   unbind: () => void
 }
 
@@ -163,44 +207,101 @@ export type WatchLiveActivitySettings = {
 
 /** Injectable dependencies for testing `createWatchLiveActivityController` without a browser shell. */
 export type WatchLiveActivityDeps = {
-  loadSocial?: () => Promise<Pick<LiveActivitySocial, 'activity'>>
+  loadSocial?: () => Promise<Pick<LiveActivitySocial, 'activity'> & Partial<Pick<LiveActivitySocial, 'onAccess'>>>
   getSettings?: () => WatchLiveActivitySettings
   subscribeSettings?: (listener: (settings: WatchLiveActivitySettings) => void) => () => void
+  party?: Pick<PartyStore, 'getState' | 'subscribe' | 'create' | 'setLocation'>
+  partyBaseUrl?: () => string
   now?: () => number
 }
+
+const sameBroadcastState = (a: LiveActivityBroadcastState, b: LiveActivityBroadcastState): boolean =>
+  a.active === b.active && a.paused === b.paused && a.watchTogether === b.watchTogether
 
 /**
  * Creates the controller binding FTube's players to Social's live activity. Each bound player is one session of its
  * own (`social.activity()`), made the first time it has something to show, never installing Social, and ended at
  * `unbind`. It shows nothing before the player first plays, nor while Share what I'm watching is off, its kind of
  * video is kept out, or the video ended, as Social does not end by itself an activity with no playback. Otherwise it
- * sets the activity at each player event, whether Social allows live activity or not, as the session shows it once
- * Social does; a pause, with Keep showing while paused on, is set once, and shows until the next play or for
- * PAUSED_FOR_MS.
+ * sets the activity at each player event, whether Social allows live activity or not (except while waiting for the
+ * initial access check under `autoWatchTogether`), as the session shows it once Social does; a pause, with Keep
+ * showing while paused on, is set once, and shows until the next play or for PAUSED_FOR_MS. It subscribes to
+ * `onAccess` (never calling `access()`) to drive the player's broadcasting icon and gate `autoWatchTogether`.
  */
 export const createWatchLiveActivityController = (deps: WatchLiveActivityDeps = {}) => {
   const loadSocial = deps.loadSocial ?? loadLiveActivitySocial
   const readSettings = deps.getSettings ?? getSettings
   const onSettingsChange = deps.subscribeSettings ?? subscribeSettings
+  const partyStore = deps.party ?? defaultParty
+  const partyBaseUrl = deps.partyBaseUrl ?? resolvePartyShareOrigin
   const now = deps.now ?? (() => Date.now())
 
   const bind = (
     target: LiveActivityPlaybackTarget,
     initialMeta: WatchLiveActivityMetadata,
+    bindingOptions: LiveActivityBindingOptions = {},
   ): LiveActivityBindingHandle => {
     let meta = initialMeta
     let disposed = false
     let played = false
     let loading = false
     let live: ReturnType<LiveActivitySocial['activity']> | undefined
+    let unsubscribeAccess: (() => void) | undefined
+    let accessKnown = false
+    let socialAllowed = false
+    let unsubscribeParty: (() => void) | undefined
+    let prevPartyStatus: PartyState['status'] | undefined
+    let partyOptedOutForVideo: string | undefined
+    let lastPartyUrl: string | undefined
     // the pause the player is in has been shown, which it is only once
     let pauseShown = false
+    let pauseExpired = false
+    let pauseDeadline: number | undefined
+    let optionsChangedWhilePaused = false
     let pause: ReturnType<typeof setTimeout> | undefined
     let liveAnchor: { videoId: string, startedAt: number } | undefined
+    let publishing = false
+    let broadcastState: LiveActivityBroadcastState = INACTIVE_LIVE_ACTIVITY_STATE
+
+    const emitBroadcastState = (next?: LiveActivityBroadcastState) => {
+      const candidate = next ?? (publishing && socialAllowed
+        ? { active: true, paused: target.paused, watchTogether: Boolean(lastPartyUrl) }
+        : INACTIVE_LIVE_ACTIVITY_STATE)
+      if (sameBroadcastState(broadcastState, candidate)) return
+      broadcastState = candidate
+      bindingOptions.onStateChange?.(candidate)
+    }
+
+    const syncPartySubscription = (wanted: boolean) => {
+      if (!wanted) {
+        if (unsubscribeParty) {
+          unsubscribeParty()
+          unsubscribeParty = undefined
+        }
+        prevPartyStatus = undefined
+        return
+      }
+      if (unsubscribeParty) return
+      prevPartyStatus = partyStore.getState().status
+      unsubscribeParty = partyStore.subscribe((next) => {
+        if (disposed) return
+        const prev = prevPartyStatus
+        prevPartyStatus = next.status
+        if ((prev === 'active' || prev === 'joining') && (next.status === 'ended' || next.status === 'failed' || next.status === 'idle')) {
+          partyOptedOutForVideo = meta.videoId
+        } else if (next.status === 'active') {
+          partyOptedOutForVideo = undefined
+        }
+        show()
+      })
+    }
 
     const hide = () => {
       clearTimeout(pause)
+      publishing = false
+      lastPartyUrl = undefined
       live?.set(null)
+      emitBroadcastState(INACTIVE_LIVE_ACTIVITY_STATE)
     }
 
     const start = () => {
@@ -209,6 +310,24 @@ export const createWatchLiveActivityController = (deps: WatchLiveActivityDeps = 
       void loadSocial().then((loaded) => {
         if (disposed) return
         live = loaded.activity()
+        if (loaded.onAccess) {
+          unsubscribeAccess = loaded.onAccess((access: Access) => {
+            if (disposed) return
+            const wasKnown = accessKnown
+            const wasAllowed = socialAllowed
+            accessKnown = true
+            socialAllowed = access.ready && access.activity
+            const options = readSettings().liveActivity ?? DEFAULT_LIVE_ACTIVITY_SETTINGS
+            if (options.autoWatchTogether && (!wasKnown || socialAllowed !== wasAllowed)) {
+              show()
+            } else {
+              emitBroadcastState()
+            }
+          })
+        } else {
+          accessKnown = true
+          socialAllowed = true
+        }
         show()
       }, () => {
         loading = false
@@ -222,11 +341,41 @@ export const createWatchLiveActivityController = (deps: WatchLiveActivityDeps = 
       if (!target.paused) {
         played = true
         pauseShown = false
+        pauseExpired = false
+        pauseDeadline = undefined
+        optionsChangedWhilePaused = false
       }
+      const watchPartyWanted = settings.shareLiveActivity && options.autoWatchTogether
+      syncPartySubscription(watchPartyWanted)
       if (!settings.shareLiveActivity || !played || target.ended || !shouldShareLiveActivity(meta, options)) return hide()
-      if (target.paused && !options.showWhilePaused) return hide()
+      if (target.paused && (!options.showWhilePaused || pauseExpired)) return hide()
       if (!live) return start()
-      if (target.paused && pauseShown) return
+
+      let partyUrl: string | undefined
+      if (options.autoWatchTogether) {
+        if (!accessKnown) return
+        if (socialAllowed) {
+          const pState = partyStore.getState()
+          if (pState.status === 'active' && pState.invite) {
+            partyUrl = partyLink(partyBaseUrl(), pState.invite)
+          } else if (pState.status === 'joining') {
+            return
+          } else if (partyOptedOutForVideo !== meta.videoId) {
+            const videoId = meta.videoId.trim()
+            if (videoId && meta.title?.trim()) {
+              partyStore.setLocation(mediaPathOf(meta))
+              prevPartyStatus = 'joining'
+              void partyStore.create()
+              return
+            }
+          }
+        }
+      }
+
+      if (target.paused && pauseShown && partyUrl === lastPartyUrl && !optionsChangedWhilePaused) {
+        emitBroadcastState()
+        return
+      }
       if (meta.isLive && liveAnchor?.videoId !== meta.videoId) liveAnchor = { videoId: meta.videoId, startedAt: now() }
       const activity = buildWatchLiveActivity({
         ...meta,
@@ -235,12 +384,32 @@ export const createWatchLiveActivityController = (deps: WatchLiveActivityDeps = 
         playbackRate: target.playbackRate,
         liveStartedAt: meta.isLive ? liveAnchor?.startedAt : undefined,
         paused: target.paused,
+        partyUrl,
       }, now(), options)
       if (!activity) return hide()
-      clearTimeout(pause)
+      if (target.paused) {
+        const deadline = pauseDeadline ?? now() + PAUSED_FOR_MS
+        pauseDeadline = deadline
+        const remaining = Math.max(0, deadline - now())
+        if (remaining === 0) {
+          pauseExpired = true
+          return hide()
+        }
+        clearTimeout(pause)
+        pause = setTimeout(() => {
+          pauseExpired = true
+          hide()
+        }, remaining)
+      } else {
+        clearTimeout(pause)
+        pauseDeadline = undefined
+      }
       live.set(activity)
+      publishing = true
+      lastPartyUrl = partyUrl
       pauseShown = target.paused
-      if (target.paused) pause = setTimeout(hide, PAUSED_FOR_MS)
+      optionsChangedWhilePaused = false
+      emitBroadcastState()
     }
 
     let watched = readSettings()
@@ -248,7 +417,16 @@ export const createWatchLiveActivityController = (deps: WatchLiveActivityDeps = 
       const was = watched
       watched = next
       const options = (settings: WatchLiveActivitySettings) => settings.liveActivity ?? DEFAULT_LIVE_ACTIVITY_SETTINGS
-      if (next.shareLiveActivity !== was.shareLiveActivity || !sameLiveActivitySettings(options(next), options(was))) show()
+      const prevOptions = options(was)
+      const nextOptions = options(next)
+      if (!prevOptions.autoWatchTogether && nextOptions.autoWatchTogether) {
+        partyOptedOutForVideo = undefined
+      }
+      const changed = next.shareLiveActivity !== was.shareLiveActivity || !sameLiveActivitySettings(nextOptions, prevOptions)
+      if (changed) {
+        if (target.paused) optionsChangedWhilePaused = true
+        show()
+      }
     })
     show()
 
@@ -258,6 +436,11 @@ export const createWatchLiveActivityController = (deps: WatchLiveActivityDeps = 
         if (next.videoId !== meta.videoId) {
           liveAnchor = undefined
           pauseShown = false
+          pauseExpired = false
+          pauseDeadline = undefined
+          optionsChangedWhilePaused = false
+          partyOptedOutForVideo = undefined
+          lastPartyUrl = undefined
           played = !target.paused
           if (!played) hide()
         }
@@ -265,18 +448,29 @@ export const createWatchLiveActivityController = (deps: WatchLiveActivityDeps = 
         show()
       },
       sync: show,
+      getState: () => broadcastState,
       unbind: () => {
         if (disposed) return
         disposed = true
         clearTimeout(pause)
         unsubscribeSettings()
+        unsubscribeAccess?.()
+        unsubscribeAccess = undefined
+        syncPartySubscription(false)
+        publishing = false
+        lastPartyUrl = undefined
         live?.end()
+        emitBroadcastState(INACTIVE_LIVE_ACTIVITY_STATE)
       },
     }
   }
 
-  const bindVideo = (video: HTMLVideoElement, initialMeta: WatchLiveActivityMetadata): LiveActivityBindingHandle => {
-    const handle = bind(video, initialMeta)
+  const bindVideo = (
+    video: HTMLVideoElement,
+    initialMeta: WatchLiveActivityMetadata,
+    bindingOptions?: LiveActivityBindingOptions,
+  ): LiveActivityBindingHandle => {
+    const handle = bind(video, initialMeta, bindingOptions)
     let lastTime = Number.isFinite(video.currentTime) ? video.currentTime : 0
     const onPlaybackEvent = () => {
       if (Number.isFinite(video.currentTime)) lastTime = video.currentTime
@@ -295,6 +489,7 @@ export const createWatchLiveActivityController = (deps: WatchLiveActivityDeps = 
     return {
       update: handle.update,
       sync: handle.sync,
+      getState: handle.getState,
       unbind: () => {
         for (const event of events) video.removeEventListener(event, onPlaybackEvent)
         video.removeEventListener('timeupdate', onTimeUpdate)

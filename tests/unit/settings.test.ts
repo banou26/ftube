@@ -1116,6 +1116,7 @@ describe('the live activity setting', () => {
       showTimestamps: true,
       showButtons: true,
       showWhilePaused: false,
+      autoWatchTogether: false,
       statusDisplay: 'title',
     })
 
@@ -1138,6 +1139,7 @@ describe('the live activity setting', () => {
         showTimestamps: false,
         showButtons: null,
         showWhilePaused: true,
+        autoWatchTogether: 'yes',
         statusDisplay: 'bogus',
       },
     })
@@ -1150,6 +1152,7 @@ describe('the live activity setting', () => {
       showTimestamps: false,
       showButtons: true,
       showWhilePaused: true,
+      autoWatchTogether: false,
       statusDisplay: 'title',
     })
 

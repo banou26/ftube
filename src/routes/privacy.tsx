@@ -293,7 +293,9 @@ export const PrivacyPage = () => {
           and approved in Social, FTube sends only the selected content types (videos, Shorts, livestreams) and enabled
           fields (video title, optional channel name and avatar, thumbnail, playback progress, watch links/button, and
           status text choice) to Social for Discord Rich Presence, never from embeds, and clears it when playback pauses
-          (or keeps a paused notice briefly if enabled) or ends.
+          (or keeps a paused notice briefly if enabled) or ends. Enabling "Auto-start Watch together" starts a Watch
+          together room while Rich Presence is active and shares the room join link in the activity instead of the video
+          link.
         </p>
         <p>
           What FKN keeps, in this browser and on its servers, is in the{' '}

@@ -236,6 +236,13 @@ const LiveActivity = ({ settings, onUpdate }: PreferenceProps) => {
               <CheckboxRow key={key} label={label} targetId={'live-activity-' + target} checked={options[key]}
                 onChange={() => patch({ [key]: !options[key] })} />
             ))}
+            <CheckboxRow
+              label='Auto-start Watch together'
+              targetId='live-activity-watch-together'
+              hint='Starts a Watch together room when Discord Rich Presence is active and shares the join link instead of the video link.'
+              checked={options.autoWatchTogether}
+              onChange={() => patch({ autoWatchTogether: !options.autoWatchTogether })}
+            />
             <SelectRow id='live-activity-status-display' label='Status text' value={options.statusDisplay}
               options={LIVE_ACTIVITY_STATUS_DISPLAY_OPTIONS} onChange={(statusDisplay: LiveActivitySettings['statusDisplay']) => patch({ statusDisplay })} />
           </Disclosure>
