@@ -25,7 +25,7 @@ import {
   reconcileSeenSubscriptions,
   useSeenSubscriptions,
 } from '../subscriptions/seen'
-import { APP_VERSION } from '../version'
+import { APP_COMMIT_HASH } from '../version'
 import { CreatorLink } from './creator-link'
 import { Logo } from './header'
 import {
@@ -770,14 +770,15 @@ const GuideSections = ({ onActivateEasterEgg }: { onActivateEasterEgg?: () => vo
           <button
             type='button'
             className='version'
-            data-app-version={APP_VERSION}
+            data-app-version={APP_COMMIT_HASH}
+            data-app-commit={APP_COMMIT_HASH}
             onClick={() => {
               if (!recordVersionClick()) return
               openEasterEggOverlay()
               onActivateEasterEgg?.()
             }}
           >
-            v{APP_VERSION}
+            {APP_COMMIT_HASH}
           </button>
         </div>
       </div>

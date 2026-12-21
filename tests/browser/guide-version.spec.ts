@@ -1,13 +1,15 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { execFileSync } from 'node:child_process'
 
 import { expect, test } from './test'
 
-const PKG_VERSION = (JSON.parse(
-  readFileSync(resolve(import.meta.dirname, '../../package.json'), 'utf8'),
-) as { version: string }).version
+const EXPECTED_COMMIT_HASH = (
+  process.env.VITE_APP_COMMIT_HASH
+  || process.env.CF_PAGES_COMMIT_SHA
+  || process.env.GITHUB_SHA
+  || execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+).trim().slice(0, 7).toLowerCase()
 
-test('shows the FTube semver version beside copyright in both desktop guide and mobile drawer', async ({ page }) => {
+test('shows the FTube short commit hash beside copyright in both desktop guide and mobile drawer', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/privacy')
 
@@ -17,8 +19,9 @@ test('shows the FTube semver version beside copyright in both desktop guide and 
   await expect(desktopCopy).toContainText('© 2026 FTube')
   const desktopVersion = desktopCopy.locator('[data-app-version]')
   await expect(desktopVersion).toBeVisible()
-  await expect(desktopVersion).toHaveAttribute('data-app-version', PKG_VERSION)
-  await expect(desktopVersion).toHaveText(`v${PKG_VERSION}`)
+  await expect(desktopVersion).toHaveAttribute('data-app-version', EXPECTED_COMMIT_HASH)
+  await expect(desktopVersion).toHaveAttribute('data-app-commit', EXPECTED_COMMIT_HASH)
+  await expect(desktopVersion).toHaveText(EXPECTED_COMMIT_HASH)
   expect(await desktopCopy.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
 
   await page.setViewportSize({ width: 390, height: 844 })
@@ -30,7 +33,8 @@ test('shows the FTube semver version beside copyright in both desktop guide and 
   await expect(mobileCopy).toContainText('© 2026 FTube')
   const mobileVersion = mobileCopy.locator('[data-app-version]')
   await expect(mobileVersion).toBeVisible()
-  await expect(mobileVersion).toHaveAttribute('data-app-version', PKG_VERSION)
-  await expect(mobileVersion).toHaveText(`v${PKG_VERSION}`)
+  await expect(mobileVersion).toHaveAttribute('data-app-version', EXPECTED_COMMIT_HASH)
+  await expect(mobileVersion).toHaveAttribute('data-app-commit', EXPECTED_COMMIT_HASH)
+  await expect(mobileVersion).toHaveText(EXPECTED_COMMIT_HASH)
   expect(await drawer.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
 })

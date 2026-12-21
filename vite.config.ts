@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -9,6 +10,25 @@ import { nodePolyfills } from 'vite-plugin-node-polyfills'
 
 import { lazyCode } from './src/lazy-code'
 import { rehashMutatedChunks, type MutableBundle } from './src/rehash-mutated-chunks'
+import { normalizeCommitHash } from './src/version'
+
+const resolveBuildCommitHash = (): string => {
+  for (const candidate of [
+    process.env.VITE_APP_COMMIT_HASH,
+    process.env.CF_PAGES_COMMIT_SHA,
+    process.env.GITHUB_SHA,
+    process.env.COMMIT_SHA,
+  ]) {
+    const normalized = normalizeCommitHash(candidate)
+    if (normalized) return normalized
+  }
+  try {
+    const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    const normalized = normalizeCommitHash(sha)
+    if (normalized) return normalized
+  } catch {}
+  return 'dev'
+}
 
 const fromRoot = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 
@@ -56,6 +76,7 @@ const buildTag = { tag: 'meta', attrs: { name: 'yt-build', content: randomUUID()
 export default defineConfig({
   define: {
     'import.meta.env.VITE_APP_SHELL_SW': 'true',
+    'import.meta.env.VITE_APP_COMMIT_HASH': JSON.stringify(resolveBuildCommitHash()),
   },
   // Worker imports escape the HTML scan. Discover them and the injected polyfills before the first
   // page loads, so opening the player does not force a dev-server reload in the middle of an action.

@@ -1,16 +1,38 @@
+import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 import { defineConfig, lazyPlugins } from 'vite-plus'
 import preact from '@preact/preset-vite'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
 
+import { normalizeCommitHash } from './src/version'
+
 const fromRoot = (path: string) => fileURLToPath(new URL(path, import.meta.url))
+
+const resolveBuildCommitHash = (): string => {
+  for (const candidate of [
+    process.env.VITE_APP_COMMIT_HASH,
+    process.env.CF_PAGES_COMMIT_SHA,
+    process.env.GITHUB_SHA,
+    process.env.COMMIT_SHA,
+  ]) {
+    const normalized = normalizeCommitHash(candidate)
+    if (normalized) return normalized
+  }
+  try {
+    const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    const normalized = normalizeCommitHash(sha)
+    if (normalized) return normalized
+  } catch {}
+  return 'dev'
+}
 
 /** Dedicated production build for the npm package (`dist/`), mapped 1:1 to an FKN tenant root. */
 export default defineConfig({
   publicDir: false,
   define: {
     'import.meta.env.VITE_APP_SHELL_SW': 'false',
+    'import.meta.env.VITE_APP_COMMIT_HASH': JSON.stringify(resolveBuildCommitHash()),
   },
   build: {
     outDir: 'dist',
