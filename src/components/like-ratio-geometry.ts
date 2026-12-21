@@ -1,3 +1,17 @@
+/** Refined stroke width matching the pill divider, icon weight, and ambient glass border. */
+export const LIKE_RATIO_STROKE_WIDTH = 2
+
+/** Vertical mask gradient stops fading both side midpoints (`0%`) smoothly to full opacity near the bottom (`76%-100%`). */
+export const LIKE_RATIO_FADE_STOPS = [
+  { offset: '0%', opacity: 0 },
+  { offset: '12%', opacity: 0.16 },
+  { offset: '26%', opacity: 0.5 },
+  { offset: '44%', opacity: 0.84 },
+  { offset: '62%', opacity: 0.97 },
+  { offset: '76%', opacity: 1 },
+  { offset: '100%', opacity: 1 },
+] as const
+
 /** Forward (left-to-right) and mirrored reverse (right-to-left) SVG path strings along the lower half of a pill. */
 export type LikeRatioPaths = {
   forward: string

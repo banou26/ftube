@@ -1,8 +1,37 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { buildLikeRatioPaths, likeRatioSegments } from '../../../src/components/like-ratio-geometry'
+import {
+  buildLikeRatioPaths,
+  LIKE_RATIO_FADE_STOPS,
+  LIKE_RATIO_STROKE_WIDTH,
+  likeRatioSegments,
+} from '../../../src/components/like-ratio-geometry'
 
 describe('like ratio outline geometry', () => {
+  it('defines refined stroke width and monotonic vertical fade stops from side midpoint to bottom', () => {
+    expect(LIKE_RATIO_STROKE_WIDTH).toBe(2)
+    expect(LIKE_RATIO_FADE_STOPS.length).toBeGreaterThanOrEqual(4)
+    expect(LIKE_RATIO_FADE_STOPS[0]).toEqual({ offset: '0%', opacity: 0 })
+    expect(LIKE_RATIO_FADE_STOPS[LIKE_RATIO_FADE_STOPS.length - 1]).toEqual({ offset: '100%', opacity: 1 })
+
+    let prevOffset = -1
+    let prevOpacity = -1
+    for (const stop of LIKE_RATIO_FADE_STOPS) {
+      const offset = Number.parseFloat(stop.offset)
+      expect(offset).toBeGreaterThan(prevOffset)
+      expect(stop.opacity).toBeGreaterThanOrEqual(prevOpacity)
+      expect(stop.opacity).toBeGreaterThanOrEqual(0)
+      expect(stop.opacity).toBeLessThanOrEqual(1)
+      prevOffset = offset
+      prevOpacity = stop.opacity
+    }
+
+    expect(buildLikeRatioPaths({ width: 168, height: 36, strokeWidth: LIKE_RATIO_STROKE_WIDTH })).toEqual({
+      forward: 'M 1 18 A 17 17 0 0 0 18 35 L 150 35 A 17 17 0 0 0 167 18',
+      reverse: 'M 167 18 A 17 17 0 0 1 150 35 L 18 35 A 17 17 0 0 1 1 18',
+    })
+  })
+
   it('returns undefined when dimensions are non-finite or too small for the stroke', () => {
     expect(buildLikeRatioPaths({ width: 0, height: 36, strokeWidth: 2.5 })).toBeUndefined()
     expect(buildLikeRatioPaths({ width: 100, height: 2.5, strokeWidth: 2.5 })).toBeUndefined()

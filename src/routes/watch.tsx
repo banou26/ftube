@@ -719,6 +719,10 @@ const style = css`
     background: transparent;
     border: 1px solid var(--ambient-glass-border, rgba(255, 255, 255, 0.24));
     text-shadow: var(--ambient-glass-text-shadow, 0 1px 2px rgba(0, 0, 0, 0.55));
+    --like-pill-border: 1px;
+    --ratio-like-stroke: color-mix(in srgb, var(--text-primary) 88%, transparent);
+    --ratio-dislike-stroke: color-mix(in srgb, var(--text-primary) 28%, transparent);
+    --ratio-sheen-stroke: color-mix(in srgb, var(--text-primary) 30%, transparent);
   }
 
   &[data-ambient-full-page='true'] .owner-row .like-pill .like:hover,

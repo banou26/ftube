@@ -61,8 +61,72 @@ test('renders the curved like/dislike ratio line inside LikePill with exact tool
   expect(Math.abs(barBox!.width - pillBox!.width)).toBeLessThanOrEqual(1)
   expect(Math.abs(barBox!.height - pillBox!.height)).toBeLessThanOrEqual(1)
 
-  const expectedRightX = Number((svgSize.width - 1.25).toFixed(2))
-  expect(pathData).toMatch(new RegExp(`^M 1\\.25 18 A 16\\.75 16\\.75 0 0 0 .+ ${expectedRightX} 18$`))
+  const expectedRightX = Number((svgSize.width - 1).toFixed(2))
+  expect(pathData).toMatch(new RegExp(`^M 1 18 A 17 17 0 0 0 .+ ${expectedRightX} 18$`))
+
+  // Side endpoints fade out via a vertical linearGradient mask, clipped to the pill with an integrated sheen layer.
+  const svgCheck = await bar.locator('svg.ratio-svg').evaluate((svg) => {
+    const mask = svg.querySelector('mask')
+    const grad = svg.querySelector('linearGradient')
+    const stops = [...(grad?.querySelectorAll('stop') ?? [])]
+    const clip = svg.querySelector('clipPath')
+    const group = svg.querySelector('[data-ratio-masked="true"]')
+    const sheen = svg.querySelector('[data-ratio-sheen="true"]')
+    return {
+      hasMask: Boolean(mask?.id),
+      hasClip: Boolean(clip?.id),
+      y1: grad?.getAttribute('y1'),
+      y2: grad?.getAttribute('y2'),
+      firstStopOpacity: stops[0]?.getAttribute('stop-opacity'),
+      lastStopOpacity: stops[stops.length - 1]?.getAttribute('stop-opacity'),
+      groupMask: group?.getAttribute('mask'),
+      groupClip: group?.getAttribute('clip-path'),
+      hasSheen: Boolean(sheen),
+      maskId: mask?.id ?? '',
+      clipId: clip?.id ?? '',
+    }
+  })
+  expect(svgCheck.hasMask).toBe(true)
+  expect(svgCheck.hasClip).toBe(true)
+  expect(Number(svgCheck.y1)).toBeCloseTo(svgSize.height / 2, 1)
+  expect(Number(svgCheck.y2)).toBeCloseTo(svgSize.height, 1)
+  expect(Number(svgCheck.firstStopOpacity)).toBe(0)
+  expect(Number(svgCheck.lastStopOpacity)).toBe(1)
+  expect(svgCheck.groupMask).toBe(`url(#${svgCheck.maskId})`)
+  expect(svgCheck.groupClip).toBe(`url(#${svgCheck.clipId})`)
+  expect(svgCheck.hasSheen).toBe(true)
+
+  // Compositor check: left midpoint endpoint blends into the pill edge while the bottom stroke stays crisp.
+  await page.mouse.move(500, 300)
+  const png = await page.screenshot()
+  const samples = await page.evaluate(async ({ imageUrl, points }) => {
+    const img = new Image()
+    img.src = imageUrl
+    await img.decode()
+    const dpr = window.devicePixelRatio || 1
+    const canvas = document.createElement('canvas')
+    canvas.width = img.naturalWidth
+    canvas.height = img.naturalHeight
+    const ctx = canvas.getContext('2d')!
+    ctx.drawImage(img, 0, 0)
+    return points.map(({ x, y }) => {
+      const px = Math.max(0, Math.min(canvas.width - 1, Math.round(x * dpr)))
+      const py = Math.max(0, Math.min(canvas.height - 1, Math.round(y * dpr)))
+      const [r = 0, g = 0, b = 0] = ctx.getImageData(px, py, 1, 1).data
+      return { r, g, b }
+    })
+  }, {
+    imageUrl: `data:image/png;base64,${png.toString('base64')}`,
+    points: [
+      { x: pillBox!.x + 1, y: pillBox!.y + pillBox!.height / 2 },
+      { x: pillBox!.x + pillBox!.width / 2, y: pillBox!.y + pillBox!.height - 1 },
+      { x: pillBox!.x + 10, y: pillBox!.y + 8 },
+    ],
+  })
+  const channelDelta = (a: { r: number, g: number, b: number }, b: { r: number, g: number, b: number }) =>
+    Math.max(Math.abs(a.r - b.r), Math.abs(a.g - b.g), Math.abs(a.b - b.b))
+  expect(channelDelta(samples[0]!, samples[2]!), `side tip should fade into pill edge: ${JSON.stringify(samples)}`).toBeLessThanOrEqual(20)
+  expect(channelDelta(samples[1]!, samples[2]!), `bottom stroke should stay visible: ${JSON.stringify(samples)}`).toBeGreaterThanOrEqual(80)
 
   // Hovering .like-pill reveals "64,571 / 2,095" above the pill; clicking Like still works unobstructed.
   const tooltip = bar.locator('.ratio-tooltip')

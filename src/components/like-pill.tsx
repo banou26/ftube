@@ -1,14 +1,17 @@
 import type { LikeStatus } from '../generated/graphql'
 
 import { css } from '@emotion/react'
-import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { computeLikeDislikeRatio, useVotes } from '../dislikes'
 import { formatCompact } from './format'
-import { buildLikeRatioPaths, likeRatioSegments } from './like-ratio-geometry'
+import {
+  buildLikeRatioPaths,
+  LIKE_RATIO_FADE_STOPS,
+  LIKE_RATIO_STROKE_WIDTH,
+  likeRatioSegments,
+} from './like-ratio-geometry'
 import { RateGlyph, useRateVideo } from './rate-video'
-
-const RATIO_STROKE_WIDTH = 2.5
 
 /** Shared YouTube-style hover label revealed below icon-only watch action controls. */
 export const actionTooltipStyle = css`
@@ -46,6 +49,17 @@ const style = css`
   height: var(--action-height, 3.6rem);
   border-radius: calc(var(--action-height, 3.6rem) / 2);
   background: var(--bg-chip);
+  --ratio-like-stroke: color-mix(in srgb, var(--text-primary) 84%, transparent);
+  --ratio-like-stroke-hover: color-mix(in srgb, var(--text-primary) 98%, transparent);
+  --ratio-dislike-stroke: color-mix(in srgb, var(--text-primary) 24%, transparent);
+  --ratio-sheen-stroke: color-mix(in srgb, var(--text-primary) 26%, transparent);
+
+  html[data-theme='light'] & {
+    --ratio-like-stroke: color-mix(in srgb, var(--text-primary) 76%, transparent);
+    --ratio-like-stroke-hover: color-mix(in srgb, var(--text-primary) 94%, transparent);
+    --ratio-dislike-stroke: color-mix(in srgb, var(--text-primary) 20%, transparent);
+    --ratio-sheen-stroke: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  }
 
   .like-slot,
   .dislike-slot {
@@ -97,7 +111,7 @@ const style = css`
 
   .ratio-bar {
     position: absolute;
-    inset: 0;
+    inset: calc(-1 * var(--like-pill-border, 0px));
     z-index: 1;
     pointer-events: none;
   }
@@ -112,13 +126,31 @@ const style = css`
   }
 
   .ratio-like {
-    stroke: var(--text-primary);
-    transition: stroke-dasharray 0.2s ease;
+    stroke: var(--ratio-like-stroke);
+    transition: stroke-dasharray 0.2s ease, stroke 0.15s ease;
+  }
+
+  .ratio-like-sheen {
+    stroke: var(--ratio-sheen-stroke);
+    opacity: 0.75;
+    transition: stroke-dasharray 0.2s ease, opacity 0.15s ease;
   }
 
   .ratio-dislike {
-    stroke: color-mix(in srgb, var(--text-primary) 28%, transparent);
-    transition: stroke-dasharray 0.2s ease;
+    stroke: var(--ratio-dislike-stroke);
+    transition: stroke-dasharray 0.2s ease, stroke 0.15s ease;
+  }
+
+  &:hover .ratio-like,
+  &:has(:focus-visible) .ratio-like,
+  &:has(.like[aria-pressed='true']) .ratio-like {
+    stroke: var(--ratio-like-stroke-hover);
+  }
+
+  &:hover .ratio-like-sheen,
+  &:has(:focus-visible) .ratio-like-sheen,
+  &:has(.like[aria-pressed='true']) .ratio-like-sheen {
+    opacity: 1;
   }
 
   .ratio-tooltip {
@@ -150,6 +182,7 @@ const style = css`
 
   @media (prefers-reduced-motion: reduce) {
     .ratio-like,
+    .ratio-like-sheen,
     .ratio-dislike,
     .ratio-tooltip {
       transition: none;
@@ -177,6 +210,11 @@ export const LikePill = ({ videoId, likeStatus, likeCount, likeCountText }: {
   likeCountText?: string | null
 }) => {
   const pillRef = useRef<HTMLDivElement>(null)
+  const rawId = useId().replace(/[^a-zA-Z0-9_-]/g, '')
+  const fadeGradId = `like-ratio-grad-${rawId}`
+  const fadeMaskId = `like-ratio-mask-${rawId}`
+  const clipId = `like-ratio-clip-${rawId}`
+  const sheenFilterId = `like-ratio-sheen-${rawId}`
   const [size, setSize] = useState<{ width: number, height: number } | undefined>(undefined)
   const { rate, rating, presses, burst } = useRateVideo(videoId, likeStatus)
   const votes = useVotes(videoId)
@@ -191,11 +229,8 @@ export const LikePill = ({ videoId, likeStatus, likeCount, likeCountText }: {
     if (!el) return
     const measure = () => {
       const rect = el.getBoundingClientRect()
-      const computed = getComputedStyle(el)
-      const borderX = (Number.parseFloat(computed.borderLeftWidth) || 0) + (Number.parseFloat(computed.borderRightWidth) || 0)
-      const borderY = (Number.parseFloat(computed.borderTopWidth) || 0) + (Number.parseFloat(computed.borderBottomWidth) || 0)
-      const width = roundHalf(Math.max(0, rect.width - borderX))
-      const height = roundHalf(Math.max(0, rect.height - borderY))
+      const width = roundHalf(Math.max(0, rect.width))
+      const height = roundHalf(Math.max(0, rect.height))
       setSize((prev) => (prev && prev.width === width && prev.height === height ? prev : { width, height }))
     }
     measure()
@@ -205,7 +240,7 @@ export const LikePill = ({ videoId, likeStatus, likeCount, likeCountText }: {
     return () => observer.disconnect()
   }, [])
 
-  const paths = ratio && size ? buildLikeRatioPaths({ width: size.width, height: size.height, strokeWidth: RATIO_STROKE_WIDTH }) : undefined
+  const paths = ratio && size ? buildLikeRatioPaths({ width: size.width, height: size.height, strokeWidth: LIKE_RATIO_STROKE_WIDTH }) : undefined
   const segments = ratio ? likeRatioSegments(ratio.likePercent) : undefined
 
   return (
@@ -261,32 +296,69 @@ export const LikePill = ({ videoId, likeStatus, likeCount, likeCountText }: {
                   aria-hidden='true'
                   fill='none'
                 >
-                  {segments.dislikeVisible
-                    ? (
-                      <path
-                        className='ratio-dislike'
-                        data-ratio-dislike='true'
-                        d={paths.reverse}
-                        pathLength={100}
-                        strokeWidth={RATIO_STROKE_WIDTH}
-                        strokeLinecap='butt'
-                        strokeDasharray={segments.dislikeDash}
-                      />
-                    )
-                    : undefined}
-                  {segments.likeVisible
-                    ? (
-                      <path
-                        className='ratio-like'
-                        data-ratio-like='true'
-                        d={paths.forward}
-                        pathLength={100}
-                        strokeWidth={RATIO_STROKE_WIDTH}
-                        strokeLinecap='butt'
-                        strokeDasharray={segments.likeDash}
-                      />
-                    )
-                    : undefined}
+                  <defs>
+                    <linearGradient
+                      id={fadeGradId}
+                      gradientUnits='userSpaceOnUse'
+                      x1='0'
+                      y1={size.height / 2}
+                      x2='0'
+                      y2={size.height}
+                    >
+                      {LIKE_RATIO_FADE_STOPS.map(stop => (
+                        <stop key={stop.offset} offset={stop.offset} stopColor='#ffffff' stopOpacity={stop.opacity} />
+                      ))}
+                    </linearGradient>
+                    <mask id={fadeMaskId} maskUnits='userSpaceOnUse' x='0' y='0' width={size.width} height={size.height}>
+                      <rect x='0' y='0' width={size.width} height={size.height} fill={`url(#${fadeGradId})`} />
+                    </mask>
+                    <clipPath id={clipId}>
+                      <rect x='0' y='0' width={size.width} height={size.height} rx={size.height / 2} ry={size.height / 2} />
+                    </clipPath>
+                    <filter id={sheenFilterId} filterUnits='userSpaceOnUse' x={-4} y={-4} width={size.width + 8} height={size.height + 8}>
+                      <feGaussianBlur stdDeviation='1.8' />
+                    </filter>
+                  </defs>
+                  <g data-ratio-masked='true' clipPath={`url(#${clipId})`} mask={`url(#${fadeMaskId})`}>
+                    {segments.dislikeVisible
+                      ? (
+                        <path
+                          className='ratio-dislike'
+                          data-ratio-dislike='true'
+                          d={paths.reverse}
+                          pathLength={100}
+                          strokeWidth={LIKE_RATIO_STROKE_WIDTH}
+                          strokeLinecap='butt'
+                          strokeDasharray={segments.dislikeDash}
+                        />
+                      )
+                      : undefined}
+                    {segments.likeVisible
+                      ? (
+                        <>
+                          <path
+                            className='ratio-like-sheen'
+                            data-ratio-sheen='true'
+                            d={paths.forward}
+                            pathLength={100}
+                            strokeWidth={LIKE_RATIO_STROKE_WIDTH + 1.5}
+                            strokeLinecap='butt'
+                            strokeDasharray={segments.likeDash}
+                            filter={`url(#${sheenFilterId})`}
+                          />
+                          <path
+                            className='ratio-like'
+                            data-ratio-like='true'
+                            d={paths.forward}
+                            pathLength={100}
+                            strokeWidth={LIKE_RATIO_STROKE_WIDTH}
+                            strokeLinecap='butt'
+                            strokeDasharray={segments.likeDash}
+                          />
+                        </>
+                      )
+                      : undefined}
+                  </g>
                 </svg>
               )
               : undefined}
