@@ -6,6 +6,7 @@ export type PlaylistScenario = {
   holdSession?: boolean
   failRemove?: string
   missingAddedSlot?: boolean
+  hiddenUnavailable?: number
 }
 
 export type PlaylistCalls = {
@@ -71,7 +72,7 @@ export const startLocalEngine = async () => {
     const paged = id === 'PL-paged' && rows.length > 24
     return {
       playlist: {
-        id, title: 'Field notes', videoCountText: `${rows.length} videos`, viewCountText: '2,031 views',
+        id, title: 'Field notes', videoCountText: `${rows.length + (scenario.hiddenUnavailable ?? 0)} videos`, viewCountText: '2,031 views',
         description: 'An anthology of short films.', channel: { id: 'UCcreator', name: 'Creator' },
         isEditable: signedIn && id !== 'PL-readonly' && id !== 'LL', canReorder: true,
       },

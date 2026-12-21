@@ -18,6 +18,7 @@ export const playlistAuthScope = () => JSON.stringify([readSignedIn(), readAuthS
 
 /** Only unabridged counts can confirm that all playlist entries were received. */
 export const playlistCount = (text?: string | null) => {
+  if (text && /^\s*no\s+videos?\s*$/iu.test(text)) return 0
   const count = text?.match(/^\D*?(\d{1,3}(?:[,.\s]\d{3})+|\d+)(?:\s+\D*)?$/u)
   return count ? Number(count[1]!.replace(/\D/g, '')) : undefined
 }

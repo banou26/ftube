@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { Innertube, Parser, YT, YTNodes } from 'youtubei.js'
+import { Innertube, Parser, Utils, YT, YTNodes } from 'youtubei.js'
 
 import type { YoutubeClient } from '../../../../src/sources/youtube'
 
@@ -2845,6 +2845,54 @@ describe('youtube source', () => {
     await expect(source.removeFromPlaylist('PL1', ['slot-1', 'slot-2'])).rejects.toThrow('editing the playlist failed')
     await expect(source.addToPlaylist('PL1', ['a', 'b'])).rejects.toThrow('editing the playlist failed')
     expect(attempts).toBe(2)
+  })
+
+  it('rejects HTTP 200 playlist edits whose payload reports STATUS_FAILED', async () => {
+    const client = createFakeClient()
+    client.actions.execute = (async () => ({
+      success: true,
+      data: { status: 'STATUS_FAILED' },
+      contents_memo: new Map<string, unknown[]>(),
+      actions_memo: undefined,
+    })) as unknown as typeof client.actions.execute
+    const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client })
+    await expect(source.removeFromPlaylist('PL1', ['slot-1'])).rejects.toThrow('editing the playlist failed')
+  })
+
+  it('ends playlist and library pagination cleanly on a trailing empty continuation response', async () => {
+    const emptyError = () => new Utils.InnertubeError('Got empty continuation response. This is likely the end of the playlist.')
+    const client = createFakeClient()
+    client.getPlaylist = async (id: string) => playlist(`${id}-first`, async () => { throw emptyError() })
+    client.getPlaylists = async () => playlists('PLone', async () => { throw emptyError() })
+    const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client })
+
+    const first = await source.playlist('PL1')
+    expect(first.cursor).toBeTruthy()
+    const tail = await source.playlist('PL1', first.cursor)
+    expect(tail).toMatchObject({ playlist: first.playlist, items: [] })
+    expect(tail.cursor).toBeUndefined()
+
+    const listFirst = await source.playlists()
+    expect(listFirst.cursor).toBeTruthy()
+    const listTail = await source.playlists(listFirst.cursor)
+    expect(listTail).toEqual({ items: [] })
+    expect(listTail.cursor).toBeUndefined()
+  })
+
+  it('infers isEditable from row setVideoIds only when signed in and upstream left is_editable absent', async () => {
+    const withEditable = async (loggedIn: boolean, isEditable: boolean | undefined) => {
+      const client = createFakeClient()
+      client.session.logged_in = loggedIn
+      client.getPlaylist = async (id: string) => ({
+        ...playlist(id),
+        info: { title: 'My playlist', total_items: '1 video', is_editable: isEditable },
+      })
+      const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => client })
+      return (await source.playlist('PL1')).playlist.isEditable
+    }
+    expect(await withEditable(true, undefined)).toBe(true)
+    expect(await withEditable(true, false)).toBe(false)
+    expect(await withEditable(false, undefined)).toBeUndefined()
   })
 
   it('does not POST an edit for an empty selection', async () => {

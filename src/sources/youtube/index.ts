@@ -247,7 +247,7 @@ const EMPTY_CONTINUATION_FEED: Feed & PostsFeed = {
 }
 
 const isEmptyContinuationError = (error: unknown) =>
-  error instanceof Error && /Unexpected continuation data|No memo found in feed/i.test(error.message)
+  error instanceof Error && /Unexpected continuation data|No memo found in feed|Got empty continuation response|There are no continuations/i.test(error.message)
 
 const hasAnyMemo = (response: unknown) => {
   if (!response || typeof response !== 'object') return false
@@ -523,6 +523,7 @@ type PlaylistEditResult = {
 type ApiResponse = {
   success?: boolean
   data?: {
+    status?: string
     playlistId?: string
     playlistEditResults?: PlaylistEditResult[]
   }
@@ -2257,8 +2258,13 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     const result: SourcePlaylistPage = { playlist, items }
     if (feed.has_continuation) {
       result.cursor = playlistContinuations.register(`playlist:${id}`, async () => {
-        const next = await feed.getContinuation()
-        return playlistPage(id, playlist, next, playlistItems(id, next))
+        try {
+          const next = await feed.getContinuation()
+          return playlistPage(id, playlist, next, playlistItems(id, next))
+        } catch (error) {
+          if (isEmptyContinuationError(error)) return { playlist, items: [] }
+          throw error
+        }
       })
     }
     return result
@@ -2284,7 +2290,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     const active = await client
     requireSignIn(active, reason)
     const result = await active.actions.execute('browse/edit_playlist', { playlistId: id, actions })
-    if (result?.success === false) throw new Error('youtube: editing the playlist failed')
+    if (result?.success === false || result?.data?.status === 'STATUS_FAILED') throw new Error('youtube: editing the playlist failed')
     return result
   }
 
@@ -2298,7 +2304,14 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     if (feed.has_continuation) {
       result.cursor = playlistListContinuations.register(
         'playlists',
-        async () => playlistListPage(await feed.getContinuation()),
+        async () => {
+          try {
+            return playlistListPage(await feed.getContinuation())
+          } catch (error) {
+            if (isEmptyContinuationError(error)) return { items: [] }
+            throw error
+          }
+        },
       )
     }
     return result
@@ -2984,16 +2997,22 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, onShortsSee
     // Deliberately not sign-in gated: a public playlist opens signed out.
     playlist: async (id, cursor) => {
       if (cursor) return playlistContinuations.resolve(`playlist:${id}`, cursor)
+      const active = await client
       // youtubei.js throws upstream's alert as an InnertubeError carrying it
-      const feed = await (await client).getPlaylist(id).catch((error: unknown) => {
+      const feed = await active.getPlaylist(id).catch((error: unknown) => {
         throw error instanceof Utils.InnertubeError && error.info instanceof YTNodes.Alert
           ? new Error(`${PLAYLIST_UNAVAILABLE}${error.message}`, { cause: error })
           : error
       })
       const items = playlistItems(id, feed)
       const details = normalizePlaylistDetails(feed, id)
+      const editable = details.isEditable ?? (active.session?.logged_in && items.some((item) => item.setVideoId !== undefined) ? true : undefined)
       // The cover has to be resolved before the continuation closure captures the playlist: page two would otherwise hand back the same entity with its cover cleared.
-      const playlist = rememberPlaylist({ ...details, thumbnail: details.thumbnail ?? items[0]?.video.thumbnail })
+      const playlist = rememberPlaylist({
+        ...details,
+        ...(editable !== undefined ? { isEditable: editable } : {}),
+        thumbnail: details.thumbnail ?? items[0]?.video.thumbnail,
+      })
       return playlistPage(id, playlist, feed, items)
     },
     // youtubei.js's InteractionManager issues like/dislike with client: 'TV', but this frame pins a WEB session, and a context swap mid-session produces FAILED_PRECONDITION.

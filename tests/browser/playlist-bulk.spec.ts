@@ -126,6 +126,19 @@ test('reports partial removals and restores confirmed changes without guessing a
   expect((await calls(page)).moves).toEqual([])
 })
 
+test('removing and undoing a video succeeds when hidden unavailable videos raise videoCountText above loaded rows', async ({ page }) => {
+  const main = await openFixture(page, '/playlist?list=PL-demo', { hiddenUnavailable: 2 })
+  await expect(main.locator('.coverage')).toContainText('5 loaded videos')
+  await row(page, 1).check()
+  await selected(page).getByRole('button', { name: 'Remove from playlist' }).click()
+  await confirm(page)
+  await expect(page.getByText('Removed 1 video from playlist', { exact: true })).toBeVisible()
+  await expect(page.getByText('Could not confirm the playlist change')).toHaveCount(0)
+  await expect(main.locator('.rows .row')).toHaveCount(4)
+  await undo(page)
+  await expect(main.locator('.rows .row')).toHaveCount(5)
+})
+
 test('switching the signed-in viewer between confirmation and mutation cancels the write', async ({ page }) => {
   await openFixture(page)
   await master(page).check()

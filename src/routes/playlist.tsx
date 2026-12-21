@@ -37,6 +37,7 @@ import { signIn } from '../sign-in'
 import { PLAYLIST_UNAVAILABLE } from '../sources/types'
 import { showUndoableToast } from '../undo'
 import { AddVideoDialog, DownloadVideoDialog } from './playlist-dialogs'
+import { PlaylistAccountError } from './playlist-bulk'
 import { verifyPlaylistViewer } from './playlist-edits'
 import { usePlaylistSelection } from './playlist-selection'
 import { playlistRows, playlistRuntime, searchPlaylist } from './playlist-view'
@@ -944,9 +945,9 @@ const PlaylistContents = ({ listId, params, viewer, ready, pending }: {
       } else {
         showToast('Removed from playlist')
       }
-    }).catch(() => {
+    }).catch((error: unknown) => {
       if (mountedRef.current) setRemoving(previous => previous.filter(value => value !== setVideoId))
-      showToast('Could not confirm the playlist change')
+      showToast(error instanceof PlaylistAccountError ? 'Could not verify the signed-in channel' : 'Could not confirm the playlist change')
     })
   }
 

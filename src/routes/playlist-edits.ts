@@ -44,10 +44,12 @@ export const playlistEditor = (client: Client, viewer: string, scope: string): P
       const rows = playlistRows(pages)
       const playlist = pages[0]!.playlist
       const count = playlistCount(playlist.videoCountText)
-      if (count !== undefined && count !== rows.length) throw new Error('Incomplete playlist')
+      const editable = playlist.isEditable === true || (id === WATCH_LATER_ID && playlist.isEditable !== false)
+      const recognized = count === 0 || playlist.isEditable === true
+      if (!rows.length && !recognized) throw new Error('Incomplete playlist')
       return {
         rows,
-        editable: playlist.isEditable === true || (id === WATCH_LATER_ID && playlist.isEditable !== false),
+        editable,
         canReorder: playlist.canReorder === true,
       }
     },
