@@ -67,7 +67,7 @@ const createStore = (client: Client, viewer: string) => {
       return result.data.playlist
     })
   }
-  const refresh = async (force = true) => {
+  const refresh = async (force = true, notify = false) => {
     if (state.busy || !current()) return
     if (!force && state.list && !state.failed && revision === watchLaterRevision && Date.now() < expires) return
     publish({ list: state.list, busy: true })
@@ -75,6 +75,7 @@ const createStore = (client: Client, viewer: string) => {
       publish({ list: await read() })
     } catch {
       publish({ list: state.list, failed: true })
+      if (notify && current()) showToast('Could not check Watch later')
     }
   }
   const add = async (videoId: string) => {
@@ -165,7 +166,7 @@ const createStore = (client: Client, viewer: string) => {
       }
     } catch {
       publish({ list: state.list, failed: true })
-      if (current()) showToast('Could not update Watch later', { label: 'Refresh', onAction: () => void refresh() })
+      if (current()) showToast('Could not update Watch later', { label: 'Refresh', onAction: () => void refresh(true, true) })
     }
   }
 

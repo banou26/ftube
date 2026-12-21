@@ -168,4 +168,15 @@ describe('Watch later account state', () => {
     expect(store.get().failed).toBeFalsy()
     expect(state.writes).toHaveLength(1)
   })
+
+  it('notifies only manual refresh failures while keeping background and default refreshes silent', async () => {
+    const { store, state } = synthetic([row('video')])
+    state.offline = true
+    await store.refresh(false)
+    expect(hooks.toast).not.toHaveBeenCalled()
+    await store.refresh()
+    expect(hooks.toast).not.toHaveBeenCalled()
+    await store.refresh(true, true)
+    expect(hooks.toast).toHaveBeenCalledExactlyOnceWith('Could not check Watch later')
+  })
 })

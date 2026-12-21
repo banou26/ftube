@@ -60,7 +60,7 @@ export const readWatchLater = async (read: (cursor?: string) => Promise<Page>): 
       cursors.add(cursor)
     }
   } while (cursor)
-  if ((!entries.length && !recognized) || (expected !== undefined && entries.length !== expected)) {
+  if (!entries.length && !recognized) {
     throw new Error('Incomplete Watch later list')
   }
   return { entries, editable, canReorder }

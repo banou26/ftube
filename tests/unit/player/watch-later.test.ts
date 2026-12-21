@@ -28,12 +28,17 @@ describe('Watch later slots', () => {
     await expect(readWatchLater(async () => ({ playlist: { id: 'other' }, items: [] }))).rejects.toThrow('Unexpected')
   })
 
-  it('distinguishes a confirmed empty list from a failed, incomplete or looping read', async () => {
-    for (const info of [{ id: 'WL', videoCountText: '0 videos' }, { id: 'WL', isEditable: true }]) {
+  it('distinguishes a confirmed empty list or hidden unavailable rows from a failed, unrecognized or looping read', async () => {
+    for (const info of [{ id: 'WL', videoCountText: '0 videos' }, { id: 'WL', videoCountText: 'No videos' }, { id: 'WL', isEditable: true }]) {
       expect((await readWatchLater(async () => ({ playlist: info, items: [] }))).entries).toEqual([])
     }
+    // Hidden unavailable/deleted videos leave fewer visible rows than videoCountText; stale counts can leave more.
+    expect((await readWatchLater(async () => ({ playlist, items: [row('one', 1)] }))).entries.map(entry => entry.videoId)).toEqual(['one'])
+    expect((await readWatchLater(async () => ({
+      playlist: { ...playlist, videoCountText: '1 video' }, items: [row('one', 1), row('two', 2)],
+    }))).entries.map(entry => entry.videoId)).toEqual(['one', 'two'])
     await expect(readWatchLater(async () => ({ playlist: { id: 'WL' }, items: [] }))).rejects.toThrow('Incomplete')
-    await expect(readWatchLater(async () => ({ playlist, items: [row('one', 1)] }))).rejects.toThrow('Incomplete')
+    await expect(readWatchLater(async () => ({ playlist: { id: 'WL', videoCountText: '3 videos' }, items: [] }))).rejects.toThrow('Incomplete')
     await expect(readWatchLater(async () => ({ playlist, items: [], cursor: 'again' }))).rejects.toThrow('Incomplete')
     await expect(readWatchLater(async cursor => {
       if (cursor) throw new Error('Offline')

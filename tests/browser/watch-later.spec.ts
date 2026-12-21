@@ -4,8 +4,8 @@ import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
 import { expect, hideFknNotice, test } from './test'
 
-type Scenario = { saved: boolean, automatic: boolean }
-type Recording = { reads: number, adds: string[], removes: string[], fail: boolean }
+type Scenario = { saved: boolean, automatic: boolean, hiddenUnavailable?: number, failRead?: boolean }
+type Recording = { reads: number, adds: string[], removes: string[], fail: boolean, failRead: boolean }
 const recording = (page: Page) => page.evaluate(() => Reflect.get(window, '__reminders') as Recording)
 
 const open = async (page: Page, scenario: Scenario, suffix = '') => {
@@ -18,8 +18,8 @@ const open = async (page: Page, scenario: Scenario, suffix = '') => {
     localStorage.setItem('yt-client:settings', JSON.stringify({ removeWatchedLater: automatic, autoplay: false }))
   }, scenario)
   await installMockPlayback(page)
-  await installEngineHook(page, ({ saved }: Scenario) => {
-    const state: Recording = { reads: 0, adds: [], removes: [], fail: false }
+  await installEngineHook(page, ({ saved, hiddenUnavailable = 0, failRead = false }: Scenario) => {
+    const state: Recording = { reads: 0, adds: [], removes: [], fail: false, failRead }
     Reflect.set(window, '__reminders', state)
     const row = (id: string, setVideoId: string) => ({ video: { id, title: 'Sample video', badges: [] }, setVideoId })
     let entries = [row('other', 'unrelated'), ...(saved ? [row('dockvid0001', 'reminder')] : [])]
@@ -33,8 +33,9 @@ const open = async (page: Page, scenario: Scenario, suffix = '') => {
           case 'playlist': {
             if (args[0] !== 'WL') throw new Error('Unexpected playlist')
             state.reads++
+            if (state.failRead) throw new Error('Offline')
             return {
-              playlist: { id: 'WL', title: 'Watch later', videoCountText: entries.length + ' videos', isEditable: true, canReorder: true },
+              playlist: { id: 'WL', title: 'Watch later', videoCountText: (entries.length + hiddenUnavailable) + ' videos', isEditable: true, canReorder: true },
               items: entries.map((entry, i) => ({ ...entry, index: i + 1 })),
             }
           }
@@ -124,6 +125,28 @@ test('the opt-in action removes a completed reminder once and keeps the saved st
   })
   await expect(button).toHaveAccessibleName('Remove from Watch later')
   expect((await recording(page)).removes).toEqual(['reminder'])
+})
+
+test('saves, removes, and undoes Watch later when hidden unavailable videos raise videoCountText, and notifies failed manual retries', async ({ page }) => {
+  await page.setViewportSize({ width: 1450, height: 900 })
+  const button = await open(page, { saved: false, automatic: false, hiddenUnavailable: 2 })
+  await button.click()
+  await expect(button).toHaveAccessibleName('Remove from Watch later')
+  await expect(button).toHaveAttribute('aria-pressed', 'true')
+  await button.click()
+  await expect(button).toHaveAccessibleName('Save to Watch later')
+  await expect(button).toHaveAttribute('aria-pressed', 'false')
+  await page.getByRole('button', { name: 'Undo', exact: true }).last().click()
+  await expect(button).toHaveAttribute('aria-pressed', 'true')
+  await page.evaluate(() => {
+    const rec = Reflect.get(window, '__reminders') as Recording
+    rec.fail = true
+    rec.failRead = true
+  })
+  await button.click()
+  await expect(button).toHaveAccessibleName('Retry Watch later')
+  await button.click()
+  await expect(page.getByText('Could not check Watch later', { exact: true })).toBeVisible()
 })
 
 test('a seek or playback inside another playlist leaves the reminder untouched', async ({ page }) => {

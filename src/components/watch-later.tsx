@@ -51,7 +51,7 @@ const SignedInButton = ({ store, videoId, compact }: Props & { store: Store }) =
   const params = new URLSearchParams(useSearch())
   const list = params.get('list')
   const rawIndex = params.get('index')
-  const index = list === WATCH_LATER_ID && rawIndex !== null ? Number(rawIndex) : undefined
+  const index = list === WATCH_LATER_ID && rawIndex !== null && /^[1-9]\d*$/.test(rawIndex) ? Number(rawIndex) : undefined
   const entry = state.list && watchLaterMembership(state.list, videoId, index)
   const busy = state.busy || (!state.list && !state.failed)
   const retry = state.failed || (entry?.saved && !entry.slot) || state.list?.editable === false
@@ -59,6 +59,7 @@ const SignedInButton = ({ store, videoId, compact }: Props & { store: Store }) =
 
   useLayoutEffect(() => {
     const unsubscribe = store.subscribe(setState)
+    setState(store.get())
     void store.refresh(false)
     return unsubscribe
   }, [store, videoId])
@@ -91,7 +92,7 @@ const SignedInButton = ({ store, videoId, compact }: Props & { store: Store }) =
       aria-pressed={entry?.saved}
       aria-busy={busy}
       disabled={busy}
-      onClick={() => { void (retry ? store.refresh() : store.toggle(videoId, index)) }}
+      onClick={() => { void (retry ? store.refresh(true, true) : store.toggle(videoId, index)) }}
     >
       {entry?.saved ? <Check size={20} /> : <WatchLater size={20} />}
       {entry?.saved && !compact && <span>Watch later</span>}
