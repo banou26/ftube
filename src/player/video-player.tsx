@@ -1,7 +1,7 @@
 import type { TargetedEvent } from 'preact'
 import type shaka from 'shaka-player'
 
-import type { LiveActivityBindingHandle } from '../social/live-activity'
+import type { LiveActivityBindingHandle, LiveActivityBroadcastState } from '../social/live-activity'
 import type { AudioTrack, CaptionPick, CaptionTrack, EndScreenElement, PlaybackRefusal, Storyboard, TranslationLanguage } from '../frame/protocol'
 import type { Point } from '../components/ui/popup'
 import type { WatchMetaQuery } from '../generated/graphql'
@@ -95,7 +95,7 @@ import { TimedCommentsOverlay } from './timed-comments-overlay'
 import { endAction } from './up-next'
 import { usePlayerState } from './use-player-state'
 import { stepVideoVolume, toggleVideoMute } from './volume'
-import { watchLiveActivity } from '../social/live-activity'
+import { INACTIVE_LIVE_ACTIVITY_STATE, watchLiveActivity } from '../social/live-activity'
 
 // the player's box is its frame's, which stays as the video changes; this fills it, less the panel beside it in full screen
 export const playerStyle = css`
@@ -653,6 +653,7 @@ const VideoPlayer = (
   }, [])
   const nativeTransitionRef = useRef<NativeTransitionController | null>(null)
   const liveActivityHandleRef = useRef<LiveActivityBindingHandle | null>(null)
+  const [liveActivity, setLiveActivity] = useState<LiveActivityBroadcastState>(INACTIVE_LIVE_ACTIVITY_STATE)
   const markExplicitPause = useCallback(() => {
     nativeTransitionRef.current?.markExplicitPause()
   }, [])
@@ -1768,7 +1769,10 @@ const VideoPlayer = (
   }, [videoElement, inDocumentPip, hasNext, hasPrevious, isChromeless])
 
   useEffect(() => {
-    if (!videoElement || isEmbed || isChromeless) return
+    if (!videoElement || isEmbed || isChromeless) {
+      setLiveActivity(INACTIVE_LIVE_ACTIVITY_STATE)
+      return
+    }
     const handle = watchLiveActivity.bindVideo(videoElement, {
       videoId,
       title,
@@ -1778,11 +1782,12 @@ const VideoPlayer = (
       poster,
       isShort,
       isLive: isLive || Boolean(isLiveHint),
-    })
+    }, { onStateChange: setLiveActivity })
     liveActivityHandleRef.current = handle
     return () => {
       if (liveActivityHandleRef.current === handle) liveActivityHandleRef.current = null
       handle.unbind()
+      setLiveActivity(INACTIVE_LIVE_ACTIVITY_STATE)
     }
   }, [videoElement, isEmbed, isChromeless])
 
@@ -2456,6 +2461,7 @@ const VideoPlayer = (
                   onWheelVolumeChange={handleWheelVolume}
                   onVolumeChange={syncEmbedLiveAudio}
                   onPlaybackRateChange={syncEmbedLiveRate}
+                  liveActivity={isEmbed ? undefined : liveActivity}
                 />
               )}
           </>

@@ -1,13 +1,13 @@
 import type { TargetedEvent, TargetedMouseEvent } from 'preact'
 
-import type { LiveActivityBindingHandle } from '../social/live-activity'
+import type { LiveActivityBindingHandle, LiveActivityBroadcastState } from '../social/live-activity'
 import type { AudioTrack, CaptionPick, CaptionTrack, TranslationLanguage } from '../frame/protocol'
 import type { ShortsMediaState, ShortsMenuActions } from './shorts-menu'
 // must stay type-only: a value import puts the on-demand shaka chunk back in the entry
 import type { startShakaPlayback } from './shaka'
 
 import { css } from '@emotion/react'
-import { Captions, CaptionsOff, Maximize, Minimize, MoreVertical, Pause, PictureInPicture2, Play, Volume1, Volume2, VolumeX } from 'lucide-react'
+import { Captions, CaptionsOff, Maximize, Minimize, MoreVertical, Pause, PictureInPicture2, Play, Radio, Volume1, Volume2, VolumeX } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { showToast } from '../components/ui/toast'
@@ -32,7 +32,7 @@ import { ShortsOptionsMenu } from './shorts-menu'
 import { SpeedBoostPill, useLongPressSpeed } from './speed-boost'
 import { bindSmoothPlaybackLoop } from './smooth-progress'
 import { bindWheelVolume } from './volume'
-import { watchLiveActivity } from '../social/live-activity'
+import { INACTIVE_LIVE_ACTIVITY_STATE, liveActivityBroadcastLabel, watchLiveActivity } from '../social/live-activity'
 
 const playerStyle = css`
   container: short-player / size;
@@ -176,6 +176,14 @@ const playerStyle = css`
 
   .control-btn:hover {
     background: rgba(0, 0, 0, 0.78);
+  }
+
+  .control-btn.live-activity-broadcasting {
+    cursor: default;
+  }
+
+  .control-btn.live-activity-broadcasting:hover {
+    background: rgba(0, 0, 0, 0.55);
   }
 
   .control-btn.captions-on {
@@ -403,6 +411,7 @@ const ShortsPlayer = (
   const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null)
   const controllerRef = useRef<Awaited<ReturnType<typeof startShakaPlayback>> | undefined>(undefined)
   const liveActivityHandleRef = useRef<LiveActivityBindingHandle | null>(null)
+  const [liveActivity, setLiveActivity] = useState<LiveActivityBroadcastState>(INACTIVE_LIVE_ACTIVITY_STATE)
   const activeRef = useRef(active)
   activeRef.current = active
   const inDocumentPipRef = useRef(inDocumentPip)
@@ -818,7 +827,10 @@ const ShortsPlayer = (
   }, [active, videoEl, inDocumentPip, hasNextTrack, hasPreviousTrack])
 
   useEffect(() => {
-    if (!active || !videoEl || inDocumentPip) return
+    if (!active || !videoEl || inDocumentPip) {
+      setLiveActivity(INACTIVE_LIVE_ACTIVITY_STATE)
+      return
+    }
     const handle = watchLiveActivity.bindVideo(videoEl, {
       videoId,
       title,
@@ -828,11 +840,12 @@ const ShortsPlayer = (
       poster,
       isShort: true,
       isLive: false,
-    })
+    }, { onStateChange: setLiveActivity })
     liveActivityHandleRef.current = handle
     return () => {
       if (liveActivityHandleRef.current === handle) liveActivityHandleRef.current = null
       handle.unbind()
+      setLiveActivity(INACTIVE_LIVE_ACTIVITY_STATE)
     }
   }, [active, videoEl, inDocumentPip])
 
@@ -1293,6 +1306,21 @@ const ShortsPlayer = (
               </div>
             </div>
             <div className='top-group' onClick={(event: TargetedMouseEvent<HTMLDivElement>) => event.stopPropagation()}>
+              {liveActivity.active
+                ? (
+                  <span
+                    className='control-btn live-activity-broadcasting'
+                    role='status'
+                    data-live-activity-broadcasting='true'
+                    data-live-activity-party={liveActivity.watchTogether ? 'true' : 'false'}
+                    data-live-activity-paused={liveActivity.paused ? 'true' : 'false'}
+                    aria-label={liveActivityBroadcastLabel(liveActivity)}
+                    title={liveActivityBroadcastLabel(liveActivity)}
+                  >
+                    <Radio size={20} strokeWidth={2} aria-hidden='true' />
+                  </span>
+                )
+                : undefined}
               {captionTracks.length > 0
                 ? (
                   <button

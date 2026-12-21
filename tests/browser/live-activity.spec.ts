@@ -1,5 +1,6 @@
 import type { MockAccess } from './mock-social'
 
+import { installMockPartyRooms, MOCK_PARTY_INVITE, readPartyRoomCreates } from './mock-party-rooms'
 import { installMockPlayback } from './mock-playback'
 import { ALLOWED, installMockSocial, NOTHING, readSets, readSocialCalls, readSocialLoadCount, setMockAccess } from './mock-social'
 import { expect, hideFknNotice, test } from './test'
@@ -136,6 +137,9 @@ test('granular Rich Presence sub-settings support search fallback and persist ac
   await page.locator('[data-setting-target="live-activity-thumbnail"]').click()
   await page.locator('[data-setting-target="live-activity-buttons"]').click()
   await page.locator('[data-setting-target="live-activity-paused"]').click()
+  const watchTogetherToggle = page.locator('[data-setting-target="live-activity-watch-together"]')
+  await expect(watchTogetherToggle).not.toBeChecked()
+  await watchTogetherToggle.click()
   await page.locator('[data-setting-target="live-activity-status-display"]').selectOption({ label: 'FTube' })
 
   await page.reload()
@@ -143,6 +147,7 @@ test('granular Rich Presence sub-settings support search fallback and persist ac
   await expect(page.locator('[data-setting-target="live-activity-thumbnail"]')).not.toBeChecked()
   await expect(page.locator('[data-setting-target="live-activity-buttons"]')).not.toBeChecked()
   await expect(page.locator('[data-setting-target="live-activity-paused"]')).toBeChecked()
+  await expect(page.locator('[data-setting-target="live-activity-watch-together"]')).toBeChecked()
   await expect(page.locator('[data-setting-target="live-activity-videos"]')).toBeChecked()
   await expect(page.locator('[data-setting-target="live-activity-status-display"]').locator('option:checked')).toHaveText('FTube')
 })
@@ -163,6 +168,7 @@ test('default opt-out setting makes zero Social loads while watching a video', a
   await watch(page)
   expect(await readSocialLoadCount(page)).toBe(0)
   expect(await readSocialCalls(page)).toEqual([])
+  await expect(page.locator('[data-live-activity-broadcasting="true"]')).toHaveCount(0)
 })
 
 test('opt-in sets Discord Rich Presence on play, again on seek, and nothing on pause and end, in one session', async ({ page }) => {
@@ -175,6 +181,11 @@ test('opt-in sets Discord Rich Presence on play, again on seek, and nothing on p
   const video = await watch(page)
 
   await expect.poll(async () => (await readSets(page)).find(set => set?.title === 'First Search Video'), { timeout: 15_000 }).toBeDefined()
+  const indicator = page.locator('[data-player-root] [data-live-activity-broadcasting="true"]')
+  await page.locator('[data-player-root]').hover()
+  await expect(indicator).toBeVisible()
+  await expect(indicator).toHaveAttribute('aria-label', 'Sharing activity on Discord')
+  await expect(indicator).toHaveAttribute('data-live-activity-party', 'false')
   const first = (await readSets(page)).find(set => set?.title === 'First Search Video')!
   expect(first).toMatchObject({
     kind: 'watching',
@@ -203,24 +214,27 @@ test('opt-in sets Discord Rich Presence on play, again on seek, and nothing on p
   // Pausing shows nothing.
   await video.evaluate(el => (el as HTMLVideoElement).pause())
   await expect.poll(async () => (await readSets(page)).at(-1)).toBeNull()
+  await expect(indicator).toHaveCount(0)
 
   // Playing again sets it, and the end shows nothing again.
   await video.evaluate(el => {
     void (el as HTMLVideoElement).play()
   })
   await expect.poll(async () => (await readSets(page)).at(-1)?.title).toBe('First Search Video')
+  await expect(indicator).toHaveCount(1)
   await page.evaluate(() => {
     const el = document.querySelector('video') as HTMLVideoElement
     Object.defineProperty(el, 'ended', { configurable: true, get: () => true })
     el.dispatchEvent(new Event('ended'))
   })
   await expect.poll(async () => (await readSets(page)).at(-1)).toBeNull()
+  await expect(indicator).toHaveCount(0)
   expect((await callsOf(page, 'activity')).length).toBe(1)
 })
 
 // Mutation: set only once Social allows live activity, and with no access listener of its own, a watch allowed after
 // it started shows nothing until its next player event.
-test('a watch sets its activity while Social has not allowed live activity, and reads nothing of its access', async ({ page }) => {
+test('a watch sets its activity while Social has not allowed live activity, never calls access(), and hides the player icon', async ({ page }) => {
   await hideFknNotice(page)
   await installMockPlayback(page)
   await installMockSocial(page, { ready: true, posts: [], activity: false, asked: ['activity'] })
@@ -229,7 +243,8 @@ test('a watch sets its activity while Social has not allowed live activity, and 
   })
   await watch(page)
   await expect.poll(async () => (await readSets(page)).at(-1)?.title, { timeout: 15_000 }).toBe('First Search Video')
-  expect((await readSocialCalls(page)).filter(call => call.method === 'onAccess' || call.method === 'access')).toEqual([])
+  expect((await readSocialCalls(page)).filter(call => call.method === 'access')).toEqual([])
+  await expect(page.locator('[data-live-activity-broadcasting="true"]')).toHaveCount(0)
 })
 
 test('embed routes never set live activity even when enabled in Settings', async ({ page }) => {
@@ -249,6 +264,69 @@ test('embed routes never set live activity even when enabled in Settings', async
 
   expect(await readSocialLoadCount(page)).toBe(0)
   expect(await readSocialCalls(page)).toEqual([])
+  await expect(page.locator('[data-live-activity-broadcasting="true"]')).toHaveCount(0)
+})
+
+test('auto-start Watch together shares the join link in Rich Presence and marks the player broadcasting icon', async ({ page }) => {
+  await hideFknNotice(page)
+  await installMockPlayback(page)
+  await installMockSocial(page, ALLOWED)
+  await installMockPartyRooms(page)
+  await page.addInitScript(() => {
+    localStorage.setItem('yt-client:settings', JSON.stringify({
+      shareLiveActivity: true,
+      liveActivity: { autoWatchTogether: true },
+    }))
+  })
+  await watch(page)
+
+  const expectedPartyUrl = `https://youtube.fkn.app/party#${MOCK_PARTY_INVITE}`
+  await expect.poll(() => readPartyRoomCreates(page), { timeout: 15_000 }).toBe(1)
+  await expect(page.getByRole('button', { name: /Hosting/ })).toBeVisible({ timeout: 15_000 })
+  await expect.poll(async () => (await readSets(page)).at(-1)?.link, { timeout: 15_000 }).toBe(expectedPartyUrl)
+  expect((await readSets(page)).at(-1)).toMatchObject({
+    titleLink: expectedPartyUrl,
+    imageLink: expectedPartyUrl,
+    link: expectedPartyUrl,
+    buttons: [{ label: 'Join Watch together', url: expectedPartyUrl }],
+  })
+  const indicator = page.locator('[data-player-root] [data-live-activity-broadcasting="true"]')
+  await expect(indicator).toHaveAttribute('aria-label', 'Sharing activity and Watch together on Discord')
+  await expect(indicator).toHaveAttribute('data-live-activity-party', 'true')
+})
+
+test('auto-start Watch together does not start a room while Social disallows live activity or when the setting is off', async ({ page }) => {
+  await hideFknNotice(page)
+  await installMockPlayback(page)
+  await installMockSocial(page, NOTHING)
+  await installMockPartyRooms(page)
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('yt-client:settings')) {
+      localStorage.setItem('yt-client:settings', JSON.stringify({
+        shareLiveActivity: true,
+        liveActivity: { autoWatchTogether: true },
+      }))
+    }
+  })
+  await watch(page)
+  await expect.poll(async () => (await readSets(page)).at(-1)?.link, { timeout: 15_000 }).toBe('https://youtube.fkn.app/watch?v=dockvid0001')
+  expect(await readPartyRoomCreates(page)).toBe(0)
+  await expect(page.locator('[data-live-activity-broadcasting="true"]')).toHaveCount(0)
+
+  await setMockAccess(page, ALLOWED)
+  await page.evaluate(() => {
+    localStorage.setItem('yt-client:settings', JSON.stringify({
+      shareLiveActivity: true,
+      liveActivity: { autoWatchTogether: false },
+    }))
+  })
+  await watch(page)
+  await expect.poll(async () => (await readSets(page)).at(-1)?.link, { timeout: 15_000 }).toBe('https://youtube.fkn.app/watch?v=dockvid0001')
+  expect(await readPartyRoomCreates(page)).toBe(0)
+  const indicator = page.locator('[data-player-root] [data-live-activity-broadcasting="true"]')
+  await page.locator('[data-player-root]').hover()
+  await expect(indicator).toBeVisible()
+  await expect(indicator).toHaveAttribute('data-live-activity-party', 'false')
 })
 
 test('liveActivity.videos false suppresses watching presence for regular videos', async ({ page }) => {
@@ -264,6 +342,7 @@ test('liveActivity.videos false suppresses watching presence for regular videos'
   await watch(page)
   expect(await readSocialLoadCount(page)).toBe(0)
   expect(await readSocialCalls(page)).toEqual([])
+  await expect(page.locator('[data-live-activity-broadcasting="true"]')).toHaveCount(0)
 })
 
 test('display visibility toggles and showWhilePaused control the Discord Rich Presence payload', async ({ page }) => {

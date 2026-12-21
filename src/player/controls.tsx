@@ -2,11 +2,12 @@ import type { ComponentChildren } from 'preact'
 import type shaka from 'shaka-player'
 
 import { css } from '@emotion/react'
-import { Captions, CaptionsOff, Check, ChevronDown, ChevronLeft, ChevronRight, Headphones, Languages, LayoutPanelTop, Maximize, Minimize, Moon, Pause, PictureInPicture, PictureInPicture2, Play, Plus, Repeat, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, SlidersHorizontal, X } from 'lucide-react'
+import { Captions, CaptionsOff, Check, ChevronDown, ChevronLeft, ChevronRight, Headphones, Languages, LayoutPanelTop, Maximize, Minimize, Moon, Pause, PictureInPicture, PictureInPicture2, Play, Plus, Radio, Repeat, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, SlidersHorizontal, X } from 'lucide-react'
 import { createPortal, lazy, Suspense } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import type { AudioTrack, CaptionPick, CaptionTrack, Storyboard, TranslationLanguage } from '../frame/protocol'
+import type { LiveActivityBroadcastState } from '../social/live-activity'
 import type { CaptionOption } from './caption-style'
 import type { PlayerChapter } from './chapters'
 import type { ClipRange } from './clips'
@@ -28,6 +29,7 @@ import { bestStoryboard, storyboardFrame } from '../frame/storyboard'
 import { CONTROL_ICONS, MENU_ICONS, MENU_LABELS, QUALITY_ICONS } from '../components/player-control-icons'
 import { MenuItem, Popup, useDismiss } from '../components/ui/popup'
 import { DEFAULT_SETTINGS, getSettings, subscribeSettings, updateSettings } from '../settings'
+import { liveActivityBroadcastLabel } from '../social/live-activity'
 import { getEffectivePlaybackRate, updateTabPlayback } from './tab-playback'
 import { CAPTION_FONT_STACKS, CAPTION_OPTIONS } from './caption-style'
 import { barFill, barOffset, barParts, barWidth, chapterIndexAt, timeAtOffset } from './chapters'
@@ -790,6 +792,16 @@ const style = css`
     background: transparent;
   }
 
+  .live-activity-broadcasting {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 4rem;
+    margin-left: 0.8rem;
+    color: #ffffff;
+    cursor: default;
+  }
+
   .embed-brand {
     width: auto;
     padding: 0 1.2rem;
@@ -1109,6 +1121,16 @@ const style = css`
 
     .right {
       margin-left: 0.6rem;
+    }
+
+    .live-activity-broadcasting {
+      width: 3.6rem;
+      margin-left: 0.6rem;
+    }
+
+    .live-activity-broadcasting > svg {
+      width: 1.6rem;
+      height: 1.6rem;
     }
 
     .time,
@@ -1607,6 +1629,8 @@ type ControlsProps = {
   onWheelVolumeChange?: (next: { volume: number, muted: boolean }) => void
   onVolumeChange?: (next: { volume: number, muted: boolean }) => void
   onPlaybackRateChange?: (rate: number) => void
+  /** Active Discord Rich Presence broadcast state for rendering the player indicator. */
+  liveActivity?: LiveActivityBroadcastState
 }
 
 export const PlayerControls = (
@@ -1618,7 +1642,7 @@ export const PlayerControls = (
     theater, onTheater, onMiniplayer, onPrevious, onNext, autoplay, onAutoplay, visible, isLive = false, chapters = [], heatmap = EMPTY_HEATMAP, onChapters, segments = [], onMenu,
     sleepTimer, sleepMenu = 0, repeat = DEFAULT_REPEAT_OFF, onRepeat, docked = false, miniplayer = false, inDocumentPip = false, canDocumentPip = false, onToggleDocumentPip,
     allowFullscreen = true, allowPip = true, allowTheater = true, persist = true, watchHref,
-    clip, onFilmstripChange, onUserPause, onWheelVolumeChange, onVolumeChange, onPlaybackRateChange,
+    clip, onFilmstripChange, onUserPause, onWheelVolumeChange, onVolumeChange, onPlaybackRateChange, liveActivity,
   }: ControlsProps,
 ) => {
   const videoTitle = useFrame()?.details.title
@@ -3752,6 +3776,21 @@ export const PlayerControls = (
               {leftItems}
             </div>
             {centerItems.length > 0 ? <div className='group center'>{centerItems}</div> : <span className='spacer' />}
+            {liveActivity?.active
+              ? (
+                <span
+                  className='group live-activity-broadcasting'
+                  role='status'
+                  data-live-activity-broadcasting='true'
+                  data-live-activity-party={liveActivity.watchTogether ? 'true' : 'false'}
+                  data-live-activity-paused={liveActivity.paused ? 'true' : 'false'}
+                  aria-label={liveActivityBroadcastLabel(liveActivity)}
+                  title={liveActivityBroadcastLabel(liveActivity)}
+                >
+                  <Radio size={19} strokeWidth={2} aria-hidden='true' />
+                </span>
+              )
+              : undefined}
             {rightItems.length > 0
               ? (
                 <div className='group right'>
