@@ -2,12 +2,10 @@ import { linkMedia } from '@banou/watch-together/playback'
 import { useEffect, useRef } from 'preact/hooks'
 
 import { party } from '../party'
-import { paced, patient } from '../party/pacing'
+import { keepUp } from '../party/keep-up'
+import { patient } from '../party/pacing'
 import { useParty } from '../party/use-party'
-import { waitsForPreview } from '../player/audio-coordinator'
 
-/** How often a guest's own moves are undone at most. */
-const OWN_MOVES_MS = 1_000
 /** How long the leader's video buffers before the others wait with it. */
 const HOLD_MS = 1_000
 
@@ -35,32 +33,10 @@ export const PartyPlayback = ({ video, videoId, isLive, docked, onUserPause }: {
     }
   }, [tells, video, videoId])
 
-  useEffect(() => {
-    if (!follows) return
-    const { follow } = party
-    const link = linkMedia(video)
-    let led = false
-    const letGo = () => {
-      if (led) video.playbackRate = video.defaultPlaybackRate
-      led = false
-    }
-    const keepUp = (exact = false) => {
-      const there = follow.player(videoId)
-      if (!there) return letGo()
-      led = true
-      if (!waitsForPreview(video) && link.follow(there, exact).pause) paused.current?.()
-    }
-    // a clip or a repeat of the viewer's own moves the video again after each correction
-    const own = paced(() => keepUp(), OWN_MOVES_MS)
-    const off = follow.onPlayer(keepUp)
-    link.onReport(own)
-    return () => {
-      off()
-      own.stop()
-      link.dispose()
-      letGo()
-    }
-  }, [follows, video, videoId])
+  useEffect(
+    () => follows ? keepUp(video, videoId, party.follow, () => paused.current?.()) : undefined,
+    [follows, video, videoId],
+  )
 
   return null
 }
