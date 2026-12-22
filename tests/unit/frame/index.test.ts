@@ -74,7 +74,7 @@ let closeSessions: () => void
 
 // the frame as the app realm reaches it directly in-process via createDirectFrameApi
 beforeAll(async () => {
-  vi.stubGlobal('window', {})
+  vi.stubGlobal('window', new EventTarget())
   vi.stubGlobal('document', { documentElement: { dataset: {} } })
   const { closeEngineSessions, createDirectFrameApi } = await import('../../../src/frame/index')
   const api = createDirectFrameApi()

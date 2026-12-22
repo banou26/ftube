@@ -6,7 +6,7 @@ import { E2E_RETIRED_FORMAT_MESSAGE, E2E_STALE_EPOCH_MESSAGE } from '@fkn/lib/me
 import { coerceOverScreenSettings } from './components/over-screen-messages'
 import { homeEdit } from './feeds/home-tags'
 import { readFeedViewSettings } from './feeds/settings'
-import { FKN_BOUND_MS, within, type GroupSyncOutcome } from './groups/sync'
+import { FKN_BOUND_MS, within, type SyncOutcome } from './account/sync'
 import { merge, mergeList, record, same } from './merge'
 import { INBOX_TYPES } from './notifications/filters'
 import { coercePartyChatSettings } from './party/over-screen'
@@ -309,7 +309,7 @@ const deviceOf = ({ values, device }: Link, local: Preferences): Preferences => 
  */
 export const createSettingsSync = ({ fs, storage, read, apply, forget, lock, onStatus, initial, defaults, backgroundImages }: {
   fs: Cloud
-  onStatus?: (outcome: GroupSyncOutcome) => void
+  onStatus?: (outcome: SyncOutcome) => void
   storage: Storage
   read: () => Preferences
   apply: (values: Preferences) => void
@@ -457,7 +457,7 @@ export const createSettingsSync = ({ fs, storage, read, apply, forget, lock, onS
     || (keyEpoch !== null && linked.keyEpoch !== undefined && keyEpoch < linked.keyEpoch)
   )
 
-  const step = async (): Promise<GroupSyncOutcome | undefined> => {
+  const step = async (): Promise<SyncOutcome | undefined> => {
     const started = generation
     const current = () => started === generation
     reread()

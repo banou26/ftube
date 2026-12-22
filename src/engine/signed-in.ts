@@ -47,6 +47,12 @@ export const readSignedIn = () => {
   }
 }
 
+/**
+ * Whether this page plays as a YouTube account. The flag stays when the session ended without an answer that says so,
+ * and then what the engine found when it started counts.
+ */
+export const usesAccount = () => readSignedIn() && document.documentElement.dataset.ytSignedIn !== 'false'
+
 export const readAuthSource = (): AuthSource => {
   try {
     return localStorage.getItem(AUTH_SOURCE_KEY) === 'browser' ? 'browser' : 'cloud'

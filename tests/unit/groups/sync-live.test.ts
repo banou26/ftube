@@ -7,6 +7,7 @@ const mockState = vi.hoisted(() => ({
   unlocked: true,
   enrolled: true,
   readFileError: undefined as Error | undefined,
+  refused: undefined as string | undefined,
   onChange: vi.fn(async () => () => {}),
 }))
 
@@ -22,7 +23,9 @@ vi.mock('@fkn/lib/cloud/fs', () => ({
       const err = Object.assign(new Error('not found'), { code: 'STORAGE_NOT_FOUND' })
       throw err
     },
-    writeFile: async () => {},
+    writeFile: async (path: string) => {
+      if (path === mockState.refused) throw new Error('storage: full')
+    },
   },
   unlock: async () => true,
 }))
@@ -32,6 +35,7 @@ afterEach(() => {
   mockState.unlocked = true
   mockState.enrolled = true
   mockState.readFileError = undefined
+  mockState.refused = undefined
   mockState.onChange.mockClear()
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -132,5 +136,26 @@ describe('startGroupSync', () => {
     expect(seen).toContain('locked:true')
     expect(seen).toContain('synced:true')
     expect(seen).toContain('error:true')
+  })
+
+  it('says so when the watch history alone cannot be saved', async () => {
+    vi.resetModules()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    installStorageGlobals()
+    vi.stubGlobal('navigator', { locks: { request: async (_name: string, work: () => Promise<void>) => work() } })
+    mockState.availability = 'connected'
+    const { getGroupSyncStatus, startGroupSync } = await import('../../../src/groups/sync-live')
+    const { HISTORY_FILE, watchedStore } = await import('../../../src/history/watched')
+    const { check } = await startGroupSync()
+    await check()
+    expect(getGroupSyncStatus().state).toBe('synced')
+
+    mockState.refused = HISTORY_FILE.path
+    watchedStore.add({ id: 'one', title: 'One' })
+    await check()
+    expect(getGroupSyncStatus().state).toBe('error')
+    mockState.refused = undefined
+    await check()
+    expect(getGroupSyncStatus().state).toBe('synced')
   })
 })

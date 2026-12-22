@@ -1,14 +1,14 @@
-import type { ComponentChildren, TargetedEvent } from 'preact'
+import type { ComponentChildren, ComponentType, TargetedEvent } from 'preact'
 
 import type { WatchHistoryQuery } from '../generated/graphql'
-import type { ImportedHistory } from '../history/browser-history'
+import type { HistoryEntry, ImportedHistory } from '../history/browser-history'
 import type { VideoCardData } from '../components/video-card'
 import type { FeedLayoutMode } from '../feeds/settings'
 import type { HistoryOrder, HistorySection, HistoryTypeFilter } from './history-filter'
 
 import { css } from '@emotion/react'
 import { CalendarDays, Pause } from 'lucide-react'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useClient, useMutation, useQuery } from 'urql'
 import { Link } from 'wouter'
 
@@ -17,6 +17,7 @@ import { useDocumentTitle } from '../app'
 import { DataFailure, lineFor } from '../components/data-failure'
 import { useExtensionExposed } from '../components/extension-notice'
 import { FeedViewButtons } from '../components/feed-view-controls'
+import { GroupSyncBanner } from '../components/group-sync-banner'
 import { LibraryTypeFilter } from '../components/library-filters'
 import { RewindButton } from '../components/rewind-button'
 import { SignedOutPrompt } from '../components/signed-out-prompt'
@@ -30,12 +31,13 @@ import { groupChannelsWithDescendants, groupTreeOrder, useGroups } from '../grou
 import { canImportBrowserHistory, importBrowserHistory, importFailure, keptBrowserHistory, SignedOutError } from '../history/browser-history'
 import { isoDay } from '../history/days'
 import { deleteImportedHistory, readImportedHistory } from '../history/store'
+import { entryOf, useWatchedVideos, watchedStore } from '../history/watched'
 import { startPlatform } from '../engine/platform'
 import { matchesGlobalFeedRules } from '../feeds/filter'
 import { useFeedViewSettings } from '../feeds/settings'
 import { forgetPlaces } from '../player/places'
 import { channelKey, useSession } from '../session'
-import { useSetting } from '../settings'
+import { updateSettings, useSetting } from '../settings'
 import { signIn } from '../sign-in'
 import { dismissUndoableToast, showUndoableToast } from '../undo'
 import { EMPTY_HISTORY_PAGES_LIMIT, historyTimeline } from './history-filter'
@@ -100,6 +102,7 @@ const DEFAULT_ACTIVITY_LINKS = [
 type HistoryPage = WatchHistoryQuery['history']
 
 const SKELETON_ROWS = 8
+const PAGE_SIZE = 60
 
 const style = css`
   max-width: 120rem;
@@ -772,10 +775,11 @@ const HistoryFilters = (
 }
 
 const HistoryRows = (
-  { sections, layout, onRemove }: {
+  { sections, layout, onRemove, canRemove = () => true }: {
     sections: HistorySection<VideoCardData>[]
     layout: FeedLayoutMode
     onRemove?: (id: string) => void
+    canRemove?: (id: string) => boolean
   },
 ) => (
   <div className='timeline'>
@@ -790,7 +794,7 @@ const HistoryRows = (
               <div className='card'>
                 {layout === 'grid' ? <VideoCard video={video} /> : <VideoCardCompact video={video} />}
               </div>
-              {onRemove && (
+              {onRemove && canRemove(video.id) && (
                 <button
                   type='button'
                   className='remove'
@@ -817,6 +821,89 @@ const HistorySkeleton = () => (
       {Array.from({ length: SKELETON_ROWS }, (_, index) => <VideoCardCompactSkeleton key={index} />)}
     </div>
   </main>
+)
+
+/** Hides a video at once. `remove` takes it out for good when Undo is gone, and answers what went wrong, if anything did. */
+const useRemovals = (remove: (videoId: string) => Promise<string | undefined>) => {
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set())
+  const pending = useRef(new Map<string, number>())
+
+  const onRemove = (videoId: string) => {
+    if (pending.current.has(videoId) || removed.has(videoId)) return
+    const restore = () => setRemoved(previous => {
+      const next = new Set(previous)
+      next.delete(videoId)
+      return next
+    })
+    setRemoved(previous => new Set(previous).add(videoId))
+    // Neither history can restore the watch day. Send the removal only when Undo expires.
+    const toast = showUndoableToast('Removed from watch history', {
+      label: 'Remove from watch history',
+      undoneMessage: 'Restored to watch history',
+      undo: () => {
+        pending.current.delete(videoId)
+        restore()
+      },
+      onCommit: async () => {
+        if (!pending.current.delete(videoId)) return
+        const failure = await remove(videoId)
+        if (failure !== undefined) {
+          restore()
+          showToast(failure)
+          return
+        }
+        forgetPlaces(videoId)
+      },
+    })
+    pending.current.set(videoId, toast)
+  }
+
+  const forget = () => {
+    const toasts = [...pending.current.values()]
+    pending.current.clear()
+    for (const toast of toasts) dismissUndoableToast(toast)
+    setRemoved(new Set())
+  }
+
+  return { removed, onRemove, forget }
+}
+
+type ActionProps = { disabled?: boolean, onClick: () => void, className?: 'rail-action' | 'sign-in' }
+
+/** A button beside the list, or in the prompt that stands in for an empty one. */
+const Action = ({ icon: Icon, className = 'rail-action', children, ...props }: ActionProps & {
+  icon: ComponentType<{ size: number, strokeWidth: number }>
+  children: ComponentChildren
+}) => (
+  <button type='button' className={className} {...props}>
+    <Icon size={18} strokeWidth={1.5} aria-hidden='true' />
+    {children}
+  </button>
+)
+
+const ClearAction = (props: ActionProps) => <Action icon={Delete} {...props}>Clear all watch history</Action>
+
+const PauseAction = ({ paused, ...props }: ActionProps & { paused: boolean }) => (
+  <Action icon={paused ? Play : Pause} {...props}>{paused ? 'Turn on watch history' : 'Pause watch history'}</Action>
+)
+
+const ClearDialog = ({ note, clearing = false, onClose, onClear }: {
+  note: string
+  clearing?: boolean
+  onClose: () => void
+  onClear: () => void
+}) => (
+  <Dialog title='Clear watch history?' onClose={() => { if (!clearing) onClose() }}>
+    <div css={confirmStyle}>
+      <p className='confirm-note'>{note}</p>
+      <div className='confirm-actions'>
+        <button type='button' className='cancel' disabled={clearing} onClick={onClose}>Cancel</button>
+        <button type='button' className='confirm' disabled={clearing} onClick={onClear}>
+          {clearing ? 'Clearing…' : 'Clear watch history'}
+        </button>
+      </div>
+    </div>
+  </Dialog>
 )
 
 const HistoryFeedPage = () => {
@@ -847,8 +934,11 @@ const AccountHistory = () => {
   })
   const [, clearHistory] = useMutation(CLEAR_HISTORY)
   const [, setHistoryPaused] = useMutation(SET_HISTORY_PAUSED)
-  const [removed, setRemoved] = useState<Set<string>>(() => new Set())
-  const pending = useRef(new Map<string, number>())
+  const { removed, onRemove, forget } = useRemovals(async (videoId) => {
+    const result = await client.mutation(REMOVE_FROM_HISTORY, { videoId }).toPromise()
+    if (result.error) return lineFor(result.error)
+    return result.data?.removeFromHistory === videoId ? undefined : 'Could not remove from watch history'
+  })
 
   // A search or continuation can retain the last answer until the requested page arrives.
   const page = operation?.variables.query === expectedQuery && (operation?.variables.cursor ?? undefined) === requested
@@ -871,36 +961,6 @@ const AccountHistory = () => {
   const onMore = () => {
     if (!page || !more || fetching || error || invalidRange) return
     setLoaded(previous => previous.length === loaded.length ? [...previous, page] : previous)
-  }
-
-  const onRemove = (videoId: string) => {
-    if (pending.current.has(videoId) || removed.has(videoId)) return
-    const restore = () => setRemoved(previous => {
-      const next = new Set(previous)
-      next.delete(videoId)
-      return next
-    })
-    setRemoved(previous => new Set(previous).add(videoId))
-    // YouTube cannot restore the watch day. Send the removal only when Undo expires.
-    const toast = showUndoableToast('Removed from watch history', {
-      label: 'Remove from watch history',
-      undoneMessage: 'Restored to watch history',
-      undo: () => {
-        pending.current.delete(videoId)
-        restore()
-      },
-      onCommit: async () => {
-        if (!pending.current.delete(videoId)) return
-        const result = await client.mutation(REMOVE_FROM_HISTORY, { videoId }).toPromise()
-        if (result.error || result.data?.removeFromHistory !== videoId) {
-          restore()
-          showToast(result.error ? lineFor(result.error) : 'Could not remove from watch history')
-          return
-        }
-        forgetPlaces(videoId)
-      },
-    })
-    pending.current.set(videoId, toast)
   }
 
   const onSearchSubmit = (event: Event) => {
@@ -930,12 +990,9 @@ const AccountHistory = () => {
       }
       forgetPlaces()
       setClearOpen(false)
-      const toasts = [...pending.current.values()]
-      pending.current.clear()
-      for (const toast of toasts) dismissUndoableToast(toast)
+      forget()
       setLoaded([])
       setKnownDays(undefined)
-      setRemoved(new Set())
       controls.clearDates()
       controls.setType('all')
       controls.setGroupId(undefined)
@@ -987,26 +1044,8 @@ const AccountHistory = () => {
             showClear={Boolean(draftQuery || submittedQuery)}
           />
           <div className='rail-actions'>
-            <button
-              type='button'
-              className='rail-action'
-              disabled={clearing}
-              onClick={() => setClearOpen(true)}
-            >
-              <Delete size={18} aria-hidden='true' />
-              Clear all watch history
-            </button>
-            <button
-              type='button'
-              className='rail-action'
-              disabled={togglingPause}
-              onClick={onTogglePause}
-            >
-              {isPaused
-                ? <Play size={18} aria-hidden='true' />
-                : <Pause size={18} strokeWidth={1.5} aria-hidden='true' />}
-              {isPaused ? 'Turn on watch history' : 'Pause watch history'}
-            </button>
+            <ClearAction disabled={clearing} onClick={() => setClearOpen(true)} />
+            <PauseAction paused={isPaused} disabled={togglingPause} onClick={onTogglePause} />
             <a
               className='rail-action'
               href={manageUrl}
@@ -1054,21 +1093,14 @@ const AccountHistory = () => {
           <FeedSentinel onVisible={onMore} disabled={fetching || Boolean(error) || !more || manual || invalidRange} />
         </div>
       </div>
-      {clearOpen
-        ? (
-          <Dialog title='Clear watch history?' onClose={() => { if (!clearing) setClearOpen(false) }}>
-            <div css={confirmStyle}>
-              <p className='confirm-note'>Your YouTube watch history will be cleared from all devices.</p>
-              <div className='confirm-actions'>
-                <button type='button' className='cancel' disabled={clearing} onClick={() => setClearOpen(false)}>Cancel</button>
-                <button type='button' className='confirm' disabled={clearing} onClick={onClearAll}>
-                  {clearing ? 'Clearing…' : 'Clear watch history'}
-                </button>
-              </div>
-            </div>
-          </Dialog>
-        )
-        : undefined}
+      {clearOpen && (
+        <ClearDialog
+          note='Your YouTube watch history will be cleared from all devices.'
+          clearing={clearing}
+          onClose={() => setClearOpen(false)}
+          onClear={onClearAll}
+        />
+      )}
     </main>
   )
 }
@@ -1123,35 +1155,52 @@ const SignedOutHistory = ({ onSignIn }: { onSignIn: () => void }) => {
     }, () => showToast('Could not delete the imported history'))
   }
 
-  const deleteButton = (
-    <button type='button' className='sign-in' onClick={onDelete}>
-      <Delete size={20} />
-      Delete imported history
-    </button>
+  const importAction = (name: string, className?: ActionProps['className']) => offered && (
+    <Action icon={Downloads} className={className} disabled={progress !== undefined} onClick={runImport}>
+      {progress === undefined ? name : `Importing… ${progress} videos`}
+    </Action>
   )
 
-  const importButton = (label: string) => (
-    <button type='button' className='sign-in' disabled={progress !== undefined} onClick={runImport}>
-      <Downloads size={20} />
-      {progress === undefined ? label : `Importing… ${progress} videos`}
-    </button>
+  const deleteAction = (className?: ActionProps['className']) => (imported || unmatched) && (
+    <Action icon={Delete} className={className} onClick={onDelete}>Delete imported history</Action>
   )
 
-  if (!loaded) return <HistorySkeleton />
+  const watched = useWatchedVideos()
+  const paused = useSetting('historyPaused')
+  const [clearOpen, setClearOpen] = useState(false)
+  const removals = useRemovals(async (videoId) => {
+    watchedStore.remove(videoId)
+    return undefined
+  })
+  const entries = useMemo(() => [...watched.map(entryOf), ...imported?.entries ?? []], [watched, imported])
 
-  if (!imported) {
+  const onTogglePause = () => {
+    updateSettings({ historyPaused: !paused })
+    showToast(paused ? 'Watch history turned on' : 'Watch history paused')
+  }
+
+  const onClearAll = () => {
+    watchedStore.clear()
+    removals.forget()
+    setClearOpen(false)
+    showToast('Watch history cleared')
+  }
+
+  if (!entries.length) {
+    if (!loaded) return <HistorySkeleton />
     return (
       <main css={style} className='signed-out' aria-labelledby='history-heading'>
         <h1 id='history-heading' className='sr-only'>Watch history</h1>
         <SignedOutPrompt
           icon={History}
           title='Keep track of what you watch'
-          subtitle="Watch history isn't viewable when signed out."
+          subtitle='Watch a video, or sign in to see your YouTube history'
           onSignIn={onSignIn}
           actions={(
             <>
-              {offered ? importButton('Import from YouTube on this browser') : undefined}
-              {unmatched ? deleteButton : undefined}
+              {paused && <PauseAction paused className='sign-in' onClick={onTogglePause} />}
+              {importAction('Import from YouTube on this browser', 'sign-in')}
+              {deleteAction('sign-in')}
             </>
           )}
         >
@@ -1162,49 +1211,103 @@ const SignedOutHistory = ({ onSignIn }: { onSignIn: () => void }) => {
   }
 
   return (
-    <ImportedHistoryView key={imported.importedAt} entries={imported.entries} partial={imported.partial} failure={failure}>
-      {offered ? importButton('Import again') : undefined}
-      {deleteButton}
-    </ImportedHistoryView>
+    <>
+      <LocalHistory
+        entries={entries}
+        imported={watched.length === 0}
+        partial={imported?.partial}
+        paused={paused}
+        failure={failure}
+        removed={removals.removed}
+        onRemove={removals.onRemove}
+      >
+        {watched.length > 0 && <ClearAction onClick={() => setClearOpen(true)} />}
+        <PauseAction paused={paused} onClick={onTogglePause} />
+        {importAction(imported ? 'Import again' : 'Import from YouTube on this browser')}
+        {deleteAction()}
+      </LocalHistory>
+      {clearOpen && (
+        <ClearDialog
+          note='Your FTube watch history will be cleared from all devices.'
+          onClose={() => setClearOpen(false)}
+          onClear={onClearAll}
+        />
+      )}
+    </>
   )
 }
 
-/** Browser imports are read-only. Only the parent checks the session and manages the saved copy. */
-export const ImportedHistoryView = (
-  { entries, partial, failure, children }: Pick<ImportedHistory, 'entries' | 'partial'> & {
+/** The first `count` videos of `sections`. */
+const firstOf = <T,>(sections: HistorySection<T>[], count: number) => {
+  let left = count
+  return sections.flatMap((section) => {
+    const items = section.items.slice(0, Math.max(0, left))
+    left -= items.length
+    return items.length > 0 ? [{ ...section, items }] : []
+  })
+}
+
+/** The history FTube has itself: what was watched here, and the read-only copy of an import. */
+export const LocalHistory = (
+  { entries, imported = false, partial, paused = false, failure, removed, onRemove, children }: {
+    entries: HistoryEntry[]
+    /** Whether all of them are of an import. */
+    imported?: boolean
+    partial?: boolean
+    paused?: boolean
     failure?: string
+    removed?: ReadonlySet<string>
+    onRemove?: (id: string) => void
     children?: ComponentChildren
   },
 ) => {
   const [draftQuery, setDraftQuery] = useState('')
+  const [shown, setShown] = useState(PAGE_SIZE)
   const controls = useHistoryFilter(draftQuery)
   const { filter, order, now, settings, invalidRange, hasFilter } = controls
-  const { sections } = historyTimeline([{ sections: [{ items: entries }] }], { filter, now, order })
+  const { sections } = historyTimeline([{ sections: [{ items: entries }] }], {
+    filter, now, order,
+    keep: video => !removed?.has(video.id) && matchesGlobalFeedRules(video, settings, filter.hideShorts, { ignoreWatched: true }),
+  })
+  const count = sections.reduce((sum, { items }) => sum + items.length, 0)
 
   return (
-    <main css={style} className='imported'>
-      <div className='head'>
-        <h1 className='heading'>Watch history</h1>
-        <RewindButton source={{ kind: 'import', entries, partial }} />
+    <main css={style}>
+      <div className='history-layout'>
+        <div className='history-header'>
+          <h1 className='heading'>Watch history</h1>
+          <RewindButton source={{ kind: 'local', entries, removed, imported, partial, paused }} />
+        </div>
+        <aside className='history-rail' aria-label='Watch history controls'>
+          <HistorySearchForm
+            draftQuery={draftQuery}
+            onQueryInput={setDraftQuery}
+            onSubmit={(event: Event) => event.preventDefault()}
+            onClearSearch={() => setDraftQuery('')}
+            showClear={Boolean(draftQuery)}
+          />
+          <div className='rail-actions'>{children}</div>
+        </aside>
+        <div className='history-main'>
+          <GroupSyncBanner showWhenSynced={false} />
+          <HistoryFilters controls={controls} partial={partial ? 'Partial import' : undefined} />
+          {failure ? <p className='notice'>{failure}</p> : undefined}
+          <HistoryRows
+            sections={firstOf(sections, shown)}
+            layout={settings.layouts.history}
+            onRemove={onRemove}
+            canRemove={(id: string) => watchedStore.find(id) !== undefined}
+          />
+          {!invalidRange && !count
+            ? (
+              <div className='prompt'>
+                <h2>{hasFilter ? 'No matching videos' : 'Nothing watched yet'}</h2>
+              </div>
+            )
+            : undefined}
+          <FeedSentinel key={shown} onVisible={() => setShown(value => value + PAGE_SIZE)} disabled={count <= shown} />
+        </div>
       </div>
-      <div className='actions'>{children}</div>
-      <HistorySearchForm
-        draftQuery={draftQuery}
-        onQueryInput={setDraftQuery}
-        onSubmit={(event: Event) => event.preventDefault()}
-        onClearSearch={() => setDraftQuery('')}
-        showClear={Boolean(draftQuery)}
-      />
-      <HistoryFilters controls={controls} partial={partial ? 'Partial import' : undefined} />
-      {failure ? <p className='notice'>{failure}</p> : undefined}
-      <HistoryRows sections={sections} layout={settings.layouts.history} />
-      {!invalidRange && !sections.length
-        ? (
-          <div className='prompt'>
-            <h2>{hasFilter ? 'No matching videos' : 'Nothing watched yet'}</h2>
-          </div>
-        )
-        : undefined}
     </main>
   )
 }

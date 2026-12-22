@@ -1,10 +1,14 @@
 import { parseWatchStartSeconds } from '../components/format'
+import { watchedOf, watchedStore } from '../history/watched'
 import { getSettings, subscribeSettings } from '../settings'
 
-/** Where each unfinished video was left, as a list of `[videoId, seconds]` with the latest last. */
+/**
+ * Where each unfinished video was left and when, as a list of `[videoId, seconds, time]` with the latest last. One that
+ * starts over stays with 0 as long as FTube's own history has it.
+ */
 export const PLACES_KEY = 'yt-client:places'
 
-type Place = [videoId: string, seconds: number]
+type Place = [videoId: string, seconds: number, time?: number]
 
 const KEPT_PLACES = 500
 /** A video left before this starts from its beginning. */
@@ -14,7 +18,7 @@ const BACK_SECONDS = 3
 const KEEP_EVERY_MS = 5_000
 
 const isPlace = (value: unknown): value is Place =>
-  Array.isArray(value) && typeof value[0] === 'string' && Number.isFinite(value[1]) && value[1] >= KEPT_FROM_SECONDS
+  Array.isArray(value) && typeof value[0] === 'string' && Number.isFinite(value[1]) && value[1] >= 0
 
 const read = (): Place[] => {
   try {
@@ -37,12 +41,29 @@ const write = (places: Place[]) => {
 /** Where a video goes on, or undefined to start it from its beginning. */
 export const placeOf = (videoId: string): number | undefined => {
   if (!getSettings().resumeVideos) return undefined
-  const place = read().find(([id]) => id === videoId)
-  return place && place[1] - BACK_SECONDS
+  const [, here, keptAt = 0] = read().find(([id]) => id === videoId) ?? []
+  const { seconds = 0, durationSeconds = Infinity, updatedAt = 0 } = watchedOf(videoId) ?? {}
+  // the history may have it from another browser, where it went on since
+  const elsewhere = seconds >= KEPT_FROM_SECONDS && updatedAt >= keptAt
+  const place = !elsewhere ? here : isWatched(seconds, durationSeconds) ? undefined : seconds
+  return place ? place - BACK_SECONDS : undefined
+}
+
+/** The places once a video starts over. What the history has of it is from before that, so it is not asked any more. */
+const startOver = (places: Place[], videoId: string): Place[] => {
+  const others = places.filter(([id]) => id !== videoId)
+  return watchedOf(videoId) ? [...others, [videoId, 0, Date.now()]] : others
 }
 
 /** Forgets where a video was left, or every video without an id. One that plays on is kept again. */
-export const forgetPlaces = (videoId?: string) => write(videoId === undefined ? [] : read().filter(([id]) => id !== videoId))
+export const forgetPlaces = (videoId?: string) => write(videoId === undefined ? [] : startOver(read(), videoId))
+
+// removed from the history here, in another tab or on another device
+watchedStore.subscribe(() => {
+  const places = read()
+  const left = places.filter(([id, , keptAt = 0]) => !watchedStore.removedSince(id, keptAt))
+  if (left.length < places.length) write(left)
+})
 
 // turned off here, in another tab or on another device
 subscribeSettings((settings) => { if (!settings.resumeVideos) forgetPlaces() })
@@ -70,11 +91,11 @@ export const keepPlace = (video: HTMLVideoElement, videoId: string, skip: () => 
     const places = read()
     const others = places.filter(([id]) => id !== videoId)
     const place = places.find(([id]) => id === videoId)?.[1]
-    if (isWatched(seconds, duration)) write(others)
+    if (isWatched(seconds, duration)) write(startOver(places, videoId))
     // sent back to the beginning
-    else if (seconds < KEPT_FROM_SECONDS) { if (event?.type === 'seeked') write(others) }
+    else if (seconds < KEPT_FROM_SECONDS) { if (event?.type === 'seeked') write(startOver(places, videoId)) }
     // the few seconds it went back do not count, or opening a video again and again would move it to its beginning
-    else if (place === undefined || seconds < place - BACK_SECONDS || seconds > place) write([...others, [videoId, Math.floor(seconds)]])
+    else if (place === undefined || seconds < place - BACK_SECONDS || seconds > place) write([...others, [videoId, Math.floor(seconds), Date.now()]])
   }
   const played = () => { if (Date.now() - keptAt >= KEEP_EVERY_MS) keep() }
   const hidden = () => { if (document.visibilityState === 'hidden') keep() }

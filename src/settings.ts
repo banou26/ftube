@@ -67,6 +67,8 @@ export type Settings = PlayerProfileDraft & {
   theme: ThemePreference
   autoplay: boolean
   resumeVideos: boolean
+  /** Stops FTube's own watch history, the one kept while signed out of YouTube. */
+  historyPaused: boolean
   /** Remove a saved reminder only after uninterrupted, complete Watch playback. */
   removeWatchedLater: boolean
   /** Advance in the full Shorts feed. The miniplayer has its own autoplay switch. */
@@ -144,6 +146,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'device',
   autoplay: true,
   resumeVideos: true,
+  historyPaused: false,
   removeWatchedLater: false,
   shortsAutoAdvance: false,
   shortsAutoplay: true,
@@ -238,6 +241,7 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
     theme: theme === 'light' || (theme === 'dark' && stored.themeChosen === true) ? theme : DEFAULT_SETTINGS.theme,
     autoplay: typeof stored.autoplay === 'boolean' ? stored.autoplay : DEFAULT_SETTINGS.autoplay,
     resumeVideos: typeof stored.resumeVideos === 'boolean' ? stored.resumeVideos : DEFAULT_SETTINGS.resumeVideos,
+    historyPaused: stored.historyPaused === true,
     removeWatchedLater: stored.removeWatchedLater === true,
     shortsAutoAdvance: stored.shortsAutoAdvance === true,
     shortsAutoplay: typeof stored.shortsAutoplay === 'boolean' ? stored.shortsAutoplay : DEFAULT_SETTINGS.shortsAutoplay,

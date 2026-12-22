@@ -23,6 +23,7 @@ import { useQuickShare } from '../components/use-quick-share'
 import { VerifiedBadge } from '../components/verified-badge'
 import { useDislikes } from '../dislikes'
 import { gql } from '../generated'
+import { useRecordWatched } from '../history/record'
 import { FTUBE_SHARE_ORIGIN } from '../origins'
 import { AmbientGlow } from '../player/ambient-glow'
 import { isTypingTarget } from '../player/controls'
@@ -718,6 +719,7 @@ const Slide = (
   const meta = data?.watch
   const title = meta?.title || fallbackTitle || undefined
   const channelName = meta?.channel?.name?.trim() || undefined
+  useRecordWatched(ambientVideo, { id, title, channel: meta?.channel ?? undefined, isShort: true, isLive: false, wasLive: false, clip: false })
   const { rate, rating, presses, burst } = useRateVideo(id, meta?.likeStatus)
   const quickShare = useQuickShare(shortsLink(FTUBE_SHARE_ORIGIN, id))
   const dislikes = useDislikes(active || preload ? id : '')

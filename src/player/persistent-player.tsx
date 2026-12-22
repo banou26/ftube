@@ -12,6 +12,8 @@ import { Link, useLocation, useSearch } from 'wouter'
 
 import { useDismissed } from '../components/dismissed-videos'
 import { setMobileSearchOpen, shouldCollapseMiniplayer, useMobileSearchOpen } from '../components/mobile-search'
+import { isPastStreamVideo } from '../feeds/filter'
+import { useRecordWatched } from '../history/record'
 import { party } from '../party'
 import { getSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
 import { isAllowedWithHideShorts } from '../shorts-filter'
@@ -989,6 +991,15 @@ const PersistentPlayer = ({ phone }: { phone: boolean }) => {
   const rawTitle = watch?.title ?? session.title
   const deArrow = useDeArrow(videoId, { title: rawTitle ?? '', eager: true, allowThumbnail: false })
   const activeTitle = rawTitle ? deArrow.title : undefined
+  useRecordWatched(ambientVideo, videoId === undefined ? undefined : {
+    id: videoId,
+    title: rawTitle ?? undefined,
+    channel: watch?.channel ?? undefined,
+    isShort,
+    isLive: watch?.isLive === true,
+    wasLive: isPastStreamVideo({ publishedText: watch?.publishedDateText }),
+    clip: Boolean(session.clip || session.clipSuspended),
+  })
   const effectiveChapters = useEffectiveChapters({
     channelChapters: watch?.chapters,
     transcriptPanel: watch?.transcriptPanel,

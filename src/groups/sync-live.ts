@@ -1,8 +1,10 @@
-import type { GroupSync, GroupSyncOutcome } from './sync'
+import type { Cloud, SyncOutcome } from '../account/sync'
 
 import { useEffect, useState } from 'preact/hooks'
 
+import { accountSync, FKN_BOUND_MS, within } from '../account/sync'
 import { startPlatform } from '../engine/platform'
+import { HISTORY_FILE, watchedStore } from '../history/watched'
 import { applyPreferences, preferences, subscribePreferences } from '../preferences'
 import { dropUnsavedSettings } from '../settings'
 import { createSettingsSync, hasSettingsLink, SETTINGS_LINK } from '../settings-sync'
@@ -13,7 +15,7 @@ import {
   setProtectedBackgroundImageId,
 } from '../theme/background-storage'
 import { groupStore } from './store'
-import { FKN_BOUND_MS, groupSync, within } from './sync'
+import { GROUPS_FILE } from './sync'
 
 /**
  * @fkn/lib's account and cloud storage. Imported only once the platform has mounted the broker frame, which the lib
@@ -50,7 +52,7 @@ export type GroupSyncStatus = {
 const REFRESH_MS = 3 * 60_000
 const STARTUP_RETRY_DELAYS_MS = [5_000, 15_000] as const
 
-const STATE_BY_OUTCOME: Record<GroupSyncOutcome, GroupSyncState> = {
+const STATE_BY_OUTCOME: Record<SyncOutcome, GroupSyncState> = {
   unknown: 'unavailable',
   'signed-out': 'signed-out',
   locked: 'locked',
@@ -87,13 +89,13 @@ export const useGroupSyncStatus = () => {
   return current
 }
 
-let started: Promise<GroupSync> | undefined
+let started: Promise<{ check: () => Promise<void> }> | undefined
 
 /**
- * Keeps the groups in step with the FKN account signed in, from now on. A start that could not load the lib is tried
- * again on the next call; one without navigator.locks never starts.
+ * Keeps the groups, the watch history and the settings in step with the FKN account signed in, from now on. A start that
+ * could not load the lib is tried again on the next call; one without navigator.locks never starts.
  */
-export const startGroupSync = (): Promise<GroupSync> => started ??= (() => {
+export const startGroupSync = () => started ??= (() => {
   let bootPreferences: ReturnType<typeof preferences> | undefined
   let bootLinked = false
   try {
@@ -112,8 +114,11 @@ export const startGroupSync = (): Promise<GroupSync> => started ??= (() => {
     let retryAttempt = 0
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     let trigger = () => {}
+    let listed: GroupSyncState = 'loading'
+    let historyFailed = false
+    const showLists = () => setStatus({ state: historyFailed ? 'error' : listed })
 
-    const onStatus = (outcome: GroupSyncOutcome) => {
+    const onStatus = (outcome: SyncOutcome) => {
       clearTimeout(retryTimer)
       retryTimer = undefined
       if (outcome === 'unknown') {
@@ -124,11 +129,12 @@ export const startGroupSync = (): Promise<GroupSync> => started ??= (() => {
       } else {
         retryAttempt = 0
       }
-      setStatus({ state: STATE_BY_OUTCOME[outcome] })
+      listed = STATE_BY_OUTCOME[outcome]
+      showLists()
     }
 
     // Reuse the account notification and refresh schedule, but let each file
-    // sync independently. A settings failure must never block channel groups.
+    // sync independently. A settings failure must never block the lists.
     let settings: ReturnType<typeof createSettingsSync> | undefined
     try {
       settings = createSettingsSync({
@@ -152,32 +158,38 @@ export const startGroupSync = (): Promise<GroupSync> => started ??= (() => {
       setStatus({ settingsState: 'unavailable' })
     }
 
-    const sync = groupSync({
-      store: groupStore,
-      cloud: {
-        availability: () => fs.availability(),
-        unlocked: async () => (await fs.encryption()).unlocked,
-        read: path => fs.promises.readFile(path, { encoding: 'utf8' }).then(
-          text => typeof text === 'string' ? text : new TextDecoder().decode(text),
-          (error: unknown) => {
-            if (fs.isNotFound(error)) return null
-            throw error
-          },
-        ),
-        write: (path, text) => fs.promises.writeFile(path, text),
-      },
-      onAccountChange: listener => account.onChange(change => {
-        listener(change)
-        settings?.accountChanged(change?.switched !== false)
+    const cloud: Cloud = {
+      availability: () => fs.availability(),
+      unlocked: async () => (await fs.encryption()).unlocked,
+      read: path => fs.promises.readFile(path).catch((error: unknown) => {
+        if (fs.isNotFound(error)) return null
+        throw error
       }),
+      write: (path, data) => fs.promises.writeFile(path, data),
+    }
+    const told: ((change?: { switched: boolean }) => void)[] = []
+    const onAccountChange = (listener: typeof told[number]) => told.push(listener)
+    const groups = accountSync({
+      file: GROUPS_FILE, store: groupStore, cloud, onAccountChange, onStatus,
       lock: work => navigator.locks.request('yt-client:groups', work),
-      onStatus,
+    })
+    const history = accountSync({
+      file: HISTORY_FILE, store: watchedStore, cloud, onAccountChange,
+      onStatus: (outcome) => {
+        historyFailed = outcome === 'error'
+        showLists()
+      },
+      lock: work => navigator.locks.request('yt-client:history', work),
+    })
+    void account.onChange((change) => {
+      for (const listener of told) listener(change)
+      settings?.accountChanged(change?.switched !== false)
     })
 
     const check = () => {
       inFlight += 1
       setStatus({ syncing: true })
-      return Promise.all([sync.check(), settings?.check()]).then(() => {}).finally(() => {
+      return Promise.all([groups.check(), history.check(), settings?.check()]).then(() => {}).finally(() => {
         inFlight -= 1
         if (inFlight === 0) setStatus({ syncing: false })
       })
@@ -185,8 +197,10 @@ export const startGroupSync = (): Promise<GroupSync> => started ??= (() => {
     trigger = () => void check()
 
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') trigger()
-      else void settings?.flush()
+      if (document.visibilityState === 'visible') return trigger()
+      // what was watched since the last step, which is no edit to carry over at once
+      void history.check()
+      void settings?.flush()
     })
     window.addEventListener('pagehide', () => { void settings?.flush() })
     window.addEventListener('focus', trigger)

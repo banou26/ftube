@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
+import { watchedStore } from '../../../src/history/watched'
 import { forgetPlaces, keepPlace, markStarted, placeOf, PLACES_KEY, startIn } from '../../../src/player/places'
 import { updateSettings } from '../../../src/settings'
 
@@ -45,6 +46,7 @@ describe('places', () => {
   })
 
   afterEach(() => {
+    watchedStore.settle({ videos: [], deleted: {} })
     vi.unstubAllGlobals()
     vi.useRealTimers()
   })
@@ -170,6 +172,88 @@ describe('places', () => {
     expect(placeOf('video-0')).toBeUndefined()
     expect(placeOf('video-1')).toBe(98)
     expect(placeOf('video-500')).toBe(98)
+  })
+
+  it('goes on where FTube\'s own history has it, once that is the later one', () => {
+    const left = (at: number) => watchedStore.add({ id: 'one', title: 'One', durationSeconds: 600, seconds: at })
+    left(200)
+    expect(placeOf('one')).toBe(197)
+    vi.advanceTimersByTime(1_000)
+    const video = createVideo(250)
+    keepPlace(video.element, 'one', always)
+    video.play(6)
+    video.tell('pause')
+    expect(placeOf('one')).toBe(253)
+
+    // another browser went on, to the end at last
+    vi.advanceTimersByTime(1_000)
+    left(400)
+    expect(placeOf('one')).toBe(397)
+    left(600)
+    expect(placeOf('one')).toBeUndefined()
+
+    // seen in a clip or as a stream since, which is no place, and then only its first seconds, which are none either
+    localStorage.setItem(PLACES_KEY, JSON.stringify([['two', 100, 1]]))
+    watchedStore.add({ id: 'two', title: 'Two' })
+    expect(placeOf('two')).toBe(97)
+    watchedStore.leave('two', 12)
+    expect(placeOf('two')).toBe(97)
+  })
+
+  it.each([
+    ['is forgotten', () => { forgetPlaces('one') }],
+    ['was finished', () => {
+      const video = createVideo(200)
+      const stop = keepPlace(video.element, 'one', always)
+      video.seek(590)
+      stop()
+    }],
+    ['was sent back to its beginning', () => {
+      const video = createVideo(200)
+      keepPlace(video.element, 'one', always)
+      video.seek(0)
+    }],
+  ])('starts a video over that %s, whatever a history that is paused has', (_name, startOver) => {
+    watchedStore.add({ id: 'one', title: 'One', durationSeconds: 600, seconds: 200 })
+    const before = watchedStore.videos()
+    vi.advanceTimersByTime(1_000)
+    startOver()
+    expect(placeOf('one')).toBeUndefined()
+    expect(watchedStore.videos()).toBe(before)
+
+    const again = createVideo()
+    const stop = keepPlace(again.element, 'one', always)
+    again.play(100)
+    stop()
+    expect(placeOf('one')).toBe(97)
+  })
+
+  it('forgets a video that leaves the history, wherever that was done', () => {
+    const play = (...ids: string[]) => {
+      for (const id of ids) {
+        const video = createVideo(100)
+        const stop = keepPlace(video.element, id, always)
+        video.play(1)
+        stop()
+        watchedStore.add({ id, title: id, durationSeconds: 600, seconds: 101 })
+      }
+      vi.advanceTimersByTime(1_000)
+    }
+    const kept = () => JSON.parse(localStorage.getItem(PLACES_KEY) ?? '[]').map(([id]: [string]) => id)
+    localStorage.setItem(PLACES_KEY, JSON.stringify([['old', 100]]))
+    play('one', 'two')
+    watchedStore.remove('one')
+    expect(kept()).toEqual(['old', 'two'])
+
+    // as the sync settles on what another device did
+    const { videos, deleted } = watchedStore.snapshot()
+    watchedStore.settle({ videos: [], deleted: { ...deleted, two: Date.now() } })
+    expect(kept()).toEqual(['old'])
+    watchedStore.settle({ videos, deleted: { '*': Date.now() } })
+    expect(kept()).toEqual([])
+    vi.advanceTimersByTime(1_000)
+    play('one')
+    expect(kept()).toEqual(['one'])
   })
 
   it('forgets one video or all of them', () => {

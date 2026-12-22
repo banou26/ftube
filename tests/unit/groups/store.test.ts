@@ -128,7 +128,7 @@ describe('group store', () => {
   it('tells subscribers about every change until they leave', () => {
     const store = createGroupStore(memoryStorage().storage)
     const seen: string[][] = []
-    const leave = store.subscribe(groups => seen.push(groups.map(group => group.name)))
+    const leave = store.subscribe(() => { seen.push(store.getGroups().map(group => group.name)) })
     const group = store.createGroup({ name: 'One' })
     store.updateGroup(group.id, { name: 'Uno' })
     leave()
@@ -141,7 +141,7 @@ describe('group store', () => {
     const events = new EventTarget()
     const store = createGroupStore(storage, events)
     const seen: string[][] = []
-    store.subscribe(groups => seen.push(groups.map(group => group.name)))
+    store.subscribe(() => { seen.push(store.getGroups().map(group => group.name)) })
 
     data.set(GROUPS_KEY, JSON.stringify([{ id: 'other', name: 'From the other tab', channels: [BETA] }]))
     events.dispatchEvent(storageEvent('yt-client:settings'))

@@ -1,7 +1,7 @@
+import type { AccountLink } from '../account/kept'
 import type { LastUploads } from './last-uploads'
 
-import { useEffect, useState } from 'preact/hooks'
-
+import { browserStorage, coerceLink, createKept, stamp, useKept } from '../account/kept'
 import { mergeList } from '../merge'
 import { isChannelId } from '../sources/youtube/channel-feed'
 import { forgetLastUploads, keepLastUploads, readLastUploads } from './last-uploads'
@@ -27,14 +27,8 @@ export const FOLLOWS_KEY = 'yt-client:follows'
 /** The groups' link to the FKN account, src/groups/sync.ts's to keep. */
 export const GROUPS_SYNC_KEY = 'yt-client:groups-sync'
 
-/** When each deleted group or follow went, by id, so a copy of it elsewhere does not bring it back. */
-export type Deleted = Record<string, number>
-
-/** `file` is the account file this list was last merged with, absent while the list is this browser's own. */
-export type GroupsSync = { file?: string, deleted: Deleted }
-
 /** All a store keeps. */
-export type Kept = GroupsSync & { groups: Group[], follows: Follow[] }
+export type Kept = AccountLink & { groups: Group[], follows: Follow[] }
 
 export const groupHrefFor = (groupId: string) => `/feed/groups/${encodeURIComponent(groupId)}`
 
@@ -193,18 +187,6 @@ export const coerceGroups = (value: unknown): Group[] =>
 export const coerceFollows = (value: unknown): Follow[] =>
   Array.isArray(value) ? uniqueById(value.map(coerceFollow)) : []
 
-export const coerceSync = (value: unknown): GroupsSync => {
-  const { file, deleted } = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
-  const kept: Deleted = {}
-  if (deleted && typeof deleted === 'object') {
-    for (const [id, at] of Object.entries(deleted)) if (typeof at === 'number' && Number.isFinite(at)) kept[id] = at
-  }
-  return typeof file === 'string' && file ? { file, deleted: kept } : { deleted: kept }
-}
-
-// later than the copy it replaces whatever this clock says, or a slow clock's edit would lose to the one before it
-const stamp = (after = 0) => Math.max(Date.now(), after + 1)
-
 /**
  * What was changed in a group from `opened` to `draft`, as a change to the group as it is now: another tab may have
  * edited it while a dialog was open.
@@ -218,84 +200,33 @@ export const groupEdit = (opened: GroupFields, draft: GroupFields) => (now: Grou
 
 export type GroupStore = ReturnType<typeof createGroupStore>
 
-/**
- * The groups and the followed channels kept in `storage`, with every change, this tab's or another tab's (the
- * `storage` event on `events`), told to subscribers. Without storage, or once it refused a write, they live in memory
- * only and `persists()` says false.
- */
+/** The groups and the followed channels of this browser, or of the FKN account it is signed in to. */
 export const createGroupStore = (storage?: Storage, events?: EventTarget) => {
-  const readJson = (key: string, fallback: string): unknown => {
-    try {
-      return JSON.parse(storage?.getItem(key) ?? fallback)
-    } catch {
-      return undefined
-    }
-  }
-  const stored = () => [readJson(GROUPS_KEY, '[]'), readJson(FOLLOWS_KEY, '{}'), readJson(GROUPS_SYNC_KEY, '{}')]
-  const read = ([groups, followed, link] = stored()): Kept => {
-    const sync = coerceSync(link)
-    // at a sign out of FKN, a tab still on a build without follows takes the account's groups out and leaves its follows
-    const { file, follows } = (followed ?? {}) as { file?: string, follows?: unknown }
-    return { ...sync, groups: coerceGroups(groups), follows: file && file !== sync.file ? [] : coerceFollows(follows) }
-  }
-
-  let state = read()
-  let persists = storage !== undefined
-  const listeners = new Set<(groups: Group[]) => void>()
-  const edits = new Set<() => void>()
-  const publish = () => {
-    for (const listener of listeners) listener(state.groups)
-  }
-
-  const save = (next: Kept) => {
-    const followed = new Set(next.follows.map(({ id }) => id))
-    const gone = state.follows.filter(({ id }) => !followed.has(id)).map(({ id }) => id)
-    state = next
-    const { groups, follows, ...sync } = next
-    try {
-      storage?.setItem(GROUPS_KEY, JSON.stringify(groups))
-      storage?.setItem(GROUPS_SYNC_KEY, JSON.stringify(sync))
-      storage?.setItem(FOLLOWS_KEY, JSON.stringify({ file: sync.file, follows }))
-    } catch {
-      // storage unavailable (private mode, quota): the in-memory value still stands
-      persists = false
-    }
-    if (gone.length > 0) forgetLastUploads(storage, gone)
-    publish()
-  }
-  /** What any tab last saved, which every edit starts from: this tab may not have heard of the last one. */
-  const latest = () => {
-    const now = stored()
-    // a storage that cannot be read now is not one without groups
-    if (persists && !now.includes(undefined)) state = read(now)
-    return state
-  }
-  const edit = (change: Partial<Kept>) => {
-    save({ ...state, ...change })
-    for (const listener of edits) listener()
-  }
-
-  events?.addEventListener('storage', (event) => {
-    const key = (event as StorageEvent).key
-    // a null key is the other tab clearing the whole storage
-    if (key !== null && key !== GROUPS_KEY && key !== FOLLOWS_KEY && key !== GROUPS_SYNC_KEY) return
-    state = read()
-    publish()
-  })
+  const kept = createKept<Kept>({
+    keys: [GROUPS_KEY, GROUPS_SYNC_KEY, FOLLOWS_KEY],
+    read: ([groups, link, followed]) => {
+      const account = coerceLink(link)
+      // at a sign out of FKN, a tab still on a build without follows takes the account's groups out and leaves its follows
+      const { file, follows } = (followed ?? {}) as { file?: string, follows?: unknown }
+      return { ...account, groups: coerceGroups(groups), follows: file && file !== account.file ? [] : coerceFollows(follows) }
+    },
+    write: ({ groups, follows, ...account }) => [groups, account, { file: account.file, follows }],
+    onSave: (before, { follows }) => {
+      const followed = new Set(follows.map(({ id }) => id))
+      const gone = before.follows.filter(({ id }) => !followed.has(id)).map(({ id }) => id)
+      if (gone.length > 0) forgetLastUploads(storage, gone)
+    },
+  }, storage, events)
+  const { get, latest, edit } = kept
 
   const update = (id: string, change: (group: Group) => Group) => edit({
     groups: latest().groups.map(group => group.id === id ? coerceGroup({ ...change(group), updatedAt: stamp(group.updatedAt) }) ?? group : group),
   })
 
   return {
-    getGroups: () => state.groups,
-    getFollows: () => state.follows,
-    subscribe: (listener: (groups: Group[]) => void) => {
-      listeners.add(listener)
-      return () => {
-        listeners.delete(listener)
-      }
-    },
+    getGroups: () => get().groups,
+    getFollows: () => get().follows,
+    subscribe: kept.subscribe,
     createGroup: (fields: GroupFields) => {
       const { groups } = latest()
       const parent = groups.find(({ id }) => id === fields.parentId)?.id
@@ -308,7 +239,8 @@ export const createGroupStore = (storage?: Storage, events?: EventTarget) => {
     updateGroup: (id: string, change: Partial<GroupFields> | ((group: Group) => Partial<GroupFields>)) => update(id, (group) => {
       const fields = typeof change === 'function' ? change(group) : change
       if (!('parentId' in fields)) return { ...group, ...fields }
-      const nextParent = fields.parentId && state.groups.some(kept => kept.id === fields.parentId) && !isDescendant(state.groups, fields.parentId, id)
+      const { groups } = get()
+      const nextParent = fields.parentId && groups.some(kept => kept.id === fields.parentId) && !isDescendant(groups, fields.parentId, id)
         ? fields.parentId
         : undefined
       return { ...group, ...fields, parentId: nextParent }
@@ -365,26 +297,12 @@ export const createGroupStore = (storage?: Storage, events?: EventTarget) => {
     /** The uploads of followed channels as the Subscriptions page last knew them. A channel's go when it is unfollowed. */
     lastUploads: () => readLastUploads(storage),
     keepLastUploads: (uploads: LastUploads) => keepLastUploads(storage, uploads),
-    persists: () => persists,
-    /** What src/groups/sync.ts merges, read from storage so that another tab's change is in it. */
-    snapshot: () => read(),
+    persists: kept.persists,
+    /** What src/groups/sync.ts merges. */
+    snapshot: kept.snapshot,
     /** Keeps what a sync step settled on, without counting it as an edit. */
-    settle: save,
-    /** Told after every edit made in this tab. */
-    onEdit: (listener: () => void) => {
-      edits.add(listener)
-      return () => {
-        edits.delete(listener)
-      }
-    },
-  }
-}
-
-const browserStorage = () => {
-  try {
-    return window.localStorage
-  } catch {
-    return undefined
+    settle: kept.save,
+    onEdit: kept.onEdit,
   }
 }
 
@@ -392,16 +310,6 @@ export const groupStore = typeof window === 'undefined'
   ? createGroupStore()
   : createGroupStore(browserStorage(), window)
 
-const useKept = <T,>(get: () => T) => {
-  const [value, setValue] = useState(get)
-  useEffect(() => {
-    const refresh = () => setValue(get)
-    refresh()
-    return groupStore.subscribe(refresh)
-  }, [])
-  return value
-}
+export const useGroups = () => useKept(groupStore, groupStore.getGroups)
 
-export const useGroups = () => useKept(groupStore.getGroups)
-
-export const useKeptFollows = () => useKept(groupStore.getFollows)
+export const useKeptFollows = () => useKept(groupStore, groupStore.getFollows)

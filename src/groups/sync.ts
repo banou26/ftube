@@ -1,41 +1,21 @@
-import type { Deleted, GroupStore, Kept } from './store'
+import type { AccountFile } from '../account/sync'
+import type { Kept } from './store'
 
-import { E2E_RETIRED_FORMAT_MESSAGE, E2E_STALE_EPOCH_MESSAGE } from '@fkn/lib/messages'
+import { coerceLink } from '../account/kept'
+import { mergeById, mergeDeleted } from '../account/sync'
+import { coerceFollows, coerceGroups } from './store'
 
-import { coerceFollows, coerceGroups, coerceSync } from './store'
-
-/**
- * The account's groups and followed channels: one file, which FKN seals in this browser before it is stored.
- *
- * v2 adds `parentId` for nested folders and reads v1 once on migration, leaving v1 untouched so older builds do not
- * overwrite v2 without `parentId`.
- */
+/** v2 added `parentId` for nested folders. Builds from before it would write the file back without. */
 export const GROUPS_V1_PATH = 'groups/v1/groups.json'
 export const GROUPS_PATH = 'groups/v2/groups.json'
 
-/** The file. `file` is a random id minted with it, so a browser can tell another account's groups from this one's. */
-export type GroupsFile = Kept & { file: string }
-
 type Side = Omit<Kept, 'file'>
 
-const NONE: Side = { groups: [], follows: [], deleted: {} }
-
-const mergeById = <Item extends { id: string, updatedAt: number }>(theirs: Item[], ours: Item[], deleted: Deleted) => {
-  const byId = new Map<string, Item>()
-  for (const item of [...theirs, ...ours]) {
-    const kept = byId.get(item.id)
-    if (!kept || item.updatedAt > kept.updatedAt) byId.set(item.id, item)
-  }
-  return [...byId.values()].filter(item => !(item.id in deleted) || item.updatedAt > deleted[item.id]!)
-}
-
 /**
- * One copy out of two. Per group, and per followed channel, the later `updatedAt` wins, `theirs` on a tie, and a
- * deletion wins over a copy not edited after it. The order is `theirs`, then those only `ours` holds.
+ * One copy out of two, per group and per followed channel. The order is `theirs`, then those only `ours` holds.
  */
 export const mergeGroups = (theirs: Side, ours: Side): Side => {
-  const deleted = { ...theirs.deleted }
-  for (const [id, at] of Object.entries(ours.deleted)) deleted[id] = Math.max(deleted[id] ?? 0, at)
+  const deleted = mergeDeleted(theirs.deleted, ours.deleted)
   // an imported channel has no picture, and would take the one the other copy has away from every device
   const pictures = new Map([...ours.follows, ...theirs.follows].filter(({ avatar }) => avatar).map(({ id, avatar }) => [id, avatar]))
   return {
@@ -46,198 +26,15 @@ export const mergeGroups = (theirs: Side, ours: Side): Side => {
   }
 }
 
-const unreadable = () => new Error('groups: the account file is not one this build reads')
-
-/** Throws on a file this build cannot read, never with JSON.parse's own message, which quotes the decrypted text. */
-export const parseGroupsFile = (text: string): GroupsFile => {
-  let value: Record<string, unknown> | null
-  try {
-    value = JSON.parse(text) as Record<string, unknown> | null
-  } catch {
-    throw unreadable()
-  }
-  if (typeof value?.file !== 'string' || !value.file) throw unreadable()
-  return {
-    file: value.file,
-    groups: coerceGroups(value.groups),
-    follows: coerceFollows(value.follows),
-    deleted: coerceSync({ deleted: value.deleted }).deleted,
-  }
+/** The account's groups and followed channels. */
+export const GROUPS_FILE: AccountFile<Side> = {
+  path: GROUPS_PATH,
+  oldPath: GROUPS_V1_PATH,
+  none: { groups: [], follows: [], deleted: {} },
+  parse: ({ groups, follows, deleted }) => ({
+    groups: coerceGroups(groups),
+    follows: coerceFollows(follows),
+    deleted: coerceLink({ deleted }).deleted,
+  }),
+  merge: mergeGroups,
 }
-
-// sealed under a key the account has since reset, or in an envelope the lib no longer opens: no read ever opens it
-// again. An integrity failure is not one of them, so that file is never written over.
-const GONE_FOR_GOOD = [E2E_STALE_EPOCH_MESSAGE, E2E_RETIRED_FORMAT_MESSAGE].map(message => message.split(': ')[0]!)
-
-const goneForGood = (error: unknown) =>
-  error instanceof Error && GONE_FOR_GOOD.some(code => error.message.startsWith(code))
-
-/**
- * Runs `work()` in this synchronous step, so @fkn/lib pins the call to the account the caller just checked. Past
- * `ms`, or on a throw, it answers `orElse()` when given, and otherwise rejects.
- */
-export const within = <T>(ms: number, work: () => Promise<T>, orElse?: () => T): Promise<T> =>
-  new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => orElse ? resolve(orElse()) : reject(new Error('groups: FKN did not answer')), ms)
-    new Promise<T>(called => called(work())).then(
-      (value) => {
-        clearTimeout(timer)
-        resolve(value)
-      },
-      (error: unknown) => {
-        clearTimeout(timer)
-        if (orElse) resolve(orElse())
-        else reject(error)
-      },
-    )
-  })
-
-/** How long any FKN call may take before it counts as no answer. */
-export const FKN_BOUND_MS = 8_000
-
-/** Outcome emitted after a sync step finishes, pauses on auth/lock, or fails. */
-export type GroupSyncOutcome = 'unknown' | 'signed-out' | 'locked' | 'synced' | 'error'
-
-/** FKN storage as the sync calls it, unbounded: groupSync bounds each call. */
-export type GroupsCloud = {
-  availability: () => Promise<'connected' | 'disconnected' | 'unknown'>
-  /** Whether this browser holds the key the account's files are sealed with. Raises nothing. */
-  unlocked: () => Promise<boolean>
-  /** The file's text, or null when the account has none. */
-  read: (path: string) => Promise<string | null>
-  write: (path: string, text: string) => Promise<void>
-}
-
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
-
-/**
- * Keeps `store` in step with the groups file of the FKN account signed in.
- *
- * Signed out of FKN, the groups are this browser's own. Once the account's file can be read, they are merged into
- * it, and from then on the list is the account's. Signing out of FKN takes the account's groups out of this browser.
- * A list last merged with another account's file is dropped, never merged into this one. A step that heard of an
- * account change keeps nothing, and one that found the list changed under it leaves it to the next step.
- */
-export const groupSync = ({ store, cloud, onAccountChange, lock, onStatus, newId = () => crypto.randomUUID(), boundMs = FKN_BOUND_MS }: {
-  store: Pick<GroupStore, 'persists' | 'snapshot' | 'settle' | 'onEdit'>
-  cloud: GroupsCloud
-  /** `account.onChange` of the @fkn/lib realm `cloud` calls. */
-  onAccountChange: (listener: (change?: { switched: boolean }) => void) => unknown
-  /** One step at a time across every tab of the origin. Runs `work` after it returns, or only one step ever runs. */
-  lock: (work: () => Promise<void>) => Promise<void>
-  onStatus?: (outcome: GroupSyncOutcome) => void
-  newId?: () => string
-  boundMs?: number
-}) => {
-  let generation = 0
-  // the file this page created, and the account it was created in
-  let minted: { file: string, generation: number } | undefined
-
-  const step = async () => {
-    const began = generation
-    // without storage the snapshot cannot see this tab's edits, and settling would undo them, so a step also stops
-    // once storage refused a write, even one made while the step waited on FKN
-    const current = () => generation === began && store.persists()
-    if (!current()) return
-
-    // FKN not answering reads as "could not tell", never as a sign out
-    const availability = await within(boundMs, cloud.availability, () => 'unknown' as const)
-    if (availability === 'unknown') {
-      if (current()) onStatus?.('unknown')
-      return
-    }
-    if (!current()) return
-    const before = store.snapshot()
-    if (availability === 'disconnected') {
-      // the account's groups leave with it, and deletions only matter while there is an account copy to merge
-      if (before.file || Object.keys(before.deleted).length > 0) store.settle(before.file ? NONE : { ...before, deleted: {} })
-      onStatus?.('signed-out')
-      return
-    }
-
-    // a sealed read with no key held raises FKN's card, which only a click may do
-    const unlocked = await within(boundMs, cloud.unlocked, () => undefined)
-    if (unlocked !== true) {
-      if (current()) onStatus?.(unlocked === false ? 'locked' : 'unknown')
-      return
-    }
-    if (!current()) return
-    let text: string | null = null
-    let gone = false
-    let migratedFromV1 = false
-    try {
-      text = await within(boundMs, () => cloud.read(GROUPS_PATH))
-      if (text === null) {
-        const legacy = await within(boundMs, () => cloud.read(GROUPS_V1_PATH))
-        if (legacy !== null) {
-          text = legacy
-          migratedFromV1 = true
-        }
-      }
-    } catch (error) {
-      if (!goneForGood(error)) throw error
-      gone = true
-    }
-    const theirs = text === null ? undefined : parseGroupsFile(text)
-    // another account's list, or one whose file was deleted or can no longer be opened, is never merged into this one.
-    // A list on a file this page created with no account change heard since is this account's: two browsers that each
-    // found no file both create one, and the later write wins.
-    const mine = minted?.generation === began
-    const ours = before.file && before.file !== theirs?.file && !mine ? NONE : before
-    const merged = mergeGroups(theirs ?? NONE, ours)
-    const file = theirs?.file ?? newId()
-    const changed = gone || migratedFromV1 || (theirs
-      ? !same({ file, ...merged }, theirs)
-      : !same(merged, NONE))
-    let held = theirs !== undefined
-    if (changed) {
-      // the read that found the file gone drops a key from before a reset, and a write with none raises FKN's card
-      if (gone) {
-        const stillUnlocked = await within(boundMs, cloud.unlocked, () => undefined)
-        if (stillUnlocked !== true) {
-          if (current()) onStatus?.(stillUnlocked === false ? 'locked' : 'unknown')
-          return
-        }
-      }
-      if (!current()) return
-      await within(boundMs, () => cloud.write(GROUPS_PATH, JSON.stringify({ file, ...merged })))
-      if (!held) minted = { file, generation: began }
-      held = true
-    }
-    if (!current()) return
-    if (!same(store.snapshot(), before)) {
-      void start()
-      return
-    }
-    store.settle(held ? { file, ...merged } : merged)
-    onStatus?.('synced')
-  }
-
-  let queued: Promise<void> | undefined
-  const start = (): Promise<void> => {
-    if (queued) return queued
-    let entered = false
-    const next = lock(() => {
-      entered = true
-      queued = undefined
-      return step()
-    }).catch((error: unknown) => {
-      if (queued === next) queued = undefined
-      onStatus?.('error')
-      console.warn('groups: FKN account sync', error)
-    })
-    if (!entered) queued = next
-    return next
-  }
-
-  store.onEdit(() => void start())
-  void onAccountChange((change) => {
-    // false: the same account, its connection renewed
-    if (change?.switched !== false) generation += 1
-    void start()
-  })
-
-  return { check: start }
-}
-
-export type GroupSync = ReturnType<typeof groupSync>

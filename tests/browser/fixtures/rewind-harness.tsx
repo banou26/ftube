@@ -3,7 +3,7 @@ import { cacheExchange, Client, fetchExchange, Provider } from 'urql'
 
 import { Header } from '../../../src/components/header'
 import { RewindButton } from '../../../src/components/rewind-button'
-import HistoryFeedPage, { ImportedHistoryView } from '../../../src/routes/feed-history'
+import HistoryFeedPage, { LocalHistory } from '../../../src/routes/feed-history'
 
 const studio = { id: 'UCyear', name: 'Yearly workshop' }
 const studioTwo = { id: 'UCfilm', name: 'Film lab' }
@@ -81,7 +81,7 @@ export const mountRewind = (mode: 'account' | 'header' | 'history' | 'switch' | 
         {mode === 'history'
           ? <HistoryFeedPage />
           : mode === 'import'
-            ? <ImportedHistoryView partial entries={[
+            ? <LocalHistory imported partial entries={[
                 { ...first, watchedOn: '2024-01-01' },
                 { ...short, watchedOn: '2024-12-31' },
                 { ...hidden, watchedOn: '2024-02-14' },

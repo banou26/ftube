@@ -1,3 +1,4 @@
+import type { FknLib } from '../groups/sync-live'
 import type { ThemePreference } from '../settings'
 
 import { css } from '@emotion/react'
@@ -6,7 +7,7 @@ import { createPortal } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { Check, ChevronLeft, ChevronRight, Groups, More, Settings, Unlock } from './symbols'
-import { FKN_BOUND_MS, within } from '../groups/sync'
+import { FKN_BOUND_MS, within } from '../account/sync'
 import { checkGroups, fknLib, readFkn } from '../groups/sync-live'
 import { chordForRoute, GLOBAL_SHORTCUTS, hasOpenOverlay, isTypingElement } from '../navigation/spatial'
 import { getFullscreenElement } from '../player/fullscreen'
@@ -50,6 +51,12 @@ const useFkn = () => {
 
 const recheck = () => void checkGroups().catch(() => {})
 
+const signOut = async (lib: FknLib) => {
+  // the account's lists leave this browser with it, so what is not on the account yet goes there first
+  await within(FKN_BOUND_MS, checkGroups, () => {})
+  await within(FKN_BOUND_MS, () => lib.account.logout()).then(recheck, () => showToast('Could not sign out of FKN. Try again.'))
+}
+
 // login() and unlock() raise FKN's own card, so each is called straight from the click
 const FknRows = ({ fkn: { lib, signedIn, locked } }: { fkn: FknState }) => {
   if (!signedIn) {
@@ -61,7 +68,7 @@ const FknRows = ({ fkn: { lib, signedIn, locked } }: { fkn: FknState }) => {
       <MenuItem
         icon={LogOut}
         label='Sign out of FKN'
-        onSelect={() => void within(FKN_BOUND_MS, () => lib.account.logout()).then(recheck, () => showToast('Could not sign out of FKN. Try again.'))}
+        onSelect={() => void signOut(lib)}
       />
     </>
   )

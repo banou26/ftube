@@ -173,7 +173,7 @@ describe('signing out', () => {
     const [tab, other] = [await playingTab(), await playingTab()]
     tab.video.currentTime = 100
     tab.video.dispatchEvent(new Event('pause'))
-    expect(stored['yt-client:places']).toBe('[["one",100]]')
+    expect(JSON.parse(stored['yt-client:places']!)).toEqual([['one', 100, expect.any(Number)]])
 
     await tab.signOut()
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())

@@ -12,7 +12,7 @@ const FEED_PROMPTS = [
   {
     path: '/feed/history',
     heading: 'Keep track of what you watch',
-    subtitle: "Watch history isn't viewable when signed out.",
+    subtitle: 'Watch a video, or sign in to see your YouTube history',
     h1: 'Watch history',
   },
   {

@@ -17,6 +17,7 @@ import { AddToPlaylistDocument, SavePlaylistsDocument } from '../generated/graph
 import { FTUBE_SHARE_ORIGIN } from '../origins'
 import { openDownloadDialog } from '../downloads/store'
 import { normalizeDescriptionText, useVideoDescription } from '../feeds/descriptions'
+import { watchedPercent } from '../history/watched'
 import { cardState } from '../player/card-params'
 import { setClipParams } from '../player/clips'
 import { HoverPreview } from '../player/hover-preview'
@@ -888,7 +889,7 @@ export const useVideoCardThumbnail = (video: VideoCardData, {
     allowThumbnail: video.isLive !== true && video.isUpcoming !== true,
   })
   const duration = showDuration ? formatDuration(video.durationSeconds) : undefined
-  const progress = resumePercent(video.progressPercent)
+  const progress = resumePercent(video.progressPercent ?? watchedPercent(video.id))
   // Only Watch opts compact cards into playback. History, playlists and post attachments keep their animated thumbnails.
   const playerParams = (!compact || inlinePreview) && !video.isUpcoming ? video.inlinePlayerParams ?? undefined : undefined
   const canPreview = video.isUpcoming !== true && (Boolean(playerParams) || Boolean(inlinePreview) || Boolean(carouselShort))

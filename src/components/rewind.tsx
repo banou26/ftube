@@ -132,18 +132,18 @@ const RewindCard = (
   const hideShorts = useSetting('hideShorts')
   const settings = useFeedViewSettings()
   const selectedKind = hideShorts && kind === 'shorts' ? 'all' : kind
-  const imported = source.kind === 'import'
-  const partial = imported ? source.partial : Boolean(pages.at(-1)?.cursor)
-  const paused = !imported && (source.paused ?? pages[0]?.isPaused)
-  const sections = imported ? [{ items: source.entries }] : pages.flatMap(page => page.sections)
+  const local = source.kind === 'local'
+  const partial = local ? source.partial : Boolean(pages.at(-1)?.cursor)
+  const paused = source.paused ?? pages[0]?.isPaused
+  const sections = local ? [{ items: source.entries }] : pages.flatMap(page => page.sections)
   const summary = summarizeRewind(sections, {
-    year, settings, kind: selectedKind, hideShorts, removed: imported ? undefined : source.removed,
+    year, settings, kind: selectedKind, hideShorts, removed: source.removed,
     // A History tab kept open past midnight still labels the original day's watches "Today".
-    now: imported ? now : source.asOf ?? now,
+    now: local ? now : source.asOf ?? now,
   })
   const scope = [
-    imported && 'Imported history',
-    partial && (imported ? 'Partial import' : 'Loaded history only'),
+    local && source.imported && 'Imported history',
+    partial && (local ? 'Partial import' : 'Loaded history only'),
     paused && 'History paused',
     summary.undated && 'Undated videos excluded',
     summary.unknownChannel && 'Some channels unavailable',
@@ -230,7 +230,7 @@ const AccountRewind = ({ source }: { source: Extract<RewindSource, { kind: 'acco
 
 const RewindSummary = ({ source }: { source: RewindSource }) => (
   <div css={style}>
-    {source.kind === 'import' ? <RewindCard source={source} pages={[]} /> : <AccountRewind source={source} />}
+    {source.kind === 'local' ? <RewindCard source={source} pages={[]} /> : <AccountRewind source={source} />}
   </div>
 )
 

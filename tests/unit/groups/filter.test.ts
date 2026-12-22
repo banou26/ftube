@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import { EMPTY_PAGES_LIMIT, emptyPagesInARow, matchesFilter } from '../../../src/groups/filter'
+import { watchedStore } from '../../../src/history/watched'
 
 const item = (id: string, channelId: string | undefined, extra: { isLive?: boolean, isShort?: boolean, progressPercent?: number } = {}) =>
   ({ id, channel: channelId ? { id: channelId } : undefined, ...extra })
@@ -33,6 +34,14 @@ describe('subscriptions filter', () => {
     expect(ids({ hideShorts: true })).not.toContain('a-short')
     expect(ids({ hideWatched: true })).toEqual(['a1', 'b1', 'a-live', 'a-short', 'a-started', 'no-channel'])
     expect(ids({ channelIds: new Set(['UCa']), hideLive: true, hideShorts: true, hideWatched: true })).toEqual(['a1', 'a-started'])
+  })
+
+  it("hides what FTube's own history has as watched too, unless YouTube says otherwise", () => {
+    for (const [id, seconds] of [['a1', 30], ['b1', 100], ['a-started', 100]] as const) {
+      watchedStore.add({ id, title: id, durationSeconds: 100, seconds })
+    }
+    expect(ids({ hideWatched: true })).toEqual(['a1', 'a-live', 'a-short', 'a-started', 'no-channel'])
+    watchedStore.settle({ videos: [], deleted: {} })
   })
 })
 

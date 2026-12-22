@@ -1274,7 +1274,7 @@ describe('adding another Google account', () => {
     stored[SIGNED_IN_KEY] = '1'
     stored[AUTH_SOURCE_KEY] = 'browser'
     const open = vi.fn<(url: string, target: string, features: string) => unknown>(() => ({}))
-    vi.stubGlobal('window', { open })
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { open }))
     const { addAccount } = await import('../../src/sign-in')
 
     addAccount(['0'])

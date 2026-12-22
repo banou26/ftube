@@ -6,7 +6,7 @@ import { Client, fetchExchange, Provider } from 'urql'
 
 import { Toasts } from '../../../src/components/ui/toast'
 import { createCache } from '../../../src/graphql'
-import HistoryFeedPage, { ImportedHistoryView } from '../../../src/routes/feed-history'
+import HistoryFeedPage, { LocalHistory } from '../../../src/routes/feed-history'
 import { flushPendingUndoCommits } from '../../../src/undo'
 import { resolvers } from '../../../src/worker/resolvers'
 import typeDefs from '../../../src/worker/schema.gql?raw'
@@ -80,7 +80,7 @@ export const mountTimeline = (mode: 'signed' | 'slow' | 'imported' | 'refused') 
   render(
     <Provider value={client}>
       {mode === 'imported'
-        ? <ImportedHistoryView partial entries={[
+        ? <LocalHistory imported partial entries={[
             { ...first, watchedOn: '2026-01-03' },
             { ...clip, watchedOn: '2026-01-03' },
             { ...old, watchedOn: '2025-11-05' },

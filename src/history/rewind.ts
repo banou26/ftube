@@ -2,16 +2,17 @@ import type { FilterableVideo } from '../feeds/filter'
 import type { LibraryKind } from '../feeds/library'
 import type { FeedViewSettings } from '../feeds/settings'
 import type { WatchHistoryQuery } from '../generated/graphql'
-import type { ImportedHistory } from './browser-history'
+import type { HistoryEntry } from './browser-history'
 
 import { matchesGlobalFeedRules } from '../feeds/filter'
 import { matchesLibraryKind } from '../feeds/library'
 import { dayOf, isoDay } from './days'
 
 export type RewindPage = WatchHistoryQuery['history']
-export type RewindSource =
-  | { kind: 'account', pages?: readonly RewindPage[], asOf?: Date, removed?: ReadonlySet<string>, paused?: boolean }
-  | { kind: 'import', entries: ImportedHistory['entries'], partial?: boolean }
+export type RewindSource = { removed?: ReadonlySet<string>, paused?: boolean } & (
+  | { kind: 'account', pages?: readonly RewindPage[], asOf?: Date }
+  | { kind: 'local', entries: readonly HistoryEntry[], imported?: boolean, partial?: boolean }
+)
 
 type RewindVideo = FilterableVideo & { id: string, watchedOn?: string, wasLive?: boolean }
 type RewindChannel = { id: string, name: string, count: number }

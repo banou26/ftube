@@ -17,6 +17,7 @@ import { VideoCard } from '../components/video-card'
 import { matchesGlobalFeedRules } from '../feeds/filter'
 import { useFeedViewSettings } from '../feeds/settings'
 import { gql } from '../generated'
+import { entryOf, useWatchedVideos } from '../history/watched'
 import { useSession } from '../session'
 import { useSetting } from '../settings'
 
@@ -216,6 +217,16 @@ const SignedInYou = ({ phone }: { phone: boolean }) => {
   )
 }
 
+/** What was watched in FTube itself. No shelf without any, as there is nothing to open. */
+const OwnHistory = () => {
+  const hideShorts = useSetting('hideShorts')
+  const feedSettings = useFeedViewSettings()
+  const videos = useWatchedVideos()
+    .map(entryOf)
+    .filter(video => matchesGlobalFeedRules(video, feedSettings, hideShorts, { ignoreWatched: true }))
+  return videos.length > 0 ? <VideoShelf title='History' href='/feed/history' videos={videos} fetching={false} /> : null
+}
+
 const YouPage = () => {
   const phone = useMediaQuery(PHONE_VIEWPORT)
   useDocumentTitle(phone ? 'Library' : 'You')
@@ -225,11 +236,14 @@ const YouPage = () => {
     <main css={style}>
       {ready && !signedIn
         ? (
-          <SignedOutPrompt
-            icon={Library}
-            title='Enjoy your favorite videos'
-            subtitle="Sign in to access videos that you've liked or saved"
-          />
+          <>
+            <OwnHistory />
+            <SignedOutPrompt
+              icon={Library}
+              title='Enjoy your favorite videos'
+              subtitle="Sign in to access videos that you've liked or saved"
+            />
+          </>
         )
         : undefined}
       {ready && signedIn ? <SignedInYou phone={phone} /> : undefined}

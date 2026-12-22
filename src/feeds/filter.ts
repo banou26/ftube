@@ -1,9 +1,9 @@
 import type { CustomFeedFilter, DurationFilter, DurationPreset, FeedViewSettings, UploadDatePreset } from './settings'
 
-import { EMPTY_PAGES_LIMIT, WATCHED_PERCENT } from '../groups/filter'
+import { EMPTY_PAGES_LIMIT, isWatchedVideo } from '../groups/filter'
 import { isAllowedWithHideShorts } from '../shorts-filter'
 
-export { EMPTY_PAGES_LIMIT }
+export { EMPTY_PAGES_LIMIT, isWatchedVideo }
 
 export type FilterableChannel = {
   id?: string | null
@@ -12,6 +12,7 @@ export type FilterableChannel = {
 }
 
 export type FilterableVideo = {
+  id?: string
   title?: string | null
   description?: string | null
   descriptionSnippet?: string | null
@@ -68,9 +69,6 @@ export const isPastStreamVideo = (video: Pick<FilterableVideo, 'isLive' | 'publi
   video.isLive !== true
   && typeof video.publishedText === 'string'
   && PAST_STREAM_RE.test(video.publishedText)
-
-export const isWatchedVideo = (video: Pick<FilterableVideo, 'progressPercent'>): boolean =>
-  (video.progressPercent ?? 0) >= WATCHED_PERCENT
 
 export const isMostRelevantShelfTitle = (title?: string | null): boolean =>
   typeof title === 'string' && MOST_RELEVANT_TITLE_RE.test(title.trim())
