@@ -62,12 +62,14 @@ describe('createAudioCoordinator', () => {
     expect(dock.paused).toBe(true)
     expect(dock.pauseCalls).toBe(1)
     expect(previewMuted).toBe(false)
+    expect(coordinator.waitsForPreview(dock)).toBe(true)
 
     coordinator.releasePreviewAudio(1)
     vi.runAllTimers()
 
     expect(dock.paused).toBe(false)
     expect(dock.playCalls).toBe(1)
+    expect(coordinator.waitsForPreview(dock)).toBe(false)
     unregister()
   })
 

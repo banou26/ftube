@@ -161,6 +161,9 @@ export const createAudioCoordinator = (options?: { scheduleRestore?: RestoreSche
     })
   }
 
+  /** Whether a preview has the sound of `video` for now and gives it back. */
+  const waitsForPreview = (video: AudioMediaLike) => suspendedPrimary?.video === video
+
   const reset = () => {
     cancelPendingRestore()
     primary = undefined
@@ -176,6 +179,7 @@ export const createAudioCoordinator = (options?: { scheduleRestore?: RestoreSche
     reservePreviewAudio,
     claimPreviewAudio,
     releasePreviewAudio,
+    waitsForPreview,
     reset,
   }
 }
@@ -188,4 +192,5 @@ export const notifyPrimaryAudible = (video: AudioMediaLike) => defaultCoordinato
 export const reservePreviewAudio = (token: number) => defaultCoordinator.reservePreviewAudio(token)
 export const claimPreviewAudio = (token: number, mute: () => void) => defaultCoordinator.claimPreviewAudio(token, mute)
 export const releasePreviewAudio = (token: number) => defaultCoordinator.releasePreviewAudio(token)
+export const waitsForPreview = (video: AudioMediaLike) => defaultCoordinator.waitsForPreview(video)
 export const resetAudioCoordinator = () => defaultCoordinator.reset()

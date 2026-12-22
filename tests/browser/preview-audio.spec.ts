@@ -173,3 +173,45 @@ test('returning to Watch, playing docked player, or closing miniplayer respects 
   await leaveCard(page, secondRow)
   await expect.poll(async () => (await videoState(page)).audibleCount).toBe(0)
 })
+
+test('a card preview keeps its sound while a party plays in the miniplayer, which then catches up with the host', async ({ browser }) => {
+  test.setTimeout(180_000)
+  const [host, guest] = await Promise.all([0, 1].map(async () => {
+    const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage()
+    await hideFknNotice(page)
+    await installMockPlayback(page)
+    return page
+  })) as [Page, Page]
+  try {
+    await host.goto('/watch?v=dockvid0001')
+    await expect.poll(async () => (await videoState(host)).watch?.audible, { timeout: 60_000 }).toBe(true)
+    await host.getByRole('button', { name: 'Watch together' }).click()
+    await host.getByRole('button', { name: 'Start a room', exact: true }).click()
+    await guest.goto(await host.getByRole('textbox', { name: 'Invite link' }).inputValue({ timeout: 30_000 }))
+    await expect.poll(async () => (await videoState(guest)).watch?.audible, { timeout: 60_000 }).toBe(true)
+
+    // the guest looks for the next video meanwhile
+    await guest.evaluate(() => {
+      history.pushState(null, '', '/results?search_query=mock')
+      dispatchEvent(new PopStateEvent('popstate'))
+    })
+    const row = guest.locator('article.result').nth(1)
+    await expect.poll(async () => (await videoState(guest)).dock?.audible, { timeout: 30_000 }).toBe(true)
+    await row.locator('.thumb').hover()
+    await expect(row.locator('[data-painted]')).toBeVisible({ timeout: 20_000 })
+    await row.getByRole('button', { name: 'Unmute preview' }).click()
+    for (let second = 0; second < 7; second++) {
+      await guest.waitForTimeout(1_000)
+      expect(await videoState(guest)).toMatchObject({ dock: { paused: true }, previews: [{ audible: true }], audibleCount: 1 })
+    }
+
+    await leaveCard(guest, row)
+    await expect.poll(async () => (await videoState(guest)).dock?.audible).toBe(true)
+    await expect.poll(async () => {
+      const [ahead, behind] = await Promise.all([host, guest].map(page => page.locator('video').first().evaluate(video => (video as HTMLVideoElement).currentTime)))
+      return Math.abs(ahead! - behind!)
+    }).toBeLessThan(2)
+  } finally {
+    await Promise.all([host, guest].map(page => page.context().close()))
+  }
+})

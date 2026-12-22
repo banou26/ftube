@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'preact/hooks'
 import { party } from '../party'
 import { paced, patient } from '../party/pacing'
 import { useParty } from '../party/use-party'
+import { waitsForPreview } from '../player/audio-coordinator'
 
 /** How often a guest's own moves are undone at most. */
 const OWN_MOVES_MS = 1_000
@@ -47,7 +48,7 @@ export const PartyPlayback = ({ video, videoId, isLive, docked, onUserPause }: {
       const there = follow.player(videoId)
       if (!there) return letGo()
       led = true
-      if (link.follow(there, exact).pause) paused.current?.()
+      if (!waitsForPreview(video) && link.follow(there, exact).pause) paused.current?.()
     }
     // a clip or a repeat of the viewer's own moves the video again after each correction
     const own = paced(() => keepUp(), OWN_MOVES_MS)
