@@ -9,7 +9,7 @@ Live app: [ftube.fkn.app](https://ftube.fkn.app) (also available at [youtube.fkn
 - Home, subscriptions, channels, playlists, hashtags, posts, shorts, and live streams
 - SABR playback via Shaka Player with multi-audio tracks, stable volume, ambient mode, chapters, transcripts, downloadable subtitles, SponsorBlock segments, and Return YouTube Dislike counts
 - A customizable player bar with saved profiles, adjustable control positions and optional jump buttons
-- Watch history and channels to follow without a YouTube account, and custom channel groups (all with optional encrypted FKN account sync), offline VOD/audio MP4 downloads, and encrypted Watch Together rooms with Social names and avatars
+- Watch history, playlists, Watch later and channels to follow without a YouTube account, and custom channel groups (all with optional encrypted FKN account sync), offline VOD/audio MP4 downloads, and encrypted Watch Together rooms with Social names and avatars
 - Direct FKN relay / WebVPN / FKN extension egress with no analytics or tracking
 
 ## Find something to watch
@@ -77,4 +77,4 @@ Generates `public/icons/*`, `public/favicon.ico`, and the `store/*.webp` listing
 
 ## Privacy
 
-FTube runs in your browser. Sign in to FKN and unlock storage to sync encrypted settings, background images, channel groups, followed channels and what you watch while signed out of YouTube across devices. Signing out restores this browser's previous preferences. Downloads stay on this device. See the [privacy policy](https://ftube.fkn.app/privacy).
+FTube runs in your browser. Sign in to FKN and unlock storage to sync encrypted settings, background images, channel groups, followed channels, and what you watch and the playlists you make while signed out of YouTube across devices. Signing out restores this browser's previous preferences. Downloads stay on this device. See the [privacy policy](https://ftube.fkn.app/privacy).

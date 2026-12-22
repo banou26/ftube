@@ -47,11 +47,13 @@ export const readSignedIn = () => {
   }
 }
 
-/**
- * Whether this page plays as a YouTube account. The flag stays when the session ended without an answer that says so,
- * and then what the engine found when it started counts.
- */
-export const usesAccount = () => readSignedIn() && document.documentElement.dataset.ytSignedIn !== 'false'
+let noted: boolean | undefined
+
+/** Notes whether the page plays as a YouTube account: what the engine found when it started, then what the session answers. */
+export const noteAccount = (signedIn?: boolean) => { noted = signedIn }
+
+/** Whether this page plays as a YouTube account. Until the engine has started, the stored flag counts. */
+export const usesAccount = () => noted ?? readSignedIn()
 
 export const readAuthSource = (): AuthSource => {
   try {

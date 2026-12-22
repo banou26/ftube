@@ -77,6 +77,51 @@ export const AddVideoDialog = ({ onAdd, onClose }: { onAdd: (videoId: string) =>
   )
 }
 
+/** Gives a playlist another name. */
+export const RenamePlaylistDialog = ({ title, onRename, onClose }: {
+  title: string
+  onRename: (title: string) => Promise<void>
+  onClose: () => void
+}) => {
+  const [input, setInput] = useState(title)
+  const [pending, setPending] = useState(false)
+  const name = input.trim()
+  const submit = (event: Event) => {
+    event.preventDefault()
+    if (pending || !name) return
+    setPending(true)
+    void onRename(name).then(onClose, () => setPending(false))
+  }
+  return createPortal(
+    <Dialog title='Rename playlist' onClose={onClose}>
+      <form css={style} onSubmit={submit}>
+        <label>
+          Name
+          <input
+            value={input}
+            maxLength={150}
+            onInput={(event: TargetedEvent<HTMLInputElement>) => setInput(event.currentTarget.value)}
+          />
+        </label>
+        <button type='submit' disabled={!name || name === title || pending}>Save</button>
+      </form>
+    </Dialog>,
+    document.body,
+  )
+}
+
+/** Asks before a playlist goes for good. */
+export const DeletePlaylistDialog = ({ title, onDelete, onClose }: { title: string, onDelete: () => void, onClose: () => void }) =>
+  createPortal(
+    <Dialog title='Delete playlist?' onClose={onClose}>
+      <div css={style}>
+        <p>{title} will be deleted from all devices.</p>
+        <button type='button' onClick={onDelete}>Delete</button>
+      </div>
+    </Dialog>,
+    document.body,
+  )
+
 /** Hand one explicit selection to the existing format picker. Live and scheduled videos have no download action. */
 export const DownloadVideoDialog = ({ rows, onClose }: { rows: readonly PlaylistRow[], onClose: () => void }) => {
   const select = useRef<HTMLSelectElement>(null)

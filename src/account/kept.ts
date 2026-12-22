@@ -11,6 +11,9 @@ export type AccountLink = { file?: string, account?: string, deleted: Deleted }
 
 const isName = (value: unknown): value is string => typeof value === 'string' && value !== ''
 
+export const isText = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
+export const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0
+
 export const coerceLink = (value: unknown): AccountLink => {
   const { file, account, deleted } = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
   const kept: Deleted = {}

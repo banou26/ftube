@@ -4,14 +4,16 @@ import { css } from '@emotion/react'
 import { useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 
-import { Like, Playlists, WatchLater } from '../components/symbols'
+import { Like, WatchLater } from '../components/symbols'
 import { useDocumentTitle } from '../app'
 import { DataFailure } from '../components/data-failure'
+import { GroupSyncBanner } from '../components/group-sync-banner'
 import { LIKED_VIDEOS_ID, WATCH_LATER_ID } from '../components/playlist'
 import { PlaylistCard } from '../components/playlist-card'
-import { SignedOutPrompt } from '../components/signed-out-prompt'
 import { FeedSentinel, useInfiniteFeed } from '../components/use-infinite-feed'
 import { gql } from '../generated'
+import { playlistPolicy } from '../player/playlist-data'
+import { usePlaylistChanges } from '../playlists/store'
 import { useSession } from '../session'
 
 // no `updatedText` and no `privacy`: this feed cannot fill them, and Playlist is keyed by id in graphcache, so the nulls would overwrite what a /playlist read had stored
@@ -138,8 +140,11 @@ const PlaylistsFeedPage = () => {
   const [{ data, error, fetching }, reexecute] = useQuery({
     query: LIBRARY_PLAYLISTS_QUERY,
     variables: { cursor: loaded[loaded.length - 1]?.cursor },
-    pause: !ready || !signedIn
+    pause: !ready,
+    requestPolicy: playlistPolicy(),
   })
+  usePlaylistChanges(ready && !signedIn, reexecute)
+  const pinned = signedIn ? PINNED : PINNED.filter(({ id }) => id === WATCH_LATER_ID)
 
   const page = data?.playlists
   const { items, cursor } = useInfiniteFeed({
@@ -165,26 +170,25 @@ const PlaylistsFeedPage = () => {
     )
   }
 
-  if (!signedIn) {
-    return (
-      <main css={style}>
-        <SignedOutPrompt
-          icon={Playlists}
-          title='Enjoy your playlists'
-          subtitle="Sign in to access playlists that you've created or saved"
-        />
-      </main>
-    )
-  }
-
   return (
     <main css={style}>
       <h1 className='heading'>Playlists</h1>
-      {/* the two pinned cards are known ids rather than results, so no fetch state can remove them */}
+      {!signedIn && <GroupSyncBanner showWhenSynced={false} />}
+      {/* the pinned cards are known ids rather than results, so no fetch state can remove them */}
       <div className='grid'>
-        {PINNED.map(pinned => (
-          <PlaylistCard key={pinned.id} id={pinned.id} title={pinned.title} fallbackIcon={pinned.Icon} />
-        ))}
+        {pinned.map(({ id, title, Icon }) => {
+          const listed = items.find(playlist => playlist.id === id)
+          return (
+            <PlaylistCard
+              key={id}
+              id={id}
+              title={title}
+              thumbnail={listed?.thumbnail}
+              videoCountText={listed?.videoCountText}
+              fallbackIcon={Icon}
+            />
+          )
+        })}
         {playlists.map(playlist => (
           <PlaylistCard
             key={playlist.id}

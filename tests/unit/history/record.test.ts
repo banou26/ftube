@@ -2,6 +2,7 @@ import type { Playing } from '../../../src/history/record'
 
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 
+import { noteAccount } from '../../../src/engine/signed-in'
 import { recordWatched } from '../../../src/history/record'
 import { watchedOf, watchedPercent, watchedStore } from '../../../src/history/watched'
 import { updateSettings } from '../../../src/settings'
@@ -41,10 +42,11 @@ beforeEach(() => {
     setItem: (key: string, value: string) => { data.set(key, value) },
     removeItem: (key: string) => { data.delete(key) },
   })
-  vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible', documentElement: { dataset: {} } }))
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }))
   vi.stubGlobal('window', new EventTarget())
   updateSettings({ historyPaused: false })
   watchedStore.clear()
+  noteAccount()
 })
 afterEach(() => { vi.unstubAllGlobals() })
 
@@ -207,7 +209,7 @@ it('keeps nothing of what played with a YouTube account once its viewer signs ou
 
 it('keeps what plays once the YouTube session is over, whatever the mark of the sign-in says', () => {
   localStorage.setItem('yt-client:signed-in', '1')
-  document.documentElement.dataset.ytSignedIn = 'false'
+  noteAccount(false)
   const player = createPlayer()
   player.record()
   player.play(10)

@@ -2,8 +2,8 @@ import type { AccountLink } from '../account/kept'
 import type { AccountFile } from '../account/sync'
 import type { HistoryEntry } from './browser-history'
 
-import { browserStorage, coerceLink, createKept, stamp, useKept } from '../account/kept'
-import { mergeById, mergeDeleted } from '../account/sync'
+import { browserStorage, coerceLink, createKept, isCount, isText, stamp, useKept } from '../account/kept'
+import { GZIPPED, mergeById, mergeDeleted } from '../account/sync'
 import { usesAccount } from '../engine/signed-in'
 import { isoDay } from './days'
 
@@ -33,10 +33,8 @@ const ALL = '*'
 
 type History = AccountLink & { videos: Watched[] }
 
-const isText = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
-const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0
-
-const coerceWatched = (value: unknown): Watched | undefined => {
+/** A video out of what was stored, or undefined for what is none. */
+export const coerceWatched = (value: unknown): Watched | undefined => {
   const { id, title, channel, durationSeconds, seconds, isShort, wasLive, updatedAt } = (value ?? {}) as Record<string, unknown>
   if (!isText(id) || !isText(title) || !isCount(updatedAt)) return undefined
   const by = (channel ?? {}) as Record<string, unknown>
@@ -55,7 +53,7 @@ const coerceWatched = (value: unknown): Watched | undefined => {
 const coerceVideos = (value: unknown) =>
   Array.isArray(value) ? value.flatMap(video => coerceWatched(video) ?? []) : []
 
-/** The account's watch history. It is packed, since FKN stores the sealed bytes as they are. */
+/** The account's watch history. */
 export const HISTORY_FILE: AccountFile<Omit<History, 'file' | 'account'>> = {
   path: 'history/v1/history.json.gz',
   none: { videos: [], deleted: {} },
@@ -73,10 +71,7 @@ export const HISTORY_FILE: AccountFile<Omit<History, 'file' | 'account'>> = {
       deleted,
     }
   },
-  pack: async text =>
-    new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()),
-  unpack: data =>
-    new Response(new Blob([new Uint8Array(data)]).stream().pipeThrough(new DecompressionStream('gzip'))).text(),
+  ...GZIPPED,
 }
 
 /** The videos watched in this browser, or on the FKN account it is signed in to, the latest first. */

@@ -1,6 +1,6 @@
 import { playlistAuthScope as watchLaterAuthScope, playlistCount } from './playlist-data'
 
-/** YouTube's account-scoped playlist for Watch later reminders. */
+/** Watch later: YouTube's own of the account signed in, or FTube's while nobody is. */
 export const WATCH_LATER_ID = 'WL'
 
 export { watchLaterAuthScope }
@@ -14,7 +14,7 @@ export const noteWatchLaterEdit = (id: string) => {
 /** A video can occupy several slots. Only setVideoId identifies a removable entry. */
 export type WatchLaterEntry = { videoId: string, slot?: string, index?: number }
 
-/** The whole signed-in Watch later result, including the order needed for Undo. */
+/** The whole Watch later result, including the order needed for Undo. */
 export type WatchLaterList = {
   entries: WatchLaterEntry[]
   editable: boolean

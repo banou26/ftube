@@ -1,7 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 
-import { gzipSync } from 'node:zlib'
-
+import { onAccount, signInToFkn } from './fixtures/fkn-account'
 import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
 import { expect, hideFknNotice, test } from './test'
@@ -113,50 +112,15 @@ test('the history can be paused and cleared (APP-2013)', async ({ page }) => {
 
 test('what was watched a moment ago is on the FKN account before it signs out (APP-2013)', async ({ page }) => {
   const HISTORY_FILE = 'history/v1/history.json.gz'
-  const before = gzipSync(JSON.stringify({ file: 'one', videos: [{ id: 'aaaaaaaaaaa', title: 'Bread', updatedAt: 1 }], deleted: {} }))
   await installMockPlayback(page)
-  await page.route('https://*.sdbx.app/**', route => route.abort())
-  await page.route(/\/@fkn_lib_account\.js/, route => route.fulfill({
-    contentType: 'text/javascript',
-    body: `
-      export const onChange = async listener => {
-        window.addEventListener('test-logout', () => listener({ switched: true }))
-        return () => {}
-      }
-      export const logout = async () => {
-        window.disconnected = true
-        window.dispatchEvent(new Event('test-logout'))
-      }
-    `,
-  }))
-  await page.route(/\/@fkn_lib_cloud_fs\.js/, route => route.fulfill({
-    contentType: 'text/javascript',
-    body: `
-      const missing = new Error()
-      const files = window.cloudFiles = new Map([['${HISTORY_FILE}', new Uint8Array([${before.join()}])]])
-      export const availability = async () => window.disconnected ? 'disconnected' : 'connected'
-      export const encryption = async () => ({ unlocked: true, enrolled: true })
-      export const isNotFound = error => error === missing
-      export const isConflict = () => false
-      export const readFileSealed = async () => { throw missing }
-      export const promises = {
-        readFile: async path => files.get(path) ?? Promise.reject(missing),
-        writeFile: async (path, data) => void files.set(path, data),
-      }
-    `,
-  }))
+  await signInToFkn(page, { [HISTORY_FILE]: { file: 'one', videos: [{ id: 'aaaaaaaaaaa', title: 'Bread', updatedAt: 1 }], deleted: {} } })
   await page.goto('/watch?v=dockvid0001')
   const ids = async () => (await kept(page)).map(({ id }) => id)
   await expect.poll(ids, { timeout: 60_000 }).toEqual(['dockvid0001', 'aaaaaaaaaaa'])
   await page.getByRole('banner').getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Sign out of FKN' }).click()
   await expect.poll(ids).toEqual([])
-  const onAccount = await page.evaluate(async (path) => {
-    const packed = (Reflect.get(window, 'cloudFiles') as Map<string, Uint8Array<ArrayBuffer>>).get(path)!
-    const text = await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).text()
-    return (JSON.parse(text) as { videos: { id: string }[] }).videos.map(({ id }) => id)
-  }, HISTORY_FILE)
-  expect(onAccount).toEqual(['dockvid0001', 'aaaaaaaaaaa'])
+  expect((await onAccount<{ videos: Kept[] }>(page, HISTORY_FILE)).videos.map(({ id }) => id)).toEqual(['dockvid0001', 'aaaaaaaaaaa'])
 })
 
 test('a long history is drawn a part at a time (APP-2013)', async ({ page }) => {

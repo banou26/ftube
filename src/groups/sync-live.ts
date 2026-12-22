@@ -1,10 +1,11 @@
-import type { Cloud, SyncOutcome } from '../account/sync'
+import type { AccountFile, AccountList, Cloud, ListStore, SyncOutcome } from '../account/sync'
 
 import { useEffect, useState } from 'preact/hooks'
 
 import { accountSync, FKN_BOUND_MS, within } from '../account/sync'
 import { startPlatform } from '../engine/platform'
 import { HISTORY_FILE, watchedStore } from '../history/watched'
+import { PLAYLISTS_FILE, playlistStore } from '../playlists/store'
 import { applyPreferences, dropUnsavedPreferences, preferences, subscribePreferences } from '../preferences'
 import { createSettingsSync, hasSettingsLink, SETTINGS_LINK } from '../settings-sync'
 import {
@@ -94,8 +95,8 @@ export const useGroupSyncStatus = () => {
 let started: Promise<{ check: () => Promise<void> }> | undefined
 
 /**
- * Keeps the groups, the watch history and the settings in step with the FKN account signed in, from now on. A start that
- * could not load the lib is tried again on the next call; one without navigator.locks never starts.
+ * Keeps the groups, the watch history, the playlists and the settings in step with the FKN account signed in, from now
+ * on. A start that could not load the lib is tried again on the next call; one without navigator.locks never starts.
  */
 export const startGroupSync = () => started ??= (() => {
   let bootPreferences: ReturnType<typeof preferences> | undefined
@@ -127,8 +128,8 @@ export const startGroupSync = () => started ??= (() => {
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     let trigger = () => {}
     let listed: GroupSyncState = 'loading'
-    let historyFailed = false
-    const showLists = () => setStatus({ state: historyFailed ? 'error' : listed })
+    const failed = new Set<string>()
+    const showLists = () => setStatus({ state: failed.size > 0 ? 'error' : listed })
 
     const onStatus = (outcome: SyncOutcome) => {
       clearTimeout(retryTimer)
@@ -186,14 +187,18 @@ export const startGroupSync = () => started ??= (() => {
       file: GROUPS_FILE, store: groupStore, cloud, onAccountChange, onStatus,
       lock: work => navigator.locks.request('yt-client:groups', work),
     })
-    const history = accountSync({
-      file: HISTORY_FILE, store: watchedStore, cloud, onAccountChange,
+    // beside the groups, whose outcome says whether anybody is signed in, these only tell when they failed
+    const beside = <List extends AccountList>(name: string, file: AccountFile<List>, store: ListStore<List>) => accountSync({
+      file, store, cloud, onAccountChange,
       onStatus: (outcome) => {
-        historyFailed = outcome === 'error'
+        if (outcome === 'error') failed.add(name)
+        else failed.delete(name)
         showLists()
       },
-      lock: work => navigator.locks.request('yt-client:history', work),
+      lock: work => navigator.locks.request(name, work),
     })
+    const history = beside('yt-client:history', HISTORY_FILE, watchedStore)
+    const playlists = beside('yt-client:playlists', PLAYLISTS_FILE, playlistStore)
     void account.onChange((change) => {
       const switched = change?.switched !== false
       if (switched) {
@@ -207,7 +212,7 @@ export const startGroupSync = () => started ??= (() => {
     const check = () => {
       inFlight += 1
       setStatus({ syncing: true })
-      return Promise.all([groups.check(), history.check(), settings?.check()]).then(() => {}).finally(() => {
+      return Promise.all([groups.check(), history.check(), playlists.check(), settings?.check()]).then(() => {}).finally(() => {
         inFlight -= 1
         if (inFlight === 0) setStatus({ syncing: false })
       })

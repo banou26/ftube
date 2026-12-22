@@ -18,6 +18,8 @@ import { matchesGlobalFeedRules } from '../feeds/filter'
 import { useFeedViewSettings } from '../feeds/settings'
 import { gql } from '../generated'
 import { entryOf, useWatchedVideos } from '../history/watched'
+import { playlistPolicy } from '../player/playlist-data'
+import { isOwnPlaylist, usePlaylistChanges } from '../playlists/store'
 import { useSession } from '../session'
 import { useSetting } from '../settings'
 
@@ -171,7 +173,11 @@ const VideoShelf = ({ title, href, videos, fetching }: { title: string, href: st
 const PlaylistShelf = (
   { id, title, feedSettings, hideShorts }: { id: string, title: string, feedSettings: FeedViewSettings, hideShorts: boolean },
 ) => {
-  const [{ data, fetching }] = useQuery({ query: YOU_PLAYLIST_QUERY, variables: { id } })
+  const own = isOwnPlaylist(id)
+  const [{ data, fetching }, reexecute] = useQuery({
+    query: YOU_PLAYLIST_QUERY, variables: { id }, requestPolicy: own ? 'network-only' : 'cache-first',
+  })
+  usePlaylistChanges(own, reexecute)
   const videos = (data?.playlist.items ?? [])
     .map(item => item.video)
     .filter(video => matchesGlobalFeedRules(video, feedSettings, hideShorts, { ignoreWatched: true }))
@@ -179,20 +185,28 @@ const PlaylistShelf = (
   return <VideoShelf title={title} href={playlistHrefFor(id)} videos={videos} fetching={fetching} />
 }
 
-const SignedInYou = ({ phone }: { phone: boolean }) => {
+const AccountHistory = () => {
   const hideShorts = useSetting('hideShorts')
   const feedSettings = useFeedViewSettings()
-  const [{ data: history, fetching: historyFetching }] = useQuery({ query: YOU_HISTORY_QUERY })
-  const [{ data: library, fetching: libraryFetching }] = useQuery({ query: YOU_PLAYLISTS_QUERY })
-  const watched = (history?.history.sections ?? [])
+  const [{ data, fetching }] = useQuery({ query: YOU_HISTORY_QUERY })
+  const videos = (data?.history.sections ?? [])
     .flatMap(section => section.items)
     .filter(video => matchesGlobalFeedRules(video, feedSettings, hideShorts, { ignoreWatched: true }))
-  const playlists = (library?.playlists.items ?? [])
+  return <VideoShelf title='History' href='/feed/history' videos={videos} fetching={fetching} />
+}
+
+/** The library's playlists. FTube's own, while signed out of YouTube, get no shelf without any. */
+const PlaylistShelves = ({ phone, signedIn }: { phone: boolean, signedIn: boolean }) => {
+  const hideShorts = useSetting('hideShorts')
+  const feedSettings = useFeedViewSettings()
+  const [{ data, fetching }, reexecute] = useQuery({ query: YOU_PLAYLISTS_QUERY, requestPolicy: playlistPolicy() })
+  usePlaylistChanges(!signedIn, reexecute)
+  const playlists = (data?.playlists.items ?? [])
     .filter(playlist => playlist.id !== WATCH_LATER_ID && playlist.id !== LIKED_VIDEOS_ID)
     .slice(0, SHELF_SIZE)
 
-  const directory = (
-    <Shelf key='playlists' title='Playlists' href='/feed/playlists' empty={!libraryFetching && playlists.length === 0} emptyText='No playlists'>
+  const directory = (signedIn || playlists.length > 0) && (
+    <Shelf key='playlists' title='Playlists' href='/feed/playlists' empty={!fetching && playlists.length === 0} emptyText='No playlists'>
       {playlists.map(playlist => (
         <PlaylistCard
           key={playlist.id}
@@ -207,14 +221,9 @@ const SignedInYou = ({ phone }: { phone: boolean }) => {
   )
   const saved = [
     <PlaylistShelf key={WATCH_LATER_ID} id={WATCH_LATER_ID} title='Watch later' feedSettings={feedSettings} hideShorts={hideShorts} />,
-    <PlaylistShelf key={LIKED_VIDEOS_ID} id={LIKED_VIDEOS_ID} title='Liked videos' feedSettings={feedSettings} hideShorts={hideShorts} />,
+    signedIn && <PlaylistShelf key={LIKED_VIDEOS_ID} id={LIKED_VIDEOS_ID} title='Liked videos' feedSettings={feedSettings} hideShorts={hideShorts} />,
   ]
-  return (
-    <>
-      <VideoShelf title='History' href='/feed/history' videos={watched} fetching={historyFetching} />
-      {phone ? [...saved, directory] : [directory, ...saved]}
-    </>
-  )
+  return <>{phone ? [...saved, directory] : [directory, ...saved]}</>
 }
 
 /** What was watched in FTube itself. No shelf without any, as there is nothing to open. */
@@ -234,19 +243,21 @@ const YouPage = () => {
 
   return (
     <main css={style}>
-      {ready && !signedIn
+      {ready
         ? (
           <>
-            <OwnHistory />
-            <SignedOutPrompt
-              icon={Library}
-              title='Enjoy your favorite videos'
-              subtitle="Sign in to access videos that you've liked or saved"
-            />
+            {signedIn ? <AccountHistory /> : <OwnHistory />}
+            <PlaylistShelves phone={phone} signedIn={signedIn} />
+            {!signedIn && (
+              <SignedOutPrompt
+                icon={Library}
+                title='Enjoy your favorite videos'
+                subtitle="Sign in to access videos that you've liked or saved on YouTube"
+              />
+            )}
           </>
         )
         : undefined}
-      {ready && signedIn ? <SignedInYou phone={phone} /> : undefined}
     </main>
   )
 }

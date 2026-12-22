@@ -22,13 +22,11 @@ test('signed out, the guide keeps You and History beside a Sign in button, and i
   await expect(page.locator('main').getByRole('heading', { name: 'Enjoy your favorite videos' })).toBeVisible({ timeout: 90_000 })
 
   const guide = page.getByRole('navigation', { name: 'Guide' })
-  for (const [label, href] of [['Home', '/'], ['Explore', '/feed/explore'], ['Shorts', '/shorts'], ['Subscriptions', '/feed/subscriptions'], ['You', '/feed/you'], ['History', '/feed/history']]) {
+  for (const [label, href] of [['Home', '/'], ['Explore', '/feed/explore'], ['Shorts', '/shorts'], ['Subscriptions', '/feed/subscriptions'], ['You', '/feed/you'], ['History', '/feed/history'], ['Watch later', '/playlist?list=WL'], ['Playlists', '/feed/playlists']]) {
     await expect(guide.getByRole('link', { name: label, exact: true })).toHaveAttribute('href', href!)
   }
   await expect(guide.getByRole('button', { name: 'Sign in' })).toBeVisible()
-  for (const label of ['Playlists', 'Watch later', 'Liked videos']) {
-    await expect(guide.getByRole('link', { name: label, exact: true })).toHaveCount(0)
-  }
+  await expect(guide.getByRole('link', { name: 'Liked videos', exact: true })).toHaveCount(0)
 
   for (const label of ['About', 'Press', 'Contact', 'Terms', 'Developers']) {
     await expect(guide.getByText(label, { exact: true })).toHaveCount(0)
@@ -54,7 +52,8 @@ test('signed in, the guide keeps its You section and asks no one to sign in, eve
   await mountHarness(page, '/tests/browser/fixtures/guide-harness.tsx', 'mountGuide', false)
   const signedOut = page.locator('[data-guide-harness="signed-out"]')
   await expect(signedOut.getByRole('button', { name: 'Sign in' })).toBeVisible()
-  await expect(signedOut.getByRole('link', { name: 'Watch later', exact: true })).toHaveCount(0)
+  await expect(signedOut.getByRole('link', { name: 'Watch later', exact: true })).toBeVisible()
+  await expect(signedOut.getByRole('link', { name: 'Liked videos', exact: true })).toHaveCount(0)
 
   await mountHarness(page, '/tests/browser/fixtures/guide-harness.tsx', 'mountPendingGuide', false)
   const pending = page.locator('[data-guide-harness="pending"]')

@@ -47,11 +47,11 @@ export type Cloud = {
   write: (path: string, data: string | Uint8Array) => Promise<void>
 }
 
-type Side = { deleted: Deleted }
-type Tied<List extends Side> = List & Omit<AccountLink, 'deleted'>
+export type AccountList = { deleted: Deleted }
+type Tied<List extends AccountList> = List & Omit<AccountLink, 'deleted'>
 
 /** A list that one file of the account holds, which FKN seals in this browser before it is stored. */
-export type AccountFile<List extends Side> = {
+export type AccountFile<List extends AccountList> = {
   path: string
   /** Where older builds keep it: read once, when there is nothing at `path`, and left as it is for them. */
   oldPath?: string
@@ -65,13 +65,31 @@ export type AccountFile<List extends Side> = {
   unpack?: (data: Uint8Array) => Promise<string>
 }
 
+/** The list as this browser keeps it. */
+export type ListStore<List extends AccountList> = {
+  persists: () => boolean
+  /** The list as storage has it, so that another tab's change is in it. */
+  snapshot: () => Tied<List>
+  /** Keeps what a step settled on, without counting it as an edit. */
+  settle: (list: Tied<List>) => void
+  onEdit: (listener: () => void) => unknown
+}
+
+/** Keeps an account file gzipped, since FKN stores the sealed bytes as they are. */
+export const GZIPPED = {
+  pack: async (text: string) =>
+    new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()),
+  unpack: (data: Uint8Array) =>
+    new Response(new Blob([new Uint8Array(data)]).stream().pipeThrough(new DecompressionStream('gzip'))).text(),
+}
+
 /** The file's JSON. `file` is a random id minted with it, so a browser can tell another account's list from this one's. */
-type Named<List extends Side> = List & { file: string }
+type Named<List extends AccountList> = List & { file: string }
 
 const unreadable = (path: string) => new Error(`the account's ${path} is not one this build reads`)
 
 /** Throws on a file this build cannot read, never with JSON.parse's own message, which quotes the decrypted text. */
-export const parseAccountFile = <List extends Side>({ path, parse }: Pick<AccountFile<List>, 'path' | 'parse'>, text: string): Named<List> => {
+export const parseAccountFile = <List extends AccountList>({ path, parse }: Pick<AccountFile<List>, 'path' | 'parse'>, text: string): Named<List> => {
   let value: Record<string, unknown> | null
   try {
     value = JSON.parse(text) as Record<string, unknown> | null
@@ -110,19 +128,12 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  * on waits for that account's file to open. Without an ID, only the file tells whose a list is. A step that heard of an
  * account change keeps nothing, and one that found the list changed under it leaves it to the next step.
  */
-export const accountSync = <List extends Side>({
+export const accountSync = <List extends AccountList>({
   file: { path, oldPath, none, parse, merge, pack, unpack }, store, cloud, onAccountChange, lock, onStatus,
   newId = () => crypto.randomUUID(), boundMs = FKN_BOUND_MS,
 }: {
   file: AccountFile<List>
-  store: {
-    persists: () => boolean
-    /** The list as storage has it, so that another tab's change is in it. */
-    snapshot: () => Tied<List>
-    /** Keeps what a step settled on, without counting it as an edit. */
-    settle: (list: Tied<List>) => void
-    onEdit: (listener: () => void) => unknown
-  }
+  store: ListStore<List>
   cloud: Cloud
   /** `account.onChange` of the @fkn/lib realm `cloud` calls. */
   onAccountChange: (listener: (change?: { switched: boolean }) => void) => unknown

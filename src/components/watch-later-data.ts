@@ -37,6 +37,8 @@ const createStore = (client: Client, viewer: string) => {
   let state: Snapshot = {}
   let expires = 0
   let revision = watchLaterRevision
+  // what it was busy with may be older than what the one who asked meanwhile knows of
+  let again = false
   const current = (): boolean => stores.get(client) === store && watchLaterAuthScope() === scope
   const publish = (next: Snapshot) => {
     state = next
@@ -45,6 +47,9 @@ const createStore = (client: Client, viewer: string) => {
       revision = watchLaterRevision
     }
     if (current()) for (const listener of listeners) listener(next)
+    if (next.busy || !again) return
+    again = false
+    void refresh()
   }
   const assertCurrent = () => {
     if (!current()) throw new Error('Account changed')
@@ -68,6 +73,7 @@ const createStore = (client: Client, viewer: string) => {
     })
   }
   const refresh = async (force = true, notify = false) => {
+    if (state.busy) again ||= force
     if (state.busy || !current()) return
     if (!force && state.list && !state.failed && revision === watchLaterRevision && Date.now() < expires) return
     publish({ list: state.list, busy: true })

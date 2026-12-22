@@ -5,7 +5,7 @@ import type { PlaylistViewQuery } from '../generated/graphql'
 import type { PlaylistOrder } from './playlist-view'
 
 import { css } from '@emotion/react'
-import { CircleUserRound, ListPlus, ListVideo, Shuffle, X } from 'lucide-react'
+import { CircleUserRound, ListPlus, ListVideo, Pencil, Shuffle, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useClient, useMutation, useQuery } from 'urql'
 import { Link, useLocation, useSearch } from 'wouter'
@@ -21,7 +21,7 @@ import { linkifyRuns } from '../components/linkify'
 import { LIKED_VIDEOS_ID, playlistHrefFor, WATCH_LATER_ID } from '../components/playlist'
 import { setQueueShuffle } from '../components/playlist-panel'
 import { RichText } from '../components/rich-text'
-import { Downloads, Play, Search, Share } from '../components/symbols'
+import { Delete, Downloads, Play, Search, Share } from '../components/symbols'
 import { openDialogFromButton } from '../components/ui/dialog'
 import { showToast } from '../components/ui/toast'
 import { FeedSentinel } from '../components/use-infinite-feed'
@@ -30,14 +30,16 @@ import { VideoCardCompact, VideoCardCompactSkeleton } from '../components/video-
 import { matchesLibraryKind } from '../feeds/library'
 import { useFeedViewSettings } from '../feeds/settings'
 import { gql } from '../generated'
+import { DeleteCreatedPlaylistDocument } from '../generated/graphql'
 import { FTUBE_SHARE_ORIGIN } from '../origins'
 import { playlistAuthScope, playlistViewer } from '../player/playlist-data'
+import { isOwnPlaylist, usePlaylistChanges } from '../playlists/store'
 import { useSession } from '../session'
 import { useSetting } from '../settings'
 import { signIn } from '../sign-in'
 import { PLAYLIST_UNAVAILABLE } from '../sources/types'
 import { showUndoableToast } from '../undo'
-import { AddVideoDialog, DownloadVideoDialog } from './playlist-dialogs'
+import { AddVideoDialog, DeletePlaylistDialog, DownloadVideoDialog, RenamePlaylistDialog } from './playlist-dialogs'
 import { PlaylistAccountError } from './playlist-bulk'
 import { verifyPlaylistViewer } from './playlist-edits'
 import { usePlaylistSelection } from './playlist-selection'
@@ -56,6 +58,7 @@ const PLAYLIST_VIEW_QUERY = gql(`
         updatedText
         privacy
         isEditable
+        canDelete
         canReorder
         channel { id name avatar }
       }
@@ -107,6 +110,15 @@ const MOVE_PLAYLIST_ITEM = gql(`
   mutation MovePlaylistItem($playlistId: ID!, $setVideoId: ID!, $afterSetVideoId: ID) {
     movePlaylistItem(playlistId: $playlistId, setVideoId: $setVideoId, afterSetVideoId: $afterSetVideoId) {
       id
+    }
+  }
+`)
+
+const RENAME_PLAYLIST = gql(`
+  mutation RenamePlaylist($id: ID!, $title: String!) {
+    renamePlaylist(id: $id, title: $title) {
+      id
+      title
     }
   }
 `)
@@ -767,16 +779,17 @@ const PlaylistPage = () => {
   return (
     <PlaylistContents
       key={JSON.stringify([listId, viewer])}
-      listId={listId} params={params} viewer={viewer}
+      listId={listId} params={params} viewer={viewer} signedIn={session.signedIn}
       ready={session.ready} pending={!session.ready && !session.retry}
     />
   )
 }
 
-const PlaylistContents = ({ listId, params, viewer, ready, pending }: {
+const PlaylistContents = ({ listId, params, viewer, signedIn, ready, pending }: {
   listId: string
   params: URLSearchParams
   viewer?: string
+  signedIn: boolean
   ready: boolean
   pending: boolean
 }) => {
@@ -785,16 +798,17 @@ const PlaylistContents = ({ listId, params, viewer, ready, pending }: {
   const [, navigate] = useLocation()
   const [pages, setPages] = useState<PlaylistViewPage[]>([])
   const requested = pages.at(-1)?.cursor ?? undefined
+  const own = isOwnPlaylist(listId)
   const accountScoped = listId === WATCH_LATER_ID || listId === LIKED_VIDEOS_ID
-  const signedOutOfOwnList = accountScoped && ready && !viewer
+  const signedOutOfLiked = listId === LIKED_VIDEOS_ID && ready && !signedIn
   const [{ data, error, fetching, operation }, reexecute] = useQuery({
     query: PLAYLIST_VIEW_QUERY,
     variables: { id: listId, cursor: requested },
-    requestPolicy: viewer ? 'network-only' : 'cache-first',
-    pause: listId.length === 0 || (accountScoped && (!ready || !viewer)),
+    requestPolicy: signedIn || own ? 'network-only' : 'cache-first',
+    pause: listId.length === 0 || (accountScoped && !ready) || signedOutOfLiked,
   })
   const [scope] = useState(playlistAuthScope)
-  const [dialog, setDialog] = useState<'add' | 'download'>()
+  const [dialog, setDialog] = useState<'add' | 'download' | 'rename' | 'delete'>()
   const closeDialog = useCallback(() => setDialog(undefined), [])
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState<LibraryKind>('all')
@@ -841,10 +855,10 @@ const PlaylistContents = ({ listId, params, viewer, ready, pending }: {
   const firstHref = first ? watchHrefFor(first.video.id, { list: listId, index: first.index ?? undefined }) : undefined
   const playAll = params.get('play') === '1'
   useEffect(() => {
-    if (!playAll || !firstHref || fetching || error || signedOutOfOwnList) return
+    if (!playAll || !firstHref || fetching || error) return
     setQueueShuffle(false)
     navigate(firstHref, { replace: true })
-  }, [playAll, firstHref, fetching, error, signedOutOfOwnList, navigate])
+  }, [playAll, firstHref, fetching, error, navigate])
 
   const onMore = useCallback(() => {
     if (!page?.cursor || fetching || error || repeated) return
@@ -863,6 +877,7 @@ const PlaylistContents = ({ listId, params, viewer, ready, pending }: {
     if (pages.length) setPages([])
     else reexecute({ requestPolicy: 'network-only' })
   }
+  usePlaylistChanges(own, refresh)
 
   const selection = usePlaylistSelection({
     listId, title: playlist?.title, viewer, scope, editable, visible,
@@ -952,6 +967,21 @@ const PlaylistContents = ({ listId, params, viewer, ready, pending }: {
     })
   }
 
+  const [, renamePlaylist] = useMutation(RENAME_PLAYLIST)
+  const [, deletePlaylist] = useMutation(DeleteCreatedPlaylistDocument)
+  const onRename = async (title: string) => {
+    const { error } = await renamePlaylist({ id: listId, title })
+    if (!error) return
+    showToast(lineFor(error))
+    throw error
+  }
+  const onDelete = async () => {
+    const { error } = await deletePlaylist({ id: listId })
+    if (error) return showToast(lineFor(error))
+    showToast(`Deleted ${playlist?.title}`)
+    navigate('/feed/playlists', { replace: true })
+  }
+
   const onShare = () => {
     const clipboard = navigator.clipboard
     if (!clipboard) {
@@ -981,12 +1011,11 @@ const PlaylistContents = ({ listId, params, viewer, ready, pending }: {
     )
   }
 
-  if (signedOutOfOwnList) {
-    const label = listId === WATCH_LATER_ID ? 'Watch later' : 'Liked videos'
+  if (signedOutOfLiked) {
     return (
       <main css={style}>
         <div className='prompt'>
-          <h2>Sign in to see {label}</h2>
+          <h2>Sign in to see Liked videos</h2>
           <button type='button' className='sign-in' onClick={signIn}>
             <CircleUserRound size={24} strokeWidth={1.5} />
             Sign in
@@ -1049,9 +1078,12 @@ const PlaylistContents = ({ listId, params, viewer, ready, pending }: {
                       Shuffle
                     </button>
                   )}
-                  <button type='button' className='round' aria-label='Share' title='Share' onClick={onShare}>
-                    <Share size={20} />
-                  </button>
+                  {/* nobody else has a playlist of FTube's own */}
+                  {!own && (
+                    <button type='button' className='round' aria-label='Share' title='Share' onClick={onShare}>
+                      <Share size={20} />
+                    </button>
+                  )}
                   {editable && (
                     <button type='button' className='round' aria-label='Add video' title='Add video' disabled={selection.pending} onClick={openDialogFromButton(() => setDialog('add'))}>
                       <ListPlus size={20} />
@@ -1068,6 +1100,16 @@ const PlaylistContents = ({ listId, params, viewer, ready, pending }: {
                       <Downloads size={20} />
                     </button>
                   )}
+                  {editable && playlist?.canDelete && (
+                    <>
+                      <button type='button' className='round' aria-label='Rename playlist' title='Rename playlist' onClick={openDialogFromButton(() => setDialog('rename'))}>
+                        <Pencil size={20} strokeWidth={1.5} />
+                      </button>
+                      <button type='button' className='round' aria-label='Delete playlist' title='Delete playlist' onClick={openDialogFromButton(() => setDialog('delete'))}>
+                        <Delete size={20} />
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -1075,6 +1117,8 @@ const PlaylistContents = ({ listId, params, viewer, ready, pending }: {
       </section>
       {dialog === 'add' && editable && <AddVideoDialog onAdd={onAdd} onClose={closeDialog} />}
       {dialog === 'download' && <DownloadVideoDialog rows={downloads} onClose={closeDialog} />}
+      {dialog === 'rename' && playlist && <RenamePlaylistDialog title={playlist.title} onRename={onRename} onClose={closeDialog} />}
+      {dialog === 'delete' && playlist && <DeletePlaylistDialog title={playlist.title} onDelete={() => void onDelete()} onClose={closeDialog} />}
       {unavailable && (
         <div className='prompt'>
           <p className='notice'>{unavailable.message.slice(PLAYLIST_UNAVAILABLE.length)}</p>

@@ -1,6 +1,8 @@
 import type { SourceApi, SourceMethod } from './types'
 
 import { startEngine } from '../engine/client'
+import { noteAccount } from '../engine/signed-in'
+import { ownPlaylists } from '../playlists/source'
 import { isEngineFailure, SOURCE_CURSOR_ARGUMENT, SOURCE_METHODS, SOURCE_REPLAY } from './types'
 
 let resolveSource: (source: SourceApi) => void = () => {}
@@ -44,9 +46,18 @@ const replayable = (method: SourceMethod, args: unknown[]) => {
   return cursor === undefined || args[cursor] === undefined
 }
 
-export const sourceApi = Object.fromEntries(
+const youtube = Object.fromEntries(
   SOURCE_METHODS.map((method) => [method, (...args: unknown[]) => callSource(
     (api) => (api[method] as (...call: unknown[]) => Promise<unknown>)(...args),
     replayable(method, args),
   )]),
 ) as SourceApi
+
+// the page draws what the session answers, so whose lists it shows follows the same answer
+const session: SourceApi['session'] = async () => {
+  const answer = await youtube.session()
+  noteAccount(answer.signedIn)
+  return answer
+}
+
+export const sourceApi: SourceApi = { ...youtube, ...ownPlaylists(youtube), session }

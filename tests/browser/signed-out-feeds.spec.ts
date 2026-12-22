@@ -18,13 +18,7 @@ const FEED_PROMPTS = [
   {
     path: '/feed/you',
     heading: 'Enjoy your favorite videos',
-    subtitle: "Sign in to access videos that you've liked or saved",
-    h1: undefined,
-  },
-  {
-    path: '/feed/playlists',
-    heading: 'Enjoy your playlists',
-    subtitle: "Sign in to access playlists that you've created or saved",
+    subtitle: "Sign in to access videos that you've liked or saved on YouTube",
     h1: undefined,
   },
 ] as const
@@ -196,7 +190,7 @@ test('keeps watch history import actions inside the signed-out prompt without ov
   expect(errors).toEqual([])
 })
 
-test('uses distinct signed-out prompt icons for Subscriptions and Playlists matching navigation entries', async ({ page }) => {
+test('the signed-out prompt of Subscriptions has the icon of its navigation entry', async ({ page }) => {
   test.setTimeout(180_000)
   await hideFknNotice(page)
   const errors: string[] = []
@@ -229,45 +223,17 @@ test('uses distinct signed-out prompt icons for Subscriptions and Playlists matc
       await expect(page.getByRole('dialog', { name: 'Guide' })).toHaveCount(0)
     }
 
-    await navigate('/feed/playlists')
-    const playlistsPrompt = page.locator('main .signed-out-prompt')
-    const playlistsSvg = playlistsPrompt.locator('.prompt-icon svg')
-    await expect(playlistsSvg).toBeVisible({ timeout: 30_000 })
-    const playlistsShape = await svgShape(playlistsSvg)
-    const playlistsMetrics = await promptMetrics(playlistsPrompt)
-
     expect(subsShape).toMatchObject({ viewBox: '0 -960 960 960', name: 'subscriptions', filled: 'true' })
-    expect(playlistsShape).toMatchObject({ viewBox: '0 -960 960 960', name: 'playlist_play', filled: 'true' })
     expect(subsShape.shape).toBeTruthy()
-    expect(playlistsShape.shape).toBeTruthy()
-    expect(subsShape.shape).not.toEqual(playlistsShape.shape)
     expect(subsShape).toEqual(subsNavShape)
     expect(subsMetrics.iconWidth).toBe(72)
     expect(subsMetrics.iconHeight).toBe(72)
-    expect(playlistsMetrics.iconWidth).toBe(72)
-    expect(playlistsMetrics.iconHeight).toBe(72)
-    expect(Math.abs(subsMetrics.gapToHeading - playlistsMetrics.gapToHeading)).toBeLessThanOrEqual(1)
-
-    const guideHarness = '/tests/browser/fixtures/guide-harness.tsx'
-    await page.evaluate(async (harnessPath) => {
-      document.querySelectorAll('[data-guide-harness]').forEach(node => node.remove())
-      const mod = await import(harnessPath) as typeof import('./fixtures/guide-harness')
-      mod.mountGuide(true)
-    }, guideHarness)
-    const signedInGuide = page.locator('[data-guide-harness="signed-in"]')
-    const playlistsNavSvg = signedInGuide.getByRole('link', { name: 'Playlists', exact: true }).locator('svg')
-    await expect(playlistsNavSvg).toBeVisible()
-    const playlistsNavShape = await svgShape(playlistsNavSvg)
-    expect(playlistsShape).toEqual(playlistsNavShape)
-    await page.evaluate(() => {
-      document.querySelectorAll('[data-guide-harness]').forEach(node => node.remove())
-    })
   }
 
   expect(errors).toEqual([])
 })
 
-test('aligns signed-out History prompt vertically with Clips and Playlists while keeping Watch history accessible', async ({ page }) => {
+test('aligns signed-out History prompt vertically with Clips while keeping Watch history accessible', async ({ page }) => {
   test.setTimeout(180_000)
   await hideFknNotice(page)
   const errors: string[] = []
@@ -300,13 +266,7 @@ test('aligns signed-out History prompt vertically with Clips and Playlists while
     await expect(clipsPromptHeading).toHaveText('Enjoy your clips', { timeout: 30_000 })
     const clipsTop = (await clipsPromptHeading.boundingBox())!.y
 
-    await navigate('/feed/playlists')
-    const playlistsPromptHeading = page.locator('main .signed-out-prompt h2')
-    await expect(playlistsPromptHeading).toHaveText('Enjoy your playlists', { timeout: 30_000 })
-    const playlistsTop = (await playlistsPromptHeading.boundingBox())!.y
-
     expect(Math.abs(historyTop - clipsTop), `History vs Clips h2 vertical mismatch at ${viewport.width}px (${historyTop} vs ${clipsTop})`).toBeLessThanOrEqual(1)
-    expect(Math.abs(historyTop - playlistsTop), `History vs Playlists h2 vertical mismatch at ${viewport.width}px (${historyTop} vs ${playlistsTop})`).toBeLessThanOrEqual(1)
   }
 
   expect(errors).toEqual([])

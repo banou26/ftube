@@ -5,9 +5,9 @@ import { useSearch } from 'wouter'
 
 import { getPlayerSession } from '../player/session'
 import { registerWatchLater, watchLaterMembership } from '../player/watch-later'
+import { isOwnPlaylist, usePlaylistChanges } from '../playlists/store'
 import { useSession } from '../session'
 import { getSettings } from '../settings'
-import { signIn } from '../sign-in'
 import { WATCH_LATER_ID } from './playlist'
 import { Check, WatchLater } from './symbols'
 import { watchLaterStore, watchLaterViewer } from './watch-later-data'
@@ -46,7 +46,7 @@ const style = css`
 type Props = { videoId: string, compact?: boolean }
 type Store = NonNullable<ReturnType<typeof watchLaterStore>>
 
-const SignedInButton = ({ store, videoId, compact }: Props & { store: Store }) => {
+const LoadedButton = ({ store, videoId, compact }: Props & { store: Store }) => {
   const [state, setState] = useState(store.get)
   const params = new URLSearchParams(useSearch())
   const list = params.get('list')
@@ -63,6 +63,8 @@ const SignedInButton = ({ store, videoId, compact }: Props & { store: Store }) =
     void store.refresh(false)
     return unsubscribe
   }, [store, videoId])
+
+  usePlaylistChanges(isOwnPlaylist(WATCH_LATER_ID), () => void store.refresh())
 
   useEffect(() => {
     const recover = () => { if (store.get().failed) void store.refresh() }
@@ -100,14 +102,14 @@ const SignedInButton = ({ store, videoId, compact }: Props & { store: Store }) =
   )
 }
 
-/** Direct Watch action. A signed-out request starts sign-in without reading or writing a private playlist. */
+/** Direct Watch action. */
 export const WatchLaterButton = ({ videoId, compact }: Props) => {
   const client = useClient()
   const session = useSession()
   const viewer = watchLaterViewer(session)
   const store = session.ready ? watchLaterStore(client, viewer) : undefined
   return store && videoId
-    ? <SignedInButton key={viewer} videoId={videoId} compact={compact} store={store} />
+    ? <LoadedButton key={viewer} videoId={videoId} compact={compact} store={store} />
     : (
       <button
         type='button'
@@ -115,8 +117,7 @@ export const WatchLaterButton = ({ videoId, compact }: Props) => {
         css={style}
         aria-label='Save to Watch later'
         title='Save to Watch later'
-        disabled={!session.ready || !videoId}
-        onClick={signIn}
+        disabled
       >
         <WatchLater size={20} />
       </button>

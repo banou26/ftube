@@ -58,3 +58,14 @@ describe('source calls across an engine restart', () => {
     expect(replayed).toEqual([])
   })
 })
+
+it('lists the playlists of YouTube or its own by what the session answered last', async () => {
+  const account = { items: [{ id: 'PL1', title: 'Bread' }] }
+  for (const signedIn of [true, false]) {
+    const api = { session: async () => ({ signedIn, accounts: [] }), playlists: async () => account } as unknown as SourceApi
+    engine.live = api
+    setSource(api)
+    await sourceApi.session()
+    expect(await sourceApi.playlists()).toEqual(signedIn ? account : { items: [expect.objectContaining({ id: 'WL' })] })
+  }
+})

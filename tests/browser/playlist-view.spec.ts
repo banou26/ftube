@@ -30,11 +30,17 @@ test('the directory link and lazy saved-list disclosure work independently and o
   await expect(guide.getByRole('link', { name: 'Last saved list' })).toHaveCount(0)
 })
 
-test('keeps private lists out of signed-out reads and distinguishes an empty signed-in library', async ({ page }) => {
+test('signed out, Watch later and the shortcuts are FTube\'s own, and YouTube is asked for no private list', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 })
   const main = await openFixture(page, '/playlist?list=WL', { signedOut: true })
-  await expect(main.getByRole('heading', { name: 'Sign in to see Watch later' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Playlist shortcuts' })).toHaveCount(0)
+  await expect(main.getByRole('heading', { name: 'Nothing in this playlist' })).toBeVisible()
+  await page.getByRole('button', { name: 'Playlist shortcuts' }).click()
+  await expect(page.getByText('No saved playlists', { exact: true })).toBeVisible()
+  await page.evaluate(() => {
+    history.pushState(null, '', '/playlist?list=LL')
+    dispatchEvent(new PopStateEvent('popstate'))
+  })
+  await expect(main.getByRole('heading', { name: 'Sign in to see Liked videos' })).toBeVisible()
   expect((await calls(page)).reads).toEqual([])
   expect((await calls(page)).library).toEqual([])
 })

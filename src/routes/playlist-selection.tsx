@@ -16,7 +16,6 @@ import { showToast } from '../components/ui/toast'
 import { useParty } from '../party/use-party'
 import { appendQueueEntry, getQueue, removeFromQueueById } from '../player/queue'
 import { getPlayerSession, openPlayer } from '../player/session'
-import { signIn } from '../sign-in'
 import { showUndoableToast } from '../undo'
 import { copyPlaylistRows, PlaylistAccountError, removePlaylistRows } from './playlist-bulk'
 import { playlistEditor } from './playlist-edits'
@@ -217,7 +216,7 @@ export const usePlaylistSelection = ({ listId, title, viewer, scope, editable, v
         const { planned, added } = await copyPlaylistRows(editor, destination.id, selected)
         const failed = planned.filter(row => !added.includes(row))
         setChecked(new Set(failed.map(row => row.key)))
-        if (!planned.length) showToast('Already saved to Watch later')
+        if (!planned.length) showToast(`Already saved to ${destination.title}`)
         else if (failed.length) showToast(`Added ${added.length} of ${planned.length} to ${destination.title}`)
         else showToast(`Added ${formatCount(added.length, 'video')} to ${destination.title}`)
         return
@@ -285,14 +284,14 @@ export const usePlaylistSelection = ({ listId, title, viewer, scope, editable, v
               <ListPlus size={18} />Add to queue
             </button>
           )}
-          <button type='button' disabled={locked} onClick={viewer ? openDialogFromButton(() => setDialog('target')) : signIn}>
+          <button type='button' disabled={locked || !viewer} onClick={openDialogFromButton(() => setDialog('target'))}>
             <Playlists size={18} />Add to playlist
           </button>
           {listId !== WATCH_LATER_ID && (
             <button
               type='button'
-              disabled={locked}
-              onClick={() => viewer ? void edit({ id: WATCH_LATER_ID, title: 'Watch later' }) : signIn()}
+              disabled={locked || !viewer}
+              onClick={() => void edit({ id: WATCH_LATER_ID, title: 'Watch later' })}
             >
               <WatchLater size={18} />Watch later
             </button>

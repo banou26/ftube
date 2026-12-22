@@ -1,6 +1,7 @@
 import type { PlaylistRow } from './playlist-view'
 
 import { WATCH_LATER_ID } from '../player/watch-later'
+import { isOwnPlaylist } from '../playlists/store'
 
 export type PlaylistSnapshot = {
   rows: PlaylistRow[]
@@ -46,13 +47,13 @@ const confirmedAdds = (previous: readonly PlaylistRow[], current: readonly Playl
   })
 }
 
-/** Preserve the shown order for a copy. Watch later is a set of reminders, including across pages. */
+/** Preserve the shown order for a copy. Watch later and FTube's own playlists have a video once, including across pages. */
 export const copyPlaylistRows = async (editor: PlaylistEditor, id: string, selected: readonly PlaylistRow[]) => {
   const before = await editor.read(id)
   if (!before.editable) throw new Error('Playlist is read-only')
   const saved = new Set(before.rows.map(row => row.video.id))
   const planned = selected.filter(({ video }) => {
-    if (id !== WATCH_LATER_ID) return true
+    if (id !== WATCH_LATER_ID && !isOwnPlaylist(id)) return true
     if (saved.has(video.id)) return false
     saved.add(video.id)
     return true

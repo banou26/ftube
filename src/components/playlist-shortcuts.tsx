@@ -4,19 +4,22 @@ import { useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 import { Link, useLocation, useSearch } from 'wouter'
 
+import { usesAccount } from '../engine/signed-in'
 import { SavePlaylistsDocument } from '../generated/graphql'
+import { usePlaylistChanges } from '../playlists/store'
 import { LIKED_VIDEOS_ID, playlistHrefFor, WATCH_LATER_ID } from './playlist'
 import { useInfiniteFeed } from './use-infinite-feed'
 
 type Page = SavePlaylistsQuery['playlists']
 
-/** Mount only for an explicit signed-in request. The guide and destination picker omit the two pinned lists. */
+/** Mount only for an explicit request. The guide and destination picker omit the two pinned lists. */
 export const useNamedPlaylists = () => {
   const [pages, setPages] = useState<Page[]>([])
   const cursor = pages.at(-1)?.cursor ?? undefined
   const [{ data, operation, fetching, error }, retry] = useQuery({
     query: SavePlaylistsDocument, variables: { cursor }, requestPolicy: 'network-only',
   })
+  usePlaylistChanges(!usesAccount(), () => retry({ requestPolicy: 'network-only' }))
   const page = (operation?.variables.cursor ?? undefined) === cursor ? data?.playlists : undefined
   const { items } = useInfiniteFeed<Page['items'][number]>({ pages: page ? [...pages, page] : pages, key: item => item.id })
   const lists = items.filter(item => item.id && item.title.trim() && item.id !== WATCH_LATER_ID && item.id !== LIKED_VIDEOS_ID)

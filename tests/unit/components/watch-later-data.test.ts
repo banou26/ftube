@@ -31,16 +31,17 @@ const synthetic = (items: ReturnType<typeof row>[] = []) => {
       toPromise: async () => {
         if (document.definitions[0].name.value === 'Session') return { data: { session: state.viewer } }
         state.reads++
+        const { items } = state
         if (state.hold) await state.hold
         if (state.offline) return { error: new Error('offline') }
         const offset = Number(variables.cursor ?? 0)
-        const rows = state.items.slice(offset, offset + 100)
+        const rows = items.slice(offset, offset + 100)
         return {
           data: {
             playlist: {
-              playlist: { id: 'WL', isEditable: true, canReorder: true, videoCountText: `${state.items.length} videos` },
+              playlist: { id: 'WL', isEditable: true, canReorder: true, videoCountText: `${items.length} videos` },
               items: rows.map((entry, i) => ({ ...entry, index: 1 + offset + i })),
-              cursor: offset + rows.length < state.items.length ? String(offset + rows.length) : undefined,
+              cursor: offset + rows.length < items.length ? String(offset + rows.length) : undefined,
             },
           },
         }
@@ -106,6 +107,19 @@ describe('Watch later account state', () => {
     state.items.push(row('video', 'another'))
     await hooks.undo!()
     expect(state.items).toEqual([row('video', 'another')])
+  })
+
+  it('reads once more after a change that came while it was reading', async () => {
+    const { store, state } = synthetic([row('video')])
+    let release!: () => void
+    state.hold = new Promise<void>(resolve => { release = resolve })
+    const reading = store.refresh()
+    state.items = []
+    await store.refresh()
+    release()
+    await reading
+    await vi.waitFor(() => expect(store.get()).toMatchObject({ list: { entries: [] } }))
+    expect(state.reads).toBe(2)
   })
 
   it('removes only the requested slot, then restores its position where supported', async () => {

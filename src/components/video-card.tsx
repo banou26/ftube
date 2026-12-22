@@ -1,25 +1,26 @@
 import type { FeedLayoutMode, ThumbnailPosition } from '../feeds/settings'
-import type { Channel, SavePlaylistsQuery, Video } from '../generated/graphql'
+import type { Channel, Video } from '../generated/graphql'
 import type { ClipRange } from '../player/clips'
 import type { CollaborationData } from './byline'
 
 import { css } from '@emotion/react'
-import { ArrowLeftRight, Ban, ChevronLeft, CircleMinus, ListPlus } from 'lucide-react'
-import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { useMutation, useQuery, useClient } from 'urql'
+import { ArrowLeftRight, Ban, CircleMinus, ListPlus } from 'lucide-react'
+import { createPortal } from 'preact/compat'
+import { useCallback, useId, useRef, useState } from 'preact/hooks'
+import { useMutation, useClient } from 'urql'
 import { Link } from 'wouter'
 
-// reuses save-menu.tsx's documents rather than a second gql() copy: two operations cannot share a name
 import { Check, Downloads, More, Playlists, Share as Share2, WatchLater } from './symbols'
 import { highlight as emphasize } from './highlight'
 import { gql } from '../generated'
-import { AddToPlaylistDocument, SavePlaylistsDocument } from '../generated/graphql'
+import { AddToPlaylistDocument } from '../generated/graphql'
 import { FTUBE_SHARE_ORIGIN } from '../origins'
 import { openDownloadDialog } from '../downloads/store'
 import { normalizeDescriptionText, useVideoDescription } from '../feeds/descriptions'
 import { watchedPercent } from '../history/watched'
 import { cardState } from '../player/card-params'
 import { setClipParams } from '../player/clips'
+import { getFullscreenElement } from '../player/fullscreen'
 import { HoverPreview } from '../player/hover-preview'
 import { shortsHrefFor, shortsLink } from '../player/links'
 import { useDeArrow, type UseDeArrowResult } from '../player/dearrow'
@@ -29,19 +30,18 @@ import { showUndoableToast } from '../undo'
 import { AvatarStack, BylineNames, CollaboratorsButton } from './byline'
 import { useCardHover } from './card-hover-tint'
 import { CreatorLink } from './creator-link'
-import { lineFor, MenuDataFailure } from './data-failure'
+import { lineFor } from './data-failure'
 import { dismissChannel, dismissVideo, undismissChannel, undismissVideo } from './dismissed-videos'
 import { formatDuration, rowByline } from './format'
 import { WATCH_LATER_ID } from './playlist'
 import { PreviewTriggerButton, usePreviewActivation } from './preview-trigger'
+import { addToQueue, suggestVideo } from './queue-actions'
 import { CornerBadge, MembersOnly, MusicNote, RowMeta, ShortsMark } from './row-marks'
+import { SaveDialog } from './save-menu'
 import { Thumbnail } from './thumbnail'
 import { Menu, MenuItem, MenuSeparator } from './ui/menu'
 import { showToast } from './ui/toast'
-import { addToQueue, suggestVideo } from './queue-actions'
-import { useInfiniteFeed } from './use-infinite-feed'
 import { VerifiedBadge } from './verified-badge'
-import { signIn } from '../sign-in'
 
 export type VideoCardData =
   Pick<Video, 'id' | 'title'>
@@ -107,8 +107,6 @@ export const resumePercent = (progressPercent?: number | null) =>
     ? Math.min(progressPercent, 100)
     : undefined
 
-type PlaylistsPage = SavePlaylistsQuery['playlists']
-
 const menuPanelStyle = css`
   min-width: 24rem;
 `
@@ -119,22 +117,20 @@ const SUBMIT_FEEDBACK = gql(`
   }
 `)
 
-type CardMenuView = 'root' | 'playlists'
-
 /**
  * The card overflow menu's contents.
  *
  * Split from the trigger because Menu mounts its children only while the panel
- * is open, and a feed renders dozens of cards: the session probe, the library
- * query and the mutation all live here so a closed menu costs nothing but the
- * button. The one thing that has to outlive the panel is which playlists this
- * video has already been put into, so that state sits with the trigger.
+ * is open, and a feed renders dozens of cards: the session probe and the
+ * mutation live here so a closed menu costs nothing but the button. What has to
+ * outlive the panel sits with the trigger: whether the video went to Watch
+ * later, and the dialog that saves it to a playlist.
  */
 const CardMenuPanel = (
   {
     videoId, title, thumbnail, durationSeconds, channel,
     notInterestedToken, dontRecommendToken, recommendable,
-    short, live, saved, onSaved,
+    short, live, savedWatchLater, onSavedWatchLater, onSave,
   }: {
     videoId: string
     title: string
@@ -146,58 +142,28 @@ const CardMenuPanel = (
     recommendable: boolean
     short: boolean
     live: boolean
-    saved: string[]
-    onSaved: (playlistId: string) => void
+    savedWatchLater: boolean
+    onSavedWatchLater: () => void
+    onSave: () => void
   },
 ) => {
   const { ready, signedIn } = useSession()
   const room = useParty()
   const guest = room.status === 'active' && !room.isLeader
-  const [view, setView] = useState<CardMenuView>('root')
-  const [wanted, setWanted] = useState(false)
-  const [loaded, setLoaded] = useState<PlaylistsPage[]>([])
-  const [pending, setPending] = useState<string | undefined>(undefined)
-  const panelRef = useRef<HTMLDivElement>(null)
-  // Menu moves focus onto a row only when the panel OPENS, so this covers the swap
-  const shown = useRef(view)
-
-  useLayoutEffect(() => {
-    if (shown.current === view) return
-    shown.current = view
-    panelRef.current?.querySelector<HTMLElement>('[role="menuitem"], [role="menuitemcheckbox"]')?.focus()
-  }, [view])
-
-  const [{ data, error, fetching }, reexecute] = useQuery({
-    query: SavePlaylistsDocument,
-    variables: { cursor: loaded[loaded.length - 1]?.cursor },
-    pause: !wanted || !ready || !signedIn,
-  })
   const client = useClient()
+  const [pending, setPending] = useState(false)
   const [, addToPlaylist] = useMutation(AddToPlaylistDocument)
 
-  const page = data?.playlists
-  const { items, cursor } = useInfiniteFeed({
-    pages: page ? [...loaded, page] : loaded,
-    key: playlist => playlist.id,
-  })
-  const rows = items.filter(playlist => playlist.id !== WATCH_LATER_ID)
-
-  const onMore = () => {
-    if (!page?.cursor || fetching) return
-    setLoaded(loaded[loaded.length - 1] === page ? loaded : [...loaded, page])
-  }
-
-  const save = (playlistId: string, label: string) => {
-    if (pending !== undefined || saved.includes(playlistId)) return
-    setPending(playlistId)
-    void addToPlaylist({ playlistId, videoIds: [videoId] }).then((result) => {
-      setPending(undefined)
+  const saveWatchLater = () => {
+    setPending(true)
+    void addToPlaylist({ playlistId: WATCH_LATER_ID, videoIds: [videoId] }).then((result) => {
+      setPending(false)
       if (result.error) {
         showToast(lineFor(result.error))
         return
       }
-      onSaved(playlistId)
-      showToast(`Saved to ${label}`)
+      onSavedWatchLater()
+      showToast('Saved to Watch later')
     })
   }
 
@@ -259,110 +225,53 @@ const CardMenuPanel = (
     }
   }
 
-  const savedWatchLater = saved.includes(WATCH_LATER_ID)
   const showDontRecommend = recommendable && !short && Boolean(channel?.id || dontRecommendToken)
 
   return (
-    <div css={menuPanelStyle} role='presentation' ref={panelRef}>
-      {view === 'root'
+    <div css={menuPanelStyle} role='presentation'>
+      {!short
+        ? (
+          <MenuItem
+            icon={Playlists}
+            label={guest ? 'Suggest to host' : 'Add to queue'}
+            onSelect={() => (guest ? suggestVideo : addToQueue)({ id: videoId, title, thumbnail, durationSeconds, channel })}
+          />
+        )
+        : undefined}
+      <MenuItem
+        icon={savedWatchLater ? Check : WatchLater}
+        label={savedWatchLater ? 'Saved to Watch later' : 'Save to Watch later'}
+        disabled={!ready || pending || savedWatchLater}
+        onSelect={saveWatchLater}
+      />
+      <MenuItem icon={ListPlus} label='Save to playlist' disabled={!ready} onSelect={onSave} />
+      <MenuSeparator />
+      {!live
+        ? (
+          <MenuItem
+            icon={Downloads}
+            label='Download'
+            onSelect={() => openDownloadDialog({
+              videoId,
+              title,
+              thumbnail,
+              channelName: channel?.name,
+            })}
+          />
+        )
+        : undefined}
+      <MenuItem icon={Share2} label='Share' onSelect={onShare} />
+      {recommendable && !short
         ? (
           <>
-            {!short
-              ? (
-                <MenuItem
-                  icon={Playlists}
-                  label={guest ? 'Suggest to host' : 'Add to queue'}
-                  onSelect={() => (guest ? suggestVideo : addToQueue)({ id: videoId, title, thumbnail, durationSeconds, channel })}
-                />
-              )
-              : undefined}
-            <MenuItem
-              icon={savedWatchLater ? Check : WatchLater}
-              label={savedWatchLater ? 'Saved to Watch later' : 'Save to Watch later'}
-              disabled={!ready || pending !== undefined || savedWatchLater}
-              onSelect={() => {
-                if (!signedIn) {
-                  signIn()
-                  return
-                }
-                save(WATCH_LATER_ID, 'Watch later')
-              }}
-            />
-            <MenuItem
-              icon={ListPlus}
-              label='Save to playlist'
-              disabled={!ready}
-              closeOnSelect={false}
-              onSelect={() => {
-                if (!signedIn) {
-                  signIn()
-                  return
-                }
-                setWanted(true)
-                setView('playlists')
-              }}
-            />
             <MenuSeparator />
-            {!live
-              ? (
-                <MenuItem
-                  icon={Downloads}
-                  label='Download'
-                  onSelect={() => openDownloadDialog({
-                    videoId,
-                    title,
-                    thumbnail,
-                    channelName: channel?.name,
-                  })}
-                />
-              )
-              : undefined}
-            <MenuItem icon={Share2} label='Share' onSelect={onShare} />
-            {recommendable && !short
-              ? (
-                <>
-                  <MenuSeparator />
-                  <MenuItem icon={Ban} label='Not interested' onSelect={onNotInterested} />
-                  {showDontRecommend
-                    ? <MenuItem icon={CircleMinus} label="Don't recommend channel" onSelect={onDontRecommend} />
-                    : undefined}
-                </>
-              )
+            <MenuItem icon={Ban} label='Not interested' onSelect={onNotInterested} />
+            {showDontRecommend
+              ? <MenuItem icon={CircleMinus} label="Don't recommend channel" onSelect={onDontRecommend} />
               : undefined}
           </>
         )
-        : (
-          <>
-            <MenuItem icon={ChevronLeft} label='Back' closeOnSelect={false} onSelect={() => setView('root')} />
-            <MenuSeparator />
-            {/* No visibility icon: SavePlaylists cannot select a privacy without writing nulls over the cached entity */}
-            {rows.map(playlist => (
-              <MenuItem
-                key={playlist.id}
-                label={playlist.title}
-                detail={playlist.videoCountText ?? undefined}
-                checked={saved.includes(playlist.id)}
-                disabled={pending !== undefined || saved.includes(playlist.id)}
-                onSelect={() => save(playlist.id, playlist.title)}
-              />
-            ))}
-            {fetching && rows.length === 0 ? <MenuItem label='Loading…' disabled /> : undefined}
-            {!fetching && !error && rows.length === 0
-              ? <MenuItem label='No playlists yet' disabled />
-              : undefined}
-            {error && !fetching ? <MenuDataFailure error={error} reexecute={reexecute} /> : undefined}
-            {cursor && !error
-              ? (
-                <MenuItem
-                  label={fetching ? 'Loading more…' : 'Show more'}
-                  disabled={fetching}
-                  closeOnSelect={false}
-                  onSelect={onMore}
-                />
-              )
-              : undefined}
-          </>
-        )}
+        : undefined}
     </div>
   )
 }
@@ -426,7 +335,9 @@ export const VideoCardMenu = (
     inlineActions?: boolean
   },
 ) => {
-  const [saved, setSaved] = useState<string[]>([])
+  const [savedWatchLater, setSavedWatchLater] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const closeSaving = useCallback(() => setSaving(false), [])
 
   const menu = (
     <Menu
@@ -451,12 +362,15 @@ export const VideoCardMenu = (
         recommendable={recommendable}
         short={short}
         live={live}
-        saved={saved}
-        onSaved={(playlistId: string) => setSaved(ids => ids.includes(playlistId) ? ids : [...ids, playlistId])}
+        savedWatchLater={savedWatchLater}
+        onSavedWatchLater={() => setSavedWatchLater(true)}
+        onSave={() => setSaving(true)}
       />
     </Menu>
   )
-  if (!deArrow) return menu
+  // out of the card, whose hover and scrolling row would hold it
+  const dialog = saving && createPortal(<SaveDialog videoId={videoId} onClose={closeSaving} />, getFullscreenElement() ?? document.body)
+  if (!deArrow) return <>{menu}{dialog}</>
   const label = deArrow.showingOriginal ? 'Show DeArrow' : 'Show original'
   const toggle = deArrow.hasDeArrow && (
     <button
@@ -480,6 +394,7 @@ export const VideoCardMenu = (
       {inlineActions && toggle}
       {menu}
       {!inlineActions && toggle}
+      {dialog}
     </div>
   )
 }

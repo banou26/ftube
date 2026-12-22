@@ -76,7 +76,11 @@ const HISTORY_ENTRY: GuideEntry = { label: 'History', href: '/feed/history', Ico
 
 const DOWNLOADS_ENTRY: GuideEntry = { label: 'Downloads', href: '/downloads', Icon: Downloads, match: '/downloads' }
 
-const SIGNED_OUT_ENTRIES: GuideEntry[] = [YOU_ENTRY, HISTORY_ENTRY, DOWNLOADS_ENTRY, SUBSCRIPTIONS_ENTRY]
+const WATCH_LATER_ENTRY: GuideEntry = { label: 'Watch later', href: playlistHrefFor(WATCH_LATER_ID), Icon: WatchLater, match: playlistHrefFor(WATCH_LATER_ID) }
+
+const PLAYLISTS_ENTRY: GuideEntry = { label: 'Playlists', href: '/feed/playlists', Icon: Playlists, match: '/feed/playlists' }
+
+const SIGNED_OUT_ENTRIES: GuideEntry[] = [YOU_ENTRY, HISTORY_ENTRY, WATCH_LATER_ENTRY, PLAYLISTS_ENTRY, DOWNLOADS_ENTRY, SUBSCRIPTIONS_ENTRY]
 const MINI_ENTRIES: GuideEntry[] = [...MAIN_ENTRIES, YOU_ENTRY, SUBSCRIPTIONS_ENTRY]
 
 // prefix rather than equality, so a nested route keeps its entry lit; Home's prefix is every path, so it only ever matches exactly
@@ -341,13 +345,13 @@ const GroupsSection = () => {
 
 type YouGuideEntry = GuideEntry & { collapsible: boolean }
 
-const PlaylistSection = ({ entry, viewer }: { entry: GuideEntry, viewer?: string }) => {
+const PlaylistSection = ({ viewer }: { viewer?: string }) => {
   const [expanded, setExpanded] = useState(false)
   const shortcutsId = useId()
   return (
     <>
       <div className='group-row playlists-heading'>
-        <GuideLink entry={entry} showKeycaps />
+        <GuideLink entry={PLAYLISTS_ENTRY} showKeycaps />
         <button
           type='button'
           className='folder-toggle'
@@ -377,9 +381,9 @@ const YouSection = ({ handle, viewer }: { handle?: string, viewer?: string }) =>
   const channelBase = handle ? `/channel/${atHandle(handle)}` : '/account'
   const entries: YouGuideEntry[] = [
     { ...HISTORY_ENTRY, collapsible: false },
-    { label: 'Watch later', href: playlistHrefFor(WATCH_LATER_ID), Icon: WatchLater, match: playlistHrefFor(WATCH_LATER_ID), collapsible: false },
+    { ...WATCH_LATER_ENTRY, collapsible: false },
     { label: 'Liked videos', href: playlistHrefFor(LIKED_VIDEOS_ID), Icon: Like, match: playlistHrefFor(LIKED_VIDEOS_ID), collapsible: false },
-    { label: 'Playlists', href: '/feed/playlists', Icon: Playlists, match: '/feed/playlists', collapsible: false },
+    { ...PLAYLISTS_ENTRY, collapsible: false },
     { label: 'Groups', href: '/feed/groups', Icon: Groups, match: '/feed/groups', collapsible: false },
     { ...DOWNLOADS_ENTRY, collapsible: false },
     { label: 'Your channel', href: channelBase, Icon: Channel, match: channelBase, exact: true, collapsible: true },
@@ -406,8 +410,8 @@ const YouSection = ({ handle, viewer }: { handle?: string, viewer?: string }) =>
         {youChord ? <Keycaps keys={youChord.keys} dataHint={youChord.shortcut} class='guide-kbd' /> : undefined}
       </Link>
       {youChord ? <span id={youDescId} className='sr-only'>Shortcut: {spokenShortcut(youChord.keys)}</span> : undefined}
-      {visible.map(entry => entry.Icon === Playlists
-        ? <PlaylistSection key={viewer ?? 'pending'} entry={entry} viewer={viewer} />
+      {visible.map(entry => entry.href === PLAYLISTS_ENTRY.href
+        ? <PlaylistSection key={viewer ?? 'pending'} viewer={viewer} />
         : <GuideLink key={entry.label} entry={entry} showKeycaps />)}
       <button
         type='button'
@@ -755,15 +759,20 @@ const GuideSections = ({ onActivateEasterEgg, onClose }: { onActivateEasterEgg?:
   const mainEntries = hideShorts ? MAIN_ENTRIES.filter(entry => entry.href !== '/shorts') : MAIN_ENTRIES
   // until the session answers, keep the signed-in layout, so a signed-in guide never rearranges itself on load
   const signedOut = ready && !signedIn
+  const viewer = playlistViewer(session)
   const following = Boolean(follows?.length)
   const signedOutEntries = following ? SIGNED_OUT_ENTRIES.filter(entry => entry !== SUBSCRIPTIONS_ENTRY) : SIGNED_OUT_ENTRIES
   return (
     <div css={sectionsStyle}>
       <div className='section'>
         {mainEntries.map(entry => <GuideLink key={entry.label} entry={entry} showKeycaps onClose={onClose} />)}
-        {signedOut ? signedOutEntries.map(entry => <GuideLink key={entry.label} entry={entry} showKeycaps onClose={onClose} />) : undefined}
+        {signedOut
+          ? signedOutEntries.map(entry => entry === PLAYLISTS_ENTRY
+            ? <PlaylistSection key={entry.label} viewer={viewer} />
+            : <GuideLink key={entry.label} entry={entry} showKeycaps onClose={onClose} />)
+          : undefined}
       </div>
-      {signedOut ? undefined : <YouSection handle={handle} viewer={ready ? playlistViewer(session) : undefined} />}
+      {signedOut ? undefined : <YouSection handle={handle} viewer={viewer} />}
       <GroupsSection />
       {(!signedOut || following) && <SubscriptionRail follows={follows} />}
       {signedOut
