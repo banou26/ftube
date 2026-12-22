@@ -4,9 +4,10 @@ import type { InboxFilterPreferences, InboxType } from './notifications/filters'
 import { E2E_RETIRED_FORMAT_MESSAGE, E2E_STALE_EPOCH_MESSAGE } from '@fkn/lib/messages'
 
 import { coerceOverScreenSettings } from './components/over-screen-messages'
+import { homeEdit } from './feeds/home-tags'
 import { readFeedViewSettings } from './feeds/settings'
 import { FKN_BOUND_MS, within, type GroupSyncOutcome } from './groups/sync'
-import { merge, record, same } from './merge'
+import { merge, mergeList, record, same } from './merge'
 import { INBOX_TYPES } from './notifications/filters'
 import { coercePartyChatSettings } from './party/over-screen'
 import { playerProfileDraft } from './player/control-profiles'
@@ -242,8 +243,23 @@ const byProfile = (settings: Preferences['settings']) => {
   }
 }
 
+/** What is blocked, followed and filtered by are lists of separate choices: one made here joins those of other devices. */
+const mergeFeed = (values: Preferences['feed'], remote: Preferences['feed'], base: Preferences['feed'], current: Preferences['feed']) => {
+  const there = readFeedViewSettings(remote)
+  const next = { ...values }
+  for (const key of ['blockedKeywords', 'blockedChannels', 'activeCustomFilterIds'] as const) {
+    if (!same(base[key], current[key])) next[key] = mergeList(there[key], base[key], current[key], entry => entry.toLowerCase())
+  }
+  if (!same(base.customFilters, current.customFilters)) {
+    next.customFilters = mergeList(there.customFilters, base.customFilters, current.customFilters, filter => filter.id)
+  }
+  if (!same(base.home, current.home)) next.home = { ...next.home, ...homeEdit(there.home, base.home, current.home) }
+  return next
+}
+
 const mergePreferences = (remote: Preferences, base: Preferences, current: Preferences): Preferences => {
   const values = merge(remote, base, current) as Preferences
+  if (!same(base.feed, current.feed)) values.feed = mergeFeed(values.feed, remote.feed, base.feed, current.feed)
   values.dismissed = {
     videos: mergeStringSet(remote.dismissed?.videos, base.dismissed?.videos, current.dismissed?.videos, DISMISSED_LIMIT),
     channels: mergeStringSet(remote.dismissed?.channels, base.dismissed?.channels, current.dismissed?.channels, DISMISSED_LIMIT),

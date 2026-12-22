@@ -186,6 +186,47 @@ describe('FKN settings', () => {
     }
   })
 
+  it('joins what two devices block, follow and filter by, and what one blocks before its account is unlocked', async () => {
+    const server = cloud()
+    const [phone, computer] = [client(server), client(server)]
+    const filter = (id: string, keyword: string) => ({ id, name: id, keyword, durationPreset: 'any' as const, uploadDate: 'any' as const })
+    const tag = (value: string) => ({ kind: 'keyword' as const, value })
+    Object.assign(phone.local.values.feed, {
+      blockedKeywords: ['old', 'Gone'], blockedChannels: ['UCold'], customFilters: [filter('one', 'first')],
+      home: { tags: [tag('chess')], excluded: [], hiddenTopics: ['news'] },
+    })
+    for (const device of [phone, computer]) await device.check()
+    const change = (device: typeof phone, values: object) => {
+      device.local.values = structuredClone(device.local.values)
+      Object.assign(device.local.values.feed, values)
+    }
+    change(phone, {
+      blockedKeywords: ['old', 'phone'], blockedChannels: ['UCold', 'UCphone'], customFilters: [filter('one', 'changed'), filter('two', 'second')],
+      home: { tags: [tag('chess'), tag('jazz')], excluded: [], hiddenTopics: ['news'] },
+    })
+    change(computer, {
+      blockedKeywords: ['old', 'Gone', 'computer'], blockedChannels: [], customFilters: [filter('one', 'first'), filter('three', 'third')],
+      home: { tags: [tag('chess')], excluded: [tag('football')], hiddenTopics: ['news', 'gaming'] },
+    })
+    for (const device of [phone, computer, phone]) await device.check()
+    for (const { local } of [phone, computer]) {
+      expect(local.values.feed).toMatchObject({
+        blockedKeywords: ['old', 'phone', 'computer'], blockedChannels: ['UCphone'],
+        customFilters: [filter('one', 'changed'), filter('two', 'second'), filter('three', 'third')],
+        home: { tags: [tag('chess'), tag('jazz')], excluded: [tag('football')], hiddenTopics: ['news', 'gaming'] },
+      })
+    }
+
+    server.state.unlocked = false
+    const tablet = client(server)
+    await tablet.check()
+    change(tablet, { blockedKeywords: ['tablet'] })
+    tablet.edited()
+    server.state.unlocked = true
+    await tablet.check()
+    expect(JSON.parse(server.state.text).values.feed.blockedKeywords).toEqual(['old', 'phone', 'computer', 'tablet'])
+  })
+
   it('boots from the account, keeps local changes through reload and merges independent edits and resets', async () => {
     const server = cloud()
     const one = client(server)
