@@ -98,14 +98,14 @@ test('the import dialog keeps the keyboard in it, also while the page behind it 
   expect(await background(choose)).not.toBe(grey)
 })
 
-/** The Subscriptions page of 80 channels, their uploads 79 to 0 days old, so that each answer changes the page, and 2:05 long. */
+/** The Subscriptions page of 200 channels, their uploads 199 to 0 days old, so that each answer changes the page, and 2:05 long. */
 const openLongList = async (page: Page, filters: Partial<FeedViewSettings> = {}) => {
   const harness = await mountSignedOut(page, '/privacy')
   await page.evaluate(async ([path, patch]) => {
     const { updateFeedViewSettings } = await import(path) as typeof import('../../src/feeds/settings')
     updateFeedViewSettings(patch)
   }, ['/src/feeds/settings.ts', filters] as const)
-  await followAges(page, upTo(80).reverse())
+  await followAges(page, upTo(200).reverse())
   await go(page, '/feed/subscriptions')
   return { harness, cards: harness.locator('main article') }
 }
@@ -113,17 +113,19 @@ const openLongList = async (page: Page, filters: Partial<FeedViewSettings> = {})
 for (const [name, filters] of [['no filter', {}], ['a filter on the duration', { durationFilter: { preset: 'under4' } }]] as const) {
   test(`a long list with ${name} asks for the durations of the channels on the page alone`, async ({ page }) => {
     test.setTimeout(120_000)
+    // so tall that the end of the list is in view behind its placeholders
+    await page.setViewportSize({ width: 1440, height: 4_000 })
     const { harness, cards } = await openLongList(page, filters)
-    await expect(cards).toHaveCount(60)
-    await expect(cards.last().locator('.thumb .badge')).toHaveText('2:05')
-    // nor do more come by themselves
-    await page.waitForTimeout(500)
-    await expect(cards).toHaveCount(60)
-    expect(await harness.getAttribute('data-duration-lookups')).toBe('60')
-    await cards.last().scrollIntoViewIfNeeded()
-    await expect(cards).toHaveCount(80)
-    await expect(cards.last().locator('.thumb .badge')).toHaveText('2:05')
-    expect(await harness.getAttribute('data-duration-lookups')).toBe('80')
+    for (const shown of [60, 120]) {
+      await expect(cards).toHaveCount(shown)
+      await expect(cards.last().locator('.thumb .badge')).toHaveText('2:05')
+      // nor do more come by themselves
+      await page.waitForTimeout(500)
+      await expect(cards).toHaveCount(shown)
+      expect(await harness.getAttribute('data-duration-lookups')).toBe(String(shown))
+      await cards.last().scrollIntoViewIfNeeded()
+    }
+    await expect(cards).toHaveCount(180)
   })
 }
 
