@@ -2,7 +2,7 @@ import type { AttachFrameOptions, Frame, WindowFrame } from '@fkn/lib'
 import type { AuthAdapter, AuthOutcome, AuthStepContext, ClientSource, FknClient } from '@banou/fkn-3p-auth'
 import type { AuthSource } from './engine/signed-in'
 
-import { createSessionSync, openAuthWindow, signOutFromCloud } from '@banou/fkn-3p-auth'
+import { clearThirdPartyCookies, createSessionSync, openAuthWindow } from '@banou/fkn-3p-auth'
 import { youtubeAuthAdapter } from '@banou/fkn-3p-auth/google'
 
 import { dismissToast, showToast } from './components/ui/toast'
@@ -893,7 +893,7 @@ export const signOut = async () => {
   stopAgentHost()
   sessionSync.post(SIGNING_OUT)
   try {
-    await signOutFromCloud({
+    await clearThirdPartyCookies({
       client: lib,
       domains: SIGN_OUT_DOMAINS,
       mountHiddenFrame: () => {
