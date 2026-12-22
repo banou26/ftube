@@ -1,10 +1,11 @@
 import type { WatchHarnessOptions } from './fixtures/watch-harness'
 
-import { expect, test } from './test'
+import { expect, hideFknNotice, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/watch-harness.tsx'
 
 const mount = async (page: import('@playwright/test').Page, options: WatchHarnessOptions = {}) => {
+  await hideFknNotice(page)
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await page.route('**/__yt_engine__/**', route => route.abort())

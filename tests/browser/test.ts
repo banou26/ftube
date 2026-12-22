@@ -16,7 +16,9 @@ export const dismissFknNotice = (page: Page) =>
 /** Stop Playwright looking inside a broker frame whose navigation the test is deliberately holding. */
 export const pauseFknNoticeDismissal = (page: Page) => page.removeLocatorHandler(fknDismiss(page))
 
-// for a spec that holds the pointer on one card: the notice is hidden rather than dismissed, so nothing covers the card
+// for a spec that holds the pointer on one card: the notice is hidden rather than dismissed, so nothing covers the card.
+// Also for one that clicks near the top right after loading: FKN's bar covers 40 px there for a second as it arrives,
+// and Chrome still hands the click that comes as it folds to FKN's frame (21 of 100 on the logo, measured 2026-12-22)
 export const hideFknNotice = async (page: Page) => {
   await pauseFknNoticeDismissal(page)
   await page.addInitScript(() => {

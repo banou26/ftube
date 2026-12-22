@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 
 import { installMockPlayback } from './mock-playback'
-import { expect, test } from './test'
+import { expect, hideFknNotice, test } from './test'
 
 const HARNESS_URL = '/tests/browser/fixtures/share-clips-harness.tsx'
 const LANDSCAPE_VIDEO_URL = '/tests/browser/fixtures/crop-landscape.mp4'
@@ -260,6 +260,7 @@ test('clamps out-of-range clip bounds cleanly, ignores invalid ranges, and avoid
 
 test('already playing video enters Clip mode when opening a clip link and clears cleanly back to full video', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
+  await hideFknNotice(page)
   await installMockPlayback(page)
   await page.goto('/watch?v=dockvid0001')
   const video = await startMockWatchPlayback(page)
