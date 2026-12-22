@@ -33,6 +33,8 @@ const decode = (raw: unknown): Told | undefined => {
  * when that changes. Somebody who looked around on their own is left alone until it changes again.
  */
 export const followFeature = defineFeature('follow', ({ party, send, onMessage, onLeaderChange, onMemberJoin, onActive, onEnd }) => {
+  // where this tab is, and the last place to go it was at during this party
+  let here: string | undefined
   let ownPage: string | undefined
   let ownPlayer: { videoId: string, state: PlaybackState } | undefined
   // where the leader is, and its player there with `at` on this clock
@@ -82,6 +84,8 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
   // a tab from before the shared library does not ask, and waits for the repeat (APP-2030, both go with legacy-wire.ts)
   onMemberJoin(answer)
   onActive(() => {
+    // one that starts on /party begins nowhere, not where this tab was before it
+    ownPage = here
     clearInterval(repeating)
     repeating = setInterval(tell, REPEAT_EVERY_MS)
   })
@@ -132,6 +136,7 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
   return {
     /** Where this tab is, told while it leads. A page that is no place to go, such as /party itself, is left out. */
     setPage: (path: string | undefined) => {
+      here = path
       if (!path || path === ownPage) return
       ownPage = path
       if (!party.isLeader()) return
