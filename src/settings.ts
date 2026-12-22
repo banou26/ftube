@@ -458,6 +458,17 @@ export const subscribeSettings = (listener: SettingsListener) => {
   }
 }
 
+/** Every setting, kept synchronized with updates. */
+export const useSettings = (): Settings => {
+  const [settings, setSettings] = useState(getSettings)
+  useEffect(() => {
+    // a video that closed since this was drawn has let go of its own
+    setSettings(getSettings())
+    return subscribeSettings(setSettings)
+  }, [])
+  return settings
+}
+
 /** Current value of one setting key, kept synchronized with updates. */
 export const useSetting = <Key extends keyof Settings>(key: Key): Settings[Key] => {
   const [value, setValue] = useState<Settings[Key]>(() => current[key])

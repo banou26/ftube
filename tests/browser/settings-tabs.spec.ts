@@ -83,6 +83,28 @@ test('a video playing in one tab keeps its sound while that tab follows the othe
   await expect.poll(muted).toBe(!before)
 })
 
+test('Settings opened straight from a video shows what another tab changed while it played', async ({ context }) => {
+  const watching = await context.newPage()
+  await prepare(watching)
+  await installMockPlayback(watching)
+  // its code is loaded, so the page is there at once, before the closing player lets go of its settings
+  await watching.goto('/settings?section=playback')
+  await settingOf(watching, 'logo-closes-miniplayer').click()
+  const before = await settingOf(watching, 'stable-volume').isChecked()
+  await go(watching, '/watch?v=dockvid0001')
+  const video = watching.locator('[data-player-root] video')
+  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime), { timeout: 30_000 }).toBeGreaterThan(0)
+
+  const other = await context.newPage()
+  await prepare(other)
+  await other.goto('/settings?section=playback')
+  await settingOf(other, 'stable-volume').click()
+  await expect.poll(async () => (await saved(other)).stableVolume).toBe(!before)
+
+  await go(watching, '/settings?section=playback')
+  await expect(settingOf(watching, 'stable-volume')).toBeChecked({ checked: !before })
+})
+
 test('the Discord switch pressed before Social answered opens nothing, and Request access asks once it said no', async ({ page }) => {
   const asks = async () => (await readSocialCalls(page)).filter(call => call.method === 'ask')
   await prepare(page, NOTHING)

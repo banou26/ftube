@@ -28,7 +28,7 @@ import { bestStoryboard, storyboardFrame } from '../frame/storyboard'
 
 import { CONTROL_ICONS, MENU_ICONS, MENU_LABELS, QUALITY_ICONS } from '../components/player-control-icons'
 import { MenuItem, Popup, useDismiss } from '../components/ui/popup'
-import { DEFAULT_SETTINGS, getSettings, subscribeSettings, updateSettings } from '../settings'
+import { DEFAULT_SETTINGS, getSettings, updateSettings, useSettings } from '../settings'
 import { liveActivityBroadcastLabel } from '../social/live-activity'
 import { getEffectivePlaybackRate, updateTabPlayback } from './tab-playback'
 import { CAPTION_FONT_STACKS, CAPTION_OPTIONS } from './caption-style'
@@ -1679,8 +1679,7 @@ export const PlayerControls = (
   const editorTrigger = useRef<HTMLButtonElement | null>(null)
   const [repeatInput, setRepeatInput] = useState('0:00')
   const [repeatError, setRepeatError] = useState<string | undefined>(undefined)
-  const [settings, setSettings] = useState(getSettings)
-  useEffect(() => subscribeSettings(setSettings), [])
+  const settings = useSettings()
   const controlsRef = useRef<HTMLDivElement>(null)
   const scrubberRef = useRef<HTMLDivElement>(null)
   const railRef = useRef<HTMLDivElement>(null)

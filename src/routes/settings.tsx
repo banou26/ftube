@@ -11,7 +11,7 @@ import { PlayerCustomization } from '../components/player-customization'
 import { Back, Close, Search } from '../components/symbols'
 import { ErrorBoundary } from '../components/ui/error-boundary'
 import { useSession } from '../session'
-import { getSettings, subscribeSettings, updateSettings } from '../settings'
+import { updateSettings, useSettings } from '../settings'
 import { AccountSettings, NotificationSettings, PrivacySettings } from './settings/account'
 import { CommentSettings, HomeSettings } from './settings/browsing'
 import { AddOnSettings, PlaybackSettings, SubtitleSettings } from './settings/watching'
@@ -78,7 +78,7 @@ export const SettingsPage = () => {
   const meta = SETTINGS_SECTIONS.find(item => item.id === section)!
   const [query, setQuery] = useState('')
   const [highlight, setHighlight] = useState(0)
-  const [settings, setSettings] = useState(getSettings)
+  const settings = useSettings()
   const input = useRef<HTMLInputElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const panel = useRef<HTMLElement>(null)
@@ -99,8 +99,6 @@ export const SettingsPage = () => {
   const selected = results[index]
   const optionId = selected && 'settings-option-' + selected.id
   const props = { settings, onUpdate: updateSettings }
-
-  useEffect(() => subscribeSettings(setSettings), [])
 
   useEffect(() => {
     const sync = () => {
