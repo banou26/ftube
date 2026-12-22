@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createGroupStore, GROUPS_SYNC_KEY } from '../../../src/groups/store'
 import { GROUPS_PATH, GROUPS_V1_PATH, groupSync, mergeGroups, type GroupsCloud } from '../../../src/groups/sync'
 
+const ALPHA = { id: 'UCaaaaaaaaaaaaaaaaaaaaaa', name: 'Alpha' }
 const BETA = { id: 'UCbbbbbbbbbbbbbbbbbbbbbb', name: 'Beta' }
+const GAMMA = { id: 'UCcccccccccccccccccccccc', name: 'Gamma' }
 
 const memoryStorage = () => {
   const data = new Map<string, string>()
@@ -128,6 +130,7 @@ const fknWorld = () => {
 }
 
 const names = (store: { getGroups: () => { name: string }[] }) => store.getGroups().map(kept => kept.name)
+const followed = (store: { getFollows: () => { name: string }[] }) => store.getFollows().map(kept => kept.name)
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -136,16 +139,16 @@ afterEach(() => {
 describe('mergeGroups', () => {
   it('keeps the later copy of each group, the account\'s on a tie', () => {
     const merged = mergeGroups(
-      { groups: [group('a', 5, 'a theirs'), group('b', 5, 'b theirs'), group('c', 7, 'c theirs')], deleted: {} },
-      { groups: [group('a', 6, 'a ours'), group('b', 5, 'b ours'), group('c', 6, 'c ours')], deleted: {} },
+      { groups: [group('a', 5, 'a theirs'), group('b', 5, 'b theirs'), group('c', 7, 'c theirs')], follows: [], deleted: {} },
+      { groups: [group('a', 6, 'a ours'), group('b', 5, 'b ours'), group('c', 6, 'c ours')], follows: [], deleted: {} },
     )
     expect(merged.groups.map(kept => kept.name)).toEqual(['a ours', 'b theirs', 'c theirs'])
   })
 
   it('drops a group deleted after its last edit, keeps one edited after its deletion, and keeps the later deletion', () => {
     const merged = mergeGroups(
-      { groups: [group('a', 5), group('b', 9)], deleted: { a: 7, c: 2 } },
-      { groups: [group('a', 5)], deleted: { a: 3, b: 8, c: 4 } },
+      { groups: [group('a', 5), group('b', 9)], follows: [], deleted: { a: 7, c: 2 } },
+      { groups: [group('a', 5)], follows: [], deleted: { a: 3, b: 8, c: 4 } },
     )
     expect(merged.groups.map(kept => kept.id)).toEqual(['b'])
     expect(merged.deleted).toEqual({ a: 7, c: 4, b: 8 })
@@ -153,8 +156,8 @@ describe('mergeGroups', () => {
 
   it('keeps the account\'s order and puts groups only this browser holds after it', () => {
     const merged = mergeGroups(
-      { groups: [group('b', 1), group('a', 1)], deleted: {} },
-      { groups: [group('c', 1), group('a', 2)], deleted: {} },
+      { groups: [group('b', 1), group('a', 1)], follows: [], deleted: {} },
+      { groups: [group('c', 1), group('a', 2)], follows: [], deleted: {} },
     )
     expect(merged.groups.map(kept => kept.id)).toEqual(['b', 'a', 'c'])
   })
@@ -274,6 +277,68 @@ describe('groupSync', () => {
     await onLaptop.sync.check()
     await onPhone.sync.check()
     expect(names(onPhone.store)).toEqual(['News'])
+  })
+
+  // one list with one date would let the browser that edited last drop what the other one follows
+  it('joins the channels followed in two browsers one by one, and an unfollow in either holds', async () => {
+    const world = fknWorld()
+    const laptop = world.browser('ann').open()
+    const phoneBrowser = world.browser('ann', { unlocked: false })
+    const phone = phoneBrowser.open()
+    laptop.store.setFollows([ALPHA, BETA], true)
+    await laptop.sync.check()
+    phone.store.setFollows([GAMMA], true)
+    await phone.sync.check()
+    phoneBrowser.state.unlocked = true
+    await phone.sync.check()
+    await laptop.sync.check()
+    expect(followed(laptop.store)).toEqual(['Alpha', 'Beta', 'Gamma'])
+    expect(followed(phone.store)).toEqual(['Alpha', 'Beta', 'Gamma'])
+
+    phone.store.setFollows([ALPHA], false)
+    await phone.sync.check()
+    await laptop.sync.check()
+    expect(followed(laptop.store)).toEqual(['Beta', 'Gamma'])
+    laptop.store.setFollows([ALPHA], true)
+    await laptop.sync.check()
+    await phone.sync.check()
+    expect(followed(phone.store)).toEqual(['Beta', 'Gamma', 'Alpha'])
+  })
+
+  it('keeps the picture of a channel that another browser brought over from a file, which has none', async () => {
+    const world = fknWorld()
+    const laptop = world.browser('ann').open()
+    const pictured = { ...ALPHA, avatar: 'https://yt3.ggpht.com/alpha' }
+    laptop.store.setFollows([pictured], true)
+    await laptop.sync.check()
+    const phoneBrowser = world.browser(undefined)
+    const phone = phoneBrowser.open()
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000)
+    phone.store.setFollows([ALPHA, BETA], true)
+    later.mockRestore()
+    phoneBrowser.signIn('ann')
+    await phone.sync.check()
+    await laptop.sync.check()
+    for (const { store } of [laptop, phone]) {
+      expect(store.getFollows()).toEqual([{ ...pictured, updatedAt: expect.any(Number) }, { ...BETA, updatedAt: expect.any(Number) }])
+    }
+    const writes = phoneBrowser.state.calls.write
+    await phone.sync.check()
+    expect(phoneBrowser.state.calls.write).toBe(writes)
+  })
+
+  it('puts the followed channels back that a build without them left out of the account file', async () => {
+    const world = fknWorld()
+    const device = world.browser('ann').open()
+    device.store.setFollows([ALPHA], true)
+    await device.sync.check()
+    const { file, groups, deleted } = world.fileOf('ann')!
+    world.files.set(`ann:${GROUPS_PATH}`, JSON.stringify({ file, groups: [...groups, group('g', 1, 'Old build')], deleted }))
+    await device.sync.check()
+    const phone = world.browser('ann').open()
+    await phone.sync.check()
+    expect(followed(phone.store)).toEqual(['Alpha'])
+    expect(names(phone.store)).toEqual(['Old build'])
   })
 
   it('keeps a deletion when another browser writes a copy it read before the deletion landed', async () => {
@@ -474,16 +539,19 @@ describe('groupSync', () => {
     const { store, sync } = device.open()
     store.createGroup({ name: 'Music' })
     store.deleteGroup(store.createGroup({ name: 'Old' }).id)
+    store.setFollows([ALPHA], true)
     await sync.check()
     device.signIn(undefined)
     await sync.check()
     expect(names(store)).toEqual([])
+    expect(followed(store)).toEqual([])
     expect(device.data?.get(GROUPS_SYNC_KEY)).toBe('{"deleted":{}}')
     expect(world.namesOf('ann')).toEqual(['Music'])
 
     device.signIn('ann')
     await sync.check()
     expect(names(store)).toEqual(['Music'])
+    expect(followed(store)).toEqual(['Alpha'])
   })
 
   it('starts the account\'s copy again under a new id after an encryption reset, never merging a list it cannot prove is this account\'s', async () => {

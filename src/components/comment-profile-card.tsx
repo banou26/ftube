@@ -14,6 +14,7 @@ import { signIn } from '../sign-in'
 import { creatorPlacement } from './creator-placement'
 import { lineFor } from './data-failure'
 import { formatDuration } from './format'
+import { FollowButton } from './follow-button'
 import { useToggleSubscription } from './subscribe-button'
 import { More, Playlists, Share, Videos } from './symbols'
 import { Thumbnail } from './thumbnail'
@@ -516,15 +517,18 @@ export const CommentProfileCard = (
         </div>
       </div>
       <div className='actions'>
-        <button
-          type='button'
-          className={isSubscribed ? 'sub-btn subscribed' : 'sub-btn'}
-          disabled={subscribing || (fetching && !data)}
-          aria-pressed={isSubscribed}
-          onClick={onSubscribe}
-        >
-          {isSubscribed ? 'Subscribed' : 'Subscribe'}
-        </button>
+        {/* disabled at first: the comment has the channel's handle for a name */}
+        <FollowButton className='sub-btn' channel={{ id: author.id, name, avatar }} disabled={fetching && !data}>
+          <button
+            type='button'
+            className={isSubscribed ? 'sub-btn subscribed' : 'sub-btn'}
+            disabled={subscribing || (fetching && !data)}
+            aria-pressed={isSubscribed}
+            onClick={onSubscribe}
+          >
+            {isSubscribed ? 'Subscribed' : 'Subscribe'}
+          </button>
+        </FollowButton>
         <Link href={channelHref} className='view-channel' onClick={onClose}>
           View channel
         </Link>

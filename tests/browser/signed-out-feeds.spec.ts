@@ -6,7 +6,7 @@ const FEED_PROMPTS = [
   {
     path: '/feed/subscriptions',
     heading: "Don't miss new videos",
-    subtitle: 'Sign in to see updates from your favorite YouTube channels',
+    subtitle: 'Follow channels, or sign in to see your YouTube subscriptions',
     h1: undefined,
   },
   {

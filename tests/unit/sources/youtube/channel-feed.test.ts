@@ -173,6 +173,15 @@ describe('channelUploads', () => {
     expect(videos[1]?.durationSeconds).toBe(612)
   })
 
+  it('reads the durations alone from the Videos tab, without the feed', async () => {
+    const source = sourceWith(
+      async () => { throw new Error('read the feed') },
+      async () => ({ contents_memo: new Map([['Video', [{ video_id: 'NDgS__J1U-M', title: { text: 'Any' }, duration: { seconds: 1476 } }]]]) }),
+    )
+    const videos = await source.channelDurations(CHANNEL)
+    expect(videos.map(({ id, durationSeconds }) => [id, durationSeconds])).toEqual([['NDgS__J1U-M', 1476]])
+  })
+
   it('keeps the feed results when the Videos tab browse for durations fails', async () => {
     const source = sourceWith(
       async () => new Response(feed),

@@ -45,6 +45,7 @@ export const resolvers = {
     subscriptionDirectory: (_, { cursor }, context) => context.source.subscriptionDirectory(cursor ?? undefined),
     channelUploads: (_, { channelId, includeDurations }, context) =>
       context.source.channelUploads(channelId, includeDurations ?? true),
+    channelDurations: (_, { channelId }, context) => context.source.channelDurations(channelId),
     search: (_, { query, filters, cursor }, context) =>
       context.source.search(query, searchFilters(filters), cursor ?? undefined),
     hashtag: (_, { tag, tab, cursor }, context) =>

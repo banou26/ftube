@@ -214,6 +214,7 @@ export const matchesCustomFilter = (
   video: FilterableVideo,
   filter: CustomFeedFilter,
   now = Date.now(),
+  options: { ignoreDuration?: boolean } = {},
 ): boolean => {
   if (filter.hideShorts && video.isShort === true) return false
   if (filter.hideLive && video.isLive === true) return false
@@ -225,7 +226,7 @@ export const matchesCustomFilter = (
     const needle = filter.keyword.trim().toLowerCase()
     if (needle && !videoSearchHaystack(video).includes(needle)) return false
   }
-  if (!matchesDurationRule(video.durationSeconds, filter.durationPreset, filter.minMinutes, filter.maxMinutes)) {
+  if (!options.ignoreDuration && !matchesDurationRule(video.durationSeconds, filter.durationPreset, filter.minMinutes, filter.maxMinutes)) {
     return false
   }
   if (!matchesUploadDateRule(video, filter.uploadDate, now)) return false
@@ -243,14 +244,14 @@ export const matchesFeedViewFilter = (
   settings: FeedViewSettings,
   hideShorts: boolean,
   now = Date.now(),
-  options: { ignoreWatched?: boolean, ignoreBlockedChannels?: boolean } = {},
+  options: { ignoreWatched?: boolean, ignoreBlockedChannels?: boolean, ignoreDuration?: boolean } = {},
 ): boolean => {
   if (!matchesGlobalFeedRules(video, settings, hideShorts, options)) return false
-  if (!matchesDurationFilter(video, settings.durationFilter)) return false
+  if (!options.ignoreDuration && !matchesDurationFilter(video, settings.durationFilter)) return false
   if (!matchesUploadDateRule(video, settings.uploadDate, now)) return false
   for (const activeId of settings.activeCustomFilterIds) {
     const custom = settings.customFilters.find(entry => entry.id === activeId)
-    if (custom && !matchesCustomFilter(video, custom, now)) return false
+    if (custom && !matchesCustomFilter(video, custom, now, options)) return false
   }
   return true
 }

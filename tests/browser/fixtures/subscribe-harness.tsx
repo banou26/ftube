@@ -40,7 +40,7 @@ const SubscribedView = ({ compact }: { compact?: boolean }) => {
   return active
     ? (
       <SubscribeButton
-        channelId={active.channelId}
+        channel={{ id: active.channelId, name: 'Harness' }}
         subscribed={active.subscribed}
         notificationLevel={channel?.notificationLevel}
         compact={compact}

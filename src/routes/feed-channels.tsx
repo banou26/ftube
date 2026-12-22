@@ -2,7 +2,7 @@ import type { TargetedEvent } from 'preact'
 import type { CombinedError } from 'urql'
 
 import type { NotificationLevel } from '../generated/graphql'
-import type { ActivityWindow, ChannelSort, InactiveRange, InactiveUnit, UploadDateRange } from './feed-channels-filter'
+import type { ActivityWindow, ChannelSort, InactiveRange, InactiveUnit, SubscribedChannelItem, UploadDateRange } from './feed-channels-filter'
 
 import { css } from '@emotion/react'
 import { useEffect, useRef, useState } from 'preact/hooks'
@@ -14,9 +14,11 @@ import { CreatorLink } from '../components/creator-link'
 import { lineFor } from '../components/data-failure'
 import { formatAgo, formatCount } from '../components/format'
 import { GroupsButton } from '../components/groups-button'
+import { ImportFollows } from '../components/import-follows'
 import { SET_NOTIFICATION_LEVEL, SET_SUBSCRIBED, SubscribeButton } from '../components/subscribe-button'
 import { Account, ExpandLess, ExpandMore, Grid, List } from '../components/symbols'
 import { chipStyle, pillStyle } from '../components/ui/choice-styles'
+import { ProgressBar } from '../components/ui/progress-bar'
 import { Dialog } from '../components/ui/dialog'
 import { showToast } from '../components/ui/toast'
 import { VerifiedBadge } from '../components/verified-badge'
@@ -26,6 +28,7 @@ import { useSession } from '../session'
 import { signIn } from '../sign-in'
 import { useChannelPages } from '../subscriptions/channel-pages'
 import { useSubscriptionDirectory } from '../subscriptions/directory'
+import { byName, useFollows } from '../subscriptions/follows'
 import { RecentActivity } from '../subscriptions/recent-activity'
 import { showUndoableToast } from '../undo'
 import {
@@ -62,7 +65,7 @@ const style = css`
     margin-left: auto;
   }
 
-  .directory-links a {
+  .directory-links > a, .directory-links > button {
     ${pillStyle}
   }
 
@@ -226,22 +229,6 @@ const style = css`
     font: inherit;
     font-size: 1.3rem;
     cursor: pointer;
-  }
-
-  .date-progress {
-    width: 100%;
-    height: 0.3rem;
-    margin: -0.8rem 0 1.6rem;
-    border-radius: 999px;
-    background: var(--border-subtle);
-    overflow: hidden;
-  }
-
-  .date-progress-fill {
-    height: 100%;
-    border-radius: inherit;
-    background: var(--accent);
-    transition: width 0.15s ease;
   }
 
   .date-range-bar {
@@ -458,6 +445,10 @@ const style = css`
     border-color: transparent;
   }
 
+  .sign-in + .sign-in {
+    margin-left: 0.8rem;
+  }
+
   @container (max-width: 68rem) {
     .list .row {
       flex-wrap: wrap;
@@ -608,7 +599,10 @@ const FeedChannelsPage = () => {
   const parsedInactiveAmount = inactiveAmountRaw.trim() === '' ? Number.NaN : Number(inactiveAmountRaw)
   const inactiveRange: InactiveRange = { amount: parsedInactiveAmount, unit: inactiveUnit }
 
-  const { channels, status, retry, more } = useSubscriptionDirectory(ready && signedIn)
+  const follows = useFollows()
+  const directory = useSubscriptionDirectory(ready && signedIn)
+  const channels: (SubscribedChannelItem & { notificationLevel?: NotificationLevel | null })[] = follows ? byName(follows) : directory.channels
+  const status = follows ? 'complete' : directory.status
   const complete = status === 'complete'
   const baseChannels = filterAndSortChannels(channels, {
     query,
@@ -709,7 +703,7 @@ const FeedChannelsPage = () => {
     )
   }
 
-  if (!signedIn) {
+  if (!signedIn && !follows?.length) {
     return (
       <main css={style}>
         <div className='head'>
@@ -721,6 +715,7 @@ const FeedChannelsPage = () => {
             <Account size={24} />
             Sign in
           </button>
+          <ImportFollows className='sign-in' />
         </div>
       </main>
     )
@@ -728,7 +723,7 @@ const FeedChannelsPage = () => {
 
   const confirmedCount = shown.filter(channel => channel.id in lastUploadAt).length
   const isInactiveFilter = activity === 'inactive-365d' || activity === 'inactive-custom'
-  const bulkTargets = complete && !datesLoading && isInactiveFilter
+  const bulkTargets = !follows && complete && !datesLoading && isInactiveFilter
     ? shown.filter(channel =>
         channel.id in lastUploadAt
         && !failedDateIds.has(channel.id)
@@ -835,6 +830,7 @@ const FeedChannelsPage = () => {
         <div className='directory-links'>
           {groups.some(group => group.id === groupId) && <Link href={groupHrefFor(groupId)}>Open group feed</Link>}
           <Link href='/feed/groups'>Manage groups</Link>
+          {follows && <ImportFollows />}
         </div>
       </div>
       <div className='controls'>
@@ -1038,32 +1034,16 @@ const FeedChannelsPage = () => {
           </div>
         )
         : undefined}
-      {datesLoading
-        ? (
-          <div
-            className='date-progress'
-            role='progressbar'
-            aria-label='Checking channel upload dates'
-            aria-valuemin={0}
-            aria-valuemax={baseChannels.length}
-            aria-valuenow={settledCount}
-          >
-            <div
-              className='date-progress-fill'
-              style={{ width: `${Math.round((settledCount / baseChannels.length) * 100)}%` }}
-            />
-          </div>
-        )
-        : undefined}
+      {datesLoading && <ProgressBar label='Checking channel upload dates' value={settledCount} max={baseChannels.length} />}
       {status === 'loading' && <p role='status' className='notice'>Loading subscriptions…</p>}
       {status === 'failed' && (
         <div role='alert' className='controls'>
           <span>Could not load all subscriptions.</span>
-          <button type='button' className='check-dates' onClick={retry}>Try again</button>
+          <button type='button' className='check-dates' onClick={directory.retry}>Try again</button>
         </div>
       )}
       {status === 'more' && (
-        <button type='button' className='check-dates' onClick={more}>Load more subscriptions</button>
+        <button type='button' className='check-dates' onClick={directory.more}>Load more subscriptions</button>
       )}
       {complete && channels.length > 0 && shown.length === 0
         ? (
@@ -1128,7 +1108,7 @@ const FeedChannelsPage = () => {
                     hints={{ handle: channel.handle, description: channel.description, isVerifiedArtist: channel.isVerifiedArtist }}
                   />
                   <SubscribeButton
-                    channelId={channel.id}
+                    channel={channel}
                     subscribed={subscribed}
                     compact={grid || compact}
                     notificationLevel={channel.notificationLevel}

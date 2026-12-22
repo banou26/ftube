@@ -9,11 +9,13 @@ import { useQuery } from 'urql'
 import { Link } from 'wouter'
 
 import { useDocumentTitle } from '../app'
+import { ChannelUploads } from '../components/channel-uploads'
 import { DataFailure } from '../components/data-failure'
 import { useDismissed } from '../components/dismissed-videos'
 import { FeedSettingsPanel } from '../components/feed-settings-panel'
 import { FeedFilterChips, FeedViewButtons } from '../components/feed-view-controls'
 import { PostCard } from '../components/post-card'
+import { ImportFollows } from '../components/import-follows'
 import { SignedOutPrompt } from '../components/signed-out-prompt'
 import { SubscriptionsGroupBar } from '../components/subscriptions-group-bar'
 import { Subscriptions } from '../components/symbols'
@@ -28,6 +30,7 @@ import { groupChannelsWithDescendants, useGroups } from '../groups/store'
 import { channelKey, useSession } from '../session'
 import { useSetting } from '../settings'
 import { ChannelPostChecks, useChannelPostChecks } from '../subscriptions/channel-post-checks'
+import { useFollows } from '../subscriptions/follows'
 import { useLoadedSubscriptionUploads } from '../subscriptions/loaded-uploads'
 import { subscriptionDayLabel, subscriptionSections } from '../subscriptions/timeline'
 
@@ -346,6 +349,16 @@ type HomeOptions = {
 
 const FORMATS: SubscriptionType[] = ['All', 'Videos', 'Posts', 'Live', 'Shorts']
 
+const Head = () => (
+  <div className='head'>
+    <h1 className='heading'>Subscriptions</h1>
+    <div className='head-actions'>
+      <Link href='/feed/channels' className='all-subscriptions'>Manage channels</Link>
+      <Link href='/feed/groups' className='head-link'>Manage groups</Link>
+    </div>
+  </div>
+)
+
 const SubscriptionsView = ({ home, viewer }: { home?: HomeOptions, viewer?: string }) => {
   const groups = useGroups()
   const [groupId, setGroupId] = useState<string>()
@@ -405,13 +418,7 @@ const SubscriptionsView = ({ home, viewer }: { home?: HomeOptions, viewer?: stri
     <>
       {!home && (
         <>
-          <div className='head'>
-            <h1 className='heading'>Subscriptions</h1>
-            <div className='head-actions'>
-              <Link href='/feed/channels' className='all-subscriptions'>Manage channels</Link>
-              <Link href='/feed/groups' className='head-link'>Manage groups</Link>
-            </div>
-          </div>
+          <Head />
           <div className='filters'>
             <SubscriptionsGroupBar groups={groups} activeGroupId={group?.id} onSelectGroup={setGroupId} />
             <div className='filter-controls'>
@@ -533,12 +540,20 @@ const SubscriptionsView = ({ home, viewer }: { home?: HomeOptions, viewer?: stri
 
 const SubscriptionSource = ({ home }: { home?: HomeOptions }) => {
   const session = useSession()
+  const follows = useFollows()
   if (!session.ready) return <VideoGrid videos={[]} fetching />
+  if (follows?.length) return (
+    <>
+      <Head />
+      <ChannelUploads channels={follows} />
+    </>
+  )
   if (!session.signedIn) return (
     <SignedOutPrompt
       icon={Subscriptions}
       title="Don't miss new videos"
-      subtitle='Sign in to see updates from your favorite YouTube channels'
+      subtitle='Follow channels, or sign in to see your YouTube subscriptions'
+      actions={<ImportFollows className='sign-in' />}
     />
   )
   // Discard loaded cursors, channel checks and component-local controls on account changes.

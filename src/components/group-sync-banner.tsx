@@ -62,7 +62,7 @@ const style = css`
 const recheck = () => void checkGroups().catch(() => {})
 
 /**
- * Displays FKN cloud group sync state and triggers synchronous sign-in or unlock cards on user click
+ * Displays how groups and followed channels sync with FKN and triggers synchronous sign-in or unlock cards on user click
  * so Safari preserves user activation when opening the FKN card.
  */
 export const GroupSyncBanner = ({ showWhenSynced = true }: { showWhenSynced?: boolean }) => {
@@ -81,7 +81,7 @@ export const GroupSyncBanner = ({ showWhenSynced = true }: { showWhenSynced?: bo
     if (!lib) return null
     return (
       <div css={style} role='status' data-group-sync={sync.state}>
-        <span className='message'>Sign in to FKN to sync groups across devices.</span>
+        <span className='message'>Sign in to FKN to sync across devices.</span>
         <button
           type='button'
           className='action primary'
@@ -99,7 +99,7 @@ export const GroupSyncBanner = ({ showWhenSynced = true }: { showWhenSynced?: bo
     if (!lib) return null
     return (
       <div css={style} role='status' data-group-sync={sync.state}>
-        <span className='message'>FKN storage is locked on this device. Unlock it to sync your groups.</span>
+        <span className='message'>FKN storage is locked on this device. Unlock it to sync.</span>
         <button
           type='button'
           className='action primary'
@@ -116,7 +116,7 @@ export const GroupSyncBanner = ({ showWhenSynced = true }: { showWhenSynced?: bo
   if (sync.state === 'error') {
     return (
       <div css={style} role='status' data-group-sync={sync.state}>
-        <span className='message'>Could not sync groups with FKN.</span>
+        <span className='message'>Could not sync with FKN.</span>
         <button type='button' className='action' disabled={sync.syncing} onClick={recheck}>
           <RefreshCw size={15} strokeWidth={1.5} />
           {sync.syncing ? 'Syncing…' : 'Try again'}

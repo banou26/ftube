@@ -95,7 +95,7 @@ describe('GroupSyncBanner', () => {
     }
 
     const tree = GroupSyncBanner({})
-    expect(textOf(tree)).toContain('Sign in to FKN to sync groups across devices.')
+    expect(textOf(tree)).toContain('Sign in to FKN to sync across devices.')
     const buttons = findButtons(tree)
     const onClick = buttons[0]!.props.onClick as () => void
     onClick()
@@ -112,7 +112,7 @@ describe('GroupSyncBanner', () => {
 
     mockStatus.current = { state: 'error', syncing: false }
     const errorTree = GroupSyncBanner({ showWhenSynced: false })
-    expect(textOf(errorTree)).toContain('Could not sync groups with FKN.')
+    expect(textOf(errorTree)).toContain('Could not sync with FKN.')
     expect(textOf(findButtons(errorTree)[0])).toContain('Try again')
   })
 })

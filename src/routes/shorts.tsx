@@ -835,7 +835,7 @@ const Slide = (
               )
               : undefined}
             <SubscribeButton
-              channelId={meta?.channel?.id}
+              channel={meta?.channel}
               subscribed={meta?.channel?.isSubscribed}
               notificationLevel={meta?.channel?.notificationLevel}
               compact

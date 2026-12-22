@@ -90,7 +90,7 @@ test('keeps the creator and subscription beside each other as links arrive, with
   const banner = await bounds(header.locator('.banner'))
   const profile = await bounds(header.locator('.avatar-wrap'))
   const controls = await bounds(group)
-  const subscription = await bounds(header.getByRole('button', { name: 'Subscribed', exact: true }))
+  const subscription = await bounds(header.getByRole('button', { name: 'Follow', exact: true }))
   const info = await bounds(header.locator('.info'))
   expect(profile.top).toBeLessThan(banner.bottom)
   expect(profile.bottom).toBeGreaterThan(banner.bottom)

@@ -115,7 +115,7 @@ export const mountMenuData = (which: Which) => {
     save: () => <SaveMenu videoId='video-0' />,
     row: () => <VideoCardMenu videoId='video-0' title='Video 0' />,
     group: () => <GroupDialog onClose={close} />,
-    subscribe: () => <SubscribeButton channelId='UC-1' subscribed={false} />,
+    subscribe: () => <SubscribeButton channel={{ id: 'UC-1', name: 'Channel 1' }} subscribed={false} />,
     transcript: () => <TranscriptPanel videoId='video-0' panel={{ panelId: 'transcript-panel', params: 'transcript-params' }} onClose={close} />,
   }[which]
   render(<Provider value={client}>{shown()}</Provider>, host)
@@ -180,6 +180,8 @@ export const mountChannelsSurface = (options?: {
   largeDirectory?: boolean
   failDirectoryOnce?: boolean
   failPostsOnce?: boolean
+  /** Signed out of YouTube, with an upload for any channel. */
+  signedOut?: boolean
 }) => {
   const host = document.createElement('div')
   host.setAttribute('data-channels-harness', 'true')
@@ -190,6 +192,7 @@ export const mountChannelsSurface = (options?: {
   const now = Date.now()
   const daysAgo = (days: number) => new Date(now - days * 86_400_000).toISOString()
   const failedOnceRemaining = options?.failUploadOnceChannelId ? new Set([options.failUploadOnceChannelId]) : new Set<string>()
+  Object.assign(window, { __failChannelUpload: (channelId: string) => failedOnceRemaining.add(channelId) })
   const channels = [
     {
       id: 'UCaaaaaaaaaaaaaaaaaaaaaa',
@@ -233,6 +236,13 @@ export const mountChannelsSurface = (options?: {
     UCcccccccccccccccccccccc: [{ id: 'vid33333333', title: 'Old clip', publishedAt: daysAgo(450), badges: [] }],
     UC55tEex69nxJF2uB40wLnxE: [{ id: 'vid44444444', title: 'Linux desktop weekly', publishedAt: daysAgo(1), badges: [] }],
   }
+  // signed out, any channel has an upload, as many days old as the number in its id
+  const uploadsOf = (channelId: string) => {
+    const age = Number(channelId.slice(2))
+    return uploadsByChannel[channelId] ?? (options?.signedOut
+      ? [{ id: `age${String(age).padStart(8, '0')}`, title: `Upload ${age}`, publishedAt: daysAgo(age), badges: [] }]
+      : [])
+  }
   const waiters = new Map<string, () => void>()
   const preResolved = new Set<string>()
   if (options?.delayedUploads) {
@@ -256,7 +266,9 @@ export const mountChannelsSurface = (options?: {
   let failDirectory = options?.failDirectoryOnce
   let failPosts = options?.failPostsOnce
   const channelsSource = {
-    session: async () => ({ signedIn: true, name: 'Viewer', handle: '@viewer', accounts: [] }),
+    session: async () => options?.signedOut
+      ? { signedIn: false, accounts: [] }
+      : { signedIn: true, name: 'Viewer', handle: '@viewer', accounts: [] },
     subscribedChannels: async () => directory,
     subscriptionDirectory: async (cursor?: string) => {
       const offset = Number(cursor ?? 0)
@@ -287,7 +299,11 @@ export const mountChannelsSurface = (options?: {
         items: author ? [{ id: `post-${channelId}`, author, text: `New post by ${author.name}`, runs: [] }] : [],
       }
     },
-    channelUploads: async (channelId: string, _includeDurations?: boolean) => {
+    channelDurations: async (channelId: string) => {
+      host.dataset.durationLookups = String(Number(host.dataset.durationLookups ?? 0) + 1)
+      return uploadsOf(channelId).map(upload => ({ ...upload, durationSeconds: 125 }))
+    },
+    channelUploads: async (channelId: string) => {
       host.dataset.uploadLookups = String(Number(host.dataset.uploadLookups ?? 0) + 1)
       if (failedOnceRemaining.delete(channelId)) {
         throw new Error(`Request to channel ${channelId} failed with status code 500`)
@@ -297,7 +313,7 @@ export const mountChannelsSurface = (options?: {
           waiters.set(channelId, resolve)
         })
       }
-      return uploadsByChannel[channelId] ?? []
+      return uploadsOf(channelId)
     },
     setSubscribed: async (id: string, isSubscribed: boolean) => {
       const target = (window as unknown as { __channelSubCalls?: { id: string, isSubscribed: boolean }[] })

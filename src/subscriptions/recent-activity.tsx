@@ -9,8 +9,24 @@ import { chipStyle } from '../components/ui/choice-styles'
 import { VideoCard } from '../components/video-card'
 import { matchesBlockedChannels, matchesBlockedKeywords, matchesGlobalFeedRules } from '../feeds/filter'
 import { useFeedViewSettings } from '../feeds/settings'
-import { ChannelUploadsDocument, CommunityPostsDocument } from '../generated/graphql'
+import { gql } from '../generated'
+import { CommunityPostsDocument } from '../generated/graphql'
 import { useSetting } from '../settings'
+
+// the feed has no live state or avatar, and Video is keyed by id: selecting those would write nulls over other views
+const CHANNEL_UPLOADS_QUERY = gql(`
+  query ChannelUploads($channelId: ID!) {
+    channelUploads(channelId: $channelId) {
+      id
+      title
+      description
+      thumbnail
+      durationSeconds
+      viewCount
+      publishedAt
+    }
+  }
+`)
 
 const style = css`
   padding: 0.4rem 0 2rem;
@@ -52,7 +68,7 @@ const style = css`
 /** Only an open directory row requests content. A failed Posts read leaves its uploads usable and vice versa. */
 export const RecentActivity = ({ channel }: { channel: SubscribedChannelItem }) => {
   const variables = { channelId: channel.id }
-  const [uploads, retryUploads] = useQuery({ query: ChannelUploadsDocument, variables })
+  const [uploads, retryUploads] = useQuery({ query: CHANNEL_UPLOADS_QUERY, variables })
   const [community, retryPosts] = useQuery({ query: CommunityPostsDocument, variables })
   const settings = useFeedViewSettings()
   const hideShorts = useSetting('hideShorts')

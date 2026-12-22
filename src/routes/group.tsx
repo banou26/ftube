@@ -1,57 +1,16 @@
-import type { ChannelUploadsQuery } from '../generated/graphql'
-import type { UploadSort } from '../groups/uploads'
-
 import { css } from '@emotion/react'
 import { ChevronRight, FolderPlus, Pencil } from 'lucide-react'
-import { useEffect, useState } from 'preact/hooks'
-import { useClient } from 'urql'
+import { useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
 import { useDocumentTitle } from '../app'
-import { FeedSettingsPanel } from '../components/feed-settings-panel'
-import { FeedFilterChips, FeedViewButtons } from '../components/feed-view-controls'
-import { formatAgo, formatCount, safeDecode } from '../components/format'
+import { ChannelUploads } from '../components/channel-uploads'
+import { formatCount, safeDecode } from '../components/format'
 import GroupDialog from '../components/group-dialog'
-import GroupSyncBanner from '../components/group-sync-banner'
-import { FeedSentinel } from '../components/use-infinite-feed'
-import { VideoGrid } from '../components/video-grid'
-import { matchesFeedViewFilter } from '../feeds/filter'
-import { useFeedViewSettings } from '../feeds/settings'
-import { gql } from '../generated'
 import { directSubgroups, groupAncestors, groupChannelsWithDescendants, groupHrefFor, useGroups } from '../groups/store'
 import { groupEmptyPageAction } from '../groups/picker'
-import { mergeUploads } from '../groups/uploads'
 import { useSession } from '../session'
 import { signIn } from '../sign-in'
-import { useSetting } from '../settings'
-
-// the feed has no live state or avatar, and Video is keyed by id: selecting those would write nulls over other views
-const CHANNEL_UPLOADS_QUERY = gql(`
-  query ChannelUploads($channelId: ID!) {
-    channelUploads(channelId: $channelId) {
-      id
-      title
-      description
-      thumbnail
-      durationSeconds
-      viewCount
-      publishedAt
-    }
-  }
-`)
-
-type Upload = ChannelUploadsQuery['channelUploads'][number]
-
-type ChannelResult = { uploads: Upload[] } | { failed: true }
-
-const PAGE_SIZE = 60
-
-const FAILED_NAMES_SHOWN = 3
-
-const SORTS: { value: UploadSort, label: string }[] = [
-  { value: 'latest', label: 'Latest' },
-  { value: 'popular', label: 'Popular' },
-]
 
 const style = css`
   padding: 2.4rem 1.6rem;
@@ -188,42 +147,6 @@ const style = css`
     background: var(--bg-chip-hover);
   }
 
-  .sorts {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.8rem;
-    margin: 2.4rem 0;
-  }
-
-  .sort {
-    height: 3.2rem;
-    padding: 0 1.2rem;
-    border: none;
-    border-radius: 0.8rem;
-    background: var(--bg-chip);
-    color: var(--text-primary);
-    font-size: 1.4rem;
-    font-weight: 500;
-    cursor: pointer;
-    transition: background 0.15s ease;
-  }
-
-  .sort:hover {
-    background: var(--bg-chip-hover);
-  }
-
-  .sort.active {
-    background: var(--bg-inverse);
-    color: var(--text-inverse);
-  }
-
-  .notice {
-    margin: 0 0 2.4rem;
-    font-size: 1.4rem;
-    color: var(--text-secondary);
-  }
-
   .empty-state {
     display: flex;
     flex-direction: column;
@@ -234,6 +157,8 @@ const style = css`
 
   .empty-state .notice {
     margin: 0;
+    font-size: 1.4rem;
+    color: var(--text-secondary);
   }
 
   .empty-actions {
@@ -248,52 +173,16 @@ const style = css`
   }
 `
 
-/** Each channel's uploads as they land, asked again on every visit and shown from the cache meanwhile. */
-const useChannelUploads = (channelIds: string[]) => {
-  const client = useClient()
-  const [results, setResults] = useState<Record<string, ChannelResult>>({})
-  const key = channelIds.join(',')
-
-  useEffect(() => {
-    const subscriptions = channelIds.map(channelId => client
-      .query(CHANNEL_UPLOADS_QUERY, { channelId }, { requestPolicy: 'cache-and-network' })
-      .subscribe((result) => {
-        const uploads = result.data?.channelUploads
-        if (!uploads && !result.error) return
-        setResults(current => ({ ...current, [channelId]: uploads ? { uploads } : { failed: true } }))
-      }))
-    return () => {
-      for (const subscription of subscriptions) subscription.unsubscribe()
-    }
-  }, [client, key])
-
-  return results
-}
-
-const failedLine = (names: string[]) => {
-  const shown = names.slice(0, FAILED_NAMES_SHOWN).join(', ')
-  const rest = names.length - FAILED_NAMES_SHOWN
-  return `Could not load ${shown}${rest > 0 ? ` and ${rest} more` : ''}`
-}
-
 const GroupPage = ({ params }: { params: { id: string } }) => {
   const { signedIn, ready } = useSession()
   const groups = useGroups()
   const group = groups.find(candidate => candidate.id === safeDecode(params.id))
   useDocumentTitle(group?.name ?? 'Group')
-  const [sort, setSort] = useState<UploadSort>('latest')
-  const [shown, setShown] = useState(PAGE_SIZE)
   const [editing, setEditing] = useState(false)
   const [creatingSubgroup, setCreatingSubgroup] = useState(false)
-  const [panelOpen, setPanelOpen] = useState(false)
-  const hideShorts = useSetting('hideShorts')
-  const feedSettings = useFeedViewSettings()
-  const layout = feedSettings.layouts.other
-  const cardStyle = feedSettings.cardStyles[layout]
   const ancestors = group ? groupAncestors(groups, group.id) : []
   const subgroups = group ? directSubgroups(groups, group.id) : []
   const channels = group ? groupChannelsWithDescendants(groups, group.id) : []
-  const results = useChannelUploads(channels.map(channel => channel.id))
 
   if (!group) {
     return (
@@ -303,19 +192,6 @@ const GroupPage = ({ params }: { params: { id: string } }) => {
     )
   }
 
-  const videos = mergeUploads(
-    channels.map((channel) => {
-      const result = results[channel.id]
-      if (!result || 'failed' in result) return []
-      return result.uploads.map(upload => ({ ...upload, publishedText: formatAgo(upload.publishedAt), channel }))
-    }),
-    sort,
-  ).filter(video => matchesFeedViewFilter(video, feedSettings, hideShorts))
-  const pending = channels.filter(channel => !results[channel.id]).length
-  const failed = channels.filter(channel => {
-    const result = results[channel.id]
-    return result !== undefined && 'failed' in result
-  })
   const metaText = subgroups.length > 0
     ? `${formatCount(channels.length, 'channel')} • ${formatCount(subgroups.length, 'subfolder')}`
     : formatCount(channels.length, 'channel')
@@ -371,65 +247,34 @@ const GroupPage = ({ params }: { params: { id: string } }) => {
           </div>
         )
         : undefined}
-      <div className='sorts' role='group' aria-label='Sort by'>
-        {SORTS.map(option => (
-          <button
-            key={option.value}
-            type='button'
-            className={option.value === sort ? 'sort active' : 'sort'}
-            aria-pressed={option.value === sort}
-            onClick={() => setSort(option.value)}
-          >
-            {option.label}
-          </button>
-        ))}
-        <FeedFilterChips />
-        <FeedViewButtons
-          surface='other'
-          panelOpen={panelOpen}
-          onTogglePanel={() => setPanelOpen(open => !open)}
-        />
-      </div>
-      <GroupSyncBanner showWhenSynced={false} />
-      {failed.length > 0 ? <p className='notice'>{failedLine(failed.map(channel => channel.name))}</p> : undefined}
-      {channels.length === 0
-        ? (() => {
-          const emptyState = groupEmptyPageAction({ signedIn, hasSubgroups: subgroups.length > 0 })
-          return (
-            <div className='empty-state'>
-              <p className='notice'>{emptyState.message}</p>
-              <div className='empty-actions'>
-                {emptyState.primaryAction === 'pick-subscriptions'
-                  ? (
-                    <button type='button' className='edit' onClick={() => setEditing(true)}>
-                      Pick from subscriptions
-                    </button>
-                  )
-                  : ready
+      <ChannelUploads key={group.id} channels={channels}>
+        {channels.length === 0
+          ? (() => {
+            const emptyState = groupEmptyPageAction({ signedIn, hasSubgroups: subgroups.length > 0 })
+            return (
+              <div className='empty-state'>
+                <p className='notice'>{emptyState.message}</p>
+                <div className='empty-actions'>
+                  {emptyState.primaryAction === 'pick-subscriptions'
                     ? (
-                      <button type='button' className='edit' onClick={signIn}>
-                        Sign in
+                      <button type='button' className='edit' onClick={() => setEditing(true)}>
+                        Pick from subscriptions
                       </button>
                     )
-                    : undefined}
-                <Link href={emptyState.browseHref} className='edit'>{emptyState.browseLabel}</Link>
+                    : ready
+                      ? (
+                        <button type='button' className='edit' onClick={signIn}>
+                          Sign in
+                        </button>
+                      )
+                      : undefined}
+                  <Link href={emptyState.browseHref} className='edit'>{emptyState.browseLabel}</Link>
+                </div>
               </div>
-            </div>
-          )
-        })()
-        : undefined}
-      <VideoGrid
-        videos={videos.slice(0, shown)}
-        fetching={pending > 0 && videos.length <= shown}
-        inlinePreview={signedIn}
-        layout={layout}
-        cardStyle={cardStyle}
-        showDuration={feedSettings.showDuration}
-        showDescription={cardStyle.descriptionLines > 0}
-        descriptionLines={cardStyle.descriptionLines}
-      />
-      <FeedSentinel onVisible={() => setShown(count => count + PAGE_SIZE)} disabled={videos.length <= shown} />
-      <FeedSettingsPanel surface='other' open={panelOpen} onClose={() => setPanelOpen(false)} />
+            )
+          })()
+          : undefined}
+      </ChannelUploads>
       {editing ? <GroupDialog group={group} onClose={() => setEditing(false)} /> : undefined}
       {creatingSubgroup ? <GroupDialog parentId={group.id} onClose={() => setCreatingSubgroup(false)} /> : undefined}
     </main>

@@ -989,6 +989,8 @@ export type Source = {
   subscriptionDirectory(cursor?: string): Promise<SourceSubscriptionDirectory>
   // A channel's newest long uploads, read off its public feed, or its Videos tab when the feed fails; a channel id that is not of the `UC` form is refused
   channelUploads(channelId: string, includeDurations?: boolean): Promise<SourceVideo[]>
+  // The first page of a channel's Videos tab, for the durations its feed lacks
+  channelDurations(channelId: string): Promise<SourceVideo[]>
   search(query: string, filters?: SourceSearchFilters, cursor?: string): Promise<SourceSearchPage>
   hashtag(tag: string, tab?: SourceHashtagTab, cursor?: string): Promise<SourceHashtagPage>
   // Not an InnerTube call: every keystroke that reaches it is a tunneled round trip, so the caller is expected to debounce
@@ -1075,6 +1077,7 @@ export const SOURCE_METHODS = [
   'subscribedChannels',
   'subscriptionDirectory',
   'channelUploads',
+  'channelDurations',
   'search',
   'hashtag',
   'searchSuggestions',
@@ -1176,6 +1179,7 @@ export const SOURCE_REPLAY = {
   subscribedChannels: 'always',
   subscriptionDirectory: 'unless-cursor',
   channelUploads: 'always',
+  channelDurations: 'always',
   search: 'unless-cursor',
   hashtag: 'unless-cursor',
   searchSuggestions: 'always',

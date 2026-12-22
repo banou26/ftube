@@ -6,21 +6,32 @@ import { isChannelId } from '../sources/youtube/channel-feed'
 /** A channel as a group keeps it: enough to draw it without asking YouTube. */
 export type GroupChannel = { id: string, name: string, avatar?: string }
 
+/** A channel as YouTube's answers give it, with what `GroupChannel` keeps of it. */
+export type ChannelLike = { id: string, name: string, avatar?: string | null }
+
 /** A named set of channels, optionally nested under a parent folder (`parentId`). `updatedAt` (ms) decides which copy wins when two browsers edited it. */
 export type Group = { id: string, name: string, emoji: string, channels: GroupChannel[], updatedAt: number, parentId?: string }
+
+/** A channel followed in FTube itself, without a YouTube account. Each is merged on its own when two browsers edited the list. */
+export type Follow = GroupChannel & { updatedAt: number }
 
 export type GroupFields = { name: string, emoji?: string, channels?: GroupChannel[], parentId?: string }
 
 export const GROUPS_KEY = 'yt-client:groups'
 
+export const FOLLOWS_KEY = 'yt-client:follows'
+
 /** The groups' link to the FKN account, src/groups/sync.ts's to keep. */
 export const GROUPS_SYNC_KEY = 'yt-client:groups-sync'
 
-/** When each deleted group went, by id, so a copy of it elsewhere does not bring it back. */
+/** When each deleted group or follow went, by id, so a copy of it elsewhere does not bring it back. */
 export type Deleted = Record<string, number>
 
 /** `file` is the account file this list was last merged with, absent while the list is this browser's own. */
 export type GroupsSync = { file?: string, deleted: Deleted }
+
+/** All a store keeps. */
+export type Kept = GroupsSync & { groups: Group[], follows: Follow[] }
 
 export const groupHrefFor = (groupId: string) => `/feed/groups/${encodeURIComponent(groupId)}`
 
@@ -38,6 +49,8 @@ const coerceChannel = (value: unknown): GroupChannel | undefined => {
   if (typeof id !== 'string' || !isChannelId(id) || !label) return undefined
   return typeof avatar === 'string' && /^(https:)?\/\//.test(avatar) ? { id, name: label, avatar } : { id, name: label }
 }
+
+const time = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : 0
 
 const uniqueById = <Item extends { id: string }>(items: (Item | undefined)[]) => {
   const byId = new Map<string, Item>()
@@ -57,9 +70,14 @@ const coerceGroup = (value: unknown): Group | undefined => {
     name: label,
     emoji: text(emoji, 16) ?? DEFAULT_EMOJI,
     channels: Array.isArray(channels) ? uniqueById(channels.map(coerceChannel)) : [],
-    updatedAt: typeof updatedAt === 'number' && Number.isFinite(updatedAt) ? updatedAt : 0,
+    updatedAt: time(updatedAt),
     ...(parent && parent !== groupId ? { parentId: parent } : {}),
   }
+}
+
+const coerceFollow = (value: unknown): Follow | undefined => {
+  const channel = coerceChannel(value)
+  return channel && { ...channel, updatedAt: time((value as Follow).updatedAt) }
 }
 
 export type GroupTreeNode = {
@@ -169,6 +187,9 @@ export const groupChannelsWithDescendants = (groups: readonly Group[], groupId: 
 export const coerceGroups = (value: unknown): Group[] =>
   Array.isArray(value) ? uniqueById(value.map(coerceGroup)) : []
 
+export const coerceFollows = (value: unknown): Follow[] =>
+  Array.isArray(value) ? uniqueById(value.map(coerceFollow)) : []
+
 export const coerceSync = (value: unknown): GroupsSync => {
   const { file, deleted } = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
   const kept: Deleted = {}
@@ -195,9 +216,9 @@ export const groupEdit = (opened: GroupFields, draft: GroupFields) => (now: Grou
 export type GroupStore = ReturnType<typeof createGroupStore>
 
 /**
- * The groups kept under `yt-client:groups` in `storage`, with every change, this tab's or another tab's (the
- * `storage` event on `events`), handed to subscribers. Without storage, or once it refused a write, the groups live
- * in memory only and `persists()` says false.
+ * The groups and the followed channels kept in `storage`, with every change, this tab's or another tab's (the
+ * `storage` event on `events`), told to subscribers. Without storage, or once it refused a write, they live in memory
+ * only and `persists()` says false.
  */
 export const createGroupStore = (storage?: Storage, events?: EventTarget) => {
   const readJson = (key: string, fallback: string): unknown => {
@@ -207,59 +228,62 @@ export const createGroupStore = (storage?: Storage, events?: EventTarget) => {
       return undefined
     }
   }
-  const readGroups = () => coerceGroups(readJson(GROUPS_KEY, '[]'))
-  const readSync = () => coerceSync(readJson(GROUPS_SYNC_KEY, '{}'))
+  const stored = () => [readJson(GROUPS_KEY, '[]'), readJson(FOLLOWS_KEY, '{}'), readJson(GROUPS_SYNC_KEY, '{}')]
+  const read = ([groups, followed, link] = stored()): Kept => {
+    const sync = coerceSync(link)
+    // at a sign out of FKN, a tab still on a build without follows takes the account's groups out and leaves its follows
+    const { file, follows } = (followed ?? {}) as { file?: string, follows?: unknown }
+    return { ...sync, groups: coerceGroups(groups), follows: file && file !== sync.file ? [] : coerceFollows(follows) }
+  }
 
-  let current = readGroups()
-  let sync = readSync()
+  let state = read()
   let persists = storage !== undefined
   const listeners = new Set<(groups: Group[]) => void>()
   const edits = new Set<() => void>()
   const publish = () => {
-    for (const listener of listeners) listener(current)
+    for (const listener of listeners) listener(state.groups)
   }
 
-  const save = (groups: Group[], next: GroupsSync) => {
-    current = groups
-    sync = next
+  const save = (next: Kept) => {
+    state = next
+    const { groups, follows, ...sync } = next
     try {
       storage?.setItem(GROUPS_KEY, JSON.stringify(groups))
-      storage?.setItem(GROUPS_SYNC_KEY, JSON.stringify(next))
+      storage?.setItem(GROUPS_SYNC_KEY, JSON.stringify(sync))
+      storage?.setItem(FOLLOWS_KEY, JSON.stringify({ file: sync.file, follows }))
     } catch {
       // storage unavailable (private mode, quota): the in-memory value still stands
       persists = false
     }
     publish()
   }
-  /** The groups as any tab last saved them, which every edit starts from: this tab may not have heard of the last one. */
+  /** What any tab last saved, which every edit starts from: this tab may not have heard of the last one. */
   const latest = () => {
-    const [groups, state] = persists ? [readJson(GROUPS_KEY, '[]'), readJson(GROUPS_SYNC_KEY, '{}')] : []
+    const now = stored()
     // a storage that cannot be read now is not one without groups
-    if (groups !== undefined && state !== undefined) {
-      current = coerceGroups(groups)
-      sync = coerceSync(state)
-    }
-    return current
+    if (persists && !now.includes(undefined)) state = read(now)
+    return state
   }
-  const edit = (groups: Group[], next = sync) => {
-    save(groups, next)
+  const edit = (change: Partial<Kept>) => {
+    save({ ...state, ...change })
     for (const listener of edits) listener()
   }
 
   events?.addEventListener('storage', (event) => {
     const key = (event as StorageEvent).key
     // a null key is the other tab clearing the whole storage
-    if (key !== null && key !== GROUPS_KEY && key !== GROUPS_SYNC_KEY) return
-    current = readGroups()
-    sync = readSync()
+    if (key !== null && key !== GROUPS_KEY && key !== FOLLOWS_KEY && key !== GROUPS_SYNC_KEY) return
+    state = read()
     publish()
   })
 
-  const update = (id: string, change: (group: Group) => Group) =>
-    edit(latest().map(group => group.id === id ? coerceGroup({ ...change(group), updatedAt: stamp(group.updatedAt) }) ?? group : group))
+  const update = (id: string, change: (group: Group) => Group) => edit({
+    groups: latest().groups.map(group => group.id === id ? coerceGroup({ ...change(group), updatedAt: stamp(group.updatedAt) }) ?? group : group),
+  })
 
   return {
-    getGroups: () => current,
+    getGroups: () => state.groups,
+    getFollows: () => state.follows,
     subscribe: (listener: (groups: Group[]) => void) => {
       listeners.add(listener)
       return () => {
@@ -267,31 +291,33 @@ export const createGroupStore = (storage?: Storage, events?: EventTarget) => {
       }
     },
     createGroup: (fields: GroupFields) => {
-      const parent = fields.parentId && latest().some(kept => kept.id === fields.parentId) ? fields.parentId : undefined
+      const { groups } = latest()
+      const parent = groups.find(({ id }) => id === fields.parentId)?.id
       const group = coerceGroup({ id: crypto.randomUUID(), ...fields, parentId: parent, updatedAt: stamp() })
       if (!group) throw new Error('A group needs a name')
-      edit([...latest(), group])
+      edit({ groups: [...groups, group] })
       return group
     },
     /** `change` may be made from the group as it is now, as `groupEdit` does. */
     updateGroup: (id: string, change: Partial<GroupFields> | ((group: Group) => Partial<GroupFields>)) => update(id, (group) => {
       const fields = typeof change === 'function' ? change(group) : change
       if (!('parentId' in fields)) return { ...group, ...fields }
-      const nextParent = fields.parentId && current.some(kept => kept.id === fields.parentId) && !isDescendant(current, fields.parentId, id)
+      const nextParent = fields.parentId && state.groups.some(kept => kept.id === fields.parentId) && !isDescendant(state.groups, fields.parentId, id)
         ? fields.parentId
         : undefined
       return { ...group, ...fields, parentId: nextParent }
     }),
     /** Deletes a group, and returns it as it was, for `restoreGroup`. */
     deleteGroup: (id: string): Group | undefined => {
-      const gone = latest().find(group => group.id === id)
+      const { groups, deleted } = latest()
+      const gone = groups.find(group => group.id === id)
       if (!gone) return
-      const promoted = current
+      const promoted = groups
         .filter(group => group.id !== id)
         .map(group => group.parentId === id
           ? coerceGroup({ ...group, parentId: gone.parentId, updatedAt: stamp(group.updatedAt) }) ?? group
           : group)
-      edit(promoted, { ...sync, deleted: { ...sync.deleted, [id]: stamp(gone.updatedAt) } })
+      edit({ groups: promoted, deleted: { ...deleted, [id]: stamp(gone.updatedAt) } })
       return gone
     },
     setChannel: (groupId: string, channel: GroupChannel, included: boolean) => update(groupId, group => ({
@@ -302,13 +328,14 @@ export const createGroupStore = (storage?: Storage, events?: EventTarget) => {
     })),
     /** Restores a previously deleted group, re-attaches promoted direct subfolders, and clears its tombstone. */
     restoreGroup: (group: Group, childIds: readonly string[] = []) => {
-      if (latest().some(kept => kept.id === group.id)) return
-      const tombstone = sync.deleted[group.id] ?? 0
+      const { groups, deleted } = latest()
+      if (groups.some(kept => kept.id === group.id)) return
+      const tombstone = deleted[group.id] ?? 0
       const restoredAt = stamp(Math.max(group.updatedAt, tombstone))
-      const validParent = group.parentId && current.some(kept => kept.id === group.parentId) ? group.parentId : undefined
+      const validParent = group.parentId && groups.some(kept => kept.id === group.parentId) ? group.parentId : undefined
       const restored = coerceGroup({ ...group, parentId: validParent, updatedAt: restoredAt })
       if (!restored) return
-      const nextGroups = [...current, restored]
+      const nextGroups = [...groups, restored]
       const childSet = new Set(childIds)
       const relinked = childSet.size === 0
         ? nextGroups
@@ -316,14 +343,24 @@ export const createGroupStore = (storage?: Storage, events?: EventTarget) => {
           if (!childSet.has(entry.id) || entry.id === restored.id || isDescendant(nextGroups, restored.id, entry.id)) return entry
           return coerceGroup({ ...entry, parentId: restored.id, updatedAt: stamp(entry.updatedAt) }) ?? entry
         })
-      const { [group.id]: _dropped, ...remainingDeleted } = sync.deleted
-      edit(relinked, { ...sync, deleted: remainingDeleted })
+      const { [group.id]: _dropped, ...remainingDeleted } = deleted
+      edit({ groups: relinked, deleted: remainingDeleted })
+    },
+    /** Follows `channels`, or no longer. */
+    setFollows: (channels: readonly ChannelLike[], followed: boolean) => {
+      const { follows, deleted } = latest()
+      const last = new Map(follows.map(({ id, updatedAt }) => [id, updatedAt]))
+      const at = Object.fromEntries(channels.map(({ id }) => [id, stamp(Math.max(last.get(id) ?? 0, deleted[id] ?? 0))]))
+      const others = follows.filter(({ id }) => !(id in at))
+      edit(followed
+        ? { follows: [...others, ...coerceFollows(channels.map(channel => ({ ...channel, updatedAt: at[channel.id] })))] }
+        : { follows: others, deleted: { ...deleted, ...at } })
     },
     persists: () => persists,
     /** What src/groups/sync.ts merges, read from storage so that another tab's change is in it. */
-    snapshot: () => ({ groups: readGroups(), ...readSync() }),
+    snapshot: () => read(),
     /** Keeps what a sync step settled on, without counting it as an edit. */
-    settle: (groups: Group[], next: GroupsSync) => save(groups, next),
+    settle: save,
     /** Told after every edit made in this tab. */
     onEdit: (listener: () => void) => {
       edits.add(listener)
@@ -346,11 +383,16 @@ export const groupStore = typeof window === 'undefined'
   ? createGroupStore()
   : createGroupStore(browserStorage(), window)
 
-export const useGroups = () => {
-  const [groups, setGroups] = useState(groupStore.getGroups)
+const useKept = <T,>(get: () => T) => {
+  const [value, setValue] = useState(get)
   useEffect(() => {
-    setGroups(groupStore.getGroups())
-    return groupStore.subscribe(setGroups)
+    const refresh = () => setValue(get)
+    refresh()
+    return groupStore.subscribe(refresh)
   }, [])
-  return groups
+  return value
 }
+
+export const useGroups = () => useKept(groupStore.getGroups)
+
+export const useKeptFollows = () => useKept(groupStore.getFollows)

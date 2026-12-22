@@ -132,6 +132,13 @@ describe('feed filtering engine', () => {
     expect(matchesFeedViewFilter({ ...match, channel: { id: 'UC2', name: 'X', handle: '@blocked' } }, settings, true)).toBe(false)
     expect(matchesFeedViewFilter({ ...match, durationSeconds: 600 }, settings, true)).toBe(false)
     expect(matchesCustomFilter({ ...match, durationSeconds: 2000 }, settings.customFilters[0]!)).toBe(true)
+
+    // a page is cut before the durations are known, by every other rule
+    settings.durationFilter = { preset: 'over20' }
+    const untimed = { ...match, durationSeconds: undefined }
+    expect(matchesFeedViewFilter(untimed, settings, true)).toBe(false)
+    expect(matchesFeedViewFilter(untimed, settings, true, undefined, { ignoreDuration: true })).toBe(true)
+    expect(matchesFeedViewFilter({ ...untimed, title: 'Writing Go' }, settings, true, undefined, { ignoreDuration: true })).toBe(false)
   })
 
   it('filters Search rows and Channel shelves for blocked items and Most relevant', () => {

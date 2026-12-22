@@ -1,4 +1,5 @@
 import type { EndScreenElement } from '../frame/protocol'
+import type { ChannelLike } from '../groups/store'
 import type { Picture } from './end-screen-layout'
 import type { UpNext } from './up-next'
 
@@ -6,6 +7,7 @@ import { css } from '@emotion/react'
 import { Eye, EyeOff, Link as LinkIcon, ListVideo } from 'lucide-react'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
+import { FollowButton } from '../components/follow-button'
 import { useToggleSubscription } from '../components/subscribe-button'
 import { useSession } from '../session'
 import { signIn } from '../sign-in'
@@ -510,7 +512,7 @@ const style = css`
   }
 `
 
-const ChannelSubscribe = ({ channelId, subscribed }: { channelId: string, subscribed?: boolean }) => {
+const ChannelSubscribe = ({ channel, subscribed }: { channel: ChannelLike, subscribed?: boolean }) => {
   const { signedIn } = useSession()
   const { fetching, toggle } = useToggleSubscription()
   const [on, setOn] = useState(subscribed === true)
@@ -523,16 +525,18 @@ const ChannelSubscribe = ({ channelId, subscribed }: { channelId: string, subscr
       signIn()
       return
     }
-    void toggle(channelId, on, (restored) => {
+    void toggle(channel.id, on, (restored) => {
       if (mountedRef.current) setOn(restored)
     }).then((next) => {
       if (next !== undefined && mountedRef.current) setOn(next)
     })
   }
   return (
-    <button type='button' className='subscribe' aria-pressed={on} title={on ? 'Subscribed' : 'Subscribe'} disabled={fetching} onClick={onClick}>
-      {on ? 'Subscribed' : 'Subscribe'}
-    </button>
+    <FollowButton className='subscribe' channel={channel}>
+      <button type='button' className='subscribe' aria-pressed={on} title={on ? 'Subscribed' : 'Subscribe'} disabled={fetching} onClick={onClick}>
+        {on ? 'Subscribed' : 'Subscribe'}
+      </button>
+    </FollowButton>
   )
 }
 
@@ -580,7 +584,10 @@ const ElementView = (
             ? (
               <>
                 <a className='card-title' href={href} target='_blank' rel='noopener' tabIndex={-1}>{element.title}</a>
-                <ChannelSubscribe channelId={element.channelId} subscribed={element.subscribed} />
+                <ChannelSubscribe
+                  channel={{ id: element.channelId, name: element.title, avatar: element.image }}
+                  subscribed={element.subscribed}
+                />
               </>
             )
             : <span className='card-title'>{element.title}</span>}

@@ -1275,6 +1275,8 @@ type Query {
   # must not select those, or it writes nulls over what other views cached for
   # the same video.
   channelUploads(channelId: ID!, includeDurations: Boolean): [Video!]!
+  # The first page of a channel's Videos tab, for the durations its feed lacks.
+  channelDurations(channelId: ID!): [Video!]!
   # Results are heterogeneous: see the SearchResult union. A cursor is bound to
   # the query AND the filter set that minted it, so changing a filter starts a
   # fresh feed rather than paging the previous one's results.

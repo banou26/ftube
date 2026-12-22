@@ -4,6 +4,7 @@ import {
   createGroupStore,
   DEFAULT_EMOJI,
   directSubgroups,
+  FOLLOWS_KEY,
   GROUPS_KEY,
   GROUPS_SYNC_KEY,
   groupAncestors,
@@ -170,9 +171,61 @@ describe('group store', () => {
     expect(Object.keys(JSON.parse(data.get(GROUPS_SYNC_KEY) ?? '{}').deleted)).toEqual([group.id])
     expect(store.snapshot().deleted[group.id]).toBeGreaterThan(group.updatedAt)
 
-    store.settle([], { file: 'account-file', deleted: {} })
+    store.settle({ groups: [], follows: [], file: 'account-file', deleted: {} })
     expect(edits).toBe(2)
-    expect(createGroupStore(storage).snapshot()).toEqual({ groups: [], file: 'account-file', deleted: {} })
+    expect(createGroupStore(storage).snapshot()).toEqual({ groups: [], follows: [], file: 'account-file', deleted: {} })
+  })
+
+  it('follows channels and drops them, for a new store and another tab too, each as an edit to sync', () => {
+    const { storage } = memoryStorage()
+    const events = new EventTarget()
+    const store = createGroupStore(storage)
+    const otherTab = createGroupStore(storage, events)
+    let edits = 0
+    store.onEdit(() => { edits += 1 })
+    // as a page has it: more fields than a follow keeps, and no picture
+    store.setFollows([ALPHA, { ...BETA, avatar: null, handle: '@beta' } as never, { id: 'no-channel', name: 'x' }], true)
+    const followed = [{ ...ALPHA, updatedAt: expect.any(Number) }, { ...BETA, updatedAt: expect.any(Number) }]
+    expect(store.getFollows()).toEqual(followed)
+    expect(createGroupStore(storage).getFollows()).toEqual(followed)
+    events.dispatchEvent(storageEvent(FOLLOWS_KEY))
+    expect(otherTab.getFollows()).toEqual(followed)
+
+    otherTab.setFollows([ALPHA], false)
+    store.setFollows([BETA], false)
+    expect(store.getFollows()).toEqual([])
+    expect(Object.keys(store.snapshot().deleted)).toEqual([ALPHA.id, BETA.id])
+    expect(edits).toBe(2)
+  })
+
+  it('reads no follows of an account that a build without follows took out of the browser', () => {
+    const { storage, data } = memoryStorage()
+    const store = createGroupStore(storage)
+    store.setFollows([ALPHA], true)
+    store.settle({ ...store.snapshot(), file: 'account-file' })
+    expect(createGroupStore(storage).getFollows()).toHaveLength(1)
+
+    data.set(GROUPS_KEY, '[]')
+    data.set(GROUPS_SYNC_KEY, '{"deleted":{}}')
+    expect(createGroupStore(storage).snapshot()).toEqual({ groups: [], follows: [], deleted: {} })
+    // the browser's own list has no account file to miss
+    store.settle({ groups: [], follows: [], deleted: {} })
+    store.setFollows([BETA], true)
+    expect(createGroupStore(storage).getFollows()).toHaveLength(1)
+  })
+
+  it('never shows another tab an empty list while it saves which account the follows are of', () => {
+    const { storage } = memoryStorage()
+    const store = createGroupStore(storage)
+    store.setFollows([ALPHA], true)
+    const seen: number[] = []
+    const { setItem } = storage
+    storage.setItem = (key, value) => {
+      setItem(key, value)
+      seen.push(createGroupStore(storage).getFollows().length)
+    }
+    store.settle({ ...store.snapshot(), file: 'account-file' })
+    expect(seen).toEqual([1, 1, 1])
   })
 
   it('nests folders, prevents cycles, aggregates descendant channels, and promotes children on delete', () => {

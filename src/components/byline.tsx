@@ -155,7 +155,7 @@ const CollaboratorsDialog = (
             {subscribe ? undefined : <ChevronRight size={24} strokeWidth={1.5} aria-hidden='true' />}
           </CreatorLink>
           {subscribe
-            ? <SubscribeButton channelId={channel.id} subscribed={channel.isSubscribed} notificationLevel={channel.notificationLevel} compact />
+            ? <SubscribeButton channel={channel} subscribed={channel.isSubscribed} notificationLevel={channel.notificationLevel} compact />
             : undefined}
         </li>
       ))}

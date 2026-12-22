@@ -47,6 +47,8 @@ const NOT_FETCHED_FROM_THE_PAGE: Record<string, string[]> = {
   'github.com': ['src/components/guide.tsx'],
   // External Google My Activity links opened in a new tab by the user from Watch history controls, never fetched by the page
   'myactivity.google.com': ['src/routes/feed-history.tsx'],
+  // Google's export of a person's subscriptions, a link the viewer opens in a new tab
+  'takeout.google.com': ['src/components/import-follows.tsx'],
   // Opened only inside FKN's attached popup/inline window, never fetched directly by the page
   'accounts.google.com': ['src/sign-in.ts'],
 }

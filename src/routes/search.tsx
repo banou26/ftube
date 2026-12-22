@@ -1108,7 +1108,7 @@ const SearchPage = () => {
                   </div>
                   <div className='channel-actions'>
                     <SubscribeButton
-                      channelId={row.id}
+                      channel={row}
                       subscribed={row.isSubscribed}
                       notificationLevel={row.notificationLevel}
                     />

@@ -331,7 +331,7 @@ test('preserves Watch playback keys and lets Escape step focus out of player whi
 
   const player = page.locator('[data-player-root]')
   await expect(player).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByRole('main').getByRole('button', { name: 'Subscribe', exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('main').getByRole('button', { name: 'Follow', exact: true })).toBeVisible({ timeout: 30_000 })
 
   // From body/player on Watch, pressing Escape steps focus into watch page controls outside [data-player-root].
   await page.keyboard.press('Escape')
@@ -489,7 +489,7 @@ test('APP-1151: surfaces live shortcut hints, global ? dialog, compact entry poi
   await page.locator('[data-kb-card="true"] a[href^="/watch"]').first().click()
   await expect(page).toHaveURL(/\/watch\?v=homevid01/)
   await expect(page.locator('[data-player-root]')).toBeVisible({ timeout: 30_000 })
-  await expect(main.getByRole('button', { name: 'Subscribe', exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(main.getByRole('button', { name: 'Follow', exact: true })).toBeVisible({ timeout: 30_000 })
 
   const playerHint = page.locator('[data-kb-nav-player-hint="true"]')
   await expect(playerHint).toBeVisible()

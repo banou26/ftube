@@ -140,6 +140,29 @@ test('renders creator hearts, vertical reply thread connectors, creator pills, a
   expect(posted.replies).toEqual([{ actionsToken: 'tok-1', text: 'Great👏' }])
 })
 
+test('signed out, Follow on a commenter\'s card waits for the name of the channel', async ({ page }) => {
+  await page.goto('/privacy')
+  const root = page.locator('[data-comments-harness="true"]')
+  await expect(async () => {
+    if (await root.count() === 0) {
+      await page.evaluate(async (path) => {
+        const harness = await import(path) as typeof import('./fixtures/comments-harness')
+        const holdProfile = new Promise<void>((resolve) => { Object.assign(window, { answerProfile: resolve }) })
+        harness.mountCommentsHarness({ signedOut: true, holdProfile })
+      }, HARNESS)
+    }
+    await expect(root.locator('.comment')).toHaveCount(2, { timeout: 5_000 })
+  }).toPass({ timeout: 120_000 })
+
+  await root.getByRole('button', { name: 'View @fan profile', exact: true }).click()
+  const card = page.locator('[data-comment-profile-card="UC1"]')
+  const follow = card.getByRole('button', { name: 'Follow', exact: true })
+  await expect(follow).toBeDisabled()
+  await page.evaluate(() => (window as unknown as { answerProfile: () => void }).answerProfile())
+  await expect(follow).toBeEnabled()
+  await expect(card).toContainText('Fan Commenter')
+})
+
 test('opens mini profile card when clicking top-level or reply commenter avatar', async ({ page }) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())

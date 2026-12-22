@@ -255,7 +255,7 @@ export const SearchCard = ({ card }: { card: SearchCardData }) => {
         <div className='card-about'>
           {channel.description ? <p className='card-description'>{channel.description}</p> : undefined}
           <div className='card-actions'>
-            <SubscribeButton channelId={channel.id} subscribed={channel.isSubscribed} notificationLevel={channel.notificationLevel} />
+            <SubscribeButton channel={channel} subscribed={channel.isSubscribed} notificationLevel={channel.notificationLevel} />
             <GroupsButton
               channel={{ id: channel.id, name: channel.name, avatar: channel.avatar ?? undefined }}
               hints={{ handle: channel.handle, description: channel.description, isVerifiedArtist: channel.isVerifiedArtist }}

@@ -1,4 +1,6 @@
 import type { TargetedEvent } from 'preact'
+import type { GuideSubscriptionsQuery } from '../generated/graphql'
+import type { Follow } from '../groups/store'
 
 import { css } from '@emotion/react'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
@@ -18,6 +20,7 @@ import { openEasterEggOverlay, recordVersionClick } from '../easter-egg/header-b
 import { signIn } from '../sign-in'
 import { sortGuideSubscriptions } from '../sources/youtube/normalize'
 import { useChannelPages } from '../subscriptions/channel-pages'
+import { byName, useFollows } from '../subscriptions/follows'
 import { useLoadedUploadCounts } from '../subscriptions/loaded-uploads'
 import {
   channelIdFromPath,
@@ -49,6 +52,8 @@ const GUIDE_SUBSCRIPTIONS_QUERY = gql(`
     }
   }
 `)
+
+type Subscription = GuideSubscriptionsQuery['subscribedChannels'][number]
 
 type GuideEntry = {
   label: string
@@ -125,7 +130,8 @@ const UpdateBadge = ({ count }: { count?: number }) => {
   return <span className='sub-new-count' role='img' aria-label={label} title={label}>{count > 99 ? '99+' : count}</span>
 }
 
-const SubscriptionRail = () => {
+/** YouTube's subscriptions, or the channels followed in FTube while signed out of it. */
+const SubscriptionRail = ({ follows }: { follows?: readonly Follow[] }) => {
   const { ready, signedIn, accounts, handle } = useSession()
   const [path] = useLocation()
   const [expanded, setExpanded] = useState(true)
@@ -135,7 +141,7 @@ const SubscriptionRail = () => {
   const counts = useLoadedUploadCounts(signedIn ? account ? channelKey(account) : handle : undefined)
   const seen = useSeenSubscriptions()
   const [{ data }] = useQuery({ query: GUIDE_SUBSCRIPTIONS_QUERY, pause: !signedIn })
-  const channels = data?.subscribedChannels ?? []
+  const channels: (Pick<Subscription, 'id' | 'name'> & Partial<Subscription>)[] = follows ? byName(follows) : data?.subscribedChannels ?? []
 
   useEffect(() => {
     if (ready && !signedIn) clearSeenSubscriptions()
@@ -143,8 +149,8 @@ const SubscriptionRail = () => {
 
   useEffect(() => {
     const channelId = channelIdFromPath(path)
-    if (channelId) markSubscriptionSeen(channelId)
-  }, [path])
+    if (signedIn && channelId) markSubscriptionSeen(channelId)
+  }, [path, signedIn])
 
   useEffect(() => {
     if (data?.subscribedChannels) reconcileSeenSubscriptions(data.subscribedChannels)
@@ -216,7 +222,7 @@ const SubscriptionRail = () => {
               href={href}
               className={active ? 'item active' : 'item'}
               aria-current={active ? 'page' : undefined}
-              onClick={() => markSubscriptionSeen(channel.id)}
+              onClick={() => { if (signedIn) markSubscriptionSeen(channel.id) }}
             >
               {channel.avatar
                 ? <img className='avatar' loading='lazy' src={channel.avatar} alt='' referrerpolicy='no-referrer' />
@@ -744,18 +750,22 @@ const GitHubIcon = () => (
 const GuideSections = ({ onActivateEasterEgg, onClose }: { onActivateEasterEgg?: () => void, onClose?: () => void } = {}) => {
   const session = useSession()
   const { handle, ready, signedIn } = session
+  const follows = useFollows()
   const hideShorts = useSetting('hideShorts')
   const mainEntries = hideShorts ? MAIN_ENTRIES.filter(entry => entry.href !== '/shorts') : MAIN_ENTRIES
   // until the session answers, keep the signed-in layout, so a signed-in guide never rearranges itself on load
   const signedOut = ready && !signedIn
+  const following = Boolean(follows?.length)
+  const signedOutEntries = following ? SIGNED_OUT_ENTRIES.filter(entry => entry !== SUBSCRIPTIONS_ENTRY) : SIGNED_OUT_ENTRIES
   return (
     <div css={sectionsStyle}>
       <div className='section'>
         {mainEntries.map(entry => <GuideLink key={entry.label} entry={entry} showKeycaps onClose={onClose} />)}
-        {signedOut ? SIGNED_OUT_ENTRIES.map(entry => <GuideLink key={entry.label} entry={entry} showKeycaps onClose={onClose} />) : undefined}
+        {signedOut ? signedOutEntries.map(entry => <GuideLink key={entry.label} entry={entry} showKeycaps onClose={onClose} />) : undefined}
       </div>
       {signedOut ? undefined : <YouSection handle={handle} viewer={ready ? playlistViewer(session) : undefined} />}
       <GroupsSection />
+      {(!signedOut || following) && <SubscriptionRail follows={follows} />}
       {signedOut
         ? (
           <div className='section'>
@@ -766,7 +776,7 @@ const GuideSections = ({ onActivateEasterEgg, onClose }: { onActivateEasterEgg?:
             </button>
           </div>
         )
-        : <SubscriptionRail />}
+        : undefined}
       <div className='footer'>
         <div className='footer-links'>
           <Link href='/privacy'>Privacy</Link>

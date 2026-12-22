@@ -888,7 +888,7 @@ export const ChannelPage = ({ id, base, tab }: { id: string, base: string, tab?:
                     hints={{ handle: channel.handle, description: channel.description, tags: channel.tags ?? undefined, isVerifiedArtist: channel.isVerifiedArtist }}
                   />
                   <SubscribeButton
-                    channelId={channel.id}
+                    channel={channel}
                     subscribed={channel.isSubscribed}
                     notificationLevel={channel.notificationLevel}
                   />

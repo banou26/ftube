@@ -5,14 +5,17 @@ import { useMutation } from 'urql'
 import { pillStyle } from './ui/choice-styles'
 import { Bell, BellOff, BellRing, ExpandMore, Unsubscribe } from './symbols'
 import type { NotificationLevel } from '../generated/graphql'
+import type { ChannelLike } from '../groups/store'
 
 import { gql } from '../generated'
 import { bellState, INBOX_TYPES } from '../notifications/filters'
 import { useInboxPreferences } from '../notifications/preferences'
 import { lineFor } from './data-failure'
+import { FollowButton } from './follow-button'
 import { MenuDivider, MenuItem, Popup, useDismiss } from './ui/popup'
 import { showToast } from './ui/toast'
 import { signIn } from '../sign-in'
+import { useFollows } from '../subscriptions/follows'
 import { showUndoableToast } from '../undo'
 
 // The mutation does not refetch the channel, so anything else would come back null
@@ -209,17 +212,26 @@ const inboxHeading = css`
   color: var(--text-secondary);
 `
 
-export const SubscribeButton = (
-  { channelId, subscribed, notificationLevel, compact = false, tabIndex, active = true, onOpenChange }: {
-    channelId?: string
-    subscribed?: boolean | null
-    notificationLevel?: NotificationLevel | null
-    /** Renders a single compact bell trigger pill when subscribed, putting notification levels and Unsubscribe inside its popup. */
-    compact?: boolean
-    tabIndex?: number
-    active?: boolean
-    onOpenChange?: (open: boolean) => void
-  },
+type SubscribeProps = {
+  subscribed?: boolean | null
+  notificationLevel?: NotificationLevel | null
+  /** Renders a single compact bell trigger pill when subscribed, putting notification levels and Unsubscribe inside its popup. */
+  compact?: boolean
+  tabIndex?: number
+  active?: boolean
+  onOpenChange?: (open: boolean) => void
+}
+
+/** Subscribe on YouTube, or Follow in FTube itself while signed out of it. */
+export const SubscribeButton = ({ channel, ...props }: SubscribeProps & { channel?: ChannelLike | null }) => {
+  const follows = useFollows()
+  return follows
+    ? <div css={subscribeStyle}><FollowButton className='subscribe' channel={channel} tabIndex={props.tabIndex} /></div>
+    : <YouTubeSubscribe channelId={channel?.id} {...props} />
+}
+
+const YouTubeSubscribe = (
+  { channelId, subscribed, notificationLevel, compact = false, tabIndex, active = true, onOpenChange }: SubscribeProps & { channelId?: string },
 ) => {
   const { fetching: subscribing, toggle } = useToggleSubscription()
   const [levelState, setLevel] = useMutation(SET_NOTIFICATION_LEVEL)
@@ -336,7 +348,7 @@ export const SubscribeButton = (
 
   const onToggle = () => {
     if (!channelId) return
-    // Signed-out reads leave isSubscribed absent, which is what distinguishes them
+    // a read that did not know the viewer leaves isSubscribed absent
     if (subscribed === undefined || subscribed === null) {
       signIn()
       return

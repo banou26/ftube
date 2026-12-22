@@ -116,7 +116,7 @@ test('a broad search shows the topic card in a right column, dropped below 1091p
   await expect(topic.getByRole('link', { name: 'Minecraft Video game • Released: 2009', exact: true }))
     .toHaveAttribute('href', '/channel/UCQvWX73GQygcwXOTSf_VDVg')
   await expect(topic.locator('.topic-avatar')).toHaveCount(0)
-  await expect(topic.getByRole('button', { name: 'Subscribe' })).toHaveCount(0)
+  await expect(topic.getByRole('button', { name: /Subscribe|Follow/ })).toHaveCount(0)
   await expect(topic.getByRole('heading', { name: 'Minecraft', exact: true })).toHaveCSS('font-size', '18px')
   await expect(topic.getByRole('link', { name: 'Introducing Minecraft Realms Pro Minecraft • 170K • 11h ago', exact: true }))
     .toHaveAttribute('href', '/watch?v=8JGY7vGkMX0')
@@ -142,7 +142,7 @@ test('a broad search shows the topic card in a right column, dropped below 1091p
   await expect(topic).toBeHidden()
 })
 
-test('a channel search shows the topic card avatar and Subscribe button and styles the shelf expand button', async ({ page }) => {
+test('a channel search shows the topic card avatar and Follow button and styles the shelf expand button', async ({ page }) => {
   test.setTimeout(240_000)
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/results?search_query=mkbhd')
@@ -161,9 +161,9 @@ test('a channel search shows the topic card avatar and Subscribe button and styl
   await expect(head.locator('[data-badge="verified"]')).toBeVisible()
   await expect(head.getByText('@mkbhd', { exact: true })).toBeVisible()
 
-  const subscribe = head.getByRole('button', { name: 'Subscribe', exact: true })
-  await expect(subscribe).toBeVisible()
-  expect(await subscribe.evaluate(button => button.closest('a'))).toBeNull()
+  const follow = head.getByRole('button', { name: 'Follow', exact: true })
+  await expect(follow).toBeVisible()
+  expect(await follow.evaluate(button => button.closest('a'))).toBeNull()
 
   const latest = page.getByRole('region', { name: 'Latest from Marques Brownlee' })
   await expect(latest).toBeVisible()

@@ -1,11 +1,11 @@
-import type { Deleted, Group, GroupStore, GroupsSync } from './store'
+import type { Deleted, GroupStore, Kept } from './store'
 
 import { E2E_RETIRED_FORMAT_MESSAGE, E2E_STALE_EPOCH_MESSAGE } from '@fkn/lib/messages'
 
-import { coerceGroups, coerceSync } from './store'
+import { coerceFollows, coerceGroups, coerceSync } from './store'
 
 /**
- * The account's groups: one file, which FKN seals in this browser before it is stored.
+ * The account's groups and followed channels: one file, which FKN seals in this browser before it is stored.
  *
  * v2 adds `parentId` for nested folders and reads v1 once on migration, leaving v1 untouched so older builds do not
  * overwrite v2 without `parentId`.
@@ -14,26 +14,36 @@ export const GROUPS_V1_PATH = 'groups/v1/groups.json'
 export const GROUPS_PATH = 'groups/v2/groups.json'
 
 /** The file. `file` is a random id minted with it, so a browser can tell another account's groups from this one's. */
-export type GroupsFile = { file: string, groups: Group[], deleted: Deleted }
+export type GroupsFile = Kept & { file: string }
 
-type Side = { groups: Group[], deleted: Deleted }
+type Side = Omit<Kept, 'file'>
 
-const NONE: Side = { groups: [], deleted: {} }
+const NONE: Side = { groups: [], follows: [], deleted: {} }
+
+const mergeById = <Item extends { id: string, updatedAt: number }>(theirs: Item[], ours: Item[], deleted: Deleted) => {
+  const byId = new Map<string, Item>()
+  for (const item of [...theirs, ...ours]) {
+    const kept = byId.get(item.id)
+    if (!kept || item.updatedAt > kept.updatedAt) byId.set(item.id, item)
+  }
+  return [...byId.values()].filter(item => !(item.id in deleted) || item.updatedAt > deleted[item.id]!)
+}
 
 /**
- * One list out of two copies. Per group the later `updatedAt` wins, `theirs` on a tie, and a deletion wins over a copy
- * not edited after it. The order is `theirs`, then the groups only `ours` holds.
+ * One copy out of two. Per group, and per followed channel, the later `updatedAt` wins, `theirs` on a tie, and a
+ * deletion wins over a copy not edited after it. The order is `theirs`, then those only `ours` holds.
  */
 export const mergeGroups = (theirs: Side, ours: Side): Side => {
   const deleted = { ...theirs.deleted }
   for (const [id, at] of Object.entries(ours.deleted)) deleted[id] = Math.max(deleted[id] ?? 0, at)
-  const byId = new Map<string, Group>()
-  for (const group of [...theirs.groups, ...ours.groups]) {
-    const kept = byId.get(group.id)
-    if (!kept || group.updatedAt > kept.updatedAt) byId.set(group.id, group)
+  // an imported channel has no picture, and would take the one the other copy has away from every device
+  const pictures = new Map([...ours.follows, ...theirs.follows].filter(({ avatar }) => avatar).map(({ id, avatar }) => [id, avatar]))
+  return {
+    groups: mergeById(theirs.groups, ours.groups, deleted),
+    follows: mergeById(theirs.follows, ours.follows, deleted)
+      .map(follow => follow.avatar ? follow : { ...follow, avatar: pictures.get(follow.id) }),
+    deleted,
   }
-  const live = (group: Group) => !(group.id in deleted) || group.updatedAt > deleted[group.id]!
-  return { groups: [...byId.values()].filter(live), deleted }
 }
 
 const unreadable = () => new Error('groups: the account file is not one this build reads')
@@ -47,7 +57,12 @@ export const parseGroupsFile = (text: string): GroupsFile => {
     throw unreadable()
   }
   if (typeof value?.file !== 'string' || !value.file) throw unreadable()
-  return { file: value.file, groups: coerceGroups(value.groups), deleted: coerceSync({ deleted: value.deleted }).deleted }
+  return {
+    file: value.file,
+    groups: coerceGroups(value.groups),
+    follows: coerceFollows(value.follows),
+    deleted: coerceSync({ deleted: value.deleted }).deleted,
+  }
 }
 
 // sealed under a key the account has since reset, or in an envelope the lib no longer opens: no read ever opens it
@@ -135,7 +150,7 @@ export const groupSync = ({ store, cloud, onAccountChange, lock, onStatus, newId
     const before = store.snapshot()
     if (availability === 'disconnected') {
       // the account's groups leave with it, and deletions only matter while there is an account copy to merge
-      if (before.file || Object.keys(before.deleted).length > 0) store.settle(before.file ? [] : before.groups, { deleted: {} })
+      if (before.file || Object.keys(before.deleted).length > 0) store.settle(before.file ? NONE : { ...before, deleted: {} })
       onStatus?.('signed-out')
       return
     }
@@ -173,7 +188,7 @@ export const groupSync = ({ store, cloud, onAccountChange, lock, onStatus, newId
     const file = theirs?.file ?? newId()
     const changed = gone || migratedFromV1 || (theirs
       ? !same({ file, ...merged }, theirs)
-      : merged.groups.length > 0 || Object.keys(merged.deleted).length > 0)
+      : !same(merged, NONE))
     let held = theirs !== undefined
     if (changed) {
       // the read that found the file gone drops a key from before a reset, and a write with none raises FKN's card
@@ -194,8 +209,7 @@ export const groupSync = ({ store, cloud, onAccountChange, lock, onStatus, newId
       void start()
       return
     }
-    const sync: GroupsSync = held ? { file, deleted: merged.deleted } : { deleted: merged.deleted }
-    store.settle(merged.groups, sync)
+    store.settle(held ? { file, ...merged } : merged)
     onStatus?.('synced')
   }
 

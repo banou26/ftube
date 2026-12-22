@@ -2592,6 +2592,7 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, homeSeen, o
       void response.body?.cancel().catch(() => {})
       return tabUploads(channelId)
     },
+    channelDurations: browseVideosTab,
     search: async (query, filters, cursor) => {
       const kind = `search:${query}:${filterKey(filters)}`
       if (cursor) return searchContinuations.resolve(kind, cursor)

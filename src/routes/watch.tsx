@@ -70,6 +70,7 @@ import { useEffectiveChapters } from '../player/use-effective-chapters'
 import { descriptionOf, WATCH_META_QUERY } from '../player/watch-query'
 import { Menu, MenuItem } from '../components/ui/menu'
 import { useSetting } from '../settings'
+import { useFollows } from '../subscriptions/follows'
 import { resolveWatchBackdropLayers } from '../theme/background'
 import { useBackgroundImage } from '../theme/background-storage'
 
@@ -1320,6 +1321,7 @@ const WatchPage = () => {
   const displayTitle = watch?.title ? deArrow.title : undefined
   useDocumentTitle(displayTitle)
   const channel = watch?.channel
+  const follows = useFollows()
   const unavailable = watch?.unavailableText ?? undefined
   const appliedClipRef = useRef<{ videoId: string, clip: ClipRange | undefined } | undefined>(undefined)
 
@@ -1754,7 +1756,7 @@ const WatchPage = () => {
                         </CollaboratorsButton>
                       </div>
                       <div css={subscribeStyle}>
-                        <CollaboratorsButton channels={watch.collaborators} subscribe className='subscribe'>Subscribe</CollaboratorsButton>
+                        <CollaboratorsButton channels={watch.collaborators} subscribe className='subscribe'>{follows ? 'Follow' : 'Subscribe'}</CollaboratorsButton>
                       </div>
                     </div>
                   )
@@ -1780,7 +1782,7 @@ const WatchPage = () => {
                           : undefined}
                       </div>
                       <SubscribeButton
-                        channelId={channel.id}
+                        channel={channel}
                         subscribed={channel.isSubscribed}
                         notificationLevel={channel.notificationLevel}
                         compact

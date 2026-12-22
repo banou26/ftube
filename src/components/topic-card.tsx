@@ -258,7 +258,7 @@ export const TopicCard = ({ topic, subscribed, notificationLevel }: {
           ? (
             <div className={topic.avatar ? 'topic-actions indented' : 'topic-actions'}>
               <SubscribeButton
-                channelId={topic.channelId}
+                channel={topic.channelId ? { id: topic.channelId, name: topic.title, avatar: topic.avatar } : undefined}
                 subscribed={subscribed}
                 notificationLevel={notificationLevel}
               />
