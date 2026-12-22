@@ -28,6 +28,8 @@ declare global {
       emitPeerChat: (from: string, text: string, options?: { name?: string }) => void
       emitSelfChat: (text: string) => void
       emitPeerBurst: (from: string, texts: string[], options?: { name?: string }) => void
+      /** The room was empty for a while, as when the computer slept, and is made anew under the same party. */
+      makeRoomAnew: () => void
       setPlayerMode: (mode: PlayerMode) => void
       setControlsVisible: (visible: boolean) => void
       enterFullscreen: () => void
@@ -146,7 +148,7 @@ const createControlledParty = ({
     deliverEnvelope(from, chatFrame(text))
   }
 
-  return { store, introduce, say, sent, role, closeChannel: () => bc?.close() }
+  return { store, introduce, say, sent, role, makeAnew: () => { seq = 0 }, closeChannel: () => bc?.close() }
 }
 
 const namespacedStorage = (prefix: string): StorageLike => ({
@@ -403,6 +405,7 @@ export const mountPartyOverScreenHarness = async ({
     emitPeerBurst: (from, texts, options = {}) => {
       for (const text of texts) controller.say(from, text, options.name)
     },
+    makeRoomAnew: controller.makeAnew,
     setPlayerMode: (nextMode) => {
       currentMode = nextMode
       rerender()

@@ -58,21 +58,19 @@ export const PartyChatOverlay = ({
   }, [settingsStore, activeParty])
 
   // only what is said while this is on screen, so nothing from before is shown again
-  const shownRef = useRef(0)
   const project = useRef(() => {})
   project.current = () => {
-    const lines = store.chat.lines()
-    const said = lines.filter(line => line.seq > shownRef.current)
-    // none are left when a party ends, and the next room counts from the start
-    shownRef.current = lines.at(-1)?.seq ?? 0
-    if (store.getState().status !== 'active' || !settingsStore.get().overScreen.enabled) return
+    // told for each new line, and with none left once the party ends
+    const line = store.chat.lines().at(-1)
+    if (!line || store.getState().status !== 'active' || !settingsStore.get().overScreen.enabled) return
+    const { at, seq, from, self, text } = line
     // a row keeps who sent it, and its picture is read from Social at each draw (`avatarOf`)
-    pendingRowsRef.current.push(...said.map(({ seq, from, self, text }) => partyChatMessageToRow({
-      id: `party:${from}:${seq}`,
+    pendingRowsRef.current.push(partyChatMessageToRow({
+      id: `party:${from}:${at}:${seq}`,
       from,
       authorName: partySenderLabel({ from, self, resolvedName: store.nameOf(from) }),
       text,
-    })))
+    }))
     if (flushScheduledRef.current) return
     flushScheduledRef.current = true
     queueMicrotask(() => {
@@ -88,10 +86,7 @@ export const PartyChatOverlay = ({
       })
     })
   }
-  useEffect(() => {
-    shownRef.current = store.chat.lines().at(-1)?.seq ?? 0
-    return store.chat.subscribe(() => project.current())
-  }, [store])
+  useEffect(() => store.chat.subscribe(() => project.current()), [store])
 
   if (!activeParty) return null
 

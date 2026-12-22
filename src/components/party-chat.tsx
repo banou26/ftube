@@ -5,7 +5,7 @@ import type { OverScreenSettings } from './over-screen-messages'
 
 import { css } from '@emotion/react'
 import { MessageCircle, Send, SlidersHorizontal, Sparkles, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { CHAT_MAX_CHARS } from '@banou/watch-together/chat'
 
@@ -426,6 +426,9 @@ const style = css`
   }
 `
 
+// a room made anew after everybody was away counts its lines from the start again
+const keyOf = ({ at, seq }: { at: number, seq: number }) => `${at}:${seq}`
+
 const senderLabel = (line: { from: string, name?: string, self: boolean }, store: PartyStore) =>
   partySenderLabel({
     from: line.from,
@@ -458,11 +461,18 @@ export const PartyChat = ({
   const active = state.status === 'active'
   const invite = active ? state.invite : undefined
   const lines = usePartyChat(store)
-  // the last line seen, in the room's own order
-  const [seen, setSeen] = useState(0)
-  const unread = open ? 0 : lines.filter(line => line.seq > seen && !line.self).length
+  const [unread, setUnread] = useState(() => lines.filter(line => !line.self).length)
+  useLayoutEffect(() => {
+    if (open) return setUnread(0)
+    return store.chat.subscribe(() => {
+      // told for each new line, and with none left once the party ends
+      const line = store.chat.lines().at(-1)
+      setUnread(count => line ? count + Number(!line.self) : 0)
+    })
+  }, [open, store])
   // the number of lines stops growing once the oldest ones go
-  const last = lines.at(-1)?.seq ?? 0
+  const last = lines.at(-1)
+  const lastKey = last && keyOf(last)
 
   useEffect(() => settingsStore.subscribePreviewActive(setPreviewActive), [settingsStore])
 
@@ -470,7 +480,6 @@ export const PartyChat = ({
     setOpen(false)
     setSettingsOpen(false)
     settingsStore.setPreviewActive(false)
-    setSeen(0)
     setDraft('')
   }, [invite, settingsStore])
 
@@ -503,10 +512,9 @@ export const PartyChat = ({
 
   useEffect(() => {
     if (!open) return
-    setSeen(last)
     const list = listRef.current
     if (list) list.scrollTop = list.scrollHeight
-  }, [open, last])
+  }, [open, lastKey])
 
   if (!active) return null
 
@@ -589,7 +597,7 @@ export const PartyChat = ({
               {lines.length === 0
                 ? <span className='empty'>No messages yet.</span>
                 : lines.map((line) => (
-                  <div key={line.seq} className={line.self ? 'line self' : 'line'}>
+                  <div key={keyOf(line)} className={line.self ? 'line self' : 'line'}>
                     <span className='who'>
                       <PartyAvatar person={store.personOf(line.from)} size={avatarSize} />
                       <span>{senderLabel(line, store)}</span>

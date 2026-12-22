@@ -216,6 +216,32 @@ test('projects viewport overlays across scrolled pages, navigation, miniplayer, 
   await page.evaluate(() => window.__partyOverScreenHarness?.exitFullscreen())
 })
 
+test('each new line counts once and shows once over the video, also in a room made anew (APP-2030)', async ({ page }) => {
+  await mount(page)
+  const toggle = page.getByRole('button', { name: /^Party chat/ })
+  const unread = toggle.locator('.unread')
+  const overVideo = partyOverlay(page).locator('[data-overlay-item]')
+  await expect(unread).toHaveText('1')
+
+  await toggle.click()
+  const panel = page.getByRole('region', { name: 'Party chat' })
+  await panel.getByRole('button', { name: 'Over-screen messages', exact: true }).click()
+  await page.evaluate(() => window.__partyOverScreenHarness?.emitPeerBurst('guest-b', ['one', 'two']))
+  await expect(overVideo).toHaveCount(2)
+  await panel.getByRole('button', { name: 'Close chat', exact: true }).click()
+  await expect(panel).toHaveCount(0)
+  await expect(unread).toHaveCount(0)
+
+  await page.evaluate(() => {
+    window.__partyOverScreenHarness?.makeRoomAnew()
+    window.__partyOverScreenHarness?.emitPeerBurst('guest-b', ['three', 'four'])
+    window.__partyOverScreenHarness?.emitSelfChat('mine')
+  })
+  await expect(unread).toHaveText('2')
+  await expect(overVideo.filter({ hasText: /three|four|mine/ })).toHaveCount(3)
+  await expect(overVideo.filter({ hasText: /one|two/ })).toHaveCount(2)
+})
+
 test('supports all Live Chat over-screen options, preview-when-off, slow mode, avatars/usernames, Escape layering, reset, persistence, and leave cleanup', async ({ page }) => {
   await mount(page)
   await page.getByRole('button', { name: 'Party chat', exact: true }).click()
