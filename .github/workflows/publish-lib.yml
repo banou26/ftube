@@ -6,7 +6,8 @@
 # changing repository casing breaks publishing and has to be re-registered on npmjs.org by hand.
 #
 # Only a version bump above 0.0.0 publishes. Every release is signed in place against FTube's app
-# key list with FKN_RELEASE_KEY and verified the way a device verifies it.
+# key list with FKN_RELEASE_KEY, which lies in the `release` environment only main can use, and
+# verified the way a device verifies it.
 name: Publish
 
 on:
@@ -37,6 +38,7 @@ jobs:
         github.event.workflow_run.head_sha == github.sha
       )
     runs-on: ubuntu-24.04
+    environment: release
     timeout-minutes: 60
     permissions:
       id-token: write
