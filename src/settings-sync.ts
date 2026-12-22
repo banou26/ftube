@@ -3,9 +3,12 @@ import type { InboxFilterPreferences, InboxType } from './notifications/filters'
 
 import { E2E_RETIRED_FORMAT_MESSAGE, E2E_STALE_EPOCH_MESSAGE } from '@fkn/lib/messages'
 
+import { coerceOverScreenSettings } from './components/over-screen-messages'
+import { readFeedViewSettings } from './feeds/settings'
 import { FKN_BOUND_MS, within, type GroupSyncOutcome } from './groups/sync'
 import { merge, record, same } from './merge'
 import { INBOX_TYPES } from './notifications/filters'
+import { coercePartyChatSettings } from './party/over-screen'
 import { playerProfileDraft } from './player/control-profiles'
 import { defaultPreferences, type preferences } from './preferences'
 import { readSettings } from './settings'
@@ -13,8 +16,13 @@ import { MAX_BACKGROUND_IMAGE_BYTES } from './theme/background'
 
 type Preferences = ReturnType<typeof preferences>
 type SettingsFile = { file: string, values: Preferences }
-/** What this device had before it was linked, beside the account's values as last synced. `id` tells one link from the next. */
-type Link = SettingsFile & { device: Preferences, id?: string }
+/**
+ * What this device had before it was linked, beside the account's values as last synced. `id` tells one link from the
+ * next. `keyEpoch` is when the account's storage key was made, which also tells accounts apart while they are locked.
+ */
+type Link = SettingsFile & { device: Preferences, id?: string, keyEpoch?: number }
+/** What edits made without a link are measured from, and the key of the account they were made under, once it is known. */
+type Base = Preferences & { keyEpoch?: number }
 type CloudWrite = {
   (path: string, data: string | Uint8Array, options: { ifUpdatedAt: string | null }): Promise<unknown>
   (path: string, data: string | Uint8Array): Promise<unknown>
@@ -42,6 +50,8 @@ export const BACKGROUND_DIR = 'settings/v1/backgrounds'
 export const FKN_IMAGE_BOUND_MS = 60_000
 // how long FKN takes to tell one tab of a sign-in that another tab already knows of
 const TOLD_LATE_MS = 1_000
+// how long the tab that made a change has to sync it, before the others look whether it did
+const FOLLOW_MS = 5_000
 export const SETTINGS_LINK = 'yt-client:settings-sync'
 const PENDING = 'yt-client:settings-sync-base'
 const BACKGROUND_ID_RE = /^[A-Za-z0-9_-]{1,128}$/
@@ -88,8 +98,13 @@ const sameLink = (a: Link | undefined, b: Link | undefined) =>
   Boolean(a && b && a.file === b.file && (!a.id || !b.id || a.id === b.id))
 
 /** The values as this build reads them: what only a newer build can read then never looks like an edit made here. */
-const asRead = (values: Preferences): Preferences =>
-  JSON.parse(JSON.stringify({ ...values, settings: { ...readSettings(values.settings), extensionSeen: undefined } }))
+const asRead = <T extends Preferences>(values: T): T => JSON.parse(JSON.stringify({
+  ...values,
+  settings: { ...readSettings(values.settings), extensionSeen: undefined },
+  feed: readFeedViewSettings(values.feed),
+  chat: coerceOverScreenSettings(values.chat),
+  party: coercePartyChatSettings(values.party),
+}))
 
 // Preserve required schema fields stripped by older builds while leaving
 // optional fields (which are absent from the serialized default schema) removable.
@@ -265,16 +280,25 @@ const withImageMeta = (values: Preferences, imageId: string | undefined, imageNa
   return { ...values, settings: { ...values.settings, pageBackground } }
 }
 
+/** A link from before 2026-12-21 lacks some of this device's own choices, which nothing of the account has replaced so far. */
+const deviceOf = ({ values, device }: Link, local: Preferences): Preferences => {
+  if (values.dismissed) return device
+  const { imageId, imageName } = local.settings.pageBackground
+  return withImageMeta({ ...local, ...device }, imageId, imageName)
+}
+
 /**
  * Reconcile FTube preferences with encrypted FKN storage. A random file ID separates
  * accounts without retaining account details. The device copy comes back on sign-out.
  */
-export const createSettingsSync = ({ fs, storage, read, apply, lock, onStatus, initial, defaults, backgroundImages }: {
+export const createSettingsSync = ({ fs, storage, read, apply, forget, lock, onStatus, initial, defaults, backgroundImages }: {
   fs: Cloud
   onStatus?: (outcome: GroupSyncOutcome) => void
   storage: Storage
   read: () => Preferences
   apply: (values: Preferences) => void
+  /** Drops what this tab holds of an account beside the storage, once another tab took that account apart. */
+  forget?: () => void
   lock: (work: () => Promise<void>) => Promise<void>
   initial?: Preferences
   defaults?: Preferences
@@ -287,20 +311,24 @@ export const createSettingsSync = ({ fs, storage, read, apply, lock, onStatus, i
     try {
       const saved = storage.getItem(SETTINGS_LINK)
       if (!saved) return undefined
-      const { device, id }: { device: unknown, id: unknown } = JSON.parse(saved)
+      const { device, id, keyEpoch }: { device: unknown, id: unknown, keyEpoch: unknown } = JSON.parse(saved)
       if (!valid(device)) return undefined
-      return { ...parse(saved), device, ...(typeof id === 'string' ? { id } : {}) }
+      return {
+        ...parse(saved), device,
+        ...(typeof id === 'string' ? { id } : {}),
+        ...(typeof keyEpoch === 'number' ? { keyEpoch } : {}),
+      }
     } catch {
       return undefined
     }
   }
 
-  const readPending = (): Preferences | undefined => {
+  const readPending = (): Base | undefined => {
     try {
       const saved = storage.getItem(PENDING)
       if (!saved) return undefined
       const parsed: unknown = JSON.parse(saved)
-      return valid(parsed) ? parsed : undefined
+      return valid(parsed) ? asRead(parsed) : undefined
     } catch {
       return undefined
     }
@@ -308,7 +336,7 @@ export const createSettingsSync = ({ fs, storage, read, apply, lock, onStatus, i
 
   let linked = readLinkSafe()
   backgroundImages?.protect?.(linked?.device.settings.pageBackground.imageId)
-  let before = (!linked && readPending()) || snapshot(initial)
+  let before: Base = (!linked && readPending()) || snapshot(initial)
   const uploadedImages = new Set<string>()
 
   const persistPending = () => {
@@ -340,20 +368,23 @@ export const createSettingsSync = ({ fs, storage, read, apply, lock, onStatus, i
   const reread = () => {
     const had = linked
     linked = readLinkSafe() ?? (linkIsGone() ? undefined : linked)
+    if (had && !sameLink(had, linked)) forget?.()
     if (had && !linked) before = unlinkedBase()
     backgroundImages?.protect?.(linked?.device.settings.pageBackground.imageId)
   }
 
   // the link this tab started from, or finished its last step with
   let own = linked
-  // told of another account: this tab's link then and the one stored then, to be taken apart inside the lock
-  let leaving: { own?: Link, stored?: Link } | undefined
+  // told of another account: this tab's link then and the one stored then, to be taken apart inside the lock, or this
+  // device as it was then without one
+  let leaving: { own?: Link, stored?: Link, device?: Preferences } | undefined
   let abandon = () => {}
   let abandoned = new Promise<void>(resolve => { abandon = resolve })
   let generation = 0
   let applying = false
   let signedOut = false
   let timer: ReturnType<typeof setTimeout> | undefined
+  let late: ReturnType<typeof setTimeout> | undefined
   const restore = (values: Preferences) => {
     applying = true
     try {
@@ -366,20 +397,49 @@ export const createSettingsSync = ({ fs, storage, read, apply, lock, onStatus, i
     }
   }
 
+  /** Removes the pictures of an account from this browser, but not one that `kept` still shows. */
+  const removePictures = (ids: readonly (string | undefined)[], kept: readonly Preferences[]) => {
+    for (const id of new Set(ids)) {
+      if (id && !kept.some(({ settings }) => settings.pageBackground.imageId === id)) void backgroundImages?.remove?.(id).catch(() => {})
+    }
+  }
+
   const detach = () => {
     if (!linked) return
-    const accountImageId = linked.values.settings.pageBackground.imageId
-    const deviceImageId = linked.device.settings.pageBackground.imageId
-    restore(linked.device)
-    backgroundImages?.protect?.(undefined)
-    if (accountImageId && accountImageId !== deviceImageId) {
-      void backgroundImages?.remove?.(accountImageId).catch(() => {})
+    const { file, values, device } = linked
+    // a picture chosen here may not have reached the account yet
+    const pictures = [values, snapshot()].map(({ settings }) => settings.pageBackground.imageId)
+    try {
+      // a full storage may only have room for the device's own settings once the account's copy is gone
+      storage.setItem(SETTINGS_LINK, JSON.stringify({ file, device }))
+    } catch {
+      // the whole link goes below
     }
+    restore(device)
+    backgroundImages?.protect?.(undefined)
+    removePictures(pictures, [device])
     linked = undefined
     uploadedImages.clear()
     storage.removeItem(SETTINGS_LINK)
     clearPending()
   }
+
+  /** What was changed without a link under an account with another key is this device's own, and not for this account. */
+  const measureFor = (keyEpoch: number | null) => {
+    const kept = readPending()
+    before = kept ?? before
+    if (keyEpoch === null || before.keyEpoch === keyEpoch) return
+    before = { ...(before.keyEpoch === undefined ? before : leaving?.device ?? snapshot()), keyEpoch }
+    if (!kept) return
+    clearPending()
+    persistPending()
+  }
+
+  /** Whether the link is of an account from before. The same account only ever gets a later key. */
+  const isOutlived = (keyEpoch: number | null) => linked !== undefined && linked.keyEpoch !== keyEpoch && (
+    (leaving !== undefined && sameLink(linked, leaving.stored))
+    || (keyEpoch !== null && linked.keyEpoch !== undefined && keyEpoch < linked.keyEpoch)
+  )
 
   const step = async (): Promise<GroupSyncOutcome | undefined> => {
     const started = generation
@@ -400,7 +460,7 @@ export const createSettingsSync = ({ fs, storage, read, apply, lock, onStatus, i
       reread()
     }
     if (available === 'unknown') {
-      if (!linked) persistPending()
+      if (!linked && !signedOut) persistPending()
       return 'unknown'
     }
     if (available === 'disconnected') {
@@ -409,11 +469,12 @@ export const createSettingsSync = ({ fs, storage, read, apply, lock, onStatus, i
       clearPending()
       return 'signed-out'
     }
-    const { unlocked } = await within(FKN_BOUND_MS, fs.encryption)
+    let { unlocked, keyEpoch } = await within(FKN_BOUND_MS, fs.encryption)
     if (!current()) return
+    // No tab links an account while it is locked, so a link from before the change is the account before.
+    if (!unlocked && isOutlived(keyEpoch)) detach()
+    if (!linked) measureFor(keyEpoch)
     if (!unlocked) {
-      // No tab links an account while it is locked, so a link from before the change is the account before.
-      if (leaving && sameLink(linked, leaving.stored)) detach()
       if (!linked) persistPending()
       return 'locked'
     }
@@ -430,16 +491,17 @@ export const createSettingsSync = ({ fs, storage, read, apply, lock, onStatus, i
       })
       if (!current()) return
       if (gone) {
-        const still = await within(FKN_BOUND_MS, fs.encryption)
+        ({ unlocked, keyEpoch } = await within(FKN_BOUND_MS, fs.encryption))
         if (!current()) return
-        if (!still.unlocked) return 'locked'
+        if (!unlocked) return 'locked'
       }
       const remote = data && parse(new TextDecoder().decode(data.data))
       reread()
-      if (linked && !gone && linked.file !== remote?.file) detach()
+      // a file that cannot be opened does not say whose it is
+      if (linked && (gone ? isOutlived(keyEpoch) : linked.file !== remote?.file)) detach()
 
       const local = snapshot()
-      const device = linked?.device ?? local
+      const device = linked ? deviceOf(linked, local) : local
       backgroundImages?.protect?.(device.settings.pageBackground.imageId)
       const file = gone ? crypto.randomUUID() : (remote?.file ?? crypto.randomUUID())
       const compatibleRemote = remote
@@ -522,7 +584,7 @@ export const createSettingsSync = ({ fs, storage, read, apply, lock, onStatus, i
             if (!current()) return
             await backgroundImages.save(finalImageId, toBytes(rawBytes), imageName ?? 'Background image')
             // a sign-out meanwhile did not know of this picture yet
-            if (!current() && finalImageId !== device.settings.pageBackground.imageId) void backgroundImages.remove?.(finalImageId).catch(() => {})
+            if (!current()) removePictures([finalImageId], [device])
           } catch (error) {
             if (current() && !fs.isNotFound(error)) console.warn('FTube could not download background image from FKN')
           }
@@ -534,18 +596,18 @@ export const createSettingsSync = ({ fs, storage, read, apply, lock, onStatus, i
       const latest = snapshot()
       restore(mergePreferences(values, local, latest))
       const baseValues = keepKnownKeys(asRead(cloudValues), before, local) as Preferences
-      const next = { file, device, values: baseValues, id: linked?.id ?? crypto.randomUUID() }
+      const next: Link = { file, values: baseValues, device, id: linked?.id ?? crypto.randomUUID(), ...(keyEpoch === null ? {} : { keyEpoch }) }
       try {
         if (!same(next, linked)) storage.setItem(SETTINGS_LINK, JSON.stringify(next))
       } catch (error) {
         // Without a link the account's settings would pass for the device's own from now on.
-        if (!linked) restore(latest)
+        if (!linked) {
+          restore(latest)
+          removePictures([finalImageId], [latest])
+        }
         throw error
       }
-      const replacedImageId = linked?.values.settings.pageBackground.imageId
-      if (replacedImageId && ![baseValues, device].some(({ settings }) => settings.pageBackground.imageId === replacedImageId)) {
-        void backgroundImages?.remove?.(replacedImageId).catch(() => {})
-      }
+      removePictures([linked?.values.settings.pageBackground.imageId], [baseValues, device])
       clearPending()
       linked = next
       if (!same(local, latest)) edited()
@@ -566,8 +628,8 @@ export const createSettingsSync = ({ fs, storage, read, apply, lock, onStatus, i
       if (outcome !== 'unknown') {
         own = linked
         leaving = undefined
+        signedOut = outcome === 'signed-out'
       }
-      signedOut = outcome === 'signed-out'
       onStatus?.(outcome)
     })).catch(() => {
       if (queued === request) queued = undefined
@@ -592,10 +654,24 @@ export const createSettingsSync = ({ fs, storage, read, apply, lock, onStatus, i
     timer = undefined
     return check()
   }
+  /** A change that another tab made, which syncs it unless it was closed too soon. */
+  const followed = () => {
+    clearTimeout(late)
+    late = setTimeout(() => {
+      reread()
+      const synced = linked && asRead(linked.values)
+      if (synced && !same(merge(synced, synced, snapshot()), synced)) void check()
+    }, FOLLOW_MS)
+  }
   const accountChanged = (switched: boolean) => {
+    // Signing out in FTube itself is no switch for FKN, and must not wait for a step under way either.
+    if (!switched) {
+      void within(FKN_BOUND_MS, fs.availability).then((available) => { if (available === 'disconnected') accountChanged(true) }, () => {})
+    }
     if (switched) {
       generation++
-      leaving = { own, stored: readLinkSafe() }
+      const stored = readLinkSafe()
+      leaving = { own, stored, device: stored ? undefined : snapshot() }
       abandon()
       abandoned = new Promise(resolve => { abandon = resolve })
     }
@@ -607,5 +683,5 @@ export const createSettingsSync = ({ fs, storage, read, apply, lock, onStatus, i
     void check()
   }
 
-  return { check, edited, flush, accountChanged, linkChanged: reread }
+  return { check, edited, followed, flush, accountChanged, linkChanged: reread }
 }

@@ -12,7 +12,7 @@ import {
   DEFAULT_OVER_SCREEN_SETTINGS,
 } from '../components/over-screen-messages'
 import { tokenizeCustomEmojis } from '../components/youtube-emojis'
-import { keepUnknown } from '../merge'
+import { fill, keepUnknown } from '../merge'
 
 export const PARTY_CHAT_SETTINGS_KEY = 'yt-client:party-chat-settings'
 export const PARTY_OVER_SCREEN_KEY = 'yt-client:party-over-screen'
@@ -78,6 +78,8 @@ export const coercePartyChatSettings = (
 export type PartyChatSettingsStore = {
   get: () => PartyChatSettings
   update: (patch: PartyChatSettingsPatch) => PartyChatSettings
+  /** Replaces all that is stored, word for word: what only a newer build knows comes and goes with an account too. */
+  restore: (values: PartyChatSettings) => PartyChatSettings
   /** Restores overlay customization and panel settings while keeping the current over-screen toggle. */
   reset: () => PartyChatSettings
   /** `elsewhere` tells a change followed from another tab from one made here. */
@@ -167,10 +169,14 @@ export const createPartyChatSettingsStore = (explicitStorage?: StorageLike): Par
     for (const listener of Array.from(previewActiveListeners)) listener(next)
   }
 
-  const write = (next: PartyChatSettings) => {
+  const readStored = () => readRawPartyChatSettings(storageOf())?.raw
+
+  const write = (
+    next: PartyChatSettings,
+    serialized = keepUnknown(readStored(), raw => parseRawPartyChatSettings({ raw, legacyToggle: null }), next),
+  ) => {
     current = next
     const storage = storageOf()
-    const serialized = keepUnknown(readRawPartyChatSettings(storage)?.raw, raw => parseRawPartyChatSettings({ raw, legacyToggle: null }), next)
     try {
       storage?.setItem(PARTY_CHAT_SETTINGS_KEY, serialized)
       const legacyToggle = storage?.getItem(PARTY_OVER_SCREEN_KEY) ?? null
@@ -207,6 +213,11 @@ export const createPartyChatSettingsStore = (explicitStorage?: StorageLike): Par
           ? { ...base.overScreen, ...patch.overScreen }
           : base.overScreen,
       }))
+    },
+    restore: (values) => {
+      const next = coercePartyChatSettings(values)
+      const serialized = JSON.stringify(fill(values, next))
+      return persisted && serialized === (readStored() ?? JSON.stringify(latest())) ? latest() : write(next, serialized)
     },
     reset: () => {
       const base = latest()

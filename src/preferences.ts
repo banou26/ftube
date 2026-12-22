@@ -6,16 +6,16 @@ import {
 import {
   DEFAULT_OVER_SCREEN_SETTINGS,
   getOverScreenSettings,
+  restoreOverScreenSettings,
   subscribeOverScreenSettings,
-  updateOverScreenSettings,
 } from './components/over-screen-messages'
 import { readSavedSearchFilters, writeSavedSearchFilters } from './components/search-filters'
 import { readDownloadFormatPreference, restoreDownloadFormatPreference } from './downloads/format-selection'
 import {
   defaultFeedViewSettings,
   getFeedViewSettings,
+  restoreFeedViewSettings,
   subscribeFeedViewSettings,
-  updateFeedViewSettings,
 } from './feeds/settings'
 import { DEFAULT_GROUP_ICONS, getGroupIcons, subscribeGroupIcons, writeIcons } from './groups/icons'
 import { readAllInboxFilterPreferences, restoreInboxFilterPreferences } from './notifications/filters'
@@ -65,9 +65,10 @@ export const applyPreferences = (next: Preferences) => {
   const current = preferences()
   const changed = (key: keyof Preferences) => JSON.stringify(next[key]) !== JSON.stringify(current[key])
   if (changed('settings')) restoreSettings(next.settings)
-  if (changed('feed')) updateFeedViewSettings(next.feed)
-  if (changed('chat')) updateOverScreenSettings(next.chat)
-  if (changed('party')) partyChatSettings.update(next.party)
+  // these three also compare what this build does not know, which preferences() leaves out
+  restoreFeedViewSettings(next.feed)
+  restoreOverScreenSettings(next.chat)
+  partyChatSettings.restore(next.party)
   if (changed('icons')) writeIcons(next.icons)
   if (changed('search')) writeSavedSearchFilters(next.search)
   if (changed('downloads')) restoreDownloadFormatPreference(next.downloads)
@@ -79,8 +80,8 @@ export const applyPreferences = (next: Preferences) => {
  * Listen to the same stores read by preferences(), including edits outside Settings. The tab that made a change syncs
  * it, so every other open tab, which only follows it, does not read the account's file as well.
  */
-export const subscribePreferences = (listener: () => void) => {
-  const own = (_value: unknown, elsewhere: boolean) => { if (!elsewhere) listener() }
+export const subscribePreferences = (listener: () => void, followed: () => void) => {
+  const own = (_value: unknown, elsewhere: boolean) => { if (elsewhere) followed(); else listener() }
   const stops = [
     subscribeSettings(own), subscribeFeedViewSettings(own), subscribeOverScreenSettings(own),
     partyChatSettings.subscribe(own), subscribeGroupIcons((elsewhere) => own(undefined, elsewhere)), subscribeDismissed(own),

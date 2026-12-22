@@ -24,13 +24,14 @@ const cloud = () => {
   const state = {
     availability: 'connected' as 'connected' | 'disconnected' | 'unknown',
     unlocked: true,
+    keyEpoch: 1 as number | null,
     text: '',
     revision: 0,
     files: new Map<string, Uint8Array>(),
   }
   const fs = {
     availability: async () => state.availability,
-    encryption: async () => ({ unlocked: state.unlocked, enrolled: true, keyEpoch: 1 }),
+    encryption: async () => ({ unlocked: state.unlocked, enrolled: state.keyEpoch !== null, keyEpoch: state.keyEpoch }),
     isNotFound: (e: unknown) => e === absent,
     isConflict: (e: unknown) => e === conflict,
     readFileSealed: vi.fn(async (path: string) => {
@@ -101,12 +102,13 @@ const client = (
   // shared by the tabs of one device, as its storage is
   local = { values: initial },
 ) => {
+  const forget = vi.fn()
   const sync = createSettingsSync({
-    fs: server.fs, storage, read: () => local.values, apply: next => { local.values = next },
+    fs: server.fs, storage, read: () => local.values, apply: next => { local.values = next }, forget,
     lock: lockOf(storage),
     backgroundImages,
   })
-  return { ...sync, local, storage }
+  return { ...sync, local, storage, forget }
 }
 
 afterEach(() => {
@@ -684,7 +686,8 @@ describe('FKN settings', () => {
     await awake.check()
     expect(device.values.settings).toMatchObject({ theme: 'light', volume: 0.2 })
 
-    server.state.unlocked = false
+    // an account that never set up its storage has no key at all
+    Object.assign(server.state, { unlocked: false, keyEpoch: null })
     awake.accountChanged(true)
     await awake.check()
     expect(device.values.settings).toMatchObject({ theme: 'dark', volume: 0.9 })
@@ -695,20 +698,19 @@ describe('FKN settings', () => {
     server.state.availability = 'connected'
     awake.accountChanged(true)
     await awake.check()
-    const link = JSON.parse(awake.storage.getItem('yt-client:settings-sync')!)
-    delete link.id
-    awake.storage.setItem('yt-client:settings-sync', JSON.stringify(link))
-    server.state.unlocked = false
+    const { file, values, device: own } = JSON.parse(awake.storage.getItem('yt-client:settings-sync')!)
+    awake.storage.setItem('yt-client:settings-sync', JSON.stringify({ file, device: own, values }))
+    Object.assign(server.state, { unlocked: false, keyEpoch: 2 })
     awake.accountChanged(true)
     await awake.check()
     expect(device.values.settings).toMatchObject({ theme: 'dark', volume: 0.9 })
 
     // the other tab slept through the sign-in, and hears only of the switch
-    server.state.unlocked = true
+    Object.assign(server.state, { unlocked: true, keyEpoch: 1 })
     awake.accountChanged(true)
     await awake.check()
     expect(device.values.settings).toMatchObject({ theme: 'light', volume: 0.2 })
-    server.state.unlocked = false
+    Object.assign(server.state, { unlocked: false, keyEpoch: 2 })
     asleep.accountChanged(true)
     await asleep.check()
     expect(device.values.settings).toMatchObject({ theme: 'dark', volume: 0.9 })
@@ -743,6 +745,38 @@ describe('FKN settings', () => {
     expect(account()).toMatchObject({ addedLater: 'one', theater: 'cinema', liveActivity: { showQuality: true }, volume: 0.3 })
   })
 
+  it('leaves feed, chat and party options of a newer build in the account, whichever build saved the link or the base', async () => {
+    const server = cloud()
+    await client(server).check()
+    const added = (values: ReturnType<typeof preferences>) => {
+      const later = structuredClone(values)
+      for (const group of [later.settings, later.feed, later.feed.hide, later.chat, later.party, later.party.overScreen]) Object.assign(group, { addedLater: ['one'] })
+      return later
+    }
+    const text = JSON.parse(server.state.text)
+    const theirs = added(text.values)
+    server.state.text = JSON.stringify({ ...text, values: theirs })
+    const kept = () => expect(JSON.parse(server.state.text).values).toEqual(theirs)
+
+    // this build's stores read them away
+    const here = client(server)
+    await here.check()
+    here.local.values = structuredClone(preferences())
+    const link = JSON.parse(here.storage.getItem('yt-client:settings-sync')!)
+    here.storage.setItem('yt-client:settings-sync', JSON.stringify({ ...link, values: added(link.values) }))
+    const writes = server.state.revision
+    await here.check()
+    kept()
+    expect(server.state.revision).toBe(writes)
+
+    // the newer build kept the base of a device whose account is locked
+    const storage = memory()
+    storage.setItem('yt-client:settings-sync-base', JSON.stringify(added(preferences())))
+    await client(server, storage).check()
+    kept()
+    expect(server.state.revision).toBe(writes)
+  })
+
   it('keeps a change made after a sign-in whose first sync failed or found the account locked', async () => {
     const { server, awake, asleep, device, account, change } = await twoTabs()
     server.state.availability = 'connected'
@@ -760,6 +794,128 @@ describe('FKN settings', () => {
     expect(device.values.settings).toMatchObject({ quality: 240, theme: 'light' })
   })
 
+  it('keeps this device’s own choices out of the account when FKN did not answer once before the sign-in', async () => {
+    const { server, awake, asleep, device, account, change } = await twoTabs()
+    // chosen in the other tab while signed out, and followed here
+    change({ volume: 0.5, hoverPreview: false })
+    server.state.availability = 'unknown'
+    await asleep.check()
+    server.state.availability = 'connected'
+    asleep.accountChanged(true)
+    await asleep.check()
+    awake.accountChanged(true)
+    await awake.check()
+    for (const settings of [account(), device.values.settings]) expect(settings).toMatchObject({ theme: 'light', volume: 0.2, hoverPreview: true })
+    server.state.availability = 'disconnected'
+    awake.accountChanged(true)
+    await awake.check()
+    expect(device.values.settings).toMatchObject({ theme: 'dark', volume: 0.5, hoverPreview: false })
+  })
+
+  it.each([
+    ['is locked here', { unlocked: false }],
+    ['failed at its first sync', { unlocked: true }],
+  ])('keeps a change made under an account that %s out of the account signed in next', async (_case, two) => {
+    const { server, awake, asleep, device, account, change } = await twoTabs()
+    const one = { unlocked: true, keyEpoch: 7, text: server.state.text, revision: server.state.revision }
+    const pressed = (values: object) => {
+      change(values)
+      awake.edited()
+    }
+    Object.assign(server.state, one, { availability: 'connected' })
+    awake.accountChanged(true)
+    await awake.check()
+    Object.assign(server.state, two, { keyEpoch: 9, text: '' })
+    server.fs.readFileSealed.mockRejectedValue(new Error('network'))
+    awake.accountChanged(true)
+    await awake.check()
+    expect(device.values.settings).toMatchObject(two.unlocked ? { theme: 'dark' } : { theme: 'dark', volume: 0.9 })
+    pressed({ quality: 240, hoverPreview: false })
+    await awake.check()
+    server.fs.readFileSealed.mockReset()
+    server.fs.readFileSealed.mockImplementation(async () => ({ data: new TextEncoder().encode(server.state.text), updatedAt: String(server.state.revision), sealedAt: null }))
+
+    // back to the first one. What is chosen from now on is for that account, whichever tab syncs it.
+    Object.assign(server.state, one)
+    awake.accountChanged(true)
+    pressed({ autoplay: false })
+    await awake.check()
+    asleep.accountChanged(true)
+    await asleep.check()
+    for (const settings of [account(), device.values.settings]) expect(settings).toMatchObject({ theme: 'light', volume: 0.2, hoverPreview: true, autoplay: false })
+    expect(account().quality).not.toBe(240)
+    server.state.availability = 'disconnected'
+    awake.accountChanged(true)
+    await awake.check()
+    expect(device.values.settings).toMatchObject({ theme: 'dark', volume: 0.9, quality: 240, hoverPreview: false })
+  })
+
+  it('knows an account by its key when no tab was open during the switch, and keeps its settings when only the key is new', async () => {
+    const { server, awake, device, account, change } = await twoTabs()
+    Object.assign(server.state, { availability: 'connected', keyEpoch: 7 })
+    awake.accountChanged(true)
+    await awake.check()
+    const opened = () => client(server, awake.storage, structuredClone(device.values), undefined, device)
+
+    // the same account reset its key, which leaves a file that nobody can open
+    Object.assign(server.state, { unlocked: false, keyEpoch: 9 })
+    await opened().check()
+    expect(device.values.settings).toMatchObject({ theme: 'light', volume: 0.2 })
+    server.state.unlocked = true
+    server.fs.readFileSealed.mockRejectedValueOnce(new Error(E2E_STALE_EPOCH_MESSAGE))
+    await opened().check()
+    for (const settings of [account(), device.values.settings]) expect(settings).toMatchObject({ theme: 'light', volume: 0.2 })
+
+    // an older key is another account
+    Object.assign(server.state, { unlocked: false, keyEpoch: 3, text: '' })
+    const tab = opened()
+    await tab.check()
+    expect(device.values.settings).toMatchObject({ theme: 'dark', volume: 0.9 })
+    change({ autoplay: false })
+    tab.edited()
+    server.state.unlocked = true
+    await tab.check()
+    for (const settings of [account(), device.values.settings]) expect(settings).toMatchObject({ theme: 'dark', volume: 0.9, autoplay: false })
+  })
+
+  it('gives an account whose file cannot be opened none of the settings of the account before', async () => {
+    const { server, awake, asleep, device, account } = await twoTabs()
+    server.state.availability = 'connected'
+    awake.accountChanged(true)
+    await awake.check()
+    expect(device.values.settings).toMatchObject({ theme: 'light', volume: 0.2 })
+    // the other tab slept through that sign-in, and hears only of the switch to an account that reset its key
+    server.state.keyEpoch = 2
+    server.fs.readFileSealed.mockRejectedValueOnce(new Error(E2E_STALE_EPOCH_MESSAGE))
+    asleep.accountChanged(true)
+    await asleep.check()
+    for (const settings of [account(), device.values.settings]) expect(settings).toMatchObject({ theme: 'dark', volume: 0.9 })
+  })
+
+  it('forgets what the storage refused once another tab took the account apart, and not before', async () => {
+    const { server, awake, asleep, change } = await twoTabs()
+    server.state.availability = 'connected'
+    awake.accountChanged(true)
+    await awake.check()
+    await asleep.check()
+    change({ volume: 0.3 })
+    await awake.check()
+    asleep.linkChanged()
+    expect(asleep.forget).not.toHaveBeenCalled()
+
+    // a switch, which the other tab handles first
+    server.state.text = ''
+    awake.accountChanged(true)
+    await awake.check()
+    asleep.linkChanged()
+    expect(asleep.forget).toHaveBeenCalledTimes(1)
+    server.state.availability = 'disconnected'
+    awake.accountChanged(true)
+    await awake.check()
+    asleep.linkChanged()
+    expect(asleep.forget).toHaveBeenCalledTimes(2)
+  })
+
   it('gives the lock back at once on a sign-out, and keeps what changes while an old read still waits', async () => {
     const { server, awake, device, change } = await twoTabs()
     server.state.availability = 'connected'
@@ -775,6 +931,86 @@ describe('FKN settings', () => {
     change({ autoplay: false })
     await awake.check()
     expect(device.values.settings).toMatchObject({ theme: 'dark', autoplay: false })
+  })
+
+  it('gives the lock back on a sign-out in FTube itself too, which FKN does not call a switch', async () => {
+    const { server, awake, device, change } = await twoTabs()
+    server.state.availability = 'connected'
+    awake.accountChanged(true)
+    await awake.check()
+    server.fs.readFileSealed.mockImplementationOnce(() => new Promise(() => {}))
+    void awake.check()
+    await vi.waitFor(() => expect(server.fs.readFileSealed).toHaveBeenCalledTimes(3))
+    server.state.availability = 'disconnected'
+    awake.accountChanged(false)
+    await vi.waitFor(() => expect(device.values.settings).toMatchObject({ theme: 'dark', volume: 0.9 }))
+    change({ autoplay: false })
+    await awake.check()
+    expect(device.values.settings).toMatchObject({ theme: 'dark', autoplay: false })
+  })
+
+  it('syncs a change of another tab that closed before it could, and reads nothing when that tab did it', async () => {
+    vi.useFakeTimers()
+    const { server, awake, asleep, account, change } = await twoTabs()
+    server.state.availability = 'connected'
+    awake.accountChanged(true)
+    await awake.check()
+    await asleep.check()
+    const reads = () => server.fs.readFileSealed.mock.calls.length
+
+    change({ volume: 0.3 })
+    asleep.followed()
+    await awake.check()
+    const before = reads()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(reads()).toBe(before)
+
+    change({ volume: 0.7 })
+    asleep.followed()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(account().volume).toBe(0.7)
+  })
+
+  it('makes room for the device’s own settings before it puts them back', async () => {
+    const { server, awake, device } = await twoTabs()
+    server.state.availability = 'connected'
+    awake.accountChanged(true)
+    await awake.check()
+    const size = () => awake.storage.getItem('yt-client:settings-sync')!.length
+    const linked = size()
+    let room = 0
+    const { theme } = device.values.settings
+    const setItem = vi.spyOn(awake.storage, 'removeItem').mockImplementationOnce(() => { room = linked - size() })
+    server.state.availability = 'disconnected'
+    awake.accountChanged(true)
+    await awake.check()
+    setItem.mockRestore()
+    expect(theme).toBe('light')
+    expect(device.values.settings.theme).toBe('dark')
+    expect(room).toBeGreaterThan(linked / 3)
+  })
+
+  it('gives a device linked before its hidden videos were synced those back at the sign-out', async () => {
+    const server = cloud()
+    await client(server).check()
+    const images = memoryImages()
+    images.entries.set('own-picture', { bytes: new Uint8Array([1]), name: 'own.png', mimeType: 'image/png' })
+    const here = client(server, memory(), structuredClone(preferences()), images.store)
+    await here.check()
+    // the first releases kept no more than this of a device, and did not touch the rest
+    const link = JSON.parse(here.storage.getItem('yt-client:settings-sync')!)
+    for (const values of [link.values, link.device]) for (const key of ['dismissed', 'inboxFilters']) delete values[key]
+    here.storage.setItem('yt-client:settings-sync', JSON.stringify(link))
+    here.local.values = structuredClone(here.local.values)
+    Object.assign(here.local.values, { dismissed: { videos: ['own'], channels: ['UCown'] } })
+    Object.assign(here.local.values.settings.pageBackground, { imageId: 'own-picture', imageName: 'own.png' })
+
+    await here.check()
+    server.state.availability = 'disconnected'
+    await here.check()
+    expect(here.local.values.dismissed).toEqual({ videos: ['own'], channels: ['UCown'] })
+    expect(here.local.values.settings.pageBackground).toMatchObject({ imageId: 'own-picture', imageName: 'own.png' })
+    expect([...images.entries.keys()]).toEqual(['own-picture'])
   })
 
   it('waits a moment before it believes a sign-out that contradicts another tab’s new link', async () => {
@@ -840,6 +1076,35 @@ describe('FKN settings', () => {
     await here.check()
     await here.check()
     await vi.waitFor(() => expect([...images.entries.keys()]).toEqual([]))
+  })
+
+  it('leaves no picture behind that never reached the account, or whose link had no room', async () => {
+    const server = cloud()
+    const picture = (values: ReturnType<typeof preferences>, id: string) =>
+      Object.assign(values.settings.pageBackground, { kind: 'image', imageId: id, imageName: id })
+    const phoneImages = memoryImages()
+    const phone = client(server, memory(), structuredClone(preferences()), phoneImages.store)
+    await phone.check()
+    const images = memoryImages()
+    const here = client(server, memory(), structuredClone(preferences()), images.store)
+    await here.check()
+    await images.store.save('new-here', new Uint8Array([1, 2, 3]), 'new-here')
+    picture(here.local.values, 'new-here')
+    server.state.availability = 'disconnected'
+    here.accountChanged(true)
+    await here.check()
+    expect([...images.entries.keys()]).toEqual([])
+
+    server.state.availability = 'connected'
+    await phoneImages.store.save('pic', new Uint8Array([1, 2, 3]), 'pic')
+    picture(phone.local.values, 'pic')
+    await phone.check()
+    vi.spyOn(here.storage, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError') })
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    here.accountChanged(true)
+    await here.check()
+    expect(images.store.save).toHaveBeenLastCalledWith('pic', expect.anything(), 'pic')
+    expect([...images.entries.keys()]).toEqual([])
   })
 
   it('keeps the mark of a choice made before the first sync, without which it reads as never made', async () => {

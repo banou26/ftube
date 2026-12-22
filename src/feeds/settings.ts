@@ -2,7 +2,7 @@ import type { HomePreferences } from './home-tags'
 
 import { useEffect, useState } from 'preact/hooks'
 
-import { keepUnknown } from '../merge'
+import { fill, keepUnknown } from '../merge'
 import { homePreferences } from './home-tags'
 import { normalizeHexColor } from '../theme/palette'
 
@@ -383,8 +383,7 @@ const publish = (next: FeedViewSettings, elsewhere = false): FeedViewSettings =>
   return next
 }
 
-const commit = (next: FeedViewSettings): FeedViewSettings => {
-  const serialized = keepUnknown(readRaw(), parseRaw, next)
+const commit = (next: FeedViewSettings, serialized = keepUnknown(readRaw(), parseRaw, next)): FeedViewSettings => {
   try {
     localStorage.setItem(STORAGE_KEY, serialized)
     cachedRaw = serialized
@@ -436,6 +435,16 @@ export const useFeedViewSettings = (): FeedViewSettings => {
 
 export const updateFeedViewSettings = (patch: Partial<FeedViewSettings>): FeedViewSettings =>
   commit(coerce({ ...latest(), ...patch }))
+
+/** Synced settings as this build reads them, without what only a newer build knows. */
+export const readFeedViewSettings = (values: object): FeedViewSettings => coerce(values)
+
+/** Replaces all that is stored, word for word: what only a newer build knows comes and goes with an account too. */
+export const restoreFeedViewSettings = (values: object): FeedViewSettings => {
+  const next = coerce(values)
+  const serialized = JSON.stringify(fill(values, next))
+  return persisted && serialized === (readRaw() ?? serialize(latest())) ? latest() : commit(next, serialized)
+}
 
 export const setFeedLayout = (surface: FeedLayoutSurface, layout: FeedLayoutMode): FeedViewSettings => {
   const base = latest()

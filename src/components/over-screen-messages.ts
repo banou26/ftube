@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks'
 
-import { keepUnknown } from '../merge'
+import { fill, keepUnknown } from '../merge'
 
 export type OverlayRunInput = {
   text?: string | null
@@ -278,10 +278,8 @@ if (typeof window !== 'undefined') window.addEventListener?.('storage', (event: 
 
 export const getOverScreenSettings = (): OverScreenSettings => latest()
 
-export const updateOverScreenSettings = (patch: Partial<OverScreenSettings>): OverScreenSettings => {
-  const next = coerceOverScreenSettings({ ...latest(), ...patch })
+const commit = (next: OverScreenSettings, serialized = keepUnknown(readRaw(), parseRaw, next)): OverScreenSettings => {
   currentSettings = next
-  const serialized = keepUnknown(readRaw(), parseRaw, next)
   try {
     localStorage.setItem(STORAGE_KEY, serialized)
     cachedRaw = serialized
@@ -293,6 +291,16 @@ export const updateOverScreenSettings = (patch: Partial<OverScreenSettings>): Ov
   }
   emit(next)
   return next
+}
+
+export const updateOverScreenSettings = (patch: Partial<OverScreenSettings>): OverScreenSettings =>
+  commit(coerceOverScreenSettings({ ...latest(), ...patch }))
+
+/** Replaces all that is stored, word for word: what only a newer build knows comes and goes with an account too. */
+export const restoreOverScreenSettings = (values: OverScreenSettings): OverScreenSettings => {
+  const next = coerceOverScreenSettings(values)
+  const serialized = JSON.stringify(fill(values, next))
+  return persisted && serialized === (readRaw() ?? JSON.stringify(latest())) ? latest() : commit(next, serialized)
 }
 
 export const resetOverScreenSettings = (): OverScreenSettings =>

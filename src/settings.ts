@@ -425,6 +425,12 @@ if (typeof window !== 'undefined') window.addEventListener?.('storage', (event: 
   if (readStored(event.storageArea) !== undefined) follow(ownKeys())
 })
 
+/** Drops the changes the storage refused, when the account they were made under has left this browser. */
+export const dropUnsavedSettings = () => {
+  unsaved = {}
+  follow(ownKeys())
+}
+
 /**
  * Keeps the sound, speed, quality, captions and view of the video open in this tab as they are here, whatever another
  * tab sets for its own: muting one video must not silence another. Returns what ends it, for when the video closes.

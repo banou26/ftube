@@ -29,8 +29,9 @@ const openTabs = async (stored?: unknown) => {
   let held: (() => void)[] | undefined
   const windows: EventTarget[] = []
   let full = false
-  const setItem = vi.fn((_key: string, value: string) => {
+  const setItem = vi.fn((key: string, value: string) => {
     if (full) throw new Error('QuotaExceededError')
+    if (key !== 'yt-client:settings') return
     raw = value
     for (const target of windows) {
       if (target === writer) continue
@@ -39,7 +40,7 @@ const openTabs = async (stored?: unknown) => {
       else tell()
     }
   })
-  const storage = { getItem: () => raw, setItem }
+  const storage = { getItem: (key: string) => key === 'yt-client:settings' ? raw : null, setItem }
   vi.stubGlobal('localStorage', storage)
   const open = async () => {
     vi.resetModules()
@@ -363,6 +364,34 @@ describe('settings in two open tabs', () => {
     expect(saved()).toMatchObject({ quality: 'highest', volume: 0.6 })
   })
 
+  it('lets the feed, chat and party options of an account go with it, those only a newer build knows included', async () => {
+    const data = new Map<string, string>()
+    vi.resetModules()
+    vi.stubGlobal('localStorage', { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value) } })
+    const { preferences, applyPreferences } = await import('../../src/preferences')
+    const { subscribeFeedViewSettings } = await import('../../src/feeds/settings')
+    const own = structuredClone(preferences())
+    applyPreferences(own)
+    expect([...data.keys()]).toEqual([])
+
+    const account = structuredClone(own)
+    for (const group of [account.feed, account.feed.hide, account.chat, account.party, account.party.overScreen]) Object.assign(group, { addedLater: ['private'] })
+    applyPreferences(account)
+    const stored = (key: string) => JSON.parse(data.get(`yt-client:${key}`)!)
+    expect(stored('feed-view')).toEqual(account.feed)
+    expect(stored('over-screen-messages')).toEqual(account.chat)
+    expect(stored('party-chat-settings')).toEqual(account.party)
+    // this build shows nothing new, and a sync that brings nothing new draws nothing again
+    expect(preferences()).toEqual(own)
+    const listener = vi.fn()
+    subscribeFeedViewSettings(listener)
+    applyPreferences(account)
+    expect(listener).not.toHaveBeenCalled()
+
+    applyPreferences(own)
+    expect([...data.values()].join()).not.toContain('private')
+  })
+
   it('saves a choice that already reads the same here over a stored value read differently', async () => {
     // the first builds stored Dark on every visit, so an unmarked one shows as Device
     const { a, saved } = await openTabs({ theme: 'dark' })
@@ -416,6 +445,21 @@ describe('settings in two open tabs', () => {
     a.save({ hideShorts: true })
     expect(saved()).toMatchObject({ customThemeColor: '#2563eb', appIcon: 'theme', autoplay: false, hideShorts: true })
     expect(b.getSettings()).toMatchObject({ customThemeColor: '#2563eb', hideShorts: true })
+  })
+
+  it('shows what another tab put back once the changes the storage refused are dropped, and never stores those', async () => {
+    const { a, b, saved, refuse } = await openTabs({ hideShorts: true })
+    refuse(true)
+    b.save({ customThemeColor: '#2563eb' })
+    refuse(false)
+    a.save({ hideShorts: false })
+    expect(b.getSettings()).toMatchObject({ customThemeColor: '#2563eb', hideShorts: false })
+    b.dropUnsavedSettings()
+    expect(b.getSettings().customThemeColor).toBeUndefined()
+    expect(b.listener.mock.calls.at(-1)![1]).toBe(true)
+    b.save({ autoplay: false })
+    expect(saved()).toMatchObject({ hideShorts: false, autoplay: false })
+    expect(saved().customThemeColor).toBeUndefined()
   })
 
   it('keeps every change made while the storage could be neither read nor written', async () => {

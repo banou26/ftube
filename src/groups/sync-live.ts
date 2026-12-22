@@ -4,6 +4,7 @@ import { useEffect, useState } from 'preact/hooks'
 
 import { startPlatform } from '../engine/platform'
 import { applyPreferences, preferences, subscribePreferences } from '../preferences'
+import { dropUnsavedSettings } from '../settings'
 import { createSettingsSync, hasSettingsLink, SETTINGS_LINK } from '../settings-sync'
 import {
   deleteBackgroundImage,
@@ -131,7 +132,7 @@ export const startGroupSync = (): Promise<GroupSync> => started ??= (() => {
     let settings: ReturnType<typeof createSettingsSync> | undefined
     try {
       settings = createSettingsSync({
-        fs, storage: localStorage, read: preferences, apply: applyPreferences,
+        fs, storage: localStorage, read: preferences, apply: applyPreferences, forget: dropUnsavedSettings,
         // an account's settings, once it signed out before this started, are nothing to measure edits from
         initial: bootLinked && !hasSettingsLink(localStorage) ? undefined : bootPreferences,
         backgroundImages: {
@@ -143,7 +144,7 @@ export const startGroupSync = (): Promise<GroupSync> => started ??= (() => {
         onStatus: outcome => setStatus({ settingsState: STATE_BY_OUTCOME[outcome] }),
         lock: work => navigator.locks.request('yt-client:settings', work),
       })
-      subscribePreferences(settings.edited)
+      subscribePreferences(settings.edited, settings.followed)
       const { linkChanged } = settings
       window.addEventListener('storage', ({ key }) => { if (key === null || key === SETTINGS_LINK) linkChanged() })
     } catch {
