@@ -103,6 +103,10 @@ test('prompts sign-in without fetching YouTube account settings when signed out 
   await expect(host.getByText('Sign in to manage your YouTube notification preferences')).toBeVisible()
   await host.getByRole('link', { name: 'Privacy & sharing', exact: true }).click()
   await expect(host.getByText('Sign in to manage your YouTube privacy preferences')).toBeVisible()
+  // every group after the first has the same space above it
+  const groups = host.locator('.setting-row')
+  await expect(groups.last()).toContainText('YouTube privacy')
+  await expect(groups.last()).toHaveCSS('padding-top', await groups.nth(1).evaluate(group => getComputedStyle(group).paddingTop))
 
   const fetched = await page.evaluate(() =>
     (window as unknown as { __accountSettingsHarness: { fetchedPages: () => string[] } }).__accountSettingsHarness.fetchedPages(),

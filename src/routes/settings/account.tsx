@@ -4,7 +4,7 @@ import type { Access, SetupView } from '../../social'
 import type { LiveActivitySettings } from '../../social/live-activity-settings'
 
 import { ArrowUpRight, ChevronRight, Copy } from 'lucide-react'
-import { useEffect, useState } from 'preact/hooks'
+import { useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
 import { EXTENSION_URL } from '../../components/extension-notice'

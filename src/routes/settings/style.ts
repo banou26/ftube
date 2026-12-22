@@ -131,9 +131,8 @@ export const settingsStyle = css`
   }
   .settings-nav a:focus-visible, .settings-results a:focus-visible { outline-offset: -2px; }
 
-  .setting-row { padding: 2.3rem 0; min-width: 0; }
-  .setting-row + .setting-row { border-top: 1px solid var(--border-subtle); }
-  .setting-row:first-of-type { padding-top: 0; }
+  .setting-row { padding-bottom: 2.3rem; min-width: 0; }
+  .setting-row + .setting-row { padding-top: 2.3rem; border-top: 1px solid var(--border-subtle); }
   .group-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 0.8rem; }
   .group-heading, .setting-row > .group-label { margin: 0 0 0.85rem; }
   .group-label { font-size: 1.7rem; line-height: 2.4rem; font-weight: 600; margin: 0; }
