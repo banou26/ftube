@@ -545,7 +545,7 @@ const SubscriptionSource = ({ home }: { home?: HomeOptions }) => {
   if (follows?.length) return (
     <>
       <Head />
-      <ChannelUploads channels={follows} />
+      <ChannelUploads channels={follows} keep />
     </>
   )
   if (!session.signedIn) return (

@@ -13,6 +13,7 @@ import {
   groupTreeOrder,
   isDescendant,
 } from '../../../src/groups/store'
+import { LAST_UPLOADS_KEY } from '../../../src/groups/last-uploads'
 
 const ALPHA = { id: 'UCaaaaaaaaaaaaaaaaaaaaaa', name: 'Alpha', avatar: 'https://yt3.ggpht.com/alpha' }
 const BETA = { id: 'UCbbbbbbbbbbbbbbbbbbbbbb', name: 'Beta' }
@@ -41,6 +42,32 @@ const memoryStorage = (initial: Record<string, string> = {}) => {
 const storageEvent = (key: string | null) => Object.assign(new Event('storage'), { key })
 
 describe('group store', () => {
+  it('keeps the newest uploads of the followed channels for the next visit, and none of a channel no longer followed', () => {
+    const { data, storage } = memoryStorage()
+    const store = createGroupStore(storage)
+    const upload = (index: number) => ({
+      id: `video${index}`, title: `Video ${index}`, description: 'x'.repeat(5_000), durationSeconds: 90, publishedAt: new Date(Date.UTC(2026, 0, index)).toISOString(),
+    })
+    store.setFollows([ALPHA, BETA], true)
+    store.keepLastUploads({ [ALPHA.id]: { videos: Array.from({ length: 70 }, (_, index) => upload(100 - index)) }, [BETA.id]: { videos: [upload(1)] } })
+    const kept = createGroupStore(storage).lastUploads()
+    expect(kept[ALPHA.id]?.videos.map(({ id }) => id)).toEqual(Array.from({ length: 60 }, (_, index) => `video${100 - index}`))
+    expect(kept[ALPHA.id]?.videos[0]).toEqual({ ...upload(100), description: 'x'.repeat(300) })
+    // asked, and without a video among the newest
+    expect(kept[BETA.id]).toEqual({ videos: [] })
+
+    store.setFollows([ALPHA], false)
+    expect(store.lastUploads()).toEqual({ [BETA.id]: { videos: [] } })
+    // a sign out of FKN takes the account's channels out
+    store.settle({ groups: [], follows: [], deleted: {} })
+    expect(data.has(LAST_UPLOADS_KEY)).toBe(false)
+
+    for (const broken of ['{', '[1]', 'null', '{"a":7}', '{"a":{"videos":[{"id":5}]}}']) {
+      data.set(LAST_UPLOADS_KEY, broken)
+      expect(store.lastUploads()).toEqual({})
+    }
+  })
+
   it('keeps what it writes, and a new store over the same storage reads it back', () => {
     const { storage } = memoryStorage()
     const store = createGroupStore(storage)

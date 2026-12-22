@@ -182,6 +182,57 @@ test('a long list is asked for ten channels at a time, no more once the page is 
   await expect(harness.getByRole('progressbar', { name: 'Loading channels' })).toHaveAttribute('aria-valuenow', '20')
 })
 
+test('the page starts with the list of the last visit, and asks the channels with the newest videos first', async ({ page }) => {
+  test.setTimeout(120_000)
+  const cards = page.locator('[data-channels-harness] main article')
+  const badge = cards.last().locator('.thumb .badge')
+  await mountSignedOut(page, '/privacy')
+  await followAges(page, upTo(80).reverse())
+  await go(page, '/feed/subscriptions')
+  await expect(cards).toHaveCount(60)
+  await expect(badge).toHaveText('2:05')
+
+  // a reload, after which no channel has answered yet
+  const harness = await mountSignedOut(page, '/feed/subscriptions', { delayedUploads: true })
+  await expect(cards).toHaveCount(60)
+  await expect(cards.first()).toContainText('Upload 0')
+  await expect(badge).toHaveText('2:05')
+  expect(await harness.getByRole('progressbar', { name: 'Loading channels' }).count()).toBe(0)
+  await expect(harness).toHaveAttribute('data-upload-lookups', '10')
+  await page.evaluate((ids) => {
+    for (const id of ids) (window as unknown as { __resolveChannelUpload: (id: string) => void }).__resolveChannelUpload(id)
+  }, upTo(10).map(channelId))
+  await expect(harness).toHaveAttribute('data-upload-lookups', '20')
+  // the length of a video stays what it was
+  expect(await harness.getAttribute('data-duration-lookups')).toBeNull()
+})
+
+test('a long list moves a few times while it loads, rather than with every channel', async ({ page }) => {
+  test.setTimeout(120_000)
+  const harness = await mountSignedOut(page, '/privacy', { delayedUploads: true })
+  // each channel answers with a newer video than the ones before, which goes on top
+  const ages = upTo(100).reverse()
+  await followAges(page, ages)
+  await go(page, '/feed/subscriptions')
+  await expect(harness).toHaveAttribute('data-upload-lookups', '10')
+  const [titles, counts] = await harness.evaluate(async (host, ids) => {
+    const titles = new Set<string>()
+    const counts = new Set<string>()
+    new MutationObserver(() => {
+      titles.add(host.querySelector('main article h3')?.textContent ?? '')
+      counts.add(host.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow') ?? '')
+    }).observe(host, { subtree: true, childList: true, characterData: true, attributes: true })
+    for (const id of ids) {
+      (window as unknown as { __resolveChannelUpload: (id: string) => void }).__resolveChannelUpload(id)
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    return [titles.size, counts.size] as const
+  }, ages.map(channelId))
+  await expect(harness.locator('main article').first()).toContainText('Upload 0')
+  expect(titles).toBeLessThan(12)
+  expect(counts).toBeGreaterThan(40)
+})
+
 test('opening a followed channel signed out keeps no note of the visit', async ({ page }) => {
   test.setTimeout(120_000)
   const harness = await mountSignedOut(page, '/privacy')

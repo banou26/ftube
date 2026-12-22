@@ -1,7 +1,10 @@
+import type { LastUploads } from './last-uploads'
+
 import { useEffect, useState } from 'preact/hooks'
 
 import { mergeList } from '../merge'
 import { isChannelId } from '../sources/youtube/channel-feed'
+import { forgetLastUploads, keepLastUploads, readLastUploads } from './last-uploads'
 
 /** A channel as a group keeps it: enough to draw it without asking YouTube. */
 export type GroupChannel = { id: string, name: string, avatar?: string }
@@ -245,6 +248,8 @@ export const createGroupStore = (storage?: Storage, events?: EventTarget) => {
   }
 
   const save = (next: Kept) => {
+    const followed = new Set(next.follows.map(({ id }) => id))
+    const gone = state.follows.filter(({ id }) => !followed.has(id)).map(({ id }) => id)
     state = next
     const { groups, follows, ...sync } = next
     try {
@@ -255,6 +260,7 @@ export const createGroupStore = (storage?: Storage, events?: EventTarget) => {
       // storage unavailable (private mode, quota): the in-memory value still stands
       persists = false
     }
+    if (gone.length > 0) forgetLastUploads(storage, gone)
     publish()
   }
   /** What any tab last saved, which every edit starts from: this tab may not have heard of the last one. */
@@ -356,6 +362,9 @@ export const createGroupStore = (storage?: Storage, events?: EventTarget) => {
         ? { follows: [...others, ...coerceFollows(channels.map(channel => ({ ...channel, updatedAt: at[channel.id] })))] }
         : { follows: others, deleted: { ...deleted, ...at } })
     },
+    /** The uploads of followed channels as the Subscriptions page last knew them. A channel's go when it is unfollowed. */
+    lastUploads: () => readLastUploads(storage),
+    keepLastUploads: (uploads: LastUploads) => keepLastUploads(storage, uploads),
     persists: () => persists,
     /** What src/groups/sync.ts merges, read from storage so that another tab's change is in it. */
     snapshot: () => read(),
