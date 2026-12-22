@@ -197,6 +197,71 @@ test.describe('watching together', () => {
     await close()
   })
 
+  test('a guest suggests videos, and the host queues them, passes on them or plays them', async ({ browser }) => {
+    const { host, guest, close } = await meet(browser)
+    const openCard = ({ page }: typeof host) => page.getByRole('button', { name: /Hosting|Following/ }).click()
+    const wishes = ({ page }: typeof host) => page.getByRole('list', { name: 'Suggested videos' })
+    const mark = ({ page }: typeof host) => page.getByRole('img', { name: '1 suggested video', exact: true })
+    const menu = async ({ page }: typeof host, title: string, item: string) => {
+      await page.getByRole('button', { name: `More actions for ${title}` }).first().click()
+      const items = page.getByRole('menuitem', { name: /^(Add to queue|Suggest to host)$/ })
+      await expect(items).toHaveText([item])
+      return items
+    }
+    const suggest = async (title: string) => (await menu(guest, title, 'Suggest to host')).click()
+
+    await suggest('Second Preview Video')
+    const notice = host.page.locator('.toast', { hasText: 'suggests Second Preview Video' })
+    await notice.getByRole('button', { name: 'Add to queue', exact: true }).click()
+    await expect(host.page.getByRole('region', { name: 'Queue' }).getByText('Second Preview Video')).toBeVisible()
+    await expect(guest.page.getByText('Added to the queue: Second Preview Video')).toBeVisible()
+    await menu(host, 'Third Preview Video', 'Add to queue')
+    await host.page.keyboard.press('Escape')
+
+    await suggest('Third Preview Video')
+    await expect(mark(host)).toBeVisible()
+    await openCard(guest)
+    await expect(wishes(guest)).toContainText('Third Preview Video3:00')
+    expect(await wishes(guest).getByRole('button').count()).toBe(0)
+    expect(await mark(guest).count()).toBe(0)
+    const own = guest.page.getByRole('button', { name: 'Suggest this video', exact: true })
+    expect(await own.count()).toBe(0)
+    await guest.page.keyboard.press('Escape')
+    await openCard(host)
+    await host.page.getByRole('link', { name: /Manage/ }).click()
+    await expect(host.page).toHaveURL(/\/party$/)
+    await wishes(host).getByRole('button', { name: 'Decline: Third Preview Video', exact: true }).click()
+    await expect(guest.page.getByText('The host passed on Third Preview Video')).toBeVisible()
+    expect(await host.page.getByText(/^The host passed on/).count()).toBe(0)
+    await expect(wishes(host)).toHaveCount(0)
+    await expect(mark(host)).toHaveCount(0)
+    await host.page.goBack()
+    await expect(host.page).toHaveURL(/v=dockvid0001$/)
+
+    // on another video than the host's there is one to suggest
+    await guest.page.getByRole('link', { name: 'Second Preview Video' }).first().click()
+    await expect(guest.page).toHaveURL(/v=prevvid0002$/)
+    await openCard(guest)
+    await own.click()
+    await openCard(host)
+    await wishes(host).getByRole('button', { name: 'Play now: Second Preview Video', exact: true }).click()
+    await expect(host.page).toHaveURL(/v=prevvid0002$/)
+    await expect(host.page.getByRole('dialog', { name: 'Watch together', exact: true })).toHaveCount(0)
+    await expect(own).toHaveCount(0)
+    await expect(wishes(guest)).toHaveCount(0)
+    expect(await guest.page.getByText('The host passed on Second Preview Video').count()).toBe(0)
+
+    // what somebody else suggests is news to the host alone
+    await host.page.evaluate(async () => {
+      const path = '/src/party/index.ts'
+      const { party } = await import(path) as typeof import('../../src/party')
+      party.suggest.ask({ id: 'prevvid0003', title: 'Third Preview Video' })
+    })
+    await expect(wishes(guest)).toContainText('Third Preview Video')
+    expect(await guest.page.getByText(/ suggests /).count()).toBe(0)
+    await close()
+  })
+
   test('a guest’s sleep timer stops its video for good, also while the host is on the party page', async ({ browser }) => {
     const { host, guest, close } = await meet(browser)
     await host.page.getByRole('button', { name: /Hosting/ }).click()

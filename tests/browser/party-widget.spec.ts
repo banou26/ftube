@@ -1,4 +1,4 @@
-import type { Locator } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 
 import type { PartyWidgetHarnessApi } from './fixtures/party-widget-harness'
 
@@ -13,22 +13,27 @@ declare global {
   }
 }
 
+/** Draws the header's button, again when the dev server reloads the page under it. */
+const mount = async (page: Page) => {
+  const host = page.locator('[data-party-widget-harness="true"]')
+  await expect(async () => {
+    if (await host.count() === 0) {
+      await page.evaluate(async (path) => {
+        const mod = await import(path) as typeof import('./fixtures/party-widget-harness')
+        window.__partyWidgetHarness = mod.mountPartyWidgetHarness()
+      }, HARNESS)
+    }
+    await expect(host).toBeVisible({ timeout: 5_000 })
+  }).toPass({ timeout: 60_000 })
+  return host
+}
+
 test('makes Watch Together room creation, connecting state, playback control copy, and invite sharing explicit (APP-1050)', async ({ page }) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await page.route('**/__yt_engine__/**', route => route.abort())
   await page.goto('/privacy')
-
-  const host = page.locator('[data-party-widget-harness="true"]')
-  await expect(async () => {
-    if (await host.count() === 0) {
-      await page.evaluate(async ([path]) => {
-        const mod = await import(path!) as typeof import('./fixtures/party-widget-harness')
-        window.__partyWidgetHarness = mod.mountPartyWidgetHarness()
-      }, [HARNESS])
-    }
-    await expect(host).toBeVisible({ timeout: 5_000 })
-  }).toPass({ timeout: 30_000 })
+  const host = await mount(page)
 
   // 1. Opening Watch Together while idle explains playback rules and does NOT silently create a room.
   const trigger = host.getByRole('button', { name: /Watch together/ })
@@ -79,17 +84,17 @@ test('makes Watch Together room creation, connecting state, playback control cop
 test('lists everyone in the room by name, with who hosts and who you are', async ({ page }) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.goto('/privacy')
-  await page.evaluate(async ([path, invite]) => {
-    const { mountPartyWidgetHarness } = await import(path!) as typeof import('./fixtures/party-widget-harness')
-    const harness = window.__partyWidgetHarness = mountPartyWidgetHarness()
+  await mount(page)
+  await page.evaluate((invite) => {
+    const harness = window.__partyWidgetHarness!
     harness.setPeople([
       { id: 'peer-host', name: 'Akari', owner: true, leader: true, self: false, person: { name: 'akari', displayName: 'Akari', friend: true, picture: '' } },
       { id: 'peer-guest', name: 'Bob, whose name is far too long to fit in the card at any size', owner: false, leader: false, self: true },
       // nobody Social proves, who gave no name either
       { id: 'peer-third', owner: false, leader: false, self: false },
     ])
-    harness.setParty('peer-guest', ['peer-host', 'peer-guest', 'peer-third'], invite!)
-  }, [HARNESS, VALID_INVITE])
+    harness.setParty('peer-guest', ['peer-host', 'peer-guest', 'peer-third'], invite)
+  }, VALID_INVITE)
   await page.getByRole('button', { name: /Following/ }).click()
   const card = page.getByRole('dialog', { name: 'Watch together', exact: true })
   const people = card.getByRole('list', { name: 'In the room' }).getByRole('listitem')
@@ -123,6 +128,40 @@ test('lists everyone in the room by name, with who hosts and who you are', async
   await expect(hands).toHaveCount(0)
 })
 
+test('lists what the others would like to watch, for the host to decide', async ({ page }) => {
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.goto('/privacy')
+  await mount(page)
+  const show = (self: string) => page.evaluate(([self, invite]) => {
+    const harness = window.__partyWidgetHarness!
+    const ids = ['peer-host', 'peer-guest', 'peer-third']
+    harness.setPeople(ids.map((id, index) => ({ id, name: ['Akari', 'Bob', 'Somebody whose name is far too long to fit in the card'][index]!, owner: !index, leader: !index, self: id === self })))
+    harness.setSuggestions([
+      { id: 'aaaaaaaaaaa', title: 'Me at the zoo', from: 'peer-guest' },
+      { id: 'bbbbbbbbbbb', title: 'A title that is far too long to fit in the card beside three buttons', durationSeconds: 3_725, from: 'peer-third' },
+    ])
+    harness.setParty(self!, ids, invite!)
+  }, [self, VALID_INVITE])
+  await show('peer-guest')
+  await page.getByRole('button', { name: /Following/ }).click()
+  const card = page.getByRole('dialog', { name: 'Watch together', exact: true })
+  const wishes = card.getByRole('list', { name: 'Suggested videos' }).getByRole('listitem')
+  await expect(wishes).toHaveText(['Me at the zooBob', /beside three buttons1:02:05 • Somebody whose name/])
+  await expect(wishes.getByRole('button')).toHaveCount(0)
+  await show('peer-host')
+  const buttons = wishes.getByRole('button')
+  await expect(buttons).toHaveCount(6)
+  const edge = (await card.boundingBox())!
+  expect(await buttons.evaluateAll((all, right) => all.every(button => button.getBoundingClientRect().right < right), edge.x + edge.width)).toBe(true)
+  expect(await wishes.nth(1).evaluate(row => row.getBoundingClientRect().height)).toBe(await wishes.nth(0).evaluate(row => row.getBoundingClientRect().height))
+  await expect(page.getByRole('img', { name: '2 suggested videos', exact: true })).toBeVisible()
+
+  // nothing plays, so there is no queue to wait in
+  await wishes.getByRole('button', { name: 'Add to queue: Me at the zoo', exact: true }).click()
+  await expect(card).toHaveCount(0)
+  expect(await page.evaluate(() => window.__partyWidgetHarness!.settled())).toEqual(['played aaaaaaaaaaa'])
+})
+
 // Mutation: build the invite on the share origin youtube.fkn.app, and a guest opens it on another of FTube's websites,
 // where the room is not FTube's own and Social proves nobody in it.
 test('builds the invite link on the origin that opened the room, its scope then left out', async ({ page, baseURL }) => {
@@ -132,17 +171,7 @@ test('builds the invite link on the origin that opened the room, its scope then 
   // a host name that is not loopback, as ftube.fkn.app is not
   const origin = laneOrigin(baseURL)
   await page.goto(`${origin}/privacy`)
-
-  const host = page.locator('[data-party-widget-harness="true"]')
-  await expect(async () => {
-    if (await host.count() === 0) {
-      await page.evaluate(async ([path]) => {
-        const mod = await import(path!) as typeof import('./fixtures/party-widget-harness')
-        window.__partyWidgetHarness = mod.mountPartyWidgetHarness()
-      }, [HARNESS])
-    }
-    await expect(host).toBeVisible({ timeout: 5_000 })
-  }).toPass({ timeout: 30_000 })
+  const host = await mount(page)
 
   const key = 'A'.repeat(43)
   await page.evaluate((invite) => {

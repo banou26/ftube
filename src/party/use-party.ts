@@ -30,6 +30,12 @@ export const usePartyChat = (store: PartyStore = party) => {
   return store.chat.lines()
 }
 
+/** The videos members would like next, the oldest first. */
+export const useSuggestions = (store: PartyStore = party) => {
+  useTick(store.suggest.subscribe)
+  return store.suggest.list()
+}
+
 /** Whether this tab follows whoever leads. */
 export const useFollowing = (store: PartyStore = party) => {
   useTick(store.follow.subscribe)

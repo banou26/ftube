@@ -1,4 +1,4 @@
-import type { PartyMember, PartyState, PartyStore } from '../../../src/party'
+import type { PartyMember, PartyState, PartyStore, Suggestion } from '../../../src/party'
 
 import { css, Global } from '@emotion/react'
 import { render } from 'preact'
@@ -44,6 +44,9 @@ export type PartyWidgetHarnessApi = {
   setParty: (self: string, people: readonly string[], invite: string, leader?: string) => void
   /** Who the party says is in the room. */
   setPeople: (next: PartyMember[]) => void
+  setSuggestions: (next: Suggestion[]) => void
+  /** What became of the suggestions, the last one last. */
+  settled: () => string[]
   copiedTexts: () => string[]
 }
 
@@ -63,6 +66,8 @@ export const mountPartyWidgetHarness = () => {
 
   let state: PartyState = { status: 'idle' }
   let people: PartyMember[] = []
+  let suggestions: Suggestion[] = []
+  const settled: string[] = []
   let createCalls = 0
   let leaveCalls = 0
   const copiedTexts: string[] = []
@@ -84,8 +89,11 @@ export const mountPartyWidgetHarness = () => {
     for (const listener of listeners) listener(state)
   }
 
+  const real = createPartyStore(() => new Promise(() => {}), null)
   const store: PartyStore = {
-    ...createPartyStore(() => new Promise(() => {}), null),
+    ...real,
+    suggest: { ...real.suggest, list: () => suggestions, settle: (id, verdict) => settled.push(`${verdict} ${id}`) > 0 },
+    nameOf: id => people.find(person => person.id === id)?.name,
     getState: () => state,
     subscribe: (listener) => {
       listeners.add(listener)
@@ -123,6 +131,8 @@ export const mountPartyWidgetHarness = () => {
     setState: emit,
     setParty: (...room) => emit(partyOf(...room)),
     setPeople: (next) => { people = next },
+    setSuggestions: (next) => { suggestions = next },
+    settled: () => [...settled],
     copiedTexts: () => [...copiedTexts],
   } satisfies PartyWidgetHarnessApi
 }

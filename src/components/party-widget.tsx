@@ -2,16 +2,20 @@ import type { TargetedEvent } from 'preact'
 import type { PartyEndReason, PartyMember, PartyStore } from '../party'
 
 import { css } from '@emotion/react'
-import { Check, Copy, LogOut, Play, Radio, UserRound, Users } from 'lucide-react'
+import { Check, Copy, ListPlus, LogOut, Play, Radio, UserRound, Users } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 import { defaultName } from '@banou/social/names'
 
 import { party, PARTY_PATH, partyLink } from '../party'
-import { useFollowing, useParty, usePartyPresence } from '../party/use-party'
+import { useFollowing, useParty, usePartyPresence, useSuggestions } from '../party/use-party'
+import { usePlayerSession } from '../player/session'
+import { formatCount } from './format'
 import { PartyAvatar } from './party-avatar'
 import { PartyFriends } from './party-friends'
 import { PartyHostButton } from './party-host-button'
+import { PartySuggestions } from './party-suggestions'
+import { suggestVideo } from './queue-actions'
 import { Popup, useDismiss } from './ui/popup'
 import { partyOrigin } from '../origins'
 
@@ -63,6 +67,13 @@ const triggerStyle = css`
     opacity: 0.85;
   }
 
+  .suggested {
+    width: 0.8rem;
+    height: 0.8rem;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
   @media (max-width: 1535px) {
     padding: 0 1rem;
 
@@ -97,6 +108,10 @@ const panelStyle = css`
   .meta {
     color: var(--text-secondary);
     font-size: 1.2rem;
+  }
+
+  .suggestions {
+    margin-top: 1.2rem;
   }
 
   .people {
@@ -259,6 +274,8 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
   const state = useParty(store)
   usePartyPresence(store)
   const following = useFollowing(store)
+  const suggested = useSuggestions(store).length
+  const playing = usePlayerSession()
   const [open, setOpen] = useState(false)
   const [copied, setCopied] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -322,6 +339,7 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
         {active ? <Radio size={18} strokeWidth={1.75} /> : <Users size={18} strokeWidth={1.75} />}
         <span className='label'>{label}</span>
         {active ? <span className='count'>{viewers}</span> : undefined}
+        {leads && suggested ? <span className='suggested' role='img' aria-label={formatCount(suggested, 'suggested video')} /> : undefined}
       </button>
       {open
         ? (
@@ -378,6 +396,14 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
                           })}
                         </ul>
                         <PartyFriends />
+                        {suggested
+                          ? (
+                            <>
+                              <div className='meta suggestions'>Suggested videos</div>
+                              <PartySuggestions store={store} onPlay={close} />
+                            </>
+                          )
+                          : undefined}
                         <div className='link-row'>
                           <input
                             readOnly
@@ -408,6 +434,14 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
                               <button type='button' onClick={() => { store.follow.set(true); close() }}>
                                 <Play size={14} strokeWidth={1.75} />
                                 Catch up
+                              </button>
+                            )
+                            : undefined}
+                          {!leads && playing.videoId && playing.title && playing.kind !== 'short' && !store.follow.leads(playing.videoId)
+                            ? (
+                              <button type='button' onClick={() => suggestVideo({ id: playing.videoId!, title: playing.title! })}>
+                                <ListPlus size={14} strokeWidth={1.75} />
+                                Suggest this video
                               </button>
                             )
                             : undefined}

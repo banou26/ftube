@@ -11,9 +11,10 @@ import { useDocumentTitle } from '../app'
 import { PartyAvatar } from '../components/party-avatar'
 import { PartyFriends } from '../components/party-friends'
 import { PartyHostButton } from '../components/party-host-button'
+import { PartySuggestions } from '../components/party-suggestions'
 import { endMessage, failMessage, hostFirst } from '../components/party-widget'
 import { inviteFromHash, party, partyLink } from '../party'
-import { useFollowing, useParty, usePartyPresence } from '../party/use-party'
+import { useFollowing, useParty, usePartyPresence, useSuggestions } from '../party/use-party'
 import { partyOrigin } from '../origins'
 
 const style = css`
@@ -192,6 +193,7 @@ const PartyPage = () => {
   const state = useParty()
   usePartyPresence()
   const following = useFollowing()
+  const suggestions = useSuggestions()
   const [hash, setHash] = useState(() => window.location.hash)
   const [name, setName] = useState(() => party.name() ?? '')
   const [copied, setCopied] = useState(false)
@@ -280,6 +282,15 @@ const PartyPage = () => {
       {active
         ? (
           <>
+            {suggestions.length
+              ? (
+                <div className='section'>
+                  <div className='label'>Suggested videos</div>
+                  <PartySuggestions />
+                </div>
+              )
+              : undefined}
+
             <div className='section'>
               <div className='label'>Display name</div>
               <form className='field' onSubmit={saveName}>

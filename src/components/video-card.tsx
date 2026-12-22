@@ -21,9 +21,8 @@ import { cardState } from '../player/card-params'
 import { setClipParams } from '../player/clips'
 import { HoverPreview } from '../player/hover-preview'
 import { shortsHrefFor, shortsLink } from '../player/links'
-import { appendQueueEntry, removeFromQueueById } from '../player/queue'
-import { getPlayerSession, openPlayer } from '../player/session'
 import { useDeArrow, type UseDeArrowResult } from '../player/dearrow'
+import { useParty } from '../party/use-party'
 import { useSession } from '../session'
 import { showUndoableToast } from '../undo'
 import { AvatarStack, BylineNames, CollaboratorsButton } from './byline'
@@ -38,6 +37,7 @@ import { CornerBadge, MembersOnly, MusicNote, RowMeta, ShortsMark } from './row-
 import { Thumbnail } from './thumbnail'
 import { Menu, MenuItem, MenuSeparator } from './ui/menu'
 import { showToast } from './ui/toast'
+import { addToQueue, suggestVideo } from './queue-actions'
 import { useInfiniteFeed } from './use-infinite-feed'
 import { VerifiedBadge } from './verified-badge'
 import { signIn } from '../sign-in'
@@ -150,6 +150,8 @@ const CardMenuPanel = (
   },
 ) => {
   const { ready, signedIn } = useSession()
+  const room = useParty()
+  const guest = room.status === 'active' && !room.isLeader
   const [view, setView] = useState<CardMenuView>('root')
   const [wanted, setWanted] = useState(false)
   const [loaded, setLoaded] = useState<PlaylistsPage[]>([])
@@ -212,27 +214,6 @@ const CardMenuPanel = (
     )
   }
 
-  const onAddToQueue = () => {
-    const added = appendQueueEntry({
-      id: videoId,
-      title,
-      thumbnail,
-      durationSeconds,
-      channel,
-    })
-    const idle = !getPlayerSession().videoId
-    if (idle) openPlayer({ videoId, title, poster: thumbnail ?? undefined })
-    if (added) {
-      showUndoableToast('Added to queue', {
-        label: `Add ${title} to queue`,
-        undo: () => removeFromQueueById(videoId),
-        undoneMessage: 'Removed from queue',
-      })
-    } else {
-      showToast(idle ? 'Playing from queue' : 'Already in queue')
-    }
-  }
-
   const onNotInterested = () => {
     dismissVideo(videoId)
     const token = signedIn ? notInterestedToken : undefined
@@ -285,7 +266,15 @@ const CardMenuPanel = (
       {view === 'root'
         ? (
           <>
-            {!short ? <MenuItem icon={Playlists} label='Add to queue' onSelect={onAddToQueue} /> : undefined}
+            {!short
+              ? (
+                <MenuItem
+                  icon={Playlists}
+                  label={guest ? 'Suggest to host' : 'Add to queue'}
+                  onSelect={() => (guest ? suggestVideo : addToQueue)({ id: videoId, title, thumbnail, durationSeconds, channel })}
+                />
+              )
+              : undefined}
             <MenuItem
               icon={savedWatchLater ? Check : WatchLater}
               label={savedWatchLater ? 'Saved to Watch later' : 'Save to Watch later'}

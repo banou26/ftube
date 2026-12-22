@@ -309,9 +309,9 @@ export const PrivacyPage = () => {
           sends them end-to-end encrypted to the friend you choose.
         </p>
         <p>
-          Watch together: The others in your party see the name you typed. When you are signed in to Social, they see your
-          Social name, display name and picture too, and you see theirs. Social tells FTube which of them are your friends
-          only after you press Show friends from Social and allow it there.
+          Watch together: The others in your party see the name you typed and the videos you suggest. When you are signed
+          in to Social, they see your Social name, display name and picture too, and you see theirs. Social tells FTube
+          which of them are your friends only after you press Show friends from Social and allow it there.
         </p>
         <p>
           Finished videos (off by default): When Post finished videos to FKN Social is turned on in Settings and allowed

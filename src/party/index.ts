@@ -5,6 +5,7 @@ import { createPartyStore } from './store'
 export type { PartyEndReason, PartyMember, PartyState } from '@banou/watch-together'
 export type { ChatLine } from '@banou/watch-together/chat'
 export type { PartyStore } from './store'
+export type { Suggestion, Verdict } from './suggest'
 export type { Person } from '../social'
 
 export { DEFAULT_PARTY_PATH as PARTY_PATH, inviteFromHash, partyLink } from '@banou/watch-together/invite'

@@ -105,6 +105,7 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
       if (videoIdOfPath(told.path) !== videoIdOfPath(page)) player = undefined
       page = told.path
       goToPage()
+      changed()
     }
     if (told.t !== 'playback') {
       asking = false
@@ -118,7 +119,10 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
   }, { leaderOnly: true, ignoreSelf: true })
 
   onLeaderChange(({ previousLeaderId, leaderId }) => {
-    if (leaderId !== previousLeaderId) page = player = undefined
+    if (leaderId !== previousLeaderId) {
+      page = player = undefined
+      changed()
+    }
     asking = !party.isLeader()
     if (asking || !ownPage) send(null)
     else {
@@ -176,7 +180,7 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
     },
     /** Told when the leader's player said something new, or following changed. `exact` asks to be where it is at once. */
     onPlayer: (listener: (exact: boolean) => void) => add(playerListeners, listener),
-    /** Told when following was turned on or off. */
+    /** Told when following was turned on or off, or the leader is on another page. */
     subscribe: (listener: () => void) => add(listeners, listener),
   }
 })
