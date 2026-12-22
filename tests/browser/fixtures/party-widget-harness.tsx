@@ -1,4 +1,5 @@
-import type { PartyState, PartyStore } from '../../../src/party/store'
+import type { PartyRosterMember, PartyState, PartyStore } from '../../../src/party/store'
+import type { Person } from '../../../src/social'
 
 import { css, Global } from '@emotion/react'
 import { render } from 'preact'
@@ -38,6 +39,8 @@ export type PartyWidgetHarnessApi = {
   createCalls: () => number
   leaveCalls: () => number
   setState: (next: PartyState) => void
+  /** Who is in the room, each with the name the party knows and who Social proves they are. */
+  setPeople: (next: (PartyRosterMember & { person?: Person })[]) => void
   copiedTexts: () => string[]
 }
 
@@ -56,6 +59,7 @@ export const mountPartyWidgetHarness = () => {
   document.body.append(host)
 
   let state: PartyState = { status: 'idle' }
+  let people: (PartyRosterMember & { person?: Person })[] = []
   let following = true
   let createCalls = 0
   let leaveCalls = 0
@@ -112,9 +116,9 @@ export const mountPartyWidgetHarness = () => {
     chat: () => [],
     name: () => undefined,
     setName: () => {},
-    nameOf: () => undefined,
-    personOf: () => undefined,
-    roster: async () => [],
+    nameOf: (id) => people.find(person => person.id === id)?.name,
+    personOf: (id) => people.find(person => person.id === id)?.person,
+    roster: async () => people,
     kick: async () => {},
     ban: async () => {},
   }
@@ -134,6 +138,7 @@ export const mountPartyWidgetHarness = () => {
     createCalls: () => createCalls,
     leaveCalls: () => leaveCalls,
     setState: emit,
+    setPeople: (next) => { people = next },
     copiedTexts: () => [...copiedTexts],
   } satisfies PartyWidgetHarnessApi
 }

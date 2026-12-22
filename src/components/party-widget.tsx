@@ -2,7 +2,7 @@ import type { TargetedEvent } from 'preact'
 import type { PartyEndReason, PartyRosterMember, PartyStore } from '../party'
 
 import { css } from '@emotion/react'
-import { Check, Copy, LogOut, Play, Radio, Users } from 'lucide-react'
+import { Check, Copy, LogOut, Play, Radio, UserRound, Users } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 import { defaultName } from '@banou/social/names'
@@ -97,22 +97,40 @@ const panelStyle = css`
     font-size: 1.2rem;
   }
 
-  .avatars {
+  .people {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.6rem;
+    max-height: 18rem;
+    margin: 1.2rem 0 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+
+  .people li {
     display: flex;
     align-items: center;
-    gap: 0.4rem;
-    margin-top: 1rem;
+    gap: 0.8rem;
   }
 
-  .avatars-member {
-    display: inline-flex;
-  }
-
-  .avatars-more {
-    font-size: 1.15rem;
-    font-weight: 600;
+  .face {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 2.4rem;
+    height: 2.4rem;
+    border-radius: 50%;
+    background: var(--bg-chip);
     color: var(--text-secondary);
-    padding-left: 0.2rem;
+  }
+
+  .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .message {
@@ -284,26 +302,6 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
     }
   }, [open, active, memberCount, presence, store])
 
-  const renderAvatars = () => {
-    const people = roster.flatMap((member) => {
-      const person = store.personOf(member.id)
-      return person ? [{ id: member.id, person }] : []
-    })
-    if (!people.length) return undefined
-    const shown = people.slice(0, 6)
-    const extra = people.length - shown.length
-    return (
-      <div className='avatars'>
-        {shown.map(({ id, person }) => (
-          <span key={id} className='avatars-member' title={store.nameOf(id) ?? defaultName(id)}>
-            <PartyAvatar person={person} size={24} />
-          </span>
-        ))}
-        {extra > 0 ? <span className='avatars-more'>+{extra}</span> : undefined}
-      </div>
-    )
-  }
-
   const ended = state.status === 'ended' || state.status === 'failed'
   const label = active
     ? (state.role === 'host' ? 'Hosting' : 'Following')
@@ -369,7 +367,22 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
                             ? 'You control playback and video switching for the room.'
                             : 'Host controls playback and video switching. Your player stays in sync.'}
                         </div>
-                        {renderAvatars()}
+                        {roster.length > 0
+                          ? (
+                            <ul className='people' aria-label='In the room'>
+                              {roster.map(({ id, host, self }) => {
+                                const person = store.personOf(id)
+                                return (
+                                  <li key={id}>
+                                    <span className='face'>{person ? <PartyAvatar person={person} size={24} /> : <UserRound size={14} strokeWidth={1.75} />}</span>
+                                    <span className='name'>{store.nameOf(id) ?? defaultName(id)}</span>
+                                    {host || self ? <span className='meta'>{[host && 'Host', self && 'You'].filter(Boolean).join(', ')}</span> : undefined}
+                                  </li>
+                                )
+                              })}
+                            </ul>
+                          )
+                          : undefined}
                         <div className='link-row'>
                           <input
                             readOnly

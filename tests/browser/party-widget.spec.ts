@@ -91,6 +91,36 @@ test('makes Watch Together room creation, connecting state, playback control cop
   await expect(dialog).toHaveCount(0)
 })
 
+test('lists everyone in the room by name, with who hosts and who you are', async ({ page }) => {
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.goto('/privacy')
+  await page.evaluate(async ([path, invite]) => {
+    const { mountPartyWidgetHarness } = await import(path!) as typeof import('./fixtures/party-widget-harness')
+    const harness = window.__partyWidgetHarness = mountPartyWidgetHarness()
+    harness.setPeople([
+      { id: 'peer-host', name: 'Akari', host: true, self: false, person: { name: 'akari', displayName: 'Akari', friend: true, picture: '' } },
+      { id: 'peer-guest', name: 'Bob, whose name is far too long to fit in the card at any size', host: false, self: true },
+      // nobody Social proves, who gave no name either
+      { id: 'peer-third', host: false, self: false },
+    ])
+    harness.setState({ status: 'active', role: 'guest', invite: invite!, roomId: 'room-1', self: 'peer-guest', owner: 'peer-host', members: 3 })
+  }, [HARNESS, VALID_INVITE])
+  await page.getByRole('button', { name: /Following/ }).click()
+  const card = page.getByRole('dialog', { name: 'Watch together', exact: true })
+  const people = card.getByRole('list', { name: 'In the room' }).getByRole('listitem')
+  await expect(people).toHaveCount(3)
+  await expect(people.nth(0)).toHaveText(/Akari\s*Host$/)
+  await expect(people.nth(1)).toHaveText(/^Bob.*You$/)
+  await expect(people.nth(2)).toHaveText(/^\S+/)
+  const lefts = await people.locator('.name').evaluateAll(names => names.map(name => Math.round(name.getBoundingClientRect().left)))
+  expect(new Set(lefts).size).toBe(1)
+  const edge = (await card.boundingBox())!
+  for (const label of ['Host', 'You']) {
+    const box = (await people.getByText(label, { exact: true }).boundingBox())!
+    expect(box.x + box.width, label).toBeLessThan(edge.x + edge.width)
+  }
+})
+
 // Mutation: build the invite on the share origin youtube.fkn.app, and a guest opens it on another of FTube's websites,
 // where the room is not FTube's own and Social proves nobody in it.
 test('builds the invite link on the origin that opened the room, its scope then left out', async ({ page, baseURL }) => {
