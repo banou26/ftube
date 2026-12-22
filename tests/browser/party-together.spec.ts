@@ -161,14 +161,19 @@ test.describe('watching together', () => {
     await close()
   })
 
-  test('a guest’s sleep timer stops its video', async ({ browser }) => {
+  test('a guest’s sleep timer stops its video for good, also while the host is on the party page', async ({ browser }) => {
     const { host, guest, close } = await meet(browser)
+    await host.page.getByRole('button', { name: /Hosting/ }).click()
+    await host.page.getByRole('link', { name: /Manage/ }).click()
+    await expect(host.page).toHaveURL(/\/party$/)
     await guest.page.evaluate(async () => {
       const path = '/src/player/sleep-timer.ts'
       const { setSleepTimer } = await import(path) as typeof import('../../src/player/sleep-timer')
       setSleepTimer(0.01)
     })
     await expect(guest.page.getByText("Time's up")).toBeVisible()
+    await host.page.goBack()
+    await expect(host.page).toHaveURL(/v=dockvid0001$/)
     await guest.page.waitForTimeout(6_000)
     expect((await guest.now()).paused).toBe(true)
     expect((await host.now()).paused).toBe(false)

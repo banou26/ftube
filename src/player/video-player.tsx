@@ -664,8 +664,8 @@ const VideoPlayer = (
   const sleepTimer = useSleepTimer(() => {
     if (!getSettings().sleepTimerEnabled) return
     markExplicitPause()
-    // the party would start it again
-    if (party.follow.player(videoId)) party.follow.set(false)
+    // the party would start it again, or go on to the next one
+    if (party.leaderId() && !party.isLeader()) party.follow.set(false)
     videoRef.current?.pause()
     if (docked) showToast('Sleep timer has been turned off')
     else setTimesUp(true)
