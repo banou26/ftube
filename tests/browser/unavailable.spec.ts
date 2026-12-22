@@ -185,10 +185,28 @@ test('a refusal a new identity can clear is asked again, then shown and logged',
   expect(errors.filter((text) => text.includes(PLAYBACK_REFUSED))).toHaveLength(1)
 })
 
+/* YouTube answers one visit in six with a page of its own for a video that no longer exists, and the others with the
+   player's reason alone (youtube.com and here, 2026-12-23), so a test says which it gets. */
+const answerGone = (page: Page, unavailableText: string | null) => installEngineHook(page, unavailableText => ({
+  call: async ({ method, args, next }) =>
+    method === 'watch' ? { ...await next(...args) as object, unavailableText } : next(...args),
+}), unavailableText)
+
+test('a video that no longer exists shows the player\'s reason, with nothing to retry', async ({ page }) => {
+  test.setTimeout(240_000)
+  await answerGone(page, null)
+  await page.goto('/watch?v=aaaaaaaaaaa')
+  await expect(refusal(page).locator('.refusal-title')).toHaveText('Video unavailable', { timeout: 120_000 })
+  await expect(page.locator('main').getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0)
+  await expectNoRawError(page)
+})
+
 test('a video that no longer exists shows youtube.com\'s page in place of the player', async ({ page }) => {
   test.setTimeout(240_000)
+  const reason = 'This video isn\'t available anymore'
+  await answerGone(page, reason)
   await page.goto('/watch?v=aaaaaaaaaaa')
-  const heading = page.getByRole('heading', { name: 'This video isn\'t available anymore' })
+  const heading = page.getByRole('heading', { name: reason })
   await expect(heading).toBeVisible({ timeout: 120_000 })
   // where youtube.com's heading sits, under the picture this page leaves out
   expect(Math.round((await heading.boundingBox())!.y)).toBe(381)

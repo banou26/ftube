@@ -1135,11 +1135,11 @@ export type SabrSource = {
   registerPlayback?(): void
 }
 
+const plays = (raw: Record<string, unknown>) => (raw.playabilityStatus as { status?: string } | undefined)?.status === 'OK'
+
 // a card's params work for their own video only: on another, the answer was unplayable with no formats (2026-11-10)
-const playsWithParams = (raw: Record<string, unknown>) => {
-  const answer = raw as { playabilityStatus?: { status?: string }, streamingData?: { serverAbrStreamingUrl?: string } }
-  return answer.playabilityStatus?.status === 'OK' && Boolean(answer.streamingData?.serverAbrStreamingUrl)
-}
+const playsWithParams = (raw: Record<string, unknown>) =>
+  plays(raw) && Boolean((raw.streamingData as { serverAbrStreamingUrl?: string } | undefined)?.serverAbrStreamingUrl)
 
 const fetchPreviewPlayerResponse = async (
   videoId: string,
@@ -1325,8 +1325,9 @@ export const getSabrSource = async (
   const actions = catalogClient?.actions && 'session' in catalogClient.actions
     ? catalogClient.actions
     : ({ session: {} } as never)
+  // before VideoInfo, whose own error for a video that no longer exists leaves out YouTube's reason
+  if (!plays(raw)) throw new Error(`${PLAYBACK_REFUSED}${JSON.stringify(readRefusal(raw))}`)
   const info = new YT.VideoInfo([{ data: raw } as never], actions, Utils.generateRandomString(16))
-  if (info.playability_status?.status !== 'OK') throw new Error(`${PLAYBACK_REFUSED}${JSON.stringify(readRefusal(raw))}`)
   const streaming = info.streaming_data
   /* `is_live` rather than `is_live_content`, which stays true for the VOD a finished stream leaves behind. */
   const isLive = info.basic_info?.is_live === true

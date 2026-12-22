@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { readPageChallenge } from '../../../src/frame/watch-page'
 import { GLOBAL_NAME, PROGRAM } from '../engine/agent-fakes'
-import { streamed, watchPage } from './watch-page-fakes'
+import { PLAYER_RESPONSE, streamed, watchPage } from './watch-page-fakes'
 
 const CHALLENGE = {
   config: { EVENT_ID: 'event-1', INNERTUBE_CONTEXT_CLIENT_VERSION: '2.20261008.00.00' },
@@ -72,7 +72,7 @@ describe('reading a watch page', () => {
     void takePageChallenge().then((value) => { challenge = value })
     await immediate()
     send(page.slice(0, split))
-    expect(await player).toEqual({ videoDetails: { videoId: 'video-1', title: 'a {brace} and a "quote"' } })
+    expect(await player).toEqual(PLAYER_RESPONSE)
     await immediate()
     expect(challenge).toBeUndefined()
     send(page.slice(split))
@@ -288,14 +288,14 @@ describe('reading a watch page', () => {
     const chunks = mobilePage.match(/.{1,19}/gs) ?? [mobilePage]
     vi.stubGlobal('fetch', async () => streamed(chunks))
     const { fetchPlayerResponse } = await import('../../../src/frame/watch-page')
-    expect(await fetchPlayerResponse('video-1')).toEqual({ videoDetails: { videoId: 'video-1', title: 'a {brace} and a "quote"' } })
+    expect(await fetchPlayerResponse('video-1')).toEqual(PLAYER_RESPONSE)
   })
 
   it('also parses window["ytInitialPlayerResponse"] assignments', async () => {
     const windowPage = watchPage().replace('var ytInitialPlayerResponse = ', 'window["ytInitialPlayerResponse"] = ')
     vi.stubGlobal('fetch', async () => streamed([windowPage]))
     const { fetchPlayerResponse } = await import('../../../src/frame/watch-page')
-    expect(await fetchPlayerResponse('video-1')).toEqual({ videoDetails: { videoId: 'video-1', title: 'a {brace} and a "quote"' } })
+    expect(await fetchPlayerResponse('video-1')).toEqual(PLAYER_RESPONSE)
   })
 
   it('finds markers split across every possible chunk boundary inside incremental markers', async () => {
@@ -312,9 +312,7 @@ describe('reading a watch page', () => {
         vi.stubGlobal('fetch', async () => streamed([page.slice(0, splitAt), page.slice(splitAt)]))
         const seen: string[] = []
         const { fetchPlayerResponse, takePageChallenge } = await import('../../../src/frame/watch-page')
-        expect(await fetchPlayerResponse('video-1', undefined, undefined, (id) => seen.push(id))).toEqual({
-          videoDetails: { videoId: 'video-1', title: 'a {brace} and a "quote"' },
-        })
+        expect(await fetchPlayerResponse('video-1', undefined, undefined, (id) => seen.push(id))).toEqual(PLAYER_RESPONSE)
         expect(seen).toEqual(['f1e2d3c4'])
         expect(await takePageChallenge()).toEqual({
           ...CHALLENGE,
@@ -333,7 +331,7 @@ describe('reading a watch page', () => {
     const finalChunk = `${prMarker}${tail}`
     vi.stubGlobal('fetch', async () => streamed([splitFake, rest, finalChunk]))
     const { fetchPlayerResponse } = await import('../../../src/frame/watch-page')
-    expect(await fetchPlayerResponse('video-1')).toEqual({ videoDetails: { videoId: 'video-1', title: 'a {brace} and a "quote"' } })
+    expect(await fetchPlayerResponse('video-1')).toEqual(PLAYER_RESPONSE)
   })
 
   it('emits playerId as soon as the early jsUrl chunk arrives before PLAYER_JS_URL or ytInitialPlayerResponse', async () => {

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import type { PageRequest, PageResponse } from '../../../src/engine/agent-protocol'
 
+import { playbackRefusal } from '../../../src/frame/protocol'
 import { streamed, watchPage } from './watch-page-fakes'
 
 // youtubei.js as the frame sees it: a catalog build, then a player build that fetches /iframe_api and base.js
@@ -46,7 +47,14 @@ vi.mock('youtubei.js/web', () => {
     },
     UniversalCache: class {},
     Utils: { generateRandomString: () => 'nonce' },
-    YT: { VideoInfo: class { constructor() { return info } } },
+    YT: {
+      VideoInfo: class {
+        constructor([{ data }]: [{ data: { playabilityStatus: { status: string } } }]) {
+          if (data.playabilityStatus.status === 'ERROR') throw new Error('This video is unavailable')
+          return info
+        }
+      },
+    },
     Innertube: {
       create: async (options: { retrieve_player: boolean, cache?: unknown, fetch?: typeof fetch, lang?: string }) => {
         const kind = options.retrieve_player ? 'player' : 'catalog'
@@ -115,7 +123,7 @@ describe('the frame Innertube sessions', () => {
       setItem: (key: string, value: string) => { storage.set(key, value) },
       removeItem: (key: string) => { storage.delete(key) },
     })
-    vi.stubGlobal('fetch', async () => new Response('<script>var ytInitialPlayerResponse = {"videoDetails":{}};</script>'))
+    vi.stubGlobal('fetch', async () => new Response('<script>var ytInitialPlayerResponse = {"playabilityStatus":{"status":"OK"}};</script>'))
   })
 
   afterEach(() => {
@@ -140,6 +148,12 @@ describe('the frame Innertube sessions', () => {
     const source = await getSabrSource(VIDEO)
     expect(source.videoId).toBe(VIDEO)
     expect(youtube.builds).toEqual(['catalog', 'catalog', 'player'])
+  })
+
+  it('a video that no longer exists is refused for good, with the reason YouTube gives', async () => {
+    vi.stubGlobal('fetch', async () => new Response('<script>var ytInitialPlayerResponse = {"playabilityStatus":{"status":"ERROR","reason":"Video unavailable"}};</script>'))
+    const { getSabrSource } = await loadFrame()
+    expect(playbackRefusal(await getSabrSource(VIDEO).catch((error: unknown) => error))).toMatchObject({ title: 'Video unavailable', final: true })
   })
 
   it("a playback's watch read keeps the page's challenge for the BotGuard session, with no second read", async () => {

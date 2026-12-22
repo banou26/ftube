@@ -1,5 +1,8 @@
 import { GLOBAL_NAME, PROGRAM } from '../engine/agent-fakes'
 
+/** The player response of `watchPage`. */
+export const PLAYER_RESPONSE = { playabilityStatus: { status: 'OK' }, videoDetails: { videoId: 'video-1', title: 'a {brace} and a "quote"' } }
+
 export const INTERPRETER_URL = '//www.google.com/js/th/interpreter.js'
 
 /**
@@ -17,10 +20,10 @@ export const watchPage = ({ eventId = 'event-1', challenge = true, playerJsUrl, 
   })
   const literal = answer.replace(/\\/g, '\\\\').replace(/"/g, '\\x22').replace(/\//g, '\\/').replace(/=/g, '\\u003d')
   const player = playerJsUrl === undefined ? '' : `,"PLAYER_JS_URL":"${playerJsUrl}"`
-  const tracking = playbackUrl === undefined ? '' : `,"playbackTracking":{"videostatsPlaybackUrl":{"baseUrl":"${playbackUrl}"}}`
+  const response = { ...PLAYER_RESPONSE, ...(playbackUrl ? { playbackTracking: { videostatsPlaybackUrl: { baseUrl: playbackUrl } } } : {}) }
   return `<!DOCTYPE html><html><head><script>ytcfg.set({"EVENT_ID":"${eventId}","INNERTUBE_CONTEXT_CLIENT_VERSION":"2.20261008.00.00"${player}});</script>`
     + '<script>ytcfg.set({"LATER":true});</script></head><body>'
-    + `<script>var ytInitialPlayerResponse = {"videoDetails":{"videoId":"video-1","title":"a {brace} and a \\"quote\\""}${tracking}};</script>`
+    + `<script>var ytInitialPlayerResponse = ${JSON.stringify(response)};</script>`
     + (challenge ? `<script>window.ytAtN({'R': '${literal}'});</script>` : '')
     + '</body></html>'
 }
