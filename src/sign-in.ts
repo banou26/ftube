@@ -16,7 +16,7 @@ import { afterCloudCheck } from './engine/session-recovery'
 import { BROWSER_SIGN_IN_REASON, clearSignedIn, ensureSignedIn, markSignedIn, readAuthSource, readAuthUser, readChannel, readSignedIn, storeAuthUser, storeChannel } from './engine/signed-in'
 import { clearDismissedNotifications } from './notifications/dismissed'
 import { exitFullscreenIfActive } from './player/fullscreen'
-import { forgetPlaces } from './player/places'
+import { endPlaces } from './player/places'
 import { mountSignInModal } from './sign-in-modal'
 import { WEB_CLIENT_VERSION } from './sources/youtube/client-version'
 import { clearSeenSubscriptions } from './subscriptions/seen'
@@ -110,6 +110,7 @@ const sessionSync = createSessionSync<TabMessage>({
     if (message === SIGNED_OUT || message === SWITCHED) {
       clearSeenSubscriptions()
       clearDismissedNotifications()
+      if (message === SIGNED_OUT) endPlaces()
       clearUndo()
       location.reload()
       return
@@ -872,7 +873,7 @@ export const signOut = async () => {
     clearSignedIn()
     clearSeenSubscriptions()
     clearDismissedNotifications()
-    forgetPlaces()
+    endPlaces()
     clearUndo()
     resetEngine()
     stopAgentHost()
@@ -890,7 +891,6 @@ export const signOut = async () => {
   clearSignedIn()
   clearSeenSubscriptions()
   clearDismissedNotifications()
-  forgetPlaces()
   clearUndo()
   resetEngine()
   stopAgentHost()
@@ -914,6 +914,7 @@ export const signOut = async () => {
     stopAgentHost()
     throw error
   }
+  endPlaces()
   sessionSync.post(SIGNED_OUT)
   location.assign('/')
 }

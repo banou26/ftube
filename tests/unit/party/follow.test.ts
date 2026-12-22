@@ -139,6 +139,13 @@ describe('following whoever leads', () => {
     expect(room.sent.slice(before).filter(({ text }) => text.includes('"follow"')).map(({ text }) => JSON.parse(text).d)).toContain(null)
   })
 
+  it('knows which video is the host’s to start, for one that goes on where it was left (APP-2137)', async () => {
+    const { host, guest } = await pair(WATCH)
+    expect([guest.follow.leads('abc'), guest.follow.leads('other'), host.follow.leads('abc')]).toEqual([true, false, false])
+    guest.follow.set(false)
+    expect(guest.follow.leads('abc')).toBe(false)
+  })
+
   it('goes on without a host that is not heard any more, as after this computer slept', async () => {
     const { host, guest } = await pair(WATCH)
     host.follow.setPlayer('abc', { paused: false, time: 10, rate: 1, at: Date.now() })

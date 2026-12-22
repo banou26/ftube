@@ -71,6 +71,8 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
     for (const listener of pageListeners) listener(page)
   }
   const goToPlayer = (exact: boolean) => { for (const listener of playerListeners) listener(exact) }
+  /** Whether the leader is on this video and this member follows it. */
+  const leads = (videoId: string) => following && videoIdOfPath(page) === videoId
 
   // one answer reaches everybody who asked meanwhile
   const answer = () => {
@@ -154,9 +156,10 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
       else if (had && !s) tell()
     },
     /** Where the leader's player is now, for somebody who follows it on the same video. */
-    player: (videoId: string) => following && player && videoIdOfPath(page) === videoId && Date.now() - player.at < SILENT_MS
+    player: (videoId: string) => leads(videoId) && player && Date.now() - player.at < SILENT_MS
       ? advance(player, player.at, Date.now())
       : undefined,
+    leads,
     following: () => following,
     /** Follow the leader or not. Turning it on, or on again, goes to its page and place at once. */
     set: (on: boolean) => {

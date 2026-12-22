@@ -180,15 +180,17 @@ describe('places', () => {
     expect(localStorage.getItem(PLACES_KEY)).toBeNull()
   })
 
-  it('neither keeps nor uses a place while turned off', () => {
+  it('forgets every video once it is turned off, and keeps none meanwhile', () => {
     localStorage.setItem(PLACES_KEY, JSON.stringify([['one', 100]]))
+    updateSettings({ autoplay: false })
+    expect(placeOf('one')).toBe(97)
     updateSettings({ resumeVideos: false })
-    expect(placeOf('one')).toBeUndefined()
+    expect(localStorage.getItem(PLACES_KEY)).toBeNull()
     const video = createVideo(300)
     const stop = keepPlace(video.element, 'one', always)
     video.play(10)
     stop()
-    expect(localStorage.getItem(PLACES_KEY)).toBe(JSON.stringify([['one', 100]]))
+    expect(localStorage.getItem(PLACES_KEY)).toBeNull()
   })
 
   it.each([

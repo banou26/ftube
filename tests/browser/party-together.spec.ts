@@ -194,6 +194,15 @@ test.describe('watching together', () => {
     await close()
   })
 
+  test('a guest goes on with a video of its own where it was left (APP-2137)', async ({ browser }) => {
+    const { guest, close } = await meet(browser)
+    await guest.page.evaluate(() => localStorage.setItem('yt-client:places', '[["prevvid0002",100]]'))
+    await nextVideo(guest.page)
+    await expect(guest.page).toHaveURL(/v=prevvid0002$/)
+    await expect.poll(async () => (await guest.now()).time, { timeout: 30_000 }).toBeGreaterThan(96)
+    await close()
+  })
+
   test('a guest is let go while the host is on the party page', async ({ browser }) => {
     const { host, guest, close } = await meet(browser)
     await host.page.getByRole('button', { name: /Hosting/ }).click()

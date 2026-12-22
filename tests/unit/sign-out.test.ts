@@ -156,4 +156,30 @@ describe('signing out', () => {
     expect(stored[CHANNEL_KEY]).toBeUndefined()
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
   })
+
+  it.each(['cloud', 'browser'])('forgets where videos were left, those that play in any tab too (%s, APP-2137)', async (source) => {
+    const { stored, reload } = install()
+    stored[AUTH_SOURCE_KEY] = source
+    vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }))
+    vi.stubGlobal('window', new EventTarget())
+    const playingTab = async () => {
+      vi.resetModules()
+      const { signOut } = await import('../../src/sign-in')
+      const { keepPlace } = await import('../../src/player/places')
+      const video = Object.assign(new EventTarget(), { currentTime: 60, duration: 600 })
+      keepPlace(video as unknown as HTMLVideoElement, 'one', () => false)
+      return { signOut, video }
+    }
+    const [tab, other] = [await playingTab(), await playingTab()]
+    tab.video.currentTime = 100
+    tab.video.dispatchEvent(new Event('pause'))
+    expect(stored['yt-client:places']).toBe('[["one",100]]')
+
+    await tab.signOut()
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    // both play on until their page goes
+    for (const { video } of [tab, other]) video.currentTime = 200
+    window.dispatchEvent(new Event('pagehide'))
+    expect(stored['yt-client:places']).toBeUndefined()
+  })
 })

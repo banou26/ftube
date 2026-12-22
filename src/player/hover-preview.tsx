@@ -19,7 +19,7 @@ import { claimPreviewAudio, releasePreviewAudio, reservePreviewAudio } from './a
 import { cardState } from './card-params'
 import { clock } from './controls'
 import { computeHoverDwellMs } from './hover-dwell'
-import { placeOf } from './places'
+import { forgetPlaces, placeOf } from './places'
 import { warmShaka } from './prefetch'
 import { previewSeekStep } from './preview-seek'
 import { SeekKnob } from './seek-knob'
@@ -718,9 +718,12 @@ export const HoverPreview = (
 
   const openAtTime = (event: MouseEvent) => {
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
-    const at = Math.floor(videoRef.current?.currentTime ?? 0)
+    const video = videoRef.current
+    const at = Math.floor(video?.currentTime ?? 0)
     // youtube.com opens a live preview at the stream's edge, wherever the preview is (measured 2026-11-11)
-    const startAt = carryTime && !live && at >= CARRY_SECONDS ? at : undefined
+    const startAt = carryTime && !live && at >= CARRY_SECONDS && !video?.ended ? at : undefined
+    // a preview moved to its beginning or played to its end starts the video over
+    if (carryTime && startAt === undefined) forgetPlaces(videoId)
     if (onOpen) {
       event.preventDefault()
       onOpen(startAt)

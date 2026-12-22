@@ -15,6 +15,10 @@ const placeIn = async (page: Page) => {
 const seek = (page: Page, to: number) =>
   page.locator('main [data-player-root] video').evaluate((element, seconds) => { (element as HTMLVideoElement).currentTime = seconds }, to)
 
+/** Says that the video was left there on an earlier visit. */
+const leave = (page: Page, at: number) =>
+  page.evaluate(seconds => localStorage.setItem('yt-client:places', JSON.stringify([['dockvid0001', seconds]])), at)
+
 const near = (place: number, expected: number) => {
   expect(place).toBeGreaterThanOrEqual(expected)
   expect(place).toBeLessThan(expected + 5)
@@ -61,20 +65,51 @@ test('a time in a link wins, but only once (APP-2137)', async ({ page }) => {
   near(await placeIn(page), 97)
 })
 
-test('the preview of a card goes on where its video was left, and so does a click on it (APP-2137)', async ({ page }) => {
+/** The preview of a card whose video was left at 1:40. */
+const previewOfLeft = async (page: Page) => {
   await page.goto('/results?search_query=mock')
-  const thumb = page.locator('article.result a.thumb').first()
-  await expect(thumb).toBeVisible({ timeout: 30_000 })
-  const id = new URL(await thumb.evaluate(link => (link as HTMLAnchorElement).href)).searchParams.get('v')
-  await page.evaluate(video => localStorage.setItem('yt-client:places', JSON.stringify([[video, 100]])), id)
-
-  await thumb.hover()
-  const preview = page.locator('article.result').first().locator('[data-painted]')
+  await leave(page, 100)
+  const card = page.locator('article.result').first()
+  await card.locator('a.thumb').hover({ timeout: 30_000 })
+  const preview = card.locator('[data-painted]')
   await expect(preview).toBeVisible({ timeout: 15_000 })
   near(await preview.locator('video').evaluate(element => (element as HTMLVideoElement).currentTime), 97)
-  await preview.locator('.preview-surface-link').click()
-  await expect(page).toHaveURL(new RegExp(`/watch\\?v=${id}`))
+  return preview
+}
+
+test('the preview of a card goes on where its video was left, and so does a click on it (APP-2137)', async ({ page }) => {
+  await (await previewOfLeft(page)).locator('.preview-surface-link').click()
+  await expect(page).toHaveURL(/\/watch\?v=dockvid0001/)
   expect(await placeIn(page)).toBeGreaterThanOrEqual(97)
+})
+
+for (const [moved, to] of [['moved to its beginning', 0], ['played to its end', 180]] as const) {
+  test(`a preview ${moved} starts its video over (APP-2137)`, async ({ page }) => {
+    const preview = await previewOfLeft(page)
+    await preview.locator('video').evaluate((element, to) => {
+      const video = element as HTMLVideoElement
+      video.currentTime = to
+      Object.defineProperty(video, 'ended', { value: to === video.duration })
+    }, to)
+    await preview.locator('.preview-surface-link').click()
+    await expect(page).toHaveURL(/\/watch\?v=dockvid0001/)
+    near(await placeIn(page), 0)
+  })
+}
+
+test('a clip played or previewed in the Share window leaves the place of its video alone (APP-2137)', async ({ page }) => {
+  await page.goto('/privacy')
+  await leave(page, 150)
+  await page.goto(`${ONE}&start=40&end=60`)
+  near(await placeIn(page), 40)
+  await page.locator('.actions').getByRole('button', { name: 'Share', exact: true }).click()
+  const share = page.getByRole('dialog', { name: 'Share' })
+  await share.getByRole('button', { name: 'Preview', exact: true }).click()
+  // longer than a place waits to be kept
+  await page.waitForTimeout(6_000)
+  await share.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.goto(ONE)
+  near(await placeIn(page), 147)
 })
 
 test('Resume where you left off can be turned off, which forgets every video (APP-2137)', async ({ page }) => {

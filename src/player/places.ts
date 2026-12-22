@@ -1,5 +1,5 @@
 import { parseWatchStartSeconds } from '../components/format'
-import { getSettings } from '../settings'
+import { getSettings, subscribeSettings } from '../settings'
 
 /** Where each unfinished video was left, as a list of `[videoId, seconds]` with the latest last. */
 export const PLACES_KEY = 'yt-client:places'
@@ -41,8 +41,18 @@ export const placeOf = (videoId: string): number | undefined => {
   return place && place[1] - BACK_SECONDS
 }
 
-/** Forgets where a video was left, or every video without an id. */
+/** Forgets where a video was left, or every video without an id. One that plays on is kept again. */
 export const forgetPlaces = (videoId?: string) => write(videoId === undefined ? [] : read().filter(([id]) => id !== videoId))
+
+// turned off here, in another tab or on another device
+subscribeSettings((settings) => { if (!settings.resumeVideos) forgetPlaces() })
+
+let signedOut = false
+/** Forgets every video and keeps none any more, for a page about to go because its viewer signed out. */
+export const endPlaces = () => {
+  signedOut = true
+  forgetPlaces()
+}
 
 /** Whether only the end cards or the credits are left. */
 const isWatched = (seconds: number, duration: number) => duration - seconds <= Math.min(60, Math.max(10, duration / 20))
@@ -54,7 +64,7 @@ export const keepPlace = (video: HTMLVideoElement, videoId: string, skip: () => 
   let keptAt = Date.now()
   const keep = (event?: Event) => {
     const { currentTime: seconds, duration } = video
-    if (seconds === last || !Number.isFinite(duration) || skip() || !getSettings().resumeVideos) return
+    if (signedOut || seconds === last || !Number.isFinite(duration) || skip() || !getSettings().resumeVideos) return
     last = seconds
     keptAt = Date.now()
     const places = read()

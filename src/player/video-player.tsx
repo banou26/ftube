@@ -560,12 +560,8 @@ const VideoPlayer = (
     setVideoElement(node)
     onVideoElement?.(node)
   }, [onVideoElement])
-  const [opensAt] = useState(() => {
-    const state = party.getState()
-    // the leader of a party says where the others are
-    const led = state.status === 'active' && !state.isLeader
-    return startAt ?? (isEmbed || isShort || clip || led ? undefined : placeOf(videoId)) ?? 0
-  })
+  // the leader of a party says where the others are
+  const [opensAt] = useState(() => startAt ?? (isEmbed || isShort || clip || party.follow.leads(videoId) ? undefined : placeOf(videoId)) ?? 0)
   const resumeAt = useRef(opensAt)
   const sourceKeyRef = useRef(`${videoId}:${startAt ?? 0}`)
   const nextSourceKey = `${videoId}:${startAt ?? 0}`
@@ -1312,7 +1308,7 @@ const VideoPlayer = (
         )
       }
       if (!isEmbed && !isShort && !controller.isLive) {
-        stopKeeping = keepPlace(video, videoId, () => Boolean(latest.current.activeClip && !latest.current.clipSuspended))
+        stopKeeping = keepPlace(video, videoId, () => Boolean(latest.current.activeClip || latest.current.clipSuspended))
       }
       setPlayer(controller.player)
       setHeights(controller.heights)
