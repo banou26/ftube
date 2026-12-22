@@ -43,6 +43,7 @@ import { registerSeek, clearSeek } from './seek'
 import { clampToWindow, liveBarState, liveResumeTime, seekWindow, timeAtShare } from './seek-window'
 import { closePlayer, getPlayerSession, setPanel, setPlayerPaused, setPlayerPlayingHeight, setPlayerStoryboards, setPlayingChapter } from './session'
 import { observeWatchCompletion } from './watch-later'
+import { watchToEnd } from './finished'
 import { keepPlace, placeOf } from './places'
 import { isEasterEggHeaderActive } from '../easter-egg/header-bridge'
 import { getSettings, holdVideoSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
@@ -99,6 +100,7 @@ import { TimedCommentsOverlay } from './timed-comments-overlay'
 import { endAction } from './up-next'
 import { usePlayerState } from './use-player-state'
 import { stepVideoVolume, toggleVideoMute } from './volume'
+import { postFinished } from '../social/finished'
 import { INACTIVE_LIVE_ACTIVITY_STATE, watchLiveActivity } from '../social/live-activity'
 
 // the player's box is its frame's, which stays as the video changes; this fills it, less the panel beside it in full screen
@@ -563,6 +565,8 @@ const VideoPlayer = (
   // the leader of a party says where the others are
   const [opensAt] = useState(() => startAt ?? (isEmbed || isShort || clip || party.follow.leads(videoId) ? undefined : placeOf(videoId)) ?? 0)
   const resumeAt = useRef(opensAt)
+  // seconds of the video seen before this try, and what a time in a link skips is not
+  const seen = useRef(startAt === undefined ? opensAt : 0)
   const sourceKeyRef = useRef(`${videoId}:${startAt ?? 0}`)
   const nextSourceKey = `${videoId}:${startAt ?? 0}`
   if (sourceKeyRef.current !== nextSourceKey) {
@@ -1092,6 +1096,7 @@ const VideoPlayer = (
     let restarting = false
     let startupTimer: ReturnType<typeof setTimeout> | undefined
     let stopKeeping: (() => void) | undefined
+    let stopWatching: (() => number) | undefined
     const clearStartupTimer = () => {
       clearTimeout(startupTimer)
       startupTimer = undefined
@@ -1309,6 +1314,10 @@ const VideoPlayer = (
       }
       if (!isEmbed && !isShort && !controller.isLive) {
         stopKeeping = keepPlace(video, videoId, () => Boolean(latest.current.activeClip || latest.current.clipSuspended))
+        stopWatching = watchToEnd(video, seen.current, () => {
+          const { title, channelName } = latest.current
+          void postFinished({ videoId, title, channelName }).catch(() => {})
+        })
       }
       setPlayer(controller.player)
       setHeights(controller.heights)
@@ -1377,6 +1386,7 @@ const VideoPlayer = (
       video.removeEventListener('timeupdate', played)
       clearTimeout(retryTimer)
       stopKeeping?.()
+      if (stopWatching) seen.current = stopWatching()
       if (!isEmbed) clearSeek(videoId)
       embedRef.current?.onControllerReady?.(undefined)
       setPlayer(undefined)
@@ -1671,14 +1681,14 @@ const VideoPlayer = (
   const latest = useRef({
     sponsorRules,
     docked, inDocumentPip, grid, isLive, repeatRestart, sleepEndsAtVideoEnd, loopStart, embedEndAt, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
-    toggleCaption, resizeCaptions, player, shortcuts, timesUp, chapterList, isEmbed,
+    toggleCaption, resizeCaptions, player, shortcuts, timesUp, chapterList, isEmbed, title, channelName,
     allowFullscreen: embed?.allowFullscreen ?? true,
     onEndReached: embed?.onEndReached,
   })
   latest.current = {
     sponsorRules,
     docked, inDocumentPip, grid, isLive, repeatRestart, sleepEndsAtVideoEnd, loopStart, embedEndAt, activeClip, clipSuspended, onStepShort, onTheater, onNext, onPrevious, onMiniplayer,
-    toggleCaption, resizeCaptions, player, shortcuts, timesUp, chapterList, isEmbed,
+    toggleCaption, resizeCaptions, player, shortcuts, timesUp, chapterList, isEmbed, title, channelName,
     allowFullscreen: embed?.allowFullscreen ?? true,
     onEndReached: embed?.onEndReached,
   }

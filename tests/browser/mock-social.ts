@@ -3,13 +3,13 @@ import type { Page } from '@playwright/test'
 
 /** What Social answers an app, as `@banou/social`'s `Access`. */
 export type MockAccess =
-  | { ready: true, posts: string[], activity: boolean, asked: string[] }
+  | { ready: true, posts: string[], activity: boolean, asked: string[], integrations?: { discord: string } }
   | { ready: false, reason: 'signed-out' | 'locked' | 'setup' | 'unavailable' }
 
 /** Social with nothing allowed or asked, as it answers an app it was never installed for. */
 export const NOTHING: MockAccess = { ready: true, posts: [], activity: false, asked: [] }
-/** Social allowing live activity. */
-export const ALLOWED: MockAccess = { ready: true, posts: [], activity: true, asked: [] }
+/** Social allowing both what FTube posts and its live activity, with Discord connected. */
+export const ALLOWED: MockAccess = { ready: true, posts: ['watched'], activity: true, asked: [], integrations: { discord: 'connected' } }
 
 /** One call to the fake `@banou/social`, with whether the page had a user activation then (a popup opens only with one). */
 export type MockSocialCall = {
@@ -60,8 +60,11 @@ const social = {
   ask: (want) => {
     record('ask', want)
     const now = read()
-    const next = now.ready && want.activity && !now.activity ? { ...now, asked: [...new Set([...now.asked, 'activity'])] } : now
-    return Promise.resolve(tell(write(next)))
+    if (!now.ready) return Promise.resolve(tell(now))
+    const asked = new Set(now.asked)
+    if (want.posts && !want.posts.every(kind => now.posts.includes(kind))) asked.add('posts')
+    if (want.activity && !now.activity) asked.add('activity')
+    return Promise.resolve(tell(write({ ...now, asked: [...asked] })))
   },
   setup: (view) => {
     record('setup', view === undefined ? null : view)
@@ -73,9 +76,16 @@ const social = {
     if (!now.ready) return tell(now)
     return tell(write({
       ...now,
-      activity: what.includes('activity') ? false : now.activity,
+      posts: what.includes('posts') ? [] : now.posts,
+      ...(what.includes('activity') ? { activity: false, integrations: undefined } : {}),
       asked: now.asked.filter(one => !what.includes(one)),
     }))
+  },
+  post: async (post) => {
+    record('post', post)
+    const now = read()
+    if (!now.ready) return { ok: false, reason: now.reason }
+    return now.posts.includes(post.kind) ? { ok: true, id: 'mock-post' } : { ok: false, reason: 'not-allowed' }
   },
   share: (shared) => {
     record('share', shared)

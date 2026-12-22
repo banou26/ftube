@@ -7,6 +7,7 @@ export type {
   PostAnswer,
   Presence,
   PresenceWire,
+  SetupView,
   Unready,
 } from '@banou/social'
 

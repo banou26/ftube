@@ -15,9 +15,6 @@ export const FTUBE_DISCORD_APPLICATION_ID = '1580328900880367688'
 /** Canonical FTube origin used in clickable Discord Rich Presence links. */
 export const FTUBE_CANONICAL_ORIGIN = FTUBE_SHARE_ORIGIN
 
-/** Social app home URL where users configure their profile. */
-export const SOCIAL_SITE_URL = 'https://social.fkn.app/'
-
 /**
  * How long a pause shows, as Social shows one. A session sets nothing once it is over: the library sets a session's
  * last activity again each time Social tells that live activity is allowed, which would show a pause that ended for as

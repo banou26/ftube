@@ -1,6 +1,6 @@
 import type { PreferenceProps } from '../../components/settings-fields'
 import type { SessionState } from '../../session'
-import type { Access } from '../../social'
+import type { Access, SetupView } from '../../social'
 import type { LiveActivitySettings } from '../../social/live-activity-settings'
 
 import { ArrowUpRight, ChevronRight, Copy } from 'lucide-react'
@@ -15,7 +15,6 @@ import { YoutubeLinksSettings } from '../../components/youtube-links-settings'
 import { checkGroups, useGroupSyncStatus } from '../../groups/sync-live'
 import { atHandle } from '../../session'
 import { getSettings } from '../../settings'
-import { SOCIAL_SITE_URL } from '../../social/live-activity'
 import { loadedLiveActivitySocial, loadLiveActivitySocial, type LiveActivitySocial } from '../../social/live-activity-bridge'
 import { LIVE_ACTIVITY_STATUS_DISPLAY_OPTIONS } from '../../social/live-activity-settings'
 
@@ -129,26 +128,6 @@ export const NotificationSettings = ({ session }: SessionProps) => (
   </>
 )
 
-const LIVE_ACTIVITY_STATUS_COPY = {
-  checking: 'Checking Social...',
-  allowed: 'Connected through Social.',
-  asked: 'Approve FTube in Social.',
-  off: 'Not approved in Social.',
-  setup: 'Set up Social first.',
-  locked: 'Unlock Social to share.',
-  'signed-out': 'Sign in to FKN to share.',
-  unavailable: 'Social unavailable.',
-} as const
-
-type LiveActivityStatusKey = keyof typeof LIVE_ACTIVITY_STATUS_COPY
-
-const liveActivityStatusOf = (access: Access | undefined): LiveActivityStatusKey => {
-  if (!access) return 'checking'
-  if (!access.ready) return access.reason
-  if (access.activity) return 'allowed'
-  return access.asked.includes('activity') ? 'asked' : 'off'
-}
-
 const UNAVAILABLE: Access = { ready: false, reason: 'unavailable' }
 
 /**
@@ -156,22 +135,32 @@ const UNAVAILABLE: Access = { ready: false, reason: 'unavailable' }
  * each change. Social's popup opens only from a call made inside the click, before any await, which a lazy import in
  * the click would come after.
  */
-const useLiveActivitySocial = () => {
+const useSocial = () => {
   const [social, setSocial] = useState<LiveActivitySocial | undefined>(loadedLiveActivitySocial)
   const [access, setAccess] = useState<Access>()
-  useEffect(() => {
-    let live = true
-    void loadLiveActivitySocial().then((loaded) => {
-      if (live) setSocial(loaded)
-    }, () => {
-      if (live) setAccess(UNAVAILABLE)
-    })
-    return () => {
-      live = false
-    }
-  }, [])
+  const load = async () => {
+    const loaded = await loadLiveActivitySocial()
+    setSocial(loaded)
+    return loaded
+  }
+  const failed = () => setAccess(UNAVAILABLE)
+  useEffect(() => { void load().catch(failed) }, [])
   useEffect(() => social?.onAccess(setAccess), [social])
-  return { social, access, setAccess }
+  return { social, access, retry: () => void load().then(loaded => loaded.access()).then(setAccess, failed) }
+}
+
+/** How Social stands with Discord, the press that goes with it and the part of Social's popup that opens. */
+const DISCORD = {
+  connected: ['Connected', 'Discord settings', 'integrations'],
+  paused: ['Paused', 'Discord settings', 'integrations'],
+  disconnected: ['Not connected', 'Connect', 'integrations/discord'],
+  expired: ['Discord sign-in expired', 'Reconnect', 'integrations/discord'],
+} as const
+
+/** Social tells this only to an app allowed live activity. Its 0.1.4 client passes it on, but has no types for it yet. */
+const discordOf = (access: Access | undefined) => {
+  const { discord } = (access as { integrations?: { discord?: string } } | undefined)?.integrations ?? {}
+  return discord && Object.hasOwn(DISCORD, discord) ? discord as keyof typeof DISCORD : undefined
 }
 
 const activityChoices = [
@@ -185,55 +174,49 @@ const activityChoices = [
   ['showWhilePaused', 'Keep showing while paused', 'paused'],
 ] as const
 
-const LiveActivity = ({ settings, onUpdate }: PreferenceProps) => {
-  const { social, access, setAccess } = useLiveActivitySocial()
-  const [busy, setBusy] = useState(false)
-  const state = liveActivityStatusOf(access)
-  const enabled = settings.shareLiveActivity
+const Activity = ({ settings, onUpdate }: PreferenceProps) => {
+  const { social, access, retry } = useSocial()
   const options = settings.liveActivity
   const patch = (values: Partial<LiveActivitySettings>) => onUpdate({ liveActivity: { ...getSettings().liveActivity, ...values } })
-  const sync = async (request: Promise<Access>, disconnect = false) => {
-    setBusy(true)
-    try {
-      const next = await request
-      setAccess(next)
-      if (disconnect && next.ready && !next.activity) {
-        onUpdate({ shareLiveActivity: false })
-        showToast('Disconnected from Social live activity')
-      }
-    } catch {
-      showToast('Could not reach Social. Try again.')
-    } finally {
-      setBusy(false)
-    }
-  }
-  const ask = () => { if (social) void sync(social.ask({ activity: true })) }
-  const action = (label: string, onClick: () => void) => (
-    <button type='button' className='choice' disabled={busy || !social} onClick={onClick}>{label}</button>
-  )
-  return (
-    <SettingsGroup title='Live activity'>
-      <CheckboxRow label='Share what I watch on Discord' targetId='share-live-activity' checked={enabled}
-        onChange={() => {
-          // before Social's first answer it may well allow this already, so Request access asks once it said no
-          if (!enabled && access && state !== 'allowed') ask()
-          onUpdate({ shareLiveActivity: !enabled })
+
+  const place = (what: 'posts' | 'activity', label: string, targetId: string, on: boolean, set: (on: boolean) => void) => {
+    const allowed = access?.ready && (what === 'posts' ? access.posts.includes('watched') : access.activity)
+    const away = access && !access.ready && access.reason === 'unavailable'
+    // its popup signs in, unlocks and picks a name first where that is missing
+    const ask = () => void social?.ask(what === 'posts' ? { posts: ['watched'] } : { activity: true })
+    return (
+      <>
+        <CheckboxRow label={label} targetId={targetId} checked={on} onChange={() => {
+          if (on) void social?.stop(what)
+          // before Social's first answer it may well allow this already
+          else if (access && !allowed) ask()
+          set(!on)
         }} />
-      {enabled && (
-        <>
-          <div className='row'>
-            <span className='sub-note' data-live-activity-status={state}>{LIVE_ACTIVITY_STATUS_COPY[state]}</span>
-            <div className='inline-fields'>
-              {state === 'asked' && action('Approve in Social', () => social && void sync(social.setup('apps')))}
-              {state === 'allowed' && action('Discord settings', () => social && void sync(social.setup('integrations')))}
-              {(state === 'asked' || state === 'allowed') && action('Disconnect', () => social && void sync(social.stop('activity'), true))}
-              {state === 'off' && action('Request access', ask)}
-              {state === 'setup' && action('Set up Social', () => social && void sync(social.setup()))}
-              {state === 'locked' && <a className='action-pill' href={SOCIAL_SITE_URL} target='_blank' rel='noreferrer'>Open Social</a>}
-              {(state === 'locked' || state === 'signed-out' || state === 'unavailable')
-                && action(state === 'unavailable' ? 'Try again' : 'Check status', () => social && void sync(social.access()))}
-            </div>
+        {on && access && !allowed && (
+          <div className='row' data-activity-step={what}>
+            {away && <span className='sub-note' role='status'>Social is not available right now</span>}
+            <button type='button' className='choice' onClick={away ? retry : ask}>{away ? 'Try again' : 'Allow it on Social'}</button>
           </div>
+        )}
+      </>
+    )
+  }
+
+  const discord = discordOf(access)
+  return (
+    <SettingsGroup title='Activity'>
+      {place('posts', 'Post finished videos to FKN Social', 'post-finished-videos', settings.postFinishedVideos,
+        postFinishedVideos => onUpdate({ postFinishedVideos }))}
+      {place('activity', 'Share live activity on Discord', 'share-live-activity', settings.shareLiveActivity,
+        shareLiveActivity => onUpdate({ shareLiveActivity }))}
+      {settings.shareLiveActivity && (
+        <>
+          {discord && (
+            <div className='row' data-discord-state={discord}>
+              <span className='sub-note' role='status'>{DISCORD[discord][0]}</span>
+              <button type='button' className='choice' onClick={() => void social?.setup(DISCORD[discord][2] as SetupView)}>{DISCORD[discord][1]}</button>
+            </div>
+          )}
           <Disclosure title='What to share' id='activity-options' open>
             {activityChoices.map(([key, label, target]) => (
               <CheckboxRow key={key} label={label} targetId={'live-activity-' + target} checked={options[key]}
@@ -263,7 +246,7 @@ export const PrivacySettings = ({ settings, onUpdate, session }: PreferenceProps
         hint='Copy the link on click. Shift-click opens the share dialog.'
         onChange={() => onUpdate({ quickShareButton: !settings.quickShareButton })} />
     </SettingsGroup>
-    <LiveActivity settings={settings} onUpdate={onUpdate} />
+    <Activity settings={settings} onUpdate={onUpdate} />
     <SettingsGroup title='History & data'>
       <Link className='settings-action' data-setting-target='watch-history' href='/feed/history'>
         Watch history <ChevronRight size={18} aria-hidden='true' />

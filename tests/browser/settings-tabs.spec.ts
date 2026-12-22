@@ -105,20 +105,22 @@ test('Settings opened straight from a video shows what another tab changed while
   await expect(settingOf(watching, 'stable-volume')).toBeChecked({ checked: !before })
 })
 
-test('the Discord switch pressed before Social answered opens nothing, and Request access asks once it said no', async ({ page }) => {
+test('the Discord switch pressed before Social answered opens nothing, and the line below asks once it said no', async ({ page }) => {
   const asks = async () => (await readSocialCalls(page)).filter(call => call.method === 'ask')
   await prepare(page, NOTHING)
   const answer = await holdSocialAnswer(page)
   await page.goto('/settings?section=privacy')
   await settingOf(page, 'share-live-activity').click()
   await expect(settingOf(page, 'share-live-activity')).toBeChecked()
-  await expect(page.locator('[data-live-activity-status="checking"]')).toHaveText('Checking Social...')
+  const allow = page.getByRole('button', { name: 'Allow it on Social', exact: true })
+  await expect(page.locator('[data-setting-target="live-activity-videos"]')).toBeVisible()
+  await expect(allow).toHaveCount(0)
   expect(await asks()).toEqual([])
 
   await answer()
-  await expect(page.locator('[data-live-activity-status="off"]')).toHaveText('Not approved in Social.')
+  await expect(allow).toBeVisible()
   expect(await asks()).toEqual([])
-  await page.getByRole('button', { name: 'Request access', exact: true }).click()
+  await allow.click()
   await expect.poll(asks).toEqual([{ method: 'ask', payload: { activity: true }, active: true }])
 })
 

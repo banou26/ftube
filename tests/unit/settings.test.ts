@@ -1503,6 +1503,13 @@ describe('the live activity setting', () => {
     expect(reloaded.getSettings().shareLiveActivity).toBe(false)
   })
 
+  it('posts no finished video unless that was turned on', async () => {
+    expect((await load()).getSettings().postFinishedVideos).toBe(false)
+    expect((await load({ postFinishedVideos: 'yes' })).getSettings().postFinishedVideos).toBe(false)
+    expect((await load({ shareLiveActivity: true })).getSettings().postFinishedVideos).toBe(false)
+    expect((await load({ postFinishedVideos: true })).getSettings()).toMatchObject({ postFinishedVideos: true, shareLiveActivity: false })
+  })
+
   it('provides granular liveActivity defaults, coerces malformed fields, and preserves legacy storage', async () => {
     const legacy = await load({ shareLiveActivity: true })
     expect(legacy.getSettings().liveActivity).toEqual({

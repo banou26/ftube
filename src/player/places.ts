@@ -55,7 +55,7 @@ export const endPlaces = () => {
 }
 
 /** Whether only the end cards or the credits are left. */
-const isWatched = (seconds: number, duration: number) => duration - seconds <= Math.min(60, Math.max(10, duration / 20))
+export const isWatched = (seconds: number, duration: number) => duration - seconds <= Math.min(60, Math.max(10, duration / 20))
 
 /** Keeps where a video is while it plays, and at once when it stops, the page is hidden or the returned function is called. */
 export const keepPlace = (video: HTMLVideoElement, videoId: string, skip: () => boolean): (() => void) => {

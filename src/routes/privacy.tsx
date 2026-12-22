@@ -303,8 +303,13 @@ export const PrivacyPage = () => {
           sends them end-to-end encrypted to the friend you choose.
         </p>
         <p>
-          Live activity (off by default): When Share what I'm watching (Discord Rich Presence) is turned on in Settings
-          and approved in Social, FTube sends only the selected content types (videos, Shorts, livestreams) and enabled
+          Finished videos (off by default): When Post finished videos to FKN Social is turned on in Settings and allowed
+          in Social, FTube posts each video you finish to your Social page: its title, channel name, link and thumbnail,
+          never from embeds, Shorts or livestreams. A post stays until you delete it on Social.
+        </p>
+        <p>
+          Live activity (off by default): When Share live activity on Discord is turned on in Settings
+          and allowed in Social, FTube sends only the selected content types (videos, Shorts, livestreams) and enabled
           fields (video title, optional channel name and avatar, thumbnail, playback progress, watch links/button, and
           status text choice) to Social for Discord Rich Presence, never from embeds, and clears it when playback pauses
           (or keeps a paused notice briefly if enabled) or ends. Enabling "Auto-start Watch together" starts a Watch

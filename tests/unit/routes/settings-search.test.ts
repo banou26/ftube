@@ -154,6 +154,13 @@ describe('settings search', () => {
     }
   })
 
+  it('finds each place activity goes to, the Discord one by its old words too', () => {
+    expect(searchSettings('finished videos')[0]?.id).toBe('post-finished-videos')
+    expect(searchSettings('fkn social')[0]?.id).toBe('post-finished-videos')
+    expect(searchSettings('share what i watch on discord')[0]?.id).toBe('share-live-activity')
+    expect(settingsSearchHref(searchSettings('finished videos')[0]!)).toBe('/settings?section=privacy&setting=post-finished-videos')
+  })
+
   it('uses unique item ids and valid existing settings URLs for every catalog entry', () => {
     const ids = new Set(SETTINGS_SEARCH_ITEMS.map(item => item.id))
     expect(ids.size).toBe(SETTINGS_SEARCH_ITEMS.length)
