@@ -44,7 +44,9 @@ const fknWorld = () => {
       account,
       unlocked,
       cards: 0,
-      calls: { availability: 0, unlocked: 0, read: 0, write: 0 } satisfies Record<Call, number>,
+      // FKN tells the ID of the account, which here is its name
+      told: true,
+      calls: { availability: 0, account: 0, unlocked: 0, read: 0, write: 0 } satisfies Record<Call, number>,
       hang: new Set<Call>(),
       writeGate: undefined as Promise<void> | undefined,
       // FKN drops a key from before a reset when a read finds the file sealed under an older one
@@ -65,6 +67,11 @@ const fknWorld = () => {
         state.calls.availability += 1
         if (state.hang.has('availability')) return never
         return state.account ? 'connected' : 'disconnected'
+      },
+      account: async () => {
+        state.calls.account += 1
+        if (state.hang.has('account')) return never
+        return state.told ? state.account : undefined
       },
       unlocked: async () => {
         state.calls.unlocked += 1
@@ -103,7 +110,7 @@ const fknWorld = () => {
       })
       return { store, sync }
     }
-    const openHistory = () => {
+    const openHistory = ({ boundMs, onStatus }: { boundMs?: number, onStatus?: (outcome: SyncOutcome) => void } = {}) => {
       const store = createWatchedStore(storage?.storage)
       const sync = accountSync({
         file: HISTORY_FILE,
@@ -111,6 +118,8 @@ const fknWorld = () => {
         cloud,
         onAccountChange: listener => state.listeners.add(listener),
         lock: work => (tail = tail.then(work, work)),
+        onStatus,
+        boundMs,
       })
       return { store, sync }
     }
@@ -541,32 +550,33 @@ describe('accountSync, on the groups', () => {
     expect(followed(store)).toEqual(['Alpha'])
   })
 
-  it('starts the account\'s copy again under a new id after an encryption reset, never merging a list it cannot prove is this account\'s', async () => {
+  it.each(['the browser that has it', 'another browser'])('starts the account\'s copy again under a new id after an encryption reset, never with a list it cannot prove is this account\'s, %s first', async (first) => {
     const world = fknWorld()
     const laptop = world.browser('ann')
     const phone = world.browser()
-    const first = laptop.open()
-    const onPhone = phone.open()
-    first.store.createGroup({ name: 'Music' })
-    await first.sync.check()
+    // merged while FKN did not tell the ID, so nothing says whose the laptop's list is
+    laptop.state.told = false
+    const created = laptop.open()
+    created.store.createGroup({ name: 'Music' })
+    await created.sync.check()
+    laptop.state.told = true
     const before = world.fileOf('ann')?.file
     // reloaded, the laptop no longer knows it created the file
     const onLaptop = laptop.open()
+    const onPhone = phone.open()
     onPhone.store.createGroup({ name: 'News' })
 
     world.failing.set('ann', E2E_STALE_EPOCH_MESSAGE)
+    if (first !== 'another browser') {
+      await onLaptop.sync.check()
+      expect(names(onLaptop.store)).toEqual([])
+    }
     phone.signIn('ann')
     await onPhone.sync.check()
     expect(world.namesOf('ann')).toEqual(['News'])
     expect(world.fileOf('ann')?.file).not.toBe(before)
-
     await onLaptop.sync.check()
     expect(names(onLaptop.store)).toEqual(['News'])
-
-    world.failing.set('ann', E2E_RETIRED_FORMAT_MESSAGE)
-    await onLaptop.sync.check()
-    expect(world.namesOf('ann')).toEqual([])
-    expect(names(onLaptop.store)).toEqual([])
   })
 
   it('writes nothing and raises no card when the reset also dropped this browser\'s key', async () => {
@@ -796,5 +806,149 @@ describe('accountSync, on the watch history', () => {
     browser.signIn('ana')
     await history.sync.check()
     expect(titles(history)).toEqual(['One'])
+  })
+})
+
+describe('accountSync, on whose list it is', () => {
+  const titles = ({ store }: { store: { videos: () => { title: string }[] } }) => store.videos().map(({ title }) => title)
+  /** A browser with Ann's history, in which somebody else signed in on fkn.app while FTube was closed. */
+  const afterAnn = async ({ told = true } = {}) => {
+    const world = fknWorld()
+    const browser = world.browser('ann')
+    browser.state.told = told
+    const ann = browser.openHistory()
+    ann.store.add({ id: 'ann', title: 'Ann first' })
+    await ann.sync.check()
+    browser.state.listeners.clear()
+    Object.assign(browser.state, { account: 'bob', unlocked: false })
+    const seen: SyncOutcome[] = []
+    const bob = browser.openHistory({ boundMs: 20, onStatus: outcome => seen.push(outcome) })
+    await bob.sync.check()
+    const back = async (account: string) => {
+      Object.assign(browser.state, { account, unlocked: true })
+      const again = browser.openHistory()
+      await again.sync.check()
+      return titles(again)
+    }
+    return { world, browser, bob, seen, back }
+  }
+
+  it('takes the list of the account before away at once, and gives what is watched while still locked to who watched it', async () => {
+    const { bob, browser, back } = await afterAnn()
+    expect(titles(bob)).toEqual([])
+    bob.store.add({ id: 'bob', title: 'Bob first' })
+    await bob.sync.check()
+    expect(browser.state.cards).toBe(0)
+    browser.state.unlocked = true
+    await bob.sync.check()
+    expect(titles(bob)).toEqual(['Bob first'])
+    expect(await back('ann')).toEqual(['Ann first'])
+    expect(await back('bob')).toEqual(['Bob first'])
+  })
+
+  it('never gives what was watched while locked to the account that comes back', async () => {
+    const { bob, back } = await afterAnn()
+    bob.store.add({ id: 'bob', title: 'Bob first' })
+    expect(await back('ann')).toEqual(['Ann first'])
+  })
+
+  it('takes what was watched while locked away at a sign out', async () => {
+    const { bob, browser, back } = await afterAnn()
+    bob.store.add({ id: 'bob', title: 'Bob first' })
+    browser.signIn(undefined)
+    await bob.sync.check()
+    expect(titles(bob)).toEqual([])
+    expect(await back('ann')).toEqual(['Ann first'])
+  })
+
+  it('waits with a list that was never merged while FKN does not tell whose account it is', async () => {
+    const { world, bob, browser, seen } = await afterAnn()
+    bob.store.add({ id: 'bob', title: 'Bob first' })
+    Object.assign(browser.state, { account: 'ann', unlocked: true })
+    const file = world.files.get(`ann:${HISTORY_FILE.path}`)
+    for (const silence of [() => { browser.state.told = false }, () => { browser.state.hang.add('account') }]) {
+      silence()
+      await bob.sync.check()
+      expect(titles(bob)).toEqual(['Bob first'])
+      expect(world.files.get(`ann:${HISTORY_FILE.path}`)).toBe(file)
+      expect(seen.at(-1)).toBe('unknown')
+    }
+    browser.state.hang.clear()
+    browser.state.told = true
+    await bob.sync.check()
+    expect(titles(bob)).toEqual(['Ann first'])
+  })
+
+  it('goes by the file alone where FKN never tells an ID', async () => {
+    const { bob, browser, back } = await afterAnn({ told: false })
+    // nobody can say yet that this is not Ann
+    expect(titles(bob)).toEqual(['Ann first'])
+    browser.state.unlocked = true
+    await bob.sync.check()
+    expect(titles(bob)).toEqual([])
+    expect(await back('ann')).toEqual(['Ann first'])
+  })
+
+  it('keeps whose a list is through a step that is not told, but not once the list is another one', async () => {
+    const world = fknWorld()
+    const phone = world.browser('bob').openHistory()
+    phone.store.add({ id: 'bob', title: 'Bob first' })
+    await phone.sync.check()
+    const browser = world.browser('ann')
+    const opened = async (state: Partial<typeof browser.state>) => {
+      Object.assign(browser.state, state)
+      const page = browser.openHistory()
+      await page.sync.check()
+      return page
+    }
+    const ann = await opened({})
+    ann.store.add({ id: 'ann', title: 'Ann first' })
+    await ann.sync.check()
+    await opened({ told: false })
+    expect(titles(await opened({ told: true, account: 'bob', unlocked: false }))).toEqual([])
+
+    await opened({ account: 'ann', unlocked: true })
+    expect(titles(await opened({ told: false, account: 'bob' }))).toEqual(['Bob first'])
+    expect(titles(await opened({ told: true, unlocked: false }))).toEqual(['Bob first'])
+  })
+
+  it('keeps the list of an account that reset its key, whose file no key opens any more', async () => {
+    const world = fknWorld()
+    const browser = world.browser('ann')
+    const seen: SyncOutcome[] = []
+    const first = browser.openHistory()
+    first.store.add({ id: 'ann', title: 'Ann first' })
+    await first.sync.check()
+    for (const message of [E2E_STALE_EPOCH_MESSAGE, E2E_RETIRED_FORMAT_MESSAGE]) {
+      world.failing.set('ann', message)
+      // opened again, the page no longer knows that it created the file, and FKN does not tell the ID at first
+      const again = browser.openHistory({ onStatus: outcome => seen.push(outcome) })
+      browser.state.told = false
+      const writes = browser.state.calls.write
+      await again.sync.check()
+      expect(browser.state.calls.write).toBe(writes)
+      browser.state.told = true
+      await again.sync.check()
+      expect(titles(again)).toEqual(['Ann first'])
+      expect(seen.splice(0)).toEqual(['unknown', 'synced'])
+      const phone = world.browser('ann').openHistory()
+      await phone.sync.check()
+      expect(titles(phone)).toEqual(['Ann first'])
+    }
+
+    // a file deleted on fkn.app is meant to be gone
+    world.files.delete(`ann:${HISTORY_FILE.path}`)
+    const last = browser.openHistory()
+    await last.sync.check()
+    expect(titles(last)).toEqual([])
+  })
+
+  it('leaves the ID out of the account file', async () => {
+    const world = fknWorld()
+    const { store, sync } = world.browser('ann').open()
+    store.createGroup({ name: 'Music' })
+    await sync.check()
+    expect(store.snapshot().account).toBe('ann')
+    expect(Object.keys(world.fileOf('ann')!)).toEqual(['file', 'groups', 'follows', 'deleted'])
   })
 })

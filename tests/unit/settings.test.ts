@@ -462,6 +462,38 @@ describe('settings in two open tabs', () => {
     expect(saved().customThemeColor).toBeUndefined()
   })
 
+  it('shows what is stored in every store the account syncs once the changes the storage refused are dropped', async () => {
+    const data = new Map<string, string>()
+    let full = true
+    vi.resetModules()
+    vi.stubGlobal('window', new EventTarget())
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        if (full) throw new Error('QuotaExceededError')
+        data.set(key, value)
+      },
+    })
+    const { preferences, dropUnsavedPreferences } = await import('../../src/preferences')
+    const { addBlockedKeyword } = await import('../../src/feeds/settings')
+    const { dismissVideo } = await import('../../src/components/dismissed-videos')
+    const { updateOverScreenSettings } = await import('../../src/components/over-screen-messages')
+    const { partyChatSettings } = await import('../../src/party/over-screen')
+    const { updateSettings } = await import('../../src/settings')
+    const own = structuredClone(preferences())
+    addBlockedKeyword('refused')
+    dismissVideo('refused')
+    updateOverScreenSettings({ enabled: true })
+    partyChatSettings.update({ panelDensity: 'compact' })
+    updateSettings({ volume: 0.3 })
+    expect(preferences()).toMatchObject({
+      feed: { blockedKeywords: ['refused'] }, dismissed: { videos: ['refused'] }, chat: { enabled: true }, party: { panelDensity: 'compact' }, settings: { volume: 0.3 },
+    })
+    full = false
+    dropUnsavedPreferences()
+    expect(preferences()).toEqual(own)
+  })
+
   it('keeps every change made while the storage could be neither read nor written', async () => {
     const { a, saved } = await openTabs()
     const { getItem, setItem } = localStorage

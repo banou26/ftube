@@ -3,16 +3,21 @@ import { useEffect, useState } from 'preact/hooks'
 /** When each deleted item went, by id, so a copy of it elsewhere does not bring it back. */
 export type Deleted = Record<string, number>
 
-/** What ties a list to the FKN account. `file` is the account file it was last merged with, absent while the list is this browser's own. */
-export type AccountLink = { file?: string, deleted: Deleted }
+/**
+ * What ties a list to the FKN account. `file` is the account file it was last merged with, and `account` FKN's ID of whose
+ * it is, which it can have before any merge. A list with neither is this browser's own.
+ */
+export type AccountLink = { file?: string, account?: string, deleted: Deleted }
+
+const isName = (value: unknown): value is string => typeof value === 'string' && value !== ''
 
 export const coerceLink = (value: unknown): AccountLink => {
-  const { file, deleted } = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
+  const { file, account, deleted } = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
   const kept: Deleted = {}
   if (deleted && typeof deleted === 'object') {
     for (const [id, at] of Object.entries(deleted)) if (typeof at === 'number' && Number.isFinite(at)) kept[id] = at
   }
-  return typeof file === 'string' && file ? { file, deleted: kept } : { deleted: kept }
+  return { ...(isName(file) ? { file } : {}), ...(isName(account) ? { account } : {}), deleted: kept }
 }
 
 /** The time of an edit: later than the copy it replaces whatever this clock says, or a slow clock's edit would lose to the one before it. */

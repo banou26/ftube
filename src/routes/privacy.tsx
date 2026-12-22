@@ -40,7 +40,7 @@ const KEPT: { title: string, what: string }[] = [
   },
   {
     title: 'Channel groups',
-    what: 'Each group\'s name and emoji, when each group was last changed, and the name, ID and picture address of each channel in it, plus your customized group icon list (kept until you remove icons or clear site data). Groups are kept until you delete them on the Groups page or, for groups from your FKN account, until you sign out of FKN. The ID of each group you delete, with when, stays until you sign out of FKN, so that a copy of the group on your FKN account does not bring it back. While FTube is signed in to FKN, also a random ID for your account\'s copy of the groups.',
+    what: 'Each group\'s name and emoji, when each group was last changed, and the name, ID and picture address of each channel in it, plus your customized group icon list (kept until you remove icons or clear site data). Groups are kept until you delete them on the Groups page or, for groups from your FKN account, until you sign out of FKN. The ID of each group you delete, with when, stays until you sign out of FKN, so that a copy of the group on your FKN account does not bring it back.',
   },
   {
     title: 'Followed channels',
@@ -49,6 +49,10 @@ const KEPT: { title: string, what: string }[] = [
   {
     title: 'Watch history',
     what: 'The latest 5,000 videos you watched for a few seconds or more while signed out of YouTube: ID, title, length, the name and ID of the channel, how far you got and when. A video stays until you remove it or clear your watch history on the History page or, for one from your FKN account, until you sign out of FKN. The ID of each video you remove, with when, stays until you clear your watch history or sign out of FKN, so that a copy of the list on your FKN account does not bring it back. Nothing is added while you pause your watch history.',
+  },
+  {
+    title: 'Whose settings and lists these are',
+    what: 'While FTube is signed in to FKN: the ID by which FKN lets FTube know your account, which no other app gets, and a random ID for each of your account\'s files. They stay beside your settings, groups, followed channels and watch history, so those of two accounts are never mixed. Also the settings this browser had before. All of it goes when you sign out of FKN.',
   },
   {
     title: 'Whether you are signed in',
@@ -245,8 +249,9 @@ export const PrivacyPage = () => {
           names, their sizes and when they change, but not what is in them. Groups you made, channels you followed and
           videos you watched before signing in are added to them, and the ID of each group you delete, channel you unfollow
           or video you remove stays in them with the time, so your other browsers drop it too. Clearing your watch history
-          leaves only the time you did. Signing out of FKN takes your account's groups, followed channels and watch history
-          out of this browser and leaves them on your account. Deleting your FKN account deletes them.
+          leaves only the time you did. Signing out of FKN, or switching to another FKN account, takes your account's
+          groups, followed channels and watch history out of this browser and leaves them on your account. Deleting your
+          FKN account deletes them.
         </p>
       </section>
 

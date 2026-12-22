@@ -8,15 +8,18 @@ const mockState = vi.hoisted(() => ({
   enrolled: true,
   readFileError: undefined as Error | undefined,
   refused: undefined as string | undefined,
+  info: null as { id: string | null } | null,
   onChange: vi.fn(async () => () => {}),
 }))
 
 vi.mock('../../../src/engine/platform', () => ({ startPlatform: async () => ({}) }))
-vi.mock('@fkn/lib/account', () => ({ onChange: mockState.onChange }))
+vi.mock('@fkn/lib/account', () => ({ onChange: mockState.onChange, info: async () => mockState.info }))
 vi.mock('@fkn/lib/cloud/fs', () => ({
   availability: async () => mockState.availability,
   encryption: async () => ({ unlocked: mockState.unlocked, enrolled: mockState.enrolled, keyEpoch: null }),
   isNotFound: (error: unknown) => (error as { code?: string } | null)?.code === 'STORAGE_NOT_FOUND',
+  isConflict: () => false,
+  readFileSealed: async () => { throw Object.assign(new Error('not found'), { code: 'STORAGE_NOT_FOUND' }) },
   promises: {
     readFile: async () => {
       if (mockState.readFileError) throw mockState.readFileError
@@ -36,6 +39,7 @@ afterEach(() => {
   mockState.enrolled = true
   mockState.readFileError = undefined
   mockState.refused = undefined
+  mockState.info = null
   mockState.onChange.mockClear()
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -157,5 +161,36 @@ describe('startGroupSync', () => {
     mockState.refused = undefined
     await check()
     expect(getGroupSyncStatus().state).toBe('synced')
+  })
+
+  it('takes the lists and settings of another account away as soon as FKN names the one signed in', async () => {
+    vi.resetModules()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    installStorageGlobals()
+    vi.stubGlobal('localStorage', window.localStorage)
+    vi.stubGlobal('navigator', { locks: { request: async (_name: string, work: () => Promise<void>) => work() } })
+    Object.assign(mockState, { availability: 'connected', info: { id: 'ann' } })
+    const { startGroupSync } = await import('../../../src/groups/sync-live')
+    const { groupStore } = await import('../../../src/groups/store')
+    const { watchedStore } = await import('../../../src/history/watched')
+    const { hasSettingsLink } = await import('../../../src/settings-sync')
+    const { check } = await startGroupSync()
+    await check()
+    groupStore.createGroup({ name: 'Music' })
+    watchedStore.add({ id: 'one', title: 'One' })
+    await check()
+    const kept = () => [groupStore.getGroups().length, watchedStore.videos().length, hasSettingsLink(localStorage)]
+    expect(kept()).toEqual([1, 1, true])
+
+    // locked, so no file says whose they are
+    mockState.unlocked = false
+    for (const info of [null, { id: null }, { id: 'ann' }]) {
+      mockState.info = info
+      await check()
+      expect(kept()).toEqual([1, 1, true])
+    }
+    mockState.info = { id: 'bob' }
+    await check()
+    expect(kept()).toEqual([0, 0, false])
   })
 })

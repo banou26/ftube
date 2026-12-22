@@ -1,4 +1,4 @@
-import type { Deleted } from './kept'
+import type { AccountLink, Deleted } from './kept'
 
 import { E2E_RETIRED_FORMAT_MESSAGE, E2E_STALE_EPOCH_MESSAGE } from '@fkn/lib/messages'
 
@@ -38,6 +38,8 @@ export type SyncOutcome = 'unknown' | 'signed-out' | 'locked' | 'synced' | 'erro
 /** FKN storage as the sync calls it, unbounded: accountSync bounds each call. */
 export type Cloud = {
   availability: () => Promise<'connected' | 'disconnected' | 'unknown'>
+  /** FKN's ID for the account signed in, locked or not. Undefined says that it is not known now, never that it is another. */
+  account: () => Promise<string | undefined>
   /** Whether this browser holds the key the account's files are sealed with. Raises nothing. */
   unlocked: () => Promise<boolean>
   /** The file, or null when the account has none. */
@@ -46,6 +48,7 @@ export type Cloud = {
 }
 
 type Side = { deleted: Deleted }
+type Tied<List extends Side> = List & Omit<AccountLink, 'deleted'>
 
 /** A list that one file of the account holds, which FKN seals in this browser before it is stored. */
 export type AccountFile<List extends Side> = {
@@ -102,9 +105,10 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  * Keeps the list in `store` in step with its file on the FKN account signed in.
  *
  * Signed out of FKN, the list is this browser's own. Once the account's file can be read, it is merged into it, and
- * from then on the list is the account's. Signing out of FKN takes the account's list out of this browser. A list last
- * merged with another account's file is dropped, never merged into this one. A step that heard of an account change
- * keeps nothing, and one that found the list changed under it leaves it to the next step.
+ * from then on the list is the account's. Signing out of FKN takes the account's list out of this browser. Another
+ * account's list is never merged into this one: it leaves as soon as FKN names somebody else, and what is added from then
+ * on waits for that account's file to open. Without an ID, only the file tells whose a list is. A step that heard of an
+ * account change keeps nothing, and one that found the list changed under it leaves it to the next step.
  */
 export const accountSync = <List extends Side>({
   file: { path, oldPath, none, parse, merge, pack, unpack }, store, cloud, onAccountChange, lock, onStatus,
@@ -114,9 +118,9 @@ export const accountSync = <List extends Side>({
   store: {
     persists: () => boolean
     /** The list as storage has it, so that another tab's change is in it. */
-    snapshot: () => List & { file?: string }
+    snapshot: () => Tied<List>
     /** Keeps what a step settled on, without counting it as an edit. */
-    settle: (list: List & { file?: string }) => void
+    settle: (list: Tied<List>) => void
     onEdit: (listener: () => void) => unknown
   }
   cloud: Cloud
@@ -149,21 +153,28 @@ export const accountSync = <List extends Side>({
       return
     }
     if (!current()) return
-    const before = store.snapshot()
     if (availability === 'disconnected') {
+      const left = store.snapshot()
+      const ofAccount = left.file || left.account
       // the account's list leaves with it, and deletions only matter while there is an account copy to merge
-      if (before.file || Object.keys(before.deleted).length > 0) store.settle(before.file ? none : { ...before, deleted: {} })
+      if (ofAccount || Object.keys(left.deleted).length > 0) store.settle(ofAccount ? none : { ...left, deleted: {} })
       onStatus?.('signed-out')
       return
     }
 
     // a sealed read with no key held raises FKN's card, which only a click may do
-    const unlocked = await within(boundMs, cloud.unlocked, () => undefined)
+    const [account, unlocked] = await Promise.all([
+      within(boundMs, cloud.account, () => undefined),
+      within(boundMs, cloud.unlocked, () => undefined),
+    ])
+    if (!current()) return
+    const found = store.snapshot()
+    if (account && found.account && found.account !== account) store.settle({ ...none, account })
     if (unlocked !== true) {
-      if (current()) onStatus?.(unlocked === false ? 'locked' : 'unknown')
+      onStatus?.(unlocked === false ? 'locked' : 'unknown')
       return
     }
-    if (!current()) return
+    const before = store.snapshot()
     let data: string | Uint8Array | null = null
     let gone = false
     let moved = false
@@ -178,12 +189,17 @@ export const accountSync = <List extends Side>({
       gone = true
     }
     const theirs = data === null ? undefined : parseAccountFile({ path, parse }, await textOf(data))
-    // another account's list, or one whose file was deleted or can no longer be opened, is never merged into this one.
-    // A list on a file this page created with no account change heard since is this account's: two browsers that each
-    // found no file both create one, and the later write wins.
-    const mine = minted?.generation === began
-    const ours = before.file && before.file !== theirs?.file && !mine ? none : before
-    const merged = merge(theirs ?? none, ours)
+    // nothing but the ID tells whose a list is that was never merged, or whose file no key opens any more
+    if (!account && (before.file ? gone : before.account)) {
+      if (current()) onStatus?.('unknown')
+      return
+    }
+    // a list on a file this page created with no account change heard since is this account's: two browsers that each
+    // found no file both create one, and the later write wins
+    const created = minted?.generation === began
+    // another account's list, or one whose file was deleted, is never merged into this one
+    const foreign = before.file && before.file !== theirs?.file && !created && !(gone && before.account === account)
+    const merged = merge(theirs ?? none, foreign ? none : before)
     const file = theirs?.file ?? newId()
     const changed = gone || moved || (theirs
       ? !same({ file, ...merged }, theirs)
@@ -210,7 +226,8 @@ export const accountSync = <List extends Side>({
       void start()
       return
     }
-    store.settle(held ? { file, ...merged } : merged)
+    const whose = account ?? (before.file === file ? before.account : undefined)
+    store.settle({ ...(held ? { file } : {}), ...(whose ? { account: whose } : {}), ...merged })
     onStatus?.('synced')
   }
 

@@ -164,7 +164,7 @@ export const DEFAULT_FEED_VIEW_SETTINGS: FeedViewSettings = {
   },
 }
 
-const STORAGE_KEY = 'yt-client:feed-view'
+export const FEED_VIEW_KEY = 'yt-client:feed-view'
 
 const FONT_STACKS: Record<Exclude<FeedFontFamily, 'default'>, string> = {
   sans: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
@@ -341,7 +341,7 @@ const serialize = (value: FeedViewSettings): string => JSON.stringify(value)
 const readRaw = (area?: Storage | null): string | null | undefined => {
   try {
     if (area && area !== localStorage) return
-    return localStorage.getItem(STORAGE_KEY)
+    return localStorage.getItem(FEED_VIEW_KEY)
   } catch {
     return undefined
   }
@@ -385,7 +385,7 @@ const publish = (next: FeedViewSettings, elsewhere = false): FeedViewSettings =>
 
 const commit = (next: FeedViewSettings, serialized = keepUnknown(readRaw(), parseRaw, next)): FeedViewSettings => {
   try {
-    localStorage.setItem(STORAGE_KEY, serialized)
+    localStorage.setItem(FEED_VIEW_KEY, serialized)
     cachedRaw = serialized
     persisted = true
   } catch {
@@ -397,7 +397,7 @@ const commit = (next: FeedViewSettings, serialized = keepUnknown(readRaw(), pars
 }
 
 if (typeof window !== 'undefined') window.addEventListener?.('storage', (event: StorageEvent) => {
-  if (event.key !== STORAGE_KEY && event.key !== null) return
+  if (event.key !== FEED_VIEW_KEY && event.key !== null) return
   const raw = readRaw(event.storageArea)
   if (raw === undefined) return
   cachedRaw = raw

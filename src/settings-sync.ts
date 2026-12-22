@@ -19,11 +19,11 @@ type Preferences = ReturnType<typeof preferences>
 type SettingsFile = { file: string, values: Preferences }
 /**
  * What this device had before it was linked, beside the account's values as last synced. `id` tells one link from the
- * next. `keyEpoch` is when the account's storage key was made, which also tells accounts apart while they are locked.
+ * next, and `account` is FKN's ID for the account, absent when it was not known.
  */
-type Link = SettingsFile & { device: Preferences, id?: string, keyEpoch?: number }
-/** What edits made without a link are measured from, and the key of the account they were made under, once it is known. */
-type Base = Preferences & { keyEpoch?: number }
+type Link = SettingsFile & { device: Preferences, id?: string, account?: string }
+/** What edits made without a link are measured from, and the account they were made under, once it is known. */
+type Base = Preferences & { account?: string }
 type CloudWrite = {
   (path: string, data: string | Uint8Array, options: { ifUpdatedAt: string | null }): Promise<unknown>
   (path: string, data: string | Uint8Array): Promise<unknown>
@@ -304,11 +304,13 @@ const deviceOf = ({ values, device }: Link, local: Preferences): Preferences => 
 }
 
 /**
- * Reconcile FTube preferences with encrypted FKN storage. A random file ID separates
- * accounts without retaining account details. The device copy comes back on sign-out.
+ * Reconcile FTube preferences with encrypted FKN storage. A random file ID and FKN's ID for the account keep the settings
+ * of two accounts apart. The device copy comes back on sign-out.
  */
-export const createSettingsSync = ({ fs, storage, read, apply, forget, lock, onStatus, initial, defaults, backgroundImages }: {
+export const createSettingsSync = ({ fs, accountId, storage, read, apply, forget, lock, onStatus, initial, defaults, backgroundImages }: {
   fs: Cloud
+  /** FKN's ID for the account signed in, locked or not. Undefined says that it is not known now, never that it is another. */
+  accountId: () => Promise<string | undefined>
   onStatus?: (outcome: SyncOutcome) => void
   storage: Storage
   read: () => Preferences
@@ -327,12 +329,12 @@ export const createSettingsSync = ({ fs, storage, read, apply, forget, lock, onS
     try {
       const saved = storage.getItem(SETTINGS_LINK)
       if (!saved) return undefined
-      const { device, id, keyEpoch }: { device: unknown, id: unknown, keyEpoch: unknown } = JSON.parse(saved)
+      const { device, id, account }: { device: unknown, id: unknown, account: unknown } = JSON.parse(saved)
       if (!valid(device)) return undefined
       return {
         ...parse(saved), device,
         ...(typeof id === 'string' ? { id } : {}),
-        ...(typeof keyEpoch === 'number' ? { keyEpoch } : {}),
+        ...(typeof account === 'string' ? { account } : {}),
       }
     } catch {
       return undefined
@@ -391,9 +393,8 @@ export const createSettingsSync = ({ fs, storage, read, apply, forget, lock, onS
 
   // the link this tab started from, or finished its last step with
   let own = linked
-  // told of another account: this tab's link then and the one stored then, to be taken apart inside the lock, or this
-  // device as it was then without one
-  let leaving: { own?: Link, stored?: Link, device?: Preferences } | undefined
+  // told of another account: this tab's link then, to be taken apart inside the lock, or this device as it was without one
+  let leaving: { own?: Link, device?: Preferences } | undefined
   let abandon = () => {}
   let abandoned = new Promise<void>(resolve => { abandon = resolve })
   let generation = 0
@@ -440,22 +441,18 @@ export const createSettingsSync = ({ fs, storage, read, apply, forget, lock, onS
     clearPending()
   }
 
-  /** What was changed without a link under an account with another key is this device's own, and not for this account. */
-  const measureFor = (keyEpoch: number | null) => {
+  /** What was changed without a link under another account is this device's own, and not for this account. */
+  const measureFor = (account: string | undefined) => {
     const kept = readPending()
     before = kept ?? before
-    if (keyEpoch === null || before.keyEpoch === keyEpoch) return
-    before = { ...(before.keyEpoch === undefined ? before : leaving?.device ?? snapshot()), keyEpoch }
+    // without both IDs, only being told of the change says that it is another
+    const other = account && before.account ? account !== before.account : leaving?.device !== undefined
+    if (!other && (!account || account === before.account)) return
+    before = { ...(other ? leaving?.device ?? snapshot() : before), account }
     if (!kept) return
     clearPending()
     persistPending()
   }
-
-  /** Whether the link is of an account from before. The same account only ever gets a later key. */
-  const isOutlived = (keyEpoch: number | null) => linked !== undefined && linked.keyEpoch !== keyEpoch && (
-    (leaving !== undefined && sameLink(linked, leaving.stored))
-    || (keyEpoch !== null && linked.keyEpoch !== undefined && keyEpoch < linked.keyEpoch)
-  )
 
   const step = async (): Promise<SyncOutcome | undefined> => {
     const started = generation
@@ -485,15 +482,19 @@ export const createSettingsSync = ({ fs, storage, read, apply, forget, lock, onS
       clearPending()
       return 'signed-out'
     }
-    let { unlocked, keyEpoch } = await within(FKN_BOUND_MS, fs.encryption)
+    const [{ unlocked }, account] = await Promise.all([
+      within(FKN_BOUND_MS, fs.encryption),
+      within(FKN_BOUND_MS, accountId, () => undefined),
+    ])
     if (!current()) return
-    // No tab links an account while it is locked, so a link from before the change is the account before.
-    if (!unlocked && isOutlived(keyEpoch)) detach()
-    if (!linked) measureFor(keyEpoch)
+    if (linked?.account && account && linked.account !== account) detach()
+    if (!linked) measureFor(account)
     if (!unlocked) {
       if (!linked) persistPending()
       return 'locked'
     }
+    // nothing but the ID tells whose the changes are that waited for an account to open
+    if (!linked && before.account && !account) return 'unknown'
 
     for (let attempt = 0; attempt < 3; attempt++) {
       let gone = false
@@ -507,14 +508,15 @@ export const createSettingsSync = ({ fs, storage, read, apply, forget, lock, onS
       })
       if (!current()) return
       if (gone) {
-        ({ unlocked, keyEpoch } = await within(FKN_BOUND_MS, fs.encryption))
+        const still = await within(FKN_BOUND_MS, fs.encryption)
         if (!current()) return
-        if (!unlocked) return 'locked'
+        if (!still.unlocked) return 'locked'
       }
       const remote = data && parse(new TextDecoder().decode(data.data))
       reread()
-      // a file that cannot be opened does not say whose it is
-      if (linked && (gone ? isOutlived(keyEpoch) : linked.file !== remote?.file)) detach()
+      // a file that cannot be opened does not say whose it is, and then only the ID does
+      if (linked && gone && !account) return 'unknown'
+      if (linked && !gone && linked.file !== remote?.file) detach()
 
       const local = snapshot()
       const device = linked ? deviceOf(linked, local) : local
@@ -612,7 +614,8 @@ export const createSettingsSync = ({ fs, storage, read, apply, forget, lock, onS
       const latest = snapshot()
       restore(mergePreferences(values, local, latest))
       const baseValues = keepKnownKeys(asRead(cloudValues), before, local) as Preferences
-      const next: Link = { file, values: baseValues, device, id: linked?.id ?? crypto.randomUUID(), ...(keyEpoch === null ? {} : { keyEpoch }) }
+      const whose = account ?? linked?.account
+      const next: Link = { file, values: baseValues, device, id: linked?.id ?? crypto.randomUUID(), ...(whose ? { account: whose } : {}) }
       try {
         if (!same(next, linked)) storage.setItem(SETTINGS_LINK, JSON.stringify(next))
       } catch (error) {
@@ -686,8 +689,7 @@ export const createSettingsSync = ({ fs, storage, read, apply, forget, lock, onS
     }
     if (switched) {
       generation++
-      const stored = readLinkSafe()
-      leaving = { own, stored, device: stored ? undefined : snapshot() }
+      leaving = { own, device: readLinkSafe() ? undefined : snapshot() }
       abandon()
       abandoned = new Promise(resolve => { abandon = resolve })
     }

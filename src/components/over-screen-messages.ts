@@ -135,7 +135,7 @@ export const DEFAULT_OVER_SCREEN_SETTINGS: OverScreenSettings = {
   keepClearOfSubtitles: true,
 }
 
-const STORAGE_KEY = 'yt-client:over-screen-messages'
+export const OVER_SCREEN_KEY = 'yt-client:over-screen-messages'
 const TEXT_ANIMATION_SET = new Set<string>(OVERLAY_TEXT_ANIMATIONS.map(item => item.value))
 const EMOJI_ANIMATION_SET = new Set<string>(OVERLAY_EMOJI_ANIMATIONS.map(item => item.value))
 const FONT_FAMILY_SET = new Set<string>(OVERLAY_FONT_FAMILIES.map(item => item.value))
@@ -229,7 +229,7 @@ export const coerceOverScreenSettings = (
 const readRaw = (area?: Storage | null): string | null | undefined => {
   try {
     if (area && area !== localStorage) return undefined
-    return localStorage.getItem(STORAGE_KEY)
+    return localStorage.getItem(OVER_SCREEN_KEY)
   } catch {
     return undefined
   }
@@ -266,7 +266,7 @@ const emit = (next: OverScreenSettings, elsewhere = false) => {
 }
 
 if (typeof window !== 'undefined') window.addEventListener?.('storage', (event: StorageEvent) => {
-  if (event.key !== STORAGE_KEY && event.key !== null) return
+  if (event.key !== OVER_SCREEN_KEY && event.key !== null) return
   const raw = readRaw(event.storageArea)
   if (raw === undefined) return
   cachedRaw = raw
@@ -281,7 +281,7 @@ export const getOverScreenSettings = (): OverScreenSettings => latest()
 const commit = (next: OverScreenSettings, serialized = keepUnknown(readRaw(), parseRaw, next)): OverScreenSettings => {
   currentSettings = next
   try {
-    localStorage.setItem(STORAGE_KEY, serialized)
+    localStorage.setItem(OVER_SCREEN_KEY, serialized)
     cachedRaw = serialized
     persisted = true
   } catch {

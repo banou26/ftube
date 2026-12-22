@@ -5,8 +5,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { accountSync, FKN_BOUND_MS, within } from '../account/sync'
 import { startPlatform } from '../engine/platform'
 import { HISTORY_FILE, watchedStore } from '../history/watched'
-import { applyPreferences, preferences, subscribePreferences } from '../preferences'
-import { dropUnsavedSettings } from '../settings'
+import { applyPreferences, dropUnsavedPreferences, preferences, subscribePreferences } from '../preferences'
 import { createSettingsSync, hasSettingsLink, SETTINGS_LINK } from '../settings-sync'
 import {
   deleteBackgroundImage,
@@ -110,6 +109,7 @@ export const startGroupSync = () => started ??= (() => {
     const lib: FknLib = { account, fs }
     setStatus({ lib })
 
+    const accountId = async () => (await account.info())?.id ?? undefined
     let inFlight = 0
     let retryAttempt = 0
     let retryTimer: ReturnType<typeof setTimeout> | undefined
@@ -138,7 +138,7 @@ export const startGroupSync = () => started ??= (() => {
     let settings: ReturnType<typeof createSettingsSync> | undefined
     try {
       settings = createSettingsSync({
-        fs, storage: localStorage, read: preferences, apply: applyPreferences, forget: dropUnsavedSettings,
+        fs, accountId, storage: localStorage, read: preferences, apply: applyPreferences, forget: dropUnsavedPreferences,
         // an account's settings, once it signed out before this started, are nothing to measure edits from
         initial: bootLinked && !hasSettingsLink(localStorage) ? undefined : bootPreferences,
         backgroundImages: {
@@ -160,6 +160,7 @@ export const startGroupSync = () => started ??= (() => {
 
     const cloud: Cloud = {
       availability: () => fs.availability(),
+      account: accountId,
       unlocked: async () => (await fs.encryption()).unlocked,
       read: path => fs.promises.readFile(path).catch((error: unknown) => {
         if (fs.isNotFound(error)) return null

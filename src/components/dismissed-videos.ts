@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks'
 
-const STORAGE_KEY = 'yt-client:dismissed'
+export const DISMISSED_KEY = 'yt-client:dismissed'
 const MAX_ENTRIES = 500
 
 /** Sets of dismissed video IDs and channel IDs persisted in localStorage. */
@@ -34,7 +34,7 @@ const readRaw = (area?: Storage | null): string | null | undefined => {
   try {
     if (typeof localStorage === 'undefined') return undefined
     if (area && area !== localStorage) return undefined
-    return localStorage.getItem(STORAGE_KEY)
+    return localStorage.getItem(DISMISSED_KEY)
   } catch {
     return undefined
   }
@@ -85,7 +85,7 @@ const publish = (next: DismissedState) => {
   const serialized = serialize(next)
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(STORAGE_KEY, serialized)
+      localStorage.setItem(DISMISSED_KEY, serialized)
       cachedRaw = serialized
       persisted = true
     } else {
@@ -101,7 +101,7 @@ const publish = (next: DismissedState) => {
 }
 
 if (typeof window !== 'undefined') window.addEventListener?.('storage', (event: StorageEvent) => {
-  if (event.key !== STORAGE_KEY && event.key !== null) return
+  if (event.key !== DISMISSED_KEY && event.key !== null) return
   const raw = readRaw(event.storageArea)
   if (raw === undefined) return
   cachedRaw = raw

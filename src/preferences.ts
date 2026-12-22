@@ -1,4 +1,5 @@
 import {
+  DISMISSED_KEY,
   readDismissedPreferences,
   restoreDismissedPreferences,
   subscribeDismissed,
@@ -6,6 +7,7 @@ import {
 import {
   DEFAULT_OVER_SCREEN_SETTINGS,
   getOverScreenSettings,
+  OVER_SCREEN_KEY,
   restoreOverScreenSettings,
   subscribeOverScreenSettings,
 } from './components/over-screen-messages'
@@ -13,15 +15,16 @@ import { readSavedSearchFilters, writeSavedSearchFilters } from './components/se
 import { readDownloadFormatPreference, restoreDownloadFormatPreference } from './downloads/format-selection'
 import {
   defaultFeedViewSettings,
+  FEED_VIEW_KEY,
   getFeedViewSettings,
   restoreFeedViewSettings,
   subscribeFeedViewSettings,
 } from './feeds/settings'
 import { DEFAULT_GROUP_ICONS, getGroupIcons, subscribeGroupIcons, writeIcons } from './groups/icons'
 import { readAllInboxFilterPreferences, restoreInboxFilterPreferences } from './notifications/filters'
-import { DEFAULT_PARTY_CHAT_SETTINGS, partyChatSettings } from './party/over-screen'
+import { DEFAULT_PARTY_CHAT_SETTINGS, PARTY_CHAT_SETTINGS_KEY, partyChatSettings } from './party/over-screen'
 import { onPreferenceEdit } from './preference-edits'
-import { defaultSettings, readStoredSettings, restoreSettings, subscribeSettings } from './settings'
+import { defaultSettings, dropUnsavedSettings, readStoredSettings, restoreSettings, subscribeSettings } from './settings'
 
 /** All durable FTube user choices that sync across devices through encrypted FKN storage. */
 export const preferences = () => {
@@ -74,6 +77,15 @@ export const applyPreferences = (next: Preferences) => {
   if (changed('downloads')) restoreDownloadFormatPreference(next.downloads)
   if (changed('dismissed')) restoreDismissedPreferences(next.dismissed)
   if (changed('inboxFilters')) restoreInboxFilterPreferences(next.inboxFilters)
+}
+
+/** Drops what the storage refused and shows what it holds, when the account that was chosen under has left this browser. */
+export const dropUnsavedPreferences = () => {
+  dropUnsavedSettings()
+  // these four follow the storage as soon as another tab writes to it
+  for (const key of [FEED_VIEW_KEY, OVER_SCREEN_KEY, PARTY_CHAT_SETTINGS_KEY, DISMISSED_KEY]) {
+    window.dispatchEvent(Object.assign(new Event('storage'), { key, storageArea: localStorage }))
+  }
 }
 
 /**
