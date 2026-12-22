@@ -943,10 +943,22 @@ const Slide = (
   )
 }
 
+/** Starts over for each Short that is opened: by a link, Back or a party's host. The pager writes those it scrolls to into the address itself. */
 export const ShortsPage = () => {
   const [, params] = useRoute('/shorts/:videoId')
-  // frozen at mount: re-reading the param would refetch the whole sequence on every path rewrite the pager makes
-  const [seed] = useState(() => (params?.videoId ? safeDecode(params.videoId) : undefined))
+  const named = params?.videoId ? safeDecode(params.videoId) : undefined
+  const shown = useRef(named)
+  const opened = useRef(0)
+  if (named && named !== shown.current) {
+    shown.current = named
+    opened.current++
+  }
+  return <ShortsPager key={opened.current} named={named} shown={shown} />
+}
+
+const ShortsPager = ({ named, shown }: { named: string | undefined, shown: { current: string | undefined } }) => {
+  // frozen at mount: re-reading it would refetch the whole sequence on every path rewrite the pager makes
+  const [seed] = useState(named)
   const [sequence] = useState(() => shortsSequenceIn(history.state))
   if (seed) prefetchPlayback(seed)
   const scrollerRef = useRef<HTMLDivElement>(null)
@@ -1337,6 +1349,7 @@ export const ShortsPage = () => {
   useEffect(() => {
     if (!activeId) return
     const next = shortsHrefFor(activeId)
+    shown.current = activeId
     if (location.pathname.replace(/\/+$/, '') !== next) history.replaceState(null, '', next)
   }, [activeId])
 
