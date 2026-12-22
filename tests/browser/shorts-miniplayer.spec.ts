@@ -254,6 +254,28 @@ const setupShortsRoutes = async (page: Page) => {
   await installShortsAndHomeMock(page, THUMB)
 }
 
+test('shows the Short that a link, Back or the host of a party names, and keeps its place in the feed otherwise', async ({ page }) => {
+  await setupShortsRoutes(page)
+  const active = page.locator('[data-short-id][data-active="true"]')
+  await page.goto('/shorts/shortvid001')
+  await expect(active).toHaveAttribute('data-short-id', 'shortvid001')
+  const first = await active.elementHandle()
+  await page.getByRole('button', { name: 'Next short', exact: true }).click()
+  await expect(page).toHaveURL(/\/shorts\/shortvid002$/)
+  await expect(active).toHaveAttribute('data-short-id', 'shortvid002')
+  // the pager moved by itself, so the one before is still there, and so it is behind a dialog
+  await active.getByRole('button', { name: 'Comments', exact: true }).click()
+  await active.getByRole('button', { name: 'Close comments', exact: true }).click()
+  expect(await first!.evaluate(slide => slide.isConnected)).toBe(true)
+
+  await page.evaluate(() => { history.pushState(null, '', '/shorts/shortvid003') })
+  await expect(active).toHaveAttribute('data-short-id', 'shortvid003')
+  await expect(active.locator('video')).toHaveJSProperty('paused', false)
+  await page.goBack()
+  await expect(active).toHaveAttribute('data-short-id', 'shortvid002')
+  await expect(page).toHaveURL(/\/shorts\/shortvid002$/)
+})
+
 test('main Shorts advance only when enabled, with a next clip and no open overlay', async ({ page }) => {
   await setupShortsRoutes(page)
   const active = page.locator('[data-short-id][data-active="true"]')

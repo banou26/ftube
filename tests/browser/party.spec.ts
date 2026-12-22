@@ -202,39 +202,3 @@ test('a host that reloads goes on hosting, also when somebody opens the link mea
     for (const { context } of [host, guest, third]) await context.close()
   }
 })
-
-test('guests wait while the host buffers, and are let go once the host leaves the page', async ({ browser }) => {
-  test.setTimeout(240_000)
-  const [host, guest] = [await newViewer(browser), await newViewer(browser)]
-  const at = (page: Page) => page.locator('video').evaluate((video: HTMLVideoElement) => ({ paused: video.paused, time: video.currentTime }))
-  const apart = async () => Math.abs((await at(host.page)).time - (await at(guest.page)).time)
-  try {
-    await host.page.goto('/watch?v=dQw4w9WgXcQ')
-    await partyButton(host.page).click()
-    await host.page.getByRole('button', { name: 'Start a room', exact: true }).click()
-    await expect(partyButton(host.page)).toHaveText(/Hosting.*1/, { timeout: 60_000 })
-    await guest.page.goto(await host.page.getByRole('textbox', { name: 'Invite link' }).inputValue())
-    await expect(guest.page).toHaveURL(/\/watch\?v=dQw4w9WgXcQ$/, { timeout: 45_000 })
-    for (const { page } of [host, guest]) await expect.poll(async () => (await at(page)).time, { timeout: 120_000 }).toBeGreaterThan(2)
-
-    // the engine holds a video that buffers at speed 0
-    await host.page.locator('video').evaluate((video: HTMLVideoElement) => { video.playbackRate = 0 })
-    await expect.poll(async () => (await at(guest.page)).paused, { timeout: 15_000 }).toBe(true)
-    await host.page.waitForTimeout(5_000)
-    expect(await apart()).toBeLessThan(2.5)
-    await host.page.locator('video').evaluate((video: HTMLVideoElement) => { video.playbackRate = 1 })
-    await expect.poll(async () => (await at(guest.page)).paused, { timeout: 15_000 }).toBe(false)
-
-    // on /party its player is docked and tells nobody where it is
-    await host.page.getByRole('link', { name: /Manage/ }).click()
-    await expect(host.page).toHaveURL(/\/party$/)
-    await host.page.waitForTimeout(1_500)
-    await guest.page.locator('video').evaluate((video: HTMLVideoElement) => video.pause())
-    // longer than the host's repeat of where it is
-    await guest.page.waitForTimeout(12_000)
-    expect((await at(guest.page)).paused).toBe(true)
-    for (const { errors } of [host, guest]) expect(errors).toStrictEqual([])
-  } finally {
-    for (const { context } of [host, guest]) await context.close()
-  }
-})

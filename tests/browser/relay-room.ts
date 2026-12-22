@@ -1,0 +1,58 @@
+import type { Page } from '@playwright/test'
+
+export const RELAY_INVITE = `${'A'.repeat(43)}.relay-room`
+
+const roomsJs = (id: string) => `
+const listeners = new Set()
+window.__relayHear = event => { for (const listener of [...listeners]) listener(event) }
+const sit = async () => {
+  const owner = await window.__relaySit()
+  const { promise: closed, resolve: close } = Promise.withResolvers()
+  const seat = id => ({ id, maxMessageBytes: 262144, permissions: { remove: id === owner, block: id === owner } })
+  return {
+    id: 'relay-room', invite: '${RELAY_INVITE}', owner, self: seat('${id}'), closed,
+    members: async () => (await window.__relayMembers()).map(seat),
+    send: text => window.__relaySay(text),
+    remove: async () => {},
+    block: async () => {},
+    on: async (listener) => {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
+    leave: async () => {
+      await window.__relayLeave()
+      close({ reason: 'left' })
+    },
+  }
+}
+export const loadPartyRooms = async () => ({ create: sit, join: sit })
+`
+
+/** One room for pages of several viewers, passed on by the test itself, so a party runs without FKN. */
+export const createRelayRoom = () => {
+  const seats = new Map<string, Page>()
+  let seq = 0
+  const tell = (event: object, except?: string) => {
+    for (const [id, page] of seats) {
+      if (id !== except) void page.evaluate(event => (window as unknown as { __relayHear: (event: object) => void }).__relayHear(event), event).catch(() => {})
+    }
+  }
+  return {
+    seat: async (page: Page, id: string) => {
+      await page.route('**/src/party/rooms-bridge.ts*', route =>
+        route.fulfill({ status: 200, contentType: 'application/javascript', body: roomsJs(id) }))
+      await page.exposeFunction('__relaySit', () => {
+        seats.set(id, page)
+        tell({ type: 'joined', member: { id } }, id)
+        return [...seats.keys()][0]
+      })
+      await page.exposeFunction('__relayMembers', () => [...seats.keys()])
+      await page.exposeFunction('__relaySay', (text: string) =>
+        tell({ type: 'message', message: { seq: ++seq, from: id, at: Date.now(), text }, replayed: false }))
+      await page.exposeFunction('__relayLeave', () => {
+        seats.delete(id)
+        tell({ type: 'left', id })
+      })
+    },
+  }
+}
