@@ -227,7 +227,8 @@ describe('BotGuard calls waiting on fkn.app permission consent', () => {
 
   it('does not queue a duplicate create call in waitForSession while awaiting consent', async () => {
     vi.stubGlobal('localStorage', {
-      getItem: () => null,
+      // signed in, where a session takes YouTube's first answer
+      getItem: (key: string) => key === 'yt-client:signed-in' ? '1' : null,
       setItem: () => {},
       removeItem: () => {},
     })

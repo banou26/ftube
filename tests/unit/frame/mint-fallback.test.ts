@@ -26,8 +26,9 @@ const answerEgress = (url: string) => {
 
 // the engine frame: its storage, and its fetch of watch pages, each with an EVENT_ID of its own; it runs no VM, so a
 // script element that ran BotGuard's interpreter here would show in `scripts`
-const installRealm = ({ challenge = true } = {}) => {
-  const storage = new Map<string, string>()
+// signed in, where a session takes YouTube's first answer
+const installRealm = ({ challenge = true, signedIn = true } = {}) => {
+  const storage = new Map<string, string>(signedIn ? [['yt-client:signed-in', '1']] : [])
   const scripts: string[] = []
   const watched: string[] = []
   vi.stubGlobal('window', {})
@@ -398,6 +399,92 @@ describe('the session wait', () => {
     expect(await mintPoToken('video-1')).toBe('token-of-1')
     expect(realm.watched).toHaveLength(1)
     expect(egress.egressFetch).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('drawing a token that lasts', () => {
+  const TOKENS = 'www.youtube.com@yt-client:po-tokens'
+  let agent: Awaited<ReturnType<typeof connectAgent>> | undefined
+  let minters: number[]
+
+  // YouTube's answers one after another, 100 ms each: integrity tokens of that many bytes, the last one for good
+  const open = async (sizes: (number | 'refused')[], { signedIn = false, kept = {} } = {}) => {
+    let asked = 0
+    egress.egressFetch.mockImplementation(async (url: string) => {
+      if (endpoint(url) !== 'GenerateIT') return answerEgress(url)
+      const size = sizes[Math.min(asked++, sizes.length - 1)]!
+      vi.advanceTimersByTime(100)
+      return size === 'refused' ? new Response(null, { status: 429 }) : new Response(JSON.stringify([btoa('a'.repeat(size)), 3_600, null, 'fallback']))
+    })
+    installRealm({ signedIn })
+    localStorage.setItem(TOKENS, JSON.stringify(kept))
+    minters = []
+    agent = await connectAgent(({ method, args }) => {
+      if (method === 'create') return { result: 1 }
+      if (method === 'snapshot') return { result: 'agent snapshot' }
+      if (method === 'minter') minters.push(atob((args[1] as { integrityToken: string }).integrityToken).length)
+      if (method === 'mint') return { result: 'token' }
+      return { result: undefined }
+    })
+    const botguard = await import('../../../src/frame/botguard')
+    await readWatchPage()
+    return botguard
+  }
+  const snapshots = () => agent!.requests.filter(method => method === 'snapshot').length
+  const kept = () => JSON.parse(localStorage.getItem(TOKENS)!) as Record<string, unknown>
+
+  beforeEach(() => {
+    vi.resetModules()
+    vi.useFakeTimers({ toFake: ['performance'] })
+    egress.egressFetch.mockReset()
+  })
+
+  afterEach(() => {
+    agent?.close()
+    agent = undefined
+    cleanUp()
+  })
+
+  it.each([
+    ['the last one is the smaller', [67, 67, 65], 65],
+    // on a later visit, in base64 as long as each other
+    ['both are larger than before', [69, 69, 69, 67], 67],
+    ['the first one is the smaller', [65, 67], 65],
+  ])('a program answers until two sizes were seen and mints with the smaller: %s', async (_name, sizes, smaller) => {
+    const { mintPoToken } = await open(sizes)
+    expect(await mintPoToken('video-1')).toBe('token')
+    expect(agent!.requests).toEqual(['create', ...sizes.map(() => 'snapshot'), 'minter', 'mint'])
+    expect(minters).toEqual([smaller])
+    expect(kept()).toHaveProperty('video-1')
+  })
+
+  it('it gives up after 6000 ms, and no later visit gets a token of such a session', async () => {
+    const { mintPoToken } = await open([...Array<number>(200).fill(67), 65])
+    expect(await mintPoToken('video-1')).toBe('token')
+    expect(snapshots()).toBe(60)
+    expect(minters).toEqual([67])
+    expect(kept()).toEqual({})
+  })
+
+  it('a refusal ends it too, and the token from before it is used', async () => {
+    const { mintPoToken } = await open([67, 67, 'refused'])
+    expect(await mintPoToken('video-1')).toBe('token')
+    expect(snapshots()).toBe(3)
+    expect(minters).toEqual([67])
+  })
+
+  it('a token kept from an earlier visit goes before one of a session that gave up, which mints for the other videos', async () => {
+    const { awaitWarmPoTokenSession, mintPoToken } = await open([67], { kept: { 'video-1': { token: 'kept', expiresAt: Date.now() + 3_600_000 } } })
+    expect(await awaitWarmPoTokenSession()).toBe(true)
+    expect(await mintPoToken('video-1')).toBe('kept')
+    expect(await mintPoToken('video-2')).toBe('token')
+  })
+
+  it('signed in, the first answer is taken', async () => {
+    const { mintPoToken } = await open([67], { signedIn: true })
+    expect(await mintPoToken('video-1')).toBe('token')
+    expect(snapshots()).toBe(1)
+    expect(kept()).toHaveProperty('video-1')
   })
 })
 

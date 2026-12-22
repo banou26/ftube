@@ -4,6 +4,7 @@ import type { AgentApi } from '../engine/agent-protocol'
 
 import { BG, buildURL, GOOG_API_KEY } from 'bgutils-js'
 
+import { readSignedIn } from '../engine/signed-in'
 import { engineAgent, isAgentAwaitingConsent, reportEngine } from './agent'
 import { egressFetch } from './egress'
 import { takePageChallenge } from './watch-page'
@@ -26,6 +27,8 @@ type MinterSession = {
   client: { shutdown(): Promise<unknown> }
   minter: { mintAsWebsafeString(identifier: string): Promise<string> }
   expiresAt: number
+  /** A stream may take its tokens for the first minute only. */
+  brief: boolean
 }
 
 type StoredToken = {
@@ -160,6 +163,15 @@ const generateIntegrityToken = async (botguardResponse: string) => {
   return token
 }
 
+/* Signed out, YouTube's answer to a snapshot is a draw between two sizes: a stream takes the tokens of the larger one for
+   its first minute only, and those of the other, 2 bytes smaller and about 1 in 8, for good (measured 2026-12-23 in Chrome
+   and Safari). A later visit can move both, 65 and 67 bytes to 67 and 69, so only two sizes together tell which is which.
+   Each snapshot draws again, while a VM keeps to the first token it was given. */
+// a stream that waits for a session gives it SESSION_WAIT_MS in all
+const DRAW_FOR_MS = 6_000
+
+const sizeOf = ({ integrityToken }: IntegrityTokenData) => integrityToken?.replace(/[.=]+$/, '').length ?? Infinity
+
 // the VM runs in the FKN page, while the challenge, GenerateIT and the token's lifetime stay here
 const createAgentSession = async (challenge: Challenge, agent: AgentApi): Promise<MinterSession> => {
   const id = await stage('agent interpreter', () => agent.create({
@@ -169,13 +181,25 @@ const createAgentSession = async (challenge: Challenge, agent: AgentApi): Promis
     config: challenge.config,
   }))
   try {
-    const botguardResponse = await stage('agent snapshot', () => agent.snapshot(id))
-    const token = await generateIntegrityToken(botguardResponse)
+    const draw = async () => generateIntegrityToken(await stage('agent snapshot', () => agent.snapshot(id)))
+    const until = performance.now() + DRAW_FOR_MS
+    let token = await draw()
+    let brief = !readSignedIn()
+    try {
+      while (brief && performance.now() < until) {
+        const next = await draw()
+        brief = sizeOf(next) === sizeOf(token)
+        if (sizeOf(next) < sizeOf(token)) token = next
+      }
+    } catch {
+      // the one it has is good for a minute
+    }
     await stage('agent minter', () => agent.minter(id, token))
     return {
       client: { shutdown: () => agent.shutdown(id) },
       minter: { mintAsWebsafeString: (identifier) => agent.mint(id, identifier) },
       expiresAt: performance.now() + (token.estimatedTtlSecs ?? 3_600) * 800,
+      brief,
     }
   } catch (error) {
     void agent.shutdown(id).catch(() => {})
@@ -248,7 +272,7 @@ const PERSISTED_TOKEN_MAX_MS = 6 * 3_600_000
 const mintSessionToken = async (target: MinterSession, identifier: string) => {
   const token = await target.minter.mintAsWebsafeString(identifier)
   const remaining = Math.max(0, target.expiresAt - performance.now())
-  storeToken(identifier, token, Date.now() + Math.min(remaining, PERSISTED_TOKEN_MAX_MS))
+  if (!target.brief) storeToken(identifier, token, Date.now() + Math.min(remaining, PERSISTED_TOKEN_MAX_MS))
   return token
 }
 
@@ -312,14 +336,14 @@ export const mintPoToken = async (
   identifier: string,
   options?: { allowColdStart?: boolean, onMintKind?: (kind: 'session' | 'stored' | 'cold') => void },
 ) => {
-  if (session && performance.now() < session.expiresAt) {
+  const stored = readStoredToken(identifier)
+  if (session && performance.now() < session.expiresAt && !(session.brief && stored)) {
     const minted = await mintLive(session, identifier)
     if (minted !== undefined) {
       options?.onMintKind?.('session')
       return minted
     }
   }
-  const stored = readStoredToken(identifier)
   if (stored) {
     reportEngine({ mint: 'stored' })
     warmPoTokenSession(identifier)

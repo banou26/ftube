@@ -525,9 +525,9 @@ export const createSabrSession = (
   })
   adapter.attach(null)
 
-  /* Status 3 asks for a new BotGuard session. About 1 session in 10 (9 of 95, 2026-11-05) is answered status 2 on an
-     enforced video and keeps it through every retry, and a new one cleared it on the same stream 5 of 5 times. So a
-     status 2 on a segment it could not use replaces the session too, once per stream so it cannot loop. */
+  /* Status 3 asks for a new BotGuard session. Status 2 is told to the tokens of a `brief` one, through every retry, and
+     a new session cleared it on the same stream 5 of 5 times. So a status 2 on a segment it could not use replaces the
+     session too, once per stream so it cannot loop. */
   let replacedOnStatus2 = false
   const recoverFor = async (streamStatus: number | undefined): Promise<boolean> => {
     if (streamStatus === 3) {
