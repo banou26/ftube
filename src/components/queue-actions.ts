@@ -23,8 +23,12 @@ export const addToQueue = (video: QueueEntry) => {
   }
 }
 
-/** Suggests a video to whoever leads this tab's party. */
-export const suggestVideo = (video: QueueEntry) => {
-  const known = party.suggest.list().some(({ id }) => id === video.id)
-  showToast(party.suggest.ask(video) ? 'Suggested to the host' : known ? 'Already suggested' : 'Could not suggest it')
+const ANSWERS = {
+  asked: 'Suggested to the host',
+  known: 'Already suggested',
+  full: '10 of your suggestions are still waiting',
+  failed: 'Could not suggest it',
 }
+
+/** Suggests a video to whoever leads this tab's party. */
+export const suggestVideo = (video: QueueEntry) => { showToast(ANSWERS[party.suggest.ask(video)]) }

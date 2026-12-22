@@ -15,6 +15,8 @@ declare global {
 
 /** Draws the header's button, again when the dev server reloads the page under it. */
 const mount = async (page: Page) => {
+  // the app draws itself once more after this, over a harness that came first
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 60_000 })
   const host = page.locator('[data-party-widget-harness="true"]')
   await expect(async () => {
     if (await host.count() === 0) {
@@ -75,6 +77,14 @@ test('makes Watch Together room creation, connecting state, playback control cop
 
   await host.getByRole('button', { name: /Following/ }).click()
   await expect(dialog).toBeVisible()
+  // the connection is gone, the party may not be
+  await page.evaluate(() => window.__partyWidgetHarness?.setState({ status: 'ended', reason: 'unavailable' }))
+  await expect(dialog).toContainText('You lost the connection to the party.')
+  await dialog.getByRole('button', { name: 'Rejoin', exact: true }).click()
+  await expect(dialog).toContainText('Joining room…')
+  await page.evaluate((invite) => {
+    window.__partyWidgetHarness?.setParty('peer-guest', ['peer-host', 'peer-guest'], invite)
+  }, VALID_INVITE)
   await expect(dialog).toContainText('Host controls playback and video switching. Your player stays in sync.')
   await dialog.getByRole('button', { name: 'Leave room', exact: true }).click()
   expect(await page.evaluate(() => window.__partyWidgetHarness?.leaveCalls() ?? 0)).toBe(1)
@@ -132,34 +142,67 @@ test('lists what the others would like to watch, for the host to decide', async 
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.goto('/privacy')
   await mount(page)
-  const show = (self: string) => page.evaluate(([self, invite]) => {
+  const show = (self: string, most = 2) => page.evaluate(([self, invite, most]) => {
     const harness = window.__partyWidgetHarness!
     const ids = ['peer-host', 'peer-guest', 'peer-third']
     harness.setPeople(ids.map((id, index) => ({ id, name: ['Akari', 'Bob', 'Somebody whose name is far too long to fit in the card'][index]!, owner: !index, leader: !index, self: id === self })))
     harness.setSuggestions([
-      { id: 'aaaaaaaaaaa', title: 'Me at the zoo', from: 'peer-guest' },
-      { id: 'bbbbbbbbbbb', title: 'A title that is far too long to fit in the card beside three buttons', durationSeconds: 3_725, from: 'peer-third' },
-    ])
-    harness.setParty(self!, ids, invite!)
-  }, [self, VALID_INVITE])
+      { id: 'aaaaaaaaaaa', title: 'Me at the zoo', from: 'peer-guest', at: 1 },
+      { id: 'bbbbbbbbbbb', title: 'A title that is far too long to fit in the card beside three buttons', durationSeconds: 3_725, from: 'peer-third', at: 2 },
+    ].slice(0, most))
+    harness.setParty(self, ids, invite)
+  }, [self, VALID_INVITE, most] as const)
   await show('peer-guest')
   await page.getByRole('button', { name: /Following/ }).click()
   const card = page.getByRole('dialog', { name: 'Watch together', exact: true })
   const wishes = card.getByRole('list', { name: 'Suggested videos' }).getByRole('listitem')
-  await expect(wishes).toHaveText(['Me at the zooBob', /beside three buttons1:02:05 • Somebody whose name/])
+  await expect(wishes).toHaveText(['Me at the zooYou', /beside three buttons1:02:05 • Somebody whose name/])
   await expect(wishes.getByRole('button')).toHaveCount(0)
   await show('peer-host')
+  await expect(wishes.first()).toHaveText('Me at the zooBob')
+  await expect(page.getByRole('img', { name: '2 suggested videos', exact: true })).toBeVisible()
+  // with nothing playing, a playlist or a Short, there is no queue to wait in
+  const queue = wishes.getByRole('button', { name: /^Add to queue: / })
   const buttons = wishes.getByRole('button')
+  await expect(buttons).toHaveCount(4)
+  expect(await queue.count()).toBe(0)
+  const play = (more: { list?: string, kind?: 'short' } = {}) => page.evaluate(async (more) => {
+    const path = '/src/player/session.ts'
+    const { openPlayer } = await import(path) as typeof import('../../src/player/session')
+    openPlayer({ videoId: 'ccccccccccc', title: 'What plays', ...more })
+  }, more)
+  for (const other of [{ list: 'PLaaaaaaaaaaa' }, { kind: 'short' }] as const) {
+    await play()
+    await expect(buttons).toHaveCount(6)
+    await play(other)
+    await expect(queue).toHaveCount(0)
+  }
+  await play()
   await expect(buttons).toHaveCount(6)
+
   const edge = (await card.boundingBox())!
   expect(await buttons.evaluateAll((all, right) => all.every(button => button.getBoundingClientRect().right < right), edge.x + edge.width)).toBe(true)
-  expect(await wishes.nth(1).evaluate(row => row.getBoundingClientRect().height)).toBe(await wishes.nth(0).evaluate(row => row.getBoundingClientRect().height))
-  await expect(page.getByRole('img', { name: '2 suggested videos', exact: true })).toBeVisible()
+  // room for more of a long title, since there is no hover on a phone
+  const [short, long] = await wishes.locator('.title').evaluateAll(all => all.map(title => title.getBoundingClientRect().height))
+  expect(long).toBeCloseTo(2 * short!, 0)
 
-  // nothing plays, so there is no queue to wait in
-  await wishes.getByRole('button', { name: 'Add to queue: Me at the zoo', exact: true }).click()
+  await wishes.getByRole('button', { name: 'Decline: Me at the zoo', exact: true }).click()
+  await queue.first().click()
+  await expect(card).toBeVisible()
+  expect(await page.evaluate(() => window.__partyWidgetHarness!.settled())).toEqual(['declined aaaaaaaaaaa', 'queued aaaaaaaaaaa'])
+  await wishes.getByRole('button', { name: 'Play now: Me at the zoo', exact: true }).click()
   await expect(card).toHaveCount(0)
-  expect(await page.evaluate(() => window.__partyWidgetHarness!.settled())).toEqual(['played aaaaaaaaaaa'])
+  expect(await page.evaluate(() => window.__partyWidgetHarness!.went())).toEqual(['/watch?v=aaaaaaaaaaa'])
+
+  // the button goes with its row, and the keyboard still finds back out of the card
+  const header = page.getByRole('button', { name: /Hosting/ })
+  await header.click()
+  await wishes.getByRole('button', { name: 'Decline: Me at the zoo', exact: true }).focus()
+  await show('peer-host', 0)
+  await expect(wishes).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(card).toHaveCount(0)
+  await expect(header).toBeFocused()
 })
 
 // Mutation: build the invite on the share origin youtube.fkn.app, and a guest opens it on another of FTube's websites,

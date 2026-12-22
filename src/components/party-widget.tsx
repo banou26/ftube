@@ -251,6 +251,7 @@ export const endMessage = (reason: PartyEndReason): string => {
     case 'removed': return 'You were removed from the party.'
     case 'blocked': return 'You were blocked from this party.'
     case 'left': return 'You left the party.'
+    case 'unavailable': return 'You lost the connection to the party.'
     default: return 'The party ended.'
   }
 }
@@ -284,7 +285,11 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const prevStatusRef = useRef(state.status)
 
-  const close = useCallback(() => setOpen(false), [])
+  const close = useCallback(() => {
+    setOpen(false)
+    // a button that took its own row away, such as Decline, left the focus nowhere
+    if (document.activeElement === document.body) triggerRef.current?.focus()
+  }, [])
   useDismiss({ open, onClose: close, rootRef, panelRef, triggerRef })
 
   useEffect(() => () => clearTimeout(copyTimer.current), [])
@@ -296,6 +301,8 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
   }, [state.status])
 
   const invite = state.status === 'active' ? state.invite : undefined
+  const lastInvite = useRef(invite)
+  lastInvite.current = invite ?? lastInvite.current
   // on the origin that opened the room, the one whose rooms are FTube's own there: Social proves nobody in another's
   const link = invite ? partyLink(partyOrigin(window.location), invite) : ''
 
@@ -437,7 +444,7 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
                               </button>
                             )
                             : undefined}
-                          {!leads && playing.videoId && playing.title && playing.kind !== 'short' && !store.follow.leads(playing.videoId)
+                          {!leads && playing.videoId && playing.title && playing.kind !== 'short' && !store.follow.isOn(playing.videoId)
                             ? (
                               <button type='button' onClick={() => suggestVideo({ id: playing.videoId!, title: playing.title! })}>
                                 <ListPlus size={14} strokeWidth={1.75} />
@@ -463,9 +470,17 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
                             {state.status === 'ended' ? endMessage(state.reason) : failMessage(state.code)}
                           </div>
                           <div className='actions'>
-                            <button type='button' className='primary' onClick={() => { store.dismiss(); void store.create() }}>
-                              Start a new room
-                            </button>
+                            {state.status === 'ended' && state.reason === 'unavailable' && lastInvite.current
+                              ? (
+                                <button type='button' className='primary' onClick={() => void store.join(lastInvite.current!)}>
+                                  Rejoin
+                                </button>
+                              )
+                              : (
+                                <button type='button' className='primary' onClick={() => { store.dismiss(); void store.create() }}>
+                                  Start a new room
+                                </button>
+                              )}
                             <button type='button' onClick={() => { store.dismiss(); close() }}>
                               Dismiss
                             </button>

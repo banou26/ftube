@@ -1,13 +1,14 @@
 import type { PartyStore, Suggestion, Verdict } from '../party'
+import type { PlayerSession } from '../player/session'
 
 import { css } from '@emotion/react'
-import { defaultName } from '@banou/social/names'
 import { ListPlus, Play, X } from 'lucide-react'
 import { useLocation } from 'wouter'
 
 import { party } from '../party'
+import { partySenderLabel } from '../party/over-screen'
 import { useParty, useSuggestions } from '../party/use-party'
-import { getPlayerSession } from '../player/session'
+import { usePlayerSession } from '../player/session'
 import { formatDuration } from './format'
 import { addToQueue } from './queue-actions'
 import { watchHrefFor } from './video-card'
@@ -34,16 +35,21 @@ const style = css`
     min-width: 0;
   }
 
-  .what span {
-    display: block;
+  .title {
+    display: -webkit-box;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
   }
 
   .by {
+    display: block;
+    overflow: hidden;
     color: var(--text-secondary);
     font-size: 1.2rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* the card has a style of its own for its buttons */
@@ -66,13 +72,14 @@ const style = css`
   }
 `
 
-/** Plays a suggestion, queues it or passes on it, and tells the party. With nothing playing there is no queue to wait in. */
-export const settle = (store: PartyStore, suggestion: Suggestion, wanted: Verdict, navigate: (to: string) => void) => {
-  const verdict = wanted === 'queued' && !getPlayerSession().videoId ? 'played' : wanted
-  if (verdict === 'played') navigate(watchHrefFor(suggestion.id))
-  if (verdict === 'queued') addToQueue(suggestion)
-  store.suggest.settle(suggestion.id, verdict)
-  return verdict
+/** Whether what plays goes on with the queue, as a playlist or a Short does not. */
+export const queueRuns = ({ videoId, list, kind }: PlayerSession) => Boolean(videoId && !list && kind !== 'short')
+
+/** Plays a suggestion, queues it or passes on it, as whoever leads. One that plays is settled by its page, see `PartySync`. */
+export const settle = (store: PartyStore, { id, title, thumbnail, durationSeconds }: Suggestion, verdict: Verdict, navigate: (to: string) => void) => {
+  if (verdict === 'played') return navigate(watchHrefFor(id))
+  if (verdict === 'queued') addToQueue({ id, title, thumbnail, durationSeconds })
+  store.suggest.settle(id, verdict)
 }
 
 const CHOICES = [['played', 'Play now', Play], ['queued', 'Add to queue', ListPlus], ['declined', 'Decline', X]] as const
@@ -82,25 +89,30 @@ export const PartySuggestions = ({ store = party, onPlay }: { store?: PartyStore
   const [, navigate] = useLocation()
   const state = useParty(store)
   const suggestions = useSuggestions(store)
+  const queue = queueRuns(usePlayerSession())
   if (state.status !== 'active' || suggestions.length === 0) return null
   return (
     <ul css={style} aria-label='Suggested videos'>
       {suggestions.map((suggestion) => {
-        const { id, title, from, durationSeconds } = suggestion
+        const { id, title, durationSeconds, from } = suggestion
+        const by = partySenderLabel({ from, self: from === state.self, resolvedName: store.nameOf(from) })
         return (
           <li key={id}>
             <div className='what'>
-              <span title={title}>{title}</span>
-              <span className='by'>{[formatDuration(durationSeconds), store.nameOf(from) ?? defaultName(from)].filter(Boolean).join(' • ')}</span>
+              <span className='title' title={title}>{title}</span>
+              <span className='by'>{[formatDuration(durationSeconds), by].filter(Boolean).join(' • ')}</span>
             </div>
             {state.isLeader
-              ? CHOICES.map(([verdict, label, Icon]) => (
+              ? CHOICES.filter(([verdict]) => queue || verdict !== 'queued').map(([verdict, label, Icon]) => (
                 <button
                   key={verdict}
                   type='button'
                   aria-label={`${label}: ${title}`}
                   title={label}
-                  onClick={() => { if (settle(store, suggestion, verdict, navigate) === 'played') onPlay?.() }}
+                  onClick={() => {
+                    settle(store, suggestion, verdict, navigate)
+                    if (verdict === 'played') onPlay?.()
+                  }}
                 >
                   <Icon size={18} strokeWidth={1.75} />
                 </button>

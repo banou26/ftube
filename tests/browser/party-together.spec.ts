@@ -106,7 +106,7 @@ const meet = async (browser: Browser, options: { host?: Options, guest?: Options
   }
   await expect.poll(async () => (await guest.now()).time, { timeout: 60_000 }).toBeGreaterThan(0.5)
   await expect.poll(apart).toBeLessThan(1)
-  return { host, guest, apart, close: () => Promise.all([host.context.close(), guest.context.close()]) }
+  return { room, host, guest, apart, close: () => Promise.all([host.context.close(), guest.context.close()]) }
 }
 
 const nextVideo = (page: Page) => page.keyboard.press('Shift+N')
@@ -169,6 +169,7 @@ test.describe('watching together', () => {
     const { host, guest, apart, close } = await meet(browser)
     const told = ({ page }: typeof host) => page.getByText('You are the host now')
     const role = ({ page }: typeof host, name: RegExp) => expect(page.getByRole('button', { name })).toBeVisible()
+    expect(await told(host).count()).toBe(0)
     await host.page.getByRole('button', { name: /Hosting/ }).click()
     const card = host.page.getByRole('dialog', { name: 'Watch together', exact: true })
     await card.getByRole('button', { name: /^Make host: / }).click()
@@ -184,16 +185,45 @@ test.describe('watching together', () => {
     await role(guest, /Following/)
     await role(host, /Hosting/)
     expect(await told(host).count()).toBe(0)
+    // nor is it told again once its connection is back
+    await host.page.evaluate(() => (window as unknown as { __relayHear: (event: object) => void }).__relayHear({ type: 'rejoined' }))
     await host.seek(20)
     await expect.poll(async () => (await guest.now()).time).toBeLessThan(40)
     await expect.poll(apart).toBeLessThan(1)
+    expect(await told(host).count()).toBe(0)
 
-    await card.getByRole('button', { name: 'Leave room', exact: true }).click()
-    await expect(guest.page.getByRole('button', { name: /Hosting/ })).toHaveText(/1$/)
-    await expect(told(guest)).toHaveCount(1)
-    await nextVideo(guest.page)
+    // by the party page this time
+    await card.getByRole('link', { name: /Manage/ }).click()
+    await host.page.locator('.member').getByRole('button', { name: /^Make host: / }).click()
+    await role(guest, /Hosting/)
+    await expect(host.page).toHaveURL(/\/watch\?v=dockvid0001/)
+    await close()
+  })
+
+  test('the party stays on its video as whoever leads leaves, and the next one comes back to it', async ({ browser }) => {
+    const { room, host, guest, close } = await meet(browser)
+    const third = await openViewer(browser, room, 'third')
+    await third.page.goto(`/party#${RELAY_INVITE}`)
+    await expect(third.page).toHaveURL(/\/watch\?v=dockvid0001$/, { timeout: 60_000 })
+    await host.seek(60)
+    await expect.poll(async () => (await third.now()).time).toBeGreaterThan(59)
+    // the next one in line looks something up, and the party goes on without it
+    await guest.page.getByRole('link', { name: 'Second Preview Video' }).first().click()
     await expect(guest.page).toHaveURL(/v=prevvid0002$/)
-    await expect(host.page).toHaveURL(/v=dockvid0001$/)
+    await host.seek(80)
+    await expect.poll(async () => (await third.now()).time).toBeGreaterThan(79)
+    await host.page.getByRole('button', { name: /Hosting/ }).click()
+    await host.page.getByRole('button', { name: 'Leave room', exact: true }).click()
+    await expect(guest.page.getByText('You are the host now')).toBeVisible()
+    await expect(guest.page).toHaveURL(/v=dockvid0001/)
+    await expect.poll(async () => (await guest.now()).time, { timeout: 30_000 }).toBeGreaterThan(0.5)
+    expect((await guest.now()).time).toBeGreaterThan(79)
+    await expect.poll(async () => Math.abs((await guest.now()).time - (await third.now()).time)).toBeLessThan(1)
+    expect((await third.now()).time).toBeGreaterThan(79)
+    await expect(third.page).toHaveURL(/v=dockvid0001$/)
+    await nextVideo(guest.page)
+    await expect(third.page).toHaveURL(/v=prevvid0003$/)
+    await third.context.close()
     await close()
   })
 
@@ -210,7 +240,10 @@ test.describe('watching together', () => {
     }
     const suggest = async (title: string) => (await menu(guest, title, 'Suggest to host')).click()
 
+    // what the host hears in its first seconds is no news
+    await host.page.waitForTimeout(3_000)
     await suggest('Second Preview Video')
+    await expect(guest.page.getByText('Suggested to the host')).toBeVisible()
     const notice = host.page.locator('.toast', { hasText: 'suggests Second Preview Video' })
     await notice.getByRole('button', { name: 'Add to queue', exact: true }).click()
     await expect(host.page.getByRole('region', { name: 'Queue' }).getByText('Second Preview Video')).toBeVisible()
@@ -226,13 +259,19 @@ test.describe('watching together', () => {
     expect(await mark(guest).count()).toBe(0)
     const own = guest.page.getByRole('button', { name: 'Suggest this video', exact: true })
     expect(await own.count()).toBe(0)
+    // on the host's video there is nothing to suggest, also for a guest that goes its own way in it
+    await guest.follow(false)
+    await expect(guest.page.getByRole('checkbox', { name: 'Follow host' })).not.toBeChecked()
+    expect(await own.count()).toBe(0)
+    await guest.follow(true)
     await guest.page.keyboard.press('Escape')
     await openCard(host)
+    expect(await host.page.getByRole('button', { name: 'Suggest this video', exact: true }).count()).toBe(0)
     await host.page.getByRole('link', { name: /Manage/ }).click()
     await expect(host.page).toHaveURL(/\/party$/)
     await wishes(host).getByRole('button', { name: 'Decline: Third Preview Video', exact: true }).click()
-    await expect(guest.page.getByText('The host passed on Third Preview Video')).toBeVisible()
-    expect(await host.page.getByText(/^The host passed on/).count()).toBe(0)
+    await expect(guest.page.getByText('Declined: Third Preview Video')).toBeVisible()
+    expect(await host.page.getByText(/^Declined: /).count()).toBe(0)
     await expect(wishes(host)).toHaveCount(0)
     await expect(mark(host)).toHaveCount(0)
     await host.page.goBack()
@@ -249,9 +288,10 @@ test.describe('watching together', () => {
     await expect(host.page.getByRole('dialog', { name: 'Watch together', exact: true })).toHaveCount(0)
     await expect(own).toHaveCount(0)
     await expect(wishes(guest)).toHaveCount(0)
-    expect(await guest.page.getByText('The host passed on Second Preview Video').count()).toBe(0)
+    expect(await guest.page.getByText('Declined: Second Preview Video').count()).toBe(0)
 
-    // what somebody else suggests is news to the host alone
+    // what somebody else suggests is news to the host alone, and what becomes of it to whoever asked
+    await expect(guest.page.getByText('Declined: Third Preview Video')).toHaveCount(0)
     await host.page.evaluate(async () => {
       const path = '/src/party/index.ts'
       const { party } = await import(path) as typeof import('../../src/party')
@@ -259,6 +299,10 @@ test.describe('watching together', () => {
     })
     await expect(wishes(guest)).toContainText('Third Preview Video')
     expect(await guest.page.getByText(/ suggests /).count()).toBe(0)
+    await openCard(host)
+    await wishes(host).getByRole('button', { name: 'Decline: Third Preview Video', exact: true }).click()
+    await expect(wishes(guest)).toHaveCount(0)
+    expect(await guest.page.getByText('Declined: Third Preview Video').count()).toBe(0)
     await close()
   })
 

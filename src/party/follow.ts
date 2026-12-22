@@ -17,6 +17,12 @@ const REPEAT_EVERY_MS = 10_000
 /** A leader not heard for this long is gone, or this computer slept. A tab in the background still repeats once a minute. */
 const SILENT_MS = 90_000
 
+/** Adds a listener, and answers with what takes it off again. */
+export const addTo = <Listener>(set: Set<Listener>, listener: Listener) => {
+  set.add(listener)
+  return () => { set.delete(listener) }
+}
+
 const decode = (raw: unknown): Told | undefined => {
   if (!raw || typeof raw !== 'object') return undefined
   const { t, path: rawPath, s } = raw as Record<string, unknown>
@@ -52,10 +58,6 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
   const pageListeners = new Set<(path: string) => void>()
   const playerListeners = new Set<(exact: boolean) => void>()
   const listeners = new Set<() => void>()
-  const add = <Listener>(set: Set<Listener>, listener: Listener) => {
-    set.add(listener)
-    return () => { set.delete(listener) }
-  }
   const changed = () => { for (const listener of listeners) listener() }
 
   // a player can come before its page, and the page before its player
@@ -71,8 +73,10 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
     for (const listener of pageListeners) listener(page)
   }
   const goToPlayer = (exact: boolean) => { for (const listener of playerListeners) listener(exact) }
+  /** Whether the leader is on this video, whether this member follows it or not. */
+  const isOn = (videoId: string) => videoIdOfPath(page) === videoId
   /** Whether the leader is on this video and this member follows it. */
-  const leads = (videoId: string) => following && videoIdOfPath(page) === videoId
+  const leads = (videoId: string) => following && isOn(videoId)
 
   // one answer reaches everybody who asked meanwhile
   const answer = () => {
@@ -118,14 +122,17 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
     goToPlayer(false)
   }, { leaderOnly: true, ignoreSelf: true })
 
-  onLeaderChange(({ previousLeaderId, leaderId }) => {
-    if (leaderId !== previousLeaderId) {
-      page = player = undefined
-      changed()
-    }
+  onLeaderChange(({ previousLeaderId, leaderId, reason }) => {
+    const [left, was] = [page, player]
+    if (leaderId !== previousLeaderId) page = player = undefined
     asking = !party.isLeader()
     if (asking || !ownPage) send(null)
-    else {
+    else if (reason === 'fallback' && left && left !== ownPage && party.roster().length > 1) {
+      // The leader left, so this one goes where the others are, rather than they to what it looked up on its own.
+      ownPage = left
+      const to = was && videoIdOfPath(left) ? `${left}&t=${Math.floor(advance(was, was.at, Date.now()).time)}` : left
+      for (const listener of pageListeners) listener(to)
+    } else {
       // it may have gone on while nobody heard it
       send({ t: 'nav', path: ownPage } satisfies Told)
       tell()
@@ -163,6 +170,7 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
     player: (videoId: string) => leads(videoId) && player && Date.now() - player.at < SILENT_MS
       ? advance(player, player.at, Date.now())
       : undefined,
+    isOn,
     leads,
     following: () => following,
     /** Follow the leader or not. Turning it on, or on again, goes to its page and place at once. */
@@ -174,13 +182,13 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
     },
     /** Told when to go to another page. */
     onPage: (listener: (path: string) => void) => {
-      const stop = add(pageListeners, listener)
+      const stop = addTo(pageListeners, listener)
       if (unheard) goToPage()
       return stop
     },
     /** Told when the leader's player said something new, or following changed. `exact` asks to be where it is at once. */
-    onPlayer: (listener: (exact: boolean) => void) => add(playerListeners, listener),
+    onPlayer: (listener: (exact: boolean) => void) => addTo(playerListeners, listener),
     /** Told when following was turned on or off, or the leader is on another page. */
-    subscribe: (listener: () => void) => add(listeners, listener),
+    subscribe: (listener: () => void) => addTo(listeners, listener),
   }
 })

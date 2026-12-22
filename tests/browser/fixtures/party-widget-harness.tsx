@@ -47,6 +47,8 @@ export type PartyWidgetHarnessApi = {
   setSuggestions: (next: Suggestion[]) => void
   /** What became of the suggestions, the last one last. */
   settled: () => string[]
+  /** The pages it went to. */
+  went: () => string[]
   copiedTexts: () => string[]
 }
 
@@ -114,7 +116,7 @@ export const mountPartyWidgetHarness = () => {
     roster: () => people,
   }
 
-  const { hook, searchHook } = memoryLocation({ path: '/watch?v=demo', record: false })
+  const { hook, searchHook, history: went } = memoryLocation({ path: '/watch?v=demo', record: true })
   render(
     <Router hook={hook} searchHook={searchHook}>
       <Global styles={themeStyles} />
@@ -133,6 +135,7 @@ export const mountPartyWidgetHarness = () => {
     setPeople: (next) => { people = next },
     setSuggestions: (next) => { suggestions = next },
     settled: () => [...settled],
+    went: () => went.slice(1),
     copiedTexts: () => [...copiedTexts],
   } satisfies PartyWidgetHarnessApi
 }

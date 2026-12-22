@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 import type { PlaylistFixture } from './fixtures/playlist-engine'
 
 import { calls, openFixture } from './fixtures/playlist-page'
+import { RELAY_INVITE } from './relay-room'
 import { expect, test } from './test'
 
 const selected = (page: Page) => page.getByRole('group', { name: 'Playlist selection' })
@@ -107,6 +108,30 @@ test('read-only rows can join the playback queue without repeated videos or dest
   await undo(page)
   await expect.poll(queued).toEqual([])
   expect((await calls(page)).removes).toEqual([])
+})
+
+test('a guest of a party is offered no queue of its own', async ({ page }) => {
+  await page.route('**/src/party/rooms-bridge.ts*', route => route.fulfill({
+    contentType: 'text/javascript',
+    body: `
+      const seat = id => ({ id, maxMessageBytes: 262144, permissions: {} })
+      const sit = async () => ({
+        id: 'room', invite: '${RELAY_INVITE}', owner: 'host', self: seat('guest'), closed: new Promise(() => {}),
+        members: async () => ['host', 'guest'].map(seat), send: async () => {}, on: async () => () => {}, leave: async () => {},
+      })
+      export const loadPartyRooms = async () => ({ create: sit, join: sit })
+    `,
+  }))
+  await openFixture(page, '/playlist?list=PL-readonly')
+  await master(page).check()
+  const queue = selected(page).getByRole('button', { name: 'Add to queue' })
+  await expect(queue).toBeVisible()
+  await page.evaluate(async ([path, invite]) => {
+    const { party } = await import(path) as typeof import('../../src/party')
+    await party.join(invite)
+  }, ['/src/party/index.ts', RELAY_INVITE] as const)
+  await expect(selected(page).getByRole('button', { name: 'Add to playlist' })).toBeVisible()
+  await expect(queue).toHaveCount(0)
 })
 
 test('reports partial removals and restores confirmed changes without guessing a missing slot ID', async ({ page }) => {
