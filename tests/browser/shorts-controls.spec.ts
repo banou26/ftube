@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 
 import { holdEnginePlayback } from './mock-engine'
+import { answerSong, installMockSong } from './mock-song'
 import { expect, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/shorts-menu-harness.tsx'
@@ -261,7 +262,47 @@ test('the Shorts pager leaves the action rail clear in a tall window without com
   expect((await next.boundingBox())!.x - box.x - box.width).toBeGreaterThanOrEqual(12)
 })
 
-test('a six-button Shorts toolbar and open comments fit the actual stage as the laptop window shrinks', async ({ page }) => {
+test('the music note of a Short names its song, and a press in a panel or menu leaves the Short playing in full screen', async ({ page }) => {
+  await installMockSong(page)
+  const root = await openPlayableShorts(page)
+  const slide = root.locator('[data-short-id="short-1"]')
+  const paused = () => slide.locator('video').evaluate(element => (element as HTMLVideoElement).paused)
+  await expect.poll(paused).toBe(false)
+  const note = slide.getByRole('button', { name: 'Identify song', exact: true })
+  const panel = page.getByRole('dialog', { name: 'Identify song' })
+  await note.click()
+  const [stage, box] = [(await slide.locator('.stage').boundingBox())!, (await panel.boundingBox())!]
+  expect([box.x >= stage.x, box.x + box.width <= stage.x + stage.width]).toEqual([true, true])
+  // a press on the Short closes the panel, or the menu, and nothing more
+  await slide.locator('video').click({ position: { x: 60, y: 400 } })
+  await expect(panel).toHaveCount(0)
+  expect(await paused()).toBe(false)
+  await slide.getByRole('button', { name: 'More options', exact: true }).click()
+  // between the buttons, clear of the menu
+  await slide.locator('video').click({ position: { x: 145, y: 30 } })
+  await expect(page.getByRole('menu', { name: 'More options' })).toHaveCount(0)
+  expect(await paused()).toBe(false)
+  await slide.getByRole('button', { name: 'Full screen', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true)
+
+  await note.click()
+  await answerSong(page, 'silent')
+  await panel.getByRole('status').click()
+  await expect(panel.getByRole('status')).toHaveText('No music heard')
+  await panel.getByRole('button', { name: 'Try again', exact: true }).click()
+  await answerSong(page, { title: 'Never Gonna Give You Up', artist: 'Rick Astley' })
+  await expect(panel.getByRole('status')).toContainText('Rick Astley')
+  await expect(panel).toBeInViewport({ ratio: 1 })
+  expect(await paused()).toBe(false)
+
+  await slide.getByRole('button', { name: 'More options', exact: true }).click()
+  await expect(panel).toHaveCount(0)
+  const ambient = page.getByRole('menu', { name: 'More options' }).getByRole('menuitemcheckbox', { name: /^Ambient mode/ })
+  await ambient.click()
+  expect(await paused()).toBe(false)
+})
+
+test('a full Shorts toolbar and open comments fit the actual stage as the laptop window shrinks', async ({ page, browserName }) => {
   await page.addInitScript(() => {
     Object.defineProperty(document, 'pictureInPictureEnabled', { configurable: true, value: true })
     if (!HTMLVideoElement.prototype.requestPictureInPicture) {
@@ -274,7 +315,8 @@ test('a six-button Shorts toolbar and open comments fit the actual stage as the 
   const mute = bar.getByRole('button', { name: /^(Mute|Unmute)$/ })
   const slider = bar.getByRole('slider', { name: 'Volume' })
   const full = bar.getByRole('button', { name: 'Full screen', exact: true })
-  await expect(bar.getByRole('button')).toHaveCount(6)
+  // Safari has no music note, since a page cannot listen to its own video there
+  await expect(bar.getByRole('button')).toHaveCount(browserName === 'webkit' ? 6 : 7)
   await slide.getByRole('button', { name: 'Comments', exact: true }).click()
   const panel = slide.getByRole('complementary', { name: 'Comments' })
   await expect(panel.getByRole('tablist')).toBeVisible()

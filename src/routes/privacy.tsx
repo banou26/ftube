@@ -289,6 +289,12 @@ export const PrivacyPage = () => {
           Better titles and thumbnails: Using <a className='link' href={DEARROW_URL} target='_blank' rel='noreferrer'>DeArrow</a>
         </p>
         <p>
+          Identify song: When you press the music note in the player, FTube passes eight seconds of the video's sound to
+          Magni, which sends Shazam a fingerprint of it, never the sound itself. Magni keeps the songs it found in
+          its <a className='link' href='https://magni.fkn.app/#history' target='_blank' rel='noreferrer'>history</a>, which
+          can sync to your FKN account.
+        </p>
+        <p>
           Share on Social: When you pick Social in the Share window, FTube hands it the video's link and title, and Social
           sends them end-to-end encrypted to the friend you choose.
         </p>

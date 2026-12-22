@@ -174,7 +174,7 @@ export const InfoCards = (
     onOpen()
   }
   return (
-    <div css={style}>
+    <div css={style} data-info-cards=''>
       <button
         type='button'
         className={shown && !current && !ended ? 'cards-button shown' : 'cards-button'}

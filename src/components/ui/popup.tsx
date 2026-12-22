@@ -188,6 +188,10 @@ export const Popup = (
   point.current = at
   const floating = Boolean(anchor ?? at)
   const portalDocument = targetDocument ?? anchor?.current?.ownerDocument ?? document
+  // where the panel is drawn, which full screen changes under an open one: it is then a new element, to be placed again
+  const root = dialogPanel(anchor?.current) ?? (portalDocument === document
+    ? (getFullscreenElement() ?? document.body)
+    : (portalDocument.fullscreenElement ?? portalDocument.body))
 
   useLayoutEffect(() => {
     const panel = panelRef?.current
@@ -221,7 +225,7 @@ export const Popup = (
       observer.disconnect()
       unsubscribeInset?.()
     }
-  }, [anchor, panelRef, align, side, portalDocument])
+  }, [anchor, panelRef, align, side, root])
 
   const panel = (
     <div
@@ -235,10 +239,7 @@ export const Popup = (
       {children}
     </div>
   )
-  const portalRoot = portalDocument === document
-    ? (getFullscreenElement() ?? document.body)
-    : (portalDocument.fullscreenElement ?? portalDocument.body)
-  return floating ? createPortal(panel, dialogPanel(anchor?.current) ?? portalRoot) : panel
+  return floating ? createPortal(panel, root) : panel
 }
 
 const itemStyle = css`

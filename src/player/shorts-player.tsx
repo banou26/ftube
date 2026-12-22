@@ -1,4 +1,4 @@
-import type { TargetedEvent, TargetedMouseEvent } from 'preact'
+import type { TargetedEvent, TargetedMouseEvent, TargetedPointerEvent } from 'preact'
 
 import type { LiveActivityBindingHandle, LiveActivityBroadcastState } from '../social/live-activity'
 import type { AudioTrack, CaptionPick, CaptionTrack, TranslationLanguage } from '../frame/protocol'
@@ -29,10 +29,30 @@ import { toRate } from './rates'
 import { ShortsScrubber } from './shorts-scrubber'
 import { planPlayerSettingsSync } from './settings-sync'
 import { ShortsOptionsMenu } from './shorts-menu'
+import { canListen } from './song'
+import { SongNote } from './song-note'
 import { SpeedBoostPill, useLongPressSpeed } from './speed-boost'
 import { bindSmoothPlaybackLoop } from './smooth-progress'
 import { bindWheelVolume } from './volume'
 import { INACTIVE_LIVE_ACTIVITY_STATE, liveActivityBroadcastLabel, watchLiveActivity } from '../social/live-activity'
+
+const sliderBelow = `
+  .volume-slider {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    border-radius: 2rem;
+    background: rgba(0, 0, 0, 0.78);
+    pointer-events: none;
+  }
+
+  .volume-pill:is(:hover, :focus-within) .volume-slider {
+    width: 10.8rem;
+    margin: 0;
+    padding-inline: 1.4rem;
+    pointer-events: auto;
+  }
+`
 
 const playerStyle = css`
   container: short-player / size;
@@ -239,26 +259,13 @@ const playerStyle = css`
 
   @container short-player (max-width: 34rem) {
     .top-bar { --button: clamp(3rem, 13cqw, 4rem); }
+    .top-bar:has([data-song-note]) { --button: clamp(2.6rem, 11cqw, 4rem); }
     .control-btn svg { max-width: 56%; height: auto; }
   }
 
-  /* If six buttons fit but the range would be too short, open it directly below its trigger. */
-  @container short-player (23rem < width <= 34rem) {
-    .volume-slider {
-      position: absolute;
-      top: 100%;
-      left: 0;
-      border-radius: 2rem;
-      background: rgba(0, 0, 0, 0.78);
-      pointer-events: none;
-    }
-    .volume-pill:is(:hover, :focus-within) .volume-slider {
-      width: 10.8rem;
-      margin: 0;
-      padding-inline: 1.4rem;
-      pointer-events: auto;
-    }
-  }
+  /* If the buttons fit but the range would be too short, open it directly below its trigger. */
+  @container short-player (23rem < width <= 34rem) { ${sliderBelow} }
+  @container short-player (34rem < width <= 38rem) { .top-bar:has([data-song-note]) { ${sliderBelow} } }
 
   @container short-player (max-width: 23rem) {
     .top-bar { display: grid; grid-template-columns: minmax(0, 1fr); }
@@ -472,6 +479,10 @@ const ShortsPlayer = (
   const [progress, setProgress] = useState(0)
   const [scrubbing, setScrubbing] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [songOpen, setSongOpen] = useState(false)
+  const topRightRef = useRef<HTMLDivElement>(null)
+  // whether a menu was open as the pointer went down, since the press closes it before the click comes
+  const openAtPress = useRef(false)
   const [attempt, setAttempt] = useState(0)
   const [captionTracks, setCaptionTracks] = useState<CaptionTrack[]>([])
   const captionTracksRef = useRef<CaptionTrack[]>([])
@@ -1152,7 +1163,7 @@ const ShortsPlayer = (
     videoRef,
     videoElement: videoEl,
     resetKey: videoId,
-    enabled: active && ready && !visibleStatus && !scrubbing && !menuOpen && !shortcutsDisabled && !inDocumentPip,
+    enabled: active && ready && !visibleStatus && !scrubbing && !menuOpen && !songOpen && !shortcutsDisabled && !inDocumentPip,
     isEligibleTarget: (target) => target === videoRef.current || target === rootRef.current,
   })
   const longPressRef = useRef(longPress)
@@ -1213,19 +1224,25 @@ const ShortsPlayer = (
 
   // Native looping avoids re-entering the SABR seek path on each replay.
   const canAdvance = autoAdvance && active && ready && Boolean(onNext) && !visibleStatus
-    && !commentsOpen && !shortcutsDisabled && !menuOpen && !scrubbing && !inDocumentPip && !nativePip
+    && !commentsOpen && !shortcutsDisabled && !menuOpen && !songOpen && !scrubbing && !inDocumentPip && !nativePip
 
   return (
     <div
       ref={rootRef}
       css={cueStyle ? [playerStyle, captionStyle(cueStyle)] : playerStyle}
       data-shorts-player-root=''
-      onPointerDown={longPress.onPointerDown}
+      onPointerDown={(event: TargetedPointerEvent<HTMLDivElement>) => {
+        openAtPress.current = menuOpen || songOpen
+        longPress.onPointerDown(event)
+      }}
       onContextMenu={(event: TargetedMouseEvent<HTMLDivElement>) => {
         if (longPress.suppressesContextMenu()) event.preventDefault()
       }}
-      onClick={() => {
-        if (longPress.consumeSuppressedClick()) return
+      onClick={(event: TargetedMouseEvent<HTMLDivElement>) => {
+        // a press that closes a menu only closes it
+        if (longPress.consumeSuppressedClick() || openAtPress.current) return
+        // a menu opens inside the player in full screen, and the row pressed may be gone from it by now
+        if (event.composedPath().some(node => node instanceof Element && node.matches('[role="menu"], [role="dialog"]'))) return
         togglePlay()
       }}
     >
@@ -1308,7 +1325,7 @@ const ShortsPlayer = (
                 />
               </div>
             </div>
-            <div className='top-group' onClick={(event: TargetedMouseEvent<HTMLDivElement>) => event.stopPropagation()}>
+            <div ref={topRightRef} className='top-group' onClick={(event: TargetedMouseEvent<HTMLDivElement>) => event.stopPropagation()}>
               {liveActivity.active
                 ? (
                   <span
@@ -1323,6 +1340,9 @@ const ShortsPlayer = (
                     <Radio size={20} strokeWidth={2} aria-hidden='true' />
                   </span>
                 )
+                : undefined}
+              {videoEl && canListen()
+                ? <SongNote key={videoId} video={videoEl} placement='shorts' anchor={topRightRef} onOpenChange={setSongOpen} />
                 : undefined}
               {captionTracks.length > 0
                 ? (

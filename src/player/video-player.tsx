@@ -80,6 +80,8 @@ import { planPlayerSettingsSync } from './settings-sync'
 import { bindShortsMiniplayerWheel, type ShortsWheelStep } from './shorts-miniplayer-wheel'
 import { ShortcutsDialog } from './shortcuts'
 import { endSleepTimer, getSleepTimer, useSleepTimer } from './sleep-timer'
+import { canListen } from './song'
+import { SongNote } from './song-note'
 import { SEGMENT_CATEGORIES, segmentAction } from './segment-options'
 import { CLOCK_SLACK, offeredSegment, skipTarget } from './sponsorblock'
 import {
@@ -674,7 +676,16 @@ const VideoPlayer = (
   const closeMenu = useCallback(() => setMenu(undefined), [])
   const [statsOpen, setStatsOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [songOpen, setSongOpen] = useState(false)
+  const hasSongNote = !embed && canListen()
+  // what was open as the pointer went down, since the press closes it before the click comes
   const menuAtPress = useRef(false)
+  const songAtPress = useRef(false)
+  const closedByClick = useRef(false)
+  const noteOpenAtPress = () => {
+    menuAtPress.current = menu !== undefined || songOpen
+    songAtPress.current = songOpen
+  }
   const lastPointerTypeRef = useRef('')
   const activeAtPressRef = useRef(true)
   const lastTouchAtRef = useRef(0)
@@ -788,7 +799,8 @@ const VideoPlayer = (
     void element.play().catch(() => {})
   }, [isLive, activeClip, clipSuspended, isEmbed, loopStart])
 
-  const held = sleepTimerEnabled && (timesUp || sleepTimer === 'end')
+  // the next video would take an open song panel with it
+  const held = songOpen || (sleepTimerEnabled && (timesUp || sleepTimer === 'end'))
   const ending = state.ended && !repeatActive && !activeClip && upNext
     ? endAction({ queued: !held && upNext.queued(), autoplay: upNext.autoplay, pick: upNext.pick, cancelled: cancelled || held })
     : undefined
@@ -1596,7 +1608,7 @@ const VideoPlayer = (
       return
     }
     // a second right-click gets the browser's own menu, as on youtube.com
-    const second = menuAtPress.current
+    const second = menuAtPress.current && !songAtPress.current
     menuAtPress.current = false
     if (second) return
     event.preventDefault()
@@ -1627,7 +1639,7 @@ const VideoPlayer = (
     videoRef,
     videoElement,
     resetKey: videoId,
-    enabled: !isChromeless && !docked && !inDocumentPip && !inParty && !status && !refusal && !menu && !settingsOpen && !grid,
+    enabled: !isChromeless && !docked && !inDocumentPip && !inParty && !status && !refusal && !menu && !settingsOpen && !songOpen && !grid,
     isLive,
     getBehindLiveEdgeSec: () => {
       const currentVideo = videoRef.current
@@ -1993,8 +2005,7 @@ const VideoPlayer = (
 
   const runTogglePlay = (showBezel: boolean) => {
     const current = videoRef.current
-    // a click that closes the menu only closes it, as on youtube.com
-    if (!current || menuAtPress.current) return
+    if (!current) return
     if (current.paused) {
       void current.play().catch(() => {})
       if (showBezel) flash('play')
@@ -2080,12 +2091,14 @@ const VideoPlayer = (
         return
       }
     }
+    // a click that closes a menu only closes it, as on youtube.com, and so does a double click, which opens full screen
+    closedByClick.current = menuAtPress.current || (event.detail > 1 && closedByClick.current)
     const action = decideSurfaceClick({
       pointerType,
       activeAtPress: activeAtPressRef.current,
       paused: Boolean(videoRef.current?.paused),
       settingsOpen,
-      menuAtPress: menuAtPress.current,
+      menuAtPress: closedByClick.current,
     })
     if (action === 'ignore') return
     if (action === 'show-controls') {
@@ -2117,7 +2130,7 @@ const VideoPlayer = (
       onTouchStart={isChromeless
         ? undefined
         : (event: TouchEvent) => {
-          menuAtPress.current = menu !== undefined
+          noteOpenAtPress()
           touchGestureRef.current = true
           lastPointerTypeRef.current = 'touch'
           lastTouchAtRef.current = Date.now()
@@ -2182,14 +2195,14 @@ const VideoPlayer = (
               lastTouchAtRef.current = 0
               lastTouchEndAtRef.current = 0
             }
-            menuAtPress.current = menu !== undefined
+            noteOpenAtPress()
             lastPointerTypeRef.current = event.pointerType
             activeAtPressRef.current = active
             touchMiniAtPressRef.current = touchMiniControls
             return
           }
           if (!touchGestureRef.current) {
-            menuAtPress.current = menu !== undefined
+            noteOpenAtPress()
             activeAtPressRef.current = active
             touchMiniAtPressRef.current = touchMiniControls
           }
@@ -2334,7 +2347,7 @@ const VideoPlayer = (
             time={time}
             ended={state.ended}
             docked={docked || inDocumentPip}
-            underCards={teasers.length > 0}
+            underCards={teasers.length > 0 || hasSongNote}
             onOpen={upNext?.onOpen}
           />
         )
@@ -2350,6 +2363,9 @@ const VideoPlayer = (
             onOpen={openCards}
           />
         )
+        : undefined}
+      {hasSongNote && video && player && !status && !refusal && !docked && !inDocumentPip
+        ? <SongNote key={videoId} video={video} placement='video' shown={(active || state.paused) && !grid && !state.ended} onOpenChange={setSongOpen} />
         : undefined}
       {!isChromeless && upNext && ending === 'countdown' && upNext.pick
         ? <UpNextCountdown target={upNext.pick} onOpen={upNext.onOpen} onCancel={() => setCancelled(true)} />
