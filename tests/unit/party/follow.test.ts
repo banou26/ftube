@@ -147,6 +147,19 @@ describe('following whoever leads', () => {
     expect([guest.follow.leads('abc'), guest.follow.isOn('abc'), guest.follow.isOn('other')]).toEqual([false, true, false])
   })
 
+  it('forgets where the host’s player was as this tab was away, until the host tells it again', async () => {
+    const { room, host, guest } = await pair(WATCH)
+    host.follow.setPlayer('abc', { paused: false, time: 10, rate: 1, at: Date.now() })
+    await pass()
+    expect(guest.follow.player('abc')).toBeDefined()
+    room.rejoin('guest')
+    await pass(0)
+    expect([guest.follow.leads('abc'), guest.follow.player('abc')]).toEqual([true, undefined])
+    await pass()
+    expect(guest.follow.player('abc')!.time).toBeCloseTo(12, 0)
+    expect(guest.went).toEqual([WATCH])
+  })
+
   it('goes on without a host that is not heard any more, as after this computer slept', async () => {
     const { host, guest } = await pair(WATCH)
     host.follow.setPlayer('abc', { paused: false, time: 10, rate: 1, at: Date.now() })

@@ -426,9 +426,6 @@ const style = css`
   }
 `
 
-// a room made anew after everybody was away counts its lines from the start again
-const keyOf = ({ at, seq }: { at: number, seq: number }) => `${at}:${seq}`
-
 const senderLabel = (line: { from: string, name?: string, self: boolean }, store: PartyStore) =>
   partySenderLabel({
     from: line.from,
@@ -471,8 +468,7 @@ export const PartyChat = ({
     })
   }, [open, store])
   // the number of lines stops growing once the oldest ones go
-  const last = lines.at(-1)
-  const lastKey = last && keyOf(last)
+  const last = lines.at(-1)?.seq
 
   useEffect(() => settingsStore.subscribePreviewActive(setPreviewActive), [settingsStore])
 
@@ -514,7 +510,7 @@ export const PartyChat = ({
     if (!open) return
     const list = listRef.current
     if (list) list.scrollTop = list.scrollHeight
-  }, [open, lastKey])
+  }, [open, last])
 
   if (!active) return null
 
@@ -597,7 +593,7 @@ export const PartyChat = ({
               {lines.length === 0
                 ? <span className='empty'>No messages yet.</span>
                 : lines.map((line) => (
-                  <div key={keyOf(line)} className={line.self ? 'line self' : 'line'}>
+                  <div key={line.seq} className={line.self ? 'line self' : 'line'}>
                     <span className='who'>
                       <PartyAvatar person={store.personOf(line.from)} size={avatarSize} />
                       <span>{senderLabel(line, store)}</span>

@@ -13,6 +13,7 @@ import { PartyFriends } from '../components/party-friends'
 import { PartyHostButton } from '../components/party-host-button'
 import { PartySuggestions } from '../components/party-suggestions'
 import { endMessage, failMessage, hostFirst } from '../components/party-widget'
+import { showToast } from '../components/ui/toast'
 import { inviteFromHash, party, partyLink } from '../party'
 import { useFollowing, useParty, usePartyPresence, useSuggestions } from '../party/use-party'
 import { partyOrigin } from '../origins'
@@ -187,6 +188,9 @@ const style = css`
     cursor: pointer;
   }
 `
+
+// the room refuses it for whoever opened it again after everybody was away
+const out = (gone: Promise<void>) => gone.catch(() => showToast('Could not remove them'))
 
 const PartyPage = () => {
   useDocumentTitle('Watch together')
@@ -363,11 +367,11 @@ const PartyPage = () => {
                         {state.isOwner && !member.self
                           ? (
                             <>
-                              <button type='button' className='action danger' onClick={() => void party.kick(member.id)}>
+                              <button type='button' className='action danger' onClick={() => void out(party.kick(member.id))}>
                                 <UserX size={14} strokeWidth={1.75} />
                                 Kick
                               </button>
-                              <button type='button' className='action danger' onClick={() => void party.ban(member.id)}>
+                              <button type='button' className='action danger' onClick={() => void out(party.ban(member.id))}>
                                 <Ban size={14} strokeWidth={1.75} />
                                 Ban
                               </button>

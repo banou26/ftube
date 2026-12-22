@@ -70,7 +70,7 @@
     "@banou/media-player": "^0.10.85",
     "@banou/ponyfill": "^0.0.19",
     "@banou/social": "^0.1.4",
-    "@banou/watch-together": "^0.0.3",
+    "@banou/watch-together": "^0.0.4",
     "@bufbuild/protobuf": "2.12.1",
     "@emotion/react": "^11.14.0",
     "@fkn/lib": "^0.9.103",

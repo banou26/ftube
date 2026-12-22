@@ -124,7 +124,9 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
 
   onLeaderChange(({ previousLeaderId, leaderId, reason }) => {
     const [left, was] = [page, player]
-    if (leaderId !== previousLeaderId) page = player = undefined
+    // a place from before this tab was away is long out of date
+    player = undefined
+    if (leaderId !== previousLeaderId) page = undefined
     asking = !party.isLeader()
     if (asking || !ownPage) send(null)
     else if (reason === 'fallback' && left && left !== ownPage && party.roster().length > 1) {

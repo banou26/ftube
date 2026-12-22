@@ -63,10 +63,10 @@ export const PartyChatOverlay = ({
     // told for each new line, and with none left once the party ends
     const line = store.chat.lines().at(-1)
     if (!line || store.getState().status !== 'active' || !settingsStore.get().overScreen.enabled) return
-    const { at, seq, from, self, text } = line
+    const { seq, from, self, text } = line
     // a row keeps who sent it, and its picture is read from Social at each draw (`avatarOf`)
     pendingRowsRef.current.push(partyChatMessageToRow({
-      id: `party:${from}:${at}:${seq}`,
+      id: `party:${seq}`,
       from,
       authorName: partySenderLabel({ from, self, resolvedName: store.nameOf(from) }),
       text,

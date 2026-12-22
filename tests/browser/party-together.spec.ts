@@ -194,6 +194,14 @@ test.describe('watching together', () => {
 
     // by the party page this time
     await card.getByRole('link', { name: /Manage/ }).click()
+    // a room puts nobody out who opened it again
+    await host.page.evaluate(async () => {
+      const path = '/src/party/index.ts'
+      const { party } = await import(path) as typeof import('../../src/party')
+      party.kick = () => Promise.reject(new Error('invalid-target'))
+    })
+    await host.page.getByRole('button', { name: 'Kick', exact: true }).click()
+    await expect(host.page.getByText('Could not remove them')).toBeVisible()
     await host.page.locator('.member').getByRole('button', { name: /^Make host: / }).click()
     await role(guest, /Hosting/)
     await expect(host.page).toHaveURL(/\/watch\?v=dockvid0001/)

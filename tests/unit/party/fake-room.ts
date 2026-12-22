@@ -44,6 +44,8 @@ export const fakeRoom = () => {
   }
   return {
     invite, sent, say, leave,
+    /** The connection of `id` is back after it was down. */
+    rejoin: (id: string) => { for (const listener of seats.get(id)!.listeners) listener({ type: 'rejoined' }) },
     rooms: (id: string): RoomsApi => ({ create: async () => sit(id), join: async () => sit(id) }),
   }
 }

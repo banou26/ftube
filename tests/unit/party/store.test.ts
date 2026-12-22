@@ -28,7 +28,7 @@ describe('FTube’s party', () => {
     host.setName('  DJ   Host ')
     await host.create()
     await pass()
-    expect(Object.fromEntries(storage.data)).toEqual({ [PARTY_SESSION_KEY]: room.invite, [PARTY_NAME_KEY]: 'DJ Host' })
+    expect(Object.fromEntries(storage.data)).toMatchObject({ [PARTY_SESSION_KEY]: room.invite, [PARTY_NAME_KEY]: 'DJ Host' })
     expect([PARTY_SESSION_KEY, PARTY_NAME_KEY]).toEqual(['yt-client:party-invite', 'yt-client:party-name'])
 
     const reloaded = createPartyStore(rooms, storage)
@@ -36,7 +36,7 @@ describe('FTube’s party', () => {
     await pass()
     expect(reloaded.getState()).toMatchObject({ status: 'active', isOwner: true, isLeader: true })
     await reloaded.leave()
-    expect(storage.data.has(PARTY_SESSION_KEY)).toBe(false)
+    expect([...storage.data.keys()]).toEqual([PARTY_NAME_KEY])
   })
 
   it('goes on without a guest who leaves, and under somebody else without the one who leads', async () => {
