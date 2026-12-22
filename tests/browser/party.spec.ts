@@ -77,6 +77,26 @@ test('syncs navigation, playback, chat, and moderation between host and guest', 
       { timeout: 20_000 },
     ).toBeLessThan(2.5)
 
+    // A guest who presses play while the host is paused, or skips ahead, is put back at once and not at the host's next word.
+    await guest.page.locator('video').evaluate(async (video: HTMLVideoElement) => {
+      video.currentTime = 60
+      await video.play().catch(() => {})
+    })
+    await expect.poll(
+      () => guest.page.locator('video').evaluate((video: HTMLVideoElement) => video.paused && Math.abs(video.currentTime - 45) < 2.5),
+      { timeout: 4_000 },
+    ).toBe(true)
+
+    // The host's speed is the guest's too, but for a small catch-up.
+    await host.page.locator('video').evaluate(async (video: HTMLVideoElement) => {
+      video.playbackRate = 1.5
+      await video.play()
+    })
+    await expect.poll(
+      () => guest.page.locator('video').evaluate((video: HTMLVideoElement) => !video.paused && Math.abs(video.playbackRate - 1.5) < 0.1),
+      { timeout: 20_000 },
+    ).toBe(true)
+
     // Guest leaves /watch so the video docks into the miniplayer, and host seeks still follow.
     await guest.page.evaluate(() => {
       history.pushState(null, '', '/settings')

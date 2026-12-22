@@ -1,130 +1,74 @@
-import type { PlaybackState } from '../party'
+import type { PlaybackLink, PlaybackState } from '@banou/watch-together/playback'
 
+import { toLocalTime } from '@banou/watch-together/clock'
+import { advance, expectedTime, linkMedia } from '@banou/watch-together/playback'
 import { useEffect, useRef } from 'preact/hooks'
 
 import { party } from '../party'
-import { toLocalTime } from '../party/clock'
-import { expectedTime, partyPlaybackMode, playbackCorrection } from '../party/playback'
 import { videoIdOfPath } from '../party/protocol'
 import { useParty, usePartyMessages } from '../party/use-party'
 
-const HOST_HEARTBEAT_MS = 5_000
-
-const readVideoState = (video: HTMLVideoElement): PlaybackState => ({
-  paused: video.paused,
-  time: Number.isFinite(video.currentTime) ? Math.max(0, video.currentTime) : 0,
-  rate: Number.isFinite(video.playbackRate) && video.playbackRate > 0 ? video.playbackRate : 1,
-  at: Date.now(),
-})
+/** What the host told, with `at` on this clock. While the clocks are not compared yet, it counts as told just now. */
+const onThisClock = (told: PlaybackState): PlaybackState => {
+  const clock = party.hostClock()
+  if (clock) return { ...told, at: toLocalTime(told.at, clock.offset) }
+  const now = Date.now()
+  return { ...told, time: expectedTime(told, now), at: now }
+}
 
 /**
- * Syncs `<video>` play/pause, position, and playback rate with the active Watch Together room.
- * Hosts publish only from the undocked watch page; followers stay synced on both the watch page and the docked miniplayer.
+ * Keeps `<video>` with the active Watch Together room: play, pause, position and speed.
+ * The host tells from the undocked watch page only. A follower stays with it on the watch page and in the docked miniplayer.
  */
 export const PartyPlayback = ({ video, videoId, isLive, docked, onUserPause }: { video: HTMLVideoElement, videoId: string, isLive: boolean, docked: boolean, onUserPause?: () => void }) => {
   const state = useParty()
   const role = state.status === 'active' ? state.role : undefined
   const invite = state.status === 'active' ? state.invite : undefined
-  const { publish, follow } = partyPlaybackMode({ role, isLive, docked })
+  const publish = role === 'host' && !isLive && !docked
+  const follow = role === 'guest' && !isLive
   const following = party.following()
-  const wanted = useRef<PlaybackState | undefined>(undefined)
+  const link = useRef<PlaybackLink | undefined>(undefined)
+  const heard = useRef<PlaybackState | undefined>(undefined)
 
-  useEffect(() => {
-    wanted.current = undefined
-  }, [videoId, invite])
-
-  // Host publishes playback state on transitions and on a 5 s heartbeat while playing.
-  useEffect(() => {
-    if (!publish) {
-      party.setPlayback(undefined)
-      return
-    }
-    const publishState = () => {
-      if (video.readyState < 1) return
-      const next = readVideoState(video)
-      party.setPlayback(next)
-      party.send({ t: 'playback', s: next })
-    }
-    publishState()
-    const events = ['play', 'pause', 'seeked', 'ratechange', 'loadedmetadata'] as const
-    for (const event of events) video.addEventListener(event, publishState)
-    const timer = setInterval(() => {
-      if (!video.paused) publishState()
-    }, HOST_HEARTBEAT_MS)
-    return () => {
-      clearInterval(timer)
-      for (const event of events) video.removeEventListener(event, publishState)
-      party.setPlayback(undefined)
-    }
-  }, [publish, video, videoId, invite])
-
-  const apply = (target: PlaybackState, force: boolean) => {
-    if (!follow || (!force && !party.following())) return
-    const correction = playbackCorrection(
-      { paused: video.paused, time: video.currentTime, rate: video.playbackRate },
-      target,
-      Date.now(),
-      true,
-    )
-    if (!correction) return
-    if (correction.rate !== undefined) video.playbackRate = correction.rate
-    if (correction.seekTo !== undefined && video.readyState >= 1) {
-      const limit = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : correction.seekTo
-      video.currentTime = Math.max(0, Math.min(correction.seekTo, limit))
-    }
-    if (correction.paused === true && !video.paused) {
-      onUserPause?.()
-      video.pause()
-    }
-    if (correction.paused === false && video.paused) {
-      void video.play().catch(() => {
-        if (!video.muted) {
-          video.muted = true
-          void video.play().catch(() => {})
-        }
-      })
-    }
+  const keepUp = (exact = false) => {
+    if (!follow || !link.current || !party.following()) return
+    const told = heard.current ? undefined : party.hostPlayback()
+    if (told && videoIdOfPath(told.path) === videoId) heard.current = onThisClock(told.state)
+    if (!heard.current) return
+    const { pause } = link.current.follow(advance(heard.current, heard.current.at, Date.now()), exact)
+    if (pause) onUserPause?.()
   }
+  const latest = useRef(keepUp)
+  latest.current = keepUp
 
-  // Re-apply the latest host playback snapshot once metadata/data arrives or Follow is turned back on.
   useEffect(() => {
-    if (!follow) return
-    const seed = () => {
-      if (wanted.current) return
-      const initial = party.hostPlayback()
-      if (!initial || videoIdOfPath(initial.path) !== videoId) return
-      const clock = party.hostClock()
-      const told = clock ? { ...initial.state, at: toLocalTime(initial.state.at, clock.offset) } : initial.state
-      const now = Date.now()
-      wanted.current = { ...told, time: expectedTime(told, now, Boolean(clock)), at: now }
-    }
-    const reapply = () => {
-      seed()
-      if (wanted.current && party.following()) apply(wanted.current, false)
-    }
-    reapply()
-    video.addEventListener('loadedmetadata', reapply)
-    video.addEventListener('loadeddata', reapply)
-    video.addEventListener('canplay', reapply)
+    heard.current = undefined
+    if (!publish && !follow) return
+    const made = linkMedia(video)
+    link.current = made
+    const stop = made.onReport((own) => {
+      if (!publish) return latest.current()
+      party.setPlayback(own)
+      party.send({ t: 'playback', s: own })
+    })
     return () => {
-      video.removeEventListener('loadedmetadata', reapply)
-      video.removeEventListener('loadeddata', reapply)
-      video.removeEventListener('canplay', reapply)
+      stop()
+      made.dispose()
+      link.current = undefined
+      if (publish) party.setPlayback(undefined)
     }
-  }, [follow, video, videoId, following])
+  }, [publish, follow, video, videoId, invite])
+
+  // Follow turned back on: go where the host is at once.
+  useEffect(() => {
+    if (following) latest.current(true)
+  }, [following])
 
   usePartyMessages((message, { replayed }) => {
-    if (!follow) return
-    const next = message.t === 'playback' ? message.s : message.t === 'state' ? message.s : undefined
-    if (!next) return
-    const sourcePath = message.t === 'state' ? message.path : party.hostPath()
-    if (videoIdOfPath(sourcePath) !== videoId) return
-    const clock = party.hostClock()
-    const told = clock ? { ...next, at: toLocalTime(next.at, clock.offset) } : next
-    const now = Date.now()
-    const normalized: PlaybackState = { ...told, time: expectedTime(told, now, Boolean(clock)), at: now }
-    wanted.current = normalized
-    apply(normalized, replayed)
+    if (!follow || (message.t !== 'playback' && message.t !== 'state') || !message.s) return
+    if (videoIdOfPath(message.t === 'state' ? message.path : party.hostPath()) !== videoId) return
+    heard.current = onThisClock(message.s)
+    keepUp(replayed)
   })
 
   return null
