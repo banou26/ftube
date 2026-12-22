@@ -73,7 +73,7 @@
     "@banou/watch-together": "^0.0.4",
     "@bufbuild/protobuf": "2.12.1",
     "@emotion/react": "^11.14.0",
-    "@fkn/lib": "^0.9.103",
+    "@fkn/lib": "^0.9.105",
     "@urql/exchange-graphcache": "^9.0.1",
     "bgutils-js": "3.2.0",
     "googlevideo": "4.0.4",
@@ -104,6 +104,7 @@
     "vitest": "4.1.11"
   },
   "overrides": {
+    "@fkn/lib": "$@fkn/lib",
     "vite": "npm:@voidzero-dev/vite-plus-core@0.3.3",
     "vitest": "4.1.11"
   }
