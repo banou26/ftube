@@ -119,6 +119,24 @@ const installVideoController = (video, options) => {
 export const startShakaPlayback = async (options) => installVideoController(options.video, options)
 `
 
+// plays a file, for what only a real video shows
+const SHAKA_FILE_JS = `
+export const startShakaPlayback = async ({ video }) => {
+  video.src = '/tests/browser/fixtures/crop-landscape.mp4'
+  video.loop = true
+  await video.play()
+  const nothing = () => {}
+  return {
+    player: {
+      isLive: () => false, seekRange: () => ({ start: 0, end: video.duration }), getVariantTracks: () => [],
+      getBufferedInfo: () => ({ total: [] }), configure: nothing, addEventListener: nothing, removeEventListener: nothing,
+    },
+    heights: [], storyboards: [], isLive: false, audioTracks: [], hasDrc: () => false, captionTracks: [], translationLanguages: [],
+    selectQuality: async () => {}, selectAudio: async () => {}, selectCaption: async () => {}, destroy: async () => {},
+  }
+}
+`
+
 const THUMB = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#1e293b"/></svg>',
 )}`
@@ -915,6 +933,41 @@ test('switching between Short and standard video while Document PiP is open upda
   })
 
   expect(pageErrors).toEqual([])
+})
+
+test('a video opened during Document PiP still works in the page once the window closes', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.addInitScript(installDocumentPipMock)
+  await setupOfflineApp(page)
+  await page.route('**/src/player/shaka.ts*', route =>
+    route.fulfill({ status: 200, contentType: 'application/javascript', body: SHAKA_FILE_JS }))
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await startWatch(page)
+  await page.evaluate(async () => {
+    const dynamicImport = new Function('specifier', 'return import(specifier)') as (specifier: string) => Promise<unknown>
+    const queue = await dynamicImport('/src/player/queue.ts') as typeof import('../../src/player/queue')
+    queue.appendQueueEntry({ id: 'dockvid0001', title: 'First Search Video' })
+    queue.appendQueueEntry({ id: 'prevvid0002', title: 'Second Preview Video' })
+    queue.setQueueIndex(0)
+  })
+
+  await page.locator('[data-player-root]').hover()
+  await page.getByRole('button', { name: 'Picture in picture', exact: true }).click()
+  const pipFrame = page.frameLocator('iframe[data-mock-pip-window="true"]')
+  await pipFrame.locator('[data-player-root]').hover()
+  await pipFrame.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(page).toHaveURL(/v=prevvid0002/)
+  await expect.poll(() => currentTimeOf(pipFrame.locator('video'))).toBeGreaterThan(0.5)
+
+  await pipFrame.locator('[data-player-root]').hover()
+  await pipFrame.getByRole('button', { name: 'Exit picture in picture', exact: true }).click()
+  const player = page.locator('.player-slot [data-player-root]')
+  await player.hover()
+  // the button changes on the video's own events, which die with the window a video was made in
+  await player.getByRole('button', { name: 'Pause', exact: true }).click()
+  await expect(player.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
+  await player.getByRole('button', { name: 'Play', exact: true }).click()
+  await expect(player.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
 })
 
 test('falls back to native Video PiP with MediaSession handlers when Document PiP is absent and hides PiP only when neither API exists', async ({ page }) => {
