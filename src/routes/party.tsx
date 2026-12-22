@@ -1,18 +1,17 @@
 import type { TargetedEvent, TargetedSubmitEvent } from 'preact'
-import type { PartyRosterMember } from '../party'
 
 import { css } from '@emotion/react'
 import { Ban, Check, Copy, LogOut, Play, UserX, Users } from 'lucide-react'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
+import { NAME_MAX_CHARS } from '@banou/watch-together'
 import { defaultName } from '@banou/social/names'
 
 import { useDocumentTitle } from '../app'
 import { PartyAvatar } from '../components/party-avatar'
-import { endMessage, failMessage } from '../components/party-widget'
+import { endMessage, failMessage, hostFirst } from '../components/party-widget'
 import { inviteFromHash, party, partyLink } from '../party'
-import { displayName, MAX_NAME_LENGTH } from '../party/protocol'
-import { useParty, usePartyPresence } from '../party/use-party'
+import { useFollowing, useParty, usePartyPresence } from '../party/use-party'
 import { partyOrigin } from '../origins'
 
 const style = css`
@@ -188,10 +187,10 @@ const style = css`
 const PartyPage = () => {
   useDocumentTitle('Watch together')
   const state = useParty()
-  const presence = usePartyPresence()
+  usePartyPresence()
+  const following = useFollowing()
   const [hash, setHash] = useState(() => window.location.hash)
   const [name, setName] = useState(() => party.name() ?? '')
-  const [members, setMembers] = useState<PartyRosterMember[]>([])
   const [copied, setCopied] = useState(false)
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
@@ -218,19 +217,8 @@ const PartyPage = () => {
   }, [invite])
 
   const active = state.status === 'active'
-  useEffect(() => {
-    if (!active) {
-      setMembers([])
-      return
-    }
-    let live = true
-    void party.roster().then((list) => {
-      if (live) setMembers(list)
-    })
-    return () => {
-      live = false
-    }
-  }, [state, presence])
+  const leads = active && state.isLeader
+  const members = active ? hostFirst(party.roster()) : []
 
   // on the origin that opened the room, the one whose rooms are FTube's own there: Social proves nobody in another's
   const link = active ? partyLink(partyOrigin(window.location), state.invite) : ''
@@ -247,9 +235,8 @@ const PartyPage = () => {
 
   const saveName = (event: TargetedSubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const clean = displayName(name)
-    party.setName(clean)
-    setName(clean ?? '')
+    party.setName(name)
+    setName(party.name() ?? '')
   }
 
   return (
@@ -260,11 +247,11 @@ const PartyPage = () => {
           ? 'This invite link is invalid.'
           : state.status === 'joining'
             ? 'Connecting to the party…'
-            : active && state.role === 'host'
+            : leads
               ? <>Hosting room. You control playback and video switching. <Link href='/'>Browse videos</Link></>
-              : active && state.role === 'guest' && invite
+              : active && invite
                 ? 'Connected. Waiting for the host…'
-                : active && state.role === 'guest'
+                : active
                   ? <>Following host. Host controls playback and video switching. <Link href='/'>Go home</Link></>
                   : state.status === 'failed'
                     ? failMessage(state.code)
@@ -295,7 +282,7 @@ const PartyPage = () => {
               <form className='field' onSubmit={saveName}>
                 <input
                   value={name}
-                  maxLength={MAX_NAME_LENGTH}
+                  maxLength={NAME_MAX_CHARS}
                   placeholder='Name shown in party'
                   aria-label='Display name'
                   onInput={(event: TargetedEvent<HTMLInputElement>) => setName(event.currentTarget.value)}
@@ -323,19 +310,19 @@ const PartyPage = () => {
               </div>
             </div>
 
-            {state.role === 'guest'
+            {!leads
               ? (
                 <div className='section'>
                   <label className='follow'>
                     <span>Follow host</span>
                     <input
                       type='checkbox'
-                      checked={party.following()}
-                      onChange={(event: TargetedEvent<HTMLInputElement>) => party.setFollowing(event.currentTarget.checked)}
+                      checked={following}
+                      onChange={(event: TargetedEvent<HTMLInputElement>) => party.follow.set(event.currentTarget.checked)}
                     />
                   </label>
                   <div className='actions'>
-                    <button type='button' className='action' onClick={() => party.replay()}>
+                    <button type='button' className='action' onClick={() => party.follow.set(true)}>
                       <Play size={14} strokeWidth={1.75} />
                       Catch up
                     </button>
@@ -348,17 +335,16 @@ const PartyPage = () => {
               <div className='label'>In the party ({members.length})</div>
               <div className='roster'>
                 {members.map((member) => {
-                  const person = party.personOf(member.id)
-                  const name = party.nameOf(member.id) ?? defaultName(member.id)
+                  const { person, name = defaultName(member.id) } = member
                   return (
                     <div key={member.id} className='member' data-member={member.id}>
                       <PartyAvatar person={person} size={28} />
                       <span className='member-name'>{name}</span>
                       {person && person.name !== name ? <span className='member-handle'>@{person.name}</span> : undefined}
                       {person?.friend ? <span className='badge friend'>Friend</span> : undefined}
-                      {member.host ? <span className='badge'>Host</span> : undefined}
+                      {member.leader ? <span className='badge'>Host</span> : undefined}
                       {member.self ? <span className='badge you'>You</span> : undefined}
-                      {state.role === 'host' && !member.self
+                      {state.isOwner && !member.self
                         ? (
                           <div className='member-actions'>
                             <button type='button' className='action danger' onClick={() => void party.kick(member.id)}>
@@ -381,7 +367,7 @@ const PartyPage = () => {
             <div className='section'>
               <button type='button' className='action danger' onClick={() => void party.leave()}>
                 <LogOut size={16} strokeWidth={1.75} />
-                {state.role === 'host' ? 'End party' : 'Leave party'}
+                {state.isOwner ? 'End party' : 'Leave party'}
               </button>
             </div>
           </>

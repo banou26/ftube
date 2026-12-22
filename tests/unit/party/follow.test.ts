@@ -46,7 +46,6 @@ describe('following whoever leads', () => {
     await guest.party.join(room.invite)
     await pass()
     expect(guest.went).toEqual([WATCH])
-    expect(guest.follow.videoId()).toBe('abc')
     // it plays on while nobody says anything
     expect(guest.follow.player('abc')!.time).toBeCloseTo(16, 0)
     expect(guest.follow.player('other')).toBeUndefined()
@@ -80,6 +79,112 @@ describe('following whoever leads', () => {
     guest.follow.setPage('/settings')
     guest.follow.set(true)
     expect(guest.went).toEqual(['/', WATCH, WATCH])
+  })
+
+  it('lets a guest go once the host tells its player no more, as from /party', async () => {
+    const { room, host, guest } = await pair(WATCH)
+    host.follow.setPlayer({ paused: false, time: 10, rate: 1, at: Date.now() })
+    await pass()
+    expect(guest.follow.player('abc')).toBeDefined()
+    host.follow.setPlayer(undefined)
+    await pass()
+    expect(guest.follow.player('abc')).toBeUndefined()
+    // an old host says so with its next repeat
+    host.follow.setPlayer({ paused: false, time: 10, rate: 1, at: Date.now() })
+    await pass()
+    expect(guest.follow.player('abc')).toBeDefined()
+    room.say('host', JSON.stringify({ wt: 1, t: 'f', f: 'follow', d: { t: 'state', path: WATCH } }))
+    await pass()
+    expect(guest.follow.player('abc')).toBeUndefined()
+  })
+
+  it('keeps the place in the video when only its address changes', async () => {
+    const { room, host, guest } = await pair(`${WATCH}&list=mix`)
+    host.follow.setPlayer({ paused: true, time: 42, rate: 1, at: Date.now() })
+    await pass()
+    host.follow.setPage(WATCH)
+    await pass()
+    const late = tab(room, 'late')
+    await late.party.join(room.invite)
+    await pass()
+    expect([guest, late].map(({ follow }) => follow.player('abc'))).toMatchObject([{ paused: true, time: 42 }, { paused: true, time: 42 }])
+  })
+
+  it('goes to a page told before anything listened', async () => {
+    const room = fakeRoom()
+    const host = tab(room, 'host')
+    host.follow.setPage(WATCH)
+    await host.party.create()
+    const party = createParty({ rooms: room.rooms('guest'), storage: null, onOwnerLeave: 'end' })
+    const follow = party.use(followFeature).api
+    await party.join(room.invite)
+    await pass(2_000)
+    const went: string[] = []
+    follow.onPage(path => went.push(path))
+    expect(went).toEqual([WATCH])
+    follow.onPage(path => went.push(path))
+    expect(went).toEqual([WATCH])
+  })
+
+  it('stays where it is when a host with a second tab answers somebody else from there', async () => {
+    const { room, guest } = await pair(WATCH)
+    const elsewhere = JSON.stringify({ wt: 1, t: 'f', f: 'follow', d: { t: 'state', path: '/feed/history' } })
+    // the host's own repeat comes in between
+    for (let repeat = 0; repeat < 3; repeat++) {
+      room.say('host', elsewhere)
+      await pass(10_000)
+    }
+    expect(guest.went).toEqual([WATCH])
+  })
+
+  it('catches up with an old host that went on while its connection was down', async () => {
+    const room = fakeRoom()
+    const old = (d: object) => room.say('host', JSON.stringify({ wt: 1, t: 'f', f: 'follow', d }))
+    await room.rooms('host').create()
+    const guest = tab(room, 'guest')
+    await guest.party.join(room.invite)
+    old({ t: 'state', path: WATCH })
+    await pass()
+    guest.follow.setPage('/settings')
+    old({ t: 'state', path: WATCH })
+    await pass(10_000)
+    expect(guest.went).toEqual([WATCH])
+    old({ t: 'state', path: '/shorts' })
+    await pass(10_000)
+    old({ t: 'state', path: '/shorts' })
+    await pass(10_000)
+    old({ t: 'state', path: '/shorts' })
+    await pass()
+    expect(guest.went).toEqual([WATCH, '/shorts'])
+  })
+
+  it('repeats a paused host for tabs that do not ask', async () => {
+    const { room, host } = await pair(WATCH)
+    host.follow.setPlayer({ paused: true, time: 42, rate: 1, at: Date.now() })
+    await pass()
+    const before = room.sent.length
+    await pass(30_000)
+    const states = room.sent.slice(before).filter(({ from, text }) => from === 'host' && text.includes('"state"'))
+    expect(states).toHaveLength(3)
+    expect(JSON.parse(states[0]!.text)).toMatchObject({ d: { path: WATCH, s: { paused: true, time: 42 } } })
+  })
+
+  it('takes a place told before the clocks are compared as told just now', async () => {
+    const { room } = await pair(WATCH)
+    // this member cannot time the leader
+    const join = async (invite: string) => {
+      const seat = await room.rooms('late').join(invite)
+      return { ...seat, send: async (text: string) => { if (!text.includes('"ping"')) await seat.send(text) } }
+    }
+    const party = createParty({ rooms: { ...room.rooms('late'), join }, storage: null, onOwnerLeave: 'end' })
+    const follow = party.use(followFeature).api
+    await party.join(room.invite)
+    await pass()
+    expect(party.leaderClock()).toBeUndefined()
+    const s = { paused: false, time: 10, rate: 1, at: Date.now() - 3_000 }
+    room.say('host', JSON.stringify({ wt: 1, t: 'f', f: 'follow', d: { t: 'playback', s } }))
+    await pass(0)
+    expect(follow.player('abc')!.time).toBeCloseTo(10, 1)
   })
 
   it('hears the leader only, and no page that is none', async () => {
@@ -125,6 +230,6 @@ describe('following whoever leads', () => {
     await host.party.leave()
     await pass()
     expect(guest.party.getState()).toMatchObject({ status: 'ended', reason: 'owner-left' })
-    expect([guest.follow.following(), guest.follow.videoId()]).toEqual([true, undefined])
+    expect([guest.follow.following(), guest.follow.player('abc')]).toEqual([true, undefined])
   })
 })

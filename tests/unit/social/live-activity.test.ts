@@ -5,6 +5,8 @@ import type { LiveActivitySettings } from '../../../src/social/live-activity-set
 
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
+import { partyOf } from '../../party-state'
+
 import {
   buildWatchLiveActivity,
   createWatchLiveActivityController,
@@ -92,7 +94,6 @@ const fakeParty = (initial: PartyState = { status: 'idle' }) => {
   const listeners = new Set<(state: PartyState) => void>()
   const record = {
     creates: 0,
-    locations: [] as string[],
     leaves: 0,
     subscribers: () => listeners.size,
   }
@@ -114,9 +115,6 @@ const fakeParty = (initial: PartyState = { status: 'idle' }) => {
         record.creates++
         emit({ status: 'joining', invite: '' })
       },
-      setLocation: (path: string) => {
-        record.locations.push(path)
-      },
       leave: async () => {
         record.leaves++
         emit({ status: 'ended', reason: 'left' })
@@ -124,7 +122,6 @@ const fakeParty = (initial: PartyState = { status: 'idle' }) => {
     },
     emit,
     get creates() { return record.creates },
-    get locations() { return record.locations },
     get leaves() { return record.leaves },
   }
 }
@@ -607,20 +604,11 @@ describe('watch live activity controller', () => {
     await flushMicrotasks()
 
     // While joining, Rich Presence waits so Discord does not flash the media link first.
-    expect(party.locations).toEqual([`/watch?v=${META.videoId}`])
     expect(party.creates).toBe(1)
     expect(social.sets).toEqual([])
     expect(handle.getState()).toEqual(INACTIVE_LIVE_ACTIVITY_STATE)
 
-    party.emit({
-      status: 'active',
-      role: 'host',
-      invite: SAMPLE_INVITE,
-      roomId: 'room01',
-      self: 'host',
-      owner: 'host',
-      members: 1,
-    })
+    party.emit(partyOf('host', ['host'], SAMPLE_INVITE))
     expect(social.sets.at(-1)).toMatchObject({
       titleLink: SAMPLE_PARTY_URL,
       imageLink: SAMPLE_PARTY_URL,
@@ -642,7 +630,7 @@ describe('watch live activity controller', () => {
   it('does not auto-start Watch together when off or when Social has not allowed live activity, and starts once allowed', async () => {
     const off = setup(
       { shareLiveActivity: true, liveActivity: options({ autoWatchTogether: false }) },
-      { partyState: { status: 'active', role: 'host', invite: SAMPLE_INVITE, roomId: 'r1', self: 'h', owner: 'h', members: 1 } },
+      { partyState: partyOf('host', ['host'], SAMPLE_INVITE) },
     )
     const offHandle = off.controller.bind(playerOf(), META)
     await flushMicrotasks()
@@ -667,15 +655,7 @@ describe('watch live activity controller', () => {
       if (blocked === NOT_ALLOWED) {
         blockedSetup.social.tell(ALLOWED)
         expect(blockedSetup.party.creates).toBe(1)
-        blockedSetup.party.emit({
-          status: 'active',
-          role: 'host',
-          invite: SAMPLE_INVITE,
-          roomId: 'r2',
-          self: 'h',
-          owner: 'h',
-          members: 1,
-        })
+        blockedSetup.party.emit(partyOf('host', ['host'], SAMPLE_INVITE))
         expect(blockedSetup.social.sets.at(-1)?.link).toBe(SAMPLE_PARTY_URL)
       }
       handle.unbind()
@@ -702,15 +682,7 @@ describe('watch live activity controller', () => {
     settings.set({ shareLiveActivity: true, liveActivity: options({ autoWatchTogether: false, showWhilePaused: true }) })
     settings.set({ shareLiveActivity: true, liveActivity: options({ autoWatchTogether: true, showWhilePaused: true }) })
     expect(party.creates).toBe(2)
-    party.emit({
-      status: 'active',
-      role: 'host',
-      invite: SAMPLE_INVITE,
-      roomId: 'r3',
-      self: 'h',
-      owner: 'h',
-      members: 1,
-    })
+    party.emit(partyOf('host', ['host'], SAMPLE_INVITE))
     expect(social.sets.at(-1)?.link).toBe(SAMPLE_PARTY_URL)
 
     // Pausing never leaves the room; ending the room while paused reverts to media link without resetting pause deadline.
@@ -743,15 +715,7 @@ describe('watch live activity controller', () => {
     handle.sync()
     handle.update({ ...META, videoId: 'video000002', title: 'Second Video' })
     expect(party.creates).toBe(3)
-    party.emit({
-      status: 'active',
-      role: 'host',
-      invite: SAMPLE_INVITE,
-      roomId: 'r4',
-      self: 'h',
-      owner: 'h',
-      members: 1,
-    })
+    party.emit(partyOf('host', ['host'], SAMPLE_INVITE))
     settings.set({ shareLiveActivity: true, liveActivity: options({ autoWatchTogether: false, showWhilePaused: true }) })
     expect(party.leaves).toBe(0)
     expect(social.sets.at(-1)?.link).toBe('https://youtube.fkn.app/watch?v=video000002')

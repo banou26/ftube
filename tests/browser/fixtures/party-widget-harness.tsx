@@ -1,5 +1,4 @@
-import type { PartyRosterMember, PartyState, PartyStore } from '../../../src/party/store'
-import type { Person } from '../../../src/social'
+import type { PartyMember, PartyState, PartyStore } from '../../../src/party'
 
 import { css, Global } from '@emotion/react'
 import { render } from 'preact'
@@ -7,6 +6,8 @@ import { Router } from 'wouter'
 import { memoryLocation } from 'wouter/memory-location'
 
 import { PartyWidget } from '../../../src/components/party-widget'
+import { createPartyStore } from '../../../src/party/store'
+import { partyOf } from '../../party-state'
 
 const themeStyles = css`
   :root {
@@ -39,8 +40,10 @@ export type PartyWidgetHarnessApi = {
   createCalls: () => number
   leaveCalls: () => number
   setState: (next: PartyState) => void
-  /** Who is in the room, each with the name the party knows and who Social proves they are. */
-  setPeople: (next: (PartyRosterMember & { person?: Person })[]) => void
+  /** A room with these people in it, whose first one opened it. */
+  setParty: (self: string, people: readonly string[], invite: string) => void
+  /** Who the party says is in the room. */
+  setPeople: (next: PartyMember[]) => void
   copiedTexts: () => string[]
 }
 
@@ -59,8 +62,7 @@ export const mountPartyWidgetHarness = () => {
   document.body.append(host)
 
   let state: PartyState = { status: 'idle' }
-  let people: (PartyRosterMember & { person?: Person })[] = []
-  let following = true
+  let people: PartyMember[] = []
   let createCalls = 0
   let leaveCalls = 0
   const copiedTexts: string[] = []
@@ -83,13 +85,12 @@ export const mountPartyWidgetHarness = () => {
   }
 
   const store: PartyStore = {
+    ...createPartyStore(() => new Promise(() => {}), null),
     getState: () => state,
     subscribe: (listener) => {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    onMessage: () => () => {},
-    onPresence: () => () => {},
     create: async () => {
       createCalls += 1
       emit({ status: 'joining', invite: '' })
@@ -97,30 +98,12 @@ export const mountPartyWidgetHarness = () => {
     join: async (invite) => {
       emit({ status: 'joining', invite })
     },
-    resume: async () => {},
     leave: async () => {
       leaveCalls += 1
       emit({ status: 'idle' })
     },
     dismiss: () => emit({ status: 'idle' }),
-    send: () => {},
-    setLocation: () => {},
-    setPlayback: () => {},
-    hostPath: () => '/watch?v=demo',
-    sharedVideoId: () => 'demo',
-    hostPlayback: () => undefined,
-    hostClock: () => undefined,
-    following: () => following,
-    setFollowing: (next) => { following = next },
-    replay: () => {},
-    chat: () => [],
-    name: () => undefined,
-    setName: () => {},
-    nameOf: (id) => people.find(person => person.id === id)?.name,
-    personOf: (id) => people.find(person => person.id === id)?.person,
-    roster: async () => people,
-    kick: async () => {},
-    ban: async () => {},
+    roster: () => people,
   }
 
   const { hook, searchHook } = memoryLocation({ path: '/watch?v=demo', record: false })
@@ -138,6 +121,7 @@ export const mountPartyWidgetHarness = () => {
     createCalls: () => createCalls,
     leaveCalls: () => leaveCalls,
     setState: emit,
+    setParty: (self, people, invite) => emit(partyOf(self, people, invite)),
     setPeople: (next) => { people = next },
     copiedTexts: () => [...copiedTexts],
   } satisfies PartyWidgetHarnessApi

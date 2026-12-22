@@ -1,6 +1,6 @@
-import type { PartyMessage, PartyMessageMeta, PartyStore } from './index'
+import type { PartyStore } from './index'
 
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 
 import { party } from './index'
 
@@ -15,16 +15,23 @@ export const useParty = (store: PartyStore = party) => {
   return state
 }
 
-/** Increments whenever verified Social room presence changes (names, avatars, friend badges). */
-export const usePartyPresence = (store: PartyStore = party) => {
+const useTick = (subscribe: (listener: () => void) => () => void) => {
   const [tick, setTick] = useState(0)
-  useEffect(() => store.onPresence(() => setTick((value) => value + 1)), [store])
+  useEffect(() => subscribe(() => setTick(value => value + 1)), [subscribe])
   return tick
 }
 
-/** Subscribes to decoded party messages with a ref-backed listener that stays current across renders. */
-export const usePartyMessages = (listener: (message: PartyMessage, meta: PartyMessageMeta) => void, store: PartyStore = party) => {
-  const latest = useRef(listener)
-  latest.current = listener
-  useEffect(() => store.onMessage((message, meta) => latest.current(message, meta)), [store])
+/** Increments whenever a name, or who Social proves somebody to be, changes. */
+export const usePartyPresence = (store: PartyStore = party) => useTick(store.onPresence)
+
+/** The party's chat, newest last. */
+export const usePartyChat = (store: PartyStore = party) => {
+  useTick(store.chat.subscribe)
+  return store.chat.lines()
+}
+
+/** Whether this tab follows whoever leads. */
+export const useFollowing = (store: PartyStore = party) => {
+  useTick(store.follow.subscribe)
+  return store.follow.following()
 }

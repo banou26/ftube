@@ -258,7 +258,7 @@ const MainApp = () => {
       return false
     }
   })
-  const mountPartySync = hasStoredParty || partyState.status !== 'idle' || location === '/party' || search.includes('party=')
+  const mountPartySync = hasStoredParty || partyState.status !== 'idle' || location === '/party'
   const mountPartyChat = partyState.status === 'active' || partyState.status === 'joining'
   const route = routeKeyOf(location, search)
   // Keep the search controls mounted across filter changes. History still saves the scroll offset for each URL.

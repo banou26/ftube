@@ -1,5 +1,5 @@
 import type { TargetedEvent } from 'preact'
-import type { PartyEndReason, PartyRosterMember, PartyStore } from '../party'
+import type { PartyEndReason, PartyMember, PartyStore } from '../party'
 
 import { css } from '@emotion/react'
 import { Check, Copy, LogOut, Play, Radio, UserRound, Users } from 'lucide-react'
@@ -8,7 +8,7 @@ import { Link } from 'wouter'
 import { defaultName } from '@banou/social/names'
 
 import { party, PARTY_PATH, partyLink } from '../party'
-import { useParty, usePartyPresence } from '../party/use-party'
+import { useFollowing, useParty, usePartyPresence } from '../party/use-party'
 import { PartyAvatar } from './party-avatar'
 import { Popup, useDismiss } from './ui/popup'
 import { partyOrigin } from '../origins'
@@ -225,7 +225,7 @@ const panelStyle = css`
 
 export const endMessage = (reason: PartyEndReason): string => {
   switch (reason) {
-    case 'host-left': return 'Host ended the party.'
+    case 'owner-left': return 'Host ended the party.'
     case 'removed': return 'You were removed from the party.'
     case 'blocked': return 'You were blocked from this party.'
     case 'left': return 'You left the party.'
@@ -244,12 +244,15 @@ export const failMessage = (code: string): string => {
   }
 }
 
+/** The people in the room, whoever leads first. */
+export const hostFirst = (roster: readonly PartyMember[]) => [...roster].sort((a, b) => Number(b.leader) - Number(a.leader))
+
 /** Header control for starting, sharing, following, and leaving a Watch Together session. */
 export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
   const state = useParty(store)
-  const presence = usePartyPresence(store)
+  usePartyPresence(store)
+  const following = useFollowing(store)
   const [open, setOpen] = useState(false)
-  const [roster, setRoster] = useState<PartyRosterMember[]>([])
   const [copied, setCopied] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
@@ -287,24 +290,11 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
   }
 
   const active = state.status === 'active'
-  const memberCount = active ? state.members : 0
-  useEffect(() => {
-    if (!open || !active) {
-      setRoster([])
-      return
-    }
-    let cancelled = false
-    void store.roster().then((list) => {
-      if (!cancelled) setRoster(list)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [open, active, memberCount, presence, store])
-
+  const leads = active && state.isLeader
+  const viewers = active ? state.members.length : 0
   const ended = state.status === 'ended' || state.status === 'failed'
   const label = active
-    ? (state.role === 'host' ? 'Hosting' : 'Following')
+    ? (leads ? 'Hosting' : 'Following')
     : state.status === 'joining'
       ? 'Joining…'
       : ended
@@ -324,7 +314,7 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
       >
         {active ? <Radio size={18} strokeWidth={1.75} /> : <Users size={18} strokeWidth={1.75} />}
         <span className='label'>{label}</span>
-        {active ? <span className='count'>{state.members}</span> : undefined}
+        {active ? <span className='count'>{viewers}</span> : undefined}
       </button>
       {open
         ? (
@@ -359,30 +349,23 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
                     ? (
                       <>
                         <div className='head'>
-                          <span className='title'>{state.role === 'host' ? 'Hosting room' : 'Following host'}</span>
-                          <span className='meta'>{state.members === 1 ? '1 viewer' : `${state.members} viewers`}</span>
+                          <span className='title'>{leads ? 'Hosting room' : 'Following host'}</span>
+                          <span className='meta'>{viewers === 1 ? '1 viewer' : `${viewers} viewers`}</span>
                         </div>
                         <div className='message'>
-                          {state.role === 'host'
+                          {leads
                             ? 'You control playback and video switching for the room.'
                             : 'Host controls playback and video switching. Your player stays in sync.'}
                         </div>
-                        {roster.length > 0
-                          ? (
-                            <ul className='people' aria-label='In the room'>
-                              {roster.map(({ id, host, self }) => {
-                                const person = store.personOf(id)
-                                return (
-                                  <li key={id}>
-                                    <span className='face'>{person ? <PartyAvatar person={person} size={24} /> : <UserRound size={14} strokeWidth={1.75} />}</span>
-                                    <span className='name'>{store.nameOf(id) ?? defaultName(id)}</span>
-                                    {host || self ? <span className='meta'>{[host && 'Host', self && 'You'].filter(Boolean).join(', ')}</span> : undefined}
-                                  </li>
-                                )
-                              })}
-                            </ul>
-                          )
-                          : undefined}
+                        <ul className='people' aria-label='In the room'>
+                          {hostFirst(store.roster()).map(({ id, name, person, leader, self }) => (
+                            <li key={id}>
+                              <span className='face'>{person ? <PartyAvatar person={person} size={24} /> : <UserRound size={14} strokeWidth={1.75} />}</span>
+                              <span className='name'>{name ?? defaultName(id)}</span>
+                              {leader || self ? <span className='meta'>{[leader && 'Host', self && 'You'].filter(Boolean).join(', ')}</span> : undefined}
+                            </li>
+                          ))}
+                        </ul>
                         <div className='link-row'>
                           <input
                             readOnly
@@ -395,22 +378,22 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
                             {copied ? 'Copied invite' : 'Copy invite'}
                           </button>
                         </div>
-                        {state.role === 'guest'
+                        {!leads
                           ? (
                             <label className='follow'>
                               <span>Follow host</span>
                               <input
                                 type='checkbox'
-                                checked={store.following()}
-                                onChange={(event: TargetedEvent<HTMLInputElement>) => store.setFollowing(event.currentTarget.checked)}
+                                checked={following}
+                                onChange={(event: TargetedEvent<HTMLInputElement>) => store.follow.set(event.currentTarget.checked)}
                               />
                             </label>
                           )
                           : undefined}
                         <div className='actions'>
-                          {state.role === 'guest'
+                          {!leads
                             ? (
-                              <button type='button' onClick={() => { store.replay(); close() }}>
+                              <button type='button' onClick={() => { store.follow.set(true); close() }}>
                                 <Play size={14} strokeWidth={1.75} />
                                 Catch up
                               </button>
@@ -421,7 +404,7 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
                           </Link>
                           <button type='button' className='danger' onClick={() => { void store.leave(); close() }}>
                             <LogOut size={14} strokeWidth={1.75} />
-                            {state.role === 'host' ? 'End room' : 'Leave room'}
+                            {state.isOwner ? 'End room' : 'Leave room'}
                           </button>
                         </div>
                       </>

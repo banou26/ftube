@@ -9,10 +9,9 @@ import {
   partyChatMessageToRow,
   partyChatSettings,
   partySenderLabel,
-  shouldProjectPartyMessage,
   usePartyChatSettings,
 } from '../party/over-screen'
-import { useParty, usePartyMessages, usePartyPresence } from '../party/use-party'
+import { useParty, usePartyPresence } from '../party/use-party'
 import { safeAvatarSrc } from '../social/avatar'
 import { OverScreenOverlay } from './over-screen-overlay'
 
@@ -36,7 +35,6 @@ export const PartyChatOverlay = ({
   const activeParty = state.status === 'active'
   const [previewActive, setPreviewActive] = useState(() => activeParty && settingsStore.getPreviewActive())
 
-  const msgSeqRef = useRef(0)
   const eventSeqRef = useRef(0)
   const pendingRowsRef = useRef<ChatRow[]>([])
   const flushScheduledRef = useRef(false)
@@ -59,26 +57,22 @@ export const PartyChatOverlay = ({
     })
   }, [settingsStore, activeParty])
 
-  usePartyMessages((message, meta) => {
-    const liveState = store.getState()
-    const liveSettings = settingsStore.get()
-    if (liveState.status !== 'active' || !liveSettings.overScreen.enabled) return
-    if (!shouldProjectPartyMessage(message, meta)) return
-
-    const authorName = partySenderLabel({
-      from: meta.from,
-      self: meta.self,
-      resolvedName: store.nameOf(meta.from),
-    })
-
-    // the row keeps who sent it, and its picture is read from Social at each draw (`avatarOf`)
-    pendingRowsRef.current.push(partyChatMessageToRow({
-      id: `party:${meta.from}:${++msgSeqRef.current}`,
-      from: meta.from,
-      authorName,
-      text: message.text,
-    }))
-
+  // only what is said while this is on screen, so nothing from before is shown again
+  const shownRef = useRef(0)
+  const project = useRef(() => {})
+  project.current = () => {
+    const lines = store.chat.lines()
+    const said = lines.filter(line => line.seq > shownRef.current)
+    // none are left when a party ends, and the next room counts from the start
+    shownRef.current = lines.at(-1)?.seq ?? 0
+    if (store.getState().status !== 'active' || !settingsStore.get().overScreen.enabled) return
+    // a row keeps who sent it, and its picture is read from Social at each draw (`avatarOf`)
+    pendingRowsRef.current.push(...said.map(({ seq, from, self, text }) => partyChatMessageToRow({
+      id: `party:${from}:${seq}`,
+      from,
+      authorName: partySenderLabel({ from, self, resolvedName: store.nameOf(from) }),
+      text,
+    })))
     if (flushScheduledRef.current) return
     flushScheduledRef.current = true
     queueMicrotask(() => {
@@ -93,7 +87,11 @@ export const PartyChatOverlay = ({
         removedAuthorIds: [],
       })
     })
-  }, store)
+  }
+  useEffect(() => {
+    shownRef.current = store.chat.lines().at(-1)?.seq ?? 0
+    return store.chat.subscribe(() => project.current())
+  }, [store])
 
   if (!activeParty) return null
 

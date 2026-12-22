@@ -1,4 +1,4 @@
-import type { PartyState, PartyStore } from '../../../src/party'
+import type { PartyStore } from '../../../src/party'
 
 import { createRef, render } from 'preact'
 import { Client, fetchExchange, Provider } from 'urql'
@@ -10,47 +10,14 @@ import { Header } from '../../../src/components/header'
 import { Dialog } from '../../../src/components/ui/dialog'
 import { MenuItem, Popup } from '../../../src/components/ui/popup'
 import { getDownloadTray, removeDownload, startVideoDownload } from '../../../src/downloads/store'
+import { createPartyStore } from '../../../src/party/store'
+import { partyOf } from '../../party-state'
 
 type HarnessSession = 'signed-in' | 'signed-out' | 'pending'
 
-const activePartyState: PartyState = {
-  status: 'active',
-  role: 'host',
-  invite: 'harness-invite',
-  roomId: 'room-1',
-  self: 'host-1',
-  owner: 'host-1',
-  members: 2,
-}
-
 const createActivePartyStore = (): PartyStore => ({
-  getState: () => activePartyState,
-  subscribe: () => () => {},
-  onMessage: () => () => {},
-  onPresence: () => () => {},
-  create: async () => {},
-  join: async () => {},
-  resume: async () => {},
-  leave: async () => {},
-  dismiss: () => {},
-  send: () => {},
-  setLocation: () => {},
-  setPlayback: () => {},
-  hostPath: () => undefined,
-  sharedVideoId: () => undefined,
-  hostPlayback: () => undefined,
-  hostClock: () => undefined,
-  following: () => false,
-  setFollowing: () => {},
-  replay: () => {},
-  chat: () => [],
-  name: () => undefined,
-  setName: () => {},
-  nameOf: () => undefined,
-  personOf: () => undefined,
-  roster: async () => [],
-  kick: async () => {},
-  ban: async () => {},
+  ...createPartyStore(() => new Promise(() => {}), null),
+  getState: () => partyOf('host-1', ['host-1', 'guest-1'], 'harness-invite'),
 })
 
 const answer = (operationName: string, session: HarnessSession) => {

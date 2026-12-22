@@ -210,7 +210,7 @@ export type WatchLiveActivityDeps = {
   loadSocial?: () => Promise<Pick<LiveActivitySocial, 'activity'> & Partial<Pick<LiveActivitySocial, 'onAccess'>>>
   getSettings?: () => WatchLiveActivitySettings
   subscribeSettings?: (listener: (settings: WatchLiveActivitySettings) => void) => () => void
-  party?: Pick<PartyStore, 'getState' | 'subscribe' | 'create' | 'setLocation'>
+  party?: Pick<PartyStore, 'getState' | 'subscribe' | 'create'>
   partyBaseUrl?: () => string
   now?: () => number
 }
@@ -363,7 +363,6 @@ export const createWatchLiveActivityController = (deps: WatchLiveActivityDeps = 
           } else if (partyOptedOutForVideo !== meta.videoId) {
             const videoId = meta.videoId.trim()
             if (videoId && meta.title?.trim()) {
-              partyStore.setLocation(mediaPathOf(meta))
               prevPartyStatus = 'joining'
               void partyStore.create()
               return

@@ -45,15 +45,7 @@ test('makes Watch Together room creation, connecting state, playback control cop
 
   // 3. Active host room elevates Copy invite as primary action, clarifies host control, and offers End room.
   await page.evaluate((invite) => {
-    window.__partyWidgetHarness?.setState({
-      status: 'active',
-      role: 'host',
-      invite,
-      roomId: 'room-1',
-      self: 'peer-host',
-      owner: 'peer-host',
-      members: 2,
-    })
+    window.__partyWidgetHarness?.setParty('peer-host', ['peer-host', 'peer-guest'], invite)
   }, VALID_INVITE)
 
   await expect(dialog).toContainText('Hosting room')
@@ -72,15 +64,7 @@ test('makes Watch Together room creation, connecting state, playback control cop
   await expect(dialog).toHaveCount(0)
 
   await page.evaluate((invite) => {
-    window.__partyWidgetHarness?.setState({
-      status: 'active',
-      role: 'guest',
-      invite,
-      roomId: 'room-1',
-      self: 'peer-guest',
-      owner: 'peer-host',
-      members: 2,
-    })
+    window.__partyWidgetHarness?.setParty('peer-guest', ['peer-host', 'peer-guest'], invite)
   }, VALID_INVITE)
 
   await host.getByRole('button', { name: /Following/ }).click()
@@ -98,12 +82,12 @@ test('lists everyone in the room by name, with who hosts and who you are', async
     const { mountPartyWidgetHarness } = await import(path!) as typeof import('./fixtures/party-widget-harness')
     const harness = window.__partyWidgetHarness = mountPartyWidgetHarness()
     harness.setPeople([
-      { id: 'peer-host', name: 'Akari', host: true, self: false, person: { name: 'akari', displayName: 'Akari', friend: true, picture: '' } },
-      { id: 'peer-guest', name: 'Bob, whose name is far too long to fit in the card at any size', host: false, self: true },
+      { id: 'peer-host', name: 'Akari', owner: true, leader: true, self: false, person: { name: 'akari', displayName: 'Akari', friend: true, picture: '' } },
+      { id: 'peer-guest', name: 'Bob, whose name is far too long to fit in the card at any size', owner: false, leader: false, self: true },
       // nobody Social proves, who gave no name either
-      { id: 'peer-third', host: false, self: false },
+      { id: 'peer-third', owner: false, leader: false, self: false },
     ])
-    harness.setState({ status: 'active', role: 'guest', invite: invite!, roomId: 'room-1', self: 'peer-guest', owner: 'peer-host', members: 3 })
+    harness.setParty('peer-guest', ['peer-host', 'peer-guest', 'peer-third'], invite!)
   }, [HARNESS, VALID_INVITE])
   await page.getByRole('button', { name: /Following/ }).click()
   const card = page.getByRole('dialog', { name: 'Watch together', exact: true })
@@ -144,15 +128,7 @@ test('builds the invite link on the origin that opened the room, its scope then 
 
   const key = 'A'.repeat(43)
   await page.evaluate((invite) => {
-    window.__partyWidgetHarness?.setState({
-      status: 'active',
-      role: 'host',
-      invite,
-      roomId: 'room-1',
-      self: 'peer-host',
-      owner: 'peer-host',
-      members: 1,
-    })
+    window.__partyWidgetHarness?.setParty('peer-host', ['peer-host'], invite)
   }, `${key}.${origin}/room-1`)
   await host.getByRole('button', { name: /Hosting/ }).click()
   await expect(page.getByRole('dialog', { name: 'Watch together', exact: true }).getByRole('textbox', { name: 'Invite link', exact: true }))

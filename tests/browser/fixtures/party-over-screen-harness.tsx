@@ -1,8 +1,7 @@
-import type * as rooms from '@fkn/lib/rooms'
+import type { RoomEndLike, RoomEventLike, RoomLike, RoomMemberLike, RoomsApi, StorageLike } from '@banou/watch-together'
 import type { OverScreenSettings } from '../../../src/components/over-screen-messages'
 import type { PartyChatSettingsStore } from '../../../src/party/over-screen'
-import type { PartyMessage } from '../../../src/party/protocol'
-import type { PartyStore, RoomsApi, StorageLike } from '../../../src/party/store'
+import type { PartyStore } from '../../../src/party/store'
 import type { PlayerState } from '../../../src/player/use-player-state'
 
 import { render } from 'preact'
@@ -15,7 +14,6 @@ import {
 import { PartyChat } from '../../../src/components/party-chat'
 import { PartyChatOverlay } from '../../../src/components/party-chat-overlay'
 import { createPartyChatSettingsStore, partyChatSettings } from '../../../src/party/over-screen'
-import { decodePartyMessage, encodePartyMessage } from '../../../src/party/protocol'
 import { createPartyStore } from '../../../src/party/store'
 import { CaptionOverlay } from '../../../src/player/caption-overlay'
 import { PlayerControls } from '../../../src/player/controls'
@@ -27,7 +25,7 @@ type PlayerMode = 'watch' | 'miniplayer' | 'unrelated' | 'hidden'
 declare global {
   interface Window {
     __partyOverScreenHarness?: {
-      emitPeerChat: (from: string, text: string, options?: { name?: string, replayed?: boolean }) => void
+      emitPeerChat: (from: string, text: string, options?: { name?: string }) => void
       emitSelfChat: (text: string) => void
       emitPeerBurst: (from: string, texts: string[], options?: { name?: string }) => void
       setPlayerMode: (mode: PlayerMode) => void
@@ -37,7 +35,6 @@ declare global {
       setClickTargetRect: (rect: { left: number, top: number, width: number, height: number }) => void
       clickTargetCount: () => number
       leaveParty: () => Promise<void>
-      rejoinWithHistory: (history: { from: string, name?: string, text: string }[]) => Promise<void>
       sentFrames: () => string[]
       clearSentFrames: () => void
       setLiveChatOverScreenEnabled: (enabled: boolean) => void
@@ -47,7 +44,11 @@ declare global {
   }
 }
 
-type Listener = (event: rooms.RoomEvent) => void
+type Listener = (event: RoomEventLike) => void
+
+const nameFrame = (name: string) => JSON.stringify({ wt: 1, t: 'name', name })
+const chatFrame = (text: string) => JSON.stringify({ wt: 1, t: 'f', f: 'chat', d: text })
+const member = (id: string): RoomMemberLike => ({ id, maxMessageBytes: 262_144, permissions: { remove: id === 'host-1', block: id === 'host-1' } })
 
 type WireEnvelope = {
   type: 'chat'
@@ -57,13 +58,11 @@ type WireEnvelope = {
 }
 
 const createControlledParty = ({
-  sharedId,
   selfId,
   role,
   selfName,
   channelName,
 }: {
-  sharedId: string
   selfId: string
   role: 'host' | 'guest'
   selfName: string
@@ -71,13 +70,9 @@ const createControlledParty = ({
 }) => {
   let listener: Listener | undefined
   let seq = 0
-  let closed = Promise.withResolvers<rooms.RoomEnd>()
+  let closed = Promise.withResolvers<RoomEndLike>()
   const sent: string[] = []
-  const members: rooms.RoomMember[] = [
-    { id: 'host-1' } as rooms.RoomMember,
-    { id: 'guest-a' } as rooms.RoomMember,
-    { id: 'guest-b' } as rooms.RoomMember,
-  ]
+  const members = ['host-1', 'guest-a', 'guest-b'].map(member)
   const bc = channelName && typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(channelName) : undefined
 
   const deliverEnvelope = (from: string, raw: string, replayed = false) => {
@@ -88,7 +83,6 @@ const createControlledParty = ({
         from,
         at: Date.now(),
         text: raw,
-        envelope: null,
       },
       replayed,
     })
@@ -98,27 +92,23 @@ const createControlledParty = ({
     bc.addEventListener('message', (event: MessageEvent<WireEnvelope>) => {
       const payload = event.data
       if (!payload || payload.type !== 'chat' || payload.from === selfId) return
-      if (payload.name) deliverEnvelope(payload.from, encodePartyMessage({ t: 'name', name: payload.name }), false)
+      if (payload.name) deliverEnvelope(payload.from, nameFrame(payload.name), false)
       deliverEnvelope(payload.from, payload.raw, false)
     })
   }
 
-  const buildRoom = (): rooms.Room => {
-    closed = Promise.withResolvers<rooms.RoomEnd>()
+  const buildRoom = (): RoomLike => {
+    closed = Promise.withResolvers<RoomEndLike>()
     return {
       id: 'https://youtube.fkn.app/party-overlay-test',
-      name: 'party-overlay-test',
-      key: 'A'.repeat(43),
       invite: `${'A'.repeat(43)}.party-overlay-test`,
-      self: { id: selfId } as rooms.RoomMember,
+      self: member(selfId),
       owner: 'host-1',
-      claimed: false,
-      mailbox: null,
       members: async () => members,
       send: async (raw: string) => {
-        const msg = JSON.parse(raw) as PartyMessage
-        if (msg.t !== 'ping' && msg.t !== 'name') sent.push(raw)
-        if (msg.t === 'chat') {
+        const frame = JSON.parse(raw) as { t: string, f?: string }
+        if (frame.t === 'f' && frame.f === 'chat') {
+          sent.push(raw)
           deliverEnvelope(selfId, raw, false)
           bc?.postMessage({ type: 'chat', from: selfId, name: selfName, raw } satisfies WireEnvelope)
         }
@@ -135,7 +125,7 @@ const createControlledParty = ({
         closed.resolve({ reason: 'left' })
       },
       closed: closed.promise,
-    } as unknown as rooms.Room
+    }
   }
 
   const roomsApi: RoomsApi = {
@@ -150,18 +140,13 @@ const createControlledParty = ({
     removeItem: (k) => { memory.delete(k) },
   })
 
-  const deliver = (from: string, message: PartyMessage, replayed = false) => {
-    const encoded = encodePartyMessage(message)
-    // Round-trip sanity ensures only valid wire messages are emitted.
-    if (!decodePartyMessage(encoded)) return
-    deliverEnvelope(from, encoded, replayed)
+  const introduce = (from: string, name: string) => deliverEnvelope(from, nameFrame(name))
+  const say = (from: string, text: string, name?: string) => {
+    if (name) introduce(from, name)
+    deliverEnvelope(from, chatFrame(text))
   }
 
-  const seedSharedRoute = () => {
-    deliver('host-1', { t: 'state', path: `/watch?v=${sharedId}` }, false)
-  }
-
-  return { store, deliver, seedSharedRoute, sent, role, closeChannel: () => bc?.close() }
+  return { store, introduce, say, sent, role, closeChannel: () => bc?.close() }
 }
 
 const namespacedStorage = (prefix: string): StorageLike => ({
@@ -369,15 +354,12 @@ export const mountPartyOverScreenHarness = async ({
     ? createPartyChatSettingsStore(namespacedStorage(`party-harness:${viewerId}`))
     : partyChatSettings
 
-  const controller = createControlledParty({ sharedId: sharedVideoId, selfId, role, selfName, channelName })
+  const controller = createControlledParty({ selfId, role, selfName, channelName })
   if (role === 'host') await controller.store.create()
   else await controller.store.join(`${'A'.repeat(43)}.party-overlay-test`)
 
-  controller.deliver('host-1', { t: 'name', name: 'Alice' }, true)
-  controller.deliver('guest-a', { t: 'name', name: 'Bob' }, true)
-  controller.deliver('guest-b', { t: 'name', name: 'Carol' }, true)
-  controller.seedSharedRoute()
-  controller.deliver('host-1', { t: 'chat', text: 'History before join' }, true)
+  for (const [id, name] of [['host-1', 'Alice'], ['guest-a', 'Bob'], ['guest-b', 'Carol']] as const) controller.introduce(id, name)
+  controller.say('host-1', 'Said before the page showed it')
 
   let currentMode: PlayerMode = 'watch'
   let fullscreen = false
@@ -413,17 +395,13 @@ export const mountPartyOverScreenHarness = async ({
 
   window.__partyOverScreenHarness = {
     emitPeerChat: (from, text, options = {}) => {
-      if (options.name) controller.deliver(from, { t: 'name', name: options.name }, Boolean(options.replayed))
-      controller.deliver(from, { t: 'chat', text }, Boolean(options.replayed))
+      controller.say(from, text, options.name)
     },
     emitSelfChat: (text) => {
-      controller.deliver(selfId, { t: 'chat', text }, false)
+      controller.say(selfId, text)
     },
     emitPeerBurst: (from, texts, options = {}) => {
-      if (options.name) controller.deliver(from, { t: 'name', name: options.name }, false)
-      for (const text of texts) {
-        controller.deliver(from, { t: 'chat', text }, false)
-      }
+      for (const text of texts) controller.say(from, text, options.name)
     },
     setPlayerMode: (nextMode) => {
       currentMode = nextMode
@@ -452,14 +430,6 @@ export const mountPartyOverScreenHarness = async ({
     clickTargetCount: () => clickCount,
     leaveParty: async () => {
       await controller.store.leave()
-    },
-    rejoinWithHistory: async (history) => {
-      await controller.store.join(`${'A'.repeat(43)}.party-overlay-test`)
-      controller.seedSharedRoute()
-      for (const item of history) {
-        if (item.name) controller.deliver(item.from, { t: 'name', name: item.name }, true)
-        controller.deliver(item.from, { t: 'chat', text: item.text }, true)
-      }
     },
     sentFrames: () => [...controller.sent],
     clearSentFrames: () => { controller.sent.length = 0 },

@@ -7,6 +7,8 @@ import { css } from '@emotion/react'
 import { MessageCircle, Send, SlidersHorizontal, Sparkles, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
+import { CHAT_MAX_CHARS } from '@banou/watch-together/chat'
+
 import { party } from '../party'
 import {
   PARTY_PANEL_DENSITIES,
@@ -14,8 +16,7 @@ import {
   partySenderLabel,
   usePartyChatSettings,
 } from '../party/over-screen'
-import { chatText, MAX_CHAT_LENGTH } from '../party/protocol'
-import { useParty, usePartyMessages, usePartyPresence } from '../party/use-party'
+import { useParty, usePartyChat, usePartyPresence } from '../party/use-party'
 import { EmojiButton, insertAtCursor } from './emoji-picker'
 import { overScreenFormStyles, OverScreenSettingsForm } from './over-screen-settings-form'
 import { PartyAvatar } from './party-avatar'
@@ -448,18 +449,20 @@ export const PartyChat = ({
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [previewActive, setPreviewActive] = useState(() => settingsStore.getPreviewActive())
   const [statusAnnouncement, setStatusAnnouncement] = useState('')
-  const [unread, setUnread] = useState(0)
   const [draft, setDraft] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const settingsBtnRef = useRef<HTMLButtonElement>(null)
   const settingsPanelRef = useRef<HTMLDivElement>(null)
-  const openRef = useRef(open)
-  openRef.current = open
 
   const active = state.status === 'active'
   const invite = active ? state.invite : undefined
-  const lines = active ? store.chat() : []
+  const lines = usePartyChat(store)
+  // the last line seen, in the room's own order
+  const [seen, setSeen] = useState(0)
+  const unread = open ? 0 : lines.filter(line => line.seq > seen && !line.self).length
+  // the number of lines stops growing once the oldest ones go
+  const last = lines.at(-1)?.seq ?? 0
 
   useEffect(() => settingsStore.subscribePreviewActive(setPreviewActive), [settingsStore])
 
@@ -467,7 +470,7 @@ export const PartyChat = ({
     setOpen(false)
     setSettingsOpen(false)
     settingsStore.setPreviewActive(false)
-    setUnread(0)
+    setSeen(0)
     setDraft('')
   }, [invite, settingsStore])
 
@@ -498,18 +501,12 @@ export const PartyChat = ({
     return () => document.removeEventListener('keydown', onEscape)
   }, [open, settingsOpen])
 
-  usePartyMessages((message, { self }) => {
-    if (message.t === 'chat' && !self && !openRef.current) {
-      setUnread((count) => count + 1)
-    }
-  }, store)
-
   useEffect(() => {
     if (!open) return
-    setUnread(0)
+    setSeen(last)
     const list = listRef.current
     if (list) list.scrollTop = list.scrollHeight
-  }, [open, lines.length])
+  }, [open, last])
 
   if (!active) return null
 
@@ -518,7 +515,7 @@ export const PartyChat = ({
     const start = input?.selectionStart ?? draft.length
     const end = input?.selectionEnd ?? draft.length
     const next = insertAtCursor(draft, start, end, emoji)
-    const value = next.value.slice(0, MAX_CHAT_LENGTH)
+    const value = next.value.slice(0, CHAT_MAX_CHARS)
     const cursor = Math.min(next.cursor, value.length)
     setDraft(value)
     requestAnimationFrame(() => {
@@ -531,10 +528,8 @@ export const PartyChat = ({
 
   const submit = (event: TargetedSubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const text = chatText(draft)
-    if (!text) return
-    store.send({ t: 'chat', text })
-    setDraft('')
+    // kept when the room did not take it
+    if (store.chat.send(draft)) setDraft('')
   }
 
   const avatarSize = settings.panelDensity === 'compact' ? 14 : 18
@@ -594,7 +589,7 @@ export const PartyChat = ({
               {lines.length === 0
                 ? <span className='empty'>No messages yet.</span>
                 : lines.map((line) => (
-                  <div key={line.id} className={line.self ? 'line self' : 'line'}>
+                  <div key={line.seq} className={line.self ? 'line self' : 'line'}>
                     <span className='who'>
                       <PartyAvatar person={store.personOf(line.from)} size={avatarSize} />
                       <span>{senderLabel(line, store)}</span>
@@ -622,7 +617,7 @@ export const PartyChat = ({
               <input
                 ref={inputRef}
                 value={draft}
-                maxLength={MAX_CHAT_LENGTH}
+                maxLength={CHAT_MAX_CHARS}
                 placeholder='Message'
                 aria-label='Party message'
                 onInput={(event: TargetedEvent<HTMLInputElement>) => setDraft(event.currentTarget.value)}

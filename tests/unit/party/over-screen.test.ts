@@ -18,7 +18,6 @@ import {
   PARTY_OVERLAY_MAX_EMOJIS,
   partyChatMessageToRow,
   partySenderLabel,
-  shouldProjectPartyMessage,
 } from '../../../src/party/over-screen'
 
 const memoryStorage = () => {
@@ -143,13 +142,6 @@ describe('party over-screen messages & chat settings helpers', () => {
       panelDensity: 'ultra' as never,
       panelFontSizePx: Number.NaN,
     })).toEqual(DEFAULT_PARTY_CHAT_SETTINGS)
-  })
-
-  it("accepts only live chat messages, the viewer's own included", () => {
-    expect(shouldProjectPartyMessage({ t: 'chat', text: 'hey' }, { self: false, replayed: false })).toBe(true)
-    expect(shouldProjectPartyMessage({ t: 'chat', text: 'own' }, { self: true, replayed: false })).toBe(true)
-    expect(shouldProjectPartyMessage({ t: 'chat', text: 'history' }, { self: false, replayed: true })).toBe(false)
-    expect(shouldProjectPartyMessage({ t: 'nav', path: '/watch?v=1' }, { self: false, replayed: false })).toBe(false)
   })
 
   it('truncates long messages cleanly inside the overlay while keeping emoji-only messages bounded', () => {

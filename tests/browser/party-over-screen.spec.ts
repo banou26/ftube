@@ -61,7 +61,7 @@ test('delivers viewport overlays per viewer in a 3-participant party without aff
   for (const p of [hostPage, guestAPage]) {
     await p.getByRole('button', { name: 'Party chat', exact: true }).click()
     const panel = p.getByRole('region', { name: 'Party chat' })
-    await expect(panel.getByText('History before join')).toBeVisible()
+    await expect(panel.getByText('Said before the page showed it')).toBeVisible()
     await panel.getByRole('button', { name: 'Over-screen messages', exact: true }).click()
     await expect(panel.getByRole('button', { name: 'Over-screen messages', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await panel.getByRole('button', { name: 'Close chat', exact: true }).click()
@@ -381,20 +381,11 @@ test('supports all Live Chat over-screen options, preview-when-off, slow mode, a
   expect(storedRaw.settings.overScreen?.enabled).toBe(true)
   expect(storedRaw.live.enabled).toBe(false)
 
-  // Leaving clears visible preview & live overlays; joining/reconnecting loads history into panel without replaying overlays.
+  // Leaving clears visible preview & live overlays.
   await reloadedDialog.getByRole('button', { name: 'Preview messages', exact: true }).click()
   await expect(partyOverlay(page).locator('[data-overlay-item]')).toHaveCount(5)
   await page.evaluate(() => window.__partyOverScreenHarness?.leaveParty())
   await expect(partyOverlay(page)).toHaveCount(0)
-
-  await page.evaluate(async () => {
-    await window.__partyOverScreenHarness?.rejoinWithHistory([
-      { from: 'host-1', name: 'Alice', text: 'Replayed after reconnect' },
-    ])
-  })
-  await expect(partyOverlay(page).locator('[data-overlay-item]')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Party chat', exact: true }).click()
-  await expect(page.getByRole('region', { name: 'Party chat' }).getByText('Replayed after reconnect')).toBeVisible()
 })
 
 test('respects prefers-reduced-motion across Watch Together previews and keeps 390px and 320px layouts overflow-free', async ({ page }) => {
