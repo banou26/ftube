@@ -8,7 +8,8 @@ import type { PartyMessage, PlaybackState } from './protocol'
 
 import { bestSample, clockSample, MAX_USABLE_RTT_MS } from '@banou/watch-together/clock'
 import { advance } from '@banou/watch-together/playback'
-import { decodePartyMessage, displayName, encodePartyMessage, isHostOnly, videoIdOfPath } from './protocol'
+import { videoIdOfPath } from './path'
+import { decodePartyMessage, displayName, encodePartyMessage, isHostOnly } from './protocol'
 
 export type RoomsApi = Pick<typeof rooms, 'create' | 'join'>
 /**

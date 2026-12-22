@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'preact/hooks'
 import { useLocation, useSearch } from 'wouter'
 
 import { party } from '../party'
-import { normalizePartyPath } from '../party/protocol'
+import { normalizePartyPath } from '../party/path'
 import { useParty, usePartyMessages } from '../party/use-party'
 
 /**

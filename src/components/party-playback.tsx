@@ -5,7 +5,7 @@ import { advance, expectedTime, linkMedia } from '@banou/watch-together/playback
 import { useEffect, useRef } from 'preact/hooks'
 
 import { party } from '../party'
-import { videoIdOfPath } from '../party/protocol'
+import { videoIdOfPath } from '../party/path'
 import { useParty, usePartyMessages } from '../party/use-party'
 
 /** What the host told, with `at` on this clock. While the clocks are not compared yet, it counts as told just now. */

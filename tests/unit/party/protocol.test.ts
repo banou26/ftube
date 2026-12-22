@@ -8,10 +8,7 @@ import {
   isHostOnly,
   MAX_CHAT_LENGTH,
   MAX_NAME_LENGTH,
-  normalizePartyPath,
-  sanitizePath,
   SOCIAL_MAX_CHARS,
-  videoIdOfPath,
 } from '../../../src/party/protocol'
 
 describe('party protocol validation', () => {
@@ -23,28 +20,6 @@ describe('party protocol validation', () => {
     expect(isHostOnly({ t: 'chat', text: 'hi' })).toBe(false)
     expect(isHostOnly({ t: 'name', name: 'Alex' })).toBe(false)
     expect(isHostOnly({ t: 'ping', n: 1, at: 100 })).toBe(false)
-  })
-
-  it('sanitizes route paths and rejects external URLs, control chars, and /party', () => {
-    expect(sanitizePath('/watch?v=dQw4w9WgXcQ')).toBe('/watch?v=dQw4w9WgXcQ')
-    expect(sanitizePath('/results?search_query=music')).toBe('/results?search_query=music')
-    expect(sanitizePath('//evil.invalid/watch')).toBeUndefined()
-    expect(sanitizePath('https://youtube.com/watch')).toBeUndefined()
-    expect(sanitizePath('/watch\\x')).toBeUndefined()
-    expect(sanitizePath('/watch\nfoo')).toBeUndefined()
-    expect(sanitizePath('/party')).toBeUndefined()
-    expect(sanitizePath('/party?foo=1')).toBeUndefined()
-    expect(sanitizePath('/party/sub')).toBeUndefined()
-  })
-
-  it('strips watch t= params during normalization and extracts video IDs', () => {
-    expect(normalizePartyPath('/watch', 'v=abc&t=42s&list=PL1')).toBe('/watch?v=abc&list=PL1')
-    expect(normalizePartyPath('/watch', '?v=abc&t=12')).toBe('/watch?v=abc')
-    expect(normalizePartyPath('/party', '')).toBeUndefined()
-    expect(normalizePartyPath('/results', 'search_query=cats')).toBe('/results?search_query=cats')
-    expect(videoIdOfPath('/watch?v=abc&list=PL1')).toBe('abc')
-    expect(videoIdOfPath('/results?v=abc')).toBeUndefined()
-    expect(videoIdOfPath(undefined)).toBeUndefined()
   })
 
   it('bounds display names and chat lines', () => {

@@ -1,6 +1,6 @@
 // Wire protocol for Watch Together rooms. Pure and import-free so it can be tested independently.
 
-import { DEFAULT_PARTY_PATH as PARTY_PATH } from '@banou/watch-together/invite'
+import { sanitizePath } from './path'
 
 /** Host playback snapshot, with `at` stamped on the host's clock (milliseconds since epoch). */
 export type PlaybackState = {
@@ -28,7 +28,6 @@ export type PartyMessage =
 
 const HOST_ONLY: ReadonlySet<PartyMessage['t']> = new Set(['nav', 'playback', 'state', 'pong'])
 
-export const MAX_PATH_LENGTH = 1024
 export const MAX_NAME_LENGTH = 32
 export const MAX_CHAT_LENGTH = 500
 export const SOCIAL_MAX_CHARS = 3_500
@@ -36,41 +35,6 @@ const MAX_RATE = 16
 
 /** Whether a message may only be accepted from the room owner. */
 export const isHostOnly = (message: PartyMessage): boolean => HOST_ONLY.has(message.t)
-
-/** Validates a relative in-app route path and rejects external URLs, control chars, and `/party`. */
-export const sanitizePath = (raw: unknown): string | undefined => {
-  if (typeof raw !== 'string' || raw.length === 0 || raw.length > MAX_PATH_LENGTH) return undefined
-  if (!raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) return undefined
-  for (let index = 0; index < raw.length; index++) {
-    const code = raw.charCodeAt(index)
-    if (code < 0x20 || code === 0x7f) return undefined
-  }
-  const pathname = raw.split(/[?#]/, 1)[0] ?? ''
-  if (pathname === PARTY_PATH || pathname.startsWith(`${PARTY_PATH}/`)) return undefined
-  return raw
-}
-
-/** Normalizes the current route for party sync, stripping `/watch`'s `t` position query parameter. */
-export const normalizePartyPath = (pathname: string, search: string): string | undefined => {
-  const cleanSearch = search.startsWith('?') ? search.slice(1) : search
-  if (pathname === '/watch') {
-    const params = new URLSearchParams(cleanSearch)
-    params.delete('t')
-    const rest = params.toString()
-    return sanitizePath(rest ? `${pathname}?${rest}` : pathname)
-  }
-  return sanitizePath(cleanSearch ? `${pathname}?${cleanSearch}` : pathname)
-}
-
-/** Extracts the YouTube video ID from a `/watch` route path, if present. */
-export const videoIdOfPath = (path: string | undefined): string | undefined => {
-  if (!path) return undefined
-  const queryStart = path.indexOf('?')
-  const pathname = queryStart === -1 ? path : path.slice(0, queryStart)
-  if (pathname !== '/watch' || queryStart === -1) return undefined
-  const id = new URLSearchParams(path.slice(queryStart + 1)).get('v')
-  return id || undefined
-}
 
 /** Trims and bounds a member display name to one line of at most 32 characters. */
 export const displayName = (raw: unknown): string | undefined => {
