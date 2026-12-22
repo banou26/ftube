@@ -7,6 +7,7 @@ import { DIRECT_HOSTS, FKN_DOMAINS } from '../privacy-hosts'
 
 const FKN_PRIVACY_URL = 'https://fkn.app/privacy'
 const EXTENSION_PRIVACY_URL = 'https://fkn.app/extension/privacy'
+const SOCIAL_PRIVACY_URL = 'https://social.fkn.app/privacy'
 
 const KEPT: { title: string, what: string }[] = [
   {
@@ -321,10 +322,12 @@ export const PrivacyPage = () => {
           Live activity (off by default): When Share live activity on Discord is turned on in Settings
           and allowed in Social, FTube sends only the selected content types (videos, Shorts, livestreams) and enabled
           fields (video title, optional channel name and avatar, thumbnail, playback progress, watch links/button, and
-          status text choice) to Social for Discord Rich Presence, never from embeds, and clears it when playback pauses
-          (or keeps a paused notice briefly if enabled) or ends. Enabling "Auto-start Watch together" starts a Watch
-          together room while Rich Presence is active and shares the room join link in the activity instead of the video
-          link.
+          status text choice) to Social, never from embeds, and clears it when playback pauses (or keeps a paused notice
+          briefly if enabled) or ends. Social shows it on Discord, and to your friends on Social if you turn that on
+          there. Enabling "Auto-start Watch together" starts a Watch together room while you share live activity and puts
+          the room's join link in it instead of the video link, as in a room you joined. Anyone with that link can join.
+          What Social keeps is in the{' '}
+          <a className='link' href={SOCIAL_PRIVACY_URL} target='_blank' rel='noreferrer'>Social privacy policy</a>.
         </p>
         <p>
           What FKN keeps, in this browser and on its servers, is in the{' '}

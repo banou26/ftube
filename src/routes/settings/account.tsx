@@ -204,7 +204,7 @@ const Activity = ({ settings, onUpdate }: PreferenceProps) => {
             <CheckboxRow
               label='Auto-start Watch together'
               targetId='live-activity-watch-together'
-              hint='Starts a Watch together room when Discord Rich Presence is active and shares the join link instead of the video link.'
+              hint='Discord and your friends on Social see a join link instead of the video link.'
               checked={options.autoWatchTogether}
               onChange={() => patch({ autoWatchTogether: !options.autoWatchTogether })}
             />
