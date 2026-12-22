@@ -143,7 +143,7 @@ test('syncs navigation, playback, chat, and moderation between host and guest', 
     await partyButton(guest.page).click()
     await expect(guest.page.getByText('You were removed from the party.')).toBeVisible()
 
-    await host.page.getByRole('button', { name: 'End party' }).click()
+    await host.page.getByRole('button', { name: 'Leave party' }).click()
     expect(host.errors).toStrictEqual([])
     expect(guest.errors).toStrictEqual([])
   } finally {
@@ -153,7 +153,7 @@ test('syncs navigation, playback, chat, and moderation between host and guest', 
 })
 
 // Up to @banou/watch-together 0.0.2 a guest who opened the link while the host was away took the lead for good (BAN-199).
-test('a host that reloads goes on hosting, also when somebody opens the link meanwhile, and ends it for all by leaving', async ({ browser }) => {
+test('a host that reloads goes on hosting, also when somebody opens the link meanwhile, and the room goes on without it', async ({ browser }) => {
   test.setTimeout(240_000)
   const [host, guest, third] = [await newViewer(browser), await newViewer(browser), await newViewer(browser)]
   try {
@@ -194,9 +194,7 @@ test('a host that reloads goes on hosting, also when somebody opens the link mea
 
     // A host whose tab closes is gone once its seat is.
     await host.page.close()
-    await expect(partyButton(guest.page)).toHaveText(/Party ended/, { timeout: 45_000 })
-    await partyButton(guest.page).click()
-    await expect(guest.page.getByText('Host ended the party.')).toBeVisible()
+    await expect(partyButton(guest.page)).toHaveText(/Hosting.*1/, { timeout: 45_000 })
     for (const { errors } of [host, guest, third]) expect(errors).toStrictEqual([])
   } finally {
     for (const { context } of [host, guest, third]) await context.close()

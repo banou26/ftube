@@ -8,7 +8,7 @@ const WATCH = '/watch?v=abc'
 
 /** One tab in the party: it goes where it is told, and can look around on its own. */
 const tab = (room: ReturnType<typeof fakeRoom>, id: string) => {
-  const party = createParty({ rooms: room.rooms(id), storage: null, onOwnerLeave: 'end' })
+  const party = createParty({ rooms: room.rooms(id), storage: null })
   const follow = party.use(followFeature).api
   const went: string[] = []
   const heard: { at: number | undefined, exact: boolean }[] = []
@@ -199,7 +199,7 @@ describe('following whoever leads', () => {
     const host = tab(room, 'host')
     host.follow.setPage(WATCH)
     await host.party.create()
-    const party = createParty({ rooms: room.rooms('guest'), storage: null, onOwnerLeave: 'end' })
+    const party = createParty({ rooms: room.rooms('guest'), storage: null })
     const follow = party.use(followFeature).api
     await party.join(room.invite)
     await pass(2_000)
@@ -260,7 +260,7 @@ describe('following whoever leads', () => {
       const seat = await room.rooms('late').join(invite)
       return { ...seat, send: async (text: string) => { if (!text.includes('"ping"')) await seat.send(text) } }
     }
-    const party = createParty({ rooms: { ...room.rooms('late'), join }, storage: null, onOwnerLeave: 'end' })
+    const party = createParty({ rooms: { ...room.rooms('late'), join }, storage: null })
     const follow = party.use(followFeature).api
     await party.join(room.invite)
     await pass()
@@ -301,6 +301,20 @@ describe('following whoever leads', () => {
     expect(guest.went.at(-1)).toBe('/history')
   })
 
+  it('follows the next one once whoever leads has left', async () => {
+    const { room, host, guest } = await pair()
+    const third = tab(room, 'third')
+    await third.party.join(room.invite)
+    await pass()
+    guest.follow.setPage('/shorts')
+    await host.party.leave()
+    await pass()
+    expect(third.went).toEqual(['/', '/shorts'])
+    guest.follow.setPage(WATCH)
+    await pass()
+    expect(third.went.at(-1)).toBe(WATCH)
+  })
+
   it('answers everybody who asks at once with one message, and starts over after the party', async () => {
     const { room, host, guest } = await pair()
     const before = room.sent.length
@@ -311,9 +325,8 @@ describe('following whoever leads', () => {
     expect([third.went, fourth.went]).toEqual([['/'], ['/']])
     expect(room.sent.slice(before).filter(({ text }) => text.includes('"state"'))).toHaveLength(1)
     guest.follow.set(false)
-    await host.party.leave()
+    await guest.party.leave()
     await pass()
-    expect(guest.party.getState()).toMatchObject({ status: 'ended', reason: 'owner-left' })
     expect([guest.follow.following(), guest.follow.player('abc')]).toEqual([true, undefined])
   })
 })

@@ -10,6 +10,7 @@ import { defaultName } from '@banou/social/names'
 import { useDocumentTitle } from '../app'
 import { PartyAvatar } from '../components/party-avatar'
 import { PartyFriends } from '../components/party-friends'
+import { PartyHostButton } from '../components/party-host-button'
 import { endMessage, failMessage, hostFirst } from '../components/party-widget'
 import { inviteFromHash, party, partyLink } from '../party'
 import { useFollowing, useParty, usePartyPresence } from '../party/use-party'
@@ -125,6 +126,7 @@ const style = css`
 
   .member {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.8rem;
     padding: 1rem 1.2rem;
@@ -345,20 +347,23 @@ const PartyPage = () => {
                       {person?.friend ? <span className='badge friend'>Friend</span> : undefined}
                       {member.leader ? <span className='badge'>Host</span> : undefined}
                       {member.self ? <span className='badge you'>You</span> : undefined}
-                      {state.isOwner && !member.self
-                        ? (
-                          <div className='member-actions'>
-                            <button type='button' className='action danger' onClick={() => void party.kick(member.id)}>
-                              <UserX size={14} strokeWidth={1.75} />
-                              Kick
-                            </button>
-                            <button type='button' className='action danger' onClick={() => void party.ban(member.id)}>
-                              <Ban size={14} strokeWidth={1.75} />
-                              Ban
-                            </button>
-                          </div>
-                        )
-                        : undefined}
+                      <div className='member-actions'>
+                        <PartyHostButton className='action' member={member} name={name} />
+                        {state.isOwner && !member.self
+                          ? (
+                            <>
+                              <button type='button' className='action danger' onClick={() => void party.kick(member.id)}>
+                                <UserX size={14} strokeWidth={1.75} />
+                                Kick
+                              </button>
+                              <button type='button' className='action danger' onClick={() => void party.ban(member.id)}>
+                                <Ban size={14} strokeWidth={1.75} />
+                                Ban
+                              </button>
+                            </>
+                          )
+                          : undefined}
+                      </div>
                     </div>
                   )
                 })}
@@ -369,7 +374,7 @@ const PartyPage = () => {
             <div className='section'>
               <button type='button' className='action danger' onClick={() => void party.leave()}>
                 <LogOut size={16} strokeWidth={1.75} />
-                {state.isOwner ? 'End party' : 'Leave party'}
+                Leave party
               </button>
             </div>
           </>

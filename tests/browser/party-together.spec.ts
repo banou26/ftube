@@ -165,6 +165,38 @@ test.describe('watching together', () => {
     await close()
   })
 
+  test('the lead goes to a guest and back, and the room goes on without the one who opened it', async ({ browser }) => {
+    const { host, guest, apart, close } = await meet(browser)
+    const told = ({ page }: typeof host) => page.getByText('You are the host now')
+    const role = ({ page }: typeof host, name: RegExp) => expect(page.getByRole('button', { name })).toBeVisible()
+    await host.page.getByRole('button', { name: /Hosting/ }).click()
+    const card = host.page.getByRole('dialog', { name: 'Watch together', exact: true })
+    await card.getByRole('button', { name: /^Make host: / }).click()
+    await expect(told(guest)).toBeVisible()
+    await role(guest, /Hosting/)
+    await role(host, /Following/)
+    expect(await told(host).count()).toBe(0)
+    await guest.seek(60)
+    await expect.poll(async () => (await host.now()).time).toBeGreaterThan(59)
+    await expect.poll(apart).toBeLessThan(1)
+
+    await card.getByRole('button', { name: 'Host again', exact: true }).click()
+    await role(guest, /Following/)
+    await role(host, /Hosting/)
+    expect(await told(host).count()).toBe(0)
+    await host.seek(20)
+    await expect.poll(async () => (await guest.now()).time).toBeLessThan(40)
+    await expect.poll(apart).toBeLessThan(1)
+
+    await card.getByRole('button', { name: 'Leave room', exact: true }).click()
+    await expect(guest.page.getByRole('button', { name: /Hosting/ })).toHaveText(/1$/)
+    await expect(told(guest)).toHaveCount(1)
+    await nextVideo(guest.page)
+    await expect(guest.page).toHaveURL(/v=prevvid0002$/)
+    await expect(host.page).toHaveURL(/v=dockvid0001$/)
+    await close()
+  })
+
   test('a guest’s sleep timer stops its video for good, also while the host is on the party page', async ({ browser }) => {
     const { host, guest, close } = await meet(browser)
     await host.page.getByRole('button', { name: /Hosting/ }).click()

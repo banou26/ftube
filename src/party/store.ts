@@ -10,11 +10,11 @@ export const PARTY_NAME_KEY = 'yt-client:party-name'
 
 /**
  * FTube's watch together: the shared library's party, its chat, and following whoever leads from page to page. A tab is in
- * one party, comes back to it after a reload, and the party ends for everybody when its host leaves.
+ * one party and comes back to it after a reload. When whoever leads leaves, the party goes on under somebody else.
  */
 export const createPartyStore = (rooms: RoomsLoader, storage?: StorageLike | null, social?: SocialLoader) => {
   const party = createParty({
-    rooms, sessionKey: PARTY_SESSION_KEY, nameKey: PARTY_NAME_KEY, onOwnerLeave: 'end',
+    rooms, sessionKey: PARTY_SESSION_KEY, nameKey: PARTY_NAME_KEY,
     ...(storage === undefined ? {} : { storage }),
     ...(social ? { social } : {}),
   })

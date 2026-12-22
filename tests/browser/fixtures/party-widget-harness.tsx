@@ -40,8 +40,8 @@ export type PartyWidgetHarnessApi = {
   createCalls: () => number
   leaveCalls: () => number
   setState: (next: PartyState) => void
-  /** A room with these people in it, whose first one opened it. */
-  setParty: (self: string, people: readonly string[], invite: string) => void
+  /** A room with these people in it, whose first one opened it, and leads unless `leader` does. */
+  setParty: (self: string, people: readonly string[], invite: string, leader?: string) => void
   /** Who the party says is in the room. */
   setPeople: (next: PartyMember[]) => void
   copiedTexts: () => string[]
@@ -121,7 +121,7 @@ export const mountPartyWidgetHarness = () => {
     createCalls: () => createCalls,
     leaveCalls: () => leaveCalls,
     setState: emit,
-    setParty: (self, people, invite) => emit(partyOf(self, people, invite)),
+    setParty: (...room) => emit(partyOf(...room)),
     setPeople: (next) => { people = next },
     copiedTexts: () => [...copiedTexts],
   } satisfies PartyWidgetHarnessApi

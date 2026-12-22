@@ -1,3 +1,5 @@
+import type { Locator } from '@playwright/test'
+
 import type { PartyWidgetHarnessApi } from './fixtures/party-widget-harness'
 
 import { expect, laneOrigin, test } from './test'
@@ -43,7 +45,7 @@ test('makes Watch Together room creation, connecting state, playback control cop
   await expect(dialog).toContainText('Starting room…')
   await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible()
 
-  // 3. Active host room elevates Copy invite as primary action, clarifies host control, and offers End room.
+  // 3. Active host room elevates Copy invite as primary action, and clarifies host control.
   await page.evaluate((invite) => {
     window.__partyWidgetHarness?.setParty('peer-host', ['peer-host', 'peer-guest'], invite)
   }, VALID_INVITE)
@@ -55,7 +57,6 @@ test('makes Watch Together room creation, connecting state, playback control cop
   await expect(copyBtn).toBeVisible()
   await copyBtn.click()
   await expect(dialog.getByRole('button', { name: 'Copied invite', exact: true })).toBeVisible()
-  await expect(dialog.getByRole('button', { name: 'End room', exact: true })).toBeVisible()
 
   // 4. Transitioning active -> idle closes the popover automatically; guest active room offers Leave room.
   await page.evaluate(() => {
@@ -99,10 +100,27 @@ test('lists everyone in the room by name, with who hosts and who you are', async
   const lefts = await people.locator('.name').evaluateAll(names => names.map(name => Math.round(name.getBoundingClientRect().left)))
   expect(new Set(lefts).size).toBe(1)
   const edge = (await card.boundingBox())!
-  for (const label of ['Host', 'You']) {
-    const box = (await people.getByText(label, { exact: true }).boundingBox())!
-    expect(box.x + box.width, label).toBeLessThan(edge.x + edge.width)
-  }
+  const reachesPast = (parts: Locator) => parts.evaluateAll((all, right) => all.map(part => part.getBoundingClientRect().right > right), edge.x + edge.width)
+  expect(await reachesPast(people.locator('.meta'))).toEqual([false, false])
+
+  // only whoever leads, or opened the room, says who hosts
+  const hands = people.getByRole('button')
+  await expect(hands).toHaveCount(0)
+  const seenBy = (self: string, leader: string) => page.evaluate(([self, leader, invite]) => {
+    const harness = window.__partyWidgetHarness!
+    const ids = ['peer-host', 'peer-guest', 'peer-third']
+    harness.setPeople(ids.map((id, index) => ({ id, name: index ? `${id}, whose name is far too long to fit in the card` : id, owner: !index, leader: id === leader, self: id === self })))
+    harness.setParty(self!, ids, invite!, leader)
+  }, [self, leader, VALID_INVITE])
+  await seenBy('peer-host', 'peer-host')
+  await expect(hands).toHaveText(['Make host', 'Make host'])
+  expect(await reachesPast(hands)).toEqual([false, false])
+  await seenBy('peer-guest', 'peer-guest')
+  await expect(hands).toHaveText(['Make host', 'Make host'])
+  await seenBy('peer-host', 'peer-guest')
+  await expect(hands).toHaveText(['Host again', 'Make host'])
+  await seenBy('peer-third', 'peer-guest')
+  await expect(hands).toHaveCount(0)
 })
 
 // Mutation: build the invite on the share origin youtube.fkn.app, and a guest opens it on another of FTube's websites,

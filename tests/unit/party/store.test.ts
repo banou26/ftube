@@ -39,7 +39,7 @@ describe('FTube’s party', () => {
     expect(storage.data.has(PARTY_SESSION_KEY)).toBe(false)
   })
 
-  it('ends for everybody when the host leaves, and only for a guest who leaves', async () => {
+  it('goes on without a guest who leaves, and under somebody else without the one who leads', async () => {
     const room = fakeRoom()
     const [host, guest, third] = ['host', 'guest', 'third'].map(id => createPartyStore(room.rooms(id), null)) as [ReturnType<typeof createPartyStore>, ReturnType<typeof createPartyStore>, ReturnType<typeof createPartyStore>]
     await host.create()
@@ -53,9 +53,19 @@ describe('FTube’s party', () => {
     await third.leave()
     await pass()
     expect(host.getState()).toMatchObject({ status: 'active', members: ['guest', 'host'] })
+    // whoever opened the room leads it again while they are there
+    await host.transferLeader('guest')
+    await pass()
+    expect([host, guest].map(party => party.isLeader())).toEqual([false, true])
+    await guest.leave()
+    await pass()
+    expect(guest.getState()).toEqual({ status: 'ended', reason: 'left' })
+    expect(guest.chat.lines()).toEqual([])
+    expect(host.isLeader()).toBe(true)
+    await guest.join(room.invite)
+    await pass()
     await host.leave()
     await pass()
-    expect(guest.getState()).toEqual({ status: 'ended', reason: 'owner-left' })
-    expect(guest.chat.lines()).toEqual([])
+    expect(guest.getState()).toMatchObject({ status: 'active', members: ['guest'], isLeader: true })
   })
 })

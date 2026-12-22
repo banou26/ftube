@@ -11,6 +11,7 @@ import { party, PARTY_PATH, partyLink } from '../party'
 import { useFollowing, useParty, usePartyPresence } from '../party/use-party'
 import { PartyAvatar } from './party-avatar'
 import { PartyFriends } from './party-friends'
+import { PartyHostButton } from './party-host-button'
 import { Popup, useDismiss } from './ui/popup'
 import { partyOrigin } from '../origins'
 
@@ -208,6 +209,12 @@ const panelStyle = css`
     background: var(--bg-chip-hover);
   }
 
+  .people button {
+    height: 2.6rem;
+    padding: 0 1rem;
+    font-size: 1.2rem;
+  }
+
   button.primary {
     border-color: var(--bg-inverse);
     background: var(--bg-inverse);
@@ -226,7 +233,6 @@ const panelStyle = css`
 
 export const endMessage = (reason: PartyEndReason): string => {
   switch (reason) {
-    case 'owner-left': return 'Host ended the party.'
     case 'removed': return 'You were removed from the party.'
     case 'blocked': return 'You were blocked from this party.'
     case 'left': return 'You left the party.'
@@ -359,13 +365,17 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
                             : 'Host controls playback and video switching. Your player stays in sync.'}
                         </div>
                         <ul className='people' aria-label='In the room'>
-                          {hostFirst(store.roster()).map(({ id, name, person, leader, self }) => (
-                            <li key={id}>
-                              <span className='face'>{person ? <PartyAvatar person={person} size={24} /> : <UserRound size={14} strokeWidth={1.75} />}</span>
-                              <span className='name'>{name ?? defaultName(id)}</span>
-                              {leader || self ? <span className='meta'>{[leader && 'Host', self && 'You'].filter(Boolean).join(', ')}</span> : undefined}
-                            </li>
-                          ))}
+                          {hostFirst(store.roster()).map((member) => {
+                            const { id, name = defaultName(id), person, leader, self } = member
+                            return (
+                              <li key={id}>
+                                <span className='face'>{person ? <PartyAvatar person={person} size={24} /> : <UserRound size={14} strokeWidth={1.75} />}</span>
+                                <span className='name'>{name}</span>
+                                {leader || self ? <span className='meta'>{[leader && 'Host', self && 'You'].filter(Boolean).join(', ')}</span> : undefined}
+                                <PartyHostButton store={store} member={member} name={name} />
+                              </li>
+                            )
+                          })}
                         </ul>
                         <PartyFriends />
                         <div className='link-row'>
@@ -406,7 +416,7 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
                           </Link>
                           <button type='button' className='danger' onClick={() => { void store.leave(); close() }}>
                             <LogOut size={14} strokeWidth={1.75} />
-                            {state.isOwner ? 'End room' : 'Leave room'}
+                            Leave room
                           </button>
                         </div>
                       </>

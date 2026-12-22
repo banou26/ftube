@@ -159,7 +159,8 @@ const play = async (seed: number) => {
   const flood = seats.some(({ sent }) => sent.some((at, index) => sent[index + 30]! - at < 3_000))
   await host().leave()
   await pass(2_000)
-  const left = [...tabs.values()].filter((tab, index) => index && !tab.seen().over).length
+  // the party goes on, but for a tab from before the shared library
+  const left = [...tabs.values()].filter(({ old, seen }, index) => index && seen().over !== old).length
   return JSON.stringify(seen) === JSON.stringify(wanted) && !flood && !left ? [] : [{ seed, steps, seen, wanted, flood, left }]
 }
 
