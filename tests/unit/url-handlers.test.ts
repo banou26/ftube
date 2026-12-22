@@ -33,7 +33,7 @@ const makeApi = (overrides: Partial<UrlHandlerApi> = {}): UrlHandlerApi => ({
 
 describe('YouTube URL handler constants and privacy boundary', () => {
   it('targets exact YouTube hosts and verified youtube.fkn.app destination with a valid reason', () => {
-    expect(YOUTUBE_LINK_HOSTS).toEqual(['youtube.com', 'www.youtube.com', 'm.youtube.com'])
+    expect(YOUTUBE_LINK_HOSTS).toEqual(['www.youtube.com', 'm.youtube.com'])
     expect(YOUTUBE_LINK_DESTINATION).toBe('https://youtube.fkn.app')
     expect(YOUTUBE_LINK_REASON.length).toBeGreaterThan(0)
     expect(YOUTUBE_LINK_REASON.length).toBeLessThanOrEqual(100)
@@ -95,7 +95,6 @@ describe('summarizeYoutubeLinkState', () => {
     const off = summarizeYoutubeLinkState({
       status: 'ok',
       hosts: [
-        { host: 'youtube.com', state: 'off' },
         { host: 'www.youtube.com', state: 'off' },
         { host: 'm.youtube.com', state: 'off' },
       ],
@@ -103,24 +102,21 @@ describe('summarizeYoutubeLinkState', () => {
     expect(off.enabledCount).toBe(0)
     expect(off.allEnabled).toBe(false)
     expect(off.someEnabled).toBe(false)
-    expect(off.missingHosts).toEqual(['youtube.com', 'www.youtube.com', 'm.youtube.com'])
-    expect(off.hasBareWithoutWww).toBe(false)
+    expect(off.missingHosts).toEqual(['www.youtube.com', 'm.youtube.com'])
 
     const partial = summarizeYoutubeLinkState({
       status: 'partial',
       hosts: [
-        { host: 'youtube.com', state: 'enabled', destination: YOUTUBE_LINK_DESTINATION },
-        { host: 'www.youtube.com', state: 'denied' },
+        { host: 'www.youtube.com', state: 'enabled', destination: YOUTUBE_LINK_DESTINATION },
         { host: 'm.youtube.com', state: 'revoked' },
       ],
     })
     expect(partial.enabledCount).toBe(1)
-    expect(partial.enabledHosts).toEqual(['youtube.com'])
-    expect(partial.missingHosts).toEqual(['www.youtube.com', 'm.youtube.com'])
+    expect(partial.enabledHosts).toEqual(['www.youtube.com'])
+    expect(partial.missingHosts).toEqual(['m.youtube.com'])
     expect(partial.allEnabled).toBe(false)
     expect(partial.someEnabled).toBe(true)
-    expect(partial.hasBareWithoutWww).toBe(true)
-    expect(partial.rows.map(r => r.state)).toEqual(['enabled', 'denied', 'revoked'])
+    expect(partial.rows.map(r => r.state)).toEqual(['enabled', 'revoked'])
 
     const all = summarizeYoutubeLinkState({
       status: 'ok',
@@ -129,7 +125,6 @@ describe('summarizeYoutubeLinkState', () => {
     expect(all.allEnabled).toBe(true)
     expect(all.someEnabled).toBe(true)
     expect(all.missingHosts).toEqual([])
-    expect(all.hasBareWithoutWww).toBe(false)
   })
 
   it('never guesses enabled from failed or unsupported reads', () => {

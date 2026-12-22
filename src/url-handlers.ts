@@ -19,10 +19,13 @@ import { useEffect, useState } from 'preact/hooks'
 
 import { FTUBE_SHARE_ORIGIN, isSandboxHostname } from './origins'
 
-/** Exact public YouTube hostnames offered for opt-in link handling (no wildcards or redirect-only domains). */
-export const YOUTUBE_LINK_HOSTS = ['youtube.com', 'www.youtube.com', 'm.youtube.com'] as const
+/** Exact YouTube hostnames offered for opt-in link handling. youtube.com and youtu.be only forward to these. */
+export const YOUTUBE_LINK_HOSTS = ['www.youtube.com', 'm.youtube.com'] as const
 
 export type YoutubeLinkHost = typeof YOUTUBE_LINK_HOSTS[number]
+
+/** What Turn off takes back. FTube 0.0.87 asked for youtube.com as well. */
+export const YOUTUBE_LINK_HOSTS_EVER = ['youtube.com', ...YOUTUBE_LINK_HOSTS] as const
 
 /** Verified FTube origin where approved YouTube links open. Preserves primary and share origins. */
 export const YOUTUBE_LINK_DESTINATION = FTUBE_SHARE_ORIGIN
@@ -53,7 +56,6 @@ export type YoutubeLinkSummary = {
   allEnabled: boolean
   someEnabled: boolean
   anyUnavailable: boolean
-  hasBareWithoutWww: boolean
 }
 
 export type YoutubeLinkFeedback = {
@@ -156,7 +158,6 @@ export const summarizeYoutubeLinkState = (result: UrlHandlerResult): YoutubeLink
     allEnabled: enabledCount === YOUTUBE_LINK_HOSTS.length,
     someEnabled: enabledCount > 0,
     anyUnavailable: rows.some(row => row.state === 'unavailable'),
-    hasBareWithoutWww: enabledSet.has('youtube.com') && !enabledSet.has('www.youtube.com'),
   }
 }
 

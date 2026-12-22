@@ -5,7 +5,7 @@ import { expect, test } from './test'
 type HostState = 'off' | 'enabled' | 'denied' | 'revoked' | 'unavailable'
 type MockMode = 'ok' | 'granted' | 'partial' | 'denied' | 'dismissed' | 'changed'
 
-const HOSTS = ['youtube.com', 'www.youtube.com', 'm.youtube.com'] as const
+const HOSTS = ['www.youtube.com', 'm.youtube.com'] as const
 const DESTINATION = 'https://youtube.fkn.app'
 const REASON = 'Open YouTube links in FTube'
 
@@ -44,7 +44,6 @@ const installUrlHandlerBridge = async (
     }
 
     const hostMap: Record<string, HostState> = {
-      'youtube.com': 'off',
       'www.youtube.com': 'off',
       'm.youtube.com': 'off',
       ...config.hosts,
@@ -200,13 +199,12 @@ test('manages partial, granted, dismissed, changed, per-host, external revocatio
   const row = page.locator('[data-setting-row="open-youtube-links"]')
   await expect(row.locator('[data-youtube-links-status]')).toHaveText('Off. Browser-only; not synced with FKN.', { timeout: 20_000 })
 
-  // First click: partial enable (only youtube.com allowed, showing www.youtube.com redirect hint)
+  // First click: partial enable (only www.youtube.com allowed)
   await row.getByRole('button', { name: 'Enable', exact: true }).click()
   await expect(row.locator('[data-youtube-links-status]')).toHaveAttribute('data-youtube-links-status', 'partial')
-  await expect(row.locator('[data-youtube-links-status]')).toContainText('1 of 3 sites')
-  await expect(page.locator('[data-youtube-link-host="youtube.com"]')).toHaveAttribute('data-youtube-link-state', 'enabled')
-  await expect(page.locator('[data-youtube-link-host="www.youtube.com"]')).toHaveAttribute('data-youtube-link-state', 'denied')
-  await expect(page.getByText(/youtube\.com redirects through www\.youtube\.com/)).toBeVisible()
+  await expect(row.locator('[data-youtube-links-status]')).toContainText('1 of 2 sites')
+  await expect(page.locator('[data-youtube-link-host="www.youtube.com"]')).toHaveAttribute('data-youtube-link-state', 'enabled')
+  await expect(page.locator('[data-youtube-link-host="m.youtube.com"]')).toHaveAttribute('data-youtube-link-state', 'denied')
 
   const firstCalls = await page.evaluate(() => (window as unknown as { __urlHandlerBridge: BridgeControl }).__urlHandlerBridge.calls)
   const req = firstCalls.find(c => c.action === 'request')!
@@ -217,7 +215,7 @@ test('manages partial, granted, dismissed, changed, per-host, external revocatio
   await page.evaluate(() => (window as unknown as { __urlHandlerBridge: BridgeControl }).__urlHandlerBridge.setMode('dismissed'))
   await row.getByRole('button', { name: 'Enable all', exact: true }).click()
   await expect(page.locator('[data-youtube-links-feedback]')).toContainText('No changes made.')
-  await expect(page.locator('[data-youtube-link-host="youtube.com"]')).toHaveAttribute('data-youtube-link-state', 'enabled')
+  await expect(page.locator('[data-youtube-link-host="www.youtube.com"]')).toHaveAttribute('data-youtube-link-state', 'enabled')
 
   // Changed refreshes from extension state
   await page.evaluate(() => (window as unknown as { __urlHandlerBridge: BridgeControl }).__urlHandlerBridge.setMode('changed'))
@@ -228,7 +226,7 @@ test('manages partial, granted, dismissed, changed, per-host, external revocatio
   await page.evaluate(() => (window as unknown as { __urlHandlerBridge: BridgeControl }).__urlHandlerBridge.setMode('granted'))
   await row.getByRole('button', { name: 'Enable all', exact: true }).click()
   await expect(row.locator('[data-youtube-links-status]')).toHaveAttribute('data-youtube-links-status', 'enabled')
-  await expect(row.locator('[data-youtube-links-status]')).toContainText('all 3 sites')
+  await expect(row.locator('[data-youtube-links-status]')).toHaveText('Enabled (youtube.fkn.app). Browser-only.')
 
   if (process.env.SAVE_APP_1648_SHOTS === '1') {
     await page.setViewportSize({ width: 1280, height: 900 })
@@ -249,16 +247,20 @@ test('manages partial, granted, dismissed, changed, per-host, external revocatio
     bridge.emitChanged()
   })
   await expect(page.locator('[data-youtube-link-host="m.youtube.com"]')).toHaveAttribute('data-youtube-link-state', 'revoked')
-  await expect(row.locator('[data-youtube-links-status]')).toContainText('2 of 3 sites')
+  await expect(row.locator('[data-youtube-links-status]')).toContainText('1 of 2 sites')
 
-  // Per-host Turn off
-  await page.getByRole('button', { name: 'Turn off youtube.com', exact: true }).click()
-  await expect(page.locator('[data-youtube-link-host="youtube.com"]')).toHaveAttribute('data-youtube-link-state', 'off')
-  await expect(row.locator('[data-youtube-links-status]')).toContainText('1 of 3 sites')
+  // Per-host Enable and Turn off
+  await page.getByRole('button', { name: 'Enable m.youtube.com', exact: true }).click()
+  await expect(row.locator('[data-youtube-links-status]')).toHaveAttribute('data-youtube-links-status', 'enabled')
+  await page.getByRole('button', { name: 'Turn off www.youtube.com', exact: true }).click()
+  await expect(page.locator('[data-youtube-link-host="www.youtube.com"]')).toHaveAttribute('data-youtube-link-state', 'off')
+  await expect(row.locator('[data-youtube-links-status]')).toContainText('1 of 2 sites')
 
-  // Bulk Turn off
+  // Bulk Turn off, which also takes back the site that an earlier FTube asked for
   await row.getByRole('button', { name: 'Turn off', exact: true }).click()
   await expect(row.locator('[data-youtube-links-status]')).toHaveAttribute('data-youtube-links-status', 'off')
+  const lastRemoval = await page.evaluate(() => (window as unknown as { __urlHandlerBridge: BridgeControl }).__urlHandlerBridge.calls.findLast(call => call.action === 'remove'))
+  expect(lastRemoval!.input).toEqual({ hosts: ['youtube.com', ...HOSTS] })
 
   // Nothing persisted to FTube settings store
   const stored = await page.evaluate(() => localStorage.getItem('yt-client:settings') ?? '')

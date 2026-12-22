@@ -13,6 +13,7 @@ import {
   summarizeYoutubeLinkState,
   useCanRegisterUrlHandler,
   YOUTUBE_LINK_HOSTS,
+  YOUTUBE_LINK_HOSTS_EVER,
   type YoutubeLinkFeedback,
   type YoutubeLinkHost,
   type YoutubeLinkSummary,
@@ -34,8 +35,8 @@ const statusNote = (supported: boolean, loading: boolean, summary: YoutubeLinkSu
   if (!supported) return 'Off. Browser-only; not synced with FKN.'
   if (loading) return 'Checking link handling...'
   if (summary.anyUnavailable) return 'Could not read current link status from the extension.'
-  if (summary.allEnabled) return 'Enabled for all 3 sites (youtube.fkn.app). Browser-only.'
-  if (summary.someEnabled) return `Enabled for ${summary.enabledCount} of 3 sites (youtube.fkn.app). Browser-only.`
+  if (summary.allEnabled) return 'Enabled (youtube.fkn.app). Browser-only.'
+  if (summary.someEnabled) return `Enabled for ${summary.enabledCount} of ${YOUTUBE_LINK_HOSTS.length} sites (youtube.fkn.app). Browser-only.`
   return 'Off. Browser-only; not synced with FKN.'
 }
 
@@ -88,7 +89,7 @@ export const YoutubeLinksSettings = () => {
 
   const runAction = (
     action: 'enable' | 'disable',
-    hosts: readonly YoutubeLinkHost[],
+    hosts: readonly typeof YOUTUBE_LINK_HOSTS_EVER[number][],
     targetHost?: YoutubeLinkHost,
   ) => {
     if (busy) return
@@ -124,7 +125,7 @@ export const YoutubeLinksSettings = () => {
   const summaryValue = !supported || loading
     ? undefined
     : summary.allEnabled ? 'All enabled'
-    : summary.someEnabled ? `${summary.enabledCount} of 3`
+    : summary.someEnabled ? `${summary.enabledCount} of ${YOUTUBE_LINK_HOSTS.length}`
     : 'Off'
 
   return (
@@ -165,7 +166,7 @@ export const YoutubeLinksSettings = () => {
               className='choice'
               data-setting-target={summary.allEnabled ? 'open-youtube-links' : undefined}
               disabled={busy}
-              onClick={() => runAction('disable', YOUTUBE_LINK_HOSTS)}
+              onClick={() => runAction('disable', YOUTUBE_LINK_HOSTS_EVER)}
             >
               Turn off
             </button>
@@ -229,11 +230,6 @@ export const YoutubeLinksSettings = () => {
             )}
           </div>
         ))}
-        {summary.hasBareWithoutWww && (
-          <span className='sub-note'>
-            youtube.com redirects through www.youtube.com. Enable www.youtube.com too so bare youtube.com links open in FTube.
-          </span>
-        )}
         <span className='sub-note'>
           Choices stay in this browser and are never synced with FKN. You can also manage them in the FKN extension dashboard.
         </span>
