@@ -63,6 +63,8 @@ npm run build:npm
 
 `npm run build` outputs the Cloudflare Pages site into `build/`. `npm run build:npm` outputs the FKN sandbox package into `dist/`.
 
+A push to `main` that raises the version publishes it to npm (`publish-lib.yml`). Every push to `main` also signs the package and puts it on `ftube.fkn.app` (`publish-site.yml`), so FTube inside FKN is as new as the site. `functions/packages.ts` serves it from the R2 bucket `ftube-packages`, bound to the Pages project as `PACKAGES`.
+
 Ambient rendering comes from the [`@banou/media-player/ambient` entry](https://github.com/banou26/media-player#ambient-lighting-for-other-players). FTube controls Watch and Shorts placement, scroll behavior, settings and previews. Run `npm run test:browser -- ambient` for the browser checks.
 
 ## Store artwork

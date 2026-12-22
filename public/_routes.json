@@ -17,7 +17,9 @@
     "/gaming",
     "/results",
     "/search/*",
-    "/hashtag/*"
+    "/hashtag/*",
+    "/.well-known/fkn-package.json",
+    "/packages/*"
   ],
   "exclude": []
 }

@@ -1,6 +1,11 @@
+import type { Packages } from './packages'
+
+import { answerPackage } from './packages'
+
 type PagesContext = {
   request: Request
   next: () => Promise<Response>
+  env: { PACKAGES?: Packages }
 }
 
 export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
@@ -699,6 +704,6 @@ export const handleEmbedRequest = async (
   })
 }
 
-/** Cloudflare Pages middleware entrypoint for Discord embed handling and `/__oembed`. */
-export const onRequest = ({ request, next }: PagesContext): Promise<Response> =>
-  handleEmbedRequest(request, next)
+/** Cloudflare Pages middleware entrypoint for FTube's signed package, Discord embed handling and `/__oembed`. */
+export const onRequest = async ({ request, next, env }: PagesContext): Promise<Response> =>
+  await answerPackage(request, env.PACKAGES) ?? handleEmbedRequest(request, next)

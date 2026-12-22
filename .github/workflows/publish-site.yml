@@ -1,0 +1,73 @@
+# Signs the package of every green commit on main and puts it on FTube's own site, where FKN finds it ahead of the next
+# npm version and reads only the files it needs (functions/packages.ts). npm is publish-lib.yml's.
+name: Publish on the site
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-site
+  cancel-in-progress: false
+
+jobs:
+  site:
+    if: >-
+      github.event_name == 'workflow_dispatch' || (
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_sha == github.sha
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # the site takes a package only from a job in this environment, which only main can use
+    environment: release
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - run: npm ci --legacy-peer-deps
+
+      - name: Build a version above npm's and below its next one
+        run: |
+          npm version patch --no-git-tag-version
+          npm version "$(node -p "require('./package.json').version")-site.$GITHUB_RUN_NUMBER" --no-git-tag-version
+          npm run build:npm
+          echo "FILE=ftube-$(node -p "require('./dist/package.json').version").zip" >> "$GITHUB_ENV"
+
+      - name: Fetch FTube's key list
+        run: set -o pipefail; curl -fsS https://api.fkn.app/v1/apps/fkn:app:17w6qu6cmzioxe4rcja53gvopyfy4673ti3ljucedts57kumfzzoq/keys | jq .list > "$RUNNER_TEMP/fkn-keys.json"
+
+      - name: Sign the archive
+        env:
+          FKN_RELEASE_KEY: ${{ secrets.FKN_RELEASE_KEY }}
+        run: npx --yes @fkn/sign@0.0.21 release ./dist --list "$RUNNER_TEMP/fkn-keys.json" --out "$RUNNER_TEMP/$FILE"
+
+      - name: Put it on the site
+        run: |
+          set -o pipefail
+          TOKEN=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://ftube.fkn.app" | jq -er .value)
+          curl -fsS -T "$RUNNER_TEMP/$FILE" -H "Authorization: Bearer $TOKEN" "https://ftube.fkn.app/packages/$FILE"
+
+      - name: Confirm that the site serves it and devices verify it
+        run: |
+          set -o pipefail
+          curl -fsS https://ftube.fkn.app/.well-known/fkn-package.json | jq -e --arg url "/packages/$FILE" '.packages.ftube | .versions[.latest].url == $url'
+          curl -fsS "https://ftube.fkn.app/packages/$FILE" -o "$RUNNER_TEMP/served.zip"
+          npx --yes @fkn/sign@0.0.21 verify "$RUNNER_TEMP/served.zip" --list "$RUNNER_TEMP/fkn-keys.json"

@@ -1,0 +1,9 @@
+# The settings of the Cloudflare Pages project. With this file here, its dashboard only shows them.
+name = "youtube"
+pages_build_output_dir = "build"
+compatibility_date = "2026-07-12"
+
+# FTube's signed packages (functions/packages.ts), on the live site alone
+[[env.production.r2_buckets]]
+binding = "PACKAGES"
+bucket_name = "ftube-packages"

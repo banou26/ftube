@@ -344,6 +344,7 @@ describe('handleEmbedRequest and onRequest', () => {
     const getResp = await onRequest({
       request: new Request('https://youtube.fkn.app/__oembed?author_name=Muaxh03'),
       next,
+      env: {},
     })
     expect(next).not.toHaveBeenCalled()
     expect(getResp.status).toBe(200)
@@ -353,6 +354,7 @@ describe('handleEmbedRequest and onRequest', () => {
     const headResp = await onRequest({
       request: new Request('https://youtube.fkn.app/__oembed?author_name=Muaxh03', { method: 'HEAD' }),
       next,
+      env: {},
     })
     expect(headResp.status).toBe(200)
     expect(headResp.headers.get('cache-control')).toBe('no-store')
@@ -361,6 +363,7 @@ describe('handleEmbedRequest and onRequest', () => {
     const postResp = await onRequest({
       request: new Request('https://youtube.fkn.app/__oembed', { method: 'POST' }),
       next,
+      env: {},
     })
     expect(postResp.status).toBe(405)
   })
@@ -373,6 +376,7 @@ describe('handleEmbedRequest and onRequest', () => {
         headers: { 'user-agent': 'Mozilla/5.0 Chrome/130.0.0.0' },
       }),
       next: browserNext,
+      env: {},
     })
     expect(browserNext).toHaveBeenCalledTimes(1)
     expect(await browserResponse.text()).toBe('app-html')
@@ -384,6 +388,7 @@ describe('handleEmbedRequest and onRequest', () => {
         headers: { 'user-agent': DISCORD_UA },
       }),
       next: postNext,
+      env: {},
     })
     expect(postNext).toHaveBeenCalledTimes(1)
 
@@ -395,6 +400,7 @@ describe('handleEmbedRequest and onRequest', () => {
           headers: { 'user-agent': DISCORD_UA },
         }),
         next: appNext,
+        env: {},
       })
       expect(appNext).toHaveBeenCalledTimes(1)
     }
@@ -512,6 +518,7 @@ describe('/oembed endpoint', () => {
     const oembedSelf = await onRequest({
       request: new Request('https://ftube.fkn.app/__oembed?title=Test&author_name=Muaxh03&author_url=https%3A%2F%2Fftube.fkn.app%2F%40muaxh03'),
       next,
+      env: {},
     })
     expect(await oembedSelf.json()).toEqual({
       version: '1.0',
