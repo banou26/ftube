@@ -662,6 +662,20 @@ describe('watch live activity controller', () => {
     }
   })
 
+  it('invites into the party of a friend too, only with Auto-start Watch together on (APP-2099)', async () => {
+    for (const autoWatchTogether of [true, false]) {
+      const { social, party, controller } = setup(
+        { shareLiveActivity: true, liveActivity: options({ autoWatchTogether }) },
+        { partyState: partyOf('guest', ['friend', 'guest'], SAMPLE_INVITE) },
+      )
+      const handle = controller.bind(playerOf(), META)
+      await flushMicrotasks()
+      expect(social.sets.at(-1)?.link).toBe(autoWatchTogether ? SAMPLE_PARTY_URL : `https://youtube.fkn.app/watch?v=${META.videoId}`)
+      expect(party.creates).toBe(0)
+      handle.unbind()
+    }
+  })
+
   it('falls back to media link on create failure or manual leave without retrying, and re-arms on new video or toggle', async () => {
     vi.useFakeTimers()
     const { social, party, controller, settings, advance } = setup({
