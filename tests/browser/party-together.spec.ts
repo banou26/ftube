@@ -5,7 +5,7 @@ import type { MockAccess } from './mock-social'
 import { installMockPlayback } from './mock-playback'
 import { installMockSocial, NOTHING, readSocialCalls, setMockAccess, tellMockAccess } from './mock-social'
 import { createRelayRoom, RELAY_INVITE } from './relay-room'
-import { answerLookups, dismissFknNotice, expect, test } from './test'
+import { answerLookups, expect, hideFknNotice, test } from './test'
 
 // A real two-minute video in parts of five seconds, so a test can hold back what is not loaded yet.
 const PLAYER_JS = `
@@ -58,7 +58,7 @@ const openViewer = async (browser: Browser, room: ReturnType<typeof createRelayR
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
   await answerLookups(context)
   const page = await context.newPage()
-  await dismissFknNotice(page)
+  await hideFknNotice(page)
   await page.addInitScript(([settings, loaded]) => {
     if (window !== top) return
     if (!localStorage.getItem('yt-client:settings')) localStorage.setItem('yt-client:settings', JSON.stringify(settings))
