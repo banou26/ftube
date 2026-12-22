@@ -93,7 +93,8 @@ export const startLocalEngine = __wrapStartLocalEngine(__origStartLocalEngine);
 }
 
 const fulfillWrappedEngine = async (route: Route) => {
-  const response = await route.fetch()
+  // the dev server closes an idle connection just as this one takes it up again, now and then: ECONNRESET
+  const response = await route.fetch({ maxRetries: 3 })
   const source = await response.text()
   await route.fulfill({ response, body: wrapStartLocalEngineSource(source) })
 }
