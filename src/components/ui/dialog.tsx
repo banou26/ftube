@@ -108,7 +108,7 @@ const style = css`
   }
 `
 
-const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled, [hidden]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
 
 /** Give the dialog a return target even when a pointer click leaves focus on the page. */
 export const openDialogFromButton = (open: () => void) => (event: TargetedEvent<HTMLButtonElement>) => {
@@ -129,6 +129,9 @@ export const Dialog = (
   },
 ) => {
   const panelRef = useRef<HTMLDivElement>(null)
+  // often a new function at each draw, for which the effect below must not run again and take the focus
+  const escape = useRef(onEscape)
+  escape.current = onEscape
 
   // a layout effect, so Escape and the focus trap are live before the dialog first paints
   useLayoutEffect(() => {
@@ -148,7 +151,7 @@ export const Dialog = (
       if (event.defaultPrevented) return
       if (event.key === 'Escape') {
         event.stopPropagation()
-        onEscape()
+        escape.current()
         return
       }
       if (event.key !== 'Tab' || !panel) return
@@ -171,7 +174,7 @@ export const Dialog = (
       doc.body.style.overflow = previousOverflow
       previous?.focus()
     }
-  }, [onEscape])
+  }, [])
 
   return (
     <div css={style} className={bottomSheet ? 'bottom-sheet' : undefined}>
