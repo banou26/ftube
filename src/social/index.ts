@@ -9,6 +9,7 @@ export type {
   PresenceWire,
   SetupView,
   Unready,
+  Want,
 } from '@banou/social'
 
 export { social } from '@banou/social'

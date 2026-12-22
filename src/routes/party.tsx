@@ -9,6 +9,7 @@ import { defaultName } from '@banou/social/names'
 
 import { useDocumentTitle } from '../app'
 import { PartyAvatar } from '../components/party-avatar'
+import { PartyFriends } from '../components/party-friends'
 import { endMessage, failMessage, hostFirst } from '../components/party-widget'
 import { inviteFromHash, party, partyLink } from '../party'
 import { useFollowing, useParty, usePartyPresence } from '../party/use-party'
@@ -340,7 +341,7 @@ const PartyPage = () => {
                     <div key={member.id} className='member' data-member={member.id}>
                       <PartyAvatar person={person} size={28} />
                       <span className='member-name'>{name}</span>
-                      {person && person.name !== name ? <span className='member-handle'>@{person.name}</span> : undefined}
+                      {person ? <span className='member-handle'>@{person.name}</span> : undefined}
                       {person?.friend ? <span className='badge friend'>Friend</span> : undefined}
                       {member.leader ? <span className='badge'>Host</span> : undefined}
                       {member.self ? <span className='badge you'>You</span> : undefined}
@@ -362,6 +363,7 @@ const PartyPage = () => {
                   )
                 })}
               </div>
+              <PartyFriends />
             </div>
 
             <div className='section'>

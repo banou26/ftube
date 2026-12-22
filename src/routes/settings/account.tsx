@@ -15,8 +15,8 @@ import { YoutubeLinksSettings } from '../../components/youtube-links-settings'
 import { checkGroups, useGroupSyncStatus } from '../../groups/sync-live'
 import { atHandle } from '../../session'
 import { getSettings } from '../../settings'
-import { loadedLiveActivitySocial, loadLiveActivitySocial, type LiveActivitySocial } from '../../social/live-activity-bridge'
 import { LIVE_ACTIVITY_STATUS_DISPLAY_OPTIONS } from '../../social/live-activity-settings'
+import { useSocial } from '../../social/use-social'
 
 const SettingsSync = () => {
   const { settingsState, lib } = useGroupSyncStatus()
@@ -127,27 +127,6 @@ export const NotificationSettings = ({ session }: SessionProps) => (
     <YouTubeAccountSettings page='NOTIFICATIONS' signedIn={session.signedIn} />
   </>
 )
-
-const UNAVAILABLE: Access = { ready: false, reason: 'unavailable' }
-
-/**
- * `@banou/social`, loaded with the broker frame as the page opens, and Social's access as it answers now and after
- * each change. Social's popup opens only from a call made inside the click, before any await, which a lazy import in
- * the click would come after.
- */
-const useSocial = () => {
-  const [social, setSocial] = useState<LiveActivitySocial | undefined>(loadedLiveActivitySocial)
-  const [access, setAccess] = useState<Access>()
-  const load = async () => {
-    const loaded = await loadLiveActivitySocial()
-    setSocial(loaded)
-    return loaded
-  }
-  const failed = () => setAccess(UNAVAILABLE)
-  useEffect(() => { void load().catch(failed) }, [])
-  useEffect(() => social?.onAccess(setAccess), [social])
-  return { social, access, retry: () => void load().then(loaded => loaded.access()).then(setAccess, failed) }
-}
 
 /** How Social stands with Discord, the press that goes with it and the part of Social's popup that opens. */
 const DISCORD = {

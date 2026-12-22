@@ -10,6 +10,7 @@ import { defaultName } from '@banou/social/names'
 import { party, PARTY_PATH, partyLink } from '../party'
 import { useFollowing, useParty, usePartyPresence } from '../party/use-party'
 import { PartyAvatar } from './party-avatar'
+import { PartyFriends } from './party-friends'
 import { Popup, useDismiss } from './ui/popup'
 import { partyOrigin } from '../origins'
 
@@ -366,6 +367,7 @@ export const PartyWidget = ({ store = party }: { store?: PartyStore } = {}) => {
                             </li>
                           ))}
                         </ul>
+                        <PartyFriends />
                         <div className='link-row'>
                           <input
                             readOnly

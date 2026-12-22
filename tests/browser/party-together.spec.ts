@@ -1,6 +1,9 @@
 import type { Browser, Page } from '@playwright/test'
 
+import type { MockAccess } from './mock-social'
+
 import { installMockPlayback } from './mock-playback'
+import { installMockSocial, NOTHING, readSocialCalls, setMockAccess, tellMockAccess } from './mock-social'
 import { createRelayRoom, RELAY_INVITE } from './relay-room'
 import { answerLookups, dismissFknNotice, expect, test } from './test'
 
@@ -49,9 +52,9 @@ export const startShakaPlayback = async ({ video, startTime }) => {
 }
 `
 
-type Options = { settings?: object, loaded?: number }
+type Options = { settings?: object, loaded?: number, social?: MockAccess }
 
-const openViewer = async (browser: Browser, room: ReturnType<typeof createRelayRoom>, id: string, { settings = {}, loaded }: Options = {}) => {
+const openViewer = async (browser: Browser, room: ReturnType<typeof createRelayRoom>, id: string, { settings = {}, loaded, social }: Options = {}) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
   await answerLookups(context)
   const page = await context.newPage()
@@ -62,6 +65,7 @@ const openViewer = async (browser: Browser, room: ReturnType<typeof createRelayR
     ;(window as unknown as { __loaded?: number }).__loaded = loaded
   }, [settings, loaded] as const)
   await installMockPlayback(page)
+  await installMockSocial(page, social)
   await page.route('**/src/player/shaka.ts*', route =>
     route.fulfill({ status: 200, contentType: 'application/javascript', body: PLAYER_JS }))
   await page.route('https://sponsor.ajay.app/api/skipSegments/**', route => route.fulfill({
@@ -216,6 +220,42 @@ test.describe('watching together', () => {
     expect((await guest.now()).paused).toBe(true)
     await host.page.goBack()
     await expect.poll(guest.now).toMatchObject({ paused: false })
+    await close()
+  })
+
+  test('asks Social who your friends are only after a press, also from somebody signed out there', async ({ browser }) => {
+    const { host, close } = await meet(browser, { host: { social: { ready: false, reason: 'signed-out' } } })
+    const friends = host.page.getByRole('button', { name: 'Show friends from Social', exact: true })
+    const asks = async () => (await readSocialCalls(host.page)).filter(({ method }) => method === 'ask' || method === 'setup')
+    await host.page.getByRole('button', { name: /Hosting/ }).click()
+    await friends.click()
+    // Social opens its window only from the press itself
+    expect(await asks()).toEqual([{ method: 'ask', payload: { friends: true }, active: true }])
+
+    await setMockAccess(host.page, NOTHING)
+    await host.page.getByRole('link', { name: /Manage/ }).click()
+    await friends.click()
+    expect(await asks()).toHaveLength(2)
+    await expect(friends).toBeVisible()
+    await setMockAccess(host.page, { ready: true, posts: [], activity: false, asked: [], friends: true })
+    await tellMockAccess(host.page)
+    await expect(friends).toHaveCount(0)
+    await close()
+  })
+
+  test('the party page shows a Social name also when it is what the person is called', async ({ browser }) => {
+    const { host, close } = await meet(browser)
+    await host.page.evaluate(async () => {
+      const path = '/src/party/index.ts'
+      const { party } = await import(path) as typeof import('../../src/party')
+      const roster = party.roster.bind(party)
+      party.roster = () => roster().map(member => member.self
+        ? { ...member, name: 'mika', person: { name: 'mika', displayName: 'mika', friend: false, picture: '' } }
+        : member)
+    })
+    await host.page.getByRole('button', { name: /Hosting/ }).click()
+    await host.page.getByRole('link', { name: /Manage/ }).click()
+    await expect(host.page.locator('.member', { hasText: 'You' })).toContainText('mika@mika')
     await close()
   })
 

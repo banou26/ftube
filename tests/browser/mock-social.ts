@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 
 /** What Social answers an app, as `@banou/social`'s `Access`. */
 export type MockAccess =
-  | { ready: true, posts: string[], activity: boolean, asked: string[], integrations?: { discord: string } }
+  | { ready: true, posts: string[], activity: boolean, asked: string[], friends?: boolean, integrations?: { discord: string } }
   | { ready: false, reason: 'signed-out' | 'locked' | 'setup' | 'unavailable' }
 
 /** Social with nothing allowed or asked, as it answers an app it was never installed for. */
@@ -64,6 +64,7 @@ const social = {
     const asked = new Set(now.asked)
     if (want.posts && !want.posts.every(kind => now.posts.includes(kind))) asked.add('posts')
     if (want.activity && !now.activity) asked.add('activity')
+    if (want.friends && !now.friends) asked.add('friends')
     return Promise.resolve(tell(write({ ...now, asked: [...asked] })))
   },
   setup: (view) => {
@@ -134,8 +135,12 @@ export const installMockSocial = async (page: Page, initial: MockAccess = ALLOWE
 /** Keeps Social's first answer back, as it is for some seconds on a fresh page, until the returned call gives it. */
 export const holdSocialAnswer = async (page: Page) => {
   await page.addInitScript(() => sessionStorage.setItem('__mockSocialQuiet', '1'))
-  return () => page.evaluate(() => (window as unknown as { __mockSocialAnswer: () => void }).__mockSocialAnswer())
+  return () => tellMockAccess(page)
 }
+
+/** Has Social tell the page what it answers now. */
+export const tellMockAccess = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __mockSocialAnswer: () => void }).__mockSocialAnswer())
 
 /** Writes what Social answers from now on, as the person allowing or stopping it in Social's popup. */
 export const setMockAccess = (page: Page, access: MockAccess) =>
