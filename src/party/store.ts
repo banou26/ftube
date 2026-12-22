@@ -3,11 +3,11 @@
 import type * as rooms from '@fkn/lib/rooms'
 
 import type { Person, Presence, PresenceWire } from '../social'
-import type { ClockSample } from './clock'
+import type { ClockSample } from '@banou/watch-together/clock'
 import type { PartyMessage, PlaybackState } from './protocol'
 
-import { bestSample, clockSample, MAX_USABLE_RTT_MS } from './clock'
-import { advance } from './playback'
+import { bestSample, clockSample, MAX_USABLE_RTT_MS } from '@banou/watch-together/clock'
+import { advance } from '@banou/watch-together/playback'
 import { decodePartyMessage, displayName, encodePartyMessage, isHostOnly, videoIdOfPath } from './protocol'
 
 export type RoomsApi = Pick<typeof rooms, 'create' | 'join'>

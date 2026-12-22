@@ -1,6 +1,6 @@
 // Wire protocol for Watch Together rooms. Pure and import-free so it can be tested independently.
 
-import { PARTY_PATH } from './invite'
+import { DEFAULT_PARTY_PATH as PARTY_PATH } from '@banou/watch-together/invite'
 
 /** Host playback snapshot, with `at` stamped on the host's clock (milliseconds since epoch). */
 export type PlaybackState = {

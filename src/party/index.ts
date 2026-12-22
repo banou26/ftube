@@ -15,7 +15,7 @@ export type {
 export type { Person } from '../social'
 export type { PartyMessage, PlaybackState } from './protocol'
 
-export { inviteFromHash, PARTY_PATH, partyLink } from './invite'
+export { DEFAULT_PARTY_PATH as PARTY_PATH, inviteFromHash, partyLink } from '@banou/watch-together/invite'
 
 // Imported lazily after startPlatform() mounts the single broker frame, for the same reason src/groups/sync-live.ts
 // does: `@fkn/lib` and `@banou/social`, which pulls it in, adopt that frame as they load.
