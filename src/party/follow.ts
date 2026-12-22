@@ -14,6 +14,8 @@ export type Told =
 
 const ANSWER_AFTER_MS = 100
 const REPEAT_EVERY_MS = 10_000
+/** A leader not heard for this long is gone, or this computer slept. A tab in the background still repeats once a minute. */
+const SILENT_MS = 90_000
 
 const decode = (raw: unknown): Told | undefined => {
   if (!raw || typeof raw !== 'object') return undefined
@@ -32,7 +34,7 @@ const decode = (raw: unknown): Told | undefined => {
  */
 export const followFeature = defineFeature('follow', ({ party, send, onMessage, onLeaderChange, onMemberJoin, onActive, onEnd }) => {
   let ownPage: string | undefined
-  let ownPlayer: PlaybackState | undefined
+  let ownPlayer: { videoId: string, state: PlaybackState } | undefined
   // where the leader is, and its player there with `at` on this clock
   let page: string | undefined
   let player: PlaybackState | undefined
@@ -54,18 +56,19 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
   }
   const changed = () => { for (const listener of listeners) listener() }
 
+  // a player can come before its page, and the page before its player
+  const ownPlayerHere = () => ownPlayer?.videoId === videoIdOfPath(ownPage) ? ownPlayer?.state : undefined
   const tell = () => {
     if (!party.isLeader() || !ownPage) return
-    send({ t: 'state', path: ownPage, ...(ownPlayer ? { s: advance(ownPlayer, ownPlayer.at, Date.now()) } : {}) } satisfies Told)
+    const s = ownPlayerHere()
+    send({ t: 'state', path: ownPage, ...(s ? { s: advance(s, s.at, Date.now()) } : {}) } satisfies Told)
   }
   const goToPage = () => {
     if (!page || !following) return
     unheard = !pageListeners.size
     for (const listener of pageListeners) listener(page)
   }
-  const goToPlayer = (exact: boolean) => {
-    if (player && following) for (const listener of playerListeners) listener(exact)
-  }
+  const goToPlayer = (exact: boolean) => { for (const listener of playerListeners) listener(exact) }
 
   // one answer reaches everybody who asked meanwhile
   const answer = () => {
@@ -83,6 +86,8 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
     repeating = setInterval(tell, REPEAT_EVERY_MS)
   })
   onMessage((payload) => {
+    // a leader that asks is on no page itself, as after it opened /party anew
+    if (payload === null) player = undefined
     const told = decode(payload)
     if (!told) return
     if (told.t !== 'playback' && told.path !== page) {
@@ -109,8 +114,8 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
   onLeaderChange(({ previousLeaderId, leaderId }) => {
     if (leaderId !== previousLeaderId) page = player = undefined
     asking = !party.isLeader()
-    if (asking) send(null)
-    else if (ownPage) {
+    if (asking || !ownPage) send(null)
+    else {
       // it may have gone on while nobody heard it
       send({ t: 'nav', path: ownPage } satisfies Told)
       tell()
@@ -128,21 +133,25 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
     /** Where this tab is, told while it leads. A page that is no place to go, such as /party itself, is left out. */
     setPage: (path: string | undefined) => {
       if (!path || path === ownPage) return
-      if (videoIdOfPath(path) !== videoIdOfPath(ownPage)) ownPlayer = undefined
       ownPage = path
       if (!party.isLeader()) return
       send({ t: 'nav', path } satisfies Told)
-      if (ownPlayer) tell()
+      if (ownPlayerHere()) tell()
     },
-    /** This tab's player, told while it leads. Undefined once it has none to tell, which lets the others go. */
-    setPlayer: (state: PlaybackState | undefined) => {
-      const had = ownPlayer
-      ownPlayer = state
-      if (state && party.isLeader()) send({ t: 'playback', s: state } satisfies Told)
-      else if (had && !state) tell()
+    /** This tab's player of a video, told while it leads. Without a state it has nothing to tell any more, which lets the others go. */
+    setPlayer: (videoId: string, state?: PlaybackState) => {
+      // a player can close after the next one opened
+      if (!state && ownPlayer?.videoId !== videoId) return
+      const had = ownPlayerHere()
+      ownPlayer = state && { videoId, state }
+      const s = ownPlayerHere()
+      if (s && party.isLeader()) send({ t: 'playback', s } satisfies Told)
+      else if (had && !s) tell()
     },
-    /** Where the leader's player is now, for somebody on the same video. */
-    player: (videoId: string) => player && videoIdOfPath(page) === videoId ? advance(player, player.at, Date.now()) : undefined,
+    /** Where the leader's player is now, for somebody who follows it on the same video. */
+    player: (videoId: string) => following && player && videoIdOfPath(page) === videoId && Date.now() - player.at < SILENT_MS
+      ? advance(player, player.at, Date.now())
+      : undefined,
     following: () => following,
     /** Follow the leader or not. Turning it on, or on again, goes to its page and place at once. */
     set: (on: boolean) => {
@@ -157,7 +166,7 @@ export const followFeature = defineFeature('follow', ({ party, send, onMessage, 
       if (unheard) goToPage()
       return stop
     },
-    /** Told when the leader's player said something new. `exact` asks to be where it is at once. */
+    /** Told when the leader's player said something new, or following changed. `exact` asks to be where it is at once. */
     onPlayer: (listener: (exact: boolean) => void) => add(playerListeners, listener),
     /** Told when following was turned on or off. */
     subscribe: (listener: () => void) => add(listeners, listener),

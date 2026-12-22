@@ -49,7 +49,8 @@ import { getEffectivePlaybackRate, getEffectiveQuality, subscribeTabPlayback, up
 import { Dialog } from '../components/ui/dialog'
 import { showToast } from '../components/ui/toast'
 import { PartyPlayback } from '../components/party-playback'
-import { useParty } from '../party/use-party'
+import { party } from '../party'
+import { useFollowing, useParty } from '../party/use-party'
 import { AudioPermissionPrompt } from './audio-prompt'
 import { AmbientBars, useWatchAmbientSurface } from './ambient-glow'
 import { Bezel } from './bezel'
@@ -663,6 +664,8 @@ const VideoPlayer = (
   const sleepTimer = useSleepTimer(() => {
     if (!getSettings().sleepTimerEnabled) return
     markExplicitPause()
+    // the party would start it again
+    if (party.follow.player(videoId)) party.follow.set(false)
     videoRef.current?.pause()
     if (docked) showToast('Sleep timer has been turned off')
     else setTimesUp(true)
@@ -799,8 +802,9 @@ const VideoPlayer = (
     void element.play().catch(() => {})
   }, [isLive, activeClip, clipSuspended, isEmbed, loopStart])
 
-  // the next video would take an open song panel with it
-  const held = songOpen || (sleepTimerEnabled && (timesUp || sleepTimer === 'end'))
+  useFollowing()
+  // the next video would take an open song panel with it, and in a party it is the host's to open
+  const held = songOpen || Boolean(party.follow.player(videoId)) || (sleepTimerEnabled && (timesUp || sleepTimer === 'end'))
   const ending = state.ended && !repeatActive && !activeClip && upNext
     ? endAction({ queued: !held && upNext.queued(), autoplay: upNext.autoplay, pick: upNext.pick, cancelled: cancelled || held })
     : undefined
@@ -1047,7 +1051,8 @@ const VideoPlayer = (
     }
     const onTimeUpdate = () => {
       if (latest.current.activeClip && !latest.current.clipSuspended) return
-      const to = video.seeking ? undefined : skipTarget(sponsors.current, video.currentTime, excused.current, latest.current.sponsorRules)
+      // the host of a party skips for everybody
+      const to = video.seeking || party.follow.player(videoId) ? undefined : skipTarget(sponsors.current, video.currentTime, excused.current, latest.current.sponsorRules)
       if (to !== undefined) skip(video, to)
     }
     video.addEventListener('playing', onPlaying)

@@ -80,11 +80,15 @@ const newMember = async (room: RoomLike, storage: StorageLike): Promise<Member> 
   door.room = room
   const party = createPartyStore(loadPartyRooms, storage)
   let page: string | undefined
+  let own: string | undefined
   party.follow.onPage((path) => { page = path })
   await (storage.getItem('yt-client:party-invite') ? party.resume() : room.owner === room.self.id ? party.create() : party.join(room.invite))
   return {
-    setPage: party.follow.setPage,
-    setPlayer: party.follow.setPlayer,
+    setPage: (path) => {
+      own = videoIdOfPath(path)
+      party.follow.setPage(path)
+    },
+    setPlayer: state => party.follow.setPlayer(own!, state),
     say: party.chat.send,
     seen: () => {
       const state = party.getState()

@@ -12,6 +12,7 @@ import { Link, useLocation, useSearch } from 'wouter'
 
 import { useDismissed } from '../components/dismissed-videos'
 import { setMobileSearchOpen, shouldCollapseMiniplayer, useMobileSearchOpen } from '../components/mobile-search'
+import { party } from '../party'
 import { getSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
 import { isAllowedWithHideShorts } from '../shorts-filter'
 import { isSpaceTarget, isTypingTarget } from './controls'
@@ -1036,6 +1037,7 @@ const PersistentPlayer = ({ phone }: { phone: boolean }) => {
         return
       }
       behind.current ??= `${window.location.pathname}${window.location.search}`
+      party.follow.setPage(upNextHref({ id: target.id, list: target.list, index: target.index }))
     }
     openPlayer({ videoId: target.id, startAt: target.startAt, title: target.title ?? undefined, list: target.list, index: target.index })
   }

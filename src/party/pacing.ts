@@ -17,15 +17,32 @@ export const paced = (work: () => void, ms: number) => {
 }
 
 /**
- * Passes on what the leader's player reports. The engine holds a video that buffers at speed 0, which still counts as
- * playing. After `ms` of that it is told as paused, so the others wait with it.
+ * Passes on where the leader's player is. One that has nothing to play is told after `ms` as paused, so the others wait
+ * with it, and until then not at all: a player that starts again stands at 0 for a moment.
  */
-export const patient = (video: { playbackRate: number }, tell: (state: PlaybackState) => void, ms: number) => {
+export const patient = (video: HTMLVideoElement, tell: (state: PlaybackState) => void, ms: number) => {
   let held: ReturnType<typeof setTimeout> | undefined
-  const report = (state: PlaybackState) => {
+  const say = (paused: boolean) => tell({ paused, time: video.currentTime, rate: video.playbackRate || 1, at: Date.now() })
+  const release = () => {
     clearTimeout(held)
-    tell(state)
-    if (!state.paused && video.playbackRate === 0) held = setTimeout(() => tell({ ...state, paused: true, at: Date.now() }), ms)
+    held = undefined
   }
-  return Object.assign(report, { stop: () => clearTimeout(held) })
+  const report = () => {
+    if (video.readyState > (video.paused ? video.HAVE_METADATA : video.HAVE_CURRENT_DATA)) {
+      release()
+      say(video.paused)
+    } else {
+      held ??= setTimeout(() => {
+        held = undefined
+        if (video.readyState > video.HAVE_NOTHING) say(true)
+      }, ms)
+    }
+  }
+  for (const type of ['waiting', 'playing']) video.addEventListener(type, report)
+  return Object.assign(report, {
+    stop: () => {
+      release()
+      for (const type of ['waiting', 'playing']) video.removeEventListener(type, report)
+    },
+  })
 }

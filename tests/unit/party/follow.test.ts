@@ -41,7 +41,7 @@ describe('following whoever leads', () => {
     const [host, guest] = [tab(room, 'host'), tab(room, 'guest')]
     await host.party.create()
     host.follow.setPage(WATCH)
-    host.follow.setPlayer({ paused: false, time: 10, rate: 1, at: Date.now() })
+    host.follow.setPlayer('abc', { paused: false, time: 10, rate: 1, at: Date.now() })
     await pass(5_000)
     await guest.party.join(room.invite)
     await pass()
@@ -68,13 +68,13 @@ describe('following whoever leads', () => {
     const { host, guest } = await pair()
     guest.follow.set(false)
     host.follow.setPage(WATCH)
-    host.follow.setPlayer({ paused: true, time: 42, rate: 1, at: Date.now() })
+    host.follow.setPlayer('abc', { paused: true, time: 42, rate: 1, at: Date.now() })
     await pass()
     expect(guest.went).toEqual(['/'])
-    expect(guest.heard).toEqual([])
+    expect(guest.heard.filter(({ at }) => at !== undefined)).toEqual([])
     guest.follow.set(true)
     expect(guest.went).toEqual(['/', WATCH])
-    expect(guest.heard).toEqual([{ at: 42, exact: true }])
+    expect(guest.heard.at(-1)).toEqual({ at: 42, exact: true })
     // Catch up is the same call
     guest.follow.setPage('/settings')
     guest.follow.set(true)
@@ -83,14 +83,14 @@ describe('following whoever leads', () => {
 
   it('lets a guest go once the host tells its player no more, as from /party', async () => {
     const { room, host, guest } = await pair(WATCH)
-    host.follow.setPlayer({ paused: false, time: 10, rate: 1, at: Date.now() })
+    host.follow.setPlayer('abc', { paused: false, time: 10, rate: 1, at: Date.now() })
     await pass()
     expect(guest.follow.player('abc')).toBeDefined()
-    host.follow.setPlayer(undefined)
+    host.follow.setPlayer('abc')
     await pass()
     expect(guest.follow.player('abc')).toBeUndefined()
     // an old host says so with its next repeat
-    host.follow.setPlayer({ paused: false, time: 10, rate: 1, at: Date.now() })
+    host.follow.setPlayer('abc', { paused: false, time: 10, rate: 1, at: Date.now() })
     await pass()
     expect(guest.follow.player('abc')).toBeDefined()
     room.say('host', JSON.stringify({ wt: 1, t: 'f', f: 'follow', d: { t: 'state', path: WATCH } }))
@@ -98,9 +98,60 @@ describe('following whoever leads', () => {
     expect(guest.follow.player('abc')).toBeUndefined()
   })
 
+  it('lets the guests go once the host opens /party anew, which has no page to tell', async () => {
+    const { room, host, guest } = await pair(WATCH)
+    host.follow.setPlayer('abc', { paused: false, time: 60, rate: 1, at: Date.now() })
+    await pass()
+    expect(guest.follow.player('abc')).toBeDefined()
+    room.say('host', JSON.stringify({ wt: 1, t: 'f', f: 'follow', d: null }))
+    await pass()
+    expect(guest.follow.player('abc')).toBeUndefined()
+    const fresh = tab(room, 'host')
+    const before = room.sent.length
+    await fresh.party.join(room.invite)
+    await pass()
+    expect(room.sent.slice(before).filter(({ text }) => text.includes('"follow"')).map(({ text }) => JSON.parse(text).d)).toContain(null)
+  })
+
+  it('goes on without a host that is not heard any more, as after this computer slept', async () => {
+    const { host, guest } = await pair(WATCH)
+    host.follow.setPlayer('abc', { paused: false, time: 10, rate: 1, at: Date.now() })
+    await pass()
+    vi.setSystemTime(Date.now() + 60_000)
+    expect(guest.follow.player('abc')!.time).toBeCloseTo(71, 0)
+    vi.setSystemTime(Date.now() + 60_000)
+    expect(guest.follow.player('abc')).toBeUndefined()
+    // and back with its next word
+    await pass(10_000)
+    expect(guest.follow.player('abc')!.time).toBeCloseTo(141, 0)
+  })
+
+  it('tells a player with the page of its video, whichever comes first', async () => {
+    const { host, guest } = await pair(WATCH)
+    const paused = { paused: true, time: 60, rate: 1, at: Date.now() }
+    // to the home page, where the docked player tells nothing, and Back
+    host.follow.setPlayer('abc', paused)
+    host.follow.setPlayer('abc')
+    host.follow.setPage('/')
+    host.follow.setPlayer('abc', paused)
+    await pass()
+    expect(guest.went).toEqual([WATCH, '/'])
+    host.follow.setPage(WATCH)
+    await pass()
+    expect(guest.follow.player('abc')).toMatchObject({ paused: true, time: 60 })
+    // the next video's player starts before its page is told and before this one's is gone
+    host.follow.setPlayer('next', { ...paused, time: 5 })
+    host.follow.setPlayer('abc')
+    await pass()
+    expect(guest.follow.player('abc')).toBeUndefined()
+    host.follow.setPage('/watch?v=next')
+    await pass()
+    expect(guest.follow.player('next')).toMatchObject({ paused: true, time: 5 })
+  })
+
   it('keeps the place in the video when only its address changes', async () => {
     const { room, host, guest } = await pair(`${WATCH}&list=mix`)
-    host.follow.setPlayer({ paused: true, time: 42, rate: 1, at: Date.now() })
+    host.follow.setPlayer('abc', { paused: true, time: 42, rate: 1, at: Date.now() })
     await pass()
     host.follow.setPage(WATCH)
     await pass()
@@ -160,7 +211,7 @@ describe('following whoever leads', () => {
 
   it('repeats a paused host for tabs that do not ask', async () => {
     const { room, host } = await pair(WATCH)
-    host.follow.setPlayer({ paused: true, time: 42, rate: 1, at: Date.now() })
+    host.follow.setPlayer('abc', { paused: true, time: 42, rate: 1, at: Date.now() })
     await pass()
     const before = room.sent.length
     await pass(30_000)
@@ -207,7 +258,7 @@ describe('following whoever leads', () => {
     await pass()
     expect(host.went).toEqual(['/shorts'])
     guest.follow.setPage(WATCH)
-    guest.follow.setPlayer({ paused: true, time: 7, rate: 1, at: Date.now() })
+    guest.follow.setPlayer('abc', { paused: true, time: 7, rate: 1, at: Date.now() })
     await pass()
     expect(host.went).toEqual(['/shorts', WATCH])
     expect(host.follow.player('abc')).toMatchObject({ paused: true, time: 7 })

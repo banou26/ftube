@@ -12,7 +12,7 @@ const HOLD_MS = 1_000
 
 /**
  * Keeps `<video>` with the party: play, pause, position and speed. Whoever leads tells from the undocked watch page only.
- * The others stay with it on the watch page and in the docked miniplayer.
+ * The others stay with it on the watch page and in the docked miniplayer, and get their own speed back afterwards.
  */
 export const PartyPlayback = ({ video, videoId, isLive, docked, onUserPause }: { video: HTMLVideoElement, videoId: string, isLive: boolean, docked: boolean, onUserPause?: () => void }) => {
   const state = useParty()
@@ -22,23 +22,44 @@ export const PartyPlayback = ({ video, videoId, isLive, docked, onUserPause }: {
   paused.current = onUserPause
 
   useEffect(() => {
-    if (!tells && !follows) return
+    if (!tells) return
     const { follow } = party
     const link = linkMedia(video)
+    const tell = patient(video, state => follow.setPlayer(videoId, state), HOLD_MS)
+    link.onReport(tell)
+    return () => {
+      tell.stop()
+      link.dispose()
+      follow.setPlayer(videoId)
+    }
+  }, [tells, video, videoId])
+
+  useEffect(() => {
+    if (!follows) return
+    const { follow } = party
+    const link = linkMedia(video)
+    let led = false
+    const letGo = () => {
+      if (led) video.playbackRate = video.defaultPlaybackRate
+      led = false
+    }
     const keepUp = (exact = false) => {
-      const there = follow.following() ? follow.player(videoId) : undefined
-      if (there && link.follow(there, exact).pause) paused.current?.()
+      const there = follow.player(videoId)
+      if (!there) return letGo()
+      led = true
+      if (link.follow(there, exact).pause) paused.current?.()
     }
     // a clip or a repeat of the viewer's own moves the video again after each correction
     const own = paced(() => keepUp(), OWN_MOVES_MS)
-    const tell = patient(video, follow.setPlayer, HOLD_MS)
-    const stops = follows ? [follow.onPlayer(keepUp), link.onReport(own), own.stop] : [link.onReport(tell), tell.stop]
+    const off = follow.onPlayer(keepUp)
+    link.onReport(own)
     return () => {
-      for (const stop of stops) stop()
+      off()
+      own.stop()
       link.dispose()
-      if (tells) follow.setPlayer(undefined)
+      letGo()
     }
-  }, [tells, follows, video, videoId])
+  }, [follows, video, videoId])
 
   return null
 }
