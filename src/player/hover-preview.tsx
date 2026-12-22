@@ -19,6 +19,7 @@ import { claimPreviewAudio, releasePreviewAudio, reservePreviewAudio } from './a
 import { cardState } from './card-params'
 import { clock } from './controls'
 import { computeHoverDwellMs } from './hover-dwell'
+import { placeOf } from './places'
 import { warmShaka } from './prefetch'
 import { previewSeekStep } from './preview-seek'
 import { SeekKnob } from './seek-knob'
@@ -614,7 +615,9 @@ export const HoverPreview = (
         const api = await startEngine({ warmAgent: true })
         if (abort.signal.aborted || token !== activeToken) return
         const maxHeight = Math.min(PREVIEW_MAX_HEIGHT, Math.max(240, Math.ceil(video.getBoundingClientRect().height * devicePixelRatio)))
-        const sessionPromise = api.openPlayback(videoId, maxHeight, playerParams, undefined, true)
+        // a video left half way goes on in its preview already, as it does once opened
+        const from = (carryTime ? placeOf(videoId) : undefined) ?? 0
+        const sessionPromise = api.openPlayback(videoId, maxHeight, playerParams, undefined, from > 0 ? { preview: true, startTimeMs: from * 1_000 } : true)
         void sessionPromise.catch(() => {})
         ownedSession = { api, promise: sessionPromise }
         const { startShakaPlayback } = await shakaModule
@@ -629,7 +632,7 @@ export const HoverPreview = (
           preview: true,
           bufferingGoal: PREVIEW_BUFFER_GOAL,
           sessionPromise,
-          startTime: 0,
+          startTime: from,
           signal: abort.signal,
           onError: notifyFailed,
         })

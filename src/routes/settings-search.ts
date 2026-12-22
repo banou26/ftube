@@ -126,6 +126,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     ['playback-quality', 'Default quality', 'quality|default quality|resolution|1080p|1440p|2160p|4k|720p|hd|auto|video'],
     ['theater-mode', 'Theater mode', 'theater|cinema|wide|player size|layout'],
     ['autoplay', 'Autoplay', 'autoplay|up next|queue|continuous|auto play'],
+    ['resume-videos', 'Resume where you left off', 'resume|continue|left off|position|progress|remember|start over|beginning'],
     ['stable-volume', 'Stable Volume', 'stable volume|loudness|normalization|audio|sound|drc'],
     ['frame-generation', 'Interpolate videos to 60 fps', '60 fps|fps|frame rate|framerate|interpolation|interpolate|smooth|frame generation|framegen|motion|flyhigh|smooth video', {
       fallbackSelector: '[data-setting-row="frame-generation"]',

@@ -33,6 +33,7 @@ import { deleteImportedHistory, readImportedHistory } from '../history/store'
 import { startPlatform } from '../engine/platform'
 import { matchesGlobalFeedRules } from '../feeds/filter'
 import { useFeedViewSettings } from '../feeds/settings'
+import { forgetPlaces } from '../player/places'
 import { channelKey, useSession } from '../session'
 import { useSetting } from '../settings'
 import { signIn } from '../sign-in'
@@ -894,7 +895,9 @@ const AccountHistory = () => {
         if (result.error || result.data?.removeFromHistory !== videoId) {
           restore()
           showToast(result.error ? lineFor(result.error) : 'Could not remove from watch history')
+          return
         }
+        forgetPlaces(videoId)
       },
     })
     pending.current.set(videoId, toast)
@@ -925,6 +928,7 @@ const AccountHistory = () => {
         showToast(result.error ? lineFor(result.error) : 'Could not clear watch history')
         return
       }
+      forgetPlaces()
       setClearOpen(false)
       const toasts = [...pending.current.values()]
       pending.current.clear()

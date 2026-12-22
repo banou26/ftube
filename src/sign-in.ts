@@ -16,6 +16,7 @@ import { afterCloudCheck } from './engine/session-recovery'
 import { BROWSER_SIGN_IN_REASON, clearSignedIn, ensureSignedIn, markSignedIn, readAuthSource, readAuthUser, readChannel, readSignedIn, storeAuthUser, storeChannel } from './engine/signed-in'
 import { clearDismissedNotifications } from './notifications/dismissed'
 import { exitFullscreenIfActive } from './player/fullscreen'
+import { forgetPlaces } from './player/places'
 import { mountSignInModal } from './sign-in-modal'
 import { WEB_CLIENT_VERSION } from './sources/youtube/client-version'
 import { clearSeenSubscriptions } from './subscriptions/seen'
@@ -871,6 +872,7 @@ export const signOut = async () => {
     clearSignedIn()
     clearSeenSubscriptions()
     clearDismissedNotifications()
+    forgetPlaces()
     clearUndo()
     resetEngine()
     stopAgentHost()
@@ -888,6 +890,7 @@ export const signOut = async () => {
   clearSignedIn()
   clearSeenSubscriptions()
   clearDismissedNotifications()
+  forgetPlaces()
   clearUndo()
   resetEngine()
   stopAgentHost()

@@ -26,6 +26,10 @@ const KEPT: { title: string, what: string }[] = [
     what: 'Up to 500 videos you marked "Not interested" and up to 500 channels you marked "Don\'t recommend channel", stored in this browser and synced in encrypted form when signed in to FKN so they stay hidden across visits and devices. Kept until you undo them or reset them in Settings.',
   },
   {
+    title: 'Where you left videos',
+    what: 'The IDs of up to 500 videos you started and did not finish, with the second you left each one at, stored locally in this browser so a video opened again goes on there. A video leaves the list when you finish it or remove it from your watch history. All of them go when you clear your watch history, turn off Resume where you left off in Settings, or sign out of YouTube.',
+  },
+  {
     title: 'Recommendation categories',
     what: 'Your choices for the “In case you missed it” rows, Home topic groups and dismissed topics stay in feed settings until you restore them. Dismissing a whole row saves a display preference without storing the videos in it.',
   },

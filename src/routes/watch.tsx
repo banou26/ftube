@@ -29,7 +29,6 @@ import DescriptionBox from '../components/description-box'
 import { isDismissedVideo, useDismissed } from '../components/dismissed-videos'
 import { matchesGlobalFeedRules } from '../feeds/filter'
 import { useFeedViewSettings } from '../feeds/settings'
-import { parseWatchStartSeconds } from '../components/format'
 import { OpenOriginalOnceButton } from '../components/open-original-once'
 import { GroupsDialog } from '../components/groups-button'
 import { HypeDialog, type HypeAwardResult } from '../components/hype-dialog'
@@ -56,6 +55,7 @@ import { gql } from '../generated'
 import { FTUBE_SHARE_ORIGIN } from '../origins'
 import { registerWatchAmbientStage, useFullPageAmbientActive } from '../player/ambient-glow'
 import { cardParamsIn } from '../player/card-params'
+import { markStarted, startIn } from '../player/places'
 import { parseClipParams, sameClipRange, setClipParams } from '../player/clips'
 import { useDeArrow } from '../player/dearrow'
 import { watchLink } from '../player/links'
@@ -1207,7 +1207,8 @@ const WatchPage = () => {
   // `index` is 1-BASED in the URL, matching youtube.com, while the schema takes a 0-based `playlistIndex`
   const listId = params.get('list') ?? undefined
   // app.tsx keeps `t`, `start`, and `end` out of the route identity, so changing them does NOT remount the player
-  const startAt = parseWatchStartSeconds(params)
+  const [startAt] = useState(() => startIn(params))
+  useEffect(() => { if (startAt !== undefined) markStarted() }, [search])
   const clipParam = useMemo(() => parseClipParams(search), [search])
   const indexParam = Number(params.get('index'))
   const playlistIndex = Number.isInteger(indexParam) && indexParam > 0 ? indexParam - 1 : undefined

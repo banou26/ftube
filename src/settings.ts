@@ -66,6 +66,7 @@ export { DEFAULT_SPONSOR_COLOR }
 export type Settings = PlayerProfileDraft & {
   theme: ThemePreference
   autoplay: boolean
+  resumeVideos: boolean
   /** Remove a saved reminder only after uninterrupted, complete Watch playback. */
   removeWatchedLater: boolean
   /** Advance in the full Shorts feed. The miniplayer has its own autoplay switch. */
@@ -141,6 +142,7 @@ export type Settings = PlayerProfileDraft & {
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'device',
   autoplay: true,
+  resumeVideos: true,
   removeWatchedLater: false,
   shortsAutoAdvance: false,
   shortsAutoplay: true,
@@ -233,6 +235,7 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
   return {
     theme: theme === 'light' || (theme === 'dark' && stored.themeChosen === true) ? theme : DEFAULT_SETTINGS.theme,
     autoplay: typeof stored.autoplay === 'boolean' ? stored.autoplay : DEFAULT_SETTINGS.autoplay,
+    resumeVideos: typeof stored.resumeVideos === 'boolean' ? stored.resumeVideos : DEFAULT_SETTINGS.resumeVideos,
     removeWatchedLater: stored.removeWatchedLater === true,
     shortsAutoAdvance: stored.shortsAutoAdvance === true,
     shortsAutoplay: typeof stored.shortsAutoplay === 'boolean' ? stored.shortsAutoplay : DEFAULT_SETTINGS.shortsAutoplay,

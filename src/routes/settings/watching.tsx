@@ -17,6 +17,7 @@ import {
 import { CAPTION_OPTIONS, captionDeclarations } from '../../player/caption-style'
 import { DEARROW_URL } from '../../player/dearrow'
 import { FRAME_GEN_TARGET_FPS, frameGenSupported } from '../../player/frame-gen'
+import { forgetPlaces } from '../../player/places'
 import { MAX_RATE_OPTIONS, rateDetail } from '../../player/rates'
 import { getSleepTimer, setSleepTimer, SLEEP_MINUTES, sleepDuration, subscribeSleepTimer } from '../../player/sleep-timer'
 import { SpeedPicker } from '../../player/speed-picker'
@@ -120,6 +121,11 @@ export const PlaybackSettings = ({ settings, onUpdate }: PreferenceProps) => {
             onChange={(theater: Settings['theater']) => onUpdate({ theater })} />
           <CheckboxRow targetId='autoplay' label='Autoplay' checked={settings.autoplay}
             onChange={() => onUpdate({ autoplay: !settings.autoplay })} />
+          <CheckboxRow targetId='resume-videos' label='Resume where you left off' checked={settings.resumeVideos}
+            onChange={() => {
+              onUpdate({ resumeVideos: !settings.resumeVideos })
+              if (settings.resumeVideos) forgetPlaces()
+            }} />
           <CheckboxRow targetId='stable-volume' label='Stable Volume' checked={settings.stableVolume}
             onChange={() => onUpdate({ stableVolume: !settings.stableVolume })} />
           <CheckboxRow label={`Interpolate videos to ${FRAME_GEN_TARGET_FPS} fps`} targetId='frame-generation'

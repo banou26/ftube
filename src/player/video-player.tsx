@@ -43,6 +43,7 @@ import { registerSeek, clearSeek } from './seek'
 import { clampToWindow, liveBarState, liveResumeTime, seekWindow, timeAtShare } from './seek-window'
 import { closePlayer, getPlayerSession, setPanel, setPlayerPaused, setPlayerPlayingHeight, setPlayerStoryboards, setPlayingChapter } from './session'
 import { observeWatchCompletion } from './watch-later'
+import { keepPlace, placeOf } from './places'
 import { isEasterEggHeaderActive } from '../easter-egg/header-bridge'
 import { getSettings, holdVideoSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
 import { getEffectivePlaybackRate, getEffectiveQuality, subscribeTabPlayback, updateTabPlayback } from './tab-playback'
@@ -559,7 +560,13 @@ const VideoPlayer = (
     setVideoElement(node)
     onVideoElement?.(node)
   }, [onVideoElement])
-  const resumeAt = useRef(startAt ?? 0)
+  const [opensAt] = useState(() => {
+    const state = party.getState()
+    // the leader of a party says where the others are
+    const led = state.status === 'active' && !state.isLeader
+    return startAt ?? (isEmbed || isShort || clip || led ? undefined : placeOf(videoId)) ?? 0
+  })
+  const resumeAt = useRef(opensAt)
   const sourceKeyRef = useRef(`${videoId}:${startAt ?? 0}`)
   const nextSourceKey = `${videoId}:${startAt ?? 0}`
   if (sourceKeyRef.current !== nextSourceKey) {
@@ -1088,6 +1095,7 @@ const VideoPlayer = (
     let settled = false
     let restarting = false
     let startupTimer: ReturnType<typeof setTimeout> | undefined
+    let stopKeeping: (() => void) | undefined
     const clearStartupTimer = () => {
       clearTimeout(startupTimer)
       startupTimer = undefined
@@ -1303,6 +1311,9 @@ const VideoPlayer = (
           () => video.currentTime,
         )
       }
+      if (!isEmbed && !isShort && !controller.isLive) {
+        stopKeeping = keepPlace(video, videoId, () => Boolean(latest.current.activeClip && !latest.current.clipSuspended))
+      }
       setPlayer(controller.player)
       setHeights(controller.heights)
       setQualityOptions(controller.qualityOptions)
@@ -1369,6 +1380,7 @@ const VideoPlayer = (
       document.removeEventListener('visibilitychange', onVisibility)
       video.removeEventListener('timeupdate', played)
       clearTimeout(retryTimer)
+      stopKeeping?.()
       if (!isEmbed) clearSeek(videoId)
       embedRef.current?.onControllerReady?.(undefined)
       setPlayer(undefined)
