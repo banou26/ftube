@@ -2,12 +2,12 @@ import type { Page } from '@playwright/test'
 
 import { expect, test } from './test'
 
-const mountHarness = async (page: Page, path: string, mount: string, argument: boolean) => {
-  await page.evaluate(async ({ path, mount, argument }) => {
+/** Draws a part of the app, again when the dev server met a new dependency in it and reloads the page. */
+const mountHarness = (page: Page, path: string, mount: string, argument: boolean) =>
+  expect(() => page.evaluate(async ({ path, mount, argument }) => {
     const harness = await import(path) as Record<string, (argument: boolean) => void>
     harness[mount]!(argument)
-  }, { path, mount, argument })
-}
+  }, { path, mount, argument })).toPass({ timeout: 60_000 })
 
 const engineReady = async (page: Page) => {
   await page.goto('/settings')
