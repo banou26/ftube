@@ -56,14 +56,14 @@ test.beforeAll(async () => {
 
 test.afterAll(() => closeServer?.())
 
-type Told = { opened: unknown[], prefetched: unknown[], segments: number, downloads: unknown[], dead?: boolean, settling?: boolean }
+type Told = { opened: unknown[], closed: unknown[], prefetched: unknown[], segments: number, downloads: unknown[], dead?: boolean, settling: number }
 
 const told = (page: Page) => page.evaluate(() => (window as unknown as { told: Told }).told)
 
 /**
  * A YouTube that has one video, and that no call reaches without a connection. A first download held stops halfway, and
- * a stream held after its first seconds fails once the connection is gone, or `told.dead`. `told.settling` fails the next
- * ask for a video's page.
+ * a stream held after its first seconds fails once the connection is gone, or `told.dead`. The next `told.settling` asks
+ * for a video's page fail, and `settling` in the session's storage is how many do from the start.
  */
 const open = async (page: Page, path: string, held?: 'download' | 'stream') => {
   await hideFknNotice(page)
@@ -76,7 +76,7 @@ const open = async (page: Page, path: string, held?: 'download' | 'stream') => {
   await installEngineHook(page, ({ session, formats, files, held }) => {
     const bytes = (base64: string) => Uint8Array.from(atob(base64), char => char.charCodeAt(0)).buffer
     const media = { video: bytes(files.video), audio: bytes(files.audio) }
-    const told: Told = { opened: [], prefetched: [], segments: 0, downloads: [] }
+    const told: Told = { opened: [], closed: [], prefetched: [], segments: 0, downloads: [], settling: Number(sessionStorage.getItem('settling')) }
     Object.assign(window, { told })
     let cancelled = () => {}
     let polls = 0
@@ -84,6 +84,7 @@ const open = async (page: Page, path: string, held?: 'download' | 'stream') => {
     return {
       call: async ({ method, args, next }) => {
         if (method === 'openPlayback') told.opened.push(args[4] ?? {})
+        if (method === 'closePlayback') told.closed.push(args[0])
         if (method === 'prefetchPlayback') told.prefetched.push(args[0])
         if (method === 'requestSegment') told.segments += 1
         if (!navigator.onLine) throw new TypeError('Failed to fetch')
@@ -117,8 +118,11 @@ const open = async (page: Page, path: string, held?: 'download' | 'stream') => {
         }
         if (method === 'cancelDownload') return cancelled()
         if (method === 'watch') {
-          // a call made the moment the connection is back
-          if (told.settling) { told.settling = false; throw new TypeError('Failed to fetch') }
+          // as a call made the moment the connection is back
+          if (told.settling > 0) {
+            told.settling -= 1
+            throw new TypeError('Failed to fetch')
+          }
           return { ...await next(...args) as object, chapters: [{ title: 'The start', startSeconds: 0 }, { title: 'The end', startSeconds: 8 }] }
         }
         return next(...args)
@@ -212,7 +216,7 @@ test('a kept video plays without a connection in a page opened then, with its ca
   // YouTube's own page takes the place of the stored one once it can
   const suggestion = page.locator('main aside').getByRole('link', { name: 'Second Preview Video' }).first()
   await expect(suggestion).toHaveCount(0)
-  await page.evaluate(() => { (window as unknown as { told: Told }).told.settling = true })
+  await page.evaluate(() => { (window as unknown as { told: Told }).told.settling = 1 })
   await page.context().setOffline(false)
   await expect(suggestion).toBeVisible({ timeout: 30_000 })
 })
@@ -228,17 +232,14 @@ test('with a connection the copy plays too and counts as watched, until a qualit
   await page.locator('main').getByRole('button', { name: 'Download', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Download' }).getByRole('button', { name: 'Kept in FTube' })).toBeDisabled()
 
-  // YouTube's page comes at the second try, after the stored one
-  await page.addInitScript(() => {
-    const { told } = window as unknown as { told?: Told }
-    if (told) told.settling = true
-  })
+  // the page and its player each ask for YouTube's page, and get the stored one
+  await page.evaluate(() => sessionStorage.setItem('settling', '2'))
   await page.reload()
   await expect.poll(() => at(page), { timeout: 30_000 }).toBeGreaterThan(1)
   await expect(page.locator('main aside').getByRole('link', { name: 'Second Preview Video' }).first()).toBeVisible()
   await expect(quality(page)).toHaveAccessibleDescription('Kept in FTube')
   // the one stream opened is the word to YouTube that somebody watches, and it loads nothing
-  await expect.poll(() => told(page)).toMatchObject({ opened: [{ prewarm: false }], segments: 0 })
+  await expect.poll(() => told(page)).toMatchObject({ opened: [{ prewarm: false }], closed: ['stream'], segments: 0, settling: 0 })
   expect((await told(page)).prefetched).not.toContain('dockvid0001')
   await expect(await qualities(page)).toHaveText(['Auto', 'Sound only', /^Kept in FTube/])
   await page.keyboard.press('Escape')
@@ -301,6 +302,8 @@ test('a video kept as its sound alone plays that, and goes for good when it is r
 
   await context.setOffline(false)
   await page.reload()
+  await expect(quality(page)).toHaveAccessibleDescription('Kept in FTube')
+  await expect(quality(page)).toBeEnabled()
   await pickQuality(page, 'Auto')
   await expect.poll(() => wide(page)).toBe(256)
 
