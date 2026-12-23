@@ -189,7 +189,7 @@ test('Watch clip URL enters Clip playback mode, loops and constrains playback to
 
   // Seeking via keyboard stays constrained inside [12, 15].
   await page.keyboard.press('End')
-  expect(await video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeLessThan(15)
+  expect(await video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeLessThanOrEqual(15)
   await page.keyboard.press('ArrowLeft')
   expect(await video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(12)
 
