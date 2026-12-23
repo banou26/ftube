@@ -50,6 +50,9 @@ export type GroupSyncStatus = {
 
 const REFRESH_MS = 3 * 60_000
 const STARTUP_RETRY_DELAYS_MS = [5_000, 15_000] as const
+// how long a step waits for the account's ID, which it can do without, and how long once this page knows it
+const ID_BOUND_MS = 3_000
+const KNOWN_ID_BOUND_MS = 500
 
 const STATE_BY_OUTCOME: Record<SyncOutcome, GroupSyncState> = {
   unknown: 'unavailable',
@@ -109,7 +112,16 @@ export const startGroupSync = () => started ??= (() => {
     const lib: FknLib = { account, fs }
     setStatus({ lib })
 
-    const accountId = async () => (await account.info())?.id ?? undefined
+    // FKN can fail to name the account while it is still there, so its ID holds until FKN tells of another account
+    let knownId: string | undefined
+    let switches = 0
+    const accountId = async () => {
+      const began = switches
+      const info = await within(knownId ? KNOWN_ID_BOUND_MS : ID_BOUND_MS, () => account.info(), () => null)
+      if (switches !== began) return undefined
+      knownId = info?.id ?? knownId
+      return knownId
+    }
     let inFlight = 0
     let retryAttempt = 0
     let retryTimer: ReturnType<typeof setTimeout> | undefined
@@ -183,8 +195,13 @@ export const startGroupSync = () => started ??= (() => {
       lock: work => navigator.locks.request('yt-client:history', work),
     })
     void account.onChange((change) => {
+      const switched = change?.switched !== false
+      if (switched) {
+        switches += 1
+        knownId = undefined
+      }
       for (const listener of told) listener(change)
-      settings?.accountChanged(change?.switched !== false)
+      settings?.accountChanged(switched)
     })
 
     const check = () => {

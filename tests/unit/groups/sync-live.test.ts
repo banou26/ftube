@@ -1,5 +1,6 @@
 import type { FknLib } from '../../../src/groups/sync-live'
 
+import { E2E_STALE_EPOCH_MESSAGE } from '@fkn/lib/messages'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 const mockState = vi.hoisted(() => ({
@@ -8,7 +9,8 @@ const mockState = vi.hoisted(() => ({
   enrolled: true,
   readFileError: undefined as Error | undefined,
   refused: undefined as string | undefined,
-  info: null as { id: string | null } | null,
+  info: null as { id: string | null } | null | Promise<{ id: string }>,
+  sealedError: undefined as Error | undefined,
   onChange: vi.fn(async () => () => {}),
 }))
 
@@ -19,7 +21,7 @@ vi.mock('@fkn/lib/cloud/fs', () => ({
   encryption: async () => ({ unlocked: mockState.unlocked, enrolled: mockState.enrolled, keyEpoch: null }),
   isNotFound: (error: unknown) => (error as { code?: string } | null)?.code === 'STORAGE_NOT_FOUND',
   isConflict: () => false,
-  readFileSealed: async () => { throw Object.assign(new Error('not found'), { code: 'STORAGE_NOT_FOUND' }) },
+  readFileSealed: async () => { throw mockState.sealedError ?? Object.assign(new Error('not found'), { code: 'STORAGE_NOT_FOUND' }) },
   promises: {
     readFile: async () => {
       if (mockState.readFileError) throw mockState.readFileError
@@ -40,6 +42,7 @@ afterEach(() => {
   mockState.readFileError = undefined
   mockState.refused = undefined
   mockState.info = null
+  mockState.sealedError = undefined
   mockState.onChange.mockClear()
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -192,5 +195,45 @@ describe('startGroupSync', () => {
     mockState.info = { id: 'bob' }
     await check()
     expect(kept()).toEqual([0, 0, false])
+  })
+
+  it('holds on to the ID that FKN told until it tells of another account, and never waits long for one', async () => {
+    vi.useFakeTimers()
+    vi.resetModules()
+    installStorageGlobals()
+    vi.stubGlobal('localStorage', window.localStorage)
+    vi.stubGlobal('navigator', { locks: { request: async (_name: string, work: () => Promise<void>) => work() } })
+    Object.assign(mockState, { availability: 'connected', info: { id: 'ann' } })
+    const { getGroupSyncStatus, startGroupSync } = await import('../../../src/groups/sync-live')
+    const { SETTINGS_LINK } = await import('../../../src/settings-sync')
+    const { check } = await startGroupSync()
+    const took = async () => {
+      let [ms, done] = [0, false]
+      void check().then(() => { done = true })
+      await vi.advanceTimersByTimeAsync(0)
+      for (; !done && ms < 20_000; ms += 100) await vi.advanceTimersByTimeAsync(100)
+      return ms
+    }
+    const named = () => JSON.parse(localStorage.getItem(SETTINGS_LINK)!).account
+    expect([await took(), named()]).toEqual([0, 'ann'])
+
+    // no key opens the file any more, so only the ID says that the settings are still this account's
+    mockState.info = new Promise(() => {})
+    mockState.sealedError = new Error(E2E_STALE_EPOCH_MESSAGE)
+    expect([await took(), getGroupSyncStatus().settingsState, named()]).toEqual([500, 'synced', 'ann'])
+
+    const [tell] = mockState.onChange.mock.calls[0] as unknown as [(change: { switched: boolean }) => void]
+    tell({ switched: true })
+    expect([await took(), named()]).toEqual([3_000, undefined])
+
+    // asked before somebody else signed in, and answered after
+    let answer = (_info: { id: string }) => {}
+    mockState.info = new Promise((resolve) => { answer = resolve })
+    void check()
+    await vi.advanceTimersByTimeAsync(0)
+    mockState.info = null
+    tell({ switched: true })
+    answer({ id: 'ann' })
+    expect([await took(), named()]).toEqual([0, undefined])
   })
 })

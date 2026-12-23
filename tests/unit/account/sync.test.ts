@@ -943,6 +943,67 @@ describe('accountSync, on whose list it is', () => {
     expect(titles(last)).toEqual([])
   })
 
+  it.each([['locked', false], ['open', true]])('leaves what the account never held to the browser at a sign-out, its storage %s, and saves it at the next sign-in', async (_storage, unlocked) => {
+    const world = fknWorld()
+    const browser = world.browser('ann')
+    const page = browser.openHistory()
+    // nothing is watched yet, so the account has no file
+    await page.sync.check()
+    browser.state.unlocked = unlocked
+    page.store.add({ id: 'one', title: 'One' })
+    if (!unlocked) await page.sync.check()
+    browser.signIn(undefined)
+    await page.sync.check()
+    expect(titles(page)).toEqual(['One'])
+
+    browser.state.unlocked = true
+    browser.signIn('ann')
+    await page.sync.check()
+    const phone = world.browser('ann').openHistory()
+    await phone.sync.check()
+    for (const device of [page, phone]) expect(titles(device)).toEqual(['One'])
+  })
+
+  it('goes on after a key reset while FKN does not tell the ID, unless the list says that it is somebody’s', async () => {
+    const world = fknWorld()
+    const reset = () => world.failing.set('ann', E2E_STALE_EPOCH_MESSAGE)
+    const laptop = world.browser('ann')
+    const page = laptop.open()
+    page.store.createGroup({ name: 'Music' })
+    await page.sync.check()
+    laptop.state.told = false
+    reset()
+    // the page created the file itself, so the list is this account's
+    await page.sync.check()
+    expect([world.failing.has('ann'), world.namesOf('ann')]).toEqual([false, ['Music']])
+
+    const phone = world.browser('ann')
+    phone.state.told = false
+    await phone.open().sync.check()
+    reset()
+    const opened = phone.open()
+    await opened.sync.check()
+    opened.store.createGroup({ name: 'News' })
+    await opened.sync.check()
+    expect(world.namesOf('ann')).toEqual(['News'])
+  })
+
+  it('joins what another device did between a key reset and its own unlock', async () => {
+    const world = fknWorld()
+    const phone = world.browser('ann')
+    const onLaptop = world.browser('ann').open()
+    const onPhone = phone.open()
+    onLaptop.store.createGroup({ name: 'Both' })
+    for (const { sync } of [onLaptop, onPhone]) await sync.check()
+    world.failing.set('ann', E2E_STALE_EPOCH_MESSAGE)
+    phone.state.unlocked = false
+    onPhone.store.createGroup({ name: 'Made on the phone' })
+    for (const { sync } of [onPhone, onLaptop]) await sync.check()
+    phone.state.unlocked = true
+    for (const { sync } of [onPhone, onLaptop]) await sync.check()
+    for (const { store } of [onPhone, onLaptop]) expect(names(store)).toEqual(['Both', 'Made on the phone'])
+  })
+
   it('leaves the ID out of the account file', async () => {
     const world = fknWorld()
     const { store, sync } = world.browser('ann').open()

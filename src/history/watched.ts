@@ -56,7 +56,7 @@ const coerceVideos = (value: unknown) =>
   Array.isArray(value) ? value.flatMap(video => coerceWatched(video) ?? []) : []
 
 /** The account's watch history. It is packed, since FKN stores the sealed bytes as they are. */
-export const HISTORY_FILE: AccountFile<Omit<History, 'file'>> = {
+export const HISTORY_FILE: AccountFile<Omit<History, 'file' | 'account'>> = {
   path: 'history/v1/history.json.gz',
   none: { videos: [], deleted: {} },
   parse: ({ videos, deleted }) => ({ videos: coerceVideos(videos), deleted: coerceLink({ deleted }).deleted }),

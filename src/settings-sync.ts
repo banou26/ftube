@@ -395,6 +395,8 @@ export const createSettingsSync = ({ fs, accountId, storage, read, apply, forget
   let own = linked
   // told of another account: this tab's link then, to be taken apart inside the lock, or this device as it was without one
   let leaving: { own?: Link, device?: Preferences } | undefined
+  // a change told before FKN's first answer is that answer: FKN reports its own sign-in at the start of a page as a switch
+  let answered = false
   let abandon = () => {}
   let abandoned = new Promise<void>(resolve => { abandon = resolve })
   let generation = 0
@@ -445,13 +447,18 @@ export const createSettingsSync = ({ fs, accountId, storage, read, apply, forget
   const measureFor = (account: string | undefined) => {
     const kept = readPending()
     before = kept ?? before
-    // without both IDs, only being told of the change says that it is another
-    const other = account && before.account ? account !== before.account : leaving?.device !== undefined
-    if (!other && (!account || account === before.account)) return
+    // it is known whose the changes are, and not who is signed in now
+    if (before.account && !account) return
+    // without the ID they were made under, only being told of the change says that it is another
+    const other = before.account ? account !== before.account : leaving?.device !== undefined
+    if (!other && account === before.account) return
     before = { ...(other ? leaving?.device ?? snapshot() : before), account }
     if (!kept) return
-    clearPending()
-    persistPending()
+    try {
+      storage.setItem(PENDING, JSON.stringify(before))
+    } catch {
+      // a full storage keeps the one it has
+    }
   }
 
   const step = async (): Promise<SyncOutcome | undefined> => {
@@ -476,6 +483,7 @@ export const createSettingsSync = ({ fs, accountId, storage, read, apply, forget
       if (!linked && !signedOut) persistPending()
       return 'unknown'
     }
+    answered = true
     if (available === 'disconnected') {
       detach()
       before = snapshot()
@@ -511,6 +519,8 @@ export const createSettingsSync = ({ fs, accountId, storage, read, apply, forget
         const still = await within(FKN_BOUND_MS, fs.encryption)
         if (!current()) return
         if (!still.unlocked) return 'locked'
+        // the account's pictures went with the key too
+        uploadedImages.clear()
       }
       const remote = data && parse(new TextDecoder().decode(data.data))
       reread()
@@ -521,7 +531,8 @@ export const createSettingsSync = ({ fs, accountId, storage, read, apply, forget
       const local = snapshot()
       const device = linked ? deviceOf(linked, local) : local
       backgroundImages?.protect?.(device.settings.pageBackground.imageId)
-      const file = gone ? crypto.randomUUID() : (remote?.file ?? crypto.randomUUID())
+      // written again after a key reset, the file keeps its name: another device still has it under its own link
+      const file = remote?.file ?? (gone && linked ? linked.file : undefined) ?? crypto.randomUUID()
       const compatibleRemote = remote
         ? preserveStrippedBackgroundImage(preserveMissingRequired(remote.values, local, schema) as Preferences, local)
         : undefined
@@ -689,7 +700,7 @@ export const createSettingsSync = ({ fs, accountId, storage, read, apply, forget
     }
     if (switched) {
       generation++
-      leaving = { own, device: readLinkSafe() ? undefined : snapshot() }
+      if (answered) leaving = { own, device: readLinkSafe() ? undefined : snapshot() }
       abandon()
       abandoned = new Promise(resolve => { abandon = resolve })
     }

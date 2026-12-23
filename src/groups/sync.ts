@@ -9,7 +9,7 @@ import { coerceFollows, coerceGroups } from './store'
 export const GROUPS_V1_PATH = 'groups/v1/groups.json'
 export const GROUPS_PATH = 'groups/v2/groups.json'
 
-type Side = Omit<Kept, 'file'>
+type Side = Omit<Kept, 'file' | 'account'>
 
 /**
  * One copy out of two, per group and per followed channel. The order is `theirs`, then those only `ours` holds.

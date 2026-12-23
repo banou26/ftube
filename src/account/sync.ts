@@ -189,18 +189,19 @@ export const accountSync = <List extends Side>({
       gone = true
     }
     const theirs = data === null ? undefined : parseAccountFile({ path, parse }, await textOf(data))
-    // nothing but the ID tells whose a list is that was never merged, or whose file no key opens any more
-    if (!account && (before.file ? gone : before.account)) {
-      if (current()) onStatus?.('unknown')
-      return
-    }
     // a list on a file this page created with no account change heard since is this account's: two browsers that each
     // found no file both create one, and the later write wins
     const created = minted?.generation === began
+    // nothing but the ID tells whose a list is that was never merged, or whose file no key opens any more
+    if (!account && before.account && !created && (gone || !before.file)) {
+      if (current()) onStatus?.('unknown')
+      return
+    }
     // another account's list, or one whose file was deleted, is never merged into this one
-    const foreign = before.file && before.file !== theirs?.file && !created && !(gone && before.account === account)
+    const foreign = before.file && before.file !== theirs?.file && !created && !(gone && account && before.account === account)
     const merged = merge(theirs ?? none, foreign ? none : before)
-    const file = theirs?.file ?? newId()
+    // written again after a key reset, the file keeps its name: another device still has it under its own list
+    const file = theirs?.file ?? (gone && !foreign ? before.file : undefined) ?? newId()
     const changed = gone || moved || (theirs
       ? !same({ file, ...merged }, theirs)
       : !same(merged, none))
@@ -227,7 +228,8 @@ export const accountSync = <List extends Side>({
       return
     }
     const whose = account ?? (before.file === file ? before.account : undefined)
-    store.settle({ ...(held ? { file } : {}), ...(whose ? { account: whose } : {}), ...merged })
+    // a list that the account holds nothing of stays this browser's own
+    store.settle({ ...(held ? { file, account: whose } : {}), ...merged })
     onStatus?.('synced')
   }
 

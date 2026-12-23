@@ -967,6 +967,80 @@ describe('FKN settings', () => {
     expect(device.values.settings).toMatchObject({ theme: 'dark', volume: 0.9, quality: 240 })
   })
 
+  it('takes a sign-in that FKN tells of before its first answer for no switch', async () => {
+    const { server, account } = await twoTabs()
+    server.state.availability = 'unknown'
+    const tab = client(server)
+    tab.local.values.settings.quality = 240
+    tab.edited()
+    await tab.check()
+    server.state.availability = 'connected'
+    tab.accountChanged(true)
+    await tab.check()
+    expect(account()).toMatchObject({ theme: 'light', volume: 0.2, quality: 240 })
+
+    // FKN tells of its own sign-in like this at every start, here with the account still locked and not named yet
+    Object.assign(server.state, { unlocked: false, account: undefined })
+    const again = client(server, tab.storage, structuredClone(tab.local.values), undefined, tab.local)
+    const { theme } = preferences().settings
+    for (const shown of ['light', theme]) {
+      again.accountChanged(true)
+      await again.check()
+      expect(tab.local.values.settings.theme).toBe(shown)
+    }
+  })
+
+  it('keeps whose a change is while FKN tells of a sign-in and not yet of whom', async () => {
+    const { server, awake, account, change } = await twoTabs()
+    Object.assign(server.state, { availability: 'connected', unlocked: false })
+    awake.accountChanged(true)
+    await awake.check()
+    change({ quality: 240 })
+    awake.edited()
+    for (const state of [{ account: undefined }, { account: 'one', unlocked: true }]) {
+      Object.assign(server.state, state)
+      awake.accountChanged(true)
+      await awake.check()
+    }
+    expect(account()).toMatchObject({ theme: 'light', quality: 240 })
+  })
+
+  it('knows a change after a reload though the storage had no room for whose it is', async () => {
+    const { server, account } = await twoTabs()
+    server.state.availability = 'unknown'
+    const tab = client(server)
+    const { storage, local } = tab
+    await tab.check()
+    local.values.settings.quality = 240
+    const full = vi.spyOn(storage, 'setItem').mockImplementation(() => { throw new Error('full') })
+    Object.assign(server.state, { availability: 'connected', unlocked: false })
+    await tab.check()
+    expect(full).toHaveBeenCalled()
+    full.mockRestore()
+    server.state.unlocked = true
+    await client(server, storage, structuredClone(local.values), undefined, local).check()
+    expect(account()).toMatchObject({ theme: 'light', quality: 240 })
+  })
+
+  it('joins what two devices changed around a key reset, and uploads the picture again', async () => {
+    const server = cloud()
+    const images = memoryImages()
+    const bytes = new Uint8Array([1, 2, 3])
+    images.entries.set('bg-one', { bytes, name: 'one.png', mimeType: 'image/png' })
+    const laptop = client(server, memory(), undefined, images.store)
+    const phone = client(server)
+    Object.assign(laptop.local.values.settings.pageBackground, { kind: 'image', imageId: 'bg-one', imageName: 'one.png' })
+    for (const device of [laptop, phone]) await device.check()
+
+    phone.local.values.settings.quality = 240
+    laptop.local.values.settings.volume = 0.2
+    server.state.files.clear()
+    server.fs.readFileSealed.mockRejectedValueOnce(new Error(E2E_STALE_EPOCH_MESSAGE))
+    for (const device of [laptop, phone, laptop]) await device.check()
+    expect(server.state.files.get(backgroundImagePath('bg-one'))).toEqual(bytes)
+    for (const { local } of [laptop, phone]) expect(local.values.settings).toMatchObject({ volume: 0.2, quality: 240, pageBackground: { imageId: 'bg-one' } })
+  })
+
   it('gives an account whose file cannot be opened none of the settings of the account before', async () => {
     const { server, awake, asleep, device, account } = await twoTabs()
     server.state.availability = 'connected'
@@ -1342,7 +1416,7 @@ describe('FKN settings', () => {
     server.fs.readFileSealed.mockRejectedValueOnce(new Error(E2E_STALE_EPOCH_MESSAGE))
     await tab.check()
     const refreshed = JSON.parse(server.state.text) as { file: string, values: Record<string, unknown> }
-    expect(refreshed.file).not.toBe('legacy-file')
+    expect(refreshed.file).toBe('legacy-file')
     expect(refreshed.values.dismissed).toEqual({ videos: ['abc'], channels: [] })
   })
 })
