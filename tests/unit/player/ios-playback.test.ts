@@ -62,16 +62,19 @@ describe('bindNativeTransitionResume', () => {
   })
 
   it.each([
-    'webkitpresentationmodechanged',
-    'webkitbeginfullscreen',
-    'webkitendfullscreen',
-    'enterpictureinpicture',
-  ] as const)('resumes involuntary pause within 600ms of %s and retries once after 100ms', (event) => {
+    [600, 'webkitpresentationmodechanged'],
+    [600, 'webkitbeginfullscreen'],
+    // iOS 26.5 pauses 750 ms after it
+    [1_500, 'webkitendfullscreen'],
+    [600, 'enterpictureinpicture'],
+  ] as const)('resumes involuntary pause within %i ms of %s and retries once after 100ms', (within, event) => {
     const { video, doc, play } = createHarness()
     const controller = bindNativeTransitionResume({ video, doc })
 
     video.emit(event)
-    vi.advanceTimersByTime(599)
+    // a second word on the same transition cuts nothing short
+    video.emit('webkitpresentationmodechanged')
+    vi.advanceTimersByTime(within - 1)
     video.paused = true
     video.emit('pause')
 
@@ -82,6 +85,30 @@ describe('bindNativeTransitionResume', () => {
 
     vi.advanceTimersByTime(500)
     expect(play).toHaveBeenCalledTimes(2)
+
+    controller.destroy()
+  })
+
+  it.each([
+    ['goes on when full screen is closed by hand, which pauses the video first', 300, false, 2],
+    ['stays paused when it was paused in full screen before', 301, false, 0],
+    ['stays paused when the pause was FTube\'s own', 0, true, 0],
+  ] as const)('%s', (_, before, explicit, plays) => {
+    const { video, doc, play } = createHarness()
+    const controller = bindNativeTransitionResume({ video, doc })
+
+    video.emit('webkitbeginfullscreen')
+    vi.advanceTimersByTime(5_000)
+    if (explicit) controller.markExplicitPause()
+    video.paused = true
+    video.emit('pause')
+    expect(play).not.toHaveBeenCalled()
+
+    vi.advanceTimersByTime(before)
+    video.emit('webkitpresentationmodechanged')
+    video.emit('webkitendfullscreen')
+    vi.advanceTimersByTime(5_000)
+    expect(play).toHaveBeenCalledTimes(plays)
 
     controller.destroy()
   })
@@ -109,7 +136,7 @@ describe('bindNativeTransitionResume', () => {
     controller.destroy()
   })
 
-  it('skips resume for markExplicitPause, steady-state pauses outside 600ms, and ended video', () => {
+  it('skips resume for markExplicitPause, steady-state pauses outside the window, and ended video', () => {
     const { video, doc, play } = createHarness()
     const controller = bindNativeTransitionResume({ video, doc })
 
@@ -118,14 +145,15 @@ describe('bindNativeTransitionResume', () => {
     video.emit('pause')
     expect(play).not.toHaveBeenCalled()
 
-    // Pause outside the 600ms transition window
-    video.paused = false
-    video.emit('playing')
-    video.emit('webkitendfullscreen')
-    vi.advanceTimersByTime(601)
-    video.paused = true
-    video.emit('pause')
-    expect(play).not.toHaveBeenCalled()
+    for (const [within, event] of [[600, 'webkitbeginfullscreen'], [1_500, 'webkitendfullscreen']] as const) {
+      video.paused = false
+      video.emit('playing')
+      video.emit(event)
+      vi.advanceTimersByTime(within + 1)
+      video.paused = true
+      video.emit('pause')
+      expect(play).not.toHaveBeenCalled()
+    }
 
     // Explicit pause even when followed by a transition
     video.paused = false
