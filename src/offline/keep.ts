@@ -107,7 +107,7 @@ export const keepVideo = ({ target, height, trackId, qualityLabel }: {
     qualityLabel,
     filename: '',
     kept: true,
-  }, async ({ stopIfCancelled, pull }) => {
+  }, async ({ signal, pull }) => {
     // what a closed tab left behind takes room this one may need
     await tidyKept().catch(() => {})
     const done = await whileKeeping(id, async () => {
@@ -145,7 +145,7 @@ export const keepVideo = ({ target, height, trackId, qualityLabel }: {
         await Promise.all([files.video?.close(), files.audio.close()])
 
         const [captions, watch, thumbnail] = await rest
-        stopIfCancelled()
+        signal.throwIfAborted()
         for (const [index, { cues }] of captions.entries()) await writeText(id, `captions-${index}`, cues)
         await finishKept({
           entry: { id, title, channelName, quality: video && (video.qualityLabel ?? `${height}p`), bytes, keptAt: Date.now() },

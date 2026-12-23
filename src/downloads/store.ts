@@ -205,8 +205,7 @@ const trayListeners = new Set<(snapshot: DownloadTraySnapshot) => void>()
 const dialogListeners = new Set<(target: DownloadTarget | undefined) => void>()
 const trayIds = new Set<string>()
 const remoteIds = new Map<string, string>()
-const muxAbortControllers = new Map<string, AbortController>()
-const cancelledIds = new Set<string>()
+const cancels = new Map<string, AbortController>()
 const blobUrls = new Map<string, string>()
 const blobSizes = new Map<string, number>()
 const blobRevokeTimers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -415,9 +414,7 @@ export const saveCompletedAgain = (id: string): boolean => {
 export const cancelDownload = async (id: string) => {
   const current = items.find((entry) => entry.id === id)
   if (!current || FINAL_STATUSES.has(current.status)) return
-  cancelledIds.add(id)
-  muxAbortControllers.get(id)?.abort()
-  muxAbortControllers.delete(id)
+  cancels.get(id)?.abort()
   const remoteId = remoteIds.get(id)
   remoteIds.delete(id)
   updateItem(id, { status: 'cancelled' }, true)
@@ -461,8 +458,8 @@ type DownloadEngine = Pick<FrameApi, 'startDownload' | 'pollDownload' | 'cancelD
 
 type DownloadRun = {
   id: string
-  /** Throws once the person cancelled the download, as `pull` does. */
-  stopIfCancelled: () => void
+  /** Aborts once the person cancels the download, which ends `pull` too. */
+  signal: AbortSignal
   update: (patch: Partial<DownloadItem>) => void
   /** Hands `take` the stream's bytes in their order and waits for it, while the list tells how far it is. */
   pull: (
@@ -485,23 +482,23 @@ export const trackDownload = async (
   startedSeq += 1
   publishItems([initial, ...items])
 
-  const stopIfCancelled = () => {
-    if (cancelledIds.has(id)) throw new DOMException('Cancelled', 'AbortError')
-  }
+  const cancel = new AbortController()
+  cancels.set(id, cancel)
+  const { signal } = cancel
   const update = (patch: Partial<DownloadItem>) => updateItem(id, patch)
   const pull: DownloadRun['pull'] = async (api, options, take, estimatedBytes) => {
-    stopIfCancelled()
+    signal.throwIfAborted()
     const maxBytes = options.toDisk ? Infinity : MAX_DOWNLOAD_BYTES
     const started = await api.startDownload(options)
     remoteIds.set(id, started.downloadId)
     try {
-      stopIfCancelled()
+      signal.throwIfAborted()
       const totalBytes = started.estimatedBytes ?? estimatedBytes
       update({ status: 'downloading', totalBytes })
       let receivedBytes = 0
       for (;;) {
         const poll = await api.pollDownload(started.downloadId)
-        stopIfCancelled()
+        signal.throwIfAborted()
         for (const track of ['video', 'audio'] as const) {
           for (const buffer of poll[`${track}Chunks`]) {
             receivedBytes += buffer.byteLength
@@ -522,7 +519,7 @@ export const trackDownload = async (
   }
 
   try {
-    const done = await run({ id, stopIfCancelled, update, pull })
+    const done = await run({ id, signal, update, pull })
     const completed: Partial<DownloadItem> = {
       status: 'completed',
       loadedBytes: done.sizeBytes,
@@ -534,15 +531,14 @@ export const trackDownload = async (
     notify(listed.kept ? 'Kept in FTube' : `Saved ${listed.filename}`)
     return items.find((entry) => entry.id === id) ?? { ...initial, ...completed }
   } catch (error) {
-    if (cancelledIds.has(id)) {
-      // stored as cancelled when it was, and another tab may have removed it since
-      cancelledIds.delete(id)
-      return items.find((entry) => entry.id === id) ?? { ...initial, status: 'cancelled' }
-    }
+    // stored as cancelled when it was, and another tab may have removed it since
+    if (signal.aborted) return items.find((entry) => entry.id === id) ?? { ...initial, status: 'cancelled' }
     const message = error instanceof Error ? error.message.replace(/^youtube:\s*/i, '') : String(error)
     updateItem(id, { status: 'failed', error: message }, true)
     notify(`Download failed: ${message}`)
     return items.find((entry) => entry.id === id) ?? { ...initial, status: 'failed', error: message }
+  } finally {
+    cancels.delete(id)
   }
 }
 
@@ -571,7 +567,7 @@ export const startVideoDownload = (
     clipLabel: trim ? formatClipLabel(trim) : undefined,
     filename,
     totalBytes: input.estimatedBytes,
-  }, async ({ id, stopIfCancelled, update, pull }) => {
+  }, async ({ id, signal, update, pull }) => {
     if (input.estimatedBytes !== undefined && input.estimatedBytes > MAX_DOWNLOAD_BYTES) {
       throw new Error(MAX_DOWNLOAD_ERROR)
     }
@@ -588,22 +584,16 @@ export const startVideoDownload = (
     if (input.mode === 'video' || input.container === 'm4a' || trim) {
       update({ status: 'muxing' })
       await new Promise((resolve) => setTimeout(resolve, 0))
-      stopIfCancelled()
-      const muxAbort = new AbortController()
-      muxAbortControllers.set(id, muxAbort)
-      try {
-        blob = await mux(
-          input.mode === 'video'
-            ? { kind: 'mp4', videoChunks: chunks.video, audioChunks: chunks.audio, trim, mimeType }
-            : input.container === 'webm'
-              ? { kind: 'webm-trim', audioChunks: chunks.audio, trim: trim!, mimeType }
-              : { kind: 'm4a', audioChunks: chunks.audio, trim, mimeType },
-          muxAbort.signal,
-        )
-      } finally {
-        muxAbortControllers.delete(id)
-      }
-      stopIfCancelled()
+      signal.throwIfAborted()
+      blob = await mux(
+        input.mode === 'video'
+          ? { kind: 'mp4', videoChunks: chunks.video, audioChunks: chunks.audio, trim, mimeType }
+          : input.container === 'webm'
+            ? { kind: 'webm-trim', audioChunks: chunks.audio, trim: trim!, mimeType }
+            : { kind: 'm4a', audioChunks: chunks.audio, trim, mimeType },
+        signal,
+      )
+      signal.throwIfAborted()
     } else {
       blob = new Blob(chunks.audio as BlobPart[], { type: mimeType })
     }
