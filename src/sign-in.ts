@@ -1,5 +1,6 @@
 import type { AttachFrameOptions, Frame, WindowFrame } from '@fkn/lib'
 import type { AuthAdapter, AuthOutcome, AuthStepContext, ClientSource, FknClient } from '@banou/fkn-3p-auth'
+import type { GoogleAuthAdapterOptions } from '@banou/fkn-3p-auth/google'
 import type { AuthSource } from './engine/signed-in'
 
 import { clearThirdPartyCookies, createSessionSync, openAuthWindow } from '@banou/fkn-3p-auth'
@@ -29,9 +30,9 @@ setUndoAccountScope(() => (
 ))
 
 /**
- * How a sign-in through FKN's window ended: `'authed'` once youtube.com showed its avatar there, the window closed
- * and its cookies committed to FKN's jar; `'closed'` when the window ended first; `'blocked'` when the browser opened
- * no window; `'unsupported'` when FKN refused a window.
+ * How a sign-in through FKN's window ended: `'authed'` once youtube.com had the person signed in there, the window
+ * closed and its cookies committed to FKN's jar; `'closed'` when the window ended first; `'blocked'` when the browser
+ * opened no window; `'unsupported'` when FKN refused a window.
  */
 export type SignInOutcome = 'authed' | 'closed' | 'blocked' | 'unsupported'
 
@@ -43,10 +44,12 @@ const ADD_ACCOUNT_URL = 'https://accounts.google.com/AddSession?service=youtube&
 const SIGN_IN_DOMAINS = ['www.youtube.com', 'm.youtube.com', 'accounts.google.com']
 const YOUTUBE_HOSTS = new Set(['www.youtube.com', 'm.youtube.com'])
 const MOBILE_YOUTUBE_HOST = 'm.youtube.com'
-const SIGN_IN_LINK = 'a[href*="ServiceLogin"]'
+// By structure alone: whoever may ask for a text, or for a piece of a link, can read the page.
+// Sign in is in the header of www.youtube.com, and on the You tab of m.youtube.com
+const SIGN_IN_LINK = 'ytd-masthead ytd-button-renderer a, ytm-promo .sign-in-link a'
 const MOBILE_YOU_TAB = '[role="tab"].pivot-you'
-// youtube.com's signed-in header; a SAPISID left in the jar by an ended session would read as signed in
-const AVATAR = '#avatar-btn, button.topbar-menu-button-avatar-button'
+// the person's picture, which m.youtube.com has on its You tab; a SAPISID left in the jar by an ended session would read as signed in
+const AVATAR = `#avatar-btn, ${MOBILE_YOU_TAB} img, .topbar-menu-button-avatar`
 const SIGNED_IN_GUIDE = [
   'ytd-guide-subscriptions-section-renderer',
   'ytd-guide-renderer a[href="/playlist?list=WL"]',
@@ -54,8 +57,6 @@ const SIGNED_IN_GUIDE = [
   'ytd-guide-renderer a[href="/feed/channels"]',
 ].join(', ')
 const SIGNED_IN_SELECTOR = `${AVATAR}, ${SIGNED_IN_GUIDE}`
-const YOUTUBE_LOGGED_IN_MARKER = '"LOGGED_IN":true'
-const YOUTUBE_LOGGED_OUT_MARKER = '"LOGGED_IN":false'
 const SIGN_IN_INTERACTION_REASON = 'Use your YouTube account in FTube'
 const ADD_ACCOUNT_INTERACTION_REASON = 'Add another YouTube account in FTube'
 const BROWSER_SIGN_IN_HOST = 'www.youtube.com'
@@ -265,32 +266,37 @@ const isLocatorUnsupported = (clientSource: ClientSource, error: unknown): boole
 // Cover 5 one-second polls (isSignedIn + onTick) for frame/document mount; fail after that if locator stays unsupported.
 const MAX_TRANSIENT_LOCATOR_UNSUPPORTED = 10
 
-type ScriptLocator = ReturnType<Frame['locator']> & {
-  getByText?: (text: string) => { count: () => Promise<number> }
+/** Presses Sign in on m.youtube.com, which has it on its You tab. */
+const pressMobileSignIn = async (ctx: AuthStepContext) => {
+  if (await isLocatorVisible(ctx.frame, SIGN_IN_LINK)) {
+    if (originHost(ctx.origin) !== MOBILE_YOUTUBE_HOST) return
+    await ctx.once('click-service-login', async () => {
+      await ctx.frame.locator(SIGN_IN_LINK).first().click({ reason: SIGN_IN_INTERACTION_REASON })
+    })
+    return
+  }
+  if (await isLocatorVisible(ctx.frame, MOBILE_YOU_TAB)) {
+    await ctx.once('open-mobile-you-tab', async () => {
+      await ctx.frame.locator(MOBILE_YOU_TAB).first().click({ reason: SIGN_IN_INTERACTION_REASON })
+    })
+  }
 }
 
-const isYouTubeDocumentSignedIn = async (
-  frame: Frame,
-  ctx: AuthStepContext,
-  baseIsSignedIn: AuthAdapter<void>['isSignedIn'],
-): Promise<boolean> => {
-  if (!isYouTubeOrigin(ctx.origin)) return false
-  if (await baseIsSignedIn(frame, ctx)) return true
-  const scripts = frame.locator('script') as ScriptLocator
-  if (typeof scripts.getByText !== 'function') return false
-  if (await scripts.getByText(YOUTUBE_LOGGED_IN_MARKER).count() === 0) return false
-  return await scripts.getByText(YOUTUBE_LOGGED_OUT_MARKER).count() === 0
-}
-
-const createYouTubeSignInAdapter = (clientSource: ClientSource): AuthAdapter<void> => {
+/**
+ * Google's sign-in for YouTube, done once YouTube shows the person. The way back from Google alone says nothing: Back leads
+ * there too, and YouTube draws its header late, or not before its window is in front.
+ */
+const createYouTubeAdapter = (
+  clientSource: ClientSource,
+  options: GoogleAuthAdapterOptions,
+  assist?: (ctx: AuthStepContext) => Promise<void>,
+): AuthAdapter<void> => {
   const base = youtubeAuthAdapter({
-    entryUrl: SIGN_IN_URL,
     domains: SIGN_IN_DOMAINS,
     signedInSelector: SIGNED_IN_SELECTOR,
     cookies: 'persistent',
-    interactionReason: SIGN_IN_INTERACTION_REASON,
+    ...options,
   })
-  const baseOnTick = base.onTick
   let assistDisabled = false
   let consecutiveLocatorUnsupported = 0
 
@@ -304,7 +310,7 @@ const createYouTubeSignInAdapter = (clientSource: ClientSource): AuthAdapter<voi
     ...base,
     isSignedIn: async (frame, ctx) => {
       try {
-        const signedIn = await isYouTubeDocumentSignedIn(frame, ctx, base.isSignedIn)
+        const signedIn = isYouTubeOrigin(ctx.origin) && await base.isSignedIn(frame, ctx)
         consecutiveLocatorUnsupported = 0
         return signedIn
       } catch (error) {
@@ -315,90 +321,30 @@ const createYouTubeSignInAdapter = (clientSource: ClientSource): AuthAdapter<voi
     onTick: async (ctx: AuthStepContext) => {
       if (assistDisabled || ctx.signal.aborted) return
       try {
-        await baseOnTick?.(ctx)
-        if (ctx.signal.aborted || !isYouTubeOrigin(ctx.origin)) {
-          consecutiveLocatorUnsupported = 0
-          return
-        }
-        if (await isLocatorVisible(ctx.frame, SIGN_IN_LINK)) {
-          consecutiveLocatorUnsupported = 0
-          if (originHost(ctx.origin) === MOBILE_YOUTUBE_HOST) {
-            await ctx.once('click-service-login', async () => {
-              await ctx.frame.locator(SIGN_IN_LINK).first().click({ reason: SIGN_IN_INTERACTION_REASON })
-            })
-          }
-          return
-        }
-        if (await isLocatorVisible(ctx.frame, MOBILE_YOU_TAB)) {
-          await ctx.once('open-mobile-you-tab', async () => {
-            await ctx.frame.locator(MOBILE_YOU_TAB).first().click({ reason: SIGN_IN_INTERACTION_REASON })
-          })
-        }
+        await base.onTick?.(ctx)
+        if (!ctx.signal.aborted && isYouTubeOrigin(ctx.origin)) await assist?.(ctx)
         consecutiveLocatorUnsupported = 0
       } catch (error) {
         if (tolerateLocatorUnsupported(error)) return
-        if (isAssistDenied(clientSource, error)) {
-          assistDisabled = true
-          return
-        }
-        throw error
+        if (!isAssistDenied(clientSource, error)) throw error
+        assistDisabled = true
       }
     },
   }
 }
 
-const createYouTubeAddAccountAdapter = (clientSource: ClientSource): AuthAdapter<void> => {
-  const base = youtubeAuthAdapter({
-    id: 'youtube-add-account',
-    entryUrl: ADD_ACCOUNT_URL,
-    domains: SIGN_IN_DOMAINS,
-    loginLinkSelector: '',
-    signedInSelector: SIGNED_IN_SELECTOR,
-    cookies: 'persistent',
-    interactionReason: ADD_ACCOUNT_INTERACTION_REASON,
-  })
-  const baseOnTick = base.onTick
-  let assistDisabled = false
-  let consecutiveLocatorUnsupported = 0
+const createYouTubeSignInAdapter = (clientSource: ClientSource) => createYouTubeAdapter(clientSource, {
+  entryUrl: SIGN_IN_URL,
+  loginLinkSelector: SIGN_IN_LINK,
+  interactionReason: SIGN_IN_INTERACTION_REASON,
+}, pressMobileSignIn)
 
-  const tolerateLocatorUnsupported = (error: unknown): boolean => {
-    if (!isLocatorUnsupported(clientSource, error)) return false
-    consecutiveLocatorUnsupported += 1
-    return consecutiveLocatorUnsupported <= MAX_TRANSIENT_LOCATOR_UNSUPPORTED
-  }
-
-  return {
-    ...base,
-    isSignedIn: async (frame, ctx) => {
-      if (!isYouTubeOrigin(ctx.origin)) {
-        consecutiveLocatorUnsupported = 0
-        return false
-      }
-      try {
-        const signedIn = await isYouTubeDocumentSignedIn(frame, ctx, base.isSignedIn)
-        consecutiveLocatorUnsupported = 0
-        return signedIn
-      } catch (error) {
-        if (tolerateLocatorUnsupported(error)) return false
-        throw error
-      }
-    },
-    onTick: async (ctx: AuthStepContext) => {
-      if (assistDisabled || ctx.signal.aborted) return
-      try {
-        await baseOnTick?.(ctx)
-        consecutiveLocatorUnsupported = 0
-      } catch (error) {
-        if (tolerateLocatorUnsupported(error)) return
-        if (isAssistDenied(clientSource, error)) {
-          assistDisabled = true
-          return
-        }
-        throw error
-      }
-    },
-  }
-}
+const createYouTubeAddAccountAdapter = (clientSource: ClientSource) => createYouTubeAdapter(clientSource, {
+  id: 'youtube-add-account',
+  entryUrl: ADD_ACCOUNT_URL,
+  loginLinkSelector: '',
+  interactionReason: ADD_ACCOUNT_INTERACTION_REASON,
+})
 
 const isTerminal = (error: unknown) => loadedLib()?.isTerminalError?.(error) ?? false
 

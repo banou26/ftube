@@ -1,3 +1,4 @@
+import { GOOGLE_REJECTED_BROWSER_SELECTORS } from '@banou/fkn-3p-auth/google'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { AUTH_SOURCE_KEY, AUTH_USER_KEY, CHANNEL_KEY, SIGNED_IN_KEY } from '../../src/engine/signed-in'
@@ -37,12 +38,17 @@ const resetEngine = vi.fn()
 type Options = Record<string, unknown>
 type DocListener = (event: { origin: string }) => void
 
+// "Sign in" on youtube.com and on the You tab of m.youtube.com
+const SIGN_IN = 'ytd-masthead ytd-button-renderer a, ytm-promo .sign-in-link a'
+// Google's page that refuses this browser. @banou/fkn-3p-auth 0.2.0 still asks for both by a piece of a link.
+const { marker: REFUSED, retry: TRY_AGAIN } = GOOGLE_REJECTED_BROWSER_SELECTORS
+
 const createFakeFrame = () => {
   const page: {
     avatar: boolean
     mobileAvatar: boolean
+    mobileSearch: boolean
     guideSignedIn: boolean
-    scriptTexts: string[]
     link: boolean
     mobileYouTab: boolean
     rejectedMarker: boolean
@@ -52,8 +58,8 @@ const createFakeFrame = () => {
   } = {
     avatar: false,
     mobileAvatar: false,
+    mobileSearch: false,
     guideSignedIn: false,
-    scriptTexts: [],
     link: true,
     mobileYouTab: false,
     rejectedMarker: false,
@@ -65,14 +71,16 @@ const createFakeFrame = () => {
 
   const countFor = (selector: string) => {
     if (selector.includes('#avatar-btn')) {
-      if (page.avatar || (selector.includes('topbar-menu-button-avatar-button') && page.mobileAvatar)) return 1
+      if (page.avatar || (page.mobileAvatar && selector.includes('[role="tab"].pivot-you img'))) return 1
+      // the button that filters a search there has the class of the button with the picture
+      if (page.mobileSearch && selector.includes('.topbar-menu-button-avatar-button')) return 1
       if (page.guideSignedIn && selector.includes('ytd-guide-subscriptions-section-renderer')) return 1
       return 0
     }
     if (selector.includes('pivot-you')) return page.mobileYouTab ? 1 : 0
-    if (selector.includes('ServiceLogin')) return page.link ? 1 : 0
-    if (selector.includes('accounts/answer/7675428')) return page.rejectedMarker ? 1 : 0
-    if (selector.includes('/restart')) return page.rejectedRetry ? 1 : 0
+    if (selector.includes('ytd-masthead ytd-button-renderer a')) return page.link ? 1 : 0
+    if (selector === REFUSED) return page.rejectedMarker ? 1 : 0
+    if (selector === TRY_AGAIN) return page.rejectedRetry ? 1 : 0
     return 0
   }
 
@@ -95,7 +103,9 @@ const createFakeFrame = () => {
     evaluate: vi.fn(async () => {
       throw new Error('evaluate must not be requested on sign-in frames')
     }),
+    // whoever may ask by a text, or by a piece of a link or a label, can read the page
     locator: (selector: string) => {
+      if (/[*^$|~]=/.test(selector) && selector !== REFUSED && selector !== TRY_AGAIN) throw new Error(`asks by a piece: ${selector}`)
       const count = async () => {
         if (page.locatorCountError) throw page.locatorCountError
         return countFor(selector)
@@ -111,13 +121,7 @@ const createFakeFrame = () => {
           calls.push(`click ${selector}`)
           if (page.clickError) throw page.clickError
         }),
-        getByText: (text: string) => ({
-          count: async () => {
-            if (page.locatorCountError) throw page.locatorCountError
-            if (selector !== 'script') return 0
-            return page.scriptTexts.filter((entry) => entry.includes(text)).length
-          },
-        }),
+        getByText: (text: string) => { throw new Error(`asks by a text: ${text}`) },
         first: () => handle,
       }
       return handle
@@ -285,8 +289,8 @@ describe('the sign-in window', () => {
     const { signIn } = await import('../../src/sign-in')
     signIn()
     await poll(3)
-    expect(calls).toEqual(['goto https://www.youtube.com/?app=desktop commit', 'click a[href*="ServiceLogin"]'])
-    expect(clickReasons).toEqual([{ selector: 'a[href*="ServiceLogin"]', reason: 'Use your YouTube account in FTube' }])
+    expect(calls).toEqual(['goto https://www.youtube.com/?app=desktop commit', `click ${SIGN_IN}`])
+    expect(clickReasons).toEqual([{ selector: SIGN_IN, reason: 'Use your YouTube account in FTube' }])
     // Google's pages: nothing there reads as signed in, however long they take
     login.page.link = false
     await poll(5)
@@ -309,19 +313,24 @@ describe('the sign-in window', () => {
     login.emitDocument('https://m.youtube.com')
     await poll(2)
     expect(calls).toEqual(['goto https://www.youtube.com/?app=desktop commit', 'click [role="tab"].pivot-you'])
-    // You tab reveals the ServiceLogin link; does not re-click the pivot tab
+    // the You tab shows Sign in, and is not pressed again
     login.page.link = true
     await poll(2)
     expect(calls).toEqual([
       'goto https://www.youtube.com/?app=desktop commit',
       'click [role="tab"].pivot-you',
-      'click a[href*="ServiceLogin"]',
+      `click ${SIGN_IN}`,
     ])
     expect(clickReasons).toEqual([
       { selector: '[role="tab"].pivot-you', reason: 'Use your YouTube account in FTube' },
-      { selector: 'a[href*="ServiceLogin"]', reason: 'Use your YouTube account in FTube' },
+      { selector: SIGN_IN, reason: 'Use your YouTube account in FTube' },
     ])
     login.page.link = false
+    // a search there, still signed out
+    login.page.mobileSearch = true
+    await poll(3)
+    expect(login.close).not.toHaveBeenCalled()
+    login.page.mobileSearch = false
     login.page.mobileAvatar = true
     await poll(1)
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
@@ -338,10 +347,12 @@ describe('the sign-in window', () => {
     login.page.rejectedMarker = true
     login.page.rejectedRetry = true
     login.emitDocument('https://accounts.google.com')
+    // hidden before anybody could look at it, not at the next poll
+    await vi.advanceTimersByTimeAsync(0)
+    expect(styleTags).toHaveLength(1)
+    expect(styleTags[0]).toContain(REFUSED)
     await poll(1)
-    expect(styleTags.length).toBeGreaterThanOrEqual(1)
-    expect(styleTags[0]).toContain('accounts/answer/7675428')
-    expect(calls).toContain('click a[href*="/restart"]')
+    expect(calls).toContain(`click ${TRY_AGAIN}`)
     login.page.rejectedMarker = false
     login.page.rejectedRetry = false
     login.page.avatar = true
@@ -371,8 +382,8 @@ describe('the sign-in window', () => {
     login.emitDocument('https://accounts.google.com')
     await poll(1)
     expect(styleTags.length).toBeGreaterThanOrEqual(1)
-    expect(styleTags[0]).toContain('accounts/answer/7675428')
-    expect(calls).toContain('click a[href*="/restart"]')
+    expect(styleTags[0]).toContain(REFUSED)
+    expect(calls).toContain(`click ${TRY_AGAIN}`)
 
     login.page.rejectedMarker = false
     login.page.rejectedRetry = false
@@ -405,7 +416,7 @@ describe('the sign-in window', () => {
     signIn()
     await poll(1)
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
-    expect(calls).not.toContain('click a[href*="ServiceLogin"]')
+    expect(calls).not.toContain(`click ${SIGN_IN}`)
   })
 
   it("starts a sign-in on the account's own channel, whatever channel an earlier session picked", async () => {
@@ -605,29 +616,26 @@ describe('the sign-in window', () => {
     expect(login.addStyleTag).not.toHaveBeenCalled()
   })
 
-  it('completes cloud sign-in via YouTube LOGGED_IN script marker in narrow windows without masthead or guide, while refusing accounts.google.com and mixed flags', async () => {
+  // Mutation: count the way back from Google, and Back on its page closes the window as signed in
+  it('waits for the person after the way back from Google, however long YouTube takes to draw its header', async () => {
     const login = fakeLogin()
     install(login)
     const { openSignInWindow } = await import('../../src/sign-in')
     const outcome = openSignInWindow(lib as unknown as Parameters<typeof openSignInWindow>[0])
-    await poll(2)
-
-    // Signed-out YouTube with both false and true markers must stay unsigned in.
-    login.page.link = true
-    login.page.scriptTexts = ['ytcfg.set({"LOGGED_IN":false})', '{"LOGGED_IN":true}']
-    login.emitDocument('https://www.youtube.com')
-    await poll(2)
-    expect(login.close).not.toHaveBeenCalled()
-
-    // Non-YouTube origins must never count as signed in even with script text.
+    await poll(1)
     login.page.link = false
-    login.page.scriptTexts = ['ytcfg.set({"LOGGED_IN":true})']
     login.emitDocument('https://accounts.google.com')
     await poll(2)
+    login.emitDocument('https://www.youtube.com')
+    await poll(30)
+    login.page.link = true
+    await poll(5)
     expect(login.close).not.toHaveBeenCalled()
 
-    // Returning to YouTube with only LOGGED_IN:true resolves authed cleanly.
+    login.emitDocument('https://accounts.google.com')
+    login.page.link = false
     login.emitDocument('https://www.youtube.com')
+    login.page.avatar = true
     await poll(1)
     await expect(outcome).resolves.toBe('authed')
     expect(login.evaluate).not.toHaveBeenCalled()
@@ -715,7 +723,7 @@ describe('the sign-in window', () => {
 
     signIn()
     await poll(4)
-    expect(calls.filter((call) => call === 'click a[href*="ServiceLogin"]')).toHaveLength(1)
+    expect(calls.filter((call) => call === `click ${SIGN_IN}`)).toHaveLength(1)
     expect(login.close).not.toHaveBeenCalled()
     expect(showToast).not.toHaveBeenCalled()
     expect(reload).not.toHaveBeenCalled()
@@ -736,7 +744,7 @@ describe('the sign-in window', () => {
 
     signIn()
     await poll(4)
-    expect(calls.filter((call) => call === 'click a[href*="ServiceLogin"]')).toHaveLength(1)
+    expect(calls.filter((call) => call === `click ${SIGN_IN}`)).toHaveLength(1)
     expect(login.close).not.toHaveBeenCalled()
     expect(showToast).not.toHaveBeenCalled()
     expect(reload).not.toHaveBeenCalled()
@@ -1238,27 +1246,6 @@ describe('adding another Google account', () => {
     expect(assign).toHaveBeenCalledWith('/')
     expect(sessionStored['yt-client:select-added-account']).toBeUndefined()
     expect(consumePendingAddedAccount([{ authUser: '1' }])).toBe(false)
-  })
-
-  it('completes AddSession when YouTube redirects back with masthead placeholder and LOGGED_IN:true', async () => {
-    const login = fakeLogin()
-    const { reload, stored } = install(login)
-    stored[SIGNED_IN_KEY] = '1'
-    stored[AUTH_USER_KEY] = '0'
-    const { addAccount } = await import('../../src/sign-in')
-
-    addAccount(['0'])
-    await vi.advanceTimersByTimeAsync(0)
-    login.page.scriptTexts = ['{"LOGGED_IN":true}']
-    login.emitDocument('https://accounts.google.com')
-    await poll(2)
-    expect(login.close).not.toHaveBeenCalled()
-    expect(reload).not.toHaveBeenCalled()
-
-    login.emitDocument('https://www.youtube.com')
-    await poll(1)
-    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
-    expect(login.evaluate).not.toHaveBeenCalled()
   })
 
   it('uses an inline modal titled Add Google account in standalone PWA mode', async () => {
