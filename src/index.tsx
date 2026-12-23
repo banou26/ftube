@@ -17,7 +17,7 @@ import { readLastPlayer } from './engine/last-player'
 import { armEarlyPlayerPrefetch, armEarlyWatchPrefetch, hasActiveVideoPlayback, setShellUpdateTakenHandler } from './engine/platform'
 import { cleanUpScramjet } from './engine/scramjet-cleanup'
 import { canReloadForSession, setSessionRecoveryHandler } from './engine/session-recovery'
-import { readSignedIn } from './engine/signed-in'
+import { playAsNobody, readSignedIn } from './engine/signed-in'
 import { stepEnabled } from './engine/step-flag'
 import { safeDecode } from './components/format'
 import { cardParamsIn } from './player/card-params'
@@ -280,6 +280,7 @@ const bootEmbed = isEmbedPath(bootPath)
 const bootMountedPackage = isMountedPackageBoot()
 const bootEmbedSurface = bootEmbed || bootMountedPackage
 const bootEmbedConfig = bootEmbed ? parseEmbedRoute(bootPath, location.search) : undefined
+if (bootMountedPackage || bootEmbedConfig?.chromeless) playAsNobody()
 applyTheme()
 watchDeviceTheme()
 if (bootMountedPackage) {

@@ -174,3 +174,29 @@ test('BotGuard calls wait past 5 s for an unanswered permission card, then settl
   await expect(html).toHaveAttribute('data-consent-pending', 'false')
   expect(errors).toEqual([])
 })
+
+test('a player that another app shows plays as nobody, and FTube stays signed in (APP-2239)', async ({ page, baseURL }) => {
+  await installYouTubeSession(page)
+  await page.addInitScript((choice) => {
+    for (const [key, value] of Object.entries(choice)) localStorage.setItem(key, value)
+    sessionStorage.setItem('test-jar', 'ready')
+  }, choice)
+  // where FKN puts an app that another one shows
+  const mounted = new URL('/another-app', baseURL)
+  mounted.hostname = 'ftube.sdbx.localhost'
+  await page.route(mounted.href, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><iframe src="/"></iframe>' }))
+  const html = page.locator('html'), inside = page.frameLocator('iframe').locator('html')
+  for (const [path, of, jar] of [
+    ['/embed/dockvid0001', html, 'persistent'],
+    // without controls, as a trailer
+    ['/embed/dockvid0001?ui=0&autoplay=1', html, 'ephemeral'],
+    [mounted.href, inside, 'ephemeral'],
+  ] as const) {
+    await page.goto(path)
+    await expect(of).toHaveAttribute('data-jar', jar, { timeout: 20_000 })
+    await expect(of).toHaveAttribute('data-yt-signed-in', String(jar === 'persistent'), { timeout: 20_000 })
+  }
+  await expect(inside).toHaveAttribute('data-engine', 'ready')
+  await page.goto('/privacy')
+  await expectRestored(page)
+})

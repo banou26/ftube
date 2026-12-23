@@ -23,6 +23,9 @@
       "npm:@banou/ftube",
       "https:ftube.fkn.app"
     ],
+    "protocols": [
+      "ftube-embed@1"
+    ],
     "network": [
       "*.youtube.com",
       "*.googlevideo.com",

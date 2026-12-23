@@ -26,11 +26,11 @@ import { buildPostLiveVodManifest } from './live-manifest'
 import { COLD_START_MAX_MS, isWatchPageNotFound, PLAYBACK_REFUSED } from './protocol'
 import { readRefusal } from './refusal'
 import { parseStoryboards } from './storyboard'
-import { CATALOG_CONTEXT_KEY, GVS_ORIGIN_KEY, VISITOR_DATA_KEY } from './identity'
+import { catalogContextKey, GVS_ORIGIN_KEY, VISITOR_DATA_KEY } from './identity'
 import { realm } from './realm'
 import { fetchPlayerResponse, pageJsUrlOf, pagePlayerOf, pageStsOf, warmChallengePage } from './watch-page'
 
-export { CATALOG_CONTEXT_KEY, GVS_ORIGIN_KEY }
+export { GVS_ORIGIN_KEY }
 
 type YoutubeFormat = {
   itag: number
@@ -255,7 +255,7 @@ export const readCachedCatalogContext = (
   now = Date.now(),
 ): CachedCatalogContext | undefined => {
   try {
-    const raw = localStorage.getItem(CATALOG_CONTEXT_KEY)
+    const raw = localStorage.getItem(catalogContextKey(identity.signedIn))
     if (!raw) return undefined
     const parsed = JSON.parse(raw) as Partial<CachedCatalogContext> | null
     if (!parsed || parsed.v !== 1 || typeof parsed.savedAt !== 'number') return undefined
@@ -272,14 +272,7 @@ export const readCachedCatalogContext = (
 /** Persists a resolved YouTube session context so returning loads skip `/sw.js_data` and `/config`. */
 export const writeCachedCatalogContext = (entry: CachedCatalogContext) => {
   try {
-    localStorage.setItem(CATALOG_CONTEXT_KEY, JSON.stringify(entry))
-  } catch {}
-}
-
-/** Clears the cached YouTube session context. */
-export const clearCachedCatalogContext = () => {
-  try {
-    localStorage.removeItem(CATALOG_CONTEXT_KEY)
+    localStorage.setItem(catalogContextKey(entry.signedIn), JSON.stringify(entry))
   } catch {}
 }
 

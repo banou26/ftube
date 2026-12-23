@@ -70,6 +70,7 @@ describe('the signed package on the site', () => {
     const { packages } = bucket(name(9))
     const answer = (await answerPackage(new Request(`${SITE}/packages/${name(9)}`), packages))!
     expect(answer.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
+    expect(answer.headers.get('etag')).toMatch(/^"ftube-.+\.zip"$/)
     expect(answer.headers.get('content-length')).toBe(String(`bytes of ${name(9)}`.length))
     expect(await answer.text()).toBe(`bytes of ${name(9)}`)
   })

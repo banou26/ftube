@@ -39,7 +39,16 @@ export const normalizeAuthUser = (value?: string | null): string | undefined => 
   return Number.isSafeInteger(parsed) && parsed > 0 ? String(parsed) : undefined
 }
 
+let nobody = false
+
+/**
+ * This page plays as nobody from here on, whoever is signed in: for a player that another app shows, whose videos start by
+ * themselves and belong in no one's history. The engine reads it as it starts.
+ */
+export const playAsNobody = () => { nobody = true }
+
 export const readSignedIn = () => {
+  if (nobody) return false
   try {
     return localStorage.getItem(SIGNED_IN_KEY) === '1'
   } catch {

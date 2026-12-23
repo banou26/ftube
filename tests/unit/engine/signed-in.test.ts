@@ -231,3 +231,16 @@ describe('whose the page is', () => {
     expect(told).toBe(4)
   })
 })
+
+it('a page that plays as nobody leaves the stored sign-in alone (APP-2239)', async () => {
+  const store = stubStorage()
+  markSignedIn('browser')
+  vi.resetModules()
+  const page = await import('../../../src/engine/signed-in')
+  expect(page.usesAccount()).toBe(true)
+  page.playAsNobody()
+  expect(page.readSignedIn()).toBe(false)
+  expect(page.usesAccount()).toBe(false)
+  expect(store.get(SIGNED_IN_KEY)).toBe('1')
+  vi.unstubAllGlobals()
+})

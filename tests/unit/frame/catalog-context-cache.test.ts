@@ -118,7 +118,7 @@ describe('catalog context localStorage cache', () => {
     vi.unstubAllGlobals()
   })
 
-  it('persists, validates identity/TTL, and clears cached catalog context', async () => {
+  it('persists and validates identity/TTL of the cached catalog context, and keeps an account\'s beside nobody\'s', async () => {
     const mod = await import('../../../src/frame/innertube')
     await settle()
     const now = Date.now()
@@ -144,8 +144,10 @@ describe('catalog context localStorage cache', () => {
     expect(mod.readCachedCatalogContext({ hl: 'en', signedIn: true, authUser: '1', channel: '12345' }, base.savedAt + mod.CATALOG_CONTEXT_TTL_MS)).toBeUndefined()
     expect(mod.readCachedCatalogContext({ hl: 'en', signedIn: true, authUser: '1', channel: '12345' }, base.savedAt - 1)).toBeUndefined()
 
-    mod.clearCachedCatalogContext()
-    expect(mod.readCachedCatalogContext({ hl: 'en', signedIn: true, authUser: '1', channel: '12345' }, now)).toBeUndefined()
+    const nobody = { v: 1 as const, hl: 'en', signedIn: false, visitorData: 'visitor-abc', clientVersion: '2.20261008.00.00', savedAt: now - 1_000 }
+    mod.writeCachedCatalogContext(nobody)
+    expect(mod.readCachedCatalogContext({ hl: 'en', signedIn: false }, now)).toEqual(nobody)
+    expect(mod.readCachedCatalogContext({ hl: 'en', signedIn: true, authUser: '1', channel: '12345' }, now)).toEqual(base)
   })
 
   it('does not call Innertube.create or warmPoTokenSession on module import alone', async () => {
@@ -254,9 +256,9 @@ describe('catalog context localStorage cache', () => {
   })
 
   it('drops background refresh writeback when resetIdentity clears VISITOR_DATA_KEY in flight', async () => {
-    const { CATALOG_CONTEXT_KEY, VISITOR_DATA_KEY } = await import('../../../src/frame/identity')
+    const { catalogContextKey, VISITOR_DATA_KEY } = await import('../../../src/frame/identity')
     storage.set(VISITOR_DATA_KEY, 'cached-visitor-stale')
-    storage.set(CATALOG_CONTEXT_KEY, JSON.stringify({
+    storage.set(catalogContextKey(false), JSON.stringify({
       v: 1,
       hl: 'en',
       signedIn: false,
@@ -273,13 +275,13 @@ describe('catalog context localStorage cache', () => {
 
     expect(queuedIdle).toHaveLength(1)
     storage.delete(VISITOR_DATA_KEY)
-    storage.delete(CATALOG_CONTEXT_KEY)
+    storage.delete(catalogContextKey(false))
 
     queuedIdle.shift()!()
     await settle()
 
     expect(storage.get(VISITOR_DATA_KEY)).toBeUndefined()
-    expect(storage.get(CATALOG_CONTEXT_KEY)).toBeUndefined()
+    expect(storage.get(catalogContextKey(false))).toBeUndefined()
     expect(youtube.clients[0]!.session.context.client.visitorData).toBe('cached-visitor-stale')
   })
 
@@ -316,7 +318,8 @@ describe('catalog context localStorage cache', () => {
       generate_session_locally: false,
       retrieve_innertube_config: true,
     })
-    const saved = JSON.parse(storage.get(mod.CATALOG_CONTEXT_KEY)!) as { signedIn: boolean, authUser?: string, channel?: string }
+    const { catalogContextKey } = await import('../../../src/frame/identity')
+    const saved = JSON.parse(storage.get(catalogContextKey(true))!) as { signedIn: boolean, authUser?: string, channel?: string }
     expect(saved).toMatchObject({ signedIn: true, authUser: '2', channel: '987654' })
   })
 })

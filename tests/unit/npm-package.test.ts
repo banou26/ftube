@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import repoManifest from '../../package.json'
+import { FTUBE_EMBED_PROTOCOL } from '../../src/player/embed-package'
 
 import { entryIn, npmManifest } from '../../scripts/write-npm-manifest.mjs'
 import { estimateFknJsonBytes, packageProblems } from '../../scripts/check-npm-package.mjs'
@@ -153,6 +154,8 @@ describe('check-npm-package', () => {
     expect(repoManifest.fkn.url).toBe('https://ftube.fkn.app/')
     expect(repoManifest.fkn.network).toContain('*.youtube.com')
     expect(repoManifest.fkn.network).not.toContain('www.youtube.com')
+    // by this an app that shows the player finds the newest FTube that still speaks it
+    expect(repoManifest.fkn.protocols).toEqual([FTUBE_EMBED_PROTOCOL])
 
     const storeEntries = Object.fromEntries(
       [repoManifest.fkn.background, repoManifest.fkn.cover, ...(repoManifest.fkn.screenshots ?? [])]

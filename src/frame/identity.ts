@@ -6,7 +6,10 @@ export const VISITOR_DATA_KEY = 'www.youtube.com@yt-client:visitor-data'
 
 export const GVS_ORIGIN_KEY = 'www.youtube.com@yt-client:gvs-origin'
 
-export const CATALOG_CONTEXT_KEY = 'yt-client:catalog-context:v1'
+const CATALOG_CONTEXT_KEY = 'yt-client:catalog-context:v1'
+
+/** Where the context of an account is kept, or that of nobody, who plays in other apps meanwhile. */
+export const catalogContextKey = (signedIn: boolean) => signedIn ? `${CATALOG_CONTEXT_KEY}:account` : CATALOG_CONTEXT_KEY
 
 const INNERTUBE_DB = 'youtubei.js'
 const INNERTUBE_STORE = 'kv-store'
@@ -53,7 +56,7 @@ export const resetIdentity = async () => {
     localStorage.removeItem(GVS_ORIGIN_KEY)
   } catch {}
   try {
-    localStorage.removeItem(CATALOG_CONTEXT_KEY)
+    for (const signedIn of [true, false]) localStorage.removeItem(catalogContextKey(signedIn))
   } catch {}
   clearLastPlayer()
   clearStoredTokens()

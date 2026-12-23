@@ -81,6 +81,8 @@ export const answerPackage = async (
           'content-type': 'application/zip',
           'content-length': String(archive.size),
           'cache-control': 'public, max-age=31536000, immutable',
+          // a browser keeps a part of a file only with one
+          etag: `"${file}"`,
         })
       : answer(404)
   }
