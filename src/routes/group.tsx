@@ -1,5 +1,7 @@
+import type { HomeTag } from '../feeds/home-tags'
+
 import { css } from '@emotion/react'
-import { ChevronRight, FolderPlus, Pencil } from 'lucide-react'
+import { ChevronRight, FolderPlus, House, Pencil } from 'lucide-react'
 import { useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
@@ -7,6 +9,8 @@ import { useDocumentTitle } from '../app'
 import { ChannelUploads } from '../components/channel-uploads'
 import { formatCount, safeDecode } from '../components/format'
 import GroupDialog from '../components/group-dialog'
+import { addTags, tagKey } from '../feeds/home-tags'
+import { getFeedViewSettings, updateFeedViewSettings, useFeedViewSettings } from '../feeds/settings'
 import { directSubgroups, groupAncestors, groupChannelsWithDescendants, groupHrefFor, useGroups } from '../groups/store'
 import { groupEmptyPageAction } from '../groups/picker'
 import { useSession } from '../session'
@@ -48,13 +52,14 @@ const style = css`
 
   .top {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 1.6rem;
   }
 
   .actions {
-    flex: none;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.8rem;
   }
@@ -103,8 +108,9 @@ const style = css`
     font-size: 3.2rem;
   }
 
+  /* wide enough for a name: without the room for it beside them, the buttons go below */
   .info {
-    flex: 1;
+    flex: 1 0 20rem;
     min-width: 0;
   }
 
@@ -147,6 +153,11 @@ const style = css`
     background: var(--bg-chip-hover);
   }
 
+  .edit[aria-pressed='true'] {
+    background: var(--bg-inverse);
+    color: var(--text-inverse);
+  }
+
   .empty-state {
     display: flex;
     flex-direction: column;
@@ -172,6 +183,22 @@ const style = css`
     color: var(--text-secondary);
   }
 `
+
+const ShowOnHome = ({ groupId }: { groupId: string }) => {
+  const tag: HomeTag = { kind: 'group', value: groupId }
+  const isThis = (item: HomeTag) => tagKey(item) === tagKey(tag)
+  const shown = useFeedViewSettings().home.tags.some(isThis)
+  const toggle = () => {
+    const { home } = getFeedViewSettings()
+    updateFeedViewSettings({ home: shown ? { ...home, tags: home.tags.filter(item => !isThis(item)) } : addTags(home, 'tags', [tag]) })
+  }
+  return (
+    <button type='button' className='edit' aria-pressed={shown} onClick={toggle}>
+      <House size={18} strokeWidth={1.5} />
+      Show on Home
+    </button>
+  )
+}
 
 const GroupPage = ({ params }: { params: { id: string } }) => {
   const { signedIn, ready } = useSession()
@@ -221,6 +248,7 @@ const GroupPage = ({ params }: { params: { id: string } }) => {
           <div className='meta'>{metaText}</div>
         </div>
         <div className='actions'>
+          <ShowOnHome groupId={group.id} />
           <button type='button' className='edit' onClick={() => setCreatingSubgroup(true)}>
             <FolderPlus size={18} strokeWidth={1.5} />
             New subfolder

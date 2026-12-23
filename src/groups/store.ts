@@ -1,5 +1,5 @@
 import type { AccountLink } from '../account/kept'
-import type { LastUploads } from './last-uploads'
+import type { LastUploads, UploadsPage } from './last-uploads'
 
 import { browserStorage, coerceLink, createKept, stamp, useKept } from '../account/kept'
 import { mergeList } from '../merge'
@@ -49,7 +49,7 @@ const coerceChannel = (value: unknown): GroupChannel | undefined => {
 
 const time = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : 0
 
-const uniqueById = <Item extends { id: string }>(items: (Item | undefined)[]) => {
+export const uniqueById = <Item extends { id: string }>(items: (Item | undefined)[]) => {
   const byId = new Map<string, Item>()
   for (const item of items) if (item && !byId.has(item.id)) byId.set(item.id, item)
   return [...byId.values()]
@@ -211,10 +211,14 @@ export const createGroupStore = (storage?: Storage, events?: EventTarget) => {
       return { ...account, groups: coerceGroups(groups), follows: file && file !== account.file ? [] : coerceFollows(follows) }
     },
     write: ({ groups, follows, ...account }) => [groups, account, { file: account.file, follows }],
-    onSave: (before, { follows }) => {
-      const followed = new Set(follows.map(({ id }) => id))
-      const gone = before.follows.filter(({ id }) => !followed.has(id)).map(({ id }) => id)
-      if (gone.length > 0) forgetLastUploads(storage, gone)
+    onSave: (before, now) => {
+      const forget = (page: UploadsPage, channelsOf: (kept: Kept) => GroupChannel[]) => {
+        const left = new Set(channelsOf(now).map(({ id }) => id))
+        const gone = channelsOf(before).filter(({ id }) => !left.has(id)).map(({ id }) => id)
+        if (gone.length > 0) forgetLastUploads(storage, page, gone)
+      }
+      forget('subscriptions', ({ follows }) => follows)
+      forget('home', ({ groups }) => groups.flatMap(({ channels }) => channels))
     },
   }, storage, events)
   const { get, latest, edit } = kept
@@ -294,9 +298,12 @@ export const createGroupStore = (storage?: Storage, events?: EventTarget) => {
         ? { follows: [...others, ...coerceFollows(channels.map(channel => ({ ...channel, updatedAt: at[channel.id] })))] }
         : { follows: others, deleted: { ...deleted, ...at } })
     },
-    /** The uploads of followed channels as the Subscriptions page last knew them. A channel's go when it is unfollowed. */
-    lastUploads: () => readLastUploads(storage),
-    keepLastUploads: (uploads: LastUploads) => keepLastUploads(storage, uploads),
+    /**
+     * The uploads of followed channels as Subscriptions last knew them, and those of the groups on Home as Home did. A
+     * channel's go once it is unfollowed, or in no group.
+     */
+    lastUploads: (page: UploadsPage) => readLastUploads(storage, page),
+    keepLastUploads: (page: UploadsPage, lists: readonly LastUploads[]) => keepLastUploads(storage, page, lists),
     persists: kept.persists,
     /** What src/groups/sync.ts merges. */
     snapshot: kept.snapshot,

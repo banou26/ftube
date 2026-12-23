@@ -19,3 +19,7 @@ export const mergeUploads = <Video extends Upload>(lists: Video[][], sort: Uploa
   }
   return [...byId.values()].sort((a, b) => b.views - a.views || b.time - a.time).map(({ video }) => video)
 }
+
+/** The first item of each list, then the second of each, and so on. */
+export const inTurns = <Item>(lists: readonly (readonly Item[])[]): Item[] =>
+  Array.from({ length: Math.max(0, ...lists.map(({ length }) => length)) }).flatMap((_, turn) => lists.flatMap(list => list.slice(turn, turn + 1)))

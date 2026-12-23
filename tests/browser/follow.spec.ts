@@ -150,6 +150,16 @@ test('a channel that cannot be asked again keeps the uploads it had', async ({ p
   await go(page, '/privacy')
   await page.evaluate((id) => { (window as unknown as { __failChannelUpload: (id: string) => void }).__failChannelUpload(id) }, channelId(0))
   await go(page, '/feed/subscriptions')
+  await expect(cards).toHaveCount(3)
+  await page.waitForTimeout(500)
+  // each answered a moment ago
+  await expect(harness).toHaveAttribute('data-upload-lookups', '3')
+  await go(page, '/privacy')
+  await page.evaluate(() => {
+    const later = Date.now() + 11 * 60_000
+    Date.now = () => later
+  })
+  await go(page, '/feed/subscriptions')
   await expect(harness).toHaveAttribute('data-upload-lookups', '6')
   await page.waitForTimeout(500)
   await expect(cards).toHaveCount(3)
@@ -182,7 +192,7 @@ test('a long list is asked for ten channels at a time, no more once the page is 
   await expect(harness.getByRole('progressbar', { name: 'Loading channels' })).toHaveAttribute('aria-valuenow', '20')
 })
 
-test('the page starts with the list of the last visit, and asks the channels with the newest videos first', async ({ page }) => {
+test('the page starts with the list of the last visit, and asks the channels with the newest videos among the first', async ({ page }) => {
   test.setTimeout(120_000)
   const cards = page.locator('[data-channels-harness] main article')
   const badge = cards.last().locator('.thumb .badge')

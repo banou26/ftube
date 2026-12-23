@@ -99,7 +99,8 @@ export const VideoGrid = (
     showDescription = false,
     descriptionLines = 2,
   }: {
-    videos: VideoCardData[]
+    /** An undefined is a card on its way. */
+    videos: readonly (VideoCardData | undefined)[]
     fetching?: boolean
     variant?: 'channel'
     context?: WatchContext
@@ -117,21 +118,23 @@ export const VideoGrid = (
     <FeedGrid variant={variant} layout={layout} cardStyle={cardStyle}>
       {/* placed by its own CSS after the first row, whatever its place here */}
       {shelf}
-      {videos.map(video => (
-        <VideoCard
-          key={video.id}
-          video={video}
-          variant={variant}
-          context={context}
-          recommendable={recommendable}
-          inlinePreview={inlinePreview}
-          layout={layout}
-          thumbnailPosition={cardStyle?.thumbPosition}
-          showDuration={showDuration}
-          showDescription={showDescription}
-          descriptionLines={descriptionLines}
-        />
-      ))}
+      {videos.map((video, index) => video
+        ? (
+          <VideoCard
+            key={video.id}
+            video={video}
+            variant={variant}
+            context={context}
+            recommendable={recommendable}
+            inlinePreview={inlinePreview}
+            layout={layout}
+            thumbnailPosition={cardStyle?.thumbPosition}
+            showDuration={showDuration}
+            showDescription={showDescription}
+            descriptionLines={descriptionLines}
+          />
+        )
+        : <VideoCardSkeleton key={`waiting-${index}`} layout={layout} />)}
       {fetching
         ? Array.from(
           { length: videos.length === 0 ? FIRST_PAGE_SKELETONS : NEXT_PAGE_SKELETONS },

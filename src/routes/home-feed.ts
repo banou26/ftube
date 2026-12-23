@@ -1,4 +1,5 @@
 import type { DismissedState } from '../components/dismissed-videos'
+import type { VideoCardData } from '../components/video-card'
 import type { FeedViewSettings } from '../feeds/settings'
 import type { HomeFeedQuery } from '../generated/graphql'
 
@@ -17,9 +18,12 @@ export const homeFeedPages = (pages: HomeFeedPage[], page: HomeFeedPage | undefi
 export const homeFeedFilters = (settings: FeedViewSettings, hideShortsGlobally: boolean, dismissed: DismissedState) => {
   const hideShorts = hideShortsGlobally || settings.hide.homeShorts
     || settings.customFilters.some(filter => filter.hideShorts && settings.activeCustomFilterIds.includes(filter.id))
+  const passesFilters = (video: VideoCardData, anyLength = false) =>
+    matchesFeedViewFilter(video, settings, hideShorts, undefined, { ignoreDuration: anyLength })
   return {
-    keepsVideo: (video: HomeFeedPage['items'][number]) =>
-      matchesFeedViewFilter(video, settings, hideShorts) && !isDismissedVideo(dismissed, video),
+    /** `anyLength` for a video whose length is not known yet. */
+    passesFilters,
+    keepsVideo: (video: VideoCardData) => passesFilters(video) && !isDismissedVideo(dismissed, video),
     keepsShort: (short: HomeFeedPage['shorts'][number]) =>
       !hideShorts && !isDismissedVideo(dismissed, short) && !matchesBlockedKeywords(short, settings.blockedKeywords),
   }

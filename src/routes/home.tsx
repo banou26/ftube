@@ -1,4 +1,5 @@
 import type { TargetedMouseEvent } from 'preact'
+import type { VideoCardData } from '../components/video-card'
 import type { HomePreferences, HomeTag } from '../feeds/home-tags'
 import type { HomeFeedPage } from './home-feed'
 
@@ -18,17 +19,18 @@ import { useDocumentTitle } from '../app'
 import { cameBack } from '../back-navigation'
 import { requestHomeRefresh, subscribeHomeRefresh } from '../home-refresh'
 import { DataFailure } from '../components/data-failure'
-import { useDismissed } from '../components/dismissed-videos'
+import { isDismissedVideo, useDismissed } from '../components/dismissed-videos'
 import { FeedSettingsPanel } from '../components/feed-settings-panel'
 import { FeedFilterChips, FeedViewButtons } from '../components/feed-view-controls'
 import { focusHeaderSearch } from '../components/mobile-search'
 import { PAGE_BACKDROP_CHROME_BG, PAGE_BACKDROP_GUIDE_BG } from '../components/page-backdrop'
+import { useHomeUploads } from '../components/use-home-uploads'
 import { FeedSentinel, useInfiniteFeed } from '../components/use-infinite-feed'
 import { ShortsShelf } from '../components/shorts-shelf'
 import { FeedGrid, VideoGrid } from '../components/video-grid'
 import { EMPTY_PAGES_LIMIT, matchesBlockedChannels, matchesBlockedKeywords } from '../feeds/filter'
 import { addTags, homeMatcher, labelForTag, suggestedHomeRow, tagKey } from '../feeds/home-tags'
-import { useGroups } from '../groups/store'
+import { groupChannelsWithDescendants, useGroups } from '../groups/store'
 import { channelKey, useSession } from '../session'
 import { getFeedViewSettings, updateFeedHide, updateFeedViewSettings, useFeedViewSettings } from '../feeds/settings'
 import { gql } from '../generated'
@@ -386,6 +388,13 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
   const postsOnly = format === 'Posts' || selected.includes('format:posts')
   const showSubscriptions = signedIn && (subscriptions || postsOnly) && !playlistsOnly
   const [chip, setChip] = useState<string>()
+  const groupPressed = active.some(tag => tag.kind === 'group')
+  const groupsShown = useMemo(() => {
+    // a channel's public feed has its videos alone: no Shorts, no streams
+    if (chip !== undefined || showSubscriptions || (format && format !== 'Videos')) return []
+    return (groupPressed ? active : home.tags).filter(tag => tag.kind === 'group')
+      .map(({ value }) => ({ id: value, channels: groupChannelsWithDescendants(groups, value) }))
+  }, [chip, showSubscriptions, format, groupPressed, active, home.tags, groups])
   const [loaded, setLoaded] = useState<{ chip?: string, pages: HomeFeedPage[] }>({ pages: [] })
   // continuations come back with an empty chips list, so the rail is kept in state rather than read off the current page
   const [rail, setRail] = useState<{ chips: RailChip[], allId?: string }>({ chips: [] })
@@ -395,8 +404,9 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
   const pages = loaded.chip === chip ? loaded.pages : []
   // youtube.com reads Home anew when a logo or link click opens it, which is where a video watched since shows up, and
   // going back to it keeps the feed it showed
-  const [requestPolicy, setRequestPolicy] = useState<'cache-first' | 'network-only'>(() => forceNetwork || !cameBack() ? 'network-only' : 'cache-first')
-  const [{ data, error, fetching, operation }, reexecute] = useQuery({
+  const [fresh] = useState(() => forceNetwork || !cameBack())
+  const [requestPolicy, setRequestPolicy] = useState<'cache-first' | 'network-only'>(fresh ? 'network-only' : 'cache-first')
+  const [{ data, error, fetching, stale, operation }, reexecute] = useQuery({
     query: HOME_FEED_QUERY,
     variables: { chip, cursor: pages[pages.length - 1]?.cursor },
     requestPolicy,
@@ -416,10 +426,10 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
   const layout = feedSettings.layouts.home
   const cardStyle = feedSettings.cardStyles[layout]
   const dismissed = useDismissed()
-  const { keepsVideo, keepsShort } = homeFeedFilters(feedSettings, hideShorts, dismissed)
+  const { passesFilters, keepsVideo, keepsShort } = homeFeedFilters(feedSettings, hideShorts, dismissed)
   const keepShort = (short: HomeFeedPage['shorts'][number]) =>
     keepsShort(short) && matches({ ...short, isShort: true }) && !matchesBlockedChannels(short, feedSettings.blockedChannels)
-  const keepCard = (video: HomeFeedPage['items'][number]) => keepsVideo(video) && matches(video)
+  const keepCard = (video: VideoCardData) => keepsVideo(video) && matches(video)
   const keepList = (list: typeof playlists[number]) => matches(list, false, true)
     && !matchesBlockedChannels(list, feedSettings.blockedChannels) && !matchesBlockedKeywords(list, feedSettings.blockedKeywords)
   const visibleShorts = shorts.filter(keepShort)
@@ -455,12 +465,9 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
   const chips = rail.chips.filter(entry => entry.id !== rail.allId)
   const hasFeedContent = items.some(video => !allNewsIds.has(video.id))
     || newsShelves.some(shelf => shelf.videos.length > 0) || shorts.length > 0 || playlists.length > 0
-  const hasVisibleContent = visibleItems.length > 0 || visibleNewsShelves.length > 0
-    || visibleShorts.length > 0 || visibleLists.length > 0
   const all = chip === undefined && !showSubscriptions && !active.length
   const showDisplayControls = hasFeedContent || chips.length > 0 || signedIn || home.tags.length > 0
     || home.excluded.length > 0 || !all || editing || panelOpen
-  const empty = !fetching && !error && !hasVisibleContent && (stalled || !cursor)
   const labels = new Set(home.tags.filter(tag => tag.kind === 'keyword').map(tag => tag.value.toLowerCase()))
   const topics = chips.filter(entry => !labels.has(entry.label.toLowerCase()) && !home.excluded.some(tag =>
     tag.kind === 'keyword' && tag.value.toLowerCase() === entry.label.toLowerCase()))
@@ -468,6 +475,24 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
     ? suggestedHomeRow(visibleItems, chips, home, feedSettings.blockedKeywords)
     : undefined
   const gridItems = suggestion ? visibleItems.filter(item => !suggestion.items.includes(item)) : visibleItems
+  const uploads = useHomeUploads({
+    groups: groupsShown,
+    view: all ? '' : [chip, showSubscriptions, ...active.map(tagKey)].join(),
+    pressed: groupPressed,
+    recommended: gridItems,
+    // urql says stale once, then fetching, and has the page from before the refresh all the while
+    isEarly: pages.length === 0 && (stale || fetching),
+    ended: !error && (stalled || (!fetching && !cursor)),
+    settings: feedSettings,
+    passes: (video, anyLength) => (feedSettings.hide.homeNews || !allNewsIds.has(video.id))
+      && !suggestion?.items.some(({ id }) => id === video.id) && passesFilters(video, anyLength) && matches(video),
+    removed: video => isDismissedVideo(dismissed, video),
+    fresh,
+    refreshed: forceNetwork,
+  })
+  const hasVisibleContent = uploads.videos.length > 0 || visibleItems.length > 0 || visibleNewsShelves.length > 0
+    || visibleShorts.length > 0 || visibleLists.length > 0
+  const empty = !fetching && !error && !hasVisibleContent && !uploads.waiting && !uploads.more && (stalled || !cursor)
   const selectTopic = (id?: string) => {
     if (id === undefined && all) {
       requestHomeRefresh()
@@ -683,7 +708,7 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
           />
         </Suspense>
       )}
-      {all && hasFeedContent && !feedSettings.hide.homeMissed && <HomeMissedShelf videos={[...visibleItems, ...visibleShorts]} />}
+      {all && hasFeedContent && !feedSettings.hide.homeMissed && <HomeMissedShelf videos={[...visibleItems, ...uploads.videos.filter(video => video !== undefined), ...visibleShorts]} />}
       {showSubscriptions
         ? (
           <Suspense fallback={<p className='notice'>Loading subscriptions…</p>}>
@@ -693,7 +718,7 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
         : (
           <>
             {empty
-              ? hasFeedContent && !playlistsOnly
+              ? (hasFeedContent || uploads.hasUploads) && !playlistsOnly
                 ? <p className='notice'>Filters hide everything on this page.</p>
                 : all && !hasFeedContent
                 ? (
@@ -715,7 +740,7 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
                 )
               : (
                 <VideoGrid
-                  videos={gridItems}
+                  videos={uploads.videos}
                   shelf={(
                     <>
                       <ShortsShelf shorts={visibleShorts} />
@@ -731,7 +756,7 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
                       {visibleNewsShelves.length > 0 && (
                         <div
                           css={newsStackStyle}
-                          style={{ gridRow: suggestion ? 4 : (gridItems.length > 0 ? 2 : 1) + (visibleShorts.length > 0 ? 1 : 0) }}
+                          style={{ gridRow: suggestion ? 4 : (uploads.videos.length > 0 ? 2 : 1) + (visibleShorts.length > 0 ? 1 : 0) }}
                         >
                           {visibleNewsShelves.map(shelf => (
                             <HomeNewsShelf
@@ -746,7 +771,7 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
                       )}
                     </>
                   )}
-                  fetching={fetching && !hasVisibleContent}
+                  fetching={uploads.waiting || (fetching && !hasVisibleContent)}
                   recommendable
                   inlinePreview
                   layout={layout}
@@ -758,10 +783,11 @@ const HomeContent = ({ signedIn, forceNetwork = false }: { signedIn: boolean, fo
               )}
             {error && !fetching ? <DataFailure error={error} reexecute={reexecute} /> : undefined}
             {fetching && hasVisibleContent ? <p className='notice'>Loading more…</p> : undefined}
-            {stalled && cursor && !fetching && !error
+            {stalled && cursor && !fetching && !error && !uploads.alone
               ? <button type='button' className='load-more' onClick={onMore}>Load more</button>
               : undefined}
-            <FeedSentinel onVisible={onMore} disabled={fetching || !cursor || Boolean(error) || stalled} />
+            {uploads.more ? <FeedSentinel key={uploads.shown} onVisible={uploads.more} /> : undefined}
+            <FeedSentinel onVisible={onMore} disabled={fetching || !cursor || Boolean(error) || stalled || uploads.alone} />
           </>
         )}
       {showDisplayControls

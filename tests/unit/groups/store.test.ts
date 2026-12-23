@@ -13,7 +13,7 @@ import {
   groupTreeOrder,
   isDescendant,
 } from '../../../src/groups/store'
-import { LAST_UPLOADS_KEY } from '../../../src/groups/last-uploads'
+import { LAST_UPLOADS_KEYS } from '../../../src/groups/last-uploads'
 
 const ALPHA = { id: 'UCaaaaaaaaaaaaaaaaaaaaaa', name: 'Alpha', avatar: 'https://yt3.ggpht.com/alpha' }
 const BETA = { id: 'UCbbbbbbbbbbbbbbbbbbbbbb', name: 'Beta' }
@@ -49,23 +49,45 @@ describe('group store', () => {
       id: `video${index}`, title: `Video ${index}`, description: 'x'.repeat(5_000), durationSeconds: 90, publishedAt: new Date(Date.UTC(2026, 0, index)).toISOString(),
     })
     store.setFollows([ALPHA, BETA], true)
-    store.keepLastUploads({ [ALPHA.id]: { videos: Array.from({ length: 70 }, (_, index) => upload(100 - index)) }, [BETA.id]: { videos: [upload(1)] } })
-    const kept = createGroupStore(storage).lastUploads()
+    store.keepLastUploads('subscriptions', [{ [ALPHA.id]: { videos: Array.from({ length: 70 }, (_, index) => upload(100 - index)) }, [BETA.id]: { videos: [upload(1)] } }])
+    const kept = createGroupStore(storage).lastUploads('subscriptions')
     expect(kept[ALPHA.id]?.videos.map(({ id }) => id)).toEqual(Array.from({ length: 60 }, (_, index) => `video${100 - index}`))
     expect(kept[ALPHA.id]?.videos[0]).toEqual({ ...upload(100), description: 'x'.repeat(300) })
     // asked, and without a video among the newest
     expect(kept[BETA.id]).toEqual({ videos: [] })
 
     store.setFollows([ALPHA], false)
-    expect(store.lastUploads()).toEqual({ [BETA.id]: { videos: [] } })
+    expect(store.lastUploads('subscriptions')).toEqual({ [BETA.id]: { videos: [] } })
     // a sign out of FKN takes the account's channels out
     store.settle({ groups: [], follows: [], deleted: {} })
-    expect(data.has(LAST_UPLOADS_KEY)).toBe(false)
+    expect(data.has(LAST_UPLOADS_KEYS.subscriptions)).toBe(false)
 
     for (const broken of ['{', '[1]', 'null', '{"a":7}', '{"a":{"videos":[{"id":5}]}}']) {
-      data.set(LAST_UPLOADS_KEY, broken)
-      expect(store.lastUploads()).toEqual({})
+      data.set(LAST_UPLOADS_KEYS.subscriptions, broken)
+      expect(store.lastUploads('subscriptions')).toEqual({})
     }
+  })
+
+  it('keeps as many uploads of each group on Home, and none of a channel that is in no group any more', () => {
+    const { data, storage } = memoryStorage()
+    const store = createGroupStore(storage)
+    const uploads = (name: string, year: number) => ({ videos: Array.from({ length: 40 }, (_, index) => ({
+      id: `${name}${index}`, title: name, publishedAt: new Date(Date.UTC(year, 0, 100 - index)).toISOString(),
+    })) })
+    const busy = store.createGroup({ name: 'Busy', channels: [ALPHA] })
+    const both = store.createGroup({ name: 'Both', channels: [ALPHA, BETA] })
+    // the quiet group's are all older
+    store.keepLastUploads('home', [{ [ALPHA.id]: uploads('busy', 2026) }, { [BETA.id]: uploads('quiet', 2020) }])
+    const kept = store.lastUploads('home')
+    expect([kept[ALPHA.id]?.videos.length, kept[BETA.id]?.videos.length]).toEqual([30, 30])
+    expect(store.lastUploads('subscriptions')).toEqual({})
+
+    store.setChannel(busy.id, ALPHA, false)
+    expect(Object.keys(store.lastUploads('home'))).toEqual([ALPHA.id, BETA.id])
+    store.setChannel(both.id, ALPHA, false)
+    expect(Object.keys(store.lastUploads('home'))).toEqual([BETA.id])
+    store.deleteGroup(both.id)
+    expect(data.has(LAST_UPLOADS_KEYS.home)).toBe(false)
   })
 
   it('keeps what it writes, and a new store over the same storage reads it back', () => {
