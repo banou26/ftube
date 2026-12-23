@@ -51,7 +51,8 @@ test('Library puts watch and like rows before ordinary playlists on phones, keep
   await expect(page).toHaveURL('/playlist?list=LL')
   const guest = await mountLibrary(page, false, false)
   await expect(guest.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
-  await expect(guest.locator('a.view-all')).toHaveCount(0)
+  // FTube's own playlists need no account
+  await expect(guest.locator('a.view-all')).toHaveAccessibleName('View all playlists')
 })
 
 test('gives each View all link on You a destination-specific accessible name and opens its collection on keyboard activation', async ({ page }) => {

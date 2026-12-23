@@ -3,7 +3,7 @@ import type { FrameApi, FrameMethod } from '../frame/protocol'
 import { FRAME_METHODS } from '../frame/protocol'
 import { startAgentHost } from './agent-host'
 import { abortPlatformEgress, startPlatform } from './platform'
-import { noteAccount } from './signed-in'
+import { noteEngine } from './signed-in'
 import { stepEnabled } from './step-flag'
 
 type EngineConnection = {
@@ -203,7 +203,7 @@ export const startEngine = (options?: { deferAgent?: boolean, warmAgent?: boolea
         clearRetry()
         engineReject = undefined
         document.documentElement.dataset.ytSignedIn = String(handle.signedIn)
-        noteAccount(handle.signedIn)
+        noteEngine(handle.signedIn)
         engineConnection = wrapDirectFrameApi(handle.api, (error) => invalidateEngine(generation, error))
         engineCleanup = () => {
           clearRetry()

@@ -59,7 +59,7 @@ describe('source calls across an engine restart', () => {
   })
 })
 
-it('lists the playlists of YouTube or its own by what the session answered last', async () => {
+it('lists the playlists of YouTube or its own by what the session answered last, and never its own while a sign-in waits for its session', async () => {
   const account = { items: [{ id: 'PL1', title: 'Bread' }] }
   for (const signedIn of [true, false]) {
     const api = { session: async () => ({ signedIn, accounts: [] }), playlists: async () => account } as unknown as SourceApi
@@ -68,4 +68,7 @@ it('lists the playlists of YouTube or its own by what the session answered last'
     await sourceApi.session()
     expect(await sourceApi.playlists()).toEqual(signedIn ? account : { items: [expect.objectContaining({ id: 'WL' })] })
   }
+  vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'yt-client:signed-in' ? '1' : null })
+  expect(await sourceApi.playlists()).toEqual(account)
+  vi.unstubAllGlobals()
 })

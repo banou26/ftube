@@ -262,7 +262,7 @@ test('supports Shift+click quick share by default and flips Share behavior when 
   await expect(page.getByRole('dialog', { name: 'Share' })).toBeVisible()
 })
 
-test('exits fullscreen when clicking Save signed out so sign-in UI is visible', async ({ page }) => {
+test('exits fullscreen when clicking Like signed out so sign-in UI is visible', async ({ page }) => {
   await page.goto('/privacy')
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.engine), { timeout: 90_000 }).toBe('ready')
   test.skip(!(await page.evaluate(() => document.fullscreenEnabled)), 'fullscreen disabled in this browser context')
@@ -290,7 +290,7 @@ test('exits fullscreen when clicking Save signed out so sign-in UI is visible', 
     }
   })
 
-  await page.locator('.fs-actions').getByRole('button', { name: 'Save', exact: true }).click()
+  await page.locator('.fs-actions').getByRole('button', { name: 'Like', exact: true }).click()
   await expect.poll(() => page.evaluate(() => document.fullscreenElement === null), { timeout: 10_000 }).toBe(true)
   await expect(page.locator('.toast', { hasText: 'Allow pop-ups' })).toBeVisible({ timeout: 15_000 })
 })

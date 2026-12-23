@@ -1,7 +1,8 @@
 import type { Page } from '@playwright/test'
 
 import { OTHER_PAGE_ID } from '../unit/fixtures/accounts-list'
-import { expect, hideFknNotice, test } from './test'
+import { installYouTubeSession } from './mock-youtube-session'
+import { expect, test } from './test'
 
 const choice = { 'yt-client:signed-in': '1', 'yt-client:authuser': '1', 'yt-client:channel': OTHER_PAGE_ID }
 
@@ -9,14 +10,7 @@ const savedChoice = (page: Page) => page.evaluate(keys =>
   Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)])), Object.keys(choice))
 
 const openWithJar = async (page: Page, state: 'partial' | 'empty' | '401' | 'logged-out', returning = false) => {
-  await hideFknNotice(page)
-  await page.context().route('https://**', route => route.abort())
-  await page.context().route('https://fkn.app/api*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
-  await page.route(/\/src\/engine\/platform\.ts(?:\?t=\d+)?$/, route => route.fulfill({
-    contentType: 'text/javascript',
-    body: `export * from '/src/engine/platform.ts?original'
-           export { waitForBroker } from '/tests/browser/fixtures/youtube-session.ts'`,
-  }))
+  await installYouTubeSession(page)
   // Seed the previous visit once. A reload must use exactly what FTube left behind.
   await page.route('**/previous-visit', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
   await page.goto('/previous-visit')
@@ -136,14 +130,7 @@ for (const answer of ['401', 'logged-out'] as const) {
 }
 
 test('BotGuard calls wait past 5 s for an unanswered permission card, then settle once allowed', async ({ page }) => {
-  await hideFknNotice(page)
-  await page.context().route('https://**', route => route.abort())
-  await page.context().route('https://fkn.app/api*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
-  await page.route(/\/src\/engine\/platform\.ts(?:\?t=\d+)?$/, route => route.fulfill({
-    contentType: 'text/javascript',
-    body: `export * from '/src/engine/platform.ts?original'
-           export { waitForBroker } from '/tests/browser/fixtures/youtube-session.ts'`,
-  }))
+  await installYouTubeSession(page)
   const errors: string[] = []
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push(message.text())

@@ -4,7 +4,7 @@ import { useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 import { Link, useLocation, useSearch } from 'wouter'
 
-import { usesAccount } from '../engine/signed-in'
+import { usesOwnPlaylists } from '../engine/signed-in'
 import { SavePlaylistsDocument } from '../generated/graphql'
 import { usePlaylistChanges } from '../playlists/store'
 import { LIKED_VIDEOS_ID, playlistHrefFor, WATCH_LATER_ID } from './playlist'
@@ -19,7 +19,7 @@ export const useNamedPlaylists = () => {
   const [{ data, operation, fetching, error }, retry] = useQuery({
     query: SavePlaylistsDocument, variables: { cursor }, requestPolicy: 'network-only',
   })
-  usePlaylistChanges(!usesAccount(), () => retry({ requestPolicy: 'network-only' }))
+  usePlaylistChanges(usesOwnPlaylists(), () => retry({ requestPolicy: 'network-only' }))
   const page = (operation?.variables.cursor ?? undefined) === cursor ? data?.playlists : undefined
   const { items } = useInfiniteFeed<Page['items'][number]>({ pages: page ? [...pages, page] : pages, key: item => item.id })
   const lists = items.filter(item => item.id && item.title.trim() && item.id !== WATCH_LATER_ID && item.id !== LIKED_VIDEOS_ID)

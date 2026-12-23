@@ -408,7 +408,7 @@ test.describe('extension onboarding and browser-session sign-in', () => {
     }
   })
 
-  test('exits fullscreen before opening the extension permission sheet from fullscreen Save', async ({ baseURL }) => {
+  test('exits fullscreen before opening the extension permission sheet from fullscreen Like', async ({ baseURL }) => {
     test.setTimeout(180_000)
     const build = extensionBuild(process.env)
     test.skip(build.skip !== undefined || !build.path, `YT_EXTENSION_BUILD=skip: ${build.skip ?? 'missing path'}`)
@@ -452,7 +452,7 @@ test.describe('extension onboarding and browser-session sign-in', () => {
       })
 
       const navBefore = events.mainNavs
-      await page.locator('.fs-actions').getByRole('button', { name: 'Save', exact: true }).click()
+      await page.locator('.fs-actions').getByRole('button', { name: 'Like', exact: true }).click()
 
       await expect.poll(() => page.evaluate(() => document.fullscreenElement === null), { timeout: 10_000 }).toBe(true)
       await answerExtensionPrompt(page, 'signIn', 'allow')

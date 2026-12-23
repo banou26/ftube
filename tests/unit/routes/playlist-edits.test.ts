@@ -1,8 +1,10 @@
 import type { Client } from 'urql'
 
-import { describe, expect, it } from 'vite-plus/test'
+import { beforeEach, describe, expect, it } from 'vite-plus/test'
 
-import { playlistAuthScope, playlistViewer } from '../../../src/player/playlist-data'
+import { noteAccount } from '../../../src/engine/signed-in'
+import { OWN_VIEWER, playlistAuthScope, playlistViewer } from '../../../src/player/playlist-data'
+import { playlistStore } from '../../../src/playlists/store'
 import { playlistEditor } from '../../../src/routes/playlist-edits'
 
 type Document = { definitions: [{ name: { value: string } }] }
@@ -34,7 +36,19 @@ const row = (id: string, index: number) => ({
   video: { id, title: id },
 })
 
+beforeEach(() => { noteAccount(true) })
+
 describe('playlistEditor.read', () => {
+  it('reads FTube’s own from its store, without asking YouTube who is signed in', async () => {
+    noteAccount(false)
+    const editor = playlistEditor({} as Client, OWN_VIEWER, playlistAuthScope())
+    playlistStore.add('WL', ['one', 'two'].map(id => ({ id, title: id })))
+    const { rows, ...rest } = await editor.read('WL')
+    expect(rest).toEqual({ editable: true, canReorder: true })
+    expect(rows.map(({ index, setVideoId, video }) => [index, setVideoId, video.title])).toEqual([[1, 'one', 'one'], [2, 'two', 'two']])
+    await expect(editor.read('ftube-gone')).rejects.toThrow('Could not read the playlist')
+  })
+
   it('accepts a finished playlist read when hidden unavailable videos make videoCountText exceed visible rows', async () => {
     const editor = editorFor([
       {

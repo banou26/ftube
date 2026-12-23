@@ -2,15 +2,17 @@ import type { VNode } from 'preact'
 
 import { css } from '@emotion/react'
 import { ListPlus, Plus, Square, SquareCheck } from 'lucide-react'
+import { cloneElement } from 'preact'
 import { createPortal } from 'preact/compat'
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import { useMutation, useQuery } from 'urql'
 
 import type { PlaylistPrivacy, SavePlaylistsQuery } from '../generated/graphql'
 
+import { usesOwnPlaylists } from '../engine/signed-in'
 import { gql } from '../generated'
 import { getFullscreenElement } from '../player/fullscreen'
-import { playlistPolicy } from '../player/playlist-data'
+import { playlistPolicy, playlistViewer } from '../player/playlist-data'
 import { useSession } from '../session'
 import { DataFailure, lineFor, MenuDataFailure } from './data-failure'
 import { privacyIcon, WATCH_LATER_ID } from './playlist'
@@ -18,6 +20,7 @@ import Dialog from './ui/dialog'
 import { Menu, MenuItem, MenuSection, MenuSeparator } from './ui/menu'
 import { showToast } from './ui/toast'
 import { useInfiniteFeed } from './use-infinite-feed'
+import { signIn } from '../sign-in'
 import { showUndoableToast } from '../undo'
 
 // no `privacy`: the library feed carries no visibility, and Playlist is keyed by id in graphcache, so it would overwrite what a /playlist read stored
@@ -237,7 +240,8 @@ const dialogStyle = css`
 `
 
 const useSavePlaylists = (videoId: string, active: boolean) => {
-  const { ready, signedIn } = useSession()
+  const session = useSession()
+  const viewer = playlistViewer(session)
   const [loaded, setLoaded] = useState<PlaylistsPage[]>([])
   const [saved, setSaved] = useState<string[]>([])
   const [pending, setPending] = useState<string | undefined>(undefined)
@@ -249,7 +253,7 @@ const useSavePlaylists = (videoId: string, active: boolean) => {
   const [{ data, error, fetching }, reexecute] = useQuery({
     query: SAVE_PLAYLISTS_QUERY,
     variables: { cursor: loaded[loaded.length - 1]?.cursor },
-    pause: !active || !ready,
+    pause: !active || !viewer,
     requestPolicy: playlistPolicy(),
   })
   const [, addToPlaylist] = useMutation(ADD_TO_PLAYLIST)
@@ -326,8 +330,7 @@ const useSavePlaylists = (videoId: string, active: boolean) => {
   }
 
   return {
-    ready,
-    signedIn,
+    signedOut: session.ready && !viewer,
     rows,
     cursor,
     error,
@@ -349,7 +352,6 @@ const useSavePlaylists = (videoId: string, active: boolean) => {
 }
 
 type NewPlaylistDialogProps = {
-  signedIn: boolean
   name: string
   privacy: PlaylistPrivacy
   fetching: boolean
@@ -360,7 +362,7 @@ type NewPlaylistDialogProps = {
 }
 
 const NewPlaylistDialog = (
-  { signedIn, name, privacy, fetching, onName, onPrivacy, onCreate, onClose }: NewPlaylistDialogProps,
+  { name, privacy, fetching, onName, onPrivacy, onCreate, onClose }: NewPlaylistDialogProps,
 ) => (
   <Dialog title='New playlist' onClose={onClose}>
     <form css={formStyle} onSubmit={onCreate}>
@@ -376,7 +378,7 @@ const NewPlaylistDialog = (
         />
       </label>
       {/* creation is the one endpoint that reliably applies privacy, so a wrong choice cannot be corrected from this panel later */}
-      {signedIn && (
+      {!usesOwnPlaylists() && (
         <label className='field'>
           <span className='field-label'>Visibility</span>
           <select className='privacy' value={privacy} onChange={onPrivacy}>
@@ -411,12 +413,17 @@ export const SaveDialog = (
 ) => {
   const state = useSavePlaylists(videoId, open)
 
-  if (!open) return null
+  useEffect(() => {
+    if (!open || !state.signedOut) return
+    onClose()
+    signIn()
+  }, [open, state.signedOut, onClose])
+
+  if (!open || state.signedOut) return null
 
   if (state.creating) {
     return (
       <NewPlaylistDialog
-        signedIn={state.signedIn}
         name={state.name}
         privacy={state.privacy}
         fetching={state.createFetching}
@@ -506,12 +513,14 @@ export const SaveMenu = (
     includeWatchLater?: boolean
     align?: 'start' | 'end'
     class?: string
-    /** The button that opens it, in place of the watch page's Save pill. */
+    /** The button that opens it, in place of the watch page's Save pill. While a sign-in to YouTube misses its session, it opens the sign-in. */
     trigger?: VNode
   },
 ) => {
   const [open, setOpen] = useState(false)
   const state = useSavePlaylists(videoId, open)
+
+  if (state.signedOut && trigger) return cloneElement(trigger, { onClick: signIn })
 
   return (
     <>
@@ -581,7 +590,6 @@ export const SaveMenu = (
       {state.creating
         ? createPortal(
           <NewPlaylistDialog
-            signedIn={state.signedIn}
             name={state.name}
             privacy={state.privacy}
             fetching={state.createFetching}

@@ -2,7 +2,9 @@ import type { Locator, Page } from '@playwright/test'
 
 import { onAccount, signInToFkn } from './fixtures/fkn-account'
 import { calls, openFixture } from './fixtures/playlist-page'
+import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
+import { installYouTubeSession } from './mock-youtube-session'
 import { expect, hideFknNotice, test } from './test'
 
 const PLAYLISTS = 'yt-client:playlists'
@@ -25,6 +27,7 @@ const saved = async (page: Page, lists: Record<string, { id: string, title: stri
 }
 
 const BREAD = [{ id: 'aaaaaaaaaaa', title: 'Rye' }, { id: 'bbbbbbbbbbb', title: 'Wheat' }, { id: 'ccccccccccc', title: 'Oats' }]
+const loaves = (count: number) => Array.from({ length: count }, (_, index) => ({ id: `loaf${String(index + 1).padStart(7, '0')}`, title: `Loaf ${index + 1}` }))
 
 test.beforeEach(async ({ page }) => {
   await hideFknNotice(page)
@@ -65,12 +68,15 @@ test('the button under a video keeps it for later (APP-2013)', async ({ page }) 
   await installMockPlayback(page)
   await page.goto('/watch?v=dockvid0001')
   const later = page.locator('main button.watch-later')
-  await later.click({ timeout: 60_000 })
+  await button(page, 'More actions for Second Preview Video').first().click({ timeout: 60_000 })
+  await page.getByRole('menuitem', { name: 'Save to Watch later' }).click()
+  await expect(page.getByText('Saved to Watch later', { exact: true })).toBeVisible()
+  await later.click()
   await expect(later).toHaveAttribute('aria-pressed', 'true')
   await page.reload()
   await expect(later).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 })
   await page.goto('/playlist?list=WL')
-  await expect.poll(() => titles(page), { timeout: 30_000 }).toEqual(['First Search Video'])
+  await expect.poll(() => titles(page), { timeout: 30_000 }).toEqual(['Second Preview Video', 'First Search Video'])
   // no other list has it, and nobody else has this one
   await expect(button(page, 'Rename playlist')).toHaveCount(0)
   await expect(button(page, 'Share')).toHaveCount(0)
@@ -84,19 +90,230 @@ test('a playlist of FTube\'s own is renamed, loses a video, and is deleted (APP-
 
   await button(page, 'Rename playlist').click()
   const rename = page.getByRole('dialog', { name: 'Rename playlist' })
-  await rename.getByRole('textbox', { name: 'Name' }).fill('Loaves')
+  const name = 'Loaves'.repeat(20)
+  await rename.getByRole('textbox', { name: 'Name' }).fill(name)
   await rename.getByRole('button', { name: 'Save' }).click()
-  await expect(page.locator('main').getByRole('heading', { name: 'Loaves' })).toBeVisible()
+  await expect(page.locator('main').getByRole('heading', { name })).toBeVisible()
 
   await button(page, 'Remove Wheat from this playlist').click()
   await expect.poll(() => titles(page)).toEqual(['Rye', 'Oats'])
   await button(page, 'Undo').click()
   await expect.poll(() => titles(page)).toEqual(['Rye', 'Wheat', 'Oats'])
 
+  await page.setViewportSize({ width: 390, height: 844 })
   await button(page, 'Delete playlist').click()
-  await page.getByRole('dialog', { name: 'Delete playlist?' }).getByRole('button', { name: 'Delete' }).click()
+  const confirm = page.getByRole('dialog', { name: 'Delete playlist?' }).getByRole('button', { name: 'Delete' })
+  await expect(confirm).toBeInViewport({ ratio: 1 })
+  await confirm.click()
   await expect(page).toHaveURL(/\/feed\/playlists$/)
-  await expect(page.locator('main').getByText('Loaves')).toHaveCount(0)
+  await expect(page.locator('main').getByText(name)).toHaveCount(0)
+})
+
+test('a video that was taken out goes back to its place, and is in a playlist once (APP-2013)', async ({ page }) => {
+  await saved(page, { Bread: [...BREAD, { id: 'ddddddddddd', title: 'Spelt' }] })
+  await page.goto('/playlist?list=ftube-Bread')
+  const shows = (...names: string[]) => expect.poll(() => titles(page), { timeout: 30_000 }).toEqual(names)
+  const add = async (id: string) => {
+    await button(page, 'Add video').click()
+    const dialog = page.getByRole('dialog', { name: 'Add video' })
+    await dialog.getByRole('textbox').fill(id)
+    await dialog.getByRole('button', { name: 'Add video' }).click()
+  }
+  await shows('Rye', 'Wheat', 'Oats', 'Spelt')
+  await add('bbbbbbbbbbb')
+  await expect(page.getByText('Already in this playlist', { exact: true })).toBeVisible()
+  await expect(button(page, 'Undo')).toHaveCount(0)
+
+  // the first one goes back while the one before it is still gone
+  await button(page, 'Remove Oats from this playlist').click()
+  await button(page, 'Remove Wheat from this playlist').click()
+  await shows('Rye', 'Spelt')
+  await button(page, 'Undo').first().click()
+  await shows('Rye', 'Oats', 'Spelt')
+  await button(page, 'Undo').click()
+  await shows('Rye', 'Wheat', 'Oats', 'Spelt')
+
+  await button(page, 'Remove Rye from this playlist').click()
+  await shows('Wheat', 'Oats', 'Spelt')
+  await add('aaaaaaaaaaa')
+  await shows('Wheat', 'Oats', 'Spelt', 'Rye')
+})
+
+test('a long playlist stays where it was scrolled to when something in it changes (APP-2013)', async ({ page, context }) => {
+  await saved(page, { Bread: loaves(250), Cake: [] })
+  await page.goto('/playlist?list=ftube-Bread')
+  await expect(rows(page)).toHaveCount(100, { timeout: 30_000 })
+  await expect(async () => {
+    await rows(page).last().scrollIntoViewIfNeeded()
+    await expect(rows(page)).toHaveCount(250, { timeout: 500 })
+  }).toPass()
+  const loaf = rows(page).filter({ has: page.getByText('Loaf 200', { exact: true }) })
+  const chosen = loaf.getByRole('checkbox')
+  await chosen.check()
+  await loaf.evaluate(row => row.scrollIntoView({ block: 'center' }))
+  const top = () => loaf.evaluate(row => Math.round(row.getBoundingClientRect().top))
+  const before = await top()
+
+  await button(page, 'Remove Loaf 201 from this playlist').click()
+  await expect(rows(page)).toHaveCount(249)
+  const other = await context.newPage()
+  await hideFknNotice(other)
+  await saved(other, { Bread: loaves(250), Cake: [] })
+  await expect(rows(page)).toHaveCount(250)
+  expect(await top()).toBe(before)
+  await expect(chosen).toBeChecked()
+
+  // what the row opened stays open too, and knows afterwards what it did
+  const cake = page.getByRole('dialog', { name: 'Save to playlist' }).getByRole('checkbox', { name: /^Cake/ })
+  for (const turn of ['saves', 'opens again']) {
+    await button(page, 'More actions for Loaf 200').click()
+    await page.getByRole('menuitem', { name: 'Save to playlist' }).click()
+    if (turn === 'saves') await cake.click()
+    await expect(cake).toBeChecked()
+    await page.keyboard.press('Escape')
+    await expect(cake).toHaveCount(0)
+  }
+  expect(await top()).toBe(before)
+})
+
+test('a video keeps its views and its channel\'s badge after a playlist of FTube\'s own showed it (APP-2013)', async ({ page }) => {
+  await installMockPlayback(page)
+  await saved(page, { 'Watch later': [{ id: 'prevvid0002', title: 'Second Preview Video' }] })
+  await page.goto('/results?search_query=bread')
+  const card = page.locator('main').getByRole('article', { name: 'Second Preview Video' })
+  const before = await card.ariaSnapshot({ timeout: 60_000 })
+  expect(before).toContain('120K')
+  await page.getByRole('navigation', { name: 'Guide' }).getByRole('link', { name: 'Watch later', exact: true }).click()
+  await expect.poll(() => titles(page), { timeout: 30_000 }).toEqual(['Second Preview Video'])
+  await page.goBack()
+  await expect.poll(() => card.ariaSnapshot()).toBe(before)
+})
+
+test('Watch later is empty once it was played to its end and watched videos leave it (APP-2013)', async ({ page }) => {
+  await installMockPlayback(page)
+  await saved(page, { 'Watch later': loaves(4) })
+  await page.evaluate(() => localStorage.setItem('yt-client:settings', JSON.stringify({ removeWatchedLater: true })))
+  await page.goto('/watch?v=loaf0000001&list=WL&index=1')
+  for (const { id } of loaves(4)) {
+    await expect(page).toHaveURL(new RegExp(id))
+    await expect(page.locator('main button.watch-later')).toHaveAccessibleName('Remove from Watch later', { timeout: 60_000 })
+    await page.locator('main [data-player-root] video').evaluate((video) => {
+      Object.defineProperties(video, {
+        currentTime: { configurable: true, value: 180 },
+        ended: { configurable: true, value: true },
+        played: { configurable: true, value: { length: 1, start: () => 0, end: () => 180 } },
+      })
+      video.dispatchEvent(new Event('ended'))
+    })
+  }
+  await page.goto('/playlist?list=WL')
+  await expect(page.locator('main').getByText('Nothing in this playlist')).toBeVisible({ timeout: 30_000 })
+})
+
+test('a long playlist as the queue shows the rows around the video that plays (APP-2013)', async ({ page }) => {
+  await installMockPlayback(page)
+  await saved(page, { Bread: loaves(1_000) })
+  await page.goto('/watch?v=loaf0000500&list=ftube-Bread&index=500')
+  const queue = page.getByRole('region', { name: 'Playlist queue' })
+  const shown = () => queue.locator('.row .row-title').allTextContents()
+  const around = (place: number) => Array.from({ length: 201 }, (_, index) => `Loaf ${place - 100 + index}`)
+  await expect(queue.getByText('500 / 1000', { exact: true })).toBeVisible({ timeout: 60_000 })
+  expect(await shown()).toEqual(around(500))
+  await expect(queue.locator('[data-current]')).toBeInViewport()
+  await queue.getByRole('button', { name: 'Next video' }).click()
+  await expect(queue.getByText('501 / 1000', { exact: true })).toBeVisible()
+  expect(await shown()).toEqual(around(501))
+})
+
+test('full playlists say so, and no empty one is left behind (APP-2013)', async ({ page }) => {
+  await installMockPlayback(page)
+  await saved(page, { Bread: loaves(5_000) })
+  await page.goto('/results?search_query=bread')
+  const full = page.getByText('Your playlists are full', { exact: true })
+  const menu = button(page, 'More actions for Second Preview Video').first()
+  await menu.click({ timeout: 60_000 })
+  await page.getByRole('menuitem', { name: 'Save to Watch later' }).click()
+  await expect(full).toBeVisible()
+  await expect(full).toHaveCount(0, { timeout: 15_000 })
+  await menu.click()
+  await page.getByRole('menuitem', { name: 'Save to playlist' }).click()
+  await button(page, 'Create new playlist').click()
+  const create = page.getByRole('dialog', { name: 'New playlist' })
+  await create.getByRole('textbox', { name: 'Name' }).fill('Cake')
+  await create.getByRole('button', { name: 'Create' }).click()
+  await expect(full).toBeVisible()
+  const main = page.locator('main')
+  await page.goto('/feed/playlists')
+  await expect(main.getByRole('link', { name: /^View playlist/ })).toHaveCount(2, { timeout: 30_000 })
+  await page.goto('/playlist?list=ftube-Bread')
+  const loaf = main.getByRole('checkbox', { name: 'Select 2. Loaf 2' })
+  await loaf.check({ timeout: 30_000 })
+  await main.getByRole('group', { name: 'Playlist selection' }).getByRole('button', { name: 'Watch later' }).click()
+  await expect(full).toBeVisible()
+  await expect(loaf).toBeChecked()
+  await expect(full).toHaveCount(0, { timeout: 15_000 })
+  await button(page, 'Add video').click()
+  const add = page.getByRole('dialog', { name: 'Add video' })
+  await add.getByRole('textbox').fill('dockvid0001')
+  await add.getByRole('button', { name: 'Add video' }).click()
+  await expect(add.getByRole('alert')).toHaveText('Your playlists are full')
+  await page.goto('/watch?v=dockvid0001')
+  const later = main.locator('button.watch-later')
+  await later.click({ timeout: 60_000 })
+  await expect(full).toBeVisible()
+  await expect(later).toHaveAccessibleName('Save to Watch later')
+})
+
+test('while a stored sign-in to YouTube misses its session, nothing goes into lists of FTube\'s own (APP-2013)', async ({ page }) => {
+  await installYouTubeSession(page)
+  await installMockPlayback(page)
+  await page.addInitScript(() => {
+    window.open = () => {
+      const { dataset } = document.documentElement
+      dataset.signIns = `${Number(dataset.signIns ?? 0) + 1}`
+      return null
+    }
+  })
+  await saved(page, { 'Bread': BREAD, 'Watch later': BREAD })
+  await page.evaluate(() => {
+    localStorage.setItem('yt-client:signed-in', '1')
+    sessionStorage.setItem('test-jar', 'partial')
+  })
+  const main = page.locator('main')
+  await page.goto('/watch?v=dockvid0001')
+  await main.locator('button.watch-later').click({ timeout: 60_000 })
+  await expect(page.locator('html')).toHaveAttribute('data-sign-ins', '1')
+  await button(page, 'More actions for Second Preview Video').first().click()
+  await page.getByRole('menuitem', { name: 'Save to Watch later' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-sign-ins', '2')
+  await main.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-sign-ins', '3')
+  await page.goto('/feed/playlists')
+  await expect(main.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(main.getByRole('link', { name: /^View playlist/ })).toHaveCount(0)
+  await page.goto('/playlist?list=WL')
+  await expect(main.getByRole('heading', { name: 'Sign in to see Watch later' })).toBeVisible({ timeout: 30_000 })
+
+  // YouTube says that the session has ended
+  await page.evaluate(async (path) => {
+    const { clearSignedIn } = await import(path) as typeof import('../../src/engine/signed-in')
+    clearSignedIn()
+  }, '/src/engine/signed-in.ts')
+  await expect.poll(() => titles(page)).toEqual(['Rye', 'Wheat', 'Oats'])
+})
+
+test('a new playlist asks who may see it while a stored sign-in to YouTube is being checked (APP-2013)', async ({ page }) => {
+  await installYouTubeSession(page)
+  await installMockPlayback(page)
+  await installEngineHook(page, () => ({
+    call: ({ method, args, next }) => method === 'session' ? new Promise(() => {}) : next(...args),
+  }))
+  await saved(page, {})
+  await page.evaluate(() => localStorage.setItem('yt-client:signed-in', '1'))
+  await page.goto('/watch?v=dockvid0001')
+  await page.locator('main').getByRole('button', { name: 'Save', exact: true }).click({ timeout: 60_000 })
+  await page.getByRole('menuitem', { name: 'Create new playlist' }).click()
+  await expect(page.getByRole('dialog', { name: 'New playlist' }).getByRole('combobox', { name: 'Visibility' })).toBeVisible()
 })
 
 test('every page with playlists shows what another tab changes in them (APP-2013)', async ({ page, context }) => {

@@ -9,6 +9,8 @@ import {
   forgetAuthUser,
   forgetChannel,
   markSignedIn,
+  noteAccount,
+  noteEngine,
   readAuthSource,
   readAuthUser,
   readAuthUserIndex,
@@ -16,6 +18,9 @@ import {
   SIGNED_IN_KEY,
   storeAuthUser,
   storeChannel,
+  subscribeSignedIn,
+  usesAccount,
+  usesOwnPlaylists,
 } from '../../../src/engine/signed-in'
 import { BRAND_PAGE_ID, OTHER_PAGE_ID } from '../fixtures/accounts-list'
 
@@ -187,5 +192,42 @@ describe('the stored auth source', () => {
     expect(store.has(SIGNED_IN_KEY)).toBe(false)
     expect(store.has(AUTH_SOURCE_KEY)).toBe(false)
     expect(readAuthSource()).toBe('cloud')
+  })
+})
+
+describe('whose the page is', () => {
+  beforeEach(() => {
+    stubStorage()
+    noteAccount()
+  })
+  afterEach(() => vi.unstubAllGlobals())
+  const whose = () => usesAccount() ? 'account' : usesOwnPlaylists() ? 'nobody' : 'waits'
+
+  it('goes by the stored sign-in, then by the first engine, then by what the session answers', () => {
+    expect(whose()).toBe('nobody')
+    markSignedIn()
+    expect(whose()).toBe('account')
+    noteEngine(false)
+    expect(whose()).toBe('waits')
+    // the page shows what the session said, whatever a later engine finds
+    noteEngine(true)
+    expect(whose()).toBe('waits')
+    noteAccount(true)
+    noteEngine(false)
+    expect(whose()).toBe('account')
+  })
+
+  it('is nobody’s once the sign-in ended, and the account’s again after a sign-out that failed', () => {
+    let told = 0
+    const stop = subscribeSignedIn(() => { told += 1 })
+    markSignedIn()
+    noteAccount(true)
+    clearSignedIn()
+    expect([whose(), told]).toEqual(['nobody', 3])
+    markSignedIn()
+    expect([whose(), told]).toEqual(['account', 4])
+    stop()
+    clearSignedIn()
+    expect(told).toBe(4)
   })
 })

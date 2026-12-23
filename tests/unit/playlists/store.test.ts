@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
+import { noteAccount } from '../../../src/engine/signed-in'
 import { createPlaylistStore, isOwnPlaylist, PLAYLISTS_FILE, PLAYLISTS_KEY, type PlaylistStore } from '../../../src/playlists/store'
 
 const memoryStorage = (initial: Record<string, string> = {}) => {
@@ -41,7 +42,7 @@ describe('FTube\'s own playlists', () => {
   it('have a video once, in the order they were put there, for the next visit too', () => {
     const storage = memoryStorage()
     const store = createPlaylistStore(storage)
-    const list = store.create('Music', 'Loud')
+    const list = store.create('Music', [], 'Loud')
     store.add(list, [{ ...video('a'), channel: { id: 'UC1', name: 'One' }, durationSeconds: 60, isShort: true }, video('b')])
     store.add(list, [video('b'), video('c'), video('a')])
     store.add('WL', [video('b')])
@@ -88,13 +89,44 @@ describe('FTube\'s own playlists', () => {
     expect(new Set(places).size).toBe(4)
   })
 
-  it('refuse a video past the 5,000 they keep in all', () => {
+  it('stay as they are when one is to move behind a video that is gone', () => {
+    const { one, list } = devices()
+    one.move(list, 'c', 'gone')
+    expect(shown(one, list)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('tell which videos are new to them', () => {
+    const { one, list } = devices()
+    expect(one.add(list, [video('b'), video('d'), video('c'), video('e')])).toEqual(['d', 'e'])
+    expect(one.add(list, [video('d')])).toEqual([])
+  })
+
+  it('get back what was taken out where it was, whichever is undone first', () => {
+    const { one, list } = devices()
+    const undoes = [['a'], ['b', 'c']].map(videos => one.take(list, videos))
+    expect(shown(one, list)).toEqual([])
+    vi.setSystemTime(2_000)
+    one.add(list, [video('d'), video('c')])
+    for (const undo of undoes) undo()
+    expect(shown(one, list)).toEqual(['a', 'b', 'd', 'c'])
+    const undo = one.take(list, ['a'])
+    one.remove(list)
+    undo()
+    expect(one.snapshot().entries).toEqual([])
+  })
+
+  it('refuse a video past the 5,000 they keep in all, but not one that was there', () => {
     const store = createPlaylistStore(memoryStorage())
     store.add('WL', Array.from({ length: 5_000 }, (_, index) => video(String(index))))
     expect(() => store.add('WL', [video('more')])).toThrow('Your playlists are full')
-    store.take('WL', ['0'])
-    store.add('WL', [video('more')])
-    expect(shown(store, 'WL')).toHaveLength(5_000)
+    expect(() => store.create('Music', [video('more')])).toThrow('Your playlists are full')
+    expect(listed(store)).toEqual([])
+    const undo = store.take('WL', ['0', '2'])
+    store.add('WL', [video('more'), video('most')])
+    undo()
+    store.take('WL', ['1'])
+    store.add('WL', [video('1')])
+    expect(shown(store, 'WL')).toHaveLength(5_002)
   })
 
   it('leave out what they cannot read', () => {
@@ -134,6 +166,26 @@ describe('FTube\'s own playlists on two devices', () => {
     one.add(list, [video('a')])
     together(one, other)
     expect(shown(other, list)).toEqual(['b', 'c', 'a'])
+  })
+
+  it('keep a video that was saved once more after the other device took it out', () => {
+    const { one, other, list } = devices()
+    vi.setSystemTime(2_000)
+    one.take(list, ['a'])
+    vi.setSystemTime(3_000)
+    other.add(list, [video('a')])
+    together(one, other)
+    for (const store of [one, other]) expect(shown(store, list)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('have the videos in the order they were saved once they meet', () => {
+    const [phone, laptop] = [createPlaylistStore(memoryStorage()), createPlaylistStore(memoryStorage())]
+    for (const [time, store] of [phone, phone, laptop, laptop, phone].entries()) {
+      vi.setSystemTime((time + 1) * 10_000)
+      store.add('WL', [video(String(time))])
+    }
+    together(phone, laptop)
+    for (const store of [phone, laptop]) expect(shown(store, 'WL')).toEqual(['0', '1', '2', '3', '4'])
   })
 
   it('go as a whole, also with a video the other device added meanwhile', () => {
@@ -187,4 +239,13 @@ it('Watch later is FTube\'s own only while nobody is signed in to YouTube', () =
   expect(['WL', 'ftube-1', 'PL1', 'LL'].map(isOwnPlaylist)).toEqual([true, true, false, false])
   signedIn.set('yt-client:signed-in', '1')
   expect(['WL', 'ftube-1', 'PL1', 'LL'].map(isOwnPlaylist)).toEqual([false, true, false, false])
+  // a session that comes late
+  noteAccount(false)
+  expect(isOwnPlaylist('WL')).toBe(false)
+  signedIn.clear()
+  expect(isOwnPlaylist('WL')).toBe(true)
+  // a session without a stored sign-in
+  noteAccount(true)
+  expect(isOwnPlaylist('WL')).toBe(false)
+  noteAccount()
 })

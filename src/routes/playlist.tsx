@@ -33,7 +33,8 @@ import { gql } from '../generated'
 import { DeleteCreatedPlaylistDocument } from '../generated/graphql'
 import { FTUBE_SHARE_ORIGIN } from '../origins'
 import { playlistAuthScope, playlistViewer } from '../player/playlist-data'
-import { isOwnPlaylist, usePlaylistChanges } from '../playlists/store'
+import { useOwnPlaylist } from '../playlists/page'
+import { isOwnPlaylist, playlistStore } from '../playlists/store'
 import { useSession } from '../session'
 import { useSetting } from '../settings'
 import { signIn } from '../sign-in'
@@ -126,6 +127,8 @@ const RENAME_PLAYLIST = gql(`
 type PlaylistViewPage = PlaylistViewQuery['playlist']
 
 const SKELETON_ROWS = 8
+/** How many rows of FTube's own playlist are drawn at once, as many as a page of YouTube's has. */
+const DRAWN_ROWS = 100
 
 const style = css`
   max-width: 140rem;
@@ -778,7 +781,7 @@ const PlaylistPage = () => {
   // A channel switch must not inherit private pages, selections or pending edits from the previous viewer.
   return (
     <PlaylistContents
-      key={JSON.stringify([listId, viewer])}
+      key={JSON.stringify([listId, session.signedIn ? viewer : isOwnPlaylist(listId)])}
       listId={listId} params={params} viewer={viewer} signedIn={session.signedIn}
       ready={session.ready} pending={!session.ready && !session.retry}
     />
@@ -799,13 +802,15 @@ const PlaylistContents = ({ listId, params, viewer, signedIn, ready, pending }: 
   const [pages, setPages] = useState<PlaylistViewPage[]>([])
   const requested = pages.at(-1)?.cursor ?? undefined
   const own = isOwnPlaylist(listId)
-  const accountScoped = listId === WATCH_LATER_ID || listId === LIKED_VIDEOS_ID
-  const signedOutOfLiked = listId === LIKED_VIDEOS_ID && ready && !signedIn
+  const kept = useOwnPlaylist(own ? listId : undefined)
+  const [drawn, setDrawn] = useState(DRAWN_ROWS)
+  const accountScoped = !own && (listId === WATCH_LATER_ID || listId === LIKED_VIDEOS_ID)
+  const signedOutOfList = accountScoped && ready && !signedIn
   const [{ data, error, fetching, operation }, reexecute] = useQuery({
     query: PLAYLIST_VIEW_QUERY,
     variables: { id: listId, cursor: requested },
-    requestPolicy: signedIn || own ? 'network-only' : 'cache-first',
-    pause: listId.length === 0 || (accountScoped && !ready) || signedOutOfLiked,
+    requestPolicy: signedIn ? 'network-only' : 'cache-first',
+    pause: own || listId.length === 0 || (accountScoped && (!ready || !signedIn)),
   })
   const [scope] = useState(playlistAuthScope)
   const [dialog, setDialog] = useState<'add' | 'download' | 'rename' | 'delete'>()
@@ -828,16 +833,17 @@ const PlaylistContents = ({ listId, params, viewer, signedIn, ready, pending }: 
   const [removed, setRemoved] = useState<Set<string>>(() => new Set())
   const [removing, setRemoving] = useState<string[]>([])
 
-  const unavailable = error?.graphQLErrors.find(entry => entry.message.startsWith(PLAYLIST_UNAVAILABLE))
+  const unavailable = own ? !kept && 'The playlist does not exist.'
+    : error?.graphQLErrors.find(entry => entry.message.startsWith(PLAYLIST_UNAVAILABLE))?.message.slice(PLAYLIST_UNAVAILABLE.length)
   // Keep the previous rows while a continuation loads, but never process the same response a second time.
-  const page = operation?.variables.id === listId && (operation.variables.cursor ?? undefined) === requested
-    ? data?.playlist : undefined
+  const page: PlaylistViewPage | undefined = kept ?? (operation?.variables.id === listId && (operation.variables.cursor ?? undefined) === requested
+    ? data?.playlist : undefined)
   const repeated = Boolean(page?.cursor && pages.some(previous => previous.cursor === page.cursor))
   const hasMore = Boolean(page ? page.cursor : requested)
   const playlist = page?.playlist ?? pages[0]?.playlist
   useDocumentTitle(playlist?.title ?? 'Playlist')
 
-  const loadingInitial = !playlist && !error && (fetching || !data)
+  const loadingInitial = !playlist && !unavailable && !error && (fetching || !data)
   const hasAmbient = Boolean(playlist?.thumbnail)
   const editable = Boolean(viewer && playlist?.isEditable && playlist.id === listId && listId !== LIKED_VIDEOS_ID)
   const rows = useMemo(() => {
@@ -873,11 +879,10 @@ const PlaylistContents = ({ listId, params, viewer, signedIn, ready, pending }: 
   }, [loadAll, fetching, error, repeated, hasMore, filtered, onMore])
 
   const refresh = () => {
-    if (!mountedRef.current) return
+    if (own || !mountedRef.current) return
     if (pages.length) setPages([])
     else reexecute({ requestPolicy: 'network-only' })
   }
-  usePlaylistChanges(own, refresh)
 
   const selection = usePlaylistSelection({
     listId, title: playlist?.title, viewer, scope, editable, visible,
@@ -891,12 +896,12 @@ const PlaylistContents = ({ listId, params, viewer, signedIn, ready, pending }: 
     await verifyPlaylistViewer(client, viewer, scope)
     const result = await client.mutation(RESTORE_TO_PLAYLIST, { playlistId: listId, videoIds: [videoId] }).toPromise()
     if (result.error || result.data?.addToPlaylist.id !== listId || scope !== playlistAuthScope()) {
-      throw new Error('Playlist update failed')
+      throw result.error ?? new Error('Playlist update failed')
     }
     const slot = result.data.addToPlaylist.addedSetVideoId
     refresh()
     if (!slot) {
-      showToast('Video added to playlist')
+      showToast(own ? 'Already in this playlist' : 'Video added to playlist')
       return
     }
     showUndoableToast('Video added to playlist', {
@@ -912,6 +917,11 @@ const PlaylistContents = ({ listId, params, viewer, signedIn, ready, pending }: 
   }
 
   const onRemove = (setVideoId: string) => {
+    if (own) {
+      const undo = playlistStore.take(listId, [setVideoId])
+      showUndoableToast('Removed from playlist', { label: 'Remove from playlist', undo, undoneMessage: 'Restored to playlist' })
+      return
+    }
     if (!editable || !viewer || removing.includes(setVideoId)) return
     const removedIndex = rows.findIndex(item => item.setVideoId === setVideoId)
     const targetVideoId = removedIndex === -1 ? undefined : rows[removedIndex]?.video.id
@@ -976,10 +986,11 @@ const PlaylistContents = ({ listId, params, viewer, signedIn, ready, pending }: 
     throw error
   }
   const onDelete = async () => {
+    closeDialog()
     const { error } = await deletePlaylist({ id: listId })
     if (error) return showToast(lineFor(error))
     showToast(`Deleted ${playlist?.title}`)
-    navigate('/feed/playlists', { replace: true })
+    if (mountedRef.current) navigate('/feed/playlists', { replace: true })
   }
 
   const onShare = () => {
@@ -1011,11 +1022,12 @@ const PlaylistContents = ({ listId, params, viewer, signedIn, ready, pending }: 
     )
   }
 
-  if (signedOutOfLiked) {
+  if (signedOutOfList) {
+    const label = listId === WATCH_LATER_ID ? 'Watch later' : 'Liked videos'
     return (
       <main css={style}>
         <div className='prompt'>
-          <h2>Sign in to see Liked videos</h2>
+          <h2>Sign in to see {label}</h2>
           <button type='button' className='sign-in' onClick={signIn}>
             <CircleUserRound size={24} strokeWidth={1.5} />
             Sign in
@@ -1121,8 +1133,8 @@ const PlaylistContents = ({ listId, params, viewer, signedIn, ready, pending }: 
       {dialog === 'delete' && playlist && <DeletePlaylistDialog title={playlist.title} onDelete={() => void onDelete()} onClose={closeDialog} />}
       {unavailable && (
         <div className='prompt'>
-          <p className='notice'>{unavailable.message.slice(PLAYLIST_UNAVAILABLE.length)}</p>
-          <OpenOriginalOnceButton />
+          <p className='notice'>{unavailable}</p>
+          {!own && <OpenOriginalOnceButton />}
         </div>
       )}
       {(loadingInitial || rows.length > 0 || hasMore) && (
@@ -1181,7 +1193,7 @@ const PlaylistContents = ({ listId, params, viewer, signedIn, ready, pending }: 
       )}
       {loadingInitial ? <div className='selection-skeleton' aria-hidden='true' /> : selection.bar}
       <div className={layout === 'grid' ? 'rows grid' : 'rows'}>
-        {visible.map(item => {
+        {(own ? visible.slice(0, drawn) : visible).map(item => {
           const context = { list: listId, index: item.index }
           const slot = item.setVideoId
           return (
@@ -1218,7 +1230,7 @@ const PlaylistContents = ({ listId, params, viewer, signedIn, ready, pending }: 
           </div>
         ))}
       </div>
-      {data && !fetching && !error && !visible.length && !hasMore && (
+      {playlist && !fetching && !error && !visible.length && !hasMore && (
         <div className='prompt'>
           <h2>{rows.length ? 'No matching videos' : 'Nothing in this playlist'}</h2>
         </div>
@@ -1226,7 +1238,11 @@ const PlaylistContents = ({ listId, params, viewer, signedIn, ready, pending }: 
       {fetching && rows.length > 0 && <p className='notice'>Loading more…</p>}
       {repeated && !fetching && <p className='notice' role='alert'>Could not load the next page.</p>}
       {error && !unavailable && !fetching && <DataFailure error={error} reexecute={reexecute} />}
-      <FeedSentinel onVisible={onMore} disabled={filtered || fetching || Boolean(error) || repeated || !hasMore} />
+      <FeedSentinel
+        key={own ? drawn : undefined}
+        onVisible={own ? () => setDrawn(drawn + DRAWN_ROWS) : onMore}
+        disabled={own ? drawn >= visible.length : filtered || fetching || Boolean(error) || repeated || !hasMore}
+      />
     </main>
   )
 }

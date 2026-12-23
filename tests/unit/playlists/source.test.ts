@@ -3,8 +3,8 @@ import type { SourceApi, SourceVideo } from '../../../src/sources/types'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { ownPlaylists } from '../../../src/playlists/source'
+import { itemsOf } from '../../../src/playlists/page'
 import { createPlaylistStore } from '../../../src/playlists/store'
-import { PLAYLIST_UNAVAILABLE } from '../../../src/sources/types'
 
 const kept = new Map<string, string>()
 
@@ -33,37 +33,24 @@ afterEach(() => { vi.unstubAllGlobals() })
 
 describe('signed out of YouTube', () => {
   it('a playlist is made, filled, sorted, named and deleted without a word to YouTube but what a video is', async () => {
-    const { api, asked } = setUp()
+    const { api, asked, store } = setUp()
     const { id, title, videoCountText } = await api.createPlaylist('Music', ['a'], 'PUBLIC', 'Loud')
     expect({ title, videoCountText }).toEqual({ title: 'Music', videoCountText: '1 video' })
     expect(await api.addToPlaylist(id, ['b'])).toMatchObject({ id, addedSetVideoId: 'b', videoCountText: '2 videos' })
+    // an Undo of this one would take out what was there before
+    expect((await api.addToPlaylist(id, ['a'])).addedSetVideoId).toBeUndefined()
     await api.movePlaylistItem(id, 'b')
     await api.renamePlaylist(id, 'Songs')
     expect(await api.playlists()).toEqual({ items: [
       expect.objectContaining({ id: 'WL', title: 'Watch later', videoCountText: 'No videos', thumbnail: undefined }),
       expect.objectContaining({ id, title: 'Songs', videoCountText: '2 videos', thumbnail: 'https://i.ytimg.com/vi/b/hqdefault.jpg' }),
     ] })
-    expect(await api.playlist(id)).toEqual({
-      playlist: expect.objectContaining({ id, title: 'Songs', description: 'Loud', isEditable: true, canDelete: true, canReorder: true }),
-      items: ['b', 'a'].map((one, index) => ({ setVideoId: one, index: index + 1, video: expect.objectContaining({ id: one, title: `YouTube's ${one}`, durationSeconds: 30 }) })),
-      cursor: undefined,
-    })
-    await api.removeFromPlaylist(id, ['a'])
-    expect((await api.playlist(id)).items).toHaveLength(1)
+    expect(itemsOf(store.find(id)!)).toEqual(['b', 'a'].map((one, index) =>
+      ({ setVideoId: one, index: index + 1, video: expect.objectContaining({ id: one, title: `YouTube's ${one}`, durationSeconds: 30 }) })))
+    expect(await api.removeFromPlaylist(id, ['a'])).toMatchObject({ title: 'Songs', description: 'Loud', isEditable: true, canDelete: true, canReorder: true, videoCountText: '1 video' })
     await api.deletePlaylist(id)
-    await expect(api.playlist(id)).rejects.toThrow(PLAYLIST_UNAVAILABLE)
-    await expect(api.addToPlaylist(id, ['a'])).rejects.toThrow(PLAYLIST_UNAVAILABLE)
+    await expect(api.addToPlaylist(id, ['a'])).rejects.toThrow('The playlist does not exist.')
     expect(asked).toEqual(['video "a"', 'video "b"'])
-  })
-
-  it('a long one is read a hundred videos at a time', async () => {
-    const { api, store } = setUp()
-    store.add('WL', Array.from({ length: 250 }, (_, index) => ({ id: String(index), title: String(index) })))
-    const pages = [await api.playlist('WL')]
-    while (pages.at(-1)!.cursor) pages.push(await api.playlist('WL', pages.at(-1)!.cursor))
-    expect(pages.map(({ items }) => items.length)).toEqual([100, 100, 50])
-    expect(pages.flatMap(({ items }) => items.map(({ index }) => index))).toEqual(Array.from({ length: 250 }, (_, index) => index + 1))
-    expect(pages[0]!.playlist).toMatchObject({ title: 'Watch later', videoCountText: '250 videos', canDelete: false })
   })
 
   it('videos copied from one of YouTube\'s playlists are not asked for one by one', async () => {
@@ -80,6 +67,18 @@ describe('signed out of YouTube', () => {
     expect(await api.watch('b', 'WL')).toMatchObject({ title: 'Watched', playlist: { id: 'WL', title: 'Watch later', currentIndex: 1, items: [{ id: 'a' }, { id: 'b' }] } })
     expect(await api.watch('b', 'ftube-gone')).toEqual({ id: 'b', title: 'Watched' })
   })
+
+  it('a video that left its playlist while it plays stays where it was, before the one that came behind it', async () => {
+    const { api, store } = setUp()
+    store.add('WL', ['a', 'c', 'd'].map(id => ({ id, title: id })))
+    const around = async (index?: number) => {
+      const { currentIndex, items } = (await api.watch('b', 'WL', index))!.playlist!
+      return [currentIndex, items.map(({ id }) => id).join('')]
+    }
+    expect(await around(1)).toEqual([1, 'abcd'])
+    expect(await around(9)).toEqual([3, 'acdb'])
+    expect(await around()).toEqual([0, 'bacd'])
+  })
 })
 
 it('signed in, YouTube answers for its own playlists, and FTube for the ones it has', async () => {
@@ -91,5 +90,7 @@ it('signed in, YouTube answers for its own playlists, and FTube for the ones it 
   await api.addToPlaylist('WL', ['a'])
   await api.playlist('WL')
   expect(asked).toEqual(['playlists', 'createPlaylist "Films" ["a"] "PRIVATE"', 'addToPlaylist "WL" ["a"]', 'playlist "WL"'])
-  expect((await api.playlist(own)).playlist.title).toBe('Music')
+  await api.renamePlaylist(own, 'Songs')
+  expect(store.find(own)!.title).toBe('Songs')
+  expect(asked).toHaveLength(4)
 })

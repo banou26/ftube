@@ -16,6 +16,8 @@ describe('Watch later slots', () => {
     expect(watchLaterMembership(result, 'same', 2)).toMatchObject({ slot: undefined, automatic: false })
     expect(watchLaterMembership(result, 'missing').saved).toBe(false)
     expect(watchLaterMembership(result, 'other')).toMatchObject({ slot: 'middle', automatic: true, previous: 'first', reorder: true })
+    // one that went before it moved it from where it was opened
+    expect(watchLaterMembership(result, 'other', 3)).toMatchObject({ slot: 'middle', automatic: true, previous: 'first' })
   })
 
   it('does not invent a slot for a member, an uneditable list or an unrelated playlist', async () => {

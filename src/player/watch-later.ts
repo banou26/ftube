@@ -66,10 +66,13 @@ export const readWatchLater = async (read: (cursor?: string) => Promise<Page>): 
   return { entries, editable, canReorder }
 }
 
-/** Use the original one-based list index when Watch named it. Automatic cleanup skips ambiguous duplicates. */
+/**
+ * Use the original one-based list index when Watch named it, unless a removal moved the video from there: then the only
+ * one of it counts. Automatic cleanup skips ambiguous duplicates.
+ */
 export const watchLaterMembership = (list: WatchLaterList, videoId: string, index?: number) => {
   const matches = list.entries.filter(entry => entry.videoId === videoId)
-  const entry = index === undefined ? matches[0] : matches.find(item => item.index === index)
+  const entry = matches.length === 1 || index === undefined ? matches[0] : matches.find(item => item.index === index)
   const position = entry ? list.entries.indexOf(entry) : -1
   return {
     saved: matches.length > 0,

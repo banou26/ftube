@@ -3,6 +3,7 @@ import type { Cache } from '@urql/exchange-graphcache'
 import { cacheExchange } from '@urql/exchange-graphcache'
 import { Client, fetchExchange } from 'urql'
 
+import { usesOwnPlaylists } from './engine/signed-in'
 import { noteWatchLaterEdit } from './player/watch-later'
 import { handleRequest } from './worker'
 
@@ -20,8 +21,10 @@ const invalidatePlaylistPages = (cache: Cache, playlistId: string) => {
   invalidateQueryField(cache, 'playlist', (args) => args.id === playlistId)
 }
 
-const invalidatePlaylistList = (cache: Cache) =>
-  invalidateQueryField(cache, 'playlists', () => true)
+// FTube's own are listed anew after each change. An invalidation would empty the answer that is on its way by then
+const invalidatePlaylistList = (cache: Cache) => {
+  if (!usesOwnPlaylists()) invalidateQueryField(cache, 'playlists', () => true)
+}
 
 /** The app's cache, made anew for each client so a test harness renders through the same keys on a store of its own. */
 export const createCache = () => cacheExchange({

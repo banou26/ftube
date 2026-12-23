@@ -2,11 +2,15 @@ import type { ClipRange } from './clips'
 import type { EmbedBackground, EmbedFit } from './embed-params'
 
 import { safeDecode } from '../components/format'
+import { isOwnPlaylist } from '../playlists/store'
 import { parseClipParams, setClipParams } from './clips'
 import { buildEmbedUrl, embedOrigin } from './embed-params'
 
+/** The playlist a shared link names. Nobody else has one of FTube's own. */
+const shared = (list?: string) => list && !isOwnPlaylist(list) ? list : undefined
+
 /**
- * This app's link to a video, in youtube.com's /watch form: `list` keeps the playlist, `clip` writes `start` and
+ * This app's link to a video to share, in youtube.com's /watch form: `list` keeps the playlist, `clip` writes `start` and
  * `end` parameters, and otherwise `t` is the start in whole seconds, left out at 0 as youtube.com's
  * "Copy video URL at current time" leaves it out.
  */
@@ -16,7 +20,8 @@ export const watchLink = (
   { list, t, clip }: { list?: string, t?: number, clip?: ClipRange } = {},
 ) => {
   const params = new URLSearchParams({ v: videoId })
-  if (list) params.set('list', list)
+  const playlist = shared(list)
+  if (playlist) params.set('list', playlist)
   if (clip && Number.isFinite(clip.start) && Number.isFinite(clip.end) && clip.start >= 0 && clip.start < clip.end) {
     setClipParams(params, clip)
   } else {
@@ -93,7 +98,7 @@ export const embedCode = ({
 }: EmbedCodeOptions) => {
   const src = buildEmbedUrl(embedOrigin(origin), {
     videoId,
-    list,
+    list: shared(list),
     start,
     end,
     controls,

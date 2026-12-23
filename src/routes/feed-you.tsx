@@ -18,7 +18,8 @@ import { matchesGlobalFeedRules } from '../feeds/filter'
 import { useFeedViewSettings } from '../feeds/settings'
 import { gql } from '../generated'
 import { entryOf, useWatchedVideos } from '../history/watched'
-import { playlistPolicy } from '../player/playlist-data'
+import { playlistPolicy, playlistViewer } from '../player/playlist-data'
+import { useOwnPlaylist } from '../playlists/page'
 import { isOwnPlaylist, usePlaylistChanges } from '../playlists/store'
 import { useSession } from '../session'
 import { useSetting } from '../settings'
@@ -174,11 +175,10 @@ const PlaylistShelf = (
   { id, title, feedSettings, hideShorts }: { id: string, title: string, feedSettings: FeedViewSettings, hideShorts: boolean },
 ) => {
   const own = isOwnPlaylist(id)
-  const [{ data, fetching }, reexecute] = useQuery({
-    query: YOU_PLAYLIST_QUERY, variables: { id }, requestPolicy: own ? 'network-only' : 'cache-first',
-  })
-  usePlaylistChanges(own, reexecute)
-  const videos = (data?.playlist.items ?? [])
+  const kept = useOwnPlaylist(own ? id : undefined)
+  const [{ data, fetching }] = useQuery({ query: YOU_PLAYLIST_QUERY, variables: { id }, pause: own })
+  const items: readonly { video: VideoCardData }[] = (kept ?? data?.playlist)?.items ?? []
+  const videos = items
     .map(item => item.video)
     .filter(video => matchesGlobalFeedRules(video, feedSettings, hideShorts, { ignoreWatched: true }))
   if (!fetching && videos.length === 0) return null
@@ -239,7 +239,8 @@ const OwnHistory = () => {
 const YouPage = () => {
   const phone = useMediaQuery(PHONE_VIEWPORT)
   useDocumentTitle(phone ? 'Library' : 'You')
-  const { ready, signedIn } = useSession()
+  const session = useSession()
+  const { ready, signedIn } = session
 
   return (
     <main css={style}>
@@ -247,7 +248,7 @@ const YouPage = () => {
         ? (
           <>
             {signedIn ? <AccountHistory /> : <OwnHistory />}
-            <PlaylistShelves phone={phone} signedIn={signedIn} />
+            {playlistViewer(session) && <PlaylistShelves phone={phone} signedIn={signedIn} />}
             {!signedIn && (
               <SignedOutPrompt
                 icon={Library}

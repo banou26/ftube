@@ -124,3 +124,38 @@ test('adds one validated video to an editable playlist and undoes precisely the 
   await expect(main.getByRole('button', { name: 'Add video' })).toHaveCount(0)
   await expect(main.locator('.remove')).toHaveCount(0)
 })
+
+test('what a row was saved to stays ticked in its dialog, which hands the keyboard back to the row (APP-2013)', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('yt-client:settings', JSON.stringify({ keyboardNavigation: true })))
+  const main = await openFixture(page)
+  await main.getByRole('button', { name: 'More actions for The river' }).first().focus()
+  await page.keyboard.press('j')
+  const at = () => page.evaluate(() => document.activeElement?.getAttribute('data-kb-card-key'))
+  await expect.poll(at).toBe('video:city0000002')
+  const lists = page.getByRole('dialog', { name: 'Save to playlist' }).getByRole('checkbox')
+  const list = lists.filter({ hasText: 'Saved list 1' })
+  for (const turn of ['saves', 'opens again']) {
+    await page.keyboard.press('o')
+    await page.getByRole('menuitem', { name: 'Save to playlist' }).press('Enter')
+    if (turn === 'saves') await list.press('Enter')
+    await expect(list).toBeChecked()
+    // the menu itself has that one
+    await expect(lists.filter({ hasText: 'Watch later' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect.poll(at).toBe('video:city0000002')
+  }
+  expect((await calls(page)).adds).toEqual([{ list: 'PL-1', ids: ['city0000002'] }])
+})
+
+test('a playlist that YouTube deletes late leaves the reader on the page they went to (APP-2013)', async ({ page }) => {
+  const main = await openFixture(page, '/playlist?list=PL-demo', { holdDelete: true })
+  await main.getByRole('button', { name: 'Delete playlist' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Delete playlist?' })
+  await dialog.getByRole('button', { name: 'Delete' }).click()
+  await expect(dialog).toHaveCount(0)
+  await main.getByRole('link', { name: 'City' }).first().click()
+  await expect(page).toHaveURL(/\/watch\?/)
+  await page.evaluate(() => document.dispatchEvent(new Event('delete-answered')))
+  await expect(page.getByText('Deleted Field notes', { exact: true })).toBeVisible()
+  await expect(page).toHaveURL(/\/watch\?/)
+})

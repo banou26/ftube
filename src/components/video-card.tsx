@@ -23,6 +23,7 @@ import { setClipParams } from '../player/clips'
 import { getFullscreenElement } from '../player/fullscreen'
 import { HoverPreview } from '../player/hover-preview'
 import { shortsHrefFor, shortsLink } from '../player/links'
+import { playlistViewer } from '../player/playlist-data'
 import { useDeArrow, type UseDeArrowResult } from '../player/dearrow'
 import { useParty } from '../party/use-party'
 import { useSession } from '../session'
@@ -42,6 +43,7 @@ import { Thumbnail } from './thumbnail'
 import { Menu, MenuItem, MenuSeparator } from './ui/menu'
 import { showToast } from './ui/toast'
 import { VerifiedBadge } from './verified-badge'
+import { signIn } from '../sign-in'
 
 export type VideoCardData =
   Pick<Video, 'id' | 'title'>
@@ -147,7 +149,8 @@ const CardMenuPanel = (
     onSave: () => void
   },
 ) => {
-  const { ready, signedIn } = useSession()
+  const session = useSession()
+  const { ready, signedIn } = session
   const room = useParty()
   const guest = room.status === 'active' && !room.isLeader
   const client = useClient()
@@ -155,6 +158,7 @@ const CardMenuPanel = (
   const [, addToPlaylist] = useMutation(AddToPlaylistDocument)
 
   const saveWatchLater = () => {
+    if (!playlistViewer(session)) return signIn()
     setPending(true)
     void addToPlaylist({ playlistId: WATCH_LATER_ID, videoIds: [videoId] }).then((result) => {
       setPending(false)
@@ -336,7 +340,8 @@ export const VideoCardMenu = (
   },
 ) => {
   const [savedWatchLater, setSavedWatchLater] = useState(false)
-  const [saving, setSaving] = useState(false)
+  // undefined until it opens first, and there from then on: it knows what it saved to
+  const [saving, setSaving] = useState<boolean>()
   const closeSaving = useCallback(() => setSaving(false), [])
 
   const menu = (
@@ -369,7 +374,10 @@ export const VideoCardMenu = (
     </Menu>
   )
   // out of the card, whose hover and scrolling row would hold it
-  const dialog = saving && createPortal(<SaveDialog videoId={videoId} onClose={closeSaving} />, getFullscreenElement() ?? document.body)
+  const dialog = saving !== undefined && createPortal(
+    <SaveDialog open={saving} includeWatchLater={false} videoId={videoId} onClose={closeSaving} />,
+    getFullscreenElement() ?? document.body,
+  )
   if (!deArrow) return <>{menu}{dialog}</>
   const label = deArrow.showingOriginal ? 'Show DeArrow' : 'Show original'
   const toggle = deArrow.hasDeArrow && (

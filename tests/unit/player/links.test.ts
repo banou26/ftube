@@ -14,6 +14,9 @@ describe("the player menu's copied links", () => {
   it('floor the current time to whole seconds, and leave it out under one second as youtube.com does', () => {
     expect(watchLink(ORIGIN, 'jNQXAC9IVRw', { t: 7.6 })).toBe(`${ORIGIN}/watch?v=jNQXAC9IVRw&t=7`)
     expect(watchLink(ORIGIN, 'dQw4w9WgXcQ', { list: 'PL1', t: 14.2 })).toBe(`${ORIGIN}/watch?v=dQw4w9WgXcQ&list=PL1&t=14`)
+    // nobody else has a playlist of FTube's own
+    expect(watchLink(ORIGIN, 'dQw4w9WgXcQ', { list: 'ftube-1', t: 14.2 })).toBe(`${ORIGIN}/watch?v=dQw4w9WgXcQ&t=14`)
+    expect(embedCode({ videoId: 'dQw4w9WgXcQ', width: 560, height: 315, list: 'ftube-1' })).not.toContain('ftube-1')
     expect(watchLink(ORIGIN, 'dQw4w9WgXcQ', { t: 0.4 })).toBe(`${ORIGIN}/watch?v=dQw4w9WgXcQ`)
   })
 

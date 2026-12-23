@@ -4,6 +4,7 @@ import { css } from '@emotion/react'
 import { X } from 'lucide-react'
 import { useLayoutEffect, useRef } from 'preact/hooks'
 
+import { KB_CARD_ATTR, restoreFocusToCardStop } from '../../navigation/spatial'
 import { syncDocumentPipStyles } from '../../player/session'
 
 const style = css`
@@ -172,7 +173,8 @@ export const Dialog = (
     return () => {
       doc.removeEventListener('keydown', onKeyDown)
       doc.body.style.overflow = previousOverflow
-      previous?.focus()
+      if (previous?.hasAttribute(KB_CARD_ATTR)) restoreFocusToCardStop(previous)
+      else previous?.focus()
     }
   }, [])
 

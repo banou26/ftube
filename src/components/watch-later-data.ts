@@ -8,8 +8,9 @@ import {
   RestoreToPlaylistDocument,
   SessionDocument,
 } from '../generated/graphql'
-import { playlistViewer as watchLaterViewer } from '../player/playlist-data'
+import { OWN_VIEWER, playlistViewer as watchLaterViewer } from '../player/playlist-data'
 import { readWatchLater, WATCH_LATER_ID, watchLaterAuthScope, watchLaterMembership, watchLaterRevision } from '../player/watch-later'
+import { fullLine, playlistStore } from '../playlists/store'
 import { getSettings } from '../settings'
 import { showUndoableToast } from '../undo'
 import { showToast } from './ui/toast'
@@ -56,13 +57,18 @@ const createStore = (client: Client, viewer: string) => {
   }
   const verifyViewer = async () => {
     assertCurrent()
+    if (viewer === OWN_VIEWER) return
     const response = await client.query(SessionDocument, {}, { requestPolicy: 'network-only' }).toPromise()
     assertCurrent()
     if (response.error || !response.data || watchLaterViewer(response.data.session) !== viewer) {
       throw new Error('Could not verify Watch later account')
     }
   }
-  const read = () => {
+  const read = async (): Promise<WatchLaterList> => {
+    if (viewer === OWN_VIEWER) {
+      const { videos } = playlistStore.find(WATCH_LATER_ID)!
+      return { entries: videos.map(({ id }, index) => ({ videoId: id, slot: id, index: index + 1 })), editable: true, canReorder: true }
+    }
     const started = watchLaterRevision
     return readWatchLater(async cursor => {
       assertCurrent()
@@ -75,11 +81,15 @@ const createStore = (client: Client, viewer: string) => {
   const refresh = async (force = true, notify = false) => {
     if (state.busy) again ||= force
     if (state.busy || !current()) return
-    if (!force && state.list && !state.failed && revision === watchLaterRevision && Date.now() < expires) return
+    // FTube's own takes no request, and another tab can have changed it
+    if (!force && viewer !== OWN_VIEWER && state.list && !state.failed && revision === watchLaterRevision && Date.now() < expires) return
     publish({ list: state.list, busy: true })
+    const started = watchLaterRevision
     try {
       publish({ list: await read() })
     } catch {
+      // an edit from elsewhere came in between, and what it left is there to read
+      again ||= started !== watchLaterRevision
       publish({ list: state.list, failed: true })
       if (notify && current()) showToast('Could not check Watch later')
     }
@@ -90,7 +100,7 @@ const createStore = (client: Client, viewer: string) => {
       playlistId: WATCH_LATER_ID, videoIds: [videoId],
     }).toPromise()
     assertCurrent()
-    if (result.error || result.data?.addToPlaylist.id !== WATCH_LATER_ID) throw new Error('Could not add reminder')
+    if (result.error || result.data?.addToPlaylist.id !== WATCH_LATER_ID) throw result.error ?? new Error('Could not add reminder')
     return result.data.addToPlaylist.addedSetVideoId ?? undefined
   }
   const remove = async (slot: string) => {
@@ -170,9 +180,12 @@ const createStore = (client: Client, viewer: string) => {
           undoneMessage: 'Restored to Watch later',
         })
       }
-    } catch {
-      publish({ list: state.list, failed: true })
-      if (current()) showToast('Could not update Watch later', { label: 'Refresh', onAction: () => void refresh(true, true) })
+    } catch (error) {
+      const full = fullLine(error)
+      publish({ list: state.list, failed: !full })
+      if (!current()) return
+      if (full) showToast(full)
+      else showToast('Could not update Watch later', { label: 'Refresh', onAction: () => void refresh(true, true) })
     }
   }
 

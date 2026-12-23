@@ -244,6 +244,9 @@ const style = css`
   }
 `
 
+/** On each side of the one that plays, about as many as YouTube sends. Thousands of rows take a phone seconds at each step. */
+const SHOWN_ROWS = 100
+
 const QueueRow = (
   { video, position, current, playlistId }: {
     video: PlaylistPanelData['items'][number]
@@ -389,7 +392,7 @@ export const PlaylistPanel = ({ playlist }: { playlist: PlaylistPanelData }) => 
       {count > 0
         ? (
           <ol className='items' ref={listRef}>
-            {items.map((video, position) => (
+            {items.map((video, position) => Math.abs(position - current) <= SHOWN_ROWS && (
               // position is part of the key because a playlist may hold the same video twice
               <QueueRow
                 key={`${position}:${video.id}`}

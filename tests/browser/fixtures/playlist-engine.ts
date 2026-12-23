@@ -4,6 +4,8 @@ export type PlaylistScenario = {
   signedOut?: boolean
   emptyLibrary?: boolean
   holdSession?: boolean
+  /** The playlists can be deleted, and YouTube's answer to that waits for `delete-answered`. */
+  holdDelete?: boolean
   failRemove?: string
   missingAddedSlot?: boolean
   hiddenUnavailable?: number
@@ -74,7 +76,7 @@ export const startLocalEngine = async () => {
       playlist: {
         id, title: 'Field notes', videoCountText: `${rows.length + (scenario.hiddenUnavailable ?? 0)} videos`, viewCountText: '2,031 views',
         description: 'An anthology of short films.', channel: { id: 'UCcreator', name: 'Creator' },
-        isEditable: signedIn && id !== 'PL-readonly' && id !== 'LL', canReorder: true,
+        isEditable: signedIn && id !== 'PL-readonly' && id !== 'LL', canReorder: true, canDelete: scenario.holdDelete,
       },
       items: paged ? cursor ? items.slice(23) : items.slice(0, 24) : items,
       cursor: paged && !cursor ? 'next' : undefined,
@@ -119,6 +121,10 @@ export const startLocalEngine = async () => {
         calls.removes.push({ list: id, slots })
         entries[id] = list(id).filter(entry => !entry.setVideoId || entry.setVideoId === scenario.failRemove || !slots.includes(entry.setVideoId))
         return { id, title: 'Field notes' }
+      },
+      deletePlaylist: async (id: string) => {
+        await new Promise(resolve => document.addEventListener('delete-answered', resolve, { once: true }))
+        return id
       },
       movePlaylistItem: async (id: string, slot: string, after?: string) => {
         calls.moves.push({ list: id, slot, after })

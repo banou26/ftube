@@ -1,7 +1,7 @@
 import type { PlaylistRow } from './playlist-view'
 
 import { WATCH_LATER_ID } from '../player/watch-later'
-import { isOwnPlaylist } from '../playlists/store'
+import { fullLine, isOwnPlaylist, playlistStore } from '../playlists/store'
 
 export type PlaylistSnapshot = {
   rows: PlaylistRow[]
@@ -23,7 +23,7 @@ type Removable = PlaylistRow & { setVideoId: string }
 export class PlaylistAccountError extends Error {}
 
 const unconfirmed = (error: unknown) => {
-  if (error instanceof PlaylistAccountError) throw error
+  if (error instanceof PlaylistAccountError || fullLine(error)) throw error
   return undefined
 }
 
@@ -112,6 +112,16 @@ const restore = async (editor: PlaylistEditor, id: string, original: PlaylistSna
 
 /** Re-check the exact source slots, then reconcile the reply before offering an ordered Undo. */
 export const removePlaylistRows = async (editor: PlaylistEditor, id: string, selected: readonly PlaylistRow[]) => {
+  if (isOwnPlaylist(id)) {
+    const undo = playlistStore.take(id, selected.map(row => row.video.id))
+    return {
+      removed: selected, uncertain: false,
+      undo: async () => {
+        undo()
+        return { restored: selected.length, requested: selected.length, misplaced: 0 }
+      },
+    }
+  }
   const before = await editor.read(id)
   if (!before.editable) throw new Error('Playlist is read-only')
   const wanted = new Map(selected.filter(addressed).map(row => [row.setVideoId, row.video.id]))

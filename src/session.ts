@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 
+import { subscribeSignedIn } from './engine/signed-in'
 import { gql } from './generated'
 import { consumePendingAddedAccount } from './sign-in'
 
@@ -99,6 +100,9 @@ const useEngineReady = () => {
  */
 export const useSession = (): SessionState => {
   const engineReady = useEngineReady()
+  // a stored sign-in can end after the session answered, and then the playlists are FTube's own
+  const [, redraw] = useState(0)
+  useEffect(() => subscribeSignedIn(() => redraw(count => count + 1)), [])
   const [{ data, error, fetching }, reexecute] = useQuery({ query: SESSION_QUERY, pause: !engineReady })
   const refresh = useCallback(() => reexecute({ requestPolicy: 'network-only' }), [reexecute])
   const session = data?.session

@@ -4,15 +4,16 @@ import { css } from '@emotion/react'
 import { useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 
-import { Like, WatchLater } from '../components/symbols'
+import { Like, Playlists, WatchLater } from '../components/symbols'
 import { useDocumentTitle } from '../app'
 import { DataFailure } from '../components/data-failure'
 import { GroupSyncBanner } from '../components/group-sync-banner'
 import { LIKED_VIDEOS_ID, WATCH_LATER_ID } from '../components/playlist'
 import { PlaylistCard } from '../components/playlist-card'
+import { SignedOutPrompt } from '../components/signed-out-prompt'
 import { FeedSentinel, useInfiniteFeed } from '../components/use-infinite-feed'
 import { gql } from '../generated'
-import { playlistPolicy } from '../player/playlist-data'
+import { playlistPolicy, playlistViewer } from '../player/playlist-data'
 import { usePlaylistChanges } from '../playlists/store'
 import { useSession } from '../session'
 
@@ -135,12 +136,14 @@ const PlaylistCardSkeleton = () => (
 
 const PlaylistsFeedPage = () => {
   useDocumentTitle('Playlists')
-  const { ready, signedIn } = useSession()
+  const session = useSession()
+  const { ready, signedIn } = session
+  const viewer = playlistViewer(session)
   const [loaded, setLoaded] = useState<LibraryPage[]>([])
   const [{ data, error, fetching }, reexecute] = useQuery({
     query: LIBRARY_PLAYLISTS_QUERY,
     variables: { cursor: loaded[loaded.length - 1]?.cursor },
-    pause: !ready,
+    pause: !viewer,
     requestPolicy: playlistPolicy(),
   })
   usePlaylistChanges(ready && !signedIn, reexecute)
@@ -166,6 +169,18 @@ const PlaylistsFeedPage = () => {
         <div className='grid'>
           {Array.from({ length: FIRST_PAGE_SKELETONS }, (_, index) => <PlaylistCardSkeleton key={index} />)}
         </div>
+      </main>
+    )
+  }
+
+  if (!viewer) {
+    return (
+      <main css={style}>
+        <SignedOutPrompt
+          icon={Playlists}
+          title='Enjoy your playlists'
+          subtitle="Sign in to access playlists that you've created or saved"
+        />
       </main>
     )
   }

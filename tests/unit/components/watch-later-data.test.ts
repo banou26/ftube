@@ -3,7 +3,9 @@ import type { Client } from 'urql'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { watchLaterStore, watchLaterViewer } from '../../../src/components/watch-later-data'
+import { OWN_VIEWER } from '../../../src/player/playlist-data'
 import { noteWatchLaterEdit } from '../../../src/player/watch-later'
+import { playlistStore } from '../../../src/playlists/store'
 
 const hooks = vi.hoisted(() => ({
   enabled: false,
@@ -120,6 +122,44 @@ describe('Watch later account state', () => {
     await reading
     await vi.waitFor(() => expect(store.get()).toMatchObject({ list: { entries: [] } }))
     expect(state.reads).toBe(2)
+  })
+
+  it('reads again after an edit from elsewhere in between, and does not ask for a retry', async () => {
+    const { store, state } = synthetic([row('video')])
+    let release!: () => void
+    state.hold = new Promise<void>(resolve => { release = resolve })
+    const reading = store.refresh()
+    noteWatchLaterEdit('WL')
+    release()
+    await reading
+    await vi.waitFor(() => expect(store.get()).toEqual({ list: expect.objectContaining({ entries: [expect.objectContaining({ videoId: 'video' })] }) }))
+    expect(state.reads).toBe(2)
+  })
+
+  it('keeps FTube’s own without a word from YouTube', async () => {
+    const query = vi.fn()
+    const mutation = (_document: Document, { videoIds, setVideoIds }: { videoIds?: string[], setVideoIds?: string[] }) => ({
+      toPromise: async () => {
+        if (setVideoIds) playlistStore.take('WL', setVideoIds)
+        const addedSetVideoId = videoIds && playlistStore.add('WL', videoIds.map(id => ({ id, title: id })))[0]
+        return { data: { addToPlaylist: { id: 'WL', addedSetVideoId }, removeFromPlaylist: { id: 'WL' } } }
+      },
+    })
+    const store = watchLaterStore({ query, mutation } as unknown as Client, OWN_VIEWER)!
+    const saved = () => store.get().list?.entries.map(({ videoId }) => videoId)
+    await store.refresh()
+    await store.toggle('a')
+    expect(saved()).toEqual(['a'])
+    await hooks.undo!()
+    expect(saved()).toEqual([])
+    await store.toggle('b')
+    await store.toggle('b')
+    expect(saved()).toEqual([])
+    // in another tab, while no button was there to hear of it
+    playlistStore.add('WL', [{ id: 'c', title: 'c' }])
+    await store.refresh(false)
+    expect(saved()).toEqual(['c'])
+    expect(query).not.toHaveBeenCalled()
   })
 
   it('removes only the requested slot, then restores its position where supported', async () => {

@@ -48,12 +48,33 @@ export const readSignedIn = () => {
 }
 
 let noted: boolean | undefined
+const listeners = new Set<() => void>()
 
-/** Notes whether the page plays as a YouTube account: what the engine found when it started, then what the session answers. */
-export const noteAccount = (signedIn?: boolean) => { noted = signedIn }
+/** Tells `listener` when the stored sign-in begins or ends on this page. */
+export const subscribeSignedIn = (listener: () => void) => {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+/** Notes whether the page plays as a YouTube account, as the session answers. Without `signedIn`, nothing is known again. */
+export const noteAccount = (signedIn?: boolean) => {
+  noted = signedIn
+  for (const listener of listeners) listener()
+}
+
+/** Notes what an engine found as it started, where nothing else is known: a later one may find another session than the page shows. */
+export const noteEngine = (signedIn: boolean) => { if (noted === undefined) noteAccount(signedIn) }
 
 /** Whether this page plays as a YouTube account. Until the engine has started, the stored flag counts. */
 export const usesAccount = () => noted ?? readSignedIn()
+
+/**
+ * Whether the playlists are FTube's own: nobody is signed in to YouTube. Not while a sign-in is stored whose session did
+ * not come yet: it often comes a few seconds late, and what was saved until then would be out of sight.
+ */
+export const usesOwnPlaylists = () => !usesAccount() && !readSignedIn()
 
 export const readAuthSource = (): AuthSource => {
   try {
@@ -79,6 +100,7 @@ export const markSignedIn = (source: AuthSource = 'cloud') => {
     localStorage.removeItem(CHANNEL_KEY)
     localStorage.removeItem(AUTH_USER_KEY)
   } catch {}
+  noteAccount()
 }
 
 export const clearSignedIn = () => {
@@ -88,6 +110,7 @@ export const clearSignedIn = () => {
     localStorage.removeItem(CHANNEL_KEY)
     localStorage.removeItem(AUTH_USER_KEY)
   } catch {}
+  noteAccount(false)
 }
 
 export const readChannel = () => {

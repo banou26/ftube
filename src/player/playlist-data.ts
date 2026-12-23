@@ -1,4 +1,4 @@
-import { readAuthSource, readAuthUser, readChannel, readSignedIn, usesAccount } from '../engine/signed-in'
+import { readAuthSource, readAuthUser, readChannel, readSignedIn, usesOwnPlaylists } from '../engine/signed-in'
 
 type Viewer = {
   /** Absent in an answer, which is one. */
@@ -9,12 +9,12 @@ type Viewer = {
 }
 
 /** Whose playlists are on screen while nobody is signed in to YouTube: FTube's own. */
-const OWN_VIEWER = 'ftube'
+export const OWN_VIEWER = 'ftube'
 
-/** Ephemeral identity for private playlist reads and writes, including the selected brand channel. */
+/** Ephemeral identity for private playlist reads and writes, including the selected brand channel. None while a sign-in to YouTube is missing its session. */
 export const playlistViewer = (session: Viewer) => {
   if (session.ready === false) return undefined
-  if (!session.signedIn) return OWN_VIEWER
+  if (!session.signedIn) return usesOwnPlaylists() ? OWN_VIEWER : undefined
   const selected = session.accounts.find(account => account.selected)
   return JSON.stringify([session.handle, selected?.authUser, selected?.brandPageId])
 }
@@ -23,7 +23,7 @@ export const playlistViewer = (session: Viewer) => {
  * How a list of the viewer's playlists is read. FTube's own are read each time: it takes no request, and another tab or
  * device may have changed them.
  */
-export const playlistPolicy = () => usesAccount() ? 'cache-first' as const : 'network-only' as const
+export const playlistPolicy = () => usesOwnPlaylists() ? 'network-only' as const : 'cache-first' as const
 
 /** Detect a changed account even before the next Session result arrives. */
 export const playlistAuthScope = () => JSON.stringify([readSignedIn(), readAuthSource(), readAuthUser(), readChannel()])

@@ -6,7 +6,7 @@ import { useEffect, useRef } from 'preact/hooks'
 
 import { browserStorage, coerceLink, createKept, isCount, isText, stamp } from '../account/kept'
 import { GZIPPED, mergeById, mergeDeleted } from '../account/sync'
-import { usesAccount } from '../engine/signed-in'
+import { usesOwnPlaylists } from '../engine/signed-in'
 import { coerceWatched } from '../history/watched'
 import { WATCH_LATER_ID } from '../player/watch-later'
 
@@ -28,10 +28,15 @@ export const PLAYLISTS_KEY = 'yt-client:playlists'
 /** What the ids of FTube's own playlists start with, and none of YouTube's does. */
 const OWN_ID = 'ftube-'
 
-/** 5,000 videos take a megabyte, a fifth of what Safari lets a site keep. The watch history takes as much. */
+/** 5,000 videos take a megabyte, or two once a title has a letter beyond Latin-1. The watch history takes as much, and Safari lets a site keep five. */
 const MOST_ENTRIES = 5_000
 /** A removal matters while another browser may still have the video. */
 const KEPT_DELETIONS = 5_000
+
+const PLAYLISTS_FULL = 'Your playlists are full'
+
+/** What to tell when that is why a video was not saved, also of an error that came through GraphQL. */
+export const fullLine = (error: unknown) => error instanceof Error && error.message.endsWith(PLAYLISTS_FULL) ? PLAYLISTS_FULL : undefined
 
 const WATCH_LATER: Playlist = { id: WATCH_LATER_ID, title: 'Watch later', updatedAt: 0 }
 
@@ -86,7 +91,7 @@ export const createPlaylistStore = (storage?: Storage, events?: EventTarget) => 
     write: playlists => [playlists],
   }, storage, events)
 
-  // what was taken out of a playlist on this page, for an Undo that brings it back by its id
+  // what was taken out of a playlist on this page, for a caller that brings a video back by its id
   const taken = new Map<string, SavedVideo>()
 
   const entriesOf = (list: string) =>
@@ -103,6 +108,29 @@ export const createPlaylistStore = (storage?: Storage, events?: EventTarget) => 
     }
   }
 
+  /** `entries` with `videos` at the end of a playlist, and the ids of those it did not have yet. */
+  const withVideos = (list: string, videos: readonly SavedVideo[]) => {
+    const { entries, deleted } = latest()
+    const own = new Map(entriesOf(list).map(entry => [videoOf(entry), entry]))
+    // the time, so that what two browsers saved comes in the order it was saved once they share an account
+    const place = Math.max((entriesOf(list).at(-1)?.place ?? 0) + 1, Date.now())
+    const added = videos
+      .filter(({ id }) => !own.has(id))
+      .map(({ title, channel, durationSeconds, isShort, id: video }, index): Entry => {
+        const id = keyOf(list, video)
+        return { id, title, channel, durationSeconds, isShort, place: place + index, updatedAt: stamp(deleted[id]) }
+      })
+    // two devices can have more between them, and what was among it has to fit again
+    const more = added.filter(({ id }) => deleted[id] === undefined).length
+    if (more > 0 && entries.length + more > MOST_ENTRIES) throw new Error(PLAYLISTS_FULL)
+    const again = new Set(videos.map(({ id }) => own.get(id)))
+    return {
+      // saved once more, a video outlasts a removal on another device that had not heard of it
+      entries: [...entries.map(entry => again.has(entry) ? { ...entry, updatedAt: stamp(entry.updatedAt) } : entry), ...added],
+      added: added.map(videoOf),
+    }
+  }
+
   return {
     /** Every playlist but Watch later, the one last changed first. */
     all: () => get().lists.map(({ id }) => find(id)!).sort((a, b) => b.changedAt - a.changedAt),
@@ -112,9 +140,10 @@ export const createPlaylistStore = (storage?: Storage, events?: EventTarget) => 
       const entry = get().entries.find(one => videoOf(one) === id)
       return entry ? { ...entry, id } : taken.get(id)
     },
-    create: (title: string, description?: string) => {
+    create: (title: string, videos: readonly SavedVideo[] = [], description?: string) => {
       const id = `${OWN_ID}${crypto.randomUUID()}`
-      edit({ lists: [...latest().lists, { id, title, ...(description ? { description } : {}), updatedAt: stamp() }] })
+      const { entries } = withVideos(id, videos)
+      edit({ lists: [...latest().lists, { id, title, ...(description ? { description } : {}), updatedAt: stamp() }], entries })
       return id
     },
     change: (id: string, change: { title?: string, description?: string }) =>
@@ -129,32 +158,32 @@ export const createPlaylistStore = (storage?: Storage, events?: EventTarget) => 
         deleted: { ...deleted, [id]: stamp(gone.updatedAt) },
       })
     },
-    /** Puts videos at the end of a playlist. One that is in it stays where it is. */
+    /** Puts videos at the end of a playlist, and returns the ids of those that are new to it. One that is in it stays where it is. */
     add: (list: string, videos: readonly SavedVideo[]) => {
-      const { entries, deleted } = latest()
-      const own = entriesOf(list)
-      const last = own.at(-1)?.place ?? 0
-      const added = videos
-        .filter(({ id }) => !own.some(entry => videoOf(entry) === id))
-        .map(({ title, channel, durationSeconds, isShort, id: video }, index): Entry => {
-          const id = keyOf(list, video)
-          return { id, title, channel, durationSeconds, isShort, place: last + 1 + index, updatedAt: stamp(deleted[id]) }
-        })
-      if (entries.length + added.length > MOST_ENTRIES) throw new Error('Your playlists are full')
-      if (added.length > 0) edit({ entries: [...entries, ...added] })
+      const { entries, added } = withVideos(list, videos)
+      edit({ entries })
+      return added
     },
-    /** Takes videos out of a playlist. */
+    /** Takes videos out of a playlist, and returns what puts them back where they were. */
     take: (list: string, videos: readonly string[]) => {
       const { entries, deleted } = latest()
-      const gone = entriesOf(list).filter(entry => videos.includes(videoOf(entry)))
-      if (gone.length === 0) return
+      const wanted = new Set(videos.map(video => keyOf(list, video)))
+      const gone = entries.filter(({ id }) => wanted.has(id))
       for (const entry of gone) taken.set(videoOf(entry), { ...entry, id: videoOf(entry) })
-      edit({
-        entries: entries.filter(entry => !gone.includes(entry)),
-        deleted: { ...deleted, ...Object.fromEntries(gone.map(({ id, updatedAt }) => [id, stamp(updatedAt)])) },
-      })
+      if (gone.length > 0) {
+        edit({
+          entries: entries.filter(({ id }) => !wanted.has(id)),
+          deleted: { ...deleted, ...Object.fromEntries(gone.map(({ id, updatedAt }) => [id, stamp(updatedAt)])) },
+        })
+      }
+      return () => {
+        const { entries, deleted } = latest()
+        if (!find(list)) return
+        const back = gone.filter(({ id }) => !entries.some(entry => entry.id === id))
+        edit({ entries: [...entries, ...back.map(entry => ({ ...entry, updatedAt: stamp(deleted[entry.id]) }))] })
+      }
     },
-    /** Puts a video behind `after` in its playlist, or first. */
+    /** Puts a video behind `after` in its playlist, or first. Behind one that is gone it stays where it is. */
     move: (list: string, video: string, after?: string) => {
       const { entries } = latest()
       const own = entriesOf(list)
@@ -162,6 +191,7 @@ export const createPlaylistStore = (storage?: Storage, events?: EventTarget) => 
       if (!moved) return
       const others = own.filter(entry => entry !== moved)
       const index = after === undefined ? 0 : others.findIndex(entry => videoOf(entry) === after) + 1
+      if (after !== undefined && index === 0) return
       const [before, next] = [others[index - 1]?.place, others[index]?.place]
       const place = before === undefined ? (next ?? 1) - 1 : next === undefined ? before + 1 : (before + next) / 2
       // between two neighbours without a number left in between, the whole playlist is counted anew
@@ -187,12 +217,12 @@ export const playlistStore = typeof window === 'undefined'
   ? createPlaylistStore()
   : createPlaylistStore(browserStorage(), window)
 
+/** Whether a playlist is one of FTube's own. */
+export const isOwnPlaylist = (id: string) => id.startsWith(OWN_ID) || (id === WATCH_LATER_ID && usesOwnPlaylists())
+
 /** Runs `refresh` after every change of FTube's own playlists, also one from another tab or device, while `own` ones are shown. */
 export const usePlaylistChanges = (own: boolean, refresh: () => void) => {
   const latest = useRef(refresh)
   latest.current = refresh
   useEffect(() => own ? playlistStore.subscribe(() => latest.current()) : undefined, [own])
 }
-
-/** Whether a playlist is one of FTube's own. Watch later is, while nobody is signed in to YouTube. */
-export const isOwnPlaylist = (id: string) => id.startsWith(OWN_ID) || (id === WATCH_LATER_ID && !usesAccount())

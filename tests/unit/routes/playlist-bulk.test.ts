@@ -3,6 +3,8 @@ import type { PlaylistRow } from '../../../src/routes/playlist-view'
 
 import { describe, expect, it, vi } from 'vite-plus/test'
 
+import { itemsOf } from '../../../src/playlists/page'
+import { playlistStore } from '../../../src/playlists/store'
 import { copyPlaylistRows, PlaylistAccountError, removePlaylistRows } from '../../../src/routes/playlist-bulk'
 import { playlistRows } from '../../../src/routes/playlist-view'
 
@@ -37,6 +39,19 @@ const fixture = (initial = original()) => {
 const ids = (rows: readonly PlaylistRow[]) => rows.map(row => row.video.id)
 
 describe('playlist batch removal and Undo', () => {
+  it('takes videos out of FTube’s own playlist and puts them back where they were, in one change each', async () => {
+    const id = playlistStore.create('Music', ['a', 'b', 'c', 'd'].map(video => ({ id: video, title: video })))
+    const rows = () => playlistRows([{ items: itemsOf(playlistStore.find(id)!) }])
+    let changes = 0
+    const stop = playlistStore.subscribe(() => { changes += 1 })
+    const { removed, undo } = await removePlaylistRows({} as PlaylistEditor, id, rows().filter(({ index }) => index % 2 === 1))
+    expect([ids(removed), ids(rows())]).toEqual([['a', 'c'], ['b', 'd']])
+    expect(await undo!()).toEqual({ restored: 2, requested: 2, misplaced: 0 })
+    expect(ids(rows())).toEqual(['a', 'b', 'c', 'd'])
+    expect(changes).toBe(2)
+    stop()
+  })
+
   it('removes exact slots in source order and restores adjacent duplicate videos against their new IDs', async () => {
     const editor = fixture()
     const selected = [editor.rows[4]!, editor.rows[2]!, editor.rows[1]!]

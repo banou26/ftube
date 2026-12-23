@@ -3,6 +3,7 @@ import { Client, fetchExchange, Provider } from 'urql'
 import { Route, Switch, useSearch } from 'wouter'
 
 import { LIKED_VIDEOS_ID, WATCH_LATER_ID } from '../../../src/components/playlist'
+import { noteAccount } from '../../../src/engine/signed-in'
 import YouPage from '../../../src/routes/feed-you'
 
 const video = { id: 'video-0', title: 'Video 0', channel: { id: 'channel-0', name: 'Channel 0' } }
@@ -48,6 +49,7 @@ export const mountYou = (options: MountYouOptions = {}) => {
     return new Response(JSON.stringify({ data: answer(operationName, variables) }), { headers: { 'content-type': 'application/json' } })
   }
 
+  noteAccount(options.signedIn ?? true)
   document.querySelectorAll('[data-you-harness]').forEach(el => el.remove())
   if (options.routed) {
     const app = document.getElementById('app')

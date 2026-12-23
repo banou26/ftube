@@ -9,6 +9,7 @@ import { useRef, useState } from 'preact/hooks'
 import { pillStyle } from '../components/ui/choice-styles'
 import { Dialog } from '../components/ui/dialog'
 import { openDownloadDialog } from '../downloads/store'
+import { fullLine } from '../playlists/store'
 import { playlistVideoId } from './playlist-view'
 
 const style = css`
@@ -18,6 +19,7 @@ const style = css`
   font-size: 1.4rem;
   color: var(--text-primary);
 
+  p { overflow-wrap: anywhere; }
   label { display: grid; gap: 0.8rem; min-width: 0; }
   input, select {
     width: 100%;
@@ -50,9 +52,9 @@ export const AddVideoDialog = ({ onAdd, onClose }: { onAdd: (videoId: string) =>
       return
     }
     setPending(true)
-    void onAdd(id).then(onClose, () => {
+    void onAdd(id).then(onClose, (error: unknown) => {
       setPending(false)
-      setError('Could not confirm the change. Check the playlist before trying again.')
+      setError(fullLine(error) ?? 'Could not confirm the change. Check the playlist before trying again.')
     })
   }
   return createPortal(
