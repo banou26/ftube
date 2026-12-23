@@ -70,6 +70,7 @@ const Harness = ({
   const [channels, setChannels] = useState(audioLayout?.channels)
   const [quality, setQuality] = useState<'auto' | number>('auto')
   const [repeat, setRepeat] = useState<RepeatState>({ mode: 'off' })
+  const [playbackRate, setPlaybackRate] = useState(1)
   const height = Math.round((width * 9) / 16)
 
   useEffect(() => {
@@ -83,6 +84,7 @@ const Harness = ({
       webkitVideo.webkitSupportsPresentationMode = (mode: string) => mode === 'picture-in-picture'
       webkitVideo.webkitSetPresentationMode = () => {}
     }
+    el.addEventListener('ratechange', () => setPlaybackRate(el.playbackRate))
     setVideo(el)
   }, [])
 
@@ -94,7 +96,7 @@ const Harness = ({
     buffered: 80,
     volume: 1,
     muted: false,
-    playbackRate: 1,
+    playbackRate,
     buffering: false,
     seeking: false,
     videoHeight: playingHeight,
