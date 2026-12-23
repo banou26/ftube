@@ -15,12 +15,10 @@ import { createFile, finishKept, removeKept, tidyKept, whileKeeping, writeText }
 /** The captions somebody would turn on here: in the language they chose, in the browser's, and in the video's own. */
 export const captionsToKeep = ({ captionTracks, translationLanguages, audioFormats }: PlaybackSession, chosen: string | undefined, browser: readonly string[]): CaptionPick[] => {
   const own = detectVideoLanguage(audioTracksOf(audioFormats), captionTracks)
-  const tracks = [
-    defaultTrack(captionTracks, browser[0]),
-    ...browser.map(language => preferredTrack(captionTracks, language)),
-    own ? preferredTrack(captionTracks, own) : undefined,
-  ].flatMap(track => track ? [{ trackId: track.id }] : [])
-  const picks: CaptionPick[] = [preferredCaption(captionTracks, translationLanguages, chosen) ?? [], tracks].flat()
+  const picks: CaptionPick[] = [
+    chosen ? preferredCaption(captionTracks, translationLanguages, chosen) : defaultTrack(captionTracks, browser[0]),
+    ...[...browser, own].map(language => language ? preferredTrack(captionTracks, language) : undefined),
+  ].flatMap(pick => !pick ? [] : 'id' in pick ? { trackId: pick.id } : pick)
   return picks.filter((pick, index) => index === picks.findIndex(one => one.trackId === pick.trackId && one.translateTo === pick.translateTo))
 }
 
@@ -118,7 +116,7 @@ export const keepVideo = ({ target, height, trackId, qualityLabel }: {
         const rest = Promise.all([
           keepCaptions(id, api, session).finally(() => void api.closePlayback(session.id).catch(() => {})),
           api.watch(id).then(meta => meta && pageToKeep(meta)).catch(() => undefined),
-          picture(`https://i.ytimg.com/vi_webp/${id}/maxresdefault.webp`, `https://i.ytimg.com/vi/${id}/hqdefault.jpg`).catch(() => undefined),
+          picture(...['maxresdefault', 'hqdefault'].map(size => `https://i.ytimg.com/vi/${id}/${size}.jpg`)).catch(() => undefined),
         ])
         void rest.catch(() => {})
 

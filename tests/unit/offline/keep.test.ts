@@ -17,7 +17,7 @@ vi.mock('../../../src/offline/files', () => ({
 vi.mock('../../../src/components/ui/toast', () => ({ showToast: vi.fn() }))
 vi.mock('../../../src/engine/client', () => ({ startEngine: vi.fn() }))
 vi.mock('@banou/ponyfill', () => ({
-  MediaSource: { isTypeSupported: (type: string) => !type.includes('av01') },
+  MediaSource: { isTypeSupported: (type: string) => !/av01|ec-3/.test(type) },
   storage: { persist: async () => true },
 }))
 
@@ -32,8 +32,11 @@ const sound = (key: string, language: string, more: object = ranges) =>
 const session = (more: Partial<PlaybackSession> = {}) => ({
   id: 'playback:1',
   durationMs: 60_000,
-  videoFormats: [video('144', 144), video('360', 360), video('720', 720, 'video/mp4; codecs="av01.0.05M.08"'), video('480', 480, undefined, {})],
-  audioFormats: [sound('ja', 'ja'), sound('en', 'en'), sound('fr', 'fr', {})],
+  videoFormats: [video('144', 144), video('360', 360), video('720', 720, 'video/mp4; codecs="av01.0.05M.08"'), video('480', 480, undefined, {}), video('1080', 1080)],
+  audioFormats: [
+    sound('ja', 'ja'), sound('en', 'en', { ...ranges, mimeType: 'audio/mp4; codecs="mp4a.40.2"' }),
+    sound('en-dolby', 'en', { ...ranges, mimeType: 'audio/mp4; codecs="ec-3"', bitrate: 9 }), sound('fr', 'fr', {}),
+  ],
   captionTracks: [track('ja', { auto: true }), track('en'), track('de')],
   translationLanguages: [{ languageCode: 'fr', label: 'French' }, { languageCode: 'pl', label: 'Polish' }],
   ...more,
@@ -103,6 +106,12 @@ describe('captionsToKeep', () => {
     expect(captionsToKeep(session(), 'pl', ['de-AT', 'en'])).toEqual([{ trackId: '.en', translateTo: 'pl' }, { trackId: '.de' }, { trackId: '.en' }, { trackId: '.ja' }])
     expect(captionsToKeep(session(), 'en', ['en'])).toEqual([{ trackId: '.en' }, { trackId: '.ja' }])
     expect(captionsToKeep(session({ captionTracks: [] }), 'en', ['en'])).toEqual([])
+  })
+
+  it('begins with what YouTube would turn on when no language was chosen', () => {
+    const captionTracks = [track('ja', { auto: true }), track('en'), track('de', { recommended: true })]
+    expect(captionsToKeep(session({ captionTracks }), undefined, ['en'])).toEqual([{ trackId: '.de' }, { trackId: '.en' }, { trackId: '.ja' }])
+    expect(captionsToKeep(session(), undefined, ['it'])).toEqual([{ trackId: '.en' }, { trackId: '.ja' }])
   })
 })
 

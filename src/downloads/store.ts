@@ -496,7 +496,6 @@ export const trackDownload = async (
     try {
       stopIfCancelled()
       const totalBytes = started.estimatedBytes ?? estimatedBytes
-      if (totalBytes !== undefined && totalBytes > maxBytes) throw new Error(MAX_DOWNLOAD_ERROR)
       update({ status: 'downloading', totalBytes })
       let receivedBytes = 0
       for (;;) {

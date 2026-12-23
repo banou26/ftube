@@ -257,6 +257,28 @@ describe('download store history and flow', () => {
     expect(saved).toEqual([])
   })
 
+  it('stays cancelled when that came while the download was starting, and asks for none of it', async () => {
+    const { cancelDownload, getDownloads, trackDownload } = await loadStore()
+    const seen: string[] = []
+    const engine = {
+      startDownload: async () => {
+        void cancelDownload(getDownloads()[0]!.id)
+        return { downloadId: 'sess-c', container: 'mp4' as const, mimeType: 'video/mp4' }
+      },
+      pollDownload: async () => {
+        seen.push(`asked while ${getDownloads()[0]!.status}`)
+        return { videoChunks: [], audioChunks: [], loadedBytes: 1, done: true }
+      },
+      cancelDownload: async (id: string) => void seen.push(`cancelled ${id}`),
+    }
+    const listed = { videoId: 'v', title: 'T', mode: 'video' as const, container: 'mp4' as const, qualityLabel: '720p', filename: 't.mp4' }
+    const result = await trackDownload(listed, async ({ pull }) => {
+      await pull(engine, { videoId: 'v', mode: 'video', audioKey: '140' }, () => {})
+      return { sizeBytes: 1 }
+    }, () => {})
+    expect([result.status, seen]).toEqual(['cancelled', ['cancelled sess-c']])
+  })
+
   it('returns a safe cancelled snapshot if removed mid-flight', async () => {
     const { getDownloads, removeDownload, startVideoDownload } = await loadStore()
     const result = await startVideoDownload({

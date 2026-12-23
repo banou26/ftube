@@ -53,8 +53,8 @@ export const startBuildServer = async (edit?: { files: RegExp, change: (source: 
 /** Ends the connection, once the service worker has every file the app opens from without one. */
 export const disconnect = async (page: Page) => {
   await expect.poll(() => page.evaluate(async () => {
-    const [name] = await caches.keys()
-    const kept = new Set((await (await caches.open(name!)).keys()).map(({ url }) => url))
+    const shell = (await caches.keys()).find(name => name.startsWith('ftube-shell-'))
+    const kept = new Set((await (await caches.open(shell!)).keys()).map(({ url }) => url))
     return performance.getEntriesByType('resource').map(({ name }) => name).filter(url => url.startsWith(`${location.origin}/assets/`) && !kept.has(url))
   }), { timeout: 30_000 }).toEqual([])
   await page.context().setOffline(true)

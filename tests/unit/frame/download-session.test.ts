@@ -7,9 +7,11 @@ const getSabrSource = vi.fn()
 
 vi.mock('../../../src/frame/innertube', () => ({ getSabrSource }))
 vi.mock('../../../src/frame/egress', () => ({ egressFetch: vi.fn() }))
+vi.mock('../../../src/frame/sabr-download', { spy: true })
 
 const { egressFetch } = await import('../../../src/frame/egress')
 const { cancelDownloadSession, startDownloadSession } = await import('../../../src/frame/download')
+const { runSabrDownload } = await import('../../../src/frame/sabr-download')
 
 describe('startDownloadSession', () => {
   it('rejects requests exceeding MAX_DOWNLOAD_BYTES before minting PoTokens or fetching segments', async () => {
@@ -63,6 +65,7 @@ describe('startDownloadSession', () => {
     const options = { videoId: 'vid-kept', mode: 'video' as const, videoKey, audioKey: audioKey! }
     const started = await startDownloadSession({ ...options, toDisk: true })
     expect(started.estimatedBytes).toBe(MAX_DOWNLOAD_BYTES + 7)
+    expect(vi.mocked(runSabrDownload).mock.lastCall![0].maxBytes).toBe(Infinity)
     cancelDownloadSession(started.downloadId)
     await expect(startDownloadSession(options)).rejects.toThrow(MAX_DOWNLOAD_ERROR)
   })
