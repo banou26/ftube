@@ -233,6 +233,7 @@ const answers: Record<string, unknown> = {
       __typename: 'WatchMeta',
       id: 'watch-main',
       unavailableText: null,
+      isStored: null,
       isLive: false,
       hasChatReplay: false,
       concurrentViewers: null,

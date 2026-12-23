@@ -14,6 +14,8 @@ const installVideoController = (video, options) => {
   const duration = durations[options.videoId] || 180
 
   Object.defineProperty(video, 'duration', { configurable: true, get: () => duration })
+  Object.defineProperty(video, 'videoWidth', { configurable: true, get: () => 1280 })
+  Object.defineProperty(video, 'videoHeight', { configurable: true, get: () => 720 })
   Object.defineProperty(video, 'readyState', { configurable: true, get: () => 4 })
   Object.defineProperty(video, 'paused', { configurable: true, get: () => paused })
   Object.defineProperty(video, 'ended', { configurable: true, get: () => ended })
