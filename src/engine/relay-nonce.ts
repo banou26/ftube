@@ -61,8 +61,11 @@ export const needsFreshAnswer = (url: string, options: { method?: string, header
 /** The headers a relayed call goes out with: the caller's own, plus a new nonce when its answer must be fresh. */
 export const withRelayNonce = (url: string, options: TransportRequest) =>
   needsFreshAnswer(url, options)
-    ? { ...options.headers, [RELAY_NONCE_HEADER]: crypto.randomUUID() }
+    ? { ...options.headers, ...freshHeaders() }
     : options.headers
+
+/** The header of a call that must not get the relay's stored answer, where YouTube refused that one: it is kept for an hour. */
+export const freshHeaders = () => ({ [RELAY_NONCE_HEADER]: crypto.randomUUID() })
 
 /**
  * Whether an answer is the relay's own refusal at its rate limit (`{"error":"rate limit exceeded"}`),

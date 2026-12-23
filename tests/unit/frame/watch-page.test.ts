@@ -11,6 +11,9 @@ const CHALLENGE = {
   interpreterUrl: 'https://www.google.com/js/th/interpreter.js',
 }
 
+const WATCH = 'https://www.youtube.com/watch?v=video-1&app=desktop'
+const HOME = 'https://www.youtube.com/?app=desktop'
+
 const immediate = () => new Promise((resolve) => { setImmediate(resolve) })
 
 describe("a watch page's challenge", () => {
@@ -103,7 +106,7 @@ describe('reading a watch page', () => {
     await fetchPlayerResponse('video-1')
     expect((await takePageChallenge()).config.EVENT_ID).toBe('event-1')
     expect((await takePageChallenge()).config.EVENT_ID).toBe('event-2')
-    expect(fetched).toEqual(['https://www.youtube.com/watch?v=video-1&app=desktop', 'https://www.youtube.com/watch?v=video-1&app=desktop'])
+    expect(fetched).toEqual([WATCH, WATCH])
   })
 
   it('reads a preview\'s page with its card\'s params as pp, the read a later session makes too', async () => {
@@ -164,18 +167,72 @@ describe('reading a watch page', () => {
     expect(fetched).toHaveLength(1)
   })
 
-  it('a page with no challenge still answers its player response, and the session that takes it fails', async () => {
+  it("a page with no challenge still answers its player response, and a session takes Home's", async () => {
     pages.push(watchPage({ challenge: false }))
     const { fetchPlayerResponse, takePageChallenge } = await import('../../../src/frame/watch-page')
     expect(await fetchPlayerResponse('video-1')).toHaveProperty('videoDetails')
-    await expect(takePageChallenge()).rejects.toThrow('youtube: the watch page carries no challenge')
+    expect((await takePageChallenge()).config.EVENT_ID).toBe('event-2')
+    expect(fetched).toEqual([WATCH, HOME])
   })
 
-  it('a page with no player response fails both', async () => {
+  it('a page with no player response fails the video', async () => {
     pages.push('<html></html>')
-    const { fetchPlayerResponse, takePageChallenge } = await import('../../../src/frame/watch-page')
+    const { fetchPlayerResponse } = await import('../../../src/frame/watch-page')
     await expect(fetchPlayerResponse('video-1')).rejects.toThrow('youtube: player response is missing')
-    await expect(takePageChallenge()).rejects.toThrow('youtube: player response is missing')
+  })
+
+  it("asks past the Home that the relay holds once that one was a refusal (APP-2260)", async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const nonces: (string | null)[] = []
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const nonce = new Headers(init?.headers).get('x-fkn-nonce')
+      if (url === HOME) nonces.push(nonce)
+      return url === HOME && nonce ? streamed([watchPage()]) : new Response(null, { status: 302 })
+    })
+    const { takePageChallenge, warmChallengePage } = await import('../../../src/frame/watch-page')
+    warmChallengePage()
+    await expect(takePageChallenge()).rejects.toThrow('youtube: the watch page returned 302')
+    const next = takePageChallenge()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(await next).toEqual(CHALLENGE)
+    expect(nonces).toEqual([null, expect.any(String)])
+  })
+
+  it("takes Home's challenge while YouTube redirects the video's page, as nobody in particular, and asks for that page again next time (APP-2260)", async () => {
+    const asked: [string, string | null][] = []
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      asked.push([url, new Headers(init?.headers).get('x-goog-visitor-id')])
+      return asked.length === 1 ? new Response(null, { status: 302 }) : streamed([watchPage({ eventId: `event-${asked.length}` })])
+    })
+    const { fetchPlayerResponse, takePageChallenge } = await import('../../../src/frame/watch-page')
+    await expect(fetchPlayerResponse('video-1', Promise.resolve('visitor-1'))).rejects.toThrow('youtube: the watch page returned 302')
+    expect((await takePageChallenge()).config.EVENT_ID).toBe('event-2')
+    expect((await takePageChallenge()).config.EVENT_ID).toBe('event-3')
+    expect(asked).toEqual([[WATCH, 'visitor-1'], [HOME, null], [WATCH, 'visitor-1']])
+  })
+
+  it('fails while YouTube gives neither page, and asks again after 1, 2, 4 and then every 8 seconds (APP-2260)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    statuses.push(302, 403, ...Array<number>(10).fill(302))
+    const { fetchPlayerResponse, takePageChallenge } = await import('../../../src/frame/watch-page')
+    void fetchPlayerResponse('video-1').catch(() => {})
+    await expect(takePageChallenge()).rejects.toThrow('youtube: the watch page returned 403')
+    expect(fetched).toEqual([WATCH, HOME])
+    const askAfter = async (seconds: number) => {
+      fetched.length = 0
+      const answer = takePageChallenge().catch((error: Error) => error.message)
+      await vi.advanceTimersByTimeAsync(seconds * 1_000 - 1)
+      expect(fetched).toEqual([])
+      await vi.advanceTimersByTimeAsync(1)
+      return answer
+    }
+    for (const seconds of [1, 2, 4, 8, 8]) expect(await askAfter(seconds)).toBe('youtube: the watch page returned 302')
+
+    // one that came ends the waiting, and the next refusals start over
+    expect(await askAfter(8)).toHaveProperty('program')
+    statuses.push(302, 302)
+    await expect(takePageChallenge()).rejects.toThrow('youtube: the watch page returned 302')
+    expect(await askAfter(1)).toHaveProperty('program')
   })
 
   it.each([429, 500, 503])('reads the page again after a %i, and answers both from the page that follows', async (status) => {
@@ -189,21 +246,20 @@ describe('reading a watch page', () => {
     await vi.advanceTimersByTimeAsync(1)
     expect(await player).toHaveProperty('videoDetails')
     expect((await takePageChallenge()).config.EVENT_ID).toBe('event-2')
-    expect(fetched).toEqual(['https://www.youtube.com/watch?v=video-1&app=desktop', 'https://www.youtube.com/watch?v=video-1&app=desktop'])
+    expect(fetched).toEqual([WATCH, WATCH])
   })
 
-  it('a status that keeps coming back fails both with that status after three reads, never as a missing player response', async () => {
+  it('a status that keeps coming back fails the video with that status after three reads, never as a missing player response', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     statuses.push(429, 429, 429, 429)
-    const { fetchPlayerResponse, takePageChallenge } = await import('../../../src/frame/watch-page')
+    const { fetchPlayerResponse } = await import('../../../src/frame/watch-page')
     const player = fetchPlayerResponse('video-1')
     void player.catch(() => {})
     await vi.advanceTimersByTimeAsync(1_499)
     expect(fetched).toHaveLength(2)
     await vi.advanceTimersByTimeAsync(1)
     await expect(player).rejects.toThrow('youtube: the watch page returned 429')
-    await expect(takePageChallenge()).rejects.toThrow('youtube: the watch page returned 429')
     expect(fetched).toHaveLength(3)
   })
 

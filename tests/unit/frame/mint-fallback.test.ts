@@ -136,6 +136,15 @@ describe('minting when the FKN page fails', () => {
     expect(agent.reports).toEqual([{ type: 'report', mint: 'cold' }])
   })
 
+  it('a recovery that gets no session is no error of its own: the stream says whether it plays without one (APP-2260)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { recoverPoTokenSession } = await import('../../../src/frame/botguard')
+    agent = await connectAgent(() => ({ error: AGENT_UNAVAILABLE }))
+    await readWatchPage()
+    await expect(recoverPoTokenSession()).resolves.toBeUndefined()
+    expect(agent.requests).toEqual(['create'])
+  })
+
   it("the FKN page's VM is handed the challenge and the ytcfg of the watch page the frame read", async () => {
     const { mintPoToken } = await import('../../../src/frame/botguard')
     agent = await connectAgent(({ method }) => {

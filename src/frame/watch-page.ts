@@ -1,3 +1,4 @@
+import { freshHeaders } from '../engine/relay-nonce'
 import { readAgain } from '../read-again'
 import { realm } from './realm'
 
@@ -190,10 +191,10 @@ export const pageJsUrlOf = (raw: object) => pageJsUrls.get(raw)
 /** The `STS` signature timestamp the watch page answering `raw` carried in `ytcfg`; undefined when absent. */
 export const pageStsOf = (raw: object) => pageStsValues.get(raw)
 
-const fetchYoutubePage = async (url: string, visitorData: string | undefined) => {
+const fetchYoutubePage = async (url: string, visitorData: string | undefined, fresh = false) => {
   const response = await readAgain(
     () => realm.fetch(url, {
-      headers: visitorData ? { 'X-Goog-Visitor-Id': visitorData } : {},
+      headers: { ...(visitorData && { 'X-Goog-Visitor-Id': visitorData }), ...(fresh && freshHeaders()) },
     }),
     ({ status }) => status === 429 || status >= 500,
     ({ status }) => console.warn(`youtube: the watch page returned ${status}, reading it again`),
@@ -287,14 +288,14 @@ const readWatchPage = (
   return { playerResponse: playerResponse.promise, challenge: challenge.promise }
 }
 
-const readChallengeOnlyPage = (
-  url: string,
+const readHome = (
   visitorData: Promise<string> | undefined,
   onPlayerId?: (playerId: string, jsUrl: string) => void,
+  fresh?: boolean,
 ) => {
   const challenge = Promise.withResolvers<PageChallenge>()
   void (async () => {
-    const response = await fetchYoutubePage(url, await visitorData)
+    const response = await fetchYoutubePage(HOME_URL, await visitorData, fresh)
     const reader = response.body?.getReader()
     const decoder = new TextDecoder()
     let html = reader ? '' : await response.text()
@@ -340,6 +341,8 @@ export const resetWatchPageState = () => {
   lastWarm = undefined
   unusedChallenge = undefined
   hasStartedRead = false
+  failures = 0
+  pause = undefined
   firstRead = Promise.withResolvers<void>()
   void firstRead.promise.then(() => previous.resolve())
 }
@@ -376,20 +379,38 @@ export const warmChallengePage = (
   if (hasStartedRead) return false
   hasStartedRead = true
   lastWarm = { visitorData }
-  unusedChallenge = readChallengeOnlyPage(HOME_URL, visitorData, onPlayerId)
+  unusedChallenge = readHome(visitorData, onPlayerId)
   firstRead.resolve()
   return true
 }
 
+/* A stream wants a token with every segment, so where YouTube gave no page at all, a new session each time asked for 140 of
+   them in 100 s (measured 2026-12-24). The next try waits 1 s, then 2, 4 and 8. */
+const MAX_PAUSE_MS = 8_000
+let failures = 0
+let pause: Promise<void> | undefined
+
 /**
  * The challenge for a new BotGuard session: the last page read when no session took it yet, else a
- * new read of the last video's page. Before any watch page was read, it waits for the first.
+ * new read of the last video's page. Before any watch page was read, it waits for the first. Where
+ * YouTube does not give the video's page, it is the one of Home.
  */
 export const takePageChallenge = async () => {
   await firstRead.promise
-  const challenge = unusedChallenge ?? (lastRead
-    ? readWatchPage(lastRead.videoId, lastRead.visitorData, lastRead.playerParams).challenge
-    : readChallengeOnlyPage(HOME_URL, lastWarm?.visitorData))
+  if (!unusedChallenge) await pause
+  const unused = unusedChallenge
   unusedChallenge = undefined
-  return challenge
+  try {
+    const challenge = await (lastRead
+      ? (unused ?? readWatchPage(lastRead.videoId, lastRead.visitorData, lastRead.playerParams).challenge)
+        .catch(() => readHome(undefined, undefined, failures > 0))
+      : unused ?? readHome(lastWarm?.visitorData, undefined, failures > 0))
+    failures = 0
+    return challenge
+  } catch (error) {
+    const ms = Math.min(1_000 * 2 ** failures, MAX_PAUSE_MS)
+    failures += 1
+    pause = new Promise((resolve) => { setTimeout(resolve, ms) })
+    throw error
+  }
 }

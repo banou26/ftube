@@ -72,7 +72,10 @@ vi.mock('youtubei.js/web', async (importOriginal) => {
       }),
     },
     Player: {
-      create: async (_cache: unknown, fetchFn: ((input: string) => Promise<Response>) | undefined, _token: unknown, id: string) => {
+      create: async (_cache: unknown, fetchFn: ((input: string) => Promise<Response>) | undefined, _token: unknown, given?: string) => {
+        // without an id, youtubei.js takes the player that /iframe_api names
+        if (!given && !(await fetchFn!('https://www.youtube.com/iframe_api')).ok) throw new Error('Failed to get player id')
+        const id = given ?? 'fallback_iframe'
         state.playerCreates.push(id)
         if (state.baseJsBody !== undefined && typeof fetchFn === 'function') {
           await fetchFn(`https://www.youtube.com/s/player/${id}/player_es6_tcl.vflset/en_US/base.js`)
@@ -390,6 +393,35 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     await getSabrSource(SECOND_VIDEO)
     expect(state.egressCalls.filter((c) => c.url === PLAYER_ENDPOINT)).toHaveLength(0)
     expect(state.fetchCalls.filter((c) => c.url.includes(`v=${SECOND_VIDEO}`))).toHaveLength(1)
+  })
+
+  it('starts a first video from /player when YouTube refuses its watch page, and the next one with no page at all (APP-2260)', async () => {
+    state.extExposed = false
+    // the relay holds a refused /iframe_api too, which only a request of its own gets past
+    state.fetchResponder = (url, init) => url.endsWith('/iframe_api') && new Headers(init?.headers).has('x-fkn-nonce')
+      ? new Response()
+      : new Response(null, { status: 302, headers: { location: 'https://www.google.com/sorry/index' } })
+    state.egressResponder = (url) => url === PLAYER_ENDPOINT ? Response.json(okPlayerPayload(VIDEO)) : new Response(null)
+    const { getSabrSource } = await import('../../../src/frame/innertube')
+    const source = await getSabrSource(VIDEO)
+    expect(source.streamingUrl).toContain('player=fallback_iframe')
+    const asked = state.egressCalls.find(({ url }) => url === PLAYER_ENDPOINT)!.init.body as ArrayBuffer
+    expect(JSON.parse(new TextDecoder().decode(asked))).toMatchObject({ videoId: VIDEO, playbackContext: { contentPlaybackContext: { signatureTimestamp: 20788 } } })
+
+    state.fetchCalls.length = 0
+    state.hasLiveSession = true
+    expect((await getSabrSource(SECOND_VIDEO)).streamingUrl).toContain('player=fallback_iframe')
+    expect(state.fetchCalls).toEqual([])
+  })
+
+  it.each([[302, true], [404, false]])('keeps the watch page\'s own error (%i) when /player gives nothing that plays either (APP-2260)', async (status, asks) => {
+    state.extExposed = false
+    state.fetchResponder = (url) => new Response(null, { status: url.includes('/watch') ? status : 200 })
+    state.egressResponder = () => Response.json({ playabilityStatus: { status: 'LOGIN_REQUIRED' } })
+    const { getSabrSource } = await import('../../../src/frame/innertube')
+    await expect(getSabrSource(VIDEO)).rejects.toThrow(`youtube: the watch page returned ${status}`)
+    // a video that does not exist needs no second question
+    expect(state.egressCalls.some(({ url }) => url === PLAYER_ENDPOINT)).toBe(asks)
   })
 
   it('uses fast /player without visitorData or params on warm card clicks, while cold card clicks keep GET /watch with pp and X-Goog-Visitor-Id', async () => {

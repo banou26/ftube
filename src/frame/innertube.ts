@@ -10,6 +10,7 @@ import type { PlaybackFormat } from './protocol'
 import { INTERFACE_ACCEPT_LANGUAGE, INTERFACE_LANGUAGE } from '../engine/accept-language'
 import { clearLastPlayer, fastPlayerRequestBody, lastPlayerClearRevision, PLAYER_ENDPOINT, readLastPlayer, writeLastPlayer } from '../engine/last-player'
 import { loadedLib, takeEarlyPlayerPrefetch } from '../engine/platform'
+import { freshHeaders } from '../engine/relay-nonce'
 import { readAuthUser, readAuthUserIndex, readChannel } from '../engine/signed-in'
 import { WEB_CLIENT_VERSION } from '../sources/youtube/client-version'
 import { engineAgent } from './agent'
@@ -839,6 +840,20 @@ const fetchFastPlayerResponse = async (
   return { raw: finalRaw, player: cached.player, playerId: cached.playerId, signedIn: false }
 }
 
+const fetchFresh: typeof youtubeFetch = (input, init) =>
+  youtubeFetch(input, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), ...freshHeaders() } })
+
+/* YouTube can refuse the watch page and still answer /player: 89 of 192 first visits got a redirect to a page that asks
+   whether a person is there (measured 2026-12-23). The video then starts from /player, as every later one does, with the
+   player YouTube names to any site. */
+const readWithoutWatchPage = async (videoId: string) => {
+  const { player_id: playerId } = await Player.create(playerCache, youtubeFetch)
+    .catch(() => Player.create(playerCache, fetchFresh))
+  const player = await loadPagePlayer(playerId)
+  const matched = await fetchStsMatchedPlayerResponse(videoId, player)
+  return matched && { ...matched, player, playerId }
+}
+
 // When /watch streams a variant player bundle (e.g. player_es6_tcl.vflset with STS 20788001) while youtubei.js
 // deciphers with player_es6.vflset (STS 20788), switch immediately to an explicit STS-matched /player response so
 // googlevideo.com does not reject deciphered URLs with 403, while letting /watch finish streaming window.ytAtN.
@@ -915,6 +930,12 @@ const readWatchWithStsRecovery = async (
       }
     }
     return winner.kind === 'watch' ? winner.raw : await watchRaw
+  } catch (error) {
+    const started = isWatchPageNotFound(error) ? undefined : await readWithoutWatchPage(videoId).catch(() => undefined)
+    if (!started) throw error
+    onPlayer(Promise.resolve(started.player), started.playerId)
+    onStsMatched(started.signedIn, started.playerId)
+    return started.raw
   } finally {
     earlyMatch.resolve(undefined)
   }

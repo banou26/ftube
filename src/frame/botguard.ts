@@ -385,10 +385,11 @@ export const awaitWarmPoTokenSession = async (): Promise<boolean> => {
   return Boolean(live)
 }
 
+/** Starts over with a new session. With none in time the stream is asked again all the same, and refuses by itself. */
 export const recoverPoTokenSession = async () => {
   clearStoredTokens()
   await resetPoTokenSession()
-  await waitForSession(sessionWait())
+  await waitForSession(sessionWait()).catch(() => undefined)
 }
 
 export const resetPoTokenSession = async (options?: { dropPending?: boolean }) => {

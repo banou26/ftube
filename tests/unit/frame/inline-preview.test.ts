@@ -77,6 +77,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.clearAllMocks()
 })
 
 it('reads a preview\'s watch page with its card\'s params and visitor, leaving the plain page without a visitor to the click', async () => {
