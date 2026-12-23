@@ -32,6 +32,7 @@ const resetIdentity = vi.fn(async () => {
   await new Promise((resolve) => setTimeout(resolve, 5))
   calls.push('reset')
 })
+const resetEngine = vi.fn()
 
 type Options = Record<string, unknown>
 type DocListener = (event: { origin: string }) => void
@@ -164,7 +165,7 @@ const lib = vi.hoisted(() => ({
 }))
 
 vi.mock('../../src/components/ui/toast', () => ({ showToast, dismissToast, TOAST_DISMISS_MS: 5_000 }))
-vi.mock('../../src/engine/client', () => ({ startEngine: async () => ({ resetIdentity }), resetEngine: () => {} }))
+vi.mock('../../src/engine/client', () => ({ startEngine: async () => ({ resetIdentity }), resetEngine: () => resetEngine() }))
 vi.mock('../../src/engine/agent-host', () => ({
   mountHiddenFrame: () => ({ remove: () => {} }),
   stopAgentHost: () => {},
@@ -1115,6 +1116,20 @@ describe('switching channel', () => {
     expect(reload).toHaveBeenCalledOnce()
     expect(calls).toEqual([`store ${CHANNEL_KEY}`, 'reload'])
     expect(resetIdentity).not.toHaveBeenCalled()
+  })
+
+  it('leaves a page that plays as nobody as it is, whoever signs in or out or switches in another tab', async () => {
+    const { reload, assign } = install(fakeLogin())
+    const { playAsNobody } = await import('../../src/engine/signed-in')
+    playAsNobody()
+    await import('../../src/sign-in')
+    resetEngine.mockClear()
+    const otherTab = new FakeBroadcastChannel('yt-client-signed-in')
+    for (const message of ['signing-out', 'signed-out', 'switched', 'signed-in']) otherTab.postMessage(message)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(resetEngine).not.toHaveBeenCalled()
+    expect(reload).not.toHaveBeenCalled()
+    expect(assign).not.toHaveBeenCalled()
   })
 
   it("back to the account's own channel, keeps no channel", async () => {

@@ -47,6 +47,8 @@ let nobody = false
  */
 export const playAsNobody = () => { nobody = true }
 
+export const playsAsNobody = () => nobody
+
 export const readSignedIn = () => {
   if (nobody) return false
   try {

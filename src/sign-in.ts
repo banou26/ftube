@@ -13,7 +13,7 @@ import { getAgentState, isAgentAwaitingConsent, mountHiddenFrame, onAgentState, 
 import { resetEngine, startEngine } from './engine/client'
 import { loadedLib, startPlatform } from './engine/platform'
 import { afterCloudCheck } from './engine/session-recovery'
-import { BROWSER_SIGN_IN_REASON, clearSignedIn, ensureSignedIn, markSignedIn, readAuthSource, readAuthUser, readChannel, readSignedIn, storeAuthUser, storeChannel } from './engine/signed-in'
+import { BROWSER_SIGN_IN_REASON, clearSignedIn, ensureSignedIn, markSignedIn, playsAsNobody, readAuthSource, readAuthUser, readChannel, readSignedIn, storeAuthUser, storeChannel } from './engine/signed-in'
 import { clearDismissedNotifications } from './notifications/dismissed'
 import { exitFullscreenIfActive } from './player/fullscreen'
 import { endPlaces } from './player/places'
@@ -99,6 +99,8 @@ const sessionSync = createSessionSync<TabMessage>({
   channelName: SIGNED_IN_CHANNEL,
   closeOnMessage: (message) => message === SIGNED_IN && !finishing,
   onMessage: (message) => {
+    // a player that another app shows can share its origin, and so these messages, with the person's own FTube
+    if (playsAsNobody()) return
     if (message === SIGNING_OUT) {
       clearSeenSubscriptions()
       clearDismissedNotifications()
