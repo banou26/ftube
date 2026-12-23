@@ -35,6 +35,21 @@ test('a share without a link to YouTube opens Home (APP-2280)', async ({ page })
   await expect(page.getByRole('navigation', { name: 'Guide' }).getByRole('link', { name: 'Home', exact: true })).toHaveAttribute('aria-current', 'page')
 })
 
+test('a clip made on YouTube plays its part of the video, and Back does not lead to it (APP-2286)', async ({ page }) => {
+  await page.goto('/privacy')
+  await page.goto(`/share?${new URLSearchParams({ text: 'https://youtube.com/clip/UgkxClip?si=who' })}`)
+  await expect(page).toHaveURL(/\/watch\?v=dockvid0001&start=10&end=20$/)
+  await expect(page.locator('main h1')).toHaveText('First Search Video', { timeout: 60_000 })
+  await page.goBack()
+  await expect(page).toHaveURL(/\/privacy$/)
+})
+
+test('a clip that is gone is a page that is not there (APP-2286)', async ({ page }) => {
+  await page.goto('/clip/UgkxGone')
+  await expect(page.getByText("This page isn't available")).toBeVisible({ timeout: 60_000 })
+  await expect(page).toHaveURL(/\/clip\/UgkxGone$/)
+})
+
 test('an icon of one\'s own leaves the entry in the Share menu as it is (APP-2280)', async ({ page }) => {
   await page.goto('/privacy')
   const before = await shareTarget(page)

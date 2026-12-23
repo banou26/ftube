@@ -44,6 +44,7 @@ import { useBackgroundImage } from './theme/background-storage'
 const ChannelPage = lazyRoute(() => import('./routes/channel'))
 const ChannelCommunityPage = lazyRoute(() => import('./routes/channel-community'))
 const ChannelLivePage = lazyRoute(() => import('./routes/channel-live'))
+const ClipPage = lazyRoute(() => import('./routes/clip'))
 const DownloadsPage = lazyRoute(() => import('./routes/downloads'))
 const EasterEggPage = lazyRoute(() => import('./routes/easter-egg'))
 const EasterEggOverlay = lazyRoute(() => import('./easter-egg/overlay'))
@@ -453,6 +454,7 @@ const MainApp = () => {
               {/* youtube.com's Gaming topic channel, as the guide's Explore links it */}
               <Route path='/gaming'><Redirect to='/channel/UCOpNcN46UbXVtpKMrmU4Abg' replace /></Route>
               <Route path='/post/:postId' component={PostPage} />
+              <Route path='/clip/:id'>{(params: { id: string }) => <ClipPage id={safeDecode(params.id)} />}</Route>
               {/* claims the first segment because wouter's parser never matches `/@:handle`, so it MUST stay declared after every real single- and two-segment route: Switch takes the first match, and this can then only see paths nothing else wanted */}
               <Route path='/:segment/:tab?'>
                 {(params: { segment?: string, tab?: string }) => params.segment?.startsWith('@')

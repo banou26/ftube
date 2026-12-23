@@ -78,6 +78,7 @@ export const resolvers = {
     channelCommunity: (_, { channelId, sort, cursor }, context) =>
       context.source.channelCommunity(channelId, sort ?? undefined, cursor ?? undefined),
     post: (_, { id }, context) => context.source.post(id).then((post) => post ?? null),
+    clip: (_, { id }, context) => context.source.clip(id).then((clip) => clip ?? null),
     watch: (_, { id, playlistId, playlistIndex }, context) =>
       context.source.watch(id, playlistId ?? undefined, playlistIndex ?? undefined).then((meta) => meta ?? null),
     hypeInfo: (_, { panelId, params }, context) => context.source.hypeInfo(panelId, params),

@@ -197,6 +197,8 @@ const createPlaybackHook = ({ thumbUrl, useFrame }: { thumbUrl: string, useFrame
           return watchMeta(typeof args[0] === 'string' ? args[0] : 'dockvid0001')
         case 'video':
           return results.find(({ id }) => id === args[0]) ?? next(...args)
+        case 'clip':
+          return args[0] === 'UgkxGone' ? null : { videoId: 'dockvid0001', start: 10, end: 20 }
         case 'comments':
           return { items: [], hidden: true }
         case 'openPlayback':

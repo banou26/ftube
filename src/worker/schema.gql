@@ -1251,6 +1251,13 @@ type AccountSettingsPage {
   sections: [AccountSettingSection!]!
 }
 
+# The part of a video that a clip made on youtube.com plays, in seconds.
+type Clip {
+  videoId: ID!
+  start: Float!
+  end: Float!
+}
+
 type Query {
   # `chip` is a FeedChip.id; omitting it is the All feed. Applying one costs a
   # second browse round trip on top of the base feed.
@@ -1306,6 +1313,8 @@ type Query {
   channelCommunity(channelId: ID!, sort: String, cursor: String): CommunityPage!
   # Null when youtube.com has no post under that id.
   post(id: ID!): Post
+  # Null when youtube.com has no clip under that id.
+  clip(id: ID!): Clip
   # `playlistId` puts the video in a queue: the same /next call then also returns
   # the playlist panel. `playlistIndex` is 0-based, and the server corrects an
   # out-of-range one rather than failing, so read the position back off

@@ -2889,6 +2889,15 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, homeSeen, o
       const membersMap = collectMembersOnlyPosts(raw?.data)
       return withPostActionToken(mergeMembersOnly(normalized, membersMap), extractParsedPostActions(match))
     },
+    clip: async (id) => {
+      const endpoint = await (await client).resolveURL(`https://www.youtube.com/clip/${encodeURIComponent(id)}`)
+      const { videoId, params } = endpoint.payload ?? {}
+      // a clip that is gone leads to youtube.com's Home
+      if (!videoId) return undefined
+      // in milliseconds, and a clip from the very start has no start
+      const seconds = (field: number) => Number(protoField(base64Bytes(params ?? ''), [50, field]) ?? 0) / 1000
+      return { videoId, start: seconds(2), end: seconds(3) }
+    },
     watch: async (id, playlistId, playlistIndex) => {
       const response = await (await client).actions.execute('/next', {
         videoId: id,

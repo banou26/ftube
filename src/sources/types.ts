@@ -345,6 +345,9 @@ export type SourcePostPoll = {
   choices: SourcePostPollChoice[]
 }
 
+/** The part of a video that a clip made on youtube.com plays, in seconds. */
+export type SourceClip = { videoId: string, start: number, end: number }
+
 export type SourcePost = {
   id: string
   author?: SourceChannel
@@ -1008,6 +1011,8 @@ export type Source = {
   channelCommunity(channelId: string, sort?: string, cursor?: string): Promise<SourceCommunityPage>
   // undefined when youtube.com has no post under that id
   post(id: string): Promise<SourcePost | undefined>
+  // undefined when youtube.com has no clip under that id
+  clip(id: string): Promise<SourceClip | undefined>
   // `playlistIndex` is 0-based; the server corrects an out-of-range one, so the honoured position is the one on the result
   watch(id: string, playlistId?: string, playlistIndex?: number): Promise<SourceWatchMeta | undefined>
   hypeInfo(panelId: string, params: string): Promise<SourceHypeInfo>
@@ -1092,6 +1097,7 @@ export const SOURCE_METHODS = [
   'communityPosts',
   'channelCommunity',
   'post',
+  'clip',
   'watch',
   'hypeInfo',
   'hypeLeaderboard',
@@ -1194,6 +1200,7 @@ export const SOURCE_REPLAY = {
   communityPosts: 'always',
   channelCommunity: 'always',
   post: 'always',
+  clip: 'always',
   watch: 'always',
   hypeInfo: 'always',
   hypeLeaderboard: 'always',
