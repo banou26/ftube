@@ -16,5 +16,8 @@ export const openFixture = async (page: Page, target = '/playlist?list=PL-demo',
   return page.locator('main')
 }
 
-export const calls = (page: Page) => page.evaluate(() =>
-  (window as unknown as { playlistFixture: { calls: PlaylistCalls } }).playlistFixture.calls)
+/** What the stand-in engine was asked. FTube's own playlists are drawn before it has started. */
+export const calls = async (page: Page) => {
+  await page.waitForFunction(() => 'playlistFixture' in window)
+  return page.evaluate(() => (window as unknown as { playlistFixture: { calls: PlaylistCalls } }).playlistFixture.calls)
+}
