@@ -1,9 +1,15 @@
+import type { KeptVideo } from '../offline/store'
+
 import { css } from '@emotion/react'
 import { Download, RotateCcw, Search, Trash2, X } from 'lucide-react'
+import { createPortal } from 'preact/compat'
+import { useEffect, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
 import { useDocumentTitle } from '../app'
 import { focusHeaderSearch } from '../components/mobile-search'
+import { pillStyle } from '../components/ui/choice-styles'
+import { Dialog } from '../components/ui/dialog'
 import {
   cancelDownload,
   clearCompletedDownloads,
@@ -11,12 +17,15 @@ import {
   downloadPercent,
   formatBytes,
   isDownloadActive,
+  isPast,
   openDownloadDialog,
   removeDownload,
   saveCompletedAgain,
   useDownloads,
 } from '../downloads/store'
 import { watchHrefFor } from '../components/video-card'
+import { canKeep, readAbout, removeKept, tidyKept } from '../offline/files'
+import { useKeptVideos } from '../offline/store'
 
 const style = css`
   max-width: 88rem;
@@ -68,6 +77,13 @@ const style = css`
     font-size: 1.6rem;
     font-weight: 500;
     color: var(--text-primary);
+  }
+
+  .section-title small {
+    margin-left: 0.8rem;
+    font-size: 1.3rem;
+    font-weight: 400;
+    color: var(--text-secondary);
   }
 
   .list {
@@ -251,12 +267,87 @@ const style = css`
   }
 `
 
-/** Page displaying active downloads and completed download history. */
+/** The picture stored with a kept video, as the one on YouTube needs a connection. */
+const KeptThumbnail = ({ id }: { id: string }) => {
+  const [src, setSrc] = useState<string | undefined>(undefined)
+  useEffect(() => {
+    void readAbout(id).then(about => setSrc(about?.thumbnail))
+  }, [id])
+  return src ? <img className='thumb' src={src} alt='' /> : <span className='thumb' />
+}
+
+const removeStyle = css`
+  display: grid;
+  gap: 1.6rem;
+  font-size: 1.4rem;
+  color: var(--text-primary);
+
+  p { margin: 0; overflow-wrap: anywhere; }
+  button { ${pillStyle} justify-self: end; }
+`
+
+const KeptVideos = ({ videos }: { videos: readonly KeptVideo[] }) => {
+  const [leaving, setLeaving] = useState<KeptVideo | undefined>(undefined)
+  const close = () => setLeaving(undefined)
+  const bytes = videos.reduce((sum, video) => sum + video.bytes, 0)
+
+  return (
+    <section className='section' aria-label='Kept in FTube'>
+      <h2 className='section-title'>
+        Kept in FTube
+        <small>{videos.length === 1 ? '1 video' : `${videos.length} videos`} · {formatBytes(bytes)}</small>
+      </h2>
+      <div className='list'>
+        {videos.map(video => (
+          <article key={video.id} className='row'>
+            <KeptThumbnail id={video.id} />
+            <div className='info'>
+              <Link href={watchHrefFor(video.id)} className='title'>{video.title}</Link>
+              <div className='details'>
+                <span>{video.quality ?? 'Sound only'}</span>
+                <span>{formatBytes(video.bytes)}</span>
+                {video.channelName ? <span>{video.channelName}</span> : undefined}
+              </div>
+            </div>
+            <div className='row-actions'>
+              <button type='button' className='icon-btn' aria-label={`Remove kept video ${video.title}`} onClick={() => setLeaving(video)}>
+                <Trash2 size={16} strokeWidth={1.75} />
+              </button>
+            </div>
+          </article>
+        ))}
+      </div>
+      {leaving && createPortal(
+        <Dialog title='Remove kept video?' onClose={close}>
+          <div css={removeStyle}>
+            <p>{leaving.title} will be deleted from this device.</p>
+            <button
+              type='button'
+              onClick={() => {
+                close()
+                void removeKept(leaving.id)
+              }}
+            >
+              Remove
+            </button>
+          </div>
+        </Dialog>,
+        document.body,
+      )}
+    </section>
+  )
+}
+
+/** Page displaying the videos kept here, active downloads and completed download history. */
 export const DownloadsPage = () => {
   useDocumentTitle('Downloads')
   const items = useDownloads()
   const active = items.filter(isDownloadActive)
-  const finished = items.filter((item) => !isDownloadActive(item))
+  const finished = items.filter(isPast)
+  const kept = useKeptVideos()
+  useEffect(() => {
+    if (canKeep()) void tidyKept().catch(() => {})
+  }, [])
 
   return (
     <main css={style}>
@@ -272,7 +363,7 @@ export const DownloadsPage = () => {
           : undefined}
       </div>
 
-      {items.length === 0
+      {active.length + finished.length + kept.length === 0
         ? (
           <div className='empty'>
             <p className='empty-copy'>
@@ -336,6 +427,8 @@ export const DownloadsPage = () => {
           </section>
         )
         : undefined}
+
+      {kept.length > 0 ? <KeptVideos videos={kept} /> : undefined}
 
       {finished.length > 0
         ? (

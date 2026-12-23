@@ -1397,7 +1397,8 @@ export const createSabrSession = (
       const format = request.formatKey && request.formatKey !== currentFormat.key
         ? selectFormat(request.track, request.formatKey)
         : currentFormat
-      const requestedRange = request.range ?? (request.kind === 'init' ? format.initRange : undefined)
+      const { start, end } = request.range ?? {}
+      const requestedRange = start !== undefined && end !== undefined ? { start, end } : request.kind === 'init' ? format.initRange : undefined
       // a live init is answered with media too, so it is asked at the timeline rather than at 0
       const startTimeMs = source.isLive && request.kind === 'init'
         ? [...liveTimeline.values()].reduce((newest, segment) => Math.max(newest, segment.startMs), Math.max(request.startTimeMs, liveStartMs ?? 0))

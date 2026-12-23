@@ -2,7 +2,7 @@ import type { TargetedEvent } from 'preact'
 import type shaka from 'shaka-player'
 
 import type { LiveActivityBindingHandle, LiveActivityBroadcastState } from '../social/live-activity'
-import type { AudioTrack, CaptionPick, CaptionTrack, EndScreenElement, PlaybackRefusal, Storyboard, TranslationLanguage } from '../frame/protocol'
+import type { AudioTrack, CaptionPick, CaptionTrack, EndScreenElement, PlaybackApi, PlaybackRefusal, PlaybackSession, Storyboard, TranslationLanguage } from '../frame/protocol'
 import type { Point } from '../components/ui/popup'
 import type { WatchMetaQuery } from '../generated/graphql'
 import type { AudioLayoutState } from './audio-layout'
@@ -48,12 +48,13 @@ import { keepPlace, placeOf } from './places'
 import { isEasterEggHeaderActive } from '../easter-egg/header-bridge'
 import { getSettings, holdVideoSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
 import { useChannelSpeed } from './channel-speed'
-import { getEffectivePlaybackRate, getEffectiveQuality, isSoundOnly, subscribeTabPlayback, updateTabPlayback } from './tab-playback'
+import { clearTabPlaybackFields, getEffectivePlaybackRate, getEffectiveQuality, isSoundOnly, subscribeTabPlayback, updateTabPlayback } from './tab-playback'
 import { Dialog } from '../components/ui/dialog'
 import { showToast } from '../components/ui/toast'
 import { PartyPlayback } from '../components/party-playback'
 import { party } from '../party'
 import { useFollowing, useParty } from '../party/use-party'
+import { useKeptVideos } from '../offline/store'
 import { AudioPermissionPrompt } from './audio-prompt'
 import { AmbientBars, useWatchAmbientSurface } from './ambient-glow'
 import { Bezel } from './bezel'
@@ -607,8 +608,12 @@ const VideoPlayer = (
     fallbackMaxHeightRef.current = undefined
   }
   const selectQualityRef = useRef<((height: number | 'auto') => Promise<void>) | undefined>(undefined)
+  // a video kept on this device plays from there until a quality is picked
+  const kept = useKeptVideos().find(({ id }) => id === videoId)
+  const [fromDevice, setFromDevice] = useState(() => Boolean(kept) && !isEmbed && !isShort)
+  const [keptThumbnail, setKeptThumbnail] = useState<string | undefined>(undefined)
   const [soundPicked, setSoundPicked] = useState(() => !isolateSettings && isSoundOnly())
-  const soundOnly = soundPicked && !isShort
+  const soundOnly = (soundPicked || (fromDevice && Boolean(kept) && !kept?.quality)) && !isShort
   // what a video keeps as it opens again: after a failure, or with its sound alone and back
   const reopening = useRef<{ paused: boolean, audioTrackId?: string } | undefined>(undefined)
   const [audioTracks, setAudioTracks] = useState<AudioTrack[]>([])
@@ -1099,7 +1104,7 @@ const VideoPlayer = (
     video.playbackRate = effectiveRate
     const abort = new AbortController()
     let controller: Awaited<ReturnType<typeof startShakaPlayback>> | undefined
-    let ownedSession: { api: Awaited<ReturnType<typeof startEngine>>, promise: ReturnType<Awaited<ReturnType<typeof startEngine>>['openPlayback']> } | undefined
+    let ownedSession: { api: PlaybackApi, promise: Promise<PlaybackSession> } | undefined
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     let settled = false
     let restarting = false
@@ -1147,6 +1152,11 @@ const VideoPlayer = (
       clearStartupTimer()
       document.removeEventListener('visibilitychange', onVisibility)
       holdPlace()
+      if (fromDevice) {
+        // the browser cleared the files, or another tab did
+        setFromDevice(false)
+        return
+      }
       if (isStreamRefusal(error)) {
         // this try ends now, loaded or not, and nothing it still reports starts another
         abort.abort()
@@ -1200,8 +1210,10 @@ const VideoPlayer = (
     const shakaModule = warmShaka()
     void shakaModule.catch(() => {})
     void (async () => {
-      const api = await startEngine({ warmAgent: true })
+      const device = fromDevice ? await import('../offline/playback').then(({ openKept }) => openKept(videoId)) : undefined
+      const api: PlaybackApi = device?.api ?? await startEngine({ warmAgent: true })
       if (abort.signal.aborted || restarting) return
+      setKeptThumbnail(device?.thumbnail)
       const currentEmbed = embedRef.current
       const live = currentEmbed?.liveControlRef?.current
       const settings = currentEmbed?.isolateSettings ? undefined : getSettings()
@@ -1436,9 +1448,10 @@ const VideoPlayer = (
       closeOwnedSession()
       void controller?.destroy()
     }
-  }, [attempt, videoId, playerParams, isEmbed, soundOnly])
+  }, [attempt, videoId, playerParams, isEmbed, soundOnly, fromDevice])
 
   const applyQuality = useCallback((value: 'auto' | number) => {
+    setFromDevice(false)
     fallbackMaxHeightRef.current = undefined
     qualityRef.current = value
     setQuality(value)
@@ -2026,8 +2039,8 @@ const VideoPlayer = (
   const video = videoElement
   const showSpinner = !status && !refusal && (loading || (Boolean(player) && (state.buffering || state.seeking)))
   const hasPicture = hasFrame && !soundOnly
-  const posterUrl = !hasPicture && !status && !refusal && posterTier !== 'none'
-    ? poster ?? `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/${posterTier === 'maxres' ? 'maxresdefault' : 'hqdefault'}.jpg`
+  const posterUrl = !hasPicture && !status && !refusal && (keptThumbnail || posterTier !== 'none')
+    ? keptThumbnail ?? poster ?? `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/${posterTier === 'maxres' ? 'maxresdefault' : 'hqdefault'}.jpg`
     : undefined
   const { fullPageBackdrop, seamlessSurface } = useWatchAmbientSurface({
     ambientMode: ambientMode !== false,
@@ -2477,6 +2490,11 @@ const VideoPlayer = (
                   onQuality={applyQuality}
                   soundOnly={soundOnly}
                   onSoundOnly={isolateSettings ? undefined : () => updateTabPlayback({ quality: 'sound' })}
+                  kept={!isEmbed && !isShort && kept ? { quality: kept.quality, plays: fromDevice } : undefined}
+                  onKept={() => {
+                    if (isSoundOnly()) clearTabPlaybackFields({ quality: true })
+                    setFromDevice(true)
+                  }}
                   audioTracks={audioTracks}
                   audioTrackId={audioTrackId}
                   onAudioTrack={applyAudioTrack}

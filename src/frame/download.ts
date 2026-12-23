@@ -304,7 +304,7 @@ export const startDownloadSession = async (options: StartDownloadOptions): Promi
     return format.mimeType.toLowerCase().includes('mp4a') ? 2 : 1
   }
   let fallbackAudio: SabrFormat | undefined
-  if (options.mode === 'video' && !requestedAudio.mimeType?.startsWith('audio/mp4')) {
+  if (options.mode === 'video' && !options.toDisk && !requestedAudio.mimeType?.startsWith('audio/mp4')) {
     for (const format of source.formats) {
       if (requestedAudio.audioTrackId && format.audioTrackId !== requestedAudio.audioTrackId) continue
       if (audioRank(format) > (fallbackAudio ? audioRank(fallbackAudio) : 0)) fallbackAudio = format
@@ -340,7 +340,8 @@ export const startDownloadSession = async (options: StartDownloadOptions): Promi
     ? estimateTrimmedBytes(fullEstimatedBytes, effectiveDurationMs, trimmedRange)
     : fullEstimatedBytes
 
-  if (estimatedBytes !== undefined && estimatedBytes > MAX_DOWNLOAD_BYTES) {
+  const maxBytes = options.toDisk ? Infinity : MAX_DOWNLOAD_BYTES
+  if (estimatedBytes !== undefined && estimatedBytes > maxBytes) {
     throw new Error(MAX_DOWNLOAD_ERROR)
   }
 
@@ -392,6 +393,7 @@ export const startDownloadSession = async (options: StartDownloadOptions): Promi
     initialPoToken: currentPoToken,
     getPoToken: () => currentPoToken,
     signal: controller.signal,
+    maxBytes,
     fetch,
     refreshPoToken,
     onChunk: (kind, data) => {

@@ -1,4 +1,4 @@
-import type { EndScreenElement, FrameApi, OpenPlaybackOptions, PlaybackSession } from '../frame/protocol'
+import type { EndScreenElement, OpenPlaybackOptions, PlaybackApi, PlaybackSession } from '../frame/protocol'
 import type { AudioLayoutState } from './audio-layout'
 
 import { MediaSource } from '@banou/ponyfill'
@@ -16,7 +16,7 @@ import { createStallWatch, isStreamRefusal, isTerminalSessionError, VOD_STALLED 
 import { bufferedAhead } from './use-player-state'
 
 type Bridge = {
-  api: FrameApi
+  api: PlaybackApi
   generation: number
   initialLiveManifest?: string
   // the newest generation Shaka loaded an index at, per track: an update loads it at the generation it began in
@@ -209,8 +209,8 @@ const traceSegment = (
 
 const rangeFromRequest = (request: shaka.extern.Request) => {
   const value = request.headers.Range ?? request.headers.range
-  const match = value?.match(/^bytes=(\d+)-(\d+)$/)
-  return match ? { start: Number(match[1]), end: Number(match[2]) } : undefined
+  const match = value?.match(/^bytes=(\d+)-(\d*)$/)
+  return match ? { start: Number(match[1]), end: match[2] ? Number(match[2]) : undefined } : undefined
 }
 
 const abortError = (uri: string) => new shaka.util.Error(
@@ -522,7 +522,7 @@ export const startShakaPlayback = async ({
   onQualityFallback,
   onAudioLayouts,
 }: {
-  api: FrameApi
+  api: PlaybackApi
   video: HTMLVideoElement
   videoId: string
   // the inline playback params of the card previewed or clicked, which the frame reads the watch page with

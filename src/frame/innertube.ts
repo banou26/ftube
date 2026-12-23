@@ -22,7 +22,7 @@ import { parseCaptionTracks, parseTranslationLanguages } from './captions'
 import { egressFetch } from './egress'
 import { parseEndScreen } from './end-screen'
 import { manifestFormats, pickAudioFormat, pickInitialVideoFormat, playableFormats } from './formats'
-import { buildPostLiveVodManifest } from './live-manifest'
+import { buildVodManifest } from './live-manifest'
 import { COLD_START_MAX_MS, isWatchPageNotFound, PLAYBACK_REFUSED } from './protocol'
 import { readRefusal } from './refusal'
 import { parseStoryboards } from './storyboard'
@@ -1375,7 +1375,7 @@ export const getSabrSource = async (
   }
   const sequenceManifest = () => {
     const allowed = playbackFormats.filter((format) => allowedKeys.has(format.key))
-    return buildPostLiveVodManifest({
+    return buildVodManifest({
       videoFormats: allowed.filter((format) => Boolean(format.width && format.height)),
       audioFormats: allowed.filter((format) => !format.width),
       durationMs,

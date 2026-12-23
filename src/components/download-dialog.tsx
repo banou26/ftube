@@ -2,7 +2,7 @@ import type { TargetedEvent } from 'preact'
 import type { AudioTrack, DownloadFormatOption, DownloadFormatsResult, Storyboard } from '../frame/protocol'
 
 import { css } from '@emotion/react'
-import { Download, Pause, Play, RefreshCw, Scissors } from 'lucide-react'
+import { Check, Download, HardDriveDownload, Pause, Play, RefreshCw, Scissors } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
@@ -19,6 +19,10 @@ import { closeDownloadDialog, formatBytes, pickDefaultAudioForVideo, startVideoD
 import { estimateTrimmedBytes, formatClipLabel, formatTimestamp, isFullRange } from '../downloads/trim'
 import { startEngine } from '../engine/client'
 import { audioTracksOf } from '../frame/formats'
+import { qualityTierHeight } from '../frame/quality-tier'
+import { canKeep } from '../offline/files'
+import { keepVideo } from '../offline/keep'
+import { useKeptVideos } from '../offline/store'
 import { getPlayerSession, usePlayerSession } from '../player/session'
 import { ClipRangeEditor, clipEditorStyle, useWatchClipPreview } from './clip-range-editor'
 import { Dialog } from './ui/dialog'
@@ -199,6 +203,7 @@ const style = css`
 
   .dl-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.8rem;
   }
@@ -279,6 +284,7 @@ export const DownloadDialog = (
   const [selectedTrackId, setSelectedTrackId] = useState<string | undefined>(undefined)
   const [reloadNonce, setReloadNonce] = useState(0)
   const tabsRef = useRef<HTMLDivElement>(null)
+  const isKept = useKeptVideos().some(video => video.id === videoId)
 
   const hasWatchPlayer = player.videoId === videoId
   const {
@@ -361,9 +367,8 @@ export const DownloadDialog = (
   const selectedEstimatedBytes = estimateTrimmedBytes(rawSelectedBytes, durationMs, currentRange)
   const exceedsMaxBytes = Boolean(selectedEstimatedBytes && selectedEstimatedBytes > MAX_DOWNLOAD_BYTES)
 
-  const canStart = !loading && !error && !isLive && !exceedsMaxBytes && (
-    mode === 'video' ? Boolean(activeVideo && mp4AudioForTrack) : Boolean(activeAudio)
-  )
+  const hasFormats = mode === 'video' ? Boolean(activeVideo && mp4AudioForTrack) : Boolean(activeAudio)
+  const canStart = !loading && !error && !isLive && !exceedsMaxBytes && hasFormats
   const canCrop = !loading && !error && !isLive && durationMs >= 2_000
 
   const onTabKeyDown = (event: KeyboardEvent) => {
@@ -413,6 +418,17 @@ export const DownloadDialog = (
       estimatedBytes: selectedEstimatedBytes,
       durationMs,
       trim: currentRange,
+    })
+    onClose()
+  }
+
+  const onKeep = () => {
+    restoreWatchState()
+    void keepVideo({
+      target: { videoId, title, thumbnail, channelName },
+      ...(mode === 'video'
+        ? { height: qualityTierHeight(activeVideo!), trackId: selectedTrackId, qualityLabel: activeVideo!.qualityLabel }
+        : { trackId: activeAudio!.audioTrackId, qualityLabel: 'Sound only' }),
     })
     onClose()
   }
@@ -625,6 +641,14 @@ export const DownloadDialog = (
                     <button type='button' className='preview-btn' onClick={() => togglePreview(startMs)}>
                       {previewing ? <Pause size={15} strokeWidth={1.75} /> : <Play size={15} fill='currentColor' strokeWidth={1.75} />}
                       {previewing ? 'Stop preview' : 'Preview'}
+                    </button>
+                  )
+                  : undefined}
+                {canKeep() && !currentRange
+                  ? (
+                    <button type='button' className='preview-btn' disabled={isKept || !hasFormats} onClick={onKeep}>
+                      {isKept ? <Check size={15} strokeWidth={1.75} /> : <HardDriveDownload size={15} strokeWidth={1.75} />}
+                      {isKept ? 'Kept in FTube' : 'Keep in FTube'}
                     </button>
                   )
                   : undefined}

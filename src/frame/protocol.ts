@@ -121,7 +121,8 @@ export type SegmentRequest = {
   track: 'audio' | 'video'
   kind: 'init' | 'media'
   formatKey?: string
-  range?: { start: number, end: number }
+  // the index of a WebM file leaves the end of its last piece open
+  range?: { start: number, end?: number }
   startTimeMs: number
   // live only: the SABR sequence the manifest named, and the only address the session can resolve exactly; absent for VOD, which addresses by byte range
   sequenceNumber?: number
@@ -215,6 +216,8 @@ export type StartDownloadOptions = {
   audioKey: string
   startMs?: number
   endMs?: number
+  /** For bytes that go to a file as they come: in any formats, and of any size, as neither a muxer nor the memory limits them. */
+  toDisk?: boolean
 }
 
 /** Handle and MIME metadata returned when a SABR download session starts. */
@@ -234,6 +237,11 @@ export type DownloadPollResult = {
   done: boolean
   error?: string
 }
+
+/** What the player asks of a video: the engine answers it out of YouTube's stream. */
+export type PlaybackApi = Pick<FrameApi,
+  | 'openPlayback' | 'closePlayback' | 'requestSegment' | 'cancelSegment' | 'liveManifest'
+  | 'selectVideoFormat' | 'selectAudioFormat' | 'captionCues' | 'endScreen'>
 
 export type FrameApi = SourceApi & {
   prefetchPlayback(videoId: string, playerParams?: string, options?: PrefetchPlaybackOptions): Promise<void>

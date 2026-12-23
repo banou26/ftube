@@ -101,6 +101,7 @@ export const clock = formatClockSeconds
 
 const DEFAULT_REPEAT_OFF: RepeatState = { mode: 'off' }
 const SOUND_ONLY = { selected: undefined, detail: 'Sound only', activeLabel: undefined }
+const KEPT = { selected: undefined, detail: 'Kept in FTube', activeLabel: undefined }
 
 const repeatPanelCss = css`
   .repeat-form {
@@ -1579,6 +1580,9 @@ type ControlsProps = {
   onQuality: (value: 'auto' | number) => void
   soundOnly?: boolean
   onSoundOnly?: () => void
+  /** A copy of the video on this device, and whether it is what plays. */
+  kept?: { quality?: string, plays: boolean }
+  onKept?: () => void
   audioTracks?: AudioTrack[]
   audioTrackId?: string
   onAudioTrack?: (trackId: string) => void
@@ -1651,7 +1655,7 @@ type ControlsProps = {
 
 export const PlayerControls = (
   {
-    video, state, heights, qualityOptions, playingHdr, storyboards, quality, onQuality, soundOnly = false, onSoundOnly, audioTracks = [], audioTrackId, onAudioTrack, hasDrc = false, stableVolume = false, onStableVolume,
+    video, state, heights, qualityOptions, playingHdr, storyboards, quality, onQuality, soundOnly = false, onSoundOnly, kept, onKept, audioTracks = [], audioTrackId, onAudioTrack, hasDrc = false, stableVolume = false, onStableVolume,
     audioLayouts = [], audioChannelCount, onAudioChannelCount,
     ambientMode = true, onAmbientMode, annotations = false, onAnnotations, timedComments = false, onTimedComments,
     captionTracks, translationLanguages = [], caption, onCaption, onToggleCaption,
@@ -2280,7 +2284,8 @@ export const PlayerControls = (
   const playingHeight = state.videoHeight && state.videoHeight > 0 ? state.videoHeight : video.videoHeight
   const playingWidth = state.videoWidth && state.videoWidth > 0 ? state.videoWidth : video.videoWidth
   const optionByHeight = qualityOptions ? new Map(qualityOptions.map(option => [option.height, option])) : undefined
-  const resolvedQuality = soundOnly ? SOUND_ONLY : resolveQualityDisplay({
+  const playsKept = Boolean(kept?.plays) && !(soundOnly && kept?.quality)
+  const resolvedQuality = playsKept ? KEPT : soundOnly ? SOUND_ONLY : resolveQualityDisplay({
     preference: quality,
     heights,
     playingHeight,
@@ -2779,18 +2784,33 @@ export const PlayerControls = (
             <MenuItem
               icon={resolvedQuality.selected === 'auto' ? Check : undefined}
               detail={resolvedQuality.activeLabel}
+              disabled={kept?.plays && !navigator.onLine}
               onSelect={() => pickQuality('auto')}
             >
               Auto
             </MenuItem>
             {onSoundOnly
               ? (
-                <MenuItem icon={soundOnly ? Check : undefined} onSelect={() => pickQuality('sound')}>
+                <MenuItem icon={resolvedQuality === SOUND_ONLY ? Check : undefined} onSelect={() => pickQuality('sound')}>
                   {SOUND_ONLY.detail}
                 </MenuItem>
               )
               : undefined}
-            {heights.map(height => (
+            {kept
+              ? (
+                <MenuItem
+                  icon={playsKept ? Check : undefined}
+                  detail={kept.quality ?? SOUND_ONLY.detail}
+                  onSelect={() => {
+                    onKept?.()
+                    finishSelection()
+                  }}
+                >
+                  {KEPT.detail}
+                </MenuItem>
+              )
+              : undefined}
+            {!kept?.plays && heights.map(height => (
               <MenuItem
                 key={height}
                 icon={resolvedQuality.selected === height ? Check : undefined}

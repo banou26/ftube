@@ -24,9 +24,10 @@ const fileAt = (path: string) => path.includes('..')
 
 /**
  * Serves `build/` on an ephemeral localhost port with Cloudflare Pages routing: exact files, clean `.html` URLs,
- * `assets/404.html` with 404 for missing `/assets/*` paths, and `index.html` fallback for app routes.
+ * `assets/404.html` with 404 for missing `/assets/*` paths, and `index.html` fallback for app routes. `edit` changes
+ * the files it matches on their way: no page route sees those a service worker asks for.
  */
-export const startBuildServer = async () => {
+export const startBuildServer = async (edit?: { files: RegExp, change: (source: string) => string }) => {
   if (!existsSync(`${BUILD}index.html`)) throw new Error('no build to serve: run npm run build first')
   const server = createServer((request, response) => {
     const path = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname)
@@ -37,7 +38,8 @@ export const startBuildServer = async () => {
       'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
       'cache-control': asset ? 'public, max-age=31536000, immutable' : 'public, max-age=0, must-revalidate',
     })
-    response.end(readFileSync(file))
+    const body = readFileSync(file)
+    response.end(edit?.files.test(path) ? edit.change(body.toString()) : body)
   })
   await new Promise<void>(resolve => server.listen(0, 'localhost', resolve))
   const origin = `http://localhost:${(server.address() as AddressInfo).port}`

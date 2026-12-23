@@ -2,6 +2,7 @@ import type { SourceApi, SourceMethod } from './types'
 
 import { startEngine } from '../engine/client'
 import { noteAccount } from '../engine/signed-in'
+import { keptWatch } from '../offline/source'
 import { ownPlaylists } from '../playlists/source'
 import { isEngineFailure, SOURCE_CURSOR_ARGUMENT, SOURCE_METHODS, SOURCE_REPLAY } from './types'
 
@@ -60,4 +61,6 @@ const session: SourceApi['session'] = async () => {
   return answer
 }
 
-export const sourceApi: SourceApi = { ...youtube, ...ownPlaylists(youtube), session }
+const withKept: SourceApi = { ...youtube, watch: keptWatch(youtube.watch) }
+
+export const sourceApi: SourceApi = { ...withKept, ...ownPlaylists(withKept), session }

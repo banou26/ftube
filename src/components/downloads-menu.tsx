@@ -452,7 +452,7 @@ export const DownloadsMenu = () => {
                                 {item.saveState === 'saved' ? 'Save again' : 'Save file'}
                               </button>
                             )
-                            : !isActive
+                            : !isActive && !(item.kept && item.status === 'completed')
                               ? (
                                 <button
                                   type='button'

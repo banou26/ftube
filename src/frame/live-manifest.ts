@@ -87,22 +87,36 @@ const adaptationSets = (formats: PlaybackFormat[], track: 'audio' | 'video', tim
     + group.map((format) => representation(format, track, timeline)).join('')
     + '</AdaptationSet>')
 
-export type PostLiveVodManifestInput = {
+export type VodManifestInput = {
   videoFormats: PlaybackFormat[]
   audioFormats: PlaybackFormat[]
   durationMs: number
   targetMs?: number
 }
 
-const vodSegmentTemplate = (format: PlaybackFormat, track: 'audio' | 'video', targetMs: number) => {
-  const uri = escapeAttribute(`sabr://${track}?key=${encodeURIComponent(format.key)}`)
+type Addressing = (format: PlaybackFormat, track: 'audio' | 'video', targetMs: number) => string
+
+const addressOf = (format: PlaybackFormat, track: 'audio' | 'video') =>
+  escapeAttribute(`sabr://${track}?key=${encodeURIComponent(format.key)}`)
+
+// post-live DVR streams, whose formats lack byte ranges
+const bySequence: Addressing = (format, track, targetMs) => {
+  const uri = addressOf(format, track)
   return `<SegmentTemplate timescale="1000" duration="${targetMs}" startNumber="0" `
     + `initialization="${uri}" media="${uri}&amp;seg=$Number$"/>`
 }
 
-/** Static sequence-addressed DASH MPD for post-live DVR VOD streams whose formats lack byte ranges. */
-export const buildPostLiveVodManifest = (
-  { videoFormats, audioFormats, durationMs, targetMs = 5_000 }: PostLiveVodManifestInput,
+const rangeText = ({ start, end }: { start: number, end: number }) => `${start}-${end}`
+
+/** For formats whose whole file is at hand, with its index at `indexRange`. */
+export const byRange: Addressing = (format, track) =>
+  `<BaseURL>${addressOf(format, track)}</BaseURL><SegmentBase indexRange="${rangeText(format.indexRange!)}">`
+  + `<Initialization range="${rangeText(format.initRange!)}"/></SegmentBase>`
+
+/** Static DASH MPD of a finished video, whose segments are asked for as `address` says. */
+export const buildVodManifest = (
+  { videoFormats, audioFormats, durationMs, targetMs = 5_000 }: VodManifestInput,
+  address: Addressing = bySequence,
 ) => {
   const safeTargetMs = Number.isFinite(targetMs) && targetMs > 0 ? Math.round(targetMs) : 5_000
   const safeDurationMs = Number.isFinite(durationMs) && durationMs > 0 ? durationMs : safeTargetMs
@@ -115,7 +129,7 @@ export const buildPostLiveVodManifest = (
       `<AdaptationSet id="video-${index}" contentType="video" mimeType="${escapeAttribute(container)}" segmentAlignment="true" startWithSAP="1">`
       + group.map((format) =>
         `<Representation ${representationAttrs(format, 'video', format.key)}>`
-        + `${vodSegmentTemplate(format, 'video', format.targetDurationMs ?? safeTargetMs)}</Representation>`,
+        + `${address(format, 'video', format.targetDurationMs ?? safeTargetMs)}</Representation>`,
       ).join('')
       + '</AdaptationSet>',
   )
@@ -134,7 +148,7 @@ export const buildPostLiveVodManifest = (
         + `${roleTag}${labelTag}`
         + group.map((format) =>
           `<Representation ${representationAttrs(format, 'audio', audioRepresentationId(format))}>`
-          + `${audioChannelTag(format, 'audio')}${vodSegmentTemplate(format, 'audio', format.targetDurationMs ?? safeTargetMs)}</Representation>`,
+          + `${audioChannelTag(format, 'audio')}${address(format, 'audio', format.targetDurationMs ?? safeTargetMs)}</Representation>`,
         ).join('')
         + '</AdaptationSet>'
     },

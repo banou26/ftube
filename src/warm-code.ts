@@ -18,6 +18,17 @@ const warm = () => {
 }
 
 /**
+ * Fetches the files the page has loaded, and `hrefs`, once more: a new service worker starts with an empty cache and
+ * keeps only what passes through it, and without them the site would not open offline. The browser's own cache has them.
+ */
+const showAgain = (hrefs: readonly string[]) => {
+  const loaded = performance.getEntriesByType('resource').map(({ name }) => name.replace(location.origin, ''))
+  for (const href of new Set([...loaded, ...hrefs])) {
+    if (href.startsWith('/assets/')) void fetch(href, { priority: 'low' }).catch(() => {})
+  }
+}
+
+/**
  * Downloads each file of code in `hrefs` and adds it to the document without running it, so a page opened later still
  * has its code during a network drop, or after a deploy removed its files.
  *
@@ -29,6 +40,7 @@ const warm = () => {
 export const warmLazyCode = (hrefs: readonly string[], retryMs = 30_000) => {
   waiting = [...hrefs]
   addEventListener('online', () => void warm())
+  navigator.serviceWorker?.addEventListener('controllerchange', () => showAgain(hrefs))
   setInterval(() => {
     if (waiting.length > 0) void warm()
   }, retryMs)

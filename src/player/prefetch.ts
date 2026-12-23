@@ -4,6 +4,7 @@ import { useRef } from 'preact/hooks'
 
 import { startEngine } from '../engine/client'
 import { readLastPlayer } from '../engine/last-player'
+import { keptVideos } from '../offline/store'
 import { getSettings } from '../settings'
 import { placeOf } from './places'
 import { estimatedWatchHeight, openingAutoMaxHeight } from './quality'
@@ -23,7 +24,8 @@ const rememberPrefetched = (key: string) => {
 }
 
 export const prefetchPlayback = (videoId: string, playerParams?: string, options?: PrefetchPlaybackOptions) => {
-  if (!videoId) return
+  // a kept video needs no stream
+  if (!videoId || keptVideos.find(videoId)) return
   const baseKey = playerParams ? `${videoId}\0${playerParams}` : videoId
   const fullKey = `full:${baseKey}`
   const fastKey = `fast:${baseKey}`

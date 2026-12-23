@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks'
 
-import type { DownloadFormatOption, FrameApi } from '../frame/protocol'
+import type { DownloadFormatOption, FrameApi, StartDownloadOptions, StartDownloadResult } from '../frame/protocol'
 import type { TrimRange } from './trim'
 
 import { startEngine } from '../engine/client'
@@ -38,6 +38,8 @@ export type DownloadItem = {
   completedAt?: number
   blobUrl?: string
   saveState?: 'ready' | 'saved'
+  /** Kept in FTube to be watched there, in place of a file. Once it is, src/offline has it and this list does not. */
+  kept?: true
 }
 
 /** Arguments accepted by `startVideoDownload`. */
@@ -140,7 +142,7 @@ export const writeDownloadHistory = (
   if (!storage) return false
   try {
     const serializable = items
-      .filter((item) => FINAL_STATUSES.has(item.status))
+      .filter(isPast)
       .slice(0, MAX_HISTORY)
       .map(({ blobUrl: _blobUrl, saveState: _saveState, ...rest }) => rest)
     storage.setItem(DOWNLOADS_STORAGE_KEY, JSON.stringify(serializable))
@@ -153,6 +155,10 @@ export const writeDownloadHistory = (
 /** Returns whether a download item is currently in flight (`starting`, `downloading`, or `muxing`). */
 export const isDownloadActive = (item: Pick<DownloadItem, 'status'>): boolean =>
   item.status === 'starting' || item.status === 'downloading' || item.status === 'muxing'
+
+/** Whether an item belongs in the history of downloads. */
+export const isPast = (item: Pick<DownloadItem, 'status' | 'kept'>): boolean =>
+  !isDownloadActive(item) && !(item.kept && item.status === 'completed')
 
 /** Returns a whole percentage (0 to 100) for a download item when `totalBytes` is known. */
 export const downloadPercent = (item: Pick<DownloadItem, 'loadedBytes' | 'totalBytes'>): number | undefined =>
@@ -172,9 +178,10 @@ export const downloadStatusLabel = (status: DownloadItem['status']): string => {
 
 /** Explicit status label for completed and in-flight downloads across the tray and Downloads page. */
 export const downloadItemStatusLabel = (
-  item: Pick<DownloadItem, 'status' | 'blobUrl' | 'saveState'>,
+  item: Pick<DownloadItem, 'status' | 'blobUrl' | 'saveState' | 'kept'>,
 ): string => {
   if (item.status === 'completed') {
+    if (item.kept) return 'Kept in FTube'
     if (item.blobUrl) return item.saveState === 'saved' ? 'Saved again' : 'Sent to browser downloads'
     return 'Saved earlier (re-download to save)'
   }
@@ -450,178 +457,83 @@ export const pickDefaultAudioForVideo = (
   return pool.find((item) => item.isOriginal) ?? pool[0]
 }
 
-/** Runs a video or audio download through the engine frame and saves the finished file in the browser. */
-export const startVideoDownload = async (
-  input: StartVideoDownloadInput,
-  deps: {
-    engine?: () => Promise<Pick<FrameApi, 'startDownload' | 'pollDownload' | 'cancelDownload'>>
-    notify?: (message: string) => void
-    saveFile?: (blobUrl: string, filename: string) => void
-    mux?: typeof muxInWorker
-  } = {},
+type DownloadEngine = Pick<FrameApi, 'startDownload' | 'pollDownload' | 'cancelDownload'>
+
+type DownloadRun = {
+  id: string
+  /** Throws once the person cancelled the download, as `pull` does. */
+  stopIfCancelled: () => void
+  update: (patch: Partial<DownloadItem>) => void
+  /** Hands `take` the stream's bytes in their order and waits for it, while the list tells how far it is. */
+  pull: (
+    api: DownloadEngine,
+    options: StartDownloadOptions,
+    take: (track: 'video' | 'audio', bytes: Uint8Array<ArrayBuffer>) => unknown,
+    limits?: { estimatedBytes?: number, maxBytes?: number },
+  ) => Promise<StartDownloadResult>
+}
+
+/** Lists a download while `run` does it, and after it with what `run` answers or how it failed. */
+export const trackDownload = async (
+  listed: Omit<DownloadItem, 'id' | 'status' | 'loadedBytes' | 'createdAt'>,
+  run: (download: DownloadRun) => Promise<Partial<DownloadItem> & { sizeBytes: number }>,
+  notify: (message: string) => void = (message) => showToast(message),
 ): Promise<DownloadItem> => {
-  const effectiveTrim = input.trim
-    ? (input.durationMs ? normalizeTrimRange(input.trim, input.durationMs) : input.trim)
-    : undefined
-  const clipLabel = effectiveTrim ? formatClipLabel(effectiveTrim) : undefined
   const id = `dl-${Date.now()}-${++nextSeq}`
-  const filename = sanitizeFilename(input.target.title, input.container, effectiveTrim)
-  const initial: DownloadItem = {
-    id,
-    videoId: input.target.videoId,
-    title: input.target.title,
-    channelName: input.target.channelName ?? undefined,
-    thumbnail: input.target.thumbnail ?? undefined,
-    mode: input.mode,
-    container: input.container,
-    qualityLabel: input.qualityLabel,
-    clipLabel,
-    filename,
-    status: 'starting',
-    loadedBytes: 0,
-    totalBytes: input.estimatedBytes,
-    createdAt: Date.now(),
-  }
+  const initial: DownloadItem = { ...listed, id, status: 'starting', loadedBytes: 0, createdAt: Date.now() }
   trayIds.add(id)
   startedSeq += 1
   publishItems([initial, ...items])
 
-  const getApi = deps.engine ?? startEngine
-  const notify = deps.notify ?? ((message: string) => showToast(message))
-  const saveFile = deps.saveFile ?? triggerBrowserSave
-  const mux = deps.mux ?? muxInWorker
+  const stopIfCancelled = () => {
+    if (cancelledIds.has(id)) throw new DOMException('Cancelled', 'AbortError')
+  }
+  const update = (patch: Partial<DownloadItem>) => updateItem(id, patch)
+  const pull: DownloadRun['pull'] = async (api, options, take, { estimatedBytes, maxBytes = Infinity } = {}) => {
+    stopIfCancelled()
+    const started = await api.startDownload(options)
+    remoteIds.set(id, started.downloadId)
+    try {
+      stopIfCancelled()
+      const totalBytes = started.estimatedBytes ?? estimatedBytes
+      if (totalBytes !== undefined && totalBytes > maxBytes) throw new Error(MAX_DOWNLOAD_ERROR)
+      update({ status: 'downloading', totalBytes })
+      let receivedBytes = 0
+      for (;;) {
+        stopIfCancelled()
+        const poll = await api.pollDownload(started.downloadId)
+        for (const track of ['video', 'audio'] as const) {
+          for (const buffer of poll[`${track}Chunks`]) {
+            receivedBytes += buffer.byteLength
+            await take(track, new Uint8Array(buffer))
+          }
+        }
+        if (receivedBytes > maxBytes || poll.loadedBytes > maxBytes) throw new Error(MAX_DOWNLOAD_ERROR)
+        update({ loadedBytes: poll.loadedBytes, totalBytes: poll.totalBytes ?? totalBytes })
+        if (poll.error) throw new Error(poll.error)
+        if (poll.done) return started
+      }
+    } catch (error) {
+      void api.cancelDownload(started.downloadId).catch(() => {})
+      throw error
+    } finally {
+      remoteIds.delete(id)
+    }
+  }
 
   try {
-    if (input.estimatedBytes !== undefined && input.estimatedBytes > MAX_DOWNLOAD_BYTES) {
-      throw new Error(MAX_DOWNLOAD_ERROR)
-    }
-    const api = await getApi()
-    if (cancelledIds.has(id)) throw new DOMException('Cancelled', 'AbortError')
-    const started = await api.startDownload({
-      videoId: input.target.videoId,
-      mode: input.mode,
-      videoKey: input.videoKey,
-      audioKey: input.audioKey,
-      ...(effectiveTrim ? { startMs: effectiveTrim.startMs, endMs: effectiveTrim.endMs } : {}),
-    })
-    remoteIds.set(id, started.downloadId)
-    if (cancelledIds.has(id)) {
-      void api.cancelDownload(started.downloadId).catch(() => {})
-      throw new DOMException('Cancelled', 'AbortError')
-    }
-    const totalBytes = started.estimatedBytes ?? input.estimatedBytes
-    if (totalBytes !== undefined && totalBytes > MAX_DOWNLOAD_BYTES) {
-      void api.cancelDownload(started.downloadId).catch(() => {})
-      throw new Error(MAX_DOWNLOAD_ERROR)
-    }
-    updateItem(id, { status: 'downloading', totalBytes })
-
-    const videoChunks: Uint8Array[] = []
-    const audioChunks: Uint8Array[] = []
-    let receivedBytes = 0
-
-    for (;;) {
-      if (cancelledIds.has(id)) {
-        void api.cancelDownload(started.downloadId).catch(() => {})
-        throw new DOMException('Cancelled', 'AbortError')
-      }
-      const poll = await api.pollDownload(started.downloadId)
-      for (const buffer of poll.videoChunks) {
-        receivedBytes += buffer.byteLength
-        videoChunks.push(new Uint8Array(buffer))
-      }
-      for (const buffer of poll.audioChunks) {
-        receivedBytes += buffer.byteLength
-        audioChunks.push(new Uint8Array(buffer))
-      }
-      if (receivedBytes > MAX_DOWNLOAD_BYTES || poll.loadedBytes > MAX_DOWNLOAD_BYTES) {
-        videoChunks.length = 0
-        audioChunks.length = 0
-        void api.cancelDownload(started.downloadId).catch(() => {})
-        throw new Error(MAX_DOWNLOAD_ERROR)
-      }
-      updateItem(id, {
-        loadedBytes: poll.loadedBytes,
-        totalBytes: poll.totalBytes ?? totalBytes,
-      })
-      if (poll.error) throw new Error(poll.error)
-      if (poll.done) break
-    }
-    remoteIds.delete(id)
-
-    if (cancelledIds.has(id)) throw new DOMException('Cancelled', 'AbortError')
-
-    let blob: Blob
-    const needsMuxOrTrim = input.mode === 'video' || input.container === 'm4a' || Boolean(effectiveTrim)
-    if (needsMuxOrTrim) {
-      updateItem(id, { status: 'muxing' })
-      await new Promise((resolve) => setTimeout(resolve, 0))
-      if (cancelledIds.has(id)) throw new DOMException('Cancelled', 'AbortError')
-      const muxAbort = new AbortController()
-      muxAbortControllers.set(id, muxAbort)
-      try {
-        blob = input.mode === 'video'
-          ? await mux({
-              kind: 'mp4',
-              videoChunks,
-              audioChunks,
-              trim: effectiveTrim,
-              mimeType: started.mimeType,
-            }, muxAbort.signal)
-          : input.container === 'webm'
-          ? await mux({
-              kind: 'webm-trim',
-              audioChunks,
-              trim: effectiveTrim!,
-              mimeType: started.mimeType,
-            }, muxAbort.signal)
-          : await mux({
-              kind: 'm4a',
-              audioChunks,
-              trim: effectiveTrim,
-              mimeType: started.mimeType,
-            }, muxAbort.signal)
-      } finally {
-        muxAbortControllers.delete(id)
-      }
-      if (cancelledIds.has(id)) throw new DOMException('Cancelled', 'AbortError')
-    } else {
-      blob = new Blob(audioChunks as BlobPart[], { type: started.mimeType })
-    }
-    videoChunks.length = 0
-    audioChunks.length = 0
-    if (blob.size === 0) throw new Error('youtube: downloaded file was empty')
-    const blobUrl = URL.createObjectURL(blob)
-    saveFile(blobUrl, filename)
-    const keepSessionBlob = blob.size <= MAX_CACHED_BLOB_BYTES
-    if (keepSessionBlob) {
-      blobUrls.set(id, blobUrl)
-      blobSizes.set(id, blob.size)
-      evictOldBlobs(id)
-    } else {
-      const timer = setTimeout(() => {
-        blobRevokeTimers.delete(id)
-        try {
-          URL.revokeObjectURL(blobUrl)
-        } catch {}
-      }, EPHEMERAL_BLOB_REVOKE_MS)
-      blobRevokeTimers.set(id, timer)
-    }
-    const completedAt = Date.now()
-    const completedPatch: Partial<DownloadItem> = {
+    const done = await run({ id, stopIfCancelled, update, pull })
+    const completed: Partial<DownloadItem> = {
       status: 'completed',
-      loadedBytes: blob.size,
-      totalBytes: blob.size,
-      sizeBytes: blob.size,
-      completedAt,
-      blobUrl: keepSessionBlob ? blobUrl : undefined,
-      saveState: keepSessionBlob ? 'ready' : undefined,
+      loadedBytes: done.sizeBytes,
+      totalBytes: done.sizeBytes,
+      completedAt: Date.now(),
+      ...done,
     }
-    updateItem(id, completedPatch, true)
-    notify(`Saved ${filename}`)
-    return items.find((entry) => entry.id === id) ?? { ...initial, ...completedPatch }
+    updateItem(id, completed, true)
+    notify(listed.kept ? 'Kept in FTube' : `Saved ${listed.filename}`)
+    return items.find((entry) => entry.id === id) ?? { ...initial, ...completed }
   } catch (error) {
-    remoteIds.delete(id)
     if (cancelledIds.has(id)) {
       // stored as cancelled when it was, and another tab may have removed it since
       cancelledIds.delete(id)
@@ -632,4 +544,84 @@ export const startVideoDownload = async (
     notify(`Download failed: ${message}`)
     return items.find((entry) => entry.id === id) ?? { ...initial, status: 'failed', error: message }
   }
+}
+
+/** Runs a video or audio download through the engine frame and saves the finished file in the browser. */
+export const startVideoDownload = (
+  input: StartVideoDownloadInput,
+  deps: {
+    engine?: () => Promise<DownloadEngine>
+    notify?: (message: string) => void
+    saveFile?: (blobUrl: string, filename: string) => void
+    mux?: typeof muxInWorker
+  } = {},
+): Promise<DownloadItem> => {
+  const trim = input.trim && input.durationMs ? normalizeTrimRange(input.trim, input.durationMs) : input.trim
+  const filename = sanitizeFilename(input.target.title, input.container, trim)
+  const { engine = startEngine, saveFile = triggerBrowserSave, mux = muxInWorker } = deps
+
+  return trackDownload({
+    videoId: input.target.videoId,
+    title: input.target.title,
+    channelName: input.target.channelName ?? undefined,
+    thumbnail: input.target.thumbnail ?? undefined,
+    mode: input.mode,
+    container: input.container,
+    qualityLabel: input.qualityLabel,
+    clipLabel: trim ? formatClipLabel(trim) : undefined,
+    filename,
+    totalBytes: input.estimatedBytes,
+  }, async ({ id, stopIfCancelled, update, pull }) => {
+    if (input.estimatedBytes !== undefined && input.estimatedBytes > MAX_DOWNLOAD_BYTES) {
+      throw new Error(MAX_DOWNLOAD_ERROR)
+    }
+    const chunks = { video: [] as Uint8Array[], audio: [] as Uint8Array[] }
+    const { mimeType } = await pull(await engine(), {
+      videoId: input.target.videoId,
+      mode: input.mode,
+      videoKey: input.videoKey,
+      audioKey: input.audioKey,
+      ...(trim ? { startMs: trim.startMs, endMs: trim.endMs } : {}),
+    }, (track, bytes) => chunks[track].push(bytes), { estimatedBytes: input.estimatedBytes, maxBytes: MAX_DOWNLOAD_BYTES })
+
+    let blob: Blob
+    if (input.mode === 'video' || input.container === 'm4a' || trim) {
+      update({ status: 'muxing' })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      stopIfCancelled()
+      const muxAbort = new AbortController()
+      muxAbortControllers.set(id, muxAbort)
+      try {
+        blob = await mux(
+          input.mode === 'video'
+            ? { kind: 'mp4', videoChunks: chunks.video, audioChunks: chunks.audio, trim, mimeType }
+            : input.container === 'webm'
+              ? { kind: 'webm-trim', audioChunks: chunks.audio, trim: trim!, mimeType }
+              : { kind: 'm4a', audioChunks: chunks.audio, trim, mimeType },
+          muxAbort.signal,
+        )
+      } finally {
+        muxAbortControllers.delete(id)
+      }
+      stopIfCancelled()
+    } else {
+      blob = new Blob(chunks.audio as BlobPart[], { type: mimeType })
+    }
+    if (blob.size === 0) throw new Error('youtube: downloaded file was empty')
+    const blobUrl = URL.createObjectURL(blob)
+    saveFile(blobUrl, filename)
+    if (blob.size > MAX_CACHED_BLOB_BYTES) {
+      blobRevokeTimers.set(id, setTimeout(() => {
+        blobRevokeTimers.delete(id)
+        try {
+          URL.revokeObjectURL(blobUrl)
+        } catch {}
+      }, EPHEMERAL_BLOB_REVOKE_MS))
+      return { sizeBytes: blob.size }
+    }
+    blobUrls.set(id, blobUrl)
+    blobSizes.set(id, blob.size)
+    evictOldBlobs(id)
+    return { sizeBytes: blob.size, blobUrl, saveState: 'ready' }
+  }, deps.notify)
 }

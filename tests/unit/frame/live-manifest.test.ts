@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { buildLiveManifest, buildPostLiveVodManifest, contiguousTail, earlierSegments, liveAnchor, timelineEndMs } from '../../../src/frame/live-manifest'
+import { buildLiveManifest, buildVodManifest, contiguousTail, earlierSegments, liveAnchor, timelineEndMs } from '../../../src/frame/live-manifest'
 
 const video = (key: string, mimeType: string, height: number) => ({
   key,
@@ -141,7 +141,7 @@ describe('live manifest', () => {
 
 describe('post-live DVR static manifest', () => {
   it('builds a static SegmentTemplate MPD grouped by container and audio track without live sequence n= params', () => {
-    const manifest = buildPostLiveVodManifest({
+    const manifest = buildVodManifest({
       videoFormats: [
         { ...video('313:', 'video/webm; codecs="vp9"', 2160), fps: 30, targetDurationMs: 5_000 },
         video('137:', 'video/mp4; codecs="avc1.640028"', 1080),
