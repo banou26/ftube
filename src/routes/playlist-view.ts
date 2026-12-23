@@ -1,6 +1,6 @@
 import type { PlaylistViewQuery } from '../generated/graphql'
 
-import { isFtubeHostname } from '../origins'
+import { pathOfLink } from '../player/links'
 import { playlistCount } from '../player/playlist-data'
 
 type Item = PlaylistViewQuery['playlist']['items'][number]
@@ -81,17 +81,5 @@ const VIDEO_ID = /^[\w-]{11}$/
 /** Accept an exact video ID or a recognized video URL. A pasted playlist URL cannot add a whole playlist. */
 export const playlistVideoId = (input: string) => {
   const value = input.trim()
-  if (VIDEO_ID.test(value)) return value
-  try {
-    const url = new URL(value)
-    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port) return
-    const host = url.hostname.replace(/^www\./, '')
-    if (host === 'youtu.be') return url.pathname.match(/^\/([\w-]{11})\/?$/)?.[1]
-    if (!isFtubeHostname(host) && !['youtube.com', 'm.youtube.com', 'music.youtube.com'].includes(host)) return
-    const id = url.pathname === '/watch' ? url.searchParams.get('v')
-      : url.pathname.match(/^\/(?:shorts|live|embed|watch)\/([\w-]{11})\/?$/)?.[1]
-    return id && VIDEO_ID.test(id) ? id : undefined
-  } catch {
-    return undefined
-  }
+  return VIDEO_ID.test(value) ? value : pathOfLink(value)?.match(/^\/(?:watch\?v=|shorts\/)([\w-]{11})(?![\w-])/)?.[1]
 }

@@ -1,5 +1,5 @@
 import type { PartyStore } from '../party'
-import type { TargetedEvent, TargetedKeyboardEvent, TargetedSubmitEvent } from 'preact'
+import type { TargetedClipboardEvent, TargetedEvent, TargetedKeyboardEvent, TargetedSubmitEvent } from 'preact'
 
 import { css } from '@emotion/react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
@@ -22,6 +22,7 @@ import { splitSuggestion } from './suggestion'
 import Keycaps from '../navigation/keycaps'
 import { chordForRoute, GLOBAL_SHORTCUTS, spokenShortcut } from '../navigation/spatial'
 import { isPlainHomeClick, requestHomeRefresh } from '../home-refresh'
+import { pathOfLink } from '../player/links'
 import { closeInPageMiniplayer } from '../player/session'
 import {
   isEasterEggHeaderActive,
@@ -854,10 +855,24 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
     setTyped(undefined)
   }
 
+  /** Opens what a link to YouTube or FTube names. False for any other text. */
+  const openLink = (text: string) => {
+    const path = pathOfLink(text)
+    const input = inputRef.current
+    if (!path || !input || isEasterEggHeaderActive()) return false
+    closeSuggestions()
+    setMobileSearchOpen(false)
+    input.value = ''
+    // the keys are the player's now
+    input.blur()
+    navigate(path)
+    return true
+  }
+
   const submitQuery = (query: string) => {
     if (isEasterEggHeaderActive()) return
     const trimmed = query.trim()
-    if (!trimmed) return
+    if (!trimmed || openLink(trimmed)) return
     closeSuggestions()
     if (getSettings().logoClosesMiniplayer) closeInPageMiniplayer()
     navigate(searchQueryHref(trimmed, readSavedSearchFilters(), { hideShorts }))
@@ -957,6 +972,12 @@ export const Header = ({ onMenu, onSkip, partyStore }: { onMenu?: () => void, on
               setTimeout(() => setSuggestOpen(false), 120)
             }}
             onKeyDown={onSearchKeyDown}
+            onPaste={(event: TargetedClipboardEvent<HTMLInputElement>) => {
+              const { value, selectionStart, selectionEnd } = event.currentTarget
+              // among other text it is part of a search
+              const alone = selectionStart === 0 && selectionEnd === value.length
+              if (alone && openLink(event.clipboardData?.getData('text') ?? '')) event.preventDefault()
+            }}
           />
           {!easterEggActive && kbNav && !searchFocused && !(typed ?? currentQuery)
             ? <Keycaps keys={GLOBAL_SHORTCUTS.search.keys} dataHint='search' class='search-shortcut' />

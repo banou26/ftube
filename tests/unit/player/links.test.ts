@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { embedCode, watchLink, watchRedirectHref, youtubeShortsLink, youtubeWatchLink } from '../../../src/player/links'
+import { embedCode, pathOfLink, watchLink, watchRedirectHref, youtubeShortsLink, youtubeWatchLink } from '../../../src/player/links'
 
 const ORIGIN = 'https://youtube.fkn.app'
 
@@ -107,5 +107,34 @@ describe('youtubeWatchLink & youtubeShortsLink (APP-1055)', () => {
     expect(youtubeWatchLink('dQw4w9WgXcQ', { list: 'PL1', t: 42.9 }))
       .toBe('https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1&t=42')
     expect(youtubeShortsLink('y2Vqj-59Hqc')).toBe('https://www.youtube.com/shorts/y2Vqj-59Hqc')
+  })
+})
+
+describe('pathOfLink', () => {
+  const VIDEO = 'dQw4w9WgXcQ'
+
+  it('takes any link to a video to its page, at its time and in its playlist, without what tracks who shared it', () => {
+    for (const link of [`https://youtu.be/${VIDEO}?si=who`, `https://www.youtube.com/watch?v=${VIDEO}&pp=who`, `http://m.youtube.com/watch?v=${VIDEO}`,
+      `https://music.youtube.com/watch?v=${VIDEO}&feature=share`, `youtube.com/watch?v=${VIDEO}`, `  youtu.be/${VIDEO}\n`, `https://www.youtube.com/live/${VIDEO}`,
+      `https://www.youtube-nocookie.com/embed/${VIDEO}`, `https://youtube.fkn.app/watch?v=${VIDEO}`, `https://ftube.fkn.app/embed/${VIDEO}`]) {
+      expect(pathOfLink(link), link).toBe(`/watch?v=${VIDEO}`)
+    }
+    expect(pathOfLink(`https://youtu.be/${VIDEO}?si=who&t=42`)).toBe(`/watch?v=${VIDEO}&t=42`)
+    expect(pathOfLink(`https://www.youtube.com/watch?v=${VIDEO}&list=PL1&index=3&t=1m5s`)).toBe(`/watch?v=${VIDEO}&list=PL1&index=3&t=1m5s`)
+  })
+
+  it('takes every other link to the page of the same address', () => {
+    for (const path of [`/shorts/${VIDEO}`, '/playlist?list=PL1', '/@veritasium', '/@veritasium/videos', '/channel/UCHnyfMqiRRG1u-2MsSQLbXA', '/c/veritasium',
+      '/results?search_query=cats', '/post/Ugkx1', '/hashtag/cats']) {
+      expect(pathOfLink(`https://www.youtube.com${path}`), path).toBe(path)
+    }
+  })
+
+  it('leaves words, other sites and the bare site to the search', () => {
+    for (const text of ['', 'cats', 'cats and dogs', 'youtube', 'youtube.com', 'https://www.youtube.com/', 'https://youtu.be/', 'https://youtu.be/a/b', VIDEO,
+      `look ${VIDEO} https://youtu.be/${VIDEO}`, `https://youtube.com.example/watch?v=${VIDEO}`, `https://name@youtube.com/watch?v=${VIDEO}`,
+      `https://example.com/watch?v=${VIDEO}`, `javascript:${VIDEO}`]) {
+      expect(pathOfLink(text), text).toBeUndefined()
+    }
   })
 })

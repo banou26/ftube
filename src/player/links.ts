@@ -2,6 +2,7 @@ import type { ClipRange } from './clips'
 import type { EmbedBackground, EmbedFit } from './embed-params'
 
 import { safeDecode } from '../components/format'
+import { isFtubeHostname } from '../origins'
 import { isOwnPlaylist } from '../playlists/store'
 import { parseClipParams, setClipParams } from './clips'
 import { buildEmbedUrl, embedOrigin } from './embed-params'
@@ -151,4 +152,31 @@ export const watchRedirectHref = (videoId: string, search: string): string => {
   const lc = query.get('lc')
   if (lc) watch.set('lc', lc)
   return `/watch?${watch}`
+}
+
+const YOUTUBE_HOSTS = ['youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtube-nocookie.com']
+
+/**
+ * The page of this app that a link to YouTube or to FTube names: a video, a Short, a channel, a playlist, whatever
+ * else the link is for. Undefined for any other text, and for a link to the site alone.
+ */
+export const pathOfLink = (text: string): string | undefined => {
+  let url: URL
+  try {
+    // an address bar shows a link without its scheme
+    url = new URL(text.trim().replace(/^(?!https?:\/\/)/i, 'https://'))
+  } catch {
+    return undefined
+  }
+  const { pathname, search, searchParams, username, password, port } = url
+  if (username || password || port) return undefined
+  const host = url.hostname.replace(/^www\./, '')
+  if (host === 'youtu.be') {
+    const video = pathname.match(/^\/([\w-]{11})\/?$/)?.[1]
+    return video && watchRedirectHref(video, search)
+  }
+  if (!YOUTUBE_HOSTS.includes(host) && !isFtubeHostname(host)) return undefined
+  const video = pathname === '/watch' ? searchParams.get('v') : pathname.match(/^\/(?:watch|live|embed|v)\/([^/]+)\/?$/)?.[1]
+  if (video) return watchRedirectHref(video, search)
+  return pathname === '/' ? undefined : `${pathname}${search}`
 }
