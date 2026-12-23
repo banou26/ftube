@@ -56,13 +56,14 @@ test.beforeAll(async () => {
 
 test.afterAll(() => closeServer?.())
 
-type Told = { opened: unknown[], prefetched: unknown[], segments: number, downloads: unknown[], dead?: boolean }
+type Told = { opened: unknown[], prefetched: unknown[], segments: number, downloads: unknown[], dead?: boolean, settling?: boolean }
 
 const told = (page: Page) => page.evaluate(() => (window as unknown as { told: Told }).told)
 
 /**
  * A YouTube that has one video, and that no call reaches without a connection. A first download held stops halfway, and
- * a stream held after its first seconds fails once the connection is gone, or `told.dead`.
+ * a stream held after its first seconds fails once the connection is gone, or `told.dead`. `told.settling` fails the next
+ * ask for a video's page.
  */
 const open = async (page: Page, path: string, held?: 'download' | 'stream') => {
   await hideFknNotice(page)
@@ -116,6 +117,8 @@ const open = async (page: Page, path: string, held?: 'download' | 'stream') => {
         }
         if (method === 'cancelDownload') return cancelled()
         if (method === 'watch') {
+          // a call made the moment the connection is back
+          if (told.settling) { told.settling = false; throw new TypeError('Failed to fetch') }
           return { ...await next(...args) as object, chapters: [{ title: 'The start', startSeconds: 0 }, { title: 'The end', startSeconds: 8 }] }
         }
         return next(...args)
@@ -204,6 +207,7 @@ test('a kept video plays without a connection in a page opened then, with its ca
   // YouTube's own page takes the place of the stored one once it can
   const suggestion = page.locator('main aside').getByRole('link', { name: 'Second Preview Video' }).first()
   await expect(suggestion).toHaveCount(0)
+  await page.evaluate(() => { (window as unknown as { told: Told }).told.settling = true })
   await page.context().setOffline(false)
   await expect(suggestion).toBeVisible({ timeout: 30_000 })
 })

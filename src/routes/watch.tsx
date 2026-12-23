@@ -1214,15 +1214,16 @@ const WatchPage = () => {
   const clipParam = useMemo(() => parseClipParams(search), [search])
   const indexParam = Number(params.get('index'))
   const playlistIndex = Number.isInteger(indexParam) && indexParam > 0 ? indexParam - 1 : undefined
-  const [{ data: watchData, error: watchError, fetching: watchFetching }, reexecuteWatch] = useQuery({
+  const [{ data: watchData, error: watchError, fetching: watchFetching, stale: watchStale }, reexecuteWatch] = useQuery({
     query: WATCH_META_QUERY,
     variables: { id: videoId, playlistId: listId, playlistIndex },
     // load-bearing: WatchMeta is keyed by video id and WatchPlaylist is embedded in it, so every argument set for one video shares a single `playlist` slot (a plain ?v= read writes null over it, a read from another queue writes that queue's panel), and cache-first would serve the stale slot straight back
     requestPolicy: 'cache-and-network',
     pause: videoId === ''
   })
-  // YouTube's page takes the place of the one stored with a kept video as soon as it can
-  const standsIn = !watchFetching && watchData?.watch?.isStored === true
+  // YouTube's page takes the place of the one stored with a kept video as soon as it can. Asking again leaves `fetching`
+  // as it is, and only says that what is shown is stale
+  const standsIn = !watchFetching && !watchStale && watchData?.watch?.isStored === true
   const askAgain = () => reexecuteWatch({ requestPolicy: 'network-only' })
   useRetryWhenOnline(askAgain, standsIn)
   const askedAgain = useRef(false)
