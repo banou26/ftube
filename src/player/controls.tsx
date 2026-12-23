@@ -2783,6 +2783,13 @@ export const PlayerControls = (
             >
               Auto
             </MenuItem>
+            {onSoundOnly
+              ? (
+                <MenuItem icon={soundOnly ? Check : undefined} onSelect={() => pickQuality('sound')}>
+                  {SOUND_ONLY.detail}
+                </MenuItem>
+              )
+              : undefined}
             {heights.map(height => (
               <MenuItem
                 key={height}
@@ -2792,13 +2799,6 @@ export const PlayerControls = (
                 {formatQualityLabel(height, optionByHeight?.get(height))}
               </MenuItem>
             ))}
-            {onSoundOnly
-              ? (
-                <MenuItem icon={soundOnly ? Check : undefined} onSelect={() => pickQuality('sound')}>
-                  {SOUND_ONLY.detail}
-                </MenuItem>
-              )
-              : undefined}
           </>
         ),
       }
