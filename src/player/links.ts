@@ -168,15 +168,36 @@ export const pathOfLink = (text: string): string | undefined => {
   } catch {
     return undefined
   }
-  const { pathname, search, searchParams, username, password, port } = url
+  const { searchParams, username, password, port } = url
   if (username || password || port) return undefined
+  // names who shared the link
+  searchParams.delete('si')
+  const { search } = url
+  // an address that begins with two slashes is another site's
+  const pathname = url.pathname.replace(/^\/+/, '/')
   const host = url.hostname.replace(/^www\./, '')
   if (host === 'youtu.be') {
     const video = pathname.match(/^\/([\w-]{11})\/?$/)?.[1]
     return video && watchRedirectHref(video, search)
   }
   if (!YOUTUBE_HOSTS.includes(host) && !isFtubeHostname(host)) return undefined
-  const video = pathname === '/watch' ? searchParams.get('v') : pathname.match(/^\/(?:watch|live|embed|v)\/([^/]+)\/?$/)?.[1]
+  const video = pathname === '/watch'
+    ? searchParams.get('v')
+    // a mix is a list without a page of its own, and is named after the video it starts with
+    : pathname === '/playlist'
+    ? searchParams.get('list')?.match(/^RD(?:MM|AMVM)?([\w-]{11})$/)?.[1]
+    : pathname.match(/^\/(?:watch|live|embed|v)\/([^/]+)\/?$/)?.[1]
   if (video) return watchRedirectHref(video, search)
-  return pathname === '/' ? undefined : `${pathname}${search}`
+  return pathname === '/' ? undefined : `${pathname}${search}${url.hash}`
+}
+
+/**
+ * The page of this app that another app's Share leads to, by the first link to one in its `url` and its `text`. A phone puts
+ * the link into the text, often with words around it.
+ */
+export const pathOfShare = (query: string): string | undefined => {
+  const params = new URLSearchParams(query)
+  // without the full stop or the bracket behind it, and in Japanese the words go on without a space
+  const links = `${params.get('url')} ${params.get('text')}`.match(/https?:\/\/[!-~]*[\w/-]/gi) ?? []
+  return links.map(link => pathOfLink(link)).find(Boolean)
 }

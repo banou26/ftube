@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { embedCode, pathOfLink, watchLink, watchRedirectHref, youtubeShortsLink, youtubeWatchLink } from '../../../src/player/links'
+import { embedCode, pathOfLink, pathOfShare, watchLink, watchRedirectHref, youtubeShortsLink, youtubeWatchLink } from '../../../src/player/links'
 
 const ORIGIN = 'https://youtube.fkn.app'
 
@@ -128,6 +128,24 @@ describe('pathOfLink', () => {
       '/results?search_query=cats', '/post/Ugkx1', '/hashtag/cats']) {
       expect(pathOfLink(`https://www.youtube.com${path}`), path).toBe(path)
     }
+    expect(pathOfLink(`https://youtube.com/shorts/${VIDEO}?si=who`)).toBe(`/shorts/${VIDEO}`)
+    expect(pathOfLink('https://youtube.com/playlist?list=PL1&si=who')).toBe('/playlist?list=PL1')
+    // the invite to a party stands behind the #
+    expect(pathOfLink('https://ftube.fkn.app/party#v1.abc')).toBe('/party#v1.abc')
+  })
+
+  it('opens a mix with the video it is named after, and any other list on its page', () => {
+    for (const list of [`RD${VIDEO}`, `RDMM${VIDEO}`, `RDAMVM${VIDEO}`]) {
+      expect(pathOfLink(`https://youtube.com/playlist?list=${list}&playnext=1&si=who`), list).toBe(`/watch?v=${VIDEO}&list=${list}`)
+    }
+    for (const list of ['PLkahZjV5wKe_Yh-7VFrP1bxJOtkVzdqeB', 'RDCLAK5uy_kmPRjHDECIcuVwnKsx2Ng7fyNgFKWNJFs', 'WL']) {
+      expect(pathOfLink(`https://youtube.com/playlist?list=${list}`), list).toBe(`/playlist?list=${list}`)
+    }
+  })
+
+  it('never leaves this app over a doubled slash', () => {
+    expect(pathOfLink(`https://www.youtube.com//watch?v=${VIDEO}`)).toBe(`/watch?v=${VIDEO}`)
+    expect(pathOfLink('https://www.youtube.com//example.com/page')).toBe('/example.com/page')
   })
 
   it('leaves words, other sites and the bare site to the search', () => {
@@ -135,6 +153,34 @@ describe('pathOfLink', () => {
       `look ${VIDEO} https://youtu.be/${VIDEO}`, `https://youtube.com.example/watch?v=${VIDEO}`, `https://name@youtube.com/watch?v=${VIDEO}`,
       `https://example.com/watch?v=${VIDEO}`, `javascript:${VIDEO}`]) {
       expect(pathOfLink(text), text).toBeUndefined()
+    }
+  })
+})
+
+describe('pathOfShare', () => {
+  const VIDEO = 'dQw4w9WgXcQ'
+  const shared = (params: Record<string, string>) => pathOfShare(`?${new URLSearchParams(params)}`)
+
+  it('finds the link in what a phone puts around it (APP-2280)', () => {
+    for (const text of [`https://youtu.be/${VIDEO}?si=who`, `Watch "Never" on YouTube https://youtu.be/${VIDEO}?si=who`, `(https://youtu.be/${VIDEO}).`,
+      `見て「https://youtu.be/${VIDEO}」LOL`, `one\nhttps://www.youtube.com/watch?v=${VIDEO}&feature=share\ntwo`,
+      `https://open.spotify.com/track/1 or https://youtu.be/${VIDEO}, whichever`]) {
+      expect(shared({ text }), text).toBe(`/watch?v=${VIDEO}`)
+    }
+    expect(shared({ text: `look https://youtu.be/${VIDEO}?t=42!` })).toBe(`/watch?v=${VIDEO}&t=42`)
+    expect(shared({ text: 'https://youtube.com/@veritasium?si=who' })).toBe('/@veritasium')
+  })
+
+  it('takes the address before the text, whatever stands behind it', () => {
+    expect(shared({ url: `https://youtu.be/${VIDEO}`, text: 'https://youtu.be/aaaaaaaaaaa' })).toBe(`/watch?v=${VIDEO}`)
+    expect(shared({ url: `https://www.youtube.com/watch?v=${VIDEO}」です` })).toBe(`/watch?v=${VIDEO}`)
+    expect(shared({ url: `https://youtu.be/${VIDEO})` })).toBe(`/watch?v=${VIDEO}`)
+    expect(shared({ url: 'https://example.com/', text: `https://youtu.be/${VIDEO}` })).toBe(`/watch?v=${VIDEO}`)
+  })
+
+  it('finds nothing in words, in a link to another site, or in nothing', () => {
+    for (const params of [{}, { text: '' }, { text: 'cats and dogs' }, { text: 'https://example.com/watch?v=1' }, { url: 'https://www.youtube.com/' }]) {
+      expect(shared(params as Record<string, string>)).toBeUndefined()
     }
   })
 })

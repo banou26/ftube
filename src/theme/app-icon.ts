@@ -128,6 +128,9 @@ const updateManifestLink = (manifestLink: HTMLLinkElement | null, bgColor: strin
     start_url: base,
     scope: base,
     display: 'standalone',
+    share_target: {
+      action: `${base}share`, method: 'GET', enctype: 'application/x-www-form-urlencoded', params: { text: 'text', url: 'url' },
+    },
     background_color: bgColor,
     theme_color: bgColor,
     icons,

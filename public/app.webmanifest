@@ -6,6 +6,12 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "share_target": {
+    "action": "/share",
+    "method": "GET",
+    "enctype": "application/x-www-form-urlencoded",
+    "params": { "text": "text", "url": "url" }
+  },
   "background_color": "#0f0f0f",
   "theme_color": "#0f0f0f",
   "icons": [

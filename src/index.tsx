@@ -31,6 +31,7 @@ import {
   startEmbedPackageHost,
 } from './player/embed-package'
 import { isEmbedPath, parseEmbedRoute } from './player/embed-params'
+import { pathOfShare } from './player/links'
 import { prefetchPlayback, warmShaka } from './player/prefetch'
 import { getPlayerSession, openPlayer } from './player/session'
 import { applyTheme, getSettings, watchDeviceTheme } from './settings'
@@ -275,6 +276,8 @@ const globalStyles = css`
 
 // Before the first render so the page never paints the wrong theme and flashes, and replaces FKN Sandbox title.
 if (!document.title || document.title === 'FKN Sandbox') document.title = 'FTube'
+// what another app shares opens as if its link had been opened, and Back does not lead here
+if (location.pathname === '/share') history.replaceState(null, '', pathOfShare(location.search) ?? '/')
 const bootPath = location.pathname
 const bootEmbed = isEmbedPath(bootPath)
 const bootMountedPackage = isMountedPackageBoot()
