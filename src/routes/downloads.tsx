@@ -283,6 +283,7 @@ const removeStyle = css`
   color: var(--text-primary);
 
   p { margin: 0; overflow-wrap: anywhere; }
+  strong { font-weight: 500; }
   button { ${pillStyle} justify-self: end; }
 `
 
@@ -320,7 +321,7 @@ const KeptVideos = ({ videos }: { videos: readonly KeptVideo[] }) => {
       {leaving && createPortal(
         <Dialog title='Remove kept video?' onClose={close}>
           <div css={removeStyle}>
-            <p>{leaving.title} will be deleted from this device.</p>
+            <p><strong>{leaving.title}</strong> will be deleted from this device.</p>
             <button
               type='button'
               onClick={() => {
