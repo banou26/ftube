@@ -15,8 +15,16 @@ describe('the FKN embed policy list', () => {
     expect(parsed).toStrictEqual({ v: 1, embed: ['*'] })
   })
 
-  it('declares embed: ["*"] in the package manifest and leaves /.well-known out of _routes.json', () => {
-    expect((pkg.fkn as Record<string, unknown>).embed).toStrictEqual(['*'])
+  // Stub shows the package's player, and has a name of its own in each place it runs
+  it('lets Stub alone show the package, and leaves /.well-known out of _routes.json', () => {
+    expect(pkg.fkn.embed).toStrictEqual([
+      'fkn:app:173elff365hgaijng4mufbd4zo6lypfskb3zdd5jkpgd4hj4ovjjq',
+      'npm:@banou/stub',
+      'https://anime.fkn.app',
+      'https://movies.fkn.app',
+      'https://series.fkn.app',
+      'https://stub.fkn.app',
+    ])
     expect(routes.include).not.toContain('/.well-known/fkn.json')
     expect(routes.include).not.toContain('/.well-known/*')
   })
