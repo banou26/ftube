@@ -1,8 +1,8 @@
 import type { Page, Route } from '@playwright/test'
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 
-import { BUILD, disconnect, startBuildServer } from './built-server'
+import { BUILD, disconnect, nextBuild, startBuildServer } from './built-server'
 import { installEngineHook } from './mock-engine'
 import { expect, test } from './test'
 
@@ -176,20 +176,58 @@ test('recovers playback when the engine resets during a network drop', async ({ 
   expect(await page.evaluate(() => 'sameDocument' in window), 'the page reloaded').toBe(true)
 })
 
-test('the site opens without a connection after its first visit, and after a deploy brought a new service worker', async ({ page, context }) => {
-  let build = 'one'
-  const site = await startBuildServer({ files: /^\/sw\.js$/, change: source => source.replace(/ftube-shell-\w+/, `ftube-shell-${build}`) })
+test('without a connection the site opens after a first visit, and after a deploy that only a tab of the old build saw', async ({ page }) => {
+  const { origin, close, site } = await startBuildServer()
+  const next = nextBuild()
+  const opens = async (path: string, heading: string) => {
+    await page.goto(origin + path)
+    await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible()
+    return page.evaluate(() => performance.getEntriesByType('resource').some(({ name }) => name.endsWith('/app-next.js')))
+  }
   try {
-    for (const next of ['one', 'two']) {
-      build = next
-      await page.goto(`${site.origin}/privacy`)
-      await expect.poll(() => page.evaluate(() => caches.keys()), { timeout: 30_000 }).toEqual([`ftube-shell-${build}`])
-      await disconnect(page)
-      await page.goto(`${site.origin}/downloads`)
-      await expect(page.getByRole('heading', { name: 'Downloads', level: 1 })).toBeVisible()
-      await context.setOffline(false)
-    }
+    await opens('/privacy', 'Privacy')
+    await disconnect(page)
+    expect(await opens('/downloads', 'Downloads')).toBe(false)
+
+    await page.context().setOffline(false)
+    site.root = next
+    // a browser looks for a new worker by itself now and then
+    await page.evaluate(async () => (await navigator.serviceWorker.ready).update())
+    const shells = () => page.evaluate(async () => (await caches.keys()).filter(name => name.startsWith('ftube-shell-')))
+    await expect.poll(shells, { timeout: 30_000 }).toEqual(['ftube-shell-next'])
+    await disconnect(page)
+    expect(await opens('/privacy', 'Privacy')).toBe(true)
+
+    // a build that lost a file on its way never takes the place of a whole one
+    await page.context().setOffline(false)
+    site.root = BUILD
+    rmSync(`${next}assets/app-next.js`)
+    site.root = next
+    writeFileSync(`${next}sw.js`, readFileSync(`${next}sw.js`, 'utf8').replace('ftube-shell-next', 'ftube-shell-broken'))
+    expect(await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.ready
+      await registration.update()
+      const { installing } = registration
+      await new Promise<void>(resolve => installing!.addEventListener('statechange', () => resolve(), { once: true }))
+      return installing!.state
+    })).toBe('redundant')
+    await disconnect(page)
+    await opens('/downloads', 'Downloads')
   } finally {
-    await site.close()
+    await close()
+    rmSync(next, { recursive: true })
+  }
+})
+
+test('on a connection that is up but dead the site opens as it was last', async ({ page }) => {
+  const { origin, close, site } = await startBuildServer()
+  try {
+    await page.goto(`${origin}/privacy`)
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}))
+    site.hangs = true
+    await page.goto(`${origin}/downloads`, { timeout: 15_000 })
+    await expect(page.getByRole('heading', { name: 'Downloads', level: 1 })).toBeVisible()
+  } finally {
+    await close()
   }
 })
