@@ -12,7 +12,7 @@ const SOCIAL_PRIVACY_URL = 'https://social.fkn.app/privacy'
 const KEPT: { title: string, what: string }[] = [
   {
     title: 'Settings',
-    what: 'Your theme, custom theme color, page background preferences, seek bar handle, web app icon, autoplay, volume and mute, quality, speed, captions, their language, skipped video languages, look and position, theater mode, ambient mode and its area, spread and filling style, whether sleep timer is enabled, whether to show dislike counts, skip sponsors, and use DeArrow titles and thumbnails, whether to hide Shorts, whether the guide is collapsed, comment translation preferences, whether to offer the FKN extension, whether it was there on your last visit, and whether and what to share about what you are watching through Social. Kept until you change them.',
+    what: 'Your theme, custom theme color, page background preferences, seek bar handle, web app icon, autoplay, volume and mute, quality, speed, the speed you picked for each channel with its ID while FTube remembers it, captions, their language, skipped video languages, look and position, theater mode, ambient mode and its area, spread and filling style, whether sleep timer is enabled, whether to show dislike counts, skip sponsors, and use DeArrow titles and thumbnails, whether to hide Shorts, whether the guide is collapsed, comment translation preferences, whether to offer the FKN extension, whether it was there on your last visit, and whether and what to share about what you are watching through Social. Kept until you change them.',
   },
   {
     title: 'Uploaded background image',

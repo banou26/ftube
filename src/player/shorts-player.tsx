@@ -15,6 +15,7 @@ import { startEngine } from '../engine/client'
 import { captionControlCopy, defaultTrack, detectVideoLanguage, startingCaption } from '../frame/captions'
 import { LIVE_UNSUPPORTED, playbackRefusal } from '../frame/protocol'
 import { getSettings, holdVideoSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
+import { useChannelSpeed } from './channel-speed'
 import { getEffectivePlaybackRate, subscribeTabPlayback, updateTabPlayback } from './tab-playback'
 import { AmbientBars } from './ambient-glow'
 import { AudioPermissionPrompt } from './audio-prompt'
@@ -467,6 +468,8 @@ const ShortsPlayer = (
   const playingToEnd = useRef(false)
   const ambientMode = useSetting('ambientMode')
   const maxPlaybackRate = useSetting('maxPlaybackRate')
+  // before the Short starts, which takes its speed from there
+  useChannelSpeed(active, channelId)
   const [playbackRate, setPlaybackRate] = useState(() => getEffectivePlaybackRate())
   const playbackRateRef = useRef(playbackRate)
   playbackRateRef.current = playbackRate

@@ -142,6 +142,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     ['playback-speed', 'Playback speed', 'speed|rate|tempo|fast|slow|1.5x|2x', {
       targetSelector: '[aria-label="Playback speed"]',
     }],
+    ['channel-speeds', 'Remember speed for each channel', 'speed|channel|remember|playback speed|per channel|podcast|1.5x|2x'],
     ['max-playback-speed', 'Maximum playback speed', 'max speed|maximum playback speed|speed limit|cap|2x|1.5x|2.5x|3x'],
   ]),
   ...group('playback', 'Ambient mode', [

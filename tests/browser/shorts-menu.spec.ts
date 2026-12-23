@@ -238,3 +238,29 @@ test('closing or leaving a Short with Description open keeps keyboard navigation
   await expect.poll(() => page.evaluate(() => location.pathname)).toBe('/shorts/short-1')
   await expect(root.getByRole('dialog', { name: 'Description', exact: true })).toHaveCount(0)
 })
+
+test('each Short plays at the speed picked for its channel, once that is on (APP-2014)', async ({ page }) => {
+  const root = await openShortsMenuHarness(page, 'full')
+  // the harness begins with the settings as they are at first
+  await page.evaluate(async (path) => {
+    const { updateSettings } = await import(path) as typeof import('../../src/settings')
+    updateSettings({ channelSpeeds: {} })
+  }, '/src/settings.ts')
+  const row = page.getByRole('menu', { name: 'More options', exact: true }).getByRole('menuitem', { name: /Playback speed/ })
+  const short = (id: string) => root.locator(`[data-short-id="${id}"]`)
+  const openMenu = (id: string) => short(id).locator('.top-bar').getByRole('button', { name: 'More options', exact: true }).click()
+
+  await expect(short('short-1').locator('.byline .name')).toHaveText('RTBF iXPé', { timeout: 25_000 })
+  await openMenu('short-1')
+  await row.click()
+  await page.getByRole('menu', { name: 'Playback speed', exact: true }).getByRole('button', { name: '1.5', exact: true }).click()
+  await page.keyboard.press('Escape')
+
+  await root.getByRole('button', { name: 'Next short', exact: true }).click()
+  await openMenu('short-2')
+  await expect(row).toContainText('Normal')
+  await page.keyboard.press('Escape')
+  await root.getByRole('button', { name: 'Previous short', exact: true }).click()
+  await openMenu('short-1')
+  await expect(row).toContainText('1.5')
+})

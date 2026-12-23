@@ -134,6 +134,8 @@ export const PlaybackSettings = ({ settings, onUpdate }: PreferenceProps) => {
             </div>
             <SelectRow id='max-playback-speed' label='Maximum playback speed' options={limits}
               value={settings.maxPlaybackRate} onChange={(maxPlaybackRate: Settings['maxPlaybackRate']) => onUpdate({ maxPlaybackRate })} />
+            <CheckboxRow targetId='channel-speeds' label='Remember speed for each channel' checked={settings.channelSpeeds !== undefined}
+              onChange={() => onUpdate({ channelSpeeds: settings.channelSpeeds ? undefined : {} })} />
           </Disclosure>
         </SettingsGroup>
         <SettingsGroup title='While watching'>

@@ -79,6 +79,8 @@ export type Settings = PlayerProfileDraft & {
   muted: boolean
   playbackRate: number
   maxPlaybackRate: number
+  /** The speed last picked for each channel, by its ID, while speeds are remembered for each channel. */
+  channelSpeeds?: Record<string, number>
   // a ceiling on the video height, not an exact pick: ABR still moves below it
   quality: QualityPreference
   stableVolume: boolean
@@ -223,6 +225,10 @@ const coerceSkipLanguages = (value: unknown): string[] => {
   return next
 }
 
+const coerceChannelSpeeds = (value: unknown) => record(value)
+  ? Object.fromEntries(Object.entries(value).flatMap(([id, rate]) => typeof rate === 'number' && Number.isFinite(rate) ? [[id, toRate(rate)]] : []))
+  : undefined
+
 // storage is user-editable and survives across versions of this code, so one bad entry must not take out the whole store
 const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
   const theme = stored.theme
@@ -250,6 +256,7 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
     muted: typeof stored.muted === 'boolean' ? stored.muted : DEFAULT_SETTINGS.muted,
     playbackRate: typeof playbackRate === 'number' && Number.isFinite(playbackRate) ? toRate(playbackRate, maxPlaybackRate) : DEFAULT_SETTINGS.playbackRate,
     maxPlaybackRate,
+    channelSpeeds: coerceChannelSpeeds(stored.channelSpeeds),
     quality: quality === 'auto' || (typeof quality === 'number' && Number.isFinite(quality))
       ? quality
       : DEFAULT_SETTINGS.quality,

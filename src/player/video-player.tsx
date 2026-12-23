@@ -47,6 +47,7 @@ import { watchToEnd } from './finished'
 import { keepPlace, placeOf } from './places'
 import { isEasterEggHeaderActive } from '../easter-egg/header-bridge'
 import { getSettings, holdVideoSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
+import { useChannelSpeed } from './channel-speed'
 import { getEffectivePlaybackRate, getEffectiveQuality, subscribeTabPlayback, updateTabPlayback } from './tab-playback'
 import { Dialog } from '../components/ui/dialog'
 import { showToast } from '../components/ui/toast'
@@ -1071,6 +1072,9 @@ const VideoPlayer = (
       video.removeEventListener('timeupdate', onTimeUpdate)
     }
   }, [attempt])
+
+  // before the video starts, which takes its speed from there
+  useChannelSpeed(!isEmbed, channelId)
 
   const applyQualityCbRef = useRef<(value: 'auto' | number) => void>(() => {})
   const applyCaptionCbRef = useRef<(next: CaptionPick | undefined) => void>(() => {})

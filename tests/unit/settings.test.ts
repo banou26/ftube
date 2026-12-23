@@ -425,6 +425,12 @@ describe('settings in two open tabs', () => {
     expect(refused.saved()).toMatchObject({ theme: 'device', themeChosen: true, autoplay: false })
   })
 
+  it('keeps the speed of each channel it can read, and none while they are not remembered', async () => {
+    const speeds = async (channelSpeeds: unknown) => (await load({ channelSpeeds })).getSettings().channelSpeeds
+    expect(await speeds({ UCa: 1.5, UCb: 'fast', UCc: 99 })).toEqual({ UCa: 1.5, UCc: 3 })
+    expect([await speeds({}), await speeds('on'), await speeds(undefined)]).toEqual([{}, undefined, undefined])
+  })
+
   it('reads a group of options that is not one as its defaults, for the account sync too', async () => {
     await openTabs({ pageBackground: null, liveActivity: 'on', volume: 0.4 })
     const { preferences } = await import('../../src/preferences')
