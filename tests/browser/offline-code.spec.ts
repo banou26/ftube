@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test'
 
 import { readFileSync } from 'node:fs'
 
-import { BUILD, startBuildServer } from './built-server'
+import { BUILD, disconnect, startBuildServer } from './built-server'
 import { installEngineHook } from './mock-engine'
 import { expect, test } from './test'
 
@@ -174,4 +174,22 @@ test('recovers playback when the engine resets during a network drop', async ({ 
 
   await expect.poll(time, { timeout: 120_000, message: 'playback did not recover after the drop ended' }).toBeGreaterThan(before + 1)
   expect(await page.evaluate(() => 'sameDocument' in window), 'the page reloaded').toBe(true)
+})
+
+test('the site opens without a connection after its first visit, and after a deploy brought a new service worker', async ({ page, context }) => {
+  let build = 'one'
+  const site = await startBuildServer({ files: /^\/sw\.js$/, change: source => source.replace(/ftube-shell-\w+/, `ftube-shell-${build}`) })
+  try {
+    for (const next of ['one', 'two']) {
+      build = next
+      await page.goto(`${site.origin}/privacy`)
+      await expect.poll(() => page.evaluate(() => caches.keys()), { timeout: 30_000 }).toEqual([`ftube-shell-${build}`])
+      await disconnect(page)
+      await page.goto(`${site.origin}/downloads`)
+      await expect(page.getByRole('heading', { name: 'Downloads', level: 1 })).toBeVisible()
+      await context.setOffline(false)
+    }
+  } finally {
+    await site.close()
+  }
 })

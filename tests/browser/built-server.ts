@@ -1,9 +1,12 @@
+import type { Page } from '@playwright/test'
 import type { AddressInfo } from 'node:net'
 
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import { expect } from '@playwright/test'
 
 export const BUILD = fileURLToPath(new URL('../../build/', import.meta.url))
 
@@ -45,4 +48,14 @@ export const startBuildServer = async (edit?: { files: RegExp, change: (source: 
   const origin = `http://localhost:${(server.address() as AddressInfo).port}`
   const close = () => new Promise<void>(resolve => server.close(() => resolve()))
   return { origin, close }
+}
+
+/** Ends the connection, once the service worker has every file the app opens from without one. */
+export const disconnect = async (page: Page) => {
+  await expect.poll(() => page.evaluate(async () => {
+    const [name] = await caches.keys()
+    const kept = new Set((await (await caches.open(name!)).keys()).map(({ url }) => url))
+    return performance.getEntriesByType('resource').map(({ name }) => name).filter(url => url.startsWith(`${location.origin}/assets/`) && !kept.has(url))
+  }), { timeout: 30_000 }).toEqual([])
+  await page.context().setOffline(true)
 }

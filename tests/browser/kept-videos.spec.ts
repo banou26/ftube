@@ -4,7 +4,7 @@ import type { DownloadFormatOption, PlaybackFormat, PlaybackSession } from '../.
 import { readFileSync } from 'node:fs'
 
 import { buildVodManifest, byRange } from '../../src/frame/live-manifest'
-import { startBuildServer } from './built-server'
+import { disconnect, startBuildServer } from './built-server'
 import { installEngineHook, wrapStartLocalEngineSource } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
 import { expect, hideFknNotice, test } from './test'
@@ -148,16 +148,6 @@ const onDevice = (page: Page) => page.evaluate(async () => {
   }
   return found
 })
-
-/** Ends the connection, once the service worker has every file the app opens from without one. */
-const disconnect = async (page: Page) => {
-  await expect.poll(() => page.evaluate(async () => {
-    const [name] = await caches.keys()
-    const kept = new Set((await (await caches.open(name!)).keys()).map(({ url }) => url))
-    return performance.getEntriesByType('resource').map(({ name }) => name).filter(url => url.startsWith(`${location.origin}/assets/`) && !kept.has(url))
-  }), { timeout: 30_000 }).toEqual([])
-  await page.context().setOffline(true)
-}
 
 const keep = async (page: Page, tab?: string) => {
   await page.locator('main').getByRole('button', { name: 'Download', exact: true }).click()
