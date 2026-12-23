@@ -150,10 +150,15 @@ const seek = (page: Page, to: number) =>
 const onDevice = (page: Page) => page.evaluate(async () => {
   const kept = await (await navigator.storage.getDirectory()).getDirectoryHandle('kept', { create: true })
   const found: Record<string, number | string> = {}
-  for await (const [id, folder] of kept as unknown as AsyncIterable<[string, FileSystemDirectoryHandle]>) {
-    for await (const [name, file] of folder as unknown as AsyncIterable<[string, FileSystemFileHandle]>) {
-      found[`${id}/${name}`] = name === 'about.json' ? 'about' : (await file.getFile()).size
+  try {
+    for await (const [id, folder] of kept as unknown as AsyncIterable<[string, FileSystemDirectoryHandle]>) {
+      for await (const [name, file] of folder as unknown as AsyncIterable<[string, FileSystemFileHandle]>) {
+        found[`${id}/${name}`] = name === 'about.json' ? 'about' : (await file.getFile()).size
+      }
     }
+  } catch {
+    // one went as it was read
+    found.going = 'on'
   }
   return found
 })
@@ -223,8 +228,14 @@ test('with a connection the copy plays too and counts as watched, until a qualit
   await page.locator('main').getByRole('button', { name: 'Download', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Download' }).getByRole('button', { name: 'Kept in FTube' })).toBeDisabled()
 
+  // YouTube's page comes at the second try, after the stored one
+  await page.addInitScript(() => {
+    const { told } = window as unknown as { told?: Told }
+    if (told) told.settling = true
+  })
   await page.reload()
   await expect.poll(() => at(page), { timeout: 30_000 }).toBeGreaterThan(1)
+  await expect(page.locator('main aside').getByRole('link', { name: 'Second Preview Video' }).first()).toBeVisible()
   await expect(quality(page)).toHaveAccessibleDescription('Kept in FTube')
   // the one stream opened is the word to YouTube that somebody watches, and it loads nothing
   await expect.poll(() => told(page)).toMatchObject({ opened: [{ prewarm: false }], segments: 0 })
@@ -252,6 +263,10 @@ test('with a connection the copy plays too and counts as watched, until a qualit
   await choices.filter({ hasText: 'Kept in FTube' }).click()
   await expect(quality(page)).toHaveAccessibleDescription('Kept in FTube')
   await expect.poll(() => at(page)).toBe(9)
+
+  // an embed is the same for everybody
+  await page.goto(`${origin}/embed/dockvid0001?autoplay=1`)
+  await expect.poll(async () => (await told(page)).segments, { timeout: 30_000 }).toBeGreaterThan(0)
 })
 
 for (const [how, end] of [
