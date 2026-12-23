@@ -5,6 +5,7 @@ import type { SourceApi } from '../../src/sources/types'
 import { Client, fetchExchange, gql } from '@urql/core'
 import { createSchema, createYoga } from 'graphql-yoga'
 
+import { noteAccount } from '../../src/engine/signed-in'
 import { client, createCache } from '../../src/graphql'
 import { resolvers } from '../../src/worker/resolvers'
 import typeDefs from '../../src/worker/schema.gql?raw'
@@ -167,5 +168,43 @@ describe('an author', () => {
 
     const after = await cached.query(COLLABORATORS, {}, { requestPolicy: 'cache-only' }).toPromise()
     expect(after.data?.watch.collaborators).toEqual(collaborators)
+  })
+})
+
+const PLAYLISTS = gql`
+  query Playlists {
+    playlists { items { id title } cursor }
+  }
+`
+
+const CREATE_PLAYLIST = gql`
+  mutation CreatePlaylist {
+    createPlaylist(title: "Bread") { id title }
+  }
+`
+
+describe('the list of playlists', () => {
+  it('is not emptied by a new playlist of FTube\'s own while it is being read again', async () => {
+    noteAccount(false)
+    const kept = [{ id: 'ftube-1', title: 'Cake' }], bread = { id: 'ftube-2', title: 'Bread' }
+    const reads: (() => void)[] = []
+    const cached = clientOf({
+      playlists: () => new Promise((resolve) => { reads.push(() => resolve({ items: [...kept] as never })) }),
+      createPlaylist: async () => { kept.push(bread); return bread as never },
+    })
+    const read = async () => {
+      const answer = cached.query(PLAYLISTS, {}, { requestPolicy: 'network-only' }).toPromise()
+      await vi.waitFor(() => expect(reads).toHaveLength(1))
+      return { answer, arrive: reads.pop()! }
+    }
+    const first = await read()
+    first.arrive()
+    await first.answer
+    // the store has the new one, and the page reads the list, before the mutation has its answer
+    const again = await read()
+    await cached.mutation(CREATE_PLAYLIST, {}).toPromise()
+    again.arrive()
+    expect((await again.answer).data?.playlists.items.map(({ title }: { title: string }) => title)).toEqual(['Cake', 'Bread'])
+    noteAccount()
   })
 })
