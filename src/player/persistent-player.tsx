@@ -47,6 +47,7 @@ import { AmbientGlow } from './ambient-glow'
 import { setClipParams } from './clips'
 import { getFullscreenElement, subscribeFullscreen } from './fullscreen'
 import { shortsHrefFor } from './links'
+import { startPipOnLeave } from './pip-on-leave'
 import { PlayerFrame } from './player-frame'
 import { SHORTS_FEED_QUERY } from './shorts-feed-query'
 import { useEasterEggOverlay } from '../easter-egg/header-bridge'
@@ -1405,6 +1406,9 @@ const PersistentPlayer = ({ phone }: { phone: boolean }) => {
     })
     return () => registerDocumentPipController(null)
   }, [])
+
+  const pipOnLeave = useSetting('pipOnLeave')
+  useEffect(() => pipOnLeave ? startPipOnLeave() : undefined, [pipOnLeave])
 
   useEffect(() => {
     if (!session.videoId && (pipHandleRef.current || pipOpeningRef.current)) closeDocumentPip()

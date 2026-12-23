@@ -17,6 +17,7 @@ import {
 import { CAPTION_OPTIONS, captionDeclarations } from '../../player/caption-style'
 import { DEARROW_URL } from '../../player/dearrow'
 import { FRAME_GEN_TARGET_FPS, frameGenSupported } from '../../player/frame-gen'
+import { asksForPip } from '../../player/pip-on-leave'
 import { MAX_RATE_OPTIONS, rateDetail } from '../../player/rates'
 import { getSleepTimer, setSleepTimer, SLEEP_MINUTES, sleepDuration, subscribeSleepTimer } from '../../player/sleep-timer'
 import { SpeedPicker } from '../../player/speed-picker'
@@ -147,6 +148,9 @@ export const PlaybackSettings = ({ settings, onUpdate }: PreferenceProps) => {
             onChange={() => onUpdate({ stickyOnScroll: !settings.stickyOnScroll })} />
           <CheckboxRow targetId='logo-closes-miniplayer' label='Close the miniplayer when navigating' checked={settings.logoClosesMiniplayer}
             onChange={() => onUpdate({ logoClosesMiniplayer: !settings.logoClosesMiniplayer })} />
+          <CheckboxRow targetId='pip-on-leave' label='Picture in picture when leaving the tab' checked={settings.pipOnLeave}
+            disabled={!asksForPip() && !settings.pipOnLeave} hint={asksForPip() ? undefined : 'Needs Chrome or Edge'}
+            onChange={() => onUpdate({ pipOnLeave: !settings.pipOnLeave })} />
         </SettingsGroup>
         <SettingsGroup title='Ambient mode'>
           <CheckboxRow targetId='ambient-mode' label='Enable ambient glow' checked={settings.ambientMode}

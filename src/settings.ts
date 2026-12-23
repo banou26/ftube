@@ -114,6 +114,8 @@ export type Settings = PlayerProfileDraft & {
   miniplayerPosition?: MiniplayerPosition
   /** Persisted key kept for backwards compatibility; closes the in-page miniplayer on any navigation. */
   logoClosesMiniplayer: boolean
+  /** The small window opens by itself when the tab of a playing video is left, and closes on the way back. */
+  pipOnLeave: boolean
   showDislikes: boolean
   skipSponsors: boolean
   deArrow: boolean
@@ -180,6 +182,7 @@ export const DEFAULT_SETTINGS: Settings = {
   miniplayerWidth: undefined,
   miniplayerPosition: undefined,
   logoClosesMiniplayer: false,
+  pipOnLeave: false,
   showDislikes: true,
   skipSponsors: true,
   deArrow: false,
@@ -283,6 +286,7 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
     miniplayerWidth: coerceMiniplayerWidth(stored.miniplayerWidth),
     miniplayerPosition: coerceMiniplayerPosition(stored.miniplayerPosition),
     logoClosesMiniplayer: typeof stored.logoClosesMiniplayer === 'boolean' ? stored.logoClosesMiniplayer : DEFAULT_SETTINGS.logoClosesMiniplayer,
+    pipOnLeave: stored.pipOnLeave === true,
     showDislikes: typeof stored.showDislikes === 'boolean' ? stored.showDislikes : DEFAULT_SETTINGS.showDislikes,
     skipSponsors: typeof stored.skipSponsors === 'boolean' ? stored.skipSponsors : DEFAULT_SETTINGS.skipSponsors,
     deArrow: typeof stored.deArrow === 'boolean' ? stored.deArrow : DEFAULT_SETTINGS.deArrow,

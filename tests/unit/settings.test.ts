@@ -572,6 +572,19 @@ describe('settings in two open tabs', () => {
   })
 })
 
+describe('every switch in the settings', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('is still turned after a reload', async () => {
+    const switches = Object.entries((await load()).DEFAULT_SETTINGS).filter(([, value]) => typeof value === 'boolean')
+    const turned = Object.fromEntries(switches.map(([name, value]) => [name, !value]))
+    expect(Object.keys(turned)).toContain('pipOnLeave')
+    expect((await load(turned)).getSettings()).toMatchObject(turned)
+  })
+})
+
 describe('automatic Watch later removal', () => {
   afterEach(() => {
     vi.unstubAllGlobals()

@@ -136,6 +136,9 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     ['annotations', 'Annotations', 'annotations|end screen|info cards|cards|overlays'],
     ['auto-chapters', 'Automatic chapters', 'chapters|automatic chapters|auto chapters|transcript|segments|timeline|sections'],
     ['logo-closes-miniplayer', 'Close the miniplayer when navigating', 'miniplayer|mini player|navigate|navigation|route|page|channel|sidebar|guide|logo|home|picture in picture|pip|dock|close|stop'],
+    ['pip-on-leave', 'Picture in picture when leaving the tab', 'picture in picture|pip|small window|mini window|pop out|popout|floating|automatic|switch tabs|tab|leave|background', {
+      fallbackSelector: '[data-setting-row="pip-on-leave"]',
+    }],
     ['sticky-on-scroll', 'Keep the player in view while scrolling', 'sticky|scroll|docked|watch|comments'],
   ]),
   ...group('playback', 'Speed', [

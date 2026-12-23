@@ -970,6 +970,54 @@ test('a video opened during Document PiP still works in the page once the window
   await expect(player.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
 })
 
+test('the small window opens when the tab is left and closes on the way back, once that is turned on (APP-2014)', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.addInitScript(installDocumentPipMock)
+  await page.addInitScript(installMediaSessionSpy)
+  await setupOfflineApp(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await startWatch(page)
+  const see = (hidden: boolean) => page.evaluate((hidden) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => hidden ? 'hidden' : 'visible' })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, hidden)
+  const ask = () => page.evaluate(() => {
+    const handler = (window as unknown as { __msHandlers: Map<string, (() => void) | null> }).__msHandlers.get('enterpictureinpicture')
+    handler?.()
+    return Boolean(handler)
+  })
+  const turnOn = (pipOnLeave: boolean) => page.evaluate(async (pipOnLeave) => {
+    const dynamicImport = new Function('specifier', 'return import(specifier)') as (specifier: string) => Promise<unknown>
+    const { updateSettings } = await dynamicImport('/src/settings.ts') as typeof import('../../src/settings')
+    updateSettings({ pipOnLeave })
+  }, pipOnLeave)
+  const small = page.locator('iframe[data-mock-pip-window="true"]')
+  const inPage = page.locator('.player-slot video')
+  expect(await ask()).toBe(false)
+
+  await turnOn(true)
+  await see(true)
+  await expect.poll(ask).toBe(true)
+  const inSmall = small.contentFrame().locator('video')
+  const at = await currentTimeOf(inSmall)
+  await expect.poll(() => currentTimeOf(inSmall)).toBeGreaterThan(at)
+  await see(false)
+  await expect(small).toHaveCount(0)
+  await expect(inPage).toBeVisible()
+  expect(await inPage.evaluate(video => (video as HTMLVideoElement).paused)).toBe(false)
+
+  // asked for in the browser's own controls with the tab in view, it stays until the person closes it
+  await ask()
+  await expect(small).toHaveCount(1)
+  await see(true)
+  await see(false)
+  await expect(small).toHaveCount(1)
+
+  await turnOn(false)
+  await expect.poll(ask).toBe(false)
+})
+
 test('falls back to native Video PiP with MediaSession handlers when Document PiP is absent and hides PiP only when neither API exists', async ({ page }) => {
   test.setTimeout(120_000)
   await page.addInitScript(installNativePipMock, true)
