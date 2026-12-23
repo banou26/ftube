@@ -108,7 +108,7 @@ const style = css`
     min-width: 0;
   }
 
-  .name {
+  .info .name {
     margin: 0;
     font-size: 2.8rem;
     font-weight: 700;
@@ -119,7 +119,7 @@ const style = css`
     white-space: nowrap;
   }
 
-  .meta {
+  .info .meta {
     margin-top: 0.4rem;
     font-size: 1.4rem;
     color: var(--text-secondary);
