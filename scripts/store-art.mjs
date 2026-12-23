@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os'
 import { extname, join, resolve } from 'node:path'
 import { chromium } from 'playwright'
 
+import { hideFrames } from '../tests/browser/hide-frames.ts'
+
 const ROOT = resolve(import.meta.dirname, '..')
 const BUILD_DIR = join(ROOT, 'build')
 const STORE_DIR = join(ROOT, 'store')
@@ -315,13 +317,7 @@ const openAppPage = async (browser, origin, userAgent, device, path) => {
   await context.route('https://sponsor.ajay.app/**', (route) =>
     route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, json: [] }))
   const page = await context.newPage()
-  await page.addInitScript(() => {
-    const style = document.createElement('style')
-    style.textContent = 'iframe[title="FKN"] { visibility: hidden !important; pointer-events: none !important; }'
-    const add = () => document.documentElement.append(style)
-    if (document.documentElement) add()
-    else document.addEventListener('DOMContentLoaded', add, { once: true })
-  })
+  await page.addInitScript(hideFrames, 'iframe[title="FKN"]')
   await page.goto(`${origin}${path}`)
   await page.waitForFunction(() => document.documentElement.dataset.engine === 'ready', null, { timeout: 90_000 })
   return { context, page }

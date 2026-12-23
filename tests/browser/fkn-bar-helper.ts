@@ -1,5 +1,7 @@
 import type { Page } from '@playwright/test'
 
+import { hideFrames } from './hide-frames'
+
 export type BarState = 'folded' | 'out' | 'docked' | 'floating'
 
 declare global {
@@ -60,10 +62,8 @@ const fakeBar = ({ phone, initialState }: { phone: number, initialState: BarStat
     apply()
   }
   window.addEventListener('resize', apply)
-  const held = document.createElement('style')
-  held.textContent = 'iframe[src^="https://fkn.app/"] { visibility: hidden !important; pointer-events: none !important; }'
   const mount = () => {
-    document.body.append(frame, held)
+    document.body.append(frame)
     apply()
     // If `@fkn/lib` mounts its real (hidden/aborted) broker iframe after `fakeBar` initialized, `mountOverlay()` pushes a
     // zero cover state (`--fkn-cover-height: ''`). Restore our simulated Auto-hide cover height if that happens mid-boot.
@@ -85,6 +85,7 @@ export const installFakeBar = async (page: Page, initialState: BarState = 'folde
   // the fixture's handler for FKN's notice looks in one frame titled FKN, and here two could exist
   await page.removeLocatorHandler(page.frameLocator('iframe[title="FKN"]').getByRole('button', { name: 'Dismiss', exact: true }))
   await page.route('https://fkn.app/**', route => route.abort())
+  await page.addInitScript(hideFrames, 'iframe[src^="https://fkn.app/"]')
   await page.addInitScript(fakeBar, { phone: PHONE, initialState })
 }
 

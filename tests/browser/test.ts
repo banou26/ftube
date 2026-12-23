@@ -2,6 +2,8 @@ import type { BrowserContext, Page } from '@playwright/test'
 
 import { test as base } from '@playwright/test'
 
+import { hideFrames } from './hide-frames'
+
 export { expect } from '@playwright/test'
 
 const fknDismiss = (page: Page) =>
@@ -21,13 +23,7 @@ export const pauseFknNoticeDismissal = (page: Page) => page.removeLocatorHandler
 // and Chrome still hands the click that comes as it folds to FKN's frame (21 of 100 on the logo, measured 2026-12-22)
 export const hideFknNotice = async (page: Page) => {
   await pauseFknNoticeDismissal(page)
-  await page.addInitScript(() => {
-    const style = document.createElement('style')
-    style.textContent = 'iframe[title="FKN"] { visibility: hidden !important; pointer-events: none !important; }'
-    const add = () => document.documentElement.append(style)
-    if (document.documentElement) add()
-    else document.addEventListener('DOMContentLoaded', add, { once: true })
-  })
+  await page.addInitScript(hideFrames, 'iframe[title="FKN"]')
 }
 
 /**

@@ -1,4 +1,5 @@
-import { expect, test } from './test'
+import { installFakeBar } from './fkn-bar-helper'
+import { expect, hideFknNotice, test } from './test'
 
 // FKN's own notice shows only once the day's free data is used, so a frame of the same shape stands in for it
 test('dismissing FKN\'s notice leaves the box being typed in focused', async ({ page }) => {
@@ -17,3 +18,13 @@ test('dismissing FKN\'s notice leaves the box being typed in focused', async ({ 
   await expect(input).toHaveValue('rick as')
   await expect(input).toBeFocused()
 })
+
+for (const [name, hide] of [['hideFknNotice', hideFknNotice], ['installFakeBar', installFakeBar]] as const) {
+  test(`${name} keeps FKN's own frame out of sight once its library has started`, async ({ page }) => {
+    await page.route('https://fkn.app/**', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
+    await hide(page)
+    await page.goto('/settings')
+    // the library names the frame after it wrote its style
+    await expect(page.locator('iframe[src^="https://fkn.app/"][title="FKN"]')).toHaveCSS('visibility', 'hidden', { timeout: 30_000 })
+  })
+}
