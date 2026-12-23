@@ -13,6 +13,7 @@ import {
   downloadPercent,
   formatBytes,
   isDownloadActive,
+  isPast,
   openDownloadDialog,
   saveCompletedAgain,
   useDownloadTray,
@@ -452,7 +453,7 @@ export const DownloadsMenu = () => {
                                 {item.saveState === 'saved' ? 'Save again' : 'Save file'}
                               </button>
                             )
-                            : !isActive && !(item.kept && item.status === 'completed')
+                            : isPast(item)
                               ? (
                                 <button
                                   type='button'

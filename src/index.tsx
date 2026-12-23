@@ -36,7 +36,7 @@ import { getPlayerSession, openPlayer } from './player/session'
 import { applyTheme, getSettings, watchDeviceTheme } from './settings'
 import { setSource } from './sources/runtime'
 import { bindUndoShortcut } from './undo'
-import { fillNewWorkers, lazyCodeList, reloadPage, warmLazyCode } from './warm-code'
+import { lazyCodeList, reloadPage, warmLazyCode } from './warm-code'
 
 const globalStyles = css`
   /* Dark is the base palette; the light block below overrides only what
@@ -487,7 +487,6 @@ render(
 // (measured 2026-11-10 in Chrome, Firefox and WebKit); on watch and shorts routes wait until first-frame so lazy
 // chunk downloads and background group sync never compete with player startup fetches
 if (!bootEmbedSurface) {
-  fillNewWorkers()
   if (isPlayerBootRoute) {
     let started = false
     let unsubscribe = () => {}

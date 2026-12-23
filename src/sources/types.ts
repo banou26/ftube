@@ -480,6 +480,8 @@ export type SourceWatchMeta = {
   id: string
   /** Upstream's own line for a video that no longer exists, which youtube.com shows in place of the whole page. */
   unavailableText?: string
+  /** Set on the page stored with a kept video, which stands in while YouTube gives none. */
+  isStored?: true
   isLive?: boolean
   isMembersOnly?: boolean
   /** True when youtube.com's watch page has no comments section at all, as on a members-only or private video. */

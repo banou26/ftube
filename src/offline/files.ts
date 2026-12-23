@@ -21,12 +21,12 @@ export type KeptAbout = {
 }
 
 /**
- * Whether a video can be kept here. Not on an iPhone or iPad, the ones with `standalone`: their browser clears a site's
- * files after a week without a visit, and it was not tried on one yet.
+ * Whether a video can be kept here. Not on an iPhone or iPad, the only touch screens with `standalone`: it was not tried
+ * on one yet.
  */
 export const canKeep = () =>
   typeof FileSystemFileHandle === 'function' && 'createWritable' in FileSystemFileHandle.prototype
-  && 'locks' in navigator && !('standalone' in navigator)
+  && 'locks' in navigator && !('standalone' in navigator && navigator.maxTouchPoints > 0)
 
 const folders = async () => (await storage.getDirectory()).getDirectoryHandle('kept', { create: true })
 
@@ -63,7 +63,8 @@ export const finishKept = async (about: KeptAbout) => {
   keptVideos.add(about.entry)
 }
 
-const removeFiles = async (id: string) => (await folders()).removeEntry(id, { recursive: true }).catch(() => {})
+// Firefox refuses a private window the folder itself
+const removeFiles = (id: string) => folders().then(kept => kept.removeEntry(id, { recursive: true })).catch(() => {})
 
 export const removeKept = async (id: string) => {
   await removeFiles(id)

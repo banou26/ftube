@@ -2284,6 +2284,8 @@ export const PlayerControls = (
   const playingHeight = state.videoHeight && state.videoHeight > 0 ? state.videoHeight : video.videoHeight
   const playingWidth = state.videoWidth && state.videoWidth > 0 ? state.videoWidth : video.videoWidth
   const optionByHeight = qualityOptions ? new Map(qualityOptions.map(option => [option.height, option])) : undefined
+  // a video kept as its sound alone has no height, and its menu leads back to the picture
+  const canPickQuality = heights.length > 0 || Boolean(kept)
   const playsKept = Boolean(kept?.plays) && !(soundOnly && kept?.quality)
   const resolvedQuality = playsKept ? KEPT : soundOnly ? SOUND_ONLY : resolveQualityDisplay({
     preference: quality,
@@ -2386,7 +2388,7 @@ export const PlayerControls = (
 
   useEffect(() => {
     if (!menu) return
-    if (menu === 'quality' && !heights.length) {
+    if (menu === 'quality' && !canPickQuality) {
       setMenu(undefined)
       return
     }
@@ -2408,7 +2410,7 @@ export const PlayerControls = (
     else if ((menu === 'captions' || menu === 'caption-translate' || menu === 'caption-options' || typeof menu === 'object') && !isMenuEntryVisible('subtitles')) {
       setMenu(undefined)
     }
-  }, [menu, directControl, captionTracks.length, isLive, profile, activePage?.id, hasAnyRootMenuItem, hasAudioLayouts, settings.playerBarLayout, settings.playerMenuHidden, hasDrc, onStableVolume, onAmbientMode, onAnnotations, onTimedComments, allowPip, pipSupported, audioTracks.length, heights.length, onAudioTrack, onRepeat, compactRepeatBar, persist, settings.sleepTimerEnabled])
+  }, [menu, directControl, captionTracks.length, isLive, profile, activePage?.id, hasAnyRootMenuItem, hasAudioLayouts, settings.playerBarLayout, settings.playerMenuHidden, hasDrc, onStableVolume, onAmbientMode, onAnnotations, onTimedComments, allowPip, pipSupported, audioTracks.length, canPickQuality, onAudioTrack, onRepeat, compactRepeatBar, persist, settings.sleepTimerEnabled])
 
   const renderMenuItem = (id: PlayerSettingsMenuItemId) => {
     if (isSwitch(id)) {
@@ -2496,7 +2498,7 @@ export const PlayerControls = (
             key={id}
             icon={QualityIcon}
             detail={resolvedQuality.detail}
-            disabled={heights.length === 0}
+            disabled={!canPickQuality}
             submenu
             onSelect={() => setMenu('quality')}
           >
@@ -3197,7 +3199,7 @@ export const PlayerControls = (
               title={detail ? `${label} · ${detail}` : label}
               aria-haspopup='menu'
               aria-expanded={open}
-              disabled={id === 'quality' && heights.length === 0}
+              disabled={id === 'quality' && !canPickQuality}
               onKeyDown={(event: KeyboardEvent) => {
                 if (event.key === ' ') event.stopPropagation()
                 if (event.key === 'ArrowDown') {

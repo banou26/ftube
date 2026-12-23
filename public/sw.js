@@ -1,6 +1,10 @@
 const SHELL_CACHE = 'ftube-shell-__FTUBE_BUILD_ID__'
+// the build writes the list here (vite.config.ts)
+const FILES = '__FTUBE_FILES__'
 const SHELL_KEY = new Request('/', { method: 'GET' })
 const SKIP_PREFIXES = ['/__yt_scramjet__/', '/__yt_engine__/', '/__oembed', '/oembed', '/api/']
+// a connection can be up and dead, and then no request ever ends
+const PATIENCE_MS = 4_000
 
 const shouldSkip = (pathname) =>
   pathname === '/sw.js'
@@ -13,16 +17,17 @@ const isHtmlResponse = (response) =>
   && !response.redirected
   && (response.headers.get('content-type') ?? '').includes('text/html')
 
+// It takes over once it holds a whole build, and until then the one before it answers with its own: the page of one
+// build opens blank with the files of another. Most of the files come out of the browser's own cache.
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(SHELL_CACHE)
-      .then(async (cache) => {
-        const response = await fetch(SHELL_KEY, { cache: 'no-cache' })
-        if (isHtmlResponse(response)) await cache.put(SHELL_KEY, response)
-      })
-      .catch(() => {})
-      .then(() => self.skipWaiting()),
-  )
+  event.waitUntil((async () => {
+    const cache = await caches.open(SHELL_CACHE)
+    await cache.addAll(FILES.map((file) => new Request(file, { priority: 'low' })))
+    const page = await fetch(SHELL_KEY, { cache: 'no-cache' })
+    if (!isHtmlResponse(page)) throw new Error(`ftube-sw: no page, ${page.status}`)
+    await cache.put(SHELL_KEY, page)
+    await self.skipWaiting()
+  })())
 })
 
 self.addEventListener('activate', (event) => {
@@ -37,6 +42,8 @@ self.addEventListener('activate', (event) => {
   )
 })
 
+const kept = (request) => caches.match(request, { cacheName: SHELL_CACHE })
+
 self.addEventListener('fetch', (event) => {
   const { request } = event
   if (request.method !== 'GET') return
@@ -45,37 +52,21 @@ self.addEventListener('fetch', (event) => {
   if (shouldSkip(url.pathname)) return
 
   if (url.pathname.startsWith('/assets/')) {
-    event.respondWith(
-      caches.open(SHELL_CACHE).then(async (cache) => {
-        const cached = await cache.match(request)
-        if (cached) return cached
-        const response = await fetch(request)
-        if (response.status === 200 && response.type === 'basic' && !response.redirected) {
-          void cache.put(request, response.clone()).catch(() => {})
-        }
-        return response
-      }),
-    )
+    event.respondWith(kept(request).then((file) => file ?? fetch(request)))
     return
   }
 
   if (request.mode === 'navigate') {
-    event.respondWith(
-      caches.open(SHELL_CACHE).then(async (cache) => {
-        try {
-          const response = await fetch(SHELL_KEY, { cache: 'no-cache' })
-          if (isHtmlResponse(response)) {
-            void cache.put(SHELL_KEY, response.clone()).catch(() => {})
-            return response
-          }
-          if (response.redirected) return fetch(request)
-          return response
-        } catch {
-          const cached = await cache.match(SHELL_KEY)
-          if (cached) return cached
-          throw new Error('ftube-sw: navigation failed offline')
-        }
-      }),
-    )
+    event.respondWith((async () => {
+      try {
+        const page = await Promise.race([
+          fetch(SHELL_KEY, { cache: 'no-cache' }),
+          new Promise((_, reject) => { setTimeout(reject, PATIENCE_MS) }),
+        ])
+        return page.redirected ? fetch(request) : page
+      } catch {
+        return await kept(SHELL_KEY) ?? fetch(request)
+      }
+    })())
   }
 })

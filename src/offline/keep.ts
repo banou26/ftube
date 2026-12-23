@@ -16,30 +16,32 @@ import { createFile, finishKept, removeKept, tidyKept, whileKeeping, writeText }
 export const captionsToKeep = ({ captionTracks, translationLanguages, audioFormats }: PlaybackSession, chosen: string | undefined, browser: readonly string[]): CaptionPick[] => {
   const own = detectVideoLanguage(audioTracksOf(audioFormats), captionTracks)
   const picks: CaptionPick[] = [
+    // the player reads the language spoken off it
+    captionTracks.find(track => track.auto),
     chosen ? preferredCaption(captionTracks, translationLanguages, chosen) : defaultTrack(captionTracks, browser[0]),
     ...[...browser, own].map(language => language ? preferredTrack(captionTracks, language) : undefined),
   ].flatMap(pick => !pick ? [] : 'id' in pick ? { trackId: pick.id } : pick)
   return picks.filter((pick, index) => index === picks.findIndex(one => one.trackId === pick.trackId && one.translateTo === pick.translateTo))
 }
 
-const keepCaptions = async (id: string, api: FrameApi, session: PlaybackSession): Promise<CaptionTrack[]> => {
+const readCaptions = async (api: FrameApi, session: PlaybackSession) => {
   const { captionTracks, translationLanguages } = session
-  const kept: CaptionTrack[] = []
+  const read: { track: CaptionTrack, cues: string }[] = []
   for (const pick of captionsToKeep(session, getSettings().captionsLanguage, navigator.languages)) {
     const track = captionTracks.find(one => one.id === pick.trackId)!
-    try {
-      await writeText(id, `captions-${kept.length}`, await api.captionCues(session.id, pick.trackId, pick.translateTo))
-    } catch {
-      continue
-    }
-    kept.push({
-      ...track,
-      ...(pick.translateTo ? { id: `${track.id}>>${pick.translateTo}`, languageCode: pick.translateTo } : {}),
-      label: captionLabel(captionTracks, translationLanguages, pick) ?? track.label,
-      translatable: false,
+    const cues = await api.captionCues(session.id, pick.trackId, pick.translateTo).catch(() => undefined)
+    if (cues === undefined) continue
+    read.push({
+      cues,
+      track: {
+        ...track,
+        ...(pick.translateTo ? { id: `${track.id}>>${pick.translateTo}`, languageCode: pick.translateTo } : {}),
+        label: captionLabel(captionTracks, translationLanguages, pick) ?? track.label,
+        translatable: false,
+      },
     })
   }
-  return kept
+  return read
 }
 
 /** The first of `urls` that answers, as a data URL. */
@@ -76,6 +78,12 @@ const pageToKeep = async (meta: SourceWatchMeta): Promise<SourceWatchMeta> => ({
   commentsHidden: true,
 })
 
+// how a browser refuses to write: a device that is full, and Firefox in a private window
+const REFUSALS: Record<string, string> = {
+  QuotaExceededError: 'Not enough room on this device',
+  SecurityError: 'Videos cannot be kept in this window',
+}
+
 /** Keeps a video on this device, or its sound alone without a `height`, and lists it as a download meanwhile. */
 export const keepVideo = ({ target, height, trackId, qualityLabel }: {
   target: DownloadTarget
@@ -110,11 +118,11 @@ export const keepVideo = ({ target, height, trackId, qualityLabel }: {
         const indexed = <Format extends PlaybackSession['audioFormats'][number]>(formats: Format[]) =>
           formats.filter(({ mimeType, initRange, indexRange }) => initRange && indexRange && MediaSource.isTypeSupported(mimeType))
         const video = height ? pickInitialVideoFormat(indexed(session.videoFormats), { maxHeight: height }) : undefined
-        const audio = pickAudioFormat(indexed(session.audioFormats), { trackId })
+        const audio = pickAudioFormat(indexed(session.audioFormats), { trackId, drc: getSettings().stableVolume })
         if (!audio || (height && !video)) throw new Error('This video cannot be kept')
 
         const rest = Promise.all([
-          keepCaptions(id, api, session).finally(() => void api.closePlayback(session.id).catch(() => {})),
+          readCaptions(api, session).finally(() => void api.closePlayback(session.id).catch(() => {})),
           api.watch(id).then(meta => meta && pageToKeep(meta)).catch(() => undefined),
           picture(...['maxresdefault', 'hqdefault'].map(size => `https://i.ytimg.com/vi/${id}/${size}.jpg`)).catch(() => undefined),
         ])
@@ -137,12 +145,13 @@ export const keepVideo = ({ target, height, trackId, qualityLabel }: {
 
         const [captions, watch, thumbnail] = await rest
         stopIfCancelled()
+        for (const [index, { cues }] of captions.entries()) await writeText(id, `captions-${index}`, cues)
         await finishKept({
           entry: { id, title, channelName, quality: video && (video.qualityLabel ?? `${height}p`), bytes, keptAt: Date.now() },
           durationMs: session.durationMs,
           video,
           audio,
-          captions,
+          captions: captions.map(({ track }) => track),
           watch,
           thumbnail,
         })
@@ -150,10 +159,10 @@ export const keepVideo = ({ target, height, trackId, qualityLabel }: {
       } catch (error) {
         await Promise.allSettled([files.video?.abort(), files.audio?.abort()])
         await removeKept(id)
-        throw (error as Error | undefined)?.name === 'QuotaExceededError' ? new Error('Not enough room on this device') : error
+        throw new Error(REFUSALS[(error as Error | undefined)?.name ?? ''] ?? (error as Error).message, { cause: error })
       }
     })
-    if (!done) throw new Error('Another tab is keeping this video')
+    if (!done) throw new Error('Still busy with this video, try again in a moment')
     return done
   })
 }

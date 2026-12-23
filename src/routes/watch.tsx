@@ -25,6 +25,7 @@ import { AvatarStack, BylineNames, CollaboratorsButton } from '../components/byl
 import { ChatReplay, ChatReplayTeaser } from '../components/chat-replay'
 import { CreatorLink } from '../components/creator-link'
 import { DataFailure } from '../components/data-failure'
+import { useRetryWhenOnline } from '../components/ui/error-boundary'
 import DescriptionBox from '../components/description-box'
 import { isDismissedVideo, useDismissed } from '../components/dismissed-videos'
 import { matchesGlobalFeedRules } from '../feeds/filter'
@@ -1220,6 +1221,16 @@ const WatchPage = () => {
     requestPolicy: 'cache-and-network',
     pause: videoId === ''
   })
+  // YouTube's page takes the place of the one stored with a kept video as soon as it can
+  const standsIn = !watchFetching && watchData?.watch?.isStored === true
+  const askAgain = () => reexecuteWatch({ requestPolicy: 'network-only' })
+  useRetryWhenOnline(askAgain, standsIn)
+  const askedAgain = useRef(false)
+  useEffect(() => {
+    if (!standsIn || askedAgain.current || !navigator.onLine) return
+    askedAgain.current = true
+    askAgain()
+  }, [standsIn])
   const playerSession = usePlayerSession()
   const theater = playerSession.theater
   const inTheater = isTheaterActive(theater)

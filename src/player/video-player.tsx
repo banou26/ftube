@@ -609,11 +609,13 @@ const VideoPlayer = (
   }
   const selectQualityRef = useRef<((height: number | 'auto') => Promise<void>) | undefined>(undefined)
   // a video kept on this device plays from there until a quality is picked
-  const kept = useKeptVideos().find(({ id }) => id === videoId)
-  const [fromDevice, setFromDevice] = useState(() => Boolean(kept) && !isEmbed && !isShort)
+  const kept = useKeptVideos().find(({ id }) => id === videoId && !isEmbed && !isShort)
+  const keptRef = useRef(kept)
+  keptRef.current = kept
+  const [fromDevice, setFromDevice] = useState(Boolean(kept))
   const [keptThumbnail, setKeptThumbnail] = useState<string | undefined>(undefined)
   const [soundPicked, setSoundPicked] = useState(() => !isolateSettings && isSoundOnly())
-  const soundOnly = (soundPicked || (fromDevice && Boolean(kept) && !kept?.quality)) && !isShort
+  const soundOnly = (soundPicked || (fromDevice && kept !== undefined && !kept.quality)) && !isShort
   // what a video keeps as it opens again: after a failure, or with its sound alone and back
   const reopening = useRef<{ paused: boolean, audioTrackId?: string } | undefined>(undefined)
   const [audioTracks, setAudioTracks] = useState<AudioTrack[]>([])
@@ -1108,6 +1110,8 @@ const VideoPlayer = (
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     let settled = false
     let restarting = false
+    // from the copy on this device to the stream or back, with the video left as it was
+    let turns = false
     const before = reopening.current
     reopening.current = undefined
     let startupTimer: ReturnType<typeof setTimeout> | undefined
@@ -1152,9 +1156,10 @@ const VideoPlayer = (
       clearStartupTimer()
       document.removeEventListener('visibilitychange', onVisibility)
       holdPlace()
-      if (fromDevice) {
-        // the browser cleared the files, or another tab did
-        setFromDevice(false)
+      // the browser cleared the files, or the stream lost its connection
+      if (fromDevice || (keptRef.current && !navigator.onLine && restarts.spend())) {
+        turns = true
+        setFromDevice(!fromDevice)
         return
       }
       if (isStreamRefusal(error)) {
@@ -1411,9 +1416,10 @@ const VideoPlayer = (
     })
     return () => {
       // a failure held the place as it came, and what it left behind stands still
-      const plays = settled && !restarting
+      const failed = restarting && !turns
+      const plays = settled && !failed
       if (plays) holdPlace()
-      reopening.current = { paused: plays ? video.paused : !restarting && before?.paused === true, audioTrackId: audioTrackIdRef.current ?? before?.audioTrackId }
+      reopening.current = { paused: plays ? video.paused : !failed && before?.paused === true, audioTrackId: audioTrackIdRef.current ?? before?.audioTrackId }
       abort.abort()
       clearStartupTimer()
       document.removeEventListener('visibilitychange', onVisibility)
@@ -2389,6 +2395,7 @@ const VideoPlayer = (
               title='Retry'
               onClick={() => {
                 restarts.reset()
+                setFromDevice(Boolean(kept))
                 setAttempt((value) => value + 1)
               }}
             >
@@ -2490,7 +2497,7 @@ const VideoPlayer = (
                   onQuality={applyQuality}
                   soundOnly={soundOnly}
                   onSoundOnly={isolateSettings ? undefined : () => updateTabPlayback({ quality: 'sound' })}
-                  kept={!isEmbed && !isShort && kept ? { quality: kept.quality, plays: fromDevice } : undefined}
+                  kept={kept && { quality: kept.quality, plays: fromDevice }}
                   onKept={() => {
                     if (isSoundOnly()) clearTabPlaybackFields({ quality: true })
                     setFromDevice(true)

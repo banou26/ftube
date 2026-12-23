@@ -301,7 +301,7 @@ const saveHistory = (change: (finished: DownloadItem[]) => DownloadItem[]) => {
   const next = change(before).sort((a, b) => b.createdAt - a.createdAt)
   if (writeDownloadHistory(next)) {
     refusedRemovals.clear()
-    for (const { id } of next) storedIds.add(id)
+    for (const { id } of next.filter(isPast)) storedIds.add(id)
   } else {
     const kept = new Set(next.map(({ id }) => id))
     for (const { id } of before) if (!kept.has(id)) refusedRemovals.add(id)
@@ -469,7 +469,7 @@ type DownloadRun = {
     api: DownloadEngine,
     options: StartDownloadOptions,
     take: (track: 'video' | 'audio', bytes: Uint8Array<ArrayBuffer>) => unknown,
-    limits?: { estimatedBytes?: number, maxBytes?: number },
+    estimatedBytes?: number,
   ) => Promise<StartDownloadResult>
 }
 
@@ -489,8 +489,9 @@ export const trackDownload = async (
     if (cancelledIds.has(id)) throw new DOMException('Cancelled', 'AbortError')
   }
   const update = (patch: Partial<DownloadItem>) => updateItem(id, patch)
-  const pull: DownloadRun['pull'] = async (api, options, take, { estimatedBytes, maxBytes = Infinity } = {}) => {
+  const pull: DownloadRun['pull'] = async (api, options, take, estimatedBytes) => {
     stopIfCancelled()
+    const maxBytes = options.toDisk ? Infinity : MAX_DOWNLOAD_BYTES
     const started = await api.startDownload(options)
     remoteIds.set(id, started.downloadId)
     try {
@@ -581,7 +582,7 @@ export const startVideoDownload = (
       videoKey: input.videoKey,
       audioKey: input.audioKey,
       ...(trim ? { startMs: trim.startMs, endMs: trim.endMs } : {}),
-    }, (track, bytes) => chunks[track].push(bytes), { estimatedBytes: input.estimatedBytes, maxBytes: MAX_DOWNLOAD_BYTES })
+    }, (track, bytes) => chunks[track].push(bytes), input.estimatedBytes)
 
     let blob: Blob
     if (input.mode === 'video' || input.container === 'm4a' || trim) {

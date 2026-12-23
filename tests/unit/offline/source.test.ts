@@ -10,6 +10,7 @@ vi.mock('../../../src/offline/files', () => ({ readAbout: vi.fn() }))
 
 const page = (title: string, more = {}) => ({ id: 'a', title, ...more }) as SourceWatchMeta
 const stored = page('Stored')
+const standIn = { ...stored, isStored: true }
 
 beforeEach(() => {
   vi.stubGlobal('navigator', { onLine: true })
@@ -30,19 +31,19 @@ describe('the page of a kept video', () => {
     expect(await read()).toEqual(page('YouTube\'s'))
     expect(watch).toHaveBeenLastCalledWith('a', 'params')
     watch.mockRejectedValueOnce(new Error('no answer'))
-    expect(await read()).toBe(stored)
+    expect(await read()).toEqual(standIn)
     watch.mockResolvedValueOnce(page('Gone', { unavailableText: 'Video unavailable' }))
-    expect(await read()).toBe(stored)
+    expect(await read()).toEqual(standIn)
     watch.mockResolvedValueOnce(undefined)
-    expect(await read()).toBe(stored)
+    expect(await read()).toEqual(standIn)
     watch.mockReturnValueOnce(new Promise(() => {}))
-    expect(await read()).toBe(stored)
+    expect(await read()).toEqual(standIn)
   })
 
   it('is the stored one at once without a connection, with no word to YouTube', async () => {
     vi.stubGlobal('navigator', { onLine: false })
     const watch = vi.fn()
-    expect(await keptWatch(watch)('a')).toBe(stored)
+    expect(await keptWatch(watch)('a')).toEqual(standIn)
     expect(watch).not.toHaveBeenCalled()
   })
 

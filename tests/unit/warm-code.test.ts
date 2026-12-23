@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { fillNewWorkers, reloadPage, warmLazyCode } from '../../src/warm-code'
+import { reloadPage, warmLazyCode } from '../../src/warm-code'
 
 type Link = { rel?: string, crossOrigin?: string, href?: string }
 
@@ -142,21 +142,5 @@ describe('reloadPage', () => {
     answer('/assets/watch-b.js', 200)
     await reloaded
     expect(reloads).toBe(1)
-  })
-})
-
-describe('fillNewWorkers', () => {
-  it('fetches every file of the app the page has or will need once more when a service worker takes over', () => {
-    let takeOver: (() => void) | undefined
-    vi.stubGlobal('location', { origin: 'https://ftube.test' })
-    vi.stubGlobal('navigator', { serviceWorker: { addEventListener: (type: string, listener: () => void) => { if (type === 'controllerchange') takeOver = listener } } })
-    vi.spyOn(performance, 'getEntriesByType').mockReturnValue([
-      'https://ftube.test/assets/index-a.js', 'https://ftube.test/assets/search-b.js', 'https://ftube.test/__oembed', 'https://i.ytimg.com/assets/c.jpg',
-    ].map(name => ({ name }) as PerformanceEntry))
-    fillNewWorkers()
-    warmLazyCode(['/assets/search-b.js', '/assets/watch-d.js'])
-    requests = []
-    takeOver?.()
-    expect(fetched()).toEqual(['/assets/index-a.js', '/assets/search-b.js', '/assets/watch-d.js'])
   })
 })

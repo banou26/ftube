@@ -474,7 +474,7 @@ describe('download store history and flow', () => {
       setItem: (key: string, value: string) => { map.set(key, value) },
     }
     vi.stubGlobal('localStorage', storage)
-    const { downloadItemStatusLabel, isPast, readDownloadHistory, trackDownload } = await loadStore()
+    const { downloadItemStatusLabel, getDownloadTray, isPast, readDownloadHistory, trackDownload } = await loadStore()
     const told: string[] = []
     const listed = { videoId: 'v', title: 'Kept', mode: 'video' as const, container: 'mp4' as const, qualityLabel: '720p', filename: '', kept: true as const }
     const done = await trackDownload(listed, async () => ({ sizeBytes: 3 }), message => told.push(message))
@@ -483,6 +483,8 @@ describe('download store history and flow', () => {
     expect([failed.status, isPast(failed)]).toEqual(['failed', true])
     expect(told).toEqual(['Kept in FTube', 'Download failed: Not enough room'])
     expect(readDownloadHistory(storage).map(({ id }) => id)).toEqual([failed.id])
+    // each stays in the tray until it is dismissed
+    expect(getDownloadTray().items.map(({ id }) => id)).toEqual([failed.id, done.id])
   })
 
   it('includes crop bounds in filename, startDownload payload, and DownloadItem clipLabel', async () => {

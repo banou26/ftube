@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 
-const player = vi.hoisted(() => ({ inDocumentPip: false }))
+const player = vi.hoisted(() => ({ inDocumentPip: false, playingHeight: 720 as number | undefined }))
 vi.mock('../../../src/player/session', () => ({
   getPlayerSession: () => player,
   requestDocumentPip: () => { player.inDocumentPip = true },
@@ -57,14 +57,14 @@ it('opens the small window for a tab that was left and closes that one again, no
   expect(player.inDocumentPip).toBe(true)
 })
 
-it('stays closed while the tab plays the sound alone', async () => {
-  const { updateTabPlayback } = await import('../../../src/player/tab-playback')
+it('stays closed while the sound plays alone', async () => {
   const { startPipOnLeave } = await import('../../../src/player/pip-on-leave')
-  updateTabPlayback({ quality: 'sound' })
+  player.playingHeight = undefined
   startPipOnLeave()
   see(true)
   ask?.()
   expect(player.inDocumentPip).toBe(false)
+  player.playingHeight = 720
 })
 
 it('is offered only where the browser asks a page for its small window', async () => {

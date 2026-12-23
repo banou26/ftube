@@ -3,6 +3,7 @@ import type { PlaybackApi, PlaybackSession } from '../frame/protocol'
 import { startEngine } from '../engine/client'
 import { buildVodManifest, byRange } from '../frame/live-manifest'
 import { openFile, readAbout } from './files'
+import { keptVideos } from './store'
 
 /** Counts a kept video as watched on YouTube, for the history there and the Home feed, as opening its stream would. */
 const countOnYoutube = async (id: string) => {
@@ -15,7 +16,10 @@ const countOnYoutube = async (id: string) => {
 /** What the player asks of a video, answered out of the files of one that is kept. Rejects when they are gone. */
 export const openKept = async (id: string): Promise<{ api: PlaybackApi, thumbnail?: string }> => {
   const about = await readAbout(id)
-  if (!about) throw new Error('This video is no longer kept')
+  if (!about) {
+    keptVideos.remove(id)
+    throw new Error('This video is no longer kept')
+  }
   const { durationMs, captions, thumbnail } = about
   const tracks = {
     video: about.video && { format: about.video, file: await openFile(id, 'video') },
@@ -26,7 +30,8 @@ export const openKept = async (id: string): Promise<{ api: PlaybackApi, thumbnai
   const session: PlaybackSession = {
     id,
     durationMs,
-    manifest: buildVodManifest({ videoFormats, audioFormats, durationMs }, byRange),
+    // YouTube rounds a length to whole seconds, and what lies past the manifest's never plays
+    manifest: buildVodManifest({ videoFormats, audioFormats, durationMs: durationMs + 500 }, byRange),
     videoFormats,
     audioFormats,
     selectedVideoKey: about.video?.key ?? '',

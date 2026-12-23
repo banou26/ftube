@@ -40,7 +40,7 @@ const KEPT: { title: string, what: string }[] = [
   },
   {
     title: 'Videos you keep in FTube',
-    what: 'For each video you choose to keep: its picture and sound, or its sound alone, captions in your languages and its own, its page (title, description, chapters, channel, pictures and counts), its size and when you kept it. A video stays until you remove it on the Downloads page or clear site data, and the browser may delete it when this device runs out of room.',
+    what: 'For each video you choose to keep: its ID, its picture and sound, or its sound alone, with their quality, size and length, captions in your languages and its own, its page (title, description, chapters, hashtags, dates, counts, music, summary, how it was made, most replayed parts, channel and pictures), and when you kept it. A video stays until you remove it on the Downloads page or clear site data, and the browser may delete it when this device runs out of room or after weeks without a visit.',
   },
   {
     title: 'Channel groups',

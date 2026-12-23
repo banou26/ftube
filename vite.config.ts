@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -281,8 +281,10 @@ export default defineConfig({
           if (!shouldWrite || !swBuildId) return
           const swPath = resolve(outDir, 'sw.js')
           if (!existsSync(swPath)) return
+          // what any page may need without a connection, so not the easter egg's 2.5 MB of data
+          const files = readdirSync(resolve(outDir, 'assets')).filter(name => /\.(?:js|css|woff2)$/.test(name)).map(name => `/assets/${name}`)
           const current = readFileSync(swPath, 'utf8')
-          writeFileSync(swPath, current.replaceAll('__FTUBE_BUILD_ID__', swBuildId), 'utf8')
+          writeFileSync(swPath, current.replace('__FTUBE_BUILD_ID__', swBuildId).replace("'__FTUBE_FILES__'", JSON.stringify(files)), 'utf8')
         },
       },
     ]

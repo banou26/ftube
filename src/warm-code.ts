@@ -1,4 +1,3 @@
-let warmed: readonly string[] = []
 let waiting: string[] = []
 
 const warm = () => {
@@ -19,21 +18,6 @@ const warm = () => {
 }
 
 /**
- * Hands each service worker that takes over from now on the files the page has loaded so far. It begins with an empty
- * cache, deletes the one before it and keeps only what passes through it, so without this the site would not open
- * offline after a first visit or a deploy. The files come out of the browser's own cache.
- */
-export const fillNewWorkers = () => {
-  navigator.serviceWorker?.addEventListener('controllerchange', () => {
-    const loaded = performance.getEntriesByType('resource').map(({ name }) => name.replace(location.origin, ''))
-    // that list ends at 250 entries, pictures included, and the lazy files come late in it
-    for (const href of new Set([...loaded, ...warmed])) {
-      if (href.startsWith('/assets/')) void fetch(href, { priority: 'low' }).catch(() => {})
-    }
-  })
-}
-
-/**
  * Downloads each file of code in `hrefs` and adds it to the document without running it, so a page opened later still
  * has its code during a network drop, or after a deploy removed its files.
  *
@@ -43,7 +27,6 @@ export const fillNewWorkers = () => {
  * fetched again when the browser comes back online and every `retryMs`; one answering 404 (a deploy removed it) is not.
  */
 export const warmLazyCode = (hrefs: readonly string[], retryMs = 30_000) => {
-  warmed = hrefs
   waiting = [...hrefs]
   addEventListener('online', () => void warm())
   setInterval(() => {
