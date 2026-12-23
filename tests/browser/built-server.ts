@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { cpSync, existsSync, mkdtempSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { extname } from 'node:path'
+import { extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const BUILD = fileURLToPath(new URL('../../build/', import.meta.url))
@@ -26,7 +26,7 @@ const fileAt = (root: string, path: string) => path.includes('..')
 
 /** Another build of the app in a folder of its own, which differs in the name of the file the page starts with. */
 export const nextBuild = () => {
-  const root = `${mkdtempSync(`${tmpdir()}/ftube-build-`)}/`
+  const root = join(mkdtempSync(join(tmpdir(), 'ftube-build-')), '/')
   cpSync(BUILD, root, { recursive: true })
   const entry = /src="\/assets\/([\w-]+\.js)/.exec(readFileSync(`${root}index.html`, 'utf8'))![1]!
   renameSync(`${root}assets/${entry}`, `${root}assets/app-next.js`)
