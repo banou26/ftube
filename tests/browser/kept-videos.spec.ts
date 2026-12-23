@@ -1,29 +1,14 @@
 import type { Page } from '@playwright/test'
 import type { DownloadFormatOption, PlaybackFormat, PlaybackSession } from '../../src/frame/protocol'
 
-import { readFileSync } from 'node:fs'
-
 import { buildVodManifest, byRange } from '../../src/frame/live-manifest'
 import { disconnect, startBuildServer } from './built-server'
+import { AUDIO, CAPTIONS, FILES, VIDEO } from './fixtures/kept-files'
 import { installEngineHook, wrapStartLocalEngineSource } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
 import { expect, hideFknNotice, test } from './test'
 
-/* These run on the built app (`npm run build` first), as only that opens without a connection. The two files are made
-   with ffmpeg 8 the way YouTube's are, 16 s each with their index ahead of the media:
-     -f lavfi -i testsrc2=size=256x144:rate=12:duration=16 -c:v libvpx-vp9 -b:v 40k -g 24 -keyint_min 24
-       -movflags +dash+global_sidx+frag_keyframe+empty_moov+default_base_moof kept-video.mp4
-     -f lavfi -i sine=frequency=330:duration=16 -c:a libopus -b:a 16k -ac 1 -dash 1 -cluster_time_limit 2000
-       -cues_to_front 1 kept-audio.webm */
-
-const VIDEO: PlaybackFormat = {
-  key: '278:', itag: 278, mimeType: 'video/mp4; codecs="vp09.00.10.08"', bitrate: 52_000,
-  width: 256, height: 144, qualityLabel: '144p', fps: 12, initRange: { start: 0, end: 778 }, indexRange: { start: 779, end: 914 },
-}
-const AUDIO: PlaybackFormat = {
-  key: '249:', itag: 249, mimeType: 'audio/webm; codecs="opus"', bitrate: 18_000,
-  audioChannels: 1, initRange: { start: 0, end: 511 }, indexRange: { start: 512, end: 678 },
-}
+/* These run on the built app (`npm run build` first), as only that opens without a connection. */
 
 const SESSION: PlaybackSession = {
   id: 'stream',
@@ -42,8 +27,6 @@ const SESSION: PlaybackSession = {
 
 const choice = (format: PlaybackFormat, more: Pick<DownloadFormatOption, 'kind' | 'container' | 'codec' | 'qualityLabel'>): DownloadFormatOption =>
   ({ ...format, ...more, estimatedBytes: 50_000 })
-
-const file = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url)).toString('base64')
 
 let origin = ''
 let closeServer: (() => Promise<void>) | undefined
@@ -73,7 +56,7 @@ const open = async (page: Page, path: string, held?: 'download' | 'stream') => {
     headers: { 'access-control-allow-origin': '*' },
     body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"><rect width="16" height="9" fill="teal"/></svg>',
   }))
-  await installEngineHook(page, ({ session, formats, files, held }) => {
+  await installEngineHook(page, ({ session, formats, files, captions, held }) => {
     const bytes = (base64: string) => Uint8Array.from(atob(base64), char => char.charCodeAt(0)).buffer
     const media = { video: bytes(files.video), audio: bytes(files.audio) }
     const told: Told = { opened: [], closed: [], prefetched: [], segments: 0, downloads: [], settling: Number(sessionStorage.getItem('settling')) }
@@ -98,7 +81,7 @@ const open = async (page: Page, path: string, held?: 'download' | 'stream') => {
           }
           return { track, kind, generation, formatKey: '', mimeType: `${track}/mp4`, elapsedMs: 0, data: media[track].slice(range.start, (range.end ?? Infinity) + 1) }
         }
-        if (method === 'captionCues') return 'WEBVTT\n\n00:00.000 --> 00:16.000\nHello from the train\n'
+        if (method === 'captionCues') return captions
         if (method === 'startDownload') {
           told.downloads.push(args[0])
           ;({ mode } = args[0] as { mode: string })
@@ -137,7 +120,8 @@ const open = async (page: Page, path: string, held?: 'download' | 'stream') => {
       videoFormats: [choice(VIDEO, { kind: 'video', container: 'mp4', codec: 'VP9', qualityLabel: '144p' })],
       audioFormats: [choice(AUDIO, { kind: 'audio', container: 'webm', codec: 'Opus', qualityLabel: '18 kbps' })],
     },
-    files: { video: file('kept-video.mp4'), audio: file('kept-audio.webm') },
+    files: FILES,
+    captions: CAPTIONS,
     held,
   })
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -183,8 +167,7 @@ const qualities = async (page: Page) => {
 }
 const pickQuality = async (page: Page, name: string) => (await qualities(page)).filter({ hasText: name }).click()
 
-const CAPTIONS = 'WEBVTT\n\n00:00.000 --> 00:16.000\nHello from the train\n'.length
-const KEPT = { 'dockvid0001/about.json': 'about', 'dockvid0001/audio': 36_598, 'dockvid0001/captions-0': CAPTIONS, 'dockvid0001/video': 103_911 }
+const KEPT = { 'dockvid0001/about.json': 'about', 'dockvid0001/audio': 36_598, 'dockvid0001/captions-0': CAPTIONS.length, 'dockvid0001/video': 103_911 }
 
 test('a kept video plays without a connection in a page opened then, with its captions and chapters (APP-2019)', async ({ page }) => {
   await open(page, '/watch?v=dockvid0001')
@@ -293,7 +276,7 @@ test('a video kept as its sound alone plays that, and goes for good when it is r
   await open(page, '/watch?v=dockvid0001')
   await keep(page, 'Audio')
   await expect(tray(page).getByText('Kept in FTube')).toBeVisible()
-  expect(await onDevice(page)).toEqual({ 'dockvid0001/about.json': 'about', 'dockvid0001/audio': 36_598, 'dockvid0001/captions-0': CAPTIONS })
+  expect(await onDevice(page)).toEqual({ 'dockvid0001/about.json': 'about', 'dockvid0001/audio': 36_598, 'dockvid0001/captions-0': CAPTIONS.length })
   await disconnect(page)
   await page.reload()
   await expect.poll(() => at(page), { timeout: 30_000 }).toBeGreaterThan(1)
