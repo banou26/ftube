@@ -56,26 +56,33 @@ test.beforeAll(async () => {
 
 test.afterAll(() => closeServer?.())
 
-type Told = { opened: string[], segments: number, downloads: unknown[] }
+type Told = { opened: unknown[], segments: number, downloads: unknown[] }
 
 const told = (page: Page) => page.evaluate(() => (window as unknown as { told: Told }).told)
 
-/** A YouTube that has one video, and that no call reaches without a connection. */
-const open = async (page: Page, path: string) => {
+/** A YouTube that has one video, and that no call reaches without a connection. With `held`, the first download stops halfway. */
+const open = async (page: Page, path: string, held = false) => {
   await hideFknNotice(page)
   await installMockPlayback(page)
-  await installEngineHook(page, ({ session, formats, files }) => {
+  await page.route('https://i.ytimg.com/**', route => route.fulfill({
+    contentType: 'image/svg+xml',
+    headers: { 'access-control-allow-origin': '*' },
+    body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"><rect width="16" height="9" fill="teal"/></svg>',
+  }))
+  await installEngineHook(page, ({ session, formats, files, held }) => {
     const bytes = (base64: string) => Uint8Array.from(atob(base64), char => char.charCodeAt(0)).buffer
     const media = { video: bytes(files.video), audio: bytes(files.audio) }
     const told: Told = { opened: [], segments: 0, downloads: [] }
     Object.assign(window, { told })
+    let cancelled = () => {}
     let polls = 0
+    let mode = ''
     return {
       call: async ({ method, args, next }) => {
         if (!navigator.onLine) throw new TypeError('Failed to fetch')
         if (method === 'downloadFormats') return formats
         if (method === 'openPlayback') {
-          told.opened.push(String(args[0]))
+          told.opened.push(args[4] ?? {})
           return session
         }
         if (method === 'requestSegment') {
@@ -86,18 +93,22 @@ const open = async (page: Page, path: string) => {
         if (method === 'captionCues') return 'WEBVTT\n\n00:00.000 --> 00:16.000\nHello from the train\n'
         if (method === 'startDownload') {
           told.downloads.push(args[0])
+          ;({ mode } = args[0] as { mode: string })
+          polls = 0
           return { downloadId: 'one', container: 'mp4', mimeType: 'video/mp4' }
         }
         if (method === 'pollDownload') {
           polls += 1
+          if (held && told.downloads.length === 1 && polls === 2) await new Promise<void>((resolve) => { cancelled = resolve })
           const half = media.video.byteLength >> 1
           return {
-            videoChunks: [polls === 1 ? media.video.slice(0, half) : media.video.slice(half)],
+            videoChunks: mode === 'video' ? [polls === 1 ? media.video.slice(0, half) : media.video.slice(half)] : [],
             audioChunks: polls === 1 ? [] : [media.audio.slice(0)],
             loadedBytes: polls * 70_000,
             done: polls === 2,
           }
         }
+        if (method === 'cancelDownload') return cancelled()
         if (method === 'watch') {
           return { ...await next(...args) as object, chapters: [{ title: 'The start', startSeconds: 0 }, { title: 'The end', startSeconds: 8 }] }
         }
@@ -114,6 +125,7 @@ const open = async (page: Page, path: string) => {
       audioFormats: [choice(AUDIO, { kind: 'audio', container: 'webm', codec: 'Opus', qualityLabel: '18 kbps' })],
     },
     files: { video: file('kept-video.mp4'), audio: file('kept-audio.webm') },
+    held,
   })
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(origin + path)
@@ -122,40 +134,162 @@ const open = async (page: Page, path: string) => {
 const player = (page: Page) => page.locator('main [data-player-root]')
 const at = (page: Page) => player(page).locator('video').evaluate(video => (video as HTMLVideoElement).currentTime).catch(() => 0)
 const wide = (page: Page) => player(page).locator('video').evaluate(video => (video as HTMLVideoElement).videoWidth)
+const seek = (page: Page, to: number) =>
+  player(page).locator('video').evaluate((video, to) => { (video as HTMLVideoElement).currentTime = to }, to)
+
+/** What lies on the device: each file of each video by its size, but for the sizes that vary. */
+const onDevice = (page: Page) => page.evaluate(async () => {
+  const kept = await (await navigator.storage.getDirectory()).getDirectoryHandle('kept', { create: true })
+  const found: Record<string, number | string> = {}
+  for await (const [id, folder] of kept as unknown as AsyncIterable<[string, FileSystemDirectoryHandle]>) {
+    for await (const [name, file] of folder as unknown as AsyncIterable<[string, FileSystemFileHandle]>) {
+      found[`${id}/${name}`] = name === 'about.json' ? 'about' : (await file.getFile()).size
+    }
+  }
+  return found
+})
+
+/** Ends the connection, once the service worker has every file the app opens from without one. */
+const disconnect = async (page: Page) => {
+  await expect.poll(() => page.evaluate(async () => {
+    const [name] = await caches.keys()
+    const kept = new Set((await (await caches.open(name!)).keys()).map(({ url }) => url))
+    return performance.getEntriesByType('resource').map(({ name }) => name).filter(url => url.startsWith(`${location.origin}/assets/`) && !kept.has(url))
+  }), { timeout: 30_000 }).toEqual([])
+  await page.context().setOffline(true)
+}
 
 const keep = async (page: Page, tab?: string) => {
   await page.locator('main').getByRole('button', { name: 'Download', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Download' })
   if (tab) await dialog.getByRole('tab', { name: tab }).click()
   await dialog.getByRole('button', { name: 'Keep in FTube' }).click()
-  await expect(page.getByRole('dialog', { name: 'Downloads' }).getByText('Kept in FTube')).toBeVisible()
 }
+const tray = (page: Page) => page.getByRole('dialog', { name: 'Downloads' })
 
-test('a kept video plays without a connection in a page opened then, with its captions and chapters (APP-2019)', async ({ page, context }) => {
+const quality = (page: Page) => player(page).getByRole('button', { name: 'Quality', exact: true })
+const qualities = async (page: Page) => {
+  await player(page).hover()
+  await quality(page).click()
+  return player(page).getByRole('menu', { name: 'Quality', exact: true }).getByRole('menuitem')
+}
+const pickQuality = async (page: Page, name: string) => (await qualities(page)).filter({ hasText: name }).click()
+
+const CAPTIONS = 'WEBVTT\n\n00:00.000 --> 00:16.000\nHello from the train\n'.length
+const KEPT = { 'dockvid0001/about.json': 'about', 'dockvid0001/audio': 36_598, 'dockvid0001/captions-0': CAPTIONS, 'dockvid0001/video': 103_911 }
+
+test('a kept video plays without a connection in a page opened then, with its captions and chapters (APP-2019)', async ({ page }) => {
   await open(page, '/watch?v=dockvid0001')
   await expect.poll(() => at(page), { timeout: 60_000 }).toBeGreaterThan(1)
-  expect(await told(page)).toMatchObject({ opened: ['dockvid0001'], downloads: [] })
   await keep(page)
+  await expect(tray(page).getByText('Kept in FTube')).toBeVisible()
   expect((await told(page)).downloads).toEqual([{ videoId: 'dockvid0001', mode: 'video', videoKey: VIDEO.key, audioKey: AUDIO.key, toDisk: true }])
+  expect(await onDevice(page)).toEqual(KEPT)
 
-  // every file of the app is where it opens from without a connection
-  await expect.poll(() => page.evaluate(async () => {
-    const [name] = await caches.keys()
-    const kept = new Set((await (await caches.open(name!)).keys()).map(({ url }) => url))
-    return performance.getEntriesByType('resource').map(({ name }) => name).filter(url => url.startsWith(`${location.origin}/assets/`) && !kept.has(url))
-  }), { timeout: 30_000 }).toEqual([])
-  await context.setOffline(true)
-  await page.goto(`${origin}/downloads`)
+  await disconnect(page)
+  await page.goto(`${origin}/`)
+  await page.getByRole('alert').getByRole('link', { name: 'Downloads' }).click()
   const kept = page.getByRole('region', { name: 'Kept in FTube' })
   await expect(kept).toContainText('1 video · 137.2 KB')
+  await expect(kept).toContainText('144p')
   await kept.getByRole('link', { name: 'First Search Video' }).click()
   await expect.poll(() => at(page), { timeout: 30_000 }).toBeGreaterThan(1)
   expect(await wide(page)).toBe(256)
   await expect(page.getByRole('heading', { name: 'First Search Video', level: 1 })).toBeVisible()
   await page.keyboard.press('c')
   await expect(player(page).getByText('Hello from the train')).toBeVisible()
-  await player(page).locator('video').evaluate((video) => { (video as HTMLVideoElement).currentTime = 12 })
+  await seek(page, 12)
   await expect.poll(() => at(page)).toBeGreaterThan(13)
   await expect(player(page).getByText('The end')).toBeVisible()
+  // nothing but the copy could play here
+  await expect((await qualities(page)).filter({ hasText: 'Auto' })).toBeDisabled()
   expect(await told(page)).toMatchObject({ opened: [], segments: 0 })
+})
+
+test('with a connection the copy plays too and counts as watched, until a quality is picked (APP-2019)', async ({ page }) => {
+  await open(page, '/watch?v=dockvid0001')
+  await expect.poll(() => at(page), { timeout: 60_000 }).toBeGreaterThan(1)
+  await keep(page)
+  await expect(tray(page).getByText('Kept in FTube')).toBeVisible()
+  // the stream that plays goes on, and offers the copy
+  await expect((await qualities(page)).filter({ hasText: 'Kept in FTube' })).toContainText('144p')
+
+  await page.reload()
+  await expect.poll(() => at(page), { timeout: 30_000 }).toBeGreaterThan(1)
+  await expect(quality(page)).toHaveAccessibleDescription('Kept in FTube')
+  // the one stream opened is the word to YouTube that somebody watches, and it loads nothing
+  await expect.poll(() => told(page)).toMatchObject({ opened: [{ prewarm: false }], segments: 0 })
+  await expect(await qualities(page)).toHaveText(['Auto', 'Sound only', /^Kept in FTube/])
+  await page.keyboard.press('Escape')
+
+  await page.keyboard.press('k')
+  await seek(page, 9)
+  await pickQuality(page, 'Sound only')
+  await expect(quality(page)).toHaveAccessibleDescription('Sound only')
+  await expect(player(page).locator('.poster')).toBeVisible()
+  expect((await told(page)).segments).toBe(0)
+  await pickQuality(page, 'Kept in FTube')
+  await expect(quality(page)).toHaveAccessibleDescription('Kept in FTube')
+  await expect(player(page).locator('.poster')).toHaveCount(0)
+  expect((await told(page)).segments).toBe(0)
+
+  await pickQuality(page, 'Auto')
+  await expect.poll(async () => (await told(page)).segments).toBeGreaterThan(0)
+  await expect(quality(page)).not.toHaveAccessibleDescription('Kept in FTube')
+  await expect.poll(() => at(page)).toBe(9)
+  await expect(await qualities(page)).toHaveText([/^Auto/, 'Sound only', /^Kept in FTube/, '144p'])
+})
+
+test('a video kept as its sound alone plays that, and goes for good when it is removed (APP-2019)', async ({ page, context }) => {
+  await open(page, '/watch?v=dockvid0001')
+  await keep(page, 'Audio')
+  await expect(tray(page).getByText('Kept in FTube')).toBeVisible()
+  expect(await onDevice(page)).toEqual({ 'dockvid0001/about.json': 'about', 'dockvid0001/audio': 36_598, 'dockvid0001/captions-0': CAPTIONS })
+  await disconnect(page)
+  await page.reload()
+  await expect.poll(() => at(page), { timeout: 30_000 }).toBeGreaterThan(1)
+  await expect(player(page).locator('.poster')).toHaveAttribute('src', /^data:image\/svg/)
+  await expect(quality(page)).toHaveAccessibleDescription('Kept in FTube')
+
+  await context.setOffline(false)
+  await page.goto(`${origin}/downloads`)
+  const kept = page.getByRole('region', { name: 'Kept in FTube' })
+  await expect(kept).toContainText('Sound only')
+  await kept.getByRole('button', { name: 'Remove kept video First Search Video' }).click()
+  const question = page.getByRole('dialog', { name: 'Remove kept video?' })
+  await expect(question).toContainText('First Search Video will be deleted from this device.')
+  await question.getByRole('button', { name: 'Remove' }).click()
+  await expect(kept).toHaveCount(0)
+  await expect.poll(() => onDevice(page)).toEqual({})
+})
+
+test('files the browser cleared leave the stream, and their place on the list goes (APP-2019)', async ({ page }) => {
+  await open(page, '/watch?v=dockvid0001')
+  await keep(page)
+  await expect(tray(page).getByText('Kept in FTube')).toBeVisible()
+  await page.evaluate(async () => (await navigator.storage.getDirectory()).removeEntry('kept', { recursive: true }))
+  await page.reload()
+  await expect.poll(() => at(page), { timeout: 30_000 }).toBeGreaterThan(1)
+  expect((await told(page)).segments).toBeGreaterThan(0)
+  await expect(quality(page)).not.toHaveAccessibleDescription('Kept in FTube')
+  await page.goto(`${origin}/downloads`)
+  await expect(page.getByText('No downloads yet')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Kept in FTube' })).toHaveCount(0)
+})
+
+test('one that is cancelled, or finds no room, leaves nothing on the device (APP-2019)', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'only Chromium lets a test say how much room a site has')
+  await open(page, '/watch?v=dockvid0001', true)
+  await keep(page)
+  await expect.poll(async () => Object.keys(await onDevice(page))).toContain('dockvid0001/audio')
+  await tray(page).getByRole('button', { name: /^Cancel/ }).click()
+  await expect.poll(() => onDevice(page)).toEqual({})
+
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: 60_000 })
+  await keep(page)
+  await expect(tray(page).getByText('Not enough room on this device')).toBeVisible()
+  await expect.poll(() => onDevice(page)).toEqual({})
+  await page.goto(`${origin}/downloads`)
+  await expect(page.getByRole('region', { name: 'Kept in FTube' })).toHaveCount(0)
 })
