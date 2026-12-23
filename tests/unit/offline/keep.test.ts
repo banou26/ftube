@@ -187,9 +187,11 @@ describe('keepVideo', () => {
     expect(await keepVideo(TARGET, bare.start)).toMatchObject({ status: 'failed', error: 'This video cannot be kept' })
     expect(bare.api.startDownload).not.toHaveBeenCalled()
 
-    // Firefox in a private window
-    vi.mocked(createFile).mockRejectedValueOnce(Object.assign(new Error('Security error when calling GetDirectory'), { name: 'SecurityError' }))
-    expect(await keepVideo(TARGET, start)).toMatchObject({ status: 'failed', error: 'Videos cannot be kept in this window' })
+    // Firefox and Safari in a private window
+    for (const name of ['SecurityError', 'UnknownError']) {
+      vi.mocked(createFile).mockRejectedValueOnce(Object.assign(new Error('The browser\'s own words'), { name }))
+      expect(await keepVideo(TARGET, start)).toMatchObject({ status: 'failed', error: 'Videos cannot be kept in this window' })
+    }
 
     vi.mocked(whileKeeping).mockResolvedValueOnce(undefined)
     vi.mocked(removeKept).mockClear()

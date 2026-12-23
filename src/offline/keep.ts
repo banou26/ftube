@@ -78,10 +78,11 @@ const pageToKeep = async (meta: SourceWatchMeta): Promise<SourceWatchMeta> => ({
   commentsHidden: true,
 })
 
-// how a browser refuses to write: a device that is full, and Firefox in a private window
+// how a browser refuses to write: a device that is full, and a private window of Firefox and of Safari
 const REFUSALS: Record<string, string> = {
   QuotaExceededError: 'Not enough room on this device',
   SecurityError: 'Videos cannot be kept in this window',
+  UnknownError: 'Videos cannot be kept in this window',
 }
 
 /** Keeps a video on this device, or its sound alone without a `height`, and lists it as a download meanwhile. */
