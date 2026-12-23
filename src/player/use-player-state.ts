@@ -4,6 +4,8 @@ import type { SeekWindow } from './seek-window'
 
 import { useEffect, useState } from 'preact/hooks'
 
+import { volumeOf } from './volume'
+
 export type PlayerState = {
   paused: boolean
   ended: boolean
@@ -89,7 +91,7 @@ const read = (
   currentTime: video.currentTime,
   duration: Number.isFinite(video.duration) ? video.duration : 0,
   buffered: bufferedAhead(video.buffered, video.currentTime),
-  volume: video.volume,
+  volume: volumeOf(video),
   muted: video.muted,
   playbackRate: video.playbackRate,
   buffering,

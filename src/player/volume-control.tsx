@@ -1,11 +1,12 @@
-import type { TargetedEvent } from 'preact'
+import type { TargetedEvent, TargetedKeyboardEvent, TargetedPointerEvent } from 'preact'
 
 import { css } from '@emotion/react'
 import { Volume1, Volume2, VolumeX } from 'lucide-react'
 import { useEffect, useRef } from 'preact/hooks'
 
 import { updateSettings } from '../settings'
-import { applyVideoVolume, bindWheelVolume, effectiveVolumeOf, toggleVideoMute } from './volume'
+import { LOUDEST } from './louder'
+import { applyVideoVolume, bindWheelVolume, effectiveVolumeOf, stepVideoVolume, toggleVideoMute } from './volume'
 
 const rangeStyle = css`
   flex: none;
@@ -20,7 +21,7 @@ const rangeStyle = css`
   &::-webkit-slider-runnable-track {
     height: 0.2rem;
     border-radius: 0.1rem;
-    background: linear-gradient(to right, #ffffff var(--fill), var(--vol-track) var(--fill));
+    background: linear-gradient(to right, #ffb84d var(--louder), #ffffff var(--louder) var(--fill), var(--vol-track) var(--fill));
   }
 
   &::-webkit-slider-thumb {
@@ -43,7 +44,7 @@ const rangeStyle = css`
   &::-moz-range-progress {
     height: 0.2rem;
     border-radius: 0.1rem;
-    background: #ffffff;
+    background: linear-gradient(to right, #ffb84d var(--louder), #ffffff var(--louder));
   }
 
   &::-moz-range-thumb {
@@ -142,6 +143,24 @@ export const VolumeControl = ({
 
   const config = VARIANT_CONFIG[variant]
   const effectiveVolume = effectiveVolumeOf(state)
+
+  // The slider ends at 100%. Only a drag from there goes on past it, as one from below often ends beyond the slider.
+  const draggedFull = useRef(false)
+  const onDrag = (event: TargetedPointerEvent<HTMLInputElement>) => {
+    if (!event.buttons || !draggedFull.current) return
+    const { right, width } = event.currentTarget.getBoundingClientRect()
+    const volume = Math.round(Math.min(LOUDEST, 1 + Math.max(0, event.clientX - right) / (2 * width)) * 100) / 100
+    if (volume !== effectiveVolume) onWheelRef.current?.(applyVideoVolume(video, volume))
+  }
+  const onSliderKey = (event: TargetedKeyboardEvent<HTMLInputElement>) => {
+    const step = /^Arrow(Up|Right)$/.test(event.key) ? 1 : /^Arrow(Down|Left)$/.test(event.key) ? -1 : 0
+    if (step === 0 || effectiveVolume <= 1) return
+    event.preventDefault()
+    const next = stepVideoVolume(video, step)
+    commitVolume(next)
+    onWheelRef.current?.(next)
+  }
+
   const VolumeIcon = effectiveVolume === 0 ? VolumeX : effectiveVolume < 0.5 ? Volume1 : Volume2
 
   const button = (
@@ -164,7 +183,7 @@ export const VolumeControl = ({
       min={0}
       max={1}
       step={0.01}
-      value={effectiveVolume}
+      value={Math.min(1, effectiveVolume)}
       aria-label='Volume'
       aria-valuetext={`${Math.round(effectiveVolume * 100)}%`}
       style={{
@@ -172,15 +191,22 @@ export const VolumeControl = ({
         '--vol-height': config.height,
         '--vol-thumb': config.thumb,
         '--vol-track': config.track,
-        '--fill': `calc(${config.halfThumb} + ${effectiveVolume} * (100% - ${config.thumb}))`,
+        '--fill': `calc(${config.halfThumb} + ${Math.min(1, effectiveVolume)} * (100% - ${config.thumb}))`,
+        '--louder': `${Math.max(0, effectiveVolume - 1) * 100}%`,
       }}
-      onPointerDown={onAdjustingChange ? () => onAdjustingChange(true) : undefined}
+      onPointerDown={() => {
+        draggedFull.current = effectiveVolume >= 1
+        onAdjustingChange?.(true)
+      }}
+      onPointerMove={onDrag}
+      onKeyDown={onSliderKey}
       onPointerUp={onAdjustingChange ? () => onAdjustingChange(false) : undefined}
       onPointerCancel={onAdjustingChange ? () => onAdjustingChange(false) : undefined}
       onLostPointerCapture={onAdjustingChange ? () => onAdjustingChange(false) : undefined}
       onBlur={onAdjustingChange ? () => onAdjustingChange(false) : undefined}
       onInput={(event: TargetedEvent<HTMLInputElement>) => {
         const value = Number(event.currentTarget.value)
+        if (value < 1) draggedFull.current = false
         commitVolume(applyVideoVolume(video, value))
       }}
     />

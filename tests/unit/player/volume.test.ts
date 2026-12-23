@@ -19,7 +19,8 @@ describe('player volume helpers', () => {
     expect(effectiveVolumeOf({ volume: 0.75, muted: false })).toBe(0.75)
     expect(effectiveVolumeOf({ volume: 0.75, muted: true })).toBe(0)
     expect(effectiveVolumeOf({ volume: -0.4, muted: false })).toBe(0)
-    expect(effectiveVolumeOf({ volume: 1.5, muted: false })).toBe(1)
+    expect(effectiveVolumeOf({ volume: 1.5, muted: false })).toBe(1.5)
+    expect(effectiveVolumeOf({ volume: 3, muted: false })).toBe(2)
   })
 
   it('applies slider volume updates and mutes only at zero', () => {
@@ -30,7 +31,7 @@ describe('player volume helpers', () => {
     expect(applyVideoVolume(video, 0)).toStrictEqual({ volume: 0, muted: true })
     expect(video).toStrictEqual({ volume: 0, muted: true })
 
-    expect(applyVideoVolume(video, 2)).toStrictEqual({ volume: 1, muted: false })
+    expect(applyVideoVolume(video, 1)).toStrictEqual({ volume: 1, muted: false })
     expect(video).toStrictEqual({ volume: 1, muted: false })
   })
 

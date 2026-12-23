@@ -72,6 +72,7 @@ import type { NativeTransitionController } from './ios-playback'
 
 import { getFullscreenElement, subscribeFullscreen, togglePlayerFullscreen } from './fullscreen'
 import { bindNativeTransitionResume } from './ios-playback'
+import { endLouder } from './louder'
 import { bindMediaSession, setMediaSessionTrackHandlers, syncMediaSessionState, updateMediaSessionMetadata } from './media-session'
 import { MiniplayerControls, MiniplayerCorners } from './miniplayer'
 import { isVideoInPip, subscribeVideoPip } from './pip'
@@ -100,7 +101,7 @@ import {
 import { TimedCommentsOverlay } from './timed-comments-overlay'
 import { endAction } from './up-next'
 import { usePlayerState } from './use-player-state'
-import { stepVideoVolume, toggleVideoMute } from './volume'
+import { stepVideoVolume, toggleVideoMute, volumeText } from './volume'
 import { postFinished } from '../social/finished'
 import { INACTIVE_LIVE_ACTIVITY_STATE, watchLiveActivity } from '../social/live-activity'
 
@@ -1721,7 +1722,7 @@ const VideoPlayer = (
 
   const handleWheelVolume = useCallback((next: { volume: number, muted: boolean }) => {
     wake()
-    flash(next.muted ? 'mute' : 'volume', `${Math.round(next.volume * 100)}%`)
+    if (videoRef.current) flash(next.muted ? 'mute' : 'volume', volumeText(videoRef.current))
   }, [wake, flash])
 
   // Re-run on videoElement or Document PiP transitions so MediaSession ownership is restored cleanly.
@@ -1744,6 +1745,8 @@ const VideoPlayer = (
       unregister()
     }
   }, [videoElement, videoId, isEmbed])
+
+  useEffect(() => videoElement ? () => endLouder(videoElement) : undefined, [videoElement])
 
   useEffect(() => {
     if (!videoElement || isEmbed) return
@@ -1884,7 +1887,7 @@ const VideoPlayer = (
         const next = stepVideoVolume(video, steps)
         syncEmbedLiveAudio(next)
         if (!embedRef.current?.isolateSettings) updateSettings(next)
-        flash(next.muted ? 'mute' : 'volume', `${Math.round(next.volume * 100)}%`)
+        flash(next.muted ? 'mute' : 'volume', volumeText(video))
       }
       const stepFrame = (direction: 1 | -1) => {
         const fps = actions.player?.getVariantTracks().find(track => track.active)?.frameRate || FALLBACK_FPS

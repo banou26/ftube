@@ -1,5 +1,7 @@
 import type shaka from 'shaka-player'
 
+import { volumeText } from './volume'
+
 export type PlayerStatRow = {
   label: string
   value: string
@@ -79,7 +81,7 @@ export const collectPlayerStats = ({
     },
     {
       label: 'Volume / Normalized',
-      value: `${Math.round(video.volume * 100)}%${video.muted ? ' (muted)' : ''}`,
+      value: `${volumeText(video)}${video.muted ? ' (muted)' : ''}`,
     },
   ]
 

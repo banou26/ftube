@@ -1,4 +1,6 @@
-const clampVolume = (value: number): number => (Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 1)
+import { LOUDEST, playLouder, timesLouder } from './louder'
+
+const clampVolume = (value: number, most = 1): number => (Number.isFinite(value) ? Math.min(most, Math.max(0, value)) : 1)
 
 /** Default keyboard and mouse-wheel volume step in `[0, 1]`. */
 export const VOLUME_STEP = 0.05
@@ -59,11 +61,20 @@ export const createWheelVolumeAccumulator = (options?: {
   }
 }
 
-/** Effective audible level `[0, 1]`, treating muted elements as `0`. */
+/** Effective audible level `[0, LOUDEST]`, treating muted elements as `0`. */
 export const effectiveVolumeOf = (state: { volume: number, muted: boolean }): number =>
-  state.muted ? 0 : clampVolume(state.volume)
+  state.muted ? 0 : clampVolume(state.volume, LOUDEST)
 
-/** Applies a slider volume in `[0, 1]` to a video element and derives its muted flag. */
+/** The volume of a video element, past 1 while it plays louder than it is. */
+export const volumeOf = (video: { volume: number }): number => video.volume * timesLouder(video)
+
+/** The volume of a video element as a person reads it, such as `150%`. */
+export const volumeText = (video: { volume: number }): string => `${Math.round(volumeOf(video) * 100)}%`
+
+/**
+ * Applies a volume in `[0, LOUDEST]` to a video element and derives its muted flag. Past 1 is for this video only: what
+ * it returns, to be kept for the next one, ends at 1.
+ */
 export const applyVideoVolume = (
   video: { volume: number, muted: boolean },
   value: number,
@@ -72,18 +83,19 @@ export const applyVideoVolume = (
   const muted = volume === 0
   video.volume = volume
   video.muted = muted
+  playLouder(video, Math.max(1, clampVolume(value, LOUDEST)))
   return { volume, muted }
 }
 
-/** Steps effective video volume by `steps * step`, rounded cleanly to two decimal places. */
+/** Steps effective video volume by `steps * step`, rounded cleanly to two decimal places. Goes past 1 only from there. */
 export const stepVideoVolume = (
   video: { volume: number, muted: boolean },
   steps: number,
   step = VOLUME_STEP,
 ): { volume: number, muted: boolean } => {
-  const current = effectiveVolumeOf(video)
+  const current = effectiveVolumeOf({ volume: volumeOf(video), muted: video.muted })
   const next = Math.round((current + steps * step) * 100) / 100
-  return applyVideoVolume(video, next)
+  return applyVideoVolume(video, current > 1 ? next : Math.min(1, next))
 }
 
 /** Toggles mute on a video element, restoring `0.5` volume when unmuting from zero. */
