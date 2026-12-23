@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { buildLiveManifest, buildVodManifest, contiguousTail, earlierSegments, liveAnchor, timelineEndMs } from '../../../src/frame/live-manifest'
+import { buildLiveManifest, buildVodManifest, byRange, contiguousTail, earlierSegments, liveAnchor, timelineEndMs } from '../../../src/frame/live-manifest'
 
 const video = (key: string, mimeType: string, height: number) => ({
   key,
@@ -161,5 +161,15 @@ describe('post-live DVR static manifest', () => {
     expect(manifest).toContain('id="140-en-drc"')
     expect(manifest).toContain('media="sabr://video?key=313%3A&amp;seg=$Number$"')
     expect(manifest).not.toContain('&amp;n=$Number$')
+  })
+
+  it('addresses a whole file by the ranges of its header and its index', () => {
+    const manifest = buildVodManifest({
+      videoFormats: [],
+      audioFormats: [{ ...audio('251:', 'audio/webm; codecs="opus"'), initRange: { start: 0, end: 265 }, indexRange: { start: 266, end: 607 } }],
+      durationMs: 16_000,
+    }, byRange)
+    expect(manifest).toContain('<BaseURL>sabr://audio?key=251%3A</BaseURL><SegmentBase indexRange="266-607"><Initialization range="0-265"/></SegmentBase>')
+    expect(manifest).not.toContain('SegmentTemplate')
   })
 })

@@ -39,6 +39,10 @@ const KEPT: { title: string, what: string }[] = [
     what: 'Up to 100 download records (video ID, title, channel name, thumbnail address, mode, container format, quality label, filename, file size, creation and completion times, status, and any error message) stored locally in this browser for the Downloads page. Kept until you remove them or choose Clear history on the Downloads page.',
   },
   {
+    title: 'Videos you keep in FTube',
+    what: 'For each video you choose to keep: its picture and sound, or its sound alone, captions in your languages and its own, its page (title, description, chapters, channel, pictures and counts), its size and when you kept it. A video stays until you remove it on the Downloads page or clear site data, and the browser may delete it when this device runs out of room.',
+  },
+  {
     title: 'Channel groups',
     what: 'Each group\'s name and emoji, when each group was last changed, and the name, ID and picture address of each channel in it, plus your customized group icon list (kept until you remove icons or clear site data). Groups are kept until you delete them on the Groups page or, for groups from your FKN account, until you sign out of FKN. The ID of each group you delete, with when, stays until you sign out of FKN, so that a copy of the group on your FKN account does not bring it back.',
   },
@@ -191,7 +195,7 @@ export const PrivacyPage = () => {
           <div>
             <dt>What stays on this device?</dt>
             <dd>
-              Download history, imported watch history, seen subscription indicators, dismissed notifications and playback tokens stay in this browser. Your FKN account syncs all encrypted FTube settings (including custom background images, hidden recommendations and hashed channel notification filters), channel groups, followed channels, and what you watch and the playlists you make while signed out of YouTube.{' '}
+              Download history, the videos you keep in FTube, imported watch history, seen subscription indicators, dismissed notifications and playback tokens stay in this browser. Your FKN account syncs all encrypted FTube settings (including custom background images, hidden recommendations and hashed channel notification filters), channel groups, followed channels, and what you watch and the playlists you make while signed out of YouTube.{' '}
               <a className='link' href='#local-storage'>Browser data</a>{' · '}
               <a className='link' href='#fkn-account'>FKN account data</a>{' · '}
               <a className='link' href='#not-done'>What FTube does not do</a>

@@ -2,10 +2,13 @@ import type { ComponentChildren } from 'preact'
 
 import { css } from '@emotion/react'
 import { useEffect, useErrorBoundary, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { Link } from 'wouter'
 
+import { useKeptVideos } from '../../offline/store'
 import { reloadPage } from '../../warm-code'
 import { RouteLoadError } from '../lazy-route'
 import { OpenOriginalOnceButton } from '../open-original-once'
+import { pillStyle } from './choice-styles'
 
 const style = css`
   max-width: 56rem;
@@ -39,6 +42,11 @@ const style = css`
     font-size: 1.4rem;
     font-weight: 500;
     cursor: pointer;
+  }
+
+  .actions > a {
+    ${pillStyle}
+    text-decoration: none;
   }
 `
 
@@ -84,10 +92,11 @@ export const useRetryWhenOnline = (retry: () => void, enabled = true) => {
 
 /**
  * A failed page or failed data: `line` and a Try again button that calls `retry`, or a Reload button with `reload`.
- * With `whenOnline`, `retry` also runs by itself as useRetryWhenOnline says.
+ * With `whenOnline`, `retry` also runs by itself as useRetryWhenOnline says. The offline line leads to the kept videos.
  */
 export const Failure = ({ line, retry, whenOnline = false, reload = false }: { line: string, retry: () => void, whenOnline?: boolean, reload?: boolean }) => {
   useRetryWhenOnline(retry, whenOnline)
+  const hasKept = useKeptVideos().length > 0
 
   return (
     <div css={style} role='alert'>
@@ -96,6 +105,7 @@ export const Failure = ({ line, retry, whenOnline = false, reload = false }: { l
         {reload
           ? <button type='button' onClick={() => void reloadPage()}>Reload</button>
           : <button type='button' onClick={retry}>Try again</button>}
+        {hasKept && line === OFFLINE_LINE ? <Link href='/downloads'>Downloads</Link> : undefined}
         <OpenOriginalOnceButton />
       </div>
     </div>

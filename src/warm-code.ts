@@ -1,3 +1,4 @@
+let warmed: readonly string[] = []
 let waiting: string[] = []
 
 const warm = () => {
@@ -18,14 +19,18 @@ const warm = () => {
 }
 
 /**
- * Fetches the files the page has loaded, and `hrefs`, once more: a new service worker starts with an empty cache and
- * keeps only what passes through it, and without them the site would not open offline. The browser's own cache has them.
+ * Hands each service worker that takes over from now on the files the page has loaded so far. It begins with an empty
+ * cache, deletes the one before it and keeps only what passes through it, so without this the site would not open
+ * offline after a first visit or a deploy. The files come out of the browser's own cache.
  */
-const showAgain = (hrefs: readonly string[]) => {
-  const loaded = performance.getEntriesByType('resource').map(({ name }) => name.replace(location.origin, ''))
-  for (const href of new Set([...loaded, ...hrefs])) {
-    if (href.startsWith('/assets/')) void fetch(href, { priority: 'low' }).catch(() => {})
-  }
+export const fillNewWorkers = () => {
+  navigator.serviceWorker?.addEventListener('controllerchange', () => {
+    const loaded = performance.getEntriesByType('resource').map(({ name }) => name.replace(location.origin, ''))
+    // that list ends at 250 entries, pictures included, and the lazy files come late in it
+    for (const href of new Set([...loaded, ...warmed])) {
+      if (href.startsWith('/assets/')) void fetch(href, { priority: 'low' }).catch(() => {})
+    }
+  })
 }
 
 /**
@@ -38,9 +43,9 @@ const showAgain = (hrefs: readonly string[]) => {
  * fetched again when the browser comes back online and every `retryMs`; one answering 404 (a deploy removed it) is not.
  */
 export const warmLazyCode = (hrefs: readonly string[], retryMs = 30_000) => {
+  warmed = hrefs
   waiting = [...hrefs]
   addEventListener('online', () => void warm())
-  navigator.serviceWorker?.addEventListener('controllerchange', () => showAgain(hrefs))
   setInterval(() => {
     if (waiting.length > 0) void warm()
   }, retryMs)

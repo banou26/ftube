@@ -49,6 +49,24 @@ describe('startDownloadSession', () => {
     expect(mint).not.toHaveBeenCalled()
   })
 
+  it('takes a file for the disk at any size, with the sound that was asked for', async () => {
+    const format = (itag: number, mimeType: string, contentLength: number) =>
+      ({ itag, lastModified: '1', mimeType, bitrate: 1, contentLength, approxDurationMs: 600_000 })
+    const formats = [
+      { ...format(248, 'video/webm; codecs="vp9"', MAX_DOWNLOAD_BYTES), width: 1920, height: 1080 },
+      format(251, 'audio/webm; codecs="opus"', 7),
+      format(140, 'audio/mp4; codecs="mp4a.40.2"', 5_000),
+    ]
+    vi.mocked(egressFetch).mockReturnValue(new Promise(() => {}))
+    getSabrSource.mockResolvedValue({ isLive: false, durationMs: 600_000, formats, clientInfo: {}, mint: async () => 'po-token', recoverMint: async () => {} })
+    const [videoKey, audioKey] = formats.map(one => FormatKeyUtils.fromFormat(one as never)!)
+    const options = { videoId: 'vid-kept', mode: 'video' as const, videoKey, audioKey: audioKey! }
+    const started = await startDownloadSession({ ...options, toDisk: true })
+    expect(started.estimatedBytes).toBe(MAX_DOWNLOAD_BYTES + 7)
+    cancelDownloadSession(started.downloadId)
+    await expect(startDownloadSession(options)).rejects.toThrow(MAX_DOWNLOAD_ERROR)
+  })
+
   it('keeps cold-start disabled on download sources and mints an attested token on start', async () => {
     const enableColdStart = vi.fn()
     const mint = vi.fn(async () => 'attested-token')

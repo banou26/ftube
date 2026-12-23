@@ -1,7 +1,16 @@
 import type { PlaybackApi, PlaybackSession } from '../frame/protocol'
 
+import { startEngine } from '../engine/client'
 import { buildVodManifest, byRange } from '../frame/live-manifest'
 import { openFile, readAbout } from './files'
+
+/** Counts a kept video as watched on YouTube, for the history there and the Home feed, as opening its stream would. */
+const countOnYoutube = async (id: string) => {
+  if (!navigator.onLine) return
+  const engine = await startEngine()
+  const { id: session } = await engine.openPlayback(id, undefined, undefined, false, { prewarm: false })
+  await engine.closePlayback(session)
+}
 
 /** What the player asks of a video, answered out of the files of one that is kept. Rejects when they are gone. */
 export const openKept = async (id: string): Promise<{ api: PlaybackApi, thumbnail?: string }> => {
@@ -33,7 +42,10 @@ export const openKept = async (id: string): Promise<{ api: PlaybackApi, thumbnai
   return {
     thumbnail,
     api: {
-      openPlayback: async () => session,
+      openPlayback: async () => {
+        void countOnYoutube(id).catch(() => {})
+        return session
+      },
       requestSegment: async ({ generation, track, kind, range }) => {
         const { format, file } = tracks[track]!
         const { start, end = file.size } = range!

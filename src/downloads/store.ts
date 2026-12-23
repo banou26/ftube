@@ -500,8 +500,8 @@ export const trackDownload = async (
       update({ status: 'downloading', totalBytes })
       let receivedBytes = 0
       for (;;) {
-        stopIfCancelled()
         const poll = await api.pollDownload(started.downloadId)
+        stopIfCancelled()
         for (const track of ['video', 'audio'] as const) {
           for (const buffer of poll[`${track}Chunks`]) {
             receivedBytes += buffer.byteLength

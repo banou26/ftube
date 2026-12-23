@@ -59,19 +59,24 @@ const picture = async (...urls: (string | undefined)[]) => {
   }
 }
 
-/** The page of a video as it can be drawn without a connection, and without what belongs to an account. */
-const pageToKeep = async (meta: SourceWatchMeta): Promise<SourceWatchMeta> => {
-  const { relatedCursor: _cursor, autoplayId: _next, playlist: _list, transcriptPanel: _panel, hype: _hype, likeStatus: _rating, ...page } = meta
-  return {
-    ...page,
-    ...(page.channel
-      ? { channel: { ...page.channel, avatar: await picture(page.channel.avatar), isSubscribed: undefined, notificationLevel: undefined } }
-      : {}),
-    related: [],
-    relatedChips: [],
-    commentsHidden: true,
-  }
-}
+// what a video's page shows without a connection: nothing that leads elsewhere, or that belongs to an account
+const PAGE = [
+  'id', 'title', 'description', 'descriptionRuns', 'hashtags', 'chapters', 'heatmap', 'summary', 'howThisWasMade', 'music',
+  'viewCountText', 'shortViewCountText', 'publishedDateText', 'relativeDateText', 'likeCount', 'likeCountText',
+] as const
+const CHANNEL = ['id', 'name', 'handle', 'subscriberCountText', 'isVerified', 'isVerifiedArtist'] as const
+
+const pick = <Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]) =>
+  Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>
+
+const pageToKeep = async (meta: SourceWatchMeta): Promise<SourceWatchMeta> => ({
+  ...pick(meta, PAGE),
+  channel: meta.channel && { ...pick(meta.channel, CHANNEL), avatar: await picture(meta.channel.avatar) },
+  related: [],
+  relatedChips: [],
+  cardTeasers: [],
+  commentsHidden: true,
+})
 
 /** Keeps a video on this device, or its sound alone without a `height`, and lists it as a download meanwhile. */
 export const keepVideo = ({ target, height, trackId, qualityLabel }: {

@@ -616,6 +616,18 @@ describe('audio track and Stable Volume selection in Shaka', () => {
     expect(player.selectedVariantCalls.at(-1)?.[0]).toMatchObject({ id: 2, originalAudioId: '251-en-US.4-drc', originalVideoId: '399' })
   })
 
+  it('asks for the rest of the file where the index leaves the end of its last piece open', async () => {
+    const { api, controller, player } = await start({ videoFormats, audioFormats, selectedVideoKey: '399:', selectedAudioKey: '251:en' })
+    const requestSegment = vi.fn(() => new Promise(() => {}))
+    Object.assign(api, { requestSegment })
+    for (const Range of ['bytes=36455-', 'bytes=0-255']) {
+      void player.networking.request(fake.shaka.net.NetworkingEngine.RequestType.SEGMENT, { uris: ['sabr://audio?key=251%3Aen'], headers: { Range } }, {})
+    }
+    await vi.waitFor(() => expect(requestSegment).toHaveBeenCalledTimes(2))
+    expect(requestSegment.mock.calls).toMatchObject([[{ range: { start: 36455, end: undefined } }], [{ range: { start: 0, end: 255 } }]])
+    await controller.destroy()
+  })
+
   it('leaves the picture out of the manifest when the sound plays alone, and then changes no quality', async () => {
     const formats = { videoFormats, audioFormats, selectedVideoKey: '399:', selectedAudioKey: '251:en' }
     const { api, controller, player } = await start(formats, undefined, false, { openOptions: { soundOnly: true } })

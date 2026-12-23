@@ -445,6 +445,24 @@ describe('download store history and flow', () => {
     expect(getDownloads().some((entry) => entry.id === second.id)).toBe(true)
   })
 
+  it('lists a video kept in FTube until it is there, and a failed one like any other', async () => {
+    const map = new Map<string, string>()
+    const storage = {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => { map.set(key, value) },
+    }
+    vi.stubGlobal('localStorage', storage)
+    const { downloadItemStatusLabel, isPast, readDownloadHistory, trackDownload } = await loadStore()
+    const told: string[] = []
+    const listed = { videoId: 'v', title: 'Kept', mode: 'video' as const, container: 'mp4' as const, qualityLabel: '720p', filename: '', kept: true as const }
+    const done = await trackDownload(listed, async () => ({ sizeBytes: 3 }), message => told.push(message))
+    expect([done.status, isPast(done), downloadItemStatusLabel(done)]).toEqual(['completed', false, 'Kept in FTube'])
+    const failed = await trackDownload(listed, () => Promise.reject(new Error('Not enough room')), message => told.push(message))
+    expect([failed.status, isPast(failed)]).toEqual(['failed', true])
+    expect(told).toEqual(['Kept in FTube', 'Download failed: Not enough room'])
+    expect(readDownloadHistory(storage).map(({ id }) => id)).toEqual([failed.id])
+  })
+
   it('includes crop bounds in filename, startDownload payload, and DownloadItem clipLabel', async () => {
     const { sanitizeFilename, startVideoDownload } = await loadStore()
     expect(sanitizeFilename('Zoo Visit', 'mp4', { startMs: 4_000, endMs: 12_000 })).toBe('Zoo Visit (0m04s-0m12s).mp4')

@@ -1,0 +1,176 @@
+import type { FrameApi, PlaybackSession, StartDownloadOptions } from '../../../src/frame/protocol'
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+
+import { cancelDownload, getDownloads } from '../../../src/downloads/store'
+import { createFile, finishKept, removeKept, whileKeeping, writeText } from '../../../src/offline/files'
+import { captionsToKeep, keepVideo } from '../../../src/offline/keep'
+
+vi.mock('../../../src/offline/files', () => ({
+  createFile: vi.fn(),
+  finishKept: vi.fn(async () => {}),
+  removeKept: vi.fn(async () => {}),
+  tidyKept: vi.fn(async () => {}),
+  whileKeeping: vi.fn(async (_id: string, keep: () => Promise<unknown>) => keep()),
+  writeText: vi.fn(async () => {}),
+}))
+vi.mock('../../../src/components/ui/toast', () => ({ showToast: vi.fn() }))
+vi.mock('../../../src/engine/client', () => ({ startEngine: vi.fn() }))
+vi.mock('@banou/ponyfill', () => ({
+  MediaSource: { isTypeSupported: (type: string) => !type.includes('av01') },
+  storage: { persist: async () => true },
+}))
+
+const track = (languageCode: string, more = {}) =>
+  ({ id: `.${languageCode}`, languageCode, label: languageCode.toUpperCase(), auto: false, translatable: true, ...more })
+const ranges = { initRange: { start: 0, end: 9 }, indexRange: { start: 10, end: 19 } }
+const video = (key: string, height: number, mimeType = 'video/mp4; codecs="avc1.4d401f"', more: object = ranges) =>
+  ({ key, itag: 1, mimeType, bitrate: 1, width: height * 2, height, qualityLabel: `${height}p`, ...more })
+const sound = (key: string, language: string, more: object = ranges) =>
+  ({ key, itag: 2, mimeType: 'audio/webm; codecs="opus"', bitrate: 1, audioTrackId: language, language, isOriginal: language === 'ja', ...more })
+
+const session = (more: Partial<PlaybackSession> = {}) => ({
+  id: 'playback:1',
+  durationMs: 60_000,
+  videoFormats: [video('144', 144), video('360', 360), video('720', 720, 'video/mp4; codecs="av01.0.05M.08"'), video('480', 480, undefined, {})],
+  audioFormats: [sound('ja', 'ja'), sound('en', 'en'), sound('fr', 'fr', {})],
+  captionTracks: [track('ja', { auto: true }), track('en'), track('de')],
+  translationLanguages: [{ languageCode: 'fr', label: 'French' }, { languageCode: 'pl', label: 'Polish' }],
+  ...more,
+}) as PlaybackSession
+
+const PAGE = {
+  id: 'a', title: 'A video', hashtags: [], descriptionRuns: [{ text: 'Words' }], chapters: [], heatmap: [], relatedChips: [],
+  related: [{ id: 'b' }], cardTeasers: [{ id: 'c' }], likeStatus: 'LIKE', autoplayId: 'b', hasChatReplay: true,
+  channel: { id: 'UC1', name: 'Someone', avatar: 'https://yt3/avatar', isSubscribed: true, notificationLevel: 'ALL' },
+}
+
+const files = new Map<string, { bytes: number, state: string }>()
+const abandoned = () => [...files.values()].map(({ state }) => state)
+
+const engine = (more: Partial<FrameApi> = {}) => {
+  let mode = ''
+  const api = {
+    openPlayback: vi.fn(async () => session()),
+    closePlayback: vi.fn(async () => {}),
+    captionCues: vi.fn(async (_id: string, trackId: string) => {
+      if (trackId === '.en') throw new Error('no cues')
+      return `WEBVTT ${trackId}`
+    }),
+    watch: vi.fn(async () => PAGE),
+    startDownload: vi.fn(async (options: StartDownloadOptions) => {
+      ({ mode } = options)
+      return { downloadId: 'one', container: 'mp4', mimeType: 'video/mp4' }
+    }),
+    pollDownload: vi.fn(async () => ({ videoChunks: mode === 'video' ? [new ArrayBuffer(5)] : [], audioChunks: [new ArrayBuffer(2)], loadedBytes: 7, done: true })),
+    cancelDownload: vi.fn(async () => {}),
+    ...more,
+  }
+  return { api, start: async () => api as unknown as FrameApi }
+}
+
+const TARGET = { target: { videoId: 'a', title: 'A video', channelName: 'Someone' }, qualityLabel: '720p' }
+
+beforeEach(() => {
+  files.clear()
+  vi.stubGlobal('navigator', { languages: ['fr-CH', 'en'] })
+  vi.stubGlobal('fetch', async (url: string) => url.includes('maxres') ? new Response('', { status: 404 }) : new Response('x', { headers: { 'content-type': 'image/jpeg' } }))
+  vi.stubGlobal('FileReader', class {
+    result = ''
+    onload = () => {}
+    readAsDataURL(blob: Blob) {
+      this.result = `data:${blob.type}`
+      queueMicrotask(() => this.onload())
+    }
+  })
+  vi.mocked(createFile).mockImplementation(async (_id, name) => {
+    const file = { bytes: 0, state: 'open' }
+    files.set(name, file)
+    return {
+      write: async (bytes: Uint8Array) => void (file.bytes += bytes.byteLength),
+      close: async () => void (file.state = 'closed'),
+      abort: async () => void (file.state = 'aborted'),
+    } as unknown as FileSystemWritableFileStream
+  })
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.clearAllMocks()
+})
+
+describe('captionsToKeep', () => {
+  it('has the language chosen, translated when the video has none in it, then the browser\'s and the video\'s own, each once', () => {
+    expect(captionsToKeep(session(), 'pl', ['de-AT', 'en'])).toEqual([{ trackId: '.en', translateTo: 'pl' }, { trackId: '.de' }, { trackId: '.en' }, { trackId: '.ja' }])
+    expect(captionsToKeep(session(), 'en', ['en'])).toEqual([{ trackId: '.en' }, { trackId: '.ja' }])
+    expect(captionsToKeep(session({ captionTracks: [] }), 'en', ['en'])).toEqual([])
+  })
+})
+
+describe('keepVideo', () => {
+  it('writes the best picture and sound this browser plays from an index, and a page with nothing of the account in it', async () => {
+    const { api, start } = engine()
+    expect(await keepVideo({ ...TARGET, height: 720, trackId: 'en' }, start)).toMatchObject({ status: 'completed', kept: true, sizeBytes: 7 })
+    expect(api.openPlayback).toHaveBeenCalledWith('a', 720, undefined, false, { prewarm: false, speculative: true })
+    expect(api.startDownload).toHaveBeenCalledWith({ videoId: 'a', mode: 'video', videoKey: '360', audioKey: 'en', toDisk: true })
+    expect(api.closePlayback).toHaveBeenCalledWith('playback:1')
+    expect(Object.fromEntries(files)).toEqual({ video: { bytes: 5, state: 'closed' }, audio: { bytes: 2, state: 'closed' } })
+    expect(finishKept).toHaveBeenCalledExactlyOnceWith({
+      entry: { id: 'a', title: 'A video', channelName: 'Someone', quality: '360p', bytes: 7, keptAt: expect.any(Number) },
+      durationMs: 60_000,
+      video: expect.objectContaining({ key: '360' }),
+      audio: expect.objectContaining({ key: 'en' }),
+      // the English ones did not come
+      captions: [{ ...track('ja', { auto: true }), translatable: false }],
+      watch: {
+        id: 'a', title: 'A video', hashtags: [], descriptionRuns: [{ text: 'Words' }], chapters: [], heatmap: [],
+        channel: { id: 'UC1', name: 'Someone', avatar: 'data:image/jpeg' },
+        related: [], relatedChips: [], cardTeasers: [], commentsHidden: true,
+      },
+      thumbnail: 'data:image/jpeg',
+    })
+    expect(vi.mocked(writeText).mock.calls).toEqual([['a', 'captions-0', 'WEBVTT .ja']])
+    expect(removeKept).not.toHaveBeenCalled()
+  })
+
+  it('writes the sound alone, in its own language, when no height is asked for', async () => {
+    const { api, start } = engine()
+    await keepVideo({ ...TARGET, qualityLabel: 'Sound only' }, start)
+    expect(api.startDownload).toHaveBeenCalledWith({ videoId: 'a', mode: 'audio', videoKey: undefined, audioKey: 'ja', toDisk: true })
+    expect([...files.keys()]).toEqual(['audio'])
+    const about = vi.mocked(finishKept).mock.lastCall![0]
+    expect([about.video, about.entry.quality]).toEqual([undefined, undefined])
+  })
+
+  it('leaves nothing behind when the device is full, the video has no index, or another tab keeps it', async () => {
+    const full = Object.assign(new Error('The write was refused'), { name: 'QuotaExceededError' })
+    vi.mocked(createFile).mockResolvedValue({ write: () => Promise.reject(full), close: vi.fn(), abort: async () => void files.set('audio', { bytes: 0, state: 'aborted' }) } as never)
+    const { api, start } = engine()
+    expect(await keepVideo(TARGET, start)).toMatchObject({ status: 'failed', error: 'Not enough room on this device' })
+    expect(abandoned()).toEqual(['aborted'])
+    expect(api.cancelDownload).toHaveBeenCalledWith('one')
+    expect(removeKept).toHaveBeenCalledTimes(1)
+
+    const bare = engine({ openPlayback: async () => session({ audioFormats: [sound('fr', 'fr', {})] }) })
+    expect(await keepVideo(TARGET, bare.start)).toMatchObject({ status: 'failed', error: 'This video cannot be kept' })
+    expect(bare.api.startDownload).not.toHaveBeenCalled()
+
+    vi.mocked(whileKeeping).mockResolvedValueOnce(undefined)
+    vi.mocked(removeKept).mockClear()
+    expect(await keepVideo(TARGET, start)).toMatchObject({ status: 'failed', error: 'Another tab is keeping this video' })
+    expect(removeKept).not.toHaveBeenCalled()
+    expect(finishKept).not.toHaveBeenCalled()
+  })
+
+  it('keeps nothing once it was cancelled, even after the last byte came', async () => {
+    const { start } = engine({
+      watch: async () => {
+        await vi.waitFor(() => expect(files.get('audio')?.state).toBe('closed'))
+        void cancelDownload(getDownloads()[0]!.id)
+        return PAGE as never
+      },
+    })
+    expect(await keepVideo(TARGET, start)).toMatchObject({ status: 'cancelled' })
+    expect(finishKept).not.toHaveBeenCalled()
+    expect(removeKept).toHaveBeenCalledExactlyOnceWith('a')
+  })
+})
