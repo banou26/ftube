@@ -122,9 +122,10 @@ const isTrackComplete = (
   isTrimmed: boolean,
 ): boolean => {
   if (!track.initSegmentEmitted || track.segments.size === 0) return false
-  if (track.endSegmentNumber && track.segments.has(track.endSegmentNumber)) {
+  if (track.endSegmentNumber) {
+    // the time covered would not do: half a percent of a two-hour video is its last 35 seconds
     if (!isTrimmed) return hasContiguousSegmentsThrough(track, track.endSegmentNumber)
-    return true
+    if (track.segments.has(track.endSegmentNumber)) return true
   }
   if (targetEndMs <= 0) return false
   const target = isTrimmed ? targetEndMs : targetEndMs * 0.995

@@ -467,6 +467,52 @@ describe('runSabrDownload unified VOD loop', () => {
     })).rejects.toThrow('1 GB')
   })
 
+  it('goes on to the last segment of a long video, however little of it is left', async () => {
+    const segment = (sequenceNumber: number, startMs: number, durationMs: number) => (writer: UmpWriter) => {
+      writer.write(UMPPartId.MEDIA_HEADER, MediaHeader.encode({
+        headerId: 0,
+        formatId: audioId,
+        itag: 140,
+        isInitSeg: sequenceNumber === 0,
+        sequenceNumber,
+        startMs: String(startMs),
+        durationMs: String(durationMs),
+        contentLength: '1',
+      }).finish())
+      writer.write(UMPPartId.MEDIA, prependHeaderId(0, Uint8Array.from([sequenceNumber])))
+      writer.write(UMPPartId.MEDIA_END, Uint8Array.from([0]))
+    }
+    const rounds = [
+      (writer: UmpWriter) => {
+        writer.write(UMPPartId.FORMAT_INITIALIZATION_METADATA, FormatInitializationMetadata.encode({
+          formatId: audioId,
+          mimeType: 'audio/mp4',
+          endSegmentNumber: '2',
+          durationUnits: '7200000',
+          durationTimescale: '1000',
+        }).finish())
+        segment(0, 0, 0)(writer)
+        segment(1, 0, 7_190_000)(writer)
+      },
+      segment(2, 7_190_000, 10_000),
+    ]
+    const chunks: number[] = []
+    await runSabrDownload({
+      streamingUrl: 'https://redirector.googlevideo.com/videoplayback',
+      ustreamerConfig: 'cfg',
+      clientInfo: { clientName: 1, clientVersion: '2.2026' },
+      audioFormat: audioFormat as never,
+      fallbackVideoFormat: videoFormat as never,
+      mode: 'audio',
+      effectiveDurationMs: 7_200_000,
+      signal: new AbortController().signal,
+      refreshPoToken: async () => undefined,
+      onChunk: (_kind, data) => chunks.push(...data),
+      fetch: async () => writeUmpResponse(rounds.shift()!),
+    })
+    expect(chunks).toEqual([0, 1, 2])
+  })
+
   it('recovers PoToken on status 3 and completes full downloads cleanly', async () => {
     let fetchCount = 0
     let refreshCount = 0
