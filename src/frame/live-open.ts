@@ -1,6 +1,6 @@
 import { LIVE_HEAD_MS, type createSabrSession } from './sabr'
 
-export type LiveOpenSession = Pick<ReturnType<typeof createSabrSession>, 'requestSegment' | 'startLivePump' | 'liveSegments' | 'videoFormat' | 'close'>
+export type LiveOpenSession = Pick<ReturnType<typeof createSabrSession>, 'requestSegment' | 'startLivePump' | 'liveSegments' | 'leadTrack' | 'leadFormat' | 'close'>
 
 const LIVE_START_TIMEOUT_MS = 3_000
 
@@ -20,9 +20,9 @@ export const openLiveManifest = async (
       requestId: `${sessionId}:live-open`,
       sessionId,
       generation: 0,
-      track: 'video',
+      track: player.leadTrack,
       kind: 'media',
-      formatKey: player.videoFormat.key,
+      formatKey: player.leadFormat.key,
       startTimeMs: LIVE_HEAD_MS,
       snapshot: { currentTimeMs: 0, playbackRate: 1, bandwidthEstimate: 10_000_000, viewportWidth: 1_280, viewportHeight: 720 },
     }, () => {})

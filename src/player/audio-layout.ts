@@ -43,7 +43,7 @@ export const indexAudioLayouts = (formats: readonly PlaybackFormat[]) => {
     for (const variant of variants) {
       const sameVideo = active.videoId != null
         ? variant.videoId === active.videoId
-        : active.originalVideoId && variant.originalVideoId === active.originalVideoId
+        : variant.originalVideoId === active.originalVideoId
       if (!sameVideo || !variant.originalAudioId) continue
       const format = byId.get(variant.originalAudioId)
       const count = format?.audioChannels

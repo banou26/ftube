@@ -43,6 +43,8 @@ const sessionOf = (fetch: Fetch) => ({
   audioFormats: [audio],
   videoFormat: video,
   audioFormat: audio,
+  leadTrack: 'video',
+  leadFormat: video,
   selectVideoFormat: () => {},
   selectAudioFormat: () => {},
   startLivePump: () => {},
@@ -359,7 +361,7 @@ it('forwards selectAudioFormat and stableVolume to the SABR session', async () =
   const selectAudioFormat = vi.fn()
   vi.mocked(createSabrSession).mockReset().mockImplementation(() => ({ ...sessionOf(untilCancelled), selectAudioFormat }))
   const session = (await call('openPlayback', 'video-1', 720, undefined, true)).result as PlaybackSession
-  expect(vi.mocked(createSabrSession)).toHaveBeenCalledWith(expect.anything(), 720, undefined, true)
+  expect(vi.mocked(createSabrSession).mock.lastCall?.slice(1, 4)).toEqual([720, undefined, true])
   await call('selectAudioFormat', session.id, '251:es')
   expect(selectAudioFormat).toHaveBeenCalledExactlyOnceWith('251:es')
 })

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
+import type { TabPlayback } from '../../../src/player/tab-playback'
+
 const createStorage = () => {
   const store = new Map<string, string>()
   return {
@@ -30,7 +32,7 @@ describe('tab-scoped playback overrides', () => {
     expect(tabMod.getEffectiveQuality()).toBe('auto')
     expect(tabMod.getEffectivePlaybackRate()).toBe(1)
 
-    const seen: Array<{ quality?: 'auto' | number, playbackRate?: number }> = []
+    const seen: TabPlayback[] = []
     const unsubscribe = tabMod.subscribeTabPlayback((next) => seen.push(next))
 
     tabMod.updateTabPlayback({ quality: 720, playbackRate: 1.5 })
@@ -67,6 +69,27 @@ describe('tab-scoped playback overrides', () => {
     expect(tabMod.getTabPlayback()).toEqual({})
     expect(sessionStorage.getItem('yt-client:tab-playback')).toBeNull()
     expect(tabMod.getEffectivePlaybackRate()).toBe(1.25)
+  })
+
+  it('plays the sound alone in this tab, over the quality in Settings, until a quality is picked here or there', async () => {
+    const settingsMod = await import('../../../src/settings')
+    let tabMod = await import('../../../src/player/tab-playback')
+    settingsMod.updateSettings({ quality: 1080 })
+    expect(tabMod.isSoundOnly()).toBe(false)
+
+    tabMod.updateTabPlayback({ quality: 'sound' })
+    expect([tabMod.isSoundOnly(), tabMod.getEffectiveQuality()]).toEqual([true, 1080])
+    vi.resetModules()
+    tabMod = await import('../../../src/player/tab-playback')
+    expect(tabMod.isSoundOnly()).toBe(true)
+
+    tabMod.updateTabPlayback({ quality: 'auto' })
+    expect([tabMod.isSoundOnly(), tabMod.getEffectiveQuality()]).toEqual([false, 'auto'])
+
+    tabMod.updateTabPlayback({ quality: 'sound' })
+    const { updateSettings } = await import('../../../src/settings')
+    updateSettings({ quality: 720 })
+    expect([tabMod.isSoundOnly(), tabMod.getEffectiveQuality()]).toEqual([false, 720])
   })
 
   it('clamps tab playback speed to Settings.maxPlaybackRate on update and when maxPlaybackRate drops', async () => {

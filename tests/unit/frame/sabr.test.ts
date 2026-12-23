@@ -318,10 +318,16 @@ describe('a multi-track and DRC SABR session', () => {
     vi.unstubAllGlobals()
   })
 
-  it('starts on the original non-DRC track by default, and on DRC when stableVolume is enabled', () => {
+  it('starts on the original non-DRC track by default, on a track asked for that the video has, and on DRC when stableVolume is enabled', () => {
     const plain = createSabrSession(multiSource, 1_080, undefined, false)
     expect(plain.audioFormat.key).toBe('251:en')
     plain.close()
+
+    for (const [audioTrackId, key] of [['es.3', '251:es'], ['fr.3', '251:en']] as const) {
+      const opened = createSabrSession(multiSource, 1_080, undefined, false, undefined, undefined, { audioTrackId })
+      expect(opened.audioFormat.key).toBe(key)
+      opened.close()
+    }
 
     const drc = createSabrSession(multiSource, 1_080, undefined, true)
     expect(drc.audioFormat.key).toBe('251:en-drc')
@@ -1133,6 +1139,35 @@ describe('post-seek VOD dual-track requests and single-track harvest isolation',
     expect(retrySeek.end ? [] : [...new Uint8Array(retrySeek.data)]).toEqual([8, 9])
     expect(requests[1]?.clientAbrState?.enabledTrackTypesBitfield).toBe(0)
     expect(requests[2]?.clientAbrState?.enabledTrackTypesBitfield).toBe(2)
+    session.close()
+  })
+
+  it.each([true, false])('never asks for the picture when it plays the sound alone, at the start or after a seek, prewarmed: %s', async (prewarmed) => {
+    const tracks: (number | undefined)[] = []
+    vi.mocked(egressFetch).mockImplementation(async (_url, init) => {
+      const { clientAbrState } = VideoPlaybackAbrRequest.decode(new Uint8Array(init?.body as ArrayBuffer))
+      tracks.push(clientAbrState?.enabledTrackTypesBitfield)
+      const startMs = Number(clientAbrState?.playerTimeMs)
+      return new Response(tracks.length > 1 ? mediaPart(2, 251, startMs, [startMs / 5_000]) : join([
+        part(UMPPartId.MEDIA_HEADER, MediaHeader.encode({ headerId: 1, itag: 251, isInitSeg: true, contentLength: '48' }).finish()),
+        part(UMPPartId.MEDIA, Uint8Array.of(1, ...new Uint8Array(48).fill(7))),
+        part(UMPPartId.MEDIA_END, [1]),
+        mediaPart(2, 251, 0, [100]),
+      ]))
+    })
+    const session = createSabrSession(makeSource(), 720, undefined, false, undefined, undefined, { soundOnly: true })
+    if (prewarmed) session.prewarmStart()
+    const ask = async (request: Partial<SegmentRequest>) => {
+      const answer = await session.requestSegment({
+        requestId: `r${JSON.stringify(request)}`, sessionId: 's', generation: 0, track: 'audio', kind: 'media', formatKey: '251:', startTimeMs: 0, snapshot, ...request,
+      })
+      return [...new Uint8Array(answer.data!)]
+    }
+    const [init, index] = await Promise.all([ask({ kind: 'init', range: { start: 0, end: 23 } }), ask({ kind: 'init', range: { start: 24, end: 47 } })])
+    expect([init!.length, index!.length]).toEqual([24, 24])
+    expect([await ask({}), await ask({ startTimeMs: 5_000 }), await ask({ generation: 1, startTimeMs: 60_000 })]).toEqual([[100], [1], [12]])
+    // one request for the init, the index and the first segment
+    expect(tracks).toEqual([1, 1, 1])
     session.close()
   })
 

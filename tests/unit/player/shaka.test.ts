@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import type { FrameApi } from '../../../src/frame/protocol'
+import type { FrameApi, OpenPlaybackOptions } from '../../../src/frame/protocol'
 import type { AudioLayoutState } from '../../../src/player/audio-layout'
 import { STREAM_REFUSED } from '../../../src/frame/protocol'
 import * as perf from '../../../src/perf'
@@ -146,6 +146,7 @@ const start = async (
     preview?: boolean
     pinVideoFormat?: boolean
     abrMaxHeight?: number
+    openOptions?: OpenPlaybackOptions
     onQualityFallback?: (height: number) => void
     onAudioLayouts?: (layout: AudioLayoutState | undefined) => void
     signal?: AbortSignal
@@ -189,6 +190,7 @@ const start = async (
     preview: options?.preview,
     pinVideoFormat: options?.pinVideoFormat,
     abrMaxHeight: options?.abrMaxHeight,
+    openOptions: options?.openOptions,
     onQualityFallback: options?.onQualityFallback,
     onAudioLayouts: options?.onAudioLayouts,
     signal: options?.signal ?? new AbortController().signal,
@@ -612,6 +614,23 @@ describe('audio track and Stable Volume selection in Shaka', () => {
     await controller.selectAudio('en-US.4', true)
     expect(api.selectAudioFormat).toHaveBeenLastCalledWith('playback:1', '251:en-drc')
     expect(player.selectedVariantCalls.at(-1)?.[0]).toMatchObject({ id: 2, originalAudioId: '251-en-US.4-drc', originalVideoId: '399' })
+  })
+
+  it('leaves the picture out of the manifest when the sound plays alone, and then changes no quality', async () => {
+    const formats = { videoFormats, audioFormats, selectedVideoKey: '399:', selectedAudioKey: '251:en' }
+    const { api, controller, player } = await start(formats, undefined, false, { openOptions: { soundOnly: true } })
+    expect(player.configs).toContainEqual(expect.objectContaining({ manifest: { disableVideo: true } }))
+    expect(player.configs).toContainEqual(expect.objectContaining({ preferredAudioLabel: 'English (US) original' }))
+    expect(player.configs.some(({ abr }) => (abr as { restrictions?: object } | undefined)?.restrictions)).toBe(false)
+    const configs = player.configs.length
+    await controller.selectQuality(1_080)
+    await controller.selectQuality('auto')
+    expect([player.configs.length, api.selectVideoFormat.mock.calls]).toEqual([configs, []])
+    await controller.destroy()
+
+    const next = await start(formats, undefined, false)
+    expect(next.player.configs).toContainEqual(expect.objectContaining({ manifest: { disableVideo: false } }))
+    await next.controller.destroy()
   })
 
   it('waits for in-flight init/index fetches to settle before switching audio tracks in Shaka', async () => {

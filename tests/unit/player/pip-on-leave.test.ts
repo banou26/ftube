@@ -57,6 +57,16 @@ it('opens the small window for a tab that was left and closes that one again, no
   expect(player.inDocumentPip).toBe(true)
 })
 
+it('stays closed while the tab plays the sound alone', async () => {
+  const { updateTabPlayback } = await import('../../../src/player/tab-playback')
+  const { startPipOnLeave } = await import('../../../src/player/pip-on-leave')
+  updateTabPlayback({ quality: 'sound' })
+  startPipOnLeave()
+  see(true)
+  ask?.()
+  expect(player.inDocumentPip).toBe(false)
+})
+
 it('is offered only where the browser asks a page for its small window', async () => {
   const { asksForPip } = await import('../../../src/player/pip-on-leave')
   expect(asksForPip()).toBe(true)

@@ -48,7 +48,7 @@ import { keepPlace, placeOf } from './places'
 import { isEasterEggHeaderActive } from '../easter-egg/header-bridge'
 import { getSettings, holdVideoSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
 import { useChannelSpeed } from './channel-speed'
-import { getEffectivePlaybackRate, getEffectiveQuality, subscribeTabPlayback, updateTabPlayback } from './tab-playback'
+import { getEffectivePlaybackRate, getEffectiveQuality, isSoundOnly, subscribeTabPlayback, updateTabPlayback } from './tab-playback'
 import { Dialog } from '../components/ui/dialog'
 import { showToast } from '../components/ui/toast'
 import { PartyPlayback } from '../components/party-playback'
@@ -607,6 +607,10 @@ const VideoPlayer = (
     fallbackMaxHeightRef.current = undefined
   }
   const selectQualityRef = useRef<((height: number | 'auto') => Promise<void>) | undefined>(undefined)
+  const [soundPicked, setSoundPicked] = useState(() => !isolateSettings && isSoundOnly())
+  const soundOnly = soundPicked && !isShort
+  // what a video keeps as it opens again: after a failure, or with its sound alone and back
+  const reopening = useRef<{ paused: boolean, audioTrackId?: string } | undefined>(undefined)
   const [audioTracks, setAudioTracks] = useState<AudioTrack[]>([])
   const audioTracksRef = useRef<AudioTrack[]>([])
   audioTracksRef.current = audioTracks
@@ -1099,6 +1103,8 @@ const VideoPlayer = (
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     let settled = false
     let restarting = false
+    const before = reopening.current
+    reopening.current = undefined
     let startupTimer: ReturnType<typeof setTimeout> | undefined
     let stopKeeping: (() => void) | undefined
     let stopWatching: (() => number) | undefined
@@ -1129,15 +1135,18 @@ const VideoPlayer = (
       ownedSession = undefined
       if (pending) void pending.promise.then((session) => pending.api.closePlayback(session.id)).catch(() => {})
     }
+    const holdPlace = () => {
+      // the position a live stream had at its edge is behind the edge once it reopens
+      resumeAt.current = controller?.player.isLive()
+        ? liveResumeTime(controller.player.seekRange(), video.currentTime)
+        : video.currentTime || resumeAt.current
+    }
     const restart = (error: unknown) => {
       if (abort.signal.aborted || restarting || retryTimer !== undefined) return
       restarting = true
       clearStartupTimer()
       document.removeEventListener('visibilitychange', onVisibility)
-      // the position a live stream had at its edge is behind the edge once it reopens
-      resumeAt.current = controller?.player.isLive()
-        ? liveResumeTime(controller.player.seekRange(), video.currentTime)
-        : video.currentTime || resumeAt.current
+      holdPlace()
       if (isStreamRefusal(error)) {
         // this try ends now, loaded or not, and nothing it still reports starts another
         abort.abort()
@@ -1204,7 +1213,7 @@ const VideoPlayer = (
         && fallbackMaxHeightRef.current < storedQuality
         ? fallbackMaxHeightRef.current
         : undefined
-      const pinned = storedQuality !== 'auto' && fallbackCap === undefined
+      const pinned = !soundOnly && storedQuality !== 'auto' && fallbackCap === undefined
       const activeQuality = fallbackCap !== undefined ? 'auto' : storedQuality
       qualityRef.current = activeQuality
       setQuality(activeQuality)
@@ -1221,10 +1230,14 @@ const VideoPlayer = (
         ? storedQuality
         : openingAutoMaxHeight(elementHeight, cssHeight, startTime)
       const startTimeMs = Number.isFinite(startTime) && startTime > 0 ? Math.round(startTime * 1_000) : undefined
-      const openOptions = pinned
-        ? { pinnedHeight: storedQuality, ...(startTimeMs !== undefined ? { startTimeMs } : {}) }
-        : startTimeMs !== undefined
-        ? { startTimeMs }
+      const audioTrackId = before?.audioTrackId
+      const openOptions = soundOnly || pinned || startTimeMs !== undefined || audioTrackId !== undefined
+        ? {
+            ...(soundOnly ? { soundOnly } : {}),
+            ...(pinned ? { pinnedHeight: storedQuality } : {}),
+            ...(startTimeMs !== undefined ? { startTimeMs } : {}),
+            ...(audioTrackId !== undefined ? { audioTrackId } : {}),
+          }
         : undefined
       const stableVol = settings ? settings.stableVolume : false
       const sessionPromise = openOptions
@@ -1240,7 +1253,7 @@ const VideoPlayer = (
       ownedSession = undefined
       const prePlayEmbed = embedRef.current
       const prePlayLive = prePlayEmbed?.liveControlRef?.current
-      const initialAutoPlay = prePlayLive?.desiredPlaying ?? prePlayEmbed?.autoPlay ?? true
+      const initialAutoPlay = prePlayLive?.desiredPlaying ?? (before?.paused ? false : prePlayEmbed?.autoPlay ?? true)
       controller = await startShakaPlayback({
         api,
         video,
@@ -1385,6 +1398,10 @@ const VideoPlayer = (
       if (!abort.signal.aborted && !restarting) restart(error)
     })
     return () => {
+      // a failure held the place as it came, and what it left behind stands still
+      const plays = settled && !restarting
+      if (plays) holdPlace()
+      reopening.current = { paused: plays ? video.paused : !restarting && before?.paused === true, audioTrackId: audioTrackIdRef.current ?? before?.audioTrackId }
       abort.abort()
       clearStartupTimer()
       document.removeEventListener('visibilitychange', onVisibility)
@@ -1419,7 +1436,7 @@ const VideoPlayer = (
       closeOwnedSession()
       void controller?.destroy()
     }
-  }, [attempt, videoId, playerParams, isEmbed])
+  }, [attempt, videoId, playerParams, isEmbed, soundOnly])
 
   const applyQuality = useCallback((value: 'auto' | number) => {
     fallbackMaxHeightRef.current = undefined
@@ -1495,6 +1512,7 @@ const VideoPlayer = (
       if (next.quality !== prev.quality) {
         const hadFallback = fallbackMaxHeightRef.current !== undefined
         fallbackMaxHeightRef.current = undefined
+        setSoundPicked(next.quality === 'sound')
         applyQualityValue(getEffectiveQuality(settings), hadFallback)
       }
       const effectiveRate = getEffectivePlaybackRate(settings)
@@ -2007,7 +2025,8 @@ const VideoPlayer = (
 
   const video = videoElement
   const showSpinner = !status && !refusal && (loading || (Boolean(player) && (state.buffering || state.seeking)))
-  const posterUrl = !hasFrame && !status && !refusal && posterTier !== 'none'
+  const hasPicture = hasFrame && !soundOnly
+  const posterUrl = !hasPicture && !status && !refusal && posterTier !== 'none'
     ? poster ?? `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/${posterTier === 'maxres' ? 'maxresdefault' : 'hqdefault'}.jpg`
     : undefined
   const { fullPageBackdrop, seamlessSurface } = useWatchAmbientSurface({
@@ -2015,7 +2034,7 @@ const VideoPlayer = (
     docked,
     inDocumentPip,
     fullscreen: frame?.fullscreen ?? false,
-    hasFrame,
+    hasFrame: hasPicture,
     blocked: Boolean(status || refusal),
   })
   const time = state.currentTime
@@ -2258,7 +2277,7 @@ const VideoPlayer = (
             enabled={ambientMode !== false}
             fullscreen={frame?.fullscreen ?? false}
             docked={docked || inDocumentPip}
-            hasFrame={hasFrame}
+            hasFrame={hasPicture}
             blocked={Boolean(status || refusal)}
             fullPage={fullPageBackdrop}
           />
@@ -2456,6 +2475,8 @@ const VideoPlayer = (
                   storyboards={storyboards}
                   quality={quality}
                   onQuality={applyQuality}
+                  soundOnly={soundOnly}
+                  onSoundOnly={isolateSettings ? undefined : () => updateTabPlayback({ quality: 'sound' })}
                   audioTracks={audioTracks}
                   audioTrackId={audioTrackId}
                   onAudioTrack={applyAudioTrack}

@@ -4,9 +4,9 @@ import type { EngineHook } from './mock-engine'
 import { installEngineHook } from './mock-engine'
 
 const SHAKA_MOCK_JS = `
+// a stream opened again finds the element of the one before it, and takes it over
 const installVideoController = (video, options) => {
-  if (video.__mockInstalled) return video.__mockController
-  let paused = false
+  let paused = options.autoPlay === false
   let currentTime = options.startTime || 0
   const duration = 180
   const listeners = new Set()
@@ -95,8 +95,6 @@ const installVideoController = (video, options) => {
       listeners.clear()
     },
   }
-  video.__mockInstalled = true
-  video.__mockController = controller
   if (options.preview) {
     video.addEventListener('mock-preview-failure', () => options.onError(new Error('Preview unavailable')), { signal: options.signal })
   }
@@ -104,6 +102,7 @@ const installVideoController = (video, options) => {
     if (options.signal?.aborted) return
     video.dispatchEvent(new Event('loadedmetadata'))
     video.dispatchEvent(new Event('loadeddata'))
+    if (paused) return
     video.dispatchEvent(new Event('play'))
     video.dispatchEvent(new Event('playing'))
   })

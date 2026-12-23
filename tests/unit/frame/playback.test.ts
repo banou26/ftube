@@ -152,6 +152,22 @@ describe('a playback YouTube keeps refusing', () => {
     closePlaybackEntry(entry)
   })
 
+  it('goes on with the sound alone when it replaces a session that was opened so', async () => {
+    const { entry } = await openPlaybackEntry('video-1', 1_080, undefined, false, { soundOnly: true })
+    const first = failureOf(requestPlaybackSegment(entry, { ...segment('a'), track: 'audio' }, () => {}))
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(await first).toMatch(STREAM_REFUSED)
+    expect(vi.mocked(createSabrSession).mock.results.slice(-2).map(({ value }) => value.soundOnly)).toEqual([true, true])
+    closePlaybackEntry(entry)
+  })
+
+  it('asks a live stream for its sound alone too', async () => {
+    vi.mocked(getSabrSource).mockResolvedValueOnce({ ...source, isLive: true })
+    const { entry } = await openPlaybackEntry('live-1', 1_080, undefined, false, { soundOnly: true })
+    expect(entry.player.soundOnly).toBe(true)
+    closePlaybackEntry(entry)
+  })
+
   it('answers every later request at once, with no read, once refused', async () => {
     const { entry } = await openPlaybackEntry('video-1')
     const first = failureOf(requestPlaybackSegment(entry, segment('a'), () => {}))

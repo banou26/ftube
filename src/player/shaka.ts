@@ -558,6 +558,7 @@ export const startShakaPlayback = async ({
   const maxHeight = requestedMaxHeight ?? Math.max(360, Math.ceil(video.getBoundingClientRect().height * devicePixelRatio))
   const resolvedOptions: OpenPlaybackOptions | undefined = openOptions
     ?? (preview ? { preview: true } : safeStartTime > 0 ? { startTimeMs: Math.round(safeStartTime * 1_000) } : undefined)
+  const soundOnly = resolvedOptions?.soundOnly === true
   const sessionPromise = existingSessionPromise
     ?? (resolvedOptions
       ? api.openPlayback(videoId, maxHeight, playerParams, stableVolume, resolvedOptions)
@@ -678,6 +679,7 @@ export const startShakaPlayback = async ({
       // Ignore navigator.connection.downlink so Brave/Chromium privacy caps do not drag Auto startup to 144p;
       // Shaka still adapts down from measured segment transfer rates on slow links.
       abr: { restrictToElementSize: true, useNetworkInformation: false, defaultBandwidthEstimate: 2_000_000 },
+      manifest: { disableVideo: soundOnly },
       streaming: {
         bufferingGoal,
         rebufferingGoal: 0,
@@ -800,6 +802,8 @@ export const startShakaPlayback = async ({
         abr: { enabled: false, defaultBandwidthEstimate: 400_000 },
       })
       activePlayer.configure(liveOpening(session))
+    } else if (soundOnly) {
+      activePlayer.configure(vodAudioOpening(session))
     } else if (pinnedOpening) {
       activePlayer.configure(vodOpening(session, { pinned: true }))
     } else if (resolvedOptions?.prewarm !== false) {
@@ -997,6 +1001,7 @@ export const startShakaPlayback = async ({
     }
 
     const selectQuality = (height: number | 'auto') => {
+      if (soundOnly) return Promise.resolve()
       const token = ++qualityRequestId
       const stopped = () => destroyed || token !== qualityRequestId
       openingRestricted = false

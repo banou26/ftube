@@ -67,6 +67,8 @@ describe('audio channel layouts', () => {
     expect(index.read([first, second])?.state?.channels).toBe(2)
     expect(index.read([first, { ...second, language: 'es' }])?.state).toBeUndefined()
     expect(index.read([{ ...first, originalVideoId: null }, second])?.state).toBeUndefined()
+    // with the picture left out no variant names one
+    expect(index.read([{ ...first, originalVideoId: null }, { ...second, originalVideoId: null }])?.state?.channels).toBe(2)
     const unrelated = indexAudioLayouts([formats[0]!, { ...formats[1]!, language: 'es' }])
     expect(unrelated.read([first, second])?.state).toBeUndefined()
   })

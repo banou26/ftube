@@ -17,7 +17,8 @@ const fakeLiveSession = (opening: () => Promise<void> = async () => {}) => {
       pump ??= setInterval(() => { fake.polls++ }, 1_000)
     }),
     liveSegments: [] as { sequenceNumber: number, startMs: number, durationMs: number }[],
-    videoFormat: { key: '134:' },
+    leadTrack: 'audio',
+    leadFormat: { key: '140:' },
     close: vi.fn(() => {
       clearInterval(pump)
       pump = undefined
@@ -66,7 +67,7 @@ describe('opening a live playback', () => {
     let manifest: string | undefined
     void open(fake, () => '<MPD/>').then((value) => { manifest = value })
     await vi.advanceTimersByTimeAsync(0)
-    expect(fake.requestSegment).toHaveBeenCalledWith(expect.objectContaining({ startTimeMs: LIVE_HEAD_MS }), expect.any(Function))
+    expect(fake.requestSegment).toHaveBeenCalledWith(expect.objectContaining({ track: 'audio', formatKey: '140:', startTimeMs: LIVE_HEAD_MS }), expect.any(Function))
     expect(manifest, 'the open waited for more than the first segment').toBe('<MPD/>')
   })
 

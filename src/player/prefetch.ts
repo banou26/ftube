@@ -7,7 +7,7 @@ import { readLastPlayer } from '../engine/last-player'
 import { getSettings } from '../settings'
 import { placeOf } from './places'
 import { estimatedWatchHeight, openingAutoMaxHeight } from './quality'
-import { getEffectiveQuality } from './tab-playback'
+import { getEffectiveQuality, isSoundOnly } from './tab-playback'
 
 // Keyed by `full:` / `fast:` + `v` param (plus card `playerParams` when present), so hover/pointerDown prefetch and route prefetch share keys.
 const prefetched = new Set<string>()
@@ -87,8 +87,9 @@ export const usePrefetchOnIntent = (videoId: string, playerParams?: string) => {
     onPointerDown: (event?: PointerEvent) => {
       clearTimeout(timer.current)
       if (event && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return
-      // a prewarmed session plays from the beginning only
-      prefetchPlayback(videoId, playerParams, placeOf(videoId) === undefined ? { prewarmSession: computePrewarmSession() } : undefined)
+      // a prewarmed session plays from the beginning only, and with the picture
+      const prewarms = placeOf(videoId) === undefined && !isSoundOnly()
+      prefetchPlayback(videoId, playerParams, prewarms ? { prewarmSession: computePrewarmSession() } : undefined)
     },
   }
 }

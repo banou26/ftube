@@ -84,7 +84,7 @@ let answerBehind = false
 // every address on a segment's start is answered with the segment that ends there, as some sessions do for good
 let startsBehind = false
 type Named = { id: string, state: number, startMs: number, durationMs: number }
-type Asked = { playerTimeMs: number, video?: number, at: number, answeredAt?: number, cuepoints: Named[] }
+type Asked = { playerTimeMs: number, tracks?: number, video?: number, at: number, answeredAt?: number, cuepoints: Named[] }
 const asked: Asked[] = []
 // a request's ssapPlaybackInfos (24), which googlevideo 4.0.4 does not decode
 const namedCuepoints = (body: Uint8Array) => {
@@ -133,7 +133,7 @@ const serve = () => vi.mocked(egressFetch).mockImplementation(async (_url, optio
   const body = new Uint8Array(options.body as ArrayBuffer)
   const request = VideoPlaybackAbrRequest.decode(body)
   const playerTimeMs = Number(request.clientAbrState?.playerTimeMs ?? 0)
-  const entry: Asked = { playerTimeMs, video: request.preferredVideoFormatIds[0]?.itag, at: Date.now(), cuepoints: namedCuepoints(body) }
+  const entry: Asked = { playerTimeMs, tracks: request.clientAbrState?.enabledTrackTypesBitfield, video: request.preferredVideoFormatIds[0]?.itag, at: Date.now(), cuepoints: namedCuepoints(body) }
   asked.push(entry)
   const at = playerTimeMs === LIVE_HEAD_MS ? head() - 2 : Math.max(head() - WINDOW, sequenceAt(playerTimeMs - (startsBehind ? 1 : 0)))
   const sequence = at - (answerBehind ? 1 : 0)
@@ -218,6 +218,19 @@ describe('a live SABR session on a stream with a DVR window', () => {
     expect(asked[0]!.playerTimeMs).toBe(Number.MAX_SAFE_INTEGER)
     expect(listed(session)).toEqual([HEAD - 2, HEAD - 1, HEAD])
     expect(asked.slice(1).every((request) => request.playerTimeMs >= startMsOf(HEAD - 2))).toBe(true)
+    session.close()
+  })
+
+  it('follows the stream by its sound alone when that is all it plays', async () => {
+    const session = createSabrSession(source, 360, undefined, false, undefined, undefined, { soundOnly: true })
+    void session.requestSegment({ ...opening, track: session.leadTrack, formatKey: session.leadFormat.key }).catch(() => {})
+    await vi.advanceTimersByTimeAsync(200)
+    session.startLivePump()
+    await vi.advanceTimersByTimeAsync(11_000)
+    expect(listed(session)).toEqual([HEAD - 2, HEAD - 1, HEAD, HEAD + 1, HEAD + 2])
+    expect([...new Set(asked.map(({ tracks }) => tracks))]).toEqual([1])
+    const segment = await session.requestSegment(media('140:', HEAD + 1, 'audio'))
+    expect(sequenceOf(segment.data!)).toEqual({ itag: 140, sequence: HEAD + 1 })
     session.close()
   })
 

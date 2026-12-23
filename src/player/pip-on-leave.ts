@@ -1,5 +1,6 @@
 import { isDocumentPipSupported } from './document-pip'
 import { exitDocumentPip, getPlayerSession, requestDocumentPip } from './session'
+import { isSoundOnly } from './tab-playback'
 
 const answer = (handler: (() => void) | null) => {
   try {
@@ -24,7 +25,7 @@ export const startPipOnLeave = () => {
     exitDocumentPip()
   }
   answer(() => {
-    if (getPlayerSession().inDocumentPip) return
+    if (getPlayerSession().inDocumentPip || isSoundOnly()) return
     // the browser's own media controls ask too, and then the tab may be in view
     left = document.hidden
     void requestDocumentPip()

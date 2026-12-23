@@ -526,6 +526,14 @@ test('standard embed supports pre-play facade, YouTube styling/feature params, c
   expect(['#ffffff', '#fff']).toContain(styles.brandRed)
   expect(styles.colorScheme).toBe('normal')
 
+  // The sound alone is a choice for a whole tab, not for a player inside another page.
+  await frame.locator('[data-player-surface]').hover()
+  await frame.getByRole('button', { name: 'Quality', exact: true }).click()
+  const qualities = frame.getByRole('menu', { name: 'Quality', exact: true }).getByRole('menuitem')
+  await expect(qualities.filter({ hasText: '1080p' })).toHaveCount(1)
+  await expect(qualities.filter({ hasText: 'Sound only' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
   // loadPlaylist by list ID with 0-based index: 1 selects prevvid0002 cleanly.
   await page.evaluate(() => {
     const send = (window as unknown as { __sendEmbedCommand: (f: string, a?: unknown[]) => void }).__sendEmbedCommand

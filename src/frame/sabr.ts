@@ -460,6 +460,8 @@ export type LiveSessionCallbacks = {
  *
  * `liveFromMs` is where a live session starts asking: a refreshed session passes the previous session's timeline end so
  * it continues there. Without it, the first answer's LIVE_METADATA decides the start, a few segments behind the head.
+ *
+ * With `soundOnly` it never asks for the picture: not beside the sound at a start or a seek, nor to follow a live stream.
  */
 export const createSabrSession = (
   source: SabrSource,
@@ -468,6 +470,7 @@ export const createSabrSession = (
   stableVolume = false,
   callbacks?: LiveSessionCallbacks,
   videoSelection?: Omit<VideoSelection, 'maxHeight'>,
+  { soundOnly = false, audioTrackId }: { soundOnly?: boolean, audioTrackId?: string } = {},
 ) => {
   const videoFormats = source.playbackFormats.filter((format) => format.width && format.height)
   const audioFormats = source.playbackFormats.filter((format) => !format.width)
@@ -477,10 +480,13 @@ export const createSabrSession = (
     (mimeType) => MediaSource.isTypeSupported(mimeType),
   )
   const supportedAudio = audioFormats.filter((format) => MediaSource.isTypeSupported(format.mimeType))
-  const initialAudioFormat = pickAudioFormat(supportedAudio, { drc: !source.isLive && stableVolume })
+  const initialAudioFormat = pickAudioFormat(supportedAudio, { trackId: audioTrackId, drc: !source.isLive && stableVolume })
   if (!initialVideoFormat || !initialAudioFormat) throw new Error('youtube: no supported audio and video formats')
   let videoFormat: PlaybackFormat = initialVideoFormat
   let audioFormat: PlaybackFormat = initialAudioFormat
+  // the track asked for first, whose answers bring the other one along where that is wanted
+  const leadTrack: 'audio' | 'video' = soundOnly ? 'audio' : 'video'
+  const leadFormat = () => soundOnly ? audioFormat : videoFormat
   // Every live stream measured used 5s segments
   const targetDurationMs = initialVideoFormat.targetDurationMs ?? initialAudioFormat.targetDurationMs ?? 5_000
   /* a live segment is asked for at its middle, never its start: the server can answer a start with the segment that
@@ -1210,7 +1216,7 @@ export const createSabrSession = (
            playback cookie (the newest answer's wins) and the activeHarvest slot (the newest harvest's), and every answer
            is filed by its own media headers, whichever request carried it. */
         const response = await execute(
-          `sabr://video?key=${encodeURIComponent(videoFormat.key)}`,
+          `sabr://${leadTrack}?key=${encodeURIComponent(leadFormat().key)}`,
           {},
           insideLiveSegment(fromMs),
           false,
@@ -1362,10 +1368,11 @@ export const createSabrSession = (
   }
 
   const prewarmStart = (startTimeMs = 0) => {
-    if (source.isLive || !videoFormat.initRange || initFetches.has(videoFormat.key) || dualInit) return
+    const format = leadFormat()
+    if (source.isLive || !format.initRange || initFetches.has(format.key) || dualInit) return
     const targetMs = Math.max(0, Number.isFinite(startTimeMs) ? startTimeMs : 0)
     const clampedMs = source.durationMs > 0 ? Math.min(targetMs, Math.max(0, source.durationMs - 1_000)) : targetMs
-    void startInitFetch('video', videoFormat, clampedMs, seekGeneration, () => {}, true).catch(() => {})
+    void startInitFetch(leadTrack, format, clampedMs, seekGeneration, () => {}, !soundOnly).catch(() => {})
   }
 
   const requestSegment = (
@@ -1475,6 +1482,7 @@ export const createSabrSession = (
         const otherTrack = request.track === 'video' ? 'audio' : 'video'
         const otherFormat = request.track === 'video' ? audioFormat : videoFormat
         const wantDualMedia = !source.isLive
+          && !soundOnly
           && request.kind === 'media'
           && attempt === 0
           && request.generation > 0
@@ -1613,7 +1621,7 @@ export const createSabrSession = (
         let blobPromise = initFetches.get(format.key)
         let attachedInitProgress: Set<(phase: string) => void> | undefined
         if (!blobPromise) {
-          const wantDual = initFetches.size === 0 && !dualInit
+          const wantDual = !soundOnly && initFetches.size === 0 && !dualInit
           blobPromise = startInitFetch(request.track, format, startTimeMs, request.generation, progress, wantDual)
           attachedInitProgress = initProgress.get(format.key)
         } else {
@@ -1676,6 +1684,9 @@ export const createSabrSession = (
     prewarmStart,
     get videoFormat() { return videoFormat },
     get audioFormat() { return audioFormat },
+    soundOnly,
+    leadTrack,
+    get leadFormat() { return leadFormat() },
     requestSegment,
     cancelHarvest: () => { void cancelActiveHarvest() },
     selectVideoFormat: (key: string) => selectFormat('video', key),

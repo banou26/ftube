@@ -4,14 +4,15 @@ import { getSettings } from '../settings'
 import { MAX_RATE, toRate } from './rates'
 
 export type TabPlayback = {
-  quality?: QualityPreference
+  /** `'sound'` plays the sound alone, whatever the quality in Settings. */
+  quality?: QualityPreference | 'sound'
   playbackRate?: number
 }
 
 const STORAGE_KEY = 'yt-client:tab-playback'
 
-const coerceQuality = (value: unknown): QualityPreference | undefined => {
-  if (value === 'auto') return 'auto'
+const coerceQuality = (value: unknown): TabPlayback['quality'] => {
+  if (value === 'auto' || value === 'sound') return value
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
 }
 
@@ -61,7 +62,10 @@ export const getTabPlayback = (): TabPlayback => current
 
 /** Returns effective video quality for this tab: player override if set, else persistent Settings default. */
 export const getEffectiveQuality = (settings: Pick<Settings, 'quality'> = getSettings()): QualityPreference =>
-  current.quality ?? settings.quality
+  current.quality === undefined || current.quality === 'sound' ? settings.quality : current.quality
+
+/** Whether this tab plays the sound of its videos alone, which picking a quality ends. */
+export const isSoundOnly = () => current.quality === 'sound'
 
 /** Returns effective playback rate for this tab: player override if set, else persistent Settings default. */
 export const getEffectivePlaybackRate = (

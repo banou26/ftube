@@ -492,6 +492,24 @@ test('continues an active Short in a vertical 9:16 miniplayer on leave, supports
   expect(pageErrors).toEqual([])
 })
 
+test('a Short keeps its picture in the miniplayer of a tab that plays the sound alone (APP-2015)', async ({ page }) => {
+  await setupShortsRoutes(page)
+  await installEngineHook(page, () => ({
+    call: ({ method, args, next }) => {
+      if (method === 'openPlayback' && args[0] === 'shortvid001') {
+        const all = (window as { openings?: unknown[] }).openings ??= []
+        all.push((args[4] as { soundOnly?: boolean } | undefined)?.soundOnly)
+      }
+      return next(...args)
+    },
+  }))
+  await page.addInitScript(() => { sessionStorage.setItem('yt-client:tab-playback', JSON.stringify({ quality: 'sound' })) })
+  const mini = await dockActiveShort(page)
+  await expect.poll(() => mini.locator('video').evaluate(video => (video as HTMLVideoElement).paused)).toBe(false)
+  await expect(mini.locator('.poster')).toHaveCount(0)
+  expect(await page.evaluate(() => (window as { openings?: unknown[] }).openings)).toEqual([undefined, undefined])
+})
+
 test('auto-advances when autoplay is on, replays when autoplay is off, and stops at end of feed without switching videos', async ({ page }) => {
   test.setTimeout(120_000)
   const pageErrors: string[] = []

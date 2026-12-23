@@ -161,6 +161,10 @@ export type OpenPlaybackOptions = {
   pinnedHeight?: number
   /** Delays YouTube history playback registration until a speculative prewarm is actually claimed by `openPlayback`. */
   speculative?: boolean
+  /** Asks YouTube for the sound alone. The session still lists its video formats. */
+  soundOnly?: boolean
+  /** The sound track to open on, such as a dub, where the video has it. Defaults to the original. */
+  audioTrackId?: string
 }
 
 /** Optional intent controls for `prefetchPlayback`. */

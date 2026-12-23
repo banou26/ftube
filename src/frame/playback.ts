@@ -101,7 +101,7 @@ export const openPlaybackEntry = async (
   stableVolume?: boolean,
   options?: boolean | OpenPlaybackOptions,
 ) => {
-  const { preview = false, prewarm = true, startTimeMs: rawStartTimeMs, cover, pinnedHeight, speculative = false } = normalizeOpenOptions(options)
+  const { preview = false, prewarm = true, startTimeMs: rawStartTimeMs, cover, pinnedHeight, speculative = false, soundOnly, audioTrackId } = normalizeOpenOptions(options)
   const startTimeMs = typeof rawStartTimeMs === 'number' && Number.isFinite(rawStartTimeMs) && rawStartTimeMs > 0
     ? Math.round(rawStartTimeMs)
     : 0
@@ -124,10 +124,8 @@ export const openPlaybackEntry = async (
         onLiveRefresh: (reason, status) => {
           if (ref.entry && ref.session) handleLiveRefresh(ref.entry, ref.session, reason, status)
         },
-      })
-    : videoSelection
-    ? createSabrSession(source, maxHeight, undefined, stableVolume, undefined, videoSelection)
-    : createSabrSession(source, maxHeight, undefined, stableVolume)
+      }, undefined, { soundOnly })
+    : createSabrSession(source, maxHeight, undefined, stableVolume, undefined, videoSelection, { soundOnly, audioTrackId })
   const entry: PlaybackEntry = {
     videoId,
     maxHeight,
@@ -222,9 +220,7 @@ const refreshSession = async (entry: PlaybackEntry): Promise<boolean> => {
     : undefined
   // a new live session asked at 0 is answered at the oldest end of the DVR window, so it continues where this one got to
   const liveFromMs = source.isLive && previous.liveEndMs > 0 ? previous.liveEndMs : undefined
-  const next = liveCallbacks
-    ? createSabrSession(source, entry.maxHeight, liveFromMs, isDrc, liveCallbacks)
-    : createSabrSession(source, entry.maxHeight, undefined, isDrc)
+  const next = createSabrSession(source, entry.maxHeight, liveFromMs, isDrc, liveCallbacks, undefined, { soundOnly: previous.soundOnly })
   nextRef.session = next
   const videoFormat = next.videoFormats.find((format) => format.key === videoKey && format.mimeType === videoMimeType)
   const audioFormat = next.audioFormats.find((format) => format.key === audioKey && format.mimeType === audioMimeType)

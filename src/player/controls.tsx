@@ -100,6 +100,7 @@ const profileName = css`
 export const clock = formatClockSeconds
 
 const DEFAULT_REPEAT_OFF: RepeatState = { mode: 'off' }
+const SOUND_ONLY = { selected: undefined, detail: 'Sound only', activeLabel: undefined }
 
 const repeatPanelCss = css`
   .repeat-form {
@@ -1576,6 +1577,8 @@ type ControlsProps = {
   storyboards: Storyboard[]
   quality: 'auto' | number
   onQuality: (value: 'auto' | number) => void
+  soundOnly?: boolean
+  onSoundOnly?: () => void
   audioTracks?: AudioTrack[]
   audioTrackId?: string
   onAudioTrack?: (trackId: string) => void
@@ -1648,7 +1651,7 @@ type ControlsProps = {
 
 export const PlayerControls = (
   {
-    video, state, heights, qualityOptions, playingHdr, storyboards, quality, onQuality, audioTracks = [], audioTrackId, onAudioTrack, hasDrc = false, stableVolume = false, onStableVolume,
+    video, state, heights, qualityOptions, playingHdr, storyboards, quality, onQuality, soundOnly = false, onSoundOnly, audioTracks = [], audioTrackId, onAudioTrack, hasDrc = false, stableVolume = false, onStableVolume,
     audioLayouts = [], audioChannelCount, onAudioChannelCount,
     ambientMode = true, onAmbientMode, annotations = false, onAnnotations, timedComments = false, onTimedComments,
     captionTracks, translationLanguages = [], caption, onCaption, onToggleCaption,
@@ -2257,7 +2260,7 @@ export const PlayerControls = (
     void togglePlayerFullscreen(video.closest('[data-player-root]') ?? null, video).catch(() => {})
   }
 
-  const pipAvailable = allowPip && (canDocumentPip || pipSupported)
+  const pipAvailable = allowPip && (canDocumentPip || (pipSupported && !soundOnly))
   const pipActive = canDocumentPip ? inDocumentPip : pip
 
   const togglePip = () => {
@@ -2277,7 +2280,7 @@ export const PlayerControls = (
   const playingHeight = state.videoHeight && state.videoHeight > 0 ? state.videoHeight : video.videoHeight
   const playingWidth = state.videoWidth && state.videoWidth > 0 ? state.videoWidth : video.videoWidth
   const optionByHeight = qualityOptions ? new Map(qualityOptions.map(option => [option.height, option])) : undefined
-  const resolvedQuality = resolveQualityDisplay({
+  const resolvedQuality = soundOnly ? SOUND_ONLY : resolveQualityDisplay({
     preference: quality,
     heights,
     playingHeight,
@@ -2287,8 +2290,8 @@ export const PlayerControls = (
     playingHdr,
   })
   const badgeHeight = resolveQualityBadgeHeight({ preference: quality, heights, playingHeight, playingWidth, qualityOptions })
-  const qualityBadge = qualityBadgeLabel(badgeHeight)
-  const QualityIcon = QUALITY_ICONS[qualityBadge ?? 'pending']
+  const qualityBadge = soundOnly ? undefined : qualityBadgeLabel(badgeHeight)
+  const QualityIcon = QUALITY_ICONS[soundOnly ? 'sound' : qualityBadge ?? 'pending']
   const videoLeft = Math.max(0, state.duration - state.currentTime)
   // youtube.com names a point of a live bar by how far behind the edge it is
   const barClock = (time: number) => liveBarClock(time, duration, isLive, clock)
@@ -2762,8 +2765,9 @@ export const PlayerControls = (
       }
     }
     if (menu === 'quality') {
-      const pickQuality = (choice: 'auto' | number) => {
-        onQuality(choice)
+      const pickQuality = (choice: 'auto' | number | 'sound') => {
+        if (choice === 'sound') onSoundOnly?.()
+        else onQuality(choice)
         finishSelection()
       }
       return {
@@ -2788,6 +2792,13 @@ export const PlayerControls = (
                 {formatQualityLabel(height, optionByHeight?.get(height))}
               </MenuItem>
             ))}
+            {onSoundOnly
+              ? (
+                <MenuItem icon={soundOnly ? Check : undefined} onSelect={() => pickQuality('sound')}>
+                  {SOUND_ONLY.detail}
+                </MenuItem>
+              )
+              : undefined}
           </>
         ),
       }
