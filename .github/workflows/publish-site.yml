@@ -57,7 +57,7 @@ jobs:
       - name: Sign the archive
         env:
           FKN_RELEASE_KEY: ${{ secrets.FKN_RELEASE_KEY }}
-        run: npx --yes @fkn/sign@0.0.21 release ./dist --list "$RUNNER_TEMP/fkn-keys.json" --out "$RUNNER_TEMP/$FILE"
+        run: npx --yes @fkn/sign@0.0.23 release ./dist --list "$RUNNER_TEMP/fkn-keys.json" --out "$RUNNER_TEMP/$FILE"
 
       - name: Put it on the site
         run: |
@@ -70,4 +70,4 @@ jobs:
           set -o pipefail
           curl -fsS https://ftube.fkn.app/.well-known/fkn-package.json | jq -e --arg url "/packages/$FILE" '.packages.ftube | .versions[.latest].url == $url'
           curl -fsS "https://ftube.fkn.app/packages/$FILE" -o "$RUNNER_TEMP/served.zip"
-          npx --yes @fkn/sign@0.0.21 verify "$RUNNER_TEMP/served.zip" --list "$RUNNER_TEMP/fkn-keys.json"
+          npx --yes @fkn/sign@0.0.23 verify "$RUNNER_TEMP/served.zip" --list "$RUNNER_TEMP/fkn-keys.json"

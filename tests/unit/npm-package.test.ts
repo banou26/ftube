@@ -156,6 +156,8 @@ describe('check-npm-package', () => {
     expect(repoManifest.fkn.network).not.toContain('www.youtube.com')
     // by this an app that shows the player finds the newest FTube that still speaks it
     expect(repoManifest.fkn.protocols).toEqual([FTUBE_EMBED_PROTOCOL])
+    // and both places it is published in count as the same app
+    expect(repoManifest.fkn.sources).toEqual(['npm:@banou/ftube', 'https:ftube.fkn.app'])
 
     const storeEntries = Object.fromEntries(
       [repoManifest.fkn.background, repoManifest.fkn.cover, ...(repoManifest.fkn.screenshots ?? [])]
