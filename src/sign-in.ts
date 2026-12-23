@@ -763,18 +763,15 @@ export const addAccount = (knownAuthUsers: string[] = []) => {
   if (finishing || opening) return
   const retry = () => addAccount(knownAuthUsers)
   if (readSignedIn() && readAuthSource() === 'browser') {
-    const opened = typeof window !== 'undefined' ? window.open(ADD_ACCOUNT_URL, '_blank', 'noopener,noreferrer') : null
-    if (!opened) {
-      showToast('The browser blocked the sign-in tab. Allow pop-ups for this site.', { label: 'Try again', onAction: retry })
-    } else {
-      // Persist immediately so a manual reload after adding the account still selects it even if the user closes or misses the toast.
-      writePendingAddedAccounts(knownAuthUsers)
-      showToast(
-        'Sign in to your other Google account in the new tab, then reload FTube.',
-        { label: 'Reload', onAction: () => { location.reload() } },
-        { durationMs: 5 * 60_000 },
-      )
-    }
+    // with `noopener` it answers null, the tab open or not
+    window.open(ADD_ACCOUNT_URL, '_blank', 'noopener,noreferrer')
+    // Persist immediately so a manual reload after adding the account still selects it even if the user closes or misses the toast.
+    writePendingAddedAccounts(knownAuthUsers)
+    showToast(
+      'Sign in to your other Google account in the new tab, then reload FTube.',
+      { label: 'Reload', onAction: () => { location.reload() } },
+      { durationMs: 5 * 60_000 },
+    )
     return
   }
   if (!loadedLib()) {

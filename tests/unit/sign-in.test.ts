@@ -1288,7 +1288,8 @@ describe('adding another Google account', () => {
     const { reload, stored } = install(fakeLogin())
     stored[SIGNED_IN_KEY] = '1'
     stored[AUTH_SOURCE_KEY] = 'browser'
-    const open = vi.fn<(url: string, target: string, features: string) => unknown>(() => ({}))
+    // what a browser answers with noopener, the tab open or not
+    const open = vi.fn<(url: string, target: string, features: string) => null>(() => null)
     vi.stubGlobal('window', Object.assign(new EventTarget(), { open }))
     const { addAccount } = await import('../../src/sign-in')
 
@@ -1305,14 +1306,6 @@ describe('adding another Google account', () => {
     expect(action.label).toBe('Reload')
     action.onAction()
     expect(reload).toHaveBeenCalledOnce()
-
-    open.mockReturnValueOnce(null)
-    showToast.mockClear()
-    addAccount(['0'])
-    expect(showToast).toHaveBeenCalledWith(
-      'The browser blocked the sign-in tab. Allow pop-ups for this site.',
-      expect.objectContaining({ label: 'Try again' }),
-    )
   })
 })
 
