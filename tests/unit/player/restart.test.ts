@@ -55,6 +55,11 @@ describe('a refused playback', () => {
     expect(isStreamRefusal(`${STREAM_REFUSED} (segment returned 403)`)).toBe(false)
   })
 
+  it('is also a watch page that YouTube holds back, and no other failure of that page (APP-2260)', () => {
+    const refused = [302, 403, 404, 429, 500].map((status) => isStreamRefusal(new Error(`youtube: the watch page returned ${status}`)))
+    expect(refused).toEqual([true, true, false, true, false])
+  })
+
   it('waits 5, 15 and 45 s before its next tries, then has no wait left, apart from the restart count', () => {
     const restarts = createRestartBudget()
     expect([restarts.refused(), restarts.refused(), restarts.refused(), restarts.refused()]).toEqual([5_000, 15_000, 45_000, undefined])

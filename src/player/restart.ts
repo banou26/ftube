@@ -1,4 +1,4 @@
-import { isWatchPageNotFound, STREAM_REFUSED } from '../frame/protocol'
+import { isWatchPageNotFound, isWatchPageRefused, STREAM_REFUSED } from '../frame/protocol'
 
 /** Error message raised when visible, unpaused VOD playback freezes with no clock movement. */
 export const VOD_STALLED = 'youtube: playback stalled'
@@ -11,8 +11,9 @@ export const resetsEngine = (error: unknown) =>
   error instanceof Error && error.message.startsWith('youtube:') && !error.message.startsWith('youtube: live ')
   && !isWatchPageNotFound(error)
 
-/** Whether the frame refused the playback: it already replaced the session once, so only a later try can help. */
-export const isStreamRefusal = (error: unknown) => error instanceof Error && error.message.startsWith(STREAM_REFUSED)
+/** Whether YouTube refused the playback: the frame already tried what it can at once, so only a later try can help. */
+export const isStreamRefusal = (error: unknown) =>
+  isWatchPageRefused(error) || (error instanceof Error && error.message.startsWith(STREAM_REFUSED))
 
 const TERMINAL_SESSION_ERROR =
   /^(?:yt-client: (?:frame API is closed|engine reset|.* timed out)|youtube: unknown playback session |shaka: playback session is closed)/

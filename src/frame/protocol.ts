@@ -18,6 +18,10 @@ export const LIVE_UNSUPPORTED = 'youtube: live streams are not playable in this 
 export const isWatchPageNotFound = (error: unknown) =>
   error instanceof Error && error.message === 'youtube: the watch page returned 404'
 
+/** A watch page that YouTube sent elsewhere or held back, while no other way to start the video helped either. */
+export const isWatchPageRefused = (error: unknown) =>
+  error instanceof Error && /^youtube: the watch page returned (?:3\d\d|403|429)$/.test(error.message)
+
 /**
  * Leads the message every segment request of a playback fails with once its stream was refused twice in a row: the
  * session that replaced a refused one was refused too. Not a `PlaybackRefusal`: the watch page said the video plays.
