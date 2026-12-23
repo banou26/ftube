@@ -38,8 +38,8 @@ export type DownloadItem = {
   completedAt?: number
   blobUrl?: string
   saveState?: 'ready' | 'saved'
-  /** Kept in FTube to be watched there, in place of a file. Once it is, src/offline has it and this list does not. */
-  kept?: true
+  /** Kept in FTube to be watched there, or in FKN's storage, in place of a file. Once it is, src/offline has it and this list does not. */
+  kept?: 'FTube' | 'FKN'
 }
 
 /** Arguments accepted by `startVideoDownload`. */
@@ -158,7 +158,7 @@ export const isDownloadActive = (item: Pick<DownloadItem, 'status'>): boolean =>
 
 /** Whether an item belongs in the history of downloads. */
 export const isPast = (item: Pick<DownloadItem, 'status' | 'kept'>): boolean =>
-  !isDownloadActive(item) && !(item.kept && item.status === 'completed')
+  !isDownloadActive(item) && item.kept !== 'FKN' && !(item.kept && item.status === 'completed')
 
 /** Returns a whole percentage (0 to 100) for a download item when `totalBytes` is known. */
 export const downloadPercent = (item: Pick<DownloadItem, 'loadedBytes' | 'totalBytes'>): number | undefined =>
@@ -181,10 +181,11 @@ export const downloadItemStatusLabel = (
   item: Pick<DownloadItem, 'status' | 'blobUrl' | 'saveState' | 'kept'>,
 ): string => {
   if (item.status === 'completed') {
-    if (item.kept) return 'Kept in FTube'
+    if (item.kept) return `Kept in ${item.kept}`
     if (item.blobUrl) return item.saveState === 'saved' ? 'Saved again' : 'Sent to browser downloads'
     return 'Saved earlier (re-download to save)'
   }
+  if (item.kept === 'FKN' && item.status === 'downloading') return 'Uploading…'
   return downloadStatusLabel(item.status)
 }
 
@@ -485,7 +486,10 @@ export const trackDownload = async (
   const cancel = new AbortController()
   cancels.set(id, cancel)
   const { signal } = cancel
-  const update = (patch: Partial<DownloadItem>) => updateItem(id, patch)
+  // what still comes in after a cancel changes nothing
+  const update = (patch: Partial<DownloadItem>) => {
+    if (!signal.aborted) updateItem(id, patch)
+  }
   const pull: DownloadRun['pull'] = async (api, options, take, estimatedBytes) => {
     signal.throwIfAborted()
     const maxBytes = options.toDisk ? Infinity : MAX_DOWNLOAD_BYTES
@@ -528,14 +532,14 @@ export const trackDownload = async (
       ...done,
     }
     updateItem(id, completed, true)
-    notify(listed.kept ? 'Kept in FTube' : `Saved ${listed.filename}`)
+    notify(listed.kept ? `Kept in ${listed.kept}` : `Saved ${listed.filename}`)
     return items.find((entry) => entry.id === id) ?? { ...initial, ...completed }
   } catch (error) {
     // stored as cancelled when it was, and another tab may have removed it since
     if (signal.aborted) return items.find((entry) => entry.id === id) ?? { ...initial, status: 'cancelled' }
     const message = error instanceof Error ? error.message.replace(/^youtube:\s*/i, '') : String(error)
     updateItem(id, { status: 'failed', error: message }, true)
-    notify(`Download failed: ${message}`)
+    notify(`${initial.kept === 'FKN' ? 'Upload' : 'Download'} failed: ${message}`)
     return items.find((entry) => entry.id === id) ?? { ...initial, status: 'failed', error: message }
   } finally {
     cancels.delete(id)

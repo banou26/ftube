@@ -3,14 +3,14 @@ import type { FrameApi, PlaybackSession } from '../frame/protocol'
 import type { DownloadTarget } from '../downloads/store'
 import type { SourceWatchMeta } from '../sources/types'
 
-import { MediaSource, storage } from '@banou/ponyfill'
+import { MediaSource } from '@banou/ponyfill'
 
 import { trackDownload } from '../downloads/store'
 import { startEngine } from '../engine/client'
 import { captionLabel, defaultTrack, detectVideoLanguage, preferredCaption, preferredTrack } from '../frame/captions'
 import { audioTracksOf, pickAudioFormat, pickInitialVideoFormat } from '../frame/formats'
 import { getSettings } from '../settings'
-import { createFile, finishKept, removeKept, tidyKept, whileKeeping, writeText } from './files'
+import { keepFiles } from './files'
 
 /** The captions somebody would turn on here: in the language they chose, in the browser's, and in the video's own. */
 export const captionsToKeep = ({ captionTracks, translationLanguages, audioFormats }: PlaybackSession, chosen: string | undefined, browser: readonly string[]): CaptionPick[] => {
@@ -78,13 +78,6 @@ const pageToKeep = async (meta: SourceWatchMeta): Promise<SourceWatchMeta> => ({
   commentsHidden: true,
 })
 
-// how a browser refuses to write: a device that is full, and a private window of Firefox and of Safari
-const REFUSALS: Record<string, string> = {
-  QuotaExceededError: 'Not enough room on this device',
-  SecurityError: 'Videos cannot be kept in this window',
-  UnknownError: 'Videos cannot be kept in this window',
-}
-
 /** Keeps a video on this device, or its sound alone without a `height`, and lists it as a download meanwhile. */
 export const keepVideo = ({ target, height, trackId, qualityLabel }: {
   target: DownloadTarget
@@ -95,7 +88,6 @@ export const keepVideo = ({ target, height, trackId, qualityLabel }: {
 }, engine: () => Promise<FrameApi> = startEngine) => {
   const { videoId: id, title } = target
   const channelName = target.channelName ?? undefined
-  void storage.persist().catch(() => {})
 
   return trackDownload({
     videoId: id,
@@ -106,64 +98,56 @@ export const keepVideo = ({ target, height, trackId, qualityLabel }: {
     container: 'mp4',
     qualityLabel,
     filename: '',
-    kept: true,
+    kept: 'FTube',
   }, async ({ signal, pull }) => {
-    // what a closed tab left behind takes room this one may need
-    await tidyKept().catch(() => {})
-    const done = await whileKeeping(id, async () => {
-      const files: Partial<Record<'video' | 'audio', FileSystemWritableFileStream>> = {}
-      try {
-        const api = await engine()
-        const session = await api.openPlayback(id, height, undefined, false, { prewarm: false, speculative: true })
-        // the player finds its way in a file by the index in it
-        const indexed = <Format extends PlaybackSession['audioFormats'][number]>(formats: Format[]) =>
-          formats.filter(({ mimeType, initRange, indexRange }) => initRange && indexRange && MediaSource.isTypeSupported(mimeType))
-        const video = height ? pickInitialVideoFormat(indexed(session.videoFormats), { maxHeight: height }) : undefined
-        const audio = pickAudioFormat(indexed(session.audioFormats), { trackId, drc: getSettings().stableVolume })
-        if (!audio || (height && !video)) throw new Error('This video cannot be kept')
+    const { entry } = await keepFiles(id, async (create) => {
+      const api = await engine()
+      const session = await api.openPlayback(id, height, undefined, false, { prewarm: false, speculative: true })
+      // the player finds its way in a file by the index in it
+      const indexed = <Format extends PlaybackSession['audioFormats'][number]>(formats: Format[]) =>
+        formats.filter(({ mimeType, initRange, indexRange }) => initRange && indexRange && MediaSource.isTypeSupported(mimeType))
+      const video = height ? pickInitialVideoFormat(indexed(session.videoFormats), { maxHeight: height }) : undefined
+      const audio = pickAudioFormat(indexed(session.audioFormats), { trackId, drc: getSettings().stableVolume })
+      if (!audio || (height && !video)) throw new Error('This video cannot be kept')
 
-        const rest = Promise.all([
-          readCaptions(api, session).finally(() => void api.closePlayback(session.id).catch(() => {})),
-          api.watch(id).then(meta => meta && pageToKeep(meta)).catch(() => undefined),
-          picture(...['maxresdefault', 'hqdefault'].map(size => `https://i.ytimg.com/vi/${id}/${size}.jpg`)).catch(() => undefined),
-        ])
-        void rest.catch(() => {})
+      const rest = Promise.all([
+        readCaptions(api, session).finally(() => void api.closePlayback(session.id).catch(() => {})),
+        api.watch(id).then(meta => meta && pageToKeep(meta)).catch(() => undefined),
+        picture(...['maxresdefault', 'hqdefault'].map(size => `https://i.ytimg.com/vi/${id}/${size}.jpg`)).catch(() => undefined),
+      ])
+      void rest.catch(() => {})
 
-        if (video) files.video = await createFile(id, 'video')
-        files.audio = await createFile(id, 'audio')
-        let bytes = 0
-        await pull(api, {
-          videoId: id,
-          mode: video ? 'video' : 'audio',
-          videoKey: video?.key,
-          audioKey: audio.key,
-          toDisk: true,
-        }, (track, chunk) => {
-          bytes += chunk.byteLength
-          return files[track]!.write(chunk)
-        })
-        await Promise.all([files.video?.close(), files.audio.close()])
+      const files = { video: video && await create('video'), audio: await create('audio') }
+      let bytes = 0
+      await pull(api, {
+        videoId: id,
+        mode: video ? 'video' : 'audio',
+        videoKey: video?.key,
+        audioKey: audio.key,
+        toDisk: true,
+      }, (track, chunk) => {
+        bytes += chunk.byteLength
+        return files[track]!.write(chunk)
+      })
+      await Promise.all([files.video?.close(), files.audio.close()])
 
-        const [captions, watch, thumbnail] = await rest
-        signal.throwIfAborted()
-        for (const [index, { cues }] of captions.entries()) await writeText(id, `captions-${index}`, cues)
-        await finishKept({
-          entry: { id, title, channelName, quality: video && (video.qualityLabel ?? `${height}p`), bytes, keptAt: Date.now() },
-          durationMs: session.durationMs,
-          video,
-          audio,
-          captions: captions.map(({ track }) => track),
-          watch,
-          thumbnail,
-        })
-        return { sizeBytes: bytes }
-      } catch (error) {
-        await Promise.allSettled([files.video?.abort(), files.audio?.abort()])
-        await removeKept(id)
-        throw new Error(REFUSALS[(error as Error | undefined)?.name ?? ''] ?? (error as Error).message, { cause: error })
+      const [captions, watch, thumbnail] = await rest
+      signal.throwIfAborted()
+      for (const [index, { cues }] of captions.entries()) {
+        const file = await create(`captions-${index}`)
+        await file.write(cues)
+        await file.close()
+      }
+      return {
+        entry: { id, title, channelName, quality: video && (video.qualityLabel ?? `${height}p`), bytes, keptAt: Date.now() },
+        durationMs: session.durationMs,
+        video,
+        audio,
+        captions: captions.map(({ track }) => track),
+        watch,
+        thumbnail,
       }
     })
-    if (!done) throw new Error('Still busy with this video, try again in a moment')
-    return done
+    return { sizeBytes: entry.bytes }
   })
 }

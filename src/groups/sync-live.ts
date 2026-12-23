@@ -5,6 +5,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { accountSync, FKN_BOUND_MS, within } from '../account/sync'
 import { startPlatform } from '../engine/platform'
 import { HISTORY_FILE, watchedStore } from '../history/watched'
+import { FKN_VIDEOS_FILE, fknVideos } from '../offline/fkn-store'
 import { PLAYLISTS_FILE, playlistStore } from '../playlists/store'
 import { applyPreferences, dropUnsavedPreferences, preferences, subscribePreferences } from '../preferences'
 import { createSettingsSync, hasSettingsLink, SETTINGS_LINK } from '../settings-sync'
@@ -95,8 +96,9 @@ export const useGroupSyncStatus = () => {
 let started: Promise<{ check: () => Promise<void> }> | undefined
 
 /**
- * Keeps the groups, the watch history, the playlists and the settings in step with the FKN account signed in, from now
- * on. A start that could not load the lib is tried again on the next call; one without navigator.locks never starts.
+ * Keeps the groups, the watch history, the playlists, the list of videos kept in FKN and the settings in step with the
+ * FKN account signed in, from now on. A start that could not load the lib is tried again on the next call; one without
+ * navigator.locks never starts.
  */
 export const startGroupSync = () => started ??= (() => {
   let bootPreferences: ReturnType<typeof preferences> | undefined
@@ -199,6 +201,7 @@ export const startGroupSync = () => started ??= (() => {
     })
     const history = beside('yt-client:history', HISTORY_FILE, watchedStore)
     const playlists = beside('yt-client:playlists', PLAYLISTS_FILE, playlistStore)
+    const videos = beside('yt-client:kept-fkn', FKN_VIDEOS_FILE, fknVideos)
     void account.onChange((change) => {
       const switched = change?.switched !== false
       if (switched) {
@@ -212,7 +215,7 @@ export const startGroupSync = () => started ??= (() => {
     const check = () => {
       inFlight += 1
       setStatus({ syncing: true })
-      return Promise.all([groups.check(), history.check(), playlists.check(), settings?.check()]).then(() => {}).finally(() => {
+      return Promise.all([groups.check(), history.check(), playlists.check(), videos.check(), settings?.check()]).then(() => {}).finally(() => {
         inFlight -= 1
         if (inFlight === 0) setStatus({ syncing: false })
       })

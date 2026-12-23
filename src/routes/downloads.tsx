@@ -1,15 +1,20 @@
+import type { ComponentChildren } from 'preact'
+
+import type { FknVideo } from '../offline/fkn-store'
 import type { KeptVideo } from '../offline/store'
 
 import { css } from '@emotion/react'
-import { Download, RotateCcw, Search, Trash2, X } from 'lucide-react'
+import { CloudUpload, Download, RotateCcw, Search, Trash2, X } from 'lucide-react'
 import { createPortal } from 'preact/compat'
 import { useEffect, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
 import { useDocumentTitle } from '../app'
+import { GroupSyncBanner } from '../components/group-sync-banner'
 import { focusHeaderSearch } from '../components/mobile-search'
 import { pillStyle } from '../components/ui/choice-styles'
 import { Dialog } from '../components/ui/dialog'
+import { showToast } from '../components/ui/toast'
 import {
   cancelDownload,
   clearCompletedDownloads,
@@ -24,7 +29,10 @@ import {
   useDownloads,
 } from '../downloads/store'
 import { watchHrefFor } from '../components/video-card'
+import { useGroupSyncStatus } from '../groups/sync-live'
 import { canKeep, readAbout, removeKept, tidyKept } from '../offline/files'
+import { keepFromFkn, keepInFkn, removeFromFkn } from '../offline/fkn'
+import { useFknVideos } from '../offline/fkn-store'
 import { useKeptVideos } from '../offline/store'
 
 const style = css`
@@ -276,7 +284,7 @@ const KeptThumbnail = ({ id }: { id: string }) => {
   return src ? <img className='thumb' src={src} alt='' /> : <span className='thumb' />
 }
 
-const removeStyle = css`
+const questionStyle = css`
   display: grid;
   gap: 1.6rem;
   font-size: 1.4rem;
@@ -284,68 +292,205 @@ const removeStyle = css`
 
   p { margin: 0; overflow-wrap: anywhere; }
   strong { font-weight: 500; }
-  button { ${pillStyle} justify-self: end; }
+  > button { ${pillStyle} justify-self: end; background: var(--bg-inverse); color: var(--text-inverse); }
+  > button:hover:not(:disabled) { background: var(--bg-inverse-hover); }
+  > button:disabled { opacity: 0.55; cursor: default; }
 `
 
-const KeptVideos = ({ videos }: { videos: readonly KeptVideo[] }) => {
-  const [leaving, setLeaving] = useState<KeptVideo | undefined>(undefined)
-  const close = () => setLeaving(undefined)
-  const bytes = videos.reduce((sum, video) => sum + video.bytes, 0)
+const Question = ({ title, action, onYes, onClose, children }: {
+  title: string
+  /** What the button says, once there is something to answer. */
+  action?: string
+  /** Without it the answer cannot be yes. */
+  onYes?: () => void
+  onClose: () => void
+  children: ComponentChildren
+}) => createPortal(
+  <Dialog title={title} onClose={onClose}>
+    <div css={questionStyle}>
+      {children}
+      {action
+        ? (
+          <button
+            type='button'
+            disabled={!onYes}
+            onClick={() => {
+              onClose()
+              onYes?.()
+            }}
+          >
+            {action}
+          </button>
+        )
+        : undefined}
+    </div>
+  </Dialog>,
+  document.body,
+)
 
+/** The bytes left on the FKN account, once FKN told them, and again when the `copies` there change. */
+const useFknRoom = (copies: readonly FknVideo[]) => {
+  const { state, lib } = useGroupSyncStatus()
+  const [room, setRoom] = useState<number | undefined>(undefined)
+  useEffect(() => {
+    if (state !== 'synced') return
+    let shown = true
+    void lib?.fs.quota().then(({ remaining }) => { if (shown) setRoom(remaining) }, () => {})
+    return () => { shown = false }
+  }, [state, lib, copies.length])
+  return room
+}
+
+/** Asks before a video takes room on the FKN account, once somebody is signed in there. */
+const KeepInFknQuestion = ({ video, room, onClose }: { video: KeptVideo, room: number | undefined, onClose: () => void }) => {
+  const { state } = useGroupSyncStatus()
+  const ready = state === 'synced'
   return (
-    <section className='section' aria-label='Kept in FTube'>
-      <h2 className='section-title'>
-        Kept in FTube
-        <small>{videos.length === 1 ? '1 video' : `${videos.length} videos`} · {formatBytes(bytes)}</small>
-      </h2>
-      <div className='list'>
-        {videos.map(video => (
-          <article key={video.id} className='row'>
-            <KeptThumbnail id={video.id} />
-            <div className='info'>
-              <Link href={watchHrefFor(video.id)} className='title'>{video.title}</Link>
-              <div className='details'>
-                <span>{video.quality ?? 'Sound only'}</span>
-                <span>{formatBytes(video.bytes)}</span>
-                {video.channelName ? <span>{video.channelName}</span> : undefined}
-              </div>
-            </div>
-            <div className='row-actions'>
-              <button type='button' className='icon-btn' aria-label={`Remove kept video ${video.title}`} onClick={() => setLeaving(video)}>
-                <Trash2 size={16} strokeWidth={1.75} />
-              </button>
-            </div>
-          </article>
-        ))}
-      </div>
-      {leaving && createPortal(
-        <Dialog title='Remove kept video?' onClose={close}>
-          <div css={removeStyle}>
-            <p><strong>{leaving.title}</strong> will be deleted from this device.</p>
-            <button
-              type='button'
-              onClick={() => {
-                close()
-                void removeKept(leaving.id)
-              }}
-            >
-              Remove
-            </button>
-          </div>
-        </Dialog>,
-        document.body,
-      )}
-    </section>
+    <Question
+      title='Keep in FKN?'
+      action={ready ? 'Keep in FKN' : undefined}
+      onYes={room !== undefined && room < video.bytes ? undefined : () => void keepInFkn(video)}
+      onClose={onClose}
+    >
+      {state === 'loading' ? <p>Checking FKN…</p> : undefined}
+      {state === 'unavailable' ? <p>FKN did not answer, try again in a moment.</p> : undefined}
+      <GroupSyncBanner showWhenSynced={false} />
+      {ready
+        ? (
+          <p>
+            <strong>{video.title}</strong> takes {formatBytes(video.bytes)} on your FKN account
+            {room === undefined ? '' : `, which has ${formatBytes(room)} left`}.
+          </p>
+        )
+        : undefined}
+    </Question>
   )
 }
 
-/** Page displaying the videos kept here, active downloads and completed download history. */
+const Kept = ({ name, videos, room, children }: {
+  name: string
+  videos: readonly { bytes: number }[]
+  room?: number
+  children: ComponentChildren
+}) => (
+  <section className='section' aria-label={name}>
+    <h2 className='section-title'>
+      {name}
+      <small>
+        {videos.length === 1 ? '1 video' : `${videos.length} videos`} · {formatBytes(videos.reduce((sum, video) => sum + video.bytes, 0))}
+        {room === undefined ? undefined : ` · ${formatBytes(room)} left`}
+      </small>
+    </h2>
+    <div className='list'>{children}</div>
+  </section>
+)
+
+const KeptRow = ({ id, video: { title, quality, bytes, channelName }, picture, busy, children }: {
+  id: string
+  video: Pick<KeptVideo, 'title' | 'quality' | 'bytes' | 'channelName'>
+  picture: ComponentChildren
+  /** Whether it is on its way to the other place, when it is left alone. */
+  busy: boolean
+  children: ComponentChildren
+}) => (
+  <article className='row'>
+    {picture}
+    <div className='info'>
+      <Link href={watchHrefFor(id)} className='title'>{title}</Link>
+      <div className='details'>
+        <span>{quality ?? 'Sound only'}</span>
+        <span>{formatBytes(bytes)}</span>
+        {channelName ? <span>{channelName}</span> : undefined}
+      </div>
+    </div>
+    <div className='row-actions'>{busy ? undefined : children}</div>
+  </article>
+)
+
+/** The videos kept on this device and those with a copy on the FKN account. `busy` has the ids of those on their way. */
+const KeptVideos = ({ here, copies, busy }: { here: readonly KeptVideo[], copies: readonly FknVideo[], busy: ReadonlySet<string> }) => {
+  const [asked, setAsked] = useState<{ keep: KeptVideo } | { remove: KeptVideo } | { removeCopy: FknVideo } | undefined>(undefined)
+  const room = useFknRoom(copies)
+  const close = () => setAsked(undefined)
+
+  return (
+    <>
+      {here.length > 0
+        ? (
+          <Kept name='Kept in FTube' videos={here}>
+            {here.map(video => (
+              <KeptRow key={video.id} id={video.id} video={video} busy={busy.has(video.id)} picture={<KeptThumbnail id={video.id} />}>
+                {copies.some(({ videoId }) => videoId === video.id) ? undefined : (
+                  <button type='button' className='action-btn' onClick={() => setAsked({ keep: video })}>
+                    <CloudUpload size={16} strokeWidth={1.75} />
+                    Keep in FKN
+                  </button>
+                )}
+                <button type='button' className='icon-btn' aria-label={`Remove kept video ${video.title}`} onClick={() => setAsked({ remove: video })}>
+                  <Trash2 size={16} strokeWidth={1.75} />
+                </button>
+              </KeptRow>
+            ))}
+          </Kept>
+        )
+        : undefined}
+      {copies.length > 0
+        ? (
+          <Kept name='Kept in FKN' videos={copies} room={room}>
+            {copies.map(copy => (
+              <KeptRow
+                key={copy.id}
+                id={copy.videoId}
+                video={copy}
+                busy={busy.has(copy.videoId)}
+                picture={<img className='thumb' src={`https://i.ytimg.com/vi/${copy.videoId}/hqdefault.jpg`} alt='' />}
+              >
+                {!canKeep() || here.some(({ id }) => id === copy.videoId) ? undefined : (
+                  <button type='button' className='action-btn' onClick={() => void keepFromFkn(copy)}>
+                    <Download size={16} strokeWidth={1.75} />
+                    Keep in FTube
+                  </button>
+                )}
+                <button type='button' className='icon-btn' aria-label={`Remove ${copy.title} from FKN`} onClick={() => setAsked({ removeCopy: copy })}>
+                  <Trash2 size={16} strokeWidth={1.75} />
+                </button>
+              </KeptRow>
+            ))}
+          </Kept>
+        )
+        : undefined}
+      {asked && 'keep' in asked ? <KeepInFknQuestion video={asked.keep} room={room} onClose={close} /> : undefined}
+      {asked && 'remove' in asked
+        ? (
+          <Question title='Remove kept video?' action='Remove' onYes={() => void removeKept(asked.remove.id)} onClose={close}>
+            <p><strong>{asked.remove.title}</strong> will be deleted from this device.</p>
+          </Question>
+        )
+        : undefined}
+      {asked && 'removeCopy' in asked
+        ? (
+          <Question
+            title='Remove kept video?'
+            action='Remove'
+            onYes={() => void removeFromFkn(asked.removeCopy).catch((error: Error) => showToast(error.message))}
+            onClose={close}
+          >
+            <p><strong>{asked.removeCopy.title}</strong> will be deleted from your FKN account.</p>
+          </Question>
+        )
+        : undefined}
+    </>
+  )
+}
+
+/** Page displaying the videos kept here and in FKN, active downloads and completed download history. */
 export const DownloadsPage = () => {
   useDocumentTitle('Downloads')
   const items = useDownloads()
   const active = items.filter(isDownloadActive)
   const finished = items.filter(isPast)
-  const kept = useKeptVideos()
+  const here = useKeptVideos()
+  const copies = useFknVideos()
   useEffect(() => {
     if (canKeep()) void tidyKept().catch(() => {})
   }, [])
@@ -364,7 +509,7 @@ export const DownloadsPage = () => {
           : undefined}
       </div>
 
-      {active.length + finished.length + kept.length === 0
+      {active.length + finished.length + here.length + copies.length === 0
         ? (
           <div className='empty'>
             <p className='empty-copy'>
@@ -429,7 +574,7 @@ export const DownloadsPage = () => {
         )
         : undefined}
 
-      {kept.length > 0 ? <KeptVideos videos={kept} /> : undefined}
+      <KeptVideos here={here} copies={copies} busy={new Set(active.filter(item => item.kept).map(item => item.videoId))} />
 
       {finished.length > 0
         ? (

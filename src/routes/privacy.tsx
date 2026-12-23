@@ -43,6 +43,10 @@ const KEPT: { title: string, what: string }[] = [
     what: 'For each video you choose to keep: its ID, its picture and sound, or its sound alone, with their quality, size and length, captions in your languages and its own, its page (title, description, chapters, hashtags, dates, counts, music, summary, how it was made, most replayed parts, channel and pictures), and when you kept it. A video stays until you remove it on the Downloads page or clear site data, and the browser may delete it when this device runs out of room or after weeks without a visit.',
   },
   {
+    title: 'Videos you keep in FKN',
+    what: 'While FTube is signed in to FKN, the list of the videos you chose to keep on your FKN account: the ID, title, quality, size and channel name of each, when you kept it, and the address and the key of its copy there. A video stays until you remove it or sign out of FKN. The address of each copy you remove, with when, stays until you sign out of FKN, so that the list on your FKN account does not bring it back.',
+  },
+  {
     title: 'Channel groups',
     what: 'Each group\'s name and emoji, when each group was last changed, and the name, ID and picture address of each channel in it, plus your customized group icon list (kept until you remove icons or clear site data). Groups are kept until you delete them on the Groups page or, for groups from your FKN account, until you sign out of FKN. The ID of each group you delete, with when, stays until you sign out of FKN, so that a copy of the group on your FKN account does not bring it back.',
   },
@@ -60,7 +64,7 @@ const KEPT: { title: string, what: string }[] = [
   },
   {
     title: 'Whose settings and lists these are',
-    what: 'While FTube is signed in to FKN: the ID by which FKN lets FTube know your account, which no other app gets, and a random ID for each of your account\'s files. They stay beside your settings, groups, followed channels, watch history and playlists, so those of two accounts are never mixed. Also the settings this browser had before. All of it goes when you sign out of FKN.',
+    what: 'While FTube is signed in to FKN: the ID by which FKN lets FTube know your account, which no other app gets, and a random ID for each of your account\'s files. They stay beside your settings, groups, followed channels, watch history, playlists and videos kept in FKN, so those of two accounts are never mixed. Also the settings this browser had before. All of it goes when you sign out of FKN.',
   },
   {
     title: 'Whether you are signed in',
@@ -231,7 +235,7 @@ export const PrivacyPage = () => {
         <p>
           Sign out of YouTube is in the account menu, and sign out of FKN in the More menu. Clearing this site's data in
           your browser removes the local copies. Your FKN account keeps its settings, groups, followed channels, watch
-          history and playlists.
+          history, playlists and videos.
         </p>
       </section>
 
@@ -260,6 +264,13 @@ export const PrivacyPage = () => {
           your other browsers drop it too. Clearing your watch history leaves only the time you did. Signing out of FKN, or
           switching to another FKN account, takes your account's groups, followed channels, watch history and playlists out
           of this browser and leaves them on your account. Deleting your FKN account deletes them.
+        </p>
+        <p>
+          A video you choose to keep in FKN is copied from this device to your FKN account, with everything FTube keeps
+          of it here, and counts toward your account's storage. Your browser encrypts each copy with a key of its own
+          before FKN stores it, and keeps the list of the copies with their keys on your account like the files above. FKN
+          sees that a copy is FTube's, its size and when it came, but not what is in it. A copy stays until you remove it
+          on the Downloads page or in your FKN settings, or delete your FKN account.
         </p>
       </section>
 
@@ -372,7 +383,8 @@ export const PrivacyPage = () => {
         </ul>
         <p>
           Your browser also reaches FKN's own servers ({FKN_DOMAINS.join(' and ')}), and loads FTube itself from
-          ftube.fkn.app or youtube.fkn.app, which Cloudflare serves for FKN, so Cloudflare sees your IP address too.
+          ftube.fkn.app or youtube.fkn.app and the videos you keep in FKN from cdn.fkn.app, which Cloudflare serves for
+          FKN, so Cloudflare sees your IP address too.
         </p>
       </section>
 
@@ -382,11 +394,12 @@ export const PrivacyPage = () => {
           <li>It has no account and no server of its own, and runs no analytics.</li>
           <li>
             Nothing it keeps leaves this browser except in the requests to YouTube that need it, as above, and your
-            encrypted settings, channel groups, followed channels, watch history and playlists on your FKN account.
+            encrypted settings, channel groups, followed channels, watch history, playlists and videos on your FKN
+            account.
           </li>
           <li>
             Apart from the relay's sealed answers and your encrypted settings, channel groups, followed channels, watch
-            history and playlists above, FKN keeps no copy of anything FTube keeps in this browser.
+            history, playlists and videos above, FKN keeps no copy of anything FTube keeps in this browser.
           </li>
         </ul>
       </section>

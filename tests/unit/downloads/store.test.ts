@@ -476,7 +476,7 @@ describe('download store history and flow', () => {
     vi.stubGlobal('localStorage', storage)
     const { downloadItemStatusLabel, getDownloadTray, isPast, readDownloadHistory, trackDownload } = await loadStore()
     const told: string[] = []
-    const listed = { videoId: 'v', title: 'Kept', mode: 'video' as const, container: 'mp4' as const, qualityLabel: '720p', filename: '', kept: true as const }
+    const listed = { videoId: 'v', title: 'Kept', mode: 'video' as const, container: 'mp4' as const, qualityLabel: '720p', filename: '', kept: 'FTube' as const }
     const done = await trackDownload(listed, async () => ({ sizeBytes: 3 }), message => told.push(message))
     expect([done.status, isPast(done), downloadItemStatusLabel(done)]).toEqual(['completed', false, 'Kept in FTube'])
     const failed = await trackDownload(listed, () => Promise.reject(new Error('Not enough room')), message => told.push(message))
@@ -485,6 +485,38 @@ describe('download store history and flow', () => {
     expect(readDownloadHistory(storage).map(({ id }) => id)).toEqual([failed.id])
     // each stays in the tray until it is dismissed
     expect(getDownloadTray().items.map(({ id }) => id)).toEqual([failed.id, done.id])
+  })
+
+  it('lists a copy for FKN\'s storage as an upload, which is no part of the history of downloads', async () => {
+    const map = new Map<string, string>()
+    const storage = {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => { map.set(key, value) },
+    }
+    vi.stubGlobal('localStorage', storage)
+    const { cancelDownload, downloadItemStatusLabel, getDownloads, isPast, readDownloadHistory, trackDownload } = await loadStore()
+    const told: string[] = []
+    const listed = { videoId: 'v', title: 'Kept', mode: 'video' as const, container: 'mp4' as const, qualityLabel: '720p', filename: '', kept: 'FKN' as const }
+    const label = (id: string) => downloadItemStatusLabel(getDownloads().find(item => item.id === id)!)
+    const upload = (end: (signal: AbortSignal) => Promise<{ sizeBytes: number }>) => trackDownload(listed, ({ id, signal, update }) => {
+      told.push(label(id))
+      update({ status: 'downloading' })
+      told.push(label(id))
+      return end(signal)
+    }, message => told.push(message))
+
+    const items = [
+      await upload(async () => ({ sizeBytes: 3 })),
+      await upload(() => Promise.reject(new Error('Not enough room'))),
+      await upload(async (signal) => {
+        void cancelDownload(getDownloads()[0]!.id)
+        signal.throwIfAborted()
+        return { sizeBytes: 3 }
+      }),
+    ]
+    expect(told).toEqual(['Preparing…', 'Uploading…', 'Kept in FKN', 'Preparing…', 'Uploading…', 'Upload failed: Not enough room', 'Preparing…', 'Uploading…'])
+    expect(items.map(item => [downloadItemStatusLabel(item), isPast(item)])).toEqual([['Kept in FKN', false], ['Failed', false], ['Cancelled', false]])
+    expect(readDownloadHistory(storage)).toEqual([])
   })
 
   it('includes crop bounds in filename, startDownload payload, and DownloadItem clipLabel', async () => {

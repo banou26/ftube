@@ -33,20 +33,21 @@ const folders = async () => (await storage.getDirectory()).getDirectoryHandle('k
 const folder = async (id: string) => (await folders()).getDirectoryHandle(id, { create: true })
 
 /** A file of the video `id` that takes bytes as they come, and is there once it is closed. */
-export const createFile = async (id: string, name: string) => {
+const createFile = async (id: string, name: string) => {
   const file = await (await folder(id)).getFileHandle(name, { create: true })
   return file.createWritable()
-}
-
-export const writeText = async (id: string, name: string, text: string) => {
-  const file = await createFile(id, name)
-  await file.write(text)
-  await file.close()
 }
 
 export const openFile = async (id: string, name: string) => {
   const file = await (await (await folders()).getDirectoryHandle(id)).getFileHandle(name)
   return file.getFile()
+}
+
+/** Every file of a kept video, as it is now. */
+export const openFiles = async (id: string) => {
+  const files: File[] = []
+  for await (const file of (await (await folders()).getDirectoryHandle(id)).values()) files.push(await (file as FileSystemFileHandle).getFile())
+  return files
 }
 
 /** Undefined for a video that is not kept, or not whole: `about.json` is written last. */
@@ -58,11 +59,6 @@ export const readAbout = async (id: string): Promise<KeptAbout | undefined> => {
   }
 }
 
-export const finishKept = async (about: KeptAbout) => {
-  await writeText(about.entry.id, 'about.json', JSON.stringify(about))
-  keptVideos.add(about.entry)
-}
-
 // Firefox refuses a private window the folder itself
 const removeFiles = (id: string) => folders().then(kept => kept.removeEntry(id, { recursive: true })).catch(() => {})
 
@@ -70,6 +66,8 @@ export const removeKept = async (id: string) => {
   await removeFiles(id)
   keptVideos.remove(id)
 }
+
+export const BUSY = 'Still busy with this video, try again in a moment'
 
 /** Runs `keep` while no tab keeps the video `id` already, and answers undefined when one does. */
 export const whileKeeping = async <Result,>(id: string, keep: () => Promise<Result>): Promise<Result | undefined> =>
@@ -89,4 +87,43 @@ export const tidyKept = async () => {
     })
   }
   for (const { id } of keptVideos.all()) if (!await readAbout(id)) keptVideos.remove(id)
+}
+
+// how a browser refuses to write: a device that is full, and a private window of Firefox and of Safari
+const REFUSALS: Record<string, string> = {
+  QuotaExceededError: 'Not enough room on this device',
+  SecurityError: 'Videos cannot be kept in this window',
+  UnknownError: 'Videos cannot be kept in this window',
+}
+
+/**
+ * Keeps the video `id` on this device: `write` makes its files with `create`, and answers what `about.json` says. When
+ * it fails, nothing of the video stays.
+ */
+export const keepFiles = async (id: string, write: (create: (name: string) => Promise<FileSystemWritableFileStream>) => Promise<KeptAbout>) => {
+  void storage.persist().catch(() => {})
+  // what a closed tab left behind takes room this one may need
+  await tidyKept().catch(() => {})
+  const about = await whileKeeping(id, async () => {
+    const opened: FileSystemWritableFileStream[] = []
+    const create = async (name: string) => {
+      const file = await createFile(id, name)
+      opened.push(file)
+      return file
+    }
+    try {
+      const about = await write(create)
+      const last = await create('about.json')
+      await last.write(JSON.stringify(about))
+      await last.close()
+      keptVideos.add(about.entry)
+      return about
+    } catch (error) {
+      await Promise.allSettled(opened.map(file => file.abort()))
+      await removeKept(id)
+      throw new Error(REFUSALS[(error as Error | undefined)?.name ?? ''] ?? (error as Error).message, { cause: error })
+    }
+  })
+  if (!about) throw new Error(BUSY)
+  return about
 }
