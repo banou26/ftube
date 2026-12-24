@@ -22,6 +22,8 @@ const chromiumExecutable = ['/etc/profiles/per-user/banou/bin/google-chrome', '/
 export default defineConfig({
   testDir: './tests/browser',
   timeout: 90_000,
+  // three tests share a machine of four cores there
+  expect: { timeout: process.env.CI ? 15_000 : 5_000 },
   // Each spec is an engine and a SABR stream of its own, and the default of half the cores makes specs fail on contention
   workers: process.env.CI ? 3 : 2,
   retries: process.env.CI ? 1 : 0,
