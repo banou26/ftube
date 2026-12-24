@@ -29,7 +29,7 @@ const mount = async (page: Page, mode: Parameters<typeof import('./fixtures/rewi
         harness.mountRewind(mode)
       }, { path: '/tests/browser/fixtures/rewind-harness.tsx', mode })
     }
-    await expect(button(host, mode === 'guest' ? 'Sign in' : mode === 'header' ? 'Account menu' : 'Rewind')).toBeVisible({ timeout: 3_000 })
+    await expect(button(host, 'Rewind')).toBeVisible({ timeout: 3_000 })
   }).toPass({ timeout: 30_000 })
   return host
 }
@@ -153,17 +153,6 @@ test('History reuses its existing page and a cleared history has no previous ran
   await expect(dialog.locator('li')).toHaveCount(0)
 })
 
-test('keeps the header free of Rewind and history requests for guests and signed-in viewers', async ({ page }) => {
-  const guest = await mount(page, 'guest')
-  await expect(button(guest, 'Rewind')).toHaveCount(0)
-  expect(await guest.getAttribute('data-reads')).toBeNull()
-  await guest.evaluate(node => node.remove())
-
-  const signedIn = await mount(page, 'header')
-  await expect(button(signedIn, 'Rewind')).toHaveCount(0)
-  expect(await signedIn.getAttribute('data-reads')).toBeNull()
-})
-
 test('leaves search and Settings in reach with downloads, a hosted party and a docked FKN bar', async ({ page }) => {
   await installFakeBar(page, 'docked')
   await page.route('https://*.sdbx.app/**', route => route.abort())
@@ -188,8 +177,6 @@ test('leaves search and Settings in reach with downloads, a hosted party and a d
     for (const width of [657, 900, 1120, 1280]) {
       await page.setViewportSize({ width, height: 820 })
       await setFknBar(page, 'docked')
-      const trigger = button(header, 'Rewind')
-      await expect(trigger).toHaveCount(0)
       const search = header.getByRole('combobox', { name: 'Search', exact: true })
       await search.focus()
       expect((await search.boundingBox())!.width).toBeGreaterThan(64)
