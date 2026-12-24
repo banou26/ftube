@@ -42,16 +42,19 @@ test('shows only same-item aggregates and leaves the ordinary dislike action ind
   expect(lookups).toEqual([])
 })
 
-test('keeps the alternate discussion independent and does not replace missing reply counts with zero', async ({ page }) => {
+test('keeps the alternate discussion independent, does not replace missing reply counts with zero, and sorts it', async ({ page }) => {
   await page.route('https://returnyoutubedislikeapi.com/**', route => {
-    const reply = new URL(route.request().url()).pathname.endsWith('/replies')
+    const url = new URL(route.request().url())
+    const reply = url.pathname.endsWith('/replies')
     return route.fulfill({
       headers: { 'access-control-allow-origin': '*' },
-      json: { items: [
-        { id: 'one', text: 'A', dislikes: 0, replyCount: reply ? 0 : 3 },
-        { id: 'two', text: 'B', dislikes: 8 },
-        { id: 'other', text: 'C' },
-      ] },
+      json: { items: url.searchParams.get('sort') === 'new'
+        ? [{ id: 'newest', author: { nickname: 'NewestUser' }, text: 'Fresh comment', dislikes: 4 }]
+        : [
+            { id: 'one', author: { nickname: 'TopUser' }, text: 'Top comment', dislikes: 0, replyCount: reply ? 0 : 3 },
+            { id: 'two', text: 'B', dislikes: 8 },
+            { id: 'other', text: 'C' },
+          ] },
     })
   })
   await page.goto('/privacy')
@@ -61,7 +64,15 @@ test('keeps the alternate discussion independent and does not replace missing re
   }, harness)
   const discussion = page.locator('[data-ryd-comments]')
   await expect(discussion.locator('[data-ryd-dislikes]')).toHaveText(['0', '8'])
+  await expect(discussion.locator('.comment').first()).toContainText('TopUser')
+  await expect(discussion.locator('.comment').first()).toContainText('Top comment')
   await discussion.getByRole('button', { name: 'Comments, 3 replies' }).click()
   await expect(discussion.locator('.reply-row [data-ryd-dislikes]')).toHaveText(['0', '8'])
   await expect(discussion.locator('.reply-row').last().locator('[data-ryd-dislikes]')).toHaveCount(0)
+
+  await discussion.getByRole('button', { name: 'Sort by' }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'Newest first' }).click()
+  await expect(discussion).toContainText('NewestUser')
+  await expect(discussion).toContainText('Fresh comment')
+  await expect(discussion.locator('[data-ryd-dislikes]')).toHaveText(['4'])
 })

@@ -130,6 +130,7 @@ test('reflects real quality, theater, playback, speed, captions, fullscreen, sho
   await main.getByRole('checkbox', { name: 'Annotations', exact: true }).uncheck()
   const go = (name: string) => main.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name, exact: true }).click()
   await go('Add-ons')
+  await expect(main.getByRole('link', { name: 'Return YouTube Dislike' })).toHaveAttribute('href', 'https://returnyoutubedislike.com')
   await main.getByRole('checkbox', { name: 'Show dislike counts', exact: true }).uncheck()
   await main.getByRole('checkbox', { name: 'Skip sponsors', exact: true }).uncheck()
   await go('Playback')
