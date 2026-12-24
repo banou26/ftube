@@ -139,6 +139,22 @@ describe('a deploy renames only the files whose code changed', () => {
   })
 })
 
+/** The files that the ones in `hrefs` bring along: what they import at once, and what that imports. */
+const comesWith = (hrefs: string[]) => {
+  const importMap = importMapOf(files.get('index.html')) ?? {}
+  const found = new Set<string>()
+  const add = (href: string) => {
+    const name = (importMap[href] ?? href).slice(1)
+    if (found.has(name)) return
+    found.add(name)
+    for (const [, next] of (files.get(name) ?? '').matchAll(/\b(?:from|import)\s*"\.\/([^"]+\.js)"/g)) add(`/assets/${next}`)
+  }
+  hrefs.forEach(add)
+  return [...found]
+}
+
+const holds = (names: string[], source: string) => names.some(name => sources.get(name)?.some(id => id.endsWith(`/src/${source}`)))
+
 describe('the app page lists the code it can import later, for src/warm-code.ts', () => {
   it('index.html lists every page\'s file and shaka, preloads local engine chunks, and keeps deferred features out of boot', () => {
     const page = files.get('index.html') ?? ''
@@ -170,23 +186,23 @@ describe('the app page lists the code it can import later, for src/warm-code.ts'
 
   it('a page starts without the player and without the reader of YouTube\'s answers, and a video\'s page loads the player at once (APP-2011)', () => {
     const page = files.get('index.html') ?? ''
-    const importMap = importMapOf(page) ?? {}
-    const start = new Set<string>()
-    const add = (href: string) => {
-      const name = (importMap[href] ?? href).slice(1)
-      if (start.has(name)) return
-      start.add(name)
-      for (const [, next] of (files.get(name) ?? '').matchAll(/\b(?:from|import)\s*"\.\/([^"]+\.js)"/g)) add(`/assets/${next}`)
-    }
-    add(/<script type="module" crossorigin src="([^"]+)"/.exec(page)![1]!)
-    const holds = (names: string[], source: string) => names.some(name => sources.get(name)?.some(id => id.endsWith(`/src/${source}`)))
-    expect(holds([...start], 'routes/home.tsx')).toBe(true)
+    const start = comesWith([/<script type="module" crossorigin src="([^"]+)"/.exec(page)![1]!])
+    expect(holds(start, 'routes/home.tsx')).toBe(true)
     const late = ['player/persistent-player.tsx', 'player/video-player.tsx', 'player/controls.tsx', 'sources/youtube/normalize.ts']
-    expect(late.filter(source => holds([...start], source))).toEqual([])
+    expect(late.filter(source => holds(start, source))).toEqual([])
 
     const routePreload = JSON.parse(/<script type="application\/json" id="route-preload">([^<]*)<\/script>/.exec(page)?.[1] ?? '{}') as Record<string, string[]>
     const loadsPlayer = (route: string) => holds(routePreload[route]!.map(href => href.slice(1)), 'player/persistent-player.tsx')
     expect(['watch', 'shorts', 'embed'].filter(loadsPlayer)).toEqual(['watch', 'shorts'])
+  })
+
+  it('a page with cards on it brings no emoji picker along, which only the dialog of a new group shows (APP-2310)', () => {
+    const pages = [...sources.keys()].filter(name => /^assets\/(?:search|channel)-[\w-]{8}\.js$/.test(name))
+    expect(pages).toHaveLength(2)
+    const held = comesWith(pages.map(name => `/${name}`))
+    const pieces = ['components/groups-button.tsx', 'components/emoji-picker.tsx']
+    expect(pieces.filter(source => holds([...sources.keys()], source))).toEqual(pieces)
+    expect(pieces.filter(source => holds(held, source))).toEqual(['components/groups-button.tsx'])
   })
 })
 

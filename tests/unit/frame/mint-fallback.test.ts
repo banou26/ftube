@@ -405,7 +405,8 @@ describe('the session wait', () => {
     await readWatchPage()
     noteStart(3_400)
     warmPoTokenSession('video-1')
-    await immediate()
+    // longer than a session takes to begin here
+    await new Promise(resolve => setTimeout(resolve, 100))
     expect(agent.creates).toEqual([])
     expect(await mintPoToken('video-1')).toBe('token-of-1')
     expect(realm.watched).toHaveLength(1)

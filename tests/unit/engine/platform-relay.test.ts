@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { RELAY_NONCE_HEADER } from '../../../src/engine/relay-nonce'
 
 const steps: string[] = []
+let exposed = false
 const relayWorker = vi.fn(async () => { steps.push('the worker is relayed') })
 const cloudFetch = vi.fn(async (_url: string, _init: RequestInit) => {
   steps.push('the page asks')
@@ -12,7 +13,7 @@ const cloudFetch = vi.fn(async (_url: string, _init: RequestInit) => {
 vi.mock('@fkn/lib', () => ({
   FORGEABLE_HEADERS: ['cookie'],
   cloud: { fetch: cloudFetch },
-  isExtensionExposed: () => false,
+  isExtensionExposed: () => exposed,
   relayWorker,
   setMissingExtensionHandler: () => {},
 }))
@@ -45,8 +46,10 @@ describe("the relay's requests", () => {
   }
 
   // relaying the worker ends the calls that the page has under way
-  it('go out from the page itself, once the worker is relayed', async () => {
+  it.each([false, true])('go out from the page itself, once the worker is relayed (the extension was there at first: %s)', async (extension) => {
+    exposed = extension
     const { extFetch, relayFetch } = await start()
+    exposed = false
     expect(await extFetch('https://www.youtube.com/iframe_api', { method: 'GET' })).toBeNull()
     await relayFetch('https://www.youtube.com/iframe_api', { method: 'GET', headers: { accept: '*/*' } })
     expect(steps).toEqual(['the worker is relayed', 'the page asks'])
