@@ -313,6 +313,13 @@ test.describe('extension onboarding and browser-session sign-in', () => {
 
       await test.step('5. clearing browser YouTube cookies cleanly signs out on reload with zero sheets', async () => {
         const sheetsBefore = events.promptSheets
+        // only the last of the three checks may sign out: it keeps its place after the others, without its 10 s of nothing
+        await page.addInitScript(() => {
+          if (window !== top) return
+          const later = window.setTimeout.bind(window)
+          window.setTimeout = ((run: TimerHandler, delay?: number, ...args: unknown[]) =>
+            later(run, delay === 13_000 ? 3_500 : delay, ...args)) as typeof window.setTimeout
+        })
         await setYoutubeCookies(context!, undefined)
         await page.goto(`${baseURL}/privacy`, { waitUntil: 'domcontentloaded' })
         await waitForEngine(page)
