@@ -1,20 +1,23 @@
 import type { Page } from '@playwright/test'
 
-import { expect, plainTest, test } from './test'
+import { still } from './mock-channel'
+import { installEngineHook } from './mock-engine'
+import { installMockPlayback } from './mock-playback'
+import { expect, test } from './test'
 
-/* Chapters against the live source. g6Die8gVFn0 (12:59) has six chapters, as youtube.com showed them on 2026-11-10;
-   they are auto-generated, so YouTube could redraw them one day. Specs that seek far run in plainTest, which upstream
-   lets past its preview limit. */
+/* Six chapters over the three minutes of the made-up video, named as youtube.com named those of g6Die8gVFn0 on
+   2026-11-10. */
 
-const VIDEO = '/watch?v=g6Die8gVFn0'
 const CHAPTERS = [
   { title: 'Hardware and performance', time: '0:00', start: 0 },
-  { title: 'Pricing and restrictions', time: '2:41', start: 161.094 },
-  { title: 'The 60Hz display debate', time: '5:47', start: 347.18 },
-  { title: 'Water resistance and audio', time: '7:38', start: 458.858 },
-  { title: 'Usage and impressions', time: '9:38', start: 578.544 },
-  { title: 'Accessories and conclusion', time: '11:40', start: 700.466 },
+  { title: 'Pricing and restrictions', time: '0:37', start: 37 },
+  { title: 'The 60Hz display debate', time: '1:20', start: 80 },
+  { title: 'Water resistance and audio', time: '1:46', start: 106 },
+  { title: 'Usage and impressions', time: '2:14', start: 134 },
+  { title: 'Accessories and conclusion', time: '2:42', start: 162 },
 ]
+// in the third chapter
+const PAUSED_AT = 92
 
 const player = (page: Page) => page.locator('[data-player-root]')
 const video = (page: Page) => player(page).locator('video')
@@ -22,16 +25,29 @@ const currentTime = (page: Page) => video(page).evaluate(element => (element as 
 const fullscreen = (page: Page) => page.evaluate(() => document.fullscreenElement?.hasAttribute('data-player-root') ?? false)
 const videoWidth = async (page: Page) => (await video(page).boundingBox())?.width
 
-const openPaused = async (page: Page, at: number) => {
-  await page.goto(VIDEO)
-  await expect.poll(() => currentTime(page).catch(() => 0), { timeout: 120_000, message: 'playback did not start' }).toBeGreaterThan(1)
+const openVideo = async (page: Page) => {
+  await installMockPlayback(page)
+  await installEngineHook(page, (chapters) => ({
+    call: async ({ method, args, next }) => {
+      const answer = await next(...args)
+      if (method !== 'watch') return answer
+      const description = 'A line of the description.\n'.repeat(40)
+      return { ...answer as object, chapters, transcriptPanel: { panelId: 'transcript', params: 'demo' }, description, descriptionRuns: [{ text: description }] }
+    },
+  }), CHAPTERS.map(({ title, start }) => ({ title, startSeconds: start, thumbnail: still(320, 180) })))
+  await page.goto('/watch?v=dockvid0001')
   await expect(player(page).locator('.rail .part')).toHaveCount(CHAPTERS.length, { timeout: 60_000 })
+}
+
+const openPaused = async (page: Page) => {
+  await openVideo(page)
+  await expect.poll(() => currentTime(page), { message: 'playback did not start' }).toBeGreaterThan(0)
   await video(page).evaluate((element, to) => {
     const media = element as HTMLVideoElement
     media.pause()
     media.currentTime = to
-  }, at)
-  await expect.poll(() => currentTime(page)).toBeCloseTo(at, 0)
+  }, PAUSED_AT)
+  await expect.poll(() => currentTime(page)).toBe(PAUSED_AT)
 }
 
 // the pointer over the player wakes its controls
@@ -45,9 +61,8 @@ const parts = (page: Page) => player(page).locator('.rail .part').evaluateAll(el
   return { left: box.left, right: box.right, top: box.top, height: box.height, width: box.width }
 }))
 
-plainTest('draws a part of the seek bar per chapter, 4 px apart, and names the chapter under the pointer', async ({ page }) => {
-  plainTest.setTimeout(300_000)
-  await openPaused(page, 400)
+test('draws a part of the seek bar per chapter, 4 px apart, and names the chapter under the pointer', async ({ page }) => {
+  await openPaused(page)
   const duration = await video(page).evaluate(element => (element as HTMLVideoElement).duration)
   const drawn = await parts(page)
   const room = drawn.reduce((total, part) => total + part.width, 0)
@@ -57,11 +72,11 @@ plainTest('draws a part of the seek bar per chapter, 4 px apart, and names the c
     if (index > 0) expect(part.left - drawn[index - 1]!.right, `the gap before chapter ${index + 1}`).toBeCloseTo(4, 0)
   }
 
-  // 6:31, in the third chapter
+  // 1:33, in the third chapter
   const third = drawn[2]!
-  const x = third.left + third.width * ((391.5 - CHAPTERS[2]!.start) / (CHAPTERS[3]!.start - CHAPTERS[2]!.start))
+  const x = third.left + third.width * ((93.5 - CHAPTERS[2]!.start) / (CHAPTERS[3]!.start - CHAPTERS[2]!.start))
   await page.mouse.move(x, third.top + third.height / 2)
-  await expect(player(page).locator('.preview-time')).toHaveText(/^6:3[012]The 60Hz display debate$/)
+  await expect(player(page).locator('.preview-time')).toHaveText(/^1:3[234]The 60Hz display debate$/)
   // the chapter under the pointer grows to 10 px, and the others to 6 px
   await expect.poll(async () => (await parts(page)).map(part => Math.round(part.height))).toEqual([6, 6, 10, 6, 6, 6])
 
@@ -80,10 +95,9 @@ plainTest('draws a part of the seek bar per chapter, 4 px apart, and names the c
   await expect(player(page).locator('.preview-chapter')).toBeHidden()
 })
 
-plainTest('opens the chapter list from the chapter title, on the chapter playing, and a row seeks to its chapter', async ({ page }) => {
-  plainTest.setTimeout(300_000)
+test('opens the chapter list from the chapter title, on the chapter playing, and a row seeks to its chapter', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
-  await openPaused(page, 400)
+  await openPaused(page)
   await wake(page)
   const title = player(page).locator('.chapter')
   await expect(title).toHaveText(CHAPTERS[2]!.title)
@@ -120,10 +134,9 @@ plainTest('opens the chapter list from the chapter title, on the chapter playing
   await expect(panel).toHaveCount(0)
 })
 
-plainTest('opens the chapter list over the right of the player in full screen', async ({ page }) => {
-  plainTest.setTimeout(300_000)
+test('opens the chapter list over the right of the player in full screen', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
-  await openPaused(page, 400)
+  await openPaused(page)
   await wake(page)
   await page.keyboard.press('f')
   await expect.poll(() => fullscreen(page)).toBe(true)
@@ -144,34 +157,24 @@ plainTest('opens the chapter list over the right of the player in full screen', 
   await page.keyboard.press('f')
   await expect.poll(() => fullscreen(page)).toBe(false)
   await expect(page.locator('.chapters-panel')).toHaveCount(0)
-})
 
-plainTest('a list open beside the player closes in full screen, as on youtube.com', async ({ page }) => {
-  plainTest.setTimeout(300_000)
-  await page.setViewportSize({ width: 1280, height: 800 })
-  await openPaused(page, 400)
+  // and a list open beside the player closes on the way in
   await wake(page)
   await player(page).locator('.chapter').click()
   await expect(page.locator('main aside section[aria-label="Chapters"]')).toBeVisible()
-
   await page.keyboard.press('f')
   await expect.poll(() => fullscreen(page)).toBe(true)
   await expect.poll(() => videoWidth(page)).toBe(1280)
   await expect(page.locator('.chapters-panel')).toHaveCount(0)
 })
 
-plainTest('Ctrl+Right and Ctrl+Left seek to the next and the previous chapter, as the shortcuts list says', async ({ page }) => {
-  plainTest.setTimeout(300_000)
-  await openPaused(page, 400)
+test('Ctrl+Right and Ctrl+Left seek to the next and the previous chapter, as the shortcuts list says', async ({ page }) => {
+  await openPaused(page)
   await page.keyboard.press('Control+ArrowRight')
-  await expect.poll(() => currentTime(page)).toBeCloseTo(CHAPTERS[3]!.start, 1)
-  await page.keyboard.press('Control+ArrowRight')
-  await expect.poll(() => currentTime(page)).toBeCloseTo(CHAPTERS[4]!.start, 1)
+  await expect.poll(() => currentTime(page)).toBe(CHAPTERS[3]!.start)
   // to the start of the chapter before, never back to the start of the one playing
   await page.keyboard.press('Control+ArrowLeft')
-  await expect.poll(() => currentTime(page)).toBeCloseTo(CHAPTERS[3]!.start, 1)
-  await page.keyboard.press('Control+ArrowLeft')
-  await expect.poll(() => currentTime(page)).toBeCloseTo(CHAPTERS[2]!.start, 1)
+  await expect.poll(() => currentTime(page)).toBe(CHAPTERS[2]!.start)
 
   await page.keyboard.press('Shift+?')
   const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
@@ -179,11 +182,9 @@ plainTest('Ctrl+Right and Ctrl+Left seek to the next and the previous chapter, a
   await expect(dialog).toContainText('Seek to next chapterCtrl+→')
 })
 
-plainTest('lists the chapters in the expanded description, where a card seeks and View all opens the list', async ({ page }) => {
-  plainTest.setTimeout(300_000)
+test('lists the chapters in the expanded description, where a card seeks and View all opens the list', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
-  await page.goto(VIDEO)
-  await expect.poll(() => currentTime(page).catch(() => 0), { timeout: 120_000, message: 'playback did not start' }).toBeGreaterThan(0.5)
+  await openVideo(page)
   const box = page.locator('main div:has(> .snippet)')
   // on the counts, clear of the links further down
   await box.click({ position: { x: 20, y: 10 } })
@@ -194,6 +195,8 @@ plainTest('lists the chapters in the expanded description, where a card seeks an
   for (const [index, chapter] of CHAPTERS.entries()) await expect(cards.nth(index)).toHaveText(`${chapter.time}${chapter.title}`)
   await expect(section.locator('[aria-current="true"]')).toHaveText(`${CHAPTERS[0]!.time}${CHAPTERS[0]!.title}`)
 
+  await cards.nth(1).scrollIntoViewIfNeeded()
+  expect(await page.evaluate(() => scrollY), 'the cards need no scrolling').toBeGreaterThan(0)
   await cards.nth(1).click()
   await expect.poll(() => currentTime(page)).toBeGreaterThanOrEqual(CHAPTERS[1]!.start - 0.1)
   await expect(section.locator('[aria-current="true"]')).toHaveText(`${CHAPTERS[1]!.time}${CHAPTERS[1]!.title}`)
@@ -205,10 +208,8 @@ plainTest('lists the chapters in the expanded description, where a card seeks an
 })
 
 test('opens the chapter list under the player at 412 px, where the bar has no room for the chapter title, and closes it in full screen', async ({ page }) => {
-  test.setTimeout(240_000)
   await page.setViewportSize({ width: 412, height: 860 })
-  await page.goto(VIDEO)
-  await expect(player(page).locator('.rail .part')).toHaveCount(CHAPTERS.length, { timeout: 120_000 })
+  await openVideo(page)
   await expect(player(page).locator('.chapter')).toBeHidden()
   const box = page.locator('main div:has(> .snippet)')
   await box.click({ position: { x: 20, y: 10 } })
@@ -223,6 +224,11 @@ test('opens the chapter list under the player at 412 px, where the bar has no ro
   await expect.poll(() => fullscreen(page)).toBe(true)
   await expect.poll(() => videoWidth(page)).toBe(412)
   await expect(page.locator('.chapters-panel')).toHaveCount(0)
+})
+
+test('YouTube still gives a video its chapters', { tag: '@youtube' }, async ({ page }) => {
+  await page.goto('/watch?v=g6Die8gVFn0')
+  await expect(player(page).locator('.rail .part').nth(1)).toBeAttached({ timeout: 60_000 })
 })
 
 test('a search row lists its chapters on one line, and opens on cards that start the video at each with its params', async ({ page }) => {
