@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 
 import { AGENT_PAGE_URL } from '../../../src/engine/agent-protocol'
-import { followSignIn } from '../../../src/engine/follow-sign-in'
 import { FOLLOW_KEY } from '../../../src/engine/signed-in'
 
 const openFollowedSignIn = vi.hoisted(() => vi.fn())
@@ -23,8 +22,15 @@ vi.mock('../../../src/engine/platform', () => ({
 const accounts = (loggedOut: boolean) => () =>
   new Response(JSON.stringify({ responseContext: { mainAppWebResponseContext: { loggedOut } } }))
 
+// a visit of its own, as one that ended with a question left open must not hold up the next
+const visit = async () => {
+  vi.resetModules()
+  return import('../../../src/engine/follow-sign-in')
+}
+
 let store: Map<string, string>
-beforeEach(() => {
+let followSignIn: Awaited<ReturnType<typeof visit>>['followSignIn']
+beforeEach(async () => {
   vi.clearAllMocks()
   vi.useFakeTimers({ now: new Date('2026-12-29T12:00:00Z') })
   store = new Map()
@@ -40,6 +46,7 @@ beforeEach(() => {
   evaluate.mockImplementation(async (read: (arg: unknown) => unknown, arg: unknown) =>
     structuredClone(await new Function('document', 'fetch', `return ${read.toString()}`)({ cookie: page.cookie }, page.fetch)(arg)))
   attachFrame.mockImplementation(async () => ({ evaluate }))
+  ;({ followSignIn } = await visit())
 })
 
 afterEach(() => {
@@ -62,7 +69,7 @@ it("opens the sign-in of another device once YouTube knows the person on the coo
 it.each([
   ['the jar has no session', () => { page.cookie = 'PREF=f1; SAPISID=' }, 0],
   ['YouTube says signed out', () => { page.fetch.mockImplementation(async () => accounts(true)()) }, 1],
-  ['YouTube refuses the session', () => { page.fetch.mockImplementation(async () => new Response('', { status: 401 })) }, 1],
+  ['YouTube refuses the session', () => { page.fetch.mockImplementation(async () => new Response('{"error":{"code":401}}', { status: 401 })) }, 1],
 ])('opens none when %s, and looks again another day', async (_case, prepare, asked) => {
   prepare()
   await followSignIn()
@@ -81,11 +88,10 @@ it('never asks again once the person refused it in FKN, and not twice a day whil
   await vi.waitFor(() => expect(evaluate).toHaveBeenCalled())
   expect(store.get(FOLLOW_KEY)).toBe('2026-12-29')
 
-  vi.resetModules()
-  const { followSignIn: later } = await import('../../../src/engine/follow-sign-in')
+  const later = await visit()
   vi.setSystemTime(new Date('2026-12-30T12:00:00Z'))
   evaluate.mockRejectedValueOnce(Object.assign(new Error('Permission denied'), { name: 'PermissionDeniedError' }))
-  await later()
+  await later.followSignIn()
   expect(store.get(FOLLOW_KEY)).toBe('off')
   expect(openFollowedSignIn).not.toHaveBeenCalled()
 })

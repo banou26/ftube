@@ -49,6 +49,7 @@ describe('BotGuard calls waiting on fkn.app permission consent', () => {
             page.deliver({ origin: APP_ORIGIN, data: message, ports: transfer as MessagePort[] })
           },
           on: () => {},
+          flushCookies: async () => {},
         },
         detach: () => {},
       }),
@@ -93,6 +94,7 @@ describe('BotGuard calls waiting on fkn.app permission consent', () => {
           },
           postMessage: async () => {},
           on: () => {},
+          flushCookies: async () => {},
         },
         detach: () => {},
       }),
@@ -134,6 +136,7 @@ describe('BotGuard calls waiting on fkn.app permission consent', () => {
           },
           postMessage: async () => {},
           on: () => {},
+          flushCookies: async () => {},
         },
         detach: () => {},
       }),
@@ -189,6 +192,7 @@ describe('BotGuard calls waiting on fkn.app permission consent', () => {
               page.deliver({ origin: APP_ORIGIN, data: message, ports: transfer as MessagePort[] })
             },
             on: () => {},
+            flushCookies: async () => {},
           },
           detach: () => {},
         }

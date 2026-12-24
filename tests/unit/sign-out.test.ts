@@ -169,6 +169,7 @@ describe('signing out', () => {
   it("clears FTube's own jar beside a session of this browser once the account has a sign-in, and signs out when FKN cannot", async () => {
     for (const fails of [false, true]) {
       vi.resetModules()
+      channels.clear()
       calls.length = 0
       const { stored } = install()
       stored[AUTH_SOURCE_KEY] = 'browser'

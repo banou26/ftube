@@ -50,6 +50,7 @@ const enginePage = (label: string): EnginePage => {
         realm.deliver({ origin: APP_ORIGIN, data: message, ports: [inner.port2] })
       },
       on: (_type, listener) => { documentListeners.add(listener) },
+      flushCookies: async () => {},
     },
     freeze: () => { frozen = true },
     thaw: () => { frozen = false },
@@ -267,6 +268,7 @@ describe('the engine page heartbeat', () => {
           addScriptTag: async () => {},
           postMessage: async () => { throw new Error('cloud.attachFrame: the attached iframe left the document or was reloaded; attach a fresh iframe') },
           on: () => {},
+          flushCookies: async () => {},
         },
         detach: () => {},
       }),

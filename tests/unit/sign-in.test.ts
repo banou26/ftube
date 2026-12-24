@@ -298,7 +298,7 @@ describe('the sign-in window', () => {
     login.page.avatar = true
     await poll(1)
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
-    expect(calls.slice(2)).toEqual(['close', `store ${SIGNED_IN_KEY}`, 'reset', 'reload'])
+    expect(calls.slice(2)).toEqual(['close', `store ${SIGNED_IN_KEY}`, `store ${AUTH_SOURCE_KEY}`, 'reset', 'reload'])
     expect(stored[SIGNED_IN_KEY]).toBe('1')
   })
 
@@ -491,6 +491,23 @@ describe('the sign-in window', () => {
     expect(notified).not.toHaveBeenCalled()
     expect(reload).toHaveBeenCalledOnce()
     expect(lib.attachFrame).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens the sign-in of another device in every tab', async () => {
+    const { stored } = install(fakeLogin())
+    const opened: string[] = []
+    const openTab = async (name: string) => {
+      vi.resetModules()
+      const { setSessionRecoveryHandler } = await import('../../src/engine/session-recovery')
+      setSessionRecoveryHandler(() => { opened.push(name) })
+      return import('../../src/sign-in')
+    }
+    const tab = await openTab('one')
+    await openTab('two')
+    tab.openFollowedSignIn()
+    await poll()
+    expect(opened).toEqual(['one', 'two'])
+    expect(stored).toMatchObject({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'synced' })
   })
 
   it.each([false, true])('checks the first answer after a confirmed sign-in once (signed in: %s)', async (signedIn) => {
@@ -1373,7 +1390,7 @@ describe('extension browser-session sign-in', () => {
     await poll(1)
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
     expect(stored[SIGNED_IN_KEY]).toBe('1')
-    expect(stored[AUTH_SOURCE_KEY]).toBeUndefined()
+    expect(stored[AUTH_SOURCE_KEY]).toBe('synced')
   })
 
   it('does not auto-open a popup when browser YouTube access is declined, and offers manual cloud sign-in', async () => {
@@ -1405,7 +1422,7 @@ describe('extension browser-session sign-in', () => {
     await poll(1)
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
     expect(stored[SIGNED_IN_KEY]).toBe('1')
-    expect(stored[AUTH_SOURCE_KEY]).toBeUndefined()
+    expect(stored[AUTH_SOURCE_KEY]).toBe('synced')
   })
 
   it.each([
@@ -1448,7 +1465,7 @@ describe('extension browser-session sign-in', () => {
     await poll(1)
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
     expect(stored[SIGNED_IN_KEY]).toBe('1')
-    expect(stored[AUTH_SOURCE_KEY]).toBeUndefined()
+    expect(stored[AUTH_SOURCE_KEY]).toBe('synced')
   })
 
   it.each([
