@@ -118,11 +118,11 @@ describe('saved player profiles', () => {
     const cinema = createPlayerProfile(getSettings(), 'Cinema')
     cinema.showMostReplayed = false
     cinema.playerBarLayout.hidden.push('next')
-    const theirs = { ...cinema, volume: 1, quality: 'auto', theme: 'dark', themeChosen: true, shareLiveActivity: true }
+    const theirs = { ...cinema, volume: 1, quality: 'auto', theme: 'dark', themeChosen: true, historyPaused: true }
     change(JSON.stringify(theirs))
     expect(listener).toHaveBeenCalledExactlyOnceWith(getSettings(), true)
     expect(playerProfileDraft(getSettings())).toEqual(cinema)
-    expect(getSettings()).toMatchObject({ volume: 0.35, quality: 720, theme: 'dark', shareLiveActivity: true })
+    expect(getSettings()).toMatchObject({ volume: 0.35, quality: 720, theme: 'dark', historyPaused: true })
     change(JSON.stringify({ ...theirs, volume: 0.8 }))
     expect(listener).toHaveBeenCalledTimes(1)
     change(JSON.stringify({ ...theirs, sponsorColor: '#F60' }))
@@ -205,26 +205,26 @@ describe('settings in two open tabs', () => {
 
   it('saves only the change, on top of what the other tab saved, even before hearing of it', async () => {
     const { a, b, saved, hold, release } = await openTabs()
-    a.save({ shareLiveActivity: true })
+    a.save({ historyPaused: true })
     b.save({ autoplay: false })
-    expect(saved()).toMatchObject({ shareLiveActivity: true, autoplay: false })
+    expect(saved()).toMatchObject({ historyPaused: true, autoplay: false })
 
     hold()
     a.save({ hideShorts: true })
     b.save({ theme: 'light' })
-    expect(saved()).toMatchObject({ shareLiveActivity: true, autoplay: false, hideShorts: true, theme: 'light' })
+    expect(saved()).toMatchObject({ historyPaused: true, autoplay: false, hideShorts: true, theme: 'light' })
     release()
     for (const tab of [a, b]) {
-      expect(tab.getSettings()).toMatchObject({ shareLiveActivity: true, autoplay: false, hideShorts: true, theme: 'light' })
+      expect(tab.getSettings()).toMatchObject({ historyPaused: true, autoplay: false, hideShorts: true, theme: 'light' })
     }
   })
 
   it('follows a change made in the other tab, once, without saving it again', async () => {
     const { a, b, setItem } = await openTabs()
-    a.save({ shareLiveActivity: true, customThemeColor: '#2563eb' })
-    expect(b.getSettings()).toMatchObject({ shareLiveActivity: true, customThemeColor: '#2563eb', appIcon: 'theme' })
+    a.save({ historyPaused: true, customThemeColor: '#2563eb' })
+    expect(b.getSettings()).toMatchObject({ historyPaused: true, customThemeColor: '#2563eb', appIcon: 'theme' })
     a.save({ customThemeColor: undefined })
-    expect(b.getSettings()).toMatchObject({ shareLiveActivity: true, customThemeColor: undefined, appIcon: 'default' })
+    expect(b.getSettings()).toMatchObject({ historyPaused: true, customThemeColor: undefined, appIcon: 'default' })
     // the second argument tells a followed change from one made here, which alone goes to the FKN account
     expect(b.listener.mock.calls.map(([, elsewhere]) => elsewhere)).toEqual([true, true])
     expect(a.listener.mock.calls.map(([, elsewhere]) => elsewhere)).toEqual([false, false])
@@ -1534,35 +1534,16 @@ describe('the live activity setting', () => {
     vi.unstubAllGlobals()
   })
 
-  it('defaults to false, ignores non-boolean values, and persists updates', async () => {
-    expect((await load()).getSettings().shareLiveActivity).toBe(false)
-    expect((await load({ shareLiveActivity: 'yes' })).getSettings().shareLiveActivity).toBe(false)
-    expect((await load({ shareLiveActivity: 1 })).getSettings().shareLiveActivity).toBe(false)
-    expect((await load({ shareLiveActivity: true })).getSettings().shareLiveActivity).toBe(true)
-
-    const written: string[] = []
-    vi.resetModules()
-    vi.stubGlobal('localStorage', recordingStorage(written))
-    const { updateSettings } = await import('../../src/settings')
-    updateSettings({ shareLiveActivity: true })
-    const enabled = JSON.parse(written.at(-1)!)
-    expect(enabled.shareLiveActivity).toBe(true)
-    expect((await load(enabled)).getSettings().shareLiveActivity).toBe(true)
-
-    const reloaded = await load(enabled)
-    expect(reloaded.updateSettings({ shareLiveActivity: false }).shareLiveActivity).toBe(false)
-    expect(reloaded.getSettings().shareLiveActivity).toBe(false)
-  })
-
-  it('posts no finished video unless that was turned on', async () => {
-    expect((await load()).getSettings().postFinishedVideos).toBe(false)
-    expect((await load({ postFinishedVideos: 'yes' })).getSettings().postFinishedVideos).toBe(false)
-    expect((await load({ shareLiveActivity: true })).getSettings().postFinishedVideos).toBe(false)
-    expect((await load({ postFinishedVideos: true })).getSettings()).toMatchObject({ postFinishedVideos: true, shareLiveActivity: false })
+  it('leaves what an older FTube saved of its own switches as it was, for a device that still runs it', async () => {
+    const older = { shareLiveActivity: true, postFinishedVideos: true, autoplay: true }
+    const { getSettings, updateSettings } = await load(older)
+    expect(Object.keys(getSettings()).filter(key => key in older)).toEqual(['autoplay'])
+    updateSettings({ autoplay: false })
+    expect(JSON.parse(localStorage.getItem('yt-client:settings')!)).toMatchObject({ ...older, autoplay: false })
   })
 
   it('provides granular liveActivity defaults, coerces malformed fields, and preserves legacy storage', async () => {
-    const legacy = await load({ shareLiveActivity: true })
+    const legacy = await load({ autoplay: true })
     expect(legacy.getSettings().liveActivity).toEqual({
       videos: true,
       shorts: true,

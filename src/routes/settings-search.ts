@@ -241,7 +241,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   ]),
   ...group('privacy', 'Activity', [
     ['post-finished-videos', 'Post finished videos to FKN Social', 'social|friends|posts|profile|finished|watched|share|activity|privacy'],
-    ['share-live-activity', 'Share live activity on Discord', 'discord|rich presence|rpc|social|live activity|watching|status|presence|share|privacy|share what i watch on discord|share what i\'m watching (discord rich presence)'],
+    ['share-live-activity', 'Share live activity', 'friend|friends|friends on social|discord|rich presence|rpc|social|live activity|watching|status|presence|share|privacy|share live activity on discord|share what i watch on discord|share what i\'m watching (discord rich presence)'],
     ['live-activity-videos', 'Share videos', 'discord|rich presence|rpc|live activity|videos|watch', {
       fallbackSelector: '[data-setting-target="share-live-activity"]',
     }],

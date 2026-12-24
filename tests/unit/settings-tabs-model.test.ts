@@ -14,7 +14,7 @@ const numbers = (seed: number) => () => {
 
 const CHOICES: Record<string, readonly unknown[]> = {
   volume: [0.2, 0.5, 1], muted: [true, false], quality: ['auto', 480, 1080], theater: ['default', 'theater'],
-  autoplay: [true, false], hideShorts: [true, false], shareLiveActivity: [true, false],
+  autoplay: [true, false], hideShorts: [true, false], historyPaused: [true, false],
   // left out of storage while unset
   commentTranslateLanguage: ['fr', 'de', undefined],
 }

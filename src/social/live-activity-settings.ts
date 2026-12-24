@@ -22,7 +22,7 @@ export type LiveActivitySettings = {
   statusDisplay: LiveActivityStatusDisplayOption
 }
 
-/** Default Rich Presence preferences when `shareLiveActivity` is turned on. */
+/** Default Rich Presence preferences once Social allows live activity. */
 export const DEFAULT_LIVE_ACTIVITY_SETTINGS: LiveActivitySettings = {
   videos: true,
   shorts: true,

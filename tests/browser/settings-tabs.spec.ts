@@ -28,18 +28,18 @@ test('a setting saved in a tab opened earlier keeps what a later tab turned on, 
   const later = await context.newPage()
   await prepare(later)
   await later.goto('/settings?section=privacy')
-  await settingOf(later, 'share-live-activity').click()
-  await expect(settingOf(later, 'share-live-activity')).toBeChecked()
+  await settingOf(later, 'quick-share-button').click()
+  await expect(settingOf(later, 'quick-share-button')).toBeChecked()
 
   await settingOf(earlier, 'autoplay').click()
   await expect(settingOf(earlier, 'autoplay')).not.toBeChecked()
-  expect(await saved(later)).toMatchObject({ shareLiveActivity: true, autoplay: false })
-  await expect(settingOf(later, 'share-live-activity')).toBeChecked()
+  expect(await saved(later)).toMatchObject({ quickShareButton: true, autoplay: false })
+  await expect(settingOf(later, 'quick-share-button')).toBeChecked()
 
   await go(earlier, '/settings?section=privacy')
-  await expect(settingOf(earlier, 'share-live-activity')).toBeChecked()
+  await expect(settingOf(earlier, 'quick-share-button')).toBeChecked()
   await later.reload()
-  await expect(settingOf(later, 'share-live-activity')).toBeChecked()
+  await expect(settingOf(later, 'quick-share-button')).toBeChecked()
 })
 
 test('a video playing in one tab keeps its sound while that tab follows the other settings, until the player closes', async ({ context }) => {
@@ -105,23 +105,16 @@ test('Settings opened straight from a video shows what another tab changed while
   await expect(settingOf(watching, 'stable-volume')).toBeChecked({ checked: !before })
 })
 
-test('the Discord switch pressed before Social answered opens nothing, and the line below asks once it said no', async ({ page }) => {
-  const asks = async () => (await readSocialCalls(page)).filter(call => call.method === 'ask')
-  await prepare(page, NOTHING)
+test('the switch for live activity waits for Social\'s first answer, and shows it', async ({ page }) => {
+  await prepare(page, ALLOWED)
   const answer = await holdSocialAnswer(page)
   await page.goto('/settings?section=privacy')
-  await settingOf(page, 'share-live-activity').click()
-  await expect(settingOf(page, 'share-live-activity')).toBeChecked()
-  const allow = page.getByRole('button', { name: 'Allow it on Social', exact: true })
-  await expect(page.locator('[data-setting-target="live-activity-videos"]')).toBeVisible()
-  await expect(allow).toHaveCount(0)
-  expect(await asks()).toEqual([])
-
+  await expect(settingOf(page, 'share-live-activity')).toBeDisabled()
+  await expect(settingOf(page, 'share-live-activity')).not.toBeChecked()
   await answer()
-  await expect(allow).toBeVisible()
-  expect(await asks()).toEqual([])
-  await allow.click()
-  await expect.poll(asks).toEqual([{ method: 'ask', payload: { activity: true }, active: true }])
+  await expect(settingOf(page, 'share-live-activity')).toBeChecked()
+  await expect(settingOf(page, 'share-live-activity')).toBeEnabled()
+  expect((await readSocialCalls(page)).map(call => call.method)).not.toContain('ask')
 })
 
 test('Undo of Restore all keeps a video that another tab hid meanwhile', async ({ context }) => {

@@ -614,14 +614,14 @@ describe('FKN settings', () => {
     const second = client(server, memory(), structuredClone(preferences()), memoryImages().store)
     server.fs.promises.readFile.mockImplementationOnce(async () => {
       second.local.values = structuredClone(second.local.values)
-      second.local.values.settings.shareLiveActivity = true
+      second.local.values.settings.historyPaused = true
       second.edited()
       return new Uint8Array([1, 2, 3])
     })
     await second.check()
-    expect(second.local.values.settings).toMatchObject({ shareLiveActivity: true, pageBackground: { imageId: 'bg-1' } })
+    expect(second.local.values.settings).toMatchObject({ historyPaused: true, pageBackground: { imageId: 'bg-1' } })
     await vi.advanceTimersByTimeAsync(1_000)
-    expect(JSON.parse(server.state.text).values.settings.shareLiveActivity).toBe(true)
+    expect(JSON.parse(server.state.text).values.settings.historyPaused).toBe(true)
   })
 
   it('leaves the account as it is at sign-in when another tab changed this device while signed out', async () => {

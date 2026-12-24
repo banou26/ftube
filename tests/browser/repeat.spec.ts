@@ -378,7 +378,7 @@ test('player bar keeps non-empty labels and fits across 1280, 728, 640, 620, 412
 test('custom repeat loops seamlessly before ended without flicker or clearing Social Rich Presence', async ({ page }) => {
   await installMockSocial(page, ALLOWED)
 
-  const { player, video } = await setupWatch(page, { shareLiveActivity: true })
+  const { player, video } = await setupWatch(page)
   await expect.poll(async () => (await readSets(page)).filter(Boolean).length, { timeout: 15_000 }).toBeGreaterThan(0)
 
   await player.hover()

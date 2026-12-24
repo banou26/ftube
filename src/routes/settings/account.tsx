@@ -1,10 +1,11 @@
 import type { PreferenceProps } from '../../components/settings-fields'
 import type { SessionState } from '../../session'
 import type { Access, SetupView } from '../../social'
+import type { LiveActivitySocial } from '../../social/live-activity-bridge'
 import type { LiveActivitySettings } from '../../social/live-activity-settings'
 
 import { ArrowUpRight, ChevronRight, Copy } from 'lucide-react'
-import { useState } from 'preact/hooks'
+import { useId, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
 import { EXTENSION_URL } from '../../components/extension-notice'
@@ -16,6 +17,7 @@ import { checkGroups, useGroupSyncStatus } from '../../groups/sync-live'
 import { atHandle } from '../../session'
 import { getSettings } from '../../settings'
 import { LIVE_ACTIVITY_STATUS_DISPLAY_OPTIONS } from '../../social/live-activity-settings'
+import { placesOf } from '../../social/places'
 import { useSocial } from '../../social/use-social'
 
 const SettingsSync = () => {
@@ -136,11 +138,52 @@ const DISCORD = {
   expired: ['Discord sign-in expired', 'Reconnect', 'integrations/discord'],
 } as const
 
-/** Social tells this only to an app allowed live activity. Its 0.1.4 client passes it on, but has no types for it yet. */
-const discordOf = (access: Access | undefined) => {
-  const { discord } = (access as { integrations?: { discord?: string } } | undefined)?.integrations ?? {}
-  return discord && Object.hasOwn(DISCORD, discord) ? discord as keyof typeof DISCORD : undefined
+/** Why Social cannot say what it allows, and the press that goes with it. */
+const AWAY = {
+  'signed-out': ['Signed out of FKN', 'Sign in'],
+  locked: ['Storage locked', 'Unlock'],
+  unavailable: ['Social is not available right now', 'Try again'],
+} as const
+
+const Place = ({ name, status, action, onOpen }: { name: string, status: string, action: string, onOpen: () => void }) => {
+  const id = useId()
+  return (
+    <div className='row' data-activity-place={name}>
+      <span className='row-label' id={id}>{name}<span className='sub-note' role='status'>{status}</span></span>
+      <button type='button' className='choice' aria-describedby={id} onClick={onOpen}>{action}</button>
+    </div>
+  )
 }
+
+/** A switch that is Social's own answer: on while Social allows `what`, and while the person's yes is still missing there. */
+const SocialSwitch = ({ what, label, targetId, social, access }: {
+  what: 'posts' | 'activity', label: string, targetId: string, social: LiveActivitySocial | undefined, access: Access | undefined
+}) => {
+  // what was pressed, until Social has answered it
+  const [pressed, setPressed] = useState<boolean>()
+  const on = pressed ?? isOn(access, what)
+  const settle = (press: boolean, answer: Promise<Access> | undefined) => {
+    setPressed(press)
+    void answer?.finally(() => setPressed(undefined))
+  }
+  // its popup signs in, unlocks and picks a name first where that is missing
+  const ask = () => settle(true, social?.ask(what === 'posts' ? { posts: ['watched'] } : { activity: true }))
+  return (
+    <>
+      <CheckboxRow label={label} targetId={targetId} checked={on} disabled={!social || !access}
+        onChange={() => on ? settle(false, social?.stop(what)) : ask()} />
+      {access?.ready && access.asked.includes(what) && (
+        <div className='row' data-activity-step={what}>
+          <button type='button' className='choice' onClick={ask}>Allow it on Social</button>
+        </div>
+      )}
+    </>
+  )
+}
+
+const isOn = (access: Access | undefined, what: 'posts' | 'activity') => Boolean(access?.ready && (
+  access.asked.includes(what) || (what === 'posts' ? access.posts.includes('watched') : access.activity)
+))
 
 const activityChoices = [
   ['videos', 'Share videos', 'videos'],
@@ -157,44 +200,27 @@ const Activity = ({ settings, onUpdate }: PreferenceProps) => {
   const { social, access, retry } = useSocial()
   const options = settings.liveActivity
   const patch = (values: Partial<LiveActivitySettings>) => onUpdate({ liveActivity: { ...getSettings().liveActivity, ...values } })
-
-  const place = (what: 'posts' | 'activity', label: string, targetId: string, on: boolean, set: (on: boolean) => void) => {
-    const allowed = access?.ready && (what === 'posts' ? access.posts.includes('watched') : access.activity)
-    const away = access && !access.ready && access.reason === 'unavailable'
-    // its popup signs in, unlocks and picks a name first where that is missing
-    const ask = () => void social?.ask(what === 'posts' ? { posts: ['watched'] } : { activity: true })
-    return (
-      <>
-        <CheckboxRow label={label} targetId={targetId} checked={on} onChange={() => {
-          if (on) void social?.stop(what)
-          // before Social's first answer it may well allow this already
-          else if (access && !allowed) ask()
-          set(!on)
-        }} />
-        {on && access && !allowed && (
-          <div className='row' data-activity-step={what}>
-            {away && <span className='sub-note' role='status'>Social is not available right now</span>}
-            <button type='button' className='choice' onClick={away ? retry : ask}>{away ? 'Try again' : 'Allow it on Social'}</button>
-          </div>
-        )}
-      </>
-    )
-  }
-
-  const discord = discordOf(access)
+  const { friends, discord } = placesOf(access)
+  const discordRow = discord && Object.hasOwn(DISCORD, discord) ? DISCORD[discord as keyof typeof DISCORD] : undefined
+  // a name that is still missing is asked for by the press on a switch
+  const away = access && !access.ready && access.reason !== 'setup' ? access.reason : undefined
   return (
     <SettingsGroup title='Activity'>
-      {place('posts', 'Post finished videos to FKN Social', 'post-finished-videos', settings.postFinishedVideos,
-        postFinishedVideos => onUpdate({ postFinishedVideos }))}
-      {place('activity', 'Share live activity on Discord', 'share-live-activity', settings.shareLiveActivity,
-        shareLiveActivity => onUpdate({ shareLiveActivity }))}
-      {settings.shareLiveActivity && (
+      {away && (
+        <div className='row' data-social-away={away}>
+          <span className='row-label' role='status'>{AWAY[away][0]}</span>
+          <button type='button' className='choice' onClick={away === 'unavailable' ? retry : () => void social?.setup()}>{AWAY[away][1]}</button>
+        </div>
+      )}
+      <SocialSwitch what='posts' label='Post finished videos to FKN Social' targetId='post-finished-videos' social={social} access={access} />
+      <SocialSwitch what='activity' label='Share live activity' targetId='share-live-activity' social={social} access={access} />
+      {isOn(access, 'activity') && (
         <>
-          {discord && (
-            <div className='row' data-discord-state={discord}>
-              <span className='sub-note' role='status'>{DISCORD[discord][0]}</span>
-              <button type='button' className='choice' onClick={() => void social?.setup(DISCORD[discord][2] as SetupView)}>{DISCORD[discord][1]}</button>
-            </div>
+          {typeof friends === 'boolean' && (
+            <Place name='Friends on Social' status={friends ? 'On' : 'Off'} action={friends ? 'Change' : 'Turn on'} onOpen={() => void social?.setup('apps')} />
+          )}
+          {discordRow && (
+            <Place name='Discord' status={discordRow[0]} action={discordRow[1]} onOpen={() => void social?.setup(discordRow[2] as SetupView)} />
           )}
           <Disclosure title='What to share' id='activity-options' open>
             {activityChoices.map(([key, label, target]) => (

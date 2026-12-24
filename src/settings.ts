@@ -141,8 +141,6 @@ export type Settings = PlayerProfileDraft & {
   commentTranslateLanguage?: string
   emojiPicker: EmojiPickerSettings
   pageBackground: PageBackgroundSettings
-  postFinishedVideos: boolean
-  shareLiveActivity: boolean
   liveActivity: LiveActivitySettings
 }
 
@@ -203,8 +201,6 @@ export const DEFAULT_SETTINGS: Settings = {
   commentTranslateLanguage: undefined,
   emojiPicker: DEFAULT_EMOJI_PICKER_SETTINGS,
   pageBackground: DEFAULT_PAGE_BACKGROUND,
-  postFinishedVideos: false,
-  shareLiveActivity: false,
   liveActivity: DEFAULT_LIVE_ACTIVITY_SETTINGS,
 }
 
@@ -314,10 +310,6 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
       : undefined,
     emojiPicker: coerceEmojiPickerSettings(stored.emojiPicker),
     pageBackground: coercePageBackground(stored.pageBackground),
-    postFinishedVideos: stored.postFinishedVideos === true,
-    shareLiveActivity: typeof stored.shareLiveActivity === 'boolean'
-      ? stored.shareLiveActivity
-      : DEFAULT_SETTINGS.shareLiveActivity,
     liveActivity: coerceLiveActivitySettings(stored.liveActivity),
   }
 }

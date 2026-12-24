@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 
 /** What Social answers an app, as `@banou/social`'s `Access`. */
 export type MockAccess =
-  | { ready: true, posts: string[], activity: boolean, asked: string[], friends?: boolean, integrations?: { discord: string } }
+  | { ready: true, posts: string[], activity: boolean, asked: string[], friends?: boolean, shownToFriends?: boolean, integrations?: { discord: string } }
   | { ready: false, reason: 'signed-out' | 'locked' | 'setup' | 'unavailable' }
 
 /** Social with nothing allowed or asked, as it answers an app it was never installed for. */
@@ -21,7 +21,8 @@ export type MockSocialCall = {
 // `src/social/live-activity-bridge.ts` served in its place: `@banou/social` as FTube calls it, over the access kept in
 // sessionStorage, so a spec writes there what the person allowed in Social's popup. An ask records the ask, as Social
 // does until the person allows it there; a stop takes it away. A session's sets and ends are recorded, an activity or
-// nothing as null, where a session showing nothing sends no null, as the library's does.
+// nothing as null, where a session showing nothing sends no null, as the library's does. A listener hears an answer only
+// when it differs from the one before, as there.
 const MOCK_SOCIAL_BRIDGE_JS = `
 const KEY = '__mockSocialAccess'
 const NOTHING = { ready: true, posts: [], activity: false, asked: [] }
@@ -41,9 +42,14 @@ const write = (access) => {
   sessionStorage.setItem(KEY, JSON.stringify(access))
   return access
 }
-const listeners = new Set()
+const listeners = new Map()
 const tell = (access) => {
-  for (const listener of listeners) listener(access)
+  const said = JSON.stringify(access)
+  for (const [listener, last] of listeners) {
+    if (last === said) continue
+    listeners.set(listener, said)
+    listener(access)
+  }
   return access
 }
 const social = {
@@ -53,19 +59,22 @@ const social = {
   },
   onAccess: (listener) => {
     record('onAccess')
-    listeners.add(listener)
-    queueMicrotask(() => { if (listeners.has(listener) && !sessionStorage.getItem('__mockSocialQuiet')) listener(read()) })
+    listeners.set(listener, '')
+    queueMicrotask(() => { if (!sessionStorage.getItem('__mockSocialQuiet')) tell(read()) })
     return () => { listeners.delete(listener) }
   },
-  ask: (want) => {
+  ask: async (want) => {
     record('ask', want)
     const now = read()
-    if (!now.ready) return Promise.resolve(tell(now))
-    const asked = new Set(now.asked)
-    if (want.posts && !want.posts.every(kind => now.posts.includes(kind))) asked.add('posts')
-    if (want.activity && !now.activity) asked.add('activity')
-    if (want.friends && !now.friends) asked.add('friends')
-    return Promise.resolve(tell(write({ ...now, asked: [...asked] })))
+    if (now.ready) {
+      const asked = new Set(now.asked)
+      if (want.posts && !want.posts.every(kind => now.posts.includes(kind))) asked.add('posts')
+      if (want.activity && !now.activity) asked.add('activity')
+      if (want.friends && !now.friends) asked.add('friends')
+      tell(write({ ...now, asked: [...asked] }))
+    }
+    await window.__mockSocialPopup
+    return tell(read())
   },
   setup: (view) => {
     record('setup', view === undefined ? null : view)
@@ -78,7 +87,7 @@ const social = {
     return tell(write({
       ...now,
       posts: what.includes('posts') ? [] : now.posts,
-      ...(what.includes('activity') ? { activity: false, integrations: undefined } : {}),
+      ...(what.includes('activity') ? { activity: false, shownToFriends: undefined, integrations: undefined } : {}),
       asked: now.asked.filter(one => !what.includes(one)),
     }))
   },
@@ -141,6 +150,15 @@ export const holdSocialAnswer = async (page: Page) => {
 /** Has Social tell the page what it answers now. */
 export const tellMockAccess = (page: Page) =>
   page.evaluate(() => (window as unknown as { __mockSocialAnswer: () => void }).__mockSocialAnswer())
+
+/** Leaves Social's popup open after the next ask, until the returned call closes it. */
+export const holdSocialPopup = async (page: Page) => {
+  await page.evaluate(() => {
+    const { promise, resolve } = Promise.withResolvers<void>()
+    Object.assign(window, { __mockSocialPopup: promise, __mockSocialClose: resolve })
+  })
+  return () => page.evaluate(() => (window as unknown as { __mockSocialClose: () => void }).__mockSocialClose())
+}
 
 /** Writes what Social answers from now on, as the person allowing or stopping it in Social's popup. */
 export const setMockAccess = (page: Page, access: MockAccess) =>

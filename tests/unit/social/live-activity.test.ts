@@ -29,6 +29,7 @@ const flushMicrotasks = async (turns = 6) => {
 
 const ALLOWED: Access = { ready: true, posts: [], activity: true, asked: [] }
 const NOT_ALLOWED: Access = { ready: true, posts: [], activity: false, asked: [] }
+const AWAY: Access[] = (['signed-out', 'locked', 'setup', 'unavailable'] as const).map(reason => ({ ready: false, reason }))
 const SAMPLE_INVITE = `${'A'.repeat(43)}.room01`
 const SAMPLE_PARTY_URL = `https://youtube.fkn.app/party#${SAMPLE_INVITE}`
 
@@ -126,7 +127,7 @@ const fakeParty = (initial: PartyState = { status: 'idle' }) => {
   }
 }
 
-const settingsStore = (initial: WatchLiveActivitySettings = { shareLiveActivity: true }) => {
+const settingsStore = (initial: WatchLiveActivitySettings = {}) => {
   let current = initial
   const listeners = new Set<(settings: WatchLiveActivitySettings) => void>()
   return {
@@ -352,12 +353,11 @@ describe('live activity settings', () => {
 })
 
 describe('watch live activity controller', () => {
-  it('loads nothing of Social while Share is off, before the player first plays, or for a kind of video kept out', async () => {
+  it('loads nothing of Social before the player first plays, or for a kind of video kept out', async () => {
     for (const [initial, player] of [
-      [{ shareLiveActivity: false }, playerOf()],
-      [{ shareLiveActivity: true }, playerOf({ paused: true })],
-      [{ shareLiveActivity: true, liveActivity: options({ showWhilePaused: true }) }, playerOf({ paused: true })],
-      [{ shareLiveActivity: true, liveActivity: options({ videos: false }) }, playerOf()],
+      [{}, playerOf({ paused: true })],
+      [{ liveActivity: options({ showWhilePaused: true }) }, playerOf({ paused: true })],
+      [{ liveActivity: options({ videos: false }) }, playerOf()],
     ] as const) {
       const { social, controller } = setup(initial)
       const handle = controller.bind({ ...player }, META)
@@ -404,26 +404,67 @@ describe('watch live activity controller', () => {
     expect(social.sets).toHaveLength(count)
   })
 
-  // Mutation: set only once Social allows live activity, and with no access listener of its own, a watch allowed after
-  // it started shows nothing until its next player event.
-  it('sets at each event before Social allows live activity, reads nothing via access(), and keeps indicator inactive until allowed', async () => {
-    const { social, controller, advance } = setup(undefined, { access: NOT_ALLOWED })
+  it('tells Social nothing of what plays without its yes, shows it at the yes, and hides it when that is taken back', async () => {
+    for (const no of [NOT_ALLOWED, ...AWAY]) {
+      const { social, controller, advance } = setup(undefined, { access: no })
+      const player = playerOf()
+      const states: LiveActivityBroadcastState[] = []
+      const handle = controller.bind(player, META, { onStateChange: state => states.push(state) })
+      await flushMicrotasks()
+      advance(5_000)
+      player.currentTime = 15
+      handle.sync()
+      expect([social.sets, social.listens, social.reads, handle.getState()], JSON.stringify(no)).toEqual([[], 1, 0, INACTIVE_LIVE_ACTIVITY_STATE])
+
+      social.tell(ALLOWED)
+      expect(positions(social.sets)).toEqual([15])
+      expect(states.at(-1)).toEqual({ active: true, paused: false, watchTogether: false })
+      social.tell(NOT_ALLOWED)
+      expect(positions(social.sets)).toEqual([15, null])
+      expect(states.at(-1)).toEqual(INACTIVE_LIVE_ACTIVITY_STATE)
+      handle.sync()
+      expect(social.sets).toHaveLength(2)
+      handle.unbind()
+      expect(social.listening()).toBe(0)
+    }
+  })
+
+  // the library reaches out again by itself only while the page shows, and music plays on in a hidden one
+  it('goes on setting while Social is out of reach after its yes, without saying that it shares', async () => {
+    const { social, controller } = setup()
     const player = playerOf()
-    const states: LiveActivityBroadcastState[] = []
-    const handle = controller.bind(player, META, { onStateChange: state => states.push(state) })
+    const handle = controller.bind(player, META)
     await flushMicrotasks()
-    advance(5_000)
-    player.currentTime = 15
+    social.tell({ ready: false, reason: 'unavailable' })
+    expect(handle.getState()).toEqual(INACTIVE_LIVE_ACTIVITY_STATE)
+    player.currentTime = 90
     handle.sync()
-    expect(positions(social.sets)).toEqual([10, 15])
-    expect([social.listens, social.reads]).toEqual([1, 0])
-    expect(handle.getState()).toEqual(INACTIVE_LIVE_ACTIVITY_STATE)
+    expect(positions(social.sets).at(-1)).toBe(90)
     social.tell(ALLOWED)
-    expect(handle.getState()).toEqual({ active: true, paused: false, watchTogether: false })
-    expect(states.at(-1)).toEqual({ active: true, paused: false, watchTogether: false })
+    expect(handle.getState().active).toBe(true)
+    social.tell({ ready: false, reason: 'locked' })
+    expect(social.sets.at(-1)).toBeNull()
     handle.unbind()
-    expect(social.listening()).toBe(0)
-    expect(handle.getState()).toEqual(INACTIVE_LIVE_ACTIVITY_STATE)
+  })
+
+  it('says that it shares only while somebody can see it, and sets the activity either way (APP-2288)', async () => {
+    const { social, controller } = setup()
+    const handle = controller.bind(playerOf(), META)
+    await flushMicrotasks()
+    for (const [places, seen] of [
+      [{ shownToFriends: false, integrations: { discord: 'disconnected' } }, false],
+      [{ shownToFriends: true, integrations: { discord: 'disconnected' } }, true],
+      [{ shownToFriends: false, integrations: { discord: 'paused' } }, false],
+      [{ shownToFriends: false, integrations: { discord: 'connected' } }, true],
+      [{ shownToFriends: false }, false],
+      // an older Social does not tell whether friends see it
+      [{ integrations: { discord: 'expired' } }, true],
+    ] as const) {
+      social.tell({ ...ALLOWED, ...places } as Access)
+      expect(handle.getState().active, JSON.stringify(places)).toBe(seen)
+      expect(social.sets.at(-1)).not.toBeNull()
+    }
+    handle.unbind()
   })
 
   // Mutation: leave the end to Social, and a live stream shown with no time stays on Discord after it ended, as a pause
@@ -435,7 +476,7 @@ describe('watch live activity controller', () => {
         [playerOf(), META],
       ] as const) {
         const label = JSON.stringify({ showWhilePaused, meta })
-        const { social, controller } = setup({ shareLiveActivity: true, liveActivity: options({ showTimestamps: false, showWhilePaused }) })
+        const { social, controller } = setup({ liveActivity: options({ showTimestamps: false, showWhilePaused }) })
         const handle = controller.bind(player, meta)
         await flushMicrotasks()
         expect(social.sets[0]?.playback, label).toBeUndefined()
@@ -451,7 +492,7 @@ describe('watch live activity controller', () => {
   // again each time Social tells that live activity is allowed, for two more minutes each time.
   it('shows a pause once, with Keep showing while paused on, ends it after two minutes, and shows again at the next play', async () => {
     vi.useFakeTimers()
-    const { social, controller } = setup({ shareLiveActivity: true, liveActivity: options({ showWhilePaused: true }) })
+    const { social, controller } = setup({ liveActivity: options({ showWhilePaused: true }) })
     const player = playerOf()
     const handle = controller.bind(player, META)
     await flushMicrotasks()
@@ -491,7 +532,7 @@ describe('watch live activity controller', () => {
     handle.unbind()
   })
 
-  it('follows Share and its options as they change, and sets nothing for any other setting', async () => {
+  it('follows the options as they change, and sets nothing for any other setting', async () => {
     const { social, controller, settings } = setup()
     const handle = controller.bind(playerOf(), META)
     await flushMicrotasks()
@@ -499,13 +540,11 @@ describe('watch live activity controller', () => {
 
     settings.set({ ...settings.get() })
     expect(social.sets).toHaveLength(1)
-    settings.set({ shareLiveActivity: true, liveActivity: options({ showChannel: false }) })
+    settings.set({ liveActivity: options({ showChannel: false }) })
     expect(social.sets.at(-1)?.detail).toBeUndefined()
-    settings.set({ shareLiveActivity: false, liveActivity: options({ showChannel: false }) })
-    expect(social.sets.at(-1)).toBeNull()
-    settings.set({ shareLiveActivity: true, liveActivity: options({ showChannel: false, statusDisplay: 'name' }) })
+    settings.set({ liveActivity: options({ showChannel: false, statusDisplay: 'name' }) })
     expect(social.sets.at(-1)?.discord?.show).toBe('name')
-    settings.set({ shareLiveActivity: true, liveActivity: options({ shorts: false, videos: false }) })
+    settings.set({ liveActivity: options({ shorts: false, videos: false }) })
     expect(social.sets.at(-1)).toBeNull()
     expect(social.sessions).toBe(1)
     handle.unbind()
@@ -595,7 +634,6 @@ describe('watch live activity controller', () => {
 
   it('auto-starts Watch together when enabled and Social allows live activity, shares the join link, and reuses active rooms', async () => {
     const { social, party, controller } = setup({
-      shareLiveActivity: true,
       liveActivity: options({ autoWatchTogether: true }),
     })
     const player = playerOf()
@@ -616,7 +654,7 @@ describe('watch live activity controller', () => {
       buttons: [{ label: 'Join Watch together', url: SAMPLE_PARTY_URL }],
     })
     expect(handle.getState()).toEqual({ active: true, paused: false, watchTogether: true })
-    expect(liveActivityBroadcastLabel(handle.getState())).toBe('Sharing activity and Watch together on Discord')
+    expect(liveActivityBroadcastLabel(handle.getState())).toBe('Sharing live activity and Watch together')
 
     // Changing video reuses the active Watch together room without creating a second one.
     handle.update({ ...META, videoId: 'next0000001', title: 'Next Video' })
@@ -629,7 +667,7 @@ describe('watch live activity controller', () => {
 
   it('does not auto-start Watch together when off or when Social has not allowed live activity, and starts once allowed', async () => {
     const off = setup(
-      { shareLiveActivity: true, liveActivity: options({ autoWatchTogether: false }) },
+      { liveActivity: options({ autoWatchTogether: false }) },
       { partyState: partyOf('host', ['host'], SAMPLE_INVITE) },
     )
     const offHandle = off.controller.bind(playerOf(), META)
@@ -639,18 +677,12 @@ describe('watch live activity controller', () => {
     expect(off.social.sets.at(-1)?.link).toBe(`https://youtube.fkn.app/watch?v=${META.videoId}`)
     offHandle.unbind()
 
-    for (const blocked of [
-      NOT_ALLOWED,
-      { ready: false, reason: 'signed-out' },
-      { ready: false, reason: 'locked' },
-      { ready: false, reason: 'setup' },
-      { ready: false, reason: 'unavailable' },
-    ] as const) {
-      const blockedSetup = setup({ shareLiveActivity: true, liveActivity: options({ autoWatchTogether: true }) }, { access: blocked })
+    for (const blocked of [NOT_ALLOWED, ...AWAY]) {
+      const blockedSetup = setup({ liveActivity: options({ autoWatchTogether: true }) }, { access: blocked })
       const handle = blockedSetup.controller.bind(playerOf(), META)
       await flushMicrotasks()
       expect(blockedSetup.party.creates, JSON.stringify(blocked)).toBe(0)
-      expect(blockedSetup.social.sets.at(-1)?.link, JSON.stringify(blocked)).toBe(`https://youtube.fkn.app/watch?v=${META.videoId}`)
+      expect(blockedSetup.social.sets, JSON.stringify(blocked)).toEqual([])
       expect(handle.getState(), JSON.stringify(blocked)).toEqual(INACTIVE_LIVE_ACTIVITY_STATE)
       if (blocked === NOT_ALLOWED) {
         blockedSetup.social.tell(ALLOWED)
@@ -665,7 +697,7 @@ describe('watch live activity controller', () => {
   it('invites into the party of a friend too, only with Auto-start Watch together on (APP-2099)', async () => {
     for (const autoWatchTogether of [true, false]) {
       const { social, party, controller } = setup(
-        { shareLiveActivity: true, liveActivity: options({ autoWatchTogether }) },
+        { liveActivity: options({ autoWatchTogether }) },
         { partyState: partyOf('guest', ['friend', 'guest'], SAMPLE_INVITE) },
       )
       const handle = controller.bind(playerOf(), META)
@@ -679,7 +711,6 @@ describe('watch live activity controller', () => {
   it('falls back to media link on create failure or manual leave without retrying, and re-arms on new video or toggle', async () => {
     vi.useFakeTimers()
     const { social, party, controller, settings, advance } = setup({
-      shareLiveActivity: true,
       liveActivity: options({ autoWatchTogether: true, showWhilePaused: true }),
     })
     const player = playerOf()
@@ -693,8 +724,8 @@ describe('watch live activity controller', () => {
     expect(party.creates).toBe(1)
 
     // Toggling autoWatchTogether off and back on re-arms creation.
-    settings.set({ shareLiveActivity: true, liveActivity: options({ autoWatchTogether: false, showWhilePaused: true }) })
-    settings.set({ shareLiveActivity: true, liveActivity: options({ autoWatchTogether: true, showWhilePaused: true }) })
+    settings.set({ liveActivity: options({ autoWatchTogether: false, showWhilePaused: true }) })
+    settings.set({ liveActivity: options({ autoWatchTogether: true, showWhilePaused: true }) })
     expect(party.creates).toBe(2)
     party.emit(partyOf('host', ['host'], SAMPLE_INVITE))
     expect(social.sets.at(-1)?.link).toBe(SAMPLE_PARTY_URL)
@@ -704,7 +735,7 @@ describe('watch live activity controller', () => {
     handle.sync()
     expect(party.leaves).toBe(0)
     expect(handle.getState()).toEqual({ active: true, paused: true, watchTogether: true })
-    expect(liveActivityBroadcastLabel(handle.getState())).toBe('Sharing activity and Watch together on Discord (Paused)')
+    expect(liveActivityBroadcastLabel(handle.getState())).toBe('Sharing live activity and Watch together (Paused)')
 
     advance(PAUSED_FOR_MS / 2)
     await vi.advanceTimersByTimeAsync(PAUSED_FOR_MS / 2)
@@ -730,7 +761,7 @@ describe('watch live activity controller', () => {
     handle.update({ ...META, videoId: 'video000002', title: 'Second Video' })
     expect(party.creates).toBe(3)
     party.emit(partyOf('host', ['host'], SAMPLE_INVITE))
-    settings.set({ shareLiveActivity: true, liveActivity: options({ autoWatchTogether: false, showWhilePaused: true }) })
+    settings.set({ liveActivity: options({ autoWatchTogether: false, showWhilePaused: true }) })
     expect(party.leaves).toBe(0)
     expect(social.sets.at(-1)?.link).toBe('https://youtube.fkn.app/watch?v=video000002')
     handle.unbind()
@@ -738,9 +769,9 @@ describe('watch live activity controller', () => {
 
   it('tracks live activity broadcast labels for active, paused, and Watch together states', () => {
     expect(liveActivityBroadcastLabel(INACTIVE_LIVE_ACTIVITY_STATE)).toBe('')
-    expect(liveActivityBroadcastLabel({ active: true, paused: false, watchTogether: false })).toBe('Sharing activity on Discord')
-    expect(liveActivityBroadcastLabel({ active: true, paused: true, watchTogether: false })).toBe('Sharing activity on Discord (Paused)')
-    expect(liveActivityBroadcastLabel({ active: true, paused: false, watchTogether: true })).toBe('Sharing activity and Watch together on Discord')
-    expect(liveActivityBroadcastLabel({ active: true, paused: true, watchTogether: true })).toBe('Sharing activity and Watch together on Discord (Paused)')
+    expect(liveActivityBroadcastLabel({ active: true, paused: false, watchTogether: false })).toBe('Sharing live activity')
+    expect(liveActivityBroadcastLabel({ active: true, paused: true, watchTogether: false })).toBe('Sharing live activity (Paused)')
+    expect(liveActivityBroadcastLabel({ active: true, paused: false, watchTogether: true })).toBe('Sharing live activity and Watch together')
+    expect(liveActivityBroadcastLabel({ active: true, paused: true, watchTogether: true })).toBe('Sharing live activity and Watch together (Paused)')
   })
 })

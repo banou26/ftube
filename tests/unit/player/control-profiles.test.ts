@@ -146,7 +146,7 @@ describe('player profile drafts', () => {
             playerMenuHidden: ['quality', 'quality', 'bad'],
             playerMenuOrder: ['subtitles', 'bad'],
             showFullscreenActions: 0, sponsorColor: '#FAB', frameGeneration: 'yes',
-            playerProfiles: {}, volume: 0, extensionSeen: true, pageBackground: {}, shareLiveActivity: true,
+            playerProfiles: {}, volume: 0, extensionSeen: true, pageBackground: {}, historyPaused: true,
           } },
           { id: 'one', name: 'Other' },
         ],

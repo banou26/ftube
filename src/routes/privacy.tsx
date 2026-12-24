@@ -12,7 +12,7 @@ const SOCIAL_PRIVACY_URL = 'https://social.fkn.app/privacy'
 const KEPT: { title: string, what: string }[] = [
   {
     title: 'Settings',
-    what: 'Your theme, custom theme color, page background preferences, seek bar handle, web app icon, autoplay, volume and mute, quality, speed, the speed you picked for each channel with its ID while FTube remembers it, captions, their language, skipped video languages, look and position, theater mode, ambient mode and its area, spread and filling style, whether sleep timer is enabled, whether to show dislike counts, skip sponsors, and use DeArrow titles and thumbnails, whether to hide Shorts, whether the guide is collapsed, comment translation preferences, whether to offer the FKN extension, whether it was there on your last visit, and whether and what to share about what you are watching through Social. Kept until you change them.',
+    what: 'Your theme, custom theme color, page background preferences, seek bar handle, web app icon, autoplay, volume and mute, quality, speed, the speed you picked for each channel with its ID while FTube remembers it, captions, their language, skipped video languages, look and position, theater mode, ambient mode and its area, spread and filling style, whether sleep timer is enabled, whether to show dislike counts, skip sponsors, and use DeArrow titles and thumbnails, whether to hide Shorts, whether the guide is collapsed, comment translation preferences, whether to offer the FKN extension, whether it was there on your last visit, and which parts of what you are watching Social may show. Kept until you change them.',
   },
   {
     title: 'Uploaded background image',
@@ -346,17 +346,18 @@ export const PrivacyPage = () => {
           them are your friends only after you press Show friends from Social and allow it there.
         </p>
         <p>
-          Finished videos (off by default): When Post finished videos to FKN Social is turned on in Settings and allowed
-          in Social, FTube posts each video you finish to your Social page: its title, channel name, link and thumbnail,
-          never from embeds, Shorts or livestreams. A post stays until you delete it on Social.
+          Finished videos (off by default): Once you allow it on Social, from Settings or in Social itself, FTube posts
+          each video you finish to your Social page: its title, channel name, link and thumbnail, never from embeds,
+          Shorts or livestreams. A post stays until you delete it on Social.
         </p>
         <p>
-          Live activity (off by default): When Share live activity on Discord is turned on in Settings
-          and allowed in Social, FTube sends only the selected content types (videos, Shorts, livestreams) and enabled
-          fields (video title, optional channel name and avatar, thumbnail, playback progress, watch links/button, and
-          status text choice) to Social, never from embeds, and clears it when playback pauses (or keeps a paused notice
-          briefly if enabled) or ends. Social shows it on Discord, and to your friends on Social if you turn that on
-          there. Enabling "Auto-start Watch together" starts a Watch together room while you share live activity and puts
+          Live activity (off by default): Once you allow it on Social, from Settings or in Social itself, FTube sends
+          only the selected content types (videos, Shorts, livestreams) and enabled fields (video title, optional channel
+          name and avatar, thumbnail, playback progress, watch links/button, and status text choice) to Social, never from
+          embeds, and clears it when playback pauses (or keeps a paused notice briefly if enabled) or ends. Social shows
+          it to your friends on Social and on Discord, each if you turned that on there. While a video plays, FTube asks
+          Social in this browser whether you allowed it, and tells it nothing about the video if you did not. Enabling
+          "Auto-start Watch together" starts a Watch together room while you share live activity and puts
           the room's join link in it instead of the video link, as in a room you joined. Anyone with that link can join.
           What Social keeps is in the{' '}
           <a className='link' href={SOCIAL_PRIVACY_URL} target='_blank' rel='noreferrer'>Social privacy policy</a>.

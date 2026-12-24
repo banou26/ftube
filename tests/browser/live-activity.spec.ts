@@ -2,7 +2,7 @@ import type { MockAccess } from './mock-social'
 
 import { installMockPartyRooms, MOCK_PARTY_INVITE, readPartyRoomCreates } from './mock-party-rooms'
 import { installMockPlayback } from './mock-playback'
-import { ALLOWED, installMockSocial, NOTHING, readSets, readSocialCalls, readSocialLoadCount, setMockAccess } from './mock-social'
+import { ALLOWED, holdSocialPopup, installMockSocial, NOTHING, readSets, readSocialCalls, readSocialLoadCount, setMockAccess, tellMockAccess } from './mock-social'
 import { expect, hideFknNotice, test } from './test'
 
 const callsOf = async (page: import('@playwright/test').Page, method: string) =>
@@ -18,19 +18,20 @@ const openPrivacy = async (page: import('@playwright/test').Page, access: MockAc
 }
 const posting = (page: import('@playwright/test').Page) => page.locator('[data-setting-target="post-finished-videos"]')
 const sharing = (page: import('@playwright/test').Page) => page.locator('[data-setting-target="share-live-activity"]')
+const placeOf = (page: import('@playwright/test').Page, name: string) => page.locator(`[data-activity-place="${name}"]`)
 const allow = (page: import('@playwright/test').Page) => page.getByRole('button', { name: 'Allow it on Social', exact: true })
 
-test('the Discord switch is found by its old words, asks Social from the press, follows its answers, persists and stops', async ({ page }) => {
+test('the switch is found by its old words and by friends, asks Social from the press, follows its answers and stops', async ({ page }) => {
   await openPrivacy(page, NOTHING)
-  await page.goto('/settings')
-
   const main = page.getByRole('main')
-  await main.getByRole('combobox', { name: 'Search settings', exact: true }).fill('share what i watch on discord')
-  await main.getByRole('listbox', { name: 'Matching settings' }).getByRole('option', { name: /Share live activity on Discord/i }).click()
-
-  await expect(page).toHaveURL(/\/settings\?section=privacy/)
   const toggle = sharing(page)
-  await expect(toggle).toBeFocused()
+  for (const words of ['share what i watch on discord', 'friends']) {
+    await page.goto('/settings')
+    await main.getByRole('combobox', { name: 'Search settings', exact: true }).fill(words)
+    await main.getByRole('listbox', { name: 'Matching settings' }).getByRole('option', { name: /^Share live activity/ }).click()
+    await expect(page).toHaveURL(/\/settings\?section=privacy/)
+    await expect(toggle).toBeFocused()
+  }
   await expect(toggle).not.toBeChecked()
   // the library is loaded with the page, ahead of the press that asks
   await expect.poll(() => readSocialLoadCount(page)).toBeGreaterThan(0)
@@ -49,18 +50,33 @@ test('the Discord switch is found by its old words, asks Social from the press, 
   await expect.poll(() => callsOf(page, 'ask')).toEqual([ask, ask])
   await expect(allow(page)).toHaveCount(0)
 
-  // Reloading keeps the setting on, Social's answer allowed, and asks nothing.
+  // It is on after a reload because Social allows it, and asks nothing.
   await page.reload()
   await expect(toggle).toBeChecked()
-  await expect(page.locator('[data-discord-state="connected"]')).toBeVisible()
+  await expect(placeOf(page, 'Discord').getByRole('status')).toHaveText('Connected')
   await expect(allow(page)).toHaveCount(0)
   expect(await callsOf(page, 'ask')).toEqual([])
 
-  // Turning it off stops it at Social too.
   await toggle.click()
   await expect.poll(() => callsOf(page, 'stop')).toEqual([{ method: 'stop', payload: ['activity'], active: true }])
   await expect(toggle).not.toBeChecked()
-  await expect(page.locator('[data-discord-state]')).toHaveCount(0)
+  await expect(page.locator('[data-activity-place]')).toHaveCount(0)
+})
+
+test('what is turned on or off in Social shows in the open settings, whatever an older FTube saved here (APP-2288)', async ({ page }) => {
+  await openPrivacy(page, NOTHING, { shareLiveActivity: true, postFinishedVideos: true })
+  await expect(sharing(page)).toBeEnabled()
+  await expect(sharing(page)).not.toBeChecked()
+  await expect(posting(page)).not.toBeChecked()
+  await setMockAccess(page, ALLOWED)
+  await tellMockAccess(page)
+  await expect(sharing(page)).toBeChecked()
+  await expect(posting(page)).toBeChecked()
+  await setMockAccess(page, NOTHING)
+  await tellMockAccess(page)
+  await expect(sharing(page)).not.toBeChecked()
+  await expect(posting(page)).not.toBeChecked()
+  expect((await readSocialCalls(page)).map(call => call.method)).not.toContain('ask')
 })
 
 test('each place has its own switch, and turning one off leaves the other alone (APP-2140)', async ({ page }) => {
@@ -73,77 +89,90 @@ test('each place has its own switch, and turning one off leaves the other alone 
 
   await setMockAccess(page, ALLOWED)
   await page.reload()
-  await expect(page.locator('[data-discord-state="connected"]')).toBeVisible()
+  await expect(sharing(page)).toBeChecked()
   await expect(allow(page)).toHaveCount(0)
 
   await posting(page).click()
   await expect.poll(() => callsOf(page, 'stop')).toEqual([{ method: 'stop', payload: ['posts'], active: true }])
   await expect(posting(page)).not.toBeChecked()
   await expect(sharing(page)).toBeChecked()
-  await expect(page.locator('[data-discord-state="connected"]')).toBeVisible()
+  await expect(placeOf(page, 'Discord')).toBeVisible()
 
-  await posting(page).click()
   await setMockAccess(page, ALLOWED)
+  await page.reload()
   await sharing(page).click()
   await expect(sharing(page)).not.toBeChecked()
   await expect(posting(page)).toBeChecked()
   await expect(allow(page)).toHaveCount(0)
-  await page.reload()
-  await expect(posting(page)).toBeChecked()
-  await expect(sharing(page)).not.toBeChecked()
 })
 
-test('each answer of Social shows the one press that fixes it', async ({ page }) => {
-  await openPrivacy(page, NOTHING, { postFinishedVideos: true })
-  const ask = { method: 'ask', payload: { posts: ['watched'] }, active: true }
-  const cases: [string, MockAccess, string, object][] = [
-    ['never asked', NOTHING, 'Allow it on Social', ask],
-    ['asked', { ready: true, posts: [], activity: true, asked: ['posts'] }, 'Allow it on Social', ask],
-    ['no name yet', { ready: false, reason: 'setup' }, 'Allow it on Social', ask],
-    ['locked', { ready: false, reason: 'locked' }, 'Allow it on Social', ask],
-    ['signed out', { ready: false, reason: 'signed-out' }, 'Allow it on Social', ask],
-    ['unavailable', { ready: false, reason: 'unavailable' }, 'Social is not available right nowTry again', { method: 'access', active: true }],
-  ]
-  const step = page.locator('[data-activity-step="posts"]')
-  for (const [name, access, line, call] of cases) {
-    await setMockAccess(page, access)
+test('where Social cannot answer, the settings say why, with the one press that helps', async ({ page }) => {
+  await openPrivacy(page, NOTHING)
+  const away = page.locator('[data-social-away]')
+  for (const [reason, line, press, call] of [
+    ['signed-out', 'Signed out of FKN', 'Sign in', { method: 'setup', payload: null, active: true }],
+    ['locked', 'Storage locked', 'Unlock', { method: 'setup', payload: null, active: true }],
+    ['unavailable', 'Social is not available right now', 'Try again', { method: 'access', active: true }],
+  ] as const) {
+    await setMockAccess(page, { ready: false, reason })
     await page.reload()
-    await expect(step, name).toHaveText(line)
-    await step.getByRole('button').click()
+    await expect(away.getByRole('status'), reason).toHaveText(line)
+    await expect(sharing(page), reason).not.toBeChecked()
+    // on while Social's popup is open, and off again when it closed without a yes
+    const close = await holdSocialPopup(page)
+    await sharing(page).click()
+    await expect.poll(async () => (await callsOf(page, 'ask')).length, reason).toBe(1)
+    await expect(sharing(page), reason).toBeChecked()
+    await close()
+    await expect(sharing(page), reason).not.toBeChecked()
+    await away.getByRole('button', { name: press, exact: true }).click()
     // a press that opens Social's popup calls Social inside the click
-    await expect.poll(async () => (await readSocialCalls(page)).at(-1), name).toEqual(call)
+    await expect.poll(async () => (await readSocialCalls(page)).at(-1), reason).toEqual(call)
   }
   await setMockAccess(page, ALLOWED)
-  await step.getByRole('button').click()
-  await expect(step).toHaveCount(0)
+  await away.getByRole('button').click()
+  await expect(away).toHaveCount(0)
+  await expect(sharing(page)).toBeChecked()
+
+  // a name that is still missing is asked for by the press on the switch
+  await setMockAccess(page, { ready: false, reason: 'setup' })
+  await page.reload()
+  await expect(sharing(page)).toBeEnabled()
+  await expect(away).toHaveCount(0)
+  await sharing(page).click()
+  await expect.poll(() => callsOf(page, 'ask')).toEqual([{ method: 'ask', payload: { activity: true }, active: true }])
 })
 
-test('Discord says how it stands, with the press that goes with it (APP-1927)', async ({ page }) => {
-  await openPrivacy(page, ALLOWED, { shareLiveActivity: true })
-  for (const [state, line, press, view] of [
-    ['connected', 'Connected', 'Discord settings', 'integrations'],
-    ['paused', 'Paused', 'Discord settings', 'integrations'],
-    ['disconnected', 'Not connected', 'Connect', 'integrations/discord'],
-    ['expired', 'Discord sign-in expired', 'Reconnect', 'integrations/discord'],
+test('says where live activity goes, with the press that goes with it (APP-1927, APP-2288)', async ({ page }) => {
+  await openPrivacy(page, ALLOWED)
+  const shares = { ready: true as const, posts: [], activity: true, asked: [] }
+  for (const [name, more, line, press, view] of [
+    ['Discord', { integrations: { discord: 'connected' } }, 'Connected', 'Discord settings', 'integrations'],
+    ['Discord', { integrations: { discord: 'paused' } }, 'Paused', 'Discord settings', 'integrations'],
+    ['Discord', { integrations: { discord: 'disconnected' } }, 'Not connected', 'Connect', 'integrations/discord'],
+    ['Discord', { integrations: { discord: 'expired' } }, 'Discord sign-in expired', 'Reconnect', 'integrations/discord'],
+    ['Friends on Social', { shownToFriends: true }, 'On', 'Change', 'apps'],
+    ['Friends on Social', { shownToFriends: false }, 'Off', 'Turn on', 'apps'],
   ] as const) {
-    await setMockAccess(page, { ready: true, posts: [], activity: true, asked: [], integrations: { discord: state } })
+    await setMockAccess(page, { ...shares, ...more })
     await page.reload()
-    const row = page.locator('[data-discord-state]')
-    await expect(row.getByRole('status'), state).toHaveText(line)
+    const row = placeOf(page, name)
+    await expect(row.getByRole('status'), line).toHaveText(line)
     await row.getByRole('button', { name: press, exact: true }).click()
-    await expect.poll(async () => (await callsOf(page, 'setup')).at(-1), state).toEqual({ method: 'setup', payload: view, active: true })
+    await expect.poll(async () => (await callsOf(page, 'setup')).at(-1), line).toEqual({ method: 'setup', payload: view, active: true })
+    // what Social does not tell is not shown
+    await expect(page.locator('[data-activity-place]')).toHaveCount(1)
   }
-  // what Social does not tell is not shown
-  await setMockAccess(page, { ready: true, posts: [], activity: true, asked: [] })
+  await setMockAccess(page, shares)
   await page.reload()
   await expect(page.locator('[data-setting-target="live-activity-videos"]')).toBeVisible()
-  await expect(page.locator('[data-discord-state]')).toHaveCount(0)
+  await expect(page.locator('[data-activity-place]')).toHaveCount(0)
 })
 
 test('granular Rich Presence sub-settings support search fallback and persist across reloads', async ({ page }) => {
   await hideFknNotice(page)
   await page.route('https://*.sdbx.app/**', route => route.abort())
-  await installMockSocial(page, ALLOWED)
+  await installMockSocial(page, NOTHING)
 
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/settings')
@@ -152,7 +181,7 @@ test('granular Rich Presence sub-settings support search fallback and persist ac
   const searchInput = main.getByRole('combobox', { name: 'Search settings', exact: true })
   const results = main.getByRole('listbox', { name: 'Matching settings' })
 
-  // Sub-settings fall back to focusing the master toggle while shareLiveActivity is OFF.
+  // Sub-settings fall back to focusing the master toggle while it is off.
   await searchInput.fill('rich presence shorts')
   const shortsOption = results.getByRole('option', { name: /Share Shorts/i })
   await expect(shortsOption).toBeVisible()
@@ -213,10 +242,9 @@ test('a finished video is posted once, and a jump to its end is no finish (APP-8
   await hideFknNotice(page)
   await installMockPlayback(page)
   await installMockSocial(page, ALLOWED)
-  await page.addInitScript(() => localStorage.setItem('yt-client:settings', JSON.stringify({ postFinishedVideos: true })))
   const video = await watch(page)
   await finish(video, 20)
-  expect(await readSocialLoadCount(page)).toBe(0)
+  expect(await callsOf(page, 'post')).toEqual([])
   await finish(video, 120)
   await finish(video, 150)
   await expect.poll(() => callsOf(page, 'post')).toEqual([{
@@ -231,33 +259,31 @@ test('a finished video is posted once, and a jump to its end is no finish (APP-8
     },
     active: expect.any(Boolean),
   }])
-  expect(await readSets(page)).toEqual([])
 })
 
-test('default opt-out setting makes zero Social loads while watching a video to its end', async ({ page }) => {
+test('without a yes on Social, it hears nothing of a video watched to its end (APP-2288)', async ({ page }) => {
   await hideFknNotice(page)
   await installMockPlayback(page)
-  await installMockSocial(page, ALLOWED)
+  await installMockSocial(page, { ready: true, posts: [], activity: false, asked: ['posts', 'activity'] })
+  await page.addInitScript(() => localStorage.setItem('yt-client:settings', JSON.stringify({ shareLiveActivity: true, postFinishedVideos: true })))
   await finish(await watch(page), 150)
-  expect(await readSocialLoadCount(page)).toBe(0)
-  expect(await readSocialCalls(page)).toEqual([])
+  // the question at the end of the video is the last thing said
+  await expect.poll(async () => (await readSocialCalls(page)).at(-1)?.method).toBe('access')
+  expect([...new Set((await readSocialCalls(page)).map(call => call.method))].sort()).toEqual(['access', 'activity', 'onAccess'])
   await expect(page.locator('[data-live-activity-broadcasting="true"]')).toHaveCount(0)
 })
 
-test('opt-in sets Discord Rich Presence on play, again on seek, and nothing on pause and end, in one session', async ({ page }) => {
+test('a yes on Social is enough: it shows on play, again on seek, and nothing on pause and end, in one session', async ({ page }) => {
   await hideFknNotice(page)
   await installMockPlayback(page)
   await installMockSocial(page, ALLOWED)
-  await page.addInitScript(() => {
-    localStorage.setItem('yt-client:settings', JSON.stringify({ shareLiveActivity: true }))
-  })
   const video = await watch(page)
 
   await expect.poll(async () => (await readSets(page)).find(set => set?.title === 'First Search Video'), { timeout: 15_000 }).toBeDefined()
   const indicator = page.locator('[data-player-root] [data-live-activity-broadcasting="true"]')
   await page.locator('[data-player-root]').hover()
   await expect(indicator).toBeVisible()
-  await expect(indicator).toHaveAttribute('aria-label', 'Sharing activity on Discord')
+  await expect(indicator).toHaveAttribute('aria-label', 'Sharing live activity')
   await expect(indicator).toHaveAttribute('data-live-activity-party', 'false')
   const first = (await readSets(page)).find(set => set?.title === 'First Search Video')!
   expect(first).toMatchObject({
@@ -305,28 +331,28 @@ test('opt-in sets Discord Rich Presence on play, again on seek, and nothing on p
   expect((await callsOf(page, 'activity')).length).toBe(1)
 })
 
-// Mutation: set only once Social allows live activity, and with no access listener of its own, a watch allowed after
-// it started shows nothing until its next player event.
-test('a watch sets its activity while Social has not allowed live activity, never calls access(), and hides the player icon', async ({ page }) => {
+test('a video already playing shows as soon as FTube is turned on in Social (APP-2288)', async ({ page }) => {
   await hideFknNotice(page)
   await installMockPlayback(page)
-  await installMockSocial(page, { ready: true, posts: [], activity: false, asked: ['activity'] })
-  await page.addInitScript(() => {
-    localStorage.setItem('yt-client:settings', JSON.stringify({ shareLiveActivity: true }))
-  })
+  await installMockSocial(page, NOTHING)
   await watch(page)
-  await expect.poll(async () => (await readSets(page)).at(-1)?.title, { timeout: 15_000 }).toBe('First Search Video')
-  expect((await readSocialCalls(page)).filter(call => call.method === 'access')).toEqual([])
+  await expect.poll(() => callsOf(page, 'onAccess'), { timeout: 15_000 }).toHaveLength(1)
+  await setMockAccess(page, ALLOWED)
+  await tellMockAccess(page)
+  await expect.poll(async () => (await readSets(page)).at(-1)?.title).toBe('First Search Video')
+  await page.locator('[data-player-root]').hover()
+  await expect(page.locator('[data-player-root] [data-live-activity-broadcasting="true"]')).toBeVisible()
+
+  await setMockAccess(page, NOTHING)
+  await tellMockAccess(page)
+  await expect.poll(async () => (await readSets(page)).at(-1)).toBeNull()
   await expect(page.locator('[data-live-activity-broadcasting="true"]')).toHaveCount(0)
 })
 
-test('embed routes never set live activity even when enabled in Settings', async ({ page }) => {
+test('embed routes never ask Social, even where it allows live activity', async ({ page }) => {
   await hideFknNotice(page)
   await installMockPlayback(page)
   await installMockSocial(page, ALLOWED)
-  await page.addInitScript(() => {
-    localStorage.setItem('yt-client:settings', JSON.stringify({ shareLiveActivity: true }))
-  })
 
   await page.setViewportSize({ width: 640, height: 360 })
   await page.goto('/embed/dockvid0001?autoplay=1&mute=1')
@@ -347,7 +373,6 @@ test('auto-start Watch together shares the join link in Rich Presence and marks 
   await installMockPartyRooms(page)
   await page.addInitScript(() => {
     localStorage.setItem('yt-client:settings', JSON.stringify({
-      shareLiveActivity: true,
       liveActivity: { autoWatchTogether: true },
     }))
   })
@@ -364,7 +389,7 @@ test('auto-start Watch together shares the join link in Rich Presence and marks 
     buttons: [{ label: 'Join Watch together', url: expectedPartyUrl }],
   })
   const indicator = page.locator('[data-player-root] [data-live-activity-broadcasting="true"]')
-  await expect(indicator).toHaveAttribute('aria-label', 'Sharing activity and Watch together on Discord')
+  await expect(indicator).toHaveAttribute('aria-label', 'Sharing live activity and Watch together')
   await expect(indicator).toHaveAttribute('data-live-activity-party', 'true')
 })
 
@@ -376,20 +401,19 @@ test('auto-start Watch together does not start a room while Social disallows liv
   await page.addInitScript(() => {
     if (!localStorage.getItem('yt-client:settings')) {
       localStorage.setItem('yt-client:settings', JSON.stringify({
-        shareLiveActivity: true,
         liveActivity: { autoWatchTogether: true },
       }))
     }
   })
   await watch(page)
-  await expect.poll(async () => (await readSets(page)).at(-1)?.link, { timeout: 15_000 }).toBe('https://youtube.fkn.app/watch?v=dockvid0001')
+  await expect.poll(() => callsOf(page, 'onAccess'), { timeout: 15_000 }).toHaveLength(1)
+  expect(await readSets(page)).toEqual([])
   expect(await readPartyRoomCreates(page)).toBe(0)
   await expect(page.locator('[data-live-activity-broadcasting="true"]')).toHaveCount(0)
 
   await setMockAccess(page, ALLOWED)
   await page.evaluate(() => {
     localStorage.setItem('yt-client:settings', JSON.stringify({
-      shareLiveActivity: true,
       liveActivity: { autoWatchTogether: false },
     }))
   })
@@ -408,7 +432,6 @@ test('liveActivity.videos false suppresses watching presence for regular videos'
   await installMockSocial(page, ALLOWED)
   await page.addInitScript(() => {
     localStorage.setItem('yt-client:settings', JSON.stringify({
-      shareLiveActivity: true,
       liveActivity: { videos: false },
     }))
   })
@@ -424,7 +447,6 @@ test('display visibility toggles and showWhilePaused control the Discord Rich Pr
   await installMockSocial(page, ALLOWED)
   await page.addInitScript(() => {
     localStorage.setItem('yt-client:settings', JSON.stringify({
-      shareLiveActivity: true,
       liveActivity: {
         showChannel: false,
         showThumbnail: false,
@@ -464,7 +486,6 @@ test('keeps right-side controls aligned inside custom centered bar layouts when 
   await installMockSocial(page, ALLOWED)
   await page.addInitScript(() => {
     localStorage.setItem('yt-client:settings', JSON.stringify({
-      shareLiveActivity: true,
       playerBarLayout: {
         left: ['volume', 'quality', 'captions'],
         center: ['play', 'time', 'chapter'],

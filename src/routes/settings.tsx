@@ -31,7 +31,7 @@ const revealSetting = (panel: HTMLElement, section: SettingsSectionId, key: stri
     const primary = panel.querySelector<HTMLElement>(item.targetSelector)
     const fallback = item.fallbackSelector ? panel.querySelector<HTMLElement>(item.fallbackSelector) : undefined
     if (fallback?.hasAttribute('data-setting-loading') || primary?.hasAttribute('data-setting-loading')) return false
-    const field = primary && !primary.matches(':disabled') ? primary : fallback
+    const field = [primary, fallback].find(found => found && !found.matches(':disabled'))
     if (!field) return false
     for (let node: HTMLElement | null = field; node; node = node.parentElement) {
       if (node instanceof HTMLDetailsElement) node.open = true
