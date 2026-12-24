@@ -1,7 +1,7 @@
 import { YTNodes } from 'youtubei.js'
 import { describe, expect, it } from 'vite-plus/test'
 
-import { captionControlCopy, captionLabel, COMMON_CAPTION_LANGUAGES, defaultTrack, detectVideoLanguage, json3ToWebVtt, languageMatches, normalizeLanguageCode, parseCaptionTracks, parseJson3, parseTranslationLanguages, preferredCaption, preferredTrack, signedTextUrl, startingCaption, startingTrack, timedTextUrl } from '../../../src/frame/captions'
+import { captionControlCopy, captionLabel, COMMON_CAPTION_LANGUAGES, defaultTrack, detectVideoLanguage, json3ToWebVtt, languageMatches, normalizeLanguageCode, parseCaptionTracks, parseJson3, parseTranslationLanguages, preferredCaption, preferredTrack, signedTextUrl, startingCaption, timedTextUrl } from '../../../src/frame/captions'
 import answers from '../fixtures/caption-advice.json'
 
 // youtubei.js parses `name` into a Text node, so the label arrives as an object
@@ -123,24 +123,24 @@ describe('the track YouTube recommends', () => {
   })
 
   it('starts a video with nothing chosen on the recommended track', () => {
-    expect(startingTrack(recorded('japaneseViewer'), { captionsEnabled: false }, 'ja-JP')?.id).toBe('.ja')
-    expect(startingTrack(recorded('englishViewer'), { captionsEnabled: false }, 'en-US')).toBeUndefined()
+    expect(startingCaption(recorded('japaneseViewer'), [], { captionsEnabled: false }, 'ja-JP')?.trackId).toBe('.ja')
+    expect(startingCaption(recorded('englishViewer'), [], { captionsEnabled: false }, 'en-US')).toBeUndefined()
   })
 
   it('keeps captions off once a person turned them off', () => {
-    expect(startingTrack(recorded('japaneseViewer'), { captionsChosen: true, captionsEnabled: false }, 'ja-JP')).toBeUndefined()
+    expect(startingCaption(recorded('japaneseViewer'), [], { captionsChosen: true, captionsEnabled: false }, 'ja-JP')).toBeUndefined()
   })
 
   it('shows the language a person turned on, whatever YouTube recommends', () => {
     const choice = { captionsChosen: true, captionsEnabled: true, captionsLanguage: 'en' }
-    expect(startingTrack(recorded('japaneseViewer'), choice, 'ja-JP')?.id).toBe('.en')
-    expect(startingTrack(recorded('englishViewer'), choice, 'en-US')?.id).toBe('.en')
+    expect(startingCaption(recorded('japaneseViewer'), [], choice, 'ja-JP')?.trackId).toBe('.en')
+    expect(startingCaption(recorded('englishViewer'), [], choice, 'en-US')?.trackId).toBe('.en')
   })
 
   it('shows the recommended track when captions were turned on with no language picked', () => {
     const choice = { captionsChosen: true, captionsEnabled: true }
-    expect(startingTrack(recorded('japaneseViewer'), choice, 'ja-JP')?.id).toBe('.ja')
-    expect(startingTrack(recorded('japaneseViewer'), choice, 'en-US')?.id).toBe('.ja')
+    expect(startingCaption(recorded('japaneseViewer'), [], choice, 'ja-JP')?.trackId).toBe('.ja')
+    expect(startingCaption(recorded('japaneseViewer'), [], choice, 'en-US')?.trackId).toBe('.ja')
   })
 })
 
@@ -392,7 +392,6 @@ describe('subtitle language preferences and video-language skipping', () => {
 
   it('suppresses automatic subtitles for skipped video languages, overriding captionsEnabled and YouTube recommended', () => {
     const enabledChoice = { captionsChosen: true, captionsEnabled: true, captionsLanguage: 'en', captionsSkipLanguages: ['en', 'fr-FR'] }
-    expect(startingTrack(tracks, enabledChoice, 'en-US', 'en-US')).toBeUndefined()
     expect(startingCaption(tracks, translations, enabledChoice, 'en-US', 'en-US')).toBeUndefined()
     expect(startingCaption(tracks, translations, enabledChoice, 'en-US', 'fr')).toBeUndefined()
 
