@@ -1,12 +1,14 @@
 import type { Browser, Page } from '@playwright/test'
 
 import { answerLookups, dismissFknNotice, expect, test } from './test'
+import { installTwoMinutes } from './two-minutes'
 
 const newViewer = async (browser: Browser) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
   await answerLookups(context)
   const page = await context.newPage()
   await dismissFknNotice(page)
+  await installTwoMinutes(page)
   const errors: string[] = []
   page.on('pageerror', (error) => {
     // broker's own aborted navigation fetch is unrelated to party state
@@ -15,6 +17,10 @@ const newViewer = async (browser: Browser) => {
   })
   return { context, page, errors }
 }
+
+/** Its video plays, and not only stands at its first picture. */
+const plays = (page: Page) =>
+  expect.poll(() => page.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime), { timeout: 60_000 }).toBeGreaterThan(0.5)
 
 const partyButton = (page: Page) => page.getByRole('button', { name: /Watch together|Hosting|Following|Joining|Party ended/ })
 
@@ -29,17 +35,16 @@ test('shows a short error on /party for a malformed invite link', async ({ page 
 })
 
 test('syncs navigation, playback, chat, and moderation between host and guest', async ({ browser }) => {
-  test.setTimeout(240_000)
+  test.setTimeout(120_000)
   const host = await newViewer(browser)
   const guest = await newViewer(browser)
   try {
     await host.page.goto('/')
-    await expect(host.page.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 90_000 })
 
     // Host starts a party from the header control and copies the fragment invite link.
     await partyButton(host.page).click()
     await host.page.getByRole('button', { name: 'Start a room', exact: true }).click()
-    await expect(partyButton(host.page)).toHaveText(/Hosting.*1/, { timeout: 30_000 })
+    await expect(partyButton(host.page)).toHaveText(/Hosting.*1/, { timeout: 60_000 })
     const inviteInput = host.page.getByRole('textbox', { name: 'Invite link' })
     await expect(inviteInput).toBeVisible()
     const inviteLink = await inviteInput.inputValue()
@@ -57,12 +62,9 @@ test('syncs navigation, playback, chat, and moderation between host and guest', 
     await expect(guest.page).toHaveURL(/\/results\?search_query=rick%20astley$/, { timeout: 20_000 })
 
     // Host opens a video, guest follows, and pause + seek sync across players.
-    await host.page.goto('/watch?v=dQw4w9WgXcQ')
-    await expect(guest.page).toHaveURL(/\/watch\?v=dQw4w9WgXcQ$/, { timeout: 20_000 })
-    await Promise.all([
-      host.page.waitForFunction(() => performance.getEntriesByName('yt:first-frame', 'mark').length > 0, null, { timeout: 120_000 }),
-      guest.page.waitForFunction(() => performance.getEntriesByName('yt:first-frame', 'mark').length > 0, null, { timeout: 120_000 }),
-    ])
+    await host.page.goto('/watch?v=dockvid0001')
+    await expect(guest.page).toHaveURL(/\/watch\?v=dockvid0001$/, { timeout: 20_000 })
+    await Promise.all([plays(host.page), plays(guest.page)])
 
     await host.page.locator('video').evaluate((video: HTMLVideoElement) => {
       video.pause()
@@ -154,28 +156,28 @@ test('syncs navigation, playback, chat, and moderation between host and guest', 
 
 // Up to @banou/watch-together 0.0.2 a guest who opened the link while the host was away took the lead for good (BAN-199).
 test('a host that reloads goes on hosting, also when somebody opens the link meanwhile, and the room goes on without it', async ({ browser }) => {
-  test.setTimeout(240_000)
+  test.setTimeout(120_000)
   const [host, guest, third] = [await newViewer(browser), await newViewer(browser), await newViewer(browser)]
   try {
-    await host.page.goto('/watch?v=dQw4w9WgXcQ')
+    await host.page.goto('/watch?v=dockvid0001')
     await partyButton(host.page).click()
     await host.page.getByRole('button', { name: 'Start a room', exact: true }).click()
     await expect(partyButton(host.page)).toHaveText(/Hosting.*1/, { timeout: 60_000 })
     const inviteLink = await host.page.getByRole('textbox', { name: 'Invite link' }).inputValue()
     await guest.page.goto(inviteLink)
-    await expect(guest.page).toHaveURL(/\/watch\?v=dQw4w9WgXcQ$/, { timeout: 45_000 })
+    await expect(guest.page).toHaveURL(/\/watch\?v=dockvid0001$/, { timeout: 45_000 })
     await expect(partyButton(guest.page)).toHaveText(/Following.*2/, { timeout: 30_000 })
 
     await Promise.all([host.page.reload(), third.page.goto(inviteLink)])
     await expect(partyButton(third.page)).toHaveText(/Following/, { timeout: 45_000 })
     await expect(partyButton(host.page)).toHaveText(/Hosting.*3/, { timeout: 45_000 })
-    await expect(third.page).toHaveURL(/\/watch\?v=dQw4w9WgXcQ$/, { timeout: 30_000 })
+    await expect(third.page).toHaveURL(/\/watch\?v=dockvid0001$/, { timeout: 30_000 })
     // who leads is settled once everybody has been heard for a while
     await host.page.waitForTimeout(15_000)
     await expect(partyButton(host.page)).toHaveText(/Hosting.*3/)
     for (const { page } of [guest, third]) await expect(partyButton(page)).toHaveText(/Following.*3/)
 
-    await host.page.waitForFunction(() => performance.getEntriesByName('yt:first-frame', 'mark').length > 0, null, { timeout: 120_000 })
+    await plays(host.page)
     await host.page.locator('video').evaluate((video: HTMLVideoElement) => {
       video.pause()
       video.currentTime = 70

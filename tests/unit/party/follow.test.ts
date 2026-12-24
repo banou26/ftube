@@ -116,6 +116,9 @@ describe('following whoever leads', () => {
     host.follow.setPlayer('abc')
     await pass()
     expect(guest.follow.player('abc')).toBeUndefined()
+    // nor does its next repeat take the guest back
+    await pass(11_000)
+    expect(guest.follow.player('abc')).toBeUndefined()
     // an old host says so with its next repeat
     host.follow.setPlayer('abc', { paused: false, time: 10, rate: 1, at: Date.now() })
     await pass()
