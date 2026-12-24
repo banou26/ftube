@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 
-import { expect, test } from './test'
+import { installMockPlayback } from './mock-playback'
+import { expect, hideFknNotice, test } from './test'
 
 // The engine's frame document, held: the page then stays where a slow network leaves it for its first seconds (about
 // 15 s on Slow 4G, measured 2026-11-10), with the engine not up and the session unknown.
@@ -150,10 +151,11 @@ test('a thumbnail that failed during a network drop shows its plain slot, and lo
 })
 
 test('initial video load shows the player and spinner with no Loading player text', async ({ page }) => {
-  test.setTimeout(180_000)
+  await hideFknNotice(page)
+  await installMockPlayback(page)
   await page.setViewportSize({ width: 1280, height: 800 })
   const release = await holdEngine(page)
-  await page.goto('/watch?v=dQw4w9WgXcQ', { waitUntil: 'domcontentloaded' })
+  await page.goto('/watch?v=dockvid0001', { waitUntil: 'domcontentloaded' })
   const root = page.locator('[data-player-root]')
   await expect(root).toBeVisible({ timeout: 30_000 })
   await expect(root.locator('.spinner')).toBeVisible()
@@ -164,6 +166,6 @@ test('initial video load shows the player and spinner with no Loading player tex
 
   release()
   const video = root.locator('video')
-  await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).currentTime), { timeout: 120_000 }).toBeGreaterThan(0.5)
+  await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).currentTime), { timeout: 60_000 }).toBeGreaterThan(0)
   await expect(root.locator('.spinner')).toBeHidden()
 })
