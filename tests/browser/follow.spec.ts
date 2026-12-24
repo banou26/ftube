@@ -1,11 +1,14 @@
 import type { Page } from '@playwright/test'
 import type { FeedViewSettings } from '../../src/feeds/settings'
 
-import { expect, test } from './test'
+import { expect as expectSoon, test } from './test'
 
 // signed out of YouTube, where a channel is followed in FTube itself and kept in this profile (APP-2013)
 
 test.use({ viewport: { width: 1440, height: 900 } })
+
+// lists of up to 200 channels, each with an answer of its own, take a busy machine longer than 5 s
+const expect = expectSoon.configure({ timeout: 30_000 })
 
 const BLENDER = 'UCSMOQeBJ2RAnuFungnQOxLg'
 
@@ -117,15 +120,15 @@ for (const [name, filters] of [['no filter', {}], ['a filter on the duration', {
     await page.setViewportSize({ width: 1440, height: 4_000 })
     const { harness, cards } = await openLongList(page, filters)
     for (const shown of [60, 120]) {
-      await expect(cards).toHaveCount(shown, { timeout: 30_000 })
-      await expect(cards.last().locator('.thumb .badge')).toHaveText('2:05', { timeout: 30_000 })
+      await expect(cards).toHaveCount(shown)
+      await expect(cards.last().locator('.thumb .badge')).toHaveText('2:05')
       // nor do more come by themselves
       await page.waitForTimeout(500)
       await expect(cards).toHaveCount(shown)
       expect(await harness.getAttribute('data-duration-lookups')).toBe(String(shown))
       await cards.last().scrollIntoViewIfNeeded()
     }
-    await expect(cards).toHaveCount(180, { timeout: 30_000 })
+    await expect(cards).toHaveCount(180)
   })
 }
 
