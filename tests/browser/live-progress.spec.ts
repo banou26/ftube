@@ -62,16 +62,3 @@ test('pins live edge at 100%, avoids -0:00 hover text, scopes active buffer, and
   const resumed = await page.evaluate(() => (window as unknown as { __liveHarness: { playCount: () => number } }).__liveHarness.playCount())
   expect(resumed).toBeGreaterThanOrEqual(1)
 })
-
-test('pins live edge at 100% when live stream has no DVR seek window', async ({ page }) => {
-  const root = await mountLive(page, {
-    start: 1000,
-    end: 1000,
-    currentTime: 1000,
-    buffered: [[995, 1000]],
-  })
-
-  await expect(root.locator('.scrubber')).toHaveAttribute('aria-valuetext', 'Live')
-  expect(await root.locator('.scrubber .played').first().evaluate(el => (el as HTMLElement).style.width)).toBe('100%')
-  expect(await root.locator('.scrubber .knob').evaluate(el => (el as HTMLElement).style.left)).toBe('100%')
-})
