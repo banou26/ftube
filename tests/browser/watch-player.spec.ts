@@ -155,6 +155,9 @@ test('the miniplayer moves on in place, without leaving the page', async ({ page
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible({ timeout: 30_000 })
   const dockTitle = page.locator('.dock-title')
   await expect(dockTitle).toBeVisible()
+  await expect(video).toBeVisible()
+  const docked = await video.evaluate(element => (element as HTMLVideoElement).currentTime)
+  await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).currentTime), { message: 'it did not play on in the dock' }).toBeGreaterThan(docked)
 
   await runToEnd(video)
   await expect.poll(
