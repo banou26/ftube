@@ -1,10 +1,11 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 
 import { expect, hideFknNotice, test } from './test'
 
+// Pages open at the narrowest one, and what is pressed is pressed there.
 const NARROW_VIEWPORTS = [
-  { label: '310x640 (320px minus 10px classic scrollbar)', width: 310, height: 640 },
   { label: '305x640 (320px minus 15px classic scrollbar)', width: 305, height: 640 },
+  { label: '310x640 (320px minus 10px classic scrollbar)', width: 310, height: 640 },
   { label: '320x640', width: 320, height: 640 },
   { label: '390x844', width: 390, height: 844 },
   { label: '412x915', width: 412, height: 915 },
@@ -22,7 +23,7 @@ const expectNoDocumentOverflow = async (page: Page, context: string) => {
   })
 }
 
-const expectHeaderInsideClientWidth = async (page: Page) => {
+const expectHeaderInsideClientWidth = async (page: Page, context: string) => {
   await expect(page.locator('header .end')).toBeVisible()
   const clientWidth = await page.evaluate(() => document.documentElement.clientWidth)
   const bounds = await page.evaluate(() => {
@@ -37,10 +38,10 @@ const expectHeaderInsideClientWidth = async (page: Page) => {
       endRight: end?.getBoundingClientRect().right ?? 0,
     }
   })
-  expect(bounds).not.toBeNull()
-  expect(bounds!.headerRight).toBeLessThanOrEqual(clientWidth + 0.5)
-  expect(bounds!.endRight).toBeLessThanOrEqual(clientWidth + 0.5)
-  expect(bounds!.searchRight).toBeLessThanOrEqual(bounds!.endLeft + 0.5)
+  expect(bounds, context).not.toBeNull()
+  expect(bounds!.headerRight, context).toBeLessThanOrEqual(clientWidth + 0.5)
+  expect(bounds!.endRight, context).toBeLessThanOrEqual(clientWidth + 0.5)
+  expect(bounds!.searchRight, context).toBeLessThanOrEqual(bounds!.endLeft + 0.5)
 }
 
 const keepHeaderOverHarness = async (page: Page) => {
@@ -55,101 +56,93 @@ const keepHeaderOverHarness = async (page: Page) => {
   })
 }
 
-for (const vp of NARROW_VIEWPORTS) {
-  test(`Search, Watch, and Appearance fit without horizontal scroll at ${vp.label} (APP-1105)`, async ({ page }) => {
-    await page.route('https://*.sdbx.app/**', route => route.abort())
-    await page.route('https://www.youtube.com/**', route => route.abort())
-    await hideFknNotice(page)
-    await page.setViewportSize({ width: vp.width, height: vp.height })
-
-    await page.goto('/settings?section=customization')
-    const settingsMain = page.getByRole('main')
-    await expect(settingsMain.locator('#custom-appearance')).toBeVisible()
-    await expectNoDocumentOverflow(page, `Settings Appearance at ${vp.label}`)
-    await expectHeaderInsideClientWidth(page)
-    await expect(settingsMain.getByRole('button', { name: 'Dark', exact: true })).toBeVisible()
-    const back = settingsMain.getByRole('link', { name: 'Back to Settings' })
-    await back.click()
-    const directory = settingsMain.getByRole('navigation', { name: 'Settings', exact: true })
-    const links = directory.getByRole('link')
-    await expect(links).toHaveCount(10)
-    await expect(links.last().getByText('Privacy & sharing')).toBeVisible()
-    await expectNoDocumentOverflow(page, `Settings directory at ${vp.label}`)
-    await directory.getByRole('link', { name: 'Player controls' }).click()
-    await expect(settingsMain.getByRole('button', { name: 'Edit player layout' })).toBeVisible()
-    await expectNoDocumentOverflow(page, `Settings Player at ${vp.label}`)
-    await back.click()
-    await directory.getByRole('link', { name: 'Comments & emoji' }).click()
-    await expect(settingsMain.getByRole('group', { name: 'Default skin tone', exact: true })).toBeVisible()
-    await expectNoDocumentOverflow(page, `Settings Emoji picker at ${vp.label}`)
-
-    // 2. Search at narrow width with mixed results, filter chips, Filters dialog, and Shorts shelf.
-    await page.goto('/privacy?search_query=NASA')
-    await expect(page.locator('header')).toBeVisible({ timeout: 30_000 })
-    await page.evaluate(async () => {
-      const harness = '/tests/browser/fixtures/mobile-search-harness.tsx'
-      const { mountMobileSearch } = await import(harness) as { mountMobileSearch: () => void }
-      mountMobileSearch()
-    })
-    await keepHeaderOverHarness(page)
-    const searchRoot = page.locator('[data-mobile-search-harness]')
-    await expect(searchRoot.locator('article.result').first()).toBeVisible({ timeout: 30_000 })
-    await expectNoDocumentOverflow(page, `Search at ${vp.label}`)
-    await expectHeaderInsideClientWidth(page)
-
-    const filterTrackMetrics = await searchRoot.locator('.filter-chips').evaluate(el => ({
-      scrollWidth: el.scrollWidth,
-      clientWidth: el.clientWidth,
-    }))
-    expect(filterTrackMetrics.scrollWidth).toBeGreaterThan(filterTrackMetrics.clientWidth)
-
-    const shortsTrackMetrics = await searchRoot.getByRole('region', { name: 'Shorts', exact: true }).locator('.track').first().evaluate(el => ({
-      scrollWidth: el.scrollWidth,
-      clientWidth: el.clientWidth,
-    }))
-    expect(shortsTrackMetrics.scrollWidth).toBeGreaterThan(shortsTrackMetrics.clientWidth)
-
-    const filtersBtn = searchRoot.getByRole('button', { name: 'Filters', exact: true })
-    await filtersBtn.click()
-    await expect(page.getByRole('dialog', { name: 'Search filters', exact: true })).toBeVisible()
-    await page.keyboard.press('Escape')
-
-    // 3. Watch at narrow width with mobile actions and scrollable related chips rail.
-    const mountWatch = async () => {
-      await page.goto('/privacy')
-      await expect(page.locator('header')).toBeVisible({ timeout: 30_000 })
-      await expect(async () => {
-        if (await page.locator('[data-watch-harness]').count() === 0) {
-          await page.evaluate(async () => {
-            const harness = '/tests/browser/fixtures/watch-harness.tsx'
-            const { mountWatchHarness } = await import(harness) as { mountWatchHarness: (opts: Record<string, unknown>) => void }
-            mountWatchHarness({ withChips: true, longDescription: true, likeCountText: '1.2M' })
-          })
-        }
-        await expect(page.locator('[data-watch-harness] h1.title')).toBeVisible({ timeout: 5_000 })
-      }).toPass({ timeout: 20_000 })
-    }
-    await mountWatch()
-    await keepHeaderOverHarness(page)
-    await expectNoDocumentOverflow(page, `Watch at ${vp.label}`)
-    await expectHeaderInsideClientWidth(page)
-
-    const watchRoot = page.locator('[data-watch-harness]')
-    const clientWidth = await page.evaluate(() => document.documentElement.clientWidth)
-    for (const btn of [
-      watchRoot.getByRole('button', { name: 'Like', exact: true }),
-      watchRoot.getByRole('button', { name: 'Share', exact: true }),
-      watchRoot.getByRole('button', { name: 'More actions', exact: true }),
-    ]) {
-      const box = await btn.boundingBox()
-      expect(box).not.toBeNull()
-      expect(box!.x + box!.width).toBeLessThanOrEqual(clientWidth + 0.5)
-    }
-
-    const relatedTrackMetrics = await watchRoot.getByRole('region', { name: 'Related video filters', exact: true }).locator('.track').first().evaluate(el => ({
-      scrollWidth: el.scrollWidth,
-      clientWidth: el.clientWidth,
-    }))
-    expect(relatedTrackMetrics.scrollWidth).toBeGreaterThan(relatedTrackMetrics.clientWidth)
-  })
+/** Measures the open page at every width: the document never scrolls sideways, and `more` holds there too. */
+const expectFits = async (page: Page, view: string, more?: (context: string) => Promise<void>) => {
+  for (const { label, width, height } of NARROW_VIEWPORTS) {
+    const context = `${view} at ${label}`
+    await page.setViewportSize({ width, height })
+    // what measures itself draws again a frame after the resize
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await expectNoDocumentOverflow(page, context)
+    await more?.(context)
+  }
+  await page.setViewportSize(NARROW_VIEWPORTS[0])
 }
+
+const expectScrollsInside = async (track: Locator, context: string) => {
+  const { scrollWidth, clientWidth } = await track.evaluate(el => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }))
+  expect(scrollWidth, context).toBeGreaterThan(clientWidth)
+}
+
+test('Search, Watch, and Appearance fit without horizontal scroll at every narrow width (APP-1105)', async ({ page }) => {
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.route('https://www.youtube.com/**', route => route.abort())
+  await hideFknNotice(page)
+  await page.setViewportSize(NARROW_VIEWPORTS[0])
+
+  await page.goto('/settings?section=customization')
+  const settingsMain = page.getByRole('main')
+  await expect(settingsMain.locator('#custom-appearance')).toBeVisible({ timeout: 30_000 })
+  await expect(settingsMain.getByRole('button', { name: 'Dark', exact: true })).toBeVisible()
+  await expectFits(page, 'Settings Appearance', context => expectHeaderInsideClientWidth(page, context))
+  const back = settingsMain.getByRole('link', { name: 'Back to Settings' })
+  await back.click()
+  const directory = settingsMain.getByRole('navigation', { name: 'Settings', exact: true })
+  const links = directory.getByRole('link')
+  await expect(links).toHaveCount(10)
+  await expect(links.last().getByText('Privacy & sharing')).toBeVisible()
+  await expectFits(page, 'Settings directory')
+  await directory.getByRole('link', { name: 'Player controls' }).click()
+  await expect(settingsMain.getByRole('button', { name: 'Edit player layout' })).toBeVisible()
+  await expectFits(page, 'Settings Player')
+  await back.click()
+  await directory.getByRole('link', { name: 'Comments & emoji' }).click()
+  await expect(settingsMain.getByRole('group', { name: 'Default skin tone', exact: true })).toBeVisible()
+  await expectFits(page, 'Settings Emoji picker')
+
+  // Search with mixed results, filter chips, Filters dialog, and Shorts shelf.
+  await page.goto('/privacy?search_query=NASA')
+  await expect(page.locator('header')).toBeVisible({ timeout: 30_000 })
+  await page.evaluate(async () => {
+    const harness = '/tests/browser/fixtures/mobile-search-harness.tsx'
+    const { mountMobileSearch } = await import(harness) as { mountMobileSearch: () => void }
+    mountMobileSearch()
+  })
+  await keepHeaderOverHarness(page)
+  const searchRoot = page.locator('[data-mobile-search-harness]')
+  await expect(searchRoot.locator('article.result').first()).toBeVisible({ timeout: 30_000 })
+  await expectFits(page, 'Search', async (context) => {
+    await expectHeaderInsideClientWidth(page, context)
+    await expectScrollsInside(searchRoot.locator('.filter-chips'), context)
+    await expectScrollsInside(searchRoot.getByRole('region', { name: 'Shorts', exact: true }).locator('.track').first(), context)
+  })
+  await searchRoot.getByRole('button', { name: 'Filters', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Search filters', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  // Watch with mobile actions and scrollable related chips rail.
+  await page.goto('/privacy')
+  await expect(page.locator('header')).toBeVisible({ timeout: 30_000 })
+  const watchRoot = page.locator('[data-watch-harness]')
+  await expect(async () => {
+    if (await watchRoot.count() === 0) {
+      await page.evaluate(async () => {
+        const harness = '/tests/browser/fixtures/watch-harness.tsx'
+        const { mountWatchHarness } = await import(harness) as { mountWatchHarness: (opts: Record<string, unknown>) => void }
+        mountWatchHarness({ withChips: true, longDescription: true, likeCountText: '1.2M' })
+      })
+    }
+    await expect(watchRoot.locator('h1.title')).toBeVisible({ timeout: 5_000 })
+  }).toPass({ timeout: 20_000 })
+  await keepHeaderOverHarness(page)
+  await expectFits(page, 'Watch', async (context) => {
+    await expectHeaderInsideClientWidth(page, context)
+    const clientWidth = await page.evaluate(() => document.documentElement.clientWidth)
+    for (const name of ['Like', 'Share', 'More actions']) {
+      const box = await watchRoot.getByRole('button', { name, exact: true }).boundingBox()
+      expect(box, `${name}, ${context}`).not.toBeNull()
+      expect(box!.x + box!.width, `${name}, ${context}`).toBeLessThanOrEqual(clientWidth + 0.5)
+    }
+    await expectScrollsInside(watchRoot.getByRole('region', { name: 'Related video filters', exact: true }).locator('.track').first(), context)
+  })
+})
