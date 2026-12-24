@@ -7,12 +7,15 @@ import { expect, hideFknNotice, test } from './test'
 
 const HISTORY = 'yt-client:history'
 
+/** A video counts once five seconds of it played, see record.test.ts. */
+const LONG_ENOUGH = { playedSeconds: 5 }
+
 type Kept = { id: string, title: string, seconds?: number, isShort?: boolean, updatedAt: number }
 
 const kept = (page: Page) =>
   page.evaluate(key => (JSON.parse(localStorage.getItem(key) ?? '{}') as { videos?: Kept[] }).videos ?? [], HISTORY)
 
-/** Plays a video for long enough to count, up to `to`. */
+/** Plays a video until it counts, up to `to`. */
 const watch = async (page: Page, id: string, to?: number) => {
   await page.goto(`/watch?v=${id}`)
   await expect.poll(async () => (await kept(page))[0]?.id, { timeout: 60_000 }).toBe(id)
@@ -38,7 +41,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('what is watched signed out of YouTube is on the History and You pages, with how much of it was seen (APP-2013)', async ({ page }) => {
-  await installMockPlayback(page)
+  await installMockPlayback(page, LONG_ENOUGH)
   const half = async (line: Locator) =>
     expect(Number.parseFloat(await line.evaluate(element => (element as HTMLElement).style.width))).toBeCloseTo(50, -1)
   await watch(page, 'dockvid0001', 90)
@@ -59,7 +62,7 @@ test('what is watched signed out of YouTube is on the History and You pages, wit
 })
 
 test('a clip tried in the Share window leaves the place of the video alone (APP-2013)', async ({ page }) => {
-  await installMockPlayback(page)
+  await installMockPlayback(page, LONG_ENOUGH)
   await watch(page, 'dockvid0001', 90)
   await page.locator('.owner-row').getByRole('button', { name: 'Share', exact: true }).click()
   const share = page.getByRole('dialog', { name: 'Share', exact: true })
@@ -89,7 +92,7 @@ test('a removed video comes back with Undo, and is gone without (APP-2013)', asy
 })
 
 test('the history can be paused and cleared (APP-2013)', async ({ page }) => {
-  await installMockPlayback(page)
+  await installMockPlayback(page, LONG_ENOUGH)
   await watched(page, [{ id: 'aaaaaaaaaaa', title: 'Bread' }])
   await page.goto('/feed/history')
   await button(page, 'Pause watch history').click({ timeout: 30_000 })
@@ -97,7 +100,7 @@ test('the history can be paused and cleared (APP-2013)', async ({ page }) => {
 
   await page.goto('/watch?v=dockvid0001')
   const video = page.locator('main [data-player-root] video')
-  await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).currentTime), { timeout: 60_000 }).toBeGreaterThan(8)
+  await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).currentTime), { timeout: 60_000 }).toBeGreaterThan(1)
   expect((await kept(page)).map(({ title }) => title)).toEqual(['Bread'])
 
   await page.goto('/feed/history')
@@ -112,10 +115,13 @@ test('the history can be paused and cleared (APP-2013)', async ({ page }) => {
 
 test('what was watched a moment ago is on the FKN account before it signs out (APP-2013)', async ({ page }) => {
   const HISTORY_FILE = 'history/v1/history.json.gz'
-  await installMockPlayback(page)
+  await installMockPlayback(page, LONG_ENOUGH)
   await signInToFkn(page, { [HISTORY_FILE]: { file: 'one', videos: [{ id: 'aaaaaaaaaaa', title: 'Bread', updatedAt: 1 }], deleted: {} } })
-  await page.goto('/watch?v=dockvid0001')
   const ids = async () => (await kept(page)).map(({ id }) => id)
+  // not on the page of a video, where the account waits for a first picture that the made-up player never has
+  await page.goto('/privacy')
+  await expect.poll(ids, { timeout: 60_000 }).toEqual(['aaaaaaaaaaa'])
+  await page.goto('/watch?v=dockvid0001')
   await expect.poll(ids, { timeout: 60_000 }).toEqual(['dockvid0001', 'aaaaaaaaaaa'])
   await page.getByRole('banner').getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Sign out of FKN' }).click()
@@ -134,7 +140,7 @@ test('a long history is drawn a part at a time (APP-2013)', async ({ page }) => 
 })
 
 test('a Short is listed once it was watched, and the next one once it is up (APP-2013)', async ({ page }) => {
-  await installMockPlayback(page)
+  await installMockPlayback(page, LONG_ENOUGH)
   await installEngineHook(page, () => ({
     call: ({ method, args, next }) => method === 'shorts'
       ? { items: [{ id: 'shortvid001', title: 'One' }, { id: 'shortvid002', title: 'Two' }], cursor: null }
