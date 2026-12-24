@@ -501,6 +501,16 @@ const prewarmEgress = (origin: string) => {
     .catch(() => {})
 }
 
+const tunneled = new WeakSet<object>()
+
+/** Opens the connection that an answer's media comes over, once per answer, while its player is still being built. */
+const openMediaTunnel = (answer: object) => {
+  const streamingUrl = (answer as { streamingData?: { serverAbrStreamingUrl?: string } }).streamingData?.serverAbrStreamingUrl
+  if (!streamingUrl || tunneled.has(answer)) return
+  tunneled.add(answer)
+  prewarmEgress(new URL(streamingUrl).origin)
+}
+
 export const initInnertube = () => {
   const hint = currentPlayerHint()
   if (hint) void resolveCachedPlayer(hint).catch(() => {})
@@ -716,6 +726,9 @@ const playbackCacheKey = (videoId: string, playerParams?: string) =>
 const isMismatchedPlayerVariant = (jsUrl: string | undefined) =>
   Boolean(jsUrl && /\/player_es6_[^/]+\.vflset\//.test(jsUrl))
 
+// YouTube numbers its players by the day, and a variant with three digits more: 20810001 beside 20810 (measured 2026-12-25)
+const plainSts = (sts: number) => sts > 1_000_000 ? Math.floor(sts / 1_000) : sts
+
 const needsStsMatchedPlayer = (raw: Record<string, unknown>, player: Player, jsUrl?: string) => {
   if (!player.signature_timestamp || player.signature_timestamp <= 0) return false
   const sts = pageStsOf(raw)
@@ -908,7 +921,7 @@ const readWatchWithStsRecovery = async (
     videoId,
     playerParams ? catalogVisitor() : undefined,
     playerParams,
-    (pageId, jsUrl) => {
+    (pageId, jsUrl, pageSts) => {
       if (isMismatchedPlayerVariant(jsUrl) && !matchedPromise) {
         onStsAttempt()
         const playerRef: { promise?: Promise<Player> } = {}
@@ -919,7 +932,11 @@ const readWatchWithStsRecovery = async (
           if (activeMatch && matchedForSts === sts) return activeMatch
           matchedForSts = sts
           activeMatch = fetchStsMatchedPlayerByTimestamp(videoId, sts)
-            .then((matched) => (matched ? { ...matched, pageId } : undefined))
+            .then((matched) => {
+              if (!matched) return undefined
+              openMediaTunnel(matched.raw)
+              return { ...matched, pageId }
+            })
             .catch(() => undefined)
           void Promise.all([activeMatch, playerRef.promise]).then(([matched, player]) => {
             if (matched && matchedForSts === sts && player?.signature_timestamp === sts) {
@@ -940,6 +957,8 @@ const readWatchWithStsRecovery = async (
             return beginStsMatch(player.signature_timestamp)
           })
           .catch(() => undefined)
+        // the answer comes beside the 900 KB of the player, which ask again should they say another
+        void pageSts.then((sts) => beginStsMatch(plainSts(sts)))
       } else {
         const started = loadPagePlayer(pageId)
         void started.catch(() => {})
@@ -1311,15 +1330,7 @@ export const getSabrSource = async (
       playbackResponseCache.delete(cacheKey)
       fastResponseCache.delete(cacheKey)
     }
-    void rawPromise.catch(() => {})
-    void rawPromise.then((answer) => {
-      const streamingUrl = (answer as {
-        streamingData?: { serverAbrStreamingUrl?: string }
-      }).streamingData?.serverAbrStreamingUrl
-      if (!streamingUrl) return
-      return Promise.resolve(egressFetch(`${new URL(streamingUrl).origin}/generate_204`, { method: 'GET' }))
-        .then((response) => response?.body?.cancel())
-    }).catch(() => {})
+    void rawPromise.then(openMediaTunnel).catch(() => {})
     // Do not stall cold direct /watch or /shorts opens on catalogInnertube() (/sw.js_data + /config): playback
     // builds its DASH manifest and SABR URL off the watch page alone while catalog warms in the background.
     try {

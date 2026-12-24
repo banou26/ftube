@@ -214,9 +214,10 @@ const readWatchPage = (
   videoId: string,
   visitorData: Promise<string> | undefined,
   playerParams: string | undefined,
-  onPlayerId?: (playerId: string, jsUrl: string) => void,
+  onPlayerId?: (playerId: string, jsUrl: string, sts: Promise<number>) => void,
 ) => {
   const playerResponse = Promise.withResolvers<Record<string, unknown>>()
+  const signatureTimestamp = Promise.withResolvers<number>()
   const challenge = Promise.withResolvers<PageChallenge>()
   void (async () => {
     const response = await fetchYoutubePage(watchUrl(videoId, playerParams), await visitorData)
@@ -243,7 +244,7 @@ const readWatchPage = (
             pagePlayers.set(player, pagePlayer.playerId)
             pageJsUrls.set(player, pagePlayer.jsUrl)
           }
-          onPlayerId?.(pagePlayer.playerId, pagePlayer.jsUrl)
+          onPlayerId?.(pagePlayer.playerId, pagePlayer.jsUrl, signatureTimestamp.promise)
         }
       }
       if (pageSts === undefined) {
@@ -251,6 +252,7 @@ const readWatchPage = (
         stsFrom = scannedSts.nextFrom
         if (scannedSts.sts !== undefined) {
           pageSts = scannedSts.sts
+          signatureTimestamp.resolve(pageSts)
           if (player) pageStsValues.set(player, pageSts)
         }
       }
@@ -351,13 +353,13 @@ export const resetWatchPageState = () => {
  * A watch page's player response, read as the visitor `visitorData` names when given (omitting `X-Goog-Visitor-Id`
  * when absent), and with a card's inline playback params as its `pp` when `playerParams` is given. The page's
  * challenge is kept for the next BotGuard session (`takePageChallenge`), and `onPlayerId` fires as soon as
- * `jsUrl` or `PLAYER_JS_URL` arrives in the stream.
+ * `jsUrl` or `PLAYER_JS_URL` arrives in the stream. Its `sts` follows with the page's `STS`, and never on a page without one.
  */
 export const fetchPlayerResponse = (
   videoId: string,
   visitorData?: Promise<string>,
   playerParams?: string,
-  onPlayerId?: (playerId: string, jsUrl: string) => void,
+  onPlayerId?: (playerId: string, jsUrl: string, sts: Promise<number>) => void,
 ) => {
   const page = readWatchPage(videoId, visitorData, playerParams, onPlayerId)
   hasStartedRead = true

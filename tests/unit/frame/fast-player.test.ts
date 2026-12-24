@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { clearLastPlayer, PLAYER_ENDPOINT, readLastPlayer, writeLastPlayer } from '../../../src/engine/last-player'
 import { playbackRefusal } from '../../../src/frame/protocol'
-import { watchPage } from './watch-page-fakes'
+import { streamed, watchPage } from './watch-page-fakes'
 
 const state = vi.hoisted(() => ({
   extExposed: true,
@@ -135,12 +135,8 @@ const okWatchHtml = (
     ? (withPlayerJs ? { playerJsUrl: `\\/s\\/player\\/${PLAYER_ID}\\/player_ias.vflset\\/en_US\\/base.js` } : {})
     : withPlayerJs
   let html = watchPage(options.playerJsUrl ? { playerJsUrl: options.playerJsUrl } : {})
-  if (options.sts !== undefined) {
-    html = html.replace(
-      '"INNERTUBE_CONTEXT_CLIENT_VERSION":"2.20261008.00.00"',
-      `"INNERTUBE_CONTEXT_CLIENT_VERSION":"2.20261008.00.00","STS":${options.sts}`,
-    )
-  }
+  // behind the player's address, as on YouTube's own page
+  if (options.sts !== undefined) html = html.replace('});</script>', `,"STS":${options.sts}});</script>`)
   return html.replace(
     /var ytInitialPlayerResponse = \{[^;]*\};/,
     `var ytInitialPlayerResponse = ${JSON.stringify(options.payload ?? okPlayerPayload(videoId))};`,
@@ -736,6 +732,44 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     await getSabrSource(VIDEO)
     expect(state.egressCalls.filter((c) => c.url === PLAYER_ENDPOINT)).toHaveLength(0)
     expect(state.fetchCalls.filter((c) => c.url.includes(`/watch?v=${VIDEO}`))).toHaveLength(1)
+  })
+
+  it.each([
+    [20788001, ['player:20788', 'media:rr20788', 'base.js']],
+    [20777001, ['player:20777', 'media:rr20777', 'base.js', 'player:20788', 'media:rr20788']],
+  ])('asks /player and opens its media connection while the player is on its way, with the timestamp the page gives (%i), and again only where the player says another', async (sts, order) => {
+    const steps: string[] = []
+    const { promise: arrival, resolve: arrive } = Promise.withResolvers<void>()
+    state.extExposed = false
+    state.baseJsBody = 'var cfg={signatureTimestamp:20788};'
+    state.fetchResponder = async (url) => {
+      if (url.includes('/watch')) {
+        const html = okWatchHtml(VIDEO, { playerJsUrl: `\\/s\\/player\\/${PLAYER_ID}\\/player_es6_tcl.vflset\\/en_US\\/base.js`, sts })
+        const between = html.indexOf('"STS"')
+        return streamed([html.slice(0, between), html.slice(between)])
+      }
+      if (!url.includes('/base.js')) return new Response(null)
+      await arrival
+      steps.push('base.js')
+      return new Response(state.baseJsBody)
+    }
+    state.egressResponder = (url, init) => {
+      const [host] = new URL(url).hostname.split('.')
+      if (url.includes('.googlevideo.com')) steps.push(`media:${host}`)
+      if (url !== PLAYER_ENDPOINT) return new Response(null)
+      const { playbackContext } = JSON.parse(new TextDecoder().decode(init.body as ArrayBuffer)) as { playbackContext: { contentPlaybackContext: { signatureTimestamp: number } } }
+      const asked = playbackContext.contentPlaybackContext.signatureTimestamp
+      steps.push(`player:${asked}`)
+      const answer = okPlayerPayload(VIDEO)
+      return new Response(JSON.stringify({ ...answer, streamingData: { ...answer.streamingData, serverAbrStreamingUrl: `https://rr${asked}.googlevideo.com/videoplayback?id=1` } }))
+    }
+
+    const { getSabrSource } = await import('../../../src/frame/innertube')
+    const source = getSabrSource(VIDEO)
+    await vi.waitFor(() => expect(steps).toHaveLength(2))
+    arrive()
+    expect((await source).streamingUrl).toContain('https://rr20788.googlevideo.com/')
+    expect(steps).toEqual(order)
   })
 
   it('starts STS-matched /player from base.js regex before Player.create finishes, reuses fastOnly hover cache, defers registration when requested, and blocks cold mint past 50s', async () => {
