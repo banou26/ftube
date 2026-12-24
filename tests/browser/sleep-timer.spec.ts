@@ -1,9 +1,10 @@
 import type { Page } from '@playwright/test'
 
-import { expect, plainTest as test } from './test'
+import { installMockPlayback } from './mock-playback'
+import { expect, plainTest, test } from './test'
 
-/* The Sleep timer against the live source: `dQw4w9WgXcQ` is a 213 s video with a related list. Playwright's clock,
-   installed once the video plays, stands in for the minutes. */
+/* The Sleep timer against the live source: `dQw4w9WgXcQ` is a 213 s video. Its End of video runs on a made-up video that
+   ends. Playwright's clock, installed once the video plays, stands in for the minutes. */
 
 const VIDEO = '/watch?v=dQw4w9WgXcQ'
 
@@ -23,8 +24,8 @@ const openSettings = async (page: Page) => {
 
 const sleepPanel = (page: Page) => page.getByRole('menu', { name: 'Sleep timer' })
 
-test('the Sleep timer counts down in the main menu and pauses the video when its minutes are up', async ({ page }) => {
-  test.setTimeout(300_000)
+plainTest('the Sleep timer counts down in the main menu and pauses the video when its minutes are up', async ({ page }) => {
+  plainTest.setTimeout(300_000)
   await startPlayback(page)
   await page.clock.install()
 
@@ -69,8 +70,8 @@ test('the Sleep timer counts down in the main menu and pauses the video when its
 
 // youtube.com's miniplayer has no Time's up (measured signed out on 2026-11-10): a toast when the timer runs out there,
 // and Back from the watch page docks the player with the dialog closed
-test('in the miniplayer the timer\'s end pauses the video with a toast, and Escape then closes the miniplayer', async ({ page }) => {
-  test.setTimeout(300_000)
+plainTest('in the miniplayer the timer\'s end pauses the video with a toast, and Escape then closes the miniplayer', async ({ page }) => {
+  plainTest.setTimeout(300_000)
   await startPlayback(page)
   await page.clock.install()
   const settings = await openSettings(page)
@@ -92,8 +93,8 @@ test('in the miniplayer the timer\'s end pauses the video with a toast, and Esca
   await expect(page.locator('video')).toHaveCount(0)
 })
 
-test('Back from the watch page closes Time\'s up as the player docks', async ({ page }) => {
-  test.setTimeout(300_000)
+plainTest('Back from the watch page closes Time\'s up as the player docks', async ({ page }) => {
+  plainTest.setTimeout(300_000)
   await page.goto('/settings')
   await page.evaluate((watch) => {
     history.pushState(null, '', watch)
@@ -126,7 +127,10 @@ const playerIsFullscreen = (page: Page) =>
 
 // End of video set, then played out: Time's up opens on the ended video
 const sleepAtEnd = async (page: Page, { fullscreen = false } = {}) => {
-  const video = await startPlayback(page)
+  await installMockPlayback(page, { ends: true })
+  await page.goto('/watch?v=dockvid0001')
+  const video = page.locator('[data-player-root] video')
+  await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).currentTime).catch(() => 0), { timeout: 60_000 }).toBeGreaterThan(0)
   await page.clock.install()
   const settings = await openSettings(page)
   await settings.getByRole('menuitem', { name: /^Sleep timer/ }).click()
@@ -142,11 +146,11 @@ const sleepAtEnd = async (page: Page, { fullscreen = false } = {}) => {
 
   await video.evaluate((element) => {
     const player = element as HTMLVideoElement
-    player.currentTime = player.duration - 1.5
+    player.currentTime = player.duration - 0.5
     void player.play().catch(() => {})
   })
   const timesUp = page.getByRole('dialog', { name: 'Time\'s up' })
-  await expect(timesUp).toBeVisible({ timeout: 60_000 })
+  await expect(timesUp).toBeVisible()
   expect(await video.evaluate(element => (element as HTMLVideoElement).ended)).toBe(true)
   await expect(timesUp.getByRole('button')).toHaveText(['Add time', 'Close'])
   return timesUp
@@ -155,13 +159,12 @@ const sleepAtEnd = async (page: Page, { fullscreen = false } = {}) => {
 const countdown = (page: Page) => page.locator('[data-end-screen="countdown"]')
 
 test('End of video holds the next video while Time\'s up is open, and Close lets the countdown run', async ({ page }) => {
-  test.setTimeout(300_000)
   const timesUp = await sleepAtEnd(page)
 
   // youtube.com's countdown is 3 s, so by now it would have moved on
   await page.clock.fastForward('00:10')
   await expect(countdown(page)).toHaveCount(0)
-  expect(videoIdOf(page.url())).toBe('dQw4w9WgXcQ')
+  expect(videoIdOf(page.url())).toBe('dockvid0001')
 
   await timesUp.getByRole('button', { name: 'Close' }).click()
   await expect(timesUp).toBeHidden()
@@ -172,7 +175,6 @@ test('End of video holds the next video while Time\'s up is open, and Close lets
 })
 
 test('Escape on Time\'s up at the end of the video cancels the countdown and keeps the suggestions', async ({ page }) => {
-  test.setTimeout(300_000)
   const timesUp = await sleepAtEnd(page)
 
   await page.keyboard.press('Escape')
@@ -180,11 +182,10 @@ test('Escape on Time\'s up at the end of the video cancels the countdown and kee
   await expect(page.locator('[data-end-screen="suggestions"]')).toBeVisible()
   await page.clock.fastForward('00:10')
   await expect(countdown(page)).toHaveCount(0)
-  expect(videoIdOf(page.url())).toBe('dQw4w9WgXcQ')
+  expect(videoIdOf(page.url())).toBe('dockvid0001')
 })
 
 test('in full screen End of video holds the next video, and Time\'s up shows over the player', async ({ page }) => {
-  test.setTimeout(300_000)
   const timesUp = await sleepAtEnd(page, { fullscreen: true })
   expect(await timesUp.evaluate(dialog => document.fullscreenElement?.contains(dialog) ?? false)).toBe(true)
   // Inside fullscreen the dialog fills the fullscreen element rather than reserving FKN's Docked bar inset.
