@@ -85,18 +85,78 @@ const countOver = (page: Page, ms: number) => page.evaluate(async (wait) => {
   return { video: cost.videoDraws - before.video, glow: cost.drawsOnto(glow) - before.glow, bars: cost.drawsOnto(bars) - before.bars }
 }, ms)
 
-test('reads the playing video back about 10 times a second through a canvas the GPU shrinks it on (APP-1212)', async ({ page }) => {
-  await mountDynamics(page)
+test('reads the playing video back about 10 times a second and bakes the blur of what it draws into small canvases (APP-1212)', async ({ page, browserName }) => {
+  const host = await mountDynamics(page)
   await page.waitForTimeout(500)
 
-  const counts = await countOver(page, 3_000)
-  // The harness video runs at up to 30 fps; the sampler reads one frame in three at most, and keeps reading.
-  expect(counts.video).toBeLessThanOrEqual(33)
-  expect(counts.video).toBeGreaterThanOrEqual(12)
+  await test.step('reads one frame in three, through a canvas the GPU shrinks it on', async () => {
+    const counts = await countOver(page, 1_500)
+    // The harness video runs at up to 30 fps; the sampler reads one frame in three at most, and keeps reading.
+    expect(counts.video).toBeLessThanOrEqual(17)
+    expect(counts.video).toBeGreaterThanOrEqual(6)
 
-  const scratch = await page.evaluate(() => window.__ambientCost!.contexts.filter(c => c.width === 32 && c.height === 18 && !c.connected))
-  expect(scratch.some(c => c.willReadFrequently === false)).toBe(true)
-  expect(scratch.some(c => c.willReadFrequently === true)).toBe(false)
+    const scratch = await page.evaluate(() => window.__ambientCost!.contexts.filter(c => c.width === 32 && c.height === 18 && !c.connected))
+    expect(scratch.some(c => c.willReadFrequently === false)).toBe(true)
+    expect(scratch.some(c => c.willReadFrequently === true)).toBe(false)
+  })
+
+  const read = () => host.evaluate((el) => {
+    const blurOf = (filter: string) => Number(/blur\((\d+(?:\.\d+)?)px\)/.exec(filter)?.[1] ?? 0)
+    return ['[data-ambient-glow] canvas', '[data-ambient-bars] canvas'].map((selector) => {
+      const canvas = el.querySelector<HTMLCanvasElement>(selector)!
+      const baked = canvas.dataset.ambientBakedFilter
+      return {
+        css: getComputedStyle(canvas).filter,
+        baked: baked ?? null,
+        width: canvas.width,
+        cssWidth: canvas.getBoundingClientRect().width,
+        bakedCssBlurPx: baked ? blurOf(baked) * canvas.getBoundingClientRect().width / canvas.width : 0,
+      }
+    })
+  })
+
+  if (browserName !== 'chromium') {
+    await test.step('keeps the CSS blur in WebKit, which has no ctx.filter', async () => {
+      const [glow, bars] = await read()
+      expect(glow!.css).toContain('blur(76px)')
+      expect(bars!.css).toContain('blur(38px)')
+    })
+    return
+  }
+
+  await test.step('leaves no CSS blur where canvases take ctx.filter', async () => {
+    await expect.poll(async () => (await read()).every(c => c.baked !== null)).toBe(true)
+    const [glow, bars] = await read()
+    expect(glow!.css).toBe('none')
+    expect(bars!.css).toBe('none')
+    // A few canvas pixels of blur, stretched back to the same blur in CSS pixels as before: 7.6rem and 3.8rem.
+    expect(glow!.width).toBeLessThanOrEqual(glow!.cssWidth / 10)
+    expect(glow!.bakedCssBlurPx).toBeGreaterThan(74)
+    expect(glow!.bakedCssBlurPx).toBeLessThan(78)
+    expect(glow!.baked).toContain('saturate(1.65) brightness(1.08)')
+    expect(bars!.width).toBeLessThanOrEqual(bars!.cssWidth / 5)
+    expect(bars!.bakedCssBlurPx).toBeGreaterThan(37)
+    expect(bars!.bakedCssBlurPx).toBeLessThan(39)
+    expect(bars!.baked).toContain('saturate(1.55) brightness(0.92)')
+  })
+
+  await test.step('blurs the baked glow canvas itself, fading it out along its edges as the CSS blur does', async () => {
+    const canvas = host.locator('[data-ambient-glow] canvas')
+    const alpha = await canvas.evaluate((el) => {
+      const target = el as HTMLCanvasElement
+      const { width, height } = target
+      const data = target.getContext('2d')!.getImageData(0, 0, width, height).data
+      const at = (x: number, y: number) => data[(y * width + x) * 4 + 3]!
+      let border = 0
+      for (let x = 0; x < width; x += 1) border = Math.max(border, at(x, 0), at(x, height - 1))
+      for (let y = 0; y < height; y += 1) border = Math.max(border, at(0, y), at(width - 1, y))
+      return { border, center: at(Math.floor(width / 2), Math.floor(height / 2)) }
+    })
+    // The blur pulls in the transparency around the canvas, leaving its border pixels about half opaque (141 of 255 in
+    // Chromium, 2026-12-01), where the same picture drawn without ctx.filter covers them fully.
+    expect(alpha.center).toBe(255)
+    expect(alpha.border).toBeLessThan(192)
+  })
 })
 
 test('stops reading the video while no ambient canvas is on screen and skips bars the picture fully covers (APP-1212)', async ({ page }) => {
@@ -159,68 +219,6 @@ test('keeps a CSS blurred glow opaque around the picture once a still scene stop
   })
   // Where the mirrored strips meet the picture, one pass left pixels 70% opaque in WebKit 26.5.
   expect(minAlpha).toBeGreaterThanOrEqual(250)
-})
-
-test('bakes the glow and bar blur into small canvases with no CSS blur where canvases take ctx.filter (APP-1212)', async ({ page, browserName }) => {
-  const host = await mountDynamics(page)
-  const read = () => host.evaluate((el) => {
-    const blurOf = (filter: string) => Number(/blur\((\d+(?:\.\d+)?)px\)/.exec(filter)?.[1] ?? 0)
-    return ['[data-ambient-glow] canvas', '[data-ambient-bars] canvas'].map((selector) => {
-      const canvas = el.querySelector<HTMLCanvasElement>(selector)!
-      const baked = canvas.dataset.ambientBakedFilter
-      return {
-        css: getComputedStyle(canvas).filter,
-        baked: baked ?? null,
-        width: canvas.width,
-        cssWidth: canvas.getBoundingClientRect().width,
-        bakedCssBlurPx: baked ? blurOf(baked) * canvas.getBoundingClientRect().width / canvas.width : 0,
-      }
-    })
-  })
-
-  if (browserName !== 'chromium') {
-    // WebKit has no ctx.filter and keeps the CSS blur.
-    const [glow, bars] = await read()
-    expect(glow!.css).toContain('blur(76px)')
-    expect(bars!.css).toContain('blur(38px)')
-    return
-  }
-
-  await expect.poll(async () => (await read()).every(c => c.baked !== null)).toBe(true)
-  const [glow, bars] = await read()
-  expect(glow!.css).toBe('none')
-  expect(bars!.css).toBe('none')
-  // A few canvas pixels of blur, stretched back to the same blur in CSS pixels as before: 7.6rem and 3.8rem.
-  expect(glow!.width).toBeLessThanOrEqual(glow!.cssWidth / 10)
-  expect(glow!.bakedCssBlurPx).toBeGreaterThan(74)
-  expect(glow!.bakedCssBlurPx).toBeLessThan(78)
-  expect(glow!.baked).toContain('saturate(1.65) brightness(1.08)')
-  expect(bars!.width).toBeLessThanOrEqual(bars!.cssWidth / 5)
-  expect(bars!.bakedCssBlurPx).toBeGreaterThan(37)
-  expect(bars!.bakedCssBlurPx).toBeLessThan(39)
-  expect(bars!.baked).toContain('saturate(1.55) brightness(0.92)')
-})
-
-test('blurs the baked glow canvas itself, fading it out along its edges as the CSS blur does (APP-1212)', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'WebKit has no ctx.filter and keeps the CSS blur')
-  const host = await mountDynamics(page)
-  const canvas = host.locator('[data-ambient-glow] canvas')
-  await expect(canvas).toHaveAttribute('data-ambient-baked-filter', /blur/)
-  await page.waitForTimeout(500)
-  const alpha = await canvas.evaluate((el) => {
-    const target = el as HTMLCanvasElement
-    const { width, height } = target
-    const data = target.getContext('2d')!.getImageData(0, 0, width, height).data
-    const at = (x: number, y: number) => data[(y * width + x) * 4 + 3]!
-    let border = 0
-    for (let x = 0; x < width; x += 1) border = Math.max(border, at(x, 0), at(x, height - 1))
-    for (let y = 0; y < height; y += 1) border = Math.max(border, at(0, y), at(width - 1, y))
-    return { border, center: at(Math.floor(width / 2), Math.floor(height / 2)) }
-  })
-  // The blur pulls in the transparency around the canvas, leaving its border pixels about half opaque (141 of 255 in
-  // Chromium, 2026-12-01), where the same picture drawn without ctx.filter covers them fully.
-  expect(alpha.center).toBe(255)
-  expect(alpha.border).toBeLessThan(192)
 })
 
 test('moves the full-page glow with the video when the page scrolls over a still scene (APP-1212)', async ({ page }) => {
