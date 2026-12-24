@@ -4,6 +4,8 @@ import { installMockSocial, readSocialCalls, setMockShare } from './mock-social'
 import { expect, hideFknNotice, test } from './test'
 
 const LINK = 'https://youtube.fkn.app/watch?v=dockvid0001'
+// Social, then youtube.com's targets in its order, measured signed out at 1280 and 412 px on 2026-11-10
+const TARGETS = ['Social', 'Embed', 'Messages', 'WhatsApp', 'Facebook', 'X', 'Email', 'Reddit', 'Pinterest', 'LinkedIn']
 
 const openShare = async (page: Page) => {
   await installMockSocial(page)
@@ -29,8 +31,7 @@ const shares = async (page: Page) => (await readSocialCalls(page)).filter(call =
 test('Social comes first in the Share window, and gets the link and title during the press', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   const dialog = await openShare(page)
-  await expect(dialog.locator('.target')).toHaveText(
-    ['Social', 'Embed', 'Messages', 'WhatsApp', 'Facebook', 'X', 'Email', 'Reddit', 'Pinterest', 'LinkedIn'])
+  await expect(dialog.locator('.target')).toHaveText(TARGETS)
   const social = dialog.getByRole('button', { name: 'Social', exact: true })
 
   // closed without sending, which says nothing
@@ -50,6 +51,51 @@ test('Social comes first in the Share window, and gets the link and title during
   await expect(page.getByText('Sent on Social')).toBeVisible()
   expect((await shares(page)).at(-1)!.payload).toEqual({ url: `${LINK}&t=2`, title: 'Big Buck Bunny' })
   await expect(dialog).toBeVisible()
+})
+
+test('each target of the Share window opens its share address with the link, its start and the title', async ({ page }) => {
+  // a stub answers each share page, so no test visits it
+  await page.context().route(/^https:\/\/(wa\.me|twitter\.com)\//, route => route.fulfill({ contentType: 'text/html', body: '' }))
+  const dialog = await openShare(page)
+  const marks = await dialog.locator('.target svg').evaluateAll(svgs => svgs.map((svg) => {
+    const { x, width, height } = svg.getBoundingClientRect()
+    return { x, width, height }
+  }))
+  expect(marks.map(({ width, height }) => [width, height])).toEqual(TARGETS.map(() => [60, 60]))
+  expect(marks[1]!.x - marks[0]!.x).toBe(78)
+
+  // the row scrolls by its arrows to the last target and back
+  const linkedIn = dialog.getByRole('link', { name: 'LinkedIn', exact: true })
+  await expect(linkedIn).not.toBeInViewport({ ratio: 1 })
+  await dialog.getByRole('button', { name: 'More share targets', exact: true }).click()
+  await expect(linkedIn).toBeInViewport({ ratio: 1 })
+  await expect(dialog.getByRole('button', { name: 'More share targets', exact: true })).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Previous share targets', exact: true }).click()
+  await expect(dialog.getByRole('button', { name: 'Social', exact: true })).toBeInViewport({ ratio: 1 })
+
+  const link = dialog.getByRole('textbox', { name: 'Share link' })
+  await expect(link).toHaveValue(LINK)
+  const opened = page.waitForEvent('popup')
+  await dialog.getByRole('link', { name: 'WhatsApp', exact: true }).click()
+  const whatsApp = await opened
+  await expect(whatsApp).toHaveURL(`https://wa.me/?text=${encodeURIComponent(LINK)}`)
+  await whatsApp.close()
+
+  // X carries the title too, and a target carries the start once Start at is checked
+  await dialog.getByRole('checkbox', { name: /^Start at / }).check()
+  await expect(link).toHaveValue(`${LINK}&t=2`)
+  const openedX = page.waitForEvent('popup')
+  await dialog.getByRole('link', { name: 'X', exact: true }).click()
+  const x = await openedX
+  await expect(x).toHaveURL(`https://twitter.com/intent/tweet?url=${encodeURIComponent(`${LINK}&t=2`)}&text=Big%20Buck%20Bunny`)
+  await x.close()
+
+  await dialog.getByRole('button', { name: 'Embed', exact: true }).click()
+  const embed = page.getByRole('dialog', { name: 'Embed Video' })
+  // Public shares use youtube.fkn.app. The iframe belongs to the app serving this page.
+  const markup = await embed.getByRole('textbox', { name: 'Embed code' }).inputValue()
+  expect(markup.match(/src="([^"]+)"/)?.[1]).toBe(`${new URL(page.url()).origin}/embed/dockvid0001?start=2`)
+  await expect(dialog).toHaveCount(0)
 })
 
 test.describe('on a touch phone', () => {

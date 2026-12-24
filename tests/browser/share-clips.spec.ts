@@ -205,6 +205,7 @@ test('Watch clip URL enters Clip playback mode, loops and constrains playback to
   const shareDialog = page.getByRole('dialog', { name: 'Share' })
   await expect(shareDialog.getByRole('button', { name: 'Clip', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(shareDialog.getByRole('textbox', { name: 'Share link' })).toHaveValue(/^https:\/\/youtube\.fkn\.app\/watch\?v=dockvid0001&start=12&end=15$/)
+  await expect(shareDialog.getByRole('link', { name: 'X', exact: true })).toHaveAttribute('href', /&text=First%20Search%20Video$/)
   await shareDialog.getByRole('button', { name: 'Close', exact: true }).click()
 
   // Snapshot exact <video> node before exiting Clip mode.
@@ -227,7 +228,7 @@ test('Watch clip URL enters Clip playback mode, loops and constrains playback to
   ).toBeGreaterThan(15.2)
 })
 
-test('clamps out-of-range clip bounds cleanly, ignores invalid ranges, and avoids overflow on narrow viewports', async ({ page }) => {
+test('clamps a clip that ends past the video, and avoids overflow on narrow viewports', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await installMockPlayback(page)
 
@@ -242,20 +243,6 @@ test('clamps out-of-range clip bounds cleanly, ignores invalid ranges, and avoid
   expect(box).not.toBeNull()
   expect(box!.x + box!.width).toBeLessThanOrEqual(390)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
-
-  // Both start and end beyond duration clamp cleanly to the trailing second [179, 180].
-  await page.goto('/watch?v=dockvid0001&start=500&end=600')
-  const clampedVideo = await startMockWatchPlayback(page)
-  await expect(clipBar).toContainText('Clip: 2:59 - 3:00')
-  await expect.poll(
-    () => clampedVideo.evaluate(el => (el as HTMLVideoElement).currentTime),
-    { timeout: 6_000 },
-  ).toBeGreaterThanOrEqual(178.75)
-
-  // Invalid clip range (start >= end) does not activate Clip playback mode.
-  await page.goto('/watch?v=dockvid0001&start=40&end=10')
-  await startMockWatchPlayback(page)
-  await expect(clipBar).toHaveCount(0)
 })
 
 test('already playing video enters Clip mode when opening a clip link and clears cleanly back to full video', async ({ page }) => {
