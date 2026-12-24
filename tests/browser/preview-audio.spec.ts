@@ -34,6 +34,8 @@ const startDockedFromSearch = async (page: Page) => {
   const secondRow = page.locator('article.result').nth(1)
   const thirdRow = page.locator('article.result').nth(2)
   await expect(firstRow.getByRole('link', { name: 'First Search Video', exact: true })).toBeVisible({ timeout: 30_000 })
+  // docking goes back to the last page the player saw, and its code can come after this one
+  await expect(page.locator('aside[aria-label="Miniplayer"]')).toBeAttached({ timeout: 30_000 })
 
   // Search -> Watch
   await firstRow.getByRole('link', { name: 'First Search Video', exact: true }).click()
@@ -200,10 +202,19 @@ test('a card preview keeps its sound while a party plays in the miniplayer, whic
     await row.locator('.thumb').hover()
     await expect(row.locator('[data-painted]')).toBeVisible({ timeout: 20_000 })
     await row.getByRole('button', { name: 'Unmute preview' }).click()
-    for (let second = 0; second < 7; second++) {
-      await guest.waitForTimeout(1_000)
+    const expectPreviewOnly = async () =>
       expect(await videoState(guest)).toMatchObject({ dock: { paused: true }, previews: [{ audible: true }], audibleCount: 1 })
-    }
+    await expect.poll(async () => (await videoState(guest)).dock?.paused).toBe(true)
+    // the host moves on, which tells the guest's player at once
+    await host.locator('main [data-player-root] video').evaluate((video) => { (video as HTMLVideoElement).currentTime = 90 })
+    await expect.poll(() => guest.evaluate(async (path) => {
+      const { party } = await import(path) as typeof import('../../src/party')
+      return party.follow.player('dockvid0001')?.time ?? 0
+    }, '/src/party/index.ts')).toBeGreaterThanOrEqual(90)
+    await expectPreviewOnly()
+    // a guest's own moves are answered once a second
+    await guest.waitForTimeout(1_500)
+    await expectPreviewOnly()
 
     await leaveCard(guest, row)
     await expect.poll(async () => (await videoState(guest)).dock?.audible).toBe(true)
