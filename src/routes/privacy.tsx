@@ -300,9 +300,8 @@ export const PrivacyPage = () => {
           </li>
           <li>
             Signed in, every request to youtube.com except caption files goes from a page FKN runs for FTube, which
-            holds your YouTube session, through WebVPN or the extension (or directly through the extension with your
-            browser's own YouTube session when you signed in that way). These requests and their answers do not go through
-            the relay's cache.
+            holds your YouTube session, through WebVPN (or directly through the extension with your browser's own YouTube
+            session when you signed in that way). These requests and their answers do not go through the relay's cache.
           </li>
           <li>
             Video, and the checks YouTube runs before playing it, go over WebVPN: your browser encrypts the connection to

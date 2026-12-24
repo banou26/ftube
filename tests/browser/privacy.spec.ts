@@ -23,7 +23,7 @@ test('Settings links the privacy page, which lists every server the browser reac
   await expect(main).toContainText('loads FTube itself from ftube.fkn.app or youtube.fkn.app')
   await expect(main).toContainText('Signing out in FTube empties that jar, and signs the other fkn.app apps out of YouTube and Google on this device too')
   // tests/unit/frame/lanes.test.ts: captions go direct whatever the session
-  await expect(main).toContainText('Signed in, every request to youtube.com except caption files goes from a page FKN runs')
+  await expect(main).toContainText('Signed in, every request to youtube.com except caption files goes from a page FKN runs for FTube, which holds your YouTube session, through WebVPN (or directly through the extension')
   await expect(main).not.toContainText('Signing in goes over WebVPN')
   await expect(main.getByRole('link', { name: 'FKN privacy policy' })).toHaveAttribute('href', 'https://fkn.app/privacy')
   await expect(main.getByRole('link', { name: 'extension privacy policy' })).toHaveAttribute('href', 'https://fkn.app/extension/privacy')
