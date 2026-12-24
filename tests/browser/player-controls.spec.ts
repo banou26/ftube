@@ -1,22 +1,20 @@
 import type { Locator, Page } from '@playwright/test'
 
-import { SEEK_RUN_MS } from '../../src/player/double-tap-seek'
+import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
-import { answerLookups, dismissFknNotice, expect, hideFknNotice, test } from './test'
+import { answerLookups, expect, hideFknNotice, test } from './test'
 
-/* The player bar against the live source: `dQw4w9WgXcQ` has captions and a related list, so every control is drawn,
-   and no chapters; `jNQXAC9IVRw` is 19 s long with three chapters, Intro, The cool thing (from 5 s) and End (from 17 s). */
-
-const VIDEO_ID = 'dQw4w9WgXcQ'
-const CHAPTERED_ID = 'jNQXAC9IVRw'
+// it has captions and related videos, so every control is drawn, and no chapters
+const VIDEO_ID = 'dockvid0001'
 
 const startPlayback = async (page: Page) => {
+  await page.goto(`/watch?v=${VIDEO_ID}`)
   const video = page.locator('video')
-  await expect(video).toBeVisible({ timeout: 60_000 })
+  await expect(video).toBeVisible({ timeout: 30_000 })
   await expect.poll(
     () => video.evaluate(element => (element as HTMLVideoElement).currentTime),
-    { timeout: 120_000, message: 'playback did not start' },
-  ).toBeGreaterThan(1)
+    { message: 'playback did not start' },
+  ).toBeGreaterThan(0)
   return video
 }
 
@@ -159,13 +157,13 @@ const expectLabelled = async (page: Page) => {
 }
 
 test('every control keeps its label, and the bar fits a 1920, 1280, 640 and 400 px player', async ({ page }) => {
-  test.setTimeout(300_000)
+  await hideFknNotice(page)
+  await installMockPlayback(page)
   await page.addInitScript(() => localStorage.setItem('yt-client:settings', JSON.stringify({ theater: true, captionsEnabled: false, captionsChosen: true })))
   await page.setViewportSize({ width: 1920, height: 1080 })
-  await page.goto(`/watch?v=${VIDEO_ID}`)
   const video = await startPlayback(page)
-  await expect(page.getByRole('button', { name: 'Turn on captions' })).toBeAttached({ timeout: 60_000 })
-  await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeAttached({ timeout: 60_000 })
+  await expect(page.getByRole('button', { name: 'Turn on captions' })).toBeAttached()
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeAttached()
   await video.evaluate(element => (element as HTMLVideoElement).pause())
   // Next comes from the same watch read as the chapters, so their absence here is settled
   await expect(player(page).locator('.chapter')).toHaveCount(0)
@@ -230,8 +228,16 @@ test('every control keeps its label, and the bar fits a 1920, 1280, 640 and 400 
 })
 
 test('names the chapter the playhead is in, beside the clock', async ({ page }) => {
-  test.setTimeout(240_000)
-  await page.goto(`/watch?v=${CHAPTERED_ID}`)
+  await hideFknNotice(page)
+  await installMockPlayback(page)
+  await installEngineHook(page, () => ({
+    call: async ({ method, args, next }) => method === 'watch'
+      ? {
+        ...await next(...args) as object,
+        chapters: [{ title: 'Intro', startSeconds: 0 }, { title: 'The cool thing', startSeconds: 5 }, { title: 'End', startSeconds: 17 }],
+      }
+      : next(...args),
+  }))
   const video = await startPlayback(page)
   const seek = (seconds: number) => video.evaluate((element, to) => {
     const media = element as HTMLVideoElement
@@ -241,7 +247,7 @@ test('names the chapter the playhead is in, beside the clock', async ({ page }) 
   const chapter = player(page).locator('.chapter')
 
   await seek(1)
-  await expect(chapter).toHaveText('Intro', { timeout: 60_000 })
+  await expect(chapter).toHaveText('Intro')
   await seek(6)
   await expect(chapter).toHaveText('The cool thing')
   await seek(18)
@@ -274,7 +280,8 @@ test('names the chapter the playhead is in, beside the clock', async ({ page }) 
 })
 
 test('keeps MediaSession metadata and playbackState across track handler changes and guards native iOS transitions', async ({ page }) => {
-  test.setTimeout(240_000)
+  await hideFknNotice(page)
+  await installMockPlayback(page)
   await page.addInitScript(() => {
     const log: { kind: string, action?: string, value: unknown }[] = []
     Object.defineProperty(window, '__msLog', { value: log, writable: true, configurable: true })
@@ -315,9 +322,8 @@ test('keeps MediaSession metadata and playbackState across track handler changes
   })
 
   await page.setViewportSize({ width: 1280, height: 800 })
-  await page.goto(`/watch?v=${VIDEO_ID}`)
   const video = await startPlayback(page)
-  await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeAttached({ timeout: 60_000 })
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeAttached()
 
   await expect.poll(async () => page.evaluate(() => ({
     title: navigator.mediaSession?.metadata?.title ?? '',
@@ -424,56 +430,6 @@ test('keeps MediaSession metadata and playbackState across track handler changes
   expect(await video.evaluate(element => (element as HTMLVideoElement).paused)).toBe(true)
 })
 
-test('touch taps show and hide controls without pausing while mouse clicks toggle playback', async ({ browser, browserName }) => {
-  test.setTimeout(240_000)
-  const context = await browser.newContext({
-    hasTouch: true,
-    ...(browserName === 'chromium' ? { isMobile: true } : {}),
-    viewport: { width: 390, height: 844 },
-  })
-  await answerLookups(context)
-  const page = await context.newPage()
-  await dismissFknNotice(page)
-  try {
-    await page.goto(`/watch?v=${VIDEO_ID}`)
-    const video = await startPlayback(page)
-    const controls = player(page).locator('[aria-label="Seek"]').locator('..')
-    const surface = page.locator('[data-player-surface]')
-
-    // Let initial wake/pointer activity settle into idle so controls hide.
-    await expect(controls).not.toHaveClass(/visible/, { timeout: 10_000 })
-    await expect(surface).toHaveClass(/idle/)
-
-    // First off-center tap while playing and idle reveals controls without pausing.
-    const box = (await video.boundingBox())!
-    // Taps closer together on one half are a double tap that seeks (APP-1379), so these single taps stay further apart.
-    await page.touchscreen.tap(box.x + box.width * 0.25, box.y + box.height * 0.35)
-    await expect(controls).toHaveClass(/visible/)
-    await page.waitForTimeout(SEEK_RUN_MS + 100)
-    expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
-
-    // Second tap while playing and controls visible hides controls without pausing.
-    await page.touchscreen.tap(box.x + box.width * 0.25, box.y + box.height * 0.35)
-    await expect(controls).not.toHaveClass(/visible/)
-    await page.waitForTimeout(SEEK_RUN_MS + 100)
-    expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
-
-    // Reveal controls again, then tap the Play/Pause button to pause explicitly.
-    await page.touchscreen.tap(box.x + box.width * 0.25, box.y + box.height * 0.35)
-    await expect(controls).toHaveClass(/visible/)
-    await player(page).getByRole('button', { name: 'Pause', exact: true }).tap()
-    await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(true)
-
-    // Mouse click on the video surface still resumes and pauses playback.
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.4)
-    await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.4)
-    await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(true)
-  } finally {
-    await context.close()
-  }
-})
-
 test('Watch touch taps handle slow touches, caption window taps, explicit buttons, and immediate post-touch mouse clicks (APP-923)', async ({ browser }) => {
   test.setTimeout(120_000)
   const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 844 } })
@@ -496,6 +452,8 @@ test('Watch touch taps handle slow touches, caption window taps, explicit button
       return match(query)
     }
   })
+  // moved to the middle, since the hidden bar lies over the captions' usual place and takes every tap there
+  await page.addInitScript(() => localStorage.setItem('yt-client:settings', JSON.stringify({ captionPosition: { x: 0.5, y: 0.5 } })))
   await hideFknNotice(page)
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
@@ -561,6 +519,8 @@ test('Watch touch taps handle slow touches, caption window taps, explicit button
     expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
 
     // Slow tap directly on caption window reveals controls without pausing.
+    // They slide down a little as the controls go, and a press beside them is none on the captions.
+    await page.locator('[data-caption-overlay]').evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)))
     const capBox = (await captionWindow.boundingBox())!
     const capX = Math.round(capBox.x + capBox.width / 2)
     const capY = Math.round(capBox.y + capBox.height / 2)
@@ -589,6 +549,8 @@ test('Watch touch taps handle slow touches, caption window taps, explicit button
     await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(true)
     await player(page).getByRole('button', { name: 'Play', exact: true }).tap()
     await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
+    await page.mouse.click(tapX, tapY)
+    await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(true)
   } finally {
     await context.close()
   }
