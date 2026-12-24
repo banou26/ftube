@@ -1,7 +1,13 @@
-import { expect, startCaptionsOff, test } from './test'
+import { installKeptPlayback } from './kept-playback'
+import { installMockPlayback } from './mock-playback'
+import { expect, hideFknNotice, startCaptionsOff, test } from './test'
 
 test('plays a watch video when only ManagedMediaSource is exposed (iOS WebKit)', async ({ page }) => {
-  test.setTimeout(180_000)
+  await hideFknNotice(page)
+  await installMockPlayback(page)
+  // the real player, over a stream of its own
+  await page.unroute('**/src/player/shaka.ts*')
+  await installKeptPlayback(page)
   await startCaptionsOff(page)
   await page.addInitScript(() => {
     const native = window.MediaSource
@@ -17,12 +23,12 @@ test('plays a watch video when only ManagedMediaSource is exposed (iOS WebKit)',
   const pageErrors: string[] = []
   page.on('pageerror', (error) => { pageErrors.push(error.message) })
 
-  await page.goto('/watch?v=dQw4w9WgXcQ')
+  await page.goto('/watch?v=dockvid0001')
   const video = page.locator('video')
   await expect(video).toBeVisible({ timeout: 60_000 })
   await expect.poll(
     () => video.evaluate(element => (element as HTMLVideoElement).currentTime),
-    { timeout: 120_000, message: 'ManagedMediaSource playback did not start' },
+    { timeout: 60_000, message: 'ManagedMediaSource playback did not start' },
   ).toBeGreaterThan(1)
 
   expect(await page.evaluate(() => (

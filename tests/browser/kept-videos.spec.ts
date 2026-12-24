@@ -1,29 +1,14 @@
 import type { Page } from '@playwright/test'
-import type { DownloadFormatOption, PlaybackFormat, PlaybackSession } from '../../src/frame/protocol'
+import type { DownloadFormatOption, PlaybackFormat } from '../../src/frame/protocol'
 
-import { buildVodManifest, byRange } from '../../src/frame/live-manifest'
 import { disconnect, startBuildServer } from './built-server'
 import { AUDIO, CAPTIONS, FILES, VIDEO } from './fixtures/kept-files'
+import { installKeptPlayback, SESSION } from './kept-playback'
 import { installEngineHook, wrapStartLocalEngineSource } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
 import { expect, hideFknNotice, test } from './test'
 
 /* These run on the built app (`npm run build` first), as only that opens without a connection. */
-
-const SESSION: PlaybackSession = {
-  id: 'stream',
-  durationMs: 16_000,
-  manifest: buildVodManifest({ videoFormats: [VIDEO], audioFormats: [AUDIO], durationMs: 16_000 }, byRange),
-  videoFormats: [VIDEO],
-  audioFormats: [AUDIO],
-  selectedVideoKey: VIDEO.key,
-  selectedAudioKey: AUDIO.key,
-  storyboards: [],
-  captionTracks: [{ id: '.en', languageCode: 'en', label: 'English', auto: false, translatable: true }],
-  translationLanguages: [],
-  endScreen: [],
-  isLive: false,
-}
 
 const choice = (format: PlaybackFormat, more: Pick<DownloadFormatOption, 'kind' | 'container' | 'codec' | 'qualityLabel'>): DownloadFormatOption =>
   ({ ...format, ...more, estimatedBytes: 50_000 })
@@ -51,12 +36,13 @@ const told = (page: Page) => page.evaluate(() => (window as unknown as { told: T
 const open = async (page: Page, path: string, held?: 'download' | 'stream') => {
   await hideFknNotice(page)
   await installMockPlayback(page)
+  await installKeptPlayback(page)
   await page.route('https://i.ytimg.com/**', route => route.fulfill({
     contentType: 'image/svg+xml',
     headers: { 'access-control-allow-origin': '*' },
     body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"><rect width="16" height="9" fill="teal"/></svg>',
   }))
-  await installEngineHook(page, ({ session, formats, files, captions, held }) => {
+  await installEngineHook(page, ({ formats, files, captions, held }) => {
     const bytes = (base64: string) => Uint8Array.from(atob(base64), char => char.charCodeAt(0)).buffer
     const media = { video: bytes(files.video), audio: bytes(files.audio) }
     const told: Told = { opened: [], closed: [], prefetched: [], segments: 0, downloads: [], settling: Number(sessionStorage.getItem('settling')) }
@@ -72,14 +58,9 @@ const open = async (page: Page, path: string, held?: 'download' | 'stream') => {
         if (method === 'requestSegment') told.segments += 1
         if (!navigator.onLine) throw new TypeError('Failed to fetch')
         if (method === 'downloadFormats') return formats
-        if (method === 'openPlayback') return session
-        if (method === 'requestSegment') {
-          const { track, kind, generation, range } = args[0] as { track: 'video' | 'audio', kind: string, generation: number, range: { start: number, end?: number } }
-          if (held === 'stream' && range.start > 30_000) {
-            while (navigator.onLine && !told.dead) await new Promise(resolve => setTimeout(resolve, 50))
-            throw new TypeError('Failed to fetch')
-          }
-          return { track, kind, generation, formatKey: '', mimeType: `${track}/mp4`, elapsedMs: 0, data: media[track].slice(range.start, (range.end ?? Infinity) + 1) }
+        if (method === 'requestSegment' && held === 'stream' && (args[0] as { range: { start: number } }).range.start > 30_000) {
+          while (navigator.onLine && !told.dead) await new Promise(resolve => setTimeout(resolve, 50))
+          throw new TypeError('Failed to fetch')
         }
         if (method === 'captionCues') return captions
         if (method === 'startDownload') {
@@ -112,7 +93,6 @@ const open = async (page: Page, path: string, held?: 'download' | 'stream') => {
       },
     }
   }, {
-    session: SESSION,
     formats: {
       videoId: 'dockvid0001',
       durationMs: SESSION.durationMs,
