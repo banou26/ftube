@@ -255,13 +255,28 @@ const PageLoading = () => {
   return <div className='route-loading' />
 }
 
-/** The player lives outside the pages, since it has to survive a change of them. Its code waits for a video, or until the page is there. */
+/** The player lives outside the pages, since it has to survive a change of them. Its code waits for a page that plays, or until the page is there. */
 const Player = ({ phone }: { phone: boolean }) => {
+  const [location] = useLocation()
+  const search = useSearch()
   const { videoId } = usePlayerSession()
-  const [ahead, setAhead] = useState(false)
-  useEffect(() => onStartupMilestone('answered', () => setAhead(true)), [])
-  if (!videoId && !ahead) return null
-  return <ErrorBoundary Place={PlayerPlace}><Suspense fallback={<PlayerPlace />}><PersistentPlayer phone={phone} /></Suspense></ErrorBoundary>
+  const [answered, setAnswered] = useState(false)
+  useEffect(() => onStartupMilestone('answered', () => setAnswered(true)), [])
+  const started = useRef(false)
+  started.current ||= answered || Boolean(videoId) || isPlayerDestination(location)
+  // where i leaves the watch page for, as youtube.com returns to the page the video was opened from
+  const lastPage = useRef('/')
+  useEffect(() => {
+    if (!location.startsWith('/watch') && !location.startsWith('/shorts/') && location !== '/easter-egg') {
+      lastPage.current = search ? `${location}?${search}` : location
+    }
+  }, [location, search])
+  if (!started.current) return null
+  return (
+    <ErrorBoundary Place={PlayerPlace}>
+      <Suspense fallback={<PlayerPlace />}><PersistentPlayer phone={phone} lastPage={lastPage} /></Suspense>
+    </ErrorBoundary>
+  )
 }
 
 const MainApp = () => {

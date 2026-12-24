@@ -523,7 +523,7 @@ const readViewport = () => (typeof document === 'undefined'
  * Closing is an explicit action. Leaving the watch page is not one, which is
  * the difference between this and the old in-route player.
  */
-const PersistentPlayer = ({ phone }: { phone: boolean }) => {
+const PersistentPlayer = ({ phone, lastPage }: { phone: boolean, lastPage: { readonly current: string } }) => {
   const session = usePlayerSession()
   const [location, navigate] = useLocation()
   const easterEggOverlay = useEasterEggOverlay()
@@ -1073,13 +1073,6 @@ const PersistentPlayer = ({ phone }: { phone: boolean }) => {
     return item && playlist ? { id: item.id, title: item.title, thumbnail: item.thumbnail, list: playlist.id, index } : undefined
   }
 
-  // where i leaves the watch page for, as youtube.com returns to the page the video was opened from
-  const lastPage = useRef('/')
-  useEffect(() => {
-    if (!location.startsWith('/watch') && !location.startsWith('/shorts/') && location !== '/easter-egg') {
-      lastPage.current = search ? `${location}?${search}` : location
-    }
-  }, [location, search])
   const expandHrefFor = (current = session): string => {
     if (!current.videoId) return '/'
     if (current.kind === 'short') return shortsHrefFor(current.videoId)
