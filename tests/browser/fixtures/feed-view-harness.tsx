@@ -393,7 +393,10 @@ type SubscriptionsFeedVideoInput = {
 const prepareHost = (name: string) => {
   const app = document.getElementById('app')
   if (app) app.hidden = true
-  document.querySelectorAll('[data-feed-view-harness]').forEach(node => node.remove())
+  for (const node of document.querySelectorAll('[data-feed-view-harness]')) {
+    render(null, node)
+    node.remove()
+  }
   const host = document.createElement('div')
   host.setAttribute('data-feed-view-harness', name)
   document.body.append(host)

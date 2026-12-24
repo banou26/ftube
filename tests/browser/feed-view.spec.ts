@@ -5,17 +5,21 @@ import { expect, hideFknNotice, test } from './test'
 const HARNESS = '/tests/browser/fixtures/feed-view-harness.tsx'
 
 const openSurface = async (page: Page, url: string) => {
-  await page.route('https://*.sdbx.app/**', route => route.abort())
-  await hideFknNotice(page)
-  await page.goto('/privacy')
   const root = page.locator('[data-feed-view-harness="app"]')
+  const mount = () => page.evaluate(async ({ path, url }) => {
+    const harness = await import(path) as typeof import('./fixtures/feed-view-harness')
+    harness.mountApp(url)
+  }, { path: HARNESS, url })
+  if (await root.count() > 0) {
+    // the next address, on the page that is open
+    await mount()
+  } else {
+    await page.route('https://*.sdbx.app/**', route => route.abort())
+    await hideFknNotice(page)
+    await page.goto('/privacy')
+  }
   await expect(async () => {
-    if (await root.count() === 0) {
-      await page.evaluate(async ({ path, url }) => {
-        const harness = await import(path) as typeof import('./fixtures/feed-view-harness')
-        harness.mountApp(url)
-      }, { path: HARNESS, url })
-    }
+    if (await root.count() === 0) await mount()
     await expect(root.locator('article, main').first()).toBeVisible({ timeout: 15_000 })
   }).toPass({ timeout: 120_000 })
   return root
