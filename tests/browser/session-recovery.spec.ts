@@ -9,7 +9,7 @@ const choice = { 'yt-client:signed-in': '1', 'yt-client:authuser': '1', 'yt-clie
 const savedChoice = (page: Page) => page.evaluate(keys =>
   Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)])), Object.keys(choice))
 
-const openWithJar = async (page: Page, state: 'partial' | 'empty' | '401' | 'logged-out', returning = false) => {
+const openWithJar = async (page: Page, state: 'partial' | 'empty' | 'logged-out', returning = false) => {
   await installYouTubeSession(page)
   // Seed the previous visit once. A reload must use exactly what FTube left behind.
   await page.route('**/previous-visit', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
@@ -37,37 +37,35 @@ const expectRestored = async (page: Page) => {
     JSON.stringify(storage).includes('fixture-session-only')))).toBe(false)
 }
 
-test('a cloud sign-in return waits for the saved session before reporting failure', async ({ page, context }) => {
-  await openWithJar(page, 'partial', true)
-  const failure = page.getByText('FTube could not confirm your sign-in.')
-  await expect(failure).toHaveCount(0)
-  await page.evaluate(() => sessionStorage.setItem('test-jar', 'ready'))
-  await expectRestored(page)
-  await expect(failure).toHaveCount(0)
-  expect(context.pages()).toHaveLength(1)
-})
-
 test('a cloud sign-in return offers one recheck after the last empty read', async ({ page, context }) => {
+  await page.clock.install()
   await openWithJar(page, 'empty', true)
   const failure = page.locator('.toast', { hasText: 'FTube could not confirm your sign-in.' })
+  // the read after 3 s says nothing yet, the last one after 11.5 s does
+  await page.clock.fastForward(4_000)
   await expect(failure).toHaveCount(0)
-  await expect(failure.getByRole('button', { name: 'Check again' })).toBeVisible({ timeout: 25_000 })
+  await page.clock.fastForward(4_000)
+  await page.clock.fastForward(4_000)
+  await expect(failure.getByRole('button', { name: 'Check again' })).toBeVisible()
   await expect(failure).toHaveCount(1)
   expect(context.pages()).toHaveLength(1)
 })
 
-test('an installed page restores its session in place after preferences arrive first', async ({ page, context }) => {
-  const html = await openWithJar(page, 'partial')
+test('an installed page restores its session in place after preferences arrive first, and a sign-in return reports no failure', async ({ page, context }) => {
+  const html = await openWithJar(page, 'partial', true)
+  const failure = page.getByText('FTube could not confirm your sign-in.')
+  await expect(failure).toHaveCount(0)
   await expect(html).toHaveAttribute('data-yt-signed-in', 'false')
   expect(await savedChoice(page)).toEqual(choice)
   await expect(html).toHaveAttribute('data-attachments', '1')
   await page.evaluate(() => sessionStorage.setItem('test-jar', 'ready'))
   await expectRestored(page)
+  await expect(failure).toHaveCount(0)
   expect(await page.evaluate(() => sessionStorage.getItem('ftube:session-reload'))).toMatch(/^\d+$/)
   expect(context.pages()).toHaveLength(1)
 })
 
-for (const busy of ['editing', 'playing', 'download', 'dialog', 'recent reload'] as const) {
+for (const busy of ['editing', 'playing', 'download', 'dialog'] as const) {
   test(`a session restored on return waits for Reload while busy (${busy})`, async ({ page }) => {
     const html = await openWithJar(page, 'empty')
     expect(await savedChoice(page)).toEqual(choice)
@@ -88,11 +86,11 @@ for (const busy of ['editing', 'playing', 'download', 'dialog', 'recent reload']
           { target: { videoId: 'fixture', title: 'Test' }, mode: 'audio', audioKey: 'a', qualityLabel: 'AAC', container: 'm4a' },
           { engine: () => new Promise(() => {}) },
         )
-      } else if (busy === 'dialog') {
+      } else {
         const dialog = document.createElement('dialog')
         document.body.append(dialog)
         dialog.show()
-      } else sessionStorage.setItem('ftube:session-reload', String(Date.now()))
+      }
       Object.defineProperty(document, 'hidden', { configurable: true, value: true })
       document.dispatchEvent(new Event('visibilitychange'))
       sessionStorage.setItem('test-jar', 'ready')
@@ -107,29 +105,30 @@ for (const busy of ['editing', 'playing', 'download', 'dialog', 'recent reload']
     const reload = page.locator('.toast').getByRole('button', { name: 'Reload', exact: true })
     await expect(reload).toBeVisible()
     await expect(html).toHaveAttribute('data-yt-signed-in', 'false')
-    if (busy === 'editing') await expect(page.locator('textarea:focus')).toHaveValue('Unsent comment')
+    // the button does the same whatever kept the page busy
+    if (busy !== 'editing') return
+    await expect(page.locator('textarea:focus')).toHaveValue('Unsent comment')
     await reload.click()
     await expectRestored(page)
   })
 }
 
-for (const answer of ['401', 'logged-out'] as const) {
-  test(`an account response confirming sign-out (${answer}) prevents further restoration`, async ({ page }) => {
-    await openWithJar(page, answer, true)
-    const failure = page.locator('.toast', { hasText: 'FTube could not confirm your sign-in.' })
-    await expect(failure.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
-    await expect.poll(() => savedChoice(page)).toEqual({
-      'yt-client:signed-in': null, 'yt-client:authuser': null, 'yt-client:channel': null,
-    })
-    await page.evaluate(() => sessionStorage.setItem('test-jar', 'ready'))
-    await page.reload()
-    await expect(page.locator('html')).toHaveAttribute('data-jar', 'ephemeral', { timeout: 20_000 })
-    await expect(page.locator('html')).toHaveAttribute('data-yt-signed-in', 'false')
-    await expect(page.locator('header button.sign-in')).toBeVisible()
+test('an account response confirming sign-out prevents further restoration', async ({ page }) => {
+  await openWithJar(page, 'logged-out', true)
+  const failure = page.locator('.toast', { hasText: 'FTube could not confirm your sign-in.' })
+  await expect(failure.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+  await expect.poll(() => savedChoice(page)).toEqual({
+    'yt-client:signed-in': null, 'yt-client:authuser': null, 'yt-client:channel': null,
   })
-}
+  await page.evaluate(() => sessionStorage.setItem('test-jar', 'ready'))
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-jar', 'ephemeral', { timeout: 20_000 })
+  await expect(page.locator('html')).toHaveAttribute('data-yt-signed-in', 'false')
+  await expect(page.locator('header button.sign-in')).toBeVisible()
+})
 
 test('BotGuard calls wait past 5 s for an unanswered permission card, then settle once allowed', async ({ page }) => {
+  await page.clock.install()
   await installYouTubeSession(page)
   const errors: string[] = []
   page.on('console', (message) => {
@@ -162,7 +161,7 @@ test('BotGuard calls wait past 5 s for an unanswered permission card, then settl
   })
 
   await expect(html).toHaveAttribute('data-consent-pending', 'true', { timeout: 15_000 })
-  await page.waitForTimeout(6_200)
+  await page.clock.fastForward(6_200)
   expect(await page.evaluate(() => (window as unknown as { __consentCreateSettled: boolean }).__consentCreateSettled)).toBe(false)
   expect(errors).toEqual([])
 

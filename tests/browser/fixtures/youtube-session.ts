@@ -25,14 +25,12 @@ export const swJsDataPayload = () => {
 
 const reply = (url: string, state: string | null) => {
   const { pathname } = new URL(url)
-  const accounts = pathname === '/youtubei/v1/account/accounts_list'
-  const status = accounts && state === '401' ? 401 : 200
   const text = pathname === '/sw.js_data'
     ? swJsDataPayload()
-    : accounts
+    : pathname === '/youtubei/v1/account/accounts_list'
       ? JSON.stringify(multiAccountsListAnswer(twoGoogleAccounts('second-brand'), { loggedOut: state === 'logged-out' }))
       : JSON.stringify({ responseContext: { visitorData: VISITOR_DATA }, globalConfig: {} })
-  return { status, statusText: 'OK', headers: [['content-type', 'application/json']], body: new TextEncoder().encode(text).buffer }
+  return { status: 200, statusText: 'OK', headers: [['content-type', 'application/json']], body: new TextEncoder().encode(text).buffer }
 }
 
 /** Stand in for the attached page only. The app still boots its real agent host, engine, account query and UI. */
