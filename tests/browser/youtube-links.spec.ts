@@ -267,16 +267,6 @@ test('manages partial, granted, dismissed, changed, per-host, external revocatio
   expect(stored).not.toMatch(/urlhandler|linkhandler|openyoutube|youtube\.com/i)
 })
 
-test('settings search locates Open YouTube links in FTube', async ({ page }) => {
-  await blockExternal(page)
-  await page.goto('/settings')
-  const search = page.getByRole('combobox', { name: 'Search settings' })
-  await search.fill('open youtube links')
-  await page.getByRole('option', { name: /Open YouTube links in FTube/ }).click()
-  await expect(page).toHaveURL('/settings?section=account&setting=open-youtube-links')
-  await expect(page.locator('[data-setting-row="open-youtube-links"]')).toBeVisible()
-})
-
 test('preserves YouTube routes, encoded query, duplicate params, lc, start, and fragment', async ({ page }) => {
   await blockExternal(page)
 

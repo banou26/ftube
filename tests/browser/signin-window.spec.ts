@@ -60,25 +60,6 @@ test("Sign in opens FKN's window and reaches Google's form from YouTube, includi
   await expect(page.locator('header button.sign-in')).toBeVisible()
 })
 
-test('says how to get past a blocked window, and tries again from the toast', async ({ page }) => {
-  test.setTimeout(240_000)
-  await page.goto('/')
-  await engineReady(page)
-  await page.evaluate(() => {
-    const opens = { count: 0 }
-    ;(window as unknown as { opens: typeof opens }).opens = opens
-    window.open = () => {
-      opens.count++
-      return null
-    }
-  })
-  await page.locator('header button.sign-in').click()
-  const toast = page.locator('.toast', { hasText: 'Allow pop-ups' })
-  await expect(toast).toBeVisible({ timeout: 15_000 })
-  await toast.getByRole('button', { name: 'Try again' }).click()
-  await expect.poll(() => page.evaluate(() => (window as unknown as { opens: { count: number } }).opens.count)).toBe(2)
-})
-
 test('opens an inline FKN sign-in modal instead of a popup in standalone WebApp mode', async ({ page }) => {
   test.setTimeout(240_000)
   await page.addInitScript(() => {

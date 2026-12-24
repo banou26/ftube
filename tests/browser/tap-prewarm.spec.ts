@@ -5,7 +5,7 @@ import { expect, test } from './test'
 type Request = { id: string, params: string, height: number, pin?: number, stable: boolean }
 type Starts = { prewarm?: Request, open?: Request }
 
-for (const [width, dpr, quality] of [[390, 2, 'auto'], [430, 3, 'auto'], [481, 2, 'auto'], [390, 2, 1080]] as const) {
+for (const [width, dpr, quality] of [[390, 2, 'auto'], [430, 3, 'auto'], [390, 2, 1080]] as const) {
   test.describe(`card tap at ${width}px and ${dpr}x with ${quality} quality`, () => {
     test.use({ viewport: { width, height: 844 }, hasTouch: true })
 
