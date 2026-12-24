@@ -11,9 +11,10 @@ const fknDismiss = (page: Page) =>
 
 // FKN shows this notice over the bottom corner once the day's free data is used. A dispatched click, never a pointer
 // one: clicking into FKN's frame takes the focus off the page, so a box being typed in closes its suggestions and the
-// spec's next key lands at the start of the box (measured 2026-11-10, the notice up about 1 s after the engine ready)
+// spec's next key lands at the start of the box (measured 2026-11-10, the notice up about 1 s after the engine ready).
+// It can be gone again by then, and without a limit the click would wait for the next one and hold up the test
 export const dismissFknNotice = (page: Page) =>
-  page.addLocatorHandler(fknDismiss(page), dismiss => dismiss.dispatchEvent('click'))
+  page.addLocatorHandler(fknDismiss(page), dismiss => dismiss.dispatchEvent('click', undefined, { timeout: 1_000 }).catch(() => {}))
 
 /** Stop Playwright looking inside a broker frame whose navigation the test is deliberately holding. */
 export const pauseFknNoticeDismissal = (page: Page) => page.removeLocatorHandler(fknDismiss(page))
