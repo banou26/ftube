@@ -1,16 +1,48 @@
 import type { Locator, Page } from '@playwright/test'
+import type { SourceTranscript, SourceWatchMeta } from '../../src/sources/types'
 
-import { expect, plainTest, test } from './test'
+import { installEngineHook } from './mock-engine'
+import { installMockPlayback } from './mock-playback'
+import { expect, test } from './test'
 
-/* The transcript against the live source. g6Die8gVFn0 (12:59) has six chapters and dQw4w9WgXcQ none, as youtube.com
-   showed them on 2026-11-10. The specs read the lines off the page rather than naming them, so a caption edit upstream
-   does not break them. Specs that play and seek far run in plainTest, which upstream lets past its preview limit. */
+/* The transcript of a made-up video with six chapters, and of the live source's dQw4w9WgXcQ, which has none. Of
+   YouTube's own chapters and search only that they are there is checked, on g6Die8gVFn0. */
 
 const player = (page: Page) => page.locator('[data-player-root]')
 const video = (page: Page) => player(page).locator('video')
 const currentTime = (page: Page) => video(page).evaluate(element => (element as HTMLVideoElement).currentTime)
 
-const openTranscript = async (page: Page, id: string) => {
+// The fifth chapter starts at a fraction, and the last two before their first lines. One line in ten has the word to
+// search for.
+const CHAPTERS = [0, 30, 50, 70, 98.544, 150]
+
+const installTranscript = async (page: Page, secondsPerLine: number) => {
+  await installMockPlayback(page)
+  await installEngineHook(page, ({ starts, step }) => {
+    const chapters = starts.map((startSeconds, index) => ({ title: `Part ${index + 1}`, startSeconds }))
+    const lines = Array.from({ length: Math.floor(180 / step) }, (_, index) => ({
+      startSeconds: index * step,
+      timestamp: `${Math.floor(index * step / 60)}:${String(index * step % 60).padStart(2, '0')}`,
+      text: `Made-up line ${index + 1}${index % 10 ? '' : ' in amber'}`,
+    })).filter(({ startSeconds }) => !(startSeconds >= 98 && startSeconds < 102) && !(startSeconds >= 150 && startSeconds < 154))
+    const sections = chapters.map(({ title, startSeconds }, index) => ({
+      title: `Chapter ${index + 1}: ${title}`,
+      startSeconds,
+      lines: lines.filter(line => line.startSeconds >= startSeconds && line.startSeconds < (starts[index + 1] ?? 180)),
+    }))
+    return {
+      call: async ({ method, args, next }): Promise<unknown> => {
+        if (method === 'watch') return { ...await next(...args) as SourceWatchMeta, chapters, transcriptPanel: { panelId: 'panel', params: 'params' } }
+        if (method === 'transcript') return { sections, searchToken: 'token' } satisfies SourceTranscript
+        if (method !== 'transcriptSearch') return next(...args)
+        const found = lines.filter(line => line.text.includes(args[1] as string))
+        return { sections: found.length ? [{ lines: found }] : [] } satisfies SourceTranscript
+      },
+    }
+  }, { starts: CHAPTERS, step: secondsPerLine })
+}
+
+const openTranscript = async (page: Page, id = 'dockvid0001') => {
   await page.goto(`/watch?v=${id}`)
   await expect.poll(() => currentTime(page).catch(() => 0), { timeout: 120_000, message: 'playback did not start' }).toBeGreaterThan(0.5)
   const box = page.locator('main div:has(> .snippet)')
@@ -44,10 +76,10 @@ const following = (panel: Locator) => panel.locator('.transcript-lines').evaluat
 
 const atTenth = (state: { offset?: number }) => state.offset !== undefined && state.offset > 0.05 && state.offset < 0.15
 
-plainTest('opens from the description beside the player, follows the line playing, and a line or a heading seeks to its start', async ({ page }) => {
-  plainTest.setTimeout(300_000)
+test('opens from the description beside the player, follows the line playing, and a line or a heading seeks to its start', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
-  await openTranscript(page, 'g6Die8gVFn0')
+  await installTranscript(page, 2)
+  await openTranscript(page)
   await expect.poll(() => page.evaluate(() => scrollY), { message: 'the page goes back up to the player' }).toBe(0)
 
   // youtube.com heads the list of a video with chapters "In this video", with a chip for each list
@@ -90,12 +122,14 @@ plainTest('opens from the description beside the player, follows the line playin
   // as on youtube.com, a line leaves a paused video paused
   expect(await video(page).evaluate(element => (element as HTMLVideoElement).paused)).toBe(true)
 
-  // The fifth chapter starts at 9:38.544, before its first line at 9:42. The displayed clock drops
-  // the fraction, but a paused seek should still land at the precise boundary used by the chapter list.
+  // the displayed clock drops the fraction, but a paused seek still lands at the precise boundary of the chapter list
   await panel.getByRole('button', { name: /^Chapter 5: / }).click()
-  await expect.poll(() => currentTime(page)).toBeCloseTo(578.544, 1)
+  await expect.poll(() => currentTime(page)).toBeCloseTo(98.544, 2)
   expect(await video(page).evaluate(element => (element as HTMLVideoElement).paused)).toBe(true)
-  await expect(panel.getByRole('button', { name: /^Chapter 5: / })).toHaveAttribute('aria-current', 'true')
+  // the highlight counts whole seconds, so it is checked on a chapter that starts on one
+  await panel.getByRole('button', { name: /^Chapter 6: / }).click()
+  await expect.poll(() => currentTime(page)).toBe(150)
+  await expect(panel.getByRole('button', { name: /^Chapter 6: / })).toHaveAttribute('aria-current', 'true')
   await expect(panel.locator('.transcript-line[aria-current="true"]')).toHaveCount(0)
 
   await panel.getByRole('tab', { name: 'Chapters' }).click()
@@ -106,19 +140,21 @@ plainTest('opens from the description beside the player, follows the line playin
   await expect(panel).toBeVisible()
 })
 
-plainTest('stops following once the list is scrolled until Sync to video time, and searches as youtube.com does', async ({ page }) => {
-  plainTest.setTimeout(300_000)
+test('stops following once the list is scrolled until Sync to video time, and searches as youtube.com does', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
-  await openTranscript(page, 'g6Die8gVFn0')
+  await installTranscript(page, 1)
+  await openTranscript(page)
   const panel = page.locator('main aside section[aria-label="Transcript"]')
-  await seek(page, 300, true)
+  await seek(page, 110, true)
   await expect.poll(async () => atTenth(await following(panel)), { timeout: 30_000 }).toBe(true)
 
   await panel.locator('.transcript-lines').hover()
   await page.mouse.wheel(0, -800)
   const sync = panel.getByRole('button', { name: 'Sync to video time' })
   await expect(sync).toBeVisible()
-  await page.waitForTimeout(3_000)
+  // two more lines, so the list had a second to follow the first of them
+  const { active } = await following(panel)
+  await expect.poll(async () => (await following(panel)).active).toBeGreaterThan(active + 1)
   expect(atTenth(await following(panel)), 'the list stays where it was scrolled').toBe(false)
   await sync.click()
   await expect(sync).toBeHidden()
@@ -126,15 +162,29 @@ plainTest('stops following once the list is scrolled until Sync to video time, a
 
   const all = await panel.locator('.transcript-line').count()
   const search = panel.getByRole('textbox', { name: 'Search transcript' })
-  await search.fill('OLED')
+  await search.fill('amber')
   await search.press('Enter')
   await expect.poll(() => panel.locator('.transcript-line').count(), { timeout: 30_000 }).toBeLessThan(all)
-  for (const line of await panel.locator('.transcript-line').allTextContents()) expect(line).toMatch(/oled/i)
+  for (const line of await panel.locator('.transcript-line').allTextContents()) expect(line).toContain('amber')
   await search.fill('zzqqxxnothing')
   await search.press('Enter')
   await expect(panel.getByText('No results found.')).toBeVisible({ timeout: 30_000 })
   await panel.getByRole('button', { name: 'Clear' }).click()
   await expect(panel.locator('.transcript-line')).toHaveCount(all)
+})
+
+test('YouTube still gives a transcript by chapter, and searches it', { tag: '@youtube' }, async ({ page }) => {
+  test.setTimeout(240_000)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await openTranscript(page, 'g6Die8gVFn0')
+  const panel = page.locator('main aside section[aria-label="Transcript"]')
+  await expect(panel.locator('.transcript-chapter').first()).toHaveText(/^Chapter 1: /, { timeout: 30_000 })
+  const all = await panel.locator('.transcript-line').count()
+  const search = panel.getByRole('textbox', { name: 'Search transcript' })
+  await search.fill('the')
+  await search.press('Enter')
+  await expect.poll(() => panel.locator('.transcript-line').count(), { timeout: 30_000 }).toBeLessThan(all)
+  await expect(panel.locator('.transcript-line').first()).toContainText(/the/i)
 })
 
 test('opens under the player at 412 px, headed Transcript with no chips for a video without chapters', async ({ page }) => {
