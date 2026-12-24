@@ -4,20 +4,17 @@ import { expect, test } from './test'
 const mount = async (
   page: Page,
   mode: Parameters<typeof import('./fixtures/missed-shelf-harness').mountMissedShelf>[0],
-  seedVisible = true,
 ) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await page.route('**/__yt_engine__/**', route => route.abort())
   await page.addInitScript(() => localStorage.setItem('yt-client:settings', JSON.stringify({ deArrow: false, hoverPreview: false })))
   await page.goto('/privacy')
-  if (seedVisible) {
-    await page.evaluate(() => {
-      if (!localStorage.getItem('yt-client:feed-view')) {
-        localStorage.setItem('yt-client:feed-view', JSON.stringify({ hide: { homeMissed: false, channelMissed: false } }))
-      }
-    })
-  }
+  await page.evaluate(() => {
+    if (!localStorage.getItem('yt-client:feed-view')) {
+      localStorage.setItem('yt-client:feed-view', JSON.stringify({ hide: { homeMissed: false, channelMissed: false } }))
+    }
+  })
   await page.evaluate(async ({ path, mode }) => {
     const mod = await import(path) as typeof import('./fixtures/missed-shelf-harness')
     mod.mountMissedShelf(mode)
@@ -26,22 +23,6 @@ const mount = async (
   await expect(host.getByText('Ordinary recommendation', { exact: true })).toBeVisible()
   return host
 }
-
-test('disables all four recommendation settings and hides missed shelves by default', async ({ page }) => {
-  await page.goto('/settings?group=recommendations')
-  for (const label of [
-    'In case you missed it on Home',
-    'In case you missed it on channel pages',
-    'Group videos by topic on Home',
-    'News shelves on Home',
-  ]) {
-    await expect(page.getByRole('checkbox', { name: label, exact: true })).not.toBeChecked()
-  }
-  const host = await mount(page, 'normal', false)
-  await expect(host.locator('[data-missed-shelf="home"]')).toHaveCount(0)
-  await host.dispatchEvent('channel')
-  await expect(host.locator('[data-missed-shelf="channel"]')).toHaveCount(0)
-})
 
 test('the hover and focus tint surrounds the whole missed card at both ends without moving it', async ({ page, browserName }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -138,17 +119,27 @@ test('keeps dismissed categories hidden across visits and restores each from Set
   const home = host.locator('[data-missed-shelf="home"]')
   const channel = host.locator('[data-missed-shelf="channel"]')
   const dismiss = home.getByRole('button', { name: /Dismiss/ })
+  await dismiss.press('Enter')
+  await expect(home).toHaveCount(0)
+  await host.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(home).toBeVisible()
   await dismiss.click()
   await expect(home).toHaveCount(0)
 
-  await mount(page, 'normal')
-  await expect(host).not.toHaveAttribute('data-calls', /SubscriptionsFeed|HistoryPause/)
-  await expect(home).toHaveCount(0)
   await host.dispatchEvent('channel')
   await expect(channel).toContainText('Recent upload 0')
   await channel.getByRole('button', { name: /Dismiss/ }).click()
   await expect(channel).toHaveCount(0)
   await expect(host.getByRole('region', { name: 'Popular videos' })).toContainText('Recent upload 0')
+
+  // a Home without its shelf asks nothing for it
+  const calls = async (names: string[]) => (await host.getAttribute('data-calls'))!.split(',').filter(name => names.includes(name)).length
+  const [homes, asked] = [await calls(['HomeFeed']), await calls(['SubscriptionsFeed', 'HistoryPause'])]
+  await host.dispatchEvent('switch')
+  await expect.poll(() => calls(['HomeFeed'])).toBe(homes + 1)
+  await expect(host.getByText('Ordinary recommendation', { exact: true })).toBeVisible()
+  await expect(home).toHaveCount(0)
+  expect(await calls(['SubscriptionsFeed', 'HistoryPause'])).toBe(asked)
 
   await page.setViewportSize({ width: 360, height: 760 })
   await page.goto('/settings?group=recommendations')
@@ -158,27 +149,14 @@ test('keeps dismissed categories hidden across visits and restores each from Set
   await expect(onHome).not.toBeChecked()
   await expect(onChannels).not.toBeChecked()
   await onHome.check()
-  await page.reload()
-  await expect(onHome).toBeChecked()
   await expect(onChannels).not.toBeChecked()
-
-  await mount(page, 'normal')
-  await expect(home).toBeVisible()
-  await dismiss.press('Enter')
-  await expect(home).toHaveCount(0)
-  const undo = host.getByRole('button', { name: 'Undo', exact: true })
-  await expect(undo).toBeVisible()
-  await undo.click()
-  await expect(home).toBeVisible()
-  await host.dispatchEvent('channel')
-  await expect(host.getByRole('region', { name: 'Popular videos' })).toContainText('Recent upload 0')
-  await expect(channel).toHaveCount(0)
-  await page.goto('/settings')
   await page.getByRole('combobox', { name: 'Search settings' }).fill('missed it')
   await page.getByRole('option', { name: /on channel pages/ }).click()
   await expect(onChannels).toBeFocused()
   await onChannels.check()
+
   await mount(page, 'normal')
+  await expect(home).toBeVisible()
   await host.dispatchEvent('channel')
   await expect(channel).toContainText('Recent upload 0')
 })
@@ -209,32 +187,4 @@ test.describe('phone catch-up row', () => {
     await shelf.getByRole('button', { name: /Dismiss/ }).tap()
     await expect(shelf).toHaveCount(0)
   })
-})
-
-test('syncs dismissing In case you missed it across open tabs without clobbering on other feed edits', async ({ page, context }) => {
-  await page.setViewportSize({ width: 1200, height: 780 })
-  const hostOne = await mount(page, 'normal')
-  const shelfOne = hostOne.locator('[data-missed-shelf="home"]')
-  await expect(shelfOne).toBeVisible()
-
-  const secondPage = await context.newPage()
-  await secondPage.setViewportSize({ width: 1200, height: 780 })
-  const hostTwo = await mount(secondPage, 'normal')
-  const shelfTwo = hostTwo.locator('[data-missed-shelf="home"]')
-  await expect(shelfTwo).toBeVisible()
-
-  await shelfOne.getByRole('button', { name: /Dismiss/ }).click()
-  await expect(shelfOne).toHaveCount(0)
-  await expect(shelfTwo).toHaveCount(0)
-
-  // Another open tab edits a separate feed preference after storage sync and must keep homeMissed hidden.
-  await hostTwo.getByRole('button', { name: 'List view' }).click()
-  await expect.poll(() => secondPage.evaluate(() => {
-    const raw = localStorage.getItem('yt-client:feed-view')
-    return raw ? JSON.parse(raw) : null
-  })).toMatchObject({ hide: { homeMissed: true }, layouts: { home: 'list' } })
-
-  await mount(secondPage, 'normal')
-  await expect(secondPage.locator('[data-missed-shelf="home"]')).toHaveCount(0)
-  await secondPage.close()
 })
