@@ -1,4 +1,6 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
+
+import type { SeekHandle } from '../../src/theme/seek-handle'
 
 import { holdEnginePlayback } from './mock-engine'
 import { answerSong, installMockSong } from './mock-song'
@@ -250,6 +252,40 @@ const openPlayableShorts = async (page: Page, boards: typeof board[] = []) => {
   await expect(root.locator('[data-short-id="short-1"] .scrubber')).toBeVisible()
   return root
 }
+
+test('a custom seek handle rests inside the Shorts stage, and the default dot shows only under the pointer', async ({ page }) => {
+  const root = await openPlayableShorts(page)
+  const stage = root.locator('[data-short-id="short-1"] .stage')
+  const scrubber = stage.locator('.scrubber')
+  const choose = (handle: SeekHandle) => page.evaluate(async ({ path, handle }) => {
+    const { updateSettings } = await import(path) as typeof import('../../src/settings')
+    updateSettings({ seekHandle: handle })
+  }, { path: '/src/settings.ts', handle })
+  const width = (knob: Locator) => knob.evaluate(element => element.getBoundingClientRect().width)
+
+  for (const handle of [{ kind: 'emoji', value: '🚀' }, { kind: 'icon', value: 'Star' }] as const) {
+    await choose(handle)
+    const knob = scrubber.locator(`[data-seek-handle="${handle.kind}"]`)
+    await expect(handle.kind === 'icon' ? knob.locator('svg') : knob.filter({ hasText: handle.value })).toBeVisible()
+    await expect(stage.locator('.scrubber:hover')).toHaveCount(0)
+    // it grows into place
+    await expect.poll(() => width(knob), { message: `the ${handle.kind} at rest` }).toBeGreaterThanOrEqual(12)
+    const [box, around] = [(await knob.boundingBox())!, (await stage.boundingBox())!]
+    expect(box.height).toBeGreaterThanOrEqual(12)
+    expect(box.x).toBeGreaterThanOrEqual(around.x)
+    expect(box.x + box.width).toBeLessThanOrEqual(around.x + around.width)
+    expect(box.y).toBeGreaterThanOrEqual(around.y)
+    expect(box.y + box.height).toBeLessThanOrEqual(around.y + around.height)
+  }
+
+  await choose({ kind: 'default' })
+  const dot = scrubber.locator('[data-seek-handle="default"]')
+  await expect.poll(() => width(dot)).toBe(0)
+  await scrubber.hover()
+  await expect.poll(() => width(dot)).toBeGreaterThan(0)
+  await page.mouse.move(4, 200)
+  await expect.poll(() => width(dot)).toBe(0)
+})
 
 test('the Shorts pager leaves the action rail clear in a tall window without comments', async ({ page }) => {
   const root = await openPlayableShorts(page)
