@@ -3,6 +3,7 @@ import type { SessionRead } from '../../../src/engine/session-recovery'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { afterCloudCheck, canReloadForSession, setSessionRecoveryHandler, watchSessionRecovery } from '../../../src/engine/session-recovery'
+import { markSignedIn, readSignedIn } from '../../../src/engine/signed-in'
 
 describe('recovering a saved sign-in', () => {
   const page = new EventTarget()
@@ -68,6 +69,35 @@ describe('recovering a saved sign-in', () => {
     const next = vi.fn()
     afterCloudCheck(next)
     expect(next).toHaveBeenCalledOnce()
+  })
+
+  it.each<[string, (SessionRead | Error)[], boolean]>([
+    ['empty at both', [{ emptyJar: true }, { emptyJar: true }], false],
+    ['unknown at first', [new Error('unavailable'), { emptyJar: true }], true],
+    ['unknown at last', [{ emptyJar: true }, {}], true],
+  ])('ends a stored sign-in once its jar was empty at the last two looks, and then answers a sign-in that just returned (%s)', async (_jar, reads, stays) => {
+    const stored = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+      removeItem: (key: string) => stored.delete(key),
+    })
+    markSignedIn()
+    const read = vi.fn<() => Promise<SessionRead>>()
+    for (const answer of reads) {
+      if (answer instanceof Error) read.mockRejectedValueOnce(answer)
+      else read.mockResolvedValueOnce(answer)
+    }
+    const atMissing: boolean[] = []
+    stop = watchSessionRecovery({ read, current: readSignedIn, onInstalled: () => () => {} })
+    afterCloudCheck(() => atMissing.push(readSignedIn()))
+    await vi.advanceTimersByTimeAsync(11_000)
+    expect(readSignedIn()).toBe(true)
+    expect(atMissing).toEqual([])
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(readSignedIn()).toBe(stays)
+    expect(atMissing).toEqual([stays])
+    expect(recovered).not.toHaveBeenCalled()
   })
 
   it('retries a same-document restore after a long background suspension, then removes every listener', async () => {

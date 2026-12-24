@@ -1,8 +1,8 @@
 /**
  * `localStorage['yt-client:signed-in']`, set once a sign-in ended signed in. Combined with `yt-client:auth-source`,
  * it decides the jar of the FKN page (`'synced'` for cloud sign-in, `'ephemeral'` when signed out or using
- * the browser's own session via the FKN extension). Cleared on sign-out, and by the engine only on an answer that
- * says the session ended or its permission was declined, never on a transient failure.
+ * the browser's own session via the FKN extension). Cleared on sign-out, and by the engine once YouTube says the session
+ * ended, its permission was declined or its jar stays empty, never on a transient failure.
  */
 export const SIGNED_IN_KEY = 'yt-client:signed-in'
 
@@ -19,7 +19,8 @@ const STORED_SOURCE: Record<AuthSource, string> = { cloud: 'synced', browser: 'b
 
 /**
  * `localStorage['yt-client:follow-sign-in']`, for a sign-in that the person saved to their FKN account on another device
- * (follow-sign-in.ts): the day it was last looked for here, or `'off'` after a sign-out. A sign-in here removes it.
+ * (follow-sign-in.ts): the day or the hour in which this one looks for it no more, or `'off'` after a sign-out. A sign-in
+ * here removes it.
  */
 export const FOLLOW_KEY = 'yt-client:follow-sign-in'
 

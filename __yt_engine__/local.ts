@@ -67,7 +67,7 @@ const readBrowserSession = async (
       ))
       const value = sapisid?.value || secure?.value
       if (login?.value && value) return { cookie: `SAPISID=${value}` }
-      return { emptyBrowserJar: login === null && sapisid === null && secure === null }
+      return { emptyJar: login === null && sapisid === null && secure === null }
     } catch (error) {
       return { denied: browserSession.isPermissionDenied?.(error) }
     }
@@ -204,7 +204,7 @@ export const startLocalEngine = async ({
         read: async () => {
           if (!agentHost.isInstalled()) return {}
           const cookie = normalizeSessionCookie(await pageCookie())
-          return cookie ? { cookie } : {}
+          return cookie ? { cookie } : { emptyJar: true }
         },
       })
     } else if (browserReadTimedOut && lateBrowserRead) {

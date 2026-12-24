@@ -35,8 +35,8 @@ export const canReloadForSession = () => {
   }
 }
 
-/** A missing cookie alone leaves the saved choice intact until sign-out is confirmed. */
-export type SessionRead = { cookie?: string, denied?: boolean, emptyBrowserJar?: boolean }
+/** `emptyJar`: the cookies were read, and no session is among them. One such read leaves the stored sign-in as it is. */
+export type SessionRead = { cookie?: string, denied?: boolean, emptyJar?: boolean }
 
 /** Only a complete read can restart the engine. A confirmed sign-out ends recovery. */
 export const applyLateSession = (result: SessionRead) => {
@@ -48,6 +48,8 @@ export const applyLateSession = (result: SessionRead) => {
  * A persistent frame can restore its jar in place, without another installation.
  * Cover the delayed store reads, then recheck only on a return or a fresh attachment.
  * These probes must never request a new permission or attach another frame.
+ * A jar that is empty twice in a row up to the last of them ends the stored sign-in: the browser signed out of YouTube, or
+ * FKN emptied FTube's own jar, as it does once the person signs out of FKN or removes the sign-in there.
  */
 export const watchSessionRecovery = ({
   read, current, onInstalled,
@@ -78,6 +80,11 @@ export const watchSessionRecovery = ({
       window.removeEventListener('online', resume)
     }
   }
+  const missing = () => {
+    if (!cloud || checking !== cloud) return
+    checking = undefined
+    cloud.onMissing?.()
+  }
   const probe = (final = false) => {
     if (stopped) return
     if (!current()) return stop()
@@ -90,23 +97,22 @@ export const watchSessionRecovery = ({
     void read().then(result => {
       if (stopped || !current()) return stop()
       if (!result.denied && (document.hidden || pending)) return
-      // The extension can confirm all three cookies are absent. Require two
-      // successful empty snapshots ending at the final check, never a frame read.
-      const expired = final && previouslyEmpty && result.emptyBrowserJar
-      previouslyEmpty = Boolean(result.emptyBrowserJar)
-      if (!expired && !result.denied && !result.cookie) return
-      stop()
-      if (expired) clearSignedIn()
-      else applyLateSession(result)
+      const expired = final && previouslyEmpty && result.emptyJar
+      previouslyEmpty = Boolean(result.emptyJar)
+      if (expired) {
+        clearSignedIn()
+        missing()
+        stop()
+      } else if (result.denied || result.cookie) {
+        stop()
+        applyLateSession(result)
+      }
     }, () => { previouslyEmpty = false }).finally(() => {
       reading = false
       const next = pending
       pending = undefined
       if (next) next()
-      else if (final && cloud && checking === cloud && !document.hidden && current()) {
-        checking = undefined
-        cloud.onMissing?.()
-      }
+      else if (final && !document.hidden && current()) missing()
     })
   }
   // The initial cloud read has already waited 1.5 s. Mirage's store can catch up
