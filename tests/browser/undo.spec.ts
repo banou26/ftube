@@ -100,6 +100,7 @@ test('expires undo after the toast disappears and stops Ctrl+Z from restoring ex
     ]))
   })
 
+  await page.clock.install()
   await page.goto('/feed/groups')
   const main = page.locator('main')
   await expect(main.getByRole('link', { name: /ExpireGroup/ })).toBeVisible()
@@ -109,7 +110,8 @@ test('expires undo after the toast disappears and stops Ctrl+Z from restoring ex
 
   const undoBtn = page.getByRole('status').getByRole('button', { name: 'Undo' })
   await expect(undoBtn).toBeVisible()
-  await expect(undoBtn).toBeHidden({ timeout: 8_000 })
+  await page.clock.fastForward(6_000)
+  await expect(undoBtn).toBeHidden()
 
   await page.keyboard.press('ControlOrMeta+z')
   await expect(main.getByRole('link', { name: /ExpireGroup/ })).toHaveCount(0)

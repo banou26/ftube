@@ -329,7 +329,9 @@ test('wraps long Pop timed comments within narrow 390px and desktop player bound
     playerWidth: 800,
     playerHeight: 450,
   }))
-  await expect(overlay.locator('[data-overlay-item]')).toHaveCount(0, { timeout: 10_000 })
+  // a seek clears the bubble at once
+  await page.evaluate(() => window.__timedCommentsHarness?.seekTo(0))
+  await expect(overlay.locator('[data-overlay-item]')).toHaveCount(0)
   for (const t of [10.2, 20.2, 30.2, 40.2, 50.2, 60.2]) {
     await page.evaluate((next) => window.__timedCommentsHarness?.advanceTime(next), t)
   }
@@ -515,6 +517,7 @@ test('freezes timed comment animation and expiry timer while video playback is p
     }))
   })
 
+  await page.clock.install()
   const player = await mountHarness(page, { videoId: 'video-1' })
   const overlay = player.locator('[data-overlay-source="timed-comments"]')
   await expect(overlay).toBeAttached()
@@ -535,7 +538,7 @@ test('freezes timed comment animation and expiry timer while video playback is p
   expect(pausedBox).not.toBeNull()
 
   // Wait past the full 2s display duration while paused: the item must stay mounted and motionless.
-  await page.waitForTimeout(2300)
+  await page.clock.fastForward(2_300)
   await expect(item).toHaveCount(1)
   const stillPausedBox = await item.boundingBox()
   expect(stillPausedBox).not.toBeNull()
@@ -545,5 +548,6 @@ test('freezes timed comment animation and expiry timer while video playback is p
   await player.getByRole('button', { name: 'Play', exact: true }).click()
   await expect.poll(() => page.evaluate(() => window.__timedCommentsHarness?.paused())).toBe(false)
   await expect(item).toHaveCSS('animation-play-state', 'running')
-  await expect(item).toHaveCount(0, { timeout: 4000 })
+  await page.clock.fastForward(2_100)
+  await expect(item).toHaveCount(0)
 })
