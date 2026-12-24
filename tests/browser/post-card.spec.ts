@@ -4,7 +4,7 @@ import { expect, hideFknNotice, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/post-card-harness.tsx'
 
-const mountVariant = async (page: Page, variant: 'single' | 'multi' | 'members' | 'text-only' | 'video' | 'shelf') => {
+const mountVariant = async (page: Page, variant: 'single' | 'multi' | 'text-only' | 'video' | 'shelf') => {
   await hideFknNotice(page)
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
@@ -76,12 +76,6 @@ test('clicking a multi-image post thumbnail opens lightbox and navigates with bu
 
   await page.keyboard.press('ArrowRight')
   await expect(viewer.locator('img')).toHaveAttribute('src', /Slide%20Three/)
-})
-
-test('displays members-only badge pill on members-only posts', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 })
-  const host = await mountVariant(page, 'members')
-  await expect(host.locator('.members-only-pill')).toContainText('Members only')
 })
 
 test('lays out text-only and video posts cleanly without duplicate video thumbnails (APP-1049)', async ({ page }) => {

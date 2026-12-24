@@ -42,7 +42,7 @@ test('keeps expanded content, reactions, media and discussion across layouts and
   await button(host, 'Popular').click()
   await expect(button(poll, 'Show less')).toBeVisible()
   await expect(button(poll, 'Like post')).toHaveAttribute('aria-pressed', 'true')
-  await expect(poll.locator('.members-only-pill')).toBeVisible()
+  await expect(poll.locator('.members-only-pill')).toHaveText('Members only')
   await expect(poll.getByText('Creator', { exact: true })).toBeVisible()
   await expect(poll.getByRole('link', { name: '12 comments' })).toHaveAttribute('href', '/post/poll')
   await expect(host.locator('.post-video a').first()).toHaveAttribute('href', /watch\?v=watchme/)

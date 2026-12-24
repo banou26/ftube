@@ -16,7 +16,7 @@ export const MULTI_IMAGE_URLS = [
   svgDataUrl('#7e22ce', 'Slide Three'),
 ] as const
 
-export const mountPostCardHarness = (variant: 'single' | 'multi' | 'members' | 'text-only' | 'video' | 'shelf') => {
+export const mountPostCardHarness = (variant: 'single' | 'multi' | 'text-only' | 'video' | 'shelf') => {
   const app = document.getElementById('app')
   if (app) app.hidden = true
   document.querySelectorAll('[data-post-card-harness]').forEach(node => node.remove())
@@ -101,31 +101,22 @@ export const mountPostCardHarness = (variant: 'single' | 'multi' | 'members' | '
             publishedText: '3 hours ago',
             author: { id: 'UC-post', name: 'Text Creator' },
           }
-        : variant === 'video'
-          ? {
-              id: 'post-video-1',
-              text: 'Check out our newest breakdown video!',
-              publishedText: '8 hours ago',
-              attachedImage: VIDEO_THUMB_URL,
-              attachedVideo: {
-                id: 'vid-post-1',
-                title: 'GTA 6 First Two Hours Breakdown',
-                thumbnail: VIDEO_THUMB_URL,
-                durationSeconds: 719,
-                viewCount: '143K views',
-                publishedText: '8 days ago',
-                channel: { id: 'UC-ign', name: 'IGN', isVerified: true },
-              },
-              author: { id: 'UC-ign', name: 'IGN', avatar: SINGLE_IMAGE_URL, isVerified: true },
-            }
-          : {
-              id: 'post-members-1',
-              text: 'Exclusive perks post',
-              publishedText: '19 hours ago',
-              isMembersOnly: true,
-              membersOnlyLabel: 'Members only',
-              author: { id: 'UC-post', name: 'Member Creator' },
-            }
+        : {
+            id: 'post-video-1',
+            text: 'Check out our newest breakdown video!',
+            publishedText: '8 hours ago',
+            attachedImage: VIDEO_THUMB_URL,
+            attachedVideo: {
+              id: 'vid-post-1',
+              title: 'GTA 6 First Two Hours Breakdown',
+              thumbnail: VIDEO_THUMB_URL,
+              durationSeconds: 719,
+              viewCount: '143K views',
+              publishedText: '8 days ago',
+              channel: { id: 'UC-ign', name: 'IGN', isVerified: true },
+            },
+            author: { id: 'UC-ign', name: 'IGN', avatar: SINGLE_IMAGE_URL, isVerified: true },
+          }
 
   const host = document.createElement('div')
   host.setAttribute('data-post-card-harness', variant)
