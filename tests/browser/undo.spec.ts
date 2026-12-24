@@ -137,26 +137,24 @@ test('restores removed playlist rows in original position (middle, first, last) 
     await expect(harness.locator('.rows .row')).toHaveCount(3, { timeout: 30_000 })
     expect(await titles()).toEqual(['Alpha Video', 'Beta Video', 'Gamma Video'])
 
+    // Undo adds the video again, at the end, and then moves it to its place: wait for the order, not for the third row
     // 1. Middle row removal -> Undo moves new entry back after predecessor s1
     await harness.getByRole('button', { name: 'Remove Beta Video from this playlist' }).click()
     await expect(harness.locator('.rows .row')).toHaveCount(2)
     await page.getByRole('status').getByRole('button', { name: 'Undo' }).last().click()
-    await expect(harness.locator('.rows .row')).toHaveCount(3)
-    expect(await titles()).toEqual(['Alpha Video', 'Beta Video', 'Gamma Video'])
+    await expect.poll(titles).toEqual(['Alpha Video', 'Beta Video', 'Gamma Video'])
 
     // 2. First row removal -> Undo moves new entry to index 0 (afterSetVideoId omitted)
     await harness.getByRole('button', { name: 'Remove Alpha Video from this playlist' }).click()
     await expect(harness.locator('.rows .row')).toHaveCount(2)
     await page.getByRole('status').getByRole('button', { name: 'Undo' }).last().click()
-    await expect(harness.locator('.rows .row')).toHaveCount(3)
-    expect(await titles()).toEqual(['Alpha Video', 'Beta Video', 'Gamma Video'])
+    await expect.poll(titles).toEqual(['Alpha Video', 'Beta Video', 'Gamma Video'])
 
     // 3. Last row removal -> Undo restores at end without calling movePlaylistItem
     await harness.getByRole('button', { name: 'Remove Gamma Video from this playlist' }).click()
     await expect(harness.locator('.rows .row')).toHaveCount(2)
     await page.getByRole('status').getByRole('button', { name: 'Undo' }).last().click()
-    await expect(harness.locator('.rows .row')).toHaveCount(3)
-    expect(await titles()).toEqual(['Alpha Video', 'Beta Video', 'Gamma Video'])
+    await expect.poll(titles).toEqual(['Alpha Video', 'Beta Video', 'Gamma Video'])
 
     const moves = await page.evaluate(() => window.__playlistUndoHarness?.moves ?? [])
     expect(moves).toEqual([

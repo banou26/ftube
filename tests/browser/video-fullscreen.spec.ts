@@ -1,3 +1,5 @@
+import type { Locator } from '@playwright/test'
+
 import { installMockPlayback } from './mock-playback'
 import { expect, test } from './test'
 
@@ -31,12 +33,21 @@ test('the fullscreen button enters and exits video-only presentation on a tap wi
       webkitExitFullscreen: { value: () => change(false) },
     })
   })
+  // the controls hide while it plays, and a tap on the video shows them again
+  const controls = root.getByLabel('Seek', { exact: true }).locator('..')
+  const press = (button: Locator) => expect(async () => {
+    if (!await controls.evaluate(el => el.classList.contains('visible'))) {
+      const box = (await video.boundingBox())!
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+    }
+    await button.tap({ timeout: 1_000 })
+  }).toPass({ timeout: 30_000 })
   const enter = root.getByRole('button', { name: 'Full screen', exact: true })
   const before = await video.evaluate(v => (v as HTMLVideoElement).currentTime)
-  await enter.tap()
+  await press(enter)
   await expect(video).toHaveAttribute('data-presentation', 'native')
   expect(await page.evaluate(() => document.fullscreenElement)).toBeFalsy()
-  await root.getByRole('button', { name: 'Exit full screen', exact: true }).tap()
+  await press(root.getByRole('button', { name: 'Exit full screen', exact: true }))
   await expect(video).toHaveAttribute('data-presentation', 'inline')
   await expect(enter).toBeVisible()
   await expect.poll(() => video.evaluate(v => (v as HTMLVideoElement).currentTime)).toBeGreaterThan(before)
