@@ -1,8 +1,7 @@
 import type { Page } from '@playwright/test'
 
+import { installMockPlayback } from './mock-playback'
 import { expect, test } from './test'
-
-const VIDEO = '/watch?v=dQw4w9WgXcQ'
 
 type RgbPixel = { r: number, g: number, b: number, a: number }
 
@@ -34,9 +33,25 @@ const sampleScreenshotPixels = async (
 const maxChannel = (pixel: RgbPixel) => Math.max(pixel.r, pixel.g, pixel.b)
 
 test('ambient glow fills video bars in theater mode, glows outside the frame, avoids overflow, and toggles in settings', async ({ page }) => {
-  test.setTimeout(180_000)
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto(VIDEO)
+  await installMockPlayback(page)
+  await page.goto('/watch?v=dockvid0001')
+
+  // a bright picture that sends frames as a playing video does, which is when the glow and the bars are painted
+  await page.locator('[data-player-root] video').evaluate(async (element) => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 320, height: 180 })
+    const context = canvas.getContext('2d')!
+    const paint = () => {
+      context.fillStyle = '#e0a030'
+      context.fillRect(0, 0, canvas.width, canvas.height)
+    }
+    paint()
+    setInterval(paint, 100)
+    const video = element as HTMLVideoElement
+    video.srcObject = canvas.captureStream()
+    // the made-up player has a play of its own
+    await HTMLMediaElement.prototype.play.call(video)
+  })
 
   const glow = page.locator('[data-ambient-glow]')
   const bars = page.locator('[data-ambient-bars]')
@@ -44,14 +59,8 @@ test('ambient glow fills video bars in theater mode, glows outside the frame, av
   await expect(glow).toHaveAttribute('data-active', 'true')
   await expect(bars).toBeAttached({ timeout: 30_000 })
 
-  const video = page.locator('video')
-  await expect.poll(
-    () => video.evaluate(element => (element as HTMLVideoElement).currentTime),
-    { timeout: 120_000, message: 'playback did not start' },
-  ).toBeGreaterThan(2)
-
   await expect(bars).toHaveAttribute('data-active', 'true')
-  // Wait a beat for the ambient crossfade to settle on live video colors.
+  // Wait a beat for the ambient crossfade to settle on the video's colors.
   await page.waitForTimeout(450)
 
   await expect.poll(async () => {
