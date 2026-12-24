@@ -5,6 +5,7 @@ import { useId } from 'preact/hooks'
 import { Link } from 'wouter'
 
 import { BylineNames } from './byline'
+import { covered } from './card-cover'
 import { CreatorLink } from './creator-link'
 import { rowByline } from './format'
 import { MembersOnly, RowMeta } from './row-marks'
@@ -12,7 +13,7 @@ import { VerifiedBadge } from './verified-badge'
 import { useVideoCardThumbnail, VideoCardMenu } from './video-card'
 
 const style = css`
-  position: relative;
+  ${covered}
   isolation: isolate;
   display: flex;
   align-items: flex-start;
@@ -50,6 +51,8 @@ const style = css`
      screen, grow the thumbnail */
   .thumb-wrap {
     position: relative;
+    /* above the card's cover, which comes after it */
+    z-index: 1;
     flex: none;
     display: block;
     width: var(--compact-thumb-width, 16.8rem);
@@ -206,7 +209,7 @@ export const VideoCardCompact = ({ video, context, recommendable, inlinePreview 
   inlinePreview?: boolean
 }) => {
   const titleId = useId()
-  const { articleRef, watchHref, state, deArrow, hover, thumbnail } = useVideoCardThumbnail(video, {
+  const { articleRef, watchHref, state, deArrow, hover, thumbnail, cover } = useVideoCardThumbnail(video, {
     context, inlinePreview, compact: true,
   })
   return (
@@ -220,6 +223,7 @@ export const VideoCardCompact = ({ video, context, recommendable, inlinePreview 
       {...hover.handlers}
     >
       {thumbnail}
+      {cover}
       <div className='text'>
         <h3 className='title'>
           <Link id={titleId} href={watchHref} state={state} data-kb-card-primary='true'>{deArrow.title}</Link>

@@ -58,7 +58,7 @@ test('Watch recommendations play the Home preview, keep the main video playing a
   await expect(second.locator('video')).toHaveCount(0)
   await expect(primary).toHaveJSProperty('paused', false)
 
-  await first.locator('.title').hover()
+  await first.locator('.title a').hover()
   const slider = first.getByRole('slider', { name: 'Seek preview' })
   await slider.click()
   await expect.poll(() => preview.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(85)

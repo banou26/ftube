@@ -10,6 +10,7 @@ import { Link, useSearch } from 'wouter'
 
 import { useDocumentTitle } from '../app'
 import { AvatarStack, BylineNames, CollaboratorsButton } from '../components/byline'
+import { CardCover, covered } from '../components/card-cover'
 import { ChapterStrip } from '../components/chapters'
 import { CreatorLink } from '../components/creator-link'
 import { DataFailure } from '../components/data-failure'
@@ -354,6 +355,10 @@ const style = css`
 
   .result .badge.live {
     background: var(--brand-red);
+  }
+
+  .result .info {
+    ${covered}
   }
 
   .result .title-row {
@@ -861,6 +866,7 @@ const VideoRow = ({ row, showDuration = true }: { row: SearchVideoFragment, show
           : undefined}
       </div>
       <div className='info'>
+        <CardCover href={watchHref} state={state} />
         <div className='title-row'>
           <h2 className='title'>
             <Link id={titleId} href={watchHref} state={state} data-kb-card-primary='true'>{deArrow.title}</Link>
@@ -1146,6 +1152,7 @@ const SearchPage = () => {
                     </Link>
                   </div>
                   <div className='info'>
+                    <CardCover href={href} />
                     <h2 className='title'>
                       <Link id={titleId} href={href} data-kb-card-primary='true'>{row.title}</Link>
                     </h2>

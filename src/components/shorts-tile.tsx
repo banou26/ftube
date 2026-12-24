@@ -7,6 +7,7 @@ import { Link } from 'wouter'
 import { HoverPreview } from '../player/hover-preview'
 import { shortsHrefFor } from '../player/links'
 import { useCardHover } from './card-hover-tint'
+import { CardCover, covered } from './card-cover'
 import { CreatorLink } from './creator-link'
 import { formatMeta } from './format'
 import { PreviewTriggerButton, usePreviewActivation } from './preview-trigger'
@@ -90,7 +91,7 @@ export const shortsTileStyle = css`
   }
 
   .details {
-    position: relative;
+    ${covered}
     padding: 0.8rem 3.6rem 0.2rem 0;
   }
 
@@ -204,6 +205,7 @@ export const ShortsTile = ({ short, browse = false }: { short: VideoCardData, br
           : undefined}
       </div>
       <div className='details'>
+        <CardCover href={href} state={state} />
         <h3 className='title'>
           <Link id={titleId} href={href} state={state} data-kb-card-primary='true'>{short.title}</Link>
         </h3>

@@ -29,6 +29,7 @@ import { useParty } from '../party/use-party'
 import { useSession } from '../session'
 import { showUndoableToast } from '../undo'
 import { AvatarStack, BylineNames, CollaboratorsButton } from './byline'
+import { CardCover, covered } from './card-cover'
 import { useCardHover } from './card-hover-tint'
 import { CreatorLink } from './creator-link'
 import { lineFor } from './data-failure'
@@ -533,6 +534,7 @@ const style = css`
   }
 
   .details {
+    ${covered}
     display: flex;
     align-items: flex-start;
     margin-top: 1.2rem;
@@ -885,7 +887,8 @@ export const useVideoCardThumbnail = (video: VideoCardData, {
         : undefined}
     </div>
   )
-  return { articleRef, watchHref, state, deArrow, hover, thumbnail }
+  const cover = <CardCover href={watchHref} state={state} onClick={interceptOpen(onOpen, video)} />
+  return { articleRef, watchHref, state, deArrow, hover, thumbnail, cover }
 }
 
 export const VideoCard = (
@@ -919,7 +922,7 @@ export const VideoCard = (
 ) => {
   // youtube.com's search carousel keeps a Short's 16:9 card, marks it and opens it in the Shorts player
   const carouselShort = variant === 'carousel' && video.isShort === true
-  const { articleRef, watchHref, state, deArrow, hover, thumbnail } = useVideoCardThumbnail(video, {
+  const { articleRef, watchHref, state, deArrow, hover, thumbnail, cover } = useVideoCardThumbnail(video, {
     context, inlinePreview, carouselShort, showDuration, onOpen,
   })
   const titleId = useId()
@@ -958,6 +961,7 @@ export const VideoCard = (
     >
       {thumbnail}
       <div className='details'>
+        {cover}
         {byline === 'names' && video.collaborators?.length && avatar
           ? (
             <CollaboratorsButton channels={video.collaborators} className='avatars' label='Collaboration channels'>
