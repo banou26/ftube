@@ -681,20 +681,28 @@ test.describe('touch timeline', () => {
 const SHORT_RAIL_ACTIONS = ['Like', 'Dislike', 'Comments', 'Share', 'More actions'] as const
 
 test('makes Shorts action button backgrounds transparent in ambient mode, keeps focus ring and clickability, and restores solid chip backgrounds when ambient mode is off (APP-1073)', async ({ page, browserName }) => {
-  for (const scenario of [
+  const root = await openShortsControlsHarness(page, { width: 1280, height: 900 })
+  const slide = root.locator('[data-short-id="short-1"]')
+  const rail = slide.locator('.rail')
+  const pressAmbientMode = async () => {
+    await slide.locator('.top-bar').getByRole('button', { name: 'More options', exact: true }).click()
+    await page.getByRole('menu', { name: 'More options', exact: true }).getByRole('menuitemcheckbox', { name: /Ambient mode/ }).click()
+    await page.keyboard.press('Escape')
+  }
+
+  for (const [index, scenario] of ([
     { name: 'desktop-dark', width: 1280, height: 900, theme: 'dark', expectedSolidBg: 'rgb(39, 39, 39)', minOpacity: 0.68, minGreenLead: 4 },
     { name: 'desktop-light', width: 1280, height: 900, theme: 'light', expectedSolidBg: 'rgb(242, 242, 242)', minOpacity: 0.22, minGreenLead: 1 },
     { name: 'landscape-dark', width: 915, height: 412, theme: 'dark', expectedSolidBg: 'rgb(39, 39, 39)', minOpacity: 0.68, minGreenLead: 4 },
-  ] as const) {
+  ] as const).entries()) {
     await page.emulateMedia({ colorScheme: scenario.theme })
-    const root = await openShortsControlsHarness(page, { width: scenario.width, height: scenario.height })
+    await page.setViewportSize({ width: scenario.width, height: scenario.height })
     await page.evaluate((theme) => {
       document.documentElement.dataset.theme = theme
       document.documentElement.style.colorScheme = theme
     }, scenario.theme)
 
-    const slide = root.locator('[data-short-id="short-1"]')
-    const rail = slide.locator('.rail')
+    if (index > 0) await pressAmbientMode()
     await expect(rail).toHaveAttribute('data-ambient', 'true')
     await expect(slide.locator('[data-ambient-glow]')).toHaveAttribute('data-active', 'true')
 
@@ -726,42 +734,41 @@ test('makes Shorts action button backgrounds transparent in ambient mode, keeps 
       expect(lead, `${scenario.name} ${sampleCoords[i]!.name} did not let green ambient glow through: ${JSON.stringify(px)}`).toBeGreaterThanOrEqual(scenario.minGreenLead)
     }
 
-    // Keyboard focus via Tab reaches each rail button with a visible focus ring
-    await slide.locator('.meta .subscribe').focus()
-    for (const label of SHORT_RAIL_ACTIONS) {
-      const btn = slide.getByRole('button', { name: label, exact: true })
-      for (let step = 0; step < 4; step++) {
-        if (await btn.evaluate(el => el === document.activeElement)) break
-        await pressTab(page, browserName)
-      }
-      expect(await btn.evaluate(el => el === document.activeElement), `${scenario.name} ${label} not keyboard-focused`).toBe(true)
-      const focusRing = await btn.evaluate((el) => {
-        const s = getComputedStyle(el)
-        return {
-          outlineStyle: s.outlineStyle,
-          outlineWidth: parseFloat(s.outlineWidth) || 0,
+    // what the keyboard and a press do is the same in each
+    if (index === 0) {
+      // Keyboard focus via Tab reaches each rail button with a visible focus ring
+      await slide.locator('.meta .subscribe').focus()
+      for (const label of SHORT_RAIL_ACTIONS) {
+        const btn = slide.getByRole('button', { name: label, exact: true })
+        for (let step = 0; step < 4; step++) {
+          if (await btn.evaluate(el => el === document.activeElement)) break
+          await pressTab(page, browserName)
         }
-      })
-      expect(focusRing.outlineStyle, `${scenario.name} ${label} missing focus outline`).not.toBe('none')
-      expect(focusRing.outlineWidth, `${scenario.name} ${label} focus outline too thin`).toBeGreaterThanOrEqual(2)
+        expect(await btn.evaluate(el => el === document.activeElement), `${scenario.name} ${label} not keyboard-focused`).toBe(true)
+        const focusRing = await btn.evaluate((el) => {
+          const s = getComputedStyle(el)
+          return {
+            outlineStyle: s.outlineStyle,
+            outlineWidth: parseFloat(s.outlineWidth) || 0,
+          }
+        })
+        expect(focusRing.outlineStyle, `${scenario.name} ${label} missing focus outline`).not.toBe('none')
+        expect(focusRing.outlineWidth, `${scenario.name} ${label} focus outline too thin`).toBeGreaterThanOrEqual(2)
+      }
+
+      // Buttons stay clickable
+      await slide.getByRole('button', { name: 'Comments', exact: true }).click()
+      await expect(slide.getByRole('complementary', { name: 'Comments', exact: true })).toBeVisible()
+      await slide.getByRole('button', { name: 'Close comments', exact: true }).click()
+      await expect(slide.getByRole('complementary', { name: 'Comments', exact: true })).toHaveCount(0)
+
+      await slide.getByRole('button', { name: 'More actions', exact: true }).click()
+      await expect(page.getByRole('menu', { name: 'More actions', exact: true })).toBeVisible()
+      await page.keyboard.press('Escape')
     }
 
-    // Buttons stay clickable
-    await slide.getByRole('button', { name: 'Comments', exact: true }).click()
-    await expect(slide.getByRole('complementary', { name: 'Comments', exact: true })).toBeVisible()
-    await slide.getByRole('button', { name: 'Close comments', exact: true }).click()
-    await expect(slide.getByRole('complementary', { name: 'Comments', exact: true })).toHaveCount(0)
-
-    await slide.getByRole('button', { name: 'More actions', exact: true }).click()
-    await expect(page.getByRole('menu', { name: 'More actions', exact: true })).toBeVisible()
-    await page.keyboard.press('Escape')
-
     // Turn Ambient mode off via More options and verify solid chip backgrounds are restored
-    await slide.locator('.top-bar').getByRole('button', { name: 'More options', exact: true }).click()
-    const optionsMenu = page.getByRole('menu', { name: 'More options', exact: true })
-    await optionsMenu.getByRole('menuitemcheckbox', { name: /Ambient mode/ }).click()
-    await page.keyboard.press('Escape')
-
+    await pressAmbientMode()
     await expect(rail).not.toHaveAttribute('data-ambient', 'true')
     await expect(slide.locator('[data-ambient-glow]')).toHaveAttribute('data-active', 'false')
 

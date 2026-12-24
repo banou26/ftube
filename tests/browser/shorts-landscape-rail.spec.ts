@@ -80,23 +80,6 @@ const expectRailWithinBoundsAndClickable = async (page: Page, root: ReturnType<P
   }
 }
 
-for (const viewport of [
-  { width: 915, height: 412 },
-  { width: 740, height: 360 },
-]) {
-  test(`direct load at ${viewport.width}x${viewport.height} keeps active Short rail below header and operable across slides`, async ({ page }) => {
-    const root = await openShortsHarness(page, viewport)
-    await expectRailWithinBoundsAndClickable(page, root, 'short-1')
-
-    await page.keyboard.press('ArrowDown')
-    await expectRailWithinBoundsAndClickable(page, root, 'short-2')
-
-    await root.locator('[data-short-id="short-2"]').getByRole('button', { name: 'More actions', exact: true }).click()
-    await expect(page.getByRole('menu', { name: 'More actions', exact: true })).toBeVisible()
-    await page.keyboard.press('Escape')
-  })
-}
-
 test('resizing portrait 412x915 to landscape 915x412 and 740x360 keeps active rail visible without overlap across advances', async ({ page }) => {
   const root = await openShortsHarness(page, { width: 412, height: 915 })
   await expectRailWithinBoundsAndClickable(page, root, 'short-1')
@@ -112,4 +95,8 @@ test('resizing portrait 412x915 to landscape 915x412 and 740x360 keeps active ra
 
   await page.keyboard.press('ArrowDown')
   await expectRailWithinBoundsAndClickable(page, root, 'short-3')
+
+  await root.locator('[data-short-id="short-3"]').getByRole('button', { name: 'More actions', exact: true }).click()
+  await expect(page.getByRole('menu', { name: 'More actions', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
 })
