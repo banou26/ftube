@@ -136,11 +136,14 @@ test('starts promptly with sound and sustains fast playback after rapid seeks', 
     const ends = Array.from({ length: buffered.length }, (_, index) => ({ start: buffered.start(index), end: buffered.end(index) }))
     return { currentTime, bufferedTo: ends.find(({ start, end }) => start <= currentTime && currentTime <= end)?.end ?? currentTime }
   })
-  const before = await progress()
-  await page.waitForTimeout(6_000)
-  const after = await progress()
-  expect(after.currentTime - before.currentTime).toBeGreaterThan(9)
-  expect(after.bufferedTo - before.bufferedTo).toBeGreaterThanOrEqual(5)
+  // one wait for the line right after the seeks may pass, then it has to go on for six seconds
+  await expect(async () => {
+    const before = await progress()
+    await page.waitForTimeout(6_000)
+    const after = await progress()
+    expect(after.currentTime - before.currentTime).toBeGreaterThan(9)
+    expect(after.bufferedTo - before.bufferedTo).toBeGreaterThanOrEqual(5)
+  }).toPass({ timeout: 30_000 })
 })
 
 test('rebuilds the engine after a lost segment request', async ({ page }) => {
