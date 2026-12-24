@@ -22,6 +22,15 @@ describe('startup milestones', () => {
     expect(immediateListener).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps the first time of a milestone that comes again, as the first frame does after a restart', async () => {
+    vi.resetModules()
+    performance.clearMarks('yt:first-frame')
+    const { markStartup } = await import('../../src/perf')
+    markStartup('first-frame')
+    markStartup('first-frame')
+    expect(performance.getEntriesByName('yt:first-frame', 'mark')).toHaveLength(1)
+  })
+
   it('supports feed-ready milestone before and after marking', async () => {
     vi.resetModules()
     const { markStartup, onStartupMilestone, startupTiming } = await import('../../src/perf')
