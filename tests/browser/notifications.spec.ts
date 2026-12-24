@@ -89,6 +89,12 @@ test('keyboard opening focuses the first notification (including after async loa
     await expect(host).toBeAttached({ timeout: 5_000 })
   }).toPass({ timeout: 120_000 })
 
+  // the same page with another answer, away from where the last click went
+  const mountAnew = (mode: 'async' | 'empty' | 'error') => page.evaluate(async ([path, mode]) => {
+    history.replaceState(null, '', '/privacy')
+    ;(await import(path) as typeof import('./fixtures/menu-data-harness')).mountNotificationsDismissHarness(mode)
+  }, [HARNESS, mode] as const)
+
   const bell = host.getByRole('button', { name: 'Notifications' })
   await expect(bell.locator('.badge')).toHaveText('2')
   await bell.focus()
@@ -111,19 +117,13 @@ test('keyboard opening focuses the first notification (including after async loa
   await expect(firstNotif).toBeFocused()
   await page.keyboard.press('Enter')
 
-  await expect(page).toHaveURL(/\/watch\?v=dQw4w9WgXcQ/)
+  await expect(page).toHaveURL(/\/watch\?v=notifvid001/)
   await expect.poll(() => page.evaluate(() => (window as unknown as { __readCalls?: string[] }).__readCalls ?? [])).toEqual(['notif-a'])
   const dismissCallsAfterEnter = await page.evaluate(() => (window as unknown as { __dismissCalls?: string[][] }).__dismissCalls ?? [])
   expect(dismissCallsAfterEnter).toEqual([])
 
   // 2. Async load: opening by keyboard shows Loading..., then moves focus onto the first notification when items resolve.
-  await page.reload()
-  await expect(async () => {
-    if (await host.count() === 0) {
-      await page.evaluate(async (path) => (await import(path) as typeof import('./fixtures/menu-data-harness')).mountNotificationsDismissHarness('async'), HARNESS)
-    }
-    await expect(host).toBeAttached({ timeout: 5_000 })
-  }).toPass({ timeout: 120_000 })
+  await mountAnew('async')
 
   await bell.focus()
   await page.keyboard.press('Enter')
@@ -139,13 +139,7 @@ test('keyboard opening focuses the first notification (including after async loa
   await expect(bell).toBeFocused()
 
   // 3. Empty menu stays usable and Escape returns focus to the bell.
-  await page.reload()
-  await expect(async () => {
-    if (await host.count() === 0) {
-      await page.evaluate(async (path) => (await import(path) as typeof import('./fixtures/menu-data-harness')).mountNotificationsDismissHarness('empty'), HARNESS)
-    }
-    await expect(host).toBeAttached({ timeout: 5_000 })
-  }).toPass({ timeout: 120_000 })
+  await mountAnew('empty')
 
   await bell.focus()
   await page.keyboard.press('Enter')
@@ -164,13 +158,7 @@ test('keyboard opening focuses the first notification (including after async loa
   await expect(page).toHaveURL(/\/feed\/channels$/)
 
   // 4. Server failure shows the error toast and keeps notifications intact.
-  await page.reload()
-  await expect(async () => {
-    if (await host.count() === 0) {
-      await page.evaluate(async (path) => (await import(path) as typeof import('./fixtures/menu-data-harness')).mountNotificationsDismissHarness('error'), HARNESS)
-    }
-    await expect(host).toBeAttached({ timeout: 5_000 })
-  }).toPass({ timeout: 120_000 })
+  await mountAnew('error')
 
   await bell.click()
   const errMenu = page.getByRole('menu', { name: 'Notifications' })

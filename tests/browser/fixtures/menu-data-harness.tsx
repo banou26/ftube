@@ -405,6 +405,11 @@ export const mountChannelHeader = (mode: 'own-flag' | 'own-handle' | 'other' | '
 export const mountNotificationsDismissHarness = (
   mode: 'ok' | 'error' | 'sticky-cursor' | 'multi-page' | 'async' | 'empty' = 'ok',
 ) => {
+  const last = document.querySelector('[data-notifications-dismiss-harness]')
+  if (last) {
+    render(null, last)
+    last.remove()
+  }
   const host = document.createElement('div')
   host.setAttribute('data-notifications-dismiss-harness', 'true')
   host.style.cssText = 'position: fixed; inset: 6rem 2rem auto auto; z-index: 10000; display: flex; justify-content: flex-end; width: 60rem; background: var(--bg)'
@@ -417,7 +422,7 @@ export const mountNotificationsDismissHarness = (
       sentText: '1 hour ago',
       avatar: NOTIF_AVATAR,
       thumbnail: NOTIF_THUMB,
-      videoId: 'dQw4w9WgXcQ',
+      videoId: 'notifvid001',
       read: false,
     },
     {
@@ -426,7 +431,7 @@ export const mountNotificationsDismissHarness = (
       sentText: '2 hours ago',
       avatar: NOTIF_AVATAR,
       thumbnail: NOTIF_THUMB,
-      videoId: 'dQw4w9WgXcQ',
+      videoId: 'notifvid001',
       read: false,
     },
   ]
@@ -437,7 +442,7 @@ export const mountNotificationsDismissHarness = (
       sentText: '3 days ago',
       avatar: NOTIF_AVATAR,
       thumbnail: NOTIF_THUMB,
-      videoId: 'dQw4w9WgXcQ',
+      videoId: 'notifvid001',
       read: mode !== 'multi-page',
     },
   ]
