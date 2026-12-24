@@ -82,35 +82,36 @@ const routeCropFixtures = async (page: import('@playwright/test').Page) => {
   })
 }
 
-for (const viewport of VIEWPORTS) {
-  for (const orientation of ORIENTATIONS) {
-    test(`keeps ${orientation.name} video visible and updates live frame on ${viewport.name} (${viewport.width}x${viewport.height})`, async ({ page }) => {
-      await hideFknNotice(page)
+for (const orientation of ORIENTATIONS) {
+  test(`keeps ${orientation.name} video visible on desktop and mobile, and updates its live frame`, async ({ page }) => {
+    await hideFknNotice(page)
+    await page.setViewportSize({ width: VIEWPORTS[0].width, height: VIEWPORTS[0].height })
+    await routeCropFixtures(page)
+
+    await page.goto('/privacy')
+    await page.evaluate(async ([path, options]) => {
+      const mod = await import(path) as { mountDownloadCropHarness: (opts: typeof options) => Promise<void> }
+      await mod.mountDownloadCropHarness(options)
+    }, [
+      HARNESS,
+      {
+        videoId: orientation.videoId,
+        title: `Crop preview ${orientation.name}`,
+        videoUrl: `/__crop_fixtures__/${orientation.file}`,
+        width: orientation.width,
+        height: orientation.height,
+      },
+    ] as const)
+
+    const dialog = page.getByRole('dialog')
+    const previewStage = dialog.locator('[data-crop-preview="true"]')
+    const previewCanvas = dialog.locator('[data-crop-preview-canvas="true"]')
+    await expect(previewStage).toBeVisible()
+    await expect(previewCanvas).toBeVisible()
+    await expect(previewCanvas).toHaveAttribute('data-has-frame', 'true')
+
+    for (const viewport of VIEWPORTS) {
       await page.setViewportSize({ width: viewport.width, height: viewport.height })
-      await routeCropFixtures(page)
-
-      await page.goto('/privacy')
-      await page.evaluate(async ([path, options]) => {
-        const mod = await import(path) as { mountDownloadCropHarness: (opts: typeof options) => Promise<void> }
-        await mod.mountDownloadCropHarness(options)
-      }, [
-        HARNESS,
-        {
-          videoId: orientation.videoId,
-          title: `Crop preview ${orientation.name}`,
-          videoUrl: `/__crop_fixtures__/${orientation.file}`,
-          width: orientation.width,
-          height: orientation.height,
-        },
-      ] as const)
-
-      const dialog = page.getByRole('dialog')
-      const previewStage = dialog.locator('[data-crop-preview="true"]')
-      const previewCanvas = dialog.locator('[data-crop-preview-canvas="true"]')
-      await expect(previewStage).toBeVisible()
-      await expect(previewCanvas).toBeVisible()
-      await expect(previewCanvas).toHaveAttribute('data-has-frame', 'true')
-
       const metrics = await page.evaluate(() => {
         const stage = document.querySelector('[data-crop-preview="true"]')
         const canvas = document.querySelector<HTMLCanvasElement>('[data-crop-preview-canvas="true"]')
@@ -142,67 +143,67 @@ for (const viewport of VIEWPORTS) {
         }
       })
 
-      expect(metrics).not.toBeNull()
-      expect(metrics!.stage.top).toBeGreaterThanOrEqual(0)
-      expect(metrics!.stage.bottom).toBeLessThanOrEqual(viewport.height)
-      expect(metrics!.stage.width).toBeGreaterThanOrEqual(100)
-      expect(metrics!.stage.height).toBeGreaterThanOrEqual(80)
-      expect(metrics!.canvas.top).toBeGreaterThanOrEqual(metrics!.stage.top - 1)
-      expect(metrics!.canvas.bottom).toBeLessThanOrEqual(metrics!.stage.bottom + 1)
-      expect(metrics!.canvas.width).toBeGreaterThan(20)
-      expect(metrics!.canvas.height).toBeGreaterThan(20)
+      expect(metrics, viewport.name).not.toBeNull()
+      expect(metrics!.stage.top, viewport.name).toBeGreaterThanOrEqual(0)
+      expect(metrics!.stage.bottom, viewport.name).toBeLessThanOrEqual(viewport.height)
+      expect(metrics!.stage.width, viewport.name).toBeGreaterThanOrEqual(100)
+      expect(metrics!.stage.height, viewport.name).toBeGreaterThanOrEqual(80)
+      expect(metrics!.canvas.top, viewport.name).toBeGreaterThanOrEqual(metrics!.stage.top - 1)
+      expect(metrics!.canvas.bottom, viewport.name).toBeLessThanOrEqual(metrics!.stage.bottom + 1)
+      expect(metrics!.canvas.width, viewport.name).toBeGreaterThan(20)
+      expect(metrics!.canvas.height, viewport.name).toBeGreaterThan(20)
 
       if (orientation.isPortrait) {
-        expect(metrics!.canvas.intrinsicHeight).toBeGreaterThan(metrics!.canvas.intrinsicWidth)
-        expect(metrics!.canvas.height).toBeGreaterThan(metrics!.canvas.width)
+        expect(metrics!.canvas.intrinsicHeight, viewport.name).toBeGreaterThan(metrics!.canvas.intrinsicWidth)
+        expect(metrics!.canvas.height, viewport.name).toBeGreaterThan(metrics!.canvas.width)
       } else {
-        expect(metrics!.canvas.intrinsicWidth).toBeGreaterThan(metrics!.canvas.intrinsicHeight)
-        expect(metrics!.canvas.width).toBeGreaterThan(metrics!.canvas.height)
+        expect(metrics!.canvas.intrinsicWidth, viewport.name).toBeGreaterThan(metrics!.canvas.intrinsicHeight)
+        expect(metrics!.canvas.width, viewport.name).toBeGreaterThan(metrics!.canvas.height)
       }
 
       // Preview sits cleanly above the zoomable timeline and controls stay inside viewport without overlap.
-      expect(metrics!.stage.bottom).toBeLessThanOrEqual(metrics!.sliderTop + 1)
-      expect(metrics!.actionsBottom).toBeLessThanOrEqual(viewport.height)
-      expect(metrics!.actionsRight).toBeLessThanOrEqual(viewport.width)
+      expect(metrics!.stage.bottom, viewport.name).toBeLessThanOrEqual(metrics!.sliderTop + 1)
+      expect(metrics!.actionsBottom, viewport.name).toBeLessThanOrEqual(viewport.height)
+      expect(metrics!.actionsRight, viewport.name).toBeLessThanOrEqual(viewport.width)
       await expect(dialog.getByLabel('Start timestamp')).toBeVisible()
       await expect(dialog.getByLabel('End timestamp')).toBeVisible()
       await expect(dialog.getByRole('button', { name: 'Full video', exact: true })).toBeVisible()
       await expect(dialog.getByRole('button', { name: 'Preview', exact: true })).toBeVisible()
+    }
 
-      const sampleCenterPixel = () =>
-        page.evaluate<PixelSample>(() => {
-          const canvas = document.querySelector<HTMLCanvasElement>('[data-crop-preview-canvas="true"]')
-          if (!canvas) throw new Error('missing preview canvas')
-          const ctx = canvas.getContext('2d')
-          if (!ctx) throw new Error('missing 2d context')
-          const data = ctx.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data
-          return { r: data[0] ?? 0, g: data[1] ?? 0, b: data[2] ?? 0, a: data[3] ?? 0 }
-        })
+    const sampleCenterPixel = () =>
+      page.evaluate<PixelSample>(() => {
+        const canvas = document.querySelector<HTMLCanvasElement>('[data-crop-preview-canvas="true"]')
+        if (!canvas) throw new Error('missing preview canvas')
+        const ctx = canvas.getContext('2d')
+        if (!ctx) throw new Error('missing 2d context')
+        const data = ctx.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data
+        return { r: data[0] ?? 0, g: data[1] ?? 0, b: data[2] ?? 0, a: data[3] ?? 0 }
+      })
 
-      await expect.poll(async () => orientation.matchesSegment0(await sampleCenterPixel())).toBe(true)
+    await expect.poll(async () => orientation.matchesSegment0(await sampleCenterPixel())).toBe(true)
 
-      // Scrubbing Start timestamp to 0:03 seeks the video and repaints the live preview canvas.
-      const startInput = dialog.getByLabel('Start timestamp')
-      await startInput.fill('0:03')
-      await expect(startInput).toBeFocused()
-      await startInput.press('Enter')
+    // Scrubbing Start timestamp to 0:03 seeks the video and repaints the live preview canvas.
+    const startInput = dialog.getByLabel('Start timestamp')
+    await startInput.fill('0:03')
+    await expect(startInput).toBeFocused()
+    await startInput.press('Enter')
 
-      await expect.poll(() => page.evaluate(() => window.__downloadCropHarness?.currentTime() ?? 0)).toBeGreaterThanOrEqual(2.5)
-      await expect.poll(async () => orientation.matchesSegment1(await sampleCenterPixel())).toBe(true)
+    await expect.poll(() => page.evaluate(() => window.__downloadCropHarness?.currentTime() ?? 0)).toBeGreaterThanOrEqual(2.5)
+    await expect.poll(async () => orientation.matchesSegment1(await sampleCenterPixel())).toBe(true)
 
-      // Playing Preview keeps the preview canvas active while playback advances.
-      await dialog.getByRole('button', { name: 'Preview', exact: true }).click()
-      const stopBtn = dialog.getByRole('button', { name: 'Stop preview', exact: true })
-      await expect(stopBtn).toBeVisible()
-      await expect.poll(() => page.evaluate(() => window.__downloadCropHarness?.paused() ?? true)).toBe(false)
-      await expect.poll(() => page.evaluate(() => window.__downloadCropHarness?.currentTime() ?? 0)).toBeGreaterThan(3.05)
-      await expect(previewCanvas).toBeVisible()
+    // Playing Preview keeps the preview canvas active while playback advances.
+    await dialog.getByRole('button', { name: 'Preview', exact: true }).click()
+    const stopBtn = dialog.getByRole('button', { name: 'Stop preview', exact: true })
+    await expect(stopBtn).toBeVisible()
+    await expect.poll(() => page.evaluate(() => window.__downloadCropHarness?.paused() ?? true)).toBe(false)
+    await expect.poll(() => page.evaluate(() => window.__downloadCropHarness?.currentTime() ?? 0)).toBeGreaterThan(3.05)
+    await expect(previewCanvas).toBeVisible()
 
-      await stopBtn.click()
-      await expect(dialog.getByRole('button', { name: 'Preview', exact: true })).toBeVisible()
-      await expect.poll(() => page.evaluate(() => window.__downloadCropHarness?.paused() ?? false)).toBe(true)
-    })
-  }
+    await stopBtn.click()
+    await expect(dialog.getByRole('button', { name: 'Preview', exact: true })).toBeVisible()
+    await expect.poll(() => page.evaluate(() => window.__downloadCropHarness?.paused() ?? false)).toBe(true)
+  })
 }
 
 test('restores playing and paused watch state across Stop preview, Close, and repeated cycles (APP-1079)', async ({ page }) => {

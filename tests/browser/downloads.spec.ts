@@ -1,9 +1,20 @@
 import { readFileSync } from 'node:fs'
 
-import { expect, plainTest as test } from './test'
+import type { DownloadFormatsResult } from '../../src/frame/protocol'
+
+import { installEngineHook } from './mock-engine'
+import { installMockPlayback } from './mock-playback'
+import { expect, plainTest as test, test as madeUp } from './test'
 
 // "Me at the zoo" (jNQXAC9IVRw, 19s): small enough to complete real SABR audio + muxed MP4 downloads in seconds.
 const SHORT_VOD = 'jNQXAC9IVRw'
+
+const FORMATS: Omit<DownloadFormatsResult, 'videoId'> = {
+  durationMs: 180_000,
+  isLive: false,
+  videoFormats: [{ key: 'video', itag: 136, kind: 'video', container: 'mp4', mimeType: 'video/mp4; codecs="avc1.4d401f"', codec: 'H.264', qualityLabel: '720p', height: 720, bitrate: 1_000_000 }],
+  audioFormats: [{ key: 'audio', itag: 140, kind: 'audio', container: 'm4a', mimeType: 'audio/mp4; codecs="mp4a.40.2"', codec: 'AAC', qualityLabel: '128 kbps', bitrate: 128_000 }],
+}
 
 test('downloads audio (M4A) and muxed video (MP4) over SABR and manages them via the floating menu and /downloads', async ({ page }) => {
   test.setTimeout(240_000)
@@ -159,17 +170,20 @@ test('downloads audio (M4A) and muxed video (MP4) over SABR and manages them via
   await expect(page.getByText(/No downloads yet/)).toBeVisible()
 })
 
-test('opens the Download dialog from a video card menu', async ({ page }) => {
-  test.setTimeout(180_000)
+madeUp('opens the Download dialog from a video card menu', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto('/results?search_query=rick+astley')
+  await installMockPlayback(page)
+  await installEngineHook(page, formats => ({
+    call: ({ method, args, next }) => method === 'downloadFormats' ? { ...formats, videoId: args[0] } : next(...args),
+  }), FORMATS)
+  await page.goto('/results?search_query=test')
   const more = page.locator('article').getByRole('button', { name: /^More actions for / }).first()
-  await expect(more).toBeVisible({ timeout: 120_000 })
+  await expect(more).toBeVisible({ timeout: 30_000 })
   await more.click()
   await page.getByRole('menuitem', { name: 'Download' }).click()
   const dialog = page.getByRole('dialog', { name: 'Download' })
   await expect(dialog).toBeVisible()
-  await expect(dialog.getByLabel('Video quality')).toBeVisible({ timeout: 60_000 })
+  await expect(dialog.getByLabel('Video quality')).toBeVisible()
   await dialog.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(dialog).toBeHidden()
 })

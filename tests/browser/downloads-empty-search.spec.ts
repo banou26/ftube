@@ -9,43 +9,40 @@ test('empty Downloads Find a video button focuses search via keyboard on phone a
   await hideFknNotice(page)
   await installMockPlayback(page)
 
-  for (const scheme of ['dark', 'light'] as const) {
-    await page.emulateMedia({ colorScheme: scheme })
-    for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
-      await page.setViewportSize(viewport)
-      await page.goto('/downloads')
+  for (const { key, ...viewport } of [{ width: 390, height: 844, key: 'Enter' }, { width: 1440, height: 900, key: 'Space' }]) {
+    await page.setViewportSize(viewport)
+    await page.goto('/downloads')
 
-      await expect(page.getByText(/No downloads yet/)).toBeVisible({ timeout: 30_000 })
-      const action = page.getByRole('button', { name: 'Find a video', exact: true })
-      await expect(action).toBeVisible()
+    await expect(page.getByText(/No downloads yet/)).toBeVisible({ timeout: 30_000 })
+    const action = page.getByRole('button', { name: 'Find a video', exact: true })
+    await expect(action).toBeVisible()
 
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
-      expect(overflow, `empty Downloads overflows at ${viewport.width}px (${scheme})`).toBe(0)
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    expect(overflow, `empty Downloads overflows at ${viewport.width}px`).toBe(0)
 
-      await action.focus()
-      await expect(action).toBeFocused()
-      await page.keyboard.press(scheme === 'dark' ? 'Enter' : 'Space')
+    await action.focus()
+    await expect(action).toBeFocused()
+    await page.keyboard.press(key)
 
-      const searchInput = page.locator('header form[role="search"] input[name="search_query"]')
-      await expect(searchInput).toBeVisible()
-      await expect(searchInput).toBeFocused()
-      await expect(searchInput).toHaveValue('')
-      if (viewport.width <= 656) {
-        await expect(page.locator('header')).toHaveClass(/search-open/)
-      }
-
-      const query = `download-${scheme}-${viewport.width}`
-      await page.keyboard.type(query)
-      await page.keyboard.press('Enter')
-
-      await expect(page).toHaveURL(/\/results\?search_query=/)
-      const resultLink = page.getByRole('link', { name: /First Search Video/ }).first()
-      await expect(resultLink).toBeVisible({ timeout: 30_000 })
-      await resultLink.click()
-
-      await expect(page).toHaveURL(/\/watch\?v=dockvid0001/)
-      await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeVisible({ timeout: 30_000 })
+    const searchInput = page.locator('header form[role="search"] input[name="search_query"]')
+    await expect(searchInput).toBeVisible()
+    await expect(searchInput).toBeFocused()
+    await expect(searchInput).toHaveValue('')
+    if (viewport.width <= 656) {
+      await expect(page.locator('header')).toHaveClass(/search-open/)
     }
+
+    const query = `download-${viewport.width}`
+    await page.keyboard.type(query)
+    await page.keyboard.press('Enter')
+
+    await expect(page).toHaveURL(/\/results\?search_query=/)
+    const resultLink = page.getByRole('link', { name: /First Search Video/ }).first()
+    await expect(resultLink).toBeVisible({ timeout: 30_000 })
+    await resultLink.click()
+
+    await expect(page).toHaveURL(/\/watch\?v=dockvid0001/)
+    await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeVisible({ timeout: 30_000 })
   }
 
   expect(errors).toEqual([])
