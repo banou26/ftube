@@ -63,28 +63,18 @@ test('signed out, home and a search send InnerTube from the engine frame by defa
   for (const request of direct) expectSimple(request)
 })
 
-test('with the direct lane, a watch page plays and seeks', async ({ page, baseURL }) => {
-  test.setTimeout(240_000)
-  const innertube = watchYoutube(page)
-  await page.goto(`${laneOrigin(baseURL)}/watch/dQw4w9WgXcQ`)
-  const video = page.locator('video')
-  await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).currentTime), { timeout: 120_000 })
-    .toBeGreaterThan(1)
-  await video.evaluate((element) => {
-    (element as HTMLVideoElement).currentTime = 90
-  })
-  await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).currentTime), { timeout: 60_000 })
-    .toBeGreaterThan(92)
-  await expect(page.locator('html')).toHaveAttribute('data-yt-direct', 'on')
-  expect((await innertube.direct()).length).toBeGreaterThan(0)
-})
-
-test('signed out, captions are read from the engine frame and drawn', async ({ page, baseURL }) => {
+test('with the direct lane, a watch page plays, draws captions read from the engine frame, and seeks', async ({ page, baseURL }) => {
   test.setTimeout(240_000)
   await startCaptionsOff(page)
+  const innertube = watchYoutube(page)
   const captions = watchYoutube(page, '/api/timedtext')
   await page.goto(`${laneOrigin(baseURL)}/watch?v=dQw4w9WgXcQ`)
-  await page.getByRole('button', { name: 'Turn on captions', exact: true }).click({ timeout: 120_000 })
+  const currentTime = () => page.locator('video').evaluate(element => (element as HTMLVideoElement).currentTime)
+  await expect.poll(currentTime, { timeout: 120_000 }).toBeGreaterThan(1)
+  await expect(page.locator('html')).toHaveAttribute('data-yt-direct', 'on')
+  expect((await innertube.direct()).length).toBeGreaterThan(0)
+
+  await page.getByRole('button', { name: 'Turn on captions', exact: true }).click()
   await expect.poll(() => page.locator('video').evaluate((element) =>
     [...(element as HTMLVideoElement).textTracks].find((track) => track.mode === 'showing')?.cues?.length ?? 0), { timeout: 60_000 })
     .toBeGreaterThan(0)
@@ -99,6 +89,11 @@ test('signed out, captions are read from the engine frame and drawn', async ({ p
       expect(request.headers, `${request.url} carried ${name}`).not.toHaveProperty(name)
     }
   }
+
+  await page.locator('video').evaluate((element) => {
+    (element as HTMLVideoElement).currentTime = 90
+  })
+  await expect.poll(currentTime, { timeout: 60_000 }).toBeGreaterThan(92)
 })
 
 // the other arms show the watch sees a direct request, so its empty list here means none was sent
