@@ -1,5 +1,3 @@
-import type { ChannelTab } from './generated/graphql'
-
 import { css } from '@emotion/react'
 import { Suspense } from 'preact/compat'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
@@ -33,7 +31,7 @@ import {
   shouldCloseMiniplayerForAnchor,
   usePlayerSession,
 } from './player/session'
-import { CHANNEL_TAB_PATHS, channelTabFor } from './routes/channel-tabs'
+import { channelPlace } from './routes/channel-tabs'
 import HomePage from './routes/home'
 import NotFound from './routes/not-found'
 import { useFullPageAmbientActive } from './player/ambient-glow'
@@ -202,27 +200,15 @@ const HashtagRoute = ({ tag, tab }: { tag: string, tab?: string }) => {
 }
 
 // `base` is the channel's address as given (`/@handle`, `/channel/<id>`, `/c/<name>` or `/user/<name>`) and `word` the
-// tab's word after it. `?tab=<TAB>` is how this client addressed a tab before it took youtube.com's addresses.
+// tab's word after it
 const ChannelRoute = ({ id, base, word }: { id: string, base: string, word?: string }) => {
   const hideShorts = useSetting('hideShorts')
-  const query = new URLSearchParams(useSearch())
-  const legacy = query.get('tab')
-  query.delete('tab')
-  const rest = `${query.size > 0 ? `?${query}` : ''}${window.location.hash}`
-  if (legacy !== null) {
-    if (hideShorts && legacy === 'SHORTS') return <Redirect to={`${base}${rest}`} replace />
-    const path = Object.hasOwn(CHANNEL_TAB_PATHS, legacy) ? `/${CHANNEL_TAB_PATHS[legacy as ChannelTab]}` : ''
-    return <Redirect to={`${base}${path}${rest}`} replace />
-  }
-  if (word === undefined) return <ChannelPage id={id} base={base} />
-  const decodedWord = safeDecode(word).toLowerCase()
-  if (decodedWord === 'community') return <ChannelCommunityPage id={id} base={base} />
-  if (decodedWord === 'live') return <ChannelLivePage id={id} base={base} />
-  const tab = channelTabFor(safeDecode(word))
-  if (!tab) return <NotFound />
-  if (hideShorts && tab === 'SHORTS') return <Redirect to={`${base}${rest}`} replace />
-  if (word !== CHANNEL_TAB_PATHS[tab]) return <Redirect to={`${base}/${CHANNEL_TAB_PATHS[tab]}${rest}`} replace />
-  return <ChannelPage id={id} base={base} tab={tab} />
+  const place = channelPlace({ base, word, search: useSearch(), hash: window.location.hash, hideShorts })
+  if (!place) return <NotFound />
+  if ('redirect' in place) return <Redirect to={place.redirect} replace />
+  if (place.tab === 'community') return <ChannelCommunityPage id={id} base={base} />
+  if (place.tab === 'live') return <ChannelLivePage id={id} base={base} />
+  return <ChannelPage id={id} base={base} tab={place.tab} />
 }
 
 /** Whether a CSS media query matches, kept current as the window changes. */

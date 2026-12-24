@@ -1,5 +1,7 @@
 import type { ChannelTab } from '../generated/graphql'
 
+import { safeDecode } from '../components/format'
+
 /** The last word of youtube.com's address for each channel tab: a tab opens at `/@handle/<word>`. */
 export const CHANNEL_TAB_PATHS: Record<ChannelTab, string> = {
   HOME: 'featured',
@@ -24,6 +26,34 @@ const TABS = Object.keys(CHANNEL_TAB_PATHS) as ChannelTab[]
 export const channelTabFor = (word: string): ChannelTab | undefined => {
   const lower = word.toLowerCase()
   return lower === 'community' ? 'COMMUNITY' : TABS.find(tab => CHANNEL_TAB_PATHS[tab] === lower)
+}
+
+/**
+ * What a channel's address opens: a tab (`community` and `live` have pages of their own, and none is the channel itself),
+ * or the address to move on to. Undefined when `word` names nothing. `?tab=<TAB>` is how this client addressed a tab
+ * before it took youtube.com's addresses.
+ */
+export const channelPlace = ({ base, word, search, hash, hideShorts }: {
+  base: string
+  word?: string
+  search: string
+  hash: string
+  hideShorts: boolean
+}): { tab?: ChannelTab | 'community' | 'live' } | { redirect: string } | undefined => {
+  const query = new URLSearchParams(search)
+  const legacy = query.get('tab')
+  query.delete('tab')
+  const moved = (tab?: ChannelTab) => ({
+    redirect: `${base}${tab && !(hideShorts && tab === 'SHORTS') ? `/${CHANNEL_TAB_PATHS[tab]}` : ''}${query.size > 0 ? `?${query}` : ''}${hash}`,
+  })
+  if (legacy !== null) return moved(TABS.find(tab => tab === legacy))
+  if (word === undefined) return {}
+  const decoded = safeDecode(word)
+  const lower = decoded.toLowerCase()
+  if (lower === 'community' || lower === 'live') return { tab: lower }
+  const tab = channelTabFor(decoded)
+  if (!tab) return undefined
+  return word !== CHANNEL_TAB_PATHS[tab] || (hideShorts && tab === 'SHORTS') ? moved(tab) : { tab }
 }
 
 /** Bring a deep-linked tab into the horizontal strip without changing the page's vertical scroll. */
