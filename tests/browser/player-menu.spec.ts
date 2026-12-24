@@ -1,21 +1,24 @@
 import type { Locator, Page } from '@playwright/test'
 
-import { expect, test } from './test'
+import type { MockVideo } from './mock-playback'
 
-/* The player's right-click menu against the live source: `jNQXAC9IVRw` is "Me at the zoo", and `dQw4w9WgXcQ` has a
-   mix, `RDdQw4w9WgXcQ`, whose queue moves on at the end of the video. */
+import { installMockPlayback } from './mock-playback'
+import { expect, hideFknNotice, test } from './test'
 
-const VIDEO_ID = 'jNQXAC9IVRw'
-const QUEUED_ID = 'dQw4w9WgXcQ'
+const VIDEO_ID = 'dockvid0001'
+const VIDEO_TITLE = 'First Search Video'
 const ROWS = ['Loop', 'Miniplayer', 'Copy video URL', 'Copy video URL at current time', 'Copy embed code', 'Stats for nerds']
 
-const startPlayback = async (page: Page) => {
+const startPlayback = async (page: Page, address = `/watch?v=${VIDEO_ID}`, made: MockVideo = {}) => {
+  await hideFknNotice(page)
+  await installMockPlayback(page, made)
+  await page.goto(address)
   const video = page.locator('video')
-  await expect(video).toBeVisible({ timeout: 60_000 })
+  await expect(video).toBeVisible({ timeout: 30_000 })
   await expect.poll(
     () => video.evaluate(element => (element as HTMLVideoElement).currentTime),
-    { timeout: 120_000, message: 'playback did not start' },
-  ).toBeGreaterThan(1)
+    { message: 'playback did not start' },
+  ).toBeGreaterThan(0)
   return video
 }
 
@@ -46,24 +49,10 @@ const select = async (page: Page, name: string) => {
   await expect(menu(page)).toHaveCount(0)
 }
 
-// marks the video once its clock runs back from its last 2 s to its first 2 s
-const watchLoop = (video: Locator) => video.evaluate((element) => {
-  const media = element as HTMLVideoElement
-  let last = 0
-  media.addEventListener('timeupdate', () => {
-    if (last > media.duration - 2 && media.currentTime < 2) media.dataset.looped = 'true'
-    last = media.currentTime
-  })
-  media.currentTime = media.duration - 1.5
-  void media.play().catch(() => {})
-})
-
 test("right-clicking the player opens youtube.com's menu at the pointer, and Escape closes it", async ({ page }) => {
-  test.setTimeout(240_000)
   await page.addInitScript(() => {
     addEventListener('contextmenu', event => document.documentElement.setAttribute('data-browser-menu', String(!event.defaultPrevented)))
   })
-  await page.goto(`/watch?v=${VIDEO_ID}`)
   const video = await startPlayback(page)
   // paused, so the bar stays up and the clock holds still
   await video.evaluate(element => (element as HTMLVideoElement).pause())
@@ -124,10 +113,20 @@ test("right-clicking the player opens youtube.com's menu at the pointer, and Esc
 })
 
 test('Loop repeats the video rather than moving its queue on, and the queue moves on again without it', async ({ page }) => {
-  test.setTimeout(300_000)
-  await page.goto(`/watch?v=${QUEUED_ID}&list=RD${QUEUED_ID}&index=1`)
-  const video = await startPlayback(page)
-  await expect(page.locator('section[aria-label="Playlist queue"] li').nth(1)).toBeVisible({ timeout: 60_000 })
+  await page.addInitScript(() => {
+    const updatedAt = Date.now()
+    localStorage.setItem('yt-client:playlists', JSON.stringify({
+      deleted: {},
+      lists: [{ id: 'ftube-Bread', title: 'Bread', updatedAt }],
+      entries: [1, 2].map(place => ({ id: `ftube-Bread loaf000000${place}`, title: `Loaf ${place}`, place, updatedAt })),
+    }))
+  })
+  const video = await startPlayback(page, '/watch?v=loaf0000001&list=ftube-Bread&index=1', { ends: true })
+  await expect(page.locator('section[aria-label="Playlist queue"] li').nth(1)).toBeVisible()
+  const playToEnd = () => video.evaluate((element) => {
+    const media = element as HTMLVideoElement
+    media.currentTime = media.duration - 0.5
+  })
 
   await select(page, 'Loop')
   await rightClick(page, 0.3, 0.3)
@@ -136,35 +135,30 @@ test('Loop repeats the video rather than moving its queue on, and the queue move
   await expect(loopRow(page).locator('svg')).toHaveCount(2)
   await page.keyboard.press('Escape')
   await expect(menu(page)).toHaveCount(0)
+  await expect(video).toHaveJSProperty('loop', true)
 
-  await watchLoop(video)
-  await expect(video).toHaveAttribute('data-looped', 'true', { timeout: 60_000 })
-  await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).currentTime), { message: 'the video did not play on from its start' })
-    .toBeGreaterThan(2)
-  expect(new URL(page.url()).searchParams.get('v')).toBe(QUEUED_ID)
+  await playToEnd()
+  await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).currentTime), { message: 'the video did not start again' })
+    .toBeLessThan(10)
+  expect(await paused(video)).toBe(false)
+  expect(new URL(page.url()).searchParams.get('v')).toBe('loaf0000001')
 
   await select(page, 'Loop')
-  await video.evaluate((element) => {
-    const media = element as HTMLVideoElement
-    media.currentTime = media.duration - 1.5
-    void media.play().catch(() => {})
-  })
-  await expect.poll(() => new URL(page.url()).searchParams.get('v'), { timeout: 30_000 }).not.toBe(QUEUED_ID)
+  await expect(video).toHaveJSProperty('loop', false)
+  await playToEnd()
+  await expect.poll(() => new URL(page.url()).searchParams.get('v')).toBe('loaf0000002')
 })
 
 test("the copy rows write public share links and embed this application, with the chosen start time", async ({ page, context, baseURL }) => {
-  test.setTimeout(240_000)
   const origin = new URL(baseURL!).origin
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
-  await page.goto(`/watch?v=${VIDEO_ID}`)
   const video = await startPlayback(page)
-  await expect(page.getByRole('heading', { name: 'Me at the zoo', level: 1 })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole('heading', { name: VIDEO_TITLE, level: 1 })).toBeVisible()
   await video.evaluate((element) => {
     const media = element as HTMLVideoElement
     media.pause()
     media.currentTime = 7.6
   })
-  await expect.poll(() => video.evaluate(element => !(element as HTMLVideoElement).seeking)).toBe(true)
   const clipboard = () => page.evaluate(() => navigator.clipboard.readText())
 
   await select(page, 'Copy video URL')
@@ -177,7 +171,7 @@ test("the copy rows write public share links and embed this application, with th
   await select(page, 'Copy embed code')
   const { width, height } = (await player(page).boundingBox())!
   await expect.poll(clipboard).toBe(
-    `<iframe width="${Math.round(width)}" height="${Math.round(height)}" src="${origin}/embed/${VIDEO_ID}" title="Me at the zoo"`
+    `<iframe width="${Math.round(width)}" height="${Math.round(height)}" src="${origin}/embed/${VIDEO_ID}" title="${VIDEO_TITLE}"`
     + ' frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"'
     + ' referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>',
   )
@@ -185,8 +179,6 @@ test("the copy rows write public share links and embed this application, with th
 })
 
 test('the menu opens over the player in fullscreen and in the miniplayer, without the Miniplayer row there', async ({ page }) => {
-  test.setTimeout(300_000)
-  await page.goto(`/watch?v=${VIDEO_ID}`)
   const video = await startPlayback(page)
 
   // marked by the event, which reaches the player's own listener first: fullscreenElement changes a frame before it, and a
@@ -215,9 +207,6 @@ test('the menu opens over the player in fullscreen and in the miniplayer, withou
 })
 
 test('a click on the video closes the menu without pausing, and the player keys work while it is open', async ({ page }) => {
-  test.setTimeout(240_000)
-  // the 3 minute one, which cannot end and pause itself before the checks
-  await page.goto(`/watch?v=${QUEUED_ID}`)
   const video = await startPlayback(page)
 
   // as on youtube.com, k pauses and plays with the menu left open
