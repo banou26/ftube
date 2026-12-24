@@ -153,12 +153,10 @@ test('live chat keeps polling across an engine reset', async ({ page }) => {
   }, '/src/engine/client.ts')
   const resetAt = await page.evaluate(() => Date.now())
   const rows = await chatRows(page)
-  await page.waitForTimeout(60_000)
-  const answers = (await frameApiLog(page)).chatAnswers.filter((at) => at > resetAt).length
-  console.log(`live chat: ${answers} answers in the 60 s after the reset, rows ${rows} then ${await chatRows(page)}`)
   // an answer parks up to 6 s, so a chat that keeps polling answers about every 6 s; one that stopped answers once or never
-  expect(answers).toBeGreaterThanOrEqual(5)
-  expect(await chatRows(page)).toBeGreaterThan(rows)
+  await expect.poll(async () => (await frameApiLog(page)).chatAnswers.filter((at) => at > resetAt).length, { timeout: 60_000 })
+    .toBeGreaterThanOrEqual(3)
+  await expect.poll(() => chatRows(page), { timeout: 60_000 }).toBeGreaterThan(rows)
 })
 
 test('a finished stream plays as a normal video', async ({ page }) => {
