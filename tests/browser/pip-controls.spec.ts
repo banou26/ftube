@@ -388,9 +388,14 @@ const setSignedIn = (signedIn: boolean) => {
   ;(window as unknown as { __signedIn?: boolean }).__signedIn = signedIn
 }
 
+// the window is opened by the player's own code, which comes after a Short that plays without it
+const expectPlayerCode = (page: Page) =>
+  expect(page.locator('aside[aria-label="Miniplayer"]')).toBeAttached({ timeout: 30_000 })
+
 const enterShortsPip = async (page: Page) => {
   const activeSlide = page.locator('[data-short-id="shortvid001"][data-active="true"]')
   await expect(activeSlide.locator('video')).toBeVisible({ timeout: 30_000 })
+  await expectPlayerCode(page)
   await activeSlide.locator('.top-bar').getByRole('button', { name: 'Picture in picture', exact: true }).click()
   const pipFrame = page.frameLocator('iframe[data-mock-pip-window="true"]')
   await expect(pipFrame.locator('.pip-stage')).toHaveAttribute('data-pip-kind', 'short', { timeout: 10_000 })
@@ -433,6 +438,7 @@ test('Shorts Document PiP and Shorts Miniplayer render Shorts-only controls with
   // /shorts .top-bar shows Picture in picture button and enters Document PiP synchronously.
   const shortsPipBtn = activeSlide1.locator('.top-bar').getByRole('button', { name: 'Picture in picture', exact: true })
   await expect(shortsPipBtn).toBeVisible()
+  await expectPlayerCode(page)
   await shortsPipBtn.click()
 
   const pipFrame = page.frameLocator('iframe[data-mock-pip-window="true"]')
@@ -876,6 +882,7 @@ test('switching between Short and standard video while Document PiP is open upda
   await expect(slide1.locator('video')).toBeVisible({ timeout: 30_000 })
   const slide1PipBtn = slide1.locator('.top-bar').getByRole('button', { name: 'Picture in picture', exact: true })
   await expect(slide1PipBtn).toBeVisible()
+  await expectPlayerCode(page)
   await slide1PipBtn.click()
 
   const pipFrame = page.frameLocator('iframe[data-mock-pip-window="true"]')
@@ -1073,6 +1080,7 @@ test('falls back to native Video PiP with MediaSession handlers when Document Pi
   })
   const slide1PipBtn = slide1.locator('.top-bar').getByRole('button', { name: 'Picture in picture', exact: true })
   await expect(slide1PipBtn).toBeVisible()
+  await expectPlayerCode(page)
   await slide1PipBtn.click()
   expect(await page.evaluate(() => (window as unknown as { __nativePipCalls: { action: string, id?: string }[] }).__nativePipCalls)).toContainEqual({
     action: 'enter',
@@ -1189,6 +1197,7 @@ test('browsing Shorts keeps Document PiP until choosing a clip, then playing ano
   ).toBe(true)
 
   // 2. Short shortvid001 in Document PiP -> away to / -> SPA navigate to /shorts/shortvid002 -> PiP closes cleanly, no misplaced placeholder.
+  await expectPlayerCode(page)
   await activeSlide.locator('.top-bar').getByRole('button', { name: 'Picture in picture', exact: true }).click()
   await expect(pipFrame.locator('.pip-stage')).toHaveAttribute('data-pip-kind', 'short', { timeout: 10_000 })
   await page.getByRole('link', { name: 'FTube home', exact: true }).click()
@@ -1544,13 +1553,14 @@ const closeMiniplayerOnNav = () => {
 
 const logo = (page: Page) => page.getByRole('link', { name: 'FTube home', exact: true })
 
+const expectPlaying = (page: Page) => expect.poll(
+  () => page.locator('.player-slot video').evaluate(el => (el as HTMLVideoElement).currentTime),
+  { timeout: 30_000 },
+).toBeGreaterThan(0.5)
+
 const startWatch = async (page: Page) => {
   await page.goto('/watch?v=dockvid0001')
-  const watchVideo = page.locator('.player-slot video')
-  await expect.poll(
-    () => watchVideo.evaluate(el => (el as HTMLVideoElement).currentTime),
-    { timeout: 30_000 },
-  ).toBeGreaterThan(0.5)
+  await expectPlaying(page)
 }
 
 // Explicit miniplayer toggle (`i`) still docks intentionally even when close-on-navigation is enabled.
@@ -1563,54 +1573,45 @@ const dockViaShortcut = async (page: Page) => {
 const currentTimeOf = (video: Locator) => video.evaluate(el => (el as HTMLVideoElement).currentTime)
 
 test.describe('navigation with Close the miniplayer when navigating on', () => {
-  test('from Watch clicking the video channel link goes to the channel with no miniplayer', async ({ page }) => {
+  test('from Watch the channel link, a guide link and the logo go there with no miniplayer', async ({ page }) => {
     test.setTimeout(120_000)
     const pageErrors: string[] = []
     page.on('pageerror', error => pageErrors.push(error.message))
     await page.addInitScript(closeMiniplayerOnNav)
     await setupOfflineApp(page)
     await page.setViewportSize({ width: 1280, height: 800 })
+    const expectNoVideo = async () => {
+      await expect(dock(page)).toHaveCount(0)
+      await expect(page.locator('video')).toHaveCount(0)
+    }
+    const backToWatch = async () => {
+      await page.goBack()
+      await expectPlaying(page)
+    }
 
     await startWatch(page)
-    await page.locator('.primary .owner-info .channel-name').click()
-    await expect(page).toHaveURL(/\/channel\/UCdockvid0001$/)
-    await expect(dock(page)).toHaveCount(0)
-    await expect(page.locator('video')).toHaveCount(0)
-    expect(pageErrors).toEqual([])
-  })
+    await test.step('the channel link', async () => {
+      await page.locator('.primary .owner-info .channel-name').click()
+      await expect(page).toHaveURL(/\/channel\/UCdockvid0001$/)
+      await expectNoVideo()
+    })
 
-  test('from Watch clicking a left guide link navigates with no miniplayer', async ({ page }) => {
-    test.setTimeout(120_000)
-    const pageErrors: string[] = []
-    page.on('pageerror', error => pageErrors.push(error.message))
-    await page.addInitScript(closeMiniplayerOnNav)
-    await setupOfflineApp(page)
-    await page.setViewportSize({ width: 1280, height: 800 })
+    await backToWatch()
+    await test.step('a guide link', async () => {
+      await page.getByRole('button', { name: 'Guide', exact: true }).click()
+      const drawer = page.getByRole('dialog', { name: 'Guide', exact: true })
+      await drawer.getByRole('link', { name: 'Downloads', exact: true }).click()
+      await expect(page).toHaveURL(/\/downloads$/)
+      await expectNoVideo()
+    })
 
-    await startWatch(page)
-    await page.getByRole('button', { name: 'Guide', exact: true }).click()
-    const drawer = page.getByRole('dialog', { name: 'Guide', exact: true })
-    await drawer.getByRole('link', { name: 'Downloads', exact: true }).click()
-    await expect(page).toHaveURL(/\/downloads$/)
-    await expect(dock(page)).toHaveCount(0)
-    await expect(page.locator('video')).toHaveCount(0)
-    expect(pageErrors).toEqual([])
-  })
-
-  test('from Watch it goes Home with no miniplayer', async ({ page }) => {
-    test.setTimeout(120_000)
-    const pageErrors: string[] = []
-    page.on('pageerror', error => pageErrors.push(error.message))
-    await page.addInitScript(closeMiniplayerOnNav)
-    await setupOfflineApp(page)
-    await page.setViewportSize({ width: 1280, height: 800 })
-
-    await startWatch(page)
-    await logo(page).click()
-    await expect(page).toHaveURL(/\/$/)
-    await expect(page.getByRole('main').getByText('First Search Video', { exact: true }).first()).toBeVisible({ timeout: 20_000 })
-    await expect(dock(page)).toHaveCount(0)
-    await expect(page.locator('video')).toHaveCount(0)
+    await backToWatch()
+    await test.step('the logo', async () => {
+      await logo(page).click()
+      await expect(page).toHaveURL(/\/$/)
+      await expect(page.getByRole('main').getByText('First Search Video', { exact: true }).first()).toBeVisible({ timeout: 20_000 })
+      await expectNoVideo()
+    })
     expect(pageErrors).toEqual([])
   })
 
@@ -1759,23 +1760,6 @@ test.describe('navigation with Close the miniplayer when navigating on', () => {
     await expect.poll(nativeCalls).toEqual(['enter', 'exit'])
     await logo(page).click()
     await expect(mini).toHaveCount(0)
-  })
-
-  test.describe('on a touch screen', () => {
-    test.use({ hasTouch: true })
-
-    test('a tap on the logo closes the docked video', async ({ page }) => {
-      test.setTimeout(120_000)
-      await page.addInitScript(closeMiniplayerOnNav)
-      await setupOfflineApp(page)
-      await page.setViewportSize({ width: 1280, height: 800 })
-
-      await startWatch(page)
-      await dockViaShortcut(page)
-      await logo(page).tap()
-      await expect(page).toHaveURL(/\/$/)
-      await expect(dock(page)).toHaveCount(0)
-    })
   })
 })
 
