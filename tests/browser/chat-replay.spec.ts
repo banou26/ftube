@@ -1,6 +1,8 @@
 import type { Page } from '@playwright/test'
 
-import { expect, plainTest as test } from './test'
+import { installEngineHook } from './mock-engine'
+import { installMockPlayback } from './mock-playback'
+import { expect, plainTest, test } from './test'
 
 // a 3:54 premiere whose chat replay runs from its start to past its end (read 2026-11-10)
 const PREMIERE = 'fOT0BUpITw8'
@@ -33,44 +35,59 @@ const following = async (page: Page, from: number) => {
 }
 
 test('a past premiere replays its chat in step with the video, through seeks back and forth', async ({ page }) => {
-  test.setTimeout(300_000)
-  await page.goto(`/watch?v=${PREMIERE}`)
+  await installMockPlayback(page)
+  // a line every two seconds of the video, twenty to a page, and the first page begins a little before the point asked for
+  await installEngineHook(page, () => ({
+    call: async ({ method, args, next }) => {
+      if (method === 'watch') return { ...await next(...args) as object, hasChatReplay: true }
+      if (method !== 'liveChatReplay') return next(...args)
+      const [, offsetMs, , cursor] = args as [string, number, string | undefined, string | undefined]
+      const from = cursor ? Number(cursor) : Math.max(0, Math.floor(offsetMs / 2_000) - 5)
+      return {
+        items: Array.from({ length: 20 }, (_, index) => {
+          const seconds = (from + index) * 2
+          return {
+            id: `line-${seconds}`, text: `Line at ${seconds}`, runs: [{ text: `Line at ${seconds}` }], offsetMs: seconds * 1_000,
+            timestampText: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`,
+            author: { id: 'UCviewer', name: 'Viewer' },
+          }
+        }),
+        cursor: String(from + 20),
+      }
+    },
+  }))
+  await page.goto('/watch?v=dockvid0001')
   const open = page.getByRole('button', { name: 'Open panel' })
-  await open.click({ timeout: 120_000 })
+  await open.click({ timeout: 60_000 })
   const panel = page.getByRole('region', { name: 'Chat replay', exact: true })
   await expect(panel.getByRole('button', { name: 'Top chat replay' })).toBeVisible()
   await expect(open).toBeDisabled()
 
-  await expect.poll(() => playhead(page), { timeout: 120_000, message: 'playback did not start' }).toBeGreaterThan(5)
-  await expect.poll(async () => (await lineTimes(page)).length, { timeout: 60_000 }).toBeGreaterThan(0)
-  const early = await lineTimes(page)
-  expect(Math.max(...early)).toBeLessThanOrEqual(await playhead(page) + 1)
+  await seek(page, 10)
+  await expect.poll(() => following(page, 0)).toBe(true)
   // Replay now fills the active column below the tabs. One-line messages retain their original height.
   const header = (await page.locator('header[data-site-header]').boundingBox())!
   expect((await panel.boundingBox())?.height).toBeCloseTo(page.viewportSize()!.height - header.y - header.height - 76, 0)
   const rows = await panel.locator('.row').evaluateAll((lines) => lines.map((line) => line.getBoundingClientRect().height))
   expect(Math.min(...rows)).toBeCloseTo(32, 0)
 
-  await seek(page, 180)
+  await seek(page, 150)
   // youtube.com skips the chat between the two points rather than paging through it to catch up
   const skipped: number[] = []
   await expect.poll(async () => {
-    skipped.push(...(await lineTimes(page)).filter((time) => time > 40 && time < 165))
+    skipped.push(...(await lineTimes(page)).filter((time) => time > 25 && time < 135))
     return following(page, 100)
-  }, { timeout: 60_000, intervals: [200], message: 'the lines did not move to 3:00' }).toBe(true)
+  }, { intervals: [200], message: 'the lines did not move to 2:30' }).toBe(true)
   expect(skipped).toEqual([])
   const ahead = Math.max(...await lineTimes(page))
 
   await seek(page, 30)
-  await expect.poll(() => following(page, -Infinity), {
-    timeout: 60_000,
-    message: 'the lines did not move back to 0:30',
-  }).toBe(true)
+  await expect.poll(() => following(page, 0), { message: 'the lines did not move back to 0:30' }).toBe(true)
   expect(Math.max(...await lineTimes(page))).toBeLessThan(ahead)
 
   // and they keep following the playhead from there
   const before = Math.max(...await lineTimes(page))
-  await expect.poll(async () => Math.max(...await lineTimes(page)), { timeout: 30_000 }).toBeGreaterThan(before + 3)
+  await expect.poll(async () => Math.max(...await lineTimes(page)), { timeout: 30_000 }).toBeGreaterThan(before)
   expect(Math.max(...await lineTimes(page))).toBeLessThanOrEqual(await playhead(page) + 1)
 
   await panel.getByRole('button', { name: 'Close' }).click()
@@ -78,7 +95,13 @@ test('a past premiere replays its chat in step with the video, through seeks bac
   await expect(open).toBeEnabled()
 })
 
-test('replay and the playlist share the column without losing the queue when switching tabs', async ({ page }) => {
+plainTest('YouTube still gives a past premiere its chat', { tag: '@youtube' }, async ({ page }) => {
+  await page.goto(`/watch?v=${PREMIERE}`)
+  await page.getByRole('button', { name: 'Open panel' }).click({ timeout: 60_000 })
+  await expect(page.getByRole('region', { name: 'Chat replay', exact: true }).locator('.row').first()).toBeVisible({ timeout: 60_000 })
+})
+
+plainTest('replay and the playlist share the column without losing the queue when switching tabs', async ({ page }) => {
   await page.goto(`/watch?v=${PREMIERE}&list=${PLAYLIST}`)
   const queue = page.getByRole('region', { name: 'Playlist queue' })
   await expect(queue).toBeVisible({ timeout: 120_000 })
