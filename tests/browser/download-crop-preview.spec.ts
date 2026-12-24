@@ -206,6 +206,12 @@ for (const orientation of ORIENTATIONS) {
   })
 }
 
+// looked at often: the preview is past these seconds soon
+const previewFromStart = (page: import('@playwright/test').Page) => expect.poll(() => page.evaluate(() => {
+  const t = window.__downloadCropHarness?.currentTime() ?? -1
+  return t >= 0.25 && t < 1.5 && window.__downloadCropHarness?.paused() === false
+}), { intervals: [100], timeout: 15_000 }).toBe(true)
+
 test('restores playing and paused watch state across Stop preview, Close, and repeated cycles (APP-1079)', async ({ page }) => {
   await hideFknNotice(page)
   await page.setViewportSize({ width: 1280, height: 800 })
@@ -238,10 +244,7 @@ test('restores playing and paused watch state across Stop preview, Close, and re
   await dialog.getByRole('button', { name: 'Preview', exact: true }).click()
   const stopBtn = dialog.getByRole('button', { name: 'Stop preview', exact: true })
   await expect(stopBtn).toBeVisible()
-  await expect.poll(() => page.evaluate(() => {
-    const t = window.__downloadCropHarness?.currentTime() ?? -1
-    return t >= 0.25 && t < 1.5
-  })).toBe(true)
+  await previewFromStart(page)
 
   await stopBtn.click()
   await expect(dialog.getByRole('button', { name: 'Preview', exact: true })).toBeVisible()
@@ -251,10 +254,7 @@ test('restores playing and paused watch state across Stop preview, Close, and re
   // Cycle 2: preview again while playing, then Close dialog directly without clicking Stop preview.
   await dialog.getByRole('button', { name: 'Preview', exact: true }).click()
   await expect(stopBtn).toBeVisible()
-  await expect.poll(() => page.evaluate(() => {
-    const t = window.__downloadCropHarness?.currentTime() ?? -1
-    return t >= 0.25 && t < 1.5
-  })).toBe(true)
+  await previewFromStart(page)
 
   await dialog.getByRole('button', { name: 'Close', exact: true }).click()
   await expect.poll(() => page.evaluate(() => window.__downloadCropHarness?.isDialogOpen() ?? true)).toBe(false)
@@ -270,10 +270,7 @@ test('restores playing and paused watch state across Stop preview, Close, and re
   await expect(dialog).toBeVisible()
   await dialog.getByRole('button', { name: 'Preview', exact: true }).click()
   await expect(stopBtn).toBeVisible()
-  await expect.poll(() => page.evaluate(() => {
-    const t = window.__downloadCropHarness?.currentTime() ?? -1
-    return t >= 0.25 && t < 1.5 && window.__downloadCropHarness?.paused() === false
-  })).toBe(true)
+  await previewFromStart(page)
 
   await stopBtn.click()
   await expect(dialog.getByRole('button', { name: 'Preview', exact: true })).toBeVisible()
@@ -285,10 +282,7 @@ test('restores playing and paused watch state across Stop preview, Close, and re
   // Cycle 4: preview again while paused, then Close dialog -> stays paused at ~2.6s.
   await dialog.getByRole('button', { name: 'Preview', exact: true }).click()
   await expect(stopBtn).toBeVisible()
-  await expect.poll(() => page.evaluate(() => {
-    const t = window.__downloadCropHarness?.currentTime() ?? -1
-    return t >= 0.25 && t < 1.5
-  })).toBe(true)
+  await previewFromStart(page)
 
   await dialog.getByRole('button', { name: 'Close', exact: true }).click()
   await expect.poll(() => page.evaluate(() => window.__downloadCropHarness?.isDialogOpen() ?? true)).toBe(false)

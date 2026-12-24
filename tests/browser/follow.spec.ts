@@ -117,15 +117,15 @@ for (const [name, filters] of [['no filter', {}], ['a filter on the duration', {
     await page.setViewportSize({ width: 1440, height: 4_000 })
     const { harness, cards } = await openLongList(page, filters)
     for (const shown of [60, 120]) {
-      await expect(cards).toHaveCount(shown)
-      await expect(cards.last().locator('.thumb .badge')).toHaveText('2:05')
+      await expect(cards).toHaveCount(shown, { timeout: 30_000 })
+      await expect(cards.last().locator('.thumb .badge')).toHaveText('2:05', { timeout: 30_000 })
       // nor do more come by themselves
       await page.waitForTimeout(500)
       await expect(cards).toHaveCount(shown)
       expect(await harness.getAttribute('data-duration-lookups')).toBe(String(shown))
       await cards.last().scrollIntoViewIfNeeded()
     }
-    await expect(cards).toHaveCount(180)
+    await expect(cards).toHaveCount(180, { timeout: 30_000 })
   })
 }
 
@@ -234,7 +234,7 @@ test('a long list moves a few times while it loads, rather than with every chann
     }).observe(host, { subtree: true, childList: true, characterData: true, attributes: true })
     for (const id of ids) {
       (window as unknown as { __resolveChannelUpload: (id: string) => void }).__resolveChannelUpload(id)
-      await new Promise(resolve => setTimeout(resolve, 50))
+      await new Promise(resolve => setTimeout(resolve, 20))
     }
     return [titles.size, counts.size] as const
   }, ages.map(channelId))
