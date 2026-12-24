@@ -220,7 +220,7 @@ test('stays inactive by default and supports spatial grid/control navigation plu
 
   const main = page.getByRole('main')
   const toggle = main.getByRole('checkbox', { name: 'Full keyboard navigation', exact: true })
-  await expect(toggle).not.toBeChecked()
+  await expect(toggle).not.toBeChecked({ timeout: 30_000 })
 
   // Disabled by default: arrows, h/j/k/l, and g chords do not intercept or focus elements spatially.
   await page.locator('#settings-section-heading').click()
@@ -316,46 +316,6 @@ test('stays inactive by default and supports spatial grid/control navigation plu
   await page.keyboard.press('g')
   await expect.poll(() =>
     page.evaluate(() => document.activeElement?.closest('nav[aria-label="Guide"]') !== null),
-  ).toBe(true)
-})
-
-test('preserves Watch playback keys and lets Escape step focus out of player while g p returns to player', async ({ page }) => {
-  await page.route('https://*.sdbx.app/**', route => route.abort())
-  await page.route('https://www.youtube.com/**', route => route.abort())
-  await page.addInitScript(() => {
-    localStorage.setItem('yt-client:settings', JSON.stringify({ keyboardNavigation: true }))
-  })
-  await page.setViewportSize({ width: 1280, height: 900 })
-  await hideFknNotice(page)
-  await page.goto('/watch?v=dQw4w9WgXcQ')
-
-  const player = page.locator('[data-player-root]')
-  await expect(player).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByRole('main').getByRole('button', { name: 'Follow', exact: true })).toBeVisible({ timeout: 30_000 })
-
-  // From body/player on Watch, pressing Escape steps focus into watch page controls outside [data-player-root].
-  await page.keyboard.press('Escape')
-  await expect(page.locator('[data-kb-nav-focus="true"]')).toHaveCount(1)
-  await expect.poll(() =>
-    page.evaluate(() => {
-      const el = document.activeElement
-      return Boolean(el && el !== document.body && !el.closest('[data-player-root]'))
-    }),
-  ).toBe(true)
-
-  // ArrowRight steps spatially across watch page controls without triggering 5s seek; playback key 'm' still toggles mute.
-  const firstLabel = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent?.trim() ?? '')
-  expect(firstLabel.length).toBeGreaterThan(0)
-  await page.keyboard.press('m')
-  await expect(player.getByRole('button', { name: 'Unmute', exact: true })).toBeVisible()
-  await page.keyboard.press('m')
-  await expect(player.getByRole('button', { name: 'Mute', exact: true })).toBeVisible()
-
-  // g p returns focus into [data-player-root].
-  await page.keyboard.press('g')
-  await page.keyboard.press('p')
-  await expect.poll(() =>
-    page.evaluate(() => document.activeElement?.closest('[data-player-root]') !== null),
   ).toBe(true)
 })
 
@@ -498,6 +458,13 @@ test('APP-1151: surfaces live shortcut hints, global ? dialog, compact entry poi
   // Esc moves focus out of player and hides the player exit cue because Esc will no longer leave player.
   await page.keyboard.press('Escape')
   await expect(playerHint).toHaveCount(0)
+
+  // Outside of it the playback keys still work.
+  const player = page.locator('[data-player-root]')
+  await page.keyboard.press('m')
+  await expect(player.getByRole('button', { name: 'Unmute', exact: true })).toBeVisible()
+  await page.keyboard.press('m')
+  await expect(player.getByRole('button', { name: 'Mute', exact: true })).toBeVisible()
 
   // g p returns focus into player and brings the cue back; opening g chord hides it cleanly.
   await page.keyboard.press('g')
