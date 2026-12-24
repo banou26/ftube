@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { showToast } from '../components/ui/toast'
 import { startEngine } from '../engine/client'
 import { captionControlCopy, defaultTrack, detectVideoLanguage, startingCaption } from '../frame/captions'
-import { LIVE_UNSUPPORTED, playbackRefusal } from '../frame/protocol'
+import { playbackRefusal, UNPLAYABLE } from '../frame/protocol'
 import { getSettings, holdVideoSettings, subscribeSettings, updateSettings, useSetting } from '../settings'
 import { useChannelSpeed } from './channel-speed'
 import { getEffectivePlaybackRate, subscribeTabPlayback, updateTabPlayback } from './tab-playback'
@@ -575,7 +575,6 @@ const ShortsPlayer = (
     video.addEventListener('playing', onFrame)
     const fail = (error: unknown) => {
       if (abort.signal.aborted || retryTimer !== undefined) return
-      const message = error instanceof Error ? error.message : String(error)
       const refused = playbackRefusal(error)
       if (refused?.final === true) {
         if (activeRef.current) {
@@ -586,8 +585,8 @@ const ShortsPlayer = (
         }
         return
       }
-      if (attempt >= 2 || message === LIVE_UNSUPPORTED) {
-        setStatus(message)
+      if (attempt >= 2) {
+        setStatus(UNPLAYABLE)
         return
       }
       retryTimer = setTimeout(() => {

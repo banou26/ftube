@@ -45,7 +45,7 @@ const RETRY_WINDOW_MS = 6_000
 const refusal = (page: Page) => page.locator('[data-player-root] [data-refusal]')
 
 const expectNoRawError = async (page: Page) => {
-  await expect(page.locator('body')).not.toContainText('Playback failed')
+  await expect(page.locator('body')).not.toContainText('can\'t be played right now')
   await expect(page.locator('body')).not.toContainText('Comments are turned off')
   await expect(page.locator('main')).not.toContainText('N/A')
   for (const player of await page.locator('[data-player-root]').all()) await expect(player).not.toContainText('youtube:')
@@ -78,7 +78,7 @@ test('a watch 404 after foreground idle keeps the current engine and lets a fail
   await expect(root).toHaveAttribute('data-account-generation', '1')
   await page.clock.fastForward(3 * 60_000)
   await page.evaluate(() => history.pushState({}, '', '/watch?v=dockvid0001'))
-  await expect(page.locator('.playback-status')).toContainText('404', { timeout: 20_000 })
+  await expect(page.locator('.playback-status')).toContainText('can\'t be played right now', { timeout: 20_000 })
   await expect(root).toHaveAttribute('data-playback-attempts', '4')
   await expect(root).toHaveAttribute('data-video-generation', '1')
   await expect(account).toBeVisible()
@@ -125,10 +125,11 @@ for (const required of [true, false]) {
       await expect(refusal(page).locator('.refusal-title')).toHaveText(title)
       await expect(refusal(page)).toHaveAttribute('data-playability-status', 'LOGIN_REQUIRED')
       await expect(retry).toHaveCount(0)
-      await expect(player).not.toContainText('Playback failed')
+      await expect(player).not.toContainText('can\'t be played right now')
     } else {
       await expect(retry).toBeVisible()
-      await expect(player).toContainText(`Playback failed: ${title}`)
+      await expect(player).toContainText('This video can\'t be played right now')
+      await expect(player).not.toContainText(title)
       await expect(signIn).toHaveCount(0)
       await expect(refusal(page)).toHaveCount(0)
     }

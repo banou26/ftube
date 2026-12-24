@@ -212,7 +212,7 @@ const run = async () => {
       const s = await sample(page)
       r.account = bestAccount(r.account, s.account ?? null)
       if (r.engineAt === null && s.engine?.startsWith('ready')) r.engineAt = at()
-      if (s.engine?.includes('error') || s.status?.startsWith('Playback failed')) break
+      if (s.engine?.includes('error') || s.status?.includes('played right now')) break
       if (s.video && !s.paused && s.t > 0.5) { r.playAt = at(); break }
       if (s.video && s.paused && s.t === 0 && r.engineAt !== null) {
         pausedSince ??= Date.now()

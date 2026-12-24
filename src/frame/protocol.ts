@@ -11,8 +11,8 @@ export type { EndScreenElement } from './end-screen'
 export type { AudioTrack } from './formats'
 export type { Storyboard, StoryboardFrame } from './storyboard'
 
-// the terminal marker the players match on, declared here because the app realm has to recognize it too
-export const LIVE_UNSUPPORTED = 'youtube: live streams are not playable in this client yet'
+/** What a player says once its tries are used up and YouTube gave no reason. The reason of ours goes to the console. */
+export const UNPLAYABLE = 'This video can\'t be played right now'
 
 /** A missing watch page can be retried within the same engine. */
 export const isWatchPageNotFound = (error: unknown) =>
