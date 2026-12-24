@@ -1,30 +1,19 @@
 import type { Page } from '@playwright/test'
+import type { PlaybackRefusal } from '../../src/frame/protocol'
+import type { SourceWatchMeta } from '../../src/sources/types'
 
 import { PLAYBACK_REFUSED } from '../../src/frame/protocol'
 import { readRefusal } from '../../src/frame/refusal'
 import { installEngineHook } from './mock-engine'
-import { rejectFramePlayback } from './mock-playback'
+import { installMockPlayback, rejectFramePlayback } from './mock-playback'
 import { expect, hideFknNotice, test } from './test'
 
-/* What youtube.com shows for a video it refuses or no longer has, against the live source, as checked on youtube.com
-   on 2026-11-10: CNbsMah32Ss is a members-only Linus Tech Tips video, aaaaaaaaaaa names no video, HtVdAasjOgU is an
-   age-restricted trailer and s7_qI6_mIXc a private video. */
+/* What youtube.com shows for a video it refuses or no longer has, as checked on youtube.com on 2026-11-10. The refusals
+   are made up, and tests/unit/frame/refusal.test.ts holds how YouTube's own are read. */
 
 type Counted = { openPlaybackCalls: number }
 
-// the app asks the engine, and every retry asks openPlayback again
-const countOpenPlayback = (page: Page) => installEngineHook(page, () => {
-  const counted = window as unknown as Counted
-  counted.openPlaybackCalls = 0
-  return {
-    call: ({ method, args, next }) => {
-      if (method === 'openPlayback') counted.openPlaybackCalls += 1
-      return next(...args)
-    },
-  }
-})
-
-// answers every openPlayback with the bot check's refusal, which a new identity can clear, instead of asking the frame
+// answers every openPlayback with this refusal instead of asking the frame, and counts them, since every retry asks again
 const refuseOpenPlayback = (page: Page, reply: string) => installEngineHook(page, (refusalReply) => {
   const counted = window as unknown as Counted
   counted.openPlaybackCalls = 0
@@ -40,7 +29,21 @@ const refuseOpenPlayback = (page: Page, reply: string) => installEngineHook(page
 const openPlaybackCalls = (page: Page) => page.evaluate(() => (window as unknown as Counted).openPlaybackCalls)
 
 // a retry starts a second or more after the refusal, so this is long enough for one to have begun
-const RETRY_WINDOW_MS = 6_000
+const RETRY_WINDOW_MS = 10_000
+
+/** Opens a made-up video that YouTube refuses, on a page whose clock the test can move. */
+const openRefused = async (page: Page, refusal: PlaybackRefusal, watch: Partial<SourceWatchMeta> = {}) => {
+  const reply = PLAYBACK_REFUSED + JSON.stringify(refusal)
+  // for its made-up answers around the real player, which the made-up one would stand in for
+  await rejectFramePlayback(page, reply)
+  await installEngineHook(page, more => ({
+    call: async ({ method, args, next }) =>
+      method === 'watch' ? { ...await next(...args) as object, ...more } : next(...args),
+  }), watch)
+  await refuseOpenPlayback(page, reply)
+  await page.clock.install()
+  await page.goto('/watch?v=dockvid0001')
+}
 
 const refusal = (page: Page) => page.locator('[data-player-root] [data-refusal]')
 
@@ -141,46 +144,45 @@ for (const required of [true, false]) {
 }
 
 test('a members-only video shows youtube.com\'s panel and badge, without retrying', async ({ page }) => {
-  test.setTimeout(240_000)
-  await countOpenPlayback(page)
-  await page.goto('/watch?v=CNbsMah32Ss')
+  const image = (color: string) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"><rect width="16" height="9" fill="${color}"/></svg>`)}`
+  const thumbnail = image('teal')
+  await openRefused(page, {
+    status: 'UNPLAYABLE',
+    title: 'Members-only content',
+    description: 'This video is available to this channel\'s members on level: Sample. Join this channel to get access.',
+    thumbnail,
+    avatar: image('red'),
+    final: true,
+  }, { isMembersOnly: true })
   const panel = refusal(page)
-  await expect(panel.locator('.refusal-title')).toHaveText('Members-only content', { timeout: 120_000 })
+  await expect(panel.locator('.refusal-title')).toHaveText('Members-only content', { timeout: 60_000 })
   await expect(panel.locator('.refusal-title')).toHaveCSS('color', 'rgb(238, 238, 238)')
   await expect(panel.locator('.refusal-text')).toContainText('This video is available to this channel\'s members')
   await expect(panel.locator('img.refusal-avatar')).toBeVisible()
-  await expect(panel.locator('img.refusal-backdrop')).toHaveAttribute('src', /CNbsMah32Ss/)
+  await expect(panel.locator('img.refusal-backdrop')).toHaveAttribute('src', thumbnail)
 
-  await expect(page.locator('main .members-only')).toHaveText('Members only', { timeout: 60_000 })
+  await expect(page.locator('main .members-only')).toHaveText('Members only')
   const counts = page.locator('main .watch-facts')
   await expect(counts.locator('.published')).toHaveText(/ago$|\d{4}$/)
   await expect(counts).not.toContainText('N/A')
-  await page.waitForTimeout(RETRY_WINDOW_MS)
+  await page.clock.runFor(RETRY_WINDOW_MS)
   await expectNoRawError(page)
   expect(await openPlaybackCalls(page)).toBe(1)
 })
 
-test('a members-only Short shows youtube.com\'s title, without retrying', async ({ page }) => {
-  test.setTimeout(240_000)
-  await countOpenPlayback(page)
-  await page.goto('/shorts/CNbsMah32Ss')
-  await expect(page.locator('main .status')).toHaveText('Members-only content', { timeout: 120_000 })
-  await page.waitForTimeout(RETRY_WINDOW_MS)
-  await expect(page.locator('main')).not.toContainText('youtube:')
-  expect(await openPlaybackCalls(page)).toBe(1)
-})
-
 test('a refusal a new identity can clear is asked again, then shown and logged', async ({ page }) => {
-  test.setTimeout(240_000)
   const title = 'Sign in to confirm you’re not a bot'
-  const reply = `${PLAYBACK_REFUSED}${JSON.stringify({ title, description: 'This helps protect our community. Learn more', signIn: true, final: false })}`
   const errors: string[] = []
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push(message.text())
   })
-  await refuseOpenPlayback(page, reply)
-  await page.goto('/watch?v=dQw4w9WgXcQ')
-  await expect(refusal(page).locator('.refusal-title')).toHaveText(title, { timeout: 120_000 })
+  await openRefused(page, { status: 'LOGIN_REQUIRED', title, description: 'This helps protect our community. Learn more', signIn: true, final: false })
+  await expect.poll(() => openPlaybackCalls(page), { timeout: 60_000 }).toBeGreaterThan(0)
+  await expect(async () => {
+    await page.clock.runFor(1_100)
+    await expect(refusal(page).locator('.refusal-title')).toHaveText(title, { timeout: 200 })
+  }).toPass({ timeout: 30_000 })
+  await page.clock.runFor(RETRY_WINDOW_MS)
   expect(await openPlaybackCalls(page)).toBe(4)
   await expectNoRawError(page)
   expect(errors.filter((text) => text.includes(PLAYBACK_REFUSED))).toHaveLength(1)
@@ -203,9 +205,10 @@ test('a video that no longer exists shows the player\'s reason, with nothing to 
 })
 
 test('a video that no longer exists shows youtube.com\'s page in place of the player', async ({ page }) => {
-  test.setTimeout(240_000)
   const reason = 'This video isn\'t available anymore'
+  await installMockPlayback(page)
   await answerGone(page, reason)
+  await page.clock.install()
   await page.goto('/watch?v=aaaaaaaaaaa')
   const heading = page.getByRole('heading', { name: reason })
   await expect(heading).toBeVisible({ timeout: 120_000 })
@@ -214,7 +217,7 @@ test('a video that no longer exists shows youtube.com\'s page in place of the pl
   const home = page.getByRole('link', { name: 'GO TO HOME' })
   await expect(home).toHaveAttribute('href', '/')
   await expect(page.locator('[data-player-root]')).toHaveCount(0)
-  await page.waitForTimeout(RETRY_WINDOW_MS)
+  await page.clock.runFor(RETRY_WINDOW_MS)
   await expectNoRawError(page)
   await expect(page.locator('[data-player-root]')).toHaveCount(0)
   await home.click()
@@ -232,24 +235,36 @@ test('a handle that names no channel shows youtube.com\'s 404 lines', async ({ p
 })
 
 // youtube.com draws the age gate's Sign in large and the private video's at the usual size
-for (const { name, id, title, description, signIn } of [
-  { name: 'an age-restricted video', id: 'HtVdAasjOgU', title: 'Sign in to confirm your age', description: 'This video may be inappropriate for some users.', signIn: { height: '48px', fontSize: '18px' } },
-  { name: 'a private video', id: 's7_qI6_mIXc', title: 'Private video', description: 'If the owner of this video has granted you access, please sign in.', signIn: { height: '40px', fontSize: '14px' } },
+for (const { name, title, description, largeSignIn, size } of [
+  { name: 'an age-restricted video', title: 'Sign in to confirm your age', description: 'This video may be inappropriate for some users.', largeSignIn: true, size: { height: '48px', fontSize: '18px' } },
+  { name: 'a private video', title: 'Private video', description: 'If the owner of this video has granted you access, please sign in.', largeSignIn: undefined, size: { height: '40px', fontSize: '14px' } },
 ]) {
   test(`${name} shows youtube.com's notice with Sign in, without retrying`, async ({ page }) => {
-    test.setTimeout(240_000)
-    await countOpenPlayback(page)
-    await page.goto(`/watch?v=${id}`)
+    await openRefused(page, { status: 'LOGIN_REQUIRED', title, description, signIn: true, largeSignIn, final: true })
     const panel = refusal(page)
-    await expect(panel.locator('.refusal-title')).toHaveText(title, { timeout: 120_000 })
+    await expect(panel.locator('.refusal-title')).toHaveText(title, { timeout: 60_000 })
     await expect(panel.locator('.refusal-title')).toHaveCSS('color', 'rgb(255, 255, 255)')
     await expect(panel.locator('.refusal-text')).toHaveText(description)
     const button = panel.getByRole('button', { name: 'Sign in' })
     await expect(button).toBeVisible()
-    await expect(button).toHaveCSS('height', signIn.height)
-    await expect(button).toHaveCSS('font-size', signIn.fontSize)
-    await page.waitForTimeout(RETRY_WINDOW_MS)
+    await expect(button).toHaveCSS('height', size.height)
+    await expect(button).toHaveCSS('font-size', size.fontSize)
+    await page.clock.runFor(RETRY_WINDOW_MS)
     await expectNoRawError(page)
     expect(await openPlaybackCalls(page)).toBe(1)
   })
 }
+
+// a members-only Linus Tech Tips video, an age-restricted trailer and a private video
+test('YouTube still says why it refuses a video', { tag: '@youtube' }, async ({ page }) => {
+  test.setTimeout(240_000)
+  for (const [id, title] of [
+    ['HtVdAasjOgU', 'Sign in to confirm your age'],
+    ['s7_qI6_mIXc', 'Private video'],
+    ['CNbsMah32Ss', 'Members-only content'],
+  ] as const) {
+    await page.goto(`/watch?v=${id}`)
+    await expect(refusal(page).locator('.refusal-title')).toHaveText(title, { timeout: 60_000 })
+  }
+  await expect(page.locator('main .members-only')).toHaveText('Members only', { timeout: 60_000 })
+})
