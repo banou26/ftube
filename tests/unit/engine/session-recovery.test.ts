@@ -16,6 +16,12 @@ describe('recovering a saved sign-in', () => {
     vi.stubGlobal('window', page)
     doc.hidden = false
     vi.stubGlobal('document', doc)
+    const stored = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+      removeItem: (key: string) => stored.delete(key),
+    })
     recovered.mockClear()
     setSessionRecoveryHandler(recovered)
   })
@@ -76,12 +82,6 @@ describe('recovering a saved sign-in', () => {
     ['unknown at first', [new Error('unavailable'), { emptyJar: true }], true],
     ['unknown at last', [{ emptyJar: true }, {}], true],
   ])('ends a stored sign-in once its jar was empty at the last two looks, and then answers a sign-in that just returned (%s)', async (_jar, reads, stays) => {
-    const stored = new Map<string, string>()
-    vi.stubGlobal('localStorage', {
-      getItem: (key: string) => stored.get(key) ?? null,
-      setItem: (key: string, value: string) => stored.set(key, value),
-      removeItem: (key: string) => stored.delete(key),
-    })
     markSignedIn()
     const read = vi.fn<() => Promise<SessionRead>>()
     for (const answer of reads) {
@@ -98,6 +98,18 @@ describe('recovering a saved sign-in', () => {
     expect(readSignedIn()).toBe(stays)
     expect(atMissing).toEqual([stays])
     expect(recovered).not.toHaveBeenCalled()
+  })
+
+  it('leaves a stored sign-in as it is until the last look after a return, while the page may still be waking up', async () => {
+    markSignedIn()
+    const read = vi.fn<() => Promise<SessionRead>>().mockResolvedValue({ emptyJar: true })
+    stop = watchSessionRecovery({ read, current: readSignedIn, onInstalled: () => () => {} })
+    page.dispatchEvent(new Event('pageshow'))
+    await vi.advanceTimersByTimeAsync(12_900)
+    expect(read).toHaveBeenCalledTimes(3)
+    expect(readSignedIn()).toBe(true)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(readSignedIn()).toBe(false)
   })
 
   it('retries a same-document restore after a long background suspension, then removes every listener', async () => {

@@ -4,8 +4,8 @@ import { hideFknNotice } from './test'
 
 /**
  * Without a network, FKN's page and YouTube's account answer from fixtures/youtube-session.ts. The session that FKN kept
- * is what `test-jar` in the page's sessionStorage says, for example `partial` while it still comes back, or `unread` where
- * nobody can tell.
+ * is what `test-jar` in the page's sessionStorage says, for example `partial` while it still comes back, or `unread` while
+ * its cookies cannot be read.
  */
 export const installYouTubeSession = async (page: Page) => {
   await hideFknNotice(page)

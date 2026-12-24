@@ -68,7 +68,7 @@ export const waitForBroker = async () => ({
           const { id, method } = request
           if (method === 'cookie') {
             data.jarReads = String(Number(data.jarReads ?? 0) + 1)
-            if (state === 'unread') return
+            if (state === 'unread') return port.postMessage({ id, error: 'Unavailable' })
             const result = cookies !== 'synced' || state === 'empty'
               ? ''
               : state === 'partial' ? 'PREF=test' : 'SAPISID=fixture-session-only'

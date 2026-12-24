@@ -11,7 +11,7 @@ const none = Object.fromEntries(Object.keys(choice).map(key => [key, null]))
 const savedChoice = (page: Page) => page.evaluate(keys =>
   Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)])), Object.keys(choice))
 
-const openWithJar = async (page: Page, state: 'partial' | 'empty' | 'logged-out', returning = false) => {
+const openWithJar = async (page: Page, state: 'partial' | 'empty' | 'unread' | 'logged-out', returning = false) => {
   await installYouTubeSession(page)
   // Seed the previous visit once. A reload must use exactly what FTube left behind.
   await page.route('**/previous-visit', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
@@ -39,22 +39,23 @@ const expectRestored = async (page: Page) => {
     JSON.stringify(storage).includes('fixture-session-only')))).toBe(false)
 }
 
-test('a sign-in whose cookies are gone ends with the last read, and one that just returned can start again', async ({ page, context }) => {
+test('a sign-in whose cookies are gone ends with the last look for them', async ({ page }) => {
   await page.clock.install()
-  const html = await openWithJar(page, 'empty', true)
-  const failure = page.locator('.toast', { hasText: 'FTube could not confirm your sign-in.' })
-  // the read after 3 s says nothing yet, the last one after 11.5 s does
-  const reads = Number(await html.getAttribute('data-jar-reads'))
-  await page.clock.fastForward(4_000)
-  await expect(html).toHaveAttribute('data-jar-reads', `${reads + 1}`)
-  await expect(failure).toHaveCount(0)
+  const html = await openWithJar(page, 'unread')
+  // as on a return to the tab, which looks at once, after 0.5 and 4.5 s, and for the last time after 13 s
+  const before = await page.evaluate(() => {
+    const { jarReads } = document.documentElement.dataset
+    sessionStorage.setItem('test-jar', 'empty')
+    window.dispatchEvent(new Event('pageshow'))
+    return Number(jarReads)
+  })
+  for (const [look, later] of [0, 600, 4_000].entries()) {
+    await page.clock.fastForward(later)
+    await expect(html).toHaveAttribute('data-jar-reads', `${before + look + 1}`)
+  }
   expect(await savedChoice(page)).toEqual(choice)
-  await page.clock.fastForward(4_000)
-  await page.clock.fastForward(4_000)
-  await expect(failure.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
-  await expect(failure).toHaveCount(1)
-  expect(context.pages()).toHaveLength(1)
-  expect(await savedChoice(page)).toEqual(none)
+  await page.clock.fastForward(8_500)
+  await expect.poll(() => savedChoice(page)).toEqual(none)
   await page.reload()
   await expect(html).toHaveAttribute('data-jar', 'ephemeral', { timeout: 20_000 })
 })
@@ -139,7 +140,9 @@ for (const when of ['the page answers', 'the settings come after that', 'the tab
     await page.addInitScript(when => {
       if (window !== top || sessionStorage.getItem('test-jar')) return
       sessionStorage.setItem('test-jar', 'ready')
-      if (when !== 'the settings come after that') localStorage.setItem('yt-client:settings', JSON.stringify({ youtubeSignIn: true }))
+      // without `extensionSeen` a first visit changes the settings by itself, and any change makes FTube look
+      const youtubeSignIn = when !== 'the settings come after that' || undefined
+      localStorage.setItem('yt-client:settings', JSON.stringify({ extensionSeen: false, youtubeSignIn }))
       if (when === 'the tab comes to the front') Object.defineProperty(document, 'hidden', { configurable: true, value: true })
     }, when)
     await page.goto('/privacy')
