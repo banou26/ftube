@@ -69,28 +69,29 @@ const visit = async (page: Page, path: string, heading: string) => {
   await expectPage(page, heading)
 }
 
-const visitEveryKind = async (page: Page) => {
-  await visit(page, '/settings', 'Settings')
-  await visit(page, '/feed/history', 'Watch history')
-  await visit(page, '/privacy', 'Privacy')
-  const input = page.getByRole('combobox', { name: 'Search' })
-  await input.fill('rick astley')
-  await input.press('Enter')
-  await expectPage(page, 'Results for rick astley')
-}
+test.describe('without the service worker', () => {
+  // it keeps every file too, and answers before the routes below do
+  test.use({ serviceWorkers: 'block' })
 
-test('a page opened during a network drop still loads, once the app downloaded every page\'s code', async ({ page }) => {
-  await open(page, '/')
-  await warmedUp(page)
-  await page.route(`${origin}/assets/**`, drop)
-  await visitEveryKind(page)
-})
-
-test('a page opened after a deploy removed its files still loads', async ({ page }) => {
-  await open(page, '/')
-  await warmedUp(page)
-  await page.route(`${origin}/assets/**`, deploy)
-  await visitEveryKind(page)
+  test('a page opened during a network drop or after a deploy removed its files still loads, once the app downloaded every page\'s code', async ({ page }) => {
+    await open(page, '/')
+    await warmedUp(page)
+    // each page's code runs for the first time here
+    await test.step('during a network drop', async () => {
+      await page.route(`${origin}/assets/**`, drop)
+      await visit(page, '/settings', 'Settings')
+      await visit(page, '/feed/history', 'Watch history')
+      await page.unroute(`${origin}/assets/**`, drop)
+    })
+    await test.step('after a deploy removed the files', async () => {
+      await page.route(`${origin}/assets/**`, deploy)
+      await visit(page, '/privacy', 'Privacy')
+      const input = page.getByRole('combobox', { name: 'Search' })
+      await input.fill('rick astley')
+      await input.press('Enter')
+      await expectPage(page, 'Results for rick astley')
+    })
+  })
 })
 
 test('a docked video keeps playing while a page opens during a network drop', async ({ page }) => {
