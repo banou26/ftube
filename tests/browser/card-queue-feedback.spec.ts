@@ -8,6 +8,7 @@ test.afterEach(async ({ page }) => {
 
 test('adds to queue with panel management and applies Not interested and Don\'t recommend channel with Undo', async ({ page }) => {
   await page.route('**/youtubei/v1/player*', route => route.abort())
+  await page.clock.install()
   await page.goto('/privacy')
   const harness = page.locator('[data-card-menu-harness]')
   await expect(async () => {
@@ -48,7 +49,7 @@ test('adds to queue with panel management and applies Not interested and Don\'t 
   await expect(harness.getByRole('link', { name: 'Alpha Video' })).toBeHidden()
   await expect(harness.getByRole('link', { name: 'Alpha Followup' })).toBeVisible()
   // Feedback waits until the undo window expires rather than firing immediately.
-  await page.waitForTimeout(250)
+  await page.clock.runFor(250)
   expect(await page.evaluate(() => window.__cardMenuHarness?.feedbackTokens ?? [])).toEqual([])
 
   await page.getByRole('button', { name: 'Undo' }).last().click()
@@ -60,7 +61,7 @@ test('adds to queue with panel management and applies Not interested and Don\'t 
   await expect(harness.getByRole('link', { name: 'Alpha Video' })).toBeHidden()
   await expect(harness.getByRole('link', { name: 'Alpha Followup' })).toBeHidden()
   await expect(harness.getByRole('link', { name: 'Beta Video' })).toBeVisible()
-  await page.waitForTimeout(250)
+  await page.clock.runFor(250)
   expect(await page.evaluate(() => window.__cardMenuHarness?.feedbackTokens ?? [])).toEqual([])
 
   await page.getByRole('button', { name: 'Undo' }).last().click()
@@ -72,6 +73,7 @@ test('adds to queue with panel management and applies Not interested and Don\'t 
   await page.getByRole('menuitem', { name: 'Not interested' }).click()
   await expect(harness.getByRole('link', { name: 'Alpha Video' })).toBeHidden()
   await expect(page.getByText('Video removed')).toBeVisible()
-  await expect(page.getByText('Video removed')).toHaveCount(0, { timeout: 8_000 })
+  await page.clock.fastForward(5_100)
+  await expect(page.getByText('Video removed')).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => window.__cardMenuHarness?.feedbackTokens ?? []), { timeout: 5_000 }).toEqual(['tok-ni-alpha'])
 })
