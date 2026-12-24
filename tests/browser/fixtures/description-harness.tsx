@@ -16,6 +16,8 @@ type PanelDescriptionOptions = Pick<
   | 'summary'
   | 'howThisWasMade'
   | 'music'
+  | 'channelCard'
+  | 'ownerId'
   | 'onShowTranscript'
   | 'open'
 >

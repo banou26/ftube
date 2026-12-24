@@ -83,3 +83,55 @@ test('renders AI summary and How this was made between Chapters and Music/Transc
   await expect(withoutSummary.locator('.video-summary')).toHaveCount(0)
   await expect(withoutSummary.locator('.how-this-was-made')).toHaveCount(0)
 })
+
+test('ends a description with its music, transcript, channel and details, after the chapters and the summary', async ({ page }) => {
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.route('**/__yt_engine__/**', route => route.abort())
+  await page.goto('/privacy')
+  await page.evaluate(async ([path]) => {
+    const mod = await import(path!) as typeof import('./fixtures/description-harness')
+    const channelCard = {
+      id: 'UC-owner',
+      name: 'Studio',
+      videosUrl: '/channel/UC-owner/videos',
+      aboutUrl: '/channel/UC-owner/about',
+      links: [{ title: 'Studio site', url: 'https://studio.example/' }],
+      cards: [],
+    }
+    const shared = { channelCard, ownerId: 'UC-owner', publishedDateText: 'Nov 26, 2026', onShowTranscript: () => {} }
+    mod.mountPanelDescription(4, {
+      ...shared,
+      music: {
+        countText: '1 song',
+        channelId: 'UC-music',
+        songs: [{ title: 'A first song (7" Mix)', artist: 'The Singer', album: 'The Album' }],
+      },
+    })
+    mod.mountPanelDescription(4, {
+      ...shared,
+      videoId: 'dockvid0001',
+      chapters: [{ title: 'Intro', startSeconds: 0, thumbnail: null }],
+      summary: { title: 'AI-generated video summary', paragraphs: ['What happens.'] },
+    })
+  }, [HARNESS] as const)
+  const descriptions = page.locator('[data-description-harness]')
+  await expect(descriptions).toHaveCount(2)
+  const sections = (index: number) => descriptions.nth(index).locator('section')
+    .evaluateAll(elements => elements.map(element => element.getAttribute('aria-label')))
+  expect(await sections(0)).toEqual(['Music', 'Transcript', 'Channel', 'Video details'])
+  expect(await sections(1)).toEqual(['Chapters', 'AI-generated video summary', 'Transcript', 'Channel', 'Video details'])
+
+  const music = descriptions.first().getByRole('region', { name: 'Music' })
+  await expect(music.getByRole('heading', { name: 'Music' })).toBeVisible()
+  await expect(music.locator('.music-count')).toHaveText('1 song')
+  await expect(music.locator('.song-title')).toHaveText('A first song (7" Mix)')
+  await expect(music.locator('.song-line')).toHaveText(['The Singer', 'The Album'])
+  await expect(music.getByRole('link', { name: 'Music', exact: true })).toHaveAttribute('href', '/channel/UC-music')
+
+  // the page names the video's owner already, so the card does not
+  const card = descriptions.first().getByRole('region', { name: 'Channel' })
+  await expect(card.locator('.channel-head')).toHaveCount(0)
+  await expect(card.getByRole('link', { name: 'Videos' })).toHaveAttribute('href', '/channel/UC-owner/videos')
+  await expect(card.getByRole('link', { name: 'About' })).toHaveAttribute('href', '/channel/UC-owner/about')
+  await expect(card.getByRole('link', { name: 'Studio site' })).toHaveAttribute('href', 'https://studio.example/')
+})
