@@ -44,10 +44,10 @@ test('picked in the quality menu, a video plays its sound alone and goes on wher
   await expect(thumbnail).toHaveCount(0)
   await expect(smallWindow).toBeVisible()
   await expect(bars).toHaveCount(0)
-  // a video with many qualities would have it out of sight below them
+  // below every height, at the very bottom (APP-2293)
   await player.hover()
   await quality.click()
-  await expect(player.getByRole('menu', { name: 'Quality', exact: true }).getByRole('menuitem').nth(1)).toHaveText('Sound only')
+  await expect(player.getByRole('menu', { name: 'Quality', exact: true }).getByRole('menuitem').last()).toHaveText('Sound only')
   await page.keyboard.press('Escape')
   const before = await at()
   await pick('Sound only')

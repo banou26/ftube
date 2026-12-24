@@ -224,7 +224,7 @@ test('with a connection the copy plays too and counts as watched, until a qualit
   // the one stream opened is the word to YouTube that somebody watches, and it loads nothing
   await expect.poll(() => told(page)).toMatchObject({ opened: [{ prewarm: false }], closed: ['stream'], segments: 0, settling: 0 })
   expect((await told(page)).prefetched).not.toContain('dockvid0001')
-  await expect(await qualities(page)).toHaveText(['Auto', 'Sound only', /^Kept in FTube/])
+  await expect(await qualities(page)).toHaveText(['Auto', /^Kept in FTube/, 'Sound only'])
   await page.keyboard.press('Escape')
 
   await page.keyboard.press('k')
@@ -243,7 +243,7 @@ test('with a connection the copy plays too and counts as watched, until a qualit
   await expect(quality(page)).not.toHaveAccessibleDescription('Kept in FTube')
   await expect.poll(() => at(page)).toBe(9)
   const choices = await qualities(page)
-  await expect(choices).toHaveText([/^Auto/, 'Sound only', /^Kept in FTube/, '144p'])
+  await expect(choices).toHaveText([/^Auto/, /^Kept in FTube/, '144p', 'Sound only'])
   await choices.filter({ hasText: 'Kept in FTube' }).click()
   await expect(quality(page)).toHaveAccessibleDescription('Kept in FTube')
   await expect.poll(() => at(page)).toBe(9)

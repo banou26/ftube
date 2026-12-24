@@ -2791,13 +2791,6 @@ export const PlayerControls = (
             >
               Auto
             </MenuItem>
-            {onSoundOnly
-              ? (
-                <MenuItem icon={resolvedQuality === SOUND_ONLY ? Check : undefined} onSelect={() => pickQuality('sound')}>
-                  {SOUND_ONLY.detail}
-                </MenuItem>
-              )
-              : undefined}
             {kept
               ? (
                 <MenuItem
@@ -2821,6 +2814,13 @@ export const PlayerControls = (
                 {formatQualityLabel(height, optionByHeight?.get(height))}
               </MenuItem>
             ))}
+            {onSoundOnly
+              ? (
+                <MenuItem icon={resolvedQuality === SOUND_ONLY ? Check : undefined} onSelect={() => pickQuality('sound')}>
+                  {SOUND_ONLY.detail}
+                </MenuItem>
+              )
+              : undefined}
           </>
         ),
       }
