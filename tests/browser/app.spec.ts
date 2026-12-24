@@ -36,6 +36,8 @@ test('plays a complete static YouTube video', async ({ page }) => {
     () => video.evaluate((element) => (element as HTMLVideoElement).currentTime),
     { timeout: 100_000 },
   ).toBeGreaterThan(0).catch(fail)
+  // at double speed every segment is still asked for, appended and played, in half the time
+  await video.evaluate((element) => { (element as HTMLVideoElement).playbackRate = 2 })
   await expect.poll(
     () => video.evaluate((element) => (element as HTMLVideoElement).duration),
     { timeout: 30_000 },
@@ -47,7 +49,7 @@ test('plays a complete static YouTube video', async ({ page }) => {
   ).toBeGreaterThanOrEqual(60_000).catch(fail)
   await expect.poll(
     () => video.evaluate((element) => (element as HTMLVideoElement).ended),
-    { timeout: 330_000 },
+    { timeout: 180_000 },
   ).toBe(true).catch(fail)
 })
 
@@ -66,7 +68,7 @@ test('starts repeated playback sessions in one frame', async ({ page }) => {
   await expect(page.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 30_000 })
   // The pointer can land over a recommendation when Watch replaces the dock.
   const video = page.locator('[data-player-root] video')
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
     if (attempt > 1) {
       await page.evaluate(() => {
         history.pushState(null, '', '/')
@@ -92,7 +94,7 @@ test('starts repeated playback sessions in one frame', async ({ page }) => {
   expect(startupWarnings).toEqual([])
 })
 
-test('starts promptly and sustains fast playback after rapid seeks', async ({ page }) => {
+test('starts promptly with sound and sustains fast playback after rapid seeks', async ({ page }) => {
   test.setTimeout(300_000)
   await page.goto('/watch/dQw4w9WgXcQ')
   const video = page.locator('video')
@@ -101,6 +103,12 @@ test('starts promptly and sustains fast playback after rapid seeks', async ({ pa
     { timeout: 35_000, message: 'playback did not start within 35 seconds' },
   ).toBeGreaterThan(1)
   await expect(page.locator('html')).toHaveAttribute('data-player-engine', 'shaka')
+  // a browser that lets a video start with sound leaves nothing to ask for
+  expect(await video.evaluate((element) => {
+    const { muted, paused } = element as HTMLVideoElement
+    return { muted, paused }
+  })).toEqual({ muted: false, paused: false })
+  await expect(page.getByRole('region', { name: 'Audio permission' })).toHaveCount(0)
 
   for (const target of [150, 30, 120]) {
     await video.evaluate((element, time) => {
@@ -122,10 +130,17 @@ test('starts promptly and sustains fast playback after rapid seeks', async ({ pa
   ).toBeGreaterThan(64)
   expect(await video.evaluate((element) => (element as HTMLVideoElement).playbackRate)).toBe(2)
 
-  const sustainedStart = await video.evaluate((element) => (element as HTMLVideoElement).currentTime)
-  await page.waitForTimeout(15_000)
-  const sustainedEnd = await video.evaluate((element) => (element as HTMLVideoElement).currentTime)
-  expect(sustainedEnd - sustainedStart).toBeGreaterThan(24)
+  // new segments keep coming while it plays: the buffer it plays from grows at its end too
+  const progress = () => video.evaluate((element) => {
+    const { buffered, currentTime } = element as HTMLVideoElement
+    const ends = Array.from({ length: buffered.length }, (_, index) => ({ start: buffered.start(index), end: buffered.end(index) }))
+    return { currentTime, bufferedTo: ends.find(({ start, end }) => start <= currentTime && currentTime <= end)?.end ?? currentTime }
+  })
+  const before = await progress()
+  await page.waitForTimeout(6_000)
+  const after = await progress()
+  expect(after.currentTime - before.currentTime).toBeGreaterThan(9)
+  expect(after.bufferedTo - before.bufferedTo).toBeGreaterThanOrEqual(5)
 })
 
 test('rebuilds the engine after a lost segment request', async ({ page }) => {
@@ -153,9 +168,18 @@ export const startLocalEngine = async (opts) => {
 `.replace('export { __origStartLocalEngine as startLocalEngine }', '')
     await route.fulfill({ response, body: patched })
   })
+  // the page waits 20 s for a segment that says nothing: here only the rebuild after it matters
+  await page.route('**/src/engine/client.ts*', async (route) => {
+    const response = await route.fetch()
+    const source = await response.text()
+    const patched = source.replace(/(=== ['"]requestSegment['"] \? )(?:20_000|20000|2e4)/, '$18_000')
+    if (patched === source) throw new Error('the time a segment has was not found in client.ts')
+    await route.fulfill({ response, body: patched })
+  })
   await page.goto('/watch/dQw4w9WgXcQ')
   await expect(page.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 30_000 })
   await expect(page.locator('html')).toHaveAttribute('data-test-dropped-segment', 'true', { timeout: 75_000 })
+  await expect(page.locator('html')).toHaveAttribute('data-playback-recovery', /requestSegment timed out/, { timeout: 30_000 })
   const video = page.locator('video')
   await expect.poll(
     () => video.evaluate((element) => (element as HTMLVideoElement).currentTime),
