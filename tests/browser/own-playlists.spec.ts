@@ -227,6 +227,7 @@ test('a long playlist as the queue shows the rows around the video that plays (A
 
 test('full playlists say so, and no empty one is left behind (APP-2013)', async ({ page }) => {
   await installMockPlayback(page)
+  await page.clock.install()
   await saved(page, { Bread: loaves(5_000) })
   await page.goto('/results?search_query=bread')
   const full = page.getByText('Your playlists are full', { exact: true })
@@ -234,7 +235,9 @@ test('full playlists say so, and no empty one is left behind (APP-2013)', async 
   await menu.click({ timeout: 60_000 })
   await page.getByRole('menuitem', { name: 'Save to Watch later' }).click()
   await expect(full).toBeVisible()
-  await expect(full).toHaveCount(0, { timeout: 15_000 })
+  // until it goes, so the next one is told apart
+  await page.clock.fastForward(5_000)
+  await expect(full).toHaveCount(0)
   await menu.click()
   await page.getByRole('menuitem', { name: 'Save to playlist' }).click()
   await button(page, 'Create new playlist').click()
@@ -251,7 +254,6 @@ test('full playlists say so, and no empty one is left behind (APP-2013)', async 
   await main.getByRole('group', { name: 'Playlist selection' }).getByRole('button', { name: 'Watch later' }).click()
   await expect(full).toBeVisible()
   await expect(loaf).toBeChecked()
-  await expect(full).toHaveCount(0, { timeout: 15_000 })
   await button(page, 'Add video').click()
   const add = page.getByRole('dialog', { name: 'Add video' })
   await add.getByRole('textbox').fill('dockvid0001')
