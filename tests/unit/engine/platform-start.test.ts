@@ -98,6 +98,30 @@ describe('starting the platform', () => {
     expect(relayWorker).toHaveBeenCalledTimes(1)
   })
 
+  it("keeps FKN's frame when its page takes too long, since @fkn/lib reaches no other, and starts with it the next time", async () => {
+    vi.useFakeTimers()
+    relayWorker.mockResolvedValue(undefined)
+    const frames: object[] = []
+    vi.stubGlobal('document', {
+      createElement: () => {
+        const frame = { addEventListener: () => {}, remove: () => { frames.splice(frames.indexOf(frame), 1) } }
+        return frame
+      },
+      querySelector: () => frames[0] ?? null,
+      body: { appendChild: (frame: object) => { frames.push(frame) } },
+    })
+    const { startPlatform } = await import('../../../src/engine/platform')
+    const late = expect(startPlatform()).rejects.toThrow('timed out')
+    await vi.advanceTimersByTimeAsync(15_000)
+    await late
+    const [frame] = frames
+    expect(frame).toBeDefined()
+    await startPlatform()
+    expect(frames).toEqual([frame])
+    expect(relayWorker).toHaveBeenCalledOnce()
+    vi.useRealTimers()
+  })
+
   it('keeps the egress worker alive across persisted pagehide transitions', async () => {
     relayWorker.mockResolvedValue(undefined)
     const terminate = vi.fn()

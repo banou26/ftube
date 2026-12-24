@@ -33,7 +33,7 @@ test('a returning visitor\'s early request for the video goes to YouTube only fr
 
 const lazyCode = async (page: Page) => JSON.parse(await page.locator('#lazy-code').textContent({ timeout: 10_000 }) ?? '[]') as string[]
 
-// what the page asked of its own site, with the files that `held` matches kept back until `arrive`
+// what the page asked of its own site, with what `held` matches kept back until `arrive`
 const watchSite = async (page: Page, held: string) => {
   const asked = new Set<string>()
   page.context().on('request', (request) => {
@@ -41,12 +41,15 @@ const watchSite = async (page: Page, held: string) => {
     if (url.origin === origin) asked.add(url.pathname)
   })
   const { promise: arrived, resolve: arrive } = Promise.withResolvers<void>()
-  await page.route(`${origin}/assets/${held}`, async (route) => {
+  await page.route(held, async (route) => {
     await arrived
     await route.continue()
   })
   return { asked, arrive }
 }
+
+// without it nothing of YouTube's arrives
+const FKN_PAGE = 'https://fkn.app/api**'
 
 // longer than any page took to fetch the rest of the app
 const FETCHED_BY_MS = 6_000
@@ -66,13 +69,13 @@ const expectAllAhead = async (page: Page, asked: Set<string>) => {
   expect(asked.has('/sw.js')).toBe(true)
 }
 
-test('a video shows its title before the media code is there, and nothing is fetched ahead until it plays', async ({ page }) => {
+test('a video shows its title before any of the media code is there, and nothing is fetched ahead until it plays', async ({ page }) => {
   test.setTimeout(240_000)
-  const { asked, arrive } = await watchSite(page, 'libcurl-*.wasm')
+  const { asked, arrive } = await watchSite(page, `${origin}/assets/{egress.worker-*.js,libcurl-*.wasm}`)
   await page.goto(`${origin}/watch?v=aqz-KE-bpKQ`)
   await expect(page.locator('main h1')).toContainText('Big Buck Bunny', { timeout: 90_000 })
   await expectNothingAhead(page, asked)
-  expect([...asked].filter(path => /\/libcurl-.*\.wasm$/.test(path))).toHaveLength(1)
+  expect([...asked].filter(path => /\/egress\.worker-.*\.js$/.test(path))).toHaveLength(1)
   const video = page.locator('[data-player-root] video')
   const time = () => video.evaluate(element => (element as HTMLVideoElement).currentTime)
   expect(await time()).toBe(0)
@@ -82,21 +85,34 @@ test('a video shows its title before the media code is there, and nothing is fet
   await expectAllAhead(page, asked)
 })
 
-test('nothing is fetched ahead until a search has its answer', async ({ page }) => {
-  test.setTimeout(240_000)
-  const { asked, arrive } = await watchSite(page, 'egress.worker-*.js')
-  await page.goto(`${origin}/results?search_query=blender`)
-  await expect(page.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 60_000 })
-  await expectNothingAhead(page, asked)
+for (const [what, held] of [['answer', () => FKN_PAGE], ['code', () => `${origin}/assets/search-*.js`]] as const) {
+  test(`nothing is fetched ahead until a search has its ${what}`, async ({ page }) => {
+    test.setTimeout(240_000)
+    const { asked, arrive } = await watchSite(page, held())
+    await page.goto(`${origin}/results?search_query=blender`, { waitUntil: 'commit' })
+    await expect(page.locator('header')).toBeVisible()
+    await expectNothingAhead(page, asked)
+    expect([...asked].filter(path => /\/(persistent-player|group-dialog)-/.test(path)), 'the player or the group dialog was fetched ahead').toEqual([])
 
+    arrive()
+    await expect(page.locator('article.result').first()).toBeVisible({ timeout: 90_000 })
+    await expectAllAhead(page, asked)
+  })
+}
+
+// @fkn/lib loads FKN's page once more after 10 s by itself, and FTube says that it can't connect after 15
+test("a search has its answer also where FKN's page took longer than FTube waits for it", async ({ page }) => {
+  test.setTimeout(120_000)
+  const { arrive } = await watchSite(page, FKN_PAGE)
+  await page.goto(`${origin}/results?search_query=blender`, { waitUntil: 'commit' })
+  await page.waitForTimeout(18_000)
   arrive()
-  await expect(page.locator('article.result').first()).toBeVisible({ timeout: 90_000 })
-  await expectAllAhead(page, asked)
+  await expect(page.locator('article.result').first()).toBeVisible({ timeout: 60_000 })
 })
 
 test('a page that asks YouTube for nothing has the rest of the app fetched soon', async ({ page }) => {
-  const { asked } = await watchSite(page, 'egress.worker-*.js')
-  await page.goto(`${origin}/feed/history`)
+  const { asked } = await watchSite(page, FKN_PAGE)
+  await page.goto(`${origin}/feed/history`, { waitUntil: 'commit' })
   await expect(page.getByRole('heading', { name: 'Watch history', level: 1 })).toBeVisible()
   await expectAllAhead(page, asked)
 })

@@ -27,18 +27,16 @@ const mountBroker = () => {
   }
   const element = document.createElement('iframe')
   element.src = BROKER_URL
+  // The frame stays whatever becomes of it: `@fkn/lib` took it for good, loads it again itself, and reaches no other. So the
+  // next start finds it here, and a page that took longer than this on a slow line is still used once it is there
   const loaded = new Promise<void>((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      element.remove?.()
-      reject(new Error('yt-client: FKN broker load timed out'))
-    }, BROKER_TIMEOUT_MS)
+    const timeout = setTimeout(() => reject(new Error('yt-client: FKN broker load timed out')), BROKER_TIMEOUT_MS)
     element.addEventListener('load', () => {
       clearTimeout(timeout)
       resolve()
     }, { once: true })
     element.addEventListener('error', () => {
       clearTimeout(timeout)
-      element.remove?.()
       reject(new Error('yt-client: FKN broker failed to load'))
     }, { once: true })
   })
