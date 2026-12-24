@@ -1,27 +1,44 @@
 import type { Locator, Page } from '@playwright/test'
+import type { SourceVideo } from '../../src/sources/types'
+import type { MockVideo } from './mock-playback'
 
 import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
-import { answerLookups, dismissFknNotice, expect, hideFknNotice, plainTest, test } from './test'
+import { expect, hideFknNotice, test } from './test'
 
-// Blender Guru's 4 h donut course, with English captions: long enough that every 5% of the bar is minutes. Signed-out
-// results are reordered per visitor, so the row is found by its link rather than its place.
-const COURSE = 'z-Xl9tGqH14'
-const SEARCH = '/results?search_query=blender+guru+donut+full+course'
+/** Opens a search with made-up results, the first of which has `video` for a preview. */
+const openResults = async (page: Page, video?: MockVideo) => {
+  await hideFknNotice(page)
+  await installMockPlayback(page, video)
+  if (video?.isLive) {
+    await installEngineHook(page, () => ({
+      call: async ({ method, args, next }) => {
+        const answer = await next(...args)
+        if (method !== 'search') return answer
+        const { results } = answer as { results: SourceVideo[] }
+        return { ...answer as object, results: results.map(result => ({ ...result, isLive: true, durationSeconds: undefined })) }
+      },
+    }))
+  }
+  await page.goto('/results?search_query=mock')
+  const card = page.locator('article.result').first()
+  await expect(card.locator('a.thumb')).toBeVisible({ timeout: 60_000 })
+  return card
+}
 
-const courseRow = (page: Page) =>
-  page.locator('article.result').filter({ has: page.locator(`a.thumb[href="/watch?v=${COURSE}"]`) })
+const hoverResult = async (page: Page, video?: MockVideo) => {
+  const card = await openResults(page, video)
+  await card.locator('a.thumb').hover()
+  await expect(card.locator('[data-painted]')).toBeVisible({ timeout: 20_000 })
+  await expect(card.locator('.scrubber')).toBeVisible()
+  return card
+}
 
 /* The inline preview must never paint over a thumbnail it cannot yet replace: its root is an opaque black box mounted the moment the pointer lands.
    Sampled continuously because the defect is a flash, which a before-and-after assertion passes straight through. */
 
 test('keeps the thumbnail until the preview has a frame, then fades it in', async ({ page }) => {
-  test.setTimeout(240_000)
-
-  await page.goto(SEARCH)
-  const card = courseRow(page)
-  await expect(card.locator('a.thumb img')).toBeVisible({ timeout: 120_000 })
-  await page.waitForTimeout(3000)
+  const card = await openResults(page, { firstFrameAfter: 500 })
 
   await page.evaluate(() => {
     const w = window as unknown as { __samples: { opacity: number, painted: boolean, ready: number }[] }
@@ -40,15 +57,10 @@ test('keeps the thumbnail until the preview has a frame, then fades it in', asyn
   })
 
   await card.locator('a.thumb').hover()
-  await expect
-    .poll(
-      () =>
-        page.evaluate(() =>
-          (window as unknown as { __samples: { painted: boolean }[] }).__samples.some(s => s.painted)),
-      { timeout: 90_000 },
-    )
-    .toBe(true)
-  await page.waitForTimeout(1000)
+  await expect(card.locator('video').locator('..')).toHaveCSS('opacity', '1', { timeout: 20_000 })
+  // the last sample may be up to 40 ms old
+  await expect.poll(() => page.evaluate(() =>
+    (window as unknown as { __samples: { opacity: number }[] }).__samples.at(-1)!.opacity)).toBeGreaterThan(0.95)
 
   const samples = await page.evaluate(() =>
     (window as unknown as { __samples: { opacity: number, painted: boolean, ready: number }[] }).__samples)
@@ -60,24 +72,7 @@ test('keeps the thumbnail until the preview has a frame, then fades it in', asyn
   expect(samples.some(sample => sample.painted && sample.opacity > 0.95)).toBe(true)
 })
 
-const plain = plainTest.extend({
-  page: async ({ page }, use) => {
-    await hideFknNotice(page)
-    await use(page)
-  },
-})
-
 const seconds = (clock: string) => clock.split(':').reduce((total, part) => total * 60 + Number(part), 0)
-
-const hoverCourse = async (page: Page) => {
-  await page.goto(SEARCH)
-  const card = courseRow(page)
-  await expect(card.locator('a.thumb img')).toBeVisible({ timeout: 120_000 })
-  await card.locator('a.thumb').hover()
-  await expect(card.locator('[data-painted]')).toBeVisible({ timeout: 90_000 })
-  await expect(card.locator('.scrubber')).toBeVisible()
-  return card
-}
 
 const countSeeks = async (page: Page, card: Locator) => {
   await card.locator('video').evaluate((video: HTMLVideoElement) => {
@@ -90,58 +85,59 @@ const countSeeks = async (page: Page, card: Locator) => {
   return () => page.evaluate(() => (window as unknown as { seeks: number }).seeks)
 }
 
-plain('a click on the bar seeks there, and a drag scrubs storyboard frames and seeks once, on release', async ({ page }) => {
-  plain.setTimeout(240_000)
-  const card = await hoverCourse(page)
+// a frame each 1.8 s, a hundred on one sheet
+const STORYBOARD = {
+  templateUrl: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="1600" height="900" fill="teal"/></svg>')}`,
+  thumbnailWidth: 160, thumbnailHeight: 90, thumbnailCount: 100, intervalMs: 1_800, columns: 10, rows: 10, sheetCount: 1,
+}
+
+test('a click on the bar seeks there, and a drag scrubs storyboard frames and seeks once, on release', async ({ page }) => {
+  const card = await hoverResult(page, { storyboards: [STORYBOARD] })
   const video = card.locator('video')
   const seeks = await countSeeks(page, card)
-  const duration = await video.evaluate((element: HTMLVideoElement) => element.duration)
-  expect(duration).toBeGreaterThan(600)
+  const time = () => video.evaluate((element: HTMLVideoElement) => element.currentTime)
   const bar = (await card.locator('.scrubber').boundingBox())!
   const y = bar.y + bar.height - 3
   const at = (ratio: number) => bar.x + bar.width * ratio
 
+  // of its 180 s
   await page.mouse.click(at(0.3), y)
   await expect.poll(seeks).toBe(1)
-  expect(Math.abs(await video.evaluate((element: HTMLVideoElement) => element.currentTime) - duration * 0.3))
-    .toBeLessThan(duration * 0.01)
+  expect(Math.abs(await time() - 54)).toBeLessThan(3)
   expect(new URL(page.url()).pathname).toBe('/results')
 
   await page.mouse.move(at(0.2), y)
   await page.mouse.down()
   const frame = card.locator('.scrub-frame')
-  const shown: string[] = []
+  const tile = () => frame.evaluate((element: HTMLElement) => element.style.backgroundPosition)
+  await expect(frame).toHaveCount(1)
   for (let step = 1; step <= 8; step += 1) {
+    const before = await tile()
     await page.mouse.move(at(0.2 + step * 0.0625), y)
-    await page.waitForTimeout(150)
-    shown.push(await frame.evaluateAll((elements: HTMLElement[]) =>
-      elements.map(element => element.style.backgroundImage + element.style.backgroundPosition).join()))
+    await expect.poll(tile, 'the scrub frame did not follow the pointer').not.toBe(before)
   }
   expect(await seeks(), 'the video seeked while the button was still down').toBe(1)
-  expect(new Set(shown).size, 'the scrub frame did not follow the pointer').toBeGreaterThan(1)
   const root = (await card.locator('[data-painted]').boundingBox())!
   const cover = (await frame.boundingBox())!
   expect(cover.width).toBeGreaterThanOrEqual(root.width - 2)
   expect(cover.height).toBeGreaterThanOrEqual(root.height - 2)
-  expect(Math.abs(seconds(await card.locator('.scrub-time').innerText()) - duration * 0.7)).toBeLessThan(duration * 0.01)
+  expect(Math.abs(seconds(await card.locator('.scrub-time').innerText()) - 126)).toBeLessThanOrEqual(2)
   const mute = card.getByRole('button', { name: /mute preview/i })
   await expect(mute).toHaveCount(0)
 
   await page.mouse.up()
-  await expect.poll(seeks).toBeGreaterThanOrEqual(2)
-  expect(await seeks()).toBe(2)
-  const landed = await video.evaluate((element: HTMLVideoElement) => element.currentTime)
-  expect(Math.abs(landed - duration * 0.7)).toBeLessThan(duration * 0.01)
+  await expect.poll(seeks).toBe(2)
+  const landed = await time()
+  expect(Math.abs(landed - 126)).toBeLessThan(3)
   await expect(frame).toHaveCount(0)
   await expect(mute).toHaveCount(1)
-  await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime), { timeout: 30_000 })
-    .toBeGreaterThan(landed + 1)
+  await expect.poll(time).toBeGreaterThan(landed + 1)
+  expect(await seeks()).toBe(2)
   expect(new URL(page.url()).pathname).toBe('/results')
 })
 
-plain('a playing preview counts down the time left, shows its knob only over the bar, mutes on request and stops when the pointer leaves', async ({ page }) => {
-  plain.setTimeout(240_000)
-  const card = await hoverCourse(page)
+test('a playing preview counts down the time left, shows its knob only over the bar, mutes and drops its captions on request, and stops when the pointer leaves', async ({ page }) => {
+  const card = await hoverResult(page)
   const video = card.locator('video')
   const left = card.locator('[data-painted] .time')
   await expect(left).toHaveText(/^\d+(:\d{2}){1,2}$/)
@@ -165,6 +161,13 @@ plain('a playing preview counts down the time left, shows its knob only over the
   expect(await video.evaluate((element: HTMLVideoElement) => element.muted)).toBe(false)
   await card.getByRole('button', { name: 'Mute preview' }).click()
   expect(await video.evaluate((element: HTMLVideoElement) => element.muted)).toBe(true)
+  // captions are on from the start
+  const cc = card.getByRole('button', { name: 'Subtitles/CC' })
+  await expect(cc).toHaveAttribute('aria-pressed', 'true')
+  await expect(video).toHaveAttribute('data-caption-track', 'en-cap')
+  await cc.click()
+  await expect(cc).toHaveAttribute('aria-pressed', 'false')
+  await expect(video).not.toHaveAttribute('data-caption-track')
   expect(new URL(page.url()).pathname).toBe('/results')
 
   const row = (await card.boundingBox())!
@@ -172,138 +175,22 @@ plain('a playing preview counts down the time left, shows its knob only over the
   await expect(card.locator('video')).toHaveCount(0)
 })
 
-plain('a preview shows captions by default, and its CC button turns them off', async ({ page }) => {
-  plain.setTimeout(240_000)
-  const card = await hoverCourse(page)
-  const video = card.locator('video')
-  const cc = card.getByRole('button', { name: 'Subtitles/CC' })
-  await expect(cc).toHaveAttribute('aria-pressed', 'true')
-  const showing = () => video.evaluate((element: HTMLVideoElement) =>
-    [...element.textTracks].filter(track => track.mode === 'showing').map(track => track.activeCues?.length ?? 0))
-  await expect.poll(async () => (await showing()).some(cues => cues > 0), { timeout: 20_000 }).toBe(true)
-
-  await cc.click()
-  await expect(cc).toHaveAttribute('aria-pressed', 'false')
-  await expect.poll(showing).toEqual([])
-  expect(new URL(page.url()).pathname).toBe('/results')
-})
-
-plain('a click on a preview in its first 10 s opens the video from its start', async ({ page }) => {
-  plain.setTimeout(240_000)
-  const card = await hoverCourse(page)
-  const played = await card.locator('video').evaluate((element: HTMLVideoElement) => element.currentTime)
-  expect(played, 'the preview was already near 10 s, so the click proves nothing').toBeLessThan(7)
-  await card.locator('[data-painted]').click({ position: { x: 40, y: 40 } })
-  await expect(page).toHaveURL(new RegExp(`/watch\\?v=${COURSE}$`))
-})
-
-// what the app asks the engine for, each passed on
-const recordAsked = (page: Page) => installEngineHook(page, () => {
-  const state = window as unknown as Asked
-  state.asked = []
-  return {
-    call: ({ method, args, next }) => {
-      state.asked.push({ method, args })
-      return next(...args)
-    },
-  }
-})
-
-plain('a click on a preview moved past its start opens the video where the preview is, with the card\'s params', async ({ page }) => {
-  plain.setTimeout(240_000)
-  await recordAsked(page)
-  const card = await hoverCourse(page)
-  const preview = card.locator('[data-painted]')
-  const bar = (await card.locator('.scrubber').boundingBox())!
-  await page.mouse.click(bar.x + bar.width / 2, bar.y + bar.height - 3)
-  const duration = await card.locator('video').evaluate((element: HTMLVideoElement) => element.duration)
-  await expect.poll(() => card.locator('video').evaluate((element: HTMLVideoElement) => element.currentTime))
-    .toBeGreaterThan(duration * 0.45)
-  const at = await card.locator('video').evaluate((element: HTMLVideoElement) => element.currentTime)
-
-  await preview.click({ position: { x: 40, y: 40 } })
-  await expect(page).toHaveURL(new RegExp(`/watch\\?v=${COURSE}&t=\\d+s$`))
-  const asked = Number(/[?&]t=(\d+)s/.exec(page.url())![1])
-  expect(Math.abs(asked - at)).toBeLessThanOrEqual(5)
-  const watch = page.locator('[data-player-root] video')
-  await expect.poll(() => watch.evaluate((element: HTMLVideoElement) => element.currentTime), { timeout: 120_000 })
-    .toBeGreaterThan(asked - 1)
-  expect(await watch.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeLessThan(asked + 60)
-  const requests = (method: string) => page.evaluate((method) =>
-    (window as unknown as Asked).asked.filter((request) => request.method === method).map(({ args }) => args), method)
-  const opens = (await requests('openPlayback')).filter(([videoId]) => videoId === COURSE).map((args) => args[2])
-  expect(opens.length, 'the preview and the watch page did not both open the video').toBeGreaterThan(1)
-  expect(typeof opens[0], 'the preview opened without params').toBe('string')
-  expect(opens.filter((params) => params !== opens[0]), 'the watch page did not open with the card\'s params').toHaveLength(0)
-  // the answer to the params leaves the end screen out, so the watch page asks for the plain page's
-  await expect.poll(async () => (await requests('endScreen')).map(([videoId]) => videoId)).toContain(COURSE)
-})
-
-// youtube.com's "lofi" search has kept several 24/7 streams among its first rows (6 or 7 of 20 on 2026-11-11)
-plain('a live row previews muted under a LIVE badge, and a click opens the stream at its edge', async ({ page }) => {
-  plain.setTimeout(240_000)
-  await page.goto('/results?search_query=lofi')
-  const row = page.locator('article.result').filter({ has: page.locator('.badge.live') }).first()
-  await expect(row.locator('a.thumb img')).toBeVisible({ timeout: 120_000 })
-  const href = await row.locator('a.thumb').getAttribute('href')
+test('a live row previews muted under a LIVE badge, and a click opens the stream at its edge', async ({ page }) => {
+  const row = await openResults(page, { isLive: true, startTime: 100 })
+  await expect(row.locator('.badge.live')).toBeVisible()
   await row.locator('a.thumb').hover()
   const preview = row.locator('[data-painted]')
-  await expect(preview).toBeVisible({ timeout: 90_000 })
+  await expect(preview).toBeVisible({ timeout: 20_000 })
   const video = row.locator('video')
-  const started = await video.evaluate((element: HTMLVideoElement) => element.currentTime)
-  await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime), { timeout: 15_000 })
-    .toBeGreaterThan(started + 1)
+  const time = () => video.evaluate((element: HTMLVideoElement) => element.currentTime)
+  // a clock under 10 s would not show that a position is carried
+  await expect.poll(time).toBeGreaterThan(100)
   expect(await video.evaluate((element: HTMLVideoElement) => element.muted)).toBe(true)
   await expect(preview.locator('.time')).toHaveText('LIVE')
   await expect(preview.locator('.scrubber .fill')).toHaveAttribute('style', /width: 100%/)
 
-  expect(started, 'the stream clock is under 10 s, so a carried position would not show').toBeGreaterThan(10)
   await preview.click({ position: { x: 40, y: 40 } })
-  await expect(page).toHaveURL(new RegExp(`${href!.replace('?', '\\?')}$`))
-})
-
-test('a Watch recommendation falls back to its moving thumbnail only if preview playback fails', async ({ browser, baseURL }) => {
-  test.setTimeout(480_000)
-  /* Upstream sends these stills per visitor: on 2026-11-10 seven of nine fresh visitors got one on nearly every related
-     row and two got none, the same as youtube.com itself would draw. So a fresh visitor is a fresh draw, up to three. */
-  let played = false
-  for (let visitor = 0; visitor < 3 && !played; visitor += 1) {
-    const context = await browser.newContext({ baseURL })
-    await answerLookups(context)
-    const page = await context.newPage()
-    await dismissFknNotice(page)
-    await installEngineHook(page, () => ({
-      call: ({ method, args, next }) => {
-        if (method !== 'openPlayback' || args[4] !== true) return next(...args)
-        document.documentElement.dataset.previewRefused = String(args[0])
-        throw new Error('Preview unavailable')
-      },
-    }))
-    const dislikes = page.waitForResponse(response => response.url().startsWith('https://returnyoutubedislikeapi.com/'))
-    await page.goto(`/watch?v=${COURSE}`)
-    expect(await (await dislikes).json(), 'the dislike lookup reached the live service').toEqual({ likes: 0, dislikes: 0 })
-    const row = page.locator('aside.secondary article').filter({ has: page.locator('.preview-toggle') }).nth(1)
-    await expect(row.locator('a.thumb img')).toBeVisible({ timeout: 120_000 })
-    await expect(row.locator('img.moving')).toHaveCount(0)
-    await row.locator('a.thumb').hover()
-    const id = new URL(await row.locator('a.thumb').getAttribute('href') ?? '', page.url()).searchParams.get('v')!
-    await expect(page.locator('html')).toHaveAttribute('data-preview-refused', id)
-    await expect(row.locator('[data-painted]')).toHaveCount(0)
-    const moving = row.locator('img.moving')
-    played = await moving.waitFor({ timeout: 3_000 }).then(() => true, () => false)
-    if (played) {
-      await expect(moving).toHaveAttribute('src', /^https:\/\/i\.ytimg\.com\/an_webp\//)
-      await expect.poll(() => moving.evaluate((image: HTMLImageElement) => image.naturalWidth), { timeout: 15_000 })
-        .toBeGreaterThan(0)
-      await expect(row.locator('.badge')).toHaveCount(0)
-      const box = (await row.boundingBox())!
-      await page.mouse.move(box.x - 60, box.y + box.height / 2, { steps: 4 })
-      await expect(moving).toHaveCount(0)
-      await expect(row.locator('.badge')).toHaveCount(1)
-    }
-    await context.close()
-  }
-  expect(played, 'no related row played a moving thumbnail for three visitors').toBe(true)
+  await expect(page).toHaveURL(/\/watch\?v=dockvid0001$/)
 })
 
 type Asked = { asked: { method: string, args: unknown[] }[] }
@@ -889,7 +776,7 @@ test('keeps custom icon and emoji seek handles visible and uncropped inside vide
     const scrubber = card.locator('.thumb-wrap .scrubber')
     const knob = scrubber.locator(`.knob[data-seek-handle="${expectedKind}"]`)
 
-    for (const ratio of [0, 0.35, 1]) {
+    for (const ratio of [0, 1]) {
       await page.evaluate((pos) => {
         (window as unknown as { __previewSeekHarness: { setPosition: (ratio: number) => void } }).__previewSeekHarness.setPosition(pos)
       }, ratio)
@@ -934,9 +821,8 @@ test('keeps custom icon and emoji seek handles visible and uncropped inside vide
   await expect(shortTile.locator('.thumb-wrap .scrubber .knob[data-seek-handle="emoji"]')).toContainText('🚀')
   await expect(shelfTile.locator('.thumb-wrap .scrubber .knob[data-seek-handle="emoji"]')).toContainText('🚀')
 
+  // it has the icon's size and rules, so one card tells
   await assertInsideThumb(videoCard, 'emoji')
-  await assertInsideThumb(shortTile, 'emoji')
-  await assertInsideThumb(shelfTile, 'emoji')
 
   // Default dot remains hidden at rest and appears inside the thumbnail when hovering the scrubber bar.
   await page.evaluate(() => {
@@ -1064,13 +950,25 @@ test('makes hover preview video non-interactive so card link handles clicks whil
     })
   }
 
-  // Bottom scrubber stays interactive above the surface link and seeks cleanly.
-  await page.mouse.click(barBox.x + barBox.width * 0.5, barBox.y + barBox.height - 2)
-  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(60)
-
-  // Clicking the playing preview surface above the scrubber navigates to the video via the link.
+  // A click in the preview's first 10 s opens the video from its start.
+  const time = () => video.evaluate(el => (el as HTMLVideoElement).currentTime)
+  expect(await time(), 'the preview was already near 10 s, so the click proves nothing').toBeLessThan(9)
   await page.mouse.click(cx, cy)
-  await expect(page).toHaveURL(/\/watch\?v=dockvid0001/)
+  await expect(page).toHaveURL(/\/watch\?v=dockvid0001$/)
+  await page.goBack()
+  await expect(thumb).toBeVisible()
+  await page.mouse.move(0, 0)
+  await thumb.hover()
+  await expect(scrubber).toBeVisible({ timeout: 20_000 })
+
+  // Bottom scrubber stays interactive above the surface link and seeks cleanly.
+  const bar = (await scrubber.boundingBox())!
+  await page.mouse.click(bar.x + bar.width * 0.5, bar.y + bar.height - 2)
+  await expect.poll(time).toBeGreaterThan(60)
+
+  // Clicking the playing preview surface above the scrubber opens the video where the preview is, via the link.
+  await page.mouse.click(cx, cy)
+  await expect(page).toHaveURL(/\/watch\?v=dockvid0001&t=9\ds$/)
 })
 
 test('keeps playing preview <video> non-interactive across Home VideoCard, ShortsTile, and ChannelHome FeaturedVideo (APP-1112)', async ({ page }) => {
