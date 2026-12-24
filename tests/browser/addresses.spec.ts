@@ -4,7 +4,7 @@ import { expect, test } from './test'
 /* youtube.com answers each of these addresses with a page of its own, checked headless on 2026-11-10. This client keeps
    most of those pages under another route, so the address either bounces there or opens the same page in place. */
 
-test('preserves standalone /embed params and playlist index across /watch/:id and /live/:id redirects and moves /gaming to its channel (APP-1106)', async ({ page }) => {
+test('preserves standalone /embed params and playlist index across /watch/:id and /live/:id redirects and opens /gaming and /user/<name> on their channels (APP-1106)', async ({ page }) => {
   await page.route('https://*.sdbx.app/**', () => {})
   await page.route('https://www.youtube.com/**', () => {})
   await page.route('**/__yt_engine__/**', () => {})
@@ -27,6 +27,10 @@ test('preserves standalone /embed params and playlist index across /watch/:id an
   // the Gaming topic channel
   await page.goto('/gaming', { waitUntil: 'domcontentloaded' })
   await expect(page).toHaveURL('/channel/UCOpNcN46UbXVtpKMrmU4Abg')
+
+  // a channel's oldest kind of address keeps its name and takes the tab along
+  await page.goto('/user/marquesbrownlee?tab=PLAYLISTS', { waitUntil: 'domcontentloaded' })
+  await expect(page).toHaveURL('/user/marquesbrownlee/playlists')
 })
 
 test('opens /c/<name> on the channel, and its tabs under the channel\'s handle', async ({ page }) => {
