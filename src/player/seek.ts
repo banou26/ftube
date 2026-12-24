@@ -9,7 +9,7 @@ export const registerSeek = (videoId: string, seek: SeekHandler, playhead: Playh
 }
 
 /**
- * Where the mounted video is, in seconds with their fraction, for the chat replay.
+ * Where the mounted video is, in seconds with their fraction, for the chat replay and the transcript.
  *
  * Undefined rather than 0 when the video is not the one mounted: 0 is a real
  * position, and a caller cannot tell a genuine start-of-video from "no player"
