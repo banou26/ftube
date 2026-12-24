@@ -36,13 +36,14 @@ export const startLocalEngine = async () => {
         calls.push(`viewer:${seed ?? ''}:${sequence ?? ''}`)
         // A sequence may omit the title even when /next carries it for the active slide.
         if (seed === 'untitled001') return { items: [{ id: seed }] }
-        return { items: [{ id: seed || 'random00001', title: 'Chosen clip' }] }
+        return { items: seed ? [{ id: seed, title: 'Chosen clip' }] : [1, 2].map(index => ({ id: `random0000${index}`, title: 'Chosen clip' })) }
       },
       watch: async (id: string) => {
         calls.push('watch:' + id)
         if (id === 'untitled001') await new Promise(resolve => document.addEventListener('show-title', resolve, { once: true }))
-        return { id, title: 'Chosen clip', channel, descriptionRuns: [], chapters: [], heatmap: [], cardTeasers: [], hashtags: [] }
+        return { id, title: 'Chosen clip', commentCountText: '12', channel, descriptionRuns: [], chapters: [], heatmap: [], cardTeasers: [], hashtags: [] }
       },
+      comments: async () => ({ items: [] }),
       prefetchPlayback: async (id: string) => { calls.push('prefetch:' + id) },
       openPlayback: async (id: string) => {
         calls.push('play:' + id)

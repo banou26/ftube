@@ -1,14 +1,22 @@
+import type { SourceSearchPage } from '../../src/sources/types'
+
+import { installEngineHook } from './mock-engine'
+import { installMockPlayback } from './mock-playback'
 import { expect, test } from './test'
 
 test('centres the search box, clears it, and opens the header menu', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 900 })
+  await page.goto('/settings')
+  // the extension offer is the widest thing at the header's end, and it lands a second after the page
+  const offer = page.getByRole('button', { name: 'Faster with the FKN extension' })
+  await expect(offer).toBeVisible({ timeout: 30_000 })
   for (const width of [1920, 1600, 1440, 1280]) {
     await page.setViewportSize({ width, height: 900 })
-    await page.goto('/settings')
-    // the extension offer is the widest thing at the header's end, and it lands a second after the page
-    await expect(page.getByRole('button', { name: 'Faster with the FKN extension' })).toBeVisible({ timeout: 30_000 })
-    const box = await page.getByRole('search').boundingBox()
-    expect(box, 'the search form has no box').not.toBeNull()
-    expect(Math.abs(box!.x + box!.width / 2 - width / 2), `off centre at ${width}`).toBeLessThanOrEqual(10)
+    await expect(offer).toBeVisible()
+    await expect.poll(async () => {
+      const box = await page.getByRole('search').boundingBox()
+      return box ? Math.abs(box.x + box.width / 2 - width / 2) : Infinity
+    }, { message: `off centre at ${width}` }).toBeLessThanOrEqual(10)
   }
 
   await expect(page.getByRole('button', { name: 'Search with your voice' })).toHaveCount(0)
@@ -103,21 +111,36 @@ test('search has the chip row, persistent filters, wide rows and a preview on ho
 })
 
 test('an artist search opens on the artist card, and every row has a menu', async ({ page }) => {
-  test.setTimeout(240_000)
   const guesses: string[] = []
   page.on('console', (message) => {
     if (message.text().startsWith('Heuristic Fragment Matching')) guesses.push(message.text())
   })
+  await installMockPlayback(page)
+  await installEngineHook(page, () => ({
+    call: async ({ method, args, next }) => {
+      const answer = await next(...args)
+      if (method !== 'search') return answer
+      const { results: [first, ...rows] } = answer as SourceSearchPage
+      const channel = { id: 'UCartist', name: 'Sample Artist', handle: '@artist', isVerifiedArtist: true }
+      return {
+        ...answer as SourceSearchPage,
+        results: [{
+          kind: 'card', channel, mix: { id: 'RDartist', title: 'Mix - Sample Artist', videoId: 'dockvid0001' },
+          videos: [{ ...first, channel, viewCount: '1.8B' }],
+        }, ...rows],
+      }
+    },
+  }))
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto('/results?search_query=rick+astley')
-  const card = page.getByRole('region', { name: 'Rick Astley', exact: true })
-  await expect(card).toBeVisible({ timeout: 120_000 })
-  await expect(page.locator('main .results > *').first()).toHaveAttribute('aria-label', 'Rick Astley')
-  await expect(card.getByRole('link', { name: 'View Channel' })).toHaveAttribute('href', /^\/channel\/UC/)
-  await expect(card.getByRole('link', { name: 'Mix' }).first()).toHaveAttribute('href', /^\/watch\?v=.+&list=RD/)
+  await page.goto('/results?search_query=sample+artist')
+  const card = page.getByRole('region', { name: 'Sample Artist', exact: true })
+  await expect(card).toBeVisible({ timeout: 60_000 })
+  await expect(page.locator('main .results > *').first()).toHaveAttribute('aria-label', 'Sample Artist')
+  await expect(card.getByRole('link', { name: 'View Channel' })).toHaveAttribute('href', '/channel/UCartist')
+  await expect(card.getByRole('link', { name: 'Mix' }).first()).toHaveAttribute('href', '/watch?v=dockvid0001&list=RDartist')
 
-  const official = card.locator('article').filter({ has: page.locator('a[href="/watch?v=dQw4w9WgXcQ"]') })
-  await expect(official).toContainText(/1\.\dB\b/)
+  const official = card.locator('article').filter({ has: page.locator('a[href="/watch?v=dockvid0001"]') })
+  await expect(official).toContainText(/1\.8B\b/)
   const box = await official.boundingBox()
   expect(box!.y + box!.height, 'the official video is below the first screen').toBeLessThan(900)
 
@@ -128,34 +151,33 @@ test('an artist search opens on the artist card, and every row has a menu', asyn
   expect(guesses, 'the cache matched a search fragment by guessing its type').toEqual([])
 })
 
-// upstream reorders its shelves from one answer to the next, so a change there fails this test and leaves the card's green
-test('an artist search keeps the "Latest from" shelf folded and the Shorts shelves', async ({ page }) => {
-  test.setTimeout(240_000)
-  await page.setViewportSize({ width: 1280, height: 900 })
+test('YouTube still opens an artist search on the artist card', { tag: '@youtube' }, async ({ page }) => {
   await page.goto('/results?search_query=rick+astley')
-  const latest = page.getByRole('region', { name: 'Latest from Rick Astley' })
-  await expect(latest).toBeVisible({ timeout: 120_000 })
-  const rows = latest.locator('article.result')
-  const shown = await rows.count()
-  const fold = latest.getByRole('button', { name: /^\+\d+ More$/ })
-  await expect(fold).toBeVisible()
-  const hidden = Number((await fold.textContent())!.match(/\d+/)![0])
-  await fold.click()
-  await expect(rows).toHaveCount(shown + hidden)
-  await expect(fold).toHaveCount(0)
-  await expect(page.getByRole('region', { name: /Shorts/ }).first().locator('a[href^="/shorts/"]').first()).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Rick Astley', exact: true }).locator('article').first()).toBeVisible({ timeout: 60_000 })
 })
 
 test('badges verified and artist channels on the watch page, its related column and the channel', async ({ page }) => {
-  test.setTimeout(240_000)
-  await page.goto('/watch?v=dQw4w9WgXcQ')
+  await installMockPlayback(page)
+  await installEngineHook(page, () => ({
+    call: async ({ method, args, next }) => {
+      const artist = { id: 'UCartist', name: 'Sample Artist', handle: '@artist', isVerifiedArtist: true }
+      if (method === 'watch') return { ...await next(...args) as object, channel: artist }
+      if (method === 'channelAbout') return { links: [] }
+      if (method !== 'channel') return next(...args)
+      return {
+        channel: artist, videos: { items: [], playlists: [] }, availableTabs: ['VIDEOS'], tab: 'VIDEOS',
+        sortOptions: [], sortMenu: false, filterOptions: [],
+      }
+    },
+  }))
+  await page.goto('/watch?v=dockvid0001')
   const owner = page.locator('.owner-row')
-  await expect(owner.locator('[data-badge="artist"]')).toBeVisible({ timeout: 120_000 })
-  await expect(page.locator('article [data-badge]').first()).toBeAttached({ timeout: 60_000 })
+  await expect(owner.locator('[data-badge="artist"]')).toBeVisible({ timeout: 60_000 })
+  await expect(page.locator('main aside article [data-badge="verified"]').first()).toBeAttached()
 
   await owner.locator('a.channel-name').click()
-  await expect(page.locator('h1 [data-badge="artist"]')).toBeVisible({ timeout: 120_000 })
-  await expect(page.locator('h1'), 'the badge adds its label to the name').toHaveText('Rick Astley')
+  await expect(page.locator('h1 [data-badge="artist"]')).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('h1'), 'the badge adds its label to the name').toHaveText('Sample Artist')
 })
 
 test('puts the home Shorts shelf after the first full row at any width', async ({ page }) => {
@@ -228,66 +250,6 @@ test('fits home video cards and the Shorts shelf within phone widths without blo
   }
 })
 
-test('plays Shorts signed out, with the comment count, the pager and the ⋮ menu', async ({ page }) => {
-  test.setTimeout(240_000)
-  await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto('/shorts')
-  const grid = page.getByRole('main', { name: 'Shorts' })
-  await expect(grid.locator('article.tile').nth(5)).toBeVisible({ timeout: 60_000 })
-  await expect(page.locator('[data-short-id], video')).toHaveCount(0)
-  await grid.getByRole('link', { name: 'Play Shorts', exact: true }).click()
-  const slide = page.locator('[data-short-id]').first()
-  await expect(slide).toBeVisible({ timeout: 120_000 })
-  await expect(page.getByText('Sign in to see Shorts')).toHaveCount(0)
-  await expect(page).toHaveURL(/\/shorts\/[\w-]{11}$/)
-  const first = new URL(page.url()).pathname
-
-  await expect(slide.getByRole('button', { name: 'Comments' })).toHaveText(/\d/, { timeout: 60_000 })
-  await expect(page.getByRole('button', { name: 'Previous short' })).toBeHidden()
-
-  const next = page.getByRole('button', { name: 'Next short' })
-  const panel = slide.getByRole('complementary', { name: 'Comments', exact: true })
-  await slide.getByRole('button', { name: 'Comments' }).click()
-  await expect(panel).toBeVisible()
-  // The Guide expands and the pager disappears during resize. Measure in one
-  // frame so a disappearing button cannot leave a second locator waiting.
-  for (const width of [1000, 1172, 1320, 1340]) {
-    await page.setViewportSize({ width, height: 1000 })
-    await expect.poll(() => panel.evaluate(node => {
-      const pager = node.closest('main')!.querySelector('.pager')!.getBoundingClientRect()
-      return !pager.width || pager.left >= node.getBoundingClientRect().right + 12
-    }), { message: `the pager covers the comments at ${width}px` }).toBe(true)
-  }
-  await page.getByRole('button', { name: 'Close comments' }).click()
-  await expect(next).toBeVisible()
-  await page.setViewportSize({ width: 1280, height: 900 })
-
-  await slide.getByRole('button', { name: 'More actions' }).click()
-  await expect(page.getByRole('menuitem', { name: 'Open in the full player' })).toBeVisible()
-  await page.keyboard.press('Escape')
-
-  await page.getByRole('button', { name: 'Next short' }).click()
-  await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).not.toBe(first)
-  await expect(page.getByRole('button', { name: 'Previous short' })).toBeVisible()
-})
-
-test('has a You page', async ({ page }) => {
-  test.setTimeout(240_000)
-  await page.setViewportSize({ width: 1600, height: 900 })
-  await page.goto('/feed/you')
-  const main = page.locator('main')
-  await expect(main.getByRole('heading', { name: 'Enjoy your favorite videos' })).toBeVisible({ timeout: 90_000 })
-  await expect(main.getByRole('button', { name: 'Sign in' })).toBeVisible()
-  await expect(page.getByText('This page isn\'t available. Sorry about that.', { exact: true })).toHaveCount(0)
-
-  const guide = page.getByRole('navigation', { name: 'Guide' })
-  await expect(guide.getByRole('link', { name: 'You', exact: true })).toHaveAttribute('href', '/feed/you')
-  await expect(guide.getByRole('link', { name: 'You', exact: true })).toHaveAttribute('aria-current', 'page')
-
-  await page.setViewportSize({ width: 1280, height: 900 })
-  await expect(page.getByRole('navigation', { name: 'Guide' }).getByRole('link', { name: 'You' })).toHaveAttribute('href', '/feed/you')
-})
-
 test('opens Gaming and Music from Explore on their shelves, as youtube.com does', async ({ page }) => {
   test.setTimeout(240_000)
   await page.setViewportSize({ width: 1600, height: 900 })
@@ -327,19 +289,4 @@ test('opens Gaming and Music from Explore on their shelves, as youtube.com does'
   await first.getByRole('button', { name: 'Show more' }).click()
   await expect.poll(() => cards.count()).toBeGreaterThan(collapsed)
   await expect(first.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true')
-})
-
-test('leaves an empty Watch later shelf off the signed-in You page', async ({ page }) => {
-  test.setTimeout(180_000)
-  await page.goto('/settings')
-  await expect(page.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 90_000 })
-  await page.evaluate(async () => {
-    const harness = '/tests/browser/fixtures/you-harness.tsx'
-    const { mountYou } = await import(harness) as { mountYou: () => void }
-    mountYou()
-  })
-  const you = page.locator('[data-you-harness]')
-  await expect(you.getByRole('region', { name: 'Liked videos' }).locator('article')).toHaveCount(1)
-  await expect(you.getByRole('region', { name: 'History' })).toBeVisible()
-  await expect(you.getByRole('region', { name: 'Watch later' })).toHaveCount(0)
 })

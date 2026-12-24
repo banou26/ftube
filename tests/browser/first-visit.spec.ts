@@ -25,6 +25,7 @@ test('signed out, the guide keeps You and History beside a Sign in button, and i
   for (const [label, href] of [['Home', '/'], ['Explore', '/feed/explore'], ['Shorts', '/shorts'], ['Subscriptions', '/feed/subscriptions'], ['You', '/feed/you'], ['History', '/feed/history'], ['Watch later', '/playlist?list=WL'], ['Playlists', '/feed/playlists']]) {
     await expect(guide.getByRole('link', { name: label, exact: true })).toHaveAttribute('href', href!)
   }
+  await expect(guide.getByRole('link', { name: 'You', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect(guide.getByRole('button', { name: 'Sign in' })).toBeVisible()
   await expect(guide.getByRole('link', { name: 'Liked videos', exact: true })).toHaveCount(0)
 

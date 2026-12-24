@@ -81,6 +81,46 @@ test('switches Shorts topics without accepting an older reply and handles an emp
   expect((await calls(page)).filter(call => call.startsWith('viewer:'))).toEqual(['viewer::'])
 })
 
+test('Play Shorts opens the viewer, with the comment count, the pager and the ⋮ menu', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  const main = await open(page)
+  await main.getByRole('link', { name: 'Play Shorts', exact: true }).click()
+  const slide = page.locator('[data-short-id="random00001"]')
+  await expect(slide).toBeVisible()
+  await expect(page).toHaveURL('/shorts/random00001')
+  await expect(page.getByText('Sign in to see Shorts')).toHaveCount(0)
+
+  const comments = slide.getByRole('button', { name: 'Comments' })
+  const next = page.getByRole('button', { name: 'Next short' })
+  const previous = page.getByRole('button', { name: 'Previous short' })
+  await expect(comments).toHaveText('12')
+  await expect(previous).toBeHidden()
+
+  await comments.click()
+  const panel = slide.getByRole('complementary', { name: 'Comments', exact: true })
+  await expect(panel).toBeVisible()
+  // The Guide expands and the pager disappears during resize. Measure in one
+  // frame so a disappearing button cannot leave a second locator waiting.
+  for (const width of [1000, 1172, 1320, 1340]) {
+    await page.setViewportSize({ width, height: 1000 })
+    await expect.poll(() => panel.evaluate(node => {
+      const pager = node.closest('main')!.querySelector('.pager')!.getBoundingClientRect()
+      return !pager.width || pager.left >= node.getBoundingClientRect().right + 12
+    }), { message: `the pager covers the comments at ${width}px` }).toBe(true)
+  }
+  await page.getByRole('button', { name: 'Close comments' }).click()
+  await expect(next).toBeVisible()
+  await page.setViewportSize({ width: 1280, height: 900 })
+
+  await slide.getByRole('button', { name: 'More actions' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Open in the full player' })).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  await next.click()
+  await expect(page).toHaveURL('/shorts/random00002')
+  await expect(previous).toBeVisible()
+})
+
 test('personal topics use supplied chip tokens and Home-only hiding leaves the destination available', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('yt-client:feed-view', JSON.stringify({ hide: { homeShorts: true } })))
   const main = await open(page, '/shorts?personal=1')
