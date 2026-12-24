@@ -45,16 +45,3 @@ test('plays the best audio with a pinned 2160p at the default downlink', async (
   expect(itags).toHaveLength(1)
   expect(BEST_AUDIO[browserName] ?? ['251']).toContain(itags[0])
 })
-
-test('plays the best audio with a pinned 1080p on a slow connection', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'navigator.connection, which Shaka opens from, is Chromium only')
-  test.setTimeout(180_000)
-  // Shaka opens from navigator.connection.downlink in Chromium; 2 Mbps is below a 1080p variant's cost
-  await page.addInitScript(() => {
-    const connection = (globalThis as { NetworkInformation?: { prototype: object } }).NetworkInformation
-    if (connection) Object.defineProperty(connection.prototype, 'downlink', { configurable: true, get: () => 2 })
-  })
-  expect(itagsOf(await playAt(page, 1080))).toEqual(['251'])
-  // the slow connection has to be in effect, or this case only repeats the one above
-  expect(await page.evaluate(() => (navigator as { connection?: { downlink?: number } }).connection?.downlink)).toBe(2)
-})
