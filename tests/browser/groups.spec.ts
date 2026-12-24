@@ -287,25 +287,22 @@ test('allows removing icons on hover in the group dialog, persists across reload
   const dialog = page.getByRole('dialog', { name: 'Edit group' })
   await expect(dialog).toBeVisible()
 
-  const starRadio = dialog.getByRole('radio', { name: '⭐' })
-  const removeStar = dialog.getByRole('button', { name: 'Remove ⭐ icon' })
-  await expect(starRadio).toBeVisible()
-  await expect(removeStar).toHaveCSS('opacity', '0')
-
   // the dialog can still move under the pointer as it opens
-  await expect(async () => {
-    await starRadio.hover()
-    await expect(removeStar).toHaveCSS('opacity', '1', { timeout: 1_000 })
-  }).toPass({ timeout: 30_000 })
-  await removeStar.click()
-  await expect(dialog.getByRole('radio', { name: '⭐' })).toHaveCount(0)
+  const removeIcon = async (icon: string) => {
+    const remove = dialog.getByRole('button', { name: `Remove ${icon} icon` })
+    await expect(async () => {
+      await dialog.getByRole('radio', { name: icon }).hover()
+      await expect(remove).toHaveCSS('opacity', '1', { timeout: 1_000 })
+      await remove.click({ timeout: 1_000 })
+    }).toPass({ timeout: 30_000 })
+    await expect(dialog.getByRole('radio', { name: icon })).toHaveCount(0)
+  }
+  await expect(dialog.getByRole('button', { name: 'Remove ⭐ icon' })).toHaveCSS('opacity', '0')
+  await removeIcon('⭐')
 
   // Removing the currently active icon falls back to the first remaining icon cleanly.
-  const gameRadio = dialog.getByRole('radio', { name: '🎮' })
-  await expect(gameRadio).toHaveAttribute('aria-checked', 'true')
-  await gameRadio.hover()
-  await dialog.getByRole('button', { name: 'Remove 🎮 icon' }).click()
-  await expect(dialog.getByRole('radio', { name: '🎮' })).toHaveCount(0)
+  await expect(dialog.getByRole('radio', { name: '🎮' })).toHaveAttribute('aria-checked', 'true')
+  await removeIcon('🎮')
   await expect(dialog.getByRole('radio', { name: '📁' })).toHaveAttribute('aria-checked', 'true')
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(dialog).toHaveCount(0)
