@@ -1,22 +1,50 @@
 import type { Page } from '@playwright/test'
 
-import { expect, test } from './test'
+import { installEngineHook } from './mock-engine'
+import { expect, hideFknNotice, test } from './test'
 
 /* youtube.com's Posts tab, signed out (measured 2026-11-10): a post longer than four lines is cut there with a Read
    more that opens it in place, and its date and its footer's comment count link to /post/<id>, which shows the post
    and then its comments, sorted as on a watch page, under a comment prompt that asks to sign in. */
 
-test('opens a post from the Posts tab by its comment count, on the post and then its comments', async ({ page }) => {
-  test.setTimeout(240_000)
-  await page.goto('/@mkbhd/posts')
-  const posts = page.locator('main article.post')
-  const link = posts.first().getByRole('link', { name: /^[\d.,]+[KMB]? comments$/ })
-  await expect(link).toHaveAttribute('href', /^\/post\/[\w-]+$/, { timeout: 120_000 })
+const closeYouTube = async (page: Page) => {
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.route('https://www.youtube.com/**', route => route.abort())
+}
 
-  // held by position: a filter on its Read more would stop matching once that turns into Show less
-  await expect(posts.getByRole('button', { name: 'Read more' }).first()).toBeVisible()
-  const longIndex = await posts.evaluateAll(elements => elements.findIndex(element => element.querySelector('.read-more')))
-  const long = posts.nth(longIndex)
+test('opens a post from the Posts tab by its comment count, on the post and then its comments', async ({ page }) => {
+  await hideFknNotice(page)
+  await closeYouTube(page)
+  await installEngineHook(page, () => {
+    const author = { id: 'UCjournal', name: 'The Journal' }
+    const post = (id: string, text: string) =>
+      ({ id, text, publishedText: '2 hours ago', commentCountText: '1K', commentCountLabel: '1K comments', author })
+    const posts = [post('short', 'Field notes'), post('long', 'A longer update from the author. '.repeat(38))]
+    const comment = (id: string, text: string) => ({ id, text, runs: [{ text }], publishedText: '1 hour ago', author: { id: `UC${id}`, name: id } })
+    const comments = [comment('ann', 'The one most people liked'), comment('bob', 'The one written last')]
+    return {
+      call: ({ method, args, next }) => {
+        switch (method) {
+          case 'session': return { signedIn: false, accounts: [] }
+          case 'channelTags': return []
+          case 'channel': return {
+            channel: author, videos: { items: [], playlists: [] }, tab: 'COMMUNITY', availableTabs: ['HOME', 'COMMUNITY'],
+            sortOptions: [], filterOptions: [], sortMenu: false, posts: { items: posts },
+          }
+          case 'post': return posts.find(({ id }) => id === args[0]) ?? null
+          case 'postComments': return { items: args[2] === 'NEWEST' ? comments.toReversed() : comments, countText: '1,024 Comments' }
+          default: return next(...args)
+        }
+      },
+    }
+  })
+  await page.goto('/@journal/posts')
+  const posts = page.locator('main article.post')
+  const link = posts.first().getByRole('link', { name: '1K comments', exact: true })
+  await expect(link).toHaveAttribute('href', '/post/short', { timeout: 30_000 })
+
+  const long = posts.nth(1)
+  await expect(posts.getByRole('button', { name: 'Read more' })).toHaveCount(1)
   const height = () => long.locator('.post-text').evaluate(element => ({
     height: element.getBoundingClientRect().height,
     lineHeight: Number.parseFloat(getComputedStyle(element).lineHeight),
@@ -27,28 +55,38 @@ test('opens a post from the Posts tab by its comment count, on the post and then
   await expect(long.getByRole('button', { name: 'Show less' })).toBeVisible()
   expect((await height()).height).toBeGreaterThan(clamped.lineHeight * 4 + 1)
 
-  const href = await link.getAttribute('href')
-  await expect(posts.first().locator('.post-date')).toHaveAttribute('href', href!)
+  await expect(posts.first().locator('.post-date')).toHaveAttribute('href', '/post/short')
   await link.click()
-  await expect(page).toHaveURL(href!)
+  await expect(page).toHaveURL('/post/short')
   const detail = page.getByRole('main')
-  await expect(detail.locator('article.post')).toBeVisible({ timeout: 120_000 })
+  await expect(detail.locator('article.post')).toContainText('Field notes')
   const comments = detail.locator('section').filter({ has: page.locator('.heading') })
-  await expect(comments.locator('.heading')).toHaveText(/^\d{1,3}(,\d{3})* Comments?$/, { timeout: 120_000 })
-  await expect(comments.locator('.comment').first()).toBeVisible()
+  await expect(comments.locator('.heading')).toHaveText('1,024 Comments')
+  await expect(comments.locator('.comment').first()).toContainText('The one most people liked')
   await expect(comments.getByRole('button', { name: 'Sign in to comment' })).toBeVisible()
 
-  const top = await comments.locator('.comment').first().textContent()
   await comments.getByRole('tab', { name: 'Newest', exact: true }).click()
   await expect(comments.getByRole('tab', { name: 'Newest', exact: true })).toHaveAttribute('aria-selected', 'true')
-  await expect(comments.locator('.comment').first()).not.toHaveText(top!, { timeout: 120_000 })
+  await expect(comments.locator('.comment').first()).toContainText('The one written last')
+})
+
+test('finds the posts of a real channel, and a post\'s own page with its comments', { tag: '@youtube' }, async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto('/@mkbhd/posts')
+  await page.locator('main article.post a.post-comments').first().click({ timeout: 60_000 })
+  await expect(page).toHaveURL(/\/post\/[\w-]+$/)
+  // the list stays behind the post, hidden
+  const detail = page.getByRole('main')
+  await expect(detail.locator('article.post')).toBeVisible({ timeout: 60_000 })
+  await expect(detail.locator('.comment').first()).toBeVisible({ timeout: 60_000 })
 })
 
 const HARNESS = '/tests/browser/fixtures/posts-harness.tsx'
 
 const openHarness = async (page: Page) => {
-  await page.goto('/settings')
-  await expect(page.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 90_000 })
+  await closeYouTube(page)
+  await page.route('**/__yt_engine__/**', route => route.abort())
+  await page.goto('/privacy')
 }
 
 // youtube.com sends a topic channel's posts with no Read more, cut at four lines, each opening its own page
