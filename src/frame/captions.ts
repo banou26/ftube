@@ -177,19 +177,6 @@ const shouldSkipCaptions = (
   skipLanguages: readonly string[] | undefined,
 ): boolean => Boolean(videoLanguage && skipLanguages?.some((entry) => languageMatches(videoLanguage, entry)))
 
-/** The track a video starts with: respects video-language skip list, else the viewer's choice, else YouTube's recommendation. */
-export const startingTrack = (
-  tracks: CaptionTrack[],
-  choice: CaptionChoice,
-  browserLanguage: string | undefined,
-  videoLanguage?: string,
-) => {
-  if (shouldSkipCaptions(videoLanguage, choice.captionsSkipLanguages)) return undefined
-  if (!choice.captionsChosen) return tracks.find((track) => track.recommended)
-  if (!choice.captionsEnabled) return undefined
-  return choice.captionsLanguage ? preferredTrack(tracks, choice.captionsLanguage) : defaultTrack(tracks, browserLanguage)
-}
-
 /**
  * The captions a remembered language asks for: the video's own track in it, else the Auto-translate of its preferred
  * translatable track into it, as youtube.com does with the language it remembers from an Auto-translate.
@@ -210,7 +197,10 @@ export const preferredCaption = (
   return target && source ? { trackId: source.id, translateTo: target.languageCode } : undefined
 }
 
-/** The caption choice a video starts with, falling back to Auto-translate when the remembered language has no native track. */
+/**
+ * The captions a video starts with: none in a language the viewer skips, else their choice, else YouTube's recommendation. A
+ * remembered language without a track of its own falls back to Auto-translate.
+ */
 export const startingCaption = (
   tracks: CaptionTrack[],
   translations: TranslationLanguage[],
