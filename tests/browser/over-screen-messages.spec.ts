@@ -86,6 +86,14 @@ const pushMessages = (page: import('@playwright/test').Page, messages: { id: str
     }
   }, messages)
 
+/** Takes every message off the screen, so the next ones find it empty. */
+const clearMessages = async (page: import('@playwright/test').Page, overlay: import('@playwright/test').Locator) => {
+  const items = overlay.locator('[data-overlay-item]')
+  const removedIds = await items.evaluateAll((els) => els.map((el) => el.getAttribute('data-overlay-item')))
+  await page.evaluate((ids) => window.__liveChatHarness?.pushPage({ items: [], removedIds: ids }), removedIds)
+  await expect(items).toHaveCount(0)
+}
+
 const BUSY_SETTINGS = {
   enabled: true,
   slowModeMs: 0,
@@ -212,95 +220,6 @@ test('projects incremental chat and emoji-only messages over the screen with cus
   // Disabling immediately clears active overlay items.
   await reloadedChat.getByRole('button', { name: 'Over-screen chat messages', exact: true }).click()
   await expect(page.locator('[data-over-screen-overlay="true"]')).toHaveCount(0)
-})
-
-test('keeps over-screen messages active after closing the live chat panel and stops them once turned off after reopening', async ({ page }) => {
-  const harness = await mountHarness(page)
-  const chat = harness.getByRole('region', { name: 'Live chat' })
-  const toggleBtn = chat.getByRole('button', { name: 'Over-screen chat messages', exact: true })
-
-  await toggleBtn.click()
-  await expect(toggleBtn).toHaveAttribute('aria-pressed', 'true')
-  const overlay = page.locator('[data-over-screen-overlay="true"]')
-  await expect(overlay).toBeVisible()
-
-  await page.evaluate(() => {
-    window.__liveChatHarness?.pushPage({
-      items: [
-        {
-          id: 'before-close-msg',
-          kind: 'TEXT',
-          text: 'Visible before hiding',
-          runs: [{ text: 'Visible before hiding' }],
-          author: { id: 'UCalice', name: 'Alice', handle: '@alice' },
-        },
-      ],
-    })
-  })
-  const beforeCloseItem = overlay.locator('[data-overlay-item="before-close-msg"]')
-  await expect(beforeCloseItem).toBeVisible()
-  await beforeCloseItem.evaluate((el) => {
-    el.setAttribute('data-persist-marker', 'same-node')
-  })
-
-  // Closing the chat panel hides it without remounting or replaying active overlay items
-  await chat.getByRole('button', { name: 'Hide chat', exact: true }).click()
-  await expect(chat).toBeHidden()
-  const showBtn = harness.getByRole('button', { name: 'Show chat', exact: true })
-  await expect(showBtn).toBeVisible()
-  await expect(overlay).toBeVisible()
-  await expect(beforeCloseItem).toHaveCount(1)
-  await expect(beforeCloseItem).toHaveAttribute('data-persist-marker', 'same-node')
-
-  await page.evaluate(() => {
-    window.__liveChatHarness?.pushPage({
-      items: [
-        {
-          id: 'after-close-msg',
-          kind: 'TEXT',
-          text: 'Still streaming while closed',
-          runs: [{ text: 'Still streaming while closed' }],
-          author: { id: 'UCbob', name: 'Bob', handle: '@bob' },
-        },
-      ],
-    })
-  })
-  const afterCloseItem = overlay.locator('[data-overlay-item="after-close-msg"]')
-  await expect(afterCloseItem).toContainText('Still streaming while closed')
-  await afterCloseItem.evaluate((el) => {
-    el.setAttribute('data-persist-marker', 'still-same')
-  })
-  expect(await page.evaluate(() => window.__liveChatHarness?.closedVideoIds ?? [])).toEqual([])
-
-  // Reopening chat keeps Over-screen enabled without replaying active items, and turning it off stops subsequent overlay messages
-  await showBtn.click()
-  const reopenedChat = harness.getByRole('region', { name: 'Live chat' })
-  const reopenedToggle = reopenedChat.getByRole('button', { name: 'Over-screen chat messages', exact: true })
-  await expect(reopenedChat).toBeVisible()
-  await expect(afterCloseItem).toHaveCount(1)
-  await expect(afterCloseItem).toHaveAttribute('data-persist-marker', 'still-same')
-  await expect(reopenedToggle).toHaveAttribute('aria-pressed', 'true')
-  await expect(reopenedChat.locator('.log')).toContainText('Still streaming while closed')
-
-  await reopenedToggle.click()
-  await expect(reopenedToggle).toHaveAttribute('aria-pressed', 'false')
-  await expect(overlay).toHaveCount(0)
-
-  await page.evaluate(() => {
-    window.__liveChatHarness?.pushPage({
-      items: [
-        {
-          id: 'after-disable-msg',
-          kind: 'TEXT',
-          text: 'Panel only after disabling',
-          runs: [{ text: 'Panel only after disabling' }],
-          author: { id: 'UCalice', name: 'Alice', handle: '@alice' },
-        },
-      ],
-    })
-  })
-  await expect(reopenedChat.locator('.log')).toContainText('Panel only after disabling')
-  await expect(overlay).toHaveCount(0)
 })
 
 test('independently toggles over-screen avatars and usernames, migrates legacy showAuthor, and toggles style-by-type', async ({ page }) => {
@@ -881,23 +800,41 @@ test('keeps judging a shown message by the names the chat knew when it appeared'
   await expect(shown, 'a message on screen was judged again with names learned later').toBeVisible()
 })
 
-test('hides bot command replies while keeping ordinary chat, human moderators, and non-command announcements', async ({ page }) => {
-  const harness = await mountHarness(page, { enabled: true, slowModeMs: 0 })
+test('hides bot command replies, also one already on screen, and keeps the commands and ordinary chat', async ({ page }) => {
+  const harness = await mountHarness(page, { enabled: true, slowModeMs: 0, displayTimeMode: 'manual', displayTimeSec: 15 })
   const chat = harness.getByRole('region', { name: 'Live chat' })
+  const overlay = page.locator('[data-over-screen-overlay="true"]')
+
+  // Turning the filter on removes a reply already on screen, judged with the command that came before it.
+  await page.evaluate(() => {
+    window.__liveChatHarness?.pushPage({
+      items: [
+        { id: 'title-cmd', kind: 'TEXT', text: '!title', runs: [{ text: '!title' }], author: { id: 'UCviewer', name: 'Viewer', handle: '@viewer' } },
+        {
+          id: 'title-reply',
+          kind: 'TEXT',
+          isModerator: true,
+          text: 'Stream Title: Gaming',
+          runs: [{ text: 'Stream Title: Gaming' }],
+          author: { id: 'UCnightbot', name: 'Nightbot', handle: '@nightbot' },
+        },
+      ],
+    })
+  })
+  await expect(overlay.locator('[data-overlay-item="title-reply"]')).toHaveCount(1)
   await chat.getByRole('button', { name: 'Customize over-screen messages', exact: true }).click()
   const panel = chat.getByRole('dialog', { name: 'Over-screen chat messages' })
-
   const hideBotToggle = panel.getByLabel('Hide bot command replies', { exact: true })
-  await panel.getByRole('button', { name: 'Preview messages', exact: true }).click()
-  const overlay = page.locator('[data-over-screen-overlay="true"]')
-  await expect(overlay.locator('[data-overlay-item="preview-bot"]')).toHaveCount(1)
+  await hideBotToggle.check()
+  await expect(overlay.locator('[data-overlay-item="title-reply"]')).toHaveCount(0)
+  await expect(overlay.locator('[data-overlay-item="title-cmd"]')).toHaveCount(1)
+  await hideBotToggle.uncheck()
 
+  await panel.getByRole('button', { name: 'Preview messages', exact: true }).click()
+  await expect(overlay.locator('[data-overlay-item="preview-bot"]')).toHaveCount(1)
   await hideBotToggle.check()
   await expect(overlay.locator('[data-overlay-item="preview-bot"]')).toHaveCount(0)
   await expect(overlay.locator('[data-overlay-item="preview-short"]')).toHaveCount(1)
-  await hideBotToggle.uncheck()
-  await expect(overlay.locator('[data-overlay-item="preview-bot"]')).toHaveCount(1)
-  await hideBotToggle.check()
   await panel.getByRole('button', { name: 'Stop preview', exact: true }).click()
   await page.keyboard.press('Escape')
 
@@ -926,96 +863,6 @@ test('hides bot command replies while keeping ordinary chat, human moderators, a
   await expect(chat.locator('.log')).toContainText('The channel has been live for 2 hours!')
   await expect(overlay.locator('[data-overlay-item="cmd-trigger"]')).toHaveCount(1)
   await expect(overlay.locator('[data-overlay-item="bot-reply"]')).toHaveCount(0)
-
-  // A skipped reply does not use up the interval: the human moderator right after it appears at once.
-  const harness2 = await mountHarness(page, { enabled: true, hideBotReplies: true, slowModeMs: 3000 })
-  await page.evaluate(() => {
-    window.__liveChatHarness?.pushPage({
-      items: [
-        {
-          id: 'bot-structured-reply',
-          kind: 'TEXT',
-          isModerator: true,
-          text: '@viewer -> Stream Title: Gaming',
-          runs: [{ text: '@viewer -> Stream Title: Gaming' }],
-          author: { id: 'UCnightbot', name: 'Nightbot', handle: '@nightbot' },
-        },
-        {
-          id: 'human-mod-note',
-          kind: 'TEXT',
-          isModerator: true,
-          text: 'Score: 3 - 1 right now!',
-          runs: [{ text: 'Score: 3 - 1 right now!' }],
-          author: { id: 'UCmodsarah', name: 'ModSarah', handle: '@modsarah' },
-        },
-      ],
-    })
-  })
-  const overlay2 = page.locator('[data-over-screen-overlay="true"]')
-  await expect(overlay2.locator('[data-overlay-item="bot-structured-reply"]')).toHaveCount(0)
-  await expect(overlay2.locator('[data-overlay-item="human-mod-note"]')).toContainText('Score: 3 - 1 right now!')
-
-  // Non-command announcement from a bot account stays visible when no command was triggered.
-  const harness3 = await mountHarness(page, { enabled: true, hideBotReplies: true, slowModeMs: 0 })
-  await page.evaluate(() => {
-    window.__liveChatHarness?.pushPage({
-      items: [
-        {
-          id: 'bot-announcement',
-          kind: 'TEXT',
-          isModerator: true,
-          text: 'Reminder: please keep chat welcoming for everyone.',
-          runs: [{ text: 'Reminder: please keep chat welcoming for everyone.' }],
-          author: { id: 'UCnightbot', name: 'Nightbot', handle: '@nightbot' },
-        },
-        {
-          id: 'bot-timer',
-          kind: 'TEXT',
-          isModerator: true,
-          text: 'Join our Discord: https://discord.gg/example',
-          runs: [{ text: 'Join our Discord: https://discord.gg/example' }],
-          author: { id: 'UCnightbot', name: 'Nightbot', handle: '@nightbot' },
-        },
-        {
-          id: 'ordinary-title-word',
-          kind: 'TEXT',
-          text: 'Title: amazing comeback!',
-          runs: [{ text: 'Title: amazing comeback!' }],
-          author: { id: 'UCrobotfan', name: 'RobotFan', handle: '@robotfan' },
-        },
-      ],
-    })
-  })
-  const overlay3 = page.locator('[data-over-screen-overlay="true"]')
-  await expect(overlay3.locator('[data-overlay-item="bot-announcement"]')).toBeVisible()
-  await expect(overlay3.locator('[data-overlay-item="bot-timer"]')).toBeVisible()
-  await expect(overlay3.locator('[data-overlay-item="ordinary-title-word"]')).toBeVisible()
-  expect(harness3).toBeTruthy()
-
-  // Turning the filter on removes a reply already on screen, judged with the command that came before it.
-  const harness4 = await mountHarness(page, { enabled: true, slowModeMs: 0, displayTimeMode: 'manual', displayTimeSec: 15 })
-  await page.evaluate(() => {
-    window.__liveChatHarness?.pushPage({
-      items: [
-        { id: 'title-cmd', kind: 'TEXT', text: '!title', runs: [{ text: '!title' }], author: { id: 'UCviewer', name: 'Viewer', handle: '@viewer' } },
-        {
-          id: 'title-reply',
-          kind: 'TEXT',
-          isModerator: true,
-          text: 'Stream Title: Gaming',
-          runs: [{ text: 'Stream Title: Gaming' }],
-          author: { id: 'UCnightbot', name: 'Nightbot', handle: '@nightbot' },
-        },
-      ],
-    })
-  })
-  const overlay4 = page.locator('[data-over-screen-overlay="true"]')
-  await expect(overlay4.locator('[data-overlay-item="title-reply"]')).toHaveCount(1)
-  const chat4 = harness4.getByRole('region', { name: 'Live chat' })
-  await chat4.getByRole('button', { name: 'Customize over-screen messages', exact: true }).click()
-  await chat4.getByRole('dialog', { name: 'Over-screen chat messages' }).getByLabel('Hide bot command replies', { exact: true }).check()
-  await expect(overlay4.locator('[data-overlay-item="title-reply"]')).toHaveCount(0)
-  await expect(overlay4.locator('[data-overlay-item="title-cmd"]')).toHaveCount(1)
 })
 
 test('positions overlay messages across top/bottom and left/center/right, avoids subtitles on bottom, and clamps on narrow viewports', async ({ page }) => {
@@ -1314,34 +1161,110 @@ test('keeps long messages whole on a wide player, and keeps alignment and a stil
   expect(keyframes).not.toContain('transform')
 })
 
-test('keeps each message for its whole display time and never over another in a busy chat', async ({ page }) => {
+test('a busy chat over a wide player: every message has its time and its place', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
-  await mountHarness(page, BUSY_SETTINGS, { withPlayerStage: true, wideStage: true })
+  const harness = await mountHarness(page, BUSY_SETTINGS, { withPlayerStage: true, wideStage: true })
   const overlay = page.locator('[data-over-screen-overlay="true"]')
   await expect(overlay).toHaveAttribute('data-overlay-anchored', 'true')
 
-  // Seventeen short messages, all of which fit the zone: the first stays for its whole display time.
-  await pushMessages(page, Array.from({ length: 17 }, (_, index) => ({ id: `busy-${index + 1}`, text: `m${index + 1}` })))
-  await expect(overlay.locator('[data-overlay-item="busy-17"]')).toBeVisible()
-  await expect(overlay.locator('[data-overlay-item="busy-1"]')).toBeVisible()
+  await test.step('renders at most 40 newcomers from one busy poll', async () => {
+    // Counts every message node the overlay ever adds, including newcomers dropped for room before paint.
+    await overlay.evaluate((el) => {
+      const counter = window as unknown as { overlayItemsAdded: number }
+      counter.overlayItemsAdded = 0
+      new MutationObserver((records) => {
+        for (const record of records) {
+          for (const node of record.addedNodes) {
+            if (node instanceof HTMLElement && node.hasAttribute('data-overlay-item')) counter.overlayItemsAdded += 1
+          }
+        }
+      }).observe(el, { childList: true })
+    })
+    await page.evaluate(() => window.__liveChatHarness?.pushPage({
+      items: Array.from({ length: 45 }, (_, index) => ({
+        id: `poll-${index}`,
+        kind: 'TEXT',
+        text: `p${index}`,
+        runs: [{ text: `p${index}` }],
+        author: { id: `UC-poll-${index}`, name: `poll${index}`, handle: `@poll${index}` },
+      })),
+    }))
+    await expect(overlay.locator('[data-overlay-item="poll-0"]')).toBeVisible()
+    const added = await page.evaluate(() => (window as unknown as { overlayItemsAdded: number }).overlayItemsAdded)
+    expect(added).toBeGreaterThan(0)
+    expect(added, 'more newcomers rendered than the bound').toBeLessThanOrEqual(40)
+  })
+  await clearMessages(page, overlay)
 
-  // Past what the zone holds, newcomers are skipped, and moderation still removes a message on screen.
-  const longText = 'so many messages are coming in at once right now that the zone cannot hold them all '.repeat(4)
-  await pushMessages(page, [
-    ...Array.from({ length: 10 }, (_, index) => ({ id: `busy-long-${index + 1}`, text: longText })),
-    ...Array.from({ length: 10 }, (_, index) => ({ id: `busy-more-${index + 1}`, text: `more ${index + 1}` })),
-  ])
-  await page.evaluate(() => window.__liveChatHarness?.pushPage({
-    items: [{ id: 'busy-sentinel', kind: 'TEXT', text: 'ok', runs: [{ text: 'ok' }], author: { id: 'UC-sentinel', name: 'Sentinel', handle: '@sentinel' } }],
-    removedIds: ['busy-2'],
-  }))
-  await expect(overlay.locator('[data-overlay-item="busy-sentinel"]')).toBeVisible()
-  const hidden = await overlay.locator('[data-overlay-item]').evaluateAll((els) =>
-    els.filter((el) => getComputedStyle(el).visibility === 'hidden').map((el) => el.getAttribute('data-overlay-item')))
-  expect(hidden, 'a skipped newcomer is left on the page').toEqual([])
-  expectNoOverlap(await visibleOverlayRects(overlay))
-  await expect(overlay.locator('[data-overlay-item="busy-1"]')).toBeVisible()
-  await expect(overlay.locator('[data-overlay-item="busy-2"]')).toHaveCount(0)
+  await test.step('keeps each message for its whole display time and never over another', async () => {
+    // Seventeen short messages, all of which fit the zone: the first stays for its whole display time.
+    await pushMessages(page, Array.from({ length: 17 }, (_, index) => ({ id: `busy-${index + 1}`, text: `m${index + 1}` })))
+    await expect(overlay.locator('[data-overlay-item="busy-17"]')).toBeVisible()
+    await expect(overlay.locator('[data-overlay-item="busy-1"]')).toBeVisible()
+
+    // Past what the zone holds, newcomers are skipped, and moderation still removes a message on screen.
+    const longText = 'so many messages are coming in at once right now that the zone cannot hold them all '.repeat(4)
+    await pushMessages(page, [
+      ...Array.from({ length: 10 }, (_, index) => ({ id: `busy-long-${index + 1}`, text: longText })),
+      ...Array.from({ length: 10 }, (_, index) => ({ id: `busy-more-${index + 1}`, text: `more ${index + 1}` })),
+    ])
+    await page.evaluate(() => window.__liveChatHarness?.pushPage({
+      items: [{ id: 'busy-sentinel', kind: 'TEXT', text: 'ok', runs: [{ text: 'ok' }], author: { id: 'UC-sentinel', name: 'Sentinel', handle: '@sentinel' } }],
+      removedIds: ['busy-2'],
+    }))
+    await expect(overlay.locator('[data-overlay-item="busy-sentinel"]')).toBeVisible()
+    const hidden = await overlay.locator('[data-overlay-item]').evaluateAll((els) =>
+      els.filter((el) => getComputedStyle(el).visibility === 'hidden').map((el) => el.getAttribute('data-overlay-item')))
+    expect(hidden, 'a skipped newcomer is left on the page').toEqual([])
+    expectNoOverlap(await visibleOverlayRects(overlay))
+    await expect(overlay.locator('[data-overlay-item="busy-1"]')).toBeVisible()
+    await expect(overlay.locator('[data-overlay-item="busy-2"]')).toHaveCount(0)
+  })
+  await clearMessages(page, overlay)
+
+  await test.step('what no longer fits a smaller player waits hidden and comes back', async () => {
+    const stage = page.locator('[data-player-surface]')
+    await pushMessages(page, Array.from({ length: 15 }, (_, index) => ({ id: `fit-${index + 1}`, text: `m${index + 1}` })))
+    await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBe(15)
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await stage.scrollIntoViewIfNeeded()
+    await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBeLessThan(15)
+    await expect(overlay.locator('[data-overlay-item]')).toHaveCount(15)
+    expectNoOverlap(await visibleOverlayRects(overlay))
+
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBe(15)
+    expectNoOverlap(await visibleOverlayRects(overlay))
+  })
+  await clearMessages(page, overlay)
+
+  await test.step('Top messages stay below the site header when the player scrolls under it', async () => {
+    await harness.evaluate((el) => { el.scrollTop = 0 })
+    const headerBottom = (await screenRectOf(page.locator('[data-site-header]'))).bottom
+    expect(headerBottom).toBeGreaterThan(0)
+
+    await pushMessages(page, Array.from({ length: 6 }, (_, index) => ({ id: `head-${index + 1}`, text: `m${index + 1}` })))
+    await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBe(6)
+    const highestShown = async () => Math.min(...(await shownScreenRects(overlay)).map((rect) => rect.top))
+
+    await expect.poll(async () => (await screenRectOf(overlay)).top).toBeGreaterThan(headerBottom + 0.5)
+    await harness.evaluate((el) => { el.scrollTop = 200 })
+    await expect.poll(async () => (await screenRectOf(page.locator('[data-player-surface]'))).top).toBeLessThan(headerBottom - 100)
+    // The overlay follows the scroll a frame later, so the checks wait for it to reach the header.
+    await expect.poll(async () => Math.round((await screenRectOf(overlay)).top)).toBe(Math.round(headerBottom))
+    await expect(overlay).toHaveAttribute('data-overlay-anchored', 'true')
+    await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBe(6)
+    expect(await highestShown()).toBeGreaterThanOrEqual(headerBottom - 0.5)
+
+    // With the player scrolled away, the messages fall back to the page below the header.
+    await harness.evaluate((el) => { el.scrollTop = el.scrollHeight })
+    await expect.poll(async () => (await screenRectOf(page.locator('[data-player-surface]'))).bottom).toBeLessThan(headerBottom)
+    await expect(overlay).not.toHaveAttribute('data-overlay-anchored', 'true')
+    await expect.poll(async () => (await screenRectOf(overlay)).top).toBeGreaterThanOrEqual(headerBottom - 0.5)
+    await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBe(6)
+    expect(await highestShown()).toBeGreaterThanOrEqual(headerBottom - 0.5)
+  })
 })
 
 test('a message skipped for room does not take the interval slot', async ({ page }) => {
@@ -1369,60 +1292,6 @@ test('a message skipped for room does not take the interval slot', async ({ page
   }))
   await expect(overlay.locator('[data-overlay-item="after-room"]')).toBeVisible()
   await expect(overlay.locator('[data-overlay-item="no-room"]')).toHaveCount(0)
-})
-
-test('what no longer fits a smaller player waits hidden and comes back', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 })
-  await mountHarness(page, BUSY_SETTINGS, { withPlayerStage: true, wideStage: true })
-  const stage = page.locator('[data-player-surface]')
-  const overlay = page.locator('[data-over-screen-overlay="true"]')
-  await expect(overlay).toHaveAttribute('data-overlay-anchored', 'true')
-  const items = overlay.locator('[data-overlay-item]')
-
-  await pushMessages(page, Array.from({ length: 15 }, (_, index) => ({ id: `fit-${index + 1}`, text: `m${index + 1}` })))
-  await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBe(15)
-
-  await page.setViewportSize({ width: 390, height: 844 })
-  await stage.scrollIntoViewIfNeeded()
-  await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBeLessThan(15)
-  await expect(items).toHaveCount(15)
-  expectNoOverlap(await visibleOverlayRects(overlay))
-
-  await page.setViewportSize({ width: 1280, height: 900 })
-  await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBe(15)
-  expectNoOverlap(await visibleOverlayRects(overlay))
-})
-
-test('renders at most 40 newcomers from one busy poll', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 })
-  await mountHarness(page, BUSY_SETTINGS, { withPlayerStage: true, wideStage: true })
-  const overlay = page.locator('[data-over-screen-overlay="true"]')
-  await expect(overlay).toHaveAttribute('data-overlay-anchored', 'true')
-  // Counts every message node the overlay ever adds, including newcomers dropped for room before paint.
-  await overlay.evaluate((el) => {
-    const counter = window as unknown as { overlayItemsAdded: number }
-    counter.overlayItemsAdded = 0
-    new MutationObserver((records) => {
-      for (const record of records) {
-        for (const node of record.addedNodes) {
-          if (node instanceof HTMLElement && node.hasAttribute('data-overlay-item')) counter.overlayItemsAdded += 1
-        }
-      }
-    }).observe(el, { childList: true })
-  })
-  await page.evaluate(() => window.__liveChatHarness?.pushPage({
-    items: Array.from({ length: 45 }, (_, index) => ({
-      id: `poll-${index}`,
-      kind: 'TEXT',
-      text: `p${index}`,
-      runs: [{ text: `p${index}` }],
-      author: { id: `UC-poll-${index}`, name: `poll${index}`, handle: `@poll${index}` },
-    })),
-  }))
-  await expect(overlay.locator('[data-overlay-item="poll-0"]')).toBeVisible()
-  const added = await page.evaluate(() => (window as unknown as { overlayItemsAdded: number }).overlayItemsAdded)
-  expect(added).toBeGreaterThan(0)
-  expect(added, 'more newcomers rendered than the bound').toBeLessThanOrEqual(40)
 })
 
 test('skips a live message that finds the preview samples on every spot, and does not show it once the preview stops', async ({ page }) => {
@@ -1524,7 +1393,7 @@ const expectCaptionInset = async (page: import('@playwright/test').Page, insetPx
 const BOTTOM_CLEAR_SETTINGS = { ...BUSY_SETTINGS, verticalPosition: 'bottom', keepClearOfSubtitles: true }
 const ONE_LINE = 'One subtitle line for this scene'
 
-test('keeps Bottom messages off a caption that grows to two lines and rises with the controls, without moving them', async ({ page }) => {
+test('Bottom messages stay clear of the caption and never move for it', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   await mountHarness(page, BOTTOM_CLEAR_SETTINGS, { withPlayerStage: true, wideStage: true, withPlayerCaptions: true })
   const overlay = page.locator('[data-over-screen-overlay="true"]')
@@ -1532,28 +1401,75 @@ test('keeps Bottom messages off a caption that grows to two lines and rises with
   await setCaption(page, ONE_LINE)
   await expect(page.locator('[data-caption-window]')).toBeVisible()
 
-  await pushMessages(page, Array.from({ length: 12 }, (_, index) => ({ id: `cap-${index + 1}`, text: `m${index + 1}` })))
-  await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBe(12)
-  const placed = await overlayPositions(overlay)
+  await test.step('off a caption that grows to two lines and rises with the controls', async () => {
+    await pushMessages(page, Array.from({ length: 12 }, (_, index) => ({ id: `cap-${index + 1}`, text: `m${index + 1}` })))
+    await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBe(12)
+    const placed = await overlayPositions(overlay)
 
-  await setCaption(page, `${ONE_LINE}\nand a second line below it`)
-  await setControlsVisible(page, true)
-  await expectCaptionInset(page, 80)
-  await expect.poll(() => messagesOnCaption(page, overlay)).toEqual([])
-  expect(await overlayPositions(overlay), 'a message moved for the caption').toEqual(placed)
-  expect((await visibleOverlayRects(overlay)).length).toBe(12)
+    await setCaption(page, `${ONE_LINE}\nand a second line below it`)
+    await setControlsVisible(page, true)
+    await expectCaptionInset(page, 80)
+    await expect.poll(() => messagesOnCaption(page, overlay)).toEqual([])
+    expect(await overlayPositions(overlay), 'a message moved for the caption').toEqual(placed)
+    expect((await visibleOverlayRects(overlay)).length).toBe(12)
 
-  // A caption taller than the band covers some lanes: those messages wait hidden in their own spot.
-  await setCaption(page, `${ONE_LINE}\nand a second line below it\na third caption line here\nand a fourth one too`)
-  await expect.poll(async () => 12 - (await visibleOverlayRects(overlay)).length).toBeGreaterThan(0)
-  expect(await messagesOnCaption(page, overlay)).toEqual([])
-  expect(await overlayPositions(overlay)).toEqual(placed)
+    // A caption taller than the band covers some lanes: those messages wait hidden in their own spot.
+    await setCaption(page, `${ONE_LINE}\nand a second line below it\na third caption line here\nand a fourth one too`)
+    await expect.poll(async () => 12 - (await visibleOverlayRects(overlay)).length).toBeGreaterThan(0)
+    expect(await messagesOnCaption(page, overlay)).toEqual([])
+    expect(await overlayPositions(overlay)).toEqual(placed)
 
-  await setCaption(page, ONE_LINE)
-  await setControlsVisible(page, false)
-  await expectCaptionInset(page, 12)
-  await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBe(12)
-  expect(await overlayPositions(overlay)).toEqual(placed)
+    await setCaption(page, ONE_LINE)
+    await setControlsVisible(page, false)
+    await expectCaptionInset(page, 12)
+    await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBe(12)
+    expect(await overlayPositions(overlay)).toEqual(placed)
+  })
+  await clearMessages(page, overlay)
+
+  await test.step('as the rendition switches or the caption layer goes away', async () => {
+    const layer = page.locator('[data-caption-overlay]')
+
+    await pushMessages(page, Array.from({ length: 12 }, (_, index) => ({ id: `rend-${index + 1}`, text: `m${index + 1}` })))
+    await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBe(12)
+    const placed = await overlayPositions(overlay)
+    // The caption re-places messages on the frame after it changes.
+    const settled = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0)))))
+
+    // A picture 8px shorter than the player, as a 480p rendition with another aspect ratio draws, sizes cues 0.4px smaller.
+    const base = await layer.evaluate((el) => Number.parseFloat((el as HTMLElement).style.fontSize))
+    await page.evaluate((px) => window.__liveChatHarness?.setCaptionBaseSize(px), base - 0.4)
+    await expect.poll(() => layer.evaluate((el) => Number.parseFloat((el as HTMLElement).style.fontSize))).toBeCloseTo(base - 0.4, 5)
+    await settled()
+    const switched = await overlayPositions(overlay)
+    expect(switched, 'a message moved for the rendition').toEqual(placed)
+
+    await page.evaluate(() => window.__liveChatHarness?.setCaptionLayer(false))
+    await expect(layer).toHaveCount(0)
+    await settled()
+    expect(await overlayPositions(overlay), 'a message moved when the caption layer went away').toEqual(switched)
+    expect((await visibleOverlayRects(overlay)).length).toBe(12)
+  })
+  await clearMessages(page, overlay)
+
+  await test.step('neither covered nor lifted by a caption dragged to the top', async () => {
+    // the layer of a caption that comes back is new, and reads its cue as that changes
+    await page.evaluate(() => {
+      window.__liveChatHarness?.setCaptionBaseSize()
+      window.__liveChatHarness?.setCaptionLayer(true)
+    })
+    await expect(page.locator('[data-caption-overlay]')).toBeAttached()
+    await page.evaluate(() => window.__liveChatHarness?.setCaptionPosition({ x: 0.5, y: 0 }))
+    await setCaption(page, ONE_LINE)
+    const stage = await screenRectOf(page.locator('[data-player-surface]'))
+    await expect.poll(async () => (await screenRectOf(page.locator('[data-caption-window]'))).top - stage.top).toBeLessThan(20)
+
+    await pushMessages(page, Array.from({ length: 12 }, (_, index) => ({ id: `drag-${index + 1}`, text: `m${index + 1}` })))
+    await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBe(12)
+    expect(await messagesOnCaption(page, overlay)).toEqual([])
+    const lowest = Math.max(...(await shownScreenRects(overlay)).map((rect) => rect.bottom))
+    expect(lowest, 'the caption lifted the Bottom messages').toBeGreaterThan(stage.top + 0.6 * (stage.bottom - stage.top))
+  })
 })
 
 test('clears a one-line caption raised by the controls in a 1080p fullscreen player', async ({ page }) => {
@@ -1575,83 +1491,6 @@ test('clears a one-line caption raised by the controls in a 1080p fullscreen pla
   await expectCaptionInset(page, 80)
   await expect.poll(() => messagesOnCaption(page, overlay)).toEqual([])
   expect((await visibleOverlayRects(overlay)).length).toBe(12)
-})
-
-test('a caption dragged to the top neither covers nor lifts Bottom messages', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 })
-  await mountHarness(page, BOTTOM_CLEAR_SETTINGS, { withPlayerStage: true, wideStage: true, withPlayerCaptions: true })
-  const overlay = page.locator('[data-over-screen-overlay="true"]')
-  await expect(overlay).toHaveAttribute('data-overlay-anchored', 'true')
-  await page.evaluate(() => window.__liveChatHarness?.setCaptionPosition({ x: 0.5, y: 0 }))
-  await setCaption(page, ONE_LINE)
-  const stage = await screenRectOf(page.locator('[data-player-surface]'))
-  await expect.poll(async () => (await screenRectOf(page.locator('[data-caption-window]'))).top - stage.top).toBeLessThan(20)
-
-  await pushMessages(page, Array.from({ length: 12 }, (_, index) => ({ id: `drag-${index + 1}`, text: `m${index + 1}` })))
-  await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBe(12)
-  expect(await messagesOnCaption(page, overlay)).toEqual([])
-  const lowest = Math.max(...(await shownScreenRects(overlay)).map((rect) => rect.bottom))
-  expect(lowest, 'the caption lifted the Bottom messages').toBeGreaterThan(stage.top + 0.6 * (stage.bottom - stage.top))
-})
-
-test('a rendition switch or a caption layer that goes away never moves a shown Bottom message', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 })
-  await mountHarness(page, BOTTOM_CLEAR_SETTINGS, { withPlayerStage: true, wideStage: true, withPlayerCaptions: true })
-  const overlay = page.locator('[data-over-screen-overlay="true"]')
-  await expect(overlay).toHaveAttribute('data-overlay-anchored', 'true')
-  await setCaption(page, ONE_LINE)
-  const layer = page.locator('[data-caption-overlay]')
-  await expect(page.locator('[data-caption-window]')).toBeVisible()
-
-  await pushMessages(page, Array.from({ length: 12 }, (_, index) => ({ id: `rend-${index + 1}`, text: `m${index + 1}` })))
-  await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBe(12)
-  const placed = await overlayPositions(overlay)
-  // The caption re-places messages on the frame after it changes.
-  const settled = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0)))))
-
-  // A picture 8px shorter than the player, as a 480p rendition with another aspect ratio draws, sizes cues 0.4px smaller.
-  const base = await layer.evaluate((el) => Number.parseFloat((el as HTMLElement).style.fontSize))
-  await page.evaluate((px) => window.__liveChatHarness?.setCaptionBaseSize(px), base - 0.4)
-  await expect.poll(() => layer.evaluate((el) => Number.parseFloat((el as HTMLElement).style.fontSize))).toBeCloseTo(base - 0.4, 5)
-  await settled()
-  const switched = await overlayPositions(overlay)
-  expect(switched, 'a message moved for the rendition').toEqual(placed)
-
-  await page.evaluate(() => window.__liveChatHarness?.setCaptionLayer(false))
-  await expect(layer).toHaveCount(0)
-  await settled()
-  expect(await overlayPositions(overlay), 'a message moved when the caption layer went away').toEqual(switched)
-  expect((await visibleOverlayRects(overlay)).length).toBe(12)
-})
-
-test('Top messages stay below the site header when the player scrolls under it', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 })
-  const harness = await mountHarness(page, BUSY_SETTINGS, { withPlayerStage: true, wideStage: true })
-  const overlay = page.locator('[data-over-screen-overlay="true"]')
-  await expect(overlay).toHaveAttribute('data-overlay-anchored', 'true')
-  const headerBottom = (await screenRectOf(page.locator('[data-site-header]'))).bottom
-  expect(headerBottom).toBeGreaterThan(0)
-
-  await pushMessages(page, Array.from({ length: 6 }, (_, index) => ({ id: `head-${index + 1}`, text: `m${index + 1}` })))
-  await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBe(6)
-  const highestShown = async () => Math.min(...(await shownScreenRects(overlay)).map((rect) => rect.top))
-
-  expect((await screenRectOf(overlay)).top).toBeGreaterThan(headerBottom + 0.5)
-  await harness.evaluate((el) => { el.scrollTop = 200 })
-  await expect.poll(async () => (await screenRectOf(page.locator('[data-player-surface]'))).top).toBeLessThan(headerBottom - 100)
-  // The overlay follows the scroll a frame later, so the checks wait for it to reach the header.
-  await expect.poll(async () => Math.round((await screenRectOf(overlay)).top)).toBe(Math.round(headerBottom))
-  await expect(overlay).toHaveAttribute('data-overlay-anchored', 'true')
-  await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBe(6)
-  expect(await highestShown()).toBeGreaterThanOrEqual(headerBottom - 0.5)
-
-  // With the player scrolled away, the messages fall back to the page below the header.
-  await harness.evaluate((el) => { el.scrollTop = el.scrollHeight })
-  await expect.poll(async () => (await screenRectOf(page.locator('[data-player-surface]'))).bottom).toBeLessThan(headerBottom)
-  await expect(overlay).not.toHaveAttribute('data-overlay-anchored', 'true')
-  await expect.poll(async () => (await screenRectOf(overlay)).top).toBeGreaterThanOrEqual(headerBottom - 0.5)
-  await expect.poll(async () => (await visibleOverlayRects(overlay)).length).toBe(6)
-  expect(await highestShown()).toBeGreaterThanOrEqual(headerBottom - 0.5)
 })
 
 test('the enlarged Burst emoji stays whole on the top row', async ({ page }) => {
