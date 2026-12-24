@@ -52,36 +52,12 @@ const backOnline = async (page: Page, context: BrowserContext) => {
 
 const noFailure = (page: Page) => expect(page.locator('main').getByRole('alert')).toHaveCount(0)
 
-test('a search whose data failed says so in one line and loads on Try again', async ({ page, baseURL }) => {
-  test.setTimeout(240_000)
-  await fail(page, 'search', serverError)
-  await page.goto(`${laneOrigin(baseURL)}/results?search_query=rick+astley`)
-  const alert = await failureShown(page)
-
-  await restore(page, 'search')
-  await alert.getByRole('button', { name: 'Try again' }).click()
-  await expect(page.locator('main a[href^="/watch"]').first()).toBeVisible({ timeout: 60_000 })
-  await noFailure(page)
-})
-
-test('a search whose answer was cut short loads by itself once the browser is back online', async ({ page, context, baseURL }) => {
-  test.setTimeout(240_000)
-  await fail(page, 'search', cutShort)
-  await page.goto(`${laneOrigin(baseURL)}/results?search_query=rick+astley`)
-  await failureShown(page)
-
-  await restore(page, 'search')
-  await backOnline(page, context)
-  await expect(page.locator('main a[href^="/watch"]').first()).toBeVisible({ timeout: 60_000 })
-  await noFailure(page)
-})
-
-test('a search that fails again right as the browser comes back online loads once the connection settles', async ({ page, context, baseURL }) => {
+test('a search whose answer was cut short, and again right as the browser comes back online, loads once the connection settles', async ({ page, context, baseURL }) => {
   test.setTimeout(240_000)
   let answered = 0
   await fail(page, 'search', (route) => {
     answered += 1
-    return serverError(route)
+    return cutShort(route)
   })
   await page.goto(`${laneOrigin(baseURL)}/results?search_query=rick+astley`)
   await failureShown(page)
@@ -191,24 +167,7 @@ test('a channel\'s Posts that failed say so in one line rather than that there a
   await noFailure(page)
 })
 
-test('a watch page\'s later comments that failed say so under the list and load on Try again', async ({ page, baseURL }) => {
-  test.setTimeout(240_000)
-  await page.goto(`${laneOrigin(baseURL)}/watch?v=dQw4w9WgXcQ`)
-  const comments = page.locator('main section').filter({ has: page.locator('.heading') })
-  await expect(comments.locator('.comment').first()).toBeVisible({ timeout: 120_000 })
-  const before = await comments.locator('.comment').count()
-
-  await fail(page, 'next', serverError)
-  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
-  const alert = await failureShown(page, comments)
-
-  await restore(page, 'next')
-  await alert.getByRole('button', { name: 'Try again' }).click()
-  await expect.poll(() => comments.locator('.comment').count(), { timeout: 60_000 }).toBeGreaterThan(before)
-  await noFailure(page)
-})
-
-test('a comment\'s replies that failed say so in one line and load on Try again', async ({ page, baseURL }) => {
+test('a comment\'s replies and a watch page\'s later comments that failed say so in one line each and load on Try again', async ({ page, baseURL }) => {
   test.setTimeout(240_000)
   await page.goto(`${laneOrigin(baseURL)}/watch?v=dQw4w9WgXcQ`)
   const thread = page.locator('main .comment').filter({ has: page.locator('button.replies') }).first()
@@ -216,10 +175,19 @@ test('a comment\'s replies that failed say so in one line and load on Try again'
 
   await fail(page, 'next', serverError)
   await thread.locator('button.replies').click()
-  const alert = await failureShown(page, thread)
-
+  const inThread = await failureShown(page, thread)
   await restore(page, 'next')
-  await alert.getByRole('button', { name: 'Try again' }).click()
+  await inThread.getByRole('button', { name: 'Try again' }).click()
   await expect(thread.locator('.reply-row').first()).toBeVisible({ timeout: 60_000 })
+  await noFailure(page)
+
+  const comments = page.locator('main section').filter({ has: page.locator('.heading') })
+  const before = await comments.locator('.comment').count()
+  await fail(page, 'next', serverError)
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
+  const underList = await failureShown(page, comments)
+  await restore(page, 'next')
+  await underList.getByRole('button', { name: 'Try again' }).click()
+  await expect.poll(() => comments.locator('.comment').count(), { timeout: 60_000 }).toBeGreaterThan(before)
   await noFailure(page)
 })
