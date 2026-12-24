@@ -16,14 +16,16 @@ const findWebkitExecutable = (): string | undefined => {
 }
 
 const webkitExecutable = findWebkitExecutable()
-const nixChrome = '/etc/profiles/per-user/banou/bin/google-chrome'
-const chromiumExecutable = existsSync(nixChrome) ? nixChrome : undefined
+// Chrome where there is one, for the video formats that Playwright's own Chromium leaves out: NixOS, then GitHub's machines
+const chromiumExecutable = ['/etc/profiles/per-user/banou/bin/google-chrome', '/usr/bin/google-chrome'].find(path => existsSync(path))
 
 export default defineConfig({
   testDir: './tests/browser',
   timeout: 90_000,
   // Each spec is an engine and a SABR stream of its own, and the default of half the cores makes specs fail on contention
-  workers: 2,
+  workers: process.env.CI ? 3 : 2,
+  retries: process.env.CI ? 1 : 0,
+  reporter: process.env.CI ? [['github'], ['list']] : 'list',
   use: {
     baseURL: 'http://localhost:4561',
     headless: true,
