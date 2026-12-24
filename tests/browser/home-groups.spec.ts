@@ -158,9 +158,11 @@ test('the newest videos of a group on Home stand among YouTube\'s, and a late an
 })
 
 test('a channel that does not answer keeps the older videos of the others away for some seconds only', async ({ page }) => {
+  await page.clock.install()
   await open(page, { recommended: 12, uploads: { a: [1, 16], b: [3, 14] }, held: ['c'], groups: [group('Music', 'a', 'b', 'c')], shown: ['Music'] })
   await expect.poll(async () => (await titles(page, 10)).at(-1), { timeout: 30_000 }).toBe('')
-  await expect.poll(async () => (await titles(page, 10)).at(-1), { timeout: 10_000 }).toBe('b14')
+  await page.clock.fastForward(5_000)
+  await expect.poll(async () => (await titles(page, 10)).at(-1)).toBe('b14')
 })
 
 test('without anything from YouTube, Home is the videos of the groups on it, which stay where they are', async ({ page }) => {
