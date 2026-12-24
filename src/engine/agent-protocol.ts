@@ -2,7 +2,7 @@ import type { IntegrityTokenData } from 'bgutils-js'
 
 /**
  * The FKN blank page BotGuard's VM runs in, presented at this url and never loaded from it. Its jar follows
- * `yt-client:signed-in` (signed-in.ts): `'ephemeral'` signed out, `'persistent'` signed in, where FKN's jar holds the
+ * `yt-client:signed-in` (signed-in.ts): `'ephemeral'` signed out, `'synced'` signed in, where FTube's own jar holds the
  * YouTube session and the page's own requests carry it.
  */
 export const AGENT_PAGE_URL = 'https://www.youtube.com/__yt_client__/frame'

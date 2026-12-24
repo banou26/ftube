@@ -1,18 +1,27 @@
 /**
  * `localStorage['yt-client:signed-in']`, set once a sign-in ended signed in. Combined with `yt-client:auth-source`,
- * it decides the jar of the FKN page (`'persistent'` for cloud sign-in, `'ephemeral'` when signed out or using
+ * it decides the jar of the FKN page (`'synced'` for cloud sign-in, `'ephemeral'` when signed out or using
  * the browser's own session via the FKN extension). Cleared on sign-out, and by the engine only on an answer that
  * says the session ended or its permission was declined, never on a transient failure.
  */
 export const SIGNED_IN_KEY = 'yt-client:signed-in'
 
 /**
- * `localStorage['yt-client:auth-source']`, distinguishing a browser-session sign-in (`'browser'`, read through the FKN
- * extension) from FKN's cloud cookie jar (`'cloud'`, default when absent).
+ * `localStorage['yt-client:auth-source']`: `'browser'` for a session of this browser, read through the FKN extension, and
+ * `'synced'` for one in the cookie jar that FTube has of its own at FKN. A sign-in without it is from before that jar
+ * (December 2026) and does not count: `endSharedSignIn` takes it away.
  */
 export const AUTH_SOURCE_KEY = 'yt-client:auth-source'
 
 export type AuthSource = 'cloud' | 'browser'
+
+const STORED_SOURCE: Record<AuthSource, string> = { cloud: 'synced', browser: 'browser' }
+
+/**
+ * `localStorage['yt-client:follow-sign-in']`, for a sign-in that the person saved to their FKN account on another device
+ * (follow-sign-in.ts): the day it was last looked for here, or `'off'` after a sign-out. A sign-in here removes it.
+ */
+export const FOLLOW_KEY = 'yt-client:follow-sign-in'
 
 export const BROWSER_SIGN_IN_REASON = 'Use your YouTube session on this browser in FTube'
 
@@ -52,10 +61,21 @@ export const playsAsNobody = () => nobody
 export const readSignedIn = () => {
   if (nobody) return false
   try {
-    return localStorage.getItem(SIGNED_IN_KEY) === '1'
+    return localStorage.getItem(SIGNED_IN_KEY) === '1' && localStorage.getItem(AUTH_SOURCE_KEY) !== null
   } catch {
     return false
   }
+}
+
+/** Takes away a sign-in that is still in the jar every fkn.app app shares, and says whether there was one. */
+export const endSharedSignIn = () => {
+  try {
+    if (localStorage.getItem(SIGNED_IN_KEY) !== '1' || localStorage.getItem(AUTH_SOURCE_KEY) !== null) return false
+  } catch {
+    return false
+  }
+  clearSignedIn()
+  return true
 }
 
 let noted: boolean | undefined
@@ -95,19 +115,17 @@ export const readAuthSource = (): AuthSource => {
   }
 }
 
-export const ensureSignedIn = (source?: AuthSource) => {
+export const ensureSignedIn = (source: AuthSource = readAuthSource()) => {
   try {
     localStorage.setItem(SIGNED_IN_KEY, '1')
-    if (source === 'browser') localStorage.setItem(AUTH_SOURCE_KEY, 'browser')
-    else if (source === 'cloud') localStorage.removeItem(AUTH_SOURCE_KEY)
+    localStorage.setItem(AUTH_SOURCE_KEY, STORED_SOURCE[source])
+    localStorage.removeItem(FOLLOW_KEY)
   } catch {}
 }
 
 export const markSignedIn = (source: AuthSource = 'cloud') => {
+  ensureSignedIn(source)
   try {
-    localStorage.setItem(SIGNED_IN_KEY, '1')
-    if (source === 'browser') localStorage.setItem(AUTH_SOURCE_KEY, 'browser')
-    else localStorage.removeItem(AUTH_SOURCE_KEY)
     localStorage.removeItem(CHANNEL_KEY)
     localStorage.removeItem(AUTH_USER_KEY)
   } catch {}
@@ -122,6 +140,20 @@ export const clearSignedIn = () => {
     localStorage.removeItem(AUTH_USER_KEY)
   } catch {}
   noteAccount(false)
+}
+
+export const readFollow = () => {
+  try {
+    return localStorage.getItem(FOLLOW_KEY)
+  } catch {
+    return 'off'
+  }
+}
+
+export const storeFollow = (last: string) => {
+  try {
+    localStorage.setItem(FOLLOW_KEY, last)
+  } catch {}
 }
 
 export const readChannel = () => {

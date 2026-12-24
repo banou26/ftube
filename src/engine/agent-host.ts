@@ -9,6 +9,7 @@ export type AgentFrame = {
   addScriptTag(options: { content: string, sourceUrl?: string }): Promise<void>
   postMessage(message: unknown, options: { targetOrigin: string, transfer: Transferable[] }): Promise<void>
   on(type: 'document', listener: () => void): void
+  flushCookies(options: { signedIn: boolean }): Promise<void>
 }
 
 export type AgentHostState = 'idle' | 'attaching' | 'ready' | 'failed' | 'stopped'
@@ -348,6 +349,9 @@ export const createAgentHost = ({
     return () => { installedListeners.delete(listener) }
   }
 
+  /** Tells FKN that YouTube knows the person on this page's cookies, so that it can keep them on their FKN account. */
+  const keepSignIn = () => { void attachment?.frame.flushCookies({ signedIn: true }).catch(() => {}) }
+
   const onConsentWait = (listener: (waiting: boolean) => void) => {
     consentWaitListeners.add(listener)
     return () => { consentWaitListeners.delete(listener) }
@@ -363,6 +367,7 @@ export const createAgentHost = ({
     openBridge,
     stop,
     warm,
+    keepSignIn,
     onInstalled,
     isInstalled: () => state === 'ready',
     isAwaitingConsent: () => awaitingConsent,
@@ -393,7 +398,7 @@ const attachEnginePage = async (signedIn: boolean, onClose: () => void) => {
     const frame = await attachFrame({
       iframe,
       blank: { url: AGENT_PAGE_URL },
-      cookies: signedIn ? 'persistent' : 'ephemeral',
+      cookies: signedIn ? 'synced' : 'ephemeral',
       onClose,
     })
     return { frame, detach: () => iframe.remove() }
@@ -420,7 +425,7 @@ export const startAgentHost = (options?: { lazy?: boolean }) => {
       attach: (onClose) => attachEnginePage(signedIn, onClose),
       source: () => import('./agent-source').then(({ agentSource }) => agentSource(location.origin)),
       publish: (name, value) => { document.documentElement.dataset[name] = value },
-      // Cloud signed-in sessions need the persistent frame immediately for pageCookie() and the session lane;
+      // Cloud signed-in sessions need the frame on FTube's jar immediately for pageCookie() and the session lane;
       // browser-session auth uses the extension directly and attaches ephemerally only for BotGuard minting.
       lazy: Boolean(options?.lazy && !signedIn),
       isBackground: () => typeof document !== 'undefined' && (
@@ -450,6 +455,16 @@ export const startAgentHost = (options?: { lazy?: boolean }) => {
     signedIn,
   }
   return host
+}
+
+/**
+ * Says that YouTube answered as the person who is signed in, and whether that is on FTube's own jar at FKN. FKN asks them
+ * the first time whether to save the sign-in to their FKN account, and from then on renews it, once an hour at most.
+ */
+export const keepSignIn = () => {
+  if (!host?.signedIn) return false
+  host.keepSignIn()
+  return true
 }
 
 /** Triggers attachment on a lazy `agentHost` once initial browse UI has rendered. */

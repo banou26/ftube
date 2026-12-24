@@ -1,3 +1,13 @@
+import { WEB_CLIENT_VERSION } from '../sources/youtube/client-version'
+import { INTERFACE_LANGUAGE } from './accept-language'
+
+/** Asked with a session's signature, it answers whether that session still works. */
+export const ACCOUNTS_LIST_URL = 'https://www.youtube.com/youtubei/v1/account/accounts_list?prettyPrint=false&alt=json'
+
+export const accountsListBody = () => JSON.stringify({
+  context: { client: { clientName: 'WEB', clientVersion: WEB_CLIENT_VERSION, hl: INTERFACE_LANGUAGE } },
+})
+
 /**
  * The WEB accounts_list response context describes the current account. Another
  * item's loggedOut field can describe something else. For an unfamiliar or

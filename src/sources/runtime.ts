@@ -1,6 +1,7 @@
 import type { SourceApi, SourceMethod } from './types'
 
 import { startEngine } from '../engine/client'
+import { noteWorkingSignIn } from '../engine/saved-sign-in'
 import { noteAccount } from '../engine/signed-in'
 import { keptWatch } from '../offline/source'
 import { ownPlaylists } from '../playlists/source'
@@ -58,6 +59,7 @@ const youtube = Object.fromEntries(
 const session: SourceApi['session'] = async () => {
   const answer = await youtube.session()
   noteAccount(answer.signedIn)
+  if (answer.signedIn) noteWorkingSignIn()
   return answer
 }
 

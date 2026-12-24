@@ -17,8 +17,9 @@ import { warmAgentHost } from './engine/agent-host'
 import { readLastPlayer } from './engine/last-player'
 import { armEarlyPlayerPrefetch, armEarlyWatchPrefetch, hasActiveVideoPlayback, setShellUpdateTakenHandler } from './engine/platform'
 import { cleanUpScramjet } from './engine/scramjet-cleanup'
+import { looksForSavedSignIn } from './engine/saved-sign-in'
 import { canReloadForSession, setSessionRecoveryHandler } from './engine/session-recovery'
-import { playAsNobody, readSignedIn } from './engine/signed-in'
+import { endSharedSignIn, playAsNobody, readSignedIn } from './engine/signed-in'
 import { freeLine, noteStart } from './engine/slow-start'
 import { innertubeAnswers, stepEnabled } from './engine/step-flag'
 import { safeDecode } from './components/format'
@@ -36,7 +37,8 @@ import { isEmbedPath, parseEmbedRoute } from './player/embed-params'
 import { pathOfShare } from './player/links'
 import { prefetchPlayback, warmShaka } from './player/prefetch'
 import { getPlayerSession, openPlayer } from './player/session'
-import { applyTheme, getSettings, watchDeviceTheme } from './settings'
+import { applyTheme, getSettings, subscribeSettings, watchDeviceTheme } from './settings'
+import { signIn } from './sign-in'
 import { setSource } from './sources/runtime'
 import { bindUndoShortcut } from './undo'
 import { lazyCodeList, reloadPage, warmLazyCode } from './warm-code'
@@ -308,6 +310,11 @@ setSessionRecoveryHandler(() => {
   showToast('YouTube session available.', { label: 'Reload', onAction: reloadPage }, { durationMs: Number.POSITIVE_INFINITY })
 })
 
+// until December 2026 a sign-in was in the jar that every fkn.app app shares, and FTube's own starts empty
+if (!bootEmbedSurface && endSharedSignIn()) {
+  showToast('Sign in to YouTube again.', { label: 'Sign in', onAction: signIn }, { durationMs: 60_000 })
+}
+
 let shellUpdatePending = false
 setShellUpdateTakenHandler(() => {
   if (bootMountedPackage) return
@@ -504,6 +511,17 @@ const warmAfter = (milestone: Milestone, warm: () => void) => {
   }
   onStartupMilestone(milestone, () => setTimeout(once, 0))
   setTimeout(once, GIVE_UP_MS)
+}
+
+// the settings that tell of a sign-in on another device can come from the FKN account later than the page
+const followSignIn = () => {
+  if (looksForSavedSignIn()) void import('./engine/follow-sign-in').then(({ followSignIn: follow }) => follow()).catch(() => {})
+}
+if (!bootEmbedSurface) {
+  onStartupMilestone('answered', () => {
+    followSignIn()
+    subscribeSettings(followSignIn)
+  })
 }
 
 if (!bootEmbedSurface) {

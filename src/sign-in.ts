@@ -7,19 +7,18 @@ import { clearThirdPartyCookies, createSessionSync, openAuthWindow } from '@bano
 import { youtubeAuthAdapter } from '@banou/fkn-3p-auth/google'
 
 import { dismissToast, showToast } from './components/ui/toast'
-import { INTERFACE_LANGUAGE } from './engine/accept-language'
-import { accountsListReportsSignOut } from './engine/account-status'
+import { accountsListReportsSignOut, ACCOUNTS_LIST_URL, accountsListBody } from './engine/account-status'
 import type { AgentHostState } from './engine/agent-host'
 import { getAgentState, isAgentAwaitingConsent, mountHiddenFrame, onAgentState, stopAgentHost } from './engine/agent-host'
 import { resetEngine, startEngine } from './engine/client'
 import { loadedLib, startPlatform } from './engine/platform'
 import { afterCloudCheck } from './engine/session-recovery'
-import { BROWSER_SIGN_IN_REASON, clearSignedIn, ensureSignedIn, markSignedIn, playsAsNobody, readAuthSource, readAuthUser, readChannel, readSignedIn, storeAuthUser, storeChannel } from './engine/signed-in'
+import { BROWSER_SIGN_IN_REASON, clearSignedIn, ensureSignedIn, markSignedIn, playsAsNobody, readAuthSource, readAuthUser, readChannel, readSignedIn, storeAuthUser, storeChannel, storeFollow } from './engine/signed-in'
 import { clearDismissedNotifications } from './notifications/dismissed'
 import { exitFullscreenIfActive } from './player/fullscreen'
 import { endPlaces } from './player/places'
+import { getSettings } from './settings'
 import { mountSignInModal } from './sign-in-modal'
-import { WEB_CLIENT_VERSION } from './sources/youtube/client-version'
 import { clearSeenSubscriptions } from './subscriptions/seen'
 import { clearUndo, setUndoAccountScope } from './undo'
 
@@ -63,10 +62,9 @@ const BROWSER_SIGN_IN_HOST = 'www.youtube.com'
 const BROWSER_SIGN_IN_ORIGIN = 'https://www.youtube.com'
 const BROWSER_SESSION_VERIFY_TIMEOUT_MS = 8_000
 const BROWSER_GRANT_COMMIT_MS = 250
-const BROWSER_ACCOUNTS_LIST_URL = 'https://www.youtube.com/youtubei/v1/account/accounts_list?prettyPrint=false&alt=json'
 const PENDING_ADDED_ACCOUNT_KEY = 'yt-client:select-added-account'
 const IS_VISIBLE_TIMEOUT_MS = 250
-// Inline attachFrame shares the persistent jar without WindowFrame's close flush, so pause briefly after authed
+// Inline attachFrame shares the jar without WindowFrame's close flush, so pause briefly after authed
 // navigation for Mirage's scheduled IndexedDB cookie commit before removing the iframe.
 const INLINE_COOKIE_COMMIT_MS = 250
 const MODAL_ABORTED = Symbol('modal-aborted')
@@ -79,6 +77,12 @@ const SWITCHED = 'switched'
 const SIGNING_OUT = 'signing-out'
 
 type TabMessage = typeof SIGNED_IN | typeof SIGNED_OUT | typeof SWITCHED | typeof SIGNING_OUT
+
+// FTube's own cookie jar at FKN, which can follow the person's FKN account. `@banou/fkn-3p-auth` hands the value on as it is,
+// and its types name it from 0.2.1 on
+const OWN_JAR = 'synced' as 'persistent'
+// the jar of every fkn.app app, where a sign-in was until December 2026
+const SHARED_JAR = 'persistent'
 
 let opening = false
 let finishing = false
@@ -294,7 +298,7 @@ const createYouTubeAdapter = (
   const base = youtubeAuthAdapter({
     domains: SIGN_IN_DOMAINS,
     signedInSelector: SIGNED_IN_SELECTOR,
-    cookies: 'persistent',
+    cookies: OWN_JAR,
     ...options,
   })
   let assistDisabled = false
@@ -418,7 +422,7 @@ const openInlineAuth = (lib: FknClient, baseAdapter: AuthAdapter<void>, modalTit
 
   return openAuthWindow(inlineAdapter, {
     client: inlineClient,
-    cookies: 'persistent',
+    cookies: OWN_JAR,
     onOpen: (frame) => {
       sessionSync.registerWindow(frame)
     },
@@ -442,7 +446,7 @@ const openManagedAuthWindow = (
   // first statement on purpose so popup activation stays intact
   return openAuthWindow(createAdapter(clientSource), {
     client: clientSource,
-    cookies: 'persistent',
+    cookies: OWN_JAR,
     onOpen: (frame) => {
       sessionSync.registerWindow(frame)
     },
@@ -461,17 +465,17 @@ const openManagedAuthWindow = (
 }
 
 /**
- * Opens youtube.com on the jar every fkn.app app shares ('persistent'), clicks its Sign in link, and
+ * Opens youtube.com on FTube's own jar at FKN, clicks its Sign in link, and
  * resolves once youtube.com shows the account there, the popup/modal ended, or FKN refused a window. Uses an
  * inline modal iframe directly when running as a standalone PWA (or on `jar-unreachable`) so iOS Home Screen
- * apps keep the app's persistent cookie partition. Call directly in the click handler without an await first so
+ * apps keep the app's cookie partition. Call directly in the click handler without an await first so
  * non-standalone browsers preserve popup activation.
  */
 export const openSignInWindow = (clientSource: ClientSource = () => loadedLib()): Promise<SignInOutcome> =>
   openManagedAuthWindow(clientSource, createYouTubeSignInAdapter, 'Sign in to YouTube')
 
 /**
- * Opens Google's AddSession flow on FKN's shared persistent jar and resolves once Google redirects back to
+ * Opens Google's AddSession flow on FTube's own jar at FKN and resolves once Google redirects back to
  * YouTube with an active session avatar, the window closed, or FKN refused a window. Call synchronously from a
  * click handler so popup activation is preserved.
  */
@@ -535,7 +539,7 @@ const signInWithBrowserSession = async (
       const verifyTimer = setTimeout(() => verifyAbort.abort(), BROWSER_SESSION_VERIFY_TIMEOUT_MS)
       try {
         const authHeader = await computeSapisidHash(sapisidValue)
-        const response = await retryOnBgStop(() => ext.fetch(BROWSER_ACCOUNTS_LIST_URL, {
+        const response = await retryOnBgStop(() => ext.fetch(ACCOUNTS_LIST_URL, {
           method: 'POST',
           credentials: 'include',
           redirect: 'follow',
@@ -547,15 +551,7 @@ const signInWithBrowserSession = async (
             origin: BROWSER_SIGN_IN_ORIGIN,
             referer: `${BROWSER_SIGN_IN_ORIGIN}/`,
           },
-          body: JSON.stringify({
-            context: {
-              client: {
-                clientName: 'WEB',
-                clientVersion: WEB_CLIENT_VERSION,
-                hl: INTERFACE_LANGUAGE,
-              },
-            },
-          }),
+          body: accountsListBody(),
         }))
         if (response.status === 401) {
           void response.body?.cancel().catch(() => {})
@@ -799,35 +795,34 @@ export const consumePendingAddedAccount = (
 export const switchChannel = (brandPageId?: string) => switchAccount({ authUser: readAuthUser(), brandPageId })
 
 /**
- * The domains whose sites sign-out clears in FKN's jar: `clearCookies` reaches each one's whole site, so every
+ * The domains whose sites sign-out clears in FKN's jars: `clearCookies` reaches each one's whole site, so every
  * youtube.com and every google.com cookie.
  */
 export const SIGN_OUT_DOMAINS = ['www.youtube.com', 'accounts.google.com']
 
+const clearJar = (cookies: typeof OWN_JAR) => clearThirdPartyCookies({
+  client: loadedLib()!,
+  domains: SIGN_OUT_DOMAINS,
+  cookies,
+  mountHiddenFrame: () => {
+    const iframe = mountHiddenFrame()
+    return { iframe, remove: () => iframe.remove() }
+  },
+  throwOnError: true,
+})
+
 /**
- * Signs out of YouTube and Google in FKN's jar, the one every fkn.app app shares, so all of them are signed out on this
- * device. The engine is reset and the FKN page detached first, in this tab and every other, so no request in flight sets
- * a cookie again; then the cookies go, and every tab loads again. Google is not told. Rejects when the cookies could not be cleared, with the
- * page still signed in: its next engine attaches the FKN page on the session's jar again.
+ * Signs out of YouTube on this device: in FTube's own jar at FKN and in the shared one, where every other fkn.app app is
+ * signed out with it. A session of this browser stays in the browser. The engine is reset and the FKN page detached first,
+ * in this tab and every other, so no request in flight sets a cookie again; then the cookies go, and every tab loads again.
+ * Google is not told, and a sign-in saved on the person's FKN account stays there for their other devices. Rejects when the
+ * cookies could not be cleared, with the page still signed in: its next engine attaches the FKN page on the session's jar again.
  */
 export const signOut = async () => {
-  const authSource = readAuthSource()
-  if (authSource === 'browser') {
-    await startEngine().then((engine) => engine.resetIdentity()).catch(() => {})
-    clearPendingAddedAccounts()
-    clearSignedIn()
-    clearSeenSubscriptions()
-    clearDismissedNotifications()
-    endPlaces()
-    clearUndo()
-    resetEngine()
-    stopAgentHost()
-    sessionSync.post(SIGNED_OUT)
-    location.assign('/')
-    return
-  }
-  await startPlatform()
-  const lib = loadedLib()!
+  const source = readAuthSource()
+  // beside a session of this browser, the own jar would open the sign-in of another device at the next Sign in
+  const jars = source === 'cloud' ? [SHARED_JAR, OWN_JAR] as const : getSettings().youtubeSignIn ? [OWN_JAR] as const : []
+  if (jars.length > 0) await startPlatform()
   await startEngine().then((engine) => engine.resetIdentity()).catch(() => {})
   const authUser = readAuthUser()
   const channel = readChannel()
@@ -841,17 +836,10 @@ export const signOut = async () => {
   stopAgentHost()
   sessionSync.post(SIGNING_OUT)
   try {
-    await clearThirdPartyCookies({
-      client: lib,
-      domains: SIGN_OUT_DOMAINS,
-      mountHiddenFrame: () => {
-        const iframe = mountHiddenFrame()
-        return { iframe, remove: () => iframe.remove() }
-      },
-      throwOnError: true,
-    })
+    // the session's own jar last, so that a failure leaves the page signed in as it was
+    for (const jar of jars) await clearJar(jar)
   } catch (error) {
-    markSignedIn('cloud')
+    markSignedIn(source)
     storeAuthUser(authUser)
     storeChannel(channel)
     // an engine or page started while the attach was awaited read the cleared flag and runs signed out
@@ -859,6 +847,7 @@ export const signOut = async () => {
     stopAgentHost()
     throw error
   }
+  storeFollow('off')
   endPlaces()
   sessionSync.post(SIGNED_OUT)
   location.assign('/')

@@ -129,6 +129,8 @@ export type Settings = PlayerProfileDraft & {
   suggestExtension: boolean
   // a CACHE rather than a preference, and the live DOM signal always wins over it
   extensionSeen?: boolean
+  // set once YouTube knew the person on FTube's own jar, so that their other devices look for that sign-in (saved-sign-in.ts)
+  youtubeSignIn?: boolean
   // set when a person picks a theme; before 2026-11-05 the first visit saved the old Dark default as if chosen
   themeChosen?: boolean
   customThemeColor?: string
@@ -294,6 +296,7 @@ const coerce = (stored: Partial<Record<keyof Settings, unknown>>): Settings => {
     quickShareButton: typeof stored.quickShareButton === 'boolean' ? stored.quickShareButton : DEFAULT_SETTINGS.quickShareButton,
     suggestExtension: typeof stored.suggestExtension === 'boolean' ? stored.suggestExtension : DEFAULT_SETTINGS.suggestExtension,
     extensionSeen: typeof stored.extensionSeen === 'boolean' ? stored.extensionSeen : undefined,
+    youtubeSignIn: stored.youtubeSignIn === true ? true : undefined,
     themeChosen: stored.themeChosen === true ? true : undefined,
     customThemeColor: normalizeHexColor(stored.customThemeColor),
     seekHandle: coerceSeekHandle(stored.seekHandle),

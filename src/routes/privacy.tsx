@@ -68,7 +68,7 @@ const KEPT: { title: string, what: string }[] = [
   },
   {
     title: 'Whether you are signed in',
-    what: 'A yes or no, and whether your sign-in comes from this browser through the FKN extension or from FKN\'s shared jar, so the next visit opens your YouTube session. Removed when you sign out, or when YouTube says the session has ended.',
+    what: 'A yes or no, and whether your sign-in comes from this browser through the FKN extension or from FTube\'s cookie jar at FKN, so the next visit opens your YouTube session. Removed when you sign out, or when YouTube says the session has ended. Then also that you signed out here, or the day FTube last looked for a sign-in you saved to your FKN account.',
   },
   {
     title: 'Seen subscription indicators',
@@ -217,7 +217,7 @@ export const PrivacyPage = () => {
           <div>
             <dt>Which apps does signing out affect?</dt>
             <dd>
-              When the FKN extension is installed and this browser is signed in to youtube.com, signing in uses your browser's own youtube.com session directly rather than FKN's jar, so signing out in FTube only disconnects FTube and leaves this browser signed in to YouTube. Without it, your YouTube and Google sign-in lives in FKN's shared cookie jar for fkn.app on this device, so signing out of YouTube in FTube signs all of those fkn.app apps out of YouTube and Google on this device (Google is not told, so the session stays valid at Google until it lapses). Signing out of FKN restores this browser’s previous settings and removes synced groups, followed channels, watch history and playlists from this browser.{' '}
+              When the FKN extension is installed and this browser is signed in to youtube.com, signing in uses your browser's own youtube.com session directly rather than FKN's jar, so signing out in FTube only disconnects FTube and leaves this browser signed in to YouTube. Without it, your YouTube and Google sign-in is in a cookie jar of FTube's own on this device. Signing out of YouTube in FTube empties it, and signs the other fkn.app apps out of YouTube and Google here too. A sign-in you saved to your FKN account stays there for your other devices. Google is not told, so the session stays valid at Google until it lapses. Signing out of FKN restores this browser’s previous settings and removes synced groups, followed channels, watch history and playlists from this browser.{' '}
               <a className='link' href='#shared-sign-in'>Shared sign-in details</a>{' · '}
               <a className='link' href='#fkn-account'>FKN sign-out details</a>
             </dd>
@@ -272,6 +272,13 @@ export const PrivacyPage = () => {
           sees that a copy is FTube's, its size and when it came, but not what is in it. A copy stays until you remove it
           on the Downloads page or in your FKN settings, or delete your FKN account.
         </p>
+        <p>
+          If FKN asks and you allow it, your YouTube sign-in is also kept on your FKN account, encrypted by your browser,
+          so FTube opens signed in on your other devices. FKN sees that FTube saved a sign-in and when, but not the site
+          or the cookies. It stays until you remove it under Website sign-ins on your FKN Account page, which also signs
+          FTube out on the devices that use it, or until you delete FTube's FKN data or your FKN account. Your settings
+          note that you signed in to YouTube, so that your other devices look for it.
+        </p>
       </section>
 
       <section className='section' id='requests'>
@@ -306,10 +313,10 @@ export const PrivacyPage = () => {
             When the FKN extension is installed and your browser is already signed in to youtube.com, signing in asks once
             for network access to youtube.com and uses this browser's own session, with no cookies stored in FKN's jar;
             signing out only disconnects FTube. Otherwise, signing in happens in a window FKN opens on youtube.com and
-            Google's sign-in page, and your YouTube and Google sign-in is then kept in FKN's cookie jar for fkn.app on
-            this device, sealed, and not in FTube. Every fkn.app app you allow to run code on youtube.com uses that same
-            sign-in, and signing out in FTube signs all of them out of YouTube and Google on this device. Google is not
-            told, so the session stays valid at Google until it lapses.
+            Google's sign-in page, and FKN then keeps your YouTube and Google cookies in this browser, in a jar that only
+            FTube's pages use. FTube itself cannot read most of them. Signing out in FTube empties that jar, and signs
+            the other fkn.app apps out of YouTube and Google on this device too. Google is not told, so the session stays
+            valid at Google until it lapses.
           </li>
         </ul>
         <p>
@@ -395,12 +402,12 @@ export const PrivacyPage = () => {
           <li>It has no account and no server of its own, and runs no analytics.</li>
           <li>
             Nothing it keeps leaves this browser except in the requests to YouTube that need it, as above, and your
-            encrypted settings, channel groups, followed channels, watch history, playlists and videos on your FKN
-            account.
+            encrypted settings, channel groups, followed channels, watch history, playlists, videos and YouTube sign-in on
+            your FKN account.
           </li>
           <li>
             Apart from the relay's sealed answers and your encrypted settings, channel groups, followed channels, watch
-            history, playlists and videos above, FKN keeps no copy of anything FTube keeps in this browser.
+            history, playlists, videos and YouTube sign-in above, FKN keeps no copy of anything FTube keeps in this browser.
           </li>
         </ul>
       </section>
