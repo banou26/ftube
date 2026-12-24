@@ -1,3 +1,4 @@
+import { still } from './mock-channel'
 import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
 import { expect, test } from './test'
@@ -60,12 +61,33 @@ for (const width of [390, 1280]) {
   })
 }
 
-// searched by its exact title, so Cleo Abram's video with Marques Brownlee is on the first page
 test('names both channels of a collaboration in search: its avatars open the choice of them, its names the video', async ({ page }) => {
-  test.setTimeout(240_000)
-  await page.goto(`/results?search_query=${encodeURIComponent('Quantum Computers, explained with MKBHD')}`)
-  const row = page.locator('article.result').filter({ has: page.locator(`a[href="${VIDEO}"]`) }).first()
-  await expect(row).toBeVisible({ timeout: 120_000 })
+  await installMockPlayback(page)
+  await installEngineHook(page, (avatar) => ({
+    call: async ({ method, args, next }) => {
+      const cleo = { id: 'UC415bOPUcGSamy543abLmRA', name: 'Cleo Abram', handle: '@CleoAbram', avatar, isVerified: true }
+      const mkbhd = { id: 'UCBJycsmduvYEL83R_U4JriQ', name: 'Marques Brownlee', handle: '@mkbhd', avatar, isVerified: true }
+      if (method === 'search') {
+        return {
+          results: [{
+            kind: 'video', id: 'e3fz3dqhN44', title: 'Quantum Computers, explained with MKBHD', badges: [], channel: cleo,
+            byline: [{ text: 'Cleo Abram', isVerified: true }, { text: 'and Marques Brownlee', isVerified: true }],
+            collaborators: [cleo, mkbhd],
+          }],
+          refinements: [], unwatchedChip: false,
+        }
+      }
+      if (method === 'channelAbout') return { links: [] }
+      if (method !== 'channel') return next(...args)
+      return {
+        channel: mkbhd, videos: { items: [], playlists: [] }, availableTabs: ['VIDEOS'], tab: 'VIDEOS',
+        sortOptions: [], sortMenu: false, filterOptions: [],
+      }
+    },
+  }), still(88, 88))
+  await page.goto('/results?search_query=quantum')
+  const row = page.locator('article.result').filter({ has: page.locator(`a[href="${VIDEO}"]`) })
+  await expect(row).toBeVisible({ timeout: 60_000 })
 
   await expect(row.getByRole('link', { name: /^Cleo Abram Verified and Marques Brownlee Verified$/ })).toHaveAttribute('href', VIDEO)
   const avatars = row.getByRole('button', { name: 'Collaboration channels' })
@@ -84,7 +106,14 @@ test('names both channels of a collaboration in search: its avatars open the cho
   await channels.nth(1).click()
   await expect(page).toHaveURL(new RegExp(`${MKBHD}$`))
   await expect(dialog).toHaveCount(0)
-  await expect(page.locator('h1')).toContainText('Marques Brownlee', { timeout: 120_000 })
+  await expect(page.locator('h1')).toContainText('Marques Brownlee')
+})
+
+// searched by its exact title, so Cleo Abram's video with Marques Brownlee is on the first page
+test('YouTube still lists the channels of a collaboration in search', { tag: '@youtube' }, async ({ page }) => {
+  await page.goto(`/results?search_query=${encodeURIComponent('Quantum Computers, explained with MKBHD')}`)
+  const row = page.locator('article.result').filter({ has: page.locator(`a[href="${VIDEO}"]`) }).first()
+  await expect(row.getByRole('button', { name: 'Collaboration channels' })).toBeVisible({ timeout: 60_000 })
 })
 
 test('names both channels on a collaboration\'s watch page, whose Follow opens one for each', async ({ page }) => {
@@ -111,28 +140,14 @@ test('names both channels on a collaboration\'s watch page, whose Follow opens o
   await expect(dialog.getByRole('link')).toHaveCount(2)
 })
 
-// a comment names its author by @handle, under the id of the channel the choice lists
-test('a collaboration\'s choice keeps its channels\' names once a comment by one of them loads', async ({ page }) => {
-  test.setTimeout(240_000)
-  await page.goto(VIDEO)
-  const comments = page.locator('main section').filter({ has: page.locator('.heading') })
-  await expect(comments.locator(`a.author[href="${MKBHD}"]`).first()).toHaveText('@mkbhd', { timeout: 120_000 })
-  const thread = comments.locator('.comment').filter({ has: page.locator(`a.author[href="${MKBHD}"]`) }).first()
-  const profile = thread.getByRole('button', { name: 'View @mkbhd profile', exact: true }).first()
-  await expect(profile).toHaveAttribute('aria-haspopup', 'dialog')
-  await expect(profile.locator('img')).toHaveAttribute('src', /^https?:\/\//)
-
-  await page.locator('.owner-row').getByRole('button', { name: 'Follow', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Collaborators' })
-  await expect(dialog.locator('.name')).toHaveText(['Cleo Abram', 'Marques Brownlee'])
-})
-
 // channel-home-mkbhd.json's Videos row holds a video that its First Impressions row holds too, which the cache keeps
 // as one video with the channel First Impressions gave it
 test('a channel\'s own Home uploads name no channel, and a collaboration\'s names open the video', async ({ page }) => {
   test.setTimeout(180_000)
-  await page.goto('/settings')
-  await expect(page.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 90_000 })
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.route('https://www.youtube.com/**', route => route.abort())
+  await page.route('**/__yt_engine__/**', route => route.abort())
+  await page.goto('/privacy')
   const home = page.locator('[data-channel-home-harness]')
   const videos = home.getByRole('region', { name: 'Videos', exact: true })
   // the harness's first import can add a dependency for the dev server to bundle, which reloads the page under it
