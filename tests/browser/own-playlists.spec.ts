@@ -206,6 +206,7 @@ test('Watch later is empty once it was played to its end and watched videos leav
       video.dispatchEvent(new Event('ended'))
     })
   }
+  await expect(page.locator('main button.watch-later')).toHaveAccessibleName('Save to Watch later')
   await page.goto('/playlist?list=WL')
   await expect(page.locator('main').getByText('Nothing in this playlist')).toBeVisible({ timeout: 30_000 })
 })

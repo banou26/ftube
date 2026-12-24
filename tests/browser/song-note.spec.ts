@@ -134,8 +134,11 @@ test.describe('on a phone', () => {
   test('the small player still pauses after a tap on the video closed the panel', async ({ page }) => {
     test.setTimeout(180_000)
     const { surface, note, panel } = await watch(page, { width: 412, height: 915 })
-    await surface.tap({ position: { x: 100, y: 100 } })
-    await note.tap()
+    // a tap shows the controls, but hides those that the start still shows
+    await expect(async () => {
+      if (!await note.isVisible()) await surface.tap({ position: { x: 100, y: 100 } })
+      await note.tap({ timeout: 2_000 })
+    }).toPass({ timeout: 30_000 })
     await expect(panel).toBeVisible()
     await surface.tap({ position: { x: 100, y: 100 } })
     await expect(panel).toHaveCount(0)
