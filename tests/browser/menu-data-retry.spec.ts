@@ -48,124 +48,141 @@ const lineShown = async (scope: Locator) => {
   await expect(scope).not.toContainText(/status code|youtubei|Request to/)
 }
 
-test('the notifications menu whose data failed says so in one line and loads once the browser is back online', async ({ page, context }) => {
-  await open(page)
-  const host = await mount(page, 'notifications')
-  await drop(page)
-  await host.getByRole('button', { name: 'Notifications' }).click()
-  const menu = page.getByRole('menu', { name: 'Notifications' })
-  await lineShown(menu)
+// the toasts are the app's own, which the harness's components share
+const toastShown = (page: Page) => lineShown(page.getByRole('status'))
 
-  await restore(page)
-  await backOnline(page, context)
-  await expect(menu.getByRole('menuitem', { name: 'Channel 1 uploaded: Video 1' })).toBeVisible()
-  await expect(menu).not.toContainText(OFFLINE_LINE)
-})
-
-test('the notifications menu whose later page failed says so at the end of the list and loads it on a new open', async ({ page }) => {
+test('the notifications menu says in one line that its data, a later page or an action failed, and loads what is missing', async ({ page, context }) => {
   await open(page)
   const host = await mount(page, 'notifications')
   const bell = host.getByRole('button', { name: 'Notifications' })
-  await bell.click()
   const menu = page.getByRole('menu', { name: 'Notifications' })
-  await expect(menu.getByRole('menuitem', { name: 'Channel 1 uploaded: Video 1' })).toBeVisible()
+  const first = menu.getByRole('menuitem', { name: 'Channel 1 uploaded: Video 1' })
 
-  await drop(page)
-  await menu.getByRole('menuitem', { name: 'Show more' }).click()
-  await lineShown(menu)
-  await expect(menu.getByRole('menuitem').last()).toHaveText(OFFLINE_LINE)
-  await expect(menu.getByRole('menuitem', { name: 'Show more' })).toHaveCount(0)
+  await test.step('the first page loads once the browser is back online', async () => {
+    await drop(page)
+    await bell.click()
+    await lineShown(menu)
+    await restore(page)
+    await backOnline(page, context)
+    await expect(first).toBeVisible()
+    await expect(menu).not.toContainText(OFFLINE_LINE)
+  })
 
-  await restore(page)
-  await page.keyboard.press('Escape')
-  await bell.click()
-  await expect(menu.getByRole('menuitem', { name: 'Channel 2 uploaded: Video 2' })).toBeVisible()
-  await expect(menu).not.toContainText(OFFLINE_LINE)
+  await test.step('a later page says so at the end of the list and loads on a new open', async () => {
+    await drop(page)
+    await menu.getByRole('menuitem', { name: 'Show more' }).click()
+    await lineShown(menu)
+    await expect(menu.getByRole('menuitem').last()).toHaveText(OFFLINE_LINE)
+    await expect(menu.getByRole('menuitem', { name: 'Show more' })).toHaveCount(0)
+    await restore(page)
+    await page.keyboard.press('Escape')
+    await bell.click()
+    await expect(menu.getByRole('menuitem', { name: 'Channel 2 uploaded: Video 2' })).toBeVisible()
+    await expect(menu).not.toContainText(OFFLINE_LINE)
+  })
+
+  await test.step('marking one read', async () => {
+    await drop(page)
+    await first.click()
+    await toastShown(page)
+  })
 })
 
-test('the Save menu whose data failed says so in one line and loads once the browser is back online', async ({ page, context }) => {
+test('the Save menu says in one line that its playlists, later ones or saving failed, and loads once the browser is back online', async ({ page, context }) => {
   await open(page)
   const host = await mount(page, 'save')
-  await drop(page)
-  await host.getByRole('button', { name: 'Save' }).click()
   const menu = page.getByRole('menu', { name: 'Save to playlist' })
-  await lineShown(menu)
+  const playlist = (name: string) => menu.getByRole('menuitemcheckbox', { name: new RegExp(name) })
 
-  await restore(page)
-  await backOnline(page, context)
-  await expect(menu.getByRole('menuitemcheckbox', { name: /Playlist 1/ })).toBeVisible()
-  await expect(menu).not.toContainText(OFFLINE_LINE)
+  await test.step('the first page', async () => {
+    await drop(page)
+    await host.getByRole('button', { name: 'Save' }).click()
+    await lineShown(menu)
+    await restore(page)
+    await backOnline(page, context)
+    await expect(playlist('Playlist 1')).toBeVisible()
+    await expect(menu).not.toContainText(OFFLINE_LINE)
+  })
+
+  await test.step('a later page, at the end of the list', async () => {
+    await drop(page)
+    await menu.getByRole('menuitem', { name: 'Show more' }).click()
+    await lineShown(menu)
+    await expect(menu.getByRole('menuitem', { name: OFFLINE_LINE })).toBeVisible()
+    await expect(menu.getByRole('menuitem', { name: 'Show more' })).toHaveCount(0)
+    await restore(page)
+    await backOnline(page, context)
+    await expect(playlist('Playlist 2')).toBeVisible()
+    await expect(menu).not.toContainText(OFFLINE_LINE)
+  })
+
+  await test.step('saving to a playlist', async () => {
+    await drop(page)
+    await playlist('Playlist 1').click()
+    await toastShown(page)
+  })
 })
 
-test('the Save menu whose data failed loads when it is opened again', async ({ page }) => {
+test('the Save menu whose data failed loads when it is opened again, and says in one line that a new playlist failed', async ({ page }) => {
   await open(page)
   const host = await mount(page, 'save')
-  await drop(page)
   const save = host.getByRole('button', { name: 'Save' })
-  await save.click()
   const menu = page.getByRole('menu', { name: 'Save to playlist' })
-  await lineShown(menu)
 
-  await restore(page)
-  await page.keyboard.press('Escape')
-  await save.click()
-  await expect(menu.getByRole('menuitemcheckbox', { name: /Playlist 1/ })).toBeVisible()
-  await expect(menu).not.toContainText(OFFLINE_LINE)
+  await test.step('opened again', async () => {
+    await drop(page)
+    await save.click()
+    await lineShown(menu)
+    await restore(page)
+    await page.keyboard.press('Escape')
+    await save.click()
+    await expect(menu.getByRole('menuitemcheckbox', { name: /Playlist 1/ })).toBeVisible()
+    await expect(menu).not.toContainText(OFFLINE_LINE)
+  })
+
+  await test.step('creating a playlist', async () => {
+    await menu.getByRole('menuitem', { name: 'Create new playlist' }).click()
+    const dialog = page.getByRole('dialog', { name: 'New playlist' })
+    await dialog.getByRole('textbox', { name: 'Name' }).fill('Playlist 3')
+    await drop(page)
+    await dialog.getByRole('button', { name: 'Create' }).click()
+    await toastShown(page)
+  })
 })
 
-/** The dialog that a video row's menu opens to save the video. */
-const openRowSave = async (page: Page, host: Locator) => {
-  await host.getByRole('button', { name: 'More actions for Video 0' }).click()
-  await page.getByRole('menu', { name: 'More actions for Video 0' }).getByRole('menuitem', { name: 'Save to playlist' }).click()
-  return page.getByRole('dialog', { name: 'Save to playlist' })
-}
-
-test('a video row\'s playlists that failed say so in one line and load once the browser is back online', async ({ page, context }) => {
+test('a video row\'s dialog says in one line that its playlists, later ones or saving failed, and loads once the browser is back online', async ({ page, context }) => {
   await open(page)
   const host = await mount(page, 'row')
-  await drop(page)
-  const dialog = await openRowSave(page, host)
-  await lineShown(dialog)
+  const dialog = page.getByRole('dialog', { name: 'Save to playlist' })
+  const playlist = (name: string) => dialog.getByRole('checkbox', { name: new RegExp(name) })
 
-  await restore(page)
-  await backOnline(page, context)
-  await expect(dialog.getByRole('checkbox', { name: /Playlist 1/ })).toBeVisible()
-  await expect(dialog).not.toContainText(OFFLINE_LINE)
-})
+  await test.step('the first page', async () => {
+    await drop(page)
+    await host.getByRole('button', { name: 'More actions for Video 0' }).click()
+    await page.getByRole('menu', { name: 'More actions for Video 0' }).getByRole('menuitem', { name: 'Save to playlist' }).click()
+    await lineShown(dialog)
+    await restore(page)
+    await backOnline(page, context)
+    await expect(playlist('Playlist 1')).toBeVisible()
+    await expect(dialog).not.toContainText(OFFLINE_LINE)
+  })
 
-test('the Save menu\'s later playlists that failed say so at the end of the list and load once the browser is back online', async ({ page, context }) => {
-  await open(page)
-  const host = await mount(page, 'save')
-  await host.getByRole('button', { name: 'Save' }).click()
-  const menu = page.getByRole('menu', { name: 'Save to playlist' })
-  await expect(menu.getByRole('menuitemcheckbox', { name: /Playlist 1/ })).toBeVisible()
+  await test.step('a later page', async () => {
+    await drop(page)
+    await dialog.getByRole('button', { name: 'Show more' }).click()
+    await lineShown(dialog)
+    await expect(dialog.getByRole('button', { name: 'Show more' })).toHaveCount(0)
+    await restore(page)
+    await backOnline(page, context)
+    await expect(playlist('Playlist 2')).toBeVisible()
+    await expect(dialog).not.toContainText(OFFLINE_LINE)
+  })
 
-  await drop(page)
-  await menu.getByRole('menuitem', { name: 'Show more' }).click()
-  await lineShown(menu)
-  await expect(menu.getByRole('menuitem', { name: OFFLINE_LINE })).toBeVisible()
-  await expect(menu.getByRole('menuitem', { name: 'Show more' })).toHaveCount(0)
-
-  await restore(page)
-  await backOnline(page, context)
-  await expect(menu.getByRole('menuitemcheckbox', { name: /Playlist 2/ })).toBeVisible()
-  await expect(menu).not.toContainText(OFFLINE_LINE)
-})
-
-test('a video row\'s later playlists that failed say so at the end of the list and load once the browser is back online', async ({ page, context }) => {
-  await open(page)
-  const dialog = await openRowSave(page, await mount(page, 'row'))
-  await expect(dialog.getByRole('checkbox', { name: /Playlist 1/ })).toBeVisible()
-
-  await drop(page)
-  await dialog.getByRole('button', { name: 'Show more' }).click()
-  await lineShown(dialog)
-  await expect(dialog.getByRole('button', { name: 'Show more' })).toHaveCount(0)
-
-  await restore(page)
-  await backOnline(page, context)
-  await expect(dialog.getByRole('checkbox', { name: /Playlist 2/ })).toBeVisible()
-  await expect(dialog).not.toContainText(OFFLINE_LINE)
+  await test.step('saving to a playlist', async () => {
+    await drop(page)
+    await playlist('Playlist 1').click()
+    await toastShown(page)
+  })
 })
 
 test('the group dialog whose subscriptions failed says so in one line and loads on Try again', async ({ page }) => {
@@ -225,56 +242,6 @@ test('a transcript search that failed says so in one line and loads once the bro
   await backOnline(page, context)
   await expect(panel.getByRole('button', { name: /Line 1/ })).toBeVisible()
   await expect(panel.getByRole('alert')).toHaveCount(0)
-})
-
-// the toasts are the app's own, which the harness's components share
-const toastShown = (page: Page) => lineShown(page.getByRole('status'))
-
-test('saving to a playlist that failed says so in one line', async ({ page }) => {
-  await open(page)
-  const host = await mount(page, 'save')
-  await host.getByRole('button', { name: 'Save' }).click()
-  const playlist = page.getByRole('menu', { name: 'Save to playlist' }).getByRole('menuitemcheckbox', { name: /Playlist 1/ })
-  await expect(playlist).toBeVisible()
-
-  await drop(page)
-  await playlist.click()
-  await toastShown(page)
-})
-
-test('creating a playlist that failed says so in one line', async ({ page }) => {
-  await open(page)
-  const host = await mount(page, 'save')
-  await host.getByRole('button', { name: 'Save' }).click()
-  await page.getByRole('menu', { name: 'Save to playlist' }).getByRole('menuitem', { name: 'Create new playlist' }).click()
-  const dialog = page.getByRole('dialog', { name: 'New playlist' })
-  await dialog.getByRole('textbox', { name: 'Name' }).fill('Playlist 3')
-
-  await drop(page)
-  await dialog.getByRole('button', { name: 'Create' }).click()
-  await toastShown(page)
-})
-
-test('saving from a video row that failed says so in one line', async ({ page }) => {
-  await open(page)
-  const playlist = (await openRowSave(page, await mount(page, 'row'))).getByRole('checkbox', { name: /Playlist 1/ })
-  await expect(playlist).toBeVisible()
-
-  await drop(page)
-  await playlist.click()
-  await toastShown(page)
-})
-
-test('marking a notification read that failed says so in one line', async ({ page }) => {
-  await open(page)
-  const host = await mount(page, 'notifications')
-  await host.getByRole('button', { name: 'Notifications' }).click()
-  const notification = page.getByRole('menu', { name: 'Notifications' }).getByRole('menuitem', { name: 'Channel 1 uploaded: Video 1' })
-  await expect(notification).toBeVisible()
-
-  await drop(page)
-  await notification.click()
-  await toastShown(page)
 })
 
 test('subscribing that failed says so in one line', async ({ page }) => {
