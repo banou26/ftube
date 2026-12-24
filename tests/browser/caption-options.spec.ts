@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 
 import { cueReader, holdOnCue } from './cues'
+import { installMockPlayback } from './mock-playback'
 import { expect, laneOrigin, startCaptionsOff, test } from './test'
 
 // the Subtitles menu's Auto-translate and Options against the live source: `dQw4w9WgXcQ` publishes an authored English
@@ -59,40 +60,36 @@ const pickFrench = async (page: Page) => {
 
 const remembered = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}').captionsLanguage)
 
-test('the Subtitles list offers Auto-translate for a track on screen, with YouTube\'s languages, as on youtube.com', async ({ page }) => {
-  test.setTimeout(300_000)
-  await startPlayback(page)
-  await page.locator('video').evaluate(video => (video as HTMLVideoElement).pause())
-
-  // with captions off it offers no Auto-translate
-  await openSubtitles(page)
-  await expect(rows(page).first()).toHaveText('Off')
-  await expect(rows(page).last()).toHaveText('Options')
-  await expect(page.getByRole('menuitem', { name: 'Auto-translate' })).toHaveCount(0)
-  await page.getByRole('menuitem', { name: 'English', exact: true }).click()
-  await expect.poll(async () => (await shownTrack(page))?.cues.length ?? 0, { timeout: 60_000 }).toBeGreaterThan(0)
-
-  // with a track on screen it is the row before Options, and its first row goes back
-  await openSubtitles(page)
-  await expect(rows(page).nth(-2)).toHaveText('Auto-translate')
-  await page.getByRole('menuitem', { name: 'Auto-translate' }).click()
-  await expect(rows(page).nth(1)).toHaveText('Abkhazian')
-  await expect(rows(page).last()).toHaveText('Zulu')
-  expect(await rows(page).count()).toBeGreaterThan(100)
-  await expect(page.getByRole('menuitem', { name: 'French', exact: true })).toBeVisible()
-  await rows(page).first().click()
-  await expect(rows(page).nth(-2)).toHaveText('Auto-translate')
-})
-
-test('an Auto-translate pick asks YouTube for the translated track, turns the captions into the language, and is remembered', async ({ page, baseURL }) => {
+test('the Subtitles list offers Auto-translate for a track on screen, and a pick asks YouTube for the translated track, turns the captions into the language, and is remembered', async ({ page, baseURL }) => {
   test.setTimeout(300_000)
   const url = `${laneOrigin(baseURL)}${VIDEO}`
   const asked = await answerTranslations(page, 200, french)
   await startPlayback(page, url)
   await page.locator('video').evaluate(video => (video as HTMLVideoElement).pause())
-  await pickEnglish(page)
-  await pickFrench(page)
 
+  await test.step('the list, as on youtube.com', async () => {
+    // with captions off it offers no Auto-translate
+    await openSubtitles(page)
+    await expect(rows(page).first()).toHaveText('Off')
+    await expect(rows(page).last()).toHaveText('Options')
+    await expect(page.getByRole('menuitem', { name: 'Auto-translate' })).toHaveCount(0)
+    await page.getByRole('menuitem', { name: 'English', exact: true }).click()
+    await expect.poll(async () => (await shownTrack(page))?.cues.length ?? 0, { timeout: 60_000 }).toBeGreaterThan(0)
+
+    // with a track on screen it is the row before Options, and its first row goes back
+    await openSubtitles(page)
+    await expect(rows(page).nth(-2)).toHaveText('Auto-translate')
+    await page.getByRole('menuitem', { name: 'Auto-translate' }).click()
+    await expect(rows(page).nth(1)).toHaveText('Abkhazian')
+    await expect(rows(page).last()).toHaveText('Zulu')
+    expect(await rows(page).count()).toBeGreaterThan(100)
+    await rows(page).first().click()
+    await expect(rows(page).nth(-2)).toHaveText('Auto-translate')
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menu')).toHaveCount(0)
+  })
+
+  await pickFrench(page)
   await expect.poll(async () => (await shownTrack(page))?.label, { timeout: 60_000 }).toBe('English >> French')
   expect(await shownTrack(page)).toMatchObject({ language: 'fr', cues: [FRENCH] })
   expect(asked).toHaveLength(1)
@@ -312,9 +309,10 @@ const menuFit = (page: Page) => page.evaluate(() => {
 })
 
 test('on compact viewports the anchored settings popup keeps youtube.com\'s height inside the player, and phones use a bottom sheet', async ({ page }) => {
-  test.setTimeout(240_000)
+  await installMockPlayback(page)
   await page.setViewportSize({ width: 650, height: 860 })
-  await startPlayback(page)
+  await page.goto('/watch?v=dockvid0001')
+  await expect.poll(() => page.locator('video').evaluate(video => (video as HTMLVideoElement).currentTime), { timeout: 30_000 }).toBeGreaterThan(0)
   await page.locator('video').evaluate(video => (video as HTMLVideoElement).pause())
   await page.getByRole('button', { name: 'Settings' }).click()
   const root = await menuFit(page)
