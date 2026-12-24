@@ -195,3 +195,12 @@ test('YouTube names the marks of a song\'s related videos, and of a search for i
   await expect(rows.locator('.description b').first()).toBeAttached({ timeout: 60_000 })
   await expect(rows.locator('.badge [data-mark="music"]').first()).toBeAttached()
 })
+
+// a first visit's session is made on the device, and only with the switches of youtube.com's own page do its rows come in full
+test('YouTube names the marks of a playlist\'s videos on a first visit', { tag: '@youtube' }, async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto('/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI')
+  const rows = page.locator('main .rows article')
+  await expect(rows.locator('.meta [data-mark="views"]').first()).toBeAttached({ timeout: 60_000 })
+  await expect(rows.locator('.badge [data-mark="music"]').first()).toBeAttached()
+})
