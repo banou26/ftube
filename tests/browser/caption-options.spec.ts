@@ -282,7 +282,8 @@ test('subtitles can be dragged around the player, persist across reloads, and re
   await holdOnCue(page)
   await expect(captionWindow).toBeVisible({ timeout: 30_000 })
   const afterReload = (await captionWindow.boundingBox())!
-  expect(Math.abs(afterReload.x - afterGapDrag.x)).toBeLessThan(20)
+  // it stands at the right edge, and until the seek is done it can hold another cue, with a width of its own
+  expect(Math.abs(afterReload.x + afterReload.width - afterGapDrag.x - afterGapDrag.width)).toBeLessThan(20)
   expect(Math.abs(afterReload.y - afterGapDrag.y)).toBeLessThan(20)
 
   await openSubtitles(page)
