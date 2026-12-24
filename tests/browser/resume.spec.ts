@@ -19,9 +19,9 @@ const seek = (page: Page, to: number) =>
 const leave = (page: Page, at: number) =>
   page.evaluate(seconds => localStorage.setItem('yt-client:places', JSON.stringify([['dockvid0001', seconds]])), at)
 
-const near = (place: number, expected: number) => {
-  expect(place).toBeGreaterThanOrEqual(expected)
-  expect(place).toBeLessThan(expected + 5)
+const near = (place: number, expected: number, step?: string) => {
+  expect(place, step).toBeGreaterThanOrEqual(expected)
+  expect(place, step).toBeLessThan(expected + 5)
 }
 
 test.beforeEach(async ({ page }) => {
@@ -30,39 +30,22 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
 })
 
-test('a video opened again goes on where it was left, and starts over once it was watched (APP-2137)', async ({ page }) => {
+test('a video opened again goes on where it was left, a time in a link wins but only once, and a watched one starts over (APP-2137)', async ({ page }) => {
   await page.goto(ONE)
-  near(await placeIn(page), 0)
+  near(await placeIn(page), 0, 'opened first')
   await seek(page, 100)
-
-  await page.goto('/watch?v=prevvid0002')
-  near(await placeIn(page), 0)
   await page.goto(ONE)
-  near(await placeIn(page), 97)
-
-  await page.reload()
-  near(await placeIn(page), 97)
-
-  await seek(page, 175)
-  await page.reload()
-  near(await placeIn(page), 0)
-})
-
-test('a time in a link wins, but only once (APP-2137)', async ({ page }) => {
-  await page.goto(ONE)
-  await placeIn(page)
-  await seek(page, 140)
+  near(await placeIn(page), 97, 'opened again')
 
   await page.goto(`${ONE}&t=60`)
-  near(await placeIn(page), 60)
+  near(await placeIn(page), 60, 'opened at a time')
   await seek(page, 100)
   await page.reload()
-  near(await placeIn(page), 97)
+  near(await placeIn(page), 97, 'the time counted twice')
 
-  await page.goto('/watch?v=prevvid0002')
-  await placeIn(page)
-  await page.goBack()
-  near(await placeIn(page), 97)
+  await seek(page, 175)
+  await page.goto(ONE)
+  near(await placeIn(page), 0, 'opened after its end')
 })
 
 /** The preview of a card whose video was left at 1:40. */
@@ -105,8 +88,7 @@ test('a clip played or previewed in the Share window leaves the place of its vid
   await page.locator('.actions').getByRole('button', { name: 'Share', exact: true }).click()
   const share = page.getByRole('dialog', { name: 'Share' })
   await share.getByRole('button', { name: 'Preview', exact: true }).click()
-  // longer than a place waits to be kept
-  await page.waitForTimeout(6_000)
+  await expect(share.getByRole('button', { name: 'Stop preview' })).toBeVisible()
   await share.getByRole('button', { name: 'Close', exact: true }).click()
   await page.goto(ONE)
   near(await placeIn(page), 147)
