@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 
-import { expect, test } from './test'
+import { expect, hideFknNotice, test } from './test'
 
 // FKN holds the site in frames of its own in both the window and the inline dialog.
 const showsGoogleForm = async (page: Page) => {
@@ -62,6 +62,8 @@ test("Sign in opens FKN's window and reaches Google's form from YouTube, includi
 
 test('opens an inline FKN sign-in modal instead of a popup in standalone WebApp mode', async ({ page }) => {
   test.setTimeout(240_000)
+  // FKN's own frame can come over the modal before Close is pressed, and stay there
+  await hideFknNotice(page)
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'standalone', { value: true, configurable: true })
   })
