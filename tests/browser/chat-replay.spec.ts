@@ -63,7 +63,8 @@ test('a past premiere replays its chat in step with the video, through seeks bac
   await expect(panel.getByRole('button', { name: 'Top chat replay' })).toBeVisible()
   await expect(open).toBeDisabled()
 
-  await seek(page, 10)
+  // so far ahead that the lines from before the seek, which stay until the chat notices it, are too old to count
+  await seek(page, 60)
   await expect.poll(() => following(page, 0)).toBe(true)
   // Replay now fills the active column below the tabs. One-line messages retain their original height.
   const header = (await page.locator('header[data-site-header]').boundingBox())!
@@ -75,7 +76,7 @@ test('a past premiere replays its chat in step with the video, through seeks bac
   // youtube.com skips the chat between the two points rather than paging through it to catch up
   const skipped: number[] = []
   await expect.poll(async () => {
-    skipped.push(...(await lineTimes(page)).filter((time) => time > 25 && time < 135))
+    skipped.push(...(await lineTimes(page)).filter((time) => time > 100 && time < 135))
     return following(page, 100)
   }, { intervals: [200], message: 'the lines did not move to 2:30' }).toBe(true)
   expect(skipped).toEqual([])
