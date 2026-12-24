@@ -108,6 +108,8 @@ test('the hover setting, scheduled videos and explicit keyboard previews also ap
   }, '/src/settings.ts')
   await upcoming.locator('a.thumb').hover()
   await expect(upcoming.locator('.preview-toggle, video')).toHaveCount(0)
+  // scrolling back would bring the first card under a pointer that stands still, and its preview covers the link
+  await page.mouse.move(2, 2)
   await first.locator('a.thumb').hover()
   await expect(first.locator('[data-painted]')).toBeVisible()
 })
