@@ -42,7 +42,7 @@ test('links each tab to youtube.com\'s address for it, so a middle-click opens t
 
 test('opens youtube.com\'s tab addresses in place, and moves the old ?tab= addresses to them', async ({ page }) => {
   test.setTimeout(120_000)
-  for (const path of ['/@Blender/videos', '/@Blender/streams', '/@Blender/featured', '/@Blender/channels', '/@Blender/about', '/@Blender/store', `/channel/${MKBHD_ID}/videos`, '/c/mkbhd/shorts']) {
+  for (const path of ['/@Blender/videos', '/@Blender/streams', '/@Blender/featured', '/@Blender/channels', '/@Blender/about', '/@Blender/store', `/channel/${MKBHD_ID}/videos`, '/c/mkbhd/shorts', '/user/marquesbrownlee/videos']) {
     await page.goto(path)
     await expect(page, `${path} should stay`).toHaveURL(path)
   }
