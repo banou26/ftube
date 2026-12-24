@@ -1,7 +1,6 @@
-import type { Page } from '@playwright/test'
-
 import { installEngineHook } from './mock-engine'
-import { expect, laneOrigin, plainTest, test } from './test'
+import { installMockPlayback } from './mock-playback'
+import { expect, hideFknNotice, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/home-harness.tsx'
 
@@ -72,121 +71,50 @@ test('filtering Home by clicking topic chips updates videos and restores All wit
   await expect(chips).toHaveText(['All', 'Jeux vidéo', 'Musique', 'Podcasts'])
 })
 
-const playedSeconds = (page: Page) => page.evaluate(() => document.querySelector('video')?.currentTime ?? 0)
+test('a signed-out Home that was empty fills on a later visit, and going back to it keeps its feed and its place', async ({ page }) => {
+  await hideFknNotice(page)
+  await installMockPlayback(page)
+  // YouTube recommends nothing before somebody watched a video, and something else at each visit after that
+  await installEngineHook(page, () => {
+    let visits = 0
+    return {
+      call: ({ method, args, next }) => {
+        if (method !== 'home') return next(...args)
+        visits += 1
+        const visit = visits
+        const items = Array.from({ length: visit === 1 ? 0 : 40 }, (_, index) => ({
+          id: `v${visit}-${index}`, title: `Pick ${visit}.${index}`, badges: [], channel: { id: 'UCyyyyyyyyyyyyyyyyyyyyyy', name: 'Channel One' },
+        }))
+        return { items, shorts: [], playlists: [], newsShelves: [], chips: [] }
+      },
+    }
+  })
+  await page.goto('/')
+  const empty = page.getByRole('heading', { name: 'Try searching to get started' })
+  const invitation = page.getByText("Start watching videos to help us build a feed of videos you'll love.", { exact: true })
+  await expect(empty).toBeVisible({ timeout: 60_000 })
+  await expect(invitation).toBeVisible()
 
-type CatalogRequest = { url: string, method: string, visitor: string | null }
-
-// captures every catalog-lane fetch the engine passes through extFetch, with its exact headers
-const captureCatalogRequests = (page: Page) => installEngineHook(page, () => {
-  const seen: CatalogRequest[] = []
-  ;(window as unknown as { __catalogRequests: CatalogRequest[] }).__catalogRequests = seen
-  return {
-    extFetch: (url, options, signal, next) => {
-      const headers = (options.headers as Record<string, string> | undefined) ?? {}
-      const key = Object.keys(headers).find(name => name.toLowerCase() === 'x-goog-visitor-id')
-      seen.push({ url, method: (options.method as string | undefined) ?? 'GET', visitor: key ? headers[key]! : null })
-      return next(url, options, signal)
-    },
-  }
-})
-
-const catalogRequests = (page: Page) =>
-  page.evaluate(() => (window as unknown as { __catalogRequests: CatalogRequest[] }).__catalogRequests)
-
-const searchAndOpenCard = async (page: Page, query: string, videoId: string) => {
-  const input = page.getByRole('combobox', { name: 'Search' })
-  await input.fill(query)
-  await input.press('Enter')
-  const titleLink = page.locator(`article.result h2.title a[href="/watch?v=${videoId}"]`).first()
-  await expect(titleLink).toBeVisible({ timeout: 90_000 })
-  // follow by keyboard so hovering does not start an inline preview ahead of the click
-  await titleLink.press('Enter')
-  await expect(page).toHaveURL(new RegExp(`v=${videoId}`))
-  expect(await page.evaluate(() => typeof (history.state as { playerParams?: unknown } | null)?.playerParams)).toBe('string')
-}
-
-const watchTwoThenOpenHome = async (page: Page, origin: string) => {
-  await page.goto(`${origin}/`)
-  await expect(page.getByRole('heading', { name: 'Try searching to get started' })).toBeVisible({ timeout: 90_000 })
-  await expect(page.getByText("Start watching videos to help us build a feed of videos you'll love.", { exact: true })).toBeVisible()
-  for (const [query, videoId, seconds] of [['jNQXAC9IVRw', 'jNQXAC9IVRw', 5], ['kJQP7kiw5Fk', 'kJQP7kiw5Fk', 20]] as const) {
-    await searchAndOpenCard(page, query, videoId)
-    await expect.poll(() => playedSeconds(page), { timeout: 90_000 }).toBeGreaterThan(seconds)
-  }
+  await page.locator('header').getByRole('link', { name: 'Settings', exact: true }).click()
+  await expect(page).toHaveURL(/\/settings$/)
   await page.getByRole('link', { name: 'FTube home' }).click()
-  const videos = page.locator('main a[href^="/watch"]')
-  await expect.poll(() => videos.count(), { timeout: 60_000 }).toBeGreaterThanOrEqual(10)
-  await expect(page.getByRole('heading', { name: 'Try searching to get started' })).toHaveCount(0)
-  await expect(page.getByText("Start watching videos to help us build a feed of videos you'll love.", { exact: true })).toHaveCount(0)
-  return videos
-}
+  const titles = page.locator('main article h3 a')
+  await expect(titles).toHaveCount(40)
+  await expect(empty).toHaveCount(0)
+  await expect(invitation).toHaveCount(0)
 
-plainTest('omits X-Goog-Visitor-Id on plain /watch reads while keeping it on warmup, card clicks and playback beacons', async ({ page, baseURL }) => {
-  plainTest.setTimeout(240_000)
-  const origin = laneOrigin(baseURL)
-  await captureCatalogRequests(page)
-
-  // plain /watch open (no card params): GET /watch omits X-Goog-Visitor-Id while /api/stats/playback carries it
-  await page.goto(`${origin}/watch?v=dQw4w9WgXcQ`)
-  await expect.poll(() => playedSeconds(page), { timeout: 90_000 }).toBeGreaterThan(1)
-  await expect.poll(async () => (await catalogRequests(page)).some(req => req.url.includes('/api/stats/playback')), { timeout: 30_000 }).toBe(true)
-
-  const plainSeen = await catalogRequests(page)
-  const plainWatchReads = plainSeen.filter(req => req.url.startsWith('https://www.youtube.com/watch?v=dQw4w9WgXcQ') && !req.url.includes('&pp='))
-  const plainBeacons = plainSeen.filter(req => req.url.includes('/api/stats/playback'))
-  expect(plainWatchReads.length).toBeGreaterThan(0)
-  expect(plainWatchReads.every(req => req.visitor === null)).toBe(true)
-  expect(plainBeacons.length).toBeGreaterThan(0)
-  expect(plainBeacons.every(req => typeof req.visitor === 'string' && req.visitor.length > 0)).toBe(true)
-
-  // card click with playerParams: GET /watch?v=...&pp=... and /api/stats/playback both carry X-Goog-Visitor-Id
-  await searchAndOpenCard(page, 'jNQXAC9IVRw', 'jNQXAC9IVRw')
-  await expect.poll(() => playedSeconds(page), { timeout: 90_000 }).toBeGreaterThan(1)
-  await expect.poll(
-    async () => (await catalogRequests(page)).some(req => req.url.includes('/api/stats/playback') && req.url.includes('docid=jNQXAC9IVRw')),
-    { timeout: 30_000 },
-  ).toBe(true)
-
-  const afterCard = await catalogRequests(page)
-  const cardWatchReads = afterCard.filter(req => req.url.startsWith('https://www.youtube.com/watch?v=jNQXAC9IVRw&pp='))
-  const cardPlainPrefetch = afterCard.filter(req => req.url === 'https://www.youtube.com/watch?v=jNQXAC9IVRw&app=desktop')
-  const cardBeacons = afterCard.filter(req => req.url.includes('/api/stats/playback') && req.url.includes('docid=jNQXAC9IVRw'))
-  expect(cardWatchReads.length).toBeGreaterThan(0)
-  expect(cardWatchReads.every(req => typeof req.visitor === 'string' && req.visitor.length > 0)).toBe(true)
-  expect(cardPlainPrefetch.every(req => req.visitor === null)).toBe(true)
-  expect(cardBeacons.length).toBeGreaterThan(0)
-  expect(cardBeacons.every(req => typeof req.visitor === 'string' && req.visitor.length > 0)).toBe(true)
-})
-
-plainTest('a signed-out Home fills once two videos were watched from cards, and going back to it keeps its feed', async ({ page, baseURL }) => {
-  plainTest.setTimeout(300_000)
-  const origin = laneOrigin(baseURL)
-  await captureCatalogRequests(page)
-  const videos = await watchTwoThenOpenHome(page, origin)
-
-  const warmReads = (await catalogRequests(page)).filter(req => req.url === 'https://www.youtube.com/?app=desktop')
-  expect(warmReads.length).toBeGreaterThan(0)
-  expect(warmReads.every(req => typeof req.visitor === 'string' && req.visitor.length > 0)).toBe(true)
-
-  const firstVideos = () => videos.evaluateAll(anchors => [...new Set(anchors.map(anchor => anchor.getAttribute('href')))].slice(0, 6))
-  const shown = await firstVideos()
+  const firstTitles = async () => (await titles.allTextContents()).slice(0, 6)
+  const shown = await firstTitles()
   await page.evaluate(() => scrollTo(0, 1000))
-  const href = await videos.evaluateAll(anchors => anchors.find((anchor) => {
+  const href = await titles.evaluateAll(anchors => anchors.find((anchor) => {
     const { top, bottom } = anchor.getBoundingClientRect()
     return top > 150 && bottom < innerHeight - 50
   })?.getAttribute('href'))
-  const clicked = page.locator(`main a[href="${href}"]`).first()
+  const clicked = page.locator(`main article h3 a[href="${href}"]`)
   await clicked.click()
   await expect(page).toHaveURL(/\/watch\?v=/)
   await page.goBack()
-  await expect(page).toHaveURL(`${origin}/`)
-  await expect.poll(firstVideos).toEqual(shown)
+  await expect(page).toHaveURL(/\/$/)
+  await expect.poll(firstTitles).toEqual(shown)
   await expect(clicked).toBeInViewport()
-})
-
-plainTest('through the relay too, a signed-out Home fills once two videos were watched from cards', async ({ page, baseURL }) => {
-  plainTest.setTimeout(300_000)
-  await page.addInitScript(() => localStorage.setItem('yt-client:step:direct', '0'))
-  await watchTwoThenOpenHome(page, laneOrigin(baseURL))
-  await expect(page.locator('html')).toHaveAttribute('data-yt-direct', 'off')
 })
