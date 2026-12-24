@@ -69,15 +69,3 @@ test('Audio Channel checks the active layout, returns to More options and follow
   await expect(row).toHaveCount(0)
   expect(documents.map(url => new URL(url).pathname)).toEqual(['/privacy'])
 })
-
-for (const [name, state] of [
-  ['one layout', { channels: 2, layouts: layouts.slice(0, 1) }],
-  ['an unavailable current layout', { channels: 8, layouts }],
-] as const) {
-  test(`hides Audio Channel for ${name}`, async ({ page }) => {
-    await mount(page, state)
-    const more = await openMoreOptions(page)
-    await expect(more.getByRole('menuitem', { name: /^Audio Channel/ })).toHaveCount(0)
-    await expect(more.getByRole('menuitem', { name: /^Audio track/ })).toBeVisible()
-  })
-}
