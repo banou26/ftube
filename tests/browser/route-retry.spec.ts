@@ -141,22 +141,8 @@ test('the line stops saying offline once the browser is back online while the do
   await expect(line).toHaveText(FAILED_LINE)
 })
 
-// Chrome downloads a failed page again on Try again, so these keep the download failing as Firefox and WebKit do
-test('once Try again failed while the app\'s address answers, the button reloads the page', async ({ page }) => {
-  await page.route(SEARCH_CODE, route => route.abort('internetdisconnected'))
-  await openSettings(page)
-  await search(page)
-  const alert = page.getByRole('alert')
-  await alert.getByRole('button', { name: 'Try again' }).click({ timeout: 30_000 })
-
-  await expect(alert.getByRole('button', { name: 'Reload' })).toBeVisible()
-  await expect(alert.getByRole('button', { name: 'Try again' })).toHaveCount(0)
-  await page.unroute(SEARCH_CODE)
-  await alert.getByRole('button', { name: 'Reload' }).click()
-  await expectSearchPage(page, false)
-})
-
-test('a Try again that fails while the app\'s address does not answer keeps Try again', async ({ page }) => {
+// Chrome downloads a failed page again on Try again, so this keeps the download failing as Firefox and WebKit do
+test('a Try again that fails keeps Try again while the app\'s address does not answer, and becomes a Reload that works once it does', async ({ page }) => {
   await page.route(SEARCH_CODE, route => route.abort('internetdisconnected'))
   await openSettings(page)
   await page.route(isProbe, route => route.request().method() === 'HEAD' ? route.abort('internetdisconnected') : route.fallback())
@@ -171,8 +157,12 @@ test('a Try again that fails while the app\'s address does not answer keeps Try 
   await expect(tryAgain).toBeVisible()
   await expect(alert.getByRole('button', { name: 'Reload' })).toHaveCount(0)
 
-  // the control: the same retry once the app's address answers
+  // the same retry once the app's address answers
   await page.unroute(isProbe)
   await tryAgain.click()
   await expect(alert.getByRole('button', { name: 'Reload' })).toBeVisible()
+  await expect(tryAgain).toHaveCount(0)
+  await page.unroute(SEARCH_CODE)
+  await alert.getByRole('button', { name: 'Reload' }).click()
+  await expectSearchPage(page, false)
 })
