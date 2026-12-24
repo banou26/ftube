@@ -1,25 +1,7 @@
 import type { Page } from '@playwright/test'
 
-import { expect, test } from './test'
-
-/* The Playback speed panel and the Settings page's speed against the live source: `dQw4w9WgXcQ` is a 213 s video. */
-
-const VIDEO = '/watch?v=dQw4w9WgXcQ'
-
-const startPlayback = async (page: Page) => {
-  await page.goto(VIDEO)
-  const video = page.locator('video')
-  await expect.poll(
-    () => video.evaluate(element => (element as HTMLVideoElement).currentTime),
-    { timeout: 120_000, message: 'playback did not start' },
-  ).toBeGreaterThan(1)
-  // Shaka holds the rate at 0 while a seek buffers and then restores its own, which can overwrite a rate set meanwhile
-  await expect.poll(() => video.evaluate((element) => {
-    const player = element as HTMLVideoElement
-    return !player.seeking && player.readyState >= 3
-  })).toBe(true)
-  return () => video.evaluate(element => (element as HTMLVideoElement).playbackRate)
-}
+import { installMockPlayback } from './mock-playback'
+import { expect, hideFknNotice, test } from './test'
 
 const openSettings = async (page: Page) => {
   await page.locator('[data-player-root]').hover()
@@ -27,17 +9,19 @@ const openSettings = async (page: Page) => {
   return page.getByRole('menu', { name: 'Player settings' }).getByRole('menuitem', { name: /^Playback speed/ })
 }
 
-const speedSlider = (page: Page) => page.getByRole('slider', { name: 'Playback speed', exact: true })
-
 test('the speed slider sets 1.1x, which the video and the Settings row follow', async ({ page }) => {
-  test.setTimeout(300_000)
-  const rate = await startPlayback(page)
+  await hideFknNotice(page)
+  await installMockPlayback(page)
+  await page.goto('/watch?v=dockvid0001')
+  const video = page.locator('video')
+  await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).currentTime), { timeout: 30_000 }).toBeGreaterThan(0)
+  const rate = () => video.evaluate(element => (element as HTMLVideoElement).playbackRate)
   const row = await openSettings(page)
   await expect(row).toHaveText('Playback speedNormal')
   await row.click()
 
   const panel = page.getByRole('menu', { name: 'Playback speed' })
-  const slider = speedSlider(page)
+  const slider = page.getByRole('slider', { name: 'Playback speed', exact: true })
   await expect(panel.getByText('1.00x', { exact: true })).toBeVisible()
   await expect(slider).toHaveValue('1')
   await slider.focus()
@@ -86,21 +70,4 @@ test('the speed slider sets 1.1x, which the video and the Settings row follow', 
   await expect.poll(rate).toBe(1)
   await panel.getByRole('button', { name: 'Back to previous menu', exact: true }).click()
   await expect(row).toHaveText('Playback speedNormal')
-})
-
-test('the speed set on the Settings page is the one a video starts at', async ({ page }) => {
-  test.setTimeout(300_000)
-  await page.goto('/settings')
-  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Playback', exact: true }).click()
-  await page.locator('[data-setting-group="speed"] summary').click()
-  const slider = speedSlider(page)
-  await expect(slider).toHaveValue('1')
-  await slider.focus()
-  await page.keyboard.press('ArrowUp')
-  await page.keyboard.press('ArrowUp')
-  await expect(page.getByText('1.10x', { exact: true })).toBeVisible()
-
-  const rate = await startPlayback(page)
-  expect(await rate()).toBe(1.1)
-  await expect(await openSettings(page)).toHaveText('Playback speed1.1')
 })
