@@ -12,6 +12,8 @@ const dragBy = async (page: Page, startX: number, startY: number, dx: number, dy
 
 test.beforeEach(async ({ page }) => {
   await hideFknNotice(page)
+  // off by default
+  await page.addInitScript(() => localStorage.setItem('yt-client:feed-view', JSON.stringify({ hide: { homeMissed: false } })))
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await installEngineHook(page, () => {
