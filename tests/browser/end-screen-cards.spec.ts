@@ -36,6 +36,20 @@ test('renders homepage VideoCards with metadata, preview trigger, readable light
   const titleColor = await first.locator('[data-kb-card-primary]').evaluate(el => getComputedStyle(el).color)
   expect(titleColor).toBe('rgb(255, 255, 255)')
 
+  // A title stops at the second line, where its clamp cuts it, rather than showing the top of a third.
+  const lines = await endScreen.locator('[data-kb-card-primary]').evaluateAll(tiles => tiles.map((tile) => {
+    const text = document.createTreeWalker(tile, NodeFilter.SHOW_TEXT).nextNode()!
+    const range = document.createRange()
+    range.selectNodeContents(text)
+    const tops = [...new Set([...range.getClientRects()].map(rect => Math.round(rect.top)))]
+    let clip = text.parentElement!
+    while (getComputedStyle(clip).overflow === 'visible') clip = clip.parentElement!
+    const bottom = clip.getBoundingClientRect().bottom
+    return { laid: tops.length, shown: tops.filter(top => top < bottom - 1).length }
+  }))
+  expect(Math.max(...lines.map(line => line.laid)), 'no title runs past two lines, so this cannot fail').toBeGreaterThan(2)
+  expect(Math.max(...lines.map(line => line.shown))).toBeLessThanOrEqual(2)
+
   // Clicking the More button must not bubble up to toggle playback underneath.
   await first.getByRole('button', { name: /More actions/ }).click()
   expect(await page.evaluate(() => (window as unknown as { __endScreenHarness: { bubbleClicks: () => number } }).__endScreenHarness.bubbleClicks())).toBe(0)

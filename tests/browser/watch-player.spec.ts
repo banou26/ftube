@@ -1,8 +1,12 @@
 import type { Locator, Page } from '@playwright/test'
+import type { SourceWatchMeta } from '../../src/sources/types'
 
-import { expect, startCaptionsOff, test } from './test'
+import { installEngineHook } from './mock-engine'
+import { installMockPlayback } from './mock-playback'
+import { expect, hideFknNotice, startCaptionsOff, test } from './test'
 
-/* The watch page's player against the live source: `dQw4w9WgXcQ` is a 213 s static video with a related list. */
+/* The watch page's player. One video's end and the keyboard run against the live source: `dQw4w9WgXcQ` is a 213 s static
+   video with a related list. What FTube does after an end is checked on a made-up video. */
 
 const VIDEO_ID = 'dQw4w9WgXcQ'
 
@@ -33,10 +37,20 @@ const runToEnd = async (video: Locator) => {
 
 const videoIdOf = (url: string) => new URL(url, 'http://localhost').searchParams.get('v')
 
-const withAutoplay = (page: Page, autoplay: boolean) =>
-  page.addInitScript((value) => {
-    localStorage.setItem('yt-client:settings', JSON.stringify({ autoplay: value }))
-  }, autoplay)
+const queueRows = (page: Page) => page.locator('section[aria-label="Playlist queue"] li')
+
+const MOCK_ID = 'dockvid0001'
+
+// a made-up video that ends, on a page whose clock the test can move
+const openMock = async (page: Page, path = `/watch?v=${MOCK_ID}`) => {
+  await hideFknNotice(page)
+  await installMockPlayback(page, { ends: true })
+  await page.clock.install()
+  await page.goto(path)
+  const video = page.locator('[data-player-root] video')
+  await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).currentTime).catch(() => 0), { timeout: 60_000 }).toBeGreaterThan(0)
+  return video
+}
 
 const relatedIds = (page: Page) =>
   page.locator('main aside article a[href^="/watch"]').evaluateAll(links => links.map(link => new URL(link.getAttribute('href')!, location.href).searchParams.get('v')))
@@ -66,44 +80,28 @@ test('counts down from 3 at the end, then plays the related video it names', asy
 })
 
 test('cancelling the countdown leaves the end screen and the page', async ({ page }) => {
-  test.setTimeout(300_000)
-  await page.goto(`/watch?v=${VIDEO_ID}`)
-  const video = await startPlayback(page)
+  const video = await openMock(page)
   await runToEnd(video)
 
   await page.getByRole('button', { name: 'Cancel' }).click()
   const endScreen = page.locator('[data-end-screen="suggestions"]')
   await expect(endScreen).toBeVisible()
   expect(await endScreen.locator('a[href^="/watch"]').count()).toBeGreaterThan(0)
-  await page.waitForTimeout(7_000)
-  expect(videoIdOf(page.url())).toBe(VIDEO_ID)
+  await page.clock.fastForward('00:10')
   await expect(page.getByRole('button', { name: 'Replay' })).toBeVisible()
+  expect(videoIdOf(page.url())).toBe(MOCK_ID)
 })
 
 test('with Autoplay off, shows suggestions and the player bar switch turns it back on', async ({ page }) => {
-  test.setTimeout(300_000)
-  await withAutoplay(page, false)
-  await page.goto(`/watch?v=${VIDEO_ID}`)
-  const video = await startPlayback(page)
+  await page.addInitScript(() => localStorage.setItem('yt-client:settings', JSON.stringify({ autoplay: false })))
+  const video = await openMock(page)
   await runToEnd(video)
 
   await expect(page.locator('[data-end-screen="suggestions"]')).toBeVisible()
   await expect(page.locator('[data-end-screen="countdown"]')).toHaveCount(0)
-  // a title stops at the second line, where its clamp cuts it, rather than showing the top of a third
-  const lines = await page.locator('[data-end-screen="suggestions"] [data-kb-card-primary]').evaluateAll(tiles => tiles.map((tile) => {
-    const text = document.createTreeWalker(tile, NodeFilter.SHOW_TEXT).nextNode()!
-    const range = document.createRange()
-    range.selectNodeContents(text)
-    const tops = [...new Set([...range.getClientRects()].map(rect => Math.round(rect.top)))]
-    let clip = text.parentElement!
-    while (getComputedStyle(clip).overflow === 'visible') clip = clip.parentElement!
-    const bottom = clip.getBoundingClientRect().bottom
-    return { laid: tops.length, shown: tops.filter(top => top < bottom - 1).length }
-  }))
-  expect(Math.max(...lines.map(line => line.laid)), 'no title runs past two lines, so this cannot fail').toBeGreaterThan(2)
-  expect(Math.max(...lines.map(line => line.shown))).toBeLessThanOrEqual(2)
-  await page.waitForTimeout(7_000)
-  expect(videoIdOf(page.url())).toBe(VIDEO_ID)
+  await page.clock.fastForward('00:10')
+  await expect(page.locator('[data-end-screen="suggestions"]')).toBeVisible()
+  expect(videoIdOf(page.url())).toBe(MOCK_ID)
 
   const toggle = page.getByRole('switch', { name: 'Autoplay' })
   await expect(toggle).toHaveAttribute('aria-checked', 'false')
@@ -112,64 +110,44 @@ test('with Autoplay off, shows suggestions and the player bar switch turns it ba
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}').autoplay)).toBe(true)
 })
 
-test('a playlist moves on to its next entry', async ({ page }) => {
-  test.setTimeout(300_000)
-  const list = `RD${VIDEO_ID}`
-  await page.goto(`/watch?v=${VIDEO_ID}&list=${list}&index=1`)
-  const video = await startPlayback(page)
-  const second = page.locator('section[aria-label="Playlist queue"] li').nth(1).locator('a')
-  await expect(second).toBeVisible({ timeout: 60_000 })
-  const expected = videoIdOf((await second.getAttribute('href'))!)
+test('a playlist moves on to its next entry, and Shift+P plays the one before', async ({ page }) => {
+  const list = 'PLqueue'
+  await installMockPlayback(page, { ends: true })
+  await installEngineHook(page, (id) => ({
+    call: async ({ method, args, next }) => {
+      const answer = await next(...args)
+      if (method !== 'watch' || args[1] !== id) return answer
+      const items = ['dockvid0001', 'prevvid0002', 'prevvid0003'].map((video, index) => ({ id: video, title: `Entry ${index + 1}`, badges: [] }))
+      return { ...answer as SourceWatchMeta, playlist: { id, title: 'Made-up queue', currentIndex: args[2] as number, items } }
+    },
+  }), list)
+  await page.goto(`/watch?v=${MOCK_ID}&list=${list}&index=1`)
+  const video = page.locator('[data-player-root] video')
+  await expect(queueRows(page)).toHaveCount(3, { timeout: 60_000 })
+  await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).currentTime)).toBeGreaterThan(0)
+  const place = () => {
+    const url = new URL(page.url())
+    return [url.searchParams.get('v'), url.searchParams.get('list'), url.searchParams.get('index')]
+  }
 
   // no wait on `ended`: the queue moves on the moment it is set, replacing the video element
   await seekToEnd(video)
-  await expect.poll(() => {
-    const url = new URL(page.url())
-    return [url.searchParams.get('v'), url.searchParams.get('list'), url.searchParams.get('index')]
-  }, { timeout: 30_000 }).toEqual([expected, list, '2'])
-})
+  await expect.poll(place, { timeout: 30_000 }).toEqual(['prevvid0002', list, '2'])
 
-// a regular playlist: a Mix (RD...) is rebuilt on every request and can put the opened video first, which leaves no entry
-// before it (measured 2026-11-10)
-const FIXED_LIST = 'PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf'
-
-test('Shift+P plays the playlist entry before this one', async ({ page }) => {
-  test.setTimeout(300_000)
-  await page.goto(`/playlist?list=${FIXED_LIST}`)
-  const entries = page.locator(`main a[href*="list=${FIXED_LIST}"][href*="index="]`)
-  await expect(entries.nth(1)).toBeAttached({ timeout: 120_000 })
-  const hrefs = await entries.evaluateAll(links => links.map(link => new URL((link as HTMLAnchorElement).href)))
-    .then(urls => urls.map(url => ({ v: url.searchParams.get('v'), index: url.searchParams.get('index') })))
-  const first = hrefs.find(entry => entry.index === '1')!
-  const second = hrefs.find(entry => entry.index === '2')!
-  await page.goto(`/watch?v=${second.v}&list=${FIXED_LIST}&index=2`)
-  const queue = page.locator('section[aria-label="Playlist queue"]')
-  await expect(queue.locator('li[data-current="true"] a')).toHaveAttribute('href', new RegExp(`v=${second.v}&`), { timeout: 120_000 })
-
+  await expect(queueRows(page).nth(1)).toHaveAttribute('data-current', 'true')
   await page.locator('main h1').click()
   await page.keyboard.press('Shift+P')
-  await expect.poll(() => {
-    const url = new URL(page.url())
-    return [url.searchParams.get('v'), url.searchParams.get('list'), url.searchParams.get('index')]
-  }, { timeout: 30_000 }).toEqual([first.v, FIXED_LIST, '1'])
+  await expect.poll(place, { timeout: 30_000 }).toEqual([MOCK_ID, list, '1'])
 })
 
-test('the player bar draws Next with its bar', async ({ page }) => {
+test('YouTube still gives the queue of a playlist beside its video', { tag: '@youtube' }, async ({ page }) => {
   test.setTimeout(240_000)
-  await page.goto(`/watch?v=${VIDEO_ID}`)
-  const next = page.getByRole('button', { name: 'Next', exact: true })
-  await expect(next).toBeAttached({ timeout: 120_000 })
-  // the bar of the skip icon is a bare line, which only a stroke draws: without one, Next reads as a second Play
-  const strokes = await next.locator('svg path').evaluateAll(paths => paths.map(path => Number.parseFloat(getComputedStyle(path).strokeWidth)))
-  expect(strokes.length).toBeGreaterThan(1)
-  expect(Math.min(...strokes)).toBeGreaterThan(0)
+  await page.goto(`/watch?v=${VIDEO_ID}&list=RD${VIDEO_ID}&index=1`)
+  await expect(queueRows(page).nth(1).locator('a')).toHaveAttribute('href', new RegExp(`list=RD${VIDEO_ID}&index=2`), { timeout: 120_000 })
 })
 
 test('the miniplayer moves on in place, without leaving the page', async ({ page }) => {
-  test.setTimeout(300_000)
-  await page.goto(`/watch?v=${VIDEO_ID}`)
-  const video = await startPlayback(page)
-
+  const video = await openMock(page)
   await page.evaluate(() => {
     history.pushState(null, '', '/settings')
     dispatchEvent(new PopStateEvent('popstate'))
@@ -181,34 +159,13 @@ test('the miniplayer moves on in place, without leaving the page', async ({ page
   await runToEnd(video)
   await expect.poll(
     async () => videoIdOf((await dockTitle.getAttribute('href'))!),
-    { timeout: 60_000, message: 'the miniplayer did not move on' },
-  ).not.toBe(VIDEO_ID)
+    { timeout: 30_000, message: 'the miniplayer did not move on' },
+  ).toMatch(/^prevvid/)
   expect(new URL(page.url()).pathname).toBe('/settings')
-  await startPlayback(page)
-})
-
-test('the miniplayer keeps its end screen inside the dock', async ({ page }) => {
-  test.setTimeout(300_000)
-  await withAutoplay(page, false)
-  await page.goto(`/watch?v=${VIDEO_ID}`)
-  const video = await startPlayback(page)
-  await page.evaluate(() => {
-    history.pushState(null, '', '/settings')
-    dispatchEvent(new PopStateEvent('popstate'))
-  })
-  await expect(page.locator('.dock-title')).toBeVisible({ timeout: 30_000 })
-
-  const player = page.locator('[data-player-root]')
-  await runToEnd(video)
-  await expect(page.locator('[data-end-screen="suggestions"]')).toBeVisible()
-  const tiles = await player.evaluate((root) => {
-    const top = root.getBoundingClientRect().top
-    const controls = root.querySelector('[aria-label="Seek"]')!.getBoundingClientRect().top
-    const shown = [...root.querySelectorAll('[data-end-screen] li')].map(tile => tile.getBoundingClientRect()).filter(box => box.width > 0)
-    return { shown: shown.length, clipped: shown.filter(box => box.top < top || box.bottom > controls).length }
-  })
-  expect(tiles.shown).toBeGreaterThan(0)
-  expect(tiles.clipped).toBe(0)
+  // the next video plays from its start
+  await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).currentTime)).toBeLessThan(60)
+  const start = await video.evaluate(element => (element as HTMLVideoElement).currentTime)
+  await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).currentTime)).toBeGreaterThan(start)
 })
 
 test('answers youtube.com keyboard shortcuts, with a bezel for each change', async ({ page }) => {

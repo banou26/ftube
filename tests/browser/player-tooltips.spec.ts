@@ -52,6 +52,10 @@ test('gives every visible button in PlayerControls, SpeedPicker, and Live varian
   // Existing captions and theater titles remain preserved and Autoplay reflects state
   await expect(harness.locator('[data-control-id="play"]')).toHaveAttribute('title', 'Play (k)')
   await expect(harness.locator('[data-control-id="next"]')).toHaveAttribute('title', 'Next (Shift+N)')
+  // The bar of the skip icon is a bare line, which only a stroke draws: without one, Next reads as a second Play.
+  const strokes = await harness.locator('[data-control-id="next"] svg path').evaluateAll(paths => paths.map(path => Number.parseFloat(getComputedStyle(path).strokeWidth)))
+  expect(strokes.length).toBeGreaterThan(1)
+  expect(Math.min(...strokes)).toBeGreaterThan(0)
   await expect(harness.locator('[data-control-id="chapter"]')).toHaveAttribute('title', 'Opening')
   await expect(harness.locator('[data-control-id="captions"]')).toHaveAttribute('title', 'Turn on captions (c)')
   await expect(harness.locator('[data-control-id="theater"]')).toHaveAttribute('title', 'Theater mode (t)')
