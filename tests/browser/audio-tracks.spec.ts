@@ -50,7 +50,7 @@ const expectPlayingForward = async (page: Page, deltaSeconds = 0.8) => {
   ).toBeGreaterThan(start + deltaSeconds)
 }
 
-test('switches dubbed audio tracks and Stable Volume mid-playback without breaking quality or seeking', async ({ page }) => {
+test('switches dubbed audio tracks and Stable Volume mid-playback, back-to-back with a seek too, without breaking quality or seeking', async ({ page }) => {
   test.setTimeout(300_000)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -75,36 +75,23 @@ test('switches dubbed audio tracks and Stable Volume mid-playback without breaki
   await expect(audioRow).toBeVisible()
   await expect(audioRow).toContainText('English (US) original')
 
-  // Toggle Stable Volume ON -> switches to DRC variant of English (US) original
+  // Stable Volume ON, the Spanish dub and a seek back-to-back, while the init and index of the track before are still
+  // on their way: these come first, since a track that has played once has them already
   await stableRow.click()
-  await expect(stableRow).toHaveAttribute('aria-checked', 'true')
-  await expect(stableRow).toContainText('On')
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}').stableVolume)).toBe(true)
-
-  await expect.poll(async () => (await audioMediaKeys(page)).at(-1), {
-    timeout: 60_000,
-    message: 'did not switch to DRC audio format',
-  }).toContain('ChEKBWFjb250EghvcmlnaW5hbAoICgNkcmMSATEKDQoEbGFuZxIFZW4tVVM')
-  const drcOriginalKey = (await audioMediaKeys(page)).at(-1)!
-  expect(drcOriginalKey).not.toBe(plainOriginalKey)
-
-  // Switch Audio track to Spanish dub
   await audioRow.click()
   const audioMenu = page.getByRole('menu', { name: 'Audio track' })
-  await expect(audioMenu).toBeVisible()
-  // Original track is listed first and checked
-  await expect(audioMenu.getByRole('button', { name: 'Back' })).toBeVisible()
-  const firstTrack = audioMenu.getByRole('menuitem').first()
-  await expect(firstTrack).toContainText('English (US) original')
-  await expect(firstTrack.locator('svg')).toHaveCount(1)
-
   await audioMenu.getByRole('menuitem', { name: 'Spanish', exact: true }).click()
+  await video.evaluate((element) => { (element as HTMLVideoElement).currentTime = 20 })
   await expect(audioMenu).toHaveCount(0)
-
+  await expect.poll(
+    () => video.evaluate((element) => (element as HTMLVideoElement).currentTime),
+    { timeout: 60_000, message: 'playback stalled after rapid Stable Volume -> Spanish -> seek' },
+  ).toBeGreaterThan(21.5)
   await expect.poll(async () => (await audioMediaKeys(page)).at(-1), {
     timeout: 60_000,
-    message: 'did not switch to Spanish dubbed audio format',
+    message: 'did not settle on Spanish audio after rapid switch + seek',
   }).toContain('Cg8KBWFjb250EgZkdWJiZWQKCgoEbGFuZxICZXM')
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}').stableVolume)).toBe(true)
   const spanishKey = (await audioMediaKeys(page)).at(-1)!
   await expectPlayingForward(page)
 
@@ -132,12 +119,19 @@ test('switches dubbed audio tracks and Stable Volume mid-playback without breaki
   // Switch back to English (US) original -> resumes DRC since Stable Volume is still persisted ON
   const returnSettings = await openMoreOptions(page)
   await returnSettings.getByRole('menuitem', { name: /^Audio track/ }).click()
-  await page.getByRole('menu', { name: 'Audio track' }).getByRole('menuitem', { name: 'English (US) original', exact: true }).click()
+  // Original track is listed first, and the one playing is checked
+  await expect(audioMenu.getByRole('button', { name: 'Back' })).toBeVisible()
+  const original = audioMenu.getByRole('menuitem').first()
+  await expect(original).toContainText('English (US) original')
+  await expect(original.locator('svg')).toHaveCount(0)
+  await expect(audioMenu.getByRole('menuitem', { name: 'Spanish', exact: true }).locator('svg')).toHaveCount(1)
+  await original.click()
 
   await expect.poll(async () => (await audioMediaKeys(page)).at(-1), {
     timeout: 60_000,
     message: 'did not switch back to DRC English original',
-  }).toBe(drcOriginalKey)
+  }).toContain('ChEKBWFjb250EghvcmlnaW5hbAoICgNkcmMSATEKDQoEbGFuZxIFZW4tVVM')
+  const drcOriginalKey = (await audioMediaKeys(page)).at(-1)!
   await expectPlayingForward(page)
 
   // Toggle Stable Volume OFF -> returns to plain English original
@@ -151,6 +145,16 @@ test('switches dubbed audio tracks and Stable Volume mid-playback without breaki
     timeout: 60_000,
     message: 'did not switch back to plain English original',
   }).toBe(plainOriginalKey)
+  await expectPlayingForward(page)
+
+  // Toggle Stable Volume ON -> switches to the DRC variant of English (US) original
+  await finalStable.click()
+  await expect(finalStable).toHaveAttribute('aria-checked', 'true')
+  await expect(finalStable).toContainText('On')
+  await expect.poll(async () => (await audioMediaKeys(page)).at(-1), {
+    timeout: 60_000,
+    message: 'did not switch to DRC audio format',
+  }).toBe(drcOriginalKey)
   await expectPlayingForward(page)
   expect(errors).toEqual([])
 })
@@ -189,35 +193,5 @@ test('shows Stable Volume without Audio track on a single-track DRC video and re
 
   const reloadedSettings = await openMoreOptions(page)
   await expect(reloadedSettings.getByRole('menuitemcheckbox', { name: /^Stable Volume/ })).toHaveAttribute('aria-checked', 'true')
-  expect(errors).toEqual([])
-})
-
-test('does not stall when switching Stable Volume, switching audio track, and seeking back-to-back', async ({ page }) => {
-  test.setTimeout(240_000)
-  const errors: string[] = []
-  page.on('pageerror', (error) => errors.push(error.message))
-  await startCaptionsOff(page)
-
-  await page.goto(`/watch?v=${DUBBED_ID}`)
-  const video = await startPlayback(page)
-
-  const settings = await openMoreOptions(page)
-  await settings.getByRole('menuitemcheckbox', { name: /^Stable Volume/ }).click()
-  await settings.getByRole('menuitem', { name: /^Audio track/ }).click()
-  const audioMenu = page.getByRole('menu', { name: 'Audio track' })
-  await expect(audioMenu).toBeVisible()
-  await audioMenu.getByRole('menuitem', { name: 'Spanish', exact: true }).click()
-  await expect(audioMenu).toHaveCount(0)
-
-  // Seek immediately while the previous track's init/index fetch could still be in flight
-  await video.evaluate((element) => { (element as HTMLVideoElement).currentTime = 20 })
-  await expect.poll(
-    () => video.evaluate((element) => (element as HTMLVideoElement).currentTime),
-    { timeout: 60_000, message: 'playback stalled after rapid Stable Volume -> Spanish -> seek' },
-  ).toBeGreaterThan(21.5)
-  await expect.poll(async () => (await audioMediaKeys(page)).at(-1), {
-    timeout: 60_000,
-    message: 'did not settle on Spanish audio after rapid switch + seek',
-  }).toContain('Cg8KBWFjb250EgZkdWJiZWQKCgoEbGFuZxICZXM')
   expect(errors).toEqual([])
 })
