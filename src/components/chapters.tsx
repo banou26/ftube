@@ -201,9 +201,6 @@ const cardsStyle = css`
   }
 `
 
-const startHref = (videoId: string, seconds: number) =>
-  seconds > 0 ? `${watchHrefFor(videoId)}&t=${Math.floor(seconds)}s` : watchHrefFor(videoId)
-
 /**
  * youtube.com's row of chapter cards. With `onSeek` a card seeks the video playing, as in its description; without,
  * it opens the video at the chapter, as on a search row.
@@ -242,7 +239,7 @@ export const ChapterCards = (
               {body}
             </button>
           )
-          : <Link key={key} className='card' href={startHref(videoId, chapter.startSeconds)} state={cardState(playerParams)}>{body}</Link>
+          : <Link key={key} className='card' href={watchHrefFor(videoId, { t: chapter.startSeconds })} state={cardState(playerParams)}>{body}</Link>
       })}
     </Rail>
   </div>

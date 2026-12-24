@@ -154,8 +154,13 @@ test('distinguishes two destinations on the same service without a separate icon
   const header = await openChannel(page, { banner: true, links: [
     { title: 'Photography', url: 'https://instagram.com/studio' },
     { title: 'Tour dates', url: 'https://www.instagram.com/tour' },
+    { title: 'Second channel', url: 'https://www.youtube.com/@second' },
   ] })
   await expect(header.locator('.links .site')).toHaveText(['Photography', 'Tour dates'])
+  // a channel that FTube shows opens in place (APP-2303)
+  const second = header.getByRole('link', { name: 'Second channel (youtube.com)' })
+  await expect(second).toHaveAttribute('href', '/@second')
+  await expect(second).not.toHaveAttribute('target')
   expect(remote).toEqual([])
 })
 

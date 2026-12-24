@@ -4,6 +4,7 @@ import type { EmbedBackground, EmbedFit } from './embed-params'
 import { safeDecode } from '../components/format'
 import { isFtubeHostname } from '../origins'
 import { isOwnPlaylist } from '../playlists/store'
+import { channelTabFor } from '../routes/channel-tabs'
 import { parseClipParams, setClipParams } from './clips'
 import { buildEmbedUrl, embedOrigin } from './embed-params'
 
@@ -189,6 +190,16 @@ export const pathOfLink = (text: string): string | undefined => {
     : pathname.match(/^\/(?:watch|live|embed|v)\/([^/]+)\/?$/)?.[1]
   if (video) return watchRedirectHref(video, search)
   return pathname === '/' ? undefined : `${pathname}${search}${url.hash}`
+}
+
+/** The page of this app for a link that a creator wrote, where it has one. YouTube has pages that this app has not. */
+export const pageOfLink = (url: string): string | undefined => {
+  const path = pathOfLink(url)
+  const channel = path?.match(/^\/(?:@|(?:channel|c|user)\/)[^/?#]+(?:\/([^/?#]*))?/)
+  const shown = channel
+    ? !channel[1] || channel[1] === 'live' || channelTabFor(channel[1])
+    : /^\/(?:(?:watch|playlist|results)\?|(?:shorts|hashtag|post|clip)\/.)/.test(path ?? '')
+  return shown ? path : undefined
 }
 
 /**

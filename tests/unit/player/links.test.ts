@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { embedCode, pathOfLink, pathOfShare, watchLink, watchRedirectHref, youtubeShortsLink, youtubeWatchLink } from '../../../src/player/links'
+import { embedCode, pageOfLink, pathOfLink, pathOfShare, watchLink, watchRedirectHref, youtubeShortsLink, youtubeWatchLink } from '../../../src/player/links'
 
 const ORIGIN = 'https://youtube.fkn.app'
 
@@ -153,6 +153,30 @@ describe('pathOfLink', () => {
       `look ${VIDEO} https://youtu.be/${VIDEO}`, `https://youtube.com.example/watch?v=${VIDEO}`, `https://name@youtube.com/watch?v=${VIDEO}`,
       `https://example.com/watch?v=${VIDEO}`, `javascript:${VIDEO}`]) {
       expect(pathOfLink(text), text).toBeUndefined()
+    }
+  })
+})
+
+describe('pageOfLink', () => {
+  const VIDEO = 'dQw4w9WgXcQ'
+
+  it('names the page of this app for a link that a creator wrote (APP-2303)', () => {
+    for (const path of ['/playlist?list=PL1', '/@veritasium', '/@veritasium?sub_confirmation=1', '/@veritasium/videos', '/@veritasium/live', '/@veritasium/Community',
+      '/channel/UCHnyfMqiRRG1u-2MsSQLbXA', '/c/veritasium/playlists', '/user/1veritasium', '/results?search_query=cats', '/hashtag/cats', '/post/Ugkx1', '/clip/Ugkx1',
+      `/shorts/${VIDEO}`]) {
+      expect(pageOfLink(`https://www.youtube.com${path}`), path).toBe(path)
+    }
+    expect(pageOfLink(`https://youtu.be/${VIDEO}?t=42`)).toBe(`/watch?v=${VIDEO}&t=42`)
+    expect(pageOfLink(`https://www.youtube.com/live/${VIDEO}`)).toBe(`/watch?v=${VIDEO}`)
+    expect(pageOfLink('https://ftube.fkn.app/@veritasium')).toBe('/@veritasium')
+  })
+
+  it('names none for what only the website has, and for this app\'s own pages about the person', () => {
+    for (const link of ['https://www.youtube.com/', 'https://www.youtube.com/@veritasium/join', 'https://www.youtube.com/channel/UC1/membership',
+      'https://www.youtube.com/veritasium', 'https://www.youtube.com/t/terms', 'https://www.youtube.com/premium', 'https://www.youtube.com/feed/history',
+      'https://music.youtube.com/browse/MPREb_1', 'https://studio.youtube.com/channel/UC1', 'https://ftube.fkn.app/settings', 'https://ftube.fkn.app/party#v1.abc',
+      `https://example.com/watch?v=${VIDEO}`, 'mailto:who@example.com', 'https://']) {
+      expect(pageOfLink(link), link).toBeUndefined()
     }
   })
 })

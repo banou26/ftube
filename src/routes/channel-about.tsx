@@ -3,6 +3,7 @@ import type { Channel, ChannelAboutQuery } from '../generated/graphql'
 
 import { css } from '@emotion/react'
 
+import { OutLink } from '../components/out-link'
 import { Calendar, Channel as ChannelIcon, Explore, Groups, Share, Videos, Views } from '../components/symbols'
 import { pillStyle } from '../components/ui/choice-styles'
 import { showToast } from '../components/ui/toast'
@@ -162,7 +163,7 @@ export const ChannelAbout = ({ channel, about, pending }: { channel: Channel, ab
                 {links.map(link => (
                   <li key={link.url}>
                     <span>{link.title}</span>
-                    <a href={link.url} target='_blank' rel='noreferrer noopener'>{link.displayUrl || link.url}</a>
+                    <OutLink href={link.url}>{link.displayUrl || link.url}</OutLink>
                   </li>
                 ))}
               </ul>

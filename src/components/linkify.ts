@@ -1,7 +1,6 @@
 import type { RichTextRun } from './rich-text'
 
 const URL_PATTERN = /https?:\/\/[^\s<>"']+/gi
-const VIDEO_ID = /^[\w-]{11}$/
 const TRAILING_PUNCTUATION = new Set(['.', ',', ';', ':', '!', '?'])
 const CLOSING_BRACKETS: Record<string, string> = { ')': '(', ']': '[', '}': '{' }
 
@@ -31,21 +30,6 @@ const trimTrailingPunctuation = (raw: string) => {
   return value
 }
 
-const youtubeVideoId = (parsed: URL) => {
-  if (parsed.searchParams.has('list')) return undefined
-  const host = parsed.hostname.toLowerCase()
-  if (host === 'youtu.be' || host === 'www.youtu.be') {
-    const match = parsed.pathname.match(/^\/([\w-]{11})\/?$/)
-    return match?.[1]
-  }
-  if (host === 'youtube.com' || host === 'www.youtube.com' || host === 'm.youtube.com') {
-    if (parsed.pathname !== '/watch') return undefined
-    const id = parsed.searchParams.get('v')
-    return id && VIDEO_ID.test(id) ? id : undefined
-  }
-  return undefined
-}
-
 const linkRunFor = (candidate: string): RichTextRun | undefined => {
   let parsed: URL
   try {
@@ -54,17 +38,12 @@ const linkRunFor = (candidate: string): RichTextRun | undefined => {
     return undefined
   }
   if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname) return undefined
-  const videoId = youtubeVideoId(parsed)
-  return videoId ? { text: candidate, videoId } : { text: candidate, url: parsed.href }
+  return { text: candidate, url: parsed.href }
 }
 
 /**
- * Splits plain text into rich-text runs with http(s) URLs linked.
- *
- * Plain `youtu.be/<id>` and `youtube.com/watch?v=<id>` links become internal
- * `videoId` runs so RichText routes them in-app; all other http(s) URLs become
- * external `url` runs. Trailing sentence punctuation and unmatched closing
- * brackets stay outside the link.
+ * Splits plain text into rich-text runs with http(s) URLs linked. Trailing
+ * sentence punctuation and unmatched closing brackets stay outside the link.
  */
 export const linkifyText = (text: string): RichTextRun[] => {
   if (!text) return []

@@ -11,6 +11,7 @@ type PanelDescriptionOptions = Pick<
   | 'likeCount'
   | 'likeCountText'
   | 'videoId'
+  | 'runs'
   | 'chapters'
   | 'summary'
   | 'howThisWasMade'

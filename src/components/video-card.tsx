@@ -90,7 +90,7 @@ export type VideoCardData =
  * the video id, and a list that has shifted since the page was rendered would
  * otherwise open on the wrong row.
  */
-export type WatchContext = { list?: string, index?: number, clip?: ClipRange }
+export type WatchContext = { list?: string, index?: number, t?: number, clip?: ClipRange }
 
 export const watchHrefFor = (videoId: string, context?: WatchContext) => {
   const params = new URLSearchParams({ v: videoId })
@@ -100,6 +100,7 @@ export const watchHrefFor = (videoId: string, context?: WatchContext) => {
       params.set('index', String(context.index))
     }
   }
+  if (context?.t && context.t > 0) params.set('t', `${Math.floor(context.t)}s`)
   if (context?.clip) setClipParams(params, context.clip)
   return `/watch?${params}`
 }

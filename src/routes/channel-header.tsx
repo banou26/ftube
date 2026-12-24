@@ -8,6 +8,7 @@ import { useMemo } from 'preact/hooks'
 import { Link } from 'wouter'
 
 import { useMediaQuery } from '../app'
+import { OutLink } from '../components/out-link'
 import { VerifiedBadge } from '../components/verified-badge'
 import { channelLinks } from './channel-links'
 
@@ -263,12 +264,12 @@ const CreatorLinks = ({ links: source, aboutHref, pending }: { links?: readonly 
         const label = title === host ? host : `${title} (${host})`
         const showTitle = !mark || index === 0 || visible.some(other => other.host === host && other.url !== url)
         return (
-          <a key={url} href={url} target='_blank' rel='noopener noreferrer' aria-label={label} title={label}>
+          <OutLink key={url} href={url} aria-label={label} title={label}>
             {mark
               ? <svg width='20' height='20' viewBox='0 0 24 24' fill='currentColor' aria-hidden='true'>{mark}</svg>
               : <Globe size={20} strokeWidth={1.75} aria-hidden='true' />}
             {showTitle && <span className='site'>{title}</span>}
-          </a>
+          </OutLink>
         )
       })}
       {remaining > 0 && (

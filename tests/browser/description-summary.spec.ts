@@ -2,6 +2,30 @@ import { expect, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/description-harness.tsx'
 
+test('a link in a description opens in this tab where FTube has the page, and in a tab of its own elsewhere (APP-2303)', async ({ page }) => {
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.route('https://www.youtube.com/**', route => route.abort())
+  await page.goto('/privacy')
+  await page.evaluate(async ([path]) => {
+    const mod = await import(path!) as typeof import('./fixtures/description-harness')
+    mod.mountPanelDescription(1, {
+      runs: [
+        { text: 'All parts', url: 'https://www.youtube.com/playlist?list=PLparts' },
+        { text: ' by ' },
+        { text: '@second', url: 'https://www.youtube.com/@second' },
+        { text: ' and ' },
+        { text: 'the shop', url: 'https://shop.example/' },
+      ],
+    })
+  }, [HARNESS] as const)
+  const text = page.locator('[data-description-harness]')
+  await expect(text.getByRole('link', { name: 'the shop' })).toHaveAttribute('target', '_blank')
+  await expect(text.getByRole('link', { name: '@second' })).toHaveAttribute('href', '/@second')
+  await text.getByRole('link', { name: 'All parts' }).click()
+  await expect(page).toHaveURL('/playlist?list=PLparts')
+  expect(page.context().pages()).toHaveLength(1)
+})
+
 test('renders AI summary and How this was made between Chapters and Music/Transcript and omits them when absent (APP-976)', async ({ page }) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())

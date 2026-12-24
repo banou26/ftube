@@ -4,8 +4,9 @@ import type preact from 'preact'
 import { css } from '@emotion/react'
 import { Link } from 'wouter'
 
-import { highlight as emphasize } from './highlight'
 import { seekTo } from '../player/seek'
+import { highlight as emphasize } from './highlight'
+import { OutLink } from './out-link'
 import { watchHrefFor } from './video-card'
 
 export type RichTextRun = Pick<TextRun, 'text'> & Partial<Pick<TextRun, 'browseId' | 'startSeconds' | 'url' | 'videoId' | 'emojiUrl' | 'emojiLabel'>>
@@ -124,7 +125,7 @@ export const RichText = <Run extends RichTextRun>(
           )
         }
         return (
-          <Link key={key} href={watchHrefFor(run.videoId)}>{text}</Link>
+          <Link key={key} href={watchHrefFor(run.videoId, { t: seconds })}>{text}</Link>
         )
       }
 
@@ -134,9 +135,7 @@ export const RichText = <Run extends RichTextRun>(
       }
 
       if (run.url) {
-        return (
-          <a key={key} href={run.url} target='_blank' rel='noreferrer noopener'>{text}</a>
-        )
+        return <OutLink key={key} href={run.url}>{text}</OutLink>
       }
 
       return <span key={key}>{text}</span>

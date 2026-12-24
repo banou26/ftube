@@ -14,6 +14,7 @@ import { seekTo } from '../player/seek'
 import { cardHoverStyle, useCardHoverTint } from './card-hover-tint'
 import { ChapterCards } from './chapters'
 import { descriptionHoverDetails, descriptionMeta, videoDetailsOf } from './format'
+import { OutLink } from './out-link'
 import { PAGE_BACKDROP_CARD_BG } from './page-backdrop'
 import { Rail } from './rail'
 import { hashtagHrefFor, RichText } from './rich-text'
@@ -813,7 +814,7 @@ export const DescriptionBox = (
                   ? <Link className='view-all pill' href={channelCard.aboutUrl}><SquareUser size={24} strokeWidth={1.5} />About</Link>
                   : undefined}
                 {channelCard.links.map(link => (
-                  <a key={link.url} className='view-all pill' href={link.url} target='_blank' rel='noreferrer noopener'>{link.title}</a>
+                  <OutLink key={link.url} className='view-all pill' href={link.url}>{link.title}</OutLink>
                 ))}
               </Rail>
             </div>
@@ -864,7 +865,7 @@ const InfoCardRow = ({ card }: { card: InfoCard }) => {
       </span>
     </>
   )
-  if (card.url) return <a className='info-card' href={card.url} target='_blank' rel='noreferrer noopener'>{body}</a>
+  if (card.url) return <OutLink className='info-card' href={card.url}>{body}</OutLink>
   return <Link className='info-card' href={card.videoId ? watchHrefFor(card.videoId) : `/channel/${card.channelId}`}>{body}</Link>
 }
 
