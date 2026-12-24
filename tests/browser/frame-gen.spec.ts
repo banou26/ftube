@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 
 import { existsSync } from 'node:fs'
 
+import { hasRealGpu } from './real-gpu'
 import { expect, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/frame-gen-harness.tsx'
@@ -55,8 +56,7 @@ test.describe('with WebGPU', () => {
 
   test('shows a 30 fps video at 60 fps on a canvas over it, says so while the controls show, and gives the video back while paused (APP-1443)', async ({ page }) => {
     await page.goto('/privacy')
-    const adapter = await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter()))
-    test.skip(!adapter, 'no WebGPU adapter in this browser')
+    test.skip(!await hasRealGpu(page), 'no graphics card for WebGPU in this browser')
 
     const { host, video, canvas } = await mountHarness(page, { fps: 30 })
     // the first stream compiles every kernel, several seconds on a cold browser
@@ -84,8 +84,7 @@ test.describe('with WebGPU', () => {
 
   test('measures the frame rate of a video the player has none for, and interpolates it (APP-1443)', async ({ page }) => {
     await page.goto('/privacy')
-    const adapter = await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter()))
-    test.skip(!adapter, 'no WebGPU adapter in this browser')
+    test.skip(!await hasRealGpu(page), 'no graphics card for WebGPU in this browser')
 
     const { canvas } = await mountHarness(page, {})
     await expect(canvas).toHaveAttribute('data-presenting', 'true', { timeout: 60_000 })

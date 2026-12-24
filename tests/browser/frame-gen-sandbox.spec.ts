@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 
 import { startSandboxServer } from './npm-sandbox-server'
+import { hasRealGpu } from './real-gpu'
 import { expect, test } from './test'
 
 const nixChrome = '/etc/profiles/per-user/banou/bin/google-chrome'
@@ -48,8 +49,7 @@ test('interpolates a real YouTube video to 60 fps in the published package under
 
   try {
     await page.goto(`${sandbox.origin}/privacy`)
-    const adapter = await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter()))
-    test.skip(!adapter, 'no WebGPU adapter in this browser')
+    test.skip(!await hasRealGpu(page), 'no graphics card for WebGPU in this browser')
 
     await page.goto(`${sandbox.origin}/watch?v=dQw4w9WgXcQ`)
     const player = page.locator('[data-player-root]')
