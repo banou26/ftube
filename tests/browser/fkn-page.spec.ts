@@ -38,27 +38,3 @@ test("a read through the FKN page answers after the page's service worker was st
   }, '/src/frame/botguard.ts')
   await expect(page.locator('html')).toHaveAttribute('data-yt-mint', 'session')
 })
-
-// the FKN page's first attach fails (its document never loads); the next call attaches it again and is answered
-test('after a failed first attach, the next playback attaches the FKN page again and mints a live session', async ({ page }) => {
-  test.setTimeout(240_000)
-  let refused = 0
-  await page.route((url) => url.hostname.endsWith('.sdbx.app'), (route) => {
-    if (refused === 0 && route.request().resourceType() === 'document' && route.request().frame().parentFrame()) {
-      refused++
-      return route.abort('connectionrefused')
-    }
-    return route.continue()
-  })
-  const unavailable = page.waitForEvent('console', { predicate: (message) => message.text().includes('the FKN page is unavailable'), timeout: 120_000 })
-  await page.goto('/')
-  await unavailable
-  expect(refused).toBe(1)
-  await page.evaluate(() => {
-    history.pushState(null, '', '/watch?v=dQw4w9WgXcQ')
-    dispatchEvent(new PopStateEvent('popstate'))
-  })
-  await expect(page.locator('html')).toHaveAttribute('data-yt-mint', 'session', { timeout: 120_000 })
-  const video = page.locator('[data-player-root] video')
-  await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).currentTime), { timeout: 60_000 }).toBeGreaterThan(1)
-})

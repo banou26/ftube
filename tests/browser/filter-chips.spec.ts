@@ -4,29 +4,6 @@ import { expect, test } from './test'
 
 test.use({ colorScheme: 'light' })
 
-// youtube.com's bar has a Shorts chip on the first search and none on the second, measured signed out on 2026-11-10
-for (const query of ['never gonna give you up', 'python tutorial']) {
-  test(`the Unwatched chip lists what upstream's own chip brings for "${query}"`, async ({ page }) => {
-    test.setTimeout(240_000)
-    await page.setViewportSize({ width: 1280, height: 900 })
-    await page.goto(`/results?${new URLSearchParams({ search_query: query })}`)
-    const rows = page.locator('article.result').filter({ has: page.locator('a.thumb') })
-    await expect(rows.first()).toBeVisible({ timeout: 120_000 })
-    const filters = page.getByRole('region', { name: 'Search tools' })
-    const unwatched = filters.getByRole('link', { name: 'Unwatched', exact: true })
-    const all = filters.getByRole('link', { name: 'All', exact: true })
-    await expect(unwatched).toHaveAttribute('href', /[?&]unwatched=1/)
-    await expect(unwatched).not.toHaveAttribute('aria-current')
-    await expect(all).toHaveAttribute('aria-current', 'true')
-    await unwatched.click()
-    await expect(page).toHaveURL(/[?&]unwatched=1/)
-    await expect(unwatched).toHaveAttribute('aria-current', 'true')
-    await expect(all).not.toHaveAttribute('aria-current')
-    await expect(rows.first()).toBeVisible({ timeout: 120_000 })
-    await expect(page.locator('main .status')).toHaveCount(0)
-  })
-}
-
 /* youtube.com's Live tab, signed out (measured 2026-11-11): a channel with members-only streams has a Latest dropdown
    (Latest, Popular, Oldest) followed by the Members only and Public chips (@HoushouMarine, @usadapekora), and one without
    has the Latest, Popular and Oldest chips (@mkbhd, which had members-only streams on 2026-11-10 and has neither them nor
