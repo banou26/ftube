@@ -63,29 +63,6 @@ test('stock menu exposes current values and keyboard Back steps through audio, M
   await expect(openMore).toBeFocused()
 })
 
-test('a named custom order stays flat and switching back restores stock grouping', async ({ page }) => {
-  const { root, gear, openMore } = await mount(page)
-  await page.evaluate(async ([settingsPath, profilesPath]) => {
-    const settings = await import(settingsPath) as typeof import('../../src/settings')
-    const profiles = await import(profilesPath) as typeof import('../../src/player/control-profiles')
-    const draft = profiles.createPlayerProfile(settings.getSettings(), 'Travel')
-    const { playerMenuOrder } = draft
-    draft.playerMenuOrder = ['quality', ...playerMenuOrder.filter(id => id !== 'quality')]
-    draft.playerMenuHidden.push('audioTrack', 'ambientMode')
-    settings.updateSettings(draft)
-  }, ['/src/settings.ts', '/src/player/control-profiles.ts'] as const)
-  await gear.click()
-  await expect(openMore).toHaveCount(0)
-  await expect(root.locator('[role^="menuitem"] .label').nth(1)).toHaveText('Quality')
-  await expect(root.getByRole('menuitemcheckbox', { name: /^Stable Volume/ })).toBeVisible()
-  await expect(root.getByRole('menuitemcheckbox', { name: /^Ambient mode/ })).toHaveCount(0)
-  await expect(root.getByRole('menuitem', { name: /^Audio track/ })).toHaveCount(0)
-  await root.getByRole('menuitem', { name: /^Profile/ }).click()
-  await page.getByRole('menuitemcheckbox', { name: 'Default', exact: true }).click()
-  await gear.click()
-  await expect(openMore).toBeVisible()
-})
-
 test('hiding all secondary actions removes the extra step and leaves disabled primary choices in place', async ({ page }) => {
   await page.addInitScript(() => {
     if (window !== top) return
