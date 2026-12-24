@@ -269,7 +269,7 @@ describe('the sign-in window', () => {
     vi.unstubAllGlobals()
   })
 
-  it("attaches FKN's window inside the click, before anything is awaited, on the shared jar with Interaction permission only", async () => {
+  it("attaches FKN's window inside the click, before anything is awaited, on FTube's own jar with Interaction permission only", async () => {
     install(fakeLogin())
     const { signIn } = await import('../../src/sign-in')
     signIn()
@@ -278,7 +278,7 @@ describe('the sign-in window', () => {
     expect(options).toEqual({
       window: {},
       domains: ['www.youtube.com', 'm.youtube.com', 'accounts.google.com'],
-      cookies: 'persistent',
+      cookies: 'synced',
       permissions: [{ category: 'interaction', reason: 'Use your YouTube account in FTube' }],
     })
   })
@@ -983,7 +983,7 @@ describe('inline standalone PWA and jar-unreachable sign-in', () => {
     expect(options.window).toBeUndefined()
     expect(options.iframe?.isConnected).toBe(true)
     expect(options.domains).toEqual(['www.youtube.com', 'm.youtube.com', 'accounts.google.com'])
-    expect(options.cookies).toBe('persistent')
+    expect(options.cookies).toBe('synced')
     expect(options.permissions).toEqual([{ category: 'interaction', reason: 'Use your YouTube account in FTube' }])
 
     await poll(2)

@@ -52,10 +52,10 @@ const install = async () => {
   const { fakeAgentPage } = await import('./agent-fakes')
   attachFrame.mockImplementation(async ({ cookies }: { cookies: string }) => {
     const page = fakeAgentPage()
-    if (cookies === 'persistent') page.page.cookie = SESSION
+    if (cookies === 'synced') page.page.cookie = SESSION
     return {
       addScriptTag: async () => {
-        if (cookies === 'persistent') {
+        if (cookies === 'synced') {
           consent.cards++
           const allowed = await new Promise<boolean>((resolve) => { consent.answer = resolve })
           if (!allowed) throw Object.assign(new Error('frame.addScriptTag: the user did not grant evaluation here'), { name: 'LocatorDeniedError' })

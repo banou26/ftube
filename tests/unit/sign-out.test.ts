@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { AUTH_SOURCE_KEY, AUTH_USER_KEY, CHANNEL_KEY, SIGNED_IN_KEY } from '../../src/engine/signed-in'
+import { AUTH_SOURCE_KEY, AUTH_USER_KEY, CHANNEL_KEY, FOLLOW_KEY, SIGNED_IN_KEY } from '../../src/engine/signed-in'
 import { BRAND_PAGE_ID } from './fixtures/accounts-list'
 
 const calls: string[] = []
@@ -86,15 +86,24 @@ describe('signing out', () => {
     vi.unstubAllGlobals()
   })
 
-  it("resets the engine and detaches the FKN page before clearing FKN's jar, then loads every tab again", async () => {
+  it("resets the engine and detaches the FKN page before clearing both of FKN's jars, then loads every tab again", async () => {
     const { stored, reload } = install()
     const tab = await import('../../src/sign-in')
     vi.resetModules()
     await import('../../src/sign-in')
     await tab.signOut()
-    expect(calls).toEqual(['reset identity', 'reset engine', 'detach the page', 'attach persistent', 'clear cookies', 'remove the frame', 'go to /'])
-    expect(attachFrame).toHaveBeenCalledWith({ iframe, cookies: 'persistent', domains: ['www.youtube.com', 'accounts.google.com'] })
+    expect(calls).toEqual([
+      'reset identity', 'reset engine', 'detach the page',
+      // the one every fkn.app app shares, then the session's own
+      'attach persistent', 'clear cookies', 'remove the frame', 'attach synced', 'clear cookies', 'remove the frame',
+      'go to /',
+    ])
+    for (const cookies of ['persistent', 'synced']) {
+      expect(attachFrame).toHaveBeenCalledWith({ iframe, cookies, domains: ['www.youtube.com', 'accounts.google.com'] })
+    }
     expect(stored[SIGNED_IN_KEY]).toBeUndefined()
+    // a sign-in of another device does not come here by itself after that
+    expect(stored[FOLLOW_KEY]).toBe('off')
     expect(stored[AUTH_USER_KEY]).toBeUndefined()
     expect(stored[CHANNEL_KEY]).toBeUndefined()
     // the other tab loads again too
@@ -155,6 +164,24 @@ describe('signing out', () => {
     expect(stored[AUTH_USER_KEY]).toBeUndefined()
     expect(stored[CHANNEL_KEY]).toBeUndefined()
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+  })
+
+  it("clears FTube's own jar beside a session of this browser once the account has a sign-in, and signs out when FKN cannot", async () => {
+    for (const fails of [false, true]) {
+      vi.resetModules()
+      calls.length = 0
+      const { stored } = install()
+      stored[AUTH_SOURCE_KEY] = 'browser'
+      stored['yt-client:settings'] = JSON.stringify({ youtubeSignIn: true })
+      if (fails) clearCookies.mockRejectedValueOnce(new Error('frame.clearCookies: the render proxy did not answer within 30000ms'))
+      const { signOut } = await import('../../src/sign-in')
+      await signOut()
+      expect(calls).toEqual([
+        'reset identity', 'reset engine', 'detach the page',
+        'attach synced', ...(fails ? [] : ['clear cookies']), 'remove the frame', 'go to /',
+      ])
+      expect(stored[SIGNED_IN_KEY]).toBeUndefined()
+    }
   })
 
   it.each(['cloud', 'browser'])('forgets where videos were left, those that play in any tab too (%s, APP-2137)', async (source) => {

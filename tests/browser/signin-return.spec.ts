@@ -11,6 +11,7 @@ test('an unavailable account list reaches the header through the session query a
   await page.addInitScript(() => {
     if (window !== top) return
     localStorage.setItem('yt-client:signed-in', '1')
+    localStorage.setItem('yt-client:auth-source', 'synced')
     sessionStorage.setItem('ftube:check-sign-in', '1')
   })
   // Exercise the production source, worker, cache and header with a failed

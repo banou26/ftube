@@ -4,7 +4,7 @@ import { OTHER_PAGE_ID } from '../unit/fixtures/accounts-list'
 import { installYouTubeSession } from './mock-youtube-session'
 import { expect, test } from './test'
 
-const choice = { 'yt-client:signed-in': '1', 'yt-client:authuser': '1', 'yt-client:channel': OTHER_PAGE_ID }
+const choice = { 'yt-client:signed-in': '1', 'yt-client:auth-source': 'synced', 'yt-client:authuser': '1', 'yt-client:channel': OTHER_PAGE_ID }
 
 const savedChoice = (page: Page) => page.evaluate(keys =>
   Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)])), Object.keys(choice))
@@ -21,7 +21,7 @@ const openWithJar = async (page: Page, state: 'partial' | 'empty' | 'logged-out'
   }, { choice, state, returning })
   await page.goto('/privacy')
   const html = page.locator('html')
-  await expect(html).toHaveAttribute('data-jar', 'persistent', { timeout: 20_000 })
+  await expect(html).toHaveAttribute('data-jar', 'synced', { timeout: 20_000 })
   await expect(html).toHaveAttribute('data-engine', 'ready', { timeout: 20_000 })
   await expect(page.locator('header button.sign-in')).toBeVisible({ timeout: 15_000 })
   return html
@@ -118,13 +118,43 @@ test('an account response confirming sign-out prevents further restoration', asy
   const failure = page.locator('.toast', { hasText: 'FTube could not confirm your sign-in.' })
   await expect(failure.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
   await expect.poll(() => savedChoice(page)).toEqual({
-    'yt-client:signed-in': null, 'yt-client:authuser': null, 'yt-client:channel': null,
+    'yt-client:signed-in': null, 'yt-client:auth-source': null, 'yt-client:authuser': null, 'yt-client:channel': null,
   })
   await page.evaluate(() => sessionStorage.setItem('test-jar', 'ready'))
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-jar', 'ephemeral', { timeout: 20_000 })
   await expect(page.locator('html')).toHaveAttribute('data-yt-signed-in', 'false')
   await expect(page.locator('header button.sign-in')).toBeVisible()
+})
+
+test('a sign-in the person saved on another device opens here by itself, and FKN is told that it works', async ({ page }) => {
+  await installYouTubeSession(page)
+  await page.addInitScript(() => {
+    if (window !== top || localStorage.getItem('yt-client:settings')) return
+    localStorage.setItem('yt-client:settings', JSON.stringify({ youtubeSignIn: true }))
+    sessionStorage.setItem('test-jar', 'ready')
+  })
+  await page.goto('/privacy')
+  await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible({ timeout: 30_000 })
+  const html = page.locator('html')
+  await expect(html).toHaveAttribute('data-jar', 'synced')
+  await expect(html).toHaveAttribute('data-kept', '{"signedIn":true}')
+})
+
+test("a sign-in from before FTube had a cookie jar of its own ends, and FTube offers to sign in again", async ({ page }) => {
+  await installYouTubeSession(page)
+  await page.addInitScript(() => {
+    if (window !== top || sessionStorage.getItem('seeded')) return
+    sessionStorage.setItem('seeded', '1')
+    localStorage.setItem('yt-client:signed-in', '1')
+  })
+  await page.goto('/privacy')
+  const offer = page.locator('.toast', { hasText: 'Sign in to YouTube again.' })
+  await expect(offer.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible({ timeout: 20_000 })
+  expect(await page.evaluate(() => localStorage.getItem('yt-client:signed-in'))).toBeNull()
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 20_000 })
+  await expect(offer).toHaveCount(0)
 })
 
 test('BotGuard calls wait past 5 s for an unanswered permission card, then settle once allowed', async ({ page }) => {
@@ -186,14 +216,14 @@ test('a player that another app shows plays as nobody, and FTube stays signed in
   await page.route(mounted.href, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><iframe src="/"></iframe>' }))
   const html = page.locator('html'), inside = page.frameLocator('iframe').locator('html')
   for (const [path, of, jar] of [
-    ['/embed/dockvid0001', html, 'persistent'],
+    ['/embed/dockvid0001', html, 'synced'],
     // without controls, as a trailer
     ['/embed/dockvid0001?ui=0&autoplay=1', html, 'ephemeral'],
     [mounted.href, inside, 'ephemeral'],
   ] as const) {
     await page.goto(path)
     await expect(of).toHaveAttribute('data-jar', jar, { timeout: 20_000 })
-    await expect(of).toHaveAttribute('data-yt-signed-in', String(jar === 'persistent'), { timeout: 20_000 })
+    await expect(of).toHaveAttribute('data-yt-signed-in', String(jar === 'synced'), { timeout: 20_000 })
   }
   await expect(inside).toHaveAttribute('data-engine', 'ready')
   await page.goto('/privacy')

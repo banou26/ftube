@@ -44,7 +44,9 @@ const open = async (page: Page, { groups, shown = [], excluded = [], settings = 
     if (window !== top || localStorage.getItem('yt-client:groups')) return
     localStorage.setItem('yt-client:groups', JSON.stringify(groups))
     localStorage.setItem('yt-client:feed-view', JSON.stringify(view))
-    if (signedIn) localStorage.setItem('yt-client:signed-in', '1')
+    if (!signedIn) return
+    localStorage.setItem('yt-client:signed-in', '1')
+    localStorage.setItem('yt-client:auth-source', 'synced')
   }, {
     groups,
     view: {

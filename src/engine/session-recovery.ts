@@ -13,6 +13,9 @@ export const afterCloudCheck = (onMissing: () => void) => {
   else onMissing()
 }
 
+/** A session is there now that this page's engine started without. */
+export const openRestoredSession = () => onRestored()
+
 /** Register the app action for a restored session that needs a fresh engine. */
 export const setSessionRecoveryHandler = (handler: () => void) => {
   onRestored = handler
@@ -38,7 +41,7 @@ export type SessionRead = { cookie?: string, denied?: boolean, emptyBrowserJar?:
 /** Only a complete read can restart the engine. A confirmed sign-out ends recovery. */
 export const applyLateSession = (result: SessionRead) => {
   if (result.denied) clearSignedIn()
-  else if (result.cookie) onRestored()
+  else if (result.cookie) openRestoredSession()
 }
 
 /**

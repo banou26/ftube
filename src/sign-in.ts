@@ -12,7 +12,7 @@ import type { AgentHostState } from './engine/agent-host'
 import { getAgentState, isAgentAwaitingConsent, mountHiddenFrame, onAgentState, stopAgentHost } from './engine/agent-host'
 import { resetEngine, startEngine } from './engine/client'
 import { loadedLib, startPlatform } from './engine/platform'
-import { afterCloudCheck } from './engine/session-recovery'
+import { afterCloudCheck, openRestoredSession } from './engine/session-recovery'
 import { BROWSER_SIGN_IN_REASON, clearSignedIn, ensureSignedIn, markSignedIn, playsAsNobody, readAuthSource, readAuthUser, readChannel, readSignedIn, storeAuthUser, storeChannel, storeFollow } from './engine/signed-in'
 import { clearDismissedNotifications } from './notifications/dismissed'
 import { exitFullscreenIfActive } from './player/fullscreen'
@@ -75,8 +75,9 @@ const SIGNED_IN = 'signed-in'
 const SIGNED_OUT = 'signed-out'
 const SWITCHED = 'switched'
 const SIGNING_OUT = 'signing-out'
+const FOLLOWED = 'followed'
 
-type TabMessage = typeof SIGNED_IN | typeof SIGNED_OUT | typeof SWITCHED | typeof SIGNING_OUT
+type TabMessage = typeof SIGNED_IN | typeof SIGNED_OUT | typeof SWITCHED | typeof SIGNING_OUT | typeof FOLLOWED
 
 // FTube's own cookie jar at FKN, which can follow the person's FKN account. `@banou/fkn-3p-auth` hands the value on as it is,
 // and its types name it from 0.2.1 on
@@ -112,6 +113,10 @@ const sessionSync = createSessionSync<TabMessage>({
       clearUndo()
       resetEngine()
       stopAgentHost()
+      return
+    }
+    if (message === FOLLOWED) {
+      openRestoredSession()
       return
     }
     if (message === SIGNED_OUT || message === SWITCHED) {
@@ -214,6 +219,13 @@ const finishSignIn = async (source: AuthSource = 'cloud') => {
   if (landed) return
   sessionSync.post(SIGNED_IN)
   finish()
+}
+
+/** Opens the sign-in of another device that works on FTube's own jar here (follow-sign-in.ts), in this tab and every other. */
+export const openFollowedSignIn = () => {
+  markSignedIn('cloud')
+  sessionSync.post(FOLLOWED)
+  openRestoredSession()
 }
 
 const finishAddAccount = async (knownAuthUsers: string[]) => {
@@ -801,7 +813,7 @@ export const switchChannel = (brandPageId?: string) => switchAccount({ authUser:
 export const SIGN_OUT_DOMAINS = ['www.youtube.com', 'accounts.google.com']
 
 const clearJar = (cookies: typeof OWN_JAR) => clearThirdPartyCookies({
-  client: loadedLib()!,
+  client: () => loadedLib(),
   domains: SIGN_OUT_DOMAINS,
   cookies,
   mountHiddenFrame: () => {
@@ -820,9 +832,7 @@ const clearJar = (cookies: typeof OWN_JAR) => clearThirdPartyCookies({
  */
 export const signOut = async () => {
   const source = readAuthSource()
-  // beside a session of this browser, the own jar would open the sign-in of another device at the next Sign in
-  const jars = source === 'cloud' ? [SHARED_JAR, OWN_JAR] as const : getSettings().youtubeSignIn ? [OWN_JAR] as const : []
-  if (jars.length > 0) await startPlatform()
+  if (source === 'cloud') await startPlatform()
   await startEngine().then((engine) => engine.resetIdentity()).catch(() => {})
   const authUser = readAuthUser()
   const channel = readChannel()
@@ -836,8 +846,14 @@ export const signOut = async () => {
   stopAgentHost()
   sessionSync.post(SIGNING_OUT)
   try {
-    // the session's own jar last, so that a failure leaves the page signed in as it was
-    for (const jar of jars) await clearJar(jar)
+    if (source === 'cloud') {
+      // the session's jar last, so that a failure leaves the page signed in as it was
+      await clearJar(SHARED_JAR)
+      await clearJar(OWN_JAR)
+    } else if (getSettings().youtubeSignIn) {
+      // beside a session of this browser, FTube's jar can hold the sign-in of another device
+      await clearJar(OWN_JAR).catch(() => {})
+    }
   } catch (error) {
     markSignedIn(source)
     storeAuthUser(authUser)

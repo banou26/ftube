@@ -5,6 +5,7 @@ import {
   AUTH_USER_KEY,
   CHANNEL_KEY,
   clearSignedIn,
+  endSharedSignIn,
   ensureSignedIn,
   forgetAuthUser,
   forgetChannel,
@@ -165,7 +166,7 @@ describe('the stored auth source', () => {
 
   afterEach(() => vi.unstubAllGlobals())
 
-  it('defaults to cloud, stores browser only when marked or ensured, and clears with clearSignedIn', () => {
+  it('defaults to cloud, names the jar when marked or ensured, and clears with clearSignedIn', () => {
     expect(readAuthSource()).toBe('cloud')
 
     markSignedIn('browser')
@@ -177,14 +178,14 @@ describe('the stored auth source', () => {
     expect(readAuthSource()).toBe('browser')
 
     ensureSignedIn('cloud')
-    expect(store.has(AUTH_SOURCE_KEY)).toBe(false)
+    expect(store.get(AUTH_SOURCE_KEY)).toBe('synced')
     expect(readAuthSource()).toBe('cloud')
 
     ensureSignedIn('browser')
     expect(readAuthSource()).toBe('browser')
 
     markSignedIn()
-    expect(store.has(AUTH_SOURCE_KEY)).toBe(false)
+    expect(store.get(AUTH_SOURCE_KEY)).toBe('synced')
     expect(readAuthSource()).toBe('cloud')
 
     markSignedIn('browser')
@@ -193,6 +194,21 @@ describe('the stored auth source', () => {
     expect(store.has(AUTH_SOURCE_KEY)).toBe(false)
     expect(readAuthSource()).toBe('cloud')
   })
+})
+
+it('ends only a sign-in that names no jar, which is in the one that every fkn.app app shares', () => {
+  const store = stubStorage()
+  expect(endSharedSignIn()).toBe(false)
+  for (const source of ['cloud', 'browser'] as const) {
+    markSignedIn(source)
+    expect(endSharedSignIn(), source).toBe(false)
+    expect(store.get(SIGNED_IN_KEY), source).toBe('1')
+  }
+  store.delete(AUTH_SOURCE_KEY)
+  store.set(CHANNEL_KEY, BRAND_PAGE_ID)
+  expect(endSharedSignIn()).toBe(true)
+  expect([...store.keys()]).toEqual([])
+  vi.unstubAllGlobals()
 })
 
 describe('whose the page is', () => {

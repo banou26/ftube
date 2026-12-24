@@ -1,0 +1,103 @@
+import { createHash } from 'node:crypto'
+
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
+
+import { AGENT_PAGE_URL } from '../../../src/engine/agent-protocol'
+import { followSignIn } from '../../../src/engine/follow-sign-in'
+import { FOLLOW_KEY } from '../../../src/engine/signed-in'
+
+const openFollowedSignIn = vi.hoisted(() => vi.fn())
+const page = vi.hoisted(() => ({ cookie: '', fetch: vi.fn() }))
+const iframe = vi.hoisted(() => ({ remove: vi.fn() }))
+const evaluate = vi.hoisted(() => vi.fn())
+const attachFrame = vi.hoisted(() => vi.fn())
+
+vi.mock('../../../src/sign-in', () => ({ openFollowedSignIn }))
+vi.mock('../../../src/settings', () => ({ getSettings: () => ({ youtubeSignIn: true }), updateSettings: () => {} }))
+vi.mock('../../../src/engine/agent-host', () => ({ mountHiddenFrame: () => iframe, keepSignIn: () => false }))
+vi.mock('../../../src/engine/platform', () => ({
+  waitForBroker: async () => ({ attachFrame }),
+  loadedLib: () => ({ isPermissionDenied: (error: Error) => error.name === 'PermissionDeniedError' }),
+}))
+
+const accounts = (loggedOut: boolean) => () =>
+  new Response(JSON.stringify({ responseContext: { mainAppWebResponseContext: { loggedOut } } }))
+
+let store: Map<string, string>
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.useFakeTimers({ now: new Date('2026-12-29T12:00:00Z') })
+  store = new Map()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => void store.set(key, value),
+    removeItem: (key: string) => void store.delete(key),
+  })
+  vi.stubGlobal('document', { hidden: false })
+  page.cookie = 'PREF=f1; SAPISID=the-key/1; SIDCC=x'
+  page.fetch.mockImplementation(async () => accounts(false)())
+  // as FKN does it: the function's text alone, in the page, with the page's own document and fetch
+  evaluate.mockImplementation(async (read: (arg: unknown) => unknown, arg: unknown) =>
+    structuredClone(await new Function('document', 'fetch', `return ${read.toString()}`)({ cookie: page.cookie }, page.fetch)(arg)))
+  attachFrame.mockImplementation(async () => ({ evaluate }))
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+it("opens the sign-in of another device once YouTube knows the person on the cookies FKN brought to FTube's jar", async () => {
+  await followSignIn()
+  expect(attachFrame).toHaveBeenCalledWith({ iframe, blank: { url: AGENT_PAGE_URL }, cookies: 'synced' })
+  const [url, { headers }] = page.fetch.mock.calls[0] as [string, { headers: Record<string, string> }]
+  expect(url).toContain('/youtubei/v1/account/accounts_list')
+  const seconds = Date.now() / 1000
+  const hash = createHash('sha1').update(`${seconds} the-key/1 https://www.youtube.com`).digest('hex')
+  expect(headers.authorization).toBe(`SAPISIDHASH ${seconds}_${hash}`)
+  expect(openFollowedSignIn).toHaveBeenCalledOnce()
+  expect(iframe.remove).toHaveBeenCalledOnce()
+})
+
+it.each([
+  ['the jar has no session', () => { page.cookie = 'PREF=f1; SAPISID=' }, 0],
+  ['YouTube says signed out', () => { page.fetch.mockImplementation(async () => accounts(true)()) }, 1],
+  ['YouTube refuses the session', () => { page.fetch.mockImplementation(async () => new Response('', { status: 401 })) }, 1],
+])('opens none when %s, and looks again another day', async (_case, prepare, asked) => {
+  prepare()
+  await followSignIn()
+  await followSignIn()
+  expect(attachFrame).toHaveBeenCalledOnce()
+  expect(page.fetch).toHaveBeenCalledTimes(asked)
+  expect(openFollowedSignIn).not.toHaveBeenCalled()
+  vi.setSystemTime(new Date('2026-12-30T12:00:00Z'))
+  await followSignIn()
+  expect(attachFrame).toHaveBeenCalledTimes(2)
+})
+
+it('never asks again once the person refused it in FKN, and not twice a day while they leave the question open', async () => {
+  evaluate.mockReturnValueOnce(new Promise(() => {}))
+  void followSignIn()
+  await vi.waitFor(() => expect(evaluate).toHaveBeenCalled())
+  expect(store.get(FOLLOW_KEY)).toBe('2026-12-29')
+
+  vi.resetModules()
+  const { followSignIn: later } = await import('../../../src/engine/follow-sign-in')
+  vi.setSystemTime(new Date('2026-12-30T12:00:00Z'))
+  evaluate.mockRejectedValueOnce(Object.assign(new Error('Permission denied'), { name: 'PermissionDeniedError' }))
+  await later()
+  expect(store.get(FOLLOW_KEY)).toBe('off')
+  expect(openFollowedSignIn).not.toHaveBeenCalled()
+})
+
+it('looks again at the next visit when FKN could not be reached, and not in a tab in the background', async () => {
+  attachFrame.mockRejectedValueOnce(new Error('FKN: the broker did not answer'))
+  await followSignIn()
+  expect(store.has(FOLLOW_KEY)).toBe(false)
+  vi.stubGlobal('document', { hidden: true })
+  await followSignIn()
+  expect(attachFrame).toHaveBeenCalledOnce()
+  vi.stubGlobal('document', { hidden: false })
+  await followSignIn()
+  expect(openFollowedSignIn).toHaveBeenCalledOnce()
+})

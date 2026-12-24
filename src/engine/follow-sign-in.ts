@@ -1,12 +1,12 @@
+import { openFollowedSignIn } from '../sign-in'
 import { accountsListReportsSignOut, ACCOUNTS_LIST_URL, accountsListBody } from './account-status'
 import { mountHiddenFrame } from './agent-host'
 import { AGENT_PAGE_ORIGIN, AGENT_PAGE_URL } from './agent-protocol'
 import { loadedLib, waitForBroker } from './platform'
-import { looksForSavedSignIn, noSavedSignInToday } from './saved-sign-in'
-import { applyLateSession } from './session-recovery'
-import { markSignedIn, readSignedIn, storeFollow } from './signed-in'
+import { lookedForSavedSignIn, looksForSavedSignIn } from './saved-sign-in'
+import { readSignedIn, storeFollow } from './signed-in'
 
-// it runs in the page, which gets its text alone, and the cookie it signs with stays there
+// it is sent to the page as text, so it uses nothing from around it. The cookie it signs with stays there
 const askAccounts = async ({ url, origin, body }: { url: string, origin: string, body: string }) => {
   const key = /(?:^|;\s*)(?:SAPISID|__Secure-3PAPISID)=([^;\s]+)/.exec(document.cookie)?.[1]
   if (!key) return undefined
@@ -18,13 +18,13 @@ const askAccounts = async ({ url, origin, body }: { url: string, origin: string,
     headers: { 'content-type': 'application/json', 'authorization': `SAPISIDHASH ${seconds}_${hash}`, 'x-goog-authuser': '0' },
     body,
   })
-  return { status: response.status, text: await response.text() }
+  return response.ok ? response.text() : undefined
 }
 
 let looking = false
 
 /**
- * Opens the sign-in to YouTube that the person saved to their FKN account on another device, where nobody signed in here.
+ * Opens the sign-in to YouTube that the person saved to their FKN account on another device, where nobody is signed in here.
  * FKN brings its cookies to a page on FTube's own jar, and YouTube says whether they still work.
  */
 export const followSignIn = async () => {
@@ -34,12 +34,10 @@ export const followSignIn = async () => {
   try {
     const { attachFrame } = await waitForBroker()
     const frame = await attachFrame({ iframe, blank: { url: AGENT_PAGE_URL }, cookies: 'synced' })
+    // before the page runs anything: FKN asks the person first, and a question they leave open must not come back at each visit
+    lookedForSavedSignIn()
     const answer = await frame.evaluate(askAccounts, { url: ACCOUNTS_LIST_URL, origin: AGENT_PAGE_ORIGIN, body: accountsListBody() })
-    if (!answer || answer.status === 401 || (answer.status === 200 && accountsListReportsSignOut(answer.text))) noSavedSignInToday()
-    else if (answer.status === 200 && !readSignedIn()) {
-      markSignedIn('cloud')
-      applyLateSession({ cookie: 'followed' })
-    }
+    if (answer && !accountsListReportsSignOut(answer) && !readSignedIn()) openFollowedSignIn()
   } catch (error) {
     if (loadedLib()?.isPermissionDenied(error)) storeFollow('off')
   } finally {

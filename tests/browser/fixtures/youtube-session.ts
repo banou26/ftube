@@ -53,6 +53,11 @@ export const waitForBroker = async () => ({
         }
       },
       on: () => {},
+      flushCookies: async (options: unknown) => { data.kept = JSON.stringify(options) },
+      // what YouTube answers a page on this jar that asks whose it is (follow-sign-in.ts)
+      evaluate: async () => cookies === 'synced' && sessionStorage.getItem('test-jar') === 'ready'
+        ? JSON.stringify(multiAccountsListAnswer(twoGoogleAccounts('second-brand'), { loggedOut: false }))
+        : undefined,
       postMessage: async (_message: unknown, { transfer: [port] }: { transfer: [MessagePort] }) => {
         port.onmessage = ({ data: request }: MessageEvent<AgentRequest | { type: 'ping' }>) => {
           if ('type' in request) {
@@ -63,7 +68,7 @@ export const waitForBroker = async () => ({
           const { id, method } = request
           if (method === 'cookie') {
             data.jarReads = String(Number(data.jarReads ?? 0) + 1)
-            const result = cookies !== 'persistent' || state === 'empty'
+            const result = cookies !== 'synced' || state === 'empty'
               ? ''
               : state === 'partial' ? 'PREF=test' : 'SAPISID=fixture-session-only'
             port.postMessage({ id, result })

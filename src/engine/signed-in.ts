@@ -9,7 +9,7 @@ export const SIGNED_IN_KEY = 'yt-client:signed-in'
 /**
  * `localStorage['yt-client:auth-source']`: `'browser'` for a session of this browser, read through the FKN extension, and
  * `'synced'` for one in the cookie jar that FTube has of its own at FKN. A sign-in without it is from before that jar
- * (December 2026) and does not count: `endSharedSignIn` takes it away.
+ * (December 2026), in the one that every fkn.app app shares.
  */
 export const AUTH_SOURCE_KEY = 'yt-client:auth-source'
 
@@ -61,16 +61,16 @@ export const playsAsNobody = () => nobody
 export const readSignedIn = () => {
   if (nobody) return false
   try {
-    return localStorage.getItem(SIGNED_IN_KEY) === '1' && localStorage.getItem(AUTH_SOURCE_KEY) !== null
+    return localStorage.getItem(SIGNED_IN_KEY) === '1'
   } catch {
     return false
   }
 }
 
-/** Takes away a sign-in that is still in the jar every fkn.app app shares, and says whether there was one. */
+/** Ends a sign-in from before FTube had a jar of its own, where that session is not, and says whether there was one. */
 export const endSharedSignIn = () => {
   try {
-    if (localStorage.getItem(SIGNED_IN_KEY) !== '1' || localStorage.getItem(AUTH_SOURCE_KEY) !== null) return false
+    if (!readSignedIn() || localStorage.getItem(AUTH_SOURCE_KEY) !== null) return false
   } catch {
     return false
   }

@@ -280,6 +280,7 @@ test('while a stored sign-in to YouTube misses its session, nothing goes into li
   await saved(page, { 'Bread': BREAD, 'Watch later': BREAD })
   await page.evaluate(() => {
     localStorage.setItem('yt-client:signed-in', '1')
+    localStorage.setItem('yt-client:auth-source', 'synced')
     sessionStorage.setItem('test-jar', 'partial')
   })
   const main = page.locator('main')
@@ -312,7 +313,10 @@ test('a new playlist asks who may see it while a stored sign-in to YouTube is be
     call: ({ method, args, next }) => method === 'session' ? new Promise(() => {}) : next(...args),
   }))
   await saved(page, {})
-  await page.evaluate(() => localStorage.setItem('yt-client:signed-in', '1'))
+  await page.evaluate(() => {
+    localStorage.setItem('yt-client:signed-in', '1')
+    localStorage.setItem('yt-client:auth-source', 'synced')
+  })
   await page.goto('/watch?v=dockvid0001')
   await page.locator('main').getByRole('button', { name: 'Save', exact: true }).click({ timeout: 60_000 })
   await page.getByRole('menuitem', { name: 'Create new playlist' }).click()

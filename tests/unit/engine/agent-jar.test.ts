@@ -3,10 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { AGENT_PAGE_URL } from '../../../src/engine/agent-protocol'
 import { AUTH_SOURCE_KEY, SIGNED_IN_KEY } from '../../../src/engine/signed-in'
 
+const flushCookies = vi.fn(async (_options: unknown) => {})
 const attachFrame = vi.fn(async (_options: Record<string, unknown>) => ({
   addScriptTag: async () => {},
   postMessage: async () => {},
   on: () => {},
+  flushCookies,
 }))
 
 vi.mock('@fkn/lib', () => ({ attachFrame }))
@@ -37,6 +39,7 @@ describe("the FKN page's jar", () => {
   beforeEach(() => {
     vi.resetModules()
     attachFrame.mockClear()
+    flushCookies.mockClear()
     vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
 
@@ -47,7 +50,7 @@ describe("the FKN page's jar", () => {
     vi.unstubAllGlobals()
   })
 
-  it('is ephemeral without yt-client:signed-in, so a signed-out visitor never attaches on the shared jar', async () => {
+  it('is ephemeral without yt-client:signed-in, so a signed-out visitor never attaches on a jar that is kept', async () => {
     install({})
     const { startAgentHost } = await import('../../../src/engine/agent-host')
     expect(startAgentHost().signedIn).toBe(false)
@@ -56,23 +59,35 @@ describe("the FKN page's jar", () => {
     expect(attachFrame.mock.calls[0]![0]).toMatchObject({ blank: { url: AGENT_PAGE_URL } })
   })
 
-  it('is persistent with yt-client:signed-in, where the session is', async () => {
+  it("is FTube's own with yt-client:signed-in, where the session is, and a word that it works goes to FKN from there", async () => {
     install({ [SIGNED_IN_KEY]: '1' })
-    const { startAgentHost } = await import('../../../src/engine/agent-host')
+    const { keepSignIn, startAgentHost } = await import('../../../src/engine/agent-host')
+    expect(keepSignIn()).toBe(false)
     expect(startAgentHost().signedIn).toBe(true)
     await attached()
-    expect(attachFrame.mock.calls.map(([options]) => options.cookies)).toEqual(['persistent'])
+    expect(attachFrame.mock.calls.map(([options]) => options.cookies)).toEqual(['synced'])
+    await vi.waitFor(() => {
+      expect(keepSignIn()).toBe(true)
+      expect(flushCookies).toHaveBeenCalledWith({ signedIn: true })
+    })
+    // FKN not answering is no failure of FTube's
+    flushCookies.mockRejectedValueOnce(new Error('frame.flushCookies: the render proxy did not answer within 10000ms'))
+    expect(keepSignIn()).toBe(true)
   })
 
   it('stays ephemeral and lazy under browser-session sign-in', async () => {
     install({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser' })
-    const { startAgentHost, warmAgentHost } = await import('../../../src/engine/agent-host')
+    const { keepSignIn, startAgentHost, warmAgentHost } = await import('../../../src/engine/agent-host')
     expect(startAgentHost({ lazy: true }).signedIn).toBe(false)
     await new Promise((resolve) => setTimeout(resolve, 10))
     expect(attachFrame).not.toHaveBeenCalled()
     warmAgentHost()
     await attached()
     expect(attachFrame.mock.calls.map(([options]) => options.cookies)).toEqual(['ephemeral'])
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    // that session is the browser's own, and FKN keeps none of it
+    expect(keepSignIn()).toBe(false)
+    expect(flushCookies).not.toHaveBeenCalled()
   })
 
   it('a stopped host detaches its page, and the next start attaches a new one', async () => {

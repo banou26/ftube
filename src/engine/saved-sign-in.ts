@@ -19,4 +19,4 @@ export const looksForSavedSignIn = () => {
   return last !== 'off' && last !== today()
 }
 
-export const noSavedSignInToday = () => storeFollow(today())
+export const lookedForSavedSignIn = () => storeFollow(today())
