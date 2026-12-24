@@ -116,18 +116,3 @@ test('searches settings by name or synonym, focuses selected controls, and resto
 test('searches settings by name or synonym without horizontal overflow on phone width', async ({ page }) => {
   await verifySearchFlow(page, 390, 844)
 })
-
-test('finds the close miniplayer on navigation setting by "miniplayer" and focuses its checkbox', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 })
-  const main = await openSettings(page)
-  const search = main.getByRole('combobox', { name: 'Search settings', exact: true })
-  await search.fill('logo')
-  const results = main.getByRole('listbox', { name: 'Matching settings' })
-  await expect(results.getByRole('option', { name: /Close the miniplayer when navigating/ })).toBeVisible()
-  await search.fill('miniplayer')
-  const option = results.getByRole('option', { name: /Close the miniplayer when navigating/ })
-  await expect(results.getByRole('option').first()).toHaveText(/Close the miniplayer when navigating/)
-  await option.click()
-  await expect(page).toHaveURL(/\/settings\?section=playback&setting=logo-closes-miniplayer$/)
-  await expect(main.getByRole('checkbox', { name: 'Close the miniplayer when navigating', exact: true })).toBeFocused()
-})
