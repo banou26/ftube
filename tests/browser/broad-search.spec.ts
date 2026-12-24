@@ -26,51 +26,54 @@ const left = async (locator: Locator) => Math.round((await locator.boundingBox()
 // youtube.com's carousel, measured signed out searching "minecraft" on 2026-11-10: cards 360px wide on a 364px step, an
 // arrow moves the row by as many cards as its width holds rounded (two at 1280px, one at 412px, and two for the one and
 // a half a 600px row holds), Previous shows once the row has moved and More goes at its end
-for (const [width, shown] of [[1280, 2], [632, 2], [412, 1]] as const) {
-  test(`a broad search's "People also search for" carousel steps ${shown} card${shown > 1 ? 's' : ''} at ${width}px`, async ({ page }) => {
-    const search = await mountSearch(page, width)
-    const carousel = search.getByRole('region', { name: 'Minecraft Addon', exact: true })
-    await expect(carousel.getByRole('heading', { name: 'Minecraft Addon', exact: true })).toBeVisible({ timeout: 60_000 })
-    await expect(carousel.getByText('People also search for', { exact: true })).toBeVisible()
-    // The second direct match precedes related searches, even though the source interleaves them.
-    const rows = search.locator('.columns > .results > *')
-    await expect(rows.nth(0)).toContainText('I Can Shapeshift')
-    await expect(rows.nth(1)).toContainText('MINECRAFT JUST OVERHAULED')
-    await expect(rows.nth(2)).toHaveAttribute('aria-label', 'Minecraft Addon')
-
-    const cards = carousel.locator('article')
-    await expect(cards).toHaveCount(6)
-    const [first, second] = await Promise.all([cards.nth(0).boundingBox(), cards.nth(1).boundingBox()])
-    expect(first!.width).toBe(360)
-    expect(second!.x - first!.x).toBe(364)
-    await expect(cards.nth(0).getByRole('link', { name: 'ECKOSOLDIER', exact: true })).toBeVisible()
-    await expect(cards.nth(0).getByText('95K • 2w ago', { exact: true })).toBeVisible()
-
-    const previous = carousel.getByRole('button', { name: 'Previous Minecraft Addon', exact: true })
-    const more = carousel.getByRole('button', { name: 'More Minecraft Addon', exact: true })
-    await expect(previous).toHaveCount(0)
-    const start = await left(cards.nth(0))
-    await more.click()
-    await expect.poll(() => left(cards.nth(shown))).toBe(start)
-    await expect(previous).toBeVisible()
-
-    await previous.click()
-    await expect.poll(() => left(cards.nth(0))).toBe(start)
-    await expect(previous).toHaveCount(0)
-    await carousel.locator('.track').evaluate(track => track.scrollTo({ left: track.scrollWidth, behavior: 'instant' }))
-    await expect(more).toHaveCount(0)
-    await expect(previous).toBeVisible()
-  })
-}
-
-// youtube.com's More arrow hangs 16px past the carousel (measured from 800 to 1600px), which keeps it inside the page's
-// 16px gutter where a 20px overhang scrolled the page sideways by 4px
-test('a broad search\'s carousel keeps its More arrow inside the gutter', async ({ page }) => {
-  const search = await mountSearch(page, 1000)
+test('a broad search\'s "People also search for" carousel steps by the cards its width holds, its More arrow inside the gutter', async ({ page }) => {
+  const search = await mountSearch(page, 1280)
   const carousel = search.getByRole('region', { name: 'Minecraft Addon', exact: true })
+  await expect(carousel.getByRole('heading', { name: 'Minecraft Addon', exact: true })).toBeVisible({ timeout: 60_000 })
+  await expect(carousel.getByText('People also search for', { exact: true })).toBeVisible()
+  // The second direct match precedes related searches, even though the source interleaves them.
+  const rows = search.locator('.columns > .results > *')
+  await expect(rows.nth(0)).toContainText('I Can Shapeshift')
+  await expect(rows.nth(1)).toContainText('MINECRAFT JUST OVERHAULED')
+  await expect(rows.nth(2)).toHaveAttribute('aria-label', 'Minecraft Addon')
+
+  const cards = carousel.locator('article')
+  await expect(cards).toHaveCount(6)
+  await expect(cards.nth(0).getByRole('link', { name: 'ECKOSOLDIER', exact: true })).toBeVisible()
+  await expect(cards.nth(0).getByText('95K • 2w ago', { exact: true })).toBeVisible()
+
+  const track = carousel.locator('.track')
+  const previous = carousel.getByRole('button', { name: 'Previous Minecraft Addon', exact: true })
   const more = carousel.getByRole('button', { name: 'More Minecraft Addon', exact: true })
-  await expect(more).toBeVisible({ timeout: 60_000 })
-  const [row, arrow] = await Promise.all([carousel.locator('.track').boundingBox(), more.boundingBox()])
+  for (const [width, shown] of [[1280, 2], [632, 2], [412, 1]] as const) {
+    await test.step(`${width}px wide`, async () => {
+      await page.setViewportSize({ width, height: 900 })
+      await track.evaluate(element => element.scrollTo({ left: 0, behavior: 'instant' }))
+      await expect(previous).toHaveCount(0)
+      const [first, second] = await Promise.all([cards.nth(0).boundingBox(), cards.nth(1).boundingBox()])
+      expect(first!.width).toBe(360)
+      expect(second!.x - first!.x).toBe(364)
+
+      const start = await left(cards.nth(0))
+      await more.click()
+      await expect.poll(() => left(cards.nth(shown))).toBe(start)
+      await expect(previous).toBeVisible()
+
+      await previous.click()
+      await expect.poll(() => left(cards.nth(0))).toBe(start)
+      await expect(previous).toHaveCount(0)
+      await track.evaluate(element => element.scrollTo({ left: element.scrollWidth, behavior: 'instant' }))
+      await expect(more).toHaveCount(0)
+      await expect(previous).toBeVisible()
+    })
+  }
+
+  // youtube.com's More arrow hangs 16px past the carousel (measured from 800 to 1600px), which keeps it inside the
+  // page's 16px gutter where a 20px overhang scrolled the page sideways by 4px
+  await page.setViewportSize({ width: 1000, height: 900 })
+  await track.evaluate(element => element.scrollTo({ left: 0, behavior: 'instant' }))
+  await expect(more).toBeVisible()
+  const [row, arrow] = await Promise.all([track.boundingBox(), more.boundingBox()])
   expect(Math.round(arrow!.x + arrow!.width - row!.x - row!.width)).toBe(16)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1000)
 })
