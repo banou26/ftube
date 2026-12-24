@@ -1,28 +1,46 @@
 import type { Page } from '@playwright/test'
+import type { EndScreenElement } from '../../src/frame/end-screen'
 
-import { expect, plainTest as test } from './test'
+import { installMockPlayback } from './mock-playback'
+import { expect, plainTest, test } from './test'
 
-/* `g6Die8gVFn0` (779 s, a 2:1 picture) carries a channel and two videos from 774.1 s to its end (measured on youtube.com
-   2026-11-10). Each spec reads its numbers from the page, since a creator can move the elements. In youtube.com's
-   miniplayer the elements show without Hide, under the hover wash, where a click plays or pauses the video. */
+/* A made-up video of 180 s with a 2:1 picture and the elements of `g6Die8gVFn0` over its last minute: a channel and two
+   videos, placed as on youtube.com 2026-11-10. In youtube.com's miniplayer the elements show without Hide, under the
+   hover wash, where a click plays or pauses the video. */
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
-    if (window !== top || localStorage.getItem('yt-client:settings')) return
-    localStorage.setItem('yt-client:settings', JSON.stringify({ annotations: true }))
-  })
+const START = 120
+const time = { startMs: START * 1000, endMs: 180_000 }
+const tile = { ...time, left: 0.022807017, width: 0.32280701, aspectRatio: 1.7777778 }
+const ELEMENTS: EndScreenElement[] = [
+  { ...time, kind: 'channel', left: 0.82280701, top: 0.08421053, width: 0.15438597, aspectRatio: 1, title: 'Channel One', channelId: 'UCdockvid0001' },
+  { ...tile, kind: 'video', top: 0.52807015, title: 'Third Preview Video', videoId: 'prevvid0003', badge: '3:00' },
+  { ...tile, kind: 'video', top: 0.08421053, title: 'Second Preview Video', videoId: 'prevvid0002', badge: '3:00' },
+]
+
+const showAnnotations = (page: Page) => page.addInitScript(() => {
+  if (window !== top || localStorage.getItem('yt-client:settings')) return
+  localStorage.setItem('yt-client:settings', JSON.stringify({ annotations: true }))
 })
 
-const VIDEO_ID = 'g6Die8gVFn0'
-
-const startPlayback = async (page: Page) => {
+const startPlayback = async (page: Page, timeout = 30_000) => {
   const video = page.locator('video')
-  await expect(video).toBeVisible({ timeout: 60_000 })
+  await expect(video).toBeVisible({ timeout })
   await expect.poll(
     () => video.evaluate(element => (element as HTMLVideoElement).currentTime),
-    { timeout: 120_000, message: 'playback did not start' },
+    { timeout, message: 'playback did not start' },
   ).toBeGreaterThan(1)
   return video
+}
+
+const openVideo = async (page: Page) => {
+  await showAnnotations(page)
+  await page.addInitScript(() => {
+    Object.defineProperty(HTMLVideoElement.prototype, 'videoWidth', { get: () => 1280 })
+    Object.defineProperty(HTMLVideoElement.prototype, 'videoHeight', { get: () => 640 })
+  })
+  await installMockPlayback(page, { endScreen: ELEMENTS })
+  await page.goto('/watch?v=dockvid0001')
+  return startPlayback(page)
 }
 
 const paused = (page: Page) => page.locator('video').evaluate(element => (element as HTMLVideoElement).paused)
@@ -65,23 +83,20 @@ const layout = (page: Page) => page.evaluate(() => {
 })
 
 test('shows the creator\'s elements over the last seconds, scaled to the picture, and opens a video', async ({ page }) => {
-  test.setTimeout(300_000)
-  await page.goto(`/watch?v=${VIDEO_ID}`)
-  const video = await startPlayback(page)
-  await video.evaluate((element) => {
-    const player = element as HTMLVideoElement
-    player.currentTime = 771
-    void player.play().catch(() => {})
-  })
+  test.setTimeout(120_000)
+  const video = await openVideo(page)
+  await video.evaluate((element, seconds) => {
+    (element as HTMLVideoElement).currentTime = seconds
+  }, START - 2)
 
   const videos = page.getByRole('link', { name: /, video$/ })
   const channel = page.getByRole('link', { name: /, channel$/ })
   await expect(videos.first()).toBeHidden()
-  await expect(videos.first()).toBeVisible({ timeout: 30_000 })
+  await expect(videos.first()).toBeVisible({ timeout: 10_000 })
   await expect(videos).toHaveCount(2)
   await expect(videos.nth(1)).toBeVisible()
   await expect(channel).toBeVisible()
-  expect(await video.evaluate(element => (element as HTMLVideoElement).currentTime)).toBeGreaterThan(774)
+  expect(await video.evaluate(element => (element as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(START)
 
   const shown = await layout(page)
   expect(shown.elements).toHaveLength(3)
@@ -119,16 +134,15 @@ test('shows the creator\'s elements over the last seconds, scaled to the picture
   const upper = await upperTileCenter(page)
   const href = await upper.tile.getAttribute('href')
   const target = new URL(href!, 'http://localhost').searchParams.get('v')
-  expect(target).toMatch(/^[\w-]{11}$/)
+  expect(target).toBe('prevvid0002')
   await page.mouse.click(upper.x, upper.y)
   await expect.poll(() => new URL(page.url()).searchParams.get('v'), { timeout: 30_000 }).toBe(target)
   await startPlayback(page)
 })
 
 test('shows the elements in the miniplayer without Hide, where a click on a tile plays the video', async ({ page }) => {
-  test.setTimeout(300_000)
-  await page.goto(`/watch?v=${VIDEO_ID}`)
-  const video = await startPlayback(page)
+  test.setTimeout(120_000)
+  const video = await openVideo(page)
   await page.evaluate(() => {
     history.pushState(null, '', '/settings')
     dispatchEvent(new PopStateEvent('popstate'))
@@ -138,11 +152,11 @@ test('shows the elements in the miniplayer without Hide, where a click on a tile
   const title = mini.locator('.dock-title')
   await expect(title).not.toBeEmpty({ timeout: 30_000 })
   const name = (await title.textContent())!
-  await video.evaluate((element) => {
+  await video.evaluate((element, seconds) => {
     const player = element as HTMLVideoElement
     player.pause()
-    player.currentTime = 775
-  })
+    player.currentTime = seconds
+  }, START + 10)
 
   const videos = page.getByRole('link', { name: /, video$/ })
   await expect(videos).toHaveCount(2)
@@ -155,7 +169,20 @@ test('shows the elements in the miniplayer without Hide, where a click on a tile
   await page.mouse.move(upper.x, upper.y)
   await page.mouse.click(upper.x, upper.y)
   await expect.poll(() => paused(page), { timeout: 10_000 }).toBe(false)
-  expect(await video.evaluate(element => (element as HTMLVideoElement).currentTime)).toBeGreaterThan(774)
+  expect(await video.evaluate(element => (element as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(START)
   await expect(title).toHaveText(name)
   expect(new URL(page.url()).pathname).toBe('/settings')
+})
+
+plainTest('shows the elements that a real video carries', { tag: '@youtube' }, async ({ page }) => {
+  plainTest.setTimeout(240_000)
+  await showAnnotations(page)
+  await page.goto('/watch?v=g6Die8gVFn0')
+  const video = await startPlayback(page, 120_000)
+  await video.evaluate((element) => {
+    const player = element as HTMLVideoElement
+    player.pause()
+    player.currentTime = 776
+  })
+  await expect(page.locator('[data-end-screen="elements"] .element').first()).toBeVisible({ timeout: 30_000 })
 })
