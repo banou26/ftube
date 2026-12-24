@@ -69,6 +69,12 @@ test('keeps the channel ID About route and shares a link without inferring priva
   const links = await panel.locator('.about-links').boundingBox()
   expect((await panel.getByRole('heading', { name: 'Channel details' }).boundingBox())!.y).toBeGreaterThan(links!.y + links!.height)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+
+  const home = page.getByRole('navigation', { name: 'Channel sections' }).getByRole('link', { name: 'Home', exact: true })
+  await home.click()
+  await expect(panel).toBeHidden()
+  await expect(page).toHaveURL('/@demo/featured')
+  await expect(home).toHaveAttribute('aria-current', 'page')
 })
 
 test('omits empty and unsafe fields on small channels and copies the FTube address without native sharing', async ({ page }) => {
@@ -95,12 +101,19 @@ test('omits empty and unsafe fields on small channels and copies the FTube addre
 })
 
 test('opens the same About page through header links and restores the Channels tab after a legacy redirect', async ({ page }) => {
+  // Emotion warns on a selector that breaks under server rendering, and graphcache on a type it has no key for
+  const warnings: string[] = []
+  page.on('console', message => {
+    if (/potentially unsafe|Invalid key.*Channel(?:About|Link)/s.test(message.text())) warnings.push(message.text())
+  })
   await page.goto('/channel/UC-demo?tab=CHANNELS')
   await expect(page).toHaveURL('/channel/UC-demo/channels')
   const header = page.locator('main header')
   await header.locator('a.description').click()
   await expect(page).toHaveURL('/@demo/about')
+  await expect(page.getByRole('navigation', { name: 'Channel sections' }).getByRole('link', { name: 'About' })).toHaveAttribute('aria-current', 'page')
   await expect(page.locator('.about-links a')).toHaveCount(6)
+  expect(warnings).toEqual([])
   await page.goBack()
   await expect(page).toHaveURL('/channel/UC-demo/channels')
   await header.locator('a.more-links').click()
