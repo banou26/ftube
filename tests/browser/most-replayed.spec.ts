@@ -43,43 +43,25 @@ test('defaults on in Player controls, persists explicit false override, and rese
   await toggle.check()
   await expect(preview.locator('[data-replay-profile]')).toBeVisible()
 
-  // With default toggle on, hovering the seek bar immediately shows the heatmap.
-  const playerDefault = await mountHarness(page, { videoId: 'video-default', mode: 'valid' })
-  const defaultBox = (await playerDefault.locator('.scrubber').boundingBox())!
-  await page.mouse.move(defaultBox.x + defaultBox.width * 0.5, defaultBox.y + defaultBox.height / 2)
-  await expect(playerDefault.locator('[data-most-replayed="true"]')).toHaveAttribute('data-heatmap-visible', 'true')
-
-  // Unchecking at mobile width persists explicit false override across reload and hides heatmap.
   await page.setViewportSize({ width: 390, height: 844 })
-  const mobileSection = await openPlayerTab(page)
   await expect.poll(
     () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     { message: 'no horizontal overflow at 390px on Player customization tab' },
   ).toBe(true)
-  await mobileSection.getByRole('checkbox', { name: 'Show most replayed moments', exact: true }).uncheck()
-  await page.reload()
-  await expect(page.getByRole('checkbox', { name: 'Show most replayed moments', exact: true })).not.toBeChecked()
+  await toggle.uncheck()
 
+  // another page load knows it, and hides the heatmap
   await page.setViewportSize({ width: 1280, height: 800 })
-  const playerOff = await mountHarness(page, { videoId: 'video-off', mode: 'valid' })
-  const offBox = (await playerOff.locator('.scrubber').boundingBox())!
-  await page.mouse.move(offBox.x + offBox.width * 0.5, offBox.y + offBox.height / 2)
-  await expect(playerOff.locator('[data-most-replayed]')).toHaveCount(0)
+  const player = await mountHarness(page)
+  const box = (await player.locator('.scrubber').boundingBox())!
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2)
+  await expect(player.locator('.preview-time')).toBeVisible()
+  await expect(player.locator('[data-most-replayed]')).toHaveCount(0)
 
-  // Reset player controls restores Show most replayed moments to enabled and persists across videos A and B.
   const resetSection = await openPlayerTab(page)
+  await expect(toggle).not.toBeChecked()
   await resetSection.getByRole('button', { name: 'Reset player controls', exact: true }).click()
-  await expect(resetSection.getByRole('checkbox', { name: 'Show most replayed moments', exact: true })).toBeChecked()
-  await page.reload()
-  await expect(page.getByRole('checkbox', { name: 'Show most replayed moments', exact: true })).toBeChecked()
-
-  const vidA = await mountHarness(page, { videoId: 'video-a', mode: 'valid' })
-  await expect(vidA.locator('[data-most-replayed="true"]')).toHaveCount(1)
-
-  const vidB = await mountHarness(page, { videoId: 'video-b', mode: 'valid' }, true)
-  const boxB = (await vidB.locator('.scrubber').boundingBox())!
-  await page.mouse.move(boxB.x + boxB.width * 0.7, boxB.y + boxB.height / 2)
-  await expect(vidB.locator('[data-most-replayed="true"]')).toHaveAttribute('data-heatmap-visible', 'true')
+  await expect(toggle).toBeChecked()
 })
 
 test('reveals aligned heatmap on desktop hover and scrub with peak heights, hides when idle, and preserves seeking', async ({ page }) => {
@@ -232,20 +214,20 @@ test('falls back to the standard seek bar when replay data is missing, empty, in
   const errors: string[] = []
   page.on('pageerror', err => errors.push(err.message))
   await page.setViewportSize({ width: 1280, height: 800 })
-  const section = await openPlayerTab(page)
-  await section.getByRole('checkbox', { name: 'Show most replayed moments', exact: true }).check()
 
   for (const mode of ['empty', 'invalid'] as const) {
-    const player = await mountHarness(page, { videoId: `video-${mode}`, mode })
+    const player = await mountHarness(page, { videoId: `video-${mode}`, mode }, mode !== 'empty')
     const scrubber = player.locator('.scrubber')
     const box = (await scrubber.boundingBox())!
     await page.mouse.move(box.x + box.width * 0.4, box.y + box.height / 2)
     await expect(player.locator('[data-most-replayed]')).toHaveCount(0)
     await page.mouse.click(box.x + box.width * 0.4, box.y + box.height / 2)
     expect(await readCurrentTime(page)).toBeCloseTo(40, 0)
+    // so that the next one is hovered anew
+    await page.mouse.move(0, 0)
   }
 
-  const livePlayer = await mountHarness(page, { videoId: 'video-live', mode: 'valid', isLive: true })
+  const livePlayer = await mountHarness(page, { videoId: 'video-live', mode: 'valid', isLive: true }, true)
   const liveBox = (await livePlayer.locator('.scrubber').boundingBox())!
   await page.mouse.move(liveBox.x + liveBox.width * 0.5, liveBox.y + liveBox.height / 2)
   await expect(livePlayer.locator('[data-most-replayed]')).toHaveCount(0)

@@ -105,6 +105,7 @@ const Harness = ({
     playbackRate: 1,
     buffering: false,
     seeking: false,
+    liveWindow: isLive ? { start: 0, end: duration } : undefined,
   }
 
   return (
