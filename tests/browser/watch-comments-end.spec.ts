@@ -47,15 +47,10 @@ const makeComment = (id: string, text: string): SourceComment => ({
   author: { id: `UC-${id}`, name: `@user_${id}`, avatar: THUMB, isVerified: false, isVerifiedArtist: false },
 })
 
-const openWatchWithComments = async (page: Page, settings?: Record<string, unknown>) => {
+const openWatchWithComments = async (page: Page) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await hideFknNotice(page)
   await installMockPlayback(page)
-  if (settings) {
-    await page.addInitScript((value) => {
-      if (window === top) localStorage.setItem('yt-client:settings', JSON.stringify(value))
-    }, settings)
-  }
   const page1Related = makeRelated('rel', 1, 14)
   const page2Related = makeRelated('rel', 15, 6)
   const commentPage1: SourceCommentPage = {
@@ -145,28 +140,4 @@ test('auto-loads comments on scroll and renders full-width deduplicated suggeste
   const endGridIds = await readIds('[data-comments-end-grid="true"] article a[href^="/watch?v="]')
   expect(sidebarIds.length).toBeGreaterThan(0)
   expect(sidebarIds.some(id => endGridIds.includes(id))).toBe(false)
-})
-
-test('captures dark, light, and ambient full-page screenshots for visual check', async ({ page }) => {
-  test.setTimeout(180_000)
-  if (!process.env.CAPTURE_APP_1941) test.skip()
-  await openWatchWithComments(page, { theme: 'dark', themeChosen: true, ambientMode: true, ambientArea: 'full-page' })
-  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
-  await expect(page.locator('[data-comments-end-grid="true"]')).toBeVisible({ timeout: 30_000 })
-  await page.waitForTimeout(400)
-  await page.screenshot({ path: '/tmp/app-1941-ambient.png' })
-
-  await page.evaluate(async (path) => {
-    const { updateSettings } = await import(path) as typeof import('../../src/settings')
-    updateSettings({ theme: 'dark', themeChosen: true, ambientMode: false })
-  }, '/src/settings.ts')
-  await page.waitForTimeout(300)
-  await page.screenshot({ path: '/tmp/app-1941-dark.png' })
-
-  await page.evaluate(async (path) => {
-    const { updateSettings } = await import(path) as typeof import('../../src/settings')
-    updateSettings({ theme: 'light', themeChosen: true, ambientMode: false })
-  }, '/src/settings.ts')
-  await page.waitForTimeout(300)
-  await page.screenshot({ path: '/tmp/app-1941-light.png' })
 })
