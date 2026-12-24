@@ -35,11 +35,14 @@ export const followSignIn = async () => {
     const { attachFrame } = await waitForBroker()
     const frame = await attachFrame({ iframe, blank: { url: AGENT_PAGE_URL }, cookies: 'synced' })
     // before the page runs anything: FKN asks the person first, and a question they leave open must not come back at each visit
-    lookedForSavedSignIn()
+    lookedForSavedSignIn('day')
     const answer = await frame.evaluate(askAccounts, { url: ACCOUNTS_LIST_URL, origin: AGENT_PAGE_ORIGIN, body: accountsListBody() })
-    if (answer && !accountsListReportsSignOut(answer) && !readSignedIn()) openFollowedSignIn()
+    // FKN opens the page without the account's copy where that takes too long
+    if (!answer) lookedForSavedSignIn('hour')
+    else if (!accountsListReportsSignOut(answer) && !readSignedIn()) openFollowedSignIn()
   } catch (error) {
-    if (loadedLib()?.isPermissionDenied(error)) storeFollow('off')
+    const lib = loadedLib()
+    if (lib?.isLocatorDenied(error) || lib?.isPermissionDenied(error)) storeFollow('off')
   } finally {
     iframe.remove()
     looking = false

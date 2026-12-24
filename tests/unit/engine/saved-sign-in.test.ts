@@ -44,18 +44,23 @@ it("tells the other devices nothing of a session that is this browser's own", as
   expect(updateSettings).not.toHaveBeenCalled()
 })
 
-it('looks for the sign-in of another device once a day, until somebody signs out here', async () => {
+it('looks for the sign-in of another device once a day or an hour, until somebody signs out here', async () => {
   const { clearSignedIn, lookedForSavedSignIn, looksForSavedSignIn, markSignedIn, storeFollow } = await load()
   expect(looksForSavedSignIn()).toBe(false)
   settings.current = { youtubeSignIn: true }
   expect(looksForSavedSignIn()).toBe(true)
-  lookedForSavedSignIn()
+  lookedForSavedSignIn('hour')
   expect(looksForSavedSignIn()).toBe(false)
-  vi.setSystemTime(new Date('2026-12-30T12:00:00Z'))
+  vi.setSystemTime(new Date('2026-12-29T13:00:00Z'))
+  expect(looksForSavedSignIn()).toBe(true)
+  lookedForSavedSignIn('day')
+  vi.setSystemTime(new Date('2026-12-29T23:59:59Z'))
+  expect(looksForSavedSignIn()).toBe(false)
+  vi.setSystemTime(new Date('2026-12-30T00:00:00Z'))
   expect(looksForSavedSignIn()).toBe(true)
 
   // signed in here there is nothing to look for, and once YouTube ended that session another device may have a newer one
-  lookedForSavedSignIn()
+  lookedForSavedSignIn('day')
   markSignedIn()
   expect(looksForSavedSignIn()).toBe(false)
   clearSignedIn()

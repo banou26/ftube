@@ -6,6 +6,7 @@ import type { AuthSource } from './engine/signed-in'
 import { clearThirdPartyCookies, createSessionSync, openAuthWindow } from '@banou/fkn-3p-auth'
 import { youtubeAuthAdapter } from '@banou/fkn-3p-auth/google'
 
+import { within } from './account/sync'
 import { dismissToast, showToast } from './components/ui/toast'
 import { accountsListReportsSignOut, ACCOUNTS_LIST_URL, accountsListBody } from './engine/account-status'
 import type { AgentHostState } from './engine/agent-host'
@@ -101,6 +102,9 @@ const landSignedIn = () => {
   else location.reload()
 }
 
+// a sign-in window that is open meanwhile is on the same jar, and brings the page along when it is done
+const openFollowed = () => { if (!opening && !finishing) openRestoredSession() }
+
 const sessionSync = createSessionSync<TabMessage>({
   channelName: SIGNED_IN_CHANNEL,
   closeOnMessage: (message) => message === SIGNED_IN && !finishing,
@@ -116,7 +120,7 @@ const sessionSync = createSessionSync<TabMessage>({
       return
     }
     if (message === FOLLOWED) {
-      openRestoredSession()
+      openFollowed()
       return
     }
     if (message === SIGNED_OUT || message === SWITCHED) {
@@ -223,9 +227,12 @@ const finishSignIn = async (source: AuthSource = 'cloud') => {
 
 /** Opens the sign-in of another device that works on FTube's own jar here (follow-sign-in.ts), in this tab and every other. */
 export const openFollowedSignIn = () => {
-  markSignedIn('cloud')
+  // until a page loads again it plays as nobody, and FTube's own history keeps what it plays
+  ensureSignedIn('cloud')
+  // where storage takes nothing more, each reload would lead here again
+  if (!readSignedIn()) return
   sessionSync.post(FOLLOWED)
-  openRestoredSession()
+  openFollowed()
 }
 
 const finishAddAccount = async (knownAuthUsers: string[]) => {
@@ -839,6 +846,8 @@ export const signOut = async () => {
   // cleared first, so an engine started meanwhile attaches its page on a jar of its own
   clearPendingAddedAccounts()
   clearSignedIn()
+  // before the jars are empty: a tab closed meanwhile must not find the session there at the next visit
+  storeFollow('off')
   clearSeenSubscriptions()
   clearDismissedNotifications()
   clearUndo()
@@ -851,8 +860,9 @@ export const signOut = async () => {
       await clearJar(SHARED_JAR)
       await clearJar(OWN_JAR)
     } else if (getSettings().youtubeSignIn) {
-      // beside a session of this browser, FTube's jar can hold the sign-in of another device
-      await clearJar(OWN_JAR).catch(() => {})
+      // beside a session of this browser, FTube's jar can hold the sign-in of another device. Nobody waits for FKN there:
+      // this device looks for it no more
+      await within(5_000, () => clearJar(OWN_JAR), () => {})
     }
   } catch (error) {
     markSignedIn(source)
@@ -863,7 +873,6 @@ export const signOut = async () => {
     stopAgentHost()
     throw error
   }
-  storeFollow('off')
   endPlaces()
   sessionSync.post(SIGNED_OUT)
   location.assign('/')

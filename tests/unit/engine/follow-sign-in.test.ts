@@ -16,7 +16,10 @@ vi.mock('../../../src/settings', () => ({ getSettings: () => ({ youtubeSignIn: t
 vi.mock('../../../src/engine/agent-host', () => ({ mountHiddenFrame: () => iframe, keepSignIn: () => false }))
 vi.mock('../../../src/engine/platform', () => ({
   waitForBroker: async () => ({ attachFrame }),
-  loadedLib: () => ({ isPermissionDenied: (error: Error) => error.name === 'PermissionDeniedError' }),
+  loadedLib: () => ({
+    isPermissionDenied: (error: Error) => error.name === 'PermissionDeniedError',
+    isLocatorDenied: (error: Error) => error.name === 'LocatorDeniedError',
+  }),
 }))
 
 const accounts = (loggedOut: boolean) => () =>
@@ -67,17 +70,21 @@ it("opens the sign-in of another device once YouTube knows the person on the coo
 })
 
 it.each([
-  ['the jar has no session', () => { page.cookie = 'PREF=f1; SAPISID=' }, 0],
-  ['YouTube says signed out', () => { page.fetch.mockImplementation(async () => accounts(true)()) }, 1],
-  ['YouTube refuses the session', () => { page.fetch.mockImplementation(async () => new Response('{"error":{"code":401}}', { status: 401 })) }, 1],
-])('opens none when %s, and looks again another day', async (_case, prepare, asked) => {
+  // FKN can bring it after the page opened
+  ['the jar has no session', () => { page.cookie = 'PREF=f1; SAPISID=' }, 0, '2026-12-29T13:00:00Z'],
+  ['YouTube says signed out', () => { page.fetch.mockImplementation(async () => accounts(true)()) }, 1, '2026-12-30T00:00:00Z'],
+  ['YouTube answers with an error', () => { page.fetch.mockImplementation(async () => new Response('{"error":{"code":503}}', { status: 503 })) }, 1, '2026-12-29T13:00:00Z'],
+])('opens none when %s, and looks again later', async (_case, prepare, asked, later) => {
   prepare()
   await followSignIn()
   await followSignIn()
   expect(attachFrame).toHaveBeenCalledOnce()
   expect(page.fetch).toHaveBeenCalledTimes(asked)
   expect(openFollowedSignIn).not.toHaveBeenCalled()
-  vi.setSystemTime(new Date('2026-12-30T12:00:00Z'))
+  vi.setSystemTime(Date.parse(later) - 1)
+  await followSignIn()
+  expect(attachFrame).toHaveBeenCalledOnce()
+  vi.setSystemTime(Date.parse(later))
   await followSignIn()
   expect(attachFrame).toHaveBeenCalledTimes(2)
 })
@@ -90,7 +97,8 @@ it('never asks again once the person refused it in FKN, and not twice a day whil
 
   const later = await visit()
   vi.setSystemTime(new Date('2026-12-30T12:00:00Z'))
-  evaluate.mockRejectedValueOnce(Object.assign(new Error('Permission denied'), { name: 'PermissionDeniedError' }))
+  // what @fkn/lib rejects with once the person presses Not now
+  evaluate.mockRejectedValueOnce(Object.assign(new Error('frame.evaluate: the user did not grant evaluation here'), { name: 'LocatorDeniedError' }))
   await later.followSignIn()
   expect(store.get(FOLLOW_KEY)).toBe('off')
   expect(openFollowedSignIn).not.toHaveBeenCalled()

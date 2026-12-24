@@ -513,7 +513,8 @@ const warmAfter = (milestone: Milestone, warm: () => void) => {
   setTimeout(once, GIVE_UP_MS)
 }
 
-// the settings that tell of a sign-in on another device can come from the FKN account later than the page
+// the settings that tell of a sign-in on another device can come from the FKN account later than the page, and nobody looks in
+// a tab in the background
 const followSignIn = () => {
   if (looksForSavedSignIn()) void import('./engine/follow-sign-in').then(({ followSignIn: follow }) => follow()).catch(() => {})
 }
@@ -521,6 +522,7 @@ if (!bootEmbedSurface) {
   onStartupMilestone('answered', () => {
     followSignIn()
     subscribeSettings(followSignIn)
+    document.addEventListener('visibilitychange', followSignIn)
   })
 }
 

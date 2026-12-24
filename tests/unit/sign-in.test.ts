@@ -493,21 +493,52 @@ describe('the sign-in window', () => {
     expect(lib.attachFrame).toHaveBeenCalledTimes(1)
   })
 
-  it('opens the sign-in of another device in every tab', async () => {
-    const { stored } = install(fakeLogin())
+  describe('the sign-in of another device', () => {
     const opened: string[] = []
+    beforeEach(() => { opened.length = 0 })
     const openTab = async (name: string) => {
       vi.resetModules()
       const { setSessionRecoveryHandler } = await import('../../src/engine/session-recovery')
       setSessionRecoveryHandler(() => { opened.push(name) })
-      return import('../../src/sign-in')
+      const { noteAccount, usesAccount } = await import('../../src/engine/signed-in')
+      // as the session answered when nobody was signed in
+      noteAccount(false)
+      return { ...await import('../../src/sign-in'), usesAccount }
     }
-    const tab = await openTab('one')
-    await openTab('two')
-    tab.openFollowedSignIn()
-    await poll()
-    expect(opened).toEqual(['one', 'two'])
-    expect(stored).toMatchObject({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'synced' })
+
+    it('opens in every tab, and what plays there until the page loads again stays in FTube\'s own history', async () => {
+      const { stored } = install(fakeLogin())
+      const tab = await openTab('one')
+      await openTab('two')
+      tab.openFollowedSignIn()
+      await poll()
+      expect(opened).toEqual(['one', 'two'])
+      expect(stored).toMatchObject({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'synced' })
+      expect(tab.usesAccount()).toBe(false)
+    })
+
+    it('loads no page again under a sign-in window that is open', async () => {
+      install(fakeLogin())
+      const [tab, other] = [await openTab('one'), await openTab('two')]
+      tab.signIn()
+      await poll()
+      tab.openFollowedSignIn()
+      await poll()
+      expect(opened).toEqual(['two'])
+      other.openFollowedSignIn()
+      await poll()
+      expect(opened).toEqual(['two', 'two'])
+    })
+
+    it('opens nowhere while the browser stores nothing more, or every page would load again and again', async () => {
+      install(fakeLogin())
+      const tab = await openTab('one')
+      await openTab('two')
+      vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+      tab.openFollowedSignIn()
+      await poll()
+      expect(opened).toEqual([])
+    })
   })
 
   it.each([false, true])('checks the first answer after a confirmed sign-in once (signed in: %s)', async (signedIn) => {

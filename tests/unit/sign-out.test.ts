@@ -83,11 +83,18 @@ describe('signing out', () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.unstubAllGlobals()
   })
 
   it("resets the engine and detaches the FKN page before clearing both of FKN's jars, then loads every tab again", async () => {
     const { stored, reload } = install()
+    let followAtAttach: string | undefined
+    attachFrame.mockImplementationOnce(async (options: { cookies: string }) => {
+      calls.push(`attach ${options.cookies}`)
+      followAtAttach = stored[FOLLOW_KEY]
+      return { clearCookies }
+    })
     const tab = await import('../../src/sign-in')
     vi.resetModules()
     await import('../../src/sign-in')
@@ -102,7 +109,8 @@ describe('signing out', () => {
       expect(attachFrame).toHaveBeenCalledWith({ iframe, cookies, domains: ['www.youtube.com', 'accounts.google.com'] })
     }
     expect(stored[SIGNED_IN_KEY]).toBeUndefined()
-    // a sign-in of another device does not come here by itself after that
+    // no sign-in comes here by itself after that, also where the tab closes before the jars are empty
+    expect(followAtAttach).toBe('off')
     expect(stored[FOLLOW_KEY]).toBe('off')
     expect(stored[AUTH_USER_KEY]).toBeUndefined()
     expect(stored[CHANNEL_KEY]).toBeUndefined()
@@ -128,14 +136,17 @@ describe('signing out', () => {
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
   })
 
-  it('a clear that fails rejects, loads nothing again and keeps the tab signed in', async () => {
+  it.each(['persistent', 'synced'])('a clear that fails rejects, loads nothing again and keeps the tab signed in (%s)', async (jar) => {
     const { stored, assign } = install()
+    if (jar === 'synced') clearCookies.mockResolvedValueOnce(undefined)
     clearCookies.mockRejectedValueOnce(new Error('frame.clearCookies: the render proxy did not answer within 30000ms'))
     const { signOut } = await import('../../src/sign-in')
     await expect(signOut()).rejects.toThrow(/did not answer/)
+    expect(calls.filter(call => call.startsWith('attach')).at(-1)).toBe(`attach ${jar}`)
     expect(calls).toContain('remove the frame')
     expect(assign).not.toHaveBeenCalled()
     expect(stored[SIGNED_IN_KEY]).toBe('1')
+    expect(stored[FOLLOW_KEY]).toBeUndefined()
     expect(stored[AUTH_USER_KEY]).toBe('2')
     expect(stored[CHANNEL_KEY]).toBe(BRAND_PAGE_ID)
   })
@@ -166,23 +177,24 @@ describe('signing out', () => {
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
   })
 
-  it("clears FTube's own jar beside a session of this browser once the account has a sign-in, and signs out when FKN cannot", async () => {
-    for (const fails of [false, true]) {
-      vi.resetModules()
-      channels.clear()
-      calls.length = 0
-      const { stored } = install()
-      stored[AUTH_SOURCE_KEY] = 'browser'
-      stored['yt-client:settings'] = JSON.stringify({ youtubeSignIn: true })
-      if (fails) clearCookies.mockRejectedValueOnce(new Error('frame.clearCookies: the render proxy did not answer within 30000ms'))
-      const { signOut } = await import('../../src/sign-in')
-      await signOut()
-      expect(calls).toEqual([
-        'reset identity', 'reset engine', 'detach the page',
-        'attach synced', ...(fails ? [] : ['clear cookies']), 'remove the frame', 'go to /',
-      ])
-      expect(stored[SIGNED_IN_KEY]).toBeUndefined()
-    }
+  it.each(['clears', 'fails', 'does not answer'])("clears FTube's own jar beside a session of this browser once the account has a sign-in, and signs out all the same (FKN %s)", async (fkn) => {
+    vi.useFakeTimers()
+    const { stored } = install()
+    stored[AUTH_SOURCE_KEY] = 'browser'
+    stored['yt-client:settings'] = JSON.stringify({ youtubeSignIn: true })
+    if (fkn === 'fails') clearCookies.mockRejectedValueOnce(new Error('frame.clearCookies: the render proxy did not answer within 30000ms'))
+    if (fkn === 'does not answer') clearCookies.mockReturnValueOnce(new Promise(() => {}))
+    const { signOut } = await import('../../src/sign-in')
+    const done = signOut()
+    await vi.advanceTimersByTimeAsync(5_000)
+    await done
+    expect(calls).toEqual([
+      'reset identity', 'reset engine', 'detach the page', 'attach synced',
+      ...(fkn === 'clears' ? ['clear cookies', 'remove the frame'] : fkn === 'fails' ? ['remove the frame'] : []),
+      'go to /',
+    ])
+    expect(stored[SIGNED_IN_KEY]).toBeUndefined()
+    expect(stored[FOLLOW_KEY]).toBe('off')
   })
 
   it.each(['cloud', 'browser'])('forgets where videos were left, those that play in any tab too (%s, APP-2137)', async (source) => {
