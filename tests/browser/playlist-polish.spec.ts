@@ -23,108 +23,107 @@ const holdEngine = async (page: Page) => {
   return release
 }
 
-for (const theme of ['dark', 'light'] as const) {
-  test(`renders ambient hero, direct Share, and expandable description on desktop in ${theme} mode`, async ({ page }) => {
-    test.setTimeout(240_000)
-    const errors = collectPageErrors(page)
-    await page.setViewportSize({ width: 1440, height: 900 })
-    await page.addInitScript((chosenTheme) => {
-      if (window !== top) return
-      localStorage.setItem('yt-client:settings', JSON.stringify({ theme: chosenTheme, themeChosen: true }))
-      const copied: string[] = []
-      Object.assign(window, { __copiedLinks: copied })
-      Object.defineProperty(navigator, 'clipboard', {
-        configurable: true,
-        value: {
-          writeText: (text: string) => {
-            copied.push(text)
-            return Promise.resolve()
-          },
+// in light mode, which shows whether the page's own colours reach the hero
+test('renders ambient hero, direct Share, and expandable description on desktop', async ({ page }) => {
+  test.setTimeout(240_000)
+  const errors = collectPageErrors(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => {
+    if (window !== top) return
+    localStorage.setItem('yt-client:settings', JSON.stringify({ theme: 'light', themeChosen: true }))
+    const copied: string[] = []
+    Object.assign(window, { __copiedLinks: copied })
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: (text: string) => {
+          copied.push(text)
+          return Promise.resolve()
         },
-      })
-    }, theme)
-
-    await page.goto(PLAYLIST_PATH)
-    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
-    await expect(page.locator('.rows .row').first()).toBeVisible({ timeout: 120_000 })
-
-    const side = page.locator('section.playlist-summary.ambient')
-    await expect(side).toBeVisible()
-
-    const backdrop = side.locator('.ambient-backdrop')
-    const backdropImg = backdrop.locator('img')
-    await expect(backdropImg).toBeAttached()
-    await expect.poll(() => backdropImg.evaluate(img => (img as HTMLImageElement).naturalWidth), { timeout: 30_000 }).toBeGreaterThan(0)
-
-    const sideStyle = await side.evaluate((element) => {
-      const computed = getComputedStyle(element)
-      const backdropEl = element.querySelector('.ambient-backdrop')!
-      const imgEl = backdropEl.querySelector('img')!
-      return {
-        position: computed.position,
-        overflow: computed.overflow,
-        backdropPointerEvents: getComputedStyle(backdropEl).pointerEvents,
-        imgFilter: getComputedStyle(imgEl).filter,
-        headingColor: getComputedStyle(element.querySelector('.heading')!).color,
-      }
+      },
     })
-    expect(sideStyle.position).toBe('relative')
-    expect(sideStyle.overflow).toBe('hidden')
-    expect(sideStyle.backdropPointerEvents).toBe('none')
-    expect(sideStyle.imgFilter).toContain('blur')
-    expect(sideStyle.headingColor).toBe('rgb(255, 255, 255)')
-
-    // The horizontal summary makes the entire content column available to the rows.
-    const cover = (await side.locator('.cover').boundingBox())!
-    const title = (await side.locator('.heading').boundingBox())!
-    const summary = (await side.boundingBox())!
-    const row = (await page.locator('.rows .row').first().boundingBox())!
-    expect(cover.x + cover.width).toBeLessThan(title.x)
-    expect(row.y).toBeGreaterThan(summary.y + summary.height)
-    expect(row.width).toBeCloseTo(summary.width, 0)
-    // The public playlist can fit almost entirely at 900px. Force a short viewport for the scrolling check.
-    await page.setViewportSize({ width: 1440, height: 420 })
-    await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }))
-    await expect(side).not.toBeInViewport()
-    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
-
-    await page.setViewportSize({ width: 1440, height: 900 })
-
-    // Direct circular Share button without redundant overflow menu
-    const actions = side.locator('.actions')
-    await expect(actions.getByRole('button', { name: 'More actions' })).toHaveCount(0)
-    const shareButton = actions.locator('button.round[aria-label="Share"][title="Share"]')
-    await expect(shareButton).toBeVisible()
-    await shareButton.click()
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __copiedLinks: string[] }).__copiedLinks)).toEqual([
-      `https://youtube.fkn.app${PLAYLIST_PATH}`,
-    ])
-    await expect(page.getByText('Link copied to clipboard')).toBeVisible()
-
-    // Expandable description with ...more / Show less toggle
-    const description = side.locator('.description')
-    await expect(description).toBeVisible()
-    const toggle = side.locator('button.description-toggle')
-    await expect(toggle).toHaveText('...more')
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
-
-    const collapsedHeight = (await description.boundingBox())!.height
-    expect(collapsedHeight).toBeLessThanOrEqual(56)
-
-    await toggle.click()
-    await expect(toggle).toHaveText('Show less')
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    const expandedHeight = (await description.boundingBox())!.height
-    expect(expandedHeight).toBeGreaterThan(collapsedHeight)
-
-    await toggle.click()
-    await expect(toggle).toHaveText('...more')
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    expect((await description.boundingBox())!.height).toBeCloseTo(collapsedHeight, 0)
-
-    expect(errors).toEqual([])
   })
-}
+
+  await page.goto(PLAYLIST_PATH)
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await expect(page.locator('.rows .row').first()).toBeVisible({ timeout: 120_000 })
+
+  const side = page.locator('section.playlist-summary.ambient')
+  await expect(side).toBeVisible()
+
+  const backdrop = side.locator('.ambient-backdrop')
+  const backdropImg = backdrop.locator('img')
+  await expect(backdropImg).toBeAttached()
+  await expect.poll(() => backdropImg.evaluate(img => (img as HTMLImageElement).naturalWidth), { timeout: 30_000 }).toBeGreaterThan(0)
+
+  const sideStyle = await side.evaluate((element) => {
+    const computed = getComputedStyle(element)
+    const backdropEl = element.querySelector('.ambient-backdrop')!
+    const imgEl = backdropEl.querySelector('img')!
+    return {
+      position: computed.position,
+      overflow: computed.overflow,
+      backdropPointerEvents: getComputedStyle(backdropEl).pointerEvents,
+      imgFilter: getComputedStyle(imgEl).filter,
+      headingColor: getComputedStyle(element.querySelector('.heading')!).color,
+    }
+  })
+  expect(sideStyle.position).toBe('relative')
+  expect(sideStyle.overflow).toBe('hidden')
+  expect(sideStyle.backdropPointerEvents).toBe('none')
+  expect(sideStyle.imgFilter).toContain('blur')
+  expect(sideStyle.headingColor).toBe('rgb(255, 255, 255)')
+
+  // The horizontal summary makes the entire content column available to the rows.
+  const cover = (await side.locator('.cover').boundingBox())!
+  const title = (await side.locator('.heading').boundingBox())!
+  const summary = (await side.boundingBox())!
+  const row = (await page.locator('.rows .row').first().boundingBox())!
+  expect(cover.x + cover.width).toBeLessThan(title.x)
+  expect(row.y).toBeGreaterThan(summary.y + summary.height)
+  expect(row.width).toBeCloseTo(summary.width, 0)
+  // The public playlist can fit almost entirely at 900px. Force a short viewport for the scrolling check.
+  await page.setViewportSize({ width: 1440, height: 420 })
+  await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }))
+  await expect(side).not.toBeInViewport()
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+
+  // Direct circular Share button without redundant overflow menu
+  const actions = side.locator('.actions')
+  await expect(actions.getByRole('button', { name: 'More actions' })).toHaveCount(0)
+  const shareButton = actions.locator('button.round[aria-label="Share"][title="Share"]')
+  await expect(shareButton).toBeVisible()
+  await shareButton.click()
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __copiedLinks: string[] }).__copiedLinks)).toEqual([
+    `https://youtube.fkn.app${PLAYLIST_PATH}`,
+  ])
+  await expect(page.getByText('Link copied to clipboard')).toBeVisible()
+
+  // Expandable description with ...more / Show less toggle
+  const description = side.locator('.description')
+  await expect(description).toBeVisible()
+  const toggle = side.locator('button.description-toggle')
+  await expect(toggle).toHaveText('...more')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+
+  const collapsedHeight = (await description.boundingBox())!.height
+  expect(collapsedHeight).toBeLessThanOrEqual(56)
+
+  await toggle.click()
+  await expect(toggle).toHaveText('Show less')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  const expandedHeight = (await description.boundingBox())!.height
+  expect(expandedHeight).toBeGreaterThan(collapsedHeight)
+
+  await toggle.click()
+  await expect(toggle).toHaveText('...more')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect((await description.boundingBox())!.height).toBeCloseTo(collapsedHeight, 0)
+
+  expect(errors).toEqual([])
+})
 
 test('keeps CLS below 0.10 and avoids horizontal overflow on phone 390x844', async ({ page }) => {
   test.setTimeout(240_000)
