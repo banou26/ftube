@@ -1,8 +1,9 @@
 import type { Locator, Page } from '@playwright/test'
 
 import { PLAYBACK_REFUSED } from '../../src/frame/protocol'
-import { holdEnginePlayback, installEngineHook } from './mock-engine'
-import { expect, hideFknNotice, plainTest, startCaptionsOff, test } from './test'
+import { installEngineHook } from './mock-engine'
+import { setupShortsRoutes } from './mock-shorts'
+import { expect, plainTest, startCaptionsOff, test } from './test'
 
 // the refusal yt-client was given for the Short aOAe17zPggA on 2026-11-10
 const REFUSAL = `${PLAYBACK_REFUSED}${JSON.stringify({ title: 'Video unavailable', description: 'The uploader has not made this video available in your country', final: true })}`
@@ -52,13 +53,16 @@ const center = async (locator: Locator) => {
 }
 
 test('at phone width each Short\'s buttons sit on it, and Comments opens a sheet', async ({ page }) => {
-  test.setTimeout(240_000)
-  await hideFknNotice(page)
-  await holdEnginePlayback(page)
+  await setupShortsRoutes(page)
+  await installEngineHook(page, () => ({
+    call: ({ method, args, next }) => method === 'comments'
+      ? { items: [{ id: 'comment-1', author: { id: 'UCviewer', name: 'Viewer' }, text: 'A comment', runs: [{ text: 'A comment' }], replyCount: 0, replies: [] }] }
+      : next(...args),
+  }))
   await page.setViewportSize({ width: 412, height: 860 })
   await page.goto('/shorts?play=1')
   const slides = page.locator('[data-short-id]')
-  await expect(slides.nth(1)).toBeAttached({ timeout: 120_000 })
+  await expect(slides.nth(1)).toBeAttached({ timeout: 30_000 })
 
   for (const index of [0, 1]) {
     const slide = slides.nth(index)
@@ -82,7 +86,7 @@ test('at phone width each Short\'s buttons sit on it, and Comments opens a sheet
   await page.mouse.click(x, y)
   const sheet = slide.getByRole('complementary', { name: 'Comments' })
   await expect(sheet).toBeVisible()
-  await expect(sheet.locator('.comment-text, .disabled-notice').first()).toBeVisible({ timeout: 60_000 })
+  await expect(sheet.getByText('A comment', { exact: true })).toBeVisible()
   const box = (await sheet.boundingBox())!
   expect(box.x).toBeGreaterThanOrEqual(0)
   expect(box.x + box.width).toBeLessThanOrEqual(412)
@@ -99,17 +103,16 @@ test('at phone width each Short\'s buttons sit on it, and Comments opens a sheet
   expect(shownShort(page)).toBe(await slide.getAttribute('data-short-id'))
 })
 
-plainTest('a Short YouTube refuses is passed over for the next one', async ({ page }) => {
-  test.setTimeout(240_000)
+test('a Short YouTube refuses is passed over for the next one', async ({ page }) => {
+  await setupShortsRoutes(page)
   await refuseFirstShort(page, REFUSAL)
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/shorts?play=1')
-  await expect.poll(() => page.evaluate(() => (window as unknown as Refused).refusedShort), { timeout: 120_000 }).toBeTruthy()
-  const refused = (await page.evaluate(() => (window as unknown as Refused).refusedShort))!
+  await expect.poll(() => page.evaluate(() => (window as unknown as Refused).refusedShort), { timeout: 30_000 }).toBe('shortvid001')
 
-  await expect(page.locator(`[data-short-id="${refused}"]`)).toHaveCount(0, { timeout: 30_000 })
-  await expect.poll(() => shownShort(page)).not.toBe(refused)
-  await playing(page.locator(`[data-short-id="${shownShort(page)}"]`))
+  await expect(page.locator('[data-short-id="shortvid001"]')).toHaveCount(0)
+  await expect.poll(() => shownShort(page)).toBe('shortvid002')
+  await playing(page.locator('[data-short-id="shortvid002"]'))
   await expect(page.getByText('Video unavailable')).toHaveCount(0)
 })
 
@@ -127,30 +130,7 @@ test('a refused Short the address names says so in the middle, off its title', a
   expect(shownShort(page)).toBe(NAMED_SHORT)
 })
 
-plainTest('the arrow keys move between Shorts as soon as one plays, without a click', async ({ page }) => {
-  test.setTimeout(240_000)
-  await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto('/shorts?play=1')
-  await expect(page).toHaveURL(/\/shorts\/[\w-]{11}$/, { timeout: 120_000 })
-  // whichever Short is up once one plays, since a refused one is passed over
-  await expect.poll(() => page.locator(`[data-short-id="${shownShort(page)}"] video`).evaluate(video => {
-    const element = video as HTMLVideoElement
-    return !element.paused && element.currentTime > 0.3
-  }, undefined, { timeout: 1_000 }).catch(() => false), { timeout: 120_000 }).toBe(true)
-  const firstId = shownShort(page)
-  const first = page.locator(`[data-short-id="${firstId}"]`)
-  const nextId = (await page.locator(`[data-short-id="${firstId}"] + [data-short-id]`).getAttribute('data-short-id'))!
-
-  await page.keyboard.press('ArrowDown')
-  await expect.poll(() => shownShort(page), { timeout: 10_000 }).toBe(nextId)
-  await playing(page.locator(`[data-short-id="${nextId}"]`))
-
-  await page.keyboard.press('ArrowUp')
-  await expect.poll(() => shownShort(page), { timeout: 10_000 }).toBe(firstId)
-  await playing(first)
-})
-
-plainTest('the next Short preloads while paused and plays immediately on ArrowDown without reopening playback', async ({ page }) => {
+plainTest('the next Short preloads while paused and plays immediately on ArrowDown, without a click or reopening playback', async ({ page }) => {
   test.setTimeout(240_000)
   await trackOpenPlayback(page)
   await page.setViewportSize({ width: 1280, height: 900 })
@@ -217,8 +197,39 @@ plainTest('the next Short preloads while paused and plays immediately on ArrowDo
   expect(callsAfterUp.filter(id => id === nextId)).toHaveLength(1)
 })
 
+/** A channel whose Home and Shorts tab, and a search whose one shelf, have ten made-up Shorts. The channel's go on in its own sequence. */
+const answerWithShorts = (page: Page) => installEngineHook(page, () => {
+  const shorts = (tag: string, count: number) => Array.from({ length: count }, (_, index) => ({
+    id: tag.padEnd(9, '0') + String(index).padStart(2, '0'), title: `${tag} ${index}`, isShort: true, badges: [], shortsSequence: `seq-${tag}`,
+  }))
+  return {
+    call: ({ method, args, next }) => {
+      if (method === 'channel') {
+        const tab = args[1] ?? 'HOME'
+        const tiles = shorts('channel', 10)
+        return {
+          channel: { id: 'UCchannel', name: 'Channel One', handle: '@MKBHD' },
+          videos: { items: tab === 'SHORTS' ? tiles : [], playlists: [] },
+          availableTabs: ['HOME', 'SHORTS'], tab, sortOptions: [], sortMenu: false, filterOptions: [],
+          home: tab === 'HOME'
+            ? { shelves: [{ title: 'Shorts', videos: [], shorts: tiles, playlists: [], channels: [], games: [], posts: [] }] }
+            : undefined,
+        }
+      }
+      if (method === 'search') {
+        return { results: [{ kind: 'shelf', title: 'Shorts', videos: [], shorts: shorts('search', 10) }], refinements: [], unwatchedChip: false }
+      }
+      if (method === 'shorts') {
+        return { items: [{ id: args[0] }, ...shorts(args[2] === 'seq-channel' ? 'channel' : 'other', 6).slice(2)] }
+      }
+      return next(...args)
+    },
+  }
+})
+
 test('a channel Home\'s and a search\'s Shorts shelves draw youtube.com\'s 2:3 tiles', async ({ page }) => {
-  test.setTimeout(240_000)
+  await setupShortsRoutes(page)
+  await answerWithShorts(page)
   await page.setViewportSize({ width: 1280, height: 900 })
   const sizeOf = (thumb: Locator) => thumb.evaluate(link => {
     const box = link.getBoundingClientRect()
@@ -228,70 +239,55 @@ test('a channel Home\'s and a search\'s Shorts shelves draw youtube.com\'s 2:3 t
   // youtube.com's tiles on @MKBHD's Home shelf, measured signed out on 2026-11-10
   await page.goto('/@MKBHD')
   const shelfTile = page.locator('main a.thumb[href^="/shorts/"]').first()
-  await expect(shelfTile).toBeVisible({ timeout: 120_000 })
+  await expect(shelfTile).toBeVisible({ timeout: 30_000 })
   expect(await sizeOf(shelfTile)).toEqual({ width: 210, height: 315 })
 
   // 219x329 on the same day's "rick astley" search
   await page.goto('/results?search_query=rick+astley')
   const searchTile = page.locator('main a.thumb[href^="/shorts/"]').first()
-  await expect(searchTile).toBeVisible({ timeout: 120_000 })
+  await expect(searchTile).toBeVisible({ timeout: 30_000 })
   const { width, height } = await sizeOf(searchTile)
   expect(height / width).toBeCloseTo(3 / 2, 2)
 })
 
-test('Share on a Shorts tile and in the Shorts player gives the Short\'s /shorts/ link', async ({ page, context, baseURL }) => {
-  test.setTimeout(240_000)
-  const origin = new URL(baseURL!).origin
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
-  await holdEnginePlayback(page)
+test('a Short opened from a channel\'s Shorts tab moves on through that channel\'s Shorts', async ({ page }) => {
+  await setupShortsRoutes(page)
+  await answerWithShorts(page)
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/@MKBHD/shorts')
-  const tile = page.locator('main article').filter({ has: page.locator('a.thumb[href^="/shorts/"]') }).first()
-  await expect(tile).toBeVisible({ timeout: 120_000 })
-  const id = (await tile.locator('a.thumb').getAttribute('href'))!.slice('/shorts/'.length)
-  await tile.getByRole('button', { name: /^More actions for / }).click()
-  await page.getByRole('menu', { name: /^More actions for / }).getByRole('menuitem', { name: 'Share', exact: true }).click()
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(`https://youtube.fkn.app/shorts/${id}`)
+  await page.locator('main article a.thumb[href="/shorts/channel0001"]').click({ timeout: 30_000 })
+  // youtube.com keeps the plain address, and reads the next Shorts off the sequence the tile carries
+  await expect(page).toHaveURL('/shorts/channel0001')
+  const later = page.locator('[data-short-id="channel0001"] ~ [data-short-id]')
+  await expect.poll(() => later.evaluateAll(slides => slides.map(slide => (slide as HTMLElement).dataset.shortId)))
+    .toEqual(['channel0002', 'channel0003', 'channel0004', 'channel0005'])
 
-  await page.goto(`/shorts/${NAMED_SHORT}`)
-  await page.locator(`[data-short-id="${NAMED_SHORT}"]`).getByRole('button', { name: 'Share', exact: true }).click({ timeout: 120_000 })
-  const dialog = page.getByRole('dialog', { name: 'Share' })
-  await expect(dialog.getByRole('textbox', { name: 'Share link' })).toHaveValue(`https://youtube.fkn.app/shorts/${NAMED_SHORT}`)
-  // youtube.com's Shorts player's sheet has no Embed and no Start at (measured signed out at 1280 px, 2026-11-10)
-  await expect(dialog.locator('.target')).toHaveText(['Social', 'Messages', 'WhatsApp', 'Facebook', 'X', 'Email', 'Reddit', 'Pinterest', 'LinkedIn'])
-  await expect(dialog.getByRole('checkbox')).toHaveCount(0)
+  await page.keyboard.press('ArrowDown')
+  await expect.poll(() => shownShort(page)).toBe('channel0002')
 })
 
-test('a Short opened from a channel\'s Shorts tab moves on through that channel\'s Shorts', async ({ page }) => {
+test('YouTube still sends a channel\'s Shorts shelf, and that channel\'s next Shorts for a tile', { tag: '@youtube' }, async ({ page }) => {
   test.setTimeout(240_000)
-  await holdEnginePlayback(page)
-  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('/@MKBHD')
+  await expect(page.locator('main a.thumb[href^="/shorts/"]').first()).toBeVisible({ timeout: 120_000 })
+
   await page.goto('/@MKBHD/shorts')
   const thumbs = page.locator('main article a.thumb[href^="/shorts/"]')
   await expect(thumbs.nth(1)).toBeVisible({ timeout: 120_000 })
-  const channelShorts = await thumbs.evaluateAll(links => links.map(link => link.getAttribute('href')!.slice('/shorts/'.length)))
-  const seed = channelShorts[1]!
-
+  const ids = await thumbs.evaluateAll(links => links.map(link => link.getAttribute('href')!.slice('/shorts/'.length)))
   await thumbs.nth(1).click()
-  // youtube.com keeps the plain address, and reads the next Shorts off the sequence the tile carries
-  await expect(page).toHaveURL(`/shorts/${seed}`)
-  const later = page.locator(`[data-short-id="${seed}"] ~ [data-short-id]`)
+  const later = page.locator(`[data-short-id="${ids[1]}"] ~ [data-short-id]`)
   await expect(later.nth(3)).toBeAttached({ timeout: 120_000 })
   const next = await later.evaluateAll(slides => slides.map(slide => (slide as HTMLElement).dataset.shortId!))
-  const inChannel = next.filter(id => channelShorts.includes(id))
-  expect(inChannel.length, `the Shorts after it, ${next.join(' ')}, are mostly another feed's`).toBeGreaterThan(next.length / 2)
-
-  await page.keyboard.press('ArrowDown')
-  await expect.poll(() => shownShort(page), { timeout: 10_000 }).toBe(next[0])
+  expect(next.filter(id => ids.includes(id)), `none of the Shorts after it, ${next.join(' ')}, is the channel's`).not.toEqual([])
 })
 
 test('Shorts fills full viewport height and renders play, volume bar, fullscreen and counts', async ({ page }) => {
-  test.setTimeout(240_000)
-  await holdEnginePlayback(page)
+  await setupShortsRoutes(page)
   await page.setViewportSize({ width: 1440, height: 1080 })
-  await page.goto(`/shorts/${NAMED_SHORT}`)
-  const slide = page.locator(`[data-short-id="${NAMED_SHORT}"]`)
-  await expect(slide.locator('.views')).toBeVisible({ timeout: 120_000 })
+  await page.goto('/shorts/shortvid001')
+  const slide = page.locator('[data-short-id="shortvid001"]')
+  await expect(slide.locator('.views')).toBeVisible({ timeout: 30_000 })
 
   const stage = (await slide.locator('.stage').boundingBox())!
   // 1080 - 56 header - 24 vertical padding = 1000px (previously capped at 817px)
@@ -318,40 +314,33 @@ const overlaps = (
 ) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
 
 test('active Short sets document.title and updates when moving to the next Short', async ({ page }) => {
-  test.setTimeout(240_000)
-  await holdEnginePlayback(page)
-  await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto(`/shorts/${NAMED_SHORT}`)
-
-  await expect(page).toHaveTitle(/Refuse To Give Up.* - FTube/, { timeout: 120_000 })
-  expect(await page.title()).not.toBe('Shorts - FTube')
-
-  const nextSlide = page.locator(`[data-short-id="${NAMED_SHORT}"] + [data-short-id]`)
-  await expect(nextSlide).toBeAttached({ timeout: 60_000 })
-  const nextId = (await nextSlide.getAttribute('data-short-id'))!
+  await setupShortsRoutes(page)
+  await page.goto('/shorts/shortvid001')
+  await expect(page).toHaveTitle('Vertical Short One - FTube', { timeout: 30_000 })
+  await expect(page.locator('[data-short-id="shortvid002"]')).toBeAttached()
 
   await page.keyboard.press('ArrowDown')
-  await expect.poll(() => shownShort(page), { timeout: 10_000 }).toBe(nextId)
-  await expect(nextSlide.locator('.short-title')).toHaveText(/\S/, { timeout: 60_000 })
-  const nextTitle = (await nextSlide.locator('.short-title').textContent())!.trim()
-  await expect(page).toHaveTitle(`${nextTitle} - FTube`, { timeout: 15_000 })
+  await expect.poll(() => shownShort(page)).toBe('shortvid002')
+  await expect(page).toHaveTitle('Vertical Short Two - FTube')
 })
 
 test('captions toggle in Shorts top bar turns captions on and off with zero page errors', async ({ page }) => {
-  test.setTimeout(240_000)
   const pageErrors: Error[] = []
   page.on('pageerror', error => pageErrors.push(error))
+  await setupShortsRoutes(page)
   await startCaptionsOff(page)
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto(`/shorts/${NAMED_SHORT}`)
+  await page.goto('/shorts/shortvid001')
 
-  const slide = page.locator(`[data-short-id="${NAMED_SHORT}"]`)
+  const slide = page.locator('[data-short-id="shortvid001"]')
+  const video = slide.locator('video')
   const topBar = slide.locator('.top-bar')
   const ccOff = topBar.getByRole('button', { name: 'Turn on captions', exact: true })
   const ccOn = topBar.getByRole('button', { name: 'Turn off captions', exact: true })
 
-  await expect(ccOff).toBeVisible({ timeout: 120_000 })
+  await expect(ccOff).toBeVisible({ timeout: 30_000 })
   await expect(ccOff).toHaveAttribute('aria-pressed', 'false')
+  await expect(video).not.toHaveAttribute('data-caption-track')
 
   await ccOff.click()
   await expect(ccOn).toBeVisible()
@@ -360,9 +349,7 @@ test('captions toggle in Shorts top bar turns captions on and off with zero page
   const storedOn = await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}') as { captionsEnabled?: boolean, captionsChosen?: boolean })
   expect(storedOn).toMatchObject({ captionsEnabled: true, captionsChosen: true })
 
-  await expect.poll(() => slide.locator('video').evaluate(video =>
-    [...(video as HTMLVideoElement).textTracks].some(track => track.mode === 'showing' && (track.cues?.length ?? 0) > 0),
-  ), { timeout: 60_000 }).toBe(true)
+  await expect(video).toHaveAttribute('data-caption-track', 'en-cap')
 
   await page.keyboard.press('c')
   await expect(ccOff).toBeVisible()
@@ -371,23 +358,19 @@ test('captions toggle in Shorts top bar turns captions on and off with zero page
   const storedOff = await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}') as { captionsEnabled?: boolean, captionsChosen?: boolean })
   expect(storedOff).toMatchObject({ captionsEnabled: false, captionsChosen: true })
 
-  await expect.poll(() => slide.locator('video').evaluate(video =>
-    [...(video as HTMLVideoElement).textTracks].filter(track => track.mode === 'showing').length,
-  ), { timeout: 15_000 }).toBe(0)
+  await expect(video).not.toHaveAttribute('data-caption-track')
 
   expect(pageErrors).toStrictEqual([])
 })
 
 test('at 390x844 phone width rail controls stay inside the stage and clear of metadata', async ({ page }) => {
-  test.setTimeout(240_000)
-  await hideFknNotice(page)
-  await holdEnginePlayback(page)
+  await setupShortsRoutes(page)
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto(`/shorts/${NAMED_SHORT}`)
+  await page.goto('/shorts/shortvid001')
 
-  const slide = page.locator(`[data-short-id="${NAMED_SHORT}"]`)
-  await expect(slide.locator('.views')).toBeVisible({ timeout: 120_000 })
-  await expect(slide.locator('.rail-channel')).toBeVisible({ timeout: 60_000 })
+  const slide = page.locator('[data-short-id="shortvid001"]')
+  await expect(slide.locator('.views')).toBeVisible({ timeout: 30_000 })
+  await expect(slide.locator('.rail-channel')).toBeVisible()
 
   const stage = (await slide.locator('.stage').boundingBox())!
   const byline = (await slide.locator('.byline').boundingBox())!

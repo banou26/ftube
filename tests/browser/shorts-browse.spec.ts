@@ -153,4 +153,15 @@ test('an open share dialog picks up the active Short’s title even when its seq
   await expect(target).toHaveAttribute('href', `https://twitter.com/intent/tweet?url=${encodeURIComponent(link)}&text=Chosen%20clip`)
   await expect(dialog.getByRole('link', { name: 'Pinterest' }))
     .toHaveAttribute('href', `https://pinterest.com/pin/create/button/?url=${encodeURIComponent(link)}&description=Chosen%20clip&is_video=true`)
+  // youtube.com's Shorts player's sheet has no Embed and no Start at (measured signed out at 1280 px, 2026-11-10)
+  await expect(dialog.locator('.target')).toHaveText(['Social', 'Messages', 'WhatsApp', 'Facebook', 'X', 'Email', 'Reddit', 'Pinterest', 'LinkedIn'])
+  await expect(dialog.getByRole('checkbox')).toHaveCount(0)
+})
+
+test('Share in a Shorts tile\'s menu copies the Short\'s /shorts/ link', async ({ page, context, baseURL }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL!).origin })
+  const main = await open(page)
+  await main.getByRole('button', { name: 'More actions for shorts clip 1', exact: true }).click()
+  await page.getByRole('menu', { name: /^More actions for / }).getByRole('menuitem', { name: 'Share', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('https://youtube.fkn.app/shorts/shor0000001')
 })
