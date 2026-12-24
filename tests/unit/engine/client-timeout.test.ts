@@ -42,6 +42,29 @@ describe('notification polling focus guard', () => {
   })
 })
 
+describe('the first answer of the engine', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    ['an answer', async () => 'feed'],
+    ['a refusal', async () => { throw new Error('refused') }],
+  ])('is marked by %s, and not by the call', async (_name, home) => {
+    vi.resetModules()
+    vi.stubGlobal('document', { documentElement: { dataset: {} } })
+    const { onStartupMilestone } = await import('../../../src/perf')
+    const { wrapDirectFrameApi } = await import('../../../src/engine/client')
+    const answered = vi.fn()
+    onStartupMilestone('first-answer', answered)
+    const { api } = wrapDirectFrameApi({ home } as unknown as FrameApi, () => {})
+    const call = api.home().catch(() => undefined)
+    expect(answered).not.toHaveBeenCalled()
+    await call
+    expect(answered).toHaveBeenCalledOnce()
+  })
+})
+
 describe('wrapDirectFrameApi timeouts across background suspension', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })

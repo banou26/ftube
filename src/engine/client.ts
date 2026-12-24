@@ -1,6 +1,7 @@
 import type { FrameApi, FrameMethod } from '../frame/protocol'
 
 import { FRAME_METHODS } from '../frame/protocol'
+import { markStartup } from '../perf'
 import { startAgentHost } from './agent-host'
 import { abortPlatformEgress, startPlatform } from './platform'
 import { noteEngine } from './signed-in'
@@ -102,6 +103,7 @@ export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => 
         clearTimeout(request.timeout)
         document.documentElement.dataset.frameResponse = 'done'
         document.documentElement.dataset.frameResponseMs = String(Math.round(performance.now() - startedAt))
+        markStartup('first-answer')
         resolve(result)
       },
       (error: unknown) => {
@@ -109,6 +111,7 @@ export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => 
         clearTimeout(request.timeout)
         document.documentElement.dataset.frameResponse = 'error'
         document.documentElement.dataset.frameResponseMs = String(Math.round(performance.now() - startedAt))
+        markStartup('first-answer')
         reject(error instanceof Error ? error : new Error(String(error)))
       },
     )

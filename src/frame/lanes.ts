@@ -31,14 +31,14 @@ const YOUTUBE_ORIGIN = 'https://www.youtube.com'
 const YOUTUBE_HOST = /(^|\.)youtube\.com$/
 
 /**
- * The lane a request takes. Signed out: InnerTube POSTs on www.youtube.com go direct, which InnerTube answers for
- * youtube.fkn.app's origin, and every other youtube.com url takes the catalog lane. Signed in: static player asset
+ * The lane a request takes. Signed out: InnerTube POSTs on www.youtube.com go direct where InnerTube answers this site
+ * (`innertubeAnswers`), and every other youtube.com url takes the catalog lane. Signed in: static player asset
  * GETs (`/s/player/*` and `/iframe_api`) and public search suggestions (`/complete/search`) still take the catalog
  * lane, and every other youtube.com url takes the session lane, since InnerTube's answers carry no
  * Access-Control-Allow-Credentials. Caption GETs go direct either way, their urls being signed and needing no cookie.
  * Anything else (googlevideo, the BotGuard interpreter, GenerateIT) is media.
  */
-export const laneOf = (url: string, method: string, signedIn: boolean): LaneName => {
+export const laneOf = (url: string, method: string, signedIn: boolean, answered = true): LaneName => {
   let parsed: URL
   try {
     parsed = new URL(url)
@@ -52,7 +52,7 @@ export const laneOf = (url: string, method: string, signedIn: boolean): LaneName
   if (parsed.hostname === 'www.youtube.com') {
     if (method === 'GET' && parsed.pathname === '/api/timedtext') return 'direct'
     if (method === 'GET' && (parsed.pathname.startsWith('/s/player/') || parsed.pathname === '/iframe_api')) return 'catalog'
-    if (!signedIn && method === 'POST' && parsed.pathname.startsWith('/youtubei/v1/')) return 'direct'
+    if (!signedIn && answered && method === 'POST' && parsed.pathname.startsWith('/youtubei/v1/')) return 'direct'
   }
   return signedIn ? 'session' : 'catalog'
 }
@@ -135,6 +135,8 @@ type YoutubeFetchOptions = {
   signedIn: boolean
   /** The engine frame's own fetch, for the direct lane; undefined while `yt-client:step:direct` is off. */
   direct: typeof fetch | undefined
+  /** Whether InnerTube answers this site (`innertubeAnswers`). */
+  answered?: boolean
   catalog: Lane
   session: Lane
   media: Lane
@@ -151,7 +153,7 @@ type YoutubeFetchOptions = {
  * 2xx are direct calls paused, for `DIRECT_SKIP_MS`: an outage fails both, so it must not turn the direct lane off. A
  * resend repeats only reads, since every write needs a session and a signed-in InnerTube call never goes direct.
  */
-export const createYoutubeFetch = ({ signedIn, direct, catalog, session, media, report: hear, now = Date.now }: YoutubeFetchOptions) => {
+export const createYoutubeFetch = ({ signedIn, direct, answered = true, catalog, session, media, report: hear, now = Date.now }: YoutubeFetchOptions) => {
   let skipUntil = 0
   let reported: DirectReport | undefined
   const report = (value: DirectReport) => {
@@ -163,10 +165,10 @@ export const createYoutubeFetch = ({ signedIn, direct, catalog, session, media, 
   return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const { url, method, headers, body, text, signal } = await requestParts(input, init)
     const request = { method, headers, body }
-    const lane = laneOf(url, method, signedIn)
+    const lane = laneOf(url, method, signedIn, answered)
     if (lane === 'media') return media(url, request, signal)
     if (lane === 'catalog') {
-      if (isInnertube(url) && !direct) report('off')
+      if (isInnertube(url) && !(direct && answered)) report('off')
       return catalog(url, request, signal)
     }
     if (lane === 'session') {

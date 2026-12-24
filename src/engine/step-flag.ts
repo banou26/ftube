@@ -10,3 +10,10 @@ export const stepEnabled = (step: 'direct') => {
     return true
   }
 }
+
+/**
+ * Whether InnerTube answers a browser on this site itself: only where the site's name holds "youtube", so on
+ * youtube.fkn.app, and neither on ftube.fkn.app nor in a package's sandbox (measured 2026-12-25). Captions answer every
+ * site.
+ */
+export const innertubeAnswers = (hostname: string) => hostname.includes('youtube')

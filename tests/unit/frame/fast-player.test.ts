@@ -315,6 +315,24 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     expect(state.fetchCalls.some((c) => c.url === 'https://www.youtube.com/?app=desktop')).toBe(false)
   })
 
+  it('asks /player again through the extension when the early request got no answer, and reads no watch page', async () => {
+    writeLastPlayer(PLAYER_ID, 20788, true)
+    const { armEarlyPlayerPrefetch } = await import('../../../src/engine/platform')
+    let refused = true
+    state.fetchResponder = (url) => {
+      if (url !== PLAYER_ENDPOINT) return new Response(okWatchHtml(VIDEO))
+      if (!refused) return new Response(JSON.stringify(okPlayerPayload(VIDEO)), { status: 200 })
+      refused = false
+      throw new TypeError('Failed to fetch')
+    }
+    armEarlyPlayerPrefetch(VIDEO, 20788)
+    const { getSabrSource } = await import('../../../src/frame/innertube')
+    state.hasLiveSession = true
+    expect((await getSabrSource(VIDEO)).streamingUrl).toContain(`player=${PLAYER_ID}`)
+    expect(state.fetchCalls.filter((c) => c.url === PLAYER_ENDPOINT)).toHaveLength(2)
+    expect(state.fetchCalls.some((c) => c.url.includes('/watch'))).toBe(false)
+  })
+
   it('routes /player over WebVPN egressFetch and discards direct armEarlyPlayerPrefetch when extension is not exposed', async () => {
     state.extExposed = false
     writeLastPlayer(PLAYER_ID, 20788, true)

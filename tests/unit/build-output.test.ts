@@ -190,6 +190,18 @@ describe('the app page lists the code it can import later, for src/warm-code.ts'
   })
 })
 
+describe('the worker that every request to YouTube waits for', () => {
+  it('leaves the media code\'s wasm in a file of its own (APP-2310)', () => {
+    expect([...files.keys()].filter(name => /^assets\/libcurl-[\w-]{8}\.wasm$/.test(name))).toHaveLength(1)
+    const workers = [...files.keys()].filter(name => /^assets\/egress\.worker-[\w-]{8}\.js$/.test(name))
+    expect(workers).toHaveLength(1)
+    const size = files.get(workers[0]!)!.length
+    // 381 KB on 2026-12-25, and 2,321 KB with the wasm in it
+    expect(size).toBeGreaterThan(100_000)
+    expect(size).toBeLessThan(600_000)
+  })
+})
+
 describe('repeat visits take the build\'s hashed files from the browser cache', () => {
   it('every file the build puts under assets/ has a content hash in its name, and _headers gives each of them a year', () => {
     const assets = [...files.keys()].filter(name => name.startsWith('assets/'))

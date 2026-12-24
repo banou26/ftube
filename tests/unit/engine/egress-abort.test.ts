@@ -33,11 +33,12 @@ const libcurlFetch = vi.fn((_url: string, options: { signal: AbortSignal }) => n
 vi.mock('@fkn/lib', () => ({ fetch: vi.fn() }))
 vi.mock('@fkn/lib/net', () => ({ connect: () => ({ on: () => {}, write: () => {}, destroy: () => {} }) }))
 vi.mock('osra', () => ({ expose, transfer }))
-vi.mock('libcurl.js/bundled', () => ({ libcurl: { load_wasm: async () => {}, set_websocket: () => {}, fetch: libcurlFetch } }))
+vi.mock('libcurl.js', () => ({ libcurl: { load_wasm: async () => {}, set_websocket: () => {}, fetch: libcurlFetch } }))
 
 const loadWorker = async () => {
   const listeners: ((event: { data: unknown }) => void)[] = []
   vi.stubGlobal('self', { addEventListener: (_type: string, listener: (event: { data: unknown }) => void) => listeners.push(listener) })
+  vi.stubGlobal('fetch', async () => new Response())
   await import('../../../src/engine/egress.worker')
   const post = (data: unknown) => { for (const listener of listeners) listener({ data }) }
   post({ type: EGRESS_KEY, port: { start: () => {}, close: () => {} } })

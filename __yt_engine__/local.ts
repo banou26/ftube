@@ -10,6 +10,7 @@ import { expose } from 'osra'
 import { EGRESS_KEY } from '../src/engine/protocol'
 import { applyLateSession, watchSessionRecovery } from '../src/engine/session-recovery'
 import { BROWSER_SIGN_IN_REASON, clearSignedIn, readAuthSource, readAuthUser, readChannel, readSignedIn } from '../src/engine/signed-in'
+import { innertubeAnswers } from '../src/engine/step-flag'
 import { connectAgent, pageCookie, pageFetch, reportEngine } from '../src/frame/agent'
 import { resetPoTokenSession } from '../src/frame/botguard'
 import { connectDirectEgress, egressFetch } from '../src/frame/egress'
@@ -235,6 +236,7 @@ export const startLocalEngine = async ({
   }
 
   const directFetch = direct ? (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init) : undefined
+  const answered = innertubeAnswers(location.hostname)
   const catalogLane = createCatalogLane({
     extFetch: platform.extFetch,
     relayFetch: async (url, options) => {
@@ -247,6 +249,7 @@ export const startLocalEngine = async ({
   realm.fetch = createYoutubeFetch({
     signedIn: nextSignedIn,
     direct: directFetch,
+    answered,
     catalog: catalogLane,
     session: createSessionLane(
       useBrowserSession ? browserPageFetch : pageFetch,
@@ -262,6 +265,7 @@ export const startLocalEngine = async ({
   realm.anonymousFetch = createYoutubeFetch({
     signedIn: false,
     direct: directFetch,
+    answered,
     catalog: catalogLane,
     session: catalogLane,
     media: mediaLane,

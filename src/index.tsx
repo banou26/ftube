@@ -10,6 +10,7 @@ import Toasts, { showToast } from './components/ui/toast'
 import { getDownloads, isDownloadActive, useDownloadDialogTarget } from './downloads/store'
 import { client } from './graphql'
 import { startGroupSync } from './groups/sync-live'
+import type { Milestone } from './perf'
 import { markStartup, onStartupMilestone } from './perf'
 import { startEngine } from './engine/client'
 import { warmAgentHost } from './engine/agent-host'
@@ -18,7 +19,7 @@ import { armEarlyPlayerPrefetch, armEarlyWatchPrefetch, hasActiveVideoPlayback, 
 import { cleanUpScramjet } from './engine/scramjet-cleanup'
 import { canReloadForSession, setSessionRecoveryHandler } from './engine/session-recovery'
 import { playAsNobody, readSignedIn } from './engine/signed-in'
-import { stepEnabled } from './engine/step-flag'
+import { innertubeAnswers, stepEnabled } from './engine/step-flag'
 import { safeDecode } from './components/format'
 import { cardParamsIn } from './player/card-params'
 import { startIn } from './player/places'
@@ -346,14 +347,11 @@ const bootVideoId = bootPath === '/watch' && !cardParamsIn(history.state)
     : bootEmbed && bootEmbedConfig?.videoId && (bootEmbedConfig.autoplay || bootEmbedConfig.chromeless)
       ? bootEmbedConfig.videoId
       : undefined
-const directOriginAllowed = location.hostname !== 'localhost' && location.hostname !== '127.0.0.1'
 if (bootVideoId && !readSignedIn()) {
   const lastPlayer = readLastPlayer()
-  if (lastPlayer?.directSafe && stepEnabled('direct') && directOriginAllowed) {
-    armEarlyPlayerPrefetch(bootVideoId, lastPlayer.signatureTimestamp)
-  } else {
-    armEarlyWatchPrefetch(bootVideoId)
-  }
+  if (!lastPlayer?.directSafe) armEarlyWatchPrefetch(bootVideoId)
+  // elsewhere the engine asks for the same through the extension, and needs no watch page either
+  else if (stepEnabled('direct') && innertubeAnswers(location.hostname)) armEarlyPlayerPrefetch(bootVideoId, lastPlayer.signatureTimestamp)
 }
 
 let readySource: Awaited<ReturnType<typeof startEngine>> | undefined
@@ -486,43 +484,40 @@ render(
   root,
 )
 
-// after the first render rather than on load, which waits for the FKN and engine frames and comes 0.3 to 0.6 s later
-// (measured 2026-11-10 in Chrome, Firefox and WebKit); on watch and shorts routes wait until first-frame so lazy
-// chunk downloads and background group sync never compete with player startup fetches
+// How long the rest of the app waits for a page that never gets as far as `milestone`.
+const GIVE_UP_MS = 30_000
+
+/**
+ * Runs `warm` once the page has what it was opened for, so the rest of the app never competes with that for the line. Not
+ * on load, which waits for the FKN and engine frames and comes 0.3 to 0.6 s later (measured 2026-11-10 in Chrome, Firefox
+ * and WebKit).
+ */
+const warmAfter = (milestone: Milestone, warm: () => void) => {
+  let warmed = false
+  const once = () => {
+    if (warmed) return
+    warmed = true
+    warm()
+  }
+  onStartupMilestone(milestone, () => setTimeout(once, 0))
+  setTimeout(once, GIVE_UP_MS)
+}
+
 if (!bootEmbedSurface) {
   if (isPlayerBootRoute) {
-    let started = false
-    let unsubscribe = () => {}
-    const startWarm = () => {
-      if (started) return
-      started = true
-      clearTimeout(fallbackTimer)
-      unsubscribe()
+    warmAfter('first-frame', () => {
       runGroupSync()
       registerAppShellWorker()
       warmLazyCode(lazyCodeList())
-    }
-    const fallbackTimer = setTimeout(startWarm, 4_000)
-    unsubscribe = onStartupMilestone('first-frame', () => setTimeout(startWarm, 0))
+    })
   } else if (isHomeBootRoute) {
-    let unsubscribe = () => {}
-    const startWarm = () => {
-      clearTimeout(fallbackTimer)
-      unsubscribe()
-      triggerBrowsePostFeedWarm()
-    }
-    const fallbackTimer = setTimeout(startWarm, 3_500)
-    unsubscribe = onStartupMilestone('feed-ready', () => setTimeout(startWarm, 0))
+    warmAfter('feed-ready', triggerBrowsePostFeedWarm)
   } else if (isBrowseBootRoute) {
-    let fired = false
-    const startWarm = () => {
-      if (fired) return
-      fired = true
-      clearTimeout(fallbackTimer)
-      triggerBrowsePostFeedWarm()
-    }
-    const fallbackTimer = setTimeout(startWarm, 1_500)
-    scheduleIdle(startWarm, 1_500)
+    // a page's own request goes out as soon as the engine is ready, and some pages have none
+    warmAfter('engine-ready', () => scheduleIdle(() => {
+      if (document.documentElement.dataset.frameRequest) warmAfter('first-answer', () => scheduleIdle(triggerBrowsePostFeedWarm, 1_000))
+      else triggerBrowsePostFeedWarm()
+    }))
   } else {
     setTimeout(() => {
       warmAgentHost()

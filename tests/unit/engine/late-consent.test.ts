@@ -75,7 +75,7 @@ const install = async () => {
     setItem: (key: string, value: string) => { stored[key] = value },
     removeItem: (key: string) => { delete stored[key] },
   })
-  vi.stubGlobal('location', { origin: 'https://youtube.fkn.app', reload })
+  vi.stubGlobal('location', { origin: 'https://youtube.fkn.app', hostname: 'youtube.fkn.app', reload })
   vi.stubGlobal('window', { addEventListener: () => {}, removeEventListener: () => {} })
   vi.stubGlobal('document', {
     createElement: () => ({ setAttribute: () => {}, style: {}, remove: () => {} }),

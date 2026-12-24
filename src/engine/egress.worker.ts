@@ -4,7 +4,8 @@ import { Buffer } from 'buffer'
 import process from 'process'
 
 import { expose, transfer as transferStream } from 'osra'
-import { libcurl } from 'libcurl.js/bundled'
+import { libcurl } from 'libcurl.js'
+import wasmUrl from 'libcurl.js/libcurl.wasm?url'
 import { fetch as fetchWithFkn } from '@fkn/lib'
 import * as net from '@fkn/lib/net'
 
@@ -123,13 +124,22 @@ class WebvpnSocket {
   }
 }
 
+// The wasm is a file of its own, or the relay's requests, which need none of it, would wait for it with this worker:
+// 15 s of a first visit on a 2 Mbit/s line (measured 2026-12-25).
 let ready: Promise<void> | undefined
 const prepare = () => (ready ??= (async () => {
-  await libcurl.load_wasm()
+  // libcurl loads its wasm once, and a load that fails leaves it waiting for good. So the file is in the browser's cache
+  // first, and a connection lost on the way fails only the requests that waited.
+  const file = await fetch(wasmUrl)
+  if (!file.ok) throw new Error(`the wasm of libcurl was answered with ${file.status}`)
+  await file.arrayBuffer()
+  await libcurl.load_wasm(wasmUrl)
   libcurl.set_websocket('wss://webvpn.invalid/')
   libcurl.transport = WebvpnSocket
-})())
-
+})().catch((error: unknown) => {
+  ready = undefined
+  throw error
+}))
 
 const requests = new Map<string, AbortController>()
 
@@ -204,14 +214,9 @@ const api = {
     requests.get(requestId)?.abort()
     requests.delete(requestId)
   },
-  prewarm: async (host) => {
-    await prepare()
-    const pipe = await dial(host, 443)
-    pipe.close()
-  },
 } satisfies EgressApi
 
-void prepare()
+prepare().catch(() => {})
 
 let livePort: MessagePort | undefined
 

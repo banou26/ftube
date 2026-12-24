@@ -1,0 +1,102 @@
+import type { Page } from '@playwright/test'
+
+import { startBuildServer } from './built-server'
+import { expect, laneOrigin, test } from './test'
+
+/* What a first visit on a slow line waits for (APP-2310). These run on the built app (`npm run build` first), since only
+   there is a worker one file, and the list of the other pages' code there at all. */
+
+let origin = ''
+let closeServer: (() => Promise<void>) | undefined
+
+test.beforeAll(async () => {
+  const started = await startBuildServer()
+  origin = started.origin
+  closeServer = started.close
+})
+
+test.afterAll(() => closeServer?.())
+
+test('a returning visitor\'s early request for the video goes to YouTube only from a site that YouTube answers', async ({ page }) => {
+  const early: string[] = []
+  await page.route('https://www.youtube.com/youtubei/v1/player**', (route) => {
+    early.push(new URL(route.request().headers().origin!).hostname)
+    return route.abort()
+  })
+  await page.addInitScript(() => localStorage.setItem('yt-client:last-player', JSON.stringify({ playerId: '05692067', signatureTimestamp: 20788, savedAt: Date.now(), directSafe: true })))
+  for (const site of [origin, laneOrigin(origin)]) {
+    await page.goto(`${site}/watch?v=aqz-KE-bpKQ`)
+    await expect(page.locator('header')).toBeVisible()
+  }
+  expect(early).toEqual(['youtube.localhost'])
+})
+
+const lazyCode = async (page: Page) => JSON.parse(await page.locator('#lazy-code').textContent({ timeout: 10_000 }) ?? '[]') as string[]
+
+// what the page asked of its own site, with the files that `held` matches kept back until `arrive`
+const watchSite = async (page: Page, held: string) => {
+  const asked = new Set<string>()
+  page.context().on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.origin === origin) asked.add(url.pathname)
+  })
+  const { promise: arrived, resolve: arrive } = Promise.withResolvers<void>()
+  await page.route(`${origin}/assets/${held}`, async (route) => {
+    await arrived
+    await route.continue()
+  })
+  return { asked, arrive }
+}
+
+// longer than any page took to fetch the rest of the app
+const FETCHED_BY_MS = 6_000
+
+const expectNothingAhead = async (page: Page, asked: Set<string>) => {
+  await page.waitForTimeout(FETCHED_BY_MS)
+  const settings = (await lazyCode(page)).find(path => /\/settings-/.test(path))
+  expect(settings).toBeDefined()
+  expect(asked.has(settings!), 'the settings page was fetched ahead').toBe(false)
+  expect(asked.has('/sw.js'), 'the service worker was fetched ahead').toBe(false)
+}
+
+const expectAllAhead = async (page: Page, asked: Set<string>) => {
+  const ahead = await lazyCode(page)
+  expect(ahead.length).toBeGreaterThan(30)
+  await expect.poll(() => ahead.filter(path => !asked.has(path)), { timeout: 20_000, message: 'never fetched ahead' }).toEqual([])
+  expect(asked.has('/sw.js')).toBe(true)
+}
+
+test('a video shows its title before the media code is there, and nothing is fetched ahead until it plays', async ({ page }) => {
+  test.setTimeout(240_000)
+  const { asked, arrive } = await watchSite(page, 'libcurl-*.wasm')
+  await page.goto(`${origin}/watch?v=aqz-KE-bpKQ`)
+  await expect(page.locator('main h1')).toContainText('Big Buck Bunny', { timeout: 90_000 })
+  await expectNothingAhead(page, asked)
+  expect([...asked].filter(path => /\/libcurl-.*\.wasm$/.test(path))).toHaveLength(1)
+  const video = page.locator('[data-player-root] video')
+  const time = () => video.evaluate(element => (element as HTMLVideoElement).currentTime)
+  expect(await time()).toBe(0)
+
+  arrive()
+  await expect.poll(time, { timeout: 90_000 }).toBeGreaterThan(1)
+  await expectAllAhead(page, asked)
+})
+
+test('nothing is fetched ahead until a search has its answer', async ({ page }) => {
+  test.setTimeout(240_000)
+  const { asked, arrive } = await watchSite(page, 'egress.worker-*.js')
+  await page.goto(`${origin}/results?search_query=blender`)
+  await expect(page.locator('html')).toHaveAttribute('data-engine', 'ready', { timeout: 60_000 })
+  await expectNothingAhead(page, asked)
+
+  arrive()
+  await expect(page.locator('article.result').first()).toBeVisible({ timeout: 90_000 })
+  await expectAllAhead(page, asked)
+})
+
+test('a page that asks YouTube for nothing has the rest of the app fetched soon', async ({ page }) => {
+  const { asked } = await watchSite(page, 'egress.worker-*.js')
+  await page.goto(`${origin}/feed/history`)
+  await expect(page.getByRole('heading', { name: 'Watch history', level: 1 })).toBeVisible()
+  await expectAllAhead(page, asked)
+})

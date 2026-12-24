@@ -20,7 +20,6 @@ export type EgressApi = {
     options: TransportRequest,
   ): Promise<TransportResponse>
   cancelLibcurlFetch(requestId: string): Promise<void>
-  prewarm(host: string): Promise<void>
 }
 
 export const EGRESS_KEY = 'yt-client-egress'

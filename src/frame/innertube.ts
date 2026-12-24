@@ -718,25 +718,23 @@ const fetchSignedOutPlayerJson = async (
     void early.then((response) => response?.body?.cancel().catch(() => {})).catch(() => {})
   }
   const body = fastPlayerRequestBody(videoId, signatureTimestamp)
-  const response = await (early && extExposed
-    ? early
-    : extExposed
-      ? Promise.resolve(youtubeFetch(PLAYER_ENDPOINT, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body,
-        })).catch(() => undefined)
-      : Promise.resolve(egressFetch(PLAYER_ENDPOINT, {
-          method: 'POST',
-          headers: {
-            'accept-language': INTERFACE_ACCEPT_LANGUAGE,
-            'content-type': 'application/json',
-            origin: 'https://www.youtube.com',
-            referer: 'https://www.youtube.com/',
-          },
-          body: new TextEncoder().encode(body).buffer as ArrayBuffer,
-          redirect: 'follow',
-        })).catch(() => undefined))
+  const response = (extExposed ? await early : undefined) ?? await (extExposed
+    ? Promise.resolve(youtubeFetch(PLAYER_ENDPOINT, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+      })).catch(() => undefined)
+    : Promise.resolve(egressFetch(PLAYER_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          'accept-language': INTERFACE_ACCEPT_LANGUAGE,
+          'content-type': 'application/json',
+          origin: 'https://www.youtube.com',
+          referer: 'https://www.youtube.com/',
+        },
+        body: new TextEncoder().encode(body).buffer as ArrayBuffer,
+        redirect: 'follow',
+      })).catch(() => undefined))
   if (!response) return {}
   if (!response.ok) {
     void response.body?.cancel().catch(() => {})

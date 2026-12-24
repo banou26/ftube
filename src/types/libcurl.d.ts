@@ -1,6 +1,6 @@
-declare module 'libcurl.js/bundled' {
+declare module 'libcurl.js' {
   export const libcurl: {
-    load_wasm(): Promise<void>
+    load_wasm(url: string): Promise<void>
     set_websocket(url: string): void
     transport: new (url: string) => unknown
     fetch(url: string, init?: {

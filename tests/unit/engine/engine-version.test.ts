@@ -81,6 +81,7 @@ describe('starting the in-process local engine', () => {
 
   beforeEach(() => {
     vi.resetModules()
+    vi.stubGlobal('location', { hostname: 'ftube.fkn.app' })
     frameModule.created = 0
     frameModule.closed = 0
     innertubeState.resets = 0
@@ -104,6 +105,23 @@ describe('starting the in-process local engine', () => {
     expect(frameModule.created).toBe(1)
     handle.close()
     expect(frameModule.closed).toBe(1)
+  })
+
+  it.each([['ftube.fkn.app', 'extension'], ['youtube.fkn.app', 'direct']])('signed out on %s, asks YouTube for lists by its own way: %s (APP-2310)', async (hostname, way) => {
+    installHost()
+    vi.stubGlobal('location', { hostname })
+    const direct = vi.fn(async () => new Response('direct'))
+    vi.stubGlobal('fetch', direct)
+    const extFetch = vi.fn(async () => ({ status: 200, statusText: '', headers: [], body: new Response('extension').body }))
+    const { startLocalEngine } = await import('../../../__yt_engine__/local')
+    const handle = await startLocalEngine({ platform: { ...fakePlatform(), extFetch }, agentHost: fakeAgentHost(false).host, direct: true })
+    const { realm } = await import('../../../src/frame/realm')
+    for (const send of [realm.fetch, realm.anonymousFetch]) {
+      expect(await (await send('https://www.youtube.com/youtubei/v1/browse', { method: 'POST', body: '{}' })).text()).toBe(way)
+    }
+    expect(direct).toHaveBeenCalledTimes(way === 'direct' ? 2 : 0)
+    expect(extFetch).toHaveBeenCalledTimes(way === 'direct' ? 0 : 2)
+    handle.close()
   })
 
   it('signed in, boots on the FKN page cookies when they hold a session', async () => {
@@ -134,7 +152,7 @@ describe('starting the in-process local engine', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const stored = installHost({ [SIGNED_IN_KEY]: '1', [CHANNEL_KEY]: '7878', [AUTH_USER_KEY]: '2' })
     const reload = vi.fn()
-    vi.stubGlobal('location', { reload })
+    vi.stubGlobal('location', { hostname: 'ftube.fkn.app', reload })
     let snapshot = initial
     const agent = await import('../../../src/frame/agent')
     const read = vi.spyOn(agent, 'pageCookie').mockImplementation(async () => snapshot)
@@ -443,7 +461,7 @@ describe('starting the in-process local engine', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const stored = installHost({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser', [CHANNEL_KEY]: '42' })
     const reload = vi.fn()
-    vi.stubGlobal('location', { reload })
+    vi.stubGlobal('location', { hostname: 'ftube.fkn.app', reload })
     let ready = false
     const grant = vi.fn(async () => [{ allow: true }])
     const cookie = vi.fn<Platform['browserSession']['cookie']>(async ({ name }) => {
@@ -477,7 +495,7 @@ describe('starting the in-process local engine', () => {
     const saved = { [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser', [AUTH_USER_KEY]: '1', [CHANNEL_KEY]: '42' }
     const stored = installHost({ ...saved })
     const reload = vi.fn()
-    vi.stubGlobal('location', { reload })
+    vi.stubGlobal('location', { hostname: 'ftube.fkn.app', reload })
     const grant = vi.fn(async () => [{ allow: true }])
     const denied = new Error('permission revoked')
     let initial = true
@@ -515,7 +533,7 @@ describe('starting the in-process local engine', () => {
     const page = new EventTarget()
     vi.stubGlobal('window', page)
     const reload = vi.fn()
-    vi.stubGlobal('location', { reload })
+    vi.stubGlobal('location', { hostname: 'ftube.fkn.app', reload })
     const late = Promise.withResolvers<void>()
     let state: 'empty' | 'pending' | 'ready' = 'empty'
     const platform = fakePlatform()
@@ -548,7 +566,7 @@ describe('starting the in-process local engine', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const stored = installHost({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser', [AUTH_USER_KEY]: '1', [CHANNEL_KEY]: '42' })
     const reload = vi.fn()
-    vi.stubGlobal('location', { reload })
+    vi.stubGlobal('location', { hostname: 'ftube.fkn.app', reload })
     const platform = fakePlatform()
     const wait = Promise.withResolvers<void>()
     const denied = new Error('late denial')
@@ -598,7 +616,7 @@ describe('starting the in-process local engine', () => {
     const page = new EventTarget()
     vi.stubGlobal('window', page)
     const reload = vi.fn()
-    vi.stubGlobal('location', { reload })
+    vi.stubGlobal('location', { hostname: 'ftube.fkn.app', reload })
     let exposed = false
     let ready = false
     const grant = vi.fn(async () => [{ allow: true }])
@@ -695,7 +713,7 @@ describe('starting the in-process local engine', () => {
   it('bounds browser-session boot at 30 s, reloads on late allow, and clears auth on late deny', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const reload = vi.fn()
-    vi.stubGlobal('location', { reload })
+    vi.stubGlobal('location', { hostname: 'ftube.fkn.app', reload })
     const stored = installHost({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser' })
     let resolveAsk!: (value: { allow: boolean }[]) => void
     const { startLocalEngine } = await import('../../../__yt_engine__/local')
@@ -730,7 +748,7 @@ describe('starting the in-process local engine', () => {
 
     vi.resetModules()
     const reload2 = vi.fn()
-    vi.stubGlobal('location', { reload: reload2 })
+    vi.stubGlobal('location', { hostname: 'ftube.fkn.app', reload: reload2 })
     const stored2 = installHost({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser' })
     let resolveDeny!: (value: { allow: boolean }[]) => void
     const { startLocalEngine: startSecond } = await import('../../../__yt_engine__/local')
@@ -762,7 +780,7 @@ describe('starting the in-process local engine', () => {
 
   it('recovers browser-session auth via reload when extension exposure arrives late after the 1.5 s boot window', async () => {
     const reload = vi.fn()
-    vi.stubGlobal('location', { reload })
+    vi.stubGlobal('location', { hostname: 'ftube.fkn.app', reload })
     const stored = installHost({ [SIGNED_IN_KEY]: '1', [AUTH_SOURCE_KEY]: 'browser' })
     let exposed = false
     let resolveLateExposure!: (value: boolean) => void

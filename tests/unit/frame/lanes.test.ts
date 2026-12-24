@@ -43,10 +43,11 @@ const recordingLane = (name: string, answer: () => Promise<Response> = async () 
   return { lane, sent }
 }
 
-const wire = ({ signedIn = false, direct = async () => new Response('direct'), directOff = false }: {
+const wire = ({ signedIn = false, direct = async () => new Response('direct'), directOff = false, answered }: {
   signedIn?: boolean
   direct?: (url: string, init: RequestInit) => Promise<Response>
   directOff?: boolean
+  answered?: boolean
 } = {}) => {
   const directSent: { url: string, init: RequestInit }[] = []
   const catalog = recordingLane('catalog')
@@ -56,6 +57,7 @@ const wire = ({ signedIn = false, direct = async () => new Response('direct'), d
   let clock = 1_000
   const youtubeFetch = createYoutubeFetch({
     signedIn,
+    answered,
     direct: directOff ? undefined : async (input, init) => {
       const url = input as string
       directSent.push({ url, init: init! })
@@ -202,6 +204,15 @@ describe('the engine fetch, signed out', () => {
     await youtubeFetch(...youtubeiCall())
     await youtubeFetch(TIMEDTEXT)
     expect(catalog.sent.map(({ url }) => url)).toEqual([SEARCH, SEARCH, TIMEDTEXT])
+    expect(reports).toEqual(['off'])
+  })
+
+  it('on a site that InnerTube refuses, asks the catalog lane at once and still reads captions direct', async () => {
+    const { youtubeFetch, catalog, directSent, reports } = wire({ answered: false })
+    expect(await (await youtubeFetch(...youtubeiCall())).text()).toBe('catalog')
+    expect(await (await youtubeFetch(TIMEDTEXT)).text()).toBe('direct')
+    expect(catalog.sent.map(({ url }) => url)).toEqual([SEARCH])
+    expect(directSent.map(({ url }) => url)).toEqual([TIMEDTEXT])
     expect(reports).toEqual(['off'])
   })
 
