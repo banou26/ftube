@@ -12,7 +12,7 @@ import { createRelayFetch } from './relay-nonce'
 // THIS REALM IS A RELAY: `relayWorker` hands the window's `fkn-api` channel to the worker, and since @fkn/lib 0.9.42 this realm's own broker calls (the install prompt, the overlay host) ride a channel of their own, `fkn-api-window`, never the relayed one
 
 const BROKER_URL = 'https://fkn.app/api'
-const BROKER_TIMEOUT_MS = 15_000
+const BROKER_WAIT_MS = 15_000
 // the broker frame exactly, and its variant for a cross-origin isolated page: fkn.app serves its other embedded pages
 // as `/api?page=<name>`, which a frame merely starting with BROKER_URL would also match
 export const BROKER_FRAME_SELECTOR = `iframe[src="${BROKER_URL}"], iframe[src="${BROKER_URL}?coi=1"]`
@@ -27,18 +27,11 @@ const mountBroker = () => {
   }
   const element = document.createElement('iframe')
   element.src = BROKER_URL
-  // The frame stays whatever becomes of it: `@fkn/lib` took it for good, loads it again itself, and reaches no other. So the
-  // next start finds it here, and a page that took longer than this on a slow line is still used once it is there
-  const loaded = new Promise<void>((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error('yt-client: FKN broker load timed out')), BROKER_TIMEOUT_MS)
-    element.addEventListener('load', () => {
-      clearTimeout(timeout)
-      resolve()
-    }, { once: true })
-    element.addEventListener('error', () => {
-      clearTimeout(timeout)
-      reject(new Error('yt-client: FKN broker failed to load'))
-    }, { once: true })
+  // On a slow line FKN's page is only late, so after a while the app goes on and `@fkn/lib` waits for it: it holds every call
+  // for up to a minute and loads the frame again itself. It took this frame for good and reaches no other, so the frame stays
+  const loaded = new Promise<void>((resolve) => {
+    element.addEventListener('load', () => resolve(), { once: true })
+    setTimeout(resolve, BROKER_WAIT_MS)
   })
   document.body.appendChild(element)
   return loaded
@@ -184,10 +177,7 @@ const bindShellUpdateTaken = (module: typeof import('@fkn/lib') | undefined) => 
   })
 }
 
-const ensureBrokerMounted = () => (brokerMountedPromise ??= mountBroker().catch((error: unknown) => {
-  brokerMountedPromise = undefined
-  throw error
-}))
+const ensureBrokerMounted = () => (brokerMountedPromise ??= mountBroker())
 
 const ensureFknLib = () => (fknLibPromise ??= import('@fkn/lib').then((module) => {
   fknLib = module
@@ -378,8 +368,6 @@ const create = async () => {
   window.addEventListener('pagehide', onPageHide)
 
   const brokerLoaded = ensureBrokerMounted()
-  // Attach early rejection handler while @fkn/lib is still importing so an eager broker failure never goes unhandled.
-  void brokerLoaded.catch(() => {})
   const lib = await ensureFknLib()
 
   const ensureWorker = () => {
@@ -417,26 +405,13 @@ const create = async () => {
     const exposureRaceAbort = new AbortController()
     const abortExposureRace = () => exposureRaceAbort.abort()
     relayAbort.signal.addEventListener('abort', abortExposureRace, { once: true })
-    const brokerLoadOutcome = brokerLoaded.then(
-      () => ({ winner: 'broker' as const }),
-      (error: unknown) => ({ winner: 'broker-error' as const, error }),
-    )
-    const outcome = await Promise.race([
-      brokerLoadOutcome,
-      waitForExtensionExposure(() => lib.isExtensionExposed(), exposureRaceAbort.signal)
-        .then(() => ({ winner: 'extension' as const })),
+    await Promise.race([
+      brokerLoaded,
+      waitForExtensionExposure(() => lib.isExtensionExposed(), exposureRaceAbort.signal),
     ])
     abortExposureRace()
     relayAbort.signal.removeEventListener('abort', abortExposureRace)
-    if (outcome.winner === 'extension') {
-      startPendingEarlyWatch(lib)
-    } else if (outcome.winner === 'broker-error') {
-      if (lib.isExtensionExposed()) {
-        startPendingEarlyWatch(lib)
-      } else {
-        throw outcome.error
-      }
-    } else if (lib.isExtensionExposed()) {
+    if (lib.isExtensionExposed()) {
       startPendingEarlyWatch(lib)
     } else {
       // Broker loaded without the extension: spawn and connect the relay worker now so tunnel egress is ready.
@@ -741,9 +716,7 @@ export const startPlatform = () => (platform ??= create().catch((error: unknown)
 
 /** Resolves `@fkn/lib` once the FKN broker frame is loaded, without waiting on extension exposure or relay worker setup. */
 export const waitForBroker = async () => {
-  const brokerLoaded = ensureBrokerMounted()
-  void brokerLoaded.catch(() => {})
-  const [lib] = await Promise.all([ensureFknLib(), brokerLoaded])
+  const [lib] = await Promise.all([ensureFknLib(), ensureBrokerMounted()])
   return lib
 }
 

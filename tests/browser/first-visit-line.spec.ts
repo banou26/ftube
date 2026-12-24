@@ -100,14 +100,15 @@ for (const [what, held] of [['answer', () => FKN_PAGE], ['code', () => `${origin
   })
 }
 
-// @fkn/lib loads FKN's page once more after 10 s by itself, and FTube says that it can't connect after 15
-test("a search has its answer also where FKN's page took longer than FTube waits for it", async ({ page }) => {
+// @fkn/lib loads FKN's page once more after 10 s by itself, and FTube goes on without it after 15
+test("a search has its answer, and the header its Sign in, also where FKN's page took longer than FTube waits for it", async ({ page }) => {
   test.setTimeout(120_000)
   const { arrive } = await watchSite(page, FKN_PAGE)
   await page.goto(`${origin}/results?search_query=blender`, { waitUntil: 'commit' })
   await page.waitForTimeout(18_000)
   arrive()
   await expect(page.locator('article.result').first()).toBeVisible({ timeout: 60_000 })
+  await expect(page.locator('header').getByRole('button', { name: 'Sign in' })).toBeVisible()
 })
 
 test('a page that asks YouTube for nothing has the rest of the app fetched soon', async ({ page }) => {

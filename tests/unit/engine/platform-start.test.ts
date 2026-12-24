@@ -98,7 +98,7 @@ describe('starting the platform', () => {
     expect(relayWorker).toHaveBeenCalledTimes(1)
   })
 
-  it("keeps FKN's frame when its page takes too long, since @fkn/lib reaches no other, and starts with it the next time", async () => {
+  it("goes on after 15 s where FKN's page is late, and keeps its frame, since @fkn/lib reaches no other", async () => {
     vi.useFakeTimers()
     relayWorker.mockResolvedValue(undefined)
     const frames: object[] = []
@@ -111,14 +111,13 @@ describe('starting the platform', () => {
       body: { appendChild: (frame: object) => { frames.push(frame) } },
     })
     const { startPlatform } = await import('../../../src/engine/platform')
-    const late = expect(startPlatform()).rejects.toThrow('timed out')
-    await vi.advanceTimersByTimeAsync(15_000)
-    await late
-    const [frame] = frames
-    expect(frame).toBeDefined()
-    await startPlatform()
-    expect(frames).toEqual([frame])
+    const started = startPlatform()
+    await vi.advanceTimersByTimeAsync(14_999)
+    expect(relayWorker).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    await started
     expect(relayWorker).toHaveBeenCalledOnce()
+    expect(frames).toHaveLength(1)
     vi.useRealTimers()
   })
 
@@ -274,12 +273,12 @@ describe('starting the platform', () => {
     expect(relayWorker).not.toHaveBeenCalled()
   })
 
-  it('waits for relayReady on tunnel fallback and surfaces broker load failures cleanly', async () => {
+  it('waits for the relay on tunnel fallback, and hands on why there is none', async () => {
     isExtensionExposed.mockReturnValue(true)
-    relayWorker.mockResolvedValue(undefined)
+    relayWorker.mockRejectedValue(new Error('no transport'))
     extensionFetch.mockRejectedValueOnce(new Error('ext failed'))
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    let failBrokerLoad!: () => void
+    let triggerBrokerLoad!: () => void
     vi.stubGlobal('document', {
       createElement: () => {
         const listeners = new Map<string, () => void>()
@@ -287,17 +286,18 @@ describe('starting the platform', () => {
       },
       body: {
         appendChild: (element: { listeners: Map<string, () => void> }) => {
-          failBrokerLoad = () => element.listeners.get('error')?.()
+          triggerBrokerLoad = () => element.listeners.get('load')?.()
         },
       },
     })
 
     const { startPlatform } = await import('../../../src/engine/platform')
     const platform = await startPlatform()
-    const replyPromise = platform.extFetch('https://www.youtube.com/watch?v=1', { method: 'GET' })
-
-    failBrokerLoad()
-    await expect(replyPromise).rejects.toThrow('broker failed to load')
+    const refused = expect(platform.extFetch('https://www.youtube.com/watch?v=1', { method: 'GET' })).rejects.toThrow('no transport')
+    await new Promise(resolve => setTimeout(resolve))
+    expect(relayWorker).not.toHaveBeenCalled()
+    triggerBrokerLoad()
+    await refused
     warn.mockRestore()
   })
 
@@ -446,7 +446,7 @@ describe('starting the platform', () => {
     await vi.waitFor(() => expect(signals[1]!.aborted).toBe(true))
   })
 
-  it('clears armed earlyWatch prefetch on pagehide and abortEgress, and runs late exposure after relay or relay-error wins', async () => {
+  it('clears armed earlyWatch prefetch on pagehide and abortEgress, and takes an extension that shows after the relay or with it', async () => {
     let exposed = false
     isExtensionExposed.mockImplementation(() => exposed)
     const signals: AbortSignal[] = []
@@ -516,7 +516,7 @@ describe('starting the platform', () => {
     expect(signals[1]!.aborted).toBe(true)
     void platform1
 
-    // Fresh module: relay-error succeeds when extension exposes first or at error time.
+    // Fresh module: an extension that is there by the time the broker loads needs no relay.
     vi.resetModules()
     extensionFetch.mockClear()
     exposed = false
@@ -538,19 +538,20 @@ describe('starting the platform', () => {
       },
       body: {
         appendChild: (element: { listeners: Map<string, () => void> }) => {
-          brokerTrigger = () => element.listeners.get('error')?.()
+          brokerTrigger = () => element.listeners.get('load')?.()
         },
       },
     })
-    relayWorker.mockRejectedValue(new Error('broker load error'))
+    relayWorker.mockClear()
     const mod2 = await import('../../../src/engine/platform')
-    mod2.armEarlyWatchPrefetch('relay-err-ext')
+    mod2.armEarlyWatchPrefetch('with-the-load')
     const platform2Promise = mod2.startPlatform()
     exposed = true
     brokerTrigger()
     await platform2Promise
     expect(extensionFetch).toHaveBeenCalledTimes(1)
-    expect(extensionFetch.mock.calls[0]![0]).toBe('https://www.youtube.com/watch?v=relay-err-ext&app=desktop')
+    expect(extensionFetch.mock.calls[0]![0]).toBe('https://www.youtube.com/watch?v=with-the-load&app=desktop')
+    expect(relayWorker).not.toHaveBeenCalled()
   })
 
   it('clears armed earlyWatch prefetch before tunnel fallback when /watch arrives prior to late exposure', async () => {
