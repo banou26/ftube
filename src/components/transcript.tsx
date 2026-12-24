@@ -11,7 +11,7 @@ import { useQuery } from 'urql'
 
 import { gql } from '../generated'
 import { applyChaptersToTranscriptSections } from '../player/auto-chapters'
-import { playheadOf, seekTo } from '../player/seek'
+import { playheadAt, seekTo } from '../player/seek'
 import { TRANSCRIPT_QUERY } from '../player/transcript-query'
 import type { PointerPress } from './transcript-selection'
 
@@ -228,9 +228,10 @@ export const TranscriptPanel = (
     ...section.lines.map(line => line.startSeconds),
   ]) ?? [], [transcript])
   const [active, setActive] = useState(-1)
-  const follow = (time: number) => setActive(starts.findLastIndex(start => start <= time))
+  // a browser can land a hair before the place it was sent to
+  const follow = (time: number) => setActive(starts.findLastIndex(start => start <= time + 0.05))
   useEffect(() => {
-    const tick = () => follow(playheadOf(videoId) ?? -1)
+    const tick = () => follow(playheadAt(videoId) ?? -1)
     tick()
     const timer = setInterval(tick, TICK_MS)
     return () => clearInterval(timer)

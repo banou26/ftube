@@ -123,10 +123,13 @@ test('opens from the description beside the player, follows the line playing, an
   expect(await video(page).evaluate(element => (element as HTMLVideoElement).paused)).toBe(true)
 
   // the displayed clock drops the fraction, but a paused seek still lands at the precise boundary of the chapter list
-  await panel.getByRole('button', { name: /^Chapter 5: / }).click()
+  const fifth = panel.getByRole('button', { name: /^Chapter 5: / })
+  await fifth.click()
   await expect.poll(() => currentTime(page)).toBeCloseTo(98.544, 2)
   expect(await video(page).evaluate(element => (element as HTMLVideoElement).paused)).toBe(true)
-  // the highlight counts whole seconds, so it is checked on a chapter that starts on one
+  // the list looks where the video is four times a second, and its heading stays marked
+  await page.waitForTimeout(600)
+  await expect(fifth).toHaveAttribute('aria-current', 'true')
   await panel.getByRole('button', { name: /^Chapter 6: / }).click()
   await expect.poll(() => currentTime(page)).toBe(150)
   await expect(panel.getByRole('button', { name: /^Chapter 6: / })).toHaveAttribute('aria-current', 'true')
