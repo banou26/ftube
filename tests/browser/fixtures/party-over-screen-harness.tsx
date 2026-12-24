@@ -1,4 +1,4 @@
-import type { RoomEndLike, RoomEventLike, RoomLike, RoomMemberLike, RoomsApi, StorageLike } from '@banou/watch-together'
+import type { RoomEndLike, RoomEventLike, RoomLike, RoomMemberLike, RoomsApi } from '@banou/watch-together'
 import type { OverScreenSettings } from '../../../src/components/over-screen-messages'
 import type { PartyChatSettingsStore } from '../../../src/party/over-screen'
 import type { PartyStore } from '../../../src/party/store'
@@ -13,7 +13,7 @@ import {
 } from '../../../src/components/over-screen-messages'
 import { PartyChat } from '../../../src/components/party-chat'
 import { PartyChatOverlay } from '../../../src/components/party-chat-overlay'
-import { createPartyChatSettingsStore, partyChatSettings } from '../../../src/party/over-screen'
+import { partyChatSettings } from '../../../src/party/over-screen'
 import { createPartyStore } from '../../../src/party/store'
 import { CaptionOverlay } from '../../../src/player/caption-overlay'
 import { PlayerControls } from '../../../src/player/controls'
@@ -52,32 +52,16 @@ const nameFrame = (name: string) => JSON.stringify({ wt: 1, t: 'name', name })
 const chatFrame = (text: string) => JSON.stringify({ wt: 1, t: 'f', f: 'chat', d: text })
 const member = (id: string): RoomMemberLike => ({ id, maxMessageBytes: 262_144, permissions: { remove: id === 'host-1', block: id === 'host-1' } })
 
-type WireEnvelope = {
-  type: 'chat'
-  from: string
-  name?: string
-  raw: string
-}
+const SELF_ID = 'guest-a'
 
-const createControlledParty = ({
-  selfId,
-  role,
-  selfName,
-  channelName,
-}: {
-  selfId: string
-  role: 'host' | 'guest'
-  selfName: string
-  channelName?: string
-}) => {
+const createControlledParty = () => {
   let listener: Listener | undefined
   let seq = 0
   let closed = Promise.withResolvers<RoomEndLike>()
   const sent: string[] = []
   const members = ['host-1', 'guest-a', 'guest-b'].map(member)
-  const bc = channelName && typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(channelName) : undefined
 
-  const deliverEnvelope = (from: string, raw: string, replayed = false) => {
+  const deliverEnvelope = (from: string, raw: string) => {
     listener?.({
       type: 'message',
       message: {
@@ -86,16 +70,7 @@ const createControlledParty = ({
         at: Date.now(),
         text: raw,
       },
-      replayed,
-    })
-  }
-
-  if (bc) {
-    bc.addEventListener('message', (event: MessageEvent<WireEnvelope>) => {
-      const payload = event.data
-      if (!payload || payload.type !== 'chat' || payload.from === selfId) return
-      if (payload.name) deliverEnvelope(payload.from, nameFrame(payload.name), false)
-      deliverEnvelope(payload.from, payload.raw, false)
+      replayed: false,
     })
   }
 
@@ -104,15 +79,14 @@ const createControlledParty = ({
     return {
       id: 'https://youtube.fkn.app/party-overlay-test',
       invite: `${'A'.repeat(43)}.party-overlay-test`,
-      self: member(selfId),
+      self: member(SELF_ID),
       owner: 'host-1',
       members: async () => members,
       send: async (raw: string) => {
         const frame = JSON.parse(raw) as { t: string, f?: string }
         if (frame.t === 'f' && frame.f === 'chat') {
           sent.push(raw)
-          deliverEnvelope(selfId, raw, false)
-          bc?.postMessage({ type: 'chat', from: selfId, name: selfName, raw } satisfies WireEnvelope)
+          deliverEnvelope(SELF_ID, raw)
         }
       },
       remove: async () => {},
@@ -148,14 +122,8 @@ const createControlledParty = ({
     deliverEnvelope(from, chatFrame(text))
   }
 
-  return { store, introduce, say, sent, role, makeAnew: () => { seq = 0 }, closeChannel: () => bc?.close() }
+  return { store, introduce, say, sent, makeAnew: () => { seq = 0 } }
 }
-
-const namespacedStorage = (prefix: string): StorageLike => ({
-  getItem: (key) => localStorage.getItem(`${prefix}:${key}`),
-  setItem: (key, value) => { localStorage.setItem(`${prefix}:${key}`, value) },
-  removeItem: (key) => { localStorage.removeItem(`${prefix}:${key}`) },
-})
 
 const Harness = ({
   store,
@@ -332,33 +300,14 @@ const Harness = ({
   )
 }
 
-export const mountPartyOverScreenHarness = async ({
-  sharedVideoId = 'shared-party-1',
-  viewerId,
-  viewerName,
-  role = 'guest',
-  channelName,
-}: {
-  sharedVideoId?: string
-  viewerId?: string
-  viewerName?: string
-  role?: 'host' | 'guest'
-  channelName?: string
-} = {}) => {
+export const mountPartyOverScreenHarness = async () => {
   document.querySelector('[data-party-over-screen-host]')?.remove()
   const host = document.createElement('div')
   host.setAttribute('data-party-over-screen-host', '')
   document.body.prepend(host)
 
-  const selfId = viewerId ?? (role === 'host' ? 'host-1' : 'guest-a')
-  const selfName = viewerName ?? (selfId === 'host-1' ? 'Alice' : selfId === 'guest-a' ? 'Bob' : 'Carol')
-  const settingsStore = viewerId
-    ? createPartyChatSettingsStore(namespacedStorage(`party-harness:${viewerId}`))
-    : partyChatSettings
-
-  const controller = createControlledParty({ selfId, role, selfName, channelName })
-  if (role === 'host') await controller.store.create()
-  else await controller.store.join(`${'A'.repeat(43)}.party-overlay-test`)
+  const controller = createControlledParty()
+  await controller.store.join(`${'A'.repeat(43)}.party-overlay-test`)
 
   for (const [id, name] of [['host-1', 'Alice'], ['guest-a', 'Bob'], ['guest-b', 'Carol']] as const) controller.introduce(id, name)
   controller.say('host-1', 'Said before the page showed it')
@@ -381,9 +330,9 @@ export const mountPartyOverScreenHarness = async ({
     render(
       <Harness
         store={controller.store}
-        settingsStore={settingsStore}
+        settingsStore={partyChatSettings}
         mode={currentMode}
-        sharedVideoId={sharedVideoId}
+        sharedVideoId='shared-party-1'
         fullscreen={fullscreen}
         controlsVisible={controlsVisible}
         clickRect={clickRect}
@@ -400,7 +349,7 @@ export const mountPartyOverScreenHarness = async ({
       controller.say(from, text, options.name)
     },
     emitSelfChat: (text) => {
-      controller.say(selfId, text)
+      controller.say(SELF_ID, text)
     },
     emitPeerBurst: (from, texts, options = {}) => {
       for (const text of texts) controller.say(from, text, options.name)

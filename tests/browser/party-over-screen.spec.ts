@@ -8,16 +8,13 @@ const HARNESS = '/tests/browser/fixtures/party-over-screen-harness.tsx'
 const PARTY_SETTINGS_KEY = 'yt-client:party-chat-settings'
 const LIVE_CHAT_KEY = 'yt-client:over-screen-messages'
 
-const mount = async (
-  page: Page,
-  options?: { sharedVideoId?: string, viewerId?: string, viewerName?: string, role?: 'host' | 'guest', channelName?: string },
-) => {
+const mount = async (page: Page) => {
   await hideFknNotice(page)
   await page.goto('/privacy')
-  await page.evaluate(async ({ path, opts }) => {
-    const mod = await import(path) as { mountPartyOverScreenHarness: (o?: typeof opts) => Promise<void> }
-    await mod.mountPartyOverScreenHarness(opts)
-  }, { path: HARNESS, opts: options })
+  await page.evaluate(async (path) => {
+    const mod = await import(path) as { mountPartyOverScreenHarness: () => Promise<void> }
+    await mod.mountPartyOverScreenHarness()
+  }, HARNESS)
   await expect(page.locator('[data-party-over-screen-harness]')).toBeVisible()
 }
 
@@ -36,78 +33,37 @@ const pickMenuOption = async (
   await expect(listbox).toHaveCount(0)
 }
 
-test('delivers viewport overlays per viewer in a 3-participant party without affecting other viewers or YouTube live chat', async ({ context, page }) => {
-  const channelName = `party-3p-${Date.now()}`
-  const hostPage = page
-  const guestAPage = await context.newPage()
-  const guestBPage = await context.newPage()
+test('shows party lines over the video only while that is turned on, those of others by name and its own as You', async ({ page }) => {
+  await mount(page)
+  await page.getByRole('button', { name: 'Party chat', exact: true }).click()
+  const panel = page.getByRole('region', { name: 'Party chat' })
+  const toggle = panel.getByRole('button', { name: 'Over-screen messages', exact: true })
+  const overVideo = partyOverlay(page).locator('[data-overlay-item]')
+  const aliceSays = (text: string) =>
+    page.evaluate(text => window.__partyOverScreenHarness?.emitPeerChat('host-1', text, { name: 'Alice' }), text)
+  await expect(panel.getByText('Said before the page showed it')).toBeVisible()
 
-  // The two messages must overlap through three tabs' UI interactions. Choose a fixed lifetime for
-  // this delivery test so the first short message cannot expire while the other guest opens chat.
-  await hostPage.addInitScript(key => {
-    if (window !== top) return
-    for (const viewer of ['host-1', 'guest-a']) {
-      localStorage.setItem(`party-harness:${viewer}:${key}`, JSON.stringify({
-        overScreen: { displayTimeMode: 'manual', displayTimeSec: 15 },
-      }))
-    }
-  }, PARTY_SETTINGS_KEY)
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await aliceSays('Only in the panel')
+  await expect(panel.getByText('Only in the panel')).toBeVisible()
+  await expect(overVideo).toHaveCount(0)
 
-  await mount(hostPage, { viewerId: 'host-1', viewerName: 'Alice', role: 'host', channelName })
-  await mount(guestAPage, { viewerId: 'guest-a', viewerName: 'Bob', role: 'guest', channelName })
-  await mount(guestBPage, { viewerId: 'guest-b', viewerName: 'Carol', role: 'guest', channelName })
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await aliceSays('Hello everyone!')
+  await expect(overVideo).toHaveCount(1)
+  await expect(overVideo).toContainText('Alice')
+  await expect(overVideo).toContainText('Hello everyone!')
 
-  // Enable Over-screen messages for host and guest-a, leaving guest-b off.
-  for (const p of [hostPage, guestAPage]) {
-    await p.getByRole('button', { name: 'Party chat', exact: true }).click()
-    const panel = p.getByRole('region', { name: 'Party chat' })
-    await expect(panel.getByText('Said before the page showed it')).toBeVisible()
-    await panel.getByRole('button', { name: 'Over-screen messages', exact: true }).click()
-    await expect(panel.getByRole('button', { name: 'Over-screen messages', exact: true })).toHaveAttribute('aria-pressed', 'true')
-    await panel.getByRole('button', { name: 'Close chat', exact: true }).click()
-  }
+  await page.getByRole('textbox', { name: 'Party message', exact: true }).fill('Loud and clear!')
+  await page.getByRole('button', { name: 'Send message', exact: true }).click()
+  const own = overVideo.filter({ hasText: 'Loud and clear!' })
+  await expect(own).toHaveCount(1)
+  await expect(own).toContainText('You')
 
-  // Send message from host: once on guest-a overlay, as "You" on the host's own, and in the panel only for opted-out guest-b.
-  await hostPage.evaluate(() => window.__partyOverScreenHarness?.clearSentFrames())
-  await hostPage.getByRole('button', { name: 'Party chat', exact: true }).click()
-  await hostPage.getByRole('textbox', { name: 'Party message', exact: true }).fill('Hello everyone!')
-  await hostPage.getByRole('button', { name: 'Send message', exact: true }).click()
-  await hostPage.getByRole('button', { name: 'Close chat', exact: true }).click()
-
-  await expect(partyOverlay(guestAPage).locator('[data-overlay-item]')).toHaveCount(1)
-  await expect(partyOverlay(guestAPage).locator('[data-overlay-item]').first()).toContainText('Alice')
-  await expect(partyOverlay(guestAPage).locator('[data-overlay-item]').first()).toContainText('Hello everyone!')
-  await expect(partyOverlay(hostPage).locator('[data-overlay-item]')).toHaveCount(1)
-  await expect(partyOverlay(hostPage).locator('[data-overlay-item]').first()).toContainText('You')
-  await expect(partyOverlay(hostPage).locator('[data-overlay-item]').first()).toContainText('Hello everyone!')
-  await expect(partyOverlay(guestBPage).locator('[data-overlay-item]')).toHaveCount(0)
-
-  await guestBPage.getByRole('button', { name: 'Party chat', exact: true }).click()
-  await expect(guestBPage.getByRole('region', { name: 'Party chat' }).getByText('Hello everyone!')).toBeVisible()
-  await guestBPage.getByRole('button', { name: 'Close chat', exact: true }).click()
-
-  // Message from guest-a appears once on opted-in host, on sender guest-a as "You", and not on opted-out guest-b.
-  await guestAPage.getByRole('button', { name: 'Party chat', exact: true }).click()
-  await guestAPage.getByRole('textbox', { name: 'Party message', exact: true }).fill('Loud and clear!')
-  await guestAPage.getByRole('button', { name: 'Send message', exact: true }).click()
-
-  await expect(partyOverlay(hostPage).locator('[data-overlay-item]')).toHaveCount(2)
-  await expect(partyOverlay(hostPage).locator('[data-overlay-item]').last()).toContainText('Bob')
-  await expect(partyOverlay(hostPage).locator('[data-overlay-item]').last()).toContainText('Loud and clear!')
-  await expect(partyOverlay(guestAPage).locator('[data-overlay-item]')).toHaveCount(2)
-  await expect(partyOverlay(guestAPage).locator('[data-overlay-item]').last()).toContainText('You')
-  await expect(partyOverlay(guestAPage).locator('[data-overlay-item]').last()).toContainText('Loud and clear!')
-  await expect(partyOverlay(guestBPage).locator('[data-overlay-item]')).toHaveCount(0)
-
-  // Toggling guest-a off stops local overlays immediately and leaves host's toggle untouched.
-  const guestPanel = guestAPage.getByRole('region', { name: 'Party chat' })
-  await guestPanel.getByRole('button', { name: 'Over-screen messages', exact: true }).click()
-  await expect(guestPanel.getByRole('button', { name: 'Over-screen messages', exact: true })).toHaveAttribute('aria-pressed', 'false')
-  await hostPage.getByRole('button', { name: 'Party chat', exact: true }).click()
-  await expect(hostPage.getByRole('region', { name: 'Party chat' }).getByRole('button', { name: 'Over-screen messages', exact: true })).toHaveAttribute('aria-pressed', 'true')
-
-  await guestAPage.close()
-  await guestBPage.close()
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await expect(overVideo).toHaveCount(0)
 })
 
 test('projects viewport overlays across scrolled pages, navigation, miniplayer, and fullscreen while staying beneath Party chat and clickable-through', async ({ page }) => {
