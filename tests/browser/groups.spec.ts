@@ -1,4 +1,4 @@
-import type { SourceVideo } from '../../src/sources/types'
+import type { SourceChannelPage, SourceVideo } from '../../src/sources/types'
 
 import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
@@ -292,8 +292,11 @@ test('allows removing icons on hover in the group dialog, persists across reload
   await expect(starRadio).toBeVisible()
   await expect(removeStar).toHaveCSS('opacity', '0')
 
-  await starRadio.hover()
-  await expect(removeStar).toHaveCSS('opacity', '1')
+  // the dialog can still move under the pointer as it opens
+  await expect(async () => {
+    await starRadio.hover()
+    await expect(removeStar).toHaveCSS('opacity', '1', { timeout: 1_000 })
+  }).toPass({ timeout: 30_000 })
   await removeStar.click()
   await expect(dialog.getByRole('radio', { name: '⭐' })).toHaveCount(0)
 
@@ -320,4 +323,17 @@ test('allows removing icons on hover in the group dialog, persists across reload
   })
   await expect(dialog.getByRole('radio', { name: '📁' })).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'Remove 📁 icon' })).toHaveCount(0)
+})
+
+test('finds the tags of a real channel', { tag: '@youtube' }, async ({ page }) => {
+  test.setTimeout(120_000)
+  await installEngineHook(page, () => ({
+    call: async ({ method, args, next }) => {
+      const answer = await next(...args)
+      if (method === 'channel') Object.assign(window, { tags: (answer as SourceChannelPage).channel.tags })
+      return answer
+    },
+  }))
+  await page.goto(`/channel/${BLENDER}`)
+  await expect.poll(() => page.evaluate(() => (window as unknown as { tags?: string[] }).tags?.length ?? 0), { timeout: 90_000 }).toBeGreaterThan(0)
 })
