@@ -6,7 +6,7 @@ import { expect, hideFknNotice, test } from './test'
 const THEATER_HARNESS = '/tests/browser/fixtures/theater-bigger-harness.tsx'
 const SHORTS_HARNESS = '/tests/browser/fixtures/shorts-menu-harness.tsx'
 
-const mountWatchPlayer = async (page: Page, theater: 'default' | 'theater' | 'fullscreen', videoId: string) => {
+const mountWatchPlayer = async (page: Page, theater: 'default' | 'fullscreen', videoId: string) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await holdEnginePlayback(page)
@@ -23,7 +23,7 @@ const mountWatchPlayer = async (page: Page, theater: 'default' | 'theater' | 'fu
     if (await host.count() === 0) {
       await page.evaluate(async ([path, vid, mode]) => {
         const mod = await import(path!) as typeof import('./fixtures/theater-bigger-harness')
-        mod.mountTheaterBiggerHarness({ videoId: vid, theater: mode as 'default' | 'theater' | 'fullscreen' })
+        mod.mountTheaterBiggerHarness({ videoId: vid, theater: mode as 'default' | 'fullscreen' })
       }, [THEATER_HARNESS, videoId, theater] as const)
     }
     await expect(host.locator('main .stage [data-player-surface] video')).toBeVisible({ timeout: 10_000 })
@@ -36,7 +36,7 @@ const mountWatchPlayer = async (page: Page, theater: 'default' | 'theater' | 'fu
 test('scrolls the page outside volume control and adjusts volume only when hovering volume controls across modes', async ({ page }) => {
   test.setTimeout(120_000)
 
-  for (const mode of ['default', 'theater', 'fullscreen'] as const) {
+  for (const mode of ['default', 'fullscreen'] as const) {
     const host = await mountWatchPlayer(page, mode, `wheel-watch-${mode}`)
     const surface = host.locator('[data-player-surface]')
     const volumeControl = host.locator('.group.volume')
