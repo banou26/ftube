@@ -82,7 +82,7 @@ export default defineConfig({
   // page loads, so opening the player does not force a dev-server reload in the middle of an action.
   optimizeDeps: {
     entries: ['index.html', 'src/worker/index.ts', 'src/engine/egress.worker.ts', 'tests/browser/fixtures/*.ts*'],
-    include: ['vite-plugin-node-polyfills/shims/buffer', 'vite-plugin-node-polyfills/shims/process'],
+    include: ['vite-plugin-node-polyfills/shims/buffer', 'vite-plugin-node-polyfills/shims/global', 'vite-plugin-node-polyfills/shims/process'],
   },
   fmt: { semi: false, singleQuote: true },
   lint: {
