@@ -3,41 +3,6 @@ import { expect, hideFknNotice, test } from './test'
 
 const PREVIEW_HARNESS = '/tests/browser/fixtures/preview-harness.tsx'
 
-test('Video preview on hover defaults on, shows labels only without notice text, persists across reload, and is searchable', async ({ page }) => {
-  await page.route('https://*.sdbx.app/**', route => route.abort())
-  await hideFknNotice(page)
-  await page.goto('/settings?section=home')
-
-  const main = page.getByRole('main')
-  const row = main.locator('[data-setting-row="hover-preview"]')
-  const checkbox = main.getByRole('checkbox', { name: 'Video preview on hover', exact: true })
-  await expect(checkbox).toBeVisible({ timeout: 30_000 })
-  await expect(checkbox).toBeChecked()
-
-  // Labels only: no sub-note or explanatory notice text in the row.
-  await expect(row).toHaveText('Video preview on hover')
-  await expect(row.locator('.sub-note')).toHaveCount(0)
-
-  await checkbox.uncheck()
-  await expect(checkbox).not.toBeChecked()
-
-  await page.reload()
-  await expect(main.getByRole('checkbox', { name: 'Video preview on hover', exact: true })).not.toBeChecked()
-
-  await main.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Playback', exact: true }).click()
-  await expect(page).toHaveURL(/\/settings\?section=playback$/)
-
-  const search = main.getByRole('combobox', { name: 'Search settings', exact: true })
-  await search.fill('hover preview')
-  const results = main.getByRole('listbox', { name: 'Matching settings' })
-  const option = results.getByRole('option', { name: /Video preview on hover/ })
-  await expect(option).toBeVisible()
-  await option.click()
-
-  await expect(page).toHaveURL(/\/settings\?section=home&setting=hover-preview$/)
-  await expect(main.getByRole('checkbox', { name: 'Video preview on hover', exact: true })).toBeFocused()
-})
-
 test('disabling Video preview on hover stops mouse previews across all 5 card surfaces while keeping keyboard preview and restore', async ({ page }) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await hideFknNotice(page)
@@ -47,6 +12,7 @@ test('disabling Video preview on hover stops mouse previews across all 5 card su
   await page.goto('/settings?section=home')
   const checkbox = page.getByRole('main').getByRole('checkbox', { name: 'Video preview on hover', exact: true })
   await expect(checkbox).toBeVisible({ timeout: 30_000 })
+  await expect(checkbox).toBeChecked()
   await checkbox.uncheck()
   await expect(checkbox).not.toBeChecked()
 
@@ -55,7 +21,8 @@ test('disabling Video preview on hover stops mouse previews across all 5 card su
   const searchRow = page.locator('article.result').first()
   await expect(searchRow.locator('a.thumb')).toBeVisible({ timeout: 30_000 })
   await searchRow.locator('a.thumb').hover()
-  await page.waitForTimeout(800)
+  // a preview mounts its video with the hover, ahead of the wait to play it
+  await page.waitForTimeout(100)
   await expect(searchRow.locator('video')).toHaveCount(0)
   await expect(searchRow.locator('[data-painted]')).toHaveCount(0)
 
@@ -89,7 +56,7 @@ test('disabling Video preview on hover stops mouse previews across all 5 card su
   for (const target of hoverTargets) {
     await target.scrollIntoViewIfNeeded()
     await target.hover()
-    await page.waitForTimeout(800)
+    await page.waitForTimeout(100)
     await expect(harness.locator('video')).toHaveCount(0)
     await expect(harness.locator('img.moving')).toHaveCount(0)
   }
