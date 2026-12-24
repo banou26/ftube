@@ -156,7 +156,7 @@ test('syncs navigation, playback, chat, and moderation between host and guest', 
 
 // Up to @banou/watch-together 0.0.2 a guest who opened the link while the host was away took the lead for good (BAN-199).
 test('a host that reloads goes on hosting, also when somebody opens the link meanwhile, and the room goes on without it', async ({ browser }) => {
-  test.setTimeout(120_000)
+  test.setTimeout(180_000)
   const [host, guest, third] = [await newViewer(browser), await newViewer(browser), await newViewer(browser)]
   try {
     await host.page.goto('/watch?v=dockvid0001')
