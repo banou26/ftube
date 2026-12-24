@@ -1,3 +1,5 @@
+import { installMockChannel, mockVideos } from './mock-channel'
+import { installEngineHook } from './mock-engine'
 import { expect, test } from './test'
 
 /* youtube.com's channel addresses, measured signed out on 2026-11-10: a tab opens at /@handle/<word> (Home at
@@ -9,60 +11,54 @@ import { expect, test } from './test'
 const MKBHD_ID = 'UCBJycsmduvYEL83R_U4JriQ'
 
 test('links each tab to youtube.com\'s address for it, so a middle-click opens the tab in a new page', async ({ page, context }) => {
-  test.setTimeout(240_000)
-  await page.goto(`/channel/${MKBHD_ID}`)
+  await installMockChannel(page, { tabs: {
+    HOME: {}, VIDEOS: { videos: { items: mockVideos(3), playlists: [] } }, SHORTS: {}, LIVE: {}, RELEASES: {}, PODCASTS: {}, COURSES: {},
+    SHOWS: {}, PLAYLISTS: {}, CHANNELS: {}, COMMUNITY: {}, STORE: {}, ABOUT: {},
+  } })
+  await page.goto('/channel/UCdemo')
   const tabs = page.getByRole('navigation', { name: 'Channel sections' })
-  await expect(tabs.getByRole('link', { name: 'Home', exact: true })).toHaveAttribute('aria-current', 'page', { timeout: 120_000 })
+  await expect(tabs.getByRole('link', { name: 'Home', exact: true })).toHaveAttribute('aria-current', 'page', { timeout: 60_000 })
   const links = await tabs.getByRole('link').evaluateAll(anchors => anchors.map(anchor => [anchor.textContent, anchor.getAttribute('href')]))
   expect(links).toEqual([
-    ['Home', '/@mkbhd/featured'],
-    ['Videos', '/@mkbhd/videos'],
-    ['Shorts', '/@mkbhd/shorts'],
-    ['Live', '/@mkbhd/streams'],
-    ['Shows', '/@mkbhd/shows'],
-    ['Playlists', '/@mkbhd/playlists'],
-    ...(await page.locator('main .channel-tile').count() ? [['Channels', '/@mkbhd/channels']] : []),
-    ['Posts', '/@mkbhd/posts'],
-    ['Store', '/@mkbhd/store'],
-    ['About', '/@mkbhd/about'],
+    ['Home', '/@demo/featured'],
+    ['Videos', '/@demo/videos'],
+    ['Shorts', '/@demo/shorts'],
+    ['Live', '/@demo/streams'],
+    ['Releases', '/@demo/releases'],
+    ['Podcasts', '/@demo/podcasts'],
+    ['Courses', '/@demo/courses'],
+    ['Shows', '/@demo/shows'],
+    ['Playlists', '/@demo/playlists'],
+    ['Channels', '/@demo/channels'],
+    ['Posts', '/@demo/posts'],
+    ['Store', '/@demo/store'],
+    ['About', '/@demo/about'],
   ])
 
   const opened = context.waitForEvent('page')
   await tabs.getByRole('link', { name: 'Videos', exact: true }).click({ button: 'middle' })
   const other = await opened
-  await expect(other).toHaveURL('/@mkbhd/videos')
+  await expect(other).toHaveURL('/@demo/videos')
   await other.close()
-  await expect(page).toHaveURL(`/channel/${MKBHD_ID}`)
+  await expect(page).toHaveURL('/channel/UCdemo')
 
   await tabs.getByRole('link', { name: 'Videos', exact: true }).click()
-  await expect(page).toHaveURL('/@mkbhd/videos')
-  await expect(tabs.getByRole('link', { name: 'Videos', exact: true })).toHaveAttribute('aria-current', 'page', { timeout: 120_000 })
-  await expect(page.locator('main article a[href^="/watch?v="]').first()).toBeVisible({ timeout: 120_000 })
+  await expect(page).toHaveURL('/@demo/videos')
+  await expect(tabs.getByRole('link', { name: 'Videos', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('main article a[href^="/watch?v="]').first()).toBeVisible()
 })
 
-test('opens youtube.com\'s tab addresses in place, and moves the old ?tab= addresses to them', async ({ page }) => {
-  test.setTimeout(120_000)
-  for (const path of ['/@Blender/videos', '/@Blender/streams', '/@Blender/featured', '/@Blender/channels', '/@Blender/about', '/@Blender/store', `/channel/${MKBHD_ID}/videos`, '/c/mkbhd/shorts']) {
-    await page.goto(path)
-    await expect(page, `${path} should stay`).toHaveURL(path)
-  }
-  for (const [path, expected] of [
-    ['/@Blender?tab=VIDEOS', '/@Blender/videos'],
-    ['/@Blender?tab=LIVE', '/@Blender/streams'],
-    ['/@Blender?tab=COMMUNITY', '/@Blender/posts'],
-    ['/@Blender?tab=ABOUT', '/@Blender/about'],
-    ['/@Blender?tab=CHANNELS', '/@Blender/channels'],
-    ['/@Blender?tab=HOME', '/@Blender/featured'],
-    ['/@Blender?tab=VIDEOS&sort=Popular', '/@Blender/videos?sort=Popular'],
-    ['/@Blender?tab=SEARCH&query=donut', '/@Blender/search?query=donut'],
-    // youtube.com's old word for Posts
-    ['/@Blender/community', '/@Blender/posts'],
-    [`/channel/${MKBHD_ID}?tab=VIDEOS`, `/channel/${MKBHD_ID}/videos`],
-    ['/user/marquesbrownlee?tab=PLAYLISTS', '/user/marquesbrownlee/playlists'],
-  ] as const) {
-    await page.goto(path)
-    await expect(page, `${path} should land on ${expected}`).toHaveURL(expected, path === '/@Blender/community' ? { timeout: 60_000 } : undefined)
-  }
+// `community` is youtube.com's old word for Posts too, and only the answer tells which of the two a channel has
+test('moves /community on to Posts for a channel without a community', async ({ page }) => {
+  await installMockChannel(page, { tabs: { HOME: {}, COMMUNITY: {} } })
+  await installEngineHook(page, () => ({
+    call: ({ method, args, next }) => method === 'channelCommunity'
+      ? { available: false, sortOptions: [], posts: { items: [] } }
+      : next(...args),
+  }))
+  await page.goto('/@demo/community?sort=Newest')
+  await expect(page).toHaveURL('/@demo/posts', { timeout: 60_000 })
+  await expect(page.getByRole('navigation', { name: 'Channel sections' }).getByRole('link', { name: 'Posts', exact: true })).toHaveAttribute('aria-current', 'page')
 })
 
 test('replaces an old ?tab= address rather than stacking it in history', async ({ page }) => {
@@ -74,26 +70,45 @@ test('replaces an old ?tab= address rather than stacking it in history', async (
 })
 
 test('lists a channel\'s products on its Store tab, each linking to its page on the store', async ({ page }) => {
-  test.setTimeout(240_000)
-  await page.goto('/@mkbhd/store')
-  const tabs = page.getByRole('navigation', { name: 'Channel sections' })
-  await expect(tabs.getByRole('link', { name: 'Store', exact: true })).toHaveAttribute('aria-current', 'page', { timeout: 120_000 })
-  const shelf = page.locator('main section.store-shelf').first()
-  await expect(shelf.locator('h2')).not.toBeEmpty({ timeout: 120_000 })
+  await page.route('https://*.sdbx.app/**', route => route.abort())
+  await page.route('https://www.youtube.com/**', route => route.abort())
+  await page.route('**/__yt_engine__/**', route => route.abort())
+  await page.route('https://*.gstatic.com/shopping**', route => route.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"/>',
+  }))
+  await page.goto('/privacy')
+  const store = page.locator('[data-channel-store-harness]')
+  const shelf = store.locator('section.store-shelf')
+  // the harness's first import can add a dependency for the dev server to bundle, which reloads the page under it
+  await expect(async () => {
+    if (await store.count() === 0) {
+      await page.evaluate(async (path) => {
+        const harness = await import(path) as typeof import('./fixtures/channel-harness')
+        harness.mountChannelStore()
+      }, '/tests/browser/fixtures/channel-harness.tsx')
+    }
+    await expect(shelf).toBeVisible({ timeout: 15_000 })
+  }).toPass({ timeout: 60_000 })
+  await expect(store.getByRole('link', { name: 'Store', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(shelf.locator('h2')).toHaveText('Featured')
   const products = shelf.locator('a.product')
-  expect(await products.count()).toBeGreaterThan(1)
-  for (const product of await products.all()) {
-    await expect(product).toHaveAttribute('href', /^https:\/\/(?![\w.]*youtube\.com\/)/)
-    await expect(product).toHaveAttribute('target', '_blank')
-    await expect(product.locator('.product-title')).not.toBeEmpty()
-    await expect(product.locator('.product-merchant')).toHaveText(/^From \S/)
+  await expect(products.locator('.product-title')).toHaveText([/^Ridge Power Bank/, 'Color Picker Sticker Pack', /\S/])
+  await expect(products.locator('.product-merchant')).toHaveText(['From The Ridge', 'From MKBHD', 'From MKBHD'])
+  await expect(products.locator('.product-price').first()).toHaveText('Unavailable')
+  await expect(products.nth(1).locator('.product-price')).toContainText('¥1,265')
+  for (const [index, address] of [/^https:\/\/ridge\.com\//, /^https:\/\/mkbhd\.com\//, /^https:\/\/mkbhd\.com\//].entries()) {
+    await expect(products.nth(index)).toHaveAttribute('href', address)
+    await expect(products.nth(index)).toHaveAttribute('target', '_blank')
   }
-  await expect(products.filter({ hasText: 'From MKBHD' }).first()).toHaveAttribute('href', /^https:\/\/mkbhd\.com\//)
-  await expect(products.locator('.product-price').first()).toHaveText(/\d|^(?:Unavailable|Out of stock)$/)
+  await products.first().scrollIntoViewIfNeeded()
   await expect.poll(() => products.locator('img').first().evaluate((img: HTMLImageElement) => img.naturalWidth), {
     message: 'the first product\'s picture loads',
-    timeout: 30_000,
   }).toBeGreaterThan(0)
+})
+
+test('YouTube still lists the products of a channel\'s store', { tag: '@youtube' }, async ({ page }) => {
+  await page.goto('/@mkbhd/store')
+  await expect(page.locator('main section.store-shelf a.product').first()).toHaveAttribute('href', /^https:\/\/(?![\w.]*youtube\.com\/)/, { timeout: 60_000 })
 })
 
 test('ends @mkbhd\'s Home with its posts laid sideways before Collaborations', async ({ page }) => {

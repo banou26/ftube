@@ -14,6 +14,7 @@ import typeDefs from '../../../src/worker/schema.gql?raw'
 import home from '../../unit/fixtures/channel-home-mkbhd.json'
 import liveChips from '../../unit/fixtures/channel-live-chips-mkbhd.json'
 import liveDropdown from '../../unit/fixtures/channel-live-mkbhd.json'
+import store from '../../unit/fixtures/channel-store.json'
 
 export const MKBHD = 'UCBJycsmduvYEL83R_U4JriQ'
 
@@ -76,6 +77,8 @@ const mountChannel = (harness: string, answers: Answers, first: string, routes: 
 
 // channel-home-mkbhd.json holds one video in two rows, which the cache keeps as one video
 export const mountChannelHome = () => mountChannel('data-channel-home-harness', { home }, 'home')
+
+export const mountChannelStore = () => mountChannel('data-channel-store-harness', { store: store.mkbhd }, 'store', [], 'STORE')
 
 export const mountChannelLiveDropdown = () => mountChannel('data-channel-live-harness', liveDropdown, 'latest', [
   ['latest', 'Popular', 'popular'],
