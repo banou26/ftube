@@ -1,10 +1,10 @@
 import type { FrameApi, FrameMethod } from '../frame/protocol'
 
 import { FRAME_METHODS } from '../frame/protocol'
-import { markStartup } from '../perf'
 import { startAgentHost } from './agent-host'
 import { abortPlatformEgress, startPlatform } from './platform'
 import { noteEngine } from './signed-in'
+import { lineIsBusy } from './slow-start'
 import { stepEnabled } from './step-flag'
 
 type EngineConnection = {
@@ -103,7 +103,6 @@ export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => 
         clearTimeout(request.timeout)
         document.documentElement.dataset.frameResponse = 'done'
         document.documentElement.dataset.frameResponseMs = String(Math.round(performance.now() - startedAt))
-        markStartup('first-answer')
         resolve(result)
       },
       (error: unknown) => {
@@ -111,7 +110,6 @@ export const wrapDirectFrameApi = (rawApi: FrameApi, onFatal: (error: Error) => 
         clearTimeout(request.timeout)
         document.documentElement.dataset.frameResponse = 'error'
         document.documentElement.dataset.frameResponseMs = String(Math.round(performance.now() - startedAt))
-        markStartup('first-answer')
         reject(error instanceof Error ? error : new Error(String(error)))
       },
     )
@@ -145,10 +143,10 @@ const invalidateEngine = (generation: number, error: Error) => {
  */
 export const startEngine = (options?: { deferAgent?: boolean, warmAgent?: boolean }) => {
   if (engine) {
-    if (options?.warmAgent || options?.deferAgent === false) startAgentHost({ lazy: false })
+    if (options?.warmAgent || options?.deferAgent === false) startAgentHost({ lazy: lineIsBusy() })
     return engine
   }
-  const deferAgent = Boolean(options?.deferAgent) && !options?.warmAgent
+  const deferAgent = lineIsBusy() || (Boolean(options?.deferAgent) && !options?.warmAgent)
   const generation = ++engineGeneration
   engine = new Promise<FrameApi>((resolve, reject) => {
     engineReject = reject

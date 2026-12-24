@@ -19,6 +19,7 @@ import { armEarlyPlayerPrefetch, armEarlyWatchPrefetch, hasActiveVideoPlayback, 
 import { cleanUpScramjet } from './engine/scramjet-cleanup'
 import { canReloadForSession, setSessionRecoveryHandler } from './engine/session-recovery'
 import { playAsNobody, readSignedIn } from './engine/signed-in'
+import { freeLine, noteStart } from './engine/slow-start'
 import { innertubeAnswers, stepEnabled } from './engine/step-flag'
 import { safeDecode } from './components/format'
 import { cardParamsIn } from './player/card-params'
@@ -390,6 +391,7 @@ const triggerBrowsePostFeedWarm = () => {
   }, 1_000)
 }
 
+noteStart(performance.now())
 void startEngine({ deferAgent: isBrowseBootRoute }).then(
   (source) => {
     readySource = source
@@ -497,6 +499,7 @@ const warmAfter = (milestone: Milestone, warm: () => void) => {
   const once = () => {
     if (warmed) return
     warmed = true
+    freeLine()
     warm()
   }
   onStartupMilestone(milestone, () => setTimeout(once, 0))
@@ -506,6 +509,7 @@ const warmAfter = (milestone: Milestone, warm: () => void) => {
 if (!bootEmbedSurface) {
   if (isPlayerBootRoute) {
     warmAfter('first-frame', () => {
+      warmAgentHost()
       runGroupSync()
       registerAppShellWorker()
       warmLazyCode(lazyCodeList())
@@ -513,11 +517,7 @@ if (!bootEmbedSurface) {
   } else if (isHomeBootRoute) {
     warmAfter('feed-ready', triggerBrowsePostFeedWarm)
   } else if (isBrowseBootRoute) {
-    // a page's own request goes out as soon as the engine is ready, and some pages have none
-    warmAfter('engine-ready', () => scheduleIdle(() => {
-      if (document.documentElement.dataset.frameRequest) warmAfter('first-answer', () => scheduleIdle(triggerBrowsePostFeedWarm, 1_000))
-      else triggerBrowsePostFeedWarm()
-    }))
+    warmAfter('answered', () => scheduleIdle(triggerBrowsePostFeedWarm, 1_000))
   } else {
     setTimeout(() => {
       warmAgentHost()

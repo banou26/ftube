@@ -31,11 +31,13 @@ import {
   isExplicitMiniplayerDock,
   isPlayerDestination,
   shouldCloseMiniplayerForAnchor,
+  usePlayerSession,
 } from './player/session'
 import { CHANNEL_TAB_PATHS, channelTabFor } from './routes/channel-tabs'
 import HomePage from './routes/home'
 import NotFound from './routes/not-found'
 import { useFullPageAmbientActive } from './player/ambient-glow'
+import { awaitAnswer, onStartupMilestone } from './perf'
 import { getSettings, updateSettings, useSetting } from './settings'
 import { isPageBackgroundActive, pageBackgroundScopeForPath } from './theme/background'
 import { useBackgroundImage } from './theme/background-storage'
@@ -248,6 +250,20 @@ type PostSource = {
   shelf?: { track: HTMLElement, left: number }
 }
 
+const PageLoading = () => {
+  useEffect(awaitAnswer, [])
+  return <div className='route-loading' />
+}
+
+/** The player lives outside the pages, since it has to survive a change of them. Its code waits for a video, or until the page is there. */
+const Player = ({ phone }: { phone: boolean }) => {
+  const { videoId } = usePlayerSession()
+  const [ahead, setAhead] = useState(false)
+  useEffect(() => onStartupMilestone('answered', () => setAhead(true)), [])
+  if (!videoId && !ahead) return null
+  return <ErrorBoundary Place={PlayerPlace}><Suspense fallback={<PlayerPlace />}><PersistentPlayer phone={phone} /></Suspense></ErrorBoundary>
+}
+
 const MainApp = () => {
   useTruncatedTooltips()
   const [location, navigate] = useLocation()
@@ -404,7 +420,7 @@ const MainApp = () => {
         {guideVariant ? <Guide variant={guideVariant} transparent={guideTransparent} /> : undefined}
         <div ref={source ? undefined : pageRef} className={pageClass} hidden={!!source} inert={!!source}>
           <ErrorBoundary key={source?.key ?? contentKey}>
-            <Suspense fallback={<div className='route-loading' />}>
+            <Suspense fallback={<PageLoading />}>
             <Router hook={usePageLocation} searchHook={usePageSearch}>
             <Switch>
               <Route path='/' component={HomePage} />
@@ -480,8 +496,7 @@ const MainApp = () => {
       </div>
       {showPhoneBar ? <PhoneNavigation path={location} hideShorts={hideShorts} /> : undefined}
       {(overlayOnly || narrow) && drawer ? <Guide variant='drawer' onClose={closeDrawer} focusExplore={drawer === 'explore'} /> : undefined}
-      {/* outside the <Switch> on purpose: the one thing that has to survive a route change */}
-      <ErrorBoundary Place={PlayerPlace}><Suspense fallback={<PlayerPlace />}><PersistentPlayer phone={tiny} /></Suspense></ErrorBoundary>
+      <Player phone={tiny} />
       {easterEggOverlay.open && location !== '/easter-egg' ? <Suspense fallback={null}><EasterEggOverlay /></Suspense> : undefined}
       <KeyboardNavigationHost location={location} navigate={navigate} pageRef={pageRef} onOpenGuide={onMenu} />
       {mountPartySync ? <Suspense fallback={null}><PartySync /></Suspense> : undefined}

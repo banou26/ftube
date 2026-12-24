@@ -6,7 +6,6 @@ import process from 'process'
 import { expose, transfer as transferStream } from 'osra'
 import { libcurl } from 'libcurl.js'
 import wasmUrl from 'libcurl.js/libcurl.wasm?url'
-import { fetch as fetchWithFkn } from '@fkn/lib'
 import * as net from '@fkn/lib/net'
 
 // the node-polyfill plugin misses the production worker chunk, so without this shim every dial dies on process.nextTick as libcurl error 7
@@ -19,7 +18,6 @@ import type { EgressApi } from './protocol'
 
 import { EGRESS_ABORT_ALL, EGRESS_KEY } from './protocol'
 import { withLanguage } from './accept-language'
-import { createRelayFetch } from './relay-nonce'
 
 declare const self: DedicatedWorkerGlobalScope
 
@@ -124,8 +122,6 @@ class WebvpnSocket {
   }
 }
 
-// The wasm is a file of its own, or the relay's requests, which need none of it, would wait for it with this worker:
-// 15 s of a first visit on a 2 Mbit/s line (measured 2026-12-25).
 let ready: Promise<void> | undefined
 const prepare = () => (ready ??= (async () => {
   // libcurl loads its wasm once, and a load that fails leaves it waiting for good. So the file is in the browser's cache
@@ -148,7 +144,6 @@ const untilAborted = (signal: AbortSignal) => new Promise<never>((_resolve, reje
 })
 
 const api = {
-  fknFetch: createRelayFetch(fetchWithFkn),
   libcurlFetch: async (requestId, url, options) => {
     const controller = new AbortController()
     requests.set(requestId, controller)
@@ -215,8 +210,6 @@ const api = {
     requests.delete(requestId)
   },
 } satisfies EgressApi
-
-prepare().catch(() => {})
 
 let livePort: MessagePort | undefined
 

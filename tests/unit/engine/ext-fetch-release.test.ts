@@ -27,6 +27,7 @@ vi.mock('@fkn/lib', () => ({
   isExtensionExposed: () => true,
   promptInstall: async () => false,
   relayWorker: async () => {},
+  cloud: { fetch: async () => new Response() },
   setMissingExtensionHandler: () => {},
 }))
 

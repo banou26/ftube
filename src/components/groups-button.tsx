@@ -1,8 +1,10 @@
+import type { ComponentProps } from 'preact'
 import type { ChannelGroupHints, GroupSuggestion } from '../groups/suggest'
 import type { Group, GroupChannel } from '../groups/store'
 
 import { css } from '@emotion/react'
 import { FolderCheck, FolderPlus, Plus, Sparkles, Square, SquareCheck } from 'lucide-react'
+import { Suspense } from 'preact/compat'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { useQuery } from 'urql'
 
@@ -11,9 +13,13 @@ import { buildGroupPickerEntries, groupButtonLabel } from '../groups/picker'
 import { groupStore, useGroups } from '../groups/store'
 import { suggestGroups } from '../groups/suggest'
 import { showUndoableToast } from '../undo'
-import GroupDialog from './group-dialog'
+import { lazyRoute } from './lazy-route'
 import Dialog from './ui/dialog'
 import { Menu, MenuItem, MenuSection, MenuSeparator } from './ui/menu'
+
+// with its emoji picker it is more code than a page of search results
+const GroupDialogCode = lazyRoute(() => import('./group-dialog'))
+const GroupDialog = (props: ComponentProps<typeof GroupDialogCode>) => <Suspense fallback={null}><GroupDialogCode {...props} /></Suspense>
 
 const CHANNEL_TAGS_QUERY = gql(`
   query ChannelTags($id: ID!) {

@@ -48,6 +48,19 @@ describe('the engine bootstrap and the direct lane', () => {
     vi.unstubAllGlobals()
   })
 
+  it('leaves the page of YouTube\'s check until it is asked for, where the start was slow', async () => {
+    installDom({})
+    const { noteStart } = await import('../../../src/engine/slow-start')
+    const { startEngine } = await import('../../../src/engine/client')
+    noteStart(3_400)
+    await startEngine()
+    await startEngine({ warmAgent: true })
+    expect(startAgentHost.mock.calls).toEqual([[{ lazy: true }], [{ lazy: true }]])
+    noteStart(600)
+    await startEngine({ warmAgent: true })
+    expect(startAgentHost).toHaveBeenLastCalledWith({ lazy: false })
+  })
+
   it('tells the local engine to send nothing direct when the step is turned off', async () => {
     installDom({ 'yt-client:step:direct': '0' })
     const { startEngine, resetEngine } = await import('../../../src/engine/client')

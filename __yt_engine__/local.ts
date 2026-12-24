@@ -241,7 +241,7 @@ export const startLocalEngine = async ({
     extFetch: platform.extFetch,
     relayFetch: async (url, options) => {
       if (!isActive()) throw new Error(ENGINE_STALE_ERROR)
-      return (await getRemote()).fknFetch(url, options)
+      return platform.relayFetch(url, options)
     },
   })
   const mediaLane: Lane = (url, { method, headers, body }, signal) =>

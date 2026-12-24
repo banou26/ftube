@@ -5,6 +5,7 @@ import type { AgentApi } from '../engine/agent-protocol'
 import { BG, buildURL, GOOG_API_KEY } from 'bgutils-js'
 
 import { readSignedIn } from '../engine/signed-in'
+import { lineIsBusy } from '../engine/slow-start'
 import { engineAgent, isAgentAwaitingConsent, reportEngine } from './agent'
 import { egressFetch } from './egress'
 import { takePageChallenge } from './watch-page'
@@ -299,6 +300,7 @@ const mintLive = async (target: MinterSession, identifier: string) => {
 const REFRESH_MARGIN_MS = 30 * 60_000
 
 export const warmPoTokenSession = (identifier: string) => {
+  if (lineIsBusy()) return
   if (session && performance.now() < session.expiresAt) return
   const stored = readStoredTokens()[identifier]
   if (stored && stored.expiresAt - Date.now() > REFRESH_MARGIN_MS) return

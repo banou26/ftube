@@ -10,7 +10,7 @@ const LATIN_1 = 'text/javascript; charset=ISO-8859-1'
 
 const latin1 = (text: string) => Uint8Array.from(text, (char) => char.charCodeAt(0))
 
-const sourceAnswering = (body: string | TypeError, hl = 'en', gl = 'US') => {
+const sourceAnswering = (body: string | TypeError, hl = 'en', gl: string | undefined = 'US') => {
   const asked: string[] = []
   const source = createYoutubeSource({
     fetch: async (input) => {
@@ -40,6 +40,12 @@ describe('search suggestions', () => {
     const url = new URL(asked[0]!)
     expect(`${url.origin}${url.pathname}`).toBe('https://suggestqueries-clients6.youtube.com/complete/search')
     expect(Object.fromEntries(url.searchParams)).toMatchObject({ client: 'youtube', ds: 'yt', hl: 'en', gl: 'US', q: 'taylor s' })
+  })
+
+  it('name no country as long as the session knows none', async () => {
+    const { source, asked } = sourceAnswering(taylor, 'en', '')
+    await source.searchSuggestions('taylor s')
+    expect(new URL(asked[0]!).searchParams.has('gl')).toBe(false)
   })
 
   it('mark a suggestion tied to a channel with its id', async () => {

@@ -5,9 +5,10 @@ import type { PageRequest, PageResponse } from '../../../src/engine/agent-protoc
 import { playbackRefusal } from '../../../src/frame/protocol'
 import { streamed, watchPage } from './watch-page-fakes'
 
-// youtubei.js as the frame sees it: a catalog build, then a player build that fetches /iframe_api and base.js
+// youtubei.js as the frame sees it: a catalog build (signed out, a local one ahead of it), then a player build that fetches
+// /iframe_api and base.js
 const youtube = vi.hoisted(() => ({
-  builds: [] as ('catalog' | 'player')[],
+  builds: [] as ('local' | 'catalog' | 'player')[],
   failCatalog: 0,
   failPlayer: 0,
   pagePlayers: [] as string[],
@@ -56,8 +57,8 @@ vi.mock('youtubei.js/web', () => {
       },
     },
     Innertube: {
-      create: async (options: { retrieve_player: boolean, cache?: unknown, fetch?: typeof fetch, lang?: string }) => {
-        const kind = options.retrieve_player ? 'player' : 'catalog'
+      create: async (options: { retrieve_player: boolean, generate_session_locally: boolean, cache?: unknown, fetch?: typeof fetch, lang?: string }) => {
+        const kind = options.retrieve_player ? 'player' : options.generate_session_locally ? 'local' : 'catalog'
         youtube.builds.push(kind)
         youtube.createLangs.push(options.lang)
         if (kind === 'catalog' && youtube.failCatalog-- > 0) throw new TypeError('Failed to fetch')
@@ -134,14 +135,16 @@ describe('the frame Innertube sessions', () => {
   it('builds the fallback player session again after one build failed, in the same frame', async () => {
     youtube.failPlayer = 1
     const { getSabrSource } = await loadFrame()
-    expect(youtube.builds).toEqual(['catalog'])
+    expect(youtube.builds).toEqual(['local', 'catalog'])
     await expect(getSabrSource(VIDEO)).rejects.toThrow('Failed to fetch')
     const source = await getSabrSource(VIDEO)
     expect(source.streamingUrl).toContain('rr1.googlevideo.com/videoplayback')
-    expect(youtube.builds).toEqual(['catalog', 'player', 'player'])
+    expect(youtube.builds).toEqual(['local', 'catalog', 'player', 'player'])
   })
 
-  it('builds the catalog and the player sessions again after the catalog build failed', async () => {
+  it('builds the catalog and the player sessions again after the catalog build failed, signed in', async () => {
+    const { realm } = await import('../../../src/frame/realm')
+    realm.cookie = 'SAPISID=sapisid'
     youtube.failCatalog = 1
     const { getSabrSource } = await loadFrame()
     expect(youtube.builds).toEqual(['catalog'])
@@ -290,7 +293,7 @@ describe('the frame Innertube sessions', () => {
       expect(await decipheredBy(getSabrSource)).toBe('a5c2aafe')
       expect(await decipheredBy(getSabrSource)).toBe('a5c2aafe')
       expect(youtube.pagePlayers).toEqual(['a5c2aafe'])
-      expect(youtube.builds).toEqual(['catalog'])
+      expect(youtube.builds).toEqual(['local', 'catalog'])
       const [from] = youtube.pagePlayerFrom
       expect(from?.fetch).toBeTypeOf('function')
       expect(from?.cache).toBeTypeOf('object')
@@ -301,7 +304,7 @@ describe('the frame Innertube sessions', () => {
       const { getSabrSource } = await loadFrame()
       expect(await decipheredBy(getSabrSource)).toBe('ef321720')
       expect(youtube.pagePlayers).toEqual([])
-      expect(youtube.builds).toEqual(['catalog', 'player'])
+      expect(youtube.builds).toEqual(['local', 'catalog', 'player'])
     })
 
     it("uses the fallback session's player when the page's fails to build, and builds it again for the next playback", async () => {
@@ -329,7 +332,7 @@ describe('the frame Innertube sessions', () => {
       expect(taken).toMatchObject({ config: { EVENT_ID: 'event-1' } })
       await settle()
       expect(youtube.pagePlayers).toEqual(['a5c2aafe'])
-      expect(youtube.builds).toEqual(['catalog'])
+      expect(youtube.builds).toEqual(['local', 'catalog'])
       expect(fetched).toEqual([{ url: 'https://www.youtube.com/?app=desktop', visitor: 'visitor' }])
       // subsequent video with the same player id reuses the warmed player without rebuilding
       expect(await decipheredBy(getSabrSource)).toBe('a5c2aafe')
@@ -342,7 +345,7 @@ describe('the frame Innertube sessions', () => {
     const { getSabrSource } = await loadFrame()
     await getSabrSource(VIDEO)
     await getSabrSource(VIDEO)
-    expect(youtube.builds).toEqual(['catalog', 'player'])
+    expect(youtube.builds).toEqual(['local', 'catalog', 'player'])
   })
 
   it('does not wait for a slow catalogInnertube build when the watch page names its own player', async () => {
@@ -369,7 +372,7 @@ describe('the frame Innertube sessions', () => {
     const { catalogInnertube } = await loadFrame()
     const client = await catalogInnertube()
     const context = client.session.context as unknown as { client: { hl?: string } }
-    expect(youtube.createLangs).toEqual(['en'])
+    expect(youtube.createLangs).toEqual(['en', 'en'])
     expect(context.client.hl).toBe('en')
   })
 

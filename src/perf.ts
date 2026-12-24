@@ -8,8 +8,8 @@ const listeners = new Map<Milestone, Set<() => void>>()
 export type Milestone =
   /** The engine frame answers, so the app can query YouTube at all. */
   | 'engine-ready'
-  /** The engine answered its first call, which is the page's own. */
-  | 'first-answer'
+  /** The page has its code and every answer it asked for (`awaitAnswer`). */
+  | 'answered'
   /** The Home feed's initial query settled (cards, empty state, or error rendered). */
   | 'feed-ready'
   /** Shaka is attached to the media element and owns the stream. */
@@ -32,6 +32,21 @@ export const markStartup = (milestone: Milestone) => {
       listener()
     } catch {
     }
+  }
+}
+
+// an answer often lets the page ask for more, as a search does once it knows who is signed in
+const SETTLED_MS = 500
+let awaited = 0
+let settling: ReturnType<typeof setTimeout> | undefined
+
+/** Says that the page waits for something it was opened for, until the function this returns is called. */
+export const awaitAnswer = () => {
+  awaited += 1
+  clearTimeout(settling)
+  return () => {
+    awaited -= 1
+    if (!awaited) settling = setTimeout(() => markStartup('answered'), SETTLED_MS)
   }
 }
 

@@ -1,0 +1,64 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+
+import { RELAY_NONCE_HEADER } from '../../../src/engine/relay-nonce'
+
+const steps: string[] = []
+const relayWorker = vi.fn(async () => { steps.push('the worker is relayed') })
+const cloudFetch = vi.fn(async (_url: string, _init: RequestInit) => {
+  steps.push('the page asks')
+  return new Response('{}')
+})
+
+vi.mock('@fkn/lib', () => ({
+  FORGEABLE_HEADERS: ['cookie'],
+  cloud: { fetch: cloudFetch },
+  isExtensionExposed: () => false,
+  relayWorker,
+  setMissingExtensionHandler: () => {},
+}))
+
+describe("the relay's requests", () => {
+  beforeEach(() => {
+    vi.resetModules()
+    steps.length = 0
+    cloudFetch.mockClear()
+    vi.stubGlobal('Worker', class {
+      postMessage() {}
+      terminate() {}
+    })
+    vi.stubGlobal('window', { addEventListener: () => {} })
+    vi.stubGlobal('document', {
+      createElement: () => ({ addEventListener: (type: string, listener: () => void) => { if (type === 'load') queueMicrotask(listener) } }),
+      body: { appendChild: () => {} },
+    })
+    vi.spyOn(console, 'info').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  const start = async () => {
+    const { startPlatform } = await import('../../../src/engine/platform')
+    return startPlatform()
+  }
+
+  // relaying the worker ends the calls that the page has under way
+  it('go out from the page itself, once the worker is relayed', async () => {
+    const { extFetch, relayFetch } = await start()
+    expect(await extFetch('https://www.youtube.com/iframe_api', { method: 'GET' })).toBeNull()
+    await relayFetch('https://www.youtube.com/iframe_api', { method: 'GET', headers: { accept: '*/*' } })
+    expect(steps).toEqual(['the worker is relayed', 'the page asks'])
+    expect(cloudFetch.mock.lastCall![1].headers).toEqual({ accept: '*/*' })
+  })
+
+  it('carry a new nonce each time where the answer must be fresh', async () => {
+    const { relayFetch } = await start()
+    await relayFetch('https://www.youtube.com/sw.js_data', { method: 'GET' })
+    await relayFetch('https://www.youtube.com/sw.js_data', { method: 'GET' })
+    const nonces = cloudFetch.mock.calls.map(([, init]) => (init.headers as Record<string, string>)[RELAY_NONCE_HEADER])
+    expect(nonces[0]).toMatch(/^[0-9a-f-]{36}$/)
+    expect(new Set(nonces).size).toBe(2)
+  })
+})

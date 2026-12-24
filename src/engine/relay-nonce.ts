@@ -82,7 +82,7 @@ const isRelayRefusal = async (response: Response) => {
 }
 
 /**
- * The egress worker's relay call, over `@fkn/lib`'s `fetch`, which is passed in so the shape can be
+ * The platform's relay call, over `@fkn/lib`'s `cloud.fetch`, which is passed in so the shape can be
  * tested without a broker. A relay refusal (`isRelayRefusal`) is sent again (`readAgain`).
  */
 export const createRelayFetch = (

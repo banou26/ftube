@@ -9,12 +9,15 @@ type CreateCall = {
   retrieve_innertube_config?: boolean
   visitor_data?: string
   user_agent?: string
+  fail_fast?: boolean
 }
 
 const youtube = vi.hoisted(() => ({
   createCalls: [] as CreateCall[],
   configVersion: '2.20261008.00.00',
   visitorFromServer: 'server-visitor-1',
+  refuses: false,
+  answer: undefined as Promise<void> | undefined,
   clients: [] as { session: { context: { client: Record<string, unknown> }, api_key?: string, config_data?: string } }[],
 }))
 
@@ -40,9 +43,12 @@ vi.mock('youtubei.js/web', () => ({
         visitor_data: options.visitor_data,
         user_agent: options.user_agent,
       })
+      if (!options.generate_session_locally) await youtube.answer
+      // the library makes up what YouTube refused, unless it is told to fail
+      if (!options.generate_session_locally && youtube.refuses && options.fail_fast) throw new Error('Failed to retrieve session data: 429')
       const context = {
         client: {
-          visitorData: options.generate_session_locally
+          visitorData: options.generate_session_locally || youtube.refuses
             ? (options.visitor_data ?? 'local-visitor')
             : youtube.visitorFromServer,
           clientVersion: options.retrieve_innertube_config
@@ -50,7 +56,7 @@ vi.mock('youtubei.js/web', () => ({
             : '2.20260101.00.00',
           clientName: 'WEB',
           hl: options.retrieve_innertube_config ? 'fr' : 'en',
-          gl: options.retrieve_innertube_config ? 'US' : undefined,
+          gl: options.retrieve_innertube_config ? 'JP' : 'US',
           remoteHost: options.retrieve_innertube_config ? '1.2.3.4' : undefined,
           configInfo: options.retrieve_innertube_config ? { appInstallData: 'cfg' } : undefined,
           rolloutToken: options.retrieve_innertube_config ? 'rollout-1' : undefined,
@@ -99,6 +105,8 @@ describe('catalog context localStorage cache', () => {
     youtube.clients = []
     youtube.configVersion = '2.20261008.00.00'
     youtube.visitorFromServer = 'server-visitor-1'
+    youtube.refuses = false
+    youtube.answer = undefined
     storage = new Map<string, string>()
     queuedIdle = []
     vi.stubGlobal('localStorage', {
@@ -118,7 +126,7 @@ describe('catalog context localStorage cache', () => {
     vi.unstubAllGlobals()
   })
 
-  it('persists and validates identity/TTL of the cached catalog context, and keeps an account\'s beside nobody\'s', async () => {
+  it('persists and validates the identity of the cached catalog context, whatever its age, and keeps an account\'s beside nobody\'s', async () => {
     const mod = await import('../../../src/frame/innertube')
     await settle()
     const now = Date.now()
@@ -141,7 +149,7 @@ describe('catalog context localStorage cache', () => {
     expect(mod.readCachedCatalogContext({ hl: 'en', signedIn: false }, now)).toBeUndefined()
     expect(mod.readCachedCatalogContext({ hl: 'en', signedIn: true, authUser: '2', channel: '12345' }, now)).toBeUndefined()
     expect(mod.readCachedCatalogContext({ hl: 'en', signedIn: true, authUser: '1', channel: '99999' }, now)).toBeUndefined()
-    expect(mod.readCachedCatalogContext({ hl: 'en', signedIn: true, authUser: '1', channel: '12345' }, base.savedAt + mod.CATALOG_CONTEXT_TTL_MS)).toBeUndefined()
+    expect(mod.readCachedCatalogContext({ hl: 'en', signedIn: true, authUser: '1', channel: '12345' }, base.savedAt + 90 * 24 * 60 * 60 * 1000)).toEqual(base)
     expect(mod.readCachedCatalogContext({ hl: 'en', signedIn: true, authUser: '1', channel: '12345' }, base.savedAt - 1)).toBeUndefined()
 
     const nobody = { v: 1 as const, hl: 'en', signedIn: false, visitorData: 'visitor-abc', clientVersion: '2.20261008.00.00', savedAt: now - 1_000 }
@@ -158,7 +166,55 @@ describe('catalog context localStorage cache', () => {
     expect(botguard.warmPoTokenSession).not.toHaveBeenCalled()
     mod.initInnertube()
     await settle()
-    expect(youtube.createCalls).toHaveLength(1)
+    expect(youtube.createCalls).not.toHaveLength(0)
+  })
+
+  it("asks at once with a session of its own on a first visit, one that names no country, until YouTube's is there", async () => {
+    const { VISITOR_DATA_KEY } = await import('../../../src/frame/identity')
+    const { realm } = await import('../../../src/frame/realm')
+    const read: (string | null)[] = []
+    realm.fetch = async (_input, init) => {
+      read.push(new Headers(init?.headers).get('X-Goog-Visitor-Id'))
+      return new Response('')
+    }
+    const { promise, resolve: answer } = Promise.withResolvers<void>()
+    youtube.answer = promise
+    const mod = await import('../../../src/frame/innertube')
+    const client = (await mod.catalogInnertube()).session.context.client as unknown as Record<string, unknown>
+    expect(youtube.createCalls).toEqual([
+      expect.objectContaining({ generate_session_locally: true, retrieve_innertube_config: false, visitor_data: undefined }),
+      expect.objectContaining({ generate_session_locally: false, retrieve_innertube_config: true, visitor_data: undefined }),
+    ])
+    expect(client.visitorData).toBe('local-visitor')
+    expect(client).not.toHaveProperty('gl')
+    expect(storage.has(VISITOR_DATA_KEY)).toBe(false)
+
+    // what a visitor watches counts for the one that their page was read as
+    mod.warmPlaybackResources()
+    await settle()
+    expect(read).toEqual([])
+    answer()
+    await settle()
+    expect(client).toMatchObject({ visitorData: 'server-visitor-1', gl: 'JP', clientVersion: '2.20261008.00.00' })
+    expect(storage.get(VISITOR_DATA_KEY)).toBe('server-visitor-1')
+    expect(read).toEqual(['server-visitor-1'])
+    expect(await mod.catalogInnertube()).toBe(youtube.clients[0])
+  })
+
+  it('keeps nothing of a session that YouTube refused', async () => {
+    const { realm } = await import('../../../src/frame/realm')
+    const read: (string | null)[] = []
+    realm.fetch = async (_input, init) => {
+      read.push(new Headers(init?.headers).get('X-Goog-Visitor-Id'))
+      return new Response('')
+    }
+    youtube.refuses = true
+    const mod = await import('../../../src/frame/innertube')
+    await mod.catalogInnertube()
+    mod.warmPlaybackResources()
+    await settle()
+    expect(storage.size).toBe(0)
+    expect(read).toEqual(['local-visitor'])
   })
 
   it('sanitizes canary clientVersion values when applying cached context', async () => {
@@ -220,7 +276,10 @@ describe('catalog context localStorage cache', () => {
     expect(youtube.clients[0]!.session.api_key).toBe('key-cached')
   })
 
-  it('hydrates locally past CATALOG_CONTEXT_REFRESH_MS and runs idle refresh', async () => {
+  it.each([
+    ['an hour', 61 * 60 * 1000],
+    ['a month', 31 * 24 * 60 * 60 * 1000],
+  ])('hydrates locally from a context older than %s and runs idle refresh', async (_name, age) => {
     const { VISITOR_DATA_KEY } = await import('../../../src/frame/identity')
     storage.set(VISITOR_DATA_KEY, 'cached-visitor-old')
     storage.set('yt-client:catalog-context:v1', JSON.stringify({
@@ -229,7 +288,7 @@ describe('catalog context localStorage cache', () => {
       signedIn: false,
       visitorData: 'cached-visitor-old',
       clientVersion: '2.20261008.00.00',
-      savedAt: Date.now() - (61 * 60 * 1000),
+      savedAt: Date.now() - age,
     }))
 
     youtube.visitorFromServer = 'refreshed-visitor-2'
@@ -301,11 +360,12 @@ describe('catalog context localStorage cache', () => {
     mod.initInnertube()
     await settle()
 
-    expect(youtube.createCalls[0]).toMatchObject({
-      generate_session_locally: false,
-      retrieve_innertube_config: true,
-      visitor_data: 'new-visitor-id',
-    })
+    expect(youtube.createCalls).toEqual([
+      expect.objectContaining({ generate_session_locally: true, visitor_data: 'new-visitor-id' }),
+      expect.objectContaining({ generate_session_locally: false, retrieve_innertube_config: true, visitor_data: 'new-visitor-id' }),
+    ])
+    expect(youtube.clients[0]!.session.context.client.visitorData).toBe('new-visitor-id')
+    expect(storage.get(VISITOR_DATA_KEY)).toBe('new-visitor-id')
 
     // Switching signed-in account misses signed-out cache too.
     const { realm } = await import('../../../src/frame/realm')
@@ -314,10 +374,9 @@ describe('catalog context localStorage cache', () => {
     storage.set(CHANNEL_KEY, '987654')
     mod.resetInnertubeState()
     await mod.catalogInnertube()
-    expect(youtube.createCalls[1]).toMatchObject({
-      generate_session_locally: false,
-      retrieve_innertube_config: true,
-    })
+    expect(youtube.createCalls.slice(2)).toEqual([
+      expect.objectContaining({ generate_session_locally: false, retrieve_innertube_config: true }),
+    ])
     const { catalogContextKey } = await import('../../../src/frame/identity')
     const saved = JSON.parse(storage.get(catalogContextKey(true))!) as { signedIn: boolean, authUser?: string, channel?: string }
     expect(saved).toMatchObject({ signedIn: true, authUser: '2', channel: '987654' })

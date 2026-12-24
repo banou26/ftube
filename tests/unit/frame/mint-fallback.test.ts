@@ -397,6 +397,21 @@ describe('the session wait', () => {
     ])
   })
 
+  it('no session is made ahead while a slow line is busy, only for a token that a video asks for', async () => {
+    const realm = installRealm()
+    const { mintPoToken, warmPoTokenSession } = await import('../../../src/frame/botguard')
+    const { freeLine, noteStart } = await import('../../../src/engine/slow-start')
+    agent = await sessionAgent()
+    await readWatchPage()
+    noteStart(3_400)
+    warmPoTokenSession('video-1')
+    await immediate()
+    expect(agent.creates).toEqual([])
+    expect(await mintPoToken('video-1')).toBe('token-of-1')
+    expect(realm.watched).toHaveLength(1)
+    freeLine()
+  })
+
   it('a session asked for before any watch page was read waits for the first page', async () => {
     const realm = installRealm()
     const { mintPoToken, warmPoTokenSession } = await import('../../../src/frame/botguard')

@@ -11,6 +11,7 @@ const isBackgroundStopped = vi.fn((error: unknown) =>
 
 vi.mock('@fkn/lib', () => ({
   FORGEABLE_HEADERS: ['origin', 'referer', 'cookie'],
+  cloud: { fetch: vi.fn() },
   extension: { fetch: extensionFetch, cookies: { get: getCookie }, permissions: { request: requestPermissions } },
   isBackgroundStopped,
   isExtensionExposed,
@@ -63,7 +64,7 @@ describe('starting the platform', () => {
     relayWorker.mockResolvedValue(undefined)
     const { startPlatform } = await import('../../../src/engine/platform')
     const platform = await startPlatform()
-    expect(Object.keys(platform).sort()).toEqual(['abortEgress', 'browserSession', 'extFetch', 'openEgressPort', 'promptInstall'])
+    expect(Object.keys(platform).sort()).toEqual(['abortEgress', 'browserSession', 'extFetch', 'openEgressPort', 'promptInstall', 'relayFetch'])
     expect(relayWorker).toHaveBeenCalledTimes(1)
   })
 

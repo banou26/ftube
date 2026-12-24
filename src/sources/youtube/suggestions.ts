@@ -8,7 +8,7 @@ type Entity = { zao?: unknown, zaf?: unknown, zai?: unknown, zav?: unknown }
 type Row = [query: string, type: number, features?: number[], entity?: Entity]
 
 /** The request youtubei.js's `getSearchSuggestions` sends, whose answer it cuts down to each suggestion's text. */
-export const searchSuggestionsUrl = (query: string, previousQuery: string | undefined, { hl, gl }: { hl: string, gl: string }) => {
+export const searchSuggestionsUrl = (query: string, previousQuery: string | undefined, { hl, gl }: { hl: string, gl?: string }) => {
   const url = new URL(`${Constants.URLS.YT_SUGGESTIONS}/complete/search`)
   url.searchParams.set('client', 'youtube')
   url.searchParams.set('gs_ri', 'youtube')
@@ -17,7 +17,7 @@ export const searchSuggestionsUrl = (query: string, previousQuery: string | unde
   url.searchParams.set('ds', 'yt')
   url.searchParams.set('sugexp', Constants.CLIENTS.WEB.SUGG_EXP_ID)
   url.searchParams.set('hl', hl)
-  url.searchParams.set('gl', gl)
+  if (gl) url.searchParams.set('gl', gl)
   url.searchParams.set('q', query)
   if (previousQuery) url.searchParams.set('pq', previousQuery)
   return url.href

@@ -333,6 +333,26 @@ describe('fast signed-out /youtubei/v1/player open and warm-reload prefetch', ()
     expect(state.fetchCalls.some((c) => c.url.includes('/watch'))).toBe(false)
   })
 
+  it("opens the tunnels to YouTube's check with the first video, once, but neither with the extension nor while a slow line is busy", async () => {
+    const tunnels = () => state.egressCalls.map(({ url }) => url).filter(url => url.endsWith('/generate_204'))
+    await wireDirectRealmFetch()
+    const { prefetchInitialPlayerResponse } = await import('../../../src/frame/innertube')
+    const { freeLine, noteStart } = await import('../../../src/engine/slow-start')
+    await prefetchInitialPlayerResponse(VIDEO)
+    state.extExposed = false
+    noteStart(3_400)
+    await prefetchInitialPlayerResponse(VIDEO, 'card-1')
+    expect(tunnels()).toEqual([])
+
+    freeLine()
+    await prefetchInitialPlayerResponse(VIDEO, 'card-2')
+    const open = tunnels()
+    expect(open).toEqual(expect.arrayContaining(['https://www.google.com/generate_204', 'https://www.youtube.com/generate_204']))
+    expect(open).toHaveLength(3)
+    await prefetchInitialPlayerResponse(VIDEO, 'card-3')
+    expect(tunnels()).toEqual(open)
+  })
+
   it('routes /player over WebVPN egressFetch and discards direct armEarlyPlayerPrefetch when extension is not exposed', async () => {
     state.extExposed = false
     writeLastPlayer(PLAYER_ID, 20788, true)

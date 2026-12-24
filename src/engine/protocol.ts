@@ -13,7 +13,6 @@ export type TransportRequest = {
 }
 
 export type EgressApi = {
-  fknFetch(url: string, options: TransportRequest): Promise<TransportResponse>
   libcurlFetch(
     requestId: string,
     url: string,

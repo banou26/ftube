@@ -5,6 +5,7 @@ import type { TransportRequest, TransportResponse } from './protocol'
 import { withLanguage } from './accept-language'
 import { fastPlayerRequestBody, PLAYER_ENDPOINT } from './last-player'
 import { EGRESS_ABORT_ALL, EGRESS_KEY } from './protocol'
+import { createRelayFetch } from './relay-nonce'
 
 // `@fkn/lib` lives in the APP realm rather than the engine frame because importing it injects the `fkn.app/api` broker iframe into the importing document, and the broker renders the platform's own trusted UI (connect popup, relay picker, quota toast)
 // the engine frame is `hidden`, so in there that iframe can be neither seen nor clicked and its overlay rAF loop does not tick: connecting an account was impossible, which left every WebVPN session on free-tier pacing, and free-tier pacing is what carries SABR media
@@ -614,6 +615,11 @@ const create = async () => {
     }, releaseSignal)
   }
 
+  // The page's own call, on the channel it keeps beside the one it hands to the worker (@fkn/lib 0.9.42), so an answer
+  // waits neither for the worker's code nor on its way through it. Only where `extFetch` answered null: that relayed the
+  // worker first, which ends every call the page has under way.
+  const relayFetch = createRelayFetch(lib.cloud.fetch)
+
   const isPermissionDenied = (error: unknown) =>
     Boolean((lib as Partial<typeof import('@fkn/lib')>).isPermissionDenied?.(error))
     || (error instanceof Error && error.name === 'PermissionDeniedError')
@@ -705,6 +711,7 @@ const create = async () => {
 
   return {
     extFetch,
+    relayFetch,
     openEgressPort,
     promptInstall,
     browserSession,

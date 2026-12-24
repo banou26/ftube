@@ -12,6 +12,7 @@ import { clearLastPlayer, fastPlayerRequestBody, lastPlayerClearRevision, PLAYER
 import { loadedLib, takeEarlyPlayerPrefetch } from '../engine/platform'
 import { freshHeaders } from '../engine/relay-nonce'
 import { readAuthUser, readAuthUserIndex, readChannel } from '../engine/signed-in'
+import { lineIsBusy } from '../engine/slow-start'
 import { WEB_CLIENT_VERSION } from '../sources/youtube/client-version'
 import { engineAgent } from './agent'
 import { awaitWarmPoTokenSession, clearStoredToken, hasLivePoTokenSession, mintPoToken, recoverPoTokenSession, warmPoTokenSession } from './botguard'
@@ -79,7 +80,6 @@ type InnertubeContext = {
   }
 }
 
-export const CATALOG_CONTEXT_TTL_MS = 12 * 60 * 60 * 1000
 export const CATALOG_CONTEXT_REFRESH_MS = 60 * 60 * 1000
 
 export type CatalogIdentity = {
@@ -250,7 +250,7 @@ const currentCatalogIdentity = (): CatalogIdentity => {
   }
 }
 
-/** Reads a non-expired cached YouTube session context for the matching language and signed-in account. */
+/** The YouTube session context that was kept for this language and account, however old. */
 export const readCachedCatalogContext = (
   identity: CatalogIdentity,
   now = Date.now(),
@@ -260,7 +260,7 @@ export const readCachedCatalogContext = (
     if (!raw) return undefined
     const parsed = JSON.parse(raw) as Partial<CachedCatalogContext> | null
     if (!parsed || parsed.v !== 1 || typeof parsed.savedAt !== 'number') return undefined
-    if (parsed.savedAt > now || now - parsed.savedAt >= CATALOG_CONTEXT_TTL_MS) return undefined
+    if (parsed.savedAt > now) return undefined
     if (typeof parsed.visitorData !== 'string' || !parsed.visitorData) return undefined
     if (typeof parsed.clientVersion !== 'string' || !parsed.clientVersion) return undefined
     if (!parsed.hl || typeof parsed.signedIn !== 'boolean' || !sameCatalogIdentity(parsed as CatalogIdentity, identity)) return undefined
@@ -319,6 +319,36 @@ const persistCatalogClient = (client: Innertube, identity: CatalogIdentity, now 
   return snapshot
 }
 
+/** Fetches YouTube's own session for the visitor `initialVisitor`, or for a new one, keeps it, and has `targetClient` ask with it. */
+const refreshCatalog = async (
+  expected: CatalogIdentity,
+  targetClient: Innertube,
+  authCookie: string | undefined,
+  initialVisitor: string | undefined,
+) => {
+  const fresh = await Innertube.create({
+    fetch: youtubeFetch,
+    lang: INTERFACE_LANGUAGE,
+    generate_session_locally: false,
+    retrieve_innertube_config: true,
+    retrieve_player: false,
+    // or youtubei.js makes up what YouTube refused, and that would be kept
+    fail_fast: true,
+    visitor_data: initialVisitor,
+    ...(authCookie && { cookie: authCookie, account_index: readAuthUserIndex() }),
+  })
+  if (resolvedCatalog !== targetClient) return
+  // Abort refresh writeback if resetIdentity() ran or visitorData changed while the request was in flight.
+  if (readVisitorData() !== initialVisitor) return
+  const currentIdentity = currentCatalogIdentity()
+  if (!sameCatalogIdentity(currentIdentity, expected)) return
+  if (initialVisitor) {
+    (fresh.session.context as unknown as InnertubeContext).client.visitorData = initialVisitor
+  }
+  const snapshot = persistCatalogClient(fresh, currentIdentity)
+  applyCachedCatalogContext(targetClient, snapshot)
+}
+
 const scheduleCatalogRefresh = (
   expected: CatalogIdentity,
   targetClient: Innertube,
@@ -327,26 +357,7 @@ const scheduleCatalogRefresh = (
   const initialVisitor = readVisitorData()
   const run = () => {
     if (readVisitorData() !== initialVisitor) return
-    void Innertube.create({
-      fetch: youtubeFetch,
-      lang: INTERFACE_LANGUAGE,
-      generate_session_locally: false,
-      retrieve_innertube_config: true,
-      retrieve_player: false,
-      visitor_data: initialVisitor,
-      ...(authCookie && { cookie: authCookie, account_index: readAuthUserIndex() }),
-    }).then((fresh) => {
-      if (resolvedCatalog !== targetClient) return
-      // Abort refresh writeback if resetIdentity() ran or visitorData changed while the request was in flight.
-      if (readVisitorData() !== initialVisitor) return
-      const currentIdentity = currentCatalogIdentity()
-      if (!sameCatalogIdentity(currentIdentity, expected)) return
-      if (initialVisitor) {
-        (fresh.session.context as unknown as InnertubeContext).client.visitorData = initialVisitor
-      }
-      const snapshot = persistCatalogClient(fresh, currentIdentity)
-      applyCachedCatalogContext(targetClient, snapshot)
-    }).catch(() => {})
+    void refreshCatalog(expected, targetClient, authCookie, initialVisitor).catch(() => {})
   }
   if (typeof requestIdleCallback === 'function') {
     requestIdleCallback(run, { timeout: 5_000 })
@@ -355,42 +366,54 @@ const scheduleCatalogRefresh = (
   }
 }
 
+// settles once a first visit has the session, and with it the visitor id, that YouTube gave it
+let ownSession: Promise<void> | undefined
+
 export const catalogInnertube = keepOnSuccess(() => {
   const authCookie = currentAuthCookie()
   const identity = currentCatalogIdentity()
   // resetIdentity clears VISITOR_DATA_KEY; require an existing matching visitor id before reusing the cached context.
   const visitorData = readVisitorData()
-  const cached = visitorData ? readCachedCatalogContext(identity) : undefined
-  if (cached && cached.visitorData === visitorData) {
+  const kept = visitorData ? readCachedCatalogContext(identity) : undefined
+  const cached = kept?.visitorData === visitorData ? kept : undefined
+  const account = authCookie && { cookie: authCookie, account_index: readAuthUserIndex() }
+  if (authCookie && !cached) {
     return Innertube.create({
       fetch: youtubeFetch,
       lang: INTERFACE_LANGUAGE,
-      generate_session_locally: true,
-      retrieve_innertube_config: false,
+      generate_session_locally: false,
+      retrieve_innertube_config: true,
       retrieve_player: false,
-      visitor_data: cached.visitorData,
-      ...(cached.userAgent && { user_agent: cached.userAgent }),
-      ...(authCookie && { cookie: authCookie, account_index: readAuthUserIndex() }),
+      visitor_data: visitorData,
+      ...account,
     }).then((client) => {
-      applyCachedCatalogContext(client, cached)
+      persistCatalogClient(client, identity)
       resolvedCatalog = client
-      if (Date.now() - cached.savedAt >= CATALOG_CONTEXT_REFRESH_MS) {
-        scheduleCatalogRefresh(identity, client, authCookie)
-      }
       return client
     })
   }
   return Innertube.create({
     fetch: youtubeFetch,
     lang: INTERFACE_LANGUAGE,
-    generate_session_locally: false,
-    retrieve_innertube_config: true,
+    generate_session_locally: true,
+    retrieve_innertube_config: false,
     retrieve_player: false,
-    visitor_data: readVisitorData(),
-    ...(authCookie && { cookie: authCookie, account_index: readAuthUserIndex() }),
+    visitor_data: visitorData,
+    ...(cached?.userAgent && { user_agent: cached.userAgent }),
+    ...account,
   }).then((client) => {
-    persistCatalogClient(client, identity)
     resolvedCatalog = client
+    if (cached) {
+      applyCachedCatalogContext(client, cached)
+      if (Date.now() - cached.savedAt >= CATALOG_CONTEXT_REFRESH_MS) {
+        scheduleCatalogRefresh(identity, client, authCookie)
+      }
+    } else {
+      // Two round trips sooner than with YouTube's own session, which follows. YouTube gives this one the same videos, and
+      // the pages after them to either, as long as it names no country (measured 2026-12-25).
+      delete (client.session.context as unknown as InnertubeContext).client.gl
+      ownSession = refreshCatalog(identity, client, undefined, visitorData).catch(() => {})
+    }
     return client
   })
 })
@@ -491,12 +514,18 @@ export const initInnertube = () => {
     const gvsOrigin = localStorage.getItem(GVS_ORIGIN_KEY)
     if (gvsOrigin) prewarmEgress(gvsOrigin)
   } catch {}
-  // Prewarm libcurl/WebVPN sockets for BotGuard's interpreter, GenerateIT, and /player calls when tunneling.
-  if (!loadedLib()?.isExtensionExposed()) {
-    prewarmEgress('https://www.google.com')
-    prewarmEgress('https://www.youtube.com')
-    prewarmEgress(new URL(buildURL('GenerateIT', true)).origin)
-  }
+}
+
+let tunnelsOpen = false
+
+// The tunnels to YouTube's check and to /player, ahead of their first requests. The first one brings the 620 KB of
+// libcurl, so a page that only browses has them opened after its own answers.
+const openTunnels = () => {
+  if (tunnelsOpen || lineIsBusy() || loadedLib()?.isExtensionExposed()) return
+  tunnelsOpen = true
+  prewarmEgress('https://www.google.com')
+  prewarmEgress('https://www.youtube.com')
+  prewarmEgress(new URL(buildURL('GenerateIT', true)).origin)
 }
 
 export const resetInnertubeState = () => {
@@ -507,6 +536,8 @@ export const resetInnertubeState = () => {
   playbackResponseCache.clear()
   fastResponseCache.clear()
   playerCache.clear()
+  ownSession = undefined
+  tunnelsOpen = false
   pagePlayers.clear()
   pagePlayerSts.clear()
   playerStsListeners.clear()
@@ -652,9 +683,15 @@ const warmPagePlayer = (pageId: string) => {
   void loadPagePlayer(pageId).catch(() => {})
 }
 
-// youtubei.js keeps a visitor_data it is given, so a stored visitor is the catalog's and only a first visit waits for its build
-const catalogVisitor = async () =>
-  readVisitorData() ?? ((await catalogInnertube()).session.context as unknown as InnertubeContext).client.visitorData
+// youtubei.js keeps a visitor_data it is given, so a stored visitor is the catalog's and only a first visit waits for its
+// own: YouTube remembers what was watched only for an id it gave
+const catalogVisitor = async () => {
+  const stored = readVisitorData()
+  if (stored) return stored
+  const client = await catalogInnertube()
+  await ownSession
+  return (client.session.context as unknown as InnertubeContext).client.visitorData
+}
 
 /**
  * Warms the BotGuard session and web player script from youtube.com while the viewer browses non-watch pages, so the
@@ -662,6 +699,7 @@ const catalogVisitor = async () =>
  */
 export const warmPlaybackResources = () => {
   if (!warmChallengePage(catalogVisitor(), warmPagePlayer)) return
+  openTunnels()
   warmPoTokenSession('warmup')
 }
 
@@ -991,6 +1029,7 @@ export function prefetchInitialPlayerResponse(
   let startedPlayer: Promise<Player> | undefined
   const fastMeta: FastPathMeta = { used: false, signedIn: false }
   const promise = (async () => {
+    openTunnels()
     if (!skipFastPath && currentPlayerHint()) {
       const fast = await getOrStartFastPlayer(key, videoId)
       if (fast) {

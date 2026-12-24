@@ -202,7 +202,7 @@ export const createYoutubeFetch = ({ signedIn, direct, answered = true, catalog,
 
 /**
  * The catalog lane: the extension's fetch when it is exposed and can make the request, else the FKN relay, whose
- * nonce the egress worker adds (relay-nonce.ts). The referer, and on a write the origin, are www.youtube.com's, as
+ * nonce the platform adds (relay-nonce.ts). The referer, and on a write the origin, are www.youtube.com's, as
  * its own pages send them: InnerTube answers a POST with no Origin with a 403. YouTube metadata endpoints request
  * English so interface copy and dates match FTube's English controls, while watch-page reads still send the browser's
  * languages (accept-language.ts) so YouTube's caption recommendations match viewer preferences.
