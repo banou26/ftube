@@ -145,6 +145,8 @@ const buildSource = (options: {
   notificationLevel?: NotificationLevel
   withChips?: boolean
   withComments?: boolean
+  /** Each page of comments leads to one more, instead of the second leading to itself. */
+  commentPages?: boolean
 } = {}) => {
   let subscribed = options.subscribed ?? false
   let level: NotificationLevel = options.notificationLevel ?? 'PERSONALIZED'
@@ -231,10 +233,10 @@ const buildSource = (options: {
       cardTeasers: [],
     }),
     relatedVideos: async () => ({ items: [], playlists: [] }),
-    comments: async () => ({
+    comments: async (_videoId: string, _sort?: string, cursor?: string) => ({
       items: commentItems,
       countText: withComments ? `${commentItems.length}` : undefined,
-      cursor: withComments ? 'more-comments' : undefined,
+      cursor: withComments ? options.commentPages ? `page-${Number(cursor?.slice(5) ?? 1) + 1}` : 'more-comments' : undefined,
     }),
     playlists: async () => ({ items: [{ id: 'PL-1', title: 'Watch later', videoCountText: '1 video' }] }),
     playlist: async (id: string) => ({
@@ -359,6 +361,7 @@ export const mountWatchFullPageHarness = (options: {
   subscribed?: boolean
   withChips?: boolean
   withComments?: boolean
+  commentPages?: boolean
   color?: string
 } = {}) => {
   localStorage.clear()
@@ -393,6 +396,7 @@ export const mountWatchFullPageHarness = (options: {
       notificationLevel: 'PERSONALIZED',
       withChips: options.withChips ?? true,
       withComments: options.withComments ?? false,
+      commentPages: options.commentPages,
     }),
     `watch-${videoId}-${options.withComments ? 'comments' : 'plain'}`,
   )

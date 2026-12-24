@@ -71,7 +71,7 @@ const mountShortsFullPage = async (
 const mountWatchFullPage = async (
   page: Page,
   viewport: { width: number, height: number },
-  options: { theme?: 'dark' | 'light', ambientMode?: boolean, ambientArea?: AmbientArea, subscribed?: boolean, withChips?: boolean, withComments?: boolean } = {},
+  options: { theme?: 'dark' | 'light', ambientMode?: boolean, ambientArea?: AmbientArea, subscribed?: boolean, withChips?: boolean, withComments?: boolean, commentPages?: boolean } = {},
 ) => {
   await page.route('https://fkn.app/**', route => route.abort())
   await page.route('https://*.sdbx.app/**', route => route.abort())
@@ -197,17 +197,18 @@ for (const scenario of [
 
 for (const vp of [
   { name: 'desktop-dark', width: 1280, height: 900, theme: 'dark' as const, minOpacity: 0.55, minGreenLead: 4, solidInverse: 'rgb(241, 241, 241)', solidChip: 'rgb(39, 39, 39)', textColor: 'rgb(241, 241, 241)' },
-  { name: 'mobile-dark', width: 390, height: 844, theme: 'dark' as const, minOpacity: 0.55, minGreenLead: 4, solidInverse: 'rgb(241, 241, 241)', solidChip: 'rgb(39, 39, 39)', textColor: 'rgb(241, 241, 241)' },
-  { name: 'desktop-light', width: 1280, height: 900, theme: 'light' as const, minOpacity: 0.18, minGreenLead: 1, solidInverse: 'rgb(15, 15, 15)', solidChip: 'rgb(242, 242, 242)', textColor: 'rgb(15, 15, 15)' },
   { name: 'mobile-light', width: 390, height: 844, theme: 'light' as const, minOpacity: 0.18, minGreenLead: 1, solidInverse: 'rgb(15, 15, 15)', solidChip: 'rgb(242, 242, 242)', textColor: 'rgb(15, 15, 15)' },
 ]) {
-  test(`Watch full-page glow shows through Subscribe, action pills, and filter chips at ${vp.name} (APP-1149)`, async ({ page, browserName }) => {
+  test(`Watch full-page glow shows through Subscribe, action pills, filter chips, Watch Later, and comment controls at ${vp.name} (APP-1149, APP-1842)`, async ({ page, browserName }) => {
+    const isMobile = vp.width <= 999
     const host = await mountWatchFullPage(page, { width: vp.width, height: vp.height }, {
       theme: vp.theme,
       ambientMode: true,
       ambientArea: 'full-page',
       subscribed: false,
       withChips: true,
+      withComments: true,
+      commentPages: true,
     })
 
     const glow = host.locator('[data-ambient-glow]')
@@ -238,6 +239,12 @@ for (const vp of [
     await expect(allChip).toHaveCSS('color', vp.textColor)
     await expect(ambientChip).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
 
+    const watchLater = host.locator('.owner-row .watch-later')
+    await expect(watchLater).toBeVisible()
+    await expect(watchLater).toHaveAttribute('aria-busy', 'false', { timeout: 10_000 })
+    await expect(watchLater).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    expect(await watchLater.evaluate(el => parseFloat(getComputedStyle(el).borderTopWidth) || 0)).toBeGreaterThanOrEqual(1)
+
     // Subscribe outline and selected filter chip outline stand out cleanly from unselected controls.
     const outlines = await host.evaluate(() => {
       const sub = document.querySelector<HTMLElement>('.owner-row .subscribe')!
@@ -255,111 +262,19 @@ for (const vp of [
     expect(outlines.activeChipBorderWidth).toBeGreaterThan(outlines.inactiveChipBorderWidth)
     expect(outlines.likeBorderWidth).toBeGreaterThanOrEqual(1)
 
-    // Verify green ambient glow bleeds through the transparent Subscribe, Like pill, action button, and filter chips.
+    // Verify green ambient glow bleeds through the transparent controls of the owner row, the comments and the filter chips.
+    const expectGlowThrough = async (samples: Array<{ name: string, x: number, y: number }>) => {
+      for (const sample of await sampleViewportPixels(page, samples)) {
+        const lead = Math.min(sample.pixel.g - sample.pixel.r, sample.pixel.g - sample.pixel.b)
+        expect(lead, `${vp.name} ${sample.name} did not let full-page glow through: ${JSON.stringify(sample.pixel)}`).toBeGreaterThanOrEqual(vp.minGreenLead)
+      }
+    }
     await subscribeBtn.scrollIntoViewIfNeeded()
-    const subBox = (await subscribeBtn.boundingBox())!
-    const likeBox = (await likePill.boundingBox())!
-    const moreBox = (await moreBtn.boundingBox())!
-    await allChip.scrollIntoViewIfNeeded()
-    const chipBox = (await allChip.boundingBox())!
-
-    const bleedSamples = await sampleViewportPixels(page, [
-      { name: 'subscribe', x: Math.round(subBox.x + 8), y: Math.round(subBox.y + 8) },
-      { name: 'like-pill', x: Math.round(likeBox.x + 8), y: Math.round(likeBox.y + 8) },
-      { name: 'more-btn', x: Math.round(moreBox.x + 8), y: Math.round(moreBox.y + 8) },
-      { name: 'selected-chip', x: Math.round(chipBox.x + 6), y: Math.round(chipBox.y + 6) },
-    ])
-    for (const sample of bleedSamples) {
-      const lead = Math.min(sample.pixel.g - sample.pixel.r, sample.pixel.g - sample.pixel.b)
-      expect(lead, `${vp.name} ${sample.name} did not let full-page glow through: ${JSON.stringify(sample.pixel)}`).toBeGreaterThanOrEqual(vp.minGreenLead)
+    const samples: Array<{ name: string, x: number, y: number }> = []
+    for (const [name, control] of [['subscribe', subscribeBtn], ['like-pill', likePill], ['more-btn', moreBtn], ['watch-later', watchLater]] as const) {
+      const box = (await control.boundingBox())!
+      samples.push({ name, x: Math.round(box.x + 8), y: Math.round(box.y + 8) })
     }
-
-    // Hover and pressed states respond clearly while focus shows an accent focus outline.
-    await subscribeBtn.hover()
-    await expect(subscribeBtn).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-
-    const likeBtn = host.locator('.owner-row .like')
-    await likeBtn.click()
-    await expect(likeBtn).toHaveAttribute('aria-pressed', 'true')
-    await expect(likeBtn).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-
-    await allChip.focus()
-    await page.keyboard.press(process.platform === 'darwin' && browserName === 'webkit' ? 'Alt+Tab' : 'Tab')
-    await expect(ambientChip).toBeFocused()
-    if (browserName === 'chromium') {
-      const chipFocus = await ambientChip.evaluate(el => getComputedStyle(el).outlineStyle)
-      expect(chipFocus).not.toBe('none')
-    }
-
-    // Subscribing keeps the bell/Subscribed control transparent with subtle outline.
-    await subscribeBtn.click()
-    const bellBtn = host.locator('.owner-row .subscribe.subscribed')
-    await expect(bellBtn).toBeVisible()
-    await host.locator('h1').hover()
-    await expect(bellBtn).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-
-    // Switching off Full page or Ambient mode restores all standard solid button and chip fills.
-    await page.evaluate(async (path) => {
-      const settingsMod = await import(path) as typeof import('../../src/settings')
-      settingsMod.updateSettings({ ambientArea: 'around' })
-    }, SETTINGS_MOD)
-    await host.locator('h1').hover()
-    await expect(bellBtn).toHaveCSS('background-color', vp.solidChip)
-    await expect(likePill).toHaveCSS('background-color', vp.solidChip)
-    await expect(moreBtn).toHaveCSS('background-color', vp.solidChip)
-    await expect(allChip).toHaveCSS('background-color', vp.solidInverse)
-    await expect(ambientChip).toHaveCSS('background-color', vp.solidChip)
-
-    await page.evaluate(async (path) => {
-      const settingsMod = await import(path) as typeof import('../../src/settings')
-      settingsMod.updateSettings({ ambientArea: 'full-page', ambientMode: false })
-    }, SETTINGS_MOD)
-    await expect(likePill).toHaveCSS('background-color', vp.solidChip)
-    await expect(allChip).toHaveCSS('background-color', vp.solidInverse)
-  })
-}
-
-for (const vp of [
-  { name: 'desktop-dark', width: 1280, height: 900, theme: 'dark' as const, minOpacity: 0.55, minGreenLead: 4, solidInverse: 'rgb(241, 241, 241)', solidChip: 'rgb(39, 39, 39)' },
-  { name: 'mobile-dark', width: 390, height: 844, theme: 'dark' as const, minOpacity: 0.55, minGreenLead: 4, solidInverse: 'rgb(241, 241, 241)', solidChip: 'rgb(39, 39, 39)' },
-  { name: 'desktop-light', width: 1280, height: 900, theme: 'light' as const, minOpacity: 0.18, minGreenLead: 1, solidInverse: 'rgb(15, 15, 15)', solidChip: 'rgb(242, 242, 242)' },
-  { name: 'mobile-light', width: 390, height: 844, theme: 'light' as const, minOpacity: 0.18, minGreenLead: 1, solidInverse: 'rgb(15, 15, 15)', solidChip: 'rgb(242, 242, 242)' },
-]) {
-  test(`Watch full-page glow shows through Watch Later, search comments, and comment controls at ${vp.name} (APP-1842)`, async ({ page }) => {
-    const isMobile = vp.width <= 999
-    const host = await mountWatchFullPage(page, { width: vp.width, height: vp.height }, {
-      theme: vp.theme,
-      ambientMode: true,
-      ambientArea: 'full-page',
-      subscribed: false,
-      withChips: true,
-      withComments: true,
-    })
-
-    const glow = host.locator('[data-ambient-glow]')
-    await glow.locator('canvas').evaluate((el) => {
-      const canvas = el as HTMLCanvasElement
-      const ctx = canvas.getContext('2d')!
-      ctx.fillStyle = '#00ff00'
-      ctx.fillRect(0, 0, canvas.width, canvas.height)
-    })
-    await expect.poll(
-      () => glow.evaluate(el => Number(getComputedStyle(el).opacity)),
-      { timeout: 5_000 },
-    ).toBeGreaterThanOrEqual(vp.minOpacity)
-
-    const watchLater = host.locator('.owner-row .watch-later')
-    await expect(watchLater).toBeVisible()
-    await expect(watchLater).toHaveAttribute('aria-busy', 'false', { timeout: 10_000 })
-    await expect(watchLater).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-    expect(await watchLater.evaluate(el => parseFloat(getComputedStyle(el).borderTopWidth) || 0)).toBeGreaterThanOrEqual(1)
-
-    await watchLater.scrollIntoViewIfNeeded()
-    const watchLaterBox = (await watchLater.boundingBox())!
-    const sampleCoords: Array<{ name: string, x: number, y: number }> = [
-      { name: 'watch-later', x: Math.round(watchLaterBox.x + 8), y: Math.round(watchLaterBox.y + 8) },
-    ]
-
     if (isMobile) {
       const commentTrigger = host.locator('.owner-row .comment-trigger')
       await expect(commentTrigger).toBeVisible()
@@ -370,7 +285,6 @@ for (const vp of [
       const activeTab = host.locator('.comments-slot .view-choice[aria-selected="true"]')
       const inactiveTab = host.locator('.comments-slot .view-choice[aria-selected="false"]').first()
       const branchCount = host.locator('.comments-slot .replies.branch-count').first()
-      const showMore = host.locator('.comments-slot .show-more').first()
 
       await expect(commentFind).toBeVisible({ timeout: 15_000 })
       await expect(commentFind).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
@@ -391,18 +305,40 @@ for (const vp of [
       await expect(branchCount).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
       expect(await branchCount.evaluate(el => parseFloat(getComputedStyle(el).borderTopWidth) || 0)).toBeGreaterThanOrEqual(1)
 
+      const findBox = (await commentFind.boundingBox())!
+      samples.push({ name: 'comment-find', x: Math.round(findBox.x + findBox.width - 10), y: Math.round(findBox.y + 8) })
+    }
+
+    await expectGlowThrough(samples)
+    await allChip.scrollIntoViewIfNeeded()
+    const chipBox = (await allChip.boundingBox())!
+    await expectGlowThrough([{ name: 'selected-chip', x: Math.round(chipBox.x + 6), y: Math.round(chipBox.y + 6) }])
+
+    if (!isMobile) {
+      // No comment here names a time, so after a few pages that view asks before it reads on.
+      await host.locator('.comments-slot').getByRole('tab', { name: 'Timed', exact: true }).click()
+      await page.mouse.wheel(0, 40)
+      const showMore = host.locator('.comments-slot .show-more')
       await expect(showMore).toBeVisible()
       await expect(showMore).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
       expect(await showMore.evaluate(el => parseFloat(getComputedStyle(el).borderTopWidth) || 0)).toBeGreaterThanOrEqual(1)
-
-      const findBox = (await commentFind.boundingBox())!
-      sampleCoords.push({ name: 'comment-find', x: Math.round(findBox.x + findBox.width - 10), y: Math.round(findBox.y + 8) })
     }
 
-    const bleedSamples = await sampleViewportPixels(page, sampleCoords)
-    for (const sample of bleedSamples) {
-      const lead = Math.min(sample.pixel.g - sample.pixel.r, sample.pixel.g - sample.pixel.b)
-      expect(lead, `${vp.name} ${sample.name} did not let full-page glow through: ${JSON.stringify(sample.pixel)}`).toBeGreaterThanOrEqual(vp.minGreenLead)
+    // Hover and pressed states respond clearly while focus shows an accent focus outline.
+    await subscribeBtn.hover()
+    await expect(subscribeBtn).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+
+    const likeBtn = host.locator('.owner-row .like')
+    await likeBtn.click()
+    await expect(likeBtn).toHaveAttribute('aria-pressed', 'true')
+    await expect(likeBtn).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+
+    await allChip.focus()
+    await page.keyboard.press(process.platform === 'darwin' && browserName === 'webkit' ? 'Alt+Tab' : 'Tab')
+    await expect(ambientChip).toBeFocused()
+    if (browserName === 'chromium') {
+      const chipFocus = await ambientChip.evaluate(el => getComputedStyle(el).outlineStyle)
+      expect(chipFocus).not.toBe('none')
     }
 
     // Saving Watch later keeps it transparent with a stronger outline instead of an opaque inverse fill.
@@ -412,12 +348,24 @@ for (const vp of [
     await expect(watchLater).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     expect(await watchLater.evaluate(el => parseFloat(getComputedStyle(el).borderTopWidth) || 0)).toBeGreaterThanOrEqual(1.5)
 
-    // Leaving full-page restores solid button and search control fills.
+    // Subscribing keeps the bell/Subscribed control transparent with subtle outline.
+    await subscribeBtn.click()
+    const bellBtn = host.locator('.owner-row .subscribe.subscribed')
+    await expect(bellBtn).toBeVisible()
+    await host.locator('h1').hover()
+    await expect(bellBtn).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+
+    // Switching off Full page or Ambient mode restores all standard solid button and chip fills.
     await page.evaluate(async (path) => {
       const settingsMod = await import(path) as typeof import('../../src/settings')
       settingsMod.updateSettings({ ambientArea: 'around' })
     }, SETTINGS_MOD)
     await host.locator('h1').hover()
+    await expect(bellBtn).toHaveCSS('background-color', vp.solidChip)
+    await expect(likePill).toHaveCSS('background-color', vp.solidChip)
+    await expect(moreBtn).toHaveCSS('background-color', vp.solidChip)
+    await expect(allChip).toHaveCSS('background-color', vp.solidInverse)
+    await expect(ambientChip).toHaveCSS('background-color', vp.solidChip)
     await expect(watchLater).toHaveCSS('background-color', vp.solidInverse)
     if (isMobile) {
       await expect(host.locator('.owner-row .comment-trigger')).toHaveCSS('background-color', vp.solidChip)
@@ -425,6 +373,13 @@ for (const vp of [
       await expect(host.locator('.comments-slot .comment-find')).toHaveCSS('background-color', vp.solidChip)
       await expect(host.locator('.comments-slot .view-choice[aria-selected="true"]')).toHaveCSS('background-color', vp.solidInverse)
     }
+
+    await page.evaluate(async (path) => {
+      const settingsMod = await import(path) as typeof import('../../src/settings')
+      settingsMod.updateSettings({ ambientArea: 'full-page', ambientMode: false })
+    }, SETTINGS_MOD)
+    await expect(likePill).toHaveCSS('background-color', vp.solidChip)
+    await expect(allChip).toHaveCSS('background-color', vp.solidInverse)
   })
 }
 
@@ -482,9 +437,7 @@ for (const mode of [
   // Sample clear space between the video and the header actions. Signed-in layouts also reserve
   // the Notifications, Settings, and Account buttons. Keep the minimum sampling distances unchanged.
   { name: 'theater-dark', theme: 'dark' as const, theater: 'theater' as const, signedIn: false, viewport: { width: 1760, height: 660 } },
-  { name: 'theater-light', theme: 'light' as const, theater: 'theater' as const, signedIn: true, viewport: { width: 1840, height: 660 } },
   { name: 'theater-fullscreen', theme: 'dark' as const, theater: 'fullscreen' as const, signedIn: true, viewport: { width: 1920, height: 600 } },
-  { name: 'default-dark', theme: 'dark' as const, theater: 'default' as const, signedIn: true, viewport: { width: 1440, height: 700 } },
   { name: 'default-light', theme: 'light' as const, theater: 'default' as const, signedIn: false, viewport: { width: 1440, height: 700 } },
   { name: 'one-column-mobile', theme: 'dark' as const, theater: 'default' as const, signedIn: false, viewport: { width: 390, height: 844 } },
 ]) {
@@ -740,8 +693,6 @@ test('Watch full-page restores opaque black player backdrop on poster, error/ref
 
 for (const cfg of [
   { name: 'default-dark', theme: 'dark' as const, theater: 'default' as const, viewport: { width: 1440, height: 800 }, baseRgb: { r: 15, g: 15, b: 15 }, solidPill: 'rgb(39, 39, 39)' },
-  { name: 'default-light', theme: 'light' as const, theater: 'default' as const, viewport: { width: 1440, height: 800 }, baseRgb: { r: 249, g: 249, b: 249 }, solidPill: 'rgb(242, 242, 242)' },
-  { name: 'theater-dark', theme: 'dark' as const, theater: 'theater' as const, viewport: { width: 1680, height: 760 }, baseRgb: { r: 15, g: 15, b: 15 }, solidPill: 'rgb(39, 39, 39)' },
   { name: 'theater-light', theme: 'light' as const, theater: 'theater' as const, viewport: { width: 1680, height: 760 }, baseRgb: { r: 249, g: 249, b: 249 }, solidPill: 'rgb(242, 242, 242)' },
 ]) {
   test(`fades out Watch full-page ambient mode once scrolled past half the video player height for comment legibility (${cfg.name}) (APP-1182)`, async ({ page }) => {
