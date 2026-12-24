@@ -30,11 +30,9 @@ const restore = (page: Page, endpoint: Endpoint) => page.unroute(endpointUrl(end
 const serverError = (route: Route) =>
   route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' }, body: '' })
 
-// YouTube's own answer, cut off midway as a connection that drops while it arrives leaves it
-const cutShort = async (route: Route) => {
-  const response = await route.fetch()
-  await route.fulfill({ response, body: (await response.text()).slice(0, 4000) })
-}
+// an answer cut off midway, as a connection that drops while it arrives leaves it
+const cutShort = (route: Route) =>
+  route.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: '{"responseContext":{"visitorData":"Cgt' })
 
 const failureShown = async (page: Page, scope: Locator = page.locator('main')) => {
   const alert = scope.getByRole('alert')
