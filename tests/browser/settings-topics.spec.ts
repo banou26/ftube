@@ -10,13 +10,7 @@ test.beforeEach(async ({ page }) => {
 
 test('old topic links open the new controls, including disclosures and the single player editor', async ({ page }) => {
   for (const [query, section, target] of [
-    ['?group=comments', 'comments', 'default-comment-view'],
-    ['?section=general&group=sharing', 'privacy', 'quick-share-button'],
     ['?section=customization&tab=emoji-picker&group=behavior', 'comments', 'emoji-show-search'],
-    ['?section=playback&group=captions', 'subtitles', 'captions-enabled'],
-    ['?section=playback&group=addons', 'addons', 'skip-sponsors'],
-    ['?section=time-management', 'playback', 'sleep-timer-enabled'],
-    ['?section=privacy&group=sync', 'account', 'settings-sync'],
     ['?section=customization&tab=player&group=menu', 'player', 'edit-player-layout'],
   ]) {
     await page.goto('/settings' + query)

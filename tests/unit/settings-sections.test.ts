@@ -1,28 +1,33 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { readSettingsSection } from '../../src/routes/settings-sections'
+import { SETTINGS_SEARCH_ITEMS } from '../../src/routes/settings-search'
+import { readSettingsSection, readSettingsTarget } from '../../src/routes/settings-sections'
 
 describe('links saved before Settings was reorganized', () => {
   it.each([
-    ['?section=customization', 'appearance'],
-    ['?section=customization&tab=player', 'player'],
-    ['?section=customization&tab=player&group=menu', 'player'],
-    ['?section=customization&tab=emoji-picker', 'comments'],
-    ['?tab=emoji-picker', 'comments'],
-    ['?tab=appearance', 'appearance'],
-    ['?tab=player', 'player'],
-    ['?section=general', 'home'],
-    ['?group=recommendations', 'home'],
-    ['?group=comments', 'comments'],
-    ['?section=general&group=sharing', 'privacy'],
-    ['?section=playback-and-performance&group=captions', 'subtitles'],
-    ['?section=playback&group=addons', 'addons'],
-    ['?section=time-management', 'playback'],
-    ['?section=privacy&group=sync', 'account'],
-    ['?section=advanced-settings', 'account'],
-    ['?section=privacy&group=history', 'privacy'],
-  ])('opens %s in %s', (query, id) => {
-    expect(readSettingsSection(query, '')).toBe(id)
+    ['?section=customization', 'appearance', undefined],
+    ['?section=customization&tab=player', 'player', undefined],
+    ['?section=customization&tab=player&group=menu', 'player', 'edit-player-layout'],
+    ['?section=customization&tab=emoji-picker', 'comments', 'emoji-skin-tone'],
+    ['?section=customization&tab=emoji-picker&group=behavior', 'comments', 'emoji-show-search'],
+    ['?tab=emoji-picker', 'comments', 'emoji-skin-tone'],
+    ['?tab=appearance', 'appearance', undefined],
+    ['?tab=player', 'player', undefined],
+    ['?section=general', 'home', undefined],
+    ['?group=recommendations', 'home', 'home-missed'],
+    ['?group=comments', 'comments', 'default-comment-view'],
+    ['?section=general&group=sharing', 'privacy', 'quick-share-button'],
+    ['?section=playback-and-performance&group=captions', 'subtitles', 'captions-enabled'],
+    ['?section=playback&group=addons', 'addons', 'skip-sponsors'],
+    ['?section=time-management', 'playback', 'sleep-timer-enabled'],
+    ['?section=privacy&group=sync', 'account', 'settings-sync'],
+    ['?section=advanced-settings', 'account', undefined],
+    ['?section=privacy&group=history', 'privacy', 'watch-history'],
+  ])('opens %s in %s at %s', (query, section, target) => {
+    expect(readSettingsSection(query, '')).toBe(section)
+    expect(readSettingsTarget(query, '')).toBe(target)
+    // the page focuses only a control of its own section
+    if (target) expect(SETTINGS_SEARCH_ITEMS.find(item => item.id === target)?.section).toBe(section)
   })
 
   it('retains the original appearance anchor and section aliases', () => {
