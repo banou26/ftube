@@ -13,7 +13,7 @@ import { loadedLib, takeEarlyPlayerPrefetch } from '../engine/platform'
 import { freshHeaders } from '../engine/relay-nonce'
 import { readAuthUser, readAuthUserIndex, readChannel } from '../engine/signed-in'
 import { lineIsBusy } from '../engine/slow-start'
-import { WEB_CLIENT_VERSION } from '../sources/youtube/client-version'
+import { WEB_APP_SWITCHES, WEB_CLIENT_VERSION } from '../sources/youtube/client-version'
 import { engineAgent } from './agent'
 import { awaitWarmPoTokenSession, clearStoredToken, hasLivePoTokenSession, mintPoToken, recoverPoTokenSession, warmPoTokenSession } from './botguard'
 import type { CaptionSource, TranslationLanguage } from './captions'
@@ -409,9 +409,11 @@ export const catalogInnertube = keepOnSuccess(() => {
         scheduleCatalogRefresh(identity, client, authCookie)
       }
     } else {
-      // Two round trips sooner than with YouTube's own session, which follows. YouTube gives this one the same videos, and
-      // the pages after them to either, as long as it names no country (measured 2026-12-25).
-      delete (client.session.context as unknown as InnertubeContext).client.gl
+      // Two round trips sooner than with YouTube's own session, which follows. YouTube gives this one the same answers, and
+      // the pages after them to either, as long as it has the web page's switches and names no country (measured 2026-12-25).
+      const { client: context } = client.session.context as unknown as InnertubeContext
+      context.configInfo = { appInstallData: WEB_APP_SWITCHES }
+      delete context.gl
       ownSession = refreshCatalog(identity, client, undefined, visitorData).catch(() => {})
     }
     return client

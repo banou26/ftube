@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { AUTH_USER_KEY, CHANNEL_KEY } from '../../../src/engine/signed-in'
-import { WEB_CLIENT_VERSION } from '../../../src/sources/youtube/client-version'
+import { WEB_APP_SWITCHES, WEB_CLIENT_VERSION } from '../../../src/sources/youtube/client-version'
 
 type CreateCall = {
   retrieve_player?: boolean
@@ -185,7 +185,7 @@ describe('catalog context localStorage cache', () => {
       expect.objectContaining({ generate_session_locally: true, retrieve_innertube_config: false, visitor_data: undefined }),
       expect.objectContaining({ generate_session_locally: false, retrieve_innertube_config: true, visitor_data: undefined }),
     ])
-    expect(client.visitorData).toBe('local-visitor')
+    expect(client).toMatchObject({ visitorData: 'local-visitor', configInfo: { appInstallData: WEB_APP_SWITCHES } })
     expect(client).not.toHaveProperty('gl')
     expect(storage.has(VISITOR_DATA_KEY)).toBe(false)
 
@@ -195,7 +195,7 @@ describe('catalog context localStorage cache', () => {
     expect(read).toEqual([])
     answer()
     await settle()
-    expect(client).toMatchObject({ visitorData: 'server-visitor-1', gl: 'JP', clientVersion: '2.20261008.00.00' })
+    expect(client).toMatchObject({ visitorData: 'server-visitor-1', gl: 'JP', clientVersion: '2.20261008.00.00', configInfo: { appInstallData: 'cfg' } })
     expect(storage.get(VISITOR_DATA_KEY)).toBe('server-visitor-1')
     expect(read).toEqual(['server-visitor-1'])
     expect(await mod.catalogInnertube()).toBe(youtube.clients[0])
