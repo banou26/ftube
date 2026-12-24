@@ -183,4 +183,21 @@ describe('usePlayerState and shallowEqualPlayerState', () => {
     expect(setStateCalls.filter((call) => call.changed)).toHaveLength(initialCommits + 1)
     expect(currentState?.liveWindow).toEqual({ start: 0, end: 102 })
   })
+
+  it('shows the resolution a switch goes to while the picture before it still drains', () => {
+    const video = new FakeVideo()
+    video.videoWidth = 3840
+    video.videoHeight = 2160
+    let height = 2160
+    const player = Object.assign(new EventTarget(), {
+      isLive: () => false,
+      getVariantTracks: () => [{ active: true, width: height * 16 / 9, height }],
+    })
+    usePlayerState(video as unknown as HTMLVideoElement, player as unknown as shaka.Player)
+    expect(currentState?.videoHeight).toBe(2160)
+
+    height = 720
+    player.dispatchEvent(new Event('variantchanged'))
+    expect(currentState).toMatchObject({ videoWidth: 1280, videoHeight: 720 })
+  })
 })
