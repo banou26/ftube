@@ -24,13 +24,6 @@ const exposeExtension = (page: Page) =>
     }).observe(document, { childList: true })
   })
 
-test('offers the extension when it is absent', async ({ page }) => {
-  await page.goto('/settings?section=advanced')
-  await expect(pillOf(page)).toBeVisible()
-  await expect(pillOf(page)).not.toHaveAttribute('aria-haspopup')
-  await expect(settingsLinkOf(page)).toHaveAttribute('href', 'https://www.fkn.app/#why')
-})
-
 test('hands installing over to the platform prompt directly', async ({ page }) => {
   await page.goto('/settings')
   await pillOf(page).click()
@@ -62,9 +55,12 @@ test('paints the offer on the first render once it has been seen before', async 
   await expect(pillOf(page)).toBeVisible({ timeout: 500 })
 })
 
-test('stops offering when disabled in settings, and settings brings it back', async ({ page }) => {
+test('offers the extension while it is absent and settings do not turn the offer off', async ({ page }) => {
   await page.goto('/settings?section=advanced')
   await expect(pillOf(page)).toBeVisible()
+  await expect(pillOf(page)).not.toHaveAttribute('aria-haspopup')
+  await expect(settingsLinkOf(page)).toHaveAttribute('href', 'https://www.fkn.app/#why')
+
   await toggleOf(page).uncheck()
   await expect(pillOf(page)).toHaveCount(0)
   await expect(toggleOf(page)).not.toBeChecked()
@@ -75,6 +71,15 @@ test('stops offering when disabled in settings, and settings brings it back', as
 
   await toggleOf(page).check()
   await expect(pillOf(page)).toBeVisible()
+
+  // the extension appears while the page is open, past the grace period, after which only its event tells
+  await page.waitForTimeout(1_000)
+  await page.evaluate((event) => {
+    document.documentElement.dataset.fknExtension = 'true'
+    document.dispatchEvent(new CustomEvent(event, { detail: { enabled: true } }))
+  }, EXPOSURE_EVENT)
+  await expect(pillOf(page)).toHaveCount(0)
+  await expect(page.getByText('FKN extension connected')).toBeVisible()
 })
 
 test('says nothing at all when the extension is installed', async ({ page }) => {
@@ -84,19 +89,6 @@ test('says nothing at all when the extension is installed', async ({ page }) => 
   await expect(pillOf(page)).toHaveCount(0)
   await expect(toggleOf(page)).toHaveCount(0)
   await expect(settingsLinkOf(page)).toHaveCount(0)
-})
-
-test('withdraws the offer when the extension appears mid-session', async ({ page }) => {
-  await page.goto('/settings?section=advanced')
-  await expect(pillOf(page)).toBeVisible()
-
-  await page.evaluate((event) => {
-    document.documentElement.dataset.fknExtension = 'true'
-    document.dispatchEvent(new CustomEvent(event, { detail: { enabled: true } }))
-  }, EXPOSURE_EVENT)
-
-  await expect(pillOf(page)).toHaveCount(0)
-  await expect(page.getByText('FKN extension connected')).toBeVisible()
 })
 
 test('matches native YouTube header button sizing, monochrome icon contrast, and responsive collapse (APP-1123)', async ({ page }) => {
