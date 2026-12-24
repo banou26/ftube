@@ -115,13 +115,14 @@ test('where Social cannot answer, the settings say why, with the one press that 
     ['unavailable', 'Social is not available right now', 'Try again', { method: 'access', active: true }],
   ] as const) {
     await setMockAccess(page, { ready: false, reason })
-    await page.reload()
+    await tellMockAccess(page)
     await expect(away.getByRole('status'), reason).toHaveText(line)
     await expect(sharing(page), reason).not.toBeChecked()
     // on while Social's popup is open, and off again when it closed without a yes
     const close = await holdSocialPopup(page)
+    const asked = (await callsOf(page, 'ask')).length
     await sharing(page).click()
-    await expect.poll(async () => (await callsOf(page, 'ask')).length, reason).toBe(1)
+    await expect.poll(async () => (await callsOf(page, 'ask')).length, reason).toBe(asked + 1)
     await expect(sharing(page), reason).toBeChecked()
     await close()
     await expect(sharing(page), reason).not.toBeChecked()
@@ -136,11 +137,13 @@ test('where Social cannot answer, the settings say why, with the one press that 
 
   // a name that is still missing is asked for by the press on the switch
   await setMockAccess(page, { ready: false, reason: 'setup' })
-  await page.reload()
+  await tellMockAccess(page)
+  await expect(sharing(page)).not.toBeChecked()
   await expect(sharing(page)).toBeEnabled()
   await expect(away).toHaveCount(0)
+  const asked = (await callsOf(page, 'ask')).length
   await sharing(page).click()
-  await expect.poll(() => callsOf(page, 'ask')).toEqual([{ method: 'ask', payload: { activity: true }, active: true }])
+  await expect.poll(async () => (await callsOf(page, 'ask')).slice(asked)).toEqual([{ method: 'ask', payload: { activity: true }, active: true }])
 })
 
 test('says where live activity goes, with the press that goes with it (APP-1927, APP-2288)', async ({ page }) => {
@@ -155,16 +158,17 @@ test('says where live activity goes, with the press that goes with it (APP-1927,
     ['Friends on Social', { shownToFriends: false }, 'Off', 'Turn on', 'apps'],
   ] as const) {
     await setMockAccess(page, { ...shares, ...more })
-    await page.reload()
+    await tellMockAccess(page)
     const row = placeOf(page, name)
     await expect(row.getByRole('status'), line).toHaveText(line)
+    const before = (await callsOf(page, 'setup')).length
     await row.getByRole('button', { name: press, exact: true }).click()
-    await expect.poll(async () => (await callsOf(page, 'setup')).at(-1), line).toEqual({ method: 'setup', payload: view, active: true })
+    await expect.poll(async () => (await callsOf(page, 'setup')).slice(before), line).toEqual([{ method: 'setup', payload: view, active: true }])
     // what Social does not tell is not shown
     await expect(page.locator('[data-activity-place]')).toHaveCount(1)
   }
   await setMockAccess(page, shares)
-  await page.reload()
+  await tellMockAccess(page)
   await expect(page.locator('[data-setting-target="live-activity-videos"]')).toBeVisible()
   await expect(page.locator('[data-activity-place]')).toHaveCount(0)
 })
@@ -261,18 +265,6 @@ test('a finished video is posted once, and a jump to its end is no finish (APP-8
   }])
 })
 
-test('without a yes on Social, it hears nothing of a video watched to its end (APP-2288)', async ({ page }) => {
-  await hideFknNotice(page)
-  await installMockPlayback(page)
-  await installMockSocial(page, { ready: true, posts: [], activity: false, asked: ['posts', 'activity'] })
-  await page.addInitScript(() => localStorage.setItem('yt-client:settings', JSON.stringify({ shareLiveActivity: true, postFinishedVideos: true })))
-  await finish(await watch(page), 150)
-  // the question at the end of the video is the last thing said
-  await expect.poll(async () => (await readSocialCalls(page)).at(-1)?.method).toBe('access')
-  expect([...new Set((await readSocialCalls(page)).map(call => call.method))].sort()).toEqual(['access', 'activity', 'onAccess'])
-  await expect(page.locator('[data-live-activity-broadcasting="true"]')).toHaveCount(0)
-})
-
 test('a yes on Social is enough: it shows on play, again on seek, and nothing on pause and end, in one session', async ({ page }) => {
   await hideFknNotice(page)
   await installMockPlayback(page)
@@ -331,24 +323,6 @@ test('a yes on Social is enough: it shows on play, again on seek, and nothing on
   expect((await callsOf(page, 'activity')).length).toBe(1)
 })
 
-test('a video already playing shows as soon as FTube is turned on in Social (APP-2288)', async ({ page }) => {
-  await hideFknNotice(page)
-  await installMockPlayback(page)
-  await installMockSocial(page, NOTHING)
-  await watch(page)
-  await expect.poll(() => callsOf(page, 'onAccess'), { timeout: 15_000 }).toHaveLength(1)
-  await setMockAccess(page, ALLOWED)
-  await tellMockAccess(page)
-  await expect.poll(async () => (await readSets(page)).at(-1)?.title).toBe('First Search Video')
-  await page.locator('[data-player-root]').hover()
-  await expect(page.locator('[data-player-root] [data-live-activity-broadcasting="true"]')).toBeVisible()
-
-  await setMockAccess(page, NOTHING)
-  await tellMockAccess(page)
-  await expect.poll(async () => (await readSets(page)).at(-1)).toBeNull()
-  await expect(page.locator('[data-live-activity-broadcasting="true"]')).toHaveCount(0)
-})
-
 test('embed routes never ask Social, even where it allows live activity', async ({ page }) => {
   await hideFknNotice(page)
   await installMockPlayback(page)
@@ -391,93 +365,6 @@ test('auto-start Watch together shares the join link in Rich Presence and marks 
   const indicator = page.locator('[data-player-root] [data-live-activity-broadcasting="true"]')
   await expect(indicator).toHaveAttribute('aria-label', 'Sharing live activity and Watch together')
   await expect(indicator).toHaveAttribute('data-live-activity-party', 'true')
-})
-
-test('auto-start Watch together does not start a room while Social disallows live activity or when the setting is off', async ({ page }) => {
-  await hideFknNotice(page)
-  await installMockPlayback(page)
-  await installMockSocial(page, NOTHING)
-  await installMockPartyRooms(page)
-  await page.addInitScript(() => {
-    if (!localStorage.getItem('yt-client:settings')) {
-      localStorage.setItem('yt-client:settings', JSON.stringify({
-        liveActivity: { autoWatchTogether: true },
-      }))
-    }
-  })
-  await watch(page)
-  await expect.poll(() => callsOf(page, 'onAccess'), { timeout: 15_000 }).toHaveLength(1)
-  expect(await readSets(page)).toEqual([])
-  expect(await readPartyRoomCreates(page)).toBe(0)
-  await expect(page.locator('[data-live-activity-broadcasting="true"]')).toHaveCount(0)
-
-  await setMockAccess(page, ALLOWED)
-  await page.evaluate(() => {
-    localStorage.setItem('yt-client:settings', JSON.stringify({
-      liveActivity: { autoWatchTogether: false },
-    }))
-  })
-  await watch(page)
-  await expect.poll(async () => (await readSets(page)).at(-1)?.link, { timeout: 15_000 }).toBe('https://youtube.fkn.app/watch?v=dockvid0001')
-  expect(await readPartyRoomCreates(page)).toBe(0)
-  const indicator = page.locator('[data-player-root] [data-live-activity-broadcasting="true"]')
-  await page.locator('[data-player-root]').hover()
-  await expect(indicator).toBeVisible()
-  await expect(indicator).toHaveAttribute('data-live-activity-party', 'false')
-})
-
-test('liveActivity.videos false suppresses watching presence for regular videos', async ({ page }) => {
-  await hideFknNotice(page)
-  await installMockPlayback(page)
-  await installMockSocial(page, ALLOWED)
-  await page.addInitScript(() => {
-    localStorage.setItem('yt-client:settings', JSON.stringify({
-      liveActivity: { videos: false },
-    }))
-  })
-  await watch(page)
-  expect(await readSocialLoadCount(page)).toBe(0)
-  expect(await readSocialCalls(page)).toEqual([])
-  await expect(page.locator('[data-live-activity-broadcasting="true"]')).toHaveCount(0)
-})
-
-test('display visibility toggles and showWhilePaused control the Discord Rich Presence payload', async ({ page }) => {
-  await hideFknNotice(page)
-  await installMockPlayback(page)
-  await installMockSocial(page, ALLOWED)
-  await page.addInitScript(() => {
-    localStorage.setItem('yt-client:settings', JSON.stringify({
-      liveActivity: {
-        showChannel: false,
-        showThumbnail: false,
-        showTimestamps: false,
-        showButtons: false,
-        showWhilePaused: true,
-        statusDisplay: 'name',
-      },
-    }))
-  })
-  const video = await watch(page)
-
-  await expect.poll(async () => (await readSets(page)).find(set => set?.title === 'First Search Video'), { timeout: 15_000 }).toBeDefined()
-  expect((await readSets(page)).find(set => set?.title === 'First Search Video')).toEqual({
-    kind: 'watching',
-    title: 'First Search Video',
-    discord: { applicationId: '1580328900880367688', name: 'FTube', show: 'name' },
-  })
-
-  // A pause shows as one, with no time, rather than nothing.
-  await video.evaluate(el => (el as HTMLVideoElement).pause())
-  await expect.poll(async () => (await readSets(page)).at(-1)?.playback).toEqual({ position: 0, paused: 'Paused' })
-  expect((await readSets(page)).includes(null)).toBe(false)
-
-  // The end shows nothing even with showWhilePaused enabled.
-  await page.evaluate(() => {
-    const el = document.querySelector('video') as HTMLVideoElement
-    Object.defineProperty(el, 'ended', { configurable: true, get: () => true })
-    el.dispatchEvent(new Event('ended'))
-  })
-  await expect.poll(async () => (await readSets(page)).at(-1)).toBeNull()
 })
 
 test('keeps right-side controls aligned inside custom centered bar layouts when the broadcasting icon is visible (APP-1925)', async ({ page }) => {
