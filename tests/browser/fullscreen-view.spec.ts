@@ -1,29 +1,76 @@
 import type { Locator, Page } from '@playwright/test'
+import type { SourceComment, SourceTranscript, SourceWatchMeta } from '../../src/sources/types'
 
-import { expect, plainTest as test } from './test'
+import { installEngineHook } from './mock-engine'
+import { installMockPlayback } from './mock-playback'
+import { expect, test } from './test'
 
 /* youtube.com's full screen view, measured signed out on 2026-11-10: the title over the top, like, comments, share and
    save above the controls, and a grid of the first 12 related videos that the wheel, the arrow or v opens. A video
    picked in the grid plays without leaving full screen. */
 
-const VIDEO_ID = 'dQw4w9WgXcQ'
+const VIDEO_ID = 'dockvid0001'
 
-const startPlayback = async (page: Page) => {
-  const video = page.locator('[data-player-root] video')
+const RELATED = Array.from({ length: 14 }, (_, index) => {
+  const id = `related${String(index + 1).padStart(4, '0')}`
+  return {
+    kind: 'video' as const,
+    id,
+    title: `Related video ${index + 1}`,
+    durationSeconds: 180,
+    viewCount: '12K',
+    publishedText: '1d ago',
+    badges: [],
+    channel: { id: `UC${id}`, name: `Creator ${index + 1}` },
+  }
+})
+
+const COMMENT: SourceComment = {
+  id: 'comment-1',
+  text: 'A first comment',
+  runs: [{ text: 'A first comment' }],
+  publishedText: '1 hour ago',
+  replyCount: 0,
+  author: { id: 'UC-commenter', name: '@commenter' },
+}
+
+const TRANSCRIPT: SourceTranscript = {
+  sections: [{ lines: [
+    { startSeconds: 0, timestamp: '0:00', text: 'Hello again' },
+    { startSeconds: 60, timestamp: '1:00', text: 'Here is the screen' },
+  ] }],
+}
+
+// the first title is longer than the room any player leaves it
+const CHAPTERS = [
+  { title: 'Everything that this long introduction has to say about the new screen', startSeconds: 0 },
+  { title: 'The screen', startSeconds: 60 },
+]
+
+/** Opens the made-up video with 14 related ones, a comment and whatever `meta` adds. */
+const openVideo = async (page: Page, meta: Partial<SourceWatchMeta> = {}) => {
+  await installMockPlayback(page)
+  await installEngineHook(page, ({ related, comment, transcript, meta }) => ({
+    call: async ({ method, args, next }) => {
+      if (method === 'watch') {
+        const base = await next(...args) as SourceWatchMeta
+        const title = related.find(({ id }) => id === args[0])?.title ?? base.title
+        return { ...base, title, related: related.filter(({ id }) => id !== args[0]), commentsHidden: false, commentCountText: '12', ...meta }
+      }
+      if (method === 'comments') return { items: [comment], countText: '12 Comments' }
+      if (method === 'transcript') return transcript
+      return next(...args)
+    },
+  }), { related: RELATED, comment: COMMENT, transcript: TRANSCRIPT, meta })
+  await page.goto(`/watch?v=${VIDEO_ID}`)
   await expect.poll(
-    () => video.evaluate(element => (element as HTMLVideoElement).currentTime),
-    { timeout: 120_000, message: 'playback did not start' },
+    () => page.locator('[data-player-root] video').evaluate(element => (element as HTMLVideoElement).currentTime),
+    { timeout: 60_000, message: 'playback did not start' },
   ).toBeGreaterThan(1)
 }
 
 const playerIsFullscreen = (page: Page) =>
   page.evaluate(() => document.fullscreenElement?.hasAttribute('data-player-root') ?? false)
-
-const relatedIds = async (page: Page) => {
-  const ids = await page.locator('main aside article a[href^="/watch"]').evaluateAll(links =>
-    links.map(link => new URL(link.getAttribute('href')!, location.href).searchParams.get('v')))
-  return [...new Set(ids)].filter(id => id !== null && id !== 'dQw4w9WgXcQ')
-}
 
 // a real key press, from the page rather than from a control, since requestFullscreen needs the user's gesture
 const enterFullscreen = async (page: Page) => {
@@ -52,13 +99,9 @@ const opacity = (locator: Locator) => locator.evaluate((element) => {
 const idle = (page: Page) => expect(page.locator('[data-player-surface]')).toHaveClass(/\bidle\b/, { timeout: 15_000 })
 
 test('shows the title, opens a grid of the related videos, and plays one in full screen', async ({ page }) => {
-  test.setTimeout(300_000)
-  await page.goto(`/watch?v=${VIDEO_ID}`)
-  await startPlayback(page)
-  await expect(page.locator('main aside article').first()).toBeVisible({ timeout: 60_000 })
+  test.setTimeout(120_000)
+  await openVideo(page)
   const title = (await page.locator('main h1').textContent())!.trim()
-  const related = await relatedIds(page)
-  expect(related.length).toBeGreaterThan(0)
 
   await enterFullscreen(page)
   const player = page.locator('[data-player-root]')
@@ -89,7 +132,7 @@ test('shows the title, opens a grid of the related videos, and plays one in full
   expect(await opacity(share)).toBe(0)
   const shown = await grid.getByRole('link').evaluateAll(links =>
     links.map(link => new URL(link.getAttribute('href')!, location.href).searchParams.get('v')))
-  expect(shown).toEqual(related.slice(0, 12))
+  expect(shown).toEqual(RELATED.slice(0, 12).map(({ id }) => id))
 
   // closed by its arrow and by a wheel back up, and opened again by the arrow in the controls and by v
   await player.getByRole('button', { name: 'Hide videos' }).click()
@@ -119,7 +162,7 @@ test('shows the title, opens a grid of the related videos, and plays one in full
   await expect(player.getByRole('heading', { name: pickedTitle, exact: true })).toBeVisible()
   await expect.poll(
     () => player.locator('video').evaluate(element => (element as HTMLVideoElement).currentTime),
-    { timeout: 120_000, message: 'the picked video did not play' },
+    { timeout: 30_000, message: 'the picked video did not play' },
   ).toBeGreaterThan(1)
   expect(await playerIsFullscreen(page)).toBe(true)
 
@@ -130,9 +173,8 @@ test('shows the title, opens a grid of the related videos, and plays one in full
 })
 
 test('its actions open what the watch page opens, signed out', async ({ page }) => {
-  test.setTimeout(300_000)
-  await page.goto(`/watch?v=${VIDEO_ID}`)
-  await startPlayback(page)
+  test.setTimeout(120_000)
+  await openVideo(page)
   await enterFullscreen(page)
   const player = page.locator('[data-player-root]')
 
@@ -145,9 +187,12 @@ test('its actions open what the watch page opens, signed out', async ({ page }) 
   expect(await opacity(player.locator('.fs-heading'))).toBe(1)
   // a wheel over it is the menu's, not the grid's
   await settings.hover()
+  const wheeled = page.evaluate(() => new Promise<void>((resolve) => {
+    addEventListener('wheel', () => requestAnimationFrame(() => requestAnimationFrame(() => resolve())), { once: true, capture: true })
+  }))
   await page.mouse.wheel(0, 300)
+  await wheeled
   await expect(settings).toBeVisible()
-  await page.waitForTimeout(1_000)
   await expect(player.getByRole('list', { name: 'More videos' })).toHaveCount(0)
   await press(page, player.getByRole('button', { name: 'Settings' }))
   await expect(settings).toHaveCount(0)
@@ -170,6 +215,7 @@ test('its actions open what the watch page opens, signed out', async ({ page }) 
   const panel = (await comments.boundingBox())!
   expect(await room()).toBeGreaterThanOrEqual(panel.width)
   await expect(comments.getByRole('heading', { name: /Comments/ })).toBeVisible()
+  await expect(comments.getByText('A first comment')).toBeVisible()
   await comments.getByRole('button', { name: 'Close comments' }).click()
   await expect(comments).toHaveCount(0)
   await expect.poll(room).toBe(0)
@@ -182,15 +228,15 @@ test('its actions open what the watch page opens, signed out', async ({ page }) 
   await popup.close()
 })
 
-test('the chapters and the comments take turns in one slot beside the video', async ({ page }) => {
-  test.setTimeout(300_000)
+test('the chapters, the transcript and the comments take turns in one slot beside the video', async ({ page }) => {
+  test.setTimeout(120_000)
   await page.setViewportSize({ width: 1280, height: 800 })
-  // six chapters, as the chapters spec reads them
-  await page.goto('/watch?v=g6Die8gVFn0')
-  await startPlayback(page)
+  // chapters and a transcript, so the chapter title's list carries a chip for each
+  await openVideo(page, { chapters: CHAPTERS, transcriptPanel: { panelId: 'panel', params: 'params' } })
   await enterFullscreen(page)
   const player = page.locator('[data-player-root]')
   const chapters = player.locator('section[aria-label="Chapters"]')
+  const transcript = player.locator('section[aria-label="Transcript"]')
   const comments = player.getByRole('complementary', { name: 'Comments' })
   const videoWidth = async () => (await player.locator('video').boundingBox())!.width
   // youtube.com's chapter title takes at most a quarter of the player's width
@@ -228,22 +274,10 @@ test('the chapters and the comments take turns in one slot beside the video', as
   await expect(chapters).toHaveCount(0)
   await expect(comments).toHaveCount(0)
   expect(await videoWidth()).toBe(1280)
-})
 
-test('the transcript takes the same slot, and the comments replace it', async ({ page }) => {
-  test.setTimeout(300_000)
-  await page.setViewportSize({ width: 1280, height: 800 })
-  // six chapters and a transcript, so the chapter title's list carries a chip for each
-  await page.goto('/watch?v=g6Die8gVFn0')
-  await startPlayback(page)
-  await enterFullscreen(page)
-  const player = page.locator('[data-player-root]')
-  const transcript = player.locator('section[aria-label="Transcript"]')
-  const comments = player.getByRole('complementary', { name: 'Comments' })
-  const slot = { x: 944, y: 16, width: 320, height: 768 }
-
+  // the transcript takes the same slot, and the comments replace it
   await press(page, player.locator('.chapter'))
-  await player.locator('section[aria-label="Chapters"]').getByRole('tab', { name: 'Transcript' }).click()
+  await chapters.getByRole('tab', { name: 'Transcript' }).click()
   await expect(transcript).toBeVisible()
   await expect(transcript.getByRole('heading', { name: 'In this video' })).toBeVisible()
   expect(await transcript.boundingBox()).toEqual(slot)
@@ -252,5 +286,5 @@ test('the transcript takes the same slot, and the comments replace it', async ({
   await expect(comments).toBeVisible()
   await expect(transcript).toHaveCount(0)
   expect(await comments.boundingBox()).toEqual(slot)
-  expect((await player.locator('video').boundingBox())!.width).toBe(928)
+  expect(await videoWidth()).toBe(928)
 })
