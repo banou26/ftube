@@ -32,7 +32,7 @@ const mountTheaterWatch = async (
   return host
 }
 
-const expectRailClearOfPlayer = async (host: ReturnType<Page['locator']>) => {
+const expectRailClearOfPlayer = async (host: ReturnType<Page['locator']>, at?: string) => {
   const metrics = await host.evaluate((el) => {
     const rail = el.querySelector<HTMLElement>('aside.theater-chat-rail')!.getBoundingClientRect()
     const player = el.querySelector<HTMLElement>('main.theater .stage [data-player-root]')!.getBoundingClientRect()
@@ -49,43 +49,38 @@ const expectRailClearOfPlayer = async (host: ReturnType<Page['locator']>) => {
       scrollWidth: document.documentElement.scrollWidth,
     }
   })
-  expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.innerWidth)
-  expect(metrics.playerRight).toBeLessThanOrEqual(metrics.left + 1)
-  expect(metrics.columnsRight).toBeLessThanOrEqual(metrics.left + 1)
-  expect(Math.abs(metrics.right - metrics.innerWidth)).toBeLessThanOrEqual(2)
-  expect(Math.abs(metrics.top - 56)).toBeLessThanOrEqual(2)
-  expect(Math.abs(metrics.bottom - metrics.innerHeight)).toBeLessThanOrEqual(2)
+  expect(metrics.scrollWidth, at).toBeLessThanOrEqual(metrics.innerWidth)
+  expect(metrics.playerRight, at).toBeLessThanOrEqual(metrics.left + 1)
+  expect(metrics.columnsRight, at).toBeLessThanOrEqual(metrics.left + 1)
+  expect(Math.abs(metrics.right - metrics.innerWidth), at).toBeLessThanOrEqual(2)
+  expect(Math.abs(metrics.top - 56), at).toBeLessThanOrEqual(2)
+  expect(Math.abs(metrics.bottom - metrics.innerHeight), at).toBeLessThanOrEqual(2)
   return metrics
 }
 
-for (const viewport of [
-  { width: 1440, height: 900 },
-  { width: 1280, height: 800 },
-  { width: 1000, height: 800 },
-]) {
-  test(`docks live chat full-height on the right in theater mode without overlapping player or horizontal overflow (${viewport.width}x${viewport.height})`, async ({ page }) => {
-    const host = await mountTheaterWatch(page, `theater-live-${viewport.width}`, viewport, { isLive: true })
+test('docks live chat full-height on the right in theater mode without overlapping player or horizontal overflow', async ({ page }) => {
+  const sizes = [{ width: 1440, height: 900 }, { width: 1280, height: 800 }, { width: 1000, height: 800 }]
+  const host = await mountTheaterWatch(page, 'theater-live', sizes[0]!, { isLive: true })
+  const rail = host.locator('aside.theater-chat-rail')
+  await expect(rail).toBeVisible()
+  await expect(rail.getByRole('region', { name: 'Live chat' })).toBeVisible()
+  await expect(host.locator('aside.secondary [aria-label="Live chat"]')).toHaveCount(0)
 
-    const rail = host.locator('aside.theater-chat-rail')
-    await expect(rail).toBeVisible()
-    await expect(rail.getByRole('region', { name: 'Live chat' })).toBeVisible()
-    await expect(host.locator('aside.secondary [aria-label="Live chat"]')).toHaveCount(0)
+  for (const size of sizes) {
+    const at = `${size.width}x${size.height}`
+    await page.setViewportSize(size)
+    await page.evaluate(() => scrollTo(0, 0))
+    await expect(async () => { await expectRailClearOfPlayer(host, at) }).toPass({ timeout: 10_000 })
+    await page.evaluate(() => scrollTo(0, 600))
+    await expect.poll(() => page.evaluate(() => scrollY), at).toBeGreaterThanOrEqual(400)
+    await expectRailClearOfPlayer(host, `${at}, scrolled`)
+  }
 
-    await expectRailClearOfPlayer(host)
-
-    await page.evaluate(() => window.scrollTo(0, 600))
-    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThanOrEqual(400)
-
-    await expectRailClearOfPlayer(host)
-
-    await rail.getByRole('button', { name: 'Hide chat' }).click()
-    await expect(host.locator('aside.theater-chat-rail')).toHaveCount(0)
-    const showBtn = host.locator('aside.secondary').getByRole('button', { name: 'Show chat' })
-    await expect(showBtn).toBeVisible()
-    await showBtn.click()
-    await expect(host.locator('aside.theater-chat-rail')).toBeVisible()
-  })
-}
+  await rail.getByRole('button', { name: 'Hide chat' }).click()
+  await expect(rail).toHaveCount(0)
+  await host.locator('aside.secondary').getByRole('button', { name: 'Show chat' }).click()
+  await expect(rail).toBeVisible()
+})
 
 test('docks live chat replay full-height on the right in theater mode without overlapping player', async ({ page }) => {
   const host = await mountTheaterWatch(page, 'theater-replay-1280', { width: 1280, height: 800 }, {

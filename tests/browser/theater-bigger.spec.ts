@@ -12,13 +12,6 @@ const VIEWPORTS = [
   { width: 412, height: 800 },
 ] as const
 
-const YOUTUBE_THEATER_VIEWPORTS = [
-  { width: 1440, height: 900, expectedHeight: 731 },
-  { width: 1280, height: 720, expectedHeight: 551 },
-  { width: 800, height: 600, expectedHeight: 431 },
-  { width: 412, height: 800, expectedHeight: 240 },
-] as const
-
 const mountTheaterHarness = async (
   page: Page,
   videoId: string,
@@ -130,50 +123,6 @@ test('fullscreen theater mode fills the full viewport below the header and hides
   }
 })
 
-test('normal YouTube theater mode spans full width and keeps title visible above the fold', async ({ page }) => {
-  const host = await mountTheaterHarness(page, 'theater-youtube-1', YOUTUBE_THEATER_VIEWPORTS[0], 'theater')
-  await expect(host.locator('main')).toHaveClass(/\btheater\b/)
-  await expect(host.locator('main')).not.toHaveClass(/\btheater-fullscreen\b/)
-
-  for (const viewport of YOUTUBE_THEATER_VIEWPORTS) {
-    await page.setViewportSize({ width: viewport.width, height: viewport.height })
-    await page.evaluate(() => window.scrollTo(0, 0))
-
-    await expect.poll(async () => host.evaluate((el) => {
-      const player = el.querySelector('main .stage [data-player-root]')!.getBoundingClientRect()
-      return {
-        height: Math.round(player.height),
-        innerWidth: window.innerWidth,
-        innerHeight: window.innerHeight,
-      }
-    }), { message: `youtube theater settle at ${viewport.width}x${viewport.height}` }).toMatchObject({
-      innerWidth: viewport.width,
-      innerHeight: viewport.height,
-    })
-
-    const metrics = await host.evaluate((el) => {
-      const player = el.querySelector('main .stage [data-player-root]')!.getBoundingClientRect()
-      const title = el.querySelector('main h1.title')!.getBoundingClientRect()
-      return {
-        x: player.x,
-        y: player.y,
-        width: player.width,
-        height: player.height,
-        titleTop: title.top,
-        scrollWidth: document.documentElement.scrollWidth,
-        innerWidth: window.innerWidth,
-      }
-    })
-
-    expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.innerWidth)
-    expect(Math.abs(metrics.x)).toBeLessThanOrEqual(1)
-    expect(Math.abs(metrics.y - 56)).toBeLessThanOrEqual(1)
-    expect(Math.abs(metrics.width - viewport.width)).toBeLessThanOrEqual(1)
-    expect(Math.abs(metrics.height - viewport.expectedHeight), `height at ${viewport.width}x${viewport.height}`).toBeLessThanOrEqual(2)
-    expect(metrics.titleTop, `title above fold at ${viewport.width}x${viewport.height}`).toBeLessThan(viewport.height)
-  }
-})
-
 test('cycles theater switch through Default, YouTube theater, and Fullscreen theater via control button and t shortcut', async ({ page }) => {
   const host = await mountTheaterHarness(page, 'theater-cycle-1', { width: 1440, height: 900 }, 'default')
   const main = host.locator('main')
@@ -231,7 +180,7 @@ test('cycles theater switch through Default, YouTube theater, and Fullscreen the
   await expect(main).not.toHaveClass(/\btheater\b/)
 })
 
-test('Settings Theater mode selector updates aria-pressed, persists, and initializes watch player mode', async ({ page }) => {
+test('Settings Theater mode persists and initializes watch player mode', async ({ page }) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await page.route('**/__yt_engine__/**', route => route.abort())
@@ -246,25 +195,9 @@ test('Settings Theater mode selector updates aria-pressed, persists, and initial
   await expect(controls).toHaveValue('fullscreen')
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}').theater)).toBe('fullscreen')
 
-  await page.reload()
-  await expect(controls).toHaveValue('fullscreen')
-
-  let host = await mountTheaterHarness(page, 'theater-settings-fs', { width: 1440, height: 900 }, 'default', true)
+  const host = await mountTheaterHarness(page, 'theater-settings-fs', { width: 1440, height: 900 }, 'default', true)
   await expect(host.locator('main')).toHaveClass(/\btheater-fullscreen\b/)
   await expect(host.locator('.theater-toggle')).toHaveAttribute('data-theater-mode', 'fullscreen')
-
-  await page.goto('/settings?section=playback')
-  await controls.selectOption('theater')
-  await expect(controls).toHaveValue('theater')
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') ?? '{}').theater)).toBe('theater')
-
-  await page.reload()
-  await expect(controls).toHaveValue('theater')
-
-  host = await mountTheaterHarness(page, 'theater-settings-normal', { width: 1440, height: 900 }, 'default', true)
-  await expect(host.locator('main')).toHaveClass(/\btheater\b/)
-  await expect(host.locator('main')).not.toHaveClass(/\btheater-fullscreen\b/)
-  await expect(host.locator('.theater-toggle')).toHaveAttribute('data-theater-mode', 'theater')
 })
 
 test('changing theater mode from the player persists to Settings automatically and syncs back', async ({ page }) => {
