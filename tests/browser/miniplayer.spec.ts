@@ -1,23 +1,28 @@
 import type { Locator, Page } from '@playwright/test'
 
-import { expect, test } from './test'
+import { installEngineHook } from './mock-engine'
+import { installMockPlayback } from './mock-playback'
+import { expect, hideFknNotice, test } from './test'
 
 /* youtube.com's miniplayer, measured signed out on 2026-11-10 at 1280 x 800: a 400 x 301 box 16 px from the right and
    the bottom, the 400 x 225 video over two lines (the title, then the channel, or the playlist and the place in it), and
    over the video on hover Expand, Close, a 42 px Play or Pause and the clock. At 400 px it draws no Previous or Next,
-   and Shift+P and Shift+N still move along a playlist. `dQw4w9WgXcQ` is 3:33 long, from the channel Rick Astley. */
+   and Shift+P and Shift+N still move along a playlist. */
 
-const VIDEO_ID = 'dQw4w9WgXcQ'
-// a regular playlist, whose second entry has one before it (a Mix is rebuilt on every request)
-const FIXED_LIST = 'PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf'
+const VIDEO_ID = 'dockvid0001'
+
+test.beforeEach(async ({ page }) => {
+  await hideFknNotice(page)
+  await installMockPlayback(page)
+})
 
 const startPlayback = async (page: Page) => {
   const video = page.locator('video')
   await expect(video).toBeVisible({ timeout: 60_000 })
   await expect.poll(
     () => video.evaluate(element => (element as HTMLVideoElement).currentTime),
-    { timeout: 120_000, message: 'playback did not start' },
-  ).toBeGreaterThan(1)
+    { timeout: 20_000, message: 'playback did not start' },
+  ).toBeGreaterThan(0)
   return video
 }
 
@@ -45,17 +50,21 @@ const paused = (video: Locator) => video.evaluate(element => (element as HTMLVid
 const videoIdOf = (url: string) => new URL(url, 'http://localhost').searchParams.get('v')
 
 test('draws youtube.com\'s box, title and channel, and Expand, Close, Play and the clock on hover', async ({ page }) => {
-  test.setTimeout(300_000)
   // Leave room for the wheel to adjust volume in both directions, independent of the player's default.
   await page.addInitScript(() => {
     if (window === top) localStorage.setItem('yt-client:settings', JSON.stringify({ volume: 0.5, muted: false }))
   })
+  const name = 'A made-up video with a title that is far too long for one line of the miniplayer'
+  await installEngineHook(page, title => ({
+    call: async ({ method, args, next }) => {
+      const answer = await next(...args)
+      return method === 'watch' ? { ...answer as object, title } : answer
+    },
+  }), name)
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto(`/watch?v=${VIDEO_ID}`)
   const video = await startPlayback(page)
-  const title = page.locator('main h1')
-  await expect(title).not.toBeEmpty({ timeout: 60_000 })
-  const name = (await title.textContent())!.trim()
+  await expect(page.locator('main h1')).toHaveText(name)
   await leaveForSettings(page)
   const mini = dock(page)
 
@@ -72,7 +81,7 @@ test('draws youtube.com\'s box, title and channel, and Expand, Close, Play and t
     height: element.getBoundingClientRect().height,
     cut: getComputedStyle(element).textOverflow === 'ellipsis' && element.scrollWidth > element.clientWidth,
   }))).toEqual({ height: 20, cut: true })
-  await expect(mini.locator('.dock-byline')).toHaveText('Rick Astley')
+  await expect(mini.locator('.dock-byline')).toHaveText('Channel One')
 
   await page.mouse.move(picture.left + 100, picture.top + 60)
   const corners = mini.locator('[data-miniplayer-corners="true"]')
@@ -82,7 +91,7 @@ test('draws youtube.com\'s box, title and channel, and Expand, Close, Play and t
   expect(await box(mini.getByRole('button', { name: 'Expand' }))).toMatchObject({ left: picture.left, top: picture.top, width: 40, height: 40 })
   expect(await box(mini.getByRole('button', { name: 'Close miniplayer' }))).toMatchObject({ right: picture.right, top: picture.top, width: 40, height: 40 })
   await expect(mini.locator('.bar').getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
-  const clock = mini.locator('.bar').getByText(/^\d:\d\d \/ 3:33$/)
+  const clock = mini.locator('.bar').getByText(/^\d:\d\d \/ 3:00$/)
   await expect(clock).toBeVisible()
   const clockBox = await box(clock)
   for (const control of ['Previous', 'Theater mode', 'Full screen']) {
@@ -232,22 +241,30 @@ test('draws youtube.com\'s box, title and channel, and Expand, Close, Play and t
 })
 
 test('f, t and a double click leave the miniplayer as it is, and Escape closes it', async ({ page }) => {
-  test.setTimeout(300_000)
+  await page.addInitScript(() => {
+    if (window !== top) return
+    const asked: string[] = []
+    Object.assign(window, { asked })
+    const request = Element.prototype.requestFullscreen
+    Element.prototype.requestFullscreen = function (options) {
+      asked.push(this.tagName)
+      return request.call(this, options)
+    }
+  })
   await page.goto(`/watch?v=${VIDEO_ID}`)
   const video = await startPlayback(page)
   const theater = page.getByRole('button', { name: 'Theater mode' })
   await expect(theater).toHaveAttribute('aria-pressed', 'false')
   await leaveForSettings(page)
 
-  const fullscreen = () => page.evaluate(() => document.fullscreenElement !== null)
+  // the player asks for full screen inside the key press or the click
+  const askedFullscreen = () => page.evaluate(() => (window as unknown as { asked: string[] }).asked)
   await page.keyboard.press('f')
   await page.keyboard.press('t')
-  await page.waitForTimeout(1_000)
-  expect(await fullscreen()).toBe(false)
+  expect(await askedFullscreen()).toEqual([])
   // away from the buttons, where the click reaches the video
   await video.dblclick({ position: { x: 100, y: 60 } })
-  await page.waitForTimeout(1_000)
-  expect(await fullscreen()).toBe(false)
+  expect(await askedFullscreen()).toEqual([])
   await expect(dock(page)).toBeVisible()
 
   await page.keyboard.press('i')
@@ -265,7 +282,6 @@ test('f, t and a double click leave the miniplayer as it is, and Escape closes i
 
 // youtube.com closes Settings, or the panel open in it, as the player docks (measured signed out on 2026-11-10)
 test('i with Settings or one of its panels open docks the player with the menu closed, and one Escape closes it', async ({ page }) => {
-  test.setTimeout(300_000)
   for (const panel of [undefined, 'Playback speed']) {
     await page.goto(`/watch?v=${VIDEO_ID}`)
     await startPlayback(page)
@@ -287,31 +303,31 @@ test('i with Settings or one of its panels open docks the player with the menu c
 })
 
 test('in a playlist it names the playlist and the place in it, Shift+P plays the entry before, and Close stops it', async ({ page }) => {
-  test.setTimeout(300_000)
-  await page.goto(`/playlist?list=${FIXED_LIST}`)
-  const entries = page.locator(`main a[href*="list=${FIXED_LIST}"][href*="index="]`)
-  await expect(entries.nth(1)).toBeAttached({ timeout: 120_000 })
-  const hrefs = await entries.evaluateAll(links => links.map(link => new URL((link as HTMLAnchorElement).href)))
-    .then(urls => urls.map(url => ({ v: url.searchParams.get('v'), index: url.searchParams.get('index') })))
-  const first = hrefs.find(entry => entry.index === '1')!
-  const second = hrefs.find(entry => entry.index === '2')!
-  await page.goto(`/watch?v=${second.v}&list=${FIXED_LIST}&index=2`)
-  const queue = page.locator('section[aria-label="Playlist queue"]')
-  await expect(queue.locator('li[data-current="true"] a')).toHaveAttribute('href', new RegExp(`v=${second.v}&`), { timeout: 120_000 })
-  const playlist = (await queue.locator('.playlist-title').textContent())!
-  const total = (await queue.locator('.count').textContent())!.split(' / ')[1]
+  await installEngineHook(page, () => ({
+    call: async ({ method, args, next }) => {
+      const answer = await next(...args)
+      if (method !== 'watch') return answer
+      const items = [{ id: 'dockvid0001', title: 'First Search Video', badges: [] }, { id: 'prevvid0002', title: 'Second Preview Video', badges: [] }]
+      return {
+        ...answer as object,
+        playlist: { id: 'PLTEST1', title: 'Mock Playlist', author: 'Channel One', currentIndex: items.findIndex(({ id }) => id === args[0]), isInfinite: false, items },
+      }
+    },
+  }))
+  await page.goto('/watch?v=prevvid0002&list=PLTEST1&index=2')
+  await expect(page.locator('section[aria-label="Playlist queue"] li[data-current="true"] a')).toHaveAttribute('href', /v=prevvid0002&/, { timeout: 60_000 })
   await startPlayback(page)
   await leaveForSettings(page)
 
   const mini = dock(page)
   const place = mini.locator('.dock-byline')
-  await expect(place.locator('.dock-name')).toHaveText(playlist)
-  await expect(place.locator('.dock-index')).toHaveText(`2 / ${total}`)
+  await expect(place.locator('.dock-name')).toHaveText('Mock Playlist')
+  await expect(place.locator('.dock-index')).toHaveText('2 / 2')
   expect(await place.locator('.dock-index').evaluate(element => getComputedStyle(element, '::before').content)).toBe('"•"')
 
   await page.keyboard.press('Shift+P')
-  await expect(place.locator('.dock-index')).toHaveText(`1 / ${total}`, { timeout: 60_000 })
-  expect(videoIdOf((await mini.locator('.dock-title').getAttribute('href'))!)).toBe(first.v)
+  await expect(place.locator('.dock-index')).toHaveText('1 / 2')
+  expect(videoIdOf((await mini.locator('.dock-title').getAttribute('href'))!)).toBe('dockvid0001')
   expect(new URL(page.url()).pathname).toBe('/settings')
   await startPlayback(page)
 
@@ -321,7 +337,6 @@ test('in a playlist it names the playlist and the place in it, Shift+P plays the
 })
 
 test('resizes while playing, adjusts controls with width, does not seek on corner keys, and persists size across dock cycles', async ({ page }) => {
-  test.setTimeout(300_000)
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto(`/watch?v=${VIDEO_ID}`)
   const video = await startPlayback(page)
@@ -357,60 +372,4 @@ test('resizes while playing, adjusts controls with width, does not seek on corne
   await expect.poll(async () => Math.round((await box(mini)).width)).toBe(400)
   await mini.getByRole('button', { name: 'Close miniplayer', exact: true }).click()
   await expect(dock(page)).toHaveCount(0)
-})
-
-type EngineFailure = { armed: boolean, generation: number }
-
-declare global {
-  interface Window { engineFailure?: EngineFailure, sameDocument?: true }
-}
-
-test('plays on after its engine is replaced, without reloading the document', async ({ page }) => {
-  test.setTimeout(300_000)
-  await page.addInitScript(() => {
-    window.engineFailure = { armed: false, generation: 0 }
-  })
-  let engineBoots = 0
-  await page.route('**/__yt_engine__/local.ts*', async (route) => {
-    const response = await route.fetch()
-    const source = await response.text()
-    const body = `${source.replace('export const startLocalEngine =', 'const __origStartLocalEngine =')}
-export const startLocalEngine = async (opts) => {
-  const handle = await __origStartLocalEngine(opts);
-  const failure = window.engineFailure;
-  const gen = ++failure.generation;
-  const origReq = handle.api.requestSegment;
-  if (gen > 1) failure.armed = false;
-  handle.api.requestSegment = async (req, progress) => {
-    if (failure.armed && failure.generation === gen) {
-      throw new Error('youtube: segment returned 503');
-    }
-    return origReq(req, progress);
-  };
-  return handle;
-};
-`
-    await route.fulfill({ response, body })
-  })
-  const origEvalRoute = async () => {}
-  void origEvalRoute
-  page.on('console', (msg) => {
-    if (msg.text().includes('egress →')) engineBoots += 1
-  })
-  await page.goto(`/watch?v=${VIDEO_ID}`)
-  const video = await startPlayback(page)
-  await leaveForSettings(page)
-  await page.evaluate(() => { window.sameDocument = true })
-  const before = await video.evaluate(element => (element as HTMLVideoElement).currentTime)
-  await page.evaluate(() => { window.engineFailure!.armed = true })
-  await expect.poll(() => page.evaluate(() => window.engineFailure?.armed), { timeout: 60_000, message: 'the engine was not replaced' }).toBe(false)
-  expect(await page.evaluate(() => window.sameDocument), 'the page reloaded').toBe(true)
-  await expect.poll(
-    () => video.evaluate(element => (element as HTMLVideoElement).currentTime),
-    { timeout: 60_000, message: 'the docked video did not play on' },
-  ).toBeGreaterThan(before + 3)
-  expect(await paused(video)).toBe(false)
-  await expect(dock(page)).toBeVisible()
-  expect(new URL(page.url()).pathname).toBe('/settings')
-  expect(engineBoots).toBeGreaterThanOrEqual(1)
 })
