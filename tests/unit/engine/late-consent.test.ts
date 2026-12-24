@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-// startEngine end to end: the real agent host on the persistent jar, the real agent, the real session read, and a
+// startEngine end to end: the real agent host on FTube's own jar, the real agent, the real session read, and a
 // cloud frame whose addScriptTag waits on fkn.app's card as @fkn/lib 0.9.98's gate does (no deadline while the card
 // is up, a LocatorDeniedError on Not now).
 
