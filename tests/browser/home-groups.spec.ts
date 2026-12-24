@@ -138,6 +138,14 @@ const LONG_ONLY = { durationFilter: { preset: 'over20' } }
 
 test.use({ viewport: { width: 1440, height: 900 } })
 
+// first, since no place waits for a channel in it: on a dev server that is still cold, the page takes longer than they wait
+test('after YouTube\'s last video the groups\' come 60 at a time', async ({ page }) => {
+  await open(page, { recommended: 0, uploads: { a: Array.from({ length: 61 }, (_, index) => index + 1) }, groups: [group('Music', 'a')], shown: ['Music'] })
+  await expect(cards(page)).toHaveCount(60, { timeout: 30_000 })
+  await cards(page).last().scrollIntoViewIfNeeded()
+  await expect(cards(page)).toHaveCount(61)
+})
+
 test('the newest videos of a group on Home stand among YouTube\'s, and a late answer moves none of them', async ({ page }) => {
   await open(page, {
     recommended: 12, uploads: { a: [1, 16], b: [3, 14], c: [2] }, held: ['c', 'home 1.1'], groups: [group('Music', 'a', 'b', 'c')], shown: ['Music'],
@@ -186,13 +194,6 @@ test('without anything from YouTube, Home is the videos of the groups on it, whi
   await watch(page, 'b3')
   await page.goBack()
   await expect.poll(() => titles(page)).toEqual(['a1', 'q2', 'b3', 'b14', 'a16'])
-})
-
-test('after YouTube\'s last video the groups\' come 60 at a time', async ({ page }) => {
-  await open(page, { recommended: 0, uploads: { a: Array.from({ length: 61 }, (_, index) => index + 1) }, groups: [group('Music', 'a')], shown: ['Music'] })
-  await expect(cards(page)).toHaveCount(60, { timeout: 30_000 })
-  await cards(page).last().scrollIntoViewIfNeeded()
-  await expect(cards(page)).toHaveCount(61)
 })
 
 test('the groups\' videos after YouTube\'s last one stay while "Load more" looks for others', async ({ page }) => {
