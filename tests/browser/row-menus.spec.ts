@@ -1,6 +1,8 @@
 import type { Locator, Page } from '@playwright/test'
 
-import { expect, test } from './test'
+import { installEngineHook } from './mock-engine'
+import { installMockPlayback } from './mock-playback'
+import { expect, hideFknNotice, test } from './test'
 
 test.use({ colorScheme: 'light' })
 
@@ -30,13 +32,47 @@ const anchored = async (menu: Locator, button: Locator) => {
     && (near(panel.x, trigger.x) || near(panel.x + panel.width, trigger.x + trigger.width))
 }
 
+/** A search with an artist's card above its results, and a channel's Home with six rows of videos. */
+const answerWithRows = async (page: Page) => {
+  await hideFknNotice(page)
+  await installMockPlayback(page)
+  await installEngineHook(page, () => {
+    const channel = { id: 'UCsinger', name: 'The Singer' }
+    const videos = (row: string, count: number) => Array.from({ length: count }, (_, index) => ({
+      id: `${row}-${index}`, title: `${row} ${index}`, durationSeconds: 204, viewCount: '12K', publishedText: '2d ago', badges: [], channel,
+    }))
+    return {
+      call: ({ method, args, next }) => {
+        switch (method) {
+          case 'search': return {
+            results: [
+              { kind: 'card', channel, videos: videos('Top', 6) },
+              ...videos('Result', 8).map(video => ({ ...video, kind: 'video' })),
+            ],
+            refinements: [], unwatchedChip: false,
+          }
+          case 'channelTags': return []
+          case 'channel': return {
+            channel, videos: { items: [], playlists: [] }, tab: 'HOME', availableTabs: ['HOME'],
+            sortOptions: [], filterOptions: [], sortMenu: false,
+            home: { shelves: Array.from({ length: 6 }, (_, index) => ({
+              title: `Row ${index}`, videos: videos(`Song ${index}`, 8), shorts: [], playlists: [], channels: [], games: [], posts: [],
+            })) },
+          }
+          default: return next(...args)
+        }
+      },
+    }
+  })
+}
+
 test('a menu in the artist card opens whole, in the page colours, and follows its button', async ({ page }) => {
-  test.setTimeout(240_000)
+  await answerWithRows(page)
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto('/results?search_query=rick+astley')
-  const card = page.getByRole('region', { name: 'Rick Astley', exact: true })
+  await page.goto('/results?search_query=the+singer')
+  const card = page.getByRole('region', { name: 'The Singer', exact: true })
   const tile = card.locator('article').first()
-  await expect(tile).toBeVisible({ timeout: 120_000 })
+  await expect(tile).toBeVisible({ timeout: 30_000 })
   const track = card.locator('.track')
   const before = await scrollOf(track)
 
@@ -61,18 +97,21 @@ test('a menu in the artist card opens whole, in the page colours, and follows it
   await expectWhole(menu)
 })
 
-test('a menu in a channel Home row opens whole and keeps its keyboard', async ({ page }) => {
-  test.setTimeout(240_000)
+const openHomeRow = async (page: Page) => {
+  await answerWithRows(page)
+  await page.goto('/@singer')
+  const row = page.locator('main section[aria-label]').filter({ has: page.locator('.shelf-rail article') })
+  await expect(row).toHaveCount(6, { timeout: 30_000 })
+  const buttonOf = (index: number) => row.nth(index).locator('article').first().getByRole('button', { name: /^More actions for / })
+  return { track: row.first().locator('.track'), more: buttonOf(0), low: buttonOf(3) }
+}
+
+test('a menu in a channel Home row opens whole, above its button near the bottom of the window, and keeps its keyboard', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto('/@RickAstleyYT')
-  const row = page.locator('main section[aria-label]').filter({ has: page.locator('.shelf-rail article') }).first()
-  const tile = row.locator('article').first()
-  await expect(tile).toBeVisible({ timeout: 120_000 })
-  await tile.scrollIntoViewIfNeeded()
-  const track = row.locator('.track')
+  const { track, more, low } = await openHomeRow(page)
+  await more.scrollIntoViewIfNeeded()
   const before = await scrollOf(track)
 
-  const more = tile.getByRole('button', { name: /^More actions for / })
   await more.click()
   const menu = page.getByRole('menu', { name: /^More actions for / })
   await expectWhole(menu)
@@ -90,42 +129,25 @@ test('a menu in a channel Home row opens whole and keeps its keyboard', async ({
   await page.locator('main h1').click()
   await expect(menu).toBeHidden()
 
+  await test.step('near the bottom of the window', async () => {
+    await low.evaluate(element => scrollBy({ top: element.getBoundingClientRect().bottom - (innerHeight - 60), behavior: 'instant' }))
+    await low.click()
+    await expectWhole(menu)
+    const [panel, trigger] = await Promise.all([menu.boundingBox(), low.boundingBox()])
+    expect(Math.abs(panel!.y + panel!.height - (trigger!.y - 8))).toBeLessThanOrEqual(1)
+    await page.keyboard.press('Escape')
+    await expect(menu).toBeHidden()
+  })
+
   await more.click()
   await menu.getByRole('menuitem', { name: 'Share' }).click()
   await expect(menu).toBeHidden()
   await expect(page.getByText(/^(Link copied to clipboard|Could not copy the link)$/)).toBeVisible()
 })
 
-const firstHomeRowButton = async (page: Page) => {
-  await page.goto('/@RickAstleyYT')
-  const row = page.locator('main section[aria-label]').filter({ has: page.locator('.shelf-rail article') }).first()
-  const tile = row.locator('article').first()
-  await expect(tile).toBeVisible({ timeout: 120_000 })
-  return { track: row.locator('.track'), more: tile.getByRole('button', { name: /^More actions for / }) }
-}
-
-test('a row menu near the bottom of the window opens above its button', async ({ page }) => {
-  test.setTimeout(240_000)
-  await page.setViewportSize({ width: 1280, height: 900 })
-  const { more } = await firstHomeRowButton(page)
-  // the page grows a few pixels just after its first row shows, so the button goes 60px above the bottom until it stays
-  await expect.poll(() => more.evaluate(async (element) => {
-    scrollBy(0, element.getBoundingClientRect().bottom - (900 - 60))
-    await new Promise(resolve => setTimeout(resolve, 300))
-    return element.getBoundingClientRect().bottom
-  })).toBeCloseTo(900 - 60, 0)
-
-  await more.click()
-  const menu = page.getByRole('menu', { name: /^More actions for / })
-  await expectWhole(menu)
-  const [panel, trigger] = await Promise.all([menu.boundingBox(), more.boundingBox()])
-  expect(Math.abs(panel!.y + panel!.height - (trigger!.y - 8))).toBeLessThanOrEqual(1)
-})
-
 test('at phone width a row menu stays inside the window', async ({ page }) => {
-  test.setTimeout(240_000)
   await page.setViewportSize({ width: 390, height: 844 })
-  const { track, more } = await firstHomeRowButton(page)
+  const { track, more } = await openHomeRow(page)
   await more.scrollIntoViewIfNeeded()
   const before = await scrollOf(track)
 
