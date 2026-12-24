@@ -353,6 +353,20 @@ test('mobile Watch (390x844, 390x220 player) keeps prompt compact, clears subjec
   }
 })
 
+test('pressing m unmutes and takes the audio permission prompt away', async ({ page }) => {
+  await installOfflineWatch(page)
+  await page.goto('/watch?v=dockvid0001')
+  const video = page.locator('[data-player-root] video')
+  const prompt = page.getByRole('region', { name: 'Audio permission' })
+  await expect(prompt).toBeVisible({ timeout: 30_000 })
+  expect(await video.evaluate(el => (el as HTMLVideoElement).muted)).toBe(true)
+
+  await page.keyboard.press('m')
+  await expect(prompt).toBeHidden()
+  expect(await video.evaluate(el => (el as HTMLVideoElement).muted)).toBe(false)
+  expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
+})
+
 test('mobile Shorts (390x844) keeps prompt compact below top-bar, clears subject and metadata, toggles Help + Escape, and unmutes or dismisses without pausing', async ({ browser, browserName }) => {
   const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 844 } })
   const page = await context.newPage()
@@ -389,6 +403,14 @@ test('mobile Shorts (390x844) keeps prompt compact below top-bar, clears subject
     }
     expect(overlaps(promptBox!, centerSubjectBox), 'resting prompt overlaps Shorts central video subject').toBe(false)
     expect(overlaps(promptBox!, metaBox!), 'resting prompt overlaps bottom metadata').toBe(false)
+
+    // A wide window has a taller top bar, and the prompt starts lower there.
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await expect.poll(async () => {
+      const [bar, box] = await Promise.all([slide.locator('.top-bar').boundingBox(), prompt.boundingBox()])
+      return box!.y - (bar!.y + bar!.height)
+    }, { message: 'prompt overlaps Shorts top-bar in a wide window' }).toBeGreaterThanOrEqual(-1)
+    await page.setViewportSize({ width: 390, height: 844 })
 
     const unmuteBtn = prompt.getByRole('button', { name: 'Tap for sound', exact: true })
     const helpBtn = prompt.getByRole('button', { name: 'Audio permission help', exact: true })
