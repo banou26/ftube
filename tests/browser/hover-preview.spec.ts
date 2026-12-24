@@ -4,7 +4,7 @@ import type { MockVideo } from './mock-playback'
 
 import { installEngineHook } from './mock-engine'
 import { installMockPlayback } from './mock-playback'
-import { expect, hideFknNotice, test } from './test'
+import { expect, hideFknNotice, plainTest, test } from './test'
 
 /** Opens a search with made-up results, the first of which has `video` for a preview. */
 const openResults = async (page: Page, video?: MockVideo) => {
@@ -191,6 +191,17 @@ test('a live row previews muted under a LIVE badge, and a click opens the stream
 
   await preview.click({ position: { x: 40, y: 40 } })
   await expect(page).toHaveURL(/\/watch\?v=dockvid0001$/)
+})
+
+// the only spec that notices when YouTube no longer plays a preview
+plainTest('a preview of YouTube\'s own plays from a search row', { tag: '@youtube' }, async ({ page }) => {
+  await hideFknNotice(page)
+  await page.goto('/results?search_query=blender+guru+donut+full+course')
+  const card = page.locator('article.result').filter({ has: page.locator('.preview-toggle') }).first()
+  await expect(card.locator('a.thumb')).toBeVisible({ timeout: 60_000 })
+  await card.locator('a.thumb').hover()
+  await expect(card.locator('[data-painted]')).toBeVisible({ timeout: 60_000 })
+  await expect.poll(() => card.locator('video').evaluate((element: HTMLVideoElement) => element.currentTime), { timeout: 20_000 }).toBeGreaterThan(1)
 })
 
 type Asked = { asked: { method: string, args: unknown[] }[] }
