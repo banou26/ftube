@@ -20,6 +20,8 @@ export type MockVideo = {
   ends?: boolean
   /** The colour of its picture, for what reads the pixels. */
   picture?: string
+  /** How long the open player has no frame to show, in milliseconds. */
+  firstFrameAfter?: number
 }
 
 const SHAKA_MOCK_JS = `
@@ -28,10 +30,11 @@ const installVideoController = (video, options) => {
   let paused = options.autoPlay === false
   let currentTime = options.startTime || given.startTime || 0
   const duration = 180
+  let hasFrame = !given.firstFrameAfter
   const listeners = new Set()
 
   Object.defineProperty(video, 'duration', { configurable: true, get: () => duration })
-  Object.defineProperty(video, 'readyState', { configurable: true, get: () => 4 })
+  Object.defineProperty(video, 'readyState', { configurable: true, get: () => hasFrame ? 4 : 0 })
   Object.defineProperty(video, 'paused', { configurable: true, get: () => paused })
   Object.defineProperty(video, 'ended', { configurable: true, get: () => Boolean(given.ends) && currentTime >= duration })
   Object.defineProperty(video, 'currentTime', {
@@ -129,15 +132,18 @@ const installVideoController = (video, options) => {
   if (options.preview) {
     video.addEventListener('mock-preview-failure', () => options.onError(new Error('Preview unavailable')), { signal: options.signal })
   }
-  queueMicrotask(() => {
+  const begin = () => {
     if (options.signal?.aborted) return
+    hasFrame = true
     video.dispatchEvent(new Event('loadedmetadata'))
     video.dispatchEvent(new Event('loadeddata'))
     if (given.endScreen) options.onEndScreen?.(given.endScreen)
     if (paused) return
     video.dispatchEvent(new Event('play'))
     video.dispatchEvent(new Event('playing'))
-  })
+  }
+  if (hasFrame) queueMicrotask(begin)
+  else setTimeout(begin, given.firstFrameAfter)
   return controller
 }
 
