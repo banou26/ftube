@@ -368,13 +368,13 @@ const style = css`
      Excluded in :fullscreen so native fullscreen keeps full viewport height.
      Matched on the player's own attribute rather than on a direct child: the
      player is moved in through a slot and a host node, two levels down. */
-  &.theater .stage [data-player-root]:not(:fullscreen) {
+  &.theater .stage :is([data-player-root]:not(:fullscreen), .player-place) {
     max-height: calc(100vh - 113px - var(--header-bottom));
     min-height: 480px;
     border-radius: 0;
   }
 
-  &.theater-fullscreen .stage [data-player-root]:not(:fullscreen) {
+  &.theater-fullscreen .stage :is([data-player-root]:not(:fullscreen), .player-place) {
     width: 100%;
     height: calc(100vh - var(--header-bottom, 5.6rem));
     height: calc(100dvh - var(--header-bottom, 5.6rem));
@@ -1089,14 +1089,14 @@ const style = css`
       margin: 0 calc(-1 * var(--margin));
     }
 
-    .stage [data-player-root]:not(:fullscreen),
-    &.theater .stage [data-player-root]:not(:fullscreen) {
+    .stage :is([data-player-root]:not(:fullscreen), .player-place),
+    &.theater .stage :is([data-player-root]:not(:fullscreen), .player-place) {
       max-height: calc(100vh - 113px - var(--header-bottom));
       min-height: 240px;
       border-radius: 0;
     }
 
-    &.theater-fullscreen .stage [data-player-root]:not(:fullscreen) {
+    &.theater-fullscreen .stage :is([data-player-root]:not(:fullscreen), .player-place) {
       width: 100%;
       height: calc(100vh - var(--header-bottom, 5.6rem));
       height: calc(100dvh - var(--header-bottom, 5.6rem));

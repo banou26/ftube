@@ -8,7 +8,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
 import { cardState } from '../player/card-params'
-import { clock } from '../player/controls'
+import { formatClockSeconds } from '../downloads/trim'
 import { seekTo } from '../player/seek'
 import { Rail } from './rail'
 import { SidePanel } from './side-panel'
@@ -117,7 +117,7 @@ export const ChaptersPanel = (
             {chapter.thumbnail ? <img className='chapter-thumb' loading='lazy' src={chapter.thumbnail} alt='' /> : <span className='chapter-thumb' />}
             <span className='chapter-details'>
               <span className='chapter-name'>{chapter.title}</span>
-              <span className='chapter-time'>{clock(chapter.startSeconds)}</span>
+              <span className='chapter-time'>{formatClockSeconds(chapter.startSeconds)}</span>
             </span>
           </button>
         ))}
@@ -224,7 +224,7 @@ export const ChapterCards = (
           <>
             <span className='card-thumb'>{chapter.thumbnail ? <img loading='lazy' src={chapter.thumbnail} alt='' /> : undefined}</span>
             <span className='card-details'>
-              <span className='card-time'>{clock(chapter.startSeconds)}</span>
+              <span className='card-time'>{formatClockSeconds(chapter.startSeconds)}</span>
               <span className='card-title'>{chapter.title}</span>
             </span>
           </>

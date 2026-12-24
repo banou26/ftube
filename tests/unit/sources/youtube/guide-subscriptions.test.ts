@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import { createYoutubeSource } from '../../../../src/sources/youtube'
-import { parseGuideSubscriptions, sortGuideSubscriptions } from '../../../../src/sources/youtube/normalize'
+import { parseGuideSubscriptions } from '../../../../src/sources/youtube/normalize'
+import { sortGuideSubscriptions } from '../../../../src/subscriptions/guide-order'
 
 describe('parseGuideSubscriptions', () => {
   it('extracts direct and collapsible subscription channel entries while ignoring guide navigation items', () => {

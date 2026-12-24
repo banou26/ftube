@@ -25,19 +25,27 @@ const cacheControl = (path: string) => rules
 
 const YEAR = 'public, max-age=31536000, immutable'
 
-const buildFiles = async (...plugins: Plugin[]) => {
+const buildOutputs = async (...plugins: Plugin[]) => {
   const result = await build({ root, configFile: `${root}vite.config.ts`, logLevel: 'silent', build: { write: false }, plugins })
-  const outputs = (Array.isArray(result) ? result : [result]).flatMap(output => 'output' in output ? output.output : [])
-  return new Map(outputs.map(file => [file.fileName, file.type === 'chunk' ? file.code : typeof file.source === 'string' ? file.source : '']))
+  return (Array.isArray(result) ? result : [result]).flatMap(output => 'output' in output ? output.output : [])
 }
 
+const textsOf = (outputs: Awaited<ReturnType<typeof buildOutputs>>) =>
+  new Map(outputs.map(file => [file.fileName, file.type === 'chunk' ? file.code : typeof file.source === 'string' ? file.source : '']))
+
+const buildFiles = async (...plugins: Plugin[]) => textsOf(await buildOutputs(...plugins))
+
 let files = new Map<string, string>()
+// the source files that each file of code holds
+let sources = new Map<string, string[]>()
 
 // as `vp build` runs for a deploy: outside production the Preact preset adds its debug module to whichever of the two
 // pages it resolves first, which varies from one build to the next
 beforeAll(async () => {
   vi.stubEnv('NODE_ENV', 'production')
-  files = await buildFiles()
+  const outputs = await buildOutputs()
+  files = textsOf(outputs)
+  sources = new Map(outputs.flatMap(file => file.type === 'chunk' ? [[file.fileName, Object.keys(file.modules)] as const] : []))
 }, 120_000)
 
 afterAll(() => {
@@ -158,6 +166,27 @@ describe('the app page lists the code it can import later, for src/warm-code.ts'
     const libAsset = [...files.keys()].find(name => /^assets\/lib-[\w-]{8}\.js$/.test(name))
     if (libAsset) expect(atStart).toContain(`/${libAsset}`)
     expect(page).toContain('<link rel="preconnect" href="https://www.youtube.com" crossorigin')
+  })
+
+  it('a page starts without the player and without the reader of YouTube\'s answers, and a video\'s page loads the player at once (APP-2011)', () => {
+    const page = files.get('index.html') ?? ''
+    const importMap = importMapOf(page) ?? {}
+    const start = new Set<string>()
+    const add = (href: string) => {
+      const name = (importMap[href] ?? href).slice(1)
+      if (start.has(name)) return
+      start.add(name)
+      for (const [, next] of (files.get(name) ?? '').matchAll(/\b(?:from|import)\s*"\.\/([^"]+\.js)"/g)) add(`/assets/${next}`)
+    }
+    add(/<script type="module" crossorigin src="([^"]+)"/.exec(page)![1]!)
+    const holds = (names: string[], source: string) => names.some(name => sources.get(name)?.some(id => id.endsWith(`/src/${source}`)))
+    expect(holds([...start], 'routes/home.tsx')).toBe(true)
+    const late = ['player/persistent-player.tsx', 'player/video-player.tsx', 'player/controls.tsx', 'sources/youtube/normalize.ts']
+    expect(late.filter(source => holds([...start], source))).toEqual([])
+
+    const routePreload = JSON.parse(/<script type="application\/json" id="route-preload">([^<]*)<\/script>/.exec(page)?.[1] ?? '{}') as Record<string, string[]>
+    const loadsPlayer = (route: string) => holds(routePreload[route]!.map(href => href.slice(1)), 'player/persistent-player.tsx')
+    expect(['watch', 'shorts', 'embed'].filter(loadsPlayer)).toEqual(['watch', 'shorts'])
   })
 })
 

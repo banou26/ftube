@@ -9,10 +9,10 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { RateGlyph, useRateVideo } from '../components/rate-video'
 import { Check, Share } from '../components/symbols'
 import { useQuickShare } from '../components/use-quick-share'
+import { formatClockSeconds } from '../downloads/trim'
 import { captionControlCopy } from '../frame/captions'
 import { FTUBE_SHARE_ORIGIN } from '../origins'
 import { useSetting } from '../settings'
-import { clock } from './controls'
 import { shortsLink } from './links'
 import { isPipSupported, isVideoInPip, subscribeVideoPip, toggleVideoPip } from './pip'
 import { useFrame } from './player-frame'
@@ -900,7 +900,7 @@ export const MiniplayerControls = ({
           ? (
             <>
               {/* a live presentation timeline is the stream's own clock, with no duration to show */}
-              {isLive ? undefined : <span className='time'>{clock(displayTime)} / {clock(duration)}</span>}
+              {isLive ? undefined : <span className='time'>{formatClockSeconds(displayTime)} / {formatClockSeconds(duration)}</span>}
               {playing
                 ? (
                   <VolumeControl
@@ -931,7 +931,7 @@ export const MiniplayerControls = ({
             aria-valuemin={0}
             aria-valuemax={Math.round(duration)}
             aria-valuenow={Math.round(displayTime)}
-            aria-valuetext={`${clock(displayTime)} of ${clock(duration)}`}
+            aria-valuetext={`${formatClockSeconds(displayTime)} of ${formatClockSeconds(duration)}`}
             onClick={(event: TargetedMouseEvent<HTMLDivElement>) => event.stopPropagation()}
             onKeyDown={onShortProgressKeyDown}
             onPointerDown={(event: TargetedPointerEvent<HTMLDivElement>) => {

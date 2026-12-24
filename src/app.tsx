@@ -19,10 +19,10 @@ import { useTruncatedTooltips } from './components/truncated-title'
 import ErrorBoundary from './components/ui/error-boundary'
 import { KeyboardNavigationHost } from './navigation/keyboard-nav'
 import { InboxPreferences } from './notifications/preferences'
-import PersistentPlayer from './player/persistent-player'
 import { useMountedEmbedState } from './player/embed-package'
 import { isEmbedPath, parseEmbedRoute } from './player/embed-params'
 import { watchRedirectHref } from './player/links'
+import { PlayerPlace } from './player/player-place'
 import {
   useEasterEggOverlay,
 } from './easter-egg/header-bridge'
@@ -64,6 +64,7 @@ const PartyChat = lazyRoute(() => import('./components/party-chat'))
 const PartyChatOverlay = lazyRoute(() => import('./components/party-chat-overlay'))
 const PartyPage = lazyRoute(() => import('./routes/party'))
 const PartySync = lazyRoute(() => import('./components/party-sync'))
+const PersistentPlayer = lazyRoute(() => import('./player/persistent-player'))
 const PlaylistPage = lazyRoute(() => import('./routes/playlist'))
 const PostPage = lazyRoute(() => import('./routes/post'))
 const PrivacyPage = lazyRoute(() => import('./routes/privacy'))
@@ -480,7 +481,7 @@ const MainApp = () => {
       {showPhoneBar ? <PhoneNavigation path={location} hideShorts={hideShorts} /> : undefined}
       {(overlayOnly || narrow) && drawer ? <Guide variant='drawer' onClose={closeDrawer} focusExplore={drawer === 'explore'} /> : undefined}
       {/* outside the <Switch> on purpose: the one thing that has to survive a route change */}
-      <PersistentPlayer phone={tiny} />
+      <ErrorBoundary Place={PlayerPlace}><Suspense fallback={<PlayerPlace />}><PersistentPlayer phone={tiny} /></Suspense></ErrorBoundary>
       {easterEggOverlay.open && location !== '/easter-egg' ? <Suspense fallback={null}><EasterEggOverlay /></Suspense> : undefined}
       <KeyboardNavigationHost location={location} navigate={navigate} pageRef={pageRef} onOpenGuide={onMenu} />
       {mountPartySync ? <Suspense fallback={null}><PartySync /></Suspense> : undefined}

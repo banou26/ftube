@@ -1,6 +1,7 @@
-import type { ComponentChildren } from 'preact'
+import type { ComponentChildren, ComponentType } from 'preact'
 
 import { css } from '@emotion/react'
+import { Fragment } from 'preact'
 import { useEffect, useErrorBoundary, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Link } from 'wouter'
 
@@ -115,7 +116,8 @@ export const Failure = ({ line, retry, whenOnline = false, reload = false }: { l
 // any answer from the app's own address, even an error, means the connection is back
 const appAnswers = () => fetch('/', { method: 'HEAD', cache: 'no-store' }).then(() => true, () => false)
 
-export const ErrorBoundary = ({ children }: { children: ComponentChildren }) => {
+/** `Place` goes around the line, for content that has a place of its own in the page, as the player has. */
+export const ErrorBoundary = ({ children, Place = Fragment }: { children: ComponentChildren, Place?: ComponentType<{ children?: ComponentChildren }> }) => {
   const failedBefore = useRef(false)
   // Firefox and WebKit never download a module again once it failed in this document, so once a retry has failed with
   // the connection back, only a reload can load the page
@@ -130,7 +132,7 @@ export const ErrorBoundary = ({ children }: { children: ComponentChildren }) => 
   if (!error) return <>{children}</>
 
   const loadFailed = error instanceof RouteLoadError
-  return <Failure line={loadFailed && !navigator.onLine ? OFFLINE_LINE : FAILED_LINE} retry={reset} whenOnline={loadFailed} reload={loadFailed && stuck} />
+  return <Place><Failure line={loadFailed && !navigator.onLine ? OFFLINE_LINE : FAILED_LINE} retry={reset} whenOnline={loadFailed} reload={loadFailed && stuck} /></Place>
 }
 
 export default ErrorBoundary

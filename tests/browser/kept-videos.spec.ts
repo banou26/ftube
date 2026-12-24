@@ -215,8 +215,8 @@ test('with a connection the copy plays too and counts as watched, until a qualit
   await page.locator('main').getByRole('button', { name: 'Download', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Download' }).getByRole('button', { name: 'Kept in FTube' })).toBeDisabled()
 
-  // the page and its player each ask for YouTube's page, and get the stored one
-  await page.evaluate(() => sessionStorage.setItem('settling', '2'))
+  // the page asks for YouTube's own, gets the stored one, and asks once more
+  await page.evaluate(() => sessionStorage.setItem('settling', '1'))
   await page.reload()
   await expect.poll(() => at(page), { timeout: 30_000 }).toBeGreaterThan(1)
   await expect(page.locator('main aside').getByRole('link', { name: 'Second Preview Video' }).first()).toBeVisible()

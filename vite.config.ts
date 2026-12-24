@@ -203,14 +203,15 @@ export default defineConfig({
             const appStatic = collectStaticImports(inspectable, [chunk.fileName])
             const engineStatic = collectStaticImports(inspectable, findEngineRoots(inspectable))
             const shakaChunk = findChunk('/src/player/shaka.ts')
-            const routeSpecs: Record<string, string | undefined> = {
-              watch: findChunk('/src/routes/watch.tsx'),
-              shorts: findChunk('/src/routes/shorts.tsx'),
-              embed: findChunk('/src/routes/embed.tsx'),
+            const playerChunk = findChunk('/src/player/persistent-player.tsx')
+            const routeSpecs: Record<string, (string | undefined)[]> = {
+              watch: [findChunk('/src/routes/watch.tsx'), playerChunk],
+              shorts: [findChunk('/src/routes/shorts.tsx'), playerChunk],
+              embed: [findChunk('/src/routes/embed.tsx')],
             }
             const routePreloads: Record<string, string[]> = {}
-            for (const [name, routeChunk] of Object.entries(routeSpecs)) {
-              const roots = [routeChunk, shakaChunk].filter((file): file is string => Boolean(file))
+            for (const [name, routeChunks] of Object.entries(routeSpecs)) {
+              const roots = [...routeChunks, shakaChunk].filter((file): file is string => Boolean(file))
               if (roots.length === 0) continue
               const files = [...collectStaticImports(inspectable, roots)]
                 .filter((file) => !appStatic.has(file) && !engineStatic.has(file))

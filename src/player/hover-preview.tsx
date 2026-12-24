@@ -17,7 +17,7 @@ import { startEngine } from '../engine/client'
 import { getSettings, useSetting } from '../settings'
 import { claimPreviewAudio, releasePreviewAudio, reservePreviewAudio } from './audio-coordinator'
 import { cardState } from './card-params'
-import { clock } from './controls'
+import { formatClockSeconds } from '../downloads/trim'
 import { computeHoverDwellMs } from './hover-dwell'
 import { forgetPlaces, placeOf } from './places'
 import { warmShaka } from './prefetch'
@@ -452,7 +452,7 @@ export const HoverPreviewScrubber = (
       aria-valuemin={0}
       aria-valuemax={Math.round(effectiveDuration)}
       aria-valuenow={Math.round(effectiveTime)}
-      aria-valuetext={duration && duration > 0 ? `${clock(effectiveTime)} of ${clock(effectiveDuration)}` : undefined}
+      aria-valuetext={duration && duration > 0 ? `${formatClockSeconds(effectiveTime)} of ${formatClockSeconds(effectiveDuration)}` : undefined}
       onPointerLeave={onPointerLeave}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -502,7 +502,7 @@ export const HoverPreviewScrubber = (
                 />
               )
               : undefined}
-            <div className='preview-time'>{clock(hover.time)}</div>
+            <div className='preview-time'>{formatClockSeconds(hover.time)}</div>
           </div>
         )
         : undefined}
@@ -816,7 +816,7 @@ export const HoverPreview = (
           />
         )
         : undefined}
-      {scrub ? <div className='scrub-time'>{clock(scrub.ratio * duration)}</div> : undefined}
+      {scrub ? <div className='scrub-time'>{formatClockSeconds(scrub.ratio * duration)}</div> : undefined}
       {painted && ready && !scrub
         ? (
           <div className='corner' onPointerDown={guard} onClick={guard}>
@@ -865,7 +865,7 @@ export const HoverPreview = (
       {painted && ready && live
         ? <span className='time live'><Radio size={12} strokeWidth={2.5} />LIVE</span>
         : painted && ready && !scrub && !hover
-        ? <span className='time'>{clock(duration - time)}</span>
+        ? <span className='time'>{formatClockSeconds(duration - time)}</span>
         : undefined}
       {/* youtube.com's preview bar seeks back through a live stream's window, as the watch page's does; this one stays full at the edge */}
       {painted && ready && live

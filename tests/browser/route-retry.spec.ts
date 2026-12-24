@@ -1,9 +1,12 @@
 import type { Page } from '@playwright/test'
 
+import { installMockPlayback } from './mock-playback'
 import { expect, test } from './test'
 
 // the search route's own code: its source module under vite dev, its chunk in a build
 const SEARCH_CODE = /\/src\/routes\/search\.tsx|\/assets\/search-[\w-]+\.js/
+
+const PLAYER_CODE = /\/src\/player\/persistent-player\.tsx|\/assets\/persistent-player-[\w-]+\.js/
 
 const OFFLINE_LINE = 'You\'re offline. Check your connection.'
 const FAILED_LINE = 'Something went wrong.'
@@ -42,6 +45,62 @@ test('a page whose code failed to download says so in one line and loads on Try 
   await alert.getByRole('button', { name: 'Try again' }).click()
   await expectSearchPage(page)
 })
+
+// the player's code comes after the page's start (APP-2011)
+test('a player whose code failed to download says so in its own place only, and comes on Try again', async ({ page }) => {
+  await installMockPlayback(page)
+  const refused = page.waitForEvent('requestfailed', request => PLAYER_CODE.test(request.url()))
+  await page.route(PLAYER_CODE, route => route.abort('internetdisconnected'), { times: 1 })
+  await page.goto('/results?search_query=test')
+  await refused
+  const video = page.getByRole('link', { name: 'First Search Video', exact: true }).first()
+  await expect(video).toBeVisible({ timeout: 60_000 })
+  // a page without a player has no line about it
+  await expect(page.getByRole('alert')).toHaveCount(0)
+
+  await video.click()
+  await expect(page.locator('main h1')).toHaveText('First Search Video')
+  const alert = page.locator('.player-slot').getByRole('alert')
+  await expect(alert.locator('p')).toHaveText(FAILED_LINE)
+  await expect(alert).toBeInViewport()
+  await expect(page.locator('video')).toHaveCount(0)
+
+  await alert.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.locator('.player-slot video').first()).toBeAttached({ timeout: 30_000 })
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+for (const [name, width, height, settings] of [
+  ['in a window', 1280, 800, {}],
+  ['in theater mode', 1440, 900, { theater: true }],
+  ['on a phone', 390, 844, {}],
+] as const) {
+  test(`the page keeps the player's place while its code is on the way, ${name} (APP-2011)`, async ({ page }) => {
+    await installMockPlayback(page)
+    await page.addInitScript(value => localStorage.setItem('yt-client:settings', JSON.stringify(value)), settings)
+    await page.setViewportSize({ width, height })
+    const held = Promise.withResolvers<void>()
+    await page.route(PLAYER_CODE, async (route) => {
+      await held.promise
+      await route.continue()
+    })
+    await page.goto('/watch?v=dockvid0001')
+    const title = page.locator('main h1')
+    await expect(title).toHaveText('First Search Video', { timeout: 60_000 })
+    const places = () => page.evaluate(() => ['.player-slot', 'main h1'].map((selector) => {
+      const { top, height } = document.querySelector(selector)!.getBoundingClientRect()
+      return [Math.round(top), Math.round(height)]
+    }))
+    const before = await places()
+    await expect(page.locator('[data-player-root]')).toHaveCount(0)
+    expect(before[0]![1], 'the place of the player').toBeGreaterThan(200)
+
+    held.resolve()
+    await expect(page.locator('.player-slot [data-player-root]')).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('.player-place')).toHaveCount(0)
+    expect(await places()).toEqual(before)
+  })
+}
 
 test('a page whose code failed to download while offline loads once the browser is back online', async ({ page, context }) => {
   await openSettings(page)

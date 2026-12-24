@@ -15,6 +15,7 @@ import { watchPanel } from '../components/watch-panel'
 import { useSetting } from '../settings'
 import { visibleActions, type FullscreenAction } from './action-layout'
 import { getFullscreenElement, subscribeFullscreen } from './fullscreen'
+import { playerBox } from './player-place'
 import { setPanel } from './session'
 
 type RelatedVideo = NonNullable<WatchMetaQuery['watch']>['related'][number]
@@ -83,12 +84,7 @@ export const useFullscreenActions = (details: FrameDetails, fullscreen: boolean)
 let loading: Promise<FullscreenModule> | undefined
 
 const frameStyle = css`
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  overflow: hidden;
-  border-radius: 12px;
-  background: #000;
-  position: relative;
+  ${playerBox}
   z-index: 1;
 
   &.vertical {

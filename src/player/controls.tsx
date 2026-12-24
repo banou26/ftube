@@ -97,8 +97,6 @@ const profileName = css`
   text-overflow: ellipsis;
 `
 
-export const clock = formatClockSeconds
-
 const DEFAULT_REPEAT_OFF: RepeatState = { mode: 'off' }
 const SOUND_ONLY = { selected: undefined, detail: 'Sound only', activeLabel: undefined }
 const KEPT = { selected: undefined, detail: 'Kept in FTube', activeLabel: undefined }
@@ -2301,7 +2299,7 @@ export const PlayerControls = (
   const QualityIcon = QUALITY_ICONS[soundOnly ? 'sound' : qualityBadge ?? 'pending']
   const videoLeft = Math.max(0, state.duration - state.currentTime)
   // youtube.com names a point of a live bar by how far behind the edge it is
-  const barClock = (time: number) => liveBarClock(time, duration, isLive, clock)
+  const barClock = (time: number) => liveBarClock(time, duration, isLive, formatClockSeconds)
 
   // A choice returns to the gear if it was opened there.
   const pickSleep = (choice: number | 'end' | undefined) => {
@@ -3294,7 +3292,7 @@ export const PlayerControls = (
           )
           : (
             <span key={id} className='group time' data-control-id={id}>
-              <span className='current'>{clock(position)}</span><span className='separator'> / </span>{clock(duration)}
+              <span className='current'>{formatClockSeconds(position)}</span><span className='separator'> / </span>{formatClockSeconds(duration)}
             </span>
           )
       case 'chapter':
