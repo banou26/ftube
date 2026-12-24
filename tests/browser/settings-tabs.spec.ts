@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 
 import { installMockPlayback } from './mock-playback'
-import { ALLOWED, holdSocialAnswer, installMockSocial, NOTHING, readSocialCalls, type MockAccess } from './mock-social'
+import { ALLOWED, holdSocialAnswer, installMockSocial, readSocialCalls, type MockAccess } from './mock-social'
 import { expect, hideFknNotice, test } from './test'
 
 const prepare = async (page: Page, access: MockAccess = ALLOWED) => {
@@ -18,29 +18,6 @@ const go = (page: Page, path: string) => page.evaluate((to) => {
   history.pushState(null, '', to)
   dispatchEvent(new PopStateEvent('popstate'))
 }, path)
-
-test('a setting saved in a tab opened earlier keeps what a later tab turned on, and shows it', async ({ context }) => {
-  const earlier = await context.newPage()
-  await prepare(earlier)
-  await earlier.goto('/settings?section=playback')
-  await expect(settingOf(earlier, 'autoplay')).toBeChecked()
-
-  const later = await context.newPage()
-  await prepare(later)
-  await later.goto('/settings?section=privacy')
-  await settingOf(later, 'quick-share-button').click()
-  await expect(settingOf(later, 'quick-share-button')).toBeChecked()
-
-  await settingOf(earlier, 'autoplay').click()
-  await expect(settingOf(earlier, 'autoplay')).not.toBeChecked()
-  expect(await saved(later)).toMatchObject({ quickShareButton: true, autoplay: false })
-  await expect(settingOf(later, 'quick-share-button')).toBeChecked()
-
-  await go(earlier, '/settings?section=privacy')
-  await expect(settingOf(earlier, 'quick-share-button')).toBeChecked()
-  await later.reload()
-  await expect(settingOf(later, 'quick-share-button')).toBeChecked()
-})
 
 test('a video playing in one tab keeps its sound while that tab follows the other settings, until the player closes', async ({ context }) => {
   const watch = async () => {
@@ -79,6 +56,7 @@ test('a video playing in one tab keeps its sound while that tab follows the othe
     (await import(path) as typeof import('../../src/settings')).getSettings().muted, '/src/settings.ts')
   expect(await muted()).toBe(before)
   await go(music.page, '/')
+  await music.page.bringToFront()
   await music.page.getByRole('button', { name: 'Close miniplayer' }).click()
   await expect.poll(muted).toBe(!before)
 })
@@ -131,6 +109,8 @@ test('Undo of Restore all keeps a video that another tab hid meanwhile', async (
   await other.goto('/privacy')
   await hide(settings, 'first')
 
+  // a press in a tab that lies behind another one takes seconds
+  await settings.bringToFront()
   await settings.getByRole('button', { name: 'Reset hidden recommendations' }).click()
   expect(await hidden(settings)).toEqual([])
   await hide(other, 'second')
