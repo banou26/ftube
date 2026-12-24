@@ -281,7 +281,7 @@ test('while a stored sign-in to YouTube misses its session, nothing goes into li
   await page.evaluate(() => {
     localStorage.setItem('yt-client:signed-in', '1')
     localStorage.setItem('yt-client:auth-source', 'synced')
-    sessionStorage.setItem('test-jar', 'partial')
+    sessionStorage.setItem('test-jar', 'unread')
   })
   const main = page.locator('main')
   await page.goto('/watch?v=dockvid0001')

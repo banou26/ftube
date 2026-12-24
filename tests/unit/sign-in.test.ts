@@ -517,14 +517,22 @@ describe('the sign-in window', () => {
       expect(tab.usesAccount()).toBe(false)
     })
 
-    it('loads no page again under a sign-in window that is open', async () => {
-      install(fakeLogin())
+    it('loads no page again under a sign-in window that is open, nor while its sign-in is taken over', async () => {
+      const login = fakeLogin()
+      install(login)
       const [tab, other] = [await openTab('one'), await openTab('two')]
       tab.signIn()
       await poll()
       tab.openFollowedSignIn()
       await poll()
       expect(opened).toEqual(['two'])
+      other.openFollowedSignIn()
+      await poll()
+      expect(opened).toEqual(['two', 'two'])
+      login.page.link = false
+      login.page.avatar = true
+      await poll(2)
+      tab.openFollowedSignIn()
       other.openFollowedSignIn()
       await poll()
       expect(opened).toEqual(['two', 'two'])

@@ -6,6 +6,8 @@ import { expect, test } from './test'
 
 const choice = { 'yt-client:signed-in': '1', 'yt-client:auth-source': 'synced', 'yt-client:authuser': '1', 'yt-client:channel': OTHER_PAGE_ID }
 
+const none = Object.fromEntries(Object.keys(choice).map(key => [key, null]))
+
 const savedChoice = (page: Page) => page.evaluate(keys =>
   Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)])), Object.keys(choice))
 
@@ -37,18 +39,24 @@ const expectRestored = async (page: Page) => {
     JSON.stringify(storage).includes('fixture-session-only')))).toBe(false)
 }
 
-test('a cloud sign-in return offers one recheck after the last empty read', async ({ page, context }) => {
+test('a sign-in whose cookies are gone ends with the last read, and one that just returned can start again', async ({ page, context }) => {
   await page.clock.install()
-  await openWithJar(page, 'empty', true)
+  const html = await openWithJar(page, 'empty', true)
   const failure = page.locator('.toast', { hasText: 'FTube could not confirm your sign-in.' })
   // the read after 3 s says nothing yet, the last one after 11.5 s does
+  const reads = Number(await html.getAttribute('data-jar-reads'))
   await page.clock.fastForward(4_000)
+  await expect(html).toHaveAttribute('data-jar-reads', `${reads + 1}`)
   await expect(failure).toHaveCount(0)
+  expect(await savedChoice(page)).toEqual(choice)
   await page.clock.fastForward(4_000)
   await page.clock.fastForward(4_000)
-  await expect(failure.getByRole('button', { name: 'Check again' })).toBeVisible()
+  await expect(failure.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
   await expect(failure).toHaveCount(1)
   expect(context.pages()).toHaveLength(1)
+  expect(await savedChoice(page)).toEqual(none)
+  await page.reload()
+  await expect(html).toHaveAttribute('data-jar', 'ephemeral', { timeout: 20_000 })
 })
 
 test('an installed page restores its session in place after preferences arrive first, and a sign-in return reports no failure', async ({ page, context }) => {
@@ -117,9 +125,7 @@ test('an account response confirming sign-out prevents further restoration', asy
   await openWithJar(page, 'logged-out', true)
   const failure = page.locator('.toast', { hasText: 'FTube could not confirm your sign-in.' })
   await expect(failure.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
-  await expect.poll(() => savedChoice(page)).toEqual({
-    'yt-client:signed-in': null, 'yt-client:auth-source': null, 'yt-client:authuser': null, 'yt-client:channel': null,
-  })
+  await expect.poll(() => savedChoice(page)).toEqual(none)
   await page.evaluate(() => sessionStorage.setItem('test-jar', 'ready'))
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-jar', 'ephemeral', { timeout: 20_000 })
@@ -127,19 +133,36 @@ test('an account response confirming sign-out prevents further restoration', asy
   await expect(page.locator('header button.sign-in')).toBeVisible()
 })
 
-test('a sign-in the person saved on another device opens here by itself, and FKN is told that it works', async ({ page }) => {
-  await installYouTubeSession(page)
-  await page.addInitScript(() => {
-    if (window !== top || localStorage.getItem('yt-client:settings')) return
-    localStorage.setItem('yt-client:settings', JSON.stringify({ youtubeSignIn: true }))
-    sessionStorage.setItem('test-jar', 'ready')
+for (const when of ['the page answers', 'the settings come after that', 'the tab comes to the front'] as const) {
+  test(`a sign-in the person saved on another device opens here once ${when}, and FKN is told that it works`, async ({ page }) => {
+    await installYouTubeSession(page)
+    await page.addInitScript(when => {
+      if (window !== top || sessionStorage.getItem('test-jar')) return
+      sessionStorage.setItem('test-jar', 'ready')
+      if (when !== 'the settings come after that') localStorage.setItem('yt-client:settings', JSON.stringify({ youtubeSignIn: true }))
+      if (when === 'the tab comes to the front') Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+    }, when)
+    await page.goto('/privacy')
+    const html = page.locator('html')
+    if (when !== 'the page answers') {
+      await page.waitForFunction(() => performance.getEntriesByName('yt:answered').length, undefined, { timeout: 30_000 })
+      await expect(html).toHaveAttribute('data-jar', 'ephemeral', { timeout: 20_000 })
+      await page.evaluate(async when => {
+        if (when === 'the tab comes to the front') {
+          Reflect.deleteProperty(document, 'hidden')
+          document.dispatchEvent(new Event('visibilitychange'))
+          return
+        }
+        const path = '/src/settings.ts'
+        const { updateSettings } = await import(path) as typeof import('../../src/settings')
+        updateSettings({ youtubeSignIn: true })
+      }, when)
+    }
+    await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible({ timeout: 30_000 })
+    await expect(html).toHaveAttribute('data-jar', 'synced')
+    await expect(html).toHaveAttribute('data-kept', '{"signedIn":true}')
   })
-  await page.goto('/privacy')
-  await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible({ timeout: 30_000 })
-  const html = page.locator('html')
-  await expect(html).toHaveAttribute('data-jar', 'synced')
-  await expect(html).toHaveAttribute('data-kept', '{"signedIn":true}')
-})
+}
 
 test("a sign-in from before FTube had a cookie jar of its own ends, and FTube offers to sign in again", async ({ page }) => {
   await installYouTubeSession(page)
