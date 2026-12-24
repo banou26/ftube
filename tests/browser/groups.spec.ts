@@ -1,3 +1,7 @@
+import type { SourceVideo } from '../../src/sources/types'
+
+import { installEngineHook } from './mock-engine'
+import { installMockPlayback } from './mock-playback'
 import { expect, test } from './test'
 
 /* Signed out. Groups live in this profile's localStorage, so each test starts with none. The guide only lists
@@ -6,91 +10,6 @@ import { expect, test } from './test'
 test.use({ viewport: { width: 1440, height: 900 } })
 
 const BLENDER = 'UCSMOQeBJ2RAnuFungnQOxLg'
-
-test('suggests creating a matching new group and adding to an existing matching group on top of the Groups menu', async ({ page }) => {
-  test.setTimeout(180_000)
-  await page.goto(`/channel/${BLENDER}`)
-  await expect(page.locator('h1')).toHaveText('Blender', { timeout: 90_000 })
-
-  await page.getByRole('button', { name: 'Add to group', exact: true }).click()
-  const suggestedGroup = page.getByRole('group', { name: 'Suggested' })
-  await expect(suggestedGroup).toBeVisible()
-  const suggestedItem = suggestedGroup.getByRole('menuitem', { name: 'Create 3D' })
-  await expect(suggestedItem).toContainText('Create')
-  await suggestedItem.click()
-
-  const dialog = page.getByRole('dialog', { name: 'New group' })
-  await expect(dialog.getByLabel('Name')).toHaveValue('3D')
-  await expect(dialog.getByRole('radio', { name: '🎨' })).toHaveAttribute('aria-checked', 'true')
-  await dialog.getByRole('button', { name: 'Create' }).click()
-  await expect(page.getByText('Added to 3D')).toBeVisible()
-
-  await page.locator('main').getByRole('button', { name: 'Edit groups', exact: true }).click()
-  await expect(page.getByRole('menuitemcheckbox', { name: '3D' })).toHaveAttribute('aria-checked', 'true')
-  await expect(page.getByRole('group', { name: 'Suggested' })).toHaveCount(0)
-  await page.keyboard.press('Escape')
-
-  // When an existing matching group does not yet contain a channel, the top Suggested section offers one-click add
-  await page.evaluate(() => {
-    localStorage.setItem('yt-client:groups', JSON.stringify([{
-      id: 'g-music',
-      name: 'Music',
-      emoji: '🎵',
-      channels: [],
-      updatedAt: Date.now(),
-    }]))
-  })
-  await page.goto('/feed/channels')
-  await expect(async () => {
-    const host = page.locator('[data-channels-harness]')
-    if (await host.count() === 0) {
-      await page.evaluate(async (path) => {
-        const harness = await import(path) as typeof import('./fixtures/menu-data-harness')
-        harness.mountChannelsSurface()
-      }, '/tests/browser/fixtures/menu-data-harness.tsx')
-    }
-    await expect(host).toBeAttached({ timeout: 5_000 })
-  }).toPass({ timeout: 60_000 })
-  const harness = page.locator('[data-channels-harness]')
-  const betaRow = harness.locator('.list .row', { hasText: 'Beta Music' })
-  await betaRow.getByRole('button', { name: 'Add to group', exact: true }).click()
-  const existingSuggested = page.getByRole('group', { name: 'Suggested' }).getByRole('menuitem', { name: 'Add to Music' })
-  await expect(existingSuggested).toBeVisible()
-  await existingSuggested.click()
-  await expect(page.getByText('Added to Music')).toBeVisible()
-})
-
-test('makes a group from a channel page and shows its uploads', async ({ page }) => {
-  test.setTimeout(240_000)
-  await page.goto(`/channel/${BLENDER}`)
-  await expect(page.locator('h1')).toHaveText('Blender', { timeout: 90_000 })
-
-  await page.getByRole('button', { name: 'Add to group', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'New group' }).click()
-  const dialog = page.getByRole('dialog', { name: 'New group' })
-  await expect(dialog.getByText('Blender', { exact: true })).toBeVisible()
-  await dialog.getByLabel('Name').fill('3D')
-  await dialog.getByRole('radio', { name: '🎨' }).click()
-  await dialog.getByRole('button', { name: 'Create' }).click()
-  await expect(page.getByText('Added to 3D')).toBeVisible()
-
-  await page.locator('main').getByRole('button', { name: 'Edit groups', exact: true }).click()
-  await expect(page.getByRole('menuitemcheckbox', { name: '3D' })).toHaveAttribute('aria-checked', 'true')
-  await page.keyboard.press('Escape')
-
-  const guide = page.getByRole('navigation', { name: 'Guide' })
-  await guide.getByRole('button', { name: 'Groups', exact: true }).click()
-  await guide.getByRole('link', { name: '3D' }).click()
-  await expect(page).toHaveURL(/\/feed\/groups\/[\w-]+$/)
-  await expect(page.locator('h1')).toHaveText('3D')
-  await expect(page.getByText('1 channel', { exact: true })).toBeVisible()
-  const cards = page.locator('main article')
-  await expect(cards.first().locator('a[href^="/watch?v="]').first()).toBeVisible({ timeout: 90_000 })
-  await expect(cards.first().locator('.thumb .badge')).toHaveText(/^\d+:\d{2}(:\d{2})?$/)
-  await expect(cards.first().getByRole('link', { name: 'Blender' }).first()).toBeVisible()
-  await expect(cards.first()).toContainText(/\d+ (second|minute|hour|day|week|month|year)s? ago/)
-  expect(await cards.count()).toBeGreaterThanOrEqual(5)
-})
 
 test('creates, renames and deletes a group from the manager, and keeps it across a reload', async ({ page }) => {
   test.setTimeout(120_000)
@@ -188,7 +107,14 @@ test('group edit selects all filtered channels, previews a channel on hover and 
 })
 
 test('nests subfolders, collapses in the guide, rolls up child uploads on the parent, and promotes on delete', async ({ page }) => {
-  test.setTimeout(240_000)
+  test.setTimeout(120_000)
+  const upload: SourceVideo = { id: 'blender0001', title: 'A new release', publishedAt: new Date(Date.now() - 86_400_000).toISOString(), durationSeconds: 95, badges: [] }
+  await installEngineHook(page, ({ upload, channelId }) => ({
+    call: ({ method, args, next }) => {
+      if (method === 'channelUploads' || method === 'channelDurations') return args[0] === channelId ? [upload] : []
+      return next(...args)
+    },
+  }), { upload, channelId: BLENDER })
   await page.goto('/feed/groups')
   const main = page.locator('main')
   await expect(main.getByText('No groups yet')).toBeVisible({ timeout: 30_000 })
@@ -219,21 +145,21 @@ test('nests subfolders, collapses in the guide, rolls up child uploads on the pa
   await guide.getByRole('button', { name: 'Expand Graphics' }).click()
   await expect(guide.getByRole('link', { name: 'Blender3D' })).toBeVisible()
 
-  // add Blender channel to the subfolder from the channel page
-  await page.goto(`/channel/${BLENDER}`)
-  await expect(page.locator('h1')).toHaveText('Blender', { timeout: 90_000 })
-  await page.locator('main').getByRole('button', { name: 'Add to group', exact: true }).click()
-  await page.getByRole('menuitemcheckbox', { name: 'Blender3D' }).click()
-  await expect(page.getByText('Added to Blender3D')).toBeVisible()
-  await page.keyboard.press('Escape')
+  // the subfolder gets a channel
+  await page.evaluate((channel) => {
+    const key = 'yt-client:groups'
+    const groups = JSON.parse(localStorage.getItem(key)!) as { name: string }[]
+    localStorage.setItem(key, JSON.stringify(groups.map(group =>
+      group.name === 'Blender3D' ? { ...group, channels: [channel], updatedAt: Date.now() } : group)))
+    dispatchEvent(new StorageEvent('storage', { key }))
+  }, { id: BLENDER, name: 'Blender' })
 
   // parent folder shows subfolder chip and aggregates child channel uploads
-  await guide.getByRole('button', { name: 'Groups', exact: true }).click()
   await guide.getByRole('link', { name: 'Graphics' }).click()
   await expect(page.locator('h1')).toHaveText('Graphics')
   await expect(page.getByText('1 channel • 1 subfolder')).toBeVisible()
   await expect(main.locator('.subgroups').getByRole('link', { name: /Blender3D/ })).toBeVisible()
-  await expect(main.locator('article').first().locator('a[href^="/watch?v="]').first()).toBeVisible({ timeout: 90_000 })
+  await expect(main.locator('article').getByRole('link', { name: 'A new release' }).first()).toBeVisible()
 
   // clicking subfolder chip shows parent breadcrumb
   await main.locator('.subgroups').getByRole('link', { name: /Blender3D/ }).click()
@@ -250,9 +176,17 @@ test('nests subfolders, collapses in the guide, rolls up child uploads on the pa
 })
 
 test('shows group suggestions on channel pages with null tags, on watch pages, and on search channel cards', async ({ page }) => {
-  test.setTimeout(180_000)
+  test.setTimeout(120_000)
+  await installMockPlayback(page)
+  await installEngineHook(page, ({ blender }) => ({
+    call: ({ method, args, next }) => {
+      if (method === 'search') return { results: [{ kind: 'channel', id: blender, name: 'Blender' }], refinements: [], unwatchedChip: false }
+      if (method === 'channelTags') return args[0] === blender ? ['blender', 'Blender Foundation', '3d', 'tutorials'] : ['music']
+      return next(...args)
+    },
+  }), { blender: BLENDER })
 
-  await page.goto(`/channel/${BLENDER}`)
+  await page.goto('/privacy')
   await expect(async () => {
     const host = page.locator('[data-channel-header-harness="tags-fallback"]')
     if (await host.count() === 0) {
@@ -270,9 +204,9 @@ test('shows group suggestions on channel pages with null tags, on watch pages, a
   await expect(page.getByRole('group', { name: 'Suggested' }).getByRole('menuitem', { name: 'Create ASMR' })).toBeVisible()
   await page.keyboard.press('Escape')
 
-  await page.goto('/watch?v=dQw4w9WgXcQ')
+  await page.goto('/watch?v=dockvid0001')
   const watchMoreActions = page.locator('main').getByRole('button', { name: 'More actions', exact: true })
-  await expect(watchMoreActions).toBeVisible({ timeout: 90_000 })
+  await expect(watchMoreActions).toBeVisible({ timeout: 30_000 })
   await watchMoreActions.click()
   await page.getByRole('menu', { name: 'More actions' }).getByRole('menuitem', { name: 'Groups', exact: true }).click()
   const groupsDialog = page.getByRole('dialog', { name: 'Groups' })
@@ -282,21 +216,18 @@ test('shows group suggestions on channel pages with null tags, on watch pages, a
 
   await page.goto('/results?search_query=Blender')
   const searchGroups = page.locator('main').getByRole('button', { name: 'Add to group', exact: true }).first()
-  await expect(searchGroups).toBeVisible({ timeout: 90_000 })
+  await expect(searchGroups).toBeVisible({ timeout: 30_000 })
   await searchGroups.click()
   await expect(page.getByRole('group', { name: 'Suggested' }).getByRole('menuitem', { name: 'Create 3D' })).toBeVisible()
 })
 
-test('shows multiple suggestions including top 3 relevant tags in Groups menu and lets the user create one', async ({ page }) => {
+test('shows multiple suggestions including top 3 relevant tags in Groups menu, creates one and adds to an existing one', async ({ page }) => {
   test.setTimeout(120_000)
   await page.addInitScript(() => {
-    localStorage.setItem('yt-client:groups', JSON.stringify([{
-      id: 'g-tech',
-      name: 'Tech',
-      emoji: '💻',
-      channels: [],
-      updatedAt: Date.now(),
-    }]))
+    localStorage.setItem('yt-client:groups', JSON.stringify([
+      { id: 'g-tech', name: 'Tech', emoji: '💻', channels: [], updatedAt: Date.now() },
+      { id: 'g-music', name: 'Music', emoji: '🎵', channels: [], updatedAt: Date.now() },
+    ]))
   })
   await page.goto('/feed/channels')
   await expect(async () => {
@@ -311,10 +242,14 @@ test('shows multiple suggestions including top 3 relevant tags in Groups menu an
   }).toPass({ timeout: 60_000 })
 
   const harness = page.locator('[data-channels-harness]')
+  const suggested = page.getByRole('group', { name: 'Suggested' })
+  await harness.locator('.list .row', { hasText: 'Beta Music' }).getByRole('button', { name: 'Add to group', exact: true }).click()
+  await suggested.getByRole('menuitem', { name: 'Add to Music', exact: true }).click()
+  await expect(page.getByText('Added to Music')).toBeVisible()
+  await expect(suggested).toHaveCount(0)
+
   const linuxRow = harness.locator('.list .row', { hasText: 'The Linux Experiment' })
   await linuxRow.getByRole('button', { name: 'Add to group', exact: true }).click()
-
-  const suggested = page.getByRole('group', { name: 'Suggested' })
   await expect(suggested).toBeVisible()
   await expect(suggested.getByRole('menuitem', { name: 'Add to Tech', exact: true })).toBeVisible()
   await expect(suggested.getByRole('menuitem', { name: 'Create Linux', exact: true })).toBeVisible()
@@ -331,6 +266,8 @@ test('shows multiple suggestions including top 3 relevant tags in Groups menu an
   await expect(dialog.getByRole('radio', { name: '💻' })).toHaveAttribute('aria-checked', 'true')
   await dialog.getByRole('button', { name: 'Create' }).click()
   await expect(page.getByText('Added to Linux')).toBeVisible()
+  await linuxRow.getByRole('button', { name: 'Edit groups', exact: true }).click()
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Linux', exact: true })).toHaveAttribute('aria-checked', 'true')
 })
 
 test('allows removing icons on hover in the group dialog, persists across reloads, and keeps the last icon', async ({ page }) => {
