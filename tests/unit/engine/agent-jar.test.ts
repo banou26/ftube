@@ -8,7 +8,8 @@ const attachFrame = vi.fn(async (_options: Record<string, unknown>) => ({
   addScriptTag: async () => {},
   postMessage: async () => {},
   on: () => {},
-  flushCookies,
+  // a mock handles its own refusals, so one that FTube leaves unhandled only shows through a function of our own
+  flushCookies: async (options: unknown) => flushCookies(options),
 }))
 
 vi.mock('@fkn/lib', () => ({ attachFrame }))
@@ -73,6 +74,7 @@ describe("the FKN page's jar", () => {
     // FKN not answering is no failure of FTube's
     flushCookies.mockRejectedValueOnce(new Error('frame.flushCookies: the render proxy did not answer within 10000ms'))
     expect(keepSignIn()).toBe(true)
+    await new Promise((resolve) => setTimeout(resolve, 10))
   })
 
   it('stays ephemeral and lazy under browser-session sign-in', async () => {
