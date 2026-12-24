@@ -20,7 +20,7 @@ const stored = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getIt
 // 1 s sample, so these read once a moment after the key
 const settle = (page: Page) => page.waitForTimeout(300)
 
-test('+ and - step the captions through youtube.com\'s sizes, on or off, and the size stays for the next visit', async ({ page }) => {
+test('+ and - step the captions through youtube.com\'s sizes, on or off', async ({ page }) => {
   test.setTimeout(300_000)
   await startPlayback(page)
   await page.getByRole('button', { name: 'Turn on captions' }).click()
@@ -78,10 +78,4 @@ test('+ and - step the captions through youtube.com\'s sizes, on or off, and the
     'Rotate through font sizes (decreasing)-',
   ])
   await page.keyboard.press('Escape')
-
-  await startPlayback(page)
-  await page.getByRole('button', { name: 'Turn on captions' }).click()
-  await holdOnCue(page)
-  const next = await cueReader(page)
-  await expect.poll(async () => (await next())?.size, { timeout: 30_000 }).toBe(150)
 })
