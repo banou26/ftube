@@ -1,3 +1,4 @@
+import { installMockPlayback } from './mock-playback'
 import { expect, test } from './test'
 
 /* The watch page around the player, against the live source: `dQw4w9WgXcQ` has hashtags, a description whose second line is blank and whose third is short, and millions of comments. */
@@ -90,6 +91,7 @@ const YOUTUBE_THEATER = [
   // the title column holds 640 px, so the two overflow the window's margins evenly
   { width: 1000, height: 800, player: { x: 0, y: 56, width: 1000, height: 562.5 }, title: { x: 12, width: 640 }, aside: { x: 668, width: 320 }, thumb: { width: 200, height: 112.5, below: 24 } },
   { width: 800, height: 600, player: { x: 0, y: 56, width: 800, height: 431 }, title: { x: 16, width: 768 } },
+  { width: 412, height: 800, player: { x: 0, y: 56, width: 412, height: 240 }, title: { x: 12, width: 388 } },
 ] as const
 
 const defaultLayoutFor = (size: typeof YOUTUBE_SIZES[number], headerBottom: number) => {
@@ -249,6 +251,7 @@ test('sizes the player, the sidebar and its thumbnails like youtube.com', async 
     expectClose(layout.player, expected.player, `the player in ${at}`)
     expect(layout.title.below, `the title's gap under the player in ${at}`).toBeCloseTo(12, 0)
     expectClose(layout.title, expected.title, `the title in ${at}`)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `the page scrolls sideways in ${at}`).toBeLessThanOrEqual(0)
     const above = oneColumnAbove.get(`${size.width}x${size.height}`)
     if (above !== undefined) expect(layout.aside.above, `the space above the related list in ${at}, as in the default view`).toBeCloseTo(above, 0)
     if ('aside' in expected) {
@@ -266,65 +269,30 @@ test('sizes the player, the sidebar and its thumbnails like youtube.com', async 
   }).toBeLessThanOrEqual(1)
 })
 
-test('heads comments with the full count, view tabs and search while keeping threads interactive', async ({ page }) => {
+test('YouTube still gives the full count of comments, and the replies to one', { tag: '@youtube' }, async ({ page }) => {
   test.setTimeout(240_000)
   await page.goto(VIDEO)
   const comments = page.locator('main section').filter({ has: page.locator('.heading') })
   // the comments read's own header; the rounded '2.4M' alone was the heading before
   await expect(comments.locator('.heading')).toHaveText(/^\d{1,3}(,\d{3})+ Comments$/, { timeout: 120_000 })
-  await expect(comments.getByRole('tablist', { name: 'Comment views' }).getByRole('tab')).toHaveText(['Top', 'Most Liked', 'Newest', 'Timed', 'Topics'])
-  await expect(comments.getByRole('searchbox', { name: 'Search comments' })).toBeVisible()
-
-  const first = comments.locator('.comment').first()
-  // signed out too, as on youtube.com, where it leads to sign-in
-  await expect(first.getByRole('button', { name: 'Reply', exact: true })).toBeVisible()
-
-  // held by position: a filter on its Read more would stop matching once that turns into Show less
-  await expect(comments.getByRole('button', { name: 'Read more' }).first()).toBeVisible()
-  const longIndex = await comments.locator('.comment').evaluateAll(elements => elements.findIndex(element => element.querySelector('.read-more')))
-  const long = comments.locator('.comment').nth(longIndex)
-  const height = () => long.locator('.comment-text').evaluate(element => ({
-    height: element.getBoundingClientRect().height,
-    lineHeight: Number.parseFloat(getComputedStyle(element.firstElementChild!).lineHeight),
-  }))
-  const clamped = await height()
-  expect(clamped.height).toBeLessThanOrEqual(clamped.lineHeight * 4 + 1)
-  await long.getByRole('button', { name: 'Read more' }).click()
-  await expect(long.getByRole('button', { name: 'Show less' })).toBeVisible()
-  expect((await height()).height).toBeGreaterThan(clamped.lineHeight * 4 + 1)
-
-  // youtube.com's reply count: the comment's own text color, with the chevron after the count
-  const toggle = first.locator('button.replies')
-  const look = await toggle.evaluate(element => ({
-    color: getComputedStyle(element).color,
-    text: getComputedStyle(element.closest('.comment')!.querySelector('.text')!).color,
-    chevronLast: element.lastElementChild?.tagName.toLowerCase() === 'svg',
-  }))
-  expect(look.color).toBe(look.text)
-  expect(look.chevronLast).toBe(true)
-
-  // each reply row holds its own lines, rather than spilling them over the next row
-  await toggle.click()
-  const rows = first.locator('.reply-list > .reply-rows > .reply-row:has(.comment-text)')
-  await expect(rows.first()).toBeVisible({ timeout: 60_000 })
-  const spills = await rows.evaluateAll(elements => elements.filter(element => element.scrollHeight > element.clientHeight + 1).length)
-  expect(spills).toBe(0)
+  await comments.locator('button.replies').first().click()
+  await expect(comments.locator('.reply-row .comment-text').first()).toBeVisible({ timeout: 60_000 })
 })
 
 // a signed-out read says INDIFFERENT, as a signed-in one does, so the press used to send the rating and fail
 test('opens the sign-in window from Like and Dislike signed out', async ({ page }) => {
-  test.setTimeout(240_000)
-  await page.goto(VIDEO)
+  test.setTimeout(120_000)
+  await installMockPlayback(page)
+  await page.goto('/watch?v=dockvid0001')
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.engine), { timeout: 90_000 }).toBe('ready')
   await expect(page.locator('header').getByRole('button', { name: 'Sign in' })).toBeVisible({ timeout: 60_000 })
   for (const name of ['Like', 'Dislike']) {
-    // a press before the last window's close was noticed opens nothing, so it is pressed again
-    await expect(async () => {
-      const opened = page.context().waitForEvent('page', { timeout: 5_000 })
-      await page.locator('main').getByRole('button', { name, exact: true }).first().click()
-      const popup = await opened
-      await expect(popup).toHaveURL(/^https:\/\/fkn\.app\/attach-window\?/)
-      await popup.close()
-    }).toPass({ timeout: 60_000 })
+    const opened = page.context().waitForEvent('page')
+    await page.locator('main').getByRole('button', { name, exact: true }).first().click()
+    const popup = await opened
+    await expect(popup).toHaveURL(/^https:\/\/fkn\.app\/attach-window\?/)
+    await popup.close()
+    // a press before the close was noticed opens nothing
+    await expect(page.getByText('Sign-in closed before confirmation.').first()).toBeVisible({ timeout: 15_000 })
   }
 })

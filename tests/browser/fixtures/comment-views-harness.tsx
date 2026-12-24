@@ -3,7 +3,7 @@ import { Client, fetchExchange, Provider } from 'urql'
 
 import { Comments } from '../../../src/components/comments'
 
-export type CommentFixture = 'regular' | 'interrupt' | 'held' | 'disabled'
+export type CommentFixture = 'regular' | 'thread' | 'interrupt' | 'held' | 'disabled'
 
 const comment = (id: string, text: string, likeCountText = '5', seconds?: number) => ({
   id,
@@ -14,6 +14,8 @@ const comment = (id: string, text: string, likeCountText = '5', seconds?: number
   replies: [],
   replyCount: 0,
 })
+
+const LONG_TEXT = 'A sentence that goes on for a while, as they do in a long comment. '.repeat(20)
 
 /** A search target occurs only on the second reply page of a later thread. */
 export const mountCommentViews = (scenario: CommentFixture, compact: boolean) => {
@@ -33,12 +35,19 @@ export const mountCommentViews = (scenario: CommentFixture, compact: boolean) =>
     preferGetMethod: false,
     fetch: async (_url, init) => {
       const { operationName, variables } = JSON.parse(init?.body as string)
-      if (operationName === 'Session') return Response.json({ data: { session: { signedIn: true, name: 'Viewer', accounts: [] } } })
+      if (operationName === 'Session') return Response.json({ data: { session: { signedIn: scenario !== 'thread', name: 'Viewer', accounts: [] } } })
       if (JSON.stringify(variables).includes('quartz')) host.dataset.sentTerm = 'true'
       const { sort, cursor } = variables
       requests.push(`${operationName}:${sort || ''}:${cursor || ''}`)
       host.dataset.requests = requests.join(' ')
       if (operationName === 'PostComments') return Response.json({ data: { postComments: { items: [], disabled: true } } })
+      if (operationName === 'Comments' && scenario === 'thread') return Response.json({ data: { comments: {
+        countText: '2,412,345 Comments',
+        items: [{ ...comment('asked', 'A short question'), repliesCursor: 'answers', replyCount: 3 }, comment('long', LONG_TEXT)],
+      } } })
+      if (operationName === 'CommentReplies' && cursor === 'answers') return Response.json({ data: { commentReplies: {
+        items: [comment('short', 'A short answer'), comment('essay', LONG_TEXT), comment('last', 'Another short answer')],
+      } } })
       if (operationName === 'Comments') {
         if (sort === 'NEWEST') return Response.json({ data: { comments: { items: [comment('latest', 'New quartz thread')] } } })
         if (!cursor) return Response.json({ data: { comments: {

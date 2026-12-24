@@ -44,6 +44,45 @@ test('uses upstream order, actual likes, video timestamps and explicit hashtags 
   await expect(host).toHaveAttribute('data-requests', 'Comments:TOP:')
 })
 
+test('heads comments with the full count, cuts a long one at four lines, and keeps each reply in its own row', async ({ page }) => {
+  const host = await open(page, 'thread')
+  await expect(host.locator('.heading')).toHaveText('2,412,345 Comments')
+  await expect(host.getByRole('searchbox', { name: 'Search comments' })).toBeVisible()
+  const first = host.locator('.comment').first()
+  // signed out too, as on youtube.com, where it leads to sign-in
+  await expect(first.getByRole('button', { name: 'Reply', exact: true })).toBeVisible()
+  await expect(first.getByRole('button', { name: 'Read more' })).toHaveCount(0)
+
+  const long = host.locator('.comment').nth(1)
+  const height = () => long.locator('.comment-text').evaluate(element => ({
+    height: element.getBoundingClientRect().height,
+    lineHeight: Number.parseFloat(getComputedStyle(element.firstElementChild!).lineHeight),
+  }))
+  await expect(long.getByRole('button', { name: 'Read more' })).toBeVisible()
+  const clamped = await height()
+  expect(clamped.height).toBeLessThanOrEqual(clamped.lineHeight * 4 + 1)
+  await long.getByRole('button', { name: 'Read more' }).click()
+  await expect(long.getByRole('button', { name: 'Show less' })).toBeVisible()
+  expect((await height()).height).toBeGreaterThan(clamped.lineHeight * 4 + 1)
+
+  // youtube.com's reply count: the comment's own text color, with the chevron after the count
+  const toggle = first.locator('button.replies')
+  const look = await toggle.evaluate(element => ({
+    color: getComputedStyle(element).color,
+    text: getComputedStyle(element.closest('.comment')!.querySelector('.text')!).color,
+    chevronLast: element.lastElementChild?.tagName.toLowerCase() === 'svg',
+  }))
+  expect(look.color).toBe(look.text)
+  expect(look.chevronLast).toBe(true)
+
+  // each reply row holds its own lines, rather than spilling them over the next row
+  await toggle.click()
+  const rows = first.locator('.reply-list > .reply-rows > .reply-row:has(.comment-text)')
+  await expect(rows).toHaveCount(3)
+  const spills = await rows.evaluateAll(elements => elements.filter(element => element.scrollHeight > element.clientHeight + 1).length)
+  expect(spills).toBe(0)
+})
+
 test('searches beyond the first page only on submit, retains the parent, and preserves the query on Newest', async ({ page }) => {
   const host = await open(page)
   const search = host.getByRole('searchbox', { name: 'Search comments' })
