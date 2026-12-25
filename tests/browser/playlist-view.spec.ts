@@ -101,7 +101,7 @@ test('marks loaded runtimes, searches continuations explicitly and omits unavail
   await expect(main.locator('.rows .row')).toHaveCount(0)
   await main.getByRole('button', { name: 'Load remaining videos' }).click()
   await expect.poll(() => positions(main)).toEqual([26])
-  await expect(main.locator('.stats')).toContainText('26:00 from 25 loaded videos')
+  await expect(main.locator('.stats')).toContainText('26:00 from 25 videos')
   await expect(main.getByRole('button', { name: 'Download a video' })).toHaveCount(0)
   await main.getByRole('button', { name: 'Clear filters' }).click()
   await expect(main.locator('.rows .row')).toHaveCount(26)
@@ -109,6 +109,17 @@ test('marks loaded runtimes, searches continuations explicitly and omits unavail
   await expect(page.getByRole('dialog', { name: 'Download a video' }).locator('option')).toHaveCount(25)
   await page.keyboard.press('Escape')
   await expect(main.getByRole('button', { name: 'Download a video' })).toBeFocused()
+})
+
+test('says how many videos are hidden once every other one is loaded', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 700 })
+  const hiddenVideosText = '2 unavailable videos are hidden'
+  const main = await openFixture(page, '/playlist?list=PL-paged', { hiddenUnavailable: 2, head: { hiddenVideosText } })
+  const stats = main.locator('.stats')
+  await expect(stats).toContainText('28 videos • 25:00 from 24 loaded videos', { timeout: 30_000 })
+  await main.locator('.rows .row').last().scrollIntoViewIfNeeded()
+  await expect(stats).toContainText(`28 videos • ${hiddenVideosText} • 26:00 from 25 videos`)
+  await expect(main.getByText('loaded video')).toHaveCount(0)
 })
 
 test('a row names everyone who made its video, and the search finds each of them', async ({ page }) => {
@@ -123,6 +134,14 @@ test('a row names everyone who made its video, and the search finds each of them
   await expect(main.locator('.rows .row')).toHaveCount(0)
   await search.fill('kettle')
   await expect(main.locator('.rows .row')).toHaveCount(1)
+})
+
+test('an album says whose it is where a playlist names its channel', async ({ page }) => {
+  const main = await openFixture(page, '/playlist?list=PL-demo', { head: { channel: null, bylineText: 'BLACKPINK • Album' } })
+  const summary = main.getByRole('region', { name: 'Playlist summary' })
+  await expect(summary.getByRole('heading', { name: 'Field notes' })).toBeVisible({ timeout: 30_000 })
+  await expect(summary.getByText('BLACKPINK • Album', { exact: true })).toBeVisible()
+  await expect(summary.getByRole('link', { name: /BLACKPINK/ })).toHaveCount(0)
 })
 
 test('adds one validated video to an editable playlist and undoes precisely the returned slot', async ({ page }) => {

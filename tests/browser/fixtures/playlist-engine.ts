@@ -1,4 +1,4 @@
-import type { SourcePlaylistItem, SourceVideo } from '../../../src/sources/types'
+import type { SourcePlaylist, SourcePlaylistItem, SourceVideo } from '../../../src/sources/types'
 
 export type PlaylistScenario = {
   signedOut?: boolean
@@ -9,6 +9,8 @@ export type PlaylistScenario = {
   failRemove?: string
   missingAddedSlot?: boolean
   hiddenUnavailable?: number
+  /** What the head of every playlist says instead. */
+  head?: Partial<Record<keyof SourcePlaylist, unknown>>
 }
 
 export type PlaylistCalls = {
@@ -78,6 +80,7 @@ export const startLocalEngine = async () => {
         id, title: 'Field notes', videoCountText: `${rows.length + (scenario.hiddenUnavailable ?? 0)} videos`, viewCountText: '2,031 views',
         description: 'An anthology of short films.', channel: { id: 'UCcreator', name: 'Creator' },
         isEditable: signedIn && id !== 'PL-readonly' && id !== 'LL', canReorder: true, canDelete: scenario.holdDelete,
+        ...scenario.head,
       },
       items: paged ? cursor ? items.slice(23) : items.slice(0, 24) : items,
       cursor: paged && !cursor ? 'next' : undefined,

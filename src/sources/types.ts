@@ -904,6 +904,10 @@ export type SourcePlaylist = {
   canReorder?: boolean
   /** Set transiently on addToPlaylist results so callers can position the new entry. */
   addedSetVideoId?: string
+  /** What an album has in place of a channel ('BLACKPINK • Album'). */
+  bylineText?: string
+  /** '28 unavailable videos are hidden': the count holds them, the rows do not. */
+  hiddenVideosText?: string
   channel?: SourceChannel
 }
 

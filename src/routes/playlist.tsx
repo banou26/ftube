@@ -61,6 +61,8 @@ const PLAYLIST_VIEW_QUERY = gql(`
         isEditable
         canDelete
         canReorder
+        bylineText
+        hiddenVideosText
         channel { id name avatar }
       }
       items {
@@ -852,7 +854,10 @@ const PlaylistContents = ({ listId, params, viewer, signedIn, ready, pending }: 
     const entries = playlistRows(page && page !== pages.at(-1) ? [...pages, page] : pages)
     return entries.filter(item => !item.setVideoId || !removed.has(item.setVideoId))
   }, [page, pages, removed])
-  const runtime = useMemo(() => playlistRuntime(rows, playlist?.videoCountText, hasMore), [rows, playlist?.videoCountText, hasMore])
+  const hidden = hasMore ? undefined : playlist?.hiddenVideosText
+  // the count holds the hidden videos too
+  const countText = hidden ? undefined : playlist?.videoCountText
+  const runtime = useMemo(() => playlistRuntime(rows, countText, hasMore), [rows, countText, hasMore])
   const visible = useMemo(() => searchPlaylist(
     rows.filter(({ video }) => (!hideShorts || !video.isShort) && matchesLibraryKind(video, activeKind)),
     query,
@@ -1041,9 +1046,9 @@ const PlaylistContents = ({ listId, params, viewer, signedIn, ready, pending }: 
 
   const duration = !rows.length ? undefined : !runtime.timed ? 'Duration unavailable'
     : runtime.total ? `${formatDuration(runtime.seconds)} total`
-      : `${formatDuration(runtime.seconds)} from ${formatCount(runtime.timed, 'loaded video')}`
+      : `${formatDuration(runtime.seconds)} from ${formatCount(runtime.timed, runtime.complete ? 'video' : 'loaded video')}`
   const count = playlist?.videoCountText || (rows.length ? formatCount(rows.length, hasMore ? 'loaded video' : 'video') : undefined)
-  const stats = [count, duration, playlist?.viewCountText, playlist?.updatedText].filter(Boolean).join(' • ')
+  const stats = [count, hidden, duration, playlist?.viewCountText, playlist?.updatedText].filter(Boolean).join(' • ')
   const limited = !runtime.complete || visible.length !== rows.length
 
   return (
@@ -1075,6 +1080,7 @@ const PlaylistContents = ({ listId, params, viewer, signedIn, ready, pending }: 
                     <span className='owner-name'>{playlist.channel.name}</span>
                   </CreatorLink>
                 )}
+                {!playlist?.channel && playlist?.bylineText && <div className='owner'>{playlist.bylineText}</div>}
               </div>
               <div className='details'>
                 {stats && <div className='stats'>{stats}</div>}

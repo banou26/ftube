@@ -1156,6 +1156,10 @@ type Playlist {
   canDelete: Boolean
   canReorder: Boolean
   addedSetVideoId: ID
+  # What an album has in place of a channel ("BLACKPINK • Album").
+  bylineText: String
+  # "28 unavailable videos are hidden": the count holds them, the rows do not.
+  hiddenVideosText: String
   channel: Channel
 }
 

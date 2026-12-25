@@ -12,7 +12,7 @@ import pages from '../../fixtures/playlist-lockups.json'
 // row 100: every row is a lockupViewModel, and the rest of the list hangs off a continuationItemViewModel
 const PLAYLIST = 'PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI'
 
-const parsedClient = () => {
+const parsedClient = (first: unknown = pages.first) => {
   const sent: unknown[] = []
   const actions = {
     session: { logged_in: false },
@@ -24,7 +24,7 @@ const parsedClient = () => {
   const client = {
     session: actions.session,
     actions,
-    getPlaylist: async () => new YT.Playlist(actions as never, { data: pages.first } as never),
+    getPlaylist: async () => new YT.Playlist(actions as never, { data: first } as never),
   } as unknown as YoutubeClient
   return { client, sent }
 }
@@ -59,6 +59,45 @@ describe('a playlist served as lockup rows', () => {
       setVideoId: undefined,
     }])
     expect(next.cursor).toBeUndefined()
+  })
+})
+
+describe('the head of a playlist', () => {
+  const headOf = async (first: unknown) => {
+    const source = createYoutubeSource({ fetch: globalThis.fetch, createClient: async () => parsedClient(first).client })
+    return (await source.playlist(PLAYLIST)).playlist
+  }
+
+  // OLAK5uy_nStXMoMOJZQKZVvrkUoGZYfCPWlT7kwgk read signed out on 2026-12-25: an album's sidebar names no owner
+  it('has the line that says whose album it is', async () => {
+    const { sidebar } = pages.first
+    const album = {
+      ...pages.first,
+      header: {
+        playlistHeaderRenderer: {
+          title: { simpleText: 'DEADLINE' },
+          subtitle: { simpleText: 'BLACKPINK • Album' },
+          stats: [{ runs: [{ text: '5' }, { text: ' videos' }] }, { simpleText: '2,905,847 views' }],
+          briefStats: [{ runs: [{ text: '5' }, { text: ' videos' }] }],
+          shareData: { canShare: true },
+          isEditable: false,
+          editableDetails: { canDelete: false },
+        },
+      },
+      sidebar: { playlistSidebarRenderer: { items: sidebar.playlistSidebarRenderer.items.slice(0, 1) } },
+    }
+    expect(await headOf(album)).toMatchObject({ bylineText: 'BLACKPINK • Album', channel: undefined })
+    const playlist = await headOf(pages.first)
+    expect(playlist.channel?.name).toBeTruthy()
+    expect(playlist.bylineText).toBeUndefined()
+  })
+
+  // the notice over PLk1Sqn_f33KsmhzLeXk_qpWGgp_naQHkL, read signed out on 2026-12-25
+  it('has YouTube\'s sentence on the videos it hides', async () => {
+    const notice = (text: string) => ({ ...pages.first, alerts: [{ alertWithButtonRenderer: { type: 'INFO', text: { simpleText: text } } }] })
+    expect((await headOf(notice('28 unavailable videos are hidden'))).hiddenVideosText).toBe('28 unavailable videos are hidden')
+    expect((await headOf(notice('Another notice'))).hiddenVideosText).toBeUndefined()
+    expect((await headOf(pages.first)).hiddenVideosText).toBeUndefined()
   })
 })
 

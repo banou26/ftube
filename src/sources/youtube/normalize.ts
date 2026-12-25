@@ -328,8 +328,10 @@ type WatchNextPlaylistPanel = {
 }
 
 type PlaylistDetails = {
+  page?: { alerts?: { text?: Text }[] }
   info?: {
     title?: string
+    subtitle?: Text | null
     description?: string
     author?: Author
     thumbnails?: Thumbnail[]
@@ -1967,7 +1969,7 @@ export const normalizeSearchTopic = (input: unknown): SourceSearchTopic | undefi
 
 // the playlist id is nowhere in `info` on any renderer, so the caller carries the id it browsed with
 export const normalizePlaylistDetails = (input: unknown, id: string): SourcePlaylist => {
-  const info = (input as PlaylistDetails).info
+  const { info, page } = input as PlaylistDetails
   return {
     id,
     title: presentText(info?.title) ?? id,
@@ -1980,6 +1982,8 @@ export const normalizePlaylistDetails = (input: unknown, id: string): SourcePlay
     isEditable: info?.is_editable,
     canDelete: info?.can_delete,
     canReorder: info?.can_reorder,
+    bylineText: presentText(info?.subtitle ?? undefined),
+    hiddenVideosText: page?.alerts?.map((alert) => presentText(alert.text)).find((line) => line?.endsWith(' hidden')),
     channel: authorChannel(info?.author),
   }
 }
