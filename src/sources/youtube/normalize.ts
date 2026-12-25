@@ -1492,9 +1492,13 @@ export const normalizeVideoDetails = (input: unknown): SourceVideo | undefined =
 // an explicit allow-list rather than "not VIDEO" so a playlist lockup falls through to normalizePlaylistLockup instead of being swallowed here: the collection kinds have their own normalizers and must never be forced through this one
 const VIDEO_LOCKUPS = new Set(['UNSPECIFIED', 'VIDEO', 'SHORT', 'CLIP', 'MOVIE'])
 
+// A stream that runs round the clock is a STATION too, with a video's id (measured 2026-12-25)
+const isVideoLockup = ({ content_type: type = 'UNSPECIFIED', content_id: id }: LockupVideo) =>
+  VIDEO_LOCKUPS.has(type) || (type === 'STATION' && /^[\w-]{11}$/.test(id ?? ''))
+
 export const normalizeLockupVideo = (input: unknown, { own = false }: { own?: boolean } = {}): SourceVideo | undefined => {
   const lockup = input as LockupVideo
-  if (!VIDEO_LOCKUPS.has(lockup.content_type ?? 'UNSPECIFIED')) return undefined
+  if (!isVideoLockup(lockup)) return undefined
   const id = lockup.content_id
   const title = text(lockup.metadata?.title)
   if (!id || !title) return undefined
@@ -1587,7 +1591,7 @@ const playlistLockupChannel = (lockup: LockupVideo, own: boolean): SourceChannel
 
 export const normalizePlaylistLockup = (input: unknown, { own = false }: { own?: boolean } = {}): SourcePlaylist | undefined => {
   const lockup = input as LockupVideo
-  if (!PLAYLIST_LOCKUPS.has(lockup.content_type ?? '')) return undefined
+  if (!PLAYLIST_LOCKUPS.has(lockup.content_type ?? '') || isVideoLockup(lockup)) return undefined
   const id = lockup.content_id
   const title = presentText(lockup.metadata?.title)
   if (!id || !title) return undefined

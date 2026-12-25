@@ -5,7 +5,7 @@ import { Parser, YT } from 'youtubei.js/web'
 import type { YoutubeClient } from '../../../../src/sources/youtube'
 
 import { createYoutubeSource } from '../../../../src/sources/youtube'
-import { normalizePlaylistLockupItem } from '../../../../src/sources/youtube/normalize'
+import { normalizePlaylistLockup, normalizePlaylistLockupItem } from '../../../../src/sources/youtube/normalize'
 import pages from '../../fixtures/playlist-lockups.json'
 
 // "Popular Music Videos" read signed out on 2026-11-01, cut to its first two rows and the first row of the page after
@@ -59,6 +59,79 @@ describe('a playlist served as lockup rows', () => {
       setVideoId: undefined,
     }])
     expect(next.cursor).toBeUndefined()
+  })
+})
+
+// the third row of PLFpGk3uRTlkc, read signed out on 2026-12-25 and cut to what its card shows
+const station = (contentId: string) => Parser.parseItem({
+  lockupViewModel: {
+    contentId,
+    contentType: 'LOCKUP_CONTENT_TYPE_STATION',
+    contentImage: {
+      collectionThumbnailViewModel: {
+        primaryThumbnail: {
+          thumbnailViewModel: {
+            image: { sources: [{ url: 'https://i.ytimg.com/vi/c0Y4PqvDvqc/hqdefault.jpg', width: 336, height: 188 }] },
+            overlays: [{
+              thumbnailBottomOverlayViewModel: {
+                badges: [{ thumbnailBadgeViewModel: { text: 'STATION', badgeStyle: 'THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE' } }],
+              },
+            }],
+          },
+        },
+      },
+    },
+    metadata: {
+      lockupMetadataViewModel: {
+        title: { content: 'Taylor Swift - The Life of a Showgirl: The Encore STATION' },
+        metadata: {
+          contentMetadataViewModel: {
+            metadataRows: [
+              {
+                metadataParts: [{
+                  text: {
+                    content: 'Taylor Swift',
+                    commandRuns: [{
+                      startIndex: 0,
+                      length: 12,
+                      onTap: { innertubeCommand: { browseEndpoint: { browseId: 'UCqECaJ8Gagnn7YCbPEzWH6g' } } },
+                    }],
+                  },
+                }],
+              },
+              { metadataParts: [{ text: { content: '77 watching' } }] },
+            ],
+            delimiter: ' ',
+          },
+        },
+      },
+    },
+    rendererContext: {
+      commandContext: { onTap: { innertubeCommand: { watchEndpoint: { videoId: 'c0Y4PqvDvqc', playlistId: 'PLFpGk3uRTlkc', index: 2 } } } },
+    },
+  },
+} as never)
+
+describe('a stream that runs round the clock', () => {
+  it('is a live video in its playlist', () => {
+    const row = station('c0Y4PqvDvqc')
+    expect(normalizePlaylistLockupItem(row, 'PLFpGk3uRTlkc')).toMatchObject({
+      index: 3,
+      video: {
+        id: 'c0Y4PqvDvqc',
+        title: 'Taylor Swift - The Life of a Showgirl: The Encore STATION',
+        isLive: true,
+        viewCount: '77 watching',
+        channel: { id: 'UCqECaJ8Gagnn7YCbPEzWH6g', name: 'Taylor Swift' },
+      },
+    })
+    expect(normalizePlaylistLockup(row)).toBeUndefined()
+  })
+
+  it('is no station of songs, whose id is a playlist\'s', () => {
+    const songs = station('RDCLAK5uy_k5n4srrEB1wgvIjPNTXS9G1ufE9WQxhnA')
+    expect(normalizePlaylistLockupItem(songs, PLAYLIST)).toBeUndefined()
+    expect(normalizePlaylistLockup(songs)).toMatchObject({ id: 'RDCLAK5uy_k5n4srrEB1wgvIjPNTXS9G1ufE9WQxhnA' })
   })
 })
 
