@@ -37,7 +37,7 @@ import { Menu, MenuItem } from './ui/menu'
 import { EMPTY_PAGES_LIMIT } from '../feeds/filter'
 import { FeedSentinel, useInfiniteFeed } from './use-infinite-feed'
 import { VerifiedBadge } from './verified-badge'
-import { signIn } from '../sign-in'
+import { askToSignIn, signIn } from '../sign-in'
 
 type CommentPage = CommentsQuery['comments']
 type RepliesPage = CommentRepliesQuery['commentReplies']
@@ -1428,7 +1428,7 @@ const CommentActions = ({ comment, customEmojis = [], children }: {
   const token = comment.actionsToken
   const rate = (status: 'LIKE' | 'DISLIKE') => {
     if (ready && !signedIn) {
-      signIn()
+      askToSignIn(status === 'LIKE' ? 'Liking' : 'Disliking')
       return
     }
     if (!token) return
@@ -1442,7 +1442,7 @@ const CommentActions = ({ comment, customEmojis = [], children }: {
 
   const reply = () => {
     if (ready && !signedIn) {
-      signIn()
+      askToSignIn('Replying')
       return
     }
     if (token) setReplying(value => !value)

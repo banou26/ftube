@@ -20,7 +20,7 @@ import Dialog from './ui/dialog'
 import { Menu, MenuItem, MenuSection, MenuSeparator } from './ui/menu'
 import { showToast } from './ui/toast'
 import { useInfiniteFeed } from './use-infinite-feed'
-import { signIn } from '../sign-in'
+import { askToSignIn } from '../sign-in'
 import { showUndoableToast } from '../undo'
 
 // no `privacy`: the library feed carries no visibility, and Playlist is keyed by id in graphcache, so it would overwrite what a /playlist read stored
@@ -416,7 +416,7 @@ export const SaveDialog = (
   useEffect(() => {
     if (!open || !state.signedOut) return
     onClose()
-    signIn()
+    askToSignIn('Saving')
   }, [open, state.signedOut, onClose])
 
   if (!open || state.signedOut) return null
@@ -513,14 +513,14 @@ export const SaveMenu = (
     includeWatchLater?: boolean
     align?: 'start' | 'end'
     class?: string
-    /** The button that opens it, in place of the watch page's Save pill. While a sign-in to YouTube misses its session, it opens the sign-in. */
+    /** The button that opens it, in place of the watch page's Save pill. While a sign-in to YouTube misses its session, it asks for the sign-in. */
     trigger?: VNode
   },
 ) => {
   const [open, setOpen] = useState(false)
   const state = useSavePlaylists(videoId, open)
 
-  if (state.signedOut && trigger) return cloneElement(trigger, { onClick: signIn })
+  if (state.signedOut && trigger) return cloneElement(trigger, { onClick: () => askToSignIn('Saving') })
 
   return (
     <>

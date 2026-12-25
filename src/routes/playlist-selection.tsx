@@ -17,7 +17,7 @@ import { useGuest } from '../party/use-party'
 import { appendQueueEntry, getQueue, removeFromQueueById } from '../player/queue'
 import { getPlayerSession, openPlayer } from '../player/session'
 import { fullLine } from '../playlists/store'
-import { signIn } from '../sign-in'
+import { askToSignIn } from '../sign-in'
 import { showUndoableToast } from '../undo'
 import { copyPlaylistRows, PlaylistAccountError, removePlaylistRows } from './playlist-bulk'
 import { playlistEditor } from './playlist-edits'
@@ -284,14 +284,14 @@ export const usePlaylistSelection = ({ listId, title, viewer, scope, editable, v
               <ListPlus size={18} />Add to queue
             </button>
           )}
-          <button type='button' disabled={locked} onClick={viewer ? openDialogFromButton(() => setDialog('target')) : signIn}>
+          <button type='button' disabled={locked} onClick={viewer ? openDialogFromButton(() => setDialog('target')) : () => askToSignIn('Saving')}>
             <Playlists size={18} />Add to playlist
           </button>
           {listId !== WATCH_LATER_ID && (
             <button
               type='button'
               disabled={locked}
-              onClick={() => viewer ? void edit({ id: WATCH_LATER_ID, title: 'Watch later' }) : signIn()}
+              onClick={() => viewer ? void edit({ id: WATCH_LATER_ID, title: 'Watch later' }) : askToSignIn('Saving')}
             >
               <WatchLater size={18} />Watch later
             </button>

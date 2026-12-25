@@ -752,6 +752,20 @@ describe('the sign-in window', () => {
     expect(lib.attachFrame).toHaveBeenCalledOnce()
   })
 
+  it('says what a press needs, one line at a time, and opens only from the Sign in beside it', async () => {
+    install(fakeLogin())
+    const { askToSignIn } = await import('../../src/sign-in')
+    showToast.mockReturnValueOnce(7)
+    askToSignIn('Liking')
+    askToSignIn('Replying')
+    expect(lib.attachFrame).not.toHaveBeenCalled()
+    expect(dismissToast).toHaveBeenLastCalledWith(7)
+    const [message, action] = showToast.mock.lastCall! as [string, { label: string, onAction: () => void }]
+    expect([message, action.label]).toEqual(['Replying needs a YouTube sign-in', 'Sign in'])
+    action.onAction()
+    expect(lib.attachFrame).toHaveBeenCalledOnce()
+  })
+
   it('settles one sign-in however many times Sign in is clicked', async () => {
     const login = fakeLogin()
     login.page.avatar = true

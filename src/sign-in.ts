@@ -716,6 +716,14 @@ export const signIn = () => {
   runBrowserSignIn(lib as Partial<typeof import('@fkn/lib')>)
 }
 
+let asked = 0
+
+/** What a control that is not itself a Sign in does while signed out: it says what `action` ("Liking") needs, with the way there. */
+export const askToSignIn = (action: string) => {
+  dismissToast(asked)
+  asked = showToast(`${action} needs a YouTube sign-in`, { label: 'Sign in', onAction: signIn }, { durationMs: 10_000 })
+}
+
 /**
  * Opens Google's multi-login AddSession flow while keeping FTube's existing session active. When completed, records
  * previously known authuser indices so the next session load activates any newly added Google account automatically.

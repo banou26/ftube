@@ -65,6 +65,18 @@ test('opens a post from the Posts tab by its comment count, on the post and then
   await expect(comments.locator('.comment').first()).toContainText('The one most people liked')
   await expect(comments.getByRole('button', { name: 'Sign in to comment' })).toBeVisible()
 
+  // what needs the account says so, and opens nothing
+  const first = comments.locator('.comment').first()
+  for (const [control, says] of [
+    [detail.locator('article.post').getByRole('button', { name: 'Like post', exact: true }), 'Liking'],
+    [first.getByRole('button', { name: 'Dislike', exact: true }), 'Disliking'],
+    [first.getByRole('button', { name: 'Reply', exact: true }), 'Replying'],
+  ] as const) {
+    await control.click()
+    await expect(page.locator('.toast .message')).toHaveText(`${says} needs a YouTube sign-in`)
+  }
+  expect(page.context().pages()).toHaveLength(1)
+
   await comments.getByRole('tab', { name: 'Newest', exact: true }).click()
   await expect(comments.getByRole('tab', { name: 'Newest', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(comments.locator('.comment').first()).toContainText('The one written last')

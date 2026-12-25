@@ -44,7 +44,7 @@ import { Thumbnail } from './thumbnail'
 import { Menu, MenuItem, MenuSeparator } from './ui/menu'
 import { showToast } from './ui/toast'
 import { VerifiedBadge } from './verified-badge'
-import { signIn } from '../sign-in'
+import { askToSignIn } from '../sign-in'
 
 export type VideoCardData =
   Pick<Video, 'id' | 'title'>
@@ -159,7 +159,7 @@ const CardMenuPanel = (
   const [, addToPlaylist] = useMutation(AddToPlaylistDocument)
 
   const saveWatchLater = () => {
-    if (!playlistViewer(session)) return signIn()
+    if (!playlistViewer(session)) return askToSignIn('Saving')
     setPending(true)
     void addToPlaylist({ playlistId: WATCH_LATER_ID, videoIds: [videoId] }).then((result) => {
       setPending(false)

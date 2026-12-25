@@ -10,7 +10,7 @@ import { getFullscreenElement } from '../player/fullscreen'
 import { watchLink } from '../player/links'
 import { subscribeFknInsetTop } from '../player/miniplayer-size'
 import { copyShareLink } from '../player/quick-share'
-import { signIn } from '../sign-in'
+import { askToSignIn } from '../sign-in'
 import { creatorPlacement } from './creator-placement'
 import { lineFor } from './data-failure'
 import { formatDuration } from './format'
@@ -481,7 +481,7 @@ export const CommentProfileCard = (
   const onSubscribe = () => {
     if (subscribing || (fetching && !data)) return
     if (rawSubscribed === undefined || rawSubscribed === null) {
-      signIn()
+      askToSignIn('Subscribing')
       return
     }
     void toggle(author.id, isSubscribed, restored => setSubscribedOverride(restored)).then((next) => {

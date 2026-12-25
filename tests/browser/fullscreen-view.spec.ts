@@ -220,9 +220,10 @@ test('its actions open what the watch page opens, signed out', async ({ page }) 
   await expect(comments).toHaveCount(0)
   await expect.poll(room).toBe(0)
 
-  // like opens the sign-in window, as the watch page's does: a signed-out read says INDIFFERENT, as a signed-in one does
-  const opened = page.context().waitForEvent('page', { timeout: 30_000 })
+  // like asks for the sign-in, as the watch page's does: a signed-out read says INDIFFERENT, as a signed-in one does
   await press(page, player.getByRole('button', { name: 'Like', exact: true }))
+  const opened = page.context().waitForEvent('page', { timeout: 30_000 })
+  await player.locator('.toast', { hasText: 'Liking needs a YouTube sign-in' }).getByRole('button', { name: 'Sign in' }).click()
   const popup = await opened
   await expect(popup).toHaveURL(/^https:\/\/fkn\.app\/attach-window\?/)
   await popup.close()

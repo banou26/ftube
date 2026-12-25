@@ -280,15 +280,20 @@ plainTest('YouTube still gives the full count of comments, and the replies to on
 })
 
 // a signed-out read says INDIFFERENT, as a signed-in one does, so the press used to send the rating and fail
-test('opens the sign-in window from Like and Dislike signed out', async ({ page }) => {
+test('Like and Dislike signed out say what they need, and the Sign in beside it opens the window', async ({ page }) => {
   test.setTimeout(120_000)
   await installMockPlayback(page)
   await page.goto('/watch?v=dockvid0001')
-  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.engine), { timeout: 90_000 }).toBe('ready')
-  await expect(page.locator('header').getByRole('button', { name: 'Sign in' })).toBeVisible({ timeout: 60_000 })
-  for (const name of ['Like', 'Dislike']) {
+  const main = page.locator('main')
+  // it takes a press once the session has answered
+  await expect(main.locator('button.watch-later')).toBeEnabled({ timeout: 90_000 })
+  const line = page.locator('.toast', { hasText: 'needs a YouTube sign-in' })
+  for (const [name, says] of [['Like', 'Liking'], ['Dislike', 'Disliking']] as const) {
+    await main.getByRole('button', { name, exact: true }).first().click()
+    await expect(line.locator('.message')).toHaveText(`${says} needs a YouTube sign-in`)
+    expect(page.context().pages()).toHaveLength(1)
     const opened = page.context().waitForEvent('page')
-    await page.locator('main').getByRole('button', { name, exact: true }).first().click()
+    await line.getByRole('button', { name: 'Sign in' }).click()
     const popup = await opened
     await expect(popup).toHaveURL(/^https:\/\/fkn\.app\/attach-window\?/)
     await popup.close()

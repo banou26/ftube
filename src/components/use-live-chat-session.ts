@@ -11,6 +11,7 @@ import { useClient, useMutation, useQuery } from 'urql'
 
 import { gql } from '../generated'
 import { useSession } from '../session'
+import { askToSignIn } from '../sign-in'
 import { lineFor } from './data-failure'
 import { insertAtCursor } from './emoji-picker'
 import { activeMentionQuery, applyMention, filterMentionCandidates, mentionTagFor } from './live-chat-helpers'
@@ -936,7 +937,7 @@ export const useLiveChatSession = ({
   const handleVotePoll = async (choice: ChatPoll['choices'][number]) => {
     if (!poll || !choice.voteParams || votingPoll || ended || poll.finished) return
     if (!signedIn) {
-      showToast('Sign in to vote in live polls')
+      askToSignIn('Voting')
       return
     }
     setVotingPoll(true)

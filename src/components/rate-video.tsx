@@ -7,7 +7,7 @@ import { useMutation } from 'urql'
 import { Dislike, Like } from './symbols'
 import { gql } from '../generated'
 import { useSession } from '../session'
-import { signIn } from '../sign-in'
+import { askToSignIn } from '../sign-in'
 import { lineFor } from './data-failure'
 import { showToast } from './ui/toast'
 
@@ -23,8 +23,8 @@ const RATE_VIDEO = gql(`
 `)
 
 /**
- * Like and Dislike for one video, as the watch page and the full screen view both draw them. Signed out, `rate` opens
- * the sign-in window; otherwise it sets the rating, or clears it when the same one is pressed again. `rating` is true
+ * Like and Dislike for one video, as the watch page and the full screen view both draw them. Signed out, `rate` asks
+ * for the sign-in; otherwise it sets the rating, or clears it when the same one is pressed again. `rating` is true
  * while a change is on its way. For each button's `RateGlyph`, `presses` counts the person's own presses of it, and
  * `burst` says whether the last of them turned its rating on.
  */
@@ -36,7 +36,7 @@ export const useRateVideo = (videoId: string, likeStatus: LikeStatus | null | un
   const rate = (status: Rating) => {
     // a signed-out read says INDIFFERENT like a signed-in one, so the status alone cannot tell them apart
     if (!likeStatus || (ready && !signedIn)) {
-      signIn()
+      askToSignIn(status === 'LIKE' ? 'Liking' : 'Disliking')
       return
     }
     const next = likeStatus === status ? 'INDIFFERENT' : status

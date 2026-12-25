@@ -8,7 +8,7 @@ import { registerWatchLater, watchLaterMembership } from '../player/watch-later'
 import { isOwnPlaylist, usePlaylistChanges } from '../playlists/store'
 import { useSession } from '../session'
 import { getSettings } from '../settings'
-import { signIn } from '../sign-in'
+import { askToSignIn } from '../sign-in'
 import { WATCH_LATER_ID } from './playlist'
 import { Check, WatchLater } from './symbols'
 import { watchLaterStore, watchLaterViewer } from './watch-later-data'
@@ -103,7 +103,7 @@ const LoadedButton = ({ store, videoId, compact }: Props & { store: Store }) => 
   )
 }
 
-/** Direct Watch action. With no viewer it opens the sign-in, without reading or writing a private playlist. */
+/** Direct Watch action. With no viewer it asks for the sign-in, without reading or writing a private playlist. */
 export const WatchLaterButton = ({ videoId, compact }: Props) => {
   const client = useClient()
   const session = useSession()
@@ -119,7 +119,7 @@ export const WatchLaterButton = ({ videoId, compact }: Props) => {
         aria-label='Save to Watch later'
         title='Save to Watch later'
         disabled={!session.ready || !videoId}
-        onClick={signIn}
+        onClick={() => askToSignIn('Saving')}
       >
         <WatchLater size={20} />
       </button>

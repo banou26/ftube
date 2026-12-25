@@ -110,8 +110,11 @@ const style = css`
     min-width: 0;
   }
 
+  /* reaches the toast's edges, so that a thumb finds it */
   .action {
     flex: none;
+    margin: -1.4rem -1.6rem -1.4rem -0.8rem;
+    padding: 1.4rem 1.6rem 1.4rem 0.8rem;
     border: none;
     background: transparent;
     color: var(--accent-inverse);

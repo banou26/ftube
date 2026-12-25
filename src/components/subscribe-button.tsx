@@ -14,7 +14,7 @@ import { lineFor } from './data-failure'
 import { FollowButton } from './follow-button'
 import { MenuDivider, MenuItem, Popup, useDismiss } from './ui/popup'
 import { showToast } from './ui/toast'
-import { signIn } from '../sign-in'
+import { askToSignIn } from '../sign-in'
 import { useFollows } from '../subscriptions/follows'
 import { showUndoableToast } from '../undo'
 
@@ -350,7 +350,7 @@ const YouTubeSubscribe = (
     if (!channelId) return
     // a read that did not know the viewer leaves isSubscribed absent
     if (subscribed === undefined || subscribed === null) {
-      signIn()
+      askToSignIn('Subscribing')
       return
     }
     const targetChannelId = channelId

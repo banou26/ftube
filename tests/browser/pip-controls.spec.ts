@@ -1272,7 +1272,7 @@ test('Shorts Document PiP shows Like with its count and Share at the top-left af
   expect(pageErrors).toEqual([])
 })
 
-test('Shorts Document PiP signed out: Like starts sign-in, sends no rating and stays unpressed', async ({ page }) => {
+test('Shorts Document PiP signed out: Like says there that it needs a sign-in, sends no rating and stays unpressed', async ({ page }) => {
   test.setTimeout(120_000)
   const pageErrors: string[] = []
   page.on('pageerror', error => pageErrors.push(error.message))
@@ -1282,8 +1282,10 @@ test('Shorts Document PiP signed out: Like starts sign-in, sends no rating and s
   await setupOfflineApp(page)
   await page.setViewportSize({ width: 1280, height: 800 })
 
-  await page.goto('/shorts/shortvid001')
-  await expect(page.getByRole('button', { name: 'Sign in', exact: true }).first()).toBeVisible({ timeout: 30_000 })
+  // which asks to sign in once the session has answered
+  await page.goto('/feed/you')
+  await expect(page.getByRole('main').getByRole('button', { name: 'Sign in', exact: true })).toBeVisible({ timeout: 30_000 })
+  await page.evaluate(() => history.pushState({}, '', '/shorts/shortvid001'))
   const { pipFrame } = await enterShortsPip(page)
 
   // sign-in opens its window from the opener; no window is given, so it ends as a blocked one and nothing goes online
@@ -1299,8 +1301,12 @@ test('Shorts Document PiP signed out: Like starts sign-in, sends no rating and s
   const { like } = topControls(pipFrame.locator('[data-miniplayer-controls]'))
   await expect(like).toBeVisible()
   await like.click()
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __opens: string[] }).__opens))
-    .toEqual([expect.stringMatching(/^https:\/\/fkn\.app\/attach-window\?/)])
+  const opens = () => page.evaluate(() => (window as unknown as { __opens: string[] }).__opens)
+  const signIn = pipFrame.locator('.toast', { hasText: 'Liking needs a YouTube sign-in' }).getByRole('button', { name: 'Sign in' })
+  await expect(signIn).toBeVisible()
+  expect(await opens()).toEqual([])
+  await signIn.click()
+  await expect.poll(opens).toEqual([expect.stringMatching(/^https:\/\/fkn\.app\/attach-window\?/)])
   await expect(pipFrame.getByRole('status').filter({ hasText: 'Allow pop-ups' })).toBeVisible()
   await expect(like).toHaveAttribute('aria-pressed', 'false')
   expect(await rateCalls(page)).toEqual([])

@@ -89,3 +89,19 @@ test('toggles Annotations in Player settings and /settings to show or hide cards
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('yt-client:settings') || '{}').annotations)).toBe(true)
   expect(pageErrors).toEqual([])
 })
+
+test('the end screen offers no Subscribe in a player that another app shows', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('yt-client:settings', JSON.stringify({ annotations: true })))
+  const harness = page.locator('[data-annotations-harness]')
+  for (const nobody of [false, true]) {
+    await page.goto('/privacy')
+    await page.evaluate(async ([fixture, account, nobody]) => {
+      const { playAsNobody } = await import(account) as typeof import('../../src/engine/signed-in')
+      if (nobody) playAsNobody()
+      const { mountAnnotationsHarness } = await import(fixture) as typeof import('./fixtures/annotations-harness')
+      mountAnnotationsHarness()
+    }, ['/tests/browser/fixtures/annotations-harness.tsx', '/src/engine/signed-in.ts', nobody] as const)
+    await expect(harness.getByRole('link', { name: 'End Screen Channel, channel' })).toBeVisible()
+    await expect(harness.locator('.card button.subscribe')).toHaveCount(nobody ? 0 : 1)
+  }
+})

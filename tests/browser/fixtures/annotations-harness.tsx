@@ -3,6 +3,7 @@ import type { PlayerState } from '../../../src/player/use-player-state'
 
 import { render } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
+import { Client, fetchExchange, Provider } from 'urql'
 
 import { EndScreenElements } from '../../../src/player/end-screen-elements'
 import { InfoCards } from '../../../src/player/info-cards'
@@ -19,6 +20,17 @@ const END_SCREEN: EndScreenElement[] = [
     top: 0.25,
     width: 0.35,
     aspectRatio: 16 / 9,
+    startMs: 10_000,
+    endMs: 30_000,
+  },
+  {
+    kind: 'channel',
+    channelId: 'UCendscreen',
+    title: 'End Screen Channel',
+    left: 0.1,
+    top: 0.3,
+    width: 0.15,
+    aspectRatio: 1,
     startMs: 10_000,
     endMs: 30_000,
   },
@@ -110,5 +122,7 @@ export const mountAnnotationsHarness = () => {
   document.querySelector('[data-annotations-harness]')?.remove()
   const host = document.createElement('div')
   document.body.append(host)
-  render(<Harness />, host)
+  const fetchAnswer = async () => Response.json({ data: { session: { signedIn: false, name: null, avatar: null, handle: null, accounts: [] } } })
+  const client = new Client({ url: '/annotations-harness', exchanges: [fetchExchange], fetch: fetchAnswer, preferGetMethod: false })
+  render(<Provider value={client}><Harness /></Provider>, host)
 }

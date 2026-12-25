@@ -49,7 +49,7 @@ test('heads comments with the full count, cuts a long one at four lines, and kee
   await expect(host.locator('.heading')).toHaveText('2,412,345 Comments')
   await expect(host.getByRole('searchbox', { name: 'Search comments' })).toBeVisible()
   const first = host.locator('.comment').first()
-  // signed out too, as on youtube.com, where it leads to sign-in
+  // signed out too, as on youtube.com
   await expect(first.getByRole('button', { name: 'Reply', exact: true })).toBeVisible()
   await expect(first.getByRole('button', { name: 'Read more' })).toHaveCount(0)
 

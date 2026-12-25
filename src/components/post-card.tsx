@@ -15,7 +15,7 @@ import { Check, ChevronLeft, ChevronRight, Close, Comments as MessageSquareText,
 import { FTUBE_ORIGIN } from '../origins'
 import { copyShareLink } from '../player/quick-share'
 import { useSession } from '../session'
-import { signIn } from '../sign-in'
+import { askToSignIn } from '../sign-in'
 import { CreatorLink } from './creator-link'
 import { lineFor } from './data-failure'
 import { ReadMore } from './read-more'
@@ -496,7 +496,7 @@ const PostActions = ({ post }: { post: PostCardData }) => {
 
   const rate = (target: 'LIKE' | 'DISLIKE') => {
     if (ready && !signedIn) {
-      signIn()
+      askToSignIn(target === 'LIKE' ? 'Liking' : 'Disliking')
       return
     }
     const token = post.actionsToken

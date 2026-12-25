@@ -9,8 +9,9 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 
 import { FollowButton } from '../components/follow-button'
 import { useToggleSubscription } from '../components/subscribe-button'
+import { playsAsNobody } from '../engine/signed-in'
 import { useSession } from '../session'
-import { signIn } from '../sign-in'
+import { askToSignIn } from '../sign-in'
 import { openOnClick, upNextHref } from './end-screen'
 import { pictureOf, placeElement, showsAt } from './end-screen-layout'
 
@@ -522,7 +523,7 @@ const ChannelSubscribe = ({ channel, subscribed }: { channel: ChannelLike, subsc
   }, [])
   const onClick = () => {
     if (!signedIn) {
-      signIn()
+      askToSignIn('Subscribing')
       return
     }
     void toggle(channel.id, on, (restored) => {
@@ -584,10 +585,13 @@ const ElementView = (
             ? (
               <>
                 <a className='card-title' href={href} target='_blank' rel='noopener' tabIndex={-1}>{element.title}</a>
-                <ChannelSubscribe
-                  channel={{ id: element.channelId, name: element.title, avatar: element.image }}
-                  subscribed={element.subscribed}
-                />
+                {/* nobody subscribes from a player that another app shows */}
+                {!playsAsNobody() && (
+                  <ChannelSubscribe
+                    channel={{ id: element.channelId, name: element.title, avatar: element.image }}
+                    subscribed={element.subscribed}
+                  />
+                )}
               </>
             )
             : <span className='card-title'>{element.title}</span>}
