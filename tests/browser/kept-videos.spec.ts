@@ -166,6 +166,7 @@ test('a kept video plays without a connection in a page opened then, with its ca
   await kept.getByRole('link', { name: 'First Search Video' }).click()
   await expect.poll(() => at(page), { timeout: 30_000 }).toBeGreaterThan(1)
   expect(await wide(page)).toBe(256)
+  await expect(player(page).locator('[data-control-id="time"]')).toHaveText(/ \/ 0:17$/)
   await expect(page.getByRole('heading', { name: 'First Search Video', level: 1 })).toBeVisible()
   await page.keyboard.press('c')
   await expect(player(page).getByText('Hello from the train')).toBeVisible()

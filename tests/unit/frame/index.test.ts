@@ -172,6 +172,12 @@ it('opens a hover preview on a watch page read with its card\'s params, and a cl
   expect(vi.mocked(getSabrSource).mock.calls).toEqual([['video-1', 'params-1'], ['video-2', undefined]])
 })
 
+it('gives the player YouTube\'s own length of a video beside its stream\'s', async () => {
+  vi.mocked(getSabrSource).mockReset().mockResolvedValue({ isLive: false, lengthSeconds: 214, captions: [], storyboards: [] } as unknown as SabrSource)
+  vi.mocked(createSabrSession).mockImplementation(() => sessionOf(untilCancelled))
+  expect((await call('openPlayback', 'video-1')).result).toMatchObject({ durationMs: 213_000, lengthSeconds: 214 })
+})
+
 it('keeps a live manifest\'s DVR window across a session refresh, before the new session names one', async () => {
   vi.mocked(getSabrSource).mockReset().mockResolvedValue({ isLive: true, captions: [], storyboards: [] } as unknown as SabrSource)
   const delivered = (from: number) => Array.from({ length: 4 }, (_, index) => ({ sequenceNumber: from + index, startMs: (from + index) * 5_000, durationMs: 5_000 }))
