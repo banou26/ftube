@@ -847,7 +847,10 @@ export const normalizeChannel = (input: unknown, fallbackId?: string): SourceCha
   const view = header?.content
   const parts = metadataTexts(view?.metadata)
   const handle = text(header?.channel_handle) ?? parts.find((part) => part.startsWith('@'))
-  const details = parts.filter((part) => part !== handle)
+  // by their words, as a topic channel sends videos alone and a person's pronouns ("he") stand before both (2026-12-25)
+  const subscribers = parts.find((part) => / subscribers?$/.test(part))
+  const videos = parts.find((part) => / videos?$/.test(part))
+  const pronouns = parts.find((part) => ![handle, subscribers, videos].includes(part))
   // the legacy header badges its author, the page header its title
   const fromAuthor = authorBadges(header?.author)
   const fromTitle = iconBadges(runIcons(view?.title?.text))
@@ -872,8 +875,9 @@ export const normalizeChannel = (input: unknown, fallbackId?: string): SourceCha
       ?? thumbnail(view?.image?.avatar?.image ?? view?.image?.image ?? view?.animated_image?.image, AVATAR_WIDTH)
       ?? thumbnail(topic?.avatar ?? header?.box_art, AVATAR_WIDTH),
     handle,
-    subscriberCountText: text(header?.subscribers) ?? details[0] ?? presentText(topic?.subtitle),
-    videoCountText: text(header?.videos_count) ?? details[1],
+    pronouns,
+    subscriberCountText: text(header?.subscribers) ?? subscribers ?? presentText(topic?.subtitle),
+    videoCountText: text(header?.videos_count) ?? videos,
     banner: thumbnail(header?.banner) ?? thumbnail(view?.banner?.image),
     description: channel.metadata?.description ?? text(view?.description?.description),
     tags,

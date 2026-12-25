@@ -10,6 +10,8 @@ export type SourceChannel = {
   name: string
   avatar?: string
   handle?: string
+  // "she/her", as the header of the channel's page has them
+  pronouns?: string
   subscriberCountText?: string
   videoCountText?: string
   banner?: string

@@ -62,6 +62,7 @@ const CHANNEL_VIEW_QUERY = gql(`
         name
         avatar
         handle
+        pronouns
         subscriberCountText
         videoCountText
         banner
@@ -629,7 +630,7 @@ export const ChannelPage = ({ id, base, tab }: { id: string, base: string, tab?:
   const activeHandle = normalizeHandle(sessionHandle)
   const isOwnChannel = channel?.isOwnChannel === true
     || (signedIn && Boolean(activeHandle) && activeHandle === normalizeHandle(channel?.handle))
-  const metaParts = [handle, channel?.subscriberCountText, channel?.videoCountText]
+  const metaParts = [handle, channel?.pronouns, channel?.subscriberCountText, channel?.videoCountText]
     .filter(part => part != null && part.length > 0)
   const meta = metaParts.length > 0 ? metaParts.join(' • ') : undefined
   // youtube.com's tabs open under the channel's handle whichever address it was opened at

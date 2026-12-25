@@ -24,6 +24,8 @@ type Channel {
   name: String!
   avatar: String
   handle: String
+  # "she/her", as the header of the channel's page has them.
+  pronouns: String
   subscriberCountText: String
   videoCountText: String
   banner: String
