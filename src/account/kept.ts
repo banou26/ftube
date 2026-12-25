@@ -28,6 +28,11 @@ const full = Promise.withResolvers<void>()
 /** Settles once the browser has no room for a value: what a person does from then on is gone at the next visit. */
 export const storageFull = full.promise
 
+/** For a store of its own that could not write: a storage that cannot even be reached is blocked, not full. */
+export const noteFull = () => {
+  if (browserStorage()) full.resolve()
+}
+
 /** The time of an edit: later than the copy it replaces whatever this clock says, or a slow clock's edit would lose to the one before it. */
 export const stamp = (after = 0) => Math.max(Date.now(), after + 1)
 

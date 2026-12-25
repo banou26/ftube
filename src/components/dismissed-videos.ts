@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 
+import { noteFull } from '../account/kept'
+
 export const DISMISSED_KEY = 'yt-client:dismissed'
 const MAX_ENTRIES = 500
 
@@ -93,7 +95,7 @@ const publish = (next: DismissedState) => {
       persisted = false
     }
   } catch {
-    // storage unavailable (private mode or quota)
+    noteFull()
     cachedRaw = undefined
     persisted = false
   }

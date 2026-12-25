@@ -12,6 +12,7 @@ import type { SeekHandle } from './theme/seek-handle'
 
 import { useEffect, useState } from 'preact/hooks'
 
+import { noteFull } from './account/kept'
 import { commentView } from './comments/views'
 import {
   cloneDefaultEmojiPickerSettings,
@@ -561,6 +562,7 @@ const write = (saved: Settings, next: Settings, values: Partial<Settings>): Sett
     localStorage.setItem(STORAGE_KEY, JSON.stringify(values))
     unsaved = {}
   } catch {
+    noteFull()
     // while nothing can be read either, `saved` is this tab's own copy, which holds the changes refused before
     unsaved = { ...(readStored() === undefined ? unsaved : {}), ...pick(next, differing(next, saved)) }
   }

@@ -2,6 +2,7 @@ import type { HomePreferences } from './home-tags'
 
 import { useEffect, useState } from 'preact/hooks'
 
+import { noteFull } from '../account/kept'
 import { fill, keepUnknown } from '../merge'
 import { homePreferences } from './home-tags'
 import { normalizeHexColor } from '../theme/palette'
@@ -389,6 +390,7 @@ const commit = (next: FeedViewSettings, serialized = keepUnknown(readRaw(), pars
     cachedRaw = serialized
     persisted = true
   } catch {
+    noteFull()
     // storage unavailable (private mode or quota): in-memory state stays authoritative
     cachedRaw = undefined
     persisted = false
