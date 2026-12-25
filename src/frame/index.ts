@@ -273,18 +273,21 @@ const buildApi = (): FrameApi => {
       if (!entry) throw new Error(`youtube: unknown playback session ${request.sessionId}`)
       return requestPlaybackSegment(entry, request, progress)
     },
-    liveManifest: async (id) => {
+    liveManifest: async (id, playerMs) => {
       const entry = sessions.get(id)
       if (!entry) throw new Error(`youtube: unknown playback session ${id}`)
-      entry.player.startLivePump()
+      entry.player.startLivePump(playerMs)
       const deadline = Date.now() + LIVE_REFRESH_WAIT_MS
       for (;;) {
         const manifest = liveManifestFor(entry)
-        if (manifest) {
+        const late = Date.now() > deadline
+        // a player that went on to live asks for nothing there until the manifest lists it
+        const short = playerMs > entry.player.liveEndMs + entry.player.targetDurationMs
+        if (manifest && (late || !short)) {
           entry.lastLiveManifest = manifest
           return manifest
         }
-        if (Date.now() > deadline) break
+        if (late) break
         await new Promise((resolve) => setTimeout(resolve, 100))
       }
       if (entry.lastLiveManifest) return entry.lastLiveManifest

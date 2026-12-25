@@ -203,10 +203,12 @@ export const buildLiveManifest = (
   }
 
   // presentation time IS media time: an S entry's `t` is the stream's own clock, which is also the `startMs` the SABR session reports
-  const availabilityStart = new Date(liveAnchor(anchorMs, nowMs, endMs)).toISOString()
+  const anchor = liveAnchor(anchorMs, nowMs, endMs)
+  const availabilityStart = new Date(anchor).toISOString()
   const publishTime = new Date(nowMs).toISOString()
 
-  const shiftDepth = Math.max(endMs - timelineStartMs, targetMs)
+  // to where the stream is by now, which is not loaded while the player is paused
+  const shiftDepth = Math.max(nowMs - anchor - timelineStartMs, targetMs)
 
   // Shaka keeps the first manifest's delay for the whole session (shaka-player 4.16, outside low-latency mode), and a live
   // open lists 1 to 3 segments, so the live start is the first listed segment and the buffer grows from there

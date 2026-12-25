@@ -278,7 +278,7 @@ const installScheme = () => {
       bridge = bridges.get(url.searchParams.get('session') ?? '')
       if (!bridge) throw new Error('shaka: playback session is closed')
       if (requestType === shaka.net.NetworkingEngine.RequestType.MANIFEST) {
-        const manifest = bridge.initialLiveManifest ?? await bridge.api.liveManifest(bridge.session.id)
+        const manifest = bridge.initialLiveManifest ?? await bridge.api.liveManifest(bridge.session.id, bridge.video.currentTime * 1_000)
         bridge.initialLiveManifest = undefined
         if (isAborted) throw abortError(uri)
         ;(globalThis as { __liveManifest?: unknown }).__liveManifest = { at: Math.round(performance.now()), manifest }

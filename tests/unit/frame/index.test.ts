@@ -202,7 +202,7 @@ it('keeps a live manifest\'s DVR window across a session refresh, before the new
   const next = liveSession(async () => ({}) as never, delivered(1_010))
   vi.mocked(createSabrSession).mockReset().mockReturnValueOnce(first).mockReturnValueOnce(next)
   const id = ((await call('openPlayback', 'live-1')).result as PlaybackSession).id
-  const manifest = async () => (await call('liveManifest', id)).result as string
+  const manifest = async () => (await call('liveManifest', id, 0)).result as string
   const startNumber = (text: string) => text.match(/startNumber="(\d+)"/)?.[1]
   expect(startNumber(await manifest())).toBe('100')
   await call('requestSegment', { ...segment('a', id), sequenceNumber: 1_003 })
@@ -211,6 +211,32 @@ it('keeps a live manifest\'s DVR window across a session refresh, before the new
   // the refreshed session's own newest segment, on the window the first session named
   expect(refreshed).toContain(`<S t="${1_013 * 5_000}" d="5000"/>`)
   expect(startNumber(refreshed)).toBe('100')
+})
+
+it('names what a player that went on to live is at, as soon as it has come', async () => {
+  vi.mocked(getSabrSource).mockReset().mockResolvedValue({ isLive: true, captions: [], storyboards: [] } as unknown as SabrSource)
+  const delivered = (sequenceNumber: number) => ({ sequenceNumber, startMs: sequenceNumber * 5_000, durationMs: 5_000 })
+  const videoFormat = { ...video, mimeType: 'video/mp4; codecs="avc1.4d401f"', bitrate: 1, width: 640, height: 360 }
+  const live = {
+    ...sessionOf(async () => ({}) as never),
+    videoFormats: [videoFormat],
+    audioFormats: [],
+    videoFormat,
+    targetDurationMs: 5_000,
+    liveSegments: [delivered(1_000)],
+    liveEndMs: 1_001 * 5_000,
+    startLivePump: vi.fn(),
+  }
+  vi.mocked(createSabrSession).mockReset().mockReturnValue(live as unknown as Session)
+  const id = ((await call('openPlayback', 'live-1')).result as PlaybackSession).id
+  // a paused player is told what there is at once
+  expect((await call('liveManifest', id, 999 * 5_000)).result).toContain('<S t="5000000" d="5000"/>')
+  live.startLivePump.mockImplementation(() => setTimeout(() => {
+    live.liveSegments.push(delivered(1_200))
+    live.liveEndMs = 1_201 * 5_000
+  }, 300))
+  expect((await call('liveManifest', id, 1_199 * 5_000)).result).toContain('<S t="6000000" d="5000"/>')
+  expect(live.startLivePump).toHaveBeenLastCalledWith(1_199 * 5_000)
 })
 
 it('answers the end screen of the plain page an intent prefetch read, which a card\'s playback leaves out', async () => {

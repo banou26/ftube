@@ -5,6 +5,7 @@ import { LiveMetadata, MediaHeader, NextRequestPolicy, StreamProtectionStatus, U
 import type { SabrSource } from '../../../src/frame/innertube'
 import type { SegmentRequest } from '../../../src/frame/protocol'
 import { egressFetch } from '../../../src/frame/egress'
+import { contiguousTail } from '../../../src/frame/live-manifest'
 import { createSabrSession, LIVE_HEAD_MS } from '../../../src/frame/sabr'
 
 vi.mock('../../../src/frame/egress', () => ({ egressFetch: vi.fn() }))
@@ -80,7 +81,8 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
    5 s. A request past the head is held until that segment exists, or answered with status 3, but one at LIVE_HEAD_MS,
    where youtube.com's live player opens, is answered with the segment two behind the head (measured 2026-11-11). */
 let openedAt = 0
-const head = () => HEAD + Math.floor((Date.now() - openedAt) / 5_000)
+let stoppedAt: number | undefined
+const head = () => HEAD + Math.floor(((stoppedAt ?? Date.now()) - openedAt) / 5_000)
 let pastHead: 'hold' | 'status 3' = 'hold'
 let status: number | undefined
 // the status of the next answer only, with no media and no LIVE_METADATA, as a status 3 answer was measured
@@ -188,6 +190,7 @@ describe('a live SABR session on a stream with a DVR window', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     openedAt = Date.now()
+    stoppedAt = undefined
     pastHead = 'hold'
     status = undefined
     nextStatus = undefined
@@ -453,6 +456,59 @@ describe('a live SABR session on a stream with a DVR window', () => {
     }
     expect(Math.min(...listed(session))).toBeGreaterThanOrEqual(Math.min(...newest))
     session.close()
+  })
+
+  describe('of a paused player', () => {
+    // paused for ten minutes, a second after it opened
+    const paused = async () => {
+      const session = await open()
+      await session.requestSegment(media('134:', HEAD))
+      await vi.advanceTimersByTimeAsync(600_000)
+      return session
+    }
+
+    it('loads half a minute past what the player wanted last, and no more', async () => {
+      const session = await paused()
+      expect(listed(session)).toEqual([-2, -1, 0, 1, 2, 3, 4, 5, 6].map(step => HEAD + step))
+      expect(asked.at(-1)!.at - openedAt).toBeLessThan(60_000)
+      session.close()
+    })
+
+    it('goes on from there when the player does, always as far ahead of it', async () => {
+      const session = await paused()
+      const before = asked.length
+      for (let sequence = HEAD + 1; sequence <= HEAD + 20; sequence++) {
+        const answer = session.requestSegment(media('134:', sequence))
+        await vi.advanceTimersByTimeAsync(500)
+        expect(sequenceOf((await answer).data!)).toEqual({ itag: 134, sequence })
+      }
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(asked.slice(before).map(({ playerTimeMs }) => playerTimeMs)).toEqual(Array.from({ length: 20 }, (_, index) => middleOf(HEAD + 7 + index)))
+      session.close()
+    })
+
+    it('loads nothing of what the player leaves out as it goes to live', async () => {
+      const session = await paused()
+      const before = asked.length
+      session.startLivePump(startMsOf(head() - 1))
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(asked.slice(before).map(({ playerTimeMs }) => playerTimeMs)).toEqual([LIVE_HEAD_MS, middleOf(head() - 1), middleOf(head()), middleOf(head() + 1)])
+      expect(contiguousTail(session.liveSegments).map(({ sequenceNumber }) => sequenceNumber)).toEqual([head() - 2, head() - 1, head()])
+      session.close()
+    })
+
+    it('asks for the head of a stream that stopped only as often as the player says that it is past it', async () => {
+      const session = await open()
+      stoppedAt = Date.now()
+      const before = asked.length
+      await vi.advanceTimersByTimeAsync(600_000)
+      for (let time = 0; time < 20; time++) {
+        session.startLivePump(startMsOf(HEAD + 100))
+        await vi.advanceTimersByTimeAsync(2_500)
+      }
+      expect(asked.length - before).toBeLessThan(5)
+      session.close()
+    })
   })
 
   describe('hours behind the head, where the manifest counts back in even steps', () => {

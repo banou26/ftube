@@ -102,6 +102,14 @@ describe('live manifest', () => {
     expect(build({ segments: [first!], windowStartMs: first!.startMs - 8_636 * 5_000 })).toContain('suggestedPresentationDelay="PT5.000S"')
   })
 
+  it('reaches as far back from where the stream is by now, though nothing more of it came while the player was paused', () => {
+    const segments = delivered(4_717, 4)
+    const [nowMs, windowStartMs] = [Date.UTC(2026, 6, 28, 12, 0, 0), segments[0]!.startMs - 1_000_000]
+    const pausedAt = liveAnchor(undefined, nowMs, timelineEndMs(segments)!)
+    expect(build({ segments, windowStartMs })).toContain('timeShiftBufferDepth="PT1020.000S"')
+    expect(build({ segments, windowStartMs, nowMs: nowMs + 600_000, anchorMs: pausedAt })).toContain('timeShiftBufferDepth="PT1620.000S"')
+  })
+
   it('counts the window\'s whole segments before the first delivered one', () => {
     expect(earlierSegments(100_000, 5_000, 50_000)).toBe(10)
     expect(earlierSegments(100_000, 5_000, 50_001)).toBe(9)

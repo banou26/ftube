@@ -76,6 +76,8 @@ const LIVE_SEGMENT_WAIT_MS = 20_000
 const LIVE_TIMELINE_LIMIT = 48
 // a live session keeps answers from this many segments behind the server's head on, and its pump starts there when the opening answer brought no segment
 const LIVE_START_SEGMENTS = 3
+// how much of a live stream is loaded past what the player asked for last
+const LIVE_AHEAD_MS = 30_000
 const LIVE_REFUSALS = 2
 
 const bytes = (value: ArrayBuffer | ArrayBufferView | null | undefined) => {
@@ -1200,6 +1202,8 @@ export const createSabrSession = (
   let livePumpStopped = false
   // a position the server keeps answering with no media
   let refused: { atMs: number, count: number } | undefined
+  // what the player asked for last, or where it is
+  let wantedMs: number | undefined
 
   const stopLivePumpForRefresh = (reason: string, status?: number) => {
     livePumpStopped = true
@@ -1218,6 +1222,18 @@ export const createSabrSession = (
           continue
         }
         const fromMs = liveEndMs()
+        const aheadMs = wantedMs === undefined ? 0 : fromMs - wantedMs
+        // the player is paused, or plays further back
+        if (aheadMs > LIVE_AHEAD_MS) {
+          await withAbort(cacheChange, closeController.signal)
+          continue
+        }
+        // it went on from there to live, and nobody watches what is in between
+        const toHead = aheadMs < -targetDurationMs
+        if (toHead) {
+          wantedMs = undefined
+          resetBufferTracking()
+        }
         /* NOT on `chain`: at the head the server holds this request until the next segment exists (about one segment,
            measured 4.4 to 5.5 s), and every cached answer queued behind it waited as long. So it runs beside Shaka's
            requests on the one adapter: they share its request counter (each answer finds its own metadata by `rn`), its
@@ -1226,7 +1242,7 @@ export const createSabrSession = (
         const response = await execute(
           `sabr://${leadTrack}?key=${encodeURIComponent(leadFormat().key)}`,
           {},
-          insideLiveSegment(fromMs),
+          toHead ? LIVE_HEAD_MS : insideLiveSegment(fromMs),
           false,
           seekGeneration,
           () => {},
@@ -1280,7 +1296,12 @@ export const createSabrSession = (
     }
   }
 
-  const ensureLivePump = () => {
+  /** Keeps a live stream coming to its player, which is at `playerMs` or wants what is there. */
+  const ensureLivePump = (playerMs?: number) => {
+    if (playerMs) {
+      wantedMs = playerMs
+      notifyCacheChange()
+    }
     if (!source.isLive || livePump || livePumpStopped || closeController.signal.aborted) return
     livePump = runLivePump().finally(() => {
       livePump = undefined
@@ -1556,7 +1577,7 @@ export const createSabrSession = (
       const awaitLiveSequence = async (sequenceNumber: number): Promise<SegmentEnvelope> => {
         const deadline = Date.now() + LIVE_SEGMENT_WAIT_MS
         const fetchSignal = signal ? AbortSignal.any([signal, closeController.signal]) : closeController.signal
-        ensureLivePump()
+        ensureLivePump(request.startTimeMs)
         let fetches = 0
         // an address answered with no media is asked once more, which names the ad cuepoint the answer announced
         let allowed = 1
