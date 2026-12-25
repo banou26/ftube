@@ -527,15 +527,17 @@ const style = css`
     color: var(--text-primary);
   }
 
-  html[data-page-backdrop='true'] & .title,
-  html[data-page-backdrop='true'] & .labels,
-  html[data-page-backdrop='true'] & .publisher-note,
-  html[data-page-backdrop='true'] & .owner-text {
-    text-shadow: var(--ambient-glass-text-shadow);
-  }
-
   .watch-facts {
     margin-top: 0.6rem;
+  }
+
+  /* what lies under these can be as light as the text: the glow of a white video, or the visitor's own background */
+  .title,
+  .labels,
+  .publisher-note,
+  .owner-text,
+  .watch-facts {
+    text-shadow: var(--ambient-glass-text-shadow);
   }
 
   .owner-row .watch-facts {

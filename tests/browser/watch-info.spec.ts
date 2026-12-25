@@ -87,10 +87,9 @@ test('the line on a broadcaster stands above the description, with its source in
   expect((await line.boundingBox())!.y).toBeLessThan((await host.locator('.about').boundingBox())!.y)
 })
 
-test('the labels and the line on a broadcaster have a shadow over a page background, as the title has', async ({ page }) => {
+test('what stands around a video has a shadow, so that it can be read over the glow of a white one', async ({ page }) => {
   const host = await watch(page, { badges: ['AI'], publisherNote: [{ text: 'PBS is an American public broadcast service.' }] })
-  await page.evaluate(() => { document.documentElement.dataset.pageBackdrop = 'true' })
-  for (const part of ['h1', '.labels', '.publisher-note']) await expect(host.locator(part)).toHaveCSS('text-shadow', /rgba/)
+  for (const part of ['h1', '.labels', '.publisher-note', '.owner-text', '.watch-facts']) await expect(host.locator(part)).toHaveCSS('text-shadow', /rgba/)
 })
 
 test('views and date use white text and icons on dark Watch and dark ink in light mode', async ({ page }) => {
