@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 
 import { installEngineHook } from './mock-engine'
 import { installYouTubeSession } from './mock-youtube-session'
-import { expect, test } from './test'
+import { answerLookups, expect, test } from './test'
 
 /* The real app, signed out, over an engine that answers for YouTube. A video's title is its name here. */
 
@@ -214,6 +214,30 @@ test('a followed channel gets the picture that its videos come with', async ({ p
     now: { video: { durationSeconds: 600, channel: { id: channelOf('a').id, name: 'Channel a', avatar: `https://yt3.googleusercontent.com/${channelOf('a').id}=s68-c-k` } } },
   })
   await expect(card(page, 'video').locator(pictureOf(channelOf('a').id))).toBeAttached({ timeout: 60_000 })
+})
+
+test('the followed channels go out in a file, which brings the same ones to an empty browser', async ({ page, browser }) => {
+  const follows = ['Trees, "tall" ones', '=1+1', 'Two\nlines', '食べ物'].map((name, index) => ({ ...channelOf('dcba'[index]!), name }))
+  await open(page, { channels: {} }, '/feed/channels', { follows })
+  const [download] = await Promise.all([
+    page.waitForEvent('download', { timeout: 60_000 }),
+    page.getByRole('main').getByRole('button', { name: 'Export', exact: true }).click({ timeout: 60_000 }),
+  ])
+  expect(download.suggestedFilename()).toBe('subscriptions.csv')
+
+  const context = await browser.newContext()
+  await answerLookups(context)
+  const empty = await context.newPage()
+  await open(empty, { channels: {} }, '/feed/channels')
+  await empty.getByRole('main').getByRole('button', { name: 'Import from YouTube', exact: true }).click({ timeout: 60_000 })
+  await expect(empty.getByRole('button', { name: 'Export', exact: true })).toHaveCount(0)
+  await empty.getByLabel('Export from Google Takeout').setInputFiles(await download.path())
+  await expect(empty.getByText('Following 4 channels', { exact: true })).toBeVisible()
+  await expect(empty.getByRole('main').getByRole('button', { name: 'Export', exact: true })).toBeVisible()
+  expect(await empty.evaluate(() =>
+    (JSON.parse(localStorage.getItem('yt-client:follows')!) as { follows: ReturnType<typeof channelOf>[] }).follows.map(({ id, name }) => ({ id, name })),
+  )).toEqual(follows.map(({ id, name }) => ({ id, name })))
+  await context.close()
 })
 
 test('signed out, a new group takes its channels from those that are followed, and so does an empty one', async ({ page }) => {

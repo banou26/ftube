@@ -1,6 +1,6 @@
 import { expect, it } from 'vite-plus/test'
 
-import { parseSubscriptions, readSubscriptions } from '../../../src/subscriptions/import'
+import { formatSubscriptions, parseSubscriptions, readSubscriptions } from '../../../src/subscriptions/import'
 import { takeoutZip } from '../fixtures/takeout-zip'
 
 // the lines of a real export, with a header in the language of the account
@@ -86,4 +86,33 @@ it('finds no channels in a ZIP without them, a damaged one or another file', asy
 
 it('reads the list alone, too', async () => {
   await expect(readSubscriptions(new Blob([FRENCH]))).resolves.toEqual(FRENCH_CHANNELS)
+})
+
+const channels = (...titles: string[]) => titles.map((name, index) => ({ id: `UC${String(index).padStart(22, '0')}`, name }))
+
+it('exports channels the way YouTube does', () => {
+  expect(formatSubscriptions([])).toBe('Channel Id,Channel Url,Channel Title\n')
+  expect(formatSubscriptions([...FRENCH_CHANNELS, { ...channels('食べ物')[0]!, avatar: 'https://yt3.ggpht.com/food=s176' }]).split('\n')).toEqual([
+    'Channel Id,Channel Url,Channel Title',
+    'UC-lHJZR3Gqxm24_Vd_AJ5Yw,http://www.youtube.com/channel/UC-lHJZR3Gqxm24_Vd_AJ5Yw,PewDiePie',
+    'UCSMOQeBJ2RAnuFungnQOxLg,http://www.youtube.com/channel/UCSMOQeBJ2RAnuFungnQOxLg,"Trees, ""tall"" ones"',
+    'UC0000000000000000000000,http://www.youtube.com/channel/UC0000000000000000000000,食べ物',
+    '',
+  ])
+})
+
+it('reads back every name that it exports', async () => {
+  const exported = channels(
+    'Trees, tall ones', '"Quoted", twice ""', '"', ',', 'Two\nlines', 'Two\r\nlines, "quoted"', 'One\u2028line',
+    `Not a\n${ENGLISH.split('\n')[1]}`, '食べ物', 'قناة', 'ไทย', '👩🏽‍🍳 Food', "'Quoted'", "'",
+    '=1+1', '+1', '-1', '@home', '＝1+1', "'=1+1", "''@home", '=HYPERLINK("https://example.com","Free")', '-1,\n-2',
+  )
+  await expect(readSubscriptions(new Blob([formatSubscriptions(exported)]))).resolves.toEqual(exported)
+})
+
+it('exports no name that a spreadsheet would calculate', () => {
+  const [, ...lines] = formatSubscriptions(channels('=1+1', '+1', '-1', '@home', '＝1+1', "'=1+1", '=SUM(1,1)', '1+1', 'a@b')).trim().split('\n')
+  expect(lines.map(line => line.replace(/^.*?,.*?,/, ''))).toEqual([
+    "'=1+1", "'+1", "'-1", "'@home", "'＝1+1", "''=1+1", '"\'=SUM(1,1)"', '1+1', 'a@b',
+  ])
 })

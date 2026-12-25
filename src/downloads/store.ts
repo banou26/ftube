@@ -322,7 +322,7 @@ const updateItem = (id: string, patch: Partial<DownloadItem>, persist = false) =
   saveHistory(finished => [changed, ...finished.filter((entry) => entry.id !== id)])
 }
 
-const triggerBrowserSave = (blobUrl: string, filename: string) => {
+export const triggerBrowserSave = (blobUrl: string, filename: string) => {
   if (typeof document === 'undefined') return
   const link = document.createElement('a')
   link.href = blobUrl

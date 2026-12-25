@@ -24,6 +24,7 @@ import { ProgressBar } from '../components/ui/progress-bar'
 import { Dialog } from '../components/ui/dialog'
 import { showToast } from '../components/ui/toast'
 import { VerifiedBadge } from '../components/verified-badge'
+import { triggerBrowserSave } from '../downloads/store'
 import { gql } from '../generated'
 import { groupHrefFor, groupTreeOrder, useGroups } from '../groups/store'
 import { useSession } from '../session'
@@ -31,6 +32,7 @@ import { signIn } from '../sign-in'
 import { useChannelPages } from '../subscriptions/channel-pages'
 import { useSubscriptionDirectory } from '../subscriptions/directory'
 import { byName, useFollows } from '../subscriptions/follows'
+import { formatSubscriptions } from '../subscriptions/import'
 import { RecentActivity } from '../subscriptions/recent-activity'
 import { showUndoableToast } from '../undo'
 import {
@@ -813,6 +815,14 @@ const FeedChannelsPage = () => {
           {groups.some(group => group.id === groupId) && <Link href={groupHrefFor(groupId)}>Open group feed</Link>}
           <Link href='/feed/groups'>Manage groups</Link>
           {follows && <ImportFollows />}
+          {follows && (
+            <button
+              type='button'
+              onClick={() => triggerBrowserSave(URL.createObjectURL(new Blob([formatSubscriptions(follows)], { type: 'text/csv' })), 'subscriptions.csv')}
+            >
+              Export
+            </button>
+          )}
         </div>
       </div>
       <div className='controls'>

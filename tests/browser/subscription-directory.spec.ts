@@ -26,6 +26,8 @@ test('matches the final creator past 20 pages while keeping directory and guide 
   const main = host.getByRole('main')
   const guide = host.getByRole('navigation', { name: 'Guide' })
   await expect(main.locator('.count')).toHaveText('1100 channels')
+  // Google itself exports what a YouTube account is subscribed to
+  await expect(main.getByRole('button', { name: 'Export', exact: true })).toHaveCount(0)
   const rows = main.locator('.list .row')
   await expect(rows).toHaveCount(48)
   const next = main.getByRole('button', { name: 'Next directory page' })
