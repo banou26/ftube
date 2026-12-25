@@ -1,8 +1,10 @@
+import type { Page } from '@playwright/test'
+
 import { expect, test } from './test'
 
 const HARNESS = '/tests/browser/fixtures/live-chat-harness.tsx'
 
-test('supports hide/show toggle, Top/Live view switching, pinned banner, emojis, reactions, and mentions', async ({ page }) => {
+const openChat = async (page: Page) => {
   await page.goto('/privacy')
   const harness = page.locator('[data-live-chat-harness]')
   await expect(async () => {
@@ -14,6 +16,11 @@ test('supports hide/show toggle, Top/Live view switching, pinned banner, emojis,
     }
     await expect(harness).toBeAttached({ timeout: 5_000 })
   }).toPass({ timeout: 120_000 })
+  return harness
+}
+
+test('supports hide/show toggle, Top/Live view switching, pinned banner, emojis, reactions, and mentions', async ({ page }) => {
+  const harness = await openChat(page)
 
   const chat = harness.getByRole('region', { name: 'Live chat' })
   await expect(chat).toBeVisible()
@@ -168,17 +175,7 @@ test('makes avatars in live chat messages and pinned banner clickable channel li
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await page.route('**/__yt_engine__/**', route => route.abort())
-  await page.goto('/privacy')
-  const harness = page.locator('[data-live-chat-harness]')
-  await expect(async () => {
-    if (await harness.count() === 0) {
-      await page.evaluate(async (path) => {
-        const mod = await import(path) as typeof import('./fixtures/live-chat-harness')
-        mod.mountLiveChatHarness()
-      }, HARNESS)
-    }
-    await expect(harness).toBeAttached({ timeout: 5_000 })
-  }).toPass({ timeout: 120_000 })
+  const harness = await openChat(page)
 
   const chat = harness.getByRole('region', { name: 'Live chat' })
   await expect(chat).toBeVisible()
@@ -193,17 +190,7 @@ test('makes avatars in live chat messages and pinned banner clickable channel li
 })
 
 test('a press reaches the line under it while new lines come in', async ({ page }) => {
-  await page.goto('/privacy')
-  const harness = page.locator('[data-live-chat-harness]')
-  await expect(async () => {
-    if (await harness.count() === 0) {
-      await page.evaluate(async (path) => {
-        const mod = await import(path) as typeof import('./fixtures/live-chat-harness')
-        mod.mountLiveChatHarness()
-      }, HARNESS)
-    }
-    await expect(harness).toBeAttached({ timeout: 5_000 })
-  }).toPass({ timeout: 120_000 })
+  const harness = await openChat(page)
   const chat = harness.getByRole('region', { name: 'Live chat' })
   const say = (words: string) => page.evaluate((words) => {
     window.__liveChatHarness?.pushPage({
@@ -226,21 +213,46 @@ test('a press reaches the line under it while new lines come in', async ({ page 
   await page.mouse.up()
 })
 
+test('the chat stays at its newest line when the browser goes back to a place it left, but not when the reader does', async ({ page }) => {
+  const chat = (await openChat(page)).getByRole('region', { name: 'Live chat' })
+  const long = 'A message of a few lines. '.repeat(8)
+  const goBack = (said: string[][], reader?: string) => chat.locator('.log').evaluate(async (log, { said, long, reader }) => {
+    // Safari has none
+    log.style.overflowAnchor = 'none'
+    const say = async (texts: string[]) => {
+      const items = texts.map(text => ({ id: `${Math.random()}`, kind: 'TEXT', text, runs: [{ text }], author: { id: 'UCdave', name: 'Dave', handle: '@dave' } }))
+      window.__liveChatHarness?.pushPage({ items })
+      while (!log.querySelector(`[data-chat-id='${items.at(-1)!.id}']`)) await new Promise(requestAnimationFrame)
+    }
+    for (const texts of said) await say(texts)
+    const place = log.scrollTop
+    await say([long])
+    if (reader) log.dispatchEvent(new Event(reader))
+    log.scrollTop = place
+  }, { said, long, reader })
+  const latest = chat.getByRole('button', { name: 'Jump to latest', exact: true })
+
+  // as Safari on an iPhone, when two lines come close together. The second time it was the browser that scrolled there, as the
+  // list, which holds 250 lines, lost a long one at its top
+  for (const said of [[[long]], [[long, ...Array<string>(249).fill('Hi')], ['Hi']]]) {
+    await goBack(said)
+    await page.waitForTimeout(500)
+    await expect(latest).toHaveCount(0)
+    expect(await chat.locator('.log').evaluate(log => log.scrollHeight - log.clientHeight - log.scrollTop)).toBeLessThan(2)
+  }
+
+  for (const reader of ['wheel', 'touchmove']) {
+    await goBack([[long]], reader)
+    await latest.click()
+    await expect(latest).toHaveCount(0)
+  }
+})
+
 test('opens reactions tray vertically above trigger on hover, collapses on leave, and toggles pin on click', async ({ page }) => {
   await page.route('https://*.sdbx.app/**', route => route.abort())
   await page.route('https://www.youtube.com/**', route => route.abort())
   await page.route('**/__yt_engine__/**', route => route.abort())
-  await page.goto('/privacy')
-  const harness = page.locator('[data-live-chat-harness]')
-  await expect(async () => {
-    if (await harness.count() === 0) {
-      await page.evaluate(async (path) => {
-        const mod = await import(path) as typeof import('./fixtures/live-chat-harness')
-        mod.mountLiveChatHarness()
-      }, HARNESS)
-    }
-    await expect(harness).toBeAttached({ timeout: 5_000 })
-  }).toPass({ timeout: 120_000 })
+  const harness = await openChat(page)
 
   const chat = harness.getByRole('region', { name: 'Live chat' })
   const toggle = chat.getByRole('button', { name: 'Reactions' })

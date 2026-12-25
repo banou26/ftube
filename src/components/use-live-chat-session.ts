@@ -188,6 +188,8 @@ export const TRANSCRIPT_LIMIT = 250
 export const LIVE_REACTIONS = ['❤️', '😂', '😮', '🎉', '💯'] as const
 
 const PINNED_SLACK_PX = 40
+/** How long a place that the reader did not scroll to can still turn up in a scroll event. */
+const OWN_PLACE_MS = 1_000
 const REACTION_LIFETIME_MS = 1_800
 const MAX_ACTIVE_REACTIONS = 12
 
@@ -312,28 +314,16 @@ export const usePinnedLog = <Lines>(arrived: Lines, hidden = false, scrollKey?: 
   const pinnedRef = useRef(true)
   const lastLogElRef = useRef<HTMLDivElement | null>(null)
   const anchorRef = useRef<ChatScrollAnchor | undefined>(undefined)
-  const programmaticTargetRef = useRef<number | undefined>(undefined)
-  const programmaticTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-
-  useEffect(() => () => {
-    if (programmaticTimerRef.current !== undefined) {
-      clearTimeout(programmaticTimerRef.current)
-      programmaticTimerRef.current = undefined
-    }
-  }, [])
+  // where the script, or the browser as the list got shorter, scrolled to lately. Safari scrolls in a process of its own: of two
+  // places within some 35 ms it goes back to the earlier one for a moment (measured on iOS 26.5)
+  const ownPlacesRef = useRef<{ top: number, at: number }[]>([])
 
   const applyScrollTop = useCallback((log: HTMLElement, nextTop: number) => {
     const maxScroll = Math.max(0, log.scrollHeight - log.clientHeight)
     const target = Math.max(0, Math.min(nextTop, maxScroll))
-    if (Math.abs(log.scrollTop - target) <= 0.5) return
-    log.scrollTop = target
-    const applied = log.scrollTop
-    programmaticTargetRef.current = applied
-    if (programmaticTimerRef.current !== undefined) clearTimeout(programmaticTimerRef.current)
-    programmaticTimerRef.current = setTimeout(() => {
-      programmaticTimerRef.current = undefined
-      programmaticTargetRef.current = undefined
-    }, 100)
+    if (Math.abs(log.scrollTop - target) > 0.5) log.scrollTop = target
+    const at = Date.now()
+    ownPlacesRef.current = [...ownPlacesRef.current.filter(place => at - place.at < OWN_PLACE_MS), { top: log.scrollTop, at }]
   }, [])
 
   const setPinned = useCallback((next: StateUpdater<boolean>) => {
@@ -376,20 +366,23 @@ export const usePinnedLog = <Lines>(arrived: Lines, hidden = false, scrollKey?: 
       }
     })
     observer.observe(log)
-    return () => observer.disconnect()
+    // the reader can go to the same place
+    const stop = new AbortController()
+    for (const type of ['wheel', 'pointerdown', 'touchmove', 'keydown']) {
+      log.addEventListener(type, () => { ownPlacesRef.current = [] }, { passive: true, signal: stop.signal })
+    }
+    return () => {
+      observer.disconnect()
+      stop.abort()
+    }
   }, [hidden, scrollKey, applyScrollTop])
 
   const onScroll = () => {
     const log = logRef.current
     if (!log || !log.isConnected || log !== lastLogElRef.current) return
-    const target = programmaticTargetRef.current
-    if (target !== undefined) {
-      programmaticTargetRef.current = undefined
-      if (programmaticTimerRef.current !== undefined) {
-        clearTimeout(programmaticTimerRef.current)
-        programmaticTimerRef.current = undefined
-      }
-      if (Math.abs(log.scrollTop - target) <= 2) return
+    if (ownPlacesRef.current.some(({ top, at }) => Date.now() - at < OWN_PLACE_MS && Math.abs(log.scrollTop - top) <= 2)) {
+      if (pinnedRef.current) applyScrollTop(log, log.scrollHeight)
+      return
     }
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight <= PINNED_SLACK_PX
     pinnedRef.current = atBottom
