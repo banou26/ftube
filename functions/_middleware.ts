@@ -687,6 +687,8 @@ export const handleEmbedRequest = async (
         'content-type': 'text/html; charset=utf-8',
         'cache-control': 'no-store',
         vary: 'User-Agent',
+        // or search engines would list YouTube's titles and pictures once more, as FTube's
+        'x-robots-tag': 'noindex',
       },
     })
   }

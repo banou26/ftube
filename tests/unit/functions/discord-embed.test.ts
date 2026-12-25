@@ -120,7 +120,7 @@ const ask = async (path: string, userAgent: string, page = () => new Response(WA
       return page()
     },
   )
-  return { status: response.status, text: await response.text(), asked }
+  return { status: response.status, text: await response.text(), asked, robots: response.headers.get('x-robots-tag') }
 }
 
 const tagOf = (text: string, tag: string) => new RegExp(`property="${tag}" content="([^"]*)"`).exec(text)?.[1]
@@ -146,9 +146,13 @@ describe('who gets a card', () => {
   it('is nobody who opens the link, in a browser inside a chat app either', async () => {
     for (const [name, userAgent] of [...Object.entries(PEOPLE), ['no name', '']]) {
       for (const path of ['/watch?v=q4zQN5r-TZg', '/party?v=q4zQN5r-TZg']) {
-        expect(await ask(path, userAgent!), name).toEqual({ status: 200, text: 'the app', asked: [] })
+        expect(await ask(path, userAgent!), name).toEqual({ status: 200, text: 'the app', asked: [], robots: null })
       }
     }
+  })
+
+  it('is no search engine\'s to list', async () => {
+    expect((await ask('/watch?v=q4zQN5r-TZg', READERS.Googlebot)).robots).toBe('noindex')
   })
 
   // Slack and Mastodon show what it says in place of the tags, and it has no picture
