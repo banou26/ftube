@@ -292,9 +292,9 @@ export const PrivacyPage = () => {
         <p>
           Without the FKN browser extension, FTube reaches YouTube's pages and video through FKN, the platform it runs
           on, so YouTube sees FKN's address there rather than yours. Your browser makes some requests itself instead, to
-          the servers listed further down: YouTube's API while FTube is not signed in to YouTube, and captions, without
-          your youtube.com cookies; thumbnails and pictures; and dislike counts, sponsor segments, and DeArrow titles and
-          thumbnails while they are on.
+          the servers listed further down: YouTube's API while FTube is not signed in to YouTube, captions, and titles and
+          descriptions in your browser's language when it is not English, without your youtube.com cookies; thumbnails and
+          pictures; and dislike counts, sponsor segments, and DeArrow titles and thumbnails while they are on.
         </p>
         <ul>
           <li>
@@ -306,9 +306,10 @@ export const PrivacyPage = () => {
             an identical request can find and open it.
           </li>
           <li>
-            Signed in, every request to youtube.com except caption files goes from a page FKN runs for FTube, which
-            holds your YouTube session, through WebVPN (or directly through the extension with your browser's own YouTube
-            session when you signed in that way). These requests and their answers do not go through the relay's cache.
+            Signed in, every request to youtube.com except caption files, and titles and descriptions in your browser's
+            language, goes from a page FKN runs for FTube, which holds your YouTube session, through WebVPN (or directly
+            through the extension with your browser's own YouTube session when you signed in that way). These requests and
+            their answers do not go through the relay's cache.
           </li>
           <li>
             Video, and the checks YouTube runs before playing it, go over WebVPN: your browser encrypts the connection to
