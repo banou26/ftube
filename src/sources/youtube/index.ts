@@ -600,6 +600,9 @@ export type YoutubeClient = {
   }
 }
 
+// "Me at the zoo". A list of nothing but Shorts comes as a grid that says neither how long they are nor whose (2026-12-26)
+const NO_SHORT = 'jNQXAC9IVRw'
+
 // the guide's Shorts entry, read off youtube.com signed out (2026-11-01): params `CA8%3D`, decoded
 const SEEDLESS_REEL = { params: 'CA8=', inputType: 'REEL_WATCH_INPUT_TYPE_SEEDLESS' }
 
@@ -1391,9 +1394,9 @@ export const createYoutubeSource = ({ fetch, createClient, signedIn, ownSession,
 
   const videosNow = async (ids: readonly string[]): Promise<SourceVideo[]> => {
     const { actions } = await client
-    const { data } = await actions.execute(MAKE_VIDEO_LIST, { videoId: ids[0], params: encodeVideoListParams(ids) })
+    const { data } = await actions.execute(MAKE_VIDEO_LIST, { videoId: ids[0], params: encodeVideoListParams([...ids, NO_SHORT]) })
     const { contents_memo: memo } = await actions.execute(VIDEO_LIST_ROWS, { browseId: `VL${madeListId(data)}`, parse: true })
-    return (memo?.get('LockupView') ?? []).map((node) => normalizeLockupVideo(node)).filter((video) => video !== undefined)
+    return (memo?.get('LockupView') ?? []).flatMap((node) => normalizeLockupVideo(node) ?? []).filter(({ id }) => ids.includes(id))
   }
 
   // YouTube's feed server answers 404 to every feed for hours at a time (public reports since 2025-12), so the Videos

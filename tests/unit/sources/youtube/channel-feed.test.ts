@@ -13,7 +13,8 @@ import listRows from '../../fixtures/video-list-rows.json'
    feed-404.html is the feed server's answer to a feed it does not have, recorded on 2026-11-09; by public reports it
    gives this answer to every feed while it is down. channel-videos-blender.json is described in
    channel-videos.test.ts. video-list-rows.json is the list YouTube made for six videos on 2026-12-26, cut down by the
-   request itself: a video, a stream that runs, one to come, one that is over, a Short, and a stream without a recording. */
+   request itself: a video, a stream that runs, one to come, one that is over, a Short, a stream without a recording, and
+   the video that every list has at its end. */
 
 const CHANNEL = 'UC9-y-6csu5WGm29I7JiwpnA'
 
@@ -207,15 +208,16 @@ describe('channelUploads', () => {
     expect(asked).toHaveLength(2)
     expect(asked[0]![1]).toEqual({
       videoId: 'dQ9NDe3BaEk',
-      params: 'KgtkUTlORGUzQmFFayoLLTdydXJCSWdqZ3cqC1BoSTFFQnFFY21jKgswWm96d2pxUlR0NCoLYUFiU1dYNEtwVUkqC3lGZUVQNVAxcEU4',
+      // a last one, 'jNQXAC9IVRw', so that no list is of Shorts alone
+      params: 'KgtkUTlORGUzQmFFayoLLTdydXJCSWdqZ3cqC1BoSTFFQnFFY21jKgswWm96d2pxUlR0NCoLYUFiU1dYNEtwVUkqC3lGZUVQNVAxcEU4KgtqTlFYQUM5SVZSdw==',
     })
     expect(videos.map(({ id, durationSeconds, viewCount, publishedText, isLive, isUpcoming }) =>
       [id, durationSeconds, viewCount, publishedText, isLive, isUpcoming])).toEqual([
-      ['dQ9NDe3BaEk', 100, '63K views', '1 day ago', undefined, undefined],
-      ['-7rurBIgjgw', undefined, '98 watching', undefined, true, undefined],
+      ['dQ9NDe3BaEk', 100, '64K views', '1 day ago', undefined, undefined],
+      ['-7rurBIgjgw', undefined, '87 watching', undefined, true, undefined],
       ['PhI1EBqEcmc', undefined, '17 waiting', 'Scheduled for 12/28/26, 3:00\u202fAM', undefined, true],
-      ['0ZozwjqRTt4', 29_473, '297K views', 'Streamed 22 hours ago', undefined, undefined],
-      ['aAbSWX4KpUI', 23, '326K views', '2 days ago', undefined, undefined],
+      ['0ZozwjqRTt4', 29_473, '302K views', 'Streamed 1 day ago', undefined, undefined],
+      ['aAbSWX4KpUI', 23, '330K views', '2 days ago', undefined, undefined],
       ['yFeEP5P1pE8', undefined, 'No views', '2 days ago', undefined, undefined],
     ])
     expect(videos[1]?.channel).toMatchObject({ id: 'UCLA_DiR1FfKNvjuUpBHmylQ', name: 'NASA', avatar: expect.stringMatching(/^https:\/\/yt3\.ggpht\.com\//) })

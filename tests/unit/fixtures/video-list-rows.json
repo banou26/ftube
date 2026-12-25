@@ -79,7 +79,7 @@
                     "metadataParts": [
                      {
                       "text": {
-                       "content": "63K views"
+                       "content": "64K views"
                       }
                      },
                      {
@@ -167,7 +167,7 @@
                     "metadataParts": [
                      {
                       "text": {
-                       "content": "98 watching"
+                       "content": "87 watching"
                       }
                      }
                     ]
@@ -255,7 +255,7 @@
                      },
                      {
                       "text": {
-                       "content": "Scheduled for 12/28/26, 3:00 AM"
+                       "content": "Scheduled for 12/28/26, 3:00\u202fAM"
                       }
                      }
                     ]
@@ -338,12 +338,12 @@
                     "metadataParts": [
                      {
                       "text": {
-                       "content": "297K views"
+                       "content": "302K views"
                       }
                      },
                      {
                       "text": {
-                       "content": "Streamed 22 hours ago"
+                       "content": "Streamed 1 day ago"
                       }
                      }
                     ]
@@ -426,7 +426,7 @@
                     "metadataParts": [
                      {
                       "text": {
-                       "content": "326K views"
+                       "content": "330K views"
                       }
                      },
                      {
@@ -457,7 +457,7 @@
               "metadata": {
                "lockupMetadataViewModel": {
                 "title": {
-                 "content": "You Wouldn’t Survive a Single One of These | What If 24/7 Live"
+                 "content": "You Wouldn\u2019t Survive a Single One of These | What If 24/7 Live"
                 },
                 "image": {
                  "decoratedAvatarViewModel": {
@@ -518,6 +518,38 @@
                }
               },
               "contentId": "yFeEP5P1pE8",
+              "contentType": "LOCKUP_CONTENT_TYPE_VIDEO"
+             }
+            },
+            {
+             "lockupViewModel": {
+              "contentImage": {
+               "thumbnailViewModel": {
+                "overlays": [
+                 {
+                  "thumbnailBottomOverlayViewModel": {
+                   "badges": [
+                    {
+                     "thumbnailBadgeViewModel": {
+                      "text": "0:19",
+                      "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT"
+                     }
+                    }
+                   ]
+                  }
+                 },
+                 {}
+                ]
+               }
+              },
+              "metadata": {
+               "lockupMetadataViewModel": {
+                "title": {
+                 "content": "Me at the zoo"
+                }
+               }
+              },
+              "contentId": "jNQXAC9IVRw",
               "contentType": "LOCKUP_CONTENT_TYPE_VIDEO"
              }
             }

@@ -210,7 +210,7 @@ export const useEveryUpload = (channels: readonly GroupChannel[], last: LastUplo
 /** What YouTube said of videos since the page loaded, by id. */
 const told = new Map<string, VideosNowQuery['videos'][number]>()
 
-// one list of 150 worked too (2026-12-26)
+// the rows that YouTube gives of a list at once (2026-12-26)
 const ASKED_IN_ONE = 100
 
 /**
