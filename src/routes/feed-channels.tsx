@@ -695,7 +695,7 @@ const FeedChannelsPage = () => {
         <div className='head'>
           <h1 className='heading'>All subscriptions</h1>
         </div>
-        <MessageCard title='Sign in to see your subscriptions'>
+        <MessageCard title='Follow channels, or sign in to see your YouTube subscriptions'>
           <button type='button' className='sign-in' onClick={signIn}>
             <Account size={24} />
             Sign in
