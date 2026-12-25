@@ -105,6 +105,7 @@ test('the history can be paused and cleared (APP-2013)', async ({ page }) => {
 
   await page.goto('/feed/history')
   await button(page, 'Clear all watch history').click({ timeout: 30_000 })
+  await expect(page.getByRole('dialog').getByText('Your FTube watch history will be cleared.')).toBeVisible()
   await button(page, 'Clear watch history').click()
   await expect(page.getByRole('heading', { name: 'Keep track of what you watch' })).toBeVisible()
   expect(await kept(page)).toEqual([])

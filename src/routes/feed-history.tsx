@@ -1228,7 +1228,7 @@ const SignedOutHistory = ({ onSignIn }: { onSignIn: () => void }) => {
       </LocalHistory>
       {clearOpen && (
         <ClearDialog
-          note='Your FTube watch history will be cleared from all devices.'
+          note='Your FTube watch history will be cleared.'
           onClose={() => setClearOpen(false)}
           onClear={onClearAll}
         />
