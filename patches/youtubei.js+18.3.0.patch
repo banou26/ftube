@@ -195,6 +195,27 @@ index 0000000..9d30210
 +        this.items = Parser.parseArray(data.items);
 +    }
 +}
+diff --git a/node_modules/youtubei.js/dist/src/parser/classes/ListItemView.js b/node_modules/youtubei.js/dist/src/parser/classes/ListItemView.js
+index d91e32f..6c1815d 100644
+--- a/node_modules/youtubei.js/dist/src/parser/classes/ListItemView.js
++++ b/node_modules/youtubei.js/dist/src/parser/classes/ListItemView.js
+@@ -11,6 +11,7 @@ export default class ListItemView extends YTNode {
+     subtitle;
+     selection_text;
+     selection_style;
++    trailing_label;
+     background_color;
+     leading_accessory;
+     leading_image;
+@@ -30,6 +31,8 @@ export default class ListItemView extends YTNode {
+             this.selection_text = Text.fromAttributed(data.selectionText);
+         if ('selectionStyle' in data)
+             this.selection_style = data.selectionStyle;
++        if ('trailingLabel' in data)
++            this.trailing_label = Text.fromAttributed(data.trailingLabel);
+         if ('backgroundColor' in data)
+             this.background_color = parseInt(data.backgroundColor, 16);
+         this.leading_image = Thumbnail.fromResponse(data.leadingImage);
 diff --git a/node_modules/youtubei.js/dist/src/parser/classes/LockupView.js b/node_modules/youtubei.js/dist/src/parser/classes/LockupView.js
 index a0cc03a..502652b 100644
 --- a/node_modules/youtubei.js/dist/src/parser/classes/LockupView.js

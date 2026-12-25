@@ -2235,6 +2235,49 @@ const descriptionItems = (input: unknown): { type?: string }[] =>
   ((input as { engagement_panels?: { content?: { items?: { type?: string }[] } }[] }).engagement_panels ?? [])
     .flatMap((panel) => panel.content?.items ?? [])
 
+const descriptionSection = (input: unknown, name: string) =>
+  (descriptionItems(input) as { target_id?: string, contents?: unknown[] }[]).find((item) => item.target_id === name)?.contents?.[0]
+
+type DetailsNode = {
+  title?: Text
+  subtitle?: Text
+  trailing_label?: Text
+  leading_image?: Thumbnail[]
+  renderer_context?: {
+    command_context?: {
+      on_tap?: {
+        commands?: { payload?: { videoId?: string } }[]
+        // the sheet that a row opens
+        command?: { inline_content?: { content?: { items?: DetailsNode[] } } }
+      }
+    }
+  }
+}
+
+const detailsRows = (input: unknown) =>
+  (descriptionSection(input, 'video-details-section') as { items?: { items?: DetailsNode[] }[] } | undefined)?.items
+    ?.flatMap((list) => list.items ?? []) ?? []
+
+const detailsRow = (input: unknown, name: string) => detailsRows(input).find((row) => presentText(row.title) === name)
+
+const sheetItems = (row: DetailsNode | undefined) =>
+  row?.renderer_context?.command_context?.on_tap?.command?.inline_content?.content?.items ?? []
+
+type HeroCardNode = {
+  body_content?: {
+    top_content?: { text?: string }
+    body_content?: { items?: { metadata_rows?: { metadata_parts?: { text?: Text }[] }[] }[] }
+  }
+}
+
+// the big picture card of an album, a podcast or a game, which youtubei.js builds from its keys
+const heroCard = (input: unknown) => {
+  const card = descriptionSection(input, 'hero-card') as HeroCardNode | undefined
+  const [title] = (card?.body_content?.body_content?.items?.[0]?.metadata_rows ?? [])
+    .map((row) => presentText(row.metadata_parts?.[0]?.text))
+  return { kind: card?.body_content?.top_content?.text, title }
+}
+
 type ExpandableSummaryNode = {
   type?: string
   header?: {
@@ -2336,8 +2379,25 @@ const normalizeMusicSection = (input: unknown): SourceMusicSection | undefined =
         }]
       : []
   })
-  if (!list || songs.length === 0) return undefined
-  return { countText: presentText(list.header?.subtitle), songs, channelId: list.footer_button?.on_tap?.payload?.browseId }
+  if (list && songs.length > 0) return { countText: presentText(list.header?.subtitle), songs, channelId: list.footer_button?.on_tap?.payload?.browseId }
+  // since December 2026 a lone song is only in the sheet of the details' Music row, and its album on the big card
+  const row = detailsRow(input, 'Music')
+  const album = heroCard(input)
+  const sheetSongs = sheetItems(row).flatMap((item) => {
+    const title = presentText(item.title)
+    const artist = presentText(item.subtitle)
+    // what the sheet offers to do with the song has no second line
+    return title && artist
+      ? [{
+          title,
+          artist,
+          album: album.kind === 'Album' ? album.title : undefined,
+          thumbnail: thumbnail(item.leading_image),
+          videoId: item.renderer_context?.command_context?.on_tap?.commands?.find((command) => command.payload?.videoId)?.payload?.videoId,
+        }]
+      : []
+  })
+  return sheetSongs.length > 0 ? { countText: presentText(row?.trailing_label), songs: sheetSongs } : undefined
 }
 
 type ChannelCardNode = {
